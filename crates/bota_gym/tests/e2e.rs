@@ -345,7 +345,9 @@ fn a_rejected_setup_cheat_names_its_seat_and_reason() {
 
 #[test]
 fn recorded_metadata_agrees_with_the_scoreboard() {
-    let mut spec: MatchSpec = duel(11, 90);
+    // Long enough for the fight in mid to decide the duel: the gold earned over the match is
+    // recorded only by a match that ends, never by one cut at its tick limit.
+    let mut spec: MatchSpec = duel(11, 600);
     spec.record_meta = true;
     let config = bota_gym::PlayerEnvConfig {
         decision_ticks: 3,
@@ -359,6 +361,11 @@ fn recorded_metadata_agrees_with_the_scoreboard() {
             break finished;
         }
     };
+    assert!(
+        finished.result.is_some(),
+        "the duel is decided before its tick limit (ended at tick {})",
+        finished.tick
+    );
     let meta = finished.meta.expect("recorded");
     let scoreboard = env.truth().stats();
     for scored in &scoreboard.slots {
@@ -382,14 +389,14 @@ fn recorded_metadata_agrees_with_the_scoreboard() {
         );
         assert_eq!(value(stat::GOLD_EARNED), Some(i64::from(scored.net_worth)));
     }
-    // The comparisons above are of something: ninety seconds in mid score last hits or kills
+    // The comparisons above are of something: a duel decided in mid scores last hits or kills
     // (7.42's heroes, at 20 health a point of strength, fight each other there before they farm).
     let scored: u32 = scoreboard
         .slots
         .iter()
         .map(|seat| u32::from(seat.last_hits) + u32::from(seat.kills))
         .sum();
-    assert!(scored > 0, "ninety seconds in mid score something");
+    assert!(scored > 0, "a duel decided in mid scores something");
 }
 
 /// The recorder reads the whole map every tick: a player-access game must not keep one.

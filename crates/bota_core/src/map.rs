@@ -79,6 +79,14 @@ pub const fn pit_attacked(kind: UnitKind) -> bool {
     }
 }
 
+/// One player start from the map's entity list.
+#[derive(Clone, Copy, Debug)]
+pub struct HeroStart {
+    pub at: Vec2,
+    /// The map's one-based team slot, when the start names one.
+    pub team_slot: Option<u8>,
+}
+
 /// One playable map.
 #[derive(Clone, Copy, Debug)]
 pub struct MapDef {
@@ -86,6 +94,13 @@ pub struct MapDef {
     pub id: MapId,
     /// Fountain centres, Radiant first.
     pub fountains: [Vec2; 2],
+    /// Where each side's couriers stand up and wait, Radiant first: the
+    /// map's courier spawns. Absent, where the heroes do
+    /// ([`courier_home_pos`](crate::courier_home_pos)).
+    pub courier_spots: Option<[crate::CourierSpots; 2]>,
+    /// The volumes of the home shops: a unit touching one reaches its stash
+    /// ([`reaches_stash`](crate::reaches_stash)).
+    pub home_shops: &'static [PitZone],
     /// Neutral secret shops, usable by either side.
     pub secret_shops: &'static [crate::ShopZone],
     /// Dota's SetUseUniversalShopMode: each shop sells every item.
@@ -165,9 +180,8 @@ pub struct MapDef {
     /// and no seat it may not share it with holds it. Absent, such a seat is
     /// given a random one of those it may pick, as Dota gives one.
     pub default_hero: Option<HeroId>,
-    /// Where the heroes of a side come in at the start, Radiant then Dire:
-    /// the map's own player starts. Absent, beside their fountain.
-    pub hero_starts: Option<[Vec2; 2]>,
+    /// The map's player starts in entity order, Radiant then Dire.
+    pub hero_starts: [&'static [HeroStart]; 2],
     /// Ticks every hero lies dead, whatever its level, whoever killed it and
     /// whatever a buyback left owing (Dota's `SetFixedRespawnTime`). Absent,
     /// the game's own respawn times.
@@ -242,6 +256,8 @@ pub const MAPS: [MapDef; 4] = [DOTA, DEMO, SKIRMISH, HERO_DEMO];
 const DOTA: MapDef = MapDef {
     id: MapId(0),
     fountains: [rules::RADIANT_FOUNTAIN_POS, rules::DIRE_FOUNTAIN_POS],
+    courier_spots: Some([rules::RADIANT_COURIER_SPOTS, rules::DIRE_COURIER_SPOTS]),
+    home_shops: crate::DOTA_HOME_SHOPS,
     secret_shops: &crate::DOTA_SECRET_SHOPS,
     universal_shop: false,
     shop_range: rules::SHOP_RANGE,
@@ -277,7 +293,10 @@ const DOTA: MapDef = MapDef {
     opening_runes: true,
     pregame_ticks: rules::DOTA_PREGAME_TICKS,
     default_hero: None,
-    hero_starts: None,
+    hero_starts: [
+        &crate::map_data::RADIANT_HERO_STARTS,
+        &crate::map_data::DIRE_HERO_STARTS,
+    ],
     fixed_respawn_ticks: None,
     respawn_where_fell: false,
     free_purchases: false,
@@ -297,6 +316,11 @@ const DEMO: MapDef = MapDef {
         rules::DEMO_RADIANT_FOUNTAIN_POS,
         rules::DEMO_DIRE_FOUNTAIN_POS,
     ],
+    courier_spots: Some([
+        rules::DEMO_RADIANT_COURIER_SPOTS,
+        rules::DEMO_DIRE_COURIER_SPOTS,
+    ]),
+    home_shops: crate::DEMO_HOME_SHOPS,
     ancients: [None, None],
     radiant_towers: &rules::DEMO_RADIANT_TOWERS,
     dire_towers: &rules::DEMO_DIRE_TOWERS,
@@ -329,7 +353,7 @@ const DEMO: MapDef = MapDef {
     opening_runes: true,
     pregame_ticks: rules::SOLO_MID_PREGAME_TICKS,
     default_hero: None,
-    hero_starts: None,
+    hero_starts: [&[], &[]],
     fixed_respawn_ticks: None,
     respawn_where_fell: false,
     free_purchases: false,
@@ -377,7 +401,10 @@ const HERO_DEMO: MapDef = MapDef {
     // No pregame: the horn sounds on the match's first tick, the first the
     // clock reaches.
     pregame_ticks: 1,
-    hero_starts: Some(rules::DEMO_HERO_STARTS),
+    hero_starts: [
+        &crate::map_data::DEMO_RADIANT_HERO_STARTS,
+        &crate::map_data::DEMO_DIRE_HERO_STARTS,
+    ],
     fixed_respawn_ticks: Some(rules::DEMO_RESPAWN_SECONDS * rules::TICKS_PER_SECOND),
     respawn_where_fell: true,
     free_purchases: true,

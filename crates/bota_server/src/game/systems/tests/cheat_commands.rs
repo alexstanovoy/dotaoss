@@ -159,7 +159,7 @@ fn respawn_brings_a_fallen_hero_back_and_moves_a_standing_one_home() {
     fell(&mut world);
     cheat(&mut world, Cheat::Respawn);
     let back = hero(&world);
-    let home = bota_core::hero_spawn_pos(world.map, Team::Radiant);
+    let home = bota_core::fountain_landing_aim(world.map, Team::Radiant);
     assert!(
         world
             .pos(back)
@@ -440,7 +440,7 @@ fn reset_hero_starts_the_hero_over_at_its_fountain() {
             .held()
             .any(|stack| stack.id == ItemId::BUTTERFLY)
     );
-    let home = bota_core::hero_spawn_pos(world.map, Team::Radiant);
+    let home = bota_core::fountain_landing_aim(world.map, Team::Radiant);
     assert!(
         world
             .pos(hero)

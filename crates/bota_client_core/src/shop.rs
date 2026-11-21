@@ -176,6 +176,10 @@ pub(crate) fn purchase_carrier<'a>(
             town_portal: (unit.kind == UnitKind::Hero).then_some(&unit.town_portal),
             combines: true,
         },
-        shops: shop_access(geometry, unit.pos, unit.bound),
+        shops: if unit.kind == UnitKind::Courier {
+            bota_core::courier_shop_access(geometry, unit.pos, unit.bound)
+        } else {
+            shop_access(geometry, unit.pos, unit.bound)
+        },
     })
 }

@@ -666,17 +666,18 @@ fn a_hero_walking_head_on_into_its_wave_gets_through() {
 /// the tower and the creeps are those of a hero seen stuck in a match.
 #[test]
 fn a_hero_in_its_marching_wave_by_its_tower_walks_on() {
-    for (goal, within) in [
-        (Vec2::from_ints(9515, 9624), 60),
-        (Vec2::from_ints(10300, 10200), 70),
-    ] {
-        let mut world = World::on_map(map_of(MapId(2)));
-        let hero = world.spawn_hero(
-            Team::Dire,
-            Vec2::from_ints(9899, 9790),
-            SlotId(1),
-            HeroId::SHADOW_FIEND,
-        );
+    // Preserve the observed wave spacing and anchor the scene to the current Dire mid tower.
+    let map = map_of(MapId(2));
+    let tower = map
+        .dire_towers
+        .iter()
+        .find(|(lane, tier, _)| *lane == rules::LANE_MID && *tier == 1)
+        .map(|(_, _, at)| *at)
+        .expect("the Dire mid tier one");
+    let at = |x: i32, y: i32| tower + Vec2::from_ints(x - 9740, y - 9868);
+    for (goal, within) in [(at(9515, 9624), 60), (at(10300, 10200), 70)] {
+        let mut world = World::on_map(map);
+        let hero = world.spawn_hero(Team::Dire, at(9899, 9790), SlotId(1), HeroId::SHADOW_FIEND);
         for (def, x, y) in [
             (&MELEE_CREEP, 9874, 9700),
             (&MELEE_CREEP, 9946, 9745),
@@ -685,7 +686,7 @@ fn a_hero_in_its_marching_wave_by_its_tower_walks_on() {
             (&MELEE_CREEP, 10100, 9900),
             (&MELEE_CREEP, 10160, 9960),
         ] {
-            world.spawn_creep(def, Team::Dire, Vec2::from_ints(x, y), rules::LANE_MID, 0);
+            world.spawn_creep(def, Team::Dire, at(x, y), rules::LANE_MID, 0);
         }
         world.settle();
         world.set_order(hero, UnitOrder::Move { pos: goal });
@@ -879,7 +880,10 @@ fn a_hero_and_a_creep_walking_into_each_other_in_a_fight_get_past() {
 #[test]
 fn a_hero_sent_into_a_knot_of_standing_creeps_ends_its_walk_beside_it() {
     let mut world = World::on_map(map_of(MapId(2)));
-    let start = Vec2::from_ints(8962, 8914);
+    // Translate the observed formation 256 units on both axes to match its nine-cell-wide
+    // walkability pattern while preserving distances between the creeps.
+    let at = |x: i32, y: i32| Vec2::from_ints(x + 256, y + 256);
+    let start = at(8962, 8914);
     let hero = world.spawn_hero(Team::Radiant, start, SlotId(0), HeroId::SHADOW_FIEND);
     let knot = [
         (Team::Radiant, 8886, 9151),
@@ -888,9 +892,9 @@ fn a_hero_sent_into_a_knot_of_standing_creeps_ends_its_walk_beside_it() {
         (Team::Dire, 9022, 9045),
         (Team::Dire, 8988, 8982),
     ]
-    .map(|(team, x, y)| world.spawn_unit(&MELEE_CREEP, team, Vec2::from_ints(x, y)));
+    .map(|(team, x, y)| world.spawn_unit(&MELEE_CREEP, team, at(x, y)));
     world.settle();
-    let goal = Vec2::from_ints(8962, 9114);
+    let goal = at(8962, 9114);
     world.set_order(hero, UnitOrder::Move { pos: goal });
     let mut over = None;
     for tick in 1..=(3 * rules::TICKS_PER_SECOND) {

@@ -2899,10 +2899,18 @@ fn shop_context_home_access_and_placement_use_the_transmitted_fountain_and_radiu
     }
 }
 
+/// The middle of the match's map's first home shop volume: where a courier reaches the stash.
+fn a_home_shop_spot() -> Vec2 {
+    let corners = bota_core::map_of(bota_proto::MapId(0)).home_shops[0].corners;
+    let count = corners.len() as i32;
+    let sum = |axis: fn(&Vec2) -> i32| corners.iter().map(axis).sum::<i32>() / count;
+    Vec2::from_ints(sum(|at| at.x.to_int()), sum(|at| at.y.to_int()))
+}
+
 fn home_context_app(hero_at: Vec2, courier_at: Vec2, dead: bool) -> App {
     let mut start = a_match_start();
     if let bota_proto::ServerMsg::MatchStart { info } = &mut start {
-        info.fountains[0] = Vec2::from_ints(200, 200);
+        info.fountains[0] = a_home_shop_spot();
         info.shop_range = 64;
     }
     let mut hero = a_unit();
@@ -2931,11 +2939,7 @@ fn home_context_app(hero_at: Vec2, courier_at: Vec2, dead: bool) -> App {
 
 #[test]
 fn shop_context_home_indicator_includes_a_courier_without_the_hero() {
-    let app = home_context_app(
-        Vec2::from_ints(5000, 5000),
-        Vec2::from_ints(200, 200),
-        false,
-    );
+    let app = home_context_app(Vec2::from_ints(5000, 5000), a_home_shop_spot(), false);
     assert!(
         app.at_home_shop(),
         "the owner's courier provides physical home access"
@@ -2951,11 +2955,7 @@ fn shop_context_home_indicator_includes_a_courier_without_the_hero() {
 
 #[test]
 fn shop_context_stash_disassembly_uses_the_commanded_carriers_announced_home() {
-    let mut app = home_context_app(
-        Vec2::from_ints(5000, 5000),
-        Vec2::from_ints(200, 200),
-        false,
-    );
+    let mut app = home_context_app(Vec2::from_ints(5000, 5000), a_home_shop_spot(), false);
     app.act(crate::Intent::SelectCourier);
     assert!(
         app.can_disassemble(BAG_SLOTS),
@@ -2970,7 +2970,7 @@ fn shop_context_stash_disassembly_uses_the_commanded_carriers_announced_home() {
 
 #[test]
 fn shop_context_dead_hero_has_no_physical_home_access_but_can_buy_into_stash() {
-    let app = home_context_app(Vec2::from_ints(200, 200), Vec2::from_ints(5000, 5000), true);
+    let app = home_context_app(a_home_shop_spot(), Vec2::from_ints(5000, 5000), true);
     assert!(!app.at_home_shop(), "a dead body is not a physical carrier");
     let view = app.view().unwrap();
     assert!(

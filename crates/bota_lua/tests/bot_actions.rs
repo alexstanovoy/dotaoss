@@ -49,7 +49,7 @@ fn a_direct_move_is_the_controllers_current_action_while_the_unit_walks() {
 fn queued_attack_once_launches_one_attack_then_the_queued_move_reaches_its_target() {
     let (mut local, mut sessions) =
         support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
-    let at = Vec2::from_ints(9216, 9216);
+    let at = support::OPEN_MID;
     step(
         &mut local,
         &mut sessions,
@@ -66,8 +66,8 @@ fn queued_attack_once_launches_one_attack_then_the_queued_move_reaches_its_targe
         ],
     );
     let own = sessions[0].own_hero().unwrap().id;
-    let destination = at + Vec2::from_ints(0, 512);
-    let mut lua=host(b"local issued=false function Think() if not issued then local b=GetBot();local c=b:GetNearbyCreeps(800,true);assert(#c>0);b:ActionQueue_AttackUnit(c[1],true);b:ActionQueue_MoveToLocation(Vector(0,512,0));issued=true end end");
+    let destination = at + Vec2::from_ints(0, -512);
+    let mut lua=host(b"local issued=false function Think() if not issued then local b=GetBot();local c=b:GetNearbyCreeps(800,true);assert(#c>0);b:ActionQueue_AttackUnit(c[1],true);b:ActionQueue_MoveToLocation(b:GetLocation()+Vector(0,-512,0));issued=true end end");
     let mut launches = 0;
     let mut arrived = false;
     let mut launch_tick = None;
@@ -171,7 +171,7 @@ fn another_bodys_pending_action_reserves_its_outbox_slot_before_a_stop() {
 fn a_dead_target_releases_the_next_client_action() {
     let (mut local, mut sessions) =
         support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
-    let at = Vec2::from_ints(9216, 9216);
+    let at = support::OPEN_MID;
     step(
         &mut local,
         &mut sessions,
@@ -187,7 +187,7 @@ fn a_dead_target_releases_the_next_client_action() {
             }),
         ],
     );
-    let mut lua=host(b"local started=false function Think() local b=GetBot();if not started then b:ActionQueue_AttackUnit(b:GetNearbyCreeps(800,true)[1],false);b:ActionQueue_MoveToLocation(Vector(0,512,0));started=true else assert(b:GetCurrentActionType()==BOT_ACTION_TYPE_MOVE_TO);assert(b:NumQueuedActions()==0) end end");
+    let mut lua=host(b"local started=false function Think() local b=GetBot();if not started then b:ActionQueue_AttackUnit(b:GetNearbyCreeps(800,true)[1],false);b:ActionQueue_MoveToLocation(b:GetLocation()+Vector(0,512,0));started=true else assert(b:GetCurrentActionType()==BOT_ACTION_TYPE_MOVE_TO);assert(b:NumQueuedActions()==0) end end");
     let first = lua.think(&sessions[0]).unwrap();
     assert!(first.failures.is_empty(), "{:?}", first.failures);
     step(&mut local, &mut sessions, &first.bots[0].orders);

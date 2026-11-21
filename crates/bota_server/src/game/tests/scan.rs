@@ -3,7 +3,7 @@
 //! enemy hero that stands in 900 units of it, seen or not; the answer, and nothing else, told to
 //! the scanning side alone.
 
-use bota_core::{MAP2_ID, ModifierKind, ScanLedger, map_of, rules};
+use bota_core::{MAP2_ID, ModifierKind, ScanLedger, fountain_landing_aim, map_of, rules};
 use bota_proto::{Cheat, EventKind, Fixed, Order, RejectReason, SlotId, Team, Vec2};
 
 use super::local::mid_config;
@@ -14,8 +14,14 @@ const RADIANT: SlotId = SlotId(0);
 const DIRE: SlotId = SlotId(1);
 
 /// Ground inside the Dire base, far from anything of Radiant's, and ground in the Radiant one.
-const DIRE_BASE: Vec2 = rules::DIRE_FOUNTAIN_POS;
-const RADIANT_BASE: Vec2 = rules::RADIANT_FOUNTAIN_POS;
+// Use open ground around the hero starts because the Dire fountain sits on a raised island.
+fn dire_base() -> Vec2 {
+    fountain_landing_aim(map_of(MAP2_ID), Team::Dire)
+}
+
+fn radiant_base() -> Vec2 {
+    fountain_landing_aim(map_of(MAP2_ID), Team::Radiant)
+}
 
 /// A cheat-enabled match of Shadow Fiend against Shadow Fiend on Solo Mid.
 fn duel() -> World {
@@ -110,7 +116,7 @@ fn scan_events(events: &[Event], to: Option<Team>) -> Vec<EventKind> {
 /// feet at its side's first charge.
 fn scanned_enemy(offset: Vec2) -> (World, Vec2) {
     let mut world = duel();
-    teleport(&mut world, DIRE, DIRE_BASE);
+    teleport(&mut world, DIRE, dire_base());
     let ready = first_charge(&world);
     run_to(&mut world, ready);
     let enemy_at = world.pos(hero_of(&world, DIRE)).expect("standing");
@@ -290,10 +296,10 @@ fn a_scan_aimed_off_the_map_is_kept_on_it() {
 #[test]
 fn a_scan_finds_a_visible_hero() {
     let mut world = duel();
-    let enemy_at = teleport(&mut world, DIRE, DIRE_BASE);
+    let enemy_at = teleport(&mut world, DIRE, dire_base());
     let ready = first_charge(&world);
     run_to(&mut world, ready);
-    teleport(&mut world, RADIANT, enemy_at + Vec2::from_ints(-300, 0));
+    teleport(&mut world, RADIANT, enemy_at + Vec2::from_ints(-212, -212));
     assert!(
         world
             .visibility
@@ -320,10 +326,10 @@ fn a_scan_finds_a_hero_in_the_fog() {
 #[test]
 fn a_scan_finds_an_invisible_hero() {
     let mut world = duel();
-    let enemy_at = teleport(&mut world, DIRE, DIRE_BASE);
+    let enemy_at = teleport(&mut world, DIRE, dire_base());
     let ready = first_charge(&world);
     run_to(&mut world, ready);
-    teleport(&mut world, RADIANT, enemy_at + Vec2::from_ints(-300, 0));
+    teleport(&mut world, RADIANT, enemy_at + Vec2::from_ints(-212, -212));
     let enemy = hero_of(&world, DIRE);
     put_on(
         &mut world,
@@ -346,13 +352,13 @@ fn a_scan_finds_an_invisible_hero() {
 #[test]
 fn a_scan_finds_an_illusion() {
     let mut world = duel();
-    let enemy_at = teleport(&mut world, DIRE, DIRE_BASE);
+    let enemy_at = teleport(&mut world, DIRE, dire_base());
     let ready = first_charge(&world);
     run_to(&mut world, ready);
     let enemy = hero_of(&world, DIRE);
     world.make_rune_illusions(enemy);
     // The real hero walks away: only its illusions stand in the area.
-    let away = teleport(&mut world, DIRE, RADIANT_BASE);
+    let away = teleport(&mut world, DIRE, radiant_base());
     assert!(!away.within(enemy_at, rules::units(rules::SCAN_RADIUS)));
     assert!(
         world.entities.iter().any(|entity| world
@@ -402,7 +408,7 @@ fn a_scan_does_not_find_a_dead_hero() {
 #[test]
 fn a_scan_does_not_find_a_hero_waiting_to_respawn() {
     let mut world = duel();
-    let enemy_at = teleport(&mut world, DIRE, DIRE_BASE);
+    let enemy_at = teleport(&mut world, DIRE, dire_base());
     let ready = first_charge(&world);
     run_to(&mut world, ready);
     let enemy = hero_of(&world, DIRE);
@@ -416,7 +422,7 @@ fn a_scan_does_not_find_a_hero_waiting_to_respawn() {
 #[test]
 fn a_scan_does_not_find_a_hero_waiting_to_reincarnate() {
     let mut world = duel();
-    let enemy_at = teleport(&mut world, DIRE, DIRE_BASE);
+    let enemy_at = teleport(&mut world, DIRE, dire_base());
     let ready = first_charge(&world);
     run_to(&mut world, ready);
     let enemy = hero_of(&world, DIRE);
@@ -439,7 +445,7 @@ fn a_hero_has_a_place_on_the_map_only_while_it_lives_however_it_falls() {
     // has a place again only when it stands up with its health.
     for how in ["a lethal blow", "a death", "a death with an Aegis"] {
         let mut world = duel();
-        teleport(&mut world, DIRE, DIRE_BASE);
+        teleport(&mut world, DIRE, dire_base());
         let enemy = hero_of(&world, DIRE);
         match how {
             "a lethal blow" => {
@@ -470,7 +476,7 @@ fn a_hero_has_a_place_on_the_map_only_while_it_lives_however_it_falls() {
 #[test]
 fn a_scan_does_not_find_an_invulnerable_hero() {
     let mut world = duel();
-    let enemy_at = teleport(&mut world, DIRE, DIRE_BASE);
+    let enemy_at = teleport(&mut world, DIRE, dire_base());
     let ready = first_charge(&world);
     run_to(&mut world, ready);
     let enemy = hero_of(&world, DIRE);
@@ -508,7 +514,12 @@ fn a_scan_does_not_find_couriers_creeps_wards_or_buildings() {
     // The Dire hero leaves its base, which keeps its fountain, its Ancient, its towers and
     // barracks, its courier and whatever creeps and neutrals stand there.
     teleport(&mut world, DIRE, Vec2::from_ints(3000, 3000));
-    let base = map_of(MAP2_ID).fountains[1];
+    // The midpoint between the fountain and the hero start covers both with one scan.
+    let map = map_of(MAP2_ID);
+    let base = Vec2 {
+        x: (map.fountains[1].x + dire_base().x) / Fixed::from_int(2),
+        y: (map.fountains[1].y + dire_base().y) / Fixed::from_int(2),
+    };
     let ready = first_charge(&world);
     run_to(&mut world, ready);
     let standing = world
@@ -559,7 +570,7 @@ fn a_scan_has_no_special_area_for_fountains_or_the_roshan_pit() {
             raw: mean(|corner| corner.y.raw),
         },
     };
-    for place in [DIRE_BASE, middle] {
+    for place in [dire_base(), middle] {
         let mut world = duel();
         let at = teleport(&mut world, DIRE, place);
         let ready = first_charge(&world);
@@ -674,7 +685,7 @@ fn play(aimed: Option<Vec2>) -> Played {
         seq: 1,
         unit: None,
         order: Order::Cheat {
-            cheat: Cheat::Teleport { at: DIRE_BASE },
+            cheat: Cheat::Teleport { at: dire_base() },
         },
         seen: 1,
         queue: false,
@@ -798,11 +809,11 @@ fn a_scan_is_a_function_of_the_seed_and_the_orders() {
             scanned_enemy(Vec2::from_ints(0, 0))
         } else {
             let mut world = duel();
-            teleport(&mut world, DIRE, DIRE_BASE);
+            teleport(&mut world, DIRE, dire_base());
             let ready = first_charge(&world);
             run_to(&mut world, ready);
             world.step();
-            (world, DIRE_BASE)
+            (world, dire_base())
         };
         run(&mut world, 2 * rules::SCAN_DURATION_TICKS);
         world.hash()
@@ -926,7 +937,7 @@ fn a_scan_reaches_its_side_and_a_replay_and_never_the_other_side_of_a_real_match
     };
     // Dire teleports to the far corner of its base; nobody scans before the first charge.
     let teleport = Order::Cheat {
-        cheat: Cheat::Teleport { at: DIRE_BASE },
+        cheat: Cheat::Teleport { at: dire_base() },
     };
     local.step(&[&[], &[send(1, 1, teleport)]]).expect("a step");
     let mut early = Vec::new();

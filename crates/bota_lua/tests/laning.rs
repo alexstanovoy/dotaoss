@@ -61,6 +61,10 @@ fn advance(
     }
 }
 
+/// Open mid-lane ground clear of both tier ones (the Radiant one stands at
+/// (7982, 7984)).
+const OPEN_MID: Vec2 = Vec2::from_ints(8400, 8400);
+
 fn target(session: &ClientSession, side: Team) -> Vec2 {
     support::pregame_laning_goal(session.map(), side)
 }
@@ -102,9 +106,7 @@ fn pregame_laning_moves_without_attacking_for_either_side() {
             &mut sessions,
             seat,
             &[IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Teleport {
-                    at: Vec2::from_ints(8000, 8000),
-                },
+                cheat: Cheat::Teleport { at: OPEN_MID },
             })],
         );
         assert!(
@@ -127,7 +129,7 @@ fn the_native_controller_retries_a_dropped_move_and_clears_its_own_action_at_arr
     for (seat, side) in [(0, Team::Radiant), (1, Team::Dire)] {
         let (mut local, mut sessions) =
             support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
-        teleport(&mut local, &mut sessions, seat, Vec2::from_ints(8000, 8000));
+        teleport(&mut local, &mut sessions, seat, OPEN_MID);
         let goal = target(&sessions[seat], side);
         let mut team = laning(side, SlotId(seat as u8), "");
         let moving = vec![IssuedOrder::hero(Order::Move {
@@ -162,7 +164,7 @@ fn pregame_laning_arrival_is_inclusive_at_one_hundred_units() {
         for distance in [99, 100, 101] {
             let (mut local, mut sessions) =
                 support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
-            teleport(&mut local, &mut sessions, seat, Vec2::from_ints(8000, 8000));
+            teleport(&mut local, &mut sessions, seat, OPEN_MID);
             let goal = target(&sessions[seat], side);
             let mut team = laning(side, SlotId(seat as u8), "");
             let _ = orders(&mut team, &sessions[seat]);
@@ -372,9 +374,7 @@ fn an_invoked_laning_think_consumes_native_actions_even_when_returning_false() {
             &mut sessions,
             0,
             &[IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Teleport {
-                    at: Vec2::from_ints(8000, 8000),
-                },
+                cheat: Cheat::Teleport { at: OPEN_MID },
             })],
         );
         assert_eq!(
@@ -400,7 +400,7 @@ fn laning_move_orders_are_lease_bounded_over_six_hundred_ticks() {
     for (seat, side) in [(0, Team::Radiant), (1, Team::Dire)] {
         let (mut local, mut sessions) =
             support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
-        teleport(&mut local, &mut sessions, seat, Vec2::from_ints(8000, 8000));
+        teleport(&mut local, &mut sessions, seat, OPEN_MID);
         let mut team = laning(side, SlotId(seat as u8), "");
         let goal = target(&sessions[seat], side);
         let mut moves = Vec::new();

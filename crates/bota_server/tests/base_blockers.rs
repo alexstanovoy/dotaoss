@@ -121,7 +121,7 @@ fn walk_case(clients: &mut [Client; 2], gate: (Vec2, bool, Team), team: Team) {
         client.turn(|side, _| {
             Some(Order::Cheat {
                 cheat: Cheat::Teleport {
-                    at: bota_core::hero_spawn_pos(bota_core::map_of(MapId(0)), side),
+                    at: bota_core::fountain_landing_aim(bota_core::map_of(MapId(0)), side),
                 },
             })
         });

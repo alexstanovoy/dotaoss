@@ -45,7 +45,7 @@ fn run(resist: i32, dire_at: i32) -> (Option<bota_proto::ActionPhaseView>, Vec<V
         world.cheat(SlotId(1), Some(hero), Cheat::Refresh, &mut Vec::new());
         neutral = world.spawn_neutral(
             bota_core::NeutralKind::Kobold,
-            Vec2::from_ints(9300, 9300),
+            Vec2::from_ints(9600, 9600),
             0,
             0,
         );
@@ -53,7 +53,7 @@ fn run(resist: i32, dire_at: i32) -> (Option<bota_proto::ActionPhaseView>, Vec<V
             SlotId(1),
             Some(hero),
             Cheat::Teleport {
-                at: Vec2::from_ints(9200, 9200),
+                at: Vec2::from_ints(9500, 9500),
             },
             &mut Vec::new(),
         );
@@ -146,7 +146,9 @@ fn run(resist: i32, dire_at: i32) -> (Option<bota_proto::ActionPhaseView>, Vec<V
 
 #[test]
 fn probe_dismember_phase_must_not_depend_on_hidden_target_resistance() {
-    let dire_at = 8000;
+    // The observer stands where it sees Pudge and not the neutral beyond him; the scene lies
+    // out of reach of the Radiant mid tier one's sight, at (7982, 7984).
+    let dire_at = 8300;
     let (a, sa) = run(0, dire_at);
     let (b, sb) = run(5000, dire_at);
     assert_eq!(

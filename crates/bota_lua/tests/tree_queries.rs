@@ -54,7 +54,11 @@ fn nearby_trees_use_real_forest_ids_and_do_not_query_a_foreign_body_in_fog() {
         assert!(turn.failures.is_empty(), "{:?}", turn.failures);
         assert_eq!(turn.bots[0].orders.len(), 1);
         let map = sessions[index].map();
-        let far = map.fountains[1 - index];
+        // Use the opposite base's walkable hero start below the fountain.
+        let far = bota_core::fountain_landing_aim(
+            map,
+            [bota_proto::Team::Radiant, bota_proto::Team::Dire][1 - index],
+        );
         let enemy = 1 - index;
         let command = sessions[enemy]
             .issue(IssuedOrder::hero(Order::Cheat {

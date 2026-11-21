@@ -378,7 +378,7 @@ fn an_item_aimed_past_reach_walks_its_carrier_in_first() {
 #[test]
 fn what_is_handed_over_lands_in_the_first_free_slot() {
     let (mut world, hero) = a_hero_with_gold(0);
-    let courier = the_courier(&world);
+    let courier = the_courier_beside_its_hero(&mut world);
     hand_item(&mut world, hero, ItemId::BOOTS, 0);
     assert!(world.put_item(hero, 0, Target::Unit(wire_id(courier))));
     world.step();
@@ -411,7 +411,7 @@ fn what_is_handed_over_lands_in_the_first_free_slot() {
 #[test]
 fn a_bag_with_no_room_is_handed_nothing() {
     let (mut world, hero) = a_hero_with_gold(0);
-    let courier = the_courier(&world);
+    let courier = the_courier_beside_its_hero(&mut world);
     world
         .inventory
         .get_mut(courier)

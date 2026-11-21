@@ -1,6 +1,6 @@
 //! Couriers: standing them up, sending them on errands, bringing them back.
 
-use bota_core::{ModifierKind, fountain_pos, hero_spawn_pos, rules};
+use bota_core::{ModifierKind, courier_home_pos, rules};
 use bota_proto::{AbilityId, Inflictor};
 
 use crate::game::{Errand, Inventory, Modifier, UnitOrder, World};
@@ -8,15 +8,14 @@ use crate::game::{Errand, Inventory, Modifier, UnitOrder, World};
 use crate::engine::Entity;
 
 impl World {
-    /// Stands a courier up for one seat by its own fountain, where its
-    /// side's heroes stand up: the fountain itself is a building no walker
-    /// stands in.
+    /// Stands a courier up for one seat by its own fountain, at its side's
+    /// courier home: the fountain itself is a building no walker stands in.
     /// The first time it is put on the map; after a fall the same courier
     /// stands again with what it carried, as Dota's ("Only the following
     /// units can respawn: Heroes, Couriers and Roshan", Liquipedia).
     pub fn stand_up_courier(&mut self, seat: usize) {
         let side = self.seats[seat].team;
-        let at = hero_spawn_pos(self.map, side);
+        let at = self.courier_home(seat);
         let courier = match self.seats[seat].courier {
             Some(courier) => {
                 self.raise_fallen_courier(seat, at);
@@ -263,11 +262,22 @@ impl World {
         false
     }
 
-    /// Whether a courier stands where the stash can be reached, walking to
-    /// that spot if it does not.
+    /// Whether a courier touches a home shop's volume. A courier outside every
+    /// home shop walks to its own spawn point to collect its items.
     fn at_the_stash(&mut self, seat: usize, courier: Entity) -> bool {
-        let shop = fountain_pos(self.map, self.seats[seat].team);
-        self.walk_into_reach(courier, shop, rules::COURIER_STASH_RANGE)
+        if self.at_shop(courier) {
+            return true;
+        }
+        let home = self.courier_home(seat);
+        self.set_order(courier, UnitOrder::Move { pos: home });
+        false
+    }
+
+    /// Where a seat's courier stands up and walks home to: the courier spawn
+    /// of the seat's slot among its side's seats.
+    fn courier_home(&self, seat: usize) -> bota_proto::Vec2 {
+        let side = self.seats[seat].team;
+        courier_home_pos(self.map, side, self.seat_team_slot(seat))
     }
 
     /// Carries what it holds to its owner, hands it over, and takes aboard
@@ -345,7 +355,7 @@ impl World {
     /// Walks home, to the spot by the fountain it stands up at, and stands
     /// there.
     fn go_home(&mut self, seat: usize, courier: Entity) -> bool {
-        let home = hero_spawn_pos(self.map, self.seats[seat].team);
+        let home = self.courier_home(seat);
         if self.pos(courier) == Some(home) {
             return true;
         }

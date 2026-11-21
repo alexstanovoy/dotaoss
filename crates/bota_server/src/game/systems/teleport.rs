@@ -1,7 +1,7 @@
 //! Teleporting by Town Portal Scroll: where a scroll may carry, the channel
 //! both sides see, how it ends, and carrying.
 
-use bota_core::{Scroll, clamp_to_map, fountain_pos, hero_spawn_pos, kind_def, point_along, rules};
+use bota_core::{Scroll, clamp_to_map, fountain_pos, kind_def, point_along, rules};
 use bota_proto::{EventKind, Fixed, Target, Team, UnitKind, Vec2};
 
 use crate::game::{
@@ -14,19 +14,16 @@ use crate::game::{
 const DIAGONAL_RAW: i64 = 46_341;
 /// The small clearance beyond a grounded unit's hull when placed.
 const LANDING_MARGIN: Fixed = Fixed::from_ratio(1, 5);
+/// Outposts use the short scroll reach. Wisdom Shrines cannot receive a scroll.
+const OUTPOST_SCROLL_MAX_DISTANCE: i32 = 250;
 
 impl World {
     /// Where `scroll` read by `user` at `target` carries: the building and
     /// the spot it lands on. Nothing when it carries nowhere.
     ///
-    /// A spot on the ground carries to the allied building standing nearest
-    /// it, landing on the spot itself when it lies between the scroll's
-    /// least and greatest distance of the building's centre and on the nearest point of that band when it
-    /// does not. A building aimed at is carried to at the band's inner edge,
-    /// on its side's fountain side. Nothing aimed at is Dota's double tap: the
-    /// fountain, from [`rules::SCROLL_FOUNTAIN_MIN_DISTANCE`] off it, landing
-    /// where heroes come in. Where the landing spot is closed ground,
-    /// an open candidate from the bounded search around it is taken.
+    /// The nearest allied building receives a ground-targeted scroll. An omitted
+    /// target carries to the fountain when the caster is far enough away.
+    /// A blocked landing searches nearby ground.
     pub fn scroll_destination(
         &self,
         user: Entity,
@@ -35,10 +32,10 @@ impl World {
     ) -> Option<(Entity, Vec2)> {
         let side = self.team.get(user).copied()?;
         let fountain = fountain_pos(self.map, side);
-        let (building, aim) = match target {
+        let (building, clicked) = match target {
             Target::Pos(pos) => {
                 let building = self.nearest_scroll_building(side, pos)?;
-                (building, self.scroll_aim(building, pos, fountain, scroll)?)
+                (building, pos)
             }
             Target::Unit(id) => {
                 let building = self.of_wire(id)?;
@@ -46,7 +43,7 @@ impl World {
                     return None;
                 }
                 let at = self.pos(building)?;
-                (building, self.scroll_aim(building, at, fountain, scroll)?)
+                (building, at)
             }
             Target::None => {
                 let from = self.pos(user)?;
@@ -57,9 +54,10 @@ impl World {
                     self.kind.get(*entity) == Some(&UnitKind::Fountain)
                         && self.takes_scrolls_of(*entity, side)
                 })?;
-                (building, hero_spawn_pos(self.map, side))
+                (building, self.pos(building)?)
             }
         };
+        let aim = self.scroll_aim(user, building, clicked, scroll)?;
         Some((building, self.open_landing_for(user, aim)?))
     }
 
@@ -92,26 +90,38 @@ impl World {
         best.map(|(_, entity)| entity)
     }
 
-    /// The spot aimed at, brought into the band a scroll lands in around a
-    /// building. A spot on the building's very centre is pushed out towards
-    /// the fountain.
+    /// A click inside minimum reach lands beyond the building's hull. A click
+    /// at its centre uses the caster's direction.
     fn scroll_aim(
         &self,
+        caster: Entity,
         building: Entity,
-        pos: Vec2,
-        fountain: Vec2,
+        clicked: Vec2,
         scroll: Scroll,
     ) -> Option<Vec2> {
         let centre = self.pos(building)?;
         let near = rules::units(scroll.min_distance);
-        let far = rules::units(scroll.max_distance);
-        let aim = if !pos.within(centre, far) {
-            point_along(centre, pos, far)
-        } else if pos.within(centre, near) {
-            let towards = if pos == centre { fountain } else { pos };
-            point_along(centre, towards, near)
+        let far = rules::units(if self.kind.get(building) == Some(&UnitKind::Outpost) {
+            scroll.max_distance.min(OUTPOST_SCROLL_MAX_DISTANCE)
         } else {
-            pos
+            scroll.max_distance
+        });
+        let span = centre.distance_squared(clicked);
+        let toward = if clicked == centre {
+            self.pos(caster)?
+        } else {
+            clicked
+        };
+        let aim = if span.min(far.squared_raw()) < near.squared_raw() {
+            let hull = self
+                .hull
+                .get(building)
+                .map_or(Fixed::ZERO, |hull| hull.collision);
+            point_along(centre, toward, near + hull)
+        } else if span > far.squared_raw() {
+            point_along(centre, toward, far)
+        } else {
+            clicked
         };
         Some(clamp_to_map(aim))
     }

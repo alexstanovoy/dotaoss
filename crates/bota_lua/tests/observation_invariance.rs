@@ -115,8 +115,12 @@ fn hidden_trees_creeps_courier_orders_and_foreign_queues_cannot_change_observati
             commands.push(
                 session
                     .issue(IssuedOrder::hero(Order::Cheat {
+                        // Use the hero start on open ground below the Dire fountain.
                         cheat: Cheat::Teleport {
-                            at: map.fountains[observer],
+                            at: bota_core::fountain_landing_aim(
+                                map,
+                                [bota_proto::Team::Radiant, bota_proto::Team::Dire][observer],
+                            ),
                         },
                     }))
                     .unwrap(),

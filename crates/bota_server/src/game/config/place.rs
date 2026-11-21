@@ -47,7 +47,28 @@ pub fn tree_positions(map: &bota_core::MapDef, terrain: &MapTerrain) -> Vec<Vec2
 pub fn lane_routes(map: &'static bota_core::MapDef) -> [[Vec<Vec2>; 3]; 2] {
     let field = Clearance::of_map(map);
     let mut planner = Planner::new();
-    lane_routes_on(map, &field, &mut planner)
+    lane_routes_on(map, &field, &mut planner).map(|side| {
+        side.map(|route| route.unwrap_or_else(|error| panic!("map {:?}: {error}", map.id)))
+    })
+}
+
+#[derive(Debug)]
+pub struct LaneRouteError {
+    pub(crate) prefix: Vec<Vec2>,
+    team: Team,
+    lane: u8,
+    from: Vec2,
+    to: Vec2,
+}
+
+impl std::fmt::Display for LaneRouteError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "{:?} lane {} has no walkable leg from {:?} to {:?}",
+            self.team, self.lane, self.from, self.to
+        )
+    }
 }
 
 /// The walked route of every lane, both sides, indexed by team then lane,
@@ -56,7 +77,7 @@ pub fn lane_routes_on(
     map: &bota_core::MapDef,
     field: &Clearance,
     planner: &mut Planner,
-) -> [[Vec<Vec2>; 3]; 2] {
+) -> [[Result<Vec<Vec2>, LaneRouteError>; 3]; 2] {
     let mut build = |team: Team| {
         let ob = Obstacles {
             field,
@@ -84,12 +105,12 @@ fn walk_lane(
     planner: &mut Planner,
     team: Team,
     lane: u8,
-) -> Vec<Vec2> {
+) -> Result<Vec<Vec2>, LaneRouteError> {
     // The landmarks the team's creeps march through, spawner first.
     let mut marks = vec![creep_spawn_pos(map, team, lane)];
     marks.extend(lane_route(map, team, lane));
     if marks.len() < 2 {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let room = rules::units(rules::WIDEST_MARCHER);
     let stops: Vec<Vec2> = marks
@@ -107,12 +128,26 @@ fn walk_lane(
         .collect();
     let mut out = Vec::new();
     for leg in stops.windows(2) {
-        out.extend(planner.find_path(ob, leg[0], leg[1], room));
-        if out.last() != Some(&leg[1]) {
-            out.push(leg[1]);
+        let (from, to) = (leg[0], leg[1]);
+        let mut previous = from;
+        for point in planner.find_path(ob, from, to, room) {
+            if !ob.map_clear(previous, point, room) {
+                break;
+            }
+            out.push(point);
+            previous = point;
+        }
+        if previous != to || !ob.map_fits(to, room) {
+            return Err(LaneRouteError {
+                prefix: out,
+                team,
+                lane,
+                from,
+                to,
+            });
         }
     }
-    out
+    Ok(out)
 }
 
 /// The team whose tower or Ancient stands at a spot, if one does.

@@ -44,7 +44,7 @@ fn reader(observer: usize, actor: usize) -> LuaTeam {
             assert(type(shots)=='table' and #shots>0)
             local shot=shots[1]
             assert(shot.location.x>=-216 and shot.location.x<=384)
-            assert(shot.location.y==-216, "projectile y="..shot.location.y)
+            assert(shot.location.y==84, "projectile y="..shot.location.y)
             assert(shot.is_attack==true and shot.is_dodgeable==true)
             assert(shot.ability==nil)
             if phase==1 then
@@ -85,8 +85,9 @@ fn incoming_attacks_follow_real_missiles_without_revealing_an_unseen_caster() {
                 &mut Vec::new(),
             );
             for (index, at) in [
-                (actor, Vec2::from_ints(9000, 9000)),
-                (observer, Vec2::from_ints(9550, 9000)),
+                // Place both actors 300 units north of the rock at (9550, 9000).
+                (actor, Vec2::from_ints(9000, 9300)),
+                (observer, Vec2::from_ints(9550, 9300)),
             ] {
                 let id = world.seats[index].unit.expect("hero");
                 world.cheat(
@@ -146,7 +147,7 @@ fn incoming_attacks_follow_real_missiles_without_revealing_an_unseen_caster() {
             );
             let id = world.seats[actor].unit.expect("actor");
             let map = bota_core::map_of(bota_core::MAP2_ID);
-            let at = bota_core::fountain_pos(
+            let at = bota_core::fountain_landing_aim(
                 map,
                 if actor == 0 {
                     Team::Radiant

@@ -5,7 +5,7 @@
 
 use bota_proto::{Team, Vec2};
 
-use crate::{MapDef, ShopGeometry, rules, segment_distance_squared};
+use crate::{HeroStart, MapDef, ShopGeometry, rules, segment_distance_squared};
 
 /// The fountain position of a team. The jungle's is the map center.
 #[inline]
@@ -42,24 +42,73 @@ pub fn at_base_shop(map: &impl ShopGeometry, pos: Vec2) -> bool {
         .any(|fountain| pos.within(*fountain, rules::units(map.shop_range())))
 }
 
-/// Where a team's heroes come in at the start of a match: the map's player
-/// start where it has one, else where they respawn.
-pub fn hero_start_pos(map: &MapDef, team: Team) -> Vec2 {
-    match (map.hero_starts, team) {
-        (Some([radiant, _]), Team::Radiant) => radiant,
-        (Some([_, dire]), Team::Dire) => dire,
-        _ => hero_spawn_pos(map, team),
+/// The map's player starts for one team, in entity order.
+pub fn hero_starts(map: &MapDef, team: Team) -> &'static [HeroStart] {
+    match team {
+        Team::Radiant => map.hero_starts[0],
+        Team::Dire => map.hero_starts[1],
+        Team::Neutral => &[],
     }
 }
 
-/// Where a team's hero appears, beside the fountain rather than inside it.
-pub fn hero_spawn_pos(map: &MapDef, team: Team) -> Vec2 {
+/// Where the team's first hero comes in.
+pub fn hero_start_pos(map: &MapDef, team: Team) -> Vec2 {
+    hero_start_for_slot(map, team, 0, &mut 0)
+}
+
+/// Select a numbered start by zero-based team slot. The cursor rotates through
+/// the authored starts when a slot has no match.
+pub fn hero_start_for_slot(map: &MapDef, team: Team, slot: usize, cursor: &mut u8) -> Vec2 {
+    let starts = hero_starts(map, team);
+    if starts.is_empty() {
+        return fountain_landing_aim(map, team);
+    }
+    if let Some(slot) = slot.checked_add(1).and_then(|slot| u8::try_from(slot).ok())
+        && let Some(start) = starts.iter().find(|start| start.team_slot == Some(slot))
+    {
+        return start.at;
+    }
+    let next = usize::from(*cursor) % starts.len();
+    *cursor = ((next + 1) % starts.len()) as u8;
+    starts[next].at
+}
+
+/// The fallback landing beside a fountain. Numbered player starts are separate.
+pub fn fountain_landing_aim(map: &MapDef, team: Team) -> Vec2 {
     let offset = match team {
         Team::Radiant => Vec2::from_ints(rules::HERO_SPAWN_OFFSET, rules::HERO_SPAWN_OFFSET),
         Team::Dire => Vec2::from_ints(-rules::HERO_SPAWN_OFFSET, -rules::HERO_SPAWN_OFFSET),
         Team::Neutral => Vec2::ZERO,
     };
     fountain_pos(map, team) + offset
+}
+
+/// Where a side's couriers stand up, as the game looks it up: by the player's
+/// slot in the side, else the side's own spawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CourierSpots {
+    /// The side's courier spawn, for a slot that has none of its own.
+    pub team: Vec2,
+    /// The spawns of the side's slots, the first slot's first.
+    pub slots: &'static [Vec2],
+}
+
+/// Where the courier of the side's `slot`-th player (from zero) stands up,
+/// rises again and walks home to: the map's courier spawn for that slot, else
+/// an available spawn for its side. Maps without courier spawns use the
+/// fountain fallback.
+pub fn courier_home_pos(map: &MapDef, team: Team, slot: usize) -> Vec2 {
+    let spots = match (map.courier_spots, team) {
+        (Some([radiant, _]), Team::Radiant) => radiant,
+        (Some([_, dire]), Team::Dire) => dire,
+        _ => return fountain_landing_aim(map, team),
+    };
+    spots
+        .slots
+        .get(slot)
+        .or_else(|| spots.slots.first())
+        .copied()
+        .unwrap_or(spots.team)
 }
 
 /// The tier of the tower of a team standing exactly at a position, if one

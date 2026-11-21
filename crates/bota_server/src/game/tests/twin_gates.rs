@@ -217,27 +217,13 @@ fn a_warp_channels_four_seconds_and_lands_on_the_other_gates_exit_facing_out_of_
 
 #[test]
 fn the_exits_are_one_hundred_and_forty_south_of_the_install_spots() {
-    // npc_dota_portal1 (-6457.690918, 7599.036621) and npc_dota_portal2
-    // (6425.52832, -7313.782715), shifted by 9216.
-    let hundredths = |v: Fixed| (i64::from(v.raw) * 100 + (1 << 15)) >> 16;
-    let spots: Vec<(i64, i64, i64, i64)> = DOTA_TWIN_GATES
-        .iter()
-        .map(|g| {
-            (
-                hundredths(g.at.x),
-                hundredths(g.at.y),
-                hundredths(g.exit.x),
-                hundredths(g.exit.y),
-            )
-        })
-        .collect();
-    assert_eq!(
-        spots,
-        vec![
-            (275_831, 1_681_504, 275_831, 1_667_504),
-            (1_564_153, 190_222, 1_564_153, 176_222)
-        ]
-    );
+    // The spots are the map's own (generated from its `npc_dota_portal` entities); each exit is
+    // 140 units south of its gate, as the game's warp puts it.
+    assert_eq!(DOTA_TWIN_GATES.len(), 2);
+    for gate in DOTA_TWIN_GATES {
+        assert_eq!(gate.exit.x, gate.at.x, "{gate:?}");
+        assert_eq!(gate.at.y - gate.exit.y, Fixed::from_int(140), "{gate:?}");
+    }
 }
 
 #[test]
@@ -375,7 +361,8 @@ fn queued_orders_run_on_after_the_warp() {
         let at = gate(&world, 1);
         order(&mut world, 0, None, click(at), false)
     };
-    let onward = DOTA_TWIN_GATES[0].exit + Vec2::from_ints(0, -400);
+    // Follow the northern gate's ledge east. A cliff blocks travel south.
+    let onward = DOTA_TWIN_GATES[0].exit + Vec2::from_ints(400, 0);
     order(
         &mut world,
         0,
@@ -909,8 +896,9 @@ fn a_warp_begins_for_no_caster_that_has_fallen() {
 fn a_click_taken_before_a_stun_waits_for_it_to_lift() {
     let mut world = gates_match(&[Team::Radiant]);
     let caster = hero(&world, 0);
+    // Stay on the southern rim and start about 570 units from the gate.
     world.transform.get_mut(caster).expect("standing").pos =
-        DOTA_TWIN_GATES[1].at + Vec2::from_ints(0, -700);
+        DOTA_TWIN_GATES[1].exit + Vec2::from_ints(-400, 400);
     world.set_order(caster, UnitOrder::Stand);
     world.settle();
     let at = gate(&world, 1);

@@ -96,18 +96,31 @@ fn a_non_hero_kills_gold_is_hidden_from_the_other_side() {
         let order = |slot: usize| OutgoingOrder {
             seq: tick,
             unit: None,
+            // Target the other base on walkable ground beside its raised fountain.
             order: Order::Attack {
-                target: Target::Pos(map.fountains[1 - slot]),
+                target: Target::Pos(bota_core::fountain_landing_aim(
+                    map,
+                    [bota_proto::Team::Dire, bota_proto::Team::Radiant][slot],
+                )),
             },
             seen: tick,
             queue: false,
         };
-        // Told once: the attack-move runs on, and a fresh order would break each swing off.
+        // Give the attack-move when idle, including after a respawn. Reissuing it during
+        // the opening river fight would cancel each attack.
         let first = !std::mem::replace(&mut ordered, true);
+        let idle = |slot: usize| {
+            let world = local.world();
+            world.seats[slot]
+                .unit
+                .and_then(|unit| world.orders.get(unit))
+                .is_some_and(|orders| matches!(orders.current, crate::game::UnitOrder::Idle))
+        };
+        let tell = [first || idle(0), first || idle(1)];
         streams = local
             .step(&[
-                first.then(|| order(0)).as_slice(),
-                first.then(|| order(1)).as_slice(),
+                tell[0].then(|| order(0)).as_slice(),
+                tell[1].then(|| order(1)).as_slice(),
             ])
             .expect("a step");
         if streams[0]

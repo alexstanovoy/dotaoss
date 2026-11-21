@@ -1774,7 +1774,7 @@ fn order_legality_allows_free_purchases_on_the_hero_demo_map_at_zero_gold() {
         ..super::support::config()
     };
     let (mut local, _) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("match");
-    let home = bota_core::hero_spawn_pos(map_of(HERO_DEMO_ID), Team::Radiant);
+    let home = bota_core::fountain_landing_aim(map_of(HERO_DEMO_ID), Team::Radiant);
     for (seq, cheat) in [
         (1, Cheat::Gold { amount: -10_000 }),
         (2, Cheat::Teleport { at: home }),

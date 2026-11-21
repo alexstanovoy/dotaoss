@@ -251,7 +251,8 @@ fn hidden_control_changes_never_change_the_other_seats_script_results() {
             (&mut sa[observer], &mut ca[observer]),
             (&mut sb[observer], &mut cb[observer]),
         ] {
-            let at = session.map().fountains[observer];
+            // The hero start is walkable. The raised fountain itself can reject a teleport.
+            let at = bota_core::hero_start_pos(session.map(), session.team());
             commands.push(
                 session
                     .issue(IssuedOrder::hero(Order::Cheat {

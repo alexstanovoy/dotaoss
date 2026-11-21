@@ -65,6 +65,13 @@ impl bota_core::ShopGeometry for MatchStatic {
     fn secret_shop_corners(&self) -> impl Iterator<Item = &[Vec2]> {
         self.secret_shops.iter().map(|shop| shop.corners.as_slice())
     }
+    /// The built-in map's: a match's map is one of them, by its id.
+    fn home_shop_corners(&self) -> impl Iterator<Item = &[Vec2]> {
+        bota_core::map_of(self.metadata.map)
+            .home_shops
+            .iter()
+            .map(|zone| zone.corners)
+    }
 }
 
 impl MatchStatic {

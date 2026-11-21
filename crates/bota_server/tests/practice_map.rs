@@ -163,8 +163,9 @@ fn pudge_can_be_picked_and_walks_in_a_practice_match() {
     let mut options = opts();
     options.spectators = Spectators::Open;
     let server = thread::spawn(move || run(listener, options));
-    // Four hundred units from where the hero stands.
-    let goal = Vec2::from_ints(2040, 2958);
+    let start = bota_core::hero_start_pos(bota_core::map_of(MapId(0)), bota_proto::Team::Radiant);
+    // East across the plaza, away from the cliffs west and north of the start.
+    let goal = start + Vec2::from_ints(400, -100);
     let player = spawn_player(address.clone(), HeroId::PUDGE, Some(goal));
 
     let mut watcher = Link::connect(&address, Duration::from_secs(30)).expect("a connection");

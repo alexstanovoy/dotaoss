@@ -1,8 +1,8 @@
 //! What a kill pays, what the clock pays, and getting a hero back on its feet.
 
 use bota_core::{
-    GoldRange, HERO, ModifierKind, assist_gold, denied_xp, fountain_pos, hero_bounty, hero_def,
-    hero_kill_xp, hero_spawn_pos, kind_def, passive_gold_by, rules,
+    GoldRange, HERO, ModifierKind, assist_gold, denied_xp, fountain_landing_aim, fountain_pos,
+    hero_bounty, hero_def, hero_kill_xp, kind_def, passive_gold_by, rules,
 };
 use bota_proto::{EventKind, GoldAward, GoldAwardKind, Team, UnitKind, Vec2};
 
@@ -694,7 +694,12 @@ impl World {
             self.rise_where_fell(index, fell);
             return;
         }
-        let at = hero_spawn_pos(self.map, self.seats[index].team);
+        let seat = &self.seats[index];
+        let at = if self.map.respawn_where_fell {
+            fountain_landing_aim(self.map, seat.team)
+        } else {
+            self.hero_entry_position(index)
+        };
         self.raise_fallen_hero(index, at);
         let Some(hero) = self.seats[index].unit else {
             return;

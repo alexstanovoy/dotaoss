@@ -151,7 +151,7 @@ fn carries(view: &WorldView, item: ItemId) -> bool {
 /// fountain of the demo map.
 fn spot() -> Vec2 {
     let map = bota_core::map_of(MapId(1));
-    let fountain = bota_core::hero_spawn_pos(map, bota_proto::Team::Radiant);
+    let fountain = bota_core::fountain_landing_aim(map, bota_proto::Team::Radiant);
     fountain + Vec2::from_ints(1200, 1200)
 }
 
@@ -301,7 +301,7 @@ fn steps() -> Vec<Step> {
             asked: Typed("-respawn"),
             holds: |v| {
                 let map = bota_core::map_of(MapId(1));
-                let home = bota_core::hero_spawn_pos(map, bota_proto::Team::Radiant);
+                let home = bota_core::fountain_landing_aim(map, bota_proto::Team::Radiant);
                 my_hero(v)
                     .is_some_and(|hero| hero.pos.within(home, bota_proto::Fixed::from_int(400)))
             },

@@ -1,8 +1,8 @@
 //! Map2 geometry, waves, and end-of-tick match completion.
 
 use bota_core::{
-    CellGrid, MAP2_ID, MAP2_TICK_CAP, MAPS, hero_spawn_pos, item_def, lane_polyline, lane_route,
-    map_of, passive_gold_by, rules, wave_plan,
+    CellGrid, MAP2_ID, MAP2_TICK_CAP, MAPS, fountain_landing_aim, item_def, lane_polyline,
+    lane_route, map_of, passive_gold_by, rules, wave_plan,
 };
 
 use crate::game::{
@@ -208,8 +208,8 @@ fn map0_and_map2_initial_worlds_have_identical_buildings_heroes_and_shops() {
     for team in [Team::Radiant, Team::Dire] {
         assert_eq!(mortal(mid.view(team)), full.view(team));
         assert_eq!(
-            hero_spawn_pos(mid.map, team),
-            hero_spawn_pos(full.map, team)
+            fountain_landing_aim(mid.map, team),
+            fountain_landing_aim(full.map, team)
         );
     }
     let full_info = config(MapId(0)).info();

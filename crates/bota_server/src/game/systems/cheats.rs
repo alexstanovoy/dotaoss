@@ -5,7 +5,7 @@
 //! experience, a respawn as a respawn, waves and camps as the spawners lay
 //! them), so a match with cheats stays as deterministic as one without.
 
-use bota_core::{HERO, hero_def, hero_spawn_pos, rules};
+use bota_core::{HERO, fountain_landing_aim, hero_def, rules};
 use bota_proto::{
     Cheat, CreepSide, EventKind, ItemId, RejectReason, SlotId, Target, Team, UnitKind, Vec2,
     modifier_ticks_bounded,
@@ -673,7 +673,7 @@ impl World {
             _ if self.seats[seat].dead() => self.respawn(seat),
             None => {}
             Some(unit) => {
-                let fountain = hero_spawn_pos(self.map, self.seats[seat].team);
+                let fountain = fountain_landing_aim(self.map, self.seats[seat].team);
                 let Some(at) = self.open_landing_for(unit, fountain) else {
                     return;
                 };
@@ -799,6 +799,12 @@ impl World {
             self.seats[seat].team,
             self.seats[seat].hero,
         );
+        let def = hero_def(hero).map_or(&HERO, |def| def.unit);
+        let body = crate::game::LandingBody::of_def(def, team);
+        let aim = fountain_landing_aim(self.map, team);
+        let Some(at) = self.open_landing_as(body, aim) else {
+            return;
+        };
         let mut fresh = Seat::new(slot, team, hero, rules::STARTING_GOLD, rules::STASH_SLOTS);
         let old = &self.seats[seat];
         fresh.unit = old.unit;
@@ -822,7 +828,6 @@ impl World {
             nc.emitted = emitted;
             self.ensure_neutral_offers();
         }
-        let at = hero_spawn_pos(self.map, team);
         // The same hero starts over: nothing learned, carried or worn.
         let Some(unit) = self.seats[seat].unit else {
             let unit = self.spawn_hero(team, at, slot, hero);

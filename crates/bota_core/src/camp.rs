@@ -44,8 +44,8 @@ pub struct CampDef {
     /// How many whole sizes a flooded camp grows by: the map's
     /// `maxupgradecount`. Zero for any other.
     pub evolutions: u8,
-    /// The camp's spawn box: while a unit stands in it on the minute mark,
-    /// the camp puts nothing out.
+    /// Occupancy volume at the minute mark. Its footprint can cross cliffs
+    /// and other blocked cells. Spawn positions are checked separately.
     pub spawn_box: SpawnBox,
 }
 

@@ -120,6 +120,11 @@ pub(crate) fn map_buildings(map: &MapDef) -> usize {
 }
 
 pub(crate) fn config() -> MatchConfig {
+    config_on(MapId(1))
+}
+
+/// [`config`] on another map.
+pub(crate) fn config_on(map: MapId) -> MatchConfig {
     MatchConfig {
         starting_gold_lost: Vec::new(),
         economy_events: Vec::new(),
@@ -131,7 +136,7 @@ pub(crate) fn config() -> MatchConfig {
             team: Team::Radiant,
             hero: HeroId::SHADOW_FIEND,
         }],
-        map: MapId(1),
+        map,
         mode: TickMode::Lockstep,
         ack_timeout_ticks: 30,
         cheats: false,
@@ -139,8 +144,8 @@ pub(crate) fn config() -> MatchConfig {
         immortal_structures: false,
         immortal_heroes: false,
         neutral_items: false,
-        objectives: bota_core::map_of(MapId(1)).default_objectives,
-        runes: bota_core::map_of(MapId(1)).default_runes,
+        objectives: bota_core::map_of(map).default_objectives,
+        runes: bota_core::map_of(map).default_runes,
         catalogue: bota_core::Catalogue::FULL,
     }
 }
@@ -161,6 +166,37 @@ pub(crate) fn run(world: &mut World, ticks: u32) {
 pub(crate) fn match_hero() -> (World, Entity) {
     let world = World::for_match(&config(), config().rng());
     let hero = world.seats[0].unit.expect("stood up");
+    (world, hero)
+}
+
+/// A match on the big map, its hero with gold standing on open ground that no home shop's volume
+/// reaches: out of its stash's reach. On the hero demo map there is no such ground (one home shop
+/// covers all of it), so a test of what lies beyond the stash plays on the big map.
+pub(crate) fn a_hero_beyond_the_stash(gold: i32) -> (World, Entity) {
+    let config = config_on(MapId(0));
+    let mut world = World::for_match(&config, config.rng());
+    let hero = world.seats[0].unit.expect("stood up");
+    world.seats[0].gold = gold;
+    world.settle();
+    let bound = world.hull.get(hero).expect("a hull").bound;
+    let [radiant, dire] = world.map.fountains;
+    let middle = Vec2::from_ints(
+        (radiant.x.to_int() + dire.x.to_int()) / 2,
+        (radiant.y.to_int() + dire.y.to_int()) / 2,
+    );
+    let at = (0..32)
+        .map(|step| middle + Vec2::from_ints(64 * step, -64 * step))
+        .find(|at| world.clearance.stands_clear(*at))
+        .expect("open ground about the middle of the map");
+    assert!(
+        !world
+            .map
+            .home_shops
+            .iter()
+            .any(|zone| bota_core::shop_zone_touches(zone.corners, at, bound))
+    );
+    world.transform.get_mut(hero).expect("standing").pos = at;
+    world.step();
     (world, hero)
 }
 
@@ -762,6 +798,16 @@ pub(crate) fn a_camp_at(world: &mut World, at: Vec2) -> Vec<Entity> {
 
 pub(crate) fn the_courier(world: &World) -> Entity {
     world.seats[0].courier.expect("a seat has a courier")
+}
+
+/// Seat 0's courier, stood beside its hero, for a test of what passes between them at hand: the
+/// map's courier spawn need not lie beside the hero's start.
+pub(crate) fn the_courier_beside_its_hero(world: &mut World) -> Entity {
+    let courier = the_courier(world);
+    let hero = world.seats[0].unit.expect("a hero");
+    let at = world.pos(hero).expect("standing") + Vec2::from_ints(100, 0);
+    world.transform.get_mut(courier).expect("standing").pos = at;
+    courier
 }
 
 /// Takes seat 0 to a level, its courier with it, settled; answers the

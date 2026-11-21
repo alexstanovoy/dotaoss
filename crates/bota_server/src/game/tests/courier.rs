@@ -1,8 +1,8 @@
 //! Couriers and their errands.
 
 use bota_core::{
-    MELEE_CREEP, ModifierKind, RANGED_CREEP, TOWERS, UnitDef, fountain_pos, hero_def,
-    hero_spawn_pos, isqrt64, rules,
+    MELEE_CREEP, ModifierKind, RANGED_CREEP, TOWERS, UnitDef, courier_home_pos, fountain_pos,
+    hero_def, isqrt64, rules,
 };
 
 use crate::game::{
@@ -50,7 +50,7 @@ fn a_courier_brought_down_comes_back_in_its_own_time() {
     );
     assert_eq!(
         world.transform.get(back).map(|at| at.pos),
-        Some(hero_spawn_pos(world.map, Team::Radiant)),
+        Some(courier_home_pos(world.map, Team::Radiant, 0)),
         "by its own fountain"
     );
 }
@@ -58,7 +58,7 @@ fn a_courier_brought_down_comes_back_in_its_own_time() {
 #[test]
 fn a_courier_fetches_the_stash_hands_it_over_and_turns_for_home() {
     let (mut world, hero, courier) = a_match();
-    let home = hero_spawn_pos(world.map, Team::Radiant);
+    let home = courier_home_pos(world.map, Team::Radiant, 0);
     let boots = ItemId::BOOTS;
     world.seats[0].stash.slots[0] = Some(fresh_stack(ItemId::BOOTS, 0));
     // Standing at the fountain, it takes what waits there on the next tick.
@@ -147,7 +147,7 @@ fn an_order_goes_to_the_unit_it_names_and_only_to_ones_this_seat_drives() {
 #[test]
 fn a_courier_told_to_go_at_a_unit_follows_it() {
     let (mut world, _, courier) = a_match();
-    let home = hero_spawn_pos(world.map, Team::Radiant);
+    let home = courier_home_pos(world.map, Team::Radiant, 0);
     // Something of its own side standing a way off, that then walks further.
     let mark = world.spawn_unit(&MELEE_CREEP, Team::Radiant, home + Vec2::from_ints(700, 0));
     world.settle();
@@ -174,20 +174,18 @@ fn a_courier_told_to_go_at_a_unit_follows_it() {
 }
 
 #[test]
-fn a_courier_at_the_fountain_reaches_the_stash_itself() {
-    let (mut world, hero, courier) = a_match();
+fn a_courier_at_its_spawn_reaches_the_stash_itself() {
+    let (mut world, hero) = a_hero_beyond_the_stash(0);
+    let courier = the_courier(&world);
     let boots = ItemId::BOOTS;
     world.seats[0].stash.slots[0] = Some(fresh_stack(ItemId::BOOTS, 0));
-    // The hero is out in the lane, so the stash is nothing to it.
-    world.transform.get_mut(hero).expect("standing").pos =
-        fountain_pos(world.map, Team::Radiant) + Vec2::from_ints(4000, 0);
     assert!(
         !world.move_item(SlotId(0), hero, BAG_SLOTS, 0),
-        "out in the lane a hero cannot reach into the stash"
+        "beyond every home shop a hero cannot reach into the stash"
     );
     assert!(
         world.move_item(SlotId(0), courier, BAG_SLOTS, 0),
-        "the courier at the fountain reaches it"
+        "the courier at its spawn reaches it"
     );
     assert_eq!(
         slot_of(&world, courier, 0).map(|held| held.id),
@@ -361,7 +359,7 @@ fn taking_the_stash_carries_it_on_without_being_asked_twice() {
 #[test]
 fn an_errand_with_nothing_to_do_sends_the_courier_home() {
     let (mut world, _, courier) = a_match();
-    let home = hero_spawn_pos(world.map, Team::Radiant);
+    let home = courier_home_pos(world.map, Team::Radiant, 0);
     world.transform.get_mut(courier).expect("standing").pos = rules::DEMO_LANE_CORNERS[0];
     // Nothing in the stash and nothing in its hands.
     assert!(world.courier_take_stash(courier));
@@ -1022,6 +1020,9 @@ fn a_courier_in_its_fountains_rejuvenation_takes_nothing_and_is_hit_again_once_i
 #[test]
 fn a_courier_moves_at_550_in_its_fountains_rejuvenation_and_3_s_after_it_leaves() {
     let (mut world, _, courier) = a_match();
+    // Beside the fountain, a second's walk east stays inside its aura.
+    world.transform.get_mut(courier).expect("standing").pos =
+        bota_core::fountain_landing_aim(world.map, Team::Radiant);
     world.settle();
     world.step();
     let pace = |world: &World| {
@@ -1068,6 +1069,12 @@ fn a_courier_moves_at_550_in_its_fountains_rejuvenation_and_3_s_after_it_leaves(
 
 fn courier_with_mixed_lock_cargo() -> (World, Entity, Entity) {
     let (mut world, hero, courier) = a_match();
+    load_mixed_lock_cargo(&mut world, courier);
+    (world, hero, courier)
+}
+
+/// Boots and Gloves locked, a Clarity unlocked, aboard the courier.
+fn load_mixed_lock_cargo(world: &mut World, courier: Entity) {
     for (slot, item) in [ItemId::BOOTS, ItemId::CLARITY, ItemId::GLOVES]
         .into_iter()
         .enumerate()
@@ -1076,7 +1083,7 @@ fn courier_with_mixed_lock_cargo() -> (World, Entity, Entity) {
             Some(fresh_stack(item, u8::from(item == ItemId::CLARITY)));
         if slot != 1 {
             advance_validated(
-                &mut world,
+                world,
                 Some(courier),
                 Order::SetCombineLock {
                     slot: bota_proto::ItemSlot(slot as u8),
@@ -1085,7 +1092,6 @@ fn courier_with_mixed_lock_cargo() -> (World, Entity, Entity) {
             );
         }
     }
-    (world, hero, courier)
 }
 
 /// Valve 7.23c excludes combine-locked items from Return Items. The June 24,
@@ -1157,8 +1163,9 @@ fn assert_only_unlocked_cargo_returned(world: &World, courier: Entity) {
 /// not manual courier-to-stash drags (Valve June 24, 2025; explicit-move parity decision).
 #[test]
 fn locked_return_manual_stash_moves_are_allowed_at_the_shop() {
-    let (mut world, hero, courier) = courier_with_mixed_lock_cargo();
-    world.transform.get_mut(hero).expect("hero standing").pos = rules::DEMO_LANE_CORNERS[0];
+    let (mut world, hero) = a_hero_beyond_the_stash(0);
+    let courier = the_courier(&world);
+    load_mixed_lock_cargo(&mut world, courier);
     assert!(
         !world.at_shop(hero),
         "stash access comes from the courier, not its distant owner"
@@ -1215,6 +1222,7 @@ fn locked_return_after_owner_death_keeps_locked_cargo_aboard() {
 #[test]
 fn locked_return_after_a_full_bag_handoff_keeps_locked_cargo_aboard() {
     let (mut world, hero, courier) = courier_with_mixed_lock_cargo();
+    the_courier_beside_its_hero(&mut world);
     world
         .inventory
         .get_mut(hero)
@@ -1243,7 +1251,10 @@ fn locked_return_after_a_full_bag_handoff_keeps_locked_cargo_aboard() {
     );
     assert_eq!(held(&world, hero), BAG_SLOTS);
     assert_eq!(held(&world, courier), 3, "nothing could be handed over");
-    run(&mut world, 30);
+    // Back to the stash from beside its hero, then on to its spawn.
+    step_until(&mut world, 400, |world| {
+        world.errand.get(courier) == Some(&Errand::None)
+    });
     assert_only_unlocked_cargo_returned(&world, courier);
 }
 
@@ -1362,4 +1373,21 @@ fn courier_retrieve_then_transfer_hands_over_within_400() {
     );
     assert!(slot_of(&world, courier, 0).is_none());
     assert_eq!(world.errand.get(courier), Some(&Errand::GoingHome));
+}
+
+#[test]
+fn both_teams_ground_couriers_stand_on_clear_ground_at_match_start() {
+    let mut setup = config();
+    setup.map = bota_proto::MapId(0);
+    setup.picks = fiend_against_fiend();
+    let world = World::for_match(&setup, setup.rng());
+    for seat in &world.seats {
+        let courier = seat.courier.expect("a courier");
+        let at = world.pos(courier).expect("the courier stands");
+        assert!(
+            world.landing_clear(courier, at),
+            "{:?} courier on blocked ground {at:?}",
+            seat.team
+        );
+    }
 }

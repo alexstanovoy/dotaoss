@@ -1,10 +1,18 @@
 use bota_client_core::{AckPolicy, ClientSession, Ingested, MatchStatic, SessionOptions};
 use bota_core::{Catalogue, MAP2_ID, map_of};
-use bota_proto::{HeroId, MapId, Pick, ServerMsg, SlotId, Team, TickMode};
+use bota_proto::{HeroId, MapId, Pick, ServerMsg, SlotId, Team, TickMode, Vec2};
 use bota_server::{
     game::{MatchConfig, OrderDelay},
     local::LocalMatch,
 };
+
+/// Dry, open mid lane ground on the Radiant side of the river: the map's centre is river water on
+/// the 7.42 ground, where a scene staged by teleports does not stand as it was written.
+#[allow(
+    dead_code,
+    reason = "shared among the tests that stage heroes near mid"
+)]
+pub const OPEN_MID: Vec2 = Vec2::from_ints(8400, 8400);
 
 pub fn opening(teams: &[Team]) -> (LocalMatch, Vec<Vec<ServerMsg>>) {
     opening_heroes(
@@ -409,7 +417,7 @@ pub fn stationary_creep_encounter(
     use bota_proto::{Cheat, ControlKind, Fixed, ModifierSpec, Order, Target, Vec2};
     let (mut local, mut sessions) =
         local_for_heroes_with_cheats(&[(Team::Radiant, hero), (Team::Dire, HeroId::SHADOW_FIEND)]);
-    let at = Vec2::from_ints(9216, 9216);
+    let at = OPEN_MID;
     let orders: Vec<_> = [
         Cheat::Teleport { at },
         Cheat::CreateCreeps {

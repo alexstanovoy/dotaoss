@@ -16,6 +16,30 @@ use crate::game::{
 };
 use crate::profile::{Phase, ScopeGuard};
 
+#[derive(Clone, Copy, Default)]
+pub(super) struct HeroStartCursor(pub(super) [u8; 2]);
+
+impl crate::engine::StateHash for HeroStartCursor {
+    fn state_hash(&self, fnv: &mut crate::engine::Fnv) {
+        if self.0 != [0; 2] {
+            fnv.u8(0xb9);
+            fnv.u8(self.0[0]);
+            fnv.u8(self.0[1]);
+        }
+    }
+}
+
+#[cfg(test)]
+impl crate::engine::Specimen for HeroStartCursor {
+    fn low() -> Self {
+        Self::default()
+    }
+
+    fn high() -> Self {
+        Self([1, 2])
+    }
+}
+
 world_tables! {
     /// Everything a match is made of.
     ///
@@ -31,6 +55,8 @@ world_tables! {
         pub tick: u32 = 0;
         /// A place per player.
         pub seats: Vec<Seat> = Vec::new();
+        /// Next unnumbered player start to use on each side, in entity order.
+        pub(super) next_hero_start: HeroStartCursor = HeroStartCursor::default();
         /// What each side's shop has left of every item sold from a limited
         /// stock, by side, then in catalog order.
         pub shop_stock: Vec<crate::game::ShopStock> = crate::game::fresh_stock(bota_core::Catalogue::FULL);
@@ -743,7 +769,10 @@ impl World {
     /// Lays the lane routes on the ground as it stands, and puts every
     /// marcher at the waypoint of its new route nearest to where it is.
     fn lay_lane_routes(&mut self) {
-        let routes = crate::game::lane_routes_on(self.map, &self.clearance, &mut self.planner);
+        // A live obstruction can close a lane. Keep its walked prefix until
+        // the ground changes again.
+        let routes = crate::game::lane_routes_on(self.map, &self.clearance, &mut self.planner)
+            .map(|side| side.map(|route| route.unwrap_or_else(|blocked| blocked.prefix)));
         for entity in self.entities.iter() {
             let (Some(at), Some(team), Some(lane)) = (
                 self.transform.get(entity).map(|t| t.pos),

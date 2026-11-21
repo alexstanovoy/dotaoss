@@ -1,6 +1,6 @@
 //! Either base shop serves the visitor's own inventory and stash.
 
-use bota_core::{hero_spawn_pos, item_def};
+use bota_core::{fountain_landing_aim, item_def};
 use bota_proto::{ItemId, ItemSlot, Order, OutgoingOrder, RejectReason, ServerMsg, SlotId, Team};
 
 use super::{client::seated, support::fresh_stack};
@@ -16,7 +16,7 @@ fn visit_enemy_base(buyer: usize) -> LocalMatch {
     } else {
         Team::Radiant
     };
-    world.transform.get_mut(hero).expect("placed").pos = hero_spawn_pos(world.map, enemy);
+    world.transform.get_mut(hero).expect("placed").pos = fountain_landing_aim(world.map, enemy);
     world.seats[buyer].gold = 10_000;
     local
 }
@@ -120,7 +120,7 @@ fn either_base_shop_reaches_the_same_visitors_stash() {
             Some(ItemId::BOOTS)
         );
         let own = local.world().seats[buyer].team;
-        let home = hero_spawn_pos(local.world().map, own);
+        let home = fountain_landing_aim(local.world().map, own);
         local
             .world_mut()
             .transform

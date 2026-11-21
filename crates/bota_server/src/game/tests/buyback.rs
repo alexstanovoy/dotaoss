@@ -2,9 +2,9 @@
 //! match, and every check reads what the seats were sent back: rejections, each side's snapshot,
 //! each side's events, and the replay's records.
 
-use bota_core::{DEMO_ID, MAP2_ID, hero_spawn_pos, item_def, map_of, rules};
+use bota_core::{DEMO_ID, MAP2_ID, fountain_landing_aim, item_def, map_of, rules};
 use bota_proto::{
-    AbilitySlot, BuybackView, Cheat, EffectId, EntityId, EventKind, Fixed, ItemId, MapId, Order,
+    AbilitySlot, BuybackView, Cheat, EffectId, EntityId, EventKind, ItemId, MapId, Order,
     OutgoingOrder, PlayerView, RejectReason, ReplayRecord, ServerMsg, SlotId, Target, Team,
     UnitView, WorldView, encode_frame_to_vec,
 };
@@ -206,8 +206,9 @@ fn bought_back(events: &[EventKind]) -> Vec<SlotId> {
 }
 
 #[test]
-fn a_dead_hero_bought_back_stands_at_its_fountain_with_full_pools_and_the_seat_pays_the_cost() {
-    let mut duel = Duel::new();
+fn a_hero_buys_back_at_its_start_with_full_pools_and_the_seat_pays_the_cost() {
+    let mut duel = Duel::on(MapId(0), true, false);
+    let start = duel.hero(RADIANT).expect("the hero starts alive").pos;
     duel.kill(RADIANT);
     let (gold, cost) = (duel.gold(RADIANT), duel.buyback(RADIANT).cost);
     assert!(duel.hero(RADIANT).is_none(), "a dead hero stands nowhere");
@@ -218,11 +219,9 @@ fn a_dead_hero_bought_back_stands_at_its_fountain_with_full_pools_and_the_seat_p
     assert_eq!(duel.gold(RADIANT), gold - cost);
     let hero = duel.hero(RADIANT).expect("the hero stands again");
     assert_eq!((hero.hp, hero.mana), (hero.max_hp, hero.max_mana));
-    let fountain = hero_spawn_pos(map_of(DEMO_ID), Team::Radiant);
-    assert!(
-        hero.pos.within(fountain, Fixed::from_int(1)),
-        "at {:?}, the fountain is at {fountain:?}",
-        hero.pos
+    assert_eq!(
+        hero.pos, start,
+        "buyback uses the same start as the opening"
     );
     assert!(
         hero.effects
@@ -585,7 +584,7 @@ fn a_buyback_names_nobody_or_the_seats_own_hero() {
         duel.local.handle_of(RADIANT, entity).expect("told of it")
     };
     // The heroes are brought face to face, so that each side holds a name for the other's.
-    let meet = hero_spawn_pos(map_of(DEMO_ID), Team::Radiant);
+    let meet = fountain_landing_aim(map_of(DEMO_ID), Team::Radiant);
     duel.cheat(DIRE, Cheat::Teleport { at: meet });
     duel.run(1);
     let own = hero(&duel, RADIANT);
@@ -736,7 +735,7 @@ fn the_buyback_cheats_need_a_match_with_cheats() {
 #[test]
 fn an_item_another_seat_owns_adds_nothing_to_the_carriers_cost() {
     let mut duel = Duel::new();
-    let meet = hero_spawn_pos(map_of(DEMO_ID), Team::Radiant);
+    let meet = fountain_landing_aim(map_of(DEMO_ID), Team::Radiant);
     duel.cheat(DIRE, Cheat::Teleport { at: meet });
     duel.cheat(
         DIRE,

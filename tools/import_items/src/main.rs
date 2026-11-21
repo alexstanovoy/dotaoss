@@ -35,7 +35,6 @@ mod potency;
 mod registry;
 mod units;
 mod wave_rules;
-mod zones;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -215,16 +214,6 @@ fn run() -> Result<(), String> {
         }
     } else {
         std::fs::write(&units_path, units).map_err(|e| format!("{units_path:?}: {e}"))?;
-    }
-    let zones = rustfmt(&zones::table(args.dota.as_deref())?)?;
-    let zones_path = repo().join("crates/bota_core/src/placement_data.rs");
-    if args.check {
-        let committed = std::fs::read_to_string(&zones_path).map_err(|e| e.to_string())?;
-        if committed != zones {
-            return Err(stale(&zones_path, &committed, &build));
-        }
-    } else {
-        std::fs::write(&zones_path, zones).map_err(|e| e.to_string())?;
     }
     let waves = rustfmt(&wave_rules::table(args.dota.as_deref())?)?;
     let wave_path = repo().join("crates/bota_core/src/wave_data.rs");
@@ -439,15 +428,6 @@ mod tests {
             crate::emit::same_items(&committed, &units),
             "courier and ward data is stale"
         );
-        let zones = crate::rustfmt(
-            &crate::zones::table(crate::pinned_install().as_deref())
-                .expect("map placement volumes"),
-        )
-        .expect("formatted volumes");
-        let committed =
-            std::fs::read_to_string(crate::repo().join("crates/bota_core/src/placement_data.rs"))
-                .expect("committed placement data");
-        assert_eq!(committed, zones, "map placement data is stale");
         let source = crate::install::read(crate::pinned_install().as_deref()).expect("an install");
         let registry = std::fs::read_to_string(crate::registry_path()).expect("the registry");
         let items = crate::registry::items(&registry).expect("a well-formed registry");

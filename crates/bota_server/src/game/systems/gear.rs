@@ -739,7 +739,13 @@ impl World {
             .pos(unit)
             .zip(self.hull.get(unit))
             .filter(|_| self.alive(unit))
-            .map(|(pos, hull)| shop_access(self.map, pos, hull.bound))
+            .map(|(pos, hull)| {
+                if self.kind.get(unit) == Some(&bota_proto::UnitKind::Courier) {
+                    bota_core::courier_shop_access(self.map, pos, hull.bound)
+                } else {
+                    shop_access(self.map, pos, hull.bound)
+                }
+            })
             .unwrap_or_default();
         Some(PurchaseCarrier {
             bag: self.inventory.get(unit)?.shelf(),

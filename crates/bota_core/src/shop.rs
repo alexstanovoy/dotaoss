@@ -2,7 +2,7 @@
 
 use bota_proto::{Fixed, ShopZoneView, Vec2};
 
-use crate::{MapDef, ShopAccess, at_base_shop, segment_distance_squared};
+use crate::{MapDef, ShopAccess, at_base_shop, rules, segment_distance_squared};
 
 /// A shopkeeper and the counter-clockwise footprint of its trigger volume.
 #[derive(Clone, Copy, Debug)]
@@ -25,6 +25,10 @@ pub trait ShopGeometry {
     fn shop_fountains(&self) -> [Vec2; 2];
     fn shop_range(&self) -> i32;
     fn secret_shop_corners(&self) -> impl Iterator<Item = &[Vec2]>;
+    /// The home shops' volumes, where a unit reaches its stash.
+    fn home_shop_corners(&self) -> impl Iterator<Item = &[Vec2]> {
+        std::iter::empty()
+    }
 }
 
 impl ShopGeometry for MapDef {
@@ -36,6 +40,9 @@ impl ShopGeometry for MapDef {
     }
     fn secret_shop_corners(&self) -> impl Iterator<Item = &[Vec2]> {
         self.secret_shops.iter().map(|shop| shop.corners)
+    }
+    fn home_shop_corners(&self) -> impl Iterator<Item = &[Vec2]> {
+        self.home_shops.iter().map(|zone| zone.corners)
     }
 }
 
@@ -98,6 +105,26 @@ pub fn shop_access(map: &impl ShopGeometry, pos: Vec2, bound: Fixed) -> ShopAcce
     }
 }
 
+/// A courier uses the authored shop trigger for both purchases and stash access.
+pub fn courier_shop_access(map: &impl ShopGeometry, pos: Vec2, bound: Fixed) -> ShopAccess {
+    ShopAccess {
+        base: reaches_stash(map, pos, bound),
+        secret: at_secret_shop(map, pos, bound),
+    }
+}
+
+/// Home-shop contact gives inventory delivery and access to the buyer's stash.
+pub fn reaches_stash(map: &impl ShopGeometry, pos: Vec2, bound: Fixed) -> bool {
+    let mut volumes = map.home_shop_corners().peekable();
+    if volumes.peek().is_none() {
+        return map
+            .shop_fountains()
+            .into_iter()
+            .any(|fountain| pos.within(fountain, rules::units(map.shop_range())));
+    }
+    volumes.any(|corners| shop_zone_touches(corners, pos, bound))
+}
+
 pub(crate) const fn point(x: i32, y: i32) -> Vec2 {
     Vec2 {
         x: Fixed { raw: x },
@@ -119,10 +146,7 @@ const _: () = {
 
 /// Every base and secret shop grants the backpack exemption.
 pub fn at_any_shop(map: &MapDef, pos: Vec2, bound: Fixed) -> bool {
-    map.fountains
-        .iter()
-        .any(|shop| pos.within(*shop, crate::rules::units(map.shop_range)))
-        || at_secret_shop(map, pos, bound)
+    at_base_shop(map, pos) || at_secret_shop(map, pos, bound)
 }
 
 /// Distance to the nearest secret shopkeeper, zero while the carrier touches a shop.

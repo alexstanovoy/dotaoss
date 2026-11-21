@@ -29,10 +29,11 @@ const BLOWS: usize = 40;
 /// Ticks a scene may take, the setting up included.
 const MAX_TICKS: u32 = 6_000;
 /// In the mid river (elevation tier 0) and up its Dire bank (tier 1), in a ranged hero's reach of
-/// each other; and a second river spot as far from the first, level with it.
-const RIVER: Vec2 = Vec2::from_ints(8750, 8880);
-const BANK: Vec2 = Vec2::from_ints(9150, 9150);
-const RIVER_TOO: Vec2 = Vec2::from_ints(8950, 9080);
+/// each other, and a second river spot the same distance away at the same height. The
+/// translation (64, 320) preserves the three attack distances and the bank-to-river height step.
+const RIVER: Vec2 = Vec2::from_ints(8814, 9200);
+const BANK: Vec2 = Vec2::from_ints(9214, 9470);
+const RIVER_TOO: Vec2 = Vec2::from_ints(9014, 9400);
 
 fn opts(replay: PathBuf) -> ServerOpts {
     ServerOpts {

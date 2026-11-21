@@ -66,7 +66,8 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
     ) {
         let (mut local, mut sessions) =
             support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
-        let positions = [Vec2::from_ints(9216, 9216), Vec2::from_ints(9500, 9216)];
+        let at = support::OPEN_MID;
+        let positions = [at, at + Vec2::from_ints(284, 0)];
         let commands: Vec<_> = (0..2)
             .map(|at| {
                 sessions[at]
@@ -99,6 +100,7 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
     let (mut a, mut sa, mut la) = setup();
     let (mut b, mut sb, mut lb) = setup();
     let enemy = sa[1].own_hero().unwrap().id;
+    let home = bota_core::fountain_landing_aim(bota_core::map_of(bota_core::MAP2_ID), Team::Dire);
     for _ in 0..40 {
         let aa = la.think(&sa[0]).unwrap();
         let bb = lb.think(&sb[0]).unwrap();
@@ -124,9 +126,7 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
     for (local, sessions) in [(&mut a, &mut sa), (&mut b, &mut sb)] {
         let hide = sessions[1]
             .issue(IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Teleport {
-                    at: Vec2::from_ints(16000, 16000),
-                },
+                cheat: Cheat::Teleport { at: home },
             }))
             .unwrap();
         for (session, stream) in sessions
@@ -156,10 +156,13 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
             .collect();
         let hidden = sb[1]
             .issue(IssuedOrder::hero(Order::Move {
-                target: Target::Pos(Vec2::from_ints(
-                    if tick < 20 { 15000 } else { 17000 },
-                    16000,
-                )),
+                target: Target::Pos(
+                    home + if tick < 20 {
+                        Vec2::from_ints(-400, 0)
+                    } else {
+                        Vec2::from_ints(0, 384)
+                    },
+                ),
             }))
             .unwrap();
         for (session, stream) in sa.iter_mut().zip(a.step(&[&own_a, &[]]).unwrap()) {

@@ -129,17 +129,18 @@ pub const BODY_INDEX_SLACK: i32 = 32;
 
 // Landmarks: the current Dota 2 map, every position shifted by half the map
 // so Dota's origin sits at the center. The two sides are not mirror images;
-// each carries its own table. Generated from the install's map by
+// each carries its own table. Generated from the map package by
 // `tools/import_map` into `map_data.rs`.
 
 pub use crate::map_data::{
-    BOT_CORNER, DIRE_ANCIENT_POS, DIRE_BARRACKS, DIRE_CREEP_SPAWNS, DIRE_FILLERS,
-    DIRE_FOUNTAIN_POS, DIRE_TOWERS, RADIANT_ANCIENT_POS, RADIANT_BARRACKS, RADIANT_CREEP_SPAWNS,
-    RADIANT_FILLERS, RADIANT_FOUNTAIN_POS, RADIANT_TOWERS, TOP_CORNER,
+    BOT_CORNER, DIRE_ANCIENT_POS, DIRE_BARRACKS, DIRE_COURIER_SPOTS, DIRE_CREEP_SPAWNS,
+    DIRE_FILLERS, DIRE_FOUNTAIN_POS, DIRE_TOWERS, RADIANT_ANCIENT_POS, RADIANT_BARRACKS,
+    RADIANT_COURIER_SPOTS, RADIANT_CREEP_SPAWNS, RADIANT_FILLERS, RADIANT_FOUNTAIN_POS,
+    RADIANT_TOWERS, TOP_CORNER,
 };
 
-/// How far from the fountain center a hero appears, along both axes towards
-/// the map center.
+/// How far from the fountain center a hero appears on a map that names no
+/// hero spots, along both axes towards the map center.
 pub const HERO_SPAWN_OFFSET: i32 = 280;
 
 // Lanes. Lane 0 is mid across the middle; lane 1 is top, up the west edge
@@ -157,14 +158,17 @@ pub const LANE_WAYPOINT_RADIUS: i32 = 250;
 // map's.
 
 pub use crate::map_data::{
-    DEMO_DIRE_CREEP_SPAWN, DEMO_DIRE_FOUNTAIN_POS, DEMO_DIRE_TOWERS, DEMO_LANE_CORNERS,
-    DEMO_RADIANT_CREEP_SPAWN, DEMO_RADIANT_FOUNTAIN_POS, DEMO_RADIANT_TOWERS,
+    DEMO_DIRE_COURIER_SPOTS, DEMO_DIRE_CREEP_SPAWN, DEMO_DIRE_FOUNTAIN_POS, DEMO_DIRE_TOWERS,
+    DEMO_LANE_CORNERS, DEMO_RADIANT_COURIER_SPOTS, DEMO_RADIANT_CREEP_SPAWN,
+    DEMO_RADIANT_FOUNTAIN_POS, DEMO_RADIANT_TOWERS,
 };
 /// Where heroes start on the demo map, Radiant then Dire: the map's
 /// `info_player_start_goodguys` and `info_player_start_badguys`, between
 /// Roshan's pit and the lane.
-pub const DEMO_HERO_STARTS: [Vec2; 2] =
-    [Vec2::from_ints(7104, 10560), Vec2::from_ints(7168, 10624)];
+pub const DEMO_HERO_STARTS: [Vec2; 2] = [
+    crate::map_data::DEMO_RADIANT_HERO_STARTS[0].at,
+    crate::map_data::DEMO_DIRE_HERO_STARTS[0].at,
+];
 /// Roshan's spot on the demo map: its `npc_dota_roshan_spawner`, where both
 /// `roshan_location` starts stand.
 pub const DEMO_ROSHAN_PIT: Vec2 = Vec2::from_ints(5888, 9472);
@@ -1125,6 +1129,8 @@ pub const COURIER_TEAM_BOUNTY: i32 = 25;
 /// Gold each level of its owner past the first adds to it: "Gold Bounty
 /// Increase per Level: 5", 170 at level 30.
 pub const COURIER_TEAM_BOUNTY_PER_LEVEL: i32 = 5;
+/// Legacy description value for taking stash items. Shop contact controls access.
+pub const COURIER_STASH_RANGE: i32 = 700;
 /// The collision size of Dota's small hull (`DOTA_HULL_SIZE_SMALL`), a
 /// courier's.
 pub const COURIER_COLLISION: i32 = RANGED_CREEP_COLLISION;
@@ -1145,8 +1151,6 @@ pub const COURIER_BURST_COOLDOWN: u32 = 120 * TICKS_PER_SECOND;
 pub const COURIER_SHIELD_TICKS: u32 = 2 * TICKS_PER_SECOND;
 /// Ticks between shields.
 pub const COURIER_SHIELD_COOLDOWN: u32 = 200 * TICKS_PER_SECOND;
-/// How near its home fountain a courier has to be to reach the stash.
-pub const COURIER_STASH_RANGE: i32 = 700;
 /// Handoff distance for every delivery errand in 7.41f [LIQ Courier].
 /// The install's courier ability entries contain no range key.
 pub const COURIER_HANDOFF_RANGE: i32 = 400;

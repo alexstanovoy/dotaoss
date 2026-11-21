@@ -1101,11 +1101,11 @@ fn actual_town_portal_channels_jump_across_enemy_fields_to_their_own_fountain() 
         let seat = usize::from(owner == Team::Radiant);
         let team = world.seats[seat].team;
         let unit = world.seats[seat].unit.expect("hero");
-        let destination = bota_core::hero_spawn_pos(world.map, team);
+        let fountain = bota_core::fountain_pos(world.map, team);
         let sign = if vertical {
-            (destination.x - centre.x).raw.signum()
+            (fountain.x - centre.x).raw.signum()
         } else {
-            (destination.y - centre.y).raw.signum()
+            (fountain.y - centre.y).raw.signum()
         };
         let start = centre
             + if vertical {
@@ -1120,7 +1120,7 @@ fn actual_town_portal_channels_jump_across_enemy_fields_to_their_own_fountain() 
                 } else {
                     Vec2::from_ints(index * 25, 0)
                 };
-                segment_distance_squared(centre + offset, start, destination)
+                segment_distance_squared(centre + offset, start, fountain)
                     < rules::units(25).squared_raw()
             }),
             "the teleport fixture must span the gate field"
@@ -1148,6 +1148,10 @@ fn actual_town_portal_channels_jump_across_enemy_fields_to_their_own_fountain() 
                 cheat: Cheat::Refresh,
             },
         );
+        let aim = bota_core::point_along(fountain, at(&world, unit), rules::units(214));
+        let destination = world
+            .open_landing_for(unit, aim)
+            .expect("clear ground near the fountain");
         issue(
             &mut world,
             seat,

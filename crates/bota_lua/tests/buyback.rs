@@ -230,7 +230,7 @@ fn a_bot_cannot_buy_back_while_its_hero_rises_by_an_aegis() {
 fn the_other_sides_buyback_is_not_told_to_a_script_and_its_handle_buys_nothing_back() {
     let mut duel = Duel::new();
     // Dire's bot holds Radiant's hero handle once it has seen it.
-    let meet = bota_core::hero_spawn_pos(bota_core::map_of(DEMO_ID), Team::Dire);
+    let meet = bota_core::fountain_landing_aim(bota_core::map_of(DEMO_ID), Team::Dire);
     duel.cheat(Cheat::Suicide);
     duel.step(&[Order::Buyback]);
     duel.cheat(Cheat::Teleport { at: meet });

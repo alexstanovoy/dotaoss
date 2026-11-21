@@ -59,14 +59,14 @@ fn own_hero(local: &LocalMatch, hero: Entity, stream: &[ServerMsg]) -> UnitView 
         .expect("a snapshot with the hero")
 }
 
-/// Spots round the radiant hero's start, on the fountain's open ground.
+/// The open patch south-east of Radiant's start. The northern and western edges are cliffs.
 fn spots(local: &LocalMatch, hero: Entity) -> [Vec2; 4] {
     let at = local.world().transform.get(hero).expect("standing").pos;
     [
         at + Vec2::from_ints(300, 0),
-        at + Vec2::from_ints(300, 300),
-        at + Vec2::from_ints(0, 300),
-        at + Vec2::from_ints(-200, 200),
+        at + Vec2::from_ints(300, -300),
+        at + Vec2::from_ints(0, -300),
+        at + Vec2::from_ints(150, -150),
     ]
 }
 

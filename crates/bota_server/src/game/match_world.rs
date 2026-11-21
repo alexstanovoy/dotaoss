@@ -1,7 +1,7 @@
 //! The surface a match runs a world through: what the game loop asks of it.
 
 use bota_core::order_halts as is_halt;
-use bota_core::{AllyUse, ItemDef, clamp_to_map, hero_start_pos, item_def, map_of, rules};
+use bota_core::{AllyUse, ItemDef, clamp_to_map, hero_start_for_slot, item_def, map_of, rules};
 use bota_proto::{Aim, MatchStats, Order, RejectReason, SlotId, SlotStats, Target, Team};
 
 use crate::game::{
@@ -35,8 +35,6 @@ impl World {
         world.stand_up_objectives(cfg.objectives);
         world.stand_up_runes(cfg.runes);
         for pick in &cfg.picks {
-            let at = hero_start_pos(map, pick.team);
-            let hero = world.spawn_hero(pick.team, at, pick.slot, pick.hero);
             let mut seat = Seat::new(
                 pick.slot,
                 pick.team,
@@ -44,13 +42,18 @@ impl World {
                 rules::STARTING_GOLD - cfg.gold_lost_by(pick.slot),
                 rules::STASH_SLOTS,
             );
-            seat.unit = Some(hero);
             // The scroll every hero starts with comes on a wait.
             seat.item_clocks.push((
                 bota_proto::ItemId::TOWN_PORTAL_SCROLL,
                 world.schedule().scroll_first_ready(),
             ));
             world.seats.push(seat);
+        }
+        for index in 0..world.seats.len() {
+            let at = world.hero_entry_position(index);
+            let seat = &world.seats[index];
+            let hero = world.spawn_hero(seat.team, at, seat.slot, seat.hero);
+            world.seats[index].unit = Some(hero);
         }
         for seat in 0..world.seats.len() {
             world.stand_up_courier(seat);
@@ -60,6 +63,30 @@ impl World {
         // Passability ignores dead structures; stats must fill new bodies' pools first.
         world.lay_passability();
         world
+    }
+
+    /// The seat's zero-based rank among its team's occupied lobby slots.
+    pub(crate) fn seat_team_slot(&self, index: usize) -> usize {
+        let seat = &self.seats[index];
+        self.seats
+            .iter()
+            .filter(|other| other.team == seat.team && other.slot.0 < seat.slot.0)
+            .count()
+    }
+
+    pub(super) fn next_hero_start(&mut self, index: usize) -> bota_proto::Vec2 {
+        let team = self.seats[index].team;
+        let slot = self.seat_team_slot(index);
+        let cursor = &mut self.next_hero_start.0[usize::from(team == Team::Dire)];
+        hero_start_for_slot(self.map, team, slot, cursor)
+    }
+
+    pub(super) fn hero_entry_position(&mut self, index: usize) -> bota_proto::Vec2 {
+        let aim = self.next_hero_start(index);
+        let seat = &self.seats[index];
+        let unit = bota_core::hero_def(seat.hero).map_or(&bota_core::HERO, |hero| hero.unit);
+        let body = crate::game::LandingBody::of_def(unit, seat.team);
+        self.open_landing_among_bodies(body, aim).unwrap_or(aim)
     }
 
     /// One tick of the match: every command taken in the order given, then

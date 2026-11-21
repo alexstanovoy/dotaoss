@@ -1,7 +1,7 @@
 //! The Town Portal Scroll at Dota 7.41f: its slot, its numbers, where it
 //! carries, what breaks it, and what both sides are shown.
 
-use bota_core::{ModifierKind, fountain_pos, hero_spawn_pos, rules};
+use bota_core::{ModifierKind, fountain_landing_aim, fountain_pos, rules};
 
 use crate::game::{Entity, Event, UnitOrder, World, wire_id};
 use crate::game_loop::visible_events;
@@ -310,7 +310,7 @@ fn a_building_named_is_landed_beside_and_an_enemy_one_is_refused() {
 fn nothing_aimed_carries_to_the_fountain_but_not_from_beside_it() {
     let (mut world, hero) = a_hero_with_a_scroll();
     let home = fountain_pos(world.map, Team::Radiant);
-    let spawn = hero_spawn_pos(world.map, Team::Radiant);
+    let spawn = fountain_landing_aim(world.map, Team::Radiant);
     world.transform.get_mut(hero).expect("standing").pos = spawn;
     assert_eq!(
         refusal(&world, Target::None),
@@ -321,7 +321,15 @@ fn nothing_aimed_carries_to_the_fountain_but_not_from_beside_it() {
     world.transform.get_mut(hero).expect("standing").pos = away;
     read_at(&mut world, Target::None);
     run(&mut world, CHANNEL);
-    assert_eq!(pos(&world, hero), spawn, "it lands where heroes come in");
+    let aim = bota_core::point_along(home, away, rules::units(214));
+    let expected = world
+        .open_landing_for(hero, aim)
+        .expect("clear ground near the fountain");
+    assert_eq!(
+        pos(&world, hero),
+        expected,
+        "the landing follows the caster's side of the fountain"
+    );
 }
 
 #[test]
@@ -413,7 +421,13 @@ fn a_death_hands_out_a_scroll_unless_neutrals_dealt_it() {
 
 #[test]
 fn a_scroll_bought_at_the_shop_joins_the_slot_and_one_bought_away_waits_in_the_stash() {
-    let (mut world, hero) = a_hero_with_gold(1000);
+    let mut plan = config();
+    plan.map = bota_proto::MapId(0);
+    let mut world = World::for_match(&plan, plan.rng());
+    let hero = world.seats[0].unit.expect("a hero");
+    world.seats[0].gold = 1000;
+    let shop = fountain_landing_aim(world.map, Team::Radiant);
+    world.transform.get_mut(hero).expect("standing").pos = shop;
     advance_validated(
         &mut world,
         None,
@@ -425,6 +439,7 @@ fn a_scroll_bought_at_the_shop_joins_the_slot_and_one_bought_away_waits_in_the_s
     assert_eq!((held.charges, held.free_charges), (2, 1));
     assert_eq!(world.seats[0].gold, 900, "a scroll is 100 gold");
     world.transform.get_mut(hero).expect("standing").pos = an_empty_spot(&world);
+    assert!(!world.at_shop(hero));
     advance_validated(
         &mut world,
         None,
@@ -485,7 +500,8 @@ fn the_town_portal_slot_takes_scrolls_and_gives_nothing_up() {
 fn a_free_scroll_is_never_bought_back_and_is_spent_first() {
     let (mut world, hero) = a_hero_with_a_scroll();
     world.seats[0].gold = 100;
-    world.transform.get_mut(hero).expect("standing").pos = hero_spawn_pos(world.map, Team::Radiant);
+    world.transform.get_mut(hero).expect("standing").pos =
+        fountain_landing_aim(world.map, Team::Radiant);
     let sell = Order::Sell {
         slot: ItemSlot::TOWN_PORTAL,
     };
@@ -510,7 +526,8 @@ fn a_free_scroll_is_never_bought_back_and_is_spent_first() {
         (1, 0),
         "the free one went first"
     );
-    world.transform.get_mut(hero).expect("standing").pos = hero_spawn_pos(world.map, Team::Radiant);
+    world.transform.get_mut(hero).expect("standing").pos =
+        fountain_landing_aim(world.map, Team::Radiant);
     let gold = world.seats[0].gold;
     advance_validated(&mut world, None, sell);
     assert_eq!(
@@ -688,4 +705,30 @@ fn a_channel_with_no_open_ground_to_land_on_is_told_as_not_landed_and_keeps_its_
     );
     assert_eq!(pos(&world, hero), from, "the hero never went");
     assert!(scrolls(&world, hero).is_some(), "and kept its scroll");
+}
+
+#[test]
+fn outposts_cap_scroll_reach_at_250_and_wisdom_shrines_do_not_accept_scrolls() {
+    let (mut world, hero) = a_hero_with_a_scroll();
+    let at = super::support::an_empty_spot(&world);
+    let outpost = world.spawn_unit(&bota_core::OUTPOST, Team::Radiant, at);
+    // The isolated outpost is nearest to the click, and the open lane needs no landing nudge.
+    world.settle();
+    let click = at + Vec2::from_ints(650, 0);
+    let (building, landing) = world
+        .scroll_destination(hero, Target::Pos(click), scroll())
+        .expect("an allied outpost can receive a scroll");
+    assert_eq!(building, outpost);
+    assert!(
+        landing.within(at + Vec2::from_ints(250, 0), rules::units(1)),
+        "{landing:?}"
+    );
+
+    let shrine = world.spawn_unit(&bota_core::SHRINE, Team::Radiant, click);
+    world.settle();
+    assert!(
+        world
+            .scroll_destination(hero, Target::Unit(wire_id(shrine)), scroll())
+            .is_none()
+    );
 }

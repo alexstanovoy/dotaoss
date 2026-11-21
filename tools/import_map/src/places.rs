@@ -35,8 +35,8 @@ pub fn table(map: &Map, demo: &Map) -> Result<String, String> {
     );
     out.push_str(
         "\nuse bota_proto::{Team, Vec2};\n\nuse crate::rules::{LANE_BOT, LANE_MID, LANE_TOP};\nuse \
-         crate::{CampDef, CampKind, OutpostDef, PitZone, RuneSpot, RuneSpotKind, ShopZone, TwinGateDef, \
-         BaseBlockerDef};\nuse crate::base_blocker::blocker;\nuse crate::camp::{camp, spawn_box};\nuse \
+         crate::{CampDef, CampKind, CourierSpots, HeroStart, OutpostDef, PitZone, RuneSpot, RuneSpotKind, ShopZone, \
+         TwinGateDef, BaseBlockerDef};\nuse crate::base_blocker::blocker;\nuse crate::camp::{camp, spawn_box};\nuse \
          crate::objective::twin_gate;\nuse crate::shop::point;\n",
     );
     let e = &map.entities;
@@ -53,14 +53,126 @@ pub fn table(map: &Map, demo: &Map) -> Result<String, String> {
     camps(&mut out, map, &mut volumes)?;
     objectives(&mut out, e)?;
     zones(&mut out, map, &mut volumes)?;
-    hero_demo(&mut out, &demo.entities)?;
+    home_shops(&mut out, map, &mut volumes, "DOTA_HOME_SHOPS")?;
+    couriers_stand_in_a_home_shop(map, &mut volumes)?;
+    hero_demo(&mut out, demo)?;
+    hero_starts(&mut out, &demo.entities, "DEMO_")?;
     Ok(out)
+}
+
+/// Where each side's couriers stand up and rise again, as the game looks them up: the courier
+/// spawn numbered by the player's slot in the side (`info_courier_spawn_<side>_<n>`, 1 to 5), else
+/// the side's own (`info_courier_spawn_<side>`).
+fn courier_spots(out: &mut String, e: &[Value], prefix: &str) -> Result<(), String> {
+    for (side, name) in [("RADIANT", "radiant"), ("DIRE", "dire")] {
+        let class = format!("info_courier_spawn_{name}");
+        let mut found = of_class(e, &class);
+        let team = found.next().ok_or(format!("no {class}"))?;
+        if found.next().is_some() {
+            return Err(format!("two {class}"));
+        }
+        let _ = write!(
+            out,
+            "\n/// Where {} couriers stand up: by the player's slot in the side, else the side's spawn.\n\
+             pub const {prefix}{side}_COURIER_SPOTS: CourierSpots = CourierSpots {{\n{}team: {},\nslots: &[\n",
+            title(side),
+            cite(team),
+            point_of(team)?
+        );
+        for slot in 1..=5 {
+            let class = format!("info_courier_spawn_{name}_{slot}");
+            let mut found = of_class(e, &class);
+            let Some(spawn) = found.next() else {
+                break;
+            };
+            if found.next().is_some() {
+                return Err(format!("two {class}"));
+            }
+            let _ = writeln!(out, "{}{},", cite(spawn), point_of(spawn)?);
+        }
+        out.push_str("],\n};\n");
+    }
+    Ok(())
+}
+
+/// Refuses a map where a courier spawn stands outside every home shop's volume: there a courier
+/// could never reach its stash without walking, which the game's spawn lookup does not expect.
+fn couriers_stand_in_a_home_shop(map: &Map, volumes: &mut usize) -> Result<(), String> {
+    let mut hulls = Vec::new();
+    for shop in of_class(&map.entities, "trigger_shop").filter(|s| s.text("shoptype") == "0") {
+        hulls.extend(turned_hulls(map, shop, volumes, 1.0)?);
+    }
+    let inside = |hull: &[(i64, i64)], (x, y): (i64, i64)| {
+        (0..hull.len()).all(|at| {
+            let (a, b) = (hull[at], hull[(at + 1) % hull.len()]);
+            i128::from(b.0 - a.0) * i128::from(y - a.1)
+                - i128::from(b.1 - a.1) * i128::from(x - a.0)
+                >= 0
+        })
+    };
+    for spawn in map
+        .entities
+        .iter()
+        .map(Entity)
+        .filter(|e| e.class().starts_with("info_courier_spawn"))
+    {
+        let [x, y, _] = spawn.at()?;
+        let at = (whole(x), whole(y));
+        if !hulls.iter().any(|hull| inside(hull, at)) {
+            return Err(format!(
+                "{} {} at {at:?} stands in no home shop's volume",
+                spawn.class(),
+                spawn.id()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The volumes of the map's home shops (`trigger_shop` of shop type 0), in the order of their
+/// editor ids: a unit touching one reaches its stash.
+fn home_shops(
+    out: &mut String,
+    map: &Map,
+    volumes: &mut usize,
+    constant: &str,
+) -> Result<(), String> {
+    let _ = write!(
+        out,
+        "\n/// The volumes of the map's home shops (`trigger_shop` of shop type 0): a unit touching one \
+         reaches its stash.\npub const {constant}: &[PitZone] = &[\n"
+    );
+    let mut any = false;
+    for shop in by_id(of_class(&map.entities, "trigger_shop"))? {
+        if shop.text("shoptype") != "0" {
+            continue;
+        }
+        for hull in turned_hulls(map, shop, volumes, 1.0)? {
+            any = true;
+            let _ = writeln!(
+                out,
+                "{}PitZone {{ corners: &[{}] }},",
+                cite(shop),
+                ints(&hull)
+            );
+        }
+    }
+    if !any {
+        return Err("the map has no home shop volume".into());
+    }
+    out.push_str("];\n");
+    Ok(())
 }
 
 /// The hero demo map's landmarks: one tower and one wave spawner a side on its one lane, the
 /// fountains, and the corners the lane bends through.
-fn hero_demo(out: &mut String, e: &[Value]) -> Result<(), String> {
+fn hero_demo(out: &mut String, map: &Map) -> Result<(), String> {
+    let e = &map.entities;
     out.push_str("\n// The hero demo map, `hero_demo_main`.\n");
+    courier_spots(out, e, "DEMO_")?;
+    let mut volumes = 0;
+    home_shops(out, map, &mut volumes, "DEMO_HOME_SHOPS")?;
+    couriers_stand_in_a_home_shop(map, &mut volumes)?;
     for (long, short, side) in SIDES {
         let fountain = named(
             e,
@@ -142,6 +254,53 @@ fn cite(entity: Entity) -> String {
     format!("// {name} [{}]\n", entity.id())
 }
 
+/// A team's starts in map order, with the slot assigned by each entity.
+fn hero_starts(out: &mut String, entities: &[Value], prefix: &str) -> Result<(), String> {
+    for ((long, _, side), team) in SIDES.into_iter().zip([2, 3]) {
+        let side_class = format!("info_player_start_{long}");
+        let starts: Vec<_> = entities
+            .iter()
+            .map(Entity)
+            .filter(|start| {
+                start.class() == side_class
+                    || (start.class() == "info_player_start_dota"
+                        && int(start.0, "teamnumber") == Some(team))
+            })
+            .collect();
+        if starts.is_empty() || starts.len() > 32 {
+            return Err(format!(
+                "{side}: expected 1 to 32 player starts, got {}",
+                starts.len()
+            ));
+        }
+        let mut assigned_slots = [false; 256];
+        let _ = writeln!(
+            out,
+            "\npub const {prefix}{side}_HERO_STARTS: [HeroStart; {}] = [",
+            starts.len()
+        );
+        for start in starts {
+            let team_slot = match int(start.0, "team_slot") {
+                None if start.0.get("team_slot").is_none() => None,
+                Some(0) => None,
+                Some(slot @ 1..=255) if !assigned_slots[slot as usize] => {
+                    assigned_slots[slot as usize] = true;
+                    Some(slot)
+                }
+                _ => return Err(format!("{}: invalid or repeated team_slot", start.id())),
+            };
+            let _ = writeln!(
+                out,
+                "{}HeroStart {{ at: {}, team_slot: {team_slot:?} }},",
+                cite(start),
+                point_of(start)?
+            );
+        }
+        out.push_str("];\n");
+    }
+    Ok(())
+}
+
 fn bases(out: &mut String, e: &[Value]) -> Result<(), String> {
     for (_, short, side) in SIDES {
         let fountain = named(
@@ -157,6 +316,8 @@ fn bases(out: &mut String, e: &[Value]) -> Result<(), String> {
             point_of(fountain)?
         );
     }
+    hero_starts(out, e, "")?;
+    courier_spots(out, e, "")?;
     for (long, _, side) in SIDES {
         let fort = named(e, "npc_dota_fort", &format!("dota_{long}_fort"))?;
         let _ = write!(
@@ -558,6 +719,26 @@ fn zones(out: &mut String, map: &Map, volumes: &mut usize) -> Result<(), String>
             whole(y * 65536.0),
             corners.join(", ")
         );
+    }
+    out.push_str("];\n");
+    out.push_str("\n/// The map's `trigger_no_wards` volumes, which forbid wards and banners.\npub const DOTA_NO_WARDS: &[PitZone] = &[\n");
+    for zone in by_id(of_class(e, "trigger_no_wards"))? {
+        if zone.0.get("StartDisabled").and_then(Value::as_bool) != Some(false)
+            || !zone.text("filtername").is_empty()
+        {
+            return Err(format!(
+                "no-ward volume {}: conditional exclusion is unsupported",
+                zone.id()
+            ));
+        }
+        for hull in turned_hulls(map, zone, volumes, 1.0)? {
+            let _ = writeln!(
+                out,
+                "{}PitZone {{ corners: &[{}] }},",
+                cite(zone),
+                ints(&hull)
+            );
+        }
     }
     out.push_str("];\n");
     Ok(())

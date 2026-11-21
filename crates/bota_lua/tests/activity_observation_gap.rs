@@ -364,7 +364,8 @@ fn both_animation_getters_observe_a_hidden_target_windup_and_return_sentinels_af
         {
             let world = local.world_mut();
             let hero = world.seats[actor].unit.expect("actor");
-            let at = bota_core::fountain_pos(bota_core::map_of(bota_core::MAP2_ID), team(actor));
+            let at =
+                bota_core::fountain_landing_aim(bota_core::map_of(bota_core::MAP2_ID), team(actor));
             world.cheat(
                 SlotId(actor as u8),
                 Some(hero),

@@ -355,7 +355,7 @@ fn a_hero_of_the_sandbox_map_still_rises_at_its_fountain_after_the_games_wait() 
     assert!(
         near(
             risen,
-            bota_core::hero_spawn_pos(map_of(DEMO_ID), Team::Radiant),
+            bota_core::fountain_landing_aim(map_of(DEMO_ID), Team::Radiant),
             300
         ),
         "the hero rose at {risen:?}"
@@ -504,7 +504,7 @@ fn a_player_buys_an_item_for_an_enemy_hero_and_it_lands_in_that_heros_bag() {
     let mut demo = Demo::on(HERO_DEMO_ID);
     let pudge = demo.spawn_enemy(HeroId::PUDGE);
     // At its own fountain, its home shop; the Hero Demo's purchases cost nothing.
-    let home = bota_core::hero_spawn_pos(map_of(HERO_DEMO_ID), Team::Dire);
+    let home = bota_core::fountain_landing_aim(map_of(HERO_DEMO_ID), Team::Dire);
     demo.cheat_at(pudge, Cheat::Teleport { at: home });
     let gold = demo.me().gold;
     demo.order(
@@ -527,7 +527,7 @@ fn a_player_buys_an_item_for_an_enemy_hero_and_it_lands_in_that_heros_bag() {
 fn a_purchase_in_the_hero_demo_costs_nothing() {
     let mut demo = Demo::on(HERO_DEMO_ID);
     demo.cheat(Cheat::Teleport {
-        at: bota_core::hero_spawn_pos(map_of(HERO_DEMO_ID), Team::Radiant),
+        at: bota_core::fountain_landing_aim(map_of(HERO_DEMO_ID), Team::Radiant),
     });
     let gold = demo.me().gold;
     demo.step(&[Order::Buy {
@@ -789,7 +789,7 @@ fn a_hero_that_fell_under_the_enemy_fountain_rises_protected_at_its_own() {
     demo.kill_hero();
     demo.run(DEMO_WAIT - 1);
     let hero = demo.hero().expect("the hero stands again");
-    let home = bota_core::hero_spawn_pos(map_of(HERO_DEMO_ID), Team::Radiant);
+    let home = bota_core::fountain_landing_aim(map_of(HERO_DEMO_ID), Team::Radiant);
     assert!(near(hero.pos, home, 300), "it rose at {:?}", hero.pos);
     assert!(
         hero.statuses.bits & bota_proto::StatusFlags::INVULNERABLE != 0,
@@ -833,7 +833,7 @@ fn a_hero_with_no_clear_ground_near_its_spot_waits_a_second_and_then_rises_at_it
     );
     demo.run(1);
     let risen = demo.hero().expect("it rose at last").pos;
-    let home = bota_core::hero_spawn_pos(map_of(HERO_DEMO_ID), Team::Radiant);
+    let home = bota_core::fountain_landing_aim(map_of(HERO_DEMO_ID), Team::Radiant);
     assert!(near(risen, home, 300), "it rose at {risen:?}");
 }
 
@@ -862,7 +862,7 @@ fn a_hero_rises_at_its_fountain_only_when_it_fell_within_the_enemy_fountains_rea
         .unit;
     let reach = crate::game::systems::fountain_reach(hero).to_int();
     let enemy_fountain = map_of(HERO_DEMO_ID).fountains[1];
-    let home = bota_core::hero_spawn_pos(map_of(HERO_DEMO_ID), Team::Radiant);
+    let home = bota_core::fountain_landing_aim(map_of(HERO_DEMO_ID), Team::Radiant);
     // Along the diagonal out of the Dire base: 7071 / 10000 of a distance on each axis.
     let out = |distance: i32| {
         let side = distance * 7071 / 10000;
@@ -1168,7 +1168,7 @@ fn a_controlled_heros_purchases_and_sales_are_its_own_seats_and_the_givers_gold_
         },
     );
     assert_eq!(pair.rejected[0], []);
-    let home = bota_core::hero_spawn_pos(map_of(DEMO_ID), Team::Dire);
+    let home = bota_core::fountain_landing_aim(map_of(DEMO_ID), Team::Dire);
     pair.give(
         0,
         Some(pudge),
@@ -2158,7 +2158,7 @@ fn items_of_a_removed_hero_held_by_another_unit_become_that_holders() {
     let mut demo = Demo::on(DEMO_ID);
     demo.cheat(Cheat::AllVision { on: true });
     let own = demo.me().unit.expect("own hero");
-    let home = bota_core::hero_spawn_pos(map_of(DEMO_ID), Team::Radiant);
+    let home = bota_core::fountain_landing_aim(map_of(DEMO_ID), Team::Radiant);
     demo.cheat(Cheat::Teleport { at: home });
 
     // Create an allied Radiant hero beside the player's hero at the Radiant fountain.
@@ -3092,4 +3092,29 @@ fn refresh_spells_readies_the_abilities_and_refresh_health_fills_the_pools_each_
     let ready = hero(&demo);
     assert!(ready.abilities.iter().all(|a| a.cooldown_left == 0));
     assert!(ready.hp < ready.max_hp, "spells alone fill no pool");
+}
+
+#[test]
+fn reset_hero_finds_walkable_ground_by_either_fountain() {
+    use super::support::advance_validated;
+    for team in [Team::Radiant, Team::Dire] {
+        let mut setup = config();
+        setup.map = MapId(0);
+        setup.cheats = true;
+        setup.picks[0].team = team;
+        let mut world = crate::game::World::for_match(&setup, setup.rng());
+        let hero = world.seats[0].unit.expect("a hero");
+        advance_validated(
+            &mut world,
+            None,
+            Order::Cheat {
+                cheat: Cheat::ResetHero,
+            },
+        );
+        let at = world.pos(hero).expect("the reset hero stands");
+        assert!(
+            world.landing_clear(hero, at),
+            "{team:?} reset to blocked ground {at:?}"
+        );
+    }
 }

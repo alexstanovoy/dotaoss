@@ -1,7 +1,7 @@
 //! How a match ends, kills, experience, gold and respawns.
 
 use bota_core::{
-    MAPS, MELEE_CREEP, ModifierKind, SHADOW_FIEND, ancient_of, hero_kill_xp, hero_spawn_pos,
+    MAPS, MELEE_CREEP, ModifierKind, SHADOW_FIEND, ancient_of, fountain_landing_aim, hero_kill_xp,
     map_of, passive_gold_by, respawn_wait, rules,
 };
 
@@ -268,7 +268,7 @@ fn a_fallen_hero_comes_back_at_its_fountain() {
     let at = world.transform.get(back).expect("standing").pos;
     assert_eq!(
         at,
-        hero_spawn_pos(map, Team::Radiant),
+        fountain_landing_aim(map, Team::Radiant),
         "it came back somewhere else"
     );
     assert!(
@@ -280,15 +280,21 @@ fn a_fallen_hero_comes_back_at_its_fountain() {
 }
 
 #[test]
-fn a_hero_stands_up_beside_its_fountain_and_not_in_it() {
+fn both_teams_start_on_clear_ground_on_each_map() {
     for id in [0u16, 1] {
-        let map = map_of(MapId(id));
-        let world = World::on_map(map);
-        for team in [Team::Radiant, Team::Dire] {
-            let at = hero_spawn_pos(map, team);
+        let mut setup = config();
+        setup.map = MapId(id);
+        setup.picks = fiend_against_fiend();
+        let (game, _) = crate::local::LocalMatch::new(&setup, &[]).expect("a match");
+        let world = game.world();
+        for seat in &world.seats {
+            let at = world
+                .pos(seat.unit.expect("a starting hero"))
+                .expect("standing");
             assert!(
                 world.clearance.walkable(at),
-                "map {id}, {team:?}: a hero stands up on ground it can walk off"
+                "map {id}, {:?}, {at:?}",
+                seat.team
             );
         }
     }
@@ -722,7 +728,8 @@ fn a_risen_hero_is_untouchable_at_its_fountain_until_it_is_given_a_command() {
     // Carried out of its fountain's reach, it stays untouchable for as long
     // as the Rejuvenation lingers on it, and not a tick longer.
     let (mut world, back) = risen();
-    world.transform.get_mut(back).expect("standing").pos = hero_spawn_pos(world.map, Team::Dire);
+    world.transform.get_mut(back).expect("standing").pos =
+        fountain_landing_aim(world.map, Team::Dire);
     let mut lingered = 0;
     while carries(&world, back, FOUNTAIN_EFFECT) {
         assert!(
@@ -1494,4 +1501,134 @@ fn the_replay_samples_count_remaining_paid_charges_like_the_receipt() {
         }
     }
     assert!(samples > 0, "the recorder samples the match");
+}
+#[test]
+fn a_full_team_spawns_and_respawns_at_its_players_numbered_starts() {
+    let mut match_config = config();
+    match_config.map = MapId(0);
+    match_config.picks = (0..10)
+        .map(|slot| bota_proto::Pick {
+            slot: SlotId(slot),
+            team: if slot % 2 == 0 {
+                Team::Radiant
+            } else {
+                Team::Dire
+            },
+            hero: HeroId::SHADOW_FIEND,
+        })
+        .collect();
+    let mut world = World::for_match(&match_config, match_config.rng());
+    let mut starts = std::collections::BTreeSet::new();
+    for index in 0..10 {
+        let hero = world.seats[index].unit.expect("a hero for the seat");
+        let at = world.pos(hero).expect("the hero's first position");
+        assert!(
+            starts.insert((at.x.raw, at.y.raw)),
+            "seat {index} shares a start"
+        );
+        world.lay_hero_down(index, 1);
+        world.respawn(index);
+        assert_eq!(
+            world.pos(hero),
+            Some(at),
+            "seat {index} respawned elsewhere"
+        );
+    }
+}
+
+#[test]
+fn seats_without_numbered_starts_cycle_through_their_sides_own_starts() {
+    let mut match_config = config();
+    match_config.map = MapId(0);
+    match_config.picks = (0..8)
+        .map(|slot| bota_proto::Pick {
+            slot: SlotId(slot),
+            team: Team::Radiant,
+            hero: HeroId::SHADOW_FIEND,
+        })
+        .collect();
+    let mut world = World::for_match(&match_config, match_config.rng());
+    let hero_at = |world: &World, index: usize| {
+        world.pos(world.seats[index].unit.expect("a hero for the seat"))
+    };
+    // The map lists its five numbered starts from slot 5 down to slot 1.
+    assert_ne!(hero_at(&world, 5), hero_at(&world, 6));
+    for (overflow, numbered) in [(5, 4), (6, 3), (7, 2)] {
+        let fallback = hero_at(&world, numbered).expect("numbered hero");
+        let nudge = hero_at(&world, overflow).expect("overflow hero");
+        assert_ne!(nudge, fallback, "a selected start may already be occupied");
+        assert!(nudge.within(fallback, rules::units(64)));
+    }
+    world.lay_hero_down(5, 1);
+    world.respawn(5);
+    let fallback = hero_at(&world, 1).expect("numbered hero");
+    let nudge = hero_at(&world, 5).expect("respawned overflow hero");
+    assert_ne!(nudge, fallback);
+    assert!(nudge.within(fallback, rules::units(64)));
+}
+
+#[test]
+fn reversing_picks_does_not_change_numbered_hero_starts() {
+    let mut plan = config();
+    plan.map = MapId(0);
+    plan.picks = (0..10)
+        .rev()
+        .map(|slot| bota_proto::Pick {
+            slot: SlotId(slot),
+            team: if slot % 2 == 0 {
+                Team::Radiant
+            } else {
+                Team::Dire
+            },
+            hero: HeroId::SHADOW_FIEND,
+        })
+        .collect();
+    let world = World::for_match(&plan, plan.rng());
+    for seat in &world.seats {
+        let rank = seat.slot.0 / 2 + 1;
+        let expected = bota_core::hero_starts(world.map, seat.team)
+            .iter()
+            .find(|start| start.team_slot == Some(rank))
+            .expect("numbered start")
+            .at;
+        assert_eq!(
+            world.pos(seat.unit.expect("seated hero")),
+            Some(expected),
+            "{:?}",
+            seat.slot
+        );
+    }
+}
+
+#[test]
+fn team_slot_ranks_cover_every_occupancy_mask_independent_of_pick_order() {
+    let mut world = World::on_map(bota_core::map_of(MapId(0)));
+    for occupancy in 0..3u32.pow(10) {
+        world.seats.clear();
+        let layout = |slot| (occupancy / 3u32.pow(u32::from(slot))) % 3;
+        for slot in (0..10u8).rev() {
+            let team = match layout(slot) {
+                1 => Team::Radiant,
+                2 => Team::Dire,
+                _ => continue,
+            };
+            world.seats.push(crate::game::Seat::new(
+                SlotId(slot),
+                team,
+                HeroId::SHADOW_FIEND,
+                0,
+                rules::STASH_SLOTS,
+            ));
+        }
+        let mut next = [0, 0];
+        for index in (0..world.seats.len()).rev() {
+            let side = usize::from(world.seats[index].team == Team::Dire);
+            assert_eq!(
+                world.seat_team_slot(index),
+                next[side],
+                "seat layout {occupancy}"
+            );
+            next[side] += 1;
+        }
+    }
 }
