@@ -11,7 +11,7 @@ mod ws;
 
 use std::io::ErrorKind;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::task::Waker;
 use std::thread;
@@ -41,6 +41,9 @@ const MAX_INBOX: usize = 1024;
 const MAX_INBOX_BYTES: usize = 16 * 1024 * 1024;
 /// How often a reader waiting for room looks whether its caller is gone.
 const INBOX_RECHECK: Duration = Duration::from_millis(100);
+/// How often a reader that waits for room speaks to the server, which would otherwise take its
+/// silence for a dead link: well within the shortest idle bound a server may be set to.
+const KEEP_ALIVE: Duration = Duration::from_millis(500);
 
 /// What the reader hands its caller, with the payload bytes it holds.
 type Inbound = (std::io::Result<ServerMsg>, usize);
@@ -261,26 +264,51 @@ impl Shared {
     /// seat) is still being redialed.
     /// Queues a message for the caller once the inbox has room for its bytes
     /// (an empty inbox takes any one); false when the caller is gone.
-    fn hand_over(self: &Arc<Self>, tx: &SyncSender<Inbound>, msg: ServerMsg) -> bool {
+    fn hand_over(
+        self: &Arc<Self>,
+        tx: &SyncSender<Inbound>,
+        stream: &mut dyn FrameSource,
+        mut msg: ServerMsg,
+    ) -> bool {
         let bytes = bota_proto::payload_len(&msg).unwrap_or(bota_proto::MAX_PAYLOAD_LEN);
-        let mut held = self.held.lock().expect("inbox lock");
-        while *held > 0 && *held + bytes > MAX_INBOX_BYTES {
+        let mut last_word = Instant::now();
+        loop {
+            let mut held = self.held.lock().expect("inbox lock");
+            if *held == 0 || *held + bytes <= MAX_INBOX_BYTES {
+                // Counted before it can be taken, so that the caller's release never runs ahead.
+                *held += bytes;
+                match tx.try_send((Ok(msg), bytes)) {
+                    Ok(()) => {
+                        drop(held);
+                        self.wake();
+                        return true;
+                    }
+                    Err(TrySendError::Disconnected(_)) => return false,
+                    Err(TrySendError::Full((kept, _))) => {
+                        *held -= bytes;
+                        msg = kept.expect("a message was handed over");
+                    }
+                }
+            }
             if Arc::strong_count(self) == 1 {
                 return false;
             }
-            held = self
-                .taken
-                .wait_timeout(held, INBOX_RECHECK)
-                .expect("inbox lock")
-                .0;
+            drop(
+                self.taken
+                    .wait_timeout(held, INBOX_RECHECK)
+                    .expect("inbox lock"),
+            );
+            // A caller that does not take messages (a minimised window draws no frames) must not
+            // cost the seat: the server lets go of a client it has not heard from, and this thread
+            // answers its pings only while it reads.
+            if last_word.elapsed() >= KEEP_ALIVE {
+                self.answer_ping();
+                if stream.write_queued().is_err() {
+                    return false;
+                }
+                last_word = Instant::now();
+            }
         }
-        *held += bytes;
-        drop(held);
-        if tx.send((Ok(msg), bytes)).is_err() {
-            return false;
-        }
-        self.wake();
-        true
     }
 
     fn wake(&self) {
@@ -508,7 +536,7 @@ fn read_on(
     let caller_gone = |shared: &Arc<Shared>| Arc::strong_count(shared) == 1;
     loop {
         let (mut gone, mut held) = (false, false);
-        let read = read_messages(&mut *stream, |msg| {
+        let read = read_messages(&mut *stream, |stream, msg| {
             if matches!(msg, ServerMsg::Ping) {
                 if shared.heard_from_server() {
                     shared.wake();
@@ -537,7 +565,7 @@ fn read_on(
             if !held {
                 shared.heard_from_server();
             }
-            gone = !held && !shared.hand_over(tx, msg);
+            gone = !held && !shared.hand_over(tx, stream, msg);
             !gone && !held
         });
         let broken = std::mem::take(&mut shared.lock().broken);
@@ -571,10 +599,10 @@ fn read_on(
 /// `take` declines one; a read or decode failure is the error.
 fn read_messages(
     stream: &mut dyn FrameSource,
-    mut take: impl FnMut(ServerMsg) -> bool,
+    mut take: impl FnMut(&mut dyn FrameSource, ServerMsg) -> bool,
 ) -> std::io::Result<()> {
     while let Some(msg) = stream.read_message()? {
-        if !take(msg) {
+        if !take(&mut *stream, msg) {
             break;
         }
     }

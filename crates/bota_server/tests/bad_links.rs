@@ -103,6 +103,7 @@ over_every_wire!(
     a_stalled_client_slows_neither_the_tick_nor_the_other_player,
     a_half_open_connection_is_released_and_its_client_comes_back,
     a_threaded_net_plays_through_a_reset_and_comes_back_to_its_seat,
+    a_threaded_net_whose_caller_stops_taking_messages_keeps_its_connection_past_the_idle_bound,
     a_clients_ping_and_order_receipts_are_the_lines_round_trip_and_not_a_multiple_of_the_tick,
 );
 
@@ -448,6 +449,75 @@ fn a_threaded_net_plays_through_a_reset_and_comes_back_to_its_seat(wire: Wire) {
     assert!(line.accepted() >= 2, "the seat dialed again");
     assert_eq!(threaded.winner, steady.winner);
     assert!(threaded.ticks > 1600, "the seat played on");
+}
+
+/// A minimised window draws no frames, so nothing takes the messages its link reads: the inbox
+/// fills and the reader waits for room, which must not stop it from telling the server it lives.
+/// The tick rate is high so that the inbox fills in a second or two; the idle bound is shorter than
+/// the pause. Without the keep-alive the server lets the seat go at the bound and the client dials
+/// again (a second connection through the line).
+fn a_threaded_net_whose_caller_stops_taking_messages_keeps_its_connection_past_the_idle_bound(
+    wire: Wire,
+) {
+    let mut opts = opts(TickMode::Realtime, 240);
+    let idle = Duration::from_secs(2);
+    opts.idle_timeout = Some(idle);
+    let server = serve(opts, wire);
+    let line = Proxy::start(server);
+    let mut net = Net::open(endpoint(wire, &line.addr()), Redial::DEFAULT).expect("connect");
+    join(&mut net, "minimised", HeroId::SHADOW_FIEND, None).expect("a seat");
+    // The other seat reads on, so the match runs and nobody else is let go.
+    let stop = Arc::new(AtomicBool::new(false));
+    let watcher = {
+        let (address, stop) = (endpoint(wire, &server.to_string()), Arc::clone(&stop));
+        thread::spawn(move || {
+            let (mut link, _) = join_seat(address, "watcher", DEFAULT_IO_TIMEOUT);
+            while !stop.load(Ordering::Relaxed) {
+                if link.recv().expect("the watcher's link holds").is_none() {
+                    break;
+                }
+            }
+        })
+    };
+    let ticks_in = |messages: Vec<ServerMsg>| -> Vec<u32> {
+        messages
+            .into_iter()
+            .filter_map(|message| match message {
+                ServerMsg::Snapshot { view } => Some(view.tick),
+                _ => None,
+            })
+            .collect()
+    };
+    wait_for(Duration::from_secs(20), "the match is running", || {
+        !ticks_in(net.poll()).is_empty()
+    });
+    let before = Instant::now();
+    // The window is minimised: no frame takes a message for well past the idle bound.
+    thread::sleep(idle * 2 + Duration::from_secs(1));
+    let paused = before.elapsed();
+    // What piled up while nobody took it, then what the server sends once the window is back.
+    let piled = ticks_in(net.poll())
+        .into_iter()
+        .max()
+        .expect("ticks piled up");
+    let mut latest = piled;
+    wait_for(
+        Duration::from_secs(20),
+        "the match goes on for the link",
+        || {
+            latest = ticks_in(net.poll()).into_iter().max().unwrap_or(latest);
+            latest > piled
+        },
+    );
+    stop.store(true, Ordering::Relaxed);
+    assert_eq!(
+        line.accepted(),
+        1,
+        "the connection was kept through {paused:?} without a frame"
+    );
+    assert!(!net.is_redialing(), "the link was never lost");
+    drop(net);
+    let _ = watcher.join();
 }
 
 /// What a threaded client measures over a line that adds `one_way` each way in a match that

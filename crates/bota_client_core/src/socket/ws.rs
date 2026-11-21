@@ -285,6 +285,16 @@ impl WsSource {
 }
 
 impl FrameSource for WsSource {
+    fn write_queued(&mut self) -> std::io::Result<()> {
+        let queued: Vec<_> = std::iter::from_fn(|| self.outgoing.try_recv().ok()).collect();
+        if !queued.is_empty() {
+            self.active = Instant::now();
+            write_frames(&mut self.ws, queued.into_iter())
+                .map_err(|error| io_context("failed to send client message", error))?;
+        }
+        Ok(())
+    }
+
     fn websocket_close_status(&self) -> Option<u16> {
         self.close_status
     }
@@ -295,12 +305,7 @@ impl FrameSource for WsSource {
             if self.aborted.load(Ordering::Relaxed) {
                 return Ok(None);
             }
-            let queued: Vec<_> = std::iter::from_fn(|| self.outgoing.try_recv().ok()).collect();
-            if !queued.is_empty() {
-                self.active = Instant::now();
-                write_frames(&mut self.ws, queued.into_iter())
-                    .map_err(|error| io_context("failed to send client message", error))?;
-            }
+            self.write_queued()?;
             self.pace()?;
             match read_one(&mut self.ws) {
                 Ok(Read::Message(message)) => {

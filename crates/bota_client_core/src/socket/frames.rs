@@ -21,6 +21,13 @@ pub(crate) trait FrameSource: Send {
     /// message is an error (`InvalidData` for the last).
     fn read_message(&mut self) -> std::io::Result<Option<ServerMsg>>;
 
+    /// Writes what the sending half queued, for a carrier whose one thread both reads and writes
+    /// (a WebSocket): called by a reader that waits for its caller instead of reading, so that
+    /// the connection is not taken for dead meanwhile. A no-op where any thread may write.
+    fn write_queued(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+
     /// Status supplied by the WebSocket close frame, if one arrived.
     fn websocket_close_status(&self) -> Option<u16> {
         None
@@ -87,6 +94,10 @@ fn next_unpacked(
 impl FrameSource for Unpacking<dyn FrameSource> {
     fn read_message(&mut self) -> std::io::Result<Option<ServerMsg>> {
         next_unpacked(&mut self.unpacker, &mut *self.inner)
+    }
+
+    fn write_queued(&mut self) -> std::io::Result<()> {
+        self.inner.write_queued()
     }
 
     fn websocket_close_status(&self) -> Option<u16> {
