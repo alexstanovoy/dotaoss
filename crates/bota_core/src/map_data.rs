@@ -4,6 +4,7 @@
 //! do not edit by hand; a correction belongs in the tool's override list
 //! (`tools/import_map/src/overrides.rs`).
 //! Map package SHA-256: 7fc24ff13fcbe6840e5b9d76beb23f681368ecd2aa8b32a1e31e3cda959bd304/342c92bdfe0506d567822fc1e0c83dd2bdee1a675d9dd4c29b36eac209009179.
+//! Read from client 6989 (Nov 20 2026).
 
 use bota_proto::{Team, Vec2};
 
@@ -16,6 +17,11 @@ use crate::{
     BaseBlockerDef, CampDef, CampKind, CourierSpots, HeroStart, OutpostDef, PitZone, RuneSpot,
     RuneSpotKind, ShopZone, TwinGateDef,
 };
+
+/// The SHA-256 of the Dota map package every table of the Dota map was read from: the map a
+/// recording made with this build plays on.
+pub const DOTA_MAP_PACKAGE: &str =
+    "7fc24ff13fcbe6840e5b9d76beb23f681368ecd2aa8b32a1e31e3cda959bd304";
 
 /// The Radiant fountain.
 // ent_dota_fountain_good [3010:2300:2]

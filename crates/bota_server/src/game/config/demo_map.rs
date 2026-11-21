@@ -4,6 +4,7 @@
 //! do not edit by hand; a correction belongs in the tool's override list
 //! (`tools/import_map/src/overrides.rs`).
 //! Map package SHA-256: 342c92bdfe0506d567822fc1e0c83dd2bdee1a675d9dd4c29b36eac209009179.
+//! Read from client 6989 (Nov 20 2026).
 
 /// Run-length encoded terrain cells of the hero demo map, row-major from the map's south-west corner, one byte per 64-unit cell: bit 7 is ground the navigation grid calls walkable, bit 6 is river water, the low five bits are the height step in the map's own steps (128 units) from its lowest ground: the highest of the world's solid (not water) collision over the cell's centre, a half step rounded up. No run is longer than a row or crosses a row's end.
 pub const DEMO_TERRAIN_RLE: &[(u16, u8)] = &[

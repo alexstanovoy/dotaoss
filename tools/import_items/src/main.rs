@@ -322,6 +322,9 @@ mod tests {
             "crates/bota_core/src/roshan_data.rs",
             "crates/bota_core/src/unit_data.rs",
             "crates/bota_core/src/potency_data.rs",
+            "crates/bota_core/src/map_data.rs",
+            "crates/bota_server/src/game/config/dota_map.rs",
+            "crates/bota_server/src/game/config/demo_map.rs",
         ] {
             let text = std::fs::read_to_string(crate::repo().join(file)).expect("a table");
             let named = text

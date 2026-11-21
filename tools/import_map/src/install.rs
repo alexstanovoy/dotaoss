@@ -13,6 +13,8 @@ use sha2::{Digest, Sha256};
 const MAX_LUMPS: usize = 16;
 /// Most trigger models one map's volumes name.
 const MAX_MODELS: usize = 256;
+/// Largest `steam.inf` read: the file is a few hundred bytes.
+const MAX_STEAM_INF: u64 = 64 << 10;
 
 /// The map source can be selected independently of the other data tools.
 pub const MAP_SOURCE_VARIABLE: &str = "BOTA_MAP_SOURCE_PATH";
@@ -43,6 +45,8 @@ pub const HERO_DEMO: Package = Package {
 pub struct Map {
     /// The checksum of the map package.
     pub fingerprint: String,
+    /// The client build of the install the package was read from ([`build`]).
+    pub build: String,
     /// The map's name (`dota`): its package is `maps/<name>.vpk`.
     pub name: String,
     /// The entities the map spawns with: those of its own lump, then those of each layer it
@@ -130,6 +134,35 @@ pub fn fingerprint(game: &Path, package: Package) -> Result<String, String> {
     Ok(checksum)
 }
 
+/// `client <ClientVersion> (<VersionDate>)` of the install's `game/dota/steam.inf`, as
+/// `tools/import_items` names the build its tables were read from.
+pub fn build(game: &Path) -> Result<String, String> {
+    let path = game.join("steam.inf");
+    let size = std::fs::metadata(&path)
+        .map_err(|e| format!("{path:?}: {e}"))?
+        .len();
+    if size > MAX_STEAM_INF {
+        return Err(format!(
+            "{path:?}: {size} bytes, expected at most {MAX_STEAM_INF}"
+        ));
+    }
+    let inf = std::fs::read_to_string(&path).map_err(|e| format!("{path:?}: {e}"))?;
+    let field = |name: &str| {
+        inf.lines()
+            .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
+            .map(str::trim)
+            .filter(|value| {
+                !value.is_empty() && value.chars().all(|c| c.is_ascii_graphic() || c == ' ')
+            })
+            .ok_or(format!("{path:?}: no {name}"))
+    };
+    Ok(format!(
+        "client {} ({})",
+        field("ClientVersion")?,
+        field("VersionDate")?
+    ))
+}
+
 impl Map {
     /// The map of `package` in the install under `dota` (a `dota 2 beta` folder), else the first
     /// Steam library's.
@@ -137,6 +170,7 @@ impl Map {
         let name = package.name;
         let game = game_dir(dota)?;
         let fingerprint = fingerprint(&game, package)?;
+        let build = build(&game)?;
         let source = DirSource::new(map_directory(&game, package)?);
         let package =
             Vpk::open(&source, &format!("{name}.vpk")).map_err(|e| format!("{name}.vpk: {e}"))?;
@@ -154,6 +188,7 @@ impl Map {
         .map_err(|e| format!("world physics: {e}"))?;
         let mut map = Map {
             fingerprint,
+            build,
             name: name.to_owned(),
             entities: Vec::new(),
             nav,

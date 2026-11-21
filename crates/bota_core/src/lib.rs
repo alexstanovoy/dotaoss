@@ -34,7 +34,7 @@ mod roshan_data;
 pub mod unit_data;
 pub use growth_clock::*;
 pub use lifesteal::*;
-pub use map_data::{DEMO_HOME_SHOPS, DOTA_HOME_SHOPS, DOTA_NO_WARDS};
+pub use map_data::{DEMO_HOME_SHOPS, DOTA_HOME_SHOPS, DOTA_MAP_PACKAGE, DOTA_NO_WARDS};
 mod ward;
 pub use ward::*;
 mod base_blocker;

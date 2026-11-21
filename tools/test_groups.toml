@@ -104,14 +104,14 @@ tests = [{ crate = "bota_radovid", env = { BOTA_SERVER_BIN = "{target_dir}/relea
 name = "import_items"
 about = "the item and hero importer: its own checks, and that the committed item and hero tables are what a Dota 2 install gives"
 # the files it reads: the item table it writes and checks, and the ids it registers items under; the script that runs it
-also_paths = ["tools/patch_move.sh", "crates/bota_core/src/data/items.rs", "crates/bota_core/src/roshan_data.rs", "crates/bota_core/src/heroes_data.rs", "crates/bota_core/src/neutral_data.rs", "crates/bota_core/src/wave_data.rs", "crates/bota_core/src/neutral_item_data.rs", "crates/bota_proto/registry/ids.txt"]
+also_paths = ["tools/patch_move.sh", "crates/bota_core/src/data/items.rs", "crates/bota_core/src/roshan_data.rs", "crates/bota_core/src/heroes_data.rs", "crates/bota_core/src/neutral_data.rs", "crates/bota_core/src/wave_data.rs", "crates/bota_core/src/neutral_item_data.rs", "crates/bota_core/src/map_data.rs", "crates/bota_server/src/game/config/dota_map.rs", "crates/bota_server/src/game/config/demo_map.rs", "crates/bota_proto/registry/ids.txt"]
 tests = [{ crate = "import_items", args = ["--include-ignored"] }]
 
 [[group]]
 name = "import_map"
 about = "the map importer and its committed source tables"
-# the tables it writes and checks
-also_paths = ["crates/bota_core/src/map_data.rs", "crates/bota_server/src/game/config/dota_map.rs", "crates/bota_server/src/game/config/demo_map.rs"]
+# the tables it writes and checks; the script that runs it
+also_paths = ["tools/patch_move.sh", "crates/bota_core/src/map_data.rs", "crates/bota_server/src/game/config/dota_map.rs", "crates/bota_server/src/game/config/demo_map.rs"]
 tests = [{ crate = "import_map", args = ["--include-ignored"] }]
 
 [[group]]

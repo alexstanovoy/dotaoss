@@ -98,6 +98,7 @@ pub fn blockers(map: &Map) -> Result<Vec<Wall>, String> {
 pub fn table(
     names: &Names,
     source: &str,
+    build: &str,
     runs: &[(u16, u8)],
     trees: &[(i16, i16)],
     blockers: &[Wall],
@@ -112,6 +113,7 @@ pub fn table(
     let mut out = crate::emit::header(
         &format!("The {map}'s ground, forest and vision blockers, as the map package has them."),
         source,
+        build,
     );
     out.push_str(&format!(
         "\n/// Run-length encoded terrain cells of the {map}, row-major from the map's south-west \

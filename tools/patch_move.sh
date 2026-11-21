@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # A game patch's numbers, moved in with one command: every table tools/import_items generates (items, heroes,
-# lane creeps, Roshan, units, neutral creeps and their abilities, neutral items, waves, no-ward zones) is read
-# again from a Dota 2 install, and each names the client build it was read from.
+# lane creeps, Roshan, units, neutral creeps and their abilities, neutral items, waves) and every map table
+# tools/import_map generates (landmarks, ground, forests, vision blockers, no-ward zones, of the Dota and the hero
+# demo maps) is read again from a Dota 2 install, and each names the client build it was read from.
 #
 #   tools/patch_move.sh INSTALL           rewrites the tables from INSTALL (a "dota 2 beta" folder) and lists
 #                                         what changed
@@ -22,6 +23,8 @@ check=${2:-}
 cd -- "$here"
 cargo build --locked --release --quiet --manifest-path tools/import_items/Cargo.toml
 BOTA_DOTA_PATH=$install tools/import_items/target/release/import_items ${check:+"$check"}
+cargo build --locked --release --quiet --manifest-path tools/import_map/Cargo.toml
+tools/import_map/target/release/import_map --dota "$install" ${check:+"$check"}
 if [ -z "$check" ]; then
-    git diff --stat -- crates/bota_core/src crates/bota_proto/registry
+    git diff --stat -- crates/bota_core/src crates/bota_server/src/game/config crates/bota_proto/registry
 fi

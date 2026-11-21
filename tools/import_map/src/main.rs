@@ -2,7 +2,7 @@
 //!
 //! `--dota` selects an asset folder. Without it the tool reads `BOTA_MAP_SOURCE_PATH`,
 //! then `BOTA_DOTA_PATH`, then the first available library. `--check` verifies the
-//! package fingerprints and the generated tables without writing them.
+//! install's build, the package fingerprints and the generated tables without writing them.
 
 mod emit;
 mod entity;
@@ -63,6 +63,7 @@ fn ground(
     Ok(forest::table(
         names,
         &map.fingerprint,
+        &map.build,
         &ground::runs(&cells, names.runs_by_row),
         &forest::trees(map, names.trees_by_text)?,
         &forest::blockers(map)?,
@@ -90,11 +91,21 @@ fn args() -> Result<Args, String> {
     Ok(parsed)
 }
 
-/// Verify the map package identity before decoding either input.
+/// Verify the install's build and the map package identity before decoding either input: an
+/// install of another build is refused by both builds' names, as `tools/import_items` refuses it.
 fn same_packages(dota: Option<&Path>) -> Result<(), String> {
     let game = install::game_dir(dota)?;
     let committed =
         std::fs::read_to_string(places_path()).map_err(|e| format!("{:?}: {e}", places_path()))?;
+    let committed_build =
+        emit::build_of(&committed).ok_or("the map table names no build it was read from")?;
+    let build = install::build(&game)?;
+    if committed_build != build {
+        return Err(format!(
+            "the committed map was read from {committed_build}; the install at {} is {build}",
+            game.display()
+        ));
+    }
     let expected = emit::source_of(&committed).ok_or("the map table has no package fingerprint")?;
     let actual = format!(
         "{}/{}",
@@ -181,7 +192,7 @@ mod tests {
     }
 
     #[test]
-    fn a_different_package_is_refused_before_decoding() {
+    fn another_build_or_package_is_refused_before_decoding() {
         let folder = std::env::temp_dir().join(format!("import_map-{}", std::process::id()));
         let game = folder.join("game/dota");
         let demo = folder.join("game/dota_addons/hero_demo/maps");
@@ -195,6 +206,31 @@ mod tests {
         std::fs::write(game.join("pak01_dir.vpk"), b"").expect("package directory");
         std::fs::write(game.join("maps/dota.vpk"), b"new map").expect("wrong map bytes");
         std::fs::write(demo.join("hero_demo_main.vpk"), b"demo").expect("demo bytes");
+        let committed = std::fs::read_to_string(crate::places_path()).expect("the map table");
+        let build = crate::emit::build_of(&committed).expect("the map table's build");
+        let (version, date) = build
+            .strip_prefix("client ")
+            .and_then(|rest| rest.split_once(" ("))
+            .expect("client N (date)");
+        let steam_inf = |version: &str| {
+            let inf = format!(
+                "ClientVersion={version}\nVersionDate={}\n",
+                date.trim_end_matches(')')
+            );
+            std::fs::write(game.join("steam.inf"), inf).expect("version file");
+        };
+        steam_inf("1");
+        let refusal = crate::same_packages(Some(&folder)).unwrap_err();
+        assert_eq!(
+            refusal,
+            format!(
+                "the committed map was read from {build}; the install at {} is client 1 ({}",
+                game.display(),
+                date
+            ),
+            "another build is refused by both names before any package is read"
+        );
+        steam_inf(version);
         let refusal = crate::same_packages(Some(&folder)).unwrap_err();
         assert!(
             refusal.starts_with("map package mismatch: expected "),

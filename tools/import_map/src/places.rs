@@ -32,6 +32,7 @@ pub fn table(map: &Map, demo: &Map) -> Result<String, String> {
          them, in bota's frame (Dota's shifted by half the map). Each cites the entity it comes from \
          by its map editor id.",
         &format!("{}/{}", map.fingerprint, demo.fingerprint),
+        &map.build,
     );
     out.push_str(
         "\nuse bota_proto::{Team, Vec2};\n\nuse crate::rules::{LANE_BOT, LANE_MID, LANE_TOP};\nuse \
@@ -39,6 +40,11 @@ pub fn table(map: &Map, demo: &Map) -> Result<String, String> {
          TwinGateDef, BaseBlockerDef};\nuse crate::base_blocker::blocker;\nuse crate::camp::{camp, spawn_box};\nuse \
          crate::objective::twin_gate;\nuse crate::shop::point;\n",
     );
+    out.push_str(&format!(
+        "\n/// The SHA-256 of the Dota map package every table of the Dota map was read from: the map a\n\
+         /// recording made with this build plays on.\npub const DOTA_MAP_PACKAGE: &str = \"{}\";\n",
+        map.fingerprint
+    ));
     let e = &map.entities;
     for (id, _) in POSITION_OVERRIDES {
         if !e.iter().any(|entity| Entity(entity).id() == *id) {
