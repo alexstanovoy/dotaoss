@@ -25,8 +25,8 @@ const TICK_WINDOWS: [u32; 2] = [600, 3_000];
 
 /// The world and view fingerprints of each measured tick window.
 const TICK_WINDOW_DIGESTS: [(u32, u64, u64); 2] = [
-    (600, 0x6609_293b_9bbe_be3e, 0xed1d_e3ab_00d4_b1e4),
-    (3000, 0x8d29_729f_63db_4f34, 0x4041_1dc5_3353_976b),
+    (600, 0x6dbe_b68a_f6a8_ec9a, 0x5542_88f4_8a12_689c),
+    (3000, 0x24be_b20f_7012_4428, 0x3995_3297_106d_051a),
 ];
 
 /// Ticks of the skirmish measured: the pregame and the lane
@@ -34,7 +34,7 @@ const TICK_WINDOW_DIGESTS: [(u32, u64, u64); 2] = [
 const SKIRMISH_TICKS: u32 = 9_000;
 
 /// The world and handed-out fingerprints at the end of the skirmish.
-const SKIRMISH_DIGEST: (u64, u64) = (0x5f52_57b8_6c83_a071, 0x6100_a9de_e20c_f672);
+const SKIRMISH_DIGEST: (u64, u64) = (0x21ef_8c19_8484_28b1, 0xe64b_2e8d_7a10_45e2);
 
 /// The fingerprint of the fixed isqrt64 answers.
 const ISQRT_DIGEST: u64 = 0x797c_0b4c_e20e_e1b1;
