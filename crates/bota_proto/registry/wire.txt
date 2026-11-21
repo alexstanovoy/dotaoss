@@ -913,3 +913,5 @@ field WorldView 20 cheats: Option<CheatSwitches>
 field CheatSwitches 0 all_vision: bool
 field CheatSwitches 1 creeps: bool
 field CheatSwitches 2 free_spells: bool
+# The bag of a seat's dead courier, told to its own side: a purchase counts it as the seat's own.
+field PlayerView 23 courier_bag: Option<Vec<Option<ItemView>>>

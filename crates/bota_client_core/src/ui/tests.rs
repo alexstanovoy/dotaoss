@@ -391,6 +391,7 @@ fn a_player() -> PlayerView {
         upgrades: None,
         scepter_active: None,
         current_net_worth: None,
+        courier_bag: None,
     }
 }
 

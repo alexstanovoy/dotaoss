@@ -239,6 +239,11 @@ impl World {
             upgrades: own.then_some(seat.upgrades),
             scepter_active: own.then(|| seat.unit.is_some_and(|hero| self.has_scepter(hero))),
             current_net_worth: own.then(|| self.owned_net_worth(seat)),
+            courier_bag: seat
+                .courier
+                .filter(|courier| own && !self.alive(*courier))
+                .and_then(|courier| self.inventory.get(courier))
+                .map(|bag| item_views(bag, mana_rate, &seat.item_clocks, self.tick)),
         }
     }
 

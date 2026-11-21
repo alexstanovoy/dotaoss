@@ -1948,3 +1948,56 @@ fn a_use_waiting_behind_an_identical_items_cast_point_is_not_reserved_off_cooldo
         "a use waiting behind an identical item's cast cannot be reserved off cooldown"
     );
 }
+
+/// The state an evaluation met: Wraith Band's recipe in the hero's bag, its Slippers in the stash
+/// and its Circlet on the seat's dead courier. The server counts the dead courier's bag toward the
+/// recipe, so a Buy of the band buys nothing; the seat is told that bag, so the client's admission
+/// says so too. The verdict reads one restated snapshot and nothing before it: what a seat that
+/// reconnects in this state is first told.
+#[test]
+fn a_dead_couriers_bag_counts_toward_a_purchase_for_the_client_as_for_the_server() {
+    let (mut local, hero) = base(HeroId::SHADOW_FIEND);
+    let courier = local.world().seats[0].courier.expect("courier");
+    let bought = |item, tick| crate::game::ItemStack::bought(item, SlotId(0), tick).expect("item");
+    let tick = local.tick();
+    let world = local.world_mut();
+    world.seats[0].gold = 2_000;
+    let bag = world.inventory.get_mut(hero).expect("hero bag");
+    let free = bag.slots[..bota_core::rules::INVENTORY_SLOTS]
+        .iter()
+        .position(Option::is_none)
+        .expect("a free bag slot");
+    bag.slots[free] = Some(bought(ItemId::RECIPE_WRAITH_BAND, tick));
+    world.seats[0].stash.slots[0] = Some(bought(ItemId::SLIPPERS, tick));
+    world.inventory.get_mut(courier).expect("courier bag").slots[0] =
+        Some(bought(ItemId::CIRCLET, tick));
+    world.kill_by_hp_removal(hero, courier);
+    assert!(!local.world().alive(courier));
+    let view = snapshot(&mut local);
+    let told = view.players[0]
+        .courier_bag
+        .as_ref()
+        .expect("the dead courier's bag");
+    assert_eq!(told[0].as_ref().map(|item| item.id), Some(ItemId::CIRCLET));
+    let other_side = local
+        .restate()
+        .remove(1)
+        .into_iter()
+        .find_map(|msg| match msg {
+            ServerMsg::Snapshot { view } => Some(view),
+            _ => None,
+        });
+    assert_eq!(
+        other_side.expect("the other seat's snapshot").players[0].courier_bag,
+        None,
+        "the other side is told nothing of it"
+    );
+    let buy = Order::Buy {
+        item: ItemId::WRAITH_BAND,
+    };
+    assert_eq!(
+        compare(local.clone(), buy, false),
+        Verdict::Illegal(bota_proto::RejectReason::NothingToBuy)
+    );
+    assert!(bota_client_core::held_items(&view, &view.players[0]).contains(&ItemId::CIRCLET));
+}

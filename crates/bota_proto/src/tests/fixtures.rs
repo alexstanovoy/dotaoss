@@ -288,6 +288,7 @@ pub fn player_view(slot: u8) -> PlayerView {
         }),
         scepter_active: Some(true),
         current_net_worth: Some(540),
+        courier_bag: Some(vec![None, Some(item_view(9)), None, None, None, None]),
     }
 }
 

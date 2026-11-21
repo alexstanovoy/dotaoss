@@ -124,7 +124,10 @@
 //! groups keep naming it. Dead, while its seat's `respawn_left` is above
 //! zero, it stands nowhere: no view carries it among its units, and its own
 //! side reads what it carries and has learned in
-//! [`PlayerView::kit`](crate::PlayerView::kit).
+//! [`PlayerView::kit`](crate::PlayerView::kit). A dead courier is in no
+//! view's units either; its own side reads its bag in
+//! [`PlayerView::courier_bag`](crate::PlayerView::courier_bag), which a
+//! purchase counts as the seat's own.
 //!
 //! As Dota's scoreboard: of a seat of the other side,
 //! [`PlayerView`](crate::PlayerView) tells the hero's level and experience

@@ -68,6 +68,7 @@ pub fn snapshot(tick: u32) -> ReplayRecord {
                 upgrades: None,
                 scepter_active: None,
                 current_net_worth: None,
+                courier_bag: None,
             }],
             ..Default::default()
         },

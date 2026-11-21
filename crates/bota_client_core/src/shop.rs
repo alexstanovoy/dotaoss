@@ -25,9 +25,7 @@ pub fn held_items(view: &WorldView, p: &PlayerView) -> Vec<ItemId> {
         .map(|u| u.items.as_slice())
         .or_else(|| p.kit.as_ref().map(|kit| kit.items.as_slice()))
         .unwrap_or_default();
-    let courier = courier
-        .map(|unit| unit.items.as_slice())
-        .unwrap_or_default();
+    let courier = courier_items(courier, p).unwrap_or_default();
     purchase_pool(
         p.slot,
         bag.iter()
@@ -122,7 +120,18 @@ pub(crate) fn purchase_context_on<'a>(
         } else {
             hero.and_then(|unit| purchase_carrier(unit, geometry))
         },
-        courier: courier.and_then(|unit| purchase_carrier(unit, geometry)),
+        courier: match courier {
+            Some(unit) => purchase_carrier(unit, geometry),
+            // A dead courier keeps its bag and reaches no shop, as the server holds it.
+            None => player.courier_bag.as_deref().map(|slots| PurchaseCarrier {
+                bag: Shelf {
+                    slots,
+                    town_portal: None,
+                    combines: true,
+                },
+                shops: Default::default(),
+            }),
+        },
         stash: Shelf {
             slots: player.stash.as_deref().unwrap_or_default(),
             town_portal: None,
@@ -132,6 +141,17 @@ pub(crate) fn purchase_context_on<'a>(
         respawning: player.respawn_left > 0
             && player.kit.as_ref().is_some_and(|kit| !kit.reincarnating),
     }
+}
+
+/// What the seat's courier carries: its unit's bag while it stands in the view, the bag its
+/// seat is told of while it lies dead ([`PlayerView::courier_bag`]).
+fn courier_items<'a>(
+    courier: Option<&'a UnitView>,
+    player: &'a PlayerView,
+) -> Option<&'a [Option<bota_proto::ItemView>]> {
+    courier
+        .map(|unit| unit.items.as_slice())
+        .or(player.courier_bag.as_deref())
 }
 
 fn carriers<'a>(view: &'a WorldView, player: &PlayerView) -> [Option<&'a UnitView>; 2] {

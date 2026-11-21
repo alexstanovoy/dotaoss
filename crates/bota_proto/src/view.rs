@@ -664,6 +664,14 @@ pub struct PlayerView {
     pub scepter_active: Option<bool>,
     /// Gold and owned item value at this tick, for its team and full recordings.
     pub current_net_worth: Option<i32>,
+    /// What the seat's courier carries while it lies dead, in slot order: the courier is in no
+    /// view's units then, and a purchase counts its items as the seat's own. Absent while the
+    /// courier stands (its unit in the view carries them), without a courier, and for the
+    /// opposing team. Appended on the wire.
+    #[serde(
+        deserialize_with = "crate::bounded::option_seq::<_, _, { crate::limits::COURIER_ITEM_SLOTS }>"
+    )]
+    pub courier_bag: Option<Vec<Option<ItemView>>>,
 }
 
 /// Upgrades already consumed by one hero.
