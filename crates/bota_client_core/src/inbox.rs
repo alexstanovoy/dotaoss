@@ -4,13 +4,14 @@
 //! frames, so nothing drains the inbox for as long as it stays so. Closing the link at some size
 //! would lose the match of whoever switched tabs for a minute. Instead the inbox does what the
 //! server does for a slow reader: a tick that a newer one overtakes before the app took it is folded
-//! into the newer snapshot's [`WorldView::skipped_ticks`], so states are skipped and no event is.
-//! What is held stays bounded: one snapshot, at most [`MAX_SKIPPED_TICKS`] ticks' events, and the
-//! messages that cannot be folded, which have their caps.
+//! into the newer snapshot's [`WorldView::skipped_ticks`], so states are skipped and, within the
+//! protocol's own bound of [`MAX_SKIPPED_TICKS`] ticks back, no event is; the events of older ticks are
+//! let go (nothing else could be, and nothing of it can grow). What is held stays bounded by messages
+//! and by bytes, counted as it is held; the messages that cannot be folded have the caps.
 
 use std::collections::VecDeque;
 
-use bota_proto::{MAX_SKIPPED_TICKS, ServerMsg, SkippedTick, WorldView, payload_len};
+use bota_proto::{EventKind, MAX_SKIPPED_TICKS, ServerMsg, SkippedTick, WorldView, payload_len};
 
 /// Messages held for the app at most; past them the link closes.
 const MAX_INBOX: usize = 1024;
@@ -20,6 +21,8 @@ const MAX_INBOX_BYTES: usize = 16 * 1024 * 1024;
 /// Messages held from which a new snapshot takes the previous one in. A page that draws every
 /// frame never holds this many, so its ticks arrive whole as they were sent.
 const FOLD_FROM: usize = 64;
+/// What a skipped tick is counted as besides its events.
+const SKIPPED_TICK_COST: usize = 32;
 
 /// The inbox is past its caps with messages that cannot be folded.
 #[derive(Debug, PartialEq, Eq)]
@@ -66,7 +69,7 @@ impl Inbox {
         if let ServerMsg::Snapshot { view } = &mut entry.message {
             self.first_tick.get_or_insert(view.tick);
             if self.is_filling() {
-                entry.carried = self.fold_previous_into(view);
+                entry.carried = self.fold_previous_into(view, own);
             }
         }
         if self.entries.len() >= MAX_INBOX || self.held + entry.size() > MAX_INBOX_BYTES {
@@ -89,23 +92,30 @@ impl Inbox {
         self.entries.len()
     }
 
+    #[cfg(test)]
+    fn held(&self) -> usize {
+        self.held
+    }
+
     fn is_filling(&self) -> bool {
         self.entries.len() >= FOLD_FROM || self.held >= MAX_INBOX_BYTES / 2
     }
 
-    /// Takes the latest held snapshot and its events out and puts them in `newer`'s skipped ticks;
-    /// returns the bytes of the events `newer` carries then. Nothing happens, and 0 is returned,
-    /// when there is no such pair.
-    fn fold_previous_into(&mut self, newer: &mut WorldView) -> usize {
+    /// Takes the latest held snapshot and its events out and puts them in `newer`'s skipped ticks,
+    /// before the ones `newer` came with; returns the bytes the ticks put there are counted as. Nothing
+    /// happens, and 0 is returned, when there is no such pair, or when `newer` is not later than the
+    /// snapshot (a server that breaks the order is the session's to refuse, with its reason, not a
+    /// reason to fail here). `own` is what `newer` is counted as without them.
+    fn fold_previous_into(&mut self, newer: &mut WorldView, own: usize) -> usize {
         let Some(at) = self.entries.iter().rposition(|entry| {
             matches!(&entry.message, ServerMsg::Snapshot { view } if Some(view.tick) != self.first_tick)
         }) else {
             return 0;
         };
-        let ServerMsg::Snapshot { view: older } = &self.entries[at].message else {
-            unreachable!("the position holds a snapshot");
+        let tick = match &self.entries[at].message {
+            ServerMsg::Snapshot { view } if view.tick < newer.tick => view.tick,
+            _ => return 0,
         };
-        let tick = older.tick;
         // The events of a tick come after its snapshot; without them the tick is not complete.
         let Some(events_at) = self.entries.iter().skip(at + 1).position(|entry| {
             matches!(&entry.message, ServerMsg::Events { tick: events, .. } if *events == tick)
@@ -115,33 +125,47 @@ impl Inbox {
         let events_at = at + 1 + events_at;
         let (Some(events), Some(older)) = (self.entries.remove(events_at), self.entries.remove(at))
         else {
-            unreachable!("both positions were just found");
+            return 0;
         };
-        self.held -= events.size() + older.size();
-        let carried = older.carried + events.own;
+        self.held = self.held.saturating_sub(events.size() + older.size());
         let (ServerMsg::Events { events, .. }, ServerMsg::Snapshot { view: older }) =
             (events.message, older.message)
         else {
-            unreachable!("the positions hold an events batch and a snapshot");
+            return 0;
         };
-        assert!(older.tick < newer.tick, "ticks arrive in order");
-        let mut skipped = older.skipped_ticks;
-        skipped.push(SkippedTick {
+        let mut folded = older.skipped_ticks;
+        folded.push(SkippedTick {
             tick: older.tick,
             events,
         });
-        // Past the bound the oldest ticks' events are let go: as for a seat that comes back after
-        // a lost link, which is told the state and not what it missed.
-        let excess = skipped.len().saturating_sub(MAX_SKIPPED_TICKS);
-        skipped.drain(..excess);
-        newer.skipped_ticks = skipped;
-        carried
+        let arrived = std::mem::take(&mut newer.skipped_ticks);
+        // What is held stays under both bounds: past them the oldest ticks' events are let go, as the
+        // protocol itself lets go of those more than MAX_SKIPPED_TICKS back (a seat that comes back
+        // after a lost link is told the state and not what it missed). What is let go is no longer counted.
+        let mut cost: usize = folded.iter().map(skipped_cost).sum();
+        let mut dropped = 0;
+        while dropped < folded.len()
+            && (folded.len() - dropped + arrived.len() > MAX_SKIPPED_TICKS
+                || self.held + own + cost > MAX_INBOX_BYTES)
+        {
+            cost -= skipped_cost(&folded[dropped]);
+            dropped += 1;
+        }
+        folded.drain(..dropped);
+        folded.extend(arrived);
+        newer.skipped_ticks = folded;
+        cost
     }
+}
+
+/// What a skipped tick's events are counted as: what they take decoded, not what they were on the wire.
+fn skipped_cost(skipped: &SkippedTick) -> usize {
+    SKIPPED_TICK_COST + skipped.events.len() * std::mem::size_of::<EventKind>()
 }
 
 #[cfg(test)]
 mod tests {
-    use bota_proto::{EventKind, ItemId};
+    use bota_proto::ItemId;
 
     use super::*;
 
@@ -173,14 +197,21 @@ mod tests {
     }
 
     fn events(tick: u32) -> ServerMsg {
+        events_of(tick, 1)
+    }
+
+    fn events_of(tick: u32, count: usize) -> ServerMsg {
         ServerMsg::Events {
             tick,
-            events: vec![EventKind::ItemUsed {
-                caster: None,
-                item: ItemId::PHASE_BOOTS,
-                at: None,
-                target: None,
-            }],
+            events: vec![
+                EventKind::ItemUsed {
+                    caster: None,
+                    item: ItemId::PHASE_BOOTS,
+                    at: None,
+                    target: None,
+                };
+                count
+            ],
         }
     }
 
@@ -289,5 +320,102 @@ mod tests {
             Err(Overflow),
             "a flood of anything but ticks closes"
         );
+    }
+
+    /// The bound a hidden tab holds to is the same however long it stays hidden: ticks and bytes are
+    /// counted as they are held, so what is let go no longer counts and the link is never closed for it.
+    #[test]
+    fn a_page_hidden_for_many_times_the_skipped_tick_bound_keeps_the_link_and_a_true_count() {
+        for multiple in [1, 2, 5, 20] {
+            let mut inbox = Inbox::default();
+            let ticks = u32::try_from(MAX_SKIPPED_TICKS).expect("small") * multiple + 70;
+            for tick in 1..=ticks {
+                inbox.push(snapshot(tick)).expect("the link stays open");
+                inbox.push(events_of(tick, 3)).expect("the link stays open");
+            }
+            let held = inbox.held();
+            assert_eq!(
+                held,
+                inbox.entries.iter().map(Entry::size).sum::<usize>(),
+                "{multiple} times the bound: the count is what the entries are"
+            );
+            let last = inbox
+                .entries
+                .iter()
+                .rev()
+                .find_map(|entry| match &entry.message {
+                    ServerMsg::Snapshot { view } => Some((view, entry.carried)),
+                    _ => None,
+                })
+                .expect("a snapshot");
+            assert_eq!(
+                last.0.tick, ticks,
+                "{multiple} times the bound: the latest state"
+            );
+            assert!(last.0.skipped_ticks.len() <= MAX_SKIPPED_TICKS);
+            assert_eq!(
+                last.1,
+                last.0.skipped_ticks.iter().map(skipped_cost).sum::<usize>(),
+                "{multiple} times the bound: the events carried are counted as the ones that are there"
+            );
+            inbox.take_all();
+        }
+    }
+
+    /// Events are bytes as well: many of them per tick reach the byte cap long before the tick bound,
+    /// and the oldest ticks' events are let go instead of the link closing, at every multiple of it.
+    #[test]
+    fn heavy_events_are_let_go_oldest_first_at_the_byte_cap_and_never_close_the_link() {
+        let per_tick = 2_000;
+        let mut inbox = Inbox::default();
+        let cost = per_tick * std::mem::size_of::<EventKind>();
+        // Enough ticks to pass the cap four times over, by the counted size.
+        let ticks = u32::try_from(MAX_INBOX_BYTES / cost * 4).expect("small");
+        for tick in 1..=ticks {
+            inbox.push(snapshot(tick)).expect("the link stays open");
+            inbox
+                .push(events_of(tick, per_tick))
+                .expect("the link stays open");
+            assert!(
+                inbox.held() <= MAX_INBOX_BYTES,
+                "held {} at tick {tick}",
+                inbox.held()
+            );
+        }
+        let taken = inbox.take_all();
+        let last = *snapshots(&taken).last().expect("a snapshot");
+        assert_eq!(last.tick, ticks);
+        let told = last.skipped_ticks.len();
+        assert!(
+            told > 0 && told < MAX_SKIPPED_TICKS,
+            "{told} ticks of events kept"
+        );
+        assert_eq!(
+            last.skipped_ticks.last().map(|skipped| skipped.tick),
+            Some(ticks - 1),
+            "the newest kept, the oldest let go"
+        );
+    }
+
+    /// A server that sends a tick that is not later than the last must not take the client down: the
+    /// inbox holds it as it came (the session refuses it with its reason) and folds nothing.
+    #[test]
+    fn a_snapshot_whose_tick_does_not_advance_is_held_as_it_came_and_panics_nothing() {
+        for hostile in [1_u32, 70, 100] {
+            let mut inbox = Inbox::default();
+            push_ticks(&mut inbox, 1..=100);
+            let before = inbox.len();
+            inbox.push(snapshot(hostile)).expect("held, not a panic");
+            let taken = inbox.take_all();
+            assert_eq!(taken.len(), before + 1, "nothing is folded");
+            let Some(ServerMsg::Snapshot { view }) = taken.last() else {
+                panic!("the snapshot is last")
+            };
+            assert_eq!(view.tick, hostile);
+            assert!(
+                view.skipped_ticks.is_empty(),
+                "nothing is folded into {hostile}"
+            );
+        }
     }
 }

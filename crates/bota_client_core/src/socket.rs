@@ -302,9 +302,14 @@ impl Shared {
             // cost the seat: the server lets go of a client it has not heard from, and this thread
             // answers its pings only while it reads.
             if last_word.elapsed() >= KEEP_ALIVE {
-                self.answer_ping();
+                if !self.answer_ping() {
+                    // The connection is broken and is dialed again: what it was to hand over
+                    // belongs to it and goes with it, and the next read tells the reader so.
+                    return true;
+                }
                 if stream.write_queued().is_err() {
-                    return false;
+                    self.lock().break_off();
+                    return true;
                 }
                 last_word = Instant::now();
             }
@@ -362,11 +367,14 @@ impl Shared {
         self.meter.lock().expect("meter lock").echoed(id, now);
     }
 
-    fn answer_ping(&self) {
+    /// Sends a `Pong`; false, with the connection marked broken, when it cannot.
+    fn answer_ping(&self) -> bool {
         let mut out = self.lock();
         if send_message(&mut *out.sink, &ClientMsg::Pong).is_err() {
             out.break_off();
+            return false;
         }
+        true
     }
 
     /// Dials again after `cause` when that is wanted, and returns the reading
