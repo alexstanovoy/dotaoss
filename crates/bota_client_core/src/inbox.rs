@@ -2,16 +2,33 @@
 //!
 //! A browser socket cannot be told to stop reading, and a page that is hidden or minimised draws no
 //! frames, so nothing drains the inbox for as long as it stays so. Closing the link at some size
-//! would lose the match of whoever switched tabs for a minute. Instead the inbox does what the
-//! server does for a slow reader: a tick that a newer one overtakes before the app took it is folded
-//! into the newer snapshot's [`WorldView::skipped_ticks`], so states are skipped and, within the
-//! protocol's own bound of [`MAX_SKIPPED_TICKS`] ticks back, no event is; the events of older ticks are
-//! let go (nothing else could be, and nothing of it can grow). What is held stays bounded by messages
-//! and by bytes, counted as it is held; the messages that cannot be folded have the caps.
+//! would lose the match of whoever switched tabs for a minute. Instead a tick that a newer one
+//! overtakes before the app took it is folded into the newer snapshot's
+//! [`WorldView::skipped_ticks`]: states are skipped, and every skipped tick's events are given to
+//! the same observers, in order, as live ones (a test hides a page across a kill, a purchase and a
+//! level-up and compares the client with one that saw everything).
+//!
+//! The one bound is [`MAX_SKIPPED_TICKS`] ticks (30 s of play) of events, and a byte cap on what
+//! is held; past either, the events of the oldest ticks are let go and the link stays. This is
+//! NOT what the server does: its outbox keeps every event of a slow peer and aborts the peer that
+//! skips more than the same bound, because a server can stop writing and a browser cannot stop
+//! reading. A snapshot restates the whole world (positions, health, items, levels, gold, deaths),
+//! so after a long absence the world is exact. What only events tell is lost for the span let go:
+//! the session's last-observation records (attack, cast, damage, restoration, death with its killer
+//! and bounty), its recent-events history, a front end's own counts built from them (kill
+//! streaks) and the cues and feed lines of that time. A window away for longer than the bound has
+//! its match kept and these short; when the link does end after an absence the player is told how
+//! long it was and the bound ([`crate::ui::LinkEnd::WindowAway`]).
+//!
+//! What is held stays bounded by messages and by bytes, counted as it is held; the messages that
+//! cannot be folded have the caps.
 
 use std::collections::VecDeque;
 
-use bota_proto::{EventKind, MAX_SKIPPED_TICKS, ServerMsg, SkippedTick, WorldView, payload_len};
+use bota_proto::{
+    EntityId, EventKind, GoldAward, MAX_SKIPPED_TICKS, RadarView, ServerMsg, SkippedTick,
+    WorldView, payload_len,
+};
 
 /// Messages held for the app at most; past them the link closes.
 const MAX_INBOX: usize = 1024;
@@ -127,7 +144,13 @@ impl Inbox {
         else {
             return 0;
         };
-        self.held = self.held.saturating_sub(events.size() + older.size());
+        let released = events.size() + older.size();
+        debug_assert!(
+            self.held >= released,
+            "the inbox counts {} bytes held and takes out {released}",
+            self.held
+        );
+        self.held = self.held.saturating_sub(released);
         let (ServerMsg::Events { events, .. }, ServerMsg::Snapshot { view: older }) =
             (events.message, older.message)
         else {
@@ -160,7 +183,27 @@ impl Inbox {
 
 /// What a skipped tick's events are counted as: what they take decoded, not what they were on the wire.
 fn skipped_cost(skipped: &SkippedTick) -> usize {
-    SKIPPED_TICK_COST + skipped.events.len() * std::mem::size_of::<EventKind>()
+    SKIPPED_TICK_COST + skipped.events.iter().map(event_cost).sum::<usize>()
+}
+
+/// What one event takes: itself and the heap data of the few variants that own some (a death's gold
+/// awards and credited hero, a scan's radars; the rest are plain values).
+fn event_cost(event: &EventKind) -> usize {
+    use std::mem::size_of;
+    let heap = match event {
+        EventKind::Died {
+            awards,
+            credited_hero,
+            ..
+        } => {
+            awards.as_ref().map_or(0, |awards| {
+                size_of::<Vec<GoldAward>>() + awards.len() * size_of::<GoldAward>()
+            }) + credited_hero.as_ref().map_or(0, |_| size_of::<EntityId>())
+        }
+        EventKind::Scan { radars, .. } => radars.len() * size_of::<RadarView>(),
+        _ => 0,
+    };
+    size_of::<EventKind>() + heap
 }
 
 #[cfg(test)]
@@ -417,5 +460,32 @@ mod tests {
                 "nothing is folded into {hostile}"
             );
         }
+    }
+
+    /// The events that own heap data are counted with it: a scan's radars are more than the event itself.
+    #[test]
+    fn an_event_that_owns_heap_data_costs_more_than_one_that_does_not() {
+        let plain = events_of(1, 1);
+        let ServerMsg::Events { events: plain, .. } = plain else {
+            panic!("events")
+        };
+        let scan = EventKind::Scan {
+            team: bota_proto::Team::Radiant,
+            charges: 1,
+            next_charge_in: None,
+            radars: vec![
+                RadarView {
+                    at: bota_proto::Vec2::ZERO,
+                    ticks_left: 3,
+                    found: false,
+                };
+                8
+            ],
+        };
+        assert_eq!(event_cost(&plain[0]), std::mem::size_of::<EventKind>());
+        assert_eq!(
+            event_cost(&scan),
+            std::mem::size_of::<EventKind>() + 8 * std::mem::size_of::<RadarView>()
+        );
     }
 }

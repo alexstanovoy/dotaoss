@@ -4050,6 +4050,176 @@ fn a_backpacked_banner_is_usable_and_ordinary_items_stay_inactive() {
     }
 }
 
+/// What a client is told of the world rests on the snapshot, which restates it whole every tick; what is
+/// told only by events (the observations of the session, the feed) arrives with them. A window hidden
+/// across a kill, a purchase and a level-up has its ticks folded into the newer snapshot's skipped ticks
+/// and ends exactly where a client that saw every message does: the same events in the same order, the
+/// same feed, the same tick. (Only the events of ticks more than MAX_SKIPPED_TICKS back are let go: see
+/// the inbox's module.)
+#[test]
+fn a_page_hidden_across_a_kill_a_purchase_and_a_level_up_ends_where_one_that_saw_everything_does() {
+    let (mut seen, us, theirs) = a_duel_app();
+    let (mut away, _, _) = a_duel_app();
+    for app in [&mut seen, &mut away] {
+        app.handle(bota_proto::ServerMsg::Events {
+            tick: 10,
+            events: Vec::new(),
+        });
+    }
+    let ours = owned(1, UnitKind::Hero, Some(SlotId(0)));
+    let mut enemy = a_seat(SlotId(1), Some(theirs));
+    enemy.team = Team::Dire;
+    enemy.hero = HeroId::SHADOW_FIEND;
+    let tick = |at: u32, events: Vec<EventKind>| {
+        [
+            snapshot_of(
+                at,
+                vec![ours.clone()],
+                vec![a_seat(SlotId(0), Some(us)), enemy.clone()],
+            ),
+            bota_proto::ServerMsg::Events { tick: at, events },
+        ]
+    };
+    let happenings = [
+        (
+            11,
+            vec![EventKind::Died {
+                credited_hero: None,
+                unit: theirs,
+                killer: Some(us),
+                denied: false,
+                gold: 0,
+                bounty: Some(200),
+                assists: 0,
+                awards: None,
+            }],
+        ),
+        (
+            12,
+            vec![EventKind::ItemBought {
+                slot: SlotId(0),
+                item: ItemId::PHASE_BOOTS,
+            }],
+        ),
+        (13, vec![EventKind::LevelUp { unit: us, level: 2 }]),
+    ];
+    for (at, events) in &happenings {
+        for message in tick(*at, events.clone()) {
+            seen.handle(message);
+        }
+    }
+    // The window is away: 70 messages that cannot be folded make the inbox fold the ticks.
+    let mut inbox = crate::inbox::Inbox::default();
+    for _ in 0..70 {
+        inbox.push(bota_proto::ServerMsg::Ping).expect("room");
+    }
+    for (at, events) in &happenings {
+        for message in tick(*at, events.clone()) {
+            inbox.push(message).expect("room");
+        }
+    }
+    let delivered = inbox.take_all();
+    assert!(
+        delivered.iter().any(|message| matches!(
+            message,
+            bota_proto::ServerMsg::Snapshot { view } if !view.skipped_ticks.is_empty()
+        )),
+        "the ticks were folded"
+    );
+    for message in delivered {
+        if !matches!(message, bota_proto::ServerMsg::Ping) {
+            away.handle(message);
+        }
+    }
+    away.pump(0.0);
+    seen.pump(0.0);
+    let observed = |app: &App| {
+        app.session()
+            .expect("a session")
+            .recent_events()
+            .iter()
+            .map(|event| (event.tick, event.kind.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(observed(&away).len(), 3, "kill, purchase and level-up");
+    assert_eq!(observed(&away), observed(&seen));
+    assert_eq!(
+        away.session().and_then(|s| s.current()).map(|v| v.tick),
+        seen.session().and_then(|s| s.current()).map(|v| v.tick)
+    );
+    assert_eq!(
+        format!(
+            "{:?}",
+            away.feed.iter().map(|l| &l.kind).collect::<Vec<_>>()
+        ),
+        format!(
+            "{:?}",
+            seen.feed.iter().map(|l| &l.kind).collect::<Vec<_>>()
+        )
+    );
+}
+
+/// A link the server let go of without a word, after the app had not taken its messages for `away`.
+struct LetGoAfter {
+    away: std::time::Duration,
+    ending: Option<LinkEnd>,
+}
+
+impl crate::ui::app::LiveLink for LetGoAfter {
+    fn poll(&mut self) -> Vec<bota_proto::ServerMsg> {
+        Vec::new()
+    }
+
+    fn send(&mut self, _: &bota_proto::ClientMsg) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    fn is_closed(&self) -> bool {
+        true
+    }
+
+    fn ending(&self) -> Option<LinkEnd> {
+        self.ending
+    }
+
+    fn away(&self) -> Option<std::time::Duration> {
+        Some(self.away)
+    }
+}
+
+fn link_end_after(away_secs: u64, ending: Option<LinkEnd>) -> FeedKind {
+    let mut app = App::new(crate::ui::app::Source::Live(Box::new(LetGoAfter {
+        away: std::time::Duration::from_secs(away_secs),
+        ending,
+    })));
+    app.pump(0.016);
+    assert!(app.lost);
+    app.feed.pop().expect("the lost link is told").kind
+}
+
+/// A window in the background for long enough and a link the server let go of without a reason say so:
+/// the player gets the bound, not a mystery. A short absence, or a close that gave its own reason, does not.
+#[test]
+fn a_link_let_go_after_the_window_stayed_away_says_how_long_and_the_bound() {
+    assert!(matches!(
+        link_end_after(40, Some(LinkEnd::WebSocketClosed(1006))),
+        FeedKind::LinkEnded(LinkEnd::WindowAway { secs: 40 })
+    ));
+    assert!(matches!(
+        link_end_after(40, None),
+        FeedKind::LinkEnded(LinkEnd::WindowAway { secs: 40 })
+    ));
+    assert!(matches!(
+        link_end_after(3, Some(LinkEnd::WebSocketClosed(1006))),
+        FeedKind::LinkEnded(LinkEnd::WebSocketClosed(1006))
+    ));
+    assert!(matches!(
+        link_end_after(40, Some(LinkEnd::WebSocketIdle)),
+        FeedKind::LinkEnded(LinkEnd::WebSocketIdle)
+    ));
+    assert_eq!(crate::ui::app::BACKGROUND_LIMIT_SECS, 30);
+}
+
 #[test]
 fn websocket_idle_close_has_a_distinct_connection_end() {
     assert_eq!(

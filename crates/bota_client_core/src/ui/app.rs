@@ -38,6 +38,12 @@ pub trait LiveLink {
     fn ending(&self) -> Option<LinkEnd> {
         None
     }
+    /// How long the app went without taking this link's messages before its latest take (a window in the
+    /// background draws no frames), if the link keeps count: the likely cause of a link the server let go
+    /// of unheard.
+    fn away(&self) -> Option<std::time::Duration> {
+        None
+    }
     /// Whether the connection broke and is being made again; the app keeps
     /// going meanwhile.
     fn is_redialing(&self) -> bool {
@@ -63,7 +69,20 @@ pub trait LiveLink {
 pub enum LinkEnd {
     WebSocketIdle,
     WebSocketClosed(u16),
+    /// The link broke after the app had gone without taking its messages for this many seconds: the game server lets go of a client that does not read for [`BACKGROUND_LIMIT_SECS`]
+    /// seconds of play.
+    WindowAway {
+        secs: u32,
+    },
 }
+
+/// The seconds of play ([`bota_proto::MAX_SKIPPED_TICKS`] ticks) after which the game server lets go of a
+/// client that reads nothing: how long a window can be in the background with the match kept.
+pub const BACKGROUND_LIMIT_SECS: u32 =
+    bota_proto::MAX_SKIPPED_TICKS as u32 / bota_core::rules::TICKS_PER_SECOND;
+
+/// An absence of the app from its link shorter than this is no reason to name.
+const AWAY_NOTICE: std::time::Duration = std::time::Duration::from_secs(10);
 
 impl LinkEnd {
     pub(crate) fn websocket_status(code: u16) -> Self {
@@ -1505,9 +1524,16 @@ impl App {
         if let Source::Live(net) = &self.source
             && net.is_closed()
         {
-            let ended = net
-                .ending()
-                .map_or(FeedKind::ConnectionLost, FeedKind::LinkEnded);
+            let away = net.away().filter(|away| *away >= AWAY_NOTICE);
+            let ended = match (net.ending(), away) {
+                // Closed without a word of its own, after the window stayed away: say what is known.
+                (None | Some(LinkEnd::WebSocketClosed(1005 | 1006)), Some(away)) => {
+                    FeedKind::LinkEnded(LinkEnd::WindowAway {
+                        secs: u32::try_from(away.as_secs()).unwrap_or(u32::MAX),
+                    })
+                }
+                (ending, _) => ending.map_or(FeedKind::ConnectionLost, FeedKind::LinkEnded),
+            };
             self.lost = true;
             self.push_feed(ended);
         }

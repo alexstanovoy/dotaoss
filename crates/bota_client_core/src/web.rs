@@ -38,6 +38,9 @@ struct Shared {
     /// The orders sent and their receipts.
     receipts: OrderReceipts,
     waker: Option<Waker>,
+    /// When the app last took the messages, and how long it had gone without before that.
+    last_poll: Option<Duration>,
+    away: Duration,
 }
 
 fn notify(shared: std::cell::RefMut<'_, Shared>) {
@@ -208,7 +211,13 @@ impl LiveLink for WebSocketLink {
             // A failed send marks the link closed, which the app reports.
             let _ = self.send(&probe);
         }
-        self.shared.borrow_mut().inbox.take_all()
+        let mut shared = self.shared.borrow_mut();
+        let at = now();
+        if let Some(last) = shared.last_poll {
+            shared.away = at.saturating_sub(last);
+        }
+        shared.last_poll = Some(at);
+        shared.inbox.take_all()
     }
 
     fn send(&mut self, msg: &ClientMsg) -> std::io::Result<()> {
@@ -242,6 +251,10 @@ impl LiveLink for WebSocketLink {
             .borrow()
             .close_status
             .map(LinkEnd::websocket_status)
+    }
+
+    fn away(&self) -> Option<Duration> {
+        Some(self.shared.borrow().away)
     }
 
     fn ping(&self) -> Option<Duration> {
