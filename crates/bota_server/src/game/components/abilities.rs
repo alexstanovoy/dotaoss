@@ -28,6 +28,9 @@ pub struct AbilityBook {
     /// The talents it has learned, by slot of its tree.
     pub talents: Talents,
     pub attribute_bonus: u8,
+    /// Levels a tester's `LearnAbility` cheat gave for no point: they raise the abilities but
+    /// are not counted among the points spent, so the hero's own points stay as they were.
+    pub free_levels: u8,
 }
 
 impl AbilityBook {
@@ -56,9 +59,9 @@ impl AbilityBook {
     /// points of their own, nor is an ability a level grants.
     ///
     /// Slots sharing a learn group were paid for together, so the group
-    /// counts once.
+    /// counts once. The levels a cheat gave ([`Self::free_levels`]) were paid by nobody.
     pub fn points_spent(&self) -> u8 {
-        self.attribute_bonus
+        (self.attribute_bonus
             + self
                 .slots
                 .iter()
@@ -71,7 +74,8 @@ impl AbilityBook {
                         .any(|other| learn_group(other.id) == group)
                 })
                 .map(|(_, held)| held.level)
-                .sum::<u8>()
+                .sum::<u8>())
+        .saturating_sub(self.free_levels)
     }
 
     /// Whether a point could raise one slot at a hero level: one a point
@@ -149,10 +153,16 @@ impl StateHash for AbilityBook {
             tree: _,
             talents,
             attribute_bonus,
+            free_levels,
         } = self;
         slots.state_hash(fnv);
         talents.state_hash(fnv);
         attribute_bonus.state_hash(fnv);
+        // Only a cheat gives free levels: a match without one hashes as it did before.
+        if *free_levels != 0 {
+            0xF1u8.state_hash(fnv);
+            free_levels.state_hash(fnv);
+        }
     }
 }
 
@@ -164,6 +174,7 @@ impl crate::engine::Specimen for AbilityBook {
             tree: None,
             talents: crate::engine::Specimen::low(),
             attribute_bonus: crate::engine::Specimen::low(),
+            free_levels: 0,
         }
     }
 
@@ -173,6 +184,7 @@ impl crate::engine::Specimen for AbilityBook {
             tree: None,
             talents: crate::engine::Specimen::high(),
             attribute_bonus: crate::engine::Specimen::high(),
+            free_levels: 1,
         }
     }
 }

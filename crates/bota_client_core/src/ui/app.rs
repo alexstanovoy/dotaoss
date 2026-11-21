@@ -1592,7 +1592,8 @@ impl App {
         target: Option<EntityId>,
     ) {
         // The levels one batch of events gives a unit (a cheat takes a hero up twenty-nine at a
-        // time) are one rise to the ear, not a chord of identical sounds.
+        // time) are one rise to the ear, not a chord of identical sounds. Only the unit the
+        // client listens through ever sounds a level-up, so the kind alone names the unit.
         let repeats = kind == CueKind::LevelUp && self.cues.iter().any(|cue| cue.kind == kind);
         if self.cues.len() < MAX_CUES && !repeats {
             self.cues.push(Cue {

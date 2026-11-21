@@ -353,6 +353,7 @@ pub fn hero_kit(hero: HeroId) -> AbilityBook {
         tree: hero_def(hero).and_then(|def| def.talents),
         talents: bota_proto::Talents::default(),
         attribute_bonus: 0,
+        free_levels: 0,
         slots: carried
             .iter()
             .map(|id| AbilityState {
@@ -1535,7 +1536,7 @@ impl World {
     /// Sells every stack marked for sale that has reached the shop.
     ///
     /// A marked stack sells in a stash, or in any bag standing within
-    /// [`rules::SHOP_RANGE`] of either fountain, however it got there;
+    /// the map's shop range ([`bota_core::MapDef::shop_range`]) of either fountain, however it got there;
     /// the gold goes to its owner.
     pub fn settle_sales(&mut self) {
         for seat in 0..self.seats.len() {

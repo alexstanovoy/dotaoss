@@ -2913,3 +2913,73 @@ fn a_learn_ability_cheat_raises_one_ability_of_the_selected_enemy_without_a_poin
         "a slot the hero has not"
     );
 }
+
+#[test]
+fn a_free_level_leaves_the_heros_own_point_for_an_ordinary_learn_at_the_same_level() {
+    let mut demo = demo_of(HeroId::PUDGE);
+    assert_eq!(
+        demo.me().level,
+        1,
+        "a hero of the first level holds one point"
+    );
+    demo.cheat(Cheat::LearnAbility { slot: 0 });
+    demo.run(1);
+    let levels = |demo: &Demo| {
+        demo.hero()
+            .expect("the hero")
+            .abilities
+            .iter()
+            .map(|ability| ability.level)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        levels(&demo)[0],
+        1,
+        "the cheat gave the first ability a level"
+    );
+    demo.step(&[Order::Learn {
+        slot: AbilitySlot(1),
+    }]);
+    assert_eq!(demo.rejected, [], "the point was not spent by the cheat");
+    demo.run(1);
+    assert_eq!(
+        levels(&demo)[1],
+        1,
+        "the hero's own point learned the second ability"
+    );
+}
+
+#[test]
+fn a_free_level_raises_the_whole_learn_group_of_the_slot_and_nothing_else() {
+    let mut demo = demo_of(HeroId::SHADOW_FIEND);
+    let before: Vec<_> = demo.hero().expect("the hero").abilities.clone();
+    let group = bota_core::learn_group(before[0].id);
+    demo.cheat(Cheat::LearnAbility { slot: 0 });
+    demo.run(1);
+    let after = &demo.hero().expect("the hero").abilities;
+    assert!(
+        before
+            .iter()
+            .filter(|a| bota_core::learn_group(a.id) == group)
+            .count()
+            > 1,
+        "Shadow Fiend's razes learn together"
+    );
+    for (was, now) in before.iter().zip(after) {
+        let together = bota_core::learn_group(was.id) == group;
+        assert_eq!(now.level, was.level + u8::from(together), "{:?}", was.id);
+    }
+}
+
+#[test]
+fn a_secret_shop_item_is_still_refused_far_from_the_shops_on_the_dota_map() {
+    let mut demo = Demo::on(MapId(0));
+    demo.run(1);
+    demo.cheat(Cheat::Gold { amount: 9_000 });
+    demo.cheat(Cheat::Teleport { at: DOTA_MIDDLE });
+    demo.run(1);
+    demo.step(&[Order::Buy {
+        item: secret_item(),
+    }]);
+    assert_eq!(demo.rejected, [RejectReason::NotAtShop]);
+}

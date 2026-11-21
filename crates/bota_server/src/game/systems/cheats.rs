@@ -895,6 +895,7 @@ impl World {
                 other.level += 1;
             }
         }
+        book.free_levels += 1;
         self.settle();
     }
 
@@ -951,6 +952,7 @@ impl World {
             }
         }
         book.attribute_bonus = 0;
+        book.free_levels = 0;
         book.talents = bota_proto::Talents::default();
         self.settle();
     }
