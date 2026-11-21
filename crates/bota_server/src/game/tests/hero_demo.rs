@@ -2796,3 +2796,74 @@ fn a_hero_far_from_the_shops_of_the_dota_map_still_buys_into_the_stash() {
         "outside the hero demo a shop is where it stands"
     );
 }
+
+/// A hero demo whose player drives `hero`.
+fn demo_of(hero: HeroId) -> Demo {
+    let mut cfg = MatchConfig {
+        map: HERO_DEMO_ID,
+        cheats: true,
+        objectives: map_of(HERO_DEMO_ID).default_objectives,
+        runes: map_of(HERO_DEMO_ID).default_runes,
+        ..config()
+    };
+    cfg.picks[0].hero = hero;
+    let (local, opening) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("a match");
+    let mut demo = Demo {
+        local,
+        seq: 0,
+        view: None,
+        rejected: Vec::new(),
+        over: false,
+    };
+    demo.take(opening);
+    demo.run(1);
+    demo
+}
+
+/// The talent row of the demo's own seat.
+fn own_talents(demo: &Demo) -> bota_proto::TalentView {
+    *demo
+        .view()
+        .talents
+        .iter()
+        .find(|row| row.slot == SlotId(0))
+        .expect("the hero's talents")
+}
+
+#[test]
+fn level_max_leaves_no_point_for_the_attribute_bonus_at_any_level_for_pudge_and_shadow_fiend() {
+    for hero in [HeroId::PUDGE, HeroId::SHADOW_FIEND] {
+        for level in 1..=rules::HERO_MAX_LEVEL {
+            let mut demo = demo_of(hero);
+            demo.cheat(Cheat::Levels { count: level - 1 });
+            demo.cheat(Cheat::MaxAbilities);
+            let row = own_talents(&demo);
+            assert!(
+                row.attribute_bonus * rules::ATTRIBUTE_BONUS_LEVELS_APART <= level,
+                "{hero:?} at level {level} took a level of the Attribute Bonus before its floor"
+            );
+            assert_eq!(
+                row.may_learn_attribute_bonus,
+                Some(false),
+                "{hero:?} at level {level} keeps a point for the Attribute Bonus (it holds {})",
+                row.attribute_bonus
+            );
+        }
+    }
+}
+
+#[test]
+fn level_max_takes_the_attribute_bonus_to_its_last_level_for_pudge_and_shadow_fiend() {
+    for hero in [HeroId::PUDGE, HeroId::SHADOW_FIEND] {
+        let mut demo = demo_of(hero);
+        demo.cheat(Cheat::Levels {
+            count: rules::HERO_MAX_LEVEL,
+        });
+        demo.cheat(Cheat::MaxAbilities);
+        assert_eq!(
+            own_talents(&demo).attribute_bonus,
+            rules::ATTRIBUTE_BONUS_MAX_LEVEL,
+            "{hero:?} at the last level"
+        );
+    }
+}

@@ -829,7 +829,8 @@ impl World {
     }
 
     /// The learning of Dota's Hero Demo's Level Max: every ability a point raises goes up, a
-    /// level at a time in slot order, until no point or no level is left.
+    /// level at a time in slot order, until no point or no level is left, and the points left go
+    /// into the Attribute Bonus.
     fn learn_all(&mut self, hero: Entity) {
         let slots = self.abilities.get(hero).map_or(0, |book| book.slots.len());
         // Each pass raises some slot or ends; no slot rises more than its cap.
@@ -839,6 +840,13 @@ impl World {
                 raised |= self.learn(hero, slot);
             }
             if !raised {
+                break;
+            }
+        }
+        // What no ability can take goes into the Attribute Bonus, as a level's point does by
+        // itself in a match: Level Max is the whole of the hero's learning.
+        for _ in 0..rules::ATTRIBUTE_BONUS_MAX_LEVEL {
+            if !self.learn_attribute_bonus(hero) {
                 break;
             }
         }
