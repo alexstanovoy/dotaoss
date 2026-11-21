@@ -487,26 +487,9 @@ fn a_smart_click_takes_only_the_ground_items_the_viewing_side_sees() {
 fn a_tick(tick: u32, units: Vec<UnitView>, players: Vec<PlayerView>) -> WorldView {
     WorldView {
         tick,
-        viewer: None,
         units,
-        projectiles: Vec::new(),
         players,
-        felled_trees: Vec::new(),
-        planted_trees: Vec::new(),
-        loot: Vec::new(),
-        aggro: Vec::new(),
-        order_delays: Vec::new(),
-        skipped_ticks: Vec::new(),
-        stock: Vec::new(),
-        talents: Vec::new(),
-        teleports: Vec::new(),
-        glyphs: Vec::new(),
-        clock: None,
-        runes: Vec::new(),
-        pools: Vec::new(),
-        tethers: Vec::new(),
-        cheats: None,
-        lairs: Vec::new(),
+        ..Default::default()
     }
 }
 

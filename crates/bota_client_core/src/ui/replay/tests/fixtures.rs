@@ -41,8 +41,6 @@ pub fn snapshot(tick: u32) -> ReplayRecord {
     ReplayRecord::Msg(ServerMsg::Snapshot {
         view: WorldView {
             tick,
-            viewer: None,
-            units: Vec::new(),
             players: vec![PlayerView {
                 slot: SlotId(0),
                 team: Team::Radiant,
@@ -71,23 +69,7 @@ pub fn snapshot(tick: u32) -> ReplayRecord {
                 scepter_active: None,
                 current_net_worth: None,
             }],
-            projectiles: Vec::new(),
-            loot: Vec::new(),
-            aggro: Vec::new(),
-            order_delays: Vec::new(),
-            skipped_ticks: Vec::new(),
-            stock: Vec::new(),
-            talents: Vec::new(),
-            teleports: Vec::new(),
-            glyphs: Vec::new(),
-            clock: None,
-            felled_trees: Vec::new(),
-            planted_trees: Vec::new(),
-            runes: Vec::new(),
-            pools: Vec::new(),
-            tethers: Vec::new(),
-            cheats: None,
-            lairs: Vec::new(),
+            ..Default::default()
         },
     })
 }

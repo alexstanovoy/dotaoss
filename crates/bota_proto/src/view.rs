@@ -821,7 +821,7 @@ pub struct TalentView {
 }
 
 /// Everything one team is allowed to know, as of one tick.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct WorldView {
     /// Which tick this describes. Divide by
     /// [`MatchInfo::tick_rate`](crate::MatchInfo::tick_rate) for seconds since

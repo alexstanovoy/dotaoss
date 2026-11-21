@@ -25,12 +25,9 @@
 //! #     creep_score: None, seen_at: Some(1), backpack: None, bought_back_at: None, buyback: None, upgrades: None, scepter_active: None, current_net_worth: None,
 //! # };
 //! # let mut view = WorldView {
-//! #     tick: 1, viewer: Some(Team::Radiant), units: vec![], projectiles: vec![],
-//! #     players: vec![player.clone()], felled_trees: vec![], planted_trees: vec![],
-//! #     loot: vec![], aggro: vec![], order_delays: vec![], skipped_ticks: vec![],
-//! #     stock: vec![], talents: vec![], teleports: vec![], clock: None, runes: vec![],
-//! #     pools: vec![], lairs: vec![], tethers: vec![], cheats: None,
+//! #     tick: 1, viewer: Some(Team::Radiant), players: vec![player.clone()],
 //! #     glyphs: vec![GlyphView { team: Team::Radiant, ready_in: 0, active_for: 0, ready_after: Some(0), charges: Some(1) }],
+//! #     ..Default::default()
 //! # };
 //! // Use the seat's received view and the match's public map/catalogue parameters.
 //! let check = |view: &WorldView| OrderContext {

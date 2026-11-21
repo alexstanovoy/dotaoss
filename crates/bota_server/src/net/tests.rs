@@ -959,29 +959,14 @@ fn bulky_snapshot(tick: u32) -> Vec<u8> {
     let view = WorldView {
         tick,
         viewer: Some(Team::Radiant),
-        units: Vec::new(),
         projectiles: (0..bota_proto::MAX_PROJECTILES as u32)
             .map(missile)
             .collect(),
-        players: Vec::new(),
-        felled_trees: Vec::new(),
         planted_trees: vec![spot; bota_proto::MAX_PLANTED_TREES],
         loot: (0..bota_proto::MAX_SNAPSHOT_LOOT as u32)
             .map(dropped)
             .collect(),
-        aggro: Vec::new(),
-        order_delays: Vec::new(),
-        skipped_ticks: Vec::new(),
-        stock: Vec::new(),
-        talents: Vec::new(),
-        teleports: Vec::new(),
-        glyphs: Vec::new(),
-        clock: None,
-        runes: Vec::new(),
-        pools: Vec::new(),
-        tethers: Vec::new(),
-        cheats: None,
-        lairs: Vec::new(),
+        ..Default::default()
     };
     encode_frame_to_vec(&ServerMsg::Snapshot { view }).expect("under the frame limit")
 }

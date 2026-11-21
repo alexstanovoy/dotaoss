@@ -216,25 +216,7 @@ mod tests {
         ServerMsg::Snapshot {
             view: WorldView {
                 tick,
-                viewer: None,
-                units: Vec::new(),
-                projectiles: Vec::new(),
-                players: Vec::new(),
-                felled_trees: Vec::new(),
-                planted_trees: Vec::new(),
-                loot: Vec::new(),
-                aggro: Vec::new(),
-                order_delays: Vec::new(),
-                skipped_ticks: Vec::new(),
-                stock: Vec::new(),
-                talents: Vec::new(),
-                teleports: Vec::new(),
-                glyphs: Vec::new(),
-                clock: None,
-                runes: Vec::new(),
-                pools: Vec::new(),
-                tethers: Vec::new(),
-                lairs: Vec::new(),
+                ..Default::default()
             },
         }
     }
