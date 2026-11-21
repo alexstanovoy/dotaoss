@@ -1591,7 +1591,10 @@ impl App {
         at: Option<(f32, f32)>,
         target: Option<EntityId>,
     ) {
-        if self.cues.len() < MAX_CUES {
+        // The levels one batch of events gives a unit (a cheat takes a hero up twenty-nine at a
+        // time) are one rise to the ear, not a chord of identical sounds.
+        let repeats = kind == CueKind::LevelUp && self.cues.iter().any(|cue| cue.kind == kind);
+        if self.cues.len() < MAX_CUES && !repeats {
             self.cues.push(Cue {
                 kind,
                 gain,

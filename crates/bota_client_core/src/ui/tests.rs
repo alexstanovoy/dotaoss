@@ -4061,3 +4061,22 @@ fn websocket_idle_close_has_a_distinct_connection_end() {
         LinkEnd::WebSocketClosed(1006)
     );
 }
+
+#[test]
+fn twenty_nine_levels_gained_at_once_sound_one_level_up() {
+    let (mut app, us, _) = a_duel_app();
+    app.cues.clear();
+    app.handle(bota_proto::ServerMsg::Events {
+        tick: 10,
+        events: (2..=30)
+            .map(|level| EventKind::LevelUp { unit: us, level })
+            .collect(),
+    });
+    app.pump(0.0);
+    let sounded = app
+        .cues
+        .iter()
+        .filter(|cue| cue.kind == crate::ui::app::CueKind::LevelUp)
+        .count();
+    assert_eq!(sounded, 1, "one cue for one unit's levels in one batch");
+}
