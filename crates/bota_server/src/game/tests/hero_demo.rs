@@ -2732,3 +2732,67 @@ fn removing_a_created_hero_takes_away_the_bursts_it_left() {
     demo.cheat_at(fiend, Cheat::RemoveHero);
     assert!(!burst(&demo), "the removed hero's burst was still shown");
 }
+
+/// Where a hero stands far from both fountains of the hero demo: the lane's first corner.
+const FAR_FROM_SHOPS: Vec2 = rules::DEMO_LANE_CORNERS[1];
+/// The same on the Dota map: its middle.
+const DOTA_MIDDLE: Vec2 = Vec2::from_ints(8000, 8000);
+
+/// An item the secret shop alone sells on the Dota map.
+fn secret_item() -> ItemId {
+    bota_core::sold_items()
+        .filter_map(bota_core::item_def)
+        .find(|def| def.secret_shop && def.stock.is_none() && def.recipes().next().is_none())
+        .expect("a catalogued secret-shop item")
+        .id
+}
+
+/// Walks the seat's hero to `FAR_FROM_SHOPS` and buys `item`: what the hero and its stash hold after.
+fn buy_far_from_the_shops(map: MapId, far: Vec2, item: ItemId) -> (bool, bool) {
+    let mut demo = Demo::on(map);
+    demo.run(1);
+    demo.cheat(Cheat::Gold { amount: 9_000 });
+    demo.cheat(Cheat::Teleport { at: far });
+    demo.run(1);
+    let hero = demo.hero().expect("the hero stands").pos;
+    assert!(
+        map_of(map)
+            .fountains
+            .iter()
+            .all(|fountain| !near(hero, *fountain, rules::SHOP_RANGE)),
+        "the hero stands at {hero:?}, away from either shop"
+    );
+    demo.step(&[Order::Buy { item }]);
+    demo.run(1);
+    let carried = demo
+        .hero()
+        .is_some_and(|unit| unit.items.iter().flatten().any(|held| held.id == item));
+    let stashed = demo
+        .me()
+        .stash
+        .iter()
+        .flatten()
+        .flatten()
+        .any(|held| held.id == item);
+    (carried, stashed)
+}
+
+#[test]
+fn the_hero_demo_sells_the_shop_and_the_secret_shop_to_a_hero_standing_anywhere() {
+    for item in [ItemId::BLINK_DAGGER, secret_item()] {
+        assert_eq!(
+            buy_far_from_the_shops(HERO_DEMO_ID, FAR_FROM_SHOPS, item),
+            (true, false),
+            "{item:?} bought far from the shops goes into the hero's bag"
+        );
+    }
+}
+
+#[test]
+fn a_hero_far_from_the_shops_of_the_dota_map_still_buys_into_the_stash() {
+    assert_eq!(
+        buy_far_from_the_shops(MapId(0), DOTA_MIDDLE, ItemId::BLINK_DAGGER),
+        (false, true),
+        "outside the hero demo a shop is where it stands"
+    );
+}

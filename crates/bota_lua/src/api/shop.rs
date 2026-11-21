@@ -89,7 +89,7 @@ fn carrier<'a>(
             base: unit.team != Team::Neutral
                 && unit.pos.within(
                     bota_core::fountain_pos(map, unit.team),
-                    Fixed::from_int(bota_core::rules::SHOP_RANGE),
+                    Fixed::from_int(map.shop_range),
                 ),
             secret: map
                 .secret_shops

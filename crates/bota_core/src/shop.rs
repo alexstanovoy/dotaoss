@@ -32,7 +32,7 @@ impl ShopGeometry for MapDef {
         self.fountains
     }
     fn shop_range(&self) -> i32 {
-        crate::rules::SHOP_RANGE
+        self.shop_range
     }
     fn secret_shop_corners(&self) -> impl Iterator<Item = &[Vec2]> {
         self.secret_shops.iter().map(|shop| shop.corners)
@@ -121,7 +121,7 @@ const _: () = {
 pub fn at_any_shop(map: &MapDef, pos: Vec2, bound: Fixed) -> bool {
     map.fountains
         .iter()
-        .any(|shop| pos.within(*shop, crate::rules::units(crate::rules::SHOP_RANGE)))
+        .any(|shop| pos.within(*shop, crate::rules::units(map.shop_range)))
         || at_secret_shop(map, pos, bound)
 }
 

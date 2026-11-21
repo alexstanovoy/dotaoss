@@ -1168,6 +1168,8 @@ pub const BACKPACK_MUTE_TICKS: u32 = 180;
 pub const BACKPACK_GRACE_TICKS: u32 = 5 * TICKS_PER_SECOND;
 /// How close to the home fountain the shop, the stash and selling work.
 pub const SHOP_RANGE: i32 = 1000;
+/// The Hero Demo's shop range: more than any distance on the map, so its shops are everywhere.
+pub const HERO_DEMO_SHOP_RANGE: i32 = 20_000;
 /// Percent of what a creep-penalized lifesteal heals off a unit that is no hero (an illusion
 /// counts as one): Dota's `DOTA_ATTACK_LIFESTEAL_CREEP_FACTOR`, 0.6 since 7.33c (Liquipedia,
 /// *Lifesteal* and *Morbid Mask*; the install's Vladmir's Offering: `lifesteal_aura` 20,

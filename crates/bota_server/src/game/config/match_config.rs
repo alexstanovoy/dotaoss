@@ -182,7 +182,7 @@ impl MatchConfig {
             picks: self.picks.clone(),
             shop: bota_core::shop_entries(self.catalogue),
             fountains: map.fountains,
-            shop_range: bota_core::rules::SHOP_RANGE,
+            shop_range: map.shop_range,
             cheats: self.cheats,
             objectives: self.objectives,
             runes: self.runes,

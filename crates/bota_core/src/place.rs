@@ -31,7 +31,7 @@ pub fn may_scroll_to_fountain(from: Vec2, fountain: Vec2) -> bool {
 /// shop range of its own fountain.
 #[inline]
 pub fn at_home_shop(map: &MapDef, team: Team, pos: Vec2) -> bool {
-    pos.within(fountain_pos(map, team), rules::units(rules::SHOP_RANGE))
+    pos.within(fountain_pos(map, team), rules::units(map.shop_range))
 }
 
 /// Either base shop serves every player, including access to their own stash.

@@ -90,6 +90,9 @@ pub struct MapDef {
     pub secret_shops: &'static [crate::ShopZone],
     /// Dota's SetUseUniversalShopMode: each shop sells every item.
     pub universal_shop: bool,
+    /// How close to a fountain the base shop, the stash and selling work. The Hero Demo reaches the
+    /// whole map, so a hero is always at a shop there.
+    pub shop_range: i32,
     /// Ancient positions, Radiant first. Absent for a side that has none.
     pub ancients: [Option<Vec2>; 2],
     /// Radiant towers as lane, tier and position.
@@ -241,6 +244,7 @@ const DOTA: MapDef = MapDef {
     fountains: [rules::RADIANT_FOUNTAIN_POS, rules::DIRE_FOUNTAIN_POS],
     secret_shops: &crate::DOTA_SECRET_SHOPS,
     universal_shop: false,
+    shop_range: rules::SHOP_RANGE,
     ancients: [
         Some(rules::RADIANT_ANCIENT_POS),
         Some(rules::DIRE_ANCIENT_POS),
@@ -288,6 +292,7 @@ const DEMO: MapDef = MapDef {
     secret_shops: &[],
     // hero_demo/scripts/vscripts/addon_game_mode.lua: SetUseUniversalShopMode(true).
     universal_shop: true,
+    shop_range: rules::SHOP_RANGE,
     fountains: [
         rules::DEMO_RADIANT_FOUNTAIN_POS,
         rules::DEMO_DIRE_FOUNTAIN_POS,
@@ -377,6 +382,8 @@ const HERO_DEMO: MapDef = MapDef {
     respawn_where_fell: true,
     free_purchases: true,
     needs_cheats: true,
+    // The Hero Demo's shops stand everywhere: any point of the map is within this of a fountain.
+    shop_range: rules::HERO_DEMO_SHOP_RANGE,
     ..DEMO
 };
 
