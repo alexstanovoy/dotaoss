@@ -49,6 +49,10 @@ fn notify(shared: std::cell::RefMut<'_, Shared>) {
 }
 
 /// The browser's monotonic clock, from the page's start.
+#[expect(
+    clippy::float_arithmetic,
+    reason = "the browser's clock is fractional milliseconds; this only turns them into a Duration"
+)]
 fn now() -> Duration {
     let millis = web_sys::window()
         .and_then(|window| window.performance())
