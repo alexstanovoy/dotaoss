@@ -505,6 +505,7 @@ fn a_tick(tick: u32, units: Vec<UnitView>, players: Vec<PlayerView>) -> WorldVie
         runes: Vec::new(),
         pools: Vec::new(),
         tethers: Vec::new(),
+        cheats: None,
         lairs: Vec::new(),
     }
 }

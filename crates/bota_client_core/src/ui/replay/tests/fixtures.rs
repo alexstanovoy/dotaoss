@@ -86,6 +86,7 @@ pub fn snapshot(tick: u32) -> ReplayRecord {
             runes: Vec::new(),
             pools: Vec::new(),
             tethers: Vec::new(),
+            cheats: None,
             lairs: Vec::new(),
         },
     })

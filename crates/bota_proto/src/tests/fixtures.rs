@@ -356,6 +356,11 @@ pub fn world_view(creeps: u32) -> WorldView {
             next_in: Some(1200),
         }],
         tethers: Vec::new(),
+        cheats: Some(CheatSwitches {
+            all_vision: true,
+            creeps: false,
+            free_spells: true,
+        }),
         lairs: vec![LairView {
             lair: 0,
             fell_at: Some(1200),
@@ -647,6 +652,7 @@ pub fn empty_world_view() -> WorldView {
         runes: Vec::new(),
         pools: Vec::new(),
         tethers: Vec::new(),
+        cheats: None,
         lairs: Vec::new(),
     }
 }

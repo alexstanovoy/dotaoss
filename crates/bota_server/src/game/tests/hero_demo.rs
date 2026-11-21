@@ -2983,3 +2983,45 @@ fn a_secret_shop_item_is_still_refused_far_from_the_shops_on_the_dota_map() {
     }]);
     assert_eq!(demo.rejected, [RejectReason::NotAtShop]);
 }
+
+#[test]
+fn every_view_of_a_cheat_match_tells_how_its_switches_stand() {
+    let mut demo = Demo::on(HERO_DEMO_ID);
+    demo.run(1);
+    let told = |demo: &Demo| {
+        demo.view()
+            .cheats
+            .expect("a cheat match tells its switches")
+    };
+    let start = told(&demo);
+    assert!(
+        !start.all_vision && start.creeps && !start.free_spells,
+        "{start:?}"
+    );
+    demo.cheat(Cheat::AllVision { on: true });
+    demo.cheat(Cheat::CreepSpawning { on: false });
+    demo.cheat(Cheat::Wtf { on: true });
+    demo.run(1);
+    let now = told(&demo);
+    assert!(now.all_vision && !now.creeps && now.free_spells, "{now:?}");
+    demo.cheat(Cheat::AllVision { on: false });
+    demo.run(1);
+    assert!(!told(&demo).all_vision);
+}
+
+#[test]
+fn a_match_without_cheats_tells_no_switches() {
+    let cfg = MatchConfig {
+        cheats: false,
+        ..config()
+    };
+    let (mut local, opening) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("a match");
+    let mut view = None;
+    for msg in opening.into_iter().flatten() {
+        if let ServerMsg::Snapshot { view: seen } = msg {
+            view = Some(seen);
+        }
+    }
+    let _ = &mut local;
+    assert_eq!(view.expect("a snapshot").cheats, None);
+}

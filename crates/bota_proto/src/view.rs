@@ -915,6 +915,21 @@ pub struct WorldView {
     #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::game_limits::MAX_TETHERS }>")]
     /// Position and motion of the parts of each tether authorized for this snapshot.
     pub tethers: Vec<TetherView>,
+    /// How the cheat switches of the match stand, so a client that joins late or again reads the
+    /// state instead of guessing it. Present only in a match that allows cheats. Appended on the
+    /// wire.
+    pub cheats: Option<CheatSwitches>,
+}
+
+/// The cheat switches of a match, as the Hero Demo's panel turns them.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct CheatSwitches {
+    /// Both sides see the whole map (`AllVision`).
+    pub all_vision: bool,
+    /// Lane creeps spawn (`CreepSpawning`).
+    pub creeps: bool,
+    /// Spells cost no mana and wait for no cooldown (`Wtf`).
+    pub free_spells: bool,
 }
 
 /// How far cheats moved the clocks of a match: the game clock (`-startgame`)

@@ -209,6 +209,7 @@ fn empty_view() -> WorldView {
         runes: Vec::new(),
         pools: Vec::new(),
         tethers: Vec::new(),
+        cheats: None,
         lairs: Vec::new(),
     }
 }

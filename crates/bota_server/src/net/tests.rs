@@ -980,6 +980,7 @@ fn bulky_snapshot(tick: u32) -> Vec<u8> {
         runes: Vec::new(),
         pools: Vec::new(),
         tethers: Vec::new(),
+        cheats: None,
         lairs: Vec::new(),
     };
     encode_frame_to_vec(&ServerMsg::Snapshot { view }).expect("under the frame limit")

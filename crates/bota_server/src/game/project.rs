@@ -154,6 +154,11 @@ impl World {
             pools: self.project_pools(),
             lairs: self.project_lairs(viewer),
             tethers,
+            cheats: self.cheats.then_some(bota_proto::CheatSwitches {
+                all_vision: self.all_vision,
+                creeps: !self.creeps_halted,
+                free_spells: self.wtf,
+            }),
         };
         debug_assert!(within_limits(&view), "a view past the protocol's bounds");
         view

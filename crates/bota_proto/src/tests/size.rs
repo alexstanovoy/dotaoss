@@ -167,9 +167,9 @@ fn an_empty_view_costs_almost_nothing() {
         view: empty_world_view(),
     };
     let len = encoded_len(&msg);
-    // The clock shift's absence is its one byte, and the runes' list its
+    // The clock shift's and the cheat switches' absence are one byte each, and the runes' list its
     // length's, as are the pools', public lairs' and tether observations' lists.
-    assert!(len <= 25, "an empty snapshot cost {len} bytes");
+    assert!(len <= 26, "an empty snapshot cost {len} bytes");
 }
 
 /// The prior active-field budget gains the absent action-phase tag.

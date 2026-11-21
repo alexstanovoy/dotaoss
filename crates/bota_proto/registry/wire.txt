@@ -909,3 +909,7 @@ variant Cheat 34 Destroy {}
 field Cheat::Destroy 0 target: Target
 variant Cheat 35 LearnAbility {}
 field Cheat::LearnAbility 0 slot: u8
+field WorldView 20 cheats: Option<CheatSwitches>
+field CheatSwitches 0 all_vision: bool
+field CheatSwitches 1 creeps: bool
+field CheatSwitches 2 free_spells: bool
