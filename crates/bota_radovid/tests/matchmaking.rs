@@ -775,6 +775,46 @@ fn the_shipped_matchmaking_rulesets_fit_lobbies_and_bound_practice() {
     assert_eq!(practice.max_duration_secs, 7200);
 }
 
+/// The service's Demo ruleset and a desktop's own demo server are told the same flags: what is left of the
+/// example's launcher arguments once the place and the timing are taken out is the shared definition.
+#[test]
+fn the_shipped_demo_ruleset_starts_the_game_server_with_the_shared_demo_flags() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("radovid.example.toml");
+    let config = radovid::config::Config::load(&path).expect("shipped matchmaking example");
+    let demo = config
+        .rulesets
+        .iter()
+        .find(|rules| rules.id == "demo")
+        .expect("the demo ruleset");
+    // Where the server listens, which match and certificate it is, and how long it lingers are the
+    // deployment's; each takes one value.
+    let deployment = [
+        "--port",
+        "--bind",
+        "--ws-port",
+        "--match-id",
+        "--tls-cert",
+        "--tls-key",
+        "--empty-after-secs",
+    ];
+    let mut flags = Vec::new();
+    let mut args = demo.launcher.args.iter();
+    while let Some(arg) = args.next() {
+        if deployment.contains(&arg.as_str()) {
+            args.next();
+        } else {
+            flags.push(arg.clone());
+        }
+    }
+    assert_eq!(flags, bota_radovid::hero_demo_server_flags());
+    assert!(
+        demo.info
+            .first()
+            .is_some_and(|flags| flags & bota_radovid::INFO_DEMO != 0),
+        "and it says it is the Demo Hero"
+    );
+}
+
 #[test]
 fn named_versions_cross_the_shared_client_authentication_and_profile_contract() {
     let env = start();

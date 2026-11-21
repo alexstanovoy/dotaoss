@@ -15,6 +15,7 @@
 //!   [`connect`] and [`connect_net`] natively, [`web_link`] and [`seat_hello`]
 //!   in the browser, all with the handoff's ticket as the seat key;
 //! - [`decode_report`], the picks and numbers of a finished match;
+//! - [`hero_demo_server_flags`], what makes a game server's match the Demo Hero;
 //! - [`is_demo`], the one thing bota's rulesets say in their `info`: a ruleset that is Dota's Demo Hero.
 //!
 //! The whole crate is behind the `radovid` feature (implied by `native` and `web`); without
@@ -41,7 +42,8 @@ pub use client::Client;
 #[cfg(not(target_arch = "wasm32"))]
 pub use connect::{connect, connect_net, connect_within, spectate, take_seat};
 pub use game::{
-    GAME, INFO_DEMO, check_handoff, fingerprint, is_demo, seat_hello, seat_key, seat_name,
+    GAME, INFO_DEMO, check_handoff, fingerprint, hero_demo_server_flags, is_demo, seat_hello,
+    seat_key, seat_name,
 };
 pub use radovid_client::proto::{self, *};
 pub use radovid_client::{

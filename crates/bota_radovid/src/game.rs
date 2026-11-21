@@ -20,6 +20,23 @@ pub fn is_demo(ruleset: &RulesetInfo) -> bool {
         .is_some_and(|flags| flags & INFO_DEMO != 0)
 }
 
+/// The arguments of `bota_server` that make a match Dota's Demo Hero: its map, cheats on the whole map, no
+/// tactical phase, and no wait for a player who never came. The one definition: the service's Demo ruleset
+/// (`radovid.example.toml`, checked against it by a test) and a desktop's own game server start the demo
+/// with these, each adding only where the server listens, for whom and how long it lingers.
+pub fn hero_demo_server_flags() -> Vec<String> {
+    [
+        "--map",
+        &bota_core::HERO_DEMO_ID.0.to_string(),
+        "--cheats",
+        "--tactical-secs",
+        "0",
+        "--abandon-unjoined",
+    ]
+    .map(str::to_owned)
+    .into()
+}
+
 /// The wire this build speaks, its rules folded in. A ruleset of it, or of
 /// an earlier wire this build admits ([`bota_core::ADMITTED_WIRES`]), is
 /// played with it; the Hello names the handoff's ([`seat_hello`]).
