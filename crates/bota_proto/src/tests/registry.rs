@@ -46,6 +46,7 @@ fn appended_cheats_keep_their_wire_positions() {
                 target: Target::None,
             },
         ),
+        (35, Cheat::LearnAbility { slot: 1 }),
     ];
     for (index, cheat) in orders {
         let encoded = postcard::to_allocvec(&cheat).expect("encode cheat");

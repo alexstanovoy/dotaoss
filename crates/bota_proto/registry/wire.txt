@@ -907,3 +907,5 @@ field PlayerView 22 current_net_worth: Option<i32>
 # A cheat that fells any unit through what shields it (tests reach a match's end with it).
 variant Cheat 34 Destroy {}
 field Cheat::Destroy 0 target: Target
+variant Cheat 35 LearnAbility {}
+field Cheat::LearnAbility 0 slot: u8

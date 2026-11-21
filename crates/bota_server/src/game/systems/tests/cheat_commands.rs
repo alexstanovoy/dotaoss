@@ -82,6 +82,7 @@ fn every_command(at: Vec2) -> Vec<Cheat> {
         Cheat::Destroy {
             target: Target::None,
         },
+        Cheat::LearnAbility { slot: 0 },
     ]
 }
 
@@ -121,7 +122,10 @@ fn a_dead_hero_cheats_too_except_where_it_takes_a_body() {
     for cheat in every_command(at) {
         let wanted = match cheat {
             // Destroy is felled by the seat's hero, which a dead seat has not.
-            Cheat::Teleport { .. } | Cheat::Destroy { .. } => Err(RejectReason::HeroDead),
+            // Learning is the living hero's book's.
+            Cheat::Teleport { .. } | Cheat::Destroy { .. } | Cheat::LearnAbility { .. } => {
+                Err(RejectReason::HeroDead)
+            }
             _ => Ok(()),
         };
         let order = Order::Cheat { cheat };

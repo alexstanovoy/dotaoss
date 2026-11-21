@@ -573,6 +573,7 @@ impl OrderContext<'_> {
                     | Cheat::RemoveHero
                     | Cheat::MaxAbilities
                     | Cheat::UnlearnAbilities
+                    | Cheat::LearnAbility { .. }
                     | Cheat::Restore { .. }
             )
         {

@@ -2867,3 +2867,49 @@ fn level_max_takes_the_attribute_bonus_to_its_last_level_for_pudge_and_shadow_fi
         );
     }
 }
+
+#[test]
+fn a_learn_ability_cheat_raises_one_ability_of_the_selected_enemy_without_a_point() {
+    let mut demo = Demo::on(HERO_DEMO_ID);
+    let enemy = demo.spawn_enemy(HeroId::PUDGE);
+    let level_of = |demo: &Demo, slot: usize| demo.unit(enemy).abilities[slot].level;
+    assert_eq!(demo.unit(enemy).level, 1, "a hero of the first level");
+    assert_eq!(level_of(&demo, 0), 0);
+    let max = demo.unit(enemy).abilities[0].max_level;
+    for want in 1..=max {
+        demo.cheat_at(enemy, Cheat::LearnAbility { slot: 0 });
+        demo.run(1);
+        assert_eq!(level_of(&demo, 0), want, "level {want} of the ability");
+    }
+    assert!(
+        demo.unit(enemy).level < max,
+        "no hero level paid for it, the point is not the tester's"
+    );
+    assert_eq!(
+        level_of(&demo, 1),
+        0,
+        "the other abilities stay where they were"
+    );
+    demo.step_naming(&[(
+        Some(enemy),
+        Order::Cheat {
+            cheat: Cheat::LearnAbility { slot: 0 },
+        },
+    )]);
+    assert_eq!(
+        demo.rejected,
+        [RejectReason::BadCheat],
+        "an ability at its last level takes no more"
+    );
+    demo.step_naming(&[(
+        Some(enemy),
+        Order::Cheat {
+            cheat: Cheat::LearnAbility { slot: 200 },
+        },
+    )]);
+    assert_eq!(
+        demo.rejected,
+        [RejectReason::BadCheat],
+        "a slot the hero has not"
+    );
+}

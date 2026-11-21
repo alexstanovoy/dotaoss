@@ -248,6 +248,13 @@ impl World {
                     self.learn_all(hero);
                 }
             }
+            Cheat::LearnAbility { slot } => {
+                if let Some(seat) = hero_seat
+                    && let Some(hero) = self.seats[seat].unit
+                {
+                    self.raise_ability(hero, usize::from(slot));
+                }
+            }
             Cheat::UnlearnAbilities => {
                 if let Some(seat) = hero_seat
                     && let Some(hero) = self.seats[seat].unit
@@ -452,6 +459,21 @@ impl World {
                 let unit = unit.ok_or(RejectReason::HeroDead)?;
                 hero_unit(Some(unit))?;
                 living(Some(unit))?;
+            }
+            Cheat::LearnAbility { slot } => {
+                let unit = unit.ok_or(RejectReason::HeroDead)?;
+                hero_unit(Some(unit))?;
+                living(Some(unit))?;
+                let raisable = self.abilities.get(unit).is_some_and(|book| {
+                    book.slot(usize::from(*slot)).is_some_and(|held| {
+                        bota_core::ability_def(held.id).is_some_and(|def| {
+                            def.granted_at.is_none() && held.level < def.max_level
+                        })
+                    })
+                });
+                if !raisable {
+                    return Err(RejectReason::BadCheat);
+                }
             }
             Cheat::Gold { .. }
             | Cheat::Levels { .. }
@@ -848,6 +870,29 @@ impl World {
         for _ in 0..rules::ATTRIBUTE_BONUS_MAX_LEVEL {
             if !self.learn_attribute_bonus(hero) {
                 break;
+            }
+        }
+        self.settle();
+    }
+
+    /// One level more of the ability in `slot`, as a point would give it but without the point or
+    /// the hero level it waits for; the abilities that learn together rise together.
+    fn raise_ability(&mut self, hero: Entity, slot: usize) {
+        let Some(book) = self.abilities.get_mut(hero) else {
+            return;
+        };
+        let Some(held) = book.slot(slot) else {
+            return;
+        };
+        let group = bota_core::learn_group(held.id);
+        let raisable = bota_core::ability_def(held.id)
+            .is_some_and(|def| def.granted_at.is_none() && held.level < def.max_level);
+        if !raisable {
+            return;
+        }
+        for other in &mut book.slots {
+            if bota_core::learn_group(other.id) == group {
+                other.level += 1;
             }
         }
         self.settle();
