@@ -2,9 +2,11 @@
 //! the app drains once a frame. One binary message is one bota frame, as on
 //! every carrier. There is no dialing again here: a page that wants the
 //! seat back builds a fresh link and says its `Hello` again.
+//!
+//! A hidden page draws no frames and so drains nothing; the [`Inbox`] folds the ticks it cannot
+//! deliver, so the link stays open for as long as the server keeps the seat.
 
 use std::cell::RefCell;
-use std::collections::VecDeque;
 use std::rc::Rc;
 use std::task::Waker;
 use std::time::Duration;
@@ -15,25 +17,17 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use web_sys::{BinaryType, CloseEvent, Event, MessageEvent, WebSocket};
 
+use crate::inbox::Inbox;
 use crate::ping::PingMeter;
 use crate::receipts::OrderReceipts;
 use crate::ui::{LinkEnd, LiveLink};
 use crate::ws_frame::decode;
 
-/// Messages held for the app at most; past them the link closes, since a
-/// browser socket cannot be told to stop reading.
-const MAX_INBOX: usize = 1024;
-/// Message bytes held for the app at most, past which the link closes as
-/// well: a decoded message takes up to some sixteen times its bytes.
-const MAX_INBOX_BYTES: usize = 16 * 1024 * 1024;
-
 #[derive(Default)]
 struct Shared {
     /// The connection's compressed parts, unpacked as they come.
     unpacker: Unpacker,
-    inbox: VecDeque<ServerMsg>,
-    /// Payload bytes of the messages in the inbox.
-    held: usize,
+    inbox: Inbox,
     /// Frames sent before the socket opened.
     unopened: Vec<Vec<u8>>,
     open: bool,
@@ -100,7 +94,7 @@ impl WebSocketLink {
             let (shared, socket) = (Rc::clone(&shared), socket.clone());
             Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
                 let mut shared = shared.borrow_mut();
-                let previous_len = shared.inbox.len();
+                let received = shared.inbox.received();
                 let message = event
                     .data()
                     .dyn_into::<js_sys::ArrayBuffer>()
@@ -112,7 +106,7 @@ impl WebSocketLink {
                     shared.closed = true;
                     let _ = socket.close();
                 }
-                if !kept || shared.inbox.len() != previous_len {
+                if !kept || shared.inbox.received() != received {
                     notify(shared);
                 }
             })
@@ -156,7 +150,7 @@ impl WebSocketLink {
 impl Shared {
     /// Takes in a message off the socket and every message it unpacks to:
     /// pings answered, the rest held for the app. False when the stream is
-    /// broken or the app has fallen too far behind: the link closes.
+    /// broken or the app has fallen behind by more than the inbox can fold: the link closes.
     fn take(&mut self, message: ServerMsg, socket: &WebSocket) -> bool {
         let mut next = match self.unpacker.take(message) {
             Ok(next) => next,
@@ -190,13 +184,7 @@ impl Shared {
             let pong = encode_frame_to_vec(&ClientMsg::Pong).unwrap_or_default();
             return socket.send_with_u8_array(&pong).is_ok();
         }
-        let size = bota_proto::payload_len(&message).unwrap_or(bota_proto::MAX_PAYLOAD_LEN);
-        if self.inbox.len() >= MAX_INBOX || self.held + size > MAX_INBOX_BYTES {
-            return false;
-        }
-        self.held += size;
-        self.inbox.push_back(message);
-        true
+        self.inbox.push(message).is_ok()
     }
 }
 
@@ -216,9 +204,7 @@ impl LiveLink for WebSocketLink {
             // A failed send marks the link closed, which the app reports.
             let _ = self.send(&probe);
         }
-        let mut shared = self.shared.borrow_mut();
-        shared.held = 0;
-        shared.inbox.drain(..).collect()
+        self.shared.borrow_mut().inbox.take_all()
     }
 
     fn send(&mut self, msg: &ClientMsg) -> std::io::Result<()> {

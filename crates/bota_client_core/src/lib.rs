@@ -53,6 +53,8 @@ mod catalog;
 mod chat;
 mod commands;
 mod handshake;
+#[cfg(any(test, all(target_arch = "wasm32", feature = "web")))]
+mod inbox;
 mod item_merge;
 mod lair;
 mod lasthit;
