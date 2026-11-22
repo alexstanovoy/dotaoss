@@ -1970,7 +1970,8 @@ impl Server {
 
     /// Shows one held tick to every late spectator through the eyes it
     /// chose; one watching the whole map is told both seats' orders too.
-    fn show_late(&self, held: &HeldTick) {
+    fn show_late(&mut self, held: &HeldTick) {
+        let mut synced = Vec::new();
         for watcher in self.spectators.iter().filter(|w| w.late) {
             let Some(conn) = self.conn(watcher.id) else {
                 continue;
@@ -1980,7 +1981,14 @@ impl Server {
             };
             let at = sight(viewing);
             if let Some(frame) = &held.frames[at] {
-                conn.send_tick(frame.clone(), held.tick, held.events[at].clone());
+                if watcher.needs_neutral_sync {
+                    let mut events = held.catchup[at].clone();
+                    events.extend(held.events[at].iter().cloned());
+                    conn.send_tick(frame.clone(), held.tick, events);
+                    synced.push(watcher.id);
+                } else {
+                    conn.send_tick(frame.clone(), held.tick, held.events[at].clone());
+                }
             }
             if at == 0 && !held.orders.is_empty() {
                 conn.send(&ServerMsg::Orders {
@@ -1990,6 +1998,11 @@ impl Server {
             }
             for heard in &held.heard {
                 conn.send_chat(&ServerMsg::Heard(heard.clone()));
+            }
+        }
+        for id in synced {
+            if let Some(watcher) = self.spectators.iter_mut().find(|w| w.id == id) {
+                watcher.needs_neutral_sync = false;
             }
         }
     }
@@ -2117,6 +2130,11 @@ impl Server {
             tick: world.tick,
             frames: [full_frame, radiant_frame, dire_frame],
             events: [full_events, radiant_events, dire_events],
+            catchup: [
+                world.neutral_crafting_catchup_events(None),
+                world.neutral_crafting_catchup_events(Some(Team::Radiant)),
+                world.neutral_crafting_catchup_events(Some(Team::Dire)),
+            ],
             orders: taken.to_vec(),
             heard: Vec::new(),
         })

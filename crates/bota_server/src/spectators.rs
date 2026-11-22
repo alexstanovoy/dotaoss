@@ -79,6 +79,9 @@ pub struct HeldTick {
     pub frames: [Option<Vec<u8>>; 3],
     /// The events each of the three may know.
     pub events: [Vec<EventKind>; 3],
+    /// Catch-up neutral facts captured at `tick` for delayed spectators joining or switching
+    /// `ViewAs` without leaking live future state.
+    pub catchup: [Vec<EventKind>; 3],
     /// Every order taken on the tick, told with the whole map.
     pub orders: Vec<SlotOrder>,
     /// The lines said live while the match stood on this tick that late

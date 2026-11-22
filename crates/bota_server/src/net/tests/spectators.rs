@@ -334,3 +334,121 @@ fn an_open_spectator_gets_no_input_settlements_in_full_or_borrowed_views() {
         );
     }
 }
+
+#[test]
+fn delayed_spectator_mid_match_join_and_view_as_rehydrate_neutral_state_without_future_leak() {
+    let mut opts = realtime(80);
+    opts.mode = bota_proto::TickMode::Lockstep;
+    opts.ack_timeout_ticks = 6000;
+    opts.neutral_items = true;
+    opts.cheats = true;
+    opts.spectators = Spectators::Delayed { secs: 1 };
+    let delay = u32::from(opts.tick_rate);
+    let addr = start_server(opts);
+    let (mut c1, _) = join_as_bot(addr, "alpha");
+    let (mut c2, _) = join_as_bot(addr, "beta");
+
+    let step = |c1: &mut TestClient, c2: &mut TestClient| -> u32 {
+        let t1 = c1.recv_until(snapshot).tick;
+        c1.send(&ClientMsg::Ack { tick: t1 });
+        let t2 = c2.recv_until(snapshot).tick;
+        c2.send(&ClientMsg::Ack { tick: t2 });
+        t1.max(t2)
+    };
+    let send_cheat = |c: &mut TestClient, seq: u32, cheat: bota_proto::Cheat| {
+        c.send(&ClientMsg::Order {
+            seq,
+            unit: None,
+            order: Order::Cheat { cheat },
+            seen: None,
+            queue: false,
+        });
+    };
+
+    // Tick 1: StartGame + grant Radiant 6 Madstone.
+    let mut tick = step(&mut c1, &mut c2);
+    send_cheat(&mut c1, 1, bota_proto::Cheat::StartGame);
+    send_cheat(&mut c1, 2, bota_proto::Cheat::Madstone { amount: 6 });
+    while tick < 5 {
+        tick = step(&mut c1, &mut c2);
+    }
+    // Tick 5: Radiant crafts Tier 1 neutral item.
+    c1.send(&ClientMsg::Order {
+        seq: 3,
+        unit: None,
+        order: Order::CraftNeutral {
+            artifact: 0,
+            enchantment: 0,
+        },
+        seen: None,
+        queue: false,
+    });
+    // Advance until delayed ticks past tick 5 are almost due, then give Dire 5 Madstone in the
+    // LIVE future (at `delay + 8`), which MUST NOT leak to the delayed spectator before that tick!
+    while tick < delay + 7 {
+        tick = step(&mut c1, &mut c2);
+    }
+    send_cheat(&mut c2, 1, bota_proto::Cheat::Madstone { amount: 5 });
+    let future_dire_tick = step(&mut c1, &mut c2);
+
+    // Delayed spectator joins MID-MATCH (well after Radiant crafted on tick 5).
+    let mut watcher = TestClient::connect(addr);
+    watcher.hello(Role::Spectator, None);
+    assert_eq!(watcher.welcome(), None);
+
+    // Advance 2 ticks so delayed feed delivers a due tick (`tick - delay`, which is AFTER tick 5
+    // when Radiant crafted, and BEFORE `future_dire_tick` when Dire got 5 Madstone!).
+    let _ = step(&mut c1, &mut c2);
+    let _ = step(&mut c1, &mut c2);
+    watcher.send(&say(Audience::Spectators, "sync1"));
+    let batch1 = watcher.collect_until(|msg| matches!(msg, ServerMsg::Heard(_)));
+    let events1: Vec<&bota_proto::EventKind> = batch1
+        .iter()
+        .filter_map(|m| match m {
+            ServerMsg::Events { events, .. } => Some(events.iter()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert!(
+        events1.iter().any(|e| matches!(
+            e,
+            bota_proto::EventKind::NeutralEquipped { slot, tier, .. }
+                if *slot == SlotId(0) && *tier == 1
+        )),
+        "mid-match delayed spectator must receive Radiant NeutralEquipped catch-up: {events1:?}"
+    );
+    assert!(
+        !events1.iter().any(|e| matches!(
+            e,
+            bota_proto::EventKind::NeutralCrafting(v) if v.slot == SlotId(1) && v.madstone >= 5
+        )),
+        "delayed spectator must NOT leak Dire's live future Madstone (tick {future_dire_tick}): {events1:?}"
+    );
+
+    // Switch ViewAs(Radiant) -> ViewAs(None) on the delayed spectator: catch-up must re-emit
+    // Radiant's equipped neutral item at the delayed tick.
+    watcher.send(&ClientMsg::ViewAs {
+        seat: Some(SlotId(0)),
+    });
+    let _ = step(&mut c1, &mut c2);
+    let _ = step(&mut c1, &mut c2);
+    watcher.send(&say(Audience::Spectators, "sync2"));
+    let batch2 = watcher.collect_until(|msg| matches!(msg, ServerMsg::Heard(_)));
+    let events2: Vec<&bota_proto::EventKind> = batch2
+        .iter()
+        .filter_map(|m| match m {
+            ServerMsg::Events { events, .. } => Some(events.iter()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert!(
+        events2.iter().any(|e| matches!(
+            e,
+            bota_proto::EventKind::NeutralEquipped { slot, tier, .. }
+                if *slot == SlotId(0) && *tier == 1
+        )),
+        "delayed spectator ViewAs(Radiant) must re-hydrate Radiant NeutralEquipped: {events2:?}"
+    );
+}

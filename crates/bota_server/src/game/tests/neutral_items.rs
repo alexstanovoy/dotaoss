@@ -2258,3 +2258,80 @@ fn client_core_neutral_slot_apis_follow_server_lifecycle() {
         "Polliwog Charm targeting allied tower must be Illegal(WrongTargetKind) in client_core"
     );
 }
+
+#[test]
+fn enemy_neutral_equipped_and_cooldown_reappear_after_fog_reentry() {
+    let mut world = duel_world(true, 9);
+    let _ = give(
+        &mut world,
+        RADIANT,
+        Order::Cheat {
+            cheat: Cheat::StartGame,
+        },
+    );
+    grant_madstone(&mut world, RADIANT, 6);
+    let _ = give(
+        &mut world,
+        RADIANT,
+        Order::CraftNeutral {
+            artifact: 0,
+            enchantment: 0,
+        },
+    );
+    let rad_home = world.pos(hero_of(&world, RADIANT)).expect("radiant home");
+    let dire_pos = world.pos(hero_of(&world, DIRE)).expect("dire pos");
+
+    // 1. Radiant enters Dire vision -> Dire receives NeutralEquipped and NeutralSlotState.
+    let ev_first = give(
+        &mut world,
+        RADIANT,
+        Order::Cheat {
+            cheat: Cheat::Teleport { at: dire_pos },
+        },
+    );
+    let dire_first = visible_events(&ev_first, Some(Team::Dire));
+    assert!(
+        dire_first
+            .iter()
+            .any(|e| matches!(e, EventKind::NeutralEquipped { slot, tier, .. } if *slot == RADIANT && *tier == 1)),
+        "Dire must receive Radiant NeutralEquipped on first sight"
+    );
+    assert!(
+        dire_first
+            .iter()
+            .any(|e| matches!(e, EventKind::NeutralSlotState { slot, .. } if *slot == RADIANT)),
+        "Dire must receive Radiant NeutralSlotState on first sight"
+    );
+
+    // 2. Radiant leaves Dire vision (fogged) -> server clears Dire's emitted cache.
+    let _ = give(
+        &mut world,
+        RADIANT,
+        Order::Cheat {
+            cheat: Cheat::Teleport { at: rad_home },
+        },
+    );
+    let _ = world.advance_trusted(&[]);
+
+    // 3. Radiant re-enters Dire vision -> Dire MUST receive BOTH NeutralEquipped & NeutralSlotState again!
+    let ev_again = give(
+        &mut world,
+        RADIANT,
+        Order::Cheat {
+            cheat: Cheat::Teleport { at: dire_pos },
+        },
+    );
+    let dire_again = visible_events(&ev_again, Some(Team::Dire));
+    assert!(
+        dire_again
+            .iter()
+            .any(|e| matches!(e, EventKind::NeutralEquipped { slot, tier, .. } if *slot == RADIANT && *tier == 1)),
+        "Dire must receive Radiant NeutralEquipped again after seen -> fogged -> seen: {dire_again:?}"
+    );
+    assert!(
+        dire_again
+            .iter()
+            .any(|e| matches!(e, EventKind::NeutralSlotState { slot, .. } if *slot == RADIANT)),
+        "Dire must receive Radiant NeutralSlotState again after seen -> fogged -> seen: {dire_again:?}"
+    );
+}

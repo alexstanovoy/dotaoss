@@ -364,12 +364,20 @@ impl World {
             enchantment_level: equipped.enchantment.level,
             tier: equipped.tier,
         };
+        let cache = &mut self.neutral_crafting.seats[index].emitted;
+        if !vis.tells(Team::Radiant) {
+            cache.equipped[0] = None;
+            cache.slot_state[0] = None;
+        }
+        if !vis.tells(Team::Dire) {
+            cache.equipped[1] = None;
+            cache.slot_state[1] = None;
+        }
         let tell_radiant = vis.tells(Team::Radiant) && prev[0] != Some(key);
         let tell_dire = vis.tells(Team::Dire) && prev[1] != Some(key);
         if !(tell_radiant || tell_dire) {
             return;
         }
-        let cache = &mut self.neutral_crafting.seats[index].emitted;
         if tell_radiant {
             cache.equipped[0] = Some(key);
             cache.slot_state[0] = None;
@@ -432,13 +440,19 @@ impl World {
                     }
             })
         };
-        let prev = self.neutral_crafting.seats[index].emitted.slot_state;
+        let cache = &mut self.neutral_crafting.seats[index].emitted.slot_state;
+        if !vis.tells(Team::Radiant) {
+            cache[0] = None;
+        }
+        if !vis.tells(Team::Dire) {
+            cache[1] = None;
+        }
+        let prev = *cache;
         let tell_radiant = vis.tells(Team::Radiant) && !unchanged(prev[0]);
         let tell_dire = vis.tells(Team::Dire) && !unchanged(prev[1]);
         if !(tell_radiant || tell_dire) {
             return;
         }
-        let cache = &mut self.neutral_crafting.seats[index].emitted.slot_state;
         if tell_radiant {
             cache[0] = Some(now_key);
         }
