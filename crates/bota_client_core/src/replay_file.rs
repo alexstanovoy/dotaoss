@@ -52,6 +52,8 @@ struct Counted {
     taken: u64,
     /// Bytes unpacked so far, against the bomb bound.
     unpacked: u64,
+    /// The file has run out: a stream that breaks after this was cut short.
+    ended: bool,
 }
 
 /// Most bytes of a trailer a replay may carry after its stream, all its frames together.
@@ -144,30 +146,30 @@ fn read_up_to(reader: &mut impl Read, buf: &mut [u8]) -> io::Result<usize> {
 
 impl Read for Counted {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        read_capped(&mut self.file, &mut self.taken, buf)
+        let read = read_capped(&mut self.file, &mut self.taken, buf)?;
+        self.ended |= read == 0 && !buf.is_empty();
+        Ok(read)
     }
 }
 
 /// A replay reader capped at [`MAX_REPLAY_FILE_BYTES`], used for plain-frame replays that do not
 /// pass through [`UnpackedReplay`].
-#[cfg(feature = "ui")]
 pub(crate) struct Capped<R> {
     file: R,
     taken: u64,
 }
 
-#[cfg(feature = "ui")]
 impl<R> Capped<R> {
     pub(crate) fn new(file: R) -> Self {
         Self { file, taken: 0 }
     }
 
+    #[cfg(feature = "ui")]
     pub(crate) fn into_inner(self) -> R {
         self.file
     }
 }
 
-#[cfg(feature = "ui")]
 impl<R: Read> Read for Capped<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         read_capped(&mut self.file, &mut self.taken, buf)
@@ -209,6 +211,7 @@ impl UnpackedReplay {
             file,
             taken: 0,
             unpacked: 0,
+            ended: false,
         };
         let decoder = StreamingDecoder::new_with_max_window_size(counted, MAX_REPLAY_WINDOW)
             .map_err(|error| invalid(format!("the replay's stream does not open: {error}")))?;
@@ -216,20 +219,8 @@ impl UnpackedReplay {
     }
 }
 
-/// Reads from an open stream, within the bomb bound; at its end, refuses
-/// bytes after it.
-fn read_open(
-    decoder: &mut StreamingDecoder<Counted, FrameDecoder>,
-    buf: &mut [u8],
-) -> io::Result<usize> {
-    let read = match decoder.read(buf) {
-        Ok(read) => read,
-        Err(error) => {
-            decoder.get_mut().check_file_size()?;
-            return Err(invalid(format!("the replay's stream is broken: {error}")));
-        }
-    };
-    let counted = decoder.get_mut();
+/// Checks unpacked byte bounds after reading `read` bytes from the decoder.
+fn check_unpacked_bounds(counted: &mut Counted, read: usize) -> io::Result<()> {
     counted.unpacked += read as u64;
     let most = counted
         .taken
@@ -245,7 +236,33 @@ fn read_open(
             "the replay unpacks past {MAX_REPLAY_UNPACKED_BYTES} bytes"
         )));
     }
-    counted.check_file_size()?;
+    counted.check_file_size()
+}
+
+/// Reads from an open stream, within the bomb bound; at its end, refuses
+/// bytes after it.
+fn read_open(
+    decoder: &mut StreamingDecoder<Counted, FrameDecoder>,
+    buf: &mut [u8],
+) -> io::Result<usize> {
+    let read = match decoder.read(buf) {
+        Ok(read) => read,
+        Err(error) => {
+            let counted = decoder.get_mut();
+            counted.check_file_size()?;
+            // A file that ends inside its stream was cut short, which a reader of metadata may
+            // forgive; one that breaks with bytes left is corrupt or hostile.
+            if counted.ended {
+                return Err(io::Error::new(
+                    ErrorKind::UnexpectedEof,
+                    format!("the replay's stream is cut short: {error}"),
+                ));
+            }
+            return Err(invalid(format!("the replay's stream is broken: {error}")));
+        }
+    };
+    let counted = decoder.get_mut();
+    check_unpacked_bounds(counted, read)?;
     if read == 0 && !buf.is_empty() {
         if let Some(why) = counted.why_not_a_trailer()? {
             return Err(invalid(format!(
@@ -277,6 +294,20 @@ impl Read for UnpackedReplay {
             self.state = State::Ended;
         }
         read
+    }
+}
+
+/// The frames a replay file holds, from a file that is a Zstandard stream (unpacked as
+/// [`UnpackedReplay`] does) or plain frames, as a player reads either. Both are held to the
+/// bounds of a replay file.
+pub fn replay_frames(mut file: impl Read + 'static) -> io::Result<Box<dyn Read>> {
+    let mut magic = [0u8; ZSTD_MAGIC.len()];
+    let got = read_up_to(&mut file, &mut magic)?;
+    let file = io::Cursor::new(magic[..got].to_vec()).chain(file);
+    if got == ZSTD_MAGIC.len() && magic == ZSTD_MAGIC {
+        Ok(Box::new(UnpackedReplay::new(file)))
+    } else {
+        Ok(Box::new(Capped::new(file)))
     }
 }
 

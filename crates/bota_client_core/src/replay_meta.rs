@@ -5,16 +5,17 @@ use std::io::{self, Read};
 use bota_proto::{FrameReader, ReplayRecord};
 use bota_replay::meta::Recorder;
 
-use crate::replay_file::UnpackedReplay;
+use crate::replay_file::replay_frames;
 
 /// The metadata file of the match a replay holds, written by the recorder over its records: the
 /// same bytes the server wrote while the match ran, if the replay is whole. `reader` is the
 /// replay as a file, packed or not. A replay of another wire, or one that cannot be read, is an
-/// error; one cut short gives the file of the match up to there.
+/// error, and so is one that breaks or passes a bound of a replay file; one cut short gives the
+/// file of the match up to there.
 pub fn meta_of_replay(reader: impl Read + 'static) -> io::Result<Vec<u8>> {
     let mut frames = FrameReader::new();
     let mut recorder = Recorder::new();
-    let mut unpacked = UnpackedReplay::new(reader);
+    let mut unpacked = replay_frames(reader)?;
     let mut chunk = vec![0u8; 64 * 1024];
     let mut header = false;
     let mut read = Ok(());
@@ -22,10 +23,11 @@ pub fn meta_of_replay(reader: impl Read + 'static) -> io::Result<Vec<u8>> {
         match unpacked.read(&mut chunk) {
             Ok(0) => break,
             Ok(n) => frames.push(&chunk[..n]),
-            Err(error) => {
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
                 read = Err(error);
                 break;
             }
+            Err(error) => return Err(error),
         }
         while let Some(record) = frames
             .next_message::<ReplayRecord>()
@@ -67,3 +69,6 @@ pub fn meta_of_replay(reader: impl Read + 'static) -> io::Result<Vec<u8>> {
 pub fn meta_in_replay(replay: &mut (impl Read + io::Seek)) -> io::Result<Option<Vec<u8>>> {
     bota_replay::trailer::find(replay)
 }
+
+#[cfg(test)]
+mod tests;
