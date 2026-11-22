@@ -817,6 +817,7 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
         point,
         backswing,
         duration,
+        channel_ms,
         mana_deficit,
         immediate,
         ignores_channel,
@@ -1015,6 +1016,12 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
             fnv = fnv.carried(carried_levels[at]);
             at += 1;
         }
+    }
+    if channel_ms != 0
+        && (channel_ms as u64) * (crate::rules::TICKS_PER_SECOND as u64)
+            != (duration as u64) * 1000
+    {
+        fnv = fnv.u64(0xDA).u64(channel_ms as u64);
     }
     fnv.0
 }

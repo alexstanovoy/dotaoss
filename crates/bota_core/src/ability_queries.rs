@@ -18,13 +18,17 @@ pub fn ability_channel_time(id: AbilityId, level: u8) -> Option<Ms> {
             .min(u64::from(u32::MAX)) as u32,
     ))
 }
-/// O(1). Item channels in this catalogue are whole seconds; this does not infer remaining time.
+/// O(1). Returns imported millisecond channel time when present, otherwise tick duration.
 pub fn item_channel_time(id: ItemId) -> Option<Ms> {
     crate::item_def(id).map(|definition| {
-        Ms(
-            (u64::from(definition.duration) * 1000 / u64::from(rules::TICKS_PER_SECOND))
-                .min(u64::from(u32::MAX)) as u32,
-        )
+        if definition.channel_ms != 0 {
+            Ms(definition.channel_ms)
+        } else {
+            Ms(
+                (u64::from(definition.duration) * 1000 / u64::from(rules::TICKS_PER_SECOND))
+                    .min(u64::from(u32::MAX)) as u32,
+            )
+        }
     })
 }
 #[cfg(test)]
@@ -37,12 +41,14 @@ mod tests {
             Some(Ms(2750))
         );
         assert_eq!(ability_channel_time(AbilityId::RAZE_NEAR, 1), Some(Ms(0)));
+        let foragers = crate::item_by_key("item_foragers_kit").expect("foragers kit");
+        assert_eq!(item_channel_time(foragers), Some(Ms(750)));
     }
     #[test]
     fn every_current_item_channel_retains_exact_whole_second_precision() {
         for item in crate::ITEMS {
             assert!(
-                item.duration.is_multiple_of(rules::TICKS_PER_SECOND),
+                item.duration.is_multiple_of(rules::TICKS_PER_SECOND) || item.channel_ms != 0,
                 "{} needs imported millisecond channel metadata",
                 item.key
             );

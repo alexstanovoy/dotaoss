@@ -62,6 +62,7 @@ const fn from_with_charges(d: &ItemData, charges: u8) -> ItemDef {
         values: d.values,
         point: d.cast_point.0,
         duration: d.channel.ticks(),
+        channel_ms: d.channel.0,
         unbuyable: !d.purchasable,
         wait_group: d.shared_cooldown,
         components: if d.builds.is_empty() {

@@ -565,6 +565,8 @@ pub struct ItemDef {
     pub backswing: u32,
     /// Ticks it runs on after the use. Zero: over at once.
     pub duration: u32,
+    /// Imported channel duration in milliseconds when sub-second precision matters.
+    pub channel_ms: u32,
     /// Whether a use wants mana missing, and takes its user as the target.
     pub mana_deficit: bool,
     /// Whether a use goes off beside whatever the body is doing and breaks
@@ -996,6 +998,7 @@ pub(crate) const PLAIN: ItemDef = ItemDef {
     point: 0,
     backswing: 0,
     duration: 0,
+    channel_ms: 0,
     mana_deficit: false,
     immediate: false,
     ignores_channel: false,
