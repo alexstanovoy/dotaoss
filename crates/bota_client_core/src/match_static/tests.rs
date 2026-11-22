@@ -23,6 +23,7 @@ fn info(shop: Vec<ShopEntry>) -> MatchInfo {
         shop_range: 0,
         secret_shops: Vec::new(),
         universal_shop: false,
+        neutral_items: false,
         cheats: false,
         objectives: bota_proto::ObjectiveSet::NONE,
         runes: bota_proto::RuneSet::NONE,

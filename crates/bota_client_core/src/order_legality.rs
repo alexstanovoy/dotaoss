@@ -126,6 +126,35 @@ pub fn scan_legality(side: Option<&crate::ScanSide>) -> Verdict {
     )
 }
 
+/// What the neutral crafting facts a stream told prove about admission of
+/// [`Order::CraftNeutral`], delegating to the shared [`bota_core::craft_neutral_refusal`] rule.
+pub fn craft_neutral_legality(
+    enabled: bool,
+    game_seconds: Option<u32>,
+    crafting: Option<&NeutralCraftingView>,
+    artifact: u8,
+    enchantment: u8,
+) -> Verdict {
+    if !enabled {
+        return Verdict::Illegal(RejectReason::NeutralItemsDisabled);
+    }
+    let Some(nc) = crafting else {
+        return Verdict::Unknown(UnknownReason::HiddenState);
+    };
+    bota_core::craft_neutral_refusal(
+        enabled,
+        game_seconds,
+        nc.madstone,
+        nc.crafted_tier,
+        nc.recrafts,
+        nc.artifacts.len(),
+        nc.enchantments.len(),
+        artifact,
+        enchantment,
+    )
+    .into()
+}
+
 /// A seat's filtered snapshot and the match's public rules. Sequence scans are capped at
 /// wire limits, all slot reads are checked, and no query allocates. Use coherent snapshots
 /// from a [`crate::ClientSession`]; malformed or withheld information yields Unknown.
@@ -161,7 +190,7 @@ impl OrderContext<'_> {
         if order == Order::Buyback {
             return self.buyback(unit);
         }
-        if matches!(order, Order::Scan { .. }) {
+        if matches!(order, Order::Scan { .. } | Order::CraftNeutral { .. }) {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
         let id = unit.or(self.player.unit);
@@ -324,7 +353,9 @@ impl OrderContext<'_> {
             Order::Cheat { cheat } => self.cheat(cheat, true),
             Order::Glyph => self.glyph(),
             Order::Buyback => self.buyback(Some(body.id)),
-            Order::Scan { .. } => Verdict::Unknown(UnknownReason::HiddenState),
+            Order::Scan { .. } | Order::CraftNeutral { .. } => {
+                Verdict::Unknown(UnknownReason::HiddenState)
+            }
         }
     }
 

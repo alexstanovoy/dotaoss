@@ -33,6 +33,7 @@ pub struct MatchMetadata {
     /// Which kinds of rune spawn.
     pub runes: RuneSet,
     pub universal_shop: bool,
+    pub neutral_items: bool,
 }
 
 /// The validated, immutable inputs of a match: shared by every session of it.
@@ -91,6 +92,7 @@ impl MatchStatic {
                 objectives: info.objectives,
                 runes: info.runes,
                 universal_shop: info.universal_shop,
+                neutral_items: info.neutral_items,
             },
             roster,
             trees: info.trees.clone(),

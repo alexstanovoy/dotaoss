@@ -15,6 +15,7 @@ mod item_uses;
 mod memory;
 pub use item_uses::{ItemUseObservation, ItemUseRefusal};
 mod missiles;
+mod neutral;
 mod scan;
 pub use activity::{
     Activity, ActivityClock, ActivityPhase, ActivityProfile, CurrentActivity, INSTANT_MOVE_DISTANCE,
@@ -33,6 +34,7 @@ use bota_proto::{
 
 pub use error::{IngestError, SessionError};
 pub use missiles::{LootTrack, MissileTrack};
+pub use neutral::NeutralEquipped;
 pub use scan::ScanSide;
 pub use tracks::{
     AbilityCastObservation, AttackLaunchObservation, DamageObservation, DeathObservation,
@@ -170,6 +172,7 @@ pub struct ClientSession {
     stream: StreamState,
     ended: Option<SessionEnd>,
     scan: scan::ScanFacts,
+    neutral: neutral::NeutralFacts,
 }
 
 impl ClientSession {
@@ -238,6 +241,7 @@ impl ClientSession {
             stream: StreamState::default(),
             ended: None,
             scan: scan::ScanFacts::default(),
+            neutral: neutral::NeutralFacts::default(),
         }
     }
 
@@ -615,12 +619,14 @@ impl ClientSession {
                 .map_or(0, |shift| shift.game),
         );
         self.scan.take(events, game_tick);
+        self.neutral.take(events);
         for event in events {
             // What is restated every batch would crowd out what happened.
             if matches!(
                 event,
                 EventKind::AttackLaunched { .. } | EventKind::RetiredItemState { .. }
             ) || scan::restated(event)
+                || neutral::restated(event)
             {
                 continue;
             }
@@ -858,5 +864,63 @@ impl ClientSession {
                     cell.0.abs_diff(target_cell.0) <= 1 && cell.1.abs_diff(target_cell.1) <= 1
                 })
         })
+    }
+
+    /// A seat's private neutral crafting state (Madstone and current offer), if told on this
+    /// stream (own side or full spectator/replay only).
+    pub fn neutral_crafting(&self, slot: SlotId) -> Option<&bota_proto::NeutralCraftingView> {
+        self.neutral.crafting(slot)
+    }
+
+    /// This seat's private neutral crafting state, if seated and neutral items are enabled.
+    pub fn my_neutral_crafting(&self) -> Option<&bota_proto::NeutralCraftingView> {
+        self.neutral.crafting(self.slot()?)
+    }
+
+    /// This seat's current Madstone balance, if known.
+    pub fn my_madstone(&self) -> Option<u16> {
+        self.my_neutral_crafting().map(|nc| nc.madstone)
+    }
+
+    /// This seat's current neutral crafting offer `(tier, artifacts, enchantments)`, if open.
+    pub fn my_neutral_offer(
+        &self,
+    ) -> Option<(u8, &[bota_proto::ItemId], &[bota_proto::NeutralEnchantmentView])> {
+        let nc = self.my_neutral_crafting()?;
+        Some((nc.offer_tier?, &nc.artifacts, &nc.enchantments))
+    }
+
+    /// A seat's equipped neutral slot, if told on this stream.
+    pub fn neutral_slot(&self, slot: SlotId) -> Option<NeutralEquipped> {
+        self.neutral.equipped(slot)
+    }
+
+    /// This seat's equipped neutral slot, if any.
+    pub fn my_neutral_slot(&self) -> Option<NeutralEquipped> {
+        self.neutral.equipped(self.slot()?)
+    }
+
+    /// Whether this seat may craft `(artifact, enchantment)` right now, using the shared
+    /// [`bota_core::craft_neutral_refusal`] rule.
+    pub fn can_craft_neutral(
+        &self,
+        artifact: u8,
+        enchantment: u8,
+    ) -> crate::order_legality::Verdict {
+        let enabled = self.statics.metadata().neutral_items;
+        let game_seconds = self.current.as_ref().and_then(|view| {
+            let clock = view
+                .tick
+                .saturating_add(view.clock.map_or(0, |shift| shift.game));
+            let schedule = bota_core::rules::Schedule::of(self.statics.metadata().pregame_ticks);
+            bota_core::neutral_game_seconds(clock, schedule)
+        });
+        crate::order_legality::craft_neutral_legality(
+            enabled,
+            game_seconds,
+            self.my_neutral_crafting(),
+            artifact,
+            enchantment,
+        )
     }
 }

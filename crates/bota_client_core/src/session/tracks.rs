@@ -449,7 +449,9 @@ impl Tracks {
             | EventKind::ItemPlaced { .. }
             | EventKind::ItemTaken { .. }
             | EventKind::GateWarped { .. }
-            | EventKind::RetiredItemState { .. } => {}
+            | EventKind::RetiredItemState { .. }
+            | EventKind::NeutralCrafting(_)
+            | EventKind::NeutralEquipped { .. } => {}
         }
     }
 

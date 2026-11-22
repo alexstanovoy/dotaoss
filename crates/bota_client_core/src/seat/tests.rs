@@ -26,6 +26,7 @@ fn info(trees: Vec<Vec2>) -> MatchInfo {
         shop_range: 0,
         secret_shops: Vec::new(),
         universal_shop: false,
+        neutral_items: false,
         cheats: false,
         objectives: ObjectiveSet::NONE,
         runes: RuneSet::NONE,

@@ -30,6 +30,7 @@ pub fn carried_of(unit: &UnitView) -> Carried {
             .filter(|item| item.mute_left == 0)
             .map(|item| CarriedItem {
                 id: item.id,
+                level: item.level,
                 charges: item.charges.unwrap_or(0),
                 passive: true,
                 mode: item.mode,
