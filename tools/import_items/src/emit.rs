@@ -108,6 +108,9 @@ fn builds(items: &Kv, registered: &[Registered], result: &str) -> Result<Vec<Vec
         if !made_here {
             continue;
         }
+        if matches!(block.get("IsObsolete"), Some(Kv::Text(flag)) if flag.trim() == "1") {
+            continue;
+        }
         let recipe = item::read(key, block)?;
         let Some((made, requirements)) = &recipe.recipe else {
             continue;

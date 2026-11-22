@@ -38,6 +38,7 @@ pub const fn order_needs_body(order: Order) -> bool {
             | Order::Glyph
             | Order::Buyback
             | Order::Scan { .. }
+            | Order::CraftNeutral { .. }
             | Order::Cheat { .. }
     )
 }
@@ -68,7 +69,8 @@ pub const fn order_queues(order: Order) -> bool {
         | Order::SetCombineLock { .. }
         | Order::Glyph
         | Order::Buyback
-        | Order::Scan { .. } => false,
+        | Order::Scan { .. }
+        | Order::CraftNeutral { .. } => false,
     }
 }
 

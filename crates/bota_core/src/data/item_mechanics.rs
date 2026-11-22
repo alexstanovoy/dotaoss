@@ -17,15 +17,33 @@ use crate::{
 const ASSAULT_ARMOR_AURA: EffectId = EffectId(113);
 const VLADMIR_AURA: EffectId = EffectId(115);
 
+/// Neutral items sit in the dedicated neutral slot and cannot be dropped, sold, destroyed, or
+/// moved to the backpack.
+const NEUTRAL_LIMITS: crate::ItemLimits = crate::ItemLimits {
+    droppable: false,
+    sellable: false,
+    killable: false,
+    backpack: false,
+    used_from_backpack: false,
+};
+
 /// The row of an item as its script gives it; a row of the catalog adds what bota does with it.
 const fn from(d: &ItemData) -> ItemDef {
+    assert!(
+        d.charges <= u8::MAX as u16,
+        "item initial charges exceed u8"
+    );
+    from_with_charges(d, d.charges as u8)
+}
+
+const fn from_with_charges(d: &ItemData, charges: u8) -> ItemDef {
     ItemDef {
         id: d.id,
         key: d.key,
         retired: d.retired,
         cost: d.cost,
         secret_shop: d.secret_shop,
-        charges: d.charges,
+        charges,
         stack_limit: d.stack,
         cooldown: d.cooldown.ticks(),
         mana_cost: d.mana,
@@ -53,6 +71,55 @@ const fn from(d: &ItemData) -> ItemDef {
         },
         ..PLAIN
     }
+}
+
+/// Neutral artifact or enchantment row: non-droppable, non-sellable, non-backpackable, and
+/// non-consumable (some enchantments like Greedy store a GPM cap in `ItemInitialCharges`).
+const fn neutral_from(d: &ItemData) -> ItemDef {
+    ItemDef {
+        limits: NEUTRAL_LIMITS,
+        ..from_with_charges(d, 0)
+    }
+}
+
+/// A value's `level`-th (0-based) entry, clamping to the last entry for shorter lists.
+const fn val_at(d: &ItemData, key: &str, level: usize) -> Dec {
+    let levels = d.value(key);
+    let last = levels.len() - 1;
+    levels[if level < last { level } else { last }]
+}
+
+const fn int_at(d: &ItemData, key: &str, level: usize) -> i32 {
+    val_at(d, key, level).int()
+}
+
+const fn regen_at(d: &ItemData, key: &str, level: usize) -> Fixed {
+    hundredths_per_second(val_at(d, key, level).hundredths())
+}
+
+const fn neg_regen_at(d: &ItemData, key: &str, level: usize) -> Fixed {
+    hundredths_per_second(-val_at(d, key, level).hundredths())
+}
+
+const fn armor_at(d: &ItemData, key: &str, level: usize) -> Fixed {
+    Fixed::from_ratio(val_at(d, key, level).0, 1000)
+}
+
+const fn odds_at(d: &ItemData, key: &str, level: usize) -> Odds {
+    let value = int_at(d, key, level);
+    assert!(value >= 0 && value <= 100, "a chance past 100%");
+    Odds::percent(value as u8)
+}
+
+const fn bp_at(d: &ItemData, key: &str, level: usize) -> i32 {
+    let value = int_at(d, key, level);
+    assert!(value >= 0 && value < 100, "a share past 100%");
+    value * rules::NOMINAL_BP / 100
+}
+
+const fn bp_dec_at(d: &ItemData, key: &str, level: usize) -> i32 {
+    // Percent with up to two decimal places (e.g. 1.5% -> 150 bp).
+    val_at(d, key, level).hundredths()
 }
 
 /// A value's first level as a whole number.
@@ -1929,6 +1996,327 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         spends: Spends::All,
         limits: ITEM_ULTIMATE_SCEPTER_ROSHAN.limits,
         ..from(&ITEM_ULTIMATE_SCEPTER_ROSHAN)
+    },
+    // Dota 7.42 neutral artifacts and enchantments (ids 164..=229; Revenant's Brooch is #121).
+    // Plain stat bonuses flow through Carried; actives and scripted passives are deferred.
+    // Tier 1 artifacts.
+    neutral_from(&ITEM_CHIPPED_VEST),
+    neutral_from(&ITEM_ASH_LEGION_SHIELD),
+    neutral_from(&ITEM_POSSESSED_MASK),
+    neutral_from(&ITEM_DORMANT_CURIO),
+    neutral_from(&ITEM_RED_LEDGER),
+    neutral_from(&ITEM_WEIGHTED_DICE),
+    neutral_from(&ITEM_POLLIWOG_CHARM),
+    neutral_from(&ITEM_SEEDS_OF_SERENITY),
+    neutral_from(&ITEM_FORAGERS_KIT),
+    neutral_from(&ITEM_KOBOLD_CUP),
+    neutral_from(&ITEM_STONEFEATHER_SATCHEL),
+    neutral_from(&ITEM_POGO_STICK),
+    // Tier 1-4 multi-level enchantments.
+    ItemDef {
+        carried_levels: &[
+            Carried {
+                flat_move_speed: int_at(&ITEM_ENHANCEMENT_QUICKENED, "movement_speed", 0),
+                mana: int_at(&ITEM_ENHANCEMENT_QUICKENED, "max_mana", 0),
+                evasion: odds_at(&ITEM_ENHANCEMENT_QUICKENED, "evasion", 0),
+                ..NOTHING
+            },
+            Carried {
+                flat_move_speed: int_at(&ITEM_ENHANCEMENT_QUICKENED, "movement_speed", 1),
+                mana: int_at(&ITEM_ENHANCEMENT_QUICKENED, "max_mana", 1),
+                evasion: odds_at(&ITEM_ENHANCEMENT_QUICKENED, "evasion", 1),
+                ..NOTHING
+            },
+            Carried {
+                flat_move_speed: int_at(&ITEM_ENHANCEMENT_QUICKENED, "movement_speed", 2),
+                mana: int_at(&ITEM_ENHANCEMENT_QUICKENED, "max_mana", 2),
+                evasion: odds_at(&ITEM_ENHANCEMENT_QUICKENED, "evasion", 2),
+                ..NOTHING
+            },
+        ],
+        ..neutral_from(&ITEM_ENHANCEMENT_QUICKENED)
+    },
+    ItemDef {
+        carried_levels: &[
+            Carried {
+                hp_regen: regen_at(&ITEM_ENHANCEMENT_VITAL, "health_regen", 0),
+                mana_regen: regen_at(&ITEM_ENHANCEMENT_VITAL, "mana_regen", 0),
+                ..NOTHING
+            },
+            Carried {
+                hp_regen: regen_at(&ITEM_ENHANCEMENT_VITAL, "health_regen", 1),
+                mana_regen: regen_at(&ITEM_ENHANCEMENT_VITAL, "mana_regen", 1),
+                ..NOTHING
+            },
+        ],
+        ..neutral_from(&ITEM_ENHANCEMENT_VITAL)
+    },
+    ItemDef {
+        carried_levels: &[
+            Carried {
+                hp: int_at(&ITEM_ENHANCEMENT_BRAWNY, "health_bonus", 0),
+                hp_regen: regen_at(&ITEM_ENHANCEMENT_BRAWNY, "health_regen", 0),
+                lifesteal_pct: int_at(&ITEM_ENHANCEMENT_BRAWNY, "lifesteal", 0),
+                ..NOTHING
+            },
+            Carried {
+                hp: int_at(&ITEM_ENHANCEMENT_BRAWNY, "health_bonus", 1),
+                hp_regen: regen_at(&ITEM_ENHANCEMENT_BRAWNY, "health_regen", 1),
+                lifesteal_pct: int_at(&ITEM_ENHANCEMENT_BRAWNY, "lifesteal", 1),
+                ..NOTHING
+            },
+            Carried {
+                hp: int_at(&ITEM_ENHANCEMENT_BRAWNY, "health_bonus", 2),
+                hp_regen: regen_at(&ITEM_ENHANCEMENT_BRAWNY, "health_regen", 2),
+                lifesteal_pct: int_at(&ITEM_ENHANCEMENT_BRAWNY, "lifesteal", 2),
+                ..NOTHING
+            },
+        ],
+        ..neutral_from(&ITEM_ENHANCEMENT_BRAWNY)
+    },
+    ItemDef {
+        carried_levels: &[
+            Carried {
+                damage: int_at(&ITEM_ENHANCEMENT_TOUGH, "bonus_damage", 0),
+                armor: armor_at(&ITEM_ENHANCEMENT_TOUGH, "armor", 0),
+                ..NOTHING
+            },
+            Carried {
+                damage: int_at(&ITEM_ENHANCEMENT_TOUGH, "bonus_damage", 1),
+                armor: armor_at(&ITEM_ENHANCEMENT_TOUGH, "armor", 1),
+                ..NOTHING
+            },
+            Carried {
+                damage: int_at(&ITEM_ENHANCEMENT_TOUGH, "bonus_damage", 2),
+                armor: armor_at(&ITEM_ENHANCEMENT_TOUGH, "armor", 2),
+                ..NOTHING
+            },
+        ],
+        ..neutral_from(&ITEM_ENHANCEMENT_TOUGH)
+    },
+    ItemDef {
+        carried_levels: &[
+            Carried {
+                attack_speed: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_attack_speed", 0),
+                night_vision: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_night_vision", 0),
+                ranged_range: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_attack_range", 0),
+                melee_range: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_attack_range_melee", 0),
+                ..NOTHING
+            },
+            Carried {
+                attack_speed: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_attack_speed", 1),
+                night_vision: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_night_vision", 1),
+                ranged_range: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_attack_range", 1),
+                melee_range: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_attack_range_melee", 1),
+                ..NOTHING
+            },
+            Carried {
+                attack_speed: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_attack_speed", 2),
+                night_vision: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_night_vision", 2),
+                ranged_range: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_attack_range", 2),
+                melee_range: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_attack_range_melee", 2),
+                ..NOTHING
+            },
+        ],
+        ..neutral_from(&ITEM_ENHANCEMENT_ALERT)
+    },
+    ItemDef {
+        carried_levels: &[
+            Carried {
+                mana_regen: regen_at(&ITEM_ENHANCEMENT_MYSTICAL, "mana_regen", 0),
+                magic_resist_bp: bp_at(&ITEM_ENHANCEMENT_MYSTICAL, "magic_res", 0),
+                mana_cost_cut_bp: bp_at(&ITEM_ENHANCEMENT_MYSTICAL, "manacost_reduction", 0),
+                ..NOTHING
+            },
+            Carried {
+                mana_regen: regen_at(&ITEM_ENHANCEMENT_MYSTICAL, "mana_regen", 1),
+                magic_resist_bp: bp_at(&ITEM_ENHANCEMENT_MYSTICAL, "magic_res", 1),
+                mana_cost_cut_bp: bp_at(&ITEM_ENHANCEMENT_MYSTICAL, "manacost_reduction", 1),
+                ..NOTHING
+            },
+            Carried {
+                mana_regen: regen_at(&ITEM_ENHANCEMENT_MYSTICAL, "mana_regen", 2),
+                magic_resist_bp: bp_at(&ITEM_ENHANCEMENT_MYSTICAL, "magic_res", 2),
+                mana_cost_cut_bp: bp_at(&ITEM_ENHANCEMENT_MYSTICAL, "manacost_reduction", 2),
+                ..NOTHING
+            },
+        ],
+        ..neutral_from(&ITEM_ENHANCEMENT_MYSTICAL)
+    },
+    // Tier 2 artifacts.
+    neutral_from(&ITEM_PSYCHIC_HEADBAND),
+    neutral_from(&ITEM_SAFETY_BUBBLE),
+    neutral_from(&ITEM_METAMORPHIC_MANDIBLE),
+    neutral_from(&ITEM_JIDI_POLLEN_BAG),
+    neutral_from(&ITEM_BRICK),
+    neutral_from(&ITEM_CRIPPLING_CROSSBOW),
+    neutral_from(&ITEM_IMP_CLAW),
+    neutral_from(&ITEM_GUNPOWDER_GAUNTLETS),
+    neutral_from(&ITEM_DEFIANT_SHELL),
+    neutral_from(&ITEM_PARTISANS_BRAND),
+    neutral_from(&ITEM_SPELLSLINGER),
+    neutral_from(&ITEM_MANA_DRAUGHT),
+    // Tier 2-3 enchantments.
+    ItemDef {
+        carried_levels: &[
+            Carried {
+                restoration_amp_bp: bp_at(&ITEM_ENHANCEMENT_CRUDE, "health_restoration", 0),
+                ..NOTHING
+            },
+            Carried {
+                restoration_amp_bp: bp_at(&ITEM_ENHANCEMENT_CRUDE, "health_restoration", 1),
+                ..NOTHING
+            },
+        ],
+        ..neutral_from(&ITEM_ENHANCEMENT_CRUDE)
+    },
+    ItemDef {
+        carried_levels: &[
+            Carried {
+                move_speed_pct: int_at(&ITEM_ENHANCEMENT_NIMBLE, "movespeed_pct", 0),
+                damage: int_at(&ITEM_ENHANCEMENT_NIMBLE, "bonus_damage", 0),
+                hp_regen: neg_regen_at(&ITEM_ENHANCEMENT_NIMBLE, "hp_regen_reduce", 0),
+                ..NOTHING
+            },
+            Carried {
+                move_speed_pct: int_at(&ITEM_ENHANCEMENT_NIMBLE, "movespeed_pct", 1),
+                damage: int_at(&ITEM_ENHANCEMENT_NIMBLE, "bonus_damage", 1),
+                hp_regen: neg_regen_at(&ITEM_ENHANCEMENT_NIMBLE, "hp_regen_reduce", 1),
+                ..NOTHING
+            },
+        ],
+        ..neutral_from(&ITEM_ENHANCEMENT_NIMBLE)
+    },
+    ItemDef {
+        carried_levels: &[
+            Carried {
+                cast_range_bonus: int_at(&ITEM_ENHANCEMENT_KEEN_EYED, "cast_range_bonus", 0),
+                mana_regen: regen_at(&ITEM_ENHANCEMENT_KEEN_EYED, "bonus_mana_regen", 0),
+                mana_pct: -int_at(&ITEM_ENHANCEMENT_KEEN_EYED, "mana_reduction_pct", 0),
+                ..NOTHING
+            },
+            Carried {
+                cast_range_bonus: int_at(&ITEM_ENHANCEMENT_KEEN_EYED, "cast_range_bonus", 1),
+                mana_regen: regen_at(&ITEM_ENHANCEMENT_KEEN_EYED, "bonus_mana_regen", 1),
+                mana_pct: -int_at(&ITEM_ENHANCEMENT_KEEN_EYED, "mana_reduction_pct", 1),
+                ..NOTHING
+            },
+        ],
+        ..neutral_from(&ITEM_ENHANCEMENT_KEEN_EYED)
+    },
+    ItemDef {
+        carried_levels: &[
+            Carried {
+                base_damage_pct: int_at(&ITEM_ENHANCEMENT_TITANIC, "base_attack_damage", 0),
+                status_resist_bp: bp_at(&ITEM_ENHANCEMENT_TITANIC, "status_resistance", 0),
+                attack_speed: int_at(&ITEM_ENHANCEMENT_TITANIC, "attack_speed", 0),
+                ..NOTHING
+            },
+            Carried {
+                base_damage_pct: int_at(&ITEM_ENHANCEMENT_TITANIC, "base_attack_damage", 1),
+                status_resist_bp: bp_at(&ITEM_ENHANCEMENT_TITANIC, "status_resistance", 1),
+                attack_speed: int_at(&ITEM_ENHANCEMENT_TITANIC, "attack_speed", 1),
+                ..NOTHING
+            },
+        ],
+        ..neutral_from(&ITEM_ENHANCEMENT_TITANIC)
+    },
+    // Tier 3 artifacts (Revenant's Brooch is id 121 above).
+    neutral_from(&ITEM_PROPHETS_PENDULUM),
+    neutral_from(&ITEM_DANDELION_AMULET),
+    neutral_from(&ITEM_IDOL_OF_SCREEAUK),
+    neutral_from(&ITEM_BALMHOOK),
+    neutral_from(&ITEM_RATTLECAGE),
+    neutral_from(&ITEM_STORMCRAFTER),
+    neutral_from(&ITEM_ENCHANTERS_BAUBLE),
+    neutral_from(&ITEM_CEREMONIAL_ROBE),
+    neutral_from(&ITEM_HARMONIZER),
+    neutral_from(&ITEM_VILE_PHIAL),
+    neutral_from(&ITEM_SERRATED_SHIV),
+    // Tier 3 enchantment.
+    ItemDef {
+        carried: Carried {
+            mana: int(&ITEM_ENHANCEMENT_GREEDY, "bonus_mana"),
+            damage: int(&ITEM_ENHANCEMENT_GREEDY, "bonus_damage"),
+            ..NOTHING
+        },
+        ..neutral_from(&ITEM_ENHANCEMENT_GREEDY)
+    },
+    // Tier 4 artifacts.
+    neutral_from(&ITEM_FALLEN_SKY),
+    neutral_from(&ITEM_FLICKER),
+    neutral_from(&ITEM_MINOTAUR_HORN),
+    neutral_from(&ITEM_MIND_BREAKER),
+    neutral_from(&ITEM_DIVINE_REGALIA),
+    neutral_from(&ITEM_HEAVY_BLADE),
+    ItemDef {
+        carried: Carried {
+            cast_range_bonus: int(&ITEM_HELM_OF_THE_HIVEMIND, "cast_range"),
+            ..NOTHING
+        },
+        ..neutral_from(&ITEM_HELM_OF_THE_HIVEMIND)
+    },
+    neutral_from(&ITEM_DEZUN_BLOODRITE),
+    neutral_from(&ITEM_CONJURERS_CATALYST),
+    neutral_from(&ITEM_GIANTS_RING),
+    neutral_from(&ITEM_DEMONICON),
+    neutral_from(&ITEM_RIFTSHADOW_PRISM),
+    // Tier 4 enchantments.
+    ItemDef {
+        carried: Carried {
+            spell_amp_pct: int(&ITEM_ENHANCEMENT_TIMELESS, "spell_amp"),
+            ..NOTHING
+        },
+        ..neutral_from(&ITEM_ENHANCEMENT_TIMELESS)
+    },
+    neutral_from(&ITEM_ENHANCEMENT_EVOLVED),
+    ItemDef {
+        carried: Carried {
+            // Fleetfooted: "Does not stack with Movement Speed bonuses from boots".
+            move_speed: int(&ITEM_ENHANCEMENT_FLEETFOOTED, "movespeed"),
+            ..NOTHING
+        },
+        ..neutral_from(&ITEM_ENHANCEMENT_FLEETFOOTED)
+    },
+    ItemDef {
+        carried: Carried {
+            lifesteal_pct: int(&ITEM_ENHANCEMENT_VAMPIRIC, "attack_lifesteal"),
+            spell_lifesteal_pct: int(&ITEM_ENHANCEMENT_VAMPIRIC, "spell_lifesteal"),
+            night_vision: int(&ITEM_ENHANCEMENT_VAMPIRIC, "bonus_night_vision"),
+            ..NOTHING
+        },
+        ..neutral_from(&ITEM_ENHANCEMENT_VAMPIRIC)
+    },
+    ItemDef {
+        carried: Carried {
+            hp_pct: int(&ITEM_ENHANCEMENT_HULKING, "max_health"),
+            max_hp_regen_bp: bp_dec_at(&ITEM_ENHANCEMENT_HULKING, "max_health_regen", 0),
+            attack_speed: int(&ITEM_ENHANCEMENT_HULKING, "attack_speed"),
+            ..NOTHING
+        },
+        ..neutral_from(&ITEM_ENHANCEMENT_HULKING)
+    },
+    ItemDef {
+        carried: Carried {
+            attack_speed: int(&ITEM_ENHANCEMENT_AUDACIOUS, "attack_speed"),
+            ..NOTHING
+        },
+        ..neutral_from(&ITEM_ENHANCEMENT_AUDACIOUS)
+    },
+    ItemDef {
+        carried: Carried {
+            cooldown_cut_bp: bp(&ITEM_ENHANCEMENT_FEVERISH, "cooldown_reduction"),
+            mana_pct: -int(&ITEM_ENHANCEMENT_FEVERISH, "max_mana"),
+            ..NOTHING
+        },
+        ..neutral_from(&ITEM_ENHANCEMENT_FEVERISH)
+    },
+    ItemDef {
+        carried: Carried {
+            cast_speed_pct: int(&ITEM_ENHANCEMENT_MANIC, "cast_speed"),
+            ..NOTHING
+        },
+        ..neutral_from(&ITEM_ENHANCEMENT_MANIC)
     },
 ];
 

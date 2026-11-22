@@ -332,6 +332,8 @@ pub fn cheat_refusal(
         Cheat::CreateHero { hero, .. } => crate::hero_def(hero).is_some(),
         Cheat::SpawnRune { .. } => has_rune_spots,
         Cheat::Experience { amount } => (1..=bota_proto::MAX_CHEAT_EXPERIENCE).contains(&amount),
+        Cheat::Madstone { amount } => (1..=bota_proto::MAX_CHEAT_MADSTONE).contains(&amount),
+        Cheat::SetGameTime { seconds } => seconds <= bota_proto::MAX_CHEAT_GAME_TIME_SECS,
         Cheat::Restore {
             health_bp,
             mana_bp,

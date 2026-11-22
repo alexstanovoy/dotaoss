@@ -1,4 +1,14 @@
-//! Data for the neutral artifact and enchantment choices.
+//! Pure rules for Dota 7.42 neutral item crafting and Madstone.
+
+use bota_proto::{
+    Attribute, ItemId, MAX_NEUTRAL_ARTIFACTS, MAX_NEUTRAL_ENCHANTMENTS, NeutralEnchantmentView,
+    RejectReason,
+};
+
+use crate::camp::CampKind;
+use crate::item::item_by_key;
+use crate::neutral_item_data::NEUTRAL_CRAFTING;
+use crate::rules::{self, Schedule};
 
 /// An artifact's internal item key and draw weight in its pool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,4 +70,405 @@ pub struct NeutralCrafting {
     pub unlimited_after_seconds: u32,
     pub tiers: &'static [NeutralTier],
     pub bundle: MadstoneBundle,
+}
+
+/// One seat's deterministic neutral crafting offer for a tier, stored inline without heap
+/// allocation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NeutralOffer {
+    pub tier: u8,
+    pub artifacts: [ItemId; MAX_NEUTRAL_ARTIFACTS],
+    pub artifact_count: u8,
+    pub enchantments: [NeutralEnchantmentView; MAX_NEUTRAL_ENCHANTMENTS],
+    pub enchantment_count: u8,
+}
+
+impl NeutralOffer {
+    pub const EMPTY: Self = Self {
+        tier: 0,
+        artifacts: [ItemId(0); MAX_NEUTRAL_ARTIFACTS],
+        artifact_count: 0,
+        enchantments: [NeutralEnchantmentView {
+            item: ItemId(0),
+            level: 0,
+        }; MAX_NEUTRAL_ENCHANTMENTS],
+        enchantment_count: 0,
+    };
+
+    pub fn artifacts(&self) -> &[ItemId] {
+        &self.artifacts[..usize::from(self.artifact_count).min(MAX_NEUTRAL_ARTIFACTS)]
+    }
+
+    pub fn enchantments(&self) -> &[NeutralEnchantmentView] {
+        &self.enchantments[..usize::from(self.enchantment_count).min(MAX_NEUTRAL_ENCHANTMENTS)]
+    }
+
+    pub fn artifact(&self, index: u8) -> Option<ItemId> {
+        self.artifacts().get(usize::from(index)).copied()
+    }
+
+    pub fn enchantment(&self, index: u8) -> Option<NeutralEnchantmentView> {
+        self.enchantments().get(usize::from(index)).copied()
+    }
+}
+
+/// Whole seconds of match time past the horn, or `None` during pregame.
+pub const fn neutral_game_seconds(clock_tick: u32, schedule: Schedule) -> Option<u32> {
+    if clock_tick < schedule.horn {
+        return None;
+    }
+    Some((clock_tick - schedule.horn) / rules::TICKS_PER_SECOND)
+}
+
+/// Number of neutral tiers unlocked at `game_seconds` (`0` during pregame, up to `tiers.len()`).
+pub const fn unlocked_neutral_tiers(game_seconds: Option<u32>) -> u8 {
+    let Some(seconds) = game_seconds else {
+        return 0;
+    };
+    let mut unlocked = 0u8;
+    let mut at = 0;
+    while at < NEUTRAL_CRAFTING.tiers.len() {
+        if seconds >= NEUTRAL_CRAFTING.tiers[at].start_seconds {
+            unlocked += 1;
+        }
+        at += 1;
+    }
+    unlocked
+}
+
+/// Whether 1-based `tier` (`1..=tiers.len()`) is unlocked at `game_seconds`.
+pub const fn neutral_tier_unlocked(tier: u8, game_seconds: Option<u32>) -> bool {
+    let Some(seconds) = game_seconds else {
+        return false;
+    };
+    if tier == 0 || tier as usize > NEUTRAL_CRAFTING.tiers.len() {
+        return false;
+    }
+    seconds >= NEUTRAL_CRAFTING.tiers[(tier - 1) as usize].start_seconds
+}
+
+/// The 1-based tier a seat with `crafted_tier` (`0..=4`) crafts next: the next tier up, or the
+/// top tier again when it allows recrafting.
+pub const fn next_neutral_tier(crafted_tier: u8) -> Option<u8> {
+    let total = NEUTRAL_CRAFTING.tiers.len() as u8;
+    if crafted_tier < total {
+        return Some(crafted_tier + 1);
+    }
+    if crafted_tier == total
+        && total > 0
+        && NEUTRAL_CRAFTING.tiers[(total - 1) as usize]
+            .recraft_increment
+            .is_some()
+    {
+        return Some(total);
+    }
+    None
+}
+
+/// Madstone required for the next craft given `crafted_tier` (`0..=4`) and completed top-tier
+/// `recrafts`.
+pub const fn neutral_craft_cost(crafted_tier: u8, recrafts: u16) -> Option<u16> {
+    let total = NEUTRAL_CRAFTING.tiers.len() as u8;
+    if crafted_tier < total {
+        return Some(NEUTRAL_CRAFTING.tiers[crafted_tier as usize].craft_cost);
+    }
+    if crafted_tier == total && total > 0 {
+        let top = &NEUTRAL_CRAFTING.tiers[(total - 1) as usize];
+        if let Some(increment) = top.recraft_increment {
+            let steps = recrafts.saturating_add(1);
+            return Some(top.craft_cost.saturating_add(steps.saturating_mul(increment)));
+        }
+    }
+    None
+}
+
+/// Maximum Madstone a seat may hold from camp clears at `game_seconds`: the sum of craft costs of
+/// unlocked tiers not yet crafted, or `None` once `unlimited_after_seconds` is reached.
+pub const fn madstone_cap(crafted_tier: u8, game_seconds: Option<u32>) -> Option<u16> {
+    let Some(seconds) = game_seconds else {
+        return Some(0);
+    };
+    if seconds >= NEUTRAL_CRAFTING.unlimited_after_seconds {
+        return None;
+    }
+    let mut cap = 0u16;
+    let mut at = crafted_tier as usize;
+    while at < NEUTRAL_CRAFTING.tiers.len() {
+        if seconds >= NEUTRAL_CRAFTING.tiers[at].start_seconds {
+            cap = cap.saturating_add(NEUTRAL_CRAFTING.tiers[at].craft_cost);
+        }
+        at += 1;
+    }
+    Some(cap)
+}
+
+/// Madstone awarded when clearing a camp of `kind` in a normal match.
+///
+/// Dota 7.38+ awards regular camps (Small/Medium/Large) the first bundle level (`2` primary, `1`
+/// secondary) and Ancient camps the second bundle level (`3` primary, `2` secondary).
+pub const fn camp_madstone_award(kind: CampKind) -> MadstoneAward {
+    let index = match kind {
+        CampKind::Ancient => 1,
+        CampKind::Small | CampKind::Medium | CampKind::Large => 0,
+    };
+    NEUTRAL_CRAFTING.bundle.normal[index]
+}
+
+/// Whether `item` appears as any neutral artifact or neutral enchantment in Dota 7.42's crafting
+/// tables.
+pub fn is_neutral_item(item: ItemId) -> bool {
+    let Some(def) = crate::item_def(item) else {
+        return false;
+    };
+    let key = def.key;
+    NEUTRAL_CRAFTING.tiers.iter().any(|tier| {
+        tier.artifact_pools
+            .iter()
+            .any(|pool| pool.artifacts.iter().any(|a| a.key == key))
+            || tier.enchantments.global.iter().any(|e| e.key == key)
+            || tier.enchantments.strength.iter().any(|e| e.key == key)
+            || tier.enchantments.agility.iter().any(|e| e.key == key)
+            || tier.enchantments.intelligence.iter().any(|e| e.key == key)
+            || tier.enchantments.universal.iter().any(|e| e.key == key)
+    })
+}
+
+/// Draws a deterministic neutral crafting offer for 1-based `tier` and hero `primary` attribute.
+///
+/// Draws `pool.draws` artifacts without replacement by weight from each of the tier's
+/// `artifact_pools`, appending `current_artifact` (if held and not already offered) as the
+/// keep-current option up to `tier.artifact_options`. Draws up to `tier.enchantment_options`
+/// enchantments uniformly without replacement from the tier's global + primary-attribute pools.
+pub fn draw_neutral_offer(
+    tier: u8,
+    primary: Attribute,
+    current_artifact: Option<ItemId>,
+    mut below: impl FnMut(u32) -> u32,
+) -> Option<NeutralOffer> {
+    if tier == 0 || tier as usize > NEUTRAL_CRAFTING.tiers.len() {
+        return None;
+    }
+    let def = &NEUTRAL_CRAFTING.tiers[(tier - 1) as usize];
+    let mut offer = NeutralOffer {
+        tier,
+        ..NeutralOffer::EMPTY
+    };
+    let max_artifacts = usize::from(def.artifact_options).min(MAX_NEUTRAL_ARTIFACTS);
+    for pool in def.artifact_pools {
+        draw_from_pool(pool, max_artifacts, &mut offer, &mut below);
+    }
+    if let Some(current) = current_artifact
+        && usize::from(offer.artifact_count) < max_artifacts
+        && !offer.artifacts().contains(&current)
+    {
+        offer.artifacts[usize::from(offer.artifact_count)] = current;
+        offer.artifact_count += 1;
+    }
+    draw_enchantments(def, primary, &mut offer, &mut below);
+    Some(offer)
+}
+
+fn draw_from_pool(
+    pool: &NeutralArtifactPool,
+    max_artifacts: usize,
+    offer: &mut NeutralOffer,
+    below: &mut impl FnMut(u32) -> u32,
+) {
+    let mut picked = [false; 16];
+    assert!(pool.artifacts.len() <= picked.len());
+    let draws = usize::from(pool.draws).min(pool.artifacts.len());
+    for _ in 0..draws {
+        if usize::from(offer.artifact_count) >= max_artifacts {
+            break;
+        }
+        let mut total_weight = 0u32;
+        for (idx, artifact) in pool.artifacts.iter().enumerate() {
+            if !picked[idx] {
+                total_weight = total_weight.saturating_add(artifact.weight);
+            }
+        }
+        if total_weight == 0 {
+            break;
+        }
+        let mut roll = below(total_weight);
+        let mut chosen = None;
+        for (idx, artifact) in pool.artifacts.iter().enumerate() {
+            if picked[idx] || artifact.weight == 0 {
+                continue;
+            }
+            if roll < artifact.weight {
+                chosen = Some(idx);
+                break;
+            }
+            roll -= artifact.weight;
+        }
+        let Some(idx) = chosen else {
+            break;
+        };
+        picked[idx] = true;
+        if let Some(id) = item_by_key(pool.artifacts[idx].key) {
+            offer.artifacts[usize::from(offer.artifact_count)] = id;
+            offer.artifact_count += 1;
+        }
+    }
+}
+
+fn draw_enchantments(
+    def: &NeutralTier,
+    primary: Attribute,
+    offer: &mut NeutralOffer,
+    below: &mut impl FnMut(u32) -> u32,
+) {
+    let specific = match primary {
+        Attribute::Strength => def.enchantments.strength,
+        Attribute::Agility => def.enchantments.agility,
+        Attribute::Intelligence => def.enchantments.intelligence,
+    };
+    let mut candidates = [NeutralEnchantmentView {
+        item: ItemId(0),
+        level: 0,
+    }; 16];
+    let mut count = 0usize;
+    for entry in def.enchantments.global.iter().chain(specific.iter()) {
+        let Some(item) = item_by_key(entry.key) else {
+            continue;
+        };
+        if candidates[..count].iter().any(|seen| seen.item == item) {
+            continue;
+        }
+        assert!(count < candidates.len());
+        candidates[count] = NeutralEnchantmentView {
+            item,
+            level: entry.level,
+        };
+        count += 1;
+    }
+    let want = usize::from(def.enchantment_options)
+        .min(MAX_NEUTRAL_ENCHANTMENTS)
+        .min(count);
+    for slot in 0..want {
+        let remaining = count - slot;
+        let pick = slot + (below(remaining as u32) as usize);
+        candidates.swap(slot, pick);
+        offer.enchantments[slot] = candidates[slot];
+    }
+    offer.enchantment_count = want as u8;
+}
+
+/// Pure admission check shared by server and client for [`Order::CraftNeutral`].
+#[allow(clippy::too_many_arguments)]
+pub const fn craft_neutral_refusal(
+    enabled: bool,
+    game_seconds: Option<u32>,
+    madstone: u16,
+    crafted_tier: u8,
+    recrafts: u16,
+    artifact_count: usize,
+    enchantment_count: usize,
+    artifact: u8,
+    enchantment: u8,
+) -> Result<(), RejectReason> {
+    if !enabled {
+        return Err(RejectReason::NeutralItemsDisabled);
+    }
+    let Some(tier) = next_neutral_tier(crafted_tier) else {
+        return Err(RejectReason::NeutralTierLocked);
+    };
+    if !neutral_tier_unlocked(tier, game_seconds) {
+        return Err(RejectReason::NeutralTierLocked);
+    }
+    let Some(cost) = neutral_craft_cost(crafted_tier, recrafts) else {
+        return Err(RejectReason::NeutralTierLocked);
+    };
+    if madstone < cost {
+        return Err(RejectReason::NotEnoughMadstone);
+    }
+    if (artifact as usize) >= artifact_count || (enchantment as usize) >= enchantment_count {
+        return Err(RejectReason::InvalidNeutralChoice);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_neutral_crafting_key_resolves_to_a_registered_unbuyable_item() {
+        for tier in NEUTRAL_CRAFTING.tiers {
+            for pool in tier.artifact_pools {
+                for artifact in pool.artifacts {
+                    let id = item_by_key(artifact.key)
+                        .unwrap_or_else(|| panic!("unregistered artifact {}", artifact.key));
+                    let def = crate::item_def(id).expect("live def");
+                    assert!(def.unbuyable, "{} must not be buyable", artifact.key);
+                    assert!(
+                        !def.limits.sellable || id == ItemId::REVENANTS_BROOCH,
+                        "{} must not be sellable",
+                        artifact.key
+                    );
+                }
+            }
+            for ench in tier
+                .enchantments
+                .global
+                .iter()
+                .chain(tier.enchantments.strength)
+                .chain(tier.enchantments.agility)
+                .chain(tier.enchantments.intelligence)
+                .chain(tier.enchantments.universal)
+            {
+                let id = item_by_key(ench.key)
+                    .unwrap_or_else(|| panic!("unregistered enchantment {}", ench.key));
+                let def = crate::item_def(id).expect("live def");
+                assert!(def.unbuyable, "{} must not be buyable", ench.key);
+                assert!(!def.limits.sellable, "{} must not be sellable", ench.key);
+            }
+        }
+    }
+
+    #[test]
+    fn tier_timing_costs_and_caps_match_742_data() {
+        assert_eq!(unlocked_neutral_tiers(None), 0);
+        assert_eq!(unlocked_neutral_tiers(Some(0)), 1);
+        assert_eq!(unlocked_neutral_tiers(Some(899)), 1);
+        assert_eq!(unlocked_neutral_tiers(Some(900)), 2);
+        assert_eq!(unlocked_neutral_tiers(Some(1200)), 2);
+        assert_eq!(unlocked_neutral_tiers(Some(1800)), 3);
+        assert_eq!(unlocked_neutral_tiers(Some(3000)), 4);
+
+        assert_eq!(neutral_craft_cost(0, 0), Some(6));
+        assert_eq!(neutral_craft_cost(1, 0), Some(10));
+        assert_eq!(neutral_craft_cost(2, 0), Some(10));
+        assert_eq!(neutral_craft_cost(3, 0), Some(14));
+        assert_eq!(neutral_craft_cost(4, 0), Some(20));
+        assert_eq!(neutral_craft_cost(4, 1), Some(26));
+
+        assert_eq!(madstone_cap(0, None), Some(0));
+        assert_eq!(madstone_cap(0, Some(0)), Some(6));
+        assert_eq!(madstone_cap(1, Some(300)), Some(0));
+        assert_eq!(madstone_cap(0, Some(900)), Some(16));
+        assert_eq!(madstone_cap(1, Some(900)), Some(10));
+        assert_eq!(madstone_cap(4, Some(3899)), Some(0));
+        assert_eq!(madstone_cap(4, Some(3900)), None);
+    }
+
+    #[test]
+    fn draw_offer_is_deterministic_respects_primary_attribute_and_keeps_current_on_tier2() {
+        let mut seed = 17u32;
+        let mut roll = |n: u32| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            seed % n
+        };
+        let t1_str = draw_neutral_offer(1, Attribute::Strength, None, &mut roll).expect("t1");
+        assert_eq!(t1_str.artifacts().len(), 4);
+        assert_eq!(t1_str.enchantments().len(), 4);
+
+        let kept = t1_str.artifacts()[0];
+        let t2_str =
+            draw_neutral_offer(2, Attribute::Strength, Some(kept), &mut roll).expect("t2");
+        assert_eq!(t2_str.artifacts().len(), 5);
+        assert!(t2_str.artifacts().contains(&kept));
+        assert_eq!(t2_str.enchantments().len(), 5);
+    }
 }

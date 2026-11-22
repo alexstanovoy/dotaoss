@@ -117,6 +117,8 @@ impl Behavior {
     pub const NOT_LEARNABLE: Behavior = Behavior(1 << 22);
     /// Works as it does for its owner when another hero steals it.
     pub const NORMAL_WHEN_STOLEN: Behavior = Behavior(1 << 23);
+    /// Does not interrupt ongoing movement orders.
+    pub const DONT_CANCEL_MOVEMENT: Behavior = Behavior(1 << 24);
 
     /// Both sets of flags.
     pub const fn and(self, other: Behavior) -> Behavior {
@@ -178,7 +180,7 @@ pub struct ItemData {
     /// `AbilityHealthCost`.
     pub health: i32,
     /// `ItemInitialCharges`.
-    pub charges: u8,
+    pub charges: u16,
     /// How many charges one stack holds: `ItemStackableMax`, every one a byte holds for a
     /// stackable item without it, none for one that does not stack.
     pub stack: u8,

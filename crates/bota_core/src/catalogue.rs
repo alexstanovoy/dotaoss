@@ -251,6 +251,10 @@ impl Fnv {
             missing_hp_regen_bp,
             strikes,
             damage_block,
+            flat_move_speed,
+            night_vision,
+            base_damage_pct,
+            hp_pct,
         } = value;
         let fnv = self
             .attributes(attributes)
@@ -350,9 +354,29 @@ impl Fnv {
         } else {
             fnv.u64(0xCD).strikes(strikes)
         };
-        match damage_block {
+        let fnv = match damage_block {
             None => fnv,
             Some(block) => fnv.u64(0xCE).odds(block.chance).int(block.amount as i64),
+        };
+        let fnv = if flat_move_speed == 0 {
+            fnv
+        } else {
+            fnv.u64(0xD5).int(flat_move_speed as i64)
+        };
+        let fnv = if night_vision == 0 {
+            fnv
+        } else {
+            fnv.u64(0xD6).int(night_vision as i64)
+        };
+        let fnv = if base_damage_pct == 0 {
+            fnv
+        } else {
+            fnv.u64(0xD7).int(base_damage_pct as i64)
+        };
+        if hp_pct == 0 {
+            fnv
+        } else {
+            fnv.u64(0xD8).int(hp_pct as i64)
         }
     }
 
@@ -782,6 +806,7 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
         alternatives,
         carried,
         ranged,
+        carried_levels,
         retired,
         aim,
         cast_range,
@@ -980,6 +1005,14 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
         let mut at = 0;
         while at < modifiers.len() {
             fnv = fnv.item_modifier(modifiers[at]);
+            at += 1;
+        }
+    }
+    if !carried_levels.is_empty() {
+        fnv = fnv.u64(0xD9).u64(carried_levels.len() as u64);
+        let mut at = 0;
+        while at < carried_levels.len() {
+            fnv = fnv.carried(carried_levels[at]);
             at += 1;
         }
     }

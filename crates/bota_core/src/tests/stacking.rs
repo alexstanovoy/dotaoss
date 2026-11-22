@@ -23,6 +23,7 @@ fn carried(items: &[ItemId]) -> Carried {
     carried_bonus(
         items.iter().map(|&id| CarriedItem {
             id,
+            level: 1,
             passive: true,
             charges: 0,
             mode: None,

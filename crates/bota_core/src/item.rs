@@ -140,6 +140,15 @@ pub struct Carried {
     /// A chance to block a share of each attack that lands on the carrier. Of several carried
     /// the one that blocks most counts ("Multiple sources of damage block do not stack").
     pub damage_block: Option<DamageBlock>,
+    /// Flat movement speed added that stacks with boots and Wind Lace (neutral enchantments such
+    /// as Quickened).
+    pub flat_move_speed: i32,
+    /// Bonus night vision radius, in world units (neutral enchantments such as Alert and Vampiric).
+    pub night_vision: i32,
+    /// Percent added to the carrier's base attack damage (neutral enchantments such as Titanic).
+    pub base_damage_pct: i32,
+    /// Percent added to the carrier's maximum health (neutral enchantments such as Hulking).
+    pub hp_pct: i32,
 }
 
 /// Most strikes one item carries ([`Carried::strikes`]).
@@ -214,6 +223,10 @@ pub(crate) const NOTHING: Carried = Carried {
     missing_hp_regen_bp: 0,
     strikes: &[],
     damage_block: None,
+    flat_move_speed: 0,
+    night_vision: 0,
+    base_damage_pct: 0,
+    hp_pct: 0,
 };
 
 /// Whole points of one attribute and none of the others.
@@ -527,6 +540,9 @@ pub struct ItemDef {
     /// What it adds to a carrier with a ranged attack instead. Absent for
     /// one that adds the same to every carrier.
     pub ranged: Option<Carried>,
+    /// Per-level carried stats for items whose passive stats scale by physical item level
+    /// (neutral enchantments levels 1..=3). Empty for items that use `carried` / `ranged`.
+    pub carried_levels: &'static [Carried],
     /// Whether the entry is retired: its id keeps its place, but nothing
     /// sells, builds or carries it any more.
     pub retired: bool,
@@ -829,6 +845,16 @@ impl ItemDef {
         }
     }
 
+    /// What it adds to a carrier at physical item `level` (1-based), ranged or not.
+    pub const fn carried_at(&self, ranged: bool, level: u8) -> &Carried {
+        if !self.carried_levels.is_empty() {
+            let index = (level.saturating_sub(1)) as usize;
+            let last = self.carried_levels.len() - 1;
+            return &self.carried_levels[if index < last { index } else { last }];
+        }
+        self.carried_by(ranged)
+    }
+
     /// Every set of parts it is built from: its components, set to its
     /// [`mode`](ItemDef::mode), then its alternatives. Nothing for one that
     /// is bought whole.
@@ -959,6 +985,7 @@ pub(crate) const PLAIN: ItemDef = ItemDef {
     alternatives: &[],
     carried: NOTHING,
     ranged: None,
+    carried_levels: &[],
     retired: false,
     aim: None,
     cast_range: 0,
@@ -1026,6 +1053,8 @@ pub fn shop_entries(catalogue: crate::Catalogue) -> Vec<bota_proto::ShopEntry> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CarriedItem {
     pub id: ItemId,
+    /// Physical item level (1-based; used by multi-level neutral enchantments).
+    pub level: u8,
     /// Charges it holds.
     pub charges: u8,
     /// Whether a breakable passive is intact.
@@ -1123,11 +1152,15 @@ pub fn carried_bonus(items: impl Iterator<Item = CarriedItem>, ranged: bool) -> 
         };
         let carried = match &def.attack_break {
             Some(passive) if !stack.passive => &passive.broken,
-            _ => def.carried_by(ranged),
+            _ => def.carried_at(ranged, stack.level),
         };
         total.attributes += carried.attributes;
         total.move_speed = total.move_speed.max(carried.move_speed);
         total.lace_speed = total.lace_speed.max(carried.lace_speed);
+        total.flat_move_speed += carried.flat_move_speed;
+        total.night_vision += carried.night_vision;
+        total.base_damage_pct += carried.base_damage_pct;
+        total.hp_pct += carried.hp_pct;
         total.damage += carried.damage;
         total.attack_speed += carried.attack_speed;
         total.armor += carried.armor;
@@ -1364,16 +1397,18 @@ pub fn lineage(item: ItemId, ranged: bool, stat: fn(&Carried) -> i32) -> ItemId 
     panic!("{item:?}: a build deeper than {MAX_BUILD_DEPTH} parts");
 }
 
-/// The best value of one stat each source carried holds, for an inventory's worth of sources; past
-/// that, no more are counted.
+/// The best value of one stat each source carried holds, for an inventory plus neutral artifact
+/// and enchantment; past that, no more are counted.
+const MAX_CARRIED_SOURCES: usize = bota_proto::INVENTORY_SLOTS + 2;
+
 #[derive(Clone, Copy)]
 struct Lineages {
-    best: [Option<(Source, i32)>; bota_proto::INVENTORY_SLOTS],
+    best: [Option<(Source, i32)>; MAX_CARRIED_SOURCES],
 }
 
 impl Lineages {
     const NONE: Lineages = Lineages {
-        best: [None; bota_proto::INVENTORY_SLOTS],
+        best: [None; MAX_CARRIED_SOURCES],
     };
 
     fn add(&mut self, root: Source, value: i32) {

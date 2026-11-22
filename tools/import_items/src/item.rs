@@ -59,11 +59,12 @@ pub struct Item {
 }
 
 /// The `AbilityBehavior` flags an item may carry.
-pub const BEHAVIORS: [&str; 19] = [
+pub const BEHAVIORS: [&str; 20] = [
     "AOE",
     "CHANNELLED",
     "DIRECTIONAL",
     "DONT_CANCEL_CHANNEL",
+    "DONT_CANCEL_MOVEMENT",
     "DONT_PROC_OTHER_ABILITIES",
     "DONT_RESUME_ATTACK",
     "IGNORE_BACKSWING",
@@ -118,25 +119,32 @@ const READ: &[&str] = &[
 /// Keys known and left out: presentation, the shop's suggestions, and rules bota models
 /// elsewhere or not yet (targets, sharing, dispels, Turbo's stock).
 const LEFT_OUT: &[&str] = &[
+    // Audio and UI presentation metadata on neutral and ordinary items.
+    "AbilitySound",
     // The kind of a passive's damage: Skull Basher's bash damage rides with the attack, physical.
     "AbilityUnitDamageType",
     "AbilityUnitTargetFlags",
     "AbilityUnitTargetTeam",
     "AbilityUnitTargetType",
+    "AutoPickup",
+    "DisplayOverheadAlertOnReceived",
     "Effect",
     "FightRecapLevel",
+    "HasSubAbility",
     "IsTempestDoubleClonable",
     "ItemAllowCombineFromGround",
     // Alt-click notification metadata; it changes no simulation rule.
     "ItemAlertable",
+    "ItemCastOnPickup",
     "ItemContributesToNetWorthWhenDropped",
     "ItemDeclarations",
     "ItemDisassembleRule",
     "ItemDisplayCharges",
     "ItemHideCharges",
     "ItemInitialStockTimeTurbo",
-    // That a neutral camp's drop holds it: neutral item drops are not simulated yet.
+    // Neutral item pool/tier membership comes from neutral_items.txt.
     "ItemIsNeutralActiveDrop",
+    "ItemIsNeutralPassiveDrop",
     "ItemPermanent",
     "ItemQuality",
     "ItemRecipe",
@@ -145,11 +153,13 @@ const LEFT_OUT: &[&str] = &[
     "ItemShareability",
     "ItemShopTags",
     "ItemSupport",
+    "MaxLevel",
     "Model",
     "ModelAlternate",
     "ShouldNotSuggestMainGame",
     "ShowGiveIndicatorOnTargetCast",
     "SpeciallyBannedFromNeutralSlot",
+    "SubAbilityNames",
     "SuggestEarlygame",
     "SuggestLategame",
     "SuggestPregame",
@@ -162,11 +172,12 @@ const LEFT_OUT: &[&str] = &[
 const AOE_FLAG: &str = "affected_by_aoe_increase";
 /// The flag of a value's block that says the attack's Item Potency scales it.
 const POTENCY_FLAG: &str = "apply_effectiveness";
-/// The flag of a value's block that says a neutral item's enchantment (Dormant Curio) raises it:
-/// neutral items and their enchantments are not simulated yet.
+/// The flag of a value's block that says a neutral item's enchantment (Dormant Curio) raises it.
 const CURIO_FLAG: &str = "apply_curio_bonus";
+/// The flag of a value's block that marks a runtime-computed tooltip field.
+const DYNAMIC_VALUE_FLAG: &str = "dynamic_value";
 /// Keys of a value's own block beside its `value`: how other things scale it.
-const VALUE_MODIFIERS: [&str; 3] = [AOE_FLAG, POTENCY_FLAG, CURIO_FLAG];
+const VALUE_MODIFIERS: [&str; 4] = [AOE_FLAG, POTENCY_FLAG, CURIO_FLAG, DYNAMIC_VALUE_FLAG];
 
 /// The keys of the values whose block sets `flag` to 1, in their order.
 fn marked(block: &Kv, flag: &str) -> Result<Vec<String>, String> {
