@@ -66,10 +66,46 @@ impl HeroUpgrade {
 }
 
 pub fn ability_range(id: AbilityId, upgrades: HeroUpgrades) -> i32 {
+    ability_range_for(id, upgrades, false)
+}
+
+/// Effective cast range of an ability given upgrades and whether the target is an ally.
+pub fn ability_range_for(id: AbilityId, upgrades: HeroUpgrades, allied_target: bool) -> i32 {
+    if id == AbilityId::DISMEMBER && upgrades.shard && allied_target {
+        return crate::rules::DISMEMBER_SHARD_ALLY_RANGE;
+    }
     let base = crate::ability_def(id).map_or(0, |def| def.range);
     if id == AbilityId::MEAT_HOOK && upgrades.shard {
         base + crate::rules::HOOK_SHARD_RANGE
     } else {
         base
     }
+}
+
+/// Target facts checked by [`shard_ally_dismember`].
+#[derive(Clone, Copy, Debug)]
+pub struct AllySwallowTarget {
+    pub allied: bool,
+    pub self_target: bool,
+    pub kind: bota_proto::UnitKind,
+    pub alive: bool,
+    pub illusion: bool,
+    pub invulnerable: bool,
+}
+
+/// Single source of truth for whether a unit-targeted cast is a valid Aghanim's Shard
+/// allied-hero Dismember swallow.
+pub const fn shard_ally_dismember(
+    ability: AbilityId,
+    has_shard: bool,
+    target: AllySwallowTarget,
+) -> bool {
+    ability.0 == AbilityId::DISMEMBER.0
+        && has_shard
+        && target.allied
+        && !target.self_target
+        && matches!(target.kind, bota_proto::UnitKind::Hero)
+        && target.alive
+        && !target.illusion
+        && !target.invulnerable
 }

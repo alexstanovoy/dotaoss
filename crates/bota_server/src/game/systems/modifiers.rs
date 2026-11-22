@@ -39,6 +39,7 @@ fn shortened_by_resistance(kind: ModifierKind) -> bool {
         ModifierKind::Laid { item, .. } => item_def(item)
             .and_then(|def| def.on_attack)
             .is_some_and(|laid| laid.slow_pct > 0 || laid.ranged_slow_pct > 0),
+        ModifierKind::Shadowraze { slow_pct, .. } => slow_pct > 0,
         _ => matches!(
             kind,
             ModifierKind::Stunned
@@ -79,9 +80,14 @@ pub fn resisted_by(stats: Option<&Stats>, kind: ModifierKind, ticks: u32) -> u32
 }
 
 /// What a rot of a level burns each [`rules::ROT_TICK_TICKS`].
-fn rot_beat(level: u8) -> i32 {
-    rules::ROT_DAMAGE_PER_SECOND[usize::from(level)] * rules::ROT_TICK_TICKS as i32
-        / rules::TICKS_PER_SECOND as i32
+fn rot_beat(level: u8, scepter: bool) -> i32 {
+    let dps = rules::ROT_DAMAGE_PER_SECOND[usize::from(level)]
+        + if scepter {
+            rules::ROT_SCEPTER_DAMAGE_BONUS
+        } else {
+            0
+        };
+    dps * rules::ROT_TICK_TICKS as i32 / rules::TICKS_PER_SECOND as i32
 }
 
 impl World {
@@ -434,6 +440,44 @@ impl World {
                             );
                         }
                     }
+                    ModifierKind::Swallowed { .. } => {
+                        let carrier = modifier.source.filter(|&pudge| self.alive(pudge));
+                        let Some(pudge) = carrier else {
+                            self.eject_swallowed(entity);
+                            continue;
+                        };
+                        if let Some(on_it) = self.modifiers.get_mut(entity) {
+                            for held in on_it.0.iter_mut() {
+                                if let ModifierKind::Swallowed { lock_ticks } = &mut held.kind {
+                                    *lock_ticks = lock_ticks.saturating_sub(1);
+                                }
+                            }
+                        }
+                        if let Some(pudge_pos) = self.pos(pudge)
+                            && let Some(transform) = self.transform.get_mut(entity)
+                        {
+                            transform.pos = pudge_pos;
+                        }
+                        if self.alive(entity)
+                            && let Some(max_hp) = self.stats.get(entity).map(|s| s.max_hp)
+                        {
+                            // `DISMEMBER_SHARD_REGEN_PCT`% of max HP per second.
+                            let per_tick = bota_proto::Fixed {
+                                raw: (i64::from(max_hp.raw)
+                                    * i64::from(rules::DISMEMBER_SHARD_REGEN_PCT)
+                                    / (100 * i64::from(rules::TICKS_PER_SECOND)))
+                                    as i32,
+                            };
+                            super::restoration::heal(
+                                entity,
+                                per_tick,
+                                None,
+                                &self.stats,
+                                &mut self.health,
+                                &mut self.modifiers,
+                            );
+                        }
+                    }
                     ModifierKind::Laid { item, since, .. } => {
                         self.laid_beat(entity, modifier, item, since)
                     }
@@ -474,7 +518,7 @@ impl World {
     /// walks out of it, or is left by its switching off, stays slowed that
     /// long, unburned. A rot whose owner is dead goes out.
     pub(crate) fn rot(&mut self, owner: Entity, level: u8, since: u32) {
-        if !self.alive(owner) {
+        if !self.alive(owner) || self.is_swallowed(owner) {
             self.rot_goes_out(owner);
             return;
         }
@@ -494,18 +538,24 @@ impl World {
             .talented(owner, rules::ROT_SLOW_VALUE, usize::from(level))
             .int();
         let slow_pct = u8::try_from(slow.clamp(0, 100)).expect("a percent");
+        let scepter = self.has_scepter(owner);
+        let beat = rot_beat(level, scepter);
+        let regen_cut_pct = if scepter {
+            rules::ROT_SCEPTER_REGEN_REDUCTION_PCT
+        } else {
+            0
+        };
         if (self.tick - since).is_multiple_of(rules::ROT_TICK_TICKS) && self.above_last_point(owner)
         {
-            self.push_sparing(
-                None,
-                owner,
-                rot_beat(level),
-                DamageKind::Magical,
-                with,
-                false,
-            );
+            self.push_sparing(None, owner, beat, DamageKind::Magical, with, false);
         }
-        let reach = self.widened_of(owner, rules::ROT_RADIUS);
+        let base_radius = rules::ROT_RADIUS
+            + if scepter {
+                rules::ROT_SCEPTER_RADIUS_BONUS
+            } else {
+                0
+            };
+        let reach = self.widened_of(owner, base_radius);
         for other in self.entities.iter().collect::<Vec<_>>() {
             if other == owner || !self.alive(other) || self.hull.get(other).is_none() {
                 continue;
@@ -537,18 +587,13 @@ impl World {
                 let rotting = ModifierKind::Rotting {
                     level,
                     slow_pct,
+                    regen_cut_pct,
                     since: laid,
                 };
                 let lingers = Some(rules::ROT_LINGER_TICKS);
                 self.put_modifier(other, Modifier::new(rotting, Some(owner), with, lingers));
                 if (self.tick - laid).is_multiple_of(rules::ROT_TICK_TICKS) {
-                    self.push_hit(
-                        Some(owner),
-                        other,
-                        rot_beat(level),
-                        DamageKind::Magical,
-                        with,
-                    );
+                    self.push_hit(Some(owner), other, beat, DamageKind::Magical, with);
                 }
             }
         }

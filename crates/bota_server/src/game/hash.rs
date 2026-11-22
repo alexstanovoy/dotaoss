@@ -205,9 +205,13 @@ impl StateHash for ModifierKind {
                 fnv.u8(kind as u8);
                 fnv.some(lethal);
             }
-            ModifierKind::Shadowraze { stacks } => {
+            ModifierKind::Shadowraze { stacks, slow_pct } => {
                 fnv.u8(11);
                 fnv.u8(stacks);
+                if slow_pct != 0 {
+                    fnv.u8(0xB9);
+                    fnv.u8(slow_pct);
+                }
             }
             ModifierKind::Rot { level, since } => {
                 fnv.u8(14);
@@ -217,12 +221,21 @@ impl StateHash for ModifierKind {
             ModifierKind::Rotting {
                 level,
                 slow_pct,
+                regen_cut_pct,
                 since,
             } => {
                 fnv.u8(32);
                 fnv.u8(level);
                 fnv.u8(slow_pct);
                 fnv.u32(since);
+                if regen_cut_pct != 0 {
+                    fnv.u8(0xBA);
+                    fnv.u8(regen_cut_pct);
+                }
+            }
+            ModifierKind::Swallowed { lock_ticks } => {
+                fnv.u8(68);
+                fnv.u32(u32::from(lock_ticks));
             }
             ModifierKind::Feared => fnv.u8(15),
             ModifierKind::BloodGrenade { since } => {

@@ -139,3 +139,60 @@ fn a_chasm_stone_moves_no_raze() {
     let events = cast_through(&mut world, 0, rules::RAZE_CAST_POINT_MS);
     assert!(burns_on(&events, mark).is_empty());
 }
+
+/// Shiva's Guard grants +60 Area of Effect (`bonus_aoe`), does not stack with Chasm Stone or a
+/// second Shiva's Guard, widens Arctic Blast (`840 + 60 = 900`), Freezing Aura (`1200 + 60 = 1260`),
+/// and hero abilities such as Shadowraze (`250 + 60 = 310`).
+#[test]
+fn shivas_guard_adds_sixty_aoe_does_not_stack_and_widens_blast_aura_and_raze() {
+    let shiva = bota_core::item_by_key("item_shivas_guard").expect("catalogued");
+    let def = item_def(shiva).expect("shiva def");
+    assert_eq!(def.carried.aoe_bonus, 60);
+
+    for carried in [
+        vec![shiva],
+        vec![shiva, ItemId::CHASM_STONE],
+        vec![shiva, shiva],
+    ] {
+        let (world, hero) = out_of_fountain_after_buying(&carried);
+        assert_eq!(
+            world.stats.get(hero).expect("derived").aoe_bonus,
+            60,
+            "carried={carried:?}"
+        );
+    }
+
+    // Widens Shadowraze beyond Chasm Stone's +40 (at +50 past base edge).
+    let apart = rules::RAZE_DISTANCE[0] + rules::RAZE_RADIUS + 50;
+    for carries in [false, true] {
+        let (mut world, fiend, mark) = fiend_and_a_mark(apart);
+        if carries {
+            hand_item(&mut world, fiend, shiva, 0);
+            world.step();
+        }
+        let events = cast_through(&mut world, 0, rules::RAZE_CAST_POINT_MS);
+        assert_eq!(!burns_on(&events, mark).is_empty(), carries);
+    }
+
+    // Widens Shiva's own Arctic Blast (840 + 60 = 900) and Freezing Aura (1200 + 60 = 1260).
+    let (mut world, hero) = out_of_fountain_after_buying(&[shiva]);
+    let at = world.transform.get(hero).expect("standing").pos;
+    let blast_target = a_creep_at(&mut world, Team::Dire, at + Vec2::from_ints(880, 0));
+    let aura_target = a_creep_at(&mut world, Team::Dire, at + Vec2::from_ints(1240, 0));
+    world.set_order(hero, crate::game::UnitOrder::Stand);
+    world.set_order(blast_target, crate::game::UnitOrder::Stand);
+    world.set_order(aura_target, crate::game::UnitOrder::Stand);
+    run(&mut world, 2);
+    assert!(
+        world.modifiers.get(aura_target).is_some_and(|m| m
+            .active()
+            .any(|h| h.kind.effect_id() == bota_proto::EffectId(117))),
+        "Freezing Aura should reach 1240 (1200 + 60)"
+    );
+    assert!(world.use_item(hero, 0, Target::None, &mut Vec::new()));
+    let mut hit_blast = false;
+    for _ in 0..3 * rules::TICKS_PER_SECOND {
+        hit_blast |= !burns_on(&world.step(), blast_target).is_empty();
+    }
+    assert!(hit_blast, "Arctic Blast should reach 880 (840 + 60)");
+}

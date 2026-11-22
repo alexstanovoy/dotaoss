@@ -235,7 +235,34 @@ impl App {
     /// a point takes in an area yet: an ability's area joins its data when one does.
     pub fn area_of(&self, slot: Slot) -> i32 {
         match slot {
-            Slot::Ability(_) => 0,
+            Slot::Ability(at) => {
+                let unit = self.slot_unit();
+                let id = unit
+                    .and_then(|u| u.abilities.get(usize::from(at)))
+                    .map(|held| held.id);
+                let bonus = unit.map_or(0, |u| self.carried_of(u).aoe_bonus);
+                let scepter = self.scepter_active_for_slot_unit();
+                let base = match id {
+                    Some(
+                        bota_proto::AbilityId::RAZE_NEAR
+                        | bota_proto::AbilityId::RAZE_MID
+                        | bota_proto::AbilityId::RAZE_FAR,
+                    ) => bota_core::rules::RAZE_RADIUS,
+                    Some(bota_proto::AbilityId::ROT) => {
+                        bota_core::rules::ROT_RADIUS
+                            + if scepter {
+                                bota_core::rules::ROT_SCEPTER_RADIUS_BONUS
+                            } else {
+                                0
+                            }
+                    }
+                    Some(bota_proto::AbilityId::PRESENCE) => bota_core::rules::PRESENCE_RADIUS,
+                    Some(bota_proto::AbilityId::REQUIEM) => bota_core::rules::REQUIEM_LINE_DISTANCE,
+                    Some(bota_proto::AbilityId::FLESH_HEAP) => bota_core::rules::FLESH_HEAP_RANGE,
+                    _ => return 0,
+                };
+                bota_core::widened(base, bonus)
+            }
             Slot::Item(at) => self
                 .item_in(at)
                 .and_then(|item| {
@@ -257,6 +284,24 @@ impl App {
                 .unwrap_or(0),
         }
     }
+
+    fn scepter_active_for_slot_unit(&self) -> bool {
+        let Some(unit) = self.slot_unit() else {
+            return false;
+        };
+        if let Some(view) = self.view()
+            && let Some(owner) = unit.owner
+            && let Some(seat) = view.players.iter().find(|p| p.slot == owner)
+            && let Some(active) = seat.scepter_active
+        {
+            return active;
+        }
+        unit.items
+            .iter()
+            .take(bota_core::rules::INVENTORY_SLOTS)
+            .flatten()
+            .any(|item| item.id == bota_core::SCEPTER_ITEM && item.mute_left == 0)
+    }
 }
 
 /// Which order pressing a slot means.
@@ -264,8 +309,20 @@ impl App {
 /// With `ctrl` held an ability slot spends a skill point instead of casting.
 /// A slot that is aimed is taken up rather than sent, and reaching for one
 /// already taken up aims it at whoever holds it, so a salve is drunk with two
-/// presses of its own key and no click at all.
+/// presses of its own key and no click at all. Enemy-only abilities (such as
+/// Dismember) never self-target on double-tap.
 pub fn press(app: &App, slot: Slot, ctrl: bool) -> Press {
+    if !ctrl
+        && app.aiming == Some(slot)
+        && let Slot::Ability(at) = slot
+        && app
+            .slot_unit()
+            .and_then(|u| u.abilities.get(usize::from(at)))
+            .and_then(|held| bota_core::ability_def(held.id))
+            .is_some_and(|def| def.at_an_enemy)
+    {
+        return Press::Nothing;
+    }
     decide(slot, ctrl, filled(app, slot), app.aiming, app.commanded())
 }
 

@@ -222,6 +222,9 @@ impl World {
         }
         self.seats[index].respawn_left = 0;
         self.seats[index].reincarnating_at = None;
+        if self.seats[index].created {
+            self.set_order(hero, crate::game::UnitOrder::Stand);
+        }
         self.settle();
         self.fill_pools(hero);
     }
@@ -232,6 +235,7 @@ impl World {
     /// pools are empty. Its book, its bag, its level and what it gathered stay
     /// on it; the modifiers Dota removes on death go.
     fn leave_the_map(&mut self, unit: Entity) {
+        self.eject_allies_of(unit);
         let mut changes = super::restoration::Changes::of(self.modifiers.get(unit));
         if let Some(on_it) = self.modifiers.get_mut(unit) {
             on_it.0.retain(|held| {

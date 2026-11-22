@@ -114,7 +114,7 @@ impl World {
     /// walks at it. Only with nothing to fight does it walk where it was
     /// told.
     fn walk_goal(&self, entity: Entity) -> Goal {
-        if self.held(entity) {
+        if self.held(entity) || self.is_swallowed(entity) {
             return Goal::Stand;
         }
         if self.feared(entity) {

@@ -10,7 +10,10 @@ fn mechanics_hash_distinguishes_a_pending_raze_from_a_plain_hit_and_other_stack_
     for (effect, case) in [
         (HitEffect::None, "an ordinary magical hit"),
         (
-            HitEffect::Shadowraze { stack_damage: 50 },
+            HitEffect::Shadowraze {
+                stack_damage: 50,
+                slow_pct: 0,
+            },
             "another stack bonus",
         ),
     ] {
@@ -30,7 +33,10 @@ fn mechanics_hash_distinguishes_stack_sources_but_public_effects_do_not() {
     let before = world.hash();
     let public = effects(&world, target);
     let held = &mut world.modifiers.get_mut(target).unwrap().0[0];
-    held.kind = ModifierKind::Shadowraze { stacks: 1 };
+    held.kind = ModifierKind::Shadowraze {
+        stacks: 1,
+        slow_pct: 0,
+    };
     held.source = Some(other);
     assert_ne!(world.hash(), before);
     assert_eq!(effects(&world, target), public);
@@ -46,7 +52,10 @@ fn mechanics_hash_includes_caster_generation_stack_count_and_ticks() {
     let mut before = world.hash();
     for (from, stacks, ticks) in [(returned, 1, 180), (returned, 2, 180), (returned, 2, 179)] {
         let held = &mut world.modifiers.get_mut(target).unwrap().0[0];
-        held.kind = ModifierKind::Shadowraze { stacks };
+        held.kind = ModifierKind::Shadowraze {
+            stacks,
+            slow_pct: 0,
+        };
         held.source = Some(from);
         held.ticks_left = Some(ticks);
         let after = world.hash();

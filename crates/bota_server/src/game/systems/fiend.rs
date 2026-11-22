@@ -8,7 +8,7 @@ use bota_core::{
 };
 use bota_proto::{AbilityId, Angle, DamageKind, Fixed, Inflictor};
 
-use crate::game::{Fear, Hit, HitEffect, RequiemLine, World};
+use crate::game::{Fear, Hit, HitEffect, RequiemLine, RequiemPhase, World};
 
 use crate::engine::Entity;
 
@@ -21,14 +21,23 @@ impl World {
     /// Every soul the caster holds as it goes off adds
     /// [`rules::RAZE_DAMAGE_PER_SOUL`].
     pub fn cast_raze(&mut self, caster: Entity, level: usize, reach: usize) -> bool {
+        self.cast_raze_hits(caster, level, reach).is_some()
+    }
+
+    /// Casts Shadowraze and returns the Aghanim's Shard cooldown reduction in ticks
+    /// (`0` without Shard or when no enemy heroes are struck), or `None` if refused.
+    pub(crate) fn cast_raze_hits(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        reach: usize,
+    ) -> Option<u32> {
         assert!(level < rules::RAZE_DAMAGE.len());
         assert!(reach < rules::RAZE_DISTANCE.len());
         if !self.alive(caster) {
-            return false;
+            return None;
         }
-        let Some(from) = self.transform.get(caster).copied() else {
-            return false;
-        };
+        let from = self.transform.get(caster).copied()?;
         let at = raze_landing(from.pos, from.facing, reach);
         let radius = self.widened_of(caster, rules::RAZE_RADIUS);
         let struck: Vec<Entity> = self
@@ -43,9 +52,15 @@ impl World {
         let damage_amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let stack_damage =
             raze_stack_damage(level, self.has_talent(caster, Talent::RazeStackDamage));
+        let shard = self.has_shard(caster);
+        let slow_pct = if shard { rules::RAZE_SHARD_SLOW_PCT } else { 0 };
         let swings = self.has_talent(caster, Talent::RazeAttackDamage);
         let which = SHADOW_FIEND_RAZES[reach];
+        let mut heroes_hit: u32 = 0;
         for mark in struck {
+            if self.is_real_hero(mark) {
+                heroes_hit = heroes_hit.saturating_add(1);
+            }
             self.hits.push_back(Hit {
                 proc: None,
                 blockable_source_team: None,
@@ -60,7 +75,10 @@ impl World {
                 striker: None,
                 pierces: false,
                 uphill: false,
-                effect: HitEffect::Shadowraze { stack_damage },
+                effect: HitEffect::Shadowraze {
+                    stack_damage,
+                    slow_pct,
+                },
                 laid: crate::game::Laid::NONE,
                 removal: false,
                 spares: false,
@@ -72,7 +90,12 @@ impl World {
             }
         }
         self.spawn_mark(which, caster, at, rules::MARK_TICKS);
-        true
+        let reduction = if shard {
+            heroes_hit.saturating_mul(rules::RAZE_SHARD_COOLDOWN_REDUCTION_TICKS)
+        } else {
+            0
+        };
+        Some(reduction)
     }
 
     /// The attack damage a raze with the level-25 talent deals besides its
@@ -158,10 +181,19 @@ impl World {
         // How far the lines fly and how wide they catch both take the caster's AoE bonus.
         let aoe_bonus = self.aoe_bonus_of(caster);
         let distance = self.widened_of(caster, rules::REQUIEM_LINE_DISTANCE);
-        let speed = if self.has_scepter(caster) {
+        let scepter = self.has_scepter(caster);
+        let speed = if scepter {
             rules::REQUIEM_SCEPTER_LINE_SPEED
         } else {
             rules::REQUIEM_LINE_SPEED
+        };
+        // Scepter lines return only on an active cast (not on death release).
+        let returns = frightens && scepter;
+        // Keep `origin` at `Vec2::ZERO` when `returns == false` so non-Scepter lines hash 0 extra bytes.
+        let origin = if returns {
+            from.pos
+        } else {
+            bota_proto::Vec2::ZERO
         };
         for nth in 0..lines {
             let facing = Angle {
@@ -173,6 +205,7 @@ impl World {
                 line,
                 RequiemLine {
                     owner: caster,
+                    origin,
                     aim,
                     speed: Fixed::from_int(speed),
                     travelled: Fixed::ZERO,
@@ -184,6 +217,9 @@ impl World {
                     frightens,
                     fear,
                     struck: Vec::new(),
+                    phase: RequiemPhase::Outward { returns },
+                    healed: 0,
+                    return_ticks: 0,
                 },
             );
         }
@@ -193,10 +229,14 @@ impl World {
     /// Flies every line of a requiem one tick on.
     ///
     /// A line burns everything hostile an area spell strikes within its width of
-    /// where it now flies, once each, frightening it as
-    /// [`HitEffect::Requiem`] says when the line frightens. It widens as it
-    /// goes, and is gone once it has flown its distance.
+    /// where it now flies, once each per leg, frightening it as
+    /// [`HitEffect::Requiem`] says when the line frightens. With Aghanim's
+    /// Scepter, an active cast's lines spawn a fresh returning line on reaching
+    /// max distance, homing back to their caster, narrowing as they return, and
+    /// healing their caster on arrival for accumulated non-illusion damage dealt.
     pub fn tick_requiem_lines(&mut self) {
+        // Safe map-wide travel ceiling (~26,000 units diagonal) so cross-map TP returns still arrive.
+        const MAX_RETURN_UNITS: i64 = 26_000;
         let entities = self.take_entity_snapshot();
         for entity in entities.iter().copied() {
             let Some(mut line) = self.requiem_line.get(entity).cloned() else {
@@ -206,13 +246,32 @@ impl World {
                 self.put_out(entity);
                 continue;
             };
+            if matches!(line.phase, RequiemPhase::Returning { .. })
+                && self.alive(line.owner)
+                && let Some(owner_pos) = self.pos(line.owner)
+            {
+                line.aim = owner_pos;
+            }
             let step = per_tick(line.speed);
             let next = move_towards(at, line.aim, step);
-            line.travelled = (line.travelled + step).min(line.distance);
+            let width = match line.phase {
+                RequiemPhase::Outward { .. } => {
+                    line.travelled = (line.travelled + step).min(line.distance);
+                    requiem_width(line.travelled, line.distance, line.aoe_bonus)
+                }
+                RequiemPhase::Returning { .. } => {
+                    line.return_ticks = line.return_ticks.saturating_add(1);
+                    line.travelled = (line.travelled + step).min(line.distance);
+                    let remaining = (line.distance - line.travelled).max(Fixed::ZERO);
+                    requiem_width(remaining, line.distance, line.aoe_bonus)
+                }
+            };
             if let Some(transform) = self.transform.get_mut(entity) {
+                if next != at {
+                    transform.facing = bota_core::facing_towards(at, next);
+                }
                 transform.pos = next;
             }
-            let width = requiem_width(line.travelled, line.distance, line.aoe_bonus);
             let crossed: Vec<Entity> = self
                 .entities
                 .iter()
@@ -226,14 +285,70 @@ impl World {
                         })
                 })
                 .collect();
+            let max_ticks = (MAX_RETURN_UNITS * i64::from(rules::TICKS_PER_SECOND)
+                / i64::from(line.speed.to_int().max(1)))
+            .max(1) as u32;
+            let arriving = next == line.aim;
+            let timed_out = line.return_ticks >= max_ticks;
             for other in crossed {
-                self.cross(&line, other);
+                self.cross(entity, &line, other, arriving, timed_out);
                 line.struck.push(other);
             }
-            if next == line.aim || line.travelled >= line.distance {
-                self.put_out(entity);
-            } else {
-                self.requiem_line.insert(entity, line);
+            match line.phase {
+                RequiemPhase::Outward { returns } => {
+                    if arriving || line.travelled >= line.distance {
+                        let side = self.team.get(entity).copied();
+                        self.put_out(entity);
+                        if returns && let Some(side) = side {
+                            let target = self
+                                .pos(line.owner)
+                                .filter(|_| self.alive(line.owner))
+                                .unwrap_or(line.origin);
+                            let facing = if target != next {
+                                bota_core::facing_towards(next, target)
+                            } else {
+                                Angle { brads: 0 }
+                            };
+                            // Spawn a fresh entity so clients render a distinct returning wave.
+                            let back = self.spawn_placed(next, facing, side);
+                            self.requiem_line.insert(
+                                back,
+                                RequiemLine {
+                                    phase: RequiemPhase::Returning {
+                                        heal_pct: rules::REQUIEM_SCEPTER_HEAL_PCT,
+                                    },
+                                    struck: Vec::new(),
+                                    damage: line.damage * rules::REQUIEM_SCEPTER_RETURN_DAMAGE_PCT
+                                        / 100,
+                                    travelled: Fixed::ZERO,
+                                    aim: target,
+                                    healed: 0,
+                                    return_ticks: 0,
+                                    ..line
+                                },
+                            );
+                        }
+                    } else {
+                        self.requiem_line.insert(entity, line);
+                    }
+                }
+                RequiemPhase::Returning { .. } => {
+                    if arriving || timed_out {
+                        if arriving && line.healed > 0 && self.alive(line.owner) {
+                            super::restoration::heal(
+                                line.owner,
+                                Fixed::from_int(line.healed),
+                                None,
+                                &self.stats,
+                                &mut self.health,
+                                &mut self.modifiers,
+                            );
+                        }
+                        self.put_out(entity);
+                    } else {
+                        self.requiem_line.insert(entity, line);
+                    }
+                }
             }
         }
         self.recycle_entity_snapshot(entities);
@@ -241,7 +356,20 @@ impl World {
 
     /// What a line of a requiem does to one it crosses: a burn that, from a
     /// line that frightens, frightens what it does not kill.
-    fn cross(&mut self, line: &RequiemLine, other: Entity) {
+    fn cross(
+        &mut self,
+        line_entity: Entity,
+        line: &RequiemLine,
+        other: Entity,
+        arriving: bool,
+        timed_out: bool,
+    ) {
+        let (heal_pct, returning_line) = match line.phase {
+            RequiemPhase::Outward { .. } => (0, None),
+            RequiemPhase::Returning { .. } if timed_out && !arriving => (0, None),
+            RequiemPhase::Returning { heal_pct } if arriving => (heal_pct, None),
+            RequiemPhase::Returning { heal_pct } => (heal_pct, Some(line_entity)),
+        };
         self.hits.push_back(Hit {
             proc: None,
             blockable_source_team: None,
@@ -260,6 +388,8 @@ impl World {
                 HitEffect::Requiem {
                     level: line.level,
                     fear: line.fear,
+                    heal_pct,
+                    line: returning_line,
                 }
             } else {
                 HitEffect::None

@@ -164,9 +164,10 @@ impl App {
                 target,
                 amount,
                 kind,
+                inflictor,
                 critical,
                 ..
-            } => self.on_damage(source, target, amount, kind, critical),
+            } => self.on_damage(source, target, amount, kind, inflictor, critical),
             EventKind::Missed { source, target } => {
                 if self.involves_hero(source, target) {
                     self.float(target, 0, FloaterKind::Miss);
@@ -304,6 +305,7 @@ impl App {
         target: EntityId,
         amount: i32,
         kind: DamageKind,
+        inflictor: Option<bota_proto::Inflictor>,
         critical: bool,
     ) {
         if !self.involves_hero(source, target) {
@@ -322,7 +324,10 @@ impl App {
             self.float_damage(target, amount, look);
         }
         let ears = self.ears();
-        if source.is_some() && source == ears && kind == DamageKind::Physical {
+        // Only basic attacks (no ability/item inflictor) sound the attack impact cue:
+        // physical spell damage (such as Shadow Fiend's level-25 Shadowraze talent) must not.
+        if source.is_some() && source == ears && kind == DamageKind::Physical && inflictor.is_none()
+        {
             let hero = source.and_then(|id| self.freshest(id)).and_then(|u| u.hero);
             self.cue_blow(hero, CueKind::Hit, 0.55, None, Some(target));
         }

@@ -145,15 +145,25 @@ pub enum ModifierKind {
         /// Milliseconds of its channel, which the bites share.
         channel_ms: u16,
     },
+    /// An allied hero swallowed by Pudge's Aghanim's Shard Dismember: hidden,
+    /// invulnerable, carried with Pudge, healed over time, and able to exit via
+    /// an order once `lock_ticks` counts down to zero.
+    Swallowed {
+        /// Ticks remaining before the swallowed ally may exit by issuing an order.
+        lock_ticks: u16,
+    },
     /// Takes `amount` off every blow that reaches it.
     MeatShield {
         /// Damage taken off each blow.
         amount: i32,
     },
-    /// Additional damage from subsequent Shadowrazes by whoever put it on.
+    /// Additional damage (and with Shard, stacking slow) from subsequent Shadowrazes
+    /// by whoever put it on.
     Shadowraze {
         /// Successful hits held, in `1..=rules::RAZE_MAX_STACKS`.
         stacks: u8,
+        /// Movement speed slow percent per stack (`0` without Aghanim's Shard).
+        slow_pct: u8,
     },
     /// The rot, switched on, as Dota's `modifier_pudge_rot` on its owner: it
     /// burns him, never to death, and lays [`ModifierKind::Rotting`] on the
@@ -173,6 +183,8 @@ pub enum ModifierKind {
         level: u8,
         /// Percent of speed it takes.
         slow_pct: u8,
+        /// Health restoration reduction percent (`0` without Aghanim's Scepter).
+        regen_cut_pct: u8,
         /// The tick it was laid on at: the rot burns it then and every
         /// [`rules::ROT_TICK_TICKS`] after while it stands in it.
         since: u32,
@@ -447,6 +459,7 @@ impl ModifierKind {
                 None => panic!("a spell without a modifier left one"),
             },
             ModifierKind::Dismembered { .. } => EffectId::DISMEMBERED,
+            ModifierKind::Swallowed { .. } => EffectId::PUDGE_SWALLOW_HIDE,
             ModifierKind::MeatShield { .. } => EffectId::MEAT_SHIELD,
             ModifierKind::RuneHaste => EffectId::RUNE_HASTE,
             ModifierKind::RuneAmplifyDamage => EffectId::RUNE_AMPLIFY_DAMAGE,
@@ -522,6 +535,7 @@ impl ModifierKind {
             ModifierKind::DelayedSpell { .. }
             | ModifierKind::Stunned
             | ModifierKind::HookFollowthrough => kind == Control::Stun,
+            ModifierKind::Swallowed { lock_ticks } => lock_ticks > 0 && kind == Control::Stun,
             ModifierKind::Rooted => kind == Control::Root,
             ModifierKind::Disarmed => kind == Control::Disarm,
             _ => false,
@@ -536,8 +550,10 @@ impl ModifierKind {
                 control: Control::Stun,
                 ..
             } => StatusFlags::STUNNED,
+            ModifierKind::Swallowed { lock_ticks } if lock_ticks > 0 => StatusFlags::STUNNED,
             ModifierKind::Shielded | ModifierKind::SpellImmunity => StatusFlags::MAGIC_IMMUNE,
             ModifierKind::Slowed { .. } => StatusFlags::SLOWED,
+            ModifierKind::Shadowraze { slow_pct, .. } if slow_pct > 0 => StatusFlags::SLOWED,
             ModifierKind::Burning { .. }
             | ModifierKind::Dismembered { .. }
             | ModifierKind::Rot { .. } => StatusFlags::DOT,
@@ -586,7 +602,7 @@ impl ModifierKind {
                 Some(if amount > 0 { amount as u32 } else { 0 })
             }
             ModifierKind::Journey { stops, .. } => Some(stops as u32),
-            ModifierKind::Shadowraze { stacks } => Some(stacks as u32),
+            ModifierKind::Shadowraze { stacks, .. } => Some(stacks as u32),
             ModifierKind::MeatShield { amount } => Some(amount as u32),
             ModifierKind::FleshHeap { count }
             | ModifierKind::FountainDamage { stacks: count }

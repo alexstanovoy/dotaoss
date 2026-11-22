@@ -227,12 +227,19 @@ pub enum HitEffect {
     /// off.
     ///
     /// [`rules::RAZE_STACK_DAMAGE`]: bota_core::rules::RAZE_STACK_DAMAGE
-    Shadowraze { stack_damage: i32 },
+    Shadowraze { stack_damage: i32, slow_pct: u8 },
     /// Frightens, slows and tears the magic resistance (by `fear.tear_pct`, none since 7.42) of
     /// a target that takes damage and survives: `fear.first` ticks for the requiem's first
     /// line, `fear.line` more for each further one, up to `fear.most`. `level` is the
-    /// requiem's, from zero.
-    Requiem { level: u8, fear: Fear },
+    /// requiem's, from zero. Returning Scepter lines also heal their caster by `heal_pct`%
+    /// of actual damage dealt.
+    Requiem {
+        level: u8,
+        fear: Fear,
+        heal_pct: i32,
+        /// Returning RequiemLine entity that accumulates heal for arrival at SF.
+        line: Option<Entity>,
+    },
     /// Stuns a target that survives for `ticks`, whether or not the blow
     /// took any health: a neutral's bolt that does no damage still holds.
     Stun { ticks: u32 },
@@ -303,14 +310,31 @@ impl StateHash for HitEffect {
     fn state_hash(&self, fnv: &mut Fnv) {
         match self {
             HitEffect::None => fnv.u8(0),
-            HitEffect::Shadowraze { stack_damage } => {
+            HitEffect::Shadowraze {
+                stack_damage,
+                slow_pct,
+            } => {
                 fnv.u8(1);
                 stack_damage.state_hash(fnv);
+                if *slow_pct != 0 {
+                    fnv.u8(0xB7);
+                    slow_pct.state_hash(fnv);
+                }
             }
-            HitEffect::Requiem { level, fear } => {
+            HitEffect::Requiem {
+                level,
+                fear,
+                heal_pct,
+                line,
+            } => {
                 fnv.u8(2);
                 level.state_hash(fnv);
                 fear.state_hash(fnv);
+                if *heal_pct != 0 || line.is_some() {
+                    fnv.u8(0xB8);
+                    heal_pct.state_hash(fnv);
+                    line.state_hash(fnv);
+                }
             }
             HitEffect::Stun { ticks } => {
                 fnv.u8(3);
@@ -368,6 +392,8 @@ impl crate::engine::Specimen for HitEffect {
         HitEffect::Requiem {
             level: crate::engine::Specimen::high(),
             fear: crate::engine::Specimen::high(),
+            heal_pct: crate::engine::Specimen::high(),
+            line: crate::engine::Specimen::high(),
         }
     }
 }

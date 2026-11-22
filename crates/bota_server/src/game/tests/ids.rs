@@ -79,11 +79,15 @@ fn every_modifier() -> Vec<ModifierKind> {
             kind: DamageKind::Pure,
             lethal: false,
         },
-        ModifierKind::Shadowraze { stacks: 1 },
+        ModifierKind::Shadowraze {
+            stacks: 1,
+            slow_pct: 0,
+        },
         ModifierKind::Rot { level: 0, since: 0 },
         ModifierKind::Rotting {
             level: 0,
             slow_pct: 14,
+            regen_cut_pct: 0,
             since: 0,
         },
         ModifierKind::Feared,
@@ -96,6 +100,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             bites: 6,
             channel_ms: 2750,
         },
+        ModifierKind::Swallowed { lock_ticks: 0 },
         ModifierKind::MeatShield { amount: 8 },
         ModifierKind::BackdoorProtection,
         ModifierKind::Fortified,
@@ -211,6 +216,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::Control { .. }
             | ModifierKind::BonusArmor { .. }
             | ModifierKind::Dismembered { .. }
+            | ModifierKind::Swallowed { .. }
             | ModifierKind::MeatShield { .. }
             | ModifierKind::ItemBuff { .. }
             | ModifierKind::SpellImmunity => {}
@@ -356,6 +362,7 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
         "HookFollowthrough",
         "modifier_pudge_meat_hook_followthrough",
     ),
+    ("Swallowed", "modifier_pudge_swallow_hide"),
 ];
 
 /// A value's variant name, as its `Debug` spells it.

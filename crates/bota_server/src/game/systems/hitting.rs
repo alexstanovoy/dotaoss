@@ -114,6 +114,8 @@ pub struct HitCx<'a> {
     pub inventory: &'a mut Table<Inventory>,
     /// Which units are illusions: an illusion's items block nothing.
     pub illusion: &'a Table<Illusion>,
+    /// Active Requiem of Souls lines: returning Scepter lines accumulate heal for arrival.
+    pub requiem_line: &'a mut Table<crate::game::RequiemLine>,
     /// Whether every cooldown comes to nothing (`-wtf`).
     pub wtf: bool,
 }
@@ -148,6 +150,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         free_spells,
         inventory,
         illusion,
+        requiem_line,
         wtf,
     } = cx;
     while let Some(blow) = hits.pop_front() {
@@ -300,6 +303,22 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         // the target's resistance took off (Liquipedia, *Pudge*).
         if blow.effect == HitEffect::Dismember {
             heal_source(blow.source, blow.amount, health, stats, modifiers);
+        } else if let HitEffect::Requiem { heal_pct, line, .. } = blow.effect
+            && heal_pct > 0
+            && applied > 0
+            && illusion.get(blow.target).is_none()
+        {
+            // Scepter returning Requiem lines accumulate heal for arrival, or heal immediately if arriving this tick.
+            let healed = (i64::from(applied) * i64::from(heal_pct) / 100)
+                .clamp(0, i64::from(i32::MAX)) as i32;
+            match line {
+                Some(line_entity) => {
+                    if let Some(l) = requiem_line.get_mut(line_entity) {
+                        l.healed = l.healed.saturating_add(healed);
+                    }
+                }
+                None => heal_source(blow.source, healed, health, stats, modifiers),
+            }
         }
         if !fatal && (applied > 0 || blow.effect.holds()) {
             apply_hit_effect(blow, stats, modifiers);
@@ -715,7 +734,7 @@ fn stacked_damage(blow: Hit, on_it: Option<&Modifiers>) -> i32 {
         let bonus = i64::from(stacks) * i64::from(stack_damage);
         return (i64::from(blow.amount) + bonus).min(i64::from(i32::MAX)) as i32;
     }
-    let HitEffect::Shadowraze { stack_damage } = blow.effect else {
+    let HitEffect::Shadowraze { stack_damage, .. } = blow.effect else {
         return blow.amount;
     };
     assert_eq!(blow.kind, DamageKind::Magical);
@@ -743,15 +762,28 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modif
     match blow.effect {
         // A fountain's shot has stacked before it dealt its damage.
         HitEffect::None | HitEffect::Dismember | HitEffect::FountainDamage { .. } => {}
-        HitEffect::Shadowraze { .. } => {
+        HitEffect::Shadowraze { slow_pct, .. } => {
             assert_eq!(blow.kind, DamageKind::Magical);
             assert!(blow.amount > 0);
             let caster = blow.source.expect("a Shadowraze hit has a caster");
+            let ticks = if slow_pct > 0 {
+                resisted_ticks(
+                    stats,
+                    blow.target,
+                    ModifierKind::Shadowraze {
+                        stacks: 1,
+                        slow_pct,
+                    },
+                    rules::RAZE_DEBUFF_TICKS,
+                )
+            } else {
+                rules::RAZE_DEBUFF_TICKS
+            };
             if let Some(on_it) = modifiers.get_mut(blow.target) {
-                on_it.stack_raze(caster, blow.inflictor);
+                on_it.stack_raze_with(caster, blow.inflictor, slow_pct, ticks);
             }
         }
-        HitEffect::Requiem { level, fear } => {
+        HitEffect::Requiem { level, fear, .. } => {
             frighten(blow, usize::from(level), fear, stats, modifiers);
         }
         HitEffect::Stun { ticks } => hold(blow, ModifierKind::Stunned, ticks, stats, modifiers),

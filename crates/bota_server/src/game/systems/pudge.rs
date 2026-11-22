@@ -57,13 +57,113 @@ impl World {
         }
     }
 
-    /// Takes hold of one unit within reach: it stands stunned, bitten as it
-    /// is taken and at every beat of the channel after, and the one holding
-    /// it mends by as much as the bites take.
-    pub fn dismember_takes_hold(&mut self, caster: Entity, target: Target) -> bool {
-        let Some(on) = self.dismember_mark(target) else {
+    /// Single source of truth for whether `caster` can swallow `on` with Aghanim's Shard Dismember.
+    pub(crate) fn can_swallow_ally(&self, caster: Entity, ability: AbilityId, on: Entity) -> bool {
+        let allied = self.team.get(caster).is_some() && self.team.get(caster) == self.team.get(on);
+        let Some(kind) = self.kind.get(on).copied() else {
             return false;
         };
+        bota_core::shard_ally_dismember(
+            ability,
+            self.has_shard(caster),
+            bota_core::AllySwallowTarget {
+                allied,
+                self_target: caster == on,
+                kind,
+                alive: self.alive(on),
+                illusion: !self.is_real_hero(on),
+                invulnerable: self.stats.get(on).is_some_and(|s| s.invulnerable),
+            },
+        )
+    }
+
+    /// Whether `unit` is currently swallowed inside Pudge.
+    pub(crate) fn is_swallowed(&self, unit: Entity) -> bool {
+        self.modifiers.get(unit).is_some_and(|mods| {
+            mods.active()
+                .any(|held| matches!(held.kind, ModifierKind::Swallowed { .. }))
+        })
+    }
+
+    /// Takes hold of one unit within reach: it stands stunned, bitten as it
+    /// is taken and at every beat of the channel after, and the one holding
+    /// it mends by as much as the bites take. With Aghanim's Shard, targeting
+    /// an allied real hero swallows them into Pudge instead (halving cooldown).
+    pub(crate) fn dismember_takes_hold(
+        &mut self,
+        caster: Entity,
+        target: Target,
+    ) -> Option<crate::game::CooldownAdjust> {
+        let on = self.dismember_mark(target)?;
+        let level = usize::from(self.carried_level(caster, AbilityId::DISMEMBER).max(1) - 1);
+        let with = Some(Inflictor::Ability(AbilityId::DISMEMBER));
+        let channel = self
+            .talented(caster, rules::DISMEMBER_CHANNEL_VALUE, level)
+            .secs();
+
+        if self.can_swallow_ally(caster, AbilityId::DISMEMBER, on) {
+            if !self.within_reach(
+                caster,
+                on,
+                rules::units(self.reach_of(caster, rules::DISMEMBER_SHARD_ALLY_RANGE)),
+            ) {
+                return None;
+            }
+            // At most one swallowed ally per Pudge and no nested Pudge-in-Pudge.
+            self.eject_allies_of(caster);
+            self.eject_allies_of(on);
+            // Clear active actions, projectiles, targets, orders, queues, pushes, hooks, and toggles.
+            self.disjoint(on);
+            self.cancel_action(on);
+            if let Some(action) = self.action.get_mut(on) {
+                action.state = crate::game::ActionState::Ready;
+            }
+            self.target.remove(on);
+            if let Some(errand) = self.errand.get_mut(on) {
+                *errand = crate::game::Errand::None;
+            }
+            if let Some(orders) = self.orders.get_mut(on) {
+                orders.pending = None;
+                orders.immediate = None;
+                orders.current = if self.seats.iter().any(|s| s.created && s.unit == Some(on)) {
+                    crate::game::UnitOrder::Stand
+                } else {
+                    crate::game::UnitOrder::Idle
+                };
+            }
+            self.queue.remove(on);
+            self.waiting.remove(on);
+            self.handling.remove(on);
+            self.push.remove(on);
+            self.rot_goes_out(on);
+            for hook_entity in self.entities.iter().collect::<Vec<_>>() {
+                if let Some(hook) = self.hook.get_mut(hook_entity)
+                    && hook.caught == Some(on)
+                {
+                    hook.caught = None;
+                }
+            }
+            let lock_ticks = u16::try_from(rules::DISMEMBER_SHARD_LOCK_TICKS).unwrap_or(u16::MAX);
+            // Untimed: holds indefinitely until the ally exits after lockout or Pudge dies/resets.
+            self.put_modifier(
+                on,
+                Modifier::new(
+                    ModifierKind::Swallowed { lock_ticks },
+                    Some(caster),
+                    with,
+                    None,
+                ),
+            );
+            if let Some(pudge_pos) = self.pos(caster)
+                && let Some(transform) = self.transform.get_mut(on)
+            {
+                transform.pos = pudge_pos;
+            }
+            self.forget_walk(on);
+            self.refresh_stats_of(on);
+            return Some(crate::game::CooldownAdjust::Halve);
+        }
+
         if !self.hostile(caster, on)
             || !ability_def(AbilityId::DISMEMBER).is_some_and(|def| self.aimable(caster, def, on))
             || !self.spell_reaches(AbilityId::DISMEMBER, on)
@@ -73,13 +173,8 @@ impl World {
                 rules::units(self.reach_of(caster, rules::DISMEMBER_RANGE)),
             )
         {
-            return false;
+            return None;
         }
-        let level = usize::from(self.carried_level(caster, AbilityId::DISMEMBER).max(1) - 1);
-        let with = Some(Inflictor::Ability(AbilityId::DISMEMBER));
-        let channel = self
-            .talented(caster, rules::DISMEMBER_CHANNEL_VALUE, level)
-            .secs();
         self.put_modifier(
             on,
             Modifier::new(
@@ -105,7 +200,61 @@ impl World {
         if let Some(at) = self.pos(on) {
             self.spawn_mark(AbilityId::DISMEMBER, caster, at, 0);
         }
-        true
+        Some(crate::game::CooldownAdjust::None)
+    }
+
+    /// Whether a unit is currently swallowed by Pudge and has passed its order lockout.
+    pub(crate) fn swallowed_can_exit(&self, unit: Entity) -> bool {
+        self.modifiers.get(unit).is_some_and(|mods| {
+            mods.active()
+                .any(|held| matches!(held.kind, ModifierKind::Swallowed { lock_ticks: 0 }))
+        })
+    }
+
+    /// Ejects any allied heroes currently swallowed by `caster`.
+    pub(crate) fn eject_allies_of(&mut self, caster: Entity) {
+        let swallowed: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&e| {
+                self.modifiers.get(e).is_some_and(|mods| {
+                    mods.active().any(|held| {
+                        matches!(held.kind, ModifierKind::Swallowed { .. })
+                            && held.source == Some(caster)
+                    })
+                })
+            })
+            .collect();
+        for ally in swallowed {
+            self.eject_swallowed(ally);
+        }
+    }
+
+    /// Ejects a swallowed allied hero cleanly to valid ground without getting stuck.
+    pub(crate) fn eject_swallowed(&mut self, unit: Entity) {
+        let carrier = self.modifiers.get(unit).and_then(|mods| {
+            mods.active().find_map(|held| {
+                matches!(held.kind, ModifierKind::Swallowed { .. })
+                    .then_some(held.source)
+                    .flatten()
+            })
+        });
+        let origin = carrier
+            .and_then(|pudge| self.pos(pudge))
+            .or_else(|| self.pos(unit));
+        if let Some(on_it) = self.modifiers.get_mut(unit) {
+            on_it
+                .0
+                .retain(|held| !matches!(held.kind, ModifierKind::Swallowed { .. }));
+        }
+        if let Some(from) = origin {
+            let landing = self.resolve_landing_for(unit, from);
+            if let Some(transform) = self.transform.get_mut(unit) {
+                transform.pos = landing.at;
+            }
+            self.forget_walk(unit);
+        }
+        self.refresh_stats_of(unit);
     }
 
     /// One bite of a dismember of `level` (from zero) that bites `bites`

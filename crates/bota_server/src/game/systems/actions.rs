@@ -142,8 +142,12 @@ impl World {
     /// How far a pending cast is walked into before what the caster carries lengthens it.
     fn own_reach(&self, entity: Entity, pending: PendingCast) -> i32 {
         match pending {
-            PendingCast::Ability { slot, .. } => {
-                bota_core::ability_range(self.ability_in(entity, slot), self.upgrades_of(entity))
+            PendingCast::Ability { slot, target } => {
+                let id = self.ability_in(entity, slot);
+                let allied = self
+                    .unit_aimed_at(target)
+                    .is_some_and(|mark| self.can_swallow_ally(entity, id, mark));
+                bota_core::ability_range_for(id, self.upgrades_of(entity), allied)
             }
             PendingCast::Item { slot, target } => {
                 let Some(def) = self.item_def_in(entity, usize::from(slot.0)) else {
@@ -274,6 +278,9 @@ impl World {
     /// Runs one entity's action one tick on: the phase the tick began in is
     /// broken off or carried on, and what comes due after it is done.
     fn run_action(&mut self, entity: Entity) {
+        if self.is_swallowed(entity) {
+            return;
+        }
         self.try_immediate(entity);
         let took = self.try_pending(entity);
         let Some(mut action) = self.action.get(entity).copied() else {
@@ -774,6 +781,13 @@ impl World {
         let Some(on) = self.unit_aimed_at(target) else {
             return 0;
         };
+        // Swallowing an allied hero with Aghanim's Shard does not channel Pudge.
+        if def.id == bota_proto::AbilityId::DISMEMBER
+            && self.team.get(caster).is_some()
+            && self.team.get(caster) == self.team.get(on)
+        {
+            return 0;
+        }
         if let Some(total) = self.modifiers.get(on).and_then(|mods| {
             mods.active()
                 .filter(|m| {

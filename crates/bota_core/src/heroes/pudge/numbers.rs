@@ -48,8 +48,27 @@ pub const HOOK_RADIUS: i32 = PUDGE_MEAT_HOOK.value("hook_width").first().int();
 pub const HOOK_DAMAGE: [i32; 4] = PUDGE_MEAT_HOOK.value("damage").ints();
 /// How far the rot reaches, in world units.
 pub const ROT_RADIUS: i32 = PUDGE_ROT.value("rot_radius").first().int();
+/// Extra Rot radius granted by Aghanim's Scepter: `rot_radius` (`special_bonus_scepter`).
+pub const ROT_SCEPTER_RADIUS_BONUS: i32 = PUDGE_ROT
+    .value("rot_radius")
+    .bonus("special_bonus_scepter")
+    .added()
+    .int();
 /// Damage the rot deals a second, by level.
 pub const ROT_DAMAGE_PER_SECOND: [i32; 4] = PUDGE_ROT.value("rot_damage").ints();
+/// Extra Rot DPS granted by Aghanim's Scepter: `rot_damage` (`special_bonus_scepter`).
+pub const ROT_SCEPTER_DAMAGE_BONUS: i32 = PUDGE_ROT
+    .value("rot_damage")
+    .bonus("special_bonus_scepter")
+    .added()
+    .int();
+/// Enemy health restoration reduction percent from Scepter Rot:
+/// `scepter_rot_regen_reduction_pct` (`special_bonus_scepter`).
+pub const ROT_SCEPTER_REGEN_REDUCTION_PCT: u8 = PUDGE_ROT
+    .value("scepter_rot_regen_reduction_pct")
+    .bonus("special_bonus_scepter")
+    .added()
+    .int() as u8;
 /// Ticks between two burns of the rot: its `rot_tick`.
 pub const ROT_TICK_TICKS: u32 = PUDGE_ROT.value("rot_tick").first().secs().ticks();
 /// Ticks the rot's slow stays on what has left it or been left by it: its aura's linger of
@@ -80,6 +99,27 @@ pub const DISMEMBER_MANA: [i32; 3] = ints_of(PUDGE_DISMEMBER.mana);
 pub const DISMEMBER_COOLDOWN: [u32; 3] = ticks_of(PUDGE_DISMEMBER.cooldown);
 /// How far the dismember reaches, in world units.
 pub const DISMEMBER_RANGE: i32 = PUDGE_DISMEMBER.cast_range[0];
+/// Cast range when targeting an allied hero with Aghanim's Shard: `shard_cast_range`.
+pub const DISMEMBER_SHARD_ALLY_RANGE: i32 = PUDGE_DISMEMBER
+    .value("shard_cast_range")
+    .bonus("special_bonus_shard")
+    .added()
+    .int();
+/// Max-HP percent healed per second on an allied hero swallowed with Aghanim's Shard:
+/// `shard_regen_pct`.
+pub const DISMEMBER_SHARD_REGEN_PCT: i32 = PUDGE_DISMEMBER
+    .value("shard_regen_pct")
+    .bonus("special_bonus_shard")
+    .added()
+    .int();
+/// Ticks an allied hero swallowed with Aghanim's Shard is locked before they can exit via order:
+/// `order_lock_duration`.
+pub const DISMEMBER_SHARD_LOCK_TICKS: u32 = PUDGE_DISMEMBER
+    .value("order_lock_duration")
+    .bonus("special_bonus_shard")
+    .added()
+    .secs()
+    .ticks();
 /// Ticks a dismember holds what it caught: its channel, the half tick
 /// rounded up.
 pub const DISMEMBER_TICKS: u32 = PUDGE_DISMEMBER.channel[0].ticks();

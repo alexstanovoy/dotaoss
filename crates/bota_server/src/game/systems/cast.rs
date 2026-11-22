@@ -93,15 +93,21 @@ impl World {
         } else {
             false
         };
-        let gone_off = blocked
-            || match NeutralAbility::of(ability.id) {
-                Some(spell) => self.cast_spell(entity, spell, ability.level, target),
+        let adjust = if blocked {
+            Some(crate::game::CooldownAdjust::None)
+        } else {
+            match NeutralAbility::of(ability.id) {
+                Some(spell) => self
+                    .cast_spell(entity, spell, ability.level, target)
+                    .then_some(crate::game::CooldownAdjust::None),
                 None => ability_hooks(ability.id)
-                    .is_some_and(|hooks| (hooks.on_cast)(self, entity, target)),
-            };
-        if !gone_off {
+                    .and_then(|hooks| (hooks.on_cast)(self, entity, target)),
+            }
+        };
+        let Some(cooldown_adjust) = adjust else {
             return CastOutcome::Refused;
-        }
+        };
+        let cooldown = cooldown_adjust.apply(cooldown);
         self.pay_for_ability(entity, at, ability.id, cost, cooldown, target);
         if blocked {
             CastOutcome::Blocked

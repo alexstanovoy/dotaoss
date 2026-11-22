@@ -1913,6 +1913,115 @@ fn our_blow_cues_the_unit_it_lands_on() {
     );
 }
 
+#[test]
+fn physical_ability_damage_emits_no_attack_hit_cue() {
+    let (mut app, us, theirs) = a_duel_app();
+    app.cues.clear();
+    app.handle(bota_proto::ServerMsg::Events {
+        tick: 10,
+        events: vec![EventKind::Damaged {
+            source: Some(us),
+            target: theirs,
+            amount: 80,
+            kind: bota_proto::DamageKind::Physical,
+            inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::RAZE_NEAR)),
+            removal: false,
+            critical: false,
+        }],
+    });
+    app.pump(0.0);
+    assert!(
+        app.cues
+            .iter()
+            .all(|cue| cue.kind != crate::ui::app::CueKind::Hit),
+        "physical ability damage (SF Raze attack talent) must not emit CueKind::Hit"
+    );
+}
+
+#[test]
+fn dismember_double_tap_shard_legality_and_area_of_widening() {
+    let shiva = bota_core::item_by_key("item_shivas_guard").unwrap();
+    let mut hero = owned(1, UnitKind::Hero, Some(SlotId(0)));
+    hero.abilities = vec![
+        AbilityView {
+            id: AbilityId::ROT,
+            aim: Aim::Own,
+            range: bota_core::rules::ROT_RADIUS,
+            ..an_ability(1, 0, 0, false, false)
+        },
+        AbilityView {
+            id: AbilityId::DISMEMBER,
+            aim: Aim::Unit,
+            range: bota_core::rules::DISMEMBER_RANGE,
+            ..an_ability(1, 0, 100, false, false)
+        },
+    ];
+    hero.items[0] = Some(ItemView {
+        id: shiva,
+        ..an_item(None, 0, 75, Some(Aim::Own))
+    });
+    let ally = owned(2, UnitKind::Hero, Some(SlotId(1)));
+    let mut seat0 = a_seat(SlotId(0), Some(hero.id));
+    seat0.scepter_active = Some(true);
+    let seat1 = a_seat(SlotId(1), Some(ally.id));
+
+    let mut app = a_started_app();
+    app.my_slot = Some(SlotId(0));
+    app.handle(snapshot_of(10, vec![hero.clone()], vec![seat0.clone()]));
+    // Rot area_of includes Scepter (+200) and Shiva's Guard (+60).
+    assert_eq!(
+        app.area_of(crate::ui::Slot::Ability(0)),
+        bota_core::rules::ROT_RADIUS + bota_core::rules::ROT_SCEPTER_RADIUS_BONUS + 60
+    );
+    // Double-tapping Dismember must not self-target.
+    app.aiming = Some(crate::ui::Slot::Ability(1));
+    assert_eq!(
+        crate::ui::press(&app, crate::ui::Slot::Ability(1), false),
+        crate::ui::Press::Nothing
+    );
+
+    // OrderContext::cast on allied hero Dismember: Unknown without upgrades, Illegal without Shard, Legal with Shard.
+    use crate::order_legality::{OrderContext, UnknownReason, Verdict};
+    let cast_ally = Order::Cast {
+        slot: bota_proto::AbilitySlot(1),
+        target: Target::Unit(ally.id),
+    };
+    let map = bota_core::map_of(bota_proto::MapId(0));
+    for (upgrades, expected) in [
+        (None, Verdict::Unknown(UnknownReason::HiddenState)),
+        (
+            Some(bota_proto::HeroUpgrades {
+                shard: false,
+                scepter_blessing: false,
+            }),
+            Verdict::Illegal(bota_proto::RejectReason::WrongTargetKind),
+        ),
+        (
+            Some(bota_proto::HeroUpgrades {
+                shard: true,
+                scepter_blessing: false,
+            }),
+            Verdict::Legal,
+        ),
+    ] {
+        let mut s0 = seat0.clone();
+        s0.upgrades = upgrades;
+        let view = a_tick(
+            10,
+            vec![hero.clone(), ally.clone()],
+            vec![s0, seat1.clone()],
+        );
+        let ctx = OrderContext {
+            view: &view,
+            player: &view.players[0],
+            map,
+            catalogue: bota_core::Catalogue::FULL,
+            cheats: false,
+        };
+        assert_eq!(ctx.check(None, cast_ally, false), expected, "{upgrades:?}");
+    }
+}
+
 /// A Radiant view of the duel's two seats, the Dire seat's creep score as
 /// given.
 fn a_radiant_view_scoring_dire(score: Option<bota_proto::CreepScore>) -> bota_proto::ServerMsg {

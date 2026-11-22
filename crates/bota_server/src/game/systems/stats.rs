@@ -603,8 +603,30 @@ fn add_modifiers<'a>(
                 }
             }
             ModifierKind::Slowed { pct } => sums.pace.change(-pct.clamp(0, 100)),
-            ModifierKind::Rotting { slow_pct, .. } => {
+            ModifierKind::Shadowraze { stacks, slow_pct } if slow_pct > 0 => {
+                let slow = i32::from(stacks)
+                    .saturating_mul(i32::from(slow_pct))
+                    .min(100);
+                sums.pace.change(-slow);
+            }
+            ModifierKind::Rotting {
+                slow_pct,
+                regen_cut_pct,
+                ..
+            } => {
                 sums.pace.change(-i32::from(slow_pct).clamp(0, 100));
+                if regen_cut_pct > 0 {
+                    sums.restoration_keep_bp = cut_rate(
+                        sums.restoration_keep_bp,
+                        i32::from(regen_cut_pct) * rules::NOMINAL_BP / 100,
+                    );
+                }
+            }
+            ModifierKind::Swallowed { .. } => {
+                now.invulnerable = true;
+                now.hides = true;
+                now.true_sight_immune = true;
+                now.phased = true;
             }
             ModifierKind::BloodGrenade { .. } => {
                 let slow = grenade_of(held.inflictor).map_or(0, |spec| spec.slow_pct);

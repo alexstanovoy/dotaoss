@@ -627,6 +627,11 @@ impl World {
             })
     }
 
+    /// Whether the hero has consumed an Aghanim's Shard.
+    pub(crate) fn has_shard(&self, hero: Entity) -> bool {
+        self.upgrades_of(hero).shard
+    }
+
     /// Grants the upgrade to the hero's seat; false when the hero has no seat or the seat already holds it.
     pub(crate) fn grant_upgrade_on(
         &mut self,

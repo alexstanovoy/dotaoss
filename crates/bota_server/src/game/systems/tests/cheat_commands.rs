@@ -477,3 +477,63 @@ fn the_match_tells_whether_cheats_are_on() {
         assert_eq!(cfg.info().cheats, cheats);
     }
 }
+
+#[test]
+fn created_hero_defaults_to_stand_and_does_not_auto_attack_nearby_enemy() {
+    let mut world = world_on(1, true);
+    let mine = hero(&world);
+    let spot = an_empty_spot(&world);
+    world.transform.get_mut(mine).unwrap().pos = spot;
+    world.set_order(mine, crate::game::UnitOrder::Stand);
+    world.settle();
+
+    let enemy_spot = spot + Vec2::from_ints(120, 0);
+    cheat(
+        &mut world,
+        Cheat::CreateHero {
+            hero: HeroId::SHADOW_FIEND,
+            enemy: true,
+            at: enemy_spot,
+        },
+    );
+    let spawned = world
+        .seats
+        .iter()
+        .find(|seat| seat.created)
+        .and_then(|seat| seat.unit)
+        .expect("created enemy hero");
+    assert_eq!(
+        world.orders.get(spawned).map(|o| o.current),
+        Some(crate::game::UnitOrder::Stand),
+        "spawned demo hero must default to Stand order"
+    );
+    let spawned_at = world.pos(spawned).unwrap();
+    let hp_before = world.health.get(mine).unwrap().hp;
+    for _ in 0..60 {
+        let events = world.step();
+        assert!(
+            events.iter().all(|ev| !matches!(
+                ev.kind(),
+                bota_proto::EventKind::Damaged { source: Some(by), .. }
+                    if by == crate::game::wire_id(spawned)
+            )),
+            "spawned hero with default Stand order must not auto-attack nearby enemy"
+        );
+    }
+    assert_eq!(world.pos(spawned), Some(spawned_at));
+    assert_eq!(world.health.get(mine).unwrap().hp, hp_before);
+
+    // Teleporting a created demo hero keeps UnitOrder::Stand (does not revert to Idle).
+    let target_spot = spot + Vec2::from_ints(180, 0);
+    world.cheat(
+        SlotId(0),
+        Some(spawned),
+        Cheat::Teleport { at: target_spot },
+        &mut Vec::new(),
+    );
+    assert_eq!(
+        world.orders.get(spawned).map(|o| o.current),
+        Some(crate::game::UnitOrder::Stand),
+        "teleported created demo hero must keep Stand order"
+    );
+}

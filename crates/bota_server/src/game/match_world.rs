@@ -226,6 +226,22 @@ impl World {
         seq: u32,
         events: &mut Vec<Event>,
     ) {
+        let active_command = matches!(
+            order,
+            Order::Move { .. }
+                | Order::MoveDirection { .. }
+                | Order::Attack { .. }
+                | Order::Cast { .. }
+                | Order::Use { .. }
+                | Order::Put { .. }
+                | Order::Take { .. }
+        );
+        if active_command && self.is_swallowed(unit) {
+            if !self.swallowed_can_exit(unit) {
+                return;
+            }
+            self.eject_swallowed(unit);
+        }
         // Learning, talents, the bag, the shop, cheats and immediate casts interrupt
         // nothing the body is doing.
         if let Some(cast) = self.immediate_cast(unit, order) {
@@ -648,6 +664,20 @@ impl World {
         if !self.alive(unit) {
             return Err(RejectReason::HeroDead);
         }
+        if matches!(
+            order,
+            Order::Move { .. }
+                | Order::MoveDirection { .. }
+                | Order::Attack { .. }
+                | Order::Cast { .. }
+                | Order::Use { .. }
+                | Order::Put { .. }
+                | Order::Take { .. }
+        ) && self.is_swallowed(unit)
+            && !self.swallowed_can_exit(unit)
+        {
+            return Err(RejectReason::Disabled);
+        }
         match order {
             Order::Move { target } | Order::Attack { target } => {
                 // Pointing an attack at one of your own is an order like any
@@ -853,11 +883,13 @@ impl World {
         }
         if let Target::Unit(target) = target {
             let mark = self.seen_by(seat, *target)?;
-            if def.at_an_enemy && !self.hostile(unit, mark) {
-                return Err(RejectReason::WrongTargetKind);
-            }
-            if !self.aimable(unit, def, mark) {
-                return Err(RejectReason::WrongTargetKind);
+            if !self.can_swallow_ally(unit, ability.id, mark) {
+                if def.at_an_enemy && !self.hostile(unit, mark) {
+                    return Err(RejectReason::WrongTargetKind);
+                }
+                if !self.aimable(unit, def, mark) {
+                    return Err(RejectReason::WrongTargetKind);
+                }
             }
         }
         if self.short_of_mana_for_cast(unit, ability) {

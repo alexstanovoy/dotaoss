@@ -555,3 +555,4 @@ effect 133 live modifier_smoke_of_deceit
 effect 134 live modifier_item_kobold_cup
 effect 135 live modifier_item_ash_legion_shield
 effect 136 live bota_item_ash_legion_shield_slow
+effect 137 live modifier_pudge_swallow_hide

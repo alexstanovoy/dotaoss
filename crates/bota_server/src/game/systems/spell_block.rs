@@ -80,6 +80,9 @@ impl World {
             return None;
         };
         let own = self.team.get(on) == Some(&side);
+        if self.can_swallow_ally(caster, ability, on) {
+            return Some(false);
+        }
         if own
             || !self.can_see_of(caster, on)
             || !def.targets.takes(kind, own)

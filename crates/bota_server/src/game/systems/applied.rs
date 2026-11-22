@@ -99,13 +99,20 @@ impl World {
         ability_def(id).map_or(0, |def| def.duration)
     }
 
-    /// An imported value at `level` (from zero), with the bonuses of the talents the entity
-    /// has learned.
+    /// An imported value at `level` (from zero), with the bonuses of the talents,
+    /// Scepter, and Shard the entity holds.
     pub fn talented(&self, entity: Entity, value: &AbilityValue, level: usize) -> Dec {
-        match self.abilities.get(entity) {
-            Some(book) => book.talented(value, level),
-            None => value.at(level),
-        }
+        let scepter = self.has_scepter(entity);
+        let shard = self.has_shard(entity);
+        let book = self.abilities.get(entity);
+        value.talented(level, |bonus| {
+            (bonus == "special_bonus_scepter" && scepter)
+                || (bonus == "special_bonus_shard" && shard)
+                || book.is_some_and(|book| {
+                    book.tree
+                        .is_some_and(|tree| bota_core::has_talent_key(tree, book.talents, bonus))
+                })
+        })
     }
 
     /// Mana one use of an item costs an entity, after its mana cost rate.

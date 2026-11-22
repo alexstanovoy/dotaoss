@@ -85,6 +85,9 @@ impl World {
     pub fn tick_feasts(&mut self) {
         let entities = self.take_entity_snapshot();
         for entity in entities.iter().copied() {
+            if self.is_swallowed(entity) {
+                continue;
+            }
             let Some(feast) = self.feast.get(entity).cloned() else {
                 continue;
             };

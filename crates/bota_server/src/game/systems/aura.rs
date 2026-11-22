@@ -78,6 +78,9 @@ impl World {
     /// The auras one unit hands out this tick: its own, then those of the
     /// abilities it has learned, by slot.
     fn gather_auras(&self, carrier: Entity, into: &mut Vec<Source>) {
+        if self.is_swallowed(carrier) {
+            return;
+        }
         let own: &'static [Aura] = self.def.get(carrier).map_or(&[], |Def(def)| def.auras);
         for aura in own {
             into.push(Source {

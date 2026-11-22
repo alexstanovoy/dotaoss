@@ -192,7 +192,7 @@ impl Modifiers {
             ..modifier
         };
         self.0.retain(|held| !replaces(&modifier, held));
-        if let ModifierKind::Shadowraze { stacks } = modifier.kind {
+        if let ModifierKind::Shadowraze { stacks, .. } = modifier.kind {
             assert!(stacks > 0);
             let left = modifier.ticks_left.expect("a Shadowraze record runs out");
             assert!(left > 0);
@@ -341,7 +341,9 @@ impl Modifiers {
     pub fn raze_stacks(&self, caster: Entity) -> u8 {
         self.active()
             .find_map(|held| match held.kind {
-                ModifierKind::Shadowraze { stacks } if held.source == Some(caster) => Some(stacks),
+                ModifierKind::Shadowraze { stacks, .. } if held.source == Some(caster) => {
+                    Some(stacks)
+                }
                 _ => None,
             })
             .unwrap_or(0)
@@ -372,12 +374,24 @@ impl Modifiers {
     /// Adds one successful hit of the raze `inflictor` names and refreshes
     /// its caster's complete stack to [`rules::RAZE_DEBUFF_TICKS`].
     pub fn stack_raze(&mut self, caster: Entity, inflictor: Option<Inflictor>) {
+        self.stack_raze_with(caster, inflictor, 0, rules::RAZE_DEBUFF_TICKS);
+    }
+
+    /// Adds one successful hit of the raze `inflictor` names and refreshes
+    /// its caster's complete stack to `ticks` (status-resistance-adjusted when slowing).
+    pub fn stack_raze_with(
+        &mut self,
+        caster: Entity,
+        inflictor: Option<Inflictor>,
+        slow_pct: u8,
+        ticks: u32,
+    ) {
         let stacks = self.raze_stacks(caster).saturating_add(1);
         self.put(Modifier::new(
-            ModifierKind::Shadowraze { stacks },
+            ModifierKind::Shadowraze { stacks, slow_pct },
             Some(caster),
             inflictor,
-            Some(rules::RAZE_DEBUFF_TICKS),
+            Some(ticks),
         ));
     }
 }

@@ -743,6 +743,11 @@ const NAMED: &[(IdSpace, u16, &str)] = &[
         EffectId::SHRINE_READY.0,
         "bota_shrine_ready",
     ),
+    (
+        IdSpace::Effect,
+        EffectId::PUDGE_SWALLOW_HIDE.0,
+        "modifier_pudge_swallow_hide",
+    ),
 ];
 
 /// Every named id constant is the registered id of the key the registry

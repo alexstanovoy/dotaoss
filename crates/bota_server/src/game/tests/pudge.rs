@@ -417,6 +417,7 @@ fn the_rot_burns_and_slows_what_stands_in_it_and_lifts_its_linger_after_switched
             ModifierKind::Rotting {
                 level: 0,
                 slow_pct: 14,
+                regen_cut_pct: 0,
                 since: 0,
             }
         ),
@@ -435,6 +436,7 @@ fn the_rot_burns_and_slows_what_stands_in_it_and_lifts_its_linger_after_switched
             ModifierKind::Rotting {
                 level: 0,
                 slow_pct: 14,
+                regen_cut_pct: 0,
                 since: 0,
             }
         ),
@@ -493,6 +495,7 @@ fn rotting(world: &World, unit: Entity) -> bool {
         ModifierKind::Rotting {
             level: 0,
             slow_pct: 0,
+            regen_cut_pct: 0,
             since: 0,
         },
     )
@@ -1438,6 +1441,7 @@ fn the_rot_leaves_a_tower_standing_in_it_untouched() {
             ModifierKind::Rotting {
                 level: 3,
                 slow_pct: 32,
+                regen_cut_pct: 0,
                 since: 0,
             }
         ),
@@ -1820,6 +1824,7 @@ fn a_courier_is_spell_immune_rot_and_hook_pass_it_by_and_only_dismember_holds_it
         ModifierKind::Rotting {
             level: 0,
             slow_pct: 14,
+            regen_cut_pct: 0,
             since: 0,
         }
     ));
@@ -2328,4 +2333,234 @@ fn the_effective_scepter_fact_follows_the_equipped_slot_and_the_blessing() {
     assert!(world.grant_upgrade_on(pudge, bota_core::HeroUpgrade::Scepter));
     assert_eq!(before(&world), Some(true));
     assert_eq!(world.view(Team::Dire).players[0].scepter_active, None);
+}
+
+#[test]
+fn scepter_rot_widens_radius_increases_damage_and_reduces_enemy_restoration() {
+    // Enemy stands at ROT_RADIUS + 100: out of base Rot (250), inside Scepter Rot (450).
+    for scepter in [false, true] {
+        let (mut world, pudge, foe) = pudge_and_a_hero_mark(rules::ROT_RADIUS + 100);
+        world.set_order(pudge, crate::game::UnitOrder::Stand);
+        world.set_order(foe, crate::game::UnitOrder::Stand);
+        set_level(&mut world, pudge, 1, 1);
+        if scepter {
+            assert!(world.grant_upgrade_on(pudge, bota_core::HeroUpgrade::Scepter));
+        }
+        world.settle();
+        let hp_before = world.health.get(foe).unwrap().hp;
+        cast(&mut world, 1, Target::None);
+        run(&mut world, 2);
+        let rotting = world.modifiers.get(foe).is_some_and(|m| {
+            m.active()
+                .any(|h| matches!(h.kind, ModifierKind::Rotting { .. }))
+        });
+        assert_eq!(rotting, scepter, "scepter={scepter}");
+        if scepter {
+            assert_eq!(
+                world.stats.get(foe).unwrap().restoration_bp,
+                rules::NOMINAL_BP * (100 - i32::from(rules::ROT_SCEPTER_REGEN_REDUCTION_PCT)) / 100,
+                "scepter rot must reduce enemy restoration by 20%"
+            );
+            assert!(
+                world.health.get(foe).unwrap().hp < hp_before,
+                "scepter rot must damage enemy at +100 beyond base radius"
+            );
+        }
+    }
+
+    // Compare DPS inside base radius: Scepter adds +90 DPS.
+    let mut beats = [0i32; 2];
+    for (idx, scepter) in [false, true].into_iter().enumerate() {
+        let (mut world, pudge, foe) = pudge_and_a_hero_mark(150);
+        world.set_order(pudge, crate::game::UnitOrder::Stand);
+        world.set_order(foe, crate::game::UnitOrder::Stand);
+        set_level(&mut world, pudge, 1, 1);
+        if scepter {
+            assert!(world.grant_upgrade_on(pudge, bota_core::HeroUpgrade::Scepter));
+        }
+        world.settle();
+        let mut all_events = cast(&mut world, 1, Target::None);
+        all_events.extend(world.step());
+        beats[idx] = all_events
+            .iter()
+            .filter_map(|e| match e.kind() {
+                bota_proto::EventKind::Damaged {
+                    target,
+                    amount,
+                    inflictor: Some(Inflictor::Ability(AbilityId::ROT)),
+                    ..
+                } if target == wire_id(foe) => Some(amount),
+                _ => None,
+            })
+            .sum();
+    }
+    assert!(
+        beats[1] > beats[0],
+        "scepter rot beat ({}) must exceed base rot beat ({})",
+        beats[1],
+        beats[0]
+    );
+}
+
+#[test]
+fn shard_dismember_swallows_ally_heals_halves_cooldown_and_ejects_cleanly() {
+    let (mut world, pudge, ally) = pudge_and_a_hero_mark(250);
+    world.set_team(ally, Team::Radiant);
+    let mut ally_seat = crate::game::Seat::new(
+        SlotId(1),
+        Team::Radiant,
+        HeroId::SHADOW_FIEND,
+        0,
+        rules::STASH_SLOTS,
+    );
+    ally_seat.unit = Some(ally);
+    world.seats.push(ally_seat);
+    world.set_order(pudge, crate::game::UnitOrder::Stand);
+    world.set_order(pudge, crate::game::UnitOrder::Stand);
+    world.set_order(ally, crate::game::UnitOrder::Stand);
+    set_level(&mut world, pudge, 3, 1);
+    assert!(world.grant_upgrade_on(pudge, bota_core::HeroUpgrade::Shard));
+    world.settle();
+
+    // Hurt ally so swallow heal is observable.
+    world.health.get_mut(ally).unwrap().hp = Fixed::from_int(200);
+    let hp_before = world.health.get(ally).unwrap().hp;
+    let full_cd = world.ability_cooldown(pudge, AbilityId::DISMEMBER, 1);
+
+    // Cast Dismember on allied hero at range 250 (within shard_cast_range 300).
+    let order = Order::Cast {
+        slot: bota_proto::AbilitySlot(3),
+        target: Target::Unit(wire_id(ally)),
+    };
+    assert_eq!(world.validate_order(SlotId(0), None, &order), Ok(()));
+    advance_validated(&mut world, None, order);
+    run(&mut world, ticks_of(rules::DISMEMBER_CAST_POINT_MS) + 2);
+
+    // Ally is swallowed with PUDGE_SWALLOW_HIDE (invulnerable + hidden + true_sight_immune) on Pudge.
+    assert!(
+        world
+            .modifiers
+            .get(ally)
+            .is_some_and(|m| m.active().any(|h| {
+                matches!(h.kind, ModifierKind::Swallowed { .. })
+                    && h.kind.effect_id() == bota_proto::EffectId::PUDGE_SWALLOW_HIDE
+            })),
+        "ally must wear Swallowed (PUDGE_SWALLOW_HIDE) modifier"
+    );
+    let ally_stats = world.stats.get(ally).unwrap();
+    assert!(ally_stats.invulnerable && ally_stats.hides && ally_stats.true_sight_immune);
+    assert_eq!(world.pos(ally), world.pos(pudge));
+
+    // Cooldown was halved on ally cast.
+    let cd = world.abilities.get(pudge).unwrap().slots[3].cooldown;
+    assert!(
+        cd <= full_cd / 2,
+        "ally dismember cooldown {cd} should be <= half of {full_cd}"
+    );
+
+    // While locked, ally's Move order is refused.
+    let ally_move = Order::Move {
+        target: Target::Pos(world.pos(pudge).unwrap() + Vec2::from_ints(200, 0)),
+    };
+    assert_eq!(
+        world.validate_order(SlotId(1), None, &ally_move),
+        Err(RejectReason::Disabled),
+        "locked swallowed ally cannot issue Move"
+    );
+
+    // Past lock_ticks (untimed): ally stays swallowed indefinitely until manual exit or Pudge dies.
+    run(&mut world, rules::DISMEMBER_SHARD_LOCK_TICKS + 30);
+    assert!(
+        world.is_swallowed(ally),
+        "swallow is untimed and must hold past order_lock_duration"
+    );
+    assert!(
+        world.health.get(ally).unwrap().hp > hp_before,
+        "swallowed ally must be healed"
+    );
+
+    // After lockout, issuing a Move order is valid and ejects the ally cleanly.
+    assert_eq!(world.validate_order(SlotId(1), None, &ally_move), Ok(()));
+    world.carry_out(SlotId(1), SlotId(1), ally, ally_move, 1, &mut Vec::new());
+    assert!(
+        !world.is_swallowed(ally),
+        "Move after lockout must eject ally"
+    );
+    assert!(
+        world.field_placement_clear(world.landing_body(ally), world.pos(ally).unwrap()),
+        "ejected ally must stand on clear ground"
+    );
+
+    // Illusions cannot be swallowed; swallowing a second ally ejects the first (no clown car).
+    let ally2 = world.spawn_hero(
+        Team::Radiant,
+        world.pos(pudge).unwrap() + Vec2::from_ints(100, 0),
+        SlotId(2),
+        HeroId::SHADOW_FIEND,
+    );
+    let illu = world.spawn_hero(
+        Team::Radiant,
+        world.pos(pudge).unwrap() + Vec2::from_ints(100, 50),
+        SlotId(3),
+        HeroId::SHADOW_FIEND,
+    );
+    put_on(&mut world, illu, ModifierKind::Illusion, 300);
+    world.settle();
+    assert!(!world.can_swallow_ally(pudge, AbilityId::DISMEMBER, illu));
+    assert!(
+        world
+            .dismember_takes_hold(pudge, Target::Unit(wire_id(ally)))
+            .is_some()
+    );
+    assert!(world.is_swallowed(ally));
+    assert!(
+        world
+            .dismember_takes_hold(pudge, Target::Unit(wire_id(ally2)))
+            .is_some()
+    );
+    assert!(!world.is_swallowed(ally) && world.is_swallowed(ally2));
+
+    // Unlocked swallowed ally on Idle right beside an enemy never walks or auto-attacks until ejected.
+    let foe = world.spawn_hero(
+        Team::Dire,
+        world.pos(pudge).unwrap() + Vec2::from_ints(120, 0),
+        SlotId(4),
+        HeroId::SHADOW_FIEND,
+    );
+    world.set_order(pudge, crate::game::UnitOrder::Stand);
+    world.set_order(ally, crate::game::UnitOrder::Stand);
+    world.set_order(illu, crate::game::UnitOrder::Stand);
+    world.set_order(foe, crate::game::UnitOrder::Stand);
+    world.set_order(ally2, crate::game::UnitOrder::Idle);
+    world.settle();
+    world.fill_pools(foe);
+    let foe_hp = world.health.get(foe).unwrap().hp;
+    for _ in 0..rules::DISMEMBER_SHARD_LOCK_TICKS + 40 {
+        let events = world.step();
+        assert!(
+            events.iter().all(|ev| !matches!(
+                ev.kind(),
+                bota_proto::EventKind::Damaged { source: Some(by), .. }
+                    if by == wire_id(ally2)
+            )),
+            "unlocked swallowed ally on Idle must not auto-attack nearby enemy"
+        );
+    }
+    assert!(world.is_swallowed(ally2));
+    assert_eq!(world.pos(ally2), world.pos(pudge));
+    assert!(
+        world.health.get(foe).unwrap().hp >= foe_hp,
+        "unlocked swallowed ally on Idle must not damage nearby enemy"
+    );
+    // Moving Pudge (Blink/TP) then ejecting places ally at Pudge's live position.
+    let blink_to = world.pos(pudge).unwrap() + Vec2::from_ints(500, 0);
+    world.transform.get_mut(pudge).unwrap().pos = blink_to;
+    world.eject_swallowed(ally2);
+    assert!(
+        world
+            .pos(ally2)
+            .unwrap()
+            .within(blink_to, rules::units(120)),
+        "ejected ally must spawn at Pudge's live position"
+    );
 }

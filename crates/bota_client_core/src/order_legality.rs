@@ -338,7 +338,19 @@ impl OrderContext<'_> {
     }
 
     fn body_order(&self, body: &UnitView, order: Order) -> Verdict {
-        match order {
+        let locked_swallow = matches!(
+            order,
+            Order::Move { .. }
+                | Order::MoveDirection { .. }
+                | Order::Attack { .. }
+                | Order::Put { .. }
+                | Order::Take { .. }
+        ) && body.statuses.bits & StatusFlags::STUNNED != 0
+            && body
+                .effects
+                .iter()
+                .any(|e| e.id == EffectId::PUDGE_SWALLOW_HIDE);
+        let verdict = match order {
             Order::Move { target } | Order::Attack { target } => self.navigation(target),
             Order::MoveDirection { .. } | Order::Learn { .. } => Verdict::Legal,
             Order::Cast { slot, target } => self.cast(body, slot, target),
@@ -359,6 +371,11 @@ impl OrderContext<'_> {
             Order::Scan { .. } | Order::CraftNeutral { .. } => {
                 Verdict::Unknown(UnknownReason::HiddenState)
             }
+        };
+        if locked_swallow {
+            verdict.and(Verdict::Unknown(UnknownReason::HiddenState))
+        } else {
+            verdict
         }
     }
 
@@ -399,6 +416,30 @@ impl OrderContext<'_> {
                 return ready.and(Verdict::Unknown(UnknownReason::HiddenState));
             };
             let allied = mark.team == body.team;
+            if ability.id == bota_proto::AbilityId::DISMEMBER && allied {
+                let illusion = mark
+                    .effects
+                    .iter()
+                    .any(|e| e.id == bota_proto::EffectId::ILLUSION);
+                let Some(upgrades) = self.player.upgrades else {
+                    return ready.and(Verdict::Unknown(UnknownReason::HiddenState));
+                };
+                if bota_core::shard_ally_dismember(
+                    ability.id,
+                    upgrades.shard,
+                    bota_core::AllySwallowTarget {
+                        allied,
+                        self_target: mark.id == body.id,
+                        kind: mark.kind,
+                        alive: mark.hp > 0,
+                        illusion,
+                        invulnerable: mark.statuses.bits & StatusFlags::INVULNERABLE != 0,
+                    },
+                ) {
+                    return ready;
+                }
+                return Verdict::Illegal(RejectReason::WrongTargetKind);
+            }
             if (def.at_an_enemy
                 && !bota_core::hostile_body(
                     Some(body.team),

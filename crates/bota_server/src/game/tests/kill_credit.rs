@@ -806,6 +806,7 @@ fn kill_credit_flesh_heap_uses_credit_and_debuffs_outside_radius_and_nearby_deat
                         ModifierKind::Rotting {
                             level: 1,
                             slow_pct: 20,
+                            regen_cut_pct: 0,
                             since: 0,
                         },
                         Some(ours[0]),

@@ -1185,6 +1185,7 @@ impl World {
             tick: self.tick,
             inventory: &mut self.inventory,
             illusion: &self.illusion,
+            requiem_line: &mut self.requiem_line,
             wtf: self.wtf,
         };
         if amplified {

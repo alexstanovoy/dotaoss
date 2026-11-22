@@ -862,7 +862,12 @@ fn a_requiem_blow_that_carries_a_tear_tears_magic_resistance_by_its_share() {
         foe,
         10,
         bota_proto::DamageKind::Magical,
-        crate::game::HitEffect::Requiem { level: 0, fear },
+        crate::game::HitEffect::Requiem {
+            level: 0,
+            fear,
+            heal_pct: 0,
+            line: None,
+        },
         Some(Inflictor::Ability(AbilityId::REQUIEM)),
     );
     world.step();
@@ -1084,4 +1089,203 @@ fn scepter_equipment_or_blessing_makes_requiems_souls_fly_faster() {
         );
         const { assert!(rules::REQUIEM_SCEPTER_LINE_SPEED > rules::REQUIEM_LINE_SPEED) };
     }
+}
+
+#[test]
+fn scepter_requiem_reduces_cooldown_and_returns_lines_with_heal() {
+    let (mut world, fiend, _) = fiend_and_a_mark(400);
+    let foe = world.spawn_hero(
+        Team::Dire,
+        Vec2::from_ints(5300, 5000),
+        SlotId(1),
+        HeroId::PUDGE,
+    );
+    assert!(world.grant_upgrade_on(fiend, bota_core::HeroUpgrade::Scepter));
+    hand_souls(&mut world, fiend, 4);
+    world.set_order(foe, crate::game::UnitOrder::Stand);
+    world.set_order(fiend, crate::game::UnitOrder::Stand);
+    world.step();
+
+    // Cooldown reduced by 30s at all 3 levels (120/110/100 -> 90/80/70s).
+    for (lvl, expected_secs) in [(1u8, 90u32), (2, 80), (3, 70)] {
+        assert_eq!(
+            world.ability_cooldown(fiend, AbilityId::REQUIEM, lvl),
+            expected_secs * rules::TICKS_PER_SECOND,
+            "scepter requiem cooldown at level {lvl}"
+        );
+    }
+
+    // Hurt SF so returning Requiem lines can heal him, and give foe plenty of HP.
+    world.health.get_mut(fiend).unwrap().hp = Fixed::from_int(100);
+    world.health.get_mut(foe).unwrap().hp = Fixed::from_int(4000);
+    world.stats.get_mut(foe).unwrap().max_hp = Fixed::from_int(4000);
+
+    cast_through(&mut world, REQUIEM_SLOT, rules::REQUIEM_CAST_POINT_MS);
+    let mut damage_hits = Vec::new();
+    let mut saw_returning = false;
+    let mut hp_before_return = None;
+    let mut hp_after_return = Fixed::ZERO;
+    for _ in 0..120 {
+        let returning_now = world.entities.iter().any(|e| {
+            matches!(
+                world.requiem_line.get(e).map(|l| l.phase),
+                Some(crate::game::RequiemPhase::Returning { .. })
+            )
+        });
+        if returning_now && !saw_returning {
+            saw_returning = true;
+            hp_before_return = Some(world.health.get(fiend).unwrap().hp);
+        }
+        let events = world.step();
+        for ev in &events {
+            if let EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(Inflictor::Ability(AbilityId::REQUIEM)),
+                ..
+            } = ev.kind()
+                && target == wire_id(foe)
+            {
+                damage_hits.push((returning_now, amount));
+            }
+        }
+        if saw_returning {
+            hp_after_return = world.health.get(fiend).unwrap().hp;
+        }
+    }
+    assert!(saw_returning, "scepter requiem lines must return to SF");
+    let outward_hits: i32 = damage_hits
+        .iter()
+        .filter(|(ret, _)| !*ret)
+        .map(|(_, a)| *a)
+        .sum();
+    let return_hits: i32 = damage_hits
+        .iter()
+        .filter(|(ret, _)| *ret)
+        .map(|(_, a)| *a)
+        .sum();
+    assert!(outward_hits > 0, "outward wave must deal damage");
+    assert!(return_hits > 0, "returning wave must deal damage");
+    assert!(
+        hp_after_return > hp_before_return.unwrap(),
+        "returning wave must heal SF on arrival (before={:?}, after={:?}, return_dmg={return_hits})",
+        hp_before_return,
+        hp_after_return
+    );
+
+    // Point-blank enemy standing on SF's position on arrival tick still heals SF.
+    let (mut w2, sf2, _) = fiend_and_a_mark(900);
+    let pb = w2.spawn_hero(Team::Dire, w2.pos(sf2).unwrap(), SlotId(1), HeroId::PUDGE);
+    assert!(w2.grant_upgrade_on(sf2, bota_core::HeroUpgrade::Scepter));
+    hand_souls(&mut w2, sf2, 2);
+    w2.set_order(sf2, crate::game::UnitOrder::Stand);
+    w2.set_order(pb, crate::game::UnitOrder::Stand);
+    w2.step();
+    w2.health.get_mut(pb).unwrap().hp = Fixed::from_int(4000);
+    w2.stats.get_mut(pb).unwrap().max_hp = Fixed::from_int(4000);
+    cast_through(&mut w2, REQUIEM_SLOT, rules::REQUIEM_CAST_POINT_MS);
+    let mut hp_at_turn = None;
+    for _ in 0..120 {
+        if hp_at_turn.is_none()
+            && w2.entities.iter().any(|e| {
+                matches!(
+                    w2.requiem_line.get(e).map(|l| l.phase),
+                    Some(crate::game::RequiemPhase::Returning { .. })
+                )
+            })
+        {
+            w2.health.get_mut(sf2).unwrap().hp = Fixed::from_int(100);
+            hp_at_turn = Some(Fixed::from_int(100));
+        }
+        w2.step();
+    }
+    assert!(
+        w2.health.get(sf2).unwrap().hp > hp_at_turn.unwrap(),
+        "point-blank arrival-tick hit must still heal SF"
+    );
+}
+
+#[test]
+fn shard_shadowraze_reduces_cooldown_per_hero_hit_and_applies_stacking_slow() {
+    let apart = rules::RAZE_DISTANCE[0];
+    let (mut world, fiend, _) = fiend_and_a_mark(900);
+    let foe = world.spawn_hero(
+        Team::Dire,
+        Vec2::from_ints(5000 + apart, 5000),
+        SlotId(1),
+        HeroId::PUDGE,
+    );
+    // Illusion at the same spot must NOT grant Shard cooldown reduction.
+    let illu = world.spawn_hero(
+        Team::Dire,
+        Vec2::from_ints(5000 + apart, 5000),
+        SlotId(2),
+        HeroId::PUDGE,
+    );
+    put_on(&mut world, illu, ModifierKind::Illusion, 300);
+    assert!(world.grant_upgrade_on(fiend, bota_core::HeroUpgrade::Shard));
+    world.set_order(foe, crate::game::UnitOrder::Stand);
+    world.set_order(illu, crate::game::UnitOrder::Stand);
+    world.set_order(fiend, crate::game::UnitOrder::Stand);
+    world.step();
+    let base_speed = world.stats.get(foe).unwrap().move_speed;
+    let full_cd = world.ability_cooldown(fiend, AbilityId::RAZE_NEAR, 1);
+
+    cast_through(&mut world, 0, rules::RAZE_CAST_POINT_MS);
+    let cd_after = cooldown(&world, fiend, 0);
+    // Hit 1 real hero + 1 illusion -> reduced by exactly 1x RAZE_SHARD_COOLDOWN_REDUCTION_TICKS (not 2x).
+    assert_eq!(
+        cd_after,
+        full_cd - rules::RAZE_SHARD_COOLDOWN_REDUCTION_TICKS,
+        "shard raze cooldown must count real heroes only, not illusions"
+    );
+
+    world.step();
+    let speed_1 = world.stats.get(foe).unwrap().move_speed;
+    assert!(
+        speed_1 < base_speed,
+        "1 shard raze stack must slow enemy (base={base_speed:?}, after={speed_1:?})"
+    );
+
+    // Second stack slows more than 1 stack.
+    assert!(world.cast_raze(fiend, 0, 0));
+    world.step();
+    world.step();
+    let speed_2 = world.stats.get(foe).unwrap().move_speed;
+    assert!(
+        speed_2 < speed_1,
+        "2 shard raze stacks must slow more than 1 (1={speed_1:?}, 2={speed_2:?})"
+    );
+
+    // Status resistance shortens Shard Shadowraze slow duration.
+    let raw_ticks = world
+        .modifiers
+        .get(foe)
+        .unwrap()
+        .active()
+        .find(|m| matches!(m.kind, ModifierKind::Shadowraze { .. }))
+        .and_then(|m| m.ticks_total)
+        .unwrap();
+    hand_item(
+        &mut world,
+        foe,
+        bota_core::item_by_key("item_sange_and_yasha").unwrap(),
+        0,
+    );
+    world.step();
+    assert!(world.cast_raze(fiend, 0, 0));
+    world.step();
+    world.step();
+    let resisted = world
+        .modifiers
+        .get(foe)
+        .unwrap()
+        .active()
+        .find(|m| matches!(m.kind, ModifierKind::Shadowraze { .. }))
+        .and_then(|m| m.ticks_total)
+        .unwrap();
+    assert!(
+        resisted < raw_ticks,
+        "status resistance must shorten Shard Shadowraze slow ({resisted} < {raw_ticks})"
+    );
 }

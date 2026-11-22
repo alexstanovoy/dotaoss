@@ -408,6 +408,9 @@ impl EffectId {
     pub const MEAT_SHIELD: EffectId = EffectId(57);
     /// Held by a dismember: `ticks_left` until it lets go.
     pub const DISMEMBERED: EffectId = EffectId(58);
+    /// Allied hero swallowed inside Pudge via Aghanim's Shard Dismember
+    /// (`modifier_pudge_swallow_hide`): hidden, invulnerable, and healed.
+    pub const PUDGE_SWALLOW_HIDE: EffectId = EffectId(137);
     /// Backdoor protection holding on a building
     /// (`modifier_backdoor_protection_active`): it takes less damage and mends
     /// what enemy blows took, while no enemy lane creep comes near.

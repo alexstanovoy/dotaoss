@@ -691,7 +691,12 @@ impl World {
         self.forget_walk(unit);
         self.queue.remove(unit);
         self.waiting.remove(unit);
-        self.set_order(unit, UnitOrder::Idle);
+        let default_order = if self.seats.iter().any(|s| s.created && s.unit == Some(unit)) {
+            UnitOrder::Stand
+        } else {
+            UnitOrder::Idle
+        };
+        self.set_order(unit, default_order);
         self.settle();
     }
 
@@ -708,6 +713,7 @@ impl World {
         let mut seat = Seat::new(slot, team, hero, 0, rules::STASH_SLOTS);
         seat.created = true;
         let unit = self.spawn_hero(team, at, slot, hero);
+        self.set_order(unit, UnitOrder::Stand);
         seat.unit = Some(unit);
         let at_index = self.seats.partition_point(|held| held.slot < slot);
         for held in &mut self.seats {
@@ -831,10 +837,14 @@ impl World {
         // The same hero starts over: nothing learned, carried or worn.
         let Some(unit) = self.seats[seat].unit else {
             let unit = self.spawn_hero(team, at, slot, hero);
+            if self.seats[seat].created {
+                self.set_order(unit, UnitOrder::Stand);
+            }
             self.seats[seat].unit = Some(unit);
             self.settle();
             return;
         };
+        self.eject_allies_of(unit);
         self.level.insert(unit, Level(1));
         self.abilities.insert(unit, hero_kit(hero));
         self.inventory
@@ -865,6 +875,7 @@ impl World {
             driven.push(hero);
         }
         for unit in driven {
+            self.eject_allies_of(unit);
             self.cancel_action(unit);
             self.rot_goes_out(unit);
             self.carry_fights_on(unit);

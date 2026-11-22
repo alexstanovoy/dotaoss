@@ -41,9 +41,24 @@ pub const RAZE_DAMAGE_PER_SOUL: i32 = NEVERMORE_SHADOWRAZE1.value("damage_per_so
 pub const RAZE_STACK_DAMAGE: [i32; 4] = NEVERMORE_SHADOWRAZE1
     .value("stack_bonus_damage")
     .ints::<4>();
-/// The base raze slows nobody: `movement_speed_debuff` is `0 0 0 0` and only
-/// Aghanim's Shard (not modelled; the Shadowmire facet is deprecated) makes it
-/// 12% a stack.
+/// Movement speed slow percent per Shadowraze stack with Aghanim's Shard:
+/// `movement_speed_debuff` (`special_bonus_shard`).
+pub const RAZE_SHARD_SLOW_PCT: u8 = NEVERMORE_SHADOWRAZE1
+    .value("movement_speed_debuff")
+    .bonus("special_bonus_shard")
+    .applied(
+        NEVERMORE_SHADOWRAZE1.value("movement_speed_debuff").first(),
+        0,
+    )
+    .int() as u8;
+/// Ticks taken off a Shadowraze's cooldown per enemy hero hit with Aghanim's Shard:
+/// `cooldown_reduction_on_hero_hit` (`special_bonus_shard`).
+pub const RAZE_SHARD_COOLDOWN_REDUCTION_TICKS: u32 = NEVERMORE_SHADOWRAZE1
+    .value("cooldown_reduction_on_hero_hit")
+    .bonus("special_bonus_shard")
+    .added()
+    .secs()
+    .ticks();
 /// Ticks until all of one caster's stacks expire after its latest damaging hit: `duration`.
 pub const RAZE_DEBUFF_TICKS: u32 = NEVERMORE_SHADOWRAZE1.value("duration").ticks::<1>()[0];
 /// Maximum stacks held per target and caster: bota's bound of the stack count, which the
@@ -168,6 +183,20 @@ pub const REQUIEM_SCEPTER_LINE_SPEED: i32 = {
         .applied(speed.first(), 0)
         .int()
 };
+/// Percent of outward line damage dealt by returning Scepter Requiem lines:
+/// `requiem_damage_pct_scepter` (`special_bonus_scepter`).
+pub const REQUIEM_SCEPTER_RETURN_DAMAGE_PCT: i32 = NEVERMORE_REQUIEM
+    .value("requiem_damage_pct_scepter")
+    .bonus("special_bonus_scepter")
+    .added()
+    .int();
+/// Percent of returning Scepter Requiem damage healed to the caster:
+/// `requiem_heal_pct_scepter` (`special_bonus_scepter`).
+pub const REQUIEM_SCEPTER_HEAL_PCT: i32 = NEVERMORE_REQUIEM
+    .value("requiem_heal_pct_scepter")
+    .bonus("special_bonus_scepter")
+    .added()
+    .int();
 /// How wide a line of the requiem catches as it sets out, in world units.
 pub const REQUIEM_LINE_WIDTH_START: i32 = NEVERMORE_REQUIEM
     .value("requiem_line_width_start")

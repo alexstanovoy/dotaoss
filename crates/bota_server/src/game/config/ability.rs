@@ -8,11 +8,38 @@ use bota_proto::{AbilityId, Target};
 
 use crate::game::{Entity, World};
 
-/// What an ability does at a moment of its life. `false`: it did not happen.
-pub type CastHook = fn(&mut World, Entity, Target) -> bool;
+/// Post-cast cooldown adjustment returned by an ability cast (`None`: cast refused).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CooldownAdjust {
+    None,
+    Reduce(u32),
+    Halve,
+}
+
+impl CooldownAdjust {
+    pub const fn apply(self, cooldown: u32) -> u32 {
+        match self {
+            Self::None => cooldown,
+            Self::Reduce(ticks) => cooldown.saturating_sub(ticks),
+            Self::Halve => cooldown / 2,
+        }
+    }
+}
+
+/// Cast hook returning `None` if refused or `Some(adjust)` on success.
+pub type CastHook = fn(&mut World, Entity, Target) -> Option<CooldownAdjust>;
+
+/// Per-tick channel hook (`false`: breaks off).
+pub type DuringHook = fn(&mut World, Entity, Target) -> bool;
 
 /// What an ability does when it ends.
 pub type EndHook = fn(&mut World, Entity, Target);
+
+/// Wraps a plain boolean cast into `Option<CooldownAdjust>`.
+#[inline]
+fn plain(went: bool) -> Option<CooldownAdjust> {
+    went.then_some(CooldownAdjust::None)
+}
 
 /// Which level of an ability its caster has learned, counted from zero.
 fn level_of(world: &World, caster: Entity, id: AbilityId) -> usize {
@@ -22,10 +49,10 @@ fn level_of(world: &World, caster: Entity, id: AbilityId) -> usize {
 /// What one ability does at each moment of its life.
 #[derive(Clone, Copy)]
 pub struct AbilityHooks {
-    /// At the cast point. `false`: nothing happened and nothing is spent.
+    /// At the cast point. `None`: nothing happened and nothing is spent.
     pub on_cast: CastHook,
     /// Every tick it runs on. `false`: it breaks off.
-    pub on_during: CastHook,
+    pub on_during: DuringHook,
     /// Broken off by an order, a stun, the caster falling, or its own
     /// `false`.
     pub on_cancel: EndHook,
@@ -35,7 +62,7 @@ pub struct AbilityHooks {
 
 /// Does nothing at all, so a row names only the moments that do something.
 const INERT: AbilityHooks = AbilityHooks {
-    on_cast: |_, _, _| false,
+    on_cast: |_, _, _| None,
     on_during: |_, _, _| true,
     on_cancel: |_, _, _| {},
     on_complete: |_, _, _| {},
@@ -47,11 +74,11 @@ const HOOKS: [(AbilityId, AbilityHooks); 21] = [
         AbilityId::MEAT_HOOK,
         AbilityHooks {
             on_cast: |world, caster, target| {
-                world.cast_hook(
+                plain(world.cast_hook(
                     caster,
                     level_of(world, caster, AbilityId::MEAT_HOOK),
                     target,
-                )
+                ))
             },
             ..INERT
         },
@@ -60,7 +87,7 @@ const HOOKS: [(AbilityId, AbilityHooks); 21] = [
         AbilityId::ROT,
         AbilityHooks {
             on_cast: |world, caster, _| {
-                world.toggle_rot(caster, level_of(world, caster, AbilityId::ROT))
+                plain(world.toggle_rot(caster, level_of(world, caster, AbilityId::ROT)))
             },
             ..INERT
         },
@@ -80,7 +107,9 @@ const HOOKS: [(AbilityId, AbilityHooks); 21] = [
         AbilityId::MEAT_SHIELD,
         AbilityHooks {
             on_cast: |world, caster, _| {
-                world.cast_meat_shield(caster, level_of(world, caster, AbilityId::MEAT_SHIELD))
+                plain(
+                    world.cast_meat_shield(caster, level_of(world, caster, AbilityId::MEAT_SHIELD)),
+                )
             },
             ..INERT
         },
@@ -88,7 +117,7 @@ const HOOKS: [(AbilityId, AbilityHooks); 21] = [
     (
         AbilityId::CAPTURE,
         AbilityHooks {
-            on_cast: World::capture_begins,
+            on_cast: |world, caster, target| plain(world.capture_begins(caster, target)),
             on_during: World::capture_goes_on,
             on_cancel: World::capture_breaks_off,
             on_complete: World::capture_completes,
@@ -97,7 +126,7 @@ const HOOKS: [(AbilityId, AbilityHooks); 21] = [
     (
         AbilityId::LAMP_USE,
         AbilityHooks {
-            on_cast: World::lamp_begins,
+            on_cast: |world, caster, target| plain(world.lamp_begins(caster, target)),
             on_complete: World::lamp_completes,
             ..INERT
         },
@@ -105,7 +134,7 @@ const HOOKS: [(AbilityId, AbilityHooks); 21] = [
     (
         AbilityId::TWIN_GATE_WARP,
         AbilityHooks {
-            on_cast: World::warp_begins,
+            on_cast: |world, caster, target| plain(world.warp_begins(caster, target)),
             on_during: World::warp_goes_on,
             on_cancel: World::warp_breaks_off,
             on_complete: World::warp_completes,
@@ -114,35 +143,35 @@ const HOOKS: [(AbilityId, AbilityHooks); 21] = [
     (
         AbilityId::BURST,
         AbilityHooks {
-            on_cast: |world, courier, _| world.courier_burst(courier),
+            on_cast: |world, courier, _| plain(world.courier_burst(courier)),
             ..INERT
         },
     ),
     (
         AbilityId::RETURN_ITEMS,
         AbilityHooks {
-            on_cast: |world, courier, _| world.courier_return_items(courier),
+            on_cast: |world, courier, _| plain(world.courier_return_items(courier)),
             ..INERT
         },
     ),
     (
         AbilityId::TAKE_STASH,
         AbilityHooks {
-            on_cast: |world, courier, _| world.courier_take_stash(courier),
+            on_cast: |world, courier, _| plain(world.courier_take_stash(courier)),
             ..INERT
         },
     ),
     (
         AbilityId::DELIVER,
         AbilityHooks {
-            on_cast: |world, courier, _| world.courier_deliver(courier),
+            on_cast: |world, courier, _| plain(world.courier_deliver(courier)),
             ..INERT
         },
     ),
     (
         AbilityId::SHIELD,
         AbilityHooks {
-            on_cast: |world, courier, _| world.courier_shield(courier),
+            on_cast: |world, courier, _| plain(world.courier_shield(courier)),
             ..INERT
         },
     ),
@@ -150,7 +179,9 @@ const HOOKS: [(AbilityId, AbilityHooks); 21] = [
         AbilityId::RAZE_NEAR,
         AbilityHooks {
             on_cast: |world, caster, _| {
-                world.cast_raze(caster, level_of(world, caster, AbilityId::RAZE_NEAR), 0)
+                world
+                    .cast_raze_hits(caster, level_of(world, caster, AbilityId::RAZE_NEAR), 0)
+                    .map(CooldownAdjust::Reduce)
             },
             ..INERT
         },
@@ -159,7 +190,9 @@ const HOOKS: [(AbilityId, AbilityHooks); 21] = [
         AbilityId::RAZE_MID,
         AbilityHooks {
             on_cast: |world, caster, _| {
-                world.cast_raze(caster, level_of(world, caster, AbilityId::RAZE_MID), 1)
+                world
+                    .cast_raze_hits(caster, level_of(world, caster, AbilityId::RAZE_MID), 1)
+                    .map(CooldownAdjust::Reduce)
             },
             ..INERT
         },
@@ -168,7 +201,9 @@ const HOOKS: [(AbilityId, AbilityHooks); 21] = [
         AbilityId::RAZE_FAR,
         AbilityHooks {
             on_cast: |world, caster, _| {
-                world.cast_raze(caster, level_of(world, caster, AbilityId::RAZE_FAR), 2)
+                world
+                    .cast_raze_hits(caster, level_of(world, caster, AbilityId::RAZE_FAR), 2)
+                    .map(CooldownAdjust::Reduce)
             },
             ..INERT
         },
@@ -178,7 +213,7 @@ const HOOKS: [(AbilityId, AbilityHooks); 21] = [
         AbilityHooks {
             on_cast: |world, caster, _| {
                 let level = level_of(world, caster, AbilityId::REQUIEM).min(2);
-                world.cast_requiem(caster, level)
+                plain(world.cast_requiem(caster, level))
             },
             ..INERT
         },
@@ -190,7 +225,7 @@ const HOOKS: [(AbilityId, AbilityHooks); 21] = [
         AbilityId::FEAST_OF_SOULS,
         AbilityHooks {
             on_cast: |world, caster, _| {
-                world.cast_feast(caster, level_of(world, caster, AbilityId::FEAST_OF_SOULS))
+                plain(world.cast_feast(caster, level_of(world, caster, AbilityId::FEAST_OF_SOULS)))
             },
             ..INERT
         },
