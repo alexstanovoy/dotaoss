@@ -103,6 +103,11 @@ fn a_seat_is_heard_while(kind: Crowd) {
     let (addr, hold, mut bot) = server_with_a_seated_bot();
     let _crowd = fill_the_queue(addr, kind, &hold);
     bot.send(&say(Audience::All, "still here"));
+    // The reader answers a probe only after queueing the message before it: receiving Echo while
+    // the lobby is still held proves the seat drew on its own share rather than waiting on the
+    // full unseated queue.
+    bot.send(&ClientMsg::Probe { id: 2 });
+    bot.recv_until(|msg| matches!(msg, ServerMsg::Echo { id: 2 }).then_some(()));
     hold.held.store(false, SeqCst);
     let heard = bot.recv_until(|msg| match msg {
         ServerMsg::Heard(heard) => Some(heard.line.body),
