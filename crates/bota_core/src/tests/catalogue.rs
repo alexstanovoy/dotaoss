@@ -74,7 +74,9 @@ fn every_rule_of_an_item_moves_its_digest() {
         ("hp_pct", |d| d.carried.hp_pct += 1),
         ("attack_heal", |d| d.carried.attack_heal += 1),
         ("attack_return_hero", |d| d.carried.attack_return_hero += 1),
-        ("attack_return_creep", |d| d.carried.attack_return_creep += 1),
+        ("attack_return_creep", |d| {
+            d.carried.attack_return_creep += 1
+        }),
         ("carried_levels", |d| d.carried_levels = &LEVEL_SAMPLE),
         ("channel_ms", |d| d.channel_ms = 750),
     ];

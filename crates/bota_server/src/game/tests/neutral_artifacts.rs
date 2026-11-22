@@ -1,11 +1,16 @@
 //! End-to-end tests for the Tier 1 neutral artifacts (ids 164-175): a real match with the knob
 //! on, the artifact crafted and used through orders, its numbers read from the imported data.
 
-use bota_core::{MELEE_CREEP, item_by_key, item_def, rules};
-use bota_proto::{Cheat, ControlKind, EffectId, EventKind, Fixed, Inflictor, ItemId, ItemSlot, Order, RejectReason, SlotId, Target, Team, Vec2};
+use super::neutral_items::{
+    DIRE, RADIANT, duel_world, give, grant_madstone, hero_of, set_time, start_game,
+};
 use super::support::thinking_creep_of;
-use super::neutral_items::{DIRE, RADIANT, duel_world, give, grant_madstone, hero_of, set_time, start_game};
 use crate::game::{Entity, ItemStack, World, perspective::visible_events, wire_id};
+use bota_core::{MELEE_CREEP, item_by_key, item_def, rules};
+use bota_proto::{
+    Cheat, ControlKind, EffectId, EventKind, Fixed, Inflictor, ItemId, ItemSlot, Order,
+    RejectReason, SlotId, Target, Team, Vec2,
+};
 
 const MID: Vec2 = Vec2::from_ints(7500, 7500);
 
@@ -204,7 +209,12 @@ fn artifact01_possessed_mask_stops_healing_when_recrafted_away() {
 }
 
 /// The damage `from` deals `to` through `item` within `ticks`, in the order it lands.
-fn returned_by(world: &mut World, (from, to): (Entity, Entity), item: ItemId, ticks: u32) -> Vec<i32> {
+fn returned_by(
+    world: &mut World,
+    (from, to): (Entity, Entity),
+    item: ItemId,
+    ticks: u32,
+) -> Vec<i32> {
     let mut returned = Vec::new();
     for _ in 0..ticks {
         let events = world.advance_trusted(&[]);
@@ -244,7 +254,10 @@ fn artifact02_chipped_vest_returns_its_hero_damage_to_a_hero_attacker() {
     duel_at_mid(&mut world);
     dire_attacks_radiant(&mut world);
     let returned = returned_by(&mut world, (hero, enemy), vest, 150);
-    assert!(!returned.is_empty(), "the carrier's attacker takes damage back");
+    assert!(
+        !returned.is_empty(),
+        "the carrier's attacker takes damage back"
+    );
     assert!(
         returned
             .iter()
@@ -260,7 +273,10 @@ fn artifact02_chipped_vest_returns_its_creep_damage_to_a_creep_attacker() {
     duel_at_mid(&mut world);
     let creep = thinking_creep_of(&mut world, Team::Dire, MID + Vec2::from_ints(100, 0));
     let returned = returned_by(&mut world, (hero, creep), vest, 200);
-    assert!(!returned.is_empty(), "the carrier's creep attacker takes damage back");
+    assert!(
+        !returned.is_empty(),
+        "the carrier's creep attacker takes damage back"
+    );
     assert!(
         returned
             .iter()
@@ -298,8 +314,16 @@ fn artifact03_kobold_cup_hastens_allies_within_its_radius_for_its_duration() {
     let hero = hero_of(&world, RADIANT);
     duel_at_mid(&mut world);
     let radius = value(cup, "buff_radius");
-    let near = world.spawn_unit(&MELEE_CREEP, Team::Radiant, MID + Vec2::from_ints(radius - 100, 0));
-    let far = world.spawn_unit(&MELEE_CREEP, Team::Radiant, MID - Vec2::from_ints(radius + 100, 0));
+    let near = world.spawn_unit(
+        &MELEE_CREEP,
+        Team::Radiant,
+        MID + Vec2::from_ints(radius - 100, 0),
+    );
+    let far = world.spawn_unit(
+        &MELEE_CREEP,
+        Team::Radiant,
+        MID - Vec2::from_ints(radius + 100, 0),
+    );
     world.settle();
     let effect = item_def(cup).expect("cup").modifiers[0].effect;
     let before = world.stats.get(near).expect("stats").move_speed;
@@ -309,13 +333,19 @@ fn artifact03_kobold_cup_hastens_allies_within_its_radius_for_its_duration() {
     assert!(wears(&world, hero, effect), "the user is hastened");
     assert!(wears(&world, near, effect), "an ally in the radius is");
     assert!(!wears(&world, far, effect), "an ally past it is not");
-    assert!(!wears(&world, hero_of(&world, DIRE), effect), "a foe is not");
+    assert!(
+        !wears(&world, hero_of(&world, DIRE), effect),
+        "a foe is not"
+    );
     let after = world.stats.get(near).expect("stats").move_speed;
     let gain = after - before;
     let expected = Fixed {
         raw: before.raw * value(cup, "movespeed_pct") / 100,
     };
-    assert!((gain - expected).raw.abs() <= 64, "gain {gain:?} of {expected:?}");
+    assert!(
+        (gain - expected).raw.abs() <= 64,
+        "gain {gain:?} of {expected:?}"
+    );
     let seconds = value(cup, "buff_duration") as u32;
     run_ticks(&mut world, seconds * rules::TICKS_PER_SECOND);
     assert!(!wears(&world, near, effect), "it wears off");
@@ -330,7 +360,10 @@ fn artifact03_kobold_cup_costs_its_mana_and_waits_its_cooldown() {
     give(&mut world, RADIANT, neutral_use(Target::None));
     let spent = (mana - world.mana.get(hero).expect("mana").mana).to_int();
     let def = item_def(cup).expect("cup");
-    assert!((def.mana_cost - 1..=def.mana_cost).contains(&spent), "spent {spent}");
+    assert!(
+        (def.mana_cost - 1..=def.mana_cost).contains(&spent),
+        "spent {spent}"
+    );
     let wait = neutral_stack(&world, hero).cooldown;
     assert!(
         (def.cooldown - 2..=def.cooldown).contains(&wait),
@@ -366,4 +399,58 @@ fn artifact03_kobold_cup_is_gone_with_a_recraft() {
     let hero = hero_of(&world, RADIANT);
     let next = recraft_away_from(&mut world, RADIANT, cup);
     assert_eq!(neutral_stack(&world, hero).id, next);
+}
+
+#[test]
+fn artifact04_polliwog_charm_heals_the_ally_it_is_aimed_at_over_its_duration() {
+    let (mut world, charm) = world_with_tier1_artifact("item_polliwog_charm");
+    let hero = hero_of(&world, RADIANT);
+    duel_at_mid(&mut world);
+    let at = MID + Vec2::from_ints(-300, 0);
+    let (healed, control) = (
+        world.spawn_unit(&MELEE_CREEP, Team::Radiant, at),
+        world.spawn_unit(&MELEE_CREEP, Team::Radiant, at + Vec2::from_ints(0, 200)),
+    );
+    world.settle();
+    for creep in [healed, control] {
+        world.health.get_mut(creep).expect("health").hp = Fixed::from_int(100);
+    }
+    give(
+        &mut world,
+        RADIANT,
+        neutral_use(Target::Unit(wire_id(healed))),
+    );
+    let seconds = value(charm, "duration") as u32;
+    run_ticks(&mut world, (seconds + 1) * rules::TICKS_PER_SECOND);
+    let gained = (world.health.get(healed).expect("health").hp
+        - world.health.get(control).expect("health").hp)
+        .to_int();
+    let expected = value(charm, "regen_boost") * value(charm, "duration");
+    assert!(
+        (expected - 2..=expected + 2).contains(&gained),
+        "gained {gained} of {expected}"
+    );
+    let def = item_def(charm).expect("charm");
+    let wait = neutral_stack(&world, hero).cooldown;
+    assert!(wait > 0 && wait <= def.cooldown, "waits {wait}");
+}
+
+#[test]
+fn artifact04_polliwog_charm_is_refused_without_a_target_unit() {
+    let (world, _) = world_with_tier1_artifact("item_polliwog_charm");
+    assert_eq!(
+        world.validate_order(RADIANT, None, &neutral_use(Target::None)),
+        Err(RejectReason::WrongTargetKind)
+    );
+}
+
+#[test]
+fn artifact04_polliwog_charm_spends_nothing_on_a_foe() {
+    let (mut world, _) = world_with_tier1_artifact("item_polliwog_charm");
+    let hero = hero_of(&world, RADIANT);
+    duel_at_mid(&mut world);
+    let foe = world.spawn_unit(&MELEE_CREEP, Team::Dire, MID + Vec2::from_ints(-300, 0));
+    give(&mut world, RADIANT, neutral_use(Target::Unit(wire_id(foe))));
+    run_ticks(&mut world, 10);
+    assert_eq!(neutral_stack(&world, hero).cooldown, 0);
 }

@@ -2021,7 +2021,23 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     neutral_from(&ITEM_DORMANT_CURIO),
     neutral_from(&ITEM_RED_LEDGER),
     neutral_from(&ITEM_WEIGHTED_DICE),
-    neutral_from(&ITEM_POLLIWOG_CHARM),
+    ItemDef {
+        aim: Some(Aim::Unit),
+        immediate: true,
+        // Ribbit raises regeneration for its whole duration: a mend of that many points over it,
+        // which damage does not put out. Its extra speed in water has no place in `Mend`.
+        effect: UseSpec::Mend(Mend {
+            breaks: false,
+            ..mend(
+                &ITEM_POLLIWOG_CHARM,
+                Pool::Health,
+                "regen_boost",
+                "duration",
+                false,
+            )
+        }),
+        ..neutral_from(&ITEM_POLLIWOG_CHARM)
+    },
     neutral_from(&ITEM_SEEDS_OF_SERENITY),
     neutral_from(&ITEM_FORAGERS_KIT),
     ItemDef {
@@ -2030,10 +2046,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ticks: ticks(&ITEM_KOBOLD_CUP, "buff_duration"),
             ..ItemModifier::buff(
                 EffectId(134),
-                Buff::of(
-                    Stat::MovePct,
-                    [int(&ITEM_KOBOLD_CUP, "movespeed_pct"); 4],
-                ),
+                Buff::of(Stat::MovePct, [int(&ITEM_KOBOLD_CUP, "movespeed_pct"); 4]),
             )
         }],
         aim: Some(Aim::Own),
