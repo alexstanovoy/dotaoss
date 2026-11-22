@@ -183,9 +183,11 @@ pub struct MatchInfo {
     pub catalogue: CataloguePrefix,
     #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SECRET_SHOPS }>")]
     pub secret_shops: Vec<ShopZoneView>,
-    /// Each shop sells every item, as in Dota's Hero Demo. Last on the wire:
-    /// append new fields after it to keep the wire order.
+    /// Each shop sells every item, as in Dota's Hero Demo.
     pub universal_shop: bool,
+    /// Whether neutral item crafting and Madstone are enabled in this match. Last on the wire:
+    /// append new fields after it to keep the wire order.
+    pub neutral_items: bool,
 }
 
 /// Why the server refused an order, or a [`ClientMsg::Hello`].
@@ -284,6 +286,14 @@ pub enum RejectReason {
     /// A [`Scan`](crate::Order::Scan) while the side holds no charge of it, or while as many of
     /// its scans as one side may have are looking: Dota's "Cannot Radar currently".
     NoScanCharge,
+    /// Neutral item crafting is disabled in this match.
+    NeutralItemsDisabled,
+    /// The next neutral item tier has not unlocked yet by game time.
+    NeutralTierLocked,
+    /// The seat does not hold enough Madstone to craft the current offer.
+    NotEnoughMadstone,
+    /// The chosen artifact or enchantment index is out of bounds for the current offer.
+    InvalidNeutralChoice,
 }
 
 /// Final numbers for one seat.

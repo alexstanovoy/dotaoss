@@ -325,10 +325,19 @@ pub enum Cheat {
     /// level, without a point or the hero level its next level waits for, to its last level at
     /// most. It lets a tester set up an enemy hero's abilities by hand.
     LearnAbility { slot: u8 },
+    /// A simulator extension: grants Madstone to the hero's seat (`1..=MAX_CHEAT_MADSTONE`).
+    Madstone { amount: u16 },
+    /// A simulator extension: advances the game clock to `seconds` past the horn
+    /// (`0..=MAX_CHEAT_GAME_TIME_SECS`), never moving it backwards.
+    SetGameTime { seconds: u32 },
 }
 
 /// The most experience one [`Cheat::Experience`] puts into a hero: more than every level holds.
 pub const MAX_CHEAT_EXPERIENCE: u32 = 1_000_000;
+/// The most Madstone one [`Cheat::Madstone`] grants at once.
+pub const MAX_CHEAT_MADSTONE: u16 = 1_000;
+/// The latest game time [`Cheat::SetGameTime`] may jump to, in seconds past the horn (2 hours).
+pub const MAX_CHEAT_GAME_TIME_SECS: u32 = 7_200;
 
 /// Whose creeps a [`Cheat::KillCreeps`] takes away.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -554,6 +563,15 @@ pub enum Order {
         /// The centre of the area to look in.
         at: Vec2,
     },
+    /// Craft a neutral item from the seat's current offer, choosing `artifact` and `enchantment`
+    /// by zero-based index. Spends the current tier's Madstone cost (including any recraft
+    /// increment) and replaces whatever sits in the hero's neutral slot.
+    CraftNeutral {
+        /// Zero-based index into the current offer's artifact options.
+        artifact: u8,
+        /// Zero-based index into the current offer's enchantment options.
+        enchantment: u8,
+    },
 }
 
 impl Order {
@@ -617,7 +635,9 @@ impl Order {
                     | Cheat::UnlearnAbilities
                     | Cheat::Experience { .. }
                     | Cheat::LearnAbility { .. }
-                    | Cheat::Restore { .. },
+                    | Cheat::Restore { .. }
+                    | Cheat::Madstone { .. }
+                    | Cheat::SetGameTime { .. },
             }
             | Order::Buy { .. }
             | Order::Sell { .. }
@@ -629,7 +649,8 @@ impl Order {
             | Order::Disassemble { .. }
             | Order::SetCombineLock { .. }
             | Order::Glyph
-            | Order::Buyback => return,
+            | Order::Buyback
+            | Order::CraftNeutral { .. } => return,
         };
         if let Target::Pos(spot) = target {
             visit(spot);
@@ -687,7 +708,9 @@ impl Order {
                     | Cheat::UnlearnAbilities
                     | Cheat::Experience { .. }
                     | Cheat::LearnAbility { .. }
-                    | Cheat::Restore { .. },
+                    | Cheat::Restore { .. }
+                    | Cheat::Madstone { .. }
+                    | Cheat::SetGameTime { .. },
             }
             | Order::Buy { .. }
             | Order::Sell { .. }
@@ -701,7 +724,8 @@ impl Order {
             | Order::SetCombineLock { .. }
             | Order::Glyph
             | Order::Buyback
-            | Order::Scan { .. } => return,
+            | Order::Scan { .. }
+            | Order::CraftNeutral { .. } => return,
         };
         if let Target::Unit(id) = target {
             visit(id);

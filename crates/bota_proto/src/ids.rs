@@ -538,6 +538,9 @@ impl ItemSlot {
     /// Dota's dedicated town portal slot beside the inventory: scrolls work
     /// from it and never leave it but to be read.
     pub const TOWN_PORTAL: ItemSlot = ItemSlot(15);
+    /// Dota's dedicated neutral item slot: holds the hero's crafted neutral
+    /// artifact and enchantment, never dropped, sold, or backpacked.
+    pub const NEUTRAL: ItemSlot = ItemSlot(16);
 }
 
 /// Selects the terrain and building layout a match is played on.

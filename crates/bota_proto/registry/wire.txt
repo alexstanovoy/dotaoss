@@ -915,3 +915,35 @@ field CheatSwitches 1 creeps: bool
 field CheatSwitches 2 free_spells: bool
 # The bag of a seat's dead courier, told to its own side: a purchase counts it as the seat's own.
 field PlayerView 23 courier_bag: Option<Vec<Option<ItemView>>>
+
+# Neutral items: Madstone, deterministic tier offers, crafting, and neutral slot.
+field MatchInfo 19 neutral_items: bool
+variant Order 20 CraftNeutral {}
+field Order::CraftNeutral 0 artifact: u8
+field Order::CraftNeutral 1 enchantment: u8
+variant RejectReason 38 NeutralItemsDisabled
+variant RejectReason 39 NeutralTierLocked
+variant RejectReason 40 NotEnoughMadstone
+variant RejectReason 41 InvalidNeutralChoice
+variant Cheat 36 Madstone {}
+field Cheat::Madstone 0 amount: u16
+variant Cheat 37 SetGameTime {}
+field Cheat::SetGameTime 0 seconds: u32
+variant EventKind 32 NeutralCrafting(NeutralCraftingView)
+field NeutralCraftingView 0 slot: SlotId
+field NeutralCraftingView 1 madstone: u16
+field NeutralCraftingView 2 madstone_cap: Option<u16>
+field NeutralCraftingView 3 crafted_tier: u8
+field NeutralCraftingView 4 recrafts: u16
+field NeutralCraftingView 5 offer_tier: Option<u8>
+field NeutralCraftingView 6 craft_cost: Option<u16>
+field NeutralCraftingView 7 artifacts: Vec<ItemId>
+field NeutralCraftingView 8 enchantments: Vec<NeutralEnchantmentView>
+field NeutralEnchantmentView 0 item: ItemId
+field NeutralEnchantmentView 1 level: u8
+variant EventKind 33 NeutralEquipped {}
+field EventKind::NeutralEquipped 0 slot: SlotId
+field EventKind::NeutralEquipped 1 artifact: ItemId
+field EventKind::NeutralEquipped 2 enchantment: ItemId
+field EventKind::NeutralEquipped 3 enchantment_level: u8
+field EventKind::NeutralEquipped 4 tier: u8

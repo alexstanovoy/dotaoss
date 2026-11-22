@@ -422,3 +422,50 @@ fn scan_keeps_its_wire_tags_and_decodes_no_more_scans_than_one_side_may_have() {
     let too_many = postcard::to_allocvec(&fact(MAX_SCAN_RADARS + 1)).expect("encode scan");
     assert!(postcard::from_bytes::<EventKind>(&too_many).is_err());
 }
+
+#[test]
+fn neutral_crafting_keeps_wire_tags_and_enforces_offer_bounds() {
+    let order = Order::CraftNeutral {
+        artifact: 2,
+        enchantment: 1,
+    };
+    assert_eq!(postcard::to_allocvec(&order).expect("encode order")[0], 20);
+    assert_eq!(roundtrip(&order), order);
+    let view = |artifacts: usize, enchantments: usize| {
+        EventKind::NeutralCrafting(Box::new(NeutralCraftingView {
+            slot: SlotId(0),
+            madstone: 10,
+            madstone_cap: Some(16),
+            crafted_tier: 1,
+            recrafts: 0,
+            offer_tier: Some(2),
+            craft_cost: Some(10),
+            artifacts: vec![ItemId(164); artifacts],
+            enchantments: vec![
+                NeutralEnchantmentView {
+                    item: ItemId(176),
+                    level: 2,
+                };
+                enchantments
+            ],
+        }))
+    };
+    let ok = view(MAX_NEUTRAL_ARTIFACTS, MAX_NEUTRAL_ENCHANTMENTS);
+    assert_eq!(postcard::to_allocvec(&ok).expect("encode")[0], 32);
+    assert_eq!(roundtrip(&ok), ok);
+    let too_many_artifacts =
+        postcard::to_allocvec(&view(MAX_NEUTRAL_ARTIFACTS + 1, 1)).expect("encode");
+    assert!(postcard::from_bytes::<EventKind>(&too_many_artifacts).is_err());
+    let too_many_enchantments =
+        postcard::to_allocvec(&view(1, MAX_NEUTRAL_ENCHANTMENTS + 1)).expect("encode");
+    assert!(postcard::from_bytes::<EventKind>(&too_many_enchantments).is_err());
+    let equipped = EventKind::NeutralEquipped {
+        slot: SlotId(1),
+        artifact: ItemId(164),
+        enchantment: ItemId(176),
+        enchantment_level: 1,
+        tier: 1,
+    };
+    assert_eq!(postcard::to_allocvec(&equipped).expect("encode")[0], 33);
+    assert_eq!(roundtrip(&equipped), equipped);
+}

@@ -133,6 +133,10 @@ limits! {
     MAX_VERSION_LEN: usize = 32;
     /// Most scans of one side an event lists as looking.
     MAX_SCAN_RADARS: usize = crate::game_limits::MAX_SCAN_RADARS;
+    /// Most neutral artifact options in one offer.
+    MAX_NEUTRAL_ARTIFACTS: usize = crate::game_limits::MAX_NEUTRAL_ARTIFACTS;
+    /// Most neutral enchantment options in one offer.
+    MAX_NEUTRAL_ENCHANTMENTS: usize = crate::game_limits::MAX_NEUTRAL_ENCHANTMENTS;
 }
 
 pub use crate::game_limits::{COURIER_ITEM_SLOTS, HERO_ITEM_SLOTS};
@@ -171,6 +175,11 @@ const _: () = {
     );
     assert!(MAX_LAIRS * size_of::<crate::LairView>() <= MAX_DECODED_BYTES);
     assert!(MAX_SCAN_RADARS * size_of::<crate::RadarView>() <= MAX_DECODED_BYTES);
+    assert!(
+        MAX_NEUTRAL_ARTIFACTS * size_of::<crate::ItemId>()
+            + MAX_NEUTRAL_ENCHANTMENTS * size_of::<crate::NeutralEnchantmentView>()
+            <= MAX_DECODED_BYTES
+    );
     assert!(MAX_SHOP_ENTRIES * size_of::<crate::ShopEntry>() <= MAX_DECODED_BYTES);
     assert!(
         MAX_SECRET_SHOPS
@@ -184,4 +193,5 @@ const _: () = {
     assert!(MAX_CLIENT_PAYLOAD_LEN <= MAX_PAYLOAD_LEN);
     assert!(TOWN_PORTAL_SLOT == INVENTORY_SLOTS + BACKPACK_SLOTS + STASH_SLOTS);
     assert!(TOWN_PORTAL_SLOT == crate::ItemSlot::TOWN_PORTAL.0 as usize);
+    assert!(crate::game_limits::NEUTRAL_SLOT == crate::ItemSlot::NEUTRAL.0 as usize);
 };

@@ -69,7 +69,9 @@ impl EventKind {
             | EventKind::RuneSpawned { .. }
             | EventKind::MegaCreeps { .. }
             | EventKind::BoughtBack { .. }
-            | EventKind::Scan { .. } => {}
+            | EventKind::Scan { .. }
+            | EventKind::NeutralCrafting(_)
+            | EventKind::NeutralEquipped { .. } => {}
         }
     }
 }

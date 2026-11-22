@@ -8,6 +8,9 @@ pub const INVENTORY_SLOTS: usize = 6;
 pub const BACKPACK_SLOTS: usize = 3;
 pub const STASH_SLOTS: usize = 6;
 pub const TOWN_PORTAL_SLOT: usize = 15;
+pub const NEUTRAL_SLOT: usize = 16;
+pub const MAX_NEUTRAL_ARTIFACTS: usize = 8;
+pub const MAX_NEUTRAL_ENCHANTMENTS: usize = 8;
 pub const MAX_SEATS: usize = 10;
 /// At most one bounty, assist share and flagbearer bonus per seat.
 pub const MAX_DEATH_GOLD_AWARDS: usize = 3 * MAX_SEATS;

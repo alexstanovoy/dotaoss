@@ -419,6 +419,7 @@ pub fn match_info() -> MatchInfo {
         shop_range: 1000,
         secret_shops: Vec::new(),
         universal_shop: true,
+        neutral_items: false,
         cheats: false,
         objectives: ObjectiveSet::of(ObjectiveKind::Outposts).with(ObjectiveKind::Shrines),
         runes: RuneSet::of(RuneKind::Bounty).with(RuneKind::Illusion),
@@ -541,6 +542,10 @@ pub fn all_orders() -> Vec<Order> {
         Order::Scan {
             at: Vec2::from_ints(7000, 9000),
         },
+        Order::CraftNeutral {
+            artifact: 1,
+            enchantment: 2,
+        },
     ];
     orders.extend(item_orders());
     orders.extend(cheat_orders());
@@ -603,6 +608,8 @@ fn cheat_orders() -> Vec<Order> {
         Cheat::Destroy {
             target: Target::Unit(entity(7)),
         },
+        Cheat::Madstone { amount: 6 },
+        Cheat::SetGameTime { seconds: 900 },
     ]
     .into_iter()
     .map(|cheat| Order::Cheat { cheat })
@@ -797,6 +804,27 @@ pub fn all_events() -> Vec<EventKind> {
                 found: true,
             }],
         },
+        EventKind::NeutralCrafting(Box::new(NeutralCraftingView {
+            slot: SlotId(0),
+            madstone: 6,
+            madstone_cap: Some(6),
+            crafted_tier: 0,
+            recrafts: 0,
+            offer_tier: Some(1),
+            craft_cost: Some(6),
+            artifacts: vec![ItemId(164), ItemId(165)],
+            enchantments: vec![NeutralEnchantmentView {
+                item: ItemId(176),
+                level: 1,
+            }],
+        })),
+        EventKind::NeutralEquipped {
+            slot: SlotId(0),
+            artifact: ItemId(164),
+            enchantment: ItemId(176),
+            enchantment_level: 1,
+            tier: 1,
+        },
     ]
 }
 
@@ -917,6 +945,22 @@ pub fn all_server_msgs() -> Vec<ServerMsg> {
         ServerMsg::OrderRejected {
             seq: 58,
             reason: RejectReason::NoScanCharge,
+        },
+        ServerMsg::OrderRejected {
+            seq: 59,
+            reason: RejectReason::NeutralItemsDisabled,
+        },
+        ServerMsg::OrderRejected {
+            seq: 60,
+            reason: RejectReason::NeutralTierLocked,
+        },
+        ServerMsg::OrderRejected {
+            seq: 61,
+            reason: RejectReason::NotEnoughMadstone,
+        },
+        ServerMsg::OrderRejected {
+            seq: 62,
+            reason: RejectReason::InvalidNeutralChoice,
         },
         ServerMsg::MatchOver {
             winner: Team::Radiant,

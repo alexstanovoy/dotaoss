@@ -380,6 +380,53 @@ pub enum EventKind {
         )]
         radars: Vec<RadarView>,
     },
+    /// A seat's private neutral crafting state, restated per tick when neutral items are enabled.
+    /// Told only to the seat's own side and to full spectators/replays, never to the opponent.
+    NeutralCrafting(Box<NeutralCraftingView>),
+    /// A seat's equipped neutral slot, restated per tick while a neutral item is equipped and
+    /// neutral items are enabled. Told to the seat's own side, to full spectators/replays, and
+    /// to the opponent only while the hero is visible to them.
+    NeutralEquipped {
+        slot: SlotId,
+        artifact: ItemId,
+        enchantment: ItemId,
+        enchantment_level: u8,
+        tier: u8,
+    },
+}
+
+/// One enchantment option offered in a neutral crafting choice.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct NeutralEnchantmentView {
+    pub item: ItemId,
+    pub level: u8,
+}
+
+/// A seat's private Madstone balance and current neutral crafting offer.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct NeutralCraftingView {
+    pub slot: SlotId,
+    pub madstone: u16,
+    /// Maximum Madstone this seat may hold until the next tier unlocks; absent once unlimited.
+    pub madstone_cap: Option<u16>,
+    /// Highest tier crafted so far (`0` when none crafted yet, otherwise `1..=4`).
+    pub crafted_tier: u8,
+    /// Completed top-tier recrafts (`0` on the first top-tier craft).
+    pub recrafts: u16,
+    /// Tier of the current offer (`1..=4`), if one is open to craft or recraft.
+    pub offer_tier: Option<u8>,
+    /// Madstone cost of the current offer, including any recraft increment.
+    pub craft_cost: Option<u16>,
+    /// Offered artifact items, in selection index order.
+    #[serde(
+        deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_NEUTRAL_ARTIFACTS }>"
+    )]
+    pub artifacts: Vec<ItemId>,
+    /// Offered enchantments, in selection index order.
+    #[serde(
+        deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_NEUTRAL_ENCHANTMENTS }>"
+    )]
+    pub enchantments: Vec<NeutralEnchantmentView>,
 }
 
 /// A Scan that is looking: where, for how long still, and what its latest look found. It tells
