@@ -4,8 +4,8 @@
 use std::path::Path;
 
 use bota_proto::{
-    ClientMsg, EntityId, Fixed, HeroId, Order, Role, SeatKey, SlotId, Target, Vec2,
-    encode_frame_to_vec,
+    Cheat, ClientMsg, EntityId, Fixed, HeroId, ItemSlot, Order, Role, SeatKey, SlotId, Target,
+    Vec2, encode_frame_to_vec,
 };
 
 /// One piece: the connection, then the message's payload.
@@ -96,6 +96,47 @@ fn main() {
                 1,
                 Order::Attack {
                     target: at(100, 100),
+                },
+            ),
+        ),
+        // The neutral slot: Madstone by cheat, a craft, a use of what it made and one of an
+        // empty slot past the bag.
+        (
+            0,
+            order(
+                3,
+                Order::Cheat {
+                    cheat: Cheat::Madstone { amount: 6 },
+                },
+            ),
+        ),
+        (
+            0,
+            order(
+                4,
+                Order::CraftNeutral {
+                    artifact: 0,
+                    enchantment: 0,
+                },
+            ),
+        ),
+        (
+            0,
+            order(
+                5,
+                Order::Use {
+                    slot: ItemSlot::NEUTRAL,
+                    target: Target::None,
+                },
+            ),
+        ),
+        (
+            0,
+            order(
+                6,
+                Order::Use {
+                    slot: ItemSlot(200),
+                    target: Target::None,
                 },
             ),
         ),

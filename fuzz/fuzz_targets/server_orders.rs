@@ -2,7 +2,8 @@
 //! path: validation on receipt, the delay line, validation again on release,
 //! the tick, and each side's view encoded as it is sent. The input is replay
 //! order records, so a recorded match seeds it; the first byte sets the map,
-//! cheats and the order delay.
+//! cheats, the hero pairing and the order delay; bit 4 turns neutral items on, so the craft and
+//! neutral slot use orders are reached.
 #![no_main]
 
 use bota_proto::{
@@ -18,6 +19,11 @@ use libfuzzer_sys::fuzz_target;
 const MAX_TICKS_PER_RECORD: u32 = 8;
 /// Ticks one input may run at most.
 const MAX_TICKS: u32 = 300;
+
+/// The knobs that shape the match: bits 0-2 and bit 4 (neutral items) as bit 3.
+fn shape(knobs: u8) -> u8 {
+    (knobs & 7) | ((knobs >> 1) & 8)
+}
 
 fn config(knobs: u8) -> MatchConfig {
     let pick = |slot: u8, team, hero| Pick {
@@ -50,7 +56,7 @@ fn config(knobs: u8) -> MatchConfig {
         runes: bota_core::map_of(MapId(if knobs & 1 == 0 { 2 } else { 0 })).default_runes,
         catalogue: bota_core::Catalogue::FULL,
         economy_events: Vec::new(),
-        neutral_items: false,
+        neutral_items: knobs & 8 != 0,
     }
 }
 
@@ -58,9 +64,9 @@ fn config(knobs: u8) -> MatchConfig {
 /// takes far longer than an input runs.
 fn fresh(cfg: &MatchConfig, knobs: u8) -> World {
     static WORLDS: OnceLock<Mutex<Vec<Option<World>>>> = OnceLock::new();
-    let worlds = WORLDS.get_or_init(|| Mutex::new(vec![None; 8]));
+    let worlds = WORLDS.get_or_init(|| Mutex::new(vec![None; 16]));
     let mut worlds = worlds.lock().expect("one fuzzing thread");
-    worlds[usize::from(knobs & 7)]
+    worlds[usize::from(knobs)]
         .get_or_insert_with(|| World::for_match(cfg, cfg.rng()))
         .clone()
 }
@@ -77,8 +83,9 @@ fuzz_target!(|data: &[u8]| {
     let Some((&knobs, rest)) = data.split_first() else {
         return;
     };
-    let cfg = config(knobs & 7);
-    let mut world = fresh(&cfg, knobs);
+    let shaped = shape(knobs);
+    let cfg = config(shaped);
+    let mut world = fresh(&cfg, shaped);
     let delay = OrderDelay {
         base: u32::from(knobs >> 6),
         jitter: u32::from((knobs >> 3) & 1),

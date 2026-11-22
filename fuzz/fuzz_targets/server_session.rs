@@ -70,7 +70,7 @@ fn opts() -> ServerOpts {
         heroes: None,
         abandon_unjoined: true,
         empty_after: Some(Duration::from_millis(50)),
-        neutral_items: false,
+        neutral_items: true,
     }
 }
 

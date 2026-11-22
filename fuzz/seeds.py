@@ -79,7 +79,7 @@ def main(path):
         write("client_replay", "packed", b"\x01" + start[len(ZSTD_MAGIC) :])
     for start in range(0, len(orders), 64):
         chunk = frames(orders[start : start + 64])
-        for knobs in (0x00, 0x02, 0x45):
+        for knobs in (0x00, 0x02, 0x45, 0x12):
             write("server_orders", f"{start}-{knobs:02x}", bytes([knobs]) + chunk)
 
 
