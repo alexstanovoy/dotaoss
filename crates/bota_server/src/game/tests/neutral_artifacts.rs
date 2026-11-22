@@ -1,11 +1,11 @@
 //! End-to-end tests for the Tier 1 neutral artifacts (ids 164-175): a real match with the knob
 //! on, the artifact crafted and used through orders, its numbers read from the imported data.
 
-use bota_core::{item_by_key, item_def};
-use bota_proto::{Cheat, ControlKind, EventKind, Inflictor, ItemId, ItemSlot, Order, RejectReason, SlotId, Target, Team, Vec2};
+use bota_core::{MELEE_CREEP, item_by_key, item_def, rules};
+use bota_proto::{Cheat, ControlKind, EffectId, EventKind, Fixed, Inflictor, ItemId, ItemSlot, Order, RejectReason, SlotId, Target, Team, Vec2};
 use super::support::thinking_creep_of;
 use super::neutral_items::{DIRE, RADIANT, duel_world, give, grant_madstone, hero_of, set_time, start_game};
-use crate::game::{Entity, World, perspective::visible_events, wire_id};
+use crate::game::{Entity, ItemStack, World, perspective::visible_events, wire_id};
 
 const MID: Vec2 = Vec2::from_ints(7500, 7500);
 
@@ -74,6 +74,15 @@ fn neutral_use(target: Target) -> Order {
     }
 }
 
+fn neutral_stack(world: &World, hero: Entity) -> ItemStack {
+    world
+        .inventory
+        .get(hero)
+        .and_then(|bag| bag.neutral)
+        .expect("a crafted neutral artifact")
+        .artifact
+}
+
 fn pools(world: &mut World, health: u8, mana: u8) {
     give(
         world,
@@ -112,6 +121,20 @@ fn disarm_dire(world: &mut World, ticks: u32) {
             },
         },
     );
+}
+
+fn wears(world: &World, unit: Entity, effect: EffectId) -> bool {
+    world.modifiers.get(unit).is_some_and(|modifiers| {
+        modifiers
+            .active()
+            .any(|held| held.kind.effect_id() == effect)
+    })
+}
+
+fn run_ticks(world: &mut World, ticks: u32) {
+    for _ in 0..ticks {
+        world.advance_trusted(&[]);
+    }
 }
 
 /// The health the hero gains on the tick its attack at `target` lands, beyond what that tick's
@@ -267,4 +290,80 @@ fn artifact02_chipped_vest_returns_damage_while_it_is_the_neutral_artifact() {
 #[test]
 fn artifact02_chipped_vest_returns_nothing_once_recrafted_away() {
     assert_eq!(returned_over_a_fight(true), Vec::<i32>::new());
+}
+
+#[test]
+fn artifact03_kobold_cup_hastens_allies_within_its_radius_for_its_duration() {
+    let (mut world, cup) = world_with_tier1_artifact("item_kobold_cup");
+    let hero = hero_of(&world, RADIANT);
+    duel_at_mid(&mut world);
+    let radius = value(cup, "buff_radius");
+    let near = world.spawn_unit(&MELEE_CREEP, Team::Radiant, MID + Vec2::from_ints(radius - 100, 0));
+    let far = world.spawn_unit(&MELEE_CREEP, Team::Radiant, MID - Vec2::from_ints(radius + 100, 0));
+    world.settle();
+    let effect = item_def(cup).expect("cup").modifiers[0].effect;
+    let before = world.stats.get(near).expect("stats").move_speed;
+    pools(&mut world, 100, 100);
+    give(&mut world, RADIANT, neutral_use(Target::None));
+    run_ticks(&mut world, 2);
+    assert!(wears(&world, hero, effect), "the user is hastened");
+    assert!(wears(&world, near, effect), "an ally in the radius is");
+    assert!(!wears(&world, far, effect), "an ally past it is not");
+    assert!(!wears(&world, hero_of(&world, DIRE), effect), "a foe is not");
+    let after = world.stats.get(near).expect("stats").move_speed;
+    let gain = after - before;
+    let expected = Fixed {
+        raw: before.raw * value(cup, "movespeed_pct") / 100,
+    };
+    assert!((gain - expected).raw.abs() <= 64, "gain {gain:?} of {expected:?}");
+    let seconds = value(cup, "buff_duration") as u32;
+    run_ticks(&mut world, seconds * rules::TICKS_PER_SECOND);
+    assert!(!wears(&world, near, effect), "it wears off");
+}
+
+#[test]
+fn artifact03_kobold_cup_costs_its_mana_and_waits_its_cooldown() {
+    let (mut world, cup) = world_with_tier1_artifact("item_kobold_cup");
+    let hero = hero_of(&world, RADIANT);
+    pools(&mut world, 100, 100);
+    let mana = world.mana.get(hero).expect("mana").mana;
+    give(&mut world, RADIANT, neutral_use(Target::None));
+    let spent = (mana - world.mana.get(hero).expect("mana").mana).to_int();
+    let def = item_def(cup).expect("cup");
+    assert!((def.mana_cost - 1..=def.mana_cost).contains(&spent), "spent {spent}");
+    let wait = neutral_stack(&world, hero).cooldown;
+    assert!(
+        (def.cooldown - 2..=def.cooldown).contains(&wait),
+        "waits {wait} of {}",
+        def.cooldown
+    );
+}
+
+#[test]
+fn artifact03_kobold_cup_is_refused_during_its_cooldown() {
+    let (mut world, _) = world_with_tier1_artifact("item_kobold_cup");
+    pools(&mut world, 100, 100);
+    give(&mut world, RADIANT, neutral_use(Target::None));
+    assert_eq!(
+        world.validate_order(RADIANT, None, &neutral_use(Target::None)),
+        Err(RejectReason::OnCooldown)
+    );
+}
+
+#[test]
+fn artifact03_kobold_cup_is_refused_without_the_mana() {
+    let (mut world, _) = world_with_tier1_artifact("item_kobold_cup");
+    pools(&mut world, 100, 0);
+    assert_eq!(
+        world.validate_order(RADIANT, None, &neutral_use(Target::None)),
+        Err(RejectReason::NotEnoughMana)
+    );
+}
+
+#[test]
+fn artifact03_kobold_cup_is_gone_with_a_recraft() {
+    let (mut world, cup) = world_with_tier1_artifact("item_kobold_cup");
+    let hero = hero_of(&world, RADIANT);
+    let next = recraft_away_from(&mut world, RADIANT, cup);
+    assert_eq!(neutral_stack(&world, hero).id, next);
 }

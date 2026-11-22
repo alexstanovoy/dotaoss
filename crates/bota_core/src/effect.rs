@@ -313,6 +313,7 @@ const EFFECT_ROWS: &[EffectDef] = &[
         own_side_only: true,
         ..buff(133, "modifier_smoke_of_deceit")
     },
+    buff(134, "modifier_item_kobold_cup"),
 ];
 
 /// How many effect ids the protocol has ever handed out, retired ones

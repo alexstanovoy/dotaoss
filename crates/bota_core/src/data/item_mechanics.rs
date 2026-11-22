@@ -2024,7 +2024,26 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     neutral_from(&ITEM_POLLIWOG_CHARM),
     neutral_from(&ITEM_SEEDS_OF_SERENITY),
     neutral_from(&ITEM_FORAGERS_KIT),
-    neutral_from(&ITEM_KOBOLD_CUP),
+    ItemDef {
+        // Janggo's grant: a timed buff laid on every allied unit about the user, the user too.
+        modifiers: &[ItemModifier {
+            ticks: ticks(&ITEM_KOBOLD_CUP, "buff_duration"),
+            ..ItemModifier::buff(
+                EffectId(134),
+                Buff::of(
+                    Stat::MovePct,
+                    [int(&ITEM_KOBOLD_CUP, "movespeed_pct"); 4],
+                ),
+            )
+        }],
+        aim: Some(Aim::Own),
+        immediate: true,
+        effect: UseSpec::Support(AreaSupport {
+            grants: &[0],
+            ..AreaSupport::recovery(int(&ITEM_KOBOLD_CUP, "buff_radius"), 0, 0)
+        }),
+        ..neutral_from(&ITEM_KOBOLD_CUP)
+    },
     neutral_from(&ITEM_STONEFEATHER_SATCHEL),
     neutral_from(&ITEM_POGO_STICK),
     // Tier 1-4 multi-level enchantments.
