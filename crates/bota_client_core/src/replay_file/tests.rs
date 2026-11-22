@@ -2,6 +2,8 @@
 //! bounded, and a stream that asks for more is refused up front.
 
 use std::io::{ErrorKind, Read};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
@@ -316,5 +318,129 @@ fn a_trailer_of_more_bytes_than_a_replay_carries_is_refused_however_it_is_split(
             "bytes after the end of the replay's stream: \
              the trailer holds more than {MAX_TRAILER_BYTES} bytes"
         ),
+    );
+}
+
+/// Wraps any reader and records how many bytes were pulled from it.
+struct SpyReader<R> {
+    inner: R,
+    pulled: Arc<AtomicU64>,
+}
+
+impl<R: Read> Read for SpyReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.pulled.fetch_add(n as u64, Ordering::Relaxed);
+        Ok(n)
+    }
+}
+
+/// Streams a valid zstd header followed by zero-length non-last raw blocks up to `total_bytes`,
+/// then a final empty block: every block produces zero output bytes so a single `decoder.read`
+/// consumes the entire stream unless the underlying reader enforces the file cap itself.
+struct EmptyBlockStream {
+    header: [u8; 6],
+    pos: u64,
+    total_non_last: u64,
+}
+
+impl Read for EmptyBlockStream {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let end = 6 + self.total_non_last + 3;
+        if self.pos >= end {
+            return Ok(0);
+        }
+        let mut written = 0;
+        while written < buf.len() && self.pos < end {
+            if self.pos < 6 {
+                buf[written] = self.header[self.pos as usize];
+                self.pos += 1;
+                written += 1;
+            } else if self.pos < 6 + self.total_non_last {
+                let left = (6 + self.total_non_last - self.pos).min((buf.len() - written) as u64)
+                    as usize;
+                buf[written..written + left].fill(0);
+                self.pos += left as u64;
+                written += left;
+            } else {
+                let tail = [1u8, 0, 0];
+                let idx = (self.pos - (6 + self.total_non_last)) as usize;
+                buf[written] = tail[idx];
+                self.pos += 1;
+                written += 1;
+            }
+        }
+        Ok(written)
+    }
+}
+
+#[test]
+fn empty_zstd_blocks_cannot_read_past_the_file_size_ceiling_in_one_read() {
+    let pulled = Arc::new(AtomicU64::new(0));
+    let mut header = [0u8; 6];
+    header[..4].copy_from_slice(&ZSTD_MAGIC);
+    header[4] = 0x00;
+    header[5] = 7 << 3;
+    // Align to 3-byte empty raw blocks past MAX_REPLAY_FILE_BYTES by ~1 MiB.
+    let total_non_last = ((MAX_REPLAY_FILE_BYTES + (1 << 20)) / 3) * 3;
+    let stream = SpyReader {
+        inner: EmptyBlockStream {
+            header,
+            pos: 0,
+            total_non_last,
+        },
+        pulled: Arc::clone(&pulled),
+    };
+    let mut replay = UnpackedReplay::new(stream);
+    let mut buf = [0u8; 64];
+    let refused = replay
+        .read(&mut buf)
+        .expect_err("empty blocks past the file size cap must fail inside the first read");
+    assert_eq!(refused.kind(), ErrorKind::InvalidData);
+    assert_eq!(
+        refused.to_string(),
+        format!("the replay file is past {MAX_REPLAY_FILE_BYTES} bytes"),
+    );
+    let seen = pulled.load(Ordering::Relaxed);
+    assert!(
+        seen <= MAX_REPLAY_FILE_BYTES + 1,
+        "reader pulled {seen} bytes past the {MAX_REPLAY_FILE_BYTES}-byte ceiling"
+    );
+}
+
+#[test]
+fn a_trailer_crossing_the_file_size_ceiling_stops_without_copying_past_the_cap() {
+    // Fill the stream to just below MAX_REPLAY_FILE_BYTES, then append a 1 MiB skippable trailer
+    // so the combined file crosses MAX_REPLAY_FILE_BYTES inside the trailer payload.
+    let block_file_len = 3 + BLOCK as u64;
+    let raw_blocks = (MAX_REPLAY_FILE_BYTES - 6 - 3 - 64) / block_file_len;
+    let stream_len_so_far = 6 + raw_blocks * block_file_len;
+    let pad_raw = (MAX_REPLAY_FILE_BYTES - 16 - stream_len_so_far - 3) as usize;
+    let mut tail = Vec::new();
+    let header = 1u32 | ((pad_raw as u32) << 3);
+    tail.extend(&header.to_le_bytes()[..3]);
+    tail.resize(tail.len() + pad_raw, 0xA5);
+    // Skippable frame header (8 bytes) + 1 MiB payload (well under MAX_TRAILER_BYTES = 2 MiB).
+    let trailer_payload: u32 = 1 << 20;
+    tail.extend(0x184D_2A50u32.to_le_bytes());
+    tail.extend(trailer_payload.to_le_bytes());
+    tail.resize(tail.len() + trailer_payload as usize, 0);
+
+    let pulled = Arc::new(AtomicU64::new(0));
+    let reader = SpyReader {
+        inner: RawBlockStream::new(raw_blocks, tail),
+        pulled: Arc::clone(&pulled),
+    };
+    let (_, ended) = drain_reader(reader);
+    let refused = ended.expect_err("trailer crossing the file size ceiling must be refused");
+    assert_eq!(refused.kind(), ErrorKind::InvalidData);
+    assert_eq!(
+        refused.to_string(),
+        format!("the replay file is past {MAX_REPLAY_FILE_BYTES} bytes"),
+    );
+    let seen = pulled.load(Ordering::Relaxed);
+    assert!(
+        seen <= MAX_REPLAY_FILE_BYTES + 1,
+        "trailer walk pulled {seen} bytes past the {MAX_REPLAY_FILE_BYTES}-byte ceiling"
     );
 }

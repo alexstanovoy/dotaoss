@@ -97,8 +97,7 @@ impl Counted {
         let mut bytes_left = MAX_TRAILER_BYTES as u64;
         for _ in 0..=MAX_TRAILER_FRAMES {
             let mut head = [0u8; 8];
-            let got = read_up_to(&mut self.file, &mut head)?;
-            self.taken += got as u64;
+            let got = read_up_to(self, &mut head)?;
             if got == 0 {
                 return Ok(None);
             }
@@ -115,8 +114,7 @@ impl Counted {
                 )));
             }
             bytes_left -= size;
-            let skipped = io::copy(&mut (&mut self.file).take(size), &mut io::sink())?;
-            self.taken += skipped;
+            let skipped = io::copy(&mut Read::by_ref(self).take(size), &mut io::sink())?;
             if skipped < size {
                 return Ok(Some("a frame cut short".to_owned()));
             }
@@ -143,7 +141,22 @@ fn read_up_to(reader: &mut impl Read, buf: &mut [u8]) -> io::Result<usize> {
 
 impl Read for Counted {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let read = self.file.read(buf)?;
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        if self.taken >= MAX_REPLAY_FILE_BYTES {
+            let mut extra = [0u8; 1];
+            let read = self.file.read(&mut extra)?;
+            if read == 0 {
+                return Ok(0);
+            }
+            self.taken += read as u64;
+            return Err(invalid(format!(
+                "the replay file is past {MAX_REPLAY_FILE_BYTES} bytes"
+            )));
+        }
+        let allowed = (MAX_REPLAY_FILE_BYTES - self.taken).min(buf.len() as u64) as usize;
+        let read = self.file.read(&mut buf[..allowed])?;
         self.taken += read as u64;
         Ok(read)
     }
@@ -176,9 +189,13 @@ fn read_open(
     decoder: &mut StreamingDecoder<Counted, FrameDecoder>,
     buf: &mut [u8],
 ) -> io::Result<usize> {
-    let read = decoder
-        .read(buf)
-        .map_err(|error| invalid(format!("the replay's stream is broken: {error}")))?;
+    let read = match decoder.read(buf) {
+        Ok(read) => read,
+        Err(error) => {
+            decoder.get_mut().check_file_size()?;
+            return Err(invalid(format!("the replay's stream is broken: {error}")));
+        }
+    };
     let counted = decoder.get_mut();
     counted.unpacked += read as u64;
     let most = counted
