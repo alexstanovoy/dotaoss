@@ -912,13 +912,21 @@ impl ClientSession {
         enchantment: u8,
     ) -> crate::order_legality::Verdict {
         let enabled = self.statics.metadata().neutral_items;
-        let game_seconds = self.current.as_ref().and_then(|view| {
-            let clock = view
-                .tick
-                .saturating_add(view.clock.map_or(0, |shift| shift.game));
-            let schedule = bota_core::rules::Schedule::of(self.statics.metadata().pregame_ticks);
-            bota_core::neutral_game_seconds(clock, schedule)
-        });
+        if !enabled {
+            return crate::order_legality::Verdict::Illegal(
+                bota_proto::RejectReason::NeutralItemsDisabled,
+            );
+        }
+        let Some(view) = self.current.as_ref() else {
+            return crate::order_legality::Verdict::Unknown(
+                crate::order_legality::UnknownReason::HiddenState,
+            );
+        };
+        let clock = view
+            .tick
+            .saturating_add(view.clock.map_or(0, |shift| shift.game));
+        let schedule = bota_core::rules::Schedule::of(self.statics.metadata().pregame_ticks);
+        let game_seconds = bota_core::neutral_game_seconds(clock, schedule);
         crate::order_legality::craft_neutral_legality(
             enabled,
             game_seconds,
