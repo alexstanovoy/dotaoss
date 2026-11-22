@@ -1694,3 +1694,100 @@ fn post_65_minute_unlimited_madstone_cap_allows_camp_clear_earning_after_tier4()
         "at 65:00+ unlimited cap lifts and clearing a regular camp earns 2 Madstone"
     );
 }
+
+#[test]
+fn neutral_crafting_and_equipped_events_emit_only_on_change_and_first_sight() {
+    let mut world = duel_world(true, 9);
+    // Tick 1: StartGame changes game time & unlocks Tier 1 -> emits initial NeutralCrafting.
+    let ev1 = give(
+        &mut world,
+        RADIANT,
+        Order::Cheat {
+            cheat: Cheat::StartGame,
+        },
+    );
+    let r_ev1 = visible_events(&ev1, Some(Team::Radiant));
+    assert!(
+        r_ev1
+            .iter()
+            .any(|e| matches!(e, EventKind::NeutralCrafting(v) if v.slot == RADIANT)),
+        "initial NeutralCrafting must be emitted on first tick"
+    );
+
+    // Tick 2: nothing changed -> ZERO NeutralCrafting or NeutralEquipped events.
+    let ev2 = world.advance_trusted(&[]);
+    let all2 = visible_events(&ev2, None);
+    assert!(
+        !all2.iter().any(|e| matches!(
+            e,
+            EventKind::NeutralCrafting(_) | EventKind::NeutralEquipped { .. }
+        )),
+        "unchanged tick must not re-emit NeutralCrafting or NeutralEquipped"
+    );
+
+    // Grant Madstone and craft Tier 1 while fogged from Dire.
+    grant_madstone(&mut world, RADIANT, 6);
+    let ev_craft = give(
+        &mut world,
+        RADIANT,
+        Order::CraftNeutral {
+            artifact: 0,
+            enchantment: 0,
+        },
+    );
+    assert!(
+        visible_events(&ev_craft, Some(Team::Radiant))
+            .iter()
+            .any(|e| matches!(e, EventKind::NeutralEquipped { slot, .. } if *slot == RADIANT)),
+        "Radiant receives NeutralEquipped on craft"
+    );
+    assert!(
+        !visible_events(&ev_craft, Some(Team::Dire))
+            .iter()
+            .any(|e| matches!(e, EventKind::NeutralEquipped { slot, .. } if *slot == RADIANT)),
+        "fogged Dire does not receive Radiant's NeutralEquipped"
+    );
+
+    // Unchanged tick after craft -> ZERO neutral events for either side.
+    let ev_idle = world.advance_trusted(&[]);
+    assert!(
+        !visible_events(&ev_idle, None).iter().any(|e| matches!(
+            e,
+            EventKind::NeutralCrafting(_) | EventKind::NeutralEquipped { .. }
+        )),
+        "unchanged tick after craft must emit zero neutral events"
+    );
+
+    // Radiant teleports into Dire vision -> Dire receives NeutralEquipped ONCE, Radiant does NOT.
+    let dire_pos = world.pos(hero_of(&world, DIRE)).expect("dire pos");
+    let ev_seen = give(
+        &mut world,
+        RADIANT,
+        Order::Cheat {
+            cheat: Cheat::Teleport {
+                at: dire_pos + Vec2::from_ints(150, 0),
+            },
+        },
+    );
+    assert!(
+        visible_events(&ev_seen, Some(Team::Dire))
+            .iter()
+            .any(|e| matches!(e, EventKind::NeutralEquipped { slot, .. } if *slot == RADIANT)),
+        "Dire receives Radiant's NeutralEquipped on first sight"
+    );
+    assert!(
+        !visible_events(&ev_seen, Some(Team::Radiant))
+            .iter()
+            .any(|e| matches!(e, EventKind::NeutralEquipped { slot, .. } if *slot == RADIANT)),
+        "Radiant is not re-sent unchanged NeutralEquipped when Dire spots it"
+    );
+
+    // Next tick while still in vision -> ZERO NeutralEquipped events for either side.
+    let ev_still_seen = world.advance_trusted(&[]);
+    assert!(
+        !visible_events(&ev_still_seen, None)
+            .iter()
+            .any(|e| matches!(e, EventKind::NeutralEquipped { .. })),
+        "staying in vision without a change must emit zero NeutralEquipped events"
+    );
+}

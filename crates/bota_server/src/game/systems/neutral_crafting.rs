@@ -8,8 +8,8 @@ use bota_core::{
 use bota_proto::{EventKind, NeutralCraftingView, RejectReason, SlotId, Team};
 
 use crate::game::{
-    Entity, Event, EventVisibility, ItemStack, NeutralCraftingSeat, NeutralCraftingWorld,
-    NeutralSlot, World,
+    Entity, Event, EventVisibility, ItemStack, NeutralCraftingEmitted, NeutralCraftingSeat,
+    NeutralCraftingWorld, NeutralEquippedKey, NeutralSlot, World,
 };
 
 impl World {
@@ -246,66 +246,118 @@ impl World {
         self.ensure_neutral_offers();
     }
 
-    /// Restated per-tick events for neutral crafting (own side + full spectator/replay) and
-    /// equipped neutral items (own side + full spectator/replay + opponent only when hero is
-    /// visible). Emits nothing when neutral items are disabled.
-    pub(crate) fn neutral_crafting_facts(&self, events: &mut Vec<Event>) {
+    /// Emits neutral crafting (own side + full spectator/replay) and equipped neutral slot
+    /// (own side + full spectator/replay + opponent on first sight or change while visible)
+    /// events only when state or visibility changes. Emits nothing when neutral items are off.
+    pub(crate) fn neutral_crafting_facts(&mut self, events: &mut Vec<Event>) {
         if !self.neutral_crafting.enabled {
             return;
         }
-        let seconds = neutral_game_seconds(self.clock(), self.schedule());
-        for (index, seat) in self.seats.iter().enumerate() {
-            let nc = self
-                .neutral_crafting
+        if self.neutral_crafting.seats.len() < self.seats.len() {
+            self.neutral_crafting
                 .seats
-                .get(index)
-                .copied()
-                .unwrap_or_default();
-            let offer_tier = nc.offer.map(|offer| offer.tier);
-            let craft_cost =
-                offer_tier.and_then(|_| neutral_craft_cost(nc.crafted_tier, nc.recrafts));
-            let (artifacts, enchantments) = match nc.offer {
-                Some(offer) => (offer.artifacts().to_vec(), offer.enchantments().to_vec()),
-                None => (Vec::new(), Vec::new()),
-            };
-            let own_side = EventVisibility::OneTeam(seat.team);
-            events.push(Event::Fact {
-                kind: EventKind::NeutralCrafting(Box::new(NeutralCraftingView {
-                    slot: seat.slot,
-                    madstone: nc.madstone,
-                    madstone_cap: madstone_cap(nc.crafted_tier, seconds),
-                    crafted_tier: nc.crafted_tier,
-                    recrafts: nc.recrafts,
-                    offer_tier,
-                    craft_cost,
-                    artifacts,
-                    enchantments,
-                })),
-                visible_to: own_side,
-                gold_hidden_from: None,
-                source_told_to: own_side,
-            });
-            if let Some(hero) = seat.unit
-                && let Some(equipped) = self.inventory.get(hero).and_then(|bag| bag.neutral)
-            {
-                let vis = if self.alive(hero) {
-                    self.who_may_know(hero, None)
-                } else {
-                    own_side
-                };
-                events.push(Event::Fact {
-                    kind: EventKind::NeutralEquipped {
-                        slot: seat.slot,
-                        artifact: equipped.artifact.id,
-                        enchantment: equipped.enchantment.id,
-                        enchantment_level: equipped.enchantment.level,
-                        tier: equipped.tier,
-                    },
-                    visible_to: vis,
-                    gold_hidden_from: None,
-                    source_told_to: vis,
-                });
-            }
+                .resize(self.seats.len(), NeutralCraftingSeat::default());
         }
+        let seconds = neutral_game_seconds(self.clock(), self.schedule());
+        for index in 0..self.seats.len() {
+            self.emit_seat_neutral_crafting(index, seconds, events);
+            self.emit_seat_neutral_equipped(index, events);
+        }
+    }
+
+    fn emit_seat_neutral_crafting(
+        &mut self,
+        index: usize,
+        seconds: Option<u32>,
+        events: &mut Vec<Event>,
+    ) {
+        let seat_slot = self.seats[index].slot;
+        let seat_team = self.seats[index].team;
+        let nc = self.neutral_crafting.seats[index];
+        let offer_tier = nc.offer.map(|offer| offer.tier);
+        let craft_cost = offer_tier.and_then(|_| neutral_craft_cost(nc.crafted_tier, nc.recrafts));
+        let cap = madstone_cap(nc.crafted_tier, seconds);
+        let key = NeutralCraftingEmitted {
+            madstone: nc.madstone,
+            madstone_cap: cap,
+            crafted_tier: nc.crafted_tier,
+            recrafts: nc.recrafts,
+            craft_cost,
+            offer: nc.offer,
+        };
+        if nc.emitted.crafting == Some(key) {
+            return;
+        }
+        self.neutral_crafting.seats[index].emitted.crafting = Some(key);
+        let (artifacts, enchantments) = match nc.offer {
+            Some(offer) => (offer.artifacts().to_vec(), offer.enchantments().to_vec()),
+            None => (Vec::new(), Vec::new()),
+        };
+        let own_side = EventVisibility::OneTeam(seat_team);
+        events.push(Event::Fact {
+            kind: EventKind::NeutralCrafting(Box::new(NeutralCraftingView {
+                slot: seat_slot,
+                madstone: nc.madstone,
+                madstone_cap: cap,
+                crafted_tier: nc.crafted_tier,
+                recrafts: nc.recrafts,
+                offer_tier,
+                craft_cost,
+                artifacts,
+                enchantments,
+            })),
+            visible_to: own_side,
+            gold_hidden_from: None,
+            source_told_to: own_side,
+        });
+    }
+
+    fn emit_seat_neutral_equipped(&mut self, index: usize, events: &mut Vec<Event>) {
+        let seat_slot = self.seats[index].slot;
+        let seat_team = self.seats[index].team;
+        let Some(hero) = self.seats[index].unit else {
+            return;
+        };
+        let Some(equipped) = self.inventory.get(hero).and_then(|bag| bag.neutral) else {
+            return;
+        };
+        let key = NeutralEquippedKey {
+            artifact: equipped.artifact.id,
+            enchantment: equipped.enchantment.id,
+            enchantment_level: equipped.enchantment.level,
+            tier: equipped.tier,
+        };
+        let own_side = EventVisibility::OneTeam(seat_team);
+        let vis = if self.alive(hero) {
+            self.who_may_know(hero, None)
+        } else {
+            own_side
+        };
+        let prev = self.neutral_crafting.seats[index].emitted.equipped;
+        let tell_radiant = vis.tells(Team::Radiant) && prev[0] != Some(key);
+        let tell_dire = vis.tells(Team::Dire) && prev[1] != Some(key);
+        if !(tell_radiant || tell_dire) {
+            return;
+        }
+        let cache = &mut self.neutral_crafting.seats[index].emitted.equipped;
+        if tell_radiant {
+            cache[0] = Some(key);
+        }
+        if tell_dire {
+            cache[1] = Some(key);
+        }
+        let emit_vis = EventVisibility::of(tell_radiant, tell_dire);
+        events.push(Event::Fact {
+            kind: EventKind::NeutralEquipped {
+                slot: seat_slot,
+                artifact: key.artifact,
+                enchantment: key.enchantment,
+                enchantment_level: key.enchantment_level,
+                tier: key.tier,
+            },
+            visible_to: emit_vis,
+            gold_hidden_from: None,
+            source_told_to: emit_vis,
+        });
     }
 }

@@ -24,6 +24,35 @@ state_hash!(NeutralSlot {
     tier
 });
 
+/// Compact copy of the last [`bota_proto::NeutralCraftingView`] emitted for one seat, used to
+/// emit updates on change rather than every tick.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NeutralCraftingEmitted {
+    pub madstone: u16,
+    pub madstone_cap: Option<u16>,
+    pub crafted_tier: u8,
+    pub recrafts: u16,
+    pub craft_cost: Option<u16>,
+    pub offer: Option<NeutralOffer>,
+}
+
+/// Compact copy of the last equipped neutral item told to one side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NeutralEquippedKey {
+    pub artifact: bota_proto::ItemId,
+    pub enchantment: bota_proto::ItemId,
+    pub enchantment_level: u8,
+    pub tier: u8,
+}
+
+/// Per-seat event-emission cache for on-change neutral wire updates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NeutralEmitCache {
+    pub crafting: Option<NeutralCraftingEmitted>,
+    /// Last equipped neutral slot told to `[Radiant, Dire]`.
+    pub equipped: [Option<NeutralEquippedKey>; 2],
+}
+
 /// One seat's Madstone balance, tier progression, and current offer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NeutralCraftingSeat {
@@ -34,6 +63,8 @@ pub struct NeutralCraftingSeat {
     pub recrafts: u16,
     /// Materialized deterministic offer for the next unlocked tier, if any.
     pub offer: Option<NeutralOffer>,
+    /// Last wire events emitted for this seat (excluded from simulation state hash).
+    pub emitted: NeutralEmitCache,
 }
 
 impl StateHash for NeutralCraftingSeat {
@@ -104,6 +135,7 @@ impl crate::engine::Specimen for NeutralCraftingWorld {
                 crafted_tier: 1,
                 recrafts: 2,
                 offer: Some(offer),
+                emitted: NeutralEmitCache::default(),
             }],
         }
     }
