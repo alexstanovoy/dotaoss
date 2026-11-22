@@ -259,10 +259,12 @@ fn frame_of_exact_len(total_len: usize) -> Vec<u8> {
     .expect("probe frame encodes");
     let overhead = probe.len() - (total_len - 16);
     let mut payload_len = total_len - overhead;
-    let mut frame = bota_proto::encode_frame_to_vec(&ReplayRecord::Msg(ServerMsg::Compressed(
-        vec![0u8; payload_len],
-    )))
-    .expect("exact frame encodes");
+    let mut frame =
+        bota_proto::encode_frame_to_vec(&ReplayRecord::Msg(ServerMsg::Compressed(vec![
+            0u8;
+            payload_len
+        ])))
+        .expect("exact frame encodes");
     if frame.len() != total_len {
         payload_len = (payload_len as isize + (total_len as isize - frame.len() as isize)) as usize;
         frame = bota_proto::encode_frame_to_vec(&ReplayRecord::Msg(ServerMsg::Compressed(
@@ -361,7 +363,11 @@ fn uncompressed_replays_are_capped_at_the_file_size_ceiling() {
     while !player.finished() && player.error().is_none() {
         let _ = player.poll(0.0);
     }
-    assert!(player.error().is_none(), "exact ceiling: {:?}", player.error());
+    assert!(
+        player.error().is_none(),
+        "exact ceiling: {:?}",
+        player.error()
+    );
     assert!(player.finished());
     assert_eq!(pulled.get(), ceiling);
 

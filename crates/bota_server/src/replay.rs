@@ -54,7 +54,8 @@ const TRAILER_RESERVE: u64 = (bota_replay::limits::MAX_META_BYTES
     + bota_replay::limits::END_RESERVE_BYTES
     + bota_replay::trailer::OVERHEAD) as u64;
 
-const _: () = assert!(bota_replay::limits::DEFAULT_REPLAY_MAX_BYTES >= CLOSE_MARGIN + TRAILER_RESERVE);
+const _: () =
+    assert!(bota_replay::limits::DEFAULT_REPLAY_MAX_BYTES >= CLOSE_MARGIN + TRAILER_RESERVE);
 
 /// Appends [`ReplayRecord`] frames to a `.brp` file, as one Zstandard stream, and runs the
 /// metadata recorder over the same records: its file is written at the end to `--meta`, and
@@ -422,10 +423,8 @@ mod tests {
 
     #[test]
     fn a_replay_past_its_unpacked_cap_closes_whole() {
-        let path = std::env::temp_dir().join(format!(
-            "bota-unpacked-cap-{}.brp",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("bota-unpacked-cap-{}.brp", std::process::id()));
         let mut writer = super::ReplayWriter::create(&path, Some(16 << 20)).expect("writer");
         let header_bytes = writer.unpacked;
         let event = ReplayRecord::Msg(ServerMsg::Events {
@@ -438,7 +437,10 @@ mod tests {
         writer.record(&event);
         assert!(!writer.truncated, "exact cap still fits");
         writer.record(&event);
-        assert!(writer.truncated, "passing the unpacked cap closes the stream");
+        assert!(
+            writer.truncated,
+            "passing the unpacked cap closes the stream"
+        );
         assert!(writer.out.is_none());
         let truncated = writer.finish();
         assert!(truncated);

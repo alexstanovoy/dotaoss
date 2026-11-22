@@ -454,8 +454,8 @@ impl Read for EmptyBlockStream {
                 self.pos += 1;
                 written += 1;
             } else if self.pos < 6 + self.total_non_last {
-                let left = (6 + self.total_non_last - self.pos).min((buf.len() - written) as u64)
-                    as usize;
+                let left =
+                    (6 + self.total_non_last - self.pos).min((buf.len() - written) as u64) as usize;
                 buf[written..written + left].fill(0);
                 self.pos += left as u64;
                 written += left;

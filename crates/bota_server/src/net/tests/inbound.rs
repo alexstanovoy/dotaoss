@@ -255,13 +255,7 @@ fn closing_a_connection_while_its_reader_waits_ends_the_reader_and_leaves_no_slo
     assert_eq!(inbound.held(), (0, 0), "every slot is released");
     for event in receive.try_iter() {
         assert!(
-            !matches!(
-                event,
-                NetEvent::Msg(
-                    bota_proto::PlayerId(100 | 101 | 102),
-                    _
-                )
-            ),
+            !matches!(event, NetEvent::Msg(bota_proto::PlayerId(100..=102), _)),
             "a closed connection pushed a dead message after draining"
         );
     }
