@@ -5,7 +5,7 @@ use bota_core::{
     camp_madstone_award, craft_neutral_refusal, draw_neutral_offer, hero_def, madstone_cap,
     neutral_craft_cost, neutral_game_seconds, neutral_tier_unlocked, next_neutral_tier,
 };
-use bota_proto::{Attribute, EventKind, NeutralCraftingView, RejectReason, SlotId, Team};
+use bota_proto::{EventKind, NeutralCraftingView, RejectReason, SlotId, Team};
 
 use crate::game::{
     Entity, Event, EventVisibility, ItemStack, NeutralCraftingSeat, NeutralCraftingWorld,
@@ -48,9 +48,7 @@ impl World {
             if seat_nc.offer.is_some_and(|offer| offer.tier == tier) {
                 continue;
             }
-            let primary = hero_def(self.seats[index].hero)
-                .and_then(|def| def.unit.primary)
-                .unwrap_or(Attribute::Strength);
+            let primary = hero_def(self.seats[index].hero).and_then(|def| def.unit.primary);
             let current_artifact = self.seats[index]
                 .unit
                 .and_then(|hero| self.inventory.get(hero))

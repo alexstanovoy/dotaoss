@@ -252,7 +252,7 @@ pub const TOP_UP_ARTIFACT_OPTIONS: bool = true;
 /// uniformly without replacement from the tier's global + primary-attribute pools.
 pub fn draw_neutral_offer(
     tier: u8,
-    primary: Attribute,
+    primary: Option<Attribute>,
     current_artifact: Option<ItemId>,
     mut below: impl FnMut(u32) -> u32,
 ) -> Option<NeutralOffer> {
@@ -377,14 +377,15 @@ fn draw_from_pool(
 
 fn draw_enchantments(
     def: &NeutralTier,
-    primary: Attribute,
+    primary: Option<Attribute>,
     offer: &mut NeutralOffer,
     below: &mut impl FnMut(u32) -> u32,
 ) {
     let specific = match primary {
-        Attribute::Strength => def.enchantments.strength,
-        Attribute::Agility => def.enchantments.agility,
-        Attribute::Intelligence => def.enchantments.intelligence,
+        Some(Attribute::Strength) => def.enchantments.strength,
+        Some(Attribute::Agility) => def.enchantments.agility,
+        Some(Attribute::Intelligence) => def.enchantments.intelligence,
+        None => def.enchantments.universal,
     };
     let mut candidates = [NeutralEnchantmentView {
         item: ItemId(0),
@@ -526,7 +527,7 @@ mod tests {
         // with `TOP_UP_ARTIFACT_OPTIONS == true`, Tier 1 offers all 5 distinct artifacts (4
         // stratified pool draws + 1 weighted top-up from the remaining unpicked Tier 1 pool
         // entries). Flipping `TOP_UP_ARTIFACT_OPTIONS` to `false` changes Tier 1 to 4 in one line.
-        let t1_str = draw_neutral_offer(1, Attribute::Strength, None, &mut roll).expect("t1");
+        let t1_str = draw_neutral_offer(1, Some(Attribute::Strength), None, &mut roll).expect("t1");
         let expected_t1 = if TOP_UP_ARTIFACT_OPTIONS {
             usize::from(NEUTRAL_CRAFTING.tiers[0].artifact_options)
         } else {
@@ -547,12 +548,45 @@ mod tests {
         assert_eq!(t1_str.enchantments().len(), 4);
 
         let kept = t1_str.artifacts()[0];
-        let t2_str = draw_neutral_offer(2, Attribute::Strength, Some(kept), &mut roll).expect("t2");
+        let t2_str =
+            draw_neutral_offer(2, Some(Attribute::Strength), Some(kept), &mut roll).expect("t2");
         assert_eq!(
             t2_str.artifacts().len(),
             usize::from(NEUTRAL_CRAFTING.tiers[1].artifact_options)
         );
         assert!(t2_str.artifacts().contains(&kept));
         assert_eq!(t2_str.enchantments().len(), 5);
+    }
+
+    #[test]
+    fn universal_primary_none_draws_from_universal_enchantment_pool() {
+        let mut seed = 23u32;
+        let mut roll = |n: u32| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            seed % n
+        };
+        let t2_uni = draw_neutral_offer(2, None, None, &mut roll).expect("t2 universal");
+        let titanic = item_by_key("item_enhancement_titanic").expect("titanic");
+        let crude = item_by_key("item_enhancement_crude").expect("crude");
+        assert!(
+            t2_uni.enchantments().iter().any(|e| e.item == titanic),
+            "Universal (primary: None) Tier 2 offer must include Titanic from the universal pool"
+        );
+        assert!(
+            !t2_uni.enchantments().iter().any(|e| e.item == crude),
+            "Universal Tier 2 offer must not fall back to Strength-only Crude"
+        );
+
+        let t4_uni = draw_neutral_offer(4, None, None, &mut roll).expect("t4 universal");
+        let manic = item_by_key("item_enhancement_manic").expect("manic");
+        let hulking = item_by_key("item_enhancement_hulking").expect("hulking");
+        assert!(
+            t4_uni.enchantments().iter().any(|e| e.item == manic),
+            "Universal Tier 4 offer must include Manic from the universal pool"
+        );
+        assert!(
+            !t4_uni.enchantments().iter().any(|e| e.item == hulking),
+            "Universal Tier 4 offer must not fall back to Strength-only Hulking"
+        );
     }
 }
