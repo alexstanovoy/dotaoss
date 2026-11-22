@@ -1387,3 +1387,310 @@ fn craft_neutral_rejects_unowned_unit_validates_at_delay_door_and_works_while_de
         "crafting while dead must equip the neutral slot"
     );
 }
+
+#[test]
+fn every_new_neutral_item_and_level_propagates_its_carried_stats_to_the_hero() {
+    let dummy_art = item_by_key("item_chipped_vest").expect("chipped vest");
+    // Check all 66 newly imported neutral items (ItemId 164..=229) across every carried level on
+    // both a ranged hero (Shadow Fiend) and a melee hero (Pudge), at both day and night.
+    for raw_id in 164u16..=229 {
+        let id = ItemId(raw_id);
+        let def = item_def(id).unwrap_or_else(|| panic!("ItemId({raw_id}) must exist"));
+        assert!(
+            bota_core::is_neutral_item(id),
+            "{} ({raw_id}) must belong to NEUTRAL_CRAFTING",
+            def.key
+        );
+        let levels = def.carried_levels.len().max(1) as u8;
+        for (hero_id, ranged) in [(HeroId::SHADOW_FIEND, true), (HeroId::PUDGE, false)] {
+            for level in 1..=levels {
+                let carried = def.carried_at(ranged, level);
+                let mut world = World::new();
+                // Shift clock to night when verifying night_vision so Stats.vision reads night.
+                if carried.night_vision != 0 {
+                    let now = world.time_of_day();
+                    if !now.night {
+                        world.clock_shift.day =
+                            world.clock_shift.day.saturating_add(now.ticks_left);
+                    }
+                    assert!(world.time_of_day().night);
+                }
+                let hero =
+                    world.spawn_hero(Team::Radiant, Vec2::from_ints(5000, 5000), RADIANT, hero_id);
+                world.settle();
+                let base = *world.stats.get(hero).expect("base stats");
+
+                let mut stack = crate::game::ItemStack::granted(id, RADIANT, world.tick, 0);
+                stack.level = level;
+                // Equip in neutral slot as enchantment (with stat-free Chipped Vest artifact) so
+                // every artifact or enchantment's carried stats propagate through Inventory.neutral.
+                let art_stack = crate::game::ItemStack::granted(dummy_art, RADIANT, world.tick, 0);
+                world.inventory.get_mut(hero).expect("bag").neutral =
+                    Some(crate::game::NeutralSlot {
+                        artifact: art_stack,
+                        enchantment: stack,
+                        tier: 1,
+                    });
+                world.settle();
+                let after = *world.stats.get(hero).expect("after stats");
+                let tag = format!("{} (id={raw_id}) L{level} ranged={ranged}", def.key);
+
+                let mut expected_hp = base.max_hp + Fixed::from_int(carried.hp);
+                if carried.hp_pct != 0 {
+                    expected_hp += expected_hp * Fixed::from_ratio(carried.hp_pct, 100);
+                }
+                assert_eq!(after.max_hp, expected_hp, "{tag}: max_hp");
+
+                let mut expected_mana = base.max_mana + Fixed::from_int(carried.mana);
+                if carried.mana_pct != 0 {
+                    expected_mana += expected_mana * Fixed::from_ratio(carried.mana_pct, 100);
+                }
+                assert_eq!(after.max_mana, expected_mana, "{tag}: max_mana");
+
+                if carried.hp_regen != Fixed::ZERO || carried.max_hp_regen_bp != 0 {
+                    let expected_delta = carried.hp_regen
+                        + bota_core::share_regen(carried, after.max_hp, Fixed::ZERO);
+                    let actual_delta = after.hp_regen - base.hp_regen;
+                    assert!(
+                        (actual_delta.raw - expected_delta.raw).abs() <= 2,
+                        "{tag}: hp_regen delta actual={actual_delta:?} expected={expected_delta:?}"
+                    );
+                }
+                if carried.mana_regen != Fixed::ZERO {
+                    assert_eq!(
+                        after.mana_regen - base.mana_regen,
+                        carried.mana_regen,
+                        "{tag}: mana_regen"
+                    );
+                }
+                let expected_damage =
+                    base.damage + base.damage * carried.base_damage_pct / 100 + carried.damage;
+                assert_eq!(after.damage, expected_damage, "{tag}: damage");
+                assert_eq!(after.armor - base.armor, carried.armor, "{tag}: armor");
+                assert_eq!(
+                    after.attack_speed - base.attack_speed,
+                    Fixed::from_int(carried.attack_speed),
+                    "{tag}: attack_speed"
+                );
+                if carried.move_speed != 0
+                    || carried.flat_move_speed != 0
+                    || carried.move_speed_pct != 0
+                {
+                    let base_ms = base.move_speed
+                        + Fixed::from_int(carried.move_speed + carried.flat_move_speed);
+                    let expected_ms = Fixed {
+                        raw: (i64::from(base_ms.raw) * i64::from(100 + carried.move_speed_pct)
+                            / 100) as i32,
+                    };
+                    assert_eq!(
+                        after.move_speed.to_int(),
+                        expected_ms.to_int(),
+                        "{tag}: move_speed"
+                    );
+                }
+                if carried.night_vision != 0 {
+                    assert_eq!(
+                        after.vision - base.vision,
+                        Fixed::from_int(carried.night_vision),
+                        "{tag}: night_vision"
+                    );
+                }
+                assert_eq!(
+                    after.cast_range_bonus - base.cast_range_bonus,
+                    carried.cast_range_bonus,
+                    "{tag}: cast_range_bonus"
+                );
+                let expected_range = if ranged {
+                    carried.ranged_range
+                } else {
+                    carried.melee_range
+                };
+                assert_eq!(
+                    after.attack_range - base.attack_range,
+                    Fixed::from_int(expected_range),
+                    "{tag}: attack_range"
+                );
+                assert_eq!(after.evasion, carried.evasion, "{tag}: evasion");
+                if carried.magic_resist_bp != 0 {
+                    assert!(
+                        after.magic_resist_bp > base.magic_resist_bp,
+                        "{tag}: magic_resist_bp"
+                    );
+                }
+                assert_eq!(
+                    after.status_resist_bp, carried.status_resist_bp,
+                    "{tag}: status_resist_bp"
+                );
+                if carried.cooldown_cut_bp != 0 {
+                    assert_eq!(
+                        after.cooldown_rate_bp,
+                        bota_core::rules::NOMINAL_BP - carried.cooldown_cut_bp,
+                        "{tag}: cooldown_rate_bp"
+                    );
+                }
+                if carried.mana_cost_cut_bp != 0 {
+                    assert_eq!(
+                        after.mana_cost_rate_bp,
+                        bota_core::rules::NOMINAL_BP - carried.mana_cost_cut_bp,
+                        "{tag}: mana_cost_rate_bp"
+                    );
+                }
+                assert_eq!(
+                    after.spell_amp_pct, carried.spell_amp_pct,
+                    "{tag}: spell_amp_pct"
+                );
+                assert_eq!(
+                    after.cast_speed_pct, carried.cast_speed_pct,
+                    "{tag}: cast_speed_pct"
+                );
+                assert_eq!(
+                    after.lifesteal_pct, carried.lifesteal_pct,
+                    "{tag}: lifesteal_pct"
+                );
+                assert_eq!(
+                    after.spell_lifesteal_pct, carried.spell_lifesteal_pct,
+                    "{tag}: spell_lifesteal_pct"
+                );
+                assert_eq!(
+                    after.restoration_bp - base.restoration_bp,
+                    carried.restoration_amp_bp,
+                    "{tag}: restoration_bp"
+                );
+            }
+        }
+    }
+
+    // Fleetfooted (+115 boots-slot speed) does NOT stack with Boots of Speed (+45), while
+    // Quickened (+14/+22/+30 flat_move_speed) DOES stack with Boots of Speed.
+    let fleet = item_by_key("item_enhancement_fleetfooted").expect("fleetfooted");
+    let quick = item_by_key("item_enhancement_quickened").expect("quickened");
+    let mut world = World::new();
+    let hero = world.spawn_hero(
+        Team::Radiant,
+        Vec2::from_ints(5000, 5000),
+        RADIANT,
+        HeroId::SHADOW_FIEND,
+    );
+    world.settle();
+    let bare_ms = world.stats.get(hero).expect("stats").move_speed.to_int();
+    let boots = crate::game::ItemStack::granted(ItemId::BOOTS, RADIANT, world.tick, 0);
+    world.inventory.get_mut(hero).expect("bag").slots[0] = Some(boots);
+    world.inventory.get_mut(hero).expect("bag").neutral = Some(crate::game::NeutralSlot {
+        artifact: crate::game::ItemStack::granted(dummy_art, RADIANT, world.tick, 0),
+        enchantment: crate::game::ItemStack::granted(fleet, RADIANT, world.tick, 0),
+        tier: 4,
+    });
+    world.settle();
+    assert_eq!(
+        world.stats.get(hero).expect("stats").move_speed.to_int() - bare_ms,
+        115,
+        "Fleetfooted must use the boots speed slot and not stack with Boots of Speed (+45)"
+    );
+    let mut q3 = crate::game::ItemStack::granted(quick, RADIANT, world.tick, 0);
+    q3.level = 3;
+    world
+        .inventory
+        .get_mut(hero)
+        .expect("bag")
+        .neutral
+        .as_mut()
+        .expect("neutral")
+        .enchantment = q3;
+    world.settle();
+    assert_eq!(
+        world.stats.get(hero).expect("stats").move_speed.to_int() - bare_ms,
+        45 + 30,
+        "Quickened L3 flat_move_speed (+30) must stack with Boots of Speed (+45)"
+    );
+}
+
+#[test]
+fn post_65_minute_unlimited_madstone_cap_allows_camp_clear_earning_after_tier4() {
+    let cfg = neutral_config(
+        MapId(0),
+        vec![
+            Pick {
+                slot: RADIANT,
+                team: Team::Radiant,
+                hero: HeroId::SHADOW_FIEND,
+            },
+            Pick {
+                slot: DIRE,
+                team: Team::Dire,
+                hero: HeroId::SHADOW_FIEND,
+            },
+        ],
+        77,
+    );
+    let mut world = World::for_match(&cfg, cfg.rng());
+    world.settle();
+    start_game(&mut world);
+    set_time(&mut world, 3000);
+    // Craft Tiers 1..=4 so crafted_tier == 4 and madstone == 0.
+    for cost in [6u16, 10, 10, 14] {
+        grant_madstone(&mut world, RADIANT, cost);
+        give(
+            &mut world,
+            RADIANT,
+            Order::CraftNeutral {
+                artifact: 0,
+                enchantment: 0,
+            },
+        );
+    }
+    assert_eq!(world.neutral_crafting.seats[0].crafted_tier, 4);
+    assert_eq!(world.neutral_crafting.seats[0].madstone, 0);
+
+    give(
+        &mut world,
+        RADIANT,
+        Order::Cheat {
+            cheat: Cheat::SpawnNeutrals,
+        },
+    );
+    let sf = hero_of(&world, RADIANT);
+    let non_ancient_camps: Vec<Vec<Entity>> = (0..world.map.camps.len())
+        .filter(|&i| world.map.camps[i].kind != CampKind::Ancient)
+        .filter_map(|idx| {
+            let creeps: Vec<Entity> = world
+                .entities
+                .iter()
+                .filter(|&e| {
+                    world.alive(e)
+                        && world
+                            .camp_home
+                            .get(e)
+                            .is_some_and(|h| h.camp == Some(idx as u8))
+                })
+                .collect();
+            (!creeps.is_empty()).then_some(creeps)
+        })
+        .take(2)
+        .collect();
+    assert_eq!(non_ancient_camps.len(), 2);
+
+    // At 64:59 (3899s, before unlimited_after_seconds = 3900s), camp clears are capped at 0.
+    set_time(&mut world, 3899);
+    let mut events = Vec::new();
+    let fallen: Vec<_> = non_ancient_camps[0]
+        .iter()
+        .map(|&c| (c, Some(sf)))
+        .collect();
+    world.bury(fallen, &mut events);
+    assert_eq!(
+        world.neutral_crafting.seats[0].madstone, 0,
+        "before 65:00 with Tier 4 crafted, camp clear earns 0 Madstone"
+    );
+
+    // At 65:00 (3900s = unlimited_after_seconds), cap lifts and camp clear earns primary Madstone.
+    set_time(&mut world, 3900);
+    let fallen: Vec<_> = non_ancient_camps[1]
+        .iter()
+        .map(|&c| (c, Some(sf)))
+        .collect();
+    world.bury(fallen, &mut events);
+    assert_eq!(
+        world.neutral_crafting.seats[0].madstone, 2,
+        "at 65:00+ unlimited cap lifts and clearing a regular camp earns 2 Madstone"
+    );
+}

@@ -11,8 +11,12 @@ type Change = (&'static str, fn(&mut ItemDef));
 
 #[test]
 fn every_rule_of_an_item_moves_its_digest() {
+    static LEVEL_SAMPLE: [crate::Carried; 1] = [crate::Carried {
+        hp: 10,
+        ..crate::NOTHING
+    }];
     let bottle = *item_def(ItemId::BOTTLE).expect("the Bottle is in the catalogue");
-    let changes: [Change; 35] = [
+    let changes: [Change; 41] = [
         ("wait key", |d| d.wait_key = Some(ItemId::REFRESHER_SHARD)),
         ("inventory cooldown", |d| d.cooldown_in_inventory = true),
         ("public loot", |d| d.public_loot = true),
@@ -64,6 +68,12 @@ fn every_rule_of_an_item_moves_its_digest() {
         ("effect mana", |d| drink(d).mana += 1),
         ("effect ticks", |d| drink(d).ticks += 1),
         ("effect range", |d| drink(d).range += 1),
+        ("flat_move_speed", |d| d.carried.flat_move_speed += 1),
+        ("night_vision", |d| d.carried.night_vision += 1),
+        ("base_damage_pct", |d| d.carried.base_damage_pct += 1),
+        ("hp_pct", |d| d.carried.hp_pct += 1),
+        ("carried_levels", |d| d.carried_levels = &LEVEL_SAMPLE),
+        ("channel_ms", |d| d.channel_ms = 750),
     ];
     assert_eq!(bottle.aim, Some(Aim::Own));
     assert!(!bottle.behavior.has(Behavior::AOE));
