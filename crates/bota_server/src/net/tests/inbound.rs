@@ -86,6 +86,7 @@ fn inbound_queue_bounds_one_peer_without_losing_its_terminal_event() {
     let live = LiveConnections::default();
     let inbound = crate::net::InboundBudget::default();
     let (connection, mut peer, done) = connection(1, &send, &live, &inbound);
+    connection.greet();
     send_while_consumer_is_held(&mut peer, &done, 65);
     let events: Vec<_> = receive.try_iter().collect();
     assert_eq!(
@@ -117,6 +118,7 @@ fn inbound_queue_bounds_all_peers_and_a_full_queue_makes_a_peer_wait_instead_of_
     let mut connections = Vec::new();
     for id in 0..16 {
         let (connection, mut peer, done) = connection(id, &send, &live, &inbound);
+        connection.greet();
         send_while_consumer_is_held(&mut peer, &done, 65);
         connections.push((connection, peer));
     }
@@ -138,6 +140,7 @@ fn inbound_queue_bounds_all_peers_and_a_full_queue_makes_a_peer_wait_instead_of_
         "each peer is breached for its own 65th message, and data exhaustion cannot suppress that"
     );
     let (waiting, mut peer, _done) = connection(100, &send, &live, &inbound);
+    waiting.greet();
     let frame = encode_frame_to_vec(&ClientMsg::SetReady(true)).expect("encoded");
     peer.write_all(&frame)
         .expect("a message sent into a full queue");
@@ -165,10 +168,12 @@ fn a_reader_waiting_for_room_ends_when_its_connection_is_dropped() {
     let mut connections = Vec::new();
     for id in 0..16 {
         let (connection, mut peer, done) = connection(id, &send, &live, &inbound);
+        connection.greet();
         send_while_consumer_is_held(&mut peer, &done, 64);
         connections.push((connection, peer));
     }
     let (waiting, mut peer, done) = connection(100, &send, &live, &inbound);
+    waiting.greet();
     let frame = encode_frame_to_vec(&ClientMsg::SetReady(true)).expect("encoded");
     peer.write_all(&frame)
         .expect("a message sent into a full queue");
@@ -195,6 +200,7 @@ fn fill_unseated(
     let mut connections = Vec::new();
     for id in 0..16 {
         let (connection, mut peer, done) = connection(id, send, live, inbound);
+        connection.greet();
         send_while_consumer_is_held(&mut peer, &done, 64);
         connections.push((connection, peer));
     }
@@ -214,10 +220,13 @@ fn closing_a_connection_while_its_reader_waits_ends_the_reader_and_leaves_no_slo
     let zero_linger = Linger::For(Duration::ZERO);
     let (closed, mut closed_peer, closed_done) =
         connection_with_linger(100, &send, &live, &inbound, &zero_linger);
+    closed.greet();
     let (matched, mut matched_peer, matched_done) =
         connection_with_linger(101, &send, &live, &inbound, &zero_linger);
+    matched.greet();
     let (dropped, mut dropped_peer, dropped_done) =
         connection_with_linger(102, &send, &live, &inbound, &zero_linger);
+    dropped.greet();
     for peer in [&mut closed_peer, &mut matched_peer, &mut dropped_peer] {
         peer.write_all(&frame).expect("sent into full queue");
     }
@@ -276,6 +285,7 @@ fn seating_a_peer_wakes_its_reader_from_a_full_unseated_queue() {
     let held_events: Vec<_> = receive.try_iter().collect();
 
     let (conn, mut peer, _done) = connection(200, &send, &live, &inbound);
+    conn.greet();
     let frame = encode_frame_to_vec(&ClientMsg::SetReady(true)).expect("encoded");
     peer.write_all(&frame).expect("sent into full queue");
     inbound.wait_for_waiters(1);
@@ -306,6 +316,7 @@ fn a_reader_waiting_past_its_deadline_stops_waiting_and_leaves_no_slot_held() {
     let held_events: Vec<_> = receive.try_iter().collect();
 
     let (waiting, mut peer, done) = connection(300, &send, &live, &inbound);
+    waiting.greet();
     let frame = encode_frame_to_vec(&ClientMsg::SetReady(true)).expect("encoded");
     peer.write_all(&frame).expect("sent into full queue");
 
@@ -370,6 +381,101 @@ fn a_replacement_seat_is_not_blocked_by_a_kicked_seats_residual_messages() {
     drop(held_events);
     replacement.abort();
     for (conn, _) in seats {
+        conn.abort();
+    }
+}
+
+#[test]
+fn a_pre_hello_peer_gets_its_first_frame_when_unseated_is_full_and_cannot_queue_a_second() {
+    let (send, receive) = mpsc::channel();
+    let live = LiveConnections::default();
+    let inbound = crate::net::InboundBudget::with_wait_limit(Duration::ZERO);
+    let fillers = fill_unseated(&send, &live, &inbound);
+    let held_events: Vec<_> = receive.try_iter().collect();
+
+    let (fresh, mut peer, done) = connection(400, &send, &live, &inbound);
+    let hello = encode_frame_to_vec(&ClientMsg::hello(
+        Role::Bot,
+        "returning",
+        None,
+        bota_core::WIRE_FINGERPRINT,
+    ))
+    .expect("encoded");
+    let second = encode_frame_to_vec(&ClientMsg::SetReady(true)).expect("encoded");
+    peer.write_all(&hello).expect("hello sent");
+    peer.write_all(&second).expect("second frame sent");
+
+    // Frame 1 (Hello) must queue immediately despite unseated == 1024.
+    let first = receive
+        .recv_timeout(HANG_GUARD)
+        .expect("pre-Hello first frame must queue even when unseated is full");
+    assert!(
+        matches!(first, NetEvent::Msg(bota_proto::PlayerId(400), _)),
+        "expected Hello Msg from pre-Hello peer, got something else"
+    );
+    assert_eq!(
+        inbound.held(),
+        (1024, 0),
+        "a handshake frame must not draw from the shared unseated bucket"
+    );
+
+    // Frame 2 before Hello is processed must NOT queue (with zero wait limit, it exits cleanly).
+    done.recv_timeout(HANG_GUARD)
+        .expect("second pre-Hello frame must not queue");
+    assert!(
+        receive
+            .try_iter()
+            .all(|event| !matches!(event, NetEvent::Msg(bota_proto::PlayerId(400), _))),
+        "a pre-Hello peer must not queue more than its first frame"
+    );
+
+    drop(first);
+    drop(held_events);
+    fresh.abort();
+    for (conn, _) in fillers {
+        conn.abort();
+    }
+}
+
+#[test]
+fn a_waiting_reader_takes_the_next_freed_slot_ahead_of_fresh_arrivals() {
+    let (send, receive) = mpsc::channel();
+    let live = LiveConnections::default();
+    let inbound = crate::net::InboundBudget::default();
+    let fillers = fill_unseated(&send, &live, &inbound);
+    let mut held_events: Vec<_> = receive.try_iter().collect();
+
+    let (waiter, mut waiter_peer, _done) = connection(410, &send, &live, &inbound);
+    waiter.greet();
+    let frame = encode_frame_to_vec(&ClientMsg::SetReady(true)).expect("encoded");
+    waiter_peer.write_all(&frame).expect("sent into full queue");
+    inbound.wait_for_waiters(1);
+
+    // Free one actual queued Msg (not a trailing Disconnected event), then immediately attempt a
+    // synchronous barging arrival on a zero wait limit. Strict FIFO queueing refuses the barger so
+    // the parked waiter receives the freed slot.
+    let barger = inbound.peer_with_wait(Duration::ZERO);
+    barger.greet();
+    let msg_idx = held_events
+        .iter()
+        .position(|event| matches!(event, NetEvent::Msg(..)))
+        .expect("one held message");
+    drop(held_events.swap_remove(msg_idx));
+    assert!(
+        barger.queue(ClientMsg::SetReady(true)).is_err(),
+        "a fresh arrival must not barge ahead of a parked waiter"
+    );
+
+    let next = receive
+        .recv_timeout(HANG_GUARD)
+        .expect("the parked waiter receives the freed slot");
+    assert!(matches!(next, NetEvent::Msg(bota_proto::PlayerId(410), _)));
+    assert_eq!(inbound.waiters(), 0);
+
+    drop(next);
+    drop(held_events);
+    waiter.abort();
+    for (conn, _) in fillers {
         conn.abort();
     }
 }

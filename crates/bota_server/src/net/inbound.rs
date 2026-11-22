@@ -1,14 +1,16 @@
 //! Only data messages consume this budget. Terminal events always retain their control path.
 //!
 //! A peer is held to what it sent itself: the messages it has queued and the simulation has not
-//! yet heard are bounded per peer, and a peer over that bound is breached. The queue all peers
-//! share is bounded too, but running out of it is nobody's fault: the reader that finds it full
-//! waits (the socket backs up behind it) until the simulation frees room, and never disconnects
-//! the peer. The room is split by standing so that peers which cost nothing to open (strangers
-//! and spectators) cannot take what seated players need: a seat's messages draw on a share only
-//! seats use.
+//! yet heard are bounded per peer, and a peer over that bound is breached. Before the server
+//! accepts a peer's Hello ([`Standing::Handshake`]), each connection holds one dedicated slot of
+//! its own (bounded by the connection cap) and cannot queue a second message until greeted; thus
+//! strangers cannot fill the shared queue and a reconnecting seat holder's Hello is always heard.
+//! Once greeted, spectators and referees share `unseated` while seated players draw on `seated`.
+//! Waiters on a full shared bucket are served strictly FIFO (no barging by fresh arrivals) up to
+//! their wait deadline, so no waiter can starve behind a flood of fresh frames.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -36,11 +38,24 @@ const _: () = {
 
 /// Which share of the queue a peer's messages draw on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum Standing {
-    /// No seat: a stranger that has not said Hello, a spectator, a referee.
-    Unseated,
+    /// Before the server accepts a Hello: one dedicated slot per connection.
+    Handshake = 0,
+    /// Greeted without a seat: a spectator or a referee.
+    Unseated = 1,
     /// Holds a seat.
-    Seated,
+    Seated = 2,
+}
+
+impl Standing {
+    fn from_u8(raw: u8) -> Self {
+        match raw {
+            0 => Self::Handshake,
+            1 => Self::Unseated,
+            _ => Self::Seated,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -48,13 +63,110 @@ struct Held {
     unseated: usize,
     seated: usize,
     waiters: usize,
+    next_ticket: u64,
+    unseated_waiters: VecDeque<u64>,
+    seated_waiters: VecDeque<u64>,
 }
 
 impl Held {
-    fn of(&mut self, standing: Standing) -> (&mut usize, usize) {
+    fn shared(&mut self, standing: Standing) -> (&mut usize, usize, &mut VecDeque<u64>) {
         match standing {
-            Standing::Unseated => (&mut self.unseated, MAX_QUEUED_CLIENT_MESSAGES),
-            Standing::Seated => (&mut self.seated, MAX_QUEUED_SEATED_MESSAGES),
+            Standing::Unseated => (
+                &mut self.unseated,
+                MAX_QUEUED_CLIENT_MESSAGES,
+                &mut self.unseated_waiters,
+            ),
+            Standing::Seated => (
+                &mut self.seated,
+                MAX_QUEUED_SEATED_MESSAGES,
+                &mut self.seated_waiters,
+            ),
+            Standing::Handshake => unreachable!("handshake uses its per-connection slot"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ticket {
+    None,
+    Unseated(u64),
+    Seated(u64),
+}
+
+impl Ticket {
+    fn for_standing(standing: Standing, id: u64) -> Self {
+        match standing {
+            Standing::Unseated => Self::Unseated(id),
+            Standing::Seated => Self::Seated(id),
+            Standing::Handshake => unreachable!("handshake has no shared wait queue"),
+        }
+    }
+
+    fn standing(self) -> Option<Standing> {
+        match self {
+            Self::None => None,
+            Self::Unseated(_) => Some(Standing::Unseated),
+            Self::Seated(_) => Some(Standing::Seated),
+        }
+    }
+
+    fn id(self) -> Option<u64> {
+        match self {
+            Self::None => None,
+            Self::Unseated(id) | Self::Seated(id) => Some(id),
+        }
+    }
+}
+
+/// Removes `ticket` from its shared wait queue if present, waking the next waiter if room exists.
+fn leave_queue(held: &mut Held, ticket: &mut Ticket, freed: &Condvar) {
+    let Some(standing) = ticket.standing() else {
+        return;
+    };
+    let id = ticket.id().expect("ticket id");
+    *ticket = Ticket::None;
+    let (count, limit, queue) = held.shared(standing);
+    queue.retain(|&queued| queued != id);
+    if *count < limit && !queue.is_empty() {
+        freed.notify_all();
+    }
+}
+
+/// Tries to take a slot in `standing`'s shared bucket in strict FIFO order (no barging ahead of
+/// earlier waiters). Enqueues a ticket on first wait.
+fn try_take_shared(
+    held: &mut Held,
+    standing: Standing,
+    ticket: &mut Ticket,
+    freed: &Condvar,
+) -> bool {
+    if ticket.standing().is_some_and(|prev| prev != standing) {
+        leave_queue(held, ticket, freed);
+    }
+    let next = held.next_ticket;
+    let (count, limit, queue) = held.shared(standing);
+    match ticket.id() {
+        None => {
+            if queue.is_empty() && *count < limit {
+                *count += 1;
+                return true;
+            }
+            queue.push_back(next);
+            held.next_ticket = next + 1;
+            *ticket = Ticket::for_standing(standing, next);
+            false
+        }
+        Some(id) => {
+            if *count < limit && queue.front() == Some(&id) {
+                queue.pop_front();
+                *count += 1;
+                *ticket = Ticket::None;
+                if *count < limit && !queue.is_empty() {
+                    freed.notify_all();
+                }
+                return true;
+            }
+            false
         }
     }
 }
@@ -125,10 +237,15 @@ impl InboundBudget {
     pub(super) fn peer(&self, idle_timeout: Option<Duration>) -> Arc<PeerBudget> {
         let wait_limit =
             idle_timeout.map_or(self.0.wait_limit, |limit| limit.min(self.0.wait_limit));
+        self.peer_with_wait(wait_limit)
+    }
+
+    pub(super) fn peer_with_wait(&self, wait_limit: Duration) -> Arc<PeerBudget> {
         Arc::new(PeerBudget {
             shares: Arc::clone(&self.0),
             queued: AtomicUsize::new(0),
-            seated: AtomicBool::new(false),
+            standing: AtomicU8::new(Standing::Handshake as u8),
+            handshake_spent: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             wait_limit,
         })
@@ -149,25 +266,36 @@ pub(super) enum Refused {
 pub(super) struct PeerBudget {
     shares: Arc<Shares>,
     queued: AtomicUsize,
-    seated: AtomicBool,
+    standing: AtomicU8,
+    handshake_spent: AtomicBool,
     closed: AtomicBool,
     wait_limit: Duration,
 }
 
 impl PeerBudget {
     fn standing(&self) -> Standing {
-        if self.seated.load(Ordering::Acquire) {
-            Standing::Seated
-        } else {
-            Standing::Unseated
-        }
+        Standing::from_u8(self.standing.load(Ordering::Acquire))
+    }
+
+    /// Promotes a greeted non-seat peer (spectator or referee) from its one-frame handshake slot
+    /// onto the shared unseated queue. Never demotes a seated peer.
+    pub(super) fn greet(&self) {
+        let _ = self.standing.compare_exchange(
+            Standing::Handshake as u8,
+            Standing::Unseated as u8,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
+        drop(self.shares.lock());
+        self.shares.freed.notify_all();
     }
 
     /// From now on the peer's messages draw on the seats' share. Messages it queued before keep
     /// the share they took.
     pub(super) fn seat(&self) {
-        self.seated.store(true, Ordering::Release);
-        // Taking the lock first means a reader either has not yet checked `seated` and will see
+        self.standing
+            .store(Standing::Seated as u8, Ordering::Release);
+        // Taking the lock first means a reader either has not yet checked `standing` and will see
         // it, or is already waiting on `freed` and is woken to switch to the seats' share.
         drop(self.shares.lock());
         self.shares.freed.notify_all();
@@ -196,24 +324,51 @@ impl PeerBudget {
         if !reserve(&self.queued, MAX_QUEUED_MESSAGES_PER_PEER) {
             return Err(Refused::PeerBacklog);
         }
+        match self.acquire_slot() {
+            Ok(standing) => Ok(QueuedClientMessage {
+                message,
+                _reservation: Reservation {
+                    peer: Arc::clone(self),
+                    standing,
+                },
+            }),
+            Err(refused) => {
+                self.queued.fetch_sub(1, Ordering::AcqRel);
+                Err(refused)
+            }
+        }
+    }
+
+    fn acquire_slot(&self) -> Result<Standing, Refused> {
         let deadline = Instant::now() + self.wait_limit;
         let mut held = self.shares.lock();
-        let standing = loop {
+        let mut ticket = Ticket::None;
+        loop {
             if self.closed.load(Ordering::Acquire) {
-                drop(held);
-                self.queued.fetch_sub(1, Ordering::AcqRel);
+                leave_queue(&mut held, &mut ticket, &self.shares.freed);
                 return Err(Refused::Closed);
             }
             let standing = self.standing();
-            let (count, limit) = held.of(standing);
-            if *count < limit {
-                *count += 1;
-                break standing;
+            match standing {
+                Standing::Handshake => {
+                    leave_queue(&mut held, &mut ticket, &self.shares.freed);
+                    if self
+                        .handshake_spent
+                        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                        .is_ok()
+                    {
+                        return Ok(Standing::Handshake);
+                    }
+                }
+                Standing::Unseated | Standing::Seated => {
+                    if try_take_shared(&mut held, standing, &mut ticket, &self.shares.freed) {
+                        return Ok(standing);
+                    }
+                }
             }
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                drop(held);
-                self.queued.fetch_sub(1, Ordering::AcqRel);
+                leave_queue(&mut held, &mut ticket, &self.shares.freed);
                 return Err(Refused::TimedOut);
             }
             held.waiters += 1;
@@ -226,15 +381,7 @@ impl PeerBudget {
                 .unwrap_or_else(PoisonError::into_inner);
             held = guard;
             held.waiters -= 1;
-        };
-        drop(held);
-        Ok(QueuedClientMessage {
-            message,
-            _reservation: Reservation {
-                peer: Arc::clone(self),
-                standing,
-            },
-        })
+        }
     }
 }
 
@@ -268,9 +415,17 @@ impl Drop for Reservation {
     fn drop(&mut self) {
         assert!(self.peer.queued.fetch_sub(1, Ordering::AcqRel) > 0);
         let mut held = self.peer.shares.lock();
-        let (count, _) = held.of(self.standing);
-        assert!(*count > 0);
-        *count -= 1;
+        match self.standing {
+            Standing::Handshake => {}
+            Standing::Unseated => {
+                assert!(held.unseated > 0);
+                held.unseated -= 1;
+            }
+            Standing::Seated => {
+                assert!(held.seated > 0);
+                held.seated -= 1;
+            }
+        }
         drop(held);
         self.peer.shares.freed.notify_all();
     }

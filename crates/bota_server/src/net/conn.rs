@@ -191,6 +191,12 @@ impl Connection {
         Ok(connection)
     }
 
+    /// Promotes a greeted non-seat peer (spectator or referee) from its one-frame handshake slot
+    /// onto the shared unseated queue.
+    pub fn greet(&self) {
+        self.budget.greet();
+    }
+
     /// Has the peer's messages draw on the seats' share of the inbound queue, which the
     /// peers without a seat cannot use up.
     pub fn seat(&self) {

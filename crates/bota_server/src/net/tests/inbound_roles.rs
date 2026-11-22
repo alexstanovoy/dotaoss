@@ -60,15 +60,18 @@ fn connect_from_source(addr: std::net::SocketAddr, last: u8) -> TestClient {
 }
 
 fn hold_the_lobby(hold: &Hold) {
+    let started = Instant::now();
     hold.held.store(true, SeqCst);
     while !hold.holding.load(SeqCst) {
+        assert!(started.elapsed() < HANG_GUARD, "lobby hold never engaged");
         thread::yield_now();
     }
 }
 
-/// Opens `CROWD` connections of `kind`, each of which queues as many messages as one peer may,
-/// and returns once the server's reader of each has queued them all: its probe, answered by the
-/// reader itself, comes after the messages before it.
+/// Opens `CROWD` connections of `kind`: spectators greet and queue 64 messages each to fill the
+/// shared unseated bucket completely (probing after all 64); strangers have not said Hello so
+/// each queues at most its 1 handshake frame (probing after frame 1, then sending 63 more that
+/// remain blocked pre-Hello).
 fn fill_the_queue(addr: std::net::SocketAddr, kind: Crowd, hold: &Hold) -> Vec<TestClient> {
     let mut crowd = Vec::new();
     for _ in 0..CROWD {
@@ -90,11 +93,23 @@ fn fill_the_queue(addr: std::net::SocketAddr, kind: Crowd, hold: &Hold) -> Vec<T
     }
     hold_the_lobby(hold);
     for peer in &mut crowd {
-        for _ in 0..MAX_QUEUED_MESSAGES_PER_PEER {
-            peer.send(&ClientMsg::SetReady(true));
+        match kind {
+            Crowd::Spectators => {
+                for _ in 0..MAX_QUEUED_MESSAGES_PER_PEER {
+                    peer.send(&ClientMsg::SetReady(true));
+                }
+                peer.send(&ClientMsg::Probe { id: 1 });
+                peer.recv_until(|msg| matches!(msg, ServerMsg::Echo { id: 1 }).then_some(()));
+            }
+            Crowd::Strangers => {
+                peer.send(&ClientMsg::SetReady(true));
+                peer.send(&ClientMsg::Probe { id: 1 });
+                peer.recv_until(|msg| matches!(msg, ServerMsg::Echo { id: 1 }).then_some(()));
+                for _ in 1..MAX_QUEUED_MESSAGES_PER_PEER {
+                    peer.send(&ClientMsg::SetReady(true));
+                }
+            }
         }
-        peer.send(&ClientMsg::Probe { id: 1 });
-        peer.recv_until(|msg| matches!(msg, ServerMsg::Echo { id: 1 }).then_some(()));
     }
     crowd
 }
@@ -124,4 +139,59 @@ fn a_seated_player_is_heard_while_strangers_fill_the_shared_queue() {
 #[test]
 fn a_seated_player_is_heard_while_spectators_fill_the_shared_queue() {
     a_seat_is_heard_while(Crowd::Spectators);
+}
+
+#[test]
+fn a_reconnecting_seat_holder_is_heard_and_seated_while_the_shared_queue_is_full() {
+    let hold = Arc::new(Hold::default());
+    let mut opts = realtime(32);
+    opts.spectators = Spectators::Open;
+    let addr = start_hooked_server(
+        opts,
+        TestHooks {
+            hold: Some(Arc::clone(&hold)),
+            ..Default::default()
+        },
+    );
+    let key = bota_proto::SeatKey([9; 32]);
+    let mut original = TestClient::connect(addr);
+    original.hello(Role::Bot, Some(key));
+    let slot = original.recv_until(|msg| match msg {
+        ServerMsg::Welcome { slot, .. } => Some(slot),
+        _ => None,
+    });
+    assert_eq!(slot, Some(SlotId(0)));
+    original.leave();
+
+    // Open the reconnecting TCP link before holding the lobby so adopt() spawns its reader, while
+    // it has not yet sent Hello.
+    let mut reconnector = TestClient::connect(addr);
+    reconnector.send(&ClientMsg::Probe { id: 0 });
+    reconnector.recv_until(|msg| matches!(msg, ServerMsg::Echo { id: 0 }).then_some(()));
+
+    let _crowd = fill_the_queue(addr, Crowd::Spectators, &hold);
+
+    // Send Hello while the shared unseated bucket is held completely full by spectators.
+    // Receiving Echo for the Probe right behind Hello proves Hello queued without waiting on
+    // the full unseated bucket.
+    reconnector.hello(Role::Bot, Some(key));
+    reconnector.send(&ClientMsg::Probe { id: 2 });
+    reconnector.recv_until_within(
+        Duration::from_secs(15),
+        "reconnecting seat's Hello was not answered while the shared queue was full",
+        |msg| matches!(msg, ServerMsg::Echo { id: 2 }).then_some(()),
+    );
+
+    hold.held.store(false, SeqCst);
+    let returned = reconnector.recv_until(|msg| match msg {
+        ServerMsg::Welcome { slot, .. } => Some(slot),
+        _ => None,
+    });
+    assert_eq!(returned, Some(SlotId(0)));
+    reconnector.send(&say(Audience::All, "back in seat"));
+    let heard = reconnector.recv_until(|msg| match msg {
+        ServerMsg::Heard(heard) => Some(heard.line.body),
+        _ => None,
+    });
+    assert_eq!(heard, Body::Text("back in seat".to_owned()));
 }

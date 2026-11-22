@@ -103,12 +103,58 @@ impl TestClient {
     }
 
     /// Reads on until `pick` takes a message. However many messages come first, as a busy
-    /// machine lets the server get ahead of the reader by any number: the read timeout
-    /// ([`HANG_GUARD`]) ends a wait for what never comes.
-    fn recv_until<T>(&mut self, mut pick: impl FnMut(ServerMsg) -> Option<T>) -> T {
+    /// machine lets the server get ahead of the reader by any number: the hang guard ends a wait
+    /// for what never comes even while the server keeps pinging.
+    fn recv_until<T>(&mut self, pick: impl FnMut(ServerMsg) -> Option<T>) -> T {
+        self.recv_until_within(HANG_GUARD, "awaited message did not arrive", pick)
+    }
+
+    /// Like [`TestClient::recv_until`], failing with `what` if `limit` elapses before a matching
+    /// message arrives (pings keep the socket readable, so a read timeout alone cannot guard).
+    fn recv_until_within<T>(
+        &mut self,
+        limit: Duration,
+        what: &str,
+        mut pick: impl FnMut(ServerMsg) -> Option<T>,
+    ) -> T {
+        let started = Instant::now();
+        let prev = self.stream.read_timeout().expect("read timeout");
+        let mut buf = [0u8; 65536];
         loop {
-            if let Some(found) = pick(self.recv()) {
-                return found;
+            while let Some(msg) = self.reader.next_message().expect("decode") {
+                if msg == ServerMsg::Ping {
+                    self.send(&ClientMsg::Pong);
+                } else if let Some(found) = pick(msg) {
+                    let _ = self.stream.set_read_timeout(prev);
+                    return found;
+                }
+            }
+            let Some(left) = limit.checked_sub(started.elapsed()) else {
+                let _ = self.stream.set_read_timeout(prev);
+                panic!("{what} within {limit:?}");
+            };
+            self.stream
+                .set_read_timeout(Some(left.max(Duration::from_millis(1))))
+                .expect("set timeout");
+            match self.stream.read(&mut buf) {
+                Ok(0) => {
+                    let _ = self.stream.set_read_timeout(prev);
+                    panic!("server hung up while awaiting: {what}");
+                }
+                Ok(n) => self.reader.push(&buf[..n]),
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    let _ = self.stream.set_read_timeout(prev);
+                    panic!("{what} within {limit:?}");
+                }
+                Err(error) => {
+                    let _ = self.stream.set_read_timeout(prev);
+                    panic!("read failed while awaiting {what}: {error}");
+                }
             }
         }
     }

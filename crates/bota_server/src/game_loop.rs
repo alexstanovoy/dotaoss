@@ -1082,6 +1082,8 @@ impl Server {
         if let Some(conn) = self.conn(id) {
             if slot.is_some() {
                 conn.seat();
+            } else {
+                conn.greet();
             }
             conn.send(&ServerMsg::Welcome {
                 player_id: told,
