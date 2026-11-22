@@ -160,7 +160,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         let mut sums = Sums::of(modifiers.get(entity));
         sums.pace.slow_keep_bp = slow_keep;
         if let Some(carried) = carried {
-            add_carried(&mut now, &mut sums, &carried, illusion);
+            add_carried(&mut now, &mut sums, &carried, illusion, night);
         }
         let book = abilities.get(entity);
         if let Some(book) = book {
@@ -413,6 +413,9 @@ fn add_carried_shares(now: &mut Stats, carried: &Carried, illusion: bool) {
     if carried.mana_pct != 0 {
         now.max_mana += now.max_mana * Fixed::from_ratio(carried.mana_pct, 100);
     }
+    if carried.hp_pct != 0 {
+        now.max_hp += now.max_hp * Fixed::from_ratio(carried.hp_pct, 100);
+    }
     if carried.base_attack_speed_pct != 0 {
         let base = Fixed::from_int(rules::BASE_ATTACK_SPEED) + agility_attack_speed(now.attributes);
         now.attack_speed += base * Fixed::from_ratio(carried.base_attack_speed_pct, 100);
@@ -498,17 +501,23 @@ fn kept<T: Ord + Default>(illusion: bool, bonus: T) -> T {
 
 /// Adds what the inventory proper carries; its flat damage is a bonus, and
 /// an illusion keeps none of it nor of the armor.
-fn add_carried(now: &mut Stats, sums: &mut Sums, carried: &Carried, illusion: bool) {
+fn add_carried(now: &mut Stats, sums: &mut Sums, carried: &Carried, illusion: bool, night: bool) {
     now.attributes += carried.attributes;
     now.aoe_bonus = carried.aoe_bonus;
     now.cast_range_bonus = carried.cast_range_bonus;
     now.max_hp += Fixed::from_int(carried.hp);
     now.max_mana += Fixed::from_int(carried.mana);
     sums.bonus_damage += kept(illusion, carried.damage);
+    sums.damage_pct += carried.base_damage_pct;
     now.damage_to_creeps += kept(illusion, carried.damage_to_creeps);
     now.attack_speed += Fixed::from_int(carried.attack_speed);
     now.armor += kept(illusion, carried.armor);
-    now.move_speed += Fixed::from_int(carried.move_speed + carried.lace_speed);
+    now.move_speed += Fixed::from_int(
+        carried.move_speed + carried.lace_speed + carried.flat_move_speed,
+    );
+    if night && carried.night_vision != 0 {
+        now.vision += Fixed::from_int(carried.night_vision);
+    }
     sums.pace.change(carried.move_speed_pct);
     now.evasion = carried.evasion;
     now.lifesteal_pct += carried.lifesteal_pct;

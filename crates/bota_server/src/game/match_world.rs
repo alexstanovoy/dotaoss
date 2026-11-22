@@ -55,6 +55,7 @@ impl World {
         for seat in 0..world.seats.len() {
             world.stand_up_courier(seat);
         }
+        world.init_neutral_crafting(cfg.neutral_items);
         world.settle();
         // Passability ignores dead structures; stats must fill new bodies' pools first.
         world.lay_passability();
@@ -150,6 +151,14 @@ impl World {
         }
         if let Order::Scan { at } = cmd.order {
             self.use_scan(cmd.slot, at);
+            return;
+        }
+        if let Order::CraftNeutral {
+            artifact,
+            enchantment,
+        } = cmd.order
+        {
+            self.craft_neutral(cmd.slot, artifact, enchantment);
             return;
         }
         if self.for_dead_hero(cmd.slot, cmd.unit) {
@@ -480,6 +489,7 @@ impl World {
             | Order::Glyph
             | Order::Buyback
             | Order::Scan { .. }
+            | Order::CraftNeutral { .. }
             | Order::Swap { .. }
             | Order::Sell { .. }
             | Order::SwitchWard { .. }
@@ -578,6 +588,13 @@ impl World {
         }
         if matches!(order, Order::Scan { .. }) {
             return self.check_scan(slot);
+        }
+        if let Order::CraftNeutral {
+            artifact,
+            enchantment,
+        } = order
+        {
+            return self.check_craft_neutral(slot, *artifact, *enchantment);
         }
         let Some(seat) = self.seat(slot) else {
             return Err(RejectReason::HeroDead);
@@ -679,7 +696,10 @@ impl World {
         named: Option<bota_proto::EntityId>,
         order: &Order,
     ) -> Option<bota_proto::EntityId> {
-        if matches!(order, Order::Glyph | Order::Buyback | Order::Scan { .. }) {
+        if matches!(
+            order,
+            Order::Glyph | Order::Buyback | Order::Scan { .. } | Order::CraftNeutral { .. }
+        ) {
             return None;
         }
         self.driven_by(self.acting_seat(slot, named, order), named)
@@ -825,6 +845,9 @@ impl World {
     /// from the shop the order marks rather than sells, so only a stack
     /// that is not the seat's own is refused.
     fn check_sale(&self, unit: Entity, seat: &Seat, at: usize) -> Result<(), RejectReason> {
+        if at == bota_proto::NEUTRAL_SLOT {
+            return Err(RejectReason::ItemRestricted);
+        }
         bota_core::sale_refusal(
             at,
             self.copied_inventory(unit),
@@ -857,6 +880,10 @@ impl World {
                 let hero = seat.unit.ok_or(RejectReason::HeroDead)?;
                 self.lock_refusal(hero, seat, usize::from(slot.0))
             }
+            Order::CraftNeutral {
+                artifact,
+                enchantment,
+            } => self.check_craft_neutral(seat.slot, *artifact, *enchantment),
             Order::Cheat { cheat } => self.check_cheat(seat.slot, None, cheat),
             _ => Err(RejectReason::HeroDead),
         }
@@ -887,6 +914,9 @@ impl World {
         at: usize,
         target: &Target,
     ) -> Result<(), RejectReason> {
+        if at == bota_proto::NEUTRAL_SLOT {
+            return Err(RejectReason::ItemRestricted);
+        }
         let held = self.held_in_bag(unit, at);
         bota_core::put_item_refusal(at, self.copied_inventory(unit), held.map(Into::into))?;
         match target {
@@ -1061,6 +1091,7 @@ fn inventory_transaction(order: Order) -> bool {
             | Order::SwitchWard { .. }
             | Order::Disassemble { .. }
             | Order::SetCombineLock { .. }
+            | Order::CraftNeutral { .. }
     )
 }
 

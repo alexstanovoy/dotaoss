@@ -121,6 +121,9 @@ pub struct MatchConfig {
     /// A served match never carries one: its setup cannot name one, and
     /// [`MatchConfig::info`] tells of none.
     pub economy_events: Vec<EconomyEvent>,
+    /// Whether Dota 7.42 neutral item crafting and Madstone are enabled in this match.
+    /// Off by default so existing matches, replays, and determinism digests are unchanged.
+    pub neutral_items: bool,
 }
 
 impl MatchConfig {
@@ -193,6 +196,7 @@ impl MatchConfig {
                 .map(bota_core::ShopZone::view)
                 .collect(),
             universal_shop: map.universal_shop,
+            neutral_items: self.neutral_items,
         }
     }
 }

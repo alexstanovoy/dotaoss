@@ -41,6 +41,7 @@ fn options() -> ServerOpts {
         lobby_cheats: false,
         immortal_structures: true,
         immortal_heroes: true,
+        neutral_items: false,
         objectives: None,
         runes: None,
         dummy_seat: false,

@@ -54,6 +54,10 @@ pub enum Purpose {
     /// Which unit a Snowball Shot bounces to, drawn from the stream of each bounce alone,
     /// keyed by the shot's marker and the bounces it has left.
     SeedShot = 20,
+    /// Per-seat, per-craft-step neutral crafting offer draws. Independent of match-global RNG.
+    NeutralOffer = 21,
+    /// Deterministic teammate choice for secondary Madstone awards on camp clears.
+    NeutralSecondary = 22,
 }
 
 /// The purposes with a stream of the match as a whole, whose draws the
@@ -114,6 +118,28 @@ impl MatchRng {
     /// stream of the simulation itself.
     pub fn for_handles(&self, team: Team) -> Stream {
         open_stream(self.seed, HANDLES_BIT | team as u64)
+    }
+
+    /// A fresh stream for one seat's neutral crafting offer at `craft_step` (0 for Tier 1,
+    /// 1 for Tier 2, ..., 3 for Tier 4, 4+ for Tier 4 recrafts). Independent of match-global RNG.
+    pub fn for_neutral_offer(&self, slot: SlotId, craft_step: u32) -> Stream {
+        open_stream(
+            self.seed,
+            ((Purpose::NeutralOffer as u64) << PURPOSE_SHIFT)
+                | (u64::from(craft_step) << UNIT_SHIFT)
+                | u64::from(slot.0),
+        )
+    }
+
+    /// A fresh stream for choosing which teammate receives the secondary Madstone share on a
+    /// camp clear at `tick`. Independent of match-global RNG.
+    pub fn for_neutral_secondary(&self, camp: u8, tick: u32) -> Stream {
+        open_stream(
+            self.seed,
+            ((Purpose::NeutralSecondary as u64) << PURPOSE_SHIFT)
+                | (u64::from(tick) << UNIT_SHIFT)
+                | u64::from(camp),
+        )
     }
 
     /// The root seed every stream is derived from.

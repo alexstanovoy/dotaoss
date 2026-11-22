@@ -1287,6 +1287,11 @@ impl World {
                     held.filter(|stack| stack.mute == 0)
                         .map(|stack| (at, stack.id))
                 })
+                .chain(
+                    bag.neutral
+                        .iter()
+                        .map(|slot| (bota_proto::NEUTRAL_SLOT, slot.artifact.id)),
+                )
                 .collect()
         })
     }

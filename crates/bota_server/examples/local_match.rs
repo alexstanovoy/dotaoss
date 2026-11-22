@@ -64,6 +64,7 @@ fn main() {
         spawn_modifiers: Vec::new(),
         immortal_structures: false,
         immortal_heroes: false,
+        neutral_items: false,
         objectives: bota_core::map_of(MAP2_ID).default_objectives,
         runes: runes.unwrap_or(bota_core::map_of(MAP2_ID).default_runes),
         catalogue: bota_core::Catalogue::FULL,

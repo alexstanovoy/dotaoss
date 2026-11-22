@@ -77,7 +77,8 @@ pub const fn order_reach(order: &Order) -> Reach {
         | Order::SwitchWard { .. }
         | Order::MoveDirection { .. }
         | Order::Disassemble { .. }
-        | Order::SetCombineLock { .. } => Reach::Unit,
+        | Order::SetCombineLock { .. }
+        | Order::CraftNeutral { .. } => Reach::Unit,
         Order::Cheat { .. } | Order::Glyph | Order::Scan { .. } | Order::Buyback => Reach::Seat,
     }
 }

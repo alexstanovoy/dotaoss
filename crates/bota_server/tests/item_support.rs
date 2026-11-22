@@ -52,6 +52,7 @@ impl Match {
             runes,
             catalogue: bota_core::Catalogue::FULL,
             economy_events: Vec::new(),
+            neutral_items: false,
         };
         let (game, streams) = LocalMatch::new(&config, &[OrderDelay::NONE; 3]).expect("match");
         let mut result = Self {

@@ -174,6 +174,7 @@ fn config(pinned: &Pinned) -> MatchConfig {
         spawn_modifiers: Vec::new(),
         immortal_structures: false,
         immortal_heroes: false,
+        neutral_items: false,
         objectives: bota_core::map_of(pinned.map).default_objectives,
         runes: bota_core::map_of(pinned.map).default_runes,
         catalogue: PINNED_CATALOGUE,

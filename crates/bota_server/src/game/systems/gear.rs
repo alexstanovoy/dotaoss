@@ -377,6 +377,10 @@ pub fn carried_bonus(inventory: &Inventory, ranged: bool) -> Carried {
 
 /// Illusions keep breakable passives dormant.
 pub fn carried_bonus_for(inventory: &Inventory, ranged: bool, illusion: bool) -> Carried {
+    let neutral = inventory
+        .neutral
+        .iter()
+        .flat_map(|slot| [&slot.artifact, &slot.enchantment]);
     bota_core::carried_bonus(
         inventory
             .slots
@@ -384,8 +388,10 @@ pub fn carried_bonus_for(inventory: &Inventory, ranged: bool, illusion: bool) ->
             .take(rules::INVENTORY_SLOTS)
             .flatten()
             .filter(|stack| stack.mute == 0)
+            .chain(neutral)
             .map(|stack| CarriedItem {
                 id: stack.id,
+                level: stack.level,
                 charges: stack.charges,
                 passive: stack.passive_wait == 0 && !illusion,
                 mode: stack.mode,
@@ -1370,6 +1376,9 @@ impl World {
         from: usize,
         to: usize,
     ) -> Option<bota_proto::RejectReason> {
+        if from == bota_proto::NEUTRAL_SLOT || to == bota_proto::NEUTRAL_SLOT {
+            return Some(bota_proto::RejectReason::ItemRestricted);
+        }
         bota_core::swap_refusal(
             from,
             to,
@@ -1500,6 +1509,10 @@ impl World {
                     self.set_combine_lock(slot, hero, usize::from(at.0), locked);
                 }
             }
+            bota_proto::Order::CraftNeutral {
+                artifact,
+                enchantment,
+            } => self.craft_neutral(slot, artifact, enchantment),
             bota_proto::Order::Cheat { cheat } => self.cheat(slot, None, cheat, events),
             _ => {}
         }

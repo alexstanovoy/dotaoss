@@ -48,6 +48,7 @@ fn opts(map: MapId, files: Option<(PathBuf, PathBuf)>) -> ServerOpts {
         immortal_structures: false,
         // The scripted match fells a hero.
         immortal_heroes: !scripted,
+        neutral_items: false,
         objectives: None,
         runes: None,
         dummy_seat: false,

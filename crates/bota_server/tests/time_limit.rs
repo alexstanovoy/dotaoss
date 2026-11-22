@@ -54,6 +54,7 @@ fn opts(replay: Option<std::path::PathBuf>) -> ServerOpts {
         // Nothing the game itself does ends the match before the service does.
         immortal_structures: true,
         immortal_heroes: true,
+        neutral_items: false,
         objectives: None,
         runes: None,
         dummy_seat: true,

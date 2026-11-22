@@ -586,6 +586,7 @@ fn match_config(spec: &MatchSpec) -> MatchConfig {
         spawn_modifiers: spec.spawn_modifiers.clone(),
         immortal_structures: spec.immortal_structures,
         immortal_heroes: spec.immortal_heroes,
+        neutral_items: false,
         starting_gold_lost: Vec::new(),
         objectives: spec.objectives,
         runes: spec.runes,

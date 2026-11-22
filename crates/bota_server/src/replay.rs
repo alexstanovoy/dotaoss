@@ -396,6 +396,7 @@ mod provenance_policy_tests {
             catalogue: bota_core::Catalogue::FULL.prefix(),
             secret_shops: Vec::new(),
             universal_shop: false,
+            neutral_items: false,
         });
         writer.max_bytes = Some(0);
         writer.after_write(Ok(()));

@@ -108,6 +108,9 @@ world_tables! {
         /// Both sides' Scan: charges and the scans that are looking. Absent for a side until it
         /// scans or a cheat touches its Scan, from when the clock alone tells the charges.
         pub scans: crate::game::ScanBook = crate::game::ScanBook::default();
+        /// Neutral item crafting toggle and per-seat Madstone/offer state. Disabled by default,
+        /// contributing zero bytes to the world fingerprint when off.
+        pub neutral_crafting: crate::game::NeutralCraftingWorld = crate::game::NeutralCraftingWorld::default();
     }
 
     tables {
@@ -800,6 +803,7 @@ impl World {
         self.note_what_is_shown();
         self.note_rune_spawns(&mut events);
         self.scan_facts(&mut events);
+        self.neutral_crafting_facts(&mut events);
         self.tick_applied();
         events
     }
@@ -830,6 +834,7 @@ impl World {
         self.tick_handling();
         self.settle_sales();
         self.tick_expiries();
+        self.ensure_neutral_offers();
     }
 
     /// Modifiers, hooks, requiem lines, grenades, the forest, backdoor

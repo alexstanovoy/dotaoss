@@ -112,6 +112,8 @@ pub struct ServerOpts {
     pub immortal_structures: bool,
     /// Whether heroes keep at least 1 hp and never die.
     pub immortal_heroes: bool,
+    /// Whether neutral item crafting and Madstone are enabled. Off by default.
+    pub neutral_items: bool,
     /// Which of the map's objectives stand. Absent: the map's default.
     pub objectives: Option<bota_proto::ObjectiveSet>,
     /// Which kinds of rune spawn. Absent: the map's default.
@@ -1677,6 +1679,7 @@ impl Server {
             cheats: self.opts.cheats,
             immortal_structures: self.opts.immortal_structures,
             immortal_heroes: self.opts.immortal_heroes,
+            neutral_items: self.opts.neutral_items,
             objectives: self
                 .opts
                 .objectives

@@ -52,6 +52,7 @@ fn opts(reserved: Vec<ReservedSeat>, replay: PathBuf) -> ServerOpts {
         lobby_cheats: false,
         immortal_structures: false,
         immortal_heroes: false,
+        neutral_items: false,
         objectives: None,
         runes: None,
         dummy_seat: false,

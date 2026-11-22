@@ -33,6 +33,9 @@ impl World {
         seat: &Seat,
         at: usize,
     ) -> Result<(), RejectReason> {
+        if at == bota_proto::NEUTRAL_SLOT {
+            return Err(RejectReason::ItemRestricted);
+        }
         let held = bota_core::owned_item(
             at,
             self.copied_inventory(unit),
@@ -54,6 +57,9 @@ impl World {
         seat: &Seat,
         at: usize,
     ) -> Result<(), RejectReason> {
+        if at == bota_proto::NEUTRAL_SLOT {
+            return Err(RejectReason::ItemRestricted);
+        }
         let held = bota_core::owned_item(
             at,
             self.copied_inventory(unit),

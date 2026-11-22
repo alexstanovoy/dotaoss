@@ -31,6 +31,7 @@ fn game() -> LocalMatch {
         spawn_modifiers: Vec::new(),
         immortal_structures: true,
         immortal_heroes: true,
+        neutral_items: false,
         starting_gold_lost: Vec::new(),
         objectives: bota_proto::ObjectiveSet::NONE,
         runes: bota_proto::RuneSet::NONE,

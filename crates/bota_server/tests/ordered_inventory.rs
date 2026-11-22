@@ -28,6 +28,7 @@ fn configuration() -> MatchConfig {
         spawn_modifiers: Vec::new(),
         immortal_structures: true,
         immortal_heroes: true,
+        neutral_items: false,
         starting_gold_lost: Vec::new(),
         objectives: map.default_objectives,
         runes: map.default_runes,

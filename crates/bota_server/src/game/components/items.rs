@@ -430,6 +430,9 @@ pub struct Inventory {
     /// Whether it is a seat's stash: it holds, and builds nothing, so the
     /// wards in it never come together into a Ward Dispenser.
     pub stash: bool,
+    /// A hero's dedicated neutral item slot, separate from `slots` and `town_portal`.
+    /// Non-droppable, non-sellable, non-backpackable; hashes to zero bytes when `None`.
+    pub neutral: Option<crate::game::NeutralSlot>,
 }
 
 impl Inventory {
@@ -439,6 +442,7 @@ impl Inventory {
             slots: vec![None; slots],
             town_portal: None,
             stash: false,
+            neutral: None,
         }
     }
 
@@ -457,6 +461,7 @@ impl Inventory {
             slots: vec![None; BAG_SLOTS],
             town_portal: Some(Some(ItemStack::free_scroll(owner, tick))),
             stash: false,
+            neutral: None,
         }
     }
 
@@ -687,4 +692,4 @@ state_hash!(Inventory {
     slots,
     town_portal,
     stash
-});
+}; 0xBA => { neutral: None });

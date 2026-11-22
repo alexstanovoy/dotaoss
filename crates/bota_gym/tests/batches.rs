@@ -72,6 +72,7 @@ fn reference(seed: u64) -> (LocalMatch, Vec<Vec<ServerMsg>>) {
         spawn_modifiers: Vec::new(),
         immortal_structures: false,
         immortal_heroes: false,
+        neutral_items: false,
         starting_gold_lost: Vec::new(),
         objectives: spec.objectives,
         runes: spec.runes,

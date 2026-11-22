@@ -34,6 +34,7 @@ mod migration;
 mod missile;
 mod modifiers;
 mod neutral_cast;
+mod neutral_crafting;
 mod objective;
 mod pudge;
 mod queue;

@@ -35,6 +35,7 @@ impl Buyer {
             spawn_modifiers: Vec::new(),
             immortal_structures: true,
             immortal_heroes: true,
+            neutral_items: false,
             starting_gold_lost: Vec::new(),
             objectives: def.default_objectives,
             runes: def.default_runes,

@@ -277,6 +277,24 @@ impl World {
                     self.restore_over(unit, (health_bp, mana_bp), ticks);
                 }
             }
+            Cheat::Madstone { amount } => {
+                if let Some(seat) = hero_seat {
+                    self.cheat_grant_madstone(seat, amount);
+                }
+            }
+            Cheat::SetGameTime { seconds } => {
+                let target = self
+                    .schedule()
+                    .horn
+                    .saturating_add(seconds.saturating_mul(rules::TICKS_PER_SECOND));
+                if target > self.clock() {
+                    self.clock_shift.game = self
+                        .clock_shift
+                        .game
+                        .saturating_add(target - self.clock());
+                }
+                self.ensure_neutral_offers();
+            }
         }
     }
 
@@ -475,6 +493,21 @@ impl World {
                     return Err(RejectReason::BadCheat);
                 }
             }
+            Cheat::Madstone { .. } => {
+                if !self.neutral_crafting.enabled {
+                    return Err(RejectReason::NeutralItemsDisabled);
+                }
+                hero_unit(unit)?;
+            }
+            Cheat::SetGameTime { seconds } => {
+                let target = self
+                    .schedule()
+                    .horn
+                    .saturating_add(seconds.saturating_mul(rules::TICKS_PER_SECOND));
+                if target < self.clock() {
+                    return Err(RejectReason::BadCheat);
+                }
+            }
             Cheat::Gold { .. }
             | Cheat::Levels { .. }
             | Cheat::Experience { .. }
@@ -642,6 +675,12 @@ impl World {
             }
         }
         self.seats.insert(at_index, seat);
+        if self.neutral_crafting.enabled {
+            self.neutral_crafting
+                .seats
+                .insert(at_index, crate::game::NeutralCraftingSeat::default());
+            self.ensure_neutral_offers();
+        }
         debug_assert!(
             self.seats
                 .windows(2)
@@ -732,6 +771,12 @@ impl World {
         fresh.hero_damage = old.hero_damage;
         fresh.structure_damage = old.structure_damage;
         self.seats[seat] = fresh;
+        if self.neutral_crafting.enabled
+            && let Some(nc) = self.neutral_crafting.seats.get_mut(seat)
+        {
+            *nc = crate::game::NeutralCraftingSeat::default();
+            self.ensure_neutral_offers();
+        }
         let at = hero_spawn_pos(self.map, team);
         // The same hero starts over: nothing learned, carried or worn.
         let Some(unit) = self.seats[seat].unit else {
@@ -801,6 +846,9 @@ impl World {
             self.despawn(unit);
         }
         self.seats.remove(index);
+        if index < self.neutral_crafting.seats.len() {
+            self.neutral_crafting.seats.remove(index);
+        }
         for seat in &mut self.seats {
             seat.hurt_by.retain(|hurt| hurt.by != index);
             for hurt in &mut seat.hurt_by {

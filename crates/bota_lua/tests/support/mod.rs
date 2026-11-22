@@ -52,6 +52,7 @@ fn opening_match(
         spawn_modifiers,
         immortal_structures: false,
         immortal_heroes: false,
+        neutral_items: false,
         starting_gold_lost: Vec::new(),
         objectives: map.default_objectives,
         runes: map.default_runes,
