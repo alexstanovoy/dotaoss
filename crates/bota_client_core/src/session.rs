@@ -885,7 +885,11 @@ impl ClientSession {
     /// This seat's current neutral crafting offer `(tier, artifacts, enchantments)`, if open.
     pub fn my_neutral_offer(
         &self,
-    ) -> Option<(u8, &[bota_proto::ItemId], &[bota_proto::NeutralEnchantmentView])> {
+    ) -> Option<(
+        u8,
+        &[bota_proto::ItemId],
+        &[bota_proto::NeutralEnchantmentView],
+    )> {
         let nc = self.my_neutral_crafting()?;
         Some((nc.offer_tier?, &nc.artifacts, &nc.enchantments))
     }

@@ -11,7 +11,9 @@ use bota_proto::{
 
 use super::local::mid_config;
 use super::support::{config, run};
-use crate::game::{Command, Entity, Event, MatchConfig, OrderDelay, World, perspective::visible_events};
+use crate::game::{
+    Command, Entity, Event, MatchConfig, OrderDelay, World, perspective::visible_events,
+};
 use crate::local::LocalMatch;
 
 const RADIANT: SlotId = SlotId(0);
@@ -99,8 +101,10 @@ fn knob_off_by_default_blocks_crafting_and_emits_no_neutral_events() {
     let events = world.advance_trusted(&[]);
     let all = visible_events(&events, None);
     assert!(
-        !all.iter()
-            .any(|e| matches!(e, EventKind::NeutralCrafting(_) | EventKind::NeutralEquipped { .. })),
+        !all.iter().any(|e| matches!(
+            e,
+            EventKind::NeutralCrafting(_) | EventKind::NeutralEquipped { .. }
+        )),
         "knob-OFF match must emit no neutral crafting events"
     );
     assert_eq!(
@@ -196,7 +200,10 @@ fn camp_clear_awards_primary_and_secondary_madstone_respects_cap_and_survives_de
     }
     // Kill the last creep: killer gets 2 primary, teammate gets 1 secondary.
     let mut ev = Vec::new();
-    world.bury(vec![(*regular_creeps.last().unwrap(), Some(killer))], &mut ev);
+    world.bury(
+        vec![(*regular_creeps.last().unwrap(), Some(killer))],
+        &mut ev,
+    );
     assert_eq!(world.neutral_crafting.seats[0].madstone, 2);
     assert_eq!(world.neutral_crafting.seats[1].madstone, 1);
 
@@ -438,7 +445,9 @@ fn deterministic_per_seed_and_per_player_offers_respect_primary_attribute() {
         world.settle();
         start_game(&mut world);
         (
-            world.neutral_crafting.seats[0].offer.expect("radiant offer"),
+            world.neutral_crafting.seats[0]
+                .offer
+                .expect("radiant offer"),
             world.neutral_crafting.seats[1].offer.expect("dire offer"),
         )
     };

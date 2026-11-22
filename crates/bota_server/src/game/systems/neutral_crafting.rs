@@ -5,9 +5,7 @@ use bota_core::{
     camp_madstone_award, craft_neutral_refusal, draw_neutral_offer, hero_def, madstone_cap,
     neutral_craft_cost, neutral_game_seconds, neutral_tier_unlocked, next_neutral_tier,
 };
-use bota_proto::{
-    Attribute, EventKind, NeutralCraftingView, RejectReason, SlotId, Team,
-};
+use bota_proto::{Attribute, EventKind, NeutralCraftingView, RejectReason, SlotId, Team};
 
 use crate::game::{
     Entity, Event, EventVisibility, ItemStack, NeutralCraftingSeat, NeutralCraftingWorld,
@@ -58,8 +56,8 @@ impl World {
                 .and_then(|hero| self.inventory.get(hero))
                 .and_then(|bag| bag.neutral)
                 .map(|slot| slot.artifact.id);
-            let craft_step = u32::from(seat_nc.crafted_tier)
-                .saturating_add(u32::from(seat_nc.recrafts));
+            let craft_step =
+                u32::from(seat_nc.crafted_tier).saturating_add(u32::from(seat_nc.recrafts));
             let mut stream = self
                 .rng
                 .for_neutral_offer(self.seats[index].slot, craft_step);
@@ -204,7 +202,10 @@ impl World {
     /// slot and refreshing stats immediately.
     pub(crate) fn craft_neutral(&mut self, slot: SlotId, artifact: u8, enchantment: u8) {
         self.ensure_neutral_offers();
-        if self.check_craft_neutral(slot, artifact, enchantment).is_err() {
+        if self
+            .check_craft_neutral(slot, artifact, enchantment)
+            .is_err()
+        {
             return;
         }
         let Some(index) = self.seats.iter().position(|seat| seat.slot == slot) else {
@@ -264,12 +265,10 @@ impl World {
                 .copied()
                 .unwrap_or_default();
             let offer_tier = nc.offer.map(|offer| offer.tier);
-            let craft_cost = offer_tier.and_then(|_| neutral_craft_cost(nc.crafted_tier, nc.recrafts));
+            let craft_cost =
+                offer_tier.and_then(|_| neutral_craft_cost(nc.crafted_tier, nc.recrafts));
             let (artifacts, enchantments) = match nc.offer {
-                Some(offer) => (
-                    offer.artifacts().to_vec(),
-                    offer.enchantments().to_vec(),
-                ),
+                Some(offer) => (offer.artifacts().to_vec(), offer.enchantments().to_vec()),
                 None => (Vec::new(), Vec::new()),
             };
             let own_side = EventVisibility::OneTeam(seat.team);

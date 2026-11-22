@@ -288,10 +288,8 @@ impl World {
                     .horn
                     .saturating_add(seconds.saturating_mul(rules::TICKS_PER_SECOND));
                 if target > self.clock() {
-                    self.clock_shift.game = self
-                        .clock_shift
-                        .game
-                        .saturating_add(target - self.clock());
+                    self.clock_shift.game =
+                        self.clock_shift.game.saturating_add(target - self.clock());
                 }
                 self.ensure_neutral_offers();
             }

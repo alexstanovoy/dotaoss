@@ -176,7 +176,10 @@ pub const fn neutral_craft_cost(crafted_tier: u8, recrafts: u16) -> Option<u16> 
         let top = &NEUTRAL_CRAFTING.tiers[(total - 1) as usize];
         if let Some(increment) = top.recraft_increment {
             let steps = recrafts.saturating_add(1);
-            return Some(top.craft_cost.saturating_add(steps.saturating_mul(increment)));
+            return Some(
+                top.craft_cost
+                    .saturating_add(steps.saturating_mul(increment)),
+            );
         }
     }
     None
@@ -465,8 +468,7 @@ mod tests {
         assert_eq!(t1_str.enchantments().len(), 4);
 
         let kept = t1_str.artifacts()[0];
-        let t2_str =
-            draw_neutral_offer(2, Attribute::Strength, Some(kept), &mut roll).expect("t2");
+        let t2_str = draw_neutral_offer(2, Attribute::Strength, Some(kept), &mut roll).expect("t2");
         assert_eq!(t2_str.artifacts().len(), 5);
         assert!(t2_str.artifacts().contains(&kept));
         assert_eq!(t2_str.enchantments().len(), 5);

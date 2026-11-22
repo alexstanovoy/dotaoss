@@ -512,9 +512,8 @@ fn add_carried(now: &mut Stats, sums: &mut Sums, carried: &Carried, illusion: bo
     now.damage_to_creeps += kept(illusion, carried.damage_to_creeps);
     now.attack_speed += Fixed::from_int(carried.attack_speed);
     now.armor += kept(illusion, carried.armor);
-    now.move_speed += Fixed::from_int(
-        carried.move_speed + carried.lace_speed + carried.flat_move_speed,
-    );
+    now.move_speed +=
+        Fixed::from_int(carried.move_speed + carried.lace_speed + carried.flat_move_speed);
     if night && carried.night_vision != 0 {
         now.vision += Fixed::from_int(carried.night_vision);
     }
