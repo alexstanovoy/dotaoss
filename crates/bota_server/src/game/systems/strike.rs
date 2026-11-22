@@ -64,17 +64,37 @@ enum Origin {
 }
 
 /// Where the items' strikes keep their rolls among a unit's chance procs: past every ability
-/// slot, [`MAX_ITEM_STRIKES`] places to an inventory slot.
+/// slot, [`MAX_ITEM_STRIKES`] places to each carried slot (inventory proper plus the neutral slot).
 const ITEM_PLACE: usize = 64;
-const _: () = assert!(ITEM_PLACE + rules::INVENTORY_SLOTS * MAX_ITEM_STRIKES <= BLOCK_PLACE);
+const CARRIED_STRIKE_SLOTS: usize = rules::INVENTORY_SLOTS + 1;
+const _: () = assert!(ITEM_PLACE + CARRIED_STRIKE_SLOTS * MAX_ITEM_STRIKES <= BLOCK_PLACE);
 const _: () = assert!(BLOCK_PLACE <= u8::MAX as usize);
+const _: () = assert!(
+    Origin::Item {
+        slot: bota_proto::NEUTRAL_SLOT,
+        index: MAX_ITEM_STRIKES - 1,
+        item: ItemId(0),
+    }
+    .place()
+        < BLOCK_PLACE
+);
+
+const fn carried_prd_slot(slot: usize) -> usize {
+    if slot == bota_proto::NEUTRAL_SLOT {
+        rules::INVENTORY_SLOTS
+    } else {
+        slot
+    }
+}
 
 impl Origin {
     /// Its place among the unit's chance procs, which keys its sequence.
     const fn place(self) -> usize {
         match self {
             Origin::Ability { slot, .. } => slot,
-            Origin::Item { slot, index, .. } => ITEM_PLACE + slot * MAX_ITEM_STRIKES + index,
+            Origin::Item { slot, index, .. } => {
+                ITEM_PLACE + carried_prd_slot(slot) * MAX_ITEM_STRIKES + index
+            }
         }
     }
 
@@ -298,7 +318,7 @@ impl World {
             (Origin::Item { slot, .. }, _) => self
                 .inventory
                 .get(by)
-                .and_then(|bag| bag.slots.get(slot).copied().flatten())
+                .and_then(|bag| bag.carried_stack(slot))
                 .is_some_and(|stack| stack.cooldown == 0),
         }
     }
@@ -336,10 +356,10 @@ impl World {
             (Origin::Item { slot, item, .. }, _) => {
                 let base = bota_core::item_def(item).map_or(0, |def| def.cooldown);
                 let ticks = self.cooldown_after_rate(by, base);
-                if let Some(Some(stack)) = self
+                if let Some(stack) = self
                     .inventory
                     .get_mut(by)
-                    .and_then(|bag| bag.slots.get_mut(slot))
+                    .and_then(|bag| bag.carried_stack_mut(slot))
                 {
                     stack.cooldown = ticks;
                 }

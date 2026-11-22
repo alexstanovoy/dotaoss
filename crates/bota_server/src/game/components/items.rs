@@ -470,12 +470,36 @@ impl Inventory {
         self.slots.iter().flatten()
     }
 
-    /// Every stack, the town portal slot's last, to be changed in place.
+    /// Every stack (inventory, backpack, town portal, and neutral artifact), to be changed in place.
     pub fn every_stack_mut(&mut self) -> impl Iterator<Item = &mut ItemStack> {
         self.slots
             .iter_mut()
             .chain(self.town_portal.iter_mut())
             .flatten()
+            .chain(self.neutral.iter_mut().map(|slot| &mut slot.artifact))
+    }
+
+    /// Resolves a carried passive/active item slot (active inventory `0..INVENTORY_SLOTS` or
+    /// `NEUTRAL_SLOT`) to its live stack.
+    pub fn carried_stack(&self, at: usize) -> Option<&ItemStack> {
+        if at == bota_proto::NEUTRAL_SLOT {
+            return self.neutral.as_ref().map(|slot| &slot.artifact);
+        }
+        if at < rules::INVENTORY_SLOTS {
+            return self.slots.get(at).and_then(Option::as_ref);
+        }
+        None
+    }
+
+    /// Mutable counterpart to [`Self::carried_stack`].
+    pub fn carried_stack_mut(&mut self, at: usize) -> Option<&mut ItemStack> {
+        if at == bota_proto::NEUTRAL_SLOT {
+            return self.neutral.as_mut().map(|slot| &mut slot.artifact);
+        }
+        if at < rules::INVENTORY_SLOTS {
+            return self.slots.get_mut(at).and_then(Option::as_mut);
+        }
+        None
     }
 
     /// One slot by its number, the town portal slot included.

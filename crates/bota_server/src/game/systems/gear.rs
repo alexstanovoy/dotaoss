@@ -467,6 +467,10 @@ impl World {
                         stack.mute.saturating_sub(1)
                     };
                 }
+                if let Some(neutral) = bag.neutral.as_mut() {
+                    neutral.artifact.cooldown = neutral.artifact.cooldown.saturating_sub(1);
+                    neutral.enchantment.cooldown = neutral.enchantment.cooldown.saturating_sub(1);
+                }
                 bag.lapse_with(|stack| expired.push((entity, stack)));
             }
             let mut changes = super::restoration::Changes::of(self.modifiers.get(entity));

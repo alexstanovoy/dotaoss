@@ -5,8 +5,8 @@ use bota_client_core::{
 };
 use bota_core::{CampKind, NEUTRAL_CRAFTING, item_by_key, item_def, map_of};
 use bota_proto::{
-    Cheat, EventKind, HeroId, ItemId, ItemSlot, MapId, Order, OutgoingOrder, Pick, RejectReason,
-    ReplayRecord, ServerMsg, SlotId, Target, Team, Vec2,
+    Cheat, DamageKind, EventKind, HeroId, ItemId, ItemSlot, MapId, Order, OutgoingOrder, Pick,
+    RejectReason, ReplayRecord, ServerMsg, SlotId, Target, Team, Vec2,
 };
 
 use super::local::mid_config;
@@ -943,4 +943,165 @@ fn wire_hides_opponent_madstone_client_session_derives_legality_and_replay_repro
     assert_eq!(replay.neutral_slot(RADIANT), Some(equipped));
     assert!(replay.neutral_crafting(RADIANT).is_some());
     assert!(replay.neutral_crafting(DIRE).is_some());
+}
+
+#[test]
+fn revenants_brooch_in_neutral_slot_procs_phantom_crit() {
+    // Pick a seed where Tier 3 offers Revenant's Brooch (#121), craft it into the neutral slot,
+    // and verify Phantom Crit (magical critical strike) actually procs on hero attacks.
+    let (mut world, brooch_idx) = (1u64..100)
+        .find_map(|stream| {
+            let mut cfg = neutral_config(
+                MapId(0),
+                vec![
+                    Pick {
+                        slot: RADIANT,
+                        team: Team::Radiant,
+                        hero: HeroId::SHADOW_FIEND,
+                    },
+                    Pick {
+                        slot: DIRE,
+                        team: Team::Dire,
+                        hero: HeroId::PUDGE,
+                    },
+                ],
+                stream,
+            );
+            cfg.immortal_heroes = true;
+            let mut world = World::for_match(&cfg, cfg.rng());
+            world.settle();
+            start_game(&mut world);
+            grant_madstone(&mut world, RADIANT, 6);
+            give(
+                &mut world,
+                RADIANT,
+                Order::CraftNeutral {
+                    artifact: 0,
+                    enchantment: 0,
+                },
+            );
+            set_time(&mut world, 900);
+            grant_madstone(&mut world, RADIANT, 10);
+            give(
+                &mut world,
+                RADIANT,
+                Order::CraftNeutral {
+                    artifact: 0,
+                    enchantment: 0,
+                },
+            );
+            set_time(&mut world, 1800);
+            grant_madstone(&mut world, RADIANT, 10);
+            let offer = world.neutral_crafting.seats[0].offer?;
+            let idx = offer
+                .artifacts()
+                .iter()
+                .position(|&id| id == ItemId::REVENANTS_BROOCH)?;
+            Some((world, idx as u8))
+        })
+        .expect("a seed offering Revenant's Brooch at Tier 3");
+
+    give(
+        &mut world,
+        RADIANT,
+        Order::CraftNeutral {
+            artifact: brooch_idx,
+            enchantment: 0,
+        },
+    );
+    let radiant = hero_of(&world, RADIANT);
+    let dire = hero_of(&world, DIRE);
+    assert_eq!(
+        world
+            .inventory
+            .get(radiant)
+            .and_then(|bag| bag.neutral)
+            .map(|n| n.artifact.id),
+        Some(ItemId::REVENANTS_BROOCH)
+    );
+
+    // Move Radiant next to Dire and attack continuously so 15% PRD Phantom Crit must proc.
+    let dire_pos = world.pos(dire).expect("dire pos");
+    give(
+        &mut world,
+        RADIANT,
+        Order::Cheat {
+            cheat: Cheat::Teleport {
+                at: dire_pos + Vec2::from_ints(200, 0),
+            },
+        },
+    );
+    give(
+        &mut world,
+        RADIANT,
+        Order::Attack {
+            target: Target::Unit(crate::game::wire_id(dire)),
+        },
+    );
+
+    let dire_wire = crate::game::wire_id(dire);
+    let mut magic_crits = 0u32;
+    for _ in 0..900 {
+        let events = world.advance_trusted(&[]);
+        for ev in visible_events(&events, None) {
+            if matches!(
+                ev,
+                EventKind::Damaged {
+                    target,
+                    kind: DamageKind::Magical,
+                    critical: true,
+                    amount,
+                    ..
+                } if target == dire_wire && amount > 0
+            ) {
+                magic_crits += 1;
+            }
+        }
+    }
+    assert!(
+        magic_crits > 0,
+        "Revenant's Brooch in NEUTRAL_SLOT must proc Phantom Crit magical critical strikes"
+    );
+    // Neutral-slot item PRD rolls must NOT land on BLOCK_PLACE (128).
+    let block_slot_opened = world
+        .crit
+        .get(radiant.index().0 as usize)
+        .and_then(Option::as_ref)
+        .and_then(|rolls| rolls.sources().get(crate::game::BLOCK_PLACE))
+        .and_then(Option::as_ref)
+        .is_some();
+    assert!(
+        !block_slot_opened,
+        "NEUTRAL_SLOT strike PRD place must not collide with BLOCK_PLACE"
+    );
+
+    // Cooldown-gated item strikes in the neutral slot must resolve through the unified carried
+    // slot lookup (strike_ready / start_wait) and tick down in tick_gear.
+    if let Some(bag) = world.inventory.get_mut(radiant)
+        && let Some(neutral) = bag.neutral.as_mut()
+    {
+        neutral.artifact =
+            crate::game::ItemStack::granted(ItemId::SKULL_BASHER, RADIANT, world.tick, 0);
+    }
+    world.settle();
+    let mut saw_cooldown = false;
+    let mut saw_cooled_down = false;
+    for _ in 0..900 {
+        world.advance_trusted(&[]);
+        let cd = world
+            .inventory
+            .get(radiant)
+            .and_then(|bag| bag.neutral)
+            .map_or(0, |n| n.artifact.cooldown);
+        if cd > 0 {
+            saw_cooldown = true;
+        } else if saw_cooldown {
+            saw_cooled_down = true;
+            break;
+        }
+    }
+    assert!(
+        saw_cooldown && saw_cooled_down,
+        "neutral-slot cooldown strike must proc, enter cooldown via start_wait, and tick down in tick_gear"
+    );
 }
