@@ -230,31 +230,68 @@ fn a_long_five_on_five_match_replay_over_one_gib_unpacks_cleanly() {
     assert_eq!(total, target);
 }
 
-#[test]
-fn a_replay_unpacking_past_the_absolute_ceiling_is_refused_however_few_times_it_inflates() {
-    // Raw blocks buy the file an inflation allowance past MAX_REPLAY_UNPACKED_BYTES, which
-    // repeated blocks then spend.
+fn stream_unpacking_to(target: u64) -> (RawBlockStream, u64) {
     let block = BLOCK as u64;
-    let raw_blocks = (MAX_REPLAY_UNPACKED_BYTES / MAX_REPLAY_INFLATION).div_ceil(block) + 1;
-    let repeat_blocks = MAX_REPLAY_UNPACKED_BYTES / block - raw_blocks + 1;
-    let mut tail = Vec::with_capacity(usize::try_from(repeat_blocks * 4).expect("fits"));
-    for repeat in 0..repeat_blocks {
-        let last = repeat + 1 == repeat_blocks;
+    let raw_blocks = (target / MAX_REPLAY_INFLATION).div_ceil(block) + 1;
+    let rem = target - raw_blocks * block;
+    let full_repeats = rem / block;
+    let extra = (rem % block) as usize;
+    let repeat_count = full_repeats + u64::from(extra > 0);
+    let mut tail = Vec::with_capacity(usize::try_from(repeat_count * 4).expect("fits"));
+    for repeat in 0..full_repeats {
+        let last = extra == 0 && repeat + 1 == full_repeats;
         let header = u32::from(last) | (1u32 << 1) | ((BLOCK as u32) << 3);
         tail.extend(&header.to_le_bytes()[..3]);
         tail.push(7);
     }
+    if extra > 0 {
+        let header = 1u32 | (1u32 << 1) | ((extra as u32) << 3);
+        tail.extend(&header.to_le_bytes()[..3]);
+        tail.push(7);
+    }
     let file_size = 6 + raw_blocks * (3 + block) + tail.len() as u64;
+    (RawBlockStream::new(raw_blocks, tail), file_size)
+}
+
+fn raw_stream_of_file_len(target: u64, trailing: &[u8]) -> RawBlockStream {
+    let block_file_len = 3 + BLOCK as u64;
+    let stream_target = target - trailing.len() as u64;
+    // Leave at least 3 bytes for the final raw block header and at most BLOCK bytes of payload.
+    let mut raw_blocks = (stream_target - 6 - 3) / block_file_len;
+    let mut rem = stream_target - 6 - raw_blocks * block_file_len;
+    if rem > 3 + BLOCK as u64 {
+        raw_blocks += 1;
+        rem -= block_file_len;
+    }
+    let pad_raw = usize::try_from(rem - 3).expect("fits in one block");
+    let mut tail = Vec::with_capacity(3 + pad_raw + trailing.len());
+    let header = 1u32 | ((pad_raw as u32) << 3);
+    tail.extend(&header.to_le_bytes()[..3]);
+    tail.resize(tail.len() + pad_raw, 0xA5);
+    tail.extend_from_slice(trailing);
+    assert_eq!(6 + raw_blocks * block_file_len + tail.len() as u64, target);
+    RawBlockStream::new(raw_blocks, tail)
+}
+
+#[test]
+fn a_replay_unpacking_past_the_absolute_ceiling_is_refused_however_few_times_it_inflates() {
+    // Exactly MAX_REPLAY_UNPACKED_BYTES unpacks cleanly.
+    let (exact_stream, exact_size) = stream_unpacking_to(MAX_REPLAY_UNPACKED_BYTES);
+    assert!(exact_size <= MAX_REPLAY_FILE_BYTES);
+    assert!(exact_size * MAX_REPLAY_INFLATION > MAX_REPLAY_UNPACKED_BYTES);
+    let (total, ended) = drain_reader(exact_stream);
+    ended.expect("exact unpacked ceiling must succeed");
+    assert_eq!(total, MAX_REPLAY_UNPACKED_BYTES);
+
+    // Exactly MAX_REPLAY_UNPACKED_BYTES + 1 is refused.
+    let (over_stream, over_size) = stream_unpacking_to(MAX_REPLAY_UNPACKED_BYTES + 1);
+    assert!(over_size <= MAX_REPLAY_FILE_BYTES);
     assert!(
-        file_size <= MAX_REPLAY_FILE_BYTES,
-        "this test must hit the unpacked ceiling before the file size ceiling"
-    );
-    assert!(
-        file_size * MAX_REPLAY_INFLATION > MAX_REPLAY_UNPACKED_BYTES,
+        over_size * MAX_REPLAY_INFLATION > MAX_REPLAY_UNPACKED_BYTES,
         "the inflation bound alone lets this file through"
     );
-    let (total, ended) = drain_reader(RawBlockStream::new(raw_blocks, tail));
-    let refused = ended.expect_err("a replay past the unpacked ceiling");
+    let (total, ended) = drain_reader(over_stream);
+    let refused = ended.expect_err("a replay one byte past the unpacked ceiling");
     assert_eq!(refused.kind(), ErrorKind::InvalidData);
     assert_eq!(
         refused.to_string(),
@@ -268,12 +305,38 @@ fn a_replay_unpacking_past_the_absolute_ceiling_is_refused_however_few_times_it_
 
 #[test]
 fn a_replay_file_past_the_size_ceiling_is_refused() {
-    let raw_blocks = MAX_REPLAY_FILE_BYTES / (BLOCK as u64) + 1;
-    let mut tail = Vec::new();
-    let header = 1u32;
-    tail.extend(&header.to_le_bytes()[..3]);
-    let (_, ended) = drain_reader(RawBlockStream::new(raw_blocks, tail));
-    let refused = ended.expect_err("a replay file past its ceiling");
+    // Pure stream: exact MAX_REPLAY_FILE_BYTES succeeds; MAX_REPLAY_FILE_BYTES + 1 is refused.
+    let (_, exact_ended) = drain_reader(raw_stream_of_file_len(MAX_REPLAY_FILE_BYTES, &[]));
+    exact_ended.expect("exact file size ceiling must succeed");
+
+    let (_, over_ended) = drain_reader(raw_stream_of_file_len(MAX_REPLAY_FILE_BYTES + 1, &[]));
+    let refused = over_ended.expect_err("a replay file one byte past its ceiling");
+    assert_eq!(refused.kind(), ErrorKind::InvalidData);
+    assert_eq!(
+        refused.to_string(),
+        format!("the replay file is past {MAX_REPLAY_FILE_BYTES} bytes"),
+    );
+
+    // Across stream + trailer boundary: exact N succeeds, exact N + 1 is refused.
+    let skippable = |payload_len: usize| {
+        let mut frame = Vec::with_capacity(8 + payload_len);
+        frame.extend(0x184D_2A50u32.to_le_bytes());
+        frame.extend((payload_len as u32).to_le_bytes());
+        frame.resize(8 + payload_len, 0);
+        frame
+    };
+    let trailer_ok = skippable(1016);
+    let (_, exact_with_trailer) =
+        drain_reader(raw_stream_of_file_len(MAX_REPLAY_FILE_BYTES, &trailer_ok));
+    exact_with_trailer.expect("exact file size ceiling across stream + trailer must succeed");
+
+    let trailer_over = skippable(1017);
+    let (_, over_with_trailer) = drain_reader(raw_stream_of_file_len(
+        MAX_REPLAY_FILE_BYTES + 1,
+        &trailer_over,
+    ));
+    let refused = over_with_trailer
+        .expect_err("a replay file one byte past its ceiling with trailer must be refused");
     assert_eq!(refused.kind(), ErrorKind::InvalidData);
     assert_eq!(
         refused.to_string(),
@@ -283,12 +346,29 @@ fn a_replay_file_past_the_size_ceiling_is_refused() {
 
 #[test]
 fn a_trailer_of_more_frames_than_a_replay_carries_is_refused() {
-    let mut file = Crafted::new();
-    file.raw(4, true);
-    for _ in 0..=MAX_TRAILER_FRAMES {
-        file.skippable(0);
+    // Exact MAX_TRAILER_FRAMES succeeds.
+    let mut exact = Crafted::new();
+    exact.raw(4, true);
+    for _ in 0..MAX_TRAILER_FRAMES {
+        exact.skippable(0);
     }
-    let (total, ended) = drain(file.0);
+    let (total, ended) = drain(exact.0);
+    ended.expect("exact MAX_TRAILER_FRAMES must succeed");
+    assert_eq!(total, 4);
+
+    // MAX_TRAILER_FRAMES + 1 is refused on the extra frame's header without copying its payload.
+    let mut over = Crafted::new();
+    over.raw(4, true);
+    let base_len = over.0.len() as u64;
+    for _ in 0..MAX_TRAILER_FRAMES {
+        over.skippable(0);
+    }
+    over.skippable(1 << 20);
+    let pulled = Arc::new(AtomicU64::new(0));
+    let (total, ended) = drain_reader(SpyReader {
+        inner: std::io::Cursor::new(over.0),
+        pulled: Arc::clone(&pulled),
+    });
     assert_eq!(total, 4, "the stream itself was whole");
     let refused = ended.expect_err("a trailer of many frames");
     assert_eq!(refused.kind(), ErrorKind::InvalidData);
@@ -299,18 +379,35 @@ fn a_trailer_of_more_frames_than_a_replay_carries_is_refused() {
              the trailer holds more than {MAX_TRAILER_FRAMES} frames"
         ),
     );
+    let seen = pulled.load(Ordering::Relaxed);
+    assert!(
+        seen <= base_len + ((MAX_TRAILER_FRAMES + 1) * 8) as u64,
+        "extra trailer frame payload was copied ({seen} bytes pulled)"
+    );
 }
 
 #[test]
 fn a_trailer_of_more_bytes_than_a_replay_carries_is_refused_however_it_is_split() {
-    let half = MAX_TRAILER_BYTES / 2 + 1;
-    let mut file = Crafted::new();
-    file.raw(4, true);
-    file.skippable(half as u32);
-    file.skippable(half as u32);
-    let (total, ended) = drain(file.0);
+    let first = MAX_TRAILER_BYTES / 2;
+    let second = MAX_TRAILER_BYTES - first;
+
+    // Exact MAX_TRAILER_BYTES split across two frames succeeds.
+    let mut exact = Crafted::new();
+    exact.raw(4, true);
+    exact.skippable(first as u32);
+    exact.skippable(second as u32);
+    let (total, ended) = drain(exact.0);
+    ended.expect("exact MAX_TRAILER_BYTES split across frames must succeed");
+    assert_eq!(total, 4);
+
+    // Exact MAX_TRAILER_BYTES + 1 split across two frames is refused.
+    let mut over = Crafted::new();
+    over.raw(4, true);
+    over.skippable(first as u32);
+    over.skippable((second + 1) as u32);
+    let (total, ended) = drain(over.0);
     assert_eq!(total, 4, "the stream itself was whole");
-    let refused = ended.expect_err("a trailer past its bytes");
+    let refused = ended.expect_err("a trailer one byte past its limit");
     assert_eq!(refused.kind(), ErrorKind::InvalidData);
     assert_eq!(
         refused.to_string(),

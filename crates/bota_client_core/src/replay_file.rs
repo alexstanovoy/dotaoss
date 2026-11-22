@@ -95,7 +95,7 @@ impl Counted {
     /// `bota_replay::trailer`).
     fn why_not_a_trailer(&mut self) -> io::Result<Option<String>> {
         let mut bytes_left = MAX_TRAILER_BYTES as u64;
-        for _ in 0..=MAX_TRAILER_FRAMES {
+        for frame in 0..=MAX_TRAILER_FRAMES {
             let mut head = [0u8; 8];
             let got = read_up_to(self, &mut head)?;
             if got == 0 {
@@ -104,6 +104,11 @@ impl Counted {
             let magic = u32::from_le_bytes(head[..4].try_into().expect("four bytes"));
             if got < head.len() || magic & 0xFFFF_FFF0 != 0x184D_2A50 {
                 return Ok(Some("not a skippable frame".to_owned()));
+            }
+            if frame == MAX_TRAILER_FRAMES {
+                return Ok(Some(format!(
+                    "the trailer holds more than {MAX_TRAILER_FRAMES} frames"
+                )));
             }
             let size = u64::from(u32::from_le_bytes(
                 head[4..].try_into().expect("four bytes"),
@@ -119,9 +124,7 @@ impl Counted {
                 return Ok(Some("a frame cut short".to_owned()));
             }
         }
-        Ok(Some(format!(
-            "the trailer holds more than {MAX_TRAILER_FRAMES} frames"
-        )))
+        unreachable!("the loop returns on the frame past MAX_TRAILER_FRAMES")
     }
 }
 
