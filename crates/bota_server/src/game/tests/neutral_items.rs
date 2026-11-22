@@ -1249,3 +1249,45 @@ fn aoe_same_tick_camp_clear_awards_once_per_camp_and_handles_two_camps_in_one_ti
         "clearing two distinct non-ancient camps in one tick must award 1 + 1 = 2 secondary Madstone"
     );
 }
+
+#[test]
+fn negative_hp_regen_from_nimble_floors_at_one_hp_and_never_kills() {
+    // Isolated world with no fountain aura, tower aura, creeps, or enemies so only Nimble L2's
+    // negative health regeneration acts on the hero.
+    let mut world = World::new();
+    let sf = world.spawn_hero(
+        Team::Radiant,
+        Vec2::from_ints(5000, 5000),
+        RADIANT,
+        HeroId::SHADOW_FIEND,
+    );
+    let nimble = item_by_key("item_enhancement_nimble").expect("nimble");
+    let vest = item_by_key("item_chipped_vest").expect("chipped vest");
+    let mut ench = crate::game::ItemStack::granted(nimble, RADIANT, world.tick, 0);
+    ench.level = 2; // -3 HP/s, exceeding Level 1 Shadow Fiend's ~2.15 HP/s base+STR regen.
+    if let Some(bag) = world.inventory.get_mut(sf) {
+        bag.neutral = Some(crate::game::NeutralSlot {
+            artifact: crate::game::ItemStack::granted(vest, RADIANT, world.tick, 0),
+            enchantment: ench,
+            tier: 3,
+        });
+    }
+    world.settle();
+    let regen = world.stats.get(sf).expect("stats").hp_regen;
+    assert!(
+        regen < Fixed::ZERO,
+        "Level 1 Shadow Fiend with Nimble L2 must have net negative hp_regen, got {regen:?}"
+    );
+    world.health.get_mut(sf).expect("health").hp = Fixed::from_int(2);
+    run(&mut world, 150);
+    let hp_after = world.health.get(sf).expect("health").hp;
+    assert!(
+        world.alive(sf),
+        "negative regen must never kill the hero (hp={hp_after:?}, regen={regen:?})"
+    );
+    assert_eq!(
+        hp_after,
+        Fixed::ONE,
+        "negative regen must floor living hero health at 1 HP, never <= 0"
+    );
+}

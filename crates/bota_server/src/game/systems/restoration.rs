@@ -133,9 +133,13 @@ pub(crate) fn heal_scaled(
         return Fixed::ZERO;
     }
     let before = pool.hp;
+    // Regeneration/restoration never kills and never leaves a living unit at or below zero HP
+    // (negative item regen such as Nimble floors at 1 HP, matching health-cost clamping).
+    let floor = i64::from(Fixed::ONE.raw.min(before.raw));
     pool.hp = Fixed {
         raw: (i64::from(before.raw) + i64::from(gain.amount.raw))
             .min(i64::from(stat.max_hp.raw))
+            .max(floor)
             .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
     };
     let gained = pool.hp - before;
