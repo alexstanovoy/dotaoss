@@ -22,6 +22,15 @@ pub const MAX_REPLAY_WINDOW: u64 = 8 << 20;
 /// file that unpacks far beyond is a bomb.
 pub const MAX_REPLAY_INFLATION: u64 = 1024;
 
+/// A replay unpacks to at most this many bytes, whatever its inflation: the inflation bound alone
+/// lets a file of a few MiB unpack to many GiB, which a player or a metadata reader would walk
+/// frame after frame. A match's records are orders and a few messages; hours of play are
+/// megabytes.
+pub const MAX_REPLAY_UNPACKED_BYTES: u64 = 1 << 30;
+
+/// A replay file is read to at most this many bytes, the trailer included.
+pub const MAX_REPLAY_FILE_BYTES: u64 = 128 << 20;
+
 /// The frames of a packed replay, unpacked as they are read.
 pub struct UnpackedReplay {
     state: State,
@@ -43,35 +52,59 @@ struct Counted {
     unpacked: u64,
 }
 
-/// Most bytes of a trailer a replay may carry after its stream.
+/// Most bytes of a trailer a replay may carry after its stream, all its frames together.
 pub const MAX_TRAILER_BYTES: usize = 2 * 1024 * 1024;
 
+/// Most frames of a trailer: a server writes one (its metadata); a few more leave room for a
+/// replay tagged again by hand.
+pub const MAX_TRAILER_FRAMES: usize = 4;
+
 impl Counted {
-    /// Whether nothing follows the stream but, at most, skippable frames (RFC 8878: magic
-    /// `0x184D2A50..=0x184D2A5F`, a length, that many bytes), which a decoder ignores. The
-    /// metadata a replay carries is one (see `bota_replay::trailer`).
-    fn only_a_trailer_follows(&mut self) -> io::Result<bool> {
-        loop {
+    fn check_file_size(&self) -> io::Result<()> {
+        if self.taken > MAX_REPLAY_FILE_BYTES {
+            return Err(invalid(format!(
+                "the replay file is past {MAX_REPLAY_FILE_BYTES} bytes"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Why something other than a trailer follows the stream, if it does. A trailer is nothing
+    /// but at most [`MAX_TRAILER_FRAMES`] skippable frames (RFC 8878: magic
+    /// `0x184D2A50..=0x184D2A5F`, a length, that many bytes) of [`MAX_TRAILER_BYTES`] together,
+    /// which a decoder ignores. The metadata a replay carries is one (see
+    /// `bota_replay::trailer`).
+    fn why_not_a_trailer(&mut self) -> io::Result<Option<String>> {
+        let mut bytes_left = MAX_TRAILER_BYTES as u64;
+        for _ in 0..=MAX_TRAILER_FRAMES {
             let mut head = [0u8; 8];
             let got = read_up_to(&mut self.file, &mut head)?;
+            self.taken += got as u64;
             if got == 0 {
-                return Ok(true);
+                return Ok(None);
             }
             let magic = u32::from_le_bytes(head[..4].try_into().expect("four bytes"));
             if got < head.len() || magic & 0xFFFF_FFF0 != 0x184D_2A50 {
-                return Ok(false);
+                return Ok(Some("not a skippable frame".to_owned()));
             }
             let size = u64::from(u32::from_le_bytes(
                 head[4..].try_into().expect("four bytes"),
             ));
-            if size > MAX_TRAILER_BYTES as u64 {
-                return Ok(false);
+            if size > bytes_left {
+                return Ok(Some(format!(
+                    "the trailer holds more than {MAX_TRAILER_BYTES} bytes"
+                )));
             }
+            bytes_left -= size;
             let skipped = io::copy(&mut (&mut self.file).take(size), &mut io::sink())?;
+            self.taken += skipped;
             if skipped < size {
-                return Ok(false);
+                return Ok(Some("a frame cut short".to_owned()));
             }
         }
+        Ok(Some(format!(
+            "the trailer holds more than {MAX_TRAILER_FRAMES} frames"
+        )))
     }
 }
 
@@ -138,10 +171,19 @@ fn read_open(
             "the replay unpacks past {MAX_REPLAY_INFLATION} times its size: a bomb"
         )));
     }
-    if read == 0 && !buf.is_empty() && !counted.only_a_trailer_follows()? {
-        return Err(invalid(
-            "bytes after the end of the replay's stream".to_owned(),
-        ));
+    if counted.unpacked > MAX_REPLAY_UNPACKED_BYTES {
+        return Err(invalid(format!(
+            "the replay unpacks past {MAX_REPLAY_UNPACKED_BYTES} bytes"
+        )));
+    }
+    counted.check_file_size()?;
+    if read == 0 && !buf.is_empty() {
+        if let Some(why) = counted.why_not_a_trailer()? {
+            return Err(invalid(format!(
+                "bytes after the end of the replay's stream: {why}"
+            )));
+        }
+        counted.check_file_size()?;
     }
     Ok(read)
 }
