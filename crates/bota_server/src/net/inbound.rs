@@ -19,13 +19,20 @@ use bota_proto::limits::MAX_SEATS;
 /// This is the queue of the peers that hold no seat.
 pub const MAX_QUEUED_CLIENT_MESSAGES: usize = (1 << 20) / bota_proto::MAX_CLIENT_PAYLOAD_LEN;
 pub const MAX_QUEUED_MESSAGES_PER_PEER: usize = 64;
-/// The queue of the seated peers: every seat can fill its own bound at once, whatever the others
-/// queue.
-pub const MAX_QUEUED_SEATED_MESSAGES: usize = MAX_SEATS * MAX_QUEUED_MESSAGES_PER_PEER;
+/// Headroom in the seats' share for kicked or reconnecting seats whose prior connection still
+/// holds unconsumed messages in the channel while the replacement takes the seat.
+pub const SEAT_TURNOVER_HEADROOM: usize = MAX_SEATS;
+/// The queue of the seated peers: every seat can fill its own bound at once, plus turnover
+/// headroom so a replacement seat never waits on a kicked connection's residual backlog.
+pub const MAX_QUEUED_SEATED_MESSAGES: usize =
+    (MAX_SEATS + SEAT_TURNOVER_HEADROOM) * MAX_QUEUED_MESSAGES_PER_PEER;
 /// Longest a reader may wait for room in its share of the queue before disconnecting cleanly,
 /// even when the connection's idle timeout is disabled or longer.
 pub const MAX_INBOUND_WAIT: Duration = Duration::from_secs(30);
-const _: () = assert!(MAX_QUEUED_CLIENT_MESSAGES >= MAX_QUEUED_MESSAGES_PER_PEER);
+const _: () = {
+    assert!(MAX_QUEUED_CLIENT_MESSAGES >= MAX_QUEUED_MESSAGES_PER_PEER);
+    assert!(MAX_QUEUED_SEATED_MESSAGES >= (MAX_SEATS + 1) * MAX_QUEUED_MESSAGES_PER_PEER);
+};
 
 /// Which share of the queue a peer's messages draw on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

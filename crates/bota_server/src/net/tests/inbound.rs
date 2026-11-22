@@ -333,3 +333,49 @@ fn a_reader_waiting_past_its_deadline_stops_waiting_and_leaves_no_slot_held() {
         connection.abort();
     }
 }
+
+#[test]
+fn a_replacement_seat_is_not_blocked_by_a_kicked_seats_residual_messages() {
+    let (send, receive) = mpsc::channel();
+    let live = LiveConnections::default();
+    // A zero wait limit turns any unintended wait on the seats' share into an immediate failure.
+    let inbound = crate::net::InboundBudget::with_wait_limit(Duration::ZERO);
+    let mut seats = Vec::new();
+    for id in 0..bota_proto::limits::MAX_SEATS as u32 {
+        let (conn, mut peer, done) = connection(id, &send, &live, &inbound);
+        conn.seat();
+        send_while_consumer_is_held(&mut peer, &done, 64);
+        seats.push((conn, peer));
+    }
+    let held_events: Vec<_> = receive.try_iter().collect();
+    assert_eq!(
+        inbound.held(),
+        (0, bota_proto::limits::MAX_SEATS * 64),
+        "all seats hold their full backlog"
+    );
+
+    // Seat 0 is kicked while its 64 seated messages remain unconsumed in the channel.
+    seats[0].0.close();
+    let (replacement, mut replacement_peer, replacement_done) =
+        connection(500, &send, &live, &inbound);
+    replacement.seat();
+    send_while_consumer_is_held(&mut replacement_peer, &replacement_done, 64);
+
+    let queued: Vec<_> = receive
+        .try_iter()
+        .filter(|event| matches!(event, NetEvent::Msg(bota_proto::PlayerId(500), _)))
+        .collect();
+    assert_eq!(
+        queued.len(),
+        64,
+        "a replacement seat must queue its full bound without waiting on a kicked seat's residual messages"
+    );
+    assert_eq!(inbound.waiters(), 0);
+
+    drop(queued);
+    drop(held_events);
+    replacement.abort();
+    for (conn, _) in seats {
+        conn.abort();
+    }
+}
