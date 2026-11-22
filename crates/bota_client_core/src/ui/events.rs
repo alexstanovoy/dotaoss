@@ -509,23 +509,54 @@ impl App {
             .map(|u| (u.pos.x.to_f32(), u.pos.y.to_f32()))
     }
 
+    /// Picks a stable lane slot for a new summing damage floater of `kind` on `unit`: shares the
+    /// lane of any live floater of the same unit and kind (so a new window climbs in the same
+    /// column as the previous one), otherwise takes the lowest slot not currently occupied by any
+    /// live summing floater on `unit`.
+    fn damage_slot(&self, unit: EntityId, kind: FloaterKind) -> u8 {
+        debug_assert!(kind.sums(), "{kind:?}");
+        if let Some(existing) = self
+            .floaters
+            .iter()
+            .rev()
+            .find(|f| f.unit == unit && f.kind == kind)
+        {
+            return existing.slot;
+        }
+        (0..u8::MAX)
+            .find(|&slot| {
+                !self
+                    .floaters
+                    .iter()
+                    .any(|f| f.unit == unit && f.kind.sums() && f.slot == slot)
+            })
+            .unwrap_or(0)
+    }
+
     /// Sets a floater off a unit, if it is still to be found.
     fn float(&mut self, unit: EntityId, amount: i32, kind: FloaterKind) {
         if let Some(world) = self.spot(unit) {
+            let slot = if kind.sums() {
+                self.damage_slot(unit, kind)
+            } else {
+                0
+            };
             self.floaters.push(Floater {
                 kind,
                 amount,
                 world,
                 unit,
                 age: 0.0,
+                climbed: 0.0,
                 opened: self.event_tick,
+                slot,
             });
         }
     }
 
     /// Floats damage over its unit: added to the number of its kind still within
-    /// [`DAMAGE_WINDOW`] of its first blow, which starts to climb afresh with the new sum, or as
-    /// a number of its own, which opens a window.
+    /// [`DAMAGE_WINDOW`] of its first blow, which lives and swells afresh with the new sum but
+    /// goes on climbing from where it is, or as a number of its own, which opens a window.
     fn float_damage(&mut self, unit: EntityId, amount: i32, kind: FloaterKind) {
         debug_assert!(kind.sums() && amount > 0, "{kind:?} {amount}");
         let (now, window) = (self.event_tick, self.damage_window_ticks());

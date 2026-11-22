@@ -294,13 +294,21 @@ pub struct Floater {
     pub world: (f32, f32),
     /// The unit it tells of, for a front end to keep it over that unit.
     pub unit: EntityId,
-    /// Seconds since it appeared, or since the last damage joined it: the display's clock.
+    /// Seconds since it appeared, or since the last damage joined it: the display's clock of its
+    /// life, its fade and its swell.
     pub age: f32,
+    /// Seconds since it appeared, whatever joined it since: the clock of its climb, so that a
+    /// sum that takes one more blow does not drop back to where it began.
+    pub climbed: f32,
     /// The match tick of the first damage of its sum: while [`App::damage_window_ticks`] have not
     /// passed since, the next damage of its kind to its unit joins it. Only damage floaters sum;
     /// the rest are never joined. A count of match ticks, not of frames or seconds, so that a
     /// replay at any speed, a pause or a jump forward sum what live play does.
     pub opened: u32,
+    /// Horizontal lane slot over its unit (0, 1, 2, ...): assigned once when a summing damage
+    /// floater appears and kept for its life so numbers of other damage types appearing, rolling
+    /// over, or fading out never shift it sideways. Zero for non-summing floaters.
+    pub slot: u8,
 }
 
 /// Match seconds after the first blow of a number during which further damage of its kind to the
@@ -1639,6 +1647,7 @@ impl App {
     pub fn tick_effects(&mut self, dt: f32) {
         for f in &mut self.floaters {
             f.age += dt;
+            f.climbed += dt;
         }
         self.floaters.retain(|f| f.age < f.kind.life());
         if self.floaters.len() > MAX_FLOATERS {

@@ -3610,15 +3610,13 @@ mod damage_numbers {
     }
 
     #[test]
-    fn a_joined_number_starts_its_climb_again() {
+    fn a_joined_number_lives_again_but_goes_on_climbing_from_where_it_is() {
         let mut scene = Scene::new();
         scene.blow(1, 10, DamageKind::Magical);
         scene.app.tick_effects(0.5);
         scene.blow(15, 10, DamageKind::Magical);
-        assert_eq!(
-            scene.app.floaters[0].age, 0.0,
-            "the sum appears at the start"
-        );
+        assert_eq!(scene.app.floaters[0].age, 0.0, "its life starts afresh");
+        assert_eq!(scene.app.floaters[0].climbed, 0.5, "its climb does not");
     }
 
     #[test]
@@ -3791,6 +3789,97 @@ mod damage_numbers {
         assert_eq!(
             scene.numbers(),
             [(FloaterKind::Crit, 160), (FloaterKind::Crit, 170)]
+        );
+    }
+
+    #[test]
+    fn a_surviving_number_keeps_its_slot_when_an_older_type_fades_out() {
+        let mut scene = Scene::new();
+        scene.blow(1, 10, DamageKind::Magical);
+        assert_eq!(scene.app.floaters[0].slot, 0);
+        scene.app.tick_effects(0.5);
+        scene.blow(15, 20, DamageKind::Physical);
+        assert_eq!(scene.app.floaters[1].slot, 1);
+
+        // The older magical number finishes its life and leaves; the physical number keeps slot 1.
+        scene.app.tick_effects(0.9);
+        assert_eq!(scene.numbers(), [(FloaterKind::Damage, 20)]);
+        assert_eq!(
+            scene.app.floaters[0].slot, 1,
+            "the surviving number stays in its lane"
+        );
+
+        // A fresh blow of another type claims the vacated slot 0 beside the surviving number.
+        scene.blow(15, 12, DamageKind::Pure);
+        assert_eq!(
+            scene
+                .app
+                .floaters
+                .iter()
+                .map(|f| (f.kind, f.slot))
+                .collect::<Vec<_>>(),
+            [(FloaterKind::Damage, 1), (FloaterKind::Pure, 0)]
+        );
+    }
+
+    #[test]
+    fn a_new_window_of_the_same_type_keeps_its_previous_numbers_slot() {
+        let mut scene = Scene::new();
+        scene.blow(1, 10, DamageKind::Magical);
+        scene.blow(3, 20, DamageKind::Physical);
+        scene.app.tick_effects(0.6);
+        // Refresh physical so it outlives the first magical window.
+        scene.blow(15, 5, DamageKind::Physical);
+        scene.app.tick_effects(0.4);
+        scene.blow(scene.window() - 15, 15, DamageKind::Magical);
+        assert_eq!(
+            scene
+                .app
+                .floaters
+                .iter()
+                .map(|f| (f.kind, f.amount, f.slot))
+                .collect::<Vec<_>>(),
+            [
+                (FloaterKind::Magic, 10, 0),
+                (FloaterKind::Damage, 25, 1),
+                (FloaterKind::Magic, 15, 0),
+            ]
+        );
+
+        // When the first magical window expires, neither the physical number nor the new magical
+        // window changes slot.
+        scene.app.tick_effects(0.4);
+        assert_eq!(
+            scene
+                .app
+                .floaters
+                .iter()
+                .map(|f| (f.kind, f.amount, f.slot))
+                .collect::<Vec<_>>(),
+            [(FloaterKind::Damage, 25, 1), (FloaterKind::Magic, 15, 0)]
+        );
+    }
+
+    #[test]
+    fn each_units_slots_start_at_zero_apart_from_other_units() {
+        let mut scene = Scene::new();
+        scene.blow(1, 10, DamageKind::Magical);
+        scene.blow(1, 20, DamageKind::Physical);
+        let (us, theirs) = (scene.us, scene.theirs);
+        (scene.us, scene.theirs) = (theirs, us);
+        scene.blow(1, 15, DamageKind::Physical);
+        assert_eq!(
+            scene
+                .app
+                .floaters
+                .iter()
+                .map(|f| (f.unit, f.kind, f.slot))
+                .collect::<Vec<_>>(),
+            [
+                (theirs, FloaterKind::Magic, 0),
+                (theirs, FloaterKind::Damage, 1),
+                (us, FloaterKind::Damage, 0),
+            ]
         );
     }
 }
