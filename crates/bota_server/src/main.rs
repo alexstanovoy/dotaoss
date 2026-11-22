@@ -101,12 +101,12 @@ struct Args {
     /// Write a replay to this file.
     #[arg(long)]
     replay: Option<PathBuf>,
-    /// The most MiB the replay file may reach (defaults to 256 MiB, matching the reader's file
-    /// cap; 0 removes the CLI cap, leaving only the process's own file size limit). The replay is
-    /// closed whole before it grows past this, the match goes on, and the result line says
-    /// `replay=truncated`. Whoever limits file sizes (docker `--ulimit fsize`) sets this below the
-    /// limit; the server also keeps under its own limit.
-    #[arg(long, default_value_t = bota_replay::limits::DEFAULT_REPLAY_MAX_MIB, requires = "replay", value_parser = clap::value_parser!(u32).range(..=1 << 20))]
+    /// The most MiB the replay file may reach (1 to 256 MiB, defaulting to 256 MiB, the largest
+    /// replay file a reader accepts). The replay is closed whole before it grows past this, the
+    /// match goes on, a notice goes to stderr, and launchers of result version >= 2 see
+    /// `replay=truncated` (players are not notified). Whoever limits file sizes (docker
+    /// `--ulimit fsize`) sets this below the limit; the server also keeps under its own limit.
+    #[arg(long, default_value_t = bota_replay::limits::DEFAULT_REPLAY_MAX_MIB, requires = "replay", value_parser = parse_replay_max_mib)]
     replay_max_mib: u32,
     /// The newest version of the `RESULT` line the launcher reads (a launcher says so with this
     /// flag or the variable). Version 1 is the line of the first servers; fields added later
@@ -595,15 +595,29 @@ fn result_line(
 /// nothing (result version 2 or later) is told.
 const CLOSED: &str = " artifacts=closed";
 
-/// The replay's size cap in bytes: the smaller of `--replay-max-mib` (0: none) and the process's
-/// own file size limit, so the replay is closed whole before the kernel refuses a write.
+/// The replay's size cap in bytes: the smaller of `--replay-max-mib` (1..=256 MiB) and the
+/// process's own file size limit, so the replay is closed whole before the kernel refuses a write
+/// and never exceeds what a reader accepts.
 fn replay_max_bytes(mib: u32) -> Option<u64> {
-    let asked = (mib > 0).then(|| u64::from(mib) << 20);
+    let asked = u64::from(mib) << 20;
     let limit = rustix::process::getrlimit(rustix::process::Resource::Fsize).current;
-    match (asked, limit) {
-        (Some(asked), Some(limit)) => Some(asked.min(limit)),
-        (asked, limit) => asked.or(limit),
+    Some(limit.map_or(asked, |limit| asked.min(limit)))
+}
+
+fn parse_replay_max_mib(value: &str) -> Result<u32, String> {
+    let max = bota_replay::limits::DEFAULT_REPLAY_MAX_MIB;
+    let mib = value.parse::<u32>().map_err(|_| {
+        format!(
+            "invalid --replay-max-mib '{value}'; expected a whole number of MiB in 1..={max}, \
+             the largest replay file a reader accepts"
+        )
+    })?;
+    if mib == 0 || mib > max {
+        return Err(format!(
+            "--replay-max-mib {mib} is outside 1..={max} MiB, the largest replay file a reader accepts"
+        ));
     }
+    Ok(mib)
 }
 
 /// Makes a write past the file size limit fail with `EFBIG` instead of ending the process with
@@ -932,5 +946,38 @@ mod aborted_tests {
         let cap = replay_max_bytes(args.replay_max_mib)
             .expect("default replay cap must produce a concrete byte bound");
         assert!(cap <= bota_replay::limits::DEFAULT_REPLAY_MAX_BYTES);
+    }
+
+    #[test]
+    fn replay_max_mib_refuses_zero_and_values_above_reader_cap() {
+        let max = bota_replay::limits::DEFAULT_REPLAY_MAX_MIB;
+        for bad in [0, max + 1] {
+            let err = Args::try_parse_from([
+                "bota_server",
+                "--replay",
+                "match.brp",
+                "--replay-max-mib",
+                &bad.to_string(),
+            ])
+            .expect_err("values outside 1..=DEFAULT_REPLAY_MAX_MIB must be refused");
+            let msg = err.to_string();
+            assert!(
+                msg.contains(&format!(
+                    "--replay-max-mib {bad} is outside 1..={max} MiB, the largest replay file a reader accepts"
+                )),
+                "unexpected error for --replay-max-mib {bad}: {msg}"
+            );
+        }
+        for ok in [1, max] {
+            let args = Args::try_parse_from([
+                "bota_server",
+                "--replay",
+                "match.brp",
+                "--replay-max-mib",
+                &ok.to_string(),
+            ])
+            .expect("boundary MiB values must be accepted");
+            assert_eq!(args.replay_max_mib, ok);
+        }
     }
 }
