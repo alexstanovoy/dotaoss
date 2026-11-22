@@ -795,19 +795,24 @@ impl World {
     /// "Lifesteal mechanics are now consistent across every ability", and
     /// "Attack damage against wards, buildings, or couriers" gives none).
     fn lifesteal(&mut self, by: Entity, on: Entity, dealt: i32) {
-        let Some(stats) = self.stats.get(by) else {
+        let Some(stats) = self.stats.get(by).copied() else {
             return;
         };
         let target = self.kind.get(on).copied();
-        if dealt <= 0 || target == Some(UnitKind::Courier) || !self.living_unit(by) {
+        if target == Some(UnitKind::Courier) || !self.living_unit(by) {
             return;
         }
-        let creep_pct = if target == Some(UnitKind::Hero) {
-            100
-        } else {
-            rules::LIFESTEAL_CREEP_PCT
-        };
-        self.mend_part(by, share_of(dealt, stats.lifesteal_pct, creep_pct));
+        if dealt > 0 && stats.lifesteal_pct > 0 {
+            let creep_pct = if target == Some(UnitKind::Hero) {
+                100
+            } else {
+                rules::LIFESTEAL_CREEP_PCT
+            };
+            self.mend_part(by, share_of(dealt, stats.lifesteal_pct, creep_pct));
+        }
+        if stats.attack_heal > 0 {
+            self.mend_part(by, Fixed::from_int(stats.attack_heal));
+        }
     }
 
     /// Mends the dealers of the blows felt by their spell lifesteal share of

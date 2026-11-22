@@ -16,7 +16,7 @@ fn every_rule_of_an_item_moves_its_digest() {
         ..crate::NOTHING
     }];
     let bottle = *item_def(ItemId::BOTTLE).expect("the Bottle is in the catalogue");
-    let changes: [Change; 41] = [
+    let changes: [Change; 42] = [
         ("wait key", |d| d.wait_key = Some(ItemId::REFRESHER_SHARD)),
         ("inventory cooldown", |d| d.cooldown_in_inventory = true),
         ("public loot", |d| d.public_loot = true),
@@ -72,6 +72,7 @@ fn every_rule_of_an_item_moves_its_digest() {
         ("night_vision", |d| d.carried.night_vision += 1),
         ("base_damage_pct", |d| d.carried.base_damage_pct += 1),
         ("hp_pct", |d| d.carried.hp_pct += 1),
+        ("attack_heal", |d| d.carried.attack_heal += 1),
         ("carried_levels", |d| d.carried_levels = &LEVEL_SAMPLE),
         ("channel_ms", |d| d.channel_ms = 750),
     ];

@@ -66,6 +66,7 @@ pub(crate) fn stats() -> Stats {
         vision_grant: None,
         evasion: Odds::NEVER,
         lifesteal_pct: 0,
+        attack_heal: 0,
         spell_lifesteal_pct: 0,
         spell_amp_pct: 0,
         cast_speed_pct: 0,

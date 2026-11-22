@@ -51,6 +51,7 @@ mod map2;
 mod map_invariants;
 mod match_flow;
 mod movement;
+mod neutral_artifacts;
 mod neutral_casts;
 mod neutral_items;
 mod neutral_passives;

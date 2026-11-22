@@ -149,6 +149,8 @@ pub struct Carried {
     pub base_damage_pct: i32,
     /// Percent added to the carrier's maximum health (neutral enchantments such as Hulking).
     pub hp_pct: i32,
+    /// Flat health healed on each landed attack against an enemy unit (Possessed Mask).
+    pub attack_heal: i32,
 }
 
 /// Most strikes one item carries ([`Carried::strikes`]).
@@ -227,6 +229,7 @@ pub(crate) const NOTHING: Carried = Carried {
     night_vision: 0,
     base_damage_pct: 0,
     hp_pct: 0,
+    attack_heal: 0,
 };
 
 /// Whole points of one attribute and none of the others.
@@ -1186,6 +1189,7 @@ pub fn carried_bonus(items: impl Iterator<Item = CarriedItem>, ranged: bool) -> 
         total.max_hp_regen_bp += carried.max_hp_regen_bp;
         total.lifesteal_pct += carried.lifesteal_pct;
         total.spell_lifesteal_pct += carried.spell_lifesteal_pct;
+        total.attack_heal += carried.attack_heal;
         if let Some(block) = carried.damage_block
             && total
                 .damage_block

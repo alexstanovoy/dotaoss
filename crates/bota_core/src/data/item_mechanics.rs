@@ -2003,7 +2003,13 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     // Tier 1 artifacts.
     neutral_from(&ITEM_CHIPPED_VEST),
     neutral_from(&ITEM_ASH_LEGION_SHIELD),
-    neutral_from(&ITEM_POSSESSED_MASK),
+    ItemDef {
+        carried: Carried {
+            attack_heal: int(&ITEM_POSSESSED_MASK, "lifesteal"),
+            ..NOTHING
+        },
+        ..neutral_from(&ITEM_POSSESSED_MASK)
+    },
     neutral_from(&ITEM_DORMANT_CURIO),
     neutral_from(&ITEM_RED_LEDGER),
     neutral_from(&ITEM_WEIGHTED_DICE),

@@ -16,8 +16,8 @@ use crate::game::{
 };
 use crate::local::LocalMatch;
 
-const RADIANT: SlotId = SlotId(0);
-const DIRE: SlotId = SlotId(1);
+pub(super) const RADIANT: SlotId = SlotId(0);
+pub(super) const DIRE: SlotId = SlotId(1);
 
 fn neutral_config(map: MapId, picks: Vec<Pick>, stream: u64) -> MatchConfig {
     let def = map_of(map);
@@ -33,7 +33,7 @@ fn neutral_config(map: MapId, picks: Vec<Pick>, stream: u64) -> MatchConfig {
     }
 }
 
-fn duel_world(enabled: bool, stream: u64) -> World {
+pub(super) fn duel_world(enabled: bool, stream: u64) -> World {
     let mut cfg = mid_config();
     cfg.cheats = true;
     cfg.neutral_items = enabled;
@@ -53,16 +53,16 @@ fn cmd(slot: SlotId, order: Order) -> Command {
     }
 }
 
-fn give(world: &mut World, slot: SlotId, order: Order) -> Vec<Event> {
+pub(super) fn give(world: &mut World, slot: SlotId, order: Order) -> Vec<Event> {
     assert_eq!(world.validate_order(slot, None, &order), Ok(()));
     world.advance_trusted(&[cmd(slot, order)])
 }
 
-fn hero_of(world: &World, slot: SlotId) -> Entity {
+pub(super) fn hero_of(world: &World, slot: SlotId) -> Entity {
     world.seat(slot).and_then(|s| s.unit).expect("hero unit")
 }
 
-fn start_game(world: &mut World) {
+pub(super) fn start_game(world: &mut World) {
     give(
         world,
         RADIANT,
@@ -72,7 +72,7 @@ fn start_game(world: &mut World) {
     );
 }
 
-fn set_time(world: &mut World, seconds: u32) {
+pub(super) fn set_time(world: &mut World, seconds: u32) {
     give(
         world,
         RADIANT,
@@ -82,7 +82,7 @@ fn set_time(world: &mut World, seconds: u32) {
     );
 }
 
-fn grant_madstone(world: &mut World, slot: SlotId, amount: u16) {
+pub(super) fn grant_madstone(world: &mut World, slot: SlotId, amount: u16) {
     give(
         world,
         slot,

@@ -255,6 +255,7 @@ impl Fnv {
             night_vision,
             base_damage_pct,
             hp_pct,
+            attack_heal,
         } = value;
         let fnv = self
             .attributes(attributes)
@@ -373,10 +374,15 @@ impl Fnv {
         } else {
             fnv.u64(0xD7).int(base_damage_pct as i64)
         };
-        if hp_pct == 0 {
+        let fnv = if hp_pct == 0 {
             fnv
         } else {
             fnv.u64(0xD8).int(hp_pct as i64)
+        };
+        if attack_heal == 0 {
+            fnv
+        } else {
+            fnv.u64(0xDB).int(attack_heal as i64)
         }
     }
 

@@ -520,6 +520,7 @@ fn add_carried(now: &mut Stats, sums: &mut Sums, carried: &Carried, illusion: bo
     sums.pace.change(carried.move_speed_pct);
     now.evasion = carried.evasion;
     now.lifesteal_pct += carried.lifesteal_pct;
+    now.attack_heal += carried.attack_heal;
     now.spell_lifesteal_pct += carried.spell_lifesteal_pct;
     now.spell_amp_pct += carried.spell_amp_pct;
     now.cast_speed_pct += carried.cast_speed_pct;
@@ -951,6 +952,7 @@ fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
         mana_cost_rate_bp: rules::NOMINAL_BP,
         evasion: Odds::NEVER,
         lifesteal_pct: 0,
+        attack_heal: 0,
         spell_lifesteal_pct: 0,
         spell_amp_pct: 0,
         cast_speed_pct: 0,

@@ -574,12 +574,14 @@ paths = [
     "crates/bota_server/src/game/components/chain.rs",
     "crates/bota_server/src/game/components/pulser.rs",
     "crates/bota_server/src/game/tests/jungle.rs",
+    "crates/bota_server/src/game/tests/neutral_artifacts.rs",
     "crates/bota_server/src/game/tests/neutral_casts.rs",
     "crates/bota_server/src/game/tests/neutral_items.rs",
     "crates/bota_server/src/game/tests/neutral_passives.rs",
 ]
 tests = [{ crate = "bota_server", target = "lib", filters = [
     "game::tests::jungle::",
+    "game::tests::neutral_artifacts::",
     "game::tests::neutral_casts::",
     "game::tests::neutral_items::",
     "game::tests::neutral_passives::",
