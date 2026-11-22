@@ -1186,6 +1186,7 @@ impl World {
         target: Target,
         (drink, range): (Mend, i32),
         with: Inflictor,
+        combatants_only: bool,
     ) -> bool {
         let Mend {
             pool,
@@ -1201,7 +1202,14 @@ impl World {
             },
             Target::None | Target::Pos(..) => user,
         };
-        if !self.alive(on) || self.team.get(on) != self.team.get(user) {
+        if !self.alive(on)
+            || self.team.get(on) != self.team.get(user)
+            || (combatants_only
+                && !self
+                    .kind
+                    .get(on)
+                    .is_some_and(|kind| bota_core::is_mendable_unit(*kind)))
+        {
             return false;
         }
         let (Some(from), Some(at)) = (self.pos(user), self.pos(on)) else {

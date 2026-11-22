@@ -799,12 +799,20 @@ impl World {
         let Some(stats) = self.stats.get(by).copied() else {
             return;
         };
-        let target = self.kind.get(on).copied();
-        if target == Some(UnitKind::Courier) || !self.living_unit(by) {
+        let Some(target) = self.kind.get(on).copied() else {
+            return;
+        };
+        let target_def = bota_core::kind_def(target);
+        if dealt <= 0
+            || target == UnitKind::Courier
+            || self.structure(on)
+            || target_def.target_class == bota_core::TargetClass::Ward
+            || !self.living_unit(by)
+        {
             return;
         }
-        if dealt > 0 && stats.lifesteal_pct > 0 {
-            let creep_pct = if target == Some(UnitKind::Hero) {
+        if stats.lifesteal_pct > 0 {
+            let creep_pct = if target == UnitKind::Hero {
                 100
             } else {
                 rules::LIFESTEAL_CREEP_PCT
@@ -817,12 +825,12 @@ impl World {
     }
 
     /// Deals back to `attacker` what the items `victim` carries return of an attack that landed
-    /// on it (Chipped Vest's Chipper): a flat amount, one for a hero attacker and another for
-    /// any other unit. The Vest's tooltip calls it reflected damage: it is no attack, so it
-    /// leaves no lifesteal and is never returned in turn, and no amplification of its owner
-    /// raises it. An illusion carries nothing back.
+    /// on it (Chipped Vest's Chipper): a flat amount of Physical reflected damage, one for a
+    /// hero attacker and another for any other unit. It respects armor and physical barriers,
+    /// leaves no attack or spell lifesteal, is never amplified or returned in turn, and does not
+    /// return damage to structures. An illusion carries nothing back.
     fn return_attack(&mut self, attacker: Entity, victim: Entity) {
-        if self.wears_illusion(victim) || !self.foes(victim, attacker) {
+        if self.wears_illusion(victim) || self.structure(attacker) || !self.foes(victim, attacker) {
             return;
         }
         let from_hero = self.kind.get(attacker) == Some(&UnitKind::Hero);
@@ -836,12 +844,11 @@ impl World {
                 carried.attack_return_creep
             };
             if amount > 0 {
-                self.push_hit_with_amp(
+                self.push_reflected_hit(
                     Some(victim),
                     attacker,
                     amount,
-                    DamageKind::Pure,
-                    rules::NOMINAL_BP,
+                    DamageKind::Physical,
                     Some(Inflictor::Item(item)),
                 );
             }

@@ -51,7 +51,10 @@ pub use readiness::{
     ability_readiness, ability_resources, item_readiness, item_resources, mana_affordability,
     mana_deficit,
 };
-pub use reservations::{Reservations, item_in, order_mana_is_affordable};
+pub use reservations::{
+    Reservations, item_in, item_in_with_neutral, order_mana_is_affordable,
+    order_mana_is_affordable_with_neutral,
+};
 
 use bota_core::{Catalogue, MapDef, aimed_right, item_def, kind_def};
 use bota_proto::*;
@@ -417,15 +420,20 @@ impl OrderContext<'_> {
         ready
     }
 
-    /// Checks admission of [`Order::Use`] for [`ItemSlot::NEUTRAL`] given the folded neutral
-    /// slot view (or `None` if no artifact is equipped).
+    /// Checks admission of [`Order::Use`] for [`ItemSlot::NEUTRAL`] given whether neutral items
+    /// are enabled in this match and the folded neutral slot view (or `None` if no artifact is
+    /// equipped).
     pub fn check_use_neutral(
         &self,
+        enabled: bool,
         unit: Option<EntityId>,
         neutral: Option<&ItemView>,
         target: Target,
         queue: bool,
     ) -> Verdict {
+        if !enabled {
+            return Verdict::Illegal(RejectReason::NeutralItemsDisabled);
+        }
         if !self.bounded() {
             return Verdict::Unknown(UnknownReason::MalformedView);
         }
@@ -472,6 +480,10 @@ impl OrderContext<'_> {
     }
 
     fn use_item(&self, body: &UnitView, slot: ItemSlot, target: Target) -> Verdict {
+        let at = usize::from(slot.0);
+        if !bota_core::valid_item_slot(at) || bota_core::in_stash(at) {
+            return Verdict::Illegal(RejectReason::WrongTargetKind);
+        }
         if slot == ItemSlot::NEUTRAL {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
@@ -504,7 +516,17 @@ impl OrderContext<'_> {
         {
             return Verdict::Illegal(RejectReason::UnknownTarget);
         }
-        if let Some(ally) = ally.filter(|_| aim != Aim::Unit) {
+        if def.is_allied_unit_mend() {
+            let fits = match target {
+                Target::Unit(id) => self.unit(id).is_some_and(|mark| {
+                    mark.team == body.team && mark.hp > 0 && bota_core::is_mendable_unit(mark.kind)
+                }),
+                _ => false,
+            };
+            if !fits {
+                return Verdict::Illegal(RejectReason::WrongTargetKind);
+            }
+        } else if let Some(ally) = ally.filter(|_| aim != Aim::Unit) {
             let mark = match target {
                 Target::Unit(id) => self.unit(id),
                 _ => None,

@@ -112,6 +112,18 @@ pub const fn in_neutral(slot: usize) -> bool {
     slot == bota_proto::NEUTRAL_SLOT
 }
 
+/// Whether `slot` is one of a hero's known item slots (`0..=NEUTRAL_SLOT`):
+/// inventory (`0..6`), backpack (`6..9`), stash (`9..15`), town portal (`15`), or neutral (`16`).
+pub const fn valid_item_slot(slot: usize) -> bool {
+    slot <= bota_proto::NEUTRAL_SLOT
+}
+
+/// Whether a unit of `kind` may receive a unit-targeted allied mend (e.g. Polliwog Charm):
+/// heroes and creeps only — never structures/buildings, wards/banners, or couriers.
+pub const fn is_mendable_unit(kind: bota_proto::UnitKind) -> bool {
+    matches!(kind, bota_proto::UnitKind::Hero) || crate::kind_def(kind).creep
+}
+
 /// Inventory copies cannot transact their carried stacks; their owner's stash is physical.
 pub fn physical_item_refusal(at: usize, copied: bool) -> Result<(), RejectReason> {
     if !in_stash(at) && copied {

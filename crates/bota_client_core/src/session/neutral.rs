@@ -209,4 +209,79 @@ mod tests {
             "before the first snapshot arrives, can_craft_neutral must answer Unknown(HiddenState)"
         );
     }
+
+    #[test]
+    fn can_use_neutral_when_disabled_returns_neutral_items_disabled() {
+        let info = MatchInfo {
+            match_id: 1,
+            map: MapId(2),
+            tick_rate: 30,
+            pregame_ticks: 900,
+            trees: Vec::new(),
+            terrain_cells: 1,
+            terrain_rle: vec![(1, 0x80)],
+            opaque_cells: Vec::new(),
+            mode: TickMode::Lockstep,
+            picks: vec![Pick {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                hero: HeroId::SHADOW_FIEND,
+            }],
+            shop: Vec::new(),
+            fountains: [Vec2::ZERO; 2],
+            shop_range: 0,
+            secret_shops: Vec::new(),
+            universal_shop: false,
+            cheats: false,
+            objectives: ObjectiveSet::NONE,
+            runes: RuneSet::NONE,
+            catalogue: bota_core::Catalogue::FULL.prefix(),
+            neutral_items: false,
+        };
+        let statics = MatchStatic::new(&info).expect("statics");
+        let session = ClientSession::seat(
+            statics,
+            SlotId(0),
+            None,
+            SessionOptions {
+                ack: AckPolicy::Never,
+                ..SessionOptions::default()
+            },
+        )
+        .expect("session");
+        assert_eq!(
+            session.can_use_neutral(bota_proto::Target::None),
+            Verdict::Illegal(bota_proto::RejectReason::NeutralItemsDisabled),
+            "can_use_neutral must return NeutralItemsDisabled when match knob is off"
+        );
+    }
+
+    #[test]
+    fn neutral_slot_state_active_flag_is_folded_and_readable() {
+        let mut facts = super::NeutralFacts::default();
+        let cup = bota_core::item_by_key("item_kobold_cup").expect("cup");
+        let ench = bota_core::item_by_key("item_enhancement_quickened").expect("quickened");
+        facts.take(&[
+            EventKind::NeutralEquipped {
+                slot: SlotId(0),
+                artifact: cup,
+                enchantment: ench,
+                enchantment_level: 1,
+                tier: 1,
+            },
+            EventKind::NeutralSlotState {
+                slot: SlotId(0),
+                ready_at: 250,
+                active: true,
+                mana_cost: 40,
+            },
+        ]);
+        assert_eq!(facts.slot_state(SlotId(0)).map(|s| s.active), Some(true));
+        let view = facts.item_view(SlotId(0), 100).expect("item_view");
+        assert_eq!(view.id, cup);
+        assert_eq!(view.cooldown_left, 150);
+        assert_eq!(view.mana_cost, 40);
+        let expired = facts.item_view(SlotId(0), 300).expect("expired view");
+        assert_eq!(expired.cooldown_left, 0);
+    }
 }

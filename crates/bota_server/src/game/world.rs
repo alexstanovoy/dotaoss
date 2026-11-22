@@ -418,6 +418,41 @@ impl World {
         });
     }
 
+    /// Leaves reflected damage on the queue (Dota's `DOTA_DAMAGE_FLAG_REFLECTION` +
+    /// `NO_SPELL_AMPLIFICATION` + `NO_SPELL_LIFESTEAL`): unamplified, neither an attack nor a
+    /// spell, so it respects armor and barriers without granting lifesteal, spell lifesteal, or
+    /// triggering return damage in turn.
+    pub(crate) fn push_reflected_hit(
+        &mut self,
+        source: Option<Entity>,
+        target: Entity,
+        amount: i32,
+        kind: bota_proto::DamageKind,
+        inflictor: Option<Inflictor>,
+    ) {
+        self.hits.push_back(Hit {
+            proc: None,
+            blockable_source_team: None,
+            source,
+            inflictor,
+            target,
+            amount,
+            kind,
+            damage_amp_bp: bota_core::rules::NOMINAL_BP,
+            attack: false,
+            spell: false,
+            striker: None,
+            pierces: false,
+            uphill: false,
+            effect: crate::game::HitEffect::None,
+            laid: crate::game::Laid::NONE,
+            removal: false,
+            spares: false,
+            riders: crate::game::Riders::NONE,
+            category: crate::game::Category::Plain,
+        });
+    }
+
     /// Lays on the queue a blow of `kind` that never takes the last point
     /// (Dota's non-lethal damage), however it is amplified on the way. One
     /// that `removes` health (Dota's HP Removal) is mitigated as damage of

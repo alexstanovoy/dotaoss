@@ -4,8 +4,8 @@
 use std::path::Path;
 
 use bota_proto::{
-    Cheat, ClientMsg, EntityId, Fixed, HeroId, ItemSlot, Order, Role, SeatKey, SlotId, Target,
-    Vec2, encode_frame_to_vec,
+    Cheat, ClientMsg, EntityId, Fixed, HeroId, ItemSlot, Order, ReplayRecord, Role, SeatKey,
+    SlotId, SlotOrder, Target, Vec2, encode_frame_to_vec,
 };
 
 /// One piece: the connection, then the message's payload.
@@ -33,6 +33,7 @@ fn order(seq: u32, order: Order) -> ClientMsg {
 
 fn main() {
     profile_seeds();
+    neutral_order_seeds();
     let at = |x: i32, y: i32| {
         Target::Pos(Vec2 {
             x: Fixed { raw: x << 16 },
@@ -99,8 +100,17 @@ fn main() {
                 },
             ),
         ),
-        // The neutral slot: Madstone by cheat, a craft, a use of what it made and one of an
-        // empty slot past the bag.
+        // The neutral slot: start past pregame so Tier 1 unlocks, grant Madstone, craft,
+        // use the equipped neutral artifact, and send an invalid slot byte past the bag.
+        (
+            0,
+            order(
+                2,
+                Order::Cheat {
+                    cheat: Cheat::StartGame,
+                },
+            ),
+        ),
         (
             0,
             order(
@@ -163,6 +173,77 @@ fn main() {
     std::fs::create_dir_all(&dir).expect("corpus");
     std::fs::write(dir.join("seed-match"), &input).expect("seed");
     std::fs::write(dir.join("seed-lobby"), &input[..input.len() / 2]).expect("seed");
+}
+
+/// Seeds for `server_orders` that start past pregame, grant Madstone, craft a Tier 1 neutral
+/// artifact, and exercise `Order::Use` on `ItemSlot::NEUTRAL` and an invalid slot byte — both
+/// with `neutral_items` enabled (`0x12`) and disabled (`0x02`).
+fn neutral_order_seeds() {
+    let slot_order = |order| SlotOrder {
+        slot: SlotId(0),
+        unit: None,
+        order,
+        queue: false,
+    };
+    let frame = |tick, orders: Vec<SlotOrder>| {
+        let body =
+            &encode_frame_to_vec(&ReplayRecord::Orders { tick, orders }).expect("encodes")[4..];
+        let mut out = u16::try_from(body.len())
+            .expect("small")
+            .to_le_bytes()
+            .to_vec();
+        out.extend_from_slice(body);
+        out
+    };
+    let payload: Vec<u8> = [
+        frame(
+            1,
+            vec![
+                slot_order(Order::Cheat {
+                    cheat: Cheat::StartGame,
+                }),
+                slot_order(Order::Cheat {
+                    cheat: Cheat::Madstone { amount: 6 },
+                }),
+            ],
+        ),
+        frame(
+            2,
+            vec![slot_order(Order::CraftNeutral {
+                artifact: 0,
+                enchantment: 0,
+            })],
+        ),
+        frame(
+            3,
+            vec![
+                slot_order(Order::Use {
+                    slot: ItemSlot::NEUTRAL,
+                    target: Target::None,
+                }),
+                slot_order(Order::Use {
+                    slot: ItemSlot::NEUTRAL,
+                    target: Target::Unit(EntityId {
+                        idx: 0,
+                        generation: 1,
+                    }),
+                }),
+                slot_order(Order::Use {
+                    slot: ItemSlot(200),
+                    target: Target::None,
+                }),
+            ],
+        ),
+    ]
+    .concat();
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("corpus/server_orders");
+    std::fs::create_dir_all(&dir).expect("corpus");
+    for (name, knobs) in [("seed-neutral-on", 0x12_u8), ("seed-neutral-off", 0x02_u8)] {
+        let mut bytes = Vec::with_capacity(1 + payload.len());
+        bytes.push(knobs);
+        bytes.extend_from_slice(&payload);
+        std::fs::write(dir.join(name), &bytes).expect("seed");
+    }
 }
 
 fn profile_seeds() {

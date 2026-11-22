@@ -29,8 +29,8 @@ struct AheadWait {
 }
 
 impl AheadWait {
-    fn of(unit: &UnitView, slot: ItemSlot) -> Option<Self> {
-        Self::starting(slot, item_in(unit, slot)?)
+    fn of(unit: &UnitView, slot: ItemSlot, neutral: Option<&ItemView>) -> Option<Self> {
+        Self::starting(slot, item_in_with_neutral(unit, slot, neutral)?)
     }
 
     /// The wait a use of `item` from `slot` starts; none for an item without a cooldown.
@@ -76,6 +76,10 @@ pub struct Reservations {
 
 impl Reservations {
     pub fn of(unit: &UnitView, owed: &OwedOrders) -> Self {
+        Self::of_with_neutral(unit, owed, None)
+    }
+
+    pub fn of_with_neutral(unit: &UnitView, owed: &OwedOrders, neutral: Option<&ItemView>) -> Self {
         let casting = unit.cast.is_some();
         let mut ahead = [None; MAX_QUEUED_ORDERS + 1];
         let mut ahead_mana = 0_i64;
@@ -86,16 +90,16 @@ impl Reservations {
                 None => owed.item_in_hand().map(Spent::Item),
             };
             ahead[0] = in_hand;
-            ahead_mana = in_hand.map_or(0, |spent| mana_of(unit, spent));
+            ahead_mana = in_hand.map_or(0, |spent| mana_of(unit, neutral, spent));
             emptied = owed
                 .item_in_hand()
-                .filter(|&slot| item_in(unit, slot).is_some_and(use_empties));
+                .filter(|&slot| item_in_with_neutral(unit, slot, neutral).is_some_and(use_empties));
         }
         let mut waiting_mana = 0_i64;
         let mut slots = 0_u32;
         for (index, order) in owed.waiting().enumerate().take(MAX_QUEUED_ORDERS) {
             if let Some(spent) = spent_by(unit, order.order) {
-                waiting_mana += mana_of(unit, spent);
+                waiting_mana += mana_of(unit, neutral, spent);
                 if casting && owed.casts_waiting() {
                     ahead[index + 1] = Some(spent);
                 }
@@ -109,7 +113,7 @@ impl Reservations {
             ahead_mana += waiting_mana;
         }
         let ahead_waits = ahead.map(|spent| match spent {
-            Some(Spent::Item(slot)) => AheadWait::of(unit, slot),
+            Some(Spent::Item(slot)) => AheadWait::of(unit, slot, neutral),
             _ => None,
         });
         Self {
@@ -208,7 +212,7 @@ fn spent_by(unit: &UnitView, order: Order) -> Option<Spent> {
     }
 }
 
-fn mana_of(unit: &UnitView, spent: Spent) -> i64 {
+fn mana_of(unit: &UnitView, neutral: Option<&ItemView>, spent: Spent) -> i64 {
     i64::from(match spent {
         Spent::Ability(id) => unit
             .abilities
@@ -216,7 +220,9 @@ fn mana_of(unit: &UnitView, spent: Spent) -> i64 {
             .take(bota_proto::limits::MAX_ABILITY_SLOTS)
             .find(|ability| ability.id == id)
             .map_or(0, |ability| ability.mana_cost),
-        Spent::Item(slot) => item_in(unit, slot).map_or(0, |item| item.mana_cost),
+        Spent::Item(slot) => {
+            item_in_with_neutral(unit, slot, neutral).map_or(0, |item| item.mana_cost)
+        }
     })
     .max(0)
 }
@@ -226,6 +232,19 @@ pub fn item_in(unit: &UnitView, slot: ItemSlot) -> Option<&ItemView> {
         unit.town_portal.as_ref()
     } else {
         unit.items.get(usize::from(slot.0))?.as_ref()
+    }
+}
+
+/// Like [`item_in`], also resolving [`ItemSlot::NEUTRAL`] against the folded neutral slot view.
+pub fn item_in_with_neutral<'a>(
+    unit: &'a UnitView,
+    slot: ItemSlot,
+    neutral: Option<&'a ItemView>,
+) -> Option<&'a ItemView> {
+    if slot == ItemSlot::NEUTRAL {
+        neutral
+    } else {
+        item_in(unit, slot)
     }
 }
 
@@ -251,7 +270,17 @@ fn use_empties(item: &ItemView) -> bool {
 
 /// Whether the issue-time public mana budget covers this order after what is ahead of it.
 pub fn order_mana_is_affordable(unit: &UnitView, owed: &OwedOrders, order: Order) -> bool {
-    let owing = Reservations::of(unit, owed);
+    order_mana_is_affordable_with_neutral(unit, owed, None, order)
+}
+
+/// Like [`order_mana_is_affordable`], also resolving [`ItemSlot::NEUTRAL`] against `neutral`.
+pub fn order_mana_is_affordable_with_neutral(
+    unit: &UnitView,
+    owed: &OwedOrders,
+    neutral: Option<&ItemView>,
+    order: Order,
+) -> bool {
+    let owing = Reservations::of_with_neutral(unit, owed, neutral);
     match order {
         Order::Cast { slot, .. } => {
             unit.abilities
@@ -262,9 +291,8 @@ pub fn order_mana_is_affordable(unit: &UnitView, owed: &OwedOrders, order: Order
                     owing.allows_cast(unit.mana, ability.id, ability.mana_cost, immediate)
                 })
         }
-        Order::Use { slot, .. } => {
-            item_in(unit, slot).is_some_and(|item| owing.allows_use(unit.mana, slot, item))
-        }
+        Order::Use { slot, .. } => item_in_with_neutral(unit, slot, neutral)
+            .is_some_and(|item| owing.allows_use(unit.mana, slot, item)),
         _ => true,
     }
 }

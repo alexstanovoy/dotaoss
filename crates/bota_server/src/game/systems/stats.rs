@@ -523,8 +523,8 @@ fn add_carried(now: &mut Stats, sums: &mut Sums, carried: &Carried, illusion: bo
     sums.pace.change(carried.move_speed_pct);
     now.evasion = carried.evasion;
     now.lifesteal_pct += carried.lifesteal_pct;
-    now.attack_heal += carried.attack_heal;
-    now.roll_count = now.roll_count.max(carried.roll_count);
+    now.attack_heal += kept(illusion, carried.attack_heal);
+    now.roll_count = now.roll_count.max(kept(illusion, carried.roll_count));
     sums.bonus_spread += kept(illusion, carried.max_damage);
     now.spell_lifesteal_pct += carried.spell_lifesteal_pct;
     now.spell_amp_pct += carried.spell_amp_pct;

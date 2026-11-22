@@ -563,6 +563,18 @@ impl World {
         } else {
             RejectReason::HeroDead
         })?;
+        if let Order::Use {
+            slot: item_slot, ..
+        } = order
+        {
+            let at = usize::from(item_slot.0);
+            if !bota_core::valid_item_slot(at) || in_stash(at) {
+                return Err(RejectReason::WrongTargetKind);
+            }
+            if bota_core::in_neutral(at) && !self.neutral_crafting.enabled {
+                return Err(RejectReason::NeutralItemsDisabled);
+            }
+        }
         Ok(())
     }
 
@@ -941,8 +953,11 @@ impl World {
         at: usize,
         target: &Target,
     ) -> Result<(), RejectReason> {
-        if in_stash(at) {
+        if !bota_core::valid_item_slot(at) || in_stash(at) {
             return Err(RejectReason::WrongTargetKind);
+        }
+        if bota_core::in_neutral(at) && !self.neutral_crafting.enabled {
+            return Err(RejectReason::NeutralItemsDisabled);
         }
         let stack = self
             .inventory
@@ -962,15 +977,21 @@ impl World {
         let ally = self.ally_use_on(unit, def, target);
         let gives = ally.is_some_and(|ally| matches!(ally, AllyUse::Give { .. }));
         self.ready(unit, &stack, def, gives)?;
+        // Unit-targeted mends without AllyUse (Polliwog Charm) accept only living allied
+        // combatants (heroes and creeps — never enemies, buildings/towers, wards, or couriers).
+        let allied_mend = def.is_allied_unit_mend();
         // What the side cannot see is refused as a dead target, whatever it is aimed for.
-        if ally.is_some()
+        if (ally.is_some() || allied_mend)
             && let Target::Unit(id) = target
         {
             self.seen_by(seat, *id)?;
         }
-        // An item aimed at a unit already takes any unit (and does nothing for one that is not an
-        // ally); one that is aimed at nothing or the ground takes an ally as a different use.
-        let aimed = if let Some(ally) = ally.filter(|_| aim != Aim::Unit) {
+        // An item aimed at a unit with AllyUse already takes any unit (and does nothing for one
+        // that is not an ally); an allied-only unit mend checks living allied combatants; one that
+        // is aimed at nothing or the ground takes an ally as a different use.
+        let aimed = if allied_mend {
+            matches!(target, Target::Unit(id) if self.takes_allied_mend(seat, *id))
+        } else if let Some(ally) = ally.filter(|_| aim != Aim::Unit) {
             matches!(target, Target::Unit(id) if self.takes_ally_use(unit, seat, *id, ally))
         } else if def.mana_deficit {
             matches!(target, Target::None) || *target == Target::Unit(crate::game::wire_id(unit))
@@ -1039,6 +1060,20 @@ impl World {
             AllyUse::Give { .. } => self.inventory.get(to).is_some(),
             AllyUse::Effect { .. } => self.kind.get(to) == Some(&bota_proto::UnitKind::Hero),
         }
+    }
+
+    /// Whether a seen unit may take an allied unit-targeted mend (Polliwog Charm): a living
+    /// allied combatant (hero or creep — never an enemy, structure, ward, or courier).
+    fn takes_allied_mend(&self, seat: &Seat, id: bota_proto::EntityId) -> bool {
+        let Ok(to) = self.seen_by(seat, id) else {
+            return false;
+        };
+        self.alive(to)
+            && self.team.get(to) == Some(&seat.team)
+            && self
+                .kind
+                .get(to)
+                .is_some_and(|kind| bota_core::is_mendable_unit(*kind))
     }
 
     /// The entity behind a handle from the wire, while it still stands.

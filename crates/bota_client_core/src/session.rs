@@ -924,6 +924,12 @@ impl ClientSession {
     /// Whether this seat may issue [`Order::Use`] for [`ItemSlot::NEUTRAL`] right now, using the
     /// shared [`crate::order_legality::OrderContext`] and [`bota_core`] item-use rules.
     pub fn can_use_neutral(&self, target: bota_proto::Target) -> crate::order_legality::Verdict {
+        let enabled = self.statics.metadata().neutral_items;
+        if !enabled {
+            return crate::order_legality::Verdict::Illegal(
+                bota_proto::RejectReason::NeutralItemsDisabled,
+            );
+        }
         let Some(slot) = self.slot() else {
             return crate::order_legality::Verdict::Unknown(
                 crate::order_legality::UnknownReason::HiddenState,
@@ -947,7 +953,7 @@ impl ClientSession {
             catalogue: self.statics.catalogue(),
             cheats: self.statics.metadata().cheats,
         }
-        .check_use_neutral(None, neutral.as_ref(), target, false)
+        .check_use_neutral(enabled, None, neutral.as_ref(), target, false)
     }
 
     /// Whether this seat may craft `(artifact, enchantment)` right now, using the shared

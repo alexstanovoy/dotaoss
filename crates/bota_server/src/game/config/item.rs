@@ -123,7 +123,13 @@ impl World {
             UseSpec::None => false,
             UseSpec::Mend(drink) => {
                 let drink = self.shared_with_ally(user, def, target, drink);
-                self.mend_with(user, target, (drink, reach), with)
+                self.mend_with(
+                    user,
+                    target,
+                    (drink, reach),
+                    with,
+                    def.is_allied_unit_mend(),
+                )
             }
             UseSpec::PlantTree { ticks } => self.plant_a_tree(user, target, ticks, reach),
             UseSpec::FellTree => self.fell_a_tree(user, target, reach),

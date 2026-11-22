@@ -2058,7 +2058,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     },
     ItemDef {
         aim: Some(Aim::Unit),
-        immediate: true,
         // Ribbit raises regeneration for its whole duration: a mend of that many points over it,
         // which damage does not put out. Its extra speed in water has no place in `Mend`.
         effect: UseSpec::Mend(Mend {

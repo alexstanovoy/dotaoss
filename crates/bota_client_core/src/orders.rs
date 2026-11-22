@@ -346,7 +346,14 @@ pub fn ends_body(session: &ClientSession, issued: IssuedOrder) -> bool {
         (Order::Cast { slot, .. }, Some(unit)) => {
             (unit.abilities.get(usize::from(slot.0)).map(|a| a.id), None)
         }
-        (Order::Use { slot, .. }, Some(unit)) => (None, item_in(unit, slot).map(|i| i.id)),
+        (Order::Use { slot, .. }, Some(unit)) => {
+            let item = if slot == ItemSlot::NEUTRAL && issued.unit.is_none() {
+                session.my_neutral_slot().map(|eq| eq.artifact)
+            } else {
+                item_in(unit, slot).map(|i| i.id)
+            };
+            (None, item)
+        }
         _ => (None, None),
     };
     bota_core::ends_standing_order(issued.order, ability, item)

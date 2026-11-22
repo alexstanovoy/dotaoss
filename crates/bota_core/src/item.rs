@@ -903,6 +903,15 @@ impl ItemDef {
         }
     }
 
+    /// Whether this item is a unit-targeted allied mend without an `AllyUse` split (Polliwog
+    /// Charm): targets only living allied combatants (heroes and creeps — never enemies,
+    /// structures, wards, or couriers).
+    pub const fn is_allied_unit_mend(&self) -> bool {
+        matches!(self.aim, Some(Aim::Unit))
+            && self.ally.is_none()
+            && matches!(self.effect, UseSpec::Mend(_))
+    }
+
     /// How near a unit must stand to take it off the ground.
     pub const fn take_reach(&self) -> i32 {
         if self.take_range > 0 {

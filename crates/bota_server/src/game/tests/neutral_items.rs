@@ -1796,7 +1796,7 @@ fn neutral_crafting_and_equipped_events_emit_only_on_change_and_first_sight() {
 fn neutral_slot_use_order_and_root_disables_follow_inventory_item_rules() {
     let mut world = duel_world(true, 17);
     start_game(&mut world);
-    // Empty neutral slot -> EmptySlot refusal at door.
+    // Empty neutral slot -> EmptySlot refusal when enabled.
     assert_eq!(
         world.validate_order(
             RADIANT,
@@ -1808,28 +1808,27 @@ fn neutral_slot_use_order_and_root_disables_follow_inventory_item_rules() {
         ),
         Err(RejectReason::EmptySlot)
     );
-    // Craft a passive Tier 1 artifact (Chipped Vest / Possessed Mask / Weighted Dice / Dormant Curio).
-    // Even if slot 0 is active later, directly verify via bota_core::can_use_item_slot and
-    // verify ROOT_DISABLES rejects Blink Dagger while rooted.
-    let blink = ItemId::BLINK_DAGGER;
-    assert!(
-        bota_core::can_use_item_slot(bota_proto::NEUTRAL_SLOT, item_def(blink).expect("blink")),
-        "NEUTRAL_SLOT must be accepted by bota_core::can_use_item_slot"
-    );
-    give(
-        &mut world,
-        RADIANT,
-        Order::Cheat {
-            cheat: Cheat::Item { item: blink },
-        },
-    );
+    // Equip a ROOT_DISABLES active item directly into NEUTRAL_SLOT and prove ROOT_DISABLES
+    // applies to ItemSlot::NEUTRAL on the real Order::Use validation path.
     let sf = hero_of(&world, RADIANT);
     let pos = world.pos(sf).expect("sf pos");
-    let blink_order = Order::Use {
-        slot: ItemSlot(0),
+    let tick = world.tick;
+    let blink = ItemId::BLINK_DAGGER;
+    let ench = item_by_key("item_enhancement_quickened").expect("quickened");
+    world.inventory.get_mut(sf).expect("bag").neutral = Some(crate::game::NeutralSlot {
+        artifact: crate::game::ItemStack::granted(blink, RADIANT, tick, 0),
+        enchantment: crate::game::ItemStack::granted(ench, RADIANT, tick, 0),
+        tier: 1,
+    });
+    let neutral_blink = Order::Use {
+        slot: ItemSlot::NEUTRAL,
         target: Target::Pos(pos + Vec2::from_ints(200, 0)),
     };
-    assert_eq!(world.validate_order(RADIANT, None, &blink_order), Ok(()));
+    assert_eq!(
+        world.validate_order(RADIANT, None, &neutral_blink),
+        Ok(()),
+        "unrooted ROOT_DISABLES item in NEUTRAL_SLOT must be accepted"
+    );
     give(
         &mut world,
         RADIANT,
@@ -1842,8 +1841,420 @@ fn neutral_slot_use_order_and_root_disables_follow_inventory_item_rules() {
         },
     );
     assert_eq!(
-        world.validate_order(RADIANT, None, &blink_order),
+        world.validate_order(RADIANT, None, &neutral_blink),
         Err(RejectReason::Disabled),
-        "ROOT_DISABLES item must be refused with Disabled while rooted"
+        "ROOT_DISABLES item in NEUTRAL_SLOT must be refused with Disabled while rooted"
+    );
+    // Non-ROOT_DISABLES active neutral (Kobold Cup) in NEUTRAL_SLOT remains usable while rooted.
+    let cup = item_by_key("item_kobold_cup").expect("kobold cup");
+    world.inventory.get_mut(sf).expect("bag").neutral = Some(crate::game::NeutralSlot {
+        artifact: crate::game::ItemStack::granted(cup, RADIANT, tick, 0),
+        enchantment: crate::game::ItemStack::granted(ench, RADIANT, tick, 0),
+        tier: 1,
+    });
+    assert_eq!(
+        world.validate_order(
+            RADIANT,
+            None,
+            &Order::Use {
+                slot: ItemSlot::NEUTRAL,
+                target: Target::None,
+            }
+        ),
+        Ok(()),
+        "non-ROOT_DISABLES active neutral item must remain usable while rooted"
+    );
+}
+
+#[test]
+fn neutral_slot_use_refused_at_door_when_disabled_and_invalid_slot_bytes_rejected() {
+    // 1. Knob OFF: Order::Use on ItemSlot::NEUTRAL must be refused with NeutralItemsDisabled
+    // both at the DelayLine door (check_incoming_order) and in validate_order (check_use).
+    let mut off_cfg = mid_config();
+    off_cfg.cheats = true;
+    off_cfg.neutral_items = false;
+    let mut off_world = World::for_match(&off_cfg, off_cfg.rng());
+    off_world.settle();
+    start_game(&mut off_world);
+    let mut off_line =
+        crate::game::DelayLine::new(&off_cfg, &[OrderDelay { base: 5, jitter: 0 }; 2])
+            .expect("delay line");
+    let use_neutral = Order::Use {
+        slot: ItemSlot::NEUTRAL,
+        target: Target::None,
+    };
+    assert_eq!(
+        off_line.give(&off_world, cmd(RADIANT, use_neutral), None),
+        Err(RejectReason::NeutralItemsDisabled),
+        "knob-OFF Order::Use on NEUTRAL must be refused at DelayLine door"
+    );
+    assert_eq!(
+        off_world.validate_order(RADIANT, None, &use_neutral),
+        Err(RejectReason::NeutralItemsDisabled),
+        "knob-OFF Order::Use on NEUTRAL must return NeutralItemsDisabled, not EmptySlot"
+    );
+
+    // 2. Arbitrary invalid slot byte (17..=255) must be rejected before inventory lookup,
+    // both at the DelayLine door and in validate_order, whether knob is OFF or ON.
+    let bad_slot = Order::Use {
+        slot: ItemSlot(200),
+        target: Target::None,
+    };
+    assert_eq!(
+        off_line.give(&off_world, cmd(RADIANT, bad_slot), None),
+        Err(RejectReason::WrongTargetKind),
+        "invalid slot byte 200 must be refused at DelayLine door"
+    );
+    assert_eq!(
+        off_world.validate_order(RADIANT, None, &bad_slot),
+        Err(RejectReason::WrongTargetKind),
+        "invalid slot byte 200 must return WrongTargetKind, not EmptySlot"
+    );
+
+    let mut on_cfg = mid_config();
+    on_cfg.cheats = true;
+    on_cfg.neutral_items = true;
+    let mut on_world = World::for_match(&on_cfg, on_cfg.rng());
+    on_world.settle();
+    start_game(&mut on_world);
+    let mut on_line = crate::game::DelayLine::new(&on_cfg, &[OrderDelay { base: 5, jitter: 0 }; 2])
+        .expect("delay line");
+    assert_eq!(
+        on_line.give(&on_world, cmd(RADIANT, bad_slot), None),
+        Err(RejectReason::WrongTargetKind),
+        "knob-ON invalid slot byte 200 must be refused at DelayLine door"
+    );
+    assert_eq!(
+        on_world.validate_order(RADIANT, None, &bad_slot),
+        Err(RejectReason::WrongTargetKind),
+        "knob-ON invalid slot byte 200 must return WrongTargetKind, not EmptySlot"
+    );
+}
+
+fn world_offering_tier1_artifact(key: &str) -> (World, u64, usize, ItemId) {
+    let want = item_by_key(key).expect("registered artifact");
+    for seed in 1..200_u64 {
+        let mut world = duel_world(true, seed);
+        start_game(&mut world);
+        let offer = world.neutral_crafting.seats[0].offer.expect("tier 1 offer");
+        if let Some(idx) = offer.artifacts().iter().position(|&id| id == want) {
+            return (world, seed, idx, want);
+        }
+    }
+    panic!("no seed offered {key}");
+}
+
+#[test]
+fn neutral_slot_state_emits_on_craft_use_first_sight_and_clears_on_recraft() {
+    let (mut world, _, cup_idx, cup) = world_offering_tier1_artifact("item_kobold_cup");
+    let cup_cost = item_def(cup).expect("cup").mana_cost;
+    let slot_states = |events: &[Event], viewer: Option<Team>| -> Vec<(SlotId, u32, bool, i32)> {
+        visible_events(events, viewer)
+            .into_iter()
+            .filter_map(|e| match e {
+                EventKind::NeutralSlotState {
+                    slot,
+                    ready_at,
+                    active,
+                    mana_cost,
+                } => Some((slot, ready_at, active, mana_cost)),
+                _ => None,
+            })
+            .collect()
+    };
+
+    // 1. Craft Kobold Cup while fogged from Dire: Radiant gets NeutralSlotState, Dire does not.
+    grant_madstone(&mut world, RADIANT, 6);
+    let ev_craft = give(
+        &mut world,
+        RADIANT,
+        Order::CraftNeutral {
+            artifact: cup_idx as u8,
+            enchantment: 0,
+        },
+    );
+    assert_eq!(
+        slot_states(&ev_craft, Some(Team::Radiant)),
+        vec![(RADIANT, 0, true, cup_cost)],
+        "Radiant must receive initial NeutralSlotState on craft"
+    );
+    assert!(
+        slot_states(&ev_craft, Some(Team::Dire)).is_empty(),
+        "fogged Dire must not receive Radiant's NeutralSlotState"
+    );
+
+    // 2. Unchanged tick emits zero NeutralSlotState events.
+    let ev_idle = world.advance_trusted(&[]);
+    assert!(slot_states(&ev_idle, None).is_empty());
+
+    // 3. Using Kobold Cup while fogged emits updated ready_at to Radiant only, not Dire.
+    let ev_use = give(
+        &mut world,
+        RADIANT,
+        Order::Use {
+            slot: ItemSlot::NEUTRAL,
+            target: Target::None,
+        },
+    );
+    let rad_use = slot_states(&ev_use, Some(Team::Radiant));
+    assert_eq!(rad_use.len(), 1);
+    let used_ready_at = rad_use[0].1;
+    assert!(
+        used_ready_at > world.tick,
+        "using Kobold Cup must emit NeutralSlotState with future ready_at"
+    );
+    assert!(
+        slot_states(&ev_use, Some(Team::Dire)).is_empty(),
+        "fogged Dire must not see Radiant's neutral cooldown start"
+    );
+
+    // Next tick while cooldown counts down (same ready_at) -> ZERO NeutralSlotState re-emitted.
+    let ev_cd_tick = world.advance_trusted(&[]);
+    assert!(
+        slot_states(&ev_cd_tick, Some(Team::Radiant)).is_empty(),
+        "unchanged ready_at during cooldown must not re-emit NeutralSlotState"
+    );
+
+    // 4. Radiant teleports into Dire vision -> Dire gets NeutralSlotState ONCE with active ready_at;
+    // Radiant is not re-sent unchanged state.
+    let dire_pos = world.pos(hero_of(&world, DIRE)).expect("dire pos");
+    let ev_seen = give(
+        &mut world,
+        RADIANT,
+        Order::Cheat {
+            cheat: Cheat::Teleport {
+                at: dire_pos + Vec2::from_ints(150, 0),
+            },
+        },
+    );
+    assert_eq!(
+        slot_states(&ev_seen, Some(Team::Dire)),
+        vec![(RADIANT, used_ready_at, true, cup_cost)],
+        "Dire must receive NeutralSlotState on first sight"
+    );
+    assert!(
+        slot_states(&ev_seen, Some(Team::Radiant)).is_empty(),
+        "Radiant must not be re-sent unchanged NeutralSlotState when spotted"
+    );
+
+    // 5. Recrafting to Tier 2 while visible clears the cached slot_state and emits fresh state
+    // (ready_at == 0) to BOTH Radiant and Dire.
+    set_time(&mut world, 900);
+    grant_madstone(&mut world, RADIANT, 10);
+    let offer2 = world.neutral_crafting.seats[0].offer.expect("tier 2 offer");
+    let next_idx = offer2
+        .artifacts()
+        .iter()
+        .position(|&id| id != cup)
+        .expect("different tier 2 artifact");
+    let next_cost = item_def(offer2.artifacts()[next_idx])
+        .expect("next def")
+        .mana_cost;
+    let ev_recraft = give(
+        &mut world,
+        RADIANT,
+        Order::CraftNeutral {
+            artifact: next_idx as u8,
+            enchantment: 0,
+        },
+    );
+    assert_eq!(
+        slot_states(&ev_recraft, Some(Team::Radiant)),
+        vec![(RADIANT, 0, true, next_cost)],
+        "Radiant must receive reset NeutralSlotState on recraft"
+    );
+    assert_eq!(
+        slot_states(&ev_recraft, Some(Team::Dire)),
+        vec![(RADIANT, 0, true, next_cost)],
+        "visible Dire must receive reset NeutralSlotState on recraft"
+    );
+}
+
+#[test]
+fn client_core_neutral_slot_apis_follow_server_lifecycle() {
+    let (_, seed, cup_idx, cup) = world_offering_tier1_artifact("item_kobold_cup");
+    let mut cfg = mid_config();
+    cfg.cheats = true;
+    cfg.neutral_items = true;
+    cfg.stream = seed;
+    let (mut local, boot) = LocalMatch::new(&cfg, &[OrderDelay::NONE; 2]).expect("local match");
+    let info = boot[0]
+        .iter()
+        .find_map(|msg| match msg {
+            ServerMsg::MatchStart { info } => Some(info.clone()),
+            _ => None,
+        })
+        .expect("match start");
+    let statics = MatchStatic::new(&info).expect("statics");
+    let mut session = ClientSession::seat(
+        statics,
+        RADIANT,
+        None,
+        SessionOptions {
+            ack: AckPolicy::Never,
+            ..SessionOptions::default()
+        },
+    )
+    .expect("session");
+    for msg in &boot[0][1..] {
+        session.ingest(msg.clone(), &mut ()).expect("boot msg");
+    }
+
+    let mut seq = 1_u32;
+    let mut send = |local: &mut LocalMatch, session: &mut ClientSession, order: Order| {
+        let out = OutgoingOrder {
+            seq,
+            unit: None,
+            order,
+            queue: false,
+            seen: local.tick(),
+        };
+        seq += 1;
+        let streams = local.step(&[&[out], &[]]).expect("step");
+        for msg in &streams[0] {
+            session.ingest(msg.clone(), &mut ()).expect("msg");
+        }
+    };
+
+    send(
+        &mut local,
+        &mut session,
+        Order::Cheat {
+            cheat: Cheat::StartGame,
+        },
+    );
+    assert_eq!(session.my_neutral_item_view(), None);
+    assert_eq!(session.neutral_active(RADIANT), None);
+    assert_eq!(
+        session.can_use_neutral(Target::None),
+        Verdict::Illegal(RejectReason::EmptySlot)
+    );
+
+    // Craft Kobold Cup.
+    send(
+        &mut local,
+        &mut session,
+        Order::Cheat {
+            cheat: Cheat::Madstone { amount: 6 },
+        },
+    );
+    send(
+        &mut local,
+        &mut session,
+        Order::CraftNeutral {
+            artifact: cup_idx as u8,
+            enchantment: 0,
+        },
+    );
+    let view = session
+        .my_neutral_item_view()
+        .expect("synthesized Kobold Cup ItemView");
+    assert_eq!(view.id, cup);
+    assert_eq!(view.cooldown_left, 0);
+    assert_eq!(view.mana_cost, item_def(cup).expect("cup").mana_cost);
+    assert_eq!(session.neutral_active(RADIANT), Some(true));
+    assert_eq!(session.can_use_neutral(Target::None), Verdict::Legal);
+    assert_eq!(
+        session.can_use_neutral(Target::Pos(Vec2::from_ints(7500, 7500))),
+        Verdict::Illegal(RejectReason::WrongTargetKind)
+    );
+
+    // Direct OrderContext::check_use_neutral agrees on enabled vs disabled.
+    let snap = session.current().expect("snapshot");
+    let player = snap
+        .players
+        .iter()
+        .find(|p| p.slot == RADIANT)
+        .expect("player");
+    let ctx = bota_client_core::order_legality::OrderContext {
+        view: snap,
+        player,
+        map: map_of(info.map),
+        catalogue: bota_core::Catalogue::FULL,
+        cheats: true,
+    };
+    assert_eq!(
+        ctx.check_use_neutral(false, None, Some(&view), Target::None, false),
+        Verdict::Illegal(RejectReason::NeutralItemsDisabled)
+    );
+    assert_eq!(
+        ctx.check_use_neutral(true, None, Some(&view), Target::None, false),
+        Verdict::Legal
+    );
+
+    // Use Kobold Cup -> cooldown_left > 0 -> can_use_neutral becomes Illegal(OnCooldown).
+    send(
+        &mut local,
+        &mut session,
+        Order::Use {
+            slot: ItemSlot::NEUTRAL,
+            target: Target::None,
+        },
+    );
+    let after_use = session.my_neutral_item_view().expect("after use view");
+    assert!(after_use.cooldown_left > 0);
+    assert_eq!(
+        session.can_use_neutral(Target::None),
+        Verdict::Illegal(RejectReason::OnCooldown)
+    );
+
+    // Polliwog Charm via OrderContext::check_use_neutral: accepts self, rejects allied tower and
+    // seen enemy with WrongTargetKind.
+    let charm = item_by_key("item_polliwog_charm").expect("charm");
+    let charm_def = item_def(charm).expect("charm def");
+    let charm_view = bota_proto::ItemView {
+        id: charm,
+        charges: None,
+        cooldown_left: 0,
+        mute_left: 0,
+        mode: None,
+        mana_cost: charm_def.mana_cost,
+        range: charm_def.cast_range,
+        aim: charm_def.aim,
+        for_sale: false,
+        owner: RADIANT,
+        selling: Some(false),
+        dispenser: None,
+        locked: Some(false),
+        disassembly: None,
+        rune: None,
+        expires_in: None,
+        level: 1,
+    };
+    let snap = session.current().expect("snapshot");
+    let player = snap
+        .players
+        .iter()
+        .find(|p| p.slot == RADIANT)
+        .expect("player");
+    let own_id = player.unit.expect("own hero id");
+    let allied_tower = snap
+        .units
+        .iter()
+        .find(|u| u.kind == bota_proto::UnitKind::Tower && u.team == Team::Radiant)
+        .expect("allied tower in view")
+        .id;
+    let ctx = bota_client_core::order_legality::OrderContext {
+        view: snap,
+        player,
+        map: map_of(info.map),
+        catalogue: bota_core::Catalogue::FULL,
+        cheats: true,
+    };
+    assert_eq!(
+        ctx.check_use_neutral(true, None, Some(&charm_view), Target::Unit(own_id), false),
+        Verdict::Legal,
+        "Polliwog Charm targeting self must be Legal"
+    );
+    assert_eq!(
+        ctx.check_use_neutral(
+            true,
+            None,
+            Some(&charm_view),
+            Target::Unit(allied_tower),
+            false
+        ),
+        Verdict::Illegal(RejectReason::WrongTargetKind),
+        "Polliwog Charm targeting allied tower must be Illegal(WrongTargetKind) in client_core"
     );
 }

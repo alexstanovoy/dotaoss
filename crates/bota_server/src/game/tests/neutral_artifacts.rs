@@ -5,14 +5,16 @@ use super::neutral_items::{
     DIRE, RADIANT, duel_world, give, grant_madstone, hero_of, set_time, start_game,
 };
 use super::support::thinking_creep_of;
-use crate::game::{Entity, ItemStack, World, perspective::visible_events, wire_id};
-use bota_core::{MELEE_CREEP, item_by_key, item_def, rules};
+use crate::game::{Entity, ItemStack, Purpose, World, perspective::visible_events, wire_id};
+use bota_core::{MELEE_CREEP, OBSERVER_WARDS, item_by_key, item_def, mitigate, rules};
 use bota_proto::{
-    Cheat, ControlKind, EffectId, EventKind, Fixed, Inflictor, ItemId, ItemSlot, Order,
-    RejectReason, SlotId, Target, Team, Vec2,
+    Cheat, ControlKind, CreepSide, DamageKind, EffectId, EventKind, Fixed, Inflictor, ItemId,
+    ItemSlot, Order, RejectReason, SlotId, Target, Team, UnitKind, Vec2,
 };
 
 const MID: Vec2 = Vec2::from_ints(7500, 7500);
+/// Center of the mid river, well outside both Tier 1 mid towers' 700-unit attack range.
+const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
 
 /// A duel world, started, whose Tier 1 offer holds `artifact_key`, with it crafted (and the
 /// first enchantment of the offer) for the Radiant seat.
@@ -96,6 +98,35 @@ fn pools(world: &mut World, health: u8, mana: u8) {
             cheat: Cheat::SetPools { health, mana },
         },
     );
+}
+
+/// Both heroes in the mid river, outside tower range, with lane creeps suppressed.
+fn duel_at_river(world: &mut World) {
+    give(
+        world,
+        RADIANT,
+        Order::Cheat {
+            cheat: Cheat::CreepSpawning { on: false },
+        },
+    );
+    give(
+        world,
+        RADIANT,
+        Order::Cheat {
+            cheat: Cheat::KillCreeps {
+                which: CreepSide::All,
+            },
+        },
+    );
+    for (slot, at) in [(RADIANT, RIVER), (DIRE, RIVER + Vec2::from_ints(150, 0))] {
+        give(
+            world,
+            slot,
+            Order::Cheat {
+                cheat: Cheat::Teleport { at },
+            },
+        );
+    }
 }
 
 /// Both heroes at mid, side by side, the Dire one unable to attack.
@@ -250,16 +281,20 @@ fn artifact02_chipped_vest_returns_its_hero_damage_to_a_hero_attacker() {
     let (hero, enemy) = (hero_of(&world, RADIANT), hero_of(&world, DIRE));
     duel_at_mid(&mut world);
     dire_attacks_radiant(&mut world);
+    let expected = mitigate(
+        value(vest, "damage_return_hero"),
+        DamageKind::Physical,
+        world.stats.get(enemy).expect("enemy stats").armor,
+        0,
+    );
     let returned = returned_by(&mut world, (hero, enemy), vest, 150);
     assert!(
         !returned.is_empty(),
         "the carrier's attacker takes damage back"
     );
     assert!(
-        returned
-            .iter()
-            .all(|&amount| amount == value(vest, "damage_return_hero")),
-        "{returned:?}"
+        returned.iter().all(|&amount| amount == expected),
+        "{returned:?} expected {expected}"
     );
 }
 
@@ -269,16 +304,21 @@ fn artifact02_chipped_vest_returns_its_creep_damage_to_a_creep_attacker() {
     let hero = hero_of(&world, RADIANT);
     duel_at_mid(&mut world);
     let creep = thinking_creep_of(&mut world, Team::Dire, MID + Vec2::from_ints(100, 0));
+    world.settle();
+    let expected = mitigate(
+        value(vest, "damage_return_creep"),
+        DamageKind::Physical,
+        world.stats.get(creep).expect("creep stats").armor,
+        0,
+    );
     let returned = returned_by(&mut world, (hero, creep), vest, 200);
     assert!(
         !returned.is_empty(),
         "the carrier's creep attacker takes damage back"
     );
     assert!(
-        returned
-            .iter()
-            .all(|&amount| amount == value(vest, "damage_return_creep")),
-        "{returned:?}"
+        returned.iter().all(|&amount| amount == expected),
+        "{returned:?} expected {expected}"
     );
 }
 
@@ -447,7 +487,17 @@ fn artifact04_polliwog_charm_spends_nothing_on_a_foe() {
     let hero = hero_of(&world, RADIANT);
     duel_at_mid(&mut world);
     let foe = world.spawn_unit(&MELEE_CREEP, Team::Dire, MID + Vec2::from_ints(-300, 0));
-    give(&mut world, RADIANT, neutral_use(Target::Unit(wire_id(foe))));
+    world.settle();
+    assert_eq!(
+        world.validate_order(RADIANT, None, &neutral_use(Target::Unit(wire_id(foe)))),
+        Err(RejectReason::WrongTargetKind)
+    );
+    assert!(!world.use_item(
+        hero,
+        bota_proto::NEUTRAL_SLOT,
+        Target::Unit(wire_id(foe)),
+        &mut Vec::new()
+    ));
     run_ticks(&mut world, 10);
     assert_eq!(neutral_stack(&world, hero).cooldown, 0);
 }
@@ -637,4 +687,613 @@ fn artifact09_weighted_dice_keep_the_higher_of_two_bounty_rolls() {
     let (single, double) = (mean(&mut world, 1), mean(&mut world, rolls));
     assert!((45..=55).contains(&single), "one roll averages {single}");
     assert!((61..=72).contains(&double), "two rolls average {double}");
+}
+
+fn first_tower(world: &World, team: Team) -> Entity {
+    world
+        .entities
+        .iter()
+        .find(|&e| {
+            world.kind.get(e) == Some(&UnitKind::Tower)
+                && world.team.get(e) == Some(&team)
+                && world.alive(e)
+        })
+        .expect("a living tower")
+}
+
+#[test]
+fn artifact04_polliwog_charm_walks_into_range_when_target_is_past_cast_range() {
+    let (mut world, charm) = world_with_tier1_artifact("item_polliwog_charm");
+    let hero = hero_of(&world, RADIANT);
+    duel_at_mid(&mut world);
+    let range = item_def(charm).expect("charm").cast_range;
+    let ally = world.spawn_unit(
+        &MELEE_CREEP,
+        Team::Radiant,
+        MID + Vec2::from_ints(range + 300, 0),
+    );
+    world.settle();
+    world.health.get_mut(ally).expect("health").hp = Fixed::from_int(100);
+    let start = world.pos(hero).expect("start");
+    give(
+        &mut world,
+        RADIANT,
+        neutral_use(Target::Unit(wire_id(ally))),
+    );
+    // Hero must walk into cast range (1000) and apply Mending + cooldown.
+    run_ticks(&mut world, 120);
+    let end = world.pos(hero).expect("end");
+    assert_ne!(
+        end, start,
+        "Polliwog Charm past cast range must walk the hero toward the ally"
+    );
+    let has_mend = world.modifiers.get(ally).is_some_and(|m| {
+        m.active()
+            .any(|held| matches!(held.kind, bota_core::ModifierKind::Mending { .. }))
+    });
+    assert!(
+        has_mend,
+        "ally must receive Mending after hero walks into range"
+    );
+    assert!(
+        neutral_stack(&world, hero).cooldown > 0,
+        "Polliwog Charm cooldown must start once cast lands"
+    );
+}
+
+#[test]
+fn artifact04_polliwog_charm_rejects_tower_ward_and_enemy_and_does_not_mend_them() {
+    let (mut world, _) = world_with_tier1_artifact("item_polliwog_charm");
+    let hero = hero_of(&world, RADIANT);
+    let tower = first_tower(&world, Team::Radiant);
+    let tower_pos = world.pos(tower).expect("tower pos");
+    give(
+        &mut world,
+        RADIANT,
+        Order::Cheat {
+            cheat: Cheat::Teleport {
+                at: tower_pos + Vec2::from_ints(200, 0),
+            },
+        },
+    );
+    let ward = world.spawn_unit(
+        OBSERVER_WARDS[0].unit(),
+        Team::Radiant,
+        tower_pos + Vec2::from_ints(100, 100),
+    );
+    let enemy = world.spawn_unit(
+        &MELEE_CREEP,
+        Team::Dire,
+        tower_pos + Vec2::from_ints(150, -100),
+    );
+    world.settle();
+    world.health.get_mut(tower).expect("tower health").hp = Fixed::from_int(500);
+
+    for (label, target) in [
+        ("allied tower", tower),
+        ("allied ward", ward),
+        ("enemy", enemy),
+    ] {
+        assert_eq!(
+            world.validate_order(RADIANT, None, &neutral_use(Target::Unit(wire_id(target)))),
+            Err(RejectReason::WrongTargetKind),
+            "Polliwog Charm targeting {label} must be refused with WrongTargetKind"
+        );
+        let used = world.use_item(
+            hero,
+            bota_proto::NEUTRAL_SLOT,
+            Target::Unit(wire_id(target)),
+            &mut Vec::new(),
+        );
+        assert!(
+            !used,
+            "mend_with must refuse {label} even if invoked directly"
+        );
+        let has_mend = world.modifiers.get(target).is_some_and(|m| {
+            m.active()
+                .any(|held| matches!(held.kind, bota_core::ModifierKind::Mending { .. }))
+        });
+        assert!(!has_mend, "{label} must not gain Mending");
+        assert_eq!(
+            neutral_stack(&world, hero).cooldown,
+            0,
+            "targeting {label} must not trigger cooldown"
+        );
+    }
+}
+
+#[test]
+fn artifact01_possessed_mask_does_not_heal_against_tower_ward_or_fortified_target() {
+    let (mut world, mask) = world_with_tier1_artifact("item_possessed_mask");
+    let hero = hero_of(&world, RADIANT);
+    duel_at_mid(&mut world);
+    disarm_dire(&mut world, 900);
+
+    // 1. Fortified (Glyphed) enemy lane creep takes 0 damage -> must heal 0 HP.
+    let creep = world.spawn_unit(&MELEE_CREEP, Team::Dire, MID + Vec2::from_ints(120, 0));
+    world.settle();
+    world.glyphs[1].charges = 1;
+    world.glyphs[1].usable_at = 0;
+    give(&mut world, DIRE, Order::Glyph);
+    pools(&mut world, 50, 100);
+    give(
+        &mut world,
+        RADIANT,
+        Order::Attack {
+            target: Target::Unit(wire_id(creep)),
+        },
+    );
+    let mut regen_only = None;
+    let mut fortified_heal = None;
+    for _ in 0..150 {
+        let before = world.health.get(hero).expect("hero health").hp;
+        let events = world.advance_trusted(&[]);
+        let delta = world.health.get(hero).expect("hero health").hp - before;
+        let landed = visible_events(&events, None).into_iter().any(|event| {
+            matches!(
+                event,
+                EventKind::Damaged {
+                    source: Some(by),
+                    target: on,
+                    amount: 0,
+                    inflictor: None,
+                    ..
+                } if by == wire_id(hero) && on == wire_id(creep)
+            )
+        });
+        if landed {
+            fortified_heal = regen_only.map(|regen| (delta - regen).to_int());
+            break;
+        }
+        regen_only = Some(delta);
+    }
+    assert_eq!(
+        fortified_heal,
+        Some(0),
+        "Possessed Mask must not heal when hitting a Fortified/0-damage target"
+    );
+
+    // 2. Enemy ward -> heals 0 HP.
+    let ward = world.spawn_unit(
+        OBSERVER_WARDS[0].unit(),
+        Team::Dire,
+        MID + Vec2::from_ints(-120, 0),
+    );
+    world.settle();
+    assert_eq!(
+        heal_on_next_landed_attack(&mut world, hero, ward),
+        Some(0),
+        "Possessed Mask must not heal against a ward"
+    );
+
+    // 3. Enemy tower -> heals 0 HP.
+    let dire_tower = first_tower(&world, Team::Dire);
+    let tower_pos = world.pos(dire_tower).expect("dire tower pos");
+    give(
+        &mut world,
+        RADIANT,
+        Order::Cheat {
+            cheat: Cheat::Teleport {
+                at: tower_pos + Vec2::from_ints(-250, 0),
+            },
+        },
+    );
+    assert_eq!(
+        heal_on_next_landed_attack(&mut world, hero, dire_tower),
+        Some(0),
+        "Possessed Mask must not heal against an enemy tower"
+    );
+
+    // 4. Normal enemy hero with dealt > 0 -> heals 7 HP.
+    duel_at_mid(&mut world);
+    let enemy = hero_of(&world, DIRE);
+    assert_eq!(
+        heal_on_next_landed_attack(&mut world, hero, enemy),
+        Some(value(mask, "lifesteal")),
+        "Possessed Mask must still heal 7 HP on a normal damaging attack"
+    );
+}
+
+#[test]
+fn artifact02_chipped_vest_returns_physical_damage_mitigated_and_blocked_by_barrier_not_towers() {
+    let (mut world, vest) = world_with_tier1_artifact("item_chipped_vest");
+    let (hero, enemy) = (hero_of(&world, RADIANT), hero_of(&world, DIRE));
+    duel_at_river(&mut world);
+    dire_attacks_radiant(&mut world);
+    let enemy_armor = world.stats.get(enemy).expect("enemy stats").armor;
+    assert!(
+        enemy_armor > Fixed::ZERO,
+        "Dire hero has positive armor to distinguish Physical from Pure"
+    );
+    let expected = mitigate(
+        value(vest, "damage_return_hero"),
+        DamageKind::Physical,
+        enemy_armor,
+        0,
+    );
+    assert!(
+        expected < value(vest, "damage_return_hero"),
+        "armor must reduce physical return below raw 40"
+    );
+    let mut saw = None;
+    for _ in 0..150 {
+        let events = world.advance_trusted(&[]);
+        for event in visible_events(&events, None) {
+            if let EventKind::Damaged {
+                source: Some(by),
+                target,
+                amount,
+                kind,
+                inflictor: Some(Inflictor::Item(used)),
+                ..
+            } = event
+                && by == wire_id(hero)
+                && target == wire_id(enemy)
+                && used == vest
+            {
+                saw = Some((amount, kind));
+                break;
+            }
+        }
+        if saw.is_some() {
+            break;
+        }
+    }
+    assert_eq!(
+        saw,
+        Some((expected, DamageKind::Physical)),
+        "Chipped Vest must return Physical damage mitigated by attacker armor"
+    );
+
+    // Physical barrier (Ash Legion Shield) must absorb Chipped Vest physical return damage.
+    // Disarm Radiant so ONLY Chipped Vest's returned physical damage hits Dire's barrier.
+    give(
+        &mut world,
+        RADIANT,
+        Order::Cheat {
+            cheat: Cheat::Control {
+                target: Target::None,
+                control: ControlKind::Disarm,
+                ticks: 300,
+            },
+        },
+    );
+    let shield = item_by_key("item_ash_legion_shield").expect("shield");
+    let shield_def = item_def(shield).expect("shield def");
+    let barrier_effect = shield_def.modifiers[0].effect;
+    world.put_modifier(
+        enemy,
+        crate::game::Modifier::new(
+            shield_def.modifiers[0].kind(shield, 0, world.tick, false),
+            Some(enemy),
+            Some(Inflictor::Item(shield)),
+            Some(shield_def.modifiers[0].ticks),
+        ),
+    );
+    let barrier_before = barrier_left(&world, enemy, barrier_effect).expect("barrier placed");
+    let enemy_hp_before = world.health.get(enemy).expect("hp").hp;
+    // Wait for one more attack from Dire onto Radiant.
+    for _ in 0..150 {
+        let events = world.advance_trusted(&[]);
+        if visible_events(&events, None).into_iter().any(|event| {
+            matches!(
+                event,
+                EventKind::Damaged {
+                    source: Some(by),
+                    target,
+                    inflictor: Some(Inflictor::Item(used)),
+                    ..
+                } if by == wire_id(hero) && target == wire_id(enemy) && used == vest
+            )
+        }) {
+            break;
+        }
+    }
+    let barrier_after = barrier_left(&world, enemy, barrier_effect).expect("barrier still stands");
+    assert_eq!(
+        barrier_before - barrier_after,
+        expected,
+        "physical barrier must absorb the exact armor-mitigated Chipped Vest physical return"
+    );
+    assert!(
+        world.health.get(enemy).expect("hp").hp >= enemy_hp_before,
+        "attacker with physical barrier must lose no HP to Chipped Vest return"
+    );
+
+    // Attacking enemy tower must take 0 damage back from Chipped Vest.
+    let dire_tower = first_tower(&world, Team::Dire);
+    let tower_pos = world.pos(dire_tower).expect("dire tower pos");
+    give(
+        &mut world,
+        RADIANT,
+        Order::Cheat {
+            cheat: Cheat::Teleport {
+                at: tower_pos + Vec2::from_ints(-250, 0),
+            },
+        },
+    );
+    // Stop Radiant from attacking the tower so only tower shots happen.
+    give(
+        &mut world,
+        RADIANT,
+        Order::Move {
+            target: Target::None,
+        },
+    );
+    let tower_hp_before = world.health.get(dire_tower).expect("tower hp").hp;
+    let tower_returned = returned_by(&mut world, (hero, dire_tower), vest, 120);
+    assert!(
+        tower_returned.is_empty(),
+        "Chipped Vest must not return damage to attacking towers: {tower_returned:?}"
+    );
+    assert_eq!(
+        world.health.get(dire_tower).expect("tower hp").hp,
+        tower_hp_before
+    );
+}
+
+#[test]
+fn neutral_artifacts_illusions_do_not_inherit_mask_heal_dice_rolls_or_vest_return() {
+    // Possessed Mask: illusions get attack_heal == 0.
+    let (mut world, _) = world_with_tier1_artifact("item_possessed_mask");
+    let hero = hero_of(&world, RADIANT);
+    world.make_rune_illusions(hero);
+    world.settle();
+    let ill = world
+        .entities
+        .iter()
+        .find(|&e| world.illusion.get(e).is_some_and(|i| i.of == hero))
+        .expect("mask illusion");
+    assert_eq!(
+        world.stats.get(ill).expect("ill stats").attack_heal,
+        0,
+        "illusions must not inherit Possessed Mask attack_heal"
+    );
+
+    // Weighted Dice: illusions get roll_count == 1 and no bonus max damage spread.
+    let (mut world, dice) = world_with_tier1_artifact("item_weighted_dice");
+    let hero = hero_of(&world, RADIANT);
+    let hero_spread = world.stats.get(hero).expect("hero stats").damage_spread;
+    world.make_rune_illusions(hero);
+    world.settle();
+    let ill = world
+        .entities
+        .iter()
+        .find(|&e| world.illusion.get(e).is_some_and(|i| i.of == hero))
+        .expect("dice illusion");
+    let ill_stats = world.stats.get(ill).expect("ill stats");
+    assert_eq!(
+        ill_stats.roll_count, 1,
+        "illusions must not inherit Weighted Dice roll_count"
+    );
+    assert_eq!(
+        hero_spread - ill_stats.damage_spread,
+        value(dice, "bonus_max_damage"),
+        "illusions must not inherit Weighted Dice bonus_max_damage"
+    );
+
+    // Chipped Vest: attacking an illusion returns no damage.
+    let (mut world, vest) = world_with_tier1_artifact("item_chipped_vest");
+    let (hero, enemy) = (hero_of(&world, RADIANT), hero_of(&world, DIRE));
+    duel_at_mid(&mut world);
+    world.make_rune_illusions(hero);
+    world.settle();
+    let ill = world
+        .entities
+        .iter()
+        .find(|&e| world.illusion.get(e).is_some_and(|i| i.of == hero))
+        .expect("vest illusion");
+    give(
+        &mut world,
+        DIRE,
+        Order::Attack {
+            target: Target::Unit(wire_id(ill)),
+        },
+    );
+    assert!(
+        returned_by(&mut world, (ill, enemy), vest, 150).is_empty(),
+        "Chipped Vest illusion must not return attack damage"
+    );
+}
+
+#[test]
+fn artifact02_chipped_vest_reflected_physical_damage_grants_no_spell_lifesteal() {
+    let (mut world, vest) = world_with_tier1_artifact("item_chipped_vest");
+    let (hero, enemy) = (hero_of(&world, RADIANT), hero_of(&world, DIRE));
+    give(
+        &mut world,
+        RADIANT,
+        Order::Cheat {
+            cheat: Cheat::Item {
+                item: ItemId::VOODOO_MASK,
+            },
+        },
+    );
+    duel_at_mid(&mut world);
+    pools(&mut world, 50, 100);
+    dire_attacks_radiant(&mut world);
+    let mut saw_return = false;
+    let mut regen_only = None;
+    for _ in 0..150 {
+        let before = world.health.get(hero).expect("hero hp").hp;
+        let events = world.advance_trusted(&[]);
+        let after = world.health.get(hero).expect("hero hp").hp;
+        let evs = visible_events(&events, None);
+        let returned = evs.iter().any(|event| {
+            matches!(
+                event,
+                EventKind::Damaged {
+                    source: Some(by),
+                    target,
+                    inflictor: Some(Inflictor::Item(used)),
+                    ..
+                } if *by == wire_id(hero) && *target == wire_id(enemy) && *used == vest
+            )
+        });
+        let incoming: i32 = evs
+            .iter()
+            .filter_map(|event| match event {
+                EventKind::Damaged { target, amount, .. } if *target == wire_id(hero) => {
+                    Some(*amount)
+                }
+                _ => None,
+            })
+            .sum();
+        if returned {
+            let regen = regen_only.expect("previous regen tick");
+            let net_gain = after - before + Fixed::from_int(incoming) - regen;
+            assert!(
+                net_gain.to_int() <= 0,
+                "Chipped Vest physical return must not trigger Voodoo Mask spell lifesteal: net_gain={net_gain:?}"
+            );
+            saw_return = true;
+            break;
+        }
+        if incoming == 0 {
+            regen_only = Some(after - before);
+        }
+    }
+    assert!(saw_return, "must observe Chipped Vest return hit");
+}
+
+#[test]
+fn artifact09_weighted_dice_real_swings_roll_damage_twice_through_world_tick() {
+    let (mut world, dice) = world_with_tier1_artifact("item_weighted_dice");
+    let (hero, enemy) = (hero_of(&world, RADIANT), hero_of(&world, DIRE));
+    duel_at_river(&mut world);
+    disarm_dire(&mut world, 2_000);
+    let stats = *world.stats.get(hero).expect("hero stats");
+    assert_eq!(stats.roll_count, value(dice, "roll_count"));
+    assert!(stats.damage_spread > 0);
+    let span = u32::try_from(stats.damage_spread + 1).expect("span");
+    let enemy_armor = world.stats.get(enemy).expect("enemy stats").armor;
+    give(
+        &mut world,
+        RADIANT,
+        Order::Attack {
+            target: Target::Unit(wire_id(enemy)),
+        },
+    );
+
+    let mut swings = 0;
+    let mut second_roll_won = 0;
+    let mut rng_probe = world.rng.clone();
+    // Predict the next swing's two DamageRoll draws (each swing advances DamageRoll by 2).
+    let next_draws = |probe: &mut crate::game::MatchRng| -> (i32, i32) {
+        let r1 = probe.global(Purpose::DamageRoll).below(span) as i32;
+        let r2 = probe.global(Purpose::DamageRoll).below(span) as i32;
+        (r1, r2)
+    };
+    let mut expected_pair = next_draws(&mut rng_probe);
+
+    for _ in 0..800 {
+        // Keep enemy alive so Radiant swings repeatedly.
+        world.health.get_mut(enemy).expect("enemy hp").hp =
+            world.stats.get(enemy).expect("enemy stats").max_hp;
+        let events = world.advance_trusted(&[]);
+        for event in visible_events(&events, None) {
+            if let EventKind::Damaged {
+                source: Some(by),
+                target,
+                amount,
+                inflictor: None,
+                ..
+            } = event
+                && by == wire_id(hero)
+                && target == wire_id(enemy)
+            {
+                let (r1, r2) = expected_pair;
+                let single_dmg = mitigate(stats.damage + r1, DamageKind::Physical, enemy_armor, 0);
+                let double_dmg = mitigate(
+                    stats.damage + r1.max(r2),
+                    DamageKind::Physical,
+                    enemy_armor,
+                    0,
+                );
+                assert_eq!(
+                    amount, double_dmg,
+                    "swing {swings} must use max(r1={r1}, r2={r2}) (double={double_dmg}, single={single_dmg})"
+                );
+                if double_dmg > single_dmg {
+                    second_roll_won += 1;
+                }
+                swings += 1;
+                expected_pair = next_draws(&mut rng_probe);
+            }
+        }
+        if swings >= 15 && second_roll_won >= 3 {
+            break;
+        }
+    }
+    assert!(swings >= 10, "expected >=10 real swings, got {swings}");
+    assert!(
+        second_roll_won >= 1,
+        "at least one real swing must strictly beat the first roll (would fail if roll_count were unwired)"
+    );
+}
+
+#[test]
+fn artifact09_weighted_dice_real_creep_last_hits_roll_bounty_twice_through_world_tick() {
+    let (mut world, dice) = world_with_tier1_artifact("item_weighted_dice");
+    let hero = hero_of(&world, RADIANT);
+    duel_at_river(&mut world);
+    disarm_dire(&mut world, 3_000);
+    assert_eq!(
+        world.stats.get(hero).expect("stats").roll_count,
+        value(dice, "roll_count")
+    );
+    let range = rules::MELEE_CREEP_BOUNTY;
+    let span = u32::try_from(range.max - range.min + 1).expect("bounty span");
+
+    let mut kills = 0;
+    let mut second_roll_won = 0;
+    for _ in 0..20 {
+        let creep = world.spawn_unit(&MELEE_CREEP, Team::Dire, RIVER + Vec2::from_ints(120, 0));
+        world.settle();
+        world.health.get_mut(creep).expect("creep hp").hp = Fixed::from_int(1);
+        // Snapshot RNG immediately before the kill so we know the exact two Bounty draws.
+        let mut probe = world.rng.clone();
+        let g1 = range.min + probe.global(Purpose::Bounty).below(span) as i32;
+        let g2 = range.min + probe.global(Purpose::Bounty).below(span) as i32;
+        give(
+            &mut world,
+            RADIANT,
+            Order::Attack {
+                target: Target::Unit(wire_id(creep)),
+            },
+        );
+        let mut paid = None;
+        for _ in 0..120 {
+            let events = world.advance_trusted(&[]);
+            for event in visible_events(&events, None) {
+                if let EventKind::Died {
+                    unit,
+                    bounty: Some(amount),
+                    ..
+                } = event
+                    && unit == wire_id(creep)
+                {
+                    paid = Some(amount);
+                }
+            }
+            if paid.is_some() {
+                break;
+            }
+        }
+        let amount = paid.expect("creep kill bounty awarded");
+        assert_eq!(
+            amount,
+            g1.max(g2),
+            "creep last hit {kills} must pay max(g1={g1}, g2={g2})"
+        );
+        if g2 > g1 {
+            second_roll_won += 1;
+        }
+        kills += 1;
+    }
+    assert_eq!(kills, 20);
+    assert!(
+        second_roll_won >= 1,
+        "at least one real creep last hit must strictly beat the first bounty roll (would fail if roll_count were unwired)"
+    );
 }

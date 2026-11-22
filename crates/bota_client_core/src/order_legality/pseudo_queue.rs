@@ -4,9 +4,9 @@
 //! subsequent observations reconcile the record. Shift queues are told by UnitView instead.
 
 use bota_core::{order_halts as is_halt, order_is_cast as is_cast, rules::MAX_QUEUED_ORDERS};
-use bota_proto::{AbilityId, CastView, EntityId, ItemSlot, Order, StatusFlags, UnitView};
+use bota_proto::{AbilityId, CastView, EntityId, ItemSlot, ItemView, Order, StatusFlags, UnitView};
 
-use super::reservations::order_mana_is_affordable;
+use super::reservations::{item_in_with_neutral, order_mana_is_affordable_with_neutral};
 use crate::{ControlledUnit, IssuedOrder};
 
 /// One order a body owes: its sequence, the order, and the cast point it shows once it is
@@ -134,6 +134,19 @@ impl PseudoQueue {
     /// Records the order `seq` given to `body` on the snapshot of `tick`, as the body stands in
     /// it. Orders to the unit's Shift queue are read from its view, not recorded here.
     pub fn give(&mut self, seq: u32, issued: IssuedOrder, tick: u32, body: &UnitView) {
+        self.give_with_neutral(seq, issued, tick, body, None);
+    }
+
+    /// Like [`Self::give`], also resolving [`ItemSlot::NEUTRAL`] against `neutral` so immediate
+    /// neutral items are not queued behind a cast point and non-immediate ones reserve mana.
+    pub fn give_with_neutral(
+        &mut self,
+        seq: u32,
+        issued: IssuedOrder,
+        tick: u32,
+        body: &UnitView,
+        neutral: Option<&ItemView>,
+    ) {
         if issued.queue || !bota_core::order_queues(issued.order) {
             return;
         }
@@ -146,21 +159,28 @@ impl PseudoQueue {
             }
             _ => record.before = Some((tick, record.taken, record.owed.clone())),
         }
-        if immediate(body, issued.order) {
+        if immediate(body, neutral, issued.order) {
             return;
         }
         let owed = Owed {
             seq,
             order: issued.order,
-            mana_affordable_at_issue: order_mana_is_affordable(body, &record.owed, issued.order),
-            shows: shows(body, issued.order),
+            mana_affordable_at_issue: order_mana_is_affordable_with_neutral(
+                body,
+                &record.owed,
+                neutral,
+                issued.order,
+            ),
+            shows: shows(body, neutral, issued.order),
         };
         if is_halt(issued.order) {
             record.taken = None;
             record.owed = OwedOrders::default();
         } else if body.cast.is_some() {
             record.owed.wait(owed);
-        } else if has_status(body, StatusFlags::CHANNELLING) && ignores_channel(body, owed.order) {
+        } else if has_status(body, StatusFlags::CHANNELLING)
+            && ignores_channel(body, neutral, owed.order)
+        {
             record.taken = owed.casts().then_some(owed);
         } else {
             record.owed.clear();
@@ -262,7 +282,7 @@ const fn has_status(unit: &UnitView, flag: u16) -> bool {
 }
 
 /// The ability or item definition a cast or use names on `body`.
-fn cast_def(body: &UnitView, order: Order) -> Option<CastDef> {
+fn cast_def(body: &UnitView, neutral: Option<&ItemView>, order: Order) -> Option<CastDef> {
     match order {
         Order::Cast { slot, .. } => {
             let id = body.abilities.get(usize::from(slot.0))?.id;
@@ -274,11 +294,7 @@ fn cast_def(body: &UnitView, order: Order) -> Option<CastDef> {
             })
         }
         Order::Use { slot, .. } => {
-            let held = if slot == ItemSlot::TOWN_PORTAL {
-                body.town_portal.as_ref()
-            } else {
-                body.items.get(usize::from(slot.0))?.as_ref()
-            }?;
+            let held = item_in_with_neutral(body, slot, neutral)?;
             bota_core::item_def(held.id).map(|def| CastDef {
                 ability: None,
                 immediate: def.immediate,
@@ -299,16 +315,199 @@ struct CastDef {
 
 /// Whether what an order casts goes off beside whatever the body does: Dota's
 /// `DOTA_ABILITY_BEHAVIOR_IMMEDIATE`, which neither waits nor breaks anything off.
-fn immediate(body: &UnitView, order: Order) -> bool {
-    cast_def(body, order).is_some_and(|def| def.immediate)
+fn immediate(body: &UnitView, neutral: Option<&ItemView>, order: Order) -> bool {
+    cast_def(body, neutral, order).is_some_and(|def| def.immediate)
 }
 
-fn ignores_channel(body: &UnitView, order: Order) -> bool {
-    cast_def(body, order).is_some_and(|def| def.ignores_channel)
+fn ignores_channel(body: &UnitView, neutral: Option<&ItemView>, order: Order) -> bool {
+    cast_def(body, neutral, order).is_some_and(|def| def.ignores_channel)
 }
 
-fn shows(body: &UnitView, order: Order) -> Option<Option<AbilityId>> {
-    cast_def(body, order)
+fn shows(body: &UnitView, neutral: Option<&ItemView>, order: Order) -> Option<Option<AbilityId>> {
+    cast_def(body, neutral, order)
         .filter(|def| def.point > 0)
         .map(|def| def.ability)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::order_legality::reservations::{
+        Reservations, item_in_with_neutral, order_mana_is_affordable_with_neutral,
+    };
+    use bota_proto::{
+        AbilityView, Aim, Angle, Attributes, Fixed, HeroId, SlotId, Target, Team, UnitKind, Vec2,
+    };
+
+    fn dummy_body(mana: i32, casting: bool) -> UnitView {
+        UnitView {
+            id: EntityId {
+                idx: 1,
+                generation: 1,
+            },
+            kind: UnitKind::Hero,
+            team: Team::Radiant,
+            pos: Vec2::ZERO,
+            facing: Angle::default(),
+            hp: 500,
+            max_hp: 500,
+            mana,
+            max_mana: 500,
+            move_speed: Fixed::from_int(300),
+            attack_damage: 50,
+            attack_damage_min: 50,
+            attack_damage_max: 50,
+            hp_regen: Fixed::ZERO,
+            mana_regen: Fixed::ZERO,
+            town_portal: None,
+            neutral: None,
+            cast: casting.then_some(CastView {
+                ability: Some(AbilityId::RAZE_NEAR),
+                goes_off_in: 5,
+            }),
+            queue: Vec::new(),
+            status_resist: Fixed::ZERO,
+            evasion: Fixed::ZERO,
+            hit_health: None,
+            vision_grant: None,
+            cast_rates: None,
+            gathering: None,
+            lit_for: None,
+            forced: None,
+            channel: None,
+            creep_tier: None,
+            action_phase: None,
+            seen_by: None,
+            attack_range: Fixed::from_int(500),
+            attack_time: 1700,
+            attack_point: 500,
+            attack_speed: 100,
+            attack_speed_fraction: 0,
+            armor: Fixed::from_int(2),
+            magic_resist: Fixed::from_ratio(25, 100),
+            collision: Fixed::from_int(27),
+            bound: Fixed::from_int(24),
+            vision_radius: Fixed::from_int(1800),
+            true_sight_radius: Fixed::ZERO,
+            statuses: StatusFlags::default(),
+            attributes: Attributes::ZERO,
+            primary: None,
+            hero: Some(HeroId::SHADOW_FIEND),
+            owner: Some(SlotId(0)),
+            level: 1,
+            abilities: Vec::new(),
+            items: vec![None; 9],
+            effects: Vec::new(),
+        }
+    }
+
+    fn neutral_view(key: &str) -> ItemView {
+        let id = bota_core::item_by_key(key).expect("neutral item");
+        let def = bota_core::item_def(id).expect("def");
+        ItemView {
+            id,
+            charges: None,
+            cooldown_left: 0,
+            mute_left: 0,
+            mode: None,
+            mana_cost: def.mana_cost,
+            range: def.cast_range,
+            aim: def.aim,
+            for_sale: false,
+            owner: SlotId(0),
+            selling: Some(false),
+            dispenser: None,
+            locked: Some(false),
+            disassembly: None,
+            rune: None,
+            expires_in: None,
+            level: 1,
+        }
+    }
+
+    #[test]
+    fn pseudo_queue_treats_immediate_neutral_as_immediate_and_queues_non_immediate() {
+        let body = dummy_body(200, true);
+        let cup = neutral_view("item_kobold_cup");
+        let charm = neutral_view("item_polliwog_charm");
+        assert!(bota_core::item_def(cup.id).expect("cup").immediate);
+        assert!(!bota_core::item_def(charm.id).expect("charm").immediate);
+
+        // Immediate neutral item (Kobold Cup) issued during a cast point must NOT wait in owed.
+        let mut ledger = PseudoQueue::default();
+        ledger.give_with_neutral(
+            1,
+            IssuedOrder::hero(Order::Use {
+                slot: ItemSlot::NEUTRAL,
+                target: Target::None,
+            }),
+            10,
+            &body,
+            Some(&cup),
+        );
+        assert!(
+            ledger.owed(ControlledUnit::Hero).is_empty(),
+            "immediate neutral item must not be queued behind a cast point"
+        );
+        assert!(!ledger.waits(1));
+
+        // Non-immediate neutral item (Polliwog Charm) issued during a cast point MUST wait.
+        ledger.give_with_neutral(
+            2,
+            IssuedOrder::hero(Order::Use {
+                slot: ItemSlot::NEUTRAL,
+                target: Target::Unit(body.id),
+            }),
+            11,
+            &body,
+            Some(&charm),
+        );
+        assert!(
+            ledger.waits(2),
+            "non-immediate neutral item must wait behind an active cast point"
+        );
+    }
+
+    #[test]
+    fn reservations_and_item_in_with_neutral_resolve_neutral_slot() {
+        let mut body = dummy_body(100, true);
+        body.abilities.push(AbilityView {
+            id: AbilityId::RAZE_NEAR,
+            level: 1,
+            max_level: 4,
+            cooldown_left: 0,
+            mana_cost: 75,
+            range: 200,
+            aim: Aim::Own,
+            passive: false,
+            on: false,
+            can_level: false,
+            learnable: Some(false),
+        });
+        let cup = neutral_view("item_kobold_cup");
+        assert_eq!(
+            item_in_with_neutral(&body, ItemSlot::NEUTRAL, Some(&cup)).map(|v| v.id),
+            Some(cup.id)
+        );
+        assert!(item_in_with_neutral(&body, ItemSlot::NEUTRAL, None).is_none());
+
+        // With 100 mana and a 75-mana Shadowraze in hand, 25 mana remains:
+        // Kobold Cup costs 40 mana -> immediate reservation must say unaffordable.
+        let owed = OwedOrders::default();
+        let use_cup = Order::Use {
+            slot: ItemSlot::NEUTRAL,
+            target: Target::None,
+        };
+        assert!(
+            !order_mana_is_affordable_with_neutral(&body, &owed, Some(&cup), use_cup),
+            "40-mana Kobold Cup cannot be afforded while 75 mana is reserved for cast in hand"
+        );
+        body.mana = 120;
+        assert!(
+            order_mana_is_affordable_with_neutral(&body, &owed, Some(&cup), use_cup),
+            "120 - 75 = 45 >= 40 mana affords immediate Kobold Cup"
+        );
+        let owing = Reservations::of_with_neutral(&body, &owed, Some(&cup));
+        assert!(owing.allows_use(body.mana, ItemSlot::NEUTRAL, &cup));
+    }
 }
