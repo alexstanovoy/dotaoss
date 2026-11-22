@@ -71,7 +71,8 @@ impl EventKind {
             | EventKind::BoughtBack { .. }
             | EventKind::Scan { .. }
             | EventKind::NeutralCrafting(_)
-            | EventKind::NeutralEquipped { .. } => {}
+            | EventKind::NeutralEquipped { .. }
+            | EventKind::NeutralSlotState { .. } => {}
         }
     }
 }

@@ -97,7 +97,10 @@ pub(super) fn item_ready(unit: &UnitView, slot: ItemSlot, item: &ItemView, gives
         return Verdict::Unknown(UnknownReason::MalformedView);
     }
     let resources = item_resource_check(item, unit.mana, gives);
-    if disabled(unit) {
+    if disabled(unit)
+        || (def.behavior.has(bota_core::Behavior::ROOT_DISABLES)
+            && unit.statuses.bits & StatusFlags::ROOTED != 0)
+    {
         return resources.and(Verdict::Illegal(RejectReason::Disabled));
     }
     let mana = resources;

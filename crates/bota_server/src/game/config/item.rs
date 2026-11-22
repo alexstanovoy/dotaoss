@@ -108,10 +108,10 @@ impl World {
                 if let Some(stack) = self
                     .inventory
                     .get_mut(user)
-                    .and_then(|bag| bag.slot_mut(slot))
-                    .and_then(Option::as_mut)
+                    .and_then(|bag| bag.usable_stack_mut(slot))
                 {
                     stack.active = !stack.active;
+                    self.refresh_stats_of(user);
                     true
                 } else {
                     false

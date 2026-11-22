@@ -1,7 +1,7 @@
 //! Per-seat neutral crafting state (Madstone, offers) and equipped neutral slots folded from
 //! restated events.
 
-use bota_proto::{EventKind, ItemId, MAX_SEATS, NeutralCraftingView, SlotId};
+use bota_proto::{EventKind, ItemId, ItemView, MAX_SEATS, NeutralCraftingView, SlotId};
 
 /// A hero's equipped neutral item, as told by [`EventKind::NeutralEquipped`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -12,11 +12,21 @@ pub struct NeutralEquipped {
     pub tier: u8,
 }
 
-/// Restated neutral crafting facts retained by [`ClientSession`](crate::ClientSession).
+/// Runtime active/cooldown/cost state of a hero's neutral slot, as told by
+/// [`EventKind::NeutralSlotState`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NeutralSlotState {
+    pub ready_at: u32,
+    pub active: bool,
+    pub mana_cost: i32,
+}
+
+/// On-change neutral crafting facts retained by [`ClientSession`](crate::ClientSession).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct NeutralFacts {
     crafting: [Option<NeutralCraftingView>; MAX_SEATS],
     equipped: [Option<NeutralEquipped>; MAX_SEATS],
+    slot_state: [Option<NeutralSlotState>; MAX_SEATS],
 }
 
 impl NeutralFacts {
@@ -46,6 +56,21 @@ impl NeutralFacts {
                         });
                     }
                 }
+                EventKind::NeutralSlotState {
+                    slot,
+                    ready_at,
+                    active,
+                    mana_cost,
+                } => {
+                    let index = usize::from(slot.0);
+                    if index < MAX_SEATS {
+                        self.slot_state[index] = Some(NeutralSlotState {
+                            ready_at: *ready_at,
+                            active: *active,
+                            mana_cost: *mana_cost,
+                        });
+                    }
+                }
                 _ => {}
             }
         }
@@ -58,13 +83,47 @@ impl NeutralFacts {
     pub(crate) fn equipped(&self, slot: SlotId) -> Option<NeutralEquipped> {
         *self.equipped.get(usize::from(slot.0))?
     }
+
+    pub(crate) fn slot_state(&self, slot: SlotId) -> Option<NeutralSlotState> {
+        *self.slot_state.get(usize::from(slot.0))?
+    }
+
+    /// Synthesizes an [`ItemView`] for the neutral slot at `tick` from the folded
+    /// [`NeutralEquipped`] and [`NeutralSlotState`] facts.
+    pub(crate) fn item_view(&self, slot: SlotId, tick: u32) -> Option<ItemView> {
+        let eq = self.equipped(slot)?;
+        let def = bota_core::item_def(eq.artifact)?;
+        let state = self.slot_state(slot);
+        Some(ItemView {
+            id: eq.artifact,
+            charges: None,
+            cooldown_left: state.map_or(0, |s| s.ready_at.saturating_sub(tick)),
+            mute_left: 0,
+            mode: None,
+            mana_cost: state.map_or(def.mana_cost, |s| s.mana_cost),
+            range: def.cast_range,
+            aim: def.aim,
+            for_sale: false,
+            owner: slot,
+            selling: Some(false),
+            dispenser: None,
+            locked: Some(false),
+            disassembly: None,
+            rune: None,
+            expires_in: None,
+            level: eq.tier,
+        })
+    }
 }
 
-/// Whether an event is a restated neutral crafting fact rather than a one-shot occurrence.
+/// Whether an event is a neutral state update folded onto [`NeutralFacts`] rather than a one-shot
+/// combat occurrence.
 pub(crate) fn restated(event: &EventKind) -> bool {
     matches!(
         event,
-        EventKind::NeutralCrafting(_) | EventKind::NeutralEquipped { .. }
+        EventKind::NeutralCrafting(_)
+            | EventKind::NeutralEquipped { .. }
+            | EventKind::NeutralSlotState { .. }
     )
 }
 

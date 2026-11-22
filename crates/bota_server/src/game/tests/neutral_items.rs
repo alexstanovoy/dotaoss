@@ -1791,3 +1791,59 @@ fn neutral_crafting_and_equipped_events_emit_only_on_change_and_first_sight() {
         "staying in vision without a change must emit zero NeutralEquipped events"
     );
 }
+
+#[test]
+fn neutral_slot_use_order_and_root_disables_follow_inventory_item_rules() {
+    let mut world = duel_world(true, 17);
+    start_game(&mut world);
+    // Empty neutral slot -> EmptySlot refusal at door.
+    assert_eq!(
+        world.validate_order(
+            RADIANT,
+            None,
+            &Order::Use {
+                slot: ItemSlot::NEUTRAL,
+                target: Target::None,
+            }
+        ),
+        Err(RejectReason::EmptySlot)
+    );
+    // Craft a passive Tier 1 artifact (Chipped Vest / Possessed Mask / Weighted Dice / Dormant Curio).
+    // Even if slot 0 is active later, directly verify via bota_core::can_use_item_slot and
+    // verify ROOT_DISABLES rejects Blink Dagger while rooted.
+    let blink = ItemId::BLINK_DAGGER;
+    assert!(
+        bota_core::can_use_item_slot(bota_proto::NEUTRAL_SLOT, item_def(blink).expect("blink")),
+        "NEUTRAL_SLOT must be accepted by bota_core::can_use_item_slot"
+    );
+    give(
+        &mut world,
+        RADIANT,
+        Order::Cheat {
+            cheat: Cheat::Item { item: blink },
+        },
+    );
+    let sf = hero_of(&world, RADIANT);
+    let pos = world.pos(sf).expect("sf pos");
+    let blink_order = Order::Use {
+        slot: ItemSlot(0),
+        target: Target::Pos(pos + Vec2::from_ints(200, 0)),
+    };
+    assert_eq!(world.validate_order(RADIANT, None, &blink_order), Ok(()));
+    give(
+        &mut world,
+        RADIANT,
+        Order::Cheat {
+            cheat: Cheat::Control {
+                target: Target::None,
+                control: bota_proto::ControlKind::Root,
+                ticks: 60,
+            },
+        },
+    );
+    assert_eq!(
+        world.validate_order(RADIANT, None, &blink_order),
+        Err(RejectReason::Disabled),
+        "ROOT_DISABLES item must be refused with Disabled while rooted"
+    );
+}

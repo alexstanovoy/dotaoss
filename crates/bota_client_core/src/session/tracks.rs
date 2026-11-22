@@ -451,7 +451,8 @@ impl Tracks {
             | EventKind::GateWarped { .. }
             | EventKind::RetiredItemState { .. }
             | EventKind::NeutralCrafting(_)
-            | EventKind::NeutralEquipped { .. } => {}
+            | EventKind::NeutralEquipped { .. }
+            | EventKind::NeutralSlotState { .. } => {}
         }
     }
 

@@ -45,12 +45,22 @@ pub struct NeutralEquippedKey {
     pub tier: u8,
 }
 
+/// Compact copy of the last runtime neutral-slot state told to one side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NeutralSlotStateKey {
+    pub ready_at: u32,
+    pub active: bool,
+    pub mana_cost: i32,
+}
+
 /// Per-seat event-emission cache for on-change neutral wire updates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NeutralEmitCache {
     pub crafting: Option<NeutralCraftingEmitted>,
     /// Last equipped neutral slot told to `[Radiant, Dire]`.
     pub equipped: [Option<NeutralEquippedKey>; 2],
+    /// Last runtime neutral-slot state told to `[Radiant, Dire]`.
+    pub slot_state: [Option<NeutralSlotStateKey>; 2],
 }
 
 /// One seat's Madstone balance, tier progression, and current offer.

@@ -659,7 +659,7 @@ impl World {
                 .get(blow.target)
                 .map_or(rules::NOMINAL_BP, |stats| stats.cooldown_rate_bp);
             if let Some(bag) = self.inventory.get_mut(blow.target) {
-                for stack in bag.slots.iter_mut().flatten() {
+                for stack in bag.every_stack_mut() {
                     let Some(def) = item_def(stack.id) else {
                         continue;
                     };

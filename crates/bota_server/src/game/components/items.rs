@@ -502,6 +502,21 @@ impl Inventory {
         None
     }
 
+    /// Resolves any usable slot (active inventory, backpack, town portal, or neutral slot) to its
+    /// live stack.
+    pub fn usable_stack(&self, at: usize) -> Option<&ItemStack> {
+        self.carried_stack(at)
+            .or_else(|| self.slot(at).and_then(Option::as_ref))
+    }
+
+    /// Mutable counterpart to [`Self::usable_stack`].
+    pub fn usable_stack_mut(&mut self, at: usize) -> Option<&mut ItemStack> {
+        if at == bota_proto::NEUTRAL_SLOT {
+            return self.neutral.as_mut().map(|slot| &mut slot.artifact);
+        }
+        self.slot_mut(at).and_then(Option::as_mut)
+    }
+
     /// One slot by its number, the town portal slot included.
     pub fn slot(&self, at: usize) -> Option<&Option<ItemStack>> {
         if at == rules::TOWN_PORTAL_SLOT {

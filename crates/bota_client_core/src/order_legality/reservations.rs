@@ -69,7 +69,7 @@ pub struct Reservations {
     owed_mana: i64,
     /// The item slots the uses and puts waiting name. (The use in hand goes off with what its
     /// slot holds then, and no answer comes of it.)
-    slots: u16,
+    slots: u32,
     /// The slot of the item use in hand, when that use leaves it empty.
     emptied: Option<ItemSlot>,
 }
@@ -92,7 +92,7 @@ impl Reservations {
                 .filter(|&slot| item_in(unit, slot).is_some_and(use_empties));
         }
         let mut waiting_mana = 0_i64;
-        let mut slots = 0_u16;
+        let mut slots = 0_u32;
         for (index, order) in owed.waiting().enumerate().take(MAX_QUEUED_ORDERS) {
             if let Some(spent) = spent_by(unit, order.order) {
                 waiting_mana += mana_of(unit, spent);
@@ -101,7 +101,7 @@ impl Reservations {
                 }
             }
             if let Order::Use { slot, .. } | Order::Put { slot, .. } = order.order {
-                slots |= 1_u16.checked_shl(u32::from(slot.0)).unwrap_or(0);
+                slots |= 1_u32.checked_shl(u32::from(slot.0)).unwrap_or(0);
             }
         }
         let owed_mana = ahead_mana + waiting_mana;
@@ -192,7 +192,7 @@ impl Reservations {
     pub fn names(&self, slot: usize) -> bool {
         u32::try_from(slot)
             .ok()
-            .and_then(|shift| 1_u16.checked_shl(shift))
+            .and_then(|shift| 1_u32.checked_shl(shift))
             .is_some_and(|mask| self.slots & mask != 0)
     }
 }

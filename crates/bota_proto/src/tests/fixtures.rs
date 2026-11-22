@@ -825,6 +825,12 @@ pub fn all_events() -> Vec<EventKind> {
             enchantment_level: 1,
             tier: 1,
         },
+        EventKind::NeutralSlotState {
+            slot: SlotId(0),
+            ready_at: 1200,
+            active: true,
+            mana_cost: 40,
+        },
     ]
 }
 

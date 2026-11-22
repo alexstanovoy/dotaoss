@@ -947,9 +947,8 @@ impl World {
         let stack = self
             .inventory
             .get(unit)
-            .and_then(|bag| bag.slot(at))
+            .and_then(|bag| bag.usable_stack(at))
             .copied()
-            .flatten()
             .ok_or(RejectReason::EmptySlot)?;
         let def = item_def(stack.id).ok_or(RejectReason::EmptySlot)?;
         if !bota_core::can_use_item_slot(at, def) {
@@ -988,7 +987,10 @@ impl World {
             return Err(RejectReason::NotEnoughMana);
         }
         // A channel is no bar: the order breaks it off, as in Dota.
-        if self.held(unit) || self.feared(unit) {
+        if self.held(unit)
+            || self.feared(unit)
+            || (def.behavior.has(bota_core::Behavior::ROOT_DISABLES) && self.rooted(unit))
+        {
             return Err(RejectReason::Disabled);
         }
         if def.mana_deficit && !self.can_replenish_mana(unit, *target) {

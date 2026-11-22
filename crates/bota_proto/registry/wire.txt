@@ -952,3 +952,8 @@ field Cheat::ToggleUpgrade 0 scepter: bool
 variant Cheat 39 RefreshHero {}
 field Cheat::RefreshHero 0 spells: bool
 field Cheat::RefreshHero 1 health: bool
+variant EventKind 34 NeutralSlotState {}
+field EventKind::NeutralSlotState 0 slot: SlotId
+field EventKind::NeutralSlotState 1 ready_at: u32
+field EventKind::NeutralSlotState 2 active: bool
+field EventKind::NeutralSlotState 3 mana_cost: i32

@@ -807,7 +807,7 @@ impl World {
     }
 
     pub fn item_def_in(&self, entity: Entity, slot: usize) -> Option<&'static ItemDef> {
-        let stack = self.inventory.get(entity)?.slot(slot).copied()??;
+        let stack = self.inventory.get(entity)?.usable_stack(slot)?;
         item_def(stack.id)
     }
 
@@ -825,7 +825,7 @@ impl World {
         let Some(bag) = self.inventory.get(entity) else {
             return false;
         };
-        let Some(Some(stack)) = bag.slot(slot).copied() else {
+        let Some(stack) = bag.usable_stack(slot).copied() else {
             return false;
         };
         let Some(def) = item_def(stack.id) else {
@@ -833,6 +833,7 @@ impl World {
         };
         if !bota_core::can_use_item_slot(slot, def)
             || self.muted(entity)
+            || (def.behavior.has(bota_core::Behavior::ROOT_DISABLES) && self.rooted(entity))
             || self.usable(entity, &stack, def).is_err()
         {
             return false;
@@ -892,8 +893,7 @@ impl World {
             }
         }
         if let Some(bag) = self.inventory.get_mut(entity)
-            && let Some(held) = bag.slot_mut(slot)
-            && let Some(stack) = held
+            && let Some(stack) = bag.usable_stack_mut(slot)
         {
             stack.cooldown = if def.shared_wait { 0 } else { cooldown };
             stack.touched = true;
@@ -910,11 +910,12 @@ impl World {
                 Spends::All => 0,
             };
             // What gains charges again is kept when the last one goes;
-            // what does not is gone with it.
+            // what does not is gone with it (never empties the neutral slot).
             if stack.charges == 0
                 && def.cast_charges == 0
                 && !def.kept_empty
                 && spends != Spends::Nothing
+                && let Some(held) = bag.slot_mut(slot)
             {
                 *held = None;
             }

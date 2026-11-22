@@ -904,6 +904,52 @@ impl ClientSession {
         self.neutral.equipped(self.slot()?)
     }
 
+    /// Synthesizes an [`ItemView`] for a seat's equipped neutral artifact at the latest snapshot
+    /// tick, combining [`EventKind::NeutralEquipped`] and [`EventKind::NeutralSlotState`].
+    pub fn neutral_item_view(&self, slot: SlotId) -> Option<bota_proto::ItemView> {
+        let tick = self.current.as_ref()?.tick;
+        self.neutral.item_view(slot, tick)
+    }
+
+    /// This seat's equipped neutral artifact as an [`ItemView`], if any.
+    pub fn my_neutral_item_view(&self) -> Option<bota_proto::ItemView> {
+        self.neutral_item_view(self.slot()?)
+    }
+
+    /// Whether a seat's equipped neutral artifact toggle is currently active (`true`), if known.
+    pub fn neutral_active(&self, slot: SlotId) -> Option<bool> {
+        self.neutral.slot_state(slot).map(|state| state.active)
+    }
+
+    /// Whether this seat may issue [`Order::Use`] for [`ItemSlot::NEUTRAL`] right now, using the
+    /// shared [`crate::order_legality::OrderContext`] and [`bota_core`] item-use rules.
+    pub fn can_use_neutral(&self, target: bota_proto::Target) -> crate::order_legality::Verdict {
+        let Some(slot) = self.slot() else {
+            return crate::order_legality::Verdict::Unknown(
+                crate::order_legality::UnknownReason::HiddenState,
+            );
+        };
+        let Some(view) = self.current.as_ref() else {
+            return crate::order_legality::Verdict::Unknown(
+                crate::order_legality::UnknownReason::HiddenState,
+            );
+        };
+        let Some(player) = view.players.iter().find(|p| p.slot == slot) else {
+            return crate::order_legality::Verdict::Unknown(
+                crate::order_legality::UnknownReason::HiddenState,
+            );
+        };
+        let neutral = self.neutral.item_view(slot, view.tick);
+        crate::order_legality::OrderContext {
+            view,
+            player,
+            map: map_of(self.statics.metadata().map),
+            catalogue: self.statics.catalogue(),
+            cheats: self.statics.metadata().cheats,
+        }
+        .check_use_neutral(None, neutral.as_ref(), target, false)
+    }
+
     /// Whether this seat may craft `(artifact, enchantment)` right now, using the shared
     /// [`bota_core::craft_neutral_refusal`] rule.
     pub fn can_craft_neutral(

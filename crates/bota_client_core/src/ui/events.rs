@@ -271,7 +271,8 @@ impl App {
             | EventKind::RetiredItemState { .. }
             | EventKind::Scan { .. }
             | EventKind::NeutralCrafting(_)
-            | EventKind::NeutralEquipped { .. } => {}
+            | EventKind::NeutralEquipped { .. }
+            | EventKind::NeutralSlotState { .. } => {}
         }
     }
 

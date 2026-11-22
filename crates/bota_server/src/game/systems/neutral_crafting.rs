@@ -9,7 +9,7 @@ use bota_proto::{EventKind, NeutralCraftingView, RejectReason, SlotId, Team};
 
 use crate::game::{
     Entity, Event, EventVisibility, ItemStack, NeutralCraftingEmitted, NeutralCraftingSeat,
-    NeutralCraftingWorld, NeutralEquippedKey, NeutralSlot, World,
+    NeutralCraftingWorld, NeutralEquippedKey, NeutralSlot, NeutralSlotStateKey, World,
 };
 
 impl World {
@@ -262,6 +262,7 @@ impl World {
         for index in 0..self.seats.len() {
             self.emit_seat_neutral_crafting(index, seconds, events);
             self.emit_seat_neutral_equipped(index, events);
+            self.emit_seat_neutral_slot_state(index, events);
         }
     }
 
@@ -339,12 +340,14 @@ impl World {
         if !(tell_radiant || tell_dire) {
             return;
         }
-        let cache = &mut self.neutral_crafting.seats[index].emitted.equipped;
+        let cache = &mut self.neutral_crafting.seats[index].emitted;
         if tell_radiant {
-            cache[0] = Some(key);
+            cache.equipped[0] = Some(key);
+            cache.slot_state[0] = None;
         }
         if tell_dire {
-            cache[1] = Some(key);
+            cache.equipped[1] = Some(key);
+            cache.slot_state[1] = None;
         }
         let emit_vis = EventVisibility::of(tell_radiant, tell_dire);
         events.push(Event::Fact {
@@ -354,6 +357,72 @@ impl World {
                 enchantment: key.enchantment,
                 enchantment_level: key.enchantment_level,
                 tier: key.tier,
+            },
+            visible_to: emit_vis,
+            gold_hidden_from: None,
+            source_told_to: emit_vis,
+        });
+    }
+
+    fn emit_seat_neutral_slot_state(&mut self, index: usize, events: &mut Vec<Event>) {
+        let seat_slot = self.seats[index].slot;
+        let seat_team = self.seats[index].team;
+        let Some(hero) = self.seats[index].unit else {
+            return;
+        };
+        let Some(equipped) = self.inventory.get(hero).and_then(|bag| bag.neutral) else {
+            return;
+        };
+        let stack = equipped.artifact;
+        let ready_at = if stack.cooldown > 0 {
+            self.tick.saturating_add(stack.cooldown)
+        } else {
+            0
+        };
+        let mana_cost = self.item_mana_cost(hero, stack.id);
+        let now_key = NeutralSlotStateKey {
+            ready_at,
+            active: stack.active,
+            mana_cost,
+        };
+        let own_side = EventVisibility::OneTeam(seat_team);
+        let vis = if self.alive(hero) {
+            self.who_may_know(hero, None)
+        } else {
+            own_side
+        };
+        let tick = self.tick;
+        let unchanged = |prev: Option<NeutralSlotStateKey>| {
+            prev.is_some_and(|p| {
+                p.active == now_key.active
+                    && p.mana_cost == now_key.mana_cost
+                    && if now_key.ready_at > 0 {
+                        p.ready_at == now_key.ready_at
+                    } else {
+                        p.ready_at <= tick
+                    }
+            })
+        };
+        let prev = self.neutral_crafting.seats[index].emitted.slot_state;
+        let tell_radiant = vis.tells(Team::Radiant) && !unchanged(prev[0]);
+        let tell_dire = vis.tells(Team::Dire) && !unchanged(prev[1]);
+        if !(tell_radiant || tell_dire) {
+            return;
+        }
+        let cache = &mut self.neutral_crafting.seats[index].emitted.slot_state;
+        if tell_radiant {
+            cache[0] = Some(now_key);
+        }
+        if tell_dire {
+            cache[1] = Some(now_key);
+        }
+        let emit_vis = EventVisibility::of(tell_radiant, tell_dire);
+        events.push(Event::Fact {
+            kind: EventKind::NeutralSlotState {
+                slot: seat_slot,
+                ready_at: now_key.ready_at,
+                active: now_key.active,
+                mana_cost: now_key.mana_cost,
             },
             visible_to: emit_vis,
             gold_hidden_from: None,

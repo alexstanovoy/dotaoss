@@ -679,7 +679,9 @@ impl World {
         // own least of all; any other cast or use of an item does.
         let lets_out = match what {
             PendingCast::Item { slot, .. } => self
-                .held_in_bag(entity, usize::from(slot.0))
+                .inventory
+                .get(entity)
+                .and_then(|bag| bag.usable_stack(usize::from(slot.0)))
                 .is_some_and(|stack| {
                     stack.rune.is_some()
                         || item_def(stack.id)

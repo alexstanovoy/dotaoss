@@ -150,6 +150,7 @@ impl World {
             .iter()
             .take(rules::INVENTORY_SLOTS)
             .flatten()
+            .chain(bag.neutral.iter().map(|slot| &slot.artifact))
             .filter(|stack| stack.mute == 0)
         {
             let Some(def) = bota_core::item_def(stack.id) else {

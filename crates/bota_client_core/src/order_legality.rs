@@ -417,10 +417,77 @@ impl OrderContext<'_> {
         ready
     }
 
+    /// Checks admission of [`Order::Use`] for [`ItemSlot::NEUTRAL`] given the folded neutral
+    /// slot view (or `None` if no artifact is equipped).
+    pub fn check_use_neutral(
+        &self,
+        unit: Option<EntityId>,
+        neutral: Option<&ItemView>,
+        target: Target,
+        queue: bool,
+    ) -> Verdict {
+        if !self.bounded() {
+            return Verdict::Unknown(UnknownReason::MalformedView);
+        }
+        if self
+            .view
+            .viewer
+            .is_some_and(|side| side != self.player.team)
+        {
+            return Verdict::Unknown(UnknownReason::HiddenState);
+        }
+        let id = unit.or(self.player.unit);
+        let body = id.and_then(|id| self.unit(id));
+        if self.player.respawn_left > 0 && unit.is_none_or(|named| self.player.unit == Some(named))
+        {
+            return Verdict::Illegal(RejectReason::HeroDead);
+        }
+        let Some(body) = body else {
+            return Verdict::Unknown(UnknownReason::HiddenState);
+        };
+        if body.owner != Some(self.player.slot) {
+            if self.cheats && body.owner.is_some() {
+                return Verdict::Unknown(UnknownReason::HiddenState);
+            }
+            return Verdict::Illegal(RejectReason::NotYourUnit);
+        }
+        if body.hp <= 0 {
+            return Verdict::Illegal(RejectReason::HeroDead);
+        }
+        if queue && body.queue.len() >= bota_core::rules::MAX_QUEUED_ORDERS {
+            return Verdict::Illegal(RejectReason::QueueFull);
+        }
+        let verdict = match neutral {
+            Some(item) => self.use_item_view(body, ItemSlot::NEUTRAL, item, target),
+            None => Verdict::Illegal(RejectReason::EmptySlot),
+        };
+        let waits = neutral
+            .and_then(|item| item_def(item.id))
+            .is_some_and(|def| !def.immediate);
+        if body.cast.is_some() && (queue || waits) {
+            Verdict::Unknown(UnknownReason::QueueState).and(verdict)
+        } else {
+            verdict
+        }
+    }
+
     fn use_item(&self, body: &UnitView, slot: ItemSlot, target: Target) -> Verdict {
+        if slot == ItemSlot::NEUTRAL {
+            return Verdict::Unknown(UnknownReason::HiddenState);
+        }
         let Some(item) = item_in(body, slot) else {
             return Verdict::Illegal(RejectReason::EmptySlot);
         };
+        self.use_item_view(body, slot, item, target)
+    }
+
+    fn use_item_view(
+        &self,
+        body: &UnitView,
+        slot: ItemSlot,
+        item: &ItemView,
+        target: Target,
+    ) -> Verdict {
         let Some(def) = item_def(item.id) else {
             return Verdict::Illegal(RejectReason::EmptySlot);
         };

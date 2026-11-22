@@ -468,4 +468,12 @@ fn neutral_crafting_keeps_wire_tags_and_enforces_offer_bounds() {
     };
     assert_eq!(postcard::to_allocvec(&equipped).expect("encode")[0], 33);
     assert_eq!(roundtrip(&equipped), equipped);
+    let slot_state = EventKind::NeutralSlotState {
+        slot: SlotId(1),
+        ready_at: 900,
+        active: false,
+        mana_cost: 40,
+    };
+    assert_eq!(postcard::to_allocvec(&slot_state).expect("encode")[0], 34);
+    assert_eq!(roundtrip(&slot_state), slot_state);
 }

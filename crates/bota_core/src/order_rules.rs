@@ -91,6 +91,7 @@ const _: () = assert!(BAG_SLOTS + crate::rules::STASH_SLOTS == crate::rules::TOW
 pub const fn can_use_item_slot(slot: usize, def: &crate::ItemDef) -> bool {
     in_inventory(slot)
         || in_town_portal(slot)
+        || in_neutral(slot)
         || (in_backpack(slot) && def.limits.used_from_backpack)
 }
 
@@ -106,6 +107,9 @@ pub const fn in_stash(slot: usize) -> bool {
 }
 pub const fn in_town_portal(slot: usize) -> bool {
     slot == crate::rules::TOWN_PORTAL_SLOT
+}
+pub const fn in_neutral(slot: usize) -> bool {
+    slot == bota_proto::NEUTRAL_SLOT
 }
 
 /// Inventory copies cannot transact their carried stacks; their owner's stash is physical.
