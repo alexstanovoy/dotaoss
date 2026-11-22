@@ -141,25 +141,55 @@ fn read_up_to(reader: &mut impl Read, buf: &mut [u8]) -> io::Result<usize> {
 
 impl Read for Counted {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if buf.is_empty() {
+        read_capped(&mut self.file, &mut self.taken, buf)
+    }
+}
+
+/// A replay reader capped at [`MAX_REPLAY_FILE_BYTES`], used for plain-frame replays that do not
+/// pass through [`UnpackedReplay`].
+#[cfg(feature = "ui")]
+pub(crate) struct Capped<R> {
+    file: R,
+    taken: u64,
+}
+
+#[cfg(feature = "ui")]
+impl<R> Capped<R> {
+    pub(crate) fn new(file: R) -> Self {
+        Self { file, taken: 0 }
+    }
+
+    pub(crate) fn into_inner(self) -> R {
+        self.file
+    }
+}
+
+#[cfg(feature = "ui")]
+impl<R: Read> Read for Capped<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        read_capped(&mut self.file, &mut self.taken, buf)
+    }
+}
+
+fn read_capped(file: &mut impl Read, taken: &mut u64, buf: &mut [u8]) -> io::Result<usize> {
+    if buf.is_empty() {
+        return Ok(0);
+    }
+    if *taken >= MAX_REPLAY_FILE_BYTES {
+        let mut extra = [0u8; 1];
+        let read = file.read(&mut extra)?;
+        if read == 0 {
             return Ok(0);
         }
-        if self.taken >= MAX_REPLAY_FILE_BYTES {
-            let mut extra = [0u8; 1];
-            let read = self.file.read(&mut extra)?;
-            if read == 0 {
-                return Ok(0);
-            }
-            self.taken += read as u64;
-            return Err(invalid(format!(
-                "the replay file is past {MAX_REPLAY_FILE_BYTES} bytes"
-            )));
-        }
-        let allowed = (MAX_REPLAY_FILE_BYTES - self.taken).min(buf.len() as u64) as usize;
-        let read = self.file.read(&mut buf[..allowed])?;
-        self.taken += read as u64;
-        Ok(read)
+        *taken += read as u64;
+        return Err(invalid(format!(
+            "the replay file is past {MAX_REPLAY_FILE_BYTES} bytes"
+        )));
     }
+    let allowed = (MAX_REPLAY_FILE_BYTES - *taken).min(buf.len() as u64) as usize;
+    let read = file.read(&mut buf[..allowed])?;
+    *taken += read as u64;
+    Ok(read)
 }
 
 impl UnpackedReplay {

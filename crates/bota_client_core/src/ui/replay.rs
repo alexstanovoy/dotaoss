@@ -10,7 +10,7 @@ use bota_proto::{
     fingerprint_to_hex,
 };
 
-use crate::replay_file::{UnpackedReplay, ZSTD_MAGIC};
+use crate::replay_file::{Capped, UnpackedReplay, ZSTD_MAGIC};
 
 /// Maximum decoded records released or inspected in one poll.
 pub const MAX_RECORDS_PER_POLL: usize = 64;
@@ -35,8 +35,24 @@ enum RecordPoll {
     Eof,
 }
 
+enum SourceReader {
+    /// Plain-frame replay, capped at `MAX_REPLAY_FILE_BYTES`.
+    Plain(BufReader<Capped<Box<dyn Read>>>),
+    /// Zstandard-packed replay, bounded by [`UnpackedReplay`].
+    Unpacked(BufReader<UnpackedReplay>),
+}
+
+impl Read for SourceReader {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Plain(reader) => reader.read(buf),
+            Self::Unpacked(reader) => reader.read(buf),
+        }
+    }
+}
+
 struct ReplayStream {
-    reader: BufReader<Box<dyn Read>>,
+    reader: SourceReader,
     prefix: [u8; LEN_PREFIX],
     prefix_read: usize,
     payload: Vec<u8>,
@@ -94,7 +110,10 @@ impl ReplayPlayer {
     pub fn from_reader(reader: impl Read + 'static) -> Self {
         Self {
             stream: ReplayStream {
-                reader: BufReader::with_capacity(REPLAY_BUFFER_CAPACITY, Box::new(reader)),
+                reader: SourceReader::Plain(BufReader::with_capacity(
+                    REPLAY_BUFFER_CAPACITY,
+                    Capped::new(Box::new(reader)),
+                )),
                 prefix: [0; LEN_PREFIX],
                 prefix_read: 0,
                 payload: Vec::new(),
@@ -386,11 +405,18 @@ impl ReplayStream {
     /// ahead of it put back in front, as the stream it is.
     fn unpack(&mut self) {
         let empty: Box<dyn Read> = Box::new(io::empty());
-        let packed = std::mem::replace(&mut self.reader, BufReader::new(empty));
+        let SourceReader::Plain(packed) = std::mem::replace(
+            &mut self.reader,
+            SourceReader::Plain(BufReader::new(Capped::new(empty))),
+        ) else {
+            unreachable!("unpack is called only once on a plain reader");
+        };
         let ahead = [&ZSTD_MAGIC[..], packed.buffer()].concat();
-        let file = Cursor::new(ahead).chain(packed.into_inner());
-        self.reader =
-            BufReader::with_capacity(REPLAY_BUFFER_CAPACITY, Box::new(UnpackedReplay::new(file)));
+        let file = Cursor::new(ahead).chain(packed.into_inner().into_inner());
+        self.reader = SourceReader::Unpacked(BufReader::with_capacity(
+            REPLAY_BUFFER_CAPACITY,
+            UnpackedReplay::new(file),
+        ));
         self.unpacked = true;
         self.prefix_read = 0;
         self.offset = 0;

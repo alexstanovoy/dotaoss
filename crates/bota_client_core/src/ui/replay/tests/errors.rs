@@ -248,3 +248,144 @@ fn a_replay_of_an_admitted_earlier_wire_plays() {
         assert!(matches!(&messages[..], [ServerMsg::Snapshot { view }] if view.tick == 0));
     }
 }
+
+/// Encodes one valid `ReplayRecord` frame of exact byte length `total_len` (for lengths >= 32).
+fn frame_of_exact_len(total_len: usize) -> Vec<u8> {
+    let probe = bota_proto::encode_frame_to_vec(&ReplayRecord::Msg(ServerMsg::Compressed(vec![
+        0u8;
+        total_len
+            - 16
+    ])))
+    .expect("probe frame encodes");
+    let overhead = probe.len() - (total_len - 16);
+    let mut payload_len = total_len - overhead;
+    let mut frame = bota_proto::encode_frame_to_vec(&ReplayRecord::Msg(ServerMsg::Compressed(
+        vec![0u8; payload_len],
+    )))
+    .expect("exact frame encodes");
+    if frame.len() != total_len {
+        payload_len = (payload_len as isize + (total_len as isize - frame.len() as isize)) as usize;
+        frame = bota_proto::encode_frame_to_vec(&ReplayRecord::Msg(ServerMsg::Compressed(
+            vec![0u8; payload_len],
+        )))
+        .expect("adjusted frame encodes");
+    }
+    assert_eq!(frame.len(), total_len);
+    frame
+}
+
+/// Streams a valid plain-frame replay of exact byte length `head + repeats * body + tail` without
+/// allocating the whole file in memory, counting every byte pulled from it.
+struct PlainReplayStream {
+    head: Vec<u8>,
+    body: Vec<u8>,
+    tail: Vec<u8>,
+    repeats: u64,
+    phase: u8,
+    pos: usize,
+    pulled: Rc<Cell<u64>>,
+}
+
+impl Read for PlainReplayStream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let mut written = 0;
+        while written < buf.len() {
+            let slice = match self.phase {
+                0 => &self.head[..],
+                1 if self.repeats > 0 => &self.body[..],
+                2 => &self.tail[..],
+                _ => break,
+            };
+            let n = (buf.len() - written).min(slice.len() - self.pos);
+            buf[written..written + n].copy_from_slice(&slice[self.pos..self.pos + n]);
+            written += n;
+            self.pos += n;
+            if self.pos == slice.len() {
+                self.pos = 0;
+                match self.phase {
+                    0 => self.phase = if self.repeats > 0 { 1 } else { 2 },
+                    1 => {
+                        self.repeats -= 1;
+                        if self.repeats == 0 {
+                            self.phase = 2;
+                        }
+                    }
+                    _ => self.phase = 3,
+                }
+            }
+        }
+        self.pulled.set(self.pulled.get() + written as u64);
+        Ok(written)
+    }
+}
+
+fn plain_replay_of_len(total: u64) -> (PlainReplayStream, Rc<Cell<u64>>) {
+    let head = frames(&[ReplayRecord::Header(ReplayHeader::new(WIRE_FINGERPRINT))]);
+    let body = frame_of_exact_len(1 << 20);
+    let rem = total - head.len() as u64;
+    let body_len = body.len() as u64;
+    let mut repeats = rem / body_len;
+    let mut tail_len = (rem % body_len) as usize;
+    if tail_len > 0 && tail_len < 32 {
+        repeats -= 1;
+        tail_len += body.len();
+    }
+    let tail = if tail_len == 0 {
+        Vec::new()
+    } else {
+        frame_of_exact_len(tail_len)
+    };
+    assert_eq!(
+        head.len() as u64 + repeats * body_len + tail.len() as u64,
+        total
+    );
+    let pulled = Rc::new(Cell::new(0));
+    let stream = PlainReplayStream {
+        head,
+        body,
+        tail,
+        repeats,
+        phase: 0,
+        pos: 0,
+        pulled: Rc::clone(&pulled),
+    };
+    (stream, pulled)
+}
+
+#[test]
+fn uncompressed_replays_are_capped_at_the_file_size_ceiling() {
+    let ceiling = crate::MAX_REPLAY_FILE_BYTES;
+    // Exact ceiling passes cleanly.
+    let (stream, pulled) = plain_replay_of_len(ceiling);
+    let mut player = ReplayPlayer::from_reader(stream);
+    while !player.finished() && player.error().is_none() {
+        let _ = player.poll(0.0);
+    }
+    assert!(player.error().is_none(), "exact ceiling: {:?}", player.error());
+    assert!(player.finished());
+    assert_eq!(pulled.get(), ceiling);
+
+    // Exact N + 1 and large overshoot past the ceiling are both refused without reading past N + 1.
+    for over in [ceiling + 1, ceiling + (1 << 20)] {
+        let (stream, pulled) = plain_replay_of_len(over);
+        let mut player = ReplayPlayer::from_reader(stream);
+        while !player.finished() && player.error().is_none() {
+            let _ = player.poll(0.0);
+        }
+        let error = player
+            .error()
+            .expect("uncompressed replay past MAX_REPLAY_FILE_BYTES must be refused");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(
+            error
+                .to_string()
+                .contains(&format!("the replay file is past {ceiling} bytes")),
+            "{error}"
+        );
+        assert!(
+            pulled.get() <= ceiling + 1,
+            "plain replay reader pulled {} bytes past {ceiling}",
+            pulled.get()
+        );
+    }
+}
