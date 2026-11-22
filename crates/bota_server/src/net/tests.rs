@@ -1,6 +1,7 @@
 //! The server speaks the protocol end to end over a real socket.
 
 mod inbound;
+mod inbound_roles;
 mod versions;
 
 #[cfg(feature = "websocket")]

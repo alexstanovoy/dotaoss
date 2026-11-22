@@ -100,12 +100,12 @@ fn inbound_queue_bounds_one_peer_without_losing_its_terminal_event() {
 }
 
 #[test]
-fn inbound_queue_bounds_all_peers_and_releases_consumed_reservations() {
+fn inbound_queue_bounds_all_peers_and_a_full_queue_makes_a_peer_wait_instead_of_leave() {
     let (send, receive) = mpsc::channel();
     let live = LiveConnections::default();
     let inbound = crate::net::InboundBudget::default();
     let mut connections = Vec::new();
-    for id in 0..17 {
+    for id in 0..16 {
         let (connection, mut peer, done) = connection(id, &send, &live, &inbound);
         send_while_consumer_is_held(&mut peer, &done, 65);
         connections.push((connection, peer));
@@ -124,21 +124,54 @@ fn inbound_queue_bounds_all_peers_and_releases_consumed_reservations() {
             .iter()
             .filter(|e| matches!(e, NetEvent::Breached(..)))
             .count(),
-        17,
-        "data exhaustion cannot suppress terminal events"
+        16,
+        "each peer is breached for its own 65th message, and data exhaustion cannot suppress that"
     );
+    let (waiting, mut peer, _done) = connection(100, &send, &live, &inbound);
+    let frame = encode_frame_to_vec(&ClientMsg::SetReady(true)).expect("encoded");
+    peer.write_all(&frame)
+        .expect("a message sent into a full queue");
+    // Consuming the events gives the waiting reader its room; whichever comes first of the two
+    // is what the reader did with the message: queued it, or breached the peer.
     drop(events);
-    let (fresh, mut peer, done) = connection(100, &send, &live, &inbound);
-    send_while_consumer_is_held(&mut peer, &done, 1);
-    assert_eq!(
+    let first = receive
+        .recv_timeout(HANG_GUARD)
+        .expect("the waiting message is queued once there is room");
+    assert!(
+        matches!(first, NetEvent::Msg(bota_proto::PlayerId(100), _)),
+        "a peer is not breached for what the others queued"
+    );
+    waiting.abort();
+    for (connection, _) in connections {
+        connection.abort();
+    }
+}
+
+#[test]
+fn a_reader_waiting_for_room_ends_when_its_connection_is_dropped() {
+    let (send, receive) = mpsc::channel();
+    let live = LiveConnections::default();
+    let inbound = crate::net::InboundBudget::default();
+    let mut connections = Vec::new();
+    for id in 0..16 {
+        let (connection, mut peer, done) = connection(id, &send, &live, &inbound);
+        send_while_consumer_is_held(&mut peer, &done, 64);
+        connections.push((connection, peer));
+    }
+    let (waiting, mut peer, done) = connection(100, &send, &live, &inbound);
+    let frame = encode_frame_to_vec(&ClientMsg::SetReady(true)).expect("encoded");
+    peer.write_all(&frame)
+        .expect("a message sent into a full queue");
+    // The queue stays full: nothing consumes it, so only the drop can end the waiting reader.
+    waiting.abort();
+    done.recv_timeout(HANG_GUARD)
+        .expect("the reader stopped waiting for room");
+    assert!(
         receive
             .try_iter()
-            .filter(|e| matches!(e, NetEvent::Msg(..)))
-            .count(),
-        1,
-        "consuming events gives the next peer its room back"
+            .all(|event| !matches!(event, NetEvent::Msg(bota_proto::PlayerId(100), _))),
+        "a dropped connection's message is not queued"
     );
-    fresh.abort();
     for (connection, _) in connections {
         connection.abort();
     }

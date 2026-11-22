@@ -15,7 +15,8 @@ mod ws;
 pub use allowance::*;
 pub use conn::*;
 pub use inbound::{
-    InboundBudget, MAX_QUEUED_CLIENT_MESSAGES, MAX_QUEUED_MESSAGES_PER_PEER, QueuedClientMessage,
+    InboundBudget, MAX_QUEUED_CLIENT_MESSAGES, MAX_QUEUED_MESSAGES_PER_PEER,
+    MAX_QUEUED_SEATED_MESSAGES, QueuedClientMessage,
 };
 pub use listeners::*;
 pub use outbox::*;

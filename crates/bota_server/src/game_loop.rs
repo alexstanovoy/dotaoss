@@ -1080,6 +1080,9 @@ impl Server {
         };
         let late_warning = self.outside.warned_remaining();
         if let Some(conn) = self.conn(id) {
+            if slot.is_some() {
+                conn.seat();
+            }
             conn.send(&ServerMsg::Welcome {
                 player_id: told,
                 slot,

@@ -12,6 +12,7 @@ use bota_proto::{
     ClientMsg, EventKind, LEN_PREFIX, PlayerId, ServerMsg, decode_payload, encode_frame_to_vec,
 };
 
+use crate::net::inbound::Refused;
 use crate::net::{
     Allowance, Breach, FrameSource, FrameStream, Linger, Outbox, Parting, ReadEnd, Split,
 };
@@ -42,6 +43,8 @@ pub struct Connection {
     /// thread.
     socket: TcpStream,
     outbox: Arc<Outbox>,
+    /// The peer's share of the inbound queue.
+    budget: Arc<super::inbound::PeerBudget>,
     /// Ticks queued for the peer; each adds to its allowance.
     ticks_sent: Arc<AtomicU32>,
 }
@@ -99,8 +102,14 @@ struct ReaderEvents {
 }
 
 impl ReaderEvents {
+    /// Whether the simulation is still listening. A peer is breached only for holding more
+    /// than its own bound; a full shared queue makes it wait, not leave.
     fn data(&self, id: PlayerId, message: ClientMsg) -> Result<bool, Breach> {
-        let queued = self.budget.queue(message).ok_or(Breach::InputBacklog)?;
+        let queued = match self.budget.queue(message) {
+            Ok(queued) => queued,
+            Err(Refused::PeerBacklog) => return Err(Breach::InputBacklog),
+            Err(Refused::Closed) => return Ok(false),
+        };
         Ok(self.channel.send(NetEvent::Msg(id, queued)).is_ok())
     }
 }
@@ -137,9 +146,10 @@ impl Connection {
             Arc::clone(&ticks_sent),
             Instant::now(),
         );
+        let budget = terms.inbound.peer();
         let events = ReaderEvents {
             channel: terms.events.clone(),
-            budget: terms.inbound.peer(),
+            budget: Arc::clone(&budget),
         };
         let world_tick = Arc::clone(terms.world_tick);
         let opened = Instant::now();
@@ -149,6 +159,7 @@ impl Connection {
             peer,
             socket,
             outbox,
+            budget,
             ticks_sent,
         };
         if let Err(error) = thread::Builder::new().spawn(move || {
@@ -167,6 +178,12 @@ impl Connection {
             return Err(error);
         }
         Ok(connection)
+    }
+
+    /// Has the peer's messages draw on the seats' share of the inbound queue, which the
+    /// peers without a seat cannot use up.
+    pub fn seat(&self) {
+        self.budget.seat();
     }
 
     /// Queues a message that must arrive.
@@ -214,6 +231,7 @@ impl Connection {
     /// learns its connection broke (and may dial again) rather than that the
     /// server ended it.
     pub fn abort(&self) {
+        self.budget.close();
         let _ = socket2::SockRef::from(&self.socket).set_linger(Some(Duration::ZERO));
         self.outbox.abort();
         let _ = self.socket.shutdown(Shutdown::Read);
@@ -227,9 +245,10 @@ impl Connection {
 /// waits in the outbox: the simulation never sees it, so the peer times the
 /// line and not the tick.
 ///
-/// Data queue exhaustion stops this reader and reports a breach. The simulation consumes the
-/// already queued prefix, then disconnects the sender; no order is silently dropped. Terminal
-/// events are not charged to the data budget, so exhaustion cannot hide the disconnect.
+/// A peer that holds more of the data queue than its own bound stops this reader and is breached.
+/// The simulation consumes the already queued prefix, then disconnects the sender; no order is
+/// silently dropped. Terminal events are not charged to the data budget, so exhaustion cannot hide
+/// the disconnect. A queue full of other peers' messages only makes this reader wait for room.
 ///
 /// Once the server stops listening, the reader still drains the connection
 /// until the peer hangs up, or, for a peer let go, until the writer shuts the
