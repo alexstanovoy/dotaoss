@@ -4325,3 +4325,187 @@ fn twenty_nine_levels_gained_at_once_sound_one_level_up() {
         .count();
     assert_eq!(sounded, 1, "one cue for one unit's levels in one batch");
 }
+
+#[test]
+fn spectator_and_replay_neutral_visibility_gates_by_viewer_and_pov() {
+    use bota_proto::{NeutralCraftingView, NeutralEnchantmentView, Pick, SeenBy, ServerMsg};
+
+    let cup = bota_core::item_by_key("item_kobold_cup").expect("cup");
+    let dice = bota_core::item_by_key("item_weighted_dice").expect("dice");
+    let ench = bota_core::item_by_key("item_enhancement_quickened").expect("quickened");
+
+    let mut start = a_match_start();
+    if let ServerMsg::MatchStart { info } = &mut start {
+        info.neutral_items = true;
+        info.picks.push(Pick {
+            slot: SlotId(1),
+            team: Team::Dire,
+            hero: HeroId::SHADOW_FIEND,
+        });
+    }
+
+    let mut rad_unit = owned(1, UnitKind::Hero, Some(SlotId(0)));
+    rad_unit.team = Team::Radiant;
+    rad_unit.seen_by = Some(SeenBy {
+        radiant: true,
+        dire: false,
+    });
+    let mut dire_unit = owned(2, UnitKind::Hero, Some(SlotId(1)));
+    dire_unit.team = Team::Dire;
+    dire_unit.hero = Some(HeroId::SHADOW_FIEND);
+    dire_unit.seen_by = Some(SeenBy {
+        radiant: false,
+        dire: true,
+    });
+
+    let rad_player = a_seat(SlotId(0), Some(rad_unit.id));
+    let mut dire_player = a_seat(SlotId(1), Some(dire_unit.id));
+    dire_player.team = Team::Dire;
+    dire_player.hero = HeroId::SHADOW_FIEND;
+
+    let make_snapshot = |tick: u32, viewer: Option<Team>, units: Vec<UnitView>| {
+        let mut msg = snapshot_of(tick, units, vec![rad_player.clone(), dire_player.clone()]);
+        if let ServerMsg::Snapshot { view } = &mut msg {
+            view.viewer = viewer;
+        }
+        msg
+    };
+
+    let neutral_events = vec![
+        EventKind::NeutralCrafting(Box::new(NeutralCraftingView {
+            slot: SlotId(0),
+            madstone: 6,
+            madstone_cap: Some(6),
+            crafted_tier: 1,
+            recrafts: 0,
+            offer_tier: Some(1),
+            craft_cost: Some(6),
+            artifacts: vec![cup],
+            enchantments: vec![NeutralEnchantmentView {
+                item: ench,
+                level: 1,
+            }],
+        })),
+        EventKind::NeutralCrafting(Box::new(NeutralCraftingView {
+            slot: SlotId(1),
+            madstone: 5,
+            madstone_cap: Some(6),
+            crafted_tier: 1,
+            recrafts: 0,
+            offer_tier: Some(1),
+            craft_cost: Some(6),
+            artifacts: vec![dice],
+            enchantments: vec![NeutralEnchantmentView {
+                item: ench,
+                level: 1,
+            }],
+        })),
+        EventKind::NeutralEquipped {
+            slot: SlotId(0),
+            artifact: cup,
+            enchantment: ench,
+            enchantment_level: 1,
+            tier: 1,
+        },
+        EventKind::NeutralEquipped {
+            slot: SlotId(1),
+            artifact: dice,
+            enchantment: ench,
+            enchantment_level: 1,
+            tier: 1,
+        },
+        EventKind::NeutralSlotState {
+            slot: SlotId(0),
+            ready_at: 200,
+            active: false,
+            mana_cost: 40,
+        },
+    ];
+
+    // 1. Replay full -> sees BOTH teams; NextEyes (POV Radiant) -> hides Dire Madstone/offers & unseen slot.
+    let mut replay = a_silent_app();
+    replay.handle(start.clone());
+    replay.handle(make_snapshot(
+        10,
+        None,
+        vec![rad_unit.clone(), dire_unit.clone()],
+    ));
+    assert!(replay.view().is_some(), "replay snapshot accepted");
+    replay.handle(ServerMsg::Events {
+        tick: 10,
+        events: neutral_events.clone(),
+    });
+    assert_eq!(replay.fog_team(), None);
+    assert_eq!(
+        replay.neutral_crafting(SlotId(0)).map(|c| c.madstone),
+        Some(6)
+    );
+    assert_eq!(
+        replay.neutral_crafting(SlotId(1)).map(|c| c.madstone),
+        Some(5)
+    );
+    assert_eq!(
+        replay.neutral_slot(SlotId(0)).map(|e| e.artifact),
+        Some(cup)
+    );
+    assert_eq!(
+        replay.neutral_slot(SlotId(1)).map(|e| e.artifact),
+        Some(dice)
+    );
+    assert!(!replay.can_craft_panel_neutral(), "replay is read-only");
+
+    // NextEyes switches replay POV to SlotId(0) (Radiant).
+    replay.act(crate::ui::Intent::NextEyes);
+    assert_eq!(replay.fog_team(), Some(Team::Radiant));
+    assert_eq!(
+        replay.neutral_crafting(SlotId(0)).map(|c| c.madstone),
+        Some(6)
+    );
+    assert!(
+        replay.neutral_crafting(SlotId(1)).is_none(),
+        "replay POV must hide enemy Madstone and offers"
+    );
+    assert!(
+        replay.neutral_slot(SlotId(1)).is_none(),
+        "replay POV must hide fogged enemy neutral slot"
+    );
+    assert!(!replay.can_craft_panel_neutral(), "replay POV is read-only");
+
+    // 2. Live spectator ViewAs: None -> Some(Radiant) clears Dire immediately.
+    let mut spec = a_silent_app();
+    spec.handle(start);
+    spec.handle(make_snapshot(10, None, vec![rad_unit.clone(), dire_unit]));
+    assert!(spec.view().is_some(), "spectator snapshot accepted");
+    spec.handle(ServerMsg::Events {
+        tick: 10,
+        events: neutral_events,
+    });
+    assert!(spec.neutral_crafting(SlotId(0)).is_some());
+    assert!(spec.neutral_crafting(SlotId(1)).is_some());
+
+    // Server sends ViewAs(Radiant) snapshot (viewer = Some(Radiant), Dire unit fogged out,
+    // side-filtered snapshots carry `seen_by: None` and hide enemy private player fields).
+    let mut rad_unit_side = rad_unit;
+    rad_unit_side.seen_by = None;
+    let mut dire_player_side = dire_player;
+    dire_player_side.gold = None;
+    dire_player_side.stash = None;
+    dire_player_side.creep_score = None;
+    dire_player_side.seen_at = None;
+    let mut side_msg = snapshot_of(11, vec![rad_unit_side], vec![rad_player, dire_player_side]);
+    if let ServerMsg::Snapshot { view } = &mut side_msg {
+        view.viewer = Some(Team::Radiant);
+    }
+    spec.handle(side_msg);
+    assert_eq!(spec.view().map(|v| v.tick), Some(11));
+    assert_eq!(spec.fog_team(), Some(Team::Radiant));
+    assert!(spec.neutral_crafting(SlotId(0)).is_some());
+    assert!(
+        spec.neutral_crafting(SlotId(1)).is_none(),
+        "ViewAs(Radiant) must clear enemy Madstone/offers immediately"
+    );
+    assert!(
+        spec.neutral_slot(SlotId(1)).is_none(),
+        "ViewAs(Radiant) must clear unseen enemy neutral slot immediately"
+    );
+}

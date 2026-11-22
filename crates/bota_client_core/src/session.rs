@@ -34,7 +34,7 @@ use bota_proto::{
 
 pub use error::{IngestError, SessionError};
 pub use missiles::{LootTrack, MissileTrack};
-pub use neutral::NeutralEquipped;
+pub use neutral::{NeutralEquipped, NeutralSlotState};
 pub use scan::ScanSide;
 pub use tracks::{
     AbilityCastObservation, AttackLaunchObservation, DamageObservation, DeathObservation,
@@ -575,6 +575,7 @@ impl ClientSession {
     }
 
     fn fold_snapshot(&mut self, view: &WorldView) {
+        let prev_viewer = self.viewer();
         let viewer = self.owner.map_or(view.viewer, |owner| Some(owner.team));
         self.tracks
             .fold_snapshot(view, self.owner, viewer, self.options.forget_after_ticks);
@@ -584,6 +585,7 @@ impl ClientSession {
         );
         self.memory.fold(view);
         self.missiles.fold(view.tick, &view.projectiles, &view.loot);
+        self.neutral.prune(view, viewer, prev_viewer != viewer);
     }
 
     /// Notes the folded snapshot in the stream's state and answers the
@@ -619,7 +621,8 @@ impl ClientSession {
                 .map_or(0, |shift| shift.game),
         );
         self.scan.take(events, game_tick);
-        self.neutral.take(events);
+        self.neutral
+            .take(events, self.current.as_ref(), self.viewer());
         for event in events {
             // What is restated every batch would crowd out what happened.
             if matches!(
@@ -869,6 +872,11 @@ impl ClientSession {
     /// A seat's private neutral crafting state (Madstone and current offer), if told on this
     /// stream (own side or full spectator/replay only).
     pub fn neutral_crafting(&self, slot: SlotId) -> Option<&bota_proto::NeutralCraftingView> {
+        if let Some(viewer) = self.viewer()
+            && self.current()?.player(slot)?.team != viewer
+        {
+            return None;
+        }
         self.neutral.crafting(slot)
     }
 
@@ -919,6 +927,11 @@ impl ClientSession {
     /// Whether a seat's equipped neutral artifact toggle is currently active (`true`), if known.
     pub fn neutral_active(&self, slot: SlotId) -> Option<bool> {
         self.neutral.slot_state(slot).map(|state| state.active)
+    }
+
+    /// Runtime active/cooldown/cost state of a seat's neutral slot, if known.
+    pub fn neutral_slot_state(&self, slot: SlotId) -> Option<NeutralSlotState> {
+        self.neutral.slot_state(slot)
     }
 
     /// Whether this seat may issue [`Order::Use`] for [`ItemSlot::NEUTRAL`] right now, using the

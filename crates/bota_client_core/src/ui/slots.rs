@@ -22,6 +22,9 @@ pub const INVENTORY_SLOTS: u8 = bota_core::rules::INVENTORY_SLOTS as u8;
 /// inventory.
 pub const TOWN_PORTAL_SLOT: u8 = ItemSlot::TOWN_PORTAL.0;
 
+/// The hero's neutral item slot, Dota's own slot above the town portal scroll.
+pub const NEUTRAL_SLOT: u8 = ItemSlot::NEUTRAL.0;
+
 /// One slot of the bottom panel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
@@ -148,6 +151,9 @@ impl App {
     /// Dota). The stash is the seat's own whatever is commanded, and the
     /// town portal slot is a hero's alone.
     pub fn item_in(&self, slot: u8) -> Option<ItemView> {
+        if slot == NEUTRAL_SLOT {
+            return self.panel_neutral_item_view();
+        }
         if slot == TOWN_PORTAL_SLOT {
             return match self.slot_unit() {
                 Some(unit) => unit.town_portal,

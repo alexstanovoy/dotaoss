@@ -1,7 +1,9 @@
 //! Per-seat neutral crafting state (Madstone, offers) and equipped neutral slots folded from
 //! restated events.
 
-use bota_proto::{EventKind, ItemId, ItemView, MAX_SEATS, NeutralCraftingView, SlotId};
+use bota_proto::{
+    EventKind, ItemId, ItemView, MAX_SEATS, NeutralCraftingView, SlotId, Team, WorldView,
+};
 
 /// A hero's equipped neutral item, as told by [`EventKind::NeutralEquipped`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,14 +32,33 @@ pub(crate) struct NeutralFacts {
 }
 
 impl NeutralFacts {
-    pub(crate) fn take(&mut self, events: &[EventKind]) {
+    pub(crate) fn take(
+        &mut self,
+        events: &[EventKind],
+        world: Option<&WorldView>,
+        viewer: Option<Team>,
+    ) {
+        if let Some(world) = world {
+            self.prune(world, viewer, false);
+        }
         for event in events {
             match event {
                 EventKind::NeutralCrafting(view) => {
                     let index = usize::from(view.slot.0);
-                    if index < MAX_SEATS {
-                        self.crafting[index] = Some((**view).clone());
+                    if index >= MAX_SEATS {
+                        continue;
                     }
+                    if let (Some(team), Some(world)) = (viewer, world)
+                        && world.player(view.slot).is_none_or(|p| p.team != team)
+                    {
+                        self.crafting[index] = None;
+                        continue;
+                    }
+                    if view.crafted_tier == 0 {
+                        self.equipped[index] = None;
+                        self.slot_state[index] = None;
+                    }
+                    self.crafting[index] = Some((**view).clone());
                 }
                 EventKind::NeutralEquipped {
                     slot,
@@ -47,14 +68,20 @@ impl NeutralFacts {
                     tier,
                 } => {
                     let index = usize::from(slot.0);
-                    if index < MAX_SEATS {
-                        self.equipped[index] = Some(NeutralEquipped {
-                            artifact: *artifact,
-                            enchantment: *enchantment,
-                            enchantment_level: *enchantment_level,
-                            tier: *tier,
-                        });
+                    if index >= MAX_SEATS {
+                        continue;
                     }
+                    if let (Some(team), Some(world)) = (viewer, world)
+                        && !slot_visible_to(world, *slot, team)
+                    {
+                        continue;
+                    }
+                    self.equipped[index] = Some(NeutralEquipped {
+                        artifact: *artifact,
+                        enchantment: *enchantment,
+                        enchantment_level: *enchantment_level,
+                        tier: *tier,
+                    });
                 }
                 EventKind::NeutralSlotState {
                     slot,
@@ -63,15 +90,44 @@ impl NeutralFacts {
                     mana_cost,
                 } => {
                     let index = usize::from(slot.0);
-                    if index < MAX_SEATS {
-                        self.slot_state[index] = Some(NeutralSlotState {
-                            ready_at: *ready_at,
-                            active: *active,
-                            mana_cost: *mana_cost,
-                        });
+                    if index >= MAX_SEATS {
+                        continue;
                     }
+                    if let (Some(team), Some(world)) = (viewer, world)
+                        && !slot_visible_to(world, *slot, team)
+                    {
+                        continue;
+                    }
+                    self.slot_state[index] = Some(NeutralSlotState {
+                        ready_at: *ready_at,
+                        active: *active,
+                        mana_cost: *mana_cost,
+                    });
                 }
                 _ => {}
+            }
+        }
+    }
+
+    /// Drops absent seats and entries disallowed for `viewer` (including stale enemy data across
+    /// `ViewAs` switches from full-map to one side).
+    pub(crate) fn prune(&mut self, world: &WorldView, viewer: Option<Team>, viewer_changed: bool) {
+        for index in 0..MAX_SEATS {
+            let slot = SlotId(index as u8);
+            let Some(player) = world.player(slot) else {
+                self.crafting[index] = None;
+                self.equipped[index] = None;
+                self.slot_state[index] = None;
+                continue;
+            };
+            if let Some(team) = viewer
+                && player.team != team
+            {
+                self.crafting[index] = None;
+                if viewer_changed && player.unit.and_then(|unit| world.unit(unit)).is_none() {
+                    self.equipped[index] = None;
+                    self.slot_state[index] = None;
+                }
             }
         }
     }
@@ -114,6 +170,14 @@ impl NeutralFacts {
             level: eq.tier,
         })
     }
+}
+
+/// Whether `team` may observe `slot`'s equipped neutral item in `world`.
+fn slot_visible_to(world: &WorldView, slot: SlotId, team: Team) -> bool {
+    let Some(player) = world.player(slot) else {
+        return false;
+    };
+    player.team == team || player.unit.and_then(|unit| world.unit(unit)).is_some()
 }
 
 /// Whether an event is a neutral state update folded onto [`NeutralFacts`] rather than a one-shot
@@ -187,9 +251,8 @@ mod tests {
 
         // Even if NeutralCrafting state is populated while `current` snapshot is still None,
         // the match clock is unknown — must NOT answer Illegal(NeutralTierLocked).
-        session
-            .neutral
-            .take(&[EventKind::NeutralCrafting(Box::new(NeutralCraftingView {
+        session.neutral.take(
+            &[EventKind::NeutralCrafting(Box::new(NeutralCraftingView {
                 slot: SlotId(0),
                 madstone: 6,
                 madstone_cap: Some(6),
@@ -202,7 +265,10 @@ mod tests {
                     item: ItemId(176),
                     level: 1,
                 }],
-            }))]);
+            }))],
+            None,
+            None,
+        );
         assert_eq!(
             session.can_craft_neutral(0, 0),
             Verdict::Unknown(UnknownReason::HiddenState),
@@ -261,21 +327,25 @@ mod tests {
         let mut facts = super::NeutralFacts::default();
         let cup = bota_core::item_by_key("item_kobold_cup").expect("cup");
         let ench = bota_core::item_by_key("item_enhancement_quickened").expect("quickened");
-        facts.take(&[
-            EventKind::NeutralEquipped {
-                slot: SlotId(0),
-                artifact: cup,
-                enchantment: ench,
-                enchantment_level: 1,
-                tier: 1,
-            },
-            EventKind::NeutralSlotState {
-                slot: SlotId(0),
-                ready_at: 250,
-                active: true,
-                mana_cost: 40,
-            },
-        ]);
+        facts.take(
+            &[
+                EventKind::NeutralEquipped {
+                    slot: SlotId(0),
+                    artifact: cup,
+                    enchantment: ench,
+                    enchantment_level: 1,
+                    tier: 1,
+                },
+                EventKind::NeutralSlotState {
+                    slot: SlotId(0),
+                    ready_at: 250,
+                    active: true,
+                    mana_cost: 40,
+                },
+            ],
+            None,
+            None,
+        );
         assert_eq!(facts.slot_state(SlotId(0)).map(|s| s.active), Some(true));
         let view = facts.item_view(SlotId(0), 100).expect("item_view");
         assert_eq!(view.id, cup);
@@ -283,5 +353,124 @@ mod tests {
         assert_eq!(view.mana_cost, 40);
         let expired = facts.item_view(SlotId(0), 300).expect("expired view");
         assert_eq!(expired.cooldown_left, 0);
+    }
+
+    #[test]
+    fn view_as_switch_from_full_to_one_team_clears_enemy_crafting_and_unseen_slot() {
+        use bota_proto::{PlayerView, WorldView};
+
+        let mut facts = super::NeutralFacts::default();
+        let cup = bota_core::item_by_key("item_kobold_cup").expect("cup");
+        let ench = bota_core::item_by_key("item_enhancement_quickened").expect("quickened");
+        let craft = |slot: SlotId, madstone: u16, crafted_tier: u8| {
+            EventKind::NeutralCrafting(Box::new(NeutralCraftingView {
+                slot,
+                madstone,
+                madstone_cap: Some(6),
+                crafted_tier,
+                recrafts: 0,
+                offer_tier: Some(1),
+                craft_cost: Some(6),
+                artifacts: vec![cup],
+                enchantments: vec![NeutralEnchantmentView {
+                    item: ench,
+                    level: 1,
+                }],
+            }))
+        };
+        let player = |slot: SlotId, team: Team, hero: HeroId| PlayerView {
+            slot,
+            team,
+            hero,
+            unit: None,
+            level: 1,
+            xp: 0,
+            gold: None,
+            stash: None,
+            kit: None,
+            kills: 0,
+            deaths: 0,
+            assists: 0,
+            last_hits: 0,
+            denies: 0,
+            respawn_left: 0,
+            creep_score: None,
+            seen_at: None,
+            backpack: None,
+            bought_back_at: None,
+            buyback: None,
+            upgrades: None,
+            courier_bag: None,
+            current_net_worth: None,
+            scepter_active: None,
+        };
+        let full_view = WorldView {
+            tick: 10,
+            viewer: None,
+            players: vec![
+                player(SlotId(0), Team::Radiant, HeroId::SHADOW_FIEND),
+                player(SlotId(1), Team::Dire, HeroId::PUDGE),
+            ],
+            ..WorldView::default()
+        };
+        facts.take(
+            &[
+                craft(SlotId(0), 6, 1),
+                craft(SlotId(1), 5, 1),
+                EventKind::NeutralEquipped {
+                    slot: SlotId(0),
+                    artifact: cup,
+                    enchantment: ench,
+                    enchantment_level: 1,
+                    tier: 1,
+                },
+                EventKind::NeutralEquipped {
+                    slot: SlotId(1),
+                    artifact: cup,
+                    enchantment: ench,
+                    enchantment_level: 1,
+                    tier: 1,
+                },
+                EventKind::NeutralSlotState {
+                    slot: SlotId(1),
+                    ready_at: 200,
+                    active: true,
+                    mana_cost: 40,
+                },
+            ],
+            Some(&full_view),
+            None,
+        );
+        assert!(facts.crafting(SlotId(0)).is_some());
+        assert!(facts.crafting(SlotId(1)).is_some());
+        assert!(facts.equipped(SlotId(1)).is_some());
+
+        // Switch ViewAs from None -> Some(Radiant): Dire hero is not in `units` (fogged).
+        let radiant_view = WorldView {
+            tick: 11,
+            viewer: Some(Team::Radiant),
+            players: full_view.players.clone(),
+            ..WorldView::default()
+        };
+        facts.prune(&radiant_view, Some(Team::Radiant), true);
+        assert!(facts.crafting(SlotId(0)).is_some());
+        assert!(
+            facts.crafting(SlotId(1)).is_none(),
+            "enemy Madstone/offers must clear immediately on ViewAs(Radiant)"
+        );
+        assert!(
+            facts.equipped(SlotId(1)).is_none(),
+            "unseen enemy neutral slot must clear on ViewAs(Radiant)"
+        );
+        assert!(facts.slot_state(SlotId(1)).is_none());
+
+        // Hero reset (crafted_tier == 0) clears equipped slot and slot state.
+        facts.take(
+            &[craft(SlotId(0), 0, 0)],
+            Some(&radiant_view),
+            Some(Team::Radiant),
+        );
+        assert!(facts.equipped(SlotId(0)).is_none());
+        assert!(facts.slot_state(SlotId(0)).is_none());
     }
 }

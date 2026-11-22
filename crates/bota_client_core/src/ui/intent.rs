@@ -471,7 +471,7 @@ pub struct Lying {
 impl App {
     /// Whether a view of the whole map's `seen_by` says the viewing side sees what it tells of.
     /// A side's own view holds only what it sees.
-    fn sees(&self, seen_by: Option<bota_proto::SeenBy>) -> bool {
+    pub(super) fn sees(&self, seen_by: Option<bota_proto::SeenBy>) -> bool {
         match (seen_by, self.fog_team()) {
             (Some(by), Some(side)) => by.by(side),
             _ => true,

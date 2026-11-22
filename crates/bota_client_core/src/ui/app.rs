@@ -1269,6 +1269,101 @@ impl App {
         self.session()?.lair_status(index, self.fog_team())
     }
 
+    /// Whether the current viewer may observe `slot`'s equipped neutral item and slot state.
+    fn may_see_neutral_slot(&self, slot: SlotId) -> bool {
+        let Some(team) = self.fog_team() else {
+            return true;
+        };
+        let Some(player) = self.player(slot) else {
+            return false;
+        };
+        player.team == team
+            || player
+                .unit
+                .and_then(|id| self.view()?.unit(id))
+                .is_some_and(|unit| self.sees(unit.seen_by))
+    }
+
+    /// A seat's private neutral crafting state (Madstone, cap, offers), gated by `fog_team()`.
+    /// Full spectators and full replays see both teams; live players, `ViewAs` spectators, and
+    /// replay POV see only the watched team.
+    pub fn neutral_crafting(&self, slot: SlotId) -> Option<&bota_proto::NeutralCraftingView> {
+        if let Some(team) = self.fog_team()
+            && self.player(slot)?.team != team
+        {
+            return None;
+        }
+        self.session()?.neutral_crafting(slot)
+    }
+
+    /// Neutral crafting state of the seat shown on the bottom panel.
+    pub fn panel_neutral_crafting(&self) -> Option<&bota_proto::NeutralCraftingView> {
+        self.neutral_crafting(self.panel_slot()?)
+    }
+
+    /// A seat's equipped neutral item, visible to full spectators/replays, same-team viewers, or
+    /// when the hero unit is visible in the current view.
+    pub fn neutral_slot(&self, slot: SlotId) -> Option<crate::NeutralEquipped> {
+        self.may_see_neutral_slot(slot)
+            .then(|| self.session()?.neutral_slot(slot))
+            .flatten()
+    }
+
+    /// Equipped neutral item of the seat shown on the bottom panel.
+    pub fn panel_neutral_slot(&self) -> Option<crate::NeutralEquipped> {
+        self.neutral_slot(self.panel_slot()?)
+    }
+
+    /// Runtime active/cooldown/cost state of a seat's neutral slot.
+    pub fn neutral_slot_state(&self, slot: SlotId) -> Option<crate::NeutralSlotState> {
+        self.may_see_neutral_slot(slot)
+            .then(|| self.session()?.neutral_slot_state(slot))
+            .flatten()
+    }
+
+    /// Runtime active/cooldown/cost state of the bottom panel seat's neutral slot.
+    pub fn panel_neutral_slot_state(&self) -> Option<crate::NeutralSlotState> {
+        self.neutral_slot_state(self.panel_slot()?)
+    }
+
+    /// Synthesized [`ItemView`] for a seat's equipped neutral artifact at the latest tick.
+    pub fn neutral_item_view(&self, slot: SlotId) -> Option<bota_proto::ItemView> {
+        self.may_see_neutral_slot(slot)
+            .then(|| self.session()?.neutral_item_view(slot))
+            .flatten()
+    }
+
+    /// Synthesized [`ItemView`] for the bottom panel seat's equipped neutral artifact.
+    pub fn panel_neutral_item_view(&self) -> Option<bota_proto::ItemView> {
+        self.neutral_item_view(self.panel_slot()?)
+    }
+
+    /// Whether this live seated player currently controls the panel seat and may interact with
+    /// neutral crafting controls. Spectators and replays are always read-only.
+    pub fn can_craft_panel_neutral(&self) -> bool {
+        matches!(self.source, Source::Live(_))
+            && self.over.is_none()
+            && self.my_slot.is_some()
+            && self.panel_slot() == self.my_slot
+            && self
+                .session()
+                .is_some_and(|session| session.my_neutral_offer().is_some())
+    }
+
+    /// Sends [`Order::CraftNeutral`] when seated live on our own panel seat.
+    pub fn craft_neutral(&mut self, artifact: u8, enchantment: u8) {
+        if !self.can_craft_panel_neutral() {
+            return;
+        }
+        self.send_order_to(
+            None,
+            Order::CraftNeutral {
+                artifact,
+                enchantment,
+            },
+        );
+    }
+
     /// Whether our living hero or personal courier physically reaches the home shop.
     pub fn at_home_shop(&self) -> bool {
         self.shop_context().is_some_and(|context| {
