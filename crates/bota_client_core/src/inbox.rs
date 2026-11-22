@@ -26,8 +26,8 @@
 use std::collections::VecDeque;
 
 use bota_proto::{
-    EntityId, EventKind, GoldAward, MAX_SKIPPED_TICKS, RadarView, ServerMsg, SkippedTick,
-    WorldView, payload_len,
+    EntityId, EventKind, GoldAward, ItemId, MAX_SKIPPED_TICKS, NeutralCraftingView,
+    NeutralEnchantmentView, RadarView, ServerMsg, SkippedTick, WorldView, payload_len,
 };
 
 /// Messages held for the app at most; past them the link closes.
@@ -201,6 +201,11 @@ fn event_cost(event: &EventKind) -> usize {
             }) + credited_hero.as_ref().map_or(0, |_| size_of::<EntityId>())
         }
         EventKind::Scan { radars, .. } => radars.len() * size_of::<RadarView>(),
+        EventKind::NeutralCrafting(view) => {
+            size_of::<NeutralCraftingView>()
+                + view.artifacts.len() * size_of::<ItemId>()
+                + view.enchantments.len() * size_of::<NeutralEnchantmentView>()
+        }
         _ => 0,
     };
     size_of::<EventKind>() + heap

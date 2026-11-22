@@ -236,12 +236,20 @@ pub fn is_neutral_item(item: ItemId) -> bool {
     })
 }
 
+/// Whether [`draw_neutral_offer`] tops up remaining artifact slots to `tier.artifact_options` from
+/// unpicked pool entries when no keep-current artifact fills the final slot (Tier 1 sets
+/// `trinket_options = 5` across 4 pools × 1 draw). Changing this one constant switches Tier 1
+/// between 5 offered artifacts (matching `artifact_options`) and 4 (pool draws only).
+pub const TOP_UP_ARTIFACT_OPTIONS: bool = true;
+
 /// Draws a deterministic neutral crafting offer for 1-based `tier` and hero `primary` attribute.
 ///
 /// Draws `pool.draws` artifacts without replacement by weight from each of the tier's
-/// `artifact_pools`, appending `current_artifact` (if held and not already offered) as the
-/// keep-current option up to `tier.artifact_options`. Draws up to `tier.enchantment_options`
-/// enchantments uniformly without replacement from the tier's global + primary-attribute pools.
+/// `artifact_pools`, appends `current_artifact` (if held and not already offered) as the
+/// keep-current option up to `tier.artifact_options`, and when [`TOP_UP_ARTIFACT_OPTIONS`] is set
+/// tops up any remaining artifact slots up to `tier.artifact_options` from unpicked weighted
+/// artifacts across the tier's pools. Draws up to `tier.enchantment_options` enchantments
+/// uniformly without replacement from the tier's global + primary-attribute pools.
 pub fn draw_neutral_offer(
     tier: u8,
     primary: Attribute,
@@ -267,8 +275,59 @@ pub fn draw_neutral_offer(
         offer.artifacts[usize::from(offer.artifact_count)] = current;
         offer.artifact_count += 1;
     }
+    if TOP_UP_ARTIFACT_OPTIONS {
+        fill_remaining_artifacts(def.artifact_pools, max_artifacts, &mut offer, &mut below);
+    }
     draw_enchantments(def, primary, &mut offer, &mut below);
     Some(offer)
+}
+
+fn fill_remaining_artifacts(
+    pools: &[NeutralArtifactPool],
+    max_artifacts: usize,
+    offer: &mut NeutralOffer,
+    below: &mut impl FnMut(u32) -> u32,
+) {
+    while usize::from(offer.artifact_count) < max_artifacts {
+        let mut total_weight = 0u32;
+        for pool in pools {
+            for artifact in pool.artifacts {
+                if let Some(id) = item_by_key(artifact.key)
+                    && !offer.artifacts().contains(&id)
+                {
+                    total_weight = total_weight.saturating_add(artifact.weight);
+                }
+            }
+        }
+        if total_weight == 0 {
+            break;
+        }
+        let mut roll = below(total_weight);
+        let mut chosen = None;
+        'find: for pool in pools {
+            for artifact in pool.artifacts {
+                if artifact.weight == 0 {
+                    continue;
+                }
+                let Some(id) = item_by_key(artifact.key) else {
+                    continue;
+                };
+                if offer.artifacts().contains(&id) {
+                    continue;
+                }
+                if roll < artifact.weight {
+                    chosen = Some(id);
+                    break 'find;
+                }
+                roll -= artifact.weight;
+            }
+        }
+        let Some(id) = chosen else {
+            break;
+        };
+        offer.artifacts[usize::from(offer.artifact_count)] = id;
+        offer.artifact_count += 1;
+    }
 }
 
 fn draw_from_pool(
@@ -463,13 +522,36 @@ mod tests {
             seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
             seed % n
         };
+        // Tier 1 has `trinket_options = 5` across 4 pools × 1 draw and no prior artifact to keep:
+        // with `TOP_UP_ARTIFACT_OPTIONS == true`, Tier 1 offers all 5 distinct artifacts (4
+        // stratified pool draws + 1 weighted top-up from the remaining unpicked Tier 1 pool
+        // entries). Flipping `TOP_UP_ARTIFACT_OPTIONS` to `false` changes Tier 1 to 4 in one line.
         let t1_str = draw_neutral_offer(1, Attribute::Strength, None, &mut roll).expect("t1");
-        assert_eq!(t1_str.artifacts().len(), 4);
+        let expected_t1 = if TOP_UP_ARTIFACT_OPTIONS {
+            usize::from(NEUTRAL_CRAFTING.tiers[0].artifact_options)
+        } else {
+            NEUTRAL_CRAFTING.tiers[0]
+                .artifact_pools
+                .iter()
+                .map(|pool| usize::from(pool.draws))
+                .sum()
+        };
+        assert_eq!(t1_str.artifacts().len(), expected_t1);
+        assert_eq!(t1_str.artifacts().len(), 5);
+        for (i, id) in t1_str.artifacts().iter().enumerate() {
+            assert!(
+                !t1_str.artifacts()[i + 1..].contains(id),
+                "offered artifacts must be distinct"
+            );
+        }
         assert_eq!(t1_str.enchantments().len(), 4);
 
         let kept = t1_str.artifacts()[0];
         let t2_str = draw_neutral_offer(2, Attribute::Strength, Some(kept), &mut roll).expect("t2");
-        assert_eq!(t2_str.artifacts().len(), 5);
+        assert_eq!(
+            t2_str.artifacts().len(),
+            usize::from(NEUTRAL_CRAFTING.tiers[1].artifact_options)
+        );
         assert!(t2_str.artifacts().contains(&kept));
         assert_eq!(t2_str.enchantments().len(), 5);
     }

@@ -671,13 +671,25 @@ fn untrusted_craft_and_cheat_bounds_return_exact_reject_reasons() {
     start_game(&mut world);
     grant_madstone(&mut world, RADIANT, 6);
 
-    // Out-of-bounds artifact & enchantment indices (including u8::MAX).
+    // Boundary and out-of-bounds artifact & enchantment indices (including u8::MAX).
+    let t1_arts = NEUTRAL_CRAFTING.tiers[0].artifact_options;
     assert_eq!(
         world.validate_order(
             RADIANT,
             None,
             &Order::CraftNeutral {
-                artifact: 4,
+                artifact: t1_arts - 1,
+                enchantment: 0,
+            }
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        world.validate_order(
+            RADIANT,
+            None,
+            &Order::CraftNeutral {
+                artifact: t1_arts,
                 enchantment: 0,
             }
         ),
@@ -831,7 +843,10 @@ fn wire_hides_opponent_madstone_client_session_derives_legality_and_replay_repro
     assert_eq!(radiant.my_madstone(), Some(6));
     let (tier, arts, enchs) = radiant.my_neutral_offer().expect("radiant offer");
     assert_eq!(tier, 1);
-    assert_eq!(arts.len(), 4);
+    assert_eq!(
+        arts.len(),
+        usize::from(NEUTRAL_CRAFTING.tiers[0].artifact_options)
+    );
     assert_eq!(enchs.len(), 4);
     assert_eq!(radiant.can_craft_neutral(0, 0), Verdict::Legal);
     assert_eq!(
