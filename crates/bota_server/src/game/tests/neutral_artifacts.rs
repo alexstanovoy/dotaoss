@@ -93,10 +93,7 @@ fn pools(world: &mut World, health: u8, mana: u8) {
         world,
         RADIANT,
         Order::Cheat {
-            cheat: Cheat::SetPools {
-                health: health.into(),
-                mana: mana.into(),
-            },
+            cheat: Cheat::SetPools { health, mana },
         },
     );
 }
