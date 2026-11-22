@@ -2001,7 +2001,15 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     // Dota 7.42 neutral artifacts and enchantments (ids 164..=229; Revenant's Brooch is #121).
     // Plain stat bonuses flow through Carried; actives and scripted passives are deferred.
     // Tier 1 artifacts.
-    neutral_from(&ITEM_CHIPPED_VEST),
+    ItemDef {
+        // `hp_regen` is 0 in the script.
+        carried: Carried {
+            attack_return_hero: int(&ITEM_CHIPPED_VEST, "damage_return_hero"),
+            attack_return_creep: int(&ITEM_CHIPPED_VEST, "damage_return_creep"),
+            ..NOTHING
+        },
+        ..neutral_from(&ITEM_CHIPPED_VEST)
+    },
     neutral_from(&ITEM_ASH_LEGION_SHIELD),
     ItemDef {
         carried: Carried {

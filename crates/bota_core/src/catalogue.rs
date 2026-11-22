@@ -256,6 +256,8 @@ impl Fnv {
             base_damage_pct,
             hp_pct,
             attack_heal,
+            attack_return_hero,
+            attack_return_creep,
         } = value;
         let fnv = self
             .attributes(attributes)
@@ -379,10 +381,17 @@ impl Fnv {
         } else {
             fnv.u64(0xD8).int(hp_pct as i64)
         };
-        if attack_heal == 0 {
+        let fnv = if attack_heal == 0 {
             fnv
         } else {
             fnv.u64(0xDB).int(attack_heal as i64)
+        };
+        if attack_return_hero == 0 && attack_return_creep == 0 {
+            fnv
+        } else {
+            fnv.u64(0xDC)
+                .int(attack_return_hero as i64)
+                .int(attack_return_creep as i64)
         }
     }
 

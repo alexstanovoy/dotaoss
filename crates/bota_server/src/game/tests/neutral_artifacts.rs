@@ -2,7 +2,8 @@
 //! on, the artifact crafted and used through orders, its numbers read from the imported data.
 
 use bota_core::{item_by_key, item_def};
-use bota_proto::{Cheat, ControlKind, EventKind, ItemId, ItemSlot, Order, RejectReason, SlotId, Target, Vec2};
+use bota_proto::{Cheat, ControlKind, EventKind, Inflictor, ItemId, ItemSlot, Order, RejectReason, SlotId, Target, Team, Vec2};
+use super::support::thinking_creep_of;
 use super::neutral_items::{DIRE, RADIANT, duel_world, give, grant_madstone, hero_of, set_time, start_game};
 use crate::game::{Entity, World, perspective::visible_events, wire_id};
 
@@ -177,4 +178,93 @@ fn artifact01_possessed_mask_stops_healing_when_recrafted_away() {
     duel_at_mid(&mut world);
     disarm_dire(&mut world, 600);
     assert_eq!(heal_on_next_landed_attack(&mut world, hero, enemy), Some(0));
+}
+
+/// The damage `from` deals `to` through `item` within `ticks`, in the order it lands.
+fn returned_by(world: &mut World, (from, to): (Entity, Entity), item: ItemId, ticks: u32) -> Vec<i32> {
+    let mut returned = Vec::new();
+    for _ in 0..ticks {
+        let events = world.advance_trusted(&[]);
+        for event in visible_events(&events, None) {
+            if let EventKind::Damaged {
+                source: Some(by),
+                target,
+                amount,
+                inflictor: Some(Inflictor::Item(used)),
+                ..
+            } = event
+                && by == wire_id(from)
+                && target == wire_id(to)
+                && used == item
+            {
+                returned.push(amount);
+            }
+        }
+    }
+    returned
+}
+
+fn dire_attacks_radiant(world: &mut World) {
+    give(
+        world,
+        DIRE,
+        Order::Attack {
+            target: Target::Unit(wire_id(hero_of(world, RADIANT))),
+        },
+    );
+}
+
+#[test]
+fn artifact02_chipped_vest_returns_its_hero_damage_to_a_hero_attacker() {
+    let (mut world, vest) = world_with_tier1_artifact("item_chipped_vest");
+    let (hero, enemy) = (hero_of(&world, RADIANT), hero_of(&world, DIRE));
+    duel_at_mid(&mut world);
+    dire_attacks_radiant(&mut world);
+    let returned = returned_by(&mut world, (hero, enemy), vest, 150);
+    assert!(!returned.is_empty(), "the carrier's attacker takes damage back");
+    assert!(
+        returned
+            .iter()
+            .all(|&amount| amount == value(vest, "damage_return_hero")),
+        "{returned:?}"
+    );
+}
+
+#[test]
+fn artifact02_chipped_vest_returns_its_creep_damage_to_a_creep_attacker() {
+    let (mut world, vest) = world_with_tier1_artifact("item_chipped_vest");
+    let hero = hero_of(&world, RADIANT);
+    duel_at_mid(&mut world);
+    let creep = thinking_creep_of(&mut world, Team::Dire, MID + Vec2::from_ints(100, 0));
+    let returned = returned_by(&mut world, (hero, creep), vest, 200);
+    assert!(!returned.is_empty(), "the carrier's creep attacker takes damage back");
+    assert!(
+        returned
+            .iter()
+            .all(|&amount| amount == value(vest, "damage_return_creep")),
+        "{returned:?}"
+    );
+}
+
+/// What a hero attacking the vest's carrier for a while takes back through the vest, with the
+/// vest recrafted away first or not.
+fn returned_over_a_fight(recrafted: bool) -> Vec<i32> {
+    let (mut world, vest) = world_with_tier1_artifact("item_chipped_vest");
+    let (hero, enemy) = (hero_of(&world, RADIANT), hero_of(&world, DIRE));
+    if recrafted {
+        recraft_away_from(&mut world, RADIANT, vest);
+    }
+    duel_at_mid(&mut world);
+    dire_attacks_radiant(&mut world);
+    returned_by(&mut world, (hero, enemy), vest, 150)
+}
+
+#[test]
+fn artifact02_chipped_vest_returns_damage_while_it_is_the_neutral_artifact() {
+    assert!(!returned_over_a_fight(false).is_empty());
+}
+
+#[test]
+fn artifact02_chipped_vest_returns_nothing_once_recrafted_away() {
+    assert_eq!(returned_over_a_fight(true), Vec::<i32>::new());
 }

@@ -3,7 +3,7 @@
 
 use bota_core::{
     AttackClass, MAX_ITEM_STRIKES, ModifierKind, NeutralAbility, Odds, ProcTargets, Spell, Strike,
-    ability_cooldown, at_level, carried_strikes, class_pct, rules, ticks_of_ms,
+    ability_cooldown, at_level, carried_strikes, class_pct, item_def, rules, ticks_of_ms,
 };
 use bota_proto::{DamageKind, Fixed, Inflictor, ItemId, UnitKind, Vec2};
 
@@ -639,6 +639,7 @@ impl World {
             // An attack's own blow is physical; the magic riding with it is
             // a blow of its own, which lifesteal leaves alone.
             self.lifesteal(by, on, blow.stolen);
+            self.return_attack(by, on);
             if self.wears_fountain_passive(by) {
                 let splash = (rules::FOUNTAIN_SPLASH_RADIUS, rules::FOUNTAIN_SPLASH_PCT);
                 self.splash(by, None, blow, splash);
@@ -812,6 +813,38 @@ impl World {
         }
         if stats.attack_heal > 0 {
             self.mend_part(by, Fixed::from_int(stats.attack_heal));
+        }
+    }
+
+    /// Deals back to `attacker` what the items `victim` carries return of an attack that landed
+    /// on it (Chipped Vest's Chipper): a flat amount, one for a hero attacker and another for
+    /// any other unit. The Vest's tooltip calls it reflected damage: it is no attack, so it
+    /// leaves no lifesteal and is never returned in turn, and no amplification of its owner
+    /// raises it. An illusion carries nothing back.
+    fn return_attack(&mut self, attacker: Entity, victim: Entity) {
+        if self.wears_illusion(victim) || !self.foes(victim, attacker) {
+            return;
+        }
+        let from_hero = self.kind.get(attacker) == Some(&UnitKind::Hero);
+        for (_, item) in self.carried_slots(victim) {
+            let Some(carried) = item_def(item).map(|def| def.carried) else {
+                continue;
+            };
+            let amount = if from_hero {
+                carried.attack_return_hero
+            } else {
+                carried.attack_return_creep
+            };
+            if amount > 0 {
+                self.push_hit_with_amp(
+                    Some(victim),
+                    attacker,
+                    amount,
+                    DamageKind::Pure,
+                    rules::NOMINAL_BP,
+                    Some(Inflictor::Item(item)),
+                );
+            }
         }
     }
 

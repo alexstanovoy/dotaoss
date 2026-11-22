@@ -151,6 +151,11 @@ pub struct Carried {
     pub hp_pct: i32,
     /// Flat health healed on each landed attack against an enemy unit (Possessed Mask).
     pub attack_heal: i32,
+    /// Flat damage dealt back to the attacker of each attack that lands on the carrier, when the
+    /// attacker is a hero (Chipped Vest's Chipper).
+    pub attack_return_hero: i32,
+    /// The same, when the attacker is any other unit.
+    pub attack_return_creep: i32,
 }
 
 /// Most strikes one item carries ([`Carried::strikes`]).
@@ -230,6 +235,8 @@ pub(crate) const NOTHING: Carried = Carried {
     base_damage_pct: 0,
     hp_pct: 0,
     attack_heal: 0,
+    attack_return_hero: 0,
+    attack_return_creep: 0,
 };
 
 /// Whole points of one attribute and none of the others.
