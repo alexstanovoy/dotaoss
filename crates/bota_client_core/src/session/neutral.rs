@@ -39,7 +39,7 @@ impl NeutralFacts {
         viewer: Option<Team>,
     ) {
         if let Some(world) = world {
-            self.prune(world, viewer, false);
+            self.prune(world, viewer);
         }
         for event in events {
             match event {
@@ -76,12 +76,17 @@ impl NeutralFacts {
                     {
                         continue;
                     }
-                    self.equipped[index] = Some(NeutralEquipped {
-                        artifact: *artifact,
-                        enchantment: *enchantment,
-                        enchantment_level: *enchantment_level,
-                        tier: *tier,
-                    });
+                    if *tier == 0 {
+                        self.equipped[index] = None;
+                        self.slot_state[index] = None;
+                    } else {
+                        self.equipped[index] = Some(NeutralEquipped {
+                            artifact: *artifact,
+                            enchantment: *enchantment,
+                            enchantment_level: *enchantment_level,
+                            tier: *tier,
+                        });
+                    }
                 }
                 EventKind::NeutralSlotState {
                     slot,
@@ -109,9 +114,10 @@ impl NeutralFacts {
         }
     }
 
-    /// Drops absent seats and entries disallowed for `viewer` (including stale enemy data across
-    /// `ViewAs` switches from full-map to one side).
-    pub(crate) fn prune(&mut self, world: &WorldView, viewer: Option<Team>, viewer_changed: bool) {
+    /// Drops absent seats and entries disallowed for `viewer`: enemy crafting is always cleared
+    /// for side-scoped streams, and fogged enemy equipped/slot_state facts are cleared on every
+    /// tick so live cooldowns and unseen slots never leak across normal ticks or `ViewAs` switches.
+    pub(crate) fn prune(&mut self, world: &WorldView, viewer: Option<Team>) {
         for index in 0..MAX_SEATS {
             let slot = SlotId(index as u8);
             let Some(player) = world.player(slot) else {
@@ -124,7 +130,7 @@ impl NeutralFacts {
                 && player.team != team
             {
                 self.crafting[index] = None;
-                if viewer_changed && player.unit.and_then(|unit| world.unit(unit)).is_none() {
+                if !slot_visible_to(world, slot, team) {
                     self.equipped[index] = None;
                     self.slot_state[index] = None;
                 }
@@ -173,11 +179,15 @@ impl NeutralFacts {
 }
 
 /// Whether `team` may observe `slot`'s equipped neutral item in `world`.
-fn slot_visible_to(world: &WorldView, slot: SlotId, team: Team) -> bool {
+pub(crate) fn slot_visible_to(world: &WorldView, slot: SlotId, team: Team) -> bool {
     let Some(player) = world.player(slot) else {
         return false;
     };
-    player.team == team || player.unit.and_then(|unit| world.unit(unit)).is_some()
+    player.team == team
+        || player
+            .unit
+            .and_then(|unit| world.unit(unit))
+            .is_some_and(|unit| unit.seen_by.is_none_or(|by| by.by(team)))
 }
 
 /// Whether an event is a neutral state update folded onto [`NeutralFacts`] rather than a one-shot
@@ -452,7 +462,7 @@ mod tests {
             players: full_view.players.clone(),
             ..WorldView::default()
         };
-        facts.prune(&radiant_view, Some(Team::Radiant), true);
+        facts.prune(&radiant_view, Some(Team::Radiant));
         assert!(facts.crafting(SlotId(0)).is_some());
         assert!(
             facts.crafting(SlotId(1)).is_none(),

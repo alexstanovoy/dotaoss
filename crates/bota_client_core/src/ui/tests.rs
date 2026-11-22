@@ -4470,8 +4470,46 @@ fn spectator_and_replay_neutral_visibility_gates_by_viewer_and_pov() {
         "replay POV must hide fogged enemy neutral slot"
     );
     assert!(!replay.can_craft_panel_neutral(), "replay POV is read-only");
+    // Pressing neutral slot in replay POV must never enter aiming or send orders.
+    replay.act(crate::ui::Intent::Press {
+        slot: Slot::Item(crate::ui::slots::NEUTRAL_SLOT),
+        ctrl: false,
+    });
+    assert_eq!(replay.aiming, None);
 
-    // 2. Live spectator ViewAs: None -> Some(Radiant) clears Dire immediately.
+    // Cycle NextEyes -> Dire POV -> None (full replay): BOTH teams' facts stay intact!
+    replay.act(crate::ui::Intent::NextEyes);
+    assert_eq!(replay.fog_team(), Some(Team::Dire));
+    assert!(replay.neutral_crafting(SlotId(0)).is_none());
+    assert_eq!(
+        replay.neutral_crafting(SlotId(1)).map(|c| c.madstone),
+        Some(5)
+    );
+    assert_eq!(
+        replay.neutral_slot(SlotId(1)).map(|e| e.artifact),
+        Some(dice)
+    );
+    replay.act(crate::ui::Intent::NextEyes);
+    assert_eq!(replay.fog_team(), None);
+    assert_eq!(
+        replay.neutral_crafting(SlotId(0)).map(|c| c.madstone),
+        Some(6)
+    );
+    assert_eq!(
+        replay.neutral_crafting(SlotId(1)).map(|c| c.madstone),
+        Some(5)
+    );
+    assert_eq!(
+        replay.neutral_slot(SlotId(0)).map(|e| e.artifact),
+        Some(cup)
+    );
+    assert_eq!(
+        replay.neutral_slot(SlotId(1)).map(|e| e.artifact),
+        Some(dice)
+    );
+
+    // 2. Live spectator ViewAs: None -> Some(Radiant) clears Dire immediately, and pressing
+    // NEUTRAL_SLOT as a spectator never enters aiming or sends an order.
     let mut spec = a_silent_app();
     spec.handle(start);
     spec.handle(make_snapshot(10, None, vec![rad_unit.clone(), dire_unit]));
@@ -4482,6 +4520,31 @@ fn spectator_and_replay_neutral_visibility_gates_by_viewer_and_pov() {
     });
     assert!(spec.neutral_crafting(SlotId(0)).is_some());
     assert!(spec.neutral_crafting(SlotId(1)).is_some());
+    assert!(
+        spec.item_in(crate::ui::slots::NEUTRAL_SLOT).is_none(),
+        "spectator must not resolve NEUTRAL_SLOT as an actionable item"
+    );
+    spec.act(crate::ui::Intent::Press {
+        slot: Slot::Item(crate::ui::slots::NEUTRAL_SLOT),
+        ctrl: false,
+    });
+    assert_eq!(spec.aiming, None);
+
+    // Tier-0 NeutralEquipped clears an equipped neutral slot cleanly (ResetHero).
+    spec.handle(ServerMsg::Events {
+        tick: 11,
+        events: vec![EventKind::NeutralEquipped {
+            slot: SlotId(1),
+            artifact: ItemId(0),
+            enchantment: ItemId(0),
+            enchantment_level: 0,
+            tier: 0,
+        }],
+    });
+    assert!(
+        spec.neutral_slot(SlotId(1)).is_none(),
+        "tier-0 NeutralEquipped must clear equipped neutral slot"
+    );
 
     // Server sends ViewAs(Radiant) snapshot (viewer = Some(Radiant), Dire unit fogged out,
     // side-filtered snapshots carry `seen_by: None` and hide enemy private player fields).
@@ -4492,12 +4555,12 @@ fn spectator_and_replay_neutral_visibility_gates_by_viewer_and_pov() {
     dire_player_side.stash = None;
     dire_player_side.creep_score = None;
     dire_player_side.seen_at = None;
-    let mut side_msg = snapshot_of(11, vec![rad_unit_side], vec![rad_player, dire_player_side]);
+    let mut side_msg = snapshot_of(12, vec![rad_unit_side], vec![rad_player, dire_player_side]);
     if let ServerMsg::Snapshot { view } = &mut side_msg {
         view.viewer = Some(Team::Radiant);
     }
     spec.handle(side_msg);
-    assert_eq!(spec.view().map(|v| v.tick), Some(11));
+    assert_eq!(spec.view().map(|v| v.tick), Some(12));
     assert_eq!(spec.fog_team(), Some(Team::Radiant));
     assert!(spec.neutral_crafting(SlotId(0)).is_some());
     assert!(

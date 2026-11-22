@@ -559,6 +559,9 @@ struct Watcher {
     late: bool,
     /// The name it announced, as a seat's is shown.
     name: String,
+    /// Whether this spectator needs a one-shot catch-up of neutral crafting & equipped facts
+    /// (on mid-match join or `ViewAs` switch).
+    needs_neutral_sync: bool,
 }
 
 /// How a spectator may watch.
@@ -1223,6 +1226,7 @@ impl Server {
             locked: eyes.is_some(),
             late: watch == Watch::Late,
             name: bota_core::clean_name(name),
+            needs_neutral_sync: true,
         });
         Ok(())
     }
@@ -2008,7 +2012,7 @@ impl Server {
     /// its own eyes and in its side's names, and records it. Returns the tick
     /// for the late spectators when they may watch.
     fn publish_tick(
-        &self,
+        &mut self,
         world: &World,
         told: Told,
         replay: &mut ReplayWriter,
@@ -2052,6 +2056,7 @@ impl Server {
         // Only a spectator whose key fixed its eyes on a seat is told that
         // seat's orders live; borrowed eyes lend fog, never orders.
         let locked = |id: PlayerId| self.spectators.iter().any(|w| w.id == id && w.locked);
+        let mut synced_spectators = Vec::new();
         for conn in self.conns.iter().filter(|c| watching(c.id)) {
             let Some((eyes, viewing)) = self.sight_of(conn.id) else {
                 continue;
@@ -2066,8 +2071,19 @@ impl Server {
                     &full_events,
                 ),
             };
+            let needs_sync = self
+                .spectators
+                .iter()
+                .any(|w| w.id == conn.id && !w.late && w.needs_neutral_sync);
             if let Some(frame) = frame {
-                conn.send_tick(frame.clone(), world.tick, told.clone());
+                if needs_sync {
+                    let mut catchup = world.neutral_crafting_catchup_events(viewing);
+                    catchup.extend(told.iter().cloned());
+                    conn.send_tick(frame.clone(), world.tick, catchup);
+                    synced_spectators.push(conn.id);
+                } else {
+                    conn.send_tick(frame.clone(), world.tick, told.clone());
+                }
             }
             if let (Some(eyes), Some(team)) = (eyes.filter(|_| locked(conn.id)), viewing) {
                 let told = seat_orders(taken, eyes, (handles, team), world.tick);
@@ -2077,6 +2093,11 @@ impl Server {
                         orders: told,
                     });
                 }
+            }
+        }
+        for id in synced_spectators {
+            if let Some(watcher) = self.spectators.iter_mut().find(|w| w.id == id) {
+                watcher.needs_neutral_sync = false;
             }
         }
         if !events.is_empty() {
@@ -2301,8 +2322,10 @@ impl Server {
                 let eyes = seat.filter(|seat| self.roster.seats.iter().any(|s| s.slot == *seat));
                 if let Some(spectator) =
                     self.spectators.iter_mut().find(|w| w.id == id && !w.locked)
+                    && spectator.eyes != eyes
                 {
                     spectator.eyes = eyes;
+                    spectator.needs_neutral_sync = true;
                 }
             }
             ClientMsg::Say(line) => self.say(id, line, Some((world, &inbox.handles))),
@@ -2440,6 +2463,7 @@ mod tests {
             locked: false,
             late: false,
             name: String::new(),
+            needs_neutral_sync: false,
         }];
         for team in [None, Some(Team::Radiant), Some(Team::Dire)] {
             assert!(

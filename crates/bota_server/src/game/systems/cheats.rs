@@ -817,7 +817,9 @@ impl World {
         if self.neutral_crafting.enabled
             && let Some(nc) = self.neutral_crafting.seats.get_mut(seat)
         {
+            let emitted = nc.emitted;
             *nc = crate::game::NeutralCraftingSeat::default();
+            nc.emitted = emitted;
             self.ensure_neutral_offers();
         }
         let at = hero_spawn_pos(self.map, team);

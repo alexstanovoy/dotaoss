@@ -575,7 +575,6 @@ impl ClientSession {
     }
 
     fn fold_snapshot(&mut self, view: &WorldView) {
-        let prev_viewer = self.viewer();
         let viewer = self.owner.map_or(view.viewer, |owner| Some(owner.team));
         self.tracks
             .fold_snapshot(view, self.owner, viewer, self.options.forget_after_ticks);
@@ -585,7 +584,7 @@ impl ClientSession {
         );
         self.memory.fold(view);
         self.missiles.fold(view.tick, &view.projectiles, &view.loot);
-        self.neutral.prune(view, viewer, prev_viewer != viewer);
+        self.neutral.prune(view, viewer);
     }
 
     /// Notes the folded snapshot in the stream's state and answers the
@@ -902,19 +901,35 @@ impl ClientSession {
         Some((nc.offer_tier?, &nc.artifacts, &nc.enchantments))
     }
 
-    /// A seat's equipped neutral slot, if told on this stream.
+    /// Whether the current viewer may observe `slot`'s equipped neutral item and slot state.
+    fn may_see_neutral_slot(&self, slot: SlotId) -> bool {
+        let Some(viewer) = self.viewer() else {
+            return true;
+        };
+        let Some(view) = self.current.as_ref() else {
+            return self.slot() == Some(slot);
+        };
+        neutral::slot_visible_to(view, slot, viewer)
+    }
+
+    /// A seat's equipped neutral slot, if told on this stream and visible to the current viewer.
     pub fn neutral_slot(&self, slot: SlotId) -> Option<NeutralEquipped> {
-        self.neutral.equipped(slot)
+        self.may_see_neutral_slot(slot)
+            .then(|| self.neutral.equipped(slot))
+            .flatten()
     }
 
     /// This seat's equipped neutral slot, if any.
     pub fn my_neutral_slot(&self) -> Option<NeutralEquipped> {
-        self.neutral.equipped(self.slot()?)
+        self.neutral_slot(self.slot()?)
     }
 
     /// Synthesizes an [`ItemView`] for a seat's equipped neutral artifact at the latest snapshot
     /// tick, combining [`EventKind::NeutralEquipped`] and [`EventKind::NeutralSlotState`].
     pub fn neutral_item_view(&self, slot: SlotId) -> Option<bota_proto::ItemView> {
+        if !self.may_see_neutral_slot(slot) {
+            return None;
+        }
         let tick = self.current.as_ref()?.tick;
         self.neutral.item_view(slot, tick)
     }
@@ -926,12 +941,14 @@ impl ClientSession {
 
     /// Whether a seat's equipped neutral artifact toggle is currently active (`true`), if known.
     pub fn neutral_active(&self, slot: SlotId) -> Option<bool> {
-        self.neutral.slot_state(slot).map(|state| state.active)
+        self.neutral_slot_state(slot).map(|state| state.active)
     }
 
-    /// Runtime active/cooldown/cost state of a seat's neutral slot, if known.
+    /// Runtime active/cooldown/cost state of a seat's neutral slot, if visible to the viewer.
     pub fn neutral_slot_state(&self, slot: SlotId) -> Option<NeutralSlotState> {
-        self.neutral.slot_state(slot)
+        self.may_see_neutral_slot(slot)
+            .then(|| self.neutral.slot_state(slot))
+            .flatten()
     }
 
     /// Whether this seat may issue [`Order::Use`] for [`ItemSlot::NEUTRAL`] right now, using the

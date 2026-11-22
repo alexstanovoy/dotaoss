@@ -152,7 +152,14 @@ impl App {
     /// town portal slot is a hero's alone.
     pub fn item_in(&self, slot: u8) -> Option<ItemView> {
         if slot == NEUTRAL_SLOT {
-            return self.panel_neutral_item_view();
+            if self.my_slot.is_none() || self.pov.is_some() || !self.controls_selection() {
+                return None;
+            }
+            let is_hero = self
+                .slot_unit()
+                .is_some_and(|unit| unit.kind == bota_proto::UnitKind::Hero)
+                || self.dead_kit().is_some();
+            return is_hero.then(|| self.panel_neutral_item_view()).flatten();
         }
         if slot == TOWN_PORTAL_SLOT {
             return match self.slot_unit() {

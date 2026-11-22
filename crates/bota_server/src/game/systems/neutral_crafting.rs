@@ -5,7 +5,7 @@ use bota_core::{
     camp_madstone_award, craft_neutral_refusal, draw_neutral_offer, hero_def, madstone_cap,
     neutral_craft_cost, neutral_game_seconds, neutral_tier_unlocked, next_neutral_tier,
 };
-use bota_proto::{EventKind, NeutralCraftingView, RejectReason, SlotId, Team};
+use bota_proto::{EventKind, ItemId, NeutralCraftingView, RejectReason, SlotId, Team};
 
 use crate::game::{
     Entity, Event, EventVisibility, ItemStack, NeutralCraftingEmitted, NeutralCraftingSeat,
@@ -319,7 +319,43 @@ impl World {
         let Some(hero) = self.seats[index].unit else {
             return;
         };
+        let own_side = EventVisibility::OneTeam(seat_team);
+        let vis = if self.alive(hero) {
+            self.who_may_know(hero, None)
+        } else {
+            own_side
+        };
+        let prev = self.neutral_crafting.seats[index].emitted.equipped;
         let Some(equipped) = self.inventory.get(hero).and_then(|bag| bag.neutral) else {
+            // Hero lost its equipped neutral item (e.g. ResetHero): tell any team that had
+            // previously observed an equipped item once the hero is visible to them.
+            let clear_radiant = vis.tells(Team::Radiant) && prev[0].is_some();
+            let clear_dire = vis.tells(Team::Dire) && prev[1].is_some();
+            if !(clear_radiant || clear_dire) {
+                return;
+            }
+            let cache = &mut self.neutral_crafting.seats[index].emitted;
+            if clear_radiant {
+                cache.equipped[0] = None;
+                cache.slot_state[0] = None;
+            }
+            if clear_dire {
+                cache.equipped[1] = None;
+                cache.slot_state[1] = None;
+            }
+            let emit_vis = EventVisibility::of(clear_radiant, clear_dire);
+            events.push(Event::Fact {
+                kind: EventKind::NeutralEquipped {
+                    slot: seat_slot,
+                    artifact: ItemId(0),
+                    enchantment: ItemId(0),
+                    enchantment_level: 0,
+                    tier: 0,
+                },
+                visible_to: emit_vis,
+                gold_hidden_from: None,
+                source_told_to: emit_vis,
+            });
             return;
         };
         let key = NeutralEquippedKey {
@@ -328,13 +364,6 @@ impl World {
             enchantment_level: equipped.enchantment.level,
             tier: equipped.tier,
         };
-        let own_side = EventVisibility::OneTeam(seat_team);
-        let vis = if self.alive(hero) {
-            self.who_may_know(hero, None)
-        } else {
-            own_side
-        };
-        let prev = self.neutral_crafting.seats[index].emitted.equipped;
         let tell_radiant = vis.tells(Team::Radiant) && prev[0] != Some(key);
         let tell_dire = vis.tells(Team::Dire) && prev[1] != Some(key);
         if !(tell_radiant || tell_dire) {
@@ -428,5 +457,76 @@ impl World {
             gold_hidden_from: None,
             source_told_to: emit_vis,
         });
+    }
+
+    /// Read-only catch-up neutral facts for a live spectator who just joined mid-match or
+    /// switched `ViewAs` (`viewing == None` for full map, `Some(team)` for one side).
+    pub(crate) fn neutral_crafting_catchup_events(&self, viewing: Option<Team>) -> Vec<EventKind> {
+        if !self.neutral_crafting.enabled {
+            return Vec::new();
+        }
+        let seconds = neutral_game_seconds(self.clock(), self.schedule());
+        let mut out = Vec::new();
+        for (index, seat) in self.seats.iter().enumerate() {
+            let Some(nc) = self.neutral_crafting.seats.get(index).copied() else {
+                continue;
+            };
+            if viewing.is_none_or(|team| team == seat.team) {
+                let offer_tier = nc.offer.map(|offer| offer.tier);
+                let craft_cost =
+                    offer_tier.and_then(|_| neutral_craft_cost(nc.crafted_tier, nc.recrafts));
+                let cap = madstone_cap(nc.crafted_tier, seconds);
+                let (artifacts, enchantments) = match nc.offer {
+                    Some(offer) => (offer.artifacts().to_vec(), offer.enchantments().to_vec()),
+                    None => (Vec::new(), Vec::new()),
+                };
+                out.push(EventKind::NeutralCrafting(Box::new(NeutralCraftingView {
+                    slot: seat.slot,
+                    madstone: nc.madstone,
+                    madstone_cap: cap,
+                    crafted_tier: nc.crafted_tier,
+                    recrafts: nc.recrafts,
+                    offer_tier,
+                    craft_cost,
+                    artifacts,
+                    enchantments,
+                })));
+            }
+            let Some(hero) = seat.unit else {
+                continue;
+            };
+            let Some(equipped) = self.inventory.get(hero).and_then(|bag| bag.neutral) else {
+                continue;
+            };
+            let own_side = EventVisibility::OneTeam(seat.team);
+            let vis = if self.alive(hero) {
+                self.who_may_know(hero, None)
+            } else {
+                own_side
+            };
+            if viewing.is_none_or(|team| vis.tells(team)) {
+                out.push(EventKind::NeutralEquipped {
+                    slot: seat.slot,
+                    artifact: equipped.artifact.id,
+                    enchantment: equipped.enchantment.id,
+                    enchantment_level: equipped.enchantment.level,
+                    tier: equipped.tier,
+                });
+                let stack = equipped.artifact;
+                let ready_at = if stack.cooldown > 0 {
+                    self.tick.saturating_add(stack.cooldown)
+                } else {
+                    0
+                };
+                let mana_cost = self.item_mana_cost(hero, stack.id);
+                out.push(EventKind::NeutralSlotState {
+                    slot: seat.slot,
+                    ready_at,
+                    active: stack.active,
+                    mana_cost,
+                });
+            }
+        }
+        out
     }
 }

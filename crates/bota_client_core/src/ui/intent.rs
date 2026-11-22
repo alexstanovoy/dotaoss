@@ -221,6 +221,13 @@ impl App {
 
     /// Answers a press of one slot. What a press means is [`press`].
     fn press_slot(&mut self, slot: Slot, ctrl: bool) {
+        if self.my_slot.is_none()
+            || self.pov.is_some()
+            || !self.controls_selection()
+            || self.over.is_some()
+        {
+            return;
+        }
         // Taken up already, a Ward Dispenser pressed again switches the kind
         // of ward it plants and stays taken up: Dota's double tap.
         if self.aiming == Some(slot)
