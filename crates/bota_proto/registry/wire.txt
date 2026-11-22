@@ -947,3 +947,8 @@ field EventKind::NeutralEquipped 1 artifact: ItemId
 field EventKind::NeutralEquipped 2 enchantment: ItemId
 field EventKind::NeutralEquipped 3 enchantment_level: u8
 field EventKind::NeutralEquipped 4 tier: u8
+variant Cheat 38 ToggleUpgrade {}
+field Cheat::ToggleUpgrade 0 scepter: bool
+variant Cheat 39 RefreshHero {}
+field Cheat::RefreshHero 0 spells: bool
+field Cheat::RefreshHero 1 health: bool

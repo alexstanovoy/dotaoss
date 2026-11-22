@@ -255,6 +255,23 @@ impl World {
                     self.raise_ability(hero, usize::from(slot));
                 }
             }
+            Cheat::ToggleUpgrade { scepter } => {
+                if let Some(seat) = hero_seat {
+                    let upgrades = &mut self.seats[seat].upgrades;
+                    let held = if scepter {
+                        &mut upgrades.scepter_blessing
+                    } else {
+                        &mut upgrades.shard
+                    };
+                    *held = !*held;
+                    self.settle();
+                }
+            }
+            Cheat::RefreshHero { spells, health } => {
+                if let Some(hero) = hero_seat.and_then(|seat| self.seats[seat].unit) {
+                    self.refresh_hero(hero, spells, health);
+                }
+            }
             Cheat::UnlearnAbilities => {
                 if let Some(seat) = hero_seat
                     && let Some(hero) = self.seats[seat].unit
@@ -476,6 +493,11 @@ impl World {
                 hero_unit(Some(unit))?;
                 living(Some(unit))?;
             }
+            Cheat::ToggleUpgrade { .. } | Cheat::RefreshHero { .. } => {
+                let unit = unit.ok_or(RejectReason::HeroDead)?;
+                hero_unit(Some(unit))?;
+                living(Some(unit))?;
+            }
             Cheat::LearnAbility { slot } => {
                 let unit = unit.ok_or(RejectReason::HeroDead)?;
                 hero_unit(Some(unit))?;
@@ -589,6 +611,29 @@ impl World {
             glyph.usable_at = now;
         }
         self.refresh_scans();
+    }
+
+    /// A hero's spells and items made ready and its pools filled, as asked.
+    fn refresh_hero(&mut self, hero: Entity, spells: bool, health: bool) {
+        if health {
+            self.fill_pools(hero);
+        }
+        if spells {
+            if let Some(book) = self.abilities.get_mut(hero) {
+                for slot in book.slots.iter_mut() {
+                    slot.cooldown = 0;
+                }
+            }
+            if let Some(bag) = self.inventory.get_mut(hero) {
+                for stack in bag.every_stack_mut() {
+                    stack.cooldown = 0;
+                    stack.mute = 0;
+                }
+            }
+            if let Some(seat) = self.seats.iter_mut().find(|seat| seat.unit == Some(hero)) {
+                seat.item_clocks.clear();
+            }
+        }
     }
 
     /// Puts an item into the hero's bag for nothing, or into the stash when

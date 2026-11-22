@@ -47,6 +47,14 @@ fn appended_cheats_keep_their_wire_positions() {
             },
         ),
         (35, Cheat::LearnAbility { slot: 1 }),
+        (38, Cheat::ToggleUpgrade { scepter: true }),
+        (
+            39,
+            Cheat::RefreshHero {
+                spells: true,
+                health: false,
+            },
+        ),
     ];
     for (index, cheat) in orders {
         let encoded = postcard::to_allocvec(&cheat).expect("encode cheat");

@@ -607,6 +607,8 @@ impl OrderContext<'_> {
                     | Cheat::MaxAbilities
                     | Cheat::UnlearnAbilities
                     | Cheat::LearnAbility { .. }
+                    | Cheat::ToggleUpgrade { .. }
+                    | Cheat::RefreshHero { .. }
                     | Cheat::Restore { .. }
             )
         {

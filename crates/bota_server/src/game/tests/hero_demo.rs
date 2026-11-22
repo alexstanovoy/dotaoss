@@ -3025,3 +3025,71 @@ fn a_match_without_cheats_tells_no_switches() {
     let _ = &mut local;
     assert_eq!(view.expect("a snapshot").cheats, None);
 }
+
+#[test]
+fn the_upgrade_buttons_toggle_the_shard_and_the_scepter_of_the_hero() {
+    let mut demo = Demo::on(HERO_DEMO_ID);
+    demo.run(1);
+    let held = |demo: &Demo| demo.me().upgrades.expect("the player is told its upgrades");
+    assert!(!held(&demo).shard && !held(&demo).scepter_blessing);
+    demo.cheat(Cheat::ToggleUpgrade { scepter: false });
+    demo.run(1);
+    assert!(held(&demo).shard && !held(&demo).scepter_blessing);
+    demo.cheat(Cheat::ToggleUpgrade { scepter: true });
+    demo.run(1);
+    assert!(held(&demo).shard && held(&demo).scepter_blessing);
+    demo.cheat(Cheat::ToggleUpgrade { scepter: false });
+    demo.run(1);
+    assert!(
+        !held(&demo).shard && held(&demo).scepter_blessing,
+        "a second press gives it up"
+    );
+}
+
+#[test]
+fn refresh_spells_readies_the_abilities_and_refresh_health_fills_the_pools_each_alone() {
+    let mut demo = demo_of(HeroId::PUDGE);
+    demo.cheat(Cheat::Levels { count: 5 });
+    demo.cheat(Cheat::MaxAbilities);
+    let at = demo.hero().expect("the hero").pos + Vec2::from_ints(300, 0);
+    demo.step(&[Order::Cast {
+        slot: AbilitySlot(0),
+        target: Target::Pos(at),
+    }]);
+    demo.run(40);
+    demo.cheat(Cheat::SetPools {
+        health: 20,
+        mana: 5,
+    });
+    demo.run(1);
+    let hero = |demo: &Demo| demo.hero().expect("the hero").clone();
+    assert!(
+        hero(&demo).abilities.iter().any(|a| a.cooldown_left > 0),
+        "a spell waits"
+    );
+    let before = hero(&demo);
+    demo.cheat(Cheat::RefreshHero {
+        spells: false,
+        health: true,
+    });
+    demo.run(1);
+    let after = hero(&demo);
+    assert_eq!(after.hp, after.max_hp);
+    assert!(
+        after.abilities.iter().any(|a| a.cooldown_left > 0),
+        "health alone readies no spell"
+    );
+    assert!(before.hp < before.max_hp);
+    demo.cheat(Cheat::SetPools {
+        health: 20,
+        mana: 5,
+    });
+    demo.cheat(Cheat::RefreshHero {
+        spells: true,
+        health: false,
+    });
+    demo.run(1);
+    let ready = hero(&demo);
+    assert!(ready.abilities.iter().all(|a| a.cooldown_left == 0));
+    assert!(ready.hp < ready.max_hp, "spells alone fill no pool");
+}

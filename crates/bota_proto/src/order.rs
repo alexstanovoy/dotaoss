@@ -330,6 +330,13 @@ pub enum Cheat {
     /// A simulator extension: advances the game clock to `seconds` past the horn
     /// (`0..=MAX_CHEAT_GAME_TIME_SECS`), never moving it backwards.
     SetGameTime { seconds: u32 },
+    /// Dota's Hero Demo's Scepter and Shard buttons: the hero the order is for takes the
+    /// upgrade (the Scepter's Blessing when `scepter`, else the Shard) if it has not got it,
+    /// and gives it up if it has.
+    ToggleUpgrade { scepter: bool },
+    /// Dota's Hero Demo's Refresh: the hero the order is for gets its spells and items ready
+    /// (`spells`) and its health and mana full (`health`). At least one is asked.
+    RefreshHero { spells: bool, health: bool },
 }
 
 /// The most experience one [`Cheat::Experience`] puts into a hero: more than every level holds.
@@ -637,7 +644,9 @@ impl Order {
                     | Cheat::LearnAbility { .. }
                     | Cheat::Restore { .. }
                     | Cheat::Madstone { .. }
-                    | Cheat::SetGameTime { .. },
+                    | Cheat::SetGameTime { .. }
+                    | Cheat::ToggleUpgrade { .. }
+                    | Cheat::RefreshHero { .. },
             }
             | Order::Buy { .. }
             | Order::Sell { .. }
@@ -710,7 +719,9 @@ impl Order {
                     | Cheat::LearnAbility { .. }
                     | Cheat::Restore { .. }
                     | Cheat::Madstone { .. }
-                    | Cheat::SetGameTime { .. },
+                    | Cheat::SetGameTime { .. }
+                    | Cheat::ToggleUpgrade { .. }
+                    | Cheat::RefreshHero { .. },
             }
             | Order::Buy { .. }
             | Order::Sell { .. }
