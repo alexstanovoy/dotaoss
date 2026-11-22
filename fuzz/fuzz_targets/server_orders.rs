@@ -50,6 +50,7 @@ fn config(knobs: u8) -> MatchConfig {
         runes: bota_core::map_of(MapId(if knobs & 1 == 0 { 2 } else { 0 })).default_runes,
         catalogue: bota_core::Catalogue::FULL,
         economy_events: Vec::new(),
+        neutral_items: false,
     }
 }
 
