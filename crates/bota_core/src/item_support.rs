@@ -171,6 +171,9 @@ pub struct AreaSupport {
     pub health: i32,
     pub mana: i32,
     pub grants: &'static [u8],
+    /// Templates laid on the user alone, besides `grants`: a cost of the use that only its user
+    /// pays (Ash Legion Shield's slow).
+    pub self_grants: &'static [u8],
     pub lockout: Option<u8>,
     /// The margin subtracted from the successful caster's cooldown when its receiver timer is created.
     pub lockout_margin: u32,
@@ -186,6 +189,7 @@ impl AreaSupport {
             health,
             mana,
             grants: &[],
+            self_grants: &[],
             lockout: None,
             lockout_margin: 0,
             dispel_self: false,

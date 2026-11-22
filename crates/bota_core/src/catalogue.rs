@@ -653,6 +653,7 @@ impl Fnv {
             health,
             mana,
             grants,
+            self_grants,
             lockout,
             lockout_margin,
             dispel_self,
@@ -676,6 +677,14 @@ impl Fnv {
         while at < grants.len() {
             fnv = fnv.u64(grants[at] as u64);
             at += 1;
+        }
+        if !self_grants.is_empty() {
+            fnv = fnv.u64(0xDD).u64(self_grants.len() as u64);
+            let mut at = 0;
+            while at < self_grants.len() {
+                fnv = fnv.u64(self_grants[at] as u64);
+                at += 1;
+            }
         }
         fnv
     }

@@ -2010,7 +2010,35 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
         ..neutral_from(&ITEM_CHIPPED_VEST)
     },
-    neutral_from(&ITEM_ASH_LEGION_SHIELD),
+    ItemDef {
+        // Pipe's barrier, physical, on the units a player controls; the slow is the user's alone.
+        modifiers: &[
+            ItemModifier {
+                ticks: ticks(&ITEM_ASH_LEGION_SHIELD, "duration"),
+                barrier: Some(ItemBarrier {
+                    kind: DamageKind::Physical,
+                    amount: int(&ITEM_ASH_LEGION_SHIELD, "block_amount"),
+                }),
+                ..ItemModifier::buff(EffectId(135), Buff::many(&[]))
+            },
+            ItemModifier {
+                ticks: ticks(&ITEM_ASH_LEGION_SHIELD, "duration"),
+                ..ItemModifier::buff(
+                    EffectId(136),
+                    Buff::of(Stat::MovePct, [-int(&ITEM_ASH_LEGION_SHIELD, "slow"); 4]),
+                )
+            },
+        ],
+        aim: Some(Aim::Own),
+        immediate: true,
+        effect: UseSpec::Support(AreaSupport {
+            grants: &[0],
+            self_grants: &[1],
+            reaches: Reach::PlayerCombatants,
+            ..AreaSupport::recovery(int(&ITEM_ASH_LEGION_SHIELD, "block_radius"), 0, 0)
+        }),
+        ..neutral_from(&ITEM_ASH_LEGION_SHIELD)
+    },
     ItemDef {
         carried: Carried {
             attack_heal: int(&ITEM_POSSESSED_MASK, "lifesteal"),

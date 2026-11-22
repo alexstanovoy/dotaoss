@@ -314,6 +314,8 @@ const EFFECT_ROWS: &[EffectDef] = &[
         ..buff(133, "modifier_smoke_of_deceit")
     },
     buff(134, "modifier_item_kobold_cup"),
+    buff(135, "modifier_item_ash_legion_shield"),
+    debuff(136, "bota_item_ash_legion_shield_slow"),
 ];
 
 /// How many effect ids the protocol has ever handed out, retired ones

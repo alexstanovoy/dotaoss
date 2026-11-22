@@ -78,38 +78,13 @@ impl World {
         if health > 0 || mana > 0 {
             self.tell_healed((user, with), target, health, mana);
         }
-        for &index in support.grants {
-            let template = def.modifiers[usize::from(index)];
-            let per_source = effect_def(template.effect).is_some_and(|effect| effect.per_source);
-            let fresh = !self.modifiers.get(target).is_some_and(|on_it| {
-                on_it.active().any(|held| {
-                    held.kind.effect_id() == template.effect
-                        && (!per_source || held.source == Some(user))
-                })
-            });
-            self.put_modifier(
-                target,
-                Modifier::new(
-                    template.kind(item, index, self.tick, false),
-                    Some(user),
-                    Some(with),
-                    Some(template.ticks),
-                ),
-            );
-            if fresh && let Some(steal) = template.movement_steal {
-                let radius = self
-                    .modifiers
-                    .get(target)
-                    .and_then(|on_it| {
-                        on_it.active().find(|held| {
-                            held.kind.effect_id() == template.effect
-                                && (!per_source || held.source == Some(user))
-                        })
-                    })
-                    .and_then(|held| held.cached_radius)
-                    .expect("a created movement effect captures its radius");
-                self.steal_movement(target, item, steal, radius);
-            }
+        let own = if target == user {
+            support.self_grants
+        } else {
+            &[]
+        };
+        for &index in support.grants.iter().chain(own) {
+            self.grant_modifier(user, target, (item, def), index);
         }
         if !locked && let Some(index) = support.lockout {
             let template = def.modifiers[usize::from(index)];
@@ -124,6 +99,49 @@ impl World {
             );
         }
         self.refresh_stats_of(target);
+    }
+
+    /// Lays one of an item's modifier templates on `target`, as a use by `user`; one that steals
+    /// movement starts stealing when it is new.
+    fn grant_modifier(
+        &mut self,
+        user: Entity,
+        target: Entity,
+        (item, def): (ItemId, &ItemDef),
+        index: u8,
+    ) {
+        let with = Inflictor::Item(item);
+        let template = def.modifiers[usize::from(index)];
+        let per_source = effect_def(template.effect).is_some_and(|effect| effect.per_source);
+        let fresh = !self.modifiers.get(target).is_some_and(|on_it| {
+            on_it.active().any(|held| {
+                held.kind.effect_id() == template.effect
+                    && (!per_source || held.source == Some(user))
+            })
+        });
+        self.put_modifier(
+            target,
+            Modifier::new(
+                template.kind(item, index, self.tick, false),
+                Some(user),
+                Some(with),
+                Some(template.ticks),
+            ),
+        );
+        if fresh && let Some(steal) = template.movement_steal {
+            let radius = self
+                .modifiers
+                .get(target)
+                .and_then(|on_it| {
+                    on_it.active().find(|held| {
+                        held.kind.effect_id() == template.effect
+                            && (!per_source || held.source == Some(user))
+                    })
+                })
+                .and_then(|held| held.cached_radius)
+                .expect("a created movement effect captures its radius");
+            self.steal_movement(target, item, steal, radius);
+        }
     }
 
     pub(crate) fn steal_movement(

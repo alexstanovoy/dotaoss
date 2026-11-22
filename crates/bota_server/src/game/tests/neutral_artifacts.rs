@@ -451,3 +451,141 @@ fn artifact04_polliwog_charm_spends_nothing_on_a_foe() {
     run_ticks(&mut world, 10);
     assert_eq!(neutral_stack(&world, hero).cooldown, 0);
 }
+
+/// A unit the Radiant seat controls, standing `dx` units east of mid.
+fn controlled_creep(world: &mut World, dx: i32) -> Entity {
+    let creep = world.spawn_unit(&MELEE_CREEP, Team::Radiant, MID + Vec2::from_ints(dx, 0));
+    world.owner.insert(creep, RADIANT);
+    creep
+}
+
+/// What the barrier a unit wears has left, if it wears one of the effect.
+fn barrier_left(world: &World, unit: Entity, effect: EffectId) -> Option<i32> {
+    world
+        .modifiers
+        .get(unit)?
+        .active()
+        .find_map(|held| match held.kind {
+            bota_core::ModifierKind::ItemBuff { amount, .. } if held.kind.effect_id() == effect => {
+                Some(amount)
+            }
+            _ => None,
+        })
+}
+
+fn shield_world() -> (World, ItemId, [Entity; 4]) {
+    let (mut world, shield) = world_with_tier1_artifact("item_ash_legion_shield");
+    duel_at_mid(&mut world);
+    let radius = value(shield, "block_radius");
+    let near_owned = controlled_creep(&mut world, radius - 100);
+    let far_owned = controlled_creep(&mut world, -(radius + 100));
+    let near_lane = world.spawn_unit(
+        &MELEE_CREEP,
+        Team::Radiant,
+        MID + Vec2::from_ints(0, radius - 100),
+    );
+    world.settle();
+    let hero = hero_of(&world, RADIANT);
+    (world, shield, [hero, near_owned, far_owned, near_lane])
+}
+
+#[test]
+fn artifact07_ash_legion_shield_walls_the_units_a_player_controls_within_its_radius() {
+    let (mut world, shield, [hero, near_owned, far_owned, near_lane]) = shield_world();
+    let barrier = item_def(shield).expect("shield").modifiers[0].effect;
+    give(&mut world, RADIANT, neutral_use(Target::None));
+    run_ticks(&mut world, 2);
+    let amount = value(shield, "block_amount");
+    assert_eq!(
+        barrier_left(&world, hero, barrier),
+        Some(amount),
+        "its user"
+    );
+    assert_eq!(barrier_left(&world, near_owned, barrier), Some(amount));
+    assert_eq!(
+        barrier_left(&world, far_owned, barrier),
+        None,
+        "past radius"
+    );
+    assert_eq!(
+        barrier_left(&world, near_lane, barrier),
+        None,
+        "no player's"
+    );
+    let foe = hero_of(&world, DIRE);
+    assert_eq!(barrier_left(&world, foe, barrier), None, "a foe");
+}
+
+#[test]
+fn artifact07_ash_legion_shield_slows_only_its_user() {
+    let (mut world, shield, [hero, near_owned, ..]) = shield_world();
+    let (hero_before, creep_before) = (
+        world.stats.get(hero).expect("stats").move_speed,
+        world.stats.get(near_owned).expect("stats").move_speed,
+    );
+    give(&mut world, RADIANT, neutral_use(Target::None));
+    run_ticks(&mut world, 2);
+    let lost = hero_before - world.stats.get(hero).expect("stats").move_speed;
+    let expected = Fixed {
+        raw: hero_before.raw * value(shield, "slow") / 100,
+    };
+    assert!(
+        (lost - expected).raw.abs() <= 64,
+        "lost {lost:?} of {expected:?}"
+    );
+    assert_eq!(
+        world.stats.get(near_owned).expect("stats").move_speed,
+        creep_before
+    );
+}
+
+#[test]
+fn artifact07_ash_legion_shield_takes_physical_damage_before_health_and_is_spent() {
+    let (mut world, shield, [hero, ..]) = shield_world();
+    let barrier = item_def(shield).expect("shield").modifiers[0].effect;
+    give(&mut world, RADIANT, neutral_use(Target::None));
+    let full = world.health.get(hero).expect("health").hp;
+    let hit = |world: &mut World, amount| {
+        give(
+            world,
+            RADIANT,
+            Order::Cheat {
+                cheat: Cheat::Damage {
+                    target: Target::None,
+                    amount,
+                    kind: bota_proto::DamageKind::Physical,
+                },
+            },
+        );
+    };
+    hit(&mut world, 100);
+    assert_eq!(world.health.get(hero).expect("health").hp, full, "soaked");
+    let left = barrier_left(&world, hero, barrier).expect("the barrier stands");
+    assert!(left < value(shield, "block_amount"), "it took the blow");
+    hit(&mut world, 500);
+    assert!(
+        world.health.get(hero).expect("health").hp < full,
+        "overflow"
+    );
+    assert_eq!(barrier_left(&world, hero, barrier), None, "it is spent");
+}
+
+#[test]
+fn artifact07_ash_legion_shield_waits_its_cooldown_and_lapses_after_its_duration() {
+    let (mut world, shield, [hero, ..]) = shield_world();
+    let barrier = item_def(shield).expect("shield").modifiers[0].effect;
+    give(&mut world, RADIANT, neutral_use(Target::None));
+    let wait = neutral_stack(&world, hero).cooldown;
+    let def = item_def(shield).expect("shield");
+    assert!(
+        (def.cooldown - 2..=def.cooldown).contains(&wait),
+        "waits {wait}"
+    );
+    assert_eq!(
+        world.validate_order(RADIANT, None, &neutral_use(Target::None)),
+        Err(RejectReason::OnCooldown)
+    );
+    let seconds = value(shield, "duration") as u32;
+    run_ticks(&mut world, (seconds + 1) * rules::TICKS_PER_SECOND);
+    assert_eq!(barrier_left(&world, hero, barrier), None);
+}
