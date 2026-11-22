@@ -2,6 +2,7 @@
 //! back by a pure-Rust decoder (in the browser too). A replay is untrusted
 //! input, so what it may make a player hold and do is bounded.
 
+use std::error::Error as _;
 use std::io::{self, ErrorKind, Read};
 
 use bota_proto::MAX_PAYLOAD_LEN;
@@ -52,7 +53,7 @@ struct Counted {
     taken: u64,
     /// Bytes unpacked so far, against the bomb bound.
     unpacked: u64,
-    /// The file has run out: a stream that breaks after this was cut short.
+    /// Whether the underlying file has returned EOF (`Ok(0)`).
     ended: bool,
 }
 
@@ -239,6 +240,42 @@ fn check_unpacked_bounds(counted: &mut Counted, read: usize) -> io::Result<()> {
     counted.check_file_size()
 }
 
+/// Whether `error` came from hitting EOF while reading stream bytes (a truncated stream) rather
+/// than corrupt data rejected by the decoder (a bad checksum, reserved block, invalid FSE/Huffman
+/// table, etc.).
+fn is_eof_decode_error(error: &io::Error) -> bool {
+    if error.kind() == ErrorKind::UnexpectedEof {
+        return true;
+    }
+    let mut current: Option<&(dyn std::error::Error + 'static)> = error
+        .get_ref()
+        .map(|inner| inner as _)
+        .or_else(|| error.source());
+    while let Some(source) = current {
+        if let Some(io_err) = source.downcast_ref::<io::Error>()
+            && io_err.kind() == ErrorKind::UnexpectedEof
+        {
+            return true;
+        }
+        current = source.source();
+    }
+    false
+}
+
+/// Classifies a decoder error: only a stream whose underlying file hit EOF AND whose decoder
+/// failed with an EOF I/O error is `UnexpectedEof` ("cut short"); any decoder rejection (even
+/// after EOF was observed) is `InvalidData`.
+fn classify_decode_error(ended: bool, error: &io::Error) -> io::Error {
+    if ended && is_eof_decode_error(error) {
+        io::Error::new(
+            ErrorKind::UnexpectedEof,
+            format!("the replay's stream is cut short: {error}"),
+        )
+    } else {
+        invalid(format!("the replay's stream is broken: {error}"))
+    }
+}
+
 /// Reads from an open stream, within the bomb bound; at its end, refuses
 /// bytes after it.
 fn read_open(
@@ -250,15 +287,7 @@ fn read_open(
         Err(error) => {
             let counted = decoder.get_mut();
             counted.check_file_size()?;
-            // A file that ends inside its stream was cut short, which a reader of metadata may
-            // forgive; one that breaks with bytes left is corrupt or hostile.
-            if counted.ended {
-                return Err(io::Error::new(
-                    ErrorKind::UnexpectedEof,
-                    format!("the replay's stream is cut short: {error}"),
-                ));
-            }
-            return Err(invalid(format!("the replay's stream is broken: {error}")));
+            return Err(classify_decode_error(counted.ended, &error));
         }
     };
     let counted = decoder.get_mut();

@@ -266,7 +266,11 @@ fn metadata_keeps_the_seated_player_name_for_a_standalone_replay() {
     let rebuilt =
         bota_client_core::meta_of_replay(std::fs::File::open(&files.replay).expect("replay"))
             .expect("metadata from replay");
-    assert_eq!(rebuilt, bytes, "names survive offline extraction");
+    assert_eq!(
+        rebuilt,
+        bota_client_core::ReplayMeta::Whole(bytes),
+        "names survive offline extraction"
+    );
 }
 
 #[test]
@@ -340,7 +344,8 @@ fn a_match_leaves_its_metadata_in_a_file_and_in_its_replay_and_the_recorder_writ
     let rebuilt = bota_client_core::meta_of_replay(std::fs::File::open(&left.replay).unwrap())
         .expect("the replay records");
     assert_eq!(
-        rebuilt, meta_file,
+        rebuilt,
+        bota_client_core::ReplayMeta::Whole(meta_file.clone()),
         "the live recorder and the offline one agree"
     );
 

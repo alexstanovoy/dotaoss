@@ -37,6 +37,7 @@ fuzz_target!(|data: &[u8]| {
             .expect("a header encodes");
             replay.extend_from_slice(data);
             if let Ok(meta) = meta_of_replay(Cursor::new(replay)) {
+                let meta = meta.into_bytes();
                 assert!(meta.len() <= MAX_FILE, "a written file past its bound");
                 if let Err(error) = decode(&meta) {
                     panic!("the recorder wrote a file it cannot read: {error}");

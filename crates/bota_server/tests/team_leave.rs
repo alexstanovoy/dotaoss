@@ -264,7 +264,11 @@ fn a_match_runs_on_for_a_teammate_after_a_seat_leaves_for_good() {
     let bytes = std::fs::read(&meta).expect("metadata");
     let rebuilt = bota_client_core::meta_of_replay(std::fs::File::open(&replay).expect("replay"))
         .expect("offline metadata");
-    assert_eq!(rebuilt, bytes, "live and offline recording agree");
+    assert_eq!(
+        rebuilt,
+        bota_client_core::ReplayMeta::Whole(bytes.clone()),
+        "live and offline recording agree"
+    );
     let recorded = bota_replay::meta::decode(&bytes).expect("read metadata");
     let leaves: Vec<_> = recorded
         .records

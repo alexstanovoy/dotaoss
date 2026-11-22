@@ -541,3 +541,42 @@ fn a_trailer_crossing_the_file_size_ceiling_stops_without_copying_past_the_cap()
         "trailer walk pulled {seen} bytes past the {MAX_REPLAY_FILE_BYTES}-byte ceiling"
     );
 }
+
+#[test]
+fn classify_decode_error_separates_eof_from_decoder_rejection() {
+    use super::classify_decode_error;
+    use std::io;
+
+    let eof = io::Error::new(ErrorKind::UnexpectedEof, "eof");
+    let wrapped_eof = io::Error::other(io::Error::new(ErrorKind::UnexpectedEof, "inner eof"));
+    let corrupt = io::Error::new(ErrorKind::InvalidData, "bad block");
+    let wrapped_corrupt = io::Error::other(io::Error::new(ErrorKind::InvalidData, "reserved"));
+    let other_corrupt = io::Error::other("corrupt stream");
+
+    // Genuine EOF after the underlying file ended -> UnexpectedEof.
+    assert_eq!(
+        classify_decode_error(true, &eof).kind(),
+        ErrorKind::UnexpectedEof
+    );
+    assert_eq!(
+        classify_decode_error(true, &wrapped_eof).kind(),
+        ErrorKind::UnexpectedEof
+    );
+    // An internal EOF error when the file itself has NOT ended -> InvalidData.
+    assert_eq!(
+        classify_decode_error(false, &eof).kind(),
+        ErrorKind::InvalidData
+    );
+    // Any decoder rejection — even after the file reached EOF — is InvalidData, never cut-short.
+    for err in [&corrupt, &wrapped_corrupt, &other_corrupt] {
+        assert_eq!(
+            classify_decode_error(true, err).kind(),
+            ErrorKind::InvalidData,
+            "ended=true must not forgive decoder rejection: {err}"
+        );
+        assert_eq!(
+            classify_decode_error(false, err).kind(),
+            ErrorKind::InvalidData
+        );
+    }
+}

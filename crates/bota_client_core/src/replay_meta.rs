@@ -7,23 +7,59 @@ use bota_replay::meta::Recorder;
 
 use crate::replay_file::replay_frames;
 
+/// The metadata extracted from a replay's records, distinguishing a complete replay from one cut
+/// short mid-stream or mid-record.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReplayMeta {
+    /// Every byte of the replay's stream and records was read cleanly to EOF.
+    Whole(Vec<u8>),
+    /// The replay ended mid-stream or mid-record; holds the metadata recorded up to the cut.
+    Partial(Vec<u8>),
+}
+
+impl ReplayMeta {
+    /// The encoded metadata bytes, whether whole or partial.
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Whole(bytes) | Self::Partial(bytes) => bytes,
+        }
+    }
+
+    /// Consumes `self` and returns the encoded metadata bytes.
+    #[must_use]
+    pub fn into_bytes(self) -> Vec<u8> {
+        match self {
+            Self::Whole(bytes) | Self::Partial(bytes) => bytes,
+        }
+    }
+
+    /// Whether the replay was read cleanly to its end without truncation.
+    #[must_use]
+    pub fn is_whole(&self) -> bool {
+        matches!(self, Self::Whole(_))
+    }
+}
+
 /// The metadata file of the match a replay holds, written by the recorder over its records: the
-/// same bytes the server wrote while the match ran, if the replay is whole. `reader` is the
-/// replay as a file, packed or not. A replay of another wire, or one that cannot be read, is an
-/// error, and so is one that breaks or passes a bound of a replay file; one cut short gives the
-/// file of the match up to there.
-pub fn meta_of_replay(reader: impl Read + 'static) -> io::Result<Vec<u8>> {
+/// same bytes the server wrote while the match ran, if the replay is whole ([`ReplayMeta::Whole`]).
+/// `reader` is the replay as a file, packed or not. A replay of another wire, one that cannot be
+/// read, or one whose bytes are corrupt or pass a bound of a replay file is an error; one cut
+/// short mid-stream or mid-record returns [`ReplayMeta::Partial`] with the metadata up to there.
+pub fn meta_of_replay(reader: impl Read + 'static) -> io::Result<ReplayMeta> {
     let mut frames = FrameReader::new();
     let mut recorder = Recorder::new();
     let mut unpacked = replay_frames(reader)?;
     let mut chunk = vec![0u8; 64 * 1024];
     let mut header = false;
+    let mut cut_short = false;
     let mut read = Ok(());
     loop {
         match unpacked.read(&mut chunk) {
             Ok(0) => break,
             Ok(n) => frames.push(&chunk[..n]),
             Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
+                cut_short = true;
                 read = Err(error);
                 break;
             }
@@ -55,14 +91,19 @@ pub fn meta_of_replay(reader: impl Read + 'static) -> io::Result<Vec<u8>> {
             }
         }
     }
-    // A replay cut short is read as far as it goes.
+    // A replay cut short is read as far as it goes, and reported explicitly as Partial.
     if !header {
         return read.and(Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "an empty replay",
         )));
     }
-    Ok(recorder.finish())
+    let bytes = recorder.finish();
+    if cut_short || !frames.is_empty() {
+        Ok(ReplayMeta::Partial(bytes))
+    } else {
+        Ok(ReplayMeta::Whole(bytes))
+    }
 }
 
 /// The metadata file a replay file carries at its end, if it carries one.
