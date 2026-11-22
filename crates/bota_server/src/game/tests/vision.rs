@@ -388,15 +388,18 @@ const TREE_ROW: [(i16, i16); 9] = {
 };
 
 /// The demo map's ground with nothing but [`TREE_ROW`] for a forest.
-static ROW_TERRAIN: crate::game::MapTerrain = crate::game::MapTerrain {
-    trees: &TREE_ROW,
-    ..crate::game::DEMO_TERRAIN
-};
+fn row_terrain() -> &'static crate::game::MapTerrain {
+    static ROW: std::sync::OnceLock<crate::game::MapTerrain> = std::sync::OnceLock::new();
+    ROW.get_or_init(|| crate::game::MapTerrain {
+        trees: TREE_ROW.into(),
+        ..crate::game::demo_terrain().clone()
+    })
+}
 
-/// A world on the demo map and [`ROW_TERRAIN`] with a Radiant hero a quelling blade in hand
+/// A world on the demo map and [`row_terrain`] with a Radiant hero a quelling blade in hand
 /// south of the row's middle tree, and that tree.
 fn a_hero_below_the_row() -> (World, crate::game::Entity, Vec2) {
-    let mut world = World::on_terrain(&MAPS[1], &ROW_TERRAIN);
+    let mut world = World::on_terrain(&MAPS[1], row_terrain());
     let middle = Vec2::from_ints(2560, 2048);
     let hero = seated_hero(
         &mut world,

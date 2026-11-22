@@ -10,8 +10,8 @@ mod secrets;
 mod spawn_modifier;
 
 pub use ability::*;
-pub use demo_map::*;
-pub use dota_map::*;
+pub(crate) use demo_map::*;
+pub(crate) use dota_map::*;
 pub use economy_event::*;
 pub use item::*;
 pub use map_terrain::*;

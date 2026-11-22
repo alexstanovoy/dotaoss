@@ -247,7 +247,7 @@ fn an_order_after_a_swing_lands_does_not_hurry_the_next_one() {
 
 #[test]
 fn ranged_attacks_miss_uphill_and_say_so_but_never_on_level_ground() {
-    let ground = Ground::of(&crate::game::DOTA_TERRAIN);
+    let ground = Ground::of(crate::game::dota_terrain());
     let (source, level, uphill) = nearby_elevations(&ground);
     let level_damage =
         ranged_damage_after_ticks(source, level, &UPHILL_TEST_ATTACKER, &UPHILL_TEST_TARGET);
@@ -275,7 +275,7 @@ fn ranged_attacks_miss_uphill_and_say_so_but_never_on_level_ground() {
 
 #[test]
 fn buildings_never_evade_uphill_but_flying_attackers_miss_too() {
-    let ground = Ground::of(&crate::game::DOTA_TERRAIN);
+    let ground = Ground::of(crate::game::dota_terrain());
     let (source, level, uphill) = nearby_elevations(&ground);
     let building_level =
         ranged_damage_after_ticks(source, level, &UPHILL_TEST_ATTACKER, &UPHILL_TEST_BUILDING);
@@ -304,7 +304,7 @@ fn buildings_never_evade_uphill_but_flying_attackers_miss_too() {
 
 #[test]
 fn uphill_eligibility_uses_attacker_and_target_elevation_at_impact() {
-    let ground = Ground::of(&crate::game::DOTA_TERRAIN);
+    let ground = Ground::of(crate::game::dota_terrain());
     let (low, _, high) = nearby_elevations(&ground);
     let low_tier = ground.tier(low);
     let high_tier = ground.tier(high);

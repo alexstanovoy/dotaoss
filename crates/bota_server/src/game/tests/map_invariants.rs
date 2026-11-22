@@ -615,3 +615,141 @@ fn a_hero_on_the_dire_mid_ramp_is_out_of_the_tier_one_towers_reach_and_in_it_a_s
         "a hero a step inside the reach at {inside:?}, on the way from the ramp, is its target"
     );
 }
+
+#[test]
+fn embedded_binary_maps_decode_completely_and_cover_every_cell() {
+    let dota = crate::game::decode_map_blob(crate::game::DOTA_MAP_BYTES, rules::TREE_LANE_CLEAR)
+        .expect("dota_map.bin decodes");
+    assert_eq!(dota.terrain_rle.len(), 7905);
+    assert_eq!(dota.trees.len(), 2394);
+    assert_eq!(dota.fow_blockers.len(), 11);
+    assert_eq!(
+        dota.fow_blockers.iter().map(|w| w.len()).sum::<usize>(),
+        393
+    );
+    assert_eq!(
+        dota.terrain_rle
+            .iter()
+            .map(|&(run, _)| usize::from(run))
+            .sum::<usize>(),
+        CELLS * CELLS
+    );
+
+    let demo =
+        crate::game::decode_map_blob(crate::game::DEMO_MAP_BYTES, 0).expect("demo_map.bin decodes");
+    assert_eq!(demo.terrain_rle.len(), 1345);
+    assert_eq!(demo.trees.len(), 187);
+    assert_eq!(demo.fow_blockers.len(), 1);
+    assert_eq!(demo.fow_blockers[0].len(), 77);
+    assert_eq!(
+        demo.terrain_rle
+            .iter()
+            .map(|&(run, _)| usize::from(run))
+            .sum::<usize>(),
+        CELLS * CELLS
+    );
+}
+
+#[test]
+fn malformed_map_blobs_are_rejected_without_panicking() {
+    use crate::game::{MapBlobError, decode_map_blob};
+
+    assert_eq!(decode_map_blob(&[], 0), Err(MapBlobError::UnexpectedEof));
+    assert_eq!(
+        decode_map_blob(b"NOPE\x01\x00", 0),
+        Err(MapBlobError::BadMagic)
+    );
+    assert_eq!(
+        decode_map_blob(b"BMAP\x02\x00", 0),
+        Err(MapBlobError::UnsupportedVersion(2))
+    );
+
+    // Oversized count is rejected before any allocation.
+    let mut huge_count = Vec::from(&b"BMAP\x01\x00"[..]);
+    huge_count.extend_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(
+        decode_map_blob(&huge_count, 0),
+        Err(MapBlobError::CountTooLarge)
+    );
+
+    // Truncated valid blob at every byte boundary is rejected cleanly.
+    let mut valid = Vec::from(&b"BMAP\x01\x00"[..]);
+    valid.extend_from_slice(&2u32.to_le_bytes()); // 2 RLE runs covering 288 * 288 = 82,944 cells
+    valid.extend_from_slice(&65_535u16.to_le_bytes());
+    valid.push(0x81);
+    valid.extend_from_slice(&17_409u16.to_le_bytes());
+    valid.push(0x04);
+    valid.extend_from_slice(&1u32.to_le_bytes()); // 1 tree
+    valid.extend_from_slice(&10i16.to_le_bytes());
+    valid.extend_from_slice(&(-20i16).to_le_bytes());
+    valid.extend_from_slice(&1u32.to_le_bytes()); // 1 wall
+    valid.extend_from_slice(&1u32.to_le_bytes()); // 1 point
+    valid.extend_from_slice(&30i16.to_le_bytes());
+    valid.extend_from_slice(&40i16.to_le_bytes());
+    assert!(decode_map_blob(&valid, 0).is_ok());
+
+    for cut in 0..valid.len() {
+        assert_eq!(
+            decode_map_blob(&valid[..cut], 0),
+            Err(MapBlobError::UnexpectedEof),
+            "truncated at byte {cut}"
+        );
+    }
+
+    // Zero-length RLE run is rejected.
+    let mut zero_run = Vec::from(&b"BMAP\x01\x00"[..]);
+    zero_run.extend_from_slice(&1u32.to_le_bytes());
+    zero_run.extend_from_slice(&0u16.to_le_bytes());
+    zero_run.push(0x81);
+    assert_eq!(
+        decode_map_blob(&zero_run, 0),
+        Err(MapBlobError::ZeroTerrainRun)
+    );
+
+    // Under-coverage and over-coverage of the 288 * 288 grid are rejected.
+    let mut under = Vec::from(&b"BMAP\x01\x00"[..]);
+    under.extend_from_slice(&1u32.to_le_bytes());
+    under.extend_from_slice(&4u16.to_le_bytes());
+    under.push(0x81);
+    assert_eq!(
+        decode_map_blob(&under, 0),
+        Err(MapBlobError::InvalidTerrainCoverage)
+    );
+
+    let mut over = Vec::from(&b"BMAP\x01\x00"[..]);
+    over.extend_from_slice(&2u32.to_le_bytes());
+    over.extend_from_slice(&65_535u16.to_le_bytes());
+    over.push(0x81);
+    over.extend_from_slice(&17_410u16.to_le_bytes());
+    over.push(0x04);
+    assert_eq!(
+        decode_map_blob(&over, 0),
+        Err(MapBlobError::InvalidTerrainCoverage)
+    );
+
+    // Cumulative wall-point budget across multiple walls is enforced.
+    let mut many_wall_pts = Vec::from(&b"BMAP\x01\x00"[..]);
+    many_wall_pts.extend_from_slice(&2u32.to_le_bytes());
+    many_wall_pts.extend_from_slice(&65_535u16.to_le_bytes());
+    many_wall_pts.push(0x81);
+    many_wall_pts.extend_from_slice(&17_409u16.to_le_bytes());
+    many_wall_pts.push(0x04);
+    many_wall_pts.extend_from_slice(&0u32.to_le_bytes()); // 0 trees
+    many_wall_pts.extend_from_slice(&2u32.to_le_bytes()); // 2 walls
+    many_wall_pts.extend_from_slice(&10_000u32.to_le_bytes());
+    many_wall_pts.resize(many_wall_pts.len() + 10_000 * 4, 0);
+    many_wall_pts.extend_from_slice(&6_385u32.to_le_bytes()); // 10,000 + 6,385 > 16,384
+    many_wall_pts.resize(many_wall_pts.len() + 6_385 * 4, 0);
+    assert_eq!(
+        decode_map_blob(&many_wall_pts, 0),
+        Err(MapBlobError::CountTooLarge)
+    );
+
+    // Trailing bytes are rejected.
+    let mut trailing = valid;
+    trailing.push(0);
+    assert_eq!(
+        decode_map_blob(&trailing, 0),
+        Err(MapBlobError::TrailingBytes)
+    );
+}

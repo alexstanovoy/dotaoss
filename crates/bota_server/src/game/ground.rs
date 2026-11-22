@@ -17,11 +17,17 @@ pub struct Ground {
 impl Ground {
     /// The ground a map stands on, decoded from its baked table.
     pub fn of(terrain: &crate::game::MapTerrain) -> Ground {
-        let mut cells = Vec::with_capacity(TERRAIN_CELLS * TERRAIN_CELLS);
-        for &(run, value) in terrain.terrain_rle {
-            cells.extend(std::iter::repeat_n(value, usize::from(run)));
+        let expected = TERRAIN_CELLS * TERRAIN_CELLS;
+        let mut cells = Vec::with_capacity(expected);
+        for &(run, value) in &terrain.terrain_rle {
+            let count = usize::from(run);
+            assert!(
+                count <= expected - cells.len(),
+                "terrain RLE overflows {expected} cells"
+            );
+            cells.extend(std::iter::repeat_n(value, count));
         }
-        debug_assert_eq!(cells.len(), TERRAIN_CELLS * TERRAIN_CELLS);
+        assert_eq!(cells.len(), expected);
         Ground { cells }
     }
 

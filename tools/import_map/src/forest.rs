@@ -1,13 +1,14 @@
-//! The forest and the vision blocker walls: `crates/bota_server/src/game/config/dota_map.rs`, with
-//! the ground's cells.
-
-use std::fmt::Write;
+//! The forest and the vision blocker walls: `crates/bota_server/src/game/config/dota_map.rs` and
+//! `dota_map.bin`, with the ground's cells.
 
 use crate::entity::{Entity, of_class};
 use crate::frame::{on_map, whole};
 use crate::install::Map;
 
-/// What a map's generated tables are called.
+const BMAP_MAGIC: &[u8; 4] = b"BMAP";
+const BMAP_VERSION: u16 = 1;
+
+/// What a map's generated files are called.
 pub struct Names {
     /// The map, as the tables' docs name it.
     pub map: &'static str,
@@ -15,9 +16,10 @@ pub struct Names {
     pub trees_by_text: bool,
     /// Whether its terrain's runs stop at each row's end.
     pub runs_by_row: bool,
-    pub terrain: &'static str,
-    pub forest: &'static str,
-    pub walls: &'static str,
+    /// The `pub const` name holding the `include_bytes!` slice.
+    pub bytes_const: &'static str,
+    /// The sibling `.bin` file name passed to `include_bytes!`.
+    pub bin_file: &'static str,
 }
 
 /// The Dota map's tables.
@@ -25,9 +27,8 @@ pub const DOTA_NAMES: Names = Names {
     map: "Dota map",
     trees_by_text: true,
     runs_by_row: false,
-    terrain: "TERRAIN_RLE",
-    forest: "DOTA_TREES",
-    walls: "FOW_BLOCKERS",
+    bytes_const: "DOTA_MAP_BYTES",
+    bin_file: "dota_map.bin",
 };
 
 /// The hero demo map's tables.
@@ -35,16 +36,21 @@ pub const DEMO_NAMES: Names = Names {
     map: "hero demo map",
     trees_by_text: false,
     runs_by_row: true,
-    terrain: "DEMO_TERRAIN_RLE",
-    forest: "DEMO_TREES",
-    walls: "DEMO_FOW_BLOCKERS",
+    bytes_const: "DEMO_MAP_BYTES",
+    bin_file: "demo_map.bin",
 };
 
 /// A vision blocker wall: its name and its nodes.
 pub type Wall = (String, Vec<(i16, i16)>);
 
 /// Most trees a map may have.
-const MAX_TREES: usize = 8192;
+const MAX_TREES: usize = 8_192;
+/// Total terrain cells on a map grid (`CELLS * CELLS`).
+const TOTAL_CELLS: usize = crate::frame::CELLS * crate::frame::CELLS;
+/// Most vision blocker polylines a map may have.
+const MAX_WALLS: usize = 4_096;
+/// Most cumulative vision blocker vertices across all polylines on a map.
+const MAX_WALL_POINTS: usize = 16_384;
 
 /// Every tree the map spawns with, in bota's frame, in the order tree identities have had since
 /// the map's table was first made: by their coordinates, or (the Dota map) by their text.
@@ -94,20 +100,12 @@ pub fn blockers(map: &Map) -> Result<Vec<Wall>, String> {
     Ok(groups)
 }
 
-/// The source of the generated server table.
-pub fn table(
-    names: &Names,
-    source: &str,
-    build: &str,
-    runs: &[(u16, u8)],
-    trees: &[(i16, i16)],
-    blockers: &[Wall],
-) -> String {
+/// The Rust wrapper file carrying the provenance header and `include_bytes!` for the binary blob.
+pub fn wrapper(names: &Names, source: &str, build: &str) -> String {
     let Names {
         map,
-        terrain,
-        forest,
-        walls,
+        bytes_const,
+        bin_file,
         ..
     } = *names;
     let mut out = crate::emit::header(
@@ -116,39 +114,87 @@ pub fn table(
         build,
     );
     out.push_str(&format!(
-        "\n/// Run-length encoded terrain cells of the {map}, row-major from the map's south-west \
-         corner, one byte per 64-unit cell: bit 7 is ground the navigation grid calls walkable, bit \
-         6 is river water, the low five bits are the height step in the map's own steps (128 \
-         units) from its lowest ground: the highest of the world's solid (not water) collision over the \
-         cell's centre, a half step rounded up. \
-         No run is longer than a row{}.\npub const {terrain}: &[(u16, u8)] = &[\n",
-        if names.runs_by_row { " or crosses a row's end" } else { "" }
+        "\n/// Binary ground, forest and vision blocker data of the {map} (BMAP v1).\n\
+         pub(crate) const {bytes_const}: &[u8] = include_bytes!({bin_file:?});\n"
     ));
-    for (length, cell) in runs {
-        let _ = writeln!(out, "({length}, {cell:#04x}),");
-    }
-    let _ = write!(
-        out,
-        "];\n\n/// Every tree of the {map} in this map's frame, the trees of the layers it switches \
-         on at the start included.\npub const {forest}: &[(i16, i16)] = &[\n",
-    );
-    for (x, y) in trees {
-        let _ = writeln!(out, "({x}, {y}),");
-    }
-    let _ = write!(
-        out,
-        "];\n\n/// The {map}'s own vision blocker polylines, in this map's frame. A sight line \
-         crossing a segment between two nodes no further apart than \
-         [`FOW_BLOCKER_SPAN`](bota_core::rules::FOW_BLOCKER_SPAN) is blocked, whichever side \
-         looks.\npub const {walls}: &[&[(i16, i16)]] = &[\n",
-    );
-    for (name, nodes) in blockers {
-        let _ = writeln!(out, "// {name}\n&[");
-        for (x, y) in nodes {
-            let _ = writeln!(out, "({x}, {y}),");
-        }
-        out.push_str("],\n");
-    }
-    out.push_str("];\n");
     out
+}
+
+/// Encode ground RLE runs, trees and vision blocker polylines into the little-endian `BMAP` v1
+/// binary format read by `bota_server`.
+pub fn encode_binary(
+    runs: &[(u16, u8)],
+    trees: &[(i16, i16)],
+    blockers: &[Wall],
+) -> Result<Vec<u8>, String> {
+    if runs.len() > TOTAL_CELLS {
+        return Err(format!(
+            "terrain RLE run count {} exceeds {TOTAL_CELLS}",
+            runs.len()
+        ));
+    }
+    let mut covered: usize = 0;
+    for &(length, _) in runs {
+        if length == 0 {
+            return Err("zero-length terrain RLE run".into());
+        }
+        covered = covered
+            .checked_add(usize::from(length))
+            .filter(|&n| n <= TOTAL_CELLS)
+            .ok_or_else(|| format!("terrain RLE exceeds {TOTAL_CELLS} cells"))?;
+    }
+    if covered != TOTAL_CELLS {
+        return Err(format!(
+            "terrain RLE covers {covered} cells, expected {TOTAL_CELLS}"
+        ));
+    }
+    if trees.len() > MAX_TREES {
+        return Err(format!("tree count {} exceeds {MAX_TREES}", trees.len()));
+    }
+    if blockers.len() > MAX_WALLS {
+        return Err(format!(
+            "vision blocker count {} exceeds {MAX_WALLS}",
+            blockers.len()
+        ));
+    }
+    let mut total_wall_points: usize = 0;
+    for (_, nodes) in blockers {
+        total_wall_points = total_wall_points
+            .checked_add(nodes.len())
+            .filter(|&n| n <= MAX_WALL_POINTS)
+            .ok_or_else(|| format!("vision blocker vertices exceed {MAX_WALL_POINTS}"))?;
+    }
+
+    let capacity =
+        18 + runs.len() * 3 + trees.len() * 4 + blockers.len() * 4 + total_wall_points * 4;
+    let mut out = Vec::with_capacity(capacity);
+    out.extend_from_slice(BMAP_MAGIC);
+    out.extend_from_slice(&BMAP_VERSION.to_le_bytes());
+
+    let push_len = |out: &mut Vec<u8>, len: usize| {
+        out.extend_from_slice(&(len as u32).to_le_bytes());
+    };
+
+    push_len(&mut out, runs.len());
+    for &(length, cell) in runs {
+        out.extend_from_slice(&length.to_le_bytes());
+        out.push(cell);
+    }
+
+    push_len(&mut out, trees.len());
+    for &(x, y) in trees {
+        out.extend_from_slice(&x.to_le_bytes());
+        out.extend_from_slice(&y.to_le_bytes());
+    }
+
+    push_len(&mut out, blockers.len());
+    for (_, nodes) in blockers {
+        push_len(&mut out, nodes.len());
+        for &(x, y) in nodes {
+            out.extend_from_slice(&x.to_le_bytes());
+            out.extend_from_slice(&y.to_le_bytes());
+        }
+    }
+
+    Ok(out)
 }

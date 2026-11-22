@@ -26,48 +26,79 @@ fn places_path() -> PathBuf {
     repo().join("crates/bota_core/src/map_data.rs")
 }
 
-/// The generated ground, forest and blocker table.
+/// The generated ground, forest and blocker wrapper.
 fn ground_path() -> PathBuf {
     repo().join("crates/bota_server/src/game/config/dota_map.rs")
 }
 
-/// The hero demo map's generated ground, forest and blocker table.
+/// The generated ground, forest and blocker binary blob.
+fn ground_bin_path() -> PathBuf {
+    repo().join("crates/bota_server/src/game/config/dota_map.bin")
+}
+
+/// The hero demo map's generated ground, forest and blocker wrapper.
 fn demo_ground_path() -> PathBuf {
     repo().join("crates/bota_server/src/game/config/demo_map.rs")
 }
 
-/// Generate every table with the same formatting as the workspace.
-fn generate(dota: Option<&Path>) -> Result<Vec<(PathBuf, String)>, String> {
+/// The hero demo map's generated ground, forest and blocker binary blob.
+fn demo_ground_bin_path() -> PathBuf {
+    repo().join("crates/bota_server/src/game/config/demo_map.bin")
+}
+
+enum GeneratedContent {
+    Text(String),
+    Binary(Vec<u8>),
+}
+
+struct GeneratedFile {
+    path: PathBuf,
+    content: GeneratedContent,
+}
+
+/// Generate every table and binary map blob with the same formatting as the workspace.
+fn generate(dota: Option<&Path>) -> Result<Vec<GeneratedFile>, String> {
     let map = install::Map::open(dota, install::DOTA)?;
     let demo = install::Map::open(dota, install::HERO_DEMO)?;
+    let (dota_rs, dota_bin) = ground(&map, &forest::DOTA_NAMES, overrides::DOTA_CELLS)?;
+    let (demo_rs, demo_bin) = ground(&demo, &forest::DEMO_NAMES, overrides::DEMO_CELLS)?;
     Ok(vec![
-        (places_path(), rustfmt(&places::table(&map, &demo)?)?),
-        (
-            ground_path(),
-            rustfmt(&ground(&map, &forest::DOTA_NAMES, overrides::DOTA_CELLS)?)?,
-        ),
-        (
-            demo_ground_path(),
-            rustfmt(&ground(&demo, &forest::DEMO_NAMES, overrides::DEMO_CELLS)?)?,
-        ),
+        GeneratedFile {
+            path: places_path(),
+            content: GeneratedContent::Text(rustfmt(&places::table(&map, &demo)?)?),
+        },
+        GeneratedFile {
+            path: ground_path(),
+            content: GeneratedContent::Text(rustfmt(&dota_rs)?),
+        },
+        GeneratedFile {
+            path: ground_bin_path(),
+            content: GeneratedContent::Binary(dota_bin),
+        },
+        GeneratedFile {
+            path: demo_ground_path(),
+            content: GeneratedContent::Text(rustfmt(&demo_rs)?),
+        },
+        GeneratedFile {
+            path: demo_ground_bin_path(),
+            content: GeneratedContent::Binary(demo_bin),
+        },
     ])
 }
 
-/// A map's generated ground, forest and blocker table.
+/// A map's generated ground, forest and blocker wrapper and binary blob.
 fn ground(
     map: &install::Map,
     names: &forest::Names,
     cells: &[overrides::CellOverride],
-) -> Result<String, String> {
+) -> Result<(String, Vec<u8>), String> {
     let cells = ground::cells(map, cells)?;
-    Ok(forest::table(
-        names,
-        &map.fingerprint,
-        &map.build,
-        &ground::runs(&cells, names.runs_by_row),
-        &forest::trees(map, names.trees_by_text)?,
-        &forest::blockers(map)?,
-    ))
+    let runs = ground::runs(&cells, names.runs_by_row);
+    let trees = forest::trees(map, names.trees_by_text)?;
+    let blockers = forest::blockers(map)?;
+    let wrapper = forest::wrapper(names, &map.fingerprint, &map.build);
+    let binary = forest::encode_binary(&runs, &trees, &blockers)?;
+    Ok((wrapper, binary))
 }
 
 struct Args {
@@ -120,22 +151,43 @@ fn same_packages(dota: Option<&Path>) -> Result<(), String> {
     Ok(())
 }
 
+fn check_generated(file: &GeneratedFile) -> Result<(), String> {
+    let matches = match &file.content {
+        GeneratedContent::Text(made) => {
+            let committed =
+                std::fs::read_to_string(&file.path).map_err(|e| format!("{:?}: {e}", file.path))?;
+            emit::same(&committed, made)
+        }
+        GeneratedContent::Binary(made) => {
+            let committed =
+                std::fs::read(&file.path).map_err(|e| format!("{:?}: {e}", file.path))?;
+            committed == *made
+        }
+    };
+    if !matches {
+        return Err(format!(
+            "{:?} differs from the package data: run import_map",
+            file.path
+        ));
+    }
+    Ok(())
+}
+
 fn run() -> Result<(), String> {
     let args = args()?;
     if args.check {
         same_packages(args.dota.as_deref())?;
     }
-    for (path, made) in generate(args.dota.as_deref())? {
+    for file in generate(args.dota.as_deref())? {
         if args.check {
-            let committed = std::fs::read_to_string(&path).map_err(|e| format!("{path:?}: {e}"))?;
-            if !emit::same(&committed, &made) {
-                return Err(format!(
-                    "{path:?} differs from the package data: run import_map"
-                ));
-            }
+            check_generated(&file)?;
             continue;
         }
-        std::fs::write(&path, made).map_err(|e| format!("{path:?}: {e}"))?;
+        let bytes: &[u8] = match &file.content {
+            GeneratedContent::Text(made) => made.as_bytes(),
+            GeneratedContent::Binary(made) => made,
+        };
+        std::fs::write(&file.path, bytes).map_err(|e| format!("{:?}: {e}", file.path))?;
     }
     Ok(())
 }
@@ -182,12 +234,8 @@ mod tests {
     #[ignore = "needs the source map packages"]
     fn the_committed_map_matches_its_packages() {
         crate::same_packages(None).expect("the selected packages match the committed map");
-        for (path, made) in crate::generate(None).expect("readable packages") {
-            let committed = std::fs::read_to_string(&path).expect("the committed table");
-            assert!(
-                crate::emit::same(&committed, &made),
-                "{path:?} is stale: run tools/import_map"
-            );
+        for file in crate::generate(None).expect("readable packages") {
+            crate::check_generated(&file).expect("committed file matches package data");
         }
     }
 
@@ -264,5 +312,41 @@ mod tests {
             [(144, 0), (144, 1), (288, 1), (288, 1)],
             "split at each row's end"
         );
+    }
+
+    #[test]
+    fn binary_encoding_matches_bmap_v1_layout_and_committed_blobs_have_valid_header() {
+        let blob = crate::forest::encode_binary(
+            &[(65_535, 0x84), (17_409, 0x03)],
+            &[(-128, 256)],
+            &[("wall_a".to_owned(), vec![(10, -20), (30, 40)])],
+        )
+        .expect("encode BMAP v1");
+        let mut expected = Vec::new();
+        expected.extend_from_slice(b"BMAP");
+        expected.extend_from_slice(&1u16.to_le_bytes());
+        expected.extend_from_slice(&2u32.to_le_bytes());
+        expected.extend_from_slice(&65_535u16.to_le_bytes());
+        expected.push(0x84);
+        expected.extend_from_slice(&17_409u16.to_le_bytes());
+        expected.push(0x03);
+        expected.extend_from_slice(&1u32.to_le_bytes());
+        expected.extend_from_slice(&(-128i16).to_le_bytes());
+        expected.extend_from_slice(&256i16.to_le_bytes());
+        expected.extend_from_slice(&1u32.to_le_bytes());
+        expected.extend_from_slice(&2u32.to_le_bytes());
+        expected.extend_from_slice(&10i16.to_le_bytes());
+        expected.extend_from_slice(&(-20i16).to_le_bytes());
+        expected.extend_from_slice(&30i16.to_le_bytes());
+        expected.extend_from_slice(&40i16.to_le_bytes());
+        assert_eq!(blob, expected);
+
+        for path in [crate::ground_bin_path(), crate::demo_ground_bin_path()] {
+            let bytes = std::fs::read(&path).expect("committed map blob");
+            assert!(
+                bytes.starts_with(b"BMAP\x01\x00"),
+                "{path:?} must begin with BMAP v1 header"
+            );
+        }
     }
 }

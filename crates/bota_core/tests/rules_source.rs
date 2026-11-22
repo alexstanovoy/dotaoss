@@ -628,3 +628,43 @@ fn seat_identity_facts_never_change_the_simulation_identity() {
         );
     }
 }
+
+#[test]
+fn included_binary_map_blobs_are_hashed_into_rules_identity() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let identity = rules_source::identity(&root).unwrap();
+    assert!(
+        identity
+            .files
+            .contains("crates/bota_server/src/game/config/dota_map.bin"),
+        "dota_map.bin must be part of the rules identity"
+    );
+    assert!(
+        identity
+            .files
+            .contains("crates/bota_server/src/game/config/demo_map.bin"),
+        "demo_map.bin must be part of the rules identity"
+    );
+
+    let sources = Sources::new();
+    sources.write(
+        "crates/bota_server/src/game/mod.rs",
+        "pub const BLOB: &[u8] = include_bytes!(\"map.bin\");",
+    );
+    std::fs::write(
+        sources.0.join("crates/bota_server/src/game/map.bin"),
+        b"BMAP\x01\x00",
+    )
+    .unwrap();
+    let before = sources.identity();
+    std::fs::write(
+        sources.0.join("crates/bota_server/src/game/map.bin"),
+        b"BMAP\x01\x01",
+    )
+    .unwrap();
+    assert_ne!(
+        sources.identity(),
+        before,
+        "changing a byte in an included binary map blob must change the rules identity"
+    );
+}
