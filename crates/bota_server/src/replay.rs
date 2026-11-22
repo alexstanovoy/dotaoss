@@ -54,6 +54,8 @@ const TRAILER_RESERVE: u64 = (bota_replay::limits::MAX_META_BYTES
     + bota_replay::limits::END_RESERVE_BYTES
     + bota_replay::trailer::OVERHEAD) as u64;
 
+const _: () = assert!(bota_replay::limits::DEFAULT_REPLAY_MAX_BYTES >= CLOSE_MARGIN + TRAILER_RESERVE);
+
 /// Appends [`ReplayRecord`] frames to a `.brp` file, as one Zstandard stream, and runs the
 /// metadata recorder over the same records: its file is written at the end to `--meta`, and
 /// with `trailer` it is carried at the end of the replay (see [`bota_replay::trailer`]). The
@@ -67,8 +69,13 @@ const TRAILER_RESERVE: u64 = (bota_replay::limits::MAX_META_BYTES
 pub struct ReplayWriter {
     out: Option<Encoder<'static, BufWriter<Counted>>>,
     written: Arc<AtomicU64>,
+    /// Unpacked frame bytes written into the stream so far.
+    unpacked: u64,
     /// The file's size cap in bytes; absent for none.
     max_bytes: Option<u64>,
+    /// The unpacked stream's byte cap; set alongside a size cap so even a highly compressible
+    /// match never writes past what a reader unpacks.
+    max_unpacked_bytes: Option<u64>,
     /// The original whole-file cap, including its optional trailer.
     file_max_bytes: Option<u64>,
     truncated: bool,
@@ -128,6 +135,8 @@ impl ReplayWriter {
             writer.written = written;
             // The trailer is written after the stream, inside the cap.
             writer.file_max_bytes = max_bytes;
+            writer.max_unpacked_bytes =
+                max_bytes.map(|_| bota_replay::limits::DEFAULT_REPLAY_MAX_UNPACKED_BYTES);
             writer.max_bytes = max_bytes.map(|max| {
                 if trailer {
                     max.saturating_sub(TRAILER_RESERVE).max(max / 2)
@@ -154,7 +163,9 @@ impl ReplayWriter {
         ReplayWriter {
             out: None,
             written: Arc::new(AtomicU64::new(0)),
+            unpacked: 0,
             max_bytes: None,
+            max_unpacked_bytes: None,
             file_max_bytes: None,
             truncated: false,
             meta: None,
@@ -172,12 +183,28 @@ impl ReplayWriter {
     }
 
     fn write(&mut self, record: &ReplayRecord) {
-        let Some(out) = self.out.as_mut() else {
+        if self.out.is_none() {
             return;
+        }
+        let frame = match encode_frame_to_vec(record) {
+            Ok(frame) => frame,
+            Err(error) => {
+                self.after_write(Err(error.to_string()));
+                return;
+            }
         };
-        let written = encode_frame_to_vec(record)
-            .map_err(|error| error.to_string())
-            .and_then(|frame| out.write_all(&frame).map_err(|error| error.to_string()));
+        if self.stops_at_unpacked_cap(frame.len() as u64) {
+            return;
+        }
+        let written = self
+            .out
+            .as_mut()
+            .expect("open")
+            .write_all(&frame)
+            .map_err(|error| error.to_string());
+        if written.is_ok() {
+            self.unpacked = self.unpacked.saturating_add(frame.len() as u64);
+        }
         self.after_write(written);
     }
 
@@ -193,17 +220,47 @@ impl ReplayWriter {
     /// Appends the [`ReplayRecord::Msg`] carrying the server message an
     /// encoded frame holds, without encoding the message again.
     fn record_msg_frame(&mut self, frame: &[u8]) {
-        let Some(out) = self.out.as_mut() else {
+        if self.out.is_none() {
+            return;
+        }
+        let Some((head, payload)) = msg_record_frame(frame) else {
+            self.after_write(Err(format!(
+                "a frame of {} bytes holds no record",
+                frame.len()
+            )));
             return;
         };
-        let written = match msg_record_frame(frame) {
-            Some((head, payload)) => out
-                .write_all(&head)
-                .and_then(|()| out.write_all(payload))
-                .map_err(|error| error.to_string()),
-            None => Err(format!("a frame of {} bytes holds no record", frame.len())),
-        };
+        let bytes = (head.len() + payload.len()) as u64;
+        if self.stops_at_unpacked_cap(bytes) {
+            return;
+        }
+        let written = self
+            .out
+            .as_mut()
+            .expect("open")
+            .write_all(&head)
+            .and_then(|()| self.out.as_mut().expect("open").write_all(payload))
+            .map_err(|error| error.to_string());
+        if written.is_ok() {
+            self.unpacked = self.unpacked.saturating_add(bytes);
+        }
         self.after_write(written);
+    }
+
+    /// Closes the stream whole before writing `next_bytes` if doing so would pass the unpacked
+    /// cap; whether the stream closed.
+    fn stops_at_unpacked_cap(&mut self, next_bytes: u64) -> bool {
+        let Some(max) = self.max_unpacked_bytes else {
+            return false;
+        };
+        if self.unpacked.saturating_add(next_bytes) <= max {
+            return false;
+        }
+        eprintln!(
+            "bota_server: the replay is closed here, at its unpacked size cap of {max} bytes"
+        );
+        self.close_at_cap();
+        true
     }
 
     /// Stops recording when a write failed (the stream cannot be closed then) and closes the
@@ -221,16 +278,20 @@ impl ReplayWriter {
         let margin = CLOSE_MARGIN.min(max / 4);
         if self.written.load(Ordering::Relaxed) + margin >= max {
             eprintln!("bota_server: the replay is closed here, at its size cap of {max} bytes");
-            // Finish a bounded snapshot for the prefix, retaining the live recorder for
-            // departures and the result that arrive after the stream is closed.
-            let prefix = self
-                .meta
-                .as_ref()
-                .filter(|_| self.trailer)
-                .map(|meta| self.enrich(meta.recorder.clone().finish()));
-            self.close_stream(prefix.as_deref());
-            self.truncated = true;
+            self.close_at_cap();
         }
+    }
+
+    fn close_at_cap(&mut self) {
+        // Finish a bounded snapshot for the prefix, retaining the live recorder for
+        // departures and the result that arrive after the stream is closed.
+        let prefix = self
+            .meta
+            .as_ref()
+            .filter(|_| self.trailer)
+            .map(|meta| self.enrich(meta.recorder.clone().finish()));
+        self.close_stream(prefix.as_deref());
+        self.truncated = true;
     }
 
     /// Ends the stream and flushes everything to disk; whether records were left out.
@@ -357,6 +418,38 @@ mod tests {
         let trailer =
             bota_replay::trailer::frame(&longest).expect("the longest file a trailer takes");
         assert!(trailer.len() as u64 <= super::TRAILER_RESERVE);
+    }
+
+    #[test]
+    fn a_replay_past_its_unpacked_cap_closes_whole() {
+        let path = std::env::temp_dir().join(format!(
+            "bota-unpacked-cap-{}.brp",
+            std::process::id()
+        ));
+        let mut writer = super::ReplayWriter::create(&path, Some(16 << 20)).expect("writer");
+        let header_bytes = writer.unpacked;
+        let event = ReplayRecord::Msg(ServerMsg::Events {
+            tick: 1,
+            events: Vec::new(),
+        });
+        let event_len = encode_frame_to_vec(&event).expect("encodes").len() as u64;
+        // Room for the header and one event, not two.
+        writer.max_unpacked_bytes = Some(header_bytes + event_len);
+        writer.record(&event);
+        assert!(!writer.truncated, "exact cap still fits");
+        writer.record(&event);
+        assert!(writer.truncated, "passing the unpacked cap closes the stream");
+        assert!(writer.out.is_none());
+        let truncated = writer.finish();
+        assert!(truncated);
+        let mut unpacked = Vec::new();
+        std::io::Read::read_to_end(
+            &mut bota_client_core::UnpackedReplay::new(std::fs::File::open(&path).expect("file")),
+            &mut unpacked,
+        )
+        .expect("closed stream unpacks cleanly");
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(unpacked.len() as u64, header_bytes + event_len);
     }
 }
 

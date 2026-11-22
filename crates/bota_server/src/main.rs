@@ -101,11 +101,12 @@ struct Args {
     /// Write a replay to this file.
     #[arg(long)]
     replay: Option<PathBuf>,
-    /// The most MiB the replay file may reach (0: no cap but the process's own file size limit).
-    /// The replay is closed whole before it grows past this, the match goes on, and the result
-    /// line says `replay=truncated`. Whoever limits file sizes (docker `--ulimit fsize`) sets this
-    /// below the limit; the server also keeps under its own limit.
-    #[arg(long, default_value_t = 0, requires = "replay", value_parser = clap::value_parser!(u32).range(..=1 << 20))]
+    /// The most MiB the replay file may reach (defaults to 256 MiB, matching the reader's file
+    /// cap; 0 removes the CLI cap, leaving only the process's own file size limit). The replay is
+    /// closed whole before it grows past this, the match goes on, and the result line says
+    /// `replay=truncated`. Whoever limits file sizes (docker `--ulimit fsize`) sets this below the
+    /// limit; the server also keeps under its own limit.
+    #[arg(long, default_value_t = bota_replay::limits::DEFAULT_REPLAY_MAX_MIB, requires = "replay", value_parser = clap::value_parser!(u32).range(..=1 << 20))]
     replay_max_mib: u32,
     /// The newest version of the `RESULT` line the launcher reads (a launcher says so with this
     /// flag or the variable). Version 1 is the line of the first servers; fields added later
@@ -917,5 +918,19 @@ mod aborted_tests {
             (lines, code),
             (vec!["ABORTED reason=stopped".to_owned()], 3)
         );
+    }
+
+    #[test]
+    fn default_replay_cli_caps_replay_size() {
+        let args = Args::try_parse_from(["bota_server", "--replay", "match.brp"])
+            .expect("default replay CLI parses");
+        assert_eq!(
+            args.replay_max_mib,
+            bota_replay::limits::DEFAULT_REPLAY_MAX_MIB,
+            "default --replay-max-mib must match the shared replay cap"
+        );
+        let cap = replay_max_bytes(args.replay_max_mib)
+            .expect("default replay cap must produce a concrete byte bound");
+        assert!(cap <= bota_replay::limits::DEFAULT_REPLAY_MAX_BYTES);
     }
 }

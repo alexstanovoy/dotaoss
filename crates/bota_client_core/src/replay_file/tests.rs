@@ -122,7 +122,11 @@ impl Crafted {
 
 /// How much of the stream a reader gets, and how it ended; reads in small pieces, holding none.
 fn drain(packed: Vec<u8>) -> (u64, std::io::Result<()>) {
-    let mut replay = UnpackedReplay::new(std::io::Cursor::new(packed));
+    drain_reader(std::io::Cursor::new(packed))
+}
+
+fn drain_reader(reader: impl Read + 'static) -> (u64, std::io::Result<()>) {
+    let mut replay = UnpackedReplay::new(reader);
     let mut chunk = vec![0u8; 64 << 10];
     let mut total = 0u64;
     loop {
@@ -134,23 +138,120 @@ fn drain(packed: Vec<u8>) -> (u64, std::io::Result<()>) {
     }
 }
 
+/// Streams raw blocks of `BLOCK` bytes without holding the whole file in memory, so tests at
+/// multi-hundred-MiB file sizes stay light on RAM and free of 32-bit `usize` truncation.
+struct RawBlockStream {
+    header: [u8; 6],
+    header_pos: usize,
+    blocks_left: u64,
+    block_pos: usize,
+    tail: Vec<u8>,
+    tail_pos: usize,
+}
+
+impl RawBlockStream {
+    fn new(raw_blocks: u64, tail: Vec<u8>) -> Self {
+        let mut header = [0u8; 6];
+        header[..4].copy_from_slice(&ZSTD_MAGIC);
+        header[4] = 0x00;
+        header[5] = 7 << 3;
+        Self {
+            header,
+            header_pos: 0,
+            blocks_left: raw_blocks,
+            block_pos: 0,
+            tail,
+            tail_pos: 0,
+        }
+    }
+}
+
+impl Read for RawBlockStream {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.header_pos < self.header.len() {
+            let n = buf.len().min(self.header.len() - self.header_pos);
+            buf[..n].copy_from_slice(&self.header[self.header_pos..self.header_pos + n]);
+            self.header_pos += n;
+            return Ok(n);
+        }
+        if self.blocks_left > 0 {
+            let block_hdr = ((BLOCK as u32) << 3).to_le_bytes();
+            let block_len = 3 + BLOCK;
+            let mut written = 0;
+            while written < buf.len() && self.blocks_left > 0 {
+                if self.block_pos < 3 {
+                    let n = (buf.len() - written).min(3 - self.block_pos);
+                    buf[written..written + n]
+                        .copy_from_slice(&block_hdr[self.block_pos..self.block_pos + n]);
+                    self.block_pos += n;
+                    written += n;
+                } else {
+                    let n = (buf.len() - written).min(block_len - self.block_pos);
+                    buf[written..written + n].fill(0xA5);
+                    self.block_pos += n;
+                    written += n;
+                }
+                if self.block_pos == block_len {
+                    self.block_pos = 0;
+                    self.blocks_left -= 1;
+                }
+            }
+            return Ok(written);
+        }
+        if self.tail_pos < self.tail.len() {
+            let n = buf.len().min(self.tail.len() - self.tail_pos);
+            buf[..n].copy_from_slice(&self.tail[self.tail_pos..self.tail_pos + n]);
+            self.tail_pos += n;
+            return Ok(n);
+        }
+        Ok(0)
+    }
+}
+
 #[test]
-fn a_replay_unpacking_past_the_absolute_ceiling_is_refused_however_few_times_it_inflates() {
-    // A mebibyte stored as it is buys the file an inflation allowance past a gibibyte, which
-    // a run of repeated blocks then spends.
+fn a_long_five_on_five_match_replay_over_one_gib_unpacks_cleanly() {
+    // A 45-minute 5v5 match at 30 ticks/s is 81,000 ticks; at 16 KiB/tick its unpacked stream is
+    // ~1.24 GiB, which must not be refused.
+    let target: u64 = 1_280 << 20;
+    let block = BLOCK as u64;
+    let raw_blocks = (target / MAX_REPLAY_INFLATION).div_ceil(block) + 1;
+    let repeat_blocks = target / block - raw_blocks;
     let mut file = Crafted::new();
-    for _ in 0..8 {
+    for _ in 0..raw_blocks {
         file.raw(BLOCK, false);
     }
-    let repeats = MAX_REPLAY_UNPACKED_BYTES as usize / BLOCK;
-    for repeat in 0..=repeats {
-        file.repeated(BLOCK, repeat == repeats);
+    for repeat in 0..repeat_blocks {
+        file.repeated(BLOCK, repeat + 1 == repeat_blocks);
     }
+    let (total, ended) = drain(file.0);
+    ended.expect("a legitimate long 5v5 replay unpacks cleanly");
+    assert_eq!(total, target);
+}
+
+#[test]
+fn a_replay_unpacking_past_the_absolute_ceiling_is_refused_however_few_times_it_inflates() {
+    // Raw blocks buy the file an inflation allowance past MAX_REPLAY_UNPACKED_BYTES, which
+    // repeated blocks then spend.
+    let block = BLOCK as u64;
+    let raw_blocks = (MAX_REPLAY_UNPACKED_BYTES / MAX_REPLAY_INFLATION).div_ceil(block) + 1;
+    let repeat_blocks = MAX_REPLAY_UNPACKED_BYTES / block - raw_blocks + 1;
+    let mut tail = Vec::with_capacity(usize::try_from(repeat_blocks * 4).expect("fits"));
+    for repeat in 0..repeat_blocks {
+        let last = repeat + 1 == repeat_blocks;
+        let header = u32::from(last) | (1u32 << 1) | ((BLOCK as u32) << 3);
+        tail.extend(&header.to_le_bytes()[..3]);
+        tail.push(7);
+    }
+    let file_size = 6 + raw_blocks * (3 + block) + tail.len() as u64;
     assert!(
-        (file.0.len() as u64) * MAX_REPLAY_INFLATION > MAX_REPLAY_UNPACKED_BYTES,
+        file_size <= MAX_REPLAY_FILE_BYTES,
+        "this test must hit the unpacked ceiling before the file size ceiling"
+    );
+    assert!(
+        file_size * MAX_REPLAY_INFLATION > MAX_REPLAY_UNPACKED_BYTES,
         "the inflation bound alone lets this file through"
     );
-    let (total, ended) = drain(file.0);
+    let (total, ended) = drain_reader(RawBlockStream::new(raw_blocks, tail));
     let refused = ended.expect_err("a replay past the unpacked ceiling");
     assert_eq!(refused.kind(), ErrorKind::InvalidData);
     assert_eq!(
@@ -165,12 +266,11 @@ fn a_replay_unpacking_past_the_absolute_ceiling_is_refused_however_few_times_it_
 
 #[test]
 fn a_replay_file_past_the_size_ceiling_is_refused() {
-    let mut file = Crafted::new();
-    for _ in 0..=MAX_REPLAY_FILE_BYTES as usize / BLOCK {
-        file.raw(BLOCK, false);
-    }
-    file.raw(0, true);
-    let (_, ended) = drain(file.0);
+    let raw_blocks = MAX_REPLAY_FILE_BYTES / (BLOCK as u64) + 1;
+    let mut tail = Vec::new();
+    let header = 1u32;
+    tail.extend(&header.to_le_bytes()[..3]);
+    let (_, ended) = drain_reader(RawBlockStream::new(raw_blocks, tail));
     let refused = ended.expect_err("a replay file past its ceiling");
     assert_eq!(refused.kind(), ErrorKind::InvalidData);
     assert_eq!(

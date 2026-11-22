@@ -22,14 +22,16 @@ pub const MAX_REPLAY_WINDOW: u64 = 8 << 20;
 /// file that unpacks far beyond is a bomb.
 pub const MAX_REPLAY_INFLATION: u64 = 1024;
 
-/// A replay unpacks to at most this many bytes, whatever its inflation: the inflation bound alone
-/// lets a file of a few MiB unpack to many GiB, which a player or a metadata reader would walk
-/// frame after frame. A match's records are orders and a few messages; hours of play are
-/// megabytes.
-pub const MAX_REPLAY_UNPACKED_BYTES: u64 = 1 << 30;
+/// A replay unpacks to at most this many bytes, whatever its inflation: matches the server
+/// recorder's default unpacked ceiling (`bota_replay::limits::DEFAULT_REPLAY_MAX_UNPACKED_BYTES`),
+/// covering `MAX_REPLAY_TICKS` (6 hours + 90 s pregame = 650,700 ticks) at
+/// `REPLAY_BYTES_PER_TICK_BUDGET` (24 KiB/tick, ~14.89 GiB) with headroom for match setup, chat
+/// and heavy teamfight ticks.
+pub const MAX_REPLAY_UNPACKED_BYTES: u64 = bota_replay::limits::DEFAULT_REPLAY_MAX_UNPACKED_BYTES;
 
-/// A replay file is read to at most this many bytes, the trailer included.
-pub const MAX_REPLAY_FILE_BYTES: u64 = 128 << 20;
+/// A replay file is read to at most this many bytes, the trailer included: matches the server
+/// recorder's default file cap (`bota_replay::limits::DEFAULT_REPLAY_MAX_BYTES`, 256 MiB).
+pub const MAX_REPLAY_FILE_BYTES: u64 = bota_replay::limits::DEFAULT_REPLAY_MAX_BYTES;
 
 /// The frames of a packed replay, unpacked as they are read.
 pub struct UnpackedReplay {
@@ -58,6 +60,23 @@ pub const MAX_TRAILER_BYTES: usize = 2 * 1024 * 1024;
 /// Most frames of a trailer: a server writes one (its metadata); a few more leave room for a
 /// replay tagged again by hand.
 pub const MAX_TRAILER_FRAMES: usize = 4;
+
+// The reader's ceilings must never sit below what the server's default recorder writes.
+const _: () = {
+    assert!(MAX_REPLAY_UNPACKED_BYTES >= bota_replay::limits::DEFAULT_REPLAY_MAX_UNPACKED_BYTES);
+    assert!(
+        MAX_REPLAY_UNPACKED_BYTES
+            >= bota_replay::limits::MAX_REPLAY_TICKS
+                * bota_replay::limits::REPLAY_BYTES_PER_TICK_BUDGET
+    );
+    assert!(MAX_REPLAY_FILE_BYTES >= bota_replay::limits::DEFAULT_REPLAY_MAX_BYTES);
+    assert!(
+        MAX_TRAILER_BYTES
+            >= bota_replay::limits::MAX_META_BYTES
+                + bota_replay::limits::END_RESERVE_BYTES
+                + bota_replay::trailer::OVERHEAD
+    );
+};
 
 impl Counted {
     fn check_file_size(&self) -> io::Result<()> {
