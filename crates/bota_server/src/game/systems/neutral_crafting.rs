@@ -66,62 +66,61 @@ impl World {
         }
     }
 
-    /// Awards Madstone when the last living neutral creep of a camp dies to a playing team.
-    pub(crate) fn on_neutral_creep_killed(&mut self, fallen: Entity, killer: Option<Entity>) {
+    /// Awards Madstone at most once per cleared neutral camp after a tick's falls have all been
+    /// retired, so AoE kills removing multiple creeps in one tick never double-credit a camp.
+    pub(crate) fn award_cleared_camps(&mut self, fallen_camps: &[(u8, Option<Entity>)]) {
         if !self.neutral_crafting.enabled {
             return;
         }
-        let Some(camp) = self.camp_home.get(fallen).and_then(|home| home.camp) else {
-            return;
-        };
-        let Some(camp_def) = self.map.camps.get(usize::from(camp)) else {
-            return;
-        };
-        let remaining = self.entities.iter().any(|other| {
-            other != fallen
-                && self.alive(other)
-                && self
-                    .camp_home
-                    .get(other)
-                    .is_some_and(|home| home.camp == Some(camp))
-        });
-        if remaining {
-            return;
-        }
-        let Some(killer) = killer else {
-            return;
-        };
-        let Some(killer_team) = self.team.get(killer).copied() else {
-            return;
-        };
-        if killer_team == Team::Neutral {
-            return;
-        }
-        let killer_seat = self.seat_of(killer).or_else(|| {
-            self.owner
-                .get(killer)
-                .and_then(|slot| self.seats.iter().position(|seat| seat.slot == *slot))
-        });
-        let award = camp_madstone_award(camp_def.kind);
         let seconds = neutral_game_seconds(self.clock(), self.schedule());
-        if let Some(seat_idx) = killer_seat {
-            self.grant_madstone_capped(seat_idx, u16::from(award.primary), seconds);
-        }
-        let teammates: Vec<usize> = (0..self.seats.len())
-            .filter(|&idx| {
-                Some(idx) != killer_seat
-                    && self.seats[idx].team == killer_team
-                    && self.madstone_headroom(idx, seconds) > 0
-            })
-            .collect();
-        if !teammates.is_empty() {
-            let pick = if teammates.len() == 1 {
-                0
-            } else {
-                let mut stream = self.rng.for_neutral_secondary(camp, self.tick);
-                stream.below(teammates.len() as u32) as usize
+        for &(camp, killer) in fallen_camps {
+            let Some(camp_def) = self.map.camps.get(usize::from(camp)) else {
+                continue;
             };
-            self.grant_madstone_capped(teammates[pick], u16::from(award.secondary), seconds);
+            let remaining = self.entities.iter().any(|other| {
+                self.alive(other)
+                    && self
+                        .camp_home
+                        .get(other)
+                        .is_some_and(|home| home.camp == Some(camp))
+            });
+            if remaining {
+                continue;
+            }
+            let Some(killer) = killer else {
+                continue;
+            };
+            let Some(killer_team) = self.team.get(killer).copied() else {
+                continue;
+            };
+            if killer_team == Team::Neutral {
+                continue;
+            }
+            let killer_seat = self.seat_of(killer).or_else(|| {
+                self.owner
+                    .get(killer)
+                    .and_then(|slot| self.seats.iter().position(|seat| seat.slot == *slot))
+            });
+            let award = camp_madstone_award(camp_def.kind);
+            if let Some(seat_idx) = killer_seat {
+                self.grant_madstone_capped(seat_idx, u16::from(award.primary), seconds);
+            }
+            let teammates: Vec<usize> = (0..self.seats.len())
+                .filter(|&idx| {
+                    Some(idx) != killer_seat
+                        && self.seats[idx].team == killer_team
+                        && self.madstone_headroom(idx, seconds) > 0
+                })
+                .collect();
+            if !teammates.is_empty() {
+                let pick = if teammates.len() == 1 {
+                    0
+                } else {
+                    let mut stream = self.rng.for_neutral_secondary(camp, self.tick);
+                    stream.below(teammates.len() as u32) as usize
+                };
+                self.grant_madstone_capped(teammates[pick], u16::from(award.secondary), seconds);
+            }
         }
     }
 

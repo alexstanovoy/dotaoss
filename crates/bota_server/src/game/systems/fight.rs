@@ -133,6 +133,7 @@ impl World {
         let mut structure_fell = false;
         let mut tower_losses = [false; 2];
         let mut barracks_losses = [false; 2];
+        let mut neutral_camp_kills: Vec<(u8, Option<Entity>)> = Vec::new();
         for ((entity, killer), told) in fallen.into_iter().zip(told) {
             if !self.entities.contains(entity) {
                 continue;
@@ -142,6 +143,22 @@ impl World {
             }
             if self.begin_reincarnation(entity) {
                 continue;
+            }
+            if self.neutral_crafting.enabled
+                && let Some(camp) = self.camp_home.get(entity).and_then(|home| home.camp)
+            {
+                let playing_killer = killer.filter(|&k| {
+                    self.team
+                        .get(k)
+                        .is_some_and(|&t| matches!(t, Team::Radiant | Team::Dire))
+                });
+                if let Some(entry) = neutral_camp_kills.iter_mut().find(|(c, _)| *c == camp) {
+                    if entry.1.is_none() && playing_killer.is_some() {
+                        entry.1 = playing_killer;
+                    }
+                } else {
+                    neutral_camp_kills.push((camp, playing_killer));
+                }
             }
             self.refresh_glyph_for(entity);
             if let Some((kind, side)) = self.bury_entity(entity, killer, told, events) {
@@ -154,6 +171,9 @@ impl World {
                     _ => {}
                 }
             }
+        }
+        if !neutral_camp_kills.is_empty() {
+            self.award_cleared_camps(&neutral_camp_kills);
         }
         for (index, side) in [Team::Radiant, Team::Dire].into_iter().enumerate() {
             // Announce after the last body is retired, even when several falls settle together.
@@ -276,7 +296,6 @@ impl World {
         self.carry_fights_on(entity);
         self.death_throes(entity);
         self.bury_lair(entity, killer);
-        self.on_neutral_creep_killed(entity, killer);
         self.feed_flesh_heaps(entity, credited_hero);
         // Necromastery follows the physical OnDeath attacker; Flesh Heap follows credit.
         self.feed_souls(entity, killer);

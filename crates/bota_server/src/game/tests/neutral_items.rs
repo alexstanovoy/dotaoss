@@ -5,8 +5,8 @@ use bota_client_core::{
 };
 use bota_core::{CampKind, NEUTRAL_CRAFTING, item_by_key, item_def, map_of};
 use bota_proto::{
-    Cheat, DamageKind, EventKind, HeroId, ItemId, ItemSlot, MapId, Order, OutgoingOrder, Pick,
-    RejectReason, ReplayRecord, ServerMsg, SlotId, Target, Team, Vec2,
+    Cheat, DamageKind, EventKind, Fixed, HeroId, ItemId, ItemSlot, MapId, Order, OutgoingOrder,
+    Pick, RejectReason, ReplayRecord, ServerMsg, SlotId, Target, Team, Vec2,
 };
 
 use super::local::mid_config;
@@ -1103,5 +1103,149 @@ fn revenants_brooch_in_neutral_slot_procs_phantom_crit() {
     assert!(
         saw_cooldown && saw_cooled_down,
         "neutral-slot cooldown strike must proc, enter cooldown via start_wait, and tick down in tick_gear"
+    );
+}
+
+#[test]
+fn aoe_same_tick_camp_clear_awards_once_per_camp_and_handles_two_camps_in_one_tick() {
+    let cfg = neutral_config(
+        MapId(0),
+        vec![
+            Pick {
+                slot: RADIANT,
+                team: Team::Radiant,
+                hero: HeroId::SHADOW_FIEND,
+            },
+            Pick {
+                slot: SlotId(1),
+                team: Team::Radiant,
+                hero: HeroId::PUDGE,
+            },
+            Pick {
+                slot: SlotId(2),
+                team: Team::Dire,
+                hero: HeroId::PUDGE,
+            },
+        ],
+        21,
+    );
+    let mut world = World::for_match(&cfg, cfg.rng());
+    world.settle();
+    start_game(&mut world);
+    give(
+        &mut world,
+        RADIANT,
+        Order::Cheat {
+            cheat: Cheat::SpawnNeutrals,
+        },
+    );
+    give(
+        &mut world,
+        RADIANT,
+        Order::Cheat {
+            cheat: Cheat::LearnAbility { slot: 0 },
+        },
+    );
+
+    // Find a non-ancient camp with at least 2 living creeps so an AoE hit kills them together.
+    let (camp_a, creeps_a) = (0..world.map.camps.len())
+        .filter(|&i| world.map.camps[i].kind != CampKind::Ancient)
+        .find_map(|idx| {
+            let creeps: Vec<Entity> = world
+                .entities
+                .iter()
+                .filter(|&e| {
+                    world.alive(e)
+                        && world
+                            .camp_home
+                            .get(e)
+                            .is_some_and(|h| h.camp == Some(idx as u8))
+                })
+                .collect();
+            (creeps.len() >= 2).then_some((idx as u8, creeps))
+        })
+        .expect("a multi-creep non-ancient camp");
+
+    // Place Shadow Fiend 200 units west of the camp facing east so Shadowraze Near lands right on
+    // `camp_pos` (radius 250 covers every creep in the camp), drop the camp's creeps to 10 HP,
+    // and resolve a real Shadowraze AoE killing all of them in a single tick.
+    let sf = hero_of(&world, RADIANT);
+    let camp_pos = world.map.camps[usize::from(camp_a)].pos;
+    let cast_from = camp_pos - Vec2::from_ints(200, 0);
+    if let Some(tf) = world.transform.get_mut(sf) {
+        tf.pos = cast_from;
+        tf.facing = bota_proto::Angle { brads: 0 };
+    }
+    for &c in &creeps_a {
+        if let Some(h) = world.health.get_mut(c) {
+            h.hp = Fixed::from_int(10);
+        }
+    }
+    assert!(world.cast_raze(sf, 0, 0), "Shadowraze Near casts");
+    world.step();
+
+    let survivors: Vec<_> = creeps_a
+        .iter()
+        .copied()
+        .filter(|&c| world.entities.contains(c))
+        .map(|c| (c, world.pos(c), world.health.get(c).map(|h| h.hp.to_int())))
+        .collect();
+    assert!(
+        survivors.is_empty(),
+        "all creeps of camp_a killed by raze; survivors={survivors:?}, sf_pos={:?}, camp_pos={camp_pos:?}",
+        world.pos(sf)
+    );
+    assert_eq!(
+        world.neutral_crafting.seats[0].madstone, 2,
+        "clearing a multi-creep camp in one AoE tick must award primary Madstone once (2), not once per creep"
+    );
+    assert_eq!(
+        world.neutral_crafting.seats[1].madstone, 1,
+        "clearing a multi-creep camp in one AoE tick must award secondary Madstone once (1), not once per creep"
+    );
+
+    // Now unlock Tier 2 (higher cap) and clear TWO distinct non-ancient camps in a single tick.
+    set_time(&mut world, 900);
+    let two_camps: Vec<(u8, Vec<Entity>)> = (0..world.map.camps.len())
+        .filter(|&i| i as u8 != camp_a && world.map.camps[i].kind != CampKind::Ancient)
+        .filter_map(|idx| {
+            let creeps: Vec<Entity> = world
+                .entities
+                .iter()
+                .filter(|&e| {
+                    world.alive(e)
+                        && world
+                            .camp_home
+                            .get(e)
+                            .is_some_and(|h| h.camp == Some(idx as u8))
+                })
+                .collect();
+            (creeps.len() >= 2).then_some((idx as u8, creeps))
+        })
+        .take(2)
+        .collect();
+    assert_eq!(two_camps.len(), 2, "two more multi-creep non-ancient camps");
+    let before_primary = world.neutral_crafting.seats[0].madstone;
+    let before_secondary = world.neutral_crafting.seats[1].madstone;
+    let mut fallen = Vec::new();
+    for (_, creeps) in &two_camps {
+        for &c in creeps {
+            if let Some(h) = world.health.get_mut(c) {
+                h.hp = Fixed::ZERO;
+            }
+            fallen.push((c, Some(sf)));
+        }
+    }
+    let mut events = Vec::new();
+    world.bury(fallen, &mut events);
+    assert_eq!(
+        world.neutral_crafting.seats[0].madstone - before_primary,
+        4,
+        "clearing two distinct non-ancient camps in one tick must award 2 + 2 = 4 primary Madstone"
+    );
+    assert_eq!(
+        world.neutral_crafting.seats[1].madstone - before_secondary,
+        2,
+        "clearing two distinct non-ancient camps in one tick must award 1 + 1 = 2 secondary Madstone"
     );
 }
