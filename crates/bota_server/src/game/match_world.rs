@@ -153,14 +153,6 @@ impl World {
             self.use_scan(cmd.slot, at);
             return;
         }
-        if let Order::CraftNeutral {
-            artifact,
-            enchantment,
-        } = cmd.order
-        {
-            self.craft_neutral(cmd.slot, artifact, enchantment);
-            return;
-        }
         if self.for_dead_hero(cmd.slot, cmd.unit) {
             self.take_order_while_down(cmd.slot, cmd.order, events);
             return;
@@ -238,6 +230,12 @@ impl World {
             }
             Order::Buy { item } => {
                 self.buy(seat, item, events);
+            }
+            Order::CraftNeutral {
+                artifact,
+                enchantment,
+            } => {
+                self.craft_neutral(seat, artifact, enchantment);
             }
             Order::SwitchWard { slot } => self.switch_ward(unit, usize::from(slot.0)),
             Order::Disassemble { slot: at } => {
@@ -589,13 +587,6 @@ impl World {
         if matches!(order, Order::Scan { .. }) {
             return self.check_scan(slot);
         }
-        if let Order::CraftNeutral {
-            artifact,
-            enchantment,
-        } = order
-        {
-            return self.check_craft_neutral(slot, *artifact, *enchantment);
-        }
         let Some(seat) = self.seat(slot) else {
             return Err(RejectReason::HeroDead);
         };
@@ -636,6 +627,10 @@ impl World {
             }
             Order::Cast { slot, target } => self.check_cast(unit, seat, *slot, target),
             Order::Buy { item } => self.check_buy(seat, *item),
+            Order::CraftNeutral {
+                artifact,
+                enchantment,
+            } => self.check_craft_neutral(seat.slot, *artifact, *enchantment),
             Order::Sell { slot: named } => self.check_sale(unit, seat, usize::from(named.0)),
             Order::SwitchWard { slot: named } => self.check_switch(unit, usize::from(named.0)),
             Order::Disassemble { slot: named } => {
@@ -865,6 +860,10 @@ impl World {
     fn check_while_down(&self, seat: &Seat, order: &Order) -> Result<(), RejectReason> {
         match order {
             Order::Buy { item } => self.check_buy(seat, *item),
+            Order::CraftNeutral {
+                artifact,
+                enchantment,
+            } => self.check_craft_neutral(seat.slot, *artifact, *enchantment),
             // The hero lies at no shop: its own slots alone.
             Order::Swap { from, to } => {
                 let hero = seat.unit.ok_or(RejectReason::HeroDead)?;
@@ -880,10 +879,6 @@ impl World {
                 let hero = seat.unit.ok_or(RejectReason::HeroDead)?;
                 self.lock_refusal(hero, seat, usize::from(slot.0))
             }
-            Order::CraftNeutral {
-                artifact,
-                enchantment,
-            } => self.check_craft_neutral(seat.slot, *artifact, *enchantment),
             Order::Cheat { cheat } => self.check_cheat(seat.slot, None, cheat),
             _ => Err(RejectReason::HeroDead),
         }
@@ -1098,15 +1093,18 @@ fn inventory_transaction(order: Order) -> bool {
 /// Inventory-dependent actions validate against the same ordered state as
 /// storage transactions; reading an item or its bonuses is not an exception.
 /// A buyback is one: its cost and the gold for it are what the sales and
-/// purchases given before it on the same tick leave.
+/// purchases given before it on the same tick leave. `CraftNeutral` depends
+/// only on the neutral knob, clock, Madstone, and offer (not the 6-slot bag
+/// or gold), so it validates at the door in [`World::check_incoming_order`].
 fn inventory_dependent(order: Order) -> bool {
-    inventory_transaction(order)
-        || matches!(
-            order,
-            Order::Use { .. }
-                | Order::Put { .. }
-                | Order::Take { .. }
-                | Order::Cast { .. }
-                | Order::Buyback
-        )
+    !matches!(order, Order::CraftNeutral { .. })
+        && (inventory_transaction(order)
+            || matches!(
+                order,
+                Order::Use { .. }
+                    | Order::Put { .. }
+                    | Order::Take { .. }
+                    | Order::Cast { .. }
+                    | Order::Buyback
+            ))
 }

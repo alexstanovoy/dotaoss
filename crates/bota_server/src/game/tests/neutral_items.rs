@@ -1291,3 +1291,99 @@ fn negative_hp_regen_from_nimble_floors_at_one_hp_and_never_kills() {
         "negative regen must floor living hero health at 1 HP, never <= 0"
     );
 }
+
+#[test]
+fn craft_neutral_rejects_unowned_unit_validates_at_delay_door_and_works_while_dead() {
+    // 1. Knob-OFF match refuses CraftNeutral immediately at the DelayLine door.
+    let mut off_cfg = mid_config();
+    off_cfg.cheats = true;
+    off_cfg.neutral_items = false;
+    let mut off_world = World::for_match(&off_cfg, off_cfg.rng());
+    off_world.settle();
+    start_game(&mut off_world);
+    let mut off_line =
+        crate::game::DelayLine::new(&off_cfg, &[OrderDelay { base: 5, jitter: 0 }; 2])
+            .expect("delay line");
+    assert_eq!(
+        off_line.give(
+            &off_world,
+            cmd(
+                RADIANT,
+                Order::CraftNeutral {
+                    artifact: 0,
+                    enchantment: 0,
+                }
+            ),
+            None,
+        ),
+        Err(RejectReason::NeutralItemsDisabled),
+        "disabled CraftNeutral must be refused at the DelayLine door"
+    );
+
+    // 2. Knob-ON match rejects unowned named units in validate_order AND rejects invalid /
+    // unaffordable crafts at the DelayLine door.
+    let mut on_cfg = mid_config();
+    on_cfg.cheats = true;
+    on_cfg.neutral_items = true;
+    let mut world = World::for_match(&on_cfg, on_cfg.rng());
+    world.settle();
+    start_game(&mut world);
+    let mut line = crate::game::DelayLine::new(&on_cfg, &[OrderDelay { base: 5, jitter: 0 }; 2])
+        .expect("delay line");
+    assert_eq!(
+        line.give(
+            &world,
+            cmd(
+                RADIANT,
+                Order::CraftNeutral {
+                    artifact: 0,
+                    enchantment: 0,
+                }
+            ),
+            None,
+        ),
+        Err(RejectReason::NotEnoughMadstone),
+        "unaffordable CraftNeutral must be refused at the DelayLine door"
+    );
+
+    grant_madstone(&mut world, RADIANT, 6);
+    let dire_wire = crate::game::wire_id(hero_of(&world, DIRE));
+    assert_eq!(
+        world.validate_order(
+            RADIANT,
+            Some(dire_wire),
+            &Order::CraftNeutral {
+                artifact: 0,
+                enchantment: 0,
+            }
+        ),
+        Err(RejectReason::NotYourUnit),
+        "validate_order must reject CraftNeutral naming another seat's unit"
+    );
+
+    // 3. Crafting while the hero is dead succeeds (matching Dota 7.38+ and Order::Buy).
+    give(
+        &mut world,
+        RADIANT,
+        Order::Cheat {
+            cheat: Cheat::Suicide,
+        },
+    );
+    assert!(world.seats[0].dead());
+    give(
+        &mut world,
+        RADIANT,
+        Order::CraftNeutral {
+            artifact: 0,
+            enchantment: 0,
+        },
+    );
+    assert!(
+        world
+            .inventory
+            .get(hero_of(&world, RADIANT))
+            .and_then(|bag| bag.neutral)
+            .is_some(),
+        "crafting while dead must equip the neutral slot"
+    );
+}
