@@ -13,6 +13,6 @@ git -C "$root" archive "$base" | tar -x -C "$work/bota"
 ln -s -- "$root/../radovid" "$work/radovid"
 mkdir -p "$work/bota/crates/bota_client_core/examples"
 cp "$root/crates/bota_server/tests/wire/replaced_peer.rs" "$work/bota/crates/bota_client_core/examples/replaced_peer.rs"
-cargo build --locked --release --manifest-path "$work/bota/Cargo.toml" \
+cargo build --offline --release --manifest-path "$work/bota/Cargo.toml" \
     --target-dir "$cache/build" -p bota_client_core --example replaced_peer
 cp "$cache/build/release/examples/replaced_peer" "$cache/peer"

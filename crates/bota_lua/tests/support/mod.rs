@@ -493,3 +493,15 @@ pub fn stationary_creep_encounter(
     );
     (local, sessions, target)
 }
+
+#[allow(dead_code, reason = "shared single-seat LuaTeam builder")]
+pub fn seat_team(
+    side: Team,
+    slot: SlotId,
+    hero: HeroId,
+    limits: bota_lua::Limits,
+    keys: bota_lua::Keys,
+) -> bota_lua::LuaTeam {
+    bota_lua::LuaTeam::new(side, &[bota_lua::BotSeat { slot, hero }], limits, keys)
+        .expect("lua team")
+}

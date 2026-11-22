@@ -9,6 +9,7 @@
 //! reads nor writes, so the sender meets the backpressure a stalled line
 //! makes. A reset closes both sockets with a zero linger: each end sees its
 //! connection reset, not closed.
+#![allow(dead_code)] // each test binary uses a part of this shared module
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};

@@ -294,7 +294,7 @@ about = "the pins (whole matches replay their fingerprints), the admitted wires'
 paths = [
     "crates/bota_server/src/game/tests/determinism.rs",
     "crates/bota_server/benches/**",
-    "crates/bota_server/tests/admitted.rs",
+    "crates/bota_server/tests/network_transport/admitted.rs",
     "crates/bota_server/tests/admitted/**",
 ]
 # a change there runs this group as well, but does not count as naming the file: each still needs a group of its own
@@ -305,7 +305,7 @@ also_paths = [
 ]
 tests = [
     { crate = "bota_server", target = "lib", filters = ["game::tests::determinism::"] },
-    { crate = "bota_server", target = "test:admitted" },
+    { crate = "bota_server", target = "test:network_transport", filters = ["admitted::"] },
 ]
 # the bench's digest checks (criterion's --test mode), on the product build
 commands = [["cargo", "bench", "-q", "-p", "bota_server", "--bench", "dummy", "--", "--test"]]
@@ -668,86 +668,86 @@ paths = [
 ]
 tests = [{ crate = "bota_server", target = "lib", filters = ["net::", "game_loop::", "outside::", "replay::"] }]
 
+[[route]]
+paths = ["crates/bota_server/tests/common/**"]
+groups = ["server_launch", "server_transport", "server_matches", "server_practice", "game_determinism", "admitted_builds"]
+
+[[route]]
+paths = ["crates/bota_server/tests/proxy/**"]
+groups = ["server_transport", "server_matches"]
+
+[[route]]
+paths = ["crates/bota_server/tests/network_transport/main.rs"]
+groups = ["server_launch", "server_transport", "game_determinism", "admitted_builds"]
+
+[[route]]
+paths = ["crates/bota_server/tests/match_lifecycle/main.rs"]
+groups = ["server_matches", "server_practice"]
+
 [[group]]
 name = "server_launch"
 about = "the server binary: its arguments, starting up, a launched match's lifecycle and exit"
 paths = [
     "crates/bota_server/src/map_cli_tests.rs",
-    "crates/bota_server/tests/startup.rs",
-    "crates/bota_server/tests/launcher.rs",
-    "crates/bota_server/tests/replay_cap.rs",
+    "crates/bota_server/tests/network_transport/startup.rs",
+    "crates/bota_server/tests/network_transport/launcher.rs",
+    "crates/bota_server/tests/network_transport/replay_cap.rs",
     "crates/bota_server/tests/tls/**",
 ]
 tests = [
     { crate = "bota_server", target = "bin:bota_server" },
-    { crate = "bota_server", target = "test:startup" },
-    { crate = "bota_server", target = "test:launcher" },
-    { crate = "bota_server", target = "test:replay_cap" },
+    { crate = "bota_server", target = "test:network_transport", filters = ["startup::", "launcher::", "replay_cap::"] },
 ]
 
 [[group]]
 name = "server_transport"
 about = "the wire end to end: TCP, WebSocket and TLS links, slow, broken and hostile peers"
 paths = [
-    "crates/bota_server/tests/malformed.rs",
-    "crates/bota_server/tests/replaced_wire.rs",
-    "crates/bota_server/tests/bad_links.rs",
+    "crates/bota_server/tests/network_transport/malformed.rs",
+    "crates/bota_server/tests/network_transport/replaced_wire.rs",
+    "crates/bota_server/tests/network_transport/bad_links.rs",
     "crates/bota_server/tests/wire/**",
-    "crates/bota_server/tests/proxy/**",
     "crates/bota_server/tests/tls/**",
 ]
 tests = [
-    { crate = "bota_server", target = "test:malformed" },
-    { crate = "bota_server", target = "test:replaced_wire", before = [["tools/replaced_client.sh"]] },
-    { crate = "bota_server", target = "test:bad_links" },
+    { crate = "bota_server", target = "test:network_transport", filters = ["malformed::", "bad_links::"] },
+    { crate = "bota_server", target = "test:network_transport", filters = ["replaced_wire::"], before = [["tools/replaced_client.sh"]] },
 ]
 
 [[group]]
 name = "server_matches"
 about = "whole matches against the server binary: solo, NxM, seats, clients, cheats, item catalogues"
 paths = [
-    "crates/bota_server/tests/solo.rs",
-    "crates/bota_server/tests/nxm.rs",
-    "crates/bota_server/tests/seated_start.rs",
-    "crates/bota_server/tests/pick_leave.rs",
-    "crates/bota_server/tests/time_limit.rs",
-    "crates/bota_server/tests/team_leave.rs",
-    "crates/bota_server/tests/permanent_leave.rs",
-    "crates/bota_server/tests/departed_orders.rs",
-    "crates/bota_server/tests/departed_watchers.rs",
-    "crates/bota_server/tests/client.rs",
-    "crates/bota_server/tests/cheats.rs",
-    "crates/bota_server/tests/catalogue.rs",
-    "crates/bota_server/tests/secret_shop.rs",
-    "crates/bota_server/tests/item_support.rs",
-    "crates/bota_server/tests/flagbearer_gold.rs",
-    "crates/bota_server/tests/ordered_inventory.rs",
-    "crates/bota_server/tests/twin_gates.rs",
-    "crates/bota_server/tests/misses.rs",
-    "crates/bota_server/tests/base_blockers.rs",
-    "crates/bota_server/tests/victory.rs",
+    "crates/bota_server/tests/match_lifecycle/solo.rs",
+    "crates/bota_server/tests/match_lifecycle/nxm.rs",
+    "crates/bota_server/tests/match_lifecycle/seated_start.rs",
+    "crates/bota_server/tests/match_lifecycle/pick_leave.rs",
+    "crates/bota_server/tests/match_lifecycle/time_limit.rs",
+    "crates/bota_server/tests/match_lifecycle/team_leave.rs",
+    "crates/bota_server/tests/match_lifecycle/permanent_leave.rs",
+    "crates/bota_server/tests/match_lifecycle/departed_orders.rs",
+    "crates/bota_server/tests/match_lifecycle/departed_watchers.rs",
+    "crates/bota_server/tests/match_lifecycle/client.rs",
+    "crates/bota_server/tests/match_lifecycle/victory.rs",
+    "crates/bota_server/tests/gameplay_items/**",
+    "crates/bota_server/tests/world_mechanics/**",
 ]
 tests = [
-    { crate = "bota_server", target = "test:solo" },
-    { crate = "bota_server", target = "test:nxm" },
-    { crate = "bota_server", target = "test:seated_start" },
-    { crate = "bota_server", target = "test:pick_leave" },
-    { crate = "bota_server", target = "test:time_limit" },
-    { crate = "bota_server", target = "test:team_leave" },
-    { crate = "bota_server", target = "test:permanent_leave" },
-    { crate = "bota_server", target = "test:departed_orders" },
-    { crate = "bota_server", target = "test:departed_watchers" },
-    { crate = "bota_server", target = "test:client" },
-    { crate = "bota_server", target = "test:cheats" },
-    { crate = "bota_server", target = "test:catalogue" },
-    { crate = "bota_server", target = "test:secret_shop" },
-    { crate = "bota_server", target = "test:item_support" },
-    { crate = "bota_server", target = "test:flagbearer_gold" },
-    { crate = "bota_server", target = "test:ordered_inventory" },
-    { crate = "bota_server", target = "test:twin_gates" },
-    { crate = "bota_server", target = "test:misses" },
-    { crate = "bota_server", target = "test:base_blockers" },
-    { crate = "bota_server", target = "test:victory" },
+    { crate = "bota_server", target = "test:match_lifecycle", filters = [
+        "solo::",
+        "nxm::",
+        "seated_start::",
+        "pick_leave::",
+        "time_limit::",
+        "team_leave::",
+        "permanent_leave::",
+        "departed_orders::",
+        "departed_watchers::",
+        "client::",
+        "victory::",
+    ] },
+    { crate = "bota_server", target = "test:gameplay_items" },
+    { crate = "bota_server", target = "test:world_mechanics" },
 ]
 # Whole matches play every system: any change to the simulation's code runs them too (a change to its tests does not).
 also_paths = [
@@ -762,7 +762,7 @@ also_paths = [
 [[group]]
 name = "admitted_builds"
 about = "this build and the builds of the wires it admits playing each other both ways, as separate programs"
-paths = ["crates/bota_server/tests/admitted_builds.rs"]
+paths = ["crates/bota_server/tests/network_transport/admitted_builds.rs"]
 # what the earlier builds' programs are made of, and what this build's server speaks
 also_paths = [
     "crates/bota_server/tests/admitted/**",
@@ -773,7 +773,7 @@ also_paths = [
 ]
 # tools/admitted.sh builds every admitted wire's commit (its corpus names it) once and keeps the verified
 # executables in the target directory's `admitted`, where the test looks (both read ADMITTED_BUILDS alike)
-tests = [{ crate = "bota_server", target = "test:admitted_builds", before = [
+tests = [{ crate = "bota_server", target = "test:network_transport", filters = ["admitted_builds::"], before = [
     ["tools/admitted.sh", "build"],
 ] }]
 
@@ -782,10 +782,10 @@ name = "server_practice"
 # Half a minute or more: it runs in full, for the server around the game and for what everything shares, not for a
 # change to one game system.
 about = "the practice map's whole matches: waves on three lanes, stocked camps, Pudge"
-paths = ["crates/bota_server/tests/practice_map.rs"]
+paths = ["crates/bota_server/tests/match_lifecycle/practice_map.rs"]
 # the only whole matches of waves on three lanes and stocked camps
 also_paths = ["crates/bota_server/src/game/systems/wave.rs", "crates/bota_server/src/game/systems/jungle.rs"]
-tests = [{ crate = "bota_server", target = "test:practice_map" }]
+tests = [{ crate = "bota_server", target = "test:match_lifecycle", filters = ["practice_map::"] }]
 
 [[group]]
 name = "server_profile"

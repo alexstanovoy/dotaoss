@@ -387,7 +387,7 @@ class SourceListing(unittest.TestCase):
         tests = listings[test_groups.plain_build(CRATES["bota_server"])].tests
         self.assertEqual(unexpanded, [])
         self.assertIn("net::tests::reserved::over_wss::a_seat_key_admits_only_so_many_spectators_at_once", tests["lib"])
-        self.assertIn("over_tcp::a_half_open_connection_is_released_and_its_client_comes_back", tests["test:bad_links"])
+        self.assertIn("bad_links::over_tcp::a_half_open_connection_is_released_and_its_client_comes_back", tests["test:network_transport"])
         self.assertIn("game::world::fingerprint::every_part_of_the_world_moves_the_fingerprint", tests["lib"])
 
     def test_a_new_test_module_is_in_no_group(self):
@@ -505,8 +505,8 @@ class Running(unittest.TestCase):
                 self.assertIn(f"0 failed, {ignored} ignored, {measured} measured tests", out)
 
     def local_conformance_run(self):
-        name = "local_scripts_play_a_complete_match_without_script_failures"
-        target_name = "test:local_scripts"
+        name = "local_scripts::local_scripts_play_a_complete_match_without_script_failures"
+        target_name = "test:runtime_sandbox"
         build = test_groups.Build("bota_lua", test_groups.PROFILE, ("native",))
         listed = test_groups.Listed({target_name: [name, "another_contract"]}, {},
                                     executables={target_name: Path("/test-binary")})

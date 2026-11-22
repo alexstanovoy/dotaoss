@@ -1,0 +1,30 @@
+#[path = "../support/mod.rs"]
+mod support;
+
+mod callback_commits;
+#[cfg(feature = "native")]
+mod census;
+#[cfg(all(feature = "native", target_os = "linux"))]
+mod embedding_statistics;
+#[cfg(all(feature = "native", target_os = "linux"))]
+mod fixed_hero;
+mod fixed_script_fuel;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+mod function_upvalues;
+mod handle_retention;
+mod hostile;
+#[cfg(all(feature = "native", target_os = "linux"))]
+mod local_scripts;
+mod modules;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+mod movement_stability;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+mod native_driver;
+#[cfg(all(feature = "native", target_os = "linux"))]
+mod native_files;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+mod native_worker;
+mod observation_invariance;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+mod pack_callback_contract;
+mod scheduling;

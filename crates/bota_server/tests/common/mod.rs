@@ -1,0 +1,124 @@
+#![allow(dead_code)]
+
+use std::net::TcpListener;
+use std::path::Path;
+use std::thread;
+use std::time::Duration;
+
+use bota_client_core::UnpackedReplay;
+use bota_core::{Catalogue, map_of};
+use bota_proto::{FrameReader, HeroId, MapId, Pick, ReplayRecord, SeatKey, SlotId, Team, TickMode};
+use bota_server::game::MatchConfig;
+use bota_server::game_loop::{DEFAULT_SPECTATORS_PER_SEAT, ServerOpts, run};
+use bota_server::lobby::{ReservedSeat, VersionSource};
+use bota_server::net::DEFAULT_MESSAGES_PER_SEC;
+use bota_server::spectators::Spectators;
+
+/// Canonical default [`ServerOpts`] for integration tests: 2-player lockstep on Map2,
+/// deterministic seed, no idle timeout, and a short empty-server shutdown window.
+pub fn server_opts() -> ServerOpts {
+    ServerOpts {
+        pick_time: Duration::from_secs(bota_core::rules::PICK_SECS),
+        pick_penalty_time: Duration::from_secs(bota_core::rules::PICK_PENALTY_SECS),
+        tactical_time: Duration::ZERO,
+        same_heroes: true,
+        chat: bota_server::chat::ChatOpts::DEFAULT,
+        mode: TickMode::Lockstep,
+        tick_rate: 30,
+        players: 2,
+        replay: None,
+        replay_max_bytes: None,
+        meta: None,
+        meta_trailer: false,
+        seed: Some(5),
+        match_id: None,
+        reserved: Vec::new(),
+        referee_key: None,
+        start_after: None,
+        max_connections: None,
+        map: MapId(2),
+        cheats: false,
+        lobby_cheats: false,
+        immortal_structures: false,
+        immortal_heroes: false,
+        neutral_items: false,
+        objectives: None,
+        runes: None,
+        dummy_seat: false,
+        seated_start: false,
+        ack_timeout_ticks: 150,
+        idle_timeout: None,
+        order_delays: Vec::new(),
+        messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+        max_spectators_per_seat: DEFAULT_SPECTATORS_PER_SEAT,
+        spectators: Spectators::Off,
+        heroes: None,
+        abandon_unjoined: false,
+        empty_after: Some(Duration::from_secs(1)),
+    }
+}
+
+/// Canonical default [`MatchConfig`] for local in-process integration tests.
+pub fn match_config(map_id: MapId, teams: &[Team]) -> MatchConfig {
+    let map = map_of(map_id);
+    MatchConfig {
+        match_id: 1,
+        master_key: [3; 32],
+        stream: 1,
+        picks: teams
+            .iter()
+            .enumerate()
+            .map(|(slot, &team)| Pick {
+                slot: SlotId(slot as u8),
+                team,
+                hero: HeroId::SHADOW_FIEND,
+            })
+            .collect(),
+        map: map.id,
+        mode: TickMode::Lockstep,
+        ack_timeout_ticks: 150,
+        cheats: true,
+        spawn_modifiers: Vec::new(),
+        immortal_structures: true,
+        immortal_heroes: true,
+        neutral_items: false,
+        starting_gold_lost: Vec::new(),
+        objectives: map.default_objectives,
+        runes: map.default_runes,
+        catalogue: Catalogue::FULL,
+        economy_events: Vec::new(),
+    }
+}
+
+/// Starts `bota_server::game_loop::run` on an ephemeral loopback port and returns
+/// its bound address and join handle.
+pub fn serve(opts: ServerOpts) -> (String, thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let address = listener.local_addr().expect("bound").to_string();
+    let server = thread::spawn(move || {
+        let _ = run(listener, opts);
+    });
+    (address, server)
+}
+
+/// Reads all framed [`ReplayRecord`]s from a finished replay file.
+pub fn replay_records(path: &Path) -> Vec<ReplayRecord> {
+    let file = std::fs::File::open(path).expect("the replay exists");
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut UnpackedReplay::new(file), &mut bytes)
+        .expect("the replay is finished");
+    let mut reader = FrameReader::new();
+    reader.push(&bytes);
+    std::iter::from_fn(|| reader.next_message::<ReplayRecord>().expect("a record")).collect()
+}
+
+/// Builds a reserved seat for tests that configure matchmaking-style lobbies.
+pub fn reserved_seat(key: u8, name: &str, team: Team) -> ReservedSeat {
+    ReservedSeat {
+        version: VersionSource::Client,
+        key: SeatKey([key; 32]),
+        name: name.to_owned(),
+        team,
+        kind: None,
+    }
+}
