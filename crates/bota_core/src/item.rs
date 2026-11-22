@@ -156,6 +156,12 @@ pub struct Carried {
     pub attack_return_hero: i32,
     /// The same, when the attacker is any other unit.
     pub attack_return_creep: i32,
+    /// How many times the carrier's attack damage and last-hit bounty are rolled, the highest
+    /// roll kept (Weighted Dice's Loaded). Zero for an item that adds no rolls; of several the
+    /// most counts.
+    pub roll_count: i32,
+    /// Flat addition to the most a roll of the carrier's attack damage can give.
+    pub max_damage: i32,
 }
 
 /// Most strikes one item carries ([`Carried::strikes`]).
@@ -237,6 +243,8 @@ pub(crate) const NOTHING: Carried = Carried {
     attack_heal: 0,
     attack_return_hero: 0,
     attack_return_creep: 0,
+    roll_count: 0,
+    max_damage: 0,
 };
 
 /// Whole points of one attribute and none of the others.
@@ -1197,6 +1205,8 @@ pub fn carried_bonus(items: impl Iterator<Item = CarriedItem>, ranged: bool) -> 
         total.lifesteal_pct += carried.lifesteal_pct;
         total.spell_lifesteal_pct += carried.spell_lifesteal_pct;
         total.attack_heal += carried.attack_heal;
+        total.roll_count = total.roll_count.max(carried.roll_count);
+        total.max_damage += carried.max_damage;
         if let Some(block) = carried.damage_block
             && total
                 .damage_block

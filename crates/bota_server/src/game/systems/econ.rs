@@ -384,7 +384,12 @@ impl World {
         } else {
             self.seats[index].last_hits += 1;
         }
-        let gold = self.roll_gold(gold);
+        // Weighted Dice roll a creep's bounty again and keep the better roll.
+        let rolls = killer
+            .filter(|_| !fallen_was_hero)
+            .and_then(|killer| self.stats.get(killer))
+            .map_or(1, |stats| stats.roll_count);
+        let gold = self.roll_gold_times(gold, rolls);
         self.pay_seats([index], gold, Some(index))
     }
 
@@ -482,11 +487,19 @@ impl World {
     /// One payout of a gold range, drawn evenly from it on the match's
     /// bounty stream. A range of one amount draws nothing.
     fn roll_gold(&mut self, range: GoldRange) -> i32 {
+        self.roll_gold_times(range, 1)
+    }
+
+    /// As [`World::roll_gold`], drawn `rolls` times with the highest kept.
+    pub(crate) fn roll_gold_times(&mut self, range: GoldRange, rolls: i32) -> i32 {
         if range.min == range.max {
             return range.min;
         }
         let span = u32::try_from(range.max - range.min + 1).expect("a bounty range is ordered");
-        let rolled = range.min + self.rng.global(Purpose::Bounty).below(span) as i32;
+        let rolled = (0..rolls.max(1))
+            .map(|_| range.min + self.rng.global(Purpose::Bounty).below(span) as i32)
+            .max()
+            .unwrap_or(range.min);
         debug_assert!((range.min..=range.max).contains(&rolled));
         rolled
     }

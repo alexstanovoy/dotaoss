@@ -87,6 +87,8 @@ pub struct Stats {
     pub lifesteal_pct: i32,
     /// Flat health healed on each landed attack against an enemy unit (Possessed Mask).
     pub attack_heal: i32,
+    /// How many times a swing's damage and a last hit's bounty are rolled, the highest kept.
+    pub roll_count: i32,
     /// Percent of the damage its spells deal healed back, and of the
     /// magical damage riding with its attacks, pure damage aside;
     /// [`rules::SPELL_LIFESTEAL_CREEP_PCT`] of it off anything but a hero.

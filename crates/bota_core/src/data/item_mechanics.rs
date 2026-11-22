@@ -2048,7 +2048,14 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     },
     neutral_from(&ITEM_DORMANT_CURIO),
     neutral_from(&ITEM_RED_LEDGER),
-    neutral_from(&ITEM_WEIGHTED_DICE),
+    ItemDef {
+        carried: Carried {
+            roll_count: int(&ITEM_WEIGHTED_DICE, "roll_count"),
+            max_damage: int(&ITEM_WEIGHTED_DICE, "bonus_max_damage"),
+            ..NOTHING
+        },
+        ..neutral_from(&ITEM_WEIGHTED_DICE)
+    },
     ItemDef {
         aim: Some(Aim::Unit),
         immediate: true,

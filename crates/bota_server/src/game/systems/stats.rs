@@ -435,6 +435,8 @@ struct Sums {
     damage_pct: i32,
     /// Flat bonus attack damage: the items', the souls', the buffs'.
     bonus_damage: i32,
+    /// Flat addition to the most a roll of the attack damage gives, after the percent bonuses.
+    bonus_spread: i32,
     /// Basis points of Health Restoration taken off by the strongest of what
     /// attacks laid: Dota's Frost-based items do not stack, "the highest
     /// values take priority" (7.39).
@@ -456,6 +458,7 @@ impl Sums {
             absolute_pace: None,
             damage_pct: 0,
             bonus_damage: 0,
+            bonus_spread: 0,
             restoration_cut_bp: 0,
             restoration_keep_bp: rules::NOMINAL_BP,
             restoration_redirect_pct: 0,
@@ -473,7 +476,7 @@ impl Sums {
 fn attack_damage(now: &mut Stats, sums: &Sums) {
     let main = now.damage;
     now.damage = main + main * sums.damage_pct / 100 + sums.bonus_damage;
-    now.damage_spread += now.damage_spread * sums.damage_pct / 100;
+    now.damage_spread += now.damage_spread * sums.damage_pct / 100 + sums.bonus_spread;
 }
 
 /// Who wears what is on a unit, as its modifiers read it: `base_armor`, what
@@ -521,6 +524,8 @@ fn add_carried(now: &mut Stats, sums: &mut Sums, carried: &Carried, illusion: bo
     now.evasion = carried.evasion;
     now.lifesteal_pct += carried.lifesteal_pct;
     now.attack_heal += carried.attack_heal;
+    now.roll_count = now.roll_count.max(carried.roll_count);
+    sums.bonus_spread += kept(illusion, carried.max_damage);
     now.spell_lifesteal_pct += carried.spell_lifesteal_pct;
     now.spell_amp_pct += carried.spell_amp_pct;
     now.cast_speed_pct += carried.cast_speed_pct;
@@ -953,6 +958,7 @@ fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
         evasion: Odds::NEVER,
         lifesteal_pct: 0,
         attack_heal: 0,
+        roll_count: 1,
         spell_lifesteal_pct: 0,
         spell_amp_pct: 0,
         cast_speed_pct: 0,

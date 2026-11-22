@@ -589,3 +589,52 @@ fn artifact07_ash_legion_shield_waits_its_cooldown_and_lapses_after_its_duration
     run_ticks(&mut world, (seconds + 1) * rules::TICKS_PER_SECOND);
     assert_eq!(barrier_left(&world, hero, barrier), None);
 }
+
+#[test]
+fn artifact09_weighted_dice_sets_its_rolls_and_raises_the_most_a_swing_can_deal() {
+    let (mut world, dice) = world_with_tier1_artifact("item_weighted_dice");
+    let hero = hero_of(&world, RADIANT);
+    let with = *world.stats.get(hero).expect("stats");
+    world.inventory.get_mut(hero).expect("bag").neutral = None;
+    world.settle();
+    let without = *world.stats.get(hero).expect("stats");
+    assert_eq!(without.roll_count, 1);
+    assert_eq!(with.roll_count, value(dice, "roll_count"));
+    assert_eq!(
+        with.damage_spread - without.damage_spread,
+        value(dice, "bonus_max_damage")
+    );
+}
+
+/// The mean of `draws` rolls of `0..=spread` drawn `rolls` times each, the highest kept.
+fn mean_damage_roll(world: &mut World, (spread, rolls): (i32, i32), draws: i32) -> i32 {
+    let total: i32 = (0..draws).map(|_| world.roll_damage(spread, rolls)).sum();
+    total / draws
+}
+
+#[test]
+fn artifact09_weighted_dice_keep_the_higher_of_two_damage_rolls() {
+    let (mut world, dice) = world_with_tier1_artifact("item_weighted_dice");
+    let rolls = value(dice, "roll_count");
+    let single = mean_damage_roll(&mut world, (100, 1), 600);
+    let double = mean_damage_roll(&mut world, (100, rolls), 600);
+    // The mean of the higher of two even draws is two thirds of the spread; of one, a half.
+    assert!((45..=55).contains(&single), "one roll averages {single}");
+    assert!((61..=72).contains(&double), "two rolls average {double}");
+}
+
+#[test]
+fn artifact09_weighted_dice_keep_the_higher_of_two_bounty_rolls() {
+    let (mut world, dice) = world_with_tier1_artifact("item_weighted_dice");
+    let rolls = value(dice, "roll_count");
+    let range = bota_core::GoldRange { min: 0, max: 100 };
+    let mean = |world: &mut World, rolls| {
+        (0..600)
+            .map(|_| world.roll_gold_times(range, rolls))
+            .sum::<i32>()
+            / 600
+    };
+    let (single, double) = (mean(&mut world, 1), mean(&mut world, rolls));
+    assert!((45..=55).contains(&single), "one roll averages {single}");
+    assert!((61..=72).contains(&double), "two rolls average {double}");
+}

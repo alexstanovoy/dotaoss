@@ -926,7 +926,7 @@ impl World {
         });
         // What is carried against creeps is worth nothing against anything else.
         let damage = stats.damage
-            + self.roll_damage(stats.damage_spread)
+            + self.roll_damage(stats.damage_spread, stats.roll_count)
             + if self
                 .kind
                 .get(on)
@@ -1218,14 +1218,17 @@ impl World {
     }
 
     /// What a swing adds to its least damage: a whole number drawn evenly
-    /// from `0..=spread` on the match's damage stream. A spread of zero draws
-    /// nothing.
-    pub(crate) fn roll_damage(&mut self, spread: i32) -> i32 {
+    /// from `0..=spread` on the match's damage stream, drawn `rolls` times with the highest
+    /// kept. A spread of zero draws nothing.
+    pub(crate) fn roll_damage(&mut self, spread: i32, rolls: i32) -> i32 {
         if spread <= 0 {
             return 0;
         }
         let span = u32::try_from(spread + 1).expect("a damage spread fits a u32");
-        self.rng.global(Purpose::DamageRoll).below(span) as i32
+        (0..rolls.max(1))
+            .map(|_| self.rng.global(Purpose::DamageRoll).below(span) as i32)
+            .max()
+            .unwrap_or(0)
     }
 
     /// The pierces that land on a swing at `on`, each with the magical

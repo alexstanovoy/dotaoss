@@ -84,7 +84,7 @@ impl World {
         let Some(stats) = self.stats.get(caster).copied() else {
             return;
         };
-        let damage = stats.damage + self.roll_damage(stats.damage_spread);
+        let damage = stats.damage + self.roll_damage(stats.damage_spread, stats.roll_count);
         let class_pct = match (self.kind.get(caster), self.kind.get(mark)) {
             (Some(&from), Some(&to)) => attack_class_pct(from, to),
             _ => 100,

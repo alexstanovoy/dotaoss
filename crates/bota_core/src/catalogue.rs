@@ -258,6 +258,8 @@ impl Fnv {
             attack_heal,
             attack_return_hero,
             attack_return_creep,
+            roll_count,
+            max_damage,
         } = value;
         let fnv = self
             .attributes(attributes)
@@ -386,12 +388,22 @@ impl Fnv {
         } else {
             fnv.u64(0xDB).int(attack_heal as i64)
         };
-        if attack_return_hero == 0 && attack_return_creep == 0 {
+        let fnv = if attack_return_hero == 0 && attack_return_creep == 0 {
             fnv
         } else {
             fnv.u64(0xDC)
                 .int(attack_return_hero as i64)
                 .int(attack_return_creep as i64)
+        };
+        let fnv = if roll_count == 0 {
+            fnv
+        } else {
+            fnv.u64(0xDE).int(roll_count as i64)
+        };
+        if max_damage == 0 {
+            fnv
+        } else {
+            fnv.u64(0xDF).int(max_damage as i64)
         }
     }
 
