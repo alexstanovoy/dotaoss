@@ -10,6 +10,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use bota_proto::ClientMsg;
 use bota_proto::limits::MAX_SEATS;
@@ -21,6 +22,9 @@ pub const MAX_QUEUED_MESSAGES_PER_PEER: usize = 64;
 /// The queue of the seated peers: every seat can fill its own bound at once, whatever the others
 /// queue.
 pub const MAX_QUEUED_SEATED_MESSAGES: usize = MAX_SEATS * MAX_QUEUED_MESSAGES_PER_PEER;
+/// Longest a reader may wait for room in its share of the queue before disconnecting cleanly,
+/// even when the connection's idle timeout is disabled or longer.
+pub const MAX_INBOUND_WAIT: Duration = Duration::from_secs(30);
 const _: () = assert!(MAX_QUEUED_CLIENT_MESSAGES >= MAX_QUEUED_MESSAGES_PER_PEER);
 
 /// Which share of the queue a peer's messages draw on.
@@ -36,6 +40,7 @@ pub enum Standing {
 struct Held {
     unseated: usize,
     seated: usize,
+    waiters: usize,
 }
 
 impl Held {
@@ -48,10 +53,24 @@ impl Held {
 }
 
 /// The messages every peer of a server holds in the queue, and the readers waiting for room.
-#[derive(Default)]
 struct Shares {
     held: Mutex<Held>,
     freed: Condvar,
+    wait_limit: Duration,
+    #[cfg(test)]
+    parked: Condvar,
+}
+
+impl Default for Shares {
+    fn default() -> Self {
+        Self {
+            held: Mutex::default(),
+            freed: Condvar::new(),
+            wait_limit: MAX_INBOUND_WAIT,
+            #[cfg(test)]
+            parked: Condvar::new(),
+        }
+    }
 }
 
 impl Shares {
@@ -65,12 +84,46 @@ impl Shares {
 pub struct InboundBudget(Arc<Shares>);
 
 impl InboundBudget {
-    pub(super) fn peer(&self) -> Arc<PeerBudget> {
+    #[cfg(test)]
+    pub(crate) fn with_wait_limit(limit: Duration) -> Self {
+        Self(Arc::new(Shares {
+            wait_limit: limit,
+            ..Default::default()
+        }))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn waiters(&self) -> usize {
+        self.0.lock().waiters
+    }
+
+    #[cfg(test)]
+    pub(crate) fn held(&self) -> (usize, usize) {
+        let held = self.0.lock();
+        (held.unseated, held.seated)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn wait_for_waiters(&self, target: usize) {
+        let mut held = self.0.lock();
+        while held.waiters < target {
+            held = self
+                .0
+                .parked
+                .wait(held)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    pub(super) fn peer(&self, idle_timeout: Option<Duration>) -> Arc<PeerBudget> {
+        let wait_limit =
+            idle_timeout.map_or(self.0.wait_limit, |limit| limit.min(self.0.wait_limit));
         Arc::new(PeerBudget {
             shares: Arc::clone(&self.0),
             queued: AtomicUsize::new(0),
             seated: AtomicBool::new(false),
             closed: AtomicBool::new(false),
+            wait_limit,
         })
     }
 }
@@ -82,6 +135,8 @@ pub(super) enum Refused {
     PeerBacklog,
     /// The connection was closed while its message waited for room.
     Closed,
+    /// The wait for room in the shared queue ran past its deadline.
+    TimedOut,
 }
 
 pub(super) struct PeerBudget {
@@ -89,6 +144,7 @@ pub(super) struct PeerBudget {
     queued: AtomicUsize,
     seated: AtomicBool,
     closed: AtomicBool,
+    wait_limit: Duration,
 }
 
 impl PeerBudget {
@@ -104,43 +160,65 @@ impl PeerBudget {
     /// the share they took.
     pub(super) fn seat(&self) {
         self.seated.store(true, Ordering::Release);
+        // Taking the lock first means a reader either has not yet checked `seated` and will see
+        // it, or is already waiting on `freed` and is woken to switch to the seats' share.
+        drop(self.shares.lock());
+        self.shares.freed.notify_all();
     }
 
-    /// Wakes a reader waiting for room and has it give up: the connection is being dropped.
+    /// Wakes a reader waiting for room and has it give up: the connection is being closed or
+    /// dropped.
     pub(super) fn close(&self) {
-        self.closed.store(true, Ordering::Release);
+        if self.closed.swap(true, Ordering::AcqRel) {
+            return;
+        }
         // Taking the lock first means the waiter either has not yet checked the flag and will see
         // it, or is already waiting and is woken.
         drop(self.shares.lock());
         self.shares.freed.notify_all();
     }
 
-    /// Queues `message`, waiting for room when the peer's share of the queue is full.
+    /// Queues `message`, waiting up to `wait_limit` for room when the peer's share is full.
     pub(super) fn queue(
         self: &Arc<Self>,
         message: ClientMsg,
     ) -> Result<QueuedClientMessage, Refused> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err(Refused::Closed);
+        }
         if !reserve(&self.queued, MAX_QUEUED_MESSAGES_PER_PEER) {
             return Err(Refused::PeerBacklog);
         }
+        let deadline = Instant::now() + self.wait_limit;
         let mut held = self.shares.lock();
         let standing = loop {
+            if self.closed.load(Ordering::Acquire) {
+                drop(held);
+                self.queued.fetch_sub(1, Ordering::AcqRel);
+                return Err(Refused::Closed);
+            }
             let standing = self.standing();
             let (count, limit) = held.of(standing);
             if *count < limit {
                 *count += 1;
                 break standing;
             }
-            if self.closed.load(Ordering::Acquire) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
                 drop(held);
                 self.queued.fetch_sub(1, Ordering::AcqRel);
-                return Err(Refused::Closed);
+                return Err(Refused::TimedOut);
             }
-            held = self
+            held.waiters += 1;
+            #[cfg(test)]
+            self.shares.parked.notify_all();
+            let (guard, _) = self
                 .shares
                 .freed
-                .wait(held)
+                .wait_timeout(held, left)
                 .unwrap_or_else(PoisonError::into_inner);
+            held = guard;
+            held.waiters -= 1;
         };
         drop(held);
         Ok(QueuedClientMessage {

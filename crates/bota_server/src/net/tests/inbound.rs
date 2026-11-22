@@ -38,6 +38,16 @@ fn connection(
     live: &LiveConnections,
     inbound: &crate::net::InboundBudget,
 ) -> (Connection, TcpStream, mpsc::Receiver<()>) {
+    connection_with_linger(id, events, live, inbound, &Linger::SERVED)
+}
+
+fn connection_with_linger(
+    id: u32,
+    events: &mpsc::Sender<NetEvent>,
+    live: &LiveConnections,
+    inbound: &crate::net::InboundBudget,
+    linger: &Linger,
+) -> (Connection, TcpStream, mpsc::Receiver<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
     let peer = TcpStream::connect(listener.local_addr().unwrap()).expect("peer");
     let (stream, _) = listener.accept().expect("accepted");
@@ -48,7 +58,7 @@ fn connection(
         inbound,
         live,
         world_tick: &tick,
-        linger: &Linger::SERVED,
+        linger,
         idle_timeout: Some(HANG_GUARD),
         messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
     };
@@ -173,6 +183,153 @@ fn a_reader_waiting_for_room_ends_when_its_connection_is_dropped() {
         "a dropped connection's message is not queued"
     );
     for (connection, _) in connections {
+        connection.abort();
+    }
+}
+
+fn fill_unseated(
+    send: &mpsc::Sender<NetEvent>,
+    live: &LiveConnections,
+    inbound: &crate::net::InboundBudget,
+) -> Vec<(Connection, TcpStream)> {
+    let mut connections = Vec::new();
+    for id in 0..16 {
+        let (connection, mut peer, done) = connection(id, send, live, inbound);
+        send_while_consumer_is_held(&mut peer, &done, 64);
+        connections.push((connection, peer));
+    }
+    assert_eq!(inbound.held(), (1024, 0));
+    connections
+}
+
+#[test]
+fn closing_a_connection_while_its_reader_waits_ends_the_reader_and_leaves_no_slot_held() {
+    let (send, receive) = mpsc::channel();
+    let live = LiveConnections::default();
+    let inbound = crate::net::InboundBudget::default();
+    let fillers = fill_unseated(&send, &live, &inbound);
+    let held_events: Vec<_> = receive.try_iter().collect();
+    let frame = encode_frame_to_vec(&ClientMsg::SetReady(true)).expect("encoded");
+
+    let zero_linger = Linger::For(Duration::ZERO);
+    let (closed, mut closed_peer, closed_done) =
+        connection_with_linger(100, &send, &live, &inbound, &zero_linger);
+    let (matched, mut matched_peer, matched_done) =
+        connection_with_linger(101, &send, &live, &inbound, &zero_linger);
+    let (dropped, mut dropped_peer, dropped_done) =
+        connection_with_linger(102, &send, &live, &inbound, &zero_linger);
+    for peer in [&mut closed_peer, &mut matched_peer, &mut dropped_peer] {
+        peer.write_all(&frame).expect("sent into full queue");
+    }
+    inbound.wait_for_waiters(3);
+    assert_eq!(inbound.waiters(), 3);
+
+    // Every way a connection ends must wake its parked reader while the shared queue stays full.
+    closed.close();
+    matched.close_and_wait();
+    let _ = matched_peer.shutdown(std::net::Shutdown::Write);
+    // Mimics Server::let_go for a greeted peer (close then drop without keeping in parting).
+    dropped.close();
+    drop(dropped);
+    let _ = dropped_peer.shutdown(std::net::Shutdown::Write);
+
+    closed_done
+        .recv_timeout(HANG_GUARD)
+        .expect("Connection::close must end a parked reader");
+    matched_done
+        .recv_timeout(HANG_GUARD)
+        .expect("Connection::close_and_wait must end a parked reader");
+    dropped_done
+        .recv_timeout(HANG_GUARD)
+        .expect("dropping a connection must end a parked reader");
+
+    assert_eq!(inbound.waiters(), 0, "no reader may remain parked");
+    assert_eq!(
+        inbound.held(),
+        (1024, 0),
+        "closed connections must hold no shared slot"
+    );
+
+    // Draining the fillers' messages must never let any closed connection push a dead message.
+    drop(held_events);
+    assert_eq!(inbound.held(), (0, 0), "every slot is released");
+    for event in receive.try_iter() {
+        assert!(
+            !matches!(
+                event,
+                NetEvent::Msg(
+                    bota_proto::PlayerId(100 | 101 | 102),
+                    _
+                )
+            ),
+            "a closed connection pushed a dead message after draining"
+        );
+    }
+    for (connection, _) in fillers {
+        connection.abort();
+    }
+    while live.count() > 0 {
+        thread::yield_now();
+    }
+}
+
+#[test]
+fn seating_a_peer_wakes_its_reader_from_a_full_unseated_queue() {
+    let (send, receive) = mpsc::channel();
+    let live = LiveConnections::default();
+    let inbound = crate::net::InboundBudget::default();
+    let fillers = fill_unseated(&send, &live, &inbound);
+    let held_events: Vec<_> = receive.try_iter().collect();
+
+    let (conn, mut peer, _done) = connection(200, &send, &live, &inbound);
+    let frame = encode_frame_to_vec(&ClientMsg::SetReady(true)).expect("encoded");
+    peer.write_all(&frame).expect("sent into full queue");
+    inbound.wait_for_waiters(1);
+
+    // Unseated stays full; seating the peer must wake its reader onto the seats' share.
+    conn.seat();
+    let first = receive
+        .recv_timeout(HANG_GUARD)
+        .expect("seating must wake a reader parked on the full unseated queue");
+    assert!(matches!(first, NetEvent::Msg(bota_proto::PlayerId(200), _)));
+    assert_eq!(inbound.waiters(), 0);
+    assert_eq!(inbound.held(), (1024, 1));
+
+    drop(first);
+    drop(held_events);
+    conn.abort();
+    for (connection, _) in fillers {
+        connection.abort();
+    }
+}
+
+#[test]
+fn a_reader_waiting_past_its_deadline_stops_waiting_and_leaves_no_slot_held() {
+    let (send, receive) = mpsc::channel();
+    let live = LiveConnections::default();
+    let inbound = crate::net::InboundBudget::with_wait_limit(Duration::ZERO);
+    let fillers = fill_unseated(&send, &live, &inbound);
+    let held_events: Vec<_> = receive.try_iter().collect();
+
+    let (waiting, mut peer, done) = connection(300, &send, &live, &inbound);
+    let frame = encode_frame_to_vec(&ClientMsg::SetReady(true)).expect("encoded");
+    peer.write_all(&frame).expect("sent into full queue");
+
+    done.recv_timeout(HANG_GUARD)
+        .expect("an expired wait deadline must end the parked reader");
+    assert_eq!(inbound.waiters(), 0);
+    assert_eq!(inbound.held(), (1024, 0));
+    let outcome = receive
+        .recv_timeout(HANG_GUARD)
+        .expect("a timed-out reader reports a clean disconnect");
+    assert!(
+        matches!(outcome, NetEvent::Disconnected(bota_proto::PlayerId(300))),
+        "expected clean Disconnected on wait deadline expiry"
+    );
+
+    drop(held_events);
+    waiting.abort();
+    for (connection, _) in fillers {
         connection.abort();
     }
 }

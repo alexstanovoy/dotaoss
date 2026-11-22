@@ -96,6 +96,12 @@ pub struct Terms<'a> {
     pub linger: &'a Linger,
 }
 
+enum DataOutcome {
+    Continue,
+    Stopped,
+    TimedOut,
+}
+
 struct ReaderEvents {
     channel: Sender<NetEvent>,
     budget: Arc<super::inbound::PeerBudget>,
@@ -103,14 +109,19 @@ struct ReaderEvents {
 
 impl ReaderEvents {
     /// Whether the simulation is still listening. A peer is breached only for holding more
-    /// than its own bound; a full shared queue makes it wait, not leave.
-    fn data(&self, id: PlayerId, message: ClientMsg) -> Result<bool, Breach> {
+    /// than its own bound; a full shared queue makes it wait up to its deadline, not breach.
+    fn data(&self, id: PlayerId, message: ClientMsg) -> Result<DataOutcome, Breach> {
         let queued = match self.budget.queue(message) {
             Ok(queued) => queued,
             Err(Refused::PeerBacklog) => return Err(Breach::InputBacklog),
-            Err(Refused::Closed) => return Ok(false),
+            Err(Refused::Closed) => return Ok(DataOutcome::Stopped),
+            Err(Refused::TimedOut) => return Ok(DataOutcome::TimedOut),
         };
-        Ok(self.channel.send(NetEvent::Msg(id, queued)).is_ok())
+        if self.channel.send(NetEvent::Msg(id, queued)).is_ok() {
+            Ok(DataOutcome::Continue)
+        } else {
+            Ok(DataOutcome::Stopped)
+        }
     }
 }
 
@@ -146,7 +157,7 @@ impl Connection {
             Arc::clone(&ticks_sent),
             Instant::now(),
         );
-        let budget = terms.inbound.peer();
+        let budget = terms.inbound.peer(terms.idle_timeout);
         let events = ReaderEvents {
             channel: terms.events.clone(),
             budget: Arc::clone(&budget),
@@ -212,16 +223,19 @@ impl Connection {
         self.outbox.push_tick(snapshot, tick, events);
     }
 
-    /// Ends the connection at the end of the match: waits for what is queued
-    /// to reach the socket, and reads on until the peer hangs up.
+    /// Ends the connection at the end of the match: wakes any reader waiting on the
+    /// inbound queue, waits for what is queued to reach the socket, and reads on until the peer
+    /// hangs up.
     pub fn close_and_wait(&self) {
+        self.budget.close();
         self.outbox.close(Parting::MatchOver);
         self.outbox.wait_sent();
     }
 
-    /// Lets the peer go: the writer drains what is queued and hangs up, and
-    /// the connection is read on for a bounded while only.
+    /// Lets the peer go: wakes any reader waiting on the inbound queue, the writer drains
+    /// what is queued and hangs up, and the connection is read on for a bounded while only.
     pub fn close(&self) {
+        self.budget.close();
         self.outbox.close(Parting::LetGo);
     }
 
@@ -235,6 +249,12 @@ impl Connection {
         let _ = socket2::SockRef::from(&self.socket).set_linger(Some(Duration::ZERO));
         self.outbox.abort();
         let _ = self.socket.shutdown(Shutdown::Read);
+    }
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        self.budget.close();
     }
 }
 
@@ -296,7 +316,9 @@ fn read_loop(
                     }
                 }
                 match events.data(id, msg) {
-                    Ok(accepted) => listened = accepted,
+                    Ok(DataOutcome::Continue) => {}
+                    Ok(DataOutcome::Stopped) => listened = false,
+                    Ok(DataOutcome::TimedOut) => break None,
                     Err(breach) => break Some(breach),
                 }
             }
