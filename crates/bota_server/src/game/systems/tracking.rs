@@ -52,7 +52,8 @@ impl World {
             let Some(mut proj) = self.tracking.get(entity).copied() else {
                 continue;
             };
-            if self.alive(proj.target)
+            if !matches!(proj.payload, TrackingPayload::ConcussiveGrenade { .. })
+                && self.alive(proj.target)
                 && let Some(pos) = self.pos(proj.target)
             {
                 proj.last_pos = pos;
@@ -72,6 +73,9 @@ impl World {
                     self.release_stormbolt_sven(proj.owner, proj.last_pos, None);
                 } else if matches!(proj.payload, TrackingPayload::DeathSeeker { .. }) {
                     self.release_death_seeker(proj.owner, proj.last_pos);
+                }
+                if let TrackingPayload::Assassinate { .. } = proj.payload {
+                    self.clear_assassinate_mark(proj.owner, proj.target);
                 }
                 self.tracking.remove(entity);
                 self.discard(entity);
@@ -109,6 +113,9 @@ impl World {
 
             if next == proj.last_pos {
                 self.resolve_tracking_impact(entity, proj);
+                if let TrackingPayload::Assassinate { .. } = proj.payload {
+                    self.clear_assassinate_mark(proj.owner, proj.target);
+                }
                 self.tracking.remove(entity);
                 self.discard(entity);
             } else {
@@ -134,6 +141,9 @@ impl World {
                 {
                     self.release_stormbolt_sven(proj.owner, at, None);
                 }
+                if let TrackingPayload::Assassinate { .. } = proj.payload {
+                    self.clear_assassinate_mark(proj.owner, proj.target);
+                }
                 self.tracking.remove(entity);
                 self.discard(entity);
             }
@@ -153,6 +163,10 @@ impl World {
             TrackingPayload::EchoSlam { .. } => self.echo_slam_impact(missile, proj),
             TrackingPayload::DeathPulse { .. } => self.death_pulse_impact(missile, proj),
             TrackingPayload::DeathSeeker { .. } => self.death_seeker_impact(missile, proj),
+            TrackingPayload::Assassinate { .. } => self.assassinate_impact(missile, proj),
+            TrackingPayload::ConcussiveGrenade { .. } => {
+                self.concussive_grenade_impact(missile, proj)
+            }
         }
     }
 }

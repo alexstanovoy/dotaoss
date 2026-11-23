@@ -78,6 +78,7 @@ mod runes;
 mod scan;
 mod shared_cooldown;
 mod shop;
+mod sniper;
 mod stacking;
 mod stats;
 pub(crate) mod support;

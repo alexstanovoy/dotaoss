@@ -179,6 +179,9 @@ world_tables! {
         /// Active Item Wave E runtime state (Manta splits, Meteors, Midas recharges, Aeon procs).
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub item_wave_e: crate::game::ItemWaveEState = crate::game::ItemWaveEState::default();
+        /// Active Sniper Shrapnel zones, charges, and Assassinate kill tracking.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub sniper: crate::game::SniperState = crate::game::SniperState::default();
     }
 
     body {
@@ -1057,6 +1060,7 @@ impl World {
         self.tick_item_wave_d();
         self.tick_item_wave_e();
         self.tick_necrophos();
+        self.tick_sniper();
         self.tick_rune_regeneration();
         self.tick_hooks();
         self.tick_requiem_lines();
@@ -1170,6 +1174,31 @@ impl World {
                 && let (Some(at), Some(&side)) = (self.pos(entity), self.team.get(entity))
             {
                 scroll_sights.push((side, at, vision, true));
+            }
+        }
+        for zone in &self.sniper.shrapnel_zones {
+            if self.tick >= zone.active_at && self.tick <= zone.expires_at {
+                scroll_sights.push((zone.team, zone.center, zone.radius, true));
+            }
+        }
+        for entity in self.entities.iter() {
+            if self.alive(entity)
+                && let Some(at) = self.pos(entity)
+                && let Some(mods) = self.modifiers.get(entity)
+            {
+                for held in mods.active() {
+                    if held.kind.effect_id() == bota_proto::EffectId::ASSASSINATE_TARGET
+                        && let Some(src) = held.source
+                        && let Some(side) = self.team.get(src).copied()
+                    {
+                        scroll_sights.push((
+                            side,
+                            at,
+                            bota_core::rules::ASSASSINATE_VISION_RADIUS,
+                            true,
+                        ));
+                    }
+                }
             }
         }
         scroll_sights.extend(self.map.base_blockers.iter().map(|blocker| {

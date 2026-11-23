@@ -160,6 +160,22 @@ pub enum Talent {
     DeathPulseCooldown,
     /// +0.3 Reaper's Scythe damage per missing HP (`special_bonus_unique_necrophos_reaper_scythe_damage_per_health`).
     ReapersScytheDamage,
+    /// +30 Headshot damage (`special_bonus_unique_sniper_headshot_damage`).
+    HeadshotDamage,
+    /// +50 Take Aim passive attack range (`special_bonus_unique_sniper_5`).
+    TakeAimRange,
+    /// +150 Assassinate damage (`special_bonus_unique_sniper_1`).
+    AssassinateDamage,
+    /// +45 Attack Speed during Take Aim (`special_bonus_unique_sniper_6`).
+    TakeAimAttackSpeed,
+    /// +30% Shrapnel damage (`special_bonus_unique_sniper_shrapnel_damage`).
+    ShrapnelDamage,
+    /// +2s Take Aim duration (`special_bonus_unique_sniper_4`).
+    TakeAimDuration,
+    /// +50 max Headshot knockback (`special_bonus_unique_sniper_3`).
+    HeadshotKnockback,
+    /// -30s Shrapnel charge restore time (`special_bonus_unique_sniper_2`).
+    ShrapnelChargeRestore,
 }
 
 impl Talent {
@@ -246,6 +262,14 @@ impl Talent {
             Talent::ReapersScytheDamage => {
                 "special_bonus_unique_necrophos_reaper_scythe_damage_per_health"
             }
+            Talent::HeadshotDamage => "special_bonus_unique_sniper_headshot_damage",
+            Talent::TakeAimRange => "special_bonus_unique_sniper_5",
+            Talent::AssassinateDamage => "special_bonus_unique_sniper_1",
+            Talent::TakeAimAttackSpeed => "special_bonus_unique_sniper_6",
+            Talent::ShrapnelDamage => "special_bonus_unique_sniper_shrapnel_damage",
+            Talent::TakeAimDuration => "special_bonus_unique_sniper_4",
+            Talent::HeadshotKnockback => "special_bonus_unique_sniper_3",
+            Talent::ShrapnelChargeRestore => "special_bonus_unique_sniper_2",
         }
     }
 }

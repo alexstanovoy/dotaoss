@@ -274,6 +274,15 @@ impl World {
                     && let Some(what) = what_of(action.state)
                 {
                     self.call_cancel(entity, what);
+                } else if let ActionState::CastAbility {
+                    slot,
+                    target,
+                    phase: ActionPhase::Before { .. },
+                } = action.state
+                    && self.ability_in(entity, slot) == bota_proto::AbilityId::ASSASSINATE
+                    && let Some(on) = self.unit_aimed_at(target)
+                {
+                    self.clear_assassinate_mark(entity, on);
                 }
             }
         }
@@ -475,6 +484,12 @@ impl World {
         let phase = match phase {
             ActionPhase::Before { progress } => {
                 if held {
+                    if let PendingCast::Ability { slot, target } = what
+                        && self.ability_in(entity, slot) == bota_proto::AbilityId::ASSASSINATE
+                        && let Some(on) = self.unit_aimed_at(target)
+                    {
+                        self.clear_assassinate_mark(entity, on);
+                    }
                     action.state = ActionState::Ready;
                     return true;
                 }
@@ -687,6 +702,11 @@ impl World {
             return false;
         }
         self.order_cast_off(entity);
+        if let PendingCast::Ability { slot, target } = pending
+            && self.ability_in(entity, slot) == bota_proto::AbilityId::ASSASSINATE
+        {
+            self.begin_assassinate_windup(entity, target);
+        }
         self.occupy(
             entity,
             cast_state(pending, ActionPhase::Before { progress: 0 }),
@@ -885,6 +905,9 @@ impl World {
         ability: bota_proto::AbilityId,
         ordinary: u32,
     ) -> u32 {
+        if ability == bota_proto::AbilityId::ASSASSINATE && self.has_scepter(entity) {
+            return rules::ASSASSINATE_SCEPTER_CAST_POINT_MS;
+        }
         if self.owner.contains(entity) {
             bota_core::controlled_neutral_cast_point(ability).unwrap_or(ordinary)
         } else {
@@ -1045,7 +1068,8 @@ impl World {
                 stats.damage_to_creeps
             } else {
                 0
-            };
+            }
+            + self.keen_scope_bonus(attacker, on);
         let class_pct = self.class_pct_of(attacker, on);
         let potency = self.item_potency(attacker);
         let boost = self.boost_of(attacker, on, stats);

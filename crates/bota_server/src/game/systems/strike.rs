@@ -614,7 +614,7 @@ impl World {
 
     /// Whether an item's attack proc reaches `on`: a unit `by` fights, no building, ward or
     /// courier.
-    fn proc_target(&self, by: Entity, on: Entity) -> bool {
+    pub(crate) fn proc_target(&self, by: Entity, on: Entity) -> bool {
         self.aimed_at(by, on, ProcTargets::EnemyUnits)
     }
 
@@ -688,8 +688,11 @@ impl World {
             // An attack's own blow is physical; the magic riding with it is
             // a blow of its own, which lifesteal leaves alone.
             self.lifesteal(by, on, blow.stolen);
-            self.return_attack(by, on, blow.dealt);
-            self.on_attack_landed_counter_helix(by, on);
+            if blow.inflictor != Some(Inflictor::Ability(bota_proto::AbilityId::HEADSHOT)) {
+                self.return_attack(by, on, blow.dealt);
+                self.on_attack_landed_counter_helix(by, on);
+                self.on_attack_landed_headshot(by, on);
+            }
             if self.wears_fountain_passive(by) {
                 let splash = (rules::FOUNTAIN_SPLASH_RADIUS, rules::FOUNTAIN_SPLASH_PCT);
                 self.splash(by, None, blow, splash);
@@ -893,7 +896,7 @@ impl World {
 
     /// Whether `by` fights `on` and `on` is a unit its blows leave
     /// something on: another side's, alive, no building and no ward.
-    fn foes(&self, by: Entity, on: Entity) -> bool {
+    pub(crate) fn foes(&self, by: Entity, on: Entity) -> bool {
         self.team.get(by) != self.team.get(on)
             && self.team.get(on).is_some()
             && self.kind.get(on).is_some_and(|kind| {

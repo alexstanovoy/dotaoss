@@ -423,6 +423,7 @@ paths = [
     "crates/bota_server/src/game/systems/earthshaker.rs",
     "crates/bota_server/src/game/systems/witch_doctor.rs",
     "crates/bota_server/src/game/systems/necrophos.rs",
+    "crates/bota_server/src/game/systems/sniper.rs",
     "crates/bota_server/src/game/systems/tracking.rs",
     "crates/bota_server/src/game/systems/ground_wave.rs",
     "crates/bota_server/src/game/components/feast.rs",
@@ -433,6 +434,7 @@ paths = [
     "crates/bota_server/src/game/components/lion.rs",
     "crates/bota_server/src/game/components/earthshaker.rs",
     "crates/bota_server/src/game/components/witch_doctor.rs",
+    "crates/bota_server/src/game/components/sniper.rs",
     "crates/bota_server/src/game/tests/hero_harness.rs",
     "crates/bota_server/src/game/tests/fiend.rs",
     "crates/bota_server/src/game/tests/feast.rs",
@@ -445,6 +447,7 @@ paths = [
     "crates/bota_server/src/game/tests/earthshaker.rs",
     "crates/bota_server/src/game/tests/witch_doctor.rs",
     "crates/bota_server/src/game/tests/necrophos.rs",
+    "crates/bota_server/src/game/tests/sniper.rs",
     "crates/bota_server/src/game/systems/tests/raze/**",
 ]
 tests = [{ crate = "bota_server", target = "lib", filters = [
@@ -459,6 +462,7 @@ tests = [{ crate = "bota_server", target = "lib", filters = [
     "game::tests::earthshaker::",
     "game::tests::witch_doctor::",
     "game::tests::necrophos::",
+    "game::tests::sniper::",
     "game::systems::tests::raze::",
 ] }]
 

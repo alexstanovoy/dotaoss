@@ -1,0 +1,445 @@
+//! End-to-end tests for Hero #8: Sniper (`npc_dota_hero_sniper`, Dota 7.42).
+
+use bota_core::{ModifierKind, Talent, rules};
+use bota_proto::{
+    AbilityId, DamageKind, EffectId, Fixed, HeroId, Inflictor, Order, Target, Team, Vec2,
+};
+
+use crate::game::tests::hero_harness::{
+    HeroTestFixture, give_spell_block, grant_scepter, grant_shard, grant_talent, stats_of,
+};
+use crate::game::{Modifier, TrackingPayload, TrackingProjectile, wire_id};
+
+const SLOT_Q: u8 = 0;
+const SLOT_E: u8 = 2;
+const SLOT_D: u8 = 3;
+const SLOT_R: u8 = 4;
+
+fn set_sniper_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
+    f.set_level_and_skills(f.hero, hero_level, [q, w, e, 0]);
+    if let Some(book) = f.world.abilities.get_mut(f.hero)
+        && let Some(slot) = book.slots.get_mut(usize::from(SLOT_R))
+    {
+        slot.level = r;
+    }
+    f.world.refresh_stats();
+}
+
+#[test]
+fn sniper_spawns_with_dota_742_stats_and_vision() {
+    let mut f = HeroTestFixture::new(HeroId::SNIPER, 500);
+    let stats = stats_of(&f.world, f.hero);
+    assert_eq!(stats.attack_range, Fixed::from_int(550));
+    assert_eq!(stats.move_speed, Fixed::from_int(285));
+    // Pregame starts at night: Sniper has enhanced 1400 night vision and 1800 day vision.
+    assert_eq!(stats.vision, Fixed::from_int(1400));
+    f.world.clock_shift.day = 2 * 60 * rules::TICKS_PER_SECOND;
+    f.world.refresh_stats();
+    assert_eq!(stats_of(&f.world, f.hero).vision, Fixed::from_int(1800));
+    assert_eq!(stats.projectile_speed, Some(Fixed::from_int(3000)));
+    let book = f.world.abilities.get(f.hero).expect("book");
+    assert_eq!(book.slots[usize::from(SLOT_Q)].id, AbilityId::SHRAPNEL);
+    assert_eq!(book.slots[usize::from(SLOT_E)].id, AbilityId::TAKE_AIM);
+    assert_eq!(
+        book.slots[usize::from(SLOT_D)].id,
+        AbilityId::CONCUSSIVE_GRENADE
+    );
+    assert_eq!(book.slots[usize::from(SLOT_R)].id, AbilityId::ASSASSINATE);
+    assert_eq!(book.slots[usize::from(SLOT_D)].level, 0);
+}
+
+#[test]
+fn shrapnel_delay_dot_slow_vision_non_stacking_and_charges() {
+    let mut f = HeroTestFixture::new(HeroId::SNIPER, 600);
+    f.world.all_vision = false;
+    set_sniper_skills(&mut f, 7, 4, 0, 0, 0);
+    let foe_pos = f.mid + Vec2::from_ints(1500, 0);
+    f.world.transform.get_mut(f.foe).expect("t").pos = foe_pos;
+    // Night-time so Sniper's 1400 night vision does not see the foe at 1500 distance.
+    f.world.clock_shift.day = 5 * 60 * rules::TICKS_PER_SECOND;
+    f.world.refresh_stats();
+    f.world.refresh_sight();
+    assert!(!f.world.shows(Team::Radiant, f.foe));
+
+    let hp_before = f.hp(f.foe);
+    let ms_before = stats_of(&f.world, f.foe).move_speed;
+    f.cast(0, SLOT_Q, Target::Pos(foe_pos));
+    f.step(20);
+    assert_eq!(
+        f.world.sniper.charges_of(f.hero, rules::SHRAPNEL_CHARGES),
+        2
+    );
+    assert_eq!(f.hp(f.foe), hp_before);
+    assert!(!f.world.shows(Team::Radiant, f.foe));
+
+    // After 1.2s delay (36 ticks from cast completion): vision, slow, and first DoT tick land.
+    f.step(35);
+    assert!(f.world.shows(Team::Radiant, f.foe));
+    assert!(f.hp(f.foe) < hp_before);
+    assert!(stats_of(&f.world, f.foe).move_speed < ms_before);
+    assert!(f.has_modifier(f.foe, |m| m.kind.effect_id() == EffectId::SHRAPNEL_SLOW));
+
+    // Overlapping second Shrapnel on the same spot does NOT double-damage per second.
+    f.cast(0, SLOT_Q, Target::Pos(foe_pos));
+    f.step(50);
+    assert_eq!(
+        f.world.sniper.charges_of(f.hero, rules::SHRAPNEL_CHARGES),
+        1
+    );
+    let hp_overlap_start = f.hp(f.foe);
+    f.step(30);
+    let lost_in_1s = (hp_overlap_start - f.hp(f.foe)).to_int();
+    assert!(
+        lost_in_1s > 40 && lost_in_1s < 75,
+        "non-stacking 1s loss: {lost_in_1s}"
+    );
+
+    // Third cast empties charges; L25 talent cuts charge restore from 35s to 5s (150 ticks).
+    grant_talent(&mut f.world, f.hero, Talent::ShrapnelChargeRestore);
+    f.cast(0, SLOT_Q, Target::Pos(foe_pos));
+    f.step(12);
+    assert_eq!(
+        f.world.sniper.charges_of(f.hero, rules::SHRAPNEL_CHARGES),
+        0
+    );
+    f.step(155);
+    assert!(f.world.sniper.charges_of(f.hero, rules::SHRAPNEL_CHARGES) >= 1);
+}
+
+#[test]
+fn shrapnel_l20_talent_boosts_damage_and_respects_spell_immunity() {
+    let mut f = HeroTestFixture::new(HeroId::SNIPER, 1200);
+    set_sniper_skills(&mut f, 20, 4, 0, 0, 0);
+    grant_talent(&mut f.world, f.hero, Talent::ShrapnelDamage);
+    let foe_pos = f.world.pos(f.foe).expect("pos");
+    f.cast(0, SLOT_Q, Target::Pos(foe_pos));
+    f.step(55);
+    let lost = (f.max_hp(f.foe) - f.hp(f.foe)).to_int();
+    assert!(
+        lost >= 68,
+        "expected L20 boosted shrapnel tick >= 68, got {lost}"
+    );
+
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(120)),
+    );
+    f.world.refresh_stats();
+    let hp_immune = f.hp(f.foe);
+    f.step(60);
+    assert!(f.hp(f.foe) >= hp_immune);
+}
+
+#[test]
+fn headshot_and_take_aim_guaranteed_proc_knockback_break_and_talents() {
+    let mut f = HeroTestFixture::new(HeroId::SNIPER, 400);
+    set_sniper_skills(&mut f, 25, 0, 4, 4, 0);
+    assert_eq!(
+        stats_of(&f.world, f.hero).attack_range,
+        Fixed::from_int(950)
+    );
+    grant_talent(&mut f.world, f.hero, Talent::TakeAimRange);
+    assert_eq!(
+        stats_of(&f.world, f.hero).attack_range,
+        Fixed::from_int(1000)
+    );
+
+    grant_talent(&mut f.world, f.hero, Talent::TakeAimAttackSpeed);
+    grant_talent(&mut f.world, f.hero, Talent::TakeAimDuration);
+    grant_talent(&mut f.world, f.hero, Talent::HeadshotDamage);
+    grant_talent(&mut f.world, f.hero, Talent::HeadshotKnockback);
+    let as_before = stats_of(&f.world, f.hero).attack_speed;
+    let ms_before = stats_of(&f.world, f.hero).move_speed;
+    let vis_before = stats_of(&f.world, f.hero).vision;
+    f.cast(0, SLOT_E, Target::None);
+    f.step(1);
+    let s_active = stats_of(&f.world, f.hero);
+    assert_eq!(s_active.attack_range, Fixed::from_int(1300));
+    assert_eq!(s_active.vision, vis_before + Fixed::from_int(1250));
+    assert!(s_active.move_speed < ms_before);
+    assert_eq!(s_active.attack_speed, as_before + Fixed::from_int(45));
+
+    // Attack foe during Take Aim -> guaranteed Headshot proc + knockback + slow.
+    let foe_x_before = f.world.pos(f.foe).expect("pos").x;
+    f.order(
+        0,
+        Order::Attack {
+            target: Target::Unit(wire_id(f.foe)),
+        },
+    );
+    f.step(12);
+    assert!(f.has_modifier(f.foe, |m| m.kind.effect_id() == EffectId::HEADSHOT_SLOW));
+    let foe_x_after = f.world.pos(f.foe).expect("pos").x;
+    assert!(
+        foe_x_after > foe_x_before + Fixed::from_int(30),
+        "headshot knockback"
+    );
+
+    // Break disables passive Take Aim range (active buff's +300 stays).
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Broken, None, None, Some(150)),
+    );
+    f.world.refresh_stats();
+    assert_eq!(
+        stats_of(&f.world, f.hero).attack_range,
+        Fixed::from_int(550 + 300)
+    );
+}
+
+#[test]
+fn keen_scope_scales_attack_damage_with_distance_and_hero_level() {
+    let mut f = HeroTestFixture::new(HeroId::SNIPER, 200);
+    set_sniper_skills(&mut f, 20, 0, 0, 4, 0);
+    let close_bonus = f.world.keen_scope_bonus(f.hero, f.foe);
+    f.world.transform.get_mut(f.foe).expect("t").pos = f.mid + Vec2::from_ints(900, 0);
+    let far_bonus = f.world.keen_scope_bonus(f.hero, f.foe);
+    assert_eq!(close_bonus, 5);
+    assert_eq!(far_bonus, 22);
+
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Broken, None, None, Some(60)),
+    );
+    f.world.refresh_stats();
+    assert_eq!(f.world.keen_scope_bonus(f.hero, f.foe), 0);
+}
+
+#[test]
+fn assassinate_windup_reveal_scepter_stun_linkens_and_kill_refresh() {
+    let mut f = HeroTestFixture::new(HeroId::SNIPER, 1800);
+    f.world.all_vision = false;
+    set_sniper_skills(&mut f, 18, 0, 0, 0, 3);
+    grant_talent(&mut f.world, f.hero, Talent::AssassinateDamage);
+    f.cast(0, SLOT_R, Target::Unit(wire_id(f.foe)));
+    f.step(5);
+    assert!(f.has_modifier(f.foe, |m| m.kind.effect_id()
+        == EffectId::ASSASSINATE_TARGET));
+    // Move foe out to 2400 (beyond 1800 vision): crosshair keeps foe revealed.
+    f.world.transform.get_mut(f.foe).expect("t").pos = f.mid + Vec2::from_ints(2400, 0);
+    f.step(2);
+    assert!(f.world.shows(Team::Radiant, f.foe));
+
+    let hp_before = f.hp(f.foe);
+    f.step(100);
+    assert!(!f.has_modifier(f.foe, |m| m.kind.effect_id()
+        == EffectId::ASSASSINATE_TARGET));
+    assert!(hp_before - f.hp(f.foe) > Fixed::from_int(500));
+
+    // Scepter: 0.5s cast point (15 ticks) + 1.2s stun (36 ticks).
+    grant_scepter(&mut f.world, f.hero);
+    f.world.abilities.get_mut(f.hero).expect("b").slots[usize::from(SLOT_R)].cooldown = 0;
+    f.world.transform.get_mut(f.foe).expect("t").pos = f.mid + Vec2::from_ints(800, 0);
+    f.world.health.get_mut(f.foe).expect("h").hp = Fixed::from_int(2000);
+    f.cast(0, SLOT_R, Target::Unit(wire_id(f.foe)));
+    f.step(30);
+    assert!(f.world.held(f.foe), "Scepter Assassinate stuns target");
+
+    // Kill refresh: low-HP foe killed by Assassinate resets cooldown to 0.
+    f.step(350);
+    f.world.health.get_mut(f.foe).expect("h").hp = Fixed::from_int(150);
+    f.cast(0, SLOT_R, Target::Unit(wire_id(f.foe)));
+    f.step(35);
+    assert!(!f.world.alive(f.foe));
+    assert_eq!(
+        f.world.abilities.get(f.hero).expect("b").slots[usize::from(SLOT_R)].cooldown,
+        0
+    );
+
+    // Linken's Sphere blocks Assassinate on impact (place outside 950 acquisition range).
+    let foe2 = f.spawn_seated(2, Team::Dire, HeroId::PUDGE, (1500, 0));
+    give_spell_block(&mut f.world, foe2);
+    let hp2 = f.hp(foe2);
+    f.cast(0, SLOT_R, Target::Unit(wire_id(foe2)));
+    f.step(45);
+    assert_eq!(f.hp(foe2), hp2);
+}
+
+#[test]
+fn assassinate_mark_cleared_on_caster_death_or_interrupt_during_windup() {
+    let mut f = HeroTestFixture::new(HeroId::SNIPER, 1200);
+    f.world.all_vision = false;
+    set_sniper_skills(&mut f, 6, 0, 0, 0, 1);
+
+    // (i) Stun/interrupt Sniper during Assassinate windup clears mark and fog reveal.
+    f.cast(0, SLOT_R, Target::Unit(wire_id(f.foe)));
+    f.step(5);
+    assert!(f.has_modifier(f.foe, |m| m.kind.effect_id()
+        == EffectId::ASSASSINATE_TARGET));
+    f.world.transform.get_mut(f.foe).expect("t").pos = f.mid + Vec2::from_ints(2400, 0);
+    f.step(1);
+    assert!(f.world.shows(Team::Radiant, f.foe));
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Stunned, None, None, Some(15)),
+    );
+    f.step(2);
+    assert!(!f.has_modifier(f.foe, |m| m.kind.effect_id()
+        == EffectId::ASSASSINATE_TARGET));
+    assert!(!f.world.shows(Team::Radiant, f.foe));
+
+    // (ii) Sniper dying during Assassinate windup clears mark and fog reveal (no permanent leak).
+    f.step(20);
+    f.world.transform.get_mut(f.foe).expect("t").pos = f.mid + Vec2::from_ints(1200, 0);
+    f.world.refresh_sight();
+    f.cast(0, SLOT_R, Target::Unit(wire_id(f.foe)));
+    f.step(5);
+    assert!(f.has_modifier(f.foe, |m| m.kind.effect_id()
+        == EffectId::ASSASSINATE_TARGET));
+    f.world.transform.get_mut(f.foe).expect("t").pos = f.mid + Vec2::from_ints(2400, 0);
+    f.step(1);
+    assert!(f.world.shows(Team::Radiant, f.foe));
+    f.world.kill_by_hp_removal(f.foe, f.hero);
+    assert!(!f.world.alive(f.hero), "Sniper died during windup");
+    assert!(f.world.alive(f.foe), "target survived");
+    f.step(1);
+    assert!(!f.has_modifier(f.foe, |m| m.kind.effect_id()
+        == EffectId::ASSASSINATE_TARGET));
+    assert!(!f.world.shows(Team::Radiant, f.foe));
+}
+
+#[test]
+fn assassinate_cooldown_reduction_on_kill_scales_by_level() {
+    // L1: 20s CD - 0s on kill; L2: 15s CD - 5s on kill; L3: 10s CD - 10s on kill -> 0.
+    for (lvl, min_cd, max_cd) in [(1u8, 550u32, 600u32), (2, 260, 310), (3, 0, 0)] {
+        let mut f = HeroTestFixture::new(HeroId::SNIPER, 1200);
+        set_sniper_skills(&mut f, 18, 0, 0, 0, lvl);
+        grant_scepter(&mut f.world, f.hero);
+        f.world.health.get_mut(f.foe).expect("h").hp = Fixed::from_int(150);
+        f.cast(0, SLOT_R, Target::Unit(wire_id(f.foe)));
+        f.step(35);
+        assert!(!f.world.alive(f.foe), "L{lvl} Assassinate killed target");
+        let cd = f.world.abilities.get(f.hero).expect("b").slots[usize::from(SLOT_R)].cooldown;
+        assert!(
+            (min_cd..=max_cd).contains(&cd),
+            "L{lvl} Assassinate post-kill cd {cd} not in {min_cd}..={max_cd}"
+        );
+    }
+}
+
+#[test]
+fn headshot_and_assassinate_physical_damage_use_attack_category() {
+    let mut f = HeroTestFixture::new(HeroId::SNIPER, 400);
+    set_sniper_skills(&mut f, 18, 0, 4, 4, 3);
+
+    // Take Aim guarantees Headshot proc; verify Headshot queues Attack-category Physical Hit.
+    f.cast(0, SLOT_E, Target::None);
+    f.step(1);
+    f.world.hits.clear();
+    f.world.on_attack_landed_headshot(f.hero, f.foe);
+    let hs_hits: Vec<_> = f
+        .world
+        .hits
+        .iter()
+        .filter(|h| h.inflictor == Some(Inflictor::Ability(AbilityId::HEADSHOT)))
+        .collect();
+    assert_eq!(hs_hits.len(), 1, "expected 1 Headshot hit");
+    assert_eq!(hs_hits[0].kind, DamageKind::Physical);
+    assert!(hs_hits[0].attack, "Headshot must be Attack-category");
+    assert!(!hs_hits[0].spell, "Headshot must not be Spell-category");
+
+    // Verify Assassinate queues Physical Attack-category Hit + Magical Spell-category Hit.
+    f.world.hits.clear();
+    let last_pos = f.world.pos(f.foe).expect("pos");
+    let proj = TrackingProjectile {
+        owner: f.hero,
+        target: f.foe,
+        last_pos,
+        speed: rules::ASSASSINATE_SPEED,
+        disjointable: true,
+        payload: TrackingPayload::Assassinate {
+            bonus_damage: 500,
+            attack_damage: 120,
+            stun_ticks: 1,
+            damage_amp_bp: rules::NOMINAL_BP,
+            physical_amp_bp: rules::NOMINAL_BP,
+            source_team: Team::Radiant,
+        },
+    };
+    f.world.assassinate_impact(f.hero, proj);
+    let phys = f
+        .world
+        .hits
+        .iter()
+        .find(|h| {
+            h.inflictor == Some(Inflictor::Ability(AbilityId::ASSASSINATE))
+                && h.kind == DamageKind::Physical
+        })
+        .expect("Assassinate Physical hit");
+    assert!(phys.attack, "Assassinate Physical must be Attack-category");
+    assert!(
+        !phys.spell,
+        "Assassinate Physical must not be Spell-category"
+    );
+    assert!(phys.pierces, "Assassinate Physical must pierce");
+
+    let mag = f
+        .world
+        .hits
+        .iter()
+        .find(|h| {
+            h.inflictor == Some(Inflictor::Ability(AbilityId::ASSASSINATE))
+                && h.kind == DamageKind::Magical
+        })
+        .expect("Assassinate Magical hit");
+    assert!(
+        !mag.attack,
+        "Assassinate Magical must not be Attack-category"
+    );
+    assert!(mag.spell, "Assassinate Magical must be Spell-category");
+}
+
+#[test]
+fn concussive_grenade_shard_damages_disarms_slows_and_self_knocks_back() {
+    let mut f = HeroTestFixture::new(HeroId::SNIPER, 200);
+    set_sniper_skills(&mut f, 10, 0, 0, 0, 0);
+    grant_shard(&mut f.world, f.hero);
+    assert_eq!(
+        f.world.abilities.get(f.hero).expect("b").slots[usize::from(SLOT_D)].level,
+        1
+    );
+
+    let impact_point = f.mid + Vec2::from_ints(100, 0);
+    let sniper_x0 = f.world.pos(f.hero).expect("p").x;
+    let foe_x0 = f.world.pos(f.foe).expect("p").x;
+    let sniper_hp0 = f.hp(f.hero);
+    let foe_hp0 = f.hp(f.foe);
+
+    f.cast(0, SLOT_D, Target::Pos(impact_point));
+    f.step(20);
+    assert!(foe_hp0 - f.hp(f.foe) >= Fixed::from_int(140));
+    assert!(f.has_modifier(f.foe, |m| {
+        m.kind.effect_id() == EffectId::CONCUSSIVE_GRENADE_SLOW
+    }));
+    assert!(f.world.disarmed(f.foe));
+    assert!(f.world.pos(f.foe).expect("p").x > foe_x0 + Fixed::from_int(300));
+    assert!(f.world.pos(f.hero).expect("p").x < sniper_x0 - Fixed::from_int(300));
+    assert!(f.hp(f.hero) >= sniper_hp0);
+    assert!(!f.world.disarmed(f.hero));
+}
+
+#[test]
+fn sniper_full_kit_is_deterministic() {
+    let run = || {
+        let mut f = HeroTestFixture::new(HeroId::SNIPER, 500);
+        set_sniper_skills(&mut f, 18, 4, 4, 4, 3);
+        grant_shard(&mut f.world, f.hero);
+        let foe_pos = f.world.pos(f.foe).expect("p");
+        f.cast(0, SLOT_Q, Target::Pos(foe_pos));
+        f.step(15);
+        f.cast(0, SLOT_E, Target::None);
+        f.order(
+            0,
+            Order::Attack {
+                target: Target::Unit(wire_id(f.foe)),
+            },
+        );
+        f.step(30);
+        f.cast(0, SLOT_D, Target::Pos(f.mid + Vec2::from_ints(200, 0)));
+        f.step(25);
+        f.cast(0, SLOT_R, Target::Unit(wire_id(f.foe)));
+        f.step(90);
+        f.world.hash()
+    };
+    assert_eq!(run(), run());
+}

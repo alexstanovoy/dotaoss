@@ -312,6 +312,24 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             }),
         };
         add_modifiers(&mut now, &mut sums, working(), wearer, modifiers);
+        // Sniper's Take Aim passive attack range bonus (breakable, inherited by illusions).
+        if !wearer.broken
+            && let Some(book) = book
+            && let Some(slot) = book
+                .slots
+                .iter()
+                .find(|s| s.id == bota_proto::AbilityId::TAKE_AIM && s.level > 0)
+        {
+            let idx = usize::from(slot.level - 1).min(3);
+            now.attack_range += Fixed::from_int(
+                book.talented(rules::TAKE_AIM_PASSIVE_RANGE_VALUE, idx)
+                    .int(),
+            );
+        }
+        // Assassinate crosshair reveals invisible targets while marked.
+        if working().any(|h| h.kind.effect_id() == EffectId::ASSASSINATE_TARGET) {
+            now.hides = false;
+        }
         // Axe's One Man Army innate: +50% of final total armor as bonus Strength while solo
         // (or lingering for 3.0s). Strength does not grant armor, so there is no feedback loop.
         if !wearer.broken
@@ -1361,6 +1379,8 @@ fn add_buff(now: &mut Stats, sums: &mut Sums, buff: &Buff, level: u8, wearer: We
     now.accuracy = now.accuracy.or(Odds::percent(accuracy));
     now.debuff_amp_pct = now.debuff_amp_pct.saturating_add(of(Stat::DebuffAmpPct));
     now.spell_amp_pct = now.spell_amp_pct.saturating_add(of(Stat::SpellAmpPct));
+    now.attack_range += Fixed::from_int(of(Stat::AttackRange));
+    now.vision += Fixed::from_int(of(Stat::Vision));
 }
 
 /// Folds everything applied to a unit into a freshly raised stat block.

@@ -843,3 +843,15 @@ effect 245 live modifier_necrolyte_reapers_scythe
 effect 246 live modifier_necrolyte_reapers_scythe_kill_counter
 effect 247 live modifier_necrolyte_sadist_counter
 effect 248 live modifier_necrolyte_death_seeker
+hero 9 live npc_dota_hero_sniper
+ability 137 live sniper_shrapnel
+ability 138 live sniper_headshot
+ability 139 live sniper_take_aim
+ability 140 live sniper_concussive_grenade
+ability 141 live sniper_keen_scope
+ability 142 live sniper_assassinate
+effect 249 live modifier_sniper_shrapnel_slow
+effect 250 live modifier_sniper_headshot_slow
+effect 251 live modifier_sniper_take_aim_bonus
+effect 252 live modifier_sniper_assassinate
+effect 253 live modifier_sniper_concussive_grenade_slow

@@ -55,6 +55,7 @@ mod rouse;
 mod rune;
 mod scan;
 mod shrine;
+mod sniper;
 mod spawn;
 mod spell;
 mod spell_block;

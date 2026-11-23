@@ -89,6 +89,21 @@ pub enum TrackingPayload {
         ethereal_ticks: u16,
         magic_resist_cut_pct: u8,
     },
+    Assassinate {
+        bonus_damage: i32,
+        attack_damage: i32,
+        stun_ticks: u32,
+        damage_amp_bp: i32,
+        physical_amp_bp: i32,
+        source_team: Team,
+    },
+    ConcussiveGrenade {
+        damage: i32,
+        radius: i32,
+        kb_dist: i32,
+        damage_amp_bp: i32,
+        source_team: Team,
+    },
 }
 
 state_hash!(TrackingProjectile {
@@ -248,6 +263,36 @@ impl StateHash for TrackingPayload {
                 death_pulse_level.state_hash(fnv);
                 ethereal_ticks.state_hash(fnv);
                 magic_resist_cut_pct.state_hash(fnv);
+            }
+            Self::Assassinate {
+                bonus_damage,
+                attack_damage,
+                stun_ticks,
+                damage_amp_bp,
+                physical_amp_bp,
+                source_team,
+            } => {
+                fnv.u8(10);
+                bonus_damage.state_hash(fnv);
+                attack_damage.state_hash(fnv);
+                stun_ticks.state_hash(fnv);
+                damage_amp_bp.state_hash(fnv);
+                physical_amp_bp.state_hash(fnv);
+                source_team.state_hash(fnv);
+            }
+            Self::ConcussiveGrenade {
+                damage,
+                radius,
+                kb_dist,
+                damage_amp_bp,
+                source_team,
+            } => {
+                fnv.u8(11);
+                damage.state_hash(fnv);
+                radius.state_hash(fnv);
+                kb_dist.state_hash(fnv);
+                damage_amp_bp.state_hash(fnv);
+                source_team.state_hash(fnv);
             }
         }
     }

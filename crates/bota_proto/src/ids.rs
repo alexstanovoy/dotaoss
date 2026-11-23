@@ -68,6 +68,8 @@ impl HeroId {
     pub const EARTHSHAKER: HeroId = HeroId(7);
     /// Necrophos, Rotund'jere.
     pub const NECROPHOS: HeroId = HeroId(8);
+    /// Sniper, Kardel Sharpeye.
+    pub const SNIPER: HeroId = HeroId(9);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -223,6 +225,18 @@ impl AbilityId {
     pub const SADIST: AbilityId = AbilityId(135);
     /// Necrophos's Reaper's Scythe (`necrolyte_reapers_scythe`): stun + delayed missing-HP execute.
     pub const REAPERS_SCYTHE: AbilityId = AbilityId(136);
+    /// Sniper's Shrapnel (`sniper_shrapnel`): charge-based AoE volley granting vision, DoT, and slow.
+    pub const SHRAPNEL: AbilityId = AbilityId(137);
+    /// Sniper's Headshot (`sniper_headshot`): passive attack proc dealing bonus damage, slow, and knockback.
+    pub const HEADSHOT: AbilityId = AbilityId(138);
+    /// Sniper's Take Aim (`sniper_take_aim`): passive attack range with active guaranteed Headshot, range, and vision.
+    pub const TAKE_AIM: AbilityId = AbilityId(139);
+    /// Sniper's Concussive Grenade (`sniper_concussive_grenade`): Shard-granted point AoE knockback, disarm, and slow.
+    pub const CONCUSSIVE_GRENADE: AbilityId = AbilityId(140);
+    /// Sniper's Keen Scope (`sniper_keen_scope`): innate bonus attack damage per 100 units of attack distance.
+    pub const KEEN_SCOPE: AbilityId = AbilityId(141);
+    /// Sniper's Assassinate (`sniper_assassinate`): long-range lock-on shot dealing attack + magical damage and stun.
+    pub const ASSASSINATE: AbilityId = AbilityId(142);
 }
 
 /// Selects one purchasable item.
@@ -882,6 +896,16 @@ impl EffectId {
     pub const NECROPHOS_SADIST_COUNTER: EffectId = EffectId(247);
     /// Necrophos's Death Seeker in-flight hide (`modifier_necrolyte_death_seeker`).
     pub const NECROPHOS_DEATH_SEEKER_HIDE: EffectId = EffectId(248);
+    /// Sniper's Shrapnel area slow (`modifier_sniper_shrapnel_slow`).
+    pub const SHRAPNEL_SLOW: EffectId = EffectId(249);
+    /// Sniper's Headshot brief slow (`modifier_sniper_headshot_slow`).
+    pub const HEADSHOT_SLOW: EffectId = EffectId(250);
+    /// Sniper's Take Aim active buff (`modifier_sniper_take_aim_bonus`).
+    pub const TAKE_AIM_BONUS: EffectId = EffectId(251);
+    /// Sniper's Assassinate crosshair target mark (`modifier_sniper_assassinate`).
+    pub const ASSASSINATE_TARGET: EffectId = EffectId(252);
+    /// Sniper's Concussive Grenade slow (`modifier_sniper_concussive_grenade_slow`).
+    pub const CONCUSSIVE_GRENADE_SLOW: EffectId = EffectId(253);
 }
 
 /// An index into a unit's ability slots, as listed in

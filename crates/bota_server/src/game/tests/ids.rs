@@ -260,6 +260,31 @@ fn every_modifier() -> Vec<ModifierKind> {
             bonus_pct: 0,
             since: 1,
         },
+        ModifierKind::StatBuff {
+            effect: EffectId::SHRAPNEL_SLOW,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: true,
+        },
+        ModifierKind::StatBuff {
+            effect: EffectId::HEADSHOT_SLOW,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: false,
+        },
+        ModifierKind::StatBuff {
+            effect: EffectId::TAKE_AIM_BONUS,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: false,
+        },
+        ModifierKind::StatBuff {
+            effect: EffectId::ASSASSINATE_TARGET,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: true,
+        },
+        ModifierKind::StatBuff {
+            effect: EffectId::CONCUSSIVE_GRENADE_SLOW,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: false,
+        },
         ModifierKind::Maledict {
             dps: 18,
             burst_pct: 16,

@@ -248,6 +248,10 @@ pub enum Stat {
     AttackProcHeroMagic,
     /// Bonus magical damage dealt by non-hero attacks landing on this wearer (Bloodthorn active).
     AttackProcCreepMagic,
+    /// Flat world units added to attack range.
+    AttackRange,
+    /// Flat world units added to vision range.
+    Vision,
 }
 
 /// The stat changes of an ability or item modifier, a gain above zero and a loss below.

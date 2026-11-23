@@ -547,6 +547,47 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             ..INERT
         },
     ),
+    (
+        AbilityId::SHRAPNEL,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                world.cast_shrapnel(caster, level_of(world, caster, AbilityId::SHRAPNEL), target)
+            },
+            ..INERT
+        },
+    ),
+    (AbilityId::HEADSHOT, INERT),
+    (
+        AbilityId::TAKE_AIM,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                plain(world.cast_take_aim(caster, level_of(world, caster, AbilityId::TAKE_AIM)))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::CONCUSSIVE_GRENADE,
+        AbilityHooks {
+            on_cast: |world, caster, target| plain(world.cast_concussive_grenade(caster, target)),
+            ..INERT
+        },
+    ),
+    // Innate.
+    (AbilityId::KEEN_SCOPE, INERT),
+    (
+        AbilityId::ASSASSINATE,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_assassinate(
+                    caster,
+                    level_of(world, caster, AbilityId::ASSASSINATE),
+                    target,
+                ))
+            },
+            ..INERT
+        },
+    ),
 ];
 
 /// Every ability's hooks, indexed by [`AbilityId`] like

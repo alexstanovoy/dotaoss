@@ -847,6 +847,11 @@ const fn max_vision() -> i32 {
         }
         at += 1;
     }
+    // Take Aim active grants up to +1250 bonus vision on top of Sniper's 1800 day vision.
+    let sniper_take_aim = crate::SNIPER.day_vision + crate::rules::TAKE_AIM_BONUS_VISION[3];
+    if sniper_take_aim > most {
+        most = sniper_take_aim;
+    }
     most
 }
 

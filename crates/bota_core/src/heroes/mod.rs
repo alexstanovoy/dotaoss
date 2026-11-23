@@ -38,6 +38,7 @@ pub mod pudge;
 pub mod queen_of_pain;
 pub mod shadow_fiend;
 pub(crate) mod shared_talents_data;
+pub mod sniper;
 pub mod sven;
 pub mod witch_doctor;
 
@@ -65,6 +66,7 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     witch_doctor::HERO,
     earthshaker::HERO,
     necrophos::HERO,
+    sniper::HERO,
 ];
 
 pub use axe::{AXE, AXE_TALENTS, culling_blade_armor_bonus, one_man_army_strength};
@@ -85,6 +87,10 @@ pub use shadow_fiend::{
     feast_quickened, presence_armor, presence_magic_pct, raze_burn, raze_damage, raze_landing,
     raze_stack_damage, requiem_death_lines, requiem_fear_ticks, requiem_line_damage, requiem_lines,
     requiem_width, soul_cap, soul_damage,
+};
+pub use sniper::{
+    SNIPER, SNIPER_TALENTS, headshot_knockback_distance, keen_scope_damage,
+    keen_scope_per_100_milli,
 };
 pub use sven::{
     SVEN, SVEN_TALENTS, storm_bolt_range, storm_bolt_speed, wrath_of_god_damage,

@@ -155,9 +155,10 @@ const READ: [&str; 20] = [
 /// learning and casting), the flags that only say an upgrade exists (its values carry what it
 /// does), and `AbilityModifierSupportValue`, a weight of the ability's modifiers no rule bota
 /// models reads.
-const LEFT_OUT: [&str; 17] = [
+const LEFT_OUT: [&str; 18] = [
     "AbilityCastAnimation",
     "AbilityCastGestureSlot",
+    "AbilityCastRangeBuffer",
     "AbilityChannelAnimation",
     "AbilityDraftExtraAbilities",
     "AbilityModifierSupportBonus",
