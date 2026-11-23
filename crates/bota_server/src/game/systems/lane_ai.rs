@@ -182,6 +182,10 @@ impl World {
                 self.target.remove(entity);
                 continue;
             }
+            if let Some(taunter) = self.taunted_by(entity) {
+                self.set_target(entity, taunter);
+                continue;
+            }
             match self.orders.get(entity).map(|o| o.current) {
                 Some(UnitOrder::Attack { target, .. }) => {
                     if self.may_attack_on_order(entity, target) {

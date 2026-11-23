@@ -2,7 +2,7 @@
 
 use bota_proto::{AbilityId, Attribute, Attributes, Fixed, HeroId};
 
-use crate::heroes::{lion, pudge, queen_of_pain, shadow_fiend, sven};
+use crate::heroes::{axe, lion, pudge, queen_of_pain, shadow_fiend, sven};
 use crate::table::placed_by_id;
 use crate::{TalentTree, UnitDef, rules};
 
@@ -34,6 +34,7 @@ const HERO_ROWS: &[HeroDef] = &[
     sven::HERO_DEF,
     lion::HERO_DEF,
     queen_of_pain::HERO_DEF,
+    axe::HERO_DEF,
 ];
 
 /// How many hero ids the protocol has ever handed out.

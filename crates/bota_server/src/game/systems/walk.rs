@@ -120,6 +120,13 @@ impl World {
         if self.feared(entity) {
             return self.flees_from(entity).map_or(Goal::Stand, Goal::Flee);
         }
+        if let Some(taunter) = self.taunted_by(entity) {
+            return match self.pos(taunter) {
+                Some(pos) if self.rooted(entity) => Goal::Face(pos),
+                Some(pos) => Goal::Walk(pos, self.attack_reach(entity, taunter)),
+                None => Goal::Stand,
+            };
+        }
         if self.is_channelling(entity)
             || self.disarmed(entity) && self.neutral.get(entity).is_some()
         {

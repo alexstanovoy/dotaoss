@@ -13,7 +13,10 @@ pub const fn widened(radius: i32, bonus: i32) -> i32 {
 /// those their scripts mark `affected_by_aoe_increase`. An install-gated test of `import_items`
 /// holds this list to the install's; each is read through [`widened`] where bota uses it. The
 /// items' marks come with their rows ([`ItemData::aoe`](crate::ItemData::aoe)).
-pub const AOE_ABILITY_VALUES: [(&str, &str); 29] = [
+pub const AOE_ABILITY_VALUES: [(&str, &str); 32] = [
+    ("axe_berserkers_call", "radius"),
+    ("axe_counter_helix", "radius"),
+    ("axe_culling_blade", "speed_aoe"),
     ("lion_finger_of_death", "cleave_distance"),
     ("lion_finger_of_death", "cleave_ending_width"),
     ("lion_finger_of_death", "cleave_starting_width"),

@@ -96,6 +96,22 @@ pub enum Talent {
     SonicWaveDamage,
     /// -2s Blink cooldown (`special_bonus_unique_queen_of_pain_6`).
     QopBlinkCooldown,
+    /// +8% Battle Hunger self movement speed per affected unit (`special_bonus_unique_axe_8`).
+    BattleHungerMoveSpeed,
+    /// +3s Culling Blade boost duration (`special_bonus_unique_axe_culling_blade_speed_duration`).
+    CullingBladeBoostDuration,
+    /// +10 Berserker's Call bonus armor (`special_bonus_unique_axe_7`).
+    BerserkersCallArmor,
+    /// +8 Battle Hunger DPS (`special_bonus_unique_axe`).
+    BattleHungerDps,
+    /// +40 Counter Helix damage (`special_bonus_unique_axe_4`).
+    CounterHelixDamage,
+    /// +15 Strength (`special_bonus_strength_15`).
+    Strength15,
+    /// +150 Culling Blade damage and kill threshold (`special_bonus_unique_axe_5`).
+    CullingBladeDamage,
+    /// +70 Berserker's Call radius (`special_bonus_unique_axe_2`).
+    BerserkersCallRadius,
 }
 
 impl Talent {
@@ -146,6 +162,16 @@ impl Talent {
             Talent::ScreamOfPainDamage => "special_bonus_unique_queen_of_pain_2",
             Talent::SonicWaveDamage => "special_bonus_unique_queen_of_pain_7",
             Talent::QopBlinkCooldown => "special_bonus_unique_queen_of_pain_6",
+            Talent::BattleHungerMoveSpeed => "special_bonus_unique_axe_8",
+            Talent::CullingBladeBoostDuration => {
+                "special_bonus_unique_axe_culling_blade_speed_duration"
+            }
+            Talent::BerserkersCallArmor => "special_bonus_unique_axe_7",
+            Talent::BattleHungerDps => "special_bonus_unique_axe",
+            Talent::CounterHelixDamage => "special_bonus_unique_axe_4",
+            Talent::Strength15 => "special_bonus_strength_15",
+            Talent::CullingBladeDamage => "special_bonus_unique_axe_5",
+            Talent::BerserkersCallRadius => "special_bonus_unique_axe_2",
         }
     }
 }
@@ -200,6 +226,12 @@ pub const TALENT_STRENGTH_7: i32 = crate::heroes_data::SPECIAL_BONUS_STRENGTH_7
 
 /// Flat bonus attack damage the generic `special_bonus_attack_damage_35` gives: its imported `value`.
 pub const TALENT_ATTACK_DAMAGE_35: i32 = crate::heroes_data::SPECIAL_BONUS_ATTACK_DAMAGE_35
+    .value("value")
+    .first()
+    .int();
+
+/// Strength the generic `special_bonus_strength_15` gives: its imported `value`.
+pub const TALENT_STRENGTH_15: i32 = crate::heroes_data::SPECIAL_BONUS_STRENGTH_15
     .value("value")
     .first()
     .int();

@@ -679,8 +679,7 @@ impl World {
                 | Order::Use { .. }
                 | Order::Put { .. }
                 | Order::Take { .. }
-        ) && self.is_swallowed(unit)
-            && !self.swallowed_can_exit(unit)
+        ) && (self.taunted(unit) || (self.is_swallowed(unit) && !self.swallowed_can_exit(unit)))
         {
             return Err(RejectReason::Disabled);
         }
@@ -1099,6 +1098,7 @@ impl World {
         // A channel is no bar: the order breaks it off, as in Dota.
         if self.held(unit)
             || self.feared(unit)
+            || self.taunted(unit)
             || (def.behavior.has(bota_core::Behavior::ROOT_DISABLES) && self.rooted(unit))
         {
             return Err(RejectReason::Disabled);

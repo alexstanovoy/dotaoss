@@ -158,6 +158,9 @@ impl World {
         if id == bota_proto::AbilityId::SHADOW_STRIKE {
             return rules::SHADOW_STRIKE_RANGE[idx.min(rules::SHADOW_STRIKE_RANGE.len() - 1)];
         }
+        if id == bota_proto::AbilityId::BATTLE_HUNGER {
+            return rules::BATTLE_HUNGER_RANGE[idx.min(rules::BATTLE_HUNGER_RANGE.len() - 1)];
+        }
         bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
     }
 
@@ -336,11 +339,21 @@ impl World {
                 let silenced = self.silenced(entity)
                     && ability_def(self.ability_in(entity, slot))
                         .is_none_or(|d| !d.cast_while_silenced);
-                self.carry_cast_on(entity, &mut action, phase, cast_gain, held || silenced)
+                self.carry_cast_on(
+                    entity,
+                    &mut action,
+                    phase,
+                    cast_gain,
+                    held || silenced || self.taunted(entity),
+                )
             }
-            ActionState::UseItem { phase, .. } => {
-                self.carry_cast_on(entity, &mut action, phase, cast_gain, held)
-            }
+            ActionState::UseItem { phase, .. } => self.carry_cast_on(
+                entity,
+                &mut action,
+                phase,
+                cast_gain,
+                held || self.taunted(entity),
+            ),
         };
         if !broken {
             self.come_due(entity, &mut action, &stats, carry, held);
@@ -368,6 +381,7 @@ impl World {
         ) || self.pending_cast(entity).is_some()
             || self.held(entity)
             || self.feared(entity)
+            || self.taunted(entity)
         {
             return;
         }
@@ -628,7 +642,11 @@ impl World {
             self.order_cast_off(entity);
             return false;
         }
-        if self.cast_out_of_reach(entity) || self.held(entity) || self.feared(entity) {
+        if self.cast_out_of_reach(entity)
+            || self.held(entity)
+            || self.feared(entity)
+            || self.taunted(entity)
+        {
             return false;
         }
         let Some(timing) = self.timing_of(entity, pending) else {
@@ -697,12 +715,12 @@ impl World {
                 .is_some_and(|d| d.cast_while_stunned),
             PendingCast::Item { .. } => false,
         };
-        if ignores_stun || (!self.held(entity) && !self.feared(entity)) {
+        if !self.taunted(entity) && (ignores_stun || (!self.held(entity) && !self.feared(entity))) {
             self.begin(entity, immediate);
         }
     }
 
-    fn order_cast_off(&mut self, entity: Entity) {
+    pub(crate) fn order_cast_off(&mut self, entity: Entity) {
         if let Some(orders) = self.orders.get_mut(entity) {
             orders.pending = None;
         }

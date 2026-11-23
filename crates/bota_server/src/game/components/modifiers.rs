@@ -142,6 +142,15 @@ fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
         // Each Regeneration Rune taken is an instance of its own
         // [LIQ Runes].
         (ModifierKind::RuneRegeneration { .. }, ModifierKind::RuneRegeneration { .. }) => false,
+        // Battle Hunger with Aghanim's Shard stacks independently; without Shard, recasting refreshes.
+        (
+            ModifierKind::BattleHunger { .. },
+            ModifierKind::BattleHunger {
+                stacks_independently,
+                ..
+            },
+        ) => !stacks_independently && held.source == fresh.source,
+        (ModifierKind::Taunted { effect: had }, ModifierKind::Taunted { effect }) => had == effect,
         _ => {
             std::mem::discriminant(&held.kind) == std::mem::discriminant(&fresh.kind)
                 && (!bota_core::effect_def(fresh.kind.effect_id()).is_some_and(|e| e.per_source)

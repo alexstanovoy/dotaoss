@@ -81,13 +81,14 @@ pub const HERO_LEVELUP: &str = "hero_levelup";
 const MAX_HERO_LEVEL: i64 = 30;
 
 /// The `AbilityBehavior` flags an ability may carry.
-pub const BEHAVIORS: [&str; 23] = [
+pub const BEHAVIORS: [&str; 24] = [
     "ALT_CASTABLE",
     "AOE",
     "AURA",
     "CHANNELLED",
     "DIRECTIONAL",
     "DONT_RESUME_ATTACK",
+    "DONT_RESUME_MOVEMENT",
     "FORCE_NO_INNATE_UI",
     "HIDDEN",
     "IGNORE_BACKSWING",
@@ -146,7 +147,7 @@ const READ: [&str; 20] = [
 /// learning and casting), the flags that only say an upgrade exists (its values carry what it
 /// does), and `AbilityModifierSupportValue`, a weight of the ability's modifiers no rule bota
 /// models reads.
-const LEFT_OUT: [&str; 12] = [
+const LEFT_OUT: [&str; 13] = [
     "AbilityCastAnimation",
     "AbilityCastGestureSlot",
     "AbilityChannelAnimation",
@@ -159,6 +160,7 @@ const LEFT_OUT: [&str; 12] = [
     "OnCastbar",
     "OnLearnbar",
     "SpecialBonusIntrinsicModifier",
+    "TooltipSummaryProperties",
 ];
 
 /// The level-list keys that may stand among the values instead of beside them.
@@ -171,12 +173,13 @@ const LEVEL_KEYS: [&str; 4] = [
 
 /// Keys of a value's own block beside its `value` and its bonuses: how the client shows it, or
 /// what an area increase does to it, which bota does not model.
-const VALUE_MODIFIERS: [&str; 5] = [
+const VALUE_MODIFIERS: [&str; 6] = [
     "CalculateSpellDamageTooltip",
     "DamageTypeTooltip",
     "RequiresScepter",
     "RequiresShard",
     "affected_by_aoe_increase",
+    "display_type",
 ];
 
 /// The key of a value the client works out while the game runs, for its tooltip alone: such a

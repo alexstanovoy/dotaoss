@@ -4,9 +4,9 @@ use bota_core::{
     AMPLIFY_DAMAGE_PCT, AMPLIFY_SPELL_AMP_BP, ARCANE_COOLDOWN_CUT_BP, ARCANE_MANA_CUT_BP, Buff,
     Carried, Growth, HASTE_RUNE_SPEED, INVISIBILITY_FADE_TICKS, ModifierKind, NeutralAbility, Odds,
     Regen, Stat, TALENT_ARMOR, TALENT_ATTACK_DAMAGE_35, TALENT_MOVE_SPEED_20,
-    TALENT_SPELL_LIFESTEAL_PCT, TALENT_STRENGTH_7, Talent, UnitDef, agility_armor,
-    agility_attack_speed, cut_rate, fixed, intelligence_magic_resist_bp, item_def, primary_damage,
-    regen, rules, soul_damage, spell_buff,
+    TALENT_SPELL_LIFESTEAL_PCT, TALENT_STRENGTH_7, TALENT_STRENGTH_15, Talent, UnitDef,
+    agility_armor, agility_attack_speed, cut_rate, fixed, intelligence_magic_resist_bp, item_def,
+    primary_damage, regen, rules, soul_damage, spell_buff,
 };
 use bota_proto::{Attributes, Fixed, ModifierSpec};
 
@@ -184,6 +184,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             if book.has_talent(Talent::Strength7) {
                 now.attributes.strength += Fixed::from_int(TALENT_STRENGTH_7);
             }
+            if book.has_talent(Talent::Strength15) {
+                now.attributes.strength += Fixed::from_int(TALENT_STRENGTH_15);
+            }
             if book.has_talent(Talent::AttackDamage35) {
                 sums.bonus_damage += kept(illusion, TALENT_ATTACK_DAMAGE_35);
             }
@@ -215,8 +218,37 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             finger_per_kill: book.map_or(rules::FINGER_DAMAGE_PER_KILL, |b| {
                 b.talented(rules::FINGER_DAMAGE_PER_KILL_VALUE, 0).int()
             }),
+            culling_level: book.map_or(0, |b| {
+                usize::from(
+                    b.slots
+                        .iter()
+                        .find(|s| s.id == bota_proto::AbilityId::CULLING_BLADE)
+                        .map_or(1, |s| s.level.max(1))
+                        - 1,
+                )
+            }),
         };
         add_modifiers(&mut now, &mut sums, working(), wearer, modifiers);
+        // Axe's One Man Army innate: +50% of final total armor as bonus Strength while solo
+        // (or lingering for 3.0s). Strength does not grant armor, so there is no feedback loop.
+        if !wearer.broken
+            && !wearer.illusion
+            && working().any(
+                |h| matches!(h.kind, ModifierKind::OneManArmy { linger_ticks } if linger_ticks > 0),
+            )
+        {
+            let bonus_str = bota_core::one_man_army_strength(now.armor);
+            if bonus_str > Fixed::ZERO {
+                let old_attr = now.attributes;
+                now.attributes.strength += bonus_str;
+                let hp_delta = bota_core::strength_health(now.attributes.strength)
+                    - bota_core::strength_health(old_attr.strength);
+                now.max_hp += Fixed::from_int(hp_delta);
+                let dmg_delta = primary_damage(now.attributes, kind.primary)
+                    - primary_damage(old_attr, kind.primary);
+                now.damage += dmg_delta;
+            }
+        }
         sums.pace.change_bp(-sums.laid_slow_bp);
         // Ethereal form does nothing while its wearer is spell immune (Dota 7.39e: "Ghost Form is
         // no longer active while the wearer is Debuff Immune"); its cut stacks multiplicatively
@@ -460,6 +492,8 @@ struct Sums {
     hex_base_speed: Option<i32>,
     /// Percent added to the main attack damage.
     damage_pct: i32,
+    /// Percent added to total outgoing attack damage (e.g. Counter Helix Scepter `-12%` per stack).
+    outgoing_attack_pct: i32,
     /// Flat bonus attack damage: the items', the souls', the buffs'.
     bonus_damage: i32,
     /// Flat addition to the most a roll of the attack damage gives, after the percent bonuses.
@@ -485,6 +519,7 @@ impl Sums {
             absolute_pace: None,
             hex_base_speed: None,
             damage_pct: 0,
+            outgoing_attack_pct: 0,
             bonus_damage: 0,
             bonus_spread: 0,
             restoration_cut_bp: 0,
@@ -505,6 +540,11 @@ fn attack_damage(now: &mut Stats, sums: &Sums) {
     let main = now.damage;
     now.damage = main + main * sums.damage_pct / 100 + sums.bonus_damage;
     now.damage_spread += now.damage_spread * sums.damage_pct / 100 + sums.bonus_spread;
+    if sums.outgoing_attack_pct != 0 {
+        let keep = (100 + sums.outgoing_attack_pct).max(0);
+        now.damage = now.damage * keep / 100;
+        now.damage_spread = now.damage_spread * keep / 100;
+    }
 }
 
 /// Who wears what is on a unit, as its modifiers read it: `base_armor`, what
@@ -523,6 +563,7 @@ struct Wearer {
     melee_range_bonus: i32,
     finger_kills: u32,
     finger_per_kill: i32,
+    culling_level: usize,
 }
 
 /// A bonus as a unit keeps it: an illusion keeps none of a bonus of attack
@@ -813,6 +854,35 @@ fn add_modifiers<'a>(
                 let cur = bota_core::shadow_strike_slow_pct(i32::from(slow_pct), left, total);
                 sums.pace.change(-cur);
             }
+            ModifierKind::BerserkersCallArmor { armor } => {
+                now.armor += kept(wearer.illusion, Fixed::from_int(armor));
+            }
+            ModifierKind::BattleHunger {
+                slow_pct,
+                facing_away,
+                ..
+            } => {
+                if facing_away {
+                    sums.pace.change(-i32::from(slow_pct));
+                }
+            }
+            ModifierKind::BattleHungerSelfMoveSpeed { pct } => {
+                sums.pace.change(i32::from(pct));
+            }
+            ModifierKind::CounterHelixDamageReduction { stacks } => {
+                sums.outgoing_attack_pct -=
+                    i32::from(stacks) * rules::COUNTER_HELIX_SCEPTER_DAMAGE_REDUCTION_PCT;
+            }
+            ModifierKind::CullingBladeBoost { armor, move_pct } => {
+                now.armor += kept(wearer.illusion, Fixed::from_int(armor));
+                sums.pace.change(i32::from(move_pct));
+            }
+            ModifierKind::CullingBladePermanent { count } => {
+                now.armor += kept(
+                    wearer.illusion,
+                    bota_core::culling_blade_armor_bonus(count, wearer.culling_level),
+                );
+            }
             ModifierKind::DelayedSpell { .. }
             | ModifierKind::AuraEmitter { .. }
             | ModifierKind::Control { .. }
@@ -857,7 +927,10 @@ fn add_modifiers<'a>(
             | ModifierKind::FingerOfDeathKillCounter { .. }
             | ModifierKind::SonicWaveDamage { .. }
             | ModifierKind::SonicWaveKnockback { .. }
-            | ModifierKind::Succubus => {}
+            | ModifierKind::Succubus
+            | ModifierKind::Taunted { .. }
+            | ModifierKind::CounterHelix { .. }
+            | ModifierKind::OneManArmy { .. } => {}
         }
     }
 }

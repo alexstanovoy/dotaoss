@@ -1,0 +1,465 @@
+//! Axe's abilities: Berserker's Call, Battle Hunger, Counter Helix, Culling Blade,
+//! and innate One Man Army.
+
+use bota_core::{ModifierKind, Talent, facing_gap, facing_towards, kind_def, rules};
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
+
+use crate::engine::Entity;
+use crate::game::{CooldownAdjust, World};
+
+/// Quarter-turn in brads (`90°` out of `65536 = 360°`).
+const QUARTER_TURN_BRADS: u16 = 16_384;
+
+impl World {
+    /// Casts Berserker's Call: grants Axe bonus armor and taunts nearby enemies.
+    /// With Aghanim's Shard, applies current-level Battle Hunger to affected enemies if learned.
+    pub(crate) fn cast_berserkers_call(&mut self, caster: Entity, level: usize) -> bool {
+        assert!(level < rules::BERSERKERS_CALL_ARMOR.len());
+        if !self.alive(caster) {
+            return false;
+        }
+        let (Some(at), Some(side)) = (self.pos(caster), self.team.get(caster).copied()) else {
+            return false;
+        };
+        let radius = self.widened_of(
+            caster,
+            self.talented(caster, rules::BERSERKERS_CALL_RADIUS_VALUE, level)
+                .int(),
+        );
+        let duration = rules::BERSERKERS_CALL_DURATION_TICKS[level];
+        let armor = self
+            .talented(caster, rules::BERSERKERS_CALL_ARMOR_VALUE, level)
+            .int();
+        self.apply_ability_mod(
+            caster,
+            ModifierKind::BerserkersCallArmor { armor },
+            Some(caster),
+            AbilityId::BERSERKERS_CALL,
+            Some(duration),
+        );
+        let shard = self.has_shard(caster);
+        let bh_level = self.carried_level(caster, AbilityId::BATTLE_HUNGER);
+        for victim in self.area_enemies(at, side, radius, true) {
+            self.apply_taunt(
+                caster,
+                victim,
+                Inflictor::Ability(AbilityId::BERSERKERS_CALL),
+                EffectId::BERSERKERS_CALL,
+                duration,
+            );
+            if shard && bh_level > 0 {
+                self.apply_battle_hunger(caster, victim, usize::from(bh_level - 1));
+            }
+        }
+        self.refresh_stats_of(caster);
+        true
+    }
+
+    /// Casts Battle Hunger on an enemy hero or basic unit.
+    pub(crate) fn cast_battle_hunger(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        target: Target,
+    ) -> bool {
+        assert!(level < rules::BATTLE_HUNGER_DPS.len());
+        let range = rules::BATTLE_HUNGER_RANGE[level];
+        let Some((on, false)) = self.resolve_ability_unit_target(
+            caster,
+            AbilityId::BATTLE_HUNGER,
+            target,
+            Some(range),
+            false,
+        ) else {
+            return false;
+        };
+        self.apply_battle_hunger(caster, on, level);
+        true
+    }
+
+    /// Applies Battle Hunger at 0-based `level` to `victim` (respecting spell immunity).
+    pub(crate) fn apply_battle_hunger(&mut self, caster: Entity, victim: Entity, level: usize) {
+        if self.is_spell_blocked(victim, false) {
+            return;
+        }
+        let dps = self
+            .talented(caster, rules::BATTLE_HUNGER_DPS_VALUE, level)
+            .int();
+        let slow_pct = rules::BATTLE_HUNGER_SLOW_PCT[level] as u8;
+        let damage_amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure);
+        let facing_away = self.is_facing_away(victim, caster);
+        let stacks_independently = self.has_shard(caster);
+        self.apply_ability_mod(
+            victim,
+            ModifierKind::BattleHunger {
+                tick_damage: dps / 2,
+                slow_pct,
+                since: self.tick,
+                damage_amp_bp,
+                facing_away,
+                stacks_independently,
+            },
+            Some(caster),
+            AbilityId::BATTLE_HUNGER,
+            Some(rules::BATTLE_HUNGER_DURATION_TICKS),
+        );
+        self.refresh_stats_of(victim);
+        self.sync_battle_hunger_self_speed(caster);
+    }
+
+    /// Whether `victim` is facing away from `axe` (`angle > 90°`, exact integer brads).
+    pub(crate) fn is_facing_away(&self, victim: Entity, axe: Entity) -> bool {
+        let (Some(vt), Some(at)) = (self.transform.get(victim), self.transform.get(axe)) else {
+            return false;
+        };
+        vt.pos != at.pos
+            && facing_gap(vt.facing, facing_towards(vt.pos, at.pos)) > QUARTER_TURN_BRADS
+    }
+
+    /// Removes all Battle Hunger instances from `killer` when it kills any unit or building.
+    pub(crate) fn clear_battle_hunger_on_kill(&mut self, killer: Entity) {
+        let sources: Vec<Entity> = self
+            .modifiers
+            .get(killer)
+            .into_iter()
+            .flat_map(|on_it| on_it.active())
+            .filter_map(|held| match held.kind {
+                ModifierKind::BattleHunger { .. } => held.source,
+                _ => None,
+            })
+            .collect();
+        let had = self.modifiers.get(killer).is_some_and(|on_it| {
+            on_it
+                .0
+                .iter()
+                .any(|held| matches!(held.kind, ModifierKind::BattleHunger { .. }))
+        });
+        if !had {
+            return;
+        }
+        if let Some(on_it) = self.modifiers.get_mut(killer) {
+            on_it
+                .0
+                .retain(|held| !matches!(held.kind, ModifierKind::BattleHunger { .. }));
+        }
+        self.refresh_stats_of(killer);
+        for src in sources {
+            self.sync_battle_hunger_self_speed(src);
+        }
+    }
+
+    /// Recomputes Axe's L10 Battle Hunger self movement speed buff from active affected units.
+    pub(crate) fn sync_battle_hunger_self_speed(&mut self, axe: Entity) {
+        let has_talent = self.alive(axe) && self.has_talent(axe, Talent::BattleHungerMoveSpeed);
+        let mut affected: u32 = 0;
+        if has_talent {
+            for entity in self.entities.iter() {
+                if self.alive(entity)
+                    && self.modifiers.get(entity).is_some_and(|on_it| {
+                        on_it.active().any(|held| {
+                            held.source == Some(axe)
+                                && matches!(held.kind, ModifierKind::BattleHunger { .. })
+                        })
+                    })
+                {
+                    affected += 1;
+                }
+            }
+        }
+        let per_unit = if has_talent {
+            self.talented(axe, rules::BATTLE_HUNGER_SPEED_BONUS_VALUE, 0)
+                .int()
+                .max(0) as u32
+        } else {
+            0
+        };
+        let total = affected.saturating_mul(per_unit).min(u32::from(u16::MAX)) as u16;
+        if total > 0 {
+            self.apply_ability_mod(
+                axe,
+                ModifierKind::BattleHungerSelfMoveSpeed { pct: total },
+                Some(axe),
+                AbilityId::BATTLE_HUNGER,
+                None,
+            );
+        } else if let Some(on_it) = self.modifiers.get_mut(axe) {
+            on_it.0.retain(|held| {
+                !matches!(held.kind, ModifierKind::BattleHungerSelfMoveSpeed { .. })
+            });
+        }
+        self.refresh_stats_of(axe);
+    }
+
+    /// Hooks into `land_strikes`: increments Counter Helix on landed attacks ON Axe
+    /// (and on Axe's own landed attacks with Aghanim's Scepter, excluding illusions).
+    pub(crate) fn on_attack_landed_counter_helix(&mut self, attacker: Entity, defender: Entity) {
+        let attacker_ignored = self
+            .kind
+            .get(attacker)
+            .is_some_and(|&k| kind_def(k).structure || k == UnitKind::Ward);
+        let defender_ignored = self
+            .kind
+            .get(defender)
+            .is_some_and(|&k| kind_def(k).structure || k == UnitKind::Ward);
+        if !attacker_ignored {
+            self.increment_counter_helix(defender);
+        }
+        if !self.wears_illusion(attacker) && self.has_scepter(attacker) && !defender_ignored {
+            self.increment_counter_helix(attacker);
+        }
+    }
+
+    fn increment_counter_helix(&mut self, axe: Entity) {
+        if !self.alive(axe) || self.broken(axe) {
+            return;
+        }
+        let level = self.carried_level(axe, AbilityId::COUNTER_HELIX);
+        if level == 0 {
+            return;
+        }
+        let idx = usize::from(level - 1).min(rules::COUNTER_HELIX_TRIGGER_ATTACKS.len() - 1);
+        let trigger = rules::COUNTER_HELIX_TRIGGER_ATTACKS[idx];
+        let scepter = self.has_scepter(axe);
+        let (cur_count, ready_tick) = self
+            .modifiers
+            .get(axe)
+            .and_then(|on_it| {
+                on_it.active().find_map(|held| match held.kind {
+                    ModifierKind::CounterHelix { count, ready_tick } => Some((count, ready_tick)),
+                    _ => None,
+                })
+            })
+            .unwrap_or((0, 0));
+        if !scepter && self.tick < ready_tick {
+            return;
+        }
+        let next = cur_count.saturating_add(1);
+        if next < trigger {
+            let kind = ModifierKind::CounterHelix {
+                count: next,
+                ready_tick,
+            };
+            self.apply_ability_mod(axe, kind, Some(axe), AbilityId::COUNTER_HELIX, None);
+            return;
+        }
+        let cd = if scepter {
+            0
+        } else {
+            rules::COUNTER_HELIX_COOLDOWN_TICKS
+        };
+        let reset = ModifierKind::CounterHelix {
+            count: 0,
+            ready_tick: self.tick.saturating_add(cd),
+        };
+        self.apply_ability_mod(axe, reset, Some(axe), AbilityId::COUNTER_HELIX, None);
+        let (Some(at), Some(side)) = (self.pos(axe), self.team.get(axe).copied()) else {
+            return;
+        };
+        let radius = self.widened_of(axe, rules::COUNTER_HELIX_RADIUS);
+        let damage = self
+            .talented(axe, rules::COUNTER_HELIX_DAMAGE_VALUE, idx)
+            .int();
+        let amp = self.outgoing_spell_amp_bp(Some(axe), DamageKind::Pure);
+        for enemy in self.area_enemies(at, side, radius, true) {
+            self.push_spell_hit(
+                Some(axe),
+                AbilityId::COUNTER_HELIX,
+                enemy,
+                damage,
+                DamageKind::Pure,
+                amp,
+            );
+            if scepter {
+                let prev_stacks = self
+                    .modifiers
+                    .get(enemy)
+                    .and_then(|on_it| {
+                        on_it.active().find_map(|held| match held.kind {
+                            ModifierKind::CounterHelixDamageReduction { stacks } => Some(stacks),
+                            _ => None,
+                        })
+                    })
+                    .unwrap_or(0);
+                let stacks = prev_stacks
+                    .saturating_add(1)
+                    .min(rules::COUNTER_HELIX_SCEPTER_MAX_STACKS);
+                self.apply_ability_mod(
+                    enemy,
+                    ModifierKind::CounterHelixDamageReduction { stacks },
+                    Some(axe),
+                    AbilityId::COUNTER_HELIX,
+                    Some(rules::COUNTER_HELIX_SCEPTER_DEBUFF_TICKS),
+                );
+                self.refresh_stats_of(enemy);
+            }
+        }
+    }
+
+    /// Casts Culling Blade: executes target at or below threshold (bypassing death prevention),
+    /// or deals normal Pure damage above threshold. Real enemy hero kills reset CD, boost allies,
+    /// and grant Axe a permanent armor stack.
+    pub(crate) fn cast_culling_blade(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        target: Target,
+    ) -> Option<CooldownAdjust> {
+        assert!(level < rules::CULLING_BLADE_DAMAGE.len());
+        let (on, false) = self.resolve_ability_unit_target(
+            caster,
+            AbilityId::CULLING_BLADE,
+            target,
+            Some(rules::CULLING_BLADE_RANGE),
+            true,
+        )?
+        else {
+            return None;
+        };
+        let threshold = self
+            .talented(caster, rules::CULLING_BLADE_DAMAGE_VALUE, level)
+            .int();
+        let hp = self.health.get(on).map_or(Fixed::ZERO, |h| h.hp);
+        if hp > Fixed::from_int(threshold) {
+            let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure);
+            self.push_spell_hit(
+                Some(caster),
+                AbilityId::CULLING_BLADE,
+                on,
+                threshold,
+                DamageKind::Pure,
+                amp,
+            );
+            return Some(CooldownAdjust::None);
+        }
+        let real_enemy_hero = self.is_real_hero(on);
+        self.kill_by_hp_removal(caster, on);
+        let reincarnating = self
+            .seat_of(on)
+            .is_some_and(|seat| self.seats[seat].reincarnating_at.is_some());
+        if !real_enemy_hero || self.alive(on) || reincarnating {
+            return Some(CooldownAdjust::None);
+        }
+        if let (Some(at), Some(side)) = (self.pos(caster), self.team.get(caster).copied()) {
+            let reach = self.widened_of(caster, rules::CULLING_BLADE_SPEED_AOE);
+            let armor = rules::CULLING_BLADE_ARMOR_BONUS[level];
+            let move_pct = rules::CULLING_BLADE_SPEED_BONUS_PCT as u8;
+            let duration = self
+                .talented(caster, rules::CULLING_BLADE_SPEED_DURATION_VALUE, level)
+                .secs()
+                .ticks();
+            let allies: Vec<Entity> = self
+                .entities
+                .iter()
+                .filter(|&ally| {
+                    self.alive(ally)
+                        && self.team.get(ally) == Some(&side)
+                        && self.kind.get(ally).is_some_and(|&k| {
+                            k == UnitKind::Hero
+                                || (kind_def(k).struck_by_area_spells && k != UnitKind::Courier)
+                        })
+                        && !self.stats.get(ally).is_some_and(|s| s.invulnerable)
+                        && (ally == caster || self.pos(ally).is_some_and(|p| p.within(at, reach)))
+                })
+                .collect();
+            for ally in allies {
+                self.apply_ability_mod(
+                    ally,
+                    ModifierKind::CullingBladeBoost { armor, move_pct },
+                    Some(caster),
+                    AbilityId::CULLING_BLADE,
+                    Some(duration),
+                );
+                self.refresh_stats_of(ally);
+            }
+        }
+        let prev = self
+            .modifiers
+            .get(caster)
+            .map_or(0, |m| m.count_of(ModifierKind::culling_blade_kills));
+        let stack = ModifierKind::CullingBladePermanent {
+            count: prev.saturating_add(1),
+        };
+        self.apply_ability_mod(caster, stack, Some(caster), AbilityId::CULLING_BLADE, None);
+        self.refresh_stats_of(caster);
+        Some(CooldownAdjust::Reduce(u32::MAX))
+    }
+
+    /// Per-tick Axe maintenance: One Man Army solo/linger timer, Battle Hunger facing-away
+    /// slow state, and L10 Battle Hunger self movement speed buff.
+    pub(crate) fn tick_axe(&mut self) {
+        let entities = self.take_entity_snapshot();
+        let radius = rules::units(rules::ONE_MAN_ARMY_RADIUS);
+        let mut bh_speed_axes: Vec<Entity> = Vec::new();
+        for &entity in entities.iter() {
+            if !self.alive(entity) {
+                continue;
+            }
+            if self.modifiers.get(entity).is_some_and(|m| {
+                m.active()
+                    .any(|h| matches!(h.kind, ModifierKind::OneManArmy { .. }))
+            }) {
+                let ally_near = self
+                    .pos(entity)
+                    .zip(self.team.get(entity).copied())
+                    .is_some_and(|(at, side)| {
+                        entities.iter().any(|&other| {
+                            other != entity
+                                && self.alive(other)
+                                && self.team.get(other) == Some(&side)
+                                && self.is_real_hero(other)
+                                && self.pos(other).is_some_and(|p| p.within(at, radius))
+                        })
+                    });
+                if let Some(on_it) = self.modifiers.get_mut(entity) {
+                    for held in on_it.0.iter_mut() {
+                        if let ModifierKind::OneManArmy { linger_ticks } = &mut held.kind {
+                            *linger_ticks = if ally_near {
+                                linger_ticks.saturating_sub(1)
+                            } else {
+                                rules::ONE_MAN_ARMY_LINGER_TICKS
+                            };
+                        }
+                    }
+                }
+            }
+            if self.has_talent(entity, Talent::BattleHungerMoveSpeed)
+                || self.modifiers.get(entity).is_some_and(|m| {
+                    m.active()
+                        .any(|h| matches!(h.kind, ModifierKind::BattleHungerSelfMoveSpeed { .. }))
+                })
+            {
+                bh_speed_axes.push(entity);
+            }
+            let updates: Vec<(usize, bool)> = self
+                .modifiers
+                .get(entity)
+                .into_iter()
+                .flat_map(|m| m.0.iter().enumerate())
+                .filter_map(|(idx, held)| {
+                    let ModifierKind::BattleHunger { facing_away, .. } = held.kind else {
+                        return None;
+                    };
+                    let away = held
+                        .source
+                        .is_some_and(|axe| self.alive(axe) && self.is_facing_away(entity, axe));
+                    (away != facing_away).then_some((idx, away))
+                })
+                .collect();
+            if !updates.is_empty()
+                && let Some(on_it) = self.modifiers.get_mut(entity)
+            {
+                for (idx, away) in updates {
+                    if let Some(ModifierKind::BattleHunger { facing_away, .. }) =
+                        on_it.0.get_mut(idx).map(|h| &mut h.kind)
+                    {
+                        *facing_away = away;
+                    }
+                }
+            }
+        }
+        self.recycle_entity_snapshot(entities);
+        for axe in bh_speed_axes {
+            self.sync_battle_hunger_self_speed(axe);
+        }
+    }
+}

@@ -1027,6 +1027,7 @@ impl World {
     /// protection, auras and Scan.
     fn step_effects(&mut self) {
         self.tick_modifiers();
+        self.tick_axe();
         self.tick_rune_regeneration();
         self.tick_hooks();
         self.tick_requiem_lines();

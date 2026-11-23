@@ -257,6 +257,30 @@ fn modifier_kind_hash_tags_do_not_collide() {
             step_done: 0,
         },
         ModifierKind::Succubus,
+        ModifierKind::Taunted {
+            effect: bota_proto::EffectId::BERSERKERS_CALL,
+        },
+        ModifierKind::BerserkersCallArmor { armor: 12 },
+        ModifierKind::BattleHunger {
+            tick_damage: 6,
+            slow_pct: 16,
+            since: 1,
+            damage_amp_bp: 10_000,
+            facing_away: false,
+            stacks_independently: false,
+        },
+        ModifierKind::BattleHungerSelfMoveSpeed { pct: 8 },
+        ModifierKind::CounterHelix {
+            count: 1,
+            ready_tick: 0,
+        },
+        ModifierKind::CounterHelixDamageReduction { stacks: 1 },
+        ModifierKind::CullingBladeBoost {
+            armor: 10,
+            move_pct: 25,
+        },
+        ModifierKind::CullingBladePermanent { count: 1 },
+        ModifierKind::OneManArmy { linger_ticks: 90 },
     ];
     let mut tags = HashSet::new();
     for kind in &all {
@@ -343,7 +367,16 @@ fn modifier_kind_hash_tags_do_not_collide() {
             | ModifierKind::ShadowStrike { .. }
             | ModifierKind::SonicWaveDamage { .. }
             | ModifierKind::SonicWaveKnockback { .. }
-            | ModifierKind::Succubus => {}
+            | ModifierKind::Succubus
+            | ModifierKind::Taunted { .. }
+            | ModifierKind::BerserkersCallArmor { .. }
+            | ModifierKind::BattleHunger { .. }
+            | ModifierKind::BattleHungerSelfMoveSpeed { .. }
+            | ModifierKind::CounterHelix { .. }
+            | ModifierKind::CounterHelixDamageReduction { .. }
+            | ModifierKind::CullingBladeBoost { .. }
+            | ModifierKind::CullingBladePermanent { .. }
+            | ModifierKind::OneManArmy { .. } => {}
         }
         let tag = crate::game::hash::modifier_hash_tag(kind);
         assert!(

@@ -627,6 +627,7 @@ impl World {
             // a blow of its own, which lifesteal leaves alone.
             self.lifesteal(by, on, blow.stolen);
             self.return_attack(by, on);
+            self.on_attack_landed_counter_helix(by, on);
             if self.wears_fountain_passive(by) {
                 let splash = (rules::FOUNTAIN_SPLASH_RADIUS, rules::FOUNTAIN_SPLASH_PCT);
                 self.splash(by, None, blow, splash);

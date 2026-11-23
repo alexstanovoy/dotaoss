@@ -311,6 +311,9 @@ impl World {
         self.feed_flesh_heaps(entity, credited_hero);
         // Necromastery follows the physical OnDeath attacker; Flesh Heap follows credit.
         self.feed_souls(entity, killer);
+        if let Some(k) = killer {
+            self.clear_battle_hunger_on_kill(k);
+        }
         let kind = self.kind.get(entity).copied();
         let side = self.team.get(entity).copied();
         let denied = killer

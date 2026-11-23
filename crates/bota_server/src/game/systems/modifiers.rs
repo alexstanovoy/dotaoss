@@ -47,11 +47,13 @@ fn shortened_by_resistance(kind: ModifierKind) -> bool {
                 | ModifierKind::Hexed { .. }
                 | ModifierKind::Dismembered { .. }
                 | ModifierKind::Feared
+                | ModifierKind::Taunted { .. }
                 | ModifierKind::Slowed { .. }
                 | ModifierKind::Rotting { .. }
                 | ModifierKind::MagicBroken { .. }
                 | ModifierKind::BloodGrenade { .. }
                 | ModifierKind::ShadowStrike { .. }
+                | ModifierKind::BattleHunger { .. }
                 | ModifierKind::Rooted
                 | ModifierKind::Disarmed
                 | ModifierKind::Broken
@@ -247,6 +249,59 @@ impl World {
     /// Whoever a feared entity runs from, while that one is still known.
     pub fn flees_from(&self, entity: Entity) -> Option<Entity> {
         self.active_modifier(entity, ModifierKind::Feared)?.source
+    }
+
+    /// Whoever is currently taunting `entity`, if that taunter is still alive and targetable.
+    pub fn taunted_by(&self, entity: Entity) -> Option<Entity> {
+        let taunter = self
+            .modifiers
+            .get(entity)?
+            .active()
+            .find_map(|held| match held.kind {
+                ModifierKind::Taunted { .. } => held.source,
+                _ => None,
+            })?;
+        if self.alive(taunter)
+            && !self.stats.get(taunter).is_some_and(|s| s.invulnerable)
+            && !self.is_swallowed(taunter)
+            && !self.is_stormbolt_hidden(taunter)
+        {
+            Some(taunter)
+        } else {
+            None
+        }
+    }
+
+    /// Whether `entity` is currently taunted (forced to attack its taunter, cannot issue manual orders).
+    pub fn taunted(&self, entity: Entity) -> bool {
+        self.taunted_by(entity).is_some()
+    }
+
+    /// Reusable forced-attack taunt: cancels ongoing casts/channels, clears pending casts,
+    /// applies `ModifierKind::Taunted`, and locks attack target onto `taunter`.
+    pub(crate) fn apply_taunt(
+        &mut self,
+        taunter: Entity,
+        victim: Entity,
+        inflictor: Inflictor,
+        effect: bota_proto::EffectId,
+        duration_ticks: u32,
+    ) {
+        if !self.alive(victim) || self.stats.get(victim).is_some_and(|s| s.invulnerable) {
+            return;
+        }
+        self.cancel_action(victim);
+        self.order_cast_off(victim);
+        self.put_modifier(
+            victim,
+            Modifier::new(
+                ModifierKind::Taunted { effect },
+                Some(taunter),
+                Some(inflictor),
+                Some(duration_ticks),
+            ),
+        );
+        self.set_target(victim, taunter);
     }
 
     /// Whether an entity wears an active modifier of exactly this kind.
@@ -643,6 +698,42 @@ impl World {
                             && let Some(caster) = modifier.source
                         {
                             self.emit_scepter_shadow_strike_scream(caster, entity);
+                        }
+                    }
+                    ModifierKind::BattleHunger {
+                        tick_damage,
+                        since,
+                        damage_amp_bp,
+                        ..
+                    } => {
+                        let elapsed = self.tick.saturating_sub(since);
+                        if elapsed > 0
+                            && elapsed.is_multiple_of(rules::BATTLE_HUNGER_INTERVAL_TICKS)
+                            && self.alive(entity)
+                            && tick_damage > 0
+                        {
+                            self.push_spell_hit(
+                                modifier.source,
+                                AbilityId::BATTLE_HUNGER,
+                                entity,
+                                tick_damage,
+                                DamageKind::Pure,
+                                damage_amp_bp,
+                            );
+                        }
+                    }
+                    ModifierKind::Taunted { .. } => {
+                        let valid = modifier.source.is_some_and(|taunter| {
+                            self.alive(taunter)
+                                && !self.stats.get(taunter).is_some_and(|s| s.invulnerable)
+                                && !self.is_swallowed(taunter)
+                                && !self.is_stormbolt_hidden(taunter)
+                        });
+                        if !valid && let Some(on_it) = self.modifiers.get_mut(entity) {
+                            on_it.0.retain(|held| {
+                                !(matches!(held.kind, ModifierKind::Taunted { .. })
+                                    && held.source == modifier.source)
+                            });
                         }
                     }
                     ModifierKind::SonicWaveDamage {

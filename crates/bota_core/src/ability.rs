@@ -4,7 +4,7 @@
 
 use bota_proto::{AbilityId, Aim, UnitKind};
 
-use crate::heroes::{lion, pudge, queen_of_pain, shadow_fiend, sven};
+use crate::heroes::{axe, lion, pudge, queen_of_pain, shadow_fiend, sven};
 use crate::{Aura, NEUTRAL_ABILITIES, UNIT_KINDS, objective, rules};
 
 /// Whether an ability reaches an enemy that is spell immune: its
@@ -361,6 +361,11 @@ const HERO_ABILITIES: &[AbilityDef] = &[
     queen_of_pain::SCREAM_OF_PAIN,
     queen_of_pain::SONIC_WAVE,
     queen_of_pain::SUCCUBUS,
+    axe::BERSERKERS_CALL,
+    axe::BATTLE_HUNGER,
+    axe::COUNTER_HELIX,
+    axe::CULLING_BLADE,
+    axe::ONE_MAN_ARMY,
 ];
 
 const _: () = {

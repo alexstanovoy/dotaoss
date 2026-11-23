@@ -419,6 +419,7 @@ paths = [
     "crates/bota_server/src/game/systems/sven.rs",
     "crates/bota_server/src/game/systems/lion.rs",
     "crates/bota_server/src/game/systems/queen_of_pain.rs",
+    "crates/bota_server/src/game/systems/axe.rs",
     "crates/bota_server/src/game/systems/tracking.rs",
     "crates/bota_server/src/game/systems/ground_wave.rs",
     "crates/bota_server/src/game/components/feast.rs",
@@ -435,6 +436,7 @@ paths = [
     "crates/bota_server/src/game/tests/sven.rs",
     "crates/bota_server/src/game/tests/lion.rs",
     "crates/bota_server/src/game/tests/queen_of_pain.rs",
+    "crates/bota_server/src/game/tests/axe.rs",
     "crates/bota_server/src/game/systems/tests/raze/**",
 ]
 tests = [{ crate = "bota_server", target = "lib", filters = [
@@ -445,6 +447,7 @@ tests = [{ crate = "bota_server", target = "lib", filters = [
     "game::tests::sven::",
     "game::tests::lion::",
     "game::tests::queen_of_pain::",
+    "game::tests::axe::",
     "game::systems::tests::raze::",
 ] }]
 

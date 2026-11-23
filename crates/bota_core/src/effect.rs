@@ -363,6 +363,21 @@ const EFFECT_ROWS: &[EffectDef] = &[
         kept_through_death: true,
         ..hidden(156, "modifier_queenofpain_succubus")
     },
+    debuff(157, "modifier_axe_berserkers_call"),
+    buff(158, "modifier_axe_berserkers_call_armor"),
+    dispellable_debuff(159, "modifier_axe_battle_hunger"),
+    buff(160, "modifier_axe_battle_hunger_self_movespeed"),
+    EffectDef {
+        kept_through_death: true,
+        ..buff(161, "modifier_axe_counter_helix")
+    },
+    dispellable_debuff(162, "modifier_axe_counter_helix_damage_reduction"),
+    fleeting(163, "modifier_axe_culling_blade_boost"),
+    gathered(164, "modifier_axe_culling_blade_permanent"),
+    EffectDef {
+        kept_through_death: true,
+        ..buff(165, "modifier_axe_one_man_army")
+    },
 ];
 
 /// How many effect ids the protocol has ever handed out, retired ones

@@ -125,6 +125,8 @@ impl Behavior {
     pub const ALT_CASTABLE: Behavior = Behavior(1 << 26);
     /// Shown in the hero's innate UI slot (`DOTA_ABILITY_BEHAVIOR_INNATE_UI`).
     pub const INNATE_UI: Behavior = Behavior(1 << 27);
+    /// Does not resume previous movement after cast (`DOTA_ABILITY_BEHAVIOR_DONT_RESUME_MOVEMENT`).
+    pub const DONT_RESUME_MOVEMENT: Behavior = Behavior(1 << 28);
 
     /// Both sets of flags.
     pub const fn and(self, other: Behavior) -> Behavior {

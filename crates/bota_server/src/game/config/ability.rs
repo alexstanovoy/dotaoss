@@ -366,6 +366,44 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     ),
     // Innate.
     (AbilityId::SUCCUBUS, INERT),
+    (
+        AbilityId::BERSERKERS_CALL,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                plain(world.cast_berserkers_call(
+                    caster,
+                    level_of(world, caster, AbilityId::BERSERKERS_CALL),
+                ))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::BATTLE_HUNGER,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_battle_hunger(
+                    caster,
+                    level_of(world, caster, AbilityId::BATTLE_HUNGER),
+                    target,
+                ))
+            },
+            ..INERT
+        },
+    ),
+    (AbilityId::COUNTER_HELIX, INERT),
+    (
+        AbilityId::CULLING_BLADE,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                let level = level_of(world, caster, AbilityId::CULLING_BLADE).min(2);
+                world.cast_culling_blade(caster, level, target)
+            },
+            ..INERT
+        },
+    ),
+    // Innate.
+    (AbilityId::ONE_MAN_ARMY, INERT),
 ];
 
 /// Every ability's hooks, indexed by [`AbilityId`] like

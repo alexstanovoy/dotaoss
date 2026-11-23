@@ -2,6 +2,7 @@ mod actions;
 mod applied;
 mod area_wave;
 mod aura;
+mod axe;
 mod backdoor;
 mod bubble;
 mod buyback;

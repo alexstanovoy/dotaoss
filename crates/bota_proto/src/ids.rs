@@ -60,6 +60,8 @@ impl HeroId {
     pub const LION: HeroId = HeroId(3);
     /// Queen of Pain, Akasha.
     pub const QUEEN_OF_PAIN: HeroId = HeroId(4);
+    /// Axe, Mogul Khan.
+    pub const AXE: HeroId = HeroId(5);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -167,6 +169,20 @@ impl AbilityId {
     /// Queen of Pain's Succubus (`queenofpain_succubus`): innate proximity-scaled
     /// spell lifesteal that also applies to Pure damage.
     pub const SUCCUBUS: AbilityId = AbilityId(114);
+    /// Axe's Berserker's Call (`axe_berserkers_call`): AoE taunt piercing debuff
+    /// immunity and granting bonus armor.
+    pub const BERSERKERS_CALL: AbilityId = AbilityId(115);
+    /// Axe's Battle Hunger (`axe_battle_hunger`): Pure DoT with facing-away slow,
+    /// removed on unit or building kill.
+    pub const BATTLE_HUNGER: AbilityId = AbilityId(116);
+    /// Axe's Counter Helix (`axe_counter_helix`): deterministic attack-counter
+    /// Pure AoE spin.
+    pub const COUNTER_HELIX: AbilityId = AbilityId(117);
+    /// Axe's Culling Blade (`axe_culling_blade`): Pure execution threshold with
+    /// hero-kill cooldown reset, allied boost, and permanent armor stacks.
+    pub const CULLING_BLADE: AbilityId = AbilityId(118);
+    /// Axe's One Man Army (`axe_one_man_army`): innate solo bonus Strength from armor.
+    pub const ONE_MAN_ARMY: AbilityId = AbilityId(119);
 }
 
 /// Selects one purchasable item.
@@ -596,6 +612,27 @@ impl EffectId {
     pub const QOP_SONIC_WAVE_KNOCKBACK: EffectId = EffectId(155);
     /// Queen of Pain's Succubus innate (`modifier_queenofpain_succubus`).
     pub const QOP_SUCCUBUS: EffectId = EffectId(156);
+    /// Axe's Berserker's Call taunt (`modifier_axe_berserkers_call`).
+    pub const BERSERKERS_CALL: EffectId = EffectId(157);
+    /// Axe's Berserker's Call bonus armor (`modifier_axe_berserkers_call_armor`).
+    pub const BERSERKERS_CALL_ARMOR: EffectId = EffectId(158);
+    /// Axe's Battle Hunger debuff (`modifier_axe_battle_hunger`).
+    pub const BATTLE_HUNGER: EffectId = EffectId(159);
+    /// Axe's Battle Hunger L10 self movement speed (`modifier_axe_battle_hunger_self_movespeed`).
+    pub const BATTLE_HUNGER_SELF_MOVESPEED: EffectId = EffectId(160);
+    /// Axe's Counter Helix passive attack counter (`modifier_axe_counter_helix`).
+    pub const COUNTER_HELIX: EffectId = EffectId(161);
+    /// Axe's Counter Helix Scepter outgoing attack damage reduction
+    /// (`modifier_axe_counter_helix_damage_reduction`).
+    pub const COUNTER_HELIX_DAMAGE_REDUCTION: EffectId = EffectId(162);
+    /// Axe's Culling Blade allied movement speed and armor boost
+    /// (`modifier_axe_culling_blade_boost`).
+    pub const CULLING_BLADE_BOOST: EffectId = EffectId(163);
+    /// Axe's Culling Blade permanent armor kill stacks
+    /// (`modifier_axe_culling_blade_permanent`).
+    pub const CULLING_BLADE_PERMANENT: EffectId = EffectId(164);
+    /// Axe's One Man Army innate solo Strength buff (`modifier_axe_one_man_army`).
+    pub const ONE_MAN_ARMY: EffectId = EffectId(165);
 }
 
 /// An index into a unit's ability slots, as listed in

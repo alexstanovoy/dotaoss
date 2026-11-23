@@ -506,6 +506,51 @@ pub enum ModifierKind {
     },
     /// Queen of Pain's Succubus innate (`modifier_queenofpain_succubus`): breakable.
     Succubus,
+    /// Reusable forced-attack taunt (e.g. Axe's Berserker's Call, Legion Commander's Duel):
+    /// blocks manual orders/casts/items and forces the victim to attack `Modifier.source`.
+    Taunted {
+        effect: EffectId,
+    },
+    /// Axe's Berserker's Call bonus armor buff (`modifier_axe_berserkers_call_armor`).
+    BerserkersCallArmor {
+        armor: i32,
+    },
+    /// Axe's Battle Hunger Pure DoT and conditional facing-away slow (`modifier_axe_battle_hunger`).
+    BattleHunger {
+        tick_damage: i32,
+        slow_pct: u8,
+        since: u32,
+        damage_amp_bp: i32,
+        facing_away: bool,
+        stacks_independently: bool,
+    },
+    /// Axe's Battle Hunger L10 self movement speed buff (`modifier_axe_battle_hunger_self_movespeed`).
+    BattleHungerSelfMoveSpeed {
+        pct: u16,
+    },
+    /// Axe's Counter Helix deterministic attack counter (`modifier_axe_counter_helix`).
+    CounterHelix {
+        count: u8,
+        ready_tick: u32,
+    },
+    /// Axe's Counter Helix Scepter outgoing attack damage reduction
+    /// (`modifier_axe_counter_helix_damage_reduction`), up to 5 stacks (`-12%` each).
+    CounterHelixDamageReduction {
+        stacks: u8,
+    },
+    /// Axe's Culling Blade allied movement speed and armor boost (`modifier_axe_culling_blade_boost`).
+    CullingBladeBoost {
+        armor: i32,
+        move_pct: u8,
+    },
+    /// Axe's permanent Culling Blade hero-kill armor stacks (`modifier_axe_culling_blade_permanent`).
+    CullingBladePermanent {
+        count: u32,
+    },
+    /// Axe's One Man Army innate (`modifier_axe_one_man_army`): solo bonus STR = 50% total armor.
+    OneManArmy {
+        linger_ticks: u16,
+    },
 }
 
 impl ModifierKind {
@@ -619,6 +664,19 @@ impl ModifierKind {
             ModifierKind::SonicWaveDamage { .. } => EffectId::QOP_SONIC_WAVE_DAMAGE,
             ModifierKind::SonicWaveKnockback { .. } => EffectId::QOP_SONIC_WAVE_KNOCKBACK,
             ModifierKind::Succubus => EffectId::QOP_SUCCUBUS,
+            ModifierKind::Taunted { effect } => effect,
+            ModifierKind::BerserkersCallArmor { .. } => EffectId::BERSERKERS_CALL_ARMOR,
+            ModifierKind::BattleHunger { .. } => EffectId::BATTLE_HUNGER,
+            ModifierKind::BattleHungerSelfMoveSpeed { .. } => {
+                EffectId::BATTLE_HUNGER_SELF_MOVESPEED
+            }
+            ModifierKind::CounterHelix { .. } => EffectId::COUNTER_HELIX,
+            ModifierKind::CounterHelixDamageReduction { .. } => {
+                EffectId::COUNTER_HELIX_DAMAGE_REDUCTION
+            }
+            ModifierKind::CullingBladeBoost { .. } => EffectId::CULLING_BLADE_BOOST,
+            ModifierKind::CullingBladePermanent { .. } => EffectId::CULLING_BLADE_PERMANENT,
+            ModifierKind::OneManArmy { .. } => EffectId::ONE_MAN_ARMY,
         }
     }
 
@@ -663,6 +721,11 @@ impl ModifierKind {
     /// The permanent Finger of Death kill stacks, `count` of them.
     pub const fn finger_kills(count: u32) -> ModifierKind {
         ModifierKind::FingerOfDeathKillCounter { count }
+    }
+
+    /// The permanent Culling Blade hero-kill stacks, `count` of them.
+    pub const fn culling_blade_kills(count: u32) -> ModifierKind {
+        ModifierKind::CullingBladePermanent { count }
     }
 
     /// The souls the necromastery holds, `count` of them.
@@ -736,6 +799,9 @@ impl ModifierKind {
                 StatusFlags::SLOWED | StatusFlags::DOT
             }
             ModifierKind::SonicWaveDamage { .. } => StatusFlags::DOT,
+            ModifierKind::BattleHunger { facing_away, .. } => {
+                StatusFlags::DOT | if facing_away { StatusFlags::SLOWED } else { 0 }
+            }
             ModifierKind::Feared => StatusFlags::FEARED,
             ModifierKind::BloodGrenade { .. } => StatusFlags::SLOWED | StatusFlags::DOT,
             ModifierKind::Laid { item, .. } => match crate::ITEMS[item.0 as usize].on_attack {
@@ -786,7 +852,10 @@ impl ModifierKind {
             | ModifierKind::FountainDamage { stacks: count }
             | ModifierKind::Souls { count }
             | ModifierKind::FingerOfDeathKillCounter { count }
+            | ModifierKind::CullingBladePermanent { count }
             | ModifierKind::NeutralUpgrade { count } => Some(count),
+            ModifierKind::CounterHelix { count, .. } => Some(count as u32),
+            ModifierKind::CounterHelixDamageReduction { stacks } => Some(stacks as u32),
             ModifierKind::Feasting { souls, .. } | ModifierKind::FeastLinger { souls } => {
                 Some(souls as u32)
             }

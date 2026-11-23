@@ -201,6 +201,30 @@ fn every_modifier() -> Vec<ModifierKind> {
             step_done: 0,
         },
         ModifierKind::Succubus,
+        ModifierKind::Taunted {
+            effect: bota_proto::EffectId::BERSERKERS_CALL,
+        },
+        ModifierKind::BerserkersCallArmor { armor: 12 },
+        ModifierKind::BattleHunger {
+            tick_damage: 6,
+            slow_pct: 16,
+            since: 1,
+            damage_amp_bp: 10_000,
+            facing_away: false,
+            stacks_independently: false,
+        },
+        ModifierKind::BattleHungerSelfMoveSpeed { pct: 8 },
+        ModifierKind::CounterHelix {
+            count: 1,
+            ready_tick: 0,
+        },
+        ModifierKind::CounterHelixDamageReduction { stacks: 1 },
+        ModifierKind::CullingBladeBoost {
+            armor: 10,
+            move_pct: 25,
+        },
+        ModifierKind::CullingBladePermanent { count: 1 },
+        ModifierKind::OneManArmy { linger_ticks: 90 },
     ];
     // What every item that lays something lays.
     every.extend(
@@ -304,7 +328,16 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::ShadowStrike { .. }
             | ModifierKind::SonicWaveDamage { .. }
             | ModifierKind::SonicWaveKnockback { .. }
-            | ModifierKind::Succubus => {}
+            | ModifierKind::Succubus
+            | ModifierKind::Taunted { .. }
+            | ModifierKind::BerserkersCallArmor { .. }
+            | ModifierKind::BattleHunger { .. }
+            | ModifierKind::BattleHungerSelfMoveSpeed { .. }
+            | ModifierKind::CounterHelix { .. }
+            | ModifierKind::CounterHelixDamageReduction { .. }
+            | ModifierKind::CullingBladeBoost { .. }
+            | ModifierKind::CullingBladePermanent { .. }
+            | ModifierKind::OneManArmy { .. } => {}
         }
     }
     every
@@ -476,6 +509,24 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
         "modifier_queenofpain_sonic_wave_knockback",
     ),
     ("Succubus", "modifier_queenofpain_succubus"),
+    ("Taunted", "modifier_axe_berserkers_call"),
+    ("BerserkersCallArmor", "modifier_axe_berserkers_call_armor"),
+    ("BattleHunger", "modifier_axe_battle_hunger"),
+    (
+        "BattleHungerSelfMoveSpeed",
+        "modifier_axe_battle_hunger_self_movespeed",
+    ),
+    ("CounterHelix", "modifier_axe_counter_helix"),
+    (
+        "CounterHelixDamageReduction",
+        "modifier_axe_counter_helix_damage_reduction",
+    ),
+    ("CullingBladeBoost", "modifier_axe_culling_blade_boost"),
+    (
+        "CullingBladePermanent",
+        "modifier_axe_culling_blade_permanent",
+    ),
+    ("OneManArmy", "modifier_axe_one_man_army"),
 ];
 
 /// A value's variant name, as its `Debug` spells it.

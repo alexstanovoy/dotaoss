@@ -6,6 +6,7 @@ mod attack_launched;
 mod attack_procs;
 mod attacks;
 mod auras;
+mod axe;
 mod backdoor;
 mod backpack_grace;
 mod base_blockers;

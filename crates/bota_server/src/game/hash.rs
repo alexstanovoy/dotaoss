@@ -229,6 +229,15 @@ pub(super) const fn modifier_hash_tag(kind: &ModifierKind) -> u8 {
         ModifierKind::SonicWaveDamage { .. } => 85,
         ModifierKind::SonicWaveKnockback { .. } => 86,
         ModifierKind::Succubus => 87,
+        ModifierKind::Taunted { .. } => 88,
+        ModifierKind::BerserkersCallArmor { .. } => 89,
+        ModifierKind::BattleHunger { .. } => 90,
+        ModifierKind::BattleHungerSelfMoveSpeed { .. } => 91,
+        ModifierKind::CounterHelix { .. } => 92,
+        ModifierKind::CounterHelixDamageReduction { .. } => 93,
+        ModifierKind::CullingBladeBoost { .. } => 94,
+        ModifierKind::CullingBladePermanent { .. } => 95,
+        ModifierKind::OneManArmy { .. } => 96,
     }
 }
 
@@ -278,7 +287,8 @@ impl StateHash for ModifierKind {
             | ModifierKind::NeutralUpgrade { count: stacks }
             | ModifierKind::FleshHeap { count: stacks }
             | ModifierKind::Souls { count: stacks }
-            | ModifierKind::FingerOfDeathKillCounter { count: stacks } => fnv.u32(stacks),
+            | ModifierKind::FingerOfDeathKillCounter { count: stacks }
+            | ModifierKind::CullingBladePermanent { count: stacks } => fnv.u32(stacks),
             ModifierKind::Mending { per_tick, breaks }
             | ModifierKind::Clarity { per_tick, breaks } => {
                 fnv.i32(per_tick.raw);
@@ -302,7 +312,35 @@ impl StateHash for ModifierKind {
             | ModifierKind::ToHellAndBackBuff {
                 debuff_amp_pct: pct,
             }
-            | ModifierKind::ToHellAndBackRespawnBuff { spell_amp_pct: pct } => fnv.i32(pct),
+            | ModifierKind::ToHellAndBackRespawnBuff { spell_amp_pct: pct }
+            | ModifierKind::BerserkersCallArmor { armor: pct } => fnv.i32(pct),
+            ModifierKind::Taunted { effect } => effect.state_hash(fnv),
+            ModifierKind::BattleHunger {
+                tick_damage,
+                slow_pct,
+                since,
+                damage_amp_bp,
+                facing_away,
+                stacks_independently,
+            } => {
+                fnv.i32(tick_damage);
+                fnv.u8(slow_pct);
+                fnv.u32(since);
+                fnv.i32(damage_amp_bp);
+                fnv.some(facing_away);
+                fnv.some(stacks_independently);
+            }
+            ModifierKind::BattleHungerSelfMoveSpeed { pct }
+            | ModifierKind::OneManArmy { linger_ticks: pct } => fnv.u32(u32::from(pct)),
+            ModifierKind::CounterHelix { count, ready_tick } => {
+                fnv.u8(count);
+                fnv.u32(ready_tick);
+            }
+            ModifierKind::CounterHelixDamageReduction { stacks } => fnv.u8(stacks),
+            ModifierKind::CullingBladeBoost { armor, move_pct } => {
+                fnv.i32(armor);
+                fnv.u8(move_pct);
+            }
             ModifierKind::Hexed { movespeed, effect } => {
                 fnv.i32(movespeed);
                 effect.state_hash(fnv);
