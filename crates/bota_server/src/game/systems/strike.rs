@@ -685,6 +685,8 @@ impl World {
             if self.team.get(by) != self.team.get(on) {
                 self.on_attack_landed_viper(by, on, blow.effect);
             }
+            let force_behind = self.wears(by, ModifierKind::TricksOfTheTradePhase);
+            self.apply_backstab_hit(by, on, force_behind);
             if !self.foes(by, on) {
                 continue;
             }

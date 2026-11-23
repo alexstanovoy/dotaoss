@@ -262,6 +262,7 @@ fn write_ability(out: &mut String, ability: &Ability) -> Result<(), String> {
     let team = ability.target_team.map(|t| match t {
         "ENEMY" => "TargetTeam::Enemy".to_owned(),
         "FRIENDLY" => "TargetTeam::Friendly".to_owned(),
+        "CUSTOM" => "TargetTeam::Custom".to_owned(),
         _ => "TargetTeam::Both".to_owned(),
     });
     let _ = writeln!(

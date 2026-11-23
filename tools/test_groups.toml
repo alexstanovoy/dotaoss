@@ -427,6 +427,7 @@ paths = [
     "crates/bota_server/src/game/systems/tidehunter.rs",
     "crates/bota_server/src/game/systems/viper.rs",
     "crates/bota_server/src/game/systems/death_prophet.rs",
+    "crates/bota_server/src/game/systems/riki.rs",
     "crates/bota_server/src/game/systems/tracking.rs",
     "crates/bota_server/src/game/systems/ground_wave.rs",
     "crates/bota_server/src/game/components/feast.rs",
@@ -441,6 +442,7 @@ paths = [
     "crates/bota_server/src/game/components/tidehunter.rs",
     "crates/bota_server/src/game/components/viper.rs",
     "crates/bota_server/src/game/components/death_prophet.rs",
+    "crates/bota_server/src/game/components/riki.rs",
     "crates/bota_server/src/game/tests/hero_harness.rs",
     "crates/bota_server/src/game/tests/fiend.rs",
     "crates/bota_server/src/game/tests/feast.rs",
@@ -457,6 +459,7 @@ paths = [
     "crates/bota_server/src/game/tests/tidehunter.rs",
     "crates/bota_server/src/game/tests/viper.rs",
     "crates/bota_server/src/game/tests/death_prophet.rs",
+    "crates/bota_server/src/game/tests/riki.rs",
     "crates/bota_server/src/game/systems/tests/raze/**",
 ]
 tests = [{ crate = "bota_server", target = "lib", filters = [
@@ -475,6 +478,7 @@ tests = [{ crate = "bota_server", target = "lib", filters = [
     "game::tests::tidehunter::",
     "game::tests::viper::",
     "game::tests::death_prophet::",
+    "game::tests::riki::",
     "game::systems::tests::raze::",
 ] }]
 

@@ -81,6 +81,8 @@ pub struct Stats {
     /// Chance an attack at it misses: every source of it stacked as Dota
     /// stacks evasion.
     pub evasion: Odds,
+    /// Chance its own attacks miss (e.g. Riki's Smoke Screen).
+    pub blind: Odds,
     /// Percent of the physical damage its attacks deal healed back off a
     /// hero, and [`rules::LIFESTEAL_CREEP_PCT`] of it off anything else:
     /// every lifesteal, an item's or an ability's.

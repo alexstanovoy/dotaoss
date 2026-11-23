@@ -314,9 +314,14 @@ impl World {
     /// whatever the body is doing: Dota's `DOTA_ABILITY_BEHAVIOR_IMMEDIATE`.
     fn immediate_cast(&self, unit: Entity, order: Order) -> Option<PendingCast> {
         match order {
-            Order::Cast { slot, target } => bota_core::ability_def(self.ability_in(unit, slot))
-                .filter(|def| def.immediate)
-                .map(|_| PendingCast::Ability { slot, target }),
+            Order::Cast { slot, target } => {
+                let id = self.ability_in(unit, slot);
+                let during_tricks = id == bota_proto::AbilityId::SMOKE_SCREEN
+                    && self.wears(unit, bota_core::ModifierKind::TricksOfTheTradePhase);
+                bota_core::ability_def(id)
+                    .filter(|def| def.immediate || during_tricks)
+                    .map(|_| PendingCast::Ability { slot, target })
+            }
             Order::Use { slot, target } => self
                 .item_def_in(unit, usize::from(slot.0))
                 .filter(|def| def.immediate)
@@ -347,8 +352,12 @@ impl World {
     /// channel be: Dota's `DOTA_ABILITY_BEHAVIOR_IGNORE_CHANNEL`.
     fn ignores_channel(&self, unit: Entity, order: &Order) -> bool {
         match *order {
-            Order::Cast { slot, .. } => bota_core::ability_def(self.ability_in(unit, slot))
-                .is_some_and(|def| def.ignores_channel),
+            Order::Cast { slot, .. } => {
+                let id = self.ability_in(unit, slot);
+                bota_core::ability_def(id).is_some_and(|def| def.ignores_channel)
+                    || (id == bota_proto::AbilityId::SMOKE_SCREEN
+                        && self.wears(unit, bota_core::ModifierKind::TricksOfTheTradePhase))
+            }
             Order::Use { slot, .. } => self
                 .item_def_in(unit, usize::from(slot.0))
                 .is_some_and(|def| def.ignores_channel),
@@ -891,7 +900,14 @@ impl World {
         let scepter_gush_point = ability.id == bota_proto::AbilityId::GUSH
             && self.has_scepter(unit)
             && matches!(target, Target::Pos(_));
-        if !scepter_totem && !scepter_gush_point && !bota_core::ability_aimed_right(def, target) {
+        let tricks_ally_cast = ability.id == bota_proto::AbilityId::TRICKS_OF_THE_TRADE
+            && self.has_scepter(unit)
+            && matches!(target, Target::Unit(_));
+        if !scepter_totem
+            && !scepter_gush_point
+            && !tricks_ally_cast
+            && !bota_core::ability_aimed_right(def, target)
+        {
             return Err(RejectReason::WrongTargetKind);
         }
         if let Target::Unit(target) = target {
@@ -903,10 +919,29 @@ impl World {
                 };
             }
             let mark = self.seen_by(seat, *target)?;
-            if ability.id == bota_proto::AbilityId::MANA_DRAIN && mark == unit {
+            if (ability.id == bota_proto::AbilityId::MANA_DRAIN
+                || ability.id == bota_proto::AbilityId::BLINK_STRIKE
+                || tricks_ally_cast)
+                && mark == unit
+            {
                 return Err(RejectReason::WrongTargetKind);
             }
-            if !self.can_swallow_ally(unit, ability.id, mark) {
+            if mark != unit
+                && self.team.get(mark) == Some(&seat.team)
+                && self.blocks_ally_targeting(mark)
+            {
+                return Err(RejectReason::WrongTargetKind);
+            }
+            if tricks_ally_cast {
+                let is_ally = self.team.get(mark) == Some(&seat.team);
+                let ok_kind = self
+                    .kind
+                    .get(mark)
+                    .is_some_and(|&k| def.targets.takes(k, true));
+                if !is_ally || !ok_kind {
+                    return Err(RejectReason::WrongTargetKind);
+                }
+            } else if !self.can_swallow_ally(unit, ability.id, mark) {
                 if def.at_an_enemy && !self.hostile(unit, mark) {
                     return Err(RejectReason::WrongTargetKind);
                 }
@@ -1104,7 +1139,13 @@ impl World {
             return Err(RejectReason::WrongTargetKind);
         }
         if let Target::Unit(target) = target {
-            self.seen_by(seat, *target)?;
+            let mark = self.seen_by(seat, *target)?;
+            if mark != unit
+                && self.team.get(mark) == Some(&seat.team)
+                && self.blocks_ally_targeting(mark)
+            {
+                return Err(RejectReason::WrongTargetKind);
+            }
         }
         if !gives && self.short_of_mana_for(unit, stack.id) {
             return Err(RejectReason::NotEnoughMana);

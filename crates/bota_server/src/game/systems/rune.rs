@@ -704,6 +704,7 @@ impl World {
     pub(crate) fn reveal_from_attack(&mut self, unit: Entity) {
         self.reveal(unit);
         self.end_disguise(unit);
+        self.break_cloak_and_dagger(unit);
     }
 
     /// An executed ability or item removes the rune's invisibility.

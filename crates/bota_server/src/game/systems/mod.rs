@@ -52,6 +52,7 @@ mod queue;
 mod regen;
 mod reincarnation;
 pub(super) mod restoration;
+mod riki;
 mod rouse;
 mod rune;
 mod scan;

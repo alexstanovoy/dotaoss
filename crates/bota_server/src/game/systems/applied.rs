@@ -105,6 +105,9 @@ impl World {
     /// Ticks a cast of an ability runs on once its cast point is over, its
     /// channel: what the entity's talents make of an imported ability's.
     pub fn ability_duration(&self, entity: Entity, id: AbilityId, level: u8) -> u32 {
+        if id == AbilityId::TRICKS_OF_THE_TRADE {
+            return self.tricks_duration_ticks(entity);
+        }
         if let Some(value) = imported(id, "AbilityChannelTime") {
             let at = usize::from(level.max(1) - 1);
             return self.talented(entity, value, at).secs().ticks();

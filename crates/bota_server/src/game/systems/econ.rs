@@ -153,6 +153,9 @@ impl World {
         let killer_seat =
             fallen_seat.and_then(|_| reward_source.and_then(|entity| self.seat_of(entity)));
         self.grant_xp_around(at, earners, bounty.xp, killer_seat, events);
+        if let Some(fallen_seat) = fallen_seat {
+            self.award_cloak_and_dagger_xp(fallen_seat, earners, killer_seat, events);
+        }
         (paid, awards)
     }
 

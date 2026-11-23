@@ -791,6 +791,26 @@ macro_rules! with_modifier_kinds {
             Exorcism {
                 unslowable: bool,
             },
+            151 =>
+            /// Riki's Smoke Screen silence, blind, and Shard armor/targeting block debuff.
+            SmokeScreen {
+                miss_pct: u8,
+                armor_reduction: u8,
+                block_targeting: bool,
+            },
+            152 =>
+            /// Riki phased out and invulnerable during Tricks of the Trade.
+            TricksOfTheTradePhase,
+            153 =>
+            /// Riki's Cloak and Dagger permanent invisibility and L10 movement speed bonus.
+            CloakAndDagger {
+                faded: bool,
+                fade_left: u16,
+                bonus_ms_pct: u8,
+            },
+            154 =>
+            /// Riki's innate Backstab marker.
+            RikiInnateBackstab,
         }
     };
 }
@@ -1016,6 +1036,10 @@ impl ModifierKind {
             ModifierKind::Witchcraft => EffectId::WITCHCRAFT,
             ModifierKind::SpiritSiphon { .. } => EffectId::SPIRIT_SIPHON_SLOW,
             ModifierKind::Exorcism { .. } => EffectId::EXORCISM,
+            ModifierKind::SmokeScreen { .. } => EffectId::RIKI_SMOKE_SCREEN,
+            ModifierKind::TricksOfTheTradePhase => EffectId::RIKI_TRICKS_OF_THE_TRADE_PHASE,
+            ModifierKind::CloakAndDagger { .. } => EffectId::RIKI_BACKSTAB,
+            ModifierKind::RikiInnateBackstab => EffectId::RIKI_INNATE_BACKSTAB,
         }
     }
 
@@ -1152,6 +1176,7 @@ impl ModifierKind {
                 }
             }
             ModifierKind::Hexed { .. } => matches!(kind, Control::Silence | Control::Disarm),
+            ModifierKind::SmokeScreen { .. } => kind == Control::Silence,
             ModifierKind::Swallowed { lock_ticks } => lock_ticks > 0 && kind == Control::Stun,
             ModifierKind::Rooted => kind == Control::Root,
             ModifierKind::Disarmed => kind == Control::Disarm,

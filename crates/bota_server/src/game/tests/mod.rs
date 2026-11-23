@@ -75,6 +75,7 @@ mod pudge_talents;
 mod purchase_rules;
 mod queen_of_pain;
 mod queue;
+mod riki;
 mod runes;
 mod scan;
 mod shared_cooldown;

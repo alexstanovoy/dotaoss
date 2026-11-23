@@ -893,11 +893,34 @@ fn add_modifiers<'a>(
             ModifierKind::Swallowed { .. }
             | ModifierKind::StormboltHide
             | ModifierKind::VoodooSwitcheroo
-            | ModifierKind::DeathSeekerHide => {
+            | ModifierKind::DeathSeekerHide
+            | ModifierKind::TricksOfTheTradePhase => {
                 now.invulnerable = true;
                 now.hides = true;
                 now.true_sight_immune = true;
                 now.phased = true;
+            }
+            ModifierKind::SmokeScreen {
+                miss_pct,
+                armor_reduction,
+                ..
+            } => {
+                now.blind = now.blind.or(Odds::percent(miss_pct));
+                if armor_reduction > 0 {
+                    now.armor -= Fixed::from_int(i32::from(armor_reduction));
+                }
+            }
+            ModifierKind::CloakAndDagger {
+                faded,
+                bonus_ms_pct,
+                ..
+            } => {
+                if faded && !wearer.broken {
+                    now.hides = true;
+                    if bonus_ms_pct > 0 {
+                        sums.pace.change(i32::from(bonus_ms_pct));
+                    }
+                }
             }
             ModifierKind::StatBuff { buff, .. } => {
                 add_buff(now, sums, &buff, 1, wearer);
@@ -1389,7 +1412,8 @@ fn add_modifiers<'a>(
             | ModifierKind::HeartstopperAura { .. }
             | ModifierKind::ReapersScythe { .. }
             | ModifierKind::SadistStack { .. }
-            | ModifierKind::Exorcism { .. } => {}
+            | ModifierKind::Exorcism { .. }
+            | ModifierKind::RikiInnateBackstab => {}
         }
     }
 }
@@ -1635,6 +1659,7 @@ fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
         cooldown_rate_bp: rules::NOMINAL_BP,
         mana_cost_rate_bp: rules::NOMINAL_BP,
         evasion: Odds::NEVER,
+        blind: Odds::NEVER,
         lifesteal_pct: 0,
         attack_heal: 0,
         roll_count: 1,

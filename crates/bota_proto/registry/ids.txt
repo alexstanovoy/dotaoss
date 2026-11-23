@@ -893,3 +893,15 @@ effect 268 live modifier_death_prophet_spirit_siphon
 effect 269 live modifier_death_prophet_spirit_siphon_slow
 effect 270 live modifier_death_prophet_exorcism
 effect 271 live modifier_death_prophet_witchcraft
+hero 13 live npc_dota_hero_riki
+ability 160 live riki_smoke_screen
+ability 161 live riki_blink_strike
+ability 162 live riki_tricks_of_the_trade
+ability 163 live riki_innate_backstab
+ability 164 live riki_backstab
+effect 272 live modifier_riki_smoke_screen
+effect 273 live modifier_riki_blinkstrike_slow
+effect 274 live modifier_riki_tricks_of_the_trade_phase
+effect 275 live modifier_riki_tricks_of_the_trade_ally
+effect 276 live modifier_riki_backstab
+effect 277 live modifier_riki_innate_backstab

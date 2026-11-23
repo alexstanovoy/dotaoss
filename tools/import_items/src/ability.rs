@@ -118,9 +118,17 @@ const DAMAGE_TYPES: [&str; 3] = ["MAGICAL", "PHYSICAL", "PURE"];
 /// The `SpellDispellableType`s.
 const DISPELS: [&str; 3] = ["NO", "YES", "YES_STRONG"];
 /// The `AbilityUnitTargetTeam`s.
-const TEAMS: [&str; 3] = ["BOTH", "ENEMY", "FRIENDLY"];
+const TEAMS: [&str; 4] = ["BOTH", "CUSTOM", "ENEMY", "FRIENDLY"];
 /// The `AbilityUnitTargetType` flags.
-pub const TARGET_TYPES: [&str; 6] = ["BASIC", "BUILDING", "COURIER", "CREEP", "HERO", "OTHER"];
+pub const TARGET_TYPES: [&str; 7] = [
+    "BASIC",
+    "BUILDING",
+    "COURIER",
+    "CREEP",
+    "CUSTOM",
+    "HERO",
+    "OTHER",
+];
 /// The `AbilityUnitTargetFlags` an imported ability carries.
 pub const TARGET_FLAGS: [&str; 4] = [
     "FOW_VISIBLE",
@@ -159,7 +167,7 @@ const READ: [&str; 22] = [
 /// learning and casting), the flags that only say an upgrade exists (its values carry what it
 /// does), and `AbilityModifierSupportValue`, a weight of the ability's modifiers no rule bota
 /// models reads.
-const LEFT_OUT: [&str; 19] = [
+const LEFT_OUT: [&str; 20] = [
     "AbilityCastAnimation",
     "AbilityCastGestureSlot",
     "AbilityCastRangeBuffer",
@@ -168,6 +176,7 @@ const LEFT_OUT: [&str; 19] = [
     "AbilityModifierSupportBonus",
     "AbilityModifierSupportValue",
     "AbilitySound",
+    "AbilityTextureName",
     "BaseClass",
     "FightRecapLevel",
     "HasScepterUpgrade",
@@ -358,10 +367,9 @@ fn flag(text: &str, prefix: &str, known: &[&'static str]) -> Result<&'static str
         .ok_or(format!("unknown {text:?}"))
 }
 
-/// The flags of a `|`-joined list, each one known, in file order.
+/// The flags of a `|`- or whitespace-joined list, each one known, in file order.
 fn flags(text: &str, prefix: &str, known: &[&'static str]) -> Result<Vec<&'static str>, String> {
-    text.split('|')
-        .map(str::trim)
+    text.split(|c: char| c == '|' || c.is_ascii_whitespace())
         .filter(|f| !f.is_empty())
         .map(|f| flag(f, prefix, known))
         .collect()

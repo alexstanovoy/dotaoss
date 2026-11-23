@@ -608,6 +608,28 @@ fn every_modifier() -> Vec<ModifierKind> {
         ModifierKind::SpiritSiphon { attack_slow: 0 },
         ModifierKind::Exorcism { unslowable: false },
         ModifierKind::Witchcraft,
+        ModifierKind::SmokeScreen {
+            miss_pct: 55,
+            armor_reduction: 0,
+            block_targeting: false,
+        },
+        ModifierKind::StatBuff {
+            effect: EffectId::RIKI_BLINKSTRIKE_SLOW,
+            buff: bota_core::Buff::flat(&[]),
+            undispellable: false,
+        },
+        ModifierKind::TricksOfTheTradePhase,
+        ModifierKind::StatBuff {
+            effect: EffectId::RIKI_TRICKS_OF_THE_TRADE_ALLY,
+            buff: bota_core::Buff::flat(&[]),
+            undispellable: true,
+        },
+        ModifierKind::CloakAndDagger {
+            faded: false,
+            fade_left: 60,
+            bonus_ms_pct: 0,
+        },
+        ModifierKind::RikiInnateBackstab,
     ];
     // What every item that lays something lays.
     every.extend(
@@ -764,7 +786,11 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::ViperNoseDive
             | ModifierKind::Witchcraft
             | ModifierKind::SpiritSiphon { .. }
-            | ModifierKind::Exorcism { .. } => {}
+            | ModifierKind::Exorcism { .. }
+            | ModifierKind::SmokeScreen { .. }
+            | ModifierKind::TricksOfTheTradePhase
+            | ModifierKind::CloakAndDagger { .. }
+            | ModifierKind::RikiInnateBackstab => {}
         }
     }
     every
@@ -990,6 +1016,13 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ("SpiritSiphon", "modifier_death_prophet_spirit_siphon_slow"),
     ("Exorcism", "modifier_death_prophet_exorcism"),
     ("Witchcraft", "modifier_death_prophet_witchcraft"),
+    ("SmokeScreen", "modifier_riki_smoke_screen"),
+    (
+        "TricksOfTheTradePhase",
+        "modifier_riki_tricks_of_the_trade_phase",
+    ),
+    ("CloakAndDagger", "modifier_riki_backstab"),
+    ("RikiInnateBackstab", "modifier_riki_innate_backstab"),
 ];
 
 /// A value's variant name, as its `Debug` spells it.

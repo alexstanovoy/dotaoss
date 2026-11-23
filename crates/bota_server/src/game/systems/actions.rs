@@ -171,6 +171,16 @@ impl World {
                 0
             };
         }
+        if id == bota_proto::AbilityId::BLINK_STRIKE {
+            return self
+                .talented(entity, rules::BLINK_STRIKE_RANGE_VALUE, idx)
+                .int();
+        }
+        if id == bota_proto::AbilityId::TRICKS_OF_THE_TRADE {
+            return self
+                .talented(entity, rules::TRICKS_OF_THE_TRADE_RANGE_VALUE, idx)
+                .int();
+        }
         bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
     }
 
@@ -1094,7 +1104,7 @@ impl World {
             }
             + self.keen_scope_bonus(attacker, on);
         let class_pct = self.class_pct_of(attacker, on);
-        let potency = self.item_potency(attacker);
+        let potency = self.backstab_potency(attacker, on, self.item_potency(attacker));
         let boost = self.boost_of(attacker, on, stats);
         let mut riders = Riders::NONE;
         // A critical strike landed as magic deals its share of the swing on top, amplified as

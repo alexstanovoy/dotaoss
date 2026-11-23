@@ -117,6 +117,7 @@ pub enum TargetTeam {
     Enemy,
     Friendly,
     Both,
+    Custom,
 }
 
 /// Dota's `AbilityUnitTargetType` flags.
@@ -131,6 +132,7 @@ impl UnitTargets {
     pub const COURIER: UnitTargets = UnitTargets(1 << 4);
     pub const OTHER: UnitTargets = UnitTargets(1 << 5);
     pub const TREE: UnitTargets = UnitTargets(1 << 6);
+    pub const CUSTOM: UnitTargets = UnitTargets(1 << 7);
     /// Dota's `DOTA_UNIT_TARGET_BASIC`: creeps and couriers.
     pub const BASIC: UnitTargets = UnitTargets(Self::CREEP.0 | Self::COURIER.0);
 

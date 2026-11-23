@@ -1111,6 +1111,10 @@ impl ItemPotency {
         Self((pct as u16) * 100)
     }
 
+    pub const fn from_bp(bp: u16) -> Self {
+        Self(bp)
+    }
+
     pub const fn for_value(self, uses_potency: bool) -> Self {
         if uses_potency { self } else { Self::FULL }
     }

@@ -191,6 +191,7 @@ world_tables! {
         /// Active Death Prophet spirits, Silence projectiles, and ability charge slots.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub death_prophet: crate::game::DeathProphetState = crate::game::DeathProphetState::default();
+        pub riki: crate::game::RikiState = crate::game::RikiState::default();
     }
 
     body {
@@ -1074,6 +1075,7 @@ impl World {
         self.tick_tidehunter();
         self.tick_viper();
         self.tick_death_prophet();
+        self.tick_riki();
         self.tick_rune_regeneration();
         self.tick_hooks();
         self.tick_requiem_lines();

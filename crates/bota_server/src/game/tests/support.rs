@@ -66,6 +66,7 @@ pub(crate) fn stats() -> Stats {
         glyph: false,
         vision_grant: None,
         evasion: Odds::NEVER,
+        blind: Odds::NEVER,
         lifesteal_pct: 0,
         attack_heal: 0,
         roll_count: 1,

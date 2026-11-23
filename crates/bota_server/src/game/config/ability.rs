@@ -736,6 +736,44 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             ..INERT
         },
     ),
+    (
+        AbilityId::SMOKE_SCREEN,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_smoke_screen(
+                    caster,
+                    level_of(world, caster, AbilityId::SMOKE_SCREEN),
+                    target,
+                ))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::BLINK_STRIKE,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_blink_strike(
+                    caster,
+                    level_of(world, caster, AbilityId::BLINK_STRIKE),
+                    target,
+                ))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::TRICKS_OF_THE_TRADE,
+        AbilityHooks {
+            on_cast: World::tricks_begins,
+            on_during: World::tricks_during,
+            on_cancel: World::tricks_ends,
+            on_complete: World::tricks_ends,
+        },
+    ),
+    // Innate and passive ultimate.
+    (AbilityId::RIKI_INNATE_BACKSTAB, INERT),
+    (AbilityId::CLOAK_AND_DAGGER, INERT),
 ];
 
 /// Every ability's hooks, indexed by [`AbilityId`] like

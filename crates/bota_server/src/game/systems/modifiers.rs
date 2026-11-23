@@ -559,7 +559,8 @@ impl World {
             bota_core::ability_def(ability)?,
         );
         let ally = t_side == side;
-        if !self.can_see_of(caster, on)
+        if (ally && on != caster && self.blocks_ally_targeting(on))
+            || !self.can_see_of(caster, on)
             || !def.targets.takes(kind, ally)
             || self.is_spell_blocked(on, pierces_immunity || ally)
         {

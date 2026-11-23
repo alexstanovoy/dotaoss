@@ -224,6 +224,22 @@ pub enum Talent {
     WitchcraftSpirit,
     /// Unslowable During Exorcism (`special_bonus_unique_death_prophet_4`).
     ExorcismUnslowable,
+    /// +10% Cloak and Dagger movement speed while invisible (`special_bonus_unique_riki_8`).
+    CloakAndDaggerMoveSpeed,
+    /// +50 Smoke Screen radius (`special_bonus_unique_riki_7`).
+    SmokeScreenRadius,
+    /// -3s Smoke Screen cooldown (`special_bonus_unique_riki_3`).
+    SmokeScreenCooldown,
+    /// +15% base attack damage to Tricks of the Trade (`special_bonus_unique_riki_tricks_dmg`).
+    TricksOfTheTradeDamage,
+    /// -1s Blink Strike cooldown (`special_bonus_unique_riki_5`).
+    BlinkStrikeCooldown,
+    /// +0.3 Backstab Agility multiplier (`special_bonus_unique_riki_1`).
+    BackstabMultiplier,
+    /// +500 Blink Strike cast range (`special_bonus_unique_riki_9`).
+    BlinkStrikeCastRange,
+    /// -4s Tricks of the Trade cooldown (`special_bonus_unique_riki_6`).
+    TricksOfTheTradeCooldown,
 }
 
 impl Talent {
@@ -342,6 +358,14 @@ impl Talent {
             Talent::ExorcismSpirits => "special_bonus_unique_death_prophet",
             Talent::WitchcraftSpirit => "special_bonus_unique_death_prophet_2",
             Talent::ExorcismUnslowable => "special_bonus_unique_death_prophet_4",
+            Talent::CloakAndDaggerMoveSpeed => "special_bonus_unique_riki_8",
+            Talent::SmokeScreenRadius => "special_bonus_unique_riki_7",
+            Talent::SmokeScreenCooldown => "special_bonus_unique_riki_3",
+            Talent::TricksOfTheTradeDamage => "special_bonus_unique_riki_tricks_dmg",
+            Talent::BlinkStrikeCooldown => "special_bonus_unique_riki_5",
+            Talent::BackstabMultiplier => "special_bonus_unique_riki_1",
+            Talent::BlinkStrikeCastRange => "special_bonus_unique_riki_9",
+            Talent::TricksOfTheTradeCooldown => "special_bonus_unique_riki_6",
         }
     }
 }

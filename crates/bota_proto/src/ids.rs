@@ -76,6 +76,8 @@ impl HeroId {
     pub const VIPER: HeroId = HeroId(11);
     /// Death Prophet, Krobelus.
     pub const DEATH_PROPHET: HeroId = HeroId(12);
+    /// Riki, the Stealth Assassin.
+    pub const RIKI: HeroId = HeroId(13);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -277,6 +279,16 @@ impl AbilityId {
     pub const WITCHCRAFT: AbilityId = AbilityId(158);
     /// Death Prophet's Exorcism (`death_prophet_exorcism`): spirit swarm attacking nearby enemies.
     pub const EXORCISM: AbilityId = AbilityId(159);
+    /// Riki's Smoke Screen (`riki_smoke_screen`): silence and miss cloud.
+    pub const SMOKE_SCREEN: AbilityId = AbilityId(160);
+    /// Riki's Blink Strike (`riki_blink_strike`): blink behind target unit.
+    pub const BLINK_STRIKE: AbilityId = AbilityId(161);
+    /// Riki's Tricks of the Trade (`riki_tricks_of_the_trade`): phased AoE backstab channel.
+    pub const TRICKS_OF_THE_TRADE: AbilityId = AbilityId(162);
+    /// Riki's Backstab (`riki_innate_backstab`): innate Agility-scaled rear attack damage.
+    pub const RIKI_INNATE_BACKSTAB: AbilityId = AbilityId(163);
+    /// Riki's Cloak and Dagger (`riki_backstab`): permanent invisibility and kill/assist bonus XP.
+    pub const CLOAK_AND_DAGGER: AbilityId = AbilityId(164);
 }
 
 /// Selects one purchasable item.
@@ -982,6 +994,18 @@ impl EffectId {
     pub const EXORCISM: EffectId = EffectId(270);
     /// Death Prophet's Witchcraft innate (`modifier_death_prophet_witchcraft`).
     pub const WITCHCRAFT: EffectId = EffectId(271);
+    /// Riki's Smoke Screen debuff (`modifier_riki_smoke_screen`).
+    pub const RIKI_SMOKE_SCREEN: EffectId = EffectId(272);
+    /// Riki's Blink Strike slow (`modifier_riki_blinkstrike_slow`).
+    pub const RIKI_BLINKSTRIKE_SLOW: EffectId = EffectId(273);
+    /// Riki's Tricks of the Trade phased invulnerability (`modifier_riki_tricks_of_the_trade_phase`).
+    pub const RIKI_TRICKS_OF_THE_TRADE_PHASE: EffectId = EffectId(274);
+    /// Riki's Scepter Tricks of the Trade allied speed boost (`modifier_riki_tricks_of_the_trade_ally`).
+    pub const RIKI_TRICKS_OF_THE_TRADE_ALLY: EffectId = EffectId(275);
+    /// Riki's Cloak and Dagger passive invisibility (`modifier_riki_backstab`).
+    pub const RIKI_BACKSTAB: EffectId = EffectId(276);
+    /// Riki's Backstab innate (`modifier_riki_innate_backstab`).
+    pub const RIKI_INNATE_BACKSTAB: EffectId = EffectId(277);
 }
 
 /// An index into a unit's ability slots, as listed in

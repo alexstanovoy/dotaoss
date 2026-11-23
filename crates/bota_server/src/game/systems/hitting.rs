@@ -221,11 +221,14 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             // Health counted in hits takes nothing from what no attack dealt.
             continue;
         }
-        let odds = if blow.uphill {
-            stat.evasion.or(rules::UPHILL_MISS)
-        } else {
-            stat.evasion
-        };
+        let attacker_blind = blow
+            .source
+            .and_then(|by| stats.get(by))
+            .map_or(bota_core::Odds::NEVER, |s| s.blind);
+        let mut odds = stat.evasion.or(attacker_blind);
+        if blow.uphill {
+            odds = odds.or(rules::UPHILL_MISS);
+        }
         let surely_struck = kind
             .get(blow.target)
             .is_some_and(|kind| kind_def(*kind).surely_struck);
