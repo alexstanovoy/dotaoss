@@ -286,6 +286,20 @@ pub enum Talent {
     StaticLinkAttackSpeed,
     /// Plasma Field releases a 2nd ring after 0.8s dealing 30% less damage (`special_bonus_unique_razor_plasmafield_second_ring`).
     PlasmaFieldSecondRing,
+    /// +12 Intelligence (`special_bonus_intelligence_12`).
+    Intelligence12,
+    /// -4.5s Crystal Nova cooldown (`special_bonus_unique_crystal_maiden_5`).
+    CrystalNovaCooldown,
+    /// +100 Frostbite cast range (`special_bonus_unique_crystal_maiden_frostbite_castrange`).
+    FrostbiteCastRange,
+    /// +45 Freezing Field damage (`special_bonus_unique_crystal_maiden_3`).
+    FreezingFieldDamage,
+    /// +20% Glacial Guard mana-to-barrier (`special_bonus_unique_crystal_maiden_glacial_guard_mana_multiplier`).
+    GlacialGuardManaMultiplier,
+    /// +300 Crystal Nova damage (`special_bonus_unique_crystal_maiden_2`).
+    CrystalNovaDamage,
+    /// +1.0s Frostbite duration (`special_bonus_unique_crystal_maiden_1`).
+    FrostbiteDuration,
 }
 
 impl Talent {
@@ -437,6 +451,15 @@ impl Talent {
             }
             Talent::StaticLinkAttackSpeed => "special_bonus_unique_razor_static_link_aspd",
             Talent::PlasmaFieldSecondRing => "special_bonus_unique_razor_plasmafield_second_ring",
+            Talent::Intelligence12 => "special_bonus_intelligence_12",
+            Talent::CrystalNovaCooldown => "special_bonus_unique_crystal_maiden_5",
+            Talent::FrostbiteCastRange => "special_bonus_unique_crystal_maiden_frostbite_castrange",
+            Talent::FreezingFieldDamage => "special_bonus_unique_crystal_maiden_3",
+            Talent::GlacialGuardManaMultiplier => {
+                "special_bonus_unique_crystal_maiden_glacial_guard_mana_multiplier"
+            }
+            Talent::CrystalNovaDamage => "special_bonus_unique_crystal_maiden_2",
+            Talent::FrostbiteDuration => "special_bonus_unique_crystal_maiden_1",
         }
     }
 }

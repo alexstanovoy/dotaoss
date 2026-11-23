@@ -130,7 +130,7 @@ impl World {
     }
 
     /// The room a body takes on the ground and the edge it is reached at.
-    fn give_hull(&mut self, entity: Entity, def: &UnitDef) {
+    pub(super) fn give_hull(&mut self, entity: Entity, def: &UnitDef) {
         self.hull.insert(
             entity,
             Hull {

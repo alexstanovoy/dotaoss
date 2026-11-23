@@ -153,6 +153,9 @@ impl World {
             mana.mana -= Fixed::from_int(cost);
         }
         self.consume_temp_mana(entity, cost);
+        if cost > 0 {
+            self.on_ability_mana_spent_glacial_guard(entity, cost);
+        }
         if let Some(book) = self.abilities.get_mut(entity)
             && let Some(ability) = book.slots.get_mut(at)
         {

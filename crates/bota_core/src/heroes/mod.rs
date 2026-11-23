@@ -31,6 +31,7 @@
 //!    the keys and the numbers.
 
 pub mod axe;
+pub mod crystal_maiden;
 pub mod death_prophet;
 pub mod earthshaker;
 pub mod gyrocopter;
@@ -81,6 +82,7 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     slark::HERO,
     gyrocopter::HERO,
     razor::HERO,
+    crystal_maiden::HERO,
 ];
 
 pub use axe::{AXE, AXE_TALENTS, culling_blade_armor_bonus, one_man_army_strength};
@@ -107,6 +109,11 @@ pub use riki::{
     tricks_of_the_trade_damage,
 };
 
+pub use crystal_maiden::{
+    CRYSTAL_CLONE_UNIT, CRYSTAL_MAIDEN, CRYSTAL_MAIDEN_TALENTS, brilliance_aura_regen_hundredths,
+    freezing_field_explosions_due, freezing_field_total_explosions, frostbite_beats_due,
+    frostbite_tick_damage, glacial_guard_barrier_amount, glacial_guard_barrier_pct,
+};
 pub use necrophos::{
     NECROPHOS, NECROPHOS_TALENTS, heartstopper_scepter_dps_milli, heartstopper_tick_damage,
     reapers_scythe_damage, sadist_regen_milli,

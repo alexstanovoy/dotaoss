@@ -68,6 +68,7 @@ fn shortened_by_resistance(kind: ModifierKind) -> bool {
                 | ModifierKind::DustRevealed { .. }
                 | ModifierKind::CaduceusSlow { .. }
                 | ModifierKind::EchoSabreSlow { .. }
+                | ModifierKind::Frostbite { .. }
         ),
     }
 }
@@ -1193,6 +1194,14 @@ impl World {
                     | ModifierKind::CorrosiveSkinSlow { .. }
                     | ModifierKind::ViperStrike { .. } => {
                         self.tick_viper_dot(entity, modifier);
+                    }
+                    ModifierKind::Frostbite { .. } => self.tick_frostbite(entity, modifier),
+                    ModifierKind::FreezingField { .. } => {
+                        self.tick_freezing_field(entity, modifier)
+                    }
+                    ModifierKind::CrystalCloneStatue { .. } if modifier.ticks_left == Some(1) => {
+                        self.shatter_crystal_clone(entity);
+                        self.discard(entity);
                     }
                     _ => {}
                 }

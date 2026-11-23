@@ -188,6 +188,11 @@ impl World {
                 .map_or(rules::SALTWATER_SHIV_RANGE, |s| s.attack_range.to_int());
             return atk + rules::SALTWATER_SHIV_MELEE_BUFFER;
         }
+        if id == bota_proto::AbilityId::FROSTBITE {
+            return self
+                .talented(entity, rules::FROSTBITE_RANGE_VALUE, idx)
+                .int();
+        }
         bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
     }
 

@@ -201,6 +201,8 @@ world_tables! {
         /// Active Razor Plasma Field rings, Static Links, and Storm Surge internal cooldowns.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub razor: crate::game::RazorState = crate::game::RazorState::default();
+        pub crystal_maiden: crate::game::CrystalMaidenState =
+            crate::game::CrystalMaidenState::default();
     }
 
     body {
@@ -1088,6 +1090,7 @@ impl World {
         self.tick_slark();
         self.tick_gyrocopter();
         self.tick_razor();
+        self.tick_crystal_maiden();
         self.tick_rune_regeneration();
         self.tick_hooks();
         self.tick_requiem_lines();

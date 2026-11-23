@@ -84,6 +84,8 @@ impl HeroId {
     pub const GYROCOPTER: HeroId = HeroId(15);
     /// Razor, the Lightning Revenant.
     pub const RAZOR: HeroId = HeroId(16);
+    /// Crystal Maiden, Rylai.
+    pub const CRYSTAL_MAIDEN: HeroId = HeroId(17);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -329,6 +331,20 @@ impl AbilityId {
     pub const UNSTABLE_CURRENT: AbilityId = AbilityId(180);
     /// Razor's Eye of the Storm (`razor_eye_of_the_storm`): periodic armor-reducing lightning cloud.
     pub const EYE_OF_THE_STORM: AbilityId = AbilityId(181);
+    /// Crystal Maiden's Crystal Nova (`crystal_maiden_crystal_nova`): AoE burst, slow, and flying vision.
+    pub const CRYSTAL_NOVA: AbilityId = AbilityId(182);
+    /// Crystal Maiden's Frostbite (`crystal_maiden_frostbite`): root, disarm, True Sight, and Magical DoT.
+    pub const FROSTBITE: AbilityId = AbilityId(183);
+    /// Crystal Maiden's Arcane Aura (`crystal_maiden_brilliance_aura`): global/proximity allied mana regen and self amp.
+    pub const BRILLIANCE_AURA: AbilityId = AbilityId(184);
+    /// Crystal Maiden's Crystal Clone (`crystal_maiden_crystal_clone`): Shard-granted slide and frozen statue.
+    pub const CRYSTAL_CLONE: AbilityId = AbilityId(185);
+    /// Crystal Maiden's Glacial Guard (`crystal_maiden_glacial_guard`): innate mana-to-physical-barrier passive.
+    pub const GLACIAL_GUARD: AbilityId = AbilityId(186);
+    /// Crystal Maiden's Freezing Field (`crystal_maiden_freezing_field`): channeled AoE ice explosions and slow.
+    pub const FREEZING_FIELD: AbilityId = AbilityId(187);
+    /// Crystal Maiden's Stop Freezing Field (`crystal_maiden_freezing_field_stop`): cancels Freezing Field.
+    pub const FREEZING_FIELD_STOP: AbilityId = AbilityId(188);
 }
 
 /// Selects one purchasable item.
@@ -1090,6 +1106,20 @@ impl EffectId {
     pub const EYE_OF_THE_STORM_ARMOR: EffectId = EffectId(298);
     /// Razor's Unstable Current innate movement speed (`modifier_razor_unstable_current`).
     pub const UNSTABLE_CURRENT: EffectId = EffectId(299);
+    /// Crystal Maiden's Crystal Nova slow (`modifier_crystal_maiden_crystal_nova`).
+    pub const CRYSTAL_NOVA: EffectId = EffectId(300);
+    /// Crystal Maiden's Glacial Guard physical barrier (`modifier_crystal_maiden_crystal_nova_barrier`).
+    pub const CRYSTAL_NOVA_BARRIER: EffectId = EffectId(301);
+    /// Crystal Maiden's Frostbite root, disarm, and DoT (`modifier_crystal_maiden_frostbite`).
+    pub const FROSTBITE: EffectId = EffectId(302);
+    /// Crystal Maiden's Arcane Aura mana regeneration (`modifier_crystal_maiden_brilliance_aura_effect`).
+    pub const BRILLIANCE_AURA_EFFECT: EffectId = EffectId(303);
+    /// Crystal Maiden's active Freezing Field (`modifier_crystal_maiden_freezing_field`).
+    pub const FREEZING_FIELD: EffectId = EffectId(304);
+    /// Crystal Maiden's Freezing Field enemy slow (`modifier_crystal_maiden_freezing_field_slow`).
+    pub const FREEZING_FIELD_SLOW: EffectId = EffectId(305);
+    /// Crystal Maiden's Crystal Clone statue marker (`modifier_crystal_maiden_crystal_clone_statue`).
+    pub const CRYSTAL_CLONE_STATUE: EffectId = EffectId(306);
 }
 
 /// An index into a unit's ability slots, as listed in

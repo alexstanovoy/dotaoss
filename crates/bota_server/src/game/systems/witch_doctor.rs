@@ -43,12 +43,21 @@ impl World {
             .collect();
         for (hero, has_shard, has_scepter) in seats {
             if let Some(book) = self.abilities.get_mut(hero) {
+                let ff_lvl = book
+                    .slots
+                    .iter()
+                    .find(|s| s.id == AbilityId::FREEZING_FIELD)
+                    .map(|s| s.level);
                 for slot in &mut book.slots {
                     if let Some(def) = ability_def(slot.id) {
                         if def.granted_by_shard {
                             slot.level = u8::from(has_shard);
                         } else if def.granted_by_scepter {
                             slot.level = u8::from(has_scepter);
+                        } else if slot.id == AbilityId::FREEZING_FIELD_STOP
+                            && let Some(lvl) = ff_lvl
+                        {
+                            slot.level = lvl;
                         }
                     }
                 }

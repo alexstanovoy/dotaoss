@@ -917,6 +917,57 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             ..INERT
         },
     ),
+    (
+        AbilityId::CRYSTAL_NOVA,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_crystal_nova(
+                    caster,
+                    level_of(world, caster, AbilityId::CRYSTAL_NOVA),
+                    target,
+                ))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::FROSTBITE,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_frostbite(
+                    caster,
+                    level_of(world, caster, AbilityId::FROSTBITE),
+                    target,
+                ))
+            },
+            ..INERT
+        },
+    ),
+    (AbilityId::BRILLIANCE_AURA, INERT),
+    (
+        AbilityId::CRYSTAL_CLONE,
+        AbilityHooks {
+            on_cast: |world, caster, target| plain(world.cast_crystal_clone(caster, target)),
+            ..INERT
+        },
+    ),
+    (AbilityId::GLACIAL_GUARD, INERT),
+    (
+        AbilityId::FREEZING_FIELD,
+        AbilityHooks {
+            on_cast: World::freezing_field_begins,
+            on_during: |world, caster, _| world.alive(caster) && world.has_freezing_field(caster),
+            on_cancel: World::freezing_field_ends,
+            on_complete: World::freezing_field_ends,
+        },
+    ),
+    (
+        AbilityId::FREEZING_FIELD_STOP,
+        AbilityHooks {
+            on_cast: |world, caster, _| plain(world.cast_freezing_field_stop(caster)),
+            ..INERT
+        },
+    ),
 ];
 
 /// Every ability's hooks, indexed by [`AbilityId`] like

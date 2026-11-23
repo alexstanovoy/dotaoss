@@ -941,7 +941,9 @@ impl World {
                 if !is_ally || !ok_kind {
                     return Err(RejectReason::WrongTargetKind);
                 }
-            } else if !self.can_swallow_ally(unit, ability.id, mark) {
+            } else if !self.can_swallow_ally(unit, ability.id, mark)
+                && !self.can_frostbite_own_clone(unit, ability.id, mark)
+            {
                 if def.at_an_enemy && !self.hostile(unit, mark) {
                     return Err(RejectReason::WrongTargetKind);
                 }

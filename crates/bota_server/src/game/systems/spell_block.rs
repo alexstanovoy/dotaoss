@@ -80,7 +80,10 @@ impl World {
             return None;
         };
         let own = self.team.get(on) == Some(&side);
-        if self.can_swallow_ally(caster, ability, on) || (own && ability == AbilityId::MANA_DRAIN) {
+        if self.can_swallow_ally(caster, ability, on)
+            || self.can_frostbite_own_clone(caster, ability, on)
+            || (own && ability == AbilityId::MANA_DRAIN)
+        {
             return Some(false);
         }
         let range =

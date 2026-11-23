@@ -720,6 +720,45 @@ fn every_modifier() -> Vec<ModifierKind> {
             count: 1,
         },
         ModifierKind::UnstableCurrent,
+        ModifierKind::StatBuff {
+            effect: EffectId::CRYSTAL_NOVA,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: false,
+        },
+        ModifierKind::Barrier {
+            effect: EffectId::CRYSTAL_NOVA_BARRIER,
+            kind: DamageKind::Physical,
+            left: 50,
+            undispellable: false,
+        },
+        ModifierKind::Frostbite {
+            tick_damage: 25,
+            beats_done: 0,
+            since: 1,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::StatBuff {
+            effect: EffectId::BRILLIANCE_AURA_EFFECT,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: true,
+        },
+        ModifierKind::FreezingField {
+            level: 0,
+            since: 1,
+            explosions_done: 0,
+            scepter: false,
+            damage: 130,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::StatBuff {
+            effect: EffectId::FREEZING_FIELD_SLOW,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: false,
+        },
+        ModifierKind::CrystalCloneStatue {
+            radius: 425,
+            frostbite_level: 0,
+        },
     ];
     // What every item that lays something lays.
     every.extend(
@@ -891,7 +930,10 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::FlakCannon { .. }
             | ModifierKind::Afterburner { .. }
             | ModifierKind::UnstableCurrent
-            | ModifierKind::EyeOfTheStorm { .. } => {}
+            | ModifierKind::EyeOfTheStorm { .. }
+            | ModifierKind::Frostbite { .. }
+            | ModifierKind::FreezingField { .. }
+            | ModifierKind::CrystalCloneStatue { .. } => {}
         }
     }
     every
@@ -1138,6 +1180,12 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ("Afterburner", "modifier_gyrocopter_afterburner"),
     ("UnstableCurrent", "modifier_razor_unstable_current"),
     ("EyeOfTheStorm", "modifier_razor_eye_of_the_storm"),
+    ("Frostbite", "modifier_crystal_maiden_frostbite"),
+    ("FreezingField", "modifier_crystal_maiden_freezing_field"),
+    (
+        "CrystalCloneStatue",
+        "modifier_crystal_maiden_crystal_clone_statue",
+    ),
 ];
 
 /// A value's variant name, as its `Debug` spells it.

@@ -1,0 +1,529 @@
+//! Crystal Maiden (`npc_dota_hero_crystal_maiden`) Dota 7.42 end-to-end tests.
+
+use bota_core::{ModifierKind, Talent, rules};
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, HeroId, Order, Target, Team, Vec2};
+
+use super::hero_harness::{
+    HeroTestFixture, give_spell_block, grant_scepter, grant_shard, grant_talent, stats_of,
+};
+use crate::game::{Dispel, DispelPower, Entity, Level, Modifier, World, wire_id};
+
+fn cm_arena(enemy_offset: i32) -> HeroTestFixture {
+    HeroTestFixture::new(HeroId::CRYSTAL_MAIDEN, enemy_offset)
+}
+
+fn set_cm_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
+    f.world.level.insert(f.hero, Level(hero_level));
+    if let Some(seat) = f.world.seats.iter_mut().find(|s| s.unit == Some(f.hero)) {
+        seat.level = hero_level;
+    }
+    if let Some(book) = f.world.abilities.get_mut(f.hero) {
+        for slot in &mut book.slots {
+            slot.level = match slot.id {
+                AbilityId::CRYSTAL_NOVA => q,
+                AbilityId::FROSTBITE => w,
+                AbilityId::BRILLIANCE_AURA => e,
+                AbilityId::FREEZING_FIELD | AbilityId::FREEZING_FIELD_STOP => r,
+                _ => slot.level,
+            };
+        }
+    }
+    f.world.refresh_stats();
+    if let Some(stats) = f.world.stats.get(f.hero).copied() {
+        if let Some(hp) = f.world.health.get_mut(f.hero) {
+            hp.hp = stats.max_hp;
+        }
+        if let Some(mp) = f.world.mana.get_mut(f.hero) {
+            mp.mana = stats.max_mana;
+        }
+    }
+}
+
+fn find_clone(world: &World) -> Option<Entity> {
+    world.entities.iter().find(|&e| {
+        world.alive(e)
+            && world.modifiers.get(e).is_some_and(|m| {
+                m.active()
+                    .any(|h| matches!(h.kind, ModifierKind::CrystalCloneStatue { .. }))
+            })
+    })
+}
+
+fn barrier_left(world: &World, unit: Entity) -> i32 {
+    world
+        .modifiers
+        .get(unit)
+        .and_then(|m| {
+            m.active().find_map(|h| match h.kind {
+                ModifierKind::Barrier {
+                    effect: EffectId::CRYSTAL_NOVA_BARRIER,
+                    left,
+                    ..
+                } => Some(left),
+                _ => None,
+            })
+        })
+        .unwrap_or(0)
+}
+
+#[test]
+fn crystal_maiden_body_stats_and_l10_stat_talents() {
+    let mut f = cm_arena(400);
+    let s1 = stats_of(&f.world, f.hero);
+    assert_eq!(s1.attributes.strength.to_int(), 17);
+    assert_eq!(s1.attributes.agility.to_int(), 16);
+    assert_eq!(s1.attributes.intelligence.to_int(), 20);
+    assert_eq!(s1.move_speed.to_int(), 280);
+    assert_eq!(s1.attack_range.to_int(), 600);
+    assert_eq!(s1.max_hp.to_int(), 200 + 17 * rules::HP_PER_STRENGTH);
+    assert_eq!(s1.max_mana.to_int(), 75 + 20 * rules::MANA_PER_INTELLIGENCE);
+
+    // L10 stat talents: +12 INT and +200 HP (handled via StatTalent).
+    let hp_before = s1.max_hp.to_int();
+    let int_before = s1.attributes.intelligence.to_int();
+    grant_talent(&mut f.world, f.hero, Talent::Intelligence12);
+    grant_talent(&mut f.world, f.hero, Talent::Hp200);
+    let s_tal = stats_of(&f.world, f.hero);
+    assert_eq!(s_tal.attributes.intelligence.to_int(), int_before + 12);
+    assert_eq!(s_tal.max_hp.to_int(), hp_before + 200);
+}
+
+#[test]
+fn crystal_nova_damage_slow_flying_vision_dispel_and_talents() {
+    let mut f = cm_arena(500);
+    f.world.all_vision = false;
+    set_cm_skills(&mut f, 15, 4, 0, 0, 0);
+    let foe_pos = f.world.pos(f.foe).expect("foe pos");
+    let hp_before = f.hp(f.foe);
+    let ms_before = stats_of(&f.world, f.foe).move_speed;
+    let as_before = stats_of(&f.world, f.foe).attack_speed;
+
+    // Cast Q at foe's position (0.3s = 9 tick cast point).
+    f.cast(0, 0, Target::Pos(foe_pos));
+    f.step(12);
+
+    // Damage applied (260 after Pudge's ~26% MR minus regen -> ~188).
+    let dealt = (hp_before - f.hp(f.foe)).to_int();
+    assert!(
+        (182..=200).contains(&dealt),
+        "expected ~190 magical damage from L4 Crystal Nova, got {dealt}"
+    );
+    assert!(f.has_modifier(f.foe, |m| m.kind.effect_id() == EffectId::CRYSTAL_NOVA));
+    let s_slowed = stats_of(&f.world, f.foe);
+    assert!(s_slowed.move_speed < ms_before);
+    assert_eq!(s_slowed.attack_speed, as_before - Fixed::from_int(75));
+    // Flying vision: Radiant can see foe's spot via FOW viewer even if CM moves away.
+    assert!(!f.world.fow_viewers.is_empty());
+
+    // Basic dispel removes Crystal Nova slow.
+    f.world.dispel(f.foe, Dispel::Debuffs, DispelPower::Basic);
+    f.world.refresh_stats();
+    assert!(!f.has_modifier(f.foe, |m| m.kind.effect_id() == EffectId::CRYSTAL_NOVA));
+
+    // L15 left talent (-4.5s CD: 8s -> 3.5s = 105 ticks) & L25 left talent (+300 damage: 260 -> 560).
+    grant_talent(&mut f.world, f.hero, Talent::CrystalNovaCooldown);
+    grant_talent(&mut f.world, f.hero, Talent::CrystalNovaDamage);
+    let cd = f.world.ability_cooldown(f.hero, AbilityId::CRYSTAL_NOVA, 4);
+    assert_eq!(cd, 105);
+
+    // Clear cooldown and recast with +300 damage talent.
+    f.world.abilities.get_mut(f.hero).unwrap().slots[0].cooldown = 0;
+    let hp_before2 = f.hp(f.foe);
+    f.cast(0, 0, Target::Pos(foe_pos));
+    f.step(12);
+    let dealt2 = (hp_before2 - f.hp(f.foe)).to_int();
+    assert!(
+        (395..=430).contains(&dealt2),
+        "expected ~410 magical damage with L25 +300 talent, got {dealt2}"
+    );
+}
+
+#[test]
+fn frostbite_root_disarm_true_sight_dot_creep_4x_and_talents() {
+    let mut f = cm_arena(400);
+    set_cm_skills(&mut f, 15, 0, 4, 0, 0);
+    // Disarm CM so auto-attacks do not add physical damage on top of Frostbite's Magical DoT.
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(120)),
+    );
+    f.world.refresh_stats();
+
+    let hp_before = f.hp(f.foe);
+    f.cast(0, 1, Target::Unit(wire_id(f.foe)));
+    f.step(12); // past 0.3s cast point
+
+    assert!(f.has_modifier(f.foe, |m| matches!(m.kind, ModifierKind::Frostbite { .. })));
+    assert!(f.world.rooted(f.foe));
+    assert!(f.world.disarmed(f.foe));
+
+    // Apply faded invisibility while Frostbitten: Frostbite's True Sight keeps `hides == false`.
+    f.world.put_modifier(
+        f.foe,
+        Modifier {
+            kind: ModifierKind::RuneInvisibility,
+            source: Some(f.foe),
+            inflictor: None,
+            ticks_left: Some(200),
+            ticks_total: Some(400),
+            breakable: false,
+            cached_radius: None,
+        },
+    );
+    f.world.refresh_stats();
+    assert!(
+        !stats_of(&f.world, f.foe).hides,
+        "Frostbite provides True Sight"
+    );
+    f.world
+        .take_modifier(f.foe, ModifierKind::RuneInvisibility, Some(f.foe));
+    f.world.refresh_stats();
+
+    // Step through the full 3.0s (90 ticks) duration: 12 beats * 25 = 300 raw (~220 after MR).
+    f.step(95);
+    assert!(!f.has_modifier(f.foe, |m| matches!(m.kind, ModifierKind::Frostbite { .. })));
+    let dealt = (hp_before - f.hp(f.foe)).to_int();
+    assert!(
+        (195..=225).contains(&dealt),
+        "expected ~205 magical damage over 3.0s Frostbite (12 beats minus Pudge regen), got {dealt}"
+    );
+
+    // Non-ancient creep takes 4x damage (100 per 0.25s beat -> 1200 over 3s, lethal to lane creep).
+    let creep = f.world.spawn_unit(
+        &bota_core::MELEE_CREEP,
+        Team::Dire,
+        f.mid + Vec2::from_ints(300, 0),
+    );
+    f.world.refresh_stats();
+    let creep_hp_before = f.hp(creep);
+    f.world.apply_frostbite(f.hero, creep, 3);
+    f.step(10); // 1 beat = 100 damage
+    let creep_dealt = (creep_hp_before - f.hp(creep)).to_int();
+    assert!(
+        creep_dealt >= 95,
+        "expected 4x Frostbite tick (~100 dmg) vs basic creep, got {creep_dealt}"
+    );
+
+    // Linken's / SpellBlock blocks Frostbite.
+    give_spell_block(&mut f.world, f.foe);
+    f.world.abilities.get_mut(f.hero).unwrap().slots[1].cooldown = 0;
+    f.cast(0, 1, Target::Unit(wire_id(f.foe)));
+    f.step(12);
+    assert!(!f.has_modifier(f.foe, |m| matches!(m.kind, ModifierKind::Frostbite { .. })));
+
+    // L15 right talent (+100 cast range: 600 -> 700) & L25 right talent (+1.0s duration: 3s -> 4s).
+    grant_talent(&mut f.world, f.hero, Talent::FrostbiteCastRange);
+    grant_talent(&mut f.world, f.hero, Talent::FrostbiteDuration);
+    assert_eq!(
+        f.world
+            .ability_cast_range(f.hero, AbilityId::FROSTBITE, 4, false),
+        700
+    );
+    let dur = f
+        .world
+        .talented(f.hero, rules::FROSTBITE_DURATION_VALUE, 3)
+        .secs()
+        .ticks();
+    assert_eq!(dur, 120);
+}
+
+#[test]
+fn arcane_aura_global_proximity_self_amp_and_break() {
+    let mut f = cm_arena(400);
+    let near_ally = f.spawn_seated(2, Team::Radiant, HeroId::SVEN, (400, 0));
+    let far_ally = f.spawn_seated(3, Team::Radiant, HeroId::SVEN, (3000, 0));
+    set_cm_skills(&mut f, 7, 0, 0, 0, 0);
+    f.step(2);
+    let near_base_regen = stats_of(&f.world, near_ally).mana_regen;
+    let far_base_regen = stats_of(&f.world, far_ally).mana_regen;
+    let cm_base_regen = stats_of(&f.world, f.hero).mana_regen;
+
+    // Learn L4 Arcane Aura: +1.0 global, +3.0 within 1200r, +80% self mana regen amp.
+    set_cm_skills(&mut f, 7, 0, 0, 4, 0);
+    f.step(3);
+
+    assert!(f.has_modifier(near_ally, |m| {
+        m.kind.effect_id() == EffectId::BRILLIANCE_AURA_EFFECT
+    }));
+    assert!(f.has_modifier(far_ally, |m| {
+        m.kind.effect_id() == EffectId::BRILLIANCE_AURA_EFFECT
+    }));
+
+    let near_gain = stats_of(&f.world, near_ally).mana_regen - near_base_regen;
+    let far_gain = stats_of(&f.world, far_ally).mana_regen - far_base_regen;
+    assert!(
+        near_gain > far_gain * Fixed::from_int(2),
+        "near ally should get 3x global mana regen: near={near_gain:?} far={far_gain:?}"
+    );
+    // CM gets both +3.0/s proximity regen AND +80% mana regen amp.
+    let cm_with_aura = stats_of(&f.world, f.hero).mana_regen;
+    assert!(cm_with_aura > cm_base_regen + near_gain);
+
+    // Break disables both the aura and CM's self mana regen amp.
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(120)),
+    );
+    f.step(2);
+    assert_eq!(stats_of(&f.world, far_ally).mana_regen, far_base_regen);
+    assert_eq!(stats_of(&f.world, f.hero).mana_regen, cm_base_regen);
+}
+
+#[test]
+fn glacial_guard_innate_barrier_scaling_soak_dispel_break_and_l20_talent() {
+    let mut f = cm_arena(400);
+    set_cm_skills(&mut f, 10, 4, 0, 0, 0);
+    let foe_pos = f.world.pos(f.foe).expect("foe pos");
+
+    // L10 without talent: (30 + 2*10)% = 50% of 175 mana = 87 physical barrier.
+    f.cast(0, 0, Target::Pos(foe_pos));
+    f.step(12);
+    assert_eq!(barrier_left(&f.world, f.hero), 87);
+
+    // Soaks physical damage, leaves magical damage unsoaked.
+    let hp_before = f.hp(f.hero);
+    f.world
+        .push_hit(Some(f.foe), f.hero, 50, DamageKind::Physical, None);
+    f.step(1);
+    assert_eq!(
+        f.hp(f.hero),
+        hp_before,
+        "physical barrier soaks physical damage"
+    );
+    assert!(barrier_left(&f.world, f.hero) < 87);
+
+    // Basic dispellable.
+    f.world.dispel(f.hero, Dispel::Buffs, DispelPower::Basic);
+    assert_eq!(barrier_left(&f.world, f.hero), 0);
+
+    // L20 right talent (+20% -> 70% at L10): 175 * 70 / 100 = 122.
+    grant_talent(&mut f.world, f.hero, Talent::GlacialGuardManaMultiplier);
+    f.world.abilities.get_mut(f.hero).unwrap().slots[0].cooldown = 0;
+    f.cast(0, 0, Target::Pos(foe_pos));
+    f.step(12);
+    assert_eq!(barrier_left(&f.world, f.hero), 122);
+
+    // Break suppresses Glacial Guard.
+    f.world.dispel(f.hero, Dispel::Buffs, DispelPower::Basic);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(120)),
+    );
+    f.world.abilities.get_mut(f.hero).unwrap().slots[0].cooldown = 0;
+    f.cast(0, 0, Target::Pos(foe_pos));
+    f.step(12);
+    assert_eq!(barrier_left(&f.world, f.hero), 0);
+}
+
+#[test]
+fn freezing_field_channel_slow_explosions_stop_and_l20_talent() {
+    let mut f = cm_arena(300);
+    set_cm_skills(&mut f, 20, 0, 0, 0, 3);
+    grant_talent(&mut f.world, f.hero, Talent::FreezingFieldDamage);
+    let hp_before = f.hp(f.foe);
+
+    // Slot 4 is FREEZING_FIELD, slot 5 is FREEZING_FIELD_STOP.
+    f.cast(0, 4, Target::None);
+    f.step(40);
+    assert!(f.world.has_freezing_field(f.hero));
+    assert!(f.has_modifier(f.foe, |m| {
+        m.kind.effect_id() == EffectId::FREEZING_FIELD_SLOW
+    }));
+
+    // Stop Freezing Field cancels immediately.
+    f.cast(0, 5, Target::None);
+    f.step(2);
+    assert!(!f.world.has_freezing_field(f.hero));
+
+    // Recast and let it run longer so explosions hit foe.
+    f.world.abilities.get_mut(f.hero).unwrap().slots[4].cooldown = 0;
+    f.world.mana.get_mut(f.hero).unwrap().mana = f.world.stats.get(f.hero).unwrap().max_mana;
+    f.cast(0, 4, Target::None);
+    f.step(90);
+    assert!(
+        f.hp(f.foe) < hp_before,
+        "Freezing Field explosions should damage enemy inside radius"
+    );
+}
+
+#[test]
+fn freezing_field_scepter_mobile_self_slow_and_2s_frostbite() {
+    let mut f = cm_arena(350);
+    set_cm_skills(&mut f, 18, 0, 4, 0, 3);
+    f.set_level_and_skills(f.foe, 25, [0, 0, 0, 0]);
+    grant_scepter(&mut f.world, f.hero);
+    let cm_start = f.world.pos(f.hero).expect("cm pos");
+    let ms_before = stats_of(&f.world, f.hero).move_speed;
+
+    f.cast(0, 4, Target::None);
+    f.step(2);
+    assert!(f.world.has_freezing_field(f.hero));
+    let ms_during = stats_of(&f.world, f.hero).move_speed;
+    assert!(
+        ms_during < ms_before,
+        "Scepter Freezing Field slows CM by -75%: before={ms_before:?} during={ms_during:?}"
+    );
+
+    // CM can move while Scepter Freezing Field is active without cancelling it.
+    f.order(
+        0,
+        Order::Move {
+            target: Target::Pos(cm_start + Vec2::from_ints(0, 300)),
+        },
+    );
+    // Before 2.0s (60 ticks), foe is not yet Frostbitten; at 2.0s (-1 + 3 = 2.0s VPK), Frostbite applies.
+    f.step(50);
+    assert!(!f.has_modifier(f.foe, |m| matches!(m.kind, ModifierKind::Frostbite { .. })));
+    f.step(15);
+    assert!(f.world.has_freezing_field(f.hero));
+    assert_ne!(f.world.pos(f.hero).unwrap(), cm_start);
+    assert!(
+        f.has_modifier(f.foe, |m| matches!(m.kind, ModifierKind::Frostbite { .. })),
+        "enemy in Scepter Freezing Field for 2.0s (60 ticks) should be Frostbitten"
+    );
+
+    // Let Scepter Freezing Field expire naturally after 10.0s (300 ticks): dwell state must be cleaned up.
+    f.step(245);
+    assert!(!f.world.has_freezing_field(f.hero));
+    assert!(
+        f.world.crystal_maiden.freezing_field_dwell.is_empty(),
+        "Scepter Freezing Field natural expiry must clean up freezing_field_dwell"
+    );
+
+    // Enemy stun still interrupts an active Scepter Freezing Field.
+    f.world.abilities.get_mut(f.hero).unwrap().slots[4].cooldown = 0;
+    f.world.mana.get_mut(f.hero).unwrap().mana = f.world.stats.get(f.hero).unwrap().max_mana;
+    f.cast(0, 4, Target::None);
+    f.step(2);
+    assert!(f.world.has_freezing_field(f.hero));
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Stunned, Some(f.foe), None, Some(30)),
+    );
+    f.step(2);
+    assert!(!f.world.has_freezing_field(f.hero));
+    assert!(f.world.crystal_maiden.freezing_field_dwell.is_empty());
+}
+
+#[test]
+fn crystal_clone_own_frostbite_order_and_natural_expiry_immediate_discard() {
+    let mut f = cm_arena(250);
+    set_cm_skills(&mut f, 12, 4, 4, 0, 2);
+    grant_shard(&mut f.world, f.hero);
+    f.step(1);
+    let start = f.world.pos(f.hero).expect("cm pos");
+
+    // Cast Crystal Clone and shatter it via a real Order::Cast(FROSTBITE, clone).
+    f.cast(0, 3, Target::Pos(start + Vec2::from_ints(0, 500)));
+    f.step(12);
+    let clone = find_clone(&f.world).expect("crystal clone statue");
+    f.cast(0, 1, Target::Unit(wire_id(clone)));
+    f.step(30); // cast point (9) + 2 Frostbite ticks (15) = 200 dmg > 150 HP
+    assert!(
+        !f.world.alive(clone),
+        "real Frostbite order must shatter CM's own clone"
+    );
+    assert!(
+        f.has_modifier(f.foe, |m| matches!(m.kind, ModifierKind::Frostbite { .. })),
+        "shattering own clone via Frostbite order must Frostbite nearby enemy"
+    );
+
+    // Clear enemy Frostbite, recast Crystal Clone, and let it expire naturally at 150 ticks.
+    f.world.dispel(f.foe, Dispel::Debuffs, DispelPower::Basic);
+    f.world.abilities.get_mut(f.hero).unwrap().slots[3].cooldown = 0;
+    f.world.mana.get_mut(f.hero).unwrap().mana = f.world.stats.get(f.hero).unwrap().max_mana;
+    f.cast(0, 3, Target::Pos(start + Vec2::from_ints(0, 500)));
+    let clone2 = find_clone(&f.world).expect("second crystal clone");
+    // Move foe near clone2 and step to exact 150-tick natural expiry.
+    f.world.transform.get_mut(f.foe).unwrap().pos =
+        f.world.pos(clone2).unwrap() + Vec2::from_ints(200, 0);
+    f.step(150);
+    assert!(
+        !f.world.alive(clone2),
+        "naturally expired Crystal Clone must be discarded immediately on shatter tick"
+    );
+    assert!(
+        f.has_modifier(f.foe, |m| matches!(m.kind, ModifierKind::Frostbite { .. })),
+        "naturally expired Crystal Clone must shatter and Frostbite nearby enemy"
+    );
+}
+
+#[test]
+fn crystal_clone_shard_slide_during_channel_and_shatter_frostbite() {
+    let mut f = cm_arena(250);
+    set_cm_skills(&mut f, 12, 4, 4, 0, 2);
+    grant_shard(&mut f.world, f.hero);
+    f.step(1); // sync_shard_abilities grants slot 3 level 1
+    let start = f.world.pos(f.hero).expect("cm pos");
+
+    // Start channeling Freezing Field, then cast Crystal Clone (slot 3) during channel.
+    f.cast(0, 4, Target::None);
+    f.step(2);
+    assert!(f.world.has_freezing_field(f.hero));
+
+    f.cast(0, 3, Target::Pos(start + Vec2::from_ints(0, 500)));
+    f.step(12);
+    // Freezing Field channel is NOT interrupted by Crystal Clone (IGNORE_CHANNEL).
+    assert!(f.world.has_freezing_field(f.hero));
+    // CM slid ~275 units north.
+    let slid = (f.world.pos(f.hero).unwrap().y - start.y).to_int();
+    assert!(
+        (250..=280).contains(&slid),
+        "expected ~275 slide, got {slid}"
+    );
+
+    // Clone statue exists with 150 HP at start; destroying it with CM's own Crystal Nova shatters
+    // and Frostbites nearby foe.
+    let clone = find_clone(&f.world).expect("crystal clone statue");
+    assert_eq!(f.max_hp(clone).to_int(), 150);
+    let clone_pos = f.world.pos(clone).expect("clone pos");
+    f.cast(0, 5, Target::None); // stop FF so we can cast Q
+    f.step(2);
+    f.world.mana.get_mut(f.hero).unwrap().mana = f.world.stats.get(f.hero).unwrap().max_mana;
+    f.cast(0, 0, Target::Pos(clone_pos));
+    f.step(24);
+    assert!(
+        !f.world.alive(clone),
+        "CM's Crystal Nova should destroy her 150 HP clone"
+    );
+    assert!(
+        f.has_modifier(f.foe, |m| matches!(m.kind, ModifierKind::Frostbite { .. })),
+        "shattered Crystal Clone should Frostbite enemies within 425 radius"
+    );
+}
+
+#[test]
+fn crystal_maiden_fog_privacy_and_determinism_identical_replay_hashes() {
+    let run = || {
+        let mut f = cm_arena(300);
+        set_cm_skills(&mut f, 18, 4, 4, 4, 3);
+        grant_shard(&mut f.world, f.hero);
+        f.world.all_vision = false;
+        f.world.transform.get_mut(f.foe).expect("t").pos = f.mid + Vec2::from_ints(2500, 0);
+        f.world.refresh_sight();
+        f.cast(0, 4, Target::None);
+        f.step(5);
+        let dire_view = f.world.view(Team::Dire);
+        assert!(
+            dire_view.units.iter().all(|u| u.id != wire_id(f.hero)),
+            "Fogged Crystal Maiden must remain hidden from Dire view"
+        );
+        f.cast(0, 5, Target::None);
+        f.step(2);
+        f.world.transform.get_mut(f.foe).expect("t").pos = f.mid + Vec2::from_ints(300, 0);
+        f.world.abilities.get_mut(f.hero).unwrap().slots[4].cooldown = 0;
+        f.world.mana.get_mut(f.hero).unwrap().mana = f.world.stats.get(f.hero).unwrap().max_mana;
+        f.world.refresh_sight();
+        let foe_pos = f.world.pos(f.foe).unwrap();
+        f.cast(0, 0, Target::Pos(foe_pos));
+        f.step(15);
+        f.cast(0, 1, Target::Unit(wire_id(f.foe)));
+        f.step(15);
+        f.cast(0, 4, Target::None);
+        f.step(10);
+        f.cast(0, 3, Target::Pos(f.mid + Vec2::from_ints(0, 400)));
+        f.step(60);
+        f.world.hash()
+    };
+    assert_eq!(run(), run());
+}

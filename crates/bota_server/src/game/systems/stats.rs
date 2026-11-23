@@ -477,6 +477,21 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             hp: now.max_hp,
             mana: now.max_mana,
         };
+        let extra_mana_regen_amp_pct = if !wearer.broken && !wearer.illusion {
+            book.and_then(|b| {
+                b.slots
+                    .iter()
+                    .find(|s| s.id == bota_proto::AbilityId::BRILLIANCE_AURA && s.level > 0)
+                    .map(|s| {
+                        let idx = usize::from(s.level - 1)
+                            .min(rules::BRILLIANCE_AURA_MANA_REGEN_AMP_PCT.len() - 1);
+                        rules::BRILLIANCE_AURA_MANA_REGEN_AMP_PCT[idx]
+                    })
+            })
+            .unwrap_or(0)
+        } else {
+            0
+        };
         let kinds = working().map(|held| held.kind);
         let mut regen = settled_regen(
             kind,
@@ -484,7 +499,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             now.attributes,
             max,
             kinds,
-            sums.mana_regen_amp_pct,
+            sums.mana_regen_amp_pct + extra_mana_regen_amp_pct,
         );
         follow_pools(
             stats.get(entity).copied(),
@@ -1415,6 +1430,13 @@ fn add_modifiers<'a>(
                         .change(bota_core::unstable_current_move_pct(wearer.hero_level));
                 }
             }
+            ModifierKind::FreezingField { scepter: true, .. } => {
+                sums.pace.change(
+                    rules::FREEZING_FIELD_SELF_SLOW_VALUE
+                        .talented(0, |k| k == "special_bonus_scepter")
+                        .int(),
+                );
+            }
             ModifierKind::SpellBlock
             | ModifierKind::EchoShell
             | ModifierKind::SoulHeal { .. }
@@ -1427,6 +1449,9 @@ fn add_modifiers<'a>(
             | ModifierKind::EssenceShiftBuff { .. }
             | ModifierKind::EssenceShiftDebuff
             | ModifierKind::EyeOfTheStorm { .. }
+            | ModifierKind::FreezingField { scepter: false, .. }
+            | ModifierKind::Frostbite { .. }
+            | ModifierKind::CrystalCloneStatue { .. }
             | ModifierKind::DelayedSpell { .. }
             | ModifierKind::AuraEmitter { .. }
             | ModifierKind::Control { .. }

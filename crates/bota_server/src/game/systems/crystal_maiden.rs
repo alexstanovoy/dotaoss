@@ -1,0 +1,453 @@
+//! Crystal Maiden's abilities: Crystal Nova, Frostbite, Arcane Aura, Freezing Field,
+//! Shard Crystal Clone, and innate Glacial Guard.
+
+use bota_core::{ModifierKind as Mk, Stat, facing_towards, kind_def, point_ahead, rules as r};
+use bota_proto::{
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, HeroId, Inflictor, Target,
+    UnitKind, Vec2,
+};
+
+use crate::engine::Entity;
+use crate::game::{
+    ActionPhase, ActionState, CooldownAdjust, CrystalCloneHop, Def, Level, Modifier, Purpose,
+    World, cm_stat_buff, freezing_field_mod, frostbite_mod, glacial_guard_barrier,
+};
+
+impl World {
+    pub(crate) fn has_freezing_field(&self, u: Entity) -> bool {
+        self.modifiers.get(u).is_some_and(|m| {
+            m.active()
+                .any(|h| matches!(h.kind, Mk::FreezingField { .. }))
+        })
+    }
+
+    pub(crate) fn can_frostbite_own_clone(&self, cm: Entity, ab: Ab, u: Entity) -> bool {
+        ab == Ab::FROSTBITE && self.is_own_clone(cm, u)
+    }
+
+    fn is_own_clone(&self, cm: Entity, u: Entity) -> bool {
+        self.alive(u)
+            && self.modifiers.get(u).is_some_and(|m| {
+                m.active().any(|h| {
+                    h.source == Some(cm) && matches!(h.kind, Mk::CrystalCloneStatue { .. })
+                })
+            })
+    }
+
+    fn put_cm(&mut self, on: Entity, kind: Mk, cm: Entity, ab: Ab, dur: u32) {
+        self.apply_ability_mod(on, kind, Some(cm), ab, Some(dur));
+    }
+
+    fn blast(
+        &mut self,
+        cm: Entity,
+        at: Vec2,
+        rad: Fixed,
+        ab: Ab,
+        dmg: i32,
+        amp: i32,
+    ) -> Vec<Entity> {
+        let Some(side) = self.team.get(cm).copied() else {
+            return Vec::new();
+        };
+        let enemies = self.area_enemies(at, side, rad, false);
+        for &v in &enemies {
+            self.push_spell_hit(Some(cm), ab, v, dmg, Dk::Magical, amp);
+        }
+        for e in self.entities.iter().collect::<Vec<_>>() {
+            if self.is_own_clone(cm, e) && self.pos(e).is_some_and(|p| p.within(at, rad)) {
+                self.push_spell_hit(Some(cm), ab, e, dmg, Dk::Magical, amp);
+            }
+        }
+        enemies
+    }
+
+    /// Q — Crystal Nova: instant Magical AoE damage, MS/AS slow, and `6.0s` flying vision.
+    pub(crate) fn cast_crystal_nova(&mut self, cm: Entity, lvl: usize, target: Target) -> bool {
+        assert!(lvl < r::CRYSTAL_NOVA_MOVE_SLOW_PCT.len());
+        let (Target::Pos(at), Some(side)) = (target, self.team.get(cm).copied()) else {
+            return false;
+        };
+        if !self.alive(cm) {
+            return false;
+        }
+        let ru = bota_core::widened(r::CRYSTAL_NOVA_RADIUS, self.aoe_bonus_of(cm));
+        let dmg = self.talented(cm, r::CRYSTAL_NOVA_DAMAGE_VALUE, lvl).int();
+        let amp = self.outgoing_spell_amp_bp(Some(cm), Dk::Magical);
+        let ms = r::CRYSTAL_NOVA_MOVE_SLOW_PCT[lvl];
+        let atk = r::CRYSTAL_NOVA_ATTACK_SLOW[lvl];
+        let debuff = cm_stat_buff(
+            Ef::CRYSTAL_NOVA,
+            &[(Stat::MovePct, ms), (Stat::AttackSpeed, atk)],
+            false,
+        );
+        for v in self.blast(cm, at, r::units(ru), Ab::CRYSTAL_NOVA, dmg, amp) {
+            self.put_cm(
+                v,
+                debuff,
+                cm,
+                Ab::CRYSTAL_NOVA,
+                r::CRYSTAL_NOVA_DURATION_TICKS,
+            );
+        }
+        self.add_fow_viewer(side, at, ru, r::CRYSTAL_NOVA_VISION_TICKS);
+        true
+    }
+
+    /// W — Frostbite: unit-target enemy (or own Crystal Clone) root, disarm, True Sight, and DoT.
+    pub(crate) fn cast_frostbite(&mut self, cm: Entity, lvl: usize, target: Target) -> bool {
+        let range = self.ability_cast_range(cm, Ab::FROSTBITE, (lvl + 1) as u8, false);
+        if let Target::Unit(id) = target
+            && let Some(c) = self.of_wire(id)
+            && self.is_own_clone(cm, c)
+            && self.within_reach(cm, c, r::units(self.reach_of(cm, range)))
+        {
+            self.apply_frostbite(cm, c, lvl);
+            return true;
+        }
+        let r = self.resolve_ability_unit_target(cm, Ab::FROSTBITE, target, Some(range), false);
+        let Some((on, false)) = r else { return false };
+        self.apply_frostbite(cm, on, lvl);
+        true
+    }
+
+    pub(crate) fn apply_frostbite(&mut self, cm: Entity, on: Entity, lvl: usize) {
+        if !self.alive(on) || self.is_spell_blocked(on, false) {
+            return;
+        }
+        let dur = self
+            .talented(cm, r::FROSTBITE_DURATION_VALUE, lvl)
+            .secs()
+            .ticks();
+        let creep = self.kind.get(on).is_some_and(|&k| kind_def(k).creep)
+            && !self.def.get(on).is_some_and(|Def(d)| d.ancient);
+        let td = bota_core::frostbite_tick_damage(creep);
+        let amp = self.outgoing_spell_amp_bp(Some(cm), Dk::Magical);
+        self.put_cm(
+            on,
+            frostbite_mod(td, self.tick, amp),
+            cm,
+            Ab::FROSTBITE,
+            dur,
+        );
+    }
+
+    /// Ticks Frostbite every `0.25s` (`elapsed * 4 / 30`, alternating `8`/`7` ticks at 30 Hz).
+    pub(crate) fn tick_frostbite(&mut self, on: Entity, m: Modifier) {
+        let Mk::Frostbite {
+            tick_damage: td,
+            beats_done: done,
+            since,
+            damage_amp_bp: amp,
+        } = m.kind
+        else {
+            return;
+        };
+        let elapsed = self.tick.saturating_sub(since);
+        let due = bota_core::frostbite_beats_due(elapsed, m.ticks_left == Some(1));
+        if !self.alive(on) || due <= done {
+            return;
+        }
+        let dmg = td.saturating_mul(i32::from(due - done));
+        if !self.is_spell_blocked(on, false) && dmg > 0 {
+            self.push_spell_hit(m.source, Ab::FROSTBITE, on, dmg, Dk::Magical, amp);
+        }
+        if let Some(mods) = self.modifiers.get_mut(on)
+            && let Some(h) = mods
+                .0
+                .iter_mut()
+                .find(|h| h.kind == m.kind && h.source == m.source)
+            && let Mk::Frostbite { beats_done, .. } = &mut h.kind
+        {
+            *beats_done = due;
+        }
+    }
+
+    /// Innate Glacial Guard: converts `(30 + 2*lvl + 20?)%` of mana spent into an `8.0s` barrier.
+    pub(crate) fn on_ability_mana_spent_glacial_guard(&mut self, cm: Entity, mana: i32) {
+        let is_cm = self
+            .seats
+            .iter()
+            .any(|s| s.unit == Some(cm) && s.hero == HeroId::CRYSTAL_MAIDEN);
+        if mana <= 0 || !is_cm || !self.alive(cm) || self.wears_illusion(cm) || self.broken(cm) {
+            return;
+        }
+        let base = self
+            .talented(cm, r::GLACIAL_GUARD_MANA_MULTIPLIER_VALUE, 0)
+            .int();
+        let pct =
+            bota_core::glacial_guard_barrier_pct(base, self.level.get(cm).map_or(1, |Level(l)| *l));
+        let add = bota_core::glacial_guard_barrier_amount(mana, pct);
+        if add <= 0 {
+            return;
+        }
+        let prev = self.modifiers.get(cm).map_or(0, |m| {
+            m.active().fold(0, |a, h| match h.kind {
+                Mk::Barrier {
+                    effect: Ef::CRYSTAL_NOVA_BARRIER,
+                    left,
+                    ..
+                } => left.max(0),
+                _ => a,
+            })
+        });
+        let kind = glacial_guard_barrier(prev.saturating_add(add));
+        let dur = r::GLACIAL_GUARD_BARRIER_TICKS;
+        self.put_cm(cm, kind, cm, Ab::GLACIAL_GUARD, dur);
+    }
+
+    pub(crate) fn freezing_field_begins(
+        &mut self,
+        cm: Entity,
+        _: Target,
+    ) -> Option<CooldownAdjust> {
+        if !self.alive(cm) {
+            return None;
+        }
+        let lvl = usize::from(self.carried_level(cm, Ab::FREEZING_FIELD).max(1) - 1).min(2);
+        let dmg = self.talented(cm, r::FREEZING_FIELD_DAMAGE_VALUE, lvl).int();
+        let amp = self.outgoing_spell_amp_bp(Some(cm), Dk::Magical);
+        let kind = freezing_field_mod(lvl as u8, self.tick, self.has_scepter(cm), dmg, amp);
+        self.crystal_maiden
+            .freezing_field_dwell
+            .retain(|d| d.caster != cm);
+        self.put_cm(
+            cm,
+            kind,
+            cm,
+            Ab::FREEZING_FIELD,
+            r::FREEZING_FIELD_CHANNEL_TICKS,
+        );
+        self.refresh_stats_of(cm);
+        Some(CooldownAdjust::None)
+    }
+
+    pub(crate) fn freezing_field_ends(&mut self, cm: Entity, _: Target) {
+        if let Some(m) = self.modifiers.get_mut(cm) {
+            m.0.retain(|h| !matches!(h.kind, Mk::FreezingField { .. }));
+        }
+        self.crystal_maiden
+            .freezing_field_dwell
+            .retain(|d| d.caster != cm);
+    }
+
+    pub(crate) fn cast_freezing_field_stop(&mut self, cm: Entity) -> bool {
+        if !self.has_freezing_field(cm) {
+            return false;
+        }
+        self.freezing_field_ends(cm, Target::None);
+        if let Some(a) = self.action.get(cm)
+            && let ActionState::CastAbility {
+                slot,
+                phase: ActionPhase::During { .. },
+                ..
+            } = a.state
+            && self.ability_in(cm, slot) == Ab::FREEZING_FIELD
+        {
+            self.cancel_action(cm);
+        }
+        true
+    }
+
+    pub(crate) fn tick_freezing_field(&mut self, cm: Entity, m: Modifier) {
+        let Mk::FreezingField {
+            level,
+            since,
+            explosions_done: mut done,
+            scepter,
+            damage: dmg,
+            damage_amp_bp: amp,
+        } = m.kind
+        else {
+            return;
+        };
+        if !self.alive(cm) || (scepter && (self.held(cm) || self.silenced(cm) || self.feared(cm))) {
+            self.freezing_field_ends(cm, Target::None);
+            return;
+        }
+        let (Some(at), Some(side)) = (self.pos(cm), self.team.get(cm).copied()) else {
+            return;
+        };
+        let idx = usize::from(level).min(2);
+        let enemies = self.area_enemies(
+            at,
+            side,
+            self.widened_of(cm, r::FREEZING_FIELD_RADIUS),
+            false,
+        );
+        let slow = [
+            (Stat::MovePct, r::FREEZING_FIELD_MOVE_SLOW_PCT),
+            (Stat::AttackSpeed, r::FREEZING_FIELD_ATTACK_SLOW[idx]),
+        ];
+        let debuff = cm_stat_buff(Ef::FREEZING_FIELD_SLOW, &slow, false);
+        let slow_dur = r::FREEZING_FIELD_SLOW_TICKS;
+        for &v in &enemies {
+            self.put_cm(v, debuff, cm, Ab::FREEZING_FIELD, slow_dur);
+        }
+        if scepter {
+            let fb = usize::from(self.carried_level(cm, Ab::FROSTBITE).max(1) - 1);
+            let d = self.talented(cm, r::FREEZING_FIELD_FROSTBITE_DELAY_VALUE, 0);
+            let lim = if d.0 > 0 { d.secs().ticks() as u16 } else { 0 };
+            for v in self.crystal_maiden.advance_dwell(cm, &enemies, lim) {
+                self.apply_frostbite(cm, v, fb);
+            }
+        }
+        if m.ticks_left == Some(1) {
+            self.crystal_maiden
+                .freezing_field_dwell
+                .retain(|d| d.caster != cm);
+        }
+        let val = r::FREEZING_FIELD_SCEPTER_BONUS_EXPLOSIONS_VALUE;
+        let bonus = if scepter {
+            self.talented(cm, val, idx).int()
+        } else {
+            0
+        };
+        let due = bota_core::freezing_field_explosions_due(self.tick.saturating_sub(since), bonus);
+        if due <= done {
+            return;
+        }
+        let exp_r = self.widened_of(cm, r::FREEZING_FIELD_EXPLOSION_RADIUS);
+        let min_d = r::FREEZING_FIELD_MIN_DIST;
+        let max_d = bota_core::widened(r::FREEZING_FIELD_MAX_DIST, self.aoe_bonus_of(cm));
+        let span = (max_d - min_d).max(1) as u32;
+        while done < due {
+            let off = self.rng.global(Purpose::HitOrder).below(16_384) as u16;
+            let brads = (u16::from(done % 4) * 16_384).wrapping_add(off);
+            let dist = min_d + self.rng.global(Purpose::HitOrder).below(span) as i32;
+            let spot = point_ahead(at, Angle { brads }, r::units(dist));
+            self.blast(cm, spot, exp_r, Ab::FREEZING_FIELD, dmg, amp);
+            done += 1;
+        }
+        if let Some(mods) = self.modifiers.get_mut(cm)
+            && let Some(h) = mods
+                .0
+                .iter_mut()
+                .find(|h| matches!(h.kind, Mk::FreezingField { .. }))
+            && let Mk::FreezingField {
+                explosions_done, ..
+            } = &mut h.kind
+        {
+            *explosions_done = done;
+        }
+    }
+
+    /// D (Shard) — Crystal Clone: disjoints, slides `275` units over `0.3s`, leaves `150` HP clone.
+    pub(crate) fn cast_crystal_clone(&mut self, cm: Entity, target: Target) -> bool {
+        if !self.alive(cm) || !self.has_shard(cm) {
+            return false;
+        }
+        let (Some(from), Some(side)) = (self.pos(cm), self.team.get(cm).copied()) else {
+            return false;
+        };
+        let brads = match target {
+            Target::Pos(aim) if aim != from => facing_towards(from, aim).brads,
+            _ => self.transform.get(cm).map_or(0, |t| t.facing.brads),
+        };
+        self.disjoint(cm);
+        let clone = self.spawn_body(&bota_core::CRYSTAL_CLONE_UNIT, side, from);
+        self.give_hull(clone, &bota_core::CRYSTAL_CLONE_UNIT);
+        let radius = bota_core::widened(r::CRYSTAL_CLONE_FROSTBITE_RADIUS, self.aoe_bonus_of(cm));
+        let fb = self.carried_level(cm, Ab::FROSTBITE).max(1) - 1;
+        let dur = r::CRYSTAL_CLONE_DURATION_TICKS;
+        let statue = Mk::CrystalCloneStatue {
+            radius,
+            frostbite_level: fb,
+        };
+        self.put_cm(clone, statue, cm, Ab::CRYSTAL_CLONE, dur);
+        self.put_cm(clone, Mk::TimedLife, cm, Ab::CRYSTAL_CLONE, dur);
+        self.refresh_stats_of(clone);
+        let (dist, ticks) = (r::CRYSTAL_CLONE_HOP_DISTANCE, r::CRYSTAL_CLONE_HOP_TICKS);
+        self.crystal_maiden
+            .clone_hops
+            .push(CrystalCloneHop::new(cm, brads, dist, ticks));
+        true
+    }
+
+    /// Shatters a Crystal Clone statue (on death or expiry), Frostbiting enemies in radius.
+    pub(crate) fn shatter_crystal_clone(&mut self, clone: Entity) {
+        let Some((cm, radius, fb)) = self.modifiers.get(clone).and_then(|m| {
+            m.active().find_map(|h| match h.kind {
+                Mk::CrystalCloneStatue {
+                    radius,
+                    frostbite_level,
+                } => Some((h.source?, radius, frostbite_level)),
+                _ => None,
+            })
+        }) else {
+            return;
+        };
+        if let Some(m) = self.modifiers.get_mut(clone) {
+            m.0.retain(|h| !matches!(h.kind, Mk::CrystalCloneStatue { .. }));
+        }
+        if let (Some(at), Some(side)) = (self.pos(clone), self.team.get(cm).copied()) {
+            for v in self.area_enemies(at, side, r::units(radius), false) {
+                self.apply_frostbite(cm, v, usize::from(fb));
+            }
+        }
+    }
+
+    /// Per-tick Crystal Maiden update: Arcane Aura and Crystal Clone slide steps.
+    pub(crate) fn tick_crystal_maiden(&mut self) {
+        let inf = Some(Inflictor::Ability(Ab::BRILLIANCE_AURA));
+        let all: Vec<_> = self.entities.iter().collect();
+        for &cm in &all {
+            let lvl = self.carried_level(cm, Ab::BRILLIANCE_AURA);
+            if lvl == 0 || !self.alive(cm) || self.wears_illusion(cm) || self.is_swallowed(cm) {
+                continue;
+            }
+            let (Some(at), Some(side)) = (self.pos(cm), self.team.get(cm).copied()) else {
+                continue;
+            };
+            let prox = self.widened_of(cm, r::BRILLIANCE_AURA_PROX_RADIUS);
+            for &a in &all {
+                if self.alive(a)
+                    && self.team.get(a) == Some(&side)
+                    && self.kind.get(a) == Some(&UnitKind::Hero)
+                    && !self.stats.get(a).is_some_and(|s| s.invulnerable)
+                {
+                    let near = self.pos(a).is_some_and(|p| p.within(at, prox));
+                    let regen =
+                        bota_core::brilliance_aura_regen_hundredths(usize::from(lvl - 1), near);
+                    let kind = cm_stat_buff(
+                        Ef::BRILLIANCE_AURA_EFFECT,
+                        &[(Stat::ManaRegen, regen)],
+                        true,
+                    );
+                    let m = Modifier {
+                        breakable: true,
+                        ..Modifier::new(kind, Some(cm), inf, Some(r::AURA_LINGER_TICKS))
+                    };
+                    self.store_modifier(a, m);
+                }
+            }
+        }
+        let hops = std::mem::take(&mut self.crystal_maiden.clone_hops);
+        for mut hop in hops {
+            let Some(delta) = self.alive(hop.unit).then(|| hop.next_delta()).flatten() else {
+                continue;
+            };
+            if delta > 0
+                && let Some(pos) = self.pos(hop.unit)
+            {
+                let to = point_ahead(
+                    pos,
+                    Angle {
+                        brads: hop.dir_brads,
+                    },
+                    r::units(delta),
+                );
+                let at = self
+                    .landing_clear(hop.unit, to)
+                    .then_some(to)
+                    .or_else(|| self.open_ground_back(hop.unit, pos, to));
+                if let (Some(at), Some(tr)) = (at, self.transform.get_mut(hop.unit)) {
+                    tr.pos = at;
+                }
+            }
+            if hop.step_done < hop.total_ticks {
+                self.crystal_maiden.clone_hops.push(hop);
+            }
+        }
+    }
+}

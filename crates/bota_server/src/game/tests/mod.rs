@@ -20,6 +20,7 @@ mod combining;
 mod core_rules;
 mod courier;
 mod creep_ai;
+mod crystal_maiden;
 mod dead_purchases;
 mod dead_shop;
 mod death_prophet;

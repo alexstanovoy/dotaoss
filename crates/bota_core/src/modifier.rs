@@ -878,6 +878,30 @@ macro_rules! with_modifier_kinds {
                 next_strike_tick: u32,
                 scepter: bool,
             },
+            166 =>
+            /// Crystal Maiden's Frostbite (`modifier_crystal_maiden_frostbite`): root, disarm, True Sight, DoT.
+            Frostbite {
+                tick_damage: i32,
+                beats_done: u8,
+                since: u32,
+                damage_amp_bp: i32,
+            },
+            167 =>
+            /// Crystal Maiden's active Freezing Field (`modifier_crystal_maiden_freezing_field`).
+            FreezingField {
+                level: u8,
+                since: u32,
+                explosions_done: u8,
+                scepter: bool,
+                damage: i32,
+                damage_amp_bp: i32,
+            },
+            168 =>
+            /// Crystal Maiden's Crystal Clone frozen statue (`modifier_crystal_maiden_crystal_clone_statue`).
+            CrystalCloneStatue {
+                radius: i32,
+                frostbite_level: u8,
+            },
         }
     };
 }
@@ -1118,6 +1142,9 @@ impl ModifierKind {
             ModifierKind::Afterburner { .. } => EffectId::AFTERBURNER,
             ModifierKind::UnstableCurrent => EffectId::UNSTABLE_CURRENT,
             ModifierKind::EyeOfTheStorm { .. } => EffectId::EYE_OF_THE_STORM,
+            ModifierKind::Frostbite { .. } => EffectId::FROSTBITE,
+            ModifierKind::FreezingField { .. } => EffectId::FREEZING_FIELD,
+            ModifierKind::CrystalCloneStatue { .. } => EffectId::CRYSTAL_CLONE_STATUE,
         }
     }
 
@@ -1159,6 +1186,7 @@ impl ModifierKind {
                     true_sight_and_vision: true,
                     ..
                 }
+                | ModifierKind::Frostbite { .. }
         )
     }
 
@@ -1255,6 +1283,7 @@ impl ModifierKind {
             }
             ModifierKind::Hexed { .. } => matches!(kind, Control::Silence | Control::Disarm),
             ModifierKind::SmokeScreen { .. } => kind == Control::Silence,
+            ModifierKind::Frostbite { .. } => matches!(kind, Control::Root | Control::Disarm),
             ModifierKind::Swallowed { lock_ticks } => lock_ticks > 0 && kind == Control::Stun,
             ModifierKind::Rooted => kind == Control::Root,
             ModifierKind::Disarmed => kind == Control::Disarm,
@@ -1307,7 +1336,8 @@ impl ModifierKind {
             ModifierKind::SonicWaveDamage { .. }
             | ModifierKind::Maledict { .. }
             | ModifierKind::ViperNethertoxin { .. }
-            | ModifierKind::CorrosiveSkinSlow { .. } => StatusFlags::DOT,
+            | ModifierKind::CorrosiveSkinSlow { .. }
+            | ModifierKind::Frostbite { .. } => StatusFlags::DOT,
             ModifierKind::BattleHunger { facing_away, .. } => {
                 StatusFlags::DOT | if facing_away { StatusFlags::SLOWED } else { 0 }
             }

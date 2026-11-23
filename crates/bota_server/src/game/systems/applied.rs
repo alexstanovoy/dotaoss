@@ -108,6 +108,9 @@ impl World {
         if id == AbilityId::TRICKS_OF_THE_TRADE {
             return self.tricks_duration_ticks(entity);
         }
+        if id == AbilityId::FREEZING_FIELD && self.has_scepter(entity) {
+            return 0;
+        }
         if let Some(value) = imported(id, "AbilityChannelTime") {
             let at = usize::from(level.max(1) - 1);
             return self.talented(entity, value, at).secs().ticks();
