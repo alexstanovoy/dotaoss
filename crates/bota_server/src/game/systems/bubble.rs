@@ -73,6 +73,13 @@ pub fn soak(on_it: &mut Modifiers, mut taken: i32, kind: bota_proto::DamageKind)
                     held.ticks_left = Some(0);
                 }
             }
+            ModifierKind::ItemInvis {
+                magic_barrier_left, ..
+            } if kind == bota_proto::DamageKind::Magical && *magic_barrier_left > 0 => {
+                let soaked = taken.min((*magic_barrier_left).max(0));
+                *magic_barrier_left -= soaked;
+                taken -= soaked;
+            }
             _ => {}
         }
     }

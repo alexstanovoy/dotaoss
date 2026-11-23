@@ -24,14 +24,18 @@ pub fn milli(text: &str) -> Result<Milli, String> {
         None => (digits, ""),
     };
     let is_digits = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
-    if whole.is_empty() || !is_digits(whole) || !is_digits(fraction) {
+    if (whole.is_empty() && fraction.is_empty()) || !is_digits(whole) || !is_digits(fraction) {
         return Err(bad());
     }
     let (fraction, beyond) = fraction.split_at(fraction.len().min(3));
     if beyond.bytes().any(|b| b != b'0') {
         return Err(bad());
     }
-    let whole: Milli = whole.parse().map_err(|_| bad())?;
+    let whole: Milli = if whole.is_empty() {
+        0
+    } else {
+        whole.parse().map_err(|_| bad())?
+    };
     let mut thousandths: Milli = 0;
     for (place, digit) in fraction.bytes().enumerate() {
         thousandths += Milli::from(digit - b'0') * [100, 10, 1][place];
@@ -68,6 +72,7 @@ mod tests {
     #[test]
     fn a_script_number_reads_exactly_or_not_at_all() {
         assert_eq!(milli("0.25"), Ok(250));
+        assert_eq!(milli(".5"), Ok(500));
         assert_eq!(milli("-15"), Ok(-15_000));
         assert_eq!(milli("7.0"), Ok(7000));
         assert_eq!(
@@ -84,7 +89,7 @@ mod tests {
             "1e3",
             "0.0001",
             "+5",
-            ".5",
+            ".",
             "5.",
             "1.2.3",
             "=12",

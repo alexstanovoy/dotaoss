@@ -34,12 +34,12 @@ impl World {
         let fountain = fountain_pos(self.map, side);
         let (building, clicked) = match target {
             Target::Pos(pos) => {
-                let building = self.nearest_scroll_building(side, pos)?;
+                let building = self.nearest_scroll_target(user, side, pos)?;
                 (building, pos)
             }
             Target::Unit(id) => {
                 let building = self.of_wire(id)?;
-                if !self.takes_scrolls_of(building, side) {
+                if !self.takes_scroll_from(user, building, side) {
                     return None;
                 }
                 let at = self.pos(building)?;
@@ -71,12 +71,38 @@ impl World {
             && self.alive(entity)
     }
 
-    /// The standing allied building nearest a spot, the first in slot order
+    /// Whether `entity` is a valid TP target for `user` on `side` (buildings always;
+    /// allied creeps with Boots of Travel 1+; allied heroes with Boots of Travel 2).
+    fn takes_scroll_from(&self, user: Entity, entity: Entity, side: Team) -> bool {
+        if self.takes_scrolls_of(entity, side) {
+            return true;
+        }
+        let tier = self.travel_boots_tier(user);
+        if tier == 0
+            || entity == user
+            || self.team.get(entity) != Some(&side)
+            || !self.alive(entity)
+        {
+            return false;
+        }
+        let Some(kind) = self.kind.get(entity).copied() else {
+            return false;
+        };
+        if kind == UnitKind::Hero {
+            tier >= 2
+        } else if kind_def(kind).creep {
+            tier >= 1
+        } else {
+            false
+        }
+    }
+
+    /// The standing allied TP target nearest a spot, the first in slot order
     /// of those equally near.
-    fn nearest_scroll_building(&self, side: Team, to: Vec2) -> Option<Entity> {
+    fn nearest_scroll_target(&self, user: Entity, side: Team, to: Vec2) -> Option<Entity> {
         let mut best: Option<(i64, Entity)> = None;
         for entity in self.entities.iter() {
-            if !self.takes_scrolls_of(entity, side) {
+            if !self.takes_scroll_from(user, entity, side) {
                 continue;
             }
             let Some(at) = self.pos(entity) else {
@@ -318,7 +344,16 @@ impl World {
         let Some(teleport) = self.teleport_of(user).filter(|teleport| teleport.live) else {
             return;
         };
-        let landing = self.open_landing_for(user, teleport.landing);
+        let aim = if self
+            .kind
+            .get(teleport.building)
+            .is_some_and(|&k| !kind_def(k).structure)
+        {
+            self.pos(teleport.building).unwrap_or(teleport.landing)
+        } else {
+            teleport.landing
+        };
+        let landing = self.open_landing_for(user, aim);
         self.end_teleport(user, landing.is_some());
         let Some(landing) = landing else {
             return;
@@ -328,7 +363,9 @@ impl World {
         }
         self.forget_walk(user);
         self.set_order(user, UnitOrder::Idle);
-        self.spend_charge(user, slot);
+        if self.travel_boots_tier(user) == 0 {
+            self.spend_charge(user, slot);
+        }
     }
 
     /// Ends a channel under way, telling both sides on this tick whether the

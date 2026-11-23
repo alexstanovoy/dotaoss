@@ -139,6 +139,10 @@ fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
         }
         // What one item lays freshens its own; another item's stays.
         (ModifierKind::Laid { item: had, .. }, ModifierKind::Laid { item, .. }) => had == item,
+        (
+            ModifierKind::LaidMagicResist { item: had, .. },
+            ModifierKind::LaidMagicResist { item, .. },
+        ) => had == item,
         // Each Regeneration Rune taken is an instance of its own
         // [LIQ Runes].
         (ModifierKind::RuneRegeneration { .. }, ModifierKind::RuneRegeneration { .. }) => false,

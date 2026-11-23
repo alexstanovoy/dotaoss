@@ -376,6 +376,102 @@ impl ItemId {
     pub const VANGUARD: ItemId = ItemId(129);
     /// Dota's `item_grisgris`: Witch Doctor's innate gold-accumulating consumable.
     pub const GRISGRIS: ItemId = ItemId(230);
+    pub const RECIPE_DAGON: ItemId = ItemId(273);
+    pub const DAGON: ItemId = ItemId(274);
+    pub const DAGON_2: ItemId = ItemId(275);
+    pub const DAGON_3: ItemId = ItemId(276);
+    pub const DAGON_4: ItemId = ItemId(277);
+    pub const DAGON_5: ItemId = ItemId(278);
+    pub const SKADI: ItemId = ItemId(279);
+    pub const DESOLATOR: ItemId = ItemId(280);
+    pub const MAGE_SLAYER: ItemId = ItemId(281);
+    pub const RECIPE_WITCH_BLADE: ItemId = ItemId(282);
+    pub const WITCH_BLADE: ItemId = ItemId(283);
+    pub const RECIPE_DEVASTATOR: ItemId = ItemId(284);
+    pub const DEVASTATOR: ItemId = ItemId(285);
+    pub const RECIPE_HYDRAS_BREATH: ItemId = ItemId(286);
+    pub const HYDRAS_BREATH: ItemId = ItemId(287);
+    pub const RECIPE_DIFFUSAL_BLADE: ItemId = ItemId(288);
+    pub const DIFFUSAL_BLADE: ItemId = ItemId(289);
+    pub const RECIPE_DISPERSER: ItemId = ItemId(290);
+    pub const DISPERSER: ItemId = ItemId(291);
+    pub const ECHO_SABRE: ItemId = ItemId(292);
+    /// Dota's `item_arcane_blink`: Arcane Blink.
+    pub const ARCANE_BLINK: ItemId = ItemId(293);
+    /// Dota's `item_swift_blink`: Swift Blink.
+    pub const SWIFT_BLINK: ItemId = ItemId(294);
+    /// Dota's `item_overwhelming_blink`: Overwhelming Blink.
+    pub const OVERWHELMING_BLINK: ItemId = ItemId(295);
+    /// Dota's `item_force_staff`: Force Staff.
+    pub const FORCE_STAFF: ItemId = ItemId(296);
+    /// Dota's `item_hurricane_pike`: Hurricane Pike.
+    pub const HURRICANE_PIKE: ItemId = ItemId(297);
+    /// Dota's `item_harpoon`: Harpoon.
+    pub const HARPOON: ItemId = ItemId(298);
+    /// Dota's `item_caduceus`: Caduceus.
+    pub const CADUCEUS: ItemId = ItemId(299);
+    /// Dota's `item_cyclone`: Eul's Scepter of Divinity.
+    pub const CYCLONE: ItemId = ItemId(300);
+    /// Dota's `item_wind_waker`: Wind Waker.
+    pub const WIND_WAKER: ItemId = ItemId(301);
+    /// Dota's `item_sphere`: Linken's Sphere.
+    pub const LINKENS_SPHERE: ItemId = ItemId(302);
+    /// Dota's `item_lotus_orb`: Lotus Orb.
+    pub const LOTUS_ORB: ItemId = ItemId(303);
+    /// Dota's `item_shadow_amulet`: Shadow Amulet.
+    pub const SHADOW_AMULET: ItemId = ItemId(304);
+    /// Dota's `item_glimmer_cape`: Glimmer Cape.
+    pub const GLIMMER_CAPE: ItemId = ItemId(305);
+    /// Dota's `item_invis_sword`: Shadow Blade.
+    pub const SHADOW_BLADE: ItemId = ItemId(306);
+    /// Dota's `item_silver_edge`: Silver Edge.
+    pub const SILVER_EDGE: ItemId = ItemId(307);
+    /// Dota's `item_dust`: Dust of Appearance.
+    pub const DUST_OF_APPEARANCE: ItemId = ItemId(308);
+    /// Dota's `item_gem`: Gem of True Sight.
+    pub const GEM_OF_TRUE_SIGHT: ItemId = ItemId(309);
+    /// Dota's `item_smoke_of_deceit`: Smoke of Deceit.
+    pub const SMOKE_OF_DECEIT: ItemId = ItemId(310);
+    /// Dota's `item_phylactery`: Phylactery.
+    pub const PHYLACTERY: ItemId = ItemId(322);
+    /// Dota's `item_urn_of_shadows`: death-charged ally heal or enemy DoT.
+    pub const URN_OF_SHADOWS: ItemId = ItemId(325);
+    /// Dota's `item_spirit_vessel`: upgraded Urn with % HP drain and heal reduction.
+    pub const SPIRIT_VESSEL: ItemId = ItemId(327);
+    /// Dota's `item_holy_locket`: upgraded Magic Wand with periodic charges and ally cast.
+    pub const HOLY_LOCKET: ItemId = ItemId(329);
+    /// Dota's `item_bloodslinger`: reusable Blood Grenade upgrade with decaying slow.
+    pub const BLOODSLINGER: ItemId = ItemId(331);
+    /// Dota's `item_essence_distiller`: upgraded Urn that can drop a latching ground soul bottle.
+    pub const ESSENCE_DISTILLER: ItemId = ItemId(333);
+    /// Dota's `item_consecrated_wraps`: recharging 3-charge all-damage barrier and speed burst.
+    pub const CONSECRATED_WRAPS: ItemId = ItemId(335);
+    /// Dota's `item_manta`: Manta Style.
+    pub const MANTA: ItemId = ItemId(337);
+    /// Dota's `item_armlet`: Armlet of Mordiggian.
+    pub const ARMLET: ItemId = ItemId(338);
+    /// Dota's `item_berserkers_sabatons`: Berserker's Sabatons.
+    pub const BERSERKERS_SABATONS: ItemId = ItemId(339);
+    /// Dota's `item_aeon_disk`: Aeon Disk.
+    pub const AEON_DISK: ItemId = ItemId(340);
+    /// Dota's `item_hand_of_midas`: Hand of Midas.
+    pub const HAND_OF_MIDAS: ItemId = ItemId(341);
+    /// Dota's `item_helm_of_the_dominator`: Helm of the Dominator.
+    pub const HELM_OF_THE_DOMINATOR: ItemId = ItemId(342);
+    /// Dota's `item_helm_of_the_overlord`: Helm of the Overlord.
+    pub const HELM_OF_THE_OVERLORD: ItemId = ItemId(343);
+    /// Dota's `item_travel_boots`: Boots of Travel.
+    pub const TRAVEL_BOOTS: ItemId = ItemId(344);
+    /// Dota's `item_travel_boots_2`: Boots of Travel 2.
+    pub const TRAVEL_BOOTS_2: ItemId = ItemId(345);
+    /// Dota's `item_meteor_hammer`: Meteor Hammer.
+    pub const METEOR_HAMMER: ItemId = ItemId(346);
+    /// Dota's `item_starforge`: Starforge.
+    pub const STARFORGE: ItemId = ItemId(347);
+    /// Dota's `item_mjollnir`: Mjollnir.
+    pub const MJOLLNIR: ItemId = ItemId(348);
+    /// Dota's `item_rapier`: Divine Rapier.
+    pub const RAPIER: ItemId = ItemId(349);
 }
 
 /// What did something: the ability or the item a unit used, as Dota's combat
@@ -659,6 +755,81 @@ impl EffectId {
     pub const VOODOO_SWITCHEROO: EffectId = EffectId(169);
     /// Witch Doctor's Gris-Gris gold accumulator (`modifier_item_grisgris_counter`).
     pub const GRISGRIS_COUNTER: EffectId = EffectId(170);
+    pub const SKADI_SLOW: EffectId = EffectId(193);
+    pub const DESOLATOR_CORRUPTION: EffectId = EffectId(194);
+    pub const DESOLATOR_SOUL_STEALER: EffectId = EffectId(195);
+    pub const MAGE_SLAYER_DEBUFF: EffectId = EffectId(196);
+    pub const WITCH_BLADE_SLOW: EffectId = EffectId(197);
+    pub const DEVASTATOR_SLOW: EffectId = EffectId(198);
+    pub const DEVASTATOR_MAGIC_RESIST: EffectId = EffectId(199);
+    pub const HYDRAS_BREATH_POISON: EffectId = EffectId(200);
+    pub const DIFFUSAL_BLADE_SLOW: EffectId = EffectId(201);
+    pub const DISPERSER_MOVESPEED_BUFF: EffectId = EffectId(202);
+    pub const ECHO_SABRE_SLOW: EffectId = EffectId(203);
+    /// Swift Blink phased movement speed and agility buff (`modifier_item_swift_blink_buff`).
+    pub const SWIFT_BLINK: EffectId = EffectId(204);
+    /// Overwhelming Blink slow and strength-scaled DoT (`modifier_item_overwhelming_blink_debuff`).
+    pub const OVERWHELMING_BLINK: EffectId = EffectId(205);
+    /// Hurricane Pike unlimited attack range and attack speed buff (`modifier_item_hurricane_pike_range`).
+    pub const HURRICANE_PIKE_RANGE: EffectId = EffectId(206);
+    /// Eul's Scepter cyclone invulnerability (`modifier_eul_cyclone`).
+    pub const CYCLONE: EffectId = EffectId(207);
+    /// Wind Waker cyclone invulnerability (`modifier_wind_waker`).
+    pub const WIND_WAKER: EffectId = EffectId(208);
+    /// Transferred Linken's Sphere spell block (`modifier_item_sphere_target`).
+    pub const SPHERE_TARGET: EffectId = EffectId(209);
+    /// Lotus Orb Echo Shell spell reflection (`modifier_item_lotus_orb_active`).
+    pub const LOTUS_ORB_ACTIVE: EffectId = EffectId(210);
+    /// Shadow Amulet fade invisibility (`modifier_item_shadow_amulet_fade`).
+    pub const SHADOW_AMULET_FADE: EffectId = EffectId(211);
+    /// Glimmer Cape fade invisibility and magic barrier (`modifier_item_glimmer_cape_fade`).
+    pub const GLIMMER_CAPE_FADE: EffectId = EffectId(212);
+    /// Shadow Blade windwalk invisibility (`modifier_item_invisibility_edge_windwalk`).
+    pub const SHADOW_BLADE_INVIS: EffectId = EffectId(213);
+    /// Silver Edge windwalk invisibility (`modifier_item_silver_edge_windwalk`).
+    pub const SILVER_EDGE_INVIS: EffectId = EffectId(214);
+    /// Dust of Appearance reveal and slow (`modifier_item_dustofappearance`).
+    pub const DUST_OF_APPEARANCE: EffectId = EffectId(215);
+    /// Caduceus / Phylactery enemy spell-proc slow (`modifier_item_caduceus_slow`).
+    pub const CADUCEUS_SLOW: EffectId = EffectId(216);
+    /// Caduceus allied spell-proc haste (`modifier_item_caduceus_haste`).
+    pub const CADUCEUS_HASTE: EffectId = EffectId(217);
+    /// Urn of Shadows ally heal (`modifier_item_urn_heal`).
+    pub const URN_HEAL: EffectId = EffectId(218);
+    /// Urn of Shadows enemy damage over time (`modifier_item_urn_damage`).
+    pub const URN_DAMAGE: EffectId = EffectId(219);
+    /// Spirit Vessel ally heal (`modifier_item_spirit_vessel_heal`).
+    pub const SPIRIT_VESSEL_HEAL: EffectId = EffectId(220);
+    /// Spirit Vessel enemy damage and heal reduction (`modifier_item_spirit_vessel_damage`).
+    pub const SPIRIT_VESSEL_DAMAGE: EffectId = EffectId(221);
+    /// Holy Locket active incoming heal amplification (`modifier_item_holy_locket_buff`).
+    pub const HOLY_LOCKET_BUFF: EffectId = EffectId(222);
+    /// Phylactery spell proc movement slow (`modifier_item_phylactery_slow`).
+    pub const PHYLACTERY_SLOW: EffectId = EffectId(223);
+    /// Bloodslinger impact debuff (`modifier_item_bloodslinger_debuff`).
+    pub const BLOODSLINGER_DEBUFF: EffectId = EffectId(224);
+    /// Essence Distiller ally heal (`modifier_item_essence_distiller_heal`).
+    pub const ESSENCE_DISTILLER_HEAL: EffectId = EffectId(225);
+    /// Essence Distiller enemy damage and vision reveal (`modifier_item_essence_distiller_damage`).
+    pub const ESSENCE_DISTILLER_DAMAGE: EffectId = EffectId(226);
+    /// Consecrated Wraps barrier and speed burst (`modifier_item_consecrated_wraps_barrier`).
+    pub const CONSECRATED_WRAPS_BARRIER: EffectId = EffectId(227);
+    /// Manta Style split invulnerability (`modifier_manta_phase`).
+    pub const MANTA_PHASE: EffectId = EffectId(228);
+    /// Armlet / Berserker's Sabatons active Unholy Strength (`modifier_item_armlet_unholy_strength`).
+    pub const UNHOLY_STRENGTH: EffectId = EffectId(229);
+    /// Aeon Disk Combo Breaker buff (`modifier_item_aeon_disk_buff`).
+    pub const AEON_DISK_BUFF: EffectId = EffectId(230);
+    /// Helm of the Dominator / Overlord dominated creep (`modifier_dominated`).
+    pub const DOMINATED: EffectId = EffectId(231);
+    /// Meteor Hammer / Starforge burn and slow debuff (`modifier_meteor_hammer_burn`).
+    pub const METEOR_HAMMER_BURN: EffectId = EffectId(232);
+    /// Mjollnir Static Charge ally buff (`modifier_item_mjollnir_static`).
+    pub const MJOLLNIR_STATIC: EffectId = EffectId(233);
+    /// Consecrated Wraps charge-gain movement speed burst (`modifier_item_consecrated_wraps_speed_buff`).
+    pub const CONSECRATED_WRAPS_SPEED_BUFF: EffectId = EffectId(234);
+    /// Starforge passive Frostfire Burn on stun expiry (`modifier_item_starforge_frostfire_burn`).
+    pub const STARFORGE_FROSTFIRE_BURN: EffectId = EffectId(235);
 }
 
 /// An index into a unit's ability slots, as listed in

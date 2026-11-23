@@ -9,8 +9,6 @@ use crate::game::{
     UnitOrder, World, in_stash, wire_id,
 };
 
-pub use bota_core::aimed_right;
-
 impl World {
     /// A world at tick zero for a match: the map standing, the setup's
     /// modifiers put on, and a seat, a hero and a courier per pick.
@@ -1084,7 +1082,7 @@ impl World {
         } else if def.mana_deficit {
             matches!(target, Target::None) || *target == Target::Unit(crate::game::wire_id(unit))
         } else {
-            aimed_right(aim, target) || (def.ally_target && matches!(target, Target::Unit(_)))
+            bota_core::item_aimed_right(def, aim, target)
         };
         if !aimed {
             return Err(RejectReason::WrongTargetKind);

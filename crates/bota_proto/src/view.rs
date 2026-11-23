@@ -679,6 +679,7 @@ pub struct PlayerView {
 pub struct HeroUpgrades {
     pub shard: bool,
     pub scepter_blessing: bool,
+    pub moon_shard: bool,
 }
 
 /// A seat's buyback, as its own side is told it.

@@ -34,7 +34,9 @@ pub fn regenerate(
             health,
             modifiers,
         );
-        if let Some(mp) = mana.get_mut(entity) {
+        if let Some(mp) = mana.get_mut(entity)
+            && mp.mana < stat.max_mana
+        {
             mp.mana = (mp.mana + stat.mana_regen).min(stat.max_mana);
         }
     }

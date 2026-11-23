@@ -306,12 +306,16 @@ impl World {
         self.cancel_action(entity);
         self.rot_goes_out(entity);
         self.voodoo_restoration_off(entity);
+        self.unholy_strength_off_on_death(entity);
+        self.drop_rapiers_on_death(entity);
         self.death_ward_ends(entity, bota_proto::Target::None);
         self.on_death_maledict_spread(entity);
+        self.on_death_drop_gem(entity);
         self.carry_fights_on(entity);
         self.death_throes(entity);
         self.bury_lair(entity, killer);
         self.feed_flesh_heaps(entity, credited_hero);
+        self.feed_death_charges(entity);
         // Necromastery follows the physical OnDeath attacker; Flesh Heap follows credit.
         self.feed_souls(entity, killer);
         if let Some(k) = killer {
@@ -325,6 +329,7 @@ impl World {
         let (paid, awards) = self.pay_for_report(entity, killer, events);
         let assists = self.credit_assists(entity, credited_hero.or(killer));
         self.on_hero_death_lion(entity, credited_hero, killer, assists);
+        self.on_hero_death_item_wave_b(entity, credited_hero, killer, assists);
         events.push(Event::Fact {
             kind: EventKind::Died {
                 unit: wire_id(entity),

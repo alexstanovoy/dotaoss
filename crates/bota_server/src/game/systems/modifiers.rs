@@ -42,6 +42,8 @@ fn shortened_by_resistance(kind: ModifierKind) -> bool {
             .and_then(|def| def.on_attack)
             .is_some_and(|laid| laid.slow_pct > 0 || laid.ranged_slow_pct > 0),
         ModifierKind::Shadowraze { slow_pct, .. } => slow_pct > 0,
+        ModifierKind::MeteorBurn { slow_pct, .. }
+        | ModifierKind::StarforgeFrostfireBurn { slow_pct, .. } => slow_pct > 0,
         _ => matches!(
             kind,
             ModifierKind::Stunned
@@ -51,6 +53,7 @@ fn shortened_by_resistance(kind: ModifierKind) -> bool {
                 | ModifierKind::Feared
                 | ModifierKind::Taunted { .. }
                 | ModifierKind::Slowed { .. }
+                | ModifierKind::PurgeSlow { .. }
                 | ModifierKind::Rotting { .. }
                 | ModifierKind::MagicBroken { .. }
                 | ModifierKind::BloodGrenade { .. }
@@ -59,6 +62,10 @@ fn shortened_by_resistance(kind: ModifierKind) -> bool {
                 | ModifierKind::Rooted
                 | ModifierKind::Disarmed
                 | ModifierKind::Broken
+                | ModifierKind::OverwhelmingBlink { .. }
+                | ModifierKind::DustRevealed { .. }
+                | ModifierKind::CaduceusSlow { .. }
+                | ModifierKind::EchoSabreSlow { .. }
         ),
     }
 }
@@ -107,6 +114,7 @@ impl World {
         let mut changes = super::restoration::Changes::of(self.modifiers.get(on));
         let mut scepter_screams: Vec<Entity> = Vec::new();
         let mut earth_spike_landings: Vec<(Option<Entity>, i32, i32)> = Vec::new();
+        let mut ended_stuns: Vec<Option<Entity>> = Vec::new();
         if let Some(mods) = self.modifiers.get_mut(on) {
             mods.0.retain(|m| {
                 let remove = !m.kind.undispellable()
@@ -120,6 +128,9 @@ impl World {
                     });
                 if remove {
                     changes.note(m.kind);
+                    if m.kind.controls(bota_core::Control::Stun) {
+                        ended_stuns.push(m.source);
+                    }
                     if let ModifierKind::ShadowStrike {
                         scepter_scream: true,
                         ..
@@ -142,6 +153,9 @@ impl World {
             });
         }
         self.refresh_restoration(on, changes);
+        for stun_source in ended_stuns {
+            self.on_stun_ended_starforge(on, stun_source);
+        }
         for (source, damage, damage_amp_bp) in earth_spike_landings {
             if !self.is_spell_blocked(on, false) {
                 self.push_spell_hit(
@@ -268,6 +282,7 @@ impl World {
             && !self.is_swallowed(taunter)
             && !self.is_stormbolt_hidden(taunter)
             && !self.is_switcheroo_hidden(taunter)
+            && !self.is_manta_hidden(taunter)
         {
             Some(taunter)
         } else {
@@ -374,10 +389,22 @@ impl World {
     pub fn take_modifier(&mut self, on: Entity, like: ModifierKind, source: Option<Entity>) {
         let mut changes = super::restoration::Changes::of(self.modifiers.get(on));
         changes.note(like);
+        let mut ended_stuns: Vec<Option<Entity>> = Vec::new();
         if let Some(on_it) = self.modifiers.get_mut(on) {
+            for held in on_it.active() {
+                if held.kind.effect_id() == like.effect_id()
+                    && (source.is_none() || held.source == source)
+                    && held.kind.controls(bota_core::Control::Stun)
+                {
+                    ended_stuns.push(held.source);
+                }
+            }
             on_it.take(like, source);
         }
         self.refresh_restoration(on, changes);
+        for stun_source in ended_stuns {
+            self.on_stun_ended_starforge(on, stun_source);
+        }
     }
 
     /// Shorthand for applying an ability-sourced modifier to `on`.
@@ -438,7 +465,7 @@ impl World {
             self.tell_ability_triggered(act.unit, act.ability);
             true
         } else {
-            false
+            self.absorb_linkens(target, source_team)
         }
     }
 
@@ -545,6 +572,35 @@ impl World {
             .collect()
     }
 
+    /// Reduces any active temporary bonus mana (Soul Ring) by `spent` when mana is consumed.
+    pub(crate) fn consume_temp_mana(&mut self, entity: Entity, mut spent: i32) {
+        if spent <= 0 {
+            return;
+        }
+        let Some(on_it) = self.modifiers.get_mut(entity) else {
+            return;
+        };
+        for held in on_it.0.iter_mut() {
+            if spent == 0 {
+                break;
+            }
+            if held.ticks_left != Some(0)
+                && let ModifierKind::ItemBuff {
+                    item,
+                    index,
+                    ref mut amount,
+                    ..
+                } = held.kind
+                && bota_core::ITEMS[item.0 as usize].modifiers[usize::from(index)].temp_mana > 0
+                && *amount > 0
+            {
+                let used = spent.min(*amount);
+                *amount -= used;
+                spent -= used;
+            }
+        }
+    }
+
     /// New item callbacks due at natural expiry run before their records are removed.
     pub(crate) fn tick_expiring_item_intervals(&mut self, entity: Entity) {
         let mut held = std::mem::take(&mut self.modifier_scratch);
@@ -608,6 +664,74 @@ impl World {
         {
             self.steal_movement(entity, item, steal, radius);
         }
+        if template.continuous_dispel && elapsed.is_multiple_of(6) {
+            self.dispel(
+                entity,
+                crate::game::Dispel::Buffs,
+                crate::game::DispelPower::Basic,
+            );
+            self.refresh_stats_of(entity);
+        }
+        if modifier.ticks_left == Some(1) {
+            if template.damage_burn_end_pct > 0 && amount > 0 {
+                if let Some(on_it) = self.modifiers.get_mut(entity) {
+                    for held in &mut on_it.0 {
+                        if let ModifierKind::ItemBuff {
+                            item: held_item,
+                            index: held_index,
+                            amount: ref mut stored,
+                            ..
+                        } = held.kind
+                            && held_item == item
+                            && held_index == index
+                        {
+                            *stored = 0;
+                        }
+                    }
+                }
+                if self.alive(entity) && !self.is_spell_blocked(entity, template.pierces_immunity) {
+                    let burst = (i64::from(amount) * i64::from(template.damage_burn_end_pct) / 100)
+                        .clamp(0, i64::from(i32::MAX)) as i32;
+                    if burst > 0 {
+                        let amp_bp = modifier.source.and_then(|s| self.stats.get(s)).map_or(
+                            rules::NOMINAL_BP,
+                            |st| {
+                                st.magic_amp_bp
+                                    .saturating_add(st.spell_amp_pct * rules::NOMINAL_BP / 100)
+                            },
+                        );
+                        self.hits.push_back(crate::game::Hit::spell(
+                            modifier.source,
+                            Some(Inflictor::Item(item)),
+                            entity,
+                            burst,
+                            DamageKind::Magical,
+                            amp_bp,
+                        ));
+                    }
+                }
+            }
+            if template.temp_mana > 0 && amount > 0 {
+                if let Some(on_it) = self.modifiers.get_mut(entity) {
+                    for held in &mut on_it.0 {
+                        if let ModifierKind::ItemBuff {
+                            item: held_item,
+                            index: held_index,
+                            amount: ref mut stored,
+                            ..
+                        } = held.kind
+                            && held_item == item
+                            && held_index == index
+                        {
+                            *stored = 0;
+                        }
+                    }
+                }
+                if let Some(pool) = self.mana.get_mut(entity) {
+                    pool.mana = (pool.mana - Fixed::from_int(amount)).max(Fixed::ZERO);
+                }
+            }
+        }
         if let Some(pulse) = template.pulse
             && elapsed.is_multiple_of(pulse.period)
         {
@@ -650,6 +774,10 @@ impl World {
             for modifier in held.drain(..) {
                 match modifier.kind {
                     ModifierKind::ItemBuff { .. } => self.tick_item_interval(entity, modifier),
+                    ModifierKind::MeteorBurn { .. } => self.tick_meteor_burn(entity, modifier),
+                    ModifierKind::StarforgeFrostfireBurn { .. } => {
+                        self.tick_starforge_frostfire_burn(entity, modifier)
+                    }
                     ModifierKind::EarthSpikeStun {
                         damage,
                         damage_amp_bp,
@@ -951,6 +1079,60 @@ impl World {
                             );
                         }
                     }
+                    ModifierKind::SoulDamage {
+                        dps,
+                        current_hp_pct,
+                        since,
+                        damage_amp_bp,
+                        ..
+                    } => {
+                        let since_then = self.tick.saturating_sub(since);
+                        if since_then > 0
+                            && since_then.is_multiple_of(rules::TICKS_PER_SECOND)
+                            && self.alive(entity)
+                        {
+                            let pct_dmg = if current_hp_pct > 0 {
+                                let cur_hp =
+                                    self.health.get(entity).map_or(0, |h| h.hp.to_int().max(0));
+                                (i64::from(cur_hp) * i64::from(current_hp_pct) / 100) as i32
+                            } else {
+                                0
+                            };
+                            let total = dps.saturating_add(pct_dmg);
+                            if total > 0 {
+                                self.push_hit_with_amp(
+                                    modifier.source,
+                                    entity,
+                                    total,
+                                    DamageKind::Magical,
+                                    damage_amp_bp,
+                                    modifier.inflictor,
+                                );
+                            }
+                        }
+                    }
+                    ModifierKind::BloodslingerDebuff {
+                        dps,
+                        since,
+                        damage_amp_bp,
+                        ..
+                    } => {
+                        let since_then = self.tick.saturating_sub(since);
+                        if since_then > 0
+                            && since_then.is_multiple_of(rules::TICKS_PER_SECOND)
+                            && self.alive(entity)
+                            && dps > 0
+                        {
+                            self.push_hit_with_amp(
+                                modifier.source,
+                                entity,
+                                dps,
+                                DamageKind::Magical,
+                                damage_amp_bp,
+                                modifier.inflictor,
+                            );
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -1059,26 +1241,12 @@ impl World {
         let Some(laid) = item_def(item).and_then(|def| def.on_attack) else {
             return;
         };
-        let since_then = self.tick.saturating_sub(since);
-        if laid.dps <= 0 || since_then == 0 || !since_then.is_multiple_of(laid.beat_ticks) {
-            return;
-        }
-        if self.above_last_point(on) {
-            let amount = laid.dps * laid.beat_ticks as i32 / rules::TICKS_PER_SECOND as i32;
-            self.push_sparing(
-                modifier.source,
-                on,
-                amount,
-                DamageKind::Magical,
-                modifier.inflictor,
-                true,
-            );
-        }
+        self.tick_laid_wave_b(on, modifier, laid, since);
     }
 
     /// Whether an entity has health above its last point, for a blow that
     /// spares it to take.
-    fn above_last_point(&self, entity: Entity) -> bool {
+    pub(super) fn above_last_point(&self, entity: Entity) -> bool {
         self.health
             .get(entity)
             .is_some_and(|health| health.hp.to_int() > 1)
@@ -1128,10 +1296,14 @@ impl World {
                 })
                 && let Some(on_it) = self.modifiers.get_mut(blow.target)
             {
-                on_it
-                    .0
-                    .retain(|held| !matches!(held.kind, ModifierKind::Recovery { .. }));
+                on_it.0.retain(|held| {
+                    !matches!(
+                        held.kind,
+                        ModifierKind::Recovery { .. } | ModifierKind::SoulHeal { .. }
+                    )
+                });
             }
+            self.on_consecrated_wraps_damage(blow);
             let breaks = blow.source.is_some_and(|from| {
                 self.kind.get(from).is_some_and(|&kind| {
                     let side = self.team.get(from).copied().unwrap_or(Team::Neutral);

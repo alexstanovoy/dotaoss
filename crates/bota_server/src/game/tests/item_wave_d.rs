@@ -1,0 +1,699 @@
+//! End-to-end tests for Item Wave D (7 Dota 7.42 shop items):
+//! Urn of Shadows, Spirit Vessel, Holy Locket, Phylactery, Bloodslinger,
+//! Essence Distiller, and Consecrated Wraps.
+
+use bota_core::{ModifierKind, rules};
+use bota_proto::{
+    AbilitySlot, DamageKind, EffectId, Fixed, HeroId, ItemId, ItemSlot, Order, Pick, SlotId,
+    Target, Team, Vec2,
+};
+
+use crate::game::{Entity, MatchConfig, World, wire_id};
+
+use super::support::*;
+
+fn two_heroes(radiant: HeroId, dire: HeroId, apart: i32) -> (World, Entity, Entity) {
+    let cfg = MatchConfig {
+        starting_gold_lost: Vec::new(),
+        economy_events: Vec::new(),
+        picks: vec![
+            Pick {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                hero: radiant,
+            },
+            Pick {
+                slot: SlotId(1),
+                team: Team::Dire,
+                hero: dire,
+            },
+        ],
+        ..config()
+    };
+    let mut world = World::for_match(&cfg, cfg.rng());
+    let (r, d) = (
+        world.seats[0].unit.expect("radiant hero"),
+        world.seats[1].unit.expect("dire hero"),
+    );
+    let at = an_empty_spot(&world);
+    world.transform.get_mut(r).expect("r pos").pos = at;
+    world.transform.get_mut(d).expect("d pos").pos = at + Vec2::from_ints(apart, 0);
+    world.step();
+    (world, r, d)
+}
+
+fn three_heroes(apart_ally: i32, apart_enemy: i32) -> (World, Entity, Entity, Entity) {
+    let cfg = MatchConfig {
+        starting_gold_lost: Vec::new(),
+        economy_events: Vec::new(),
+        picks: vec![
+            Pick {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                hero: HeroId::SHADOW_FIEND,
+            },
+            Pick {
+                slot: SlotId(1),
+                team: Team::Radiant,
+                hero: HeroId::PUDGE,
+            },
+            Pick {
+                slot: SlotId(2),
+                team: Team::Dire,
+                hero: HeroId::SHADOW_FIEND,
+            },
+        ],
+        ..config()
+    };
+    let mut world = World::for_match(&cfg, cfg.rng());
+    let (r1, r2, d) = (
+        world.seats[0].unit.expect("r1"),
+        world.seats[1].unit.expect("r2"),
+        world.seats[2].unit.expect("d"),
+    );
+    let at = an_empty_spot(&world);
+    world.transform.get_mut(r1).expect("r1 pos").pos = at;
+    world.transform.get_mut(r2).expect("r2 pos").pos = at + Vec2::from_ints(apart_ally, 0);
+    world.transform.get_mut(d).expect("d pos").pos = at + Vec2::from_ints(apart_enemy, 0);
+    world.step();
+    (world, r1, r2, d)
+}
+
+fn give_item(world: &mut World, hero: Entity, slot: usize, item: ItemId, charges: u8) {
+    let owner = world
+        .seats
+        .iter()
+        .find(|s| s.unit == Some(hero))
+        .map_or(SlotId(0), |s| s.slot);
+    let mut stack = fresh_stack(item, charges);
+    stack.owner = owner;
+    world.inventory.get_mut(hero).expect("bag").slots[slot] = Some(stack);
+    world.refresh_stats();
+}
+
+fn charges_at(world: &World, hero: Entity, slot: usize) -> u8 {
+    world
+        .inventory
+        .get(hero)
+        .and_then(|bag| bag.slots[slot])
+        .map_or(0, |s| s.charges)
+}
+
+fn has_effect(world: &World, unit: Entity, effect: EffectId) -> bool {
+    world
+        .modifiers
+        .get(unit)
+        .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == effect))
+}
+
+#[test]
+fn urn_of_shadows_death_charge_closest_holder_and_initial_vs_additional() {
+    // r1 at 0, r2 at 500, enemy d at 900 -> r2 is 400 away, r1 is 900 away (both within 1500).
+    let (mut world, r1, r2, d) = three_heroes(500, 900);
+    give_item(&mut world, r1, 0, ItemId::URN_OF_SHADOWS, 0);
+    give_item(&mut world, r2, 0, ItemId::SPIRIT_VESSEL, 0);
+
+    // First death: ONLY closest holder (r2) gains +2 charges from 0; r1 stays 0.
+    world.kill_by_hp_removal(r1, d);
+    assert_eq!(
+        charges_at(&world, r2, 0),
+        2,
+        "closest holder gets +2 from 0"
+    );
+    assert_eq!(
+        charges_at(&world, r1, 0),
+        0,
+        "farther holder gets nothing on single enemy death"
+    );
+
+    // Revive d near r2 and kill again: r2 goes 2 -> 3 (+1 additional).
+    world.seats[2].respawn_left = 1;
+    world.step();
+    let d_pos = world.pos(r2).expect("r2") + Vec2::from_ints(200, 0);
+    world.transform.get_mut(d).expect("d").pos = d_pos;
+    world.step();
+    world.kill_by_hp_removal(r2, d);
+    assert_eq!(
+        charges_at(&world, r2, 0),
+        3,
+        "non-empty holder gains +1 charge on subsequent death"
+    );
+    assert_eq!(charges_at(&world, r1, 0), 0);
+}
+
+#[test]
+fn urn_of_shadows_ally_heal_broken_by_player_damage_and_enemy_dot() {
+    let (mut world, r1, r2, d) = three_heroes(300, 1500);
+    give_item(&mut world, r1, 0, ItemId::URN_OF_SHADOWS, 2);
+    world.health.get_mut(r2).expect("r2 hp").hp = Fixed::from_int(300);
+
+    // Cast Urn on wounded ally r2.
+    advance_validated(
+        &mut world,
+        None,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Unit(wire_id(r2)),
+        },
+    );
+    assert!(has_effect(&world, r2, EffectId::URN_HEAL));
+    assert_eq!(charges_at(&world, r1, 0), 1);
+
+    let hp_before = world.health.get(r2).expect("hp").hp;
+    for _ in 0..rules::TICKS_PER_SECOND {
+        world.step();
+    }
+    let hp_after = world.health.get(r2).expect("hp").hp;
+    assert!(
+        hp_after - hp_before >= Fixed::from_int(28),
+        "Urn ally heal should restore ~30 HP/s, got {}",
+        (hp_after - hp_before).to_int()
+    );
+
+    // Enemy player damage immediately breaks Urn heal.
+    world.push_hit(Some(d), r2, 50, DamageKind::Magical, None);
+    world.step();
+    assert!(
+        !has_effect(&world, r2, EffectId::URN_HEAL),
+        "enemy player damage must break Urn ally heal"
+    );
+
+    // Wait out 10s cooldown, move enemy d into cast range, then cast Urn on enemy d.
+    for _ in 0..(10 * rules::TICKS_PER_SECOND) {
+        world.step();
+    }
+    world.transform.get_mut(d).expect("d pos").pos =
+        world.pos(r1).expect("r1") + Vec2::from_ints(500, 0);
+    world.step();
+    let d_hp_before = world.health.get(d).expect("d hp").hp.to_int();
+    advance_validated(
+        &mut world,
+        None,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Unit(wire_id(d)),
+        },
+    );
+    assert!(has_effect(&world, d, EffectId::URN_DAMAGE));
+    assert_eq!(charges_at(&world, r1, 0), 0);
+    for _ in 0..(3 * rules::TICKS_PER_SECOND + 1) {
+        world.step();
+    }
+    let d_hp_after = world.health.get(d).expect("d hp").hp.to_int();
+    assert!(
+        d_hp_after < d_hp_before - 40,
+        "Urn enemy DoT should deal periodic magical damage: {d_hp_before} -> {d_hp_after}"
+    );
+}
+
+#[test]
+fn spirit_vessel_enemy_percent_drain_and_restoration_reduction() {
+    let (mut world, r, d) = two_heroes(HeroId::SHADOW_FIEND, HeroId::PUDGE, 400);
+    give_item(&mut world, r, 0, ItemId::SPIRIT_VESSEL, 2);
+    // Boost Pudge HP so 4% current HP drain is unmistakable.
+    world.stats.get_mut(d).expect("d stats").max_hp = Fixed::from_int(2000);
+    world.health.get_mut(d).expect("d hp").hp = Fixed::from_int(1500);
+
+    let rest_before = world.stats.get(d).expect("d stats").restoration_bp;
+    assert_eq!(rest_before, rules::NOMINAL_BP);
+
+    advance_validated(
+        &mut world,
+        None,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Unit(wire_id(d)),
+        },
+    );
+    world.step();
+    assert!(has_effect(&world, d, EffectId::SPIRIT_VESSEL_DAMAGE));
+    let rest_after = world.stats.get(d).expect("d stats").restoration_bp;
+    assert_eq!(
+        rest_after, 3000,
+        "Spirit Vessel must cut enemy restoration by 70% (10000 -> 3000 bp)"
+    );
+
+    // Verify 1s tick deals more than flat 25 (25 + 4% of current HP before MR).
+    let hp_before = world.health.get(d).expect("d hp").hp.to_int();
+    for _ in 0..rules::TICKS_PER_SECOND {
+        world.step();
+    }
+    let hp_after = world.health.get(d).expect("d hp").hp.to_int();
+    let dmg = hp_before - hp_after;
+    assert!(
+        dmg > 25,
+        "Spirit Vessel 1s tick should exceed flat 25 due to 4% current HP drain, got {dmg}"
+    );
+}
+
+#[test]
+fn holy_locket_periodic_recharge_and_ally_cast_with_heal_amp() {
+    let (mut world, r1, r2, _d) = three_heroes(300, 1800);
+    give_item(&mut world, r1, 0, ItemId::HOLY_LOCKET, 1);
+
+    // Passive +10% restoration amp on carrier.
+    assert_eq!(
+        world.stats.get(r1).expect("r1 stats").restoration_bp,
+        rules::NOMINAL_BP + 1000
+    );
+
+    // Step 10 seconds (300 ticks) -> periodic +1 charge (1 -> 2).
+    for _ in 0..(10 * rules::TICKS_PER_SECOND) {
+        world.step();
+    }
+    assert_eq!(
+        charges_at(&world, r1, 0),
+        2,
+        "Holy Locket must gain +1 charge every 10s"
+    );
+
+    // Wound ally r2 and drain mana, then cast Holy Locket on r2.
+    world.health.get_mut(r2).expect("r2 hp").hp = Fixed::from_int(200);
+    world.mana.get_mut(r2).expect("r2 mana").mana = Fixed::from_int(50);
+    let hp_before = world.health.get(r2).expect("r2 hp").hp.to_int();
+    let mana_before = world.mana.get(r2).expect("r2 mana").mana.to_int();
+
+    advance_validated(
+        &mut world,
+        None,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Unit(wire_id(r2)),
+        },
+    );
+
+    assert_eq!(charges_at(&world, r1, 0), 0, "all charges spent on use");
+    assert!(
+        has_effect(&world, r2, EffectId::HOLY_LOCKET_BUFF),
+        "ally receives Holy Locket active heal amp buff"
+    );
+    let hp_gained = world.health.get(r2).expect("r2 hp").hp.to_int() - hp_before;
+    let mana_gained = world.mana.get(r2).expect("r2 mana").mana.to_int() - mana_before;
+    // 2 charges * 17 HP = 34 base * 1.15 active heal amp = 39 HP; 2 * 15 = 30 mana.
+    assert!(
+        hp_gained >= 38,
+        "expected >= 38 HP restored with +15% active amp, got {hp_gained}"
+    );
+    assert!(
+        mana_gained >= 29,
+        "expected ~30 mana restored, got {mana_gained}"
+    );
+    let cd = world
+        .inventory
+        .get(r1)
+        .and_then(|b| b.slots[0])
+        .map_or(0, |s| s.cooldown);
+    assert!(cd > 0, "Holy Locket must enter use_cooldown (13s)");
+}
+
+#[test]
+fn phylactery_unit_target_spell_proc_and_cooldown() {
+    let (mut world, r, d) = two_heroes(HeroId::LION, HeroId::PUDGE, 400);
+    give_item(&mut world, r, 0, ItemId::PHYLACTERY, 0);
+    // Learn Hex (slot 1, unit-target, deals 0 damage of its own!).
+    world.abilities.get_mut(r).expect("book").slots[1].level = 1;
+    world.step();
+
+    let hp_before = world.health.get(d).expect("d hp").hp.to_int();
+    advance_validated(
+        &mut world,
+        None,
+        Order::Cast {
+            slot: AbilitySlot(1),
+            target: Target::Unit(wire_id(d)),
+        },
+    );
+    world.step();
+
+    let hp_after = world.health.get(d).expect("d hp").hp.to_int();
+    assert!(
+        hp_before - hp_after >= 80,
+        "Phylactery must deal 130 bonus Magical dmg on unit-target Hex: {hp_before} -> {hp_after}"
+    );
+    assert!(
+        has_effect(&world, d, EffectId::PHYLACTERY_SLOW),
+        "Phylactery must apply 40% slow debuff"
+    );
+    let cd = world
+        .inventory
+        .get(r)
+        .and_then(|b| b.slots[0])
+        .map_or(0, |s| s.cooldown);
+    assert!(
+        cd >= 7 * rules::TICKS_PER_SECOND,
+        "Phylactery must enter 8s cooldown, got {cd} ticks"
+    );
+}
+
+#[test]
+fn bloodslinger_reusable_cooldown_and_decaying_slow() {
+    let (mut world, r, d) = two_heroes(HeroId::SHADOW_FIEND, HeroId::PUDGE, 400);
+    give_item(&mut world, r, 0, ItemId::BLOODSLINGER, 0);
+
+    let r_hp_before = world.health.get(r).expect("r hp").hp.to_int();
+    let d_pos = world.pos(d).expect("d pos");
+    let d_ms_base = world.stats.get(d).expect("d stats").move_speed.to_int();
+    let d_hp_before = world.health.get(d).expect("d hp").hp.to_int();
+
+    advance_validated(
+        &mut world,
+        None,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Pos(d_pos),
+        },
+    );
+    // Cast point (0.2s = 6 ticks) + flight (~9 ticks for 400u at 1400 spd).
+    for _ in 0..25 {
+        world.step();
+    }
+
+    // Reusable: still in slot 0 and on ~30s cooldown, paid 75 HP.
+    assert_eq!(
+        world
+            .inventory
+            .get(r)
+            .and_then(|b| b.slots[0])
+            .map(|s| s.id),
+        Some(ItemId::BLOODSLINGER),
+        "Bloodslinger must be reusable (not consumed)"
+    );
+    let cd = world
+        .inventory
+        .get(r)
+        .and_then(|b| b.slots[0])
+        .map_or(0, |s| s.cooldown);
+    assert!(cd > 25 * rules::TICKS_PER_SECOND, "30s cooldown active");
+    assert!(world.health.get(r).expect("r hp").hp.to_int() < r_hp_before - 50);
+
+    assert!(has_effect(&world, d, EffectId::BLOODSLINGER_DEBUFF));
+    let ms_early = world.stats.get(d).expect("d stats").move_speed.to_int();
+    assert!(
+        ms_early < d_ms_base - 60,
+        "early slow should be near 30%: base {d_ms_base}, early {ms_early}"
+    );
+
+    // Advance 4 seconds: DoT ticks and slow decays toward 15%.
+    for _ in 0..(4 * rules::TICKS_PER_SECOND) {
+        world.step();
+    }
+    let ms_late = world.stats.get(d).expect("d stats").move_speed.to_int();
+    assert!(
+        ms_late > ms_early && ms_late < d_ms_base,
+        "slow must decay over time: early {ms_early} < late {ms_late} < base {d_ms_base}"
+    );
+    let d_hp_after = world.health.get(d).expect("d hp").hp.to_int();
+    assert!(
+        d_hp_before - d_hp_after >= 60,
+        "Bloodslinger impact + DoT should deal substantial damage: {d_hp_before} -> {d_hp_after}"
+    );
+}
+
+#[test]
+fn essence_distiller_ground_latch_vision_and_15s_expiry() {
+    let (mut world, r1, r2, d) = three_heroes(300, 1200);
+    give_item(&mut world, r1, 0, ItemId::ESSENCE_DISTILLER, 3);
+
+    // 1. Drop bottle on ground away from enemy -> expires after 15s (450 ticks).
+    let spot = world.pos(r1).expect("r1") + Vec2::from_ints(400, 0);
+    advance_validated(
+        &mut world,
+        None,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Pos(spot),
+        },
+    );
+    assert_eq!(world.item_wave_d.ground_distillers.len(), 1);
+    assert_eq!(charges_at(&world, r1, 0), 2);
+    for _ in 0..(15 * rules::TICKS_PER_SECOND + 2) {
+        world.step();
+    }
+    assert!(
+        world.item_wave_d.ground_distillers.is_empty(),
+        "unlatched ground bottle must expire after 15s"
+    );
+
+    // 2. Drop bottle on ground, then move enemy d within 450r -> latches and applies debuff!
+    advance_validated(
+        &mut world,
+        None,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Pos(spot),
+        },
+    );
+    assert_eq!(world.item_wave_d.ground_distillers.len(), 1);
+    world.transform.get_mut(d).expect("d pos").pos = spot + Vec2::from_ints(200, 0);
+    world.step();
+    assert!(
+        has_effect(&world, d, EffectId::ESSENCE_DISTILLER_DAMAGE),
+        "ground bottle must latch onto enemy hero within 450r"
+    );
+    assert!(
+        world.item_wave_d.ground_distillers[0].latched,
+        "bottle switches to lingering vision state after latching"
+    );
+    // 0.5s linger (15 ticks) -> bottle cleans up.
+    for _ in 0..20 {
+        world.step();
+    }
+    assert!(world.item_wave_d.ground_distillers.is_empty());
+
+    // 3. Wait out 10s CD and cast directly on allied hero r2 -> applies ally heal.
+    for _ in 0..(10 * rules::TICKS_PER_SECOND) {
+        world.step();
+    }
+    world.health.get_mut(r2).expect("r2 hp").hp = Fixed::from_int(250);
+    advance_validated(
+        &mut world,
+        None,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Unit(wire_id(r2)),
+        },
+    );
+    assert!(has_effect(&world, r2, EffectId::ESSENCE_DISTILLER_HEAL));
+}
+
+#[test]
+fn consecrated_wraps_barrier_absorption_ms_burst_and_recharge() {
+    let (mut world, r, d) = two_heroes(HeroId::SHADOW_FIEND, HeroId::PUDGE, 400);
+    give_item(&mut world, r, 0, ItemId::CONSECRATED_WRAPS, 3);
+
+    let ms_base = world.stats.get(r).expect("r stats").move_speed.to_int();
+
+    // Enemy player damage consumes all 3 charges -> 360 all-damage barrier (NO speed buff on damage!).
+    world.push_hit(Some(d), r, 40, DamageKind::Pure, None);
+    world.step();
+    world.step();
+
+    assert_eq!(charges_at(&world, r, 0), 0, "all 3 charges consumed on hit");
+    assert!(has_effect(&world, r, EffectId::CONSECRATED_WRAPS_BARRIER));
+    assert!(
+        !has_effect(&world, r, EffectId::CONSECRATED_WRAPS_SPEED_BUFF),
+        "Consecrated Wraps speed buff must NOT be granted on taking damage"
+    );
+    let barrier_left = world
+        .modifiers
+        .get(r)
+        .and_then(|m| {
+            m.active().find_map(|h| match h.kind {
+                ModifierKind::ConsecratedBarrier { left, .. } => Some(left),
+                _ => None,
+            })
+        })
+        .unwrap_or(0);
+    assert_eq!(barrier_left, 360, "3 charges grant 360 max barrier");
+    assert_eq!(
+        world.stats.get(r).expect("r stats").move_speed.to_int(),
+        ms_base,
+        "MS must remain unchanged on damage until a charge is gained"
+    );
+
+    // Subsequent 200 Pure damage is completely soaked by the 360 barrier (HP untouched).
+    let hp_before = world.health.get(r).expect("r hp").hp.to_int();
+    world.push_hit(Some(d), r, 200, DamageKind::Pure, None);
+    world.step();
+    let hp_after = world.health.get(r).expect("r hp").hp.to_int();
+    assert_eq!(
+        hp_after, hp_before,
+        "barrier must absorb 200 damage cleanly"
+    );
+
+    // Waiting 4s (120 ticks) without player/Roshan damage recharges +1 charge (0 -> 1)
+    // AND grants the independent 5.0s speed buff!
+    for _ in 0..(4 * rules::TICKS_PER_SECOND + 1) {
+        world.step();
+    }
+    assert_eq!(
+        charges_at(&world, r, 0),
+        1,
+        "Consecrated Wraps must recharge +1 charge after 4s without player damage"
+    );
+    assert!(
+        has_effect(&world, r, EffectId::CONSECRATED_WRAPS_SPEED_BUFF),
+        "Consecrated Wraps speed buff must be granted on gaining a charge"
+    );
+    let ms_boosted = world.stats.get(r).expect("r stats").move_speed.to_int();
+    assert!(
+        ms_boosted >= ms_base + 40,
+        "15% MS burst must apply on charge gain: base {ms_base}, boosted {ms_boosted}"
+    );
+}
+
+#[test]
+fn urn_fires_all_eight_ticks_and_essence_distiller_reveals_invis() {
+    let (mut world, r, d) = two_heroes(HeroId::SHADOW_FIEND, HeroId::PUDGE, 400);
+    give_item(&mut world, r, 0, ItemId::URN_OF_SHADOWS, 2);
+    // Keep Pudge healthy so all 8 ticks land cleanly.
+    world.health.get_mut(d).expect("d hp").hp = Fixed::from_int(2000);
+    let mut cast_events = Vec::new();
+    assert!(
+        world.use_item(r, 0, Target::Unit(wire_id(d)), &mut cast_events),
+        "Urn of Shadows cast on enemy succeeds"
+    );
+    assert!(
+        has_effect(&world, d, EffectId::URN_DAMAGE),
+        "Urn of Shadows applies URN_DAMAGE"
+    );
+    let mut urn_ticks = 0u32;
+    for _ in 0..(8 * rules::TICKS_PER_SECOND + 5) {
+        for ev in world.step() {
+            if matches!(
+                ev.kind(),
+                bota_proto::EventKind::Damaged {
+                    target,
+                    inflictor: Some(bota_proto::Inflictor::Item(ItemId::URN_OF_SHADOWS)),
+                    ..
+                } if target == wire_id(d)
+            ) {
+                urn_ticks += 1;
+            }
+        }
+    }
+    assert_eq!(
+        urn_ticks, 8,
+        "Urn of Shadows must fire all 8 DoT ticks over 8.0s"
+    );
+
+    // Essence Distiller True Sight reveals an invisible enemy hero.
+    give_item(&mut world, r, 1, ItemId::ESSENCE_DISTILLER, 2);
+    assert!(
+        world.use_item(r, 1, Target::Unit(wire_id(d)), &mut cast_events),
+        "Essence Distiller cast on enemy succeeds"
+    );
+    world.put_modifier(
+        d,
+        crate::game::Modifier::new(
+            ModifierKind::ItemInvis {
+                effect: EffectId::SHADOW_AMULET_FADE,
+                fade_left: 0,
+                move_pct: 0,
+                backstab_damage: 0,
+                break_ticks: 0,
+                magic_barrier_left: 0,
+                phased: false,
+            },
+            Some(d),
+            None,
+            Some(120),
+        ),
+    );
+    world.step();
+    assert!(
+        world.can_see_of(r, d),
+        "Essence Distiller debuff must provide True Sight over invisible enemies"
+    );
+}
+
+#[test]
+fn wave_d_recipes_and_charge_inheritance() {
+    let (mut world, r, _d) = two_heroes(HeroId::SHADOW_FIEND, HeroId::PUDGE, 800);
+    // Upgrade Urn (4 charges) -> Spirit Vessel: preserves 4 charges.
+    give_item(&mut world, r, 0, ItemId::URN_OF_SHADOWS, 4);
+    give_item(&mut world, r, 1, ItemId(63), 0); // Diadem
+    give_item(
+        &mut world,
+        r,
+        2,
+        bota_core::item_by_key("item_recipe_spirit_vessel").expect("recipe"),
+        0,
+    );
+    world.step();
+    let vessel_slot = world
+        .inventory
+        .get(r)
+        .expect("bag")
+        .slots
+        .iter()
+        .position(|s| s.is_some_and(|st| st.id == ItemId::SPIRIT_VESSEL))
+        .expect("Spirit Vessel assembled");
+    assert_eq!(
+        charges_at(&world, r, vessel_slot),
+        4,
+        "Spirit Vessel must inherit Urn charges"
+    );
+
+    // Upgrade Magic Wand (12 charges) -> Holy Locket: preserves 12 charges.
+    give_item(&mut world, r, 3, ItemId::MAGIC_WAND, 12);
+    give_item(&mut world, r, 4, ItemId(62), 0); // Crown
+    give_item(
+        &mut world,
+        r,
+        5,
+        bota_core::item_by_key("item_recipe_holy_locket").expect("recipe"),
+        0,
+    );
+    world.step();
+    let locket_slot = world
+        .inventory
+        .get(r)
+        .expect("bag")
+        .slots
+        .iter()
+        .position(|s| s.is_some_and(|st| st.id == ItemId::HOLY_LOCKET))
+        .expect("Holy Locket assembled");
+    assert_eq!(
+        charges_at(&world, r, locket_slot),
+        12,
+        "Holy Locket must inherit Magic Wand charges"
+    );
+}
+
+#[test]
+fn urn_soul_damage_pure_dot_not_shortened_by_status_resistance() {
+    let (mut world, r, d) = two_heroes(HeroId::SHADOW_FIEND, HeroId::PUDGE, 600);
+    // Grant 50% Status Resistance to target.
+    let mut mods = crate::game::AppliedModifiers::default();
+    mods.push(crate::game::AppliedModifier {
+        spec: bota_proto::ModifierSpec {
+            status_resist: 5000,
+            ..bota_proto::ModifierSpec::NOMINAL
+        },
+        ticks_left: Some(1000),
+        origin: crate::game::AppliedOrigin::Setup,
+    });
+    world.applied.insert(d, mods);
+    give_item(&mut world, r, 0, ItemId::URN_OF_SHADOWS, 2);
+    world.settle();
+    assert_eq!(world.stats.get(d).expect("stats").status_resist_bp, 5000);
+
+    let mut events = Vec::new();
+    assert!(world.use_item(r, 0, Target::Unit(wire_id(d)), &mut events));
+    let soul = world
+        .modifiers
+        .get(d)
+        .and_then(|list| {
+            list.0
+                .iter()
+                .find(|m| matches!(m.kind, ModifierKind::SoulDamage { .. }))
+        })
+        .expect("SoulDamage applied");
+    // Pure DoT: 8s = 240 ticks + 1 boundary tick = 241 ticks, NOT shortened to 120 by 50% SR.
+    assert_eq!(
+        soul.ticks_total,
+        Some(241),
+        "Pure-DoT SoulDamage must not be shortened by status resistance"
+    );
+}

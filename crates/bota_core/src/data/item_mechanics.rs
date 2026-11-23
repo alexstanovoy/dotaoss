@@ -7,15 +7,19 @@ use bota_proto::{Aim, Attribute, Attributes, DamageKind, EffectId, Fixed, ItemId
 
 use super::items::*;
 use crate::{
-    Affects, AllyUse, AreaSupport, AreaWaveSpec, Buff, Carried, DamageBlock, DamagePulse, Dec,
-    DisassembleRule, Dispel, Drink, Grenade, Immunity, ItemAura, ItemBarrier, ItemData, ItemDef,
-    ItemModifier, LOTUS_TAKE_RANGE, MagicBlock, Mend, MovementSteal, NOTHING, Odds, OnAttack,
-    PLAIN, Pool, ProcTargets, Reach, Recipe, RestorationAura, Scroll, Spends, Stat, Stock, Strike,
-    UseSpec, hundredths_per_second, points, points_with, rules,
+    ActiveBlock, Affects, AllyUse, AreaEffectSpec, AreaSupport, AreaWaveSpec, BlinkLand,
+    Bloodslinger, Buff, Carried, ChargeBarrier, Control, DamageBlock, DamagePulse, DeathCharge,
+    Dec, DisassembleRule, Dispel, Drink, EchoStrike, EffectDamage, ForceKind, Grenade, HeroUpgrade,
+    HolyLocket, Immunity, InvisSpec, ItemAura, ItemBarrier, ItemData, ItemDef, ItemModifier,
+    ItemTargetTeam, LOTUS_TAKE_RANGE, MagicBlock, Mend, MovementSteal, NOTHING, Odds, OnAttack,
+    PLAIN, PermanentItem, Pool, ProcTargets, ProximityCooldown, Reach, Recipe, RestorationAura,
+    Scroll, SoulRelease, SpellCastProc, SpellShieldSpec, Spends, Stat, Stock, Strike,
+    TargetEffectSpec, UpgradeOn, UseSpec, hundredths_per_second, points, points_with, rules,
 };
 
 const ASSAULT_ARMOR_AURA: EffectId = EffectId(113);
 const VLADMIR_AURA: EffectId = EffectId(115);
+const RISTULS_AURA: EffectId = EffectId(177);
 
 /// Neutral items sit in the dedicated neutral slot and cannot be dropped, sold, destroyed, or
 /// moved to the backpack.
@@ -44,6 +48,8 @@ const fn from_with_charges(d: &ItemData, charges: u8) -> ItemDef {
         cost: d.cost,
         secret_shop: d.secret_shop,
         charges,
+        max_charges: d.max_charges,
+        charge_restore_ticks: d.charge_restore_time.ticks(),
         stack_limit: d.stack,
         cooldown: d.cooldown.ticks(),
         mana_cost: d.mana,
@@ -506,6 +512,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         effect: UseSpec::Blink {
             range: int(&ITEM_BLINK, "blink_range"),
             overshoot: int(&ITEM_BLINK, "blink_range_clamp"),
+            on_land: None,
         },
         ..from(&ITEM_BLINK)
     },
@@ -934,9 +941,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             pierces_immunity: pierces_immunity(&ITEM_BLIGHT_STONE),
             by_illusions: true,
             armor_uses_potency: ITEM_BLIGHT_STONE.potent("corruption_armor"),
-            melee_slow_uses_potency: false,
-            ranged_slow_uses_potency: false,
-            restoration_uses_potency: false,
+            ..OnAttack::PLAIN
         }),
         ..from(&ITEM_BLIGHT_STONE)
     },
@@ -946,19 +951,11 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         on_attack: Some(OnAttack {
             effect: EffectId::POISON_ATTACK,
             ticks: ticks(&ITEM_ORB_OF_VENOM, "poison_duration"),
-            armor: Fixed::ZERO,
             dps: int(&ITEM_ORB_OF_VENOM, "damage"),
             beat_ticks: ticks(&ITEM_ORB_OF_VENOM, "tick_interval"),
-            slow_pct: 0,
-            ranged_slow_pct: 0,
-            restoration_cut_pct: 0,
             affects: Affects::EnemyHeroes,
             pierces_immunity: pierces_immunity(&ITEM_ORB_OF_VENOM),
-            by_illusions: false,
-            armor_uses_potency: false,
-            melee_slow_uses_potency: false,
-            ranged_slow_uses_potency: false,
-            restoration_uses_potency: false,
+            ..OnAttack::PLAIN
         }),
         ..from(&ITEM_ORB_OF_VENOM)
     },
@@ -983,6 +980,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             melee_slow_uses_potency: ITEM_ORB_OF_FROST.potent("slow_melee"),
             ranged_slow_uses_potency: ITEM_ORB_OF_FROST.potent("slow_ranged"),
             restoration_uses_potency: ITEM_ORB_OF_FROST.potent("heal_reduction"),
+            ..OnAttack::PLAIN
         }),
         ..from(&ITEM_ORB_OF_FROST)
     },
@@ -2163,7 +2161,1858 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         effect: UseSpec::GrisGris,
         ..from(&ITEM_GRISGRIS)
     },
+    // --- Item Wave A (Tier 0 + Declarative P1) ---
+    ItemDef {
+        carried: Carried {
+            damage_block: Some(block(&ITEM_STOUT_SHIELD, "damage_block_melee")),
+            ..NOTHING
+        },
+        ranged: Some(Carried {
+            damage_block: Some(block(&ITEM_STOUT_SHIELD, "damage_block_ranged")),
+            ..NOTHING
+        }),
+        ..from(&ITEM_STOUT_SHIELD)
+    },
+    ItemDef {
+        carried: Carried {
+            attributes: points(
+                Attribute::Agility,
+                int(&ITEM_ORB_OF_CORROSION, "bonus_agility"),
+            ),
+            ..NOTHING
+        },
+        on_attack: Some(OnAttack {
+            effect: EffectId(171),
+            ticks: ticks(&ITEM_ORB_OF_CORROSION, "duration"),
+            armor: armor_taken(&ITEM_ORB_OF_CORROSION, "corruption_armor"),
+            dps: 0,
+            beat_ticks: 0,
+            slow_pct: -int(&ITEM_ORB_OF_CORROSION, "slow_melee"),
+            ranged_slow_pct: -int(&ITEM_ORB_OF_CORROSION, "slow_ranged"),
+            restoration_cut_pct: int(&ITEM_ORB_OF_CORROSION, "heal_reduction"),
+            affects: Affects::EnemyUnits,
+            pierces_immunity: true,
+            by_illusions: true,
+            armor_uses_potency: ITEM_ORB_OF_CORROSION.potent("corruption_armor"),
+            melee_slow_uses_potency: ITEM_ORB_OF_CORROSION.potent("slow_melee"),
+            ranged_slow_uses_potency: ITEM_ORB_OF_CORROSION.potent("slow_ranged"),
+            restoration_uses_potency: ITEM_ORB_OF_CORROSION.potent("heal_reduction"),
+            ..OnAttack::PLAIN
+        }),
+        ..from(&ITEM_ORB_OF_CORROSION)
+    },
+    ItemDef {
+        carried: Carried {
+            attributes: points(Attribute::Strength, int(&ITEM_SATANIC, "bonus_strength")),
+            damage: int(&ITEM_SATANIC, "bonus_damage"),
+            lifesteal_pct: int(&ITEM_SATANIC, "lifesteal_percent"),
+            ..NOTHING
+        },
+        modifiers: &[ItemModifier {
+            ticks: ticks(&ITEM_SATANIC, "unholy_duration"),
+            ..ItemModifier::buff(
+                EffectId(172),
+                Buff::of(
+                    Stat::LifestealPct,
+                    [int(&ITEM_SATANIC, "unholy_lifesteal_percent"); 4],
+                ),
+            )
+        }],
+        aim: Some(Aim::Own),
+        immediate: true,
+        effect: UseSpec::Support(AreaSupport {
+            dispel_self: true,
+            reaches: Reach::Bearer,
+            grants: &[0],
+            ..AreaSupport::recovery(0, 0, 0)
+        }),
+        ..from(&ITEM_SATANIC)
+    },
+    from(&ITEM_RECIPE_REFRESHER),
+    ItemDef {
+        carried: Carried {
+            hp_regen: regen(&ITEM_REFRESHER, "bonus_health_regen"),
+            mana_regen: regen(&ITEM_REFRESHER, "bonus_mana_regen"),
+            ..NOTHING
+        },
+        cooldown_in_inventory: ITEM_REFRESHER.cooldown_in_inventory,
+        aim: Some(Aim::Own),
+        ignores_channel: true,
+        effect: UseSpec::Refresh { items: true },
+        ..from(&ITEM_REFRESHER)
+    },
+    from(&ITEM_RECIPE_BLACK_KING_BAR),
+    ItemDef {
+        carried: Carried {
+            attributes: points(
+                Attribute::Strength,
+                int(&ITEM_BLACK_KING_BAR, "bonus_strength"),
+            ),
+            damage: int(&ITEM_BLACK_KING_BAR, "bonus_damage"),
+            ..NOTHING
+        },
+        modifiers: &[ItemModifier {
+            ticks: val_at(&ITEM_BLACK_KING_BAR, "duration", 0).secs().ticks(),
+            duration_tiers: &[
+                val_at(&ITEM_BLACK_KING_BAR, "duration", 0).secs().ticks(),
+                val_at(&ITEM_BLACK_KING_BAR, "duration", 1).secs().ticks(),
+                val_at(&ITEM_BLACK_KING_BAR, "duration", 2).secs().ticks(),
+            ],
+            debuff_immune: true,
+            ..ItemModifier::buff(
+                EffectId(173),
+                Buff::of(
+                    Stat::MagicResistPct,
+                    [int(&ITEM_BLACK_KING_BAR, "spell_reduce"); 4],
+                ),
+            )
+        }],
+        aim: Some(Aim::Own),
+        immediate: true,
+        effect: UseSpec::Support(AreaSupport {
+            dispel_self: true,
+            reaches: Reach::Bearer,
+            grants: &[0],
+            ..AreaSupport::recovery(0, 0, 0)
+        }),
+        ..from(&ITEM_BLACK_KING_BAR)
+    },
+    from(&ITEM_RECIPE_BLADE_MAIL),
+    ItemDef {
+        carried: Carried {
+            damage: int(&ITEM_BLADE_MAIL, "bonus_damage"),
+            armor: armor(&ITEM_BLADE_MAIL, "bonus_armor"),
+            attack_return_hero: int(&ITEM_BLADE_MAIL, "passive_reflection_constant"),
+            attack_return_creep: int(&ITEM_BLADE_MAIL, "passive_reflection_constant"),
+            attack_return_pct: int(&ITEM_BLADE_MAIL, "passive_reflection_pct"),
+            ..NOTHING
+        },
+        modifiers: &[ItemModifier {
+            ticks: ticks(&ITEM_BLADE_MAIL, "duration"),
+            ..ItemModifier::buff(
+                EffectId(174),
+                Buff::of(
+                    Stat::DamageReturnPct,
+                    [int(&ITEM_BLADE_MAIL, "active_reflection_pct"); 4],
+                ),
+            )
+        }],
+        aim: Some(Aim::Own),
+        immediate: true,
+        ignores_channel: true,
+        effect: UseSpec::Support(AreaSupport {
+            reaches: Reach::Bearer,
+            grants: &[0],
+            ..AreaSupport::recovery(0, 0, 0)
+        }),
+        ..from(&ITEM_BLADE_MAIL)
+    },
+    ItemDef {
+        carried: Carried {
+            hp: int(&ITEM_BLOODSTONE, "bonus_health"),
+            mana: int(&ITEM_BLOODSTONE, "bonus_mana"),
+            attributes: points(
+                Attribute::Intelligence,
+                int(&ITEM_BLOODSTONE, "bonus_intellect"),
+            ),
+            spell_lifesteal_pct: int(&ITEM_BLOODSTONE, "spell_lifesteal"),
+            ..NOTHING
+        },
+        modifiers: &[
+            ItemModifier::buff(
+                EffectId(176),
+                Buff::of(
+                    Stat::SpellAmpTakenPct,
+                    [int(&ITEM_BLOODSTONE, "aura_spell_vulnerability"); 4],
+                ),
+            ),
+            ItemModifier {
+                ticks: ticks(&ITEM_BLOODSTONE, "buff_duration"),
+                ..ItemModifier::buff(
+                    EffectId(175),
+                    Buff::of(
+                        Stat::SpellLifestealPct,
+                        [int(&ITEM_BLOODSTONE, "spell_lifesteal_while_active"); 4],
+                    ),
+                )
+            },
+        ],
+        auras: &[ItemAura::enemies(0, int(&ITEM_BLOODSTONE, "aura_radius"))],
+        aim: Some(Aim::Own),
+        immediate: true,
+        effect: UseSpec::Support(AreaSupport {
+            reaches: Reach::Bearer,
+            grants: &[1],
+            ..AreaSupport::recovery(0, 0, 0)
+        }),
+        ..from(&ITEM_BLOODSTONE)
+    },
+    ItemDef {
+        disassemble: DisassembleRule::Always,
+        carried: Carried {
+            armor: armor(&ITEM_RISTULS_DEVOTION, "armor"),
+            mana_regen: regen(&ITEM_RISTULS_DEVOTION, "mana_regen"),
+            ..NOTHING
+        },
+        modifiers: &[ItemModifier {
+            supersedes: &[EffectId(103), VLADMIR_AURA],
+            ..ItemModifier::buff(
+                RISTULS_AURA,
+                Buff::many(&[
+                    (Stat::Armor, [int(&ITEM_RISTULS_DEVOTION, "armor_aura"); 4]),
+                    (
+                        Stat::ManaRegen,
+                        [ITEM_RISTULS_DEVOTION.first("mana_regen_aura").hundredths(); 4],
+                    ),
+                    (
+                        Stat::LifestealPct,
+                        [int(&ITEM_RISTULS_DEVOTION, "lifesteal_aura"); 4],
+                    ),
+                    (
+                        Stat::SpellLifestealPct,
+                        [int(&ITEM_RISTULS_DEVOTION, "spell_lifesteal_aura"); 4],
+                    ),
+                    (
+                        Stat::DamagePct,
+                        [int(&ITEM_RISTULS_DEVOTION, "damage_aura"); 4],
+                    ),
+                ]),
+            )
+        }],
+        auras: &[ItemAura::allies(
+            0,
+            int(&ITEM_RISTULS_DEVOTION, "aura_radius"),
+        )],
+        ..from(&ITEM_RISTULS_DEVOTION)
+    },
+    from(&ITEM_RECIPE_VEIL_OF_DISCORD),
+    ItemDef {
+        carried: Carried {
+            hp: int(&ITEM_VEIL_OF_DISCORD, "bonus_health"),
+            attributes: points(
+                Attribute::Intelligence,
+                int(&ITEM_VEIL_OF_DISCORD, "bonus_intellect"),
+            ),
+            spell_lifesteal_pct: int(&ITEM_VEIL_OF_DISCORD, "spell_lifesteal"),
+            ..NOTHING
+        },
+        modifiers: &[ItemModifier {
+            ticks: ticks(&ITEM_VEIL_OF_DISCORD, "resist_debuff_duration"),
+            basic_dispel: true,
+            ..ItemModifier::buff(
+                EffectId(178),
+                Buff::of(
+                    Stat::SpellAmpTakenPct,
+                    [int(&ITEM_VEIL_OF_DISCORD, "spell_amp"); 4],
+                ),
+            )
+        }],
+        aim: Some(Aim::Own),
+        immediate: true,
+        ignores_channel: true,
+        effect: UseSpec::AreaEffect(AreaEffectSpec {
+            radius: int(&ITEM_VEIL_OF_DISCORD, "debuff_radius"),
+            pierces_immunity: false,
+            projectile_speed: None,
+            disjointable: false,
+            enemy_grants: &[0],
+        }),
+        ..from(&ITEM_VEIL_OF_DISCORD)
+    },
+    ItemDef {
+        disassemble: DisassembleRule::Always,
+        carried: Carried {
+            damage: int(&ITEM_MASK_OF_MADNESS, "bonus_damage"),
+            attack_speed: int(&ITEM_MASK_OF_MADNESS, "bonus_attack_speed"),
+            lifesteal_pct: int(&ITEM_MASK_OF_MADNESS, "lifesteal_percent"),
+            ..NOTHING
+        },
+        modifiers: &[ItemModifier {
+            ticks: ticks(&ITEM_MASK_OF_MADNESS, "berserk_duration"),
+            basic_dispel: true,
+            control: Some(Control::Silence),
+            ranged_buff: Some(Buff::many(&[
+                (
+                    Stat::AttackSpeed,
+                    [int(&ITEM_MASK_OF_MADNESS, "berserk_bonus_attack_speed"); 4],
+                ),
+                (
+                    Stat::MovePct,
+                    [int(&ITEM_MASK_OF_MADNESS, "berserk_bonus_movement_speed"); 4],
+                ),
+                (
+                    Stat::Armor,
+                    [-int(&ITEM_MASK_OF_MADNESS, "berserk_armor_reduction"); 4],
+                ),
+                (
+                    Stat::SlowResistPct,
+                    [int(&ITEM_MASK_OF_MADNESS, "berserk_slow_resist"); 4],
+                ),
+            ])),
+            ..ItemModifier::buff(
+                EffectId(179),
+                Buff::many(&[
+                    (
+                        Stat::AttackSpeed,
+                        [int(&ITEM_MASK_OF_MADNESS, "berserk_bonus_attack_speed"); 4],
+                    ),
+                    (
+                        Stat::MovePct,
+                        [int(&ITEM_MASK_OF_MADNESS, "berserk_bonus_movement_speed_melee"); 4],
+                    ),
+                    (
+                        Stat::Armor,
+                        [-int(&ITEM_MASK_OF_MADNESS, "berserk_armor_reduction"); 4],
+                    ),
+                    (
+                        Stat::SlowResistPct,
+                        [int(&ITEM_MASK_OF_MADNESS, "berserk_slow_resist_melee"); 4],
+                    ),
+                ]),
+            )
+        }],
+        aim: Some(Aim::Own),
+        immediate: true,
+        ignores_channel: true,
+        effect: UseSpec::Support(AreaSupport {
+            reaches: Reach::Bearer,
+            grants: &[0],
+            ..AreaSupport::recovery(0, 0, 0)
+        }),
+        ..from(&ITEM_MASK_OF_MADNESS)
+    },
+    from(&ITEM_RECIPE_CRIMSON_GUARD),
+    ItemDef {
+        carried: Carried {
+            damage_block: Some(block(&ITEM_CRIMSON_GUARD, "block_damage_melee")),
+            ..CRIMSON_GUARD
+        },
+        ranged: Some(Carried {
+            damage_block: Some(block(&ITEM_CRIMSON_GUARD, "block_damage_ranged")),
+            ..CRIMSON_GUARD
+        }),
+        modifiers: &[
+            ItemModifier {
+                superseded_by: &[ASSAULT_ARMOR_AURA, VLADMIR_AURA, RISTULS_AURA],
+                ..ItemModifier::buff(
+                    EffectId(103),
+                    Buff::of(
+                        Stat::Armor,
+                        [int(&ITEM_CRIMSON_GUARD, "bonus_aoe_armor"); 4],
+                    ),
+                )
+            },
+            ItemModifier {
+                ticks: ticks(&ITEM_CRIMSON_GUARD, "duration"),
+                basic_dispel: true,
+                active_damage_block: Some(ActiveBlock {
+                    flat: int(&ITEM_CRIMSON_GUARD, "block_damage_active"),
+                    caster_max_hp_bp: hundredths_bp(&ITEM_CRIMSON_GUARD, "max_hp_pct"),
+                    ranged_penalty: int(&ITEM_CRIMSON_GUARD, "block_penalty_ranged"),
+                }),
+                ..ItemModifier::buff(EffectId(180), Buff::many(&[]))
+            },
+            ItemModifier {
+                lockout_family: Some(EffectId(181)),
+                ..ItemModifier::buff(EffectId(181), Buff::many(&[]))
+            },
+        ],
+        auras: &[ItemAura::allies(0, int(&ITEM_CRIMSON_GUARD, "aura_radius"))],
+        aim: Some(Aim::Own),
+        immediate: true,
+        effect: UseSpec::Support(AreaSupport {
+            grants: &[1],
+            lockout: if int(&ITEM_CRIMSON_GUARD, "add_nostack_debuff") != 0 {
+                Some(2)
+            } else {
+                None
+            },
+            lockout_margin: rules::TICKS_PER_SECOND,
+            reaches: Reach::CombatantsAndBuildings,
+            ..AreaSupport::recovery(int(&ITEM_CRIMSON_GUARD, "bonus_aoe_radius"), 0, 0)
+        }),
+        ..from(&ITEM_CRIMSON_GUARD)
+    },
+    from(&ITEM_RECIPE_PAVISE),
+    ItemDef {
+        carried: Carried {
+            armor: armor(&ITEM_PAVISE, "bonus_armor"),
+            mana: int(&ITEM_PAVISE, "bonus_mana"),
+            hp: int(&ITEM_PAVISE, "bonus_health"),
+            ..NOTHING
+        },
+        modifiers: &[ItemModifier {
+            ticks: ticks(&ITEM_PAVISE, "duration"),
+            basic_dispel: true,
+            barrier: Some(ItemBarrier {
+                kind: DamageKind::Physical,
+                amount: int(&ITEM_PAVISE, "absorb_amount"),
+            }),
+            ..ItemModifier::buff(EffectId(182), Buff::many(&[]))
+        }],
+        aim: Some(Aim::Unit),
+        immediate: true,
+        effect: UseSpec::TargetEffect(TargetEffectSpec {
+            team: ItemTargetTeam::Ally,
+            pierces_immunity: false,
+            projectile_speed: None,
+            disjointable: false,
+            enemy_grants: &[],
+            ally_grants: &[0],
+            self_grants: &[],
+            enemy_damage: None,
+        }),
+        ..from(&ITEM_PAVISE)
+    },
+    from(&ITEM_RECIPE_SOLAR_CREST),
+    ItemDef {
+        carried: Carried {
+            armor: armor(&ITEM_SOLAR_CREST, "bonus_armor"),
+            mana: int(&ITEM_SOLAR_CREST, "bonus_mana"),
+            hp: int(&ITEM_SOLAR_CREST, "bonus_health"),
+            lace_speed: int(&ITEM_SOLAR_CREST, "self_movement_speed"),
+            ..NOTHING
+        },
+        modifiers: &[
+            ItemModifier {
+                ticks: ticks(&ITEM_SOLAR_CREST, "duration"),
+                basic_dispel: true,
+                barrier: Some(ItemBarrier {
+                    kind: DamageKind::Physical,
+                    amount: int(&ITEM_SOLAR_CREST, "absorb_amount"),
+                }),
+                ..ItemModifier::buff(
+                    EffectId(183),
+                    Buff::many(&[
+                        (
+                            Stat::MovePct,
+                            [int(&ITEM_SOLAR_CREST, "target_movement_speed"); 4],
+                        ),
+                        (
+                            Stat::AttackSpeed,
+                            [int(&ITEM_SOLAR_CREST, "target_attack_speed"); 4],
+                        ),
+                        (Stat::Armor, [int(&ITEM_SOLAR_CREST, "target_armor"); 4]),
+                    ]),
+                )
+            },
+            ItemModifier {
+                ticks: ticks(&ITEM_SOLAR_CREST, "duration"),
+                basic_dispel: true,
+                barrier: Some(ItemBarrier {
+                    kind: DamageKind::Physical,
+                    amount: int(&ITEM_SOLAR_CREST, "absorb_amount")
+                        * int(&ITEM_SOLAR_CREST, "self_efficacy")
+                        / 100,
+                }),
+                ..ItemModifier::buff(
+                    EffectId(183),
+                    Buff::many(&[
+                        (
+                            Stat::MovePct,
+                            [int(&ITEM_SOLAR_CREST, "target_movement_speed")
+                                * int(&ITEM_SOLAR_CREST, "self_efficacy")
+                                / 100; 4],
+                        ),
+                        (
+                            Stat::AttackSpeed,
+                            [int(&ITEM_SOLAR_CREST, "target_attack_speed")
+                                * int(&ITEM_SOLAR_CREST, "self_efficacy")
+                                / 100; 4],
+                        ),
+                        (
+                            Stat::Armor,
+                            [int(&ITEM_SOLAR_CREST, "target_armor")
+                                * int(&ITEM_SOLAR_CREST, "self_efficacy")
+                                / 100; 4],
+                        ),
+                    ]),
+                )
+            },
+        ],
+        aim: Some(Aim::Unit),
+        immediate: true,
+        effect: UseSpec::TargetEffect(TargetEffectSpec {
+            team: ItemTargetTeam::Ally,
+            pierces_immunity: false,
+            projectile_speed: None,
+            disjointable: false,
+            enemy_grants: &[],
+            ally_grants: &[0],
+            self_grants: &[1],
+            enemy_damage: None,
+        }),
+        ..from(&ITEM_SOLAR_CREST)
+    },
+    from(&ITEM_RECIPE_HEAVENS_HALBERD),
+    ItemDef {
+        carried: Carried {
+            attributes: points(
+                Attribute::Strength,
+                int(&ITEM_HEAVENS_HALBERD, "bonus_strength"),
+            ),
+            armor: armor(&ITEM_HEAVENS_HALBERD, "bonus_armor"),
+            hp_regen: regen(&ITEM_HEAVENS_HALBERD, "bonus_health_regen"),
+            ..NOTHING
+        },
+        modifiers: &[ItemModifier {
+            ticks: ticks(&ITEM_HEAVENS_HALBERD, "disarm_melee"),
+            control: Some(Control::Disarm),
+            ..ItemModifier::buff(EffectId(184), Buff::many(&[]))
+        }],
+        aim: Some(Aim::Unit),
+        effect: UseSpec::TargetEffect(TargetEffectSpec {
+            team: ItemTargetTeam::Enemy,
+            pierces_immunity: false,
+            projectile_speed: None,
+            disjointable: false,
+            enemy_grants: &[0],
+            ally_grants: &[],
+            self_grants: &[],
+            enemy_damage: None,
+        }),
+        ..from(&ITEM_HEAVENS_HALBERD)
+    },
+    from(&ITEM_RECIPE_SKYPIERCER),
+    ItemDef {
+        carried: Carried {
+            attributes: points(Attribute::Strength, int(&ITEM_SKYPIERCER, "bonus_strength")),
+            armor: armor(&ITEM_SKYPIERCER, "bonus_armor"),
+            hp_regen: regen(&ITEM_SKYPIERCER, "bonus_health_regen"),
+            slow_resist_bp: bp(&ITEM_SKYPIERCER, "slow_resistance"),
+            restoration_amp_bp: bp(&ITEM_SKYPIERCER, "hp_regen_amp"),
+            evasion: odds(&ITEM_SKYPIERCER, "bonus_evasion"),
+            ..NOTHING
+        },
+        proximity_cooldown: Some(ProximityCooldown {
+            radius: int(&ITEM_SKYPIERCER, "close_radius"),
+            accel_pct: int(&ITEM_SKYPIERCER, "buff_cooldown_acceleration_pct"),
+        }),
+        modifiers: &[ItemModifier {
+            ticks: ticks(&ITEM_SKYPIERCER, "disarm_duration"),
+            control: Some(Control::Disarm),
+            ..ItemModifier::buff(EffectId(184), Buff::many(&[]))
+        }],
+        aim: Some(Aim::Unit),
+        effect: UseSpec::TargetEffect(TargetEffectSpec {
+            team: ItemTargetTeam::Enemy,
+            pierces_immunity: false,
+            projectile_speed: None,
+            disjointable: false,
+            enemy_grants: &[0],
+            ally_grants: &[],
+            self_grants: &[],
+            enemy_damage: None,
+        }),
+        ..from(&ITEM_SKYPIERCER)
+    },
+    from(&ITEM_RECIPE_ROD_OF_ATOS),
+    ItemDef {
+        carried: Carried {
+            attributes: points(
+                Attribute::Intelligence,
+                int(&ITEM_ROD_OF_ATOS, "bonus_intellect"),
+            ),
+            hp: int(&ITEM_ROD_OF_ATOS, "bonus_hp"),
+            ..NOTHING
+        },
+        modifiers: &[ItemModifier {
+            ticks: ticks(&ITEM_ROD_OF_ATOS, "duration"),
+            basic_dispel: true,
+            control: Some(Control::Root),
+            ..ItemModifier::buff(EffectId(185), Buff::many(&[]))
+        }],
+        aim: Some(Aim::Unit),
+        effect: UseSpec::TargetEffect(TargetEffectSpec {
+            team: ItemTargetTeam::Enemy,
+            pierces_immunity: false,
+            // Dota's Cripple projectile speed (not exposed in AbilityValues).
+            projectile_speed: Some(1750),
+            disjointable: true,
+            enemy_grants: &[0],
+            ally_grants: &[],
+            self_grants: &[],
+            enemy_damage: None,
+        }),
+        ..from(&ITEM_ROD_OF_ATOS)
+    },
+    from(&ITEM_RECIPE_GUNGIR),
+    ItemDef {
+        carried: Carried {
+            hp: int(&ITEM_GUNGIR, "bonus_hp"),
+            mana: int(&ITEM_GUNGIR, "bonus_mana"),
+            attributes: points(
+                Attribute::Intelligence,
+                int(&ITEM_GUNGIR, "bonus_intellect"),
+            ),
+            aoe_bonus: int(&ITEM_GUNGIR, "bonus_aoe"),
+            ..NOTHING
+        },
+        modifiers: &[ItemModifier {
+            ticks: ticks(&ITEM_GUNGIR, "duration"),
+            basic_dispel: true,
+            control: Some(Control::Root),
+            ..ItemModifier::buff(EffectId(185), Buff::many(&[]))
+        }],
+        aim: Some(Aim::Point),
+        effect: UseSpec::AreaEffect(AreaEffectSpec {
+            radius: int(&ITEM_GUNGIR, "radius"),
+            pierces_immunity: false,
+            // Dota's Eternal Chains projectile speed (not exposed in AbilityValues).
+            projectile_speed: Some(1900),
+            disjointable: true,
+            enemy_grants: &[0],
+        }),
+        ..from(&ITEM_GUNGIR)
+    },
+    from(&ITEM_RECIPE_SHEEPSTICK),
+    ItemDef {
+        carried: Carried {
+            attributes: points(
+                Attribute::Intelligence,
+                int(&ITEM_SHEEPSTICK, "bonus_intellect"),
+            ),
+            mana_regen: regen(&ITEM_SHEEPSTICK, "bonus_mana_regen"),
+            ..NOTHING
+        },
+        modifiers: &[ItemModifier {
+            ticks: ticks(&ITEM_SHEEPSTICK, "sheep_duration"),
+            hex_movespeed: Some(int(&ITEM_SHEEPSTICK, "sheep_movement_speed")),
+            ..ItemModifier::buff(EffectId(186), Buff::many(&[]))
+        }],
+        aim: Some(Aim::Unit),
+        effect: UseSpec::TargetEffect(TargetEffectSpec {
+            team: ItemTargetTeam::Enemy,
+            pierces_immunity: false,
+            projectile_speed: None,
+            disjointable: false,
+            enemy_grants: &[0],
+            ally_grants: &[],
+            self_grants: &[],
+            enemy_damage: None,
+        }),
+        ..from(&ITEM_SHEEPSTICK)
+    },
+    from(&ITEM_RECIPE_ABYSSAL_BLADE),
+    ItemDef {
+        carried: Carried {
+            strikes: &[bash(&ITEM_ABYSSAL_BLADE, "bash_chance_melee")],
+            ..ABYSSAL_BLADE
+        },
+        ranged: Some(Carried {
+            strikes: &[bash(&ITEM_ABYSSAL_BLADE, "bash_chance_ranged")],
+            ..ABYSSAL_BLADE
+        }),
+        modifiers: &[ItemModifier {
+            ticks: ticks(&ITEM_ABYSSAL_BLADE, "stun_duration"),
+            pierces_immunity: true,
+            control: Some(Control::Stun),
+            ..ItemModifier::buff(EffectId(187), Buff::many(&[]))
+        }],
+        aim: Some(Aim::Unit),
+        effect: UseSpec::TargetEffect(TargetEffectSpec {
+            team: ItemTargetTeam::Enemy,
+            pierces_immunity: true,
+            projectile_speed: None,
+            disjointable: false,
+            enemy_grants: &[0],
+            ally_grants: &[],
+            self_grants: &[],
+            enemy_damage: Some(EffectDamage {
+                base: int(&ITEM_ABYSSAL_BLADE, "bonus_chance_damage"),
+                kind: DamageKind::Physical,
+                target_primary_pct: 0,
+            }),
+        }),
+        ..from(&ITEM_ABYSSAL_BLADE)
+    },
+    from(&ITEM_RECIPE_ORCHID),
+    ItemDef {
+        carried: Carried {
+            attack_speed: int(&ITEM_ORCHID, "bonus_attack_speed"),
+            damage: int(&ITEM_ORCHID, "bonus_damage"),
+            mana_regen: regen(&ITEM_ORCHID, "bonus_mana_regen"),
+            attributes: points(
+                Attribute::Intelligence,
+                int(&ITEM_ORCHID, "bonus_intellect"),
+            ),
+            ..NOTHING
+        },
+        modifiers: &[ItemModifier {
+            ticks: ticks(&ITEM_ORCHID, "silence_duration"),
+            basic_dispel: true,
+            control: Some(Control::Silence),
+            damage_burn_end_pct: int(&ITEM_ORCHID, "silence_damage_percent"),
+            ..ItemModifier::buff(EffectId(188), Buff::many(&[]))
+        }],
+        aim: Some(Aim::Unit),
+        effect: UseSpec::TargetEffect(TargetEffectSpec {
+            team: ItemTargetTeam::Enemy,
+            pierces_immunity: false,
+            projectile_speed: None,
+            disjointable: false,
+            enemy_grants: &[0],
+            ally_grants: &[],
+            self_grants: &[],
+            enemy_damage: None,
+        }),
+        ..from(&ITEM_ORCHID)
+    },
+    from(&ITEM_RECIPE_BLOODTHORN),
+    ItemDef {
+        carried: Carried {
+            attributes: points(
+                Attribute::Intelligence,
+                int(&ITEM_BLOODTHORN, "bonus_intellect"),
+            ),
+            attack_speed: int(&ITEM_BLOODTHORN, "bonus_attack_speed"),
+            mana_regen: regen(&ITEM_BLOODTHORN, "bonus_mana_regen"),
+            damage: int(&ITEM_BLOODTHORN, "bonus_damage"),
+            ..NOTHING
+        },
+        modifiers: &[ItemModifier {
+            ticks: ticks(&ITEM_BLOODTHORN, "silence_duration"),
+            basic_dispel: true,
+            control: Some(Control::Silence),
+            damage_burn_end_pct: int(&ITEM_BLOODTHORN, "silence_damage_percent"),
+            ..ItemModifier::buff(
+                EffectId(189),
+                Buff::many(&[
+                    (
+                        Stat::SpellAmpTakenPct,
+                        [int(&ITEM_BLOODTHORN, "spell_amp_debuff"); 4],
+                    ),
+                    (Stat::TrueStrikeTaken, [1; 4]),
+                    (
+                        Stat::AttackProcHeroMagic,
+                        [int(&ITEM_BLOODTHORN, "proc_damage_heroes"); 4],
+                    ),
+                    (
+                        Stat::AttackProcCreepMagic,
+                        [int(&ITEM_BLOODTHORN, "proc_damage_creeps"); 4],
+                    ),
+                ]),
+            )
+        }],
+        aim: Some(Aim::Unit),
+        effect: UseSpec::TargetEffect(TargetEffectSpec {
+            team: ItemTargetTeam::Enemy,
+            pierces_immunity: false,
+            projectile_speed: None,
+            disjointable: false,
+            enemy_grants: &[0],
+            ally_grants: &[],
+            self_grants: &[],
+            enemy_damage: None,
+        }),
+        ..from(&ITEM_BLOODTHORN)
+    },
+    from(&ITEM_RECIPE_ETHEREAL_BLADE),
+    ItemDef {
+        carried: Carried {
+            attributes: Attributes {
+                strength: Fixed::from_int(int(&ITEM_ETHEREAL_BLADE, "bonus_strength")),
+                agility: Fixed::from_int(int(&ITEM_ETHEREAL_BLADE, "bonus_agility")),
+                intelligence: Fixed::from_int(int(&ITEM_ETHEREAL_BLADE, "bonus_intellect")),
+            },
+            ..NOTHING
+        },
+        modifiers: &[
+            ItemModifier {
+                ticks: ticks(&ITEM_ETHEREAL_BLADE, "duration"),
+                basic_dispel: true,
+                ethereal_pct: Some(-int(&ITEM_ETHEREAL_BLADE, "ethereal_damage_bonus")),
+                ..ItemModifier::buff(EffectId::GHOST_FORM, Buff::many(&[]))
+            },
+            ItemModifier {
+                ticks: ticks(&ITEM_ETHEREAL_BLADE, "duration"),
+                basic_dispel: true,
+                ..ItemModifier::buff(
+                    EffectId(190),
+                    Buff::of(
+                        Stat::MovePct,
+                        [int(&ITEM_ETHEREAL_BLADE, "blast_movement_slow"); 4],
+                    ),
+                )
+            },
+            ItemModifier {
+                ticks: ticks(&ITEM_ETHEREAL_BLADE, "duration_ally"),
+                basic_dispel: true,
+                ethereal_pct: Some(-int(&ITEM_ETHEREAL_BLADE, "ethereal_damage_bonus")),
+                ..ItemModifier::buff(EffectId::GHOST_FORM, Buff::many(&[]))
+            },
+        ],
+        aim: Some(Aim::Unit),
+        effect: UseSpec::TargetEffect(TargetEffectSpec {
+            team: ItemTargetTeam::Both,
+            pierces_immunity: false,
+            projectile_speed: Some(int(&ITEM_ETHEREAL_BLADE, "projectile_speed")),
+            disjointable: true,
+            enemy_grants: &[0, 1],
+            ally_grants: &[2],
+            self_grants: &[],
+            enemy_damage: Some(EffectDamage {
+                base: int(&ITEM_ETHEREAL_BLADE, "blast_damage_base"),
+                kind: DamageKind::Magical,
+                target_primary_pct: ITEM_ETHEREAL_BLADE
+                    .first("blast_stat_multiplier")
+                    .hundredths(),
+            }),
+        }),
+        ..from(&ITEM_ETHEREAL_BLADE)
+    },
+    ItemDef {
+        carried: Carried {
+            damage: int(&ITEM_NULLIFIER, "bonus_damage"),
+            armor: armor(&ITEM_NULLIFIER, "bonus_armor"),
+            ..NOTHING
+        },
+        modifiers: &[ItemModifier {
+            ticks: ticks(&ITEM_NULLIFIER, "mute_duration"),
+            pierces_immunity: true,
+            continuous_dispel: true,
+            ..ItemModifier::buff(
+                EffectId(191),
+                Buff::of(Stat::MovePct, [-int(&ITEM_NULLIFIER, "slow_pct"); 4]),
+            )
+        }],
+        aim: Some(Aim::Unit),
+        effect: UseSpec::TargetEffect(TargetEffectSpec {
+            team: ItemTargetTeam::Enemy,
+            pierces_immunity: true,
+            projectile_speed: Some(int(&ITEM_NULLIFIER, "projectile_speed")),
+            disjointable: false,
+            enemy_grants: &[0],
+            ally_grants: &[],
+            self_grants: &[],
+            enemy_damage: None,
+        }),
+        ..from(&ITEM_NULLIFIER)
+    },
+    from(&ITEM_RECIPE_SOUL_RING),
+    ItemDef {
+        carried: Carried {
+            attributes: points(Attribute::Strength, int(&ITEM_SOUL_RING, "bonus_strength")),
+            armor: armor(&ITEM_SOUL_RING, "bonus_armor"),
+            ..NOTHING
+        },
+        modifiers: &[ItemModifier {
+            ticks: ticks(&ITEM_SOUL_RING, "duration"),
+            temp_mana: int(&ITEM_SOUL_RING, "mana_gain"),
+            ..ItemModifier::buff(EffectId(192), Buff::many(&[]))
+        }],
+        aim: Some(Aim::Own),
+        immediate: true,
+        effect: UseSpec::Support(AreaSupport {
+            reaches: Reach::Bearer,
+            grants: &[0],
+            ..AreaSupport::recovery(0, 0, 0)
+        }),
+        ..from(&ITEM_SOUL_RING)
+    },
+    ItemDef {
+        carried: Carried {
+            attack_speed: int(&ITEM_MOON_SHARD, "bonus_attack_speed"),
+            night_vision: int(&ITEM_MOON_SHARD, "bonus_night_vision"),
+            ..NOTHING
+        },
+        aim: Some(Aim::Unit),
+        immediate: true,
+        charges: 1,
+        spends: Spends::One,
+        permanent: Some(PermanentItem {
+            upgrade: HeroUpgrade::MoonShard,
+            on: UpgradeOn::Use,
+        }),
+        ..from(&ITEM_MOON_SHARD)
+    },
+    // Item Wave B: Dagon 1–5 (P2) and 9 OnAttack / Purge / Echo Sabre items (P3).
+    from(&ITEM_RECIPE_DAGON),
+    dagon(&ITEM_DAGON, 0),
+    dagon(&ITEM_DAGON_2, 1),
+    dagon(&ITEM_DAGON_3, 2),
+    dagon(&ITEM_DAGON_4, 3),
+    dagon(&ITEM_DAGON_5, 4),
+    ItemDef {
+        carried: Carried {
+            attributes: Attributes::all(int(&ITEM_SKADI, "bonus_all_stats")),
+            hp: int(&ITEM_SKADI, "bonus_health"),
+            mana: int(&ITEM_SKADI, "bonus_mana"),
+            ..NOTHING
+        },
+        on_attack: Some(OnAttack {
+            effect: EffectId::SKADI_SLOW,
+            ticks: ticks(&ITEM_SKADI, "cold_duration"),
+            slow_pct: -int(&ITEM_SKADI, "cold_slow_melee"),
+            ranged_slow_pct: -int(&ITEM_SKADI, "cold_slow_ranged"),
+            attack_slow: -int(&ITEM_SKADI, "cold_attack_slow_melee"),
+            ranged_attack_slow: -int(&ITEM_SKADI, "cold_attack_slow_ranged"),
+            restoration_cut_pct: int(&ITEM_SKADI, "restoration_reduction"),
+            affects: Affects::EnemyUnits,
+            pierces_immunity: true,
+            by_illusions: true,
+            melee_slow_uses_potency: ITEM_SKADI.potent("cold_slow_melee"),
+            ranged_slow_uses_potency: ITEM_SKADI.potent("cold_slow_ranged"),
+            attack_slow_uses_potency: ITEM_SKADI.potent("cold_attack_slow_melee"),
+            restoration_uses_potency: ITEM_SKADI.potent("restoration_reduction"),
+            ..OnAttack::PLAIN
+        }),
+        ..from(&ITEM_SKADI)
+    },
+    ItemDef {
+        carried: Carried {
+            damage: int(&ITEM_DESOLATOR, "bonus_damage"),
+            kill_stack_cap: int(&ITEM_DESOLATOR, "max_damage"),
+            ..NOTHING
+        },
+        on_attack: Some(OnAttack {
+            effect: EffectId::DESOLATOR_CORRUPTION,
+            ticks: ticks(&ITEM_DESOLATOR, "corruption_duration"),
+            armor: armor_taken(&ITEM_DESOLATOR, "corruption_armor"),
+            affects: Affects::Everything,
+            pierces_immunity: pierces_immunity(&ITEM_DESOLATOR),
+            by_illusions: true,
+            armor_uses_potency: ITEM_DESOLATOR.potent("corruption_armor"),
+            kill_stack_damage: int(&ITEM_DESOLATOR, "bonus_damage_per_kill"),
+            assist_stack_damage: int(&ITEM_DESOLATOR, "bonus_damage_per_assist"),
+            max_stack_damage: int(&ITEM_DESOLATOR, "max_damage"),
+            ..OnAttack::PLAIN
+        }),
+        ..from(&ITEM_DESOLATOR)
+    },
+    ItemDef {
+        carried: Carried {
+            magic_resist_bp: magic_resist(&ITEM_MAGE_SLAYER, "bonus_magical_armor"),
+            hp_regen: regen(&ITEM_MAGE_SLAYER, "bonus_health_regen"),
+            mana_regen: regen(&ITEM_MAGE_SLAYER, "bonus_mana_regen"),
+            damage: int(&ITEM_MAGE_SLAYER, "bonus_damage"),
+            ..NOTHING
+        },
+        on_attack: Some(OnAttack {
+            effect: EffectId::MAGE_SLAYER_DEBUFF,
+            ticks: ticks(&ITEM_MAGE_SLAYER, "duration"),
+            dps: int(&ITEM_MAGE_SLAYER, "dps"),
+            beat_ticks: rules::TICKS_PER_SECOND / 2,
+            lethal_dps: true,
+            spell_amp_debuff_pct: int(&ITEM_MAGE_SLAYER, "spell_amp_debuff"),
+            spell_amp_debuff_uses_potency: ITEM_MAGE_SLAYER.potent("spell_amp_debuff"),
+            affects: Affects::EnemyUnits,
+            pierces_immunity: false,
+            by_illusions: true,
+            ..OnAttack::PLAIN
+        }),
+        ..from(&ITEM_MAGE_SLAYER)
+    },
+    from(&ITEM_RECIPE_WITCH_BLADE),
+    ItemDef {
+        carried: Carried {
+            attributes: points(
+                Attribute::Intelligence,
+                int(&ITEM_WITCH_BLADE, "bonus_intellect"),
+            ),
+            attack_speed: int(&ITEM_WITCH_BLADE, "bonus_attack_speed"),
+            mana_regen: regen(&ITEM_WITCH_BLADE, "bonus_mana_regen"),
+            armor: armor(&ITEM_WITCH_BLADE, "bonus_armor"),
+            projectile_speed_bonus: int(&ITEM_WITCH_BLADE, "projectile_speed"),
+            ..NOTHING
+        },
+        on_attack: Some(OnAttack {
+            effect: EffectId::WITCH_BLADE_SLOW,
+            ticks: ticks(&ITEM_WITCH_BLADE, "slow_duration"),
+            beat_ticks: rules::TICKS_PER_SECOND,
+            slow_pct: int(&ITEM_WITCH_BLADE, "slow"),
+            ranged_slow_pct: int(&ITEM_WITCH_BLADE, "slow"),
+            int_dps_milli: ITEM_WITCH_BLADE.first("int_damage_multiplier").0,
+            lethal_dps: true,
+            true_strike_on_proc: true,
+            affects: Affects::EnemyUnits,
+            pierces_immunity: false,
+            by_illusions: false,
+            melee_slow_uses_potency: ITEM_WITCH_BLADE.potent("slow"),
+            ranged_slow_uses_potency: ITEM_WITCH_BLADE.potent("slow"),
+            ..OnAttack::PLAIN
+        }),
+        ..from(&ITEM_WITCH_BLADE)
+    },
+    from(&ITEM_RECIPE_DEVASTATOR),
+    ItemDef {
+        carried: Carried {
+            attributes: points(
+                Attribute::Intelligence,
+                int(&ITEM_DEVASTATOR, "bonus_intellect"),
+            ),
+            attack_speed: int(&ITEM_DEVASTATOR, "bonus_attack_speed"),
+            armor: armor(&ITEM_DEVASTATOR, "bonus_armor"),
+            mana_regen: regen(&ITEM_DEVASTATOR, "bonus_mana_regen"),
+            projectile_speed_bonus: int(&ITEM_DEVASTATOR, "projectile_speed"),
+            ..NOTHING
+        },
+        on_attack: Some(OnAttack {
+            effect: EffectId::DEVASTATOR_SLOW,
+            ticks: ticks(&ITEM_DEVASTATOR, "slow_duration"),
+            beat_ticks: rules::TICKS_PER_SECOND,
+            slow_pct: int(&ITEM_DEVASTATOR, "slow"),
+            ranged_slow_pct: int(&ITEM_DEVASTATOR, "slow"),
+            int_dps_milli: ITEM_DEVASTATOR.first("int_damage_multiplier").0,
+            lethal_dps: true,
+            true_strike_on_proc: true,
+            magic_resist_cut_pct: int(&ITEM_DEVASTATOR, "active_mres_reduction"),
+            magic_resist_cut_ticks: ticks(&ITEM_DEVASTATOR, "reduction_duration"),
+            magic_resist_cut_effect: Some(EffectId::DEVASTATOR_MAGIC_RESIST),
+            magic_resist_cut_uses_potency: ITEM_DEVASTATOR.potent("active_mres_reduction"),
+            affects: Affects::EnemyUnits,
+            pierces_immunity: pierces_immunity(&ITEM_DEVASTATOR),
+            by_illusions: false,
+            melee_slow_uses_potency: ITEM_DEVASTATOR.potent("slow"),
+            ranged_slow_uses_potency: ITEM_DEVASTATOR.potent("slow"),
+            ..OnAttack::PLAIN
+        }),
+        ..from(&ITEM_DEVASTATOR)
+    },
+    from(&ITEM_RECIPE_HYDRAS_BREATH),
+    ItemDef {
+        carried: HYDRAS_BREATH,
+        ranged: Some(Carried {
+            strikes: &[HYDRAS_SPLITSHOT],
+            ..HYDRAS_BREATH
+        }),
+        on_attack: Some(OnAttack {
+            effect: EffectId::HYDRAS_BREATH_POISON,
+            ticks: ticks(&ITEM_HYDRAS_BREATH, "poison_duration"),
+            max_hp_dps_milli: ITEM_HYDRAS_BREATH.first("poison_damage_per_second").0,
+            beat_ticks: rules::TICKS_PER_SECOND,
+            lethal_dps: true,
+            affects: Affects::EnemyUnits,
+            pierces_immunity: false,
+            by_illusions: true,
+            ..OnAttack::PLAIN
+        }),
+        ..from(&ITEM_HYDRAS_BREATH)
+    },
+    from(&ITEM_RECIPE_DIFFUSAL_BLADE),
+    ItemDef {
+        carried: Carried {
+            attributes: Attributes {
+                strength: Fixed::ZERO,
+                agility: Fixed::from_int(int(&ITEM_DIFFUSAL_BLADE, "bonus_agility")),
+                intelligence: Fixed::from_int(int(&ITEM_DIFFUSAL_BLADE, "bonus_intellect")),
+            },
+            ..NOTHING
+        },
+        aim: Some(Aim::Unit),
+        effect: UseSpec::Purge {
+            enemy_ticks: ticks(&ITEM_DIFFUSAL_BLADE, "purge_slow_duration"),
+            enemy_rate: byte(&ITEM_DIFFUSAL_BLADE, "purge_rate"),
+            ally_ticks: 0,
+            ally_speed_pct: 0,
+            ally_rate: 0,
+            allow_ally: false,
+            radius: 0,
+        },
+        on_attack: Some(OnAttack {
+            effect: EffectId::DIFFUSAL_BLADE_SLOW,
+            mana_burn: int(&ITEM_DIFFUSAL_BLADE, "feedback_mana_burn"),
+            mana_burn_uses_potency: ITEM_DIFFUSAL_BLADE.potent("feedback_mana_burn"),
+            damage_per_burn_milli: ITEM_DIFFUSAL_BLADE.first("damage_per_burn").0,
+            affects: Affects::EnemyUnits,
+            pierces_immunity: false,
+            by_illusions: true,
+            ..OnAttack::PLAIN
+        }),
+        ..from(&ITEM_DIFFUSAL_BLADE)
+    },
+    from(&ITEM_RECIPE_DISPERSER),
+    ItemDef {
+        carried: Carried {
+            attributes: Attributes {
+                strength: Fixed::ZERO,
+                agility: Fixed::from_int(int(&ITEM_DISPERSER, "bonus_agility")),
+                intelligence: Fixed::from_int(int(&ITEM_DISPERSER, "bonus_intellect")),
+            },
+            ..NOTHING
+        },
+        aim: Some(Aim::Unit),
+        effect: UseSpec::Purge {
+            enemy_ticks: ticks(&ITEM_DISPERSER, "enemy_effect_duration"),
+            enemy_rate: byte(&ITEM_DISPERSER, "purge_rate"),
+            ally_ticks: ticks(&ITEM_DISPERSER, "ally_effect_duration"),
+            ally_speed_pct: int(&ITEM_DISPERSER, "phase_movement_speed"),
+            ally_rate: byte(&ITEM_DISPERSER, "movement_speed_buff_rate"),
+            allow_ally: true,
+            // Dota 7.42 Suppress AoE radius (items.txt marks DOTA_ABILITY_BEHAVIOR_AOE).
+            radius: 350,
+        },
+        on_attack: Some(OnAttack {
+            effect: EffectId::DIFFUSAL_BLADE_SLOW,
+            mana_burn: int(&ITEM_DISPERSER, "feedback_mana_burn"),
+            mana_burn_uses_potency: ITEM_DISPERSER.potent("feedback_mana_burn"),
+            damage_per_burn_milli: ITEM_DISPERSER.first("damage_per_burn").0,
+            affects: Affects::EnemyUnits,
+            pierces_immunity: false,
+            by_illusions: true,
+            ..OnAttack::PLAIN
+        }),
+        ..from(&ITEM_DISPERSER)
+    },
+    ItemDef {
+        carried: Carried {
+            damage: int(&ITEM_ECHO_SABRE, "bonus_damage"),
+            attributes: points(Attribute::Strength, int(&ITEM_ECHO_SABRE, "bonus_strength")),
+            mana_regen: regen(&ITEM_ECHO_SABRE, "bonus_mana_regen"),
+            ..NOTHING
+        },
+        disassemble: DisassembleRule::Always,
+        echo_strike: Some(EchoStrike {
+            cooldown_ticks: ITEM_ECHO_SABRE.cooldown.ticks(),
+            slow_pct: int(&ITEM_ECHO_SABRE, "movement_slow"),
+            attack_slow: int(&ITEM_ECHO_SABRE, "movement_slow"),
+            slow_ticks: ticks(&ITEM_ECHO_SABRE, "slow_duration"),
+        }),
+        ..from(&ITEM_ECHO_SABRE)
+    },
+    // --- Item Wave C (P4..P9: Mobility, Saves, Spell Shield, Invis & Vision) ---
+    ItemDef {
+        carried: Carried {
+            attributes: points(
+                Attribute::Intelligence,
+                int(&ITEM_ARCANE_BLINK, "bonus_intellect"),
+            ),
+            ..NOTHING
+        },
+        breaks_on_damage: ticks(&ITEM_ARCANE_BLINK, "blink_damage_cooldown"),
+        aim: Some(Aim::Point),
+        effect: UseSpec::Blink {
+            range: int(&ITEM_ARCANE_BLINK, "blink_range"),
+            overshoot: int(&ITEM_ARCANE_BLINK, "blink_range_clamp"),
+            on_land: Some(BlinkLand::Restore {
+                heal: int(&ITEM_ARCANE_BLINK, "heal_amount"),
+                mana: int(&ITEM_ARCANE_BLINK, "mana_amount"),
+            }),
+        },
+        ..from(&ITEM_ARCANE_BLINK)
+    },
+    ItemDef {
+        carried: Carried {
+            attributes: points(Attribute::Agility, int(&ITEM_SWIFT_BLINK, "bonus_agility")),
+            ..NOTHING
+        },
+        breaks_on_damage: ticks(&ITEM_SWIFT_BLINK, "blink_damage_cooldown"),
+        aim: Some(Aim::Point),
+        effect: UseSpec::Blink {
+            range: int(&ITEM_SWIFT_BLINK, "blink_range"),
+            overshoot: int(&ITEM_SWIFT_BLINK, "blink_range_clamp"),
+            on_land: Some(BlinkLand::Swift {
+                move_pct: int(&ITEM_SWIFT_BLINK, "bonus_movement"),
+                bonus_agi: int(&ITEM_SWIFT_BLINK, "bonus_agi_active"),
+                ticks: ticks(&ITEM_SWIFT_BLINK, "duration"),
+            }),
+        },
+        ..from(&ITEM_SWIFT_BLINK)
+    },
+    ItemDef {
+        carried: Carried {
+            attributes: points(
+                Attribute::Strength,
+                int(&ITEM_OVERWHELMING_BLINK, "bonus_strength"),
+            ),
+            ..NOTHING
+        },
+        breaks_on_damage: ticks(&ITEM_OVERWHELMING_BLINK, "blink_damage_cooldown"),
+        aim: Some(Aim::Point),
+        effect: UseSpec::Blink {
+            range: int(&ITEM_OVERWHELMING_BLINK, "blink_range"),
+            overshoot: int(&ITEM_OVERWHELMING_BLINK, "blink_range_clamp"),
+            on_land: Some(BlinkLand::Overwhelming {
+                radius: int(&ITEM_OVERWHELMING_BLINK, "radius"),
+                damage_base: int(&ITEM_OVERWHELMING_BLINK, "damage_base"),
+                pct_instant: int(&ITEM_OVERWHELMING_BLINK, "damage_pct_instant"),
+                pct_dot: int(&ITEM_OVERWHELMING_BLINK, "damage_pct_over_time"),
+                move_slow: int(&ITEM_OVERWHELMING_BLINK, "movement_slow"),
+                attack_slow: int(&ITEM_OVERWHELMING_BLINK, "attack_slow"),
+                ticks: ticks(&ITEM_OVERWHELMING_BLINK, "duration"),
+            }),
+        },
+        ..from(&ITEM_OVERWHELMING_BLINK)
+    },
+    ItemDef {
+        carried: Carried {
+            attributes: points(
+                Attribute::Intelligence,
+                int(&ITEM_FORCE_STAFF, "bonus_intellect"),
+            ),
+            hp: int(&ITEM_FORCE_STAFF, "bonus_health"),
+            ..NOTHING
+        },
+        aim: Some(Aim::Unit),
+        effect: UseSpec::ForcePush(ForceKind::Force {
+            push_length: int(&ITEM_FORCE_STAFF, "push_length"),
+            push_ticks: ticks(&ITEM_FORCE_STAFF, "push_time"),
+            enemy_range: int(&ITEM_FORCE_STAFF, "enemy_cast_range"),
+        }),
+        ..from(&ITEM_FORCE_STAFF)
+    },
+    ItemDef {
+        carried: Carried {
+            attributes: Attributes {
+                strength: Fixed::from_int(int(&ITEM_HURRICANE_PIKE, "bonus_strength")),
+                agility: Fixed::from_int(int(&ITEM_HURRICANE_PIKE, "bonus_agility")),
+                intelligence: Fixed::from_int(int(&ITEM_HURRICANE_PIKE, "bonus_intellect")),
+            },
+            hp: int(&ITEM_HURRICANE_PIKE, "bonus_health"),
+            ranged_range: int(&ITEM_HURRICANE_PIKE, "base_attack_range"),
+            ..NOTHING
+        },
+        aim: Some(Aim::Unit),
+        effect: UseSpec::ForcePush(ForceKind::Pike {
+            push_length: int(&ITEM_HURRICANE_PIKE, "push_length"),
+            enemy_length: int(&ITEM_HURRICANE_PIKE, "enemy_length"),
+            push_ticks: ticks(&ITEM_HURRICANE_PIKE, "push_time"),
+            enemy_range: int(&ITEM_HURRICANE_PIKE, "cast_range_enemy"),
+            max_attacks: byte(&ITEM_HURRICANE_PIKE, "max_attacks"),
+            bonus_attack_speed: int(&ITEM_HURRICANE_PIKE, "bonus_attack_speed"),
+            buff_ticks: ticks(&ITEM_HURRICANE_PIKE, "range_duration"),
+        }),
+        ..from(&ITEM_HURRICANE_PIKE)
+    },
+    ItemDef {
+        carried: Carried {
+            attributes: Attributes {
+                strength: Fixed::from_int(int(&ITEM_HARPOON, "bonus_strength")),
+                agility: Fixed::from_int(int(&ITEM_HARPOON, "bonus_agility")),
+                intelligence: Fixed::ZERO,
+            },
+            damage: int(&ITEM_HARPOON, "bonus_damage"),
+            melee_range: int(&ITEM_HARPOON, "base_attack_range_melee"),
+            mana_regen: regen(&ITEM_HARPOON, "bonus_mana_regen"),
+            ..NOTHING
+        },
+        aim: Some(Aim::Unit),
+        echo_strike: Some(EchoStrike {
+            cooldown_ticks: ticks(&ITEM_HARPOON, "passive_cooldown"),
+            slow_pct: int(&ITEM_HARPOON, "movement_slow"),
+            attack_slow: int(&ITEM_HARPOON, "movement_slow"),
+            slow_ticks: ticks(&ITEM_HARPOON, "slow_duration"),
+        }),
+        effect: UseSpec::ForcePush(ForceKind::Harpoon {
+            pull_ticks: ticks(&ITEM_HARPOON, "pull_duration"),
+            pull_distance_pct: int(&ITEM_HARPOON, "pull_distance_pct"),
+            min_distance: int(&ITEM_HARPOON, "min_distance"),
+            max_distance: int(&ITEM_HARPOON, "max_distance"),
+        }),
+        ..from(&ITEM_HARPOON)
+    },
+    ItemDef {
+        carried: Carried {
+            attributes: Attributes {
+                strength: Fixed::from_int(int(&ITEM_CADUCEUS, "bonus_strength")),
+                agility: Fixed::from_int(int(&ITEM_CADUCEUS, "bonus_agility")),
+                intelligence: Fixed::from_int(int(&ITEM_CADUCEUS, "bonus_intellect")),
+            },
+            hp: int(&ITEM_CADUCEUS, "bonus_health"),
+            hp_regen: regen(&ITEM_CADUCEUS, "bonus_health_regen"),
+            mana_regen: regen(&ITEM_CADUCEUS, "bonus_mana_regen"),
+            ..NOTHING
+        },
+        aim: Some(Aim::Unit),
+        spell_cast_proc: Some(SpellCastProc {
+            enemy_effect: EffectId::CADUCEUS_SLOW,
+            enemy_damage: int(&ITEM_CADUCEUS, "bonus_spell_damage"),
+            enemy_slow_pct: int(&ITEM_CADUCEUS, "slow"),
+            enemy_slow_ticks: ticks(&ITEM_CADUCEUS, "slow_duration"),
+            enemy_cooldown: ticks(&ITEM_CADUCEUS, "enemy_proc_cooldown"),
+            ally_heal: int(&ITEM_CADUCEUS, "bonus_heal"),
+            ally_haste_pct: int(&ITEM_CADUCEUS, "haste"),
+            ally_haste_ticks: ticks(&ITEM_CADUCEUS, "haste_duration"),
+            ally_cooldown: ticks(&ITEM_CADUCEUS, "ally_proc_cooldown"),
+        }),
+        effect: UseSpec::ForcePush(ForceKind::Force {
+            push_length: int(&ITEM_CADUCEUS, "push_length"),
+            push_ticks: ticks(&ITEM_CADUCEUS, "push_time"),
+            enemy_range: int(&ITEM_CADUCEUS, "enemy_cast_range"),
+        }),
+        ..from(&ITEM_CADUCEUS)
+    },
+    ItemDef {
+        carried: Carried {
+            attributes: points(
+                Attribute::Intelligence,
+                int(&ITEM_CYCLONE, "bonus_intellect"),
+            ),
+            mana_regen: regen(&ITEM_CYCLONE, "bonus_mana_regen"),
+            flat_move_speed: int(&ITEM_CYCLONE, "bonus_movement_speed"),
+            ..NOTHING
+        },
+        aim: Some(Aim::Unit),
+        effect: UseSpec::Cyclone {
+            ticks: ticks(&ITEM_CYCLONE, "cyclone_duration"),
+            drop_damage: int(&ITEM_CYCLONE, "tooltip_drop_damage"),
+            ally_castable: false,
+            movable_speed: 0,
+        },
+        ..from(&ITEM_CYCLONE)
+    },
+    ItemDef {
+        carried: Carried {
+            attributes: points(
+                Attribute::Intelligence,
+                int(&ITEM_WIND_WAKER, "bonus_intellect"),
+            ),
+            mana_regen: regen(&ITEM_WIND_WAKER, "bonus_mana_regen"),
+            flat_move_speed: int(&ITEM_WIND_WAKER, "bonus_movement_speed"),
+            ..NOTHING
+        },
+        aim: Some(Aim::Unit),
+        effect: UseSpec::Cyclone {
+            ticks: ticks(&ITEM_WIND_WAKER, "cyclone_duration"),
+            drop_damage: int(&ITEM_WIND_WAKER, "tooltip_drop_damage"),
+            ally_castable: true,
+            movable_speed: int(&ITEM_WIND_WAKER, "tornado_speed"),
+        },
+        ..from(&ITEM_WIND_WAKER)
+    },
+    ItemDef {
+        carried: Carried {
+            attributes: points_with(
+                Attribute::Strength,
+                int(&ITEM_SPHERE, "bonus_all_stats"),
+                int(&ITEM_SPHERE, "bonus_all_stats"),
+            ),
+            hp_regen: regen(&ITEM_SPHERE, "bonus_health_regen"),
+            mana_regen: regen(&ITEM_SPHERE, "bonus_mana_regen"),
+            ..NOTHING
+        },
+        aim: Some(Aim::Unit),
+        effect: UseSpec::SpellShield(SpellShieldSpec::Block {
+            duration: ticks(&ITEM_SPHERE, "block_cooldown"),
+        }),
+        ..from(&ITEM_SPHERE)
+    },
+    ItemDef {
+        carried: Carried {
+            armor: armor(&ITEM_LOTUS_ORB, "bonus_armor"),
+            hp_regen: regen(&ITEM_LOTUS_ORB, "bonus_health_regen"),
+            mana_regen: regen(&ITEM_LOTUS_ORB, "bonus_mana_regen"),
+            mana: int(&ITEM_LOTUS_ORB, "bonus_mana"),
+            ..NOTHING
+        },
+        aim: Some(Aim::Unit),
+        effect: UseSpec::SpellShield(SpellShieldSpec::Reflect {
+            duration: ticks(&ITEM_LOTUS_ORB, "active_duration"),
+        }),
+        ..from(&ITEM_LOTUS_ORB)
+    },
+    ItemDef {
+        aim: Some(Aim::Unit),
+        immediate: true,
+        ignores_channel: true,
+        effect: UseSpec::Invisibility(InvisSpec {
+            effect: EffectId::SHADOW_AMULET_FADE,
+            fade_ticks: ticks(&ITEM_SHADOW_AMULET, "fade_time"),
+            duration: ticks(&ITEM_SHADOW_AMULET, "fade_duration"),
+            move_pct: -int(&ITEM_SHADOW_AMULET, "movement_speed_reduction"),
+            backstab_damage: 0,
+            break_ticks: 0,
+            magic_barrier: 0,
+            phased: false,
+            ally_castable: true,
+        }),
+        ..from(&ITEM_SHADOW_AMULET)
+    },
+    ItemDef {
+        carried: Carried {
+            magic_resist_bp: magic_resist(&ITEM_GLIMMER_CAPE, "bonus_magical_armor"),
+            ..NOTHING
+        },
+        aim: Some(Aim::Unit),
+        immediate: true,
+        ignores_channel: true,
+        effect: UseSpec::Invisibility(InvisSpec {
+            effect: EffectId::GLIMMER_CAPE_FADE,
+            fade_ticks: ticks(&ITEM_GLIMMER_CAPE, "initial_fade_delay"),
+            duration: ticks(&ITEM_GLIMMER_CAPE, "duration"),
+            move_pct: int(&ITEM_GLIMMER_CAPE, "active_movement_speed"),
+            backstab_damage: 0,
+            break_ticks: 0,
+            magic_barrier: int(&ITEM_GLIMMER_CAPE, "barrier_block"),
+            phased: false,
+            ally_castable: true,
+        }),
+        ..from(&ITEM_GLIMMER_CAPE)
+    },
+    ItemDef {
+        carried: Carried {
+            damage: int(&ITEM_INVIS_SWORD, "bonus_damage"),
+            attack_speed: int(&ITEM_INVIS_SWORD, "bonus_attack_speed"),
+            ..NOTHING
+        },
+        aim: Some(Aim::Own),
+        immediate: true,
+        ignores_channel: true,
+        effect: UseSpec::Invisibility(InvisSpec {
+            effect: EffectId::SHADOW_BLADE_INVIS,
+            fade_ticks: ticks(&ITEM_INVIS_SWORD, "windwalk_fade_time"),
+            duration: ticks(&ITEM_INVIS_SWORD, "windwalk_duration"),
+            move_pct: int(&ITEM_INVIS_SWORD, "windwalk_movement_speed"),
+            backstab_damage: int(&ITEM_INVIS_SWORD, "windwalk_bonus_damage"),
+            break_ticks: 0,
+            magic_barrier: 0,
+            phased: true,
+            ally_castable: false,
+        }),
+        ..from(&ITEM_INVIS_SWORD)
+    },
+    ItemDef {
+        carried: Carried {
+            damage: int(&ITEM_SILVER_EDGE, "bonus_damage"),
+            attack_speed: int(&ITEM_SILVER_EDGE, "bonus_attack_speed"),
+            ..NOTHING
+        },
+        aim: Some(Aim::Own),
+        immediate: true,
+        ignores_channel: true,
+        effect: UseSpec::Invisibility(InvisSpec {
+            effect: EffectId::SILVER_EDGE_INVIS,
+            fade_ticks: ticks(&ITEM_SILVER_EDGE, "windwalk_fade_time"),
+            duration: ticks(&ITEM_SILVER_EDGE, "windwalk_duration"),
+            move_pct: int(&ITEM_SILVER_EDGE, "windwalk_movement_speed"),
+            backstab_damage: int(&ITEM_SILVER_EDGE, "windwalk_bonus_damage"),
+            break_ticks: ticks(&ITEM_SILVER_EDGE, "backstab_duration"),
+            magic_barrier: 0,
+            phased: true,
+            ally_castable: false,
+        }),
+        ..from(&ITEM_SILVER_EDGE)
+    },
+    ItemDef {
+        aim: Some(Aim::Own),
+        spends: Spends::One,
+        immediate: true,
+        effect: UseSpec::Dust {
+            radius: int(&ITEM_DUST, "radius"),
+            duration: ticks(&ITEM_DUST, "duration"),
+            linger: ticks(&ITEM_DUST, "linger_duration"),
+            slow_pct: -int(&ITEM_DUST, "movespeed"),
+            damage: int(&ITEM_DUST, "damage"),
+        },
+        ..from(&ITEM_DUST)
+    },
+    ItemDef {
+        limits: ITEM_GEM.limits,
+        public_loot: true,
+        aim: Some(Aim::Point),
+        passive_true_sight: int(&ITEM_GEM, "radius"),
+        drops_on_death: true,
+        effect: UseSpec::GemScan {
+            active_radius: int(&ITEM_GEM, "active_radius"),
+            duration: ticks(&ITEM_GEM, "duration"),
+        },
+        ..from(&ITEM_GEM)
+    },
+    ItemDef {
+        limits: ITEM_SMOKE_OF_DECEIT.limits,
+        aim: Some(Aim::Own),
+        spends: Spends::One,
+        effect: UseSpec::Smoke {
+            radius: int(&ITEM_SMOKE_OF_DECEIT, "application_radius"),
+            break_radius: int(&ITEM_SMOKE_OF_DECEIT, "visibility_radius"),
+            move_pct: int(&ITEM_SMOKE_OF_DECEIT, "bonus_movement_speed"),
+            ticks: ticks(&ITEM_SMOKE_OF_DECEIT, "duration"),
+        },
+        ..from(&ITEM_SMOKE_OF_DECEIT)
+    },
+    from(&ITEM_RECIPE_ARCANE_BLINK),
+    from(&ITEM_RECIPE_SWIFT_BLINK),
+    from(&ITEM_RECIPE_OVERWHELMING_BLINK),
+    from(&ITEM_RECIPE_FORCE_STAFF),
+    from(&ITEM_RECIPE_HURRICANE_PIKE),
+    from(&ITEM_RECIPE_CADUCEUS),
+    from(&ITEM_RECIPE_CYCLONE),
+    from(&ITEM_RECIPE_WIND_WAKER),
+    from(&ITEM_RECIPE_SPHERE),
+    from(&ITEM_RECIPE_GLIMMER_CAPE),
+    from(&ITEM_RECIPE_SILVER_EDGE),
+    from(&ITEM_RECIPE_LOTUS_ORB),
+    // Item Wave D: Urn of Shadows, Spirit Vessel, Holy Locket, Phylactery,
+    // Bloodslinger, Essence Distiller, Consecrated Wraps (+ their recipes).
+    ItemDef {
+        carried: Carried {
+            attributes: Attributes::all(int(&ITEM_URN_OF_SHADOWS, "bonus_all_stats")),
+            armor: armor(&ITEM_URN_OF_SHADOWS, "bonus_armor"),
+            mana_regen: regen(&ITEM_URN_OF_SHADOWS, "mana_regen"),
+            ..NOTHING
+        },
+        aim: Some(Aim::Unit),
+        spends: Spends::One,
+        kept_empty: true,
+        death_charge: Some(DeathCharge {
+            radius: int(&ITEM_URN_OF_SHADOWS, "soul_radius"),
+            initial_charges: byte(&ITEM_URN_OF_SHADOWS, "soul_initial_charge"),
+            additional_charges: byte(&ITEM_URN_OF_SHADOWS, "soul_additional_charges"),
+        }),
+        effect: UseSpec::SoulRelease(SoulRelease {
+            heal_per_second: int(&ITEM_URN_OF_SHADOWS, "soul_heal_amount"),
+            damage_per_second: int(&ITEM_URN_OF_SHADOWS, "soul_damage_amount"),
+            current_hp_drain_pct: 0,
+            restoration_cut_pct: 0,
+            duration_ticks: ticks(&ITEM_URN_OF_SHADOWS, "duration"),
+            heal_effect: EffectId::URN_HEAL,
+            damage_effect: EffectId::URN_DAMAGE,
+            ground_duration_ticks: 0,
+            latch_range: 0,
+            latch_vision: 0,
+            linger_vision_ticks: 0,
+            true_sight_and_vision: false,
+        }),
+        ..from(&ITEM_URN_OF_SHADOWS)
+    },
+    from(&ITEM_RECIPE_URN_OF_SHADOWS),
+    ItemDef {
+        carried: Carried {
+            attributes: Attributes::all(int(&ITEM_SPIRIT_VESSEL, "bonus_all_stats")),
+            armor: armor(&ITEM_SPIRIT_VESSEL, "bonus_armor"),
+            mana_regen: regen(&ITEM_SPIRIT_VESSEL, "bonus_mana_regen"),
+            ..NOTHING
+        },
+        aim: Some(Aim::Unit),
+        spends: Spends::One,
+        kept_empty: true,
+        death_charge: Some(DeathCharge {
+            radius: int(&ITEM_SPIRIT_VESSEL, "soul_radius"),
+            initial_charges: byte(&ITEM_SPIRIT_VESSEL, "soul_initial_charge"),
+            additional_charges: byte(&ITEM_SPIRIT_VESSEL, "soul_additional_charges"),
+        }),
+        effect: UseSpec::SoulRelease(SoulRelease {
+            heal_per_second: int(&ITEM_SPIRIT_VESSEL, "soul_heal_amount"),
+            damage_per_second: int(&ITEM_SPIRIT_VESSEL, "soul_damage_amount"),
+            current_hp_drain_pct: byte(&ITEM_SPIRIT_VESSEL, "enemy_hp_drain"),
+            restoration_cut_pct: byte(&ITEM_SPIRIT_VESSEL, "restoration_reduction_enemy"),
+            duration_ticks: ticks(&ITEM_SPIRIT_VESSEL, "duration"),
+            heal_effect: EffectId::SPIRIT_VESSEL_HEAL,
+            damage_effect: EffectId::SPIRIT_VESSEL_DAMAGE,
+            ground_duration_ticks: 0,
+            latch_range: 0,
+            latch_vision: 0,
+            linger_vision_ticks: 0,
+            true_sight_and_vision: false,
+        }),
+        ..from(&ITEM_SPIRIT_VESSEL)
+    },
+    from(&ITEM_RECIPE_SPIRIT_VESSEL),
+    ItemDef {
+        cast_charges: byte(&ITEM_HOLY_LOCKET, "max_charges"),
+        cooldown: ticks(&ITEM_HOLY_LOCKET, "use_cooldown"),
+        carried: Carried {
+            attributes: Attributes::all(int(&ITEM_HOLY_LOCKET, "bonus_all_stats")),
+            restoration_amp_bp: bp(&ITEM_HOLY_LOCKET, "heal_increase_passive"),
+            ..NOTHING
+        },
+        aim: Some(Aim::Unit),
+        spends: Spends::All,
+        immediate: true,
+        kept_empty: true,
+        effect: UseSpec::HolyLocket(HolyLocket {
+            hp_per_charge: int(&ITEM_HOLY_LOCKET, "health_restore_per_charge"),
+            mana_per_charge: int(&ITEM_HOLY_LOCKET, "mana_restore_per_charge"),
+            charge_radius: int(&ITEM_HOLY_LOCKET, "charge_radius"),
+            active_heal_amp_pct: int(&ITEM_HOLY_LOCKET, "incoming_heal_increase_active"),
+            active_buff_ticks: ticks(&ITEM_HOLY_LOCKET, "active_buff_duration"),
+            recharge_ticks: ITEM_HOLY_LOCKET.charge_restore_time.ticks(),
+        }),
+        ..from(&ITEM_HOLY_LOCKET)
+    },
+    from(&ITEM_RECIPE_HOLY_LOCKET),
+    ItemDef {
+        carried: Carried {
+            attributes: Attributes::all(int(&ITEM_PHYLACTERY, "bonus_all_stats")),
+            hp_regen: regen(&ITEM_PHYLACTERY, "bonus_health_regen"),
+            mana_regen: regen(&ITEM_PHYLACTERY, "bonus_mana_regen"),
+            ..NOTHING
+        },
+        spell_cast_proc: Some(SpellCastProc {
+            enemy_effect: EffectId::PHYLACTERY_SLOW,
+            enemy_damage: int(&ITEM_PHYLACTERY, "bonus_spell_damage"),
+            enemy_slow_pct: int(&ITEM_PHYLACTERY, "slow"),
+            enemy_slow_ticks: ticks(&ITEM_PHYLACTERY, "slow_duration"),
+            enemy_cooldown: ITEM_PHYLACTERY.cooldown.ticks(),
+            ally_heal: 0,
+            ally_haste_pct: 0,
+            ally_haste_ticks: 0,
+            ally_cooldown: 0,
+        }),
+        ..from(&ITEM_PHYLACTERY)
+    },
+    from(&ITEM_RECIPE_PHYLACTERY),
+    ItemDef {
+        carried: Carried {
+            attributes: points(
+                Attribute::Intelligence,
+                int(&ITEM_BLOODSLINGER, "bonus_intellect"),
+            ),
+            hp: int(&ITEM_BLOODSLINGER, "bonus_health"),
+            mana_regen: regen(&ITEM_BLOODSLINGER, "bonus_mana_regen"),
+            ..NOTHING
+        },
+        aim: Some(Aim::Point),
+        spends: Spends::Nothing,
+        effect: UseSpec::Bloodslinger(Bloodslinger {
+            speed: int(&ITEM_BLOODSLINGER, "speed"),
+            radius: int(&ITEM_BLOODSLINGER, "radius"),
+            impact_damage: int(&ITEM_BLOODSLINGER, "impact_damage"),
+            damage_per_second: int(&ITEM_BLOODSLINGER, "damage_over_time"),
+            slow_min_pct: -int(&ITEM_BLOODSLINGER, "movespeed_slow_min"),
+            slow_max_pct: -int(&ITEM_BLOODSLINGER, "movespeed_slow_max"),
+            debuff_ticks: ticks(&ITEM_BLOODSLINGER, "debuff_duration") + 1,
+        }),
+        ..from(&ITEM_BLOODSLINGER)
+    },
+    from(&ITEM_RECIPE_BLOODSLINGER),
+    ItemDef {
+        carried: Carried {
+            attributes: Attributes::all(int(&ITEM_ESSENCE_DISTILLER, "bonus_all_stats")),
+            armor: armor(&ITEM_ESSENCE_DISTILLER, "bonus_armor"),
+            mana: int(&ITEM_ESSENCE_DISTILLER, "bonus_mana"),
+            mana_regen: regen(&ITEM_ESSENCE_DISTILLER, "mana_regen"),
+            ..NOTHING
+        },
+        aim: Some(Aim::Point),
+        spends: Spends::One,
+        kept_empty: true,
+        death_charge: Some(DeathCharge {
+            radius: int(&ITEM_ESSENCE_DISTILLER, "soul_radius"),
+            initial_charges: byte(&ITEM_ESSENCE_DISTILLER, "soul_initial_charge"),
+            additional_charges: byte(&ITEM_ESSENCE_DISTILLER, "soul_additional_charges"),
+        }),
+        effect: UseSpec::SoulRelease(SoulRelease {
+            heal_per_second: int(&ITEM_ESSENCE_DISTILLER, "soul_heal_amount"),
+            damage_per_second: int(&ITEM_ESSENCE_DISTILLER, "soul_damage_amount"),
+            current_hp_drain_pct: 0,
+            restoration_cut_pct: 0,
+            duration_ticks: ticks(&ITEM_ESSENCE_DISTILLER, "duration"),
+            heal_effect: EffectId::ESSENCE_DISTILLER_HEAL,
+            damage_effect: EffectId::ESSENCE_DISTILLER_DAMAGE,
+            ground_duration_ticks: ticks(&ITEM_ESSENCE_DISTILLER, "ground_duration"),
+            latch_range: int(&ITEM_ESSENCE_DISTILLER, "latch_range"),
+            latch_vision: int(&ITEM_ESSENCE_DISTILLER, "latch_vision"),
+            linger_vision_ticks: ticks(&ITEM_ESSENCE_DISTILLER, "linger_after_latch_duration"),
+            true_sight_and_vision: true,
+        }),
+        ..from(&ITEM_ESSENCE_DISTILLER)
+    },
+    from(&ITEM_RECIPE_ESSENCE_DISTILLER),
+    ItemDef {
+        carried: Carried {
+            attributes: Attributes::all(int(&ITEM_CONSECRATED_WRAPS, "bonus_all_stats")),
+            hp: int(&ITEM_CONSECRATED_WRAPS, "bonus_health"),
+            magic_resist_bp: magic_resist(&ITEM_CONSECRATED_WRAPS, "bonus_spell_resist"),
+            ..NOTHING
+        },
+        kept_empty: true,
+        disassemble: DisassembleRule::Never,
+        charge_barrier: Some(ChargeBarrier {
+            max_charges: ITEM_CONSECRATED_WRAPS.max_charges,
+            recharge_ticks: ITEM_CONSECRATED_WRAPS.charge_restore_time.ticks(),
+            barrier_per_stack: int(&ITEM_CONSECRATED_WRAPS, "barrier_per_stack"),
+            max_barrier: int(&ITEM_CONSECRATED_WRAPS, "max_barrier_tooltip"),
+            duration_ticks: ticks(&ITEM_CONSECRATED_WRAPS, "duration"),
+            move_speed_pct: byte(&ITEM_CONSECRATED_WRAPS, "movement_speed_pct_on_stack_gain"),
+        }),
+        ..from(&ITEM_CONSECRATED_WRAPS)
+    },
+    from(&ITEM_RECIPE_CONSECRATED_WRAPS),
+    ItemDef {
+        aim: Some(Aim::Own),
+        carried: Carried {
+            attributes: Attributes {
+                strength: Fixed::from_int(int(&ITEM_MANTA, "bonus_strength")),
+                agility: Fixed::from_int(int(&ITEM_MANTA, "bonus_agility")),
+                intelligence: Fixed::from_int(int(&ITEM_MANTA, "bonus_intellect")),
+            },
+            attack_speed: int(&ITEM_MANTA, "bonus_attack_speed"),
+            move_speed_pct: int(&ITEM_MANTA, "bonus_movement_speed"),
+            ..NOTHING
+        },
+        effect: UseSpec::Manta,
+        ..from(&ITEM_MANTA)
+    },
+    ItemDef {
+        aim: Some(Aim::Own),
+        immediate: true,
+        ignores_channel: true,
+        cooldown: ticks(&ITEM_ARMLET, "toggle_cooldown"),
+        carried: Carried {
+            damage: int(&ITEM_ARMLET, "bonus_damage"),
+            attack_speed: int(&ITEM_ARMLET, "bonus_attack_speed"),
+            armor: armor(&ITEM_ARMLET, "bonus_armor"),
+            hp_regen: regen(&ITEM_ARMLET, "bonus_health_regen"),
+            ..NOTHING
+        },
+        effect: UseSpec::UnholyToggle,
+        ..from(&ITEM_ARMLET)
+    },
+    ItemDef {
+        aim: Some(Aim::Own),
+        immediate: true,
+        ignores_channel: true,
+        cooldown: ticks(&ITEM_BERSERKERS_SABATONS, "toggle_cooldown"),
+        carried: berserkers_sabatons("bonus_movement_speed_melee"),
+        ranged: Some(berserkers_sabatons("bonus_movement_speed_ranged")),
+        effect: UseSpec::UnholyToggle,
+        ..from(&ITEM_BERSERKERS_SABATONS)
+    },
+    ItemDef {
+        carried: Carried {
+            hp: int(&ITEM_AEON_DISK, "bonus_health"),
+            mana: int(&ITEM_AEON_DISK, "bonus_mana"),
+            ..NOTHING
+        },
+        ..from(&ITEM_AEON_DISK)
+    },
+    ItemDef {
+        aim: Some(Aim::Unit),
+        spends: Spends::One,
+        kept_empty: true,
+        carried: Carried {
+            attack_speed: int(&ITEM_HAND_OF_MIDAS, "bonus_attack_speed"),
+            ..NOTHING
+        },
+        effect: UseSpec::Transmute,
+        ..from(&ITEM_HAND_OF_MIDAS)
+    },
+    ItemDef {
+        aim: Some(Aim::Unit),
+        carried: Carried {
+            attributes: Attributes::all(int(&ITEM_HELM_OF_THE_DOMINATOR, "bonus_stats")),
+            armor: armor(&ITEM_HELM_OF_THE_DOMINATOR, "bonus_armor"),
+            hp_regen: regen(&ITEM_HELM_OF_THE_DOMINATOR, "bonus_regen"),
+            ..NOTHING
+        },
+        effect: UseSpec::Dominate { overlord: false },
+        ..from(&ITEM_HELM_OF_THE_DOMINATOR)
+    },
+    ItemDef {
+        aim: Some(Aim::Unit),
+        carried: Carried {
+            attributes: Attributes::all(int(&ITEM_HELM_OF_THE_OVERLORD, "bonus_stats")),
+            armor: armor(&ITEM_HELM_OF_THE_OVERLORD, "bonus_armor"),
+            hp_regen: regen(&ITEM_HELM_OF_THE_OVERLORD, "bonus_regen"),
+            ..NOTHING
+        },
+        effect: UseSpec::Dominate { overlord: true },
+        ..from(&ITEM_HELM_OF_THE_OVERLORD)
+    },
+    carried(
+        &ITEM_TRAVEL_BOOTS,
+        Carried {
+            move_speed: int(&ITEM_TRAVEL_BOOTS, "bonus_movement_speed"),
+            ..NOTHING
+        },
+    ),
+    carried(
+        &ITEM_TRAVEL_BOOTS_2,
+        Carried {
+            move_speed: int(&ITEM_TRAVEL_BOOTS_2, "bonus_movement_speed"),
+            ..NOTHING
+        },
+    ),
+    ItemDef {
+        aim: Some(Aim::Point),
+        carried: Carried {
+            attributes: Attributes {
+                strength: Fixed::from_int(int(&ITEM_METEOR_HAMMER, "bonus_strength")),
+                agility: Fixed::from_int(int(&ITEM_METEOR_HAMMER, "bonus_agility")),
+                intelligence: Fixed::from_int(int(&ITEM_METEOR_HAMMER, "bonus_intellect")),
+            },
+            spell_amp_pct: int(&ITEM_METEOR_HAMMER, "spell_amp"),
+            mana_regen_amp_pct: int(&ITEM_METEOR_HAMMER, "mana_regen_multiplier"),
+            ..NOTHING
+        },
+        effect: UseSpec::Meteor {
+            radius: int(&ITEM_METEOR_HAMMER, "impact_radius"),
+            impact_hp_pct: 0,
+        },
+        ..from(&ITEM_METEOR_HAMMER)
+    },
+    ItemDef {
+        aim: Some(Aim::Point),
+        carried: Carried {
+            attributes: Attributes {
+                strength: Fixed::from_int(int(&ITEM_STARFORGE, "bonus_strength")),
+                agility: Fixed::from_int(int(&ITEM_STARFORGE, "bonus_agility")),
+                intelligence: Fixed::from_int(int(&ITEM_STARFORGE, "bonus_intellect")),
+            },
+            spell_amp_pct: int(&ITEM_STARFORGE, "spell_amp"),
+            mana_regen_amp_pct: int(&ITEM_STARFORGE, "mana_regen_multiplier"),
+            ..NOTHING
+        },
+        effect: UseSpec::Meteor {
+            radius: int(&ITEM_STARFORGE, "impact_radius"),
+            impact_hp_pct: int(&ITEM_STARFORGE, "impact_damage_units_pct_health"),
+        },
+        ..from(&ITEM_STARFORGE)
+    },
+    ItemDef {
+        aim: Some(Aim::Unit),
+        carried: Carried {
+            damage: int(&ITEM_MJOLLNIR, "bonus_damage"),
+            attack_speed: int(&ITEM_MJOLLNIR, "bonus_attack_speed"),
+            strikes: &[MJOLLNIR_CHAIN],
+            ..NOTHING
+        },
+        effect: UseSpec::StaticCharge,
+        ..from(&ITEM_MJOLLNIR)
+    },
+    ItemDef {
+        aim: Some(Aim::Own),
+        immediate: true,
+        limits: ITEM_RAPIER.limits,
+        carried_levels: &[RAPIER_ATTACK, RAPIER_SPELL],
+        effect: UseSpec::RapierToggle,
+        ..from(&ITEM_RAPIER)
+    },
+    from(&ITEM_RECIPE_MANTA),
+    from(&ITEM_RECIPE_ARMLET),
+    from(&ITEM_RECIPE_BERSERKERS_SABATONS),
+    from(&ITEM_RECIPE_AEON_DISK),
+    from(&ITEM_RECIPE_HAND_OF_MIDAS),
+    from(&ITEM_RECIPE_HELM_OF_THE_DOMINATOR),
+    from(&ITEM_RECIPE_HELM_OF_THE_OVERLORD),
+    from(&ITEM_RECIPE_TRAVEL_BOOTS),
+    from(&ITEM_RECIPE_METEOR_HAMMER),
+    from(&ITEM_RECIPE_STARFORGE),
+    from(&ITEM_RECIPE_MJOLLNIR),
 ];
+
+const fn berserkers_sabatons(move_speed_key: &str) -> Carried {
+    let d = &ITEM_BERSERKERS_SABATONS;
+    Carried {
+        move_speed: int(d, move_speed_key),
+        damage: int(d, "bonus_damage"),
+        attack_speed: int(d, "bonus_attack_speed"),
+        armor: armor(d, "bonus_armor"),
+        hp_regen: regen(d, "bonus_health_regen"),
+        ..NOTHING
+    }
+}
+
+const MJOLLNIR_CHAIN: Strike = Strike::Chain {
+    chance_pct: int(&ITEM_MJOLLNIR, "chain_chance"),
+    damage: int(&ITEM_MJOLLNIR, "chain_damage"),
+    strikes: byte(&ITEM_MJOLLNIR, "chain_strikes"),
+    radius: int(&ITEM_MJOLLNIR, "chain_radius"),
+    delay_ms: ITEM_MJOLLNIR.first("chain_delay").0,
+    wait_ms: ITEM_MJOLLNIR.first("chain_cooldown").0,
+};
+
+const RAPIER_ATTACK: Carried = Carried {
+    damage: int(&ITEM_RAPIER, "bonus_damage"),
+    ..NOTHING
+};
+
+const RAPIER_SPELL: Carried = Carried {
+    damage: int(&ITEM_RAPIER, "bonus_damage_base"),
+    spell_amp_pct: int(&ITEM_RAPIER, "bonus_spell_amp"),
+    ..NOTHING
+};
 
 const fn quickened_level(l: usize) -> Carried {
     Carried {
@@ -2349,6 +4198,67 @@ const VANGUARD: Carried = Carried {
     ..NOTHING
 };
 
+/// What a Crimson Guard carries besides its damage block.
+const CRIMSON_GUARD: Carried = Carried {
+    hp: int(&ITEM_CRIMSON_GUARD, "bonus_health"),
+    hp_regen: regen(&ITEM_CRIMSON_GUARD, "bonus_health_regen"),
+    armor: armor(&ITEM_CRIMSON_GUARD, "bonus_armor"),
+    ..NOTHING
+};
+
+/// What an Abyssal Blade carries besides its bash.
+const ABYSSAL_BLADE: Carried = Carried {
+    damage: int(&ITEM_ABYSSAL_BLADE, "bonus_damage"),
+    attributes: Attributes {
+        strength: Fixed::from_int(int(&ITEM_ABYSSAL_BLADE, "bonus_strength")),
+        agility: Fixed::from_int(int(&ITEM_ABYSSAL_BLADE, "bonus_agility")),
+        intelligence: Fixed::ZERO,
+    },
+    melee_range: int(&ITEM_ABYSSAL_BLADE, "base_attack_range_melee"),
+    ..NOTHING
+};
+
+const fn dagon(d: &ItemData, level: usize) -> ItemDef {
+    ItemDef {
+        carried: Carried {
+            attributes: Attributes::all(int_at(d, "bonus_all_stats", level)),
+            hp: int_at(d, "bonus_health", level),
+            mana: int_at(d, "bonus_mana", level),
+            cast_range_bonus: int_at(d, "cast_range_bonus", level),
+            ..NOTHING
+        },
+        aim: Some(Aim::Unit),
+        effect: UseSpec::TargetNuke {
+            damage: int_at(d, "damage", level),
+            kind: DamageKind::Magical,
+            kills_illusions: true,
+            // Dota 7.42 removed Dagon's innate spell lifesteal.
+            heal_pct: 0,
+        },
+        ..from(d)
+    }
+}
+
+const HYDRAS_BREATH: Carried = Carried {
+    attributes: Attributes {
+        strength: Fixed::from_int(int(&ITEM_HYDRAS_BREATH, "strength")),
+        agility: Fixed::from_int(int(&ITEM_HYDRAS_BREATH, "agility")),
+        intelligence: Fixed::ZERO,
+    },
+    damage: int(&ITEM_HYDRAS_BREATH, "damage"),
+    ranged_range: int(&ITEM_HYDRAS_BREATH, "base_attack_range"),
+    ..NOTHING
+};
+
+const HYDRAS_SPLITSHOT: Strike = Strike::Split {
+    chance_pct: int(&ITEM_HYDRAS_BREATH, "proc_chance"),
+    count: byte(&ITEM_HYDRAS_BREATH, "count"),
+    range_bonus: int(&ITEM_HYDRAS_BREATH, "secondary_target_range_bonus"),
+    angle: int(&ITEM_HYDRAS_BREATH, "secondary_target_angle"),
+    base_damage: int(&ITEM_HYDRAS_BREATH, "base_proc_dmg"),
+    pct: int(&ITEM_HYDRAS_BREATH, "proc_dmg_pct"),
+};
+
 // The numbers the attack procs read that the script says twice or leaves to their rows.
 const _: () = {
     // Skull Basher's bash waits the item's cooldown, which is its `bash_cooldown`.
@@ -2470,7 +4380,19 @@ const _: () = {
 const _: () = {
     assert!(ITEM_MAGIC_STICK.widened("charge_radius"));
     assert!(ITEM_MAGIC_WAND.widened("charge_radius"));
+    assert!(ITEM_HOLY_LOCKET.widened("charge_radius"));
     assert!(ITEM_BLOOD_GRENADE.widened("radius"));
+    assert!(ITEM_BLOODSLINGER.widened("radius"));
+    assert!(ITEM_URN_OF_SHADOWS.widened("soul_radius"));
+    assert!(ITEM_SPIRIT_VESSEL.widened("soul_radius"));
+    assert!(ITEM_ESSENCE_DISTILLER.widened("soul_radius"));
+    assert!(ITEM_BLOODSLINGER.first("tick_rate").0 == 1000);
+    assert!(ITEM_BLOODSLINGER.first("movespeed_slow_min").0 < 0);
+    assert!(ITEM_BLOODSLINGER.first("movespeed_slow_max").0 < 0);
+    assert!(
+        ITEM_BLOODSLINGER.first("movespeed_slow_max").0
+            <= ITEM_BLOODSLINGER.first("movespeed_slow_min").0
+    );
 };
 
 // Ghost Form is taken off by a basic dispel, as `SpellDispellableType` says.

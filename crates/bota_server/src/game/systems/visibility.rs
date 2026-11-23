@@ -25,6 +25,9 @@ pub struct SightCx<'a> {
     /// Sight shown around a spot for a while, unobstructed where it flies: where a Town
     /// Portal Scroll lands, a reincarnation's, and every FOW viewer.
     pub scroll_sights: &'a [(Team, Vec2, i32, bool)],
+    /// Extra vision + True Sight sources: `(team, at, vision_radius, true_sight_radius, flying)`
+    /// (active Gem of True Sight scans and dropped Gems on the ground).
+    pub extra_true_sights: &'a [(Team, Vec2, i32, i32, bool)],
     /// The tick being worked out, for which of that sight still shows.
     pub tick: u32,
     /// Where the answer goes.
@@ -133,6 +136,7 @@ pub fn visibility_system(cx: SightCx<'_>) {
         sight_block,
         exposure,
         scroll_sights,
+        extra_true_sights,
         tick,
         visibility,
         sight,
@@ -178,6 +182,16 @@ pub fn visibility_system(cx: SightCx<'_>) {
     sight.gather_exposures(exposure, tick, ground);
     for &(side, at, radius, flying) in scroll_sights {
         sight.viewers.push(reveal(side, at, radius, flying, ground));
+    }
+    for &(side, at, vision_radius, true_sight_radius, flying) in extra_true_sights {
+        let mut viewer = reveal(side, at, vision_radius, flying, ground);
+        viewer.true_sight = Fixed::from_int(true_sight_radius);
+        if vision_radius > 0 {
+            sight.viewers.push(viewer);
+        }
+        if true_sight_radius > 0 {
+            sight.true_viewers.push(viewer);
+        }
     }
     sight.reset_rows();
     sight.trace(sight_block);

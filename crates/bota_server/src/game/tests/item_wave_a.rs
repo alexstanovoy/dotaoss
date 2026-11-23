@@ -1,0 +1,812 @@
+//! End-to-end tests for all 25 Item Wave A shop items (Tier 0 + Declarative Primitive P1).
+
+use bota_core::{ModifierKind, item_by_key, item_def, rules};
+use bota_proto::{
+    DamageKind, EffectId, Fixed, HeroId, Inflictor, ItemId, ItemSlot, Order, SlotId, Target, Team,
+    Vec2,
+};
+
+use super::hero_harness::{HeroTestFixture, order_for};
+use crate::game::{Entity, Hit, ItemStack, Modifier, World, wire_id};
+
+fn id(key: &str) -> ItemId {
+    item_by_key(key).unwrap_or_else(|| panic!("missing Wave A item {key}"))
+}
+
+fn give_item(world: &mut World, hero: Entity, slot: usize, key: &str) -> ItemId {
+    let item = id(key);
+    let owner = world
+        .seats
+        .iter()
+        .find(|s| s.unit == Some(hero))
+        .map_or(SlotId(0), |s| s.slot);
+    let stack = ItemStack::bought(item, owner, world.tick)
+        .unwrap_or_else(|| ItemStack::granted(item, owner, world.tick, 0));
+    world.inventory.get_mut(hero).expect("bag").slots[slot] = Some(stack);
+    world.refresh_stats();
+    item
+}
+
+fn use_item(fx: &mut HeroTestFixture, player_slot: u8, item_slot: u8, target: Target) {
+    fx.order(
+        player_slot,
+        Order::Use {
+            slot: ItemSlot(item_slot),
+            target,
+        },
+    );
+}
+
+fn use_item_on(fx: &mut HeroTestFixture, player_slot: u8, item_slot: u8, target: Entity) {
+    use_item(fx, player_slot, item_slot, Target::Unit(wire_id(target)));
+}
+
+fn full_mana(world: &mut World, entity: Entity) {
+    let max = world.stats.get(entity).expect("stats").max_mana;
+    if let Some(mp) = world.mana.get_mut(entity) {
+        mp.mana = max;
+    }
+}
+
+fn has_effect(world: &World, entity: Entity, effect: EffectId) -> bool {
+    world
+        .modifiers
+        .get(entity)
+        .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == effect))
+}
+
+#[test]
+fn wave_a_all_25_items_are_registered_and_have_valid_defs() {
+    let keys = [
+        "item_stout_shield",
+        "item_orb_of_corrosion",
+        "item_satanic",
+        "item_refresher",
+        "item_black_king_bar",
+        "item_blade_mail",
+        "item_bloodstone",
+        "item_ristuls_devotion",
+        "item_veil_of_discord",
+        "item_mask_of_madness",
+        "item_crimson_guard",
+        "item_pavise",
+        "item_solar_crest",
+        "item_heavens_halberd",
+        "item_skypiercer",
+        "item_rod_of_atos",
+        "item_gungir",
+        "item_sheepstick",
+        "item_abyssal_blade",
+        "item_orchid",
+        "item_bloodthorn",
+        "item_ethereal_blade",
+        "item_nullifier",
+        "item_soul_ring",
+        "item_moon_shard",
+    ];
+    assert_eq!(keys.len(), 25);
+    for key in keys {
+        let item_id = id(key);
+        let def = item_def(item_id).unwrap_or_else(|| panic!("no ItemDef for {key}"));
+        assert_eq!(def.key, key);
+        assert!(def.cost > 0, "{key} cost must be > 0");
+    }
+    // AoE preview radii are populated from data for Veil and Gleipnir.
+    assert!(item_def(id("item_veil_of_discord")).unwrap().radius() == Some(900));
+    assert!(item_def(id("item_gungir")).unwrap().radius() == Some(340));
+}
+
+#[test]
+fn stout_shield_grants_melee_and_ranged_damage_block() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 300);
+    give_item(&mut fx.world, fx.hero, 0, "item_stout_shield");
+    let melee_block = fx.world.stats.get(fx.hero).unwrap().damage_block.unwrap();
+    assert_eq!(melee_block.amount, 20);
+    assert_eq!(melee_block.chance, bota_core::Odds::percent(50));
+
+    let ranged = fx.spawn_seated(2, Team::Radiant, HeroId::LION, (0, 200));
+    give_item(&mut fx.world, ranged, 0, "item_stout_shield");
+    let ranged_block = fx.world.stats.get(ranged).unwrap().damage_block.unwrap();
+    assert_eq!(ranged_block.amount, 8);
+}
+
+#[test]
+fn orb_of_corrosion_applies_armor_slow_and_heal_cut_on_attack() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 120);
+    give_item(&mut fx.world, fx.hero, 0, "item_orb_of_corrosion");
+    let armor_before = fx.world.stats.get(fx.foe).unwrap().armor;
+    let ms_before = fx.world.stats.get(fx.foe).unwrap().move_speed;
+    let foe = fx.foe;
+    fx.order(
+        0,
+        Order::Attack {
+            target: Target::Unit(wire_id(foe)),
+        },
+    );
+    fx.step(30);
+    assert!(
+        has_effect(&fx.world, fx.foe, EffectId(171)),
+        "Orb of Corrosion debuff should land on attack"
+    );
+    let stats_after = fx.world.stats.get(fx.foe).unwrap();
+    assert!(stats_after.armor < armor_before);
+    assert!(stats_after.move_speed < ms_before);
+    assert!(stats_after.restoration_bp < rules::NOMINAL_BP);
+}
+
+#[test]
+fn satanic_active_dispels_self_and_grants_unholy_lifesteal() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 300);
+    give_item(&mut fx.world, fx.hero, 0, "item_satanic");
+    // Apply a basic-dispellable debuff (Rooted).
+    fx.world.put_modifier(
+        fx.hero,
+        Modifier::new(ModifierKind::Rooted, Some(fx.foe), None, Some(150)),
+    );
+    fx.world.refresh_stats();
+    assert!(fx.world.rooted(fx.hero));
+    let ls_before = fx.world.stats.get(fx.hero).unwrap().lifesteal_pct;
+    assert_eq!(ls_before, 25);
+
+    use_item(&mut fx, 0, 0, Target::None);
+    assert!(
+        !fx.world.rooted(fx.hero),
+        "Satanic active must basic-dispel self"
+    );
+    assert!(has_effect(&fx.world, fx.hero, EffectId(172)));
+    let ls_after = fx.world.stats.get(fx.hero).unwrap().lifesteal_pct;
+    assert_eq!(ls_after, 25 + 145);
+}
+
+#[test]
+fn refresher_resets_abilities_and_other_items_but_not_itself() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 300);
+    fx.set_level_and_skills(fx.hero, 6, [1, 1, 1, 1]);
+    give_item(&mut fx.world, fx.hero, 0, "item_refresher");
+    give_item(&mut fx.world, fx.hero, 1, "item_satanic");
+    full_mana(&mut fx.world, fx.hero);
+    // Give extra mana so 325 mana cost is affordable.
+    fx.world.mana.get_mut(fx.hero).unwrap().mana = Fixed::from_int(500);
+    // Put an ability and Satanic on cooldown.
+    fx.world.abilities.get_mut(fx.hero).unwrap().slots[0].cooldown = 200;
+    fx.world.inventory.get_mut(fx.hero).unwrap().slots[1]
+        .as_mut()
+        .unwrap()
+        .cooldown = 300;
+
+    use_item(&mut fx, 0, 0, Target::None);
+    assert_eq!(
+        fx.world.abilities.get(fx.hero).unwrap().slots[0].cooldown,
+        0,
+        "Refresher resets ability cooldowns"
+    );
+    assert_eq!(
+        fx.world.inventory.get(fx.hero).unwrap().slots[1]
+            .unwrap()
+            .cooldown,
+        0,
+        "Refresher resets other item cooldowns"
+    );
+    let ref_cd = fx.world.inventory.get(fx.hero).unwrap().slots[0]
+        .unwrap()
+        .cooldown;
+    assert!(
+        ref_cd > 5000,
+        "Refresher must stay on its own 180s cooldown, got {ref_cd}"
+    );
+}
+
+#[test]
+fn black_king_bar_dispels_grants_immunity_magic_resist_and_decays_9_8_7s() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 300);
+    give_item(&mut fx.world, fx.hero, 0, "item_black_king_bar");
+    fx.world.mana.get_mut(fx.hero).unwrap().mana = Fixed::from_int(500);
+    let mr_before = fx.world.stats.get(fx.hero).unwrap().magic_resist_bp;
+
+    // Apply dispellable debuff before first BKB activation.
+    fx.world.put_modifier(
+        fx.hero,
+        Modifier::new(ModifierKind::Rooted, Some(fx.foe), None, Some(150)),
+    );
+    use_item(&mut fx, 0, 0, Target::None);
+    assert!(!fx.world.rooted(fx.hero), "BKB basic-dispels self");
+    let st = fx.world.stats.get(fx.hero).unwrap();
+    assert!(st.spell_immune, "BKB grants debuff immunity");
+    assert!(
+        st.magic_resist_bp > mr_before,
+        "BKB grants +60% magic resistance"
+    );
+
+    let first_ticks = fx
+        .world
+        .modifiers
+        .get(fx.hero)
+        .unwrap()
+        .active()
+        .find(|m| m.kind.effect_id() == EffectId(173))
+        .and_then(|m| m.ticks_left)
+        .unwrap();
+    assert_eq!(first_ticks, 9 * rules::TICKS_PER_SECOND);
+
+    // Clear cooldown & active buff, use second time -> 8s.
+    fx.world.modifiers.get_mut(fx.hero).unwrap().0.clear();
+    fx.world.inventory.get_mut(fx.hero).unwrap().slots[0]
+        .as_mut()
+        .unwrap()
+        .cooldown = 0;
+    use_item(&mut fx, 0, 0, Target::None);
+    let second_ticks = fx
+        .world
+        .modifiers
+        .get(fx.hero)
+        .unwrap()
+        .active()
+        .find(|m| m.kind.effect_id() == EffectId(173))
+        .and_then(|m| m.ticks_left)
+        .unwrap();
+    assert_eq!(second_ticks, 8 * rules::TICKS_PER_SECOND);
+
+    // Third use -> 7s.
+    fx.world.modifiers.get_mut(fx.hero).unwrap().0.clear();
+    fx.world.inventory.get_mut(fx.hero).unwrap().slots[0]
+        .as_mut()
+        .unwrap()
+        .cooldown = 0;
+    use_item(&mut fx, 0, 0, Target::None);
+    let third_ticks = fx
+        .world
+        .modifiers
+        .get(fx.hero)
+        .unwrap()
+        .active()
+        .find(|m| m.kind.effect_id() == EffectId(173))
+        .and_then(|m| m.ticks_left)
+        .unwrap();
+    assert_eq!(third_ticks, 7 * rules::TICKS_PER_SECOND);
+}
+
+#[test]
+fn blade_mail_reflects_damage_with_no_infinite_loop_when_both_active() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 120);
+    give_item(&mut fx.world, fx.hero, 0, "item_blade_mail");
+    give_item(&mut fx.world, fx.foe, 0, "item_blade_mail");
+    full_mana(&mut fx.world, fx.hero);
+    full_mana(&mut fx.world, fx.foe);
+
+    // Activate Blade Mail on BOTH heroes.
+    use_item(&mut fx, 0, 0, Target::None);
+    use_item(&mut fx, 1, 0, Target::None);
+    assert!(has_effect(&fx.world, fx.hero, EffectId(174)));
+    assert!(has_effect(&fx.world, fx.foe, EffectId(174)));
+
+    let hero_hp_before = fx.hp(fx.hero);
+    let foe_hp_before = fx.hp(fx.foe);
+
+    // Hero deals 200 Pure spell damage to Foe.
+    fx.world.hits.push_back(Hit::spell(
+        Some(fx.hero),
+        None,
+        fx.foe,
+        200,
+        DamageKind::Pure,
+        rules::NOMINAL_BP,
+    ));
+    fx.step(2);
+
+    // Foe took 200 Pure; Hero took 85% of 200 = 170 Pure reflected ONCE (no infinite loop!).
+    let foe_lost = (foe_hp_before - fx.hp(fx.foe)).to_int();
+    let hero_lost = (hero_hp_before - fx.hp(fx.hero)).to_int();
+    assert!((195..=205).contains(&foe_lost), "foe lost {foe_lost}");
+    assert!(
+        (165..=175).contains(&hero_lost),
+        "hero should take 85% reflected once (170), got {hero_lost}"
+    );
+}
+
+#[test]
+fn bloodstone_aura_amplifies_spell_damage_and_active_boosts_spell_lifesteal() {
+    let mut fx = HeroTestFixture::new(HeroId::LION, 400);
+    give_item(&mut fx.world, fx.hero, 0, "item_bloodstone");
+    fx.step(2);
+    assert!(
+        has_effect(&fx.world, fx.foe, EffectId(176)),
+        "Bloodstone enemy aura should apply within 1200 radius"
+    );
+    assert_eq!(fx.world.stats.get(fx.foe).unwrap().spell_amp_taken_pct, 8);
+    assert_eq!(fx.world.stats.get(fx.hero).unwrap().spell_lifesteal_pct, 20);
+
+    use_item(&mut fx, 0, 0, Target::None);
+    assert!(has_effect(&fx.world, fx.hero, EffectId(175)));
+    assert_eq!(
+        fx.world.stats.get(fx.hero).unwrap().spell_lifesteal_pct,
+        20 + 70
+    );
+}
+
+#[test]
+fn ristuls_devotion_grants_full_aura_and_supersedes_vladmir() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 500);
+    let ally = fx.spawn_seated(2, Team::Radiant, HeroId::LION, (200, 0));
+    give_item(&mut fx.world, fx.hero, 0, "item_ristuls_devotion");
+    give_item(&mut fx.world, ally, 0, "item_vladmir");
+    fx.step(2);
+
+    assert!(has_effect(&fx.world, ally, EffectId(177)));
+    let st = fx.world.stats.get(ally).unwrap();
+    // Only Ristul's 20% lifesteal (not 20 + 20 from Vladmir) + 18% spell lifesteal.
+    assert_eq!(st.lifesteal_pct, 20);
+    assert_eq!(st.spell_lifesteal_pct, 18);
+}
+
+#[test]
+fn veil_of_discord_aoe_debuff_amplifies_incoming_spell_damage() {
+    let mut fx = HeroTestFixture::new(HeroId::LION, 400);
+    give_item(&mut fx.world, fx.hero, 0, "item_veil_of_discord");
+    full_mana(&mut fx.world, fx.hero);
+    use_item(&mut fx, 0, 0, Target::None);
+    assert!(has_effect(&fx.world, fx.foe, EffectId(178)));
+    assert_eq!(fx.world.stats.get(fx.foe).unwrap().spell_amp_taken_pct, 8);
+
+    let hp_before = fx.hp(fx.foe);
+    fx.world.hits.push_back(Hit::spell(
+        Some(fx.hero),
+        None,
+        fx.foe,
+        100,
+        DamageKind::Pure,
+        rules::NOMINAL_BP,
+    ));
+    fx.step(1);
+    let lost = (hp_before - fx.hp(fx.foe)).to_int();
+    assert!(
+        (106..=110).contains(&lost),
+        "Veil +8% should amplify 100 Pure spell to ~108, got {lost}"
+    );
+}
+
+#[test]
+fn mask_of_madness_silences_self_and_grants_berserk_stats() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 400);
+    give_item(&mut fx.world, fx.hero, 0, "item_mask_of_madness");
+    full_mana(&mut fx.world, fx.hero);
+    let as_before = fx.world.stats.get(fx.hero).unwrap().attack_speed;
+    let armor_before = fx.world.stats.get(fx.hero).unwrap().armor;
+
+    use_item(&mut fx, 0, 0, Target::None);
+    assert!(
+        fx.world.silenced(fx.hero),
+        "Mask of Madness silences its user"
+    );
+    let st = fx.world.stats.get(fx.hero).unwrap();
+    assert_eq!(st.attack_speed - as_before, Fixed::from_int(100));
+    assert_eq!(armor_before - st.armor, Fixed::from_int(7));
+}
+
+#[test]
+fn crimson_guard_grants_max_hp_scaled_damage_block_and_lockout() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 500);
+    let ally = fx.spawn_seated(2, Team::Radiant, HeroId::PUDGE, (200, 0));
+    give_item(&mut fx.world, fx.hero, 0, "item_crimson_guard");
+    full_mana(&mut fx.world, fx.hero);
+    let caster_max_hp = fx.max_hp(fx.hero).to_int();
+
+    use_item(&mut fx, 0, 0, Target::None);
+    assert!(has_effect(&fx.world, ally, EffectId(180)));
+    assert!(
+        has_effect(&fx.world, ally, EffectId(181)),
+        "lockout modifier applied"
+    );
+    let block = fx.world.stats.get(ally).unwrap().damage_block.unwrap();
+    assert_eq!(block.chance, bota_core::Odds::ALWAYS);
+    assert_eq!(block.amount, 70 + caster_max_hp * 2 / 100);
+}
+
+#[test]
+fn pavise_grants_physical_barrier_to_ally() {
+    let mut fx = HeroTestFixture::new(HeroId::LION, 500);
+    let ally = fx.spawn_seated(2, Team::Radiant, HeroId::SVEN, (200, 0));
+    give_item(&mut fx.world, fx.hero, 0, "item_pavise");
+    full_mana(&mut fx.world, fx.hero);
+
+    use_item(&mut fx, 0, 0, Target::Unit(wire_id(ally)));
+    assert!(has_effect(&fx.world, ally, EffectId(182)));
+
+    let hp_before = fx.hp(ally);
+    fx.world.hits.push_back(Hit::spell(
+        Some(fx.foe),
+        None,
+        ally,
+        150,
+        DamageKind::Physical,
+        rules::NOMINAL_BP,
+    ));
+    fx.step(1);
+    assert_eq!(
+        fx.hp(ally).to_int(),
+        hp_before.to_int(),
+        "Pavise 250 physical barrier absorbs 150 physical damage"
+    );
+}
+
+#[test]
+fn solar_crest_grants_full_buff_to_ally_and_half_efficacy_on_self() {
+    let mut fx = HeroTestFixture::new(HeroId::LION, 500);
+    let ally = fx.spawn_seated(2, Team::Radiant, HeroId::SVEN, (200, 0));
+    give_item(&mut fx.world, fx.hero, 0, "item_solar_crest");
+    full_mana(&mut fx.world, fx.hero);
+    let ally_as_before = fx.world.stats.get(ally).unwrap().attack_speed;
+
+    use_item(&mut fx, 0, 0, Target::Unit(wire_id(ally)));
+    assert!(has_effect(&fx.world, ally, EffectId(183)));
+    assert_eq!(
+        fx.world.stats.get(ally).unwrap().attack_speed - ally_as_before,
+        Fixed::from_int(60)
+    );
+
+    // Reset cooldown & cast on self -> 50% efficacy (+30 AS).
+    fx.world.inventory.get_mut(fx.hero).unwrap().slots[0]
+        .as_mut()
+        .unwrap()
+        .cooldown = 0;
+    full_mana(&mut fx.world, fx.hero);
+    let self_as_before = fx.world.stats.get(fx.hero).unwrap().attack_speed;
+    let hero = fx.hero;
+    use_item_on(&mut fx, 0, 0, hero);
+    assert_eq!(
+        fx.world.stats.get(fx.hero).unwrap().attack_speed - self_as_before,
+        Fixed::from_int(30)
+    );
+}
+
+#[test]
+fn heavens_halberd_disarms_enemy_and_requires_strong_dispel() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 300);
+    give_item(&mut fx.world, fx.hero, 0, "item_heavens_halberd");
+    full_mana(&mut fx.world, fx.hero);
+
+    let foe = fx.foe;
+    use_item_on(&mut fx, 0, 0, foe);
+    assert!(fx.world.disarmed(fx.foe));
+    assert!(has_effect(&fx.world, fx.foe, EffectId(184)));
+
+    // Basic dispel does NOT remove Halberd disarm; Strong dispel DOES.
+    fx.world.dispel(
+        fx.foe,
+        crate::game::Dispel::Debuffs,
+        crate::game::DispelPower::Basic,
+    );
+    assert!(
+        fx.world.disarmed(fx.foe),
+        "Halberd disarm survives basic dispel"
+    );
+    fx.world.dispel(
+        fx.foe,
+        crate::game::Dispel::Debuffs,
+        crate::game::DispelPower::Strong,
+    );
+    assert!(
+        !fx.world.disarmed(fx.foe),
+        "Halberd disarm removed by strong dispel"
+    );
+}
+
+#[test]
+fn skypiercer_disarms_enemy_and_accelerates_cooldown_near_enemy_hero() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 300);
+    give_item(&mut fx.world, fx.hero, 0, "item_skypiercer");
+    full_mana(&mut fx.world, fx.hero);
+
+    let foe = fx.foe;
+    use_item_on(&mut fx, 0, 0, foe);
+    assert!(fx.world.disarmed(fx.foe));
+    let cd_start = fx.world.inventory.get(fx.hero).unwrap().slots[0]
+        .unwrap()
+        .cooldown;
+    // Enemy hero is within 500 units -> +125% cooldown speed (2.25x).
+    fx.step(40);
+    let cd_after = fx.world.inventory.get(fx.hero).unwrap().slots[0]
+        .unwrap()
+        .cooldown;
+    let ticked = cd_start - cd_after;
+    assert!(
+        (85..=95).contains(&ticked),
+        "40 ticks at 2.25x should reduce cooldown by ~90, got {ticked}"
+    );
+}
+
+#[test]
+fn rod_of_atos_launches_tracking_projectile_that_roots_enemy() {
+    let mut fx = HeroTestFixture::new(HeroId::LION, 500);
+    give_item(&mut fx.world, fx.hero, 0, "item_rod_of_atos");
+    full_mana(&mut fx.world, fx.hero);
+
+    let foe = fx.foe;
+    use_item_on(&mut fx, 0, 0, foe);
+    assert!(!fx.world.rooted(fx.foe), "projectile still in flight");
+    fx.step(20);
+    assert!(
+        fx.world.rooted(fx.foe),
+        "Atos projectile roots target on impact"
+    );
+    assert!(has_effect(&fx.world, fx.foe, EffectId(185)));
+}
+
+#[test]
+fn gungir_gleipnir_aoe_roots_enemies_with_widened_radius() {
+    let mut fx = HeroTestFixture::new(HeroId::LION, 600);
+    give_item(&mut fx.world, fx.hero, 0, "item_gungir");
+    full_mana(&mut fx.world, fx.hero);
+    // Gleipnir has base radius 340 + its own 60 aoe_bonus = 400.
+    // Aim 370 units from foe (outside 340, inside 400!).
+    let aim_point = fx.mid + Vec2::from_ints(230, 0);
+    use_item(&mut fx, 0, 0, Target::Pos(aim_point));
+    fx.step(25);
+    assert!(
+        fx.world.rooted(fx.foe),
+        "Gleipnir AoE (340 + 60 = 400) should root enemy 370 units from center"
+    );
+}
+
+#[test]
+fn sheepstick_hexes_hero_and_instantly_destroys_illusions() {
+    let mut fx = HeroTestFixture::new(HeroId::LION, 400);
+    give_item(&mut fx.world, fx.hero, 0, "item_sheepstick");
+    full_mana(&mut fx.world, fx.hero);
+
+    let foe = fx.foe;
+    use_item_on(&mut fx, 0, 0, foe);
+    assert!(has_effect(&fx.world, fx.foe, EffectId(186)));
+    assert!(fx.world.silenced(fx.foe));
+    assert!(fx.world.disarmed(fx.foe));
+    assert!(fx.world.muted(fx.foe));
+    assert_eq!(
+        fx.world.stats.get(fx.foe).unwrap().move_speed,
+        Fixed::from_int(140)
+    );
+
+    // Cast on an enemy illusion -> destroys it immediately!
+    let illu = fx.spawn_seated(3, Team::Dire, HeroId::SVEN, (300, 0));
+    fx.world.put_modifier(
+        illu,
+        Modifier::new(ModifierKind::Illusion, Some(fx.foe), None, Some(600)),
+    );
+    fx.world.inventory.get_mut(fx.hero).unwrap().slots[0]
+        .as_mut()
+        .unwrap()
+        .cooldown = 0;
+    full_mana(&mut fx.world, fx.hero);
+    use_item(&mut fx, 0, 0, Target::Unit(wire_id(illu)));
+    fx.step(1);
+    assert!(
+        !fx.world.alive(illu),
+        "Scythe of Vyse must destroy illusions"
+    );
+}
+
+#[test]
+fn abyssal_blade_overwhelm_pierces_bkb_and_stuns() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 120);
+    give_item(&mut fx.world, fx.hero, 0, "item_abyssal_blade");
+    give_item(&mut fx.world, fx.foe, 0, "item_black_king_bar");
+    full_mana(&mut fx.world, fx.hero);
+    full_mana(&mut fx.world, fx.foe);
+
+    // Foe activates BKB.
+    use_item(&mut fx, 1, 0, Target::None);
+    assert!(fx.world.stats.get(fx.foe).unwrap().spell_immune);
+
+    let hp_before = fx.hp(fx.foe);
+    let foe = fx.foe;
+    use_item_on(&mut fx, 0, 0, foe);
+    fx.step(1);
+    assert!(
+        fx.world.held(fx.foe),
+        "Abyssal Blade Overwhelm must pierce BKB and stun"
+    );
+    assert!(has_effect(&fx.world, fx.foe, EffectId(187)));
+    assert!(fx.hp(fx.foe) < hp_before, "Overwhelm deals damage");
+}
+
+#[test]
+fn orchid_silences_and_bursts_30pct_damage_at_expiry() {
+    let mut fx = HeroTestFixture::new(HeroId::LION, 400);
+    give_item(&mut fx.world, fx.hero, 0, "item_orchid");
+    full_mana(&mut fx.world, fx.hero);
+
+    let foe = fx.foe;
+    use_item_on(&mut fx, 0, 0, foe);
+    assert!(fx.world.silenced(fx.foe));
+    assert!(has_effect(&fx.world, fx.foe, EffectId(188)));
+
+    // Deal 400 Pure damage during Soul Burn.
+    fx.world.hits.push_back(Hit::spell(
+        Some(fx.hero),
+        None,
+        fx.foe,
+        400,
+        DamageKind::Pure,
+        rules::NOMINAL_BP,
+    ));
+    fx.step(1);
+    let hp_before_burst = fx.hp(fx.foe);
+    // Advance past 5.0s duration (150 ticks).
+    fx.step(152);
+    assert!(!fx.world.silenced(fx.foe));
+    // 30% of 400 = 120 Magical damage (~90 after 25% base magic resist).
+    let burst_lost = (hp_before_burst - fx.hp(fx.foe)).to_int();
+    assert!(
+        burst_lost >= 60,
+        "Orchid end-burn should deal 30% of 400 as Magical damage, lost {burst_lost}"
+    );
+}
+
+#[test]
+fn bloodthorn_grants_true_strike_bonus_magic_proc_spell_amp_and_60pct_end_burn() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 120);
+    give_item(&mut fx.world, fx.hero, 0, "item_bloodthorn");
+    give_item(&mut fx.world, fx.foe, 0, "item_butterfly");
+    full_mana(&mut fx.world, fx.hero);
+
+    let foe = fx.foe;
+    use_item_on(&mut fx, 0, 0, foe);
+    assert!(fx.world.silenced(fx.foe));
+    let st = fx.world.stats.get(fx.foe).unwrap();
+    assert!(
+        st.true_strike_taken,
+        "Bloodthorn grants True Strike against target"
+    );
+    assert_eq!(st.spell_amp_taken_pct, 35);
+    assert_eq!(st.attack_proc_hero_magic, 50);
+
+    // Attack foe with Butterfly evasion -> must hit (True Strike) and deal bonus magic damage.
+    let foe = fx.foe;
+    fx.order(
+        0,
+        Order::Attack {
+            target: Target::Unit(wire_id(foe)),
+        },
+    );
+    fx.step(20);
+    assert!(fx.hp(fx.foe) < fx.max_hp(fx.foe));
+}
+
+#[test]
+fn ethereal_blade_enemy_applies_ethereal_slow_nuke_and_ally_is_safe() {
+    let mut fx = HeroTestFixture::new(HeroId::LION, 400);
+    let ally = fx.spawn_seated(2, Team::Radiant, HeroId::SVEN, (200, 0));
+    give_item(&mut fx.world, fx.hero, 0, "item_ethereal_blade");
+    full_mana(&mut fx.world, fx.hero);
+
+    let foe_hp_before = fx.hp(fx.foe);
+    let foe = fx.foe;
+    use_item_on(&mut fx, 0, 0, foe);
+    fx.step(20);
+    assert!(fx.world.stats.get(fx.foe).unwrap().ethereal);
+    assert!(has_effect(&fx.world, fx.foe, EffectId(190)));
+    assert!(fx.hp(fx.foe) < foe_hp_before, "Ether Blast damages enemy");
+
+    // Reset cooldown & cast on ally -> Ethereal with no damage.
+    fx.world.inventory.get_mut(fx.hero).unwrap().slots[0]
+        .as_mut()
+        .unwrap()
+        .cooldown = 0;
+    full_mana(&mut fx.world, fx.hero);
+    let ally_hp_before = fx.hp(ally);
+    use_item(&mut fx, 0, 0, Target::Unit(wire_id(ally)));
+    fx.step(15);
+    assert!(fx.world.stats.get(ally).unwrap().ethereal);
+    assert!(fx.hp(ally) >= ally_hp_before, "ally cast deals no damage");
+}
+
+#[test]
+fn nullifier_projectile_continuously_dispels_ghost_form_and_buffs() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 400);
+    give_item(&mut fx.world, fx.hero, 0, "item_nullifier");
+    give_item(&mut fx.world, fx.foe, 0, "item_ghost");
+
+    // Foe activates Ghost Scepter.
+    use_item(&mut fx, 1, 0, Target::None);
+    assert!(fx.world.stats.get(fx.foe).unwrap().ethereal);
+
+    // Hero casts Nullifier -> projectile lands and strips Ghost Form immediately.
+    let foe = fx.foe;
+    use_item_on(&mut fx, 0, 0, foe);
+    fx.step(15);
+    assert!(has_effect(&fx.world, fx.foe, EffectId(191)));
+    assert!(
+        !fx.world.stats.get(fx.foe).unwrap().ethereal,
+        "Nullifier strips Ghost Form"
+    );
+
+    // Re-applying a basic-dispellable buff while Nullified is stripped on the next pulse!
+    fx.world.put_modifier(
+        fx.foe,
+        Modifier::new(
+            ModifierKind::Ethereal { pct: 40 },
+            Some(fx.foe),
+            Some(Inflictor::Item(id("item_ghost"))),
+            Some(120),
+        ),
+    );
+    fx.world.refresh_stats();
+    assert!(fx.world.stats.get(fx.foe).unwrap().ethereal);
+    fx.step(7);
+    assert!(
+        !fx.world.stats.get(fx.foe).unwrap().ethereal,
+        "Nullifier continuously dispels newly applied buffs"
+    );
+}
+
+#[test]
+fn soul_ring_non_lethal_hp_cost_grants_temp_mana_and_removes_unspent_on_expiry() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 400);
+    give_item(&mut fx.world, fx.hero, 0, "item_soul_ring");
+    // Set HP low (50 < 170 cost) to verify non-lethal health cost.
+    fx.world.health.get_mut(fx.hero).unwrap().hp = Fixed::from_int(50);
+    fx.world.mana.get_mut(fx.hero).unwrap().mana = Fixed::from_int(100);
+
+    use_item(&mut fx, 0, 0, Target::None);
+    assert_eq!(
+        fx.hp(fx.hero),
+        Fixed::ONE,
+        "Soul Ring HP cost must be non-lethal"
+    );
+    assert!(has_effect(&fx.world, fx.hero, EffectId(192)));
+    let mp_after = fx.world.mana.get(fx.hero).unwrap().mana.to_int();
+    assert!(
+        mp_after >= 269,
+        "Soul Ring grants +170 temp mana, got {mp_after}"
+    );
+
+    // Advance past 10s duration (300 ticks) without spending mana -> unspent 170 is removed!
+    fx.step(305);
+    assert!(!has_effect(&fx.world, fx.hero, EffectId(192)));
+    let mp_expired = fx.world.mana.get(fx.hero).unwrap().mana.to_int();
+    assert!(
+        mp_expired < 150,
+        "Unspent temp mana removed on expiry (plus ~10s regen), got {mp_expired}"
+    );
+}
+
+#[test]
+fn moon_shard_consumes_permanently_onto_self_or_ally_and_does_not_stack() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 500);
+    let ally = fx.spawn_seated(2, Team::Radiant, HeroId::LION, (200, 0));
+    give_item(&mut fx.world, fx.hero, 0, "item_moon_shard");
+    let as_with_carried = fx.world.stats.get(fx.hero).unwrap().attack_speed;
+
+    // Consume on self: loses +140 carried AS, gains +60 permanent AS (net -80).
+    let hero = fx.hero;
+    use_item_on(&mut fx, 0, 0, hero);
+    assert!(fx.world.upgrades_of(fx.hero).moon_shard);
+    assert!(fx.world.inventory.get(fx.hero).unwrap().slots[0].is_none());
+    assert_eq!(
+        as_with_carried - fx.world.stats.get(fx.hero).unwrap().attack_speed,
+        Fixed::from_int(80)
+    );
+
+    // Consuming a second Moon Shard on self fails (item not spent).
+    give_item(&mut fx.world, fx.hero, 0, "item_moon_shard");
+    order_for(
+        &mut fx.world,
+        0,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Unit(wire_id(fx.hero)),
+        },
+    );
+    assert!(
+        fx.world.inventory.get(fx.hero).unwrap().slots[0].is_some(),
+        "Second Moon Shard cannot be consumed on a hero that already has it"
+    );
+
+    // Consuming that same Moon Shard on an ally succeeds!
+    let ally_as_before = fx.world.stats.get(ally).unwrap().attack_speed;
+    use_item(&mut fx, 0, 0, Target::Unit(wire_id(ally)));
+    assert!(fx.world.upgrades_of(ally).moon_shard);
+    assert!(fx.world.inventory.get(fx.hero).unwrap().slots[0].is_none());
+    assert_eq!(
+        fx.world.stats.get(ally).unwrap().attack_speed - ally_as_before,
+        Fixed::from_int(60)
+    );
+}

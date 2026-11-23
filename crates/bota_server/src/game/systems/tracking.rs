@@ -140,6 +140,7 @@ impl World {
             TrackingPayload::ParalyzingCask { .. } => self.paralyzing_cask_impact(missile, proj),
             TrackingPayload::MaledictSpread { .. } => self.maledict_spread_impact(missile, proj),
             TrackingPayload::DeathWardShot { .. } => self.death_ward_shot_impact(missile, proj),
+            TrackingPayload::ItemEffect { .. } => self.item_effect_impact(missile, proj),
         }
     }
 }

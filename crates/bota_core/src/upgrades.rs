@@ -5,6 +5,24 @@ use bota_proto::{AbilityId, HeroUpgrades, ItemId};
 pub const SCEPTER_ITEM: ItemId = upgrade_row("item_ultimate_scepter").id;
 const SHARD_COST: i32 = upgrade_row("item_aghanims_shard").cost;
 const BLESSING_COST: i32 = upgrade_row("item_ultimate_scepter_2").cost;
+const MOON_SHARD_COST: i32 = upgrade_row("item_moon_shard").cost;
+
+/// Consumed Moon Shard permanent bonuses (from `item_moon_shard` VPK values).
+pub const MOON_SHARD_CONSUMED_AS: i32 = upgrade_val("item_moon_shard", "consumed_bonus");
+pub const MOON_SHARD_CONSUMED_NIGHT_VISION: i32 =
+    upgrade_val("item_moon_shard", "consumed_bonus_night_vision");
+
+const fn upgrade_val(item_key: &str, val_key: &str) -> i32 {
+    let row = upgrade_row(item_key);
+    let mut i = 0;
+    while i < row.values.len() {
+        if crate::item_data::str_eq(row.values[i].0, val_key) {
+            return row.values[i].1[0].int();
+        }
+        i += 1;
+    }
+    panic!("missing upgrade value")
+}
 
 const fn upgrade_row(key: &str) -> &'static crate::ItemDef {
     let mut index = 0;
@@ -25,13 +43,19 @@ pub const fn consumed_upgrade_value(upgrades: HeroUpgrades) -> i32 {
     } else {
         0
     };
-    shard + scepter
+    let moon_shard = if upgrades.moon_shard {
+        MOON_SHARD_COST
+    } else {
+        0
+    };
+    shard + scepter + moon_shard
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeroUpgrade {
     Shard,
     Scepter,
+    MoonShard,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +77,7 @@ impl HeroUpgrade {
         match self {
             Self::Shard => upgrades.shard,
             Self::Scepter => upgrades.scepter_blessing,
+            Self::MoonShard => upgrades.moon_shard,
         }
     }
 
@@ -60,6 +85,7 @@ impl HeroUpgrade {
         let held = match self {
             Self::Shard => &mut upgrades.shard,
             Self::Scepter => &mut upgrades.scepter_blessing,
+            Self::MoonShard => &mut upgrades.moon_shard,
         };
         !std::mem::replace(held, true)
     }

@@ -110,6 +110,7 @@ pub const GOODGUYS_MELEE_UPGRADED_MEGA: ScriptData = ScriptData {
 pub const GOODGUYS_RANGED: ScriptData = ScriptData {
     key: "npc_dota_creep_goodguys_ranged",
     values: &[
+        ("ModelScale", &[Dec(880)]),
         ("Level", &[Dec(5000)]),
         ("ArmorPhysical", &[Dec(0)]),
         ("MagicalResistance", &[Dec(0)]),
@@ -218,6 +219,7 @@ pub const GOODGUYS_SIEGE: ScriptData = ScriptData {
     key: "npc_dota_goodguys_siege",
     values: &[
         ("MinimapIconSize", &[Dec(350000)]),
+        ("ModelScale", &[Dec(650)]),
         ("Level", &[Dec(4000)]),
         ("CanBeDominated", &[Dec(0)]),
         ("ArmorPhysical", &[Dec(0)]),
@@ -255,6 +257,7 @@ pub const GOODGUYS_SIEGE_UPGRADED: ScriptData = ScriptData {
     key: "npc_dota_goodguys_siege_upgraded",
     values: &[
         ("MinimapIconSize", &[Dec(350000)]),
+        ("ModelScale", &[Dec(650)]),
         ("Level", &[Dec(4000)]),
         ("CanBeDominated", &[Dec(0)]),
         ("ArmorPhysical", &[Dec(0)]),
@@ -292,6 +295,7 @@ pub const GOODGUYS_SIEGE_UPGRADED_MEGA: ScriptData = ScriptData {
     key: "npc_dota_goodguys_siege_upgraded_mega",
     values: &[
         ("MinimapIconSize", &[Dec(350000)]),
+        ("ModelScale", &[Dec(650)]),
         ("Level", &[Dec(4000)]),
         ("CanBeDominated", &[Dec(0)]),
         ("ArmorPhysical", &[Dec(0)]),
@@ -328,6 +332,7 @@ pub const GOODGUYS_SIEGE_UPGRADED_MEGA: ScriptData = ScriptData {
 pub const BADGUYS_MELEE: ScriptData = ScriptData {
     key: "npc_dota_creep_badguys_melee",
     values: &[
+        ("ModelScale", &[Dec(930)]),
         ("Level", &[Dec(3000)]),
         ("ArmorPhysical", &[Dec(2000)]),
         ("MagicalResistance", &[Dec(0)]),
@@ -541,6 +546,7 @@ pub const BADGUYS_SIEGE: ScriptData = ScriptData {
     key: "npc_dota_badguys_siege",
     values: &[
         ("MinimapIconSize", &[Dec(250000)]),
+        ("ModelScale", &[Dec(800)]),
         ("Level", &[Dec(4000)]),
         ("CanBeDominated", &[Dec(0)]),
         ("ArmorPhysical", &[Dec(0)]),
@@ -578,6 +584,7 @@ pub const BADGUYS_SIEGE_UPGRADED: ScriptData = ScriptData {
     key: "npc_dota_badguys_siege_upgraded",
     values: &[
         ("MinimapIconSize", &[Dec(250000)]),
+        ("ModelScale", &[Dec(800)]),
         ("Level", &[Dec(4000)]),
         ("CanBeDominated", &[Dec(0)]),
         ("ArmorPhysical", &[Dec(0)]),
@@ -615,6 +622,7 @@ pub const BADGUYS_SIEGE_UPGRADED_MEGA: ScriptData = ScriptData {
     key: "npc_dota_badguys_siege_upgraded_mega",
     values: &[
         ("MinimapIconSize", &[Dec(250000)]),
+        ("ModelScale", &[Dec(800)]),
         ("Level", &[Dec(4000)]),
         ("CanBeDominated", &[Dec(0)]),
         ("ArmorPhysical", &[Dec(0)]),

@@ -100,6 +100,8 @@ pub struct Stats {
     /// Percent more damage its spells deal ([`Hit::spell`](crate::game::Hit::spell)), on top of
     /// every other amplification of what it deals.
     pub spell_amp_pct: i32,
+    /// Outgoing spell damage reduction in basis points (Mage Slayer debuff).
+    pub spell_amp_debuff_bp: i32,
     /// Percent added to how fast it casts: a cast point and a backswing take
     /// `100 / (100 + this)` of their length.
     pub cast_speed_pct: i32,
@@ -108,6 +110,18 @@ pub struct Stats {
     pub damage_block: Option<bota_core::DamageBlock>,
     /// Percent more magical damage it takes.
     pub magic_taken_pct: i32,
+    /// Percent more spell damage it takes (Veil of Discord, Bloodstone aura, Bloodthorn).
+    pub spell_amp_taken_pct: i32,
+    /// Percent of incoming pre-reduction damage reflected back to the attacker (Blade Mail active).
+    pub damage_return_pct: i32,
+    /// Whether attacks targeting this unit have True Strike (Bloodthorn active).
+    pub true_strike_taken: bool,
+    /// Bonus magical damage dealt by hero attacks landing on this unit (Bloodthorn active).
+    pub attack_proc_hero_magic: i32,
+    /// Bonus magical damage dealt by non-hero attacks landing on this unit (Bloodthorn active).
+    pub attack_proc_creep_magic: i32,
+    /// Temporary bonus mana currently held above/alongside max_mana (Soul Ring).
+    pub temp_mana: i32,
     /// Share of the damage that reaches it, after armor and resistance, that
     /// it takes, in basis points where 10_000 is all of it: an illusion
     /// takes more than that.
@@ -199,6 +213,7 @@ impl Stats {
 
     fn with_spell_amp(&self, base: i32) -> i32 {
         base.saturating_add(self.spell_amp_pct.saturating_mul(100))
+            .saturating_sub(self.spell_amp_debuff_bp)
             .max(0)
     }
 }

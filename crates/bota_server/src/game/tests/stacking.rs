@@ -10,7 +10,7 @@ use super::support::*;
 
 /// The items the file marks `ItemStackable` 1, the Town Portal Scroll aside
 /// (it stacks in its own slot).
-const STACKING: [ItemId; 7] = [
+const STACKING: [ItemId; 9] = [
     ItemId::CLARITY,
     ItemId::HEALING_SALVE,
     ItemId::TANGO,
@@ -18,6 +18,8 @@ const STACKING: [ItemId; 7] = [
     ItemId::BLOOD_GRENADE,
     ItemId::OBSERVER_WARD,
     ItemId::SENTRY_WARD,
+    ItemId::DUST_OF_APPEARANCE,
+    ItemId::SMOKE_OF_DECEIT,
 ];
 
 fn bought_into_bag(def: &ItemDef) -> bool {

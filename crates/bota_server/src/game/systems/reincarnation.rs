@@ -68,7 +68,11 @@ impl World {
         }
         if items && let Some(bag) = self.inventory.get_mut(unit) {
             for stack in bag.every_stack_mut() {
-                stack.cooldown = 0;
+                if !item_def(stack.id)
+                    .is_some_and(|def| matches!(def.effect, bota_core::UseSpec::Refresh { .. }))
+                {
+                    stack.cooldown = 0;
+                }
             }
         }
         true

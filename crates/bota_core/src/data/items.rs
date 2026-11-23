@@ -3164,3 +3164,2544 @@ pub(crate) const ITEM_GRISGRIS: ItemData = ItemData {
     ],
     ..ItemData::DEFAULT
 };
+
+pub(crate) const ITEM_STOUT_SHIELD: ItemData = ItemData {
+    id: ItemId(231),
+    key: "item_stout_shield",
+    cost: 100,
+    purchasable: false,
+    values: &[
+        ("damage_block_melee", &[D::of("20")]),
+        ("damage_block_ranged", &[D::of("8")]),
+        ("block_chance", &[D::of("50")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_ORB_OF_CORROSION: ItemData = ItemData {
+    id: ItemId(232),
+    key: "item_orb_of_corrosion",
+    cost: 880,
+    dispel: Dispel::Basic,
+    builds: &[&[ItemId(87), ItemId(85), ItemId(11), ItemId(11)]],
+    potency: &[
+        "corruption_armor",
+        "slow_melee",
+        "slow_ranged",
+        "heal_reduction",
+    ],
+    values: &[
+        ("corruption_armor", &[D::of("-2")]),
+        ("slow_melee", &[D::of("-8")]),
+        ("slow_ranged", &[D::of("-16")]),
+        ("heal_reduction", &[D::of("18")]),
+        ("duration", &[D::of("3")]),
+        ("bonus_agility", &[D::of("7")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_SATANIC: ItemData = ItemData {
+    id: ItemId(233),
+    key: "item_satanic",
+    cost: 5050,
+    behavior: B::IMMEDIATE.and(B::NO_TARGET),
+    cooldown: Ms::secs("40"),
+    dispel: Dispel::No,
+    builds: &[&[ItemId(77), ItemId(44), ItemId(82)]],
+    values: &[
+        ("bonus_strength", &[D::of("25")]),
+        ("bonus_damage", &[D::of("25")]),
+        ("lifesteal_percent", &[D::of("25")]),
+        ("unholy_lifesteal_percent", &[D::of("145")]),
+        ("unholy_lifesteal_total_tooltip", &[D::of("175")]),
+        ("unholy_duration", &[D::of("6")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_REFRESHER: ItemData = ItemData {
+    id: ItemId(234),
+    key: "item_recipe_refresher",
+    cost: 1600,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_REFRESHER: ItemData = ItemData {
+    id: ItemId(235),
+    key: "item_refresher",
+    cost: 5000,
+    behavior: B::NO_TARGET.and(B::IGNORE_CHANNEL),
+    cooldown: Ms::secs("180"),
+    mana: 325,
+    cooldown_in_inventory: true,
+    builds: &[&[ItemId(72), ItemId(73), ItemId(234)]],
+    values: &[
+        ("bonus_health_regen", &[D::of("14")]),
+        ("bonus_mana_regen", &[D::of("7")]),
+        ("bonus_damage", &[D::of("0")]),
+        ("max_level", &[D::of("1")]),
+        ("cooldown_duration", &[D::of("180")]),
+        ("refresh_items", &[D::of("0")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_BLACK_KING_BAR: ItemData = ItemData {
+    id: ItemId(236),
+    key: "item_recipe_black_king_bar",
+    cost: 1450,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_BLACK_KING_BAR: ItemData = ItemData {
+    id: ItemId(237),
+    key: "item_black_king_bar",
+    cost: 4050,
+    behavior: B::IMMEDIATE.and(B::NO_TARGET),
+    cooldown: Ms::secs("95"),
+    mana: 50,
+    builds: &[&[ItemId(66), ItemId(16), ItemId(236)]],
+    values: &[
+        ("bonus_strength", &[D::of("10")]),
+        ("bonus_damage", &[D::of("24")]),
+        ("duration", &[D::of("9"), D::of("8"), D::of("7")]),
+        ("max_level", &[D::of("3")]),
+        ("model_scale", &[D::of("30")]),
+        ("spell_reduce", &[D::of("60")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_BLADE_MAIL: ItemData = ItemData {
+    id: ItemId(238),
+    key: "item_recipe_blade_mail",
+    cost: 400,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_BLADE_MAIL: ItemData = ItemData {
+    id: ItemId(239),
+    key: "item_blade_mail",
+    cost: 2350,
+    behavior: B::IMMEDIATE.and(B::NO_TARGET).and(B::IGNORE_CHANNEL),
+    cooldown: Ms::secs("25"),
+    mana: 25,
+    builds: &[&[ItemId(21), ItemId(64), ItemId(238)]],
+    values: &[
+        ("bonus_damage", &[D::of("15")]),
+        ("bonus_armor", &[D::of("7")]),
+        ("bonus_intellect", &[D::of("0")]),
+        ("duration", &[D::of("5.5")]),
+        ("passive_reflection_constant", &[D::of("10")]),
+        ("passive_reflection_pct", &[D::of("15")]),
+        ("active_reflection_pct", &[D::of("85")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_BLOODSTONE: ItemData = ItemData {
+    id: ItemId(240),
+    key: "item_bloodstone",
+    cost: 4700,
+    behavior: B::NO_TARGET.and(B::IMMEDIATE),
+    cooldown: Ms::secs("30"),
+    builds: &[&[ItemId(243), ItemId(96)]],
+    aoe: &["aura_radius"],
+    values: &[
+        ("bonus_health", &[D::of("625")]),
+        ("bonus_mana", &[D::of("450")]),
+        ("bonus_mp_regen", &[D::of("0")]),
+        ("bonus_hp_regen", &[D::of("0")]),
+        ("bonus_intellect", &[D::of("15")]),
+        ("spell_lifesteal", &[D::of("20")]),
+        ("buff_duration", &[D::of("5")]),
+        ("spell_lifesteal_while_active", &[D::of("70")]),
+        ("hp_cost", &[D::of("0")]),
+        ("aura_spell_vulnerability", &[D::of("8")]),
+        ("aura_radius", &[D::of("1200")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RISTULS_DEVOTION: ItemData = ItemData {
+    id: ItemId(241),
+    key: "item_ristuls_devotion",
+    cost: 3800,
+    cast_range: 1200,
+    builds: &[&[ItemId(148), ItemId(64), ItemId(83)]],
+    aoe: &["aura_radius"],
+    values: &[
+        ("armor", &[D::of("8")]),
+        ("mana_regen", &[D::of("1")]),
+        ("armor_aura", &[D::of("2")]),
+        ("mana_regen_aura", &[D::of("1")]),
+        ("lifesteal_aura", &[D::of("20")]),
+        ("spell_lifesteal_aura", &[D::of("18")]),
+        ("damage_aura", &[D::of("18")]),
+        ("aura_radius", &[D::of("1200")]),
+        ("lifesteal_creeps_tooltip", &[D::of("12")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_VEIL_OF_DISCORD: ItemData = ItemData {
+    id: ItemId(242),
+    key: "item_recipe_veil_of_discord",
+    cost: 350,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_VEIL_OF_DISCORD: ItemData = ItemData {
+    id: ItemId(243),
+    key: "item_veil_of_discord",
+    cost: 1700,
+    behavior: B::AOE
+        .and(B::NO_TARGET)
+        .and(B::DONT_CANCEL_MOVEMENT)
+        .and(B::IMMEDIATE)
+        .and(B::IGNORE_CHANNEL),
+    cast_range: 900,
+    cooldown: Ms::secs("16"),
+    mana: 25,
+    dispel: Dispel::Basic,
+    builds: &[&[ItemId(83), ItemId(15), ItemId(67), ItemId(242)]],
+    aoe: &["debuff_radius"],
+    values: &[
+        ("bonus_health", &[D::of("175")]),
+        ("bonus_intellect", &[D::of("10")]),
+        ("spell_lifesteal", &[D::of("18")]),
+        ("spell_amp", &[D::of("8")]),
+        ("debuff_radius", &[D::of("900")]),
+        ("resist_debuff_duration", &[D::of("16")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_MASK_OF_MADNESS: ItemData = ItemData {
+    id: ItemId(244),
+    key: "item_mask_of_madness",
+    cost: 1800,
+    behavior: B::IMMEDIATE.and(B::NO_TARGET).and(B::IGNORE_CHANNEL),
+    cooldown: Ms::secs("16"),
+    mana: 25,
+    dispel: Dispel::Basic,
+    builds: &[&[ItemId(82), ItemId(22)]],
+    values: &[
+        ("bonus_damage", &[D::of("15")]),
+        ("bonus_attack_speed", &[D::of("10")]),
+        ("lifesteal_percent", &[D::of("22")]),
+        ("berserk_bonus_attack_speed", &[D::of("100")]),
+        ("berserk_bonus_movement_speed_melee", &[D::of("12")]),
+        ("berserk_bonus_movement_speed", &[D::of("6")]),
+        ("berserk_armor_reduction", &[D::of("7")]),
+        ("berserk_slow_resist_melee", &[D::of("30")]),
+        ("berserk_slow_resist", &[D::of("15")]),
+        ("berserk_duration", &[D::of("6")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_CRIMSON_GUARD: ItemData = ItemData {
+    id: ItemId(245),
+    key: "item_recipe_crimson_guard",
+    cost: 625,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_CRIMSON_GUARD: ItemData = ItemData {
+    id: ItemId(246),
+    key: "item_crimson_guard",
+    cost: 3725,
+    behavior: B::IMMEDIATE.and(B::NO_TARGET),
+    cast_range: 1200,
+    cooldown: Ms::secs("40"),
+    mana: 75,
+    dispel: Dispel::Basic,
+    builds: &[&[ItemId(129), ItemId(134), ItemId(65), ItemId(245)]],
+    aoe: &["bonus_aoe_radius", "aura_radius"],
+    values: &[
+        ("bonus_health", &[D::of("250")]),
+        ("bonus_health_regen", &[D::of("9")]),
+        ("bonus_armor", &[D::of("5")]),
+        ("block_damage_melee", &[D::of("75")]),
+        ("block_damage_ranged", &[D::of("50")]),
+        ("block_chance", &[D::of("60")]),
+        ("duration", &[D::of("7")]),
+        ("bonus_aoe_radius", &[D::of("1200")]),
+        ("block_damage_active", &[D::of("70")]),
+        ("block_chance_active", &[D::of("100")]),
+        ("block_penalty_ranged", &[D::of("25")]),
+        ("max_hp_pct", &[D::of("2")]),
+        ("add_nostack_debuff", &[D::of("1")]),
+        ("aura_radius", &[D::of("1200")]),
+        ("bonus_aoe_armor", &[D::of("2")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_PAVISE: ItemData = ItemData {
+    id: ItemId(247),
+    key: "item_recipe_pavise",
+    cost: 575,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_PAVISE: ItemData = ItemData {
+    id: ItemId(248),
+    key: "item_pavise",
+    cost: 1250,
+    behavior: B::UNIT_TARGET.and(B::IMMEDIATE),
+    cast_range: 1000,
+    cooldown: Ms::secs("16"),
+    mana: 60,
+    dispel: Dispel::Basic,
+    immunity: Immunity::Blocks,
+    builds: &[&[ItemId(68), ItemId(67), ItemId(23), ItemId(247)]],
+    shared_cooldown: Some("pavise"),
+    values: &[
+        ("bonus_armor", &[D::of("3")]),
+        ("bonus_mana", &[D::of("175")]),
+        ("bonus_health", &[D::of("175")]),
+        ("duration", &[D::of("7")]),
+        ("absorb_amount", &[D::of("250")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_SOLAR_CREST: ItemData = ItemData {
+    id: ItemId(249),
+    key: "item_recipe_solar_crest",
+    cost: 600,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_SOLAR_CREST: ItemData = ItemData {
+    id: ItemId(250),
+    key: "item_solar_crest",
+    cost: 2575,
+    behavior: B::UNIT_TARGET.and(B::IMMEDIATE),
+    cast_range: 1000,
+    cooldown: Ms::secs("16"),
+    mana: 100,
+    dispel: Dispel::Basic,
+    immunity: Immunity::Blocks,
+    builds: &[&[ItemId(248), ItemId(24), ItemId(52), ItemId(249)]],
+    shared_cooldown: Some("pavise"),
+    values: &[
+        ("bonus_armor", &[D::of("7")]),
+        ("bonus_all_stats", &[D::of("0")]),
+        ("self_movement_speed", &[D::of("25")]),
+        ("bonus_mana", &[D::of("200")]),
+        ("bonus_health", &[D::of("200")]),
+        ("target_movement_speed", &[D::of("15")]),
+        ("target_attack_speed", &[D::of("60")]),
+        ("target_armor", &[D::of("5")]),
+        ("self_efficacy", &[D::of("50")]),
+        ("duration", &[D::of("7")]),
+        ("absorb_amount", &[D::of("350")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_HEAVENS_HALBERD: ItemData = ItemData {
+    id: ItemId(251),
+    key: "item_recipe_heavens_halberd",
+    cost: 425,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_HEAVENS_HALBERD: ItemData = ItemData {
+    id: ItemId(252),
+    key: "item_heavens_halberd",
+    cost: 2400,
+    behavior: B::UNIT_TARGET,
+    cast_range: 500,
+    cooldown: Ms::secs("15"),
+    mana: 50,
+    dispel: Dispel::Strong,
+    builds: &[&[ItemId(16), ItemId(65), ItemId(251)]],
+    shared_cooldown: Some("halberd"),
+    values: &[
+        ("bonus_strength", &[D::of("12")]),
+        ("bonus_armor", &[D::of("4.5")]),
+        ("bonus_health_regen", &[D::of("4.5")]),
+        ("disarm_range", &[D::of("3")]),
+        ("disarm_melee", &[D::of("3")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_SKYPIERCER: ItemData = ItemData {
+    id: ItemId(253),
+    key: "item_recipe_skypiercer",
+    cost: 300,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_SKYPIERCER: ItemData = ItemData {
+    id: ItemId(254),
+    key: "item_skypiercer",
+    cost: 6000,
+    behavior: B::UNIT_TARGET,
+    cast_range: 500,
+    cooldown: Ms::secs("15"),
+    mana: 50,
+    dispel: Dispel::Strong,
+    builds: &[&[ItemId(252), ItemId(101), ItemId(45), ItemId(253)]],
+    shared_cooldown: Some("halberd"),
+    values: &[
+        ("bonus_strength", &[D::of("35")]),
+        ("bonus_armor", &[D::of("5")]),
+        ("bonus_health_regen", &[D::of("5")]),
+        ("slow_resistance", &[D::of("25")]),
+        ("hp_regen_amp", &[D::of("20")]),
+        ("bonus_evasion", &[D::of("25")]),
+        ("disarm_duration", &[D::of("3")]),
+        ("close_radius", &[D::of("500")]),
+        ("buff_cooldown_acceleration_pct", &[D::of("125")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_ROD_OF_ATOS: ItemData = ItemData {
+    id: ItemId(255),
+    key: "item_recipe_rod_of_atos",
+    cost: 250,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_ROD_OF_ATOS: ItemData = ItemData {
+    id: ItemId(256),
+    key: "item_rod_of_atos",
+    cost: 2250,
+    behavior: B::UNIT_TARGET,
+    cast_range: 1100,
+    cooldown: Ms::secs("18"),
+    mana: 100,
+    dispel: Dispel::Basic,
+    builds: &[&[ItemId(18), ItemId(27), ItemId(255)]],
+    shared_cooldown: Some("atos"),
+    values: &[
+        ("bonus_intellect", &[D::of("15")]),
+        ("bonus_hp", &[D::of("275")]),
+        ("duration", &[D::of("2")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_GUNGIR: ItemData = ItemData {
+    id: ItemId(257),
+    key: "item_recipe_gungir",
+    cost: 300,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_GUNGIR: ItemData = ItemData {
+    id: ItemId(258),
+    key: "item_gungir",
+    cost: 4650,
+    behavior: B::POINT.and(B::AOE),
+    cast_range: 1100,
+    cooldown: Ms::secs("17"),
+    mana: 150,
+    dispel: Dispel::Basic,
+    builds: &[&[ItemId(256), ItemId(75), ItemId(93), ItemId(257)]],
+    aoe: &["radius", "radius_tooltip"],
+    shared_cooldown: Some("atos"),
+    values: &[
+        ("bonus_hp", &[D::of("450")]),
+        ("bonus_mana", &[D::of("200")]),
+        ("bonus_intellect", &[D::of("20")]),
+        ("bonus_aoe", &[D::of("60")]),
+        ("radius", &[D::of("340")]),
+        ("radius_tooltip", &[D::of("400")]),
+        ("duration", &[D::of("2")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_SHEEPSTICK: ItemData = ItemData {
+    id: ItemId(259),
+    key: "item_recipe_sheepstick",
+    cost: 700,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_SHEEPSTICK: ItemData = ItemData {
+    id: ItemId(260),
+    key: "item_sheepstick",
+    cost: 5200,
+    behavior: B::UNIT_TARGET,
+    cast_range: 800,
+    cooldown: Ms::secs("20"),
+    mana: 250,
+    dispel: Dispel::Strong,
+    builds: &[&[ItemId(78), ItemId(73), ItemId(259)]],
+    values: &[
+        ("bonus_intellect", &[D::of("30")]),
+        ("bonus_mana_regen", &[D::of("8.5")]),
+        ("sheep_duration", &[D::of("2.8")]),
+        ("sheep_movement_speed", &[D::of("140")]),
+        ("upgrade_radius", &[D::of("200")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_ABYSSAL_BLADE: ItemData = ItemData {
+    id: ItemId(261),
+    key: "item_recipe_abyssal_blade",
+    cost: 1275,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_ABYSSAL_BLADE: ItemData = ItemData {
+    id: ItemId(262),
+    key: "item_abyssal_blade",
+    cost: 6150,
+    behavior: B::UNIT_TARGET,
+    cast_range: 175,
+    cooldown: Ms::secs("35"),
+    mana: 75,
+    dispel: Dispel::Strong,
+    builds: &[&[ItemId(123), ItemId(112), ItemId(261)]],
+    potency: &["bash_chance_melee", "bash_chance_ranged"],
+    values: &[
+        ("bonus_damage", &[D::of("35")]),
+        ("bonus_strength", &[D::of("30")]),
+        ("bonus_agility", &[D::of("15")]),
+        ("base_attack_range_melee", &[D::of("25")]),
+        ("bash_chance_melee", &[D::of("25")]),
+        ("bash_chance_ranged", &[D::of("10")]),
+        ("bash_duration", &[D::of("1.2")]),
+        ("bash_cooldown", &[D::of("2.3")]),
+        ("bonus_chance_damage", &[D::of("120")]),
+        ("stun_duration", &[D::of("1.6")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_ORCHID: ItemData = ItemData {
+    id: ItemId(263),
+    key: "item_recipe_orchid",
+    cost: 300,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_ORCHID: ItemData = ItemData {
+    id: ItemId(264),
+    key: "item_orchid",
+    cost: 3275,
+    behavior: B::UNIT_TARGET,
+    cast_range: 900,
+    cooldown: Ms::secs("18"),
+    mana: 125,
+    dispel: Dispel::Basic,
+    builds: &[&[ItemId(94), ItemId(44), ItemId(263)]],
+    shared_cooldown: Some("orchid"),
+    values: &[
+        ("bonus_attack_speed", &[D::of("35")]),
+        ("bonus_damage", &[D::of("20")]),
+        ("bonus_mana_regen", &[D::of("2.5")]),
+        ("bonus_intellect", &[D::of("12")]),
+        ("silence_damage_percent", &[D::of("30")]),
+        ("silence_duration", &[D::of("5")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_BLOODTHORN: ItemData = ItemData {
+    id: ItemId(265),
+    key: "item_recipe_bloodthorn",
+    cost: 1350,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_BLOODTHORN: ItemData = ItemData {
+    id: ItemId(266),
+    key: "item_bloodthorn",
+    cost: 6250,
+    behavior: B::UNIT_TARGET,
+    cast_range: 900,
+    cooldown: Ms::secs("15"),
+    mana: 150,
+    dispel: Dispel::Basic,
+    builds: &[&[ItemId(264), ItemId(94), ItemId(265)]],
+    shared_cooldown: Some("orchid"),
+    values: &[
+        ("bonus_intellect", &[D::of("25")]),
+        ("bonus_attack_speed", &[D::of("70")]),
+        ("bonus_mana_regen", &[D::of("4")]),
+        ("silence_duration", &[D::of("5")]),
+        ("silence_damage_percent", &[D::of("60")]),
+        ("bonus_damage", &[D::of("20")]),
+        ("duration", &[D::of("6")]),
+        ("spell_amp_debuff", &[D::of("35")]),
+        ("proc_damage_heroes", &[D::of("50")]),
+        ("proc_damage_creeps", &[D::of("20")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_ETHEREAL_BLADE: ItemData = ItemData {
+    id: ItemId(267),
+    key: "item_recipe_ethereal_blade",
+    cost: 900,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_ETHEREAL_BLADE: ItemData = ItemData {
+    id: ItemId(268),
+    key: "item_ethereal_blade",
+    cost: 5200,
+    behavior: B::UNIT_TARGET.and(B::DONT_RESUME_ATTACK),
+    cast_range: 800,
+    cooldown: Ms::secs("20"),
+    mana: 100,
+    dispel: Dispel::Basic,
+    builds: &[&[ItemId(79), ItemId(92), ItemId(267)]],
+    shared_cooldown: Some("ethereal"),
+    values: &[
+        ("bonus_agility", &[D::of("25")]),
+        ("bonus_strength", &[D::of("25")]),
+        ("bonus_intellect", &[D::of("25")]),
+        ("blast_movement_slow", &[D::of("-80")]),
+        ("duration", &[D::of("4")]),
+        ("blast_stat_multiplier", &[D::of("1")]),
+        ("blast_damage_base", &[D::of("50")]),
+        ("duration_ally", &[D::of("4")]),
+        ("ethereal_damage_bonus", &[D::of("-30")]),
+        ("projectile_speed", &[D::of("1400")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_NULLIFIER: ItemData = ItemData {
+    id: ItemId(269),
+    key: "item_nullifier",
+    cost: 4350,
+    behavior: B::UNIT_TARGET,
+    cast_range: 900,
+    cooldown: Ms::secs("10"),
+    builds: &[&[ItemId(76), ItemId(64)]],
+    values: &[
+        ("bonus_damage", &[D::of("75")]),
+        ("bonus_armor", &[D::of("10")]),
+        ("bonus_regen", &[D::of("0")]),
+        ("mute_duration", &[D::of("4")]),
+        ("projectile_speed", &[D::of("1800")]),
+        ("slow_pct", &[D::of("10")]),
+        ("knockback_reduction", &[D::of("60")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_SOUL_RING: ItemData = ItemData {
+    id: ItemId(270),
+    key: "item_recipe_soul_ring",
+    cost: 350,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_SOUL_RING: ItemData = ItemData {
+    id: ItemId(271),
+    key: "item_soul_ring",
+    cost: 805,
+    behavior: B::NO_TARGET.and(B::IMMEDIATE),
+    cooldown: Ms::secs("30"),
+    health: 170,
+    builds: &[&[ItemId(23), ItemId(10), ItemId(10), ItemId(270)]],
+    values: &[
+        ("bonus_strength", &[D::of("6")]),
+        ("bonus_armor", &[D::of("2")]),
+        ("mana_gain", &[D::of("170")]),
+        ("duration", &[D::of("10")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_MOON_SHARD: ItemData = ItemData {
+    id: ItemId(272),
+    key: "item_moon_shard",
+    cost: 4000,
+    behavior: B::UNIT_TARGET.and(B::IMMEDIATE),
+    builds: &[&[ItemId(74), ItemId(74)]],
+    values: &[
+        ("bonus_attack_speed", &[D::of("140")]),
+        ("bonus_night_vision", &[D::of("400")]),
+        ("consumed_bonus", &[D::of("60")]),
+        ("consumed_bonus_night_vision", &[D::of("200")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_DAGON: ItemData = ItemData {
+    id: ItemId(273),
+    key: "item_recipe_dagon",
+    cost: 1100,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_DAGON: ItemData = ItemData {
+    id: ItemId(274),
+    key: "item_dagon",
+    cost: 3000,
+    behavior: B::UNIT_TARGET,
+    cast_range: 640,
+    cooldown: Ms::secs("27"),
+    cooldown_levels: &[
+        Ms::secs("27"),
+        Ms::secs("24"),
+        Ms::secs("21"),
+        Ms::secs("18"),
+        Ms::secs("15"),
+    ],
+    mana: 120,
+    builds: &[&[ItemId(75), ItemId(62), ItemId(68), ItemId(273)]],
+    shared_cooldown: Some("dagon"),
+    values: &[
+        (
+            "bonus_all_stats",
+            &[D::of("6"), D::of("7"), D::of("8"), D::of("9"), D::of("10")],
+        ),
+        (
+            "bonus_health",
+            &[
+                D::of("200"),
+                D::of("210"),
+                D::of("220"),
+                D::of("230"),
+                D::of("240"),
+            ],
+        ),
+        (
+            "bonus_mana",
+            &[
+                D::of("350"),
+                D::of("375"),
+                D::of("400"),
+                D::of("425"),
+                D::of("450"),
+            ],
+        ),
+        (
+            "damage",
+            &[
+                D::of("400"),
+                D::of("500"),
+                D::of("600"),
+                D::of("700"),
+                D::of("800"),
+            ],
+        ),
+        ("damage_delay", &[D::of("0")]),
+        (
+            "mana_cost_tooltip",
+            &[
+                D::of("120"),
+                D::of("140"),
+                D::of("160"),
+                D::of("180"),
+                D::of("200"),
+            ],
+        ),
+        (
+            "cast_range_bonus",
+            &[
+                D::of("60"),
+                D::of("90"),
+                D::of("120"),
+                D::of("150"),
+                D::of("180"),
+            ],
+        ),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_DAGON_2: ItemData = ItemData {
+    id: ItemId(275),
+    key: "item_dagon_2",
+    cost: 4100,
+    behavior: B::UNIT_TARGET,
+    cast_range: 640,
+    cooldown: Ms::secs("24"),
+    cooldown_levels: &[
+        Ms::secs("27"),
+        Ms::secs("24"),
+        Ms::secs("21"),
+        Ms::secs("18"),
+        Ms::secs("15"),
+    ],
+    mana: 140,
+    builds: &[&[ItemId(274), ItemId(273)]],
+    shared_cooldown: Some("dagon"),
+    values: &[
+        (
+            "bonus_all_stats",
+            &[D::of("6"), D::of("7"), D::of("8"), D::of("9"), D::of("10")],
+        ),
+        (
+            "bonus_health",
+            &[
+                D::of("200"),
+                D::of("210"),
+                D::of("220"),
+                D::of("230"),
+                D::of("240"),
+            ],
+        ),
+        (
+            "bonus_mana",
+            &[
+                D::of("350"),
+                D::of("375"),
+                D::of("400"),
+                D::of("425"),
+                D::of("450"),
+            ],
+        ),
+        (
+            "damage",
+            &[
+                D::of("400"),
+                D::of("500"),
+                D::of("600"),
+                D::of("700"),
+                D::of("800"),
+            ],
+        ),
+        ("damage_delay", &[D::of("0")]),
+        (
+            "mana_cost_tooltip",
+            &[
+                D::of("120"),
+                D::of("140"),
+                D::of("160"),
+                D::of("180"),
+                D::of("200"),
+            ],
+        ),
+        (
+            "cast_range_bonus",
+            &[
+                D::of("60"),
+                D::of("90"),
+                D::of("120"),
+                D::of("150"),
+                D::of("180"),
+            ],
+        ),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_DAGON_3: ItemData = ItemData {
+    id: ItemId(276),
+    key: "item_dagon_3",
+    cost: 5200,
+    behavior: B::UNIT_TARGET,
+    cast_range: 640,
+    cooldown: Ms::secs("21"),
+    cooldown_levels: &[
+        Ms::secs("27"),
+        Ms::secs("24"),
+        Ms::secs("21"),
+        Ms::secs("18"),
+        Ms::secs("15"),
+    ],
+    mana: 160,
+    builds: &[&[ItemId(275), ItemId(273)]],
+    shared_cooldown: Some("dagon"),
+    values: &[
+        (
+            "bonus_all_stats",
+            &[D::of("6"), D::of("7"), D::of("8"), D::of("9"), D::of("10")],
+        ),
+        (
+            "bonus_health",
+            &[
+                D::of("200"),
+                D::of("210"),
+                D::of("220"),
+                D::of("230"),
+                D::of("240"),
+            ],
+        ),
+        (
+            "bonus_mana",
+            &[
+                D::of("350"),
+                D::of("375"),
+                D::of("400"),
+                D::of("425"),
+                D::of("450"),
+            ],
+        ),
+        (
+            "damage",
+            &[
+                D::of("400"),
+                D::of("500"),
+                D::of("600"),
+                D::of("700"),
+                D::of("800"),
+            ],
+        ),
+        ("damage_delay", &[D::of("0")]),
+        (
+            "mana_cost_tooltip",
+            &[
+                D::of("120"),
+                D::of("140"),
+                D::of("160"),
+                D::of("180"),
+                D::of("200"),
+            ],
+        ),
+        (
+            "cast_range_bonus",
+            &[
+                D::of("60"),
+                D::of("90"),
+                D::of("120"),
+                D::of("150"),
+                D::of("180"),
+            ],
+        ),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_DAGON_4: ItemData = ItemData {
+    id: ItemId(277),
+    key: "item_dagon_4",
+    cost: 6300,
+    behavior: B::UNIT_TARGET,
+    cast_range: 640,
+    cooldown: Ms::secs("18"),
+    cooldown_levels: &[
+        Ms::secs("27"),
+        Ms::secs("24"),
+        Ms::secs("21"),
+        Ms::secs("18"),
+        Ms::secs("15"),
+    ],
+    mana: 180,
+    builds: &[&[ItemId(276), ItemId(273)]],
+    shared_cooldown: Some("dagon"),
+    values: &[
+        (
+            "bonus_all_stats",
+            &[D::of("6"), D::of("7"), D::of("8"), D::of("9"), D::of("10")],
+        ),
+        (
+            "bonus_health",
+            &[
+                D::of("200"),
+                D::of("210"),
+                D::of("220"),
+                D::of("230"),
+                D::of("240"),
+            ],
+        ),
+        (
+            "bonus_mana",
+            &[
+                D::of("350"),
+                D::of("375"),
+                D::of("400"),
+                D::of("425"),
+                D::of("450"),
+            ],
+        ),
+        (
+            "damage",
+            &[
+                D::of("400"),
+                D::of("500"),
+                D::of("600"),
+                D::of("700"),
+                D::of("800"),
+            ],
+        ),
+        ("damage_delay", &[D::of("0")]),
+        (
+            "mana_cost_tooltip",
+            &[
+                D::of("120"),
+                D::of("140"),
+                D::of("160"),
+                D::of("180"),
+                D::of("200"),
+            ],
+        ),
+        (
+            "cast_range_bonus",
+            &[
+                D::of("60"),
+                D::of("90"),
+                D::of("120"),
+                D::of("150"),
+                D::of("180"),
+            ],
+        ),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_DAGON_5: ItemData = ItemData {
+    id: ItemId(278),
+    key: "item_dagon_5",
+    cost: 7400,
+    behavior: B::UNIT_TARGET,
+    cast_range: 640,
+    cooldown: Ms::secs("15"),
+    cooldown_levels: &[
+        Ms::secs("27"),
+        Ms::secs("24"),
+        Ms::secs("21"),
+        Ms::secs("18"),
+        Ms::secs("15"),
+    ],
+    mana: 200,
+    builds: &[&[ItemId(277), ItemId(273)]],
+    shared_cooldown: Some("dagon"),
+    values: &[
+        (
+            "bonus_all_stats",
+            &[D::of("6"), D::of("7"), D::of("8"), D::of("9"), D::of("10")],
+        ),
+        (
+            "bonus_health",
+            &[
+                D::of("200"),
+                D::of("210"),
+                D::of("220"),
+                D::of("230"),
+                D::of("240"),
+            ],
+        ),
+        (
+            "bonus_mana",
+            &[
+                D::of("350"),
+                D::of("375"),
+                D::of("400"),
+                D::of("425"),
+                D::of("450"),
+            ],
+        ),
+        (
+            "damage",
+            &[
+                D::of("400"),
+                D::of("500"),
+                D::of("600"),
+                D::of("700"),
+                D::of("800"),
+            ],
+        ),
+        ("damage_delay", &[D::of("0")]),
+        (
+            "mana_cost_tooltip",
+            &[
+                D::of("120"),
+                D::of("140"),
+                D::of("160"),
+                D::of("180"),
+                D::of("200"),
+            ],
+        ),
+        (
+            "cast_range_bonus",
+            &[
+                D::of("60"),
+                D::of("90"),
+                D::of("120"),
+                D::of("150"),
+                D::of("180"),
+            ],
+        ),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_SKADI: ItemData = ItemData {
+    id: ItemId(279),
+    key: "item_skadi",
+    cost: 5900,
+    builds: &[&[ItemId(79), ItemId(79), ItemId(87)]],
+    potency: &[
+        "cold_slow_melee",
+        "cold_attack_slow_melee",
+        "cold_slow_ranged",
+        "cold_attack_slow_ranged",
+        "restoration_reduction",
+    ],
+    values: &[
+        ("bonus_all_stats", &[D::of("35")]),
+        ("bonus_health", &[D::of("0")]),
+        ("bonus_mana", &[D::of("0")]),
+        ("cold_slow_melee", &[D::of("-20")]),
+        ("cold_attack_slow_melee", &[D::of("-25")]),
+        ("cold_slow_ranged", &[D::of("-40")]),
+        ("cold_attack_slow_ranged", &[D::of("-25")]),
+        ("cold_duration", &[D::of("3")]),
+        ("restoration_reduction", &[D::of("50")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_DESOLATOR: ItemData = ItemData {
+    id: ItemId(280),
+    key: "item_desolator",
+    cost: 3500,
+    dispel: Dispel::Basic,
+    immunity: Immunity::Pierced,
+    builds: &[&[ItemId(66), ItemId(66), ItemId(85)]],
+    potency: &["corruption_armor"],
+    values: &[
+        ("bonus_damage", &[D::of("55")]),
+        ("corruption_armor", &[D::of("-6")]),
+        ("corruption_duration", &[D::of("7")]),
+        ("bonus_damage_per_kill", &[D::of("2")]),
+        ("bonus_damage_per_assist", &[D::of("1")]),
+        ("max_damage", &[D::of("30")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_MAGE_SLAYER: ItemData = ItemData {
+    id: ItemId(281),
+    key: "item_mage_slayer",
+    cost: 3100,
+    behavior: B::PASSIVE.and(B::DONT_PROC_OTHER_ABILITIES),
+    dispel: Dispel::Basic,
+    builds: &[&[ItemId(95), ItemId(81), ItemId(20), ItemId(86)]],
+    potency: &["spell_amp_debuff"],
+    values: &[
+        ("bonus_magical_armor", &[D::of("18")]),
+        ("spell_amp_debuff", &[D::of("40")]),
+        ("bonus_health_regen", &[D::of("5.5")]),
+        ("bonus_mana_regen", &[D::of("2.5")]),
+        ("bonus_damage", &[D::of("12")]),
+        ("duration", &[D::of("3")]),
+        ("dps", &[D::of("35")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_WITCH_BLADE: ItemData = ItemData {
+    id: ItemId(282),
+    key: "item_recipe_witch_blade",
+    cost: 650,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_WITCH_BLADE: ItemData = ItemData {
+    id: ItemId(283),
+    key: "item_witch_blade",
+    cost: 2775,
+    cooldown: Ms::secs("9"),
+    builds: &[&[ItemId(94), ItemId(24), ItemId(282)]],
+    potency: &["slow"],
+    values: &[
+        ("bonus_attack_speed", &[D::of("40")]),
+        ("bonus_intellect", &[D::of("12")]),
+        ("bonus_mana_regen", &[D::of("1.5")]),
+        ("bonus_armor", &[D::of("5")]),
+        ("int_damage_multiplier", &[D::of("0.75")]),
+        ("slow", &[D::of("25")]),
+        ("slow_duration", &[D::of("4")]),
+        ("projectile_speed", &[D::of("300")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_DEVASTATOR: ItemData = ItemData {
+    id: ItemId(284),
+    key: "item_recipe_devastator",
+    cost: 400,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_DEVASTATOR: ItemData = ItemData {
+    id: ItemId(285),
+    key: "item_devastator",
+    cost: 5975,
+    cooldown: Ms::secs("7"),
+    immunity: Immunity::Pierced,
+    builds: &[&[ItemId(283), ItemId(78), ItemId(284)]],
+    potency: &["slow", "active_mres_reduction"],
+    values: &[
+        ("bonus_intellect", &[D::of("40")]),
+        ("bonus_attack_speed", &[D::of("40")]),
+        ("bonus_armor", &[D::of("7")]),
+        ("bonus_mana_regen", &[D::of("1.5")]),
+        ("projectile_speed", &[D::of("300")]),
+        ("int_damage_multiplier", &[D::of("0.85")]),
+        ("slow", &[D::of("25")]),
+        ("slow_duration", &[D::of("4")]),
+        ("active_mres_reduction", &[D::of("15")]),
+        ("reduction_duration", &[D::of("4")]),
+        ("passive_cooldown", &[D::of("4")]),
+        ("building_effectiveness_pct", &[D::of("40")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_HYDRAS_BREATH: ItemData = ItemData {
+    id: ItemId(286),
+    key: "item_recipe_hydras_breath",
+    cost: 1000,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_HYDRAS_BREATH: ItemData = ItemData {
+    id: ItemId(287),
+    key: "item_hydras_breath",
+    cost: 5900,
+    builds: &[&[ItemId(128), ItemId(112), ItemId(86), ItemId(286)]],
+    values: &[
+        ("strength", &[D::of("15")]),
+        ("agility", &[D::of("30")]),
+        ("damage", &[D::of("25")]),
+        ("base_count", &[D::of("0")]),
+        ("count", &[D::of("3")]),
+        ("secondary_target_range_bonus", &[D::of("150")]),
+        ("secondary_target_angle", &[D::of("120")]),
+        ("proc_chance", &[D::of("30")]),
+        ("proc_dmg_pct", &[D::of("75")]),
+        ("proc_dmg_pct_primary_tooltip", &[D::of("100")]),
+        ("base_proc_dmg", &[D::of("20")]),
+        ("base_attack_range", &[D::of("150")]),
+        ("poison_duration", &[D::of("3")]),
+        ("poison_base_damage", &[D::of("0")]),
+        ("poison_damage_per_second", &[D::of("2.5")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_DIFFUSAL_BLADE: ItemData = ItemData {
+    id: ItemId(288),
+    key: "item_recipe_diffusal_blade",
+    cost: 1050,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_DIFFUSAL_BLADE: ItemData = ItemData {
+    id: ItemId(289),
+    key: "item_diffusal_blade",
+    cost: 2500,
+    behavior: B::UNIT_TARGET,
+    cast_range: 600,
+    cooldown: Ms::secs("15"),
+    mana: 25,
+    dispel: Dispel::Basic,
+    builds: &[&[ItemId(17), ItemId(15), ItemId(288)]],
+    potency: &["feedback_mana_burn"],
+    shared_cooldown: Some("diffusal"),
+    values: &[
+        ("bonus_agility", &[D::of("15")]),
+        ("bonus_intellect", &[D::of("10")]),
+        ("feedback_mana_burn", &[D::of("40")]),
+        ("purge_rate", &[D::of("5")]),
+        ("purge_root_duration", &[D::of("3")]),
+        ("purge_slow_duration", &[D::of("4")]),
+        ("damage_per_burn", &[D::of("1")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_DISPERSER: ItemData = ItemData {
+    id: ItemId(290),
+    key: "item_recipe_disperser",
+    cost: 800,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_DISPERSER: ItemData = ItemData {
+    id: ItemId(291),
+    key: "item_disperser",
+    cost: 6100,
+    behavior: B::UNIT_TARGET.and(B::AOE),
+    cast_range: 600,
+    cooldown: Ms::secs("15"),
+    mana: 75,
+    dispel: Dispel::Basic,
+    builds: &[&[ItemId(289), ItemId(43), ItemId(290)]],
+    potency: &["feedback_mana_burn"],
+    shared_cooldown: Some("diffusal"),
+    values: &[
+        ("bonus_agility", &[D::of("40")]),
+        ("bonus_intellect", &[D::of("10")]),
+        ("feedback_mana_burn", &[D::of("40")]),
+        ("purge_rate", &[D::of("5")]),
+        ("purge_root_duration", &[D::of("3")]),
+        ("damage_per_burn", &[D::of("1")]),
+        ("enemy_effect_duration", &[D::of("4")]),
+        ("ally_effect_duration", &[D::of("4")]),
+        ("movement_speed_buff_rate", &[D::of("4")]),
+        ("phase_movement_speed", &[D::of("100")]),
+        ("slow_resist", &[D::of("40")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_ECHO_SABRE: ItemData = ItemData {
+    id: ItemId(292),
+    key: "item_echo_sabre",
+    cost: 2700,
+    cooldown: Ms::secs("5"),
+    dispel: Dispel::Basic,
+    builds: &[&[ItemId(16), ItemId(21), ItemId(70)]],
+    shared_cooldown: Some("echo_sabre"),
+    values: &[
+        ("bonus_damage", &[D::of("20")]),
+        ("bonus_strength", &[D::of("15")]),
+        ("bonus_mana_regen", &[D::of("1.75")]),
+        ("movement_slow", &[D::of("100")]),
+        ("slow_duration", &[D::of("0.8")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_ARCANE_BLINK: ItemData = ItemData {
+    id: ItemId(293),
+    key: "item_arcane_blink",
+    cost: 6800,
+    behavior: B::POINT
+        .and(B::DIRECTIONAL)
+        .and(B::ROOT_DISABLES)
+        .and(B::OVERSHOOT),
+    cast_range: 1400,
+    cooldown: Ms::secs("9"),
+    builds: &[&[ItemId(31), ItemId(78), ItemId(311)]],
+    shared_cooldown: Some("blink"),
+    values: &[
+        ("blink_range", &[D::of("1400")]),
+        ("blink_damage_cooldown", &[D::of("3")]),
+        ("blink_range_clamp", &[D::of("1120")]),
+        ("bonus_intellect", &[D::of("25")]),
+        ("heal_amount", &[D::of("250")]),
+        ("mana_amount", &[D::of("100")]),
+        ("debuff_amp", &[D::of("0")]),
+        ("duration", &[D::of("0")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_SWIFT_BLINK: ItemData = ItemData {
+    id: ItemId(294),
+    key: "item_swift_blink",
+    cost: 6800,
+    behavior: B::POINT
+        .and(B::DIRECTIONAL)
+        .and(B::ROOT_DISABLES)
+        .and(B::OVERSHOOT),
+    cast_range: 1200,
+    cooldown: Ms::secs("15"),
+    builds: &[&[ItemId(31), ItemId(43), ItemId(312)]],
+    shared_cooldown: Some("blink"),
+    values: &[
+        ("blink_range", &[D::of("1200")]),
+        ("blink_damage_cooldown", &[D::of("3")]),
+        ("blink_range_clamp", &[D::of("960")]),
+        ("bonus_agility", &[D::of("25")]),
+        ("bonus_movement", &[D::of("40")]),
+        ("bonus_agi_active", &[D::of("35")]),
+        ("duration", &[D::of("6")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_OVERWHELMING_BLINK: ItemData = ItemData {
+    id: ItemId(295),
+    key: "item_overwhelming_blink",
+    cost: 6800,
+    behavior: B::POINT
+        .and(B::DIRECTIONAL)
+        .and(B::ROOT_DISABLES)
+        .and(B::OVERSHOOT),
+    cast_range: 1200,
+    cooldown: Ms::secs("15"),
+    builds: &[&[ItemId(31), ItemId(77), ItemId(313)]],
+    aoe: &["radius"],
+    shared_cooldown: Some("blink"),
+    values: &[
+        ("blink_range", &[D::of("1200")]),
+        ("blink_damage_cooldown", &[D::of("3")]),
+        ("blink_range_clamp", &[D::of("960")]),
+        ("bonus_strength", &[D::of("25")]),
+        ("radius", &[D::of("800")]),
+        ("movement_slow", &[D::of("35")]),
+        ("attack_slow", &[D::of("70")]),
+        ("duration", &[D::of("4.5")]),
+        ("damage_base", &[D::of("100")]),
+        ("damage_pct_instant", &[D::of("50")]),
+        ("damage_pct_over_time", &[D::of("100")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_FORCE_STAFF: ItemData = ItemData {
+    id: ItemId(296),
+    key: "item_force_staff",
+    cost: 2200,
+    behavior: B::UNIT_TARGET.and(B::DONT_RESUME_ATTACK),
+    cast_range: 550,
+    cooldown: Ms::secs("19"),
+    mana: 150,
+    builds: &[&[ItemId(18), ItemId(67), ItemId(314)]],
+    shared_cooldown: Some("force"),
+    values: &[
+        ("bonus_intellect", &[D::of("10")]),
+        ("bonus_health", &[D::of("175")]),
+        ("push_length", &[D::of("600")]),
+        ("enemy_cast_range", &[D::of("850")]),
+        ("push_time", &[D::of("0.5")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_HURRICANE_PIKE: ItemData = ItemData {
+    id: ItemId(297),
+    key: "item_hurricane_pike",
+    cost: 4550,
+    behavior: B::UNIT_TARGET.and(B::DONT_RESUME_ATTACK),
+    cast_range: 650,
+    cooldown: Ms::secs("19"),
+    mana: 150,
+    builds: &[&[ItemId(296), ItemId(112), ItemId(315)]],
+    shared_cooldown: Some("force"),
+    values: &[
+        ("bonus_intellect", &[D::of("15")]),
+        ("bonus_health", &[D::of("200")]),
+        ("bonus_agility", &[D::of("20")]),
+        ("bonus_strength", &[D::of("15")]),
+        ("base_attack_range", &[D::of("130")]),
+        ("push_length", &[D::of("600")]),
+        ("enemy_length", &[D::of("425")]),
+        ("range_duration", &[D::of("5")]),
+        ("cast_range_enemy", &[D::of("425")]),
+        ("max_attacks", &[D::of("5")]),
+        ("bonus_attack_speed", &[D::of("100")]),
+        ("push_time", &[D::of("0.5")]),
+        ("dizzy_duration", &[D::of("0")]),
+        ("dizzy_distance_pct", &[D::of("0")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_HARPOON: ItemData = ItemData {
+    id: ItemId(298),
+    key: "item_harpoon",
+    cost: 4700,
+    behavior: B::UNIT_TARGET.and(B::DONT_RESUME_ATTACK),
+    cast_range: 700,
+    cooldown: Ms::secs("19"),
+    mana: 50,
+    builds: &[&[ItemId(292), ItemId(112)]],
+    values: &[
+        ("bonus_damage", &[D::of("25")]),
+        ("bonus_strength", &[D::of("30")]),
+        ("bonus_agility", &[D::of("15")]),
+        ("base_attack_range_melee", &[D::of("25")]),
+        ("bonus_mana_regen", &[D::of("2.5")]),
+        ("passive_cooldown", &[D::of("5")]),
+        ("movement_slow", &[D::of("100")]),
+        ("slow_duration", &[D::of("1")]),
+        ("pull_duration", &[D::of("0.3")]),
+        ("pull_distance_pct", &[D::of("35")]),
+        ("min_distance", &[D::of("100")]),
+        ("max_distance", &[D::of("1000")]),
+        ("cast_range_enemy", &[D::of("700")]),
+        ("push_length", &[D::of("600")]),
+        ("projectile_speed", &[D::of("2000")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_CADUCEUS: ItemData = ItemData {
+    id: ItemId(299),
+    key: "item_caduceus",
+    cost: 5400,
+    behavior: B::UNIT_TARGET.and(B::DONT_RESUME_ATTACK),
+    cast_range: 550,
+    cooldown: Ms::secs("19"),
+    mana: 150,
+    builds: &[&[ItemId(296), ItemId(322), ItemId(316)]],
+    shared_cooldown: Some("force"),
+    values: &[
+        ("bonus_strength", &[D::of("8")]),
+        ("bonus_agility", &[D::of("8")]),
+        ("bonus_intellect", &[D::of("20")]),
+        ("bonus_health", &[D::of("175")]),
+        ("bonus_health_regen", &[D::of("6")]),
+        ("bonus_mana_regen", &[D::of("3")]),
+        ("bonus_spell_damage", &[D::of("175")]),
+        ("slow", &[D::of("40")]),
+        ("slow_duration", &[D::of("2")]),
+        ("bonus_heal", &[D::of("200")]),
+        ("haste", &[D::of("20")]),
+        ("haste_duration", &[D::of("2")]),
+        ("enemy_proc_cooldown", &[D::of("8")]),
+        ("ally_proc_cooldown", &[D::of("8")]),
+        ("push_length", &[D::of("600")]),
+        ("push_time", &[D::of("0.5")]),
+        ("enemy_cast_range", &[D::of("850")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_CYCLONE: ItemData = ItemData {
+    id: ItemId(300),
+    key: "item_cyclone",
+    cost: 2600,
+    behavior: B::UNIT_TARGET.and(B::DONT_RESUME_ATTACK),
+    cast_range: 550,
+    cooldown: Ms::secs("23"),
+    mana: 175,
+    dispel: Dispel::Basic,
+    builds: &[&[ItemId(18), ItemId(70), ItemId(52), ItemId(317)]],
+    shared_cooldown: Some("cyclone"),
+    values: &[
+        ("bonus_intellect", &[D::of("10")]),
+        ("bonus_mana_regen", &[D::of("2.5")]),
+        ("bonus_movement_speed", &[D::of("20")]),
+        ("cyclone_duration", &[D::of("2.5")]),
+        ("tooltip_drop_damage", &[D::of("50")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_WIND_WAKER: ItemData = ItemData {
+    id: ItemId(301),
+    key: "item_wind_waker",
+    cost: 6800,
+    behavior: B::UNIT_TARGET.and(B::DONT_RESUME_ATTACK),
+    cast_range: 550,
+    cooldown: Ms::secs("19"),
+    mana: 175,
+    dispel: Dispel::Basic,
+    builds: &[&[ItemId(300), ItemId(78), ItemId(318)]],
+    shared_cooldown: Some("cyclone"),
+    values: &[
+        ("bonus_movement_speed", &[D::of("25")]),
+        ("bonus_mana_regen", &[D::of("3")]),
+        ("bonus_intellect", &[D::of("35")]),
+        ("cyclone_duration", &[D::of("2.5")]),
+        ("tooltip_drop_damage", &[D::of("50")]),
+        ("tornado_speed", &[D::of("300")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_SPHERE: ItemData = ItemData {
+    id: ItemId(302),
+    key: "item_sphere",
+    cost: 4800,
+    behavior: B::UNIT_TARGET,
+    cast_range: 700,
+    cooldown: Ms::secs("14"),
+    builds: &[&[ItemId(95), ItemId(79), ItemId(319)]],
+    values: &[
+        ("bonus_all_stats", &[D::of("17")]),
+        ("bonus_health_regen", &[D::of("6.5")]),
+        ("bonus_mana_regen", &[D::of("4.25")]),
+        ("block_cooldown", &[D::of("14")]),
+        ("upgrade_absorb_duration", &[D::of("10")]),
+        ("damage_absorb", &[D::of("300")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_LOTUS_ORB: ItemData = ItemData {
+    id: ItemId(303),
+    key: "item_lotus_orb",
+    cost: 3850,
+    behavior: B::UNIT_TARGET,
+    cast_range: 900,
+    cooldown: Ms::secs("15"),
+    mana: 175,
+    builds: &[&[ItemId(95), ItemId(71), ItemId(28), ItemId(324)]],
+    values: &[
+        ("bonus_armor", &[D::of("10")]),
+        ("bonus_health_regen", &[D::of("6.5")]),
+        ("bonus_mana_regen", &[D::of("4")]),
+        ("bonus_mana", &[D::of("250")]),
+        ("active_duration", &[D::of("5")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_SHADOW_AMULET: ItemData = ItemData {
+    id: ItemId(304),
+    key: "item_shadow_amulet",
+    cost: 900,
+    behavior: B::IMMEDIATE
+        .and(B::UNIT_TARGET)
+        .and(B::IGNORE_CHANNEL)
+        .and(B::DONT_RESUME_MOVEMENT),
+    cast_range: 600,
+    cooldown: Ms::secs("18"),
+    dispel: Dispel::Basic,
+    values: &[
+        ("fade_time", &[D::of("1.25")]),
+        ("movement_speed_reduction", &[D::of("35")]),
+        ("fade_duration", &[D::of("3.5")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_GLIMMER_CAPE: ItemData = ItemData {
+    id: ItemId(305),
+    key: "item_glimmer_cape",
+    cost: 2150,
+    behavior: B::IMMEDIATE
+        .and(B::UNIT_TARGET)
+        .and(B::IGNORE_CHANNEL)
+        .and(B::DONT_RESUME_MOVEMENT),
+    cast_range: 600,
+    cooldown: Ms::secs("15"),
+    mana: 125,
+    dispel: Dispel::Basic,
+    builds: &[&[ItemId(304), ItemId(80), ItemId(320)]],
+    values: &[
+        ("initial_fade_delay", &[D::of("0.5")]),
+        ("secondary_fade_delay", &[D::of("0.5")]),
+        ("active_movement_speed", &[D::of("20")]),
+        ("duration", &[D::of("5")]),
+        ("bonus_magical_armor", &[D::of("20")]),
+        ("barrier_block", &[D::of("375")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_INVIS_SWORD: ItemData = ItemData {
+    id: ItemId(306),
+    key: "item_invis_sword",
+    cost: 3250,
+    behavior: B::IMMEDIATE.and(B::NO_TARGET).and(B::IGNORE_CHANNEL),
+    cooldown: Ms::secs("25"),
+    mana: 75,
+    builds: &[&[ItemId(44), ItemId(49), ItemId(304)]],
+    shared_cooldown: Some("shadow_blade"),
+    values: &[
+        ("bonus_damage", &[D::of("25")]),
+        ("bonus_attack_speed", &[D::of("35")]),
+        ("windwalk_duration", &[D::of("17")]),
+        ("windwalk_movement_speed", &[D::of("16")]),
+        ("windwalk_fade_time", &[D::of("0.3")]),
+        ("windwalk_bonus_damage", &[D::of("175")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_SILVER_EDGE: ItemData = ItemData {
+    id: ItemId(307),
+    key: "item_silver_edge",
+    cost: 5700,
+    behavior: B::IMMEDIATE.and(B::NO_TARGET).and(B::IGNORE_CHANNEL),
+    cooldown: Ms::secs("23"),
+    mana: 75,
+    builds: &[&[ItemId(306), ItemId(48), ItemId(321)]],
+    potency: &["backstab_duration"],
+    shared_cooldown: Some("shadow_blade"),
+    values: &[
+        ("bonus_damage", &[D::of("70")]),
+        ("bonus_attack_speed", &[D::of("35")]),
+        ("bonus_strength", &[D::of("0")]),
+        ("bonus_intellect", &[D::of("0")]),
+        ("bonus_mana_regen", &[D::of("0")]),
+        ("windwalk_duration", &[D::of("17")]),
+        ("windwalk_movement_speed", &[D::of("18")]),
+        ("windwalk_fade_time", &[D::of("0.3")]),
+        ("windwalk_bonus_damage", &[D::of("300")]),
+        ("backstab_duration", &[D::of("5")]),
+        ("max_movement_speed", &[D::of("200")]),
+        ("visibility_radius", &[D::of("1025")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_DUST: ItemData = ItemData {
+    id: ItemId(308),
+    key: "item_dust",
+    cost: 80,
+    behavior: B::IMMEDIATE.and(B::NO_TARGET),
+    cast_range: 1050,
+    cooldown: Ms::secs("30"),
+    charges: 1,
+    stack: u8::MAX,
+    dispel: Dispel::Basic,
+    aoe: &["radius"],
+    values: &[
+        ("duration", &[D::of("12")]),
+        ("radius", &[D::of("1050")]),
+        ("movespeed", &[D::of("-20")]),
+        ("damage", &[D::of("25")]),
+        ("linger_duration", &[D::of("8")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_GEM: ItemData = ItemData {
+    id: ItemId(309),
+    key: "item_gem",
+    cost: 900,
+    behavior: B::POINT.and(B::AOE),
+    cast_range: 300,
+    cooldown: Ms::secs("12"),
+    stock: Some(StockData {
+        initial: 0,
+        max: 1,
+        every: Ms::secs("600"),
+        opens: Ms::secs("0"),
+    }),
+    limits: ItemLimits {
+        sellable: false,
+        killable: false,
+        backpack: false,
+        ..ItemLimits::UNRESTRICTED
+    },
+    aoe: &["radius", "active_radius"],
+    values: &[
+        ("radius", &[D::of("900")]),
+        ("active_radius", &[D::of("300")]),
+        ("duration", &[D::of("4")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_SMOKE_OF_DECEIT: ItemData = ItemData {
+    id: ItemId(310),
+    key: "item_smoke_of_deceit",
+    cost: 50,
+    behavior: B::NO_TARGET.and(B::DONT_RESUME_ATTACK),
+    cast_range: 1200,
+    cooldown: Ms::secs("1"),
+    charges: 1,
+    stack: u8::MAX,
+    stock: Some(StockData {
+        initial: 2,
+        max: 4,
+        every: Ms::secs("330"),
+        opens: Ms::secs("0"),
+    }),
+    limits: ItemLimits {
+        used_from_backpack: true,
+        ..ItemLimits::UNRESTRICTED
+    },
+    aoe: &["application_radius"],
+    values: &[
+        ("application_radius", &[D::of("1200")]),
+        ("visibility_radius", &[D::of("1025")]),
+        ("bonus_movement_speed", &[D::of("25")]),
+        ("duration", &[D::of("50")]),
+        ("second_cast_cooldown", &[D::of("2")]),
+        ("secondary_application_radius", &[D::of("300")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_ARCANE_BLINK: ItemData = ItemData {
+    id: ItemId(311),
+    key: "item_recipe_arcane_blink",
+    cost: 1750,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_SWIFT_BLINK: ItemData = ItemData {
+    id: ItemId(312),
+    key: "item_recipe_swift_blink",
+    cost: 1750,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_OVERWHELMING_BLINK: ItemData = ItemData {
+    id: ItemId(313),
+    key: "item_recipe_overwhelming_blink",
+    cost: 1750,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_FORCE_STAFF: ItemData = ItemData {
+    id: ItemId(314),
+    key: "item_recipe_force_staff",
+    cost: 950,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_HURRICANE_PIKE: ItemData = ItemData {
+    id: ItemId(315),
+    key: "item_recipe_hurricane_pike",
+    cost: 350,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_CADUCEUS: ItemData = ItemData {
+    id: ItemId(316),
+    key: "item_recipe_caduceus",
+    cost: 600,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_CYCLONE: ItemData = ItemData {
+    id: ItemId(317),
+    key: "item_recipe_cyclone",
+    cost: 675,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_WIND_WAKER: ItemData = ItemData {
+    id: ItemId(318),
+    key: "item_recipe_wind_waker",
+    cost: 1400,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_SPHERE: ItemData = ItemData {
+    id: ItemId(319),
+    key: "item_recipe_sphere",
+    cost: 600,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_GLIMMER_CAPE: ItemData = ItemData {
+    id: ItemId(320),
+    key: "item_recipe_glimmer_cape",
+    cost: 800,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_SILVER_EDGE: ItemData = ItemData {
+    id: ItemId(321),
+    key: "item_recipe_silver_edge",
+    cost: 250,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_PHYLACTERY: ItemData = ItemData {
+    id: ItemId(322),
+    key: "item_phylactery",
+    cost: 2600,
+    cooldown: Ms::secs("8"),
+    builds: &[&[ItemId(95), ItemId(63), ItemId(323)]],
+    shared_cooldown: Some("phylactery"),
+    values: &[
+        ("bonus_all_stats", &[D::of("6")]),
+        ("bonus_health_regen", &[D::of("5.5")]),
+        ("bonus_mana_regen", &[D::of("2.25")]),
+        ("slow", &[D::of("40")]),
+        ("bonus_spell_damage", &[D::of("130")]),
+        ("slow_duration", &[D::of("2")]),
+        ("kill_bonus_window", &[D::of("0")]),
+        ("bonus_per_kill", &[D::of("0")]),
+        ("max_kill_bonus", &[D::of("0")]),
+        ("haste", &[D::of("0")]),
+        ("haste_duration", &[D::of("0")]),
+        ("bonus_heal", &[D::of("0")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_PHYLACTERY: ItemData = ItemData {
+    id: ItemId(323),
+    key: "item_recipe_phylactery",
+    cost: 200,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_LOTUS_ORB: ItemData = ItemData {
+    id: ItemId(324),
+    key: "item_recipe_lotus_orb",
+    cost: 250,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_URN_OF_SHADOWS: ItemData = ItemData {
+    id: ItemId(325),
+    key: "item_urn_of_shadows",
+    cost: 875,
+    behavior: B::UNIT_TARGET.and(B::DONT_PROC_OTHER_ABILITIES),
+    cast_range: 750,
+    cooldown: Ms::secs("10"),
+    dispel: Dispel::Basic,
+    builds: &[&[ItemId(26), ItemId(23), ItemId(9), ItemId(326)]],
+    aoe: &["soul_radius"],
+    shared_cooldown: Some("urn"),
+    values: &[
+        ("mana_regen", &[D::of("1")]),
+        ("bonus_all_stats", &[D::of("2")]),
+        ("bonus_armor", &[D::of("2")]),
+        ("soul_radius", &[D::of("1500")]),
+        ("soul_initial_charge", &[D::of("2")]),
+        ("soul_additional_charges", &[D::of("1")]),
+        ("soul_heal_amount", &[D::of("30")]),
+        ("soul_damage_amount", &[D::of("25")]),
+        ("duration", &[D::of("8")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_URN_OF_SHADOWS: ItemData = ItemData {
+    id: ItemId(326),
+    key: "item_recipe_urn_of_shadows",
+    cost: 370,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_SPIRIT_VESSEL: ItemData = ItemData {
+    id: ItemId(327),
+    key: "item_spirit_vessel",
+    cost: 2725,
+    behavior: B::UNIT_TARGET.and(B::DONT_PROC_OTHER_ABILITIES),
+    cast_range: 750,
+    cooldown: Ms::secs("10"),
+    builds: &[&[ItemId(325), ItemId(63), ItemId(328)]],
+    aoe: &["soul_radius"],
+    shared_cooldown: Some("urn"),
+    values: &[
+        ("bonus_mana_regen", &[D::of("1.75")]),
+        ("bonus_all_stats", &[D::of("10")]),
+        ("bonus_armor", &[D::of("2")]),
+        ("bonus_health", &[D::of("0")]),
+        ("soul_radius", &[D::of("1500")]),
+        ("soul_initial_charge", &[D::of("2")]),
+        ("soul_additional_charges", &[D::of("1")]),
+        ("soul_heal_amount", &[D::of("40")]),
+        ("soul_damage_amount", &[D::of("25")]),
+        ("duration", &[D::of("8")]),
+        ("restoration_reduction_enemy", &[D::of("70")]),
+        ("enemy_hp_drain", &[D::of("4")]),
+        ("enemy_slow_pct", &[D::of("0")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_SPIRIT_VESSEL: ItemData = ItemData {
+    id: ItemId(328),
+    key: "item_recipe_spirit_vessel",
+    cost: 850,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_HOLY_LOCKET: ItemData = ItemData {
+    id: ItemId(329),
+    key: "item_holy_locket",
+    cost: 2250,
+    behavior: B::UNIT_TARGET.and(B::IMMEDIATE).and(B::DONT_RESUME_ATTACK),
+    cast_range: 600,
+    charges: 1,
+    max_charges: 25,
+    charge_restore_time: Ms::secs("10"),
+    builds: &[&[ItemId(36), ItemId(62), ItemId(330)]],
+    aoe: &["charge_radius"],
+    shared_cooldown: Some("magicwand"),
+    values: &[
+        ("bonus_health", &[D::of("0")]),
+        ("bonus_mana", &[D::of("0")]),
+        ("heal_increase_passive", &[D::of("10")]),
+        ("max_charges", &[D::of("25")]),
+        ("charge_radius", &[D::of("1200")]),
+        ("bonus_all_stats", &[D::of("7")]),
+        ("health_restore_per_charge", &[D::of("17")]),
+        ("mana_restore_per_charge", &[D::of("15")]),
+        ("incoming_heal_increase_active", &[D::of("15")]),
+        ("active_buff_duration", &[D::of("4")]),
+        ("charge_gain_timer", &[D::of("10")]),
+        ("use_cooldown", &[D::of("13")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_HOLY_LOCKET: ItemData = ItemData {
+    id: ItemId(330),
+    key: "item_recipe_holy_locket",
+    cost: 1340,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_BLOODSLINGER: ItemData = ItemData {
+    id: ItemId(331),
+    key: "item_bloodslinger",
+    cost: 925,
+    behavior: B::POINT
+        .and(B::AOE)
+        .and(B::IGNORE_BACKSWING)
+        .and(B::DONT_PROC_OTHER_ABILITIES),
+    cast_range: 1200,
+    cast_point: Ms::secs("0.2"),
+    cooldown: Ms::secs("30"),
+    health: 75,
+    builds: &[&[ItemId(26), ItemId(12), ItemId(12), ItemId(53), ItemId(332)]],
+    aoe: &["radius"],
+    shared_cooldown: Some("blood_grenade"),
+    values: &[
+        ("speed", &[D::of("1400")]),
+        ("radius", &[D::of("300")]),
+        ("movespeed_slow_min", &[D::of("-15")]),
+        ("movespeed_slow_max", &[D::of("-30")]),
+        ("bonus_health", &[D::of("100")]),
+        ("bonus_mana_regen", &[D::of("1.25")]),
+        ("bonus_intellect", &[D::of("8")]),
+        ("damage_over_time", &[D::of("15")]),
+        ("impact_damage", &[D::of("50")]),
+        ("tick_rate", &[D::of("1")]),
+        ("debuff_duration", &[D::of("5")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_BLOODSLINGER: ItemData = ItemData {
+    id: ItemId(332),
+    key: "item_recipe_bloodslinger",
+    cost: 420,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_ESSENCE_DISTILLER: ItemData = ItemData {
+    id: ItemId(333),
+    key: "item_essence_distiller",
+    cost: 1775,
+    behavior: B::POINT
+        .and(B::UNIT_TARGET)
+        .and(B::AOE)
+        .and(B::DONT_PROC_OTHER_ABILITIES),
+    cast_range: 850,
+    cooldown: Ms::secs("10"),
+    builds: &[&[ItemId(325), ItemId(24), ItemId(68), ItemId(334)]],
+    aoe: &["soul_radius"],
+    shared_cooldown: Some("urn"),
+    values: &[
+        ("mana_regen", &[D::of("1.5")]),
+        ("bonus_all_stats", &[D::of("3")]),
+        ("bonus_armor", &[D::of("6")]),
+        ("bonus_mana", &[D::of("150")]),
+        ("soul_radius", &[D::of("1500")]),
+        ("soul_initial_charge", &[D::of("2")]),
+        ("soul_additional_charges", &[D::of("1")]),
+        ("soul_heal_amount", &[D::of("40")]),
+        ("soul_damage_amount", &[D::of("25")]),
+        ("duration", &[D::of("8")]),
+        ("ground_duration", &[D::of("15")]),
+        ("latch_range", &[D::of("450")]),
+        ("latch_vision", &[D::of("450")]),
+        ("linger_after_latch_duration", &[D::of("0.5")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_ESSENCE_DISTILLER: ItemData = ItemData {
+    id: ItemId(334),
+    key: "item_recipe_essence_distiller",
+    cost: 150,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_CONSECRATED_WRAPS: ItemData = ItemData {
+    id: ItemId(335),
+    key: "item_consecrated_wraps",
+    cost: 2600,
+    charges: 3,
+    max_charges: 3,
+    charge_restore_time: Ms::secs("4"),
+    dispel: Dispel::Basic,
+    builds: &[&[ItemId(27), ItemId(80), ItemId(62), ItemId(336)]],
+    values: &[
+        ("bonus_spell_resist", &[D::of("12")]),
+        ("bonus_all_stats", &[D::of("5")]),
+        ("bonus_health", &[D::of("250")]),
+        ("movement_speed_pct_on_stack_gain", &[D::of("15")]),
+        ("stack_threshold_damage", &[D::of("0")]),
+        ("duration", &[D::of("5")]),
+        ("barrier_per_stack", &[D::of("120")]),
+        ("max_barrier_tooltip", &[D::of("360")]),
+        ("damage_must_be_player_owned_or_roshan", &[D::of("1")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_CONSECRATED_WRAPS: ItemData = ItemData {
+    id: ItemId(336),
+    key: "item_recipe_consecrated_wraps",
+    cost: 700,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_MANTA: ItemData = ItemData {
+    id: ItemId(337),
+    key: "item_manta",
+    cost: 4550,
+    behavior: B::NO_TARGET.and(B::DONT_RESUME_ATTACK),
+    cooldown: Ms::secs("34"),
+    mana: 125,
+    builds: &[&[ItemId(99), ItemId(63), ItemId(350)]],
+    values: &[
+        ("bonus_strength", &[D::of("10")]),
+        ("bonus_agility", &[D::of("26")]),
+        ("bonus_intellect", &[D::of("10")]),
+        ("bonus_attack_speed", &[D::of("15")]),
+        ("bonus_movement_speed", &[D::of("6")]),
+        ("images_count", &[D::of("2")]),
+        ("illusion_effectiveness", &[D::of("35")]),
+        ("illusion_duration", &[D::of("18")]),
+        ("images_do_damage_percent_melee", &[D::of("-67")]),
+        ("tooltip_damage_outgoing_melee", &[D::of("33")]),
+        ("images_take_damage_percent", &[D::of("200")]),
+        ("tooltip_damage_incoming_total_pct", &[D::of("300")]),
+        ("images_do_damage_percent_ranged", &[D::of("-75")]),
+        ("tooltip_damage_outgoing_ranged", &[D::of("25")]),
+        ("invuln_duration", &[D::of("0.1")]),
+        ("vision_radius", &[D::of("1000")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_ARMLET: ItemData = ItemData {
+    id: ItemId(338),
+    key: "item_armlet",
+    cost: 2500,
+    behavior: B::NO_TARGET
+        .and(B::TOGGLE)
+        .and(B::IGNORE_CHANNEL)
+        .and(B::IGNORE_INVISIBLE),
+    builds: &[&[ItemId(65), ItemId(19), ItemId(20), ItemId(351)]],
+    values: &[
+        ("bonus_damage", &[D::of("15")]),
+        ("bonus_attack_speed", &[D::of("25")]),
+        ("bonus_armor", &[D::of("6")]),
+        ("bonus_health_regen", &[D::of("5")]),
+        ("unholy_bonus_damage", &[D::of("35")]),
+        ("unholy_bonus_strength", &[D::of("25")]),
+        ("unholy_bonus_armor", &[D::of("4")]),
+        ("unholy_bonus_slow_resistance", &[D::of("0")]),
+        ("unholy_health_drain_per_second", &[D::of("45")]),
+        ("toggle_cooldown", &[D::of("0.036")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_BERSERKERS_SABATONS: ItemData = ItemData {
+    id: ItemId(339),
+    key: "item_berserkers_sabatons",
+    cost: 5950,
+    behavior: B::NO_TARGET
+        .and(B::TOGGLE)
+        .and(B::IGNORE_CHANNEL)
+        .and(B::IGNORE_INVISIBLE),
+    dispel: Dispel::No,
+    builds: &[&[ItemId(30), ItemId(338), ItemId(352)]],
+    values: &[
+        ("bonus_movement_speed_ranged", &[D::of("45")]),
+        ("bonus_movement_speed_melee", &[D::of("55")]),
+        ("bonus_damage", &[D::of("40")]),
+        ("bonus_attack_speed", &[D::of("30")]),
+        ("bonus_armor", &[D::of("10")]),
+        ("bonus_health_regen", &[D::of("5")]),
+        ("phase_movement_speed", &[D::of("20")]),
+        ("phase_movement_speed_range", &[D::of("10")]),
+        ("unholy_bonus_damage", &[D::of("40")]),
+        ("unholy_bonus_strength", &[D::of("30")]),
+        ("unholy_bonus_armor", &[D::of("5")]),
+        ("unholy_bonus_slow_resistance", &[D::of("40")]),
+        ("unholy_health_drain_per_second", &[D::of("45")]),
+        ("unholy_health_drain_pct_per_second", &[D::of("0")]),
+        ("toggle_cooldown", &[D::of("0.036")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_AEON_DISK: ItemData = ItemData {
+    id: ItemId(340),
+    key: "item_aeon_disk",
+    cost: 3000,
+    cooldown: Ms::secs("105"),
+    cooldown_levels: &[
+        Ms::secs("105"),
+        Ms::secs("125"),
+        Ms::secs("145"),
+        Ms::secs("165"),
+    ],
+    builds: &[&[ItemId(27), ItemId(28), ItemId(353)]],
+    values: &[
+        ("bonus_health", &[D::of("250")]),
+        ("bonus_mana", &[D::of("300")]),
+        ("health_threshold_pct", &[D::of("70")]),
+        ("status_resistance", &[D::of("75")]),
+        ("buff_duration", &[D::of("2.5")]),
+        ("max_level", &[D::of("4")]),
+        (
+            "cooldown_duration",
+            &[D::of("105"), D::of("125"), D::of("145"), D::of("165")],
+        ),
+        ("initial_cooldown", &[D::of("6")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_HAND_OF_MIDAS: ItemData = ItemData {
+    id: ItemId(341),
+    key: "item_hand_of_midas",
+    cost: 2200,
+    behavior: B::UNIT_TARGET.and(B::DONT_RESUME_ATTACK),
+    cast_range: 600,
+    charges: 1,
+    max_charges: 2,
+    charge_restore_time: Ms::secs("90"),
+    builds: &[&[ItemId(19), ItemId(354)]],
+    values: &[
+        ("bonus_attack_speed", &[D::of("40")]),
+        ("bonus_gold", &[D::of("160")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_HELM_OF_THE_DOMINATOR: ItemData = ItemData {
+    id: ItemId(342),
+    key: "item_helm_of_the_dominator",
+    cost: 2550,
+    behavior: B::UNIT_TARGET.and(B::DONT_RESUME_ATTACK),
+    cast_range: 700,
+    cooldown: Ms::secs("45"),
+    mana: 50,
+    builds: &[&[ItemId(65), ItemId(62), ItemId(355)]],
+    values: &[
+        ("bonus_stats", &[D::of("6")]),
+        ("bonus_armor", &[D::of("6")]),
+        ("bonus_regen", &[D::of("6")]),
+        ("health_min", &[D::of("1000")]),
+        ("speed_base", &[D::of("370")]),
+        ("bounty_gold", &[D::of("100")]),
+        ("creep_bonus_damage", &[D::of("25")]),
+        ("creep_bonus_hp_regen", &[D::of("12")]),
+        ("creep_bonus_mp_regen", &[D::of("4")]),
+        ("creep_bonus_armor", &[D::of("4")]),
+        ("model_scale", &[D::of("0")]),
+        ("count_limit", &[D::of("1")]),
+        ("creep_ability_level_increase", &[D::of("0")]),
+        ("creep_damage_taken_cooldown", &[D::of("3")]),
+        ("bounty_pct", &[D::of("50")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_HELM_OF_THE_OVERLORD: ItemData = ItemData {
+    id: ItemId(343),
+    key: "item_helm_of_the_overlord",
+    cost: 5650,
+    behavior: B::UNIT_TARGET.and(B::DONT_RESUME_ATTACK),
+    cast_range: 700,
+    cooldown: Ms::secs("40"),
+    mana: 50,
+    purchasable: false,
+    values: &[
+        ("bonus_stats", &[D::of("21")]),
+        ("bonus_armor", &[D::of("7")]),
+        ("bonus_regen", &[D::of("7")]),
+        ("health_min", &[D::of("1900")]),
+        ("speed_base", &[D::of("380")]),
+        ("bounty_gold", &[D::of("250")]),
+        ("creep_bonus_damage", &[D::of("70")]),
+        ("creep_bonus_hp_regen", &[D::of("12")]),
+        ("creep_bonus_mp_regen", &[D::of("4")]),
+        ("creep_bonus_armor", &[D::of("7")]),
+        ("model_scale", &[D::of("20")]),
+        ("count_limit", &[D::of("1")]),
+        ("creep_ability_level_increase", &[D::of("1")]),
+        ("is_overlord", &[D::of("1")]),
+        ("creep_damage_taken_cooldown", &[D::of("3")]),
+        ("bounty_pct", &[D::of("100")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_TRAVEL_BOOTS: ItemData = ItemData {
+    id: ItemId(344),
+    key: "item_travel_boots",
+    cost: 2500,
+    builds: &[&[ItemId(0), ItemId(357)]],
+    values: &[
+        ("bonus_movement_speed", &[D::of("90")]),
+        ("maximum_distance", &[D::of("800")]),
+        ("vision_radius", &[D::of("200")]),
+        ("tp_cooldown", &[D::of("40")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_TRAVEL_BOOTS_2: ItemData = ItemData {
+    id: ItemId(345),
+    key: "item_travel_boots_2",
+    cost: 4500,
+    builds: &[&[ItemId(344), ItemId(357)]],
+    values: &[
+        ("bonus_movement_speed", &[D::of("110")]),
+        ("maximum_distance", &[D::of("800")]),
+        ("vision_radius", &[D::of("200")]),
+        ("tp_cooldown", &[D::of("40")]),
+        ("tp_channel_time", &[D::of("2")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_METEOR_HAMMER: ItemData = ItemData {
+    id: ItemId(346),
+    key: "item_meteor_hammer",
+    cost: 2750,
+    behavior: B::POINT.and(B::AOE).and(B::CHANNELLED),
+    cast_range: 600,
+    channel: Ms::secs("2"),
+    cooldown: Ms::secs("24"),
+    mana: 75,
+    immunity: Immunity::Blocks,
+    builds: &[&[ItemId(103), ItemId(62), ItemId(358)]],
+    aoe: &["impact_radius"],
+    shared_cooldown: Some("meteor"),
+    values: &[
+        ("bonus_strength", &[D::of("6")]),
+        ("bonus_agility", &[D::of("6")]),
+        ("bonus_intellect", &[D::of("22")]),
+        ("spell_amp", &[D::of("6")]),
+        ("mana_regen_multiplier", &[D::of("20")]),
+        ("burn_dps_units", &[D::of("60")]),
+        ("burn_slow", &[D::of("15")]),
+        ("burn_duration", &[D::of("6")]),
+        ("stun_duration", &[D::of("0.75")]),
+        ("burn_interval", &[D::of("1")]),
+        ("land_time", &[D::of("0.5")]),
+        ("impact_radius", &[D::of("400")]),
+        ("max_duration", &[D::of("2")]),
+        ("building_damage_pct", &[D::of("75")]),
+        ("impact_damage_units", &[D::of("150")]),
+        ("enemy_particles_visible", &[D::of("0")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_STARFORGE: ItemData = ItemData {
+    id: ItemId(347),
+    key: "item_starforge",
+    cost: 6000,
+    behavior: B::POINT.and(B::AOE).and(B::CHANNELLED),
+    cast_range: 600,
+    channel: Ms::secs("2"),
+    cooldown: Ms::secs("24"),
+    mana: 175,
+    immunity: Immunity::Blocks,
+    builds: &[&[ItemId(346), ItemId(79), ItemId(359)]],
+    aoe: &["impact_radius"],
+    shared_cooldown: Some("meteor"),
+    values: &[
+        ("bonus_strength", &[D::of("24")]),
+        ("bonus_agility", &[D::of("24")]),
+        ("bonus_intellect", &[D::of("40")]),
+        ("spell_amp", &[D::of("6")]),
+        ("mana_regen_multiplier", &[D::of("20")]),
+        ("burn_dps_units", &[D::of("60")]),
+        ("burn_slow", &[D::of("15")]),
+        ("burn_duration", &[D::of("6")]),
+        ("stun_duration", &[D::of("0.75")]),
+        ("burn_interval", &[D::of("1")]),
+        ("land_time", &[D::of("0.5")]),
+        ("impact_radius", &[D::of("400")]),
+        ("max_duration", &[D::of("2")]),
+        ("impact_damage_units", &[D::of("150")]),
+        ("impact_damage_units_pct_health", &[D::of("15")]),
+        ("building_damage_pct", &[D::of("75")]),
+        ("enemy_particles_visible", &[D::of("0")]),
+        ("passive_debuff_duration", &[D::of("3")]),
+        ("slow_pct", &[D::of("15")]),
+        ("burn_per_second", &[D::of("60")]),
+        ("passive_burn_interval", &[D::of("1")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_MJOLLNIR: ItemData = ItemData {
+    id: ItemId(348),
+    key: "item_mjollnir",
+    cost: 5500,
+    behavior: B::UNIT_TARGET,
+    cast_range: 800,
+    cooldown: Ms::secs("35"),
+    mana: 50,
+    dispel: Dispel::Basic,
+    builds: &[&[ItemId(126), ItemId(74), ItemId(360)]],
+    potency: &["chain_chance"],
+    values: &[
+        ("bonus_damage", &[D::of("25")]),
+        ("bonus_attack_speed", &[D::of("90")]),
+        ("static_duration", &[D::of("12")]),
+        ("static_chance", &[D::of("20")]),
+        ("static_strikes", &[D::of("4")]),
+        ("static_damage", &[D::of("225")]),
+        ("static_primary_radius", &[D::of("600")]),
+        ("static_seconary_radius", &[D::of("900")]),
+        ("static_radius", &[D::of("900")]),
+        ("static_cooldown", &[D::of("1")]),
+        ("chain_chance", &[D::of("25")]),
+        ("chain_damage", &[D::of("180")]),
+        ("chain_strikes", &[D::of("12")]),
+        ("chain_radius", &[D::of("650")]),
+        ("chain_delay", &[D::of("0.25")]),
+        ("chain_cooldown", &[D::of("0.2")]),
+        ("max_charges", &[D::of("0")]),
+        ("illusion_multiplier_pct", &[D::of("100")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RAPIER: ItemData = ItemData {
+    id: ItemId(349),
+    key: "item_rapier",
+    cost: 5600,
+    behavior: B::TOGGLE,
+    cooldown: Ms::secs("6"),
+    limits: ItemLimits {
+        sellable: false,
+        killable: false,
+        backpack: false,
+        ..ItemLimits::UNRESTRICTED
+    },
+    builds: &[&[ItemId(76), ItemId(48)]],
+    values: &[
+        ("bonus_spell_amp", &[D::of("25")]),
+        ("bonus_damage", &[D::of("250")]),
+        ("bonus_damage_base", &[D::of("100")]),
+    ],
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_MANTA: ItemData = ItemData {
+    id: ItemId(350),
+    key: "item_recipe_manta",
+    cost: 1550,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_ARMLET: ItemData = ItemData {
+    id: ItemId(351),
+    key: "item_recipe_armlet",
+    cost: 625,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_BERSERKERS_SABATONS: ItemData = ItemData {
+    id: ItemId(352),
+    key: "item_recipe_berserkers_sabatons",
+    cost: 2000,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_AEON_DISK: ItemData = ItemData {
+    id: ItemId(353),
+    key: "item_recipe_aeon_disk",
+    cost: 1200,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_HAND_OF_MIDAS: ItemData = ItemData {
+    id: ItemId(354),
+    key: "item_recipe_hand_of_midas",
+    cost: 1750,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_HELM_OF_THE_DOMINATOR: ItemData = ItemData {
+    id: ItemId(355),
+    key: "item_recipe_helm_of_the_dominator",
+    cost: 1125,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_HELM_OF_THE_OVERLORD: ItemData = ItemData {
+    id: ItemId(356),
+    key: "item_recipe_helm_of_the_overlord",
+    cost: 300,
+    behavior: B::NONE,
+    purchasable: false,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_TRAVEL_BOOTS: ItemData = ItemData {
+    id: ItemId(357),
+    key: "item_recipe_travel_boots",
+    cost: 2000,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_METEOR_HAMMER: ItemData = ItemData {
+    id: ItemId(358),
+    key: "item_recipe_meteor_hammer",
+    cost: 300,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_STARFORGE: ItemData = ItemData {
+    id: ItemId(359),
+    key: "item_recipe_starforge",
+    cost: 450,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};
+
+pub(crate) const ITEM_RECIPE_MJOLLNIR: ItemData = ItemData {
+    id: ItemId(360),
+    key: "item_recipe_mjollnir",
+    cost: 550,
+    behavior: B::NONE,
+    ..ItemData::DEFAULT
+};

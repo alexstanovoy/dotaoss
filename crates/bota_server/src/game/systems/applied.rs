@@ -132,7 +132,13 @@ impl World {
 
     /// Ticks one use of an item puts on the clock, after its cooldown rate.
     pub fn item_cooldown(&self, entity: Entity, id: ItemId) -> u32 {
-        self.cooldown_after_rate(entity, item_def(id).map_or(0, |def| def.cooldown))
+        let base = if id == ItemId::TOWN_PORTAL_SCROLL {
+            self.travel_boots_tp_cooldown(entity)
+                .unwrap_or_else(|| item_def(id).map_or(0, |def| def.cooldown))
+        } else {
+            item_def(id).map_or(0, |def| def.cooldown)
+        };
+        self.cooldown_after_rate(entity, base)
     }
 
     /// A base mana cost after the entity's mana cost rate.

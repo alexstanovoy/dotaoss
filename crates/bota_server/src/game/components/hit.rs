@@ -118,6 +118,8 @@ impl Hit {
 pub struct Laid {
     items: [Option<ItemId>; rules::INVENTORY_SLOTS],
     pub potency: ItemPotency,
+    /// Separate non-cooldown-gated magic resistance reduction item laid on this attack (Parasma).
+    pub mr_item: Option<ItemId>,
 }
 
 impl Laid {
@@ -128,6 +130,7 @@ impl Laid {
         Self {
             items: [None; rules::INVENTORY_SLOTS],
             potency,
+            mr_item: None,
         }
     }
 
@@ -162,6 +165,10 @@ impl StateHash for Laid {
         if self.items[0].is_some() && self.potency != ItemPotency::FULL {
             u16::MAX.state_hash(fnv);
             self.potency.state_hash(fnv);
+        }
+        if let Some(mr) = self.mr_item {
+            (u16::MAX - 1).state_hash(fnv);
+            mr.0.state_hash(fnv);
         }
     }
 }

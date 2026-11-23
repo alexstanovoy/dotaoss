@@ -275,6 +275,182 @@ fn every_modifier() -> Vec<ModifierKind> {
         },
         ModifierKind::VoodooSwitcheroo,
         ModifierKind::GrisGrisCounter { gold: 5, since: 1 },
+        ModifierKind::DesolatorSouls { damage: 10 },
+        ModifierKind::LaidMagicResist {
+            item: bota_proto::ItemId::DEVASTATOR,
+            potency: bota_core::ItemPotency::FULL,
+        },
+        ModifierKind::PurgeSlow { rate: 5 },
+        ModifierKind::SuppressBuff {
+            speed_pct: 100,
+            rate: 5,
+        },
+        ModifierKind::SwiftBlink {
+            move_pct: 40,
+            bonus_agi: 35,
+        },
+        ModifierKind::OverwhelmingBlink {
+            move_slow: 50,
+            attack_slow: 50,
+            total_dot: 100,
+            ticks_total: 180,
+            ticks_done: 0,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::HurricanePikeRange {
+            target: bota_proto::EntityId {
+                idx: 0,
+                generation: 1,
+            },
+            attacks_left: 4,
+            bonus_as: 100,
+        },
+        ModifierKind::Cyclone {
+            effect: EffectId::CYCLONE,
+            drop_damage: 50,
+            movable_speed: 0,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::Cyclone {
+            effect: EffectId::WIND_WAKER,
+            drop_damage: 50,
+            movable_speed: 360,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::SpellBlock,
+        ModifierKind::EchoShell,
+        ModifierKind::ItemInvis {
+            effect: EffectId::SHADOW_AMULET_FADE,
+            fade_left: 0,
+            move_pct: 0,
+            backstab_damage: 0,
+            break_ticks: 0,
+            magic_barrier_left: 0,
+            phased: false,
+        },
+        ModifierKind::ItemInvis {
+            effect: EffectId::GLIMMER_CAPE_FADE,
+            fade_left: 0,
+            move_pct: 0,
+            backstab_damage: 0,
+            break_ticks: 0,
+            magic_barrier_left: 300,
+            phased: false,
+        },
+        ModifierKind::ItemInvis {
+            effect: EffectId::SHADOW_BLADE_INVIS,
+            fade_left: 0,
+            move_pct: 20,
+            backstab_damage: 175,
+            break_ticks: 0,
+            magic_barrier_left: 0,
+            phased: true,
+        },
+        ModifierKind::ItemInvis {
+            effect: EffectId::SILVER_EDGE_INVIS,
+            fade_left: 0,
+            move_pct: 25,
+            backstab_damage: 250,
+            break_ticks: 120,
+            magic_barrier_left: 0,
+            phased: true,
+        },
+        ModifierKind::DustRevealed { slow_pct: 20 },
+        ModifierKind::SmokeOfDeceit {
+            move_pct: 15,
+            break_radius: 1025,
+        },
+        ModifierKind::CaduceusSlow {
+            effect: EffectId::CADUCEUS_SLOW,
+            slow_pct: 40,
+        },
+        ModifierKind::CaduceusSlow {
+            effect: EffectId::PHYLACTERY_SLOW,
+            slow_pct: 40,
+        },
+        ModifierKind::CaduceusHaste { move_pct: 25 },
+        ModifierKind::EchoSabreSlow {
+            slow_pct: 100,
+            attack_slow: 100,
+        },
+        ModifierKind::SoulHeal {
+            effect: EffectId::URN_HEAL,
+            heal_per_second: 30,
+        },
+        ModifierKind::SoulHeal {
+            effect: EffectId::SPIRIT_VESSEL_HEAL,
+            heal_per_second: 40,
+        },
+        ModifierKind::SoulHeal {
+            effect: EffectId::ESSENCE_DISTILLER_HEAL,
+            heal_per_second: 30,
+        },
+        ModifierKind::SoulDamage {
+            effect: EffectId::URN_DAMAGE,
+            dps: 25,
+            current_hp_pct: 0,
+            restoration_cut_pct: 0,
+            true_sight_and_vision: false,
+            since: 1,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::SoulDamage {
+            effect: EffectId::SPIRIT_VESSEL_DAMAGE,
+            dps: 35,
+            current_hp_pct: 4,
+            restoration_cut_pct: 45,
+            true_sight_and_vision: false,
+            since: 1,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::SoulDamage {
+            effect: EffectId::ESSENCE_DISTILLER_DAMAGE,
+            dps: 25,
+            current_hp_pct: 0,
+            restoration_cut_pct: 0,
+            true_sight_and_vision: true,
+            since: 1,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::HealAmpBuff {
+            effect: EffectId::HOLY_LOCKET_BUFF,
+            amp_pct: 15,
+        },
+        ModifierKind::BloodslingerDebuff {
+            slow_min_pct: 15,
+            slow_max_pct: 30,
+            total_ticks: 150,
+            dps: 15,
+            since: 1,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::ConsecratedBarrier {
+            left: 120,
+            stacks: 1,
+        },
+        ModifierKind::ConsecratedSpeed { move_pct: 15 },
+        ModifierKind::MantaPhase,
+        ModifierKind::UnholyStrength {
+            item: bota_proto::ItemId::ARMLET,
+            ramp_ticks: 0,
+            since: 1,
+        },
+        ModifierKind::ComboBreaker,
+        ModifierKind::Dominated { overlord: false },
+        ModifierKind::MeteorBurn {
+            dps: 60,
+            slow_pct: 20,
+            building_pct: 25,
+            since: 1,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::StarforgeFrostfireBurn {
+            dps: 60,
+            slow_pct: 15,
+            since: 1,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::StaticCharge { next_proc_tick: 0 },
     ];
     // What every item that lays something lays.
     every.extend(
@@ -385,7 +561,36 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::VoodooRestorationHeal { .. }
             | ModifierKind::Maledict { .. }
             | ModifierKind::VoodooSwitcheroo
-            | ModifierKind::GrisGrisCounter { .. } => {}
+            | ModifierKind::GrisGrisCounter { .. }
+            | ModifierKind::DesolatorSouls { .. }
+            | ModifierKind::LaidMagicResist { .. }
+            | ModifierKind::PurgeSlow { .. }
+            | ModifierKind::SuppressBuff { .. }
+            | ModifierKind::SwiftBlink { .. }
+            | ModifierKind::OverwhelmingBlink { .. }
+            | ModifierKind::HurricanePikeRange { .. }
+            | ModifierKind::Cyclone { .. }
+            | ModifierKind::SpellBlock
+            | ModifierKind::EchoShell
+            | ModifierKind::ItemInvis { .. }
+            | ModifierKind::DustRevealed { .. }
+            | ModifierKind::SmokeOfDeceit { .. }
+            | ModifierKind::CaduceusSlow { .. }
+            | ModifierKind::CaduceusHaste { .. }
+            | ModifierKind::EchoSabreSlow { .. }
+            | ModifierKind::SoulHeal { .. }
+            | ModifierKind::SoulDamage { .. }
+            | ModifierKind::HealAmpBuff { .. }
+            | ModifierKind::BloodslingerDebuff { .. }
+            | ModifierKind::ConsecratedBarrier { .. }
+            | ModifierKind::ConsecratedSpeed { .. }
+            | ModifierKind::MantaPhase
+            | ModifierKind::UnholyStrength { .. }
+            | ModifierKind::ComboBreaker
+            | ModifierKind::Dominated { .. }
+            | ModifierKind::MeteorBurn { .. }
+            | ModifierKind::StarforgeFrostfireBurn { .. }
+            | ModifierKind::StaticCharge { .. } => {}
         }
     }
     every
@@ -558,6 +763,39 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ("Maledict", "modifier_maledict"),
     ("VoodooSwitcheroo", "modifier_witchdoctor_voodoo_switcheroo"),
     ("GrisGrisCounter", "modifier_item_grisgris_counter"),
+    ("DesolatorSouls", "modifier_item_desolator_soul_stealer"),
+    ("PurgeSlow", "modifier_item_diffusal_blade_slow"),
+    ("SuppressBuff", "modifier_item_disperser_movespeed_buff"),
+    ("SwiftBlink", "modifier_item_swift_blink_buff"),
+    (
+        "OverwhelmingBlink",
+        "modifier_item_overwhelming_blink_debuff",
+    ),
+    ("HurricanePikeRange", "modifier_item_hurricane_pike_range"),
+    ("EchoShell", "modifier_item_lotus_orb_active"),
+    ("DustRevealed", "modifier_item_dustofappearance"),
+    ("SmokeOfDeceit", "modifier_smoke_of_deceit"),
+    ("CaduceusHaste", "modifier_item_caduceus_haste"),
+    ("EchoSabreSlow", "modifier_echo_sabre_debuff"),
+    ("BloodslingerDebuff", "modifier_item_bloodslinger_debuff"),
+    (
+        "ConsecratedBarrier",
+        "modifier_item_consecrated_wraps_barrier",
+    ),
+    (
+        "ConsecratedSpeed",
+        "modifier_item_consecrated_wraps_speed_buff",
+    ),
+    ("MantaPhase", "modifier_manta_phase"),
+    ("UnholyStrength", "modifier_item_armlet_unholy_strength"),
+    ("ComboBreaker", "modifier_item_aeon_disk_buff"),
+    ("Dominated", "modifier_dominated"),
+    ("MeteorBurn", "modifier_meteor_hammer_burn"),
+    (
+        "StarforgeFrostfireBurn",
+        "modifier_item_starforge_frostfire_burn",
+    ),
+    ("StaticCharge", "modifier_item_mjollnir_static"),
 ];
 
 /// A value's variant name, as its `Debug` spells it.
@@ -586,7 +824,8 @@ fn every_effect_is_shown_under_its_registered_id() {
             | ModifierKind::AuraEmitter { .. }
             | ModifierKind::Control { .. }
             | ModifierKind::ItemBuff { .. }
-            | ModifierKind::SpellImmunity => (
+            | ModifierKind::SpellImmunity
+            | ModifierKind::SpellBlock => (
                 kind.effect_id().0,
                 effect_def(kind.effect_id())
                     .expect("registered")
@@ -596,7 +835,13 @@ fn every_effect_is_shown_under_its_registered_id() {
             ModifierKind::BonusArmor { effect, .. }
             | ModifierKind::StatBuff { effect, .. }
             | ModifierKind::Barrier { effect, .. }
-            | ModifierKind::Counter { effect, .. } => (
+            | ModifierKind::Counter { effect, .. }
+            | ModifierKind::Cyclone { effect, .. }
+            | ModifierKind::ItemInvis { effect, .. }
+            | ModifierKind::CaduceusSlow { effect, .. }
+            | ModifierKind::SoulHeal { effect, .. }
+            | ModifierKind::SoulDamage { effect, .. }
+            | ModifierKind::HealAmpBuff { effect, .. } => (
                 effect.0,
                 effect_def(*effect).expect("registered").key.to_owned(),
             ),
@@ -605,7 +850,7 @@ fn every_effect_is_shown_under_its_registered_id() {
                 (kind.effect_id().0, "modifier_courier_burst".to_string())
             }
             // What an item lays shows under the effect its row names.
-            ModifierKind::Laid { .. } => (
+            ModifierKind::Laid { .. } | ModifierKind::LaidMagicResist { .. } => (
                 kind.effect_id().0,
                 effect_def(kind.effect_id())
                     .expect("a laid effect is live")

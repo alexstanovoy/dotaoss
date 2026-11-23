@@ -17,6 +17,7 @@ use crate::engine::{Fnv, StateHash, state_hash};
 state_hash!(AbilityId(0));
 state_hash!(ItemId(0));
 state_hash!(SlotId(0));
+state_hash!(EntityId { idx, generation });
 state_hash!(HeroId(0));
 state_hash!(AbilitySlot(0));
 state_hash!(ItemSlot(0));

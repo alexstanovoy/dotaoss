@@ -18,9 +18,12 @@ pub struct Item {
     pub cast_point: Milli,
     pub channel: Milli,
     pub cooldown: Milli,
+    pub cooldown_levels: Vec<Milli>,
     pub mana: i64,
     pub health: i64,
     pub charges: i64,
+    pub max_charges: i64,
+    pub charge_restore_time: Milli,
     /// `ItemStackable`, with `ItemStackableMax` where it has one.
     pub stackable: bool,
     pub stack_max: Option<i64>,
@@ -59,7 +62,7 @@ pub struct Item {
 }
 
 /// The `AbilityBehavior` flags an item may carry.
-pub const BEHAVIORS: [&str; 21] = [
+pub const BEHAVIORS: [&str; 22] = [
     "AOE",
     "CHANNELLED",
     "DIRECTIONAL",
@@ -67,6 +70,7 @@ pub const BEHAVIORS: [&str; 21] = [
     "DONT_CANCEL_MOVEMENT",
     "DONT_PROC_OTHER_ABILITIES",
     "DONT_RESUME_ATTACK",
+    "DONT_RESUME_MOVEMENT",
     "IGNORE_BACKSWING",
     "IGNORE_CHANNEL",
     "IMMEDIATE",
@@ -89,11 +93,14 @@ const READ: &[&str] = &[
     "AbilityCastPoint",
     "AbilityCastRange",
     "AbilityChannelTime",
+    "AbilityChargeRestoreTime",
+    "AbilityCharges",
     "AbilityCooldown",
     "AbilityHealthCost",
     "AbilityManaCost",
     "AbilitySharedCooldown",
     "AbilityValues",
+    "ItemBaseLevel",
     "ItemCost",
     "ItemInitialCharges",
     "ItemInitialStockTime",
@@ -122,6 +129,7 @@ const READ: &[&str] = &[
 const LEFT_OUT: &[&str] = &[
     // Audio and UI presentation metadata on neutral and ordinary items.
     "AbilitySound",
+    "ActiveDescriptionLine",
     // The kind of a passive's damage: Skull Basher's bash damage rides with the attack, physical.
     "AbilityUnitDamageType",
     "AbilityUnitTargetFlags",
@@ -130,6 +138,7 @@ const LEFT_OUT: &[&str] = &[
     "AutoPickup",
     "DisplayOverheadAlertOnReceived",
     "Effect",
+    "EnableChargeDisplayOverride",
     "FightRecapLevel",
     "HasSubAbility",
     "IsTempestDoubleClonable",
@@ -144,6 +153,7 @@ const LEFT_OUT: &[&str] = &[
     "ItemDisplayCharges",
     "ItemHideCharges",
     "ItemInitialStockTimeTurbo",
+    "ItemInitiallySellable",
     // Neutral item pool/tier membership comes from neutral_items.txt.
     "ItemIsNeutralActiveDrop",
     "ItemIsNeutralPassiveDrop",
@@ -156,6 +166,7 @@ const LEFT_OUT: &[&str] = &[
     "ItemShopTags",
     "ItemSupport",
     "MaxLevel",
+    "MaxUpgradeLevel",
     "Model",
     "ModelAlternate",
     "ShouldNotSuggestMainGame",
@@ -168,6 +179,8 @@ const LEFT_OUT: &[&str] = &[
     "SuggestPregame",
     "UIDropSound",
     "UIPickupSound",
+    "UpgradeRecipe",
+    "UpgradesItems",
     "WorldDropSound",
 ];
 
@@ -224,6 +237,21 @@ pub fn read(key: &str, block: &Kv) -> Result<Item, String> {
             dec::milli(t).map_err(|e| fail(format!("{name}: {e}")))
         })
     };
+    let base_level = whole("ItemBaseLevel", 1)?;
+    let level_index = usize::try_from(base_level.max(1) - 1).unwrap_or(0);
+    let whole_at_level = |name: &str, default: i64| -> Result<i64, String> {
+        match text(name)? {
+            None => Ok(default),
+            Some(t) => {
+                let levels = dec::levels(t).map_err(|e| fail(format!("{name}: {e}")))?;
+                let value = levels[level_index.min(levels.len() - 1)];
+                if value % 1000 != 0 {
+                    return Err(fail(format!("{name}: {t:?} is no whole number")));
+                }
+                Ok(value / 1000)
+            }
+        }
+    };
     let stock = match text("ItemStockMax")? {
         None => None,
         Some(_) => Some((
@@ -264,6 +292,19 @@ pub fn read(key: &str, block: &Kv) -> Result<Item, String> {
         "SPELL_IMMUNITY_",
         &["ENEMIES_NO", "ENEMIES_YES"],
     )?;
+    let cooldowns = text("AbilityCooldown")?
+        .map(|t| dec::levels(t).map_err(|e| fail(format!("AbilityCooldown: {e}"))))
+        .transpose()?
+        .unwrap_or_default();
+    let cooldown = cooldowns
+        .get(level_index.min(cooldowns.len().saturating_sub(1)))
+        .copied()
+        .unwrap_or(0);
+    let cooldown_levels = if cooldowns.len() > 1 {
+        cooldowns
+    } else {
+        Vec::new()
+    };
     Ok(Item {
         key: key.to_owned(),
         cost: whole("ItemCost", 0)?,
@@ -271,10 +312,13 @@ pub fn read(key: &str, block: &Kv) -> Result<Item, String> {
         cast_range: whole("AbilityCastRange", 0)?,
         cast_point: seconds("AbilityCastPoint")?,
         channel: seconds("AbilityChannelTime")?,
-        cooldown: seconds("AbilityCooldown")?,
-        mana: whole("AbilityManaCost", 0)?,
+        cooldown,
+        cooldown_levels,
+        mana: whole_at_level("AbilityManaCost", 0)?,
         health: whole("AbilityHealthCost", 0)?,
         charges: whole("ItemInitialCharges", 0)?,
+        max_charges: whole("AbilityCharges", 0)?,
+        charge_restore_time: seconds("AbilityChargeRestoreTime")?,
         stackable: whole("ItemStackable", 0)? == 1,
         stack_max: text("ItemStackableMax")?
             .map(dec::whole)

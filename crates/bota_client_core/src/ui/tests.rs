@@ -2002,6 +2002,7 @@ fn dismember_double_tap_shard_legality_and_area_of_widening() {
             Some(bota_proto::HeroUpgrades {
                 shard: false,
                 scepter_blessing: false,
+                moon_shard: false,
             }),
             Verdict::Illegal(bota_proto::RejectReason::WrongTargetKind),
         ),
@@ -2009,6 +2010,7 @@ fn dismember_double_tap_shard_legality_and_area_of_widening() {
             Some(bota_proto::HeroUpgrades {
                 shard: true,
                 scepter_blessing: false,
+                moon_shard: false,
             }),
             Verdict::Legal,
         ),

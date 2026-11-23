@@ -1,0 +1,870 @@
+//! End-to-end tests for Item Wave E (final 13 Dota 7.42 shop items).
+
+use bota_core::{ModifierKind, NeutralKind, item_def, rules};
+use bota_proto::{DamageKind, Fixed, HeroId, ItemId, ItemSlot, Order, SlotId, Target, Team, Vec2};
+
+use crate::game::{Command, Entity, ItemStack, Modifier, World, wire_id};
+
+use super::hero_harness::HeroTestFixture;
+
+fn give_item(world: &mut World, hero: Entity, item: ItemId) -> usize {
+    let slot_id = world.owner.get(hero).copied().unwrap_or(SlotId(0));
+    let def = item_def(item).expect("item registered");
+    let stack = ItemStack::granted(item, slot_id, world.tick, def.charges);
+    let bag = world.inventory.get_mut(hero).expect("hero has inventory");
+    let at = bag
+        .slots
+        .iter()
+        .take(rules::INVENTORY_SLOTS)
+        .position(|s| s.is_none())
+        .expect("free inventory slot");
+    bag.slots[at] = Some(stack);
+    world.settle();
+    at
+}
+
+fn seat_idx(world: &World, hero: Entity) -> usize {
+    world
+        .seats
+        .iter()
+        .position(|s| s.unit == Some(hero))
+        .expect("hero seat")
+}
+
+fn issue(world: &mut World, slot: SlotId, order: Order) {
+    world.advance_trusted(&[Command {
+        slot,
+        unit: None,
+        order,
+        queue: false,
+        seq: 0,
+    }]);
+}
+
+#[test]
+fn manta_style_basic_dispels_invuln_splits_and_spawns_two_illusions() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 2000);
+    let hero = fx.hero;
+    let slot = give_item(&mut fx.world, hero, ItemId::MANTA);
+    let debuff = ModifierKind::MeteorBurn {
+        dps: 60,
+        slow_pct: 15,
+        building_pct: 100,
+        since: fx.world.tick,
+        damage_amp_bp: rules::NOMINAL_BP,
+    };
+    fx.world
+        .put_modifier(hero, Modifier::new(debuff, Some(fx.foe), None, Some(150)));
+    fx.world.settle();
+    assert!(fx.world.wears(hero, debuff));
+
+    let mut events = Vec::new();
+    assert!(fx.world.use_item(hero, slot, Target::None, &mut events));
+    assert!(
+        !fx.world.wears(hero, debuff),
+        "Manta applies basic dispel immediately"
+    );
+    assert!(
+        fx.world.wears(hero, ModifierKind::MantaPhase),
+        "Manta grants 0.1s split invulnerability"
+    );
+    assert!(
+        fx.world.stats.get(hero).expect("stats").invulnerable,
+        "hero is invulnerable during Manta split"
+    );
+
+    fx.step(4);
+    assert!(!fx.world.wears(hero, ModifierKind::MantaPhase));
+    let illusions: Vec<Entity> = fx
+        .world
+        .entities
+        .iter()
+        .filter(|&e| fx.world.illusion.get(e).is_some_and(|i| i.of == hero))
+        .collect();
+    assert_eq!(illusions.len(), 2, "Manta spawns 2 illusions");
+    let ill = fx.world.illusion.get(illusions[0]).expect("illusion data");
+    assert_eq!(ill.dealt_bp, 3300, "melee Manta illusions deal 33% damage");
+    assert_eq!(ill.taken_bp, 30_000, "Manta illusions take 300% damage");
+    assert_eq!(ill.item_potency.basis_points(), 3500, "35% item potency");
+}
+
+#[test]
+fn armlet_toggles_ramps_strength_and_drains_non_lethally() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 2000);
+    let hero = fx.hero;
+    let slot = give_item(&mut fx.world, hero, ItemId::ARMLET);
+    let base_max_hp = fx.world.stats.get(hero).expect("stats").max_hp.to_int();
+    let base_dmg = fx.world.stats.get(hero).expect("stats").damage;
+    let base_armor = fx.world.stats.get(hero).expect("stats").armor;
+
+    let mut events = Vec::new();
+    assert!(fx.world.use_item(hero, slot, Target::None, &mut events));
+    fx.step(18);
+
+    let active_stats = fx.world.stats.get(hero).expect("stats");
+    assert_eq!(
+        active_stats.max_hp.to_int(),
+        base_max_hp + 25 * rules::HP_PER_STRENGTH,
+        "Armlet ramps +25 Strength"
+    );
+    assert!(
+        active_stats.damage >= base_dmg + 35 + 25,
+        "Armlet grants +35 bonus dmg + 25 primary Str dmg"
+    );
+    assert_eq!(
+        active_stats.armor,
+        base_armor + Fixed::from_int(4),
+        "Armlet grants +4 armor"
+    );
+
+    // Drain is non-lethal: drop hero to 5 HP and tick for 1 second -> stays at >= 1 HP.
+    fx.world.health.get_mut(hero).expect("hp").hp = Fixed::from_int(5);
+    fx.step(30);
+    assert!(
+        fx.world.alive(hero),
+        "Armlet drain must never kill the wearer"
+    );
+    assert!(
+        fx.world.health.get(hero).expect("hp").hp >= Fixed::ONE,
+        "HP clamped to at least 1"
+    );
+
+    // Toggling off is also non-lethal.
+    assert!(fx.world.use_item(hero, slot, Target::None, &mut events));
+    assert!(fx.world.alive(hero));
+    assert!(fx.world.health.get(hero).expect("hp").hp >= Fixed::ONE);
+    assert_eq!(
+        fx.world.stats.get(hero).expect("stats").max_hp.to_int(),
+        base_max_hp
+    );
+}
+
+#[test]
+fn berserkers_sabatons_toggles_phase_ms_slow_resist_and_ramps_strength() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 400);
+    let hero = fx.hero;
+    let slot = give_item(&mut fx.world, hero, ItemId::BERSERKERS_SABATONS);
+    let base_max_hp = fx.world.stats.get(hero).expect("stats").max_hp.to_int();
+    let base_ms = fx.world.stats.get(hero).expect("stats").move_speed;
+    assert!(!fx.world.stats.get(hero).expect("stats").phased);
+
+    let mut events = Vec::new();
+    assert!(fx.world.use_item(hero, slot, Target::None, &mut events));
+    fx.step(18);
+
+    let s = fx.world.stats.get(hero).expect("stats");
+    assert_eq!(
+        s.max_hp.to_int(),
+        base_max_hp + 30 * rules::HP_PER_STRENGTH,
+        "Berserker's Sabatons ramps +30 Strength"
+    );
+    assert!(s.phased, "Berserker's Sabatons grants phased movement");
+    assert_eq!(
+        s.slow_resist_bp, 4000,
+        "Berserker's Sabatons grants 40% slow resist"
+    );
+    assert!(
+        s.move_speed > base_ms,
+        "Berserker's Sabatons grants +20% melee phased MS"
+    );
+}
+
+#[test]
+fn aeon_disk_procs_below_70_pct_dispels_negates_both_ways_and_escalates_cd() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 200);
+    let (hero, enemy) = (fx.hero, fx.foe);
+    let slot = give_item(&mut fx.world, hero, ItemId::AEON_DISK);
+    let max_hp = fx.world.stats.get(hero).expect("stats").max_hp;
+    // Apply a strong-dispellable stun.
+    fx.world.put_modifier(
+        hero,
+        Modifier::new(ModifierKind::Stunned, Some(enemy), None, Some(120)),
+    );
+    fx.world.settle();
+
+    // Deal heavy damage that would drop hero below 70% HP.
+    let big_dmg = (max_hp.to_int() * 60) / 100;
+    fx.world
+        .push_hit(Some(enemy), hero, big_dmg, DamageKind::Pure, None);
+    fx.world.step();
+
+    assert!(
+        fx.world.wears(hero, ModifierKind::ComboBreaker),
+        "Aeon Disk triggers Combo Breaker"
+    );
+    assert!(
+        !fx.world.wears(hero, ModifierKind::Stunned),
+        "Combo Breaker applies a strong dispel"
+    );
+    assert_eq!(
+        fx.world.health.get(hero).expect("hp").hp,
+        max_hp,
+        "triggering damage instance is negated"
+    );
+    assert_eq!(
+        fx.world.stats.get(hero).expect("stats").status_resist_bp,
+        7500,
+        "Combo Breaker grants 75% status resist"
+    );
+    let first_cd = fx
+        .world
+        .inventory
+        .get(hero)
+        .and_then(|b| b.slots[slot])
+        .expect("aeon disk")
+        .cooldown;
+    assert_eq!(
+        first_cd,
+        105 * rules::TICKS_PER_SECOND,
+        "first Aeon Disk cooldown is 105s"
+    );
+
+    // While Combo Breaker is active: 0 incoming AND 0 outgoing damage!
+    let enemy_hp_before = fx.world.health.get(enemy).expect("enemy hp").hp;
+    fx.world
+        .push_hit(Some(enemy), hero, 300, DamageKind::Pure, None);
+    fx.world
+        .push_hit(Some(hero), enemy, 300, DamageKind::Pure, None);
+    fx.world.step();
+    assert_eq!(
+        fx.world.health.get(hero).expect("hp").hp,
+        max_hp,
+        "0 incoming damage during Combo Breaker"
+    );
+    assert_eq!(
+        fx.world.health.get(enemy).expect("enemy hp").hp,
+        enemy_hp_before,
+        "0 outgoing damage during Combo Breaker"
+    );
+
+    // Expire Combo Breaker and clear cooldown, then trigger a second proc -> 125s CD.
+    fx.step(80);
+    assert!(!fx.world.wears(hero, ModifierKind::ComboBreaker));
+    fx.world.inventory.get_mut(hero).expect("bag").slots[slot]
+        .as_mut()
+        .expect("aeon")
+        .cooldown = 0;
+    fx.world
+        .push_hit(Some(enemy), hero, big_dmg, DamageKind::Pure, None);
+    fx.world.step();
+    let second_cd = fx
+        .world
+        .inventory
+        .get(hero)
+        .and_then(|b| b.slots[slot])
+        .expect("aeon disk")
+        .cooldown;
+    assert_eq!(
+        second_cd,
+        125 * rules::TICKS_PER_SECOND,
+        "second Aeon Disk cooldown escalates to 125s"
+    );
+}
+
+#[test]
+fn hand_of_midas_transmutes_creep_for_reliable_gold_bonus_xp_and_rejects_ancients() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 800);
+    let hero = fx.hero;
+    let slot = give_item(&mut fx.world, hero, ItemId::HAND_OF_MIDAS);
+    let ancient = fx.world.spawn_neutral(
+        NeutralKind::BlackDragon,
+        fx.mid + Vec2::from_ints(200, 0),
+        0,
+        0,
+    );
+    let normal =
+        fx.world
+            .spawn_neutral(NeutralKind::Kobold, fx.mid + Vec2::from_ints(250, 0), 0, 0);
+    fx.world.settle();
+
+    let mut events = Vec::new();
+    assert!(
+        !fx.world
+            .use_item(hero, slot, Target::Unit(wire_id(ancient)), &mut events),
+        "Midas cannot target Ancient neutrals"
+    );
+    assert!(fx.world.alive(ancient));
+
+    let seat = seat_idx(&fx.world, hero);
+    let reliable_before = fx.world.seats[seat].gold - fx.world.seats[seat].unreliable_gold();
+    let xp_before = fx.world.seats[seat].xp;
+    let creep_xp = fx.world.bounty.get(normal).expect("bounty").xp;
+
+    assert!(
+        fx.world
+            .use_item(hero, slot, Target::Unit(wire_id(normal)), &mut events)
+    );
+    assert!(
+        !fx.world.alive(normal),
+        "Transmute instantly kills the creep"
+    );
+
+    let reliable_after = fx.world.seats[seat].gold - fx.world.seats[seat].unreliable_gold();
+    assert_eq!(
+        reliable_after - reliable_before,
+        160,
+        "Midas grants 160 reliable gold"
+    );
+    assert!(
+        fx.world.seats[seat].xp >= xp_before + creep_xp * 2,
+        "Midas grants bonus XP (2.1x)"
+    );
+    let stack = fx
+        .world
+        .inventory
+        .get(hero)
+        .and_then(|b| b.slots[slot])
+        .expect("Midas stays in inventory at 0 charges to recharge");
+    assert_eq!(stack.charges, 0);
+}
+
+#[test]
+fn helm_of_the_dominator_and_overlord_take_over_creeps_and_replace_previous() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 800);
+    let hero = fx.hero;
+    let dom_slot = give_item(&mut fx.world, hero, ItemId::HELM_OF_THE_DOMINATOR);
+    let ancient = fx.world.spawn_neutral(
+        NeutralKind::BlackDragon,
+        fx.mid + Vec2::from_ints(200, 0),
+        0,
+        0,
+    );
+    let creep_a =
+        fx.world
+            .spawn_neutral(NeutralKind::Kobold, fx.mid + Vec2::from_ints(250, 0), 0, 0);
+    let creep_b =
+        fx.world
+            .spawn_neutral(NeutralKind::Kobold, fx.mid + Vec2::from_ints(300, 0), 0, 0);
+    fx.world.settle();
+
+    let mut events = Vec::new();
+    assert!(
+        !fx.world
+            .use_item(hero, dom_slot, Target::Unit(wire_id(ancient)), &mut events),
+        "Dominator cannot dominate Ancients"
+    );
+    assert!(
+        fx.world
+            .use_item(hero, dom_slot, Target::Unit(wire_id(creep_a)), &mut events)
+    );
+    assert_eq!(fx.world.team.get(creep_a), Some(&Team::Radiant));
+    assert_eq!(fx.world.owner.get(creep_a), Some(&SlotId(0)));
+    let dom_stats = fx.world.stats.get(creep_a).expect("dominated stats");
+    assert!(dom_stats.max_hp >= Fixed::from_int(1000));
+    assert!(dom_stats.move_speed >= Fixed::from_int(370));
+
+    // Reset CD and dominate a second creep -> replaces (kills) the first!
+    fx.world.inventory.get_mut(hero).expect("bag").slots[dom_slot]
+        .as_mut()
+        .expect("dom")
+        .cooldown = 0;
+    assert!(
+        fx.world
+            .use_item(hero, dom_slot, Target::Unit(wire_id(creep_b)), &mut events)
+    );
+    assert!(
+        !fx.world.alive(creep_a),
+        "Dominating a new creep replaces the previous one"
+    );
+    assert_eq!(fx.world.team.get(creep_b), Some(&Team::Radiant));
+
+    // Helm of the Overlord CAN dominate Ancients with 1900 min HP & 380 base MS!
+    let ov_slot = give_item(&mut fx.world, hero, ItemId::HELM_OF_THE_OVERLORD);
+    assert!(fx.world.def.get(ancient).expect("def").0.ancient);
+    assert!(
+        fx.world
+            .use_item(hero, ov_slot, Target::Unit(wire_id(ancient)), &mut events)
+    );
+    assert_eq!(fx.world.team.get(ancient), Some(&Team::Radiant));
+    let ov_stats = fx.world.stats.get(ancient).expect("overlord stats");
+    assert!(ov_stats.max_hp >= Fixed::from_int(1900));
+    assert!(ov_stats.move_speed >= Fixed::from_int(380));
+}
+
+#[test]
+fn travel_boots_1_and_2_override_tp_scroll_for_creeps_and_heroes() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 2000);
+    let hero = fx.hero;
+    let ally_hero = fx.spawn_seated(2, Team::Radiant, HeroId::SVEN, (1200, 0));
+    let ally_creep =
+        fx.world
+            .spawn_neutral(NeutralKind::Kobold, fx.mid + Vec2::from_ints(900, 0), 0, 0);
+    fx.world.set_team(ally_creep, Team::Radiant);
+    let tp_slot = bota_proto::TOWN_PORTAL_SLOT;
+    give_item(&mut fx.world, hero, ItemId::TRAVEL_BOOTS);
+    fx.world.settle();
+
+    assert_eq!(
+        fx.world.item_cooldown(hero, ItemId::TOWN_PORTAL_SCROLL),
+        40 * rules::TICKS_PER_SECOND,
+        "Travel Boots overrides TP cooldown to 40s"
+    );
+
+    let mut events = Vec::new();
+    // Travel Boots 1 cannot target allied heroes, CAN target allied creeps.
+    assert!(
+        !fx.world
+            .use_item(hero, tp_slot, Target::Unit(wire_id(ally_hero)), &mut events),
+        "Travel Boots 1 cannot target allied heroes"
+    );
+    let charges_before = fx.world.charges_in(hero, tp_slot);
+    assert!(fx.world.use_item(
+        hero,
+        tp_slot,
+        Target::Unit(wire_id(ally_creep)),
+        &mut events
+    ));
+    fx.step(95);
+    assert!(
+        fx.world
+            .pos(hero)
+            .expect("pos")
+            .within(fx.mid + Vec2::from_ints(900, 0), Fixed::from_int(300)),
+        "Travel Boots 1 teleports to allied creep"
+    );
+    assert_eq!(
+        fx.world.charges_in(hero, tp_slot),
+        charges_before,
+        "Travel Boots does not consume TP scroll charges"
+    );
+
+    // Upgrade to Travel Boots 2: can target allied heroes with 2s (60 ticks) channel!
+    give_item(&mut fx.world, hero, ItemId::TRAVEL_BOOTS_2);
+    let seat = seat_idx(&fx.world, hero);
+    fx.world.seats[seat].item_clocks.clear();
+    assert!(
+        fx.world
+            .use_item(hero, tp_slot, Target::Unit(wire_id(ally_hero)), &mut events)
+    );
+    fx.step(65);
+    assert!(
+        fx.world
+            .pos(hero)
+            .expect("pos")
+            .within(fx.mid + Vec2::from_ints(1200, 0), Fixed::from_int(300)),
+        "Travel Boots 2 teleports to allied hero in 2s"
+    );
+}
+
+#[test]
+fn meteor_hammer_and_starforge_channel_land_building_damage_and_starforge_passive() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 300);
+    let (hero, enemy) = (fx.hero, fx.foe);
+    let tower = fx.world.spawn_building(
+        bota_core::tower_def(1),
+        Team::Dire,
+        fx.mid + Vec2::from_ints(350, 0),
+        crate::game::Place::Tower { lane: 1, tier: 1 },
+    );
+    let slot = give_item(&mut fx.world, hero, ItemId::METEOR_HAMMER);
+    let enemy_hp_before = fx.world.health.get(enemy).expect("hp").hp.to_int();
+    let tower_hp_before = fx.world.health.get(tower).expect("tower hp").hp.to_int();
+
+    let mut events = Vec::new();
+    assert!(fx.world.use_item(
+        hero,
+        slot,
+        Target::Pos(fx.mid + Vec2::from_ints(325, 0)),
+        &mut events
+    ));
+    // 2s (60 ticks) channel + 0.5s (15 ticks) land delay = 75 ticks.
+    fx.step(76);
+
+    assert!(
+        fx.world.wears(enemy, ModifierKind::Stunned),
+        "Meteor Hammer stuns enemy on impact"
+    );
+    assert!(
+        fx.world.health.get(enemy).expect("hp").hp.to_int() < enemy_hp_before,
+        "Meteor Hammer deals impact damage to enemy hero"
+    );
+    assert!(
+        fx.world.health.get(tower).expect("tower hp").hp.to_int() < tower_hp_before,
+        "Meteor Hammer deals 75% building damage to enemy tower"
+    );
+
+    // Starforge passive Frostfire Burn:
+    // (a) Arbitrary non-stun damage does NOT trigger Frostfire Burn!
+    let hero2 = fx.spawn_seated(2, Team::Radiant, HeroId::SVEN, (1000, 0));
+    let enemy2 = fx.spawn_seated(3, Team::Dire, HeroId::SVEN, (1200, 0));
+    give_item(&mut fx.world, hero2, ItemId::STARFORGE);
+    fx.world
+        .push_hit(Some(hero2), enemy2, 50, DamageKind::Physical, None);
+    fx.world.step();
+    assert!(
+        !fx.world.modifiers.get(enemy2).is_some_and(|m| m
+            .active()
+            .any(|h| matches!(h.kind, ModifierKind::StarforgeFrostfireBurn { .. }))),
+        "Starforge passive Frostfire Burn must NOT trigger on arbitrary damage"
+    );
+
+    // (b) When a stun from the Starforge holder expires, Frostfire Burn applies as a distinct
+    // modifier that stacks concurrently with active MeteorBurn!
+    fx.world.put_modifier(
+        enemy2,
+        Modifier::new(
+            ModifierKind::MeteorBurn {
+                dps: 60,
+                slow_pct: 20,
+                building_pct: 75,
+                since: fx.world.tick,
+                damage_amp_bp: rules::NOMINAL_BP,
+            },
+            Some(hero2),
+            Some(bota_proto::Inflictor::Item(ItemId::STARFORGE)),
+            Some(180),
+        ),
+    );
+    fx.world.put_modifier(
+        enemy2,
+        Modifier::new(ModifierKind::Stunned, Some(hero2), None, Some(10)),
+    );
+    fx.step(5);
+    assert!(
+        !fx.world.modifiers.get(enemy2).is_some_and(|m| m
+            .active()
+            .any(|h| matches!(h.kind, ModifierKind::StarforgeFrostfireBurn { .. }))),
+        "Frostfire Burn must not apply while stun is still active"
+    );
+    fx.step(6);
+    let has_meteor = fx.world.modifiers.get(enemy2).is_some_and(|m| {
+        m.active()
+            .any(|h| matches!(h.kind, ModifierKind::MeteorBurn { .. }))
+    });
+    let has_frostfire = fx.world.modifiers.get(enemy2).is_some_and(|m| {
+        m.active()
+            .any(|h| matches!(h.kind, ModifierKind::StarforgeFrostfireBurn { .. }))
+    });
+    assert!(
+        has_frostfire,
+        "Starforge passive Frostfire Burn must apply on stun expiry"
+    );
+    assert!(
+        has_meteor,
+        "Frostfire Burn must stack concurrently without overwriting active MeteorBurn"
+    );
+}
+
+#[test]
+fn mjollnir_chain_lightning_and_static_charge_proc_with_internal_cd() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 500);
+    let (hero, enemy) = (fx.hero, fx.foe);
+    fx.world.put_modifier(
+        hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(300)),
+    );
+    fx.world.put_modifier(
+        enemy,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(300)),
+    );
+    fx.world.settle();
+    let slot = give_item(&mut fx.world, hero, ItemId::MJOLLNIR);
+    let def = item_def(ItemId::MJOLLNIR).expect("mjollnir");
+    assert_eq!(
+        def.carried.strikes.len(),
+        1,
+        "Mjollnir carries Chain Lightning"
+    );
+
+    let mut events = Vec::new();
+    assert!(
+        fx.world
+            .use_item(hero, slot, Target::Unit(wire_id(hero)), &mut events)
+    );
+    assert!(
+        fx.world.modifiers.get(hero).is_some_and(|m| m
+            .active()
+            .any(|h| matches!(h.kind, ModifierKind::StaticCharge { .. }))),
+        "Static Charge buff applied"
+    );
+
+    let enemy_hp_before = fx.world.health.get(enemy).expect("hp").hp.to_int();
+    let mut procced = false;
+    for _ in 0..40 {
+        fx.world
+            .push_hit(Some(enemy), hero, 20, DamageKind::Physical, None);
+        fx.world.step();
+        if fx.world.health.get(enemy).expect("hp").hp.to_int() < enemy_hp_before {
+            procced = true;
+            break;
+        }
+    }
+    assert!(
+        procced,
+        "Static Charge procs 225 Magical damage on enemy hits"
+    );
+
+    // Immediately next ticks (inside 1s internal CD): must NOT proc again.
+    let enemy_hp_after_proc = fx.world.health.get(enemy).expect("hp").hp.to_int();
+    for _ in 0..10 {
+        fx.world
+            .push_hit(Some(enemy), hero, 20, DamageKind::Physical, None);
+        fx.world.step();
+    }
+    assert!(
+        fx.world.health.get(enemy).expect("hp").hp.to_int() >= enemy_hp_after_proc,
+        "Static Charge respects 1s internal cooldown"
+    );
+}
+
+#[test]
+fn divine_rapier_drops_on_death_toggles_attack_spell_and_enforces_free_muted_ownership() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 80);
+    let (owner, enemy) = (fx.hero, fx.foe);
+    let ally = fx.spawn_seated(2, Team::Radiant, HeroId::SVEN, (50, 0));
+    let base_dmg = fx.world.stats.get(owner).expect("stats").damage;
+    let base_amp = fx.world.stats.get(owner).expect("stats").spell_amp_pct;
+
+    let slot = give_item(&mut fx.world, owner, ItemId::RAPIER);
+    assert_eq!(
+        fx.world.stats.get(owner).expect("stats").damage,
+        base_dmg + 250,
+        "Rapier default Attack mode grants +250 attack damage"
+    );
+
+    let mut events = Vec::new();
+    assert!(fx.world.use_item(owner, slot, Target::None, &mut events));
+    assert_eq!(
+        fx.world.stats.get(owner).expect("stats").damage,
+        base_dmg + 100,
+        "Rapier Spell mode grants +100 base damage"
+    );
+    assert_eq!(
+        fx.world.stats.get(owner).expect("stats").spell_amp_pct,
+        base_amp + 25,
+        "Rapier Spell mode grants +25% spell amp"
+    );
+    let rapier_cd = fx
+        .world
+        .inventory
+        .get(owner)
+        .and_then(|b| b.slots[slot])
+        .expect("rapier")
+        .cooldown;
+    assert_eq!(
+        rapier_cd,
+        6 * rules::TICKS_PER_SECOND,
+        "Rapier toggle enforces 6s cooldown"
+    );
+    assert!(
+        !fx.world.use_item(owner, slot, Target::None, &mut events),
+        "Rapier cannot toggle again while on 6s cooldown"
+    );
+
+    // Toggle back to Attack mode (clear 6s CD first) and kill owner -> Rapier drops!
+    fx.world.inventory.get_mut(owner).expect("bag").slots[slot]
+        .as_mut()
+        .expect("rapier")
+        .cooldown = 0;
+    assert!(fx.world.use_item(owner, slot, Target::None, &mut events));
+    fx.world.kill_by_hp_removal(enemy, owner);
+    assert!(
+        fx.world
+            .inventory
+            .get(owner)
+            .expect("bag")
+            .slots
+            .iter()
+            .flatten()
+            .all(|s| s.id != ItemId::RAPIER),
+        "Rapier leaves dead hero's inventory"
+    );
+    let loot = fx
+        .world
+        .entities
+        .iter()
+        .find(|&e| {
+            fx.world
+                .loot
+                .get(e)
+                .is_some_and(|l| l.0.id == ItemId::RAPIER)
+        })
+        .expect("Rapier dropped on the ground");
+
+    // Teammate picks up original Rapier -> MUTED (0 bonus damage)!
+    let ally_base_dmg = fx.world.stats.get(ally).expect("stats").damage;
+    issue(
+        &mut fx.world,
+        SlotId(2),
+        Order::Take {
+            target: Target::Unit(wire_id(loot)),
+        },
+    );
+    fx.step(5);
+    assert_eq!(
+        fx.world.stats.get(ally).expect("stats").damage,
+        ally_base_dmg,
+        "Original Rapier is muted on teammate"
+    );
+
+    // Teammate drops it; enemy picks it up -> becomes FREE (+250 dmg active)!
+    let ally_rapier_slot = fx
+        .world
+        .inventory
+        .get(ally)
+        .expect("bag")
+        .slots
+        .iter()
+        .position(|s| s.is_some_and(|st| st.id == ItemId::RAPIER))
+        .expect("ally holds rapier");
+    issue(
+        &mut fx.world,
+        SlotId(2),
+        Order::Put {
+            slot: ItemSlot(ally_rapier_slot as u8),
+            target: Target::Pos(fx.mid + Vec2::from_ints(60, 0)),
+        },
+    );
+    fx.step(5);
+    let loot2 = fx
+        .world
+        .entities
+        .iter()
+        .find(|&e| {
+            fx.world
+                .loot
+                .get(e)
+                .is_some_and(|l| l.0.id == ItemId::RAPIER)
+        })
+        .expect("Rapier dropped again");
+    let enemy_base_dmg = fx.world.stats.get(enemy).expect("stats").damage;
+    issue(
+        &mut fx.world,
+        SlotId(1),
+        Order::Take {
+            target: Target::Unit(wire_id(loot2)),
+        },
+    );
+    fx.step(5);
+    assert_eq!(
+        fx.world.stats.get(enemy).expect("stats").damage,
+        enemy_base_dmg + 250,
+        "Enemy pickup makes Rapier Free and active (+250 dmg)"
+    );
+}
+
+#[test]
+fn midas_and_overlord_reject_roshan_heroes_and_wards() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 300);
+    let hero = fx.hero;
+    let midas_slot = give_item(&mut fx.world, hero, ItemId::HAND_OF_MIDAS);
+    let ov_slot = give_item(&mut fx.world, hero, ItemId::HELM_OF_THE_OVERLORD);
+    let roshan = fx.world.spawn_unit(
+        &bota_core::ROSHAN,
+        Team::Neutral,
+        fx.mid + Vec2::from_ints(150, 0),
+    );
+    let ward = fx.world.spawn_unit(
+        &bota_core::OBSERVER_WARD,
+        Team::Dire,
+        fx.mid + Vec2::from_ints(200, 0),
+    );
+    fx.world.settle();
+
+    let mut events = Vec::new();
+    for (name, target) in [("Roshan", roshan), ("enemy hero", fx.foe), ("ward", ward)] {
+        assert!(
+            !fx.world
+                .use_item(hero, midas_slot, Target::Unit(wire_id(target)), &mut events),
+            "Hand of Midas must reject {name}"
+        );
+        assert!(
+            !fx.world
+                .use_item(hero, ov_slot, Target::Unit(wire_id(target)), &mut events),
+            "Helm of the Overlord must reject {name}"
+        );
+    }
+    assert!(fx.world.alive(roshan), "Roshan stays alive");
+    assert_eq!(
+        fx.world.team.get(roshan),
+        Some(&Team::Neutral),
+        "Roshan stays Neutral"
+    );
+}
+
+#[test]
+fn aeon_disk_ignores_tower_and_creep_damage_and_procs_only_on_enemy_player_damage() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 2000);
+    let (hero, enemy) = (fx.hero, fx.foe);
+    let slot = give_item(&mut fx.world, hero, ItemId::AEON_DISK);
+    let tower = fx.world.spawn_building(
+        bota_core::tower_def(1),
+        Team::Dire,
+        fx.mid + Vec2::from_ints(1500, 0),
+        crate::game::Place::Tower { lane: 1, tier: 1 },
+    );
+    let neutral =
+        fx.world
+            .spawn_neutral(NeutralKind::Kobold, fx.mid + Vec2::from_ints(1600, 0), 0, 0);
+    fx.world.settle();
+
+    let max_hp = fx.world.stats.get(hero).expect("stats").max_hp.to_int();
+    let chunk = max_hp * 20 / 100;
+
+    // Tower damage dropping hero below 70% HP must NOT trigger Aeon Disk.
+    fx.world
+        .push_hit(Some(tower), hero, chunk * 2, DamageKind::Pure, None);
+    fx.world.step();
+    assert!(
+        !fx.world.wears(hero, ModifierKind::ComboBreaker),
+        "Tower damage must not trigger Aeon Disk"
+    );
+    assert_eq!(
+        fx.world
+            .inventory
+            .get(hero)
+            .and_then(|b| b.slots[slot])
+            .expect("aeon")
+            .cooldown,
+        0
+    );
+
+    // Neutral creep damage while below 70% HP must NOT trigger Aeon Disk.
+    fx.world
+        .push_hit(Some(neutral), hero, chunk, DamageKind::Pure, None);
+    fx.world.step();
+    assert!(
+        !fx.world.wears(hero, ModifierKind::ComboBreaker),
+        "Neutral creep damage must not trigger Aeon Disk"
+    );
+
+    // Enemy player-controlled hero damage DOES trigger Aeon Disk!
+    fx.world
+        .push_hit(Some(enemy), hero, chunk, DamageKind::Pure, None);
+    fx.world.step();
+    assert!(
+        fx.world.wears(hero, ModifierKind::ComboBreaker),
+        "Enemy player-controlled damage triggers Aeon Disk"
+    );
+}
+
+#[test]
+fn starforge_frostfire_burn_triggers_on_take_modifier_stun_removal() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 400);
+    let (hero, foe) = (fx.hero, fx.foe);
+    give_item(&mut fx.world, hero, ItemId::STARFORGE);
+    fx.world.settle();
+
+    fx.world.put_modifier(
+        foe,
+        Modifier::new(ModifierKind::Stunned, Some(hero), None, Some(60)),
+    );
+    assert!(
+        !fx.world.modifiers.get(foe).is_some_and(|list| list
+            .0
+            .iter()
+            .any(|m| matches!(m.kind, ModifierKind::StarforgeFrostfireBurn { .. }))),
+        "Frostfire Burn must not apply while stun is still active"
+    );
+
+    // Removing the stun via take_modifier (e.g., cancelled channel) must trigger Frostfire Burn.
+    fx.world
+        .take_modifier(foe, ModifierKind::Stunned, Some(hero));
+    assert!(
+        fx.world.modifiers.get(foe).is_some_and(|list| list
+            .0
+            .iter()
+            .any(|m| matches!(m.kind, ModifierKind::StarforgeFrostfireBurn { .. }))),
+        "Starforge Frostfire Burn must trigger when a stun is removed via take_modifier"
+    );
+}

@@ -258,8 +258,11 @@ impl Fnv {
             attack_heal,
             attack_return_hero,
             attack_return_creep,
+            attack_return_pct,
             roll_count,
             max_damage,
+            projectile_speed_bonus,
+            kill_stack_cap,
         } = value;
         let fnv = self
             .attributes(attributes)
@@ -400,10 +403,25 @@ impl Fnv {
         } else {
             fnv.u64(0xDE).int(roll_count as i64)
         };
-        if max_damage == 0 {
+        let fnv = if max_damage == 0 {
             fnv
         } else {
             fnv.u64(0xDF).int(max_damage as i64)
+        };
+        let fnv = if attack_return_pct == 0 {
+            fnv
+        } else {
+            fnv.u64(0xE3).int(attack_return_pct as i64)
+        };
+        let fnv = if projectile_speed_bonus == 0 {
+            fnv
+        } else {
+            fnv.u64(0xFA).int(projectile_speed_bonus as i64)
+        };
+        if kill_stack_cap == 0 {
+            fnv
+        } else {
+            fnv.u64(0xFB).int(kill_stack_cap as i64)
         }
     }
 
@@ -546,9 +564,18 @@ impl Fnv {
         let crate::ItemModifier {
             effect,
             buff,
+            ranged_buff,
             ticks,
+            duration_tiers,
             priority,
             pierces_immunity,
+            debuff_immune,
+            control,
+            hex_movespeed,
+            continuous_dispel,
+            damage_burn_end_pct,
+            active_damage_block,
+            temp_mana,
             barrier,
             basic_dispel,
             pulse,
@@ -561,6 +588,7 @@ impl Fnv {
             stacking,
             buff_family,
             superseded_by,
+            supersedes,
         } = value;
         let mut fnv = self
             .u64(effect.0 as u64)
@@ -577,6 +605,66 @@ impl Fnv {
                 level += 1;
             }
             at += 1;
+        }
+        if let Some(rb) = ranged_buff {
+            fnv = fnv.u64(0xE4);
+            let mut at = 0;
+            while at < rb.stats.len() {
+                let (stat, levels) = rb.stats[at];
+                fnv = fnv.u64(stat as u64);
+                let mut level = 0;
+                while level < levels.len() {
+                    fnv = fnv.int(levels[level] as i64);
+                    level += 1;
+                }
+                at += 1;
+            }
+        }
+        if !duration_tiers.is_empty() {
+            fnv = fnv.u64(0xE5).u64(duration_tiers.len() as u64);
+            let mut at = 0;
+            while at < duration_tiers.len() {
+                fnv = fnv.u64(duration_tiers[at] as u64);
+                at += 1;
+            }
+        }
+        if debuff_immune {
+            fnv = fnv.u64(0xE6);
+        }
+        if let Some(ctrl) = control {
+            fnv = fnv.u64(0xE7).u64(ctrl as u64);
+        }
+        if let Some(ms) = hex_movespeed {
+            fnv = fnv.u64(0xE8).int(ms as i64);
+        }
+        if continuous_dispel {
+            fnv = fnv.u64(0xE9);
+        }
+        if damage_burn_end_pct != 0 {
+            fnv = fnv.u64(0xEA).int(damage_burn_end_pct as i64);
+        }
+        if let Some(crate::ActiveBlock {
+            flat,
+            caster_max_hp_bp,
+            ranged_penalty,
+        }) = active_damage_block
+        {
+            fnv = fnv
+                .u64(0xEB)
+                .int(flat as i64)
+                .int(caster_max_hp_bp as i64)
+                .int(ranged_penalty as i64);
+        }
+        if temp_mana != 0 {
+            fnv = fnv.u64(0xEC).int(temp_mana as i64);
+        }
+        if !supersedes.is_empty() {
+            fnv = fnv.u64(0xED).u64(supersedes.len() as u64);
+            let mut at = 0;
+            while at < supersedes.len() {
+                fnv = fnv.u64(supersedes[at].0 as u64);
+                at += 1;
+            }
         }
         fnv = match barrier {
             None => fnv.u64(0),
@@ -708,6 +796,80 @@ impl Fnv {
             UseSpec::None => self.u64(0),
             UseSpec::Toggle => self.u64(66),
             UseSpec::Support(support) => self.u64(64).support(support),
+            UseSpec::TargetEffect(crate::TargetEffectSpec {
+                team,
+                pierces_immunity,
+                projectile_speed,
+                disjointable,
+                enemy_grants,
+                ally_grants,
+                self_grants,
+                enemy_damage,
+            }) => {
+                let mut h = self
+                    .u64(67)
+                    .u64(team as u64)
+                    .flag(pierces_immunity)
+                    .flag(disjointable);
+                h = match projectile_speed {
+                    None => h.u64(0),
+                    Some(speed) => h.u64(1).int(speed as i64),
+                };
+                h = h.u64(enemy_grants.len() as u64);
+                let mut i = 0;
+                while i < enemy_grants.len() {
+                    h = h.u64(enemy_grants[i] as u64);
+                    i += 1;
+                }
+                h = h.u64(ally_grants.len() as u64);
+                let mut i = 0;
+                while i < ally_grants.len() {
+                    h = h.u64(ally_grants[i] as u64);
+                    i += 1;
+                }
+                h = h.u64(self_grants.len() as u64);
+                let mut i = 0;
+                while i < self_grants.len() {
+                    h = h.u64(self_grants[i] as u64);
+                    i += 1;
+                }
+                match enemy_damage {
+                    None => h.u64(0),
+                    Some(crate::EffectDamage {
+                        base,
+                        kind,
+                        target_primary_pct,
+                    }) => h
+                        .u64(1)
+                        .int(base as i64)
+                        .u64(kind as u64)
+                        .int(target_primary_pct as i64),
+                }
+            }
+            UseSpec::AreaEffect(crate::AreaEffectSpec {
+                radius,
+                pierces_immunity,
+                projectile_speed,
+                disjointable,
+                enemy_grants,
+            }) => {
+                let mut h = self
+                    .u64(68)
+                    .int(radius as i64)
+                    .flag(pierces_immunity)
+                    .flag(disjointable);
+                h = match projectile_speed {
+                    None => h.u64(0),
+                    Some(speed) => h.u64(1).int(speed as i64),
+                };
+                h = h.u64(enemy_grants.len() as u64);
+                let mut i = 0;
+                while i < enemy_grants.len() {
+                    h = h.u64(enemy_grants[i] as u64);
+                    i += 1;
+                }
+                h
+            }
             UseSpec::Wave(crate::AreaWaveSpec {
                 pierces_immunity,
                 radius,
@@ -756,8 +918,44 @@ impl Fnv {
                 .int(pct as i64)
                 .int(ranged_pct as i64)
                 .u64(ticks as u64),
-            UseSpec::Blink { range, overshoot } => {
-                self.u64(9).int(range as i64).int(overshoot as i64)
+            UseSpec::Blink {
+                range,
+                overshoot,
+                on_land,
+            } => {
+                let fnv = self.u64(9).int(range as i64).int(overshoot as i64);
+                match on_land {
+                    None => fnv,
+                    Some(crate::BlinkLand::Restore { heal, mana }) => {
+                        fnv.u64(0xF1).int(heal as i64).int(mana as i64)
+                    }
+                    Some(crate::BlinkLand::Swift {
+                        move_pct,
+                        bonus_agi,
+                        ticks,
+                    }) => fnv
+                        .u64(0xF2)
+                        .int(move_pct as i64)
+                        .int(bonus_agi as i64)
+                        .u64(ticks as u64),
+                    Some(crate::BlinkLand::Overwhelming {
+                        radius,
+                        damage_base,
+                        pct_instant,
+                        pct_dot,
+                        move_slow,
+                        attack_slow,
+                        ticks,
+                    }) => fnv
+                        .u64(0xF3)
+                        .int(radius as i64)
+                        .int(damage_base as i64)
+                        .int(pct_instant as i64)
+                        .int(pct_dot as i64)
+                        .int(move_slow as i64)
+                        .int(attack_slow as i64)
+                        .u64(ticks as u64),
+                }
             }
             UseSpec::Restore {
                 hp_per_charge,
@@ -788,6 +986,175 @@ impl Fnv {
                 .u64(drink.ticks as u64)
                 .int(drink.range as i64),
             UseSpec::GrisGris => self.u64(16),
+            UseSpec::TargetNuke {
+                damage,
+                kind,
+                kills_illusions,
+                heal_pct,
+            } => self
+                .u64(17)
+                .int(damage as i64)
+                .u64(kind as u64)
+                .flag(kills_illusions)
+                .int(heal_pct as i64),
+            UseSpec::Purge {
+                enemy_ticks,
+                enemy_rate,
+                ally_ticks,
+                ally_speed_pct,
+                ally_rate,
+                allow_ally,
+                radius,
+            } => self
+                .u64(18)
+                .u64(enemy_ticks as u64)
+                .u64(enemy_rate as u64)
+                .u64(ally_ticks as u64)
+                .int(ally_speed_pct as i64)
+                .u64(ally_rate as u64)
+                .flag(allow_ally)
+                .int(radius as i64),
+            UseSpec::ForcePush(kind) => match kind {
+                crate::ForceKind::Force {
+                    push_length,
+                    push_ticks,
+                    enemy_range,
+                } => self
+                    .u64(19)
+                    .u64(1)
+                    .int(push_length as i64)
+                    .u64(push_ticks as u64)
+                    .int(enemy_range as i64),
+                crate::ForceKind::Pike {
+                    push_length,
+                    enemy_length,
+                    push_ticks,
+                    enemy_range,
+                    max_attacks,
+                    bonus_attack_speed,
+                    buff_ticks,
+                } => self
+                    .u64(19)
+                    .u64(2)
+                    .int(push_length as i64)
+                    .int(enemy_length as i64)
+                    .u64(push_ticks as u64)
+                    .int(enemy_range as i64)
+                    .u64(max_attacks as u64)
+                    .int(bonus_attack_speed as i64)
+                    .u64(buff_ticks as u64),
+                crate::ForceKind::Harpoon {
+                    pull_ticks,
+                    pull_distance_pct,
+                    min_distance,
+                    max_distance,
+                } => self
+                    .u64(19)
+                    .u64(3)
+                    .u64(pull_ticks as u64)
+                    .int(pull_distance_pct as i64)
+                    .int(min_distance as i64)
+                    .int(max_distance as i64),
+            },
+            UseSpec::Cyclone {
+                ticks,
+                drop_damage,
+                ally_castable,
+                movable_speed,
+            } => self
+                .u64(20)
+                .u64(ticks as u64)
+                .int(drop_damage as i64)
+                .flag(ally_castable)
+                .int(movable_speed as i64),
+            UseSpec::SpellShield(spec) => match spec {
+                crate::SpellShieldSpec::Block { duration } => {
+                    self.u64(21).u64(1).u64(duration as u64)
+                }
+                crate::SpellShieldSpec::Reflect { duration } => {
+                    self.u64(21).u64(2).u64(duration as u64)
+                }
+            },
+            UseSpec::Invisibility(spec) => self
+                .u64(22)
+                .u64(spec.effect.0 as u64)
+                .u64(spec.fade_ticks as u64)
+                .u64(spec.duration as u64)
+                .int(spec.move_pct as i64)
+                .int(spec.backstab_damage as i64)
+                .u64(spec.break_ticks as u64)
+                .int(spec.magic_barrier as i64)
+                .flag(spec.phased)
+                .flag(spec.ally_castable),
+            UseSpec::Dust {
+                radius,
+                duration,
+                linger,
+                slow_pct,
+                damage,
+            } => self
+                .u64(23)
+                .int(radius as i64)
+                .u64(duration as u64)
+                .u64(linger as u64)
+                .int(slow_pct as i64)
+                .int(damage as i64),
+            UseSpec::GemScan {
+                active_radius,
+                duration,
+            } => self.u64(24).int(active_radius as i64).u64(duration as u64),
+            UseSpec::Smoke {
+                radius,
+                break_radius,
+                move_pct,
+                ticks,
+            } => self
+                .u64(25)
+                .int(radius as i64)
+                .int(break_radius as i64)
+                .int(move_pct as i64)
+                .u64(ticks as u64),
+            UseSpec::SoulRelease(spec) => self
+                .u64(26)
+                .int(spec.heal_per_second as i64)
+                .int(spec.damage_per_second as i64)
+                .u64(spec.current_hp_drain_pct as u64)
+                .u64(spec.restoration_cut_pct as u64)
+                .u64(spec.duration_ticks as u64)
+                .u64(spec.heal_effect.0 as u64)
+                .u64(spec.damage_effect.0 as u64)
+                .u64(spec.ground_duration_ticks as u64)
+                .int(spec.latch_range as i64)
+                .int(spec.latch_vision as i64)
+                .u64(spec.linger_vision_ticks as u64)
+                .flag(spec.true_sight_and_vision),
+            UseSpec::HolyLocket(spec) => self
+                .u64(27)
+                .int(spec.hp_per_charge as i64)
+                .int(spec.mana_per_charge as i64)
+                .int(spec.charge_radius as i64)
+                .int(spec.active_heal_amp_pct as i64)
+                .u64(spec.active_buff_ticks as u64)
+                .u64(spec.recharge_ticks as u64),
+            UseSpec::Bloodslinger(spec) => self
+                .u64(28)
+                .int(spec.speed as i64)
+                .int(spec.radius as i64)
+                .int(spec.impact_damage as i64)
+                .int(spec.damage_per_second as i64)
+                .int(spec.slow_min_pct as i64)
+                .int(spec.slow_max_pct as i64)
+                .u64(spec.debuff_ticks as u64),
+            UseSpec::Manta => self.u64(29),
+            UseSpec::UnholyToggle => self.u64(30),
+            UseSpec::Transmute => self.u64(31),
+            UseSpec::Dominate { overlord } => self.u64(32).flag(overlord),
+            UseSpec::Meteor {
+                radius,
+                impact_hp_pct,
+            } => self.u64(33).int(radius as i64).int(impact_hp_pct as i64),
+            UseSpec::StaticCharge => self.u64(34),
+            UseSpec::RapierToggle => self.u64(35),
         }
     }
 
@@ -821,6 +1188,7 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
         public_loot,
         public_placement,
         cooldown_in_inventory,
+        proximity_cooldown,
         pickup_lifetime,
         reincarnation,
         expiry_recovery,
@@ -829,6 +1197,8 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
         cost,
         secret_shop,
         charges,
+        max_charges,
+        charge_restore_ticks,
         stack_limit,
         cast_charges,
         cooldown,
@@ -872,6 +1242,12 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
         disassemble,
         on_attack,
         magic_block,
+        echo_strike,
+        spell_cast_proc,
+        passive_true_sight,
+        drops_on_death,
+        death_charge,
+        charge_barrier,
     } = *def;
     let fnv = Fnv::NEW
         .u64(id.0 as u64)
@@ -956,7 +1332,7 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
                 .int(laid.restoration_cut_pct as i64)
                 .u64(laid.affects as u64)
                 .flag(laid.pierces_immunity);
-            if laid.by_illusions
+            let fnv = if laid.by_illusions
                 || laid.armor_uses_potency
                 || laid.melee_slow_uses_potency
                 || laid.ranged_slow_uses_potency
@@ -968,6 +1344,53 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
                     .flag(laid.melee_slow_uses_potency)
                     .flag(laid.ranged_slow_uses_potency)
                     .flag(laid.restoration_uses_potency)
+            } else {
+                fnv
+            };
+            if laid.attack_slow != 0
+                || laid.ranged_attack_slow != 0
+                || laid.attack_slow_uses_potency
+                || laid.spell_amp_debuff_pct != 0
+                || laid.spell_amp_debuff_uses_potency
+                || laid.int_dps_milli != 0
+                || laid.max_hp_dps_milli != 0
+                || laid.lethal_dps
+                || laid.true_strike_on_proc
+                || laid.magic_resist_cut_pct != 0
+                || laid.magic_resist_cut_ticks != 0
+                || laid.magic_resist_cut_effect.is_some()
+                || laid.magic_resist_cut_uses_potency
+                || laid.mana_burn != 0
+                || laid.mana_burn_uses_potency
+                || laid.damage_per_burn_milli != 0
+                || laid.kill_stack_damage != 0
+                || laid.assist_stack_damage != 0
+                || laid.max_stack_damage != 0
+            {
+                let mr_effect = match laid.magic_resist_cut_effect {
+                    Some(effect) => effect.0 as u64 + 1,
+                    None => 0,
+                };
+                fnv.u64(0xD2)
+                    .int(laid.attack_slow as i64)
+                    .int(laid.ranged_attack_slow as i64)
+                    .flag(laid.attack_slow_uses_potency)
+                    .int(laid.spell_amp_debuff_pct as i64)
+                    .flag(laid.spell_amp_debuff_uses_potency)
+                    .int(laid.int_dps_milli as i64)
+                    .int(laid.max_hp_dps_milli as i64)
+                    .flag(laid.lethal_dps)
+                    .flag(laid.true_strike_on_proc)
+                    .int(laid.magic_resist_cut_pct as i64)
+                    .u64(laid.magic_resist_cut_ticks as u64)
+                    .u64(mr_effect)
+                    .flag(laid.magic_resist_cut_uses_potency)
+                    .int(laid.mana_burn as i64)
+                    .flag(laid.mana_burn_uses_potency)
+                    .int(laid.damage_per_burn_milli as i64)
+                    .int(laid.kill_stack_damage as i64)
+                    .int(laid.assist_stack_damage as i64)
+                    .int(laid.max_stack_damage as i64)
             } else {
                 fnv
             }
@@ -1058,6 +1481,59 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
         && (channel_ms as u64) * (crate::rules::TICKS_PER_SECOND as u64) != (duration as u64) * 1000
     {
         fnv = fnv.u64(0xDA).u64(channel_ms as u64);
+    }
+    if let Some(crate::ProximityCooldown { radius, accel_pct }) = proximity_cooldown {
+        fnv = fnv.u64(0xEE).int(radius as i64).int(accel_pct as i64);
+    }
+    if max_charges > 0 || charge_restore_ticks > 0 {
+        fnv = fnv
+            .u64(0xEF)
+            .u64(max_charges as u64)
+            .u64(charge_restore_ticks as u64);
+    }
+    if let Some(echo) = echo_strike {
+        fnv = fnv
+            .u64(0xF4)
+            .u64(echo.cooldown_ticks as u64)
+            .int(echo.slow_pct as i64)
+            .int(echo.attack_slow as i64)
+            .u64(echo.slow_ticks as u64);
+    }
+    if let Some(proc_spec) = spell_cast_proc {
+        fnv = fnv
+            .u64(0xF5)
+            .u64(proc_spec.enemy_effect.0 as u64)
+            .int(proc_spec.enemy_damage as i64)
+            .int(proc_spec.enemy_slow_pct as i64)
+            .u64(proc_spec.enemy_slow_ticks as u64)
+            .u64(proc_spec.enemy_cooldown as u64)
+            .int(proc_spec.ally_heal as i64)
+            .int(proc_spec.ally_haste_pct as i64)
+            .u64(proc_spec.ally_haste_ticks as u64)
+            .u64(proc_spec.ally_cooldown as u64);
+    }
+    if passive_true_sight != 0 {
+        fnv = fnv.u64(0xF6).int(passive_true_sight as i64);
+    }
+    if drops_on_death {
+        fnv = fnv.u64(0xF7);
+    }
+    if let Some(dc) = death_charge {
+        fnv = fnv
+            .u64(0xF8)
+            .int(dc.radius as i64)
+            .u64(dc.initial_charges as u64)
+            .u64(dc.additional_charges as u64);
+    }
+    if let Some(cb) = charge_barrier {
+        fnv = fnv
+            .u64(0xF9)
+            .u64(cb.max_charges as u64)
+            .u64(cb.recharge_ticks as u64)
+            .int(cb.barrier_per_stack as i64)
+            .int(cb.max_barrier as i64)
+            .u64(cb.duration_ticks as u64)
+            .u64(cb.move_speed_pct as u64);
     }
     fnv.0
 }

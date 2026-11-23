@@ -187,12 +187,18 @@ pub struct ItemData {
     pub channel: Ms,
     /// `AbilityCooldown`.
     pub cooldown: Ms,
+    /// Multi-level `AbilityCooldown` (e.g. Aeon Disk's escalating cooldowns); empty when single-level.
+    pub cooldown_levels: &'static [Ms],
     /// `AbilityManaCost`.
     pub mana: i32,
     /// `AbilityHealthCost`.
     pub health: i32,
     /// `ItemInitialCharges`.
     pub charges: u16,
+    /// `AbilityCharges`: maximum recharge-based charges (e.g. Hand of Midas, Consecrated Wraps).
+    pub max_charges: u8,
+    /// `AbilityChargeRestoreTime`: time to restore one recharge-based charge.
+    pub charge_restore_time: Ms,
     /// How many charges one stack holds: `ItemStackableMax`, every one a byte holds for a
     /// stackable item without it, none for one that does not stack.
     pub stack: u8,
@@ -260,9 +266,12 @@ impl ItemData {
         cast_point: Ms(0),
         channel: Ms(0),
         cooldown: Ms(0),
+        cooldown_levels: &[],
         mana: 0,
         health: 0,
         charges: 0,
+        max_charges: 0,
+        charge_restore_time: Ms(0),
         stack: 0,
         stock: None,
         purchasable: true,

@@ -492,6 +492,191 @@ macro_rules! with_modifier_kinds {
                 effect: EffectId,
                 count: u32,
             },
+            105 =>
+            /// Desolator Soul Stealer accumulated bonus attack damage (`modifier_item_desolator_soul_stealer`).
+            DesolatorSouls {
+                damage: i32,
+            },
+            106 =>
+            /// Separate non-cooldown-gated magic resistance reduction debuff laid on attack (Parasma).
+            LaidMagicResist {
+                item: ItemId,
+                potency: $crate::ItemPotency,
+            },
+            107 =>
+            /// Decaying 100% movement slow applied by Diffusal Blade Inhibit / Disperser Suppress.
+            PurgeSlow {
+                rate: u8,
+            },
+            108 =>
+            /// Phased, unslowable decaying speed burst applied by Disperser Suppress on self/ally.
+            SuppressBuff {
+                speed_pct: i32,
+                rate: u8,
+            },
+            109 =>
+            /// Swift Blink post-land phased speed + Agility buff (`modifier_item_swift_blink_buff`).
+            SwiftBlink {
+                move_pct: i32,
+                bonus_agi: i32,
+            },
+            110 =>
+            /// Overwhelming Blink slow + Strength-scaled DoT (`modifier_item_overwhelming_blink_debuff`).
+            OverwhelmingBlink {
+                move_slow: i32,
+                attack_slow: i32,
+                total_dot: i32,
+                ticks_total: u16,
+                ticks_done: u16,
+                damage_amp_bp: i32,
+            },
+            111 =>
+            /// Hurricane Pike unlimited attack range + attack speed vs `target` (`modifier_item_hurricane_pike_range`).
+            HurricanePikeRange {
+                target: bota_proto::EntityId,
+                attacks_left: u8,
+                bonus_as: i32,
+            },
+            112 =>
+            /// Eul's Scepter / Wind Waker invulnerable cyclone (`modifier_eul_cyclone` / `modifier_wind_waker`).
+            Cyclone {
+                effect: EffectId,
+                drop_damage: i32,
+                movable_speed: i32,
+                damage_amp_bp: i32,
+            },
+            113 =>
+            /// Transferred Linken's Sphere single-charge spell block (`modifier_item_sphere_target`).
+            SpellBlock,
+            114 =>
+            /// Lotus Orb Echo Shell spell reflection (`modifier_item_lotus_orb_active`).
+            EchoShell,
+            115 =>
+            /// Reusable item invisibility with fade delay, speed, backstab, Break, and magic barrier.
+            ItemInvis {
+                effect: EffectId,
+                fade_left: u16,
+                move_pct: i32,
+                backstab_damage: i32,
+                break_ticks: u16,
+                magic_barrier_left: i32,
+                phased: bool,
+            },
+            116 =>
+            /// Dust of Appearance reveal and slow (`modifier_item_dustofappearance`).
+            DustRevealed {
+                slow_pct: i32,
+            },
+            117 =>
+            /// Smoke of Deceit team disguise (`modifier_smoke_of_deceit`).
+            SmokeOfDeceit {
+                move_pct: i32,
+                break_radius: i32,
+            },
+            118 =>
+            /// Phylactery / Caduceus enemy spell-proc slow (`modifier_item_phylactery_slow` / `modifier_item_caduceus_slow`).
+            CaduceusSlow {
+                effect: EffectId,
+                slow_pct: i32,
+            },
+            119 =>
+            /// Caduceus allied spell-proc haste (`modifier_item_caduceus_haste`).
+            CaduceusHaste {
+                move_pct: i32,
+            },
+            120 =>
+            /// Echo Sabre / Harpoon melee double-strike slow (`modifier_echo_sabre_debuff`).
+            EchoSabreSlow {
+                slow_pct: i32,
+                attack_slow: i32,
+            },
+            121 =>
+            /// Urn of Shadows / Spirit Vessel / Essence Distiller ally heal over time,
+            /// broken by enemy player or Roshan damage.
+            SoulHeal {
+                effect: EffectId,
+                heal_per_second: i32,
+            },
+            122 =>
+            /// Urn of Shadows / Spirit Vessel / Essence Distiller enemy damage over time,
+            /// optional current-HP % drain, optional restoration reduction, and optional vision/True Sight.
+            SoulDamage {
+                effect: EffectId,
+                dps: i32,
+                current_hp_pct: u8,
+                restoration_cut_pct: u8,
+                true_sight_and_vision: bool,
+                since: u32,
+                damage_amp_bp: i32,
+            },
+            123 =>
+            /// Holy Locket active incoming Health Restoration amplification buff.
+            HealAmpBuff {
+                effect: EffectId,
+                amp_pct: i32,
+            },
+            124 =>
+            /// Bloodslinger impact debuff: periodic magical damage and decaying movement slow.
+            BloodslingerDebuff {
+                slow_min_pct: u8,
+                slow_max_pct: u8,
+                total_ticks: u16,
+                dps: i32,
+                since: u32,
+                damage_amp_bp: i32,
+            },
+            125 =>
+            /// Consecrated Wraps all-damage barrier granted on taking enemy/Roshan damage.
+            ConsecratedBarrier {
+                left: i32,
+                stacks: u8,
+            },
+            126 =>
+            /// Manta Style split invulnerability (`modifier_manta_phase`): hidden & invulnerable for 0.1s.
+            MantaPhase,
+            127 =>
+            /// Armlet of Mordiggian / Berserker's Sabatons active Unholy Strength toggle
+            /// (`modifier_item_armlet_unholy_strength`).
+            UnholyStrength {
+                item: ItemId,
+                ramp_ticks: u8,
+                since: u32,
+            },
+            128 =>
+            /// Aeon Disk Combo Breaker buff (`modifier_item_aeon_disk_buff`): 0 dmg in/out, 75% status resist.
+            ComboBreaker,
+            129 =>
+            /// Helm of the Dominator / Overlord dominated creep (`modifier_dominated`).
+            Dominated {
+                overlord: bool,
+            },
+            130 =>
+            /// Meteor Hammer / Starforge burn and slow debuff (`modifier_meteor_hammer_burn`).
+            MeteorBurn {
+                dps: i32,
+                slow_pct: u8,
+                building_pct: u8,
+                since: u32,
+                damage_amp_bp: i32,
+            },
+            131 =>
+            /// Mjollnir Static Charge ally buff (`modifier_item_mjollnir_static`).
+            StaticCharge {
+                next_proc_tick: u32,
+            },
+            132 =>
+            /// Consecrated Wraps movement speed burst granted on gaining a charge.
+            ConsecratedSpeed {
+                move_pct: u8,
+            },
+            133 =>
+            /// Starforge passive Frostfire Burn applied on stun expiry (`modifier_item_starforge_frostfire_burn`).
+            StarforgeFrostfireBurn {
+                dps: i32,
+                slow_pct: u8,
+                since: u32,
+                damage_amp_bp: i32,
+            },
         }
     };
 }
@@ -663,6 +848,43 @@ impl ModifierKind {
             ModifierKind::Maledict { .. } => EffectId::MALEDICT,
             ModifierKind::VoodooSwitcheroo => EffectId::VOODOO_SWITCHEROO,
             ModifierKind::GrisGrisCounter { .. } => EffectId::GRISGRIS_COUNTER,
+            ModifierKind::DesolatorSouls { .. } => EffectId::DESOLATOR_SOUL_STEALER,
+            ModifierKind::LaidMagicResist { item, .. } => {
+                match crate::ITEMS[item.0 as usize].on_attack {
+                    Some(laid) => match laid.magic_resist_cut_effect {
+                        Some(effect) => effect,
+                        None => panic!("an item without a magic resist cut laid one"),
+                    },
+                    None => panic!("an item that lays nothing laid a magic resist cut"),
+                }
+            }
+            ModifierKind::PurgeSlow { .. } => EffectId::DIFFUSAL_BLADE_SLOW,
+            ModifierKind::SuppressBuff { .. } => EffectId::DISPERSER_MOVESPEED_BUFF,
+            ModifierKind::SwiftBlink { .. } => EffectId::SWIFT_BLINK,
+            ModifierKind::OverwhelmingBlink { .. } => EffectId::OVERWHELMING_BLINK,
+            ModifierKind::HurricanePikeRange { .. } => EffectId::HURRICANE_PIKE_RANGE,
+            ModifierKind::Cyclone { effect, .. } => effect,
+            ModifierKind::SpellBlock => EffectId::SPHERE_TARGET,
+            ModifierKind::EchoShell => EffectId::LOTUS_ORB_ACTIVE,
+            ModifierKind::ItemInvis { effect, .. } => effect,
+            ModifierKind::DustRevealed { .. } => EffectId::DUST_OF_APPEARANCE,
+            ModifierKind::SmokeOfDeceit { .. } => EffectId::RUNE_DISGUISE,
+            ModifierKind::CaduceusSlow { effect, .. } => effect,
+            ModifierKind::CaduceusHaste { .. } => EffectId::CADUCEUS_HASTE,
+            ModifierKind::EchoSabreSlow { .. } => EffectId::ECHO_SABRE_SLOW,
+            ModifierKind::SoulHeal { effect, .. }
+            | ModifierKind::SoulDamage { effect, .. }
+            | ModifierKind::HealAmpBuff { effect, .. } => effect,
+            ModifierKind::BloodslingerDebuff { .. } => EffectId::BLOODSLINGER_DEBUFF,
+            ModifierKind::ConsecratedBarrier { .. } => EffectId::CONSECRATED_WRAPS_BARRIER,
+            ModifierKind::MantaPhase => EffectId::MANTA_PHASE,
+            ModifierKind::UnholyStrength { .. } => EffectId::UNHOLY_STRENGTH,
+            ModifierKind::ComboBreaker => EffectId::AEON_DISK_BUFF,
+            ModifierKind::Dominated { .. } => EffectId::DOMINATED,
+            ModifierKind::MeteorBurn { .. } => EffectId::METEOR_HAMMER_BURN,
+            ModifierKind::StaticCharge { .. } => EffectId::MJOLLNIR_STATIC,
+            ModifierKind::ConsecratedSpeed { .. } => EffectId::CONSECRATED_WRAPS_SPEED_BUFF,
+            ModifierKind::StarforgeFrostfireBurn { .. } => EffectId::STARFORGE_FROSTFIRE_BURN,
         }
     }
 
@@ -684,7 +906,12 @@ impl ModifierKind {
     /// Whether whatever wears it takes nobody on of its own accord, as Dota's
     /// `MODIFIER_PROPERTY_DISABLE_AUTOATTACK`.
     pub const fn disables_auto_attack(self) -> bool {
-        matches!(self, ModifierKind::FountainInvulnerable)
+        matches!(
+            self,
+            ModifierKind::FountainInvulnerable
+                | ModifierKind::ItemInvis { .. }
+                | ModifierKind::SmokeOfDeceit { .. }
+        )
     }
 
     /// Whether wearing it keeps a unit from hiding: it is seen though it would be invisible,
@@ -692,7 +919,13 @@ impl ModifierKind {
     pub const fn reveals(self) -> bool {
         matches!(
             self,
-            ModifierKind::Dismembered { .. } | ModifierKind::ManaDrain { ally: false, .. }
+            ModifierKind::Dismembered { .. }
+                | ModifierKind::ManaDrain { ally: false, .. }
+                | ModifierKind::DustRevealed { .. }
+                | ModifierKind::SoulDamage {
+                    true_sight_and_vision: true,
+                    ..
+                }
         )
     }
 
@@ -700,7 +933,9 @@ impl ModifierKind {
     pub const fn mutes(self) -> bool {
         matches!(
             self,
-            ModifierKind::HookFollowthrough | ModifierKind::Hexed { .. }
+            ModifierKind::HookFollowthrough
+                | ModifierKind::Hexed { .. }
+                | ModifierKind::Cyclone { .. }
         )
     }
 
@@ -756,11 +991,22 @@ impl ModifierKind {
             | ModifierKind::EarthSpikeStun { .. }
             | ModifierKind::HookFollowthrough
             | ModifierKind::StormboltHide
-            | ModifierKind::VoodooSwitcheroo => kind == Control::Stun,
+            | ModifierKind::VoodooSwitcheroo
+            | ModifierKind::MantaPhase => kind == Control::Stun,
+            ModifierKind::Cyclone { movable_speed, .. } => {
+                if movable_speed > 0 {
+                    matches!(kind, Control::Silence | Control::Disarm)
+                } else {
+                    kind == Control::Stun
+                }
+            }
             ModifierKind::Hexed { .. } => matches!(kind, Control::Silence | Control::Disarm),
             ModifierKind::Swallowed { lock_ticks } => lock_ticks > 0 && kind == Control::Stun,
             ModifierKind::Rooted => kind == Control::Root,
             ModifierKind::Disarmed => kind == Control::Disarm,
+            ModifierKind::ItemBuff { .. } => {
+                crate::item_modifier(self).is_some_and(|template| template.control == Some(kind))
+            }
             _ => false,
         }
     }
@@ -779,13 +1025,17 @@ impl ModifierKind {
             ModifierKind::Shielded
             | ModifierKind::SpellImmunity
             | ModifierKind::ManaDrainImmunity { .. } => StatusFlags::MAGIC_IMMUNE,
-            ModifierKind::Slowed { .. } | ModifierKind::ManaDrain { ally: false, .. } => {
-                StatusFlags::SLOWED
-            }
+            ModifierKind::Slowed { .. }
+            | ModifierKind::ManaDrain { ally: false, .. }
+            | ModifierKind::DustRevealed { .. }
+            | ModifierKind::CaduceusSlow { .. }
+            | ModifierKind::EchoSabreSlow { .. } => StatusFlags::SLOWED,
+            ModifierKind::OverwhelmingBlink { .. } => StatusFlags::SLOWED | StatusFlags::DOT,
             ModifierKind::Shadowraze { slow_pct, .. } if slow_pct > 0 => StatusFlags::SLOWED,
             ModifierKind::Burning { .. }
             | ModifierKind::Dismembered { .. }
-            | ModifierKind::Rot { .. } => StatusFlags::DOT,
+            | ModifierKind::Rot { .. }
+            | ModifierKind::SoulDamage { .. } => StatusFlags::DOT,
             ModifierKind::Rotting { .. } | ModifierKind::ShadowStrike { .. } => {
                 StatusFlags::SLOWED | StatusFlags::DOT
             }
@@ -796,12 +1046,21 @@ impl ModifierKind {
                 StatusFlags::DOT | if facing_away { StatusFlags::SLOWED } else { 0 }
             }
             ModifierKind::Feared => StatusFlags::FEARED,
-            ModifierKind::BloodGrenade { .. } => StatusFlags::SLOWED | StatusFlags::DOT,
+            ModifierKind::BloodGrenade { .. } | ModifierKind::BloodslingerDebuff { .. } => {
+                StatusFlags::SLOWED | StatusFlags::DOT
+            }
+            ModifierKind::MeteorBurn { slow_pct, .. }
+            | ModifierKind::StarforgeFrostfireBurn { slow_pct, .. } => {
+                StatusFlags::DOT | if slow_pct > 0 { StatusFlags::SLOWED } else { 0 }
+            }
             ModifierKind::Laid { item, .. } => match crate::ITEMS[item.0 as usize].on_attack {
                 Some(laid) => {
                     let slows = laid.slow_pct > 0 || laid.ranged_slow_pct > 0;
-                    (if laid.dps > 0 { StatusFlags::DOT } else { 0 })
-                        | (if slows { StatusFlags::SLOWED } else { 0 })
+                    (if laid.has_periodic_damage() {
+                        StatusFlags::DOT
+                    } else {
+                        0
+                    }) | (if slows { StatusFlags::SLOWED } else { 0 })
                 }
                 None => 0,
             },
@@ -813,13 +1072,17 @@ impl ModifierKind {
                 }
             }
             ModifierKind::ItemBuff { .. } => {
+                let template = crate::item_modifier(self);
                 let slow = self
                     .stat_buff()
                     .is_some_and(|(buff, level)| buff.get(crate::Stat::MovePct, level) < 0);
-                let burns =
-                    crate::item_modifier(self).is_some_and(|template| template.pulse.is_some());
+                let burns = template.is_some_and(|t| t.pulse.is_some());
+                let immune = template.is_some_and(|t| t.debuff_immune);
+                let stunned = template.is_some_and(|t| t.control == Some(Control::Stun));
                 (if slow { StatusFlags::SLOWED } else { 0 })
                     | (if burns { StatusFlags::DOT } else { 0 })
+                    | (if immune { StatusFlags::MAGIC_IMMUNE } else { 0 })
+                    | (if stunned { StatusFlags::STUNNED } else { 0 })
             }
             ModifierKind::Spell {
                 ability,
@@ -854,14 +1117,23 @@ impl ModifierKind {
             | ModifierKind::Counter { count, .. }
             | ModifierKind::GrisGrisCounter { gold: count, .. }
             | ModifierKind::NeutralUpgrade { count } => Some(count),
+            ModifierKind::DesolatorSouls { damage } => {
+                Some(if damage > 0 { damage as u32 } else { 0 })
+            }
             ModifierKind::CounterHelix { count, .. } => Some(count as u32),
             ModifierKind::CounterHelixDamageReduction { stacks } => Some(stacks as u32),
             ModifierKind::Feasting { souls, .. } | ModifierKind::FeastLinger { souls } => {
                 Some(souls as u32)
             }
-            ModifierKind::RuneShield { left } | ModifierKind::Barrier { left, .. } => {
+            ModifierKind::RuneShield { left }
+            | ModifierKind::Barrier { left, .. }
+            | ModifierKind::ConsecratedBarrier { left, .. } => {
                 Some(if left > 0 { left as u32 } else { 0 })
             }
+            ModifierKind::HurricanePikeRange { attacks_left, .. } => Some(attacks_left as u32),
+            ModifierKind::ItemInvis {
+                magic_barrier_left, ..
+            } if magic_barrier_left > 0 => Some(magic_barrier_left as u32),
             ModifierKind::RuneRegeneration { damped } => Some(if damped > 0 {
                 crate::REGENERATION_DAMPED_PCT as u32
             } else {
@@ -948,6 +1220,11 @@ impl ModifierKind {
 
     /// The same stat representation for hero stat buffs, spells, and item grants.
     pub const fn stat_buff(self) -> Option<(crate::Buff, u8)> {
+        self.stat_buff_for(false)
+    }
+
+    /// Stat representation selecting `ranged_buff` when present for ranged wearers.
+    pub const fn stat_buff_for(self, ranged: bool) -> Option<(crate::Buff, u8)> {
         match self {
             Self::StatBuff { buff, .. } => Some((buff, 1)),
             Self::ItemBuff {
@@ -957,10 +1234,14 @@ impl ModifierKind {
                 ..
             } => {
                 let template = crate::ITEMS[item.0 as usize].modifiers[index as usize];
+                let base = match template.ranged_buff {
+                    Some(rb) if ranged => rb,
+                    _ => template.buff,
+                };
                 let buff = if template.stacking {
-                    template.buff.scaled(amount)
+                    base.scaled(amount)
                 } else {
-                    template.buff
+                    base
                 };
                 Some((buff, 1))
             }

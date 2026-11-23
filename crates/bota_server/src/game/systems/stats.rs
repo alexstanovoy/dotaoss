@@ -21,6 +21,7 @@ use super::grenade::grenade_of;
 pub struct StatsCx<'a> {
     pub entities: &'a EntityAllocator,
     pub lairs: &'a [crate::game::Lair],
+    pub seats: &'a [crate::game::Seat],
     pub def: &'a Table<Def>,
     pub level: &'a Table<Level>,
     /// Upgrade intervals a creep spawned after.
@@ -28,6 +29,7 @@ pub struct StatsCx<'a> {
     /// Health and damage a creep was raised with beyond its kind.
     pub bonus: &'a Table<StatBonus>,
     pub inventory: &'a Table<Inventory>,
+    pub owner: &'a Table<bota_proto::SlotId>,
     pub modifiers: &'a Table<Modifiers>,
     pub applied: &'a Table<AppliedModifiers>,
     /// What each entity has learned, for what its passives are worth.
@@ -59,11 +61,13 @@ pub fn derive_stats(cx: StatsCx<'_>) {
     let StatsCx {
         entities,
         lairs,
+        seats,
         def,
         level,
         upgrades,
         bonus,
         inventory,
+        owner,
         modifiers,
         applied,
         abilities,
@@ -111,10 +115,11 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             .get(entity)
             .map_or(rules::NOMINAL_BP, |on_it| fold_applied(&mut now, on_it));
         let ranged = kind.projectile_speed.is_some();
+        let holder_slot = owner.get(entity).copied();
         let carried = inventory
             .get(entity)
             .filter(|_| !kind.porter)
-            .map(|bag| super::gear::carried_bonus_for(bag, ranged, illusion));
+            .map(|bag| super::gear::carried_bonus_for_holder(bag, ranged, illusion, holder_slot));
         // Every percent change of the pace and of the main attack damage is
         // summed and taken once, and flat bonus damage is added after, as
         // Dota works movement speed and attack damage out.
@@ -125,9 +130,10 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             .map(|j| j.modifier(entity));
         now.spell_immune |= wears(ModifierKind::SpellImmunity)
             || modifiers.get(entity).is_some_and(|on_it| {
-                on_it
-                    .active()
-                    .any(|h| matches!(h.kind, ModifierKind::ManaDrainImmunity { .. }))
+                on_it.active().any(|h| {
+                    matches!(h.kind, ModifierKind::ManaDrainImmunity { .. })
+                        || bota_core::item_modifier(h.kind).is_some_and(|t| t.debuff_immune)
+                })
             });
         let spell_immune = now.spell_immune;
         let working = || {
@@ -148,24 +154,59 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         // What the items carried keep off a slow, of what the modifiers on it let through.
         let carried_slow_keep =
             rules::NOMINAL_BP - carried.as_ref().map_or(0, |carried| carried.slow_resist_bp);
-        let slow_keep =
-            resistance_keep(working(), Stat::SlowResistPct) * carried_slow_keep / rules::NOMINAL_BP;
+        let unholy_slow_keep = working()
+            .filter_map(|held| match held.kind {
+                ModifierKind::UnholyStrength { item, .. } => {
+                    let pct = item_def(item)
+                        .map_or(0, |d| d.value_int("unholy_bonus_slow_resistance"))
+                        .clamp(0, 99);
+                    Some(rules::NOMINAL_BP - pct * rules::NOMINAL_BP / 100)
+                }
+                _ => None,
+            })
+            .fold(rules::NOMINAL_BP, |acc, keep| {
+                acc * keep / rules::NOMINAL_BP
+            });
+        let slow_keep = resistance_keep(working(), Stat::SlowResistPct) * carried_slow_keep
+            / rules::NOMINAL_BP
+            * unholy_slow_keep
+            / rules::NOMINAL_BP;
         now.slow_resist_bp = rules::NOMINAL_BP - slow_keep;
         let carried_status_keep = rules::NOMINAL_BP
             - carried
                 .as_ref()
                 .map_or(0, |carried| carried.status_resist_bp);
+        let aeon_status_keep = if working().any(|h| h.kind == ModifierKind::ComboBreaker) {
+            let pct = item_def(bota_proto::ItemId::AEON_DISK)
+                .map_or(75, |d| d.value_int("status_resistance"))
+                .clamp(0, 99);
+            rules::NOMINAL_BP - pct * rules::NOMINAL_BP / 100
+        } else {
+            rules::NOMINAL_BP
+        };
         now.status_resist_bp = rules::NOMINAL_BP
             - (rules::NOMINAL_BP - now.status_resist_bp)
                 * resistance_keep(working(), Stat::StatusResistPct)
                 / rules::NOMINAL_BP
                 * carried_status_keep
+                / rules::NOMINAL_BP
+                * aeon_status_keep
                 / rules::NOMINAL_BP;
         now.illusion_attack_taken_bp = resistance_keep(working(), Stat::IllusionAttackReductionPct);
         let mut sums = Sums::of(modifiers.get(entity));
         sums.pace.slow_keep_bp = slow_keep;
         if let Some(carried) = carried {
             add_carried(&mut now, &mut sums, &carried, illusion, night);
+        }
+        if !illusion
+            && seats
+                .iter()
+                .any(|seat| seat.unit == Some(entity) && seat.upgrades.moon_shard)
+        {
+            now.attack_speed += Fixed::from_int(bota_core::MOON_SHARD_CONSUMED_AS);
+            if night {
+                now.vision += Fixed::from_int(bota_core::MOON_SHARD_CONSUMED_NIGHT_VISION);
+            }
         }
         let book = abilities.get(entity);
         let mut talent_magic_resist_pct = 0;
@@ -202,6 +243,33 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         // A Break leaves the flesh heap whole, and the souls held work on:
         // it only stops new souls from being gathered (Liquipedia, Break).
         add_heap(&mut now, held(ModifierKind::flesh_heap), book);
+        for m in working() {
+            match m.kind {
+                ModifierKind::SwiftBlink { bonus_agi, .. } => {
+                    now.attributes.agility += Fixed::from_int(bonus_agi);
+                }
+                ModifierKind::UnholyStrength {
+                    item, ramp_ticks, ..
+                } => {
+                    now.attributes.strength +=
+                        super::item_wave_e::unholy_strength_bonus_str(item, ramp_ticks);
+                }
+                _ => {}
+            }
+        }
+        if !illusion
+            && kind.kind == bota_proto::UnitKind::Hero
+            && let Some(bag) = inventory.get(entity)
+        {
+            for stack in bag.slots.iter().take(rules::INVENTORY_SLOTS).flatten() {
+                if stack.mute == 0
+                    && let Some(def) = item_def(stack.id)
+                    && def.passive_true_sight > 0
+                {
+                    now.true_sight = now.true_sight.max(rules::units(def.passive_true_sight));
+                }
+            }
+        }
         from_attributes(&mut now);
         if talent_magic_resist_pct != 0 {
             let resist_bp = (talent_magic_resist_pct * rules::NOMINAL_BP / 100)
@@ -263,6 +331,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             }
         }
         sums.pace.change_bp(-sums.laid_slow_bp);
+        now.attack_speed -= Fixed::from_int(sums.laid_attack_slow);
         // Ethereal form does nothing while its wearer is spell immune (Dota 7.39e: "Ghost Form is
         // no longer active while the wearer is Debuff Immune"); its cut stacks multiplicatively
         // with every other.
@@ -273,7 +342,8 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         // Positive and negative Health Restoration stack separately (Dota 7.39).
         let restoration_amp_bp = carried
             .as_ref()
-            .map_or(0, |carried| carried.restoration_amp_bp);
+            .map_or(0, |carried| carried.restoration_amp_bp)
+            + sums.restoration_amp_bp;
         let restoration_keep_bp = sums.restoration_keep_bp
             * (rules::NOMINAL_BP - sums.restoration_cut_bp)
             / rules::NOMINAL_BP;
@@ -382,9 +452,12 @@ impl Pace {
             pct_bp: 0,
             slow_keep_bp: rules::NOMINAL_BP,
             hasted: on_it.is_some_and(|on_it| {
-                on_it
-                    .active()
-                    .any(|held| matches!(held.kind, ModifierKind::Haste { .. }))
+                on_it.active().any(|held| {
+                    matches!(
+                        held.kind,
+                        ModifierKind::Haste { .. } | ModifierKind::SuppressBuff { .. }
+                    )
+                })
             }),
         }
     }
@@ -452,7 +525,12 @@ fn follow_pools(
     }
     if let Some(mp) = mana {
         mp.mana = before.map_or(now.max_mana, |before| {
-            follow(mp.mana, before.max_mana, now.max_mana)
+            if before.max_mana == now.max_mana && now.temp_mana > 0 {
+                let cap = now.max_mana + Fixed::from_int(now.temp_mana);
+                mp.mana.clamp(Fixed::ZERO, cap)
+            } else {
+                follow(mp.mana, before.max_mana, now.max_mana)
+            }
         });
     }
 }
@@ -515,10 +593,13 @@ struct Sums {
     /// attacks laid: Dota's Frost-based items do not stack, "the highest
     /// values take priority" (7.39).
     restoration_cut_bp: i32,
+    restoration_amp_bp: i32,
     restoration_keep_bp: i32,
     restoration_redirect_pct: i32,
     /// Basis points of pace lost to the strongest of what attacks laid, added to other slows.
     laid_slow_bp: i32,
+    laid_attack_slow: i32,
+    kill_stack_cap: i32,
     /// The magic resistance cut of the strongest ethereal form worn: several do not stack
     /// (Liquipedia, Ghost Scepter: "the one with higher value takes priority"). Absent for one
     /// that wears none.
@@ -536,9 +617,12 @@ impl Sums {
             bonus_damage: 0,
             bonus_spread: 0,
             restoration_cut_bp: 0,
+            restoration_amp_bp: 0,
             restoration_keep_bp: rules::NOMINAL_BP,
             restoration_redirect_pct: 0,
             laid_slow_bp: 0,
+            laid_attack_slow: 0,
+            kill_stack_cap: 0,
             ethereal_pct: None,
         }
     }
@@ -623,6 +707,10 @@ fn add_carried(now: &mut Stats, sums: &mut Sums, carried: &Carried, illusion: bo
         carried.ranged_range
     };
     now.attack_range += Fixed::from_int(range);
+    if let Some(speed) = &mut now.projectile_speed {
+        *speed += Fixed::from_int(carried.projectile_speed_bonus);
+    }
+    sums.kill_stack_cap = carried.kill_stack_cap;
 }
 
 /// What the flesh heap has kept, worth strength by the stack, what the
@@ -664,8 +752,8 @@ fn add_modifiers<'a>(
                     add_buff(now, sums, &buff, level, wearer);
                 }
             }
-            ModifierKind::ItemBuff { .. } => {
-                if let Some((buff, level)) = held.kind.stat_buff() {
+            ModifierKind::ItemBuff { amount, .. } => {
+                if let Some((buff, level)) = held.kind.stat_buff_for(wearer.ranged) {
                     add_buff(
                         now,
                         sums,
@@ -676,6 +764,22 @@ fn add_modifiers<'a>(
                             ..wearer
                         },
                     );
+                }
+                if let Some(template) = bota_core::item_modifier(held.kind) {
+                    if template.active_damage_block.is_some()
+                        && amount > 0
+                        && now
+                            .damage_block
+                            .is_none_or(|best| amount > best.amount || best.chance != Odds::ALWAYS)
+                    {
+                        now.damage_block = Some(bota_core::DamageBlock {
+                            chance: Odds::ALWAYS,
+                            amount,
+                        });
+                    }
+                    if template.temp_mana > 0 && amount > 0 {
+                        now.temp_mana = now.temp_mana.saturating_add(amount);
+                    }
                 }
                 match super::restoration::effect(held, modifiers) {
                     Some(super::restoration::Effect::Cut(pct)) => {
@@ -780,10 +884,47 @@ fn add_modifiers<'a>(
                     now.armor -= laid.armor_at(potency);
                     let slow = laid.slow_bp_at(wearer.ranged, potency);
                     sums.laid_slow_bp = sums.laid_slow_bp.max(slow.clamp(0, rules::NOMINAL_BP));
+                    let as_slow = laid.attack_slow_at(wearer.ranged, potency);
+                    sums.laid_attack_slow = sums.laid_attack_slow.max(as_slow.max(0));
                     let cut = laid.restoration_cut_bp_at(potency);
                     sums.restoration_cut_bp =
                         sums.restoration_cut_bp.max(cut.clamp(0, rules::NOMINAL_BP));
+                    let spell_cut = laid.spell_amp_debuff_bp_at(potency);
+                    now.spell_amp_debuff_bp = now.spell_amp_debuff_bp.max(spell_cut.max(0));
                 }
+            }
+            ModifierKind::DesolatorSouls { damage } => {
+                if sums.kill_stack_cap > 0 {
+                    sums.bonus_damage +=
+                        kept(wearer.illusion, damage.clamp(0, sums.kill_stack_cap));
+                }
+            }
+            ModifierKind::LaidMagicResist { item, potency } => {
+                if let Some(laid) = item_def(item).and_then(|def| def.on_attack) {
+                    let cut = laid.magic_resist_cut_pct_at(potency);
+                    if cut > 0 {
+                        let_more_magic_through(now, cut);
+                    }
+                }
+            }
+            ModifierKind::PurgeSlow { rate } => {
+                let pct = super::item_wave_b::decaying_step_pct(
+                    100,
+                    rate,
+                    held.ticks_left,
+                    held.ticks_total,
+                );
+                sums.pace.change(-pct.clamp(0, 100));
+            }
+            ModifierKind::SuppressBuff { speed_pct, rate } => {
+                now.phased = true;
+                let pct = super::item_wave_b::decaying_step_pct(
+                    speed_pct,
+                    rate,
+                    held.ticks_left,
+                    held.ticks_total,
+                );
+                sums.pace.change(pct.max(0));
             }
             ModifierKind::MagicBroken { pct } => let_more_magic_through(now, pct),
             ModifierKind::Ethereal { pct } => {
@@ -879,7 +1020,160 @@ fn add_modifiers<'a>(
                     bota_core::culling_blade_armor_bonus(count, wearer.culling_level),
                 );
             }
-            ModifierKind::DelayedSpell { .. }
+            ModifierKind::SwiftBlink { move_pct, .. } => {
+                now.phased = true;
+                sums.pace.change(move_pct);
+            }
+            ModifierKind::OverwhelmingBlink {
+                move_slow,
+                attack_slow,
+                ..
+            } => {
+                sums.pace.change(-move_slow);
+                now.attack_speed -= Fixed::from_int(attack_slow);
+            }
+            ModifierKind::HurricanePikeRange { bonus_as, .. } => {
+                now.attack_speed += Fixed::from_int(bonus_as);
+            }
+            ModifierKind::Cyclone { movable_speed, .. } => {
+                now.invulnerable = true;
+                now.phased = true;
+                if movable_speed > 0 {
+                    sums.absolute_pace = Some(movable_speed);
+                }
+            }
+            ModifierKind::ItemInvis {
+                fade_left,
+                move_pct,
+                phased,
+                ..
+            } => {
+                if fade_left == 0 {
+                    now.hides = true;
+                }
+                if move_pct != 0 {
+                    sums.pace.change(move_pct);
+                }
+                if phased {
+                    now.phased = true;
+                }
+            }
+            ModifierKind::DustRevealed { slow_pct } => {
+                if slow_pct != 0 {
+                    sums.pace.change(-slow_pct);
+                }
+            }
+            ModifierKind::SmokeOfDeceit { move_pct, .. } => {
+                now.hides = true;
+                now.true_sight_immune = true;
+                if move_pct != 0 {
+                    sums.pace.change(move_pct);
+                }
+            }
+            ModifierKind::CaduceusSlow { slow_pct, .. } => {
+                sums.pace.change(-slow_pct);
+            }
+            ModifierKind::EchoSabreSlow {
+                slow_pct,
+                attack_slow,
+            } => {
+                sums.pace.change(-slow_pct);
+                now.attack_speed -= Fixed::from_int(attack_slow);
+            }
+            ModifierKind::CaduceusHaste { move_pct } => {
+                sums.pace.change(move_pct);
+            }
+            ModifierKind::SoulDamage {
+                restoration_cut_pct,
+                ..
+            } => {
+                if restoration_cut_pct > 0 {
+                    let cut = i32::from(restoration_cut_pct).clamp(0, 100) * 100;
+                    sums.restoration_keep_bp =
+                        sums.restoration_keep_bp * (rules::NOMINAL_BP - cut) / rules::NOMINAL_BP;
+                }
+            }
+            ModifierKind::HealAmpBuff { amp_pct, .. } => {
+                sums.restoration_amp_bp += amp_pct * 100;
+            }
+            ModifierKind::BloodslingerDebuff {
+                slow_min_pct,
+                slow_max_pct,
+                total_ticks,
+                ..
+            } => {
+                let min_s = i32::from(slow_min_pct);
+                let max_s = i32::from(slow_max_pct);
+                let total = i32::from(total_ticks).max(1);
+                let left = (held.ticks_left.unwrap_or(0) as i32).clamp(0, total);
+                let slow = min_s + (max_s - min_s) * left / total;
+                sums.pace.change(-slow);
+            }
+            ModifierKind::ConsecratedSpeed { move_pct } => {
+                if move_pct > 0 {
+                    sums.pace.change(i32::from(move_pct));
+                }
+            }
+            ModifierKind::ConsecratedBarrier { .. } => {}
+            ModifierKind::MantaPhase => {
+                now.invulnerable = true;
+            }
+            ModifierKind::UnholyStrength { item, .. } => {
+                if let Some(def) = item_def(item) {
+                    let dmg = def.value_int("unholy_bonus_damage");
+                    let arm = def.value_int("unholy_bonus_armor");
+                    sums.bonus_damage += kept(wearer.illusion, dmg);
+                    now.armor += kept(wearer.illusion, Fixed::from_int(arm));
+                    if item == bota_proto::ItemId::BERSERKERS_SABATONS {
+                        now.phased = true;
+                        let ms_pct = if wearer.ranged {
+                            def.value_int("phase_movement_speed_range")
+                        } else {
+                            def.value_int("phase_movement_speed")
+                        };
+                        sums.pace.change(ms_pct);
+                    }
+                }
+            }
+            ModifierKind::Dominated { overlord } => {
+                let item = if overlord {
+                    bota_proto::ItemId::HELM_OF_THE_OVERLORD
+                } else {
+                    bota_proto::ItemId::HELM_OF_THE_DOMINATOR
+                };
+                if let Some(def) = item_def(item) {
+                    let min_hp = Fixed::from_int(def.value_int("health_min"));
+                    if now.max_hp < min_hp {
+                        now.max_hp = min_hp;
+                    }
+                    let base_ms = Fixed::from_int(def.value_int("speed_base"));
+                    if now.move_speed < base_ms {
+                        now.move_speed = base_ms;
+                    }
+                    sums.bonus_damage += def.value_int("creep_bonus_damage");
+                    now.armor += Fixed::from_int(def.value_int("creep_bonus_armor"));
+                    now.hp_regen += Fixed::from_ratio(
+                        def.value_int("creep_bonus_hp_regen"),
+                        rules::TICKS_PER_SECOND as i32,
+                    );
+                    now.mana_regen += Fixed::from_ratio(
+                        def.value_int("creep_bonus_mp_regen"),
+                        rules::TICKS_PER_SECOND as i32,
+                    );
+                }
+            }
+            ModifierKind::MeteorBurn { slow_pct, .. }
+            | ModifierKind::StarforgeFrostfireBurn { slow_pct, .. } => {
+                if slow_pct > 0 {
+                    sums.pace.change(-i32::from(slow_pct));
+                }
+            }
+            ModifierKind::SpellBlock
+            | ModifierKind::EchoShell
+            | ModifierKind::SoulHeal { .. }
+            | ModifierKind::ComboBreaker
+            | ModifierKind::StaticCharge { .. }
+            | ModifierKind::DelayedSpell { .. }
             | ModifierKind::AuraEmitter { .. }
             | ModifierKind::Control { .. }
             | ModifierKind::Recovery { .. }
@@ -953,14 +1247,13 @@ fn item_buff_outranked(
         return false;
     };
     let ours = rank(held);
-    if ours.is_none() && template.superseded_by.is_empty() {
-        return false;
-    }
     on_it.is_some_and(|on_it| {
         on_it.active().any(|other| {
             !disabled_in(modifiers, other)
                 && super::support::item_works(other.kind, spell_immune)
                 && (template.superseded_by.contains(&other.kind.effect_id())
+                    || bota_core::item_modifier(other.kind)
+                        .is_some_and(|ot| ot.supersedes.contains(&held.kind.effect_id()))
                     || ours.zip(rank(other)).is_some_and(
                         |((our_family, ours), (their_family, theirs))| {
                             our_family == their_family && theirs > ours
@@ -1004,10 +1297,18 @@ fn add_buff(now: &mut Stats, sums: &mut Sums, buff: &Buff, level: u8, wearer: We
     now.magic_amp_bp += outgoing;
     now.pure_amp_bp += outgoing;
     now.lifesteal_pct += of(Stat::LifestealPct);
+    now.spell_lifesteal_pct += of(Stat::SpellLifestealPct);
     if of(Stat::MaxHpPct) != 0 {
         now.max_hp = scaled(now.max_hp, 100 + of(Stat::MaxHpPct));
     }
     now.magic_taken_pct += of(Stat::MagicTakenPct);
+    now.spell_amp_taken_pct += of(Stat::SpellAmpTakenPct);
+    now.damage_return_pct += of(Stat::DamageReturnPct);
+    if of(Stat::TrueStrikeTaken) != 0 {
+        now.true_strike_taken = true;
+    }
+    now.attack_proc_hero_magic += of(Stat::AttackProcHeroMagic);
+    now.attack_proc_creep_magic += of(Stat::AttackProcCreepMagic);
     now.damage_taken_bp =
         (i64::from(now.damage_taken_bp) * i64::from(100 + of(Stat::IncomingDamagePct)) / 100)
             .clamp(0, i32::MAX.into()) as i32;
@@ -1172,8 +1473,15 @@ fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
         roll_count: 1,
         spell_lifesteal_pct: 0,
         spell_amp_pct: 0,
+        spell_amp_debuff_bp: 0,
         cast_speed_pct: 0,
         magic_taken_pct: 0,
+        spell_amp_taken_pct: 0,
+        damage_return_pct: 0,
+        true_strike_taken: false,
+        attack_proc_hero_magic: 0,
+        attack_proc_creep_magic: 0,
+        temp_mana: 0,
         damage_taken_bp: rules::NOMINAL_BP,
         restoration_bp: rules::NOMINAL_BP,
         restoration_redirect_bp: 0,

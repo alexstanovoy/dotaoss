@@ -1,0 +1,1484 @@
+//! End-to-end tests for Item Wave C (18 Dota 7.42 items across Primitives P4..P9).
+
+use bota_core::{ModifierKind, item_def, rules};
+use bota_proto::{
+    AbilityId, AbilitySlot, Angle, DamageKind, EffectId, Fixed, HeroId, Inflictor, ItemId,
+    ItemSlot, SlotId, Target, Team, Vec2,
+};
+
+use crate::game::{Entity, Modifier, Orders, Seat, UnitOrder, World, wire_id};
+
+use super::support::*;
+
+fn step_ticks(world: &mut World, ticks: u32) {
+    for _ in 0..ticks {
+        world.step();
+    }
+}
+
+fn spawn_hero(world: &mut World, team: Team, hero: HeroId, at: Vec2) -> Entity {
+    let slot = SlotId(world.seats.len() as u8);
+    let e = world.spawn_hero(team, at, slot, hero);
+    let mut seat = Seat::new(slot, team, hero, 0, rules::STASH_SLOTS);
+    seat.unit = Some(e);
+    world.seats.push(seat);
+    world.settle();
+    e
+}
+
+fn set_order(world: &mut World, entity: Entity, current: UnitOrder) {
+    world.orders.insert(
+        entity,
+        Orders {
+            current,
+            cooldown: 0,
+            release_cooldown: 0,
+            pending: None,
+            immediate: None,
+        },
+    );
+}
+
+fn order_attack(world: &mut World, attacker: Entity, target: Entity) {
+    let last_seen = world.pos(target).expect("target pos");
+    set_order(world, attacker, UnitOrder::Attack { target, last_seen });
+}
+
+fn order_move(world: &mut World, entity: Entity, pos: Vec2) {
+    set_order(world, entity, UnitOrder::Move { pos });
+}
+
+fn world_hash(world: &World) -> u64 {
+    world.hash()
+}
+
+fn give_mana(world: &mut World, entity: Entity, mana: i32) {
+    if let Some(pool) = world.mana.get_mut(entity) {
+        pool.mana = Fixed::from_int(mana);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// P4: Blink upgrades (Arcane, Swift, Overwhelming)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn arcane_blink_restores_hp_and_mana_on_land_and_respects_9s_cd() {
+    let mut world = World::new();
+    let hero = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::LION,
+        Vec2::from_ints(5000, 5000),
+    );
+    hand_item(&mut world, hero, ItemId::ARCANE_BLINK, 0);
+    world.settle();
+
+    // Lower HP and Mana so we can observe the exact restoration.
+    let hp_before = world.health.get(hero).expect("hp").hp.to_int() - 400;
+    world.health.get_mut(hero).expect("hp").hp = Fixed::from_int(hp_before);
+    let mana_before = 200;
+    give_mana(&mut world, hero, mana_before);
+
+    let dest = Vec2::from_ints(6000, 5000);
+    let mut events = Vec::new();
+    assert!(world.use_item(hero, 0, Target::Pos(dest), &mut events));
+    assert_eq!(world.pos(hero), Some(dest), "blinked to destination");
+    assert_eq!(
+        world.health.get(hero).expect("hp").hp.to_int(),
+        hp_before + 250,
+        "Arcane Blink heals 250 HP on land"
+    );
+    assert_eq!(
+        world.mana.get(hero).expect("mana").mana.to_int(),
+        mana_before + 100,
+        "Arcane Blink restores 100 mana on land"
+    );
+    let cd = world
+        .inventory
+        .get(hero)
+        .and_then(|b| b.slots[0])
+        .map_or(0, |s| s.cooldown);
+    assert_eq!(cd, item_def(ItemId::ARCANE_BLINK).expect("def").cooldown);
+}
+
+#[test]
+fn swift_blink_grants_phased_ms_and_agility_buff_on_land() {
+    let mut world = World::new();
+    let hero = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::SVEN,
+        Vec2::from_ints(5000, 5000),
+    );
+    hand_item(&mut world, hero, ItemId::SWIFT_BLINK, 0);
+    world.settle();
+
+    let agi_before = world
+        .stats
+        .get(hero)
+        .expect("stats")
+        .attributes
+        .agility
+        .to_int();
+    let ms_before = world.stats.get(hero).expect("stats").move_speed.to_int();
+
+    let mut events = Vec::new();
+    assert!(world.use_item(
+        hero,
+        0,
+        Target::Pos(Vec2::from_ints(5600, 5000)),
+        &mut events
+    ));
+
+    let stats = world.stats.get(hero).expect("stats");
+    assert!(stats.phased, "Swift Blink grants phased movement");
+    assert_eq!(
+        stats.attributes.agility.to_int(),
+        agi_before + 35,
+        "Swift Blink grants +35 Agility"
+    );
+    assert!(
+        stats.move_speed.to_int() > ms_before,
+        "Swift Blink boosts movement speed"
+    );
+    assert!(carries(
+        &world,
+        hero,
+        ModifierKind::SwiftBlink {
+            move_pct: 40,
+            bonus_agi: 35,
+        }
+    ));
+}
+
+#[test]
+fn overwhelming_blink_deals_str_scaled_burst_slow_and_dot_on_land() {
+    let mut world = World::new();
+    let caster = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::PUDGE,
+        Vec2::from_ints(5000, 5000),
+    );
+    let foe = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::LION,
+        Vec2::from_ints(5700, 5000),
+    );
+    hand_item(&mut world, caster, ItemId::OVERWHELMING_BLINK, 0);
+    world.settle();
+
+    let foe_hp_start = world.health.get(foe).expect("hp").hp.to_int();
+    let foe_ms_start = world.stats.get(foe).expect("stats").move_speed.to_int();
+
+    let mut events = Vec::new();
+    assert!(world.use_item(
+        caster,
+        0,
+        Target::Pos(Vec2::from_ints(5600, 5000)),
+        &mut events
+    ));
+    world.step();
+
+    let foe_hp_after_burst = world.health.get(foe).expect("hp").hp.to_int();
+    assert!(
+        foe_hp_after_burst < foe_hp_start,
+        "Overwhelming Blink deals instant STR-scaled burst"
+    );
+    assert!(
+        world.stats.get(foe).expect("stats").move_speed.to_int() < foe_ms_start,
+        "Overwhelming Blink slows enemy movement speed"
+    );
+
+    // Advance 2 seconds to observe DoT ticks.
+    step_ticks(&mut world, 60);
+    let foe_hp_after_dot = world.health.get(foe).expect("hp").hp.to_int();
+    assert!(
+        foe_hp_after_dot < foe_hp_after_burst,
+        "Overwhelming Blink deals Strength-scaled DoT over time"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// P5: Force Staff, Hurricane Pike, Harpoon, Caduceus (+ Echo / Phylactery)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn force_staff_pushes_unit_along_facing_and_fells_trees_along_path() {
+    let mut world = World::new();
+    let hero = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::LION,
+        Vec2::from_ints(5000, 5000),
+    );
+    hand_item(&mut world, hero, ItemId::FORCE_STAFF, 0);
+    give_mana(&mut world, hero, 500);
+    // Face +X (angle 0) and plant a tree directly ahead at (5250, 5000).
+    world.transform.get_mut(hero).expect("tf").facing = Angle { brads: 0 };
+    let tree_spot = Vec2::from_ints(5250, 5000);
+    world.trees.plant(tree_spot, 600);
+    world.settle();
+    assert!(
+        world.trees.nearest(tree_spot, rules::units(50)).is_some(),
+        "planted tree stands"
+    );
+
+    let mut events = Vec::new();
+    assert!(world.use_item(hero, 0, Target::Unit(wire_id(hero)), &mut events));
+    step_ticks(&mut world, 20);
+
+    let after = world.pos(hero).expect("pos");
+    assert!(
+        after.x.to_int() >= 5500,
+        "Force Staff pushed hero ~600 units along +X facing, got {}",
+        after.x.to_int()
+    );
+    assert!(
+        world.trees.nearest(tree_spot, rules::units(50)).is_none(),
+        "Force Staff destroyed tree along push path"
+    );
+}
+
+#[test]
+fn hurricane_pike_ally_pushes_and_enemy_pushes_both_apart_with_unlimited_range() {
+    let mut world = World::new();
+    let ranged = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::SHADOW_FIEND,
+        Vec2::from_ints(5000, 5000),
+    );
+    let foe = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::PUDGE,
+        Vec2::from_ints(5300, 5000),
+    );
+    hand_item(&mut world, ranged, ItemId::HURRICANE_PIKE, 0);
+    give_mana(&mut world, ranged, 500);
+    world.settle();
+
+    let mut events = Vec::new();
+    assert!(world.use_item(ranged, 0, Target::Unit(wire_id(foe)), &mut events));
+    assert!(
+        world.has_pike_unlimited_range(ranged, foe),
+        "Hurricane Pike grants unlimited-range buff vs enemy"
+    );
+
+    step_ticks(&mut world, 20);
+    let r_pos = world.pos(ranged).expect("r pos");
+    let f_pos = world.pos(foe).expect("f pos");
+    assert!(r_pos.x.to_int() < 4700, "caster pushed away from foe");
+    assert!(f_pos.x.to_int() > 5600, "foe pushed away from caster");
+
+    // Issue attack order from >1000 units away (beyond SF's normal ~630 range with Pike).
+    world.all_vision = true;
+    world.settle();
+    let hp_before = world.health.get(foe).expect("hp").hp.to_int();
+    order_attack(&mut world, ranged, foe);
+    step_ticks(&mut world, 60);
+    assert!(
+        world.health.get(foe).expect("hp").hp.to_int() < hp_before,
+        "Hurricane Pike unlimited-range buff allowed attacking foe from far away (before={hp_before}, after={}, pike={})",
+        world.health.get(foe).expect("hp").hp.to_int(),
+        world.has_pike_unlimited_range(ranged, foe),
+    );
+}
+
+#[test]
+fn harpoon_pulls_caster_and_enemy_together_and_procs_echo_double_strike() {
+    let mut world = World::new();
+    let melee = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::SVEN,
+        Vec2::from_ints(5000, 5000),
+    );
+    let foe = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::LION,
+        Vec2::from_ints(5600, 5000),
+    );
+    hand_item(&mut world, melee, ItemId::HARPOON, 0);
+    give_mana(&mut world, melee, 500);
+    world.settle();
+
+    let mut events = Vec::new();
+    assert!(world.use_item(melee, 0, Target::Unit(wire_id(foe)), &mut events));
+    step_ticks(&mut world, 15);
+
+    let m_pos = world.pos(melee).expect("m pos");
+    let f_pos = world.pos(foe).expect("f pos");
+    let gap = (f_pos.x - m_pos.x).to_int().abs();
+    assert!(
+        gap < 500,
+        "Harpoon pulled caster and foe closer together (gap={gap})"
+    );
+
+    // Move melee next to foe and attack once -> Echo Strike double-strike + 100% slow!
+    world.transform.get_mut(melee).expect("tf").pos = Vec2::from_ints(5300, 5000);
+    world.transform.get_mut(foe).expect("tf").pos = Vec2::from_ints(5400, 5000);
+    world.settle();
+    order_attack(&mut world, melee, foe);
+    step_ticks(&mut world, 25);
+    assert!(
+        carries(
+            &world,
+            foe,
+            ModifierKind::EchoSabreSlow {
+                slow_pct: 100,
+                attack_slow: 100,
+            },
+        ),
+        "Harpoon passive Echo Strike applied 100% slow"
+    );
+}
+
+#[test]
+fn caduceus_pushes_and_procs_separate_enemy_damage_slow_and_ally_heal_haste() {
+    let mut world = World::new();
+    let lion = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::LION,
+        Vec2::from_ints(5000, 5000),
+    );
+    let ally = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::SVEN,
+        Vec2::from_ints(5150, 5000),
+    );
+    let foe = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::PUDGE,
+        Vec2::from_ints(5350, 5000),
+    );
+    hand_item(&mut world, lion, ItemId::CADUCEUS, 0);
+    // Learn Mana Drain (slot 2) which can target both enemy and ally!
+    world.abilities.get_mut(lion).expect("book").slots[2].level = 1;
+    give_mana(&mut world, lion, 1000);
+    world.settle();
+
+    // 1. Enemy unit-target spell proc -> +175 Magical dmg + 40% slow.
+    let foe_hp_before = world.health.get(foe).expect("hp").hp.to_int();
+    assert!(world.begin_ability(lion, AbilitySlot(2), Target::Unit(wire_id(foe))));
+    world.step();
+    assert!(
+        world.health.get(foe).expect("hp").hp.to_int() < foe_hp_before,
+        "Caduceus enemy spell-cast proc dealt bonus damage"
+    );
+    assert!(
+        carries(
+            &world,
+            foe,
+            ModifierKind::CaduceusSlow {
+                effect: EffectId::CADUCEUS_SLOW,
+                slow_pct: 40,
+            }
+        ),
+        "Caduceus enemy proc applied 40% slow"
+    );
+
+    // 2. Ally unit-target spell proc (independent cooldown!) -> +200 heal + 20% haste.
+    world.cancel_action(lion);
+    world.abilities.get_mut(lion).expect("book").slots[2].cooldown = 0;
+    let ally_hp_low = world.health.get(ally).expect("hp").hp.to_int() - 300;
+    world.health.get_mut(ally).expect("hp").hp = Fixed::from_int(ally_hp_low);
+    assert!(world.begin_ability(lion, AbilitySlot(2), Target::Unit(wire_id(ally))));
+    assert!(
+        world.health.get(ally).expect("hp").hp.to_int() >= ally_hp_low + 200,
+        "Caduceus ally proc healed 200 HP independently of enemy proc CD"
+    );
+    assert!(
+        carries(&world, ally, ModifierKind::CaduceusHaste { move_pct: 20 }),
+        "Caduceus ally proc applied 20% haste"
+    );
+
+    // 3. Active Force Staff push on ally.
+    world.transform.get_mut(ally).expect("tf").facing = Angle { brads: 0 };
+    let mut events = Vec::new();
+    assert!(world.use_item(lion, 0, Target::Unit(wire_id(ally)), &mut events));
+    step_ticks(&mut world, 20);
+    assert!(
+        world.pos(ally).expect("pos").x.to_int() >= 5650,
+        "Caduceus active pushed ally ~600 units"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// P6: Cyclone (Eul's Scepter & Wind Waker)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn cyclone_euls_basic_dispels_invulnerables_and_deals_50_drop_damage_on_enemy_only() {
+    let mut world = World::new();
+    let caster = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::LION,
+        Vec2::from_ints(5000, 5000),
+    );
+    let ally = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::SVEN,
+        Vec2::from_ints(5200, 5000),
+    );
+    let foe = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::PUDGE,
+        Vec2::from_ints(5300, 5000),
+    );
+    hand_item(&mut world, caster, ItemId::CYCLONE, 0);
+    give_mana(&mut world, caster, 1000);
+    world.settle();
+
+    // Eul's cannot target allies.
+    let mut events = Vec::new();
+    assert!(
+        !world.use_item(caster, 0, Target::Unit(wire_id(ally)), &mut events),
+        "Eul's Scepter must reject allied targets"
+    );
+
+    // Self-cast basic dispels debuffs and makes caster invulnerable, with 0 drop dmg.
+    world.put_modifier(
+        caster,
+        Modifier::new(
+            ModifierKind::CaduceusSlow {
+                effect: EffectId::CADUCEUS_SLOW,
+                slow_pct: 40,
+            },
+            Some(foe),
+            None,
+            Some(100),
+        ),
+    );
+    let self_hp = world.health.get(caster).expect("hp").hp.to_int();
+    assert!(world.use_item(caster, 0, Target::Unit(wire_id(caster)), &mut events));
+    assert!(
+        !carries(
+            &world,
+            caster,
+            ModifierKind::CaduceusSlow {
+                effect: EffectId::CADUCEUS_SLOW,
+                slow_pct: 40,
+            }
+        ),
+        "Eul's self-cast basic dispelled debuff"
+    );
+    assert!(
+        world.stats.get(caster).expect("stats").invulnerable,
+        "Cycloned caster is invulnerable"
+    );
+    step_ticks(&mut world, 80);
+    assert!(
+        !world.stats.get(caster).expect("stats").invulnerable,
+        "Cyclone expired after 2.5s"
+    );
+    assert!(
+        world.health.get(caster).expect("hp").hp.to_int() >= self_hp,
+        "Eul's self-cast deals no drop damage"
+    );
+
+    // Enemy cast deals 50 Magical drop damage on landing!
+    set_order(&mut world, caster, UnitOrder::Stand);
+    set_order(&mut world, foe, UnitOrder::Stand);
+    world.inventory.get_mut(caster).expect("bag").slots[0]
+        .as_mut()
+        .expect("slot")
+        .cooldown = 0;
+    let foe_max_hp = world.stats.get(foe).expect("stats").max_hp;
+    world.health.get_mut(foe).expect("hp").hp = foe_max_hp;
+    let foe_hp_before = foe_max_hp.to_int();
+    assert!(world.use_item(caster, 0, Target::Unit(wire_id(foe)), &mut events));
+    assert!(world.stats.get(foe).expect("stats").invulnerable);
+    step_ticks(&mut world, 76);
+    assert!(
+        world.health.get(foe).expect("hp").hp.to_int() < foe_hp_before,
+        "Eul's enemy cyclone dealt drop damage on expiry (before={foe_hp_before}, after={})",
+        world.health.get(foe).expect("hp").hp.to_int(),
+    );
+}
+
+#[test]
+fn wind_waker_casts_on_ally_and_allows_self_movement_during_cyclone() {
+    let mut world = World::new();
+    let caster = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::LION,
+        Vec2::from_ints(5000, 5000),
+    );
+    let ally = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::SVEN,
+        Vec2::from_ints(5200, 5000),
+    );
+    hand_item(&mut world, caster, ItemId::WIND_WAKER, 0);
+    give_mana(&mut world, caster, 1000);
+    world.settle();
+
+    // Wind Waker CAN cast on allies!
+    let mut events = Vec::new();
+    assert!(world.use_item(caster, 0, Target::Unit(wire_id(ally)), &mut events));
+    assert!(world.stats.get(ally).expect("stats").invulnerable);
+
+    // Reset CD and self-cast Wind Waker -> caster can move at 300 speed while invulnerable!
+    world.inventory.get_mut(caster).expect("bag").slots[0]
+        .as_mut()
+        .expect("slot")
+        .cooldown = 0;
+    assert!(world.use_item(caster, 0, Target::Unit(wire_id(caster)), &mut events));
+    assert!(world.stats.get(caster).expect("stats").invulnerable);
+    assert_eq!(
+        world.stats.get(caster).expect("stats").move_speed.to_int(),
+        300,
+        "Wind Waker self-cyclone sets move speed to 300"
+    );
+    order_move(&mut world, caster, Vec2::from_ints(5500, 5000));
+    step_ticks(&mut world, 30);
+    assert!(
+        world.pos(caster).expect("pos").x.to_int() > 5200,
+        "Wind Waker caster moved during self-cyclone"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// P7: Spell Shield (Linken's Sphere & Lotus Orb)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn linkens_sphere_blocks_enemy_cast_passively_and_transfers_block_to_ally() {
+    let mut world = World::new();
+    let lion = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::LION,
+        Vec2::from_ints(5000, 5000),
+    );
+    let holder = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::PUDGE,
+        Vec2::from_ints(5300, 5000),
+    );
+    let ally = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::SVEN,
+        Vec2::from_ints(5450, 5000),
+    );
+    hand_item(&mut world, holder, ItemId::LINKENS_SPHERE, 0);
+    // Lion learns Hex (slot 1, BlockTiming::Cast).
+    world.abilities.get_mut(lion).expect("book").slots[1].level = 1;
+    give_mana(&mut world, lion, 1000);
+    world.settle();
+
+    // 1. Passive Linken's Sphere blocks Lion Hex and puts Sphere on 14s cooldown!
+    let outcome = world.begin_ability_outcome(lion, AbilitySlot(1), Target::Unit(wire_id(holder)));
+    assert_eq!(
+        outcome,
+        crate::game::systems::cast::CastOutcome::Blocked,
+        "Passive Linken's Sphere blocked Lion Hex"
+    );
+    let sphere_cd = world
+        .inventory
+        .get(holder)
+        .and_then(|b| b.slots[0])
+        .map_or(0, |s| s.cooldown);
+    assert!(
+        sphere_cd > 0,
+        "Linken's Sphere went on cooldown after blocking"
+    );
+
+    // 2. Active transfer to ally blocks Lion Hex on ally!
+    world.inventory.get_mut(holder).expect("bag").slots[0]
+        .as_mut()
+        .expect("slot")
+        .cooldown = 0;
+    world.abilities.get_mut(lion).expect("book").slots[1].cooldown = 0;
+    let mut events = Vec::new();
+    assert!(world.use_item(holder, 0, Target::Unit(wire_id(ally)), &mut events));
+    assert!(carries(&world, ally, ModifierKind::SpellBlock));
+
+    let outcome2 = world.begin_ability_outcome(lion, AbilitySlot(1), Target::Unit(wire_id(ally)));
+    assert_eq!(
+        outcome2,
+        crate::game::systems::cast::CastOutcome::Blocked,
+        "Transferred Linken's Sphere blocked Lion Hex on ally"
+    );
+    assert!(
+        !carries(&world, ally, ModifierKind::SpellBlock),
+        "Transferred SpellBlock consumed after blocking"
+    );
+}
+
+#[test]
+fn lotus_orb_dispels_and_reflects_enemy_spell_and_item_without_infinite_loop() {
+    let mut world = World::new();
+    let lion = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::LION,
+        Vec2::from_ints(5000, 5000),
+    );
+    let target = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::PUDGE,
+        Vec2::from_ints(5300, 5000),
+    );
+    hand_item(&mut world, lion, ItemId::LOTUS_ORB, 0);
+    hand_item(&mut world, target, ItemId::LOTUS_ORB, 0);
+    world.abilities.get_mut(lion).expect("book").slots[1].level = 1; // Hex
+    give_mana(&mut world, lion, 1000);
+    give_mana(&mut world, target, 1000);
+    world.settle();
+
+    // Put a dispellable debuff on target; Lotus Orb self-cast must dispel it!
+    world.put_modifier(
+        target,
+        Modifier::new(
+            ModifierKind::CaduceusSlow {
+                effect: EffectId::CADUCEUS_SLOW,
+                slow_pct: 40,
+            },
+            Some(lion),
+            None,
+            Some(100),
+        ),
+    );
+    let mut events = Vec::new();
+    assert!(world.use_item(target, 0, Target::Unit(wire_id(target)), &mut events));
+    assert!(
+        !carries(
+            &world,
+            target,
+            ModifierKind::CaduceusSlow {
+                effect: EffectId::CADUCEUS_SLOW,
+                slow_pct: 40,
+            }
+        ),
+        "Lotus Orb basic dispelled debuff on apply"
+    );
+    // Also put Echo Shell on Lion to test Lotus-vs-Lotus (must NOT infinite loop!).
+    assert!(world.use_item(lion, 0, Target::Unit(wire_id(lion)), &mut events));
+    assert!(carries(&world, lion, ModifierKind::EchoShell));
+    assert!(carries(&world, target, ModifierKind::EchoShell));
+
+    // Lion casts Hex on target -> target gets Hexed AND reflects Hex back onto Lion!
+    assert!(world.begin_ability(lion, AbilitySlot(1), Target::Unit(wire_id(target))));
+    world.settle();
+    assert!(
+        world.modifiers.get(target).is_some_and(|m| m
+            .active()
+            .any(|x| matches!(x.kind, ModifierKind::Hexed { .. }))),
+        "target was Hexed"
+    );
+    assert!(
+        world.modifiers.get(lion).is_some_and(|m| m
+            .active()
+            .any(|x| matches!(x.kind, ModifierKind::Hexed { .. }))),
+        "Lotus Orb reflected Hex back onto Lion without infinite loop"
+    );
+    assert!(
+        !world.item_wave_c.reflecting,
+        "reflecting guard cleanly reset"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// P8: Invisibility (Shadow Amulet, Glimmer Cape, Shadow Blade, Silver Edge)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn shadow_amulet_fades_into_invis_with_slow_and_breaks_on_attack() {
+    let mut world = World::new();
+    let hero = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::LION,
+        Vec2::from_ints(5000, 5000),
+    );
+    let foe = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::PUDGE,
+        Vec2::from_ints(5200, 5000),
+    );
+    hand_item(&mut world, hero, ItemId::SHADOW_AMULET, 0);
+    world.settle();
+
+    let ms_before = world.stats.get(hero).expect("stats").move_speed.to_int();
+    let mut events = Vec::new();
+    assert!(world.use_item(hero, 0, Target::Unit(wire_id(hero)), &mut events));
+    assert!(!world.stats.get(hero).expect("stats").hides, "still fading");
+    assert!(
+        world.stats.get(hero).expect("stats").move_speed.to_int() < ms_before,
+        "Shadow Amulet slows MS by 35%"
+    );
+
+    // Wait 40 ticks (>1.25s fade_time = 38 ticks) -> now invisible!
+    step_ticks(&mut world, 40);
+    assert!(
+        world.stats.get(hero).expect("stats").hides,
+        "faded into invisibility"
+    );
+    assert!(!world.can_see_of(foe, hero), "foe cannot see faded hero");
+}
+
+#[test]
+fn glimmer_cape_fades_into_invis_with_ms_and_absorbs_375_magic_barrier() {
+    let mut world = World::new();
+    let hero = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::LION,
+        Vec2::from_ints(5000, 5000),
+    );
+    let foe = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::PUDGE,
+        Vec2::from_ints(5200, 5000),
+    );
+    hand_item(&mut world, hero, ItemId::GLIMMER_CAPE, 0);
+    give_mana(&mut world, hero, 500);
+    world.settle();
+
+    let ms_before = world.stats.get(hero).expect("stats").move_speed.to_int();
+    let mut events = Vec::new();
+    assert!(world.use_item(hero, 0, Target::Unit(wire_id(hero)), &mut events));
+    assert!(
+        world.stats.get(hero).expect("stats").move_speed.to_int() > ms_before,
+        "Glimmer Cape grants +20% MS"
+    );
+
+    // After 0.5s (15 ticks) hero is invisible.
+    step_ticks(&mut world, 16);
+    assert!(world.stats.get(hero).expect("stats").hides);
+    assert!(!world.can_see_of(foe, hero));
+
+    // Deal 200 raw Magical damage -> absorbed completely by 375 magic barrier!
+    let hp_before = world.health.get(hero).expect("hp").hp.to_int();
+    world.push_hit(
+        Some(foe),
+        hero,
+        200,
+        DamageKind::Magical,
+        Some(Inflictor::Ability(AbilityId::ROT)),
+    );
+    world.step();
+    assert!(
+        world.health.get(hero).expect("hp").hp.to_int() >= hp_before,
+        "Glimmer Cape 375 magic barrier absorbed 200 magical damage"
+    );
+}
+
+#[test]
+fn shadow_blade_grants_phased_invis_and_175_backstab_damage() {
+    let mut world = World::new();
+    let hero = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::SVEN,
+        Vec2::from_ints(5000, 5000),
+    );
+    let foe = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::PUDGE,
+        Vec2::from_ints(5100, 5000),
+    );
+    hand_item(&mut world, hero, ItemId::SHADOW_BLADE, 0);
+    give_mana(&mut world, hero, 500);
+    world.settle();
+
+    let mut events = Vec::new();
+    assert!(world.use_item(hero, 0, Target::None, &mut events));
+    step_ticks(&mut world, 10); // >0.3s fade
+    assert!(world.stats.get(hero).expect("stats").hides);
+    assert!(world.stats.get(hero).expect("stats").phased);
+
+    // Attack foe out of invis -> breaks invis and deals +175 bonus physical damage.
+    let hp_before = world.health.get(foe).expect("hp").hp.to_int();
+    order_attack(&mut world, hero, foe);
+    step_ticks(&mut world, 25);
+    assert!(
+        !world.stats.get(hero).expect("stats").hides,
+        "attack broke invis"
+    );
+    let dealt = hp_before - world.health.get(foe).expect("hp").hp.to_int();
+    assert!(
+        dealt > 180,
+        "Shadow Blade backstab dealt base + 175 bonus damage (dealt={dealt})"
+    );
+}
+
+#[test]
+fn silver_edge_deals_300_backstab_damage_and_applies_break() {
+    let mut world = World::new();
+    let hero = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::SVEN,
+        Vec2::from_ints(5000, 5000),
+    );
+    let foe = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::PUDGE,
+        Vec2::from_ints(5100, 5000),
+    );
+    hand_item(&mut world, hero, ItemId::SILVER_EDGE, 0);
+    give_mana(&mut world, hero, 500);
+    world.settle();
+
+    let mut events = Vec::new();
+    assert!(world.use_item(hero, 0, Target::None, &mut events));
+    step_ticks(&mut world, 10);
+    assert!(world.stats.get(hero).expect("stats").hides);
+
+    let hp_before = world.health.get(foe).expect("hp").hp.to_int();
+    order_attack(&mut world, hero, foe);
+    step_ticks(&mut world, 25);
+    assert!(
+        carries(&world, foe, ModifierKind::Broken),
+        "Silver Edge backstab applied Break"
+    );
+    let dealt = hp_before - world.health.get(foe).expect("hp").hp.to_int();
+    assert!(
+        dealt > 300,
+        "Silver Edge backstab dealt base + 300 bonus damage (dealt={dealt})"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// P9: Dust of Appearance, Gem of True Sight, Smoke of Deceit
+// ---------------------------------------------------------------------------
+
+#[test]
+fn dust_of_appearance_reveals_invis_lingers_in_zone_deals_damage_and_slows() {
+    let mut world = World::new();
+    let seeker = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::SVEN,
+        Vec2::from_ints(5000, 5000),
+    );
+    let stealth = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::LION,
+        Vec2::from_ints(5300, 5000),
+    );
+    hand_item(&mut world, seeker, ItemId::DUST_OF_APPEARANCE, 1);
+    hand_item(&mut world, stealth, ItemId::SHADOW_BLADE, 0);
+    give_mana(&mut world, stealth, 500);
+    world.settle();
+
+    let mut events = Vec::new();
+    assert!(world.use_item(stealth, 0, Target::None, &mut events));
+    step_ticks(&mut world, 12);
+    assert!(!world.can_see_of(seeker, stealth), "stealth hero is hidden");
+
+    let hp_before = world.health.get(stealth).expect("hp").hp.to_int();
+    let ms_invis = world.stats.get(stealth).expect("stats").move_speed.to_int();
+    assert!(world.use_item(seeker, 0, Target::None, &mut events));
+    world.step();
+
+    assert!(
+        world.can_see_of(seeker, stealth),
+        "Dust revealed invisible enemy"
+    );
+    assert!(
+        world.health.get(stealth).expect("hp").hp.to_int() < hp_before,
+        "Dust dealt 25 magical damage"
+    );
+    assert!(
+        world.stats.get(stealth).expect("stats").move_speed.to_int() < ms_invis,
+        "Dust slowed enemy by 20%"
+    );
+    assert!(
+        !world.item_wave_c.dust_zones.is_empty(),
+        "Dust lingering zone created"
+    );
+}
+
+#[test]
+fn gem_of_true_sight_grants_carried_true_sight_active_scan_and_drops_on_death() {
+    let mut world = World::new();
+    let carrier = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::SVEN,
+        Vec2::from_ints(5000, 5000),
+    );
+    let stealth = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::LION,
+        Vec2::from_ints(5500, 5000),
+    );
+    hand_item(&mut world, carrier, ItemId::GEM_OF_TRUE_SIGHT, 0);
+    hand_item(&mut world, stealth, ItemId::SHADOW_BLADE, 0);
+    give_mana(&mut world, stealth, 500);
+    world.settle();
+
+    // 1. Carried passive True Sight (900r) reveals invisible enemy at 500 distance!
+    assert_eq!(
+        world.stats.get(carrier).expect("stats").true_sight.to_int(),
+        900
+    );
+    let mut events = Vec::new();
+    assert!(world.use_item(stealth, 0, Target::None, &mut events));
+    step_ticks(&mut world, 12);
+    assert!(
+        world.can_see_of(carrier, stealth),
+        "Carried Gem revealed invisible enemy within 900r"
+    );
+
+    // 2. Active ground scan adds a GemScanZone.
+    assert!(world.use_item(
+        carrier,
+        0,
+        Target::Pos(Vec2::from_ints(5200, 5000)),
+        &mut events
+    ));
+    assert_eq!(world.item_wave_c.gem_scans.len(), 1);
+
+    // 3. Kill carrier -> Gem drops on the ground as loot and still grants Radiant True Sight!
+    world.push_hit(
+        Some(stealth),
+        carrier,
+        10_000,
+        DamageKind::Pure,
+        Some(Inflictor::Ability(AbilityId::FINGER_OF_DEATH)),
+    );
+    world.step();
+    assert!(!world.alive(carrier), "carrier died");
+    let gem_on_ground = world.entities.iter().any(|e| {
+        world
+            .loot
+            .get(e)
+            .is_some_and(|l| l.0.id == ItemId::GEM_OF_TRUE_SIGHT)
+    });
+    assert!(gem_on_ground, "Gem of True Sight dropped on death");
+    assert!(
+        world.can_see_of(carrier, stealth) || world.shows(Team::Radiant, stealth),
+        "Dropped Gem continues granting True Sight on the ground"
+    );
+}
+
+#[test]
+fn smoke_of_deceit_disguises_allies_immune_to_true_sight_and_breaks_at_1025() {
+    let mut world = World::new();
+    let user = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::LION,
+        Vec2::from_ints(5000, 5000),
+    );
+    let ally = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::SVEN,
+        Vec2::from_ints(5200, 5000),
+    );
+    let foe = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::PUDGE,
+        Vec2::from_ints(6400, 5000),
+    );
+    hand_item(&mut world, user, ItemId::SMOKE_OF_DECEIT, 1);
+    hand_item(&mut world, foe, ItemId::GEM_OF_TRUE_SIGHT, 0);
+    world.settle();
+
+    let ally_ms_before = world.stats.get(ally).expect("stats").move_speed.to_int();
+    let mut events = Vec::new();
+    assert!(world.use_item(user, 0, Target::None, &mut events));
+    world.step();
+
+    // Both user and ally get Smoke disguise (+25% MS, hides, true_sight_immune).
+    assert!(world.stats.get(user).expect("stats").true_sight_immune);
+    assert!(world.stats.get(ally).expect("stats").true_sight_immune);
+    assert!(
+        world.stats.get(ally).expect("stats").move_speed.to_int() > ally_ms_before,
+        "Smoke of Deceit boosts allied MS by 25%"
+    );
+    assert!(
+        !world.shows(Team::Dire, user),
+        "Smoked hero is hidden even with enemy Gem"
+    );
+    // Fog privacy: Smoke buff is own_side_only and never leaked to enemy view.
+    assert!(
+        shown(&world, Some(Team::Radiant), user)
+            .effects
+            .iter()
+            .any(|e| e.id == EffectId::RUNE_DISGUISE),
+        "own side sees Smoke buff"
+    );
+
+    // Move enemy within 1025 units -> Smoke breaks!
+    world.transform.get_mut(foe).expect("tf").pos = Vec2::from_ints(5800, 5000);
+    world.step();
+    assert!(
+        !world.stats.get(user).expect("stats").true_sight_immune,
+        "Smoke broke within 1025 units of enemy hero"
+    );
+    assert!(
+        !world.stats.get(ally).expect("stats").true_sight_immune,
+        "Ally Smoke broke within 1025 units of enemy hero"
+    );
+}
+
+#[test]
+fn caduceus_active_force_applies_effects_without_consuming_passive_cd() {
+    let mut world = World::new();
+    let caster = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::LION,
+        Vec2::from_ints(5000, 5000),
+    );
+    let foe = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::SVEN,
+        Vec2::from_ints(5300, 5000),
+    );
+    hand_item(&mut world, caster, ItemId::CADUCEUS, 0);
+    give_mana(&mut world, caster, 500);
+    world.settle();
+
+    // 1. Cast Caduceus active Force Push on enemy -> immediate damage + 2.0s slow,
+    // WITHOUT consuming the 8.0s passive spell_proc_cooldowns!
+    let foe_hp_before = world.health.get(foe).expect("hp").hp.to_int();
+    let mut events = Vec::new();
+    assert!(world.use_item(caster, 0, Target::Unit(wire_id(foe)), &mut events));
+    world.step();
+    let foe_hp_after = world.health.get(foe).expect("hp").hp.to_int();
+    assert!(
+        foe_hp_before - foe_hp_after >= 100,
+        "Caduceus active Force Push must deal 175 base magic damage: {foe_hp_before} -> {foe_hp_after}"
+    );
+    assert!(
+        carries(
+            &world,
+            foe,
+            ModifierKind::CaduceusSlow {
+                effect: EffectId::CADUCEUS_SLOW,
+                slow_pct: 40,
+            },
+        ),
+        "Caduceus active Force Push must apply CaduceusSlow"
+    );
+    assert!(
+        world.item_wave_c.spell_proc_cooldowns.is_empty(),
+        "Caduceus active Force Push must NOT touch passive spell_proc_cooldowns"
+    );
+
+    // 2. Self-cast Caduceus active -> immediate 200 heal + 2.0s haste without touching passive CD.
+    world.inventory.get_mut(caster).expect("bag").slots[0]
+        .as_mut()
+        .expect("caduceus")
+        .cooldown = 0;
+    world.health.get_mut(caster).expect("hp").hp = Fixed::from_int(200);
+    assert!(world.use_item(caster, 0, Target::Unit(wire_id(caster)), &mut events));
+    world.step();
+    let caster_hp_after = world.health.get(caster).expect("hp").hp.to_int();
+    assert!(
+        caster_hp_after >= 390,
+        "Caduceus active self-cast must heal 200 HP: got {caster_hp_after}"
+    );
+    assert!(
+        carries(&world, caster, ModifierKind::CaduceusHaste { move_pct: 25 }),
+        "Caduceus active self-cast must apply CaduceusHaste"
+    );
+    assert!(
+        world.item_wave_c.spell_proc_cooldowns.is_empty(),
+        "Caduceus active self-cast must NOT touch passive spell_proc_cooldowns"
+    );
+}
+
+#[test]
+fn lotus_orb_reflects_cross_wave_items_without_blocking_or_looping() {
+    let mut world = World::new();
+    let caster = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::LION,
+        Vec2::from_ints(5000, 5000),
+    );
+    let foe = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::SVEN,
+        Vec2::from_ints(5300, 5000),
+    );
+    let skypiercer = bota_core::item_by_key("item_skypiercer").expect("skypiercer");
+    {
+        let bag = world.inventory.get_mut(caster).expect("bag");
+        bag.slots[0] = Some(fresh_stack(skypiercer, 0));
+        bag.slots[1] = Some(fresh_stack(ItemId::DAGON, 0));
+        bag.slots[2] = Some(fresh_stack(ItemId::URN_OF_SHADOWS, 2));
+    }
+    give_mana(&mut world, caster, 1000);
+    give_mana(&mut world, foe, 1000);
+    // Put Echo Shell on BOTH heroes to also prove zero infinite reflection loop!
+    world.put_modifier(
+        foe,
+        Modifier::new(ModifierKind::EchoShell, Some(foe), None, Some(150)),
+    );
+    world.put_modifier(
+        caster,
+        Modifier::new(ModifierKind::EchoShell, Some(caster), None, Some(150)),
+    );
+    world.settle();
+
+    let mut events = Vec::new();
+    // 1. Wave A TargetEffect (`item_skypiercer` disarm): both foe and caster get disarmed!
+    assert!(world.use_item(caster, 0, Target::Unit(wire_id(foe)), &mut events));
+    world.step();
+    assert!(
+        world.disarmed(foe),
+        "Lotus Orb does not block original Wave A TargetEffect"
+    );
+    assert!(
+        world.disarmed(caster),
+        "Lotus Orb reflects Wave A TargetEffect back onto caster"
+    );
+
+    // 2. Wave B TargetNuke (`item_dagon`): both foe and caster take damage!
+    let foe_hp = world.health.get(foe).expect("hp").hp.to_int();
+    let caster_hp = world.health.get(caster).expect("hp").hp.to_int();
+    assert!(world.use_item(caster, 1, Target::Unit(wire_id(foe)), &mut events));
+    world.step();
+    assert!(
+        world.health.get(foe).expect("hp").hp.to_int() < foe_hp,
+        "Lotus Orb does not block original Wave B TargetNuke"
+    );
+    assert!(
+        world.health.get(caster).expect("hp").hp.to_int() < caster_hp,
+        "Lotus Orb reflects Wave B TargetNuke back onto caster"
+    );
+
+    // 3. Wave D SoulRelease (`item_urn_of_shadows`): both foe and caster get Urn damage debuff!
+    assert!(world.use_item(caster, 2, Target::Unit(wire_id(foe)), &mut events));
+    world.step();
+    assert!(
+        world.modifiers.get(foe).is_some_and(|m| m
+            .active()
+            .any(|h| h.kind.effect_id() == EffectId::URN_DAMAGE)),
+        "Lotus Orb does not block original Wave D SoulRelease"
+    );
+    assert!(
+        world.modifiers.get(caster).is_some_and(|m| m
+            .active()
+            .any(|h| h.kind.effect_id() == EffectId::URN_DAMAGE)),
+        "Lotus Orb reflects Wave D SoulRelease back onto caster"
+    );
+    assert!(
+        !world.item_wave_c.reflecting,
+        "reflecting guard must be cleared after cross-wave reflection"
+    );
+}
+
+#[test]
+fn all_wave_c_items_recipes_and_state_hash_determinism() {
+    // Verify all 18 Wave C items + 2 prerequisite components exist and have valid defs.
+    let wave_c_items = [
+        ItemId::ARCANE_BLINK,
+        ItemId::SWIFT_BLINK,
+        ItemId::OVERWHELMING_BLINK,
+        ItemId::FORCE_STAFF,
+        ItemId::HURRICANE_PIKE,
+        ItemId::HARPOON,
+        ItemId::CADUCEUS,
+        ItemId::CYCLONE,
+        ItemId::WIND_WAKER,
+        ItemId::LINKENS_SPHERE,
+        ItemId::LOTUS_ORB,
+        ItemId::SHADOW_AMULET,
+        ItemId::GLIMMER_CAPE,
+        ItemId::SHADOW_BLADE,
+        ItemId::SILVER_EDGE,
+        ItemId::DUST_OF_APPEARANCE,
+        ItemId::GEM_OF_TRUE_SIGHT,
+        ItemId::SMOKE_OF_DECEIT,
+        ItemId::ECHO_SABRE,
+        ItemId::PHYLACTERY,
+    ];
+    for id in wave_c_items {
+        let def = item_def(id).expect("Wave C item registered");
+        assert!(def.cost > 0, "item {} has cost", def.key);
+        assert!(!def.unbuyable, "item {} is buyable", def.key);
+    }
+
+    // Determinism check: two identical worlds running Wave C items produce identical state hashes.
+    let run_once = || {
+        let mut world = World::new();
+        let a = spawn_hero(
+            &mut world,
+            Team::Radiant,
+            HeroId::LION,
+            Vec2::from_ints(5000, 5000),
+        );
+        let b = spawn_hero(
+            &mut world,
+            Team::Dire,
+            HeroId::PUDGE,
+            Vec2::from_ints(5300, 5000),
+        );
+        hand_item(&mut world, a, ItemId::DUST_OF_APPEARANCE, 1);
+        hand_item(&mut world, b, ItemId::SHADOW_BLADE, 0);
+        give_mana(&mut world, b, 500);
+        world.settle();
+        let mut events = Vec::new();
+        world.use_item(b, 0, Target::None, &mut events);
+        step_ticks(&mut world, 15);
+        world.use_item(a, 0, Target::None, &mut events);
+        step_ticks(&mut world, 15);
+        world_hash(&world)
+    };
+    assert_eq!(
+        run_once(),
+        run_once(),
+        "Wave C simulation is bit-deterministic"
+    );
+    let _ = (ItemSlot(0), rules::INVENTORY_SLOTS);
+}
+
+#[test]
+fn lotus_orb_vs_lotus_orb_projectile_reflects_once_no_ping_pong() {
+    let mut world = World::new();
+    let caster = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::LION,
+        Vec2::from_ints(5000, 5000),
+    );
+    let target = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::PUDGE,
+        Vec2::from_ints(5400, 5000),
+    );
+    let eblade = bota_core::item_by_key("item_ethereal_blade").expect("item_ethereal_blade");
+    hand_item(&mut world, caster, eblade, 0);
+    give_mana(&mut world, caster, 1000);
+    give_mana(&mut world, target, 1000);
+    world.put_modifier(
+        caster,
+        Modifier::new(ModifierKind::EchoShell, Some(caster), None, Some(300)),
+    );
+    world.put_modifier(
+        target,
+        Modifier::new(ModifierKind::EchoShell, Some(target), None, Some(300)),
+    );
+    world.settle();
+
+    let caster_hp_before = world.health.get(caster).expect("hp").hp;
+    let mut events = Vec::new();
+    assert!(
+        world.use_item(caster, 0, Target::Unit(wire_id(target)), &mut events),
+        "Ethereal Blade cast succeeds"
+    );
+    // Step long enough for original projectile AND reflected projectile to land.
+    step_ticks(&mut world, 60);
+    let caster_hp_after_first = world.health.get(caster).expect("hp").hp;
+    assert!(
+        caster_hp_after_first < caster_hp_before,
+        "Reflected Ethereal Blade must hit the original caster"
+    );
+    assert!(
+        world.tracking.is_empty(),
+        "Reflected projectile must NOT bounce back into an infinite Lotus ping-pong"
+    );
+    // Step further to confirm no secondary bounce was spawned.
+    step_ticks(&mut world, 60);
+    assert!(world.tracking.is_empty());
+}
+
+#[test]
+fn lotus_orb_reflects_out_of_range_enemy_cast() {
+    let mut world = World::new();
+    let caster = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::LION,
+        Vec2::from_ints(5000, 5000),
+    );
+    // Base Dagon cast range is 650; Aether Lens adds +225 -> 875.
+    // Place target 800 units away: in caster's range, outside target's base range.
+    let target = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::PUDGE,
+        Vec2::from_ints(5800, 5000),
+    );
+    {
+        let bag = world.inventory.get_mut(caster).expect("bag");
+        bag.slots[0] = Some(crate::game::ItemStack::granted(
+            ItemId::DAGON,
+            SlotId(0),
+            0,
+            0,
+        ));
+        bag.slots[1] = Some(crate::game::ItemStack::granted(
+            ItemId::AETHER_LENS,
+            SlotId(0),
+            0,
+            0,
+        ));
+    }
+    give_mana(&mut world, caster, 1000);
+    world.put_modifier(
+        target,
+        Modifier::new(ModifierKind::EchoShell, Some(target), None, Some(300)),
+    );
+    world.settle();
+
+    let caster_hp_before = world.health.get(caster).expect("hp").hp;
+    let mut events = Vec::new();
+    assert!(
+        world.use_item(caster, 0, Target::Unit(wire_id(target)), &mut events),
+        "Aether-extended Dagon cast succeeds at 800 range"
+    );
+    world.step();
+    let caster_hp_after = world.health.get(caster).expect("hp").hp;
+    assert!(
+        caster_hp_after < caster_hp_before,
+        "Lotus Orb must reflect enemy cast even when caster is beyond reflector's base cast range"
+    );
+}
+
+#[test]
+fn status_resistance_applies_once_not_squared_on_wave_c_debuffs() {
+    let mut world = World::new();
+    let caster = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::LION,
+        Vec2::from_ints(5000, 5000),
+    );
+    let target = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::PUDGE,
+        Vec2::from_ints(5300, 5000),
+    );
+    // Grant 50% Status Resistance to target.
+    let mut mods = crate::game::AppliedModifiers::default();
+    mods.push(crate::game::AppliedModifier {
+        spec: bota_proto::ModifierSpec {
+            status_resist: 5000,
+            ..bota_proto::ModifierSpec::NOMINAL
+        },
+        ticks_left: Some(1000),
+        origin: crate::game::AppliedOrigin::Setup,
+    });
+    world.applied.insert(target, mods);
+    hand_item(&mut world, caster, ItemId::CADUCEUS, 0);
+    give_mana(&mut world, caster, 1000);
+    world.settle();
+    assert_eq!(
+        world.stats.get(target).expect("stats").status_resist_bp,
+        5000
+    );
+
+    let mut events = Vec::new();
+    assert!(
+        world.use_item(caster, 0, Target::Unit(wire_id(target)), &mut events),
+        "Caduceus Force Push succeeds"
+    );
+    let slow = world
+        .modifiers
+        .get(target)
+        .and_then(|list| {
+            list.0
+                .iter()
+                .find(|m| matches!(m.kind, ModifierKind::CaduceusSlow { .. }))
+        })
+        .expect("CaduceusSlow applied");
+    // Base Caduceus slow is 2.0s = 60 ticks. With 50% SR applied ONCE -> 30 ticks (NOT 15!).
+    assert_eq!(
+        slow.ticks_total,
+        Some(30),
+        "50% status resistance must halve CaduceusSlow once (30 ticks), not twice (15 ticks)"
+    );
+}
+
+#[test]
+fn reflected_projectile_is_blocked_by_linkens_sphere_on_caster() {
+    let mut world = World::new();
+    let caster = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::LION,
+        Vec2::from_ints(5000, 5000),
+    );
+    let target = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::PUDGE,
+        Vec2::from_ints(5400, 5000),
+    );
+    let eblade = bota_core::item_by_key("item_ethereal_blade").expect("item_ethereal_blade");
+    {
+        let bag = world.inventory.get_mut(caster).expect("bag");
+        bag.slots[0] = Some(crate::game::ItemStack::granted(eblade, SlotId(0), 0, 0));
+        bag.slots[1] = Some(crate::game::ItemStack::granted(
+            ItemId::LINKENS_SPHERE,
+            SlotId(0),
+            0,
+            0,
+        ));
+    }
+    give_mana(&mut world, caster, 1000);
+    world.put_modifier(
+        target,
+        Modifier::new(ModifierKind::EchoShell, Some(target), None, Some(300)),
+    );
+    world.settle();
+
+    let caster_hp_before = world.health.get(caster).expect("hp").hp;
+    let mut events = Vec::new();
+    assert!(
+        world.use_item(caster, 0, Target::Unit(wire_id(target)), &mut events),
+        "Ethereal Blade cast succeeds"
+    );
+    step_ticks(&mut world, 60);
+
+    let caster_hp_after = world.health.get(caster).expect("hp").hp;
+    assert!(
+        caster_hp_after >= caster_hp_before,
+        "Linken's Sphere on original caster must block the reflected Ethereal Blade projectile"
+    );
+    let linkens_cd = world
+        .inventory
+        .get(caster)
+        .and_then(|b| b.slots[1])
+        .expect("linkens")
+        .cooldown;
+    assert!(
+        linkens_cd > 0,
+        "Linken's Sphere must go on cooldown after absorbing the reflected projectile"
+    );
+    assert!(
+        !world.modifiers.get(caster).is_some_and(|list| list
+            .0
+            .iter()
+            .any(|m| matches!(m.kind, ModifierKind::Ethereal { .. }))),
+        "Blocked reflected Ethereal Blade must not apply Ethereal debuff"
+    );
+}

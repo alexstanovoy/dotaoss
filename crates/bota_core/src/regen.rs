@@ -79,6 +79,12 @@ fn from_modifier(kind: ModifierKind, max: Regen) -> Regen {
         | ModifierKind::Inspired { hp_per_second, .. } => {
             (hundredths_per_second(hp_per_second), Fixed::ZERO)
         }
+        ModifierKind::SoulHeal {
+            heal_per_second, ..
+        } => (
+            Fixed::from_ratio(heal_per_second, rules::TICKS_PER_SECOND as i32),
+            Fixed::ZERO,
+        ),
         ModifierKind::Spell { .. } | ModifierKind::ItemBuff { .. } => match kind.stat_buff() {
             Some((buff, level)) => (
                 hundredths_per_second(10 * buff.get(Stat::HpRegen, level)),

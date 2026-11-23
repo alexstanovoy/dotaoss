@@ -97,7 +97,26 @@ impl World {
             .permanent
             .filter(|grant| grant.on == bota_core::UpgradeOn::Use)
         {
-            return self.grant_upgrade_on(user, grant.upgrade);
+            let recipient = match target {
+                Target::Unit(wire) if def.aim == Some(bota_proto::Aim::Unit) => {
+                    let Some(on) = self.of_wire(wire).filter(|&u| self.alive(u)) else {
+                        return false;
+                    };
+                    if self.team.get(on) != self.team.get(user)
+                        || !self.is_real_hero(on)
+                        || !self.can_see_of(user, on)
+                    {
+                        return false;
+                    }
+                    on
+                }
+                _ => user,
+            };
+            let granted = self.grant_upgrade_on(recipient, grant.upgrade);
+            if granted {
+                self.refresh_stats_of(recipient);
+            }
+            return granted;
         }
         let with = Inflictor::Item(item);
         // What the user carries lengthens the reach the use is checked against, as it lengthened
@@ -119,6 +138,8 @@ impl World {
             }
             UseSpec::Wave(_) => self.begin_area_wave(user, item),
             UseSpec::Support(support) => self.support_allies(user, item, def, support),
+            UseSpec::TargetEffect(spec) => self.use_target_effect(user, item, def, spec, target),
+            UseSpec::AreaEffect(spec) => self.use_area_effect(user, item, def, spec, target),
             UseSpec::Refresh { items } => self.refresh_cooldowns(user, items),
             UseSpec::None => false,
             UseSpec::Mend(drink) => {
@@ -139,7 +160,12 @@ impl World {
                 self.stand_ward(user, target, (item, unit), ticks, reach)
             }
             UseSpec::Dispense => self.dispense_ward(user, slot, target),
-            UseSpec::Teleport(scroll) => self.begin_teleport(user, target, scroll, def.duration),
+            UseSpec::Teleport(scroll) => {
+                let channel = self
+                    .travel_boots_channel_ticks(user)
+                    .unwrap_or(def.duration);
+                self.begin_teleport(user, target, scroll, channel)
+            }
             UseSpec::SwitchMode => self.switch_mode(user, slot),
             UseSpec::Phase {
                 pct,
@@ -152,9 +178,18 @@ impl World {
                     .is_some_and(|stats| stats.projectile_speed.is_some());
                 self.walk_through(user, if ranged { ranged_pct } else { pct }, ticks, with)
             }
-            UseSpec::Blink { range, overshoot } => {
-                self.blink_to(user, target, self.reach_of(user, range), overshoot)
-            }
+            UseSpec::Blink {
+                range,
+                overshoot,
+                on_land,
+            } => self.use_blink_with_land(
+                user,
+                item,
+                target,
+                self.reach_of(user, range),
+                overshoot,
+                on_land,
+            ),
             UseSpec::Restore {
                 hp_per_charge,
                 mana_per_charge,
@@ -192,6 +227,94 @@ impl World {
                 self.eat_item(user, target, (health, mana), with, reach)
             }
             UseSpec::GrisGris => self.consume_grisgris(user),
+            UseSpec::TargetNuke {
+                damage,
+                kind,
+                kills_illusions,
+                heal_pct,
+            } => self.use_target_nuke(
+                user,
+                item,
+                target,
+                reach,
+                damage,
+                kind,
+                kills_illusions,
+                heal_pct,
+            ),
+            UseSpec::Purge {
+                enemy_ticks,
+                enemy_rate,
+                ally_ticks,
+                ally_speed_pct,
+                ally_rate,
+                allow_ally,
+                radius,
+            } => self.use_purge(
+                user,
+                item,
+                target,
+                reach,
+                crate::game::systems::item_wave_b::PurgeParams {
+                    enemy_ticks,
+                    enemy_rate,
+                    ally_ticks,
+                    ally_speed_pct,
+                    ally_rate,
+                    allow_ally,
+                    radius,
+                },
+            ),
+            UseSpec::ForcePush(kind) => self.use_force_push(user, item, target, kind, reach),
+            UseSpec::Cyclone {
+                ticks,
+                drop_damage,
+                ally_castable,
+                movable_speed,
+            } => self.use_cyclone(
+                user,
+                item,
+                target,
+                ticks,
+                drop_damage,
+                ally_castable,
+                movable_speed,
+                reach,
+            ),
+            UseSpec::SpellShield(spec) => self.use_spell_shield(user, item, target, spec, reach),
+            UseSpec::Invisibility(spec) => self.use_invisibility(user, item, target, spec, reach),
+            UseSpec::Dust {
+                radius,
+                duration,
+                linger,
+                slow_pct,
+                damage,
+            } => self.use_dust(user, item, radius, duration, linger, slow_pct, damage),
+            UseSpec::GemScan {
+                active_radius,
+                duration,
+            } => self.use_gem_scan(user, target, active_radius, duration, reach),
+            UseSpec::Smoke {
+                radius,
+                break_radius,
+                move_pct,
+                ticks,
+            } => self.use_smoke(user, item, radius, break_radius, move_pct, ticks),
+            UseSpec::SoulRelease(spec) => self.use_soul_release(user, item, target, spec),
+            UseSpec::HolyLocket(spec) => self.use_holy_locket(user, slot, item, target, spec),
+            UseSpec::Bloodslinger(spec) => self.throw_bloodslinger(user, item, target, spec),
+            UseSpec::Manta => self.begin_manta(user),
+            UseSpec::UnholyToggle => self.toggle_unholy_strength(user, slot, item),
+            UseSpec::Transmute => self.cast_transmute(user, target, reach),
+            UseSpec::Dominate { overlord } => {
+                self.cast_dominate(user, item, overlord, target, reach)
+            }
+            UseSpec::Meteor {
+                radius,
+                impact_hp_pct,
+            } => self.begin_meteor(user, item, target, radius, impact_hp_pct, reach),
+            UseSpec::StaticCharge => self.cast_static_charge(user, target, reach),
+            UseSpec::RapierToggle => self.toggle_rapier(user, slot),
         }
     }
 
@@ -225,15 +348,19 @@ impl World {
 
     /// Breaks a use off before its end.
     pub fn use_breaks_off(&mut self, user: Entity, def: &ItemDef) {
-        if matches!(def.effect, UseSpec::Teleport(_)) {
-            self.break_teleport(user);
+        match def.effect {
+            UseSpec::Teleport(_) => self.break_teleport(user),
+            UseSpec::Meteor { .. } => self.break_meteor(user),
+            _ => {}
         }
     }
 
     /// Runs a use to the end of its duration.
     pub fn use_completes(&mut self, user: Entity, slot: usize, def: &ItemDef) {
-        if matches!(def.effect, UseSpec::Teleport(_)) {
-            self.teleport_to(user, slot);
+        match def.effect {
+            UseSpec::Teleport(_) => self.teleport_to(user, slot),
+            UseSpec::Meteor { .. } => self.complete_meteor(user),
+            _ => {}
         }
     }
 }
@@ -277,7 +404,7 @@ pub fn item_view(
         level: stack.level,
         id: stack.id,
         charges: def
-            .filter(|def| def.charges > 0 || def.cast_charges > 0)
+            .filter(|def| def.charges > 0 || def.cast_charges > 0 || def.death_charge.is_some())
             .map(|_| stack.active_charges()),
         cooldown_left: stack.cooldown.max(owed),
         mute_left: stack.mute,

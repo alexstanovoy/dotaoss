@@ -35,14 +35,93 @@ pub struct RestorationAura {
     pub active: u8,
 }
 
+/// Active damage block buff (e.g. Crimson Guard Guard): 100% chance to block
+/// `flat + caster_max_hp * caster_max_hp_bp / 10_000` physical attack damage (reduced by
+/// `ranged_penalty` for ranged wearers).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActiveBlock {
+    pub flat: i32,
+    pub caster_max_hp_bp: i32,
+    pub ranged_penalty: i32,
+}
+
+/// Target allegiance filter for [`crate::UseSpec::TargetEffect`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ItemTargetTeam {
+    Enemy,
+    Ally,
+    Both,
+}
+
+/// Direct damage dealt by a [`TargetEffectSpec`] on an enemy target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EffectDamage {
+    pub base: i32,
+    pub kind: DamageKind,
+    /// Hundredths of the target's primary attribute added to `base` (e.g. 100 = 1.0x).
+    pub target_primary_pct: i32,
+}
+
+/// A unit-targeted item active (instant or homing tracking projectile).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TargetEffectSpec {
+    pub team: ItemTargetTeam,
+    pub pierces_immunity: bool,
+    /// Homing projectile speed in world units/sec; `None` applies instantly.
+    pub projectile_speed: Option<i32>,
+    pub disjointable: bool,
+    pub enemy_grants: &'static [u8],
+    pub ally_grants: &'static [u8],
+    /// Optional separate templates when cast on self (e.g. Solar Crest 50% self efficacy).
+    pub self_grants: &'static [u8],
+    pub enemy_damage: Option<EffectDamage>,
+}
+
+/// An area-of-effect item active (self-centered for `Aim::Own`, point-targeted for `Aim::Point`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AreaEffectSpec {
+    pub radius: i32,
+    pub pierces_immunity: bool,
+    /// Optional homing projectile speed launched to each enemy in radius (Gleipnir); `None` = instant.
+    pub projectile_speed: Option<i32>,
+    pub disjointable: bool,
+    pub enemy_grants: &'static [u8],
+}
+
+/// Cooldown acceleration while an enemy hero is within `radius` (Skypiercer).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProximityCooldown {
+    pub radius: i32,
+    /// Extra cooldown progress percent (e.g. 125 = +125% speed, i.e. 2.25x total rate).
+    pub accel_pct: i32,
+}
+
 /// One modifier template. Runtime modifiers hold its item and index, not a copy of its stats.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ItemModifier {
     pub effect: EffectId,
     pub buff: Buff,
+    /// Optional alternate stat buff for ranged wearers (e.g. Mask of Madness).
+    pub ranged_buff: Option<Buff>,
     pub ticks: u32,
+    /// Optional escalating duration tiers indexed by hero uses (e.g. BKB 9/8/7s).
+    pub duration_tiers: &'static [u32],
     pub priority: i32,
     pub pierces_immunity: bool,
+    /// Grants Debuff Immunity while active (e.g. Black King Bar).
+    pub debuff_immune: bool,
+    /// Optional control state applied while active (Silence, Disarm, Root, Stun).
+    pub control: Option<crate::Control>,
+    /// When set, applies `ModifierKind::Hexed` with this base movespeed and destroys illusions.
+    pub hex_movespeed: Option<i32>,
+    /// Strips basic-dispellable buffs on apply and periodically while active (Nullifier).
+    pub continuous_dispel: bool,
+    /// Accumulates damage taken while active and deals this percent as Magical damage on expiry.
+    pub damage_burn_end_pct: i32,
+    /// Active physical damage block computed on cast and stored in runtime `amount`.
+    pub active_damage_block: Option<ActiveBlock>,
+    /// Temporary bonus mana granted on apply and removed (if unspent) on expiry (Soul Ring).
+    pub temp_mana: i32,
     pub barrier: Option<ItemBarrier>,
     /// A basic dispel of this modifier's polarity removes it.
     pub basic_dispel: bool,
@@ -60,6 +139,8 @@ pub struct ItemModifier {
     pub buff_family: Option<EffectId>,
     /// An active buff of any of these effects takes precedence over this one.
     pub superseded_by: &'static [EffectId],
+    /// While active, this buff takes precedence over any buff of these effects.
+    pub supersedes: &'static [EffectId],
 }
 
 impl ItemModifier {
@@ -67,9 +148,18 @@ impl ItemModifier {
         Self {
             effect,
             buff,
+            ranged_buff: None,
             ticks: rules::AURA_LINGER_TICKS,
+            duration_tiers: &[],
             priority: 0,
             pierces_immunity: false,
+            debuff_immune: false,
+            control: None,
+            hex_movespeed: None,
+            continuous_dispel: false,
+            damage_burn_end_pct: 0,
+            active_damage_block: None,
+            temp_mana: 0,
             barrier: None,
             basic_dispel: false,
             pulse: None,
@@ -82,6 +172,7 @@ impl ItemModifier {
             stacking: false,
             buff_family: None,
             superseded_by: &[],
+            supersedes: &[],
         }
     }
 
@@ -93,6 +184,7 @@ impl ItemModifier {
             (Some(barrier), _) => barrier.amount,
             (_, Some(pulse)) if illusion => pulse.illusion_damage,
             (_, Some(pulse)) => pulse.damage,
+            _ if self.temp_mana > 0 => self.temp_mana,
             _ if self.stacking => 1,
             _ => 0,
         };

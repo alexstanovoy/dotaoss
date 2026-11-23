@@ -103,7 +103,7 @@ impl World {
             &self.team,
             self.wtf,
         ) else {
-            return Some(false);
+            return Some(self.absorb_linkens(on, side));
         };
         self.tell_ability_triggered(activation.unit, activation.ability);
         Some(true)

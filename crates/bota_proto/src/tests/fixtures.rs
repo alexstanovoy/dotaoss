@@ -285,6 +285,7 @@ pub fn player_view(slot: u8) -> PlayerView {
         upgrades: Some(HeroUpgrades {
             shard: true,
             scepter_blessing: true,
+            moon_shard: false,
         }),
         scepter_active: Some(true),
         current_net_worth: Some(540),

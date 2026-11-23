@@ -670,7 +670,7 @@ impl World {
     }
 
     // The proximity break counts only real heroes, towers and the fountain.
-    fn enemy_breaks_disguise(&self, side: Team, at: Vec2, range: Fixed) -> bool {
+    pub(crate) fn enemy_breaks_disguise(&self, side: Team, at: Vec2, range: Fixed) -> bool {
         self.entities.iter().any(|enemy| {
             let Some(enemy_team) = self.team.get(enemy) else {
                 return false;
@@ -713,6 +713,7 @@ impl World {
                 .0
                 .retain(|held| held.kind != ModifierKind::RuneInvisibility);
         }
+        self.reveal_item_invis(unit);
     }
 }
 

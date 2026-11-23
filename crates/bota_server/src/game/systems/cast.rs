@@ -109,6 +109,17 @@ impl World {
         };
         let cooldown = cooldown_adjust.apply(cooldown);
         self.pay_for_ability(entity, at, ability.id, cost, cooldown, target);
+        if !def.toggle {
+            self.trigger_spell_cast_proc(entity, ability.id, target);
+            if matches!(target, Target::Unit(_))
+                && matches!(
+                    def.block,
+                    bota_core::BlockTiming::Cast | bota_core::BlockTiming::Impact
+                )
+            {
+                self.reflect_ability_if_echo_shell(entity, ability.id, ability.level, target);
+            }
+        }
         if blocked {
             CastOutcome::Blocked
         } else {
@@ -133,6 +144,7 @@ impl World {
         if let Some(mana) = self.mana.get_mut(entity) {
             mana.mana -= Fixed::from_int(cost);
         }
+        self.consume_temp_mana(entity, cost);
         if let Some(book) = self.abilities.get_mut(entity)
             && let Some(ability) = book.slots.get_mut(at)
         {

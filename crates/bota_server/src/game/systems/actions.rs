@@ -308,6 +308,7 @@ impl World {
         if self.is_swallowed(entity)
             || self.is_stormbolt_hidden(entity)
             || self.is_switcheroo_hidden(entity)
+            || self.is_manta_hidden(entity)
         {
             return;
         }
@@ -773,7 +774,14 @@ impl World {
         target: bota_proto::Target,
         events: &mut Vec<Event>,
     ) -> bool {
-        let duration = self.item_def_in(entity, slot).map_or(0, |def| def.duration);
+        let duration = self.item_def_in(entity, slot).map_or(0, |def| {
+            if def.id == ItemId::TOWN_PORTAL_SCROLL {
+                self.travel_boots_channel_ticks(entity)
+                    .unwrap_or(def.duration)
+            } else {
+                def.duration
+            }
+        });
         let went = self.begin_item(entity, slot, target);
         if went && duration > 0 {
             let what = PendingCast::Item {
@@ -811,7 +819,13 @@ impl World {
             }
             PendingCast::Item { slot, .. } => {
                 let def = self.item_def_in(entity, usize::from(slot.0))?;
-                (def.point, def.backswing, def.duration)
+                let duration = if def.id == ItemId::TOWN_PORTAL_SCROLL {
+                    self.travel_boots_channel_ticks(entity)
+                        .unwrap_or(def.duration)
+                } else {
+                    def.duration
+                };
+                (def.point, def.backswing, duration)
             }
         };
         Some(Timing {
@@ -981,15 +995,36 @@ impl World {
         }
 
         self.expose(attacker, on);
+        let invis_strike = self.consume_invis_on_attack(attacker);
         self.reveal_from_attack(attacker);
+        self.consume_pike_attack(attacker, on);
         self.events.push(Event::AttackLaunched {
             attacker: wire_id(attacker),
             target: wire_id(on),
             visible_to: self.who_may_name(Some(attacker)),
             target_told_to: self.who_may_name(Some(on)),
         });
+        let backstab_bonus = invis_strike.map_or(0, |(dmg, _, _)| dmg);
+        if let Some((_, break_ticks, break_item)) = invis_strike
+            && break_ticks > 0
+            && self.living_unit(on)
+            && self.stats.get(on).is_some_and(|s| !s.spell_immune)
+        {
+            let scaled = self.item_potency(attacker).scale(break_ticks as i32).max(1) as u32;
+            self.put_modifier(
+                on,
+                crate::game::Modifier::new(
+                    bota_core::ModifierKind::Broken,
+                    Some(attacker),
+                    break_item.map(bota_proto::Inflictor::Item),
+                    Some(scaled),
+                ),
+            );
+            self.refresh_stats_of(on);
+        }
         // What is carried against creeps is worth nothing against anything else.
         let damage = stats.damage
+            + backstab_bonus
             + self.roll_damage(stats.damage_spread, stats.roll_count)
             + if self
                 .kind
@@ -1039,6 +1074,8 @@ impl World {
             Some(_) => Striker::Illusion,
             None => Striker::Other,
         };
+        let laid = self.laid_by(attacker, on, potency);
+        let laid_true_strike = super::item_wave_b::laid_has_true_strike(&laid);
         let swing = Swing {
             proc: boost.proc.map(|proc| crate::game::AttackProc {
                 bonus_damage: proc.bonus_damage * class_pct / 100,
@@ -1053,18 +1090,24 @@ impl World {
             },
             // A swing that lets loose chain lightning goes through evasion ("Lightning proc
             // pierces evasion").
-            accurate: boost.accurate || boost.chain.is_some(),
+            accurate: boost.accurate || boost.chain.is_some() || laid_true_strike,
             pierced: self.roll_pierces(attacker, on, stats, class_pct, potency),
             physical_amp_bp: stats.damage_amp_bp(DamageKind::Physical),
             // The magic riding with a swing (a pierce's) takes spell amplification as a spell's.
             // Pierce stocks a separate base value for illusions.
             magical_amp_bp: stats.spell_damage_amp_bp(DamageKind::Magical),
             effect: self.attack_effect(attacker),
-            laid: self.laid_by(attacker, on, potency),
+            laid,
             riders,
         };
         match stats.projectile_speed {
-            None => self.strike_home(attacker, on, swing),
+            None => {
+                let echo_second = self.trigger_echo_strike(attacker, on);
+                self.strike_home(attacker, on, swing.clone());
+                if echo_second {
+                    self.strike_home(attacker, on, swing);
+                }
+            }
             Some(speed) => {
                 self.throw_at(attacker, on, swing.clone(), speed);
                 for extra in self.multishot_targets(attacker, on, stats) {
@@ -1136,19 +1179,28 @@ impl World {
             let Some(attack) = def.on_attack else {
                 continue;
             };
+            if attack.magic_resist_cut_pct > 0
+                && attack.magic_resist_cut_effect.is_some()
+                && (!illusion || attack.by_illusions)
+                && attack.affects.takes(foe, target_kind)
+            {
+                laid.mr_item = Some(id);
+            }
+            let has_cd = super::item_wave_b::passive_attack_cooldown(def);
             if (illusion && !attack.by_illusions)
-                || (def.cooldown > 0 && !attack.affects.takes(foe, target_kind))
+                || (has_cd && !attack.affects.takes(foe, target_kind))
             {
                 continue;
             }
-            let waiting = carried
-                .iter()
-                .any(|&(_, other, cooldown)| other == id && cooldown > 0);
+            let waiting = has_cd
+                && carried
+                    .iter()
+                    .any(|&(_, other, cooldown)| other == id && cooldown > 0);
             if waiting || laid.items().any(|had| had == id) {
                 continue;
             }
             laid.add(id);
-            if def.cooldown > 0 {
+            if has_cd {
                 waits.push((at, self.item_cooldown(attacker, id)));
             }
         }
@@ -1410,7 +1462,8 @@ impl World {
             && self.can_see_of(attacker, on)
             && !self.attack_immune(on)
             && self.open_to_attack_from(attacker, on)
-            && self.within_reach(attacker, on, reach)
+            && (self.within_reach(attacker, on, reach)
+                || self.has_pike_unlimited_range(attacker, on))
     }
 
     /// Whether the attacker stands where the target may be attacked from

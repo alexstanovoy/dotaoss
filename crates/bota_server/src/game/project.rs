@@ -598,7 +598,7 @@ impl World {
             pos: at.pos,
             item: stack.id,
             charges: def
-                .filter(|def| def.charges > 0 || def.cast_charges > 0)
+                .filter(|def| def.charges > 0 || def.cast_charges > 0 || def.death_charge.is_some())
                 .map(|_| stack.active_charges()),
             seen_by: self.seen_by_sides(viewer, entity, false),
         })

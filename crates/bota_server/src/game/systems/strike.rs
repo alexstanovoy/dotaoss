@@ -296,6 +296,15 @@ impl World {
                 ability,
                 level,
             }),
+            (origin @ Origin::Item { item, .. }, Strike::Bash { .. })
+                if bota_core::item_def(item).is_some_and(|def| def.aim.is_some()) =>
+            {
+                self.prd
+                    .get(by)
+                    .and_then(|bank| bank.crit.sources().get(origin.place()))
+                    .and_then(Option::as_ref)
+                    .is_none_or(|roll| roll.ready(self.tick))
+            }
             (origin @ Origin::Item { .. }, Strike::Chain { .. }) => self
                 .prd
                 .get(by)
@@ -329,6 +338,22 @@ impl World {
                 ability,
                 level,
             }),
+            (origin @ Origin::Item { item, .. }, Strike::Bash { .. })
+                if bota_core::item_def(item).is_some_and(|def| def.aim.is_some()) =>
+            {
+                let wait_ticks = bota_core::item_def(item)
+                    .and_then(|def| def.value("bash_cooldown"))
+                    .and_then(|vals| vals.first())
+                    .map_or(0, |d| d.secs().ticks());
+                let until = self.tick + self.cooldown_after_rate(by, wait_ticks);
+                if let Some(roll) = self
+                    .prd
+                    .get_mut(by)
+                    .and_then(|bank| bank.crit.at_opened(origin.place()))
+                {
+                    roll.wait_until(until);
+                }
+            }
             (origin @ Origin::Item { .. }, Strike::Chain { wait_ms, .. }) => {
                 let until = self.tick + ticks_of_ms(wait_ms);
                 if let Some(roll) = self
@@ -626,7 +651,7 @@ impl World {
             // An attack's own blow is physical; the magic riding with it is
             // a blow of its own, which lifesteal leaves alone.
             self.lifesteal(by, on, blow.stolen);
-            self.return_attack(by, on);
+            self.return_attack(by, on, blow.dealt);
             self.on_attack_landed_counter_helix(by, on);
             if self.wears_fountain_passive(by) {
                 let splash = (rules::FOUNTAIN_SPLASH_RADIUS, rules::FOUNTAIN_SPLASH_PCT);
@@ -880,7 +905,7 @@ impl World {
     /// hero attacker and another for any other unit. It respects armor and physical barriers,
     /// leaves no attack or spell lifesteal, is never amplified or returned in turn, and does not
     /// return damage to structures. An illusion carries nothing back.
-    fn return_attack(&mut self, attacker: Entity, victim: Entity) {
+    fn return_attack(&mut self, attacker: Entity, victim: Entity, dealt: i32) {
         if self.wears_illusion(victim) || self.structure(attacker) || !self.foes(victim, attacker) {
             return;
         }
@@ -889,11 +914,18 @@ impl World {
             let Some(carried) = item_def(item).map(|def| def.carried) else {
                 continue;
             };
-            let amount = if from_hero {
+            let flat = if from_hero {
                 carried.attack_return_hero
             } else {
                 carried.attack_return_creep
             };
+            let pct = if carried.attack_return_pct > 0 && dealt > 0 {
+                (i64::from(dealt) * i64::from(carried.attack_return_pct) / 100)
+                    .clamp(0, i64::from(i32::MAX)) as i32
+            } else {
+                0
+            };
+            let amount = flat.saturating_add(pct);
             if amount > 0 {
                 self.push_reflected_hit(
                     Some(victim),
@@ -903,6 +935,52 @@ impl World {
                     Some(Inflictor::Item(item)),
                 );
             }
+        }
+    }
+
+    /// Active damage reflection (Blade Mail): returns `damage_return_pct`% of pre-reduction
+    /// non-reflected, non-removal damage back to the attacker as the same damage kind.
+    pub(crate) fn return_active_damage(&mut self, felt: &[Landed]) {
+        for blow in felt {
+            if blow.reflected || blow.removal || blow.dealt <= 0 {
+                continue;
+            }
+            let Some(attacker) = blow.source.filter(|&by| self.entities.contains(by)) else {
+                continue;
+            };
+            let victim = blow.target;
+            if attacker == victim
+                || self.wears_illusion(victim)
+                || self.structure(attacker)
+                || !self.foes(victim, attacker)
+            {
+                continue;
+            }
+            let return_pct = self
+                .stats
+                .get(victim)
+                .map_or(0, |stats| stats.damage_return_pct);
+            if return_pct <= 0 {
+                continue;
+            }
+            let amount = (i64::from(blow.dealt) * i64::from(return_pct) / 100)
+                .clamp(0, i64::from(i32::MAX)) as i32;
+            if amount <= 0 {
+                continue;
+            }
+            let inflictor = self.modifiers.get(victim).and_then(|on_it| {
+                on_it.active().find_map(|h| match h.kind {
+                    ModifierKind::ItemBuff { item, .. }
+                        if h.kind.stat_buff().is_some_and(|(b, l)| {
+                            b.get(bota_core::Stat::DamageReturnPct, l) > 0
+                        }) =>
+                    {
+                        Some(Inflictor::Item(item))
+                    }
+                    _ => None,
+                })
+            });
+            self.push_reflected_hit(Some(victim), attacker, amount, blow.kind, inflictor);
         }
     }
 
@@ -917,6 +995,7 @@ impl World {
     /// overkill damage dealt to a unit").
     pub fn steal_spell_life(&mut self, felt: &[Landed]) {
         for blow in felt {
+            self.heal_target_nuke(blow);
             let Some(by) = blow.source.filter(|by| self.entities.contains(*by)) else {
                 continue;
             };

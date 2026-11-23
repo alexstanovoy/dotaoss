@@ -236,6 +236,18 @@ pub enum Stat {
     DebuffAmpPct,
     /// Percent added to outgoing spell damage amplification.
     SpellAmpPct,
+    /// Percent of spell damage dealt healed back (Bloodstone active, Ristul's Devotion aura).
+    SpellLifestealPct,
+    /// Percent more spell damage taken by the wearer (Veil of Discord, Bloodstone aura, Bloodthorn).
+    SpellAmpTakenPct,
+    /// Percent of incoming pre-reduction damage reflected back to the attacker (Blade Mail active).
+    DamageReturnPct,
+    /// Non-zero grants True Strike to all attacks targeting this wearer (Bloodthorn active).
+    TrueStrikeTaken,
+    /// Bonus magical damage dealt by hero attacks landing on this wearer (Bloodthorn active).
+    AttackProcHeroMagic,
+    /// Bonus magical damage dealt by non-hero attacks landing on this wearer (Bloodthorn active).
+    AttackProcCreepMagic,
 }
 
 /// The stat changes of an ability or item modifier, a gain above zero and a loss below.

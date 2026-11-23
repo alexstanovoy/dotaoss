@@ -113,6 +113,8 @@ pub struct Seat {
     pub gold: i32,
     /// Consumed item upgrades are permanent across death and buyback.
     pub upgrades: bota_proto::HeroUpgrades,
+    /// Number of Black King Bar Avatar activations used by this hero (tracks 9/8/7s decay).
+    pub bkb_uses: u8,
     /// The part protected from the death penalty.
     reliable_gold: i32,
     /// Gold earned over the match, spent or not, less what deaths cost.
@@ -236,6 +238,7 @@ impl Seat {
             reliable_gold: 0,
             net_worth: gold,
             upgrades: bota_proto::HeroUpgrades::default(),
+            bkb_uses: 0,
             xp: 0,
             level: 1,
             respawn_left: 0,
@@ -373,7 +376,7 @@ state_hash!(Seat {
     hurt_by,
     buyback,
     respawn_spot
-}; 0xDB => { reliable_gold: 0 });
+}; 0xDB => { reliable_gold: 0, bkb_uses: 0 });
 
 impl crate::engine::StateHash for bota_proto::HeroUpgrades {
     fn state_hash(&self, fnv: &mut crate::engine::Fnv) {
@@ -381,6 +384,10 @@ impl crate::engine::StateHash for bota_proto::HeroUpgrades {
             0xa7u8.state_hash(fnv);
             self.shard.state_hash(fnv);
             self.scepter_blessing.state_hash(fnv);
+        }
+        if self.moon_shard {
+            0xa8u8.state_hash(fnv);
+            self.moon_shard.state_hash(fnv);
         }
     }
 }
@@ -394,6 +401,7 @@ impl crate::engine::Specimen for bota_proto::HeroUpgrades {
         Self {
             shard: true,
             scepter_blessing: true,
+            moon_shard: true,
         }
     }
 }

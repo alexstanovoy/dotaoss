@@ -103,7 +103,7 @@ impl World {
 
     /// Lays one of an item's modifier templates on `target`, as a use by `user`; one that steals
     /// movement starts stealing when it is new.
-    fn grant_modifier(
+    pub(crate) fn grant_modifier(
         &mut self,
         user: Entity,
         target: Entity,
@@ -112,6 +112,22 @@ impl World {
     ) {
         let with = Inflictor::Item(item);
         let template = def.modifiers[usize::from(index)];
+        let ticks = if !template.duration_tiers.is_empty() {
+            let tier = if let Some(seat_idx) = self.seat_of(user) {
+                let uses = self.seats[seat_idx].bkb_uses;
+                self.seats[seat_idx].bkb_uses = uses.saturating_add(1);
+                usize::from(uses).min(template.duration_tiers.len() - 1)
+            } else {
+                0
+            };
+            template.duration_tiers[tier]
+        } else {
+            template.ticks
+        };
+        if let Some(movespeed) = template.hex_movespeed {
+            self.apply_hex(user, target, with, template.effect, movespeed, ticks);
+            return;
+        }
         let per_source = effect_def(template.effect).is_some_and(|effect| effect.per_source);
         let fresh = !self.modifiers.get(target).is_some_and(|on_it| {
             on_it.active().any(|held| {
@@ -119,14 +135,38 @@ impl World {
                     && (!per_source || held.source == Some(user))
             })
         });
+        let mut kind = template.kind(item, index, self.tick, false);
+        if let Some(block) = template.active_damage_block
+            && let ModifierKind::ItemBuff { ref mut amount, .. } = kind
+        {
+            let caster_max_hp = self
+                .stats
+                .get(user)
+                .map_or(0, |st| st.max_hp.to_int().max(0));
+            let bonus = (i64::from(caster_max_hp) * i64::from(block.caster_max_hp_bp)
+                / i64::from(rules::NOMINAL_BP)) as i32;
+            let ranged = self
+                .stats
+                .get(target)
+                .is_some_and(|st| st.projectile_speed.is_some());
+            let total = block.flat.saturating_add(bonus);
+            *amount = if ranged {
+                total.saturating_sub(block.ranged_penalty).max(0)
+            } else {
+                total.max(0)
+            };
+        }
+        if template.continuous_dispel {
+            self.dispel(target, Dispel::Buffs, DispelPower::Basic);
+        }
+        if template.temp_mana > 0
+            && let Some(pool) = self.mana.get_mut(target)
+        {
+            pool.mana += bota_proto::Fixed::from_int(template.temp_mana);
+        }
         self.put_modifier(
             target,
-            Modifier::new(
-                template.kind(item, index, self.tick, false),
-                Some(user),
-                Some(with),
-                Some(template.ticks),
-            ),
+            Modifier::new(kind, Some(user), Some(with), Some(ticks)),
         );
         if fresh
             && let Some(steal) = template.movement_steal
@@ -142,6 +182,258 @@ impl World {
                 .and_then(|held| held.cached_radius)
         {
             self.steal_movement(target, item, steal, radius);
+        }
+    }
+
+    /// Reusable unit-targeted item active (`UseSpec::TargetEffect`): instant or homing projectile.
+    pub(crate) fn use_target_effect(
+        &mut self,
+        user: Entity,
+        item: ItemId,
+        def: &ItemDef,
+        spec: bota_core::TargetEffectSpec,
+        target: bota_proto::Target,
+    ) -> bool {
+        let bota_proto::Target::Unit(wire) = target else {
+            return false;
+        };
+        let Some(on) = self.of_wire(wire).filter(|&u| self.alive(u)) else {
+            return false;
+        };
+        let (Some(side), Some(target_side), Some(kind)) = (
+            self.team.get(user).copied(),
+            self.team.get(on).copied(),
+            self.kind.get(on).copied(),
+        ) else {
+            return false;
+        };
+        let ally = side == target_side;
+        let team_ok = match spec.team {
+            bota_core::ItemTargetTeam::Enemy => !ally,
+            bota_core::ItemTargetTeam::Ally => ally,
+            bota_core::ItemTargetTeam::Both => true,
+        };
+        if !team_ok || (!self.item_wave_c.reflecting && !self.can_see_of(user, on)) {
+            return false;
+        }
+        if bota_core::kind_def(kind).structure
+            || matches!(
+                kind,
+                bota_proto::UnitKind::Ward | bota_proto::UnitKind::Courier
+            )
+        {
+            return false;
+        }
+        if self.is_spell_blocked(on, spec.pierces_immunity || ally) {
+            return false;
+        }
+        let reach = rules::units(self.reach_of(user, def.cast_range));
+        if !self.item_wave_c.reflecting && !self.within_reach(user, on, reach) {
+            return false;
+        }
+        if let Some(speed) = spec.projectile_speed {
+            let (Some(from), Some(to)) = (self.pos(user), self.pos(on)) else {
+                return false;
+            };
+            self.spawn_tracking_projectile(
+                from,
+                side,
+                crate::game::TrackingProjectile {
+                    owner: user,
+                    target: on,
+                    last_pos: to,
+                    speed,
+                    disjointable: spec.disjointable,
+                    payload: crate::game::TrackingPayload::ItemEffect {
+                        item,
+                        source_team: side,
+                        blockable: !ally,
+                        reflected: self.item_wave_c.reflecting,
+                    },
+                },
+            );
+            return true;
+        }
+        if !ally && self.check_item_spell_shield(user, on, item) {
+            return true;
+        }
+        self.apply_target_effect(user, on, item, def, spec, ally);
+        true
+    }
+
+    /// Reusable area-of-effect item active (`UseSpec::AreaEffect`): self-centered or point-targeted.
+    pub(crate) fn use_area_effect(
+        &mut self,
+        user: Entity,
+        item: ItemId,
+        def: &ItemDef,
+        spec: bota_core::AreaEffectSpec,
+        target: bota_proto::Target,
+    ) -> bool {
+        let (Some(user_pos), Some(side)) = (self.pos(user), self.team.get(user).copied()) else {
+            return false;
+        };
+        let center = match target {
+            bota_proto::Target::Pos(at) => {
+                let reach = rules::units(self.reach_of(user, def.cast_range));
+                if !user_pos.within(at, reach) {
+                    return false;
+                }
+                at
+            }
+            _ => user_pos,
+        };
+        let radius = self.widened_of(user, spec.radius);
+        let enemies = self.area_enemies(center, side, radius, spec.pierces_immunity);
+        if let Some(speed) = spec.projectile_speed {
+            for enemy in enemies {
+                if let Some(to) = self.pos(enemy) {
+                    self.spawn_tracking_projectile(
+                        user_pos,
+                        side,
+                        crate::game::TrackingProjectile {
+                            owner: user,
+                            target: enemy,
+                            last_pos: to,
+                            speed,
+                            disjointable: spec.disjointable,
+                            payload: crate::game::TrackingPayload::ItemEffect {
+                                item,
+                                source_team: side,
+                                blockable: false,
+                                reflected: false,
+                            },
+                        },
+                    );
+                }
+            }
+        } else {
+            for enemy in enemies {
+                for &index in spec.enemy_grants {
+                    self.grant_modifier(user, enemy, (item, def), index);
+                }
+                self.refresh_stats_of(enemy);
+            }
+        }
+        true
+    }
+
+    /// Resolves a homing [`crate::game::TrackingPayload::ItemEffect`] projectile on impact.
+    pub(crate) fn item_effect_impact(
+        &mut self,
+        missile: Entity,
+        proj: crate::game::TrackingProjectile,
+    ) {
+        let crate::game::TrackingPayload::ItemEffect {
+            item,
+            source_team,
+            blockable,
+            reflected,
+        } = proj.payload
+        else {
+            return;
+        };
+        let Some(def) = bota_core::item_def(item) else {
+            return;
+        };
+        let target = proj.target;
+        if !self.alive(target) {
+            return;
+        }
+        let ally = self.team.get(target).copied() == Some(source_team);
+        let at = self.pos(target).unwrap_or(proj.last_pos);
+        self.emit_projectile_landed(missile, Inflictor::Item(item), proj.owner, target, at);
+        if blockable && !ally {
+            let blocked = if reflected {
+                // Reflected projectiles never trigger Lotus Orb again, preventing infinite ping-pong,
+                // but Linken's Sphere may still block them.
+                self.try_spell_block(target, source_team)
+            } else {
+                self.check_item_spell_shield(proj.owner, target, item)
+            };
+            if blocked {
+                return;
+            }
+        }
+        match def.effect {
+            bota_core::UseSpec::TargetEffect(spec) => {
+                if self.is_spell_blocked(target, spec.pierces_immunity || ally) {
+                    return;
+                }
+                self.apply_target_effect(proj.owner, target, item, def, spec, ally);
+            }
+            bota_core::UseSpec::AreaEffect(spec) => {
+                if self.is_spell_blocked(target, spec.pierces_immunity) {
+                    return;
+                }
+                for &index in spec.enemy_grants {
+                    self.grant_modifier(proj.owner, target, (item, def), index);
+                }
+                self.refresh_stats_of(target);
+            }
+            _ => {}
+        }
+    }
+
+    fn apply_target_effect(
+        &mut self,
+        user: Entity,
+        target: Entity,
+        item: ItemId,
+        def: &ItemDef,
+        spec: bota_core::TargetEffectSpec,
+        ally: bool,
+    ) {
+        let grants = if ally {
+            if target == user && !spec.self_grants.is_empty() {
+                spec.self_grants
+            } else {
+                spec.ally_grants
+            }
+        } else {
+            spec.enemy_grants
+        };
+        for &index in grants {
+            self.grant_modifier(user, target, (item, def), index);
+        }
+        self.refresh_stats_of(target);
+        if !ally
+            && let Some(dmg) = spec.enemy_damage
+            && self.alive(target)
+        {
+            let stat_bonus = if dmg.target_primary_pct != 0 {
+                let primary_val = self.stats.get(target).map_or(0, |st| {
+                    let a = st.attributes;
+                    match st.primary {
+                        Some(bota_proto::Attribute::Strength) => a.strength.to_int(),
+                        Some(bota_proto::Attribute::Agility) => a.agility.to_int(),
+                        Some(bota_proto::Attribute::Intelligence) => a.intelligence.to_int(),
+                        None => (a.strength + a.agility + a.intelligence).to_int() * 45 / 100,
+                    }
+                });
+                (i64::from(primary_val) * i64::from(dmg.target_primary_pct) / 100) as i32
+            } else {
+                0
+            };
+            let total = dmg.base.saturating_add(stat_bonus).max(0);
+            if total > 0 {
+                let amp_bp = self.stats.get(user).map_or(rules::NOMINAL_BP, |st| {
+                    let base = match dmg.kind {
+                        bota_proto::DamageKind::Physical => st.physical_amp_bp,
+                        bota_proto::DamageKind::Magical => st.magic_amp_bp,
+                        bota_proto::DamageKind::Pure => st.pure_amp_bp,
+                    };
+                    base.saturating_add(st.spell_amp_pct * rules::NOMINAL_BP / 100)
+                });
+                self.hits.push_back(crate::game::Hit::spell(
+                    Some(user),
+                    Some(Inflictor::Item(item)),
+                    target,
+                    total,
+                    dmg.kind,
+                    amp_bp,
+                ));
+            }
         }
     }
 

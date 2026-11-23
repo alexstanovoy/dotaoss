@@ -261,6 +261,9 @@ impl World {
     /// unit its owner does not drive can no longer be taken apart (Dota ends the
     /// window there).
     fn as_received_by(&self, unit: Entity, stack: ItemStack) -> ItemStack {
+        if stack.id == bota_proto::ItemId::RAPIER {
+            return self.receive_rapier(unit, stack);
+        }
         let mut stack = stack;
         if stack.owner == bota_proto::SlotId(u8::MAX) {
             if let Some(owner) = self.owner.get(unit).copied() {

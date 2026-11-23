@@ -187,7 +187,6 @@ const _: () = {
         let mut part = 0;
         while part < ITEMS[at].components.len() {
             let held = &ITEMS[ITEMS[at].components[part].0 as usize];
-            assert!(held.stock.is_none());
             // Nothing is built of a retired entry.
             assert!(!held.retired);
             part += 1;
@@ -268,10 +267,11 @@ const _: () = {
 };
 
 /// Whether a shop can sell an item as a part of a build: it is one of the
-/// catalog's, a buyer takes it whole and no stock is kept of it.
+/// catalog's, either unstackable or bought one charge at a time (e.g. Blood Grenade
+/// for Dota 7.42's Bloodslinger).
 const fn sold_whole(item: ItemId) -> bool {
     let def = &ITEMS[item.0 as usize];
-    !def.unbuyable && def.stack_limit == 0
+    !def.unbuyable && (def.stack_limit == 0 || def.charges == 1)
 }
 
 // The scroll every hero starts with is a one-charge purchase.

@@ -479,7 +479,15 @@ fn neutral_buff_field(stat: bota_core::Stat) -> Option<(&'static str, i32)> {
     use bota_core::Stat;
     Some(match stat {
         // These item/hero-buff stats have no neutral script-number mapping.
-        Stat::MoveFlat | Stat::DebuffAmpPct | Stat::SpellAmpPct => return None,
+        Stat::MoveFlat
+        | Stat::DebuffAmpPct
+        | Stat::SpellAmpPct
+        | Stat::SpellLifestealPct
+        | Stat::SpellAmpTakenPct
+        | Stat::DamageReturnPct
+        | Stat::TrueStrikeTaken
+        | Stat::AttackProcHeroMagic
+        | Stat::AttackProcCreepMagic => return None,
         Stat::RestorationCutPct => ("restoration_reduction", 1),
         Stat::MovePct => ("movement_speed_pct", 1),
         Stat::AttackSpeed => ("bonus_attack_speed", 1),

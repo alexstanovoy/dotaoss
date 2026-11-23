@@ -270,6 +270,9 @@ impl World {
     /// How near an attacker's centre has to come to a target's to strike
     /// it: its attack range (including melee ward bonus) and both bound radii.
     fn attack_reach(&self, attacker: Entity, target: Entity) -> Fixed {
+        if self.has_pike_unlimited_range(attacker, target) {
+            return rules::units(25_000);
+        }
         self.attack_range_against(attacker, target) + self.hulls(attacker, target)
     }
 

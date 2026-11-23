@@ -167,6 +167,15 @@ world_tables! {
         /// Active Witch Doctor Death Wards and delayed Paralyzing Cask bounces.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub witch_doctor: crate::game::WitchDoctorState = crate::game::WitchDoctorState::default();
+        /// Item Wave C zones, scans, passive cooldowns, and reflection guard.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unused.
+        pub item_wave_c: crate::game::ItemWaveCState = crate::game::ItemWaveCState::default();
+        /// Active Item Wave D state (Essence Distiller bottles, Bloodslinger shots, charge timers).
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub item_wave_d: crate::game::ItemWaveDState = crate::game::ItemWaveDState::default();
+        /// Active Item Wave E runtime state (Manta splits, Meteors, Midas recharges, Aeon procs).
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub item_wave_e: crate::game::ItemWaveEState = crate::game::ItemWaveEState::default();
     }
 
     body {
@@ -714,6 +723,7 @@ impl World {
         self.eject_allies_of(unit);
         self.release_stormbolt_of(unit);
         self.cancel_action(unit);
+        self.break_meteor(unit);
         self.rot_goes_out(unit);
         self.carry_fights_on(unit);
         if let Some(warp) = self.warp.remove(unit) {
@@ -992,6 +1002,7 @@ impl World {
         self.timed(Phase::Targeting, World::tick_targeting);
         self.timed(Phase::Movement, World::step_movement);
         self.tick_rune_disguise();
+        self.tick_smoke_disguise();
         self.timed(Phase::Visibility, World::refresh_sight);
         self.timed(Phase::Actions, |world| world.step_actions(&mut events));
         self.timed(Phase::Damage, |world| world.step_damage(&mut events));
@@ -1035,9 +1046,12 @@ impl World {
     /// Modifiers, hooks, requiem lines, grenades, the forest, backdoor
     /// protection, auras and Scan.
     fn step_effects(&mut self) {
+        self.tick_item_wave_c();
         self.tick_modifiers();
         self.tick_axe();
         self.tick_witch_doctor();
+        self.tick_item_wave_d();
+        self.tick_item_wave_e();
         self.tick_rune_regeneration();
         self.tick_hooks();
         self.tick_requiem_lines();
@@ -1082,12 +1096,14 @@ impl World {
         let night = self.time_of_day().night;
         derive_stats(StatsCx {
             lairs: &self.lairs,
+            seats: &self.seats,
             entities: &self.entities,
             def: &self.def,
             level: &self.level,
             upgrades: &self.upgrades,
             bonus: &self.stat_bonus,
             inventory: &self.inventory,
+            owner: &self.owner,
             modifiers: &self.modifiers,
             applied: &self.applied,
             abilities: &self.abilities,
@@ -1141,6 +1157,7 @@ impl World {
                 scroll_sights.push((side, at, radius, true));
             }
         }
+        scroll_sights.extend(self.item_wave_d_sights());
         scroll_sights.extend(self.map.base_blockers.iter().map(|blocker| {
             (
                 blocker.team,
@@ -1149,6 +1166,8 @@ impl World {
                 false,
             )
         }));
+        let mut extra_true_sights = self.item_wave_c_sights();
+        extra_true_sights.extend(self.item_wave_d_true_sights());
         visibility_system(SightCx {
             pits: self.map.boss_zones,
             entities: &self.entities,
@@ -1160,6 +1179,7 @@ impl World {
             sight_block: &self.sight_block,
             exposure: &self.exposure,
             scroll_sights: &scroll_sights,
+            extra_true_sights: &extra_true_sights,
             tick: self.tick,
             visibility: &mut self.visibility,
             sight: &mut self.sight_scratch,
@@ -1276,6 +1296,8 @@ impl World {
         // What the blows that landed set off (a splash, a poison's first
         // beat) is felt in the same tick.
         self.land_strikes(&felt);
+        self.return_active_damage(&felt);
+        self.on_damage_item_wave_e(&felt);
         if !self.hits.is_empty() {
             felt.extend(self.feel_hits());
         }
@@ -1311,16 +1333,20 @@ impl World {
             .any(|hit| hit.damage_amp_bp != bota_core::rules::NOMINAL_BP || hit.riders.amplified());
         let mut blocks = Vec::new();
         let mut orphans = Vec::new();
+        let mut aeon_triggers = Vec::new();
         let cx = HitCx {
             abilities: &mut self.abilities,
             blocks: &mut blocks,
+            aeon_triggers: &mut aeon_triggers,
             free_spells: self.wtf,
             hits: &mut self.hits,
             landed: &mut self.landed,
             transform: &self.transform,
             team: &self.team,
+            owner: &self.owner,
             stats: &mut self.stats,
             health: &mut self.health,
+            mana: &mut self.mana,
             modifiers: &mut self.modifiers,
             kind: &self.kind,
             immortal_structures: self.immortal_structures,
@@ -1342,6 +1368,9 @@ impl World {
         }
         for activation in blocks {
             self.tell_ability_triggered(activation.unit, activation.ability);
+        }
+        for hero in aeon_triggers {
+            self.trigger_aeon_disk(hero);
         }
         self.let_loose_orphans(orphans);
         self.landed.drain(..).collect()

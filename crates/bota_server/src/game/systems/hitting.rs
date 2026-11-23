@@ -86,10 +86,13 @@ pub struct HitCx<'a> {
     pub landed: &'a mut VecDeque<Landed>,
     pub transform: &'a Table<Transform>,
     pub team: &'a Table<Team>,
+    pub owner: &'a Table<bota_proto::SlotId>,
     /// Armor and resistance.
     pub stats: &'a mut Table<Stats>,
     /// What the blow comes off.
     pub health: &'a mut Table<Health>,
+    /// Mana pool, read and drained by Mana Break on landed attacks.
+    pub mana: &'a mut Table<crate::game::Mana>,
     /// What is on each entity, read and added to by successful blows.
     pub modifiers: &'a mut Table<Modifiers>,
     pub kind: &'a Table<UnitKind>,
@@ -109,6 +112,7 @@ pub struct HitCx<'a> {
     pub tick: u32,
     pub abilities: &'a mut Table<crate::game::AbilityBook>,
     pub blocks: &'a mut Vec<super::spell_block::BlockActivation>,
+    pub aeon_triggers: &'a mut Vec<Entity>,
     pub free_spells: bool,
     /// What is carried: a magic block's charges and cooldown are spent by the blows it blocks.
     pub inventory: &'a mut Table<Inventory>,
@@ -133,8 +137,10 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         landed,
         transform,
         team,
+        owner,
         stats,
         health,
+        mana,
         modifiers,
         kind,
         immortal_structures,
@@ -146,13 +152,14 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         tick,
         abilities,
         blocks,
+        aeon_triggers,
         free_spells,
         inventory,
         illusion,
         requiem_line,
         wtf,
     } = cx;
-    while let Some(blow) = hits.pop_front() {
+    while let Some(mut blow) = hits.pop_front() {
         let standing = health
             .get(blow.target)
             .is_some_and(|health| health.hp > Fixed::ZERO);
@@ -161,13 +168,23 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         };
         let on_it = modifiers.get(blow.target);
         let shielded = on_it.is_some_and(|on_it| {
-            on_it
-                .active()
-                .any(|held| held.kind == ModifierKind::Shielded)
+            on_it.active().any(|held| {
+                matches!(
+                    held.kind,
+                    ModifierKind::Shielded | ModifierKind::ComboBreaker
+                )
+            })
+        });
+        let source_combo_breaker = blow.source.is_some_and(|src| {
+            modifiers.get(src).is_some_and(|m| {
+                m.active()
+                    .any(|held| held.kind == ModifierKind::ComboBreaker)
+            })
         });
         // Physical damage passes an ethereal unit by (Dota's Ghost Form: "immune to physical
         // damage").
-        let passes_by = stat.ethereal && blow.kind == DamageKind::Physical;
+        let passes_by =
+            (stat.ethereal && blow.kind == DamageKind::Physical) || source_combo_breaker;
         if !standing
             && blow.riders != Riders::NONE
             && let Some(source) = blow.source
@@ -210,7 +227,12 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         let surely_struck = kind
             .get(blow.target)
             .is_some_and(|kind| kind_def(*kind).surely_struck);
-        if !surely_struck && blow.attack && !blow.pierces && evades(blow.target, odds, rng, prd) {
+        if !surely_struck
+            && blow.attack
+            && !blow.pierces
+            && !stat.true_strike_taken
+            && evades(blow.target, odds, rng, prd)
+        {
             missed.push_back(Missed {
                 source: blow.source,
                 target: blow.target,
@@ -226,6 +248,16 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             foe: blow.source.and_then(|by| team.get(by)) != Some(&side),
         };
         let fresh_cut = lay(blow, struck, modifiers.get_mut(blow.target), tick);
+        let mana_burn_bonus = super::item_wave_b::apply_mana_burn(
+            &blow,
+            struck.foe,
+            struck.kind,
+            stat.spell_immune,
+            mana,
+        );
+        if mana_burn_bonus > 0 {
+            blow.amount = blow.amount.saturating_add(mana_burn_bonus);
+        }
         let mut stat = stat;
         if fresh_cut != Fixed::ZERO {
             stat.armor -= fresh_cut;
@@ -240,6 +272,37 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         for rider in blow.riders.iter() {
             if let RiderKind::Magic { damage, amp_bp } = rider.kind {
                 hits.push_back(riding_magic(&blow, damage, rider.item, amp_bp));
+            }
+        }
+        // Target-side attack magic procs (e.g. Bloodthorn Soul Rend: +50 from heroes, +20 from creeps).
+        if blow.attack && !blow.removal {
+            let from_hero = blow
+                .source
+                .and_then(|s| kind.get(s))
+                .is_some_and(|k| *k == UnitKind::Hero);
+            let proc_dmg = if from_hero {
+                stat.attack_proc_hero_magic
+            } else {
+                stat.attack_proc_creep_magic
+            };
+            if proc_dmg > 0 {
+                let proc_item = modifiers
+                    .get(blow.target)
+                    .and_then(|on_it| {
+                        on_it.active().find_map(|h| match h.kind {
+                            ModifierKind::ItemBuff { item, .. }
+                                if h.kind.stat_buff().is_some_and(|(b, l)| {
+                                    b.get(bota_core::Stat::AttackProcHeroMagic, l) > 0
+                                        || b.get(bota_core::Stat::AttackProcCreepMagic, l) > 0
+                                }) =>
+                            {
+                                Some(item)
+                            }
+                            _ => None,
+                        })
+                    })
+                    .unwrap_or(bota_proto::ItemId(0));
+                hits.push_back(riding_magic(&blow, proc_dmg, proc_item, rules::NOMINAL_BP));
             }
         }
         let blocked_off = blocked_attack(blow, &stat, rng, prd);
@@ -292,11 +355,79 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                 (Fixed::from_int(applied), applied, stolen)
             }
         };
+        // Aeon Disk Combo Breaker: triggers ONLY on non-removal enemy player-controlled damage
+        // (not neutrals, lane creeps, towers, or self/allied damage) that would drop a real hero
+        // below 70% max HP while carrying an off-cooldown Aeon Disk.
+        let enemy_player_source = blow.source.is_some_and(|src| {
+            src != blow.target
+                && team.get(src).is_some_and(|&theirs| theirs != side)
+                && owner.contains(src)
+        });
+        let (lost, applied) = if !blow.removal
+            && applied > 0
+            && enemy_player_source
+            && kind.get(blow.target) == Some(&UnitKind::Hero)
+            && illusion.get(blow.target).is_none()
+            && {
+                let threshold_pct = item_def(bota_proto::ItemId::AEON_DISK)
+                    .map_or(70, |d| d.value_int("health_threshold_pct"));
+                let after_hp = hp - lost;
+                i64::from(after_hp.raw) * 100
+                    < i64::from(stat.max_hp.raw) * i64::from(threshold_pct)
+            }
+            && inventory.get(blow.target).is_some_and(|bag| {
+                bag.slots
+                    .iter()
+                    .take(rules::INVENTORY_SLOTS)
+                    .flatten()
+                    .any(|s| {
+                        s.id == bota_proto::ItemId::AEON_DISK && s.mute == 0 && s.cooldown == 0
+                    })
+            }) {
+            if let Some(on_it) = modifiers.get_mut(blow.target) {
+                let buff_ticks = item_def(bota_proto::ItemId::AEON_DISK)
+                    .map_or(75, |d| d.value_ticks("buff_duration"))
+                    .max(1);
+                on_it.put(Modifier::new(
+                    ModifierKind::ComboBreaker,
+                    Some(blow.target),
+                    Some(Inflictor::Item(bota_proto::ItemId::AEON_DISK)),
+                    Some(buff_ticks),
+                ));
+            }
+            if !aeon_triggers.contains(&blow.target) {
+                aeon_triggers.push(blow.target);
+            }
+            (Fixed::ZERO, 0)
+        } else {
+            (lost, applied)
+        };
         let Some(pool) = health.get_mut(blow.target) else {
             continue;
         };
         pool.hp -= lost;
         let fatal = pool.hp <= Fixed::ZERO;
+        // Record damage taken for end-of-duration burn debuffs (Orchid / Bloodthorn).
+        if applied > 0
+            && !blow.removal
+            && let Some(on_it) = modifiers.get_mut(blow.target)
+        {
+            for held in on_it.0.iter_mut() {
+                if held.ticks_left != Some(0)
+                    && let ModifierKind::ItemBuff {
+                        item,
+                        index,
+                        ref mut amount,
+                        ..
+                    } = held.kind
+                    && bota_core::ITEMS[item.0 as usize].modifiers[usize::from(index)]
+                        .damage_burn_end_pct
+                        > 0
+                {
+                    *amount = amount.saturating_add(applied);
+                }
+            }
+        }
         // A dismember heals its holder by the bite's full damage, whatever
         // the target's resistance took off (Liquipedia, *Pudge*).
         if blow.effect == HitEffect::Dismember {
@@ -374,6 +505,9 @@ fn damage_taken<const AMPLIFIED: bool>(
         taken = guard.block(taken, amount, stat.cooldown_rate_bp);
         taken = more_magic(taken, stat.magic_taken_pct);
     }
+    if blow.spell && stat.spell_amp_taken_pct != 0 {
+        taken = more_magic(taken, stat.spell_amp_taken_pct);
+    }
     if let Some(on_it) = on_it.as_deref_mut() {
         taken = soak(on_it, taken, blow.kind);
     }
@@ -403,11 +537,34 @@ fn lay(blow: Hit, struck: Struck<'_>, on_it: Option<&mut Modifiers>, tick: u32) 
         return Fixed::ZERO;
     };
     let mut fresh_cut = Fixed::ZERO;
+    if let Some(mr_item) = blow.laid.mr_item
+        && let Some(laid) = bota_core::item_def(mr_item).and_then(|def| def.on_attack)
+        && laid.magic_resist_cut_pct > 0
+        && laid.magic_resist_cut_effect.is_some()
+        && struck.takes(laid)
+    {
+        let worn = on_it.active().find_map(|held| match held.kind {
+            ModifierKind::LaidMagicResist { item: had, potency } if had == mr_item => Some(potency),
+            _ => None,
+        });
+        let potency = blow.laid.potency;
+        if super::item_wave_b::accepts_mr_potency(worn, potency) {
+            on_it.put(Modifier::new(
+                ModifierKind::LaidMagicResist {
+                    item: mr_item,
+                    potency,
+                },
+                blow.source,
+                Some(Inflictor::Item(mr_item)),
+                Some(laid.magic_resist_cut_ticks),
+            ));
+        }
+    }
     for item in blow.laid.items() {
         let Some(laid) = bota_core::item_def(item).and_then(|def| def.on_attack) else {
             continue;
         };
-        if !struck.takes(laid) {
+        if laid.ticks == 0 || !struck.takes(laid) {
             continue;
         }
         let worn = on_it.active().find_map(|held| match held.kind {
@@ -436,7 +593,10 @@ fn lay(blow: Hit, struck: Struck<'_>, on_it: Option<&mut Modifiers>, tick: u32) 
             // One that beats holds the tick of its last beat too, so that beat lands before it
             // lifts: three beats in three seconds (Liquipedia, Orb of Venom: "resulting in 3
             // instances").
-            Some(resisted_by(Some(struck.stat), kind, laid.ticks) + u32::from(laid.dps > 0)),
+            Some(
+                resisted_by(Some(struck.stat), kind, laid.ticks)
+                    + u32::from(laid.has_periodic_damage()),
+            ),
         ));
     }
     fresh_cut
@@ -485,15 +645,19 @@ fn barrier(on_it: &mut Modifiers, mut taken: i32) -> i32 {
         if held.ticks_left == Some(0) {
             continue;
         }
-        if let ModifierKind::RuneShield { left } = &mut held.kind {
-            let soaked = taken.min((*left).max(0));
-            *left -= soaked;
-            taken -= soaked;
+        match &mut held.kind {
+            ModifierKind::RuneShield { left } | ModifierKind::ConsecratedBarrier { left, .. } => {
+                let soaked = taken.min((*left).max(0));
+                *left -= soaked;
+                taken -= soaked;
+            }
+            _ => {}
         }
     }
-    on_it
-        .0
-        .retain(|held| !matches!(held.kind, ModifierKind::RuneShield { left } if left <= 0));
+    on_it.0.retain(|held| {
+        !matches!(held.kind, ModifierKind::RuneShield { left } if left <= 0)
+            && !matches!(held.kind, ModifierKind::ConsecratedBarrier { left, .. } if left <= 0)
+    });
     taken
 }
 

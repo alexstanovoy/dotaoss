@@ -129,6 +129,26 @@ fn builds(items: &Kv, registered: &[Registered], result: &str) -> Result<Vec<Vec
             ways.push(way);
         }
     }
+    // Tiered upgrades (e.g. `item_dagon_2..5`): built from the preceding tier plus `UpgradeRecipe`.
+    if ways.is_empty()
+        && let Some((base, suffix)) = result.rsplit_once('_')
+        && let Ok(tier) = suffix.parse::<u32>()
+        && tier >= 2
+    {
+        let prev = if tier == 2 {
+            base.to_owned()
+        } else {
+            format!("{base}_{}", tier - 1)
+        };
+        if let Some(prev_block) = items.get(&prev)
+            && let Some(Kv::Text(upgrades)) = prev_block.get("UpgradesItems")
+            && upgrades.split(';').any(|entry| entry.trim() == prev)
+            && let Some(Kv::Text(recipe_key)) = prev_block.get("UpgradeRecipe")
+        {
+            let recipe_key = recipe_key.trim();
+            ways.push(vec![id_of(&prev)?, id_of(recipe_key)?]);
+        }
+    }
     Ok(ways)
 }
 
@@ -167,6 +187,10 @@ fn write_row(out: &mut String, entry: &Registered, row: &Item, builds: &[Vec<u16
     if row.cooldown != 0 {
         let _ = writeln!(out, "    cooldown: {},", secs(row.cooldown));
     }
+    if !row.cooldown_levels.is_empty() {
+        let levels: Vec<String> = row.cooldown_levels.iter().map(|&m| secs(m)).collect();
+        let _ = writeln!(out, "    cooldown_levels: &[{}],", levels.join(", "));
+    }
     if row.mana != 0 {
         let _ = writeln!(out, "    mana: {},", row.mana);
     }
@@ -175,6 +199,16 @@ fn write_row(out: &mut String, entry: &Registered, row: &Item, builds: &[Vec<u16
     }
     if row.charges != 0 {
         let _ = writeln!(out, "    charges: {},", row.charges);
+    }
+    if row.max_charges != 0 {
+        let _ = writeln!(out, "    max_charges: {},", row.max_charges);
+    }
+    if row.charge_restore_time != 0 {
+        let _ = writeln!(
+            out,
+            "    charge_restore_time: {},",
+            secs(row.charge_restore_time)
+        );
     }
     if row.stackable {
         let stack = row

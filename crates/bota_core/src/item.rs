@@ -152,16 +152,22 @@ pub struct Carried {
     /// Flat health healed on each landed attack against an enemy unit (Possessed Mask).
     pub attack_heal: i32,
     /// Flat damage dealt back to the attacker of each attack that lands on the carrier, when the
-    /// attacker is a hero (Chipped Vest's Chipper).
+    /// attacker is a hero (Chipped Vest's Chipper, Blade Mail's passive).
     pub attack_return_hero: i32,
     /// The same, when the attacker is any other unit.
     pub attack_return_creep: i32,
+    /// Percent of incoming pre-reduction attack damage reflected back as Physical damage (Blade Mail).
+    pub attack_return_pct: i32,
     /// How many times the carrier's attack damage and last-hit bounty are rolled, the highest
     /// roll kept (Weighted Dice's Loaded). Zero for an item that adds no rolls; of several the
     /// most counts.
     pub roll_count: i32,
     /// Flat addition to the most a roll of the carrier's attack damage can give.
     pub max_damage: i32,
+    /// Attack projectile speed added to a ranged carrier (Witch Blade / Parasma lineage).
+    pub projectile_speed_bonus: i32,
+    /// Maximum bonus attack damage contributed by kill-stack modifiers (Desolator Soul Stealer).
+    pub kill_stack_cap: i32,
 }
 
 /// Most strikes one item carries ([`Carried::strikes`]).
@@ -243,8 +249,11 @@ pub(crate) const NOTHING: Carried = Carried {
     attack_heal: 0,
     attack_return_hero: 0,
     attack_return_creep: 0,
+    attack_return_pct: 0,
     roll_count: 0,
     max_damage: 0,
+    projectile_speed_bonus: 0,
+    kill_stack_cap: 0,
 };
 
 /// Whole points of one attribute and none of the others.
@@ -331,6 +340,10 @@ pub enum UseSpec {
     Mend(Mend),
     /// Recovers nearby allies and grants timed effects from this item's templates.
     Support(crate::AreaSupport),
+    /// A unit-targeted active (instant or homing tracking projectile).
+    TargetEffect(crate::TargetEffectSpec),
+    /// An area-of-effect active (self-centered for `Aim::Own`, point-targeted for `Aim::Point`).
+    AreaEffect(crate::AreaEffectSpec),
     /// A circular damage wave whose centre follows the caster.
     Wave(crate::AreaWaveSpec),
     /// Switches this physical item's emitted effects on or off.
@@ -368,12 +381,14 @@ pub enum UseSpec {
         /// How long it lasts.
         ticks: u32,
     },
-    /// Carries the user to a spot.
+    /// Carries the user to a spot, optionally applying a post-land effect.
     Blink {
         /// The farthest it carries.
         range: i32,
         /// How far it carries along the same line when aimed past `range`.
         overshoot: i32,
+        /// Optional post-land effect (Arcane, Swift, Overwhelming Blink).
+        on_land: Option<BlinkLand>,
     },
     /// Restores health and mana for every charge held, and spends them all.
     Restore {
@@ -414,6 +429,232 @@ pub enum UseSpec {
     Bottle(Drink),
     /// Consumes Witch Doctor's Gris-Gris to grant accumulated gold.
     GrisGris,
+    /// Instant unit-targeted nuke (Dagon 1–5): deals `damage` of `kind`, optionally kills
+    /// illusions instantly, and optionally heals the caster by `heal_pct`% of damage dealt.
+    TargetNuke {
+        damage: i32,
+        kind: bota_proto::DamageKind,
+        kills_illusions: bool,
+        heal_pct: i32,
+    },
+    /// Unit-targeted purge slow on enemies (Diffusal Blade Inhibit / Disperser Suppress), and
+    /// optionally basic dispel + phased hasted speed burst on self or allied units (in `radius`
+    /// AoE when non-zero).
+    Purge {
+        enemy_ticks: u32,
+        enemy_rate: u8,
+        ally_ticks: u32,
+        ally_speed_pct: i32,
+        ally_rate: u8,
+        allow_ally: bool,
+        radius: i32,
+    },
+    /// Pushes or pulls units along a line, felling trees along the way.
+    ForcePush(ForceKind),
+    /// Lifts a unit into an invulnerable cyclone after a basic dispel, with optional drop damage.
+    Cyclone {
+        ticks: u32,
+        drop_damage: i32,
+        ally_castable: bool,
+        movable_speed: i32,
+    },
+    /// Active spell block transfer (Linken's Sphere) or spell reflection (Lotus Orb).
+    SpellShield(SpellShieldSpec),
+    /// Grants fade invisibility with optional speed, backstab, Break, or magic barrier.
+    Invisibility(InvisSpec),
+    /// Lingering True Sight + slow + damage zone (Dust of Appearance).
+    Dust {
+        radius: i32,
+        duration: u32,
+        linger: u32,
+        slow_pct: i32,
+        damage: i32,
+    },
+    /// Active ground True Sight + flying vision scan (Gem of True Sight).
+    GemScan { active_radius: i32, duration: u32 },
+    /// Team disguise immune to True Sight, breaking near enemy heroes or towers.
+    Smoke {
+        radius: i32,
+        break_radius: i32,
+        move_pct: i32,
+        ticks: u32,
+    },
+    /// Urn of Shadows, Spirit Vessel, and Essence Distiller active Soul Release.
+    SoulRelease(SoulRelease),
+    /// Holy Locket active Energy Charge on self or allied hero.
+    HolyLocket(HolyLocket),
+    /// Bloodslinger reusable projectile grenade with decaying slow.
+    Bloodslinger(Bloodslinger),
+    /// Manta Style Mirror Image: 0.1s invulnerable split + basic dispel + 2 illusions.
+    Manta,
+    /// Armlet of Mordiggian / Berserker's Sabatons Unholy Strength toggle.
+    UnholyToggle,
+    /// Hand of Midas Transmute: instant non-ancient creep kill for reliable gold + bonus XP.
+    Transmute,
+    /// Helm of the Dominator / Overlord Dominate: take over a creep.
+    Dominate { overlord: bool },
+    /// Meteor Hammer / Starforge channelled meteor strike.
+    Meteor { radius: i32, impact_hp_pct: i32 },
+    /// Mjollnir Static Charge ally buff.
+    StaticCharge,
+    /// Divine Rapier 7.42 toggle between attack damage and spell amp + base damage.
+    RapierToggle,
+}
+
+/// What an upgraded Blink Dagger does immediately upon landing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlinkLand {
+    /// Arcane Blink: restores health and mana.
+    Restore { heal: i32, mana: i32 },
+    /// Swift Blink: grants phased movement speed and bonus Agility.
+    Swift {
+        move_pct: i32,
+        bonus_agi: i32,
+        ticks: u32,
+    },
+    /// Overwhelming Blink: AoE Strength-scaled burst + DoT + move/attack slow.
+    Overwhelming {
+        radius: i32,
+        damage_base: i32,
+        pct_instant: i32,
+        pct_dot: i32,
+        move_slow: i32,
+        attack_slow: i32,
+        ticks: u32,
+    },
+}
+
+/// How a forced-movement item moves its target(s).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForceKind {
+    /// Force Staff / Caduceus: pushes target forward along its facing.
+    Force {
+        push_length: i32,
+        push_ticks: u32,
+        enemy_range: i32,
+    },
+    /// Hurricane Pike: ally/self = Force push; enemy = pushes both apart + unlimited-range buff.
+    Pike {
+        push_length: i32,
+        enemy_length: i32,
+        push_ticks: u32,
+        enemy_range: i32,
+        max_attacks: u8,
+        bonus_attack_speed: i32,
+        buff_ticks: u32,
+    },
+    /// Harpoon: enemy-only mutual pull toward each other.
+    Harpoon {
+        pull_ticks: u32,
+        pull_distance_pct: i32,
+        min_distance: i32,
+        max_distance: i32,
+    },
+}
+
+/// Active spell-shield behaviour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpellShieldSpec {
+    /// Linken's Sphere: transfers passive spell block to an allied hero for `duration` ticks.
+    Block { duration: u32 },
+    /// Lotus Orb: basic dispel + reflects targeted enemy spells for `duration` ticks.
+    Reflect { duration: u32 },
+}
+
+/// Active invisibility specification (Shadow Amulet, Glimmer Cape, Shadow Blade, Silver Edge).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvisSpec {
+    pub effect: bota_proto::EffectId,
+    pub fade_ticks: u32,
+    pub duration: u32,
+    pub move_pct: i32,
+    pub backstab_damage: i32,
+    pub break_ticks: u32,
+    pub magic_barrier: i32,
+    pub phased: bool,
+    pub ally_castable: bool,
+}
+
+/// Passive melee double-strike specification (Echo Sabre, Harpoon).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EchoStrike {
+    pub cooldown_ticks: u32,
+    pub slow_pct: i32,
+    pub attack_slow: i32,
+    pub slow_ticks: u32,
+}
+
+/// Passive unit-targeted spell-cast proc specification (Phylactery, Caduceus).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpellCastProc {
+    pub enemy_effect: bota_proto::EffectId,
+    pub enemy_damage: i32,
+    pub enemy_slow_pct: i32,
+    pub enemy_slow_ticks: u32,
+    pub enemy_cooldown: u32,
+    pub ally_heal: i32,
+    pub ally_haste_pct: i32,
+    pub ally_haste_ticks: u32,
+    pub ally_cooldown: u32,
+}
+
+/// Active parameters for Urn of Shadows, Spirit Vessel, and Essence Distiller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SoulRelease {
+    pub heal_per_second: i32,
+    pub damage_per_second: i32,
+    pub current_hp_drain_pct: u8,
+    pub restoration_cut_pct: u8,
+    pub duration_ticks: u32,
+    pub heal_effect: bota_proto::EffectId,
+    pub damage_effect: bota_proto::EffectId,
+    pub ground_duration_ticks: u32,
+    pub latch_range: i32,
+    pub latch_vision: i32,
+    pub linger_vision_ticks: u32,
+    pub true_sight_and_vision: bool,
+}
+
+/// Active parameters for Holy Locket.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HolyLocket {
+    pub hp_per_charge: i32,
+    pub mana_per_charge: i32,
+    pub charge_radius: i32,
+    pub active_heal_amp_pct: i32,
+    pub active_buff_ticks: u32,
+    pub recharge_ticks: u32,
+}
+
+/// Active parameters for Bloodslinger.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bloodslinger {
+    pub speed: i32,
+    pub radius: i32,
+    pub impact_damage: i32,
+    pub damage_per_second: i32,
+    pub slow_min_pct: i32,
+    pub slow_max_pct: i32,
+    pub debuff_ticks: u32,
+}
+
+/// Passive enemy-hero death charge acquisition (Urn, Spirit Vessel, Essence Distiller).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeathCharge {
+    pub radius: i32,
+    pub initial_charges: u8,
+    pub additional_charges: u8,
+}
+
+/// Passive recharging barrier charges on player/Roshan damage (Consecrated Wraps).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChargeBarrier {
+    pub max_charges: u8,
+    pub recharge_ticks: u32,
+    pub barrier_per_stack: i32,
+    pub max_barrier: i32,
+    pub duration_ticks: u32,
+    pub move_speed_pct: u8,
 }
 
 /// Where a scroll carries and what it shows on the way.
@@ -505,6 +746,8 @@ pub struct ItemDef {
     pub public_placement: bool,
     /// Its stack cooldown advances only in a hero's active inventory.
     pub cooldown_in_inventory: bool,
+    /// Optional cooldown acceleration when an enemy hero is within range (Skypiercer).
+    pub proximity_cooldown: Option<crate::ProximityCooldown>,
     /// Lifetime begun when an unowned ground item is first picked up.
     pub pickup_lifetime: u32,
     /// Delay before its hero returns at the death position.
@@ -526,6 +769,10 @@ pub struct ItemDef {
     /// A stack left holding none is gone, unless it may gain them again
     /// through [`ItemDef::cast_charges`].
     pub charges: u8,
+    /// Maximum recharge-based charges (e.g. Hand of Midas's 2 charges). Zero if not charge-recharging.
+    pub max_charges: u8,
+    /// Ticks to restore one recharge-based charge. Zero if not charge-recharging.
+    pub charge_restore_ticks: u32,
     /// Maximum merged charges; zero disables merging and per-charge value and regeneration.
     pub stack_limit: u8,
     /// Charges it may hold, each one gained from an enemy cast within its
@@ -641,6 +888,18 @@ pub struct ItemDef {
     /// The magical damage its passive blocks off a blow on its carrier, a charge a block: Dota's
     /// Infused Raindrops. Absent for an item that blocks nothing.
     pub magic_block: Option<MagicBlock>,
+    /// Passive melee double-strike (Echo Sabre, Harpoon).
+    pub echo_strike: Option<EchoStrike>,
+    /// Passive unit-targeted spell-cast proc (Phylactery, Caduceus).
+    pub spell_cast_proc: Option<SpellCastProc>,
+    /// Passive carried True Sight radius (Gem of True Sight).
+    pub passive_true_sight: i32,
+    /// Whether this item drops on the ground when its carrier dies (Gem of True Sight).
+    pub drops_on_death: bool,
+    /// Nearby enemy hero death charge gain (Urn, Spirit Vessel, Essence Distiller).
+    pub death_charge: Option<DeathCharge>,
+    /// Passive recharging damage barrier (Consecrated Wraps).
+    pub charge_barrier: Option<ChargeBarrier>,
 }
 
 /// A carried passive that blocks a fixed share of a large magical blow from an enemy, a charge
@@ -694,9 +953,82 @@ pub struct OnAttack {
     pub melee_slow_uses_potency: bool,
     pub ranged_slow_uses_potency: bool,
     pub restoration_uses_potency: bool,
+    /// Attack speed taken off a melee wearer (Eye of Skadi).
+    pub attack_slow: i32,
+    /// Attack speed taken off a ranged wearer.
+    pub ranged_attack_slow: i32,
+    pub attack_slow_uses_potency: bool,
+    /// Percent reduction to outgoing spell damage (Mage Slayer).
+    pub spell_amp_debuff_pct: i32,
+    pub spell_amp_debuff_uses_potency: bool,
+    /// Attacker-intelligence-scaled periodic magical damage in thousandths of INT per second
+    /// (Witch Blade 750, Parasma 850).
+    pub int_dps_milli: i32,
+    /// Target max-HP-scaled periodic magical damage in thousandths of a percent per second
+    /// (Hydra's Breath 2500 = 2.5% of target max HP per second).
+    pub max_hp_dps_milli: i32,
+    /// Whether periodic damage from this debuff is lethal normal magical damage (true for Mage
+    /// Slayer, Witch Blade, Parasma) rather than non-lethal HP removal (Orb of Venom, Hydra's Breath).
+    pub lethal_dps: bool,
+    /// Whether an attack that triggers this cooldown-gated proc gains True Strike (Witch Blade, Parasma).
+    pub true_strike_on_proc: bool,
+    /// Separate non-cooldown-gated magic resistance reduction percent applied on attack (Parasma).
+    pub magic_resist_cut_pct: i32,
+    /// Duration of the separate magic resistance reduction debuff, in ticks.
+    pub magic_resist_cut_ticks: u32,
+    /// Effect shown by the separate magic resistance reduction debuff.
+    pub magic_resist_cut_effect: Option<bota_proto::EffectId>,
+    pub magic_resist_cut_uses_potency: bool,
+    /// Mana burned per landed attack (Diffusal Blade, Disperser).
+    pub mana_burn: i32,
+    pub mana_burn_uses_potency: bool,
+    /// Physical bonus damage dealt per point of mana burned, in thousandths (1000 = 1.0x).
+    pub damage_per_burn_milli: i32,
+    /// Permanent bonus attack damage gained on enemy hero kill while debuffed (Desolator Soul Stealer).
+    pub kill_stack_damage: i32,
+    /// Permanent bonus attack damage gained on enemy hero assist while debuffed.
+    pub assist_stack_damage: i32,
+    /// Cap on accumulated kill/assist stack damage.
+    pub max_stack_damage: i32,
 }
 
 impl OnAttack {
+    pub const PLAIN: Self = Self {
+        effect: bota_proto::EffectId(0),
+        ticks: 0,
+        armor: Fixed::ZERO,
+        dps: 0,
+        beat_ticks: 0,
+        slow_pct: 0,
+        ranged_slow_pct: 0,
+        restoration_cut_pct: 0,
+        affects: Affects::EnemyUnits,
+        pierces_immunity: false,
+        by_illusions: false,
+        armor_uses_potency: false,
+        melee_slow_uses_potency: false,
+        ranged_slow_uses_potency: false,
+        restoration_uses_potency: false,
+        attack_slow: 0,
+        ranged_attack_slow: 0,
+        attack_slow_uses_potency: false,
+        spell_amp_debuff_pct: 0,
+        spell_amp_debuff_uses_potency: false,
+        int_dps_milli: 0,
+        max_hp_dps_milli: 0,
+        lethal_dps: false,
+        true_strike_on_proc: false,
+        magic_resist_cut_pct: 0,
+        magic_resist_cut_ticks: 0,
+        magic_resist_cut_effect: None,
+        magic_resist_cut_uses_potency: false,
+        mana_burn: 0,
+        mana_burn_uses_potency: false,
+        damage_per_burn_milli: 0,
+        kill_stack_damage: 0,
+        assist_stack_damage: 0,
+        max_stack_damage: 0,
+    };
     /// Armor removed by this application of the debuff.
     pub fn armor_at(self, potency: ItemPotency) -> Fixed {
         Fixed {
@@ -714,6 +1046,44 @@ impl OnAttack {
             (self.slow_pct, self.melee_slow_uses_potency)
         };
         potency.for_value(marked).scale(pct * 100)
+    }
+
+    /// Attack speed removed by this application of the debuff.
+    pub fn attack_slow_at(self, ranged: bool, potency: ItemPotency) -> i32 {
+        let amount = if ranged {
+            self.ranged_attack_slow
+        } else {
+            self.attack_slow
+        };
+        potency
+            .for_value(self.attack_slow_uses_potency)
+            .scale(amount)
+    }
+
+    /// Outgoing spell damage reduction in basis points.
+    pub fn spell_amp_debuff_bp_at(self, potency: ItemPotency) -> i32 {
+        potency
+            .for_value(self.spell_amp_debuff_uses_potency)
+            .scale(self.spell_amp_debuff_pct * 100)
+    }
+
+    /// Magic resistance reduction percent for the separate MR debuff.
+    pub fn magic_resist_cut_pct_at(self, potency: ItemPotency) -> i32 {
+        potency
+            .for_value(self.magic_resist_cut_uses_potency)
+            .scale(self.magic_resist_cut_pct)
+    }
+
+    /// Mana burned by this attack.
+    pub fn mana_burn_at(self, potency: ItemPotency) -> i32 {
+        potency
+            .for_value(self.mana_burn_uses_potency)
+            .scale(self.mana_burn)
+    }
+
+    /// Whether this debuff deals periodic damage over time.
+    pub const fn has_periodic_damage(self) -> bool {
+        self.dps > 0 || self.max_hp_dps_milli > 0 || self.int_dps_milli > 0
     }
 
     /// Health restoration lost, in basis points.
@@ -735,6 +1105,10 @@ impl ItemPotency {
 
     pub const fn basis_points(self) -> u16 {
         self.0
+    }
+
+    pub const fn from_percent(pct: u8) -> Self {
+        Self((pct as u16) * 100)
     }
 
     pub const fn for_value(self, uses_potency: bool) -> Self {
@@ -828,6 +1202,8 @@ impl ItemDef {
     pub const fn radius(&self) -> Option<i32> {
         match self.effect {
             UseSpec::Grenade(grenade) => Some(grenade.radius),
+            UseSpec::Bloodslinger(spec) => Some(spec.radius),
+            UseSpec::SoulRelease(spec) if spec.latch_range > 0 => Some(spec.latch_range),
             UseSpec::Support(support) => {
                 let mut radius = support.radius;
                 let mut at = 0;
@@ -842,10 +1218,20 @@ impl ItemDef {
                 Some(radius)
             }
             UseSpec::Wave(wave) => Some(wave.radius),
+            UseSpec::AreaEffect(area) => Some(area.radius),
+            UseSpec::Purge { radius, .. } if radius > 0 => Some(radius),
+            UseSpec::Meteor { radius, .. } => Some(radius),
             UseSpec::Toggle => match self.auras.first() {
                 Some(aura) => Some(aura.radius),
                 None => None,
             },
+            UseSpec::Blink {
+                on_land: Some(BlinkLand::Overwhelming { radius, .. }),
+                ..
+            } => Some(radius),
+            UseSpec::Dust { radius, .. } => Some(radius),
+            UseSpec::GemScan { active_radius, .. } => Some(active_radius),
+            UseSpec::Smoke { radius, .. } => Some(radius),
             _ => None,
         }
     }
@@ -953,6 +1339,7 @@ impl ItemDef {
     pub const fn charge_radius(&self) -> Option<i32> {
         match self.effect {
             UseSpec::Restore { charge_radius, .. } => Some(charge_radius),
+            UseSpec::HolyLocket(spec) => Some(spec.charge_radius),
             _ => None,
         }
     }
@@ -980,6 +1367,20 @@ impl ItemDef {
             _ => None,
         }
     }
+
+    /// First-level integer value of `key`, or `0` when absent.
+    pub fn value_int(&self, key: &str) -> i32 {
+        self.value(key)
+            .and_then(|vals| vals.first())
+            .map_or(0, |d| d.0 / 1000)
+    }
+
+    /// First-level duration in ticks of `key`, or `0` when absent.
+    pub fn value_ticks(&self, key: &str) -> u32 {
+        self.value(key)
+            .and_then(|vals| vals.first())
+            .map_or(0, |d| d.secs().ticks())
+    }
 }
 
 /// An item that costs nothing, carries nothing and does nothing, so an entry
@@ -994,6 +1395,7 @@ pub(crate) const PLAIN: ItemDef = ItemDef {
     public_loot: false,
     public_placement: false,
     cooldown_in_inventory: false,
+    proximity_cooldown: None,
     pickup_lifetime: 0,
     reincarnation: None,
     expiry_recovery: None,
@@ -1002,6 +1404,8 @@ pub(crate) const PLAIN: ItemDef = ItemDef {
     cost: 0,
     secret_shop: false,
     charges: 0,
+    max_charges: 0,
+    charge_restore_ticks: 0,
     stack_limit: 0,
     cast_charges: 0,
     cooldown: 0,
@@ -1044,6 +1448,12 @@ pub(crate) const PLAIN: ItemDef = ItemDef {
     disassemble: DisassembleRule::Window,
     on_attack: None,
     magic_block: None,
+    echo_strike: None,
+    spell_cast_proc: None,
+    passive_true_sight: 0,
+    drops_on_death: false,
+    death_charge: None,
+    charge_barrier: None,
 };
 
 /// What one item is, or nothing if no such item exists or it is retired.
@@ -1218,6 +1628,7 @@ pub fn carried_bonus(items: impl Iterator<Item = CarriedItem>, ranged: bool) -> 
         total.attack_heal += carried.attack_heal;
         total.roll_count = total.roll_count.max(carried.roll_count);
         total.max_damage += carried.max_damage;
+        total.kill_stack_cap = total.kill_stack_cap.max(carried.kill_stack_cap);
         if let Some(block) = carried.damage_block
             && total
                 .damage_block
@@ -1299,7 +1710,7 @@ const fn add(first: i32, second: i32) -> i32 {
 }
 
 /// Every carried stat whose sources do not all stack, and how its sources combine.
-pub(crate) const STACKING_STATS: [StackingStat; 14] = [
+pub(crate) const STACKING_STATS: [StackingStat; 15] = [
     StackingStat {
         get: |carried| carried.move_speed_pct,
         set: |carried, value| carried.move_speed_pct = value,
@@ -1406,6 +1817,14 @@ pub(crate) const STACKING_STATS: [StackingStat; 14] = [
         stack: add,
         groups: &[],
         by: By::Item,
+    },
+    // Witch Blade and Parasma share one attack projectile speed bonus.
+    StackingStat {
+        get: |carried| carried.projectile_speed_bonus,
+        set: |carried, value| carried.projectile_speed_bonus = value,
+        stack: add,
+        groups: &[],
+        by: By::Lineage,
     },
 ];
 

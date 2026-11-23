@@ -68,6 +68,12 @@ pub enum TrackingPayload {
         hit_count: u8,
         hit: [Entity; 8],
     },
+    ItemEffect {
+        item: bota_proto::ItemId,
+        source_team: Team,
+        blockable: bool,
+        reflected: bool,
+    },
 }
 
 state_hash!(TrackingProjectile {
@@ -185,6 +191,18 @@ impl StateHash for TrackingPayload {
                 for slot in &hit[..usize::from(hit_count).min(hit.len())] {
                     slot.state_hash(fnv);
                 }
+            }
+            Self::ItemEffect {
+                item,
+                source_team,
+                blockable,
+                reflected,
+            } => {
+                fnv.u8(6);
+                item.state_hash(fnv);
+                source_team.state_hash(fnv);
+                blockable.state_hash(fnv);
+                reflected.state_hash(fnv);
             }
         }
     }

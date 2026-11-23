@@ -232,9 +232,6 @@ pub fn place_shop_purchase_into<P: HeldItem>(
     let mut count = 0;
     for part in parts {
         let item = sold(*part).ok_or(RejectReason::UnknownItem)?;
-        if item.stack_limit > 0 {
-            debug_assert_eq!(parts.len(), 1, "a part that merges is bought alone");
-        }
         let berth = if item
             .permanent
             .is_some_and(|grant| grant.on == crate::UpgradeOn::Purchase)
@@ -293,7 +290,15 @@ fn purchase_slot<P: HeldItem>(
             owner: buyer,
             mode: def.mode,
         };
-        return shelf.receiving_slot(&bought).map(berth);
+        if let Some(slot) = shelf.receiving_slot(&bought) {
+            let candidate = berth(slot);
+            if slot == rules::TOWN_PORTAL_SLOT
+                || shelf.slots.get(slot).is_some_and(Option::is_some)
+                || !reserved.contains(&candidate)
+            {
+                return Some(candidate);
+            }
+        }
     }
     shelf
         .slots

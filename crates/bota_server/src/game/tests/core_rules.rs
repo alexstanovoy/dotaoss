@@ -22,17 +22,23 @@ fn a_heros_view_shows_the_attributes_and_least_damage_the_core_computes_for_its_
             world.level.insert(hero, Level(level));
             world.step();
             let shown = shown(&world, None, hero);
-            assert_eq!(
-                shown.attributes,
-                attributes_at_level(hero_def.unit, level),
-                "{} at level {level}",
-                hero_def.key
-            );
-            let innate_bonus = if id == bota_proto::HeroId::SVEN {
+            let mut expected_attributes = attributes_at_level(hero_def.unit, level);
+            let mut innate_bonus = if id == bota_proto::HeroId::SVEN {
                 bota_core::wrath_of_god_damage(shown.attributes.strength, level)
             } else {
                 0
             };
+            if id == bota_proto::HeroId::AXE {
+                let bonus_str = bota_core::one_man_army_strength(shown.armor);
+                let old_str = expected_attributes.strength;
+                expected_attributes.strength += bonus_str;
+                innate_bonus += expected_attributes.strength.to_int() - old_str.to_int();
+            }
+            assert_eq!(
+                shown.attributes, expected_attributes,
+                "{} at level {level}",
+                hero_def.key
+            );
             assert_eq!(
                 shown.attack_damage_min,
                 base_damage_least(hero_def.unit, level) + innate_bonus,

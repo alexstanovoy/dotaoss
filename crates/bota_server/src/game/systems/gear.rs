@@ -291,13 +291,20 @@ fn assemble_once(
             continue;
         };
         // A build that holds charges takes over whatever its parts held.
-        let charges = held
+        let cast_charges = held
             .iter()
             .filter(|(at, _)| spent.contains(*at))
             .filter(|(_, stack)| item_def(stack.id).is_some_and(|part| part.cast_charges > 0))
             .map(|(_, stack)| stack.charges)
             .sum::<u8>()
+            .max(def.charges)
             .min(def.cast_charges);
+        let death_charges = held
+            .iter()
+            .filter(|(at, _)| spent.contains(*at))
+            .filter(|(_, stack)| item_def(stack.id).is_some_and(|part| part.death_charge.is_some()))
+            .map(|(_, stack)| stack.charges)
+            .fold(0u8, u8::saturating_add);
         let mut backpack = held
             .iter()
             .find(|(at, _)| *at == landing)
@@ -325,7 +332,9 @@ fn assemble_once(
             level: 1,
             id: ItemId(index as u16),
             charges: if def.cast_charges > 0 {
-                charges
+                cast_charges
+            } else if def.death_charge.is_some() {
+                death_charges
             } else {
                 def.charges
             },
@@ -354,10 +363,26 @@ fn assemble_once(
             rune: None,
             backpack,
         };
+        let mut empty_landing: Option<usize> = None;
         for at in spent.iter() {
-            pool[at / POOL_STRIDE].slots[at % POOL_STRIDE] = None;
+            let slot = &mut pool[at / POOL_STRIDE].slots[at % POOL_STRIDE];
+            let keep_stack = slot.as_ref().is_some_and(|st| {
+                item_def(st.id).is_some_and(|p| p.stack_limit > 0) && st.charges > 1
+            });
+            if keep_stack && let Some(st) = slot.as_mut() {
+                st.charges -= 1;
+                st.free_charges = st.free_charges.min(st.charges);
+            } else {
+                *slot = None;
+                empty_landing = Some(empty_landing.map_or(at, |best| best.min(at)));
+            }
         }
-        pool[landing / POOL_STRIDE].slots[landing % POOL_STRIDE] = Some(built);
+        let target_slot = if pool[landing / POOL_STRIDE].slots[landing % POOL_STRIDE].is_none() {
+            landing
+        } else {
+            empty_landing.unwrap_or(landing)
+        };
+        pool[target_slot / POOL_STRIDE].slots[target_slot % POOL_STRIDE] = Some(built);
         return true;
     }
     false
@@ -395,6 +420,16 @@ pub fn carried_bonus(inventory: &Inventory, ranged: bool) -> Carried {
 
 /// Illusions keep breakable passives dormant.
 pub fn carried_bonus_for(inventory: &Inventory, ranged: bool, illusion: bool) -> Carried {
+    carried_bonus_for_holder(inventory, ranged, illusion, None)
+}
+
+/// Carried item stats for a holder slot, skipping muted original Rapiers.
+pub fn carried_bonus_for_holder(
+    inventory: &Inventory,
+    ranged: bool,
+    illusion: bool,
+    holder: Option<SlotId>,
+) -> Carried {
     let neutral = inventory
         .neutral
         .iter()
@@ -405,7 +440,7 @@ pub fn carried_bonus_for(inventory: &Inventory, ranged: bool, illusion: bool) ->
             .iter()
             .take(rules::INVENTORY_SLOTS)
             .flatten()
-            .filter(|stack| stack.mute == 0)
+            .filter(|stack| stack.mute == 0 && !super::item_wave_e::rapier_muted_for(holder, stack))
             .chain(neutral)
             .map(|stack| CarriedItem {
                 id: stack.id,
@@ -464,6 +499,34 @@ impl World {
                 }
             }
             let hero = self.kind.get(entity) == Some(&bota_proto::UnitKind::Hero);
+            let entity_pos = self.pos(entity);
+            let entity_team = self.team.get(entity).copied();
+            // Pre-check if any active inventory item has proximity cooldown acceleration.
+            let prox_info: Option<(i32, i32)> = self.inventory.get(entity).and_then(|bag| {
+                bag.slots
+                    .iter()
+                    .take(rules::INVENTORY_SLOTS)
+                    .flatten()
+                    .find_map(|stack| {
+                        (stack.cooldown > 0 && stack.mute == 0)
+                            .then(|| item_def(stack.id)?.proximity_cooldown)
+                            .flatten()
+                            .map(|p| (p.radius, p.accel_pct))
+                    })
+            });
+            let enemy_hero_close = prox_info.is_some_and(|(radius, _)| {
+                let (Some(at), Some(side)) = (entity_pos, entity_team) else {
+                    return false;
+                };
+                let reach = rules::units(radius);
+                entities.iter().copied().any(|other| {
+                    other != entity
+                        && self.alive(other)
+                        && self.kind.get(other) == Some(&bota_proto::UnitKind::Hero)
+                        && self.team.get(other).is_some_and(|&t| t != side)
+                        && self.pos(other).is_some_and(|p| p.within(at, reach))
+                })
+            });
             if let Some(bag) = self.inventory.get_mut(entity) {
                 for (slot, held) in bag
                     .slots
@@ -474,10 +537,23 @@ impl World {
                     let Some(stack) = held else {
                         continue;
                     };
-                    let paused = item_def(stack.id).is_some_and(|def| def.cooldown_in_inventory)
+                    let def = item_def(stack.id);
+                    let paused = def.is_some_and(|def| def.cooldown_in_inventory)
                         && !(hero && in_inventory(slot));
                     if !paused {
-                        stack.cooldown = stack.cooldown.saturating_sub(1);
+                        let extra = if enemy_hero_close
+                            && in_inventory(slot)
+                            && stack.mute == 0
+                            && let Some(prox) = def.and_then(|d| d.proximity_cooldown)
+                        {
+                            let a = u64::from(prox.accel_pct.max(0) as u32);
+                            let now = u64::from(self.tick) * a / 100;
+                            let prev = u64::from(self.tick.saturating_sub(1)) * a / 100;
+                            now.saturating_sub(prev) as u32
+                        } else {
+                            0
+                        };
+                        stack.cooldown = stack.cooldown.saturating_sub(1 + extra);
                     }
                     stack.mute = if at_shop {
                         0
@@ -492,6 +568,7 @@ impl World {
                 bag.lapse_with(|stack| expired.push((entity, stack)));
             }
             let mut changes = super::restoration::Changes::of(self.modifiers.get(entity));
+            let mut ended_stuns: Vec<(Entity, Option<Entity>)> = Vec::new();
             if let Some(on_it) = self.modifiers.get_mut(entity) {
                 let mut lapsed = false;
                 on_it.0.retain_mut(|held| {
@@ -499,6 +576,9 @@ impl World {
                     let over = held.ticks_left == Some(0);
                     if over {
                         changes.note(held.kind);
+                        if held.kind.controls(bota_core::Control::Stun) {
+                            ended_stuns.push((entity, held.source));
+                        }
                     }
                     if over
                         && let bota_core::ModifierKind::DelayedSpell { ability, level } = held.kind
@@ -514,6 +594,9 @@ impl World {
                 }
             }
             self.refresh_restoration(entity, changes);
+            for (victim, stun_source) in ended_stuns {
+                self.on_stun_ended_starforge(victim, stun_source);
+            }
         }
         self.recycle_entity_snapshot(entities);
         for (entity, ability, level) in delayed {
@@ -625,7 +708,10 @@ impl World {
     ) -> bool {
         item_def(item)
             .and_then(|def| def.permanent)
-            .is_some_and(|grant| grant.upgrade.held(seat.upgrades))
+            .is_some_and(|grant| {
+                grant.upgrade != bota_core::HeroUpgrade::MoonShard
+                    && grant.upgrade.held(seat.upgrades)
+            })
     }
 
     /// The upgrades of the seat whose hero this is; none for any other unit.
@@ -653,6 +739,7 @@ impl World {
         bota_proto::HeroUpgrades {
             shard: self.has_shard(hero),
             scepter_blessing: self.has_scepter(hero),
+            moon_shard: self.upgrades_of(hero).moon_shard,
         }
     }
 
@@ -911,6 +998,7 @@ impl World {
             && let Some(pool) = self.mana.get_mut(entity)
         {
             pool.mana -= Fixed::from_int(cost);
+            self.consume_temp_mana(entity, cost);
         }
         if def.health_cost > 0
             && let Some(pool) = self.health.get_mut(entity)
@@ -958,6 +1046,9 @@ impl World {
                 && let Some(held) = bag.slot_mut(slot)
             {
                 *held = None;
+                if def.permanent.is_some() {
+                    self.refresh_stats_of(entity);
+                }
             }
         }
     }
@@ -974,6 +1065,7 @@ impl World {
     ) -> Result<Aim, RejectReason> {
         if def.permanent.is_some_and(|grant| {
             grant.on == bota_core::UpgradeOn::Use
+                && grant.upgrade != bota_core::HeroUpgrade::MoonShard
                 && self
                     .seats
                     .iter()
@@ -999,7 +1091,7 @@ impl World {
             stack.cooldown > 0
                 || (def.shared_wait && self.owes_wait(unit, def.wait_key.unwrap_or(stack.id))),
             gives,
-            def.charges > 0 || def.cast_charges > 0,
+            def.charges > 0 || def.cast_charges > 0 || def.death_charge.is_some(),
             stack.charges,
             stack.rune.is_some(),
         )

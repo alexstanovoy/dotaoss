@@ -601,7 +601,7 @@ impl OrderContext<'_> {
             let fits = if def.mana_deficit {
                 target == Target::None || target == Target::Unit(body.id)
             } else {
-                aimed_right(aim, &target) || (def.ally_target && matches!(target, Target::Unit(_)))
+                bota_core::item_aimed_right(def, aim, &target)
             };
             if !fits {
                 return Verdict::Illegal(RejectReason::WrongTargetKind);
