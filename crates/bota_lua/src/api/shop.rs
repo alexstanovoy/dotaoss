@@ -51,7 +51,7 @@ fn purchase(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
     vm.charge_fuel(
-        64 + 4 * bota_core::ITEM_COUNT as u64 * bota_core::ITEM_COUNT as u64
+        704 + 4 * bota_core::ITEM_COUNT as u64
             + snapshot.units.len() as u64 * (snapshot.players.len() as u64 + 4)
             + snapshot.stock.len() as u64 * 4
             + snapshot.players.len() as u64 * 256,

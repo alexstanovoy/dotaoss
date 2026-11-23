@@ -765,6 +765,7 @@ fn buff_value(buff: Buff, key: &str, level: u8) -> Option<Dec> {
         "health_regen" => Stat::HpRegen,
         "mana_regen" => Stat::ManaRegen,
         "regen_reduction_pct" => Stat::RegenCutPct,
+        "restoration_reduction" => Stat::RestorationCutPct,
         "lifesteal_pct" => Stat::LifestealPct,
         "magic_damage_taken_pct" => Stat::MagicTakenPct,
         "cooldown_reduction_pct" => Stat::CooldownPct,

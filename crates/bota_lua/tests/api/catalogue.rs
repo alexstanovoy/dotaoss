@@ -116,6 +116,8 @@ fn existing_damage_value(ability: &bota_core::AbilityDef, level: u8) -> i32 {
                     bota_core::Act::Stomp { damage, .. }
                     | bota_core::Act::Chain { damage, .. }
                     | bota_core::Act::Smash { damage, .. }
+                    | bota_core::Act::Pulses { damage, .. }
+                    | bota_core::Act::Ricochet { damage, .. }
                     | bota_core::Act::Spikes { damage, .. },
                 ..
             } => bota_core::at_level(&damage, level),
@@ -476,8 +478,9 @@ fn growing_spells_use_the_received_game_clock_instead_of_the_transport_tick() {
 fn neutral_buff_field(stat: bota_core::Stat) -> Option<(&'static str, i32)> {
     use bota_core::Stat;
     Some(match stat {
-        // These item-template stats have no neutral script-number mapping.
-        Stat::MoveFlat | Stat::RestorationCutPct => return None,
+        // This item-template stat has no neutral script-number mapping.
+        Stat::MoveFlat => return None,
+        Stat::RestorationCutPct => ("restoration_reduction", 1),
         Stat::MovePct => ("movement_speed_pct", 1),
         Stat::AttackSpeed => ("bonus_attack_speed", 1),
         Stat::Armor => ("bonus_armor", 1),
