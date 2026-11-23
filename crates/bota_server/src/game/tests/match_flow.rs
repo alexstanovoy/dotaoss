@@ -973,7 +973,7 @@ fn a_hero_both_radiant_seats_have_hurt() -> (World, Entity, Entity, Entity) {
         if world.seats[2]
             .hurt_by
             .iter()
-            .any(|entry| entry.by == 0 && entry.damage_at.is_some())
+            .any(|entry| entry.by == bota_proto::SlotId(0) && entry.damage_at.is_some())
         {
             break;
         }
@@ -982,7 +982,7 @@ fn a_hero_both_radiant_seats_have_hurt() -> (World, Entity, Entity, Entity) {
         world.seats[2]
             .hurt_by
             .iter()
-            .any(|entry| entry.by == 0 && entry.damage_at.is_some()),
+            .any(|entry| entry.by == bota_proto::SlotId(0) && entry.damage_at.is_some()),
         "the first hero actually damaged the victim too"
     );
     assert!(world.alive(prey));

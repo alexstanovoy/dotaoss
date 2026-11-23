@@ -20,6 +20,10 @@ macro_rules! world_tables {
             $($(#[$sm:meta])* $svis:vis $sname:ident : $sty:ty = $sinit:expr;)*
         }
 
+        body {
+            $($(#[$bm:meta])* $bvis:vis $bname:ident : $bcomp:ty;)*
+        }
+
         tables {
             $($(#[$tm:meta])* $tvis:vis $tname:ident : $comp:ty;)*
         }
@@ -35,6 +39,7 @@ macro_rules! world_tables {
         $(#[$meta])*
         pub struct World {
             $($(#[$sm])* $svis $sname: $sty,)*
+            $($(#[$bm])* $bvis $bname: $crate::engine::Table<$bcomp>,)*
             $($(#[$tm])* $tvis $tname: $crate::engine::Table<$comp>,)*
             $($(#[$dm])* $dvis $dname: $crate::engine::Table<$dcomp>,)*
             $($(#[$xm])* $xvis $xname: $xty,)*
@@ -47,10 +52,17 @@ macro_rules! world_tables {
                 $(let $xname = $xinit;)*
                 World {
                     $($sname,)*
+                    $($bname: $crate::engine::Table::new(),)*
                     $($tname: $crate::engine::Table::new(),)*
                     $($dname: $crate::engine::Table::new(),)*
                     $($xname,)*
                 }
+            }
+
+            /// Clears every body-ephemeral table row for `unit` (called when a body leaves the
+            /// map on death, reset, or removal).
+            pub(crate) fn clear_body_tables(&mut self, unit: $crate::engine::Entity) {
+                $(self.$bname.remove(unit);)*
             }
 
             /// A fingerprint of everything a tick acts on: the match-wide state, then every live entity
@@ -60,6 +72,7 @@ macro_rules! world_tables {
                 #[allow(non_camel_case_types, dead_code)]
                 #[repr(u8)]
                 enum Row {
+                    $($bname,)*
                     $($tname),*
                 }
 
@@ -67,6 +80,12 @@ macro_rules! world_tables {
                 $($crate::engine::StateHash::state_hash(&self.$sname, &mut fnv);)*
                 for entity in self.entities.iter() {
                     fnv.entity(entity);
+                    $(
+                        if let Some(row) = self.$bname.get(entity) {
+                            fnv.u8(Row::$bname as u8);
+                            $crate::engine::StateHash::state_hash(row, &mut fnv);
+                        }
+                    )*
                     $(
                         if let Some(row) = self.$tname.get(entity) {
                             fnv.u8(Row::$tname as u8);
@@ -95,6 +114,20 @@ macro_rules! world_tables {
                         world.hash(),
                         "the fingerprint ignores {}",
                         stringify!($sname)
+                    );
+                })*
+                $({
+                    let mut world = World::new();
+                    let entity = world.spawn();
+                    let none = world.hash();
+                    world.$bname.insert(entity, <$bcomp as Specimen>::low());
+                    let low = world.hash();
+                    world.$bname.insert(entity, <$bcomp as Specimen>::high());
+                    let high = world.hash();
+                    assert!(
+                        none != low && low != high && none != high,
+                        "the fingerprint ignores {}",
+                        stringify!($bname)
                     );
                 })*
                 $({

@@ -128,8 +128,9 @@ impl World {
                 Some(template.ticks),
             ),
         );
-        if fresh && let Some(steal) = template.movement_steal {
-            let radius = self
+        if fresh
+            && let Some(steal) = template.movement_steal
+            && let Some(radius) = self
                 .modifiers
                 .get(target)
                 .and_then(|on_it| {
@@ -139,7 +140,7 @@ impl World {
                     })
                 })
                 .and_then(|held| held.cached_radius)
-                .expect("a created movement effect captures its radius");
+        {
             self.steal_movement(target, item, steal, radius);
         }
     }

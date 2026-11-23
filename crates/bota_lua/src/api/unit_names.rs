@@ -11,14 +11,6 @@ const LANE_UNITS: &[(UnitKind, &str, bool)] = &[
     (UnitKind::CreepSiege, "siege", false),
 ];
 
-const NAMED_UNITS: &[(UnitKind, &str)] = &[
-    (UnitKind::Courier, "npc_dota_courier"),
-    (UnitKind::Outpost, "npc_dota_watch_tower"),
-    (UnitKind::Watcher, "npc_dota_lantern"),
-    (UnitKind::Shrine, "npc_dota_xp_fountain"),
-    (UnitKind::LotusPool, "npc_dota_lotus_pool"),
-];
-
 pub(super) fn key(state: &State, id: EntityId) -> Option<String> {
     if let Some(hero) = state.hero(id).and_then(bota_core::hero_def) {
         return Some(hero.key.to_owned());
@@ -32,8 +24,8 @@ pub(super) fn key(state: &State, id: EntityId) -> Option<String> {
                 .to_owned(),
         );
     }
-    if let Some(&(_, key)) = NAMED_UNITS.iter().find(|&&(kind, _)| kind == unit.kind) {
-        return Some(key.to_owned());
+    if let Some(npc) = bota_core::kind_def(unit.kind).npc {
+        return Some(npc.to_owned());
     }
     if unit.kind == UnitKind::Ward {
         return Some(

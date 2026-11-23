@@ -169,6 +169,12 @@ fn build_by_charges(
         let mut backpack = pool[lowest / POOL_STRIDE].slots[lowest % POOL_STRIDE]
             .expect("a consumed part")
             .backpack;
+        let min_bought = taken
+            .iter()
+            .filter_map(|(at, _)| pool[at / POOL_STRIDE].slots[at % POOL_STRIDE])
+            .map(|part| part.bought_tick)
+            .min()
+            .unwrap_or(tick);
         for (at, _) in taken.iter() {
             if let Some(part) = pool[at / POOL_STRIDE].slots[at % POOL_STRIDE] {
                 backpack.inherit_build(part.backpack);
@@ -187,10 +193,11 @@ fn build_by_charges(
         match cell {
             Some(stack) => {
                 stack.charges += 1;
+                stack.bought_tick = stack.bought_tick.min(min_bought);
                 stack.backpack.inherit(backpack);
             }
             None => {
-                let mut stack = ItemStack::granted(built, owner, tick, 1);
+                let mut stack = ItemStack::granted(built, owner, min_bought, 1);
                 stack.backpack = backpack;
                 *cell = Some(stack);
             }
@@ -217,13 +224,14 @@ fn assemble_pool(
     catalogue: Catalogue,
     owner: SlotId,
     tick: u32,
+    fell: Option<u32>,
     pool: &mut [&mut Inventory],
     mut receiver: Option<&mut bota_proto::HeroUpgrades>,
 ) {
     assert!(pool.iter().all(|bag| bag.slots.len() <= POOL_STRIDE));
     // Each build leaves fewer stacks than it took, so the run ends.
     for _ in 0..pool.iter().map(|bag| bag.slots.len()).sum::<usize>() {
-        if !assemble_once(catalogue, owner, tick, pool, receiver.as_deref_mut()) {
+        if !assemble_once(catalogue, owner, tick, fell, pool, receiver.as_deref_mut()) {
             break;
         }
     }
@@ -234,6 +242,7 @@ fn assemble_once(
     catalogue: Catalogue,
     owner: SlotId,
     tick: u32,
+    fell: Option<u32>,
     pool: &mut [&mut Inventory],
     mut receiver: Option<&mut bota_proto::HeroUpgrades>,
 ) -> bool {
@@ -304,6 +313,12 @@ fn assemble_once(
             .map(|(_, part)| part.passive_wait)
             .max()
             .unwrap_or(0);
+        let bought_tick = held
+            .iter()
+            .filter(|(at, _)| spent.contains(*at))
+            .map(|(_, part)| part.bought_tick)
+            .min()
+            .unwrap_or(tick);
         let built = ItemStack {
             active: true,
             passive_wait,
@@ -321,7 +336,7 @@ fn assemble_once(
             },
             mute: 0,
             mode,
-            bought_tick: tick,
+            bought_tick,
             touched: true,
             owner,
             for_sale: false,
@@ -330,8 +345,10 @@ fn assemble_once(
             sentry_active: false,
             locked: false,
             disassemble_until: match def.disassemble {
-                DisassembleRule::Window => tick + rules::DISASSEMBLY_WINDOW_TICKS,
-                DisassembleRule::Always | DisassembleRule::Never => 0,
+                DisassembleRule::Window if fell.is_none_or(|fell| bought_tick >= fell) => {
+                    tick + rules::DISASSEMBLY_WINDOW_TICKS
+                }
+                DisassembleRule::Window | DisassembleRule::Always | DisassembleRule::Never => 0,
             },
             life: 0,
             rune: None,
@@ -556,14 +573,15 @@ impl World {
                 }
             }
             let (catalogue, owner, tick) = (self.catalogue, self.seats[seat].slot, self.tick);
+            let dead = self.seats[seat].dead();
+            let fell = dead.then_some(self.seats[seat].fell);
             if let Some(bag) = self.seats[seat]
                 .courier
                 .and_then(|courier| self.inventory.get_mut(courier))
             {
-                assemble_pool(catalogue, owner, tick, &mut [bag], None);
+                assemble_pool(catalogue, owner, tick, fell, &mut [bag], None);
             }
             let stash_in_reach = self.seats[seat].unit.is_some_and(|unit| self.at_shop(unit));
-            let dead = self.seats[seat].dead();
             let seat_state = &mut self.seats[seat];
             let stash = &mut seat_state.stash;
             let hero = seat_state
@@ -575,6 +593,7 @@ impl World {
                         catalogue,
                         owner,
                         tick,
+                        fell,
                         &mut [hero, stash],
                         Some(&mut seat_state.upgrades),
                     );
@@ -584,13 +603,14 @@ impl World {
                         catalogue,
                         owner,
                         tick,
+                        fell,
                         &mut [hero],
                         Some(&mut seat_state.upgrades),
                     );
-                    assemble_pool(catalogue, owner, tick, &mut [stash], None);
+                    assemble_pool(catalogue, owner, tick, fell, &mut [stash], None);
                 }
                 None => {
-                    assemble_pool(catalogue, owner, tick, &mut [stash], None);
+                    assemble_pool(catalogue, owner, tick, fell, &mut [stash], None);
                 }
             }
         }
@@ -1469,6 +1489,11 @@ impl World {
     /// An untouched stack sold within [`rules::SELL_REFUND_TICKS`] of its
     /// purchase pays back what it cost; anything else pays back
     /// [`rules::SELL_PCT`] of it.
+    /// Whether `unit` stands at a shop where items may be sold or auto-settled.
+    fn can_sell_at(&self, unit: Entity) -> bool {
+        self.at_any_shop(unit)
+    }
+
     pub fn sell_item(&mut self, slot: SlotId, unit: Entity, at: usize) -> bool {
         if !in_stash(at) && self.copied_inventory(unit) {
             return false;
@@ -1482,10 +1507,10 @@ impl World {
         if held.owner != slot || held.free_charges > 0 || held.rune.is_some() {
             return false;
         }
-        if in_town_portal(at) && !self.at_any_shop(unit) {
+        if in_town_portal(at) && !self.can_sell_at(unit) {
             return false;
         }
-        if !in_stash(at) && !self.at_any_shop(unit) {
+        if !in_stash(at) && !self.can_sell_at(unit) {
             if let Some(stack) = self.slot_mut(unit, seat, at) {
                 stack.for_sale = !stack.for_sale;
                 return true;
@@ -1584,22 +1609,26 @@ impl World {
                 if !stack.for_sale {
                     continue;
                 }
+                let owner = self.seats.iter().position(|s| s.slot == stack.owner);
+                if let Some(owner) = owner
+                    && self.seats[owner].dead()
+                    && stack.bought_tick < self.seats[owner].fell
+                {
+                    if let Some(held) = self.seats[seat].stash.slots[at].as_mut() {
+                        held.for_sale = false;
+                    }
+                    continue;
+                }
                 let back = self.sale_price(&stack);
                 self.seats[seat].stash.slots[at] = None;
-                if let Some(owner) = self.seats.iter().position(|s| s.slot == stack.owner) {
+                if let Some(owner) = owner {
                     self.seats[owner].adjust_gold(back);
                 }
             }
         }
         let entities = self.take_entity_snapshot();
         for holder in entities.iter().copied() {
-            if !self.physical_inventory(holder) {
-                continue;
-            }
-            let Some(at_pos) = self.pos(holder) else {
-                continue;
-            };
-            if !bota_core::at_base_shop(self.map, at_pos) {
+            if !self.physical_inventory(holder) || !self.can_sell_at(holder) {
                 continue;
             }
             let Some(bag) = self.inventory.get(holder) else {
@@ -1615,6 +1644,17 @@ impl World {
                 let Some(owner) = self.seats.iter().position(|s| s.slot == stack.owner) else {
                     continue;
                 };
+                if self.seats[owner].dead() && stack.bought_tick < self.seats[owner].fell {
+                    if let Some(held) = self
+                        .inventory
+                        .get_mut(holder)
+                        .and_then(|bag| bag.slots.get_mut(at))
+                        .and_then(Option::as_mut)
+                    {
+                        held.for_sale = false;
+                    }
+                    continue;
+                }
                 let back = self.sale_price(&stack);
                 self.take_from_bag(holder, at);
                 self.seats[owner].adjust_gold(back);

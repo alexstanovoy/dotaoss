@@ -663,8 +663,11 @@ fn add_modifiers<'a>(
                 magic_resist_pct, ..
             } => {
                 let pct = kept(wearer.illusion, magic_resist_pct);
-                let let_through = (rules::NOMINAL_BP - now.magic_resist_bp) * (100 - pct) / 100;
-                now.magic_resist_bp = rules::NOMINAL_BP - let_through;
+                if pct != 0 {
+                    let resist_bp = (pct * rules::NOMINAL_BP / 100)
+                        .clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP);
+                    now.magic_resist_bp = bota_core::resist_both(now.magic_resist_bp, resist_bp);
+                }
             }
             ModifierKind::Shielded => now.invulnerable = true,
             // The Rejuvenation Aura's buff (modifier_fountain_aura_buff)
@@ -812,8 +815,9 @@ fn add_buff(now: &mut Stats, sums: &mut Sums, buff: &Buff, level: u8, wearer: We
         }),
     );
     if resist != 0 {
-        let let_through = (rules::NOMINAL_BP - now.magic_resist_bp) * (100 - resist) / 100;
-        now.magic_resist_bp = rules::NOMINAL_BP - let_through;
+        let resist_bp =
+            (resist * rules::NOMINAL_BP / 100).clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP);
+        now.magic_resist_bp = bota_core::resist_both(now.magic_resist_bp, resist_bp);
     }
     sums.damage_pct += kept(wearer.illusion, of(Stat::DamagePct));
     sums.bonus_damage += kept(wearer.illusion, of(Stat::Damage));
@@ -829,7 +833,11 @@ fn add_buff(now: &mut Stats, sums: &mut Sums, buff: &Buff, level: u8, wearer: We
     now.damage_taken_bp =
         (i64::from(now.damage_taken_bp) * i64::from(100 + of(Stat::IncomingDamagePct)) / 100)
             .clamp(0, i32::MAX.into()) as i32;
-    now.cooldown_rate_bp -= of(Stat::CooldownPct) * rules::NOMINAL_BP / 100;
+    let cdr = of(Stat::CooldownPct);
+    if cdr != 0 {
+        let cut_bp = (cdr * rules::NOMINAL_BP / 100).clamp(-rules::NOMINAL_BP, rules::NOMINAL_BP);
+        now.cooldown_rate_bp = cut_rate(now.cooldown_rate_bp, cut_bp);
+    }
     let accuracy = u8::try_from(of(Stat::AccuracyPct).clamp(0, 100)).unwrap_or(0);
     now.accuracy = now.accuracy.or(Odds::percent(accuracy));
 }
@@ -1041,11 +1049,10 @@ fn follow(held: Fixed, was: Fixed, now: Fixed) -> Fixed {
 /// Lets `pct` percent more of magic damage through a unit's resistance, down to the least
 /// resistance there is.
 fn let_more_magic_through(now: &mut Stats, pct: i32) {
-    let let_through =
-        i64::from(rules::NOMINAL_BP - now.magic_resist_bp) * i64::from(100 + pct) / 100;
-    now.magic_resist_bp = (i64::from(rules::NOMINAL_BP) - let_through)
-        .clamp(rules::MIN_MAGIC_RESIST_BP.into(), rules::NOMINAL_BP.into())
-        as i32;
+    let reduction_bp =
+        (-pct * rules::NOMINAL_BP / 100).clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP);
+    now.magic_resist_bp = bota_core::resist_both(now.magic_resist_bp, reduction_bp)
+        .clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP);
 }
 
 /// Movement speed as Dota works it out: the flat pace (the unit's own, its

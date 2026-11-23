@@ -144,52 +144,149 @@ impl crate::engine::Specimen for bota_core::ItemPotency {
     }
 }
 
+/// Unique fingerprint discriminant tag for every [`ModifierKind`] variant.
+pub(super) const fn modifier_hash_tag(kind: &ModifierKind) -> u8 {
+    match kind {
+        ModifierKind::Mending { .. } => 1,
+        ModifierKind::Clarity { .. } => 2,
+        ModifierKind::Fountain { .. } => 3,
+        ModifierKind::Stunned => 4,
+        ModifierKind::Slowed { .. } => 5,
+        ModifierKind::Burning { .. } => 6,
+        ModifierKind::Hastened { .. } => 7,
+        ModifierKind::Shielded => 8,
+        ModifierKind::Phased => 9,
+        ModifierKind::ArmorBroken { .. } => 10,
+        ModifierKind::Shadowraze { .. } => 11,
+        ModifierKind::Guarded { .. } => 12,
+        ModifierKind::Inspired { .. } => 13,
+        ModifierKind::Rot { .. } => 14,
+        ModifierKind::Feared => 15,
+        ModifierKind::MagicBroken { .. } => 16,
+        ModifierKind::BloodGrenade { .. } => 17,
+        ModifierKind::Rooted => 18,
+        ModifierKind::Disarmed => 19,
+        ModifierKind::Broken => 20,
+        ModifierKind::Spell { .. } => 21,
+        ModifierKind::Dismembered { .. } => 22,
+        ModifierKind::MeatShield { .. } => 23,
+        ModifierKind::BackdoorProtection => 24,
+        ModifierKind::Fortified => 25,
+        ModifierKind::FleshHeap { .. } => 26,
+        ModifierKind::Souls { .. } => 27,
+        ModifierKind::Feasting { .. } => 28,
+        ModifierKind::FeastLinger { .. } => 29,
+        ModifierKind::TimedLife => 30,
+        ModifierKind::NeutralUpgrade { .. } => 31,
+        ModifierKind::Rotting { .. } => 32,
+        ModifierKind::Illusion => 33,
+        ModifierKind::Haste { .. } => 34,
+        ModifierKind::Flying => 35,
+        ModifierKind::FountainInvulnerable => 36,
+        ModifierKind::FountainPassive => 37,
+        ModifierKind::FountainDamage { .. } => 38,
+        ModifierKind::VisionGrant { .. } => 39,
+        ModifierKind::LampOff => 40,
+        ModifierKind::CaptureGuard => 41,
+        ModifierKind::ShrineReady => 42,
+        ModifierKind::RuneHaste => 43,
+        ModifierKind::RuneAmplifyDamage => 44,
+        ModifierKind::RuneArcane => 45,
+        ModifierKind::RuneRegeneration { .. } => 46,
+        ModifierKind::RuneInvisibility => 47,
+        ModifierKind::RuneShield { .. } => 48,
+        ModifierKind::BottleRegeneration { .. } => 49,
+        ModifierKind::Laid { .. } => 50,
+        ModifierKind::Ethereal { .. } => 51,
+        ModifierKind::Control { .. } => 52,
+        ModifierKind::DelayedSpell { .. } => 53,
+        ModifierKind::AuraEmitter { .. } => 54,
+        ModifierKind::Journey { .. } => 55,
+        ModifierKind::HookFollowthrough => 56,
+        ModifierKind::TwinGateActive => 57,
+        ModifierKind::BonusArmor { .. } => 58,
+        ModifierKind::Recovery { .. } => 59,
+        ModifierKind::ItemBuff { .. } => 64,
+        ModifierKind::SpellImmunity => 66,
+        ModifierKind::RuneDisguise => 67,
+        ModifierKind::Swallowed { .. } => 68,
+    }
+}
+
 impl StateHash for ModifierKind {
     fn state_hash(&self, fnv: &mut Fnv) {
+        fnv.u8(modifier_hash_tag(self));
         match *self {
-            ModifierKind::Phased => fnv.u8(9),
-            ModifierKind::Flying => fnv.u8(35),
-            ModifierKind::FountainInvulnerable => fnv.u8(36),
-            ModifierKind::FountainPassive => fnv.u8(37),
-            ModifierKind::FountainDamage { stacks } => {
-                fnv.u8(38);
-                fnv.u32(stacks);
-            }
-            ModifierKind::Mending { per_tick, breaks } => {
-                fnv.u8(1);
+            ModifierKind::Phased
+            | ModifierKind::Flying
+            | ModifierKind::FountainInvulnerable
+            | ModifierKind::FountainPassive
+            | ModifierKind::Stunned
+            | ModifierKind::Shielded
+            | ModifierKind::Feared
+            | ModifierKind::Rooted
+            | ModifierKind::Disarmed
+            | ModifierKind::Broken
+            | ModifierKind::BackdoorProtection
+            | ModifierKind::Fortified
+            | ModifierKind::TimedLife
+            | ModifierKind::Illusion
+            | ModifierKind::LampOff
+            | ModifierKind::CaptureGuard
+            | ModifierKind::ShrineReady
+            | ModifierKind::RuneHaste
+            | ModifierKind::RuneAmplifyDamage
+            | ModifierKind::RuneArcane
+            | ModifierKind::RuneInvisibility
+            | ModifierKind::SpellImmunity
+            | ModifierKind::RuneDisguise
+            | ModifierKind::TwinGateActive
+            | ModifierKind::HookFollowthrough => {}
+            ModifierKind::FountainDamage { stacks }
+            | ModifierKind::NeutralUpgrade { count: stacks }
+            | ModifierKind::FleshHeap { count: stacks }
+            | ModifierKind::Souls { count: stacks } => fnv.u32(stacks),
+            ModifierKind::Mending { per_tick, breaks }
+            | ModifierKind::Clarity { per_tick, breaks } => {
                 fnv.i32(per_tick.raw);
                 fnv.some(breaks);
             }
-            ModifierKind::Clarity { per_tick, breaks } => {
-                fnv.u8(2);
-                fnv.i32(per_tick.raw);
-                fnv.some(breaks);
+            ModifierKind::Fountain { hp_pct, mana_pct } => {
+                fnv.i32(hp_pct);
+                fnv.i32(mana_pct);
             }
-            ModifierKind::Fountain { hp_pct, mana_pct } => hash_tagged(fnv, 3, &[hp_pct, mana_pct]),
-            ModifierKind::Stunned => fnv.u8(4),
-            ModifierKind::Shielded => fnv.u8(8),
-            ModifierKind::Slowed { pct } => hash_tagged(fnv, 5, &[pct]),
-            ModifierKind::Hastened { pct } => hash_tagged(fnv, 7, &[pct]),
-            ModifierKind::Haste { pct } => hash_tagged(fnv, 34, &[pct]),
+            ModifierKind::Slowed { pct }
+            | ModifierKind::Hastened { pct }
+            | ModifierKind::Haste { pct }
+            | ModifierKind::MagicBroken { pct }
+            | ModifierKind::Ethereal { pct }
+            | ModifierKind::MeatShield { amount: pct }
+            | ModifierKind::RuneShield { left: pct } => fnv.i32(pct),
             ModifierKind::Guarded {
                 armor,
                 hp_per_second,
-            } => hash_tagged(fnv, 12, &[armor, hp_per_second]),
+            } => {
+                fnv.i32(armor);
+                fnv.i32(hp_per_second);
+            }
             ModifierKind::Inspired {
                 hp_per_second,
                 magic_resist_pct,
-            } => hash_tagged(fnv, 13, &[hp_per_second, magic_resist_pct]),
-            ModifierKind::ArmorBroken { armor, magic_pct } => {
-                hash_tagged(fnv, 10, &[armor.raw, magic_pct])
+            } => {
+                fnv.i32(hp_per_second);
+                fnv.i32(magic_resist_pct);
             }
-            ModifierKind::MagicBroken { pct } => hash_tagged(fnv, 16, &[pct]),
-            ModifierKind::Ethereal { pct } => hash_tagged(fnv, 51, &[pct]),
+            ModifierKind::ArmorBroken { armor, magic_pct } => {
+                fnv.i32(armor.raw);
+                fnv.i32(magic_pct);
+            }
             ModifierKind::Laid {
                 item,
                 since,
                 potency,
             } => {
-                hash_tagged(fnv, 50, &[i32::from(item.0), since as i32]);
+                fnv.i32(i32::from(item.0));
+                fnv.i32(since as i32);
                 if potency != bota_core::ItemPotency::FULL {
                     fnv.u8(0xDA);
                     potency.state_hash(fnv);
@@ -200,13 +297,11 @@ impl StateHash for ModifierKind {
                 kind,
                 lethal,
             } => {
-                fnv.u8(6);
                 fnv.i32(amount);
                 fnv.u8(kind as u8);
                 fnv.some(lethal);
             }
             ModifierKind::Shadowraze { stacks, slow_pct } => {
-                fnv.u8(11);
                 fnv.u8(stacks);
                 if slow_pct != 0 {
                     fnv.u8(0xB9);
@@ -214,7 +309,6 @@ impl StateHash for ModifierKind {
                 }
             }
             ModifierKind::Rot { level, since } => {
-                fnv.u8(14);
                 fnv.u8(level);
                 fnv.u32(since);
             }
@@ -224,7 +318,6 @@ impl StateHash for ModifierKind {
                 regen_cut_pct,
                 since,
             } => {
-                fnv.u8(32);
                 fnv.u8(level);
                 fnv.u8(slow_pct);
                 fnv.u32(since);
@@ -233,49 +326,18 @@ impl StateHash for ModifierKind {
                     fnv.u8(regen_cut_pct);
                 }
             }
-            ModifierKind::Swallowed { lock_ticks } => {
-                fnv.u8(68);
-                fnv.u32(u32::from(lock_ticks));
-            }
-            ModifierKind::Feared => fnv.u8(15),
-            ModifierKind::BloodGrenade { since } => {
-                fnv.u8(17);
-                fnv.u32(since);
-            }
-            ModifierKind::Rooted => fnv.u8(18),
-            ModifierKind::Disarmed => fnv.u8(19),
-            ModifierKind::Broken => fnv.u8(20),
-            ModifierKind::BackdoorProtection => fnv.u8(24),
-            ModifierKind::Fortified => fnv.u8(25),
-            ModifierKind::TimedLife => fnv.u8(30),
-            ModifierKind::Illusion => fnv.u8(33),
-            ModifierKind::NeutralUpgrade { count } => {
-                fnv.u8(31);
-                fnv.u32(count);
-            }
-            ModifierKind::FleshHeap { count } => {
-                fnv.u8(26);
-                fnv.u32(count);
-            }
-            ModifierKind::Souls { count } => {
-                fnv.u8(27);
-                fnv.u32(count);
-            }
+            ModifierKind::Swallowed { lock_ticks } => fnv.u32(u32::from(lock_ticks)),
+            ModifierKind::BloodGrenade { since } => fnv.u32(since),
             ModifierKind::Feasting { level, souls } => {
-                fnv.u8(28);
                 fnv.u8(level);
                 fnv.u32(u32::from(souls));
             }
-            ModifierKind::FeastLinger { souls } => {
-                fnv.u8(29);
-                fnv.u32(u32::from(souls));
-            }
+            ModifierKind::FeastLinger { souls } => fnv.u32(u32::from(souls)),
             ModifierKind::Spell {
                 ability,
                 level,
                 amount,
             } => {
-                fnv.u8(21);
                 fnv.u32(u32::from(ability.id().0));
                 fnv.u8(level);
                 fnv.u32(u32::from(amount));
@@ -285,93 +347,64 @@ impl StateHash for ModifierKind {
                 bites,
                 channel_ms,
             } => {
-                fnv.u8(22);
                 fnv.u8(level);
                 fnv.u8(bites);
                 fnv.u32(u32::from(channel_ms));
             }
-            ModifierKind::MeatShield { amount } => hash_tagged(fnv, 23, &[amount]),
             ModifierKind::VisionGrant { side, day, night } => {
-                fnv.u8(39);
                 fnv.team(side);
                 fnv.i32(day);
                 fnv.i32(night);
             }
-            ModifierKind::LampOff => fnv.u8(40),
-            ModifierKind::CaptureGuard => fnv.u8(41),
-            ModifierKind::ShrineReady => fnv.u8(42),
-            ModifierKind::RuneHaste => fnv.u8(43),
-            ModifierKind::RuneAmplifyDamage => fnv.u8(44),
-            ModifierKind::RuneArcane => fnv.u8(45),
-            ModifierKind::RuneRegeneration { damped } => {
-                fnv.u8(46);
-                damped.state_hash(fnv);
-            }
-            ModifierKind::RuneInvisibility => fnv.u8(47),
-            ModifierKind::RuneShield { left } => hash_tagged(fnv, 48, &[left]),
+            ModifierKind::RuneRegeneration { damped } => damped.state_hash(fnv),
             ModifierKind::Journey {
                 ability,
                 stops,
                 throws,
             } => {
-                fnv.u8(55);
                 ability.id().0.state_hash(fnv);
                 stops.state_hash(fnv);
                 throws.state_hash(fnv);
             }
             ModifierKind::Control { control, effect } => {
-                fnv.u8(52);
                 control.state_hash(fnv);
                 effect.0.state_hash(fnv);
             }
-            ModifierKind::DelayedSpell { ability, level } => {
-                fnv.u8(53);
-                ability.id().0.state_hash(fnv);
-                level.state_hash(fnv);
-            }
-            ModifierKind::AuraEmitter { ability, level } => {
-                fnv.u8(54);
+            ModifierKind::DelayedSpell { ability, level }
+            | ModifierKind::AuraEmitter { ability, level } => {
                 ability.id().0.state_hash(fnv);
                 level.state_hash(fnv);
             }
             ModifierKind::BonusArmor { armor, effect } => {
-                fnv.u8(51);
                 armor.state_hash(fnv);
                 effect.0.state_hash(fnv);
             }
             ModifierKind::Recovery {
                 health_pct,
                 mana_pct,
-            } => hash_tagged(fnv, 50, &[health_pct, mana_pct]),
+            } => {
+                fnv.i32(health_pct);
+                fnv.i32(mana_pct);
+            }
             ModifierKind::BottleRegeneration {
                 hp_per_tick,
                 mana_per_tick,
-            } => hash_tagged(fnv, 49, &[hp_per_tick, mana_per_tick]),
-            ModifierKind::SpellImmunity => fnv.u8(66),
-            ModifierKind::RuneDisguise => fnv.u8(67),
+            } => {
+                fnv.i32(hp_per_tick);
+                fnv.i32(mana_per_tick);
+            }
             ModifierKind::ItemBuff {
                 item,
                 index,
                 amount,
                 since,
             } => {
-                fnv.u8(64);
                 item.0.state_hash(fnv);
                 index.state_hash(fnv);
                 amount.state_hash(fnv);
                 since.state_hash(fnv);
             }
-            ModifierKind::TwinGateActive => fnv.u8(57),
-            ModifierKind::HookFollowthrough => fnv.u8(56),
         }
-    }
-}
-
-/// A tag and its numbers.
-fn hash_tagged(fnv: &mut Fnv, tag: u8, values: &[i32]) {
-    fnv.u8(tag);
-    for &value in values {
-        fnv.i32(value);
     }
 }
 

@@ -37,12 +37,10 @@ impl World {
         self.transform.get(entity).map(|t| t.pos)
     }
 
-    /// Whether an attacker reaches its target, edge to edge. A melee
-    /// attacker reaches [`rules::WARD_MELEE_RANGE_BONUS`] further at a ward,
-    /// as in Dota.
-    pub fn in_reach(&self, attacker: Entity, target: Entity) -> bool {
+    /// Edge-to-edge attack range against `target`, including melee ward reach bonus.
+    pub(crate) fn attack_range_against(&self, attacker: Entity, target: Entity) -> Fixed {
         let Some(stats) = self.stats.get(attacker) else {
-            return false;
+            return Fixed::ZERO;
         };
         let surely_struck = self
             .kind
@@ -53,7 +51,21 @@ impl World {
         } else {
             Fixed::ZERO
         };
-        self.within_reach(attacker, target, stats.attack_range + bonus)
+        stats.attack_range + bonus
+    }
+
+    /// Whether an attacker reaches its target, edge to edge. A melee
+    /// attacker reaches [`rules::WARD_MELEE_RANGE_BONUS`] further at a ward,
+    /// as in Dota.
+    pub fn in_reach(&self, attacker: Entity, target: Entity) -> bool {
+        if !self.stats.contains(attacker) {
+            return false;
+        }
+        self.within_reach(
+            attacker,
+            target,
+            self.attack_range_against(attacker, target),
+        )
     }
 
     /// Tells each side of the blows on what it sees, and on its own; who
@@ -102,7 +114,7 @@ impl World {
     /// An attack order at it becomes an attack-move to the spot it was last
     /// seen; a follow becomes a walk to that spot. A follower with orders
     /// queued is done with it instead, and takes up the next.
-    pub(super) fn carry_fights_on(&mut self, fallen: Entity) {
+    pub(crate) fn carry_fights_on(&mut self, fallen: Entity) {
         for follower in self.entities.iter().collect::<Vec<_>>() {
             let queued = self.has_queued(follower);
             match self.orders.get(follower).map(|o| o.current) {
@@ -385,18 +397,22 @@ impl World {
         let Some(index) = self.seat_of(fallen) else {
             return 0;
         };
-        let killer_seat = killer.and_then(|k| self.seat_of(k));
-        let helpers = self.seats[index].assisted_by(self.tick, killer_seat);
+        let killer_slot = killer
+            .and_then(|k| self.seat_of(k))
+            .map(|seat| self.seats[seat].slot);
+        let helpers = self.seats[index].assisted_by(self.tick, killer_slot);
         self.seats[index].hurt_by.clear();
         let mut bits = 0u16;
-        for seat in helpers {
+        for slot in helpers {
+            let Some(seat) = self.seats.iter().position(|s| s.slot == slot) else {
+                continue;
+            };
             self.seats[seat].assists += 1;
-            let slot = self.seats[seat].slot.0;
             assert!(
-                u32::from(slot) < u16::BITS,
+                u32::from(slot.0) < u16::BITS,
                 "a seat's bit is in an assist mask"
             );
-            bits |= 1 << slot;
+            bits |= 1 << slot.0;
         }
         bits
     }
@@ -414,12 +430,28 @@ impl World {
                     // carrier dies).
                     bag.slots.iter_mut().flatten().for_each(|stack| {
                         stack.touched = true;
+                        stack.for_sale = false;
                         // Nor does a build come apart (Dota: the window ends with its carrier).
                         stack.disassemble_until = 0;
                     });
                     if scroll_due {
                         // A town portal slot full to the byte keeps what it has.
                         bag.receive(ItemStack::free_scroll(self.seats[index].slot, self.tick));
+                    }
+                }
+                let owner_slot = self.seats[index].slot;
+                for stack in self.seats[index].stash.slots.iter_mut().flatten() {
+                    if stack.owner == owner_slot {
+                        stack.for_sale = false;
+                    }
+                }
+                if let Some(courier) = self.seats[index].courier
+                    && let Some(bag) = self.inventory.get_mut(courier)
+                {
+                    for stack in bag.slots.iter_mut().flatten() {
+                        if stack.owner == owner_slot {
+                            stack.for_sale = false;
+                        }
                     }
                 }
                 self.seats[index].deaths += 1;

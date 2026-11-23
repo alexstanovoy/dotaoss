@@ -8,11 +8,9 @@ use bota_core::{
 use bota_proto::{DamageKind, Fixed, Inflictor, ItemId, UnitKind, Vec2};
 
 use crate::game::{
-    Entity, Landed, Modifier, Orphan, PseudoRandom, Purpose, RiderKind, Rolls, Stats, World,
-    wire_id,
+    Entity, Landed, Modifier, Orphan, PseudoRandom, Purpose, RiderKind, Stats, World, wire_id,
 };
 
-use super::hitting::{BLOCK_PLACE, entity_slot};
 use super::modifiers::resisted_ticks;
 
 /// What a unit's passives add to one swing, rolled at its attack point.
@@ -67,17 +65,7 @@ enum Origin {
 /// slot, [`MAX_ITEM_STRIKES`] places to each carried slot (inventory proper plus the neutral slot).
 const ITEM_PLACE: usize = 64;
 const CARRIED_STRIKE_SLOTS: usize = rules::INVENTORY_SLOTS + 1;
-const _: () = assert!(ITEM_PLACE + CARRIED_STRIKE_SLOTS * MAX_ITEM_STRIKES <= BLOCK_PLACE);
-const _: () = assert!(BLOCK_PLACE <= u8::MAX as usize);
-const _: () = assert!(
-    Origin::Item {
-        slot: bota_proto::NEUTRAL_SLOT,
-        index: MAX_ITEM_STRIKES - 1,
-        item: ItemId(0),
-    }
-    .place()
-        < BLOCK_PLACE
-);
+const _: () = assert!(ITEM_PLACE + CARRIED_STRIKE_SLOTS * MAX_ITEM_STRIKES <= u8::MAX as usize);
 
 const fn carried_prd_slot(slot: usize) -> usize {
     if slot == bota_proto::NEUTRAL_SLOT {
@@ -279,8 +267,8 @@ impl World {
         let odds = Odds::percent(u8::try_from(chance_pct.clamp(0, 100)).unwrap_or(0));
         let place = origin.place();
         let rng = &self.rng;
-        let rolls = entity_slot(&mut self.crit, by, Rolls::default);
-        let source = rolls.at(place, || {
+        let bank = self.prd.get_or_insert_with(by, Default::default);
+        let source = bank.crit.at(place, || {
             let purpose = match origin {
                 Origin::Ability { .. } => Purpose::Crit,
                 Origin::Item { .. } => Purpose::ItemProc,
@@ -309,10 +297,9 @@ impl World {
                 level,
             }),
             (origin @ Origin::Item { .. }, Strike::Chain { .. }) => self
-                .crit
-                .get(by.index().0 as usize)
-                .and_then(Option::as_ref)
-                .and_then(|rolls| rolls.sources().get(origin.place()))
+                .prd
+                .get(by)
+                .and_then(|bank| bank.crit.sources().get(origin.place()))
                 .and_then(Option::as_ref)
                 .is_none_or(|roll| roll.ready(self.tick)),
             (Origin::Item { slot, .. }, _) => self
@@ -345,10 +332,9 @@ impl World {
             (origin @ Origin::Item { .. }, Strike::Chain { wait_ms, .. }) => {
                 let until = self.tick + ticks_of_ms(wait_ms);
                 if let Some(roll) = self
-                    .crit
-                    .get_mut(by.index().0 as usize)
-                    .and_then(Option::as_mut)
-                    .and_then(|rolls| rolls.at_opened(origin.place()))
+                    .prd
+                    .get_mut(by)
+                    .and_then(|bank| bank.crit.at_opened(origin.place()))
                 {
                     roll.wait_until(until);
                 }
@@ -393,7 +379,8 @@ impl World {
         };
         if stats.accuracy != Odds::NEVER {
             let rng = &self.rng;
-            let source = entity_slot(&mut self.accuracy, attacker, || {
+            let bank = self.prd.get_or_insert_with(attacker, Default::default);
+            let source = bank.accuracy.get_or_insert_with(|| {
                 PseudoRandom::new(rng.for_unit(Purpose::Accuracy, wire_id(attacker), 0))
             });
             boost.accurate = source.roll(stats.accuracy);

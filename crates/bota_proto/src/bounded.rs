@@ -18,26 +18,42 @@ use serde::de::{Deserialize, Deserializer, Error, SeqAccess, Visitor};
 /// a reader allocate before a single element has been read.
 const RESERVE_BYTES: usize = 4096;
 
-/// Reads a public seat name, rejecting an oversized borrowed string before copying it.
-pub fn seat_name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
-    struct Name;
-    impl Visitor<'_> for Name {
+/// Reads a UTF-8 string of at most `MAX` bytes, rejecting an oversized borrowed string before copying it.
+pub(crate) fn string<'de, D: Deserializer<'de>, const MAX: usize>(
+    deserializer: D,
+) -> Result<String, D::Error> {
+    struct Bounded<const MAX: usize>;
+    impl<const MAX: usize> Visitor<'_> for Bounded<MAX> {
         type Value = String;
         fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            write!(
-                f,
-                "a seat name of at most {} UTF-8 bytes",
-                crate::MAX_SHOWN_NAME_BYTES
-            )
+            write!(f, "a UTF-8 string of at most {MAX} bytes")
         }
         fn visit_str<E: Error>(self, value: &str) -> Result<String, E> {
-            if value.len() > crate::MAX_SHOWN_NAME_BYTES {
+            if value.len() > MAX {
                 return Err(E::invalid_length(value.len(), &self));
             }
             Ok(value.to_owned())
         }
     }
-    deserializer.deserialize_str(Name)
+    deserializer.deserialize_str(Bounded::<MAX>)
+}
+
+/// Reads an optional UTF-8 string of at most `MAX` bytes.
+pub(crate) fn option_string<'de, D: Deserializer<'de>, const MAX: usize>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    struct CappedStr<const MAX: usize>(String);
+    impl<'de, const MAX: usize> Deserialize<'de> for CappedStr<MAX> {
+        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            string::<D, MAX>(deserializer).map(Self)
+        }
+    }
+    Option::<CappedStr<MAX>>::deserialize(deserializer).map(|opt| opt.map(|capped| capped.0))
+}
+
+/// Reads a public seat name, rejecting an oversized borrowed string before copying it.
+pub fn seat_name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    string::<D, { crate::MAX_SHOWN_NAME_BYTES }>(deserializer)
 }
 
 /// A sequence of at most `MAX` elements: the type the bounded fields read
@@ -83,7 +99,7 @@ impl<'de, T: Deserialize<'de>, const MAX: usize> Deserialize<'de> for Capped<T, 
 }
 
 /// A `Vec` of at most `MAX` elements.
-pub(crate) fn seq<'de, D, T, const MAX: usize>(deserializer: D) -> Result<Vec<T>, D::Error>
+pub fn seq<'de, D, T, const MAX: usize>(deserializer: D) -> Result<Vec<T>, D::Error>
 where
     D: Deserializer<'de>,
     T: Deserialize<'de>,

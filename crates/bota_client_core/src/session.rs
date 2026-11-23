@@ -371,6 +371,13 @@ impl ClientSession {
             .collect()
     }
 
+    /// Clears team-scoped caches when the snapshot's viewer changes (spectator eyes or replay POV).
+    fn reset_viewer_caches(&mut self, view: &WorldView) {
+        self.tracks = Tracks::default();
+        self.scan = scan::ScanFacts::default();
+        self.neutral.prune(view, view.viewer);
+    }
+
     /// Folds one snapshot in, moving it into the session.
     ///
     /// The fold runs in this order, which the observer's hooks sit in: the
@@ -397,6 +404,13 @@ impl ClientSession {
             return Err(SessionError::Stream("an observer changed the snapshot's tick").into());
         }
         validate::reshaped(&self.expectations(), &view)?;
+        let viewer_changed = self
+            .current
+            .as_ref()
+            .is_some_and(|prev| prev.viewer != view.viewer);
+        if viewer_changed {
+            self.reset_viewer_caches(&view);
+        }
         validate::position_deltas(self.tracks.all(), &view)?;
         obs.before_snapshot(self, &view)
             .map_err(IngestError::Observer)?;

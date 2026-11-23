@@ -859,6 +859,11 @@ fn artifact01_possessed_mask_does_not_heal_against_tower_ward_or_fortified_targe
         Team::Dire,
         MID + Vec2::from_ints(-120, 0),
     );
+    world.spawn_unit(
+        bota_core::SENTRY_WARDS[0].unit(),
+        Team::Radiant,
+        MID + Vec2::from_ints(-120, 0),
+    );
     world.settle();
     assert_eq!(
         heal_on_next_landed_attack(&mut world, hero, ward),

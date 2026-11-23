@@ -556,7 +556,10 @@ fn kill_credit_presence_aura_records_an_effective_debuff_on_a_hero() {
     );
     world.tick_auras();
     assert!(
-        !world.seats[1].hurt_by.iter().any(|held| held.by == 2),
+        !world.seats[1]
+            .hurt_by
+            .iter()
+            .any(|held| held.by == bota_proto::SlotId(2)),
         "a broken aura is not effective participation"
     );
     world.take_modifier(caster, ModifierKind::Broken, Some(victim));
@@ -564,7 +567,7 @@ fn kill_credit_presence_aura_records_an_effective_debuff_on_a_hero() {
     let held = world.seats[1]
         .hurt_by
         .iter()
-        .find(|held| held.by == 2)
+        .find(|held| held.by == bota_proto::SlotId(2))
         .expect("an effective harmful aura records its hero source");
     assert_eq!(
         held.damage_at, None,
@@ -689,7 +692,7 @@ fn kill_credit_a_zero_damage_blow_earns_an_assist_but_not_the_kill() {
     let entry = world.seats[1]
         .hurt_by
         .iter()
-        .find(|entry| entry.by == 0)
+        .find(|entry| entry.by == bota_proto::SlotId(0))
         .expect("negated damage records participation");
     assert_eq!(
         entry.damage_at, None,

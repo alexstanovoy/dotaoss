@@ -118,6 +118,23 @@ pub const fn valid_item_slot(slot: usize) -> bool {
     slot <= bota_proto::NEUTRAL_SLOT
 }
 
+/// Whether an allied target of `target_kind` (with `has_bag`) may receive an `AllyUse` item action.
+pub const fn takes_ally_use(
+    kind: crate::AllyUse,
+    target_kind: bota_proto::UnitKind,
+    has_bag: bool,
+) -> bool {
+    match kind {
+        crate::AllyUse::Give { .. } => has_bag,
+        crate::AllyUse::Effect { .. } => matches!(target_kind, bota_proto::UnitKind::Hero),
+    }
+}
+
+/// Whether a living allied unit of `kind` is a valid Town Portal Scroll target.
+pub const fn scroll_target_kind(kind: bota_proto::UnitKind, allied: bool, alive: bool) -> bool {
+    allied && alive && crate::kind_def(kind).takes_scrolls
+}
+
 /// Whether a unit of `kind` may receive a unit-targeted allied mend (e.g. Polliwog Charm):
 /// heroes and creeps only — never structures/buildings, wards/banners, or couriers.
 pub const fn is_mendable_unit(kind: bota_proto::UnitKind) -> bool {

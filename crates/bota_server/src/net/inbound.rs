@@ -277,6 +277,10 @@ impl PeerBudget {
         Standing::from_u8(self.standing.load(Ordering::Acquire))
     }
 
+    pub(super) fn is_seated(&self) -> bool {
+        self.standing() == Standing::Seated
+    }
+
     /// Promotes a greeted non-seat peer (spectator or referee) from its one-frame handshake slot
     /// onto the shared unseated queue. Never demotes a seated peer.
     pub(super) fn greet(&self) {

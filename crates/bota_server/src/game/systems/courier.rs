@@ -18,7 +18,9 @@ impl World {
         let at = self.courier_home(seat);
         let courier = match self.seats[seat].courier {
             Some(courier) => {
-                self.raise_fallen_courier(seat, at);
+                if !self.raise_fallen_courier(seat, at) {
+                    return;
+                }
                 courier
             }
             None => {
@@ -244,13 +246,14 @@ impl World {
         if !self.at_the_stash(seat, courier) {
             return false;
         }
+        let owner_slot = self.seats[seat].slot;
         for at in 0..rules::INVENTORY_SLOTS {
             let Some(stack) = self.held_in_bag(courier, at) else {
                 continue;
             };
-            // Return Items keeps combine-locked cargo aboard (Valve 7.23c).
+            // Return Items keeps combine-locked cargo and teammates' items aboard.
             // The June 2025 delivery correction does not change this operation.
-            if stack.locked {
+            if stack.locked || stack.owner != owner_slot {
                 continue;
             }
             if !self.seats[seat].stash.receive(stack) {

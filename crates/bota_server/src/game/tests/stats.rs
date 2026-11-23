@@ -1130,3 +1130,46 @@ fn installed_creep_rows() -> [InstalledCreepRow; 6] {
         ),
     ]
 }
+
+#[test]
+fn cooldown_pct_buffs_stack_multiplicatively_via_cut_rate() {
+    use bota_core::{ModifierKind, NeutralAbility, Stat, cut_rate, rules};
+    let mut world = World::for_match(&config(), config().rng());
+    let hero = world.seats[0].unit.expect("hero");
+    let octarine = bota_core::item_by_key("item_octarine_core").expect("octarine");
+    let stack = crate::game::ItemStack::bought(octarine, bota_proto::SlotId(0), 0).expect("stack");
+    world.inventory.get_mut(hero).expect("bag").slots[0] = Some(stack);
+    let time_warp = NeutralAbility::TimeWarpAura;
+    world.put_modifier(
+        hero,
+        crate::game::Modifier::new(
+            ModifierKind::Spell {
+                ability: time_warp,
+                level: 1,
+                amount: 0,
+            },
+            Some(hero),
+            None,
+            Some(60),
+        ),
+    );
+    world.settle();
+    let rate = world.stats.get(hero).expect("stats").cooldown_rate_bp;
+    let aura_pct = match time_warp.entry().spell {
+        bota_core::Spell::Aura(aura) => aura.buff.get(Stat::CooldownPct, 1),
+        _ => 0,
+    };
+    assert!(aura_pct > 0, "Time Warp Aura grants Stat::CooldownPct");
+    let octarine_cut_bp = bota_core::item_def(octarine)
+        .expect("octarine def")
+        .carried
+        .cooldown_cut_bp;
+    let expected = cut_rate(
+        cut_rate(rules::NOMINAL_BP, aura_pct * rules::NOMINAL_BP / 100),
+        octarine_cut_bp,
+    );
+    assert_eq!(
+        rate, expected,
+        "Stat::CooldownPct buff must stack multiplicatively via cut_rate"
+    );
+}

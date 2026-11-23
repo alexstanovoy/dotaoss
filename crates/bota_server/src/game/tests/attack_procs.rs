@@ -204,10 +204,10 @@ fn attack_for(world: &mut World, by: Entity, on: Entity, swings: usize, refresh:
     let attacker = world.owner.get(by).expect("a seat's unit attacks").0;
     let unit = (seat_of(world, by).is_none()).then(|| wire_id(by));
     let rolled = world
-        .crit
+        .entities
         .iter()
-        .flatten()
-        .any(|rolls| rolls.sources().iter().any(Option::is_some));
+        .filter_map(|e| world.prd.get(e))
+        .any(|bank| bank.crit.sources().iter().any(Option::is_some));
     assert!(!rolled, "nothing rolled before the attack");
     let order = Order::Attack {
         target: bota_proto::Target::Unit(wire_id(on)),
@@ -758,11 +758,7 @@ fn two_skull_bashers_bash_as_one() {
             "{blow:?}: {span:?}, bash {bash}"
         );
     }
-    let rolls = world
-        .crit
-        .get(hero.index().0 as usize)
-        .and_then(Option::as_ref)
-        .expect("rolled");
+    let rolls = &world.prd.get(hero).expect("rolled").crit;
     let second = rolls.sources().get(usize::from(item_place(1)));
     assert!(second.is_none_or(Option::is_none), "the second rolled");
 }
@@ -1265,10 +1261,9 @@ fn a_battle_fury_chops_a_tree_and_waits_three_seconds() {
 /// Whether a unit's proc source at `place` has rolled at all.
 fn rolled(world: &World, unit: Entity, place: u8) -> bool {
     world
-        .crit
-        .get(unit.index().0 as usize)
-        .and_then(Option::as_ref)
-        .and_then(|rolls| rolls.sources().get(usize::from(place)))
+        .prd
+        .get(unit)
+        .and_then(|bank| bank.crit.sources().get(usize::from(place)))
         .is_some_and(Option::is_some)
 }
 
@@ -1658,10 +1653,9 @@ fn maelstroms_wait_is_its_own_and_a_skull_bashers_is_its_items() {
         let shows = |slot: usize| bag.slots[slot].expect("carried").cooldown;
         assert_eq!(shows(maelstrom), 0, "the Maelstrom shows no cooldown");
         let roll = world
-            .crit
-            .get(hero.index().0 as usize)
-            .and_then(Option::as_ref)
-            .and_then(|rolls| rolls.sources().get(usize::from(item_place(maelstrom))))
+            .prd
+            .get(hero)
+            .and_then(|bank| bank.crit.sources().get(usize::from(item_place(maelstrom))))
             .and_then(Option::as_ref);
         if let Some(roll) = roll
             && !roll.ready(tick + 1)
@@ -2290,10 +2284,9 @@ fn a_refresh_leaves_chain_lightnings_wait_as_it_was() {
     let place = usize::from(item_place(slot_holding(&world, hero, ItemId::MAELSTROM)));
     let wait_of = |world: &World| {
         let roll = world
-            .crit
-            .get(hero.index().0 as usize)
-            .and_then(Option::as_ref)
-            .and_then(|rolls| rolls.sources().get(place))
+            .prd
+            .get(hero)
+            .and_then(|bank| bank.crit.sources().get(place))
             .and_then(Option::as_ref)?;
         (world.tick..world.tick + 30).find(|&at| roll.ready(at))
     };

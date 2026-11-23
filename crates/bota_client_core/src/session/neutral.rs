@@ -184,10 +184,12 @@ pub(crate) fn slot_visible_to(world: &WorldView, slot: SlotId, team: Team) -> bo
         return false;
     };
     player.team == team
-        || player
-            .unit
-            .and_then(|unit| world.unit(unit))
-            .is_some_and(|unit| unit.seen_by.is_none_or(|by| by.by(team)))
+        || world.units.iter().any(|unit| {
+            unit.team == player.team
+                && unit.kind == bota_proto::UnitKind::Hero
+                && unit.owner == Some(slot)
+                && unit.seen_by.is_none_or(|by| by.by(team))
+        })
 }
 
 /// Whether an event is a neutral state update folded onto [`NeutralFacts`] rather than a one-shot
@@ -482,5 +484,133 @@ mod tests {
         );
         assert!(facts.equipped(SlotId(0)).is_none());
         assert!(facts.slot_state(SlotId(0)).is_none());
+    }
+
+    #[test]
+    fn enemy_neutral_equipped_survives_when_illusion_masks_player_unit() {
+        use bota_proto::{
+            Angle, Attributes, EntityId, Fixed, PlayerView, StatusFlags, UnitKind, UnitView,
+            WorldView,
+        };
+
+        let mut facts = super::NeutralFacts::default();
+        let hero_unit = |idx: u32| UnitView {
+            id: EntityId { idx, generation: 1 },
+            kind: UnitKind::Hero,
+            team: Team::Dire,
+            pos: Vec2::ZERO,
+            facing: Angle::default(),
+            hp: 600,
+            max_hp: 600,
+            mana: 300,
+            max_mana: 300,
+            move_speed: Fixed::from_int(300),
+            attack_damage: 50,
+            attack_range: Fixed::from_int(150),
+            attack_time: 1700,
+            attack_point: 300,
+            attack_speed: 100,
+            armor: Fixed::ZERO,
+            magic_resist: Fixed::ZERO,
+            collision: Fixed::from_int(24),
+            bound: Fixed::from_int(24),
+            vision_radius: Fixed::from_int(1800),
+            true_sight_radius: Fixed::ZERO,
+            statuses: StatusFlags::default(),
+            attributes: Attributes::ZERO,
+            primary: None,
+            hero: Some(HeroId::PUDGE),
+            owner: Some(SlotId(1)),
+            level: 1,
+            abilities: Vec::new(),
+            items: Vec::new(),
+            effects: Vec::new(),
+            attack_damage_min: 50,
+            attack_damage_max: 50,
+            hp_regen: Fixed::ZERO,
+            mana_regen: Fixed::ZERO,
+            town_portal: None,
+            neutral: None,
+            cast: None,
+            queue: Vec::new(),
+            status_resist: Fixed::ZERO,
+            evasion: Fixed::ZERO,
+            seen_by: None,
+            hit_health: None,
+            vision_grant: None,
+            cast_rates: None,
+            gathering: None,
+            lit_for: None,
+            forced: None,
+            channel: None,
+            creep_tier: None,
+            action_phase: None,
+            attack_speed_fraction: 0,
+        };
+        let mut dire_player = PlayerView {
+            slot: SlotId(1),
+            team: Team::Dire,
+            hero: HeroId::PUDGE,
+            // Server clears `player.unit` to None for enemy viewers while any illusion exists.
+            unit: None,
+            level: 1,
+            xp: 0,
+            gold: None,
+            stash: None,
+            kit: None,
+            kills: 0,
+            deaths: 0,
+            assists: 0,
+            last_hits: 0,
+            denies: 0,
+            respawn_left: 0,
+            creep_score: None,
+            seen_at: None,
+            backpack: None,
+            bought_back_at: None,
+            buyback: None,
+            upgrades: None,
+            courier_bag: None,
+            current_net_worth: None,
+            scepter_active: None,
+        };
+        let real_unit = hero_unit(2);
+        let illusion_unit = hero_unit(42);
+        let view_with_illusion = WorldView {
+            tick: 20,
+            viewer: Some(Team::Radiant),
+            players: vec![dire_player.clone()],
+            units: vec![real_unit.clone(), illusion_unit],
+            ..WorldView::default()
+        };
+        facts.take(
+            &[EventKind::NeutralEquipped {
+                slot: SlotId(1),
+                artifact: ItemId(164),
+                enchantment: ItemId(176),
+                enchantment_level: 1,
+                tier: 1,
+            }],
+            Some(&view_with_illusion),
+            Some(Team::Radiant),
+        );
+        assert!(
+            facts.equipped(SlotId(1)).is_some(),
+            "NeutralEquipped must be accepted when enemy hero/illusion is visible with player.unit == None"
+        );
+        // Once the illusion expires and `player.unit` is restored, equipped fact stays visible.
+        dire_player.unit = Some(real_unit.id);
+        let view_after = WorldView {
+            tick: 21,
+            viewer: Some(Team::Radiant),
+            players: vec![dire_player],
+            units: vec![real_unit],
+            ..WorldView::default()
+        };
+        facts.prune(&view_after, Some(Team::Radiant));
+        assert!(
+            facts.equipped(SlotId(1)).is_some(),
+            "NeutralEquipped must remain after illusion expires"
+        );
     }
 }

@@ -153,15 +153,17 @@ impl ReplayPlayer {
     /// and budget-limited catch-up do not add elapsed time to the clock.
     /// Already decoded messages are returned even if a later record fails.
     pub fn poll(&mut self, dt: f32) -> Vec<ServerMsg> {
-        assert!(dt.is_finite());
-        assert!(dt >= 0.0);
-        assert!(self.speed.is_finite());
-        assert!(self.speed > 0.0);
         if self.eof || self.error.is_some() {
             return Vec::new();
         }
         if self.started && !self.discard_dt && !self.paused && !self.catching_up {
-            self.advance_ticks(f64::from(dt) * f64::from(self.speed) * self.tick_rate);
+            let dt = if dt.is_finite() && dt > 0.0 { dt } else { 0.0 };
+            let speed = if self.speed.is_finite() && self.speed > 0.0 {
+                self.speed
+            } else {
+                1.0
+            };
+            self.advance_ticks(f64::from(dt) * f64::from(speed) * self.tick_rate);
         }
         self.discard_dt = false;
         self.drain_due()
@@ -169,8 +171,9 @@ impl ReplayPlayer {
 
     /// Queues a forward clock jump in ticks, paused or not; performs no I/O.
     pub fn advance_ticks(&mut self, ticks: f64) {
-        assert!(ticks.is_finite());
-        assert!(ticks >= 0.0);
+        if !ticks.is_finite() || ticks <= 0.0 {
+            return;
+        }
         self.clock_ticks = (self.clock_ticks + ticks).min(f64::from(u32::MAX));
     }
 

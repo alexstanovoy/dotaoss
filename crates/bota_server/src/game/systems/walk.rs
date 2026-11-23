@@ -120,8 +120,7 @@ impl World {
         if self.feared(entity) {
             return self.flees_from(entity).map_or(Goal::Stand, Goal::Flee);
         }
-        if self.held(entity)
-            || self.is_channelling(entity)
+        if self.is_channelling(entity)
             || self.disarmed(entity) && self.neutral.get(entity).is_some()
         {
             return Goal::Stand;
@@ -262,13 +261,9 @@ impl World {
     }
 
     /// How near an attacker's centre has to come to a target's to strike
-    /// it: its attack range and both bound radii.
+    /// it: its attack range (including melee ward bonus) and both bound radii.
     fn attack_reach(&self, attacker: Entity, target: Entity) -> Fixed {
-        let range = self
-            .stats
-            .get(attacker)
-            .map_or(Fixed::ZERO, |stats| stats.attack_range);
-        range + self.hulls(attacker, target)
+        self.attack_range_against(attacker, target) + self.hulls(attacker, target)
     }
 
     /// How near two bodies' centres are when the bodies touch: a hair

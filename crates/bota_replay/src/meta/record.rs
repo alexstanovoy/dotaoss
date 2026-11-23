@@ -66,6 +66,7 @@ pub enum MetaRecord {
     Sample {
         tick: u32,
         slot: u8,
+        #[serde(deserialize_with = "bota_proto::deserialize_bounded_seq::<_, _, 64>")]
         stats: Vec<(u16, i64)>,
     },
     /// A hero fell: a seat's, or one the match created for no seat.
@@ -100,6 +101,7 @@ pub enum MetaRecord {
     Inventory {
         tick: u32,
         slot: u8,
+        #[serde(deserialize_with = "bota_proto::deserialize_bounded_seq::<_, _, 32>")]
         items: Vec<Option<u16>>,
     },
     /// The match was decided.

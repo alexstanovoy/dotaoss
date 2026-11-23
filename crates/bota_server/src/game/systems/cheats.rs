@@ -13,7 +13,7 @@ use bota_proto::{
 
 use crate::game::{
     AppliedModifier, AppliedOrigin, Entity, Event, EventVisibility, Inventory, ItemStack,
-    LandingBody, Level, Modifiers, Seat, UnitOrder, World, hero_kit,
+    LandingBody, Level, Modifiers, Seat, UnitOrder, World,
 };
 
 /// The seats a match may hold at most, cheats' heroes included: as many as
@@ -716,13 +716,6 @@ impl World {
         self.set_order(unit, UnitOrder::Stand);
         seat.unit = Some(unit);
         let at_index = self.seats.partition_point(|held| held.slot < slot);
-        for held in &mut self.seats {
-            for hurt in &mut held.hurt_by {
-                if hurt.by >= at_index {
-                    hurt.by += 1;
-                }
-            }
-        }
         self.seats.insert(at_index, seat);
         if self.neutral_crafting.enabled {
             self.neutral_crafting
@@ -844,18 +837,33 @@ impl World {
             self.settle();
             return;
         };
-        self.eject_allies_of(unit);
+        self.detach_body(unit);
+        let mut changes = super::restoration::Changes::of(self.modifiers.get(unit));
+        if let Some(on_it) = self.modifiers.get(unit) {
+            for held in on_it.active() {
+                changes.note(held.kind);
+            }
+        }
+        self.prd.remove(unit);
         self.level.insert(unit, Level(1));
-        self.abilities.insert(unit, hero_kit(hero));
+        let book = self.fresh_hero_book(hero);
+        self.abilities.insert(unit, book);
         self.inventory
             .insert(unit, Inventory::of_hero(slot, self.tick));
         self.modifiers.insert(unit, Modifiers(Vec::new()));
-        if self.transform.contains(unit) {
-            self.move_unit_to(unit, at);
-            self.fill_pools(unit);
-        } else {
-            self.raise_fallen_hero(seat, at);
+        self.refresh_restoration(unit, changes);
+        if let Some(courier) = self.seats[seat].courier {
+            if let Some(on_it) = self.modifiers.get_mut(courier) {
+                on_it
+                    .0
+                    .retain(|held| held.kind != bota_core::ModifierKind::Flying);
+            }
+            self.set_level(courier, 1);
+            self.errand.insert(courier, crate::game::Errand::None);
+            self.inventory
+                .insert(courier, Inventory::empty(rules::INVENTORY_SLOTS));
         }
+        self.raise_fallen_hero(seat, at);
     }
 
     /// Dota's Hero Demo's Remove: a seat a cheat created leaves the match, its hero and every
@@ -875,35 +883,7 @@ impl World {
             driven.push(hero);
         }
         for unit in driven {
-            self.eject_allies_of(unit);
-            self.cancel_action(unit);
-            self.rot_goes_out(unit);
-            self.carry_fights_on(unit);
-            // A hook the unit threw lets go by itself on the next tick (its thrower stands nowhere);
-            // one holding the unit would go on dragging a handle that names nobody.
-            let hooks: Vec<Entity> = self
-                .entities
-                .iter()
-                .filter(|&entity| {
-                    self.hook
-                        .get(entity)
-                        .is_some_and(|hook| hook.caught == Some(unit))
-                })
-                .collect();
-            for hook in hooks {
-                self.let_go(hook);
-            }
-            let marks: Vec<Entity> = self
-                .entities
-                .iter()
-                .filter(|&entity| self.mark.get(entity).is_some_and(|mark| mark.owner == unit))
-                .collect();
-            for mark in marks {
-                self.take_mark(mark);
-            }
-            if let Some(warp) = self.warp.remove(unit) {
-                self.light_gates(warp.gate);
-            }
+            self.detach_body(unit);
             self.despawn(unit);
         }
         self.seats.remove(index);
@@ -911,12 +891,7 @@ impl World {
             self.neutral_crafting.seats.remove(index);
         }
         for seat in &mut self.seats {
-            seat.hurt_by.retain(|hurt| hurt.by != index);
-            for hurt in &mut seat.hurt_by {
-                if hurt.by > index {
-                    hurt.by -= 1;
-                }
-            }
+            seat.hurt_by.retain(|hurt| hurt.by != slot);
         }
         // Ground items owned by the removed seat leave with it; stacks of its ownership held
         // by another unit become that holder's so a new hero reusing the slot inherits nothing.

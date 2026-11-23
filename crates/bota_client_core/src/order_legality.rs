@@ -576,12 +576,11 @@ impl OrderContext<'_> {
                 mark.id != body.id
                     && mark.team == body.team
                     && mark.hp > 0
-                    && match ally {
-                        bota_core::AllyUse::Give { .. } => {
-                            matches!(mark.kind, UnitKind::Hero | UnitKind::Courier)
-                        }
-                        bota_core::AllyUse::Effect { .. } => mark.kind == UnitKind::Hero,
-                    }
+                    && bota_core::takes_ally_use(
+                        ally,
+                        mark.kind,
+                        matches!(mark.kind, UnitKind::Hero | UnitKind::Courier),
+                    )
             });
             if !fits {
                 return Verdict::Illegal(RejectReason::WrongTargetKind);
@@ -622,7 +621,7 @@ impl OrderContext<'_> {
     fn scroll_target(&self, body: &UnitView, target: Target) -> Verdict {
         let fits = match target {
             Target::Unit(id) => self.unit(id).is_some_and(|mark| {
-                mark.team == body.team && mark.hp > 0 && kind_def(mark.kind).takes_scrolls
+                bota_core::scroll_target_kind(mark.kind, mark.team == body.team, mark.hp > 0)
             }),
             Target::None => bota_core::may_scroll_to_fountain(
                 body.pos,

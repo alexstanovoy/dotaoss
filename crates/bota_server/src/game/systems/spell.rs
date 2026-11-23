@@ -310,7 +310,7 @@ impl World {
             .growth
             .amount(spec.damage, level, self.clock(), self.schedule());
         for foe in self.foes_within(caster, at, rules::units(spec.radius)) {
-            if self.stats.get(foe).is_some_and(|s| s.spell_immune) {
+            if !self.spell_reaches(ability.id(), foe) {
                 continue;
             }
             let kind = ModifierKind::Control {

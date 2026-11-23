@@ -21,6 +21,17 @@ pub enum Pierces {
     NotCouriers,
 }
 
+impl Pierces {
+    /// Whether this spell-immunity piercing policy reaches a spell-immune unit of `kind`.
+    pub const fn reaches(self, kind: Option<UnitKind>) -> bool {
+        match self {
+            Self::No => false,
+            Self::Yes => true,
+            Self::NotCouriers => !matches!(kind, Some(UnitKind::Courier)),
+        }
+    }
+}
+
 /// Which units an ability aimed at a unit may be aimed at, beyond what
 /// [`AbilityDef::at_an_enemy`] asks: Dota's `AbilityUnitTargetType` and
 /// `AbilityUnitTargetTeam` where they narrow it.

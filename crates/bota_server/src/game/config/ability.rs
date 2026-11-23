@@ -69,7 +69,7 @@ const INERT: AbilityHooks = AbilityHooks {
 };
 
 /// The hooks of every hero's and courier's ability, each by its id.
-const HOOKS: [(AbilityId, AbilityHooks); 21] = [
+const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     (
         AbilityId::MEAT_HOOK,
         AbilityHooks {

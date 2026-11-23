@@ -1062,14 +1062,11 @@ fn revenants_brooch_in_neutral_slot_procs_phantom_crit() {
         magic_crits > 0,
         "Revenant's Brooch in NEUTRAL_SLOT must proc Phantom Crit magical critical strikes"
     );
-    // Neutral-slot item PRD rolls must NOT land on BLOCK_PLACE (128).
+    // Neutral-slot item PRD rolls must NOT touch the separate damage-block PRD slot.
     let block_slot_opened = world
-        .crit
-        .get(radiant.index().0 as usize)
-        .and_then(Option::as_ref)
-        .and_then(|rolls| rolls.sources().get(crate::game::BLOCK_PLACE))
-        .and_then(Option::as_ref)
-        .is_some();
+        .prd
+        .get(radiant)
+        .is_some_and(|bank| bank.block.is_some());
     assert!(
         !block_slot_opened,
         "NEUTRAL_SLOT strike PRD place must not collide with BLOCK_PLACE"

@@ -477,3 +477,44 @@ fn neutral_crafting_keeps_wire_tags_and_enforces_offer_bounds() {
     assert_eq!(postcard::to_allocvec(&slot_state).expect("encode")[0], 34);
     assert_eq!(roundtrip(&slot_state), slot_state);
 }
+
+#[test]
+fn lobby_state_heroes_and_slot_name_are_bounded_on_decode() {
+    let oversized_heroes = ServerMsg::LobbyState {
+        slots: Vec::new(),
+        same_heroes: false,
+        pick: PickPhase::Waiting,
+        heroes: vec![HeroId(0); 257],
+        catalogue: CataloguePrefix {
+            items: 0,
+            digest: 0,
+        },
+    };
+    let bytes = postcard::to_allocvec(&oversized_heroes).expect("encode");
+    assert!(
+        postcard::from_bytes::<ServerMsg>(&bytes).is_err(),
+        "LobbyState.heroes past bound must be rejected on decode"
+    );
+    let oversized_name = ServerMsg::LobbyState {
+        slots: vec![LobbySlot {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            name: "x".repeat(MAX_SHOWN_NAME_BYTES + 1),
+            role: None,
+            hero: None,
+            ready: false,
+        }],
+        same_heroes: false,
+        pick: PickPhase::Waiting,
+        heroes: Vec::new(),
+        catalogue: CataloguePrefix {
+            items: 0,
+            digest: 0,
+        },
+    };
+    let bytes = postcard::to_allocvec(&oversized_name).expect("encode");
+    assert!(
+        postcard::from_bytes::<ServerMsg>(&bytes).is_err(),
+        "LobbySlot.name past MAX_SHOWN_NAME_BYTES must be rejected on decode"
+    );
+}

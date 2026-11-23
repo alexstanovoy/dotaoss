@@ -170,6 +170,10 @@ impl App {
     /// Chooses an item to buy once the match begins, if the shop offers it and the starting
     /// gold still covers it after the others.
     pub fn queue_buy(&mut self, item: u16) {
+        const MAX_QUEUED_BUYS: usize = 32;
+        if self.queued_buys.len() >= MAX_QUEUED_BUYS {
+            return;
+        }
         if !self.offers(item) {
             self.refuse(bota_proto::RejectReason::UnknownItem);
             return;

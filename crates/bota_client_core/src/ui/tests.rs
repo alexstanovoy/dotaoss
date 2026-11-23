@@ -4681,3 +4681,60 @@ fn spectator_and_replay_neutral_visibility_gates_by_viewer_and_pov() {
         "ViewAs(Radiant) must clear unseen enemy neutral slot immediately"
     );
 }
+
+#[test]
+fn clear_cursor_and_enemy_selection_blocks_aim_and_inventory_intents() {
+    let (mut app, _own, enemy) = a_duel_app();
+    app.scan_aim = true;
+    app.aiming = Some(Slot::Ability(0));
+    app.held_item = Some(1);
+    app.attack_move_armed = true;
+    app.clear_cursor();
+    assert!(
+        !app.scan_aim && app.aiming.is_none() && app.held_item.is_none() && !app.attack_move_armed
+    );
+
+    // Selecting an enemy hero clears cursor and blocks spend_aim & inventory intents.
+    app.aiming = Some(Slot::Ability(0));
+    app.choose(Some(enemy), false);
+    assert!(app.aiming.is_none());
+    app.aiming = Some(Slot::Ability(0));
+    let before = app.shown_orders.len();
+    for intent in [
+        crate::ui::Intent::Aimed {
+            at: (100.0, 100.0),
+            unit: None,
+        },
+        crate::ui::Intent::Swap { from: 0, to: 1 },
+        crate::ui::Intent::Sell(0),
+        crate::ui::Intent::Disassemble(0),
+        crate::ui::Intent::SetCombineLock {
+            slot: 0,
+            locked: true,
+        },
+        crate::ui::Intent::PutAt {
+            slot: 0,
+            at: (100.0, 100.0),
+            unit: None,
+        },
+        crate::ui::Intent::HandTo {
+            slot: 0,
+            seat: SlotId(0),
+        },
+    ] {
+        app.act(intent);
+    }
+    assert_eq!(
+        app.shown_orders.len(),
+        before,
+        "enemy selection must block spend_aim and all inventory-mutating intents"
+    );
+    assert!(app.aiming.is_none());
+
+    // Non-finite ReplayPlayer poll/advance_ticks must not panic.
+    let mut player = crate::ui::ReplayPlayer::from_reader(std::io::Cursor::new(Vec::new()));
+    player.advance_ticks(f64::NAN);
+    player.advance_ticks(-5.0);
+    let _ = player.poll(f32::NAN);
+    let _ = player.poll(-1.0);
+}

@@ -178,10 +178,8 @@ impl World {
         self.mana.get(entity).map_or(0, |m| m.mana.to_int()) < cost
     }
 
-    /// Gives every enemy item near a cast one charge of what it may hold.
-    ///
-    /// Only a cast by a hero is worth a charge, and only an item of a hero
-    /// standing within its charge radius of it takes one.
+    /// Gives every visible enemy cast's nearby real heroes one charge on their
+    /// highest-priority active stick/wand in main inventory.
     fn charge_nearby_items(&mut self, caster: Entity) {
         if self.kind.get(caster).copied() != Some(UnitKind::Hero) {
             return;
@@ -190,9 +188,10 @@ impl World {
             return;
         };
         for other in self.entities.iter() {
-            if self.team.get(other).copied() == Some(side)
-                || self.kind.get(other).copied() != Some(UnitKind::Hero)
-            {
+            let Some(other_side) = self.team.get(other).copied() else {
+                continue;
+            };
+            if other_side == side || !self.is_real_hero(other) || !self.shows(other_side, caster) {
                 continue;
             }
             let Some(from) = self.pos(other) else {
@@ -202,15 +201,36 @@ impl World {
             let Some(bag) = self.inventory.get_mut(other) else {
                 continue;
             };
-            for stack in bag.slots.iter_mut().flatten() {
+            let mut best: Option<(usize, u8)> = None;
+            for (slot, stack) in bag
+                .slots
+                .iter()
+                .take(rules::INVENTORY_SLOTS)
+                .enumerate()
+                .filter_map(|(idx, held)| held.as_ref().map(|s| (idx, s)))
+            {
+                if stack.mute > 0 {
+                    continue;
+                }
                 let Some(def) = item_def(stack.id) else {
                     continue;
                 };
+                if def.cast_charges == 0 || stack.charges >= def.cast_charges {
+                    continue;
+                }
                 // The stick's radius is its carrier's, widened by the carrier's AoE bonus.
                 let reach = bota_core::widened(def.charge_radius().unwrap_or(0), bonus);
-                if def.cast_charges > 0 && from.within(at, rules::units(reach)) {
-                    stack.charges = stack.charges.saturating_add(1).min(def.cast_charges);
+                if !from.within(at, rules::units(reach)) {
+                    continue;
                 }
+                if best.is_none_or(|(_, cap)| def.cast_charges > cap) {
+                    best = Some((slot, def.cast_charges));
+                }
+            }
+            if let Some((slot, cap)) = best
+                && let Some(stack) = bag.slots[slot].as_mut()
+            {
+                stack.charges = stack.charges.saturating_add(1).min(cap);
             }
         }
     }

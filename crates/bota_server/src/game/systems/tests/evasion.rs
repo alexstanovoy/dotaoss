@@ -7,7 +7,7 @@ use bota_core::{MELEE_CREEP, Odds, RANGED_CREEP, UnitDef, rules};
 use crate::game::{Entity, Event, World, wire_id};
 use bota_proto::{DamageKind, EventKind, Fixed, HeroId, ItemId, SlotId, Team, Vec2};
 
-use super::support::{assert_dota_runs, hold, opened, step_until, swing_at};
+use super::support::{assert_dota_runs, hold, step_until, swing_at};
 
 /// A melee attacker worth a point a strike on a short cycle, never landing
 /// two strikes in one tick, never falling and never bringing a hero down.
@@ -94,7 +94,10 @@ fn a_butterfly_makes_its_share_of_melee_and_thrown_swings_miss_in_dotas_runs() {
         step_until(&mut world, &mut swings, 300, |events| {
             swings_in(events, from, mark)
         });
-        assert!(opened(&world.evasion, mark).is_some(), "{case}: it rolled");
+        assert!(
+            world.prd.get(mark).is_some_and(|b| b.evasion.is_some()),
+            "{case}: it rolled"
+        );
         assert_dota_runs(&swings, odds, |landed| !*landed, case);
     }
 }
@@ -124,7 +127,7 @@ fn without_evasion_nothing_is_rolled_and_nothing_misses() {
     assert_eq!(swings.len(), 30, "thirty swings were told of");
     assert!(swings.iter().all(|landed| *landed), "all of them landed");
     assert!(
-        opened(&world.evasion, mark).is_none(),
+        world.prd.get(mark).is_none_or(|b| b.evasion.is_none()),
         "and no stream was opened"
     );
 }

@@ -50,7 +50,7 @@ impl Sighting {
 /// One enemy seat's participation in this hero's current life.
 #[derive(Clone, Copy, Debug)]
 pub struct HeroContribution {
-    pub by: usize,
+    pub by: SlotId,
     /// Last damage or debuff, for assists and their gold.
     pub at: u32,
     /// Last damage separately: a later debuff cannot renew kill credit.
@@ -184,8 +184,7 @@ pub const KILL_CREDIT_WINDOW_TICKS: u32 = 20 * bota_core::rules::TICKS_PER_SECON
 
 impl Seat {
     /// Notes that the enemy seat `by` hurt this seat's hero on `tick`.
-    pub fn note_hurt_by(&mut self, by: usize, tick: u32) {
-        assert!(by < bota_proto::limits::MAX_SEATS);
+    pub fn note_hurt_by(&mut self, by: SlotId, tick: u32) {
         match self.hurt_by.iter_mut().find(|held| held.by == by) {
             Some(held) => held.at = tick,
             None => {
@@ -200,7 +199,7 @@ impl Seat {
     }
 
     /// Records damage without allowing a later debuff to renew it.
-    pub fn note_damage_by(&mut self, by: usize, tick: u32) {
+    pub fn note_damage_by(&mut self, by: SlotId, tick: u32) {
         self.note_hurt_by(by, tick);
         self.hurt_by
             .iter_mut()
@@ -209,10 +208,10 @@ impl Seat {
             .damage_at = Some(tick);
     }
 
-    /// The enemy seats that hurt this seat's hero within [`KILL_CREDIT_WINDOW_TICKS`] of `tick`, but
-    /// the killer's, in seat order.
-    pub fn assisted_by(&self, tick: u32, killer: Option<usize>) -> Vec<usize> {
-        let mut seats: Vec<usize> = self
+    /// The enemy seat slots that hurt this seat's hero within [`KILL_CREDIT_WINDOW_TICKS`] of
+    /// `tick`, but the killer's, in slot order.
+    pub fn assisted_by(&self, tick: u32, killer: Option<SlotId>) -> Vec<SlotId> {
+        let mut slots: Vec<SlotId> = self
             .hurt_by
             .iter()
             .filter(|held| {
@@ -220,8 +219,8 @@ impl Seat {
             })
             .map(|held| held.by)
             .collect();
-        seats.sort_unstable();
-        seats
+        slots.sort_unstable();
+        slots
     }
 }
 

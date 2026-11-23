@@ -7,7 +7,7 @@ use bota_proto::{
     SlotId, Target, UnitKind, Vec2,
 };
 
-use crate::ui::app::{App, Pin, Source, Tap};
+use crate::ui::app::{App, Source, Tap};
 use crate::ui::slots::{BAG_SLOTS, Press, Slot, order_for, press};
 
 /// One thing a player means.
@@ -127,23 +127,39 @@ impl App {
             }),
             Intent::Press { slot, ctrl } => self.press_slot(slot, ctrl),
             Intent::Aimed { at, unit } => self.spend_aim(at, unit),
-            Intent::CancelAim => self.aiming = None,
-            Intent::Swap { from, to } => self.send_order(Order::Swap {
-                from: ItemSlot(from),
-                to: ItemSlot(to),
-            }),
-            Intent::Sell(slot) => self.send_order(Order::Sell {
+            Intent::CancelAim => self.clear_cursor(),
+            Intent::Swap { from, to } if self.controls_selection() => {
+                self.send_order(Order::Swap {
+                    from: ItemSlot(from),
+                    to: ItemSlot(to),
+                });
+            }
+            Intent::Sell(slot) if self.controls_selection() => self.send_order(Order::Sell {
                 slot: ItemSlot(slot),
             }),
-            Intent::Disassemble(slot) => self.send_order(Order::Disassemble {
-                slot: ItemSlot(slot),
-            }),
-            Intent::SetCombineLock { slot, locked } => self.send_order(Order::SetCombineLock {
-                slot: ItemSlot(slot),
-                locked,
-            }),
-            Intent::PutAt { slot, at, unit } => self.put_at(slot, at, unit),
-            Intent::HandTo { slot, seat } => self.hand_to(slot, seat),
+            Intent::Disassemble(slot) if self.controls_selection() => {
+                self.send_order(Order::Disassemble {
+                    slot: ItemSlot(slot),
+                });
+            }
+            Intent::SetCombineLock { slot, locked } if self.controls_selection() => {
+                self.send_order(Order::SetCombineLock {
+                    slot: ItemSlot(slot),
+                    locked,
+                });
+            }
+            Intent::PutAt { slot, at, unit } if self.controls_selection() => {
+                self.put_at(slot, at, unit);
+            }
+            Intent::HandTo { slot, seat } if self.controls_selection() => {
+                self.hand_to(slot, seat);
+            }
+            Intent::Swap { .. }
+            | Intent::Sell(_)
+            | Intent::Disassemble(_)
+            | Intent::SetCombineLock { .. }
+            | Intent::PutAt { .. }
+            | Intent::HandTo { .. } => {}
             Intent::UseOn { slot, unit } => self.use_on(slot, unit),
             Intent::Buy(item) if self.in_tactical_phase() => self.queue_buy(item),
             Intent::Unqueue(item) => self.unqueue_buy(item),
@@ -241,6 +257,7 @@ impl App {
         }
         // Control on an item that has something to do for an ally takes it up for one.
         if ctrl && matches!(slot, Slot::Item(_)) && self.ally_use_in(slot).is_some() {
+            self.clear_cursor();
             self.aiming = Some(slot);
             self.ally_aim = Some(slot);
             return;
@@ -248,11 +265,13 @@ impl App {
         self.ally_aim = None;
         match press(self, slot, ctrl) {
             Press::Send(order) => {
-                self.aiming = None;
-                self.aimed_from = Some((self.seq() + 1, slot));
-                self.send_order(order);
+                self.clear_cursor();
+                self.send_slot_order(slot, order);
             }
-            Press::Aim(slot) => self.aiming = Some(slot),
+            Press::Aim(slot) => {
+                self.clear_cursor();
+                self.aiming = Some(slot);
+            }
             Press::Nothing => {}
         }
     }
@@ -261,6 +280,10 @@ impl App {
     /// lets go of the slot. A slot aimed at a unit that the click found none
     /// for stays taken up, as Dota's: no order, no word.
     fn spend_aim(&mut self, at: (f32, f32), unit: Option<EntityId>) {
+        if !self.controls_selection() {
+            self.clear_cursor();
+            return;
+        }
         let Some(slot) = self.aiming else {
             return;
         };
@@ -269,7 +292,7 @@ impl App {
             if let Some(id) = unit
                 && self.use_on_slot(slot, id)
             {
-                self.aiming = None;
+                self.clear_cursor();
             }
             return;
         }
@@ -285,9 +308,8 @@ impl App {
             },
             Some(Aim::Own) | None => Target::None,
         };
-        self.aiming = None;
-        self.aimed_from = Some((self.seq() + 1, slot));
-        self.send_order(order_for(slot, target));
+        self.clear_cursor();
+        self.send_slot_order(slot, order_for(slot, target));
     }
 
     /// An armed attack-move click. A unit the front end found takes the
@@ -382,6 +404,9 @@ impl App {
     /// the unit is one it can: a hero for an effect, a hero or courier for a give. Whether it
     /// was sent.
     fn use_on_slot(&mut self, slot: Slot, ally: EntityId) -> bool {
+        if !self.controls_selection() {
+            return false;
+        }
         let Some(use_on) = self.ally_use_in(slot) else {
             return false;
         };
@@ -390,8 +415,7 @@ impl App {
             bota_core::AllyUse::Effect { .. } => self.is_allied_hero(ally),
         };
         if fits && Some(ally) != self.commanded() {
-            self.aimed_from = Some((self.seq() + 1, slot));
-            self.send_order(order_for(slot, Target::Unit(ally)));
+            self.send_slot_order(slot, order_for(slot, Target::Unit(ally)));
         }
         fits && Some(ally) != self.commanded()
     }
@@ -449,13 +473,13 @@ impl App {
             Source::Live(_) if self.my_slot.is_none() => {
                 self.eyes = next(self.eyes);
                 let seat = self.eyes;
+                self.on_viewer_changed();
                 self.source.send(&ClientMsg::ViewAs { seat });
             }
             Source::Replay(_) => {
                 self.pov = next(self.pov);
                 self.my_slot = self.pov;
-                self.selected = None;
-                self.pinned = self.pov.map(Pin::Hero);
+                self.on_viewer_changed();
             }
             Source::Live(_) => {}
         }

@@ -88,17 +88,6 @@ world_tables! {
         pub map: &'static bota_core::MapDef = bota_core::map_of(bota_proto::MapId(0));
         /// Where every roll of the dice comes from.
         pub rng: crate::game::MatchRng = crate::game::MatchRng::new(&[0; 32], 0);
-        /// Evasion sequences, an uphill miss among their sources, indexed by
-        /// target's entity slot.
-        pub evasion: Vec<Option<crate::game::PseudoRandom>> = Vec::new();
-        /// Accuracy sequences, indexed by attacker's entity slot.
-        pub accuracy: Vec<Option<crate::game::PseudoRandom>> = Vec::new();
-        /// Pierce sequences, indexed by attacker's entity slot, by the slot of
-        /// the item that pierces.
-        pub pierce: Vec<Option<crate::game::Rolls>> = Vec::new();
-        /// Critical strike sequences, indexed by attacker's entity slot, by the
-        /// slot of the ability that strikes.
-        pub crit: Vec<Option<crate::game::Rolls>> = Vec::new();
         /// Which roster each camp put out last, so it never draws twice running.
         pub camp_last: Vec<u8> = Vec::new();
         /// Boss lifecycle state, indexed by the map's lair row.
@@ -139,11 +128,48 @@ world_tables! {
         pub neutral_crafting: crate::game::NeutralCraftingWorld = crate::game::NeutralCraftingWorld::default();
     }
 
-    tables {
+    body {
         /// Where each entity stands.
         pub transform: Transform;
         /// The room each entity takes.
         pub hull: Hull;
+        /// Applied stat changes on each entity.
+        pub applied: AppliedModifiers;
+        /// The push each entity being carried is under.
+        pub push: crate::game::Push;
+        /// Non-evictable per-source contact clocks.
+        pub contacts: crate::game::Contacts;
+        /// The feast of souls each entity that cast one has on it.
+        pub feast: crate::game::Feast;
+        /// The route each walker is on.
+        pub route: Route;
+        /// The next stretch of each walker's walk.
+        pub plan: Plan;
+        /// How each walker has been moving.
+        pub motion: Motion;
+        /// The order each entity is following.
+        pub orders: Orders;
+        /// The orders each entity has queued behind the one it follows.
+        pub queue: crate::game::OrderQueue;
+        /// The orders each entity was given in a cast point, to carry out once
+        /// the cast has gone off (Dota's pseudo-queue): the casts given there in
+        /// turn, or the one move, attack or the like that replaced them.
+        pub waiting: crate::game::OrderQueue;
+        /// Who each entity is set on. Absent when it is set on nobody.
+        pub target: Target;
+        /// What each entity is doing.
+        pub action: Action;
+        /// The item errand each entity is walking to carry out.
+        pub handling: Handling;
+        /// Which sides see each entity, worked out afresh every tick.
+        pub visibility: Visibility;
+        /// Sight each entity showed the sides it struck at.
+        pub exposure: Exposure;
+        /// The warp each unit channelling at a Twin Gate has under way.
+        pub warp: crate::game::Warp;
+    }
+
+    tables {
         /// What kind of thing each entity is.
         pub kind: UnitKind;
         /// Which side each entity is on.
@@ -162,8 +188,6 @@ world_tables! {
         pub tier: Tier;
         /// What is on each entity.
         pub modifiers: Modifiers;
-        /// Applied stat changes on each entity.
-        pub applied: AppliedModifiers;
         /// The hook each entity that is one is flying.
         pub hook: Hook;
         /// What each entity that is an ability's mark shows.
@@ -172,38 +196,14 @@ world_tables! {
         pub requiem_line: RequiemLine;
         /// The chain of damage each entity that is one is leaping along.
         pub chain: crate::game::Chain;
-        /// The push each entity being carried is under.
-        pub push: crate::game::Push;
-        /// Non-evictable per-source contact clocks.
-        pub contacts:crate::game::Contacts;
         /// The Blood Grenade each entity that is one is flying.
         pub grenade: crate::game::Grenade;
-        /// The feast of souls each entity that cast one has on it.
-        pub feast: crate::game::Feast;
         /// The errand each courier is on.
         pub errand: Errand;
         /// How long each entity that stands for a time has left.
         pub expiry: Expiry;
-        /// The route each walker is on.
-        pub route: Route;
-        /// The next stretch of each walker's walk.
-        pub plan: Plan;
-        /// How each walker has been moving.
-        pub motion: Motion;
         /// What a creep keeps while marching its lane.
         pub march: March;
-        /// The order each entity is following.
-        pub orders: Orders;
-        /// The orders each entity has queued behind the one it follows.
-        pub queue: crate::game::OrderQueue;
-        /// The orders each entity was given in a cast point, to carry out once
-        /// the cast has gone off (Dota's pseudo-queue): the casts given there in
-        /// turn, or the one move, attack or the like that replaced them.
-        pub waiting: crate::game::OrderQueue;
-        /// Who each entity is set on. Absent when it is set on nobody.
-        pub target: Target;
-        /// What each entity is doing.
-        pub action: Action;
         /// What a lane creep keeps about the fight it is in.
         pub lane_ai: LaneAi;
         /// What a neutral keeps about being drawn away.
@@ -242,18 +242,10 @@ world_tables! {
         pub abilities: AbilityBook;
         /// The stack each entity that is a ground item holds.
         pub loot: Loot;
-        /// The item errand each entity is walking to carry out.
-        pub handling: Handling;
-        /// Which sides see each entity, worked out afresh every tick.
-        pub visibility: Visibility;
-        /// Sight each entity showed the sides it struck at.
-        pub exposure: Exposure;
         /// Missiles in flight.
         pub projectile: Projectile;
         /// Each Twin Gate's pair and exit.
         pub gate: crate::game::TwinGate;
-        /// The warp each unit channelling at a Twin Gate has under way.
-        pub warp: crate::game::Warp;
         /// Historical lane-creep spawn tier. Normal is represented by an absent row.
         pub creep_tier: CreepTier;
         /// Expanding item waves, with independent per-cast hit history.
@@ -266,6 +258,8 @@ world_tables! {
         pub neutral_cast_wait: u32;
         pub boulder: crate::game::BoulderFlight;
         pub shockwave: crate::game::Shockwave;
+        /// Per-entity pseudo-random sequences (evasion, accuracy, pierce, crit, block).
+        pub prd: crate::game::PrdBank;
     }
 
     derived {
@@ -624,6 +618,40 @@ impl World {
         }
     }
 
+    /// Single unified teardown for any body leaving the map (death, Hero Demo reset, seat
+    /// removal, or despawn): cancels active actions/auras/swallow/warp, releases catching hooks
+    /// and owned marks, and clears every body-ephemeral table declared in `world_tables!`.
+    pub(crate) fn detach_body(&mut self, unit: Entity) {
+        self.eject_allies_of(unit);
+        self.cancel_action(unit);
+        self.rot_goes_out(unit);
+        self.carry_fights_on(unit);
+        if let Some(warp) = self.warp.remove(unit) {
+            self.light_gates(warp.gate);
+        }
+        self.clear_body_tables(unit);
+        let hooks: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&entity| {
+                self.hook
+                    .get(entity)
+                    .is_some_and(|hook| hook.caught == Some(unit))
+            })
+            .collect();
+        for hook in hooks {
+            self.let_go(hook);
+        }
+        let marks: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&entity| self.mark.get(entity).is_some_and(|mark| mark.owner == unit))
+            .collect();
+        for mark in marks {
+            self.take_mark(mark);
+        }
+    }
+
     /// Takes an entity out of the world, with its row of sight and its applied
     /// stat changes. False when the handle named nobody live. Its other
     /// components stay in their tables under the old generation.
@@ -640,6 +668,19 @@ impl World {
         }
         self.visibility.remove(entity);
         self.applied.remove(entity);
+        self.prd.remove(entity);
+        let hooks: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&h| {
+                self.hook
+                    .get(h)
+                    .is_some_and(|hook| hook.caught == Some(entity))
+            })
+            .collect();
+        for hook in hooks {
+            self.let_go(hook);
+        }
         let freed = self.entities.free(entity);
         self.refresh_restoration(entity, changes);
         freed
@@ -1178,8 +1219,7 @@ impl World {
             immortal_structures: self.immortal_structures,
             immortal_heroes: self.immortal_heroes,
             rng: &self.rng,
-            evasion: &mut self.evasion,
-            procs: &mut self.crit,
+            prd: &mut self.prd,
             orphans: &mut orphans,
             missed: &mut self.missed,
             tick: self.tick,

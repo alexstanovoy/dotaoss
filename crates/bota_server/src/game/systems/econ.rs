@@ -306,7 +306,12 @@ impl World {
     ) -> i32 {
         let mut paid_seats = self.seats_near(at, earners, rules::ASSIST_GOLD_RADIUS, killer_seat);
         if let Some(index) = self.seat_of(fallen) {
-            paid_seats.extend(self.seats[index].assisted_by(self.tick, None));
+            let slots = self.seats[index].assisted_by(self.tick, None);
+            paid_seats.extend(
+                slots
+                    .into_iter()
+                    .filter_map(|slot| self.seats.iter().position(|seat| seat.slot == slot)),
+            );
         }
         paid_seats.retain(|&index| self.seats[index].team == earners);
         paid_seats.sort_unstable();
@@ -546,10 +551,11 @@ impl World {
         };
         if self.seats[by].team != self.seats[hurt].team {
             let tick = self.tick;
+            let by_slot = self.seats[by].slot;
             if damage {
-                self.seats[hurt].note_damage_by(by, tick);
+                self.seats[hurt].note_damage_by(by_slot, tick);
             } else {
-                self.seats[hurt].note_hurt_by(by, tick);
+                self.seats[hurt].note_hurt_by(by_slot, tick);
             }
         }
     }
@@ -589,9 +595,22 @@ impl World {
             held.damage_at
                 .is_some_and(|tick| self.tick.saturating_sub(tick) <= KILL_CREDIT_WINDOW_TICKS)
         });
+        let slot_index =
+            |slot: bota_proto::SlotId| self.seats.iter().position(|seat| seat.slot == slot);
         let (credited, mut earners, counts_as_kill) = match (damagers.next(), damagers.next()) {
-            (Some(held), None) => (Some(held.by), vec![held.by], true),
-            (Some(_), Some(_)) => (None, self.seats[victim].assisted_by(self.tick, None), true),
+            (Some(held), None) => {
+                let idx = slot_index(held.by);
+                (idx, idx.into_iter().collect::<Vec<usize>>(), idx.is_some())
+            }
+            (Some(_), Some(_)) => (
+                None,
+                self.seats[victim]
+                    .assisted_by(self.tick, None)
+                    .into_iter()
+                    .filter_map(slot_index)
+                    .collect(),
+                true,
+            ),
             _ => (
                 None,
                 (0..self.seats.len())

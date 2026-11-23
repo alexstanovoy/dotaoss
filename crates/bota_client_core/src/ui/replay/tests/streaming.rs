@@ -2,7 +2,7 @@ use std::cell::Cell;
 use std::io::{self, Cursor, Read};
 use std::rc::Rc;
 
-use bota_proto::{LobbySlot, MAX_PAYLOAD_LEN, PickPhase, ReplayRecord, ServerMsg, SlotId, Team};
+use bota_proto::{EntityId, EventKind, MAX_PAYLOAD_LEN, ReplayRecord, ServerMsg, SlotId};
 
 use super::fixtures::{CountedRead, counted, frames, header, message, snapshot, wire};
 use crate::ui::replay::{
@@ -160,28 +160,60 @@ fn virtual_gigabyte_replays_have_constant_startup_and_per_poll_cost() {
 }
 
 fn maximum_payload_record() -> ReplayRecord {
-    let mut record = ReplayRecord::Msg(ServerMsg::LobbyState {
-        slots: vec![LobbySlot {
-            slot: SlotId(0),
-            team: Team::Radiant,
-            name: "x".repeat(MAX_PAYLOAD_LEN - 64),
-            role: None,
-            hero: None,
-            ready: false,
-        }],
-        same_heroes: true,
-        pick: PickPhase::Waiting,
-        heroes: Vec::new(),
-        catalogue: bota_core::Catalogue::FULL.prefix(),
-    });
-    let length = frames(&[record.clone()]).len() - 4;
-    let ReplayRecord::Msg(ServerMsg::LobbyState { slots, .. }) = &mut record else {
-        unreachable!()
+    // Pad a valid ServerMsg::Events batch up to exact MAX_PAYLOAD_LEN bytes using legal events.
+    let small = EventKind::LevelUp {
+        unit: EntityId {
+            idx: 1,
+            generation: 1,
+        },
+        level: 2,
     };
-    slots[0]
-        .name
-        .extend(std::iter::repeat_n('x', MAX_PAYLOAD_LEN - length));
-    assert_eq!(frames(&[record.clone()]).len(), MAX_PAYLOAD_LEN + 4);
+    let one_len = frames(&[ReplayRecord::Msg(ServerMsg::Events {
+        tick: 0,
+        events: vec![small.clone()],
+    })])
+    .len()
+        - frames(&[ReplayRecord::Msg(ServerMsg::Events {
+            tick: 0,
+            events: Vec::new(),
+        })])
+        .len();
+    let count = (MAX_PAYLOAD_LEN - 32) / one_len;
+    let mut events = vec![small.clone(); count];
+    loop {
+        let len = frames(&[ReplayRecord::Msg(ServerMsg::Events {
+            tick: 0,
+            events: events.clone(),
+        })])
+        .len()
+            - 4;
+        if len + one_len <= MAX_PAYLOAD_LEN {
+            events.push(small.clone());
+        } else {
+            let rem = MAX_PAYLOAD_LEN - len;
+            if rem > 0 {
+                // Adjust last event's varint-encoded idx to land on exact MAX_PAYLOAD_LEN.
+                let mut padded = 0u32;
+                let mut left = rem;
+                for shift in 0..4 {
+                    if left == 0 {
+                        break;
+                    }
+                    padded |= 0x80u32 << (shift * 7);
+                    left -= 1;
+                }
+                if let Some(EventKind::LevelUp { unit, .. }) = events.last_mut() {
+                    unit.idx = padded;
+                }
+            }
+            break;
+        }
+    }
+    let record = ReplayRecord::Msg(ServerMsg::Events { tick: 0, events });
+    assert_eq!(
+        frames(std::slice::from_ref(&record)).len(),
+        MAX_PAYLOAD_LEN + 4
+    );
     record
 }
 

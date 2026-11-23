@@ -83,11 +83,25 @@ impl World {
         {
             return true;
         }
-        match ability_def(ability).map_or(Pierces::No, |def| def.pierces) {
-            Pierces::No => false,
-            Pierces::Yes => true,
-            Pierces::NotCouriers => self.kind.get(target) != Some(&UnitKind::Courier),
+        ability_def(ability)
+            .map_or(Pierces::No, |def| def.pierces)
+            .reaches(self.kind.get(target).copied())
+    }
+
+    /// Whether `ability` may hit `target` (neither invulnerable, nor a glyphed creep, and
+    /// piercing spell immunity if `target` is spell immune).
+    pub(crate) fn spell_can_hit(&self, ability: AbilityId, target: Entity) -> bool {
+        let Some(&kind) = self.kind.get(target) else {
+            return false;
+        };
+        if self
+            .stats
+            .get(target)
+            .is_some_and(|stats| stats.invulnerable || (kind_def(kind).creep && stats.glyph))
+        {
+            return false;
         }
+        self.spell_reaches(ability, target)
     }
 
     /// Whether one entity would attack another of its own accord were it

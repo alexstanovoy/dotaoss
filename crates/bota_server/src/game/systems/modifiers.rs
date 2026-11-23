@@ -329,15 +329,9 @@ impl World {
         }
         if let Some(steal) = template.movement_steal
             && elapsed.is_multiple_of(steal.period)
+            && let Some(radius) = modifier.cached_radius
         {
-            self.steal_movement(
-                entity,
-                item,
-                steal,
-                modifier
-                    .cached_radius
-                    .expect("a timed movement effect captures its radius"),
-            );
+            self.steal_movement(entity, item, steal, radius);
         }
         if let Some(pulse) = template.pulse
             && elapsed.is_multiple_of(pulse.period)

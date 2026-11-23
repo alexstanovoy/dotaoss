@@ -1033,6 +1033,35 @@ impl App {
             .find(|identity| identity.slot == slot)
     }
 
+    /// Resets every active cursor/targeting flag cleanly.
+    pub fn clear_cursor(&mut self) {
+        self.aiming = None;
+        self.ally_aim = None;
+        self.scan_aim = false;
+        self.held_item = None;
+        self.attack_move_armed = false;
+    }
+
+    /// Resets UI state tied to the watched viewer (live spectator eyes or replay POV).
+    pub(crate) fn on_viewer_changed(&mut self) {
+        self.clear_cursor();
+        self.selected = None;
+        self.pinned = self.pov.map(Pin::Hero);
+        self.held_order = None;
+        self.aimed_from = None;
+        self.refused = None;
+        self.shown_orders.clear();
+        self.scans_heard.clear();
+        self.quick_buy = crate::QuickBuyQueue::default();
+    }
+
+    /// Resets UI state tied to the controlled hero body (death, respawn, or body swap).
+    pub(crate) fn on_body_changed(&mut self) {
+        self.clear_cursor();
+        self.held_order = None;
+        self.aimed_from = None;
+    }
+
     /// Takes the Scan up for aiming, as pressing its button does; with no charge to spend it
     /// takes up nothing and says so, as Dota's "Recharging...". Returns whether it is taken up.
     pub fn press_scan(&mut self) -> bool {
@@ -1044,17 +1073,15 @@ impl App {
             self.refuse(bota_proto::RejectReason::NoScanCharge);
             return false;
         }
-        self.scan_aim = !self.scan_aim;
-        if self.scan_aim {
-            self.aiming = None;
-            self.attack_move_armed = false;
-        }
+        let next = !self.scan_aim;
+        self.clear_cursor();
+        self.scan_aim = next;
         self.scan_aim
     }
 
     /// Uses one's side's Scan at a point of the map, the one the aim was taken up for.
     pub fn activate_scan(&mut self, at: Vec2) {
-        self.scan_aim = false;
+        self.clear_cursor();
         self.send_order(Order::Scan { at });
     }
 
@@ -1132,8 +1159,7 @@ impl App {
     /// thing was reached for twice. Picking alone never moves the camera.
     pub fn choose(&mut self, unit: Option<EntityId>, again: bool) {
         self.selected = unit;
-        self.aiming = None;
-        self.scan_aim = false;
+        self.clear_cursor();
         if again {
             self.pinned = unit.map(|id| match self.hero_seat(id) {
                 Some(slot) => Pin::Hero(slot),
@@ -1278,10 +1304,14 @@ impl App {
             return false;
         };
         player.team == team
-            || player
-                .unit
-                .and_then(|id| self.view()?.unit(id))
-                .is_some_and(|unit| self.sees(unit.seen_by))
+            || self.view().is_some_and(|view| {
+                view.units.iter().any(|unit| {
+                    unit.team == player.team
+                        && unit.kind == UnitKind::Hero
+                        && unit.owner == Some(slot)
+                        && self.sees(unit.seen_by)
+                })
+            })
     }
 
     /// A seat's private neutral crafting state (Madstone, cap, offers), gated by `fog_team()`.
@@ -1408,10 +1438,22 @@ impl App {
         self.send_order_to(unit, order);
     }
 
+    /// Sends an order originating from a UI slot and records its emitted sequence for refusal feedback.
+    pub(crate) fn send_slot_order(&mut self, slot: crate::ui::slots::Slot, order: Order) {
+        let unit = self.ordering_unit();
+        if let Some(seq) = self.send_order_tracked(unit, order) {
+            self.aimed_from = Some((seq, slot));
+        }
+    }
+
     /// Sends one order to a named unit, whatever is selected, queued while
     /// [`App::queueing`]. Absent names the seat's hero. An order given before
     /// the first snapshot goes nowhere.
     pub fn send_order_to(&mut self, unit: Option<EntityId>, order: Order) {
+        let _ = self.send_order_tracked(unit, order);
+    }
+
+    fn send_order_tracked(&mut self, unit: Option<EntityId>, order: Order) -> Option<u32> {
         let issued = IssuedOrder {
             unit,
             order,
@@ -1420,7 +1462,7 @@ impl App {
         // Only the last order given while a channel holds them back is carried out.
         if self.held_by_channel(&issued) {
             self.held_order = Some(issued);
-            return;
+            return None;
         }
         if bota_core::order_queues(issued.order)
             && !issued.queue
@@ -1429,12 +1471,13 @@ impl App {
             self.held_order = None;
         }
         let Some(Ok(sent)) = self.seat.session_mut().map(|session| session.issue(issued)) else {
-            return;
+            return None;
         };
         if let Some(slot) = self.my_slot {
             self.note_order(slot, unit, sent.seen, order);
         }
         self.source.send(&sent.message());
+        Some(sent.seq)
     }
 
     /// Remembers one seat's order for the overlay, replacing its last one.
@@ -1471,7 +1514,9 @@ impl App {
                 self.shown_orders.clear();
                 self.phase = Phase::Playing;
             }
-            Ok(Ingested::Snapshot { ack, .. }) => self.on_snapshot(ack),
+            Ok(Ingested::Snapshot {
+                ack, body_changed, ..
+            }) => self.on_snapshot(ack, body_changed),
             Ok(Ingested::TickComplete { tick }) => {
                 for event in events {
                     self.absorb_event(tick, event);
@@ -1526,6 +1571,11 @@ impl App {
                 });
             }
             ServerMsg::LobbyState { slots, .. } => {
+                if let Some(mine) = self.my_slot
+                    && let Some(row) = slots.iter().find(|s| s.slot == mine)
+                {
+                    self.ready = row.ready;
+                }
                 // The lobby names who holds what; the version is told by the seat's identity.
                 self.names = slots
                     .iter()
@@ -1571,9 +1621,15 @@ impl App {
 
     /// Answers the acknowledgement the server waits for, and turns what the
     /// folded snapshot brought into effects.
-    fn on_snapshot(&mut self, ack: Option<u32>) {
+    fn on_snapshot(&mut self, ack: Option<u32>, body_changed: bool) {
         if let Some(tick) = ack {
             self.source.send(&ClientMsg::Ack { tick });
+        }
+        if body_changed {
+            self.on_body_changed();
+        }
+        if self.my_standing_hero().is_none() {
+            self.held_order = None;
         }
         // The events of snapshots the server skipped for a slow client, so
         // no popup, sound or feed line is lost.

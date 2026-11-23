@@ -325,6 +325,30 @@ impl StateHash for PseudoRandom {
 
 state_hash!(Rolls(0));
 
+/// All pseudo-random sequences owned by one entity, stored in a generational
+/// [`Table`](crate::engine::Table) so despawned entities never leak PRD state across slot reuse.
+#[derive(Clone, Debug, Default)]
+pub struct PrdBank {
+    /// Evasion sequence (including uphill miss).
+    pub evasion: Option<PseudoRandom>,
+    /// Accuracy sequence.
+    pub accuracy: Option<PseudoRandom>,
+    /// Pierce sequences, by item slot.
+    pub pierce: Rolls,
+    /// Critical strike and item/ability attack-proc sequences, by place.
+    pub crit: Rolls,
+    /// Incoming physical damage block sequence.
+    pub block: Option<PseudoRandom>,
+}
+
+state_hash!(PrdBank {
+    evasion,
+    accuracy,
+    pierce,
+    crit,
+    block,
+});
+
 #[cfg(test)]
 mod specimens {
     use super::*;

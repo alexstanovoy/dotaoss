@@ -168,6 +168,18 @@ impl World {
         self.motion.insert(entity, Motion::default());
     }
 
+    /// Builds a hero's fresh ability book, including the map's objective interactions.
+    pub(crate) fn fresh_hero_book(&self, hero: HeroId) -> AbilityBook {
+        let mut book = hero_kit(hero);
+        book.slots
+            .extend(self.interactions().map(|id| AbilityState {
+                id,
+                level: 1,
+                cooldown: 0,
+            }));
+        book
+    }
+
     /// Puts a hero on the map for a seat.
     pub fn spawn_hero(&mut self, team: Team, pos: Vec2, slot: SlotId, hero: HeroId) -> Entity {
         let body = hero_def(hero).map_or(&HERO, |def| def.unit);
@@ -178,13 +190,7 @@ impl World {
         self.owner.insert(entity, slot);
         self.hero.insert(entity, hero);
         self.level.insert(entity, Level(1));
-        let mut book = hero_kit(hero);
-        book.slots
-            .extend(self.interactions().map(|id| AbilityState {
-                id,
-                level: 1,
-                cooldown: 0,
-            }));
+        let book = self.fresh_hero_book(hero);
         self.abilities.insert(entity, book);
         self.inventory
             .insert(entity, Inventory::of_hero(slot, self.tick));
@@ -235,7 +241,7 @@ impl World {
     /// pools are empty. Its book, its bag, its level and what it gathered stay
     /// on it; the modifiers Dota removes on death go.
     fn leave_the_map(&mut self, unit: Entity) {
-        self.eject_allies_of(unit);
+        self.detach_body(unit);
         let mut changes = super::restoration::Changes::of(self.modifiers.get(unit));
         if let Some(on_it) = self.modifiers.get_mut(unit) {
             on_it.0.retain(|held| {
@@ -247,22 +253,6 @@ impl World {
                 keep
             });
         }
-        self.push.remove(unit);
-        self.contacts.remove(unit);
-        self.transform.remove(unit);
-        self.hull.remove(unit);
-        self.action.remove(unit);
-        self.orders.remove(unit);
-        self.queue.remove(unit);
-        self.route.remove(unit);
-        self.plan.remove(unit);
-        self.motion.remove(unit);
-        self.target.remove(unit);
-        self.visibility.remove(unit);
-        self.exposure.remove(unit);
-        self.handling.remove(unit);
-        self.applied.remove(unit);
-        self.feast.remove(unit);
         if let Some(health) = self.health.get_mut(unit) {
             health.hp = Fixed::ZERO;
         }
@@ -311,20 +301,21 @@ impl World {
     }
 
     /// Stands a seat's fallen courier up at `at`, full, phased and on no
-    /// errand, as it first stood.
-    pub(crate) fn raise_fallen_courier(&mut self, index: usize, at: Vec2) {
+    /// errand, as it first stood. Returns whether the courier was placed on the map.
+    pub(crate) fn raise_fallen_courier(&mut self, index: usize, at: Vec2) -> bool {
         let Some(courier) = self.seats[index].courier else {
-            return;
+            return false;
         };
         if !self.stand_on_the_map(courier, &COURIER, at) {
             self.seats[index].courier_left = 1;
-            return;
+            return false;
         }
         self.put_courier_phased(courier);
         self.errand.insert(courier, Errand::None);
         self.seats[index].courier_left = 0;
         self.settle();
         self.fill_pools(courier);
+        true
     }
 
     /// Puts a lane creep on the map, to march its lane from where it stands.

@@ -313,18 +313,29 @@ impl World {
         });
     }
 
+    /// Who may observe a seat's equipped neutral item: its own side always, and the enemy side
+    /// whenever any visible unit showing as this hero (real hero or illusion) is in sight,
+    /// matching `project_talents` so illusions never leak real hero identity.
+    fn hero_sight_visibility(&self, hero: Entity, seat_team: Team) -> EventVisibility {
+        let enemy = super::fight::other_side(seat_team);
+        let enemy_sees = self
+            .entities
+            .iter()
+            .any(|entity| self.shows_as(entity) == hero && self.shows(enemy, entity));
+        if enemy_sees {
+            EventVisibility::Everyone
+        } else {
+            EventVisibility::OneTeam(seat_team)
+        }
+    }
+
     fn emit_seat_neutral_equipped(&mut self, index: usize, events: &mut Vec<Event>) {
         let seat_slot = self.seats[index].slot;
         let seat_team = self.seats[index].team;
         let Some(hero) = self.seats[index].unit else {
             return;
         };
-        let own_side = EventVisibility::OneTeam(seat_team);
-        let vis = if self.alive(hero) {
-            self.who_may_know(hero, None)
-        } else {
-            own_side
-        };
+        let vis = self.hero_sight_visibility(hero, seat_team);
         let prev = self.neutral_crafting.seats[index].emitted.equipped;
         let Some(equipped) = self.inventory.get(hero).and_then(|bag| bag.neutral) else {
             // Hero lost its equipped neutral item (e.g. ResetHero): tell any team that had
@@ -422,12 +433,7 @@ impl World {
             active: stack.active,
             mana_cost,
         };
-        let own_side = EventVisibility::OneTeam(seat_team);
-        let vis = if self.alive(hero) {
-            self.who_may_know(hero, None)
-        } else {
-            own_side
-        };
+        let vis = self.hero_sight_visibility(hero, seat_team);
         let tick = self.tick;
         let unchanged = |prev: Option<NeutralSlotStateKey>| {
             prev.is_some_and(|p| {
@@ -512,12 +518,7 @@ impl World {
             let Some(equipped) = self.inventory.get(hero).and_then(|bag| bag.neutral) else {
                 continue;
             };
-            let own_side = EventVisibility::OneTeam(seat.team);
-            let vis = if self.alive(hero) {
-                self.who_may_know(hero, None)
-            } else {
-                own_side
-            };
+            let vis = self.hero_sight_visibility(hero, seat.team);
             if viewing.is_none_or(|team| vis.tells(team)) {
                 out.push(EventKind::NeutralEquipped {
                     slot: seat.slot,

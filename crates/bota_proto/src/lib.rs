@@ -34,6 +34,7 @@ mod tests;
 
 pub use attrs::*;
 pub use bounded::seat_name as deserialize_seat_name;
+pub use bounded::seq as deserialize_bounded_seq;
 pub use chat::*;
 pub use codec::*;
 pub use event::*;

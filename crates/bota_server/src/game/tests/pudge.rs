@@ -535,6 +535,8 @@ fn the_rot_slows_half_a_second_past_leaving_it_and_burns_no_more() {
 #[test]
 fn switching_rot_charges_no_enemy_stick_and_a_cast_does() {
     let (mut world, pudge, foe) = pudge_and_a_hero_mark(400);
+    // Magic Stick only charges when the enemy has vision of the caster.
+    world.all_vision = true;
     set_level(&mut world, pudge, 1, 1);
     set_level(&mut world, pudge, 2, 1);
     world.fill_pools(pudge);

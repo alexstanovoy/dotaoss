@@ -8,7 +8,7 @@ use bota_proto::{DamageKind, Fixed, Inflictor, Team, UnitKind, Vec2};
 
 use crate::game::{
     Category, Entity, Fear, Health, Hit, HitEffect, Illusion, Inventory, MatchRng, Modifier,
-    Modifiers, PseudoRandom, Purpose, RiderKind, Riders, Rolls, Stats, Table, Transform, wire_id,
+    Modifiers, PrdBank, PseudoRandom, Purpose, RiderKind, Riders, Stats, Table, Transform, wire_id,
 };
 
 use super::bubble::soak;
@@ -97,10 +97,8 @@ pub struct HitCx<'a> {
     pub immortal_heroes: bool,
     /// Hidden streams, for a target's first evasion roll.
     pub rng: &'a MatchRng,
-    /// Evasion sequence per target slot.
-    pub evasion: &'a mut Vec<Option<PseudoRandom>>,
-    /// The sequences of every unit's chance procs, by entity slot: a damage block's among them.
-    pub procs: &'a mut Vec<Option<Rolls>>,
+    /// Per-entity pseudo-random sequences (evasion, block, procs).
+    pub prd: &'a mut Table<PrdBank>,
     /// Where an attack whose target was dead already leaves the procs it carried.
     pub orphans: &'a mut Vec<Orphan>,
     /// Where an attack that was evaded is left for whatever answers to it.
@@ -140,8 +138,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         immortal_structures,
         immortal_heroes,
         rng,
-        evasion,
-        procs,
+        prd,
         orphans,
         missed,
         tick,
@@ -211,8 +208,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         let surely_struck = kind
             .get(blow.target)
             .is_some_and(|kind| kind_def(*kind).surely_struck);
-        if !surely_struck && blow.attack && !blow.pierces && evades(blow.target, odds, rng, evasion)
-        {
+        if !surely_struck && blow.attack && !blow.pierces && evades(blow.target, odds, rng, prd) {
             missed.push_back(Missed {
                 source: blow.source,
                 target: blow.target,
@@ -244,7 +240,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                 hits.push_back(riding_magic(&blow, damage, rider.item, amp_bp));
             }
         }
-        let blocked_off = blocked_attack(blow, &stat, rng, procs);
+        let blocked_off = blocked_attack(blow, &stat, rng, prd);
         if let HitEffect::FountainDamage { .. } = blow.effect
             && let Some(on_it) = modifiers.get_mut(blow.target)
         {
@@ -525,21 +521,12 @@ fn riding_magic(attack: &Hit, damage: i32, item: bota_proto::ItemId, amp_bp: i32
     }
 }
 
-/// Where a unit's damage block keeps its rolls among its chance procs: past every ability's and
-/// item's place.
-pub(crate) const BLOCK_PLACE: usize = 128;
-
 /// The damage a target's damage block takes off an attack's physical blow, before its armor
 /// (Vanguard: "a 60% chance to block 50 damage from incoming attacks"; Dota 7.41, Tidehunter: a
 /// damage block applies "to an incoming physical attack"), rolled on a pseudo-random sequence of
 /// the target's own. It answers to an attack's own blow and a cleave of one (Damage Block applies
 /// to cleave), to nothing else, and nothing is rolled where the target carries no block.
-fn blocked_attack(
-    blow: Hit,
-    target: &Stats,
-    rng: &MatchRng,
-    procs: &mut Vec<Option<Rolls>>,
-) -> i32 {
+fn blocked_attack(blow: Hit, target: &Stats, rng: &MatchRng, prd: &mut Table<PrdBank>) -> i32 {
     let Some(block) = target.damage_block else {
         return 0;
     };
@@ -547,9 +534,9 @@ fn blocked_attack(
     if !answers || blow.kind != DamageKind::Physical {
         return 0;
     }
-    let rolls = entity_slot(procs, blow.target, Rolls::default);
-    let source = rolls.at(BLOCK_PLACE, || {
-        PseudoRandom::new(rng.for_unit(Purpose::ItemProc, wire_id(blow.target), BLOCK_PLACE as u8))
+    let bank = prd.get_or_insert_with(blow.target, Default::default);
+    let source = bank.block.get_or_insert_with(|| {
+        PseudoRandom::new(rng.for_unit(Purpose::ItemProc, wire_id(blow.target), 128))
     });
     if source.roll(block.chance) {
         block.amount.max(0)
@@ -576,13 +563,7 @@ fn apply_attack_proc(
     {
         return;
     }
-    if target.spell_immune
-        && !match proc.pierces {
-            bota_core::Pierces::No => false,
-            bota_core::Pierces::Yes => true,
-            bota_core::Pierces::NotCouriers => kinds.get(blow.target) != Some(&UnitKind::Courier),
-        }
-    {
+    if target.spell_immune && !proc.pierces.reaches(kinds.get(blow.target).copied()) {
         return;
     }
     let ticks = resisted_ticks(stats, blow.target, modifier, proc.ticks);
@@ -696,33 +677,15 @@ fn heal_source(
 /// evades with and, thrown uphill, the uphill miss, stacked as Dota stacks
 /// evasion. It rolls on the target's own pseudo-random sequence; nothing is
 /// rolled for an attack that cannot miss.
-pub fn evades(
-    target: Entity,
-    odds: Odds,
-    rng: &MatchRng,
-    evasion: &mut Vec<Option<PseudoRandom>>,
-) -> bool {
+pub fn evades(target: Entity, odds: Odds, rng: &MatchRng, prd: &mut Table<PrdBank>) -> bool {
     if odds == Odds::NEVER {
         return false;
     }
-    let chance = entity_slot(evasion, target, || {
+    let bank = prd.get_or_insert_with(target, Default::default);
+    let chance = bank.evasion.get_or_insert_with(|| {
         PseudoRandom::new(rng.for_unit(Purpose::Evasion, wire_id(target), 1))
     });
     chance.roll(odds)
-}
-
-/// An entity's own entry in a table indexed by entity slot, opened with
-/// `open` the first time it is asked for.
-pub(crate) fn entity_slot<T>(
-    slots: &mut Vec<Option<T>>,
-    entity: Entity,
-    open: impl FnOnce() -> T,
-) -> &mut T {
-    let index = entity.index().0 as usize;
-    if slots.len() <= index {
-        slots.resize_with(index + 1, || None);
-    }
-    slots[index].get_or_insert_with(open)
 }
 
 /// Pre-mitigation damage including the current valid same-caster stack count:

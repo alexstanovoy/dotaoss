@@ -5,7 +5,7 @@ use std::fmt::Debug;
 use bota_core::{MELEE_CREEP, Odds, UnitDef};
 use bota_proto::{Fixed, ItemId, ModifierSpec, SlotId};
 
-use crate::game::{Def, Entity, Event, ItemStack, PseudoRandom, Rolls, World};
+use crate::game::{Def, Entity, Event, ItemStack, World};
 
 /// What takes a strike and never falls: no armor, no mending, no swing back.
 pub(super) const ANVIL: UnitDef = UnitDef {
@@ -36,18 +36,6 @@ pub(super) fn hold(world: &mut World, hero: Entity, slot: usize, item: ItemId) {
         ItemStack::granted(item, SlotId(0), 0, def.charges)
     });
     world.inventory.get_mut(hero).expect("has a bag").slots[slot] = Some(stack);
-}
-
-/// The pseudo-random sequence an entity has opened in one of the world's
-/// tables of one sequence each.
-pub(super) fn opened(streams: &[Option<PseudoRandom>], of: Entity) -> Option<&PseudoRandom> {
-    streams.get(of.index().0 as usize)?.as_ref()
-}
-
-/// The pseudo-random sequences an entity has opened in one of the world's
-/// tables of sequences by place.
-pub(super) fn opened_rolls(streams: &[Option<Rolls>], of: Entity) -> Option<&Rolls> {
-    streams.get(of.index().0 as usize)?.as_ref()
 }
 
 /// Steps (at most 800 times) until `seen` holds `wanted` entries of what

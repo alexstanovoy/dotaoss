@@ -1060,3 +1060,385 @@ fn a_buyback_spends_unreliable_gold_before_the_reliable_award() {
         );
     }
 }
+
+#[test]
+fn disassemble_while_dead_preserves_bought_tick_and_blocks_sale() {
+    let mut duel = Duel::new();
+    let world = duel.local.world_mut();
+    let hero = world.seats[RADIANT].unit.expect("hero");
+    // Give an Always-disassemblable item (Radiance) bought before death at tick 0.
+    let radiance = bota_core::item_by_key("item_radiance").expect("radiance");
+    let stack = crate::game::ItemStack::bought(radiance, SlotId(0), 0).expect("radiance");
+    world.inventory.get_mut(hero).expect("bag").slots[0] = Some(stack);
+    world.step();
+    world.step();
+    world.bury(vec![(hero, None)], &mut Vec::new());
+    let fell = world.seats[RADIANT].fell;
+    assert!(fell > 0);
+    // Disassemble while dead: components must preserve bought_tick (0 < fell) and NOT be sellable.
+    duel.done(
+        RADIANT,
+        Order::Disassemble {
+            slot: bota_proto::ItemSlot(0),
+        },
+    );
+    let bag = duel.local.world().inventory.get(hero).expect("bag");
+    let parts: Vec<_> = bag.slots.iter().flatten().collect();
+    assert!(parts.len() >= 2, "disassembled into components");
+    for part in parts {
+        assert_eq!(
+            part.bought_tick, 0,
+            "component preserves pre-death bought_tick"
+        );
+    }
+    let gold_before = duel.gold(RADIANT);
+    duel.step_naming([
+        &[(
+            None,
+            Order::Sell {
+                slot: bota_proto::ItemSlot(0),
+            },
+        )],
+        &[],
+    ]);
+    assert_eq!(
+        duel.gold(RADIANT),
+        gold_before,
+        "cannot sell pre-death component while dead"
+    );
+}
+
+#[test]
+fn for_sale_marked_before_death_does_not_auto_sell_when_dead() {
+    let mut duel = Duel::new();
+    let world = duel.local.world_mut();
+    let hero = world.seats[RADIANT].unit.expect("hero");
+    let boots = bota_core::item_by_key("item_boots").expect("boots");
+    // Move hero outside fountain shop range so for_sale does not settle while alive.
+    world.transform.get_mut(hero).expect("pos").pos = bota_proto::Vec2::from_ints(8700, 8800);
+    let mut stack = crate::game::ItemStack::bought(boots, SlotId(0), 0).expect("boots");
+    stack.for_sale = true;
+    world.inventory.get_mut(hero).expect("bag").slots[0] = Some(stack);
+    world.step();
+    world.bury(vec![(hero, None)], &mut Vec::new());
+    // Hero death clears for_sale, and even if a pre-death stack in stash is marked for_sale,
+    // settle_sales refuses to sell it while dead.
+    let bag_for_sale = world.inventory.get(hero).expect("bag").slots[0]
+        .expect("boots still in bag")
+        .for_sale;
+    assert!(!bag_for_sale, "for_sale cleared on death");
+    let mut stashed = crate::game::ItemStack::bought(boots, SlotId(0), 0).expect("boots");
+    stashed.for_sale = true;
+    world.seats[RADIANT].stash.slots[0] = Some(stashed);
+    let gold_before = world.seats[RADIANT].gold;
+    world.settle_sales();
+    assert_eq!(
+        world.seats[RADIANT].gold, gold_before,
+        "dead hero stash item must not auto-sell"
+    );
+    assert!(
+        world.seats[RADIANT].stash.slots[0].is_some_and(|s| !s.for_sale),
+        "for_sale cleared by settle_sales"
+    );
+}
+
+#[test]
+fn magic_stick_requires_vision_main_inventory_unmuted_and_single_charge() {
+    use bota_proto::ItemId;
+    let mut cfg = super::support::config();
+    cfg.map = bota_proto::MapId(0);
+    cfg.picks = super::support::fiend_against_fiend();
+    let mut world = crate::game::World::for_match(&cfg, cfg.rng());
+    let rad = world.seats[RADIANT].unit.expect("rad");
+    let dire = world.seats[DIRE].unit.expect("dire");
+    // Place them 400 units apart across fogged terrain first -> 0 charges anywhere.
+    let spot = bota_proto::Vec2::from_ints(5000, 5000);
+    world.transform.get_mut(rad).expect("pos").pos = spot;
+    world.transform.get_mut(dire).expect("pos").pos = spot + bota_proto::Vec2::from_ints(400, 0);
+    world.abilities.get_mut(rad).expect("book").slots[0].level = 1;
+    world.fill_pools(rad);
+    // Give Dire: Wand in slot 0, Stick in slot 1, muted Stick in slot 2, backpack Stick in slot 6.
+    let wand = crate::game::ItemStack::bought(ItemId::MAGIC_WAND, SlotId(1), 0).expect("wand");
+    let stick = crate::game::ItemStack::bought(ItemId::MAGIC_STICK, SlotId(1), 0).expect("stick");
+    let mut muted = stick;
+    muted.mute = 100;
+    let bag = world.inventory.get_mut(dire).expect("bag");
+    bag.slots[0] = Some(wand);
+    bag.slots[1] = Some(stick);
+    bag.slots[2] = Some(muted);
+    bag.slots[6] = Some(stick);
+    world.settle();
+    assert!(!world.shows(bota_proto::Team::Dire, rad));
+    let cast = crate::game::Command {
+        slot: SlotId(0),
+        unit: None,
+        order: Order::Cast {
+            slot: bota_proto::AbilitySlot(0),
+            target: bota_proto::Target::None,
+        },
+        queue: false,
+        seq: 1,
+    };
+    world.advance_trusted(&[cast]);
+    for _ in 0..20 {
+        world.step();
+    }
+    let bag = world.inventory.get(dire).expect("bag");
+    assert_eq!(
+        bag.slots[0].unwrap().charges,
+        0,
+        "fogged cast must not charge wand"
+    );
+    assert_eq!(
+        bag.slots[1].unwrap().charges,
+        0,
+        "fogged cast must not charge stick"
+    );
+    assert_eq!(
+        bag.slots[6].unwrap().charges,
+        0,
+        "backpack stick never charges"
+    );
+    // Now reveal Radiant and cast again -> ONLY highest-priority unmuted main-inventory wand charges.
+    world.all_vision = true;
+    world.abilities.get_mut(rad).expect("book").slots[0].cooldown = 0;
+    world.fill_pools(rad);
+    world.settle();
+    assert!(world.shows(bota_proto::Team::Dire, rad));
+    world.advance_trusted(&[cast]);
+    for _ in 0..20 {
+        world.step();
+    }
+    let bag = world.inventory.get(dire).expect("bag");
+    assert_eq!(
+        bag.slots[0].unwrap().charges,
+        1,
+        "visible cast charges highest-cap wand"
+    );
+    assert_eq!(
+        bag.slots[1].unwrap().charges,
+        0,
+        "at most one stick/wand charges per cast"
+    );
+    assert_eq!(
+        bag.slots[2].unwrap().charges,
+        0,
+        "muted stick does not charge"
+    );
+    assert_eq!(
+        bag.slots[6].unwrap().charges,
+        0,
+        "backpack stick does not charge"
+    );
+}
+
+#[test]
+fn courier_return_items_leaves_teammate_items_aboard() {
+    let mut duel = Duel::new();
+    let world = duel.local.world_mut();
+    world.stand_up_courier(RADIANT);
+    let courier = world.seats[RADIANT].courier.expect("courier");
+    let own_item =
+        crate::game::ItemStack::bought(bota_proto::ItemId::IRON_BRANCH, SlotId(0), 0).expect("own");
+    let teammate_item =
+        crate::game::ItemStack::bought(bota_proto::ItemId::IRON_BRANCH, SlotId(2), 0)
+            .expect("teammate");
+    let bag = world.inventory.get_mut(courier).expect("courier bag");
+    bag.slots[0] = Some(own_item);
+    bag.slots[1] = Some(teammate_item);
+    world.errand.insert(courier, crate::game::Errand::PutBack);
+    for _ in 0..10 {
+        world.step();
+    }
+    assert!(
+        world.seats[RADIANT]
+            .stash
+            .slots
+            .iter()
+            .flatten()
+            .all(|s| s.owner == SlotId(0)),
+        "private stash must only receive owner's items"
+    );
+    assert!(
+        world
+            .inventory
+            .get(courier)
+            .expect("courier bag")
+            .slots
+            .iter()
+            .flatten()
+            .any(|s| s.owner == SlotId(2)),
+        "teammate item stays aboard courier"
+    );
+}
+
+#[test]
+fn movement_steal_at_max_modifiers_does_not_panic() {
+    let mut duel = Duel::new();
+    let world = duel.local.world_mut();
+    let hero = world.seats[RADIANT].unit.expect("hero");
+    // Fill hero with MAX_MODIFIERS_PER_UNIT untimed modifiers so Modifiers::admit declines new ones.
+    for i in 0..bota_core::rules::MAX_MODIFIERS_PER_UNIT {
+        world.put_modifier(
+            hero,
+            crate::game::Modifier::new(
+                bota_core::ModifierKind::BonusArmor {
+                    armor: bota_proto::Fixed::from_int(1),
+                    effect: bota_proto::EffectId(1 + i as u16),
+                },
+                None,
+                None,
+                None,
+            ),
+        );
+    }
+    let crozier = bota_core::item_by_key("item_crellas_crozier").expect("crellas crozier");
+    let stack = crate::game::ItemStack::bought(crozier, SlotId(0), 0).expect("stack");
+    world.inventory.get_mut(hero).expect("bag").slots[0] = Some(stack);
+    world.fill_pools(hero);
+    world.settle();
+    // Using Crella's Crozier (movement_steal) at cap must not panic.
+    duel.done(
+        RADIANT,
+        Order::Use {
+            slot: bota_proto::ItemSlot(0),
+            target: bota_proto::Target::None,
+        },
+    );
+    duel.local.world_mut().step();
+}
+
+#[test]
+fn detach_body_clears_waiting_orders_and_prd_is_generational() {
+    let mut duel = Duel::new();
+    let world = duel.local.world_mut();
+    let hero = world.seats[RADIANT].unit.expect("hero");
+    // Insert a waiting pseudo-queued order before death.
+    let mut waiting = crate::game::OrderQueue::default();
+    waiting.push(crate::game::Queued {
+        seq: 99,
+        giver: None,
+        order: Order::Move {
+            target: bota_proto::Target::Pos(bota_proto::Vec2::from_ints(5000, 5000)),
+        },
+    });
+    world.waiting.insert(hero, waiting);
+    world.bury(vec![(hero, None)], &mut Vec::new());
+    assert!(
+        world.waiting.get(hero).is_none(),
+        "detach_body must clear waiting orders on death"
+    );
+    // Generational PrdBank: despawning an entity clears/invalidates its PRD state on slot reuse.
+    let a = world.spawn();
+    world.prd.insert(
+        a,
+        crate::game::PrdBank {
+            evasion: Some(crate::game::PseudoRandom::new(world.rng.for_unit(
+                crate::game::Purpose::Evasion,
+                crate::game::wire_id(a),
+                1,
+            ))),
+            ..Default::default()
+        },
+    );
+    world.despawn(a);
+    let b = world.spawn();
+    assert_eq!(a.index(), b.index(), "slot reused");
+    assert!(
+        world.prd.get(b).is_none(),
+        "reused slot inherits no PRD state"
+    );
+}
+
+#[test]
+fn dead_combine_via_unlock_and_stash_preserves_bought_tick_and_blocks_sale() {
+    // (a) Unlocking pre-death locked parts while dead must not launder bought_tick into a sellable item.
+    let mut duel = Duel::new();
+    let world = duel.local.world_mut();
+    let hero = world.seats[RADIANT].unit.expect("hero");
+    let relic = bota_core::item_by_key("item_relic").expect("relic");
+    let talisman = bota_core::item_by_key("item_talisman_of_evasion").expect("talisman");
+    let mut s0 = crate::game::ItemStack::bought(relic, SlotId(0), 0).expect("relic stack");
+    let mut s1 = crate::game::ItemStack::bought(talisman, SlotId(0), 0).expect("talisman stack");
+    s0.locked = true;
+    s1.locked = true;
+    {
+        let bag = world.inventory.get_mut(hero).expect("bag");
+        bag.slots[0] = Some(s0);
+        bag.slots[1] = Some(s1);
+    }
+    world.step();
+    world.step();
+    world.bury(vec![(hero, None)], &mut Vec::new());
+    duel.done(
+        RADIANT,
+        Order::SetCombineLock {
+            slot: bota_proto::ItemSlot(0),
+            locked: false,
+        },
+    );
+    duel.done(
+        RADIANT,
+        Order::SetCombineLock {
+            slot: bota_proto::ItemSlot(1),
+            locked: false,
+        },
+    );
+    let combined = duel.local.world().inventory.get(hero).expect("bag").slots[0]
+        .expect("combined into Radiance");
+    assert_eq!(
+        combined.bought_tick, 0,
+        "combined item inherits pre-death bought_tick"
+    );
+    let gold_before = duel.gold(RADIANT);
+    duel.step_naming([
+        &[(
+            None,
+            Order::Sell {
+                slot: bota_proto::ItemSlot(0),
+            },
+        )],
+        &[],
+    ]);
+    assert_eq!(
+        duel.gold(RADIANT),
+        gold_before,
+        "cannot sell pre-death unlocked-combined item while dead"
+    );
+
+    // (b) Dead hero bag (pre-death part) + stash (post-death part) auto-combine must also refuse sale.
+    let mut duel = Duel::new();
+    let world = duel.local.world_mut();
+    let hero = world.seats[RADIANT].unit.expect("hero");
+    let s0 = crate::game::ItemStack::bought(relic, SlotId(0), 0).expect("relic stack");
+    world.inventory.get_mut(hero).expect("bag").slots[0] = Some(s0);
+    world.step();
+    world.step();
+    world.bury(vec![(hero, None)], &mut Vec::new());
+    let after_death_tick = world.tick;
+    let s1 = crate::game::ItemStack::bought(talisman, SlotId(0), after_death_tick)
+        .expect("post-death talisman");
+    world.seats[RADIANT].stash.slots[0] = Some(s1);
+    duel.step_naming([&[], &[]]);
+    let combined = duel.local.world().inventory.get(hero).expect("bag").slots[0]
+        .expect("bag + stash combined while dead");
+    assert_eq!(
+        combined.bought_tick, 0,
+        "bag+stash auto-combine preserves minimum pre-death bought_tick"
+    );
+    let gold_before = duel.gold(RADIANT);
+    duel.step_naming([
+        &[(
+            None,
+            Order::Sell {
+                slot: bota_proto::ItemSlot(0),
+            },
+        )],
+        &[],
+    ]);
+    assert_eq!(
+        duel.gold(RADIANT),
+        gold_before,
+        "cannot sell bag+stash combined item with pre-death component while dead"
+    );
+}

@@ -7,7 +7,7 @@ use bota_core::{Odds, UnitDef, carried_pierces, rules};
 use crate::game::{Entity, Event, UnitOrder, World, wire_id};
 use bota_proto::{DamageKind, EventKind, HeroId, ItemId, SlotId, Team, UnitKind, Vec2};
 
-use super::support::{ANVIL, assert_dota_runs, hold, opened_rolls, step_until, swing_at};
+use super::support::{ANVIL, assert_dota_runs, hold, step_until, swing_at};
 
 /// The anvil, standing as a building.
 const KEEP: UnitDef = UnitDef {
@@ -203,7 +203,10 @@ fn a_structure_is_never_pierced() {
         "none of them pierced"
     );
     assert!(
-        opened_rolls(&world.pierce, pudge).is_none(),
+        world
+            .prd
+            .get(pudge)
+            .is_none_or(|b| b.pierce.sources().iter().all(Option::is_none)),
         "and no stream was opened"
     );
 }

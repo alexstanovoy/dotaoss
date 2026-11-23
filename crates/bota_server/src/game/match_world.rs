@@ -1115,10 +1115,10 @@ impl World {
         if to == unit || self.team.get(to) != Some(&seat.team) || !self.alive(to) {
             return false;
         }
-        match kind {
-            AllyUse::Give { .. } => self.inventory.get(to).is_some(),
-            AllyUse::Effect { .. } => self.kind.get(to) == Some(&bota_proto::UnitKind::Hero),
-        }
+        let Some(&target_kind) = self.kind.get(to) else {
+            return false;
+        };
+        bota_core::takes_ally_use(kind, target_kind, self.inventory.get(to).is_some())
     }
 
     /// Whether a seen unit may take an allied unit-targeted mend (Polliwog Charm): a living

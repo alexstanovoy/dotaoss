@@ -212,6 +212,7 @@ pub const UNIT_KINDS: [KindDef; 20] = [
         kind: UnitKind::Courier,
         hit_count: Some(rules::COURIER_HITS),
         target_class: TargetClass::Courier,
+        npc: Some("npc_dota_courier"),
 
         death_announced: true,
         ..PLAIN
@@ -281,6 +282,14 @@ const _: () = {
         at += 1;
     }
 };
+
+/// Whether a unit of `kind` at `hp`/`max_hp` is below its deny health threshold.
+pub const fn is_deniable(kind: UnitKind, hp: i32, max_hp: i32) -> bool {
+    match kind_def(kind).deny_below_pct {
+        Some(share) => (hp as i64) * 100 < (max_hp as i64) * (share as i64),
+        None => false,
+    }
+}
 
 /// The row of a kind in [`UNIT_KINDS`]. Spelled out so that a new kind fails
 /// to compile here until it has its row.

@@ -54,6 +54,7 @@ pub struct LobbySlot {
     pub slot: SlotId,
     pub team: Team,
     /// Display name of whoever holds it. Empty while the seat is open.
+    #[serde(deserialize_with = "crate::bounded::seat_name")]
     pub name: String,
     /// What holds it. Absent while the seat is open.
     pub role: Option<Role>,
@@ -452,6 +453,9 @@ pub enum ClientMsg {
         role: Role,
         /// Display name for the lobby and the scoreboard, cut to 32 bytes
         /// (see the [`contract`](crate::contract)).
+        #[serde(
+            deserialize_with = "crate::bounded::string::<_, { crate::MAX_CLIENT_PAYLOAD_LEN }>"
+        )]
         name: String,
         /// The key a server with reserved seats asks for.
         key: Option<SeatKey>,
@@ -539,9 +543,15 @@ pub enum ClientMsg {
     /// A hello with an optional opaque bot version. The original hello remains frozen.
     HelloVersion {
         role: Role,
+        #[serde(
+            deserialize_with = "crate::bounded::string::<_, { crate::MAX_CLIENT_PAYLOAD_LEN }>"
+        )]
         name: String,
         key: Option<SeatKey>,
         wire_fingerprint: u64,
+        #[serde(
+            deserialize_with = "crate::bounded::option_string::<_, { crate::MAX_CLIENT_PAYLOAD_LEN }>"
+        )]
         version: Option<String>,
     },
 }
@@ -598,6 +608,7 @@ pub enum ServerMsg {
         pick: PickPhase,
         /// The heroes a seat may pick: the server's pool (every hero when it names none). A pool
         /// of one is a forced pick: the server gives it to each seat as it is taken, ready.
+        #[serde(deserialize_with = "crate::bounded::seq::<_, _, 256>")]
         heroes: Vec<HeroId>,
         /// The items the match would play with if it started now: the catalogue its seats share
         /// ([`MatchInfo::catalogue`] once it starts), what a shop open before the start offers.

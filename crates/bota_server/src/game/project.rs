@@ -618,7 +618,7 @@ impl World {
 
     /// The hero an entity shows as: the one it is an illusion of, or
     /// itself.
-    fn shows_as(&self, entity: Entity) -> Entity {
+    pub(crate) fn shows_as(&self, entity: Entity) -> Entity {
         self.illusion
             .get(entity)
             .map_or(entity, |illusion| illusion.of)

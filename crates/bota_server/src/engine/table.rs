@@ -87,6 +87,25 @@ impl<T> Table<T> {
         (held.generation == entity.generation()).then_some(&mut held.value)
     }
 
+    /// The entity's component, inserting `open()` if absent or stale from an earlier generation.
+    pub fn get_or_insert_with(&mut self, entity: Entity, open: impl FnOnce() -> T) -> &mut T {
+        let index = entity.index().0 as usize;
+        if index >= self.slots.len() {
+            self.slots.resize_with(index + 1, || None);
+        }
+        let slot = &mut self.slots[index];
+        if !slot
+            .as_ref()
+            .is_some_and(|held| held.generation == entity.generation())
+        {
+            *slot = Some(Slot {
+                generation: entity.generation(),
+                value: open(),
+            });
+        }
+        &mut slot.as_mut().expect("just inserted").value
+    }
+
     /// Whether the entity has this component.
     pub fn contains(&self, entity: Entity) -> bool {
         self.get(entity).is_some()

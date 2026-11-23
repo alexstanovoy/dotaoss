@@ -311,18 +311,26 @@ fn read_loop(
                 }
             }
             Ok(msg) => {
-                if let ClientMsg::Order { seq, .. } = msg {
-                    let received = ServerMsg::OrderReceived {
-                        seq,
-                        tick: world_tick.load(Ordering::Relaxed).saturating_add(1),
-                        at_us: u64::try_from(opened.elapsed().as_micros()).unwrap_or(u64::MAX),
-                    };
-                    if let Ok(frame) = encode_frame_to_vec(&received) {
-                        outbox.push_urgent(frame);
-                    }
-                }
+                let order_seq = match msg {
+                    ClientMsg::Order { seq, .. } => Some(seq),
+                    _ => None,
+                };
                 match events.data(id, msg) {
-                    Ok(DataOutcome::Continue) => {}
+                    Ok(DataOutcome::Continue) => {
+                        if let Some(seq) = order_seq
+                            && events.budget.is_seated()
+                        {
+                            let received = ServerMsg::OrderReceived {
+                                seq,
+                                tick: world_tick.load(Ordering::Relaxed).saturating_add(1),
+                                at_us: u64::try_from(opened.elapsed().as_micros())
+                                    .unwrap_or(u64::MAX),
+                            };
+                            if let Ok(frame) = encode_frame_to_vec(&received) {
+                                outbox.push_urgent(frame);
+                            }
+                        }
+                    }
                     Ok(DataOutcome::Stopped) => listened = false,
                     Ok(DataOutcome::TimedOut) => break None,
                     Err(breach) => break Some(breach),

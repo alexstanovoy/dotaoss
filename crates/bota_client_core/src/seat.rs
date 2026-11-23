@@ -196,7 +196,12 @@ impl Seat {
                 let resend = session.resume()?;
                 Ok(Ingested::Resumed { resend })
             }
-            other => session.ingest(other, obs),
+            other => {
+                if matches!(other, ServerMsg::Snapshot { .. }) {
+                    self.resuming = false;
+                }
+                session.ingest(other, obs)
+            }
         }
     }
 

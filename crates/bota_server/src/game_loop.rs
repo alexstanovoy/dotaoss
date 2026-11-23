@@ -1073,6 +1073,21 @@ impl Server {
             }
         };
         let Some(told) = self.told.give(id, slot.is_some()) else {
+            if info.is_some() {
+                self.roster.disconnect(id);
+            } else {
+                let forced = self.forced_hero().is_some();
+                if let Some(seat) = self.roster.seat_of_mut(id) {
+                    seat.claim = None;
+                    if forced {
+                        seat.hero = None;
+                        seat.pick_locked = false;
+                    }
+                }
+                self.roster.release(id);
+            }
+            self.spectators.retain(|w| w.id != id);
+            self.referees.retain(|&r| r != id);
             if let Some(conn) = self.conn(id) {
                 conn.send(&ServerMsg::Refused {
                     reason: RejectReason::NotAdmitted,
@@ -2039,7 +2054,9 @@ impl Server {
         let mut full = world.view_full();
         full.order_delays = line.views(None);
         let (full_frame, full_view) = snapshot_frame_and_view(full);
-        let open_eyes = |team| has_open_eyes(&self.spectators, team, |id| self.sight_of(id));
+        let open_eyes = |team| {
+            self.delayed.is_some() || has_open_eyes(&self.spectators, team, |id| self.sight_of(id))
+        };
         let open_full_frame = open_eyes(None)
             .then(|| open_snapshot_frame(full_view.clone()))
             .flatten();
@@ -2120,15 +2137,14 @@ impl Server {
             }));
         }
         self.delayed.as_ref()?;
-        // Late spectators watching the whole map are told the simulation's
-        // handles, those with a side's fog that side's names, as live.
+        // Late spectators are open spectators: strip `delay.settled` as live open spectators do.
         let [
-            (_, radiant_frame, radiant_events, _),
-            (_, dire_frame, dire_events, _),
+            (_, _, radiant_events, radiant_open_frame),
+            (_, _, dire_events, dire_open_frame),
         ] = sides;
         Some(HeldTick {
             tick: world.tick,
-            frames: [full_frame, radiant_frame, dire_frame],
+            frames: [open_full_frame, radiant_open_frame, dire_open_frame],
             events: [full_events, radiant_events, dire_events],
             catchup: [
                 world.neutral_crafting_catchup_events(None),

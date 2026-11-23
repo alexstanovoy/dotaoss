@@ -212,12 +212,7 @@ fn projected_hit(own: &UnitView, target: &UnitView) -> Result<i32, ()> {
 }
 
 fn deniable_observation(target: &UnitView) -> bool {
-    // Whole-point observations are i32, not necessarily representable in Q16.16.
-    bota_core::kind_def(target.kind)
-        .deny_below_pct
-        .is_some_and(|share| {
-            i64::from(target.hp) * 100 < i64::from(target.max_hp) * i64::from(share)
-        })
+    bota_core::is_deniable(target.kind, target.hp, target.max_hp)
 }
 
 fn last_hit<'a>(snapshot: &'a Snapshot, own: &UnitView) -> Result<Option<&'a UnitView>, ()> {

@@ -158,7 +158,7 @@ impl World {
             cooldown: 0,
             mute: 0,
             mode,
-            bought_tick: self.tick,
+            bought_tick: built.bought_tick,
             touched: true,
             owner: built.owner,
             for_sale: false,

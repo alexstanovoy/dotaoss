@@ -17,12 +17,10 @@ use bota_proto::{
     Aim, DamageKind, Fixed, Inflictor, ItemId, ItemSlot, ProjectileModel, Team, Vec2,
 };
 
-use super::hitting::entity_slot;
-
 use crate::game::{
     Action, ActionPhase, ActionState, Category, Entity, Event, Hit, HitEffect, Laid, PendingCast,
-    Projectile, PseudoRandom, Purpose, RefusedOrder, Rider, RiderKind, Riders, Rolls, Stats,
-    Target, World, ability_hooks, wire_id,
+    Projectile, PseudoRandom, Purpose, RefusedOrder, Rider, RiderKind, Riders, Stats, Target,
+    World, ability_hooks, wire_id,
 };
 
 /// What one swing deals, rolled when it lands.
@@ -1283,8 +1281,8 @@ impl World {
                 .for_value(pierce.chance_uses_potency)
                 .odds(pierce.chance);
             let rng = &self.rng;
-            let rolls = entity_slot(&mut self.pierce, attacker, Rolls::default);
-            let source = rolls.at(at, || {
+            let bank = self.prd.get_or_insert_with(attacker, Default::default);
+            let source = bank.pierce.at(at, || {
                 PseudoRandom::new(rng.for_unit(Purpose::Pierce, wire_id(attacker), at as u8))
             });
             if source.roll(chance) {

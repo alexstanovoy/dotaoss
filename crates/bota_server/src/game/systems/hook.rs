@@ -238,14 +238,7 @@ impl World {
         }
         // Nothing invulnerable is latched onto (Dota 7.03), and a Glyph makes
         // a creep so.
-        if self
-            .stats
-            .get(unit)
-            .is_some_and(|stats| stats.invulnerable || (kind_def(kind).creep && stats.glyph))
-        {
-            return false;
-        }
-        self.spell_reaches(AbilityId::MEAT_HOOK, unit)
+        self.spell_can_hit(AbilityId::MEAT_HOOK, unit)
     }
 
     /// Moves a hook and turns it the way it is going.
