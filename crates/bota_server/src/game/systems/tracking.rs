@@ -191,6 +191,7 @@ impl World {
             TrackingPayload::Gush { .. } => self.gush_impact(missile, proj),
             TrackingPayload::DeadInTheWater { .. } => self.dead_in_the_water_impact(missile, proj),
             TrackingPayload::ViperStrike { .. } => self.viper_strike_impact(missile, proj),
+            TrackingPayload::RocketBarrage { .. } => self.rocket_barrage_impact(missile, proj),
         }
     }
 }

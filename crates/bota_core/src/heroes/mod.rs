@@ -33,6 +33,7 @@
 pub mod axe;
 pub mod death_prophet;
 pub mod earthshaker;
+pub mod gyrocopter;
 pub mod lion;
 pub mod necrophos;
 pub mod pudge;
@@ -77,6 +78,7 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     death_prophet::HERO,
     riki::HERO,
     slark::HERO,
+    gyrocopter::HERO,
 ];
 
 pub use axe::{AXE, AXE_TALENTS, culling_blade_armor_bonus, one_man_army_strength};
@@ -85,6 +87,10 @@ pub use death_prophet::{
     witchcraft_attack_damage_pct, witchcraft_move_speed_bp,
 };
 pub use earthshaker::{EARTHSHAKER, EARTHSHAKER_TALENTS, slugger_body_damage};
+pub use gyrocopter::{
+    GYROCOPTER, GYROCOPTER_TALENTS, HOMING_MISSILE_UNIT, afterburner_duration_ticks,
+    call_down_strike_pos,
+};
 pub use lion::{LION, LION_TALENTS, earth_spike_travel_distance, finger_of_death_damage};
 pub use queen_of_pain::{
     QUEEN_OF_PAIN, QUEEN_OF_PAIN_TALENTS, shadow_strike_slow_pct, sonic_wave_tick_damage,

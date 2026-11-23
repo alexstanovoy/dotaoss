@@ -671,6 +671,24 @@ fn every_modifier() -> Vec<ModifierKind> {
             buff: bota_core::Buff::EMPTY,
             undispellable: true,
         },
+        ModifierKind::RocketBarrage {
+            level: 0,
+            since: 1,
+            damage: 8,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::StatBuff {
+            effect: EffectId::HOMING_MISSILE,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: true,
+        },
+        ModifierKind::FlakCannon { attacks_left: 4 },
+        ModifierKind::StatBuff {
+            effect: EffectId::CALL_DOWN_SLOW,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: false,
+        },
+        ModifierKind::Afterburner { half_ms: 2 },
     ];
     // What every item that lays something lays.
     every.extend(
@@ -837,7 +855,10 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::PounceLeash { .. }
             | ModifierKind::EssenceShiftBuff { .. }
             | ModifierKind::EssenceShiftDebuff
-            | ModifierKind::ShadowDance { .. } => {}
+            | ModifierKind::ShadowDance { .. }
+            | ModifierKind::RocketBarrage { .. }
+            | ModifierKind::FlakCannon { .. }
+            | ModifierKind::Afterburner { .. } => {}
         }
     }
     every
@@ -1079,6 +1100,9 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
         "modifier_slark_essence_shift_debuff_counter",
     ),
     ("ShadowDance", "modifier_slark_shadow_dance"),
+    ("RocketBarrage", "modifier_gyrocopter_rocket_barrage"),
+    ("FlakCannon", "modifier_gyrocopter_flak_cannon"),
+    ("Afterburner", "modifier_gyrocopter_afterburner"),
 ];
 
 /// A value's variant name, as its `Debug` spells it.

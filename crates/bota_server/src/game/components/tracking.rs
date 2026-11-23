@@ -116,6 +116,11 @@ pub enum TrackingPayload {
         damage_amp_bp: i32,
         source_team: Team,
     },
+    RocketBarrage {
+        damage: i32,
+        damage_amp_bp: i32,
+        shard_missile: bool,
+    },
 }
 
 state_hash!(TrackingProjectile {
@@ -329,6 +334,16 @@ impl StateHash for TrackingPayload {
                 duration_ticks.state_hash(fnv);
                 damage_amp_bp.state_hash(fnv);
                 source_team.state_hash(fnv);
+            }
+            Self::RocketBarrage {
+                damage,
+                damage_amp_bp,
+                shard_missile,
+            } => {
+                fnv.u8(15);
+                damage.state_hash(fnv);
+                damage_amp_bp.state_hash(fnv);
+                shard_missile.state_hash(fnv);
             }
         }
     }

@@ -908,6 +908,14 @@ impl World {
                     ModifierKind::Maledict { .. } => {
                         self.tick_maledict(entity, modifier);
                     }
+                    ModifierKind::RocketBarrage {
+                        since,
+                        damage,
+                        damage_amp_bp,
+                        ..
+                    } => {
+                        self.tick_rocket_barrage(entity, since, damage, damage_amp_bp);
+                    }
                     ModifierKind::Taunted { .. } => {
                         let valid = modifier.source.is_some_and(|taunter| {
                             self.alive(taunter)

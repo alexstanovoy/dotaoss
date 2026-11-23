@@ -13,6 +13,7 @@ use crate::GoldRange;
 pub use crate::heroes::axe::numbers::*;
 pub use crate::heroes::death_prophet::numbers::*;
 pub use crate::heroes::earthshaker::numbers::*;
+pub use crate::heroes::gyrocopter::numbers::*;
 pub use crate::heroes::lion::numbers::*;
 pub use crate::heroes::necrophos::numbers::*;
 pub use crate::heroes::pudge::numbers::*;

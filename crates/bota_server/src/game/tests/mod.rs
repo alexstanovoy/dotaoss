@@ -37,6 +37,7 @@ mod forest_paths;
 mod ghost;
 mod glyph;
 mod grenade;
+mod gyrocopter;
 mod handles;
 mod hash;
 mod hero_demo;

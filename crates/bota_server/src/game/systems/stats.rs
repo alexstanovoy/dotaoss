@@ -969,6 +969,10 @@ fn add_modifiers<'a>(
             ModifierKind::StatBuff { buff, .. } => {
                 add_buff(now, sums, &buff, 1, wearer);
             }
+            ModifierKind::Afterburner { half_ms } => {
+                now.move_speed += Fixed::from_ratio(i32::from(half_ms), 2);
+            }
+            ModifierKind::RocketBarrage { .. } | ModifierKind::FlakCannon { .. } => {}
             ModifierKind::WrathOfGod => {
                 if !wearer.broken {
                     sums.bonus_damage += kept(

@@ -195,6 +195,9 @@ world_tables! {
         /// Active Slark Depth Shroud clouds, Barracuda timers, and Scepter Pounce charges.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub slark: crate::game::SlarkState = crate::game::SlarkState::default();
+        /// Active Gyrocopter Homing Missiles, Call Down strikes, Afterburner stacks, and Side Gunner clocks.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub gyrocopter: crate::game::GyrocopterState = crate::game::GyrocopterState::default();
     }
 
     body {
@@ -1080,6 +1083,7 @@ impl World {
         self.tick_death_prophet();
         self.tick_riki();
         self.tick_slark();
+        self.tick_gyrocopter();
         self.tick_rune_regeneration();
         self.tick_hooks();
         self.tick_requiem_lines();
@@ -1174,6 +1178,7 @@ impl World {
             .map(|(side, at, radius)| (side, at, radius, true))
             .collect();
         scroll_sights.extend(viewers);
+        scroll_sights.extend(self.gyrocopter_vision_sights());
         for entity in self.entities.iter() {
             if let Some(proj) = self.tracking.get(entity)
                 && matches!(proj.payload, crate::game::TrackingPayload::StormBolt { .. })
@@ -1382,6 +1387,7 @@ impl World {
         self.owe_backdoor(&felt);
         self.credit_damage(&felt);
         self.record_exorcism_damage(&felt);
+        self.on_damage_gyrocopter(&felt);
         self.note_hurt(&felt);
         self.tell_of(&felt, events);
         let missed: Vec<Missed> = self.missed.drain(..).collect();

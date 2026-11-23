@@ -26,6 +26,7 @@ mod grenade;
 mod ground;
 mod ground_wave;
 mod guard;
+mod gyrocopter;
 mod handling;
 mod hitting;
 mod hook;

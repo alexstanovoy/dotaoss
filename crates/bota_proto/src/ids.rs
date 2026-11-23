@@ -80,6 +80,8 @@ impl HeroId {
     pub const RIKI: HeroId = HeroId(13);
     /// Slark, the Nightcrawler.
     pub const SLARK: HeroId = HeroId(14);
+    /// Gyrocopter, Aurel.
+    pub const GYROCOPTER: HeroId = HeroId(15);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -303,6 +305,18 @@ impl AbilityId {
     pub const ESSENCE_SHIFT: AbilityId = AbilityId(169);
     /// Slark's Shadow Dance (`slark_shadow_dance`): undetectable shadow cloud and unseen Barracuda regen/MS.
     pub const SHADOW_DANCE: AbilityId = AbilityId(170);
+    /// Gyrocopter's Rocket Barrage (`gyrocopter_rocket_barrage`): rapid nearby magical rockets.
+    pub const ROCKET_BARRAGE: AbilityId = AbilityId(171);
+    /// Gyrocopter's Homing Missile (`gyrocopter_homing_missile`): destroyable tracking stun missile.
+    pub const HOMING_MISSILE: AbilityId = AbilityId(172);
+    /// Gyrocopter's Flak Cannon (`gyrocopter_flak_cannon`): split-attack area barrage.
+    pub const FLAK_CANNON: AbilityId = AbilityId(173);
+    /// Gyrocopter's Afterburner (`gyrocopter_afterburner`): passive innate stacking MS on damage.
+    pub const AFTERBURNER: AbilityId = AbilityId(174);
+    /// Gyrocopter's Side Gunner (`gyrocopter_side_gunner_spawn_ability`): Scepter periodic auto-attack.
+    pub const SIDE_GUNNER: AbilityId = AbilityId(175);
+    /// Gyrocopter's Call Down (`gyrocopter_call_down`): delayed three-strike aerial barrage.
+    pub const CALL_DOWN: AbilityId = AbilityId(176);
 }
 
 /// Selects one purchasable item.
@@ -1040,6 +1054,16 @@ impl EffectId {
     pub const SHADOW_DANCE: EffectId = EffectId(286);
     /// Slark's Barracuda passive MS and HP regen when unseen (`modifier_slark_shadow_dance_passive_regen`).
     pub const SHADOW_DANCE_PASSIVE_REGEN: EffectId = EffectId(287);
+    /// Gyrocopter's Rocket Barrage active salvo buff (`modifier_gyrocopter_rocket_barrage`).
+    pub const ROCKET_BARRAGE: EffectId = EffectId(288);
+    /// Gyrocopter's Homing Missile target marker (`modifier_gyrocopter_homing_missile`).
+    pub const HOMING_MISSILE: EffectId = EffectId(289);
+    /// Gyrocopter's Flak Cannon split-attack buff (`modifier_gyrocopter_flak_cannon`).
+    pub const FLAK_CANNON: EffectId = EffectId(290);
+    /// Gyrocopter's Call Down movement slow (`modifier_gyrocopter_call_down_slow`).
+    pub const CALL_DOWN_SLOW: EffectId = EffectId(291);
+    /// Gyrocopter's Afterburner stacking movement speed buff (`modifier_gyrocopter_afterburner`).
+    pub const AFTERBURNER: EffectId = EffectId(292);
 }
 
 /// An index into a unit's ability slots, as listed in

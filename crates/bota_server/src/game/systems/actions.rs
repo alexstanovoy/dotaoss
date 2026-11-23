@@ -1184,6 +1184,7 @@ impl World {
             }
             Some(speed) => {
                 self.throw_at(attacker, on, swing.clone(), speed);
+                self.trigger_flak_cannon(attacker, on, damage, stats);
                 for extra in self.multishot_targets(attacker, on, stats) {
                     let share = self.class_pct_on(attacker, extra);
                     let shot = Swing {
@@ -1358,6 +1359,39 @@ impl World {
                 category: Category::Plain,
             });
         }
+    }
+
+    /// Launches an auxiliary ranged attack projectile (e.g. Flak Cannon split or Side Gunner)
+    /// with custom projectile speed and item modifier potency (no crit/lifesteal on Flak).
+    pub(crate) fn launch_bonus_attack(
+        &mut self,
+        attacker: Entity,
+        target: Entity,
+        base_damage: i32,
+        stats: &Stats,
+        speed: Fixed,
+        potency: ItemPotency,
+    ) {
+        let class_pct = self.class_pct_of(attacker, target);
+        let striker = match self.kind.get(attacker) {
+            Some(kind) if !self.wears_illusion(attacker) => Striker::of(*kind, true),
+            Some(_) => Striker::Illusion,
+            None => Striker::Other,
+        };
+        let swing = Swing {
+            striker,
+            damage: base_damage * class_pct / 100,
+            category: Category::Plain,
+            accurate: false,
+            pierced: self.roll_pierces(attacker, target, stats, class_pct, potency),
+            physical_amp_bp: stats.damage_amp_bp(DamageKind::Physical),
+            magical_amp_bp: stats.spell_damage_amp_bp(DamageKind::Magical),
+            effect: HitEffect::None,
+            laid: self.laid_by(attacker, target, potency),
+            proc: None,
+            riders: Riders::NONE,
+        };
+        self.throw_at(attacker, target, swing, speed);
     }
 
     /// A ranged swing's missile, thrown from where the attacker stands and

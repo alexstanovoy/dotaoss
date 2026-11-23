@@ -256,6 +256,20 @@ pub enum Talent {
     EssenceShiftAgility,
     /// +1.25s Shadow Dance duration (`special_bonus_unique_slark_3`).
     ShadowDanceDuration,
+    /// +25% Homing Missile damage (`special_bonus_unique_gyrocopter_homing_missile_damage`).
+    HomingMissileDamage,
+    /// -10s Call Down cooldown (`special_bonus_unique_gyrocopter_5`).
+    CallDownCooldown,
+    /// +0.3s Homing Missile stun duration (`special_bonus_unique_gyrocopter_6`).
+    HomingMissileStun,
+    /// +14 Rocket Barrage damage (`special_bonus_unique_gyrocopter_3`).
+    RocketBarrageDamage,
+    /// +3 Flak Cannon attacks (`special_bonus_unique_gyrocopter_2`).
+    FlakCannonAttacks,
+    /// 2x Afterburner move speed (`special_bonus_unique_gyrocopter_4`).
+    AfterburnerSpeed,
+    /// -6s Flak Cannon cooldown (`special_bonus_unique_gyrocopter_1`).
+    FlakCannonCooldown,
 }
 
 impl Talent {
@@ -390,6 +404,13 @@ impl Talent {
             Talent::EssenceShiftDuration => "special_bonus_unique_slark_4",
             Talent::EssenceShiftAgility => "special_bonus_unique_slark_5",
             Talent::ShadowDanceDuration => "special_bonus_unique_slark_3",
+            Talent::HomingMissileDamage => "special_bonus_unique_gyrocopter_homing_missile_damage",
+            Talent::CallDownCooldown => "special_bonus_unique_gyrocopter_5",
+            Talent::HomingMissileStun => "special_bonus_unique_gyrocopter_6",
+            Talent::RocketBarrageDamage => "special_bonus_unique_gyrocopter_3",
+            Talent::FlakCannonAttacks => "special_bonus_unique_gyrocopter_2",
+            Talent::AfterburnerSpeed => "special_bonus_unique_gyrocopter_4",
+            Talent::FlakCannonCooldown => "special_bonus_unique_gyrocopter_1",
         }
     }
 }

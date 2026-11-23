@@ -849,6 +849,24 @@ macro_rules! with_modifier_kinds {
             ShadowDance {
                 bonus_as: u16,
             },
+            161 =>
+            /// Gyrocopter's Rocket Barrage active salvo (`modifier_gyrocopter_rocket_barrage`).
+            RocketBarrage {
+                level: u8,
+                since: u32,
+                damage: i32,
+                damage_amp_bp: i32,
+            },
+            162 =>
+            /// Gyrocopter's Flak Cannon split-attack charges (`modifier_gyrocopter_flak_cannon`).
+            FlakCannon {
+                attacks_left: u8,
+            },
+            163 =>
+            /// Gyrocopter's Afterburner stacking movement speed in half-units (`modifier_gyrocopter_afterburner`).
+            Afterburner {
+                half_ms: u16,
+            },
         }
     };
 }
@@ -1084,6 +1102,9 @@ impl ModifierKind {
             ModifierKind::EssenceShiftBuff { .. } => EffectId::ESSENCE_SHIFT_BUFF,
             ModifierKind::EssenceShiftDebuff => EffectId::ESSENCE_SHIFT_DEBUFF,
             ModifierKind::ShadowDance { .. } => EffectId::SHADOW_DANCE,
+            ModifierKind::RocketBarrage { .. } => EffectId::ROCKET_BARRAGE,
+            ModifierKind::FlakCannon { .. } => EffectId::FLAK_CANNON,
+            ModifierKind::Afterburner { .. } => EffectId::AFTERBURNER,
         }
     }
 

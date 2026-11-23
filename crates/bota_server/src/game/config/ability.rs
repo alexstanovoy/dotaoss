@@ -828,6 +828,55 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             ..INERT
         },
     ),
+    (
+        AbilityId::ROCKET_BARRAGE,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                plain(world.cast_rocket_barrage(
+                    caster,
+                    level_of(world, caster, AbilityId::ROCKET_BARRAGE),
+                ))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::HOMING_MISSILE,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_homing_missile(
+                    caster,
+                    level_of(world, caster, AbilityId::HOMING_MISSILE),
+                    target,
+                ))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::FLAK_CANNON,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                plain(
+                    world.cast_flak_cannon(caster, level_of(world, caster, AbilityId::FLAK_CANNON)),
+                )
+            },
+            ..INERT
+        },
+    ),
+    // Innate & Scepter passive.
+    (AbilityId::AFTERBURNER, INERT),
+    (AbilityId::SIDE_GUNNER, INERT),
+    (
+        AbilityId::CALL_DOWN,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                let level = level_of(world, caster, AbilityId::CALL_DOWN).min(2);
+                plain(world.cast_call_down(caster, level, target))
+            },
+            ..INERT
+        },
+    ),
 ];
 
 /// Every ability's hooks, indexed by [`AbilityId`] like

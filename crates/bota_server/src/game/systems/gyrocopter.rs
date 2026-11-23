@@ -1,0 +1,498 @@
+//! Gyrocopter's abilities: Rocket Barrage, Homing Missile (+Shard), Flak Cannon,
+//! Call Down, Side Gunner (Scepter), and innate Afterburner.
+
+use bota_core::{
+    Buff, ItemPotency, ModifierKind as Mk, Stat, kind_def, move_towards, per_tick, rules as r,
+};
+use bota_proto::{
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, HeroId, Inflictor, Target, Team,
+    UnitKind, Vec2,
+};
+
+use crate::engine::Entity;
+use crate::game::{
+    HomingMissile, Landed, MissileVision, Purpose, Stats, TrackingPayload, TrackingProjectile,
+    World,
+};
+
+const MAX_AFTERBURNER: usize = 256;
+const MISSILE_HIT_RAD: i32 = 32;
+const MISSILE_VIS_RAD: i32 = 400;
+const SLOW_BUFF: Buff = Buff::flat(&[(Stat::MovePct, -r::CALL_DOWN_SLOW_PCT)]);
+
+#[inline]
+fn dist_sq(a: Vec2, b: Vec2) -> i64 {
+    let dx = i64::from(a.x.raw) - i64::from(b.x.raw);
+    let dy = i64::from(a.y.raw) - i64::from(b.y.raw);
+    dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy))
+}
+
+impl World {
+    fn ghit(&mut self, src: Entity, ab: Ab, on: Entity, dmg: i32, amp: i32) {
+        self.push_spell_hit(Some(src), ab, on, dmg, Dk::Magical, amp);
+    }
+
+    fn gmod(&mut self, on: Entity, mk: Mk, src: Entity, ab: Ab, dur: Option<u32>) {
+        self.apply_ability_mod(on, mk, Some(src), ab, dur);
+    }
+
+    /// Casts Rocket Barrage (immediate, 3.0s duration, 10 rockets/s = 30 rockets on dt=3..=90).
+    pub(crate) fn cast_rocket_barrage(&mut self, src: Entity, lvl: usize) -> bool {
+        if !self.alive(src) {
+            return false;
+        }
+        let damage = self
+            .talented(src, r::ROCKET_BARRAGE_DAMAGE_VALUE, lvl)
+            .int();
+        let amp = self.outgoing_spell_amp_bp(Some(src), Dk::Magical);
+        let mk = Mk::RocketBarrage {
+            level: lvl as u8,
+            since: self.tick,
+            damage,
+            damage_amp_bp: amp,
+        };
+        // +1 tick so the final 30th rocket fires at exact dt = 90 before expiry in tick_gear.
+        let dur = Some(r::ROCKET_BARRAGE_DURATION_TICKS + 1);
+        self.gmod(src, mk, src, Ab::ROCKET_BARRAGE, dur);
+        true
+    }
+
+    /// Ticks an active Rocket Barrage modifier every `0.1s` (`3` ticks) on `dt = 3, 6, ..., 90`.
+    pub(crate) fn tick_rocket_barrage(&mut self, src: Entity, since: u32, dmg: i32, amp: i32) {
+        let dt = self.tick.saturating_sub(since);
+        if dt > 0
+            && dt <= r::ROCKET_BARRAGE_DURATION_TICKS
+            && dt.is_multiple_of(r::ROCKET_BARRAGE_INTERVAL_TICKS)
+            && self.alive(src)
+            && let Some(pos) = self.pos(src)
+        {
+            let rad = bota_core::widened(r::ROCKET_BARRAGE_RADIUS, self.aoe_bonus_of(src));
+            self.fire_rocket(src, pos, rad, dmg, amp, None);
+        }
+    }
+
+    /// Fires one Rocket Barrage missile; `pref` is `Some(target)` for Aghanim's Shard missile.
+    fn fire_rocket(
+        &mut self,
+        src: Entity,
+        at: Vec2,
+        rad: i32,
+        dmg: i32,
+        amp: i32,
+        pref: Option<Entity>,
+    ) {
+        let Some(side) = (dmg > 0).then(|| self.team.get(src).copied()).flatten() else {
+            return;
+        };
+        let vis: Vec<_> = self
+            .area_enemies(at, side, r::units(rad), false)
+            .into_iter()
+            .filter(|&e| self.shows(side, e))
+            .collect();
+        if vis.is_empty() {
+            return;
+        }
+        let chosen = pref.filter(|p| vis.contains(p)).unwrap_or_else(|| {
+            vis[self.rng.global(Purpose::HitOrder).below(vis.len() as u32) as usize]
+        });
+        let Some(last_pos) = self.pos(chosen) else {
+            return;
+        };
+        let proj = TrackingProjectile {
+            owner: src,
+            target: chosen,
+            last_pos,
+            speed: r::ROCKET_BARRAGE_PROJECTILE_SPEED,
+            disjointable: true,
+            payload: TrackingPayload::RocketBarrage {
+                damage: dmg,
+                damage_amp_bp: amp,
+                shard_missile: pref.is_some(),
+            },
+        };
+        self.spawn_tracking_projectile(at, side, proj);
+    }
+
+    /// Resolves a Rocket Barrage homing projectile landing on its target.
+    pub(crate) fn rocket_barrage_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
+        let TrackingPayload::RocketBarrage {
+            damage,
+            damage_amp_bp,
+            shard_missile,
+        } = proj.payload
+        else {
+            return;
+        };
+        let ab = Ab::ROCKET_BARRAGE;
+        self.emit_projectile_landed(
+            missile,
+            Inflictor::Ability(ab),
+            proj.owner,
+            proj.target,
+            proj.last_pos,
+        );
+        if !self.alive(proj.target) || self.is_spell_blocked(proj.target, false) {
+            return;
+        }
+        if shard_missile {
+            self.gyrocopter
+                .shard_rocket_skips
+                .push((proj.owner, proj.target));
+        }
+        self.ghit(proj.owner, ab, proj.target, damage, damage_amp_bp);
+    }
+
+    /// Casts Homing Missile: spawns a destroyable tracking missile unit (`3` hero hits).
+    pub(crate) fn cast_homing_missile(&mut self, src: Entity, lvl: usize, target: Target) -> bool {
+        let ab = Ab::HOMING_MISSILE;
+        let max_r = Some(r::HOMING_MISSILE_RANGE);
+        let Some((on, false)) = self.resolve_ability_unit_target(src, ab, target, max_r, false)
+        else {
+            return false;
+        };
+        let (Some(from), Some(side)) = (self.pos(src), self.team.get(src).copied()) else {
+            return false;
+        };
+        let dmg = self
+            .talented(src, r::HOMING_MISSILE_DAMAGE_VALUE, lvl)
+            .int();
+        let stun = self
+            .talented(src, r::HOMING_MISSILE_STUN_VALUE, lvl)
+            .secs()
+            .ticks();
+        let shard = self.has_shard(src);
+        let mut srad = 0;
+        if shard {
+            srad = bota_core::widened(r::HOMING_MISSILE_SHARD_RADIUS, self.aoe_bonus_of(src));
+        }
+        let entity = self.spawn_body(&bota_core::HOMING_MISSILE_UNIT, side, from);
+        if let Some(slot) = self.owner.get(src).copied() {
+            self.owner.insert(entity, slot);
+        }
+        self.refresh_stats_of(entity);
+        let mark = Mk::StatBuff {
+            effect: Ef::HOMING_MISSILE,
+            buff: Buff::EMPTY,
+            undispellable: true,
+        };
+        self.gmod(on, mark, src, ab, None);
+        let amp = self.outgoing_spell_amp_bp(Some(src), Dk::Magical);
+        let stun_ticks = stun.min(u32::from(u16::MAX)) as u16;
+        self.gyrocopter.missiles.push(HomingMissile::new(
+            entity, src, side, on, dmg, stun_ticks, amp, shard, srad, self.tick,
+        ));
+        true
+    }
+
+    /// Casts Flak Cannon: grants `4/5/6/7` (+`3` L20R) split-attack charges for `12s` (undispellable).
+    pub(crate) fn cast_flak_cannon(&mut self, src: Entity, lvl: usize) -> bool {
+        if !self.alive(src) {
+            return false;
+        }
+        let n = self
+            .talented(src, r::FLAK_CANNON_MAX_ATTACKS_VALUE, lvl)
+            .int();
+        let mk = Mk::FlakCannon {
+            attacks_left: n.clamp(1, 255) as u8,
+        };
+        self.gmod(
+            src,
+            mk,
+            src,
+            Ab::FLAK_CANNON,
+            Some(r::FLAK_CANNON_DURATION_TICKS),
+        );
+        true
+    }
+
+    /// Consumes one Flak Cannon charge on a ranged attack and launches split projectiles.
+    pub(crate) fn trigger_flak_cannon(&mut self, atk: Entity, pri: Entity, dmg: i32, st: &Stats) {
+        if self.wears_illusion(atk) {
+            return;
+        }
+        let mut fired = false;
+        if let Some(mods) = self.modifiers.get_mut(atk) {
+            for h in &mut mods.0 {
+                if let Mk::FlakCannon { attacks_left: n } = &mut h.kind
+                    && *n > 0
+                {
+                    *n -= 1;
+                    fired = true;
+                    break;
+                }
+            }
+            mods.0
+                .retain(|h| !matches!(h.kind, Mk::FlakCannon { attacks_left: 0 }));
+        }
+        let (true, Some(at), Some(side)) = (fired, self.pos(atk), self.team.get(atk).copied())
+        else {
+            return;
+        };
+        let rad = self.widened_of(atk, r::FLAK_CANNON_RADIUS);
+        let targets: Vec<_> = self
+            .area_enemies(at, side, rad, true)
+            .into_iter()
+            .filter(|&e| e != pri && self.shows(side, e) && !self.attack_immune(e))
+            .collect();
+        let spd = Fixed::from_int(r::FLAK_CANNON_PROJECTILE_SPEED);
+        let pot = ItemPotency::from_percent(r::FLAK_CANNON_EFFECTIVENESS_PCT as u8);
+        for extra in targets {
+            self.launch_bonus_attack(atk, extra, dmg, st, spd, pot);
+        }
+    }
+
+    /// Casts Call Down: schedules `3` delayed aerial strikes (`2.0s`, `3.0s`, `4.0s`) spaced `500` apart.
+    pub(crate) fn cast_call_down(&mut self, src: Entity, lvl: usize, target: Target) -> bool {
+        let (Target::Pos(c), Some(from), Some(side)) =
+            (target, self.pos(src), self.team.get(src).copied())
+        else {
+            return false;
+        };
+        let radius = bota_core::widened(r::CALL_DOWN_RADIUS, self.aoe_bonus_of(src));
+        let damage = r::CALL_DOWN_DAMAGE[lvl.min(r::CALL_DOWN_DAMAGE.len() - 1)];
+        let amp = self.outgoing_spell_amp_bp(Some(src), Dk::Magical);
+        self.gyrocopter
+            .push_call_down(src, side, from, c, radius, damage, amp);
+        true
+    }
+
+    /// Temporary vision grants from recent Homing Missile impacts.
+    pub(crate) fn gyrocopter_vision_sights(
+        &self,
+    ) -> impl Iterator<Item = (Team, Vec2, i32, bool)> + '_ {
+        self.gyrocopter
+            .vision
+            .iter()
+            .map(|v| (v.team, v.pos, MISSILE_VIS_RAD, true))
+    }
+
+    /// Advances all active Gyrocopter world state each tick.
+    pub(crate) fn tick_gyrocopter(&mut self) {
+        self.tick_homing_missiles();
+        self.tick_call_downs();
+        if !self.gyrocopter.afterburner.is_empty() {
+            for owner in self.gyrocopter.tick_afterburner() {
+                self.sync_afterburner(owner);
+            }
+        }
+        self.tick_side_gunners();
+        self.gyrocopter.tick_vision();
+    }
+
+    fn tick_homing_missiles(&mut self) {
+        let mut missiles = std::mem::take(&mut self.gyrocopter.missiles);
+        let mut kept = Vec::with_capacity(missiles.len());
+        let accel = r::HOMING_MISSILE_ACCELERATION * 1000 / r::TICKS_PER_SECOND as i32;
+        for mut m in missiles.drain(..) {
+            let (alive_m, alive_t) = (self.alive(m.entity), self.alive(m.target));
+            let (pos, tpos) = (self.pos(m.entity), self.pos(m.target));
+            let (true, true, Some(pos), Some(tpos)) = (alive_m, alive_t, pos, tpos) else {
+                self.clear_homing_marker(m.target, m.owner);
+                if alive_m {
+                    self.despawn(m.entity);
+                }
+                continue;
+            };
+            if m.shard && m.shard_delay_ticks > 0 {
+                m.shard_delay_ticks -= 1;
+            } else if m.shard {
+                let lvl = self.carried_level(m.owner, Ab::ROCKET_BARRAGE);
+                let dt = self.tick.saturating_sub(m.since);
+                if lvl > 0 && dt.is_multiple_of(r::ROCKET_BARRAGE_INTERVAL_TICKS) {
+                    let dmg = self
+                        .talented(
+                            m.owner,
+                            r::ROCKET_BARRAGE_DAMAGE_VALUE,
+                            usize::from(lvl - 1),
+                        )
+                        .int();
+                    self.fire_rocket(
+                        m.owner,
+                        pos,
+                        m.shard_radius,
+                        dmg,
+                        m.damage_amp_bp,
+                        Some(m.target),
+                    );
+                }
+            }
+            if m.pre_flight_ticks > 0 {
+                m.pre_flight_ticks -= 1;
+                kept.push(m);
+                continue;
+            }
+            m.speed_milli = m.speed_milli.saturating_add(accel);
+            let next = move_towards(pos, tpos, per_tick(Fixed::from_int(m.speed_milli / 1000)));
+            if let Some(tr) = self.transform.get_mut(m.entity) {
+                tr.pos = next;
+                tr.facing = bota_core::facing_towards(pos, tpos);
+            }
+            if !next.within(tpos, r::units(MISSILE_HIT_RAD)) {
+                kept.push(m);
+                continue;
+            }
+            self.clear_homing_marker(m.target, m.owner);
+            self.despawn(m.entity);
+            let ticks_left = r::HOMING_MISSILE_VISION_TICKS;
+            self.gyrocopter.vision.push(MissileVision {
+                team: m.team,
+                pos: tpos,
+                ticks_left,
+            });
+            if !self.try_spell_block(m.target, m.team) && !self.is_spell_blocked(m.target, false) {
+                let ab = Ab::HOMING_MISSILE;
+                self.ghit(m.owner, ab, m.target, m.damage, m.damage_amp_bp);
+                self.gmod(
+                    m.target,
+                    Mk::Stunned,
+                    m.owner,
+                    ab,
+                    Some(u32::from(m.stun_ticks)),
+                );
+            }
+        }
+        self.gyrocopter.missiles = kept;
+    }
+
+    fn clear_homing_marker(&mut self, target: Entity, owner: Entity) {
+        if let Some(m) = self.modifiers.get_mut(target) {
+            m.0.retain(|h| !(h.kind.effect_id() == Ef::HOMING_MISSILE && h.source == Some(owner)));
+        }
+    }
+
+    fn tick_call_downs(&mut self) {
+        let mut strikes = std::mem::take(&mut self.gyrocopter.call_downs);
+        let mut kept = Vec::with_capacity(strikes.len());
+        let slow = Mk::StatBuff {
+            effect: Ef::CALL_DOWN_SLOW,
+            buff: SLOW_BUFF,
+            undispellable: false,
+        };
+        for mut s in strikes.drain(..) {
+            if s.wait_ticks > 1 {
+                s.wait_ticks -= 1;
+                kept.push(s);
+                continue;
+            }
+            let dur = Some(r::CALL_DOWN_SLOW_TICKS);
+            for v in self.area_enemies(s.pos, s.team, r::units(s.radius), false) {
+                self.ghit(s.owner, Ab::CALL_DOWN, v, s.damage, s.damage_amp_bp);
+                self.gmod(v, slow, s.owner, Ab::CALL_DOWN, dur);
+            }
+        }
+        self.gyrocopter.call_downs = kept;
+    }
+
+    /// Grants Afterburner stacks when Gyrocopter deals attack or ability damage to an enemy.
+    pub(crate) fn on_damage_gyrocopter(&mut self, felt: &[Landed]) {
+        let mut skips = std::mem::take(&mut self.gyrocopter.shard_rocket_skips);
+        let mut touched = Vec::new();
+        for b in felt {
+            let ok = b.amount > 0 && !b.removal && (b.attack || b.spell);
+            let Some(src) = ok.then_some(b.source).flatten() else {
+                continue;
+            };
+            if self.hero.get(src) != Some(&HeroId::GYROCOPTER)
+                || self.wears_illusion(src)
+                || !self.alive(src)
+                || self.team.get(src) == Some(&b.side)
+            {
+                continue;
+            }
+            if b.inflictor == Some(Inflictor::Ability(Ab::ROCKET_BARRAGE))
+                && let Some(i) = skips.iter().position(|&(o, t)| o == src && t == b.target)
+            {
+                skips.swap_remove(i);
+                continue;
+            }
+            if self.broken(src) {
+                continue;
+            }
+            let val = if self.kind.get(b.target) == Some(&UnitKind::Hero) {
+                r::AFTERBURNER_HERO_MS_VALUE
+            } else {
+                r::AFTERBURNER_CREEP_MS_VALUE
+            };
+            let half_ms = (self.talented(src, val, 0).0 / 500).clamp(1, i32::from(u16::MAX)) as u16;
+            let lvl = self.level.get(src).map_or(1, |l| l.0);
+            let dur = bota_core::afterburner_duration_ticks(lvl);
+            if self
+                .gyrocopter
+                .push_afterburner(src, half_ms, dur, MAX_AFTERBURNER)
+                && !touched.contains(&src)
+            {
+                touched.push(src);
+            }
+        }
+        for owner in touched {
+            self.sync_afterburner(owner);
+        }
+    }
+
+    fn sync_afterburner(&mut self, owner: Entity) {
+        let (half_ms, max_t) = self.gyrocopter.afterburner_totals(owner);
+        if half_ms == 0 || !self.alive(owner) {
+            if let Some(m) = self.modifiers.get_mut(owner) {
+                m.0.retain(|h| !matches!(h.kind, Mk::Afterburner { .. }));
+            }
+            return;
+        }
+        let mk = Mk::Afterburner { half_ms };
+        self.gmod(owner, mk, owner, Ab::AFTERBURNER, Some(u32::from(max_t)));
+    }
+
+    /// Ticks Scepter Side Gunner: attacks the furthest visible enemy within `700` every `1.3s`.
+    fn tick_side_gunners(&mut self) {
+        let gyros: Vec<_> = self
+            .seats
+            .iter()
+            .filter_map(|s| s.unit)
+            .filter(|&u| {
+                self.hero.get(u) == Some(&HeroId::GYROCOPTER)
+                    && self.alive(u)
+                    && self.has_scepter(u)
+            })
+            .collect();
+        self.gyrocopter
+            .side_gunners
+            .retain(|c| gyros.contains(&c.owner));
+        for owner in gyros {
+            let Some(idx) = self.gyrocopter.side_gunner_ready(owner) else {
+                continue;
+            };
+            let Some(at) = self.pos(owner) else { continue };
+            let Some(side) = self.team.get(owner).copied() else {
+                continue;
+            };
+            let Some(st) = self.stats.get(owner).copied() else {
+                continue;
+            };
+            if self.broken(owner) || st.hides || st.invulnerable {
+                continue;
+            }
+            let reach = r::units(r::SIDE_GUNNER_RANGE);
+            let target = self
+                .entities
+                .iter()
+                .filter(|&e| {
+                    self.alive(e)
+                        && self.team.get(e).is_some_and(|&t| t != side)
+                        && self.shows(side, e)
+                        && !self.attack_immune(e)
+                        && !self.stats.get(e).is_some_and(|s| s.invulnerable || s.hides)
+                        && self.kind.get(e).is_some_and(|&k| {
+                            kind_def(k).struck_by_area_spells || kind_def(k).structure
+                        })
+                        && self.pos(e).is_some_and(|p| p.within(at, reach))
+                })
+                .max_by_key(|&e| self.pos(e).map_or(0, |p| dist_sq(p, at)));
+            if let Some(victim) = target {
+                self.gyrocopter.side_gunners[idx].cooldown_ticks = r::SIDE_GUNNER_INTERVAL_TICKS;
+                let dmg = st.damage + self.roll_damage(st.damage_spread, st.roll_count);
+                let spd = st.projectile_speed.unwrap_or(Fixed::from_int(3000));
+                let pot = ItemPotency::from_percent(r::SIDE_GUNNER_EFFECTIVENESS_PCT as u8);
+                self.launch_bonus_attack(owner, victim, dmg, &st, spd, pot);
+            }
+        }
+    }
+}
