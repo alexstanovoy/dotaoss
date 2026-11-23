@@ -59,7 +59,7 @@ pub struct Item {
 }
 
 /// The `AbilityBehavior` flags an item may carry.
-pub const BEHAVIORS: [&str; 20] = [
+pub const BEHAVIORS: [&str; 21] = [
     "AOE",
     "CHANNELLED",
     "DIRECTIONAL",
@@ -78,6 +78,7 @@ pub const BEHAVIORS: [&str; 20] = [
     "ROOT_DISABLES",
     "SUPPRESS_ASSOCIATED_CONSUMABLE",
     "UNIT_TARGET",
+    "UNSWAPPABLE",
     "TOGGLE",
     "IGNORE_INVISIBLE",
 ];
@@ -135,6 +136,7 @@ const LEFT_OUT: &[&str] = &[
     "ItemAllowCombineFromGround",
     // Alt-click notification metadata; it changes no simulation rule.
     "ItemAlertable",
+    "ItemCanBeConsumed",
     "ItemCastOnPickup",
     "ItemContributesToNetWorthWhenDropped",
     "ItemDeclarations",
@@ -158,6 +160,7 @@ const LEFT_OUT: &[&str] = &[
     "ModelAlternate",
     "ShouldNotSuggestMainGame",
     "ShowGiveIndicatorOnTargetCast",
+    "SpeciallyAllowedInNeutralSlot",
     "SpeciallyBannedFromNeutralSlot",
     "SubAbilityNames",
     "SuggestEarlygame",

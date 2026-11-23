@@ -305,6 +305,9 @@ impl World {
         let credited_hero = self.credited_hero(entity, killer);
         self.cancel_action(entity);
         self.rot_goes_out(entity);
+        self.voodoo_restoration_off(entity);
+        self.death_ward_ends(entity, bota_proto::Target::None);
+        self.on_death_maledict_spread(entity);
         self.carry_fights_on(entity);
         self.death_throes(entity);
         self.bury_lair(entity, killer);

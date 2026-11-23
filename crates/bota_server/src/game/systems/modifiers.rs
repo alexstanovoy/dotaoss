@@ -265,6 +265,7 @@ impl World {
             && !self.stats.get(taunter).is_some_and(|s| s.invulnerable)
             && !self.is_swallowed(taunter)
             && !self.is_stormbolt_hidden(taunter)
+            && !self.is_switcheroo_hidden(taunter)
         {
             Some(taunter)
         } else {
@@ -721,6 +722,12 @@ impl World {
                                 damage_amp_bp,
                             );
                         }
+                    }
+                    ModifierKind::VoodooRestorationAura { level, since } => {
+                        self.tick_voodoo_restoration(entity, level, since);
+                    }
+                    ModifierKind::Maledict { .. } => {
+                        self.tick_maledict(entity, modifier);
                     }
                     ModifierKind::Taunted { .. } => {
                         let valid = modifier.source.is_some_and(|taunter| {

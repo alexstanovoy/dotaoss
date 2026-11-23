@@ -41,6 +41,33 @@ pub enum TrackingPayload {
         damage_amp_bp: i32,
         reflect_to_self: bool,
     },
+    ParalyzingCask {
+        bounces_left: u8,
+        bounce_index: u8,
+        base_damage: i32,
+        bounce_bonus_damage: i32,
+        stun_ticks: u16,
+        bounce_range: i32,
+        bounce_delay_ticks: u8,
+        damage_amp_bp: i32,
+        source_team: Team,
+        primary: bool,
+    },
+    MaledictSpread {
+        dps: i32,
+        burst_pct: u8,
+        burst_interval: u16,
+        total_bursts: u8,
+        duration_ticks: u16,
+        damage_amp_bp: i32,
+    },
+    DeathWardShot {
+        damage: i32,
+        scepter_lifesteal_pct: u8,
+        bounce_radius: i32,
+        hit_count: u8,
+        hit: [Entity; 8],
+    },
 }
 
 state_hash!(TrackingProjectile {
@@ -102,6 +129,62 @@ impl StateHash for TrackingPayload {
                 damage.state_hash(fnv);
                 damage_amp_bp.state_hash(fnv);
                 reflect_to_self.state_hash(fnv);
+            }
+            Self::ParalyzingCask {
+                bounces_left,
+                bounce_index,
+                base_damage,
+                bounce_bonus_damage,
+                stun_ticks,
+                bounce_range,
+                bounce_delay_ticks,
+                damage_amp_bp,
+                source_team,
+                primary,
+            } => {
+                fnv.u8(3);
+                bounces_left.state_hash(fnv);
+                bounce_index.state_hash(fnv);
+                base_damage.state_hash(fnv);
+                bounce_bonus_damage.state_hash(fnv);
+                stun_ticks.state_hash(fnv);
+                bounce_range.state_hash(fnv);
+                bounce_delay_ticks.state_hash(fnv);
+                damage_amp_bp.state_hash(fnv);
+                source_team.state_hash(fnv);
+                primary.state_hash(fnv);
+            }
+            Self::MaledictSpread {
+                dps,
+                burst_pct,
+                burst_interval,
+                total_bursts,
+                duration_ticks,
+                damage_amp_bp,
+            } => {
+                fnv.u8(4);
+                dps.state_hash(fnv);
+                burst_pct.state_hash(fnv);
+                burst_interval.state_hash(fnv);
+                total_bursts.state_hash(fnv);
+                duration_ticks.state_hash(fnv);
+                damage_amp_bp.state_hash(fnv);
+            }
+            Self::DeathWardShot {
+                damage,
+                scepter_lifesteal_pct,
+                bounce_radius,
+                hit_count,
+                hit,
+            } => {
+                fnv.u8(5);
+                damage.state_hash(fnv);
+                scepter_lifesteal_pct.state_hash(fnv);
+                bounce_radius.state_hash(fnv);
+                hit_count.state_hash(fnv);
+                for slot in &hit[..usize::from(hit_count).min(hit.len())] {
+                    slot.state_hash(fnv);
+                }
             }
         }
     }

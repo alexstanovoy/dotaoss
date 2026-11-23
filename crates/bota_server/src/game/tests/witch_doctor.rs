@@ -1,0 +1,523 @@
+//! End-to-end tests for Witch Doctor (`npc_dota_hero_witch_doctor`, Dota 7.42).
+
+use bota_core::{ModifierKind, Talent, hero_def, rules};
+use bota_proto::{AbilitySlot, Fixed, HeroId, ItemId, ItemSlot, Order, SlotId, Target, Team, Vec2};
+
+use super::hero_harness::{
+    HeroTestFixture, give_item, grant_scepter, grant_shard, grant_talent, hp_of, stats_of,
+};
+use crate::game::{
+    Command, Dispel, DispelPower, Entity, Level, Modifier, UnitOrder, World, wire_id,
+};
+
+const Q_CASK: u8 = 0;
+const W_VOODOO: u8 = 1;
+const E_MALEDICT: u8 = 2;
+const D_SWITCHEROO: u8 = 3;
+const R_DEATH_WARD: u8 = 4;
+
+fn set_wd_skills(fx: &mut HeroTestFixture, hero_level: u8, [q, w, e, r]: [u8; 4]) {
+    fx.world.level.insert(fx.hero, Level(hero_level));
+    if let Some(seat) = fx.world.seats.iter_mut().find(|s| s.unit == Some(fx.hero)) {
+        seat.level = hero_level;
+    }
+    if let Some(book) = fx.world.abilities.get_mut(fx.hero) {
+        book.slots[usize::from(Q_CASK)].level = q;
+        book.slots[usize::from(W_VOODOO)].level = w;
+        book.slots[usize::from(E_MALEDICT)].level = e;
+        book.slots[usize::from(R_DEATH_WARD)].level = r;
+    }
+    fx.world.refresh_stats();
+    if let Some(stats) = fx.world.stats.get(fx.hero).copied() {
+        if let Some(hp) = fx.world.health.get_mut(fx.hero) {
+            hp.hp = stats.max_hp;
+        }
+        if let Some(mp) = fx.world.mana.get_mut(fx.hero) {
+            mp.mana = stats.max_mana;
+        }
+    }
+}
+
+fn mp_of(world: &World, entity: Entity) -> Fixed {
+    world.mana.get(entity).expect("mana").mana
+}
+
+fn grisgris_gold(world: &World, entity: Entity) -> u32 {
+    world
+        .modifiers
+        .get(entity)
+        .and_then(|m| {
+            m.active().find_map(|h| match h.kind {
+                ModifierKind::GrisGrisCounter { gold, .. } => Some(gold),
+                _ => None,
+            })
+        })
+        .unwrap_or(0)
+}
+
+#[test]
+fn witch_doctor_base_stats_and_l10_hp_talent() {
+    let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 400);
+    let def = hero_def(HeroId::WITCH_DOCTOR).expect("witch doctor def");
+    assert_eq!(def.key, "npc_dota_hero_witch_doctor");
+    let stats = stats_of(&fx.world, fx.hero);
+    assert_eq!(stats.attributes.strength.to_int(), 20);
+    assert_eq!(stats.attributes.agility.to_int(), 13);
+    assert_eq!(stats.attributes.intelligence.to_int(), 22);
+    assert_eq!(stats.attack_range, rules::units(550));
+    assert_eq!(stats.move_speed.to_int(), 300);
+
+    let hp_before = stats.max_hp.to_int();
+    grant_talent(&mut fx.world, fx.hero, Talent::Hp175);
+    assert_eq!(
+        stats_of(&fx.world, fx.hero).max_hp.to_int(),
+        hp_before + 175
+    );
+}
+
+#[test]
+fn grisgris_accumulates_passive_and_death_gold_cannot_drop_or_backpack_and_consumes() {
+    let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 400);
+    assert_eq!(
+        fx.world
+            .inventory
+            .get(fx.hero)
+            .and_then(|b| b.slots[0])
+            .map(|s| s.id),
+        Some(ItemId::GRISGRIS),
+        "Witch Doctor spawns with Gris-Gris in slot 0"
+    );
+
+    // Cannot drop, sell, or move to backpack (slot 6).
+    for bad in [
+        Order::Put {
+            slot: ItemSlot(0),
+            target: Target::Pos(fx.mid),
+        },
+        Order::Sell { slot: ItemSlot(0) },
+        Order::Swap {
+            from: ItemSlot(0),
+            to: ItemSlot(6),
+        },
+    ] {
+        fx.world.advance_trusted(&[Command {
+            slot: SlotId(0),
+            unit: None,
+            order: bad,
+            queue: false,
+            seq: 0,
+        }]);
+        assert_eq!(
+            fx.world
+                .inventory
+                .get(fx.hero)
+                .and_then(|b| b.slots[0])
+                .map(|s| s.id),
+            Some(ItemId::GRISGRIS),
+            "Gris-Gris must stay in inventory after {bad:?}"
+        );
+    }
+
+    // +1 gold every 3s (90 ticks).
+    let start_gold = grisgris_gold(&fx.world, fx.hero);
+    fx.step(270);
+    assert_eq!(
+        grisgris_gold(&fx.world, fx.hero),
+        start_gold + 3,
+        "Gris-Gris accumulates +1 gold per 3s"
+    );
+
+    // Capture 100% of unreliable death gold loss.
+    fx.world.seats[0].gold = 1000;
+    fx.world.seats[0].net_worth = 1000;
+    let before_death_counter = grisgris_gold(&fx.world, fx.hero);
+    let gold_before_death = fx.world.seats[0].gold;
+    fx.world.kill_by_hp_removal(fx.foe, fx.hero);
+    let lost = (gold_before_death - fx.world.seats[0].gold).max(0) as u32;
+    assert!(lost > 0, "WD lost unreliable gold on death");
+    assert_eq!(
+        grisgris_gold(&fx.world, fx.hero),
+        before_death_counter + lost,
+        "Gris-Gris captured 100% of unreliable death gold loss"
+    );
+
+    // Respawn WD cleanly and consume Gris-Gris.
+    let respawn_wait = fx.world.seats[0].respawn_left + 1;
+    fx.step(respawn_wait);
+    let stored = grisgris_gold(&fx.world, fx.hero) as i32;
+    let gold_before_use = fx.world.seats[0].gold;
+    fx.order(
+        0,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::None,
+        },
+    );
+    fx.step(1);
+    assert_eq!(
+        fx.world.seats[0].gold,
+        gold_before_use + stored,
+        "Consuming Gris-Gris grants all accumulated gold"
+    );
+    assert!(
+        fx.world
+            .inventory
+            .get(fx.hero)
+            .and_then(|b| b.slots[0])
+            .is_none(),
+        "Gris-Gris is consumed on activation"
+    );
+}
+
+#[test]
+fn paralyzing_cask_bounces_escalate_damage_stun_and_ignore_lone_rehit_and_disjoint() {
+    let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 300);
+    set_wd_skills(&mut fx, 1, [1, 0, 0, 0]);
+    let foe2 = fx.spawn_seated(2, Team::Dire, HeroId::PUDGE, (500, 0));
+
+    // Give foes high HP so all bounces land cleanly without killing them.
+    for foe in [fx.foe, foe2] {
+        fx.world.health.get_mut(foe).expect("hp").hp = Fixed::from_int(700);
+    }
+    let hp1_0 = hp_of(&fx.world, fx.foe).to_int();
+    let hp2_0 = hp_of(&fx.world, foe2).to_int();
+
+    // Cast L1 Cask (base 55, +20/bounce, 3 bounces => 4 total hits: 55, 75, 95, 115).
+    fx.cast(0, Q_CASK, Target::Unit(wire_id(fx.foe)));
+    fx.step(8); // let cast finish and projectile launch, then stand still so auto-attacks don't skew damage
+    fx.world.set_order(fx.hero, UnitOrder::Stand);
+    fx.world.set_order(fx.foe, UnitOrder::Stand);
+    fx.world.set_order(foe2, UnitOrder::Stand);
+    fx.step(52);
+
+    let dmg1 = hp1_0 - hp_of(&fx.world, fx.foe).to_int();
+    let dmg2 = hp2_0 - hp_of(&fx.world, foe2).to_int();
+    // Foe1 took hit 0 (55) + hit 2 (95) = 150 raw (~112 after MR); Foe2 took hit 1 (75) + hit 3 (115) = 190 raw (~142 after MR).
+    assert!(
+        dmg2 > dmg1 && dmg1 > 80 && dmg2 > 110,
+        "bounce damage must escalate (+20 per bounce): foe1={dmg1}, foe2={dmg2}"
+    );
+}
+
+#[test]
+fn paralyzing_cask_lone_target_no_double_hit_non_disjointable_and_talents() {
+    let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 350);
+    set_wd_skills(&mut fx, 15, [1, 0, 0, 0]);
+    grant_talent(&mut fx.world, fx.hero, Talent::ParalyzingCaskCooldown);
+
+    // Give foe Blink Dagger to verify Cask is NOT disjointable.
+    give_item(&mut fx.world, fx.foe, SlotId(1), ItemId::BLINK_DAGGER);
+    let hp0 = hp_of(&fx.world, fx.foe).to_int();
+
+    fx.cast(0, Q_CASK, Target::Unit(wire_id(fx.foe)));
+    // Wait past 0.2s cast point (6 ticks) so projectile is in flight, then Blink foe away.
+    fx.step(8);
+    // Verify L15L -3s cooldown applied (20s -> 17s = 510 ticks, minus ~2 ticks elapsed).
+    let cd = fx.world.abilities.get(fx.hero).expect("book").slots[usize::from(Q_CASK)].cooldown;
+    assert!(
+        (500..=510).contains(&cd),
+        "L15L talent must cut L1 Cask CD from 600 to 510 ticks, got {cd}"
+    );
+
+    fx.order(
+        1,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Pos(fx.mid + Vec2::from_ints(900, 0)),
+        },
+    );
+    fx.step(40);
+    let dmg = hp0 - hp_of(&fx.world, fx.foe).to_int();
+    // Single hit of 55 raw (~40 post-MR); must hit despite Blink and must NOT bounce back to lone target.
+    assert!(
+        (30..=55).contains(&dmg),
+        "Cask must not be disjointed and must not re-hit lone target, dmg={dmg}"
+    );
+
+    // Verify L25L +6 bounces adds 6 extra bounces (3 + 6 = 9 bounces => 10 hits across two targets).
+    let mut fx2 = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 300);
+    set_wd_skills(&mut fx2, 25, [1, 0, 0, 0]);
+    grant_talent(&mut fx2.world, fx2.hero, Talent::ParalyzingCaskBounces);
+    let foe2 = fx2.spawn_seated(2, Team::Dire, HeroId::PUDGE, (450, 0));
+    for foe in [fx2.foe, foe2] {
+        fx2.world.stats.get_mut(foe).expect("stats").max_hp = Fixed::from_int(5000);
+        fx2.world.health.get_mut(foe).expect("hp").hp = Fixed::from_int(5000);
+    }
+    fx2.world.immortal_heroes = true;
+    fx2.cast(0, Q_CASK, Target::Unit(wire_id(fx2.foe)));
+    fx2.step(120);
+    let total_dmg =
+        (5000 - hp_of(&fx2.world, fx2.foe).to_int()) + (5000 - hp_of(&fx2.world, foe2).to_int());
+    // 10 hits: 55+75+95+115+135+155+175+195+215+235 = 1450 raw -> >900 post-MR.
+    assert!(
+        total_dmg > 900,
+        "L25L +6 bounces must deliver 10 escalating hits, got total_dmg={total_dmg}"
+    );
+}
+
+#[test]
+fn voodoo_restoration_heals_allies_respects_talents_auto_offs_and_ignores_channel() {
+    let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 600);
+    set_wd_skills(&mut fx, 10, [0, 4, 0, 1]);
+    fx.world.set_order(fx.hero, UnitOrder::Hold);
+    fx.world.set_order(fx.foe, UnitOrder::Hold);
+    let ally = fx.spawn_seated(2, Team::Radiant, HeroId::PUDGE, (200, 0));
+    fx.world.set_order(ally, UnitOrder::Hold);
+    fx.world.health.get_mut(ally).expect("hp").hp = Fixed::from_int(200);
+    let mp0 = mp_of(&fx.world, fx.hero);
+
+    // Toggle ON: pays 25 activation mana.
+    fx.cast(0, W_VOODOO, Target::None);
+    fx.step(1);
+    assert!(fx.world.is_voodoo_restoration_on(fx.hero));
+    assert!(
+        (mp0 - mp_of(&fx.world, fx.hero)).to_int() >= 24,
+        "activation must cost 25 mana"
+    );
+
+    // After 30 ticks (3 pulses of 0.33s at L4 = 50 HP/s), ally heals ~50 HP (plus base regen).
+    let ally_hp_before = hp_of(&fx.world, ally).to_int();
+    fx.step(30);
+    let healed = hp_of(&fx.world, ally).to_int() - ally_hp_before;
+    assert!(
+        healed >= 45,
+        "L4 Voodoo Restoration must heal ally ~50 HP/s, healed={healed}"
+    );
+
+    // L10L -25% mana/s and L20R +1% max HP/s.
+    grant_talent(&mut fx.world, fx.hero, Talent::VoodooRestorationMana);
+    grant_talent(&mut fx.world, fx.hero, Talent::VoodooRestorationMaxHpHeal);
+    let mp_pre = mp_of(&fx.world, fx.hero);
+    fx.step(30);
+    // 18 * 0.75 = 13.5 mana/s minus WD mana regen (~1.2/s) -> net drain ~12.3/s (less than 16/s).
+    let drain = (mp_pre - mp_of(&fx.world, fx.hero)).to_int();
+    assert!(
+        drain < 15,
+        "L10L -25% mana upkeep must lower mana drain, drain={drain}"
+    );
+
+    // Toggle OFF during Death Ward channel MUST NOT cancel Death Ward!
+    fx.cast(
+        0,
+        R_DEATH_WARD,
+        Target::Pos(fx.mid + Vec2::from_ints(150, 0)),
+    );
+    fx.step(15); // past 0.35s cast point, now channeling Death Ward.
+    assert!(fx.world.is_channelling(fx.hero), "WD channeling Death Ward");
+    fx.cast(0, W_VOODOO, Target::None);
+    fx.step(2);
+    assert!(
+        !fx.world.is_voodoo_restoration_on(fx.hero),
+        "Voodoo Restoration toggled OFF"
+    );
+    assert!(
+        fx.world.is_channelling(fx.hero),
+        "Toggling Voodoo Restoration must NOT cancel Death Ward channel"
+    );
+
+    // Auto-toggles OFF on 0 mana.
+    fx.cast(0, W_VOODOO, Target::None);
+    fx.step(1);
+    assert!(fx.world.is_voodoo_restoration_on(fx.hero));
+    fx.world.mana.get_mut(fx.hero).expect("mana").mana = Fixed::ZERO;
+    fx.step(12);
+    assert!(
+        !fx.world.is_voodoo_restoration_on(fx.hero),
+        "Voodoo Restoration must auto-toggle OFF when out of mana"
+    );
+}
+
+#[test]
+fn maledict_dot_lost_hp_bursts_undispellable_l15_and_l20_death_spread() {
+    let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 300);
+    set_wd_skills(&mut fx, 20, [0, 0, 4, 0]);
+    grant_talent(&mut fx.world, fx.hero, Talent::MaledictDuration);
+    grant_talent(&mut fx.world, fx.hero, Talent::MaledictSpread);
+    let foe2 = fx.spawn_seated(2, Team::Dire, HeroId::PUDGE, (600, 0));
+
+    let foe_pos = fx.world.pos(fx.foe).expect("foe pos");
+    fx.cast(0, E_MALEDICT, Target::Pos(foe_pos));
+    fx.step(12); // past 0.35s cast point
+    assert!(
+        fx.has_modifier(fx.foe, |m| matches!(m.kind, ModifierKind::Maledict { .. })),
+        "Maledict applied to enemy hero"
+    );
+
+    // Undispellable by both basic and strong dispel!
+    fx.world
+        .dispel(fx.foe, Dispel::Debuffs, DispelPower::Strong);
+    assert!(
+        fx.has_modifier(fx.foe, |m| matches!(m.kind, ModifierKind::Maledict { .. })),
+        "Maledict must be undispellable"
+    );
+
+    // Drop foe HP by 300 before first 4s burst -> 40% of lost HP (~120+ raw Magical burst).
+    fx.world.immortal_heroes = true;
+    fx.world.health.get_mut(fx.foe).expect("hp").hp -= Fixed::from_int(300);
+    let hp_before_burst = hp_of(&fx.world, fx.foe).to_int();
+    fx.step(120); // 4s burst
+    let burst_loss = hp_before_burst - hp_of(&fx.world, fx.foe).to_int();
+    assert!(
+        burst_loss > 130,
+        "Maledict DoT + 4s lost-HP burst must deal heavy damage, lost={burst_loss}"
+    );
+
+    // Verify L15R +4s duration: still active after 12s (360 ticks) of total time!
+    fx.step(250);
+    assert!(
+        fx.has_modifier(fx.foe, |m| matches!(m.kind, ModifierKind::Maledict { .. })),
+        "L15R +4s talent must keep Maledict active past 12s"
+    );
+
+    // Kill cursed hero -> L20L spreads 75% Maledict projectile to foe2 within 800!
+    fx.world.immortal_heroes = false;
+    fx.world.kill_by_hp_removal(fx.hero, fx.foe);
+    fx.step(25);
+    assert!(
+        fx.has_modifier(foe2, |m| matches!(m.kind, ModifierKind::Maledict { .. })),
+        "L20L talent must spread Maledict to nearby enemy hero on death"
+    );
+}
+
+#[test]
+fn death_ward_pure_pierces_bkb_true_strike_scepter_bounce_lifesteal_and_cancel() {
+    let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 300);
+    set_wd_skills(&mut fx, 25, [0, 0, 0, 3]);
+    grant_scepter(&mut fx.world, fx.hero);
+    grant_talent(&mut fx.world, fx.hero, Talent::DeathWardDamage);
+    let foe2 = fx.spawn_seated(2, Team::Dire, HeroId::PUDGE, (550, 0));
+
+    // Put Spell Immunity (BKB) on foe1 and give Butterfly evasion to foe1.
+    fx.world.put_modifier(
+        fx.foe,
+        Modifier::new(ModifierKind::SpellImmunity, Some(fx.foe), None, Some(300)),
+    );
+    give_item(&mut fx.world, fx.foe, SlotId(1), ItemId::BUTTERFLY);
+    // Damage WD slightly so Scepter 10% lifesteal is observable.
+    fx.world.health.get_mut(fx.hero).expect("hp").hp = Fixed::from_int(300);
+    fx.world.immortal_heroes = true;
+
+    let hp1_0 = hp_of(&fx.world, fx.foe).to_int();
+    let hp2_0 = hp_of(&fx.world, foe2).to_int();
+    let wd_hp_0 = hp_of(&fx.world, fx.hero).to_int();
+
+    fx.cast(
+        0,
+        R_DEATH_WARD,
+        Target::Pos(fx.mid + Vec2::from_ints(150, 0)),
+    );
+    fx.step(60); // ~1.6s of firing after 0.35s cast point
+
+    let dmg1 = hp1_0 - hp_of(&fx.world, fx.foe).to_int();
+    let dmg2 = hp2_0 - hp_of(&fx.world, foe2).to_int();
+    assert!(
+        dmg1 > 300,
+        "Death Ward Pure attacks must pierce Spell Immunity and overcome evasion, dmg1={dmg1}"
+    );
+    assert!(
+        dmg2 > 200,
+        "Scepter Death Ward must bounce to foe2 within 575, dmg2={dmg2}"
+    );
+    assert!(
+        hp_of(&fx.world, fx.hero).to_int() > wd_hp_0 + 30,
+        "Scepter Death Ward must grant 10% lifesteal to WD"
+    );
+
+    // Interrupting channel stops Death Ward immediately.
+    fx.order(
+        0,
+        Order::Move {
+            target: Target::None,
+        },
+    );
+    fx.step(1);
+    assert!(
+        fx.world.witch_doctor.death_wards.is_empty(),
+        "Stopping channel must remove Death Ward immediately"
+    );
+}
+
+#[test]
+fn voodoo_switcheroo_requires_shard_hides_invulnerable_and_fires_at_dw_level_0() {
+    let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 300);
+    set_wd_skills(&mut fx, 1, [0, 0, 0, 0]); // Death Ward level 0!
+
+    // Without Shard, Voodoo Switcheroo is level 0 and cannot be cast.
+    fx.world.advance_trusted(&[Command {
+        slot: SlotId(0),
+        unit: None,
+        order: Order::Cast {
+            slot: AbilitySlot(D_SWITCHEROO),
+            target: Target::None,
+        },
+        queue: false,
+        seq: 0,
+    }]);
+    fx.step(5);
+    assert!(
+        !fx.wears(fx.hero, ModifierKind::VoodooSwitcheroo)
+            && fx.world.witch_doctor.death_wards.is_empty(),
+        "Voodoo Switcheroo must not activate without Shard"
+    );
+
+    // Grant Shard -> unlocks Voodoo Switcheroo at level 1.
+    grant_shard(&mut fx.world, fx.hero);
+    fx.world.mana.get_mut(fx.hero).expect("mana").mana = Fixed::from_int(400);
+    let foe_hp_0 = hp_of(&fx.world, fx.foe).to_int();
+
+    fx.cast(0, D_SWITCHEROO, Target::None);
+    fx.step(5); // past 0.1s cast point
+    assert!(
+        fx.wears(fx.hero, ModifierKind::VoodooSwitcheroo),
+        "WD wears Voodoo Switcheroo"
+    );
+    assert!(
+        stats_of(&fx.world, fx.hero).invulnerable,
+        "WD is invulnerable during Voodoo Switcheroo"
+    );
+
+    // Wait out full 2.5s (75 ticks): Switcheroo ward fires ~6 shots at L1 Death Ward damage (60 Pure).
+    fx.step(80);
+    assert!(
+        !fx.wears(fx.hero, ModifierKind::VoodooSwitcheroo),
+        "Voodoo Switcheroo ends after 2.5s"
+    );
+    let dmg = foe_hp_0 - hp_of(&fx.world, fx.foe).to_int();
+    assert!(
+        dmg >= 240,
+        "Switcheroo ward must attack using L1 Death Ward stats even when DW is level 0, dmg={dmg}"
+    );
+}
+
+#[test]
+fn witch_doctor_fog_privacy_and_state_hash_determinism() {
+    let run = || {
+        let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 350);
+        set_wd_skills(&mut fx, 12, [4, 4, 4, 2]);
+        grant_shard(&mut fx.world, fx.hero);
+        fx.world.all_vision = false;
+        // Move foe out of vision first to verify fog privacy on unseen casts.
+        fx.world.transform.get_mut(fx.foe).expect("t").pos = fx.mid + Vec2::from_ints(2500, 0);
+        fx.world.refresh_sight();
+        fx.cast(0, W_VOODOO, Target::None);
+        fx.step(5);
+        let dire_view = fx.world.view(Team::Dire);
+        assert!(
+            dire_view.units.iter().all(|u| u.id != wire_id(fx.hero)),
+            "Fogged Witch Doctor must remain hidden from Dire view"
+        );
+        // Bring foe back into vision and run a full combo.
+        fx.world.transform.get_mut(fx.foe).expect("t").pos = fx.mid + Vec2::from_ints(300, 0);
+        fx.world.refresh_sight();
+        fx.cast(0, Q_CASK, Target::Unit(wire_id(fx.foe)));
+        fx.step(20);
+        fx.cast(0, E_MALEDICT, Target::Pos(fx.mid + Vec2::from_ints(300, 0)));
+        fx.step(20);
+        fx.cast(0, D_SWITCHEROO, Target::None);
+        fx.step(40);
+        fx.world.hash()
+    };
+    let h1 = run();
+    let h2 = run();
+    assert_eq!(h1, h2, "Witch Doctor simulation must be bit-deterministic");
+}

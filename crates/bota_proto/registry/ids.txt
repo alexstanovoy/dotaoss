@@ -609,3 +609,16 @@ effect 162 live modifier_axe_counter_helix_damage_reduction
 effect 163 live modifier_axe_culling_blade_boost
 effect 164 live modifier_axe_culling_blade_permanent
 effect 165 live modifier_axe_one_man_army
+hero 6 live npc_dota_hero_witch_doctor
+ability 120 live witch_doctor_paralyzing_cask
+ability 121 live witch_doctor_voodoo_restoration
+ability 122 live witch_doctor_maledict
+ability 123 live witch_doctor_voodoo_switcheroo
+ability 124 live witch_doctor_gris_gris
+ability 125 live witch_doctor_death_ward
+item 230 live item_grisgris
+effect 166 live modifier_voodoo_restoration_aura
+effect 167 live modifier_voodoo_restoration_heal
+effect 168 live modifier_maledict
+effect 169 live modifier_witchdoctor_voodoo_switcheroo
+effect 170 live modifier_item_grisgris_counter

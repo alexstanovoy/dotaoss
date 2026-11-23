@@ -44,6 +44,7 @@ mod tracking;
 mod transform;
 mod vision;
 mod vitals;
+mod witch_doctor;
 
 pub use abilities::*;
 pub use action::*;
@@ -87,6 +88,7 @@ pub use tracking::*;
 pub use transform::*;
 pub use vision::*;
 pub use vitals::*;
+pub use witch_doctor::*;
 
 #[cfg(test)]
 mod tests;

@@ -70,6 +70,7 @@ mod visibility;
 mod walk;
 mod ward;
 mod wave;
+mod witch_doctor;
 
 pub use applied::*;
 pub use aura::*;

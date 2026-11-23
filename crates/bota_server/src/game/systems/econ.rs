@@ -257,6 +257,10 @@ impl World {
         if counts_as_kill {
             seat.streak = 0;
         }
+        let fallen_unit = seat.unit;
+        if let Some(hero) = fallen_unit {
+            self.on_death_grisgris(hero, loss);
+        }
         Some((bounty, fallen_seat, Some(worths)))
     }
 

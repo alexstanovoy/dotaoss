@@ -412,6 +412,8 @@ pub enum UseSpec {
     /// Dota's `item_bottle`. It also stores the rune its holder takes
     /// (see [`ItemDef::stores_runes`]).
     Bottle(Drink),
+    /// Consumes Witch Doctor's Gris-Gris to grant accumulated gold.
+    GrisGris,
 }
 
 /// Where a scroll carries and what it shows on the way.

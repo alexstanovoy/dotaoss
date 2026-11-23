@@ -1318,6 +1318,7 @@ fn the_talent_trees_are_shadow_fiends_and_pudges() {
                     | "npc_dota_hero_lion"
                     | "npc_dota_hero_queenofpain"
                     | "npc_dota_hero_axe"
+                    | "npc_dota_hero_witch_doctor"
             ),
             "{}",
             hero.key

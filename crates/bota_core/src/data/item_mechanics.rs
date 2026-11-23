@@ -2154,6 +2154,15 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..NOTHING
         },
     ),
+    ItemDef {
+        limits: ITEM_GRISGRIS.limits,
+        aim: Some(Aim::Own),
+        charges: 1,
+        spends: Spends::One,
+        immediate: true,
+        effect: UseSpec::GrisGris,
+        ..from(&ITEM_GRISGRIS)
+    },
 ];
 
 const fn quickened_level(l: usize) -> Carried {

@@ -153,6 +153,7 @@ impl TargetFlags {
     pub const MAGIC_IMMUNE_ENEMIES: TargetFlags = TargetFlags(1 << 0);
     pub const FOW_VISIBLE: TargetFlags = TargetFlags(1 << 1);
     pub const NO_INVIS: TargetFlags = TargetFlags(1 << 2);
+    pub const NOT_ATTACK_IMMUNE: TargetFlags = TargetFlags(1 << 3);
 
     /// Both sets of flags.
     pub const fn and(self, other: TargetFlags) -> TargetFlags {

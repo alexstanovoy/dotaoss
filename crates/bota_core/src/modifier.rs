@@ -551,6 +551,34 @@ pub enum ModifierKind {
     OneManArmy {
         linger_ticks: u16,
     },
+    /// Witch Doctor's Voodoo Restoration active toggle aura (`modifier_voodoo_restoration_aura`).
+    VoodooRestorationAura {
+        level: u8,
+        since: u32,
+    },
+    /// Witch Doctor's Voodoo Restoration allied heal indicator (`modifier_voodoo_restoration_heal`).
+    VoodooRestorationHeal,
+    /// Witch Doctor's Maledict curse (`modifier_maledict`): undispellable DoT + 4s lost-HP bursts.
+    Maledict {
+        dps: i32,
+        burst_pct: u8,
+        start_hp: i32,
+        burst_interval: u16,
+        bursts_done: u8,
+        total_bursts: u8,
+        since: u32,
+        damage_amp_bp: i32,
+        spread_on_death: bool,
+        spread_pct: u8,
+        spread_radius: i32,
+    },
+    /// Witch Doctor's Voodoo Switcheroo hidden invulnerability (`modifier_witchdoctor_voodoo_switcheroo`).
+    VoodooSwitcheroo,
+    /// Witch Doctor's Gris-Gris gold accumulator (`modifier_item_grisgris_counter`).
+    GrisGrisCounter {
+        gold: u32,
+        since: u32,
+    },
 }
 
 impl ModifierKind {
@@ -677,6 +705,11 @@ impl ModifierKind {
             ModifierKind::CullingBladeBoost { .. } => EffectId::CULLING_BLADE_BOOST,
             ModifierKind::CullingBladePermanent { .. } => EffectId::CULLING_BLADE_PERMANENT,
             ModifierKind::OneManArmy { .. } => EffectId::ONE_MAN_ARMY,
+            ModifierKind::VoodooRestorationAura { .. } => EffectId::VOODOO_RESTORATION_AURA,
+            ModifierKind::VoodooRestorationHeal => EffectId::VOODOO_RESTORATION_HEAL,
+            ModifierKind::Maledict { .. } => EffectId::MALEDICT,
+            ModifierKind::VoodooSwitcheroo => EffectId::VOODOO_SWITCHEROO,
+            ModifierKind::GrisGrisCounter { .. } => EffectId::GRISGRIS_COUNTER,
         }
     }
 
@@ -766,7 +799,8 @@ impl ModifierKind {
             | ModifierKind::Stunned
             | ModifierKind::EarthSpikeStun { .. }
             | ModifierKind::HookFollowthrough
-            | ModifierKind::StormboltHide => kind == Control::Stun,
+            | ModifierKind::StormboltHide
+            | ModifierKind::VoodooSwitcheroo => kind == Control::Stun,
             ModifierKind::Hexed { .. } => matches!(kind, Control::Silence | Control::Disarm),
             ModifierKind::Swallowed { lock_ticks } => lock_ticks > 0 && kind == Control::Stun,
             ModifierKind::Rooted => kind == Control::Root,
@@ -798,7 +832,9 @@ impl ModifierKind {
             ModifierKind::Rotting { .. } | ModifierKind::ShadowStrike { .. } => {
                 StatusFlags::SLOWED | StatusFlags::DOT
             }
-            ModifierKind::SonicWaveDamage { .. } => StatusFlags::DOT,
+            ModifierKind::SonicWaveDamage { .. } | ModifierKind::Maledict { .. } => {
+                StatusFlags::DOT
+            }
             ModifierKind::BattleHunger { facing_away, .. } => {
                 StatusFlags::DOT | if facing_away { StatusFlags::SLOWED } else { 0 }
             }
@@ -853,6 +889,7 @@ impl ModifierKind {
             | ModifierKind::Souls { count }
             | ModifierKind::FingerOfDeathKillCounter { count }
             | ModifierKind::CullingBladePermanent { count }
+            | ModifierKind::GrisGrisCounter { gold: count, .. }
             | ModifierKind::NeutralUpgrade { count } => Some(count),
             ModifierKind::CounterHelix { count, .. } => Some(count as u32),
             ModifierKind::CounterHelixDamageReduction { stacks } => Some(stacks as u32),

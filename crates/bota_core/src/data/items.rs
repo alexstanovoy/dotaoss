@@ -3146,3 +3146,21 @@ pub(crate) const ITEM_ENHANCEMENT_MANIC: ItemData = ItemData {
     ],
     ..ItemData::DEFAULT
 };
+
+pub(crate) const ITEM_GRISGRIS: ItemData = ItemData {
+    id: ItemId(230),
+    key: "item_grisgris",
+    behavior: B::PASSIVE.and(B::UNSWAPPABLE),
+    purchasable: false,
+    limits: ItemLimits {
+        droppable: false,
+        sellable: false,
+        backpack: false,
+        ..ItemLimits::UNRESTRICTED
+    },
+    values: &[
+        ("death_gold_lost_reduction_pct", &[D::of("100")]),
+        ("gold_tick_interval", &[D::of("3")]),
+    ],
+    ..ItemData::DEFAULT
+};

@@ -3,7 +3,7 @@
 use bota_core::{
     AMPLIFY_DAMAGE_PCT, AMPLIFY_SPELL_AMP_BP, ARCANE_COOLDOWN_CUT_BP, ARCANE_MANA_CUT_BP, Buff,
     Carried, Growth, HASTE_RUNE_SPEED, INVISIBILITY_FADE_TICKS, ModifierKind, NeutralAbility, Odds,
-    Regen, Stat, TALENT_ARMOR, TALENT_ATTACK_DAMAGE_35, TALENT_MOVE_SPEED_20,
+    Regen, Stat, TALENT_ARMOR, TALENT_ATTACK_DAMAGE_35, TALENT_HP_175, TALENT_MOVE_SPEED_20,
     TALENT_SPELL_LIFESTEAL_PCT, TALENT_STRENGTH_7, TALENT_STRENGTH_15, Talent, UnitDef,
     agility_armor, agility_attack_speed, cut_rate, fixed, intelligence_magic_resist_bp, item_def,
     primary_damage, regen, rules, soul_damage, spell_buff,
@@ -189,6 +189,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             }
             if book.has_talent(Talent::AttackDamage35) {
                 sums.bonus_damage += kept(illusion, TALENT_ATTACK_DAMAGE_35);
+            }
+            if book.has_talent(Talent::Hp175) {
+                now.max_hp += Fixed::from_int(TALENT_HP_175);
             }
         }
         // A Break leaves the flesh heap whole, and the souls held work on:
@@ -696,7 +699,9 @@ fn add_modifiers<'a>(
                     );
                 }
             }
-            ModifierKind::Swallowed { .. } | ModifierKind::StormboltHide => {
+            ModifierKind::Swallowed { .. }
+            | ModifierKind::StormboltHide
+            | ModifierKind::VoodooSwitcheroo => {
                 now.invulnerable = true;
                 now.hides = true;
                 now.true_sight_immune = true;
@@ -928,6 +933,10 @@ fn add_modifiers<'a>(
             | ModifierKind::SonicWaveDamage { .. }
             | ModifierKind::SonicWaveKnockback { .. }
             | ModifierKind::Succubus
+            | ModifierKind::VoodooRestorationAura { .. }
+            | ModifierKind::VoodooRestorationHeal
+            | ModifierKind::Maledict { .. }
+            | ModifierKind::GrisGrisCounter { .. }
             | ModifierKind::Taunted { .. }
             | ModifierKind::CounterHelix { .. }
             | ModifierKind::OneManArmy { .. } => {}

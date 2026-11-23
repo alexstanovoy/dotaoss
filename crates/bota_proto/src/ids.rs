@@ -62,6 +62,8 @@ impl HeroId {
     pub const QUEEN_OF_PAIN: HeroId = HeroId(4);
     /// Axe, Mogul Khan.
     pub const AXE: HeroId = HeroId(5);
+    /// Witch Doctor, Zharvakko.
+    pub const WITCH_DOCTOR: HeroId = HeroId(6);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -183,6 +185,18 @@ impl AbilityId {
     pub const CULLING_BLADE: AbilityId = AbilityId(118);
     /// Axe's One Man Army (`axe_one_man_army`): innate solo bonus Strength from armor.
     pub const ONE_MAN_ARMY: AbilityId = AbilityId(119);
+    /// Witch Doctor's Paralyzing Cask (`witch_doctor_paralyzing_cask`): bouncing stun cask.
+    pub const PARALYZING_CASK: AbilityId = AbilityId(120);
+    /// Witch Doctor's Voodoo Restoration (`witch_doctor_voodoo_restoration`): toggleable allied heal aura.
+    pub const VOODOO_RESTORATION: AbilityId = AbilityId(121);
+    /// Witch Doctor's Maledict (`witch_doctor_maledict`): undispellable DoT with 4s lost-HP bursts.
+    pub const MALEDICT: AbilityId = AbilityId(122);
+    /// Witch Doctor's Voodoo Switcheroo (`witch_doctor_voodoo_switcheroo`): Shard-granted invulnerable ward form.
+    pub const VOODOO_SWITCHEROO: AbilityId = AbilityId(123);
+    /// Witch Doctor's Gris-Gris (`witch_doctor_gris_gris`): passive innate granting the Gris-Gris item.
+    pub const GRIS_GRIS: AbilityId = AbilityId(124);
+    /// Witch Doctor's Death Ward (`witch_doctor_death_ward`): channeled Pure-damage ward.
+    pub const DEATH_WARD: AbilityId = AbilityId(125);
 }
 
 /// Selects one purchasable item.
@@ -360,6 +374,8 @@ impl ItemId {
     pub const SPECIALISTS_ARRAY: ItemId = ItemId(128);
     /// Dota's `item_vanguard`: health, regeneration and a damage block.
     pub const VANGUARD: ItemId = ItemId(129);
+    /// Dota's `item_grisgris`: Witch Doctor's innate gold-accumulating consumable.
+    pub const GRISGRIS: ItemId = ItemId(230);
 }
 
 /// What did something: the ability or the item a unit used, as Dota's combat
@@ -633,6 +649,16 @@ impl EffectId {
     pub const CULLING_BLADE_PERMANENT: EffectId = EffectId(164);
     /// Axe's One Man Army innate solo Strength buff (`modifier_axe_one_man_army`).
     pub const ONE_MAN_ARMY: EffectId = EffectId(165);
+    /// Witch Doctor's Voodoo Restoration active toggle aura (`modifier_voodoo_restoration_aura`).
+    pub const VOODOO_RESTORATION_AURA: EffectId = EffectId(166);
+    /// Witch Doctor's Voodoo Restoration allied heal effect (`modifier_voodoo_restoration_heal`).
+    pub const VOODOO_RESTORATION_HEAL: EffectId = EffectId(167);
+    /// Witch Doctor's Maledict curse (`modifier_maledict`).
+    pub const MALEDICT: EffectId = EffectId(168);
+    /// Witch Doctor's Voodoo Switcheroo hidden invulnerability (`modifier_witchdoctor_voodoo_switcheroo`).
+    pub const VOODOO_SWITCHEROO: EffectId = EffectId(169);
+    /// Witch Doctor's Gris-Gris gold accumulator (`modifier_item_grisgris_counter`).
+    pub const GRISGRIS_COUNTER: EffectId = EffectId(170);
 }
 
 /// An index into a unit's ability slots, as listed in

@@ -36,6 +36,7 @@ pub mod pudge;
 pub mod queen_of_pain;
 pub mod shadow_fiend;
 pub mod sven;
+pub mod witch_doctor;
 
 pub use axe::{AXE, AXE_TALENTS, culling_blade_armor_bonus, one_man_army_strength};
 pub use lion::{LION, LION_TALENTS, earth_spike_travel_distance, finger_of_death_damage};
@@ -54,4 +55,8 @@ pub use shadow_fiend::{
 pub use sven::{
     SVEN, SVEN_TALENTS, storm_bolt_range, storm_bolt_speed, wrath_of_god_damage,
     wrath_of_god_per_strength_milli,
+};
+pub use witch_doctor::{
+    WITCH_DOCTOR, WITCH_DOCTOR_TALENTS, death_ward_interval_third_ms, maledict_burst_damage,
+    paralyzing_cask_damage,
 };

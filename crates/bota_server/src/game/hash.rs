@@ -238,6 +238,11 @@ pub(super) const fn modifier_hash_tag(kind: &ModifierKind) -> u8 {
         ModifierKind::CullingBladeBoost { .. } => 94,
         ModifierKind::CullingBladePermanent { .. } => 95,
         ModifierKind::OneManArmy { .. } => 96,
+        ModifierKind::VoodooRestorationAura { .. } => 97,
+        ModifierKind::VoodooRestorationHeal => 98,
+        ModifierKind::Maledict { .. } => 99,
+        ModifierKind::VoodooSwitcheroo => 100,
+        ModifierKind::GrisGrisCounter { .. } => 101,
     }
 }
 
@@ -273,7 +278,9 @@ impl StateHash for ModifierKind {
             | ModifierKind::WrathOfGod
             | ModifierKind::StormboltHide
             | ModifierKind::FingerOfDeathGrace
-            | ModifierKind::Succubus => {}
+            | ModifierKind::Succubus
+            | ModifierKind::VoodooRestorationHeal
+            | ModifierKind::VoodooSwitcheroo => {}
             ModifierKind::EarthSpikeStun {
                 damage,
                 damage_amp_bp,
@@ -469,8 +476,38 @@ impl StateHash for ModifierKind {
                     fnv.u8(slow_pct);
                 }
             }
-            ModifierKind::Rot { level, since } => {
+            ModifierKind::Rot { level, since }
+            | ModifierKind::VoodooRestorationAura { level, since } => {
                 fnv.u8(level);
+                fnv.u32(since);
+            }
+            ModifierKind::Maledict {
+                dps,
+                burst_pct,
+                start_hp,
+                burst_interval,
+                bursts_done,
+                total_bursts,
+                since,
+                damage_amp_bp,
+                spread_on_death,
+                spread_pct,
+                spread_radius,
+            } => {
+                fnv.i32(dps);
+                fnv.u8(burst_pct);
+                fnv.i32(start_hp);
+                fnv.u32(u32::from(burst_interval));
+                fnv.u8(bursts_done);
+                fnv.u8(total_bursts);
+                fnv.u32(since);
+                fnv.i32(damage_amp_bp);
+                fnv.some(spread_on_death);
+                fnv.u8(spread_pct);
+                fnv.i32(spread_radius);
+            }
+            ModifierKind::GrisGrisCounter { gold, since } => {
+                fnv.u32(gold);
                 fnv.u32(since);
             }
             ModifierKind::Rotting {

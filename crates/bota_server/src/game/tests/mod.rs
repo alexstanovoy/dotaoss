@@ -87,6 +87,7 @@ mod vision;
 mod ward_stacks;
 mod wards;
 mod waves;
+mod witch_doctor;
 
 mod roshan;
 mod roshan_loot;

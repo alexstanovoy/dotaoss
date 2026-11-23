@@ -164,6 +164,9 @@ world_tables! {
         /// Optional per-match rule overrides (death cap and fixed hero respawn duration).
         /// Absent by default, contributing zero bytes to the world fingerprint when unset.
         pub rule_overrides: RuleOverrides = RuleOverrides::default();
+        /// Active Witch Doctor Death Wards and delayed Paralyzing Cask bounces.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub witch_doctor: crate::game::WitchDoctorState = crate::game::WitchDoctorState::default();
     }
 
     body {
@@ -1028,6 +1031,7 @@ impl World {
     fn step_effects(&mut self) {
         self.tick_modifiers();
         self.tick_axe();
+        self.tick_witch_doctor();
         self.tick_rune_regeneration();
         self.tick_hooks();
         self.tick_requiem_lines();
@@ -1048,6 +1052,7 @@ impl World {
     /// Stats worked out afresh, pools following their maxima, and the
     /// structures guarded.
     pub(crate) fn refresh_stats(&mut self) {
+        self.sync_shard_abilities();
         for seat in 0..self.seats.len() {
             if let Some(hero) = self.seats[seat].unit {
                 self.track_backpack(hero);

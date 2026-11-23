@@ -193,8 +193,16 @@ impl World {
         self.level.insert(entity, Level(1));
         let book = self.fresh_hero_book(hero);
         self.abilities.insert(entity, book);
-        self.inventory
-            .insert(entity, Inventory::of_hero(slot, self.tick));
+        let mut bag = Inventory::of_hero(slot, self.tick);
+        if hero == HeroId::WITCH_DOCTOR {
+            bag.slots[0] = Some(crate::game::ItemStack::granted(
+                bota_proto::ItemId::GRISGRIS,
+                slot,
+                self.tick,
+                1,
+            ));
+        }
+        self.inventory.insert(entity, bag);
         entity
     }
 

@@ -127,6 +127,10 @@ impl Behavior {
     pub const INNATE_UI: Behavior = Behavior(1 << 27);
     /// Does not resume previous movement after cast (`DOTA_ABILITY_BEHAVIOR_DONT_RESUME_MOVEMENT`).
     pub const DONT_RESUME_MOVEMENT: Behavior = Behavior(1 << 28);
+    /// Shown in hero guides (`DOTA_ABILITY_BEHAVIOR_SHOW_IN_GUIDES`).
+    pub const SHOW_IN_GUIDES: Behavior = Behavior(1 << 29);
+    /// Cannot be swapped out of its slot (`DOTA_ABILITY_BEHAVIOR_UNSWAPPABLE`).
+    pub const UNSWAPPABLE: Behavior = Behavior(1 << 30);
 
     /// Both sets of flags.
     pub const fn and(self, other: Behavior) -> Behavior {

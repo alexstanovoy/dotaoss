@@ -404,6 +404,62 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     ),
     // Innate.
     (AbilityId::ONE_MAN_ARMY, INERT),
+    (
+        AbilityId::PARALYZING_CASK,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_paralyzing_cask(
+                    caster,
+                    level_of(world, caster, AbilityId::PARALYZING_CASK),
+                    target,
+                ))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::VOODOO_RESTORATION,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                plain(world.toggle_voodoo_restoration(
+                    caster,
+                    level_of(world, caster, AbilityId::VOODOO_RESTORATION),
+                ))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::MALEDICT,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_maledict(
+                    caster,
+                    level_of(world, caster, AbilityId::MALEDICT),
+                    target,
+                ))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::VOODOO_SWITCHEROO,
+        AbilityHooks {
+            on_cast: |world, caster, _| plain(world.cast_voodoo_switcheroo(caster)),
+            ..INERT
+        },
+    ),
+    // Innate.
+    (AbilityId::GRIS_GRIS, INERT),
+    (
+        AbilityId::DEATH_WARD,
+        AbilityHooks {
+            on_cast: World::death_ward_begins,
+            on_during: World::death_ward_holds,
+            on_cancel: World::death_ward_ends,
+            on_complete: World::death_ward_ends,
+        },
+    ),
 ];
 
 /// Every ability's hooks, indexed by [`AbilityId`] like

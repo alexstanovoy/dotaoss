@@ -4,7 +4,7 @@
 
 use bota_proto::{AbilityId, Aim, UnitKind};
 
-use crate::heroes::{axe, lion, pudge, queen_of_pain, shadow_fiend, sven};
+use crate::heroes::{axe, lion, pudge, queen_of_pain, shadow_fiend, sven, witch_doctor};
 use crate::{Aura, NEUTRAL_ABILITIES, UNIT_KINDS, objective, rules};
 
 /// Whether an ability reaches an enemy that is spell immune: its
@@ -209,6 +209,8 @@ pub struct AbilityDef {
     pub alt_cast: bool,
     /// Whether an `Aim::Point` ability also accepts a `Target::Unit` (`POINT | UNIT_TARGET`).
     pub point_or_unit: bool,
+    /// Whether this ability is unlocked at level 1 by Aghanim's Shard (`IsGrantedByShard = 1`).
+    pub granted_by_shard: bool,
 }
 
 /// Nothing at all, so an entry names only what sets it apart.
@@ -250,6 +252,7 @@ pub(crate) const BARE_ABILITY: AbilityDef = AbilityDef {
     procs_magic_stick: true,
     alt_cast: false,
     point_or_unit: false,
+    granted_by_shard: false,
 };
 
 /// A courier's ability: one level, cast for no mana, held from its owner's
@@ -366,6 +369,12 @@ const HERO_ABILITIES: &[AbilityDef] = &[
     axe::COUNTER_HELIX,
     axe::CULLING_BLADE,
     axe::ONE_MAN_ARMY,
+    witch_doctor::PARALYZING_CASK,
+    witch_doctor::VOODOO_RESTORATION,
+    witch_doctor::MALEDICT,
+    witch_doctor::VOODOO_SWITCHEROO,
+    witch_doctor::GRIS_GRIS,
+    witch_doctor::DEATH_WARD,
 ];
 
 const _: () = {

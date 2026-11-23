@@ -112,6 +112,22 @@ pub enum Talent {
     CullingBladeDamage,
     /// +70 Berserker's Call radius (`special_bonus_unique_axe_2`).
     BerserkersCallRadius,
+    /// -25% Voodoo Restoration mana/s (`special_bonus_unique_witch_doctor_4`).
+    VoodooRestorationMana,
+    /// +175 Health (`special_bonus_hp_175`).
+    Hp175,
+    /// -3s Paralyzing Cask cooldown (`special_bonus_unique_witch_doctor_6`).
+    ParalyzingCaskCooldown,
+    /// +1 Maledict burst / +4s duration (`special_bonus_unique_witch_doctor_7`).
+    MaledictDuration,
+    /// Maledict spreads on death (`special_bonus_unique_witch_doctor_maledict_spread`).
+    MaledictSpread,
+    /// +1% max HP Voodoo Restoration heal (`special_bonus_unique_witch_doctor_2`).
+    VoodooRestorationMaxHpHeal,
+    /// +6 Paralyzing Cask bounces (`special_bonus_unique_witch_doctor_3`).
+    ParalyzingCaskBounces,
+    /// +35 Death Ward damage (`special_bonus_unique_witch_doctor_5`).
+    DeathWardDamage,
 }
 
 impl Talent {
@@ -172,6 +188,14 @@ impl Talent {
             Talent::Strength15 => "special_bonus_strength_15",
             Talent::CullingBladeDamage => "special_bonus_unique_axe_5",
             Talent::BerserkersCallRadius => "special_bonus_unique_axe_2",
+            Talent::VoodooRestorationMana => "special_bonus_unique_witch_doctor_4",
+            Talent::Hp175 => "special_bonus_hp_175",
+            Talent::ParalyzingCaskCooldown => "special_bonus_unique_witch_doctor_6",
+            Talent::MaledictDuration => "special_bonus_unique_witch_doctor_7",
+            Talent::MaledictSpread => "special_bonus_unique_witch_doctor_maledict_spread",
+            Talent::VoodooRestorationMaxHpHeal => "special_bonus_unique_witch_doctor_2",
+            Talent::ParalyzingCaskBounces => "special_bonus_unique_witch_doctor_3",
+            Talent::DeathWardDamage => "special_bonus_unique_witch_doctor_5",
         }
     }
 }
@@ -232,6 +256,12 @@ pub const TALENT_ATTACK_DAMAGE_35: i32 = crate::heroes_data::SPECIAL_BONUS_ATTAC
 
 /// Strength the generic `special_bonus_strength_15` gives: its imported `value`.
 pub const TALENT_STRENGTH_15: i32 = crate::heroes_data::SPECIAL_BONUS_STRENGTH_15
+    .value("value")
+    .first()
+    .int();
+
+/// Health the generic `special_bonus_hp_175` gives: its imported `value`.
+pub const TALENT_HP_175: i32 = crate::heroes_data::SPECIAL_BONUS_HP_175
     .value("value")
     .first()
     .int();

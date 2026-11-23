@@ -74,6 +74,7 @@ const HEROES: &[&str] = &[
     "npc_dota_hero_lion",
     "npc_dota_hero_queenofpain",
     "npc_dota_hero_axe",
+    "npc_dota_hero_witch_doctor",
 ];
 
 /// The committed neutral creep table.
@@ -343,7 +344,15 @@ mod tests {
         assert_the_install_is_the_tables_build();
         use heatel::keyvalues::Kv;
         let mut marked = std::collections::BTreeSet::new();
-        for hero in ["nevermore", "pudge", "sven", "lion", "queenofpain", "axe"] {
+        for hero in [
+            "nevermore",
+            "pudge",
+            "sven",
+            "lion",
+            "queenofpain",
+            "axe",
+            "witch_doctor",
+        ] {
             let root = crate::install::hero_script(crate::pinned_install().as_deref(), hero)
                 .expect("the hero's script");
             let abilities = root

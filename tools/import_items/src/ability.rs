@@ -81,7 +81,7 @@ pub const HERO_LEVELUP: &str = "hero_levelup";
 const MAX_HERO_LEVEL: i64 = 30;
 
 /// The `AbilityBehavior` flags an ability may carry.
-pub const BEHAVIORS: [&str; 24] = [
+pub const BEHAVIORS: [&str; 25] = [
     "ALT_CASTABLE",
     "AOE",
     "AURA",
@@ -103,6 +103,7 @@ pub const BEHAVIORS: [&str; 24] = [
     "PASSIVE",
     "POINT",
     "ROOT_DISABLES",
+    "SHOW_IN_GUIDES",
     "SKIP_FOR_KEYBINDS",
     "TOGGLE",
     "UNIT_TARGET",
@@ -117,7 +118,12 @@ const TEAMS: [&str; 3] = ["BOTH", "ENEMY", "FRIENDLY"];
 /// The `AbilityUnitTargetType` flags.
 pub const TARGET_TYPES: [&str; 6] = ["BASIC", "BUILDING", "COURIER", "CREEP", "HERO", "OTHER"];
 /// The `AbilityUnitTargetFlags` an imported ability carries.
-pub const TARGET_FLAGS: [&str; 3] = ["FOW_VISIBLE", "MAGIC_IMMUNE_ENEMIES", "NO_INVIS"];
+pub const TARGET_FLAGS: [&str; 4] = [
+    "FOW_VISIBLE",
+    "MAGIC_IMMUNE_ENEMIES",
+    "NOT_ATTACK_IMMUNE",
+    "NO_INVIS",
+];
 
 /// Keys read into [`Ability`].
 const READ: [&str; 20] = [
@@ -147,16 +153,18 @@ const READ: [&str; 20] = [
 /// learning and casting), the flags that only say an upgrade exists (its values carry what it
 /// does), and `AbilityModifierSupportValue`, a weight of the ability's modifiers no rule bota
 /// models reads.
-const LEFT_OUT: [&str; 13] = [
+const LEFT_OUT: [&str; 15] = [
     "AbilityCastAnimation",
     "AbilityCastGestureSlot",
     "AbilityChannelAnimation",
+    "AbilityDraftExtraAbilities",
     "AbilityModifierSupportValue",
     "AbilitySound",
     "BaseClass",
     "FightRecapLevel",
     "HasScepterUpgrade",
     "HasShardUpgrade",
+    "IsGrantedByShard",
     "OnCastbar",
     "OnLearnbar",
     "SpecialBonusIntrinsicModifier",
@@ -336,11 +344,16 @@ fn values(block: &Kv, dropped_facets: &[String]) -> Result<Vec<Value>, String> {
         return Ok(Vec::new());
     };
     let values = values.block().ok_or("AbilityValues is no block")?;
-    values
-        .iter()
-        .filter(|(_, value)| !is_dynamic(value))
-        .map(|(name, value)| read_value(name, value, dropped_facets))
-        .collect()
+    let mut out = Vec::new();
+    for (name, value) in values {
+        if is_dynamic(value) {
+            continue;
+        }
+        if let Some(read) = read_value(name, value, dropped_facets)? {
+            out.push(read);
+        }
+    }
+    Ok(out)
 }
 
 /// Whether a value's block is one the client works out ([`DYNAMIC_VALUE`]): it holds that key
@@ -349,21 +362,22 @@ fn is_dynamic(value: &Kv) -> bool {
     value.get(DYNAMIC_VALUE).is_some() && value.get("value").is_none()
 }
 
-fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Value, String> {
+fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Option<Value>, String> {
     let name = name::checked(name)?;
     let fail = |why: String| format!("{name}: {why}");
     let inner = match value {
         Kv::Text(text) => {
-            return Ok(Value {
+            return Ok(Some(Value {
                 name: name.to_owned(),
                 levels: dec::levels(text).map_err(fail)?,
                 bonuses: Vec::new(),
-            });
+            }));
         }
         Kv::Block(_) => value.block().unwrap_or(&[]),
     };
     let mut levels = None;
     let mut bonuses = Vec::new();
+    let mut skipped_dropped_facet = false;
     for (key, text) in inner {
         let Kv::Text(text) = text else {
             return Err(fail(format!("{key} is a block")));
@@ -399,6 +413,7 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Value
             if !dropped_facets.iter().any(|dropped| dropped == facet) {
                 return Err(fail(format!("a bonus of the live facet {facet:?}")));
             }
+            skipped_dropped_facet = true;
         } else if key.starts_with("special_bonus_") {
             let key = name::checked(key).map_err(fail)?;
             bonuses.push((
@@ -412,13 +427,14 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Value
     let levels = match levels {
         Some(levels) => levels,
         None if !bonuses.is_empty() => vec![0],
+        None if skipped_dropped_facet => return Ok(None),
         None => return Err(fail("no value".into())),
     };
-    Ok(Value {
+    Ok(Some(Value {
         name: name.to_owned(),
         levels,
         bonuses,
-    })
+    }))
 }
 
 /// A bonus as a script writes it: `x1.5`, `=80 =120`, `+15%`, `+150`, `+-10` or a bare `-4`.

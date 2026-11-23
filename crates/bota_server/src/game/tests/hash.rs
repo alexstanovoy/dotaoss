@@ -281,6 +281,23 @@ fn modifier_kind_hash_tags_do_not_collide() {
         },
         ModifierKind::CullingBladePermanent { count: 1 },
         ModifierKind::OneManArmy { linger_ticks: 90 },
+        ModifierKind::VoodooRestorationAura { level: 0, since: 1 },
+        ModifierKind::VoodooRestorationHeal,
+        ModifierKind::Maledict {
+            dps: 18,
+            burst_pct: 16,
+            start_hp: 600,
+            burst_interval: 120,
+            bursts_done: 0,
+            total_bursts: 3,
+            since: 1,
+            damage_amp_bp: 10_000,
+            spread_on_death: false,
+            spread_pct: 0,
+            spread_radius: 0,
+        },
+        ModifierKind::VoodooSwitcheroo,
+        ModifierKind::GrisGrisCounter { gold: 5, since: 1 },
     ];
     let mut tags = HashSet::new();
     for kind in &all {
@@ -376,7 +393,12 @@ fn modifier_kind_hash_tags_do_not_collide() {
             | ModifierKind::CounterHelixDamageReduction { .. }
             | ModifierKind::CullingBladeBoost { .. }
             | ModifierKind::CullingBladePermanent { .. }
-            | ModifierKind::OneManArmy { .. } => {}
+            | ModifierKind::OneManArmy { .. }
+            | ModifierKind::VoodooRestorationAura { .. }
+            | ModifierKind::VoodooRestorationHeal
+            | ModifierKind::Maledict { .. }
+            | ModifierKind::VoodooSwitcheroo
+            | ModifierKind::GrisGrisCounter { .. } => {}
         }
         let tag = crate::game::hash::modifier_hash_tag(kind);
         assert!(

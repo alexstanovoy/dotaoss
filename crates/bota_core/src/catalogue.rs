@@ -787,6 +787,7 @@ impl Fnv {
                 .int(drink.mana as i64)
                 .u64(drink.ticks as u64)
                 .int(drink.range as i64),
+            UseSpec::GrisGris => self.u64(16),
         }
     }
 

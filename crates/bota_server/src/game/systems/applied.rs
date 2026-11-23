@@ -65,6 +65,9 @@ impl World {
 
     /// Mana one cast of an ability costs an entity, after its mana cost rate.
     pub fn ability_mana_cost(&self, entity: Entity, id: AbilityId, level: u8) -> i32 {
+        if id == AbilityId::VOODOO_RESTORATION && self.is_voodoo_restoration_on(entity) {
+            return 0;
+        }
         let pool_less = self
             .stats
             .get(entity)

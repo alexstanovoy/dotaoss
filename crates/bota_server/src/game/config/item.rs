@@ -191,6 +191,7 @@ impl World {
                 };
                 self.eat_item(user, target, (health, mana), with, reach)
             }
+            UseSpec::GrisGris => self.consume_grisgris(user),
         }
     }
 

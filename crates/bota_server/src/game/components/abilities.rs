@@ -68,7 +68,10 @@ impl AbilityBook {
                 .slots
                 .iter()
                 .enumerate()
-                .filter(|(_, held)| ability_def(held.id).is_none_or(|def| def.granted_at.is_none()))
+                .filter(|(_, held)| {
+                    ability_def(held.id)
+                        .is_none_or(|def| def.granted_at.is_none() && !def.granted_by_shard)
+                })
                 .filter(|(at, held)| {
                     let group = learn_group(held.id);
                     !self.slots[..*at]
@@ -91,6 +94,7 @@ impl AbilityBook {
             return false;
         };
         def.granted_at.is_none()
+            && !def.granted_by_shard
             && ability.level < def.max_level
             && self.points_spent() < hero_level
             && hero_level >= level_floor(def, ability.level)
