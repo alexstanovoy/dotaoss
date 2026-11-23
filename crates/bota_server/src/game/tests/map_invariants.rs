@@ -255,6 +255,8 @@ fn every_active_lane_segment_fits_its_widest_creep_in_both_directions() {
                 extra: &[],
                 base_blockers: map.base_blockers,
                 team,
+                fissures: &[],
+                skip_fissure_of: None,
             };
             for lane in map.lanes() {
                 let route = &routes[side][usize::from(lane)];

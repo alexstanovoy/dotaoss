@@ -460,6 +460,45 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             on_complete: World::death_ward_ends,
         },
     ),
+    (
+        AbilityId::FISSURE,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_fissure(
+                    caster,
+                    level_of(world, caster, AbilityId::FISSURE),
+                    target,
+                ))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::ENCHANT_TOTEM,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_enchant_totem(
+                    caster,
+                    level_of(world, caster, AbilityId::ENCHANT_TOTEM),
+                    target,
+                ))
+            },
+            ..INERT
+        },
+    ),
+    // Passive.
+    (AbilityId::AFTERSHOCK, INERT),
+    (
+        AbilityId::ECHO_SLAM,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                plain(world.cast_echo_slam(caster, level_of(world, caster, AbilityId::ECHO_SLAM)))
+            },
+            ..INERT
+        },
+    ),
+    // Innate.
+    (AbilityId::SLUGGER, INERT),
 ];
 
 /// Every ability's hooks, indexed by [`AbilityId`] like

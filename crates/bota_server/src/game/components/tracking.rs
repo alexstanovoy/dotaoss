@@ -74,6 +74,10 @@ pub enum TrackingPayload {
         blockable: bool,
         reflected: bool,
     },
+    EchoSlam {
+        damage: i32,
+        damage_amp_bp: i32,
+    },
 }
 
 state_hash!(TrackingProjectile {
@@ -203,6 +207,14 @@ impl StateHash for TrackingPayload {
                 source_team.state_hash(fnv);
                 blockable.state_hash(fnv);
                 reflected.state_hash(fnv);
+            }
+            Self::EchoSlam {
+                damage,
+                damage_amp_bp,
+            } => {
+                fnv.u8(7);
+                damage.state_hash(fnv);
+                damage_amp_bp.state_hash(fnv);
             }
         }
     }

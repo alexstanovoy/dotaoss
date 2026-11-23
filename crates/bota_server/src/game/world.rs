@@ -119,6 +119,9 @@ world_tables! {
         pub immortal_structures: bool = false;
         /// Whether heroes keep at least 1 hp and never die.
         pub immortal_heroes: bool = false;
+        /// Active Earthshaker Fissure walls blocking movement and pathing.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub fissures: crate::game::Fissures = crate::game::Fissures::default();
         /// The map it is played on.
         pub map: &'static bota_core::MapDef = bota_core::map_of(bota_proto::MapId(0));
         /// Where every roll of the dice comes from.
@@ -1049,6 +1052,7 @@ impl World {
         self.tick_item_wave_c();
         self.tick_modifiers();
         self.tick_axe();
+        self.tick_earthshaker();
         self.tick_witch_doctor();
         self.tick_item_wave_d();
         self.tick_item_wave_e();
@@ -1158,6 +1162,15 @@ impl World {
             }
         }
         scroll_sights.extend(self.item_wave_d_sights());
+        for entity in self.entities.iter() {
+            if let Some(wave) = self.ground_wave.get(entity)
+                && let crate::game::WavePayload::SluggerBody { vision, .. } = wave.payload
+                && vision > 0
+                && let (Some(at), Some(&side)) = (self.pos(entity), self.team.get(entity))
+            {
+                scroll_sights.push((side, at, vision, true));
+            }
+        }
         scroll_sights.extend(self.map.base_blockers.iter().map(|blocker| {
             (
                 blocker.team,

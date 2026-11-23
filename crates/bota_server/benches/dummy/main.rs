@@ -222,6 +222,8 @@ fn bench_plan(group: &mut BenchmarkGroup<'_, WallTime>) {
             .get(hero)
             .copied()
             .expect("the hero has a side"),
+        fissures: &[],
+        skip_fissure_of: None,
     };
     let asks: Vec<LocalAsk> = PLAN_GOALS
         .iter()

@@ -470,6 +470,10 @@ pub struct Obstacles<'a> {
     /// Team-conditioned bodies belonging to the map.
     pub base_blockers: &'a [bota_core::BaseBlockerDef],
     pub team: Team,
+    /// Active Earthshaker Fissure walls blocking movement/pathing.
+    pub fissures: &'a [crate::game::Fissure],
+    /// Entity allowed to walk across its own Fissures (Aghanim's Shard free pathing).
+    pub skip_fissure_of: Option<crate::game::Entity>,
 }
 
 impl Obstacles<'_> {
@@ -481,17 +485,46 @@ impl Obstacles<'_> {
                 .iter()
                 .all(|&(at, theirs)| !centre.within(at, theirs + radius))
                 && self.map_fits(centre, radius)
+                && self.fissure_fits(centre, radius)
         }
     }
 
     /// Whether a body of a collision size can walk the straight segment.
     pub fn clear(&self, from: Vec2, to: Vec2, radius: Fixed) -> bool {
         self.map_clear(from, to, radius)
+            && self.fissure_clear(from, to, radius)
             && self.field.capsule_clear(from, to, radius)
             && self
                 .extra
                 .iter()
                 .all(|&(at, theirs)| !circle_stops(at, theirs, from, to, radius, true))
+    }
+
+    /// Whether a body may stand at `at` without overlapping any blocking Fissure wall.
+    pub fn fissure_fits(&self, at: Vec2, radius: Fixed) -> bool {
+        self.fissures.iter().all(|fissure| {
+            self.skip_fissure_of == Some(fissure.caster)
+                || segment_distance_squared(at, fissure.start, fissure.end)
+                    >= (rules::units(fissure.wall_radius) + radius).squared_raw()
+        })
+    }
+
+    /// Whether a continuous step `(from, to)` stays clear of every blocking Fissure wall.
+    /// A body already inside a wall may escape if moving farther from it.
+    pub fn fissure_clear(&self, from: Vec2, to: Vec2, radius: Fixed) -> bool {
+        self.fissures.iter().all(|fissure| {
+            if self.skip_fissure_of == Some(fissure.caster) {
+                return true;
+            }
+            let need = (rules::units(fissure.wall_radius) + radius).squared_raw();
+            let nearest = segment_segment_distance_squared(from, to, fissure.start, fissure.end);
+            if nearest >= need {
+                return true;
+            }
+            let at_from = segment_distance_squared(from, fissure.start, fissure.end);
+            let at_to = segment_distance_squared(to, fissure.start, fissure.end);
+            at_from < need && at_to > at_from
+        })
     }
 
     /// Whether a body may stand at a point among the team's map bodies.
@@ -545,6 +578,46 @@ pub fn circle_stops(
     }
     let at_from = from.distance_squared(at);
     !(escape && at_from < need && nearest >= at_from)
+}
+
+/// Exact integer squared distance (in raw Fixed² units) between two 2D line segments `ab` and `cd`.
+pub fn segment_segment_distance_squared(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> i64 {
+    if segments_intersect(a, b, c, d) {
+        return 0;
+    }
+    segment_distance_squared(a, c, d)
+        .min(segment_distance_squared(b, c, d))
+        .min(segment_distance_squared(c, a, b))
+        .min(segment_distance_squared(d, a, b))
+}
+
+fn segments_intersect(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> bool {
+    let orient = |p: Vec2, q: Vec2, r: Vec2| -> i8 {
+        let val = i128::from(q.x.raw - p.x.raw) * i128::from(r.y.raw - p.y.raw)
+            - i128::from(q.y.raw - p.y.raw) * i128::from(r.x.raw - p.x.raw);
+        if val > 0 {
+            1
+        } else if val < 0 {
+            -1
+        } else {
+            0
+        }
+    };
+    let on_box = |p: Vec2, q: Vec2, r: Vec2| {
+        q.x.raw >= p.x.raw.min(r.x.raw)
+            && q.x.raw <= p.x.raw.max(r.x.raw)
+            && q.y.raw >= p.y.raw.min(r.y.raw)
+            && q.y.raw <= p.y.raw.max(r.y.raw)
+    };
+    let o1 = orient(a, b, c);
+    let o2 = orient(a, b, d);
+    let o3 = orient(c, d, a);
+    let o4 = orient(c, d, b);
+    (o1 != o2 && o3 != o4)
+        || (o1 == 0 && on_box(a, c, b))
+        || (o2 == 0 && on_box(a, d, b))
+        || (o3 == 0 && on_box(c, a, d))
+        || (o4 == 0 && on_box(c, b, d))
 }
 
 /// A radius in whole world units, rounded up.

@@ -25,6 +25,7 @@ mod dead_shop;
 mod delay;
 mod determinism;
 mod disassembly;
+mod earthshaker;
 mod economy_events;
 mod enemy_base_shop;
 mod event_envelope;

@@ -309,6 +309,8 @@ pub fn find_path(field: &Clearance, from: Vec2, to: Vec2, collision: Fixed) -> V
         extra: &[],
         base_blockers: &[],
         team: Team::Neutral,
+        fissures: &[],
+        skip_fissure_of: None,
     };
     Planner::new().find_path(&ob, from, to, collision)
 }

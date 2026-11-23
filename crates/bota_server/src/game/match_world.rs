@@ -882,10 +882,23 @@ impl World {
         if let Some(reason) = self.cast_blocked(unit, ability, def) {
             return Err(reason);
         }
-        if !bota_core::ability_aimed_right(def, target) {
+        let scepter_totem = ability.id == bota_proto::AbilityId::ENCHANT_TOTEM
+            && self.has_scepter(unit)
+            && matches!(target, Target::None | Target::Pos(_))
+            || (ability.id == bota_proto::AbilityId::ENCHANT_TOTEM
+                && self.has_scepter(unit)
+                && matches!(target, Target::Unit(id) if *id == wire_id(unit)));
+        if !scepter_totem && !bota_core::ability_aimed_right(def, target) {
             return Err(RejectReason::WrongTargetKind);
         }
         if let Target::Unit(target) = target {
+            if scepter_totem {
+                return if self.short_of_mana_for_cast(unit, ability) {
+                    Err(RejectReason::NotEnoughMana)
+                } else {
+                    Ok(())
+                };
+            }
             let mark = self.seen_by(seat, *target)?;
             if ability.id == bota_proto::AbilityId::MANA_DRAIN && mark == unit {
                 return Err(RejectReason::WrongTargetKind);

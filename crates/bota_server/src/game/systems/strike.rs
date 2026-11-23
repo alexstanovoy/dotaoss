@@ -645,6 +645,43 @@ impl World {
                 continue;
             };
             let on = blow.target;
+            let totem_cleave = self.modifiers.get(by).and_then(|mods| {
+                mods.active().find_map(|held| match held.kind {
+                    ModifierKind::EnchantTotem { cleave_pct, .. } => Some(i32::from(cleave_pct)),
+                    _ => None,
+                })
+            });
+            if let Some(cleave_pct) = totem_cleave {
+                if let Some(mods) = self.modifiers.get_mut(by) {
+                    mods.0
+                        .retain(|held| !matches!(held.kind, ModifierKind::EnchantTotem { .. }));
+                }
+                if self.foes(by, on) && cleave_pct > 0 && !self.wears_illusion(by) {
+                    let bonus = self.aoe_bonus_of(by);
+                    self.cleave(
+                        by,
+                        Inflictor::Ability(bota_proto::AbilityId::ENCHANT_TOTEM),
+                        blow,
+                        Strike::Cleave {
+                            hero_pct: cleave_pct,
+                            creep_pct: cleave_pct,
+                            start_radius: bota_core::widened(
+                                rules::ENCHANT_TOTEM_SCEPTER_CLEAVE_START,
+                                bonus,
+                            ),
+                            end_radius: bota_core::widened(
+                                rules::ENCHANT_TOTEM_SCEPTER_CLEAVE_END,
+                                bonus,
+                            ),
+                            distance: bota_core::widened(
+                                rules::ENCHANT_TOTEM_SCEPTER_CLEAVE_DISTANCE,
+                                bonus,
+                            ),
+                        },
+                    );
+                }
+                self.refresh_stats_of(by);
+            }
             if !self.foes(by, on) {
                 continue;
             }

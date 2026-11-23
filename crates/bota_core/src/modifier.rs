@@ -677,6 +677,13 @@ macro_rules! with_modifier_kinds {
                 since: u32,
                 damage_amp_bp: i32,
             },
+            134 =>
+            /// Earthshaker's Enchant Totem attack buff: `+damage_pct` base attack damage,
+            /// `+100` attack range, True Strike, and optional Scepter cleave.
+            EnchantTotem {
+                damage_pct: i32,
+                cleave_pct: u8,
+            },
         }
     };
 }
@@ -885,6 +892,7 @@ impl ModifierKind {
             ModifierKind::StaticCharge { .. } => EffectId::MJOLLNIR_STATIC,
             ModifierKind::ConsecratedSpeed { .. } => EffectId::CONSECRATED_WRAPS_SPEED_BUFF,
             ModifierKind::StarforgeFrostfireBurn { .. } => EffectId::STARFORGE_FROSTFIRE_BURN,
+            ModifierKind::EnchantTotem { .. } => EffectId::ENCHANT_TOTEM,
         }
     }
 

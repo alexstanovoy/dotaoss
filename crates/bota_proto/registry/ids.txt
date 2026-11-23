@@ -817,3 +817,15 @@ effect 232 live modifier_meteor_hammer_burn
 effect 233 live modifier_item_mjollnir_static
 effect 234 live modifier_item_consecrated_wraps_speed_buff
 effect 235 live modifier_item_starforge_frostfire_burn
+hero 7 live npc_dota_hero_earthshaker
+ability 126 live earthshaker_fissure
+ability 127 live earthshaker_enchant_totem
+ability 128 live earthshaker_aftershock
+ability 129 live earthshaker_echo_slam
+ability 130 live earthshaker_slugger
+effect 236 live modifier_earthshaker_fissure_stun
+effect 237 live modifier_earthshaker_fissure_shard_pathing
+effect 238 live modifier_earthshaker_enchant_totem
+effect 239 live modifier_earthshaker_enchant_totem_leap
+effect 240 live modifier_earthshaker_aftershock
+effect 241 live modifier_earthshaker_slugger

@@ -128,6 +128,22 @@ pub enum Talent {
     ParalyzingCaskBounces,
     /// +35 Death Ward damage (`special_bonus_unique_witch_doctor_5`).
     DeathWardDamage,
+    /// +75 Fissure damage (`special_bonus_unique_earthshaker_4`).
+    FissureDamage,
+    /// +25 Base Attack Damage (`special_bonus_attack_base_damage_25`).
+    AttackBaseDamage25,
+    /// +50 Aftershock damage (`special_bonus_unique_earthshaker_6`).
+    AftershockDamage,
+    /// +200 Fissure cast range (`special_bonus_unique_earthshaker_3`).
+    FissureRange,
+    /// +65% Enchant Totem base damage (`special_bonus_unique_earthshaker_totem_damage`).
+    EnchantTotemDamage,
+    /// +45 Echo Slam echo damage (`special_bonus_unique_earthshaker_2`).
+    EchoSlamDamage,
+    /// -1.5s Enchant Totem cooldown (`special_bonus_unique_earthshaker`).
+    EnchantTotemCooldown,
+    /// -50% Echo Slam cooldown (`special_bonus_unique_earthshaker_echo_cd`).
+    EchoSlamCooldown,
 }
 
 impl Talent {
@@ -196,6 +212,14 @@ impl Talent {
             Talent::VoodooRestorationMaxHpHeal => "special_bonus_unique_witch_doctor_2",
             Talent::ParalyzingCaskBounces => "special_bonus_unique_witch_doctor_3",
             Talent::DeathWardDamage => "special_bonus_unique_witch_doctor_5",
+            Talent::FissureDamage => "special_bonus_unique_earthshaker_4",
+            Talent::AttackBaseDamage25 => "special_bonus_attack_base_damage_25",
+            Talent::AftershockDamage => "special_bonus_unique_earthshaker_6",
+            Talent::FissureRange => "special_bonus_unique_earthshaker_3",
+            Talent::EnchantTotemDamage => "special_bonus_unique_earthshaker_totem_damage",
+            Talent::EchoSlamDamage => "special_bonus_unique_earthshaker_2",
+            Talent::EnchantTotemCooldown => "special_bonus_unique_earthshaker",
+            Talent::EchoSlamCooldown => "special_bonus_unique_earthshaker_echo_cd",
         }
     }
 }
@@ -234,6 +258,7 @@ pub enum StatTalent {
     Armor(i32),
     MovementSpeed(i32),
     AttackDamage(i32),
+    AttackBaseDamage(i32),
     AttackSpeed(i32),
     MagicResistance(i32),
     SpellLifesteal(i32),
@@ -260,6 +285,8 @@ pub fn stat_talent(key: &str) -> Option<StatTalent> {
         StatTalent::MovementSpeed
     } else if suffix_is_digits("special_bonus_attack_damage_") {
         StatTalent::AttackDamage
+    } else if suffix_is_digits("special_bonus_attack_base_damage_") {
+        StatTalent::AttackBaseDamage
     } else if suffix_is_digits("special_bonus_attack_speed_") {
         StatTalent::AttackSpeed
     } else if suffix_is_digits("special_bonus_magic_resistance_") {

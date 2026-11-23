@@ -31,6 +31,7 @@
 //!    the keys and the numbers.
 
 pub mod axe;
+pub mod earthshaker;
 pub mod lion;
 pub mod pudge;
 pub mod queen_of_pain;
@@ -61,9 +62,11 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     queen_of_pain::HERO,
     axe::HERO,
     witch_doctor::HERO,
+    earthshaker::HERO,
 ];
 
 pub use axe::{AXE, AXE_TALENTS, culling_blade_armor_bonus, one_man_army_strength};
+pub use earthshaker::{EARTHSHAKER, EARTHSHAKER_TALENTS, slugger_body_damage};
 pub use lion::{LION, LION_TALENTS, earth_spike_travel_distance, finger_of_death_damage};
 pub use queen_of_pain::{
     QUEEN_OF_PAIN, QUEEN_OF_PAIN_TALENTS, shadow_strike_slow_pct, sonic_wave_tick_damage,

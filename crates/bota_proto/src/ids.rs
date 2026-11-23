@@ -64,6 +64,8 @@ impl HeroId {
     pub const AXE: HeroId = HeroId(5);
     /// Witch Doctor, Zharvakko.
     pub const WITCH_DOCTOR: HeroId = HeroId(6);
+    /// Earthshaker, Raigor Stonehoof.
+    pub const EARTHSHAKER: HeroId = HeroId(7);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -197,6 +199,16 @@ impl AbilityId {
     pub const GRIS_GRIS: AbilityId = AbilityId(124);
     /// Witch Doctor's Death Ward (`witch_doctor_death_ward`): channeled Pure-damage ward.
     pub const DEATH_WARD: AbilityId = AbilityId(125);
+    /// Earthshaker's Fissure (`earthshaker_fissure`): impassable line wall, damage and stun.
+    pub const FISSURE: AbilityId = AbilityId(126);
+    /// Earthshaker's Enchant Totem (`earthshaker_enchant_totem`): empowered melee attack (Scepter leap + cleave).
+    pub const ENCHANT_TOTEM: AbilityId = AbilityId(127);
+    /// Earthshaker's Aftershock (`earthshaker_aftershock`): passive AoE stun and damage on ability casts.
+    pub const AFTERSHOCK: AbilityId = AbilityId(128);
+    /// Earthshaker's Echo Slam (`earthshaker_echo_slam`): AoE initial damage plus bouncing echoes.
+    pub const ECHO_SLAM: AbilityId = AbilityId(129);
+    /// Earthshaker's Slugger (`earthshaker_slugger`): passive innate launching slain enemies as projectiles.
+    pub const SLUGGER: AbilityId = AbilityId(130);
 }
 
 /// Selects one purchasable item.
@@ -830,6 +842,18 @@ impl EffectId {
     pub const CONSECRATED_WRAPS_SPEED_BUFF: EffectId = EffectId(234);
     /// Starforge passive Frostfire Burn on stun expiry (`modifier_item_starforge_frostfire_burn`).
     pub const STARFORGE_FROSTFIRE_BURN: EffectId = EffectId(235);
+    /// Earthshaker's Fissure stun (`modifier_earthshaker_fissure_stun`).
+    pub const FISSURE_STUN: EffectId = EffectId(236);
+    /// Earthshaker's Shard free pathing over his own Fissure (`modifier_earthshaker_fissure_shard_pathing`).
+    pub const FISSURE_SHARD_PATHING: EffectId = EffectId(237);
+    /// Earthshaker's Enchant Totem attack empowerment (`modifier_earthshaker_enchant_totem`).
+    pub const ENCHANT_TOTEM: EffectId = EffectId(238);
+    /// Earthshaker's Scepter Enchant Totem leap (`modifier_earthshaker_enchant_totem_leap`).
+    pub const ENCHANT_TOTEM_LEAP: EffectId = EffectId(239);
+    /// Earthshaker's Aftershock stun (`modifier_earthshaker_aftershock`).
+    pub const AFTERSHOCK_STUN: EffectId = EffectId(240);
+    /// Earthshaker's Slugger innate passive (`modifier_earthshaker_slugger`).
+    pub const SLUGGER: EffectId = EffectId(241);
 }
 
 /// An index into a unit's ability slots, as listed in

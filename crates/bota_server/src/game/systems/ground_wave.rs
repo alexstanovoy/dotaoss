@@ -144,6 +144,11 @@ impl World {
                 stun_ticks,
             } => self.apply_earth_spike_hit(victim, wave.owner, damage, damage_amp_bp, stun_ticks),
             WavePayload::SonicWave { .. } => self.apply_sonic_wave_hit(victim, wave),
+            WavePayload::SluggerBody {
+                damage,
+                damage_amp_bp,
+                ..
+            } => self.apply_slugger_body_hit(victim, wave.owner, damage, damage_amp_bp),
         }
     }
 }

@@ -231,6 +231,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                         StatTalent::Armor(v) => now.armor += kept(illusion, Fixed::from_int(v)),
                         StatTalent::MovementSpeed(v) => now.move_speed += Fixed::from_int(v),
                         StatTalent::AttackDamage(v) => sums.bonus_damage += kept(illusion, v),
+                        StatTalent::AttackBaseDamage(v) => now.damage += kept(illusion, v),
                         StatTalent::AttackSpeed(v) => now.attack_speed += Fixed::from_int(v),
                         StatTalent::MagicResistance(v) => {
                             talent_magic_resist_pct += kept(illusion, v);
@@ -864,6 +865,11 @@ fn add_modifiers<'a>(
                     .unwrap_or(i32::MAX)
                     .saturating_mul(wearer.finger_per_kill);
                 sums.bonus_damage += kept(wearer.illusion, base_punch.saturating_add(extra));
+            }
+            ModifierKind::EnchantTotem { damage_pct, .. } => {
+                sums.damage_pct += damage_pct;
+                now.attack_range += Fixed::from_int(rules::ENCHANT_TOTEM_BONUS_RANGE);
+                now.accuracy = now.accuracy.or(Odds::percent(100));
             }
             ModifierKind::BloodGrenade { .. } => {
                 let slow = grenade_of(held.inflictor).map_or(0, |spec| spec.slow_pct);

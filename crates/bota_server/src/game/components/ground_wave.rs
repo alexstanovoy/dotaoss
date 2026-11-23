@@ -32,6 +32,11 @@ pub enum WavePayload {
         knockback_ticks: u16,
         tick_rate_ticks: u16,
     },
+    SluggerBody {
+        damage: i32,
+        damage_amp_bp: i32,
+        vision: i32,
+    },
 }
 
 /// A directional ground wave or expanding cone travelling along the map.
@@ -117,6 +122,16 @@ impl StateHash for WavePayload {
                 knockback_distance.state_hash(fnv);
                 knockback_ticks.state_hash(fnv);
                 tick_rate_ticks.state_hash(fnv);
+            }
+            Self::SluggerBody {
+                damage,
+                damage_amp_bp,
+                vision,
+            } => {
+                fnv.u8(2);
+                damage.state_hash(fnv);
+                damage_amp_bp.state_hash(fnv);
+                vision.state_hash(fnv);
             }
         }
     }

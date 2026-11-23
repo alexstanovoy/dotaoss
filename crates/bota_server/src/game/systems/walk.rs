@@ -65,6 +65,8 @@ impl World {
             extra,
             base_blockers: self.walking_base_blockers(entity),
             team: self.team.get(entity).copied().unwrap_or(Team::Neutral),
+            fissures: &self.fissures,
+            skip_fissure_of: self.has_fissure_free_pathing(entity).then_some(entity),
         }
     }
 
@@ -972,6 +974,8 @@ impl World {
             extra: &[],
             base_blockers: self.walking_base_blockers(entity),
             team: self.team.get(entity).copied().unwrap_or(Team::Neutral),
+            fissures: &self.fissures,
+            skip_fissure_of: self.has_fissure_free_pathing(entity).then_some(entity),
         };
         let kept = keeps_route(
             &Obstacles {

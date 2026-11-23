@@ -451,6 +451,28 @@ fn every_modifier() -> Vec<ModifierKind> {
             damage_amp_bp: 10_000,
         },
         ModifierKind::StaticCharge { next_proc_tick: 0 },
+        ModifierKind::EnchantTotem {
+            damage_pct: 100,
+            cleave_pct: 0,
+        },
+        ModifierKind::StatBuff {
+            effect: EffectId::FISSURE_SHARD_PATHING,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: true,
+        },
+        ModifierKind::StatBuff {
+            effect: EffectId::SLUGGER,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: true,
+        },
+        ModifierKind::Control {
+            control: bota_core::Control::Stun,
+            effect: EffectId::FISSURE_STUN,
+        },
+        ModifierKind::Control {
+            control: bota_core::Control::Stun,
+            effect: EffectId::AFTERSHOCK_STUN,
+        },
     ];
     // What every item that lays something lays.
     every.extend(
@@ -521,6 +543,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::RuneDisguise
             | ModifierKind::RuneShield { .. }
             | ModifierKind::BottleRegeneration { .. }
+            | ModifierKind::EnchantTotem { .. }
             | ModifierKind::Laid { .. }
             | ModifierKind::Ethereal { .. }
             | ModifierKind::TwinGateActive
@@ -796,6 +819,7 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
         "modifier_item_starforge_frostfire_burn",
     ),
     ("StaticCharge", "modifier_item_mjollnir_static"),
+    ("EnchantTotem", "modifier_earthshaker_enchant_totem"),
 ];
 
 /// A value's variant name, as its `Debug` spells it.
@@ -862,6 +886,10 @@ fn every_effect_is_shown_under_its_registered_id() {
         .collect();
     shown.push((EffectId::FORTIFIED.0, "modifier_fountain_glyph".to_string()));
     shown.push((EffectId::ILLUSION.0, "modifier_illusion".to_string()));
+    shown.push((
+        EffectId::ENCHANT_TOTEM_LEAP.0,
+        "modifier_earthshaker_enchant_totem_leap".to_string(),
+    ));
     for entry in NEUTRAL_ABILITIES {
         let Some(effect) = spell_effect(entry.ability) else {
             continue;

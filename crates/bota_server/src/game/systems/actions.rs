@@ -161,6 +161,16 @@ impl World {
         if id == bota_proto::AbilityId::BATTLE_HUNGER {
             return rules::BATTLE_HUNGER_RANGE[idx.min(rules::BATTLE_HUNGER_RANGE.len() - 1)];
         }
+        if id == bota_proto::AbilityId::FISSURE {
+            return self.talented(entity, rules::FISSURE_RANGE_VALUE, idx).int();
+        }
+        if id == bota_proto::AbilityId::ENCHANT_TOTEM {
+            return if self.has_scepter(entity) {
+                rules::ENCHANT_TOTEM_SCEPTER_DISTANCE
+            } else {
+                0
+            };
+        }
         bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
     }
 

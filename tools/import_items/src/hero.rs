@@ -75,7 +75,7 @@ const READ: [&str; 6] = [
 ];
 
 /// Keys known and left out: presentation, cosmetics, the bot's script and the draft modes.
-const LEFT_OUT: [&str; 54] = [
+const LEFT_OUT: [&str; 55] = [
     "AbilityDraftAbilities",
     "AbilityPreview",
     "Adjectives",
@@ -129,6 +129,7 @@ const LEFT_OUT: [&str; 54] = [
     "AbilityTalentStart",
     "HUD",
     "ARDMDisabled",
+    "NoCombine",
     "TurnRate",
 ];
 

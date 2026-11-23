@@ -301,6 +301,10 @@ impl World {
     /// Lands a leaping caster: every foe within the spell's radius takes its damage and slow, and
     /// the caster leaps on while it has leaps left.
     fn land_leap(&mut self, caster: Entity, leap: Leaping) {
+        if leap.ability == bota_proto::AbilityId::ENCHANT_TOTEM {
+            self.land_enchant_totem(caster);
+            return;
+        }
         let Some(ability) = NeutralAbility::of(leap.ability) else {
             return;
         };

@@ -346,6 +346,8 @@ fn the_long_pather_reads_the_ground_as_it_now_stands() {
             extra: &[],
             base_blockers: &[],
             team: bota_proto::Team::Neutral,
+            fissures: &[],
+            skip_fissure_of: None,
         };
         let corners = planner.find_path(&ob, gap.a, gap.b, collision);
         (length(gap.a, &corners), nearest(gap.a, &corners, gap.tree))
@@ -368,6 +370,8 @@ fn the_long_pather_reads_the_ground_as_it_now_stands() {
         extra: &[],
         base_blockers: &[],
         team: bota_proto::Team::Neutral,
+        fissures: &[],
+        skip_fissure_of: None,
     };
     let again = Planner::new().find_path(&ob, gap.a, gap.b, collision);
     assert_eq!(length(gap.a, &again), through);

@@ -13,6 +13,7 @@ mod control;
 pub use control::{Reach, order_reach};
 mod courier;
 mod disassemble;
+mod earthshaker;
 mod econ;
 mod feast;
 mod fiend;

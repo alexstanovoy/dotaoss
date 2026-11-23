@@ -185,6 +185,8 @@ impl World {
                 extra: &[],
                 base_blockers: self.map.base_blockers,
                 team: body.team,
+                fissures: &self.fissures,
+                skip_fissure_of: None,
             }
             .map_fits(at, body.radius + LANDING_MARGIN)
     }

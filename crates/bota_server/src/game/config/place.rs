@@ -84,6 +84,8 @@ pub fn lane_routes_on(
             extra: &[],
             base_blockers: map.base_blockers,
             team,
+            fissures: &[],
+            skip_fissure_of: None,
         };
         [
             walk_lane(map, &ob, planner, team, rules::LANE_MID),

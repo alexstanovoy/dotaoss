@@ -320,6 +320,7 @@ impl World {
         self.feed_souls(entity, killer);
         if let Some(k) = killer {
             self.clear_battle_hunger_on_kill(k);
+            self.on_kill_slugger(k, entity);
         }
         let kind = self.kind.get(entity).copied();
         let side = self.team.get(entity).copied();
