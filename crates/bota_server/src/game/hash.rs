@@ -225,6 +225,10 @@ pub(super) const fn modifier_hash_tag(kind: &ModifierKind) -> u8 {
         ModifierKind::FingerPunch { .. } => 81,
         ModifierKind::ToHellAndBackBuff { .. } => 82,
         ModifierKind::ToHellAndBackRespawnBuff { .. } => 83,
+        ModifierKind::ShadowStrike { .. } => 84,
+        ModifierKind::SonicWaveDamage { .. } => 85,
+        ModifierKind::SonicWaveKnockback { .. } => 86,
+        ModifierKind::Succubus => 87,
     }
 }
 
@@ -260,7 +264,8 @@ impl StateHash for ModifierKind {
             | ModifierKind::WrathOfGod
             | ModifierKind::StormboltHide
             | ModifierKind::EarthSpikeStun
-            | ModifierKind::FingerOfDeathGrace => {}
+            | ModifierKind::FingerOfDeathGrace
+            | ModifierKind::Succubus => {}
             ModifierKind::FountainDamage { stacks }
             | ModifierKind::NeutralUpgrade { count: stacks }
             | ModifierKind::FleshHeap { count: stacks }
@@ -312,6 +317,49 @@ impl StateHash for ModifierKind {
             ModifierKind::FingerPunch { level, cleave_pct } => {
                 fnv.u8(level);
                 fnv.u8(cleave_pct);
+            }
+            ModifierKind::ShadowStrike {
+                slow_pct,
+                tick_damage,
+                interval_ticks,
+                since,
+                scepter_scream,
+                damage_amp_bp,
+            } => {
+                fnv.u8(slow_pct);
+                fnv.i32(tick_damage);
+                fnv.u32(u32::from(interval_ticks));
+                fnv.u32(since);
+                fnv.some(scepter_scream);
+                fnv.i32(damage_amp_bp);
+            }
+            ModifierKind::SonicWaveDamage {
+                total_damage,
+                tick_rate_ticks,
+                total_beats,
+                beats_done,
+                since,
+                damage_amp_bp,
+            } => {
+                fnv.i32(total_damage);
+                fnv.u32(u32::from(tick_rate_ticks));
+                fnv.u32(u32::from(total_beats));
+                fnv.u32(u32::from(beats_done));
+                fnv.u32(since);
+                fnv.i32(damage_amp_bp);
+            }
+            ModifierKind::SonicWaveKnockback {
+                dir_x_milli,
+                dir_y_milli,
+                distance,
+                total_ticks,
+                step_done,
+            } => {
+                fnv.i32(i32::from(dir_x_milli));
+                fnv.i32(i32::from(dir_y_milli));
+                fnv.i32(distance);
+                fnv.u32(u32::from(total_ticks));
+                fnv.u32(u32::from(step_done));
             }
             ModifierKind::Warcry {
                 armor,

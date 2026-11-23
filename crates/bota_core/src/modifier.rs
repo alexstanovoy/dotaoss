@@ -462,6 +462,45 @@ pub enum ModifierKind {
     ToHellAndBackRespawnBuff {
         spell_amp_pct: i32,
     },
+    /// Queen of Pain's Shadow Strike debuff (`modifier_queenofpain_shadow_strike`):
+    /// periodic magical damage, linearly decaying movement slow, and `<25%` HP ally deny.
+    ShadowStrike {
+        /// Initial slow magnitude (positive percent, e.g. 25..55).
+        slow_pct: u8,
+        /// Magical damage dealt per interval tick.
+        tick_damage: i32,
+        /// Ticks between periodic damage beats (`90` for 3.0s, `60` for 2.0s w/ L15 talent).
+        interval_ticks: u16,
+        /// Game tick when applied (for periodic DoT cadence).
+        since: u32,
+        /// Whether Aghanim's Scepter emits a Scream of Pain when ending/dispelled/re-applied on a hero.
+        scepter_scream: bool,
+        /// Snapshot of outgoing spell amp when applied.
+        damage_amp_bp: i32,
+    },
+    /// Queen of Pain's Sonic Wave Pure damage over time (`modifier_queenofpain_sonic_wave_damage`).
+    SonicWaveDamage {
+        total_damage: i32,
+        tick_rate_ticks: u16,
+        total_beats: u16,
+        beats_done: u16,
+        since: u32,
+        damage_amp_bp: i32,
+    },
+    /// Queen of Pain's Sonic Wave forced knockback (`modifier_queenofpain_sonic_wave_knockback`).
+    SonicWaveKnockback {
+        /// Unit direction vector scaled by 1000 (`[-1000, 1000]`).
+        dir_x_milli: i16,
+        dir_y_milli: i16,
+        /// Total knockback distance in world units (widened by AoE bonus).
+        distance: i32,
+        /// Total duration in ticks (`42` for 1.4s).
+        total_ticks: u16,
+        /// Ticks already stepped (`0..total_ticks`).
+        step_done: u16,
+    },
+    /// Queen of Pain's Succubus innate (`modifier_queenofpain_succubus`): breakable.
+    Succubus,
 }
 
 impl ModifierKind {
@@ -571,6 +610,10 @@ impl ModifierKind {
             ModifierKind::ToHellAndBackRespawnBuff { .. } => {
                 EffectId::LION_TO_HELL_AND_BACK_RESPAWN_BUFF
             }
+            ModifierKind::ShadowStrike { .. } => EffectId::QOP_SHADOW_STRIKE,
+            ModifierKind::SonicWaveDamage { .. } => EffectId::QOP_SONIC_WAVE_DAMAGE,
+            ModifierKind::SonicWaveKnockback { .. } => EffectId::QOP_SONIC_WAVE_KNOCKBACK,
+            ModifierKind::Succubus => EffectId::QOP_SUCCUBUS,
         }
     }
 
@@ -684,7 +727,10 @@ impl ModifierKind {
             ModifierKind::Burning { .. }
             | ModifierKind::Dismembered { .. }
             | ModifierKind::Rot { .. } => StatusFlags::DOT,
-            ModifierKind::Rotting { .. } => StatusFlags::SLOWED | StatusFlags::DOT,
+            ModifierKind::Rotting { .. } | ModifierKind::ShadowStrike { .. } => {
+                StatusFlags::SLOWED | StatusFlags::DOT
+            }
+            ModifierKind::SonicWaveDamage { .. } => StatusFlags::DOT,
             ModifierKind::Feared => StatusFlags::FEARED,
             ModifierKind::BloodGrenade { .. } => StatusFlags::SLOWED | StatusFlags::DOT,
             ModifierKind::Laid { item, .. } => match crate::ITEMS[item.0 as usize].on_attack {

@@ -173,6 +173,30 @@ fn every_modifier() -> Vec<ModifierKind> {
         },
         ModifierKind::ToHellAndBackBuff { debuff_amp_pct: 20 },
         ModifierKind::ToHellAndBackRespawnBuff { spell_amp_pct: 15 },
+        ModifierKind::ShadowStrike {
+            slow_pct: 25,
+            tick_damage: 25,
+            interval_ticks: 90,
+            since: 1,
+            scepter_scream: false,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::SonicWaveDamage {
+            total_damage: 325,
+            tick_rate_ticks: 3,
+            total_beats: 14,
+            beats_done: 0,
+            since: 1,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::SonicWaveKnockback {
+            dir_x_milli: 1000,
+            dir_y_milli: 0,
+            distance: 350,
+            total_ticks: 42,
+            step_done: 0,
+        },
+        ModifierKind::Succubus,
     ];
     // What every item that lays something lays.
     every.extend(
@@ -272,7 +296,11 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::FingerOfDeathKillCounter { .. }
             | ModifierKind::FingerPunch { .. }
             | ModifierKind::ToHellAndBackBuff { .. }
-            | ModifierKind::ToHellAndBackRespawnBuff { .. } => {}
+            | ModifierKind::ToHellAndBackRespawnBuff { .. }
+            | ModifierKind::ShadowStrike { .. }
+            | ModifierKind::SonicWaveDamage { .. }
+            | ModifierKind::SonicWaveKnockback { .. }
+            | ModifierKind::Succubus => {}
         }
     }
     every
@@ -437,6 +465,13 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
         "ToHellAndBackRespawnBuff",
         "modifier_lion_to_hell_and_back_respawn_buff",
     ),
+    ("ShadowStrike", "modifier_queenofpain_shadow_strike"),
+    ("SonicWaveDamage", "modifier_queenofpain_sonic_wave_damage"),
+    (
+        "SonicWaveKnockback",
+        "modifier_queenofpain_sonic_wave_knockback",
+    ),
+    ("Succubus", "modifier_queenofpain_succubus"),
 ];
 
 /// A value's variant name, as its `Debug` spells it.

@@ -63,6 +63,7 @@ mod orders;
 mod pudge;
 mod pudge_talents;
 mod purchase_rules;
+mod queen_of_pain;
 mod queue;
 mod runes;
 mod scan;

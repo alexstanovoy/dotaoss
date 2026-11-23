@@ -123,6 +123,8 @@ impl Behavior {
     pub const SKIP_FOR_KEYBINDS: Behavior = Behavior(1 << 25);
     /// Supports alternate-cast toggle (`Order::ToggleAuto`).
     pub const ALT_CASTABLE: Behavior = Behavior(1 << 26);
+    /// Shown in the hero's innate UI slot (`DOTA_ABILITY_BEHAVIOR_INNATE_UI`).
+    pub const INNATE_UI: Behavior = Behavior(1 << 27);
 
     /// Both sets of flags.
     pub const fn and(self, other: Behavior) -> Behavior {

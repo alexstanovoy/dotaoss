@@ -350,6 +350,19 @@ const EFFECT_ROWS: &[EffectDef] = &[
     buff(150, "modifier_lion_finger_punch"),
     buff(151, "modifier_lion_to_hell_and_back_buff"),
     buff(152, "modifier_lion_to_hell_and_back_respawn_buff"),
+    dispellable_debuff(153, "modifier_queenofpain_shadow_strike"),
+    EffectDef {
+        dispellable: false,
+        ..debuff(154, "modifier_queenofpain_sonic_wave_damage")
+    },
+    EffectDef {
+        dispellable: false,
+        ..debuff(155, "modifier_queenofpain_sonic_wave_knockback")
+    },
+    EffectDef {
+        kept_through_death: true,
+        ..hidden(156, "modifier_queenofpain_succubus")
+    },
 ];
 
 /// How many effect ids the protocol has ever handed out, retired ones

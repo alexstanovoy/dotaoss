@@ -3,9 +3,10 @@
 use bota_core::{
     AMPLIFY_DAMAGE_PCT, AMPLIFY_SPELL_AMP_BP, ARCANE_COOLDOWN_CUT_BP, ARCANE_MANA_CUT_BP, Buff,
     Carried, Growth, HASTE_RUNE_SPEED, INVISIBILITY_FADE_TICKS, ModifierKind, NeutralAbility, Odds,
-    Regen, Stat, TALENT_ARMOR, TALENT_MOVE_SPEED_20, TALENT_SPELL_LIFESTEAL_PCT, Talent, UnitDef,
-    agility_armor, agility_attack_speed, cut_rate, fixed, intelligence_magic_resist_bp, item_def,
-    primary_damage, regen, rules, soul_damage, spell_buff,
+    Regen, Stat, TALENT_ARMOR, TALENT_ATTACK_DAMAGE_35, TALENT_MOVE_SPEED_20,
+    TALENT_SPELL_LIFESTEAL_PCT, TALENT_STRENGTH_7, Talent, UnitDef, agility_armor,
+    agility_attack_speed, cut_rate, fixed, intelligence_magic_resist_bp, item_def, primary_damage,
+    regen, rules, soul_damage, spell_buff,
 };
 use bota_proto::{Attributes, Fixed, ModifierSpec};
 
@@ -179,6 +180,12 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             }
             if book.has_talent(Talent::MoveSpeed20) {
                 now.move_speed += Fixed::from_int(TALENT_MOVE_SPEED_20);
+            }
+            if book.has_talent(Talent::Strength7) {
+                now.attributes.strength += Fixed::from_int(TALENT_STRENGTH_7);
+            }
+            if book.has_talent(Talent::AttackDamage35) {
+                sums.bonus_damage += kept(illusion, TALENT_ATTACK_DAMAGE_35);
             }
         }
         // A Break leaves the flesh heap whole, and the souls held work on:
@@ -798,6 +805,14 @@ fn add_modifiers<'a>(
                     );
                 }
             }
+            ModifierKind::ShadowStrike { slow_pct, .. } => {
+                let left = held.ticks_left.unwrap_or(0);
+                let total = held
+                    .ticks_total
+                    .unwrap_or(rules::SHADOW_STRIKE_DURATION_TICKS);
+                let cur = bota_core::shadow_strike_slow_pct(i32::from(slow_pct), left, total);
+                sums.pace.change(-cur);
+            }
             ModifierKind::DelayedSpell { .. }
             | ModifierKind::AuraEmitter { .. }
             | ModifierKind::Control { .. }
@@ -839,7 +854,10 @@ fn add_modifiers<'a>(
             | ModifierKind::EarthSpikeStun
             | ModifierKind::FingerOfDeathDelay { .. }
             | ModifierKind::FingerOfDeathGrace
-            | ModifierKind::FingerOfDeathKillCounter { .. } => {}
+            | ModifierKind::FingerOfDeathKillCounter { .. }
+            | ModifierKind::SonicWaveDamage { .. }
+            | ModifierKind::SonicWaveKnockback { .. }
+            | ModifierKind::Succubus => {}
         }
     }
 }

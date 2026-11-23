@@ -312,6 +312,16 @@ impl World {
         ) else {
             return false;
         };
+        if kind == bota_proto::UnitKind::Hero
+            && self.modifiers.get(entity).is_some_and(|mods| {
+                mods.active()
+                    .any(|held| matches!(held.kind, bota_core::ModifierKind::ShadowStrike { .. }))
+            })
+        {
+            return i64::from(health.hp.raw) * 100
+                < i64::from(stats.max_hp.raw)
+                    * i64::from(bota_core::rules::SHADOW_STRIKE_DENY_HP_PCT);
+        }
         deniable(kind, health.hp, stats.max_hp)
     }
 

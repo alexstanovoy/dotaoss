@@ -155,6 +155,9 @@ impl World {
         if id == bota_proto::AbilityId::HEX {
             return rules::HEX_RANGE[idx.min(rules::HEX_RANGE.len() - 1)];
         }
+        if id == bota_proto::AbilityId::SHADOW_STRIKE {
+            return rules::SHADOW_STRIKE_RANGE[idx.min(rules::SHADOW_STRIKE_RANGE.len() - 1)];
+        }
         bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
     }
 
@@ -213,6 +216,7 @@ impl World {
     /// flies on.
     pub(crate) fn disjoint(&mut self, unit: Entity) {
         self.disjoint_storm_bolts(unit);
+        self.disjoint_qop_daggers(unit);
         let entities = self.take_entity_snapshot();
         for entity in entities.iter().copied() {
             let aimed = self
@@ -310,7 +314,11 @@ impl World {
         let Some(stats) = self.stats.get(entity).copied() else {
             return;
         };
-        let gain = attack_gain(stats.attack_speed);
+        let bonus_as = self.shadow_strike_attack_speed_bonus(
+            entity,
+            self.target.get(entity).map(|target| target.0),
+        );
+        let gain = attack_gain(stats.attack_speed + bota_proto::Fixed::from_int(bonus_as));
         let carry = if 0 < action.attack_cooldown && action.attack_cooldown <= gain {
             gain - action.attack_cooldown
         } else {
@@ -397,7 +405,8 @@ impl World {
         stats: &Stats,
         held: bool,
     ) -> bool {
-        let gain = attack_gain(stats.attack_speed);
+        let bonus_as = self.shadow_strike_attack_speed_bonus(entity, Some(target));
+        let gain = attack_gain(stats.attack_speed + bota_proto::Fixed::from_int(bonus_as));
         let phase = match phase {
             ActionPhase::Before { progress } => {
                 if held

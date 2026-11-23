@@ -899,23 +899,30 @@ impl World {
     /// overkill damage dealt to a unit").
     pub fn steal_spell_life(&mut self, felt: &[Landed]) {
         for blow in felt {
-            let spell = match blow.kind {
-                DamageKind::Pure => false,
-                DamageKind::Physical => blow.spell,
-                DamageKind::Magical => true,
-            };
             let Some(by) = blow.source.filter(|by| self.entities.contains(*by)) else {
                 continue;
             };
-            let pct = self
+            let has_succubus = self.has_active_succubus(by);
+            let spell = match blow.kind {
+                DamageKind::Pure => blow.spell && has_succubus,
+                DamageKind::Physical => blow.spell,
+                DamageKind::Magical => true,
+            };
+            let base_pct = self
                 .stats
                 .get(by)
                 .map_or(0, |stats| stats.spell_lifesteal_pct);
             let on = blow.target;
+            let succubus_bp = if has_succubus {
+                self.succubus_lifesteal_bp(by, on)
+            } else {
+                0
+            };
+            let total_bp = base_pct.saturating_mul(100).saturating_add(succubus_bp);
             let target = self.kind.get(on).copied();
             if !spell
                 || blow.removal
-                || pct <= 0
+                || total_bp <= 0
                 || blow.amount <= 0
                 || !self.foes(by, on)
                 || self.wears(on, ModifierKind::Illusion)
@@ -928,7 +935,7 @@ impl World {
             } else {
                 rules::SPELL_LIFESTEAL_CREEP_PCT
             };
-            self.mend_part(by, share_of(blow.amount, pct, creep_pct));
+            self.mend_part(by, share_of_bp(blow.amount, total_bp, creep_pct));
         }
     }
 
@@ -1193,6 +1200,18 @@ fn share_of(amount: i32, pct: i32, creep_pct: i32) -> Fixed {
         * i64::from(creep_pct)
         * i64::from(Fixed::from_int(1).raw)
         / 10_000;
+    Fixed {
+        raw: raw.clamp(0, i64::from(i32::MAX)) as i32,
+    }
+}
+
+/// `bp` basis points (`100 bp = 1%`) of `amount`, and `creep_pct` percent of that.
+fn share_of_bp(amount: i32, bp: i32, creep_pct: i32) -> Fixed {
+    let raw = i64::from(amount)
+        * i64::from(bp)
+        * i64::from(creep_pct)
+        * i64::from(Fixed::from_int(1).raw)
+        / 1_000_000;
     Fixed {
         raw: raw.clamp(0, i64::from(i32::MAX)) as i32,
     }

@@ -51,6 +51,7 @@ fn shortened_by_resistance(kind: ModifierKind) -> bool {
                 | ModifierKind::Rotting { .. }
                 | ModifierKind::MagicBroken { .. }
                 | ModifierKind::BloodGrenade { .. }
+                | ModifierKind::ShadowStrike { .. }
                 | ModifierKind::Rooted
                 | ModifierKind::Disarmed
                 | ModifierKind::Broken
@@ -100,6 +101,7 @@ impl World {
         power: crate::game::DispelPower,
     ) {
         let mut changes = super::restoration::Changes::of(self.modifiers.get(on));
+        let mut scepter_screams: Vec<Entity> = Vec::new();
         if let Some(mods) = self.modifiers.get_mut(on) {
             mods.0.retain(|m| {
                 let remove = !m.kind.undispellable()
@@ -113,11 +115,22 @@ impl World {
                     });
                 if remove {
                     changes.note(m.kind);
+                    if let ModifierKind::ShadowStrike {
+                        scepter_scream: true,
+                        ..
+                    } = m.kind
+                        && let Some(caster) = m.source
+                    {
+                        scepter_screams.push(caster);
+                    }
                 }
                 !remove
             });
         }
         self.refresh_restoration(on, changes);
+        for caster in scepter_screams {
+            self.emit_scepter_shadow_strike_scream(caster, on);
+        }
     }
 
     pub fn controlled(&self, entity: Entity, control: bota_core::Control) -> bool {
@@ -406,6 +419,112 @@ impl World {
                             splash_radius,
                             grace_ticks,
                         );
+                    }
+                    ModifierKind::ShadowStrike {
+                        tick_damage,
+                        interval_ticks,
+                        since,
+                        scepter_scream,
+                        damage_amp_bp,
+                        ..
+                    } => {
+                        let elapsed = self.tick.saturating_sub(since);
+                        let interval = u32::from(interval_ticks.max(1));
+                        if elapsed > 0 && elapsed.is_multiple_of(interval) && self.alive(entity) {
+                            self.push_qop_shadow_strike_tick(
+                                modifier.source,
+                                entity,
+                                tick_damage,
+                                damage_amp_bp,
+                            );
+                        }
+                        if modifier.ticks_left == Some(1)
+                            && scepter_scream
+                            && let Some(caster) = modifier.source
+                        {
+                            self.emit_scepter_shadow_strike_scream(caster, entity);
+                        }
+                    }
+                    ModifierKind::SonicWaveDamage {
+                        total_damage,
+                        tick_rate_ticks,
+                        total_beats,
+                        beats_done,
+                        since,
+                        damage_amp_bp,
+                    } => {
+                        let elapsed = self.tick.saturating_sub(since);
+                        let rate = u32::from(tick_rate_ticks.max(1));
+                        let target_beats = if modifier.ticks_left == Some(1) {
+                            total_beats
+                        } else {
+                            ((elapsed / rate) as u16).min(total_beats)
+                        };
+                        if target_beats > beats_done && self.alive(entity) {
+                            let mut beat = beats_done;
+                            while beat < target_beats {
+                                let dmg = bota_core::sonic_wave_tick_damage(
+                                    total_damage,
+                                    u32::from(beat),
+                                    u32::from(total_beats),
+                                );
+                                self.push_sonic_wave_tick(
+                                    modifier.source,
+                                    entity,
+                                    dmg,
+                                    damage_amp_bp,
+                                );
+                                beat += 1;
+                            }
+                            if let Some(on_it) = self.modifiers.get_mut(entity) {
+                                for held_mod in on_it.0.iter_mut() {
+                                    if held_mod.kind == modifier.kind
+                                        && held_mod.source == modifier.source
+                                        && held_mod.ticks_left == modifier.ticks_left
+                                        && let ModifierKind::SonicWaveDamage {
+                                            beats_done: ref mut done,
+                                            ..
+                                        } = held_mod.kind
+                                    {
+                                        *done = target_beats;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    ModifierKind::SonicWaveKnockback {
+                        dir_x_milli,
+                        dir_y_milli,
+                        distance,
+                        total_ticks,
+                        step_done,
+                    } => {
+                        if step_done < total_ticks {
+                            self.step_sonic_wave_knockback(
+                                entity,
+                                dir_x_milli,
+                                dir_y_milli,
+                                distance,
+                                total_ticks,
+                                step_done,
+                            );
+                            if let Some(on_it) = self.modifiers.get_mut(entity) {
+                                for held_mod in on_it.0.iter_mut() {
+                                    if held_mod.kind == modifier.kind
+                                        && held_mod.source == modifier.source
+                                        && held_mod.ticks_left == modifier.ticks_left
+                                        && let ModifierKind::SonicWaveKnockback {
+                                            step_done: ref mut done,
+                                            ..
+                                        } = held_mod.kind
+                                    {
+                                        *done = step_done + 1;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
                     }
                     ModifierKind::Burning {
                         amount,

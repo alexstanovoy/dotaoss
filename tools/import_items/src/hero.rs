@@ -75,10 +75,11 @@ const READ: [&str; 6] = [
 ];
 
 /// Keys known and left out: presentation, cosmetics, the bot's script and the draft modes.
-const LEFT_OUT: [&str; 51] = [
+const LEFT_OUT: [&str; 54] = [
     "AbilityDraftAbilities",
     "AbilityPreview",
     "Adjectives",
+    "AttackRangeActivityModifiers",
     "AttackSpeedActivityModifiers",
     "BanSound",
     "Bot",
@@ -90,6 +91,7 @@ const LEFT_OUT: [&str; 51] = [
     "GameSoundsFile",
     "GibTintColor",
     "GibType",
+    "HasAggressiveStance",
     "HeroGlowColor",
     "HeroOrderID",
     "HeroPool1",
@@ -117,6 +119,7 @@ const LEFT_OUT: [&str; 51] = [
     "Team",
     "VersusScale",
     "VoiceFile",
+    "animation_transitions",
     "new_player_enable",
     "particle_folder",
     "party_hat_effects",

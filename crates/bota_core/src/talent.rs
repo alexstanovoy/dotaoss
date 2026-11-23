@@ -80,6 +80,22 @@ pub enum Talent {
     EarthSpikeRange,
     /// +250 AoE Hex radius.
     HexAoe,
+    /// +7 Strength (`special_bonus_strength_7`).
+    Strength7,
+    /// +35 Attack Damage (`special_bonus_attack_damage_35`).
+    AttackDamage35,
+    /// +35 Attack Speed vs Shadow Striked units (`special_bonus_unique_queen_of_pain_1`).
+    ShadowStrikeAttackSpeed,
+    /// -1s Shadow Strike damage interval (`special_bonus_unique_queen_of_pain_4`).
+    ShadowStrikeInterval,
+    /// -40s Sonic Wave cooldown (`special_bonus_unique_queen_of_pain_3`).
+    SonicWaveCooldown,
+    /// +100 Scream of Pain damage (`special_bonus_unique_queen_of_pain_2`).
+    ScreamOfPainDamage,
+    /// +215 Sonic Wave damage (`special_bonus_unique_queen_of_pain_7`).
+    SonicWaveDamage,
+    /// -2s Blink cooldown (`special_bonus_unique_queen_of_pain_6`).
+    QopBlinkCooldown,
 }
 
 impl Talent {
@@ -122,6 +138,14 @@ impl Talent {
             Talent::FingerDamagePerKill => "special_bonus_unique_lion_8",
             Talent::EarthSpikeRange => "special_bonus_unique_lion_2",
             Talent::HexAoe => "special_bonus_unique_lion_4",
+            Talent::Strength7 => "special_bonus_strength_7",
+            Talent::AttackDamage35 => "special_bonus_attack_damage_35",
+            Talent::ShadowStrikeAttackSpeed => "special_bonus_unique_queen_of_pain_1",
+            Talent::ShadowStrikeInterval => "special_bonus_unique_queen_of_pain_4",
+            Talent::SonicWaveCooldown => "special_bonus_unique_queen_of_pain_3",
+            Talent::ScreamOfPainDamage => "special_bonus_unique_queen_of_pain_2",
+            Talent::SonicWaveDamage => "special_bonus_unique_queen_of_pain_7",
+            Talent::QopBlinkCooldown => "special_bonus_unique_queen_of_pain_6",
         }
     }
 }
@@ -164,6 +188,18 @@ pub const TALENT_SPELL_LIFESTEAL_PCT: i32 = crate::heroes_data::SPECIAL_BONUS_SP
 
 /// Flat movement speed the generic `special_bonus_movement_speed_20` gives: its imported `value`.
 pub const TALENT_MOVE_SPEED_20: i32 = crate::heroes_data::SPECIAL_BONUS_MOVEMENT_SPEED_20
+    .value("value")
+    .first()
+    .int();
+
+/// Strength the generic `special_bonus_strength_7` gives: its imported `value`.
+pub const TALENT_STRENGTH_7: i32 = crate::heroes_data::SPECIAL_BONUS_STRENGTH_7
+    .value("value")
+    .first()
+    .int();
+
+/// Flat bonus attack damage the generic `special_bonus_attack_damage_35` gives: its imported `value`.
+pub const TALENT_ATTACK_DAMAGE_35: i32 = crate::heroes_data::SPECIAL_BONUS_ATTACK_DAMAGE_35
     .value("value")
     .first()
     .int();

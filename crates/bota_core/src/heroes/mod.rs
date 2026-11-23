@@ -32,10 +32,15 @@
 
 pub mod lion;
 pub mod pudge;
+pub mod queen_of_pain;
 pub mod shadow_fiend;
 pub mod sven;
 
 pub use lion::{LION, LION_TALENTS, earth_spike_travel_distance, finger_of_death_damage};
+pub use queen_of_pain::{
+    QUEEN_OF_PAIN, QUEEN_OF_PAIN_TALENTS, shadow_strike_slow_pct, sonic_wave_tick_damage,
+    succubus_lifesteal_bp,
+};
 
 pub use pudge::{PUDGE, dismember_bite_damage, dismember_bite_tick};
 pub use shadow_fiend::{

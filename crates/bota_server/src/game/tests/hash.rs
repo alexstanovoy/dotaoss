@@ -229,6 +229,30 @@ fn modifier_kind_hash_tags_do_not_collide() {
         },
         ModifierKind::ToHellAndBackBuff { debuff_amp_pct: 20 },
         ModifierKind::ToHellAndBackRespawnBuff { spell_amp_pct: 15 },
+        ModifierKind::ShadowStrike {
+            slow_pct: 25,
+            tick_damage: 25,
+            interval_ticks: 90,
+            since: 1,
+            scepter_scream: false,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::SonicWaveDamage {
+            total_damage: 325,
+            tick_rate_ticks: 3,
+            total_beats: 14,
+            beats_done: 0,
+            since: 1,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::SonicWaveKnockback {
+            dir_x_milli: 1000,
+            dir_y_milli: 0,
+            distance: 350,
+            total_ticks: 42,
+            step_done: 0,
+        },
+        ModifierKind::Succubus,
     ];
     let mut tags = HashSet::new();
     for kind in &all {
@@ -311,7 +335,11 @@ fn modifier_kind_hash_tags_do_not_collide() {
             | ModifierKind::FingerOfDeathKillCounter { .. }
             | ModifierKind::FingerPunch { .. }
             | ModifierKind::ToHellAndBackBuff { .. }
-            | ModifierKind::ToHellAndBackRespawnBuff { .. } => {}
+            | ModifierKind::ToHellAndBackRespawnBuff { .. }
+            | ModifierKind::ShadowStrike { .. }
+            | ModifierKind::SonicWaveDamage { .. }
+            | ModifierKind::SonicWaveKnockback { .. }
+            | ModifierKind::Succubus => {}
         }
         let tag = crate::game::hash::modifier_hash_tag(kind);
         assert!(

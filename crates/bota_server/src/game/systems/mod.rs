@@ -38,6 +38,7 @@ mod neutral_cast;
 mod neutral_crafting;
 mod objective;
 mod pudge;
+mod queen_of_pain;
 mod queue;
 mod regen;
 mod reincarnation;

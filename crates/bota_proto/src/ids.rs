@@ -58,6 +58,8 @@ impl HeroId {
     pub const SVEN: HeroId = HeroId(2);
     /// Lion, the demon witch.
     pub const LION: HeroId = HeroId(3);
+    /// Queen of Pain, Akasha.
+    pub const QUEEN_OF_PAIN: HeroId = HeroId(4);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -150,6 +152,21 @@ impl AbilityId {
     /// Lion's To Hell and Back (`lion_to_hell_and_back`): innate debuff amp on
     /// kills/assists and spell amp on respawn.
     pub const TO_HELL_AND_BACK: AbilityId = AbilityId(109);
+    /// Queen of Pain's Shadow Strike (`queenofpain_shadow_strike`): poisoned
+    /// dagger dealing initial + periodic magical damage and decaying slow.
+    pub const SHADOW_STRIKE: AbilityId = AbilityId(110);
+    /// Queen of Pain's Blink (`queenofpain_blink`): short-distance teleport
+    /// that disjoints projectiles.
+    pub const QOP_BLINK: AbilityId = AbilityId(111);
+    /// Queen of Pain's Scream of Pain (`queenofpain_scream_of_pain`): instant
+    /// radial shriek launching non-disjointable homing projectiles.
+    pub const SCREAM_OF_PAIN: AbilityId = AbilityId(112);
+    /// Queen of Pain's Sonic Wave (`queenofpain_sonic_wave`): directional cone
+    /// dealing Pure damage over time and knocking enemies back.
+    pub const SONIC_WAVE: AbilityId = AbilityId(113);
+    /// Queen of Pain's Succubus (`queenofpain_succubus`): innate proximity-scaled
+    /// spell lifesteal that also applies to Pure damage.
+    pub const SUCCUBUS: AbilityId = AbilityId(114);
 }
 
 /// Selects one purchasable item.
@@ -569,6 +586,16 @@ impl EffectId {
     /// Lion's Back From Hell respawn spell amp
     /// (`modifier_lion_to_hell_and_back_respawn_buff`).
     pub const LION_TO_HELL_AND_BACK_RESPAWN_BUFF: EffectId = EffectId(152);
+    /// Queen of Pain's Shadow Strike debuff (`modifier_queenofpain_shadow_strike`).
+    pub const QOP_SHADOW_STRIKE: EffectId = EffectId(153);
+    /// Queen of Pain's Sonic Wave Pure damage over time
+    /// (`modifier_queenofpain_sonic_wave_damage`).
+    pub const QOP_SONIC_WAVE_DAMAGE: EffectId = EffectId(154);
+    /// Queen of Pain's Sonic Wave knockback
+    /// (`modifier_queenofpain_sonic_wave_knockback`).
+    pub const QOP_SONIC_WAVE_KNOCKBACK: EffectId = EffectId(155);
+    /// Queen of Pain's Succubus innate (`modifier_queenofpain_succubus`).
+    pub const QOP_SUCCUBUS: EffectId = EffectId(156);
 }
 
 /// An index into a unit's ability slots, as listed in

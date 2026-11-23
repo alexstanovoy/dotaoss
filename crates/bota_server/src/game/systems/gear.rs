@@ -1736,11 +1736,12 @@ impl World {
             transform.pos = landing;
         }
         self.disjoint_storm_bolts(user);
+        self.disjoint_qop_daggers(user);
         true
     }
 
     /// The spot nearest `aim` on the line back to `from` that is open ground.
-    fn open_ground_back(&self, user: Entity, from: Vec2, aim: Vec2) -> Option<Vec2> {
+    pub(crate) fn open_ground_back(&self, user: Entity, from: Vec2, aim: Vec2) -> Option<Vec2> {
         let step = rules::units(rules::BLINK_STEP_BACK);
         let mut at = aim;
         for _ in 0..rules::BLINK_STEP_TRIES {

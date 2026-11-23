@@ -584,3 +584,13 @@ effect 149 live modifier_lion_finger_of_death_kill_counter
 effect 150 live modifier_lion_finger_punch
 effect 151 live modifier_lion_to_hell_and_back_buff
 effect 152 live modifier_lion_to_hell_and_back_respawn_buff
+hero 4 live npc_dota_hero_queenofpain
+ability 110 live queenofpain_shadow_strike
+ability 111 live queenofpain_blink
+ability 112 live queenofpain_scream_of_pain
+ability 113 live queenofpain_sonic_wave
+ability 114 live queenofpain_succubus
+effect 153 live modifier_queenofpain_shadow_strike
+effect 154 live modifier_queenofpain_sonic_wave_damage
+effect 155 live modifier_queenofpain_sonic_wave_knockback
+effect 156 live modifier_queenofpain_succubus

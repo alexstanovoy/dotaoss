@@ -306,6 +306,12 @@ world_tables! {
         pub mana_drain: crate::game::ManaDrainState;
         /// Dead enemy heroes tracked by Lion's To Hell innate.
         pub to_hell_victims: crate::game::ToHellVictims;
+        /// The Shadow Strike dagger each entity that is one is flying.
+        pub qop_dagger: crate::game::QopDagger;
+        /// The Scream of Pain projectile each entity that is one is flying.
+        pub scream_bolt: crate::game::ScreamBolt;
+        /// The Sonic Wave cone each entity that is one is travelling.
+        pub sonic_wave: crate::game::SonicWave;
     }
 
     derived {
@@ -514,6 +520,40 @@ impl World {
             laid: crate::game::Laid::NONE,
             removal: false,
             spares: false,
+            riders: crate::game::Riders::NONE,
+            category: crate::game::Category::Plain,
+        });
+    }
+
+    /// Non-lethal reflected damage (Dota's `DOTA_DAMAGE_FLAG_REFLECTION` +
+    /// `NO_SPELL_AMPLIFICATION` + `NO_SPELL_LIFESTEAL` + `NON_LETHAL`): used by
+    /// Queen of Pain's Scream of Pain self-reflection.
+    pub(crate) fn push_sparing_reflected_hit(
+        &mut self,
+        source: Option<Entity>,
+        target: Entity,
+        amount: i32,
+        kind: bota_proto::DamageKind,
+        inflictor: Option<Inflictor>,
+    ) {
+        self.hits.push_back(Hit {
+            proc: None,
+            blockable_source_team: None,
+            source,
+            inflictor,
+            target,
+            amount,
+            kind,
+            damage_amp_bp: bota_core::rules::NOMINAL_BP,
+            attack: false,
+            spell: false,
+            striker: None,
+            pierces: false,
+            uphill: false,
+            effect: crate::game::HitEffect::None,
+            laid: crate::game::Laid::NONE,
+            removal: false,
+            spares: true,
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
         });
@@ -1000,6 +1040,9 @@ impl World {
         self.tick_grenades();
         self.tick_storm_bolts();
         self.tick_earth_spikes();
+        self.tick_qop_daggers();
+        self.tick_scream_bolts();
+        self.tick_sonic_waves();
         self.tick_boulders();
         self.tick_area_waves();
         self.tick_feasts();

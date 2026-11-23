@@ -13,7 +13,7 @@ pub const fn widened(radius: i32, bonus: i32) -> i32 {
 /// those their scripts mark `affected_by_aoe_increase`. An install-gated test of `import_items`
 /// holds this list to the install's; each is read through [`widened`] where bota uses it. The
 /// items' marks come with their rows ([`ItemData::aoe`](crate::ItemData::aoe)).
-pub const AOE_ABILITY_VALUES: [(&str, &str); 21] = [
+pub const AOE_ABILITY_VALUES: [(&str, &str); 29] = [
     ("lion_finger_of_death", "cleave_distance"),
     ("lion_finger_of_death", "cleave_ending_width"),
     ("lion_finger_of_death", "cleave_starting_width"),
@@ -29,6 +29,14 @@ pub const AOE_ABILITY_VALUES: [(&str, &str); 21] = [
     ("nevermore_requiem", "requiem_line_width_end"),
     ("pudge_rot", "rot_radius"),
     ("pudge_innate_graft_flesh", "flesh_heap_range"),
+    ("queenofpain_blink", "shard_aoe"),
+    ("queenofpain_bondage", "radius"),
+    ("queenofpain_scream_of_pain", "area_of_effect"),
+    ("queenofpain_shadow_strike", "aoe_radius"),
+    ("queenofpain_sonic_wave", "final_aoe"),
+    ("queenofpain_sonic_wave", "knockback_distance"),
+    ("queenofpain_succubus", "close_radius"),
+    ("queenofpain_succubus", "max_radius"),
     ("sven_great_cleave", "cleave_distance"),
     ("sven_great_cleave", "cleave_ending_width"),
     ("sven_storm_bolt", "bolt_aoe"),

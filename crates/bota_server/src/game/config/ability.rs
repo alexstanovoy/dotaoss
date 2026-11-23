@@ -316,6 +316,56 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     ),
     // Innate.
     (AbilityId::TO_HELL_AND_BACK, INERT),
+    (
+        AbilityId::SHADOW_STRIKE,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_shadow_strike(
+                    caster,
+                    level_of(world, caster, AbilityId::SHADOW_STRIKE),
+                    target,
+                ))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::QOP_BLINK,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_qop_blink(
+                    caster,
+                    level_of(world, caster, AbilityId::QOP_BLINK),
+                    target,
+                ))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::SCREAM_OF_PAIN,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                plain(world.cast_scream_of_pain(
+                    caster,
+                    level_of(world, caster, AbilityId::SCREAM_OF_PAIN),
+                ))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::SONIC_WAVE,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                let level = level_of(world, caster, AbilityId::SONIC_WAVE).min(2);
+                plain(world.cast_sonic_wave(caster, level, target))
+            },
+            ..INERT
+        },
+    ),
+    // Innate.
+    (AbilityId::SUCCUBUS, INERT),
 ];
 
 /// Every ability's hooks, indexed by [`AbilityId`] like
