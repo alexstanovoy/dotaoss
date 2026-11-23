@@ -925,6 +925,7 @@ fn add_modifiers<'a>(
             | ModifierKind::SonicWaveKnockback { .. }
             | ModifierKind::Succubus
             | ModifierKind::VoodooRestorationAura { .. }
+            | ModifierKind::VoodooRestorationHeal { .. }
             | ModifierKind::Maledict { .. }
             | ModifierKind::GrisGrisCounter { .. }
             | ModifierKind::Taunted { .. }

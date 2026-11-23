@@ -56,6 +56,10 @@ pub struct Hit {
     /// damage): held to that after every amplification and cut, so no
     /// amplification makes it lethal.
     pub spares: bool,
+    /// Non-reflecting / reflected damage (`DOTA_DAMAGE_FLAG_REFLECTION` or
+    /// ward-owned attack): never reflects damage back to `source` and never
+    /// triggers hero-owned attack/spell lifesteal or on-attack procs.
+    pub reflected: bool,
 }
 
 impl Hit {
@@ -88,6 +92,7 @@ impl Hit {
             blockable_source_team: None,
             removal: false,
             spares: false,
+            reflected: false,
         }
     }
 
@@ -343,6 +348,7 @@ state_hash!(Hit {
     laid,
     removal,
     spares,
+    reflected,
     blockable_source_team,
     proc,
     riders,

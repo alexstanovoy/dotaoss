@@ -255,10 +255,10 @@ fn every_modifier() -> Vec<ModifierKind> {
         },
         ModifierKind::OneManArmy { linger_ticks: 90 },
         ModifierKind::VoodooRestorationAura { level: 0, since: 1 },
-        ModifierKind::StatBuff {
-            effect: EffectId::VOODOO_RESTORATION_HEAL,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: false,
+        ModifierKind::VoodooRestorationHeal {
+            heal_per_sec: 20,
+            bonus_pct: 0,
+            since: 1,
         },
         ModifierKind::Maledict {
             dps: 18,
@@ -382,6 +382,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::CounterHelixDamageReduction { .. }
             | ModifierKind::OneManArmy { .. }
             | ModifierKind::VoodooRestorationAura { .. }
+            | ModifierKind::VoodooRestorationHeal { .. }
             | ModifierKind::Maledict { .. }
             | ModifierKind::VoodooSwitcheroo
             | ModifierKind::GrisGrisCounter { .. } => {}
@@ -553,6 +554,7 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ),
     ("OneManArmy", "modifier_axe_one_man_army"),
     ("VoodooRestorationAura", "modifier_voodoo_restoration_aura"),
+    ("VoodooRestorationHeal", "modifier_voodoo_restoration_heal"),
     ("Maledict", "modifier_maledict"),
     ("VoodooSwitcheroo", "modifier_witchdoctor_voodoo_switcheroo"),
     ("GrisGrisCounter", "modifier_item_grisgris_counter"),

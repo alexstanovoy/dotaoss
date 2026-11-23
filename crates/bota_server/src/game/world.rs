@@ -482,6 +482,7 @@ impl World {
             laid: crate::game::Laid::NONE,
             removal: false,
             spares: false,
+            reflected: false,
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
         });
@@ -517,6 +518,7 @@ impl World {
             laid: crate::game::Laid::NONE,
             removal: false,
             spares: false,
+            reflected: true,
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
         });
@@ -551,6 +553,7 @@ impl World {
             laid: crate::game::Laid::NONE,
             removal: false,
             spares: true,
+            reflected: true,
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
         });
@@ -594,6 +597,7 @@ impl World {
             laid: crate::game::Laid::NONE,
             removal: removes,
             spares: true,
+            reflected: false,
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
         });
@@ -628,6 +632,7 @@ impl World {
             laid: crate::game::Laid::NONE,
             removal: false,
             spares: false,
+            reflected: false,
             riders: crate::game::Riders::NONE,
             category,
         });
@@ -663,6 +668,7 @@ impl World {
             laid: crate::game::Laid::NONE,
             removal: false,
             spares: false,
+            reflected: false,
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
         });

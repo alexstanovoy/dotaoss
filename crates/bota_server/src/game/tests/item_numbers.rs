@@ -1158,6 +1158,7 @@ fn morbid_swing_heal(amount: i32, on: impl FnOnce(&mut World, Vec2) -> Entity) -
         laid: crate::game::Laid::NONE,
         removal: false,
         spares: false,
+        reflected: false,
         riders: crate::game::Riders::NONE,
         category: crate::game::Category::Plain,
     });

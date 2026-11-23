@@ -1204,6 +1204,7 @@ impl World {
             laid: swing.laid,
             removal: false,
             spares: false,
+            reflected: false,
             riders: swing.riders,
             category: swing.category,
         });
@@ -1226,6 +1227,7 @@ impl World {
                 laid: crate::game::Laid::NONE,
                 removal: false,
                 spares: false,
+                reflected: false,
                 riders: crate::game::Riders::NONE,
                 category: Category::Plain,
             });

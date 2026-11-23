@@ -61,6 +61,7 @@ fn swing_laying(by: Entity, on: Entity, item: ItemId) -> Hit {
         laid,
         removal: false,
         spares: false,
+        reflected: false,
         riders: crate::game::Riders::NONE,
         category: crate::game::Category::Plain,
     }

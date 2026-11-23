@@ -40,6 +40,7 @@ fn blow(world: &mut World, hero: crate::game::Entity, rax: crate::game::Entity) 
         laid: crate::game::Laid::NONE,
         removal: false,
         spares: false,
+        reflected: false,
         riders: crate::game::Riders::NONE,
         category: crate::game::Category::Plain,
     });

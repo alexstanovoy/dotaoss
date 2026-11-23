@@ -123,6 +123,7 @@ fn land(shot: &Projectile, uphill: bool, side: Option<Team>, hits: &mut VecDeque
         laid: shot.laid,
         removal: false,
         spares: false,
+        reflected: false,
         riders: shot.riders,
         category: shot.category,
     });
@@ -145,6 +146,7 @@ fn land(shot: &Projectile, uphill: bool, side: Option<Team>, hits: &mut VecDeque
             laid: crate::game::Laid::NONE,
             removal: false,
             spares: false,
+            reflected: false,
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
         });

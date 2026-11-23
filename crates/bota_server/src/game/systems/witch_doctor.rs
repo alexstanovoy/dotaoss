@@ -206,6 +206,7 @@ impl World {
             AbilityId::VOODOO_RESTORATION,
             None,
         );
+        self.refresh_voodoo_restoration_aura(caster, level as u8);
         true
     }
 
@@ -217,37 +218,43 @@ impl World {
         }
     }
 
-    /// Ticks Voodoo Restoration every `0.33s` (`10` ticks): pays upkeep mana and heals allies.
+    /// Ticks Voodoo Restoration aura: pays upkeep mana every `0.33s` (`10` ticks) and refreshes
+    /// `0.5s` (`15`-tick) lingering `VoodooRestorationHeal` buffs on allies in radius.
     pub(crate) fn tick_voodoo_restoration(&mut self, caster: Entity, level: u8, since: u32) {
-        let elapsed = self.tick.saturating_sub(since);
-        if elapsed == 0
-            || !elapsed.is_multiple_of(rules::VOODOO_RESTORATION_INTERVAL_TICKS)
-            || !self.alive(caster)
-        {
+        if !self.alive(caster) {
             return;
         }
+        let elapsed = self.tick.saturating_sub(since);
         let idx = usize::from(level).min(rules::VOODOO_RESTORATION_HEAL_PER_SEC.len() - 1);
-        let mps = self
-            .talented(caster, rules::VOODOO_RESTORATION_MANA_PER_SEC_VALUE, idx)
-            .0;
-        if !self.wtf {
-            let upkeep = Fixed::from_ratio(mps, 3000);
-            if self.mana.get(caster).map_or(Fixed::ZERO, |m| m.mana) < upkeep {
-                self.voodoo_restoration_off(caster);
-                return;
-            }
-            if let Some(pool) = self.mana.get_mut(caster) {
-                pool.mana -= upkeep;
+        if elapsed > 0 && elapsed.is_multiple_of(rules::VOODOO_RESTORATION_INTERVAL_TICKS) {
+            let mps = self
+                .talented(caster, rules::VOODOO_RESTORATION_MANA_PER_SEC_VALUE, idx)
+                .0;
+            if !self.wtf {
+                let upkeep = Fixed::from_ratio(mps, 3000);
+                if self.mana.get(caster).map_or(Fixed::ZERO, |m| m.mana) < upkeep {
+                    self.voodoo_restoration_off(caster);
+                    return;
+                }
+                if let Some(pool) = self.mana.get_mut(caster) {
+                    pool.mana -= upkeep;
+                }
             }
         }
+        self.refresh_voodoo_restoration_aura(caster, level);
+    }
+
+    fn refresh_voodoo_restoration_aura(&mut self, caster: Entity, level: u8) {
         let (Some(at), Some(side)) = (self.pos(caster), self.team.get(caster).copied()) else {
             return;
         };
+        let idx = usize::from(level).min(rules::VOODOO_RESTORATION_HEAL_PER_SEC.len() - 1);
         let radius = self.widened_of(caster, rules::VOODOO_RESTORATION_RADIUS);
-        let base = Fixed::from_ratio(rules::VOODOO_RESTORATION_HEAL_PER_SEC[idx], 3);
-        let pct = self
+        let heal_per_sec = rules::VOODOO_RESTORATION_HEAL_PER_SEC[idx];
+        let bonus_pct = self
             .talented(caster, rules::VOODOO_RESTORATION_BONUS_HEAL_PCT_VALUE, idx)
-            .int();
+            .int()
+            .clamp(0, 255) as u8;
         let allies: Vec<_> = self
             .entities
             .iter()
@@ -262,29 +269,62 @@ impl World {
                     && self.pos(a).is_some_and(|p| p.within(at, radius))
             })
             .collect();
-        let ticks = Some(rules::VOODOO_RESTORATION_INTERVAL_TICKS + 1);
+        let linger = Some(rules::VOODOO_RESTORATION_LINGER_TICKS);
         for ally in allies {
-            let bonus = if pct > 0 {
-                Fixed::from_ratio(
-                    self.stats.get(ally).map_or(0, |s| s.max_hp.to_int()) * pct,
-                    300,
-                )
-            } else {
-                Fixed::ZERO
-            };
-            self.heal_entity(ally, base + bonus);
+            let since = self
+                .modifiers
+                .get(ally)
+                .and_then(|m| {
+                    m.active().find_map(|h| match h.kind {
+                        ModifierKind::VoodooRestorationHeal { since, .. }
+                            if h.source == Some(caster) =>
+                        {
+                            Some(since)
+                        }
+                        _ => None,
+                    })
+                })
+                .unwrap_or(self.tick);
             self.apply_ability_mod(
                 ally,
-                ModifierKind::StatBuff {
-                    effect: bota_proto::EffectId::VOODOO_RESTORATION_HEAL,
-                    buff: bota_core::Buff::EMPTY,
-                    undispellable: false,
+                ModifierKind::VoodooRestorationHeal {
+                    heal_per_sec,
+                    bonus_pct,
+                    since,
                 },
                 Some(caster),
                 AbilityId::VOODOO_RESTORATION,
-                ticks,
+                linger,
             );
         }
+    }
+
+    /// Pulses Voodoo Restoration healing every `0.33s` (`10` ticks) while active or lingering.
+    pub(crate) fn tick_voodoo_restoration_heal(
+        &mut self,
+        entity: Entity,
+        heal_per_sec: i32,
+        bonus_pct: u8,
+        since: u32,
+    ) {
+        let elapsed = self.tick.saturating_sub(since);
+        if elapsed == 0
+            || !elapsed.is_multiple_of(rules::VOODOO_RESTORATION_INTERVAL_TICKS)
+            || !self.alive(entity)
+            || self.stats.get(entity).is_some_and(|s| s.invulnerable)
+        {
+            return;
+        }
+        let base = Fixed::from_ratio(heal_per_sec, 3);
+        let bonus = if bonus_pct > 0 {
+            Fixed::from_ratio(
+                self.stats.get(entity).map_or(0, |s| s.max_hp.to_int()) * i32::from(bonus_pct),
+                300,
+            )
+        } else {
+            Fixed::ZERO
+        };
+        self.heal_entity(entity, base + bonus);
     }
 
     /// Casts Maledict in a `200`-radius AoE (widened by AoE), affecting enemy real heroes only.
@@ -318,10 +358,11 @@ impl World {
             .talented(caster, rules::MALEDICT_SPREAD_RADIUS_VALUE, level)
             .int();
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
+        let dps = rules::MALEDICT_DPS[level];
         for victim in self.area_enemies(center, side, radius, false) {
             if self.is_real_hero(victim) {
                 let kind = ModifierKind::Maledict {
-                    dps: rules::MALEDICT_DPS[level],
+                    dps,
                     burst_pct: rules::MALEDICT_BURST_PCT[level] as u8,
                     start_hp: self.health.get(victim).map_or(0, |h| h.hp.to_int()),
                     burst_interval: interval,
@@ -333,7 +374,23 @@ impl World {
                     spread_pct,
                     spread_radius,
                 };
-                self.apply_ability_mod(victim, kind, Some(caster), AbilityId::MALEDICT, Some(dur));
+                self.apply_ability_mod(
+                    victim,
+                    kind,
+                    Some(caster),
+                    AbilityId::MALEDICT,
+                    Some(dur + 1),
+                );
+                if dps / 2 > 0 {
+                    self.push_spell_hit(
+                        Some(caster),
+                        AbilityId::MALEDICT,
+                        victim,
+                        dps / 2,
+                        DamageKind::Magical,
+                        amp,
+                    );
+                }
             }
         }
         true
@@ -420,7 +477,11 @@ impl World {
                 ModifierKind::Maledict {
                     spread_on_death: true,
                     ..
-                } => Some((h.source?, h.kind, h.ticks_total.unwrap_or(360))),
+                } => Some((
+                    h.source?,
+                    h.kind,
+                    h.ticks_total.map(|t| t.saturating_sub(1)).unwrap_or(360),
+                )),
                 _ => None,
             })
             .collect();
@@ -508,8 +569,18 @@ impl World {
                 kind,
                 Some(proj.owner),
                 ab,
-                Some(u32::from(duration_ticks)),
+                Some(u32::from(duration_ticks) + 1),
             );
+            if dps / 2 > 0 {
+                self.push_spell_hit(
+                    Some(proj.owner),
+                    ab,
+                    proj.target,
+                    dps / 2,
+                    DamageKind::Magical,
+                    damage_amp_bp,
+                );
+            }
         }
     }
 
@@ -664,15 +735,20 @@ impl World {
                 return;
             }
         }
-        let blow = Hit::spell(
-            Some(proj.owner),
-            Some(Inflictor::Ability(ab)),
-            proj.target,
-            damage,
-            DamageKind::Pure,
-            rules::NOMINAL_BP,
-        )
-        .with_pierces(true);
+        let blow = Hit {
+            attack: true,
+            spell: false,
+            reflected: true,
+            pierces: true,
+            ..Hit::spell(
+                Some(proj.owner),
+                Some(Inflictor::Ability(ab)),
+                proj.target,
+                damage,
+                DamageKind::Pure,
+                rules::NOMINAL_BP,
+            )
+        };
         self.hits.push_back(blow);
         if scepter_lifesteal_pct > 0 && self.alive(proj.owner) {
             self.heal_entity(

@@ -60,6 +60,8 @@ pub struct Landed {
     /// Whether it removed health rather than dealt damage, see
     /// [`Hit::removal`].
     pub removal: bool,
+    /// Non-reflecting / reflected damage, see [`Hit::reflected`].
+    pub reflected: bool,
     /// Whether it was an attack's critical strike, see [`Category::Critical`].
     pub critical: bool,
     /// What the attack's item procs let loose where it landed: its own blow only.
@@ -331,6 +333,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             attack: blow.attack,
             spell: blow.spell,
             removal: blow.removal,
+            reflected: blow.reflected,
             critical: blow.category == Category::Critical,
             riders: blow.riders,
             stolen,
@@ -516,6 +519,7 @@ fn riding_magic(attack: &Hit, damage: i32, item: bota_proto::ItemId, amp_bp: i32
         laid: crate::game::Laid::NONE,
         removal: false,
         spares: false,
+        reflected: false,
         riders: Riders::NONE,
         category: crate::game::Category::Critical,
     }

@@ -615,7 +615,7 @@ impl World {
     /// strike needs a target that is a unit the attacker's side fights, and
     /// one that lays something a target that lives.
     pub fn land_strikes(&mut self, felt: &[Landed]) {
-        for blow in felt.iter().filter(|blow| blow.attack) {
+        for blow in felt.iter().filter(|blow| blow.attack && !blow.reflected) {
             let Some(by) = blow.source.filter(|by| self.entities.contains(*by)) else {
                 continue;
             };
@@ -940,6 +940,7 @@ impl World {
             let target = self.kind.get(on).copied();
             if !spell
                 || blow.removal
+                || blow.reflected
                 || total_bp <= 0
                 || blow.amount <= 0
                 || !self.foes(by, on)

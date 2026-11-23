@@ -1,7 +1,10 @@
 //! End-to-end tests for Witch Doctor (`npc_dota_hero_witch_doctor`, Dota 7.42).
 
 use bota_core::{ModifierKind, Talent, hero_def, rules};
-use bota_proto::{AbilitySlot, Fixed, HeroId, ItemId, ItemSlot, Order, SlotId, Target, Team, Vec2};
+use bota_proto::{
+    AbilityId, AbilitySlot, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, ItemSlot, Order,
+    SlotId, Target, Team, Vec2,
+};
 
 use super::hero_harness::{
     HeroTestFixture, give_item, grant_scepter, grant_shard, grant_talent, hp_of, stats_of,
@@ -520,4 +523,324 @@ fn witch_doctor_fog_privacy_and_state_hash_determinism() {
     let h1 = run();
     let h2 = run();
     assert_eq!(h1, h2, "Witch Doctor simulation must be bit-deterministic");
+}
+
+#[test]
+fn maledict_fires_immediate_dot_tick_for_25_ticks_in_12s_33_in_16s_and_on_spread() {
+    // Helper: cast L4 Maledict and record all Maledict Damaged tick offsets (with HP reset each
+    // tick so lost-HP bursts deal 0 and only DoT ticks emit Damaged events).
+    let collect_dot_dts = |with_l15_talent: bool, total_steps: u32| -> Vec<u32> {
+        let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 300);
+        set_wd_skills(&mut fx, 20, [0, 0, 4, 0]);
+        if with_l15_talent {
+            grant_talent(&mut fx.world, fx.hero, Talent::MaledictDuration);
+        }
+        fx.world.set_order(fx.hero, UnitOrder::Hold);
+        fx.world.set_order(fx.foe, UnitOrder::Hold);
+        fx.world.immortal_heroes = true;
+        let max_hp = stats_of(&fx.world, fx.foe).max_hp;
+        let foe_pos = fx.world.pos(fx.foe).expect("foe pos");
+        fx.cast(0, E_MALEDICT, Target::Pos(foe_pos));
+
+        let mut applied_at: Option<u32> = None;
+        let mut dts = Vec::new();
+        for _ in 0..total_steps {
+            let events = fx.world.step();
+            let has_mod =
+                fx.has_modifier(fx.foe, |m| matches!(m.kind, ModifierKind::Maledict { .. }));
+            if applied_at.is_none() && has_mod {
+                applied_at = Some(fx.world.tick);
+            }
+            if let Some(t0) = applied_at {
+                for ev in &events {
+                    if let EventKind::Damaged {
+                        target,
+                        inflictor: Some(Inflictor::Ability(AbilityId::MALEDICT)),
+                        ..
+                    } = ev.kind()
+                        && target == wire_id(fx.foe)
+                    {
+                        dts.push(fx.world.tick - t0);
+                    }
+                }
+            }
+            fx.world.health.get_mut(fx.foe).expect("hp").hp = max_hp;
+        }
+        dts
+    };
+
+    // 12s base Maledict: 25 DoT ticks at dt = 0, 15, 30, ..., 360.
+    let dts_12s = collect_dot_dts(false, 400);
+    let expected_12s: Vec<u32> = (0..=24).map(|i| i * 15).collect();
+    assert_eq!(
+        dts_12s, expected_12s,
+        "12s Maledict must deal 25 DoT ticks (dt=0, 15, ..., 360)"
+    );
+
+    // 16s L15 +4s talent Maledict: 33 DoT ticks at dt = 0, 15, 30, ..., 480.
+    let dts_16s = collect_dot_dts(true, 520);
+    let expected_16s: Vec<u32> = (0..=32).map(|i| i * 15).collect();
+    assert_eq!(
+        dts_16s, expected_16s,
+        "16s Maledict (L15 talent) must deal 33 DoT ticks (dt=0, 15, ..., 480)"
+    );
+
+    // L20 Maledict spread impact also fires an immediate dt=0 DoT tick on arrival.
+    let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 300);
+    set_wd_skills(&mut fx, 20, [0, 0, 4, 0]);
+    grant_talent(&mut fx.world, fx.hero, Talent::MaledictSpread);
+    let foe2 = fx.spawn_seated(2, Team::Dire, HeroId::PUDGE, (600, 0));
+    fx.world.set_order(fx.hero, UnitOrder::Hold);
+    fx.world.set_order(fx.foe, UnitOrder::Hold);
+    fx.world.set_order(foe2, UnitOrder::Hold);
+    let foe_pos = fx.world.pos(fx.foe).expect("foe pos");
+    fx.cast(0, E_MALEDICT, Target::Pos(foe_pos));
+    fx.step(12);
+    fx.world.kill_by_hp_removal(fx.hero, fx.foe);
+
+    let mut immediate_spread_dot = false;
+    for _ in 0..30 {
+        let events = fx.world.step();
+        if fx.has_modifier(foe2, |m| matches!(m.kind, ModifierKind::Maledict { .. })) {
+            immediate_spread_dot = events.iter().any(|ev| {
+                matches!(
+                    ev.kind(),
+                    EventKind::Damaged {
+                        target,
+                        inflictor: Some(Inflictor::Ability(AbilityId::MALEDICT)),
+                        amount,
+                        ..
+                    } if target == wire_id(foe2) && amount > 0
+                )
+            });
+            break;
+        }
+    }
+    assert!(
+        immediate_spread_dot,
+        "Maledict spread impact must deal an immediate +0.0s DoT tick"
+    );
+}
+
+#[test]
+fn death_ward_is_non_spell_non_reflecting_attack_with_kill_credit_and_scepter_lifesteal() {
+    let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 300);
+    set_wd_skills(&mut fx, 25, [0, 0, 0, 3]);
+    fx.world.set_order(fx.hero, UnitOrder::Hold);
+    fx.world.set_order(fx.foe, UnitOrder::Hold);
+
+    // Give WD Voodoo Mask (spell lifesteal), Succubus (Pure spell lifesteal), Morbid Mask
+    // (hero attack lifesteal), and Tranquil Boots (attack_break). None of these may trigger or
+    // break off Death Ward's ward-owned attacks.
+    let tranquil_boots = bota_core::ITEMS
+        .iter()
+        .find(|i| i.key == "item_tranquil_boots")
+        .expect("tranquil boots")
+        .id;
+    give_item(&mut fx.world, fx.hero, SlotId(0), ItemId::VOODOO_MASK);
+    give_item(&mut fx.world, fx.hero, SlotId(0), ItemId::MORBID_MASK);
+    give_item(&mut fx.world, fx.hero, SlotId(0), tranquil_boots);
+    fx.world.put_modifier(
+        fx.hero,
+        Modifier::new(ModifierKind::Succubus, Some(fx.hero), None, Some(300)),
+    );
+    // Give foe Chipped Vest (attack damage return): must NOT reflect onto WD.
+    let chipped_vest = bota_core::ITEMS
+        .iter()
+        .find(|i| i.key == "item_chipped_vest")
+        .expect("chipped vest")
+        .id;
+    let enchant = bota_core::ITEMS
+        .iter()
+        .find(|i| i.key == "item_enhancement_brawny")
+        .expect("brawny")
+        .id;
+    fx.world.inventory.get_mut(fx.foe).expect("bag").neutral = Some(crate::game::NeutralSlot {
+        artifact: crate::game::ItemStack::granted(chipped_vest, SlotId(1), fx.world.tick, 0),
+        enchantment: crate::game::ItemStack::granted(enchant, SlotId(1), fx.world.tick, 0),
+        tier: 1,
+    });
+    fx.world.refresh_stats();
+
+    fx.world.health.get_mut(fx.hero).expect("hp").hp = Fixed::from_int(300);
+    fx.world.health.get_mut(fx.foe).expect("hp").hp = Fixed::from_int(400);
+    let wd_regen = stats_of(&fx.world, fx.hero).hp_regen;
+    let wd_hp_0 = hp_of(&fx.world, fx.hero);
+    let gold_0 = fx.world.seats[0].gold;
+
+    fx.cast(
+        0,
+        R_DEATH_WARD,
+        Target::Pos(fx.mid + Vec2::from_ints(150, 0)),
+    );
+    let mut wd_damaged = false;
+    let steps = 60;
+    for _ in 0..steps {
+        let events = fx.world.step();
+        if events.iter().any(|ev| {
+            matches!(
+                ev.kind(),
+                EventKind::Damaged { target, amount, .. } if target == wire_id(fx.hero) && amount > 0
+            )
+        }) {
+            wd_damaged = true;
+        }
+    }
+
+    assert!(
+        !wd_damaged,
+        "Death Ward attacks must NOT reflect return damage onto Witch Doctor"
+    );
+    let tranquil_broken = fx
+        .world
+        .inventory
+        .get(fx.hero)
+        .expect("bag")
+        .slots
+        .iter()
+        .flatten()
+        .find(|s| s.id == tranquil_boots)
+        .is_some_and(|s| s.passive_wait > 0 || s.cooldown > 0);
+    assert!(
+        !tranquil_broken,
+        "Death Ward ward-owned attacks must NOT break Witch Doctor's Tranquil Boots"
+    );
+    let expected_max_regen = wd_regen * Fixed::from_int(steps) + Fixed::from_int(2);
+    let wd_healed = hp_of(&fx.world, fx.hero) - wd_hp_0;
+    assert!(
+        wd_healed <= expected_max_regen,
+        "Death Ward without Scepter must NOT trigger hero spell/attack lifesteal: healed={}, max_regen={}",
+        wd_healed.to_int(),
+        expected_max_regen.to_int(),
+    );
+    assert!(
+        !fx.world.alive(fx.foe),
+        "Death Ward must kill the 400 HP enemy hero"
+    );
+    assert_eq!(
+        fx.world.seats[0].kills, 1,
+        "Witch Doctor must receive kill credit for Death Ward kills"
+    );
+    assert!(
+        fx.world.seats[0].gold > gold_0,
+        "Witch Doctor must receive kill bounty gold"
+    );
+
+    // With Aghanim's Scepter, Death Ward's explicit 10% lifesteal still heals Witch Doctor.
+    grant_scepter(&mut fx.world, fx.hero);
+    let foe2 = fx.spawn_seated(2, Team::Dire, HeroId::PUDGE, (300, 0));
+    fx.world.set_order(foe2, UnitOrder::Hold);
+    fx.world.immortal_heroes = true;
+    fx.world.health.get_mut(fx.hero).expect("hp").hp = Fixed::from_int(300);
+    fx.world.abilities.get_mut(fx.hero).expect("book").slots[usize::from(R_DEATH_WARD)].cooldown =
+        0;
+    let wd_hp_scepter_0 = hp_of(&fx.world, fx.hero);
+    fx.cast(
+        0,
+        R_DEATH_WARD,
+        Target::Pos(fx.mid + Vec2::from_ints(150, 0)),
+    );
+    fx.step(60);
+    let wd_scepter_healed = hp_of(&fx.world, fx.hero) - wd_hp_scepter_0;
+    assert!(
+        wd_scepter_healed > expected_max_regen + Fixed::from_int(20),
+        "Scepter Death Ward must still apply explicit 10% lifesteal: healed={}",
+        wd_scepter_healed.to_int()
+    );
+}
+
+#[test]
+fn voodoo_restoration_lingers_half_second_healing_after_toggle_off_without_extra_mana() {
+    let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 600);
+    set_wd_skills(&mut fx, 10, [0, 4, 0, 0]);
+    fx.world.set_order(fx.hero, UnitOrder::Hold);
+    fx.world.set_order(fx.foe, UnitOrder::Hold);
+    let ally = fx.spawn_seated(2, Team::Radiant, HeroId::PUDGE, (200, 0));
+    fx.world.set_order(ally, UnitOrder::Hold);
+    fx.world.health.get_mut(ally).expect("hp").hp = Fixed::from_int(200);
+
+    // Toggle ON and advance 26 ticks (pulses at +10, +20; next pulse due at +30).
+    fx.cast(0, W_VOODOO, Target::None);
+    fx.step(27);
+    assert!(fx.world.is_voodoo_restoration_on(fx.hero));
+
+    // Toggle OFF mid-cycle: mana upkeep stops immediately, aura buff lingers 0.5s (15 ticks)
+    // and delivers 1-2 linger heal pulses (+30 and +40).
+    fx.cast(0, W_VOODOO, Target::None);
+    assert!(
+        !fx.world.is_voodoo_restoration_on(fx.hero),
+        "Voodoo Restoration aura must be OFF immediately"
+    );
+    assert!(
+        fx.has_modifier(ally, |m| m.kind.effect_id()
+            == EffectId::VOODOO_RESTORATION_HEAL),
+        "Ally must still hold lingering VoodooRestorationHeal immediately after toggle OFF"
+    );
+
+    let mp_at_off = mp_of(&fx.world, fx.hero);
+    let ally_hp_at_off = hp_of(&fx.world, ally);
+    let ally_regen = stats_of(&fx.world, ally).hp_regen;
+
+    // Exact 15-tick (0.5s) linger expiry boundary: still active after 14 ticks, gone on tick 15.
+    fx.step(14);
+    assert!(
+        fx.has_modifier(ally, |m| m.kind.effect_id()
+            == EffectId::VOODOO_RESTORATION_HEAL),
+        "VoodooRestorationHeal must still be active on tick 14 of its 15-tick linger"
+    );
+    fx.step(1);
+    assert!(
+        !fx.has_modifier(ally, |m| m.kind.effect_id()
+            == EffectId::VOODOO_RESTORATION_HEAL),
+        "VoodooRestorationHeal must expire on tick 15 (0.5s) after toggle OFF"
+    );
+
+    let mp_after = mp_of(&fx.world, fx.hero);
+    assert!(
+        mp_after >= mp_at_off,
+        "No upkeep mana may drain after toggle OFF: before={}, after={}",
+        mp_at_off.to_int(),
+        mp_after.to_int(),
+    );
+
+    let natural_regen = ally_regen * Fixed::from_int(15);
+    let linger_heal = hp_of(&fx.world, ally) - ally_hp_at_off - natural_regen;
+    // L4 heals 50/3 (~16.67) per 0.33s pulse; 1-2 pulses during 0.5s linger => 15..=38 HP.
+    assert!(
+        linger_heal >= Fixed::from_int(15) && linger_heal <= Fixed::from_int(38),
+        "Ally must receive 1-2 linger heal pulses after toggle OFF, linger_heal={}",
+        linger_heal.to_int(),
+    );
+
+    // Rapid OFF->ON re-toggle (< 0.5s) must refresh the single heal buff without double-healing.
+    fx.world.health.get_mut(ally).expect("hp").hp = Fixed::from_int(200);
+    fx.cast(0, W_VOODOO, Target::None);
+    fx.step(10);
+    fx.cast(0, W_VOODOO, Target::None);
+    fx.step(5); // < 15 ticks: still lingering
+    assert!(
+        fx.has_modifier(ally, |m| m.kind.effect_id()
+            == EffectId::VOODOO_RESTORATION_HEAL),
+        "Ally still holds lingering buff before rapid re-toggle ON"
+    );
+    fx.cast(0, W_VOODOO, Target::None);
+    let heal_mod_count = fx.world.modifiers.get(ally).map_or(0, |m| {
+        m.active()
+            .filter(|h| h.kind.effect_id() == EffectId::VOODOO_RESTORATION_HEAL)
+            .count()
+    });
+    assert_eq!(
+        heal_mod_count, 1,
+        "Rapid OFF->ON re-toggle must not stack duplicate VoodooRestorationHeal buffs"
+    );
+    let hp_before_retoggle = hp_of(&fx.world, ally);
+    fx.step(30);
+    let retoggle_heal =
+        hp_of(&fx.world, ally) - hp_before_retoggle - ally_regen * Fixed::from_int(30);
+    // 3 pulses of 50/3 = 50 HP (must NOT double-heal ~100 HP).
+    assert!(
+        retoggle_heal >= Fixed::from_int(45) && retoggle_heal <= Fixed::from_int(55),
+        "Rapid OFF->ON re-toggle must heal at single rate (~50 HP/s), got {}",
+        retoggle_heal.to_int(),
+    );
 }

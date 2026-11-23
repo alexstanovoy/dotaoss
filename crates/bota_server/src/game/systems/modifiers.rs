@@ -728,6 +728,13 @@ impl World {
                     ModifierKind::VoodooRestorationAura { level, since } => {
                         self.tick_voodoo_restoration(entity, level, since);
                     }
+                    ModifierKind::VoodooRestorationHeal {
+                        heal_per_sec,
+                        bonus_pct,
+                        since,
+                    } => {
+                        self.tick_voodoo_restoration_heal(entity, heal_per_sec, bonus_pct, since);
+                    }
                     ModifierKind::Maledict { .. } => {
                         self.tick_maledict(entity, modifier);
                     }
@@ -1105,7 +1112,7 @@ impl World {
     /// that does not break and an item with no break cooldown are left alone.
     pub fn break_on_blows(&mut self, felt: &[Landed]) {
         for blow in felt.iter().filter(|blow| !blow.removal) {
-            if blow.attack {
+            if blow.attack && !blow.reflected {
                 self.break_attack_passives(blow.target);
                 if self.kind.get(blow.target) == Some(&bota_proto::UnitKind::Hero)
                     && let Some(source) = blow.source

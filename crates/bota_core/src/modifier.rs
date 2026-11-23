@@ -440,6 +440,13 @@ macro_rules! with_modifier_kinds {
                 level: u8,
                 since: u32,
             },
+            98 =>
+            /// Witch Doctor's Voodoo Restoration allied heal buff (`modifier_voodoo_restoration_heal`).
+            VoodooRestorationHeal {
+                heal_per_sec: i32,
+                bonus_pct: u8,
+                since: u32,
+            },
             99 =>
             /// Witch Doctor's Maledict curse (`modifier_maledict`).
             Maledict {
@@ -652,6 +659,7 @@ impl ModifierKind {
             }
             ModifierKind::OneManArmy { .. } => EffectId::ONE_MAN_ARMY,
             ModifierKind::VoodooRestorationAura { .. } => EffectId::VOODOO_RESTORATION_AURA,
+            ModifierKind::VoodooRestorationHeal { .. } => EffectId::VOODOO_RESTORATION_HEAL,
             ModifierKind::Maledict { .. } => EffectId::MALEDICT,
             ModifierKind::VoodooSwitcheroo => EffectId::VOODOO_SWITCHEROO,
             ModifierKind::GrisGrisCounter { .. } => EffectId::GRISGRIS_COUNTER,
