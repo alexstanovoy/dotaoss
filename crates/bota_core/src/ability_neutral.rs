@@ -232,6 +232,8 @@ pub enum Stat {
     MoveFlat,
     /// Percent taken off all health restoration, including incoming healing.
     RestorationCutPct,
+    /// Percent added to all health restoration, including incoming healing.
+    RestorationAmpPct,
     /// Percent added to outgoing debuff durations.
     DebuffAmpPct,
     /// Percent added to outgoing spell damage amplification.

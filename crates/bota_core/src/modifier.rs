@@ -811,6 +811,44 @@ macro_rules! with_modifier_kinds {
             154 =>
             /// Riki's innate Backstab marker.
             RikiInnateBackstab,
+            155 =>
+            /// Slark's Dark Pact delay and 10-pulse Strong Dispel + AoE damage.
+            DarkPact {
+                delay_left: u8,
+                pulses_left: u8,
+                next_pulse: u8,
+                pulse_damage: u16,
+                self_damage: u16,
+                radius: u16,
+                damage_amp_bp: i32,
+            },
+            156 =>
+            /// Slark's Pounce forward leap toward `(target_x, target_y)`.
+            Pounce {
+                target_x: i32,
+                target_y: i32,
+                level: u8,
+            },
+            157 =>
+            /// Slark's Pounce leash tethering an enemy hero within `radius` of `(anchor_x, anchor_y)`.
+            PounceLeash {
+                anchor_x: i32,
+                anchor_y: i32,
+                radius: u16,
+            },
+            158 =>
+            /// Slark's temporary Essence Shift Agility gain stack (`+3` or `+4` Agility).
+            EssenceShiftBuff {
+                agi: u8,
+            },
+            159 =>
+            /// Slark's temporary Essence Shift all-attribute drain stack (`-1` STR/AGI/INT).
+            EssenceShiftDebuff,
+            160 =>
+            /// Slark's active Shadow Dance / Depth Shroud undetectable invisibility cloud.
+            ShadowDance {
+                bonus_as: u16,
+            },
         }
     };
 }
@@ -1040,6 +1078,12 @@ impl ModifierKind {
             ModifierKind::TricksOfTheTradePhase => EffectId::RIKI_TRICKS_OF_THE_TRADE_PHASE,
             ModifierKind::CloakAndDagger { .. } => EffectId::RIKI_BACKSTAB,
             ModifierKind::RikiInnateBackstab => EffectId::RIKI_INNATE_BACKSTAB,
+            ModifierKind::DarkPact { .. } => EffectId::DARK_PACT,
+            ModifierKind::Pounce { .. } => EffectId::POUNCE,
+            ModifierKind::PounceLeash { .. } => EffectId::POUNCE_LEASH,
+            ModifierKind::EssenceShiftBuff { .. } => EffectId::ESSENCE_SHIFT_BUFF,
+            ModifierKind::EssenceShiftDebuff => EffectId::ESSENCE_SHIFT_DEBUFF,
+            ModifierKind::ShadowDance { .. } => EffectId::SHADOW_DANCE,
         }
     }
 

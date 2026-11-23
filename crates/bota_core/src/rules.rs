@@ -19,6 +19,7 @@ pub use crate::heroes::pudge::numbers::*;
 pub use crate::heroes::queen_of_pain::numbers::*;
 pub use crate::heroes::riki::numbers::*;
 pub use crate::heroes::shadow_fiend::numbers::*;
+pub use crate::heroes::slark::numbers::*;
 pub use crate::heroes::sniper::numbers::*;
 pub use crate::heroes::sven::numbers::*;
 pub use crate::heroes::tidehunter::numbers::*;

@@ -86,6 +86,18 @@ fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
         (ModifierKind::EarthSpikeStun { damage, .. }, ModifierKind::EarthSpikeStun { .. }) => {
             damage == 0
         }
+        // Essence Shift and Saltwater Shiv stacks are independently timed.
+        (ModifierKind::EssenceShiftBuff { .. }, ModifierKind::EssenceShiftBuff { .. })
+        | (ModifierKind::EssenceShiftDebuff, ModifierKind::EssenceShiftDebuff) => false,
+        (ModifierKind::StatBuff { effect: had, .. }, ModifierKind::StatBuff { effect, .. })
+            if matches!(
+                effect,
+                bota_proto::EffectId::SALTWATER_SHIV_DEBUFF
+                    | bota_proto::EffectId::SALTWATER_SHIV_BUFF
+            ) && had == effect =>
+        {
+            false
+        }
         (ModifierKind::Journey { ability: had, .. }, ModifierKind::Journey { ability, .. }) => {
             had == ability
         }

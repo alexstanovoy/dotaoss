@@ -78,6 +78,8 @@ impl HeroId {
     pub const DEATH_PROPHET: HeroId = HeroId(12);
     /// Riki, the Stealth Assassin.
     pub const RIKI: HeroId = HeroId(13);
+    /// Slark, the Nightcrawler.
+    pub const SLARK: HeroId = HeroId(14);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -289,6 +291,18 @@ impl AbilityId {
     pub const RIKI_INNATE_BACKSTAB: AbilityId = AbilityId(163);
     /// Riki's Cloak and Dagger (`riki_backstab`): permanent invisibility and kill/assist bonus XP.
     pub const CLOAK_AND_DAGGER: AbilityId = AbilityId(164);
+    /// Slark's Dark Pact (`slark_dark_pact`): delayed 10-pulse Strong Dispel and AoE Magical burst.
+    pub const DARK_PACT: AbilityId = AbilityId(165);
+    /// Slark's Pounce (`slark_pounce`): forward leap latching and leashing the first enemy hero hit.
+    pub const POUNCE: AbilityId = AbilityId(166);
+    /// Slark's Saltwater Shiv (`slark_saltwater_shiv`): autocast attack modifier stealing MS, HP regen, and restoration.
+    pub const SALTWATER_SHIV: AbilityId = AbilityId(167);
+    /// Slark's Depth Shroud (`slark_depth_shroud`): Shard-granted ground Shadow Dance cloud.
+    pub const DEPTH_SHROUD: AbilityId = AbilityId(168);
+    /// Slark's Essence Shift (`slark_essence_shift`): innate attribute drain and permanent kill Agility steal.
+    pub const ESSENCE_SHIFT: AbilityId = AbilityId(169);
+    /// Slark's Shadow Dance (`slark_shadow_dance`): undetectable shadow cloud and unseen Barracuda regen/MS.
+    pub const SHADOW_DANCE: AbilityId = AbilityId(170);
 }
 
 /// Selects one purchasable item.
@@ -1006,6 +1020,26 @@ impl EffectId {
     pub const RIKI_BACKSTAB: EffectId = EffectId(276);
     /// Riki's Backstab innate (`modifier_riki_innate_backstab`).
     pub const RIKI_INNATE_BACKSTAB: EffectId = EffectId(277);
+    /// Slark's Dark Pact delay and pulsing (`modifier_slark_dark_pact`).
+    pub const DARK_PACT: EffectId = EffectId(278);
+    /// Slark's Pounce leap (`modifier_slark_pounce`).
+    pub const POUNCE: EffectId = EffectId(279);
+    /// Slark's Pounce leash tether (`modifier_slark_pounce_leash`).
+    pub const POUNCE_LEASH: EffectId = EffectId(280);
+    /// Slark's Saltwater Shiv enemy stat-steal debuff (`modifier_slark_saltwater_shiv_effect`).
+    pub const SALTWATER_SHIV_DEBUFF: EffectId = EffectId(281);
+    /// Slark's Saltwater Shiv self stat-steal buff (`modifier_slark_saltwater_shiv_buff`).
+    pub const SALTWATER_SHIV_BUFF: EffectId = EffectId(282);
+    /// Slark's temporary Essence Shift Agility buff (`modifier_slark_essence_shift_buff`).
+    pub const ESSENCE_SHIFT_BUFF: EffectId = EffectId(283);
+    /// Slark's temporary Essence Shift attribute-drain debuff (`modifier_slark_essence_shift_debuff_counter`).
+    pub const ESSENCE_SHIFT_DEBUFF: EffectId = EffectId(284);
+    /// Slark's permanent Essence Shift Agility stacks (`modifier_slark_essence_shift_permanent_buff`).
+    pub const ESSENCE_SHIFT_PERMANENT: EffectId = EffectId(285);
+    /// Slark's active Shadow Dance / Depth Shroud undetectable cloud (`modifier_slark_shadow_dance`).
+    pub const SHADOW_DANCE: EffectId = EffectId(286);
+    /// Slark's Barracuda passive MS and HP regen when unseen (`modifier_slark_shadow_dance_passive_regen`).
+    pub const SHADOW_DANCE_PASSIVE_REGEN: EffectId = EffectId(287);
 }
 
 /// An index into a unit's ability slots, as listed in

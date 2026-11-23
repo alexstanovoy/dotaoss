@@ -181,7 +181,7 @@ impl World {
                 cooldown: ability.cooldown,
                 held: self.held(entity),
                 feared: self.feared(entity) || self.taunted(entity),
-                rooted: self.rooted(entity),
+                rooted: self.rooted(entity) || self.leashed(entity),
             },
         )
     }

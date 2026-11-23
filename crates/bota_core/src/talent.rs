@@ -240,6 +240,22 @@ pub enum Talent {
     BlinkStrikeCastRange,
     /// -4s Tricks of the Trade cooldown (`special_bonus_unique_riki_6`).
     TricksOfTheTradeCooldown,
+    /// +0.5s Pounce leash duration (`special_bonus_unique_slark`).
+    PounceLeashDuration,
+    /// -0.75s Dark Pact cooldown (`special_bonus_unique_slark_6`).
+    DarkPactCooldown,
+    /// +30 Shadow Dance passive HP regen (`special_bonus_unique_slark_8`).
+    ShadowDanceRegen,
+    /// +70 Dark Pact total damage (`special_bonus_unique_slark_2`).
+    DarkPactDamage,
+    /// +100 Shadow Dance active attack speed (`special_bonus_unique_slark_7`).
+    ShadowDanceAttackSpeed,
+    /// +20s Essence Shift duration (`special_bonus_unique_slark_4`).
+    EssenceShiftDuration,
+    /// +1 Essence Shift Agility gain (`special_bonus_unique_slark_5`).
+    EssenceShiftAgility,
+    /// +1.25s Shadow Dance duration (`special_bonus_unique_slark_3`).
+    ShadowDanceDuration,
 }
 
 impl Talent {
@@ -366,6 +382,14 @@ impl Talent {
             Talent::BackstabMultiplier => "special_bonus_unique_riki_1",
             Talent::BlinkStrikeCastRange => "special_bonus_unique_riki_9",
             Talent::TricksOfTheTradeCooldown => "special_bonus_unique_riki_6",
+            Talent::PounceLeashDuration => "special_bonus_unique_slark",
+            Talent::DarkPactCooldown => "special_bonus_unique_slark_6",
+            Talent::ShadowDanceRegen => "special_bonus_unique_slark_8",
+            Talent::DarkPactDamage => "special_bonus_unique_slark_2",
+            Talent::ShadowDanceAttackSpeed => "special_bonus_unique_slark_7",
+            Talent::EssenceShiftDuration => "special_bonus_unique_slark_4",
+            Talent::EssenceShiftAgility => "special_bonus_unique_slark_5",
+            Talent::ShadowDanceDuration => "special_bonus_unique_slark_3",
         }
     }
 }

@@ -774,6 +774,60 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     // Innate and passive ultimate.
     (AbilityId::RIKI_INNATE_BACKSTAB, INERT),
     (AbilityId::CLOAK_AND_DAGGER, INERT),
+    (
+        AbilityId::DARK_PACT,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                plain(world.cast_dark_pact(caster, level_of(world, caster, AbilityId::DARK_PACT)))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::POUNCE,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                world.cast_pounce(caster, level_of(world, caster, AbilityId::POUNCE))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::SALTWATER_SHIV,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_saltwater_shiv(
+                    caster,
+                    level_of(world, caster, AbilityId::SALTWATER_SHIV),
+                    target,
+                ))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::DEPTH_SHROUD,
+        AbilityHooks {
+            on_cast: |world, caster, target| plain(world.cast_depth_shroud(caster, target)),
+            ..INERT
+        },
+    ),
+    // Innate.
+    (AbilityId::ESSENCE_SHIFT, INERT),
+    (
+        AbilityId::SHADOW_DANCE,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                plain(
+                    world.cast_shadow_dance(
+                        caster,
+                        level_of(world, caster, AbilityId::SHADOW_DANCE),
+                    ),
+                )
+            },
+            ..INERT
+        },
+    ),
 ];
 
 /// Every ability's hooks, indexed by [`AbilityId`] like

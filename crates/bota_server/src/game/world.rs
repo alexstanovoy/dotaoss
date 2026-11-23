@@ -192,6 +192,9 @@ world_tables! {
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub death_prophet: crate::game::DeathProphetState = crate::game::DeathProphetState::default();
         pub riki: crate::game::RikiState = crate::game::RikiState::default();
+        /// Active Slark Depth Shroud clouds, Barracuda timers, and Scepter Pounce charges.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub slark: crate::game::SlarkState = crate::game::SlarkState::default();
     }
 
     body {
@@ -1076,6 +1079,7 @@ impl World {
         self.tick_viper();
         self.tick_death_prophet();
         self.tick_riki();
+        self.tick_slark();
         self.tick_rune_regeneration();
         self.tick_hooks();
         self.tick_requiem_lines();
@@ -1306,6 +1310,7 @@ impl World {
         drop(intent);
         self.walk_bodies();
         self.push_apart();
+        self.enforce_pounce_leashes();
     }
 
     /// Attack orders tended, pools regenerated, actions run, missiles flown; what they told of goes into the tick's events.
@@ -1371,6 +1376,7 @@ impl World {
         self.steal_spell_life(&felt);
         self.burst_bubbles();
         self.break_on_blows(&felt);
+        self.on_neutral_damage_slark(&felt);
         self.damp_rune_regeneration(&felt);
         self.rouse_camps(&felt);
         self.owe_backdoor(&felt);

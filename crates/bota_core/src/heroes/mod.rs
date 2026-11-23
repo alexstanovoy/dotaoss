@@ -40,6 +40,7 @@ pub mod queen_of_pain;
 pub mod riki;
 pub mod shadow_fiend;
 pub(crate) mod shared_talents_data;
+pub mod slark;
 pub mod sniper;
 pub mod sven;
 pub mod tidehunter;
@@ -75,6 +76,7 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     viper::HERO,
     death_prophet::HERO,
     riki::HERO,
+    slark::HERO,
 ];
 
 pub use axe::{AXE, AXE_TALENTS, culling_blade_armor_bonus, one_man_army_strength};
@@ -103,6 +105,10 @@ pub use shadow_fiend::{
     feast_quickened, presence_armor, presence_magic_pct, raze_burn, raze_damage, raze_landing,
     raze_stack_damage, requiem_death_lines, requiem_fear_ticks, requiem_line_damage, requiem_lines,
     requiem_width, soul_cap, soul_damage,
+};
+pub use slark::{
+    SLARK, SLARK_TALENTS, dark_pact_pulse_damage, essence_shift_duration_ticks,
+    pounce_step_per_tick,
 };
 pub use sniper::{
     SNIPER, SNIPER_TALENTS, headshot_knockback_distance, keen_scope_damage,

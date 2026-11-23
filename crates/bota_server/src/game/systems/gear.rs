@@ -960,7 +960,8 @@ impl World {
         };
         if !bota_core::can_use_item_slot(slot, def)
             || self.muted(entity)
-            || (def.behavior.has(bota_core::Behavior::ROOT_DISABLES) && self.rooted(entity))
+            || (def.behavior.has(bota_core::Behavior::ROOT_DISABLES)
+                && (self.rooted(entity) || self.leashed(entity)))
             || self.usable(entity, &stack, def).is_err()
         {
             return false;

@@ -275,6 +275,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 }
             }
         }
+        add_essence_shift(&mut now, modifiers.get(entity));
         from_attributes(&mut now);
         if talent_magic_resist_pct != 0 {
             let resist_bp = (talent_magic_resist_pct * rules::NOMINAL_BP / 100)
@@ -607,6 +608,49 @@ fn follow_pools(
                 follow(mp.mana, before.max_mana, now.max_mana)
             }
         });
+    }
+}
+
+/// Adds Slark's Essence Shift temporary/permanent Agility gains and enemy all-attribute drains
+/// (clamped `>= 1` per attribute for heroes) before `from_attributes`.
+fn add_essence_shift(now: &mut Stats, on_it: Option<&Modifiers>) {
+    let Some(on_it) = on_it else {
+        return;
+    };
+    let mut agi_gain: i32 = 0;
+    let mut drain_stacks: i32 = 0;
+    for held in on_it.active() {
+        match held.kind {
+            ModifierKind::EssenceShiftBuff { agi } => {
+                agi_gain = agi_gain.saturating_add(i32::from(agi));
+            }
+            ModifierKind::Counter {
+                effect: EffectId::ESSENCE_SHIFT_PERMANENT,
+                count,
+            } => {
+                agi_gain = agi_gain.saturating_add(i32::try_from(count).unwrap_or(i32::MAX));
+            }
+            ModifierKind::EssenceShiftDebuff => {
+                drain_stacks = drain_stacks.saturating_add(1);
+            }
+            _ => {}
+        }
+    }
+    if agi_gain > 0 {
+        now.attributes.agility += Fixed::from_int(agi_gain);
+    }
+    if drain_stacks > 0 {
+        let loss = Fixed::from_int(drain_stacks.saturating_mul(rules::ESSENCE_SHIFT_STAT_LOSS));
+        let clamp_attr = |attr: Fixed| {
+            if attr >= Fixed::ONE {
+                (attr - loss).max(Fixed::ONE)
+            } else {
+                attr
+            }
+        };
+        now.attributes.strength = clamp_attr(now.attributes.strength);
+        now.attributes.agility = clamp_attr(now.attributes.agility);
+        now.attributes.intelligence = clamp_attr(now.attributes.intelligence);
     }
 }
 
@@ -1348,12 +1392,22 @@ fn add_modifiers<'a>(
                 sums.pace.change(-ms);
                 now.attack_speed -= Fixed::from_int(as_slow);
             }
+            ModifierKind::ShadowDance { bonus_as } => {
+                now.hides = true;
+                now.true_sight_immune = true;
+                now.attack_speed += Fixed::from_int(i32::from(bonus_as));
+            }
             ModifierKind::SpellBlock
             | ModifierKind::EchoShell
             | ModifierKind::SoulHeal { .. }
             | ModifierKind::ComboBreaker
             | ModifierKind::StaticCharge { .. }
             | ModifierKind::ViperNoseDive
+            | ModifierKind::DarkPact { .. }
+            | ModifierKind::Pounce { .. }
+            | ModifierKind::PounceLeash { .. }
+            | ModifierKind::EssenceShiftBuff { .. }
+            | ModifierKind::EssenceShiftDebuff
             | ModifierKind::DelayedSpell { .. }
             | ModifierKind::AuraEmitter { .. }
             | ModifierKind::Control { .. }
@@ -1461,6 +1515,7 @@ fn add_buff(now: &mut Stats, sums: &mut Sums, buff: &Buff, level: u8, wearer: We
     now.move_speed += Fixed::from_int(of(Stat::MoveFlat));
     sums.restoration_keep_bp =
         sums.restoration_keep_bp * (100 - of(Stat::RestorationCutPct).clamp(0, 100)) / 100;
+    sums.restoration_amp_bp += of(Stat::RestorationAmpPct) * rules::NOMINAL_BP / 100;
     now.armor += kept(wearer.illusion, Fixed::from_int(of(Stat::Armor)));
     now.armor += kept(
         wearer.illusion,

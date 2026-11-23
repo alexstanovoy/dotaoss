@@ -1154,7 +1154,8 @@ impl World {
         if self.held(unit)
             || self.feared(unit)
             || self.taunted(unit)
-            || (def.behavior.has(bota_core::Behavior::ROOT_DISABLES) && self.rooted(unit))
+            || (def.behavior.has(bota_core::Behavior::ROOT_DISABLES)
+                && (self.rooted(unit) || self.leashed(unit)))
         {
             return Err(RejectReason::Disabled);
         }

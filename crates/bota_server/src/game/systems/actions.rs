@@ -181,6 +181,13 @@ impl World {
                 .talented(entity, rules::TRICKS_OF_THE_TRADE_RANGE_VALUE, idx)
                 .int();
         }
+        if id == bota_proto::AbilityId::SALTWATER_SHIV {
+            let atk = self
+                .stats
+                .get(entity)
+                .map_or(rules::SALTWATER_SHIV_RANGE, |s| s.attack_range.to_int());
+            return atk + rules::SALTWATER_SHIV_MELEE_BUFFER;
+        }
         bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
     }
 
@@ -1039,7 +1046,7 @@ impl World {
     }
 
     /// Leaves what a swing that came due turns into.
-    fn strike(&mut self, attacker: Entity, on: Entity, stats: &Stats) {
+    pub(super) fn strike(&mut self, attacker: Entity, on: Entity, stats: &Stats) {
         self.strike_with_effect(attacker, on, stats, None);
     }
 

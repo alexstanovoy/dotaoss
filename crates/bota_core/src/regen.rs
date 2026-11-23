@@ -85,7 +85,9 @@ fn from_modifier(kind: ModifierKind, max: Regen) -> Regen {
             Fixed::from_ratio(heal_per_second, rules::TICKS_PER_SECOND as i32),
             Fixed::ZERO,
         ),
-        ModifierKind::Spell { .. } | ModifierKind::ItemBuff { .. } => match kind.stat_buff() {
+        ModifierKind::Spell { .. }
+        | ModifierKind::ItemBuff { .. }
+        | ModifierKind::StatBuff { .. } => match kind.stat_buff() {
             Some((buff, level)) => (
                 hundredths_per_second(10 * buff.get(Stat::HpRegen, level)),
                 hundredths_per_second(buff.get(Stat::ManaRegen, level)),

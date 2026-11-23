@@ -61,6 +61,7 @@ fn shortened_by_resistance(kind: ModifierKind) -> bool {
                 | ModifierKind::ShadowStrike { .. }
                 | ModifierKind::BattleHunger { .. }
                 | ModifierKind::Rooted
+                | ModifierKind::PounceLeash { .. }
                 | ModifierKind::Disarmed
                 | ModifierKind::Broken
                 | ModifierKind::OverwhelmingBlink { .. }

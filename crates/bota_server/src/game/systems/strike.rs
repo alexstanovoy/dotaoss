@@ -698,6 +698,7 @@ impl World {
                 self.on_attack_landed_counter_helix(by, on);
                 self.on_attack_landed_headshot(by, on);
                 self.on_attack_landed_witchcraft(by, on);
+                self.on_attack_landed_slark(by, on);
             }
             if self.wears_fountain_passive(by) {
                 let splash = (rules::FOUNTAIN_SPLASH_RADIUS, rules::FOUNTAIN_SPLASH_PCT);

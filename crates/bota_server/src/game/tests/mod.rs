@@ -80,6 +80,7 @@ mod runes;
 mod scan;
 mod shared_cooldown;
 mod shop;
+mod slark;
 mod sniper;
 mod stacking;
 mod stats;

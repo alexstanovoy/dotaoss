@@ -630,6 +630,47 @@ fn every_modifier() -> Vec<ModifierKind> {
             bonus_ms_pct: 0,
         },
         ModifierKind::RikiInnateBackstab,
+        ModifierKind::DarkPact {
+            delay_left: 45,
+            pulses_left: 10,
+            next_pulse: 0,
+            pulse_damage: 30,
+            self_damage: 9,
+            radius: 325,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::Pounce {
+            target_x: 0,
+            target_y: 0,
+            level: 0,
+        },
+        ModifierKind::PounceLeash {
+            anchor_x: 0,
+            anchor_y: 0,
+            radius: 400,
+        },
+        ModifierKind::StatBuff {
+            effect: EffectId::SALTWATER_SHIV_DEBUFF,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: false,
+        },
+        ModifierKind::StatBuff {
+            effect: EffectId::SALTWATER_SHIV_BUFF,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: true,
+        },
+        ModifierKind::EssenceShiftBuff { agi: 3 },
+        ModifierKind::EssenceShiftDebuff,
+        ModifierKind::Counter {
+            effect: EffectId::ESSENCE_SHIFT_PERMANENT,
+            count: 1,
+        },
+        ModifierKind::ShadowDance { bonus_as: 0 },
+        ModifierKind::StatBuff {
+            effect: EffectId::SHADOW_DANCE_PASSIVE_REGEN,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: true,
+        },
     ];
     // What every item that lays something lays.
     every.extend(
@@ -790,7 +831,13 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::SmokeScreen { .. }
             | ModifierKind::TricksOfTheTradePhase
             | ModifierKind::CloakAndDagger { .. }
-            | ModifierKind::RikiInnateBackstab => {}
+            | ModifierKind::RikiInnateBackstab
+            | ModifierKind::DarkPact { .. }
+            | ModifierKind::Pounce { .. }
+            | ModifierKind::PounceLeash { .. }
+            | ModifierKind::EssenceShiftBuff { .. }
+            | ModifierKind::EssenceShiftDebuff
+            | ModifierKind::ShadowDance { .. } => {}
         }
     }
     every
@@ -1023,6 +1070,15 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ),
     ("CloakAndDagger", "modifier_riki_backstab"),
     ("RikiInnateBackstab", "modifier_riki_innate_backstab"),
+    ("DarkPact", "modifier_slark_dark_pact"),
+    ("Pounce", "modifier_slark_pounce"),
+    ("PounceLeash", "modifier_slark_pounce_leash"),
+    ("EssenceShiftBuff", "modifier_slark_essence_shift_buff"),
+    (
+        "EssenceShiftDebuff",
+        "modifier_slark_essence_shift_debuff_counter",
+    ),
+    ("ShadowDance", "modifier_slark_shadow_dance"),
 ];
 
 /// A value's variant name, as its `Debug` spells it.
