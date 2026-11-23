@@ -23,7 +23,7 @@ use bota_proto::{Fixed, NeutralId, UnitKind};
 use crate::neutral_data as script;
 use crate::table::placed_by_id;
 use crate::unit::{BARE_UNIT, NO_GROWTH};
-use crate::{Dec, GoldRange, Growth, NeutralAbility, ScriptData, UnitDef, rules, turn_rate_brads};
+use crate::{Dec, GoldRange, Growth, NeutralAbility, UnitDef, rules, turn_rate_brads};
 
 use NeutralAbility as A;
 
@@ -383,8 +383,60 @@ pub struct NeutralUnitData {
     pub hull: Option<UnitHull>,
     /// The abilities of its slots, in slot order, empty slots left out.
     pub abilities: &'static [&'static str],
-    /// Its numeric keys.
-    pub numbers: ScriptData,
+    pub armor: i32,
+    pub bounty_gold: (i32, i32),
+    pub bounty_xp: i32,
+    pub move_speed: i32,
+    pub health: i32,
+    pub health_regen: Dec,
+    pub mana: i32,
+    pub mana_regen: Dec,
+    pub day_vision: i32,
+    pub night_vision: i32,
+    pub acquisition: i32,
+    pub attack_point: Dec,
+    pub damage: (i32, i32),
+    pub attack_range: i32,
+    pub attack_rate: Dec,
+    pub projectile_speed: Option<i32>,
+    pub base_attack_speed: i32,
+    pub ancient: bool,
+    pub magic_resist: i32,
+    pub turn_rate: Dec,
+    pub attack_backswing: Dec,
+}
+
+impl NeutralUnitData {
+    /// Common neutral creep defaults for omitted fields in generated unit rows.
+    pub const DEFAULT: Self = Self {
+        key: "",
+        offered: true,
+        attack: UnitAttack::Melee,
+        movement: UnitMovement::Ground,
+        hull: None,
+        abilities: &[],
+        armor: 0,
+        bounty_gold: (0, 0),
+        bounty_xp: 0,
+        move_speed: 0,
+        health: 0,
+        health_regen: Dec(500),
+        mana: 0,
+        mana_regen: Dec(1000),
+        day_vision: 800,
+        night_vision: 800,
+        acquisition: 500,
+        attack_point: Dec(300),
+        damage: (0, 0),
+        attack_range: 100,
+        attack_rate: Dec(2000),
+        projectile_speed: None,
+        base_attack_speed: 100,
+        ancient: false,
+        magic_resist: 0,
+        turn_rate: Dec(900),
+        attack_backswing: Dec(300),
+    };
 }
 
 /// Regeneration of `rate` points a second, a tick's worth.
@@ -392,11 +444,8 @@ const fn regen(rate: Dec) -> Fixed {
     Fixed::from_ratio(rate.0, 1000 * rules::TICKS_PER_SECOND as i32)
 }
 
-/// The definition a unit's script gives, every number looked up by its key (the importer writes
-/// the game's default of a key a script leaves out into the row, with its reason): a unit that
-/// does not attack has no attack numbers.
+/// The definition a unit's script gives: a unit that does not attack has no attack numbers.
 const fn unit_def(data: &NeutralUnitData) -> UnitDef {
-    let n = &data.numbers;
     let attacks = !matches!(data.attack, UnitAttack::None);
     let flies = matches!(data.movement, UnitMovement::Fly);
     let (collision, bound) = if flies {
@@ -410,64 +459,52 @@ const fn unit_def(data: &NeutralUnitData) -> UnitDef {
         }
     };
     let (damage, damage_spread) = if attacks {
-        let least = n.first("AttackDamageMin").int();
-        (least, n.first("AttackDamageMax").int() - least)
+        (data.damage.0, data.damage.1 - data.damage.0)
     } else {
         (0, 0)
     };
     UnitDef {
-        max_hp: n.first("StatusHealth").int(),
-        hp_regen: regen(n.first("StatusHealthRegen")),
-        max_mana: n.first("StatusMana").int(),
-        mana_regen: regen(n.first("StatusManaRegen")),
+        max_hp: data.health,
+        hp_regen: regen(data.health_regen),
+        max_mana: data.mana,
+        mana_regen: regen(data.mana_regen),
         damage,
         damage_spread,
-        attack_range: if attacks {
-            n.first("AttackRange").int()
-        } else {
-            0
-        },
-        acquisition: if attacks {
-            n.first("AttackAcquisitionRange").int()
-        } else {
-            0
-        },
+        attack_range: if attacks { data.attack_range } else { 0 },
+        acquisition: if attacks { data.acquisition } else { 0 },
         attack_time: if attacks {
-            n.first("AttackRate").0 as u32
+            data.attack_rate.0 as u32
         } else {
             0
         },
-        attack_speed: n.first("BaseAttackSpeed").int(),
+        attack_speed: data.base_attack_speed,
         attack_point: if attacks {
-            n.first("AttackAnimationPoint").0 as u32
+            data.attack_point.0 as u32
         } else {
             0
         },
         attack_backswing: if attacks {
-            n.first("AttackBackswing").0 as u32
+            data.attack_backswing.0 as u32
         } else {
             0
         },
         projectile_speed: if matches!(data.attack, UnitAttack::Ranged) {
-            Some(n.first("ProjectileSpeed").int())
+            data.projectile_speed
         } else {
             None
         },
-        armor: n.first("ArmorPhysical").int(),
-        magic_resist_pct: n.first("MagicalResistance").int(),
-        move_speed: n.first("MovementSpeed").int(),
-        turn_rate: turn_rate_brads(n.first("MovementTurnRate")),
-        day_vision: n.first("VisionDaytimeRange").int(),
-        night_vision: n.first("VisionNighttimeRange").int(),
+        armor: data.armor,
+        magic_resist_pct: data.magic_resist,
+        move_speed: data.move_speed,
+        turn_rate: turn_rate_brads(data.turn_rate),
+        day_vision: data.day_vision,
+        night_vision: data.night_vision,
         flies,
         collision,
         bound,
-        ancient: n.first("IsAncient").int() == 1,
-        bounty_gold: GoldRange::new(
-            n.first("BountyGoldMin").int(),
-            n.first("BountyGoldMax").int(),
-        ),
-        bounty_xp: n.first("BountyXP").int(),
+        ancient: data.ancient,
+        bounty_gold: GoldRange::new(data.bounty_gold.0, data.bounty_gold.1),
+        bounty_xp: data.bounty_xp,
         ..NEUTRAL_BASE
     }
 }

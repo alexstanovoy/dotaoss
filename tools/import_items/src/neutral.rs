@@ -219,7 +219,15 @@ fn committed_unit(committed: &str, key: &str) -> Option<String> {
     ))?;
     let rest = &committed[start..];
     let end = rest.find("\n};\n")? + "\n};\n".len();
-    Some(rest[..end].replace("offered: true,", "offered: false,"))
+    let block = &rest[..end];
+    if block.contains("offered: true,") {
+        Some(block.replace("offered: true,", "offered: false,"))
+    } else if block.contains("offered: false,") {
+        Some(block.to_owned())
+    } else {
+        let key_line = format!("    key: \"{key}\",\n");
+        Some(block.replacen(&key_line, &format!("{key_line}    offered: false,\n"), 1))
+    }
 }
 
 /// The source of `crates/bota_core/src/neutral_data.rs`, with `committed` the table now in the
@@ -371,7 +379,12 @@ fn header() -> String {
     out.push_str(&overrides::describe());
     out.push_str(&overrides::describe_retired());
     out.push_str(
-        "\nuse crate::{Dec, NeutralUnitData, ScriptData, UnitAttack, UnitHull, UnitMovement};\n",
+        "\nuse crate::{Dec as D, NeutralUnitData, ScriptData, UnitAttack, UnitHull, UnitMovement};\n\n\
+         macro_rules! ability {\n    \
+         ($name:ident = $key:literal: $(($k:literal, [$($v:expr),* $(,)?])),* $(,)?) => {\n        \
+         pub(crate) const $name: ScriptData = ScriptData::new($key, &[$(($k, &[$(D($v)),*])),*]);\n    \
+         };\n\
+         }\n",
     );
     out
 }
@@ -436,12 +449,26 @@ fn write_unit(out: &mut String, key: &str, block: &Kv, live: bool) -> Result<(),
         .into_iter()
         .map(|slot| name::checked(slot).map(|slot| format!("{:?}", ability_identity(slot))))
         .collect::<Result<_, _>>()?;
-    let _ = write!(
+    let _ = writeln!(
         out,
-        "\npub(crate) const {name}: NeutralUnitData = NeutralUnitData {{\n    key: \"{key}\",\n    offered: {live},\n    attack: UnitAttack::{attack},\n    movement: UnitMovement::{movement},\n    hull: {hull},\n    abilities: &[{abilities}],\n    numbers: ScriptData {{ key: \"{key}\", values: &[\n",
-        name = key.to_uppercase(),
-        abilities = abilities.join(", "),
+        "\npub(crate) const {}: NeutralUnitData = NeutralUnitData {{\n    key: \"{key}\",",
+        key.to_uppercase(),
     );
+    if !live {
+        out.push_str("    offered: false,\n");
+    }
+    if attack != "Melee" {
+        let _ = writeln!(out, "    attack: UnitAttack::{attack},");
+    }
+    if movement != "Ground" {
+        let _ = writeln!(out, "    movement: UnitMovement::{movement},");
+    }
+    if hull != "None" {
+        let _ = writeln!(out, "    hull: {hull},");
+    }
+    if !abilities.is_empty() {
+        let _ = writeln!(out, "    abilities: &[{}],", abilities.join(", "));
+    }
     let number = |name: &str| -> Result<Vec<i64>, String> {
         let value = text(name)?.ok_or_else(|| fail(format!("no {name}")))?;
         if value.is_empty() {
@@ -495,14 +522,154 @@ fn write_unit(out: &mut String, key: &str, block: &Kv, live: bool) -> Result<(),
             "no AttackBackswing: add an entry to the override file (an unknown one says so)".into(),
         ));
     }
+    let single = |name: &str, levels: &[i64]| -> Result<i64, String> {
+        if levels.len() != 1 {
+            return Err(fail(format!("{name}: expected a single number")));
+        }
+        Ok(levels[0])
+    };
+    let whole = |name: &str, value: i64| -> Result<i64, String> {
+        if value % 1000 != 0 {
+            return Err(fail(format!("{name}: expected a whole number")));
+        }
+        Ok(value / 1000)
+    };
+    let mut bounty_gold_max = 0i64;
+    let mut damage_max = 0i64;
     for (name, levels) in numbers {
-        let levels: Vec<String> = levels
-            .iter()
-            .map(|level| format!("Dec::of(\"{}\")", decimal(*level)))
-            .collect();
-        let _ = writeln!(out, "        (\"{name}\", &[{}]),", levels.join(", "));
+        let value = single(name, &levels)?;
+        match name {
+            "ArmorPhysical" => {
+                let v = whole(name, value)?;
+                if v != 0 {
+                    let _ = writeln!(out, "    armor: {v},");
+                }
+            }
+            "BountyGoldMin" => {
+                let bounty_gold_min = whole(name, value)?;
+                if bounty_gold_min != 0 || bounty_gold_max != 0 {
+                    let _ = writeln!(
+                        out,
+                        "    bounty_gold: ({bounty_gold_min}, {bounty_gold_max}),"
+                    );
+                }
+            }
+            "BountyGoldMax" => {
+                bounty_gold_max = whole(name, value)?;
+            }
+            "BountyXP" => {
+                let v = whole(name, value)?;
+                if v != 0 {
+                    let _ = writeln!(out, "    bounty_xp: {v},");
+                }
+            }
+            "MovementSpeed" => {
+                let v = whole(name, value)?;
+                if v != 0 {
+                    let _ = writeln!(out, "    move_speed: {v},");
+                }
+            }
+            "StatusHealth" => {
+                let v = whole(name, value)?;
+                if v != 0 {
+                    let _ = writeln!(out, "    health: {v},");
+                }
+            }
+            "StatusHealthRegen" => {
+                if value != 500 {
+                    let _ = writeln!(out, "    health_regen: D::of(\"{}\"),", decimal(value));
+                }
+            }
+            "StatusMana" => {
+                let v = whole(name, value)?;
+                if v != 0 {
+                    let _ = writeln!(out, "    mana: {v},");
+                }
+            }
+            "StatusManaRegen" => {
+                if value != 1000 {
+                    let _ = writeln!(out, "    mana_regen: D::of(\"{}\"),", decimal(value));
+                }
+            }
+            "VisionDaytimeRange" => {
+                let v = whole(name, value)?;
+                if v != 800 {
+                    let _ = writeln!(out, "    day_vision: {v},");
+                }
+            }
+            "VisionNighttimeRange" => {
+                let v = whole(name, value)?;
+                if v != 800 {
+                    let _ = writeln!(out, "    night_vision: {v},");
+                }
+            }
+            "AttackAcquisitionRange" => {
+                let v = whole(name, value)?;
+                if v != 500 {
+                    let _ = writeln!(out, "    acquisition: {v},");
+                }
+            }
+            "AttackAnimationPoint" => {
+                if value != 300 {
+                    let _ = writeln!(out, "    attack_point: D::of(\"{}\"),", decimal(value));
+                }
+            }
+            "AttackDamageMin" => {
+                let damage_min = whole(name, value)?;
+                if damage_min != 0 || damage_max != 0 {
+                    let _ = writeln!(out, "    damage: ({damage_min}, {damage_max}),");
+                }
+            }
+            "AttackDamageMax" => {
+                damage_max = whole(name, value)?;
+            }
+            "AttackRange" => {
+                let v = whole(name, value)?;
+                if v != 100 {
+                    let _ = writeln!(out, "    attack_range: {v},");
+                }
+            }
+            "AttackRate" => {
+                if value != 2000 {
+                    let _ = writeln!(out, "    attack_rate: D::of(\"{}\"),", decimal(value));
+                }
+            }
+            "ProjectileSpeed" => {
+                let v = whole(name, value)?;
+                let _ = writeln!(out, "    projectile_speed: Some({v}),");
+            }
+            "BaseAttackSpeed" => {
+                let v = whole(name, value)?;
+                if v != 100 {
+                    let _ = writeln!(out, "    base_attack_speed: {v},");
+                }
+            }
+            "IsAncient" => {
+                let v = whole(name, value)?;
+                if v == 1 {
+                    out.push_str("    ancient: true,\n");
+                }
+            }
+            "MagicalResistance" => {
+                let v = whole(name, value)?;
+                if v != 0 {
+                    let _ = writeln!(out, "    magic_resist: {v},");
+                }
+            }
+            "MovementTurnRate" => {
+                if value != 900 {
+                    let _ = writeln!(out, "    turn_rate: D::of(\"{}\"),", decimal(value));
+                }
+            }
+            "AttackBackswing" => {
+                if value != 300 {
+                    let _ = writeln!(out, "    attack_backswing: D::of(\"{}\"),", decimal(value));
+                }
+            }
+            other => return Err(fail(format!("unexpected unit field {other:?}"))),
+        }
     }
-    out.push_str("    ] },\n};\n");
+    out.push_str("    ..NeutralUnitData::DEFAULT\n};\n");
     Ok(())
 }
 
@@ -707,37 +874,33 @@ fn write_retired(out: &mut String, retired: &overrides::Retired) -> Result<(), S
     }
     let _ = writeln!(
         out,
-        "\npub(crate) const {}: ScriptData = ScriptData {{\n    key: \"{}\",\n    values: &[",
+        "\nability! {{ {} = \"{}\":",
         overrides::retired_constant(retired.ability),
         retired.ability
     );
     for (name, levels) in &numbers {
-        let levels: Vec<String> = levels.iter().map(|level| format!("Dec({level})")).collect();
-        let _ = writeln!(out, "        (\"{name}\", &[{}]),", levels.join(", "));
+        let levels: Vec<String> = levels.iter().map(|level| format!("{level}")).collect();
+        let _ = writeln!(out, "    (\"{name}\", [{}]),", levels.join(", "));
     }
-    out.push_str("    ],\n};\n");
+    out.push_str("}\n");
     Ok(())
 }
 
 /// The row of an ability: its numbers, level by level.
 fn write_row(out: &mut String, key: &str, numbers: &[(String, Vec<i64>)]) -> Result<(), String> {
-    let _ = writeln!(
-        out,
-        "\npub(crate) const {}: ScriptData = ScriptData {{\n    key: \"{key}\",\n    values: &[",
-        key.to_uppercase()
-    );
+    let _ = writeln!(out, "\nability! {{ {} = \"{key}\":", key.to_uppercase());
     for (name, levels) in numbers {
         let levels: Vec<String> = levels
             .iter()
             .map(|level| {
                 i32::try_from(*level)
-                    .map(|level| format!("Dec({level})"))
+                    .map(|level| format!("{level}"))
                     .map_err(|_| format!("{key}.{name}: number out of range"))
             })
             .collect::<Result<_, _>>()?;
-        let _ = writeln!(out, "        (\"{name}\", &[{}]),", levels.join(", "));
+        let _ = writeln!(out, "    (\"{name}\", [{}]),", levels.join(", "));
     }
-    out.push_str("    ],\n};\n");
+    out.push_str("}\n");
     Ok(())
 }
 
@@ -777,9 +940,10 @@ mod tests {
     #[test]
     fn a_unit_lists_its_filled_slots_and_names_no_hull_unless_the_script_does() {
         let out = unit(&melee()).expect("a plain unit");
-        assert!(out.contains("hull: None,"), "{out}");
+        assert!(!out.contains("hull:"), "{out}");
         assert!(out.contains("abilities: &[\"a\"],"), "{out}");
-        assert!(out.contains("offered: true,"), "{out}");
+        assert!(!out.contains("offered: false,"), "{out}");
+        assert!(out.contains("..NeutralUnitData::DEFAULT"), "{out}");
     }
 
     /// A unit the registry retired stays in the table, marked not offered.
@@ -849,8 +1013,8 @@ mod tests {
             "MovementCapabilities" "DOTA_UNIT_CAP_MOVE_FLY" {REQUIRED_KEYS}"#
         );
         let out = unit(&flier).expect("a unit that does not attack");
-        assert!(!out.contains("AttackRange"), "{out}");
-        assert!(!out.contains("AttackBackswing"), "{out}");
+        assert!(!out.contains("attack_range"), "{out}");
+        assert!(!out.contains("attack_backswing"), "{out}");
     }
 
     /// A ranged attacker must name its missile speed, a melee one may write it empty.
@@ -862,36 +1026,24 @@ mod tests {
             "u: no ProjectileSpeed"
         );
         let out = unit(&format!("{ranged} \"ProjectileSpeed\" \"900\"")).expect("a ranged unit");
-        assert!(
-            out.contains("(\"ProjectileSpeed\", &[Dec::of(\"900\")])"),
-            "{out}"
-        );
+        assert!(out.contains("projectile_speed: Some(900),"), "{out}");
         let out = unit(&format!("{} \"ProjectileSpeed\" \"\"", melee())).expect("a melee unit");
-        assert!(!out.contains("ProjectileSpeed"), "{out}");
+        assert!(!out.contains("projectile_speed"), "{out}");
         assert_eq!(
             unit(&format!("{} \"ProjectileSpeed\" \"900\"", melee())).expect_err("a missile"),
             "u: a unit that does not shoot names a ProjectileSpeed of \"900\""
         );
     }
 
-    /// A key a script leaves out and Dota defaults is written with the default of the override
-    /// file; one it holds is written as it holds it.
+    /// A key a script leaves out and Dota defaults is omitted when it equals the default,
+    /// and written when it holds another value.
     #[test]
     fn a_defaulted_key_is_written_with_its_default_or_its_own_value() {
         let out = unit(&melee()).expect("a plain unit");
-        assert!(
-            out.contains("(\"BaseAttackSpeed\", &[Dec::of(\"100\")])"),
-            "{out}"
-        );
-        assert!(
-            out.contains("(\"MovementTurnRate\", &[Dec::of(\"0.5\")])"),
-            "{out}"
-        );
+        assert!(!out.contains("base_attack_speed:"), "{out}");
+        assert!(out.contains("turn_rate: D::of(\"0.5\"),"), "{out}");
         let own = unit(&format!("{} \"BaseAttackSpeed\" \"135\"", melee())).expect("a unit");
-        assert!(
-            own.contains("(\"BaseAttackSpeed\", &[Dec::of(\"135\")])"),
-            "{own}"
-        );
+        assert!(own.contains("base_attack_speed: 135,"), "{own}");
     }
 
     /// A number finer than a thousandth is refused, unless the override file rounds exactly that
@@ -915,7 +1067,7 @@ mod tests {
         };
         let rounded = seal("0.5714").expect("the seal's own 0.5714");
         assert!(
-            rounded.contains("(\"AttackAnimationPoint\", &[Dec::of(\"0.571\")])"),
+            rounded.contains("attack_point: D::of(\"0.571\"),"),
             "{rounded}"
         );
         assert!(seal("0.5715").is_err(), "any other text is refused");
@@ -940,7 +1092,7 @@ mod tests {
         assert!(
             !tadpole("1500")
                 .expect("the listed text")
-                .contains("ProjectileSpeed")
+                .contains("projectile_speed")
         );
         assert!(tadpole("1501").is_err(), "any other text is refused");
     }
@@ -1053,14 +1205,10 @@ mod tests {
         let mut out = String::new();
         write_retired(&mut out, &overrides::RETIRED[0]).expect("a retired ability");
         assert!(
-            out.contains("const RETIRED_BERSERKER_TROLL_BREAK: ScriptData"),
+            out.contains("ability! { RETIRED_BERSERKER_TROLL_BREAK = \"berserker_troll_break\":"),
             "{out}"
         );
-        assert!(out.contains("key: \"berserker_troll_break\""), "{out}");
-        assert!(
-            out.contains("Dec(10000), Dec(9000), Dec(8000), Dec(6000)"),
-            "{out}"
-        );
+        assert!(out.contains("[10000, 9000, 8000, 6000]"), "{out}");
     }
 
     fn row_of(key: &str, body: &str) -> Result<String, String> {
@@ -1097,19 +1245,13 @@ mod tests {
     #[test]
     fn a_cast_gets_its_defaults_written_and_a_passive_does_not() {
         let out = row_of("fel_beast_haunt", CAST).expect("a cast");
-        assert!(out.contains("(\"AbilityCastPoint\", &[Dec(0)])"), "{out}");
-        assert!(out.contains("(\"IsBreakable\", &[Dec(0)])"), "{out}");
-        assert!(
-            out.contains("(\"AbilityCastBackswing\", &[Dec(500)])"),
-            "{out}"
-        );
+        assert!(out.contains("(\"AbilityCastPoint\", [0])"), "{out}");
+        assert!(out.contains("(\"IsBreakable\", [0])"), "{out}");
+        assert!(out.contains("(\"AbilityCastBackswing\", [500])"), "{out}");
         let passive =
             row_of("a", r#""AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_PASSIVE""#).expect("a passive");
         assert!(!passive.contains("AbilityCastPoint"), "{passive}");
-        assert!(
-            passive.contains("(\"IsBreakable\", &[Dec(0)])"),
-            "{passive}"
-        );
+        assert!(passive.contains("(\"IsBreakable\", [0])"), "{passive}");
     }
 
     /// The backswing the default goes to every attacker no other entry names, and to no unit

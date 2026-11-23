@@ -195,6 +195,29 @@ pub enum Bonus {
 pub const HERO_LEVELUP: &str = "hero_levelup";
 
 impl AbilityData {
+    /// Neutral defaults for omitted fields in generated ability rows.
+    pub const DEFAULT: Self = Self {
+        key: "",
+        behavior: Behavior::NONE,
+        ultimate: false,
+        innate: false,
+        max_level: 4,
+        cast_point: &[Ms(0)],
+        cast_range: &[0],
+        channel: &[Ms(0)],
+        cooldown: &[Ms(0)],
+        mana: &[0],
+        damage: None,
+        pierces_immunity: None,
+        dispel: Dispel::Unstated,
+        target_team: None,
+        target_types: UnitTargets::NONE,
+        target_flags: TargetFlags::NONE,
+        linked: None,
+        breakable: None,
+        values: &[],
+    };
+
     /// The value of `key`. Fails the build when the ability has none.
     pub const fn value(&self, key: &str) -> &'static AbilityValue {
         let mut at = 0;
@@ -228,6 +251,28 @@ const fn level_of(levels: &[Dec], level: usize) -> Dec {
 }
 
 impl AbilityValue {
+    /// A value without talent or upgrade bonuses.
+    pub const fn plain(name: &'static str, levels: &'static [Dec]) -> Self {
+        Self {
+            name,
+            levels,
+            bonuses: &[],
+        }
+    }
+
+    /// A value with talent or upgrade bonuses.
+    pub const fn with(
+        name: &'static str,
+        levels: &'static [Dec],
+        bonuses: &'static [(&'static str, Bonus)],
+    ) -> Self {
+        Self {
+            name,
+            levels,
+            bonuses,
+        }
+    }
+
     /// The number at level `level`, counted from zero.
     pub const fn at(&self, level: usize) -> Dec {
         level_of(self.levels, level)

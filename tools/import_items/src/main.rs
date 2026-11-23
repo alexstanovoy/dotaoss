@@ -222,12 +222,14 @@ fn run() -> Result<(), String> {
         registry = registry::append(&registry, &args.add, source.items())?;
         std::fs::write(&registry_path, &registry).map_err(|e| format!("{registry_path:?}: {e}"))?;
     }
-    let table = rustfmt(&emit::table(&source, &registry::items(&registry)?)?)?;
+    let registered = registry::items(&registry)?;
+    let table = rustfmt(&emit::table(&source, &registered)?)?;
     let hero_source = install::read_heroes(args.dota.as_deref(), HEROES)?;
     let heroes = rustfmt(&emit_heroes::table(&hero_source)?)?;
     let neutral = rustfmt(&neutral_crafting::table(
         &source,
         &install::read_neutral_items(args.dota.as_deref())?,
+        &registered,
     )?)?;
     let potency = rustfmt(&potency::table(args.dota.as_deref())?)?;
     let potency_path = repo().join("crates/bota_core/src/potency_data.rs");
@@ -509,7 +511,10 @@ fn the_generated_neutral_crafting_table_matches_its_sources() {
     let items = install::read(pinned.as_deref()).expect("the item table");
     let script =
         install::read_neutral_items(pinned.as_deref()).expect("the neutral crafting script");
-    let expected = rustfmt(&neutral_crafting::table(&items, &script).unwrap()).unwrap();
+    let registry = std::fs::read_to_string(registry_path()).expect("the registry");
+    let registered = registry::items(&registry).expect("a well-formed registry");
+    let expected =
+        rustfmt(&neutral_crafting::table(&items, &script, &registered).unwrap()).unwrap();
     assert_eq!(
         std::fs::read_to_string(output).expect("the generated table"),
         expected

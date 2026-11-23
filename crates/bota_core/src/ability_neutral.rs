@@ -1182,11 +1182,65 @@ const fn count(value: i32) -> u8 {
 }
 
 /// An entry over the row of its script, `D`.
-macro_rules! with {
-    ($data:path, $entry:expr) => {{
+macro_rules! ab {
+    ($id:expr, $data:path, $name:ident, $def:expr, $spell:expr $(,)?) => {{
         const D: &ScriptData = &$data;
-        $entry
+        entry(AbilityId($id), D, N::$name, $def, $spell)
     }};
+}
+
+macro_rules! passive_ab {
+    ($id:expr, $data:path, $name:ident, $spell:expr $(,)?) => {
+        ab!($id, $data, $name, passive(), $spell)
+    };
+}
+
+macro_rules! uncast_ab {
+    ($id:expr, $data:path, $name:ident, $aim:expr, $enemy:expr $(,)?) => {
+        ab!($id, $data, $name, cast_of!(D, $aim, $enemy), Spell::Uncast)
+    };
+}
+
+macro_rules! cast_ab {
+    ($id:expr, $data:path, $name:ident, $aim:expr, $enemy:expr, $act:expr, $when:expr $(,)?) => {
+        ab!(
+            $id,
+            $data,
+            $name,
+            cast_of!(D, $aim, $enemy),
+            Spell::Cast {
+                act: $act,
+                when: $when,
+                shared: None,
+                chance: D.chance(),
+            },
+        )
+    };
+    ($id:expr, $data:path, $name:ident, $aim:expr, $enemy:expr, $act:expr, $when:expr, shared: $shared:expr $(,)?) => {
+        ab!(
+            $id,
+            $data,
+            $name,
+            cast_of!(D, $aim, $enemy),
+            Spell::Cast {
+                act: $act,
+                when: $when,
+                shared: $shared,
+                chance: D.chance(),
+            },
+        )
+    };
+}
+
+macro_rules! allies_aura {
+    ($id:expr, $data:path, $name:ident, $effect:expr, $stat:ident, $key:literal) => {
+        passive_ab!(
+            $id,
+            $data,
+            $name,
+            allies(D, Buff::of(Stat::$stat, D.lv($key)), $effect)
+        )
+    };
 }
 
 use NeutralAbility as N;
@@ -1198,898 +1252,648 @@ const RESERVED_89: ScriptData = ScriptData {
 
 /// Every neutral ability, in the order of [`NeutralAbility`].
 pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
-    with!(
+    passive_ab!(
+        17,
         script::KOBOLD_TUNNELER_PROSPECTING,
-        entry(AbilityId(17), D, N::ProspectingAura, passive(), Spell::Idle,)
+        ProspectingAura,
+        Spell::Idle
     ),
-    with!(
-        script::NEUTRAL_UPGRADE,
-        entry(
-            AbilityId(18),
-            D,
-            N::NeutralUpgrade,
-            passive(),
-            Spell::Upgrade
-        )
-    ),
-    with!(
+    passive_ab!(18, script::NEUTRAL_UPGRADE, NeutralUpgrade, Spell::Upgrade),
+    ab!(
+        19,
         script::RETIRED_KOBOLD_DISARM,
-        entry(
-            AbilityId(19),
-            D,
-            N::StealWeapon,
-            passive_cooling(tick_levels!(D, "AbilityCooldown")),
-            Spell::Strike(Strike::Disarm {
-                hits: D.int("hits") as u8,
-                ms: D.lv_ms("duration"),
-                counter: EffectId(25),
-            }),
-        )
+        StealWeapon,
+        passive_cooling(tick_levels!(D, "AbilityCooldown")),
+        Spell::Strike(Strike::Disarm {
+            hits: D.int("hits") as u8,
+            ms: D.lv_ms("duration"),
+            counter: EffectId(25),
+        })
     ),
-    with!(
+    allies_aura!(
+        20,
         script::KOBOLD_TASKMASTER_SPEED_AURA,
-        entry(
-            AbilityId(20),
-            D,
-            N::SpeedAura,
-            passive(),
-            allies(D, Buff::of(Stat::MovePct, D.lv("bonus_movement_speed")), 26),
-        )
+        SpeedAura,
+        26,
+        MovePct,
+        "bonus_movement_speed"
     ),
     // Retired by Dota 7.42, frozen at its last live values (the importer's retired table): the
     // key `berserker_troll_break` names another ability in the new scripts.
-    with!(
+    ab!(
+        21,
         script::RETIRED_BERSERKER_TROLL_BREAK,
-        entry(
-            AbilityId(21),
-            D,
-            N::Break,
-            passive_cooling(tick_levels!(D, "AbilityCooldown")),
-            Spell::Strike(Strike::Break {
-                ms: D.ms("duration")
-            }),
-        )
+        Break,
+        passive_cooling(tick_levels!(D, "AbilityCooldown")),
+        Spell::Strike(Strike::Break {
+            ms: D.ms("duration")
+        })
     ),
-    with!(
-        script::CREEP_PIERCING,
-        entry(AbilityId(22), D, N::Piercing, passive(), Spell::Piercing)
-    ),
-    with!(
+    passive_ab!(22, script::CREEP_PIERCING, Piercing, Spell::Piercing),
+    uncast_ab!(
+        23,
         script::FOREST_TROLL_HIGH_PRIEST_HEAL,
-        entry(
-            AbilityId(23),
-            D,
-            N::Heal,
-            cast_of!(D, Aim::Unit, false),
-            Spell::Uncast,
-        )
+        Heal,
+        Aim::Unit,
+        false
     ),
-    with!(
+    passive_ab!(
+        24,
         script::FOREST_TROLL_HIGH_PRIEST_HEAL_AMP_AURA,
-        entry(
-            AbilityId(24),
-            D,
-            N::HealAmplificationAura,
-            passive(),
-            Spell::Idle,
-        )
+        HealAmplificationAura,
+        Spell::Idle
     ),
-    with!(
+    passive_ab!(
+        25,
         script::GNOLL_ASSASSIN_ENVENOMED_WEAPON,
-        entry(
-            AbilityId(25),
-            D,
-            N::EnvenomedWeapon,
-            passive(),
-            Spell::Strike(Strike::Lay {
-                buff: Buff::of(Stat::RegenCutPct, D.lv("regen_reduction")),
-                effect: EffectId(27),
-                hero_ms: D.ms("hero_duration"),
-                other_ms: D.ms("non_hero_duration"),
-                dps: D.lv("damage_per_second"),
-            }),
-        )
+        EnvenomedWeapon,
+        Spell::Strike(Strike::Lay {
+            buff: Buff::of(Stat::RegenCutPct, D.lv("regen_reduction")),
+            effect: EffectId(27),
+            hero_ms: D.ms("hero_duration"),
+            other_ms: D.ms("non_hero_duration"),
+            dps: D.lv("damage_per_second"),
+        })
     ),
-    with!(
-        script::FEL_BEAST_HAUNT,
-        entry(
-            AbilityId(26),
-            D,
-            N::Vex,
-            cast_of!(D, Aim::Unit, true),
-            Spell::Uncast,
-        )
-    ),
-    with!(
+    uncast_ab!(26, script::FEL_BEAST_HAUNT, Vex, Aim::Unit, true),
+    passive_ab!(
+        27,
         script::GHOST_FROST_ATTACK,
-        entry(
-            AbilityId(27),
-            D,
-            N::FrostAttack,
-            passive(),
-            Spell::Strike(Strike::Lay {
-                buff: chill(D.lv("movespeed_slow"), D.lv("attackspeed_slow")),
-                effect: EffectId(28),
-                hero_ms: D.ms("duration"),
-                other_ms: D.ms("duration"),
-                dps: all(0),
-            }),
-        )
+        FrostAttack,
+        Spell::Strike(Strike::Lay {
+            buff: chill(D.lv("movespeed_slow"), D.lv("attackspeed_slow")),
+            effect: EffectId(28),
+            hero_ms: D.ms("duration"),
+            other_ms: D.ms("duration"),
+            dps: all(0),
+        })
     ),
-    with!(
-        script::HARPY_SCOUT_TAKE_OFF,
-        entry(
-            AbilityId(28),
-            D,
-            N::TakeOff,
-            cast_of!(D, Aim::Own, false),
-            Spell::Uncast,
-        )
-    ),
-    with!(
+    uncast_ab!(28, script::HARPY_SCOUT_TAKE_OFF, TakeOff, Aim::Own, false),
+    cast_ab!(
+        29,
         script::HARPY_STORM_CHAIN_LIGHTNING,
-        entry(
-            AbilityId(29),
-            D,
-            N::ChainLightning,
-            cast_of!(D, Aim::Unit, true),
-            Spell::Cast {
-                act: Act::Chain {
-                    damage: D.lv("initial_damage"),
-                    targets: D.int("max_targets") as u8,
-                    radius: D.int("jump_range"),
-                    delay_ms: D.ms("jump_delay"),
-                    keep_pct: complement(D.lv("damage_percent_loss")),
-                },
-                when: When::Think(CastRule {
-                    among: Among::Foes(Within::CastRange),
-                    needs: &[],
-                    marks: &[Mark::HpBelow { hp: 330 }, Mark::AttacksCaster],
-                    pick: Pick::LeastHp,
-                }),
-                shared: None,
-                chance: D.chance(),
-            },
-        )
+        ChainLightning,
+        Aim::Unit,
+        true,
+        Act::Chain {
+            damage: D.lv("initial_damage"),
+            targets: D.int("max_targets") as u8,
+            radius: D.int("jump_range"),
+            delay_ms: D.ms("jump_delay"),
+            keep_pct: complement(D.lv("damage_percent_loss")),
+        },
+        When::Think(CastRule {
+            among: Among::Foes(Within::CastRange),
+            needs: &[],
+            marks: &[Mark::HpBelow { hp: 330 }, Mark::AttacksCaster],
+            pick: Pick::LeastHp,
+        })
     ),
-    with!(
+    passive_ab!(
+        30,
         script::MUDGOLEM_CLOAK_AURA,
-        entry(
-            AbilityId(30),
+        CloakAura,
+        allies(
             D,
-            N::CloakAura,
-            passive(),
-            allies(
-                D,
-                Buff::two(
-                    Stat::MagicResistPct,
-                    D.lv("bonus_magical_armor"),
-                    Stat::MagicResistCreepPct,
-                    D.lv("bonus_magical_armor_creeps"),
-                ),
-                29,
+            Buff::two(
+                Stat::MagicResistPct,
+                D.lv("bonus_magical_armor"),
+                Stat::MagicResistCreepPct,
+                D.lv("bonus_magical_armor_creeps"),
             ),
+            29,
         )
     ),
-    with!(
+    cast_ab!(
+        31,
         script::CENTAUR_KHAN_WAR_STOMP,
-        entry(
-            AbilityId(31),
-            D,
-            N::WarStomp,
-            cast_of!(D, Aim::Own, false),
-            Spell::Cast {
-                act: Act::Stomp {
-                    growth: None,
-                    other_pct: 100,
-                    radius: D.lv("radius"),
-                    damage: D.lv("AbilityDamage"),
-                    kind: DamageKind::Magical,
-                    hero_ms: D.lv_ms("hero_stun_duration"),
-                    other_ms: D.lv_ms("non_hero_stun_duration"),
-                    then: Then::Stun,
-                },
-                when: When::Think(CastRule::on_itself(&[Need::Crowd {
-                    radius: 250,
-                    at_least: 3,
-                    heroes: 0,
-                    on_it: false,
-                }])),
-                shared: None,
-                chance: D.chance(),
-            },
-        )
+        WarStomp,
+        Aim::Own,
+        false,
+        Act::Stomp {
+            growth: None,
+            other_pct: 100,
+            radius: D.lv("radius"),
+            damage: D.lv("AbilityDamage"),
+            kind: DamageKind::Magical,
+            hero_ms: D.lv_ms("hero_stun_duration"),
+            other_ms: D.lv_ms("non_hero_stun_duration"),
+            then: Then::Stun,
+        },
+        When::Think(CastRule::on_itself(&[Need::Crowd {
+            radius: 250,
+            at_least: 3,
+            heroes: 0,
+            on_it: false,
+        }]))
     ),
-    with!(
+    cast_ab!(
+        32,
         script::GIANT_WOLF_INTIMIDATE,
-        entry(
-            AbilityId(32),
-            D,
-            N::Intimidate,
-            cast_of!(D, Aim::Own, false),
-            Spell::Cast {
-                act: Act::Stomp {
-                    growth: None,
-                    other_pct: 100,
-                    radius: D.lv("radius"),
-                    damage: all(0),
-                    kind: DamageKind::Magical,
-                    hero_ms: D.lv_ms("duration"),
-                    other_ms: D.lv_ms("duration"),
-                    then: Then::Wear {
-                        buff: Buff::of(Stat::DamagePct, negated(D.lv("damage_reduction"))),
-                        effect: EffectId(30),
-                    },
-                },
-                when: When::Think(CastRule {
-                    among: Among::Foes(Within::Radius(300)),
-                    needs: &[Need::HurtBelow { pct: 51 }],
-                    marks: &[],
-                    pick: Pick::Nearest,
-                }),
-                shared: None,
-                chance: D.chance(),
+        Intimidate,
+        Aim::Own,
+        false,
+        Act::Stomp {
+            growth: None,
+            other_pct: 100,
+            radius: D.lv("radius"),
+            damage: all(0),
+            kind: DamageKind::Magical,
+            hero_ms: D.lv_ms("duration"),
+            other_ms: D.lv_ms("duration"),
+            then: Then::Wear {
+                buff: Buff::of(Stat::DamagePct, negated(D.lv("damage_reduction"))),
+                effect: EffectId(30),
             },
-        )
+        },
+        When::Think(CastRule {
+            among: Among::Foes(Within::Radius(300)),
+            needs: &[Need::HurtBelow { pct: 51 }],
+            marks: &[],
+            pick: Pick::Nearest,
+        })
     ),
-    with!(
+    passive_ab!(
+        33,
         script::ALPHA_WOLF_CRITICAL_STRIKE,
-        entry(
-            AbilityId(33),
-            D,
-            N::CriticalStrike,
-            passive(),
-            Spell::Strike(Strike::Crit {
-                chance_pct: D.int("crit_chance"),
-                mult_pct: D.lv("crit_mult"),
-                magic: false,
-                targets: ProcTargets::Any,
-            }),
-        )
+        CriticalStrike,
+        Spell::Strike(Strike::Crit {
+            chance_pct: D.int("crit_chance"),
+            mult_pct: D.lv("crit_mult"),
+            magic: false,
+            targets: ProcTargets::Any,
+        })
     ),
-    with!(
+    allies_aura!(
+        34,
         script::ALPHA_WOLF_COMMAND_AURA,
-        entry(
-            AbilityId(34),
-            D,
-            N::PackleadersAura,
-            passive(),
-            allies(D, Buff::of(Stat::DamagePct, D.lv("bonus_damage_pct")), 31),
-        )
+        PackleadersAura,
+        31,
+        DamagePct,
+        "bonus_damage_pct"
     ),
-    with!(
+    cast_ab!(
+        35,
         script::SATYR_TRICKSTER_PURGE,
-        entry(
-            AbilityId(35),
-            D,
-            N::Purge,
-            cast_of!(D, Aim::Unit, false),
-            Spell::Cast {
-                act: Act::Purge {
-                    start_pct: D.int("base_slow"),
-                    rate: positive(D.int("purge_rate")),
-                    ms: D.ms("duration"),
-                },
-                when: When::Think(CastRule {
-                    among: Among::Foes(Within::Radius(500)),
-                    needs: &[],
-                    marks: &[Mark::Hero, Mark::Buffed, Mark::InCastRange],
-                    pick: Pick::Nearest,
-                }),
-                shared: None,
-                chance: D.chance(),
-            },
-        )
+        Purge,
+        Aim::Unit,
+        false,
+        Act::Purge {
+            start_pct: D.int("base_slow"),
+            rate: positive(D.int("purge_rate")),
+            ms: D.ms("duration"),
+        },
+        When::Think(CastRule {
+            among: Among::Foes(Within::Radius(500)),
+            needs: &[],
+            marks: &[Mark::Hero, Mark::Buffed, Mark::InCastRange],
+            pick: Pick::Nearest,
+        })
     ),
-    with!(
+    uncast_ab!(
+        36,
         script::SATYR_SOULSTEALER_MANA_BURN,
-        entry(
-            AbilityId(36),
-            D,
-            N::ManaBurn,
-            cast_of!(D, Aim::Unit, true),
-            Spell::Uncast,
-        )
+        ManaBurn,
+        Aim::Unit,
+        true
     ),
-    with!(
+    passive_ab!(
+        37,
         script::FOREST_TROLL_HIGH_PRIEST_MANA_AURA,
-        entry(
-            AbilityId(37),
+        ManaAura,
+        allies(
             D,
-            N::ManaAura,
-            passive(),
-            allies(
-                D,
-                Buff::of(Stat::ManaRegen, D.lv_per("mana_regen", 100)),
-                32
-            ),
+            Buff::of(Stat::ManaRegen, D.lv_per("mana_regen", 100)),
+            32
         )
     ),
-    with!(
+    cast_ab!(
+        38,
         script::SATYR_HELLCALLER_SHOCKWAVE,
-        entry(
-            AbilityId(38),
-            D,
-            N::Shockwave,
-            cast_of!(D, Aim::Point, true),
-            Spell::Cast {
-                act: Act::Shockwave {
-                    distance: D.int("distance"),
-                    speed: D.int("speed"),
-                    start_radius: D.int("radius_start"),
-                    end_radius: D.int("radius_end"),
-                    damage: D.lv("AbilityDamage"),
-                },
-                when: When::Think(CastRule::on_held(&[Mark::InCastRange])),
-                shared: None,
-                chance: D.chance(),
-            },
-        )
+        Shockwave,
+        Aim::Point,
+        true,
+        Act::Shockwave {
+            distance: D.int("distance"),
+            speed: D.int("speed"),
+            start_radius: D.int("radius_start"),
+            end_radius: D.int("radius_end"),
+            damage: D.lv("AbilityDamage"),
+        },
+        When::Think(CastRule::on_held(&[Mark::InCastRange]))
     ),
-    with!(
+    passive_ab!(
+        39,
         script::SATYR_HELLCALLER_UNHOLY_AURA,
-        entry(
-            AbilityId(39),
-            D,
-            N::UnholyAura,
-            passive(),
-            allies(D, Buff::of(Stat::HpRegen, D.lv_per("health_regen", 10)), 33),
-        )
+        UnholyAura,
+        allies(D, Buff::of(Stat::HpRegen, D.lv_per("health_regen", 10)), 33)
     ),
-    with!(
-        script::OGRE_BRUISER_OGRE_SMASH,
-        entry(
-            AbilityId(40),
-            D,
-            N::OgreSmash,
-            cast_of!(D, Aim::Point, true),
-            Spell::Cast {
-                act: Act::Smash {
+    cast_ab!(40, script::OGRE_BRUISER_OGRE_SMASH, OgreSmash, Aim::Point, true, Act::Smash {
                     reach: D.int("reach"),
                     radius: D.lv("radius"),
                     damage: D.lv("damage"),
                     current_pct: D.int("damage_pct"),
                     ms: D.ms("hero_stun_duration"),
-                },
-                when: When::Think(CastRule {
+                }, When::Think(CastRule {
                     among: Among::Foes(Within::Radius(400)),
                     needs: &[Need::HurtBelow { pct: 70 }],
                     marks: &[],
                     pick: Pick::Nearest,
-                }),
-                shared: hold(OGRE_SMASH),
-                chance: D.chance(),
-            },
-        )
-    ),
-    with!(
+                }), shared: hold(OGRE_SMASH)),
+    uncast_ab!(
+        41,
         script::OGRE_MAGI_FROST_ARMOR,
-        entry(
-            AbilityId(41),
-            D,
-            N::IceArmor,
-            cast_of!(D, Aim::Unit, false),
-            Spell::Uncast,
-        )
+        IceArmor,
+        Aim::Unit,
+        false
     ),
-    with!(
-        script::MUD_GOLEM_HURL_BOULDER,
-        entry(
-            AbilityId(42),
-            D,
-            N::HurlBoulder,
-            cast_of!(D, Aim::Unit, true),
-            Spell::Cast {
-                act: Act::Bolt {
+    cast_ab!(42, script::MUD_GOLEM_HURL_BOULDER, HurlBoulder, Aim::Unit, true, Act::Bolt {
                     speed: D.int("speed"),
                     hero_damage: D.int("damage"),
                     other_damage: D.int("damage_creeps"),
                     ms: D.ms("duration"),
                     root: false,
-                },
-                when: When::Think(CastRule {
+                }, When::Think(CastRule {
                     among: Among::Foes(Within::CastRange),
                     needs: &[],
                     marks: &[Mark::HpBelow { hp: 300 }],
                     pick: Pick::LeastHp,
-                }),
-                shared: hold(GOLEM_BOULDER),
-                chance: D.chance(),
-            },
-        )
-    ),
-    with!(
+                }), shared: hold(GOLEM_BOULDER)),
+    passive_ab!(
+        43,
         script::MUD_GOLEM_ROCK_DESTROY,
-        entry(
-            AbilityId(43),
-            D,
-            N::ShardSplit,
-            passive(),
-            Spell::Throe(Throe::Split {
-                kind: NeutralKind::MudGolemSplit,
-                count: D.lv("shard_amount"),
-                hp: D.lv("shard_health"),
-                damage: D.lv("shard_damage"),
-                life_ms: D.ms("shard_duration"),
-                radius: D.int("radius"),
-                slow_pct: -D.int("movespeed"),
-                slow_ms: D.ms("duration"),
-                effect: EffectId(34),
-            }),
-        )
+        ShardSplit,
+        Spell::Throe(Throe::Split {
+            kind: NeutralKind::MudGolemSplit,
+            count: D.lv("shard_amount"),
+            hp: D.lv("shard_health"),
+            damage: D.lv("shard_damage"),
+            life_ms: D.ms("shard_duration"),
+            radius: D.int("radius"),
+            slow_pct: -D.int("movespeed"),
+            slow_ms: D.ms("duration"),
+            effect: EffectId(34),
+        })
     ),
-    with!(
+    passive_ab!(
+        44,
         script::CENTAUR_KHAN_ENDURANCE_AURA,
-        entry(
-            AbilityId(44),
+        SwiftnessAura,
+        allies(
             D,
-            N::SwiftnessAura,
-            passive(),
-            allies(
-                D,
-                Buff::of(Stat::AttackSpeed, D.lv("bonus_attack_speed")),
-                35
-            ),
+            Buff::of(Stat::AttackSpeed, D.lv("bonus_attack_speed")),
+            35
         )
     ),
-    with!(
+    passive_ab!(
+        45,
         script::FURBOLG_ENRAGE_ATTACK_SPEED,
-        entry(
-            AbilityId(45),
-            D,
-            N::DeathThroeRush,
-            passive(),
-            Spell::Throe(Throe::Rouse {
-                radius: D.int("radius"),
-                ms: D.ms("duration"),
-                buff: Buff::of(Stat::AttackSpeed, D.lv("bonus_aspd")),
-                effect: EffectId(36),
-            }),
-        )
+        DeathThroeRush,
+        Spell::Throe(Throe::Rouse {
+            radius: D.int("radius"),
+            ms: D.ms("duration"),
+            buff: Buff::of(Stat::AttackSpeed, D.lv("bonus_aspd")),
+            effect: EffectId(36),
+        })
     ),
-    with!(
+    cast_ab!(
+        46,
         script::POLAR_FURBOLG_URSA_WARRIOR_THUNDER_CLAP,
-        entry(
-            AbilityId(46),
-            D,
-            N::ThunderClap,
-            cast_of!(D, Aim::Own, false),
-            Spell::Cast {
-                act: Act::Stomp {
-                    growth: None,
-                    other_pct: 100,
-                    radius: D.lv("radius"),
-                    damage: D.lv("AbilityDamage"),
-                    kind: DamageKind::Magical,
-                    hero_ms: D.lv_ms("duration"),
-                    other_ms: D.lv_ms("duration"),
-                    then: Then::Wear {
-                        buff: chill(D.lv("movespeed_slow"), D.lv("attackspeed_slow")),
-                        effect: EffectId(37),
-                    },
-                },
-                when: When::Think(CastRule::on_itself(&[Need::Crowd {
-                    radius: 300,
-                    at_least: 2,
-                    heroes: 0,
-                    on_it: false,
-                }])),
-                shared: None,
-                chance: D.chance(),
+        ThunderClap,
+        Aim::Own,
+        false,
+        Act::Stomp {
+            growth: None,
+            other_pct: 100,
+            radius: D.lv("radius"),
+            damage: D.lv("AbilityDamage"),
+            kind: DamageKind::Magical,
+            hero_ms: D.lv_ms("duration"),
+            other_ms: D.lv_ms("duration"),
+            then: Then::Wear {
+                buff: chill(D.lv("movespeed_slow"), D.lv("attackspeed_slow")),
+                effect: EffectId(37),
             },
-        )
+        },
+        When::Think(CastRule::on_itself(&[Need::Crowd {
+            radius: 300,
+            at_least: 2,
+            heroes: 0,
+            on_it: false,
+        }]))
     ),
-    with!(
+    passive_ab!(
+        47,
         script::FURBOLG_ENRAGE_DAMAGE,
-        entry(
-            AbilityId(47),
-            D,
-            N::DeathThroePower,
-            passive(),
-            Spell::Throe(Throe::Rouse {
-                radius: D.int("radius"),
-                ms: D.ms("duration"),
-                buff: Buff::of(Stat::DamagePct, D.lv("bonus_dmg_pct")),
-                effect: EffectId(38),
-            }),
-        )
+        DeathThroePower,
+        Spell::Throe(Throe::Rouse {
+            radius: D.int("radius"),
+            ms: D.ms("duration"),
+            buff: Buff::of(Stat::DamagePct, D.lv("bonus_dmg_pct")),
+            effect: EffectId(38),
+        })
     ),
-    with!(
+    ab!(
+        48,
         script::ENRAGED_WILDKIN_TORNADO,
-        entry(
-            AbilityId(48),
-            D,
-            N::Tornado,
-            cast_of!(D, Aim::Point, true),
-            Spell::Cast {
-                act: Act::Tornado {
-                    kind: NeutralKind::WildkinTornado,
-                    life_ms: D.ms("duration"),
-                },
-                when: When::MateFalls {
-                    kind: NeutralKind::EnragedWildkin,
-                    chance_pct: D.int("neutral_chance_to_cast"),
-                },
-                shared: None,
-                chance: None,
+        Tornado,
+        cast_of!(D, Aim::Point, true),
+        Spell::Cast {
+            act: Act::Tornado {
+                kind: NeutralKind::WildkinTornado,
+                life_ms: D.ms("duration"),
             },
-        )
+            when: When::MateFalls {
+                kind: NeutralKind::EnragedWildkin,
+                chance_pct: D.int("neutral_chance_to_cast"),
+            },
+            shared: None,
+            chance: None,
+        }
     ),
-    with!(
+    cast_ab!(
+        49,
         script::ENRAGED_WILDKIN_HURRICANE,
-        entry(
-            AbilityId(49),
-            D,
-            N::Hurricane,
-            cast_of!(D, Aim::Unit, true),
-            Spell::Cast {
-                act: Act::Push {
-                    distance: D.int("distance"),
-                    speed: D.int("speed"),
-                },
-                when: When::Think(CastRule::on_held(&[
-                    Mark::Hero,
-                    Mark::InCastRange,
-                    Mark::Chasing { radius: 1200 },
-                ])),
-                shared: None,
-                chance: D.chance(),
-            },
-        )
+        Hurricane,
+        Aim::Unit,
+        true,
+        Act::Push {
+            distance: D.int("distance"),
+            speed: D.int("speed"),
+        },
+        When::Think(CastRule::on_held(&[
+            Mark::Hero,
+            Mark::InCastRange,
+            Mark::Chasing { radius: 1200 },
+        ]))
     ),
-    with!(
+    allies_aura!(
+        50,
         script::ENRAGED_WILDKIN_TOUGHNESS_AURA,
-        entry(
-            AbilityId(50),
-            D,
-            N::ToughnessAura,
-            passive(),
-            allies(D, Buff::of(Stat::Armor, D.lv("bonus_armor")), 39),
-        )
+        ToughnessAura,
+        39,
+        Armor,
+        "bonus_armor"
     ),
-    with!(
+    cast_ab!(
+        51,
         script::DARK_TROLL_WARLORD_ENSNARE,
-        entry(
-            AbilityId(51),
-            D,
-            N::Ensnare,
-            cast_of!(D, Aim::Unit, true),
-            Spell::Cast {
-                act: Act::Bolt {
-                    speed: D.int("net_speed"),
-                    hero_damage: 0,
-                    other_damage: 0,
-                    ms: D.ms("duration"),
-                    root: true,
-                },
-                when: When::Think(CastRule::on_held(&[
-                    Mark::Hero,
-                    Mark::InCastRange,
-                    Mark::RivalNear { radius: 1200 },
-                ])),
-                shared: None,
-                chance: D.chance(),
-            },
-        )
+        Ensnare,
+        Aim::Unit,
+        true,
+        Act::Bolt {
+            speed: D.int("net_speed"),
+            hero_damage: 0,
+            other_damage: 0,
+            ms: D.ms("duration"),
+            root: true,
+        },
+        When::Think(CastRule::on_held(&[
+            Mark::Hero,
+            Mark::InCastRange,
+            Mark::RivalNear { radius: 1200 },
+        ]))
     ),
-    with!(
+    cast_ab!(
+        52,
         script::DARK_TROLL_WARLORD_RAISE_DEAD,
-        entry(
-            AbilityId(52),
-            D,
-            N::RaiseDead,
-            cast_of!(D, Aim::Own, false),
-            Spell::Cast {
-                act: Act::Summon {
-                    kind: NeutralKind::SkeletonWarrior,
-                    count: D.int("skeletons_created") as u8,
-                    hp: D.lv("skeletons_health"),
-                    damage: D.lv("skeletons_damage"),
-                    life_ms: D.ms("duration"),
-                },
-                when: When::Think(CastRule {
-                    among: Among::Held,
-                    needs: &[Need::HurtBelow { pct: 50 }],
-                    marks: &[],
-                    pick: Pick::First,
-                }),
-                shared: None,
-                chance: D.chance(),
-            },
-        )
+        RaiseDead,
+        Aim::Own,
+        false,
+        Act::Summon {
+            kind: NeutralKind::SkeletonWarrior,
+            count: D.int("skeletons_created") as u8,
+            hp: D.lv("skeletons_health"),
+            damage: D.lv("skeletons_damage"),
+            life_ms: D.ms("duration"),
+        },
+        When::Think(CastRule {
+            among: Among::Held,
+            needs: &[Need::HurtBelow { pct: 50 }],
+            marks: &[],
+            pick: Pick::First,
+        })
     ),
-    with!(
+    uncast_ab!(
+        53,
         script::RETIRED_WARPINE_RAIDER_SEED_SHOT,
-        entry(
-            AbilityId(53),
-            D,
-            N::SeedShot,
-            cast_of!(D, Aim::Unit, true),
-            Spell::Uncast
-        )
+        SeedShot,
+        Aim::Unit,
+        true
     ),
-    with!(
+    passive_ab!(
+        54,
         script::BLACK_DRAKE_MAGIC_AMPLIFICATION_AURA,
-        entry(
-            AbilityId(54),
-            D,
-            N::MagicAmplificationAura,
-            passive(),
-            Spell::Aura(AuraSpell {
-                whom: Whom::Enemies,
-                radius: D.int("radius"),
-                buff: Buff::of(Stat::MagicTakenPct, D.lv("spell_amp")),
-                effect: EffectId(40),
-                stacks: false,
-                water: false,
-                breakable: D.breakable(),
-            }),
-        )
+        MagicAmplificationAura,
+        Spell::Aura(AuraSpell {
+            whom: Whom::Enemies,
+            radius: D.int("radius"),
+            buff: Buff::of(Stat::MagicTakenPct, D.lv("spell_amp")),
+            effect: EffectId(40),
+            stacks: false,
+            water: false,
+            breakable: D.breakable(),
+        })
     ),
-    with!(
+    uncast_ab!(
+        55,
         script::RETIRED_BLACK_DRAGON_FIREBALL,
-        entry(
-            AbilityId(55),
-            D,
-            N::Fireball,
-            cast_of!(D, Aim::Point, true),
-            Spell::Uncast
-        )
+        Fireball,
+        Aim::Point,
+        true
     ),
-    with!(
+    passive_ab!(
+        56,
         script::BLACK_DRAGON_SPLASH_ATTACK,
-        entry(
-            AbilityId(56),
-            D,
-            N::SplashAttack,
-            passive(),
-            Spell::Strike(Strike::Splash {
-                radius: D.int("range"),
-                pct: D.int("damage_percent"),
-            }),
-        )
+        SplashAttack,
+        Spell::Strike(Strike::Splash {
+            radius: D.int("range"),
+            pct: D.int("damage_percent"),
+        })
     ),
-    with!(
+    passive_ab!(
+        57,
         script::BLACK_DRAGON_DRAGONHIDE_AURA,
-        entry(
-            AbilityId(57),
-            D,
-            N::DragonhideAura,
-            passive(),
-            Spell::Aura(AuraSpell {
-                whom: Whom::Allies,
-                radius: D.int("radius"),
-                buff: Buff::of(Stat::Armor, D.lv("bonus_armor")),
-                effect: EffectId(41),
-                stacks: true,
-                water: false,
-                breakable: D.breakable(),
-            }),
-        )
+        DragonhideAura,
+        Spell::Aura(AuraSpell {
+            whom: Whom::Allies,
+            radius: D.int("radius"),
+            buff: Buff::of(Stat::Armor, D.lv("bonus_armor")),
+            effect: EffectId(41),
+            stacks: true,
+            water: false,
+            breakable: D.breakable(),
+        })
     ),
-    with!(
+    passive_ab!(
+        58,
         script::ANCIENT_ROCK_GOLEM_WEAKENING_AURA,
-        entry(
-            AbilityId(58),
-            D,
-            N::WeakeningAura,
-            passive(),
-            Spell::Aura(AuraSpell {
-                whom: Whom::Enemies,
-                radius: D.int("radius"),
-                buff: Buff::of(Stat::Armor, negated(D.lv("armor_reduction"))),
-                effect: EffectId(42),
-                stacks: false,
-                water: false,
-                breakable: D.breakable(),
-            }),
-        )
+        WeakeningAura,
+        Spell::Aura(AuraSpell {
+            whom: Whom::Enemies,
+            radius: D.int("radius"),
+            buff: Buff::of(Stat::Armor, negated(D.lv("armor_reduction"))),
+            effect: EffectId(42),
+            stacks: false,
+            water: false,
+            breakable: D.breakable(),
+        })
     ),
-    with!(
+    passive_ab!(
+        59,
         script::GRANITE_GOLEM_HP_AURA,
-        entry(
-            AbilityId(59),
+        GraniteAura,
+        Spell::Aura(AuraSpell::allies(
             D,
-            N::GraniteAura,
-            passive(),
-            Spell::Aura(AuraSpell::allies(
-                D,
-                Buff::of(Stat::MaxHpPct, D.lv("bonus_hp")),
-                43
-            )),
-        )
+            Buff::of(Stat::MaxHpPct, D.lv("bonus_hp")),
+            43
+        ))
     ),
-    with!(
+    passive_ab!(
+        60,
         script::BIG_THUNDER_LIZARD_WARDRUMS_AURA,
-        entry(
-            AbilityId(60),
+        WarDrumsAura,
+        allies(
             D,
-            N::WarDrumsAura,
-            passive(),
-            allies(
-                D,
-                Buff::two(
-                    Stat::AttackSpeed,
-                    D.lv("speed_bonus"),
-                    Stat::AccuracyPct,
-                    D.lv("accuracy"),
-                ),
-                44,
+            Buff::two(
+                Stat::AttackSpeed,
+                D.lv("speed_bonus"),
+                Stat::AccuracyPct,
+                D.lv("accuracy"),
             ),
+            44,
         )
     ),
-    with!(
+    cast_ab!(
+        61,
         script::BIG_THUNDER_LIZARD_SLAM,
-        entry(
-            AbilityId(61),
-            D,
-            N::Slam,
-            cast_of!(D, Aim::Own, false),
-            Spell::Cast {
-                act: Act::Stomp {
-                    growth: None,
-                    other_pct: 100,
-                    radius: D.lv("radius"),
-                    damage: D.lv("AbilityDamage"),
-                    kind: DamageKind::Magical,
-                    hero_ms: D.lv_ms("hero_duration"),
-                    other_ms: D.lv_ms("non_hero_duration"),
-                    then: Then::Wear {
-                        buff: chill(D.lv("movespeed_slow"), D.lv("attack_slow_tooltip")),
-                        effect: EffectId(45),
-                    },
-                },
-                when: When::Think(CastRule::on_itself(&[
-                    Need::Swinging,
-                    Need::Crowd {
-                        radius: 350,
-                        at_least: 3,
-                        heroes: 0,
-                        on_it: true,
-                    },
-                ])),
-                shared: None,
-                chance: D.chance(),
+        Slam,
+        Aim::Own,
+        false,
+        Act::Stomp {
+            growth: None,
+            other_pct: 100,
+            radius: D.lv("radius"),
+            damage: D.lv("AbilityDamage"),
+            kind: DamageKind::Magical,
+            hero_ms: D.lv_ms("hero_duration"),
+            other_ms: D.lv_ms("non_hero_duration"),
+            then: Then::Wear {
+                buff: chill(D.lv("movespeed_slow"), D.lv("attack_slow_tooltip")),
+                effect: EffectId(45),
             },
-        )
+        },
+        When::Think(CastRule::on_itself(&[
+            Need::Swinging,
+            Need::Crowd {
+                radius: 350,
+                at_least: 3,
+                heroes: 0,
+                on_it: true,
+            },
+        ]))
     ),
-    with!(
+    cast_ab!(
+        62,
         script::BIG_THUNDER_LIZARD_FRENZY,
-        entry(
-            AbilityId(62),
-            D,
-            N::Frenzy,
-            cast_of!(D, Aim::Unit, false),
-            Spell::Cast {
-                act: Act::Enrage {
-                    buff: Buff::of(Stat::AttackSpeed, D.lv("attackspeed_bonus")),
-                    effect: EffectId(46),
-                    ms: D.ms("duration"),
-                },
-                when: When::Think(CastRule::on_itself(&[Need::Fighting])),
-                shared: None,
-                chance: D.chance(),
-            },
-        )
+        Frenzy,
+        Aim::Unit,
+        false,
+        Act::Enrage {
+            buff: Buff::of(Stat::AttackSpeed, D.lv("attackspeed_bonus")),
+            effect: EffectId(46),
+            ms: D.ms("duration"),
+        },
+        When::Think(CastRule::on_itself(&[Need::Fighting]))
     ),
-    with!(
+    allies_aura!(
+        63,
         script::FROSTBITTEN_GOLEM_TIME_WARP_AURA,
-        entry(
-            AbilityId(63),
-            D,
-            N::TimeWarpAura,
-            passive(),
-            allies(D, Buff::of(Stat::CooldownPct, D.lv("bonus_cdr")), 47),
-        )
+        TimeWarpAura,
+        47,
+        CooldownPct,
+        "bonus_cdr"
     ),
-    with!(
+    uncast_ab!(
+        64,
         script::ICE_SHAMAN_INCENDIARY_BOMB,
-        entry(
-            AbilityId(64),
-            D,
-            N::IcefireBomb,
-            cast_of!(D, Aim::Unit, true),
-            Spell::Uncast,
-        )
+        IcefireBomb,
+        Aim::Unit,
+        true
     ),
-    with!(
+    passive_ab!(
+        65,
         script::SPAWNLORD_AURA,
-        entry(
-            AbilityId(65),
+        ProwlerAura,
+        allies(
             D,
-            N::ProwlerAura,
-            passive(),
-            allies(
-                D,
-                Buff::two(
-                    Stat::LifestealPct,
-                    D.lv("lifesteal"),
-                    Stat::HpRegen,
-                    D.lv_per("hp_regen", 10),
-                ),
-                48,
+            Buff::two(
+                Stat::LifestealPct,
+                D.lv("lifesteal"),
+                Stat::HpRegen,
+                D.lv_per("hp_regen", 10),
             ),
+            48,
         )
     ),
-    with!(
+    cast_ab!(
+        66,
         script::SPAWNLORD_MASTER_STOMP,
-        entry(
-            AbilityId(66),
-            D,
-            N::Desecrate,
-            cast_of!(D, Aim::Own, false),
-            Spell::Cast {
-                act: Act::Stomp {
-                    growth: None,
-                    other_pct: 100,
-                    radius: D.lv("radius"),
-                    damage: D.lv("damage"),
-                    kind: DamageKind::Physical,
-                    hero_ms: D.lv_ms("duration"),
-                    other_ms: D.lv_ms("duration"),
-                    then: Then::Wear {
-                        buff: Buff::of(Stat::BaseArmorPct, negated(D.lv("armor_reduction_pct"))),
-                        effect: EffectId(49),
-                    },
-                },
-                when: When::Think(CastRule::on_itself(&[Need::Crowd {
-                    radius: 300,
-                    at_least: 3,
-                    heroes: 0,
-                    on_it: false,
-                }])),
-                shared: None,
-                chance: D.chance(),
+        Desecrate,
+        Aim::Own,
+        false,
+        Act::Stomp {
+            growth: None,
+            other_pct: 100,
+            radius: D.lv("radius"),
+            damage: D.lv("damage"),
+            kind: DamageKind::Physical,
+            hero_ms: D.lv_ms("duration"),
+            other_ms: D.lv_ms("duration"),
+            then: Then::Wear {
+                buff: Buff::of(Stat::BaseArmorPct, negated(D.lv("armor_reduction_pct"))),
+                effect: EffectId(49),
             },
-        )
+        },
+        When::Think(CastRule::on_itself(&[Need::Crowd {
+            radius: 300,
+            at_least: 3,
+            heroes: 0,
+            on_it: false,
+        }]))
     ),
-    with!(
+    ab!(
+        67,
         script::SPAWNLORD_MASTER_FREEZE,
-        entry(
-            AbilityId(67),
-            D,
-            N::Petrify,
-            passive_cooling(tick_levels!(D, "AbilityCooldown")),
-            Spell::Strike(Strike::Petrify {
-                below_pct: D.int("health_threshold_pct"),
-                ms: D.lv_ms("duration"),
-                dps: D.int("damage"),
-                effect: EffectId(50),
-            }),
-        )
+        Petrify,
+        passive_cooling(tick_levels!(D, "AbilityCooldown")),
+        Spell::Strike(Strike::Petrify {
+            below_pct: D.int("health_threshold_pct"),
+            ms: D.lv_ms("duration"),
+            dps: D.int("damage"),
+            effect: EffectId(50),
+        })
     ),
-    with!(
+    passive_ab!(
+        68,
         script::FROGMEN_RIVERBORN_AURA,
-        entry(
-            AbilityId(68),
-            D,
-            N::RiverbornAura,
-            passive(),
-            Spell::Aura(AuraSpell {
-                whom: Whom::Allies,
-                radius: D.int("radius"),
-                buff: Buff::two(
-                    Stat::MovePct,
-                    D.lv("bonus_movement_speed"),
-                    Stat::OutgoingPct,
-                    D.lv("bonus_outgoing_damage"),
-                ),
-                effect: EffectId(51),
-                stacks: false,
-                water: true,
-                breakable: D.breakable(),
-            }),
-        )
+        RiverbornAura,
+        Spell::Aura(AuraSpell {
+            whom: Whom::Allies,
+            radius: D.int("radius"),
+            buff: Buff::two(
+                Stat::MovePct,
+                D.lv("bonus_movement_speed"),
+                Stat::OutgoingPct,
+                D.lv("bonus_outgoing_damage"),
+            ),
+            effect: EffectId(51),
+            stacks: false,
+            water: true,
+            breakable: D.breakable(),
+        })
     ),
-    with!(
-        script::FROGMEN_ARM_OF_THE_DEEP,
-        entry(
-            AbilityId(69),
-            D,
-            N::ArmOfTheDeep,
-            cast_of!(D, Aim::Point, true),
-            Spell::Cast {
-                act: Act::Spikes {
+    cast_ab!(69, script::FROGMEN_ARM_OF_THE_DEEP, ArmOfTheDeep, Aim::Point, true, Act::Spikes {
                     lines: 1,
                     spread_deg: 0,
                     length: D.int("range"),
@@ -2097,22 +1901,8 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
                     damage: D.lv("damage"),
                     afflicts: Afflicts::Stun,
                     ms: D.lv_ms("duration"),
-                },
-                when: When::Think(CastRule::on_held(&[Mark::InCastRange])),
-                shared: hold(FROG_SPIKES),
-                chance: D.chance(),
-            },
-        )
-    ),
-    with!(
-        script::FROGMEN_TENDRILS_OF_THE_DEEP,
-        entry(
-            AbilityId(70),
-            D,
-            N::TendrilsOfTheDeep,
-            cast_of!(D, Aim::Point, true),
-            Spell::Cast {
-                act: Act::Spikes {
+                }, When::Think(CastRule::on_held(&[Mark::InCastRange])), shared: hold(FROG_SPIKES)),
+    cast_ab!(70, script::FROGMEN_TENDRILS_OF_THE_DEEP, TendrilsOfTheDeep, Aim::Point, true, Act::Spikes {
                     lines: 2,
                     spread_deg: 2 * D.int("yaw_offset"),
                     length: D.int("range"),
@@ -2120,132 +1910,97 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
                     damage: D.lv("damage"),
                     afflicts: Afflicts::Stun,
                     ms: D.lv_ms("duration"),
-                },
-                when: When::Think(CastRule::on_held(&[Mark::InCastRange])),
-                shared: hold(FROG_SPIKES),
-                chance: D.chance(),
-            },
-        )
-    ),
-    with!(
+                }, When::Think(CastRule::on_held(&[Mark::InCastRange])), shared: hold(FROG_SPIKES)),
+    ab!(
+        71,
         script::FROGMEN_CONGREGATION_OF_THE_DEEP,
-        entry(
-            AbilityId(71),
-            D,
-            N::CongregationsOfTheDeep,
-            cast_of!(D, Aim::Own, false, D.int("range")),
-            Spell::Cast {
-                act: Act::Spikes {
-                    lines: D.int("projectile_count") as u8,
-                    spread_deg: D.int("spread_angle"),
-                    length: D.int("range"),
-                    width: D.int("projectile_width"),
-                    damage: D.lv("damage"),
-                    afflicts: Afflicts::Stun,
-                    ms: D.lv_ms("duration"),
-                },
-                when: When::Think(CastRule::on_held(&[Mark::InCastRange])),
-                shared: hold(FROG_SPIKES),
-                chance: D.chance(),
+        CongregationsOfTheDeep,
+        cast_of!(D, Aim::Own, false, D.int("range")),
+        Spell::Cast {
+            act: Act::Spikes {
+                lines: D.int("projectile_count") as u8,
+                spread_deg: D.int("spread_angle"),
+                length: D.int("range"),
+                width: D.int("projectile_width"),
+                damage: D.lv("damage"),
+                afflicts: Afflicts::Stun,
+                ms: D.lv_ms("duration"),
             },
-        )
+            when: When::Think(CastRule::on_held(&[Mark::InCastRange])),
+            shared: hold(FROG_SPIKES),
+            chance: D.chance(),
+        }
     ),
-    with!(
+    cast_ab!(
+        72,
         script::FROGMEN_WATER_BUBBLE_SMALL,
-        entry(
-            AbilityId(72),
-            D,
-            N::WaterBubbleSmall,
-            cast_of!(D, Aim::Unit, false),
-            Spell::Cast {
-                act: Act::Bubble {
-                    absorb: D.lv("damage_absorb"),
-                    ms: D.ms("duration"),
-                    heal_pct: D.int("heal_pct"),
-                    radius: D.int("radius"),
-                },
-                when: BUBBLE_WHEN,
-                shared: None,
-                chance: D.chance(),
-            },
-        )
+        WaterBubbleSmall,
+        Aim::Unit,
+        false,
+        Act::Bubble {
+            absorb: D.lv("damage_absorb"),
+            ms: D.ms("duration"),
+            heal_pct: D.int("heal_pct"),
+            radius: D.int("radius"),
+        },
+        BUBBLE_WHEN
     ),
-    with!(
+    cast_ab!(
+        73,
         script::FROGMEN_WATER_BUBBLE_MEDIUM,
-        entry(
-            AbilityId(73),
-            D,
-            N::WaterBubbleMedium,
-            cast_of!(D, Aim::Unit, false),
-            Spell::Cast {
-                act: Act::Bubble {
-                    absorb: D.lv("damage_absorb"),
-                    ms: D.ms("duration"),
-                    heal_pct: D.int("heal_pct"),
-                    radius: D.int("radius"),
-                },
-                when: BUBBLE_WHEN,
-                shared: None,
-                chance: D.chance(),
-            },
-        )
+        WaterBubbleMedium,
+        Aim::Unit,
+        false,
+        Act::Bubble {
+            absorb: D.lv("damage_absorb"),
+            ms: D.ms("duration"),
+            heal_pct: D.int("heal_pct"),
+            radius: D.int("radius"),
+        },
+        BUBBLE_WHEN
     ),
-    with!(
+    cast_ab!(
+        74,
         script::FROGMEN_WATER_BUBBLE_LARGE,
-        entry(
-            AbilityId(74),
-            D,
-            N::WaterBubbleLarge,
-            cast_of!(D, Aim::Unit, false),
-            Spell::Cast {
-                act: Act::Bubble {
-                    absorb: D.lv("damage_absorb"),
-                    ms: D.ms("duration"),
-                    heal_pct: D.int("heal_pct"),
-                    radius: D.int("radius"),
-                },
-                when: BUBBLE_WHEN,
-                shared: None,
-                chance: D.chance(),
-            },
-        )
+        WaterBubbleLarge,
+        Aim::Unit,
+        false,
+        Act::Bubble {
+            absorb: D.lv("damage_absorb"),
+            ms: D.ms("duration"),
+            heal_pct: D.int("heal_pct"),
+            radius: D.int("radius"),
+        },
+        BUBBLE_WHEN
     ),
-    with!(
+    passive_ab!(
+        75,
         script::HILL_TROLL_RALLY,
-        entry(
-            AbilityId(75),
-            D,
-            N::Rally,
-            passive(),
-            Spell::Aura(AuraSpell {
-                whom: Whom::Allies,
-                radius: D.int("radius"),
-                buff: Buff::of(Stat::Damage, D.lv("damage_bonus")),
-                effect: EffectId(52),
-                stacks: true,
-                water: false,
-                breakable: D.breakable(),
-            }),
-        )
+        Rally,
+        Spell::Aura(AuraSpell {
+            whom: Whom::Allies,
+            radius: D.int("radius"),
+            buff: Buff::of(Stat::Damage, D.lv("damage_bonus")),
+            effect: EffectId(52),
+            stacks: true,
+            water: false,
+            breakable: D.breakable(),
+        })
     ),
-    with!(
+    passive_ab!(
+        76,
         script::TORNADO_TEMPEST,
-        entry(
-            AbilityId(76),
-            D,
-            N::Tempest,
-            passive(),
-            Spell::Storm {
-                radius: D.int("far_radius"),
-                near_radius: D.int("near_radius"),
-                near_dps: D.int("near_damage"),
-                far_dps: D.int("far_damage"),
-                period_ms: D.ms("tick_rate"),
-                buff: chill(D.lv("movespeed_slow"), D.lv("attackspeed_slow")),
-                effect: EffectId(53),
-                breakable: D.breakable(),
-            },
-        )
+        Tempest,
+        Spell::Storm {
+            radius: D.int("far_radius"),
+            near_radius: D.int("near_radius"),
+            near_dps: D.int("near_damage"),
+            far_dps: D.int("far_damage"),
+            period_ms: D.ms("tick_rate"),
+            buff: chill(D.lv("movespeed_slow"), D.lv("attackspeed_slow")),
+            effect: EffectId(53),
+            breakable: D.breakable(),
+        }
     ),
     entry(
         AbilityId(80),
@@ -2456,28 +2211,14 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
             chance: None,
         },
     ),
-    with!(
-        script::MUD_GOLEM_HURL_BIG_BOULDER,
-        entry(
-            AbilityId(88),
-            D,
-            N::HurlBigBoulder,
-            cast_of!(D, Aim::Point, true),
-            Spell::Cast {
-                act: Act::Boulder {
+    cast_ab!(88, script::MUD_GOLEM_HURL_BIG_BOULDER, HurlBigBoulder, Aim::Point, true, Act::Boulder {
                     min_ms: D.ms("min_travel_time"),
                     max_ms: D.ms("max_travel_time"),
                     radius: D.int("impact_radius"),
                     damage: D.lv("base_damage"),
                     kind: DamageKind::Physical,
                     ms: D.lv_ms("stun_duration"),
-                },
-                when: When::Think(CastRule::on_held(&[Mark::InCastRange])),
-                shared: hold(GOLEM_BOULDER),
-                chance: D.chance(),
-            },
-        )
-    ),
+                }, When::Think(CastRule::on_held(&[Mark::InCastRange])), shared: hold(GOLEM_BOULDER)),
     entry(
         AbilityId(89),
         &RESERVED_89,
@@ -2490,199 +2231,166 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
     ),
     // Dota 7.42's Radigull. Present in the data, not cast: Eggstremism lays eggs (units of one pip
     // of health that a blow destroys) which explode after a fuse; bota has no such unit yet.
-    with!(
+    uncast_ab!(
+        90,
         script::RADIGULL_EGGSTREMISM,
-        entry(
-            AbilityId(90),
-            D,
-            N::Eggstremism,
-            cast_of!(D, Aim::Unit, true),
-            Spell::Uncast,
-        )
+        Eggstremism,
+        Aim::Unit,
+        true
     ),
     // Odobenus Blight: attacks reduce the target's armor for a while.
-    with!(
+    ab!(
+        91,
         script::ODOBENUS_BLIGHT,
-        entry(
-            AbilityId(91),
-            D,
-            N::OdobenusBlight,
-            AbilityDef {
-                pierces: crate::Pierces::Yes,
-                ..passive()
-            },
-            Spell::Strike(Strike::Lay {
-                buff: Buff::of(Stat::Armor, negated(D.lv("armor_reduction"))),
-                effect: EffectId(127),
-                hero_ms: D.ms("armor_reduction_duration"),
-                other_ms: D.ms("armor_reduction_duration"),
-                dps: all(0),
-            }),
-        )
+        OdobenusBlight,
+        AbilityDef {
+            pierces: crate::Pierces::Yes,
+            ..passive()
+        },
+        Spell::Strike(Strike::Lay {
+            buff: Buff::of(Stat::Armor, negated(D.lv("armor_reduction"))),
+            effect: EffectId(127),
+            hero_ms: D.ms("armor_reduction_duration"),
+            other_ms: D.ms("armor_reduction_duration"),
+            dps: all(0),
+        })
     ),
     // Miner's Aura: enemies near an Eimermole get less health restoration.
-    with!(
+    passive_ab!(
+        92,
         script::EIMERMOLE_MINERS_AURA,
-        entry(
-            AbilityId(92),
-            D,
-            N::MinersAura,
-            passive(),
-            Spell::Aura(AuraSpell {
-                whom: Whom::Enemies,
-                radius: D.int("radius"),
-                buff: Buff::of(Stat::RestorationCutPct, D.lv("restoration_reduction")),
-                effect: EffectId(128),
-                stacks: false,
-                water: false,
-                breakable: D.breakable(),
-            }),
-        )
+        MinersAura,
+        Spell::Aura(AuraSpell {
+            whom: Whom::Enemies,
+            radius: D.int("radius"),
+            buff: Buff::of(Stat::RestorationCutPct, D.lv("restoration_reduction")),
+            effect: EffectId(128),
+            stacks: false,
+            water: false,
+            breakable: D.breakable(),
+        })
     ),
     // Present in the data, not cast: Miner's Slam hammers the ground in front of the Foreman
     // several times (pulses), and bota's slams strike once.
-    with!(
+    ab!(
+        93,
         script::EIMERMOLE_MINERS_SLAM,
-        entry(
-            AbilityId(93),
-            D,
-            N::MinersSlam,
-            cast_of!(D, Aim::Point, true),
-            Spell::Cast {
-                act: Act::Pulses {
-                    // The script has one `radius`: the spot is that far in front of the
-                    // Foreman and the pulse reaches that far round it.
-                    reach: D.int("radius"),
-                    radius: D.int("radius"),
-                    damage: D.lv("damage"),
-                    count: count(D.int("pulse_count")),
-                    interval_ms: D.ms("pulse_interval"),
-                    slow: Buff::of(Stat::MovePct, negated(D.lv("slow_pct"))),
-                    slow_ms: D.ms("slow_duration"),
-                    effect: EffectId(130),
-                },
-                // The wild acquisition condition is still unknown.
-                when: When::Manual,
-                shared: None,
-                chance: D.chance(),
+        MinersSlam,
+        cast_of!(D, Aim::Point, true),
+        Spell::Cast {
+            act: Act::Pulses {
+                // The script has one `radius`: the spot is that far in front of the
+                // Foreman and the pulse reaches that far round it.
+                reach: D.int("radius"),
+                radius: D.int("radius"),
+                damage: D.lv("damage"),
+                count: count(D.int("pulse_count")),
+                interval_ms: D.ms("pulse_interval"),
+                slow: Buff::of(Stat::MovePct, negated(D.lv("slow_pct"))),
+                slow_ms: D.ms("slow_duration"),
+                effect: EffectId(130),
             },
-        )
+            // The wild acquisition condition is still unknown.
+            when: When::Manual,
+            shared: None,
+            chance: D.chance(),
+        }
     ),
     // Seal Flop: the seal leaps forward, lands with a slam, and leaps again (`max_bounces` leaps
     // in all). The script's `slow` is negative (-100); a pulse's slow is a positive percent.
-    with!(
+    ab!(
+        94,
         script::OGRE_SEAL_FLOP,
-        entry(
-            AbilityId(94),
-            D,
-            N::SealFlop,
-            cast_of!(D, Aim::Own, false),
-            Spell::Cast {
-                act: Act::Leap {
-                    distance: D.int("leap_distance"),
-                    speed: D.int("leap_speed"),
-                    acceleration: D.int("leap_acceleration"),
-                    radius: D.int("radius"),
-                    damage: D.int("flop_damage"),
-                    leaps: count(D.int("max_bounces")),
-                    slow: Buff::of(Stat::MovePct, D.lv("slow")),
-                    slow_ms: D.ms("slow_duration"),
-                    effect: EffectId(132),
-                },
-                // The wild acquisition condition is still unknown.
-                when: When::Manual,
-                shared: None,
-                chance: D.chance(),
+        SealFlop,
+        cast_of!(D, Aim::Own, false),
+        Spell::Cast {
+            act: Act::Leap {
+                distance: D.int("leap_distance"),
+                speed: D.int("leap_speed"),
+                acceleration: D.int("leap_acceleration"),
+                radius: D.int("radius"),
+                damage: D.int("flop_damage"),
+                leaps: count(D.int("max_bounces")),
+                slow: Buff::of(Stat::MovePct, D.lv("slow")),
+                slow_ms: D.ms("slow_duration"),
+                effect: EffectId(132),
             },
-        )
+            // The wild acquisition condition is still unknown.
+            when: When::Manual,
+            shared: None,
+            chance: D.chance(),
+        }
     ),
     // Seal of Disapproval: enemies near the pup are slowed.
-    with!(
+    passive_ab!(
+        95,
         script::OGRE_SEAL_PUP_DISAPPROVAL_AURA,
-        entry(
-            AbilityId(95),
-            D,
-            N::SealDisapprovalAura,
-            passive(),
-            Spell::Aura(AuraSpell {
-                whom: Whom::Enemies,
-                radius: D.int("radius"),
-                buff: Buff::of(Stat::MovePct, negated(D.lv("movespeed_slow"))),
-                effect: EffectId(129),
-                stacks: false,
-                water: false,
-                breakable: D.breakable(),
-            }),
-        )
+        SealDisapprovalAura,
+        Spell::Aura(AuraSpell {
+            whom: Whom::Enemies,
+            radius: D.int("radius"),
+            buff: Buff::of(Stat::MovePct, negated(D.lv("movespeed_slow"))),
+            effect: EffectId(129),
+            stacks: false,
+            water: false,
+            breakable: D.breakable(),
+        })
     ),
     // The golden neutrals' multipliers (Dota 7.42: experience x2, one gold roll x2 with the
     // least and greatest end both set to it, damage and maximum health +200%), present in the data
     // and not applied: no camp table row holds a golden neutral and nothing found in the
     // game spawns one, so none is ever spawned.
-    with!(
+    passive_ab!(
+        96,
         script::NEUTRAL_GOLD_UPGRADE_ABILITY,
-        entry(AbilityId(96), D, N::GoldUpgrade, passive(), Spell::Idle)
+        GoldUpgrade,
+        Spell::Idle
     ),
-    with!(
+    cast_ab!(
+        97,
         script::BOTA_KOBOLD_STEAL_WEAPON,
-        entry(
-            AbilityId(97),
-            D,
-            N::StealWeaponCast,
-            cast_of!(D, Aim::Point, true),
-            Spell::Cast {
-                act: Act::Spikes {
-                    lines: 1,
-                    spread_deg: 0,
-                    length: D.int("AbilityCastRange"),
-                    width: D.int("radius"),
-                    damage: D.lv("base_damage"),
-                    afflicts: Afflicts::Break,
-                    ms: D.lv_ms("break_duration"),
-                },
-                when: When::Think(CastRule::on_held(&[Mark::InCastRange])),
-                shared: None,
-                chance: D.chance(),
-            },
-        )
+        StealWeaponCast,
+        Aim::Point,
+        true,
+        Act::Spikes {
+            lines: 1,
+            spread_deg: 0,
+            length: D.int("AbilityCastRange"),
+            width: D.int("radius"),
+            damage: D.lv("base_damage"),
+            afflicts: Afflicts::Break,
+            ms: D.lv_ms("break_duration"),
+        },
+        When::Think(CastRule::on_held(&[Mark::InCastRange]))
     ),
-    with!(
+    cast_ab!(
+        98,
         script::BOTA_ODOBENUS_SNOWBALL_SHOT,
-        entry(
-            AbilityId(98),
-            D,
-            N::SnowballShot,
-            cast_of!(D, Aim::Unit, true),
-            Spell::Cast {
-                act: Act::Ricochet {
-                    damage: D.lv("damage"),
-                    bounces: D.lv("bounces"),
-                    range: D.int("bounce_range"),
-                    delay_ms: D.ms("bounce_delay"),
-                    slow: Buff::of(Stat::MovePct, negated(D.lv("slow"))),
-                    slow_ms: D.ms("duration"),
-                    effect: EffectId(131),
-                },
-                when: When::Think(CastRule {
-                    among: Among::Foes(Within::CastRange),
-                    needs: &[],
-                    marks: &[],
-                    pick: Pick::Nearest,
-                }),
-                shared: None,
-                chance: D.chance(),
-            },
-        )
+        SnowballShot,
+        Aim::Unit,
+        true,
+        Act::Ricochet {
+            damage: D.lv("damage"),
+            bounces: D.lv("bounces"),
+            range: D.int("bounce_range"),
+            delay_ms: D.ms("bounce_delay"),
+            slow: Buff::of(Stat::MovePct, negated(D.lv("slow"))),
+            slow_ms: D.ms("duration"),
+            effect: EffectId(131),
+        },
+        When::Think(CastRule {
+            among: Among::Foes(Within::CastRange),
+            needs: &[],
+            marks: &[],
+            pick: Pick::Nearest,
+        })
     ),
-    with!(
+    uncast_ab!(
+        99,
         script::BOTA_BLACK_DRAGON_SEARING_SWOOP,
-        entry(
-            AbilityId(99),
-            D,
-            N::SearingSwoop,
-            cast_of!(D, Aim::Point, true),
-            Spell::Uncast,
-        )
+        SearingSwoop,
+        Aim::Point,
+        true
     ),
 ];
 

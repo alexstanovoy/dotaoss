@@ -6,15 +6,20 @@ use bota_proto::{
 };
 
 use crate::camp::CampKind;
-use crate::item::item_by_key;
 use crate::neutral_item_data::NEUTRAL_CRAFTING;
 use crate::rules::{self, Schedule};
 
-/// An artifact's internal item key and draw weight in its pool.
+/// An artifact's resolved item id and draw weight in its pool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NeutralArtifact {
-    pub key: &'static str,
+    pub item: ItemId,
     pub weight: u32,
+}
+
+impl NeutralArtifact {
+    pub const fn of(item: ItemId, weight: u32) -> Self {
+        Self { item, weight }
+    }
 }
 
 /// A group drawn independently of the other artifact pools of the tier.
@@ -27,8 +32,14 @@ pub struct NeutralArtifactPool {
 /// The individual enchantment level offered at a tier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NeutralEnchantment {
-    pub key: &'static str,
+    pub item: ItemId,
     pub level: u8,
+}
+
+impl NeutralEnchantment {
+    pub const fn of(item: ItemId, level: u8) -> Self {
+        Self { item, level }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +67,12 @@ pub struct NeutralTier {
 pub struct MadstoneAward {
     pub primary: u8,
     pub secondary: u8,
+}
+
+impl MadstoneAward {
+    pub const fn of(primary: u8, secondary: u8) -> Self {
+        Self { primary, secondary }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -220,19 +237,19 @@ pub const fn camp_madstone_award(kind: CampKind) -> MadstoneAward {
 /// Whether `item` appears as any neutral artifact or neutral enchantment in Dota 7.42's crafting
 /// tables.
 pub fn is_neutral_item(item: ItemId) -> bool {
-    let Some(def) = crate::item_def(item) else {
-        return false;
-    };
-    let key = def.key;
     NEUTRAL_CRAFTING.tiers.iter().any(|tier| {
         tier.artifact_pools
             .iter()
-            .any(|pool| pool.artifacts.iter().any(|a| a.key == key))
-            || tier.enchantments.global.iter().any(|e| e.key == key)
-            || tier.enchantments.strength.iter().any(|e| e.key == key)
-            || tier.enchantments.agility.iter().any(|e| e.key == key)
-            || tier.enchantments.intelligence.iter().any(|e| e.key == key)
-            || tier.enchantments.universal.iter().any(|e| e.key == key)
+            .any(|pool| pool.artifacts.iter().any(|a| a.item == item))
+            || tier.enchantments.global.iter().any(|e| e.item == item)
+            || tier.enchantments.strength.iter().any(|e| e.item == item)
+            || tier.enchantments.agility.iter().any(|e| e.item == item)
+            || tier
+                .enchantments
+                .intelligence
+                .iter()
+                .any(|e| e.item == item)
+            || tier.enchantments.universal.iter().any(|e| e.item == item)
     })
 }
 
@@ -292,9 +309,7 @@ fn fill_remaining_artifacts(
         let mut total_weight = 0u32;
         for pool in pools {
             for artifact in pool.artifacts {
-                if let Some(id) = item_by_key(artifact.key)
-                    && !offer.artifacts().contains(&id)
-                {
+                if !offer.artifacts().contains(&artifact.item) {
                     total_weight = total_weight.saturating_add(artifact.weight);
                 }
             }
@@ -306,17 +321,11 @@ fn fill_remaining_artifacts(
         let mut chosen = None;
         'find: for pool in pools {
             for artifact in pool.artifacts {
-                if artifact.weight == 0 {
-                    continue;
-                }
-                let Some(id) = item_by_key(artifact.key) else {
-                    continue;
-                };
-                if offer.artifacts().contains(&id) {
+                if artifact.weight == 0 || offer.artifacts().contains(&artifact.item) {
                     continue;
                 }
                 if roll < artifact.weight {
-                    chosen = Some(id);
+                    chosen = Some(artifact.item);
                     break 'find;
                 }
                 roll -= artifact.weight;
@@ -368,10 +377,8 @@ fn draw_from_pool(
             break;
         };
         picked[idx] = true;
-        if let Some(id) = item_by_key(pool.artifacts[idx].key) {
-            offer.artifacts[usize::from(offer.artifact_count)] = id;
-            offer.artifact_count += 1;
-        }
+        offer.artifacts[usize::from(offer.artifact_count)] = pool.artifacts[idx].item;
+        offer.artifact_count += 1;
     }
 }
 
@@ -393,15 +400,15 @@ fn draw_enchantments(
     }; 16];
     let mut count = 0usize;
     for entry in def.enchantments.global.iter().chain(specific.iter()) {
-        let Some(item) = item_by_key(entry.key) else {
-            continue;
-        };
-        if candidates[..count].iter().any(|seen| seen.item == item) {
+        if candidates[..count]
+            .iter()
+            .any(|seen| seen.item == entry.item)
+        {
             continue;
         }
         assert!(count < candidates.len());
         candidates[count] = NeutralEnchantmentView {
-            item,
+            item: entry.item,
             level: entry.level,
         };
         count += 1;
@@ -455,20 +462,20 @@ pub const fn craft_neutral_refusal(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::item::item_by_key;
 
     #[test]
     fn every_neutral_crafting_key_resolves_to_a_registered_unbuyable_item() {
         for tier in NEUTRAL_CRAFTING.tiers {
             for pool in tier.artifact_pools {
                 for artifact in pool.artifacts {
-                    let id = item_by_key(artifact.key)
-                        .unwrap_or_else(|| panic!("unregistered artifact {}", artifact.key));
-                    let def = crate::item_def(id).expect("live def");
-                    assert!(def.unbuyable, "{} must not be buyable", artifact.key);
+                    let def = crate::item_def(artifact.item)
+                        .unwrap_or_else(|| panic!("unregistered artifact {:?}", artifact.item));
+                    assert!(def.unbuyable, "{} must not be buyable", def.key);
                     assert!(
-                        !def.limits.sellable || id == ItemId::REVENANTS_BROOCH,
+                        !def.limits.sellable || artifact.item == ItemId::REVENANTS_BROOCH,
                         "{} must not be sellable",
-                        artifact.key
+                        def.key
                     );
                 }
             }
@@ -481,11 +488,10 @@ mod tests {
                 .chain(tier.enchantments.intelligence)
                 .chain(tier.enchantments.universal)
             {
-                let id = item_by_key(ench.key)
-                    .unwrap_or_else(|| panic!("unregistered enchantment {}", ench.key));
-                let def = crate::item_def(id).expect("live def");
-                assert!(def.unbuyable, "{} must not be buyable", ench.key);
-                assert!(!def.limits.sellable, "{} must not be sellable", ench.key);
+                let def = crate::item_def(ench.item)
+                    .unwrap_or_else(|| panic!("unregistered enchantment {:?}", ench.item));
+                assert!(def.unbuyable, "{} must not be buyable", def.key);
+                assert!(!def.limits.sellable, "{} must not be sellable", def.key);
             }
         }
     }

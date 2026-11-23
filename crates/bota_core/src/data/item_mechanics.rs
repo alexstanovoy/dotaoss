@@ -83,6 +83,17 @@ const fn neutral_from(d: &ItemData) -> ItemDef {
     }
 }
 
+const fn carried(d: &ItemData, carried: Carried) -> ItemDef {
+    ItemDef { carried, ..from(d) }
+}
+
+const fn carried_neutral(d: &ItemData, carried: Carried) -> ItemDef {
+    ItemDef {
+        carried,
+        ..neutral_from(d)
+    }
+}
+
 /// A value's `level`-th (0-based) entry, clamping to the last entry for shorter lists.
 const fn val_at(d: &ItemData, key: &str, level: usize) -> Dec {
     let levels = d.value(key);
@@ -240,13 +251,13 @@ const fn bracer_kin(d: &ItemData, which: Attribute, five: &str, two: &str) -> At
 
 /// Every item, each its script's row and what bota does with it.
 pub(crate) static ITEM_ROWS: &[ItemDef] = &[
-    ItemDef {
-        carried: Carried {
+    carried(
+        &ITEM_BOOTS,
+        Carried {
             move_speed: int(&ITEM_BOOTS, "bonus_movement_speed"),
             ..NOTHING
         },
-        ..from(&ITEM_BOOTS)
-    },
+    ),
     ItemDef {
         aim: Some(Aim::Unit),
         spends: Spends::One,
@@ -352,111 +363,89 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         }),
         ..from(&ITEM_TPSCROLL)
     },
-    ItemDef {
-        carried: Carried {
+    carried(
+        &ITEM_CIRCLET,
+        Carried {
             attributes: Attributes::all(int(&ITEM_CIRCLET, "bonus_all_stats")),
             ..NOTHING
         },
-        ..from(&ITEM_CIRCLET)
-    },
-    ItemDef {
-        ..attribute(&ITEM_GAUNTLETS, Attribute::Strength, "bonus_strength")
-    },
-    ItemDef {
-        ..attribute(&ITEM_SLIPPERS, Attribute::Agility, "bonus_agility")
-    },
-    ItemDef {
-        ..attribute(&ITEM_MANTLE, Attribute::Intelligence, "bonus_intellect")
-    },
-    ItemDef {
-        ..attribute(
-            &ITEM_BELT_OF_STRENGTH,
-            Attribute::Strength,
-            "bonus_strength",
-        )
-    },
-    ItemDef {
-        ..attribute(&ITEM_BOOTS_OF_ELVES, Attribute::Agility, "bonus_agility")
-    },
-    ItemDef {
-        ..attribute(&ITEM_ROBE, Attribute::Intelligence, "bonus_intellect")
-    },
-    ItemDef {
-        ..attribute(&ITEM_OGRE_AXE, Attribute::Strength, "bonus_strength")
-    },
-    ItemDef {
-        ..attribute(&ITEM_BLADE_OF_ALACRITY, Attribute::Agility, "bonus_agility")
-    },
-    ItemDef {
-        ..attribute(
-            &ITEM_STAFF_OF_WIZARDRY,
-            Attribute::Intelligence,
-            "bonus_intellect",
-        )
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    attribute(&ITEM_GAUNTLETS, Attribute::Strength, "bonus_strength"),
+    attribute(&ITEM_SLIPPERS, Attribute::Agility, "bonus_agility"),
+    attribute(&ITEM_MANTLE, Attribute::Intelligence, "bonus_intellect"),
+    attribute(
+        &ITEM_BELT_OF_STRENGTH,
+        Attribute::Strength,
+        "bonus_strength",
+    ),
+    attribute(&ITEM_BOOTS_OF_ELVES, Attribute::Agility, "bonus_agility"),
+    attribute(&ITEM_ROBE, Attribute::Intelligence, "bonus_intellect"),
+    attribute(&ITEM_OGRE_AXE, Attribute::Strength, "bonus_strength"),
+    attribute(&ITEM_BLADE_OF_ALACRITY, Attribute::Agility, "bonus_agility"),
+    attribute(
+        &ITEM_STAFF_OF_WIZARDRY,
+        Attribute::Intelligence,
+        "bonus_intellect",
+    ),
+    carried(
+        &ITEM_GLOVES,
+        Carried {
             attack_speed: int(&ITEM_GLOVES, "bonus_attack_speed"),
             ..NOTHING
         },
-        ..from(&ITEM_GLOVES)
-    },
-    ItemDef {
-        ..damage(&ITEM_BLADES_OF_ATTACK)
-    },
-    ItemDef {
-        ..damage(&ITEM_BROADSWORD)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    damage(&ITEM_BLADES_OF_ATTACK),
+    damage(&ITEM_BROADSWORD),
+    carried(
+        &ITEM_QUARTERSTAFF,
+        Carried {
             damage: int(&ITEM_QUARTERSTAFF, "bonus_damage"),
             attack_speed: int(&ITEM_QUARTERSTAFF, "bonus_speed"),
             ..NOTHING
         },
-        ..from(&ITEM_QUARTERSTAFF)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_RING_OF_PROTECTION,
+        Carried {
             armor: armor(&ITEM_RING_OF_PROTECTION, "bonus_armor"),
             ..NOTHING
         },
-        ..from(&ITEM_RING_OF_PROTECTION)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_CHAINMAIL,
+        Carried {
             armor: armor(&ITEM_CHAINMAIL, "bonus_armor"),
             ..NOTHING
         },
-        ..from(&ITEM_CHAINMAIL)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_RING_OF_REGEN,
+        Carried {
             hp_regen: regen(&ITEM_RING_OF_REGEN, "bonus_health_regen"),
             ..NOTHING
         },
-        ..from(&ITEM_RING_OF_REGEN)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_SOBI_MASK,
+        Carried {
             mana_regen: regen(&ITEM_SOBI_MASK, "bonus_mana_regen"),
             ..NOTHING
         },
-        ..from(&ITEM_SOBI_MASK)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_VITALITY_BOOSTER,
+        Carried {
             hp: int(&ITEM_VITALITY_BOOSTER, "bonus_health"),
             ..NOTHING
         },
-        ..from(&ITEM_VITALITY_BOOSTER)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_ENERGY_BOOSTER,
+        Carried {
             mana: int(&ITEM_ENERGY_BOOSTER, "bonus_mana"),
             ..NOTHING
         },
-        ..from(&ITEM_ENERGY_BOOSTER)
-    },
+    ),
     // Power Treads are built three ways, `item_recipe_power_treads` requirements 01, 04 and 06:
     // a Belt sets them to strength, a Robe to intelligence, a Band to agility.
     ItemDef {
@@ -520,8 +509,9 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
         ..from(&ITEM_BLINK)
     },
-    ItemDef {
-        carried: Carried {
+    carried(
+        &ITEM_BRACER,
+        Carried {
             attributes: bracer_kin(
                 &ITEM_BRACER,
                 Attribute::Strength,
@@ -532,10 +522,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             hp_regen: regen(&ITEM_BRACER, "bonus_health_regen"),
             ..NOTHING
         },
-        ..from(&ITEM_BRACER)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_WRAITH_BAND,
+        Carried {
             attributes: bracer_kin(
                 &ITEM_WRAITH_BAND,
                 Attribute::Agility,
@@ -546,10 +536,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             armor: armor(&ITEM_WRAITH_BAND, "bonus_armor"),
             ..NOTHING
         },
-        ..from(&ITEM_WRAITH_BAND)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_NULL_TALISMAN,
+        Carried {
             attributes: bracer_kin(
                 &ITEM_NULL_TALISMAN,
                 Attribute::Intelligence,
@@ -560,8 +550,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             mana: int(&ITEM_NULL_TALISMAN, "bonus_mana"),
             ..NOTHING
         },
-        ..from(&ITEM_NULL_TALISMAN)
-    },
+    ),
     ItemDef {
         cast_charges: byte(&ITEM_MAGIC_STICK, "max_charges"),
         aim: Some(Aim::Own),
@@ -590,21 +579,11 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     },
     // Retired: Phase Boots build of their parts alone since Dota made the recipe free. The id
     // keeps its place.
-    ItemDef {
-        ..from(&ITEM_RECIPE_PHASE_BOOTS)
-    },
-    ItemDef {
-        ..from(&ITEM_RECIPE_BRACER)
-    },
-    ItemDef {
-        ..from(&ITEM_RECIPE_WRAITH_BAND)
-    },
-    ItemDef {
-        ..from(&ITEM_RECIPE_NULL_TALISMAN)
-    },
-    ItemDef {
-        ..from(&ITEM_RECIPE_MAGIC_WAND)
-    },
+    from(&ITEM_RECIPE_PHASE_BOOTS),
+    from(&ITEM_RECIPE_BRACER),
+    from(&ITEM_RECIPE_WRAITH_BAND),
+    from(&ITEM_RECIPE_NULL_TALISMAN),
+    from(&ITEM_RECIPE_MAGIC_WAND),
     ItemDef {
         carried: Carried {
             hp_regen: regen(&ITEM_ENCHANTED_MANGO, "hp_regen"),
@@ -620,29 +599,25 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
         ..from(&ITEM_ENCHANTED_MANGO)
     },
-    ItemDef {
-        ..attribute(&ITEM_EAGLE, Attribute::Agility, "bonus_agility")
-    },
-    ItemDef {
-        ..damage(&ITEM_CLAYMORE)
-    },
-    ItemDef {
-        carried: Carried {
+    attribute(&ITEM_EAGLE, Attribute::Agility, "bonus_agility"),
+    damage(&ITEM_CLAYMORE),
+    carried(
+        &ITEM_TALISMAN_OF_EVASION,
+        Carried {
             evasion: odds(&ITEM_TALISMAN_OF_EVASION, "bonus_evasion"),
             ..NOTHING
         },
-        ..from(&ITEM_TALISMAN_OF_EVASION)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_BUTTERFLY,
+        Carried {
             attributes: points(Attribute::Agility, int(&ITEM_BUTTERFLY, "bonus_agility")),
             damage: int(&ITEM_BUTTERFLY, "bonus_damage"),
             attack_speed: int(&ITEM_BUTTERFLY, "bonus_attack_speed"),
             evasion: odds(&ITEM_BUTTERFLY, "bonus_evasion"),
             ..NOTHING
         },
-        ..from(&ITEM_BUTTERFLY)
-    },
+    ),
     ItemDef {
         carried: Carried {
             pierce: odds(&ITEM_JAVELIN, "bonus_chance"),
@@ -652,19 +627,15 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         pierce_uses_potency: ITEM_JAVELIN.potent("bonus_chance"),
         ..from(&ITEM_JAVELIN)
     },
-    ItemDef {
-        ..damage(&ITEM_DEMON_EDGE)
-    },
-    ItemDef {
-        carried: Carried {
+    damage(&ITEM_DEMON_EDGE),
+    carried(
+        &ITEM_BLITZ_KNUCKLES,
+        Carried {
             attack_speed: int(&ITEM_BLITZ_KNUCKLES, "bonus_attack_speed"),
             ..NOTHING
         },
-        ..from(&ITEM_BLITZ_KNUCKLES)
-    },
-    ItemDef {
-        ..from(&ITEM_RECIPE_MONKEY_KING_BAR)
-    },
+    ),
+    from(&ITEM_RECIPE_MONKEY_KING_BAR),
     ItemDef {
         carried: Carried {
             damage: int(&ITEM_MONKEY_KING_BAR, "bonus_damage"),
@@ -678,13 +649,13 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_MONKEY_KING_BAR)
     },
     // Wind Lace and Blood Grenade: also Liquipedia's *Blood Grenade* and *Movement Speed*.
-    ItemDef {
-        carried: Carried {
+    carried(
+        &ITEM_WIND_LACE,
+        Carried {
             lace_speed: int(&ITEM_WIND_LACE, "movement_speed"),
             ..NOTHING
         },
-        ..from(&ITEM_WIND_LACE)
-    },
+    ),
     ItemDef {
         carried: Carried {
             hp: int(&ITEM_BLOOD_GRENADE, "bonus_health"),
@@ -790,154 +761,146 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_ROYALE_WITH_CHEESE)
     },
     // The basic shop's stat items: what each adds and nothing else.
-    ItemDef {
-        carried: Carried {
+    carried(
+        &ITEM_CROWN,
+        Carried {
             attributes: Attributes::all(int(&ITEM_CROWN, "bonus_all_stats")),
             ..NOTHING
         },
-        ..from(&ITEM_CROWN)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_DIADEM,
+        Carried {
             attributes: Attributes::all(int(&ITEM_DIADEM, "bonus_all_stats")),
             ..NOTHING
         },
-        ..from(&ITEM_DIADEM)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_SPLINTMAIL,
+        Carried {
             armor: armor(&ITEM_SPLINTMAIL, "bonus_armor"),
             ..NOTHING
         },
-        ..from(&ITEM_SPLINTMAIL)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_HELM_OF_IRON_WILL,
+        Carried {
             armor: armor(&ITEM_HELM_OF_IRON_WILL, "bonus_armor"),
             hp_regen: regen(&ITEM_HELM_OF_IRON_WILL, "bonus_regen"),
             ..NOTHING
         },
-        ..from(&ITEM_HELM_OF_IRON_WILL)
-    },
-    ItemDef {
-        ..damage(&ITEM_MITHRIL_HAMMER)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    damage(&ITEM_MITHRIL_HAMMER),
+    carried(
+        &ITEM_FLUFFY_HAT,
+        Carried {
             hp: int(&ITEM_FLUFFY_HAT, "bonus_health"),
             ..NOTHING
         },
-        ..from(&ITEM_FLUFFY_HAT)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_WIZARD_HAT,
+        Carried {
             mana: int(&ITEM_WIZARD_HAT, "bonus_mana"),
             ..NOTHING
         },
-        ..from(&ITEM_WIZARD_HAT)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_RING_OF_HEALTH,
+        Carried {
             hp_regen: regen(&ITEM_RING_OF_HEALTH, "bonus_health_regen"),
             ..NOTHING
         },
-        ..from(&ITEM_RING_OF_HEALTH)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_VOID_STONE,
+        Carried {
             mana_regen: regen(&ITEM_VOID_STONE, "bonus_mana_regen"),
             ..NOTHING
         },
-        ..from(&ITEM_VOID_STONE)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_PLATEMAIL,
+        Carried {
             armor: armor(&ITEM_PLATEMAIL, "bonus_armor"),
             ..NOTHING
         },
-        ..from(&ITEM_PLATEMAIL)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_RING_OF_TARRASQUE,
+        Carried {
             hp_regen: regen(&ITEM_RING_OF_TARRASQUE, "bonus_health_regen"),
             ..NOTHING
         },
-        ..from(&ITEM_RING_OF_TARRASQUE)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_TIARA_OF_SELEMENE,
+        Carried {
             mana_regen: regen(&ITEM_TIARA_OF_SELEMENE, "bonus_mana_regen"),
             ..NOTHING
         },
-        ..from(&ITEM_TIARA_OF_SELEMENE)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_HYPERSTONE,
+        Carried {
             attack_speed: int(&ITEM_HYPERSTONE, "bonus_attack_speed"),
             ..NOTHING
         },
-        ..from(&ITEM_HYPERSTONE)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_POINT_BOOSTER,
+        Carried {
             hp: int(&ITEM_POINT_BOOSTER, "bonus_health"),
             mana: int(&ITEM_POINT_BOOSTER, "bonus_mana"),
             ..NOTHING
         },
-        ..from(&ITEM_POINT_BOOSTER)
-    },
-    ItemDef {
-        ..damage(&ITEM_RELIC)
-    },
-    ItemDef {
-        ..attribute(&ITEM_REAVER, Attribute::Strength, "bonus_strength")
-    },
-    ItemDef {
-        ..attribute(
-            &ITEM_MYSTIC_STAFF,
-            Attribute::Intelligence,
-            "bonus_intellect",
-        )
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    damage(&ITEM_RELIC),
+    attribute(&ITEM_REAVER, Attribute::Strength, "bonus_strength"),
+    attribute(
+        &ITEM_MYSTIC_STAFF,
+        Attribute::Intelligence,
+        "bonus_intellect",
+    ),
+    carried(
+        &ITEM_ULTIMATE_ORB,
+        Carried {
             attributes: Attributes::all(int(&ITEM_ULTIMATE_ORB, "bonus_all_stats")),
             ..NOTHING
         },
-        ..from(&ITEM_ULTIMATE_ORB)
-    },
+    ),
     // Shawl and Cloak: magic resistance, stacking as Dota's does (the items' notes: "Stacks
     // multiplicatively with other sources of magic resistance").
-    ItemDef {
-        carried: Carried {
+    carried(
+        &ITEM_SHAWL,
+        Carried {
             magic_resist_bp: magic_resist(&ITEM_SHAWL, "bonus_magical_armor"),
             ..NOTHING
         },
-        ..from(&ITEM_SHAWL)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_CLOAK,
+        Carried {
             magic_resist_bp: magic_resist(&ITEM_CLOAK, "bonus_magical_armor"),
             ..NOTHING
         },
-        ..from(&ITEM_CLOAK)
-    },
+    ),
     // Morbid Mask: also Liquipedia's *Lifesteal* (7.38: lifesteal heals off physical attack
     // damage alone, and less off what is no hero).
-    ItemDef {
-        carried: Carried {
+    carried(
+        &ITEM_LIFESTEAL,
+        Carried {
             lifesteal_pct: int(&ITEM_LIFESTEAL, "lifesteal_percent"),
             ..NOTHING
         },
-        ..from(&ITEM_LIFESTEAL)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_VOODOO_MASK,
+        Carried {
             spell_lifesteal_pct: int(&ITEM_VOODOO_MASK, "spell_lifesteal"),
             ..NOTHING
         },
-        ..from(&ITEM_VOODOO_MASK)
-    },
+    ),
     // Faerie Fire: eaten at once by its holder alone (no target), for health; its damage while
     // carried.
     ItemDef {
@@ -1093,17 +1056,18 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_GHOST)
     },
     // Chasm Stone: its AoE bonus, the best of several carried counting.
-    ItemDef {
-        carried: Carried {
+    carried(
+        &ITEM_CHASM_STONE,
+        Carried {
             aoe_bonus: int(&ITEM_CHASM_STONE, "aoe_bonus"),
             hp: int(&ITEM_CHASM_STONE, "bonus_health"),
             ..NOTHING
         },
-        ..from(&ITEM_CHASM_STONE)
-    },
+    ),
     // Upgrades that carry stats and nothing else, built of their parts as the install says.
-    ItemDef {
-        carried: Carried {
+    carried(
+        &ITEM_OBLIVION_STAFF,
+        Carried {
             attributes: points(
                 Attribute::Intelligence,
                 int(&ITEM_OBLIVION_STAFF, "bonus_intellect"),
@@ -1112,75 +1076,66 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             mana_regen: regen(&ITEM_OBLIVION_STAFF, "bonus_mana_regen"),
             ..NOTHING
         },
-        ..from(&ITEM_OBLIVION_STAFF)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_PERS,
+        Carried {
             hp_regen: regen(&ITEM_PERS, "bonus_health_regen"),
             mana_regen: regen(&ITEM_PERS, "bonus_mana_regen"),
             ..NOTHING
         },
-        ..from(&ITEM_PERS)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried(
+        &ITEM_SOUL_BOOSTER,
+        Carried {
             hp: int(&ITEM_SOUL_BOOSTER, "bonus_health"),
             mana: int(&ITEM_SOUL_BOOSTER, "bonus_mana"),
             ..NOTHING
         },
-        ..from(&ITEM_SOUL_BOOSTER)
-    },
-    ItemDef {
-        ..from(&ITEM_RECIPE_FALCON_BLADE)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    from(&ITEM_RECIPE_FALCON_BLADE),
+    carried(
+        &ITEM_FALCON_BLADE,
+        Carried {
             hp: int(&ITEM_FALCON_BLADE, "bonus_health"),
             mana_regen: regen(&ITEM_FALCON_BLADE, "bonus_mana_regen"),
             damage: int(&ITEM_FALCON_BLADE, "bonus_damage"),
             ..NOTHING
         },
-        ..from(&ITEM_FALCON_BLADE)
-    },
-    ItemDef {
-        ..from(&ITEM_RECIPE_YASHA)
-    },
+    ),
+    from(&ITEM_RECIPE_YASHA),
     // Yasha: its movement speed counts once with what is built of it (`lineage`).
-    ItemDef {
-        carried: Carried {
+    carried(
+        &ITEM_YASHA,
+        Carried {
             attributes: points(Attribute::Agility, int(&ITEM_YASHA, "bonus_agility")),
             attack_speed: int(&ITEM_YASHA, "bonus_attack_speed"),
             move_speed_pct: int(&ITEM_YASHA, "movement_speed_percent_bonus"),
             ..NOTHING
         },
-        ..from(&ITEM_YASHA)
-    },
-    ItemDef {
-        ..from(&ITEM_RECIPE_SANGE)
-    },
+    ),
+    from(&ITEM_RECIPE_SANGE),
     // Sange: its slow resistance and Health Restoration count once with what is built of it.
-    ItemDef {
-        carried: Carried {
+    carried(
+        &ITEM_SANGE,
+        Carried {
             attributes: points(Attribute::Strength, int(&ITEM_SANGE, "bonus_strength")),
             slow_resist_bp: bp(&ITEM_SANGE, "slow_resistance"),
             restoration_amp_bp: bp(&ITEM_SANGE, "hp_regen_amp"),
             ..NOTHING
         },
-        ..from(&ITEM_SANGE)
-    },
-    ItemDef {
-        ..from(&ITEM_RECIPE_KAYA)
-    },
+    ),
+    from(&ITEM_RECIPE_KAYA),
     // Kaya: its spell and mana regeneration amplifications count once with what is built of it.
-    ItemDef {
-        carried: Carried {
+    carried(
+        &ITEM_KAYA,
+        Carried {
             attributes: points(Attribute::Intelligence, int(&ITEM_KAYA, "bonus_intellect")),
             spell_amp_pct: int(&ITEM_KAYA, "spell_amp"),
             mana_regen_amp_pct: int(&ITEM_KAYA, "mana_regen_multiplier"),
             ..NOTHING
         },
-        ..from(&ITEM_KAYA)
-    },
+    ),
     // The three pairs: each holds the stats of the two it is built of, a lineage with each.
     ItemDef {
         carried: sange_and_yasha("movement_speed_percent_bonus_melee"),
@@ -1208,36 +1163,30 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ranged: Some(yasha_and_kaya("movement_speed_percent_bonus")),
         ..from(&ITEM_YASHA_AND_KAYA)
     },
-    ItemDef {
-        ..from(&ITEM_RECIPE_AETHER_LENS)
-    },
+    from(&ITEM_RECIPE_AETHER_LENS),
     // Aether Lens: every cast of its carrier's reaches further, the best of several counting.
-    ItemDef {
-        carried: Carried {
+    carried(
+        &ITEM_AETHER_LENS,
+        Carried {
             mana: int(&ITEM_AETHER_LENS, "bonus_mana"),
             mana_regen: regen(&ITEM_AETHER_LENS, "bonus_mana_regen"),
             cast_range_bonus: int(&ITEM_AETHER_LENS, "cast_range_bonus"),
             ..NOTHING
         },
-        ..from(&ITEM_AETHER_LENS)
-    },
-    ItemDef {
-        ..from(&ITEM_RECIPE_OCTARINE_CORE)
-    },
+    ),
+    from(&ITEM_RECIPE_OCTARINE_CORE),
     // Octarine Core: a cut of every cooldown, the best of several counting.
-    ItemDef {
-        carried: Carried {
+    carried(
+        &ITEM_OCTARINE_CORE,
+        Carried {
             hp: int(&ITEM_OCTARINE_CORE, "bonus_health"),
             mana: int(&ITEM_OCTARINE_CORE, "bonus_mana"),
             mana_regen: regen(&ITEM_OCTARINE_CORE, "bonus_mana_regen"),
             cooldown_cut_bp: bp(&ITEM_OCTARINE_CORE, "bonus_cooldown"),
             ..NOTHING
         },
-        ..from(&ITEM_OCTARINE_CORE)
-    },
-    ItemDef {
-        ..from(&ITEM_RECIPE_DRAGON_LANCE)
-    },
+    ),
+    from(&ITEM_RECIPE_DRAGON_LANCE),
     // Dragon Lance: attack range for a ranged carrier (`base_attack_range`) and for a melee one
     // (`base_attack_range_melee`), the best of several counting.
     ItemDef {
@@ -1253,60 +1202,50 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
         ..from(&ITEM_DRAGON_LANCE)
     },
-    ItemDef {
-        ..from(&ITEM_RECIPE_HEART)
-    },
+    from(&ITEM_RECIPE_HEART),
     // Heart of Tarrasque: a share of the maximum health and of the missing health regenerated.
-    ItemDef {
-        carried: Carried {
+    carried(
+        &ITEM_HEART,
+        Carried {
             attributes: points(Attribute::Strength, int(&ITEM_HEART, "bonus_strength")),
             max_hp_regen_bp: hundredths_bp(&ITEM_HEART, "hp_regen"),
             missing_hp_regen_bp: hundredths_bp(&ITEM_HEART, "missing_health_regen"),
             ..NOTHING
         },
-        ..from(&ITEM_HEART)
-    },
+    ),
     // The attack procs: each item's strikes roll and land by the pipeline a neutral's passives go
     // through (`Strike`, `carried_strikes`).
-    ItemDef {
-        ..from(&ITEM_RECIPE_LESSER_CRIT)
-    },
-    ItemDef {
-        carried: Carried {
+    from(&ITEM_RECIPE_LESSER_CRIT),
+    carried(
+        &ITEM_LESSER_CRIT,
+        Carried {
             damage: int(&ITEM_LESSER_CRIT, "bonus_damage"),
             strikes: &[CRYSTALYS_CRIT],
             ..NOTHING
         },
-        ..from(&ITEM_LESSER_CRIT)
-    },
-    ItemDef {
-        ..from(&ITEM_RECIPE_GREATER_CRIT)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    from(&ITEM_RECIPE_GREATER_CRIT),
+    carried(
+        &ITEM_GREATER_CRIT,
+        Carried {
             damage: int(&ITEM_GREATER_CRIT, "bonus_damage"),
             strikes: &[DAEDALUS_CRIT],
             ..NOTHING
         },
-        ..from(&ITEM_GREATER_CRIT)
-    },
-    ItemDef {
-        ..from(&ITEM_RECIPE_REVENANTS_BROOCH)
-    },
+    ),
+    from(&ITEM_RECIPE_REVENANTS_BROOCH),
     // Revenant's Brooch: a neutral artifact since 7.42 (`ItemPurchasable 0`, a neutral camp's
     // drop), offered nowhere until neutral items are simulated. Its Ghastly Strike is the same
     // magical critical strike, at the artifact's numbers; the shop item's damage and spell
     // lifesteal are gone from the script.
-    ItemDef {
-        carried: Carried {
+    carried(
+        &ITEM_REVENANTS_BROOCH,
+        Carried {
             strikes: &[PHANTOM_CRIT],
             ..NOTHING
         },
-        ..from(&ITEM_REVENANTS_BROOCH)
-    },
-    ItemDef {
-        ..from(&ITEM_RECIPE_BASHER)
-    },
+    ),
+    from(&ITEM_RECIPE_BASHER),
     // Skull Basher: its bash waits out the item's own cooldown (`bash_cooldown`, the item's
     // `AbilityCooldown`).
     ItemDef {
@@ -1320,9 +1259,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         }),
         ..from(&ITEM_BASHER)
     },
-    ItemDef {
-        ..from(&ITEM_RECIPE_BFURY)
-    },
+    from(&ITEM_RECIPE_BFURY),
     // Battle Fury: Quell against creeps, Cleave on a melee carrier's attacks, Chop Tree as a
     // Quelling Blade's.
     ItemDef {
@@ -1339,18 +1276,16 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         effect: UseSpec::FellTree,
         ..from(&ITEM_BFURY)
     },
-    ItemDef {
-        carried: Carried {
+    carried(
+        &ITEM_MAELSTROM,
+        Carried {
             damage: int(&ITEM_MAELSTROM, "bonus_damage"),
             attack_speed: int(&ITEM_MAELSTROM, "bonus_attack_speed"),
             strikes: &[MAELSTROM_CHAIN],
             ..NOTHING
         },
-        ..from(&ITEM_MAELSTROM)
-    },
-    ItemDef {
-        ..from(&ITEM_RECIPE_SPECIALISTS_ARRAY)
-    },
+    ),
+    from(&ITEM_RECIPE_SPECIALISTS_ARRAY),
     // Specialist's Array: Splitshot on a ranged carrier's attacks alone ("Ranged Only").
     ItemDef {
         carried: SPECIALISTS_ARRAY,
@@ -1389,9 +1324,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         }],
         ..from(&ITEM_HEADDRESS)
     },
-    ItemDef {
-        ..from(&ITEM_RECIPE_HEADDRESS)
-    },
+    from(&ITEM_RECIPE_HEADDRESS),
     ItemDef {
         carried: Carried {
             mana_regen: regen(&ITEM_RING_OF_BASILIUS, "mana_regen"),
@@ -1410,9 +1343,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         )],
         ..from(&ITEM_RING_OF_BASILIUS)
     },
-    ItemDef {
-        ..from(&ITEM_RECIPE_RING_OF_BASILIUS)
-    },
+    from(&ITEM_RECIPE_RING_OF_BASILIUS),
     ItemDef {
         carried: Carried {
             armor: armor(&ITEM_BUCKLER, "armor"),
@@ -1428,9 +1359,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         auras: &[ItemAura::allies(0, int(&ITEM_BUCKLER, "bonus_aoe_radius"))],
         ..from(&ITEM_BUCKLER)
     },
-    ItemDef {
-        ..from(&ITEM_RECIPE_BUCKLER)
-    },
+    from(&ITEM_RECIPE_BUCKLER),
     ItemDef {
         carried: Carried {
             armor: armor(&ITEM_MEKANSM, "bonus_armor"),
@@ -1464,9 +1393,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         }),
         ..from(&ITEM_MEKANSM)
     },
-    ItemDef {
-        ..from(&ITEM_RECIPE_MEKANSM)
-    },
+    from(&ITEM_RECIPE_MEKANSM),
     ItemDef {
         carried: Carried {
             move_speed: int(&ITEM_ARCANE_BOOTS, "bonus_movement"),
@@ -1491,9 +1418,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         )),
         ..from(&ITEM_ARCANE_BOOTS)
     },
-    ItemDef {
-        ..from(&ITEM_RECIPE_ARCANE_BOOTS)
-    },
+    from(&ITEM_RECIPE_ARCANE_BOOTS),
     ItemDef {
         carried: Carried {
             attributes: Attributes {
@@ -1541,9 +1466,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         }),
         ..from(&ITEM_ANCIENT_JANGGO)
     },
-    ItemDef {
-        ..from(&ITEM_RECIPE_ANCIENT_JANGGO)
-    },
+    from(&ITEM_RECIPE_ANCIENT_JANGGO),
     ItemDef {
         carried: Carried {
             hp_regen: regen(&ITEM_PIPE, "health_regen"),
@@ -1590,9 +1513,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         }),
         ..from(&ITEM_PIPE)
     },
-    ItemDef {
-        ..from(&ITEM_RECIPE_PIPE)
-    },
+    from(&ITEM_RECIPE_PIPE),
     ItemDef {
         // The script retains bonus_mana, but the live item no longer grants it (7.41).
         carried: Carried {
@@ -1657,9 +1578,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         }),
         ..from(&ITEM_GUARDIAN_GREAVES)
     },
-    ItemDef {
-        ..from(&ITEM_RECIPE_GUARDIAN_GREAVES)
-    },
+    from(&ITEM_RECIPE_GUARDIAN_GREAVES),
     ItemDef {
         carried: Carried {
             armor: armor(&ITEM_ASSAULT, "bonus_armor"),
@@ -1696,9 +1615,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ],
         ..from(&ITEM_ASSAULT)
     },
-    ItemDef {
-        ..from(&ITEM_RECIPE_ASSAULT)
-    },
+    from(&ITEM_RECIPE_ASSAULT),
     ItemDef {
         disassemble: DisassembleRule::Always,
         carried: Carried {
@@ -1789,9 +1706,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         }),
         ..from(&ITEM_SHIVAS_GUARD)
     },
-    ItemDef {
-        ..from(&ITEM_RECIPE_SHIVAS_GUARD)
-    },
+    from(&ITEM_RECIPE_SHIVAS_GUARD),
     ItemDef {
         carried: Carried {
             move_speed: int(&ITEM_TRANQUIL_BOOTS, "bonus_movement_speed"),
@@ -1933,13 +1848,9 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         }),
         ..from(&ITEM_CRELLAS_CROZIER)
     },
-    ItemDef {
-        ..from(&ITEM_RECIPE_CRELLAS_CROZIER)
-    },
+    from(&ITEM_RECIPE_CRELLAS_CROZIER),
     // 7.42: Maelstrom "now requires a recipe (900) instead of a Javelin (900)".
-    ItemDef {
-        ..from(&ITEM_RECIPE_MAELSTROM)
-    },
+    from(&ITEM_RECIPE_MAELSTROM),
     ItemDef {
         permanent: Some(crate::PermanentItem {
             upgrade: crate::HeroUpgrade::Shard,
@@ -1959,9 +1870,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         limits: ITEM_AGHANIMS_SHARD_ROSHAN.limits,
         ..from(&ITEM_AGHANIMS_SHARD_ROSHAN)
     },
-    ItemDef {
-        ..from(&ITEM_RECIPE_ULTIMATE_SCEPTER)
-    },
+    from(&ITEM_RECIPE_ULTIMATE_SCEPTER),
     ItemDef {
         carried: Carried {
             attributes: Attributes::all(int(&ITEM_ULTIMATE_SCEPTER, "bonus_all_stats")),
@@ -2039,23 +1948,23 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         }),
         ..neutral_from(&ITEM_ASH_LEGION_SHIELD)
     },
-    ItemDef {
-        carried: Carried {
+    carried_neutral(
+        &ITEM_POSSESSED_MASK,
+        Carried {
             attack_heal: int(&ITEM_POSSESSED_MASK, "lifesteal"),
             ..NOTHING
         },
-        ..neutral_from(&ITEM_POSSESSED_MASK)
-    },
+    ),
     neutral_from(&ITEM_DORMANT_CURIO),
     neutral_from(&ITEM_RED_LEDGER),
-    ItemDef {
-        carried: Carried {
+    carried_neutral(
+        &ITEM_WEIGHTED_DICE,
+        Carried {
             roll_count: int(&ITEM_WEIGHTED_DICE, "roll_count"),
             max_damage: int(&ITEM_WEIGHTED_DICE, "bonus_max_damage"),
             ..NOTHING
         },
-        ..neutral_from(&ITEM_WEIGHTED_DICE)
-    },
+    ),
     ItemDef {
         aim: Some(Aim::Unit),
         // Ribbit raises regeneration for its whole duration: a mend of that many points over it,
@@ -2095,133 +2004,27 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     neutral_from(&ITEM_POGO_STICK),
     // Tier 1-4 multi-level enchantments.
     ItemDef {
-        carried_levels: &[
-            Carried {
-                flat_move_speed: int_at(&ITEM_ENHANCEMENT_QUICKENED, "movement_speed", 0),
-                mana: int_at(&ITEM_ENHANCEMENT_QUICKENED, "max_mana", 0),
-                evasion: odds_at(&ITEM_ENHANCEMENT_QUICKENED, "evasion", 0),
-                ..NOTHING
-            },
-            Carried {
-                flat_move_speed: int_at(&ITEM_ENHANCEMENT_QUICKENED, "movement_speed", 1),
-                mana: int_at(&ITEM_ENHANCEMENT_QUICKENED, "max_mana", 1),
-                evasion: odds_at(&ITEM_ENHANCEMENT_QUICKENED, "evasion", 1),
-                ..NOTHING
-            },
-            Carried {
-                flat_move_speed: int_at(&ITEM_ENHANCEMENT_QUICKENED, "movement_speed", 2),
-                mana: int_at(&ITEM_ENHANCEMENT_QUICKENED, "max_mana", 2),
-                evasion: odds_at(&ITEM_ENHANCEMENT_QUICKENED, "evasion", 2),
-                ..NOTHING
-            },
-        ],
+        carried_levels: &[quickened_level(0), quickened_level(1), quickened_level(2)],
         ..neutral_from(&ITEM_ENHANCEMENT_QUICKENED)
     },
     ItemDef {
-        carried_levels: &[
-            Carried {
-                hp_regen: regen_at(&ITEM_ENHANCEMENT_VITAL, "health_regen", 0),
-                mana_regen: regen_at(&ITEM_ENHANCEMENT_VITAL, "mana_regen", 0),
-                ..NOTHING
-            },
-            Carried {
-                hp_regen: regen_at(&ITEM_ENHANCEMENT_VITAL, "health_regen", 1),
-                mana_regen: regen_at(&ITEM_ENHANCEMENT_VITAL, "mana_regen", 1),
-                ..NOTHING
-            },
-        ],
+        carried_levels: &[vital_level(0), vital_level(1)],
         ..neutral_from(&ITEM_ENHANCEMENT_VITAL)
     },
     ItemDef {
-        carried_levels: &[
-            Carried {
-                hp: int_at(&ITEM_ENHANCEMENT_BRAWNY, "health_bonus", 0),
-                hp_regen: regen_at(&ITEM_ENHANCEMENT_BRAWNY, "health_regen", 0),
-                lifesteal_pct: int_at(&ITEM_ENHANCEMENT_BRAWNY, "lifesteal", 0),
-                ..NOTHING
-            },
-            Carried {
-                hp: int_at(&ITEM_ENHANCEMENT_BRAWNY, "health_bonus", 1),
-                hp_regen: regen_at(&ITEM_ENHANCEMENT_BRAWNY, "health_regen", 1),
-                lifesteal_pct: int_at(&ITEM_ENHANCEMENT_BRAWNY, "lifesteal", 1),
-                ..NOTHING
-            },
-            Carried {
-                hp: int_at(&ITEM_ENHANCEMENT_BRAWNY, "health_bonus", 2),
-                hp_regen: regen_at(&ITEM_ENHANCEMENT_BRAWNY, "health_regen", 2),
-                lifesteal_pct: int_at(&ITEM_ENHANCEMENT_BRAWNY, "lifesteal", 2),
-                ..NOTHING
-            },
-        ],
+        carried_levels: &[brawny_level(0), brawny_level(1), brawny_level(2)],
         ..neutral_from(&ITEM_ENHANCEMENT_BRAWNY)
     },
     ItemDef {
-        carried_levels: &[
-            Carried {
-                damage: int_at(&ITEM_ENHANCEMENT_TOUGH, "bonus_damage", 0),
-                armor: armor_at(&ITEM_ENHANCEMENT_TOUGH, "armor", 0),
-                ..NOTHING
-            },
-            Carried {
-                damage: int_at(&ITEM_ENHANCEMENT_TOUGH, "bonus_damage", 1),
-                armor: armor_at(&ITEM_ENHANCEMENT_TOUGH, "armor", 1),
-                ..NOTHING
-            },
-            Carried {
-                damage: int_at(&ITEM_ENHANCEMENT_TOUGH, "bonus_damage", 2),
-                armor: armor_at(&ITEM_ENHANCEMENT_TOUGH, "armor", 2),
-                ..NOTHING
-            },
-        ],
+        carried_levels: &[tough_level(0), tough_level(1), tough_level(2)],
         ..neutral_from(&ITEM_ENHANCEMENT_TOUGH)
     },
     ItemDef {
-        carried_levels: &[
-            Carried {
-                attack_speed: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_attack_speed", 0),
-                night_vision: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_night_vision", 0),
-                ranged_range: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_attack_range", 0),
-                melee_range: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_attack_range_melee", 0),
-                ..NOTHING
-            },
-            Carried {
-                attack_speed: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_attack_speed", 1),
-                night_vision: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_night_vision", 1),
-                ranged_range: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_attack_range", 1),
-                melee_range: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_attack_range_melee", 1),
-                ..NOTHING
-            },
-            Carried {
-                attack_speed: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_attack_speed", 2),
-                night_vision: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_night_vision", 2),
-                ranged_range: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_attack_range", 2),
-                melee_range: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_attack_range_melee", 2),
-                ..NOTHING
-            },
-        ],
+        carried_levels: &[alert_level(0), alert_level(1), alert_level(2)],
         ..neutral_from(&ITEM_ENHANCEMENT_ALERT)
     },
     ItemDef {
-        carried_levels: &[
-            Carried {
-                mana_regen: regen_at(&ITEM_ENHANCEMENT_MYSTICAL, "mana_regen", 0),
-                magic_resist_bp: bp_at(&ITEM_ENHANCEMENT_MYSTICAL, "magic_res", 0),
-                mana_cost_cut_bp: bp_at(&ITEM_ENHANCEMENT_MYSTICAL, "manacost_reduction", 0),
-                ..NOTHING
-            },
-            Carried {
-                mana_regen: regen_at(&ITEM_ENHANCEMENT_MYSTICAL, "mana_regen", 1),
-                magic_resist_bp: bp_at(&ITEM_ENHANCEMENT_MYSTICAL, "magic_res", 1),
-                mana_cost_cut_bp: bp_at(&ITEM_ENHANCEMENT_MYSTICAL, "manacost_reduction", 1),
-                ..NOTHING
-            },
-            Carried {
-                mana_regen: regen_at(&ITEM_ENHANCEMENT_MYSTICAL, "mana_regen", 2),
-                magic_resist_bp: bp_at(&ITEM_ENHANCEMENT_MYSTICAL, "magic_res", 2),
-                mana_cost_cut_bp: bp_at(&ITEM_ENHANCEMENT_MYSTICAL, "manacost_reduction", 2),
-                ..NOTHING
-            },
-        ],
+        carried_levels: &[mystical_level(0), mystical_level(1), mystical_level(2)],
         ..neutral_from(&ITEM_ENHANCEMENT_MYSTICAL)
     },
     // Tier 2 artifacts.
@@ -2239,67 +2042,19 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     neutral_from(&ITEM_MANA_DRAUGHT),
     // Tier 2-3 enchantments.
     ItemDef {
-        carried_levels: &[
-            Carried {
-                restoration_amp_bp: bp_at(&ITEM_ENHANCEMENT_CRUDE, "health_restoration", 0),
-                ..NOTHING
-            },
-            Carried {
-                restoration_amp_bp: bp_at(&ITEM_ENHANCEMENT_CRUDE, "health_restoration", 1),
-                ..NOTHING
-            },
-        ],
+        carried_levels: &[crude_level(0), crude_level(1)],
         ..neutral_from(&ITEM_ENHANCEMENT_CRUDE)
     },
     ItemDef {
-        carried_levels: &[
-            Carried {
-                move_speed_pct: int_at(&ITEM_ENHANCEMENT_NIMBLE, "movespeed_pct", 0),
-                damage: int_at(&ITEM_ENHANCEMENT_NIMBLE, "bonus_damage", 0),
-                hp_regen: neg_regen_at(&ITEM_ENHANCEMENT_NIMBLE, "hp_regen_reduce", 0),
-                ..NOTHING
-            },
-            Carried {
-                move_speed_pct: int_at(&ITEM_ENHANCEMENT_NIMBLE, "movespeed_pct", 1),
-                damage: int_at(&ITEM_ENHANCEMENT_NIMBLE, "bonus_damage", 1),
-                hp_regen: neg_regen_at(&ITEM_ENHANCEMENT_NIMBLE, "hp_regen_reduce", 1),
-                ..NOTHING
-            },
-        ],
+        carried_levels: &[nimble_level(0), nimble_level(1)],
         ..neutral_from(&ITEM_ENHANCEMENT_NIMBLE)
     },
     ItemDef {
-        carried_levels: &[
-            Carried {
-                cast_range_bonus: int_at(&ITEM_ENHANCEMENT_KEEN_EYED, "cast_range_bonus", 0),
-                mana_regen: regen_at(&ITEM_ENHANCEMENT_KEEN_EYED, "bonus_mana_regen", 0),
-                mana_pct: -int_at(&ITEM_ENHANCEMENT_KEEN_EYED, "mana_reduction_pct", 0),
-                ..NOTHING
-            },
-            Carried {
-                cast_range_bonus: int_at(&ITEM_ENHANCEMENT_KEEN_EYED, "cast_range_bonus", 1),
-                mana_regen: regen_at(&ITEM_ENHANCEMENT_KEEN_EYED, "bonus_mana_regen", 1),
-                mana_pct: -int_at(&ITEM_ENHANCEMENT_KEEN_EYED, "mana_reduction_pct", 1),
-                ..NOTHING
-            },
-        ],
+        carried_levels: &[keen_eyed_level(0), keen_eyed_level(1)],
         ..neutral_from(&ITEM_ENHANCEMENT_KEEN_EYED)
     },
     ItemDef {
-        carried_levels: &[
-            Carried {
-                base_damage_pct: int_at(&ITEM_ENHANCEMENT_TITANIC, "base_attack_damage", 0),
-                status_resist_bp: bp_at(&ITEM_ENHANCEMENT_TITANIC, "status_resistance", 0),
-                attack_speed: int_at(&ITEM_ENHANCEMENT_TITANIC, "attack_speed", 0),
-                ..NOTHING
-            },
-            Carried {
-                base_damage_pct: int_at(&ITEM_ENHANCEMENT_TITANIC, "base_attack_damage", 1),
-                status_resist_bp: bp_at(&ITEM_ENHANCEMENT_TITANIC, "status_resistance", 1),
-                attack_speed: int_at(&ITEM_ENHANCEMENT_TITANIC, "attack_speed", 1),
-                ..NOTHING
-            },
-        ],
+        carried_levels: &[titanic_level(0), titanic_level(1)],
         ..neutral_from(&ITEM_ENHANCEMENT_TITANIC)
     },
     // Tier 3 artifacts (Revenant's Brooch is id 121 above).
@@ -2315,14 +2070,14 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     neutral_from(&ITEM_VILE_PHIAL),
     neutral_from(&ITEM_SERRATED_SHIV),
     // Tier 3 enchantment.
-    ItemDef {
-        carried: Carried {
+    carried_neutral(
+        &ITEM_ENHANCEMENT_GREEDY,
+        Carried {
             mana: int(&ITEM_ENHANCEMENT_GREEDY, "bonus_mana"),
             damage: int(&ITEM_ENHANCEMENT_GREEDY, "bonus_damage"),
             ..NOTHING
         },
-        ..neutral_from(&ITEM_ENHANCEMENT_GREEDY)
-    },
+    ),
     // Tier 4 artifacts.
     neutral_from(&ITEM_FALLEN_SKY),
     neutral_from(&ITEM_FLICKER),
@@ -2330,76 +2085,163 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     neutral_from(&ITEM_MIND_BREAKER),
     neutral_from(&ITEM_DIVINE_REGALIA),
     neutral_from(&ITEM_HEAVY_BLADE),
-    ItemDef {
-        carried: Carried {
+    carried_neutral(
+        &ITEM_HELM_OF_THE_HIVEMIND,
+        Carried {
             cast_range_bonus: int(&ITEM_HELM_OF_THE_HIVEMIND, "cast_range"),
             ..NOTHING
         },
-        ..neutral_from(&ITEM_HELM_OF_THE_HIVEMIND)
-    },
+    ),
     neutral_from(&ITEM_DEZUN_BLOODRITE),
     neutral_from(&ITEM_CONJURERS_CATALYST),
     neutral_from(&ITEM_GIANTS_RING),
     neutral_from(&ITEM_DEMONICON),
     neutral_from(&ITEM_RIFTSHADOW_PRISM),
     // Tier 4 enchantments.
-    ItemDef {
-        carried: Carried {
+    carried_neutral(
+        &ITEM_ENHANCEMENT_TIMELESS,
+        Carried {
             spell_amp_pct: int(&ITEM_ENHANCEMENT_TIMELESS, "spell_amp"),
             ..NOTHING
         },
-        ..neutral_from(&ITEM_ENHANCEMENT_TIMELESS)
-    },
+    ),
     neutral_from(&ITEM_ENHANCEMENT_EVOLVED),
-    ItemDef {
-        carried: Carried {
+    carried_neutral(
+        &ITEM_ENHANCEMENT_FLEETFOOTED,
+        Carried {
             // Fleetfooted: "Does not stack with Movement Speed bonuses from boots".
             move_speed: int(&ITEM_ENHANCEMENT_FLEETFOOTED, "movespeed"),
             ..NOTHING
         },
-        ..neutral_from(&ITEM_ENHANCEMENT_FLEETFOOTED)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried_neutral(
+        &ITEM_ENHANCEMENT_VAMPIRIC,
+        Carried {
             lifesteal_pct: int(&ITEM_ENHANCEMENT_VAMPIRIC, "attack_lifesteal"),
             spell_lifesteal_pct: int(&ITEM_ENHANCEMENT_VAMPIRIC, "spell_lifesteal"),
             night_vision: int(&ITEM_ENHANCEMENT_VAMPIRIC, "bonus_night_vision"),
             ..NOTHING
         },
-        ..neutral_from(&ITEM_ENHANCEMENT_VAMPIRIC)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried_neutral(
+        &ITEM_ENHANCEMENT_HULKING,
+        Carried {
             hp_pct: int(&ITEM_ENHANCEMENT_HULKING, "max_health"),
             max_hp_regen_bp: bp_dec_at(&ITEM_ENHANCEMENT_HULKING, "max_health_regen", 0),
             attack_speed: int(&ITEM_ENHANCEMENT_HULKING, "attack_speed"),
             ..NOTHING
         },
-        ..neutral_from(&ITEM_ENHANCEMENT_HULKING)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried_neutral(
+        &ITEM_ENHANCEMENT_AUDACIOUS,
+        Carried {
             attack_speed: int(&ITEM_ENHANCEMENT_AUDACIOUS, "attack_speed"),
             ..NOTHING
         },
-        ..neutral_from(&ITEM_ENHANCEMENT_AUDACIOUS)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried_neutral(
+        &ITEM_ENHANCEMENT_FEVERISH,
+        Carried {
             cooldown_cut_bp: bp(&ITEM_ENHANCEMENT_FEVERISH, "cooldown_reduction"),
             mana_pct: -int(&ITEM_ENHANCEMENT_FEVERISH, "max_mana"),
             ..NOTHING
         },
-        ..neutral_from(&ITEM_ENHANCEMENT_FEVERISH)
-    },
-    ItemDef {
-        carried: Carried {
+    ),
+    carried_neutral(
+        &ITEM_ENHANCEMENT_MANIC,
+        Carried {
             cast_speed_pct: int(&ITEM_ENHANCEMENT_MANIC, "cast_speed"),
             ..NOTHING
         },
-        ..neutral_from(&ITEM_ENHANCEMENT_MANIC)
-    },
+    ),
 ];
+
+const fn quickened_level(l: usize) -> Carried {
+    Carried {
+        flat_move_speed: int_at(&ITEM_ENHANCEMENT_QUICKENED, "movement_speed", l),
+        mana: int_at(&ITEM_ENHANCEMENT_QUICKENED, "max_mana", l),
+        evasion: odds_at(&ITEM_ENHANCEMENT_QUICKENED, "evasion", l),
+        ..NOTHING
+    }
+}
+
+const fn vital_level(l: usize) -> Carried {
+    Carried {
+        hp_regen: regen_at(&ITEM_ENHANCEMENT_VITAL, "health_regen", l),
+        mana_regen: regen_at(&ITEM_ENHANCEMENT_VITAL, "mana_regen", l),
+        ..NOTHING
+    }
+}
+
+const fn brawny_level(l: usize) -> Carried {
+    Carried {
+        hp: int_at(&ITEM_ENHANCEMENT_BRAWNY, "health_bonus", l),
+        hp_regen: regen_at(&ITEM_ENHANCEMENT_BRAWNY, "health_regen", l),
+        lifesteal_pct: int_at(&ITEM_ENHANCEMENT_BRAWNY, "lifesteal", l),
+        ..NOTHING
+    }
+}
+
+const fn tough_level(l: usize) -> Carried {
+    Carried {
+        damage: int_at(&ITEM_ENHANCEMENT_TOUGH, "bonus_damage", l),
+        armor: armor_at(&ITEM_ENHANCEMENT_TOUGH, "armor", l),
+        ..NOTHING
+    }
+}
+
+const fn alert_level(l: usize) -> Carried {
+    Carried {
+        attack_speed: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_attack_speed", l),
+        night_vision: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_night_vision", l),
+        ranged_range: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_attack_range", l),
+        melee_range: int_at(&ITEM_ENHANCEMENT_ALERT, "bonus_attack_range_melee", l),
+        ..NOTHING
+    }
+}
+
+const fn mystical_level(l: usize) -> Carried {
+    Carried {
+        mana_regen: regen_at(&ITEM_ENHANCEMENT_MYSTICAL, "mana_regen", l),
+        magic_resist_bp: bp_at(&ITEM_ENHANCEMENT_MYSTICAL, "magic_res", l),
+        mana_cost_cut_bp: bp_at(&ITEM_ENHANCEMENT_MYSTICAL, "manacost_reduction", l),
+        ..NOTHING
+    }
+}
+
+const fn crude_level(l: usize) -> Carried {
+    Carried {
+        restoration_amp_bp: bp_at(&ITEM_ENHANCEMENT_CRUDE, "health_restoration", l),
+        ..NOTHING
+    }
+}
+
+const fn nimble_level(l: usize) -> Carried {
+    Carried {
+        move_speed_pct: int_at(&ITEM_ENHANCEMENT_NIMBLE, "movespeed_pct", l),
+        damage: int_at(&ITEM_ENHANCEMENT_NIMBLE, "bonus_damage", l),
+        hp_regen: neg_regen_at(&ITEM_ENHANCEMENT_NIMBLE, "hp_regen_reduce", l),
+        ..NOTHING
+    }
+}
+
+const fn keen_eyed_level(l: usize) -> Carried {
+    Carried {
+        cast_range_bonus: int_at(&ITEM_ENHANCEMENT_KEEN_EYED, "cast_range_bonus", l),
+        mana_regen: regen_at(&ITEM_ENHANCEMENT_KEEN_EYED, "bonus_mana_regen", l),
+        mana_pct: -int_at(&ITEM_ENHANCEMENT_KEEN_EYED, "mana_reduction_pct", l),
+        ..NOTHING
+    }
+}
+
+const fn titanic_level(l: usize) -> Carried {
+    Carried {
+        base_damage_pct: int_at(&ITEM_ENHANCEMENT_TITANIC, "base_attack_damage", l),
+        status_resist_bp: bp_at(&ITEM_ENHANCEMENT_TITANIC, "status_resistance", l),
+        attack_speed: int_at(&ITEM_ENHANCEMENT_TITANIC, "attack_speed", l),
+        ..NOTHING
+    }
+}
 
 /// A critical strike of an item: `crit_chance` percent to deal `crit_multiplier` percent, or that
 /// percent on top as magic, never on a building.

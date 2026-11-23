@@ -235,6 +235,35 @@ pub enum Immunity {
 }
 
 impl ItemData {
+    /// Neutral defaults for omitted fields in generated item rows.
+    pub const DEFAULT: Self = Self {
+        limits: ItemLimits::UNRESTRICTED,
+        cooldown_in_inventory: false,
+        id: ItemId(0),
+        key: "",
+        retired: false,
+        cost: 0,
+        behavior: Behavior::PASSIVE,
+        cast_range: 0,
+        cast_point: Ms(0),
+        channel: Ms(0),
+        cooldown: Ms(0),
+        mana: 0,
+        health: 0,
+        charges: 0,
+        stack: 0,
+        stock: None,
+        purchasable: true,
+        secret_shop: false,
+        dispel: Dispel::Unstated,
+        immunity: Immunity::Unstated,
+        builds: &[],
+        aoe: &[],
+        potency: &[],
+        shared_cooldown: None,
+        values: &[],
+    };
+
     /// The value of `key`, one number a level. Fails the build when the item has none.
     pub const fn value(&self, key: &str) -> &'static [Dec] {
         let mut at = 0;
@@ -299,6 +328,9 @@ pub struct ScriptData {
     pub values: &'static [(&'static str, &'static [Dec])],
 }
 impl ScriptData {
+    pub const fn new(key: &'static str, values: &'static [(&'static str, &'static [Dec])]) -> Self {
+        Self { key, values }
+    }
     pub const fn value(&self, key: &str) -> &'static [Dec] {
         let mut at = 0;
         while at < self.values.len() {
@@ -332,5 +364,9 @@ impl ItemLimits {
         killable: true,
         backpack: true,
         used_from_backpack: false,
+    };
+    pub const UNSELLABLE: Self = Self {
+        sellable: false,
+        ..Self::UNRESTRICTED
     };
 }

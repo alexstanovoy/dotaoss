@@ -84,7 +84,7 @@ fn header(build: &str) -> String {
         }
     }
     out.push_str(
-        "\nuse bota_proto::ItemId;\n\nuse crate::{Behavior as B, Dec, Dispel, Immunity, ItemData, ItemLimits, Ms, StockData};\n",
+        "\nuse bota_proto::ItemId;\n\nuse crate::{Behavior as B, Dec as D, Dispel, Immunity, ItemData, ItemLimits, Ms, StockData};\n",
     );
     out
 }
@@ -133,103 +133,150 @@ fn builds(items: &Kv, registered: &[Registered], result: &str) -> Result<Vec<Vec
 }
 
 fn write_row(out: &mut String, entry: &Registered, row: &Item, builds: &[Vec<u16>]) {
-    let behavior = if row.behavior.is_empty() {
-        "B::NONE".to_owned()
-    } else {
+    let _ = writeln!(
+        out,
+        "\npub(crate) const {}: ItemData = ItemData {{\n    id: ItemId({}),\n    key: \"{}\",",
+        row.key.to_uppercase(),
+        entry.id,
+        row.key,
+    );
+    if entry.retired {
+        out.push_str("    retired: true,\n");
+    }
+    if row.cost != 0 {
+        let _ = writeln!(out, "    cost: {},", row.cost);
+    }
+    if row.behavior.is_empty() {
+        out.push_str("    behavior: B::NONE,\n");
+    } else if row.behavior != ["PASSIVE"] {
         let rest: String = row.behavior[1..]
             .iter()
             .map(|f| format!(".and(B::{f})"))
             .collect();
-        format!("B::{}{rest}", row.behavior[0])
-    };
-    let stock = row.stock.map_or("None".to_owned(), |(initial, max, every, opens)| {
-        format!(
-            "Some(StockData {{\n        initial: {initial},\n        max: {max},\n        every: {},\n        \
-             opens: {},\n    }})",
+        let _ = writeln!(out, "    behavior: B::{}{rest},", row.behavior[0]);
+    }
+    if row.cast_range != 0 {
+        let _ = writeln!(out, "    cast_range: {},", row.cast_range);
+    }
+    if row.cast_point != 0 {
+        let _ = writeln!(out, "    cast_point: {},", secs(row.cast_point));
+    }
+    if row.channel != 0 {
+        let _ = writeln!(out, "    channel: {},", secs(row.channel));
+    }
+    if row.cooldown != 0 {
+        let _ = writeln!(out, "    cooldown: {},", secs(row.cooldown));
+    }
+    if row.mana != 0 {
+        let _ = writeln!(out, "    mana: {},", row.mana);
+    }
+    if row.health != 0 {
+        let _ = writeln!(out, "    health: {},", row.health);
+    }
+    if row.charges != 0 {
+        let _ = writeln!(out, "    charges: {},", row.charges);
+    }
+    if row.stackable {
+        let stack = row
+            .stack_max
+            .map_or("u8::MAX".to_owned(), |max| max.to_string());
+        let _ = writeln!(out, "    stack: {stack},");
+    }
+    if let Some((initial, max, every, opens)) = row.stock {
+        let _ = writeln!(
+            out,
+            "    stock: Some(StockData {{\n        initial: {initial},\n        max: {max},\n        every: {},\n        opens: {},\n    }}),",
             secs(every),
-            secs(opens)
-        )
-    });
-    let _ = write!(
-        out,
-        "\npub(crate) const {name}: ItemData = ItemData {{\n    id: ItemId({id}),\n    key: \"{key}\",\n    \
-         retired: {retired},\n    cost: {cost},\n    behavior: {behavior},\n    cast_range: {range},\n    \
-         cast_point: {point},\n    channel: {channel},\n    cooldown: {cooldown},\n    mana: {mana},\n    \
-         health: {health},\n    charges: {charges},\n    stack: {stack},\n    stock: {stock},\n    \
-         purchasable: {purchasable},\n    secret_shop: {secret_shop},\n    dispel: {dispel},\n    \
-         immunity: {immunity},\n",
-        name = row.key.to_uppercase(),
-        id = entry.id,
-        key = row.key,
-        retired = entry.retired,
-        cost = row.cost,
-        range = row.cast_range,
-        point = secs(row.cast_point),
-        channel = secs(row.channel),
-        cooldown = secs(row.cooldown),
-        mana = row.mana,
-        health = row.health,
-        secret_shop = row.secret_shop,
-        dispel = match row.dispel {
-            None => "Dispel::Unstated",
-            Some("NO") => "Dispel::No",
-            Some("YES") => "Dispel::Basic",
-            Some(_) => "Dispel::Strong",
-        },
-        immunity = match row.immunity {
-            None => "Immunity::Unstated",
-            Some("ENEMIES_NO") => "Immunity::Blocks",
-            Some(_) => "Immunity::Pierced",
-        },
-        charges = row.charges,
-        stack = match (row.stackable, row.stack_max) {
-            (false, _) => "0".to_owned(),
-            (true, None) => "u8::MAX".to_owned(),
-            (true, Some(max)) => max.to_string(),
-        },
-        purchasable = row.purchasable,
-    );
-    let _ = writeln!(
-        out,
-        "    limits: ItemLimits {{ droppable: {}, sellable: {}, killable: {}, backpack: {}, \
-         used_from_backpack: {} }},",
-        row.droppable, row.sellable, row.killable, row.backpack, row.used_from_backpack
-    );
-    let _ = writeln!(
-        out,
-        "    cooldown_in_inventory: {},",
-        row.cooldown_in_inventory
-    );
-    let ways: Vec<String> = builds
-        .iter()
-        .map(|way| {
-            let ids: Vec<String> = way.iter().map(|id| format!("ItemId({id})")).collect();
-            format!("&[{}]", ids.join(", "))
-        })
-        .collect();
-    let _ = writeln!(out, "    builds: &[{}],", ways.join(", "));
-    let aoe: Vec<String> = row.aoe.iter().map(|key| format!("\"{key}\"")).collect();
-    let _ = writeln!(out, "    aoe: &[{}],", aoe.join(", "));
-    let potency: Vec<String> = row.potency.iter().map(|key| format!("\"{key}\"")).collect();
-    let _ = writeln!(out, "    potency: &[{}],", potency.join(", "));
-    let shared = row
-        .shared_cooldown
-        .as_ref()
-        .map_or("None".to_owned(), |name| format!("Some(\"{name}\")"));
-    let _ = writeln!(out, "    shared_cooldown: {shared},");
-    if row.values.is_empty() {
-        out.push_str("    values: &[],\n};\n");
-        return;
+            secs(opens),
+        );
     }
-    out.push_str("    values: &[\n");
-    for (name, levels) in &row.values {
-        let levels: Vec<String> = levels
+    if !row.purchasable {
+        out.push_str("    purchasable: false,\n");
+    }
+    if row.secret_shop {
+        out.push_str("    secret_shop: true,\n");
+    }
+    if let Some(dispel) = row.dispel {
+        let dispel = match dispel {
+            "NO" => "Dispel::No",
+            "YES" => "Dispel::Basic",
+            _ => "Dispel::Strong",
+        };
+        let _ = writeln!(out, "    dispel: {dispel},");
+    }
+    if let Some(immunity) = row.immunity {
+        let immunity = match immunity {
+            "ENEMIES_NO" => "Immunity::Blocks",
+            _ => "Immunity::Pierced",
+        };
+        let _ = writeln!(out, "    immunity: {immunity},");
+    }
+    if row.droppable && !row.sellable && row.killable && row.backpack && !row.used_from_backpack {
+        out.push_str("    limits: ItemLimits::UNSELLABLE,\n");
+    } else if !(row.droppable
+        && row.sellable
+        && row.killable
+        && row.backpack
+        && !row.used_from_backpack)
+    {
+        let mut parts = Vec::new();
+        if !row.droppable {
+            parts.push("droppable: false");
+        }
+        if !row.sellable {
+            parts.push("sellable: false");
+        }
+        if !row.killable {
+            parts.push("killable: false");
+        }
+        if !row.backpack {
+            parts.push("backpack: false");
+        }
+        if row.used_from_backpack {
+            parts.push("used_from_backpack: true");
+        }
+        let _ = writeln!(
+            out,
+            "    limits: ItemLimits {{ {}, ..ItemLimits::UNRESTRICTED }},",
+            parts.join(", "),
+        );
+    }
+    if row.cooldown_in_inventory {
+        out.push_str("    cooldown_in_inventory: true,\n");
+    }
+    if !builds.is_empty() {
+        let ways: Vec<String> = builds
             .iter()
-            .map(|v| format!("Dec::of(\"{}\")", decimal(*v)))
+            .map(|way| {
+                let ids: Vec<String> = way.iter().map(|id| format!("ItemId({id})")).collect();
+                format!("&[{}]", ids.join(", "))
+            })
             .collect();
-        let _ = writeln!(out, "        (\"{name}\", &[{}]),", levels.join(", "));
+        let _ = writeln!(out, "    builds: &[{}],", ways.join(", "));
     }
-    out.push_str("    ],\n};\n");
+    if !row.aoe.is_empty() {
+        let aoe: Vec<String> = row.aoe.iter().map(|key| format!("\"{key}\"")).collect();
+        let _ = writeln!(out, "    aoe: &[{}],", aoe.join(", "));
+    }
+    if !row.potency.is_empty() {
+        let potency: Vec<String> = row.potency.iter().map(|key| format!("\"{key}\"")).collect();
+        let _ = writeln!(out, "    potency: &[{}],", potency.join(", "));
+    }
+    if let Some(name) = &row.shared_cooldown {
+        let _ = writeln!(out, "    shared_cooldown: Some(\"{name}\"),");
+    }
+    if !row.values.is_empty() {
+        out.push_str("    values: &[\n");
+        for (name, levels) in &row.values {
+            let levels: Vec<String> = levels
+                .iter()
+                .map(|v| format!("D::of(\"{}\")", decimal(*v)))
+                .collect();
+            let _ = writeln!(out, "        (\"{name}\", &[{}]),", levels.join(", "));
+        }
+        out.push_str("    ],\n");
+    }
+    out.push_str("    ..ItemData::DEFAULT\n};\n");
 }
 
 /// Seconds as a script writes them.
@@ -342,11 +389,12 @@ mod tests {
                 .expect("its row")
                 .to_owned()
         };
-        assert!(row("item_kept").contains("purchasable: true"));
+        assert!(!row("item_kept").contains("purchasable: false"));
         assert!(row("item_gone").contains("purchasable: false"));
         assert!(
-            row("item_gone").contains("retired: false"),
+            !row("item_gone").contains("retired: true"),
             "its id stays live"
         );
+        assert!(row("item_gone").contains("..ItemData::DEFAULT"));
     }
 }

@@ -8,21 +8,21 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue, Behavior as B, Bonus, Dec, Dispel, HeroData, Ms, TargetFlags as F,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
+    TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub(crate) const NPC_DOTA_HERO_PUDGE: HeroData = HeroData {
     key: "npc_dota_hero_pudge",
     primary: Attribute::Strength,
-    strength: Dec::of("25"),
-    strength_gain: Dec::of("3"),
-    agility: Dec::of("13"),
-    agility_gain: Dec::of("1.4"),
-    intelligence: Dec::of("16"),
-    intelligence_gain: Dec::of("1.8"),
-    armor: Dec::of("0"),
-    magic_resist: Dec::of("25"),
+    strength: D::of("25"),
+    strength_gain: D::of("3"),
+    agility: D::of("13"),
+    agility_gain: D::of("1.4"),
+    intelligence: D::of("16"),
+    intelligence_gain: D::of("1.8"),
+    armor: D::of("0"),
+    magic_resist: D::of("25"),
     melee: true,
     damage_min: 45,
     damage_max: 51,
@@ -32,11 +32,11 @@ pub(crate) const NPC_DOTA_HERO_PUDGE: HeroData = HeroData {
     acquisition: 600,
     projectile_speed: 0,
     health: 200,
-    health_regen: Dec::of("2.5"),
+    health_regen: D::of("2.5"),
     mana: 75,
-    mana_regen: Dec::of("0"),
+    mana_regen: D::of("0"),
     move_speed: 280,
-    turn_rate: Dec::of("0.7"),
+    turn_rate: D::of("0.7"),
     day_vision: 1800,
     night_vision: 800,
     abilities: &[
@@ -61,9 +61,6 @@ pub(crate) const NPC_DOTA_HERO_PUDGE: HeroData = HeroData {
 pub(crate) const PUDGE_MEAT_HOOK: AbilityData = AbilityData {
     key: "pudge_meat_hook",
     behavior: B::POINT.and(B::IGNORE_BACKSWING),
-    ultimate: false,
-    innate: false,
-    max_level: 4,
     cast_point: &[
         Ms::secs("0.3"),
         Ms::secs("0.3"),
@@ -71,7 +68,6 @@ pub(crate) const PUDGE_MEAT_HOOK: AbilityData = AbilityData {
         Ms::secs("0.3"),
     ],
     cast_range: &[1300],
-    channel: &[Ms::secs("0")],
     cooldown: &[
         Ms::secs("18"),
         Ms::secs("16"),
@@ -81,92 +77,52 @@ pub(crate) const PUDGE_MEAT_HOOK: AbilityData = AbilityData {
     mana: &[120],
     damage: Some(DamageKind::Pure),
     pierces_immunity: Some(true),
-    dispel: Dispel::Unstated,
-    target_team: None,
-    target_types: T::NONE,
-    target_flags: F::NONE,
-    linked: None,
-    breakable: None,
     values: &[
-        AbilityValue {
-            name: "damage",
-            levels: &[
-                Dec::of("150"),
-                Dec::of("220"),
-                Dec::of("290"),
-                Dec::of("360"),
-            ],
-            bonuses: &[(
-                "special_bonus_unique_pudge_7",
-                Bonus::Add(&[Dec::of("150")]),
-            )],
-        },
-        AbilityValue {
-            name: "hook_speed",
-            levels: &[Dec::of("1600")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "hook_width",
-            levels: &[Dec::of("100")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "AbilityCastRange",
-            levels: &[Dec::of("1300")],
-            bonuses: &[("special_bonus_shard", Bonus::Add(&[Dec::of("100")]))],
-        },
-        AbilityValue {
-            name: "vision_radius",
-            levels: &[
-                Dec::of("500"),
-                Dec::of("500"),
-                Dec::of("500"),
-                Dec::of("500"),
-            ],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "vision_duration",
-            levels: &[Dec::of("4"), Dec::of("4"), Dec::of("4"), Dec::of("4")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "reveal_duration",
-            levels: &[Dec::of("0")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "AbilityCooldown",
-            levels: &[Dec::of("18"), Dec::of("16"), Dec::of("14"), Dec::of("12")],
-            bonuses: &[("special_bonus_unique_pudge_5", Bonus::Add(&[Dec::of("-4")]))],
-        },
-        AbilityValue {
-            name: "vector_target_distance",
-            levels: &[Dec::of("0")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "distance_to_damage",
-            levels: &[Dec::of("0")],
-            bonuses: &[("special_bonus_shard", Bonus::Add(&[Dec::of("20")]))],
-        },
-        AbilityValue {
-            name: "min_distance_damage",
-            levels: &[Dec::of("0")],
-            bonuses: &[("special_bonus_shard", Bonus::Add(&[Dec::of("10")]))],
-        },
-        AbilityValue {
-            name: "cooldown_reduction_pct_allied_hook",
-            levels: &[Dec::of("0")],
-            bonuses: &[("special_bonus_shard", Bonus::Add(&[Dec::of("0")]))],
-        },
-        AbilityValue {
-            name: "self_stun_duration_percent",
-            levels: &[Dec::of("65")],
-            bonuses: &[],
-        },
+        V::with(
+            "damage",
+            &[D::of("150"), D::of("220"), D::of("290"), D::of("360")],
+            &[("special_bonus_unique_pudge_7", Bonus::Add(&[D::of("150")]))],
+        ),
+        V::plain("hook_speed", &[D::of("1600")]),
+        V::plain("hook_width", &[D::of("100")]),
+        V::with(
+            "AbilityCastRange",
+            &[D::of("1300")],
+            &[("special_bonus_shard", Bonus::Add(&[D::of("100")]))],
+        ),
+        V::plain(
+            "vision_radius",
+            &[D::of("500"), D::of("500"), D::of("500"), D::of("500")],
+        ),
+        V::plain(
+            "vision_duration",
+            &[D::of("4"), D::of("4"), D::of("4"), D::of("4")],
+        ),
+        V::plain("reveal_duration", &[D::of("0")]),
+        V::with(
+            "AbilityCooldown",
+            &[D::of("18"), D::of("16"), D::of("14"), D::of("12")],
+            &[("special_bonus_unique_pudge_5", Bonus::Add(&[D::of("-4")]))],
+        ),
+        V::plain("vector_target_distance", &[D::of("0")]),
+        V::with(
+            "distance_to_damage",
+            &[D::of("0")],
+            &[("special_bonus_shard", Bonus::Add(&[D::of("20")]))],
+        ),
+        V::with(
+            "min_distance_damage",
+            &[D::of("0")],
+            &[("special_bonus_shard", Bonus::Add(&[D::of("10")]))],
+        ),
+        V::with(
+            "cooldown_reduction_pct_allied_hook",
+            &[D::of("0")],
+            &[("special_bonus_shard", Bonus::Add(&[D::of("0")]))],
+        ),
+        V::plain("self_stun_duration_percent", &[D::of("65")]),
     ],
+    ..AbilityData::DEFAULT
 };
 
 pub(crate) const PUDGE_ROT: AbilityData = AbilityData {
@@ -175,57 +131,33 @@ pub(crate) const PUDGE_ROT: AbilityData = AbilityData {
         .and(B::TOGGLE)
         .and(B::IGNORE_CHANNEL)
         .and(B::IGNORE_BACKSWING),
-    ultimate: false,
-    innate: false,
-    max_level: 4,
     cast_point: &[Ms::secs("0"), Ms::secs("0"), Ms::secs("0"), Ms::secs("0")],
-    cast_range: &[0],
-    channel: &[Ms::secs("0")],
-    cooldown: &[Ms::secs("0")],
-    mana: &[0],
     damage: Some(DamageKind::Magical),
     pierces_immunity: Some(false),
-    dispel: Dispel::Unstated,
-    target_team: None,
-    target_types: T::NONE,
-    target_flags: F::NONE,
-    linked: None,
-    breakable: None,
     values: &[
-        AbilityValue {
-            name: "rot_radius",
-            levels: &[Dec::of("250")],
-            bonuses: &[("special_bonus_scepter", Bonus::Add(&[Dec::of("200")]))],
-        },
-        AbilityValue {
-            name: "rot_tick",
-            levels: &[Dec::of("0.2")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "rot_slow",
-            levels: &[
-                Dec::of("-14"),
-                Dec::of("-20"),
-                Dec::of("-26"),
-                Dec::of("-32"),
-            ],
-            bonuses: &[(
-                "special_bonus_unique_pudge_4",
-                Bonus::Add(&[Dec::of("-10")]),
-            )],
-        },
-        AbilityValue {
-            name: "rot_damage",
-            levels: &[Dec::of("30"), Dec::of("60"), Dec::of("90"), Dec::of("120")],
-            bonuses: &[("special_bonus_scepter", Bonus::Add(&[Dec::of("90")]))],
-        },
-        AbilityValue {
-            name: "scepter_rot_regen_reduction_pct",
-            levels: &[Dec::of("0")],
-            bonuses: &[("special_bonus_scepter", Bonus::Add(&[Dec::of("20")]))],
-        },
+        V::with(
+            "rot_radius",
+            &[D::of("250")],
+            &[("special_bonus_scepter", Bonus::Add(&[D::of("200")]))],
+        ),
+        V::plain("rot_tick", &[D::of("0.2")]),
+        V::with(
+            "rot_slow",
+            &[D::of("-14"), D::of("-20"), D::of("-26"), D::of("-32")],
+            &[("special_bonus_unique_pudge_4", Bonus::Add(&[D::of("-10")]))],
+        ),
+        V::with(
+            "rot_damage",
+            &[D::of("30"), D::of("60"), D::of("90"), D::of("120")],
+            &[("special_bonus_scepter", Bonus::Add(&[D::of("90")]))],
+        ),
+        V::with(
+            "scepter_rot_regen_reduction_pct",
+            &[D::of("0")],
+            &[("special_bonus_scepter", Bonus::Add(&[D::of("20")]))],
+        ),
     ],
+    ..AbilityData::DEFAULT
 };
 
 pub(crate) const PUDGE_FLESH_HEAP: AbilityData = AbilityData {
@@ -234,12 +166,6 @@ pub(crate) const PUDGE_FLESH_HEAP: AbilityData = AbilityData {
         .and(B::IGNORE_CHANNEL)
         .and(B::IMMEDIATE)
         .and(B::IGNORE_BACKSWING),
-    ultimate: false,
-    innate: false,
-    max_level: 4,
-    cast_point: &[Ms::secs("0")],
-    cast_range: &[0],
-    channel: &[Ms::secs("0")],
     cooldown: &[
         Ms::secs("20"),
         Ms::secs("19"),
@@ -247,66 +173,41 @@ pub(crate) const PUDGE_FLESH_HEAP: AbilityData = AbilityData {
         Ms::secs("17"),
     ],
     mana: &[65, 70, 75, 80],
-    damage: None,
-    pierces_immunity: None,
     dispel: Dispel::No,
-    target_team: None,
-    target_types: T::NONE,
-    target_flags: F::NONE,
-    linked: None,
-    breakable: None,
     values: &[
-        AbilityValue {
-            name: "damage_block",
-            levels: &[Dec::of("8"), Dec::of("14"), Dec::of("20"), Dec::of("26")],
-            bonuses: &[("special_bonus_unique_pudge_1", Bonus::Times(Dec::of("1.5")))],
-        },
-        AbilityValue {
-            name: "duration",
-            levels: &[Dec::of("4"), Dec::of("5"), Dec::of("6"), Dec::of("7")],
-            bonuses: &[],
-        },
+        V::with(
+            "damage_block",
+            &[D::of("8"), D::of("14"), D::of("20"), D::of("26")],
+            &[("special_bonus_unique_pudge_1", Bonus::Times(D::of("1.5")))],
+        ),
+        V::plain(
+            "duration",
+            &[D::of("4"), D::of("5"), D::of("6"), D::of("7")],
+        ),
     ],
+    ..AbilityData::DEFAULT
 };
 
 pub(crate) const PUDGE_INNATE_GRAFT_FLESH: AbilityData = AbilityData {
     key: "pudge_innate_graft_flesh",
     behavior: B::HIDDEN.and(B::PASSIVE).and(B::FORCE_NO_INNATE_UI),
-    ultimate: false,
     innate: true,
     max_level: 1,
-    cast_point: &[Ms::secs("0")],
-    cast_range: &[0],
-    channel: &[Ms::secs("0")],
-    cooldown: &[Ms::secs("0")],
-    mana: &[0],
-    damage: None,
-    pierces_immunity: None,
-    dispel: Dispel::Unstated,
-    target_team: None,
-    target_types: T::NONE,
-    target_flags: F::NONE,
-    linked: None,
-    breakable: None,
     values: &[
-        AbilityValue {
-            name: "flesh_heap_strength_buff_amount",
-            levels: &[Dec::of("2")],
-            bonuses: &[("special_bonus_unique_pudge_1", Bonus::Times(Dec::of("1.5")))],
-        },
-        AbilityValue {
-            name: "flesh_heap_range",
-            levels: &[Dec::of("450")],
-            bonuses: &[],
-        },
+        V::with(
+            "flesh_heap_strength_buff_amount",
+            &[D::of("2")],
+            &[("special_bonus_unique_pudge_1", Bonus::Times(D::of("1.5")))],
+        ),
+        V::plain("flesh_heap_range", &[D::of("450")]),
     ],
+    ..AbilityData::DEFAULT
 };
 
 pub(crate) const PUDGE_DISMEMBER: AbilityData = AbilityData {
     key: "pudge_dismember",
     behavior: B::UNIT_TARGET.and(B::CHANNELLED).and(B::IGNORE_BACKSWING),
     ultimate: true,
-    innate: false,
     max_level: 3,
     cast_point: &[Ms::secs("0.3"), Ms::secs("0.3"), Ms::secs("0.3")],
     cast_range: &[200],
@@ -319,138 +220,78 @@ pub(crate) const PUDGE_DISMEMBER: AbilityData = AbilityData {
     target_team: Some(TargetTeam::Enemy),
     target_types: T::HERO.and(T::BASIC),
     target_flags: F::MAGIC_IMMUNE_ENEMIES,
-    linked: None,
-    breakable: None,
     values: &[
-        AbilityValue {
-            name: "dismember_damage",
-            levels: &[Dec::of("80"), Dec::of("100"), Dec::of("120")],
-            bonuses: &[("special_bonus_unique_pudge_3", Bonus::Times(Dec::of("1.5")))],
-        },
-        AbilityValue {
-            name: "strength_damage",
-            levels: &[Dec::of("0.3"), Dec::of("0.5"), Dec::of("0.7")],
-            bonuses: &[("special_bonus_unique_pudge_3", Bonus::Times(Dec::of("1.5")))],
-        },
-        AbilityValue {
-            name: "ticks",
-            levels: &[Dec::of("6")],
-            bonuses: &[("special_bonus_unique_pudge_6", Bonus::Add(&[Dec::of("2")]))],
-        },
-        AbilityValue {
-            name: "pull_units_per_second",
-            levels: &[Dec::of("75")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "pull_distance_limit",
-            levels: &[Dec::of("125")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "animation_rate",
-            levels: &[Dec::of("1.5")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "AbilityChannelTime",
-            levels: &[Dec::of("2.75"), Dec::of("2.75"), Dec::of("2.75")],
-            bonuses: &[(
-                "special_bonus_unique_pudge_6",
-                Bonus::Add(&[Dec::of("0.75")]),
-            )],
-        },
-        AbilityValue {
-            name: "shard_regen_pct",
-            levels: &[Dec::of("0")],
-            bonuses: &[("special_bonus_shard", Bonus::Add(&[Dec::of("5")]))],
-        },
-        AbilityValue {
-            name: "order_lock_duration",
-            levels: &[Dec::of("0")],
-            bonuses: &[("special_bonus_shard", Bonus::Add(&[Dec::of("2.75")]))],
-        },
-        AbilityValue {
-            name: "shard_cast_range",
-            levels: &[Dec::of("0")],
-            bonuses: &[("special_bonus_shard", Bonus::Add(&[Dec::of("300")]))],
-        },
-        AbilityValue {
-            name: "gluttony_strength_bonus",
-            levels: &[Dec::of("0")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "glutton_strength_stack_duration",
-            levels: &[Dec::of("0")],
-            bonuses: &[],
-        },
+        V::with(
+            "dismember_damage",
+            &[D::of("80"), D::of("100"), D::of("120")],
+            &[("special_bonus_unique_pudge_3", Bonus::Times(D::of("1.5")))],
+        ),
+        V::with(
+            "strength_damage",
+            &[D::of("0.3"), D::of("0.5"), D::of("0.7")],
+            &[("special_bonus_unique_pudge_3", Bonus::Times(D::of("1.5")))],
+        ),
+        V::with(
+            "ticks",
+            &[D::of("6")],
+            &[("special_bonus_unique_pudge_6", Bonus::Add(&[D::of("2")]))],
+        ),
+        V::plain("pull_units_per_second", &[D::of("75")]),
+        V::plain("pull_distance_limit", &[D::of("125")]),
+        V::plain("animation_rate", &[D::of("1.5")]),
+        V::with(
+            "AbilityChannelTime",
+            &[D::of("2.75"), D::of("2.75"), D::of("2.75")],
+            &[("special_bonus_unique_pudge_6", Bonus::Add(&[D::of("0.75")]))],
+        ),
+        V::with(
+            "shard_regen_pct",
+            &[D::of("0")],
+            &[("special_bonus_shard", Bonus::Add(&[D::of("5")]))],
+        ),
+        V::with(
+            "order_lock_duration",
+            &[D::of("0")],
+            &[("special_bonus_shard", Bonus::Add(&[D::of("2.75")]))],
+        ),
+        V::with(
+            "shard_cast_range",
+            &[D::of("0")],
+            &[("special_bonus_shard", Bonus::Add(&[D::of("300")]))],
+        ),
+        V::plain("gluttony_strength_bonus", &[D::of("0")]),
+        V::plain("glutton_strength_stack_duration", &[D::of("0")]),
     ],
+    ..AbilityData::DEFAULT
 };
 
 pub(crate) const SPECIAL_BONUS_ARMOR_5: AbilityData = AbilityData {
     key: "special_bonus_armor_5",
     behavior: B::PASSIVE,
-    ultimate: false,
-    innate: false,
     max_level: 1,
-    cast_point: &[Ms::secs("0")],
-    cast_range: &[0],
-    channel: &[Ms::secs("0")],
-    cooldown: &[Ms::secs("0")],
-    mana: &[0],
-    damage: None,
-    pierces_immunity: None,
-    dispel: Dispel::Unstated,
-    target_team: None,
-    target_types: T::NONE,
-    target_flags: F::NONE,
-    linked: None,
-    breakable: None,
-    values: &[AbilityValue {
-        name: "value",
-        levels: &[Dec::of("5")],
-        bonuses: &[],
-    }],
+    values: &[V::plain("value", &[D::of("5")])],
+    ..AbilityData::DEFAULT
 };
 
 pub(crate) const SPECIAL_BONUS_SPELL_LIFESTEAL_8: AbilityData = AbilityData {
     key: "special_bonus_spell_lifesteal_8",
     behavior: B::PASSIVE,
-    ultimate: false,
-    innate: false,
     max_level: 1,
-    cast_point: &[Ms::secs("0")],
-    cast_range: &[0],
-    channel: &[Ms::secs("0")],
-    cooldown: &[Ms::secs("0")],
-    mana: &[0],
-    damage: None,
-    pierces_immunity: None,
-    dispel: Dispel::Unstated,
-    target_team: None,
-    target_types: T::NONE,
-    target_flags: F::NONE,
-    linked: None,
-    breakable: None,
-    values: &[AbilityValue {
-        name: "value",
-        levels: &[Dec::of("8")],
-        bonuses: &[],
-    }],
+    values: &[V::plain("value", &[D::of("8")])],
+    ..AbilityData::DEFAULT
 };
 
 pub(crate) const NPC_DOTA_HERO_NEVERMORE: HeroData = HeroData {
     key: "npc_dota_hero_nevermore",
     primary: Attribute::Agility,
-    strength: Dec::of("19"),
-    strength_gain: Dec::of("2.7"),
-    agility: Dec::of("25"),
-    agility_gain: Dec::of("3.6"),
-    intelligence: Dec::of("16"),
-    intelligence_gain: Dec::of("2.2"),
-    armor: Dec::of("0"),
-    magic_resist: Dec::of("25"),
+    strength: D::of("19"),
+    strength_gain: D::of("2.7"),
+    agility: D::of("25"),
+    agility_gain: D::of("3.6"),
+    intelligence: D::of("16"),
+    intelligence_gain: D::of("2.2"),
+    armor: D::of("0"),
+    magic_resist: D::of("25"),
     melee: false,
     damage_min: 16,
     damage_max: 22,
@@ -460,11 +301,11 @@ pub(crate) const NPC_DOTA_HERO_NEVERMORE: HeroData = HeroData {
     acquisition: 800,
     projectile_speed: 1200,
     health: 200,
-    health_regen: Dec::of("0.25"),
+    health_regen: D::of("0.25"),
     mana: 75,
-    mana_regen: Dec::of("0.3"),
+    mana_regen: D::of("0.3"),
     move_speed: 305,
-    turn_rate: Dec::of("0.9"),
+    turn_rate: D::of("0.9"),
     day_vision: 1800,
     night_vision: 800,
     abilities: &[
@@ -491,531 +332,310 @@ pub(crate) const NPC_DOTA_HERO_NEVERMORE: HeroData = HeroData {
 pub(crate) const NEVERMORE_SHADOWRAZE1: AbilityData = AbilityData {
     key: "nevermore_shadowraze1",
     behavior: B::NO_TARGET.and(B::IGNORE_BACKSWING),
-    ultimate: false,
-    innate: false,
-    max_level: 4,
     cast_point: &[Ms::secs("0.55")],
-    cast_range: &[0],
-    channel: &[Ms::secs("0")],
     cooldown: &[Ms::secs("9")],
     mana: &[75],
     damage: Some(DamageKind::Magical),
     pierces_immunity: Some(false),
     dispel: Dispel::Basic,
-    target_team: None,
-    target_types: T::NONE,
-    target_flags: F::NONE,
     linked: Some("nevermore_shadowraze2"),
-    breakable: None,
     values: &[
-        AbilityValue {
-            name: "shadowraze_damage",
-            levels: &[
-                Dec::of("85"),
-                Dec::of("150"),
-                Dec::of("215"),
-                Dec::of("280"),
-            ],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "shadowraze_radius",
-            levels: &[Dec::of("250")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "shadowraze_range",
-            levels: &[Dec::of("200")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "shadowraze_cooldown",
-            levels: &[Dec::of("3")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "stack_bonus_damage",
-            levels: &[Dec::of("20"), Dec::of("40"), Dec::of("60"), Dec::of("80")],
-            bonuses: &[(
+        V::plain(
+            "shadowraze_damage",
+            &[D::of("85"), D::of("150"), D::of("215"), D::of("280")],
+        ),
+        V::plain("shadowraze_radius", &[D::of("250")]),
+        V::plain("shadowraze_range", &[D::of("200")]),
+        V::plain("shadowraze_cooldown", &[D::of("3")]),
+        V::with(
+            "stack_bonus_damage",
+            &[D::of("20"), D::of("40"), D::of("60"), D::of("80")],
+            &[(
                 "special_bonus_unique_nevermore_7",
-                Bonus::Add(&[Dec::of("30")]),
+                Bonus::Add(&[D::of("30")]),
             )],
-        },
-        AbilityValue {
-            name: "duration",
-            levels: &[Dec::of("6")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "procs_attack",
-            levels: &[Dec::of("0")],
-            bonuses: &[(
+        ),
+        V::plain("duration", &[D::of("6")]),
+        V::with(
+            "procs_attack",
+            &[D::of("0")],
+            &[(
                 "special_bonus_unique_nevermore_raze_procsattacks",
-                Bonus::Add(&[Dec::of("1")]),
+                Bonus::Add(&[D::of("1")]),
             )],
-        },
-        AbilityValue {
-            name: "movement_speed_debuff",
-            levels: &[Dec::of("0"), Dec::of("0"), Dec::of("0"), Dec::of("0")],
-            bonuses: &[("special_bonus_shard", Bonus::Set(&[Dec::of("12")]))],
-        },
-        AbilityValue {
-            name: "turn_rate_pct",
-            levels: &[Dec::of("0")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "cooldown_reduction_on_hero_hit",
-            levels: &[Dec::of("0")],
-            bonuses: &[("special_bonus_shard", Bonus::Add(&[Dec::of("2")]))],
-        },
-        AbilityValue {
-            name: "damage_per_soul",
-            levels: &[Dec::of("2")],
-            bonuses: &[],
-        },
+        ),
+        V::with(
+            "movement_speed_debuff",
+            &[D::of("0"), D::of("0"), D::of("0"), D::of("0")],
+            &[("special_bonus_shard", Bonus::Set(&[D::of("12")]))],
+        ),
+        V::plain("turn_rate_pct", &[D::of("0")]),
+        V::with(
+            "cooldown_reduction_on_hero_hit",
+            &[D::of("0")],
+            &[("special_bonus_shard", Bonus::Add(&[D::of("2")]))],
+        ),
+        V::plain("damage_per_soul", &[D::of("2")]),
     ],
+    ..AbilityData::DEFAULT
 };
 
 pub(crate) const NEVERMORE_SHADOWRAZE2: AbilityData = AbilityData {
     key: "nevermore_shadowraze2",
     behavior: B::NO_TARGET.and(B::IGNORE_BACKSWING),
-    ultimate: false,
-    innate: false,
-    max_level: 4,
     cast_point: &[Ms::secs("0.55")],
-    cast_range: &[0],
-    channel: &[Ms::secs("0")],
     cooldown: &[Ms::secs("9")],
     mana: &[75],
     damage: Some(DamageKind::Magical),
     pierces_immunity: Some(false),
     dispel: Dispel::Basic,
-    target_team: None,
-    target_types: T::NONE,
-    target_flags: F::NONE,
     linked: Some("nevermore_shadowraze3"),
-    breakable: None,
     values: &[
-        AbilityValue {
-            name: "shadowraze_damage",
-            levels: &[
-                Dec::of("85"),
-                Dec::of("150"),
-                Dec::of("215"),
-                Dec::of("280"),
-            ],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "shadowraze_radius",
-            levels: &[Dec::of("250")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "shadowraze_range",
-            levels: &[Dec::of("450")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "shadowraze_cooldown",
-            levels: &[Dec::of("3")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "stack_bonus_damage",
-            levels: &[Dec::of("20"), Dec::of("40"), Dec::of("60"), Dec::of("80")],
-            bonuses: &[(
+        V::plain(
+            "shadowraze_damage",
+            &[D::of("85"), D::of("150"), D::of("215"), D::of("280")],
+        ),
+        V::plain("shadowraze_radius", &[D::of("250")]),
+        V::plain("shadowraze_range", &[D::of("450")]),
+        V::plain("shadowraze_cooldown", &[D::of("3")]),
+        V::with(
+            "stack_bonus_damage",
+            &[D::of("20"), D::of("40"), D::of("60"), D::of("80")],
+            &[(
                 "special_bonus_unique_nevermore_7",
-                Bonus::Add(&[Dec::of("30")]),
+                Bonus::Add(&[D::of("30")]),
             )],
-        },
-        AbilityValue {
-            name: "duration",
-            levels: &[Dec::of("6")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "procs_attack",
-            levels: &[Dec::of("0")],
-            bonuses: &[(
+        ),
+        V::plain("duration", &[D::of("6")]),
+        V::with(
+            "procs_attack",
+            &[D::of("0")],
+            &[(
                 "special_bonus_unique_nevermore_raze_procsattacks",
-                Bonus::Add(&[Dec::of("1")]),
+                Bonus::Add(&[D::of("1")]),
             )],
-        },
-        AbilityValue {
-            name: "movement_speed_debuff",
-            levels: &[Dec::of("0"), Dec::of("0"), Dec::of("0"), Dec::of("0")],
-            bonuses: &[("special_bonus_shard", Bonus::Set(&[Dec::of("12")]))],
-        },
-        AbilityValue {
-            name: "turn_rate_pct",
-            levels: &[Dec::of("0")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "cooldown_reduction_on_hero_hit",
-            levels: &[Dec::of("0")],
-            bonuses: &[("special_bonus_shard", Bonus::Add(&[Dec::of("2")]))],
-        },
-        AbilityValue {
-            name: "damage_per_soul",
-            levels: &[Dec::of("2")],
-            bonuses: &[],
-        },
+        ),
+        V::with(
+            "movement_speed_debuff",
+            &[D::of("0"), D::of("0"), D::of("0"), D::of("0")],
+            &[("special_bonus_shard", Bonus::Set(&[D::of("12")]))],
+        ),
+        V::plain("turn_rate_pct", &[D::of("0")]),
+        V::with(
+            "cooldown_reduction_on_hero_hit",
+            &[D::of("0")],
+            &[("special_bonus_shard", Bonus::Add(&[D::of("2")]))],
+        ),
+        V::plain("damage_per_soul", &[D::of("2")]),
     ],
+    ..AbilityData::DEFAULT
 };
 
 pub(crate) const NEVERMORE_SHADOWRAZE3: AbilityData = AbilityData {
     key: "nevermore_shadowraze3",
     behavior: B::NO_TARGET.and(B::IGNORE_BACKSWING),
-    ultimate: false,
-    innate: false,
-    max_level: 4,
     cast_point: &[Ms::secs("0.55")],
-    cast_range: &[0],
-    channel: &[Ms::secs("0")],
     cooldown: &[Ms::secs("9")],
     mana: &[75],
     damage: Some(DamageKind::Magical),
     pierces_immunity: Some(false),
     dispel: Dispel::Basic,
-    target_team: None,
-    target_types: T::NONE,
-    target_flags: F::NONE,
     linked: Some("nevermore_shadowraze1"),
-    breakable: None,
     values: &[
-        AbilityValue {
-            name: "shadowraze_damage",
-            levels: &[
-                Dec::of("85"),
-                Dec::of("150"),
-                Dec::of("215"),
-                Dec::of("280"),
-            ],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "shadowraze_radius",
-            levels: &[Dec::of("250")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "shadowraze_range",
-            levels: &[Dec::of("700")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "shadowraze_cooldown",
-            levels: &[Dec::of("3")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "stack_bonus_damage",
-            levels: &[Dec::of("20"), Dec::of("40"), Dec::of("60"), Dec::of("80")],
-            bonuses: &[(
+        V::plain(
+            "shadowraze_damage",
+            &[D::of("85"), D::of("150"), D::of("215"), D::of("280")],
+        ),
+        V::plain("shadowraze_radius", &[D::of("250")]),
+        V::plain("shadowraze_range", &[D::of("700")]),
+        V::plain("shadowraze_cooldown", &[D::of("3")]),
+        V::with(
+            "stack_bonus_damage",
+            &[D::of("20"), D::of("40"), D::of("60"), D::of("80")],
+            &[(
                 "special_bonus_unique_nevermore_7",
-                Bonus::Add(&[Dec::of("30")]),
+                Bonus::Add(&[D::of("30")]),
             )],
-        },
-        AbilityValue {
-            name: "duration",
-            levels: &[Dec::of("6")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "procs_attack",
-            levels: &[Dec::of("0")],
-            bonuses: &[(
+        ),
+        V::plain("duration", &[D::of("6")]),
+        V::with(
+            "procs_attack",
+            &[D::of("0")],
+            &[(
                 "special_bonus_unique_nevermore_raze_procsattacks",
-                Bonus::Add(&[Dec::of("1")]),
+                Bonus::Add(&[D::of("1")]),
             )],
-        },
-        AbilityValue {
-            name: "movement_speed_debuff",
-            levels: &[Dec::of("0"), Dec::of("0"), Dec::of("0"), Dec::of("0")],
-            bonuses: &[("special_bonus_shard", Bonus::Set(&[Dec::of("12")]))],
-        },
-        AbilityValue {
-            name: "turn_rate_pct",
-            levels: &[Dec::of("0")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "cooldown_reduction_on_hero_hit",
-            levels: &[Dec::of("0")],
-            bonuses: &[("special_bonus_shard", Bonus::Add(&[Dec::of("2")]))],
-        },
-        AbilityValue {
-            name: "damage_per_soul",
-            levels: &[Dec::of("2")],
-            bonuses: &[],
-        },
+        ),
+        V::with(
+            "movement_speed_debuff",
+            &[D::of("0"), D::of("0"), D::of("0"), D::of("0")],
+            &[("special_bonus_shard", Bonus::Set(&[D::of("12")]))],
+        ),
+        V::plain("turn_rate_pct", &[D::of("0")]),
+        V::with(
+            "cooldown_reduction_on_hero_hit",
+            &[D::of("0")],
+            &[("special_bonus_shard", Bonus::Add(&[D::of("2")]))],
+        ),
+        V::plain("damage_per_soul", &[D::of("2")]),
     ],
+    ..AbilityData::DEFAULT
 };
 
 pub(crate) const NEVERMORE_FRENZY: AbilityData = AbilityData {
     key: "nevermore_frenzy",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
-    ultimate: false,
-    innate: false,
-    max_level: 4,
-    cast_point: &[Ms::secs("0")],
-    cast_range: &[0],
-    channel: &[Ms::secs("0")],
     cooldown: &[Ms::secs("21")],
     mana: &[60, 65, 70, 75],
-    damage: None,
-    pierces_immunity: None,
     dispel: Dispel::Basic,
-    target_team: None,
-    target_types: T::NONE,
-    target_flags: F::NONE,
-    linked: None,
-    breakable: None,
     values: &[
-        AbilityValue {
-            name: "bonus_attack_speed",
-            levels: &[Dec::of("35"), Dec::of("50"), Dec::of("65"), Dec::of("80")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "bonus_move_speed",
-            levels: &[Dec::of("4"), Dec::of("6"), Dec::of("8"), Dec::of("10")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "cast_speed_pct",
-            levels: &[Dec::of("100")],
-            bonuses: &[(
+        V::plain(
+            "bonus_attack_speed",
+            &[D::of("35"), D::of("50"), D::of("65"), D::of("80")],
+        ),
+        V::plain(
+            "bonus_move_speed",
+            &[D::of("4"), D::of("6"), D::of("8"), D::of("10")],
+        ),
+        V::with(
+            "cast_speed_pct",
+            &[D::of("100")],
+            &[(
                 "special_bonus_unique_nevermore_frenzy_castspeed",
-                Bonus::Add(&[Dec::of("30")]),
+                Bonus::Add(&[D::of("30")]),
             )],
-        },
-        AbilityValue {
-            name: "cast_speed_pct_tooltip",
-            levels: &[Dec::of("0")],
-            bonuses: &[(
+        ),
+        V::with(
+            "cast_speed_pct_tooltip",
+            &[D::of("0")],
+            &[(
                 "special_bonus_unique_nevermore_frenzy_castspeed",
-                Bonus::Set(&[Dec::of("140")]),
+                Bonus::Set(&[D::of("140")]),
             )],
-        },
-        AbilityValue {
-            name: "duration",
-            levels: &[Dec::of("8")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "max_collection_count",
-            levels: &[Dec::of("4"), Dec::of("6"), Dec::of("8"), Dec::of("10")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "soul_collection_per_interval",
-            levels: &[Dec::of("2")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "soul_collection_radius",
-            levels: &[Dec::of("600")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "soul_collection_interval",
-            levels: &[Dec::of("0.5")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "soul_collection_per_hero",
-            levels: &[Dec::of("3")],
-            bonuses: &[(
+        ),
+        V::plain("duration", &[D::of("8")]),
+        V::plain(
+            "max_collection_count",
+            &[D::of("4"), D::of("6"), D::of("8"), D::of("10")],
+        ),
+        V::plain("soul_collection_per_interval", &[D::of("2")]),
+        V::plain("soul_collection_radius", &[D::of("600")]),
+        V::plain("soul_collection_interval", &[D::of("0.5")]),
+        V::with(
+            "soul_collection_per_hero",
+            &[D::of("3")],
+            &[(
                 "special_bonus_unique_nevermore_frenzy_max_collection_count",
-                Bonus::Add(&[Dec::of("2")]),
+                Bonus::Add(&[D::of("2")]),
             )],
-        },
-        AbilityValue {
-            name: "soul_collection_per_creep",
-            levels: &[Dec::of("1")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "heal_per_soul",
-            levels: &[Dec::of("0")],
-            bonuses: &[(
+        ),
+        V::plain("soul_collection_per_creep", &[D::of("1")]),
+        V::with(
+            "heal_per_soul",
+            &[D::of("0")],
+            &[(
                 "special_bonus_unique_nevermore_frenzy_heal_per_soul",
-                Bonus::Add(&[Dec::of("25")]),
+                Bonus::Add(&[D::of("25")]),
             )],
-        },
-        AbilityValue {
-            name: "linger_duration",
-            levels: &[Dec::of("8")],
-            bonuses: &[],
-        },
+        ),
+        V::plain("linger_duration", &[D::of("8")]),
     ],
+    ..AbilityData::DEFAULT
 };
 
 pub(crate) const NEVERMORE_DARK_LORD: AbilityData = AbilityData {
     key: "nevermore_dark_lord",
     behavior: B::PASSIVE.and(B::AURA),
-    ultimate: false,
-    innate: false,
-    max_level: 4,
-    cast_point: &[Ms::secs("0")],
     cast_range: &[1200],
-    channel: &[Ms::secs("0")],
-    cooldown: &[Ms::secs("0")],
-    mana: &[0],
-    damage: None,
     pierces_immunity: Some(true),
-    dispel: Dispel::Unstated,
     target_team: Some(TargetTeam::Enemy),
-    target_types: T::NONE,
-    target_flags: F::NONE,
-    linked: None,
     breakable: Some(true),
     values: &[
-        AbilityValue {
-            name: "presence_armor_reduction",
-            levels: &[
-                Dec::of("-2.5"),
-                Dec::of("-4"),
-                Dec::of("-5.5"),
-                Dec::of("-7"),
-            ],
-            bonuses: &[(
+        V::with(
+            "presence_armor_reduction",
+            &[D::of("-2.5"), D::of("-4"), D::of("-5.5"), D::of("-7")],
+            &[(
                 "special_bonus_unique_nevermore_3",
-                Bonus::Add(&[Dec::of("-1")]),
+                Bonus::Add(&[D::of("-1")]),
             )],
-        },
-        AbilityValue {
-            name: "presence_magic_resistance_reduction",
-            levels: &[Dec::of("-4"), Dec::of("-6"), Dec::of("-8"), Dec::of("-10")],
-            bonuses: &[(
+        ),
+        V::with(
+            "presence_magic_resistance_reduction",
+            &[D::of("-4"), D::of("-6"), D::of("-8"), D::of("-10")],
+            &[(
                 "special_bonus_unique_nevermore_3",
-                Bonus::Add(&[Dec::of("-2")]),
+                Bonus::Add(&[D::of("-2")]),
             )],
-        },
-        AbilityValue {
-            name: "presence_radius",
-            levels: &[Dec::of("1200")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "bonus_armor_per_stack",
-            levels: &[Dec::of("0")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "kill_buff_duration",
-            levels: &[Dec::of("0")],
-            bonuses: &[],
-        },
+        ),
+        V::plain("presence_radius", &[D::of("1200")]),
+        V::plain("bonus_armor_per_stack", &[D::of("0")]),
+        V::plain("kill_buff_duration", &[D::of("0")]),
     ],
+    ..AbilityData::DEFAULT
 };
 
 pub(crate) const NEVERMORE_REQUIEM: AbilityData = AbilityData {
     key: "nevermore_requiem",
     behavior: B::NO_TARGET.and(B::NORMAL_WHEN_STOLEN),
     ultimate: true,
-    innate: false,
     max_level: 3,
     cast_point: &[Ms::secs("1.67"), Ms::secs("1.67"), Ms::secs("1.67")],
-    cast_range: &[0],
-    channel: &[Ms::secs("0")],
     cooldown: &[Ms::secs("120"), Ms::secs("110"), Ms::secs("100")],
     mana: &[150, 175, 200],
     damage: Some(DamageKind::Magical),
     pierces_immunity: Some(false),
     dispel: Dispel::Basic,
-    target_team: None,
-    target_types: T::NONE,
-    target_flags: F::NONE,
-    linked: None,
-    breakable: None,
     values: &[
-        AbilityValue {
-            name: "AbilityCooldown",
-            levels: &[Dec::of("120"), Dec::of("110"), Dec::of("100")],
-            bonuses: &[("special_bonus_scepter", Bonus::Add(&[Dec::of("-30")]))],
-        },
-        AbilityValue {
-            name: "requiem_radius",
-            levels: &[Dec::of("1000")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "requiem_reduction_ms",
-            levels: &[Dec::of("-20"), Dec::of("-25"), Dec::of("-30")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "requiem_fear_duration",
-            levels: &[Dec::of("1.2"), Dec::of("1.5"), Dec::of("1.8")],
-            bonuses: &[(
+        V::with(
+            "AbilityCooldown",
+            &[D::of("120"), D::of("110"), D::of("100")],
+            &[("special_bonus_scepter", Bonus::Add(&[D::of("-30")]))],
+        ),
+        V::plain("requiem_radius", &[D::of("1000")]),
+        V::plain(
+            "requiem_reduction_ms",
+            &[D::of("-20"), D::of("-25"), D::of("-30")],
+        ),
+        V::with(
+            "requiem_fear_duration",
+            &[D::of("1.2"), D::of("1.5"), D::of("1.8")],
+            &[(
                 "special_bonus_unique_nevermore_6",
-                Bonus::Add(&[Dec::of("0.5")]),
+                Bonus::Add(&[D::of("0.5")]),
             )],
-        },
-        AbilityValue {
-            name: "requiem_slow_duration",
-            levels: &[Dec::of("1.2"), Dec::of("1.5"), Dec::of("1.8")],
-            bonuses: &[(
+        ),
+        V::with(
+            "requiem_slow_duration",
+            &[D::of("1.2"), D::of("1.5"), D::of("1.8")],
+            &[(
                 "special_bonus_unique_nevermore_6",
-                Bonus::Add(&[Dec::of("0.5")]),
+                Bonus::Add(&[D::of("0.5")]),
             )],
-        },
-        AbilityValue {
-            name: "requiem_duration_per_soul",
-            levels: &[Dec::of("0.1")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "requiem_soul_conversion",
-            levels: &[Dec::of("1")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "requiem_line_width_start",
-            levels: &[Dec::of("125")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "requiem_line_width_end",
-            levels: &[Dec::of("300")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "requiem_line_speed",
-            levels: &[Dec::of("700")],
-            bonuses: &[("special_bonus_scepter", Bonus::Percent(Dec::of("30")))],
-        },
-        AbilityValue {
-            name: "soul_death_release",
-            levels: &[Dec::of("0.5")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "requiem_heal_pct_scepter",
-            levels: &[Dec::of("0")],
-            bonuses: &[("special_bonus_scepter", Bonus::Add(&[Dec::of("100")]))],
-        },
-        AbilityValue {
-            name: "requiem_damage_pct_scepter",
-            levels: &[Dec::of("0")],
-            bonuses: &[("special_bonus_scepter", Bonus::Add(&[Dec::of("100")]))],
-        },
-        AbilityValue {
-            name: "max_soul_release",
-            levels: &[Dec::of("20")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "AbilityDamage",
-            levels: &[Dec::of("80"), Dec::of("120"), Dec::of("160")],
-            bonuses: &[],
-        },
+        ),
+        V::plain("requiem_duration_per_soul", &[D::of("0.1")]),
+        V::plain("requiem_soul_conversion", &[D::of("1")]),
+        V::plain("requiem_line_width_start", &[D::of("125")]),
+        V::plain("requiem_line_width_end", &[D::of("300")]),
+        V::with(
+            "requiem_line_speed",
+            &[D::of("700")],
+            &[("special_bonus_scepter", Bonus::Percent(D::of("30")))],
+        ),
+        V::plain("soul_death_release", &[D::of("0.5")]),
+        V::with(
+            "requiem_heal_pct_scepter",
+            &[D::of("0")],
+            &[("special_bonus_scepter", Bonus::Add(&[D::of("100")]))],
+        ),
+        V::with(
+            "requiem_damage_pct_scepter",
+            &[D::of("0")],
+            &[("special_bonus_scepter", Bonus::Add(&[D::of("100")]))],
+        ),
+        V::plain("max_soul_release", &[D::of("20")]),
+        V::plain("AbilityDamage", &[D::of("80"), D::of("120"), D::of("160")]),
     ],
+    ..AbilityData::DEFAULT
 };
 
 pub(crate) const NEVERMORE_NECROMASTERY: AbilityData = AbilityData {
@@ -1024,88 +644,52 @@ pub(crate) const NEVERMORE_NECROMASTERY: AbilityData = AbilityData {
         .and(B::NOT_LEARNABLE)
         .and(B::FORCE_NO_INNATE_UI)
         .and(B::HIDDEN),
-    ultimate: false,
     innate: true,
     max_level: 1,
-    cast_point: &[Ms::secs("0")],
-    cast_range: &[0],
-    channel: &[Ms::secs("0")],
-    cooldown: &[Ms::secs("0")],
-    mana: &[0],
-    damage: None,
-    pierces_immunity: None,
-    dispel: Dispel::Unstated,
-    target_team: None,
-    target_types: T::NONE,
-    target_flags: F::NONE,
-    linked: None,
     breakable: Some(true),
     values: &[
-        AbilityValue {
-            name: "necromastery_damage_per_soul",
-            levels: &[Dec::of("1")],
-            bonuses: &[(
+        V::with(
+            "necromastery_damage_per_soul",
+            &[D::of("1")],
+            &[(
                 "hero_levelup",
                 Bonus::HeroLevels {
-                    add: Dec::of("0.8"),
+                    add: D::of("0.8"),
                     every: 6,
                 },
             )],
-        },
-        AbilityValue {
-            name: "necromastery_max_souls",
-            levels: &[Dec::of("20")],
-            bonuses: &[(
+        ),
+        V::with(
+            "necromastery_max_souls",
+            &[D::of("20")],
+            &[(
                 "special_bonus_unique_nevermore_1",
-                Bonus::Add(&[Dec::of("5")]),
+                Bonus::Add(&[D::of("5")]),
             )],
-        },
-        AbilityValue {
-            name: "souls_per_kill",
-            levels: &[Dec::of("1")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "souls_per_hero_kill",
-            levels: &[Dec::of("4")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "necromastery_soul_release",
-            levels: &[Dec::of("0.7")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "attack_range_bonus",
-            levels: &[Dec::of("0")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "shard_souls_per_kill",
-            levels: &[Dec::of("0")],
-            bonuses: &[("special_bonus_shard", Bonus::Add(&[Dec::of("2")]))],
-        },
-        AbilityValue {
-            name: "shard_crit_pct",
-            levels: &[Dec::of("0")],
-            bonuses: &[("special_bonus_shard", Bonus::Add(&[Dec::of("190")]))],
-        },
-        AbilityValue {
-            name: "shard_fear_duration",
-            levels: &[Dec::of("0")],
-            bonuses: &[("special_bonus_shard", Bonus::Add(&[Dec::of("0.4")]))],
-        },
-        AbilityValue {
-            name: "soul_release_tooltip",
-            levels: &[Dec::of("30")],
-            bonuses: &[],
-        },
-        AbilityValue {
-            name: "max_soul_increase_on_hero_kill",
-            levels: &[Dec::of("0")],
-            bonuses: &[],
-        },
+        ),
+        V::plain("souls_per_kill", &[D::of("1")]),
+        V::plain("souls_per_hero_kill", &[D::of("4")]),
+        V::plain("necromastery_soul_release", &[D::of("0.7")]),
+        V::plain("attack_range_bonus", &[D::of("0")]),
+        V::with(
+            "shard_souls_per_kill",
+            &[D::of("0")],
+            &[("special_bonus_shard", Bonus::Add(&[D::of("2")]))],
+        ),
+        V::with(
+            "shard_crit_pct",
+            &[D::of("0")],
+            &[("special_bonus_shard", Bonus::Add(&[D::of("190")]))],
+        ),
+        V::with(
+            "shard_fear_duration",
+            &[D::of("0")],
+            &[("special_bonus_shard", Bonus::Add(&[D::of("0.4")]))],
+        ),
+        V::plain("soul_release_tooltip", &[D::of("30")]),
+        V::plain("max_soul_increase_on_hero_kill", &[D::of("0")]),
     ],
+    ..AbilityData::DEFAULT
 };
 
 /// Every hero row above.
