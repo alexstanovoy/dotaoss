@@ -70,6 +70,8 @@ impl World {
                 } = proj.payload
                 {
                     self.release_stormbolt_sven(proj.owner, proj.last_pos, None);
+                } else if matches!(proj.payload, TrackingPayload::DeathSeeker { .. }) {
+                    self.release_death_seeker(proj.owner, proj.last_pos);
                 }
                 self.tracking.remove(entity);
                 self.discard(entity);
@@ -96,6 +98,13 @@ impl World {
                     }
                     *carrying_sven = false;
                 }
+            } else if matches!(proj.payload, TrackingPayload::DeathSeeker { .. })
+                && self.alive(proj.owner)
+                && self.is_death_seeker_hidden(proj.owner)
+                && let Some(necro_t) = self.transform.get_mut(proj.owner)
+            {
+                necro_t.pos = next;
+                necro_t.facing = facing;
             }
 
             if next == proj.last_pos {
@@ -142,6 +151,8 @@ impl World {
             TrackingPayload::DeathWardShot { .. } => self.death_ward_shot_impact(missile, proj),
             TrackingPayload::ItemEffect { .. } => self.item_effect_impact(missile, proj),
             TrackingPayload::EchoSlam { .. } => self.echo_slam_impact(missile, proj),
+            TrackingPayload::DeathPulse { .. } => self.death_pulse_impact(missile, proj),
+            TrackingPayload::DeathSeeker { .. } => self.death_seeker_impact(missile, proj),
         }
     }
 }

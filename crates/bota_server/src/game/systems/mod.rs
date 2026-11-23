@@ -41,6 +41,7 @@ mod lotus;
 mod migration;
 mod missile;
 mod modifiers;
+mod necrophos;
 mod neutral_cast;
 mod neutral_crafting;
 mod objective;

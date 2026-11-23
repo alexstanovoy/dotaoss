@@ -33,6 +33,7 @@
 pub mod axe;
 pub mod earthshaker;
 pub mod lion;
+pub mod necrophos;
 pub mod pudge;
 pub mod queen_of_pain;
 pub mod shadow_fiend;
@@ -63,6 +64,7 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     axe::HERO,
     witch_doctor::HERO,
     earthshaker::HERO,
+    necrophos::HERO,
 ];
 
 pub use axe::{AXE, AXE_TALENTS, culling_blade_armor_bonus, one_man_army_strength};
@@ -73,6 +75,10 @@ pub use queen_of_pain::{
     succubus_lifesteal_bp,
 };
 
+pub use necrophos::{
+    NECROPHOS, NECROPHOS_TALENTS, heartstopper_scepter_dps_milli, heartstopper_tick_damage,
+    reapers_scythe_damage, sadist_regen_milli,
+};
 pub use pudge::{PUDGE, dismember_bite_damage, dismember_bite_tick};
 pub use shadow_fiend::{
     RequiemHold, SHADOW_FIEND, SHADOW_FIEND_RAZES, SHADOW_FIEND_TALENTS, cast_point_ms,

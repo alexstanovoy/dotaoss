@@ -66,6 +66,8 @@ impl HeroId {
     pub const WITCH_DOCTOR: HeroId = HeroId(6);
     /// Earthshaker, Raigor Stonehoof.
     pub const EARTHSHAKER: HeroId = HeroId(7);
+    /// Necrophos, Rotund'jere.
+    pub const NECROPHOS: HeroId = HeroId(8);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -209,6 +211,18 @@ impl AbilityId {
     pub const ECHO_SLAM: AbilityId = AbilityId(129);
     /// Earthshaker's Slugger (`earthshaker_slugger`): passive innate launching slain enemies as projectiles.
     pub const SLUGGER: AbilityId = AbilityId(130);
+    /// Necrophos's Death Pulse (`necrolyte_death_pulse`): area wave damaging enemies and healing allies.
+    pub const DEATH_PULSE: AbilityId = AbilityId(131);
+    /// Necrophos's Ghost Shroud (`necrolyte_ghost_shroud`): ethereal form with heal amp and slow aura.
+    pub const GHOST_SHROUD: AbilityId = AbilityId(132);
+    /// Necrophos's Heartstopper Aura (`necrolyte_heartstopper_aura`): periodic max-HP decay aura.
+    pub const HEARTSTOPPER_AURA: AbilityId = AbilityId(133);
+    /// Necrophos's Death Seeker (`necrolyte_death_seeker`): Shard-granted Death Pulse travel & ethereal.
+    pub const DEATH_SEEKER: AbilityId = AbilityId(134);
+    /// Necrophos's Sadist (`necrolyte_sadist`): innate kill-triggered stacking regen buff.
+    pub const SADIST: AbilityId = AbilityId(135);
+    /// Necrophos's Reaper's Scythe (`necrolyte_reapers_scythe`): stun + delayed missing-HP execute.
+    pub const REAPERS_SCYTHE: AbilityId = AbilityId(136);
 }
 
 /// Selects one purchasable item.
@@ -854,6 +868,20 @@ impl EffectId {
     pub const AFTERSHOCK_STUN: EffectId = EffectId(240);
     /// Earthshaker's Slugger innate passive (`modifier_earthshaker_slugger`).
     pub const SLUGGER: EffectId = EffectId(241);
+    /// Necrophos's Ghost Shroud active ethereal form (`modifier_necrolyte_ghost_shroud_active`).
+    pub const NECROPHOS_GHOST_SHROUD: EffectId = EffectId(242);
+    /// Necrophos's Ghost Shroud enemy slow aura (`modifier_necrolyte_ghost_shroud_aura_effect`).
+    pub const NECROPHOS_GHOST_SHROUD_AURA: EffectId = EffectId(243);
+    /// Necrophos's Heartstopper Aura enemy decay (`modifier_necrolyte_heartstopper_aura_effect`).
+    pub const NECROPHOS_HEARTSTOPPER_AURA: EffectId = EffectId(244);
+    /// Necrophos's Reaper's Scythe stun and delayed execute (`modifier_necrolyte_reapers_scythe`).
+    pub const NECROPHOS_REAPERS_SCYTHE: EffectId = EffectId(245);
+    /// Necrophos's Reaper's Scythe permanent kill regen counter (`modifier_necrolyte_reapers_scythe_kill_counter`).
+    pub const NECROPHOS_REAPERS_SCYTHE_KILL_COUNTER: EffectId = EffectId(246);
+    /// Necrophos's Sadist innate stacking regen (`modifier_necrolyte_sadist_counter`).
+    pub const NECROPHOS_SADIST_COUNTER: EffectId = EffectId(247);
+    /// Necrophos's Death Seeker in-flight hide (`modifier_necrolyte_death_seeker`).
+    pub const NECROPHOS_DEATH_SEEKER_HIDE: EffectId = EffectId(248);
 }
 
 /// An index into a unit's ability slots, as listed in

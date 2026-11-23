@@ -144,6 +144,22 @@ pub enum Talent {
     EnchantTotemCooldown,
     /// -50% Echo Slam cooldown (`special_bonus_unique_earthshaker_echo_cd`).
     EchoSlamCooldown,
+    /// +2s Sadist stack duration (`special_bonus_unique_necrophos_heartstopper_regen_duration`).
+    SadistDuration,
+    /// -2.5s Ghost Shroud cooldown (`special_bonus_unique_necrophos_6`).
+    GhostShroudCooldown,
+    /// +60 Death Pulse heal (`special_bonus_unique_necrophos_4`).
+    DeathPulseHeal,
+    /// +15% Ghost Shroud slow (`special_bonus_unique_necrophos_3`).
+    GhostShroudSlow,
+    /// +20% Heartstopper Aura enemy heal/regen reduction (`special_bonus_unique_necrophos_5`).
+    HeartstopperHealReduction,
+    /// +50 AoE radius (`special_bonus_spell_aoe_50`).
+    SpellAoe50,
+    /// -2.5s Death Pulse cooldown (`special_bonus_unique_necrophos`).
+    DeathPulseCooldown,
+    /// +0.3 Reaper's Scythe damage per missing HP (`special_bonus_unique_necrophos_reaper_scythe_damage_per_health`).
+    ReapersScytheDamage,
 }
 
 impl Talent {
@@ -220,6 +236,16 @@ impl Talent {
             Talent::EchoSlamDamage => "special_bonus_unique_earthshaker_2",
             Talent::EnchantTotemCooldown => "special_bonus_unique_earthshaker",
             Talent::EchoSlamCooldown => "special_bonus_unique_earthshaker_echo_cd",
+            Talent::SadistDuration => "special_bonus_unique_necrophos_heartstopper_regen_duration",
+            Talent::GhostShroudCooldown => "special_bonus_unique_necrophos_6",
+            Talent::DeathPulseHeal => "special_bonus_unique_necrophos_4",
+            Talent::GhostShroudSlow => "special_bonus_unique_necrophos_3",
+            Talent::HeartstopperHealReduction => "special_bonus_unique_necrophos_5",
+            Talent::SpellAoe50 => "special_bonus_spell_aoe_50",
+            Talent::DeathPulseCooldown => "special_bonus_unique_necrophos",
+            Talent::ReapersScytheDamage => {
+                "special_bonus_unique_necrophos_reaper_scythe_damage_per_health"
+            }
         }
     }
 }
@@ -262,6 +288,7 @@ pub enum StatTalent {
     AttackSpeed(i32),
     MagicResistance(i32),
     SpellLifesteal(i32),
+    SpellAoe(i32),
 }
 
 /// Resolves a generic `special_bonus_<stat>_<N>` talent key to its [`StatTalent`] using the
@@ -293,6 +320,8 @@ pub fn stat_talent(key: &str) -> Option<StatTalent> {
         StatTalent::MagicResistance
     } else if suffix_is_digits("special_bonus_spell_lifesteal_") {
         StatTalent::SpellLifesteal
+    } else if suffix_is_digits("special_bonus_spell_aoe_") {
+        StatTalent::SpellAoe
     } else {
         return None;
     };

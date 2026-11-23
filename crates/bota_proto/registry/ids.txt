@@ -829,3 +829,17 @@ effect 238 live modifier_earthshaker_enchant_totem
 effect 239 live modifier_earthshaker_enchant_totem_leap
 effect 240 live modifier_earthshaker_aftershock
 effect 241 live modifier_earthshaker_slugger
+hero 8 live npc_dota_hero_necrolyte
+ability 131 live necrolyte_death_pulse
+ability 132 live necrolyte_ghost_shroud
+ability 133 live necrolyte_heartstopper_aura
+ability 134 live necrolyte_death_seeker
+ability 135 live necrolyte_sadist
+ability 136 live necrolyte_reapers_scythe
+effect 242 live modifier_necrolyte_ghost_shroud_active
+effect 243 live modifier_necrolyte_ghost_shroud_aura_effect
+effect 244 live modifier_necrolyte_heartstopper_aura_effect
+effect 245 live modifier_necrolyte_reapers_scythe
+effect 246 live modifier_necrolyte_reapers_scythe_kill_counter
+effect 247 live modifier_necrolyte_sadist_counter
+effect 248 live modifier_necrolyte_death_seeker

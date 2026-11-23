@@ -92,6 +92,23 @@ fn from_modifier(kind: ModifierKind, max: Regen) -> Regen {
             ),
             None => (Fixed::ZERO, Fixed::ZERO),
         },
+        ModifierKind::SadistStack {
+            regen_milli,
+            stacks,
+        } => {
+            let per_tick = Fixed::from_ratio(
+                i32::from(regen_milli) * i32::from(stacks),
+                1000 * rules::TICKS_PER_SECOND as i32,
+            );
+            (per_tick, per_tick)
+        }
+        ModifierKind::Counter {
+            effect: bota_proto::EffectId::NECROPHOS_REAPERS_SCYTHE_KILL_COUNTER,
+            count,
+        } => {
+            let per_tick = hundredths_per_second(i32::try_from(count).unwrap_or(i32::MAX) * 100);
+            (per_tick, per_tick)
+        }
         _ => (Fixed::ZERO, Fixed::ZERO),
     };
     Regen { hp, mana }

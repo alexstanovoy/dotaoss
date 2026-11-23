@@ -146,6 +146,8 @@ fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
         // Each Regeneration Rune taken is an instance of its own
         // [LIQ Runes].
         (ModifierKind::RuneRegeneration { .. }, ModifierKind::RuneRegeneration { .. }) => false,
+        // Each Sadist kill stack has its own independent duration.
+        (ModifierKind::SadistStack { .. }, ModifierKind::SadistStack { .. }) => false,
         // Battle Hunger with Aghanim's Shard stacks independently; without Shard, recasting refreshes.
         (
             ModifierKind::BattleHunger { .. },

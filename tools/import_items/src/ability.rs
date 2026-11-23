@@ -155,7 +155,7 @@ const READ: [&str; 20] = [
 /// learning and casting), the flags that only say an upgrade exists (its values carry what it
 /// does), and `AbilityModifierSupportValue`, a weight of the ability's modifiers no rule bota
 /// models reads.
-const LEFT_OUT: [&str; 16] = [
+const LEFT_OUT: [&str; 17] = [
     "AbilityCastAnimation",
     "AbilityCastGestureSlot",
     "AbilityChannelAnimation",
@@ -171,6 +171,7 @@ const LEFT_OUT: [&str; 16] = [
     "OnCastbar",
     "OnLearnbar",
     "SpecialBonusIntrinsicModifier",
+    "SubAbilityNames",
     "TooltipSummaryProperties",
 ];
 
@@ -285,11 +286,28 @@ pub fn read(key: &str, block: &Kv, dropped_facets: &[String]) -> Result<Ability,
         pierces_immunity: match text("SpellImmunityType")? {
             None => None,
             Some("SPELL_IMMUNITY_ENEMIES_YES" | "SPELL_IMMUNITY_ALLIES_YES") => Some(true),
-            Some("SPELL_IMMUNITY_ENEMIES_NO" | "SPELL_IMMUNITY_ALLIES_NO") => Some(false),
+            Some(
+                "SPELL_IMMUNITY_ENEMIES_NO"
+                | "SPELL_IMMUNITY_ALLIES_NO"
+                | "SPELL_IMMUNITY_ALLIES_YES_ENEMIES_NO",
+            ) => Some(false),
             Some(other) => return Err(fail(format!("unknown SpellImmunityType {other:?}"))),
         },
         dispel: one_of("SpellDispellableType", "SPELL_DISPELLABLE_", &DISPELS)?,
-        target_team: one_of("AbilityUnitTargetTeam", "DOTA_UNIT_TARGET_TEAM_", &TEAMS)?,
+        target_team: match text("AbilityUnitTargetTeam")? {
+            None => None,
+            Some(t) => {
+                let parts = flags(t, "DOTA_UNIT_TARGET_TEAM_", &TEAMS)
+                    .map_err(|e| fail(format!("AbilityUnitTargetTeam: {e}")))?;
+                match parts.as_slice() {
+                    [one] => Some(*one),
+                    parts if parts.contains(&"ENEMY") && parts.contains(&"FRIENDLY") => {
+                        Some("BOTH")
+                    }
+                    _ => return Err(fail(format!("AbilityUnitTargetTeam: unknown {t:?}"))),
+                }
+            }
+        },
         target_types: flags(
             text("AbilityUnitTargetType")?.unwrap_or(""),
             "DOTA_UNIT_TARGET_",

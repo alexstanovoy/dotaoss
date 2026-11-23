@@ -237,6 +237,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                             talent_magic_resist_pct += kept(illusion, v);
                         }
                         StatTalent::SpellLifesteal(v) => now.spell_lifesteal_pct += v,
+                        StatTalent::SpellAoe(v) => now.aoe_bonus += v,
                     }
                 }
             }
@@ -417,7 +418,14 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             mana: now.max_mana,
         };
         let kinds = working().map(|held| held.kind);
-        let mut regen = settled_regen(kind, carried, now.attributes, max, kinds);
+        let mut regen = settled_regen(
+            kind,
+            carried,
+            now.attributes,
+            max,
+            kinds,
+            sums.mana_regen_amp_pct,
+        );
         follow_pools(
             stats.get(entity).copied(),
             &now,
@@ -488,6 +496,7 @@ fn settled_regen(
     attributes: Attributes,
     max: Regen,
     working: impl Iterator<Item = ModifierKind>,
+    extra_mana_regen_amp_pct: i32,
 ) -> Regen {
     let mut regen = regen(
         Regen {
@@ -504,7 +513,8 @@ fn settled_regen(
     );
     // A mana regeneration amplification takes its share of all the mana regenerated, never of a
     // loss.
-    let amp_pct = carried.map_or(0, |carried| carried.mana_regen_amp_pct);
+    let amp_pct =
+        carried.map_or(0, |carried| carried.mana_regen_amp_pct) + extra_mana_regen_amp_pct;
     if amp_pct != 0 && regen.mana > Fixed::ZERO {
         regen.mana = scaled(regen.mana, 100 + amp_pct);
     }
@@ -597,6 +607,7 @@ struct Sums {
     restoration_amp_bp: i32,
     restoration_keep_bp: i32,
     restoration_redirect_pct: i32,
+    mana_regen_amp_pct: i32,
     /// Basis points of pace lost to the strongest of what attacks laid, added to other slows.
     laid_slow_bp: i32,
     laid_attack_slow: i32,
@@ -621,6 +632,7 @@ impl Sums {
             restoration_amp_bp: 0,
             restoration_keep_bp: rules::NOMINAL_BP,
             restoration_redirect_pct: 0,
+            mana_regen_amp_pct: 0,
             laid_slow_bp: 0,
             laid_attack_slow: 0,
             kill_stack_cap: 0,
@@ -816,7 +828,8 @@ fn add_modifiers<'a>(
             }
             ModifierKind::Swallowed { .. }
             | ModifierKind::StormboltHide
-            | ModifierKind::VoodooSwitcheroo => {
+            | ModifierKind::VoodooSwitcheroo
+            | ModifierKind::DeathSeekerHide => {
                 now.invulnerable = true;
                 now.hides = true;
                 now.true_sight_immune = true;
@@ -935,6 +948,24 @@ fn add_modifiers<'a>(
             ModifierKind::MagicBroken { pct } => let_more_magic_through(now, pct),
             ModifierKind::Ethereal { pct } => {
                 sums.ethereal_pct = Some(sums.ethereal_pct.map_or(pct, |had| had.max(pct)));
+            }
+            ModifierKind::GhostShroud {
+                heal_bonus_pct,
+                magic_resist_cut_pct,
+                ..
+            } => {
+                let cut = i32::from(magic_resist_cut_pct);
+                sums.ethereal_pct = Some(sums.ethereal_pct.map_or(cut, |had| had.max(cut)));
+                sums.restoration_amp_bp += i32::from(heal_bonus_pct) * 100;
+                sums.mana_regen_amp_pct += i32::from(heal_bonus_pct);
+            }
+            ModifierKind::HeartstopperAura {
+                heal_reduction_pct, ..
+            } if heal_reduction_pct > 0 => {
+                sums.restoration_keep_bp = cut_rate(
+                    sums.restoration_keep_bp,
+                    i32::from(heal_reduction_pct) * rules::NOMINAL_BP / 100,
+                );
             }
             ModifierKind::Guarded { armor, .. } => {
                 now.armor += kept(wearer.illusion, Fixed::from_int(armor));
@@ -1230,7 +1261,10 @@ fn add_modifiers<'a>(
             | ModifierKind::GrisGrisCounter { .. }
             | ModifierKind::Taunted { .. }
             | ModifierKind::CounterHelix { .. }
-            | ModifierKind::OneManArmy { .. } => {}
+            | ModifierKind::OneManArmy { .. }
+            | ModifierKind::HeartstopperAura { .. }
+            | ModifierKind::ReapersScythe { .. }
+            | ModifierKind::SadistStack { .. } => {}
         }
     }
 }

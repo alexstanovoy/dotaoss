@@ -1056,6 +1056,7 @@ impl World {
         self.tick_witch_doctor();
         self.tick_item_wave_d();
         self.tick_item_wave_e();
+        self.tick_necrophos();
         self.tick_rune_regeneration();
         self.tick_hooks();
         self.tick_requiem_lines();

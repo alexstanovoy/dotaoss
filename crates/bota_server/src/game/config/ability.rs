@@ -499,6 +499,54 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     ),
     // Innate.
     (AbilityId::SLUGGER, INERT),
+    (
+        AbilityId::DEATH_PULSE,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                let origin = world.alive(caster).then(|| world.pos(caster)).flatten()?;
+                plain(world.emit_death_pulse(
+                    caster,
+                    level_of(world, caster, AbilityId::DEATH_PULSE),
+                    origin,
+                ))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::GHOST_SHROUD,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                plain(
+                    world.cast_ghost_shroud(
+                        caster,
+                        level_of(world, caster, AbilityId::GHOST_SHROUD),
+                    ),
+                )
+            },
+            ..INERT
+        },
+    ),
+    (AbilityId::HEARTSTOPPER_AURA, INERT),
+    (
+        AbilityId::DEATH_SEEKER,
+        AbilityHooks {
+            on_cast: |world, caster, target| plain(world.cast_death_seeker(caster, target)),
+            ..INERT
+        },
+    ),
+    // Innate.
+    (AbilityId::SADIST, INERT),
+    (
+        AbilityId::REAPERS_SCYTHE,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                let level = level_of(world, caster, AbilityId::REAPERS_SCYTHE).min(2);
+                plain(world.cast_reapers_scythe(caster, level, target))
+            },
+            ..INERT
+        },
+    ),
 ];
 
 /// Every ability's hooks, indexed by [`AbilityId`] like

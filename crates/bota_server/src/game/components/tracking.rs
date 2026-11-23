@@ -78,6 +78,17 @@ pub enum TrackingPayload {
         damage: i32,
         damage_amp_bp: i32,
     },
+    DeathPulse {
+        damage: i32,
+        heal: i32,
+        damage_amp_bp: i32,
+        ally: bool,
+    },
+    DeathSeeker {
+        death_pulse_level: u8,
+        ethereal_ticks: u16,
+        magic_resist_cut_pct: u8,
+    },
 }
 
 state_hash!(TrackingProjectile {
@@ -215,6 +226,28 @@ impl StateHash for TrackingPayload {
                 fnv.u8(7);
                 damage.state_hash(fnv);
                 damage_amp_bp.state_hash(fnv);
+            }
+            Self::DeathPulse {
+                damage,
+                heal,
+                damage_amp_bp,
+                ally,
+            } => {
+                fnv.u8(8);
+                damage.state_hash(fnv);
+                heal.state_hash(fnv);
+                damage_amp_bp.state_hash(fnv);
+                ally.state_hash(fnv);
+            }
+            Self::DeathSeeker {
+                death_pulse_level,
+                ethereal_ticks,
+                magic_resist_cut_pct,
+            } => {
+                fnv.u8(9);
+                death_pulse_level.state_hash(fnv);
+                ethereal_ticks.state_hash(fnv);
+                magic_resist_cut_pct.state_hash(fnv);
             }
         }
     }

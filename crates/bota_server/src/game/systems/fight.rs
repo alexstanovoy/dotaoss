@@ -302,6 +302,8 @@ impl World {
         events: &mut Vec<Event>,
     ) -> Option<(UnitKind, Team)> {
         assert!(self.entities.contains(entity));
+        let scythe = self.reapers_scythe_override(entity);
+        let killer = scythe.map(|(necro, _)| necro).or(killer);
         let credited_hero = self.credited_hero(entity, killer);
         self.cancel_action(entity);
         self.rot_goes_out(entity);
@@ -322,6 +324,7 @@ impl World {
             self.clear_battle_hunger_on_kill(k);
             self.on_kill_slugger(k, entity);
         }
+        self.on_death_necrophos(entity, killer, scythe);
         let kind = self.kind.get(entity).copied();
         let side = self.team.get(entity).copied();
         let denied = killer

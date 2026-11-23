@@ -684,6 +684,38 @@ macro_rules! with_modifier_kinds {
                 damage_pct: i32,
                 cleave_pct: u8,
             },
+            135 =>
+            /// Necrophos's Ghost Shroud ethereal form, restoration amp, and slow aura.
+            GhostShroud {
+                heal_bonus_pct: u8,
+                magic_resist_cut_pct: u8,
+                slow_pct: u8,
+                slow_radius: i32,
+            },
+            136 =>
+            /// Necrophos's Heartstopper Aura debuff on nearby enemies.
+            HeartstopperAura {
+                decay_milli_pct: u16,
+                scepter_bonus_dps_milli: i32,
+                heal_reduction_pct: u8,
+                since: u32,
+            },
+            137 =>
+            /// Necrophos's Reaper's Scythe stun + delayed missing-HP execute.
+            ReapersScythe {
+                level: u8,
+                damage_per_hp_milli: u16,
+                damage_amp_bp: i32,
+            },
+            138 =>
+            /// Necrophos's Sadist kill-triggered independent-duration regen stack.
+            SadistStack {
+                regen_milli: u16,
+                stacks: u8,
+            },
+            139 =>
+            /// Necrophos hidden and invulnerable while traveling as Death Seeker.
+            DeathSeekerHide,
         }
     };
 }
@@ -893,6 +925,11 @@ impl ModifierKind {
             ModifierKind::ConsecratedSpeed { .. } => EffectId::CONSECRATED_WRAPS_SPEED_BUFF,
             ModifierKind::StarforgeFrostfireBurn { .. } => EffectId::STARFORGE_FROSTFIRE_BURN,
             ModifierKind::EnchantTotem { .. } => EffectId::ENCHANT_TOTEM,
+            ModifierKind::GhostShroud { .. } => EffectId::NECROPHOS_GHOST_SHROUD,
+            ModifierKind::HeartstopperAura { .. } => EffectId::NECROPHOS_HEARTSTOPPER_AURA,
+            ModifierKind::ReapersScythe { .. } => EffectId::NECROPHOS_REAPERS_SCYTHE,
+            ModifierKind::SadistStack { .. } => EffectId::NECROPHOS_SADIST_COUNTER,
+            ModifierKind::DeathSeekerHide => EffectId::NECROPHOS_DEATH_SEEKER_HIDE,
         }
     }
 
@@ -963,6 +1000,14 @@ impl ModifierKind {
         }
     }
 
+    /// The permanent Reaper's Scythe HP/Mana regen stacks, `count` of them.
+    pub const fn reapers_scythe_kills(count: u32) -> ModifierKind {
+        ModifierKind::Counter {
+            effect: EffectId::NECROPHOS_REAPERS_SCYTHE_KILL_COUNTER,
+            count,
+        }
+    }
+
     /// The souls the necromastery holds, `count` of them.
     pub const fn souls(count: u32) -> ModifierKind {
         ModifierKind::Souls { count }
@@ -1000,7 +1045,9 @@ impl ModifierKind {
             | ModifierKind::HookFollowthrough
             | ModifierKind::StormboltHide
             | ModifierKind::VoodooSwitcheroo
-            | ModifierKind::MantaPhase => kind == Control::Stun,
+            | ModifierKind::MantaPhase
+            | ModifierKind::ReapersScythe { .. }
+            | ModifierKind::DeathSeekerHide => kind == Control::Stun,
             ModifierKind::Cyclone { movable_speed, .. } => {
                 if movable_speed > 0 {
                     matches!(kind, Control::Silence | Control::Disarm)
@@ -1025,6 +1072,7 @@ impl ModifierKind {
             ModifierKind::DelayedSpell { .. }
             | ModifierKind::Stunned
             | ModifierKind::EarthSpikeStun { .. }
+            | ModifierKind::ReapersScythe { .. }
             | ModifierKind::Control {
                 control: Control::Stun,
                 ..
@@ -1129,7 +1177,8 @@ impl ModifierKind {
                 Some(if damage > 0 { damage as u32 } else { 0 })
             }
             ModifierKind::CounterHelix { count, .. } => Some(count as u32),
-            ModifierKind::CounterHelixDamageReduction { stacks } => Some(stacks as u32),
+            ModifierKind::CounterHelixDamageReduction { stacks }
+            | ModifierKind::SadistStack { stacks, .. } => Some(stacks as u32),
             ModifierKind::Feasting { souls, .. } | ModifierKind::FeastLinger { souls } => {
                 Some(souls as u32)
             }

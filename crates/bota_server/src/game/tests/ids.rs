@@ -473,6 +473,37 @@ fn every_modifier() -> Vec<ModifierKind> {
             control: bota_core::Control::Stun,
             effect: EffectId::AFTERSHOCK_STUN,
         },
+        ModifierKind::GhostShroud {
+            heal_bonus_pct: 45,
+            magic_resist_cut_pct: 20,
+            slow_pct: 16,
+            slow_radius: 700,
+        },
+        ModifierKind::StatBuff {
+            effect: EffectId::NECROPHOS_GHOST_SHROUD_AURA,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: false,
+        },
+        ModifierKind::HeartstopperAura {
+            decay_milli_pct: 800,
+            scepter_bonus_dps_milli: 0,
+            heal_reduction_pct: 0,
+            since: 1,
+        },
+        ModifierKind::ReapersScythe {
+            level: 0,
+            damage_per_hp_milli: 700,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::Counter {
+            effect: EffectId::NECROPHOS_REAPERS_SCYTHE_KILL_COUNTER,
+            count: 1,
+        },
+        ModifierKind::SadistStack {
+            regen_milli: 3500,
+            stacks: 1,
+        },
+        ModifierKind::DeathSeekerHide,
     ];
     // What every item that lays something lays.
     every.extend(
@@ -613,7 +644,12 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::Dominated { .. }
             | ModifierKind::MeteorBurn { .. }
             | ModifierKind::StarforgeFrostfireBurn { .. }
-            | ModifierKind::StaticCharge { .. } => {}
+            | ModifierKind::StaticCharge { .. }
+            | ModifierKind::GhostShroud { .. }
+            | ModifierKind::HeartstopperAura { .. }
+            | ModifierKind::ReapersScythe { .. }
+            | ModifierKind::SadistStack { .. }
+            | ModifierKind::DeathSeekerHide => {}
         }
     }
     every
@@ -820,6 +856,14 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ),
     ("StaticCharge", "modifier_item_mjollnir_static"),
     ("EnchantTotem", "modifier_earthshaker_enchant_totem"),
+    ("GhostShroud", "modifier_necrolyte_ghost_shroud_active"),
+    (
+        "HeartstopperAura",
+        "modifier_necrolyte_heartstopper_aura_effect",
+    ),
+    ("ReapersScythe", "modifier_necrolyte_reapers_scythe"),
+    ("SadistStack", "modifier_necrolyte_sadist_counter"),
+    ("DeathSeekerHide", "modifier_necrolyte_death_seeker"),
 ];
 
 /// A value's variant name, as its `Debug` spells it.

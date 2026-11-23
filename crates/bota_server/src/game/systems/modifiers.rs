@@ -283,6 +283,7 @@ impl World {
             && !self.is_stormbolt_hidden(taunter)
             && !self.is_switcheroo_hidden(taunter)
             && !self.is_manta_hidden(taunter)
+            && !self.is_death_seeker_hidden(taunter)
         {
             Some(taunter)
         } else {
@@ -989,6 +990,12 @@ impl World {
                         }
                     }
                     ModifierKind::Rot { level, since } => self.rot(entity, level, since),
+                    ModifierKind::HeartstopperAura { .. } => {
+                        self.tick_heartstopper(entity, modifier)
+                    }
+                    ModifierKind::ReapersScythe { .. } => {
+                        self.tick_reapers_scythe(entity, modifier)
+                    }
                     ModifierKind::Spell {
                         ability,
                         level,
