@@ -188,6 +188,7 @@ pub const UNIT_KINDS: [KindDef; 20] = [
     },
     KindDef {
         killer_announced: true,
+        priority: PriorityOrder::Tower,
         ..building(UnitKind::Tower, TargetClass::Building, true)
     },
     building(UnitKind::Ancient, TargetClass::Building, true),

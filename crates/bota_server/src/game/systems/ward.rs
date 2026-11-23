@@ -54,6 +54,14 @@ impl World {
         }
         let by = (Some(user), Some(Inflictor::Item(item)));
         self.spawn_ward(def, (side, pos), ticks, by);
+        if item == ItemId::SENTRY_WARD {
+            self.add_ground_fow_viewer(
+                side,
+                pos,
+                rules::SENTRY_PLACEMENT_VISION_RADIUS,
+                rules::SENTRY_PLACEMENT_VISION_TICKS,
+            );
+        }
         if item_def(item).is_some_and(|def| def.public_placement) {
             self.events.push(crate::game::Event::Fact {
                 kind: bota_proto::EventKind::ItemPlaced {

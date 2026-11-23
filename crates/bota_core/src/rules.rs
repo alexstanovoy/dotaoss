@@ -735,6 +735,16 @@ pub const TOWER_TIER_BOUNTY: [GoldRange; 4] = [
 /// "increased from 145 to 150"; the game's server code pays the deny's half to both sides).
 pub const TOWER_TIER_TEAM_BOUNTY: [i32; 4] = [75, 100, 125, 150];
 pub const TOWER_ATTACK_RANGE: i32 = 700;
+/// Tower true sight radius, world units (live Dota 7.42: 850 + target bound).
+pub const TOWER_TRUE_SIGHT: i32 = 850;
+/// Bound radius used for ward true-sight checks (live Dota 7.42: 8u).
+pub const WARD_TRUE_SIGHT_BOUND: i32 = 8;
+/// Ground vision radius granted temporarily when placing a Sentry Ward.
+pub const SENTRY_PLACEMENT_VISION_RADIUS: i32 = 150;
+/// Duration of Sentry Ward placement ground vision: 12 seconds.
+pub const SENTRY_PLACEMENT_VISION_TICKS: u32 = 12 * TICKS_PER_SECOND;
+/// Duration of lingering ground vision at a dead hero's position: 3 seconds.
+pub const HERO_DEATH_VISION_TICKS: u32 = 3 * TICKS_PER_SECOND;
 /// Milliseconds between tower attack starts at [`BASE_ATTACK_SPEED`].
 pub const TOWER_ATTACK_TIME: u32 = 900;
 /// Milliseconds from tower attack start to the projectile leaving, at
@@ -778,7 +788,7 @@ pub const TOWER_NIGHT_VISION: [i32; 4] = [800, 1100, 1100, 1100];
 pub const BACKDOOR_DAMAGE_PCT: i32 = 50;
 /// Health a structure under backdoor protection mends a second, but only of
 /// what enemy blows took from it while it was protected.
-pub const BACKDOOR_HEAL_PER_SECOND: i32 = 180;
+pub const BACKDOOR_HEAL_PER_SECOND: i32 = 90;
 /// Ticks without an enemy lane creep in reach before backdoor protection
 /// holds again: fifteen seconds and the half second the aura lingers.
 pub const BACKDOOR_REACTIVATION_TICKS: u32 = 15 * TICKS_PER_SECOND + AURA_LINGER_TICKS;

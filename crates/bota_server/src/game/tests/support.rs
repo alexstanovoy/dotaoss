@@ -385,6 +385,7 @@ pub(crate) fn hero_past_an_enemy(order: UnitOrder) -> (World, Entity, Entity) {
             current: order,
             cooldown: 0,
             release_cooldown: 0,
+            demoted: None,
             pending: None,
             immediate: None,
         },

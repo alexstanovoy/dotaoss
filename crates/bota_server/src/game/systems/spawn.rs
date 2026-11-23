@@ -159,6 +159,7 @@ impl World {
                 current: UnitOrder::Idle,
                 cooldown: 0,
                 release_cooldown: 0,
+                demoted: None,
                 pending: None,
                 immediate: None,
             },

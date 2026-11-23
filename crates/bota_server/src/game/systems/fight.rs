@@ -494,6 +494,26 @@ impl World {
                         waited: 0,
                     };
                 }
+                if let Some(at) = self.pos(entity) {
+                    let vision = self.stats.get(entity).map_or_else(
+                        || {
+                            if self.time_of_day().night {
+                                rules::HERO_NIGHT_VISION
+                            } else {
+                                rules::HERO_DAY_VISION
+                            }
+                        },
+                        |stats| stats.vision.to_int(),
+                    );
+                    if vision > 0 {
+                        self.add_ground_fow_viewer(
+                            self.seats[index].team,
+                            at,
+                            vision,
+                            rules::HERO_DEATH_VISION_TICKS,
+                        );
+                    }
+                }
                 self.lay_hero_down(index, wait);
                 fallen_hero_team = Some(self.seats[index].team);
             }

@@ -4,8 +4,8 @@ use bota_core::{CellGrid, SightBlock, kind_def, rules};
 use bota_proto::{Fixed, Target, Team, UnitKind, Vec2};
 
 use crate::game::{
-    Entity, EntityAllocator, EventVisibility, Exposure, ExposureCell, FowViewer, Ground, Spots,
-    Stats, Table, Transform, Visibility, World,
+    Entity, EntityAllocator, EventVisibility, Exposure, ExposureCell, FowViewer, Ground, Hull,
+    Spots, Stats, Table, Transform, Visibility, World,
 };
 
 /// What working out sight reads and writes.
@@ -17,6 +17,8 @@ pub struct SightCx<'a> {
     pub kind: &'a Table<UnitKind>,
     /// How far each entity sees.
     pub stats: &'a Table<Stats>,
+    /// Bound radii, for edge-inclusive True Sight checks (live Dota 7.42).
+    pub hull: &'a Table<Hull>,
     pub ground: &'a Ground,
     /// Which cells stop a sight line.
     pub sight_block: &'a SightBlock,
@@ -82,6 +84,7 @@ struct SightRow {
     at: Option<Vec2>,
     vision: Fixed,
     true_sight: Fixed,
+    bound: Fixed,
     kind: Option<UnitKind>,
     /// Whether ordinary sight misses it.
     hides: bool,
@@ -132,6 +135,7 @@ pub fn visibility_system(cx: SightCx<'_>) {
         team,
         kind,
         stats,
+        hull,
         ground,
         sight_block,
         exposure,
@@ -159,6 +163,7 @@ pub fn visibility_system(cx: SightCx<'_>) {
                 .is_none_or(|(_, radius)| radius <= farthest),
             "a vision grant sees farther than bota_core::MAX_VISION"
         );
+        let entity_kind = kind.get(entity).copied();
         sight.rows.push(SightRow {
             entity,
             team: team.get(entity).copied(),
@@ -167,7 +172,8 @@ pub fn visibility_system(cx: SightCx<'_>) {
                 bota_core::pit_vision(s.vision, s.pit_blind, at, pits)
             }),
             true_sight: stats.map_or(Fixed::ZERO, |s| s.true_sight),
-            kind: kind.get(entity).copied(),
+            bound: true_sight_bound(hull.get(entity), entity_kind),
+            kind: entity_kind,
             hides: stats.is_some_and(|s| s.hides),
             true_sight_immune: stats.is_some_and(|s| s.true_sight_immune),
             flying: stats.is_some_and(|s| s.flies),
@@ -303,7 +309,7 @@ impl SightScratch {
         seen && (!row.hides
             || row.team.is_none()
             || self.true_viewers.iter().any(|viewer| {
-                serves(viewer.side, team) && viewer.from.within(at, viewer.true_sight)
+                serves(viewer.side, team) && viewer.from.within(at, viewer.true_sight + row.bound)
             }))
     }
 
@@ -406,7 +412,7 @@ impl SightScratch {
                     if team != side
                         && serves(viewer.side, team)
                         && already.by(team)
-                        && viewer.from.within(at, viewer.true_sight)
+                        && viewer.from.within(at, viewer.true_sight + row.bound)
                     {
                         seen.add(team);
                     }
@@ -434,11 +440,36 @@ fn reveal(side: Team, at: Vec2, radius: i32, flying: bool, ground: &Ground) -> S
     }
 }
 
+/// Target bound radius added to True Sight aura checks (live Dota 7.42:
+/// `dist(center, center) <= true_sight + target_bound`, with 8u for hull-less wards).
+fn true_sight_bound(hull: Option<&Hull>, kind: Option<UnitKind>) -> Fixed {
+    hull.map_or_else(
+        || {
+            if kind == Some(UnitKind::Ward) {
+                rules::units(rules::WARD_TRUE_SIGHT_BOUND)
+            } else {
+                Fixed::ZERO
+            }
+        },
+        |h| h.bound,
+    )
+}
+
 impl World {
     /// Gives a side unobstructed sight `radius` around `at` for `ticks`:
     /// Dota's FOW viewer, which a hook's latch leaves. With
     /// [`MAX_FOW_VIEWERS`] showing, the one that ends soonest goes.
     pub fn add_fow_viewer(&mut self, side: Team, at: Vec2, radius: i32, ticks: u32) {
+        self.push_fow_viewer(side, at, radius, ticks, true);
+    }
+
+    /// Gives a side ground sight `radius` around `at` for `ticks` (blocked by
+    /// higher ground and trees): Sentry Ward placement vision and hero death linger.
+    pub fn add_ground_fow_viewer(&mut self, side: Team, at: Vec2, radius: i32, ticks: u32) {
+        self.push_fow_viewer(side, at, radius, ticks, false);
+    }
+
+    fn push_fow_viewer(&mut self, side: Team, at: Vec2, radius: i32, ticks: u32, flying: bool) {
         if self.fow_viewers.len() >= MAX_FOW_VIEWERS
             && let Some(soonest) =
                 (0..self.fow_viewers.len()).min_by_key(|&at| self.fow_viewers[at].until)
@@ -450,17 +481,18 @@ impl World {
             at,
             radius,
             until: self.tick + ticks,
+            flying,
         });
     }
 
-    /// The sight every FOW viewer still showing gives, as a side, a spot and a
-    /// radius; those that have run out go.
-    pub fn fow_viewer_sights(&mut self) -> impl Iterator<Item = (Team, Vec2, i32)> + '_ {
+    /// The sight every FOW viewer still showing gives, as a side, a spot, a
+    /// radius, and whether it flies; those that have run out go.
+    pub fn fow_viewer_sights(&mut self) -> impl Iterator<Item = (Team, Vec2, i32, bool)> + '_ {
         let tick = self.tick;
         self.fow_viewers.retain(|viewer| viewer.until > tick);
         self.fow_viewers
             .iter()
-            .map(|viewer| (viewer.side, viewer.at, viewer.radius))
+            .map(|viewer| (viewer.side, viewer.at, viewer.radius, viewer.flying))
     }
 }
 
@@ -566,8 +598,15 @@ impl World {
             let tier = self.ground.tier(cell.at);
             cell.flying || (tier >= target_tier && self.sight_block.clear(cell.at, tier, at))
         });
+        let tick = self.tick;
         let landing = self
             .temporary_sights()
+            .chain(
+                self.fow_viewers
+                    .iter()
+                    .filter(move |viewer| viewer.until > tick)
+                    .map(|viewer| (viewer.side, viewer.at, viewer.radius, viewer.flying)),
+            )
             .chain(self.map.base_blockers.iter().map(|blocker| {
                 (
                     blocker.team,
@@ -657,13 +696,15 @@ impl World {
     /// eyes of the last pass, see [`World::shows`].
     fn judge(&self, entity: Entity, at: Option<Vec2>, side: Option<Team>) -> Visibility {
         let stats = self.stats.get(entity);
+        let entity_kind = self.kind.get(entity).copied();
         let row = SightRow {
             entity,
             team: side,
             at,
             vision: Fixed::ZERO,
             true_sight: Fixed::ZERO,
-            kind: self.kind.get(entity).copied(),
+            bound: true_sight_bound(self.hull.get(entity), entity_kind),
+            kind: entity_kind,
             hides: stats.is_some_and(|stats| stats.hides),
             true_sight_immune: stats.is_some_and(|stats| stats.true_sight_immune),
             flying: stats.is_some_and(|stats| stats.flies),

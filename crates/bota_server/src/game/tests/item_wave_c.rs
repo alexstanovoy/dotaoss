@@ -33,6 +33,7 @@ fn set_order(world: &mut World, entity: Entity, current: UnitOrder) {
             current,
             cooldown: 0,
             release_cooldown: 0,
+            demoted: None,
             pending: None,
             immediate: None,
         },

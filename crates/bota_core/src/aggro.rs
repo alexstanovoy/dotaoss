@@ -12,6 +12,9 @@ pub enum PriorityOrder {
     Normal,
     /// Barracks, buildings, ordinary units, siege creeps, heroes, wards, then couriers.
     SiegeFirst,
+    /// Tower targeting: attacking allied hero within 500u, attacking this tower,
+    /// attacking another ally, idle non-siege unit/hero, siege creep, ward/courier.
+    Tower,
 }
 
 /// The priority class of a target, before the class order is applied.
@@ -33,7 +36,7 @@ pub enum TargetClass {
 #[inline]
 pub const fn class_rank(class: TargetClass, order: PriorityOrder) -> u8 {
     match order {
-        PriorityOrder::Normal => match class {
+        PriorityOrder::Normal | PriorityOrder::Tower => match class {
             TargetClass::Unit | TargetClass::Hero => 0,
             TargetClass::Siege => 1,
             TargetClass::Barracks => 2,

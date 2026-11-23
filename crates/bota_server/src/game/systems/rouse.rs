@@ -166,12 +166,20 @@ impl World {
         };
         match call {
             Call::On => {
-                if orders.cooldown > 0 {
+                // Live Dota 7.42 (N=3,963): tower hero-aggro trigger cliff is at
+                // dist(tower, orderer_hero) <= 500u, NOT full tower attack reach.
+                let aggro_range = rules::units(rules::HERO_AGGRO_RANGE);
+                let near = self
+                    .pos(tower)
+                    .zip(self.pos(orderer))
+                    .is_some_and(|(from, at)| from.within(at, aggro_range));
+                if !near || orders.cooldown > 0 {
                     return;
                 }
                 self.set_target(tower, orderer);
                 if let Some(orders) = self.orders.get_mut(tower) {
                     orders.cooldown = rules::ORDER_AGGRO_COOLDOWN_TICKS;
+                    orders.demoted = None;
                 }
             }
             Call::Off => {
@@ -181,6 +189,7 @@ impl World {
                 self.target.remove(tower);
                 if let Some(orders) = self.orders.get_mut(tower) {
                     orders.release_cooldown = rules::TOWER_RELEASE_COOLDOWN_TICKS;
+                    orders.demoted = Some(orderer);
                 }
             }
         }

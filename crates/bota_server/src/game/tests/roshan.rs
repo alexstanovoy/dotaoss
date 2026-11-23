@@ -271,6 +271,7 @@ fn roshan_wakes_at_night_and_returns_home_after_being_led_beyond_his_leash() {
     world.target.remove(it);
     world.set_order(it, crate::game::UnitOrder::Idle);
     world.settle();
+    assert_eq!(bota_core::ROSHAN_HOME.window, 105, "3.5s pit leash");
     run(&mut world, bota_core::ROSHAN_HOME.window + 1);
     assert!(world.neutral_ai.get(it).expect("leashed").going_home);
     run(&mut world, 15 * rules::TICKS_PER_SECOND);
@@ -293,10 +294,10 @@ fn roshan_grows_health_damage_experience_from_one_minute_and_aura_armor_from_the
         Fixed::from_int(6000)
     );
     for (seconds, hp, armor_tenths, damage, xp) in [
-        (0, 6000, 304, 75, 400),
-        (59, 6000, 304, 75, 400),
-        (60, 6130, 308, 82, 420),
-        (600, 7300, 344, 145, 600),
+        (0, 6000, 300, 75, 400),
+        (59, 6000, 300, 75, 400),
+        (60, 6130, 304, 82, 420),
+        (600, 7300, 340, 145, 600),
     ] {
         world.clock_shift.game =
             world.schedule().horn + seconds * rules::TICKS_PER_SECOND - world.tick - 1;
@@ -340,7 +341,7 @@ fn roshans_clock_keeps_growing_while_he_is_dead_and_respawns_at_current_strength
     let stats = world.stats.get(new).expect("boss");
     assert_eq!(stats.max_hp, Fixed::from_int(7560));
     assert_eq!(stats.damage, 159);
-    assert_eq!(stats.armor, Fixed::from_ratio(352, 10));
+    assert_eq!(stats.armor, Fixed::from_ratio(348, 10));
     assert_eq!(world.bounty.get(new).expect("bounty").xp, 640);
     assert_eq!(world.health.get(new).expect("alive").hp, stats.max_hp);
 }
@@ -353,7 +354,7 @@ fn devotion_only_spreads_its_fractional_armor_to_close_vulnerable_allies_and_lin
     let mut world = match_with_roshan();
     let roshan = boss(&world);
     let at = world.pos(roshan).expect("boss");
-    world.clock_shift.game = world.schedule().horn - world.tick - 1;
+    world.clock_shift.game = world.schedule().horn + 60 * rules::TICKS_PER_SECOND - world.tick - 1;
     world.step();
     let ally = world.spawn_neutral(NeutralKind::Kobold, at + Vec2::from_ints(1, 0), 0, 0);
     let shielded = world.spawn_neutral(NeutralKind::Kobold, at + Vec2::from_ints(0, 1), 0, 0);
@@ -1788,9 +1789,11 @@ fn migrating_roshan_grabs_then_throws_a_hero_and_applies_magic_before_pure_landi
         }
         grabbed |= world.is_channelling(boss) && world.held(hero);
         if pure {
+            let dist_sq = world.pos(hero).expect("landing").distance_squared(start);
             assert!(
-                world.pos(hero).expect("landing").distance_squared(start)
-                    > bota_core::rules::units(1490).squared_raw()
+                dist_sq > bota_core::rules::units(1140).squared_raw()
+                    && dist_sq < bota_core::rules::units(1160).squared_raw(),
+                "live 7.42 Grab & Throw lands at 1150u"
             );
             let stun = world
                 .modifiers
@@ -2327,7 +2330,7 @@ fn migration_throw_is_absorbed_at_cast_point_and_a_blocked_attempt_only_consumes
 fn migration_landing_uses_current_health_and_the_game_clock_without_changing_flight_duration() {
     use crate::game::PushPhase;
     use bota_proto::{DamageKind, EventKind, Fixed};
-    for (minutes, expected) in [(10, 222), (20, 242), (40, 282)] {
+    for (minutes, expected) in [(10, 220), (20, 240), (40, 280)] {
         let (mut world, _boss, hero) = migrating_boss_on_open_ground();
         for _ in 0..80 {
             if world
@@ -2644,7 +2647,7 @@ fn migration_fear_cannot_move_or_turn_a_carried_hero_and_resumes_after_the_landi
         );
         let before = world.pos(hero).expect("hero");
         let facing = world.transform.get(hero).expect("hero").facing;
-        let scare = world.spawn_unit(&SCARE, Team::Dire, before + Vec2::from_ints(1000, 500));
+        let scare = world.spawn_unit(&SCARE, Team::Dire, before + Vec2::from_ints(1500, 750));
         world.put_modifier(
             hero,
             Modifier::new(ModifierKind::Feared, Some(scare), None, Some(300)),
@@ -2654,7 +2657,7 @@ fn migration_fear_cannot_move_or_turn_a_carried_hero_and_resumes_after_the_landi
         if airborne {
             let moved = after.distance_squared(before);
             assert!(
-                moved >= rules::units(60).squared_raw() && moved <= rules::units(65).squared_raw(),
+                moved >= rules::units(45).squared_raw() && moved <= rules::units(50).squared_raw(),
                 "only the arc advances the position"
             );
         } else {

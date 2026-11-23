@@ -64,6 +64,9 @@ pub struct Orders {
     /// For a tower: ticks before an attack order at an ally of the hero it
     /// shoots may take it off that hero again. Zero when the next one may.
     pub release_cooldown: u32,
+    /// For a tower: a hero that just issued an ally-click de-aggro order, to
+    /// be placed strictly behind all other valid targets on the next retarget.
+    pub demoted: Option<Entity>,
     /// A cast ordered and not yet begun. Any order to the body takes it
     /// away.
     pub pending: Option<PendingCast>,
@@ -173,6 +176,7 @@ state_hash!(Orders {
     current,
     cooldown,
     release_cooldown,
+    demoted,
     pending,
     immediate
 });

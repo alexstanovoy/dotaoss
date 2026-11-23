@@ -182,21 +182,16 @@ fn true_sight_reaches_only_so_far_over_ground_that_is_watched() {
 
 #[test]
 fn a_tower_reveals_what_hides_as_far_as_it_shoots() {
-    let mut world = World::on_map(map_of(MapId(0)));
-    let tower = world
-        .entities
-        .iter()
-        .find(|entity| {
-            world.kind.get(*entity) == Some(&UnitKind::Tower)
-                && world.team.get(*entity) == Some(&Team::Dire)
-        })
-        .expect("the map has towers");
-    let at = world.transform.get(tower).expect("standing").pos;
-    let reach = rules::TOWER_ATTACK_RANGE;
+    let mut world = World::new();
+    let at = Vec2::from_ints(8000, 8000);
+    // Tier 2 tower sees 1900 day / 1100 night (> 858u true sight in both phases).
+    world.spawn_unit(bota_core::tower_def(2), Team::Dire, at);
+    // Live Dota 7.42: Tower True Sight is 850 + target bound (8u for wards -> 858u).
+    let reach = rules::TOWER_TRUE_SIGHT + rules::WARD_TRUE_SIGHT_BOUND;
     let under = world.spawn_unit(
         &OBSERVER_WARD,
         Team::Radiant,
-        at + Vec2::from_ints(reach - 10, 0),
+        at + Vec2::from_ints(reach - 4, 0),
     );
     let beyond = world.spawn_unit(
         &OBSERVER_WARD,
@@ -207,15 +202,112 @@ fn a_tower_reveals_what_hides_as_far_as_it_shoots() {
     world.step();
     assert!(
         world.can_see(Team::Dire, under),
-        "what it could shoot it can also see"
+        "tower true sight reaches 850 + ward bound (858u)"
     );
     assert!(
         !world.can_see(Team::Dire, beyond),
-        "and what it could not, it cannot, however far it sees"
+        "beyond 850 + ward bound the ward stays hidden"
+    );
+}
+
+#[test]
+fn true_sight_adds_target_bound_for_tower_sentry_and_fountain() {
+    let mut world = World::new();
+    let origin = Vec2::from_ints(8000, 8000);
+    // Spotter gives ordinary ground sight so only True Sight radius is tested.
+    world.spawn_unit(&OBSERVER_WARD, Team::Dire, origin);
+    world.spawn_unit(
+        &OBSERVER_WARD,
+        Team::Dire,
+        origin + Vec2::from_ints(1500, 0),
+    );
+    const HIDDEN_HERO: bota_core::UnitDef = bota_core::UnitDef {
+        hides: true,
+        move_speed: 0,
+        ..bota_core::HERO
+    };
+    let hide_hero = |world: &mut World, x_off: i32| {
+        world.spawn_unit(
+            &HIDDEN_HERO,
+            Team::Radiant,
+            origin + Vec2::from_ints(x_off, 0),
+        )
+    };
+
+    // Tower: 850 + 24 = 874u
+    let tower = world.spawn_unit(bota_core::tower_def(1), Team::Dire, origin);
+    let h_in = hide_hero(&mut world, 870);
+    let h_out = hide_hero(&mut world, 880);
+    world.settle();
+    world.step();
+    assert!(
+        world.can_see(Team::Dire, h_in),
+        "tower sees hero at 870u <= 874u"
     );
     assert!(
-        rules::TOWER_NIGHT_VISION[0] > reach,
-        "the two are not the same reach even by night, or this test proves nothing"
+        !world.can_see(Team::Dire, h_out),
+        "tower misses hero at 880u > 874u"
+    );
+    world.despawn(tower);
+    world.despawn(h_in);
+    world.despawn(h_out);
+
+    // Sentry: 1050 + 24 = 1074u
+    let sentry = world.spawn_unit(&SENTRY_WARD, Team::Dire, origin);
+    let h_in = hide_hero(&mut world, 1070);
+    let h_out = hide_hero(&mut world, 1080);
+    world.settle();
+    world.step();
+    assert!(
+        world.can_see(Team::Dire, h_in),
+        "sentry sees hero at 1070u <= 1074u"
+    );
+    assert!(
+        !world.can_see(Team::Dire, h_out),
+        "sentry misses hero at 1080u > 1074u"
+    );
+    world.despawn(sentry);
+    world.despawn(h_in);
+    world.despawn(h_out);
+
+    // Fountain: 1800 + 24 = 1824u
+    world.spawn_unit(&bota_core::FOUNTAIN, Team::Dire, origin);
+    let h_in = hide_hero(&mut world, 1820);
+    let h_out = hide_hero(&mut world, 1830);
+    world.settle();
+    world.step();
+    assert!(
+        world.can_see(Team::Dire, h_in),
+        "fountain sees hero at 1820u <= 1824u"
+    );
+    assert!(
+        !world.can_see(Team::Dire, h_out),
+        "fountain misses hero at 1830u > 1824u"
+    );
+}
+
+#[test]
+fn sentry_ward_placement_grants_12s_150u_ground_vision() {
+    let (mut world, hero, spot) = a_hero_with_a_ward(ItemId::SENTRY_WARD);
+    let target = spot + Vec2::from_ints(200, 0);
+    assert!(world.use_item(hero, 0, Target::Pos(target), &mut Vec::new()));
+    // Move hero far away so only the Sentry placement ground FOW viewer can see `target`.
+    world.transform.get_mut(hero).expect("hero").pos = Vec2::from_ints(1000, 1000);
+    world.settle();
+    world.step();
+    assert!(
+        world.can_see_point(Team::Radiant, target + Vec2::from_ints(140, 0)),
+        "sentry placement grants 150u ground vision"
+    );
+    assert!(
+        !world.can_see_point(Team::Radiant, target + Vec2::from_ints(170, 0)),
+        "sentry placement vision does not exceed 150u"
+    );
+    // After 12s (360 ticks) total, the temporary ground vision expires.
+    run(&mut world, rules::SENTRY_PLACEMENT_VISION_TICKS);
+    assert!(
+        !world.can_see_point(Team::Radiant, target),
+        "sentry placement vision expires after 12s"
     );
 }
 

@@ -468,6 +468,9 @@ impl World {
     /// Sets an entity on another.
     pub fn set_target(&mut self, entity: Entity, on: Entity) {
         self.target.insert(entity, Target(on));
+        if let Some(orders) = self.orders.get_mut(entity) {
+            orders.demoted = None;
+        }
     }
 
     /// Lays a blow `inflictor` deals on the queue, felt and forgotten inside
@@ -721,6 +724,7 @@ impl World {
                         current: order,
                         cooldown: 0,
                         release_cooldown: 0,
+                        demoted: None,
                         pending: None,
                         immediate: None,
                     },
@@ -1180,10 +1184,7 @@ impl World {
     /// Who sees what, from where everything stands.
     pub(super) fn refresh_sight(&mut self) {
         let mut scroll_sights: Vec<(Team, Vec2, i32, bool)> = self.temporary_sights().collect();
-        let viewers: Vec<_> = self
-            .fow_viewer_sights()
-            .map(|(side, at, radius)| (side, at, radius, true))
-            .collect();
+        let viewers: Vec<_> = self.fow_viewer_sights().collect();
         scroll_sights.extend(viewers);
         scroll_sights.extend(self.gyrocopter_vision_sights());
         for entity in self.entities.iter() {
@@ -1256,6 +1257,7 @@ impl World {
             team: &self.team,
             kind: &self.kind,
             stats: &self.stats,
+            hull: &self.hull,
             ground: &self.ground,
             sight_block: &self.sight_block,
             exposure: &self.exposure,

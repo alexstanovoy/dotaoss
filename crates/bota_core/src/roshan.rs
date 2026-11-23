@@ -78,6 +78,7 @@ pub const ROSHAN_HOME: HomeDef = HomeDef {
     damage_aggro_range: 1800,
     aggro_spread: 0,
     sleeps: false,
+    window: 105, // 3.5s pit leash (live Dota 7.42: p50=3.13s, p75=3.60s, p90=3.73s)
     ..crate::JUNGLE_HOME
 };
 
@@ -153,7 +154,7 @@ pub(crate) const ROSHAN_ARMOR_AURA: crate::Aura = crate::Aura {
     invulnerable: false,
     water: false,
     growth_clock: Some(crate::GrowthClock {
-        first_after_horn: 0,
+        first_after_horn: 60 * rules::TICKS_PER_SECOND,
         period: 60 * rules::TICKS_PER_SECOND,
         cap: u32::MAX,
     }),

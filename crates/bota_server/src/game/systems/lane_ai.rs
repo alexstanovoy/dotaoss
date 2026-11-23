@@ -49,6 +49,61 @@ impl World {
         }
     }
 
+    /// Tower threat priority for non-siege candidates (`PriorityOrder::Tower`).
+    /// Lower is taken first (live Dota 7.42, N=1,452):
+    /// 0: attacking an allied hero within `HERO_AGGRO_RANGE` (500u)
+    /// 1: attacking THIS tower
+    /// 2: attacking any other allied unit
+    /// 3: idle/walking non-hero unit
+    /// 4: idle/walking hero
+    /// 5: attacking own ally (de-aggroing)
+    pub fn tower_threat_priority(&self, tower: Entity, candidate: Entity) -> u8 {
+        let Some(side) = self.team.get(tower).copied() else {
+            return 3;
+        };
+        if self.kind.get(candidate) == Some(&UnitKind::Courier) {
+            return 4;
+        }
+        let casting_at = self
+            .pending_cast(candidate)
+            .and_then(|pending| match pending.target() {
+                Target::Unit(target) => self.of_wire(target),
+                _ => None,
+            });
+        let struck = match self.orders.get(candidate).map(|o| o.current) {
+            Some(UnitOrder::Attack { target, .. }) => Some(target),
+            _ => casting_at.or_else(|| self.target_of(candidate)),
+        };
+        if let Some(victim) = struck
+            && let Some(victim_side) = self.team.get(victim).copied()
+        {
+            if victim_side == side {
+                if self.kind.get(victim) == Some(&UnitKind::Hero)
+                    && self
+                        .pos(tower)
+                        .zip(self.pos(candidate))
+                        .is_some_and(|(from, at)| {
+                            from.within(at, rules::units(rules::HERO_AGGRO_RANGE))
+                        })
+                {
+                    return 0;
+                }
+                if victim == tower {
+                    return 1;
+                }
+                return 2;
+            }
+            if Some(victim_side) == self.team.get(candidate).copied() {
+                return 5;
+            }
+        }
+        if self.kind.get(candidate) == Some(&UnitKind::Hero) {
+            4
+        } else {
+            3
+        }
+    }
+
     /// The best thing this entity may take on within a reach.
     ///
     /// Ranked by what it is, then by what it is doing, then by how far off it
@@ -61,13 +116,25 @@ impl World {
         reach: Fixed,
         candidates: &Candidates,
     ) -> Option<Entity> {
+        self.best_valid_in_range_demoting(seeker, reach, None, candidates)
+    }
+
+    /// The same as [`World::best_valid_in_range`], placing `demoted` strictly
+    /// behind all other valid targets in range.
+    pub fn best_valid_in_range_demoting(
+        &self,
+        seeker: Entity,
+        reach: Fixed,
+        demoted: Option<Entity>,
+        candidates: &Candidates,
+    ) -> Option<Entity> {
         let order = self.priority_of(seeker);
         if order == PriorityOrder::SiegeFirst {
-            return self.acquire(seeker, reach, order, candidates);
+            return self.acquire_demoting(seeker, reach, order, demoted, candidates);
         }
         let at = self.pos(seeker)?;
         let _profile = self.scope(Phase::TargetQuery);
-        let mut best: Option<((u8, u8, i64), Entity)> = None;
+        let mut best: Option<((u8, u8, u8, i64), Entity)> = None;
         for candidate in self.near(seeker, at, reach, candidates) {
             if candidate == seeker || !self.reachable(seeker, reach, candidate) {
                 continue;
@@ -76,9 +143,15 @@ impl World {
                 .transform
                 .get(candidate)
                 .map_or(i64::MAX, |t| isqrt64(at.distance_squared(t.pos)));
+            let threat = if order == PriorityOrder::Tower {
+                self.tower_threat_priority(seeker, candidate)
+            } else {
+                self.threat_priority(seeker, candidate)
+            };
             let key = (
+                u8::from(demoted == Some(candidate)),
                 self.class_priority(candidate, order),
-                self.threat_priority(seeker, candidate),
+                threat,
                 far,
             );
             // The rank is drawn only for a dead tie, which is rare.
@@ -133,8 +206,9 @@ impl World {
         }
         if self.reachable(seeker, reach, held) {
             let order = self.priority_of(seeker);
-            // The top class already holds. For a siege creep this is a barracks.
-            if self.class_priority(held, order) == 0 {
+            // A tower holds its current target until it dies, leaves reach, or is roused.
+            // For other units, the top class already holds (for a siege creep this is a barracks).
+            if order == PriorityOrder::Tower || self.class_priority(held, order) == 0 {
                 return Some(held);
             }
             let best = self.best_valid_in_range(seeker, reach, candidates);
@@ -168,10 +242,13 @@ impl World {
         self.lay_candidates(&mut candidates);
         let entities = self.take_entity_snapshot();
         for entity in entities.iter().copied() {
-            if let Some(orders) = self.orders.get_mut(entity) {
+            let demoted = if let Some(orders) = self.orders.get_mut(entity) {
                 orders.cooldown = orders.cooldown.saturating_sub(1);
                 orders.release_cooldown = orders.release_cooldown.saturating_sub(1);
-            }
+                orders.demoted.take()
+            } else {
+                None
+            };
             if !self.can_attack(entity) {
                 continue;
             }
@@ -211,7 +288,7 @@ impl World {
                 }
                 _ => {}
             }
-            match self.chosen_target(entity, &candidates) {
+            match self.chosen_target(entity, demoted, &candidates) {
                 Some(found) => self.set_target(entity, found),
                 None => {
                     self.target.remove(entity);
@@ -276,7 +353,12 @@ impl World {
     /// was struck takes whoever struck it. A creep just roused by an attack
     /// order takes whoever it was roused at, unless the order was aimed at one
     /// of the orderer's own, in which case the orderer goes last.
-    fn chosen_target(&mut self, entity: Entity, candidates: &Candidates) -> Option<Entity> {
+    fn chosen_target(
+        &mut self,
+        entity: Entity,
+        demoted: Option<Entity>,
+        candidates: &Candidates,
+    ) -> Option<Entity> {
         if self.neutral_ai.get(entity).is_some_and(|ai| ai.going_home) {
             return None;
         }
@@ -318,6 +400,15 @@ impl World {
             }
             self.lane_ai.insert(entity, ai);
             return taken;
+        }
+        if let Some(demoted) = demoted
+            && self.target_of(entity).is_none()
+        {
+            let reach = self
+                .stats
+                .get(entity)
+                .map_or(Fixed::ZERO, |stats| stats.acquisition);
+            return self.best_valid_in_range_demoting(entity, reach, Some(demoted), candidates);
         }
         if self.leapt_away(entity) {
             // Liquipedia, *Lane Creeps*: a creep stops chasing at once a

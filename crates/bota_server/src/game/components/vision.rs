@@ -56,7 +56,7 @@ pub struct ExposureCell {
 pub struct Exposure(pub [Option<ExposureCell>; 3]);
 
 /// Sight a side is given around a spot for a while, by nothing that stands
-/// there: Dota's FOW viewer (`AddFOWViewer`), unobstructed.
+/// there: Dota's FOW viewer (`AddFOWViewer`), unobstructed when `flying`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FowViewer {
     /// The side that sees.
@@ -67,6 +67,8 @@ pub struct FowViewer {
     pub radius: i32,
     /// The last tick it shows.
     pub until: u32,
+    /// Whether sight passes over height and trees (flying vision vs ground vision).
+    pub flying: bool,
 }
 
 state_hash!(Visibility(0));
@@ -74,7 +76,8 @@ state_hash!(FowViewer {
     side,
     at,
     radius,
-    until
+    until,
+    flying
 });
 state_hash!(ExposureCell { at, until, flying });
 state_hash!(Exposure(0));

@@ -170,10 +170,16 @@ fn thrown_uphill(
         .map_or(shot.launch_tier, |source| ground.tier(source.pos));
     shot.can_miss_uphill
         && shot.source.is_some()
-        && !kind.get(shot.target).copied().is_some_and(|kind| {
-            // A building is never missed uphill, and an attack at what falls
-            // to a count of attacks never misses at all.
-            kind_def(kind).structure || kind_def(kind).surely_struck
+        && !kind.get(shot.target).copied().is_some_and(|target_kind| {
+            // An attack at what falls to a count of attacks never misses; ranged
+            // lane creeps are exempt from uphill miss against structures (live 7.42),
+            // whereas ranged heroes suffer the standard 25% uphill miss vs buildings.
+            kind_def(target_kind).surely_struck
+                || (kind_def(target_kind).structure
+                    && shot
+                        .source
+                        .and_then(|s| kind.get(s).copied())
+                        .is_some_and(|source_kind| kind_def(source_kind).lane_creep))
         })
         && ground.tier(target_pos) > source_tier
 }

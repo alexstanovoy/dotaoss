@@ -303,6 +303,36 @@ fn buildings_never_evade_uphill_but_flying_attackers_miss_too() {
 }
 
 #[test]
+fn ranged_heroes_miss_uphill_against_buildings_while_ranged_creeps_do_not() {
+    const UPHILL_HERO_ATTACKER: bota_core::UnitDef = bota_core::UnitDef {
+        kind: bota_proto::UnitKind::Hero,
+        ..UPHILL_TEST_ATTACKER
+    };
+    const UPHILL_BARRACKS: bota_core::UnitDef = bota_core::UnitDef {
+        kind: bota_proto::UnitKind::Barracks,
+        ..UPHILL_TEST_BUILDING
+    };
+    let ground = Ground::of(crate::game::dota_terrain());
+    let (source, level, uphill) = nearby_elevations(&ground);
+    let hero_tower_level =
+        ranged_damage_after_ticks(source, level, &UPHILL_HERO_ATTACKER, &UPHILL_TEST_BUILDING);
+    let hero_tower_uphill =
+        ranged_damage_after_ticks(source, uphill, &UPHILL_HERO_ATTACKER, &UPHILL_TEST_BUILDING);
+    let hero_rax_level =
+        ranged_damage_after_ticks(source, level, &UPHILL_HERO_ATTACKER, &UPHILL_BARRACKS);
+    let hero_rax_uphill =
+        ranged_damage_after_ticks(source, uphill, &UPHILL_HERO_ATTACKER, &UPHILL_BARRACKS);
+    assert!(
+        hero_tower_uphill < hero_tower_level && hero_tower_uphill > hero_tower_level / 2,
+        "ranged heroes miss ~25% uphill vs towers: {hero_tower_uphill} vs {hero_tower_level}"
+    );
+    assert!(
+        hero_rax_uphill < hero_rax_level && hero_rax_uphill > hero_rax_level / 2,
+        "ranged heroes miss ~25% uphill vs barracks: {hero_rax_uphill} vs {hero_rax_level}"
+    );
+}
+
+#[test]
 fn uphill_eligibility_uses_attacker_and_target_elevation_at_impact() {
     let ground = Ground::of(crate::game::dota_terrain());
     let (low, _, high) = nearby_elevations(&ground);

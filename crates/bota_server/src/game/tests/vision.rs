@@ -269,6 +269,40 @@ fn a_missile_is_seen_from_the_tick_it_is_thrown() {
     );
 }
 
+#[test]
+fn hero_death_leaves_3s_ground_vision_linger() {
+    let mut world = World::new();
+    let at = Vec2::from_ints(8000, 8000);
+    let victim = seat_hero(&mut world, 0, Team::Radiant, at);
+    let killer = seat_hero(&mut world, 1, Team::Dire, at + Vec2::from_ints(300, 0));
+    world.settle();
+    world.push_hit(
+        Some(killer),
+        victim,
+        100_000,
+        bota_proto::DamageKind::Pure,
+        None,
+    );
+    world.step();
+    assert!(!world.alive(victim), "the hero fell");
+    assert!(
+        world.can_see_point(Team::Radiant, at + Vec2::from_ints(300, 0)),
+        "death leaves lingering ground vision around the corpse"
+    );
+    // Still visible just before 3.0s (90 ticks) elapse.
+    run(&mut world, rules::HERO_DEATH_VISION_TICKS - 2);
+    assert!(
+        world.can_see_point(Team::Radiant, at + Vec2::from_ints(300, 0)),
+        "death vision lingers for the full 3.0s window"
+    );
+    // Expires after 3.0s.
+    run(&mut world, 3);
+    assert!(
+        !world.can_see_point(Team::Radiant, at + Vec2::from_ints(300, 0)),
+        "death vision expires after 3.0s"
+    );
+}
+
 /// A Dire archer that cannot walk and swings once every five seconds,
 /// reaching far enough to strike down a cliff.
 const CLIFF_ARCHER: bota_core::UnitDef = bota_core::UnitDef {

@@ -297,3 +297,209 @@ fn a_tower_drops_a_hero_that_walks_out_of_its_reach() {
         "the tower lets go the tick after the hero is out of reach"
     );
 }
+
+#[test]
+fn tower_aggro_priority_follows_live_742_tiers() {
+    use crate::game::UnitOrder;
+    use bota_core::{COURIER, SIEGE_CREEP};
+    let mut world = World::new();
+    let origin = Vec2::from_ints(5000, 5000);
+    let tower = world.spawn_unit(tower_def(1), Team::Radiant, origin);
+    let ally_hero = seat_hero(
+        &mut world,
+        0,
+        Team::Radiant,
+        origin + Vec2::from_ints(200, 0),
+    );
+    let ally_creep = world.spawn_unit(&TARGET, Team::Radiant, origin + Vec2::from_ints(0, 200));
+
+    // Place higher-priority units FARTHER than lower-priority units so distance cannot confound.
+    let p1_atk_hero = world.spawn_unit(&MELEE_CREEP, Team::Dire, origin + Vec2::from_ints(450, 0));
+    let p2_atk_tower = world.spawn_unit(&MELEE_CREEP, Team::Dire, origin + Vec2::from_ints(400, 0));
+    let p3_atk_ally = world.spawn_unit(&MELEE_CREEP, Team::Dire, origin + Vec2::from_ints(350, 0));
+    let p4_idle_creep = world.spawn_unit(&TARGET, Team::Dire, origin + Vec2::from_ints(300, 0));
+    let p5_siege = world.spawn_unit(&SIEGE_CREEP, Team::Dire, origin + Vec2::from_ints(250, 0));
+    let p6_courier = world.spawn_unit(&COURIER, Team::Dire, origin + Vec2::from_ints(200, 0));
+    world.settle();
+
+    world.set_order(
+        p1_atk_hero,
+        UnitOrder::Attack {
+            target: ally_hero,
+            last_seen: origin,
+        },
+    );
+    world.set_order(
+        p2_atk_tower,
+        UnitOrder::Attack {
+            target: tower,
+            last_seen: origin,
+        },
+    );
+    world.set_order(
+        p3_atk_ally,
+        UnitOrder::Attack {
+            target: ally_creep,
+            last_seen: origin,
+        },
+    );
+    world.set_order(
+        p5_siege,
+        UnitOrder::Attack {
+            target: tower,
+            last_seen: origin,
+        },
+    );
+
+    let reach = world.stats.get(tower).expect("settled").acquisition;
+    let pick = |world: &World| world.best_valid_in_range(tower, reach, &world.candidates());
+
+    assert_eq!(
+        pick(&world),
+        Some(p1_atk_hero),
+        "P1 attacking allied hero <=500u first"
+    );
+    world.despawn(p1_atk_hero);
+    assert_eq!(
+        pick(&world),
+        Some(p2_atk_tower),
+        "P2 attacking this tower beats closer P3/P4"
+    );
+    world.despawn(p2_atk_tower);
+    assert_eq!(
+        pick(&world),
+        Some(p3_atk_ally),
+        "P3 attacking other ally beats closer P4"
+    );
+    world.despawn(p3_atk_ally);
+    assert_eq!(
+        pick(&world),
+        Some(p4_idle_creep),
+        "P4 idle creep beats closer attacking Siege"
+    );
+    world.despawn(p4_idle_creep);
+    assert_eq!(
+        pick(&world),
+        Some(p5_siege),
+        "P5 siege creep beats closer courier"
+    );
+    world.despawn(p5_siege);
+    assert_eq!(pick(&world), Some(p6_courier), "P6 courier taken last");
+}
+
+#[test]
+fn tower_hero_aggro_triggers_at_500u_not_full_attack_reach() {
+    let mut world = World::new();
+    let origin = Vec2::from_ints(5000, 5000);
+    let tower = world.spawn_unit(tower_def(1), Team::Dire, origin);
+    let creep = world.spawn_unit(&TARGET, Team::Radiant, origin + Vec2::from_ints(300, 0));
+    // Enemy hero at 650u: inside tower attack reach (868u) but outside 500u hero-aggro trigger.
+    let hero = seat_hero(
+        &mut world,
+        0,
+        Team::Radiant,
+        origin + Vec2::from_ints(650, 0),
+    );
+    // Allied hero (Dire) far from tower (1000u) to also verify 500u is tower-to-attacker.
+    let victim = seat_hero(&mut world, 1, Team::Dire, origin + Vec2::from_ints(1000, 0));
+    world.settle();
+    world.set_target(tower, creep);
+
+    world.rouse_bystanders(hero, victim);
+    assert_eq!(
+        world.target_of(tower),
+        Some(creep),
+        "attack order at 650u (> 500u) does not pull tower aggro"
+    );
+
+    // Move attacker within 500u (450u); victim stays 1000u away from tower.
+    world.transform.get_mut(hero).expect("hero").pos = origin + Vec2::from_ints(450, 0);
+    world.rouse_bystanders(hero, victim);
+    assert_eq!(
+        world.target_of(tower),
+        Some(hero),
+        "attack order at 450u (<= 500u) pulls tower aggro even when victim > 500u away"
+    );
+}
+
+#[test]
+fn tower_ally_click_deaggro_demotes_hero_even_when_closer_or_only_siege_in_range() {
+    use bota_core::SIEGE_CREEP;
+    let mut world = World::new();
+    let origin = Vec2::from_ints(5000, 5000);
+    let tower = world.spawn_unit(tower_def(1), Team::Dire, origin);
+    // Hero is CLOSER to tower (300u) than the only other valid target (a Siege creep at 600u).
+    let hero = seat_hero(
+        &mut world,
+        0,
+        Team::Radiant,
+        origin + Vec2::from_ints(300, 0),
+    );
+    let siege = world.spawn_unit(
+        &SIEGE_CREEP,
+        Team::Radiant,
+        origin + Vec2::from_ints(600, 0),
+    );
+    world.settle();
+    world.set_target(tower, hero);
+
+    // Hero A-clicks full-HP (non-deniable) allied Siege creep, then immediately cancels with Stop.
+    attack_click(&mut world, siege);
+    stop_click(&mut world);
+    assert_eq!(
+        world.target_of(tower),
+        Some(siege),
+        "de-aggro demotes hero behind farther Siege creep and tower holds the new target"
+    );
+
+    // Also verify Call::Off still works at 650u (outside 500u aggro radius, inside 868u reach).
+    run(&mut world, rules::TOWER_RELEASE_COOLDOWN_TICKS);
+    world.transform.get_mut(hero).expect("hero").pos = origin + Vec2::from_ints(650, 0);
+    world.set_target(tower, hero);
+    attack_click(&mut world, siege);
+    stop_click(&mut world);
+    assert_eq!(
+        world.target_of(tower),
+        Some(siege),
+        "ally-click de-aggro remains active across full tower reach (868u)"
+    );
+}
+
+#[test]
+fn tower_same_tick_call_off_then_call_on_keeps_call_on_target() {
+    let mut world = World::new();
+    let origin = Vec2::from_ints(5000, 5000);
+    let tower = world.spawn_unit(tower_def(1), Team::Dire, origin);
+    let hero_a = seat_hero(
+        &mut world,
+        0,
+        Team::Radiant,
+        origin + Vec2::from_ints(300, 0),
+    );
+    let hero_b = seat_hero(
+        &mut world,
+        1,
+        Team::Radiant,
+        origin + Vec2::from_ints(400, 0),
+    );
+    let ally_creep = world.spawn_unit(&TARGET, Team::Radiant, origin + Vec2::from_ints(200, 0));
+    let dire_hero = seat_hero(&mut world, 2, Team::Dire, origin + Vec2::from_ints(250, 0));
+    world.settle();
+    world.set_target(tower, hero_a);
+
+    // Same tick: hero_a de-aggros (Call::Off), then hero_b aggros (Call::On <= 500u).
+    world.rouse_bystanders(hero_a, ally_creep);
+    world.rouse_bystanders(hero_b, dire_hero);
+    world.tick_targeting();
+
+    assert_eq!(
+        world.target_of(tower),
+        Some(hero_b),
+        "same-tick Call::On after Call::Off must keep Call::On's target rather than retargeting via stale demoted"
+    );
+    assert_eq!(
+        world.orders.get(tower).and_then(|o| o.demoted),
+        None,
+        "demoted is cleared on Call::On and never lingers"
+    );
+}

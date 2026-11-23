@@ -247,7 +247,7 @@ fn a_queued_allied_attack_releases_tower_aggro_through_the_real_order_path() {
         .find(|&&(lane, tier, _)| lane == bota_core::rules::LANE_MID && tier == 1)
         .unwrap()
         .2;
-    let at = tower_at - Vec2::from_ints(600, 0);
+    let at = tower_at - Vec2::from_ints(400, 0);
     let ally_at = tower_at - Vec2::from_ints(300, 0);
     let ours: Vec<_> = [
         Cheat::Teleport { at },

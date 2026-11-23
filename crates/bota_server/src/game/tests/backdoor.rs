@@ -68,13 +68,13 @@ fn a_base_building_halves_and_mends_damage_until_an_enemy_creep_comes_near() {
     let max = world.stats.get(rax).expect("settled").max_hp;
     assert!(held > 0);
     assert!(world.health.get(rax).expect("standing").hp < max);
-    for _ in 0..rules::TICKS_PER_SECOND {
+    for _ in 0..(2 * rules::TICKS_PER_SECOND) {
         world.step();
     }
     assert_eq!(
         world.health.get(rax).expect("standing").hp,
         max,
-        "what enemy blows took is mended within a second"
+        "what enemy blows took is mended at 90 HP/s"
     );
 
     let near = rules::RADIANT_ANCIENT_POS + Vec2::from_ints(600, 0);
@@ -128,4 +128,48 @@ fn every_tower_past_the_first_tier_shows_it_and_a_tier_one_never_does() {
             );
         }
     }
+}
+
+#[test]
+fn backdoor_protection_heals_at_90_hp_per_second() {
+    let mut world = World::on_map(map_of(MapId(0)));
+    fell_at(&mut world, rules::RADIANT_TOWERS[0].2);
+    let t2 = structure_at(&world, rules::RADIANT_TOWERS[1].2);
+    let hero = seat_hero(&mut world, 0, Team::Dire, Vec2::from_ints(9000, 9000));
+    world.settle();
+    world.fill_pools(t2);
+    // Deal a large pure hit so owed > 90 HP (halved by 50% backdoor = 250 HP owed).
+    world.hits.push_back(Hit {
+        proc: None,
+        blockable_source_team: None,
+        inflictor: None,
+        source: Some(hero),
+        target: t2,
+        amount: 500,
+        kind: DamageKind::Pure,
+        damage_amp_bp: rules::NOMINAL_BP,
+        attack: false,
+        spell: true,
+        striker: None,
+        pierces: false,
+        uphill: false,
+        effect: HitEffect::None,
+        laid: crate::game::Laid::NONE,
+        removal: false,
+        spares: false,
+        reflected: false,
+        riders: crate::game::Riders::NONE,
+        category: crate::game::Category::Plain,
+    });
+    world.step();
+    let after_hit = world.health.get(t2).expect("standing").hp;
+    for _ in 0..rules::TICKS_PER_SECOND {
+        world.step();
+    }
+    let after_one_sec = world.health.get(t2).expect("standing").hp;
+    assert_eq!(
+        (after_one_sec - after_hit).to_int(),
+        90,
+        "backdoor protection mends exactly 90 HP/s on T2 tower"
+    );
 }

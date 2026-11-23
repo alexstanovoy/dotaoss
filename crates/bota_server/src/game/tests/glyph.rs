@@ -419,10 +419,11 @@ fn a_glyphed_creep_tanks_the_tower_for_a_diving_hero_until_the_hero_hits_a_hero(
         at,
         Place::Tower { lane: 1, tier: 1 },
     );
-    let creep = world.spawn_unit(&TARGET, Team::Radiant, Vec2::from_ints(4500, 5000));
-    let diver = seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(4400, 5000));
+    let creep = world.spawn_unit(&TARGET, Team::Radiant, Vec2::from_ints(4600, 5000));
+    let diver = seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(4550, 5000));
     let foe = seat_hero(&mut world, 1, Team::Dire, Vec2::from_ints(4700, 5300));
     world.settle();
+    world.set_order(diver, crate::game::UnitOrder::Stand);
     world.fill_pools(creep);
     world.fill_pools(diver);
     // The creep is the first target in reach.

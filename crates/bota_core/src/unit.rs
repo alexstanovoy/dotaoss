@@ -731,7 +731,7 @@ const fn tower_of(index: usize) -> UnitDef {
     UnitDef {
         kind: UnitKind::Tower,
         auras: &TOWER_AURAS[index],
-        true_sight: rules::TOWER_ATTACK_RANGE,
+        true_sight: rules::TOWER_TRUE_SIGHT,
         max_hp: rules::TOWER_TIER_HP[index],
         damage: rules::TOWER_TIER_DAMAGE[index],
         damage_spread: rules::TOWER_DAMAGE_SPREAD,

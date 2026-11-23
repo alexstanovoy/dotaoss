@@ -229,10 +229,27 @@ impl World {
             .modifier(level, |talent| self.has_talent(carrier, talent), steps);
         let with = inflictor;
         let storm = storm_of(&aura).filter(|_| !(aura.breakable && self.broken(carrier)));
+        // Live Dota 7.42 (N=24,698): Tower Protection Aura adds target bound radius (900 + 24 = 924u).
+        let edge_inclusive = matches!(
+            aura.modifier,
+            AuraModifier::Kind(bota_core::ModifierKind::Guarded { .. })
+        );
+        let search_extra = if edge_inclusive {
+            i64::from(rules::units(64).raw)
+        } else {
+            0
+        };
         near.clear();
-        near.extend(spots.around(from, i64::from(reach.raw).abs()));
+        near.extend(spots.around(from, i64::from(reach.raw).abs() + search_extra));
         for target in near.iter().copied() {
-            let Some(there) = self.pos(target).filter(|at| at.within(from, reach)) else {
+            let bound = if edge_inclusive {
+                self.hull
+                    .get(target)
+                    .map_or(bota_proto::Fixed::ZERO, |hull| hull.bound)
+            } else {
+                bota_proto::Fixed::ZERO
+            };
+            let Some(there) = self.pos(target).filter(|at| at.within(from, reach + bound)) else {
                 continue;
             };
             if !self.reaches(&aura, side, carrier, target) {

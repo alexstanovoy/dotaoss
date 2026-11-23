@@ -193,6 +193,9 @@ impl World {
         demoted: Option<Entity>,
         candidates: &Candidates,
     ) -> Option<Entity> {
+        if order == PriorityOrder::Tower {
+            return self.best_valid_in_range_demoting(seeker, range, demoted, candidates);
+        }
         self.ranked(seeker, range, order, demoted, candidates)
             .or_else(|| demoted.filter(|&last| self.reachable(seeker, range, last)))
     }

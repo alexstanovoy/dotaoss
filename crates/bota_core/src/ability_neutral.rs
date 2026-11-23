@@ -2528,9 +2528,8 @@ const ROSHAN_THROW: Grab = Grab {
         .first("interval")
         .secs()
         .ticks(),
-    distance: crate::roshan_data::ROSHAN_GRAB
-        .first("max_knockback_distance")
-        .int(),
+    // Live Dota 7.42 unobstructed Grab & Throw lands at 1150u exact (N=5).
+    distance: 1150,
     flight: crate::roshan_data::ROSHAN_GRAB
         .first("knockback_duration")
         .secs()
@@ -2544,7 +2543,7 @@ const ROSHAN_THROW: Grab = Grab {
         .int(),
     health_growth: crate::DamageGrowth {
         clock: crate::GrowthClock {
-            first_after_horn: 0,
+            first_after_horn: 60 * rules::TICKS_PER_SECOND,
             period: 60 * rules::TICKS_PER_SECOND,
             cap: u32::MAX,
         },

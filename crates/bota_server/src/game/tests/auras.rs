@@ -135,6 +135,36 @@ fn a_tower_guards_only_the_heroes_of_its_own_side_that_stand_by_it() {
 }
 
 #[test]
+fn tower_protection_aura_includes_target_bound_radius() {
+    let mut world = World::new();
+    let origin = Vec2::from_ints(5000, 5000);
+    world.spawn_unit(tower_def(1), Team::Radiant, origin);
+    // Live Dota 7.42 (N=24,698): 900 + hero bound (24) = 924u edge-inclusive.
+    let edge_in = world.spawn_hero(
+        Team::Radiant,
+        origin + Vec2::from_ints(rules::TOWER_AURA_RADIUS + 20, 0),
+        SlotId(0),
+        HeroId::SHADOW_FIEND,
+    );
+    let edge_out = world.spawn_hero(
+        Team::Radiant,
+        origin + Vec2::from_ints(rules::TOWER_AURA_RADIUS + 30, 0),
+        SlotId(1),
+        HeroId::SHADOW_FIEND,
+    );
+    world.settle();
+    world.step();
+    assert!(
+        carries(&world, edge_in, GUARDED_EFFECT),
+        "hero at 920u (<= 900 + 24) receives tower protection aura"
+    );
+    assert!(
+        !carries(&world, edge_out, GUARDED_EFFECT),
+        "hero at 930u (> 900 + 24) does not receive tower protection aura"
+    );
+}
+
+#[test]
 fn a_flagbearer_inspires_the_creeps_of_its_own_side_around_it() {
     let mut world = World::new();
     world.spawn_unit(
