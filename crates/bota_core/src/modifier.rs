@@ -409,6 +409,59 @@ pub enum ModifierKind {
     /// Sven travelling with Aghanim's Scepter alt-cast Storm Hammer
     /// (`modifier_sven_stormbolt_hide`): hidden, invulnerable, and untargetable.
     StormboltHide,
+    /// Hexed into a critter (reusable for Lion Hex, Scythe of Vyse, Shadow Shaman):
+    /// sets base movement speed to `movespeed`, silences, mutes items, and disarms;
+    /// does not break passives. Instantly destroys illusions on apply.
+    Hexed {
+        movespeed: i32,
+        effect: EffectId,
+    },
+    /// Lion's Earth Spike stun (`modifier_lion_impale`): stunned, strong-dispellable.
+    EarthSpikeStun,
+    /// Lion's Mana Drain tether (`modifier_lion_mana_drain`): slows enemies (with True Sight)
+    /// or hastens allies while channeled.
+    ManaDrain {
+        move_pct: i32,
+        ally: bool,
+    },
+    /// Lion's Aghanim's Shard Mana Drain buff (`modifier_lion_mana_drain_immunity`):
+    /// Debuff Immunity and bonus magic resistance while channeling.
+    ManaDrainImmunity {
+        magic_resist_pct: i32,
+    },
+    /// Lion's Finger of Death 0.25s delay marker (`modifier_lion_finger_of_death`):
+    /// resolves magical damage and Scepter splash on expiry unless dodged.
+    FingerOfDeathDelay {
+        damage: i32,
+        damage_amp_bp: i32,
+        splash_radius: i32,
+        grace_ticks: u32,
+    },
+    /// Lion's Finger of Death 3.0s kill-stack grace period
+    /// (`modifier_lion_finger_of_death_delay`).
+    FingerOfDeathGrace,
+    /// Lion's permanent Finger of Death kill stack counter
+    /// (`modifier_lion_finger_of_death_kill_counter`), kept through death.
+    FingerOfDeathKillCounter {
+        count: u32,
+    },
+    /// Lion's empowered melee cleaving fist (`modifier_lion_finger_punch`):
+    /// overrides attack to melee (`250` range), grants `+30` MS, bonus physical damage,
+    /// and melee cleave.
+    FingerPunch {
+        level: u8,
+        cleave_pct: u8,
+    },
+    /// Lion's To Hell innate buff (`modifier_lion_to_hell_and_back_buff`):
+    /// `+20%` outgoing debuff duration amp while a killed/assisted enemy hero is dead.
+    ToHellAndBackBuff {
+        debuff_amp_pct: i32,
+    },
+    /// Lion's Back From Hell innate buff (`modifier_lion_to_hell_and_back_respawn_buff`):
+    /// `+15%` spell amp for `90s` after respawn/Aegis until Lion gets a kill or assist.
+    ToHellAndBackRespawnBuff {
+        spell_amp_pct: i32,
+    },
 }
 
 impl ModifierKind {
@@ -504,6 +557,20 @@ impl ModifierKind {
             ModifierKind::GodsStrength { .. } => EffectId::GODS_STRENGTH,
             ModifierKind::WrathOfGod => EffectId::WRATH_OF_GOD,
             ModifierKind::StormboltHide => EffectId::STORMBOLT_HIDE,
+            ModifierKind::Hexed { effect, .. } => effect,
+            ModifierKind::EarthSpikeStun => EffectId::LION_IMPALE,
+            ModifierKind::ManaDrain { .. } => EffectId::LION_MANA_DRAIN,
+            ModifierKind::ManaDrainImmunity { .. } => EffectId::LION_MANA_DRAIN_IMMUNITY,
+            ModifierKind::FingerOfDeathDelay { .. } => EffectId::LION_FINGER_OF_DEATH,
+            ModifierKind::FingerOfDeathGrace => EffectId::LION_FINGER_OF_DEATH_DELAY,
+            ModifierKind::FingerOfDeathKillCounter { .. } => {
+                EffectId::LION_FINGER_OF_DEATH_KILL_COUNTER
+            }
+            ModifierKind::FingerPunch { .. } => EffectId::LION_FINGER_PUNCH,
+            ModifierKind::ToHellAndBackBuff { .. } => EffectId::LION_TO_HELL_AND_BACK_BUFF,
+            ModifierKind::ToHellAndBackRespawnBuff { .. } => {
+                EffectId::LION_TO_HELL_AND_BACK_RESPAWN_BUFF
+            }
         }
     }
 
@@ -529,14 +596,25 @@ impl ModifierKind {
     }
 
     /// Whether wearing it keeps a unit from hiding: it is seen though it would be invisible,
-    /// as a dismember's hold reveals what it holds (Dota 7.31).
+    /// as a dismember's hold or enemy Mana Drain reveals what it holds.
     pub const fn reveals(self) -> bool {
-        matches!(self, ModifierKind::Dismembered { .. })
+        matches!(
+            self,
+            ModifierKind::Dismembered { .. } | ModifierKind::ManaDrain { ally: false, .. }
+        )
     }
 
     /// Whether wearing it keeps a unit from using items: Dota's `MODIFIER_STATE_MUTED`.
     pub const fn mutes(self) -> bool {
-        matches!(self, ModifierKind::HookFollowthrough)
+        matches!(
+            self,
+            ModifierKind::HookFollowthrough | ModifierKind::Hexed { .. }
+        )
+    }
+
+    /// The permanent Finger of Death kill stacks, `count` of them.
+    pub const fn finger_kills(count: u32) -> ModifierKind {
+        ModifierKind::FingerOfDeathKillCounter { count }
     }
 
     /// The souls the necromastery holds, `count` of them.
@@ -575,8 +653,10 @@ impl ModifierKind {
             ModifierKind::Control { control, .. } => control == kind,
             ModifierKind::DelayedSpell { .. }
             | ModifierKind::Stunned
+            | ModifierKind::EarthSpikeStun
             | ModifierKind::HookFollowthrough
             | ModifierKind::StormboltHide => kind == Control::Stun,
+            ModifierKind::Hexed { .. } => matches!(kind, Control::Silence | Control::Disarm),
             ModifierKind::Swallowed { lock_ticks } => lock_ticks > 0 && kind == Control::Stun,
             ModifierKind::Rooted => kind == Control::Root,
             ModifierKind::Disarmed => kind == Control::Disarm,
@@ -588,13 +668,18 @@ impl ModifierKind {
         match self {
             ModifierKind::DelayedSpell { .. }
             | ModifierKind::Stunned
+            | ModifierKind::EarthSpikeStun
             | ModifierKind::Control {
                 control: Control::Stun,
                 ..
             } => StatusFlags::STUNNED,
             ModifierKind::Swallowed { lock_ticks } if lock_ticks > 0 => StatusFlags::STUNNED,
-            ModifierKind::Shielded | ModifierKind::SpellImmunity => StatusFlags::MAGIC_IMMUNE,
-            ModifierKind::Slowed { .. } => StatusFlags::SLOWED,
+            ModifierKind::Shielded
+            | ModifierKind::SpellImmunity
+            | ModifierKind::ManaDrainImmunity { .. } => StatusFlags::MAGIC_IMMUNE,
+            ModifierKind::Slowed { .. } | ModifierKind::ManaDrain { ally: false, .. } => {
+                StatusFlags::SLOWED
+            }
             ModifierKind::Shadowraze { slow_pct, .. } if slow_pct > 0 => StatusFlags::SLOWED,
             ModifierKind::Burning { .. }
             | ModifierKind::Dismembered { .. }
@@ -649,6 +734,7 @@ impl ModifierKind {
             ModifierKind::FleshHeap { count }
             | ModifierKind::FountainDamage { stacks: count }
             | ModifierKind::Souls { count }
+            | ModifierKind::FingerOfDeathKillCounter { count }
             | ModifierKind::NeutralUpgrade { count } => Some(count),
             ModifierKind::Feasting { souls, .. } | ModifierKind::FeastLinger { souls } => {
                 Some(souls as u32)

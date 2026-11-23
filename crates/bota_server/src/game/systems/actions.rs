@@ -137,15 +137,37 @@ impl World {
         bota_core::lengthened_reach(range, bonus)
     }
 
+    /// Effective base cast range of `id` for `entity` at `level` (1-based),
+    /// accounting for per-level ranges, talents, and Aghanim's upgrades.
+    pub(crate) fn ability_cast_range(
+        &self,
+        entity: Entity,
+        id: bota_proto::AbilityId,
+        level: u8,
+        allied: bool,
+    ) -> i32 {
+        let idx = usize::from(level.max(1) - 1);
+        if id == bota_proto::AbilityId::EARTH_SPIKE {
+            return self
+                .talented(entity, rules::EARTH_SPIKE_RANGE_VALUE, idx)
+                .int();
+        }
+        if id == bota_proto::AbilityId::HEX {
+            return rules::HEX_RANGE[idx.min(rules::HEX_RANGE.len() - 1)];
+        }
+        bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
+    }
+
     /// How far a pending cast is walked into before what the caster carries lengthens it.
     fn own_reach(&self, entity: Entity, pending: PendingCast) -> i32 {
         match pending {
             PendingCast::Ability { slot, target } => {
                 let id = self.ability_in(entity, slot);
+                let level = self.carried_level(entity, id);
                 let allied = self
                     .unit_aimed_at(target)
                     .is_some_and(|mark| self.can_swallow_ally(entity, id, mark));
-                bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
+                self.ability_cast_range(entity, id, level, allied)
             }
             PendingCast::Item { slot, target } => {
                 let Some(def) = self.item_def_in(entity, usize::from(slot.0)) else {

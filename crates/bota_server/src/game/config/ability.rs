@@ -267,6 +267,55 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     ),
     // Innate.
     (AbilityId::WRATH_OF_GOD, INERT),
+    (
+        AbilityId::EARTH_SPIKE,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_earth_spike(
+                    caster,
+                    level_of(world, caster, AbilityId::EARTH_SPIKE),
+                    target,
+                ))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::HEX,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_hex(caster, level_of(world, caster, AbilityId::HEX), target))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::MANA_DRAIN,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_mana_drain(
+                    caster,
+                    level_of(world, caster, AbilityId::MANA_DRAIN),
+                    target,
+                ))
+            },
+            on_during: World::mana_drain_holds,
+            on_cancel: World::mana_drain_ends,
+            on_complete: World::mana_drain_ends,
+        },
+    ),
+    (
+        AbilityId::FINGER_OF_DEATH,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                let level = level_of(world, caster, AbilityId::FINGER_OF_DEATH).min(2);
+                plain(world.cast_finger_of_death(caster, level, target))
+            },
+            ..INERT
+        },
+    ),
+    // Innate.
+    (AbilityId::TO_HELL_AND_BACK, INERT),
 ];
 
 /// Every ability's hooks, indexed by [`AbilityId`] like

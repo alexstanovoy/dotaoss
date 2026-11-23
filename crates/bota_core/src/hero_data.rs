@@ -151,6 +151,8 @@ pub struct TargetFlags(u32);
 impl TargetFlags {
     pub const NONE: TargetFlags = TargetFlags(0);
     pub const MAGIC_IMMUNE_ENEMIES: TargetFlags = TargetFlags(1 << 0);
+    pub const FOW_VISIBLE: TargetFlags = TargetFlags(1 << 1);
+    pub const NO_INVIS: TargetFlags = TargetFlags(1 << 2);
 
     /// Both sets of flags.
     pub const fn and(self, other: TargetFlags) -> TargetFlags {

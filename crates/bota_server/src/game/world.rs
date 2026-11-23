@@ -300,6 +300,12 @@ world_tables! {
         pub prd: crate::game::PrdBank;
         /// The Storm Hammer each entity that is one is flying.
         pub storm_bolt: crate::game::StormBolt;
+        /// The Earth Spike wave each entity that is one is travelling.
+        pub earth_spike: crate::game::EarthSpike;
+        /// Active Mana Drain channel state on Lion.
+        pub mana_drain: crate::game::ManaDrainState;
+        /// Dead enemy heroes tracked by Lion's To Hell innate.
+        pub to_hell_victims: crate::game::ToHellVictims;
     }
 
     derived {
@@ -993,6 +999,7 @@ impl World {
         self.tick_shockwaves();
         self.tick_grenades();
         self.tick_storm_bolts();
+        self.tick_earth_spikes();
         self.tick_boulders();
         self.tick_area_waves();
         self.tick_feasts();

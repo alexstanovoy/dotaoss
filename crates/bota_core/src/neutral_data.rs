@@ -652,8 +652,8 @@ pub(crate) const NPC_DOTA_NEUTRAL_GRANITE_GOLEM: NeutralUnitData = NeutralUnitDa
     base_attack_speed: 150,
     ancient: true,
     magic_resist: 30,
-    attack_backswing: D::of("0.5"),
     turn_rate: D::of("0.5"),
+    attack_backswing: D::of("0.5"),
     ..NeutralUnitData::DEFAULT
 };
 
@@ -676,8 +676,8 @@ pub(crate) const NPC_DOTA_NEUTRAL_SMALL_THUNDER_LIZARD: NeutralUnitData = Neutra
     projectile_speed: Some(1500),
     ancient: true,
     magic_resist: 50,
-    attack_backswing: D::of("0.56"),
     turn_rate: D::of("0.5"),
+    attack_backswing: D::of("0.56"),
     ..NeutralUnitData::DEFAULT
 };
 

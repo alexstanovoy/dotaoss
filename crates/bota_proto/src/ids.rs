@@ -56,6 +56,8 @@ impl HeroId {
     pub const SHADOW_FIEND: HeroId = HeroId(1);
     /// Sven, the rogue knight.
     pub const SVEN: HeroId = HeroId(2);
+    /// Lion, the demon witch.
+    pub const LION: HeroId = HeroId(3);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -134,6 +136,20 @@ impl AbilityId {
     /// Sven's Wrath of God (`sven_wrath_of_god`): innate bonus attack damage
     /// from Strength, scaling with hero level.
     pub const WRATH_OF_GOD: AbilityId = AbilityId(104);
+    /// Lion's Earth Spike (`lion_impale`): a line or cone of rock spikes that
+    /// damages and stuns enemies.
+    pub const EARTH_SPIKE: AbilityId = AbilityId(105);
+    /// Lion's Hex (`lion_voodoo`): instantly transforms an enemy into a frog.
+    pub const HEX: AbilityId = AbilityId(106);
+    /// Lion's Mana Drain (`lion_mana_drain`): channels to drain mana from
+    /// enemies or transfer mana to allies.
+    pub const MANA_DRAIN: AbilityId = AbilityId(107);
+    /// Lion's Finger of Death (`lion_finger_of_death`): delayed magical burst
+    /// with permanent kill stacks and empowered melee fist.
+    pub const FINGER_OF_DEATH: AbilityId = AbilityId(108);
+    /// Lion's To Hell and Back (`lion_to_hell_and_back`): innate debuff amp on
+    /// kills/assists and spell amp on respawn.
+    pub const TO_HELL_AND_BACK: AbilityId = AbilityId(109);
 }
 
 /// Selects one purchasable item.
@@ -529,6 +545,30 @@ impl EffectId {
     /// Sven travelling with Aghanim's Scepter alt-cast Storm Hammer
     /// (`modifier_sven_stormbolt_hide`): hidden and invulnerable in flight.
     pub const STORMBOLT_HIDE: EffectId = EffectId(142);
+    /// Lion's Earth Spike stun (`modifier_lion_impale`).
+    pub const LION_IMPALE: EffectId = EffectId(143);
+    /// Lion's Hex (`modifier_lion_voodoo`).
+    pub const LION_VOODOO: EffectId = EffectId(144);
+    /// Lion's Mana Drain tether slow or ally speed buff (`modifier_lion_mana_drain`).
+    pub const LION_MANA_DRAIN: EffectId = EffectId(145);
+    /// Lion's Aghanim's Shard Mana Drain debuff immunity and magic resistance
+    /// (`modifier_lion_mana_drain_immunity`).
+    pub const LION_MANA_DRAIN_IMMUNITY: EffectId = EffectId(146);
+    /// Lion's Finger of Death 0.25s delay marker (`modifier_lion_finger_of_death`).
+    pub const LION_FINGER_OF_DEATH: EffectId = EffectId(147);
+    /// Lion's Finger of Death 3s kill-stack grace period
+    /// (`modifier_lion_finger_of_death_delay`).
+    pub const LION_FINGER_OF_DEATH_DELAY: EffectId = EffectId(148);
+    /// Lion's permanent Finger of Death kill stack counter
+    /// (`modifier_lion_finger_of_death_kill_counter`).
+    pub const LION_FINGER_OF_DEATH_KILL_COUNTER: EffectId = EffectId(149);
+    /// Lion's empowered melee cleaving fist (`modifier_lion_finger_punch`).
+    pub const LION_FINGER_PUNCH: EffectId = EffectId(150);
+    /// Lion's To Hell debuff duration amp (`modifier_lion_to_hell_and_back_buff`).
+    pub const LION_TO_HELL_AND_BACK_BUFF: EffectId = EffectId(151);
+    /// Lion's Back From Hell respawn spell amp
+    /// (`modifier_lion_to_hell_and_back_respawn_buff`).
+    pub const LION_TO_HELL_AND_BACK_RESPAWN_BUFF: EffectId = EffectId(152);
 }
 
 /// An index into a unit's ability slots, as listed in

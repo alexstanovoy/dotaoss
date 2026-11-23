@@ -2,7 +2,7 @@
 
 use bota_proto::{AbilityId, Attribute, Attributes, Fixed, HeroId};
 
-use crate::heroes::{pudge, shadow_fiend, sven};
+use crate::heroes::{lion, pudge, shadow_fiend, sven};
 use crate::table::placed_by_id;
 use crate::{TalentTree, UnitDef, rules};
 
@@ -28,7 +28,12 @@ pub struct HeroDef {
 }
 
 /// Every hero, each carrying its id; [`HEROES`] places them by it.
-const HERO_ROWS: &[HeroDef] = &[pudge::HERO_DEF, shadow_fiend::HERO_DEF, sven::HERO_DEF];
+const HERO_ROWS: &[HeroDef] = &[
+    pudge::HERO_DEF,
+    shadow_fiend::HERO_DEF,
+    sven::HERO_DEF,
+    lion::HERO_DEF,
+];
 
 /// How many hero ids the protocol has ever handed out.
 pub const HERO_COUNT: usize = HERO_ROWS.len();

@@ -36,6 +36,7 @@ pub(crate) fn stats() -> Stats {
         armor: Fixed::ZERO,
         magic_resist_bp: 0,
         status_resist_bp: 0,
+        debuff_amp_pct: 0,
         physical_amp_bp: rules::NOMINAL_BP,
         magic_amp_bp: rules::NOMINAL_BP,
         pure_amp_bp: rules::NOMINAL_BP,

@@ -1312,7 +1312,10 @@ fn the_talent_trees_are_shadow_fiends_and_pudges() {
             crate::catalog::has_talents(id as u16),
             matches!(
                 hero.key,
-                "npc_dota_hero_nevermore" | "npc_dota_hero_pudge" | "npc_dota_hero_sven"
+                "npc_dota_hero_nevermore"
+                    | "npc_dota_hero_pudge"
+                    | "npc_dota_hero_sven"
+                    | "npc_dota_hero_lion"
             ),
             "{}",
             hero.key

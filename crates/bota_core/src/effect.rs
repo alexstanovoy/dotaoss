@@ -325,6 +325,31 @@ const EFFECT_ROWS: &[EffectDef] = &[
         ..hidden(141, "modifier_sven_wrath_of_god")
     },
     buff(142, "modifier_sven_stormbolt_hide"),
+    EffectDef {
+        strong_dispellable: true,
+        ..debuff(143, "modifier_lion_impale")
+    },
+    EffectDef {
+        strong_dispellable: true,
+        ..debuff(144, "modifier_lion_voodoo")
+    },
+    EffectDef {
+        per_source: true,
+        ..debuff(145, "modifier_lion_mana_drain")
+    },
+    buff(146, "modifier_lion_mana_drain_immunity"),
+    EffectDef {
+        per_source: true,
+        ..debuff(147, "modifier_lion_finger_of_death")
+    },
+    EffectDef {
+        per_source: true,
+        ..debuff(148, "modifier_lion_finger_of_death_delay")
+    },
+    gathered(149, "modifier_lion_finger_of_death_kill_counter"),
+    buff(150, "modifier_lion_finger_punch"),
+    buff(151, "modifier_lion_to_hell_and_back_buff"),
+    buff(152, "modifier_lion_to_hell_and_back_respawn_buff"),
 ];
 
 /// How many effect ids the protocol has ever handed out, retired ones

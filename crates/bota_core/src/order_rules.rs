@@ -46,6 +46,12 @@ pub const fn aimed_right(aim: Aim, target: &Target) -> bool {
     }
 }
 
+/// Whether an order has the target shape an ability definition takes.
+#[must_use]
+pub const fn ability_aimed_right(def: &AbilityDef, target: &Target) -> bool {
+    aimed_right(def.aim, target) || (def.point_or_unit && matches!(target, Target::Unit(_)))
+}
+
 /// Whether a carried item can be used at all, before its cooldown or charges.
 pub fn item_usability(aim: Option<Aim>, mute: u32, illusion: bool) -> Result<Aim, RejectReason> {
     if mute > 0 {

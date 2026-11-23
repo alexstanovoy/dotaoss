@@ -885,11 +885,14 @@ impl World {
         if let Some(reason) = self.cast_blocked(unit, ability, def) {
             return Err(reason);
         }
-        if !aimed_right(def.aim, target) {
+        if !bota_core::ability_aimed_right(def, target) {
             return Err(RejectReason::WrongTargetKind);
         }
         if let Target::Unit(target) = target {
             let mark = self.seen_by(seat, *target)?;
+            if ability.id == bota_proto::AbilityId::MANA_DRAIN && mark == unit {
+                return Err(RejectReason::WrongTargetKind);
+            }
             if !self.can_swallow_ally(unit, ability.id, mark) {
                 if def.at_an_enemy && !self.hostile(unit, mark) {
                     return Err(RejectReason::WrongTargetKind);

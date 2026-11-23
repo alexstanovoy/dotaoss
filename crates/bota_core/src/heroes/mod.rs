@@ -30,9 +30,12 @@
 //!    the front end's own, found by the Dota key; bota carries only the ids,
 //!    the keys and the numbers.
 
+pub mod lion;
 pub mod pudge;
 pub mod shadow_fiend;
 pub mod sven;
+
+pub use lion::{LION, LION_TALENTS, earth_spike_travel_distance, finger_of_death_damage};
 
 pub use pudge::{PUDGE, dismember_bite_damage, dismember_bite_tick};
 pub use shadow_fiend::{

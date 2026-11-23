@@ -215,6 +215,16 @@ pub(super) const fn modifier_hash_tag(kind: &ModifierKind) -> u8 {
         ModifierKind::GodsStrength { .. } => 71,
         ModifierKind::WrathOfGod => 72,
         ModifierKind::StormboltHide => 73,
+        ModifierKind::Hexed { .. } => 74,
+        ModifierKind::EarthSpikeStun => 75,
+        ModifierKind::ManaDrain { .. } => 76,
+        ModifierKind::ManaDrainImmunity { .. } => 77,
+        ModifierKind::FingerOfDeathDelay { .. } => 78,
+        ModifierKind::FingerOfDeathGrace => 79,
+        ModifierKind::FingerOfDeathKillCounter { .. } => 80,
+        ModifierKind::FingerPunch { .. } => 81,
+        ModifierKind::ToHellAndBackBuff { .. } => 82,
+        ModifierKind::ToHellAndBackRespawnBuff { .. } => 83,
     }
 }
 
@@ -248,11 +258,14 @@ impl StateHash for ModifierKind {
             | ModifierKind::TwinGateActive
             | ModifierKind::HookFollowthrough
             | ModifierKind::WrathOfGod
-            | ModifierKind::StormboltHide => {}
+            | ModifierKind::StormboltHide
+            | ModifierKind::EarthSpikeStun
+            | ModifierKind::FingerOfDeathGrace => {}
             ModifierKind::FountainDamage { stacks }
             | ModifierKind::NeutralUpgrade { count: stacks }
             | ModifierKind::FleshHeap { count: stacks }
-            | ModifierKind::Souls { count: stacks } => fnv.u32(stacks),
+            | ModifierKind::Souls { count: stacks }
+            | ModifierKind::FingerOfDeathKillCounter { count: stacks } => fnv.u32(stacks),
             ModifierKind::Mending { per_tick, breaks }
             | ModifierKind::Clarity { per_tick, breaks } => {
                 fnv.i32(per_tick.raw);
@@ -269,7 +282,37 @@ impl StateHash for ModifierKind {
             | ModifierKind::Ethereal { pct }
             | ModifierKind::MeatShield { amount: pct }
             | ModifierKind::RuneShield { left: pct }
-            | ModifierKind::WarcryBarrier { left: pct } => fnv.i32(pct),
+            | ModifierKind::WarcryBarrier { left: pct }
+            | ModifierKind::ManaDrainImmunity {
+                magic_resist_pct: pct,
+            }
+            | ModifierKind::ToHellAndBackBuff {
+                debuff_amp_pct: pct,
+            }
+            | ModifierKind::ToHellAndBackRespawnBuff { spell_amp_pct: pct } => fnv.i32(pct),
+            ModifierKind::Hexed { movespeed, effect } => {
+                fnv.i32(movespeed);
+                effect.state_hash(fnv);
+            }
+            ModifierKind::ManaDrain { move_pct, ally } => {
+                fnv.i32(move_pct);
+                fnv.some(ally);
+            }
+            ModifierKind::FingerOfDeathDelay {
+                damage,
+                damage_amp_bp,
+                splash_radius,
+                grace_ticks,
+            } => {
+                fnv.i32(damage);
+                fnv.i32(damage_amp_bp);
+                fnv.i32(splash_radius);
+                fnv.u32(grace_ticks);
+            }
+            ModifierKind::FingerPunch { level, cleave_pct } => {
+                fnv.u8(level);
+                fnv.u8(cleave_pct);
+            }
             ModifierKind::Warcry {
                 armor,
                 move_pct,

@@ -1545,8 +1545,8 @@ pub(crate) const ITEM_GREATER_CRIT: ItemData = ItemData {
 pub(crate) const ITEM_RECIPE_REVENANTS_BROOCH: ItemData = ItemData {
     id: ItemId(120),
     key: "item_recipe_revenants_brooch",
-    purchasable: false,
     behavior: B::NONE,
+    purchasable: false,
     ..ItemData::DEFAULT
 };
 
@@ -1753,8 +1753,8 @@ pub(crate) const ITEM_RECIPE_BUCKLER: ItemData = ItemData {
     id: ItemId(135),
     key: "item_recipe_buckler",
     cost: 250,
-    dispel: Dispel::Basic,
     behavior: B::NONE,
+    dispel: Dispel::Basic,
     ..ItemData::DEFAULT
 };
 

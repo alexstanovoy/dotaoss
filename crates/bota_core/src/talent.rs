@@ -64,6 +64,22 @@ pub enum Talent {
     StormHammerStun,
     /// +50% God's Strength damage.
     GodsStrengthDamage,
+    /// +20 Movement Speed (`special_bonus_movement_speed_20`).
+    MoveSpeed20,
+    /// +10% Mana Drain slow / ally movement speed.
+    ManaDrainSlow,
+    /// +45 Mana Drain mana per second.
+    ManaDrainRate,
+    /// -2s Hex cooldown.
+    HexCooldown,
+    /// Earth Spike affects a 30° cone.
+    EarthSpikeCone,
+    /// +20 Finger of Death damage per kill.
+    FingerDamagePerKill,
+    /// +600 Earth Spike cast range and travel distance.
+    EarthSpikeRange,
+    /// +250 AoE Hex radius.
+    HexAoe,
 }
 
 impl Talent {
@@ -98,6 +114,14 @@ impl Talent {
             Talent::StormHammerCooldown => "special_bonus_unique_sven_stormhammer_cooldown",
             Talent::StormHammerStun => "special_bonus_unique_sven_4",
             Talent::GodsStrengthDamage => "special_bonus_unique_sven_2",
+            Talent::MoveSpeed20 => "special_bonus_movement_speed_20",
+            Talent::ManaDrainSlow => "special_bonus_unique_lion_6",
+            Talent::ManaDrainRate => "special_bonus_unique_lion_11",
+            Talent::HexCooldown => "special_bonus_unique_lion_5",
+            Talent::EarthSpikeCone => "special_bonus_unique_lion_10",
+            Talent::FingerDamagePerKill => "special_bonus_unique_lion_8",
+            Talent::EarthSpikeRange => "special_bonus_unique_lion_2",
+            Talent::HexAoe => "special_bonus_unique_lion_4",
         }
     }
 }
@@ -134,6 +158,12 @@ pub const TALENT_ARMOR: i32 = crate::heroes_data::SPECIAL_BONUS_ARMOR_5
 /// Percent of spell damage the generic `special_bonus_spell_lifesteal_8` heals: its imported
 /// `value`.
 pub const TALENT_SPELL_LIFESTEAL_PCT: i32 = crate::heroes_data::SPECIAL_BONUS_SPELL_LIFESTEAL_8
+    .value("value")
+    .first()
+    .int();
+
+/// Flat movement speed the generic `special_bonus_movement_speed_20` gives: its imported `value`.
+pub const TALENT_MOVE_SPEED_20: i32 = crate::heroes_data::SPECIAL_BONUS_MOVEMENT_SPEED_20
     .value("value")
     .first()
     .int();

@@ -59,6 +59,8 @@ pub struct Stats {
     /// Share taken off the durations of stuns, fears and slows, in basis
     /// points where 10_000 is everything and zero is nothing.
     pub status_resist_bp: i32,
+    /// Percent added to the duration of outgoing debuffs applied by this unit.
+    pub debuff_amp_pct: i32,
     /// Scale on physical damage it deals, in basis points where 10_000 is
     /// nominal.
     pub physical_amp_bp: i32,

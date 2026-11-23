@@ -119,6 +119,10 @@ impl Behavior {
     pub const NORMAL_WHEN_STOLEN: Behavior = Behavior(1 << 23);
     /// Does not interrupt ongoing movement orders.
     pub const DONT_CANCEL_MOVEMENT: Behavior = Behavior(1 << 24);
+    /// Skipped when assigning default keybinds (used on some innates).
+    pub const SKIP_FOR_KEYBINDS: Behavior = Behavior(1 << 25);
+    /// Supports alternate-cast toggle (`Order::ToggleAuto`).
+    pub const ALT_CASTABLE: Behavior = Behavior(1 << 26);
 
     /// Both sets of flags.
     pub const fn and(self, other: Behavior) -> Behavior {

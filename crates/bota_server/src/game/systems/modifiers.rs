@@ -43,6 +43,8 @@ fn shortened_by_resistance(kind: ModifierKind) -> bool {
         _ => matches!(
             kind,
             ModifierKind::Stunned
+                | ModifierKind::EarthSpikeStun
+                | ModifierKind::Hexed { .. }
                 | ModifierKind::Dismembered { .. }
                 | ModifierKind::Feared
                 | ModifierKind::Slowed { .. }
@@ -233,6 +235,19 @@ impl World {
     /// resistance, down to one tick.
     pub fn put_modifier(&mut self, on: Entity, mut modifier: Modifier) {
         if let Some(ticks) = modifier.ticks_left {
+            let ticks = if shortened_by_resistance(modifier.kind) {
+                let amp = modifier
+                    .source
+                    .and_then(|s| self.stats.get(s))
+                    .map_or(0, |st| st.debuff_amp_pct);
+                if amp != 0 {
+                    ((i64::from(ticks) * i64::from(100 + amp)) / 100).max(1) as u32
+                } else {
+                    ticks
+                }
+            } else {
+                ticks
+            };
             modifier.ticks_left = Some(resisted_ticks(&self.stats, on, modifier.kind, ticks));
         }
         self.store_modifier(on, modifier);
@@ -377,6 +392,21 @@ impl World {
             for modifier in held.drain(..) {
                 match modifier.kind {
                     ModifierKind::ItemBuff { .. } => self.tick_item_interval(entity, modifier),
+                    ModifierKind::FingerOfDeathDelay {
+                        damage,
+                        damage_amp_bp,
+                        splash_radius,
+                        grace_ticks,
+                    } if modifier.ticks_left == Some(1) => {
+                        self.resolve_finger_of_death(
+                            entity,
+                            modifier.source,
+                            damage,
+                            damage_amp_bp,
+                            splash_radius,
+                            grace_ticks,
+                        );
+                    }
                     ModifierKind::Burning {
                         amount,
                         kind,

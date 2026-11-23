@@ -44,6 +44,7 @@ mod item_visibility;
 mod items;
 mod jungle;
 mod kill_credit;
+mod lion;
 mod local;
 mod lotus;
 mod magic_block;

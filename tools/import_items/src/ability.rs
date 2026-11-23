@@ -81,7 +81,8 @@ pub const HERO_LEVELUP: &str = "hero_levelup";
 const MAX_HERO_LEVEL: i64 = 30;
 
 /// The `AbilityBehavior` flags an ability may carry.
-pub const BEHAVIORS: [&str; 18] = [
+pub const BEHAVIORS: [&str; 20] = [
+    "ALT_CASTABLE",
     "AOE",
     "AURA",
     "CHANNELLED",
@@ -98,6 +99,7 @@ pub const BEHAVIORS: [&str; 18] = [
     "OPTIONAL_UNIT_TARGET",
     "PASSIVE",
     "POINT",
+    "SKIP_FOR_KEYBINDS",
     "TOGGLE",
     "UNIT_TARGET",
 ];
@@ -111,7 +113,7 @@ const TEAMS: [&str; 3] = ["BOTH", "ENEMY", "FRIENDLY"];
 /// The `AbilityUnitTargetType` flags.
 pub const TARGET_TYPES: [&str; 6] = ["BASIC", "BUILDING", "COURIER", "CREEP", "HERO", "OTHER"];
 /// The `AbilityUnitTargetFlags` an imported ability carries.
-pub const TARGET_FLAGS: [&str; 1] = ["MAGIC_IMMUNE_ENEMIES"];
+pub const TARGET_FLAGS: [&str; 3] = ["FOW_VISIBLE", "MAGIC_IMMUNE_ENEMIES", "NO_INVIS"];
 
 /// Keys read into [`Ability`].
 const READ: [&str; 20] = [

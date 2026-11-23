@@ -234,6 +234,7 @@ impl World {
         }
         self.settle();
         self.fill_pools(hero);
+        self.on_hero_respawn_lion(index);
     }
 
     /// Takes a unit that respawns (a hero, a courier) off the map and keeps

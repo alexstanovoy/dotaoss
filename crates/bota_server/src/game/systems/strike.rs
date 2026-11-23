@@ -658,6 +658,30 @@ impl World {
                     );
                 }
             }
+            if !self.wears_illusion(by)
+                && let Some(cleave_pct) = self.modifiers.get(by).and_then(|mods| {
+                    mods.active().find_map(|held| match held.kind {
+                        ModifierKind::FingerPunch { cleave_pct, .. } => Some(i32::from(cleave_pct)),
+                        _ => None,
+                    })
+                })
+            {
+                self.cleave(
+                    by,
+                    Inflictor::Ability(bota_proto::AbilityId::FINGER_OF_DEATH),
+                    blow,
+                    Strike::Cleave {
+                        hero_pct: cleave_pct,
+                        creep_pct: cleave_pct,
+                        start_radius: rules::FINGER_CLEAVE_START_WIDTH,
+                        end_radius: rules::FINGER_CLEAVE_END_WIDTH,
+                        distance: bota_core::widened(
+                            rules::FINGER_CLEAVE_DISTANCE,
+                            self.aoe_bonus_of(by),
+                        ),
+                    },
+                );
+            }
             for source in self.sources(by) {
                 match (source.strike, source.origin) {
                     (Strike::Splash { radius, pct }, _) => {

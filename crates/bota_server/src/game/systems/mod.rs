@@ -29,6 +29,7 @@ mod illusion;
 mod jungle;
 mod lair;
 mod lane_ai;
+mod lion;
 mod lotus;
 mod migration;
 mod missile;

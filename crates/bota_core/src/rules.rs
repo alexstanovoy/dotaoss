@@ -10,6 +10,7 @@ use crate::GoldRange;
 
 // Hero numbers live with their heroes and are re-exported here, so a
 // constant is `rules::NAME` wherever it is kept.
+pub use crate::heroes::lion::numbers::*;
 pub use crate::heroes::pudge::numbers::*;
 pub use crate::heroes::shadow_fiend::numbers::*;
 pub use crate::heroes::sven::numbers::*;

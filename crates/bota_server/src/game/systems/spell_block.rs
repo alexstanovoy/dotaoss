@@ -80,15 +80,17 @@ impl World {
             return None;
         };
         let own = self.team.get(on) == Some(&side);
-        if self.can_swallow_ally(caster, ability, on) {
+        if self.can_swallow_ally(caster, ability, on) || (own && ability == AbilityId::MANA_DRAIN) {
             return Some(false);
         }
+        let range =
+            self.ability_cast_range(caster, ability, self.carried_level(caster, ability), own);
         if own
             || !self.can_see_of(caster, on)
             || !def.targets.takes(kind, own)
             || !self.spell_reaches(ability, on)
             || self.stats.get(on).is_none_or(|s| s.invulnerable)
-            || !self.within_reach(caster, on, rules::units(self.reach_of(caster, def.range)))
+            || !self.within_reach(caster, on, rules::units(self.reach_of(caster, range)))
         {
             return None;
         }

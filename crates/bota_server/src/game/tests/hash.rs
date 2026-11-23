@@ -203,6 +203,32 @@ fn modifier_kind_hash_tags_do_not_collide() {
         },
         ModifierKind::WrathOfGod,
         ModifierKind::StormboltHide,
+        ModifierKind::Hexed {
+            movespeed: 120,
+            effect: EffectId::LION_VOODOO,
+        },
+        ModifierKind::EarthSpikeStun,
+        ModifierKind::ManaDrain {
+            move_pct: 20,
+            ally: false,
+        },
+        ModifierKind::ManaDrainImmunity {
+            magic_resist_pct: 60,
+        },
+        ModifierKind::FingerOfDeathDelay {
+            damage: 570,
+            damage_amp_bp: 10_000,
+            splash_radius: 0,
+            grace_ticks: 90,
+        },
+        ModifierKind::FingerOfDeathGrace,
+        ModifierKind::FingerOfDeathKillCounter { count: 1 },
+        ModifierKind::FingerPunch {
+            level: 0,
+            cleave_pct: 25,
+        },
+        ModifierKind::ToHellAndBackBuff { debuff_amp_pct: 20 },
+        ModifierKind::ToHellAndBackRespawnBuff { spell_amp_pct: 15 },
     ];
     let mut tags = HashSet::new();
     for kind in &all {
@@ -275,7 +301,17 @@ fn modifier_kind_hash_tags_do_not_collide() {
             | ModifierKind::WarcryBarrier { .. }
             | ModifierKind::GodsStrength { .. }
             | ModifierKind::WrathOfGod
-            | ModifierKind::StormboltHide => {}
+            | ModifierKind::StormboltHide
+            | ModifierKind::Hexed { .. }
+            | ModifierKind::EarthSpikeStun
+            | ModifierKind::ManaDrain { .. }
+            | ModifierKind::ManaDrainImmunity { .. }
+            | ModifierKind::FingerOfDeathDelay { .. }
+            | ModifierKind::FingerOfDeathGrace
+            | ModifierKind::FingerOfDeathKillCounter { .. }
+            | ModifierKind::FingerPunch { .. }
+            | ModifierKind::ToHellAndBackBuff { .. }
+            | ModifierKind::ToHellAndBackRespawnBuff { .. } => {}
         }
         let tag = crate::game::hash::modifier_hash_tag(kind);
         assert!(

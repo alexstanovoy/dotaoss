@@ -4,7 +4,7 @@
 
 use bota_proto::{AbilityId, Aim, UnitKind};
 
-use crate::heroes::{pudge, shadow_fiend, sven};
+use crate::heroes::{lion, pudge, shadow_fiend, sven};
 use crate::{Aura, NEUTRAL_ABILITIES, UNIT_KINDS, objective, rules};
 
 /// Whether an ability reaches an enemy that is spell immune: its
@@ -67,6 +67,13 @@ impl TargetFilter {
             kinds: bits,
             own_side: false,
         }
+    };
+
+    /// Dota's `DOTA_UNIT_TARGET_HERO | DOTA_UNIT_TARGET_BASIC` of either side:
+    /// heroes and creeps/couriers, allies or enemies.
+    pub const HEROES_AND_BASIC: TargetFilter = TargetFilter {
+        own_side: true,
+        ..Self::ENEMY_HEROES_AND_BASIC
     };
 
     /// Units of these kinds, of the caster's own side too when `own_side`.
@@ -200,6 +207,8 @@ pub struct AbilityDef {
     pub procs_magic_stick: bool,
     /// Whether this ability supports autocast / alt-cast toggling (`Order::ToggleAuto`).
     pub alt_cast: bool,
+    /// Whether an `Aim::Point` ability also accepts a `Target::Unit` (`POINT | UNIT_TARGET`).
+    pub point_or_unit: bool,
 }
 
 /// Nothing at all, so an entry names only what sets it apart.
@@ -240,6 +249,7 @@ pub(crate) const BARE_ABILITY: AbilityDef = AbilityDef {
     teleport: false,
     procs_magic_stick: true,
     alt_cast: false,
+    point_or_unit: false,
 };
 
 /// A courier's ability: one level, cast for no mana, held from its owner's
@@ -341,6 +351,11 @@ const HERO_ABILITIES: &[AbilityDef] = &[
     sven::WARCRY,
     sven::GODS_STRENGTH,
     sven::WRATH_OF_GOD,
+    lion::EARTH_SPIKE,
+    lion::HEX,
+    lion::MANA_DRAIN,
+    lion::FINGER_OF_DEATH,
+    lion::TO_HELL_AND_BACK,
 ];
 
 const _: () = {

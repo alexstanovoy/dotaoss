@@ -147,6 +147,32 @@ fn every_modifier() -> Vec<ModifierKind> {
         },
         ModifierKind::WrathOfGod,
         ModifierKind::StormboltHide,
+        ModifierKind::Hexed {
+            movespeed: 120,
+            effect: bota_proto::EffectId::LION_VOODOO,
+        },
+        ModifierKind::EarthSpikeStun,
+        ModifierKind::ManaDrain {
+            move_pct: 20,
+            ally: false,
+        },
+        ModifierKind::ManaDrainImmunity {
+            magic_resist_pct: 60,
+        },
+        ModifierKind::FingerOfDeathDelay {
+            damage: 570,
+            damage_amp_bp: 10_000,
+            splash_radius: 0,
+            grace_ticks: 90,
+        },
+        ModifierKind::FingerOfDeathGrace,
+        ModifierKind::FingerOfDeathKillCounter { count: 1 },
+        ModifierKind::FingerPunch {
+            level: 0,
+            cleave_pct: 25,
+        },
+        ModifierKind::ToHellAndBackBuff { debuff_amp_pct: 20 },
+        ModifierKind::ToHellAndBackRespawnBuff { spell_amp_pct: 15 },
     ];
     // What every item that lays something lays.
     every.extend(
@@ -236,7 +262,17 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::WarcryBarrier { .. }
             | ModifierKind::GodsStrength { .. }
             | ModifierKind::WrathOfGod
-            | ModifierKind::StormboltHide => {}
+            | ModifierKind::StormboltHide
+            | ModifierKind::Hexed { .. }
+            | ModifierKind::EarthSpikeStun
+            | ModifierKind::ManaDrain { .. }
+            | ModifierKind::ManaDrainImmunity { .. }
+            | ModifierKind::FingerOfDeathDelay { .. }
+            | ModifierKind::FingerOfDeathGrace
+            | ModifierKind::FingerOfDeathKillCounter { .. }
+            | ModifierKind::FingerPunch { .. }
+            | ModifierKind::ToHellAndBackBuff { .. }
+            | ModifierKind::ToHellAndBackRespawnBuff { .. } => {}
         }
     }
     every
@@ -385,6 +421,22 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ("GodsStrength", "modifier_sven_gods_strength"),
     ("WrathOfGod", "modifier_sven_wrath_of_god"),
     ("StormboltHide", "modifier_sven_stormbolt_hide"),
+    ("EarthSpikeStun", "modifier_lion_impale"),
+    ("Hexed", "modifier_lion_voodoo"),
+    ("ManaDrain", "modifier_lion_mana_drain"),
+    ("ManaDrainImmunity", "modifier_lion_mana_drain_immunity"),
+    ("FingerOfDeathDelay", "modifier_lion_finger_of_death"),
+    ("FingerOfDeathGrace", "modifier_lion_finger_of_death_delay"),
+    (
+        "FingerOfDeathKillCounter",
+        "modifier_lion_finger_of_death_kill_counter",
+    ),
+    ("FingerPunch", "modifier_lion_finger_punch"),
+    ("ToHellAndBackBuff", "modifier_lion_to_hell_and_back_buff"),
+    (
+        "ToHellAndBackRespawnBuff",
+        "modifier_lion_to_hell_and_back_respawn_buff",
+    ),
 ];
 
 /// A value's variant name, as its `Debug` spells it.

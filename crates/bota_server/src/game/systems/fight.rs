@@ -318,6 +318,7 @@ impl World {
             .is_some_and(|theirs| Some(theirs) == side);
         let (paid, awards) = self.pay_for_report(entity, killer, events);
         let assists = self.credit_assists(entity, credited_hero.or(killer));
+        self.on_hero_death_lion(entity, credited_hero, killer, assists);
         events.push(Event::Fact {
             kind: EventKind::Died {
                 unit: wire_id(entity),

@@ -3,9 +3,9 @@
 use bota_core::{
     AMPLIFY_DAMAGE_PCT, AMPLIFY_SPELL_AMP_BP, ARCANE_COOLDOWN_CUT_BP, ARCANE_MANA_CUT_BP, Buff,
     Carried, Growth, HASTE_RUNE_SPEED, INVISIBILITY_FADE_TICKS, ModifierKind, NeutralAbility, Odds,
-    Regen, Stat, TALENT_ARMOR, TALENT_SPELL_LIFESTEAL_PCT, Talent, UnitDef, agility_armor,
-    agility_attack_speed, cut_rate, fixed, intelligence_magic_resist_bp, item_def, primary_damage,
-    regen, rules, soul_damage, spell_buff,
+    Regen, Stat, TALENT_ARMOR, TALENT_MOVE_SPEED_20, TALENT_SPELL_LIFESTEAL_PCT, Talent, UnitDef,
+    agility_armor, agility_attack_speed, cut_rate, fixed, intelligence_magic_resist_bp, item_def,
+    primary_damage, regen, rules, soul_damage, spell_buff,
 };
 use bota_proto::{Attributes, Fixed, ModifierSpec};
 
@@ -123,7 +123,12 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             .find(|l| l.unit == Some(entity))
             .and_then(|l| l.journey)
             .map(|j| j.modifier(entity));
-        now.spell_immune |= wears(ModifierKind::SpellImmunity);
+        now.spell_immune |= wears(ModifierKind::SpellImmunity)
+            || modifiers.get(entity).is_some_and(|on_it| {
+                on_it
+                    .active()
+                    .any(|h| matches!(h.kind, ModifierKind::ManaDrainImmunity { .. }))
+            });
         let spell_immune = now.spell_immune;
         let working = || {
             modifiers
@@ -172,6 +177,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             if book.has_talent(Talent::SpellLifesteal) {
                 now.spell_lifesteal_pct += TALENT_SPELL_LIFESTEAL_PCT;
             }
+            if book.has_talent(Talent::MoveSpeed20) {
+                now.move_speed += Fixed::from_int(TALENT_MOVE_SPEED_20);
+            }
         }
         // A Break leaves the flesh heap whole, and the souls held work on:
         // it only stops new souls from being gathered (Liquipedia, Break).
@@ -195,6 +203,11 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             night,
             hero_level: (levels + 1).clamp(1, i32::from(u8::MAX)) as u8,
             broken: wears(ModifierKind::Broken),
+            melee_range_bonus: carried.as_ref().map_or(0, |c| c.melee_range),
+            finger_kills: held(ModifierKind::finger_kills),
+            finger_per_kill: book.map_or(rules::FINGER_DAMAGE_PER_KILL, |b| {
+                b.talented(rules::FINGER_DAMAGE_PER_KILL_VALUE, 0).int()
+            }),
         };
         add_modifiers(&mut now, &mut sums, working(), wearer, modifiers);
         sums.pace.change_bp(-sums.laid_slow_bp);
@@ -224,6 +237,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         }
         if let Some(on_it) = modifiers.get(entity) {
             add_feast(&mut now, &mut sums.pace, on_it, abilities.get(entity));
+        }
+        if let Some(hex_ms) = sums.hex_base_speed {
+            now.move_speed = Fixed::from_int(hex_ms);
         }
         now.move_speed = match sums.absolute_pace {
             Some(pace) => Fixed::from_int(pace),
@@ -433,6 +449,8 @@ struct Sums {
     /// `MODIFIER_PROPERTY_MOVESPEED_ABSOLUTE`: what else changes the pace
     /// counts for nothing while it holds.
     absolute_pace: Option<i32>,
+    /// Base movement speed override set by Hex (`MODIFIER_PROPERTY_MOVESPEED_BASE_OVERRIDE`).
+    hex_base_speed: Option<i32>,
     /// Percent added to the main attack damage.
     damage_pct: i32,
     /// Flat bonus attack damage: the items', the souls', the buffs'.
@@ -458,6 +476,7 @@ impl Sums {
         Sums {
             pace: Pace::of(on_it),
             absolute_pace: None,
+            hex_base_speed: None,
             damage_pct: 0,
             bonus_damage: 0,
             bonus_spread: 0,
@@ -494,6 +513,9 @@ struct Wearer {
     night: bool,
     hero_level: u8,
     broken: bool,
+    melee_range_bonus: i32,
+    finger_kills: u32,
+    finger_per_kill: i32,
 }
 
 /// A bonus as a unit keeps it: an illusion keeps none of a bonus of attack
@@ -649,6 +671,45 @@ fn add_modifiers<'a>(
                     );
                 }
             }
+            ModifierKind::Hexed { movespeed, .. } => {
+                sums.hex_base_speed = Some(
+                    sums.hex_base_speed
+                        .map_or(movespeed, |had| had.min(movespeed)),
+                );
+            }
+            ModifierKind::ManaDrain { move_pct, ally } => {
+                if ally {
+                    sums.pace.change(move_pct.max(0));
+                } else {
+                    sums.pace.change(-move_pct.clamp(0, 100));
+                }
+            }
+            ModifierKind::ManaDrainImmunity { magic_resist_pct } => {
+                let pct = kept(wearer.illusion, magic_resist_pct);
+                if pct != 0 {
+                    let resist_bp = (pct * rules::NOMINAL_BP / 100)
+                        .clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP);
+                    now.magic_resist_bp = bota_core::resist_both(now.magic_resist_bp, resist_bp);
+                }
+            }
+            ModifierKind::FingerPunch { level, .. } => {
+                now.projectile_speed = None;
+                now.attack_range =
+                    Fixed::from_int(rules::FINGER_PUNCH_ATTACK_RANGE + wearer.melee_range_bonus);
+                now.move_speed += Fixed::from_int(rules::FINGER_PUNCH_BONUS_MS);
+                let idx = usize::from(level).min(rules::FINGER_PUNCH_BONUS_DAMAGE.len() - 1);
+                let base_punch = rules::FINGER_PUNCH_BONUS_DAMAGE[idx];
+                let extra = i32::try_from(wearer.finger_kills)
+                    .unwrap_or(i32::MAX)
+                    .saturating_mul(wearer.finger_per_kill);
+                sums.bonus_damage += kept(wearer.illusion, base_punch.saturating_add(extra));
+            }
+            ModifierKind::ToHellAndBackBuff { debuff_amp_pct } => {
+                now.debuff_amp_pct = now.debuff_amp_pct.saturating_add(debuff_amp_pct);
+            }
+            ModifierKind::ToHellAndBackRespawnBuff { spell_amp_pct } => {
+                now.spell_amp_pct = now.spell_amp_pct.saturating_add(spell_amp_pct);
+            }
             ModifierKind::BloodGrenade { .. } => {
                 let slow = grenade_of(held.inflictor).map_or(0, |spec| spec.slow_pct);
                 sums.pace.change(-slow);
@@ -774,7 +835,11 @@ fn add_modifiers<'a>(
             | ModifierKind::RuneShield { .. }
             | ModifierKind::BottleRegeneration { .. }
             | ModifierKind::WarcryBarrier { .. }
-            | ModifierKind::TwinGateActive => {}
+            | ModifierKind::TwinGateActive
+            | ModifierKind::EarthSpikeStun
+            | ModifierKind::FingerOfDeathDelay { .. }
+            | ModifierKind::FingerOfDeathGrace
+            | ModifierKind::FingerOfDeathKillCounter { .. } => {}
         }
     }
 }
@@ -1001,6 +1066,7 @@ fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
         armor: Fixed::from_ratio(kind.armor * 2 + up.armor_halves, 2),
         magic_resist_bp: kind.magic_resist_pct * 100,
         status_resist_bp: 0,
+        debuff_amp_pct: 0,
         physical_amp_bp: rules::NOMINAL_BP,
         magic_amp_bp: rules::NOMINAL_BP,
         pure_amp_bp: rules::NOMINAL_BP,

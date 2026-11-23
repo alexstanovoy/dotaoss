@@ -7567,6 +7567,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: None,
     spell: Idle,
@@ -7613,6 +7614,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -7663,6 +7665,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: None,
     spell: Strike(
@@ -7736,6 +7739,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -7876,6 +7880,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: None,
     spell: Strike(
@@ -7926,6 +7931,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: None,
     spell: Piercing,
@@ -7979,6 +7985,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -8027,6 +8034,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: None,
     spell: Idle,
@@ -8073,6 +8081,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -8218,6 +8227,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         2,
@@ -8266,6 +8276,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -8408,6 +8419,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -8460,6 +8472,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -8562,6 +8575,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -8701,6 +8715,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -8806,6 +8821,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         2,
@@ -8988,6 +9004,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -9062,6 +9079,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         2,
@@ -9204,6 +9222,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -9285,6 +9304,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -9347,6 +9367,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         2,
@@ -9486,6 +9507,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -9578,6 +9600,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         2,
@@ -9717,6 +9740,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         2,
@@ -9816,6 +9840,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -9868,6 +9893,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -9946,6 +9972,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         2,
@@ -10037,6 +10064,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         2,
@@ -10172,6 +10200,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: None,
     spell: Throe(
@@ -10309,6 +10338,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -10490,6 +10520,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: None,
     spell: Throe(
@@ -10627,6 +10658,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -10693,6 +10725,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -10781,6 +10814,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         2,
@@ -10920,6 +10954,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -11001,6 +11036,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         2,
@@ -11090,6 +11126,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: None,
     spell: Uncast,
@@ -11150,6 +11187,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         2,
@@ -11289,6 +11327,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: None,
     spell: Uncast,
@@ -11335,6 +11374,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         2,
@@ -11402,6 +11442,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         3,
@@ -11551,6 +11592,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         2,
@@ -11700,6 +11742,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -11849,6 +11892,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         2,
@@ -11988,6 +12032,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         3,
@@ -12169,6 +12214,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -12326,6 +12372,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         2,
@@ -12468,6 +12515,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -12530,6 +12578,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -12669,6 +12718,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -12852,6 +12902,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         2,
@@ -12928,6 +12979,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -13067,6 +13119,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         5,
@@ -13162,6 +13215,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         5,
@@ -13257,6 +13311,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         5,
@@ -13352,6 +13407,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         2,
@@ -13438,6 +13494,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         2,
@@ -13524,6 +13581,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         2,
@@ -13620,6 +13678,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: None,
     spell: Aura(
@@ -13767,6 +13826,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -13901,6 +13961,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: None,
     spell: Intrinsic {
@@ -14081,6 +14142,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: None,
     spell: Intrinsic {
@@ -14234,6 +14296,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: None,
     spell: Block {
@@ -14361,6 +14424,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: None,
     spell: Strike(
@@ -14432,6 +14496,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: None,
     spell: Cast {
@@ -14624,6 +14689,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: None,
     spell: Cast {
@@ -14815,6 +14881,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: None,
     spell: Cast {
@@ -14916,6 +14983,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         2,
@@ -15006,6 +15074,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: None,
     spell: Idle,
@@ -15056,6 +15125,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -15104,6 +15174,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: None,
     spell: Strike(
@@ -15254,6 +15325,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         2,
@@ -15393,6 +15465,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         3,
@@ -15546,6 +15619,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         2,
@@ -15705,6 +15779,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: None,
     spell: Aura(
@@ -15838,6 +15913,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -15890,6 +15966,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -15979,6 +16056,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
@@ -16145,6 +16223,7 @@ NeutralAbilityDef {
         teleport: false,
         procs_magic_stick: true,
         alt_cast: false,
+        point_or_unit: false,
     },
     cast_animation_slot: Some(
         1,
