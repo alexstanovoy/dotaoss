@@ -149,6 +149,8 @@ impl World {
                 damage_amp_bp,
                 ..
             } => self.apply_slugger_body_hit(victim, wave.owner, damage, damage_amp_bp),
+            WavePayload::GushWave { .. } => self.apply_gush_wave_hit(victim, wave),
+            WavePayload::Ravage { .. } => self.apply_ravage_hit(victim, wave),
         }
     }
 }
@@ -177,6 +179,7 @@ fn wave_hits(wave: &GroundWave, cur_pos: Vec2, prev_pos: Vec2, vpos: Vec2) -> bo
             let radius_fixed = rules::units(radius);
             cur_pos.within(vpos, radius_fixed) || prev_pos.within(vpos, radius_fixed)
         }
+        WaveShape::ExpandingRing => vpos.within(wave.origin, rules::units(wave.traveled)),
     }
 }
 

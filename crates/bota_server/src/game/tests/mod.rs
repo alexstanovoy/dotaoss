@@ -85,6 +85,7 @@ pub(crate) mod support;
 mod sven;
 mod talents;
 mod target_retention;
+mod tidehunter;
 mod towers;
 mod town_portal;
 mod tree_gaps;

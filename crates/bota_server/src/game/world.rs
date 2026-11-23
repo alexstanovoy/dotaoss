@@ -182,6 +182,9 @@ world_tables! {
         /// Active Sniper Shrapnel zones, charges, and Assassinate kill tracking.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub sniper: crate::game::SniperState = crate::game::SniperState::default();
+        /// Active Tidehunter Dead in the Water anchors, Leviathan's Catch fish, and level tracking.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub tidehunter: crate::game::TidehunterState = crate::game::TidehunterState::default();
     }
 
     body {
@@ -1061,6 +1064,7 @@ impl World {
         self.tick_item_wave_e();
         self.tick_necrophos();
         self.tick_sniper();
+        self.tick_tidehunter();
         self.tick_rune_regeneration();
         self.tick_hooks();
         self.tick_requiem_lines();
@@ -1164,6 +1168,12 @@ impl World {
                     self.aoe_bonus_of(proj.owner),
                 );
                 scroll_sights.push((side, at, radius, true));
+            }
+            if let Some(wave) = self.ground_wave.get(entity)
+                && let crate::game::WavePayload::GushWave { vision_radius, .. } = wave.payload
+                && let (Some(side), Some(at)) = (self.team.get(entity).copied(), self.pos(entity))
+            {
+                scroll_sights.push((side, at, vision_radius, true));
             }
         }
         scroll_sights.extend(self.item_wave_d_sights());
@@ -1341,6 +1351,7 @@ impl World {
         self.land_strikes(&felt);
         self.return_active_damage(&felt);
         self.on_damage_item_wave_e(&felt);
+        self.on_damage_kraken_shell(&felt);
         if !self.hits.is_empty() {
             felt.extend(self.feel_hits());
         }

@@ -335,6 +335,7 @@ impl World {
         let assists = self.credit_assists(entity, credited_hero.or(killer));
         self.on_hero_death_lion(entity, credited_hero, killer, assists);
         self.on_hero_death_item_wave_b(entity, credited_hero, killer, assists);
+        self.on_hero_death_tidehunter(entity, credited_hero, killer);
         events.push(Event::Fact {
             kind: EventKind::Died {
                 unit: wire_id(entity),

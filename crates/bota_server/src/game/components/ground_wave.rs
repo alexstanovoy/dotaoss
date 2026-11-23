@@ -15,6 +15,8 @@ pub enum WaveShape {
     AngularCone { half_width: i32, tan_milli: i32 },
     /// Swept circle interpolating `start_radius -> end_radius` over `0..=max_distance`.
     ExpandingCone { start_radius: i32, end_radius: i32 },
+    /// Expanding radial ring centered at `origin` with current radius `traveled`.
+    ExpandingRing,
 }
 
 /// Ability-specific payload carried by a [`GroundWave`].
@@ -37,6 +39,15 @@ pub enum WavePayload {
         damage_amp_bp: i32,
         vision: i32,
     },
+    GushWave {
+        gush: crate::game::GushPayload,
+        vision_radius: i32,
+    },
+    Ravage {
+        damage: i32,
+        damage_amp_bp: i32,
+        stun_ticks: u32,
+    },
 }
 
 /// A directional ground wave or expanding cone travelling along the map.
@@ -53,6 +64,33 @@ pub struct GroundWave {
     pub pierces_immunity: bool,
     pub struck: Vec<Entity>,
     pub payload: WavePayload,
+}
+
+impl GroundWave {
+    /// Creates a fresh [`GroundWave`] with `traveled = 0` and empty `struck`.
+    pub fn new(
+        owner: Entity,
+        origin: Vec2,
+        dir_milli: (i32, i32),
+        max_distance: i32,
+        speed: i32,
+        shape: WaveShape,
+        payload: WavePayload,
+    ) -> Self {
+        Self {
+            owner,
+            origin,
+            dir_x_milli: dir_milli.0,
+            dir_y_milli: dir_milli.1,
+            traveled: 0,
+            max_distance,
+            speed,
+            shape,
+            pierces_immunity: false,
+            struck: Vec::new(),
+            payload,
+        }
+    }
 }
 
 state_hash!(GroundWave {
@@ -91,6 +129,9 @@ impl StateHash for WaveShape {
                 fnv.u8(2);
                 start_radius.state_hash(fnv);
                 end_radius.state_hash(fnv);
+            }
+            Self::ExpandingRing => {
+                fnv.u8(3);
             }
         }
     }
@@ -132,6 +173,24 @@ impl StateHash for WavePayload {
                 damage.state_hash(fnv);
                 damage_amp_bp.state_hash(fnv);
                 vision.state_hash(fnv);
+            }
+            Self::GushWave {
+                gush,
+                vision_radius,
+            } => {
+                fnv.u8(4);
+                gush.state_hash(fnv);
+                vision_radius.state_hash(fnv);
+            }
+            Self::Ravage {
+                damage,
+                damage_amp_bp,
+                stun_ticks,
+            } => {
+                fnv.u8(3);
+                damage.state_hash(fnv);
+                damage_amp_bp.state_hash(fnv);
+                stun_ticks.state_hash(fnv);
             }
         }
     }

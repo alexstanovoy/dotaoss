@@ -401,6 +401,17 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .move_speed
                 .max(scaled_bp(Fixed::from_int(HASTE_RUNE_SPEED), pace_scale_bp));
         }
+        // Dead in the Water clamps movement speed when dragging the anchor past chain length.
+        for held in working() {
+            if let ModifierKind::DeadInTheWater {
+                max_speed,
+                dragging: true,
+                ..
+            } = held.kind
+            {
+                now.move_speed = now.move_speed.min(Fixed::from_int(max_speed));
+            }
+        }
         attack_damage(&mut now, &sums);
         // What the items carried cut off the mana costs and the cooldowns multiplies with every
         // other source (Dota 7.31: cooldown reduction stacks multiplicatively), so it is taken
@@ -1223,6 +1234,16 @@ fn add_modifiers<'a>(
                     sums.pace.change(-i32::from(slow_pct));
                 }
             }
+            ModifierKind::Counter {
+                effect: EffectId::TIDEHUNTER_LEVIATHANS_CATCH,
+                count,
+            } => {
+                if !wearer.illusion {
+                    let (hp, range, _) = bota_core::leviathans_catch_bonuses(count);
+                    now.max_hp += Fixed::from_int(hp);
+                    now.attack_range += Fixed::from_int(range);
+                }
+            }
             ModifierKind::SpellBlock
             | ModifierKind::EchoShell
             | ModifierKind::SoulHeal { .. }
@@ -1266,6 +1287,9 @@ fn add_modifiers<'a>(
             | ModifierKind::BottleRegeneration { .. }
             | ModifierKind::Barrier { .. }
             | ModifierKind::Counter { .. }
+            | ModifierKind::KrakenShell { .. }
+            | ModifierKind::RavageStun { .. }
+            | ModifierKind::DeadInTheWater { .. }
             | ModifierKind::TwinGateActive
             | ModifierKind::EarthSpikeStun { .. }
             | ModifierKind::FingerOfDeathDelay { .. }

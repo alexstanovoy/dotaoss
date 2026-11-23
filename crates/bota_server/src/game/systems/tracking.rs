@@ -45,6 +45,27 @@ impl World {
         }
     }
 
+    /// Returns `true` if `victim` is spell-immune or absorbs `missile` with a spell block.
+    pub(crate) fn projectile_spell_blocked(&mut self, missile: Entity, victim: Entity) -> bool {
+        if self.is_spell_blocked(victim, false) {
+            return true;
+        }
+        let side = self.team.get(missile).copied().unwrap_or(Team::Neutral);
+        let hit = super::spell_block::absorb(
+            victim,
+            side,
+            &mut self.abilities,
+            &self.stats,
+            &self.modifiers,
+            &self.team,
+            self.wtf,
+        );
+        if let Some(b) = hit {
+            self.tell_ability_triggered(b.unit, b.ability);
+        }
+        hit.is_some()
+    }
+
     /// Advances all in-flight [`TrackingProjectile`] entities by one tick.
     pub(crate) fn tick_tracking_projectiles(&mut self) {
         let entities = self.take_entity_snapshot();
@@ -167,6 +188,8 @@ impl World {
             TrackingPayload::ConcussiveGrenade { .. } => {
                 self.concussive_grenade_impact(missile, proj)
             }
+            TrackingPayload::Gush { .. } => self.gush_impact(missile, proj),
+            TrackingPayload::DeadInTheWater { .. } => self.dead_in_the_water_impact(missile, proj),
         }
     }
 }

@@ -305,7 +305,16 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                 hits.push_back(riding_magic(&blow, proc_dmg, proc_item, rules::NOMINAL_BP));
             }
         }
-        let blocked_off = blocked_attack(blow, &stat, rng, prd);
+        let blocked_off = blocked_attack(
+            blow,
+            &stat,
+            modifiers.get(blow.target),
+            abilities.get(blow.target),
+            kind,
+            illusion.get(blow.target).is_some(),
+            rng,
+            prd,
+        );
         if let HitEffect::FountainDamage { .. } = blow.effect
             && let Some(on_it) = modifiers.get_mut(blow.target)
         {
@@ -694,23 +703,71 @@ fn riding_magic(attack: &Hit, damage: i32, item: bota_proto::ItemId, amp_bp: i32
 /// damage block applies "to an incoming physical attack"), rolled on a pseudo-random sequence of
 /// the target's own. It answers to an attack's own blow and a cleave of one (Damage Block applies
 /// to cleave), to nothing else, and nothing is rolled where the target carries no block.
-fn blocked_attack(blow: Hit, target: &Stats, rng: &MatchRng, prd: &mut Table<PrdBank>) -> i32 {
-    let Some(block) = target.damage_block else {
-        return 0;
-    };
+#[allow(clippy::too_many_arguments)]
+fn blocked_attack(
+    blow: Hit,
+    target: &Stats,
+    on_target: Option<&Modifiers>,
+    target_abilities: Option<&crate::game::AbilityBook>,
+    kinds: &Table<UnitKind>,
+    is_illusion: bool,
+    rng: &MatchRng,
+    prd: &mut Table<PrdBank>,
+) -> i32 {
     let answers = blow.attack || blow.category == crate::game::Category::Cleave;
     if !answers || blow.kind != DamageKind::Physical {
         return 0;
     }
-    let bank = prd.get_or_insert_with(blow.target, Default::default);
-    let source = bank.block.get_or_insert_with(|| {
-        PseudoRandom::new(rng.for_unit(Purpose::ItemProc, wire_id(blow.target), 128))
-    });
-    if source.roll(block.chance) {
-        block.amount.max(0)
+    let catch_stacks = if is_illusion {
+        0
+    } else {
+        on_target.map_or(0, |m| m.count_of(ModifierKind::leviathans_catch))
+    };
+    let (_, _, catch_block_bonus) = bota_core::leviathans_catch_bonuses(catch_stacks);
+    let item_block = match target.damage_block {
+        Some(block) => {
+            let bank = prd.get_or_insert_with(blow.target, Default::default);
+            let source = bank.block.get_or_insert_with(|| {
+                PseudoRandom::new(rng.for_unit(Purpose::ItemProc, wire_id(blow.target), 128))
+            });
+            if source.roll(block.chance) {
+                block.amount.max(0).saturating_add(catch_block_bonus)
+            } else {
+                0
+            }
+        }
+        None => 0,
+    };
+    let kraken_level = if is_illusion {
+        0
+    } else {
+        target_abilities.map_or(0, |book| {
+            book.slots
+                .iter()
+                .find(|s| s.id == bota_proto::AbilityId::KRAKEN_SHELL)
+                .map_or(0, |s| s.level)
+        })
+    };
+    let broken = on_target.is_some_and(|m| m.active().any(|h| h.kind == ModifierKind::Broken));
+    let kraken_block = if kraken_level > 0 && !broken {
+        let active_boost = on_target.is_some_and(|m| {
+            m.active()
+                .any(|h| h.kind.effect_id() == bota_proto::EffectId::TIDEHUNTER_KRAKEN_SHELL_BOOST)
+        });
+        let vs_creep = blow
+            .source
+            .and_then(|s| kinds.get(s))
+            .is_some_and(|&k| k != UnitKind::Hero);
+        bota_core::kraken_shell_block(
+            usize::from(kraken_level - 1),
+            active_boost,
+            vs_creep,
+            catch_stacks,
+        )
     } else {
         0
-    }
+    };
+    item_block.max(kraken_block)
 }
 
 /// The disable of a conditional attack occurs before its combined damage instance.

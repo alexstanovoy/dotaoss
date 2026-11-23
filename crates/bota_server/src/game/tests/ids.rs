@@ -529,6 +529,36 @@ fn every_modifier() -> Vec<ModifierKind> {
             stacks: 1,
         },
         ModifierKind::DeathSeekerHide,
+        ModifierKind::StatBuff {
+            effect: EffectId::TIDEHUNTER_GUSH,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: false,
+        },
+        ModifierKind::KrakenShell {
+            accumulated: 0,
+            reset_at: 0,
+        },
+        ModifierKind::StatBuff {
+            effect: EffectId::TIDEHUNTER_KRAKEN_SHELL_BOOST,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: true,
+        },
+        ModifierKind::StatBuff {
+            effect: EffectId::TIDEHUNTER_ANCHOR_SMASH,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: false,
+        },
+        ModifierKind::RavageStun {
+            damage: 275,
+            damage_amp_bp: 10_000,
+            land_at: 12,
+        },
+        ModifierKind::DeadInTheWater {
+            max_speed: 100,
+            chain_length: 350,
+            dragging: false,
+        },
+        ModifierKind::leviathans_catch(1),
     ];
     // What every item that lays something lays.
     every.extend(
@@ -674,7 +704,10 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::HeartstopperAura { .. }
             | ModifierKind::ReapersScythe { .. }
             | ModifierKind::SadistStack { .. }
-            | ModifierKind::DeathSeekerHide => {}
+            | ModifierKind::DeathSeekerHide
+            | ModifierKind::KrakenShell { .. }
+            | ModifierKind::RavageStun { .. }
+            | ModifierKind::DeadInTheWater { .. } => {}
         }
     }
     every
@@ -889,6 +922,9 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ("ReapersScythe", "modifier_necrolyte_reapers_scythe"),
     ("SadistStack", "modifier_necrolyte_sadist_counter"),
     ("DeathSeekerHide", "modifier_necrolyte_death_seeker"),
+    ("KrakenShell", "modifier_tidehunter_kraken_shell"),
+    ("RavageStun", "modifier_tidehunter_ravage"),
+    ("DeadInTheWater", "modifier_tidehunter_dead_in_the_water"),
 ];
 
 /// A value's variant name, as its `Debug` spells it.

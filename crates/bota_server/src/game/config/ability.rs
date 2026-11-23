@@ -588,6 +588,55 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             ..INERT
         },
     ),
+    (
+        AbilityId::GUSH,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_gush(caster, level_of(world, caster, AbilityId::GUSH), target))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::KRAKEN_SHELL,
+        AbilityHooks {
+            on_cast: |world, caster, _| plain(world.cast_kraken_shell(caster)),
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::ANCHOR_SMASH,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                plain(
+                    world.cast_anchor_smash(
+                        caster,
+                        level_of(world, caster, AbilityId::ANCHOR_SMASH),
+                    ),
+                )
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::DEAD_IN_THE_WATER,
+        AbilityHooks {
+            on_cast: |world, caster, target| plain(world.cast_dead_in_the_water(caster, target)),
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::RAVAGE,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                let level = level_of(world, caster, AbilityId::RAVAGE).min(2);
+                plain(world.cast_ravage(caster, level))
+            },
+            ..INERT
+        },
+    ),
+    // Innate.
+    (AbilityId::LEVIATHANS_CATCH, INERT),
 ];
 
 /// Every ability's hooks, indexed by [`AbilityId`] like

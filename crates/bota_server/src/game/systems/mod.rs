@@ -70,6 +70,7 @@ mod sven;
 mod target;
 mod teleport;
 mod throe;
+mod tidehunter;
 mod tracking;
 mod trees;
 mod twin_gate;

@@ -176,6 +176,22 @@ pub enum Talent {
     HeadshotKnockback,
     /// -30s Shrapnel charge restore time (`special_bonus_unique_sniper_2`).
     ShrapnelChargeRestore,
+    /// +20% Gush slow (`special_bonus_unique_tidehunter_5`).
+    GushSlow,
+    /// -10% Anchor Smash damage reduction (`special_bonus_unique_tidehunter_3`).
+    AnchorSmashReduction,
+    /// -15s Ravage cooldown (`special_bonus_unique_tidehunter_ravage_cooldown`).
+    RavageCooldown,
+    /// +90 Gush damage (`special_bonus_unique_tidehunter_2`).
+    GushDamage,
+    /// -4 Gush armor (`special_bonus_unique_tidehunter`).
+    GushArmor,
+    /// Kraken Shell cleanse triggers 50% Anchor Smash (`special_bonus_unique_tidehunter_smash_on_blubber`).
+    KrakenShellSmash,
+    /// Anchor Smash affects buildings at 50% damage (`special_bonus_unique_tidehunter_10`).
+    AnchorSmashBuildings,
+    /// +1.0s Ravage stun duration (`special_bonus_unique_tidehunter_7`).
+    RavageStun,
 }
 
 impl Talent {
@@ -270,6 +286,14 @@ impl Talent {
             Talent::TakeAimDuration => "special_bonus_unique_sniper_4",
             Talent::HeadshotKnockback => "special_bonus_unique_sniper_3",
             Talent::ShrapnelChargeRestore => "special_bonus_unique_sniper_2",
+            Talent::GushSlow => "special_bonus_unique_tidehunter_5",
+            Talent::AnchorSmashReduction => "special_bonus_unique_tidehunter_3",
+            Talent::RavageCooldown => "special_bonus_unique_tidehunter_ravage_cooldown",
+            Talent::GushDamage => "special_bonus_unique_tidehunter_2",
+            Talent::GushArmor => "special_bonus_unique_tidehunter",
+            Talent::KrakenShellSmash => "special_bonus_unique_tidehunter_smash_on_blubber",
+            Talent::AnchorSmashBuildings => "special_bonus_unique_tidehunter_10",
+            Talent::RavageStun => "special_bonus_unique_tidehunter_7",
         }
     }
 }

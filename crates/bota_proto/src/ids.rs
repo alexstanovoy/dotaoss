@@ -70,6 +70,8 @@ impl HeroId {
     pub const NECROPHOS: HeroId = HeroId(8);
     /// Sniper, Kardel Sharpeye.
     pub const SNIPER: HeroId = HeroId(9);
+    /// Tidehunter, Leviathan.
+    pub const TIDEHUNTER: HeroId = HeroId(10);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -237,6 +239,18 @@ impl AbilityId {
     pub const KEEN_SCOPE: AbilityId = AbilityId(141);
     /// Sniper's Assassinate (`sniper_assassinate`): long-range lock-on shot dealing attack + magical damage and stun.
     pub const ASSASSINATE: AbilityId = AbilityId(142);
+    /// Tidehunter's Gush (`tidehunter_gush`): water bolt (or Scepter ground wave) slowing and reducing armor.
+    pub const GUSH: AbilityId = AbilityId(143);
+    /// Tidehunter's Kraken Shell (`tidehunter_kraken_shell`): passive damage block, strong dispel, and active boost.
+    pub const KRAKEN_SHELL: AbilityId = AbilityId(144);
+    /// Tidehunter's Anchor Smash (`tidehunter_anchor_smash`): instant AoE physical attack reducing base attack damage.
+    pub const ANCHOR_SMASH: AbilityId = AbilityId(145);
+    /// Tidehunter's Dead in the Water (`tidehunter_dead_in_the_water`): Shard-granted heavy anchor leash.
+    pub const DEAD_IN_THE_WATER: AbilityId = AbilityId(146);
+    /// Tidehunter's Ravage (`tidehunter_ravage`): expanding tentacle ring damaging and stunning enemies.
+    pub const RAVAGE: AbilityId = AbilityId(147);
+    /// Tidehunter's Leviathan's Catch (`tidehunter_leviathans_catch`): passive innate growing from hero kills and even levels.
+    pub const LEVIATHANS_CATCH: AbilityId = AbilityId(148);
 }
 
 /// Selects one purchasable item.
@@ -906,6 +920,20 @@ impl EffectId {
     pub const ASSASSINATE_TARGET: EffectId = EffectId(252);
     /// Sniper's Concussive Grenade slow (`modifier_sniper_concussive_grenade_slow`).
     pub const CONCUSSIVE_GRENADE_SLOW: EffectId = EffectId(253);
+    /// Tidehunter's Gush movement slow and armor reduction (`modifier_tidehunter_gush`).
+    pub const TIDEHUNTER_GUSH: EffectId = EffectId(254);
+    /// Tidehunter's Kraken Shell damage tracker (`modifier_tidehunter_kraken_shell`).
+    pub const TIDEHUNTER_KRAKEN_SHELL: EffectId = EffectId(255);
+    /// Tidehunter's Kraken Shell active double-block and self slow (`modifier_tidehunter_kraken_shell_boost`).
+    pub const TIDEHUNTER_KRAKEN_SHELL_BOOST: EffectId = EffectId(256);
+    /// Tidehunter's Anchor Smash base attack damage reduction (`modifier_tidehunter_anchor_smash`).
+    pub const TIDEHUNTER_ANCHOR_SMASH: EffectId = EffectId(257);
+    /// Tidehunter's Ravage stun and tentacle air-time (`modifier_tidehunter_ravage`).
+    pub const TIDEHUNTER_RAVAGE: EffectId = EffectId(258);
+    /// Tidehunter's Dead in the Water anchor leash (`modifier_tidehunter_dead_in_the_water`).
+    pub const TIDEHUNTER_DEAD_IN_THE_WATER: EffectId = EffectId(259);
+    /// Tidehunter's Leviathan's Catch permanent growth stacks (`modifier_tidehunter_leviathans_catch`).
+    pub const TIDEHUNTER_LEVIATHANS_CATCH: EffectId = EffectId(260);
 }
 
 /// An index into a unit's ability slots, as listed in

@@ -888,7 +888,10 @@ impl World {
             || (ability.id == bota_proto::AbilityId::ENCHANT_TOTEM
                 && self.has_scepter(unit)
                 && matches!(target, Target::Unit(id) if *id == wire_id(unit)));
-        if !scepter_totem && !bota_core::ability_aimed_right(def, target) {
+        let scepter_gush_point = ability.id == bota_proto::AbilityId::GUSH
+            && self.has_scepter(unit)
+            && matches!(target, Target::Pos(_));
+        if !scepter_totem && !scepter_gush_point && !bota_core::ability_aimed_right(def, target) {
             return Err(RejectReason::WrongTargetKind);
         }
         if let Target::Unit(target) = target {

@@ -855,3 +855,17 @@ effect 250 live modifier_sniper_headshot_slow
 effect 251 live modifier_sniper_take_aim_bonus
 effect 252 live modifier_sniper_assassinate
 effect 253 live modifier_sniper_concussive_grenade_slow
+hero 10 live npc_dota_hero_tidehunter
+ability 143 live tidehunter_gush
+ability 144 live tidehunter_kraken_shell
+ability 145 live tidehunter_anchor_smash
+ability 146 live tidehunter_dead_in_the_water
+ability 147 live tidehunter_ravage
+ability 148 live tidehunter_leviathans_catch
+effect 254 live modifier_tidehunter_gush
+effect 255 live modifier_tidehunter_kraken_shell
+effect 256 live modifier_tidehunter_kraken_shell_boost
+effect 257 live modifier_tidehunter_anchor_smash
+effect 258 live modifier_tidehunter_ravage
+effect 259 live modifier_tidehunter_dead_in_the_water
+effect 260 live modifier_tidehunter_leviathans_catch

@@ -104,6 +104,10 @@ pub enum TrackingPayload {
         damage_amp_bp: i32,
         source_team: Team,
     },
+    Gush(crate::game::GushPayload),
+    DeadInTheWater {
+        duration_ticks: u32,
+    },
 }
 
 state_hash!(TrackingProjectile {
@@ -293,6 +297,14 @@ impl StateHash for TrackingPayload {
                 kb_dist.state_hash(fnv);
                 damage_amp_bp.state_hash(fnv);
                 source_team.state_hash(fnv);
+            }
+            Self::Gush(gush) => {
+                fnv.u8(12);
+                gush.state_hash(fnv);
+            }
+            Self::DeadInTheWater { duration_ticks } => {
+                fnv.u8(13);
+                duration_ticks.state_hash(fnv);
             }
         }
     }

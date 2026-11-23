@@ -48,6 +48,7 @@ fn shortened_by_resistance(kind: ModifierKind) -> bool {
             kind,
             ModifierKind::Stunned
                 | ModifierKind::EarthSpikeStun { .. }
+                | ModifierKind::RavageStun { .. }
                 | ModifierKind::Hexed { .. }
                 | ModifierKind::Dismembered { .. }
                 | ModifierKind::Feared
@@ -115,6 +116,7 @@ impl World {
         let mut scepter_screams: Vec<Entity> = Vec::new();
         let mut earth_spike_landings: Vec<(Option<Entity>, i32, i32)> = Vec::new();
         let mut ended_stuns: Vec<Option<Entity>> = Vec::new();
+        let mut ravage_landings: Vec<(Option<Entity>, i32, i32)> = Vec::new();
         if let Some(mods) = self.modifiers.get_mut(on) {
             mods.0.retain(|m| {
                 let remove = !m.kind.undispellable()
@@ -148,6 +150,15 @@ impl World {
                     {
                         earth_spike_landings.push((m.source, damage, damage_amp_bp));
                     }
+                    if let ModifierKind::RavageStun {
+                        damage,
+                        damage_amp_bp,
+                        ..
+                    } = m.kind
+                        && damage > 0
+                    {
+                        ravage_landings.push((m.source, damage, damage_amp_bp));
+                    }
                 }
                 !remove
             });
@@ -161,6 +172,18 @@ impl World {
                 self.push_spell_hit(
                     source,
                     AbilityId::EARTH_SPIKE,
+                    on,
+                    damage,
+                    DamageKind::Magical,
+                    damage_amp_bp,
+                );
+            }
+        }
+        for (source, damage, damage_amp_bp) in ravage_landings {
+            if !self.is_spell_blocked(on, false) {
+                self.push_spell_hit(
+                    source,
+                    AbilityId::RAVAGE,
                     on,
                     damage,
                     DamageKind::Magical,
@@ -785,6 +808,19 @@ impl World {
                         land_at,
                     } if damage > 0 && (self.tick >= land_at || modifier.ticks_left == Some(1)) => {
                         self.land_earth_spike_damage(
+                            entity,
+                            modifier.source,
+                            damage,
+                            damage_amp_bp,
+                            land_at,
+                        );
+                    }
+                    ModifierKind::RavageStun {
+                        damage,
+                        damage_amp_bp,
+                        land_at,
+                    } if damage > 0 && (self.tick >= land_at || modifier.ticks_left == Some(1)) => {
+                        self.land_ravage_damage(
                             entity,
                             modifier.source,
                             damage,

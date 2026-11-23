@@ -716,6 +716,26 @@ macro_rules! with_modifier_kinds {
             139 =>
             /// Necrophos hidden and invulnerable while traveling as Death Seeker.
             DeathSeekerHide,
+            140 =>
+            /// Tidehunter's Kraken Shell passive damage accumulator for Strong Dispel.
+            KrakenShell {
+                accumulated: u16,
+                reset_at: u32,
+            },
+            141 =>
+            /// Tidehunter's Ravage stun with tentacle air-time delayed Magical damage.
+            RavageStun {
+                damage: i32,
+                damage_amp_bp: i32,
+                land_at: u32,
+            },
+            142 =>
+            /// Tidehunter's Dead in the Water anchor leash clamping movement speed when dragging.
+            DeadInTheWater {
+                max_speed: i32,
+                chain_length: i32,
+                dragging: bool,
+            },
         }
     };
 }
@@ -930,6 +950,9 @@ impl ModifierKind {
             ModifierKind::ReapersScythe { .. } => EffectId::NECROPHOS_REAPERS_SCYTHE,
             ModifierKind::SadistStack { .. } => EffectId::NECROPHOS_SADIST_COUNTER,
             ModifierKind::DeathSeekerHide => EffectId::NECROPHOS_DEATH_SEEKER_HIDE,
+            ModifierKind::KrakenShell { .. } => EffectId::TIDEHUNTER_KRAKEN_SHELL,
+            ModifierKind::RavageStun { .. } => EffectId::TIDEHUNTER_RAVAGE,
+            ModifierKind::DeadInTheWater { .. } => EffectId::TIDEHUNTER_DEAD_IN_THE_WATER,
         }
     }
 
@@ -1008,6 +1031,14 @@ impl ModifierKind {
         }
     }
 
+    /// Tidehunter's permanent Leviathan's Catch stacks, `count` of them.
+    pub const fn leviathans_catch(count: u32) -> ModifierKind {
+        ModifierKind::Counter {
+            effect: EffectId::TIDEHUNTER_LEVIATHANS_CATCH,
+            count,
+        }
+    }
+
     /// The souls the necromastery holds, `count` of them.
     pub const fn souls(count: u32) -> ModifierKind {
         ModifierKind::Souls { count }
@@ -1042,6 +1073,7 @@ impl ModifierKind {
             ModifierKind::DelayedSpell { .. }
             | ModifierKind::Stunned
             | ModifierKind::EarthSpikeStun { .. }
+            | ModifierKind::RavageStun { .. }
             | ModifierKind::HookFollowthrough
             | ModifierKind::StormboltHide
             | ModifierKind::VoodooSwitcheroo
@@ -1073,6 +1105,7 @@ impl ModifierKind {
             | ModifierKind::Stunned
             | ModifierKind::EarthSpikeStun { .. }
             | ModifierKind::ReapersScythe { .. }
+            | ModifierKind::RavageStun { .. }
             | ModifierKind::Control {
                 control: Control::Stun,
                 ..

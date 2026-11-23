@@ -40,6 +40,7 @@ pub mod shadow_fiend;
 pub(crate) mod shared_talents_data;
 pub mod sniper;
 pub mod sven;
+pub mod tidehunter;
 pub mod witch_doctor;
 
 use crate::{AbilityData, AbilityDef, EffectDef, HeroData, HeroDef};
@@ -67,6 +68,7 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     earthshaker::HERO,
     necrophos::HERO,
     sniper::HERO,
+    tidehunter::HERO,
 ];
 
 pub use axe::{AXE, AXE_TALENTS, culling_blade_armor_bonus, one_man_army_strength};
@@ -95,6 +97,10 @@ pub use sniper::{
 pub use sven::{
     SVEN, SVEN_TALENTS, storm_bolt_range, storm_bolt_speed, wrath_of_god_damage,
     wrath_of_god_per_strength_milli,
+};
+pub use tidehunter::{
+    DEAD_IN_THE_WATER_ANCHOR, LEVIATHANS_CATCH_FISH, TIDEHUNTER, TIDEHUNTER_TALENTS,
+    anchor_smash_radius, kraken_shell_block, leviathans_catch_bonuses,
 };
 pub use witch_doctor::{
     WITCH_DOCTOR, WITCH_DOCTOR_TALENTS, death_ward_interval_third_ms, maledict_burst_damage,
