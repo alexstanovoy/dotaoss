@@ -5,9 +5,85 @@
 )]
 
 use bota_core::{
-    Act, Afflicts, Buff, Dec, NeutralAbility, Spell, Stat, Strike, Throe, at_level, rules,
+    AbilityData, AbilityValue, Act, Afflicts, Bonus, Buff, Dec, NeutralAbility, Spell, Stat,
+    Strike, TalentTree, Throe, at_level, rules,
 };
-use bota_proto::{AbilityId, DamageKind, EffectId, UnitKind, UnitView};
+use bota_proto::{AbilityId, DamageKind, EffectId, Talents, UnitKind, UnitView};
+
+/// Hero context for evaluating ability bonuses (hero level, Aghanim's Scepter/Shard, talents,
+/// and Area of Effect bonus).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AbilityEvalContext<'a> {
+    pub hero_level: u8,
+    pub scepter: bool,
+    pub shard: bool,
+    pub aoe_bonus: i32,
+    pub talent_tree: Option<&'static TalentTree>,
+    pub learned_talents: Talents,
+    pub extra_bonus_keys: &'a [&'static str],
+}
+
+impl AbilityEvalContext<'_> {
+    /// Builds an evaluation context from public observations on `actor`.
+    pub fn from_unit(actor: &UnitView) -> Self {
+        let scepter = actor
+            .items
+            .iter()
+            .take(rules::INVENTORY_SLOTS)
+            .flatten()
+            .any(|item| item.id == bota_core::SCEPTER_ITEM && item.mute_left == 0);
+        let aoe_bonus = crate::lasthit::carried_of(actor).aoe_bonus;
+        let talent_tree = actor
+            .hero
+            .and_then(bota_core::hero_def)
+            .and_then(|def| def.talents);
+        Self {
+            hero_level: actor.level,
+            scepter,
+            shard: false,
+            aoe_bonus,
+            talent_tree,
+            learned_talents: Talents::default(),
+            extra_bonus_keys: &[],
+        }
+    }
+
+    fn has_bonus(&self, key: &str) -> bool {
+        (key == "special_bonus_scepter" && self.scepter)
+            || (key == "special_bonus_shard" && self.shard)
+            || self
+                .talent_tree
+                .is_some_and(|tree| bota_core::has_talent_key(tree, self.learned_talents, key))
+            || self.extra_bonus_keys.contains(&key)
+    }
+}
+
+/// Evaluates one imported [`AbilityValue`] at zero-based `rank`, applying `Bonus::HeroLevels`,
+/// `special_bonus_scepter`, `special_bonus_shard`, learned talents, and AoE widening when `val.aoe`.
+pub fn eval_ability_value(val: &AbilityValue, rank: usize, ctx: &AbilityEvalContext<'_>) -> Dec {
+    let mut out = val.at(rank);
+    for &(bonus_key, bonus) in val.bonuses {
+        match bonus {
+            Bonus::HeroLevels { add, every } => {
+                if ctx.hero_level > 0 && every > 0 {
+                    let steps = i32::from(ctx.hero_level / every);
+                    out = Dec(out.0.saturating_add(add.0.saturating_mul(steps)));
+                }
+            }
+            _ => {
+                if ctx.has_bonus(bonus_key) {
+                    out = bonus.applied(out, rank);
+                }
+            }
+        }
+    }
+    if val.aoe && out.0 > 0 && ctx.aoe_bonus != 0 {
+        out = Dec(bota_core::widened(out.int(), ctx.aoe_bonus)
+            .saturating_mul(1000)
+            .saturating_add(out.0 % 1000));
+    }
+    out
+}
 
 /// How an ability contributes damage to an observation-based estimate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,7 +141,7 @@ pub fn ability_damage_projection(
     if level == 0 || !seconds.is_finite() || seconds <= 0.0 {
         return None;
     }
-    bota_core::ability_def(id)?;
+    let def = bota_core::ability_def(id)?;
     if let Some(ability) = NeutralAbility::of(id) {
         return neutral_damage(ability.spell(), level, seconds, observation);
     }
@@ -76,25 +152,23 @@ pub fn ability_damage_projection(
         .find(|effect| effect.id == EffectId::SOULS)
         .and_then(|effect| effect.stacks)
         .unwrap_or(0);
+    // Hero-specific formulas that depend on non-table runtime stacks or multi-bite scheduling.
     match id {
-        AbilityId::RAZE_NEAR | AbilityId::RAZE_MID | AbilityId::RAZE_FAR => hit(
-            f64::from(bota_core::heroes::shadow_fiend::raze_damage(
-                rank.min(rules::RAZE_DAMAGE.len() - 1),
-                souls,
-            )),
-            DamageKind::Magical,
-        ),
-        AbilityId::REQUIEM => hit(
-            f64::from(bota_core::heroes::shadow_fiend::requiem_line_damage(rank))
-                * f64::from(bota_core::heroes::shadow_fiend::requiem_lines(souls)),
-            DamageKind::Magical,
-        ),
-        AbilityId::MEAT_HOOK => hit(
-            f64::from(pick(&rules::HOOK_DAMAGE, level)),
-            DamageKind::Pure,
-        ),
-        AbilityId::ROT => {
-            continuous(f64::from(pick(&rules::ROT_DAMAGE_PER_SECOND, level)) * seconds)
+        AbilityId::RAZE_NEAR | AbilityId::RAZE_MID | AbilityId::RAZE_FAR => {
+            return hit(
+                f64::from(bota_core::heroes::shadow_fiend::raze_damage(
+                    rank.min(rules::RAZE_DAMAGE.len() - 1),
+                    souls,
+                )),
+                DamageKind::Magical,
+            );
+        }
+        AbilityId::REQUIEM => {
+            return hit(
+                f64::from(bota_core::heroes::shadow_fiend::requiem_line_damage(rank))
+                    * f64::from(bota_core::heroes::shadow_fiend::requiem_lines(souls)),
+                DamageKind::Magical,
+            );
         }
         AbilityId::DISMEMBER => {
             let at = rank.min(rules::DISMEMBER_DAMAGE_PER_SECOND.len() - 1);
@@ -115,10 +189,90 @@ pub fn ability_damage_projection(
                 channel,
                 bites,
             );
-            hit(f64::from(bite) * landed as f64, DamageKind::Magical)
+            return hit(f64::from(bite) * landed as f64, DamageKind::Magical);
         }
-        _ => None,
+        _ => {}
     }
+
+    let data = bota_core::ability_data(def.key)?;
+    let kind = data.damage?;
+    let ctx = AbilityEvalContext::from_unit(actor);
+    let dec_f64 = |val: &AbilityValue| f64::from(eval_ability_value(val, rank, &ctx).0) / 1000.0;
+
+    // Initial hit + periodic tick DoT (e.g. Queen of Pain Shadow Strike).
+    if let (Some(strike), Some(tick_dmg)) =
+        (data.find("strike_damage"), data.find("duration_damage"))
+    {
+        let initial = dec_f64(strike);
+        let per_tick = dec_f64(tick_dmg);
+        let interval = data.find("damage_interval").map_or(0.0, dec_f64);
+        let duration = data
+            .find("duration")
+            .or_else(|| data.find("AbilityDuration"))
+            .map_or(seconds, dec_f64);
+        let ticks = if interval > 0.0 {
+            (seconds.min(duration) / interval).floor().max(0.0)
+        } else {
+            0.0
+        };
+        let total = initial + per_tick * ticks;
+        return (total > 0.0).then_some(AbilityDamage {
+            amount: total,
+            kind,
+            cadence: DamageCadence::Cast,
+        });
+    }
+
+    // Continuous toggle aura DoT (e.g. Pudge Rot).
+    if def.toggle {
+        let val = primary_damage_value(data)?;
+        let dps = dec_f64(val);
+        return (dps > 0.0).then_some(AbilityDamage {
+            amount: dps * seconds,
+            kind,
+            cadence: DamageCadence::Continuous,
+        });
+    }
+
+    // Pure damage-per-second debuff (e.g. Axe Battle Hunger).
+    if let Some(dps_val) = data.find("damage_per_second") {
+        let dps = dec_f64(dps_val);
+        let duration = data
+            .find("duration")
+            .or_else(|| data.find("AbilityDuration"))
+            .map_or(seconds, dec_f64);
+        return (dps > 0.0).then_some(AbilityDamage {
+            amount: dps * seconds.min(duration),
+            kind,
+            cadence: DamageCadence::Continuous,
+        });
+    }
+
+    // Periodic DoT keyed by `AbilityDamage` + `AbilityDuration` + `ticks` (e.g. Witch Doctor Maledict).
+    if let (Some(dps_val), Some(dur_val), Some(_)) = (
+        data.find("AbilityDamage"),
+        data.find("AbilityDuration"),
+        data.find("ticks"),
+    ) {
+        let dps = dec_f64(dps_val);
+        let duration = dec_f64(dur_val);
+        return (dps > 0.0).then_some(AbilityDamage {
+            amount: dps * seconds.min(duration),
+            kind,
+            cadence: DamageCadence::Cast,
+        });
+    }
+
+    // Standard single-application damaging ability (Storm Bolt, Impale, Finger of Death,
+    // Scream of Pain, Sonic Wave, Culling Blade, Counter Helix, Paralyzing Cask, Fissure,
+    // Aftershock, Echo Slam, Meat Hook, Death Ward, and every future hero ability).
+    let val = primary_damage_value(data)?;
+    let amount = dec_f64(val);
+    (amount > 0.0).then_some(AbilityDamage {
+        amount,
+        kind,
+        cadence: DamageCadence::Cast,
+    })
 }
 
 fn neutral_damage(
@@ -304,9 +458,9 @@ fn cast_damage(
 
 /// The base damage reported by an ability's catalogue, without caster-dependent bonuses.
 pub fn ability_base_damage(id: AbilityId, level: u8) -> i32 {
-    if bota_core::ability_def(id).is_none() {
+    let Some(def) = bota_core::ability_def(id) else {
         return 0;
-    }
+    };
     if let Some(ability) = NeutralAbility::of(id) {
         return match *ability.spell() {
             Spell::Cast {
@@ -338,30 +492,18 @@ pub fn ability_base_damage(id: AbilityId, level: u8) -> i32 {
             _ => 0,
         };
     }
-    match id {
-        AbilityId::RAZE_NEAR | AbilityId::RAZE_MID | AbilityId::RAZE_FAR => {
-            pick(&rules::RAZE_DAMAGE, level)
-        }
-        AbilityId::REQUIEM => pick(&rules::REQUIEM_LINE_DAMAGE, level),
-        AbilityId::MEAT_HOOK => pick(&rules::HOOK_DAMAGE, level),
-        AbilityId::ROT => pick(&rules::ROT_DAMAGE_PER_SECOND, level),
-        AbilityId::DISMEMBER => pick(&rules::DISMEMBER_DAMAGE_PER_SECOND, level),
-        _ => 0,
+    let Some(data) = bota_core::ability_data(def.key) else {
+        return 0;
+    };
+    if data.damage.is_none() {
+        return 0;
     }
+    let rank = usize::from(level.saturating_sub(1));
+    primary_damage_value(data).map_or(0, |val| val.at(rank).0 / 1000)
 }
 
-fn pick<T: Copy + Default>(values: &[T], level: u8) -> T {
-    values
-        .get(usize::from(level.saturating_sub(1)))
-        .or_else(|| values.last())
-        .copied()
-        .unwrap_or_default()
-}
 fn integer(value: i32) -> Dec {
     Dec(value.saturating_mul(1000))
-}
-fn fixed(value: bota_proto::Fixed) -> Dec {
-    Dec((i64::from(value.raw) * 1000 / 65536).clamp(i32::MIN.into(), i32::MAX.into()) as i32)
 }
 fn ticks(value: u32) -> Dec {
     Dec((u64::from(value) * 1000 / u64::from(rules::TICKS_PER_SECOND)).min(i32::MAX as u64) as i32)
@@ -370,6 +512,16 @@ fn ticks(value: u32) -> Dec {
 /// A named numeric value that existing core metadata or a typed mechanic supplies.
 /// Unknown fields remain absent rather than inventing data not present in the catalogue.
 pub fn ability_value(id: AbilityId, level: u8, key: &str) -> Option<Dec> {
+    ability_value_with(id, level, key, &AbilityEvalContext::default())
+}
+
+/// A named numeric value evaluated with hero-level, Scepter, Shard, talent, and AoE bonuses.
+pub fn ability_value_with(
+    id: AbilityId,
+    level: u8,
+    key: &str,
+    ctx: &AbilityEvalContext<'_>,
+) -> Option<Dec> {
     let def = bota_core::ability_def(id)?;
     let common = match key {
         "AbilityManaCost" | "mana_cost" => Some(integer(bota_core::ability_mana_cost(id, level))),
@@ -383,7 +535,7 @@ pub fn ability_value(id: AbilityId, level: u8, key: &str) -> Option<Dec> {
     common
         .or_else(|| NeutralAbility::of(id).and_then(|ability| neutral_value(ability, key, level)))
         .or_else(|| utility_value(id, key))
-        .or_else(|| hero_value(id, key, level))
+        .or_else(|| hero_value(def.key, key, level, ctx))
 }
 
 fn neutral_value(ability: NeutralAbility, key: &str, level: u8) -> Option<Dec> {
@@ -815,84 +967,164 @@ fn utility_value(id: AbilityId, key: &str) -> Option<Dec> {
     }
 }
 
-fn hero_value(id: AbilityId, key: &str, level: u8) -> Option<Dec> {
-    if let Some(index) = bota_core::heroes::shadow_fiend::SHADOW_FIEND_RAZES
+/// Selects the primary damage value from an imported hero [`AbilityData`].
+fn primary_damage_value(data: &AbilityData) -> Option<&'static AbilityValue> {
+    for candidate in [
+        "damage",
+        "AbilityDamage",
+        "base_damage",
+        "strike_damage",
+        "damage_per_second",
+    ] {
+        if let Some(val) = data.find(candidate) {
+            return Some(val);
+        }
+    }
+    if let Some(val) = data
+        .values
         .iter()
-        .position(|known| *known == id)
+        .find(|v| v.name.ends_with("_initial_damage"))
     {
-        return match key {
-            "damage" | "shadowraze_damage" => Some(integer(pick(&rules::RAZE_DAMAGE, level))),
-            "shadowraze_radius" | "radius" => Some(integer(rules::RAZE_RADIUS)),
-            "shadowraze_range" | "range" => Some(integer(rules::RAZE_DISTANCE[index])),
-            "stack_bonus_damage" => Some(integer(pick(&rules::RAZE_STACK_DAMAGE, level))),
-            "damage_per_soul" => Some(integer(rules::RAZE_DAMAGE_PER_SOUL)),
-            "duration" => Some(ticks(rules::RAZE_DEBUFF_TICKS)),
-            _ => None,
-        };
+        return Some(val);
     }
-    match id {
-        AbilityId::MEAT_HOOK => match key {
-            "damage" | "hook_damage" => Some(integer(pick(&rules::HOOK_DAMAGE, level))),
-            "hook_width" | "radius" => Some(integer(rules::HOOK_RADIUS)),
-            "hook_speed" => Some(integer(rules::HOOK_SPEED)),
-            "hook_distance" => Some(integer(rules::HOOK_RANGE)),
-            _ => None,
-        },
-        AbilityId::ROT => match key {
-            "damage" | "rot_damage" | "damage_per_second" => {
-                Some(integer(pick(&rules::ROT_DAMAGE_PER_SECOND, level)))
-            }
-            "radius" | "rot_radius" => Some(integer(rules::ROT_RADIUS)),
-            "rot_slow" => Some(integer(pick(&rules::ROT_SLOW_PCT, level))),
-            _ => None,
-        },
-        AbilityId::DISMEMBER => match key {
-            "damage" | "dismember_damage" | "damage_per_second" => {
-                Some(integer(pick(&rules::DISMEMBER_DAMAGE_PER_SECOND, level)))
-            }
-            "strength_damage" => Some(fixed(pick(&rules::DISMEMBER_STRENGTH_DAMAGE, level))),
-            "pull_speed" => Some(integer(rules::DISMEMBER_PULL_SPEED)),
-            "pull_distance_limit" => Some(integer(rules::DISMEMBER_PULL_LIMIT)),
-            _ => None,
-        },
-        AbilityId::FLESH_HEAP => match key {
-            "flesh_heap_strength_buff_amount" => Some(fixed(rules::FLESH_HEAP_STRENGTH_PER_STACK)),
-            "flesh_heap_range" | "radius" => Some(integer(rules::FLESH_HEAP_RANGE)),
-            _ => None,
-        },
-        AbilityId::MEAT_SHIELD => match key {
-            "damage_block" => Some(integer(pick(&rules::MEAT_SHIELD_BLOCK, level))),
-            "duration" => Some(ticks(pick(&rules::MEAT_SHIELD_TICKS, level))),
-            _ => None,
-        },
-        AbilityId::REQUIEM => match key {
-            "damage" | "requiem_damage" => Some(integer(pick(&rules::REQUIEM_LINE_DAMAGE, level))),
-            "requiem_radius" => Some(integer(rules::REQUIEM_LINE_DISTANCE)),
-            "requiem_line_width_start" => Some(integer(rules::REQUIEM_LINE_WIDTH_START)),
-            "requiem_line_width_end" => Some(integer(rules::REQUIEM_LINE_WIDTH_END)),
-            "requiem_reduction_ms" => Some(integer(pick(&rules::REQUIEM_SLOW_PCT, level))),
-            _ => None,
-        },
-        AbilityId::NECROMASTERY => match key {
-            "necromastery_max_souls" | "max_souls" => Some(integer(rules::NECRO_SOUL_CAP as i32)),
-            "necromastery_damage_per_soul" => Some(Dec(rules::SOUL_DAMAGE_TENTHS * 100)),
-            _ => None,
-        },
-        AbilityId::PRESENCE => match key {
-            "presence_radius" | "radius" => Some(integer(rules::PRESENCE_RADIUS)),
-            "presence_armor_reduction" => Some(fixed(pick(&rules::PRESENCE_ARMOR, level))),
-            _ => None,
-        },
-        AbilityId::FEAST_OF_SOULS => match key {
-            "bonus_attack_speed" => Some(integer(pick(&rules::FEAST_ATTACK_SPEED, level))),
-            "bonus_movement_speed" => Some(integer(pick(&rules::FEAST_MOVE_PCT, level))),
-            "radius" => Some(integer(rules::FEAST_RADIUS)),
-            "duration" => Some(ticks(rules::FEAST_TICKS)),
-            "max_targets" => Some(integer(pick(&rules::FEAST_TARGETS, level) as i32)),
-            _ => None,
-        },
+    data.values.iter().find(|v| {
+        v.name.ends_with("_damage")
+            && !v.name.starts_with("bonus_")
+            && !v.name.starts_with("scepter_")
+            && !v.name.starts_with("shard_")
+            && !v.name.starts_with("stack_")
+            && !v.name.starts_with("bounce_")
+            && !v.name.starts_with("strength_")
+            && !v.name.starts_with("duration_")
+            && !v.name.starts_with("cleave_")
+            && !v.name.contains("_bonus_")
+            && !v.name.contains("_echo_")
+            && !v.name.contains("_per_")
+    })
+}
+
+fn is_primary_aoe_value(name: &str) -> bool {
+    !name.contains("vision")
+        && !name.contains("cleave")
+        && !name.starts_with("knockback_")
+        && !name.contains("_line_width_")
+        && !name.ends_with("_width_creep")
+        && !name.ends_with("_width_hero")
+}
+
+/// Primary area-of-effect radius for a hero ability at `level`, derived generically from
+/// `bota_core::ability_data` and its `aoe` flags (widened by `ctx.aoe_bonus` via
+/// [`bota_core::widened`] when marked `affected_by_aoe_increase`). Returns `0` when the
+/// ability has no active area radius.
+pub fn ability_area_radius(id: AbilityId, level: u8, ctx: &AbilityEvalContext<'_>) -> i32 {
+    let Some(def) = bota_core::ability_def(id) else {
+        return 0;
+    };
+    let Some(data) = bota_core::ability_data(def.key) else {
+        return 0;
+    };
+    let rank = usize::from(level.saturating_sub(1));
+
+    // Tier 1: primary `aoe`-flagged radius/area values (e.g. `radius`, `bolt_aoe`, `rot_radius`,
+    // `area_of_effect`, `shadowraze_radius`, `presence_radius`, `requiem_radius`,
+    // `flesh_heap_range`, `aftershock_range`, `echo_slam_damage_range`, `speed_aoe`,
+    // `splash_radius`, `aoe_radius`, `shard_aoe`, `bounce_range`, `bounce_radius`, `final_aoe`,
+    // `width`).
+    let mut best_primary = 0;
+    let mut has_gated_primary = false;
+    for val in data
+        .values
+        .iter()
+        .filter(|v| v.aoe && is_primary_aoe_value(v.name))
+    {
+        let evaluated = eval_ability_value(val, rank, ctx).int();
+        if evaluated > best_primary {
+            best_primary = evaluated;
+        } else if evaluated == 0 && !val.bonuses.is_empty() {
+            has_gated_primary = true;
+        }
+    }
+    if best_primary > 0 {
+        return best_primary;
+    }
+    // If a primary AoE value exists but is gated behind an unowned talent/Scepter/Shard
+    // (e.g. Lion Hex L25, Finger Scepter, QoP Shadow Strike Scepter, Blink Shard, Death Ward
+    // Scepter), do not fall back to secondary cleave/cone fields.
+    if has_gated_primary {
+        return 0;
+    }
+
+    // Tier 2: non-`aoe`-flagged `*_radius` fields (e.g. Earthshaker Fissure's `fissure_radius`).
+    if let Some(val) = data.values.iter().find(|v| {
+        v.name.ends_with("_radius")
+            && !v.name.contains("vision")
+            && !v.name.starts_with("projectile_body_")
+            && !v.name.starts_with("spread_")
+            && !v.name.starts_with("soul_collection_")
+    }) {
+        let evaluated = eval_ability_value(val, rank, ctx).int();
+        if evaluated > 0 {
+            return evaluated;
+        }
+    }
+
+    // Tier 3: cleave/cone `aoe`-flagged distance values (e.g. Sven Great Cleave, Earthshaker
+    // Enchant Totem Scepter cleave).
+    let mut best_cleave = 0;
+    for val in data
+        .values
+        .iter()
+        .filter(|v| v.aoe && v.name.contains("cleave") && v.name.ends_with("_distance"))
+    {
+        let evaluated = eval_ability_value(val, rank, ctx).int();
+        if evaluated > best_cleave {
+            best_cleave = evaluated;
+        }
+    }
+    best_cleave
+}
+
+fn hero_value(
+    ability_key: &str,
+    key: &str,
+    level: u8,
+    ctx: &AbilityEvalContext<'_>,
+) -> Option<Dec> {
+    let data = bota_core::ability_data(ability_key)?;
+    let rank = usize::from(level.saturating_sub(1));
+    if let Some(val) = data.find(key) {
+        return Some(eval_ability_value(val, rank, ctx));
+    }
+    // Generic & legacy key aliases resolved through the imported AbilityData table.
+    let val = match key {
+        "damage" | "hook_damage" | "requiem_damage" => primary_damage_value(data),
+        "damage_per_second" => data
+            .find("rot_damage")
+            .or_else(|| data.find("dismember_damage")),
+        "radius" => data
+            .values
+            .iter()
+            .find(|v| v.aoe && is_primary_aoe_value(v.name))
+            .or_else(|| data.find("fissure_radius"))
+            .or_else(|| data.find("hook_width"))
+            .or_else(|| data.find("soul_collection_radius")),
+        "range" => data
+            .find("shadowraze_range")
+            .or_else(|| data.find("AbilityCastRange")),
+        "hook_distance" => data.find("AbilityCastRange"),
+        "pull_speed" => data.find("pull_units_per_second"),
+        "max_souls" => data.find("necromastery_max_souls"),
+        "bonus_movement_speed" => data.find("bonus_move_speed"),
+        "max_targets" => data.find("max_collection_count"),
+        "duration" => data
+            .find("AbilityDuration")
+            .or_else(|| data.find("stun_duration"))
+            .or_else(|| data.find("bolt_stun_duration"))
+            .or_else(|| data.find("fissure_duration"))
+            .or_else(|| data.find("hero_duration")),
         _ => None,
-    }
+    }?;
+    Some(eval_ability_value(val, rank, ctx))
 }
 
 /// Whether a named spell is the observed cast point. O(1); an item cast is known not to be it.
@@ -911,6 +1143,79 @@ pub fn item_in_cast_point(unit: &UnitView) -> Option<bool> {
 #[cfg(test)]
 mod courier_handoff_tests {
     use super::*;
+    use bota_proto::{Angle, Attributes, EntityId, Fixed, HeroId, StatusFlags, Team, Vec2};
+
+    fn dummy_hero(hero: HeroId, level: u8) -> UnitView {
+        UnitView {
+            id: EntityId {
+                idx: 1,
+                generation: 1,
+            },
+            kind: UnitKind::Hero,
+            team: Team::Radiant,
+            pos: Vec2::ZERO,
+            facing: Angle { brads: 0 },
+            hp: 1000,
+            max_hp: 1000,
+            mana: 500,
+            max_mana: 500,
+            move_speed: Fixed::from_int(300),
+            attack_damage: 60,
+            attack_damage_min: 58,
+            attack_damage_max: 62,
+            attack_range: Fixed::from_int(150),
+            attack_time: 1700,
+            attack_point: 400,
+            attack_speed: 100,
+            attack_speed_fraction: 0,
+            armor: Fixed::from_int(3),
+            magic_resist: Fixed::from_ratio(25, 100),
+            collision: Fixed::from_int(24),
+            bound: Fixed::from_int(24),
+            vision_radius: Fixed::from_int(1800),
+            true_sight_radius: Fixed::ZERO,
+            statuses: StatusFlags::default(),
+            attributes: Attributes {
+                strength: Fixed::from_int(20),
+                agility: Fixed::from_int(20),
+                intelligence: Fixed::from_int(20),
+            },
+            primary: None,
+            hero: Some(hero),
+            owner: None,
+            level,
+            abilities: Vec::new(),
+            items: Vec::new(),
+            effects: Vec::new(),
+            hp_regen: Fixed::ZERO,
+            mana_regen: Fixed::ZERO,
+            town_portal: None,
+            neutral: None,
+            cast: None,
+            queue: Vec::new(),
+            status_resist: Fixed::ZERO,
+            evasion: Fixed::ZERO,
+            seen_by: None,
+            hit_health: None,
+            vision_grant: None,
+            cast_rates: None,
+            gathering: None,
+            lit_for: None,
+            forced: None,
+            channel: None,
+            creep_tier: None,
+            action_phase: None,
+        }
+    }
+
+    fn obs<'a>(actor: &'a UnitView, target: &'a UnitView) -> AbilityObservation<'a> {
+        AbilityObservation {
+            actor,
+            target,
+            clock: 0,
+            schedule: rules::Schedule::of(0),
+        }
+    }
 
     #[test]
     fn courier_deliver_range_reports_the_handoff_distance_without_a_cast_range() {
@@ -929,5 +1234,174 @@ mod courier_handoff_tests {
             None,
             "a delivery-only value must not become a generic stash/pickup range"
         );
+    }
+
+    #[test]
+    fn data_driven_ability_values_and_damage_projections_cover_all_heroes() {
+        let target = dummy_hero(HeroId::PUDGE, 1);
+
+        // Sven: storm_bolt
+        let sven = dummy_hero(HeroId::SVEN, 7);
+        assert_eq!(ability_base_damage(AbilityId::STORM_BOLT, 4), 320);
+        assert_eq!(
+            ability_value(AbilityId::STORM_BOLT, 4, "bolt_aoe"),
+            Some(Dec(310_000))
+        );
+        let bolt = ability_damage_projection(AbilityId::STORM_BOLT, 4, 2.0, obs(&sven, &target))
+            .expect("storm_bolt projection");
+        assert_eq!(bolt.amount, 320.0);
+        assert_eq!(bolt.kind, DamageKind::Magical);
+        assert_eq!(bolt.cadence, DamageCadence::Cast);
+        // Bonus::HeroLevels on Wrath of God: 0.08 + 0.02 * 7 = 0.22
+        let sven_ctx = AbilityEvalContext {
+            hero_level: 7,
+            ..AbilityEvalContext::default()
+        };
+        assert_eq!(
+            ability_value_with(
+                AbilityId::WRATH_OF_GOD,
+                1,
+                "bonus_damage_per_str",
+                &sven_ctx
+            ),
+            Some(Dec(220))
+        );
+
+        // Lion: impale (EARTH_SPIKE) & finger_of_death (including Scepter bonus)
+        let lion = dummy_hero(HeroId::LION, 12);
+        assert_eq!(ability_base_damage(AbilityId::EARTH_SPIKE, 4), 300);
+        assert_eq!(
+            ability_value(AbilityId::EARTH_SPIKE, 4, "width"),
+            Some(Dec(140_000))
+        );
+        let impale = ability_damage_projection(AbilityId::EARTH_SPIKE, 4, 2.0, obs(&lion, &target))
+            .expect("impale projection");
+        assert_eq!(impale.amount, 300.0);
+        assert_eq!(impale.kind, DamageKind::Magical);
+
+        assert_eq!(ability_base_damage(AbilityId::FINGER_OF_DEATH, 3), 800);
+        let finger =
+            ability_damage_projection(AbilityId::FINGER_OF_DEATH, 3, 2.0, obs(&lion, &target))
+                .expect("finger projection");
+        assert_eq!(finger.amount, 800.0);
+        assert_eq!(finger.kind, DamageKind::Magical);
+        let scepter_ctx = AbilityEvalContext {
+            scepter: true,
+            ..AbilityEvalContext::default()
+        };
+        assert_eq!(
+            ability_value_with(AbilityId::FINGER_OF_DEATH, 3, "damage", &scepter_ctx),
+            Some(Dec(900_000))
+        );
+
+        // Queen of Pain: shadow_strike, scream_of_pain, sonic_wave
+        let qop = dummy_hero(HeroId::QUEEN_OF_PAIN, 12);
+        assert_eq!(ability_base_damage(AbilityId::SHADOW_STRIKE, 1), 50);
+        let strike_6s =
+            ability_damage_projection(AbilityId::SHADOW_STRIKE, 1, 6.0, obs(&qop, &target))
+                .expect("shadow_strike projection");
+        assert_eq!(strike_6s.amount, 100.0); // 50 initial + 2 ticks * 25
+        assert_eq!(strike_6s.kind, DamageKind::Magical);
+
+        assert_eq!(ability_base_damage(AbilityId::SCREAM_OF_PAIN, 4), 345);
+        assert_eq!(
+            ability_value(AbilityId::SCREAM_OF_PAIN, 4, "area_of_effect"),
+            Some(Dec(600_000))
+        );
+        let scream =
+            ability_damage_projection(AbilityId::SCREAM_OF_PAIN, 4, 2.0, obs(&qop, &target))
+                .expect("scream_of_pain projection");
+        assert_eq!(scream.amount, 345.0);
+        assert_eq!(scream.kind, DamageKind::Magical);
+
+        assert_eq!(ability_base_damage(AbilityId::SONIC_WAVE, 3), 585);
+        let sonic = ability_damage_projection(AbilityId::SONIC_WAVE, 3, 2.0, obs(&qop, &target))
+            .expect("sonic_wave projection");
+        assert_eq!(sonic.amount, 585.0);
+        assert_eq!(sonic.kind, DamageKind::Pure);
+
+        // Axe: berserkers_call (non-damaging) & culling_blade (pure)
+        let axe = dummy_hero(HeroId::AXE, 12);
+        assert_eq!(ability_base_damage(AbilityId::BERSERKERS_CALL, 4), 0);
+        assert!(
+            ability_damage_projection(AbilityId::BERSERKERS_CALL, 4, 2.0, obs(&axe, &target))
+                .is_none()
+        );
+        assert_eq!(
+            ability_value(AbilityId::BERSERKERS_CALL, 4, "radius"),
+            Some(Dec(315_000))
+        );
+        let axe_aoe_ctx = AbilityEvalContext {
+            aoe_bonus: 75,
+            extra_bonus_keys: &["special_bonus_unique_axe_2"],
+            ..AbilityEvalContext::default()
+        };
+        assert_eq!(
+            ability_value_with(AbilityId::BERSERKERS_CALL, 4, "radius", &axe_aoe_ctx),
+            Some(Dec(460_000)) // 315 + 70 talent + 75 aoe_bonus
+        );
+        assert_eq!(ability_base_damage(AbilityId::CULLING_BLADE, 3), 475);
+        let cull = ability_damage_projection(AbilityId::CULLING_BLADE, 3, 2.0, obs(&axe, &target))
+            .expect("culling_blade projection");
+        assert_eq!(cull.amount, 475.0);
+        assert_eq!(cull.kind, DamageKind::Pure);
+
+        // Witch Doctor: paralyzing_cask & maledict
+        let wd = dummy_hero(HeroId::WITCH_DOCTOR, 10);
+        assert_eq!(ability_base_damage(AbilityId::PARALYZING_CASK, 4), 100);
+        let cask = ability_damage_projection(AbilityId::PARALYZING_CASK, 4, 2.0, obs(&wd, &target))
+            .expect("paralyzing_cask projection");
+        assert_eq!(cask.amount, 100.0);
+        assert_eq!(cask.kind, DamageKind::Magical);
+
+        assert_eq!(ability_base_damage(AbilityId::MALEDICT, 4), 30);
+        let maledict = ability_damage_projection(AbilityId::MALEDICT, 4, 5.0, obs(&wd, &target))
+            .expect("maledict projection");
+        assert_eq!(maledict.amount, 150.0); // 30 dps * 5s
+        assert_eq!(maledict.kind, DamageKind::Magical);
+
+        // Earthshaker: fissure & echo_slam
+        let es = dummy_hero(HeroId::EARTHSHAKER, 12);
+        assert_eq!(ability_base_damage(AbilityId::FISSURE, 4), 280);
+        assert_eq!(
+            ability_value(AbilityId::FISSURE, 4, "fissure_radius"),
+            Some(Dec(225_000))
+        );
+        let fissure = ability_damage_projection(AbilityId::FISSURE, 4, 2.0, obs(&es, &target))
+            .expect("fissure projection");
+        assert_eq!(fissure.amount, 280.0);
+        assert_eq!(fissure.kind, DamageKind::Magical);
+
+        assert_eq!(ability_base_damage(AbilityId::ECHO_SLAM, 3), 180);
+        assert_eq!(
+            ability_value(AbilityId::ECHO_SLAM, 3, "echo_slam_damage_range"),
+            Some(Dec(700_000))
+        );
+        let echo = ability_damage_projection(AbilityId::ECHO_SLAM, 3, 2.0, obs(&es, &target))
+            .expect("echo_slam projection");
+        assert_eq!(echo.amount, 180.0);
+        assert_eq!(echo.kind, DamageKind::Magical);
+
+        // Shadow Fiend & Pudge regressions preserved
+        let sf = dummy_hero(HeroId::SHADOW_FIEND, 12);
+        assert_eq!(ability_base_damage(AbilityId::RAZE_NEAR, 4), 280);
+        assert_eq!(
+            ability_value(AbilityId::RAZE_MID, 1, "range"),
+            Some(Dec(450_000))
+        );
+        let raze = ability_damage_projection(AbilityId::RAZE_NEAR, 4, 1.0, obs(&sf, &target))
+            .expect("raze projection");
+        assert_eq!(raze.amount, 280.0);
+
+        let pudge = dummy_hero(HeroId::PUDGE, 12);
+        assert_eq!(ability_base_damage(AbilityId::MEAT_HOOK, 4), 360);
+        let hook = ability_damage_projection(AbilityId::MEAT_HOOK, 4, 1.0, obs(&pudge, &target))
+            .expect("hook projection");
+        assert_eq!(hook.amount, 360.0);
+        assert_eq!(hook.kind, DamageKind::Pure);
+        let rot = ability_damage_projection(AbilityId::ROT, 4, 2.0, obs(&pudge, &target))
+            .expect("rot projection");
+        assert_eq!(rot.amount, 240.0);
+        assert_eq!(rot.cadence, DamageCadence::Continuous);
     }
 }

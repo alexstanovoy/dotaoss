@@ -1304,7 +1304,7 @@ fn a_unit_is_drawn_between_two_ticks_and_jumps_are_not_drawn_out() {
     );
 }
 
-/// The talent trees are Shadow Fiend's and Pudge's, whatever ids the hero list gives them.
+/// `catalog::has_talents` matches every registered hero's `HeroDef::talents` table.
 #[test]
 fn the_talent_trees_are_shadow_fiends_and_pudges() {
     for (id, hero) in bota_core::HEROES.iter().enumerate() {
@@ -4738,4 +4738,439 @@ fn clear_cursor_and_enemy_selection_blocks_aim_and_inventory_intents() {
     player.advance_ticks(-5.0);
     let _ = player.poll(f32::NAN);
     let _ = player.poll(-1.0);
+}
+
+#[test]
+fn data_driven_area_of_covers_all_heroes_and_bonuses() {
+    let shiva = bota_core::item_by_key("item_shivas_guard").expect("shiva");
+
+    let run_area = |hero_id: bota_proto::HeroId,
+                    ability_id: bota_proto::AbilityId,
+                    level: u8,
+                    scepter: bool,
+                    shard: bool,
+                    with_shiva: bool,
+                    learned: bota_proto::Talents|
+     -> i32 {
+        let mut hero = owned(1, UnitKind::Hero, Some(SlotId(0)));
+        hero.hero = Some(hero_id);
+        hero.abilities = vec![AbilityView {
+            id: ability_id,
+            ..an_ability(level, 0, 100, false, false)
+        }];
+        if with_shiva {
+            hero.items[0] = Some(ItemView {
+                id: shiva,
+                ..an_item(None, 0, 75, Some(Aim::Own))
+            });
+        }
+        let mut seat = a_seat(SlotId(0), Some(hero.id));
+        seat.hero = hero_id;
+        seat.scepter_active = Some(scepter);
+        seat.upgrades = Some(bota_proto::HeroUpgrades {
+            shard,
+            scepter_blessing: false,
+            moon_shard: false,
+        });
+        let mut start = a_match_start();
+        if let bota_proto::ServerMsg::MatchStart { info } = &mut start {
+            info.picks[0].hero = hero_id;
+        }
+        let mut app = a_silent_app();
+        app.handle(start);
+        app.my_slot = Some(SlotId(0));
+        let mut snap = snapshot_of(10, vec![hero], vec![seat]);
+        if let bota_proto::ServerMsg::Snapshot { view } = &mut snap {
+            view.talents.push(bota_proto::TalentView {
+                slot: SlotId(0),
+                learned,
+                learnable: bota_proto::Talents::default(),
+                attribute_bonus: 0,
+                attribute_bonus_learnable: false,
+                may_learn: None,
+                may_learn_attribute_bonus: None,
+            });
+        }
+        app.handle(snap);
+        assert!(app.view().is_some(), "snapshot accepted for {hero_id:?}");
+        app.area_of(Slot::Ability(0))
+    };
+
+    // Sven: Storm Bolt (250..310 + aoe_bonus), Warcry (700 + 200 Shard + aoe_bonus)
+    assert_eq!(
+        run_area(
+            bota_proto::HeroId::SVEN,
+            bota_proto::AbilityId::STORM_BOLT,
+            4,
+            false,
+            false,
+            false,
+            bota_proto::Talents::default()
+        ),
+        310
+    );
+    assert_eq!(
+        run_area(
+            bota_proto::HeroId::SVEN,
+            bota_proto::AbilityId::STORM_BOLT,
+            4,
+            false,
+            false,
+            true,
+            bota_proto::Talents::default()
+        ),
+        370
+    );
+    assert_eq!(
+        run_area(
+            bota_proto::HeroId::SVEN,
+            bota_proto::AbilityId::WARCRY,
+            4,
+            false,
+            false,
+            false,
+            bota_proto::Talents::default()
+        ),
+        700
+    );
+    assert_eq!(
+        run_area(
+            bota_proto::HeroId::SVEN,
+            bota_proto::AbilityId::WARCRY,
+            4,
+            false,
+            true,
+            false,
+            bota_proto::Talents::default()
+        ),
+        900
+    );
+
+    // Lion: Hex (0 without L25 talent, 250 with L25 AoE Hex talent, widened by Shiva)
+    let lion_tree = bota_core::hero_def(bota_proto::HeroId::LION)
+        .and_then(|d| d.talents)
+        .expect("lion talent tree");
+    let aoe_hex_slot = lion_tree
+        .iter()
+        .position(|t| t.key() == "special_bonus_unique_lion_4")
+        .expect("aoe hex talent slot");
+    let lion_aoe_hex =
+        bota_proto::Talents::default().with(bota_proto::TalentSlot(aoe_hex_slot as u8));
+    assert_eq!(
+        run_area(
+            bota_proto::HeroId::LION,
+            bota_proto::AbilityId::HEX,
+            4,
+            false,
+            false,
+            true,
+            bota_proto::Talents::default()
+        ),
+        0
+    );
+    assert_eq!(
+        run_area(
+            bota_proto::HeroId::LION,
+            bota_proto::AbilityId::HEX,
+            4,
+            false,
+            false,
+            false,
+            lion_aoe_hex
+        ),
+        250
+    );
+    assert_eq!(
+        run_area(
+            bota_proto::HeroId::LION,
+            bota_proto::AbilityId::HEX,
+            4,
+            false,
+            false,
+            true,
+            lion_aoe_hex
+        ),
+        310
+    );
+
+    // Queen of Pain: Scream of Pain (600), Shadow Strike (0 without Scepter, 300 with Scepter)
+    assert_eq!(
+        run_area(
+            bota_proto::HeroId::QUEEN_OF_PAIN,
+            bota_proto::AbilityId::SCREAM_OF_PAIN,
+            4,
+            false,
+            false,
+            false,
+            bota_proto::Talents::default()
+        ),
+        600
+    );
+    assert_eq!(
+        run_area(
+            bota_proto::HeroId::QUEEN_OF_PAIN,
+            bota_proto::AbilityId::SHADOW_STRIKE,
+            4,
+            false,
+            false,
+            false,
+            bota_proto::Talents::default()
+        ),
+        0
+    );
+    assert_eq!(
+        run_area(
+            bota_proto::HeroId::QUEEN_OF_PAIN,
+            bota_proto::AbilityId::SHADOW_STRIKE,
+            4,
+            true,
+            false,
+            false,
+            bota_proto::Talents::default()
+        ),
+        300
+    );
+
+    // Axe: Berserker's Call (315), Counter Helix (275), Culling Blade (900)
+    assert_eq!(
+        run_area(
+            bota_proto::HeroId::AXE,
+            bota_proto::AbilityId::BERSERKERS_CALL,
+            4,
+            false,
+            false,
+            false,
+            bota_proto::Talents::default()
+        ),
+        315
+    );
+    assert_eq!(
+        run_area(
+            bota_proto::HeroId::AXE,
+            bota_proto::AbilityId::COUNTER_HELIX,
+            4,
+            false,
+            false,
+            false,
+            bota_proto::Talents::default()
+        ),
+        275
+    );
+    assert_eq!(
+        run_area(
+            bota_proto::HeroId::AXE,
+            bota_proto::AbilityId::CULLING_BLADE,
+            3,
+            false,
+            false,
+            false,
+            bota_proto::Talents::default()
+        ),
+        900
+    );
+
+    // Witch Doctor: Maledict (200), Voodoo Restoration (650)
+    assert_eq!(
+        run_area(
+            bota_proto::HeroId::WITCH_DOCTOR,
+            bota_proto::AbilityId::MALEDICT,
+            4,
+            false,
+            false,
+            false,
+            bota_proto::Talents::default()
+        ),
+        200
+    );
+    assert_eq!(
+        run_area(
+            bota_proto::HeroId::WITCH_DOCTOR,
+            bota_proto::AbilityId::VOODOO_RESTORATION,
+            4,
+            false,
+            false,
+            false,
+            bota_proto::Talents::default()
+        ),
+        650
+    );
+
+    // Earthshaker: Fissure (225, not widened), Enchant Totem (0 without Scepter, 650 with Scepter),
+    // Aftershock (350), Echo Slam (700)
+    assert_eq!(
+        run_area(
+            bota_proto::HeroId::EARTHSHAKER,
+            bota_proto::AbilityId::FISSURE,
+            4,
+            false,
+            false,
+            true,
+            bota_proto::Talents::default()
+        ),
+        225
+    );
+    assert_eq!(
+        run_area(
+            bota_proto::HeroId::EARTHSHAKER,
+            bota_proto::AbilityId::ENCHANT_TOTEM,
+            4,
+            false,
+            false,
+            false,
+            bota_proto::Talents::default()
+        ),
+        0
+    );
+    assert_eq!(
+        run_area(
+            bota_proto::HeroId::EARTHSHAKER,
+            bota_proto::AbilityId::ENCHANT_TOTEM,
+            4,
+            true,
+            false,
+            false,
+            bota_proto::Talents::default()
+        ),
+        650
+    );
+    assert_eq!(
+        run_area(
+            bota_proto::HeroId::EARTHSHAKER,
+            bota_proto::AbilityId::AFTERSHOCK,
+            4,
+            false,
+            false,
+            false,
+            bota_proto::Talents::default()
+        ),
+        350
+    );
+    assert_eq!(
+        run_area(
+            bota_proto::HeroId::EARTHSHAKER,
+            bota_proto::AbilityId::ECHO_SLAM,
+            3,
+            false,
+            false,
+            true,
+            bota_proto::Talents::default()
+        ),
+        760
+    );
+
+    // Shadow Fiend & Pudge
+    assert_eq!(
+        run_area(
+            bota_proto::HeroId::SHADOW_FIEND,
+            bota_proto::AbilityId::RAZE_NEAR,
+            4,
+            false,
+            false,
+            false,
+            bota_proto::Talents::default()
+        ),
+        bota_core::rules::RAZE_RADIUS
+    );
+    assert_eq!(
+        run_area(
+            bota_proto::HeroId::SHADOW_FIEND,
+            bota_proto::AbilityId::REQUIEM,
+            3,
+            false,
+            false,
+            false,
+            bota_proto::Talents::default()
+        ),
+        bota_core::rules::REQUIEM_LINE_DISTANCE
+    );
+    assert_eq!(
+        run_area(
+            bota_proto::HeroId::PUDGE,
+            bota_proto::AbilityId::FLESH_HEAP,
+            1,
+            false,
+            false,
+            false,
+            bota_proto::Talents::default()
+        ),
+        bota_core::rules::FLESH_HEAP_RANGE
+    );
+}
+
+#[test]
+fn unrestricted_spectator_and_next_eyes_pov_switch_flushes_last_seen_tracks() {
+    use bota_proto::ServerMsg;
+
+    let mut start = a_match_start();
+    if let ServerMsg::MatchStart { info } = &mut start {
+        info.picks.push(bota_proto::Pick {
+            slot: SlotId(1),
+            team: Team::Dire,
+            hero: bota_proto::HeroId::SHADOW_FIEND,
+        });
+    }
+    let mut rad_unit = owned(1, UnitKind::Hero, Some(SlotId(0)));
+    rad_unit.team = Team::Radiant;
+    rad_unit.seen_by = Some(bota_proto::SeenBy {
+        radiant: true,
+        dire: false,
+    });
+    let mut dire_unit = owned(2, UnitKind::Hero, Some(SlotId(1)));
+    dire_unit.team = Team::Dire;
+    dire_unit.hero = Some(bota_proto::HeroId::SHADOW_FIEND);
+    dire_unit.seen_by = Some(bota_proto::SeenBy {
+        radiant: false,
+        dire: true,
+    });
+    let rad_player = a_seat(SlotId(0), Some(rad_unit.id));
+    let mut dire_player = a_seat(SlotId(1), Some(dire_unit.id));
+    dire_player.team = Team::Dire;
+    dire_player.hero = bota_proto::HeroId::SHADOW_FIEND;
+
+    let make_full_snap = |tick: u32, units: Vec<UnitView>| {
+        let mut msg = snapshot_of(tick, units, vec![rad_player.clone(), dire_player.clone()]);
+        if let ServerMsg::Snapshot { view } = &mut msg {
+            view.viewer = None;
+        }
+        msg
+    };
+
+    let mut replay = a_silent_app();
+    replay.handle(start);
+    replay.handle(make_full_snap(
+        10,
+        vec![rad_unit.clone(), dire_unit.clone()],
+    ));
+    assert!(replay.view().is_some(), "full replay snapshot accepted");
+    // Full-stream replay starts as an unrestricted spectator.
+    assert!(replay.unrestricted_spectator());
+    assert!(
+        replay.session().unwrap().entity(dire_unit.id).is_some(),
+        "Dire hero is tracked before POV switch"
+    );
+
+    // NextEyes switches replay POV to Radiant -> no longer unrestricted spectator, and tracks flushed.
+    replay.act(crate::ui::Intent::NextEyes);
+    assert_eq!(replay.fog_team(), Some(Team::Radiant));
+    assert!(!replay.unrestricted_spectator());
+    assert!(
+        replay.session().unwrap().entities().is_empty(),
+        "switching fog_team in NextEyes must flush last-seen entity tracks"
+    );
+
+    // Tick 11 arrives under Radiant POV: Dire hero is tracked again, then NextEyes switches to Dire POV.
+    replay.handle(make_full_snap(11, vec![rad_unit, dire_unit]));
+    assert!(!replay.session().unwrap().entities().is_empty());
+    replay.act(crate::ui::Intent::NextEyes);
+    assert_eq!(replay.fog_team(), Some(Team::Dire));
+    assert!(!replay.unrestricted_spectator());
+    assert!(
+        replay.session().unwrap().entities().is_empty(),
+        "switching Radiant -> Dire POV must flush Team A's last-seen enemy tracks"
+    );
+
+    // NextEyes cycles back to full-stream unrestricted spectator.
+    replay.act(crate::ui::Intent::NextEyes);
+    assert_eq!(replay.fog_team(), None);
+    assert!(replay.unrestricted_spectator());
 }

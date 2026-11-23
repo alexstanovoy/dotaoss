@@ -228,40 +228,21 @@ impl App {
         }
     }
 
-    /// The radius of the area one slot's use at a point takes in, in world units; zero for
+    /// The radius of the area one slot's use takes in, in world units; zero for
     /// one that takes in none (a ward's is what it gives, a view of the item's data, no rule of
-    /// the match). An item's own radius is widened by the user's AoE bonus, as the server
-    /// widens it (a Blood Grenade's `radius` is `affected_by_aoe_increase`). No ability aimed at
-    /// a point takes in an area yet: an ability's area joins its data when one does.
+    /// the match). Both hero abilities (derived from `bota_core::ability_data`) and items apply
+    /// the user's AoE bonus via `bota_core::widened` where marked `affected_by_aoe_increase`.
     pub fn area_of(&self, slot: Slot) -> i32 {
         match slot {
             Slot::Ability(at) => {
-                let unit = self.slot_unit();
-                let id = unit
-                    .and_then(|u| u.abilities.get(usize::from(at)))
-                    .map(|held| held.id);
-                let bonus = unit.map_or(0, |u| self.carried_of(u).aoe_bonus);
-                let scepter = self.scepter_active_for_slot_unit();
-                let base = match id {
-                    Some(
-                        bota_proto::AbilityId::RAZE_NEAR
-                        | bota_proto::AbilityId::RAZE_MID
-                        | bota_proto::AbilityId::RAZE_FAR,
-                    ) => bota_core::rules::RAZE_RADIUS,
-                    Some(bota_proto::AbilityId::ROT) => {
-                        bota_core::rules::ROT_RADIUS
-                            + if scepter {
-                                bota_core::rules::ROT_SCEPTER_RADIUS_BONUS
-                            } else {
-                                0
-                            }
-                    }
-                    Some(bota_proto::AbilityId::PRESENCE) => bota_core::rules::PRESENCE_RADIUS,
-                    Some(bota_proto::AbilityId::REQUIEM) => bota_core::rules::REQUIEM_LINE_DISTANCE,
-                    Some(bota_proto::AbilityId::FLESH_HEAP) => bota_core::rules::FLESH_HEAP_RANGE,
-                    _ => return 0,
+                let Some(unit) = self.slot_unit() else {
+                    return 0;
                 };
-                bota_core::widened(base, bonus)
+                let Some(held) = unit.abilities.get(usize::from(at)) else {
+                    return 0;
+                };
+                let ctx = self.ability_eval_context(unit);
+                crate::ability_read::ability_area_radius(held.id, held.level.max(1), &ctx)
             }
             Slot::Item(at) => self
                 .item_in(at)
@@ -283,6 +264,35 @@ impl App {
                 })
                 .unwrap_or(0),
         }
+    }
+
+    fn ability_eval_context(
+        &self,
+        unit: &UnitView,
+    ) -> crate::ability_read::AbilityEvalContext<'static> {
+        let mut ctx = crate::ability_read::AbilityEvalContext::from_unit(unit);
+        ctx.scepter = self.scepter_active_for_slot_unit();
+        ctx.shard = self.shard_active_for_slot_unit();
+        if let Some(view) = self.view()
+            && let Some(owner) = unit.owner
+            && let Some(talent_view) = view.talents.iter().find(|t| t.slot == owner)
+        {
+            ctx.learned_talents = talent_view.learned;
+        }
+        ctx
+    }
+
+    fn shard_active_for_slot_unit(&self) -> bool {
+        let Some(unit) = self.slot_unit() else {
+            return false;
+        };
+        self.view()
+            .and_then(|view| {
+                let owner = unit.owner?;
+                view.players.iter().find(|p| p.slot == owner)
+            })
+            .and_then(|seat| seat.upgrades)
+            .is_some_and(|upgrades| upgrades.shard)
     }
 
     fn scepter_active_for_slot_unit(&self) -> bool {

@@ -145,17 +145,43 @@ fn existing_damage_value(ability: &bota_core::AbilityDef, level: u8) -> i32 {
         };
     }
     let rank = usize::from(level - 1);
-    use bota_core::rules;
-    match ability.id {
-        AbilityId::RAZE_NEAR | AbilityId::RAZE_MID | AbilityId::RAZE_FAR => {
-            rules::RAZE_DAMAGE[rank]
-        }
-        AbilityId::REQUIEM => rules::REQUIEM_LINE_DAMAGE[rank],
-        AbilityId::MEAT_HOOK => rules::HOOK_DAMAGE[rank],
-        AbilityId::ROT => rules::ROT_DAMAGE_PER_SECOND[rank],
-        AbilityId::DISMEMBER => rules::DISMEMBER_DAMAGE_PER_SECOND[rank],
-        _ => 0,
+    let Some(data) = bota_core::ability_data(ability.key) else {
+        return 0;
+    };
+    if data.damage.is_none() {
+        return 0;
     }
+    let val = [
+        "damage",
+        "AbilityDamage",
+        "base_damage",
+        "strike_damage",
+        "damage_per_second",
+    ]
+    .into_iter()
+    .find_map(|key| data.find(key))
+    .or_else(|| {
+        data.values
+            .iter()
+            .find(|v| v.name.ends_with("_initial_damage"))
+    })
+    .or_else(|| {
+        data.values.iter().find(|v| {
+            v.name.ends_with("_damage")
+                && !v.name.starts_with("bonus_")
+                && !v.name.starts_with("scepter_")
+                && !v.name.starts_with("shard_")
+                && !v.name.starts_with("stack_")
+                && !v.name.starts_with("bounce_")
+                && !v.name.starts_with("strength_")
+                && !v.name.starts_with("duration_")
+                && !v.name.starts_with("cleave_")
+                && !v.name.contains("_bonus_")
+                && !v.name.contains("_echo_")
+                && !v.name.contains("_per_")
+        })
+    });
+    val.map_or(0, |v| v.at(rank).0 / 1000)
 }
 
 #[test]

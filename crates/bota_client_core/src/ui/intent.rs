@@ -471,15 +471,24 @@ impl App {
         };
         match &self.source {
             Source::Live(_) if self.my_slot.is_none() => {
+                let prev_fog = self.fog_team();
                 self.eyes = next(self.eyes);
                 let seat = self.eyes;
                 self.on_viewer_changed();
+                let next_fog = seat.and_then(|s| self.player(s)).map(|p| p.team);
+                if next_fog != prev_fog {
+                    self.flush_pov_caches(next_fog);
+                }
                 self.source.send(&ClientMsg::ViewAs { seat });
             }
             Source::Replay(_) => {
+                let prev_fog = self.fog_team();
                 self.pov = next(self.pov);
                 self.my_slot = self.pov;
                 self.on_viewer_changed();
+                if self.fog_team() != prev_fog {
+                    self.flush_pov_caches(None);
+                }
             }
             Source::Live(_) => {}
         }

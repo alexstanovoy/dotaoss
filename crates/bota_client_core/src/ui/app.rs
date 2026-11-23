@@ -1055,6 +1055,14 @@ impl App {
         self.quick_buy = crate::QuickBuyQueue::default();
     }
 
+    /// Flushes session-level last-seen tracks/memory/scan caches (and optionally neutral state)
+    /// when `fog_team()` changes across `Intent::NextEyes`.
+    pub(crate) fn flush_pov_caches(&mut self, prune_neutral_for: Option<Team>) {
+        if let Some(session) = self.seat.session_mut() {
+            session.flush_pov_caches(prune_neutral_for);
+        }
+    }
+
     /// Resets UI state tied to the controlled hero body (death, respawn, or body swap).
     pub(crate) fn on_body_changed(&mut self) {
         self.clear_cursor();
@@ -1282,6 +1290,12 @@ impl App {
         }
         // A spectator's fog is whatever eyes the snapshot came through.
         self.view()?.viewer
+    }
+
+    /// Whether this client is an unrestricted spectator (unseated, no replay POV, and no
+    /// team fog), allowed to inspect both teams' full state.
+    pub fn unrestricted_spectator(&self) -> bool {
+        self.my_slot.is_none() && self.pov.is_none() && self.fog_team().is_none()
     }
 
     /// Whether the match's end has lifted the fog, as the server lifts it: once a side has won,

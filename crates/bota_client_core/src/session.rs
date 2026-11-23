@@ -374,8 +374,22 @@ impl ClientSession {
     /// Clears team-scoped caches when the snapshot's viewer changes (spectator eyes or replay POV).
     fn reset_viewer_caches(&mut self, view: &WorldView) {
         self.tracks = Tracks::default();
+        self.memory = BodyMemory::default();
         self.scan = scan::ScanFacts::default();
         self.neutral.prune(view, view.viewer);
+    }
+
+    /// Flushes last-seen entity tracks, remembered bodies, and scan facts when the local POV's
+    /// fog team changes (`Intent::NextEyes`), and optionally prunes `neutral` for a live
+    /// `ViewAs` spectator switch.
+    #[cfg(feature = "ui")]
+    pub(crate) fn flush_pov_caches(&mut self, prune_neutral_for: Option<Team>) {
+        self.tracks = Tracks::default();
+        self.memory = BodyMemory::default();
+        self.scan = scan::ScanFacts::default();
+        if let (Some(team), Some(view)) = (prune_neutral_for, &self.current) {
+            self.neutral.prune(view, Some(team));
+        }
     }
 
     /// Folds one snapshot in, moving it into the session.
