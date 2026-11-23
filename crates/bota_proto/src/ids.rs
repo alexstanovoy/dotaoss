@@ -82,6 +82,8 @@ impl HeroId {
     pub const SLARK: HeroId = HeroId(14);
     /// Gyrocopter, Aurel.
     pub const GYROCOPTER: HeroId = HeroId(15);
+    /// Razor, the Lightning Revenant.
+    pub const RAZOR: HeroId = HeroId(16);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -317,6 +319,16 @@ impl AbilityId {
     pub const SIDE_GUNNER: AbilityId = AbilityId(175);
     /// Gyrocopter's Call Down (`gyrocopter_call_down`): delayed three-strike aerial barrage.
     pub const CALL_DOWN: AbilityId = AbilityId(176);
+    /// Razor's Plasma Field (`razor_plasma_field`): expanding and contracting electric ring.
+    pub const PLASMA_FIELD: AbilityId = AbilityId(177);
+    /// Razor's Static Link (`razor_static_link`): continuous damage-draining leash.
+    pub const STATIC_LINK: AbilityId = AbilityId(178);
+    /// Razor's Storm Surge (`razor_storm_surge`): breakable reactive forked lightning passive.
+    pub const STORM_SURGE: AbilityId = AbilityId(179);
+    /// Razor's Unstable Current (`razor_unstable_current`): innate per-level movement speed bonus.
+    pub const UNSTABLE_CURRENT: AbilityId = AbilityId(180);
+    /// Razor's Eye of the Storm (`razor_eye_of_the_storm`): periodic armor-reducing lightning cloud.
+    pub const EYE_OF_THE_STORM: AbilityId = AbilityId(181);
 }
 
 /// Selects one purchasable item.
@@ -1064,6 +1076,20 @@ impl EffectId {
     pub const CALL_DOWN_SLOW: EffectId = EffectId(291);
     /// Gyrocopter's Afterburner stacking movement speed buff (`modifier_gyrocopter_afterburner`).
     pub const AFTERBURNER: EffectId = EffectId(292);
+    /// Razor's Plasma Field movement slow (`modifier_razor_plasma_field_slow`).
+    pub const PLASMA_FIELD_SLOW: EffectId = EffectId(293);
+    /// Razor's Static Link stolen damage buff (`modifier_razor_static_link_buff`).
+    pub const STATIC_LINK_BUFF: EffectId = EffectId(294);
+    /// Razor's Static Link drained damage debuff (`modifier_razor_static_link_debuff`).
+    pub const STATIC_LINK_DEBUFF: EffectId = EffectId(295);
+    /// Razor's Storm Surge movement slow (`modifier_razor_storm_surge_slow`).
+    pub const STORM_SURGE_SLOW: EffectId = EffectId(296);
+    /// Razor's Eye of the Storm active storm cloud (`modifier_razor_eye_of_the_storm`).
+    pub const EYE_OF_THE_STORM: EffectId = EffectId(297);
+    /// Razor's Eye of the Storm stacking armor reduction (`modifier_razor_eye_of_the_storm_armor`).
+    pub const EYE_OF_THE_STORM_ARMOR: EffectId = EffectId(298);
+    /// Razor's Unstable Current innate movement speed (`modifier_razor_unstable_current`).
+    pub const UNSTABLE_CURRENT: EffectId = EffectId(299);
 }
 
 /// An index into a unit's ability slots, as listed in

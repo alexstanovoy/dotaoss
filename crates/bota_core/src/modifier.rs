@@ -867,6 +867,17 @@ macro_rules! with_modifier_kinds {
             Afterburner {
                 half_ms: u16,
             },
+            164 =>
+            /// Razor's Unstable Current innate per-level movement speed bonus.
+            UnstableCurrent,
+            165 =>
+            /// Razor's Eye of the Storm active storm cloud (`modifier_razor_eye_of_the_storm`).
+            EyeOfTheStorm {
+                level: u8,
+                interval_ticks: u8,
+                next_strike_tick: u32,
+                scepter: bool,
+            },
         }
     };
 }
@@ -1105,6 +1116,8 @@ impl ModifierKind {
             ModifierKind::RocketBarrage { .. } => EffectId::ROCKET_BARRAGE,
             ModifierKind::FlakCannon { .. } => EffectId::FLAK_CANNON,
             ModifierKind::Afterburner { .. } => EffectId::AFTERBURNER,
+            ModifierKind::UnstableCurrent => EffectId::UNSTABLE_CURRENT,
+            ModifierKind::EyeOfTheStorm { .. } => EffectId::EYE_OF_THE_STORM,
         }
     }
 

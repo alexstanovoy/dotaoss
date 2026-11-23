@@ -147,6 +147,7 @@ impl World {
         // A toggle charges no Magic Stick (Liquipedia, *Magic Stick*).
         if ability_def(ability).is_some_and(|def| def.procs_magic_stick && !def.toggle) {
             self.charge_nearby_items(entity);
+            self.on_targeted_by_spell_storm_surge(entity, target);
         }
         if let Some(mana) = self.mana.get_mut(entity) {
             mana.mana -= Fixed::from_int(cost);

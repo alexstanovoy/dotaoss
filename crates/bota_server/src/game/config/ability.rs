@@ -877,6 +877,46 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             ..INERT
         },
     ),
+    (
+        AbilityId::PLASMA_FIELD,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                plain(
+                    world.cast_plasma_field(
+                        caster,
+                        level_of(world, caster, AbilityId::PLASMA_FIELD),
+                    ),
+                )
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::STATIC_LINK,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_static_link(
+                    caster,
+                    level_of(world, caster, AbilityId::STATIC_LINK),
+                    target,
+                ))
+            },
+            ..INERT
+        },
+    ),
+    // Passives.
+    (AbilityId::STORM_SURGE, INERT),
+    (AbilityId::UNSTABLE_CURRENT, INERT),
+    (
+        AbilityId::EYE_OF_THE_STORM,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                let level = level_of(world, caster, AbilityId::EYE_OF_THE_STORM).min(2);
+                plain(world.cast_eye_of_the_storm(caster, level))
+            },
+            ..INERT
+        },
+    ),
 ];
 
 /// Every ability's hooks, indexed by [`AbilityId`] like

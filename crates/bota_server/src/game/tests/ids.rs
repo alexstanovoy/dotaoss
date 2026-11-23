@@ -689,6 +689,37 @@ fn every_modifier() -> Vec<ModifierKind> {
             undispellable: false,
         },
         ModifierKind::Afterburner { half_ms: 2 },
+        ModifierKind::StatBuff {
+            effect: EffectId::PLASMA_FIELD_SLOW,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: false,
+        },
+        ModifierKind::StatBuff {
+            effect: EffectId::STATIC_LINK_BUFF,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: true,
+        },
+        ModifierKind::StatBuff {
+            effect: EffectId::STATIC_LINK_DEBUFF,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: true,
+        },
+        ModifierKind::StatBuff {
+            effect: EffectId::STORM_SURGE_SLOW,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: false,
+        },
+        ModifierKind::EyeOfTheStorm {
+            level: 0,
+            interval_ticks: 21,
+            next_strike_tick: 21,
+            scepter: false,
+        },
+        ModifierKind::Counter {
+            effect: EffectId::EYE_OF_THE_STORM_ARMOR,
+            count: 1,
+        },
+        ModifierKind::UnstableCurrent,
     ];
     // What every item that lays something lays.
     every.extend(
@@ -858,7 +889,9 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::ShadowDance { .. }
             | ModifierKind::RocketBarrage { .. }
             | ModifierKind::FlakCannon { .. }
-            | ModifierKind::Afterburner { .. } => {}
+            | ModifierKind::Afterburner { .. }
+            | ModifierKind::UnstableCurrent
+            | ModifierKind::EyeOfTheStorm { .. } => {}
         }
     }
     every
@@ -1103,6 +1136,8 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ("RocketBarrage", "modifier_gyrocopter_rocket_barrage"),
     ("FlakCannon", "modifier_gyrocopter_flak_cannon"),
     ("Afterburner", "modifier_gyrocopter_afterburner"),
+    ("UnstableCurrent", "modifier_razor_unstable_current"),
+    ("EyeOfTheStorm", "modifier_razor_eye_of_the_storm"),
 ];
 
 /// A value's variant name, as its `Debug` spells it.

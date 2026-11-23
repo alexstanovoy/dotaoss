@@ -19,8 +19,8 @@ use bota_proto::{
 
 use crate::game::{
     Action, ActionPhase, ActionState, Category, Entity, Event, Hit, HitEffect, Laid, PendingCast,
-    Projectile, PseudoRandom, Purpose, RefusedOrder, Rider, RiderKind, Riders, Stats, Target,
-    World, ability_hooks, wire_id,
+    Projectile, PseudoRandom, Purpose, RefusedOrder, Rider, RiderKind, Riders, Stats, World,
+    ability_hooks, wire_id,
 };
 
 /// What one swing deals, rolled when it lands.
@@ -463,7 +463,8 @@ impl World {
         let phase = match phase {
             ActionPhase::Before { progress } => {
                 if held
-                    || self.target.get(entity).is_none()
+                    || (self.target.get(entity).is_none()
+                        && self.static_link_target(entity) != Some(target))
                     || !self.still_worth_swinging_at(entity, target, stats.attack_range)
                 {
                     action.state = ActionState::Ready;
@@ -548,11 +549,17 @@ impl World {
         loop {
             match action.state {
                 ActionState::Ready => {
+                    let attack_target = self
+                        .target
+                        .get(entity)
+                        .copied()
+                        .map(|t| t.0)
+                        .or_else(|| self.static_link_target(entity));
                     if action.attack_cooldown == 0
                         && !held
                         && !self.disarmed(entity)
                         && stats.damage > 0
-                        && let Some(Target(on)) = self.target.get(entity).copied()
+                        && let Some(on) = attack_target
                         && self.may_swing(entity, on, stats)
                     {
                         action.state = ActionState::Attack {
@@ -1535,7 +1542,8 @@ impl World {
         }
         // What cannot turn has no front to face with: Dota's fountain
         // (`MovementTurnRate` 0) shoots whatever is in reach on every side.
-        if stats.turn_rate == 0 {
+        // Static Link also lets Razor attack his linked target while moving in any direction.
+        if stats.turn_rate == 0 || self.static_link_target(attacker) == Some(on) {
             return true;
         }
         let (Some(from), Some(at)) = (self.transform.get(attacker), self.transform.get(on)) else {

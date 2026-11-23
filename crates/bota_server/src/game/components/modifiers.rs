@@ -158,6 +158,8 @@ fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
         (ModifierKind::RuneRegeneration { .. }, ModifierKind::RuneRegeneration { .. }) => false,
         // Each Sadist kill stack has its own independent duration.
         (ModifierKind::SadistStack { .. }, ModifierKind::SadistStack { .. }) => false,
+        // Multiple Eye of the Storm clouds stack independently (e.g. via Refresher Orb).
+        (ModifierKind::EyeOfTheStorm { .. }, ModifierKind::EyeOfTheStorm { .. }) => false,
         // Battle Hunger with Aghanim's Shard stacks independently; without Shard, recasting refreshes.
         (
             ModifierKind::BattleHunger { .. },

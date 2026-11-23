@@ -270,6 +270,22 @@ pub enum Talent {
     AfterburnerSpeed,
     /// -6s Flak Cannon cooldown (`special_bonus_unique_gyrocopter_1`).
     FlakCannonCooldown,
+    /// +4 Armor (`special_bonus_armor_4`).
+    Armor4,
+    /// +0.75s Plasma Field slow duration (`special_bonus_unique_razor_4`).
+    PlasmaFieldSlowDuration,
+    /// +12 Strength (`special_bonus_strength_12`).
+    Strength12,
+    /// +6 Static Link damage steal per second (`special_bonus_unique_razor`).
+    StaticLinkDrainRate,
+    /// -0.1s Eye of the Storm strike interval (`special_bonus_unique_razor_2`).
+    EyeOfTheStormInterval,
+    /// +35% Storm Surge damage and +35% slow (`special_bonus_unique_razor_storm_surge_damage_and_slow`).
+    StormSurgeDamageAndSlow,
+    /// Static Link also steals Attack Speed (`special_bonus_unique_razor_static_link_aspd`).
+    StaticLinkAttackSpeed,
+    /// Plasma Field releases a 2nd ring after 0.8s dealing 30% less damage (`special_bonus_unique_razor_plasmafield_second_ring`).
+    PlasmaFieldSecondRing,
 }
 
 impl Talent {
@@ -411,6 +427,16 @@ impl Talent {
             Talent::FlakCannonAttacks => "special_bonus_unique_gyrocopter_2",
             Talent::AfterburnerSpeed => "special_bonus_unique_gyrocopter_4",
             Talent::FlakCannonCooldown => "special_bonus_unique_gyrocopter_1",
+            Talent::Armor4 => "special_bonus_armor_4",
+            Talent::PlasmaFieldSlowDuration => "special_bonus_unique_razor_4",
+            Talent::Strength12 => "special_bonus_strength_12",
+            Talent::StaticLinkDrainRate => "special_bonus_unique_razor",
+            Talent::EyeOfTheStormInterval => "special_bonus_unique_razor_2",
+            Talent::StormSurgeDamageAndSlow => {
+                "special_bonus_unique_razor_storm_surge_damage_and_slow"
+            }
+            Talent::StaticLinkAttackSpeed => "special_bonus_unique_razor_static_link_aspd",
+            Talent::PlasmaFieldSecondRing => "special_bonus_unique_razor_plasmafield_second_ring",
         }
     }
 }

@@ -1401,6 +1401,20 @@ fn add_modifiers<'a>(
                 now.true_sight_immune = true;
                 now.attack_speed += Fixed::from_int(i32::from(bonus_as));
             }
+            ModifierKind::Counter {
+                effect: EffectId::EYE_OF_THE_STORM_ARMOR,
+                count,
+            } => {
+                let stacks = i32::try_from(count).unwrap_or(i32::MAX);
+                now.armor -=
+                    Fixed::from_int(stacks.saturating_mul(rules::EYE_OF_THE_STORM_ARMOR_REDUCTION));
+            }
+            ModifierKind::UnstableCurrent => {
+                if !wearer.broken {
+                    sums.pace
+                        .change(bota_core::unstable_current_move_pct(wearer.hero_level));
+                }
+            }
             ModifierKind::SpellBlock
             | ModifierKind::EchoShell
             | ModifierKind::SoulHeal { .. }
@@ -1412,6 +1426,7 @@ fn add_modifiers<'a>(
             | ModifierKind::PounceLeash { .. }
             | ModifierKind::EssenceShiftBuff { .. }
             | ModifierKind::EssenceShiftDebuff
+            | ModifierKind::EyeOfTheStorm { .. }
             | ModifierKind::DelayedSpell { .. }
             | ModifierKind::AuraEmitter { .. }
             | ModifierKind::Control { .. }

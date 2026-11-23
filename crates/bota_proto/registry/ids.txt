@@ -934,3 +934,16 @@ effect 289 live modifier_gyrocopter_homing_missile
 effect 290 live modifier_gyrocopter_flak_cannon
 effect 291 live modifier_gyrocopter_call_down_slow
 effect 292 live modifier_gyrocopter_afterburner
+hero 16 live npc_dota_hero_razor
+ability 177 live razor_plasma_field
+ability 178 live razor_static_link
+ability 179 live razor_storm_surge
+ability 180 live razor_unstable_current
+ability 181 live razor_eye_of_the_storm
+effect 293 live modifier_razor_plasma_field_slow
+effect 294 live modifier_razor_static_link_buff
+effect 295 live modifier_razor_static_link_debuff
+effect 296 live modifier_razor_storm_surge_slow
+effect 297 live modifier_razor_eye_of_the_storm
+effect 298 live modifier_razor_eye_of_the_storm_armor
+effect 299 live modifier_razor_unstable_current

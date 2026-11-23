@@ -234,6 +234,11 @@ impl World {
     /// set on now, while it recovers; what a cast is aimed at, if a unit.
     fn acting_on(&self, entity: Entity) -> Option<Option<Entity>> {
         match self.action.get(entity).map(|action| action.state) {
+            Some(ActionState::Attack { target, .. })
+                if self.static_link_target(entity) == Some(target) =>
+            {
+                None
+            }
             Some(ActionState::Attack {
                 target,
                 phase: ActionPhase::Before { .. },

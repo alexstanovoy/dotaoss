@@ -198,6 +198,9 @@ world_tables! {
         /// Active Gyrocopter Homing Missiles, Call Down strikes, Afterburner stacks, and Side Gunner clocks.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub gyrocopter: crate::game::GyrocopterState = crate::game::GyrocopterState::default();
+        /// Active Razor Plasma Field rings, Static Links, and Storm Surge internal cooldowns.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub razor: crate::game::RazorState = crate::game::RazorState::default();
     }
 
     body {
@@ -1084,6 +1087,7 @@ impl World {
         self.tick_riki();
         self.tick_slark();
         self.tick_gyrocopter();
+        self.tick_razor();
         self.tick_rune_regeneration();
         self.tick_hooks();
         self.tick_requiem_lines();

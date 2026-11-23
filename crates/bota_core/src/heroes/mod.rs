@@ -38,6 +38,7 @@ pub mod lion;
 pub mod necrophos;
 pub mod pudge;
 pub mod queen_of_pain;
+pub mod razor;
 pub mod riki;
 pub mod shadow_fiend;
 pub(crate) mod shared_talents_data;
@@ -79,6 +80,7 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     riki::HERO,
     slark::HERO,
     gyrocopter::HERO,
+    razor::HERO,
 ];
 
 pub use axe::{AXE, AXE_TALENTS, culling_blade_armor_bonus, one_man_army_strength};
@@ -95,6 +97,10 @@ pub use lion::{LION, LION_TALENTS, earth_spike_travel_distance, finger_of_death_
 pub use queen_of_pain::{
     QUEEN_OF_PAIN, QUEEN_OF_PAIN_TALENTS, shadow_strike_slow_pct, sonic_wave_tick_damage,
     succubus_lifesteal_bp,
+};
+pub use razor::{
+    RAZOR, RAZOR_TALENTS, plasma_field_damage, plasma_field_radius_at, plasma_field_slow_pct,
+    unstable_current_move_pct,
 };
 pub use riki::{
     RIKI, RIKI_TALENTS, backstab_bonus_potency_bp, backstab_damage, backstab_multiplier_milli,

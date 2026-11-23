@@ -430,6 +430,7 @@ paths = [
     "crates/bota_server/src/game/systems/riki.rs",
     "crates/bota_server/src/game/systems/slark.rs",
     "crates/bota_server/src/game/systems/gyrocopter.rs",
+    "crates/bota_server/src/game/systems/razor.rs",
     "crates/bota_server/src/game/systems/tracking.rs",
     "crates/bota_server/src/game/systems/ground_wave.rs",
     "crates/bota_server/src/game/components/feast.rs",
@@ -447,6 +448,7 @@ paths = [
     "crates/bota_server/src/game/components/riki.rs",
     "crates/bota_server/src/game/components/slark.rs",
     "crates/bota_server/src/game/components/gyrocopter.rs",
+    "crates/bota_server/src/game/components/razor.rs",
     "crates/bota_server/src/game/tests/hero_harness.rs",
     "crates/bota_server/src/game/tests/fiend.rs",
     "crates/bota_server/src/game/tests/feast.rs",
@@ -466,6 +468,7 @@ paths = [
     "crates/bota_server/src/game/tests/riki.rs",
     "crates/bota_server/src/game/tests/slark.rs",
     "crates/bota_server/src/game/tests/gyrocopter.rs",
+    "crates/bota_server/src/game/tests/razor.rs",
     "crates/bota_server/src/game/systems/tests/raze/**",
 ]
 tests = [{ crate = "bota_server", target = "lib", filters = [
@@ -487,6 +490,7 @@ tests = [{ crate = "bota_server", target = "lib", filters = [
     "game::tests::riki::",
     "game::tests::slark::",
     "game::tests::gyrocopter::",
+    "game::tests::razor::",
     "game::systems::tests::raze::",
 ] }]
 

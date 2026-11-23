@@ -50,6 +50,7 @@ mod objective;
 mod pudge;
 mod queen_of_pain;
 mod queue;
+mod razor;
 mod regen;
 mod reincarnation;
 pub(super) mod restoration;
