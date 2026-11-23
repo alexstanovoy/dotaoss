@@ -8,6 +8,8 @@ use bota_server::game::{EconomyEvent, OrderDelay, SpawnModifier};
 pub const MAX_TICK_LIMIT: u32 = 1 << 22;
 /// Upper bound on [`MatchSpec::setup`].
 pub const MAX_SETUP_CHEATS: usize = 64;
+/// Upper bound on [`MatchSpec::death_limit_override`].
+pub const MAX_DEATH_LIMIT_OVERRIDE: u16 = bota_server::game::MAX_DEATH_LIMIT_OVERRIDE;
 
 /// A cheat order the gym gives from `seat` before the first decision, as a scenario's setup.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +42,13 @@ pub struct MatchSpec {
     pub immortal_structures: bool,
     /// Heroes take damage but never die.
     pub immortal_heroes: bool,
+    /// Optional custom death limit overriding the map's default death cap (`1..=1000`).
+    /// When `None`, the map's default death limit applies.
+    pub death_limit_override: Option<u16>,
+    /// Optional fixed hero respawn duration in ticks (`1..=MAX_TICK_LIMIT`), overriding the
+    /// level-based respawn formula and any map default. When `None`, standard respawn timing
+    /// applies.
+    pub fixed_respawn_override: Option<u32>,
     /// Trusted setup: modifiers put on the units their selectors name as they stand up.
     pub spawn_modifiers: Vec<SpawnModifier>,
     /// Trusted setup: gold and items handed to seats at their ticks.
@@ -75,6 +84,8 @@ impl MatchSpec {
             catalogue: Catalogue::FULL,
             immortal_structures: false,
             immortal_heroes: false,
+            death_limit_override: None,
+            fixed_respawn_override: None,
             spawn_modifiers: Vec::new(),
             economy_events: Vec::new(),
             setup: Vec::new(),

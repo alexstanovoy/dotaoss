@@ -433,6 +433,121 @@ fn map2_courier_death_does_not_spend_a_hero_life_or_end_the_match() {
 }
 
 #[test]
+fn death_limit_override_allows_earlier_deaths_and_ends_on_override_cap() {
+    let mut cfg = config(MID_MAP);
+    cfg.death_limit_override = Some(4);
+    cfg.fixed_respawn_override = Some(150);
+    let mut world = World::for_match(&cfg, cfg.rng());
+
+    for death in 1..=3 {
+        let hero = world.seats[0].unit.expect("Radiant hero");
+        world.transform.get_mut(hero).expect("transform").pos = Vec2::ZERO;
+        if let Some(mods) = world.modifiers.get_mut(hero) {
+            *mods = Default::default();
+        }
+        world.settle();
+        lethal_hit(&mut world, hero);
+        world.advance_trusted(&[]);
+        assert_eq!(world.seats[0].deaths, death);
+        assert_eq!(
+            world.victor(),
+            None,
+            "death {death} must not end a 4-death match"
+        );
+        assert_eq!(world.seats[0].respawn_left, 150);
+        for _ in 0..150 {
+            world.advance_trusted(&[]);
+        }
+        assert!(world.alive(hero), "hero respawns after 150 ticks");
+    }
+
+    let hero = world.seats[0].unit.expect("Radiant hero");
+    world.transform.get_mut(hero).expect("transform").pos = Vec2::ZERO;
+    if let Some(mods) = world.modifiers.get_mut(hero) {
+        *mods = Default::default();
+    }
+    world.settle();
+    lethal_hit(&mut world, hero);
+    world.advance_trusted(&[]);
+    assert_eq!(world.seats[0].deaths, 4);
+    assert_eq!(world.victor(), Some(Team::Dire));
+}
+
+#[test]
+fn fixed_respawn_override_respawns_in_exact_ticks_regardless_of_level() {
+    let mut cfg = config(MID_MAP);
+    cfg.death_limit_override = Some(4);
+    cfg.fixed_respawn_override = Some(150);
+    let mut world = World::for_match(&cfg, cfg.rng());
+    world.seats[0].level = 20;
+
+    let hero = world.seats[0].unit.expect("Radiant hero");
+    lethal_hit(&mut world, hero);
+    world.advance_trusted(&[]);
+    assert!(!world.alive(hero));
+    assert_eq!(world.seats[0].respawn_left, 150);
+
+    for _ in 0..149 {
+        world.advance_trusted(&[]);
+    }
+    assert!(!world.alive(hero), "still dead after 149 ticks");
+    world.advance_trusted(&[]);
+    assert!(world.alive(hero), "alive on tick 150");
+}
+
+#[test]
+fn invalid_rule_overrides_are_refused_by_match_config() {
+    use crate::game::{MAX_DEATH_LIMIT_OVERRIDE, MAX_FIXED_RESPAWN_OVERRIDE, MatchConfigError};
+
+    let mut cfg = config(MID_MAP);
+    cfg.death_limit_override = Some(0);
+    assert_eq!(
+        cfg.validate(),
+        Err(MatchConfigError::DeathLimitOverride { limit: 0 })
+    );
+
+    cfg.death_limit_override = Some(MAX_DEATH_LIMIT_OVERRIDE + 1);
+    assert_eq!(
+        cfg.validate(),
+        Err(MatchConfigError::DeathLimitOverride {
+            limit: MAX_DEATH_LIMIT_OVERRIDE + 1
+        })
+    );
+
+    cfg.death_limit_override = None;
+    cfg.fixed_respawn_override = Some(0);
+    assert_eq!(
+        cfg.validate(),
+        Err(MatchConfigError::FixedRespawnOverride { ticks: 0 })
+    );
+
+    cfg.fixed_respawn_override = Some(MAX_FIXED_RESPAWN_OVERRIDE + 1);
+    assert_eq!(
+        cfg.validate(),
+        Err(MatchConfigError::FixedRespawnOverride {
+            ticks: MAX_FIXED_RESPAWN_OVERRIDE + 1
+        })
+    );
+}
+
+#[test]
+fn rule_overrides_change_world_hash_only_when_set() {
+    let base_cfg = config(MID_MAP);
+    let base_hash = World::for_match(&base_cfg, base_cfg.rng()).hash();
+
+    let mut death_cfg = config(MID_MAP);
+    death_cfg.death_limit_override = Some(4);
+    let death_hash = World::for_match(&death_cfg, death_cfg.rng()).hash();
+    assert_ne!(base_hash, death_hash);
+
+    let mut respawn_cfg = config(MID_MAP);
+    respawn_cfg.fixed_respawn_override = Some(150);
+    let respawn_hash = World::for_match(&respawn_cfg, respawn_cfg.rng()).hash();
+    assert_ne!(base_hash, respawn_hash);
+    assert_ne!(death_hash, respawn_hash);
+}
+
+#[test]
 fn map2_both_sides_losing_on_one_tick_draw_in_either_hit_order() {
     // Per side, Radiant first: a tower loss, or else a second hero death.
     for by_tower in [[false, false], [true, true], [true, false], [false, true]] {

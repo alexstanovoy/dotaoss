@@ -218,6 +218,8 @@ pub(crate) fn two_fiends(match_id: u64, master_key: [u8; 32], map: MapId) -> Mat
         immortal_structures: false,
         immortal_heroes: false,
         neutral_items: false,
+        death_limit_override: None,
+        fixed_respawn_override: None,
         objectives: bota_core::map_of(map).default_objectives,
         runes: bota_core::map_of(map).default_runes,
         catalogue: bota_core::Catalogue::FULL,

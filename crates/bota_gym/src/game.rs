@@ -52,7 +52,7 @@ use bota_server::game::{Command, Entity, Event, MatchConfig, World};
 use bota_server::local::{LocalError, LocalMatch, LocalStep};
 
 use crate::GymError;
-use crate::spec::{MAX_SETUP_CHEATS, MAX_TICK_LIMIT, MatchSpec};
+use crate::spec::{MAX_DEATH_LIMIT_OVERRIDE, MAX_SETUP_CHEATS, MAX_TICK_LIMIT, MatchSpec};
 
 /// Upper bound on the ticks of one [`Game::advance`].
 pub const MAX_ADVANCE_TICKS: u32 = 1 << 16;
@@ -568,6 +568,20 @@ fn validate(spec: &MatchSpec) -> Result<(), GymError> {
     if !bota_core::MAPS.iter().any(|map| map.id == spec.map) {
         return Err(GymError::Config("the map is not one bota plays"));
     }
+    if let Some(limit) = spec.death_limit_override
+        && !(1..=MAX_DEATH_LIMIT_OVERRIDE).contains(&limit)
+    {
+        return Err(GymError::Config(
+            "death_limit_override must be 1..=MAX_DEATH_LIMIT_OVERRIDE",
+        ));
+    }
+    if let Some(ticks) = spec.fixed_respawn_override
+        && !(1..=MAX_TICK_LIMIT).contains(&ticks)
+    {
+        return Err(GymError::Config(
+            "fixed_respawn_override must be 1..=MAX_TICK_LIMIT",
+        ));
+    }
     Ok(())
 }
 
@@ -587,6 +601,8 @@ fn match_config(spec: &MatchSpec) -> MatchConfig {
         immortal_structures: spec.immortal_structures,
         immortal_heroes: spec.immortal_heroes,
         neutral_items: false,
+        death_limit_override: spec.death_limit_override,
+        fixed_respawn_override: spec.fixed_respawn_override,
         starting_gold_lost: Vec::new(),
         objectives: spec.objectives,
         runes: spec.runes,

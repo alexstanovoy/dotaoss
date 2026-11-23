@@ -458,12 +458,13 @@ impl World {
                 // This death pays what a buyback left owed; a reincarnation
                 // is no death and never comes here.
                 let penalty = std::mem::take(&mut self.seats[index].buyback.respawn_penalty);
-                // A map with a fixed respawn time (the Hero Demo) keeps it whatever a buyback
+                // A match or map with a fixed respawn time keeps it whatever a buyback
                 // left owing: buyback is there as anywhere, a bought-back hero rises where any
                 // respawn raises it, and its penalty is paid and forgotten.
                 let wait = self
-                    .map
-                    .fixed_respawn_ticks
+                    .rule_overrides
+                    .fixed_respawn
+                    .or(self.map.fixed_respawn_ticks)
                     .unwrap_or_else(|| respawn_wait(level, penalty, by_neutrals));
                 if self.map.respawn_where_fell {
                     self.seats[index].respawn_spot = RespawnSpot {
@@ -487,9 +488,13 @@ impl World {
                 self.lay_courier_down(index, wait);
             }
         }
+        let death_limit = self
+            .rule_overrides
+            .death_limit
+            .unwrap_or(self.map.death_limit);
         if let Some(team) = fallen_hero_team
             && self.map.id != MAP2_ID
-            && self.map.death_limit > 0
+            && death_limit > 0
             && self.winner.is_none()
         {
             // A hero a cheat created dies at no cost to its side.
@@ -499,7 +504,7 @@ impl World {
                 .filter(|seat| seat.team == team && !seat.created)
                 .map(|seat| u32::from(seat.deaths))
                 .sum::<u32>();
-            if deaths >= u32::from(self.map.death_limit) {
+            if deaths >= u32::from(death_limit) {
                 self.winner = Some(other_side(team));
             }
         }
@@ -515,11 +520,15 @@ impl World {
                 .filter(|seat| seat.team == team && !seat.created)
                 .fold(0u16, |total, seat| total.saturating_add(seat.deaths))
         };
+        let death_limit = self
+            .rule_overrides
+            .death_limit
+            .unwrap_or(self.map.death_limit);
         let lost = [
             (self.map.tower_ends_it && tower_losses[0])
-                || (self.map.death_limit > 0 && deaths(Team::Radiant) >= self.map.death_limit),
+                || (death_limit > 0 && deaths(Team::Radiant) >= death_limit),
             (self.map.tower_ends_it && tower_losses[1])
-                || (self.map.death_limit > 0 && deaths(Team::Dire) >= self.map.death_limit),
+                || (death_limit > 0 && deaths(Team::Dire) >= death_limit),
         ];
         self.winner = match (self.clock() >= MAP2_TICK_CAP, lost) {
             (true, _) | (false, [true, true]) => Some(Team::Neutral),

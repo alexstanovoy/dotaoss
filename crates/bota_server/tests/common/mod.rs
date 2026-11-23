@@ -82,6 +82,8 @@ pub fn match_config(map_id: MapId, teams: &[Team]) -> MatchConfig {
         immortal_structures: true,
         immortal_heroes: true,
         neutral_items: false,
+        death_limit_override: None,
+        fixed_respawn_override: None,
         starting_gold_lost: Vec::new(),
         objectives: map.default_objectives,
         runes: map.default_runes,

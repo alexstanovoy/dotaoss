@@ -10,6 +10,11 @@ use crate::game::{
     SpawnModifier, SpawnModifierError, check_economy_event, check_spawn_modifier,
 };
 
+/// Upper bound on [`MatchConfig::death_limit_override`].
+pub const MAX_DEATH_LIMIT_OVERRIDE: u16 = 1_000;
+/// Upper bound on [`MatchConfig::fixed_respawn_override`].
+pub const MAX_FIXED_RESPAWN_OVERRIDE: u32 = 1 << 22;
+
 /// Why a match description was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MatchConfigError {
@@ -30,6 +35,10 @@ pub enum MatchConfigError {
     EconomyEvent { at: usize, error: EconomyEventError },
     /// A map played only with cheats on (the Hero Demo), set up without them.
     NeedsCheats { map: MapId },
+    /// A death-limit override outside `1..=MAX_DEATH_LIMIT_OVERRIDE`.
+    DeathLimitOverride { limit: u16 },
+    /// A fixed respawn override outside `1..=MAX_FIXED_RESPAWN_OVERRIDE`.
+    FixedRespawnOverride { ticks: u32 },
 }
 
 impl core::fmt::Display for MatchConfigError {
@@ -64,6 +73,14 @@ impl core::fmt::Display for MatchConfigError {
             MatchConfigError::NeedsCheats { map } => {
                 write!(f, "map {} is played with cheats on", map.0)
             }
+            MatchConfigError::DeathLimitOverride { limit } => write!(
+                f,
+                "death_limit_override {limit} must be in 1..={MAX_DEATH_LIMIT_OVERRIDE}"
+            ),
+            MatchConfigError::FixedRespawnOverride { ticks } => write!(
+                f,
+                "fixed_respawn_override {ticks} must be in 1..={MAX_FIXED_RESPAWN_OVERRIDE}"
+            ),
         }
     }
 }
@@ -124,6 +141,10 @@ pub struct MatchConfig {
     /// Whether Dota 7.42 neutral item crafting and Madstone are enabled in this match.
     /// Off by default so existing matches, replays, and determinism digests are unchanged.
     pub neutral_items: bool,
+    /// Optional custom death limit overriding the map's default death cap (`1..=1000`).
+    pub death_limit_override: Option<u16>,
+    /// Optional fixed hero respawn duration in ticks (`1..=MAX_FIXED_RESPAWN_OVERRIDE`).
+    pub fixed_respawn_override: Option<u32>,
 }
 
 impl MatchConfig {
@@ -165,6 +186,16 @@ impl MatchConfig {
                 .map_err(|error| MatchConfigError::EconomyEvent { at, error })?;
         }
         check_match_rules(self.map, self.objectives, self.runes, self.cheats)?;
+        if let Some(limit) = self.death_limit_override
+            && !(1..=MAX_DEATH_LIMIT_OVERRIDE).contains(&limit)
+        {
+            return Err(MatchConfigError::DeathLimitOverride { limit });
+        }
+        if let Some(ticks) = self.fixed_respawn_override
+            && !(1..=MAX_FIXED_RESPAWN_OVERRIDE).contains(&ticks)
+        {
+            return Err(MatchConfigError::FixedRespawnOverride { ticks });
+        }
         Ok(())
     }
 

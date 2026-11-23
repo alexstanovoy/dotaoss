@@ -175,6 +175,8 @@ fn config(pinned: &Pinned) -> MatchConfig {
         immortal_structures: false,
         immortal_heroes: false,
         neutral_items: false,
+        death_limit_override: None,
+        fixed_respawn_override: None,
         objectives: bota_core::map_of(pinned.map).default_objectives,
         runes: bota_core::map_of(pinned.map).default_runes,
         catalogue: PINNED_CATALOGUE,

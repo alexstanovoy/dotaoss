@@ -57,6 +57,8 @@ fn config(knobs: u8) -> MatchConfig {
         catalogue: bota_core::Catalogue::FULL,
         economy_events: Vec::new(),
         neutral_items: knobs & 8 != 0,
+        death_limit_override: None,
+        fixed_respawn_override: None,
     }
 }
 

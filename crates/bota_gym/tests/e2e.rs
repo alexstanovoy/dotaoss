@@ -611,6 +611,30 @@ fn drivers_and_matches_refuse_what_is_out_of_bounds() {
         refused(&|spec| spec.map = bota_proto::MapId(u16::MAX)),
         Some(GymError::Config("the map is not one bota plays"))
     );
+    assert_eq!(
+        refused(&|spec| spec.death_limit_override = Some(0)),
+        Some(GymError::Config(
+            "death_limit_override must be 1..=MAX_DEATH_LIMIT_OVERRIDE"
+        ))
+    );
+    assert_eq!(
+        refused(&|spec| spec.death_limit_override = Some(bota_gym::MAX_DEATH_LIMIT_OVERRIDE + 1)),
+        Some(GymError::Config(
+            "death_limit_override must be 1..=MAX_DEATH_LIMIT_OVERRIDE"
+        ))
+    );
+    assert_eq!(
+        refused(&|spec| spec.fixed_respawn_override = Some(0)),
+        Some(GymError::Config(
+            "fixed_respawn_override must be 1..=MAX_TICK_LIMIT"
+        ))
+    );
+    assert_eq!(
+        refused(&|spec| spec.fixed_respawn_override = Some(bota_gym::MAX_TICK_LIMIT + 1)),
+        Some(GymError::Config(
+            "fixed_respawn_override must be 1..=MAX_TICK_LIMIT"
+        ))
+    );
     let (mut game, _) = Game::<bota_gym::Player>::new(&duel(1, 10)).expect("a game");
     assert_eq!(
         game.step(&[None]),
@@ -619,6 +643,45 @@ fn drivers_and_matches_refuse_what_is_out_of_bounds() {
             got: 1
         })
     );
+}
+
+#[test]
+fn match_rule_overrides_apply_end_to_end() {
+    let mut spec = duel(7, 120);
+    spec.death_limit_override = Some(4);
+    spec.fixed_respawn_override = Some(150);
+    let (mut game, _) = Game::<Privileged>::new(&spec).expect("a game");
+
+    let strike_radiant = |game: &mut Game<Privileged>| {
+        game.arrange(|world| {
+            let hero = world.seats[0].unit.expect("Radiant hero");
+            world.transform.get_mut(hero).expect("transform").pos = bota_proto::Vec2::ZERO;
+            if let Some(mods) = world.modifiers.get_mut(hero) {
+                *mods = Default::default();
+            }
+            world.settle();
+            world.push_hit(None, hero, 100_000, bota_proto::DamageKind::Pure, None);
+        });
+    };
+
+    for death in 1..=3 {
+        strike_radiant(&mut game);
+        game.step(&[None, None]).expect("death tick");
+        assert!(
+            !game.is_over(),
+            "death {death} must not end a 4-death match"
+        );
+        assert_eq!(game.truth().world().seats[0].respawn_left, 150);
+        game.advance::<GymError>(&[None, None], 150, |_| Ok(()))
+            .expect("respawn wait");
+        let hero = game.truth().hero_of(0).expect("Radiant hero");
+        assert!(game.truth().world().alive(hero));
+    }
+
+    strike_radiant(&mut game);
+    game.step(&[None, None]).expect("final death tick");
+    assert!(game.is_over());
+    assert_eq!(game.result().map(|(winner, _)| winner), Some(Team::Dire));
 }
 
 #[test]

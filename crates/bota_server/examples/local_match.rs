@@ -65,6 +65,8 @@ fn main() {
         immortal_structures: false,
         immortal_heroes: false,
         neutral_items: false,
+        death_limit_override: None,
+        fixed_respawn_override: None,
         objectives: bota_core::map_of(MAP2_ID).default_objectives,
         runes: runes.unwrap_or(bota_core::map_of(MAP2_ID).default_runes),
         catalogue: bota_core::Catalogue::FULL,

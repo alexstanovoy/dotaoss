@@ -87,7 +87,7 @@ pub use seed::{
     GameId, MAX_PLANS, MAX_SLOTS, Pairing, SplitMix64, derive_seed, paired_games, seat_seed,
 };
 #[cfg(feature = "simulation")]
-pub use spec::{MAX_SETUP_CHEATS, MAX_TICK_LIMIT, MatchSpec, SetupCheat};
+pub use spec::{MAX_DEATH_LIMIT_OVERRIDE, MAX_SETUP_CHEATS, MAX_TICK_LIMIT, MatchSpec, SetupCheat};
 pub use tournament::{MAX_PARALLEL, Tournament};
 pub use vec_env::VecEnv;
 pub use workers::{Episode, MAX_QUEUE, MAX_THREADS, WorkerConfig, Workers};

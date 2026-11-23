@@ -26,6 +26,10 @@ impl World {
         world.shop_stock = crate::game::fresh_stock(cfg.catalogue);
         world.immortal_structures = cfg.immortal_structures;
         world.immortal_heroes = cfg.immortal_heroes;
+        world.rule_overrides = crate::game::RuleOverrides {
+            death_limit: cfg.death_limit_override,
+            fixed_respawn: cfg.fixed_respawn_override,
+        };
         world.spawn_modifiers = cfg.spawn_modifiers.clone();
         world.apply_spawn_modifiers_to_all();
         // In tick order; events of one tick keep the order the setup gave.

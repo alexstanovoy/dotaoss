@@ -1704,6 +1704,8 @@ impl Server {
             immortal_structures: self.opts.immortal_structures,
             immortal_heroes: self.opts.immortal_heroes,
             neutral_items: self.opts.neutral_items,
+            death_limit_override: None,
+            fixed_respawn_override: None,
             objectives: self
                 .opts
                 .objectives

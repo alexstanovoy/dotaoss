@@ -40,6 +40,41 @@ impl crate::engine::Specimen for HeroStartCursor {
     }
 }
 
+/// Optional per-match rule overrides. Contributes zero bytes to the world fingerprint
+/// when both overrides are absent so default matches keep identical digests.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RuleOverrides {
+    pub death_limit: Option<u16>,
+    pub fixed_respawn: Option<u32>,
+}
+
+impl crate::engine::StateHash for RuleOverrides {
+    fn state_hash(&self, fnv: &mut crate::engine::Fnv) {
+        if let Some(limit) = self.death_limit {
+            fnv.u8(0xba);
+            limit.state_hash(fnv);
+        }
+        if let Some(ticks) = self.fixed_respawn {
+            fnv.u8(0xbb);
+            ticks.state_hash(fnv);
+        }
+    }
+}
+
+#[cfg(test)]
+impl crate::engine::Specimen for RuleOverrides {
+    fn low() -> Self {
+        Self::default()
+    }
+
+    fn high() -> Self {
+        Self {
+            death_limit: Some(4),
+            fixed_respawn: Some(150),
+        }
+    }
+}
+
 world_tables! {
     /// Everything a match is made of.
     ///
@@ -126,6 +161,9 @@ world_tables! {
         /// Neutral item crafting toggle and per-seat Madstone/offer state. Disabled by default,
         /// contributing zero bytes to the world fingerprint when off.
         pub neutral_crafting: crate::game::NeutralCraftingWorld = crate::game::NeutralCraftingWorld::default();
+        /// Optional per-match rule overrides (death cap and fixed hero respawn duration).
+        /// Absent by default, contributing zero bytes to the world fingerprint when unset.
+        pub rule_overrides: RuleOverrides = RuleOverrides::default();
     }
 
     body {

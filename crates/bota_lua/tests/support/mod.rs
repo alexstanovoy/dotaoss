@@ -61,6 +61,8 @@ fn opening_match(
         immortal_structures: false,
         immortal_heroes: false,
         neutral_items: false,
+        death_limit_override: None,
+        fixed_respawn_override: None,
         starting_gold_lost: Vec::new(),
         objectives: map.default_objectives,
         runes: map.default_runes,
