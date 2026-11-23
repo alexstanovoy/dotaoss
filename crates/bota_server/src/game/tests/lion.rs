@@ -624,6 +624,26 @@ fn to_hell_and_back_debuff_amp_and_respawn_spell_amp() {
         "Back From Hell must grant +15% spell amp on respawn"
     );
 
+    // Back From Hell respawn buff is basic-dispellable (e.g. Nullifier).
+    world.dispel(lion, Dispel::Buffs, DispelPower::Basic);
+    world.refresh_stats();
+    assert_eq!(
+        stats_of(&world, lion).spell_amp_pct,
+        0,
+        "Basic dispel must purge Back From Hell respawn buff"
+    );
+    assert!(
+        !world.modifiers.get(lion).expect("mods").active().any(|m| {
+            m.kind.effect_id() == bota_proto::EffectId::LION_TO_HELL_AND_BACK_RESPAWN_BUFF
+        }),
+        "modifier_lion_to_hell_and_back_respawn_buff must be removed by basic dispel"
+    );
+
+    // Re-apply on respawn, then verify getting a kill also clears Back From Hell immediately!
+    world.seats[0].respawn_left = 1;
+    world.raise_fallen_hero(0, mid);
+    assert_eq!(stats_of(&world, lion).spell_amp_pct, 15);
+
     // Getting a kill clears Back From Hell immediately!
     world.health.get_mut(foe2).expect("hp").hp = Fixed::from_int(100);
     world.abilities.get_mut(lion).expect("book").slots[FINGER_OF_DEATH as usize].cooldown = 0;

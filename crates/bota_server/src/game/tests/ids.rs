@@ -205,7 +205,7 @@ fn every_modifier() -> Vec<ModifierKind> {
         ModifierKind::SonicWaveDamage {
             total_damage: 325,
             tick_rate_ticks: 3,
-            total_beats: 14,
+            total_beats: 13,
             beats_done: 0,
             since: 1,
             damage_amp_bp: 10_000,

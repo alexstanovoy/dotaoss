@@ -12,7 +12,7 @@ pub use kit::{
 };
 
 use crate::EffectDef;
-use crate::effect::{buff, debuff, gathered};
+use crate::effect::{buff, debuff, fleeting, gathered};
 use crate::heroes::HeroEntry;
 
 pub const HERO: HeroEntry = HeroEntry {
@@ -49,7 +49,7 @@ pub const HERO: HeroEntry = HeroEntry {
         gathered(149, "modifier_lion_finger_of_death_kill_counter"),
         buff(150, "modifier_lion_finger_punch"),
         buff(151, "modifier_lion_to_hell_and_back_buff"),
-        buff(152, "modifier_lion_to_hell_and_back_respawn_buff"),
+        fleeting(152, "modifier_lion_to_hell_and_back_respawn_buff"),
     ],
     data: &data::NPC_DOTA_HERO_LION,
     ability_data: data::ABILITY_ROWS,

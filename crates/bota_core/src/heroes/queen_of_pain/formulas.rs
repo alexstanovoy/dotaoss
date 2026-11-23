@@ -20,12 +20,16 @@ pub const fn shadow_strike_slow_pct(
 
 /// Exact integer damage for beat `beat_index` (`0..total_beats`) of Sonic Wave so that
 /// summing all beats equals `total_damage` with zero rounding loss.
+///
+/// Extra beats (`beat_index >= total_beats`, e.g. from debuff duration amplification) continue
+/// at the same `total_damage / total_beats` rate via `beat_index % total_beats`.
 pub const fn sonic_wave_tick_damage(total_damage: i32, beat_index: u32, total_beats: u32) -> i32 {
-    if total_damage <= 0 || total_beats == 0 || beat_index >= total_beats {
+    if total_damage <= 0 || total_beats == 0 {
         return 0;
     }
-    let prev = (total_damage as i64) * (beat_index as i64) / (total_beats as i64);
-    let next = (total_damage as i64) * ((beat_index + 1) as i64) / (total_beats as i64);
+    let idx = beat_index % total_beats;
+    let prev = (total_damage as i64) * (idx as i64) / (total_beats as i64);
+    let next = (total_damage as i64) * ((idx + 1) as i64) / (total_beats as i64);
     (next - prev) as i32
 }
 
@@ -90,8 +94,32 @@ mod tests {
         assert_eq!(shadow_strike_slow_pct(55, 195, 390), 27);
         assert_eq!(shadow_strike_slow_pct(55, 0, 390), 0);
 
-        for total in [325, 455, 585, 800] {
-            let sum: i32 = (0..14).map(|i| sonic_wave_tick_damage(total, i, 14)).sum();
+        for (total, per_tick) in [
+            (325, Some(25)),
+            (455, Some(35)),
+            (585, Some(45)),
+            (800, None),
+        ] {
+            let ticks: Vec<i32> = (0..13)
+                .map(|i| sonic_wave_tick_damage(total, i, 13))
+                .collect();
+            if let Some(expected) = per_tick {
+                assert!(
+                    ticks.iter().all(|&d| d == expected),
+                    "exact {expected}/tick for {total}"
+                );
+                assert_eq!(
+                    sonic_wave_tick_damage(total, 13, 13),
+                    expected,
+                    "debuff-amped extra beat ticks at exact {expected}/tick for {total}"
+                );
+                assert_eq!(
+                    sonic_wave_tick_damage(total, 14, 13),
+                    expected,
+                    "debuff-amped 15th beat ticks at exact {expected}/tick for {total}"
+                );
+            }
+            let sum: i32 = ticks.into_iter().sum();
             assert_eq!(sum, total, "exact sum for {total}");
         }
 

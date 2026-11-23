@@ -861,9 +861,23 @@ fn sonic_wave_cone_pure_pierces_bkb_dot_knockback_and_talents() {
 
     cast_for(&mut world, 0, SONIC_WAVE, Target::Pos(foe_start));
     // 0.452s cast point (~14 ticks) + travel (~17 ticks) + 1.4s DoT/knockback (42 ticks) -> 90 ticks.
+    let mut saw_total_beats = None;
     for _ in 0..90 {
         world.advance_trusted(&[]);
+        if saw_total_beats.is_none() {
+            saw_total_beats = world.modifiers.get(foe).and_then(|m| {
+                m.active().find_map(|h| match h.kind {
+                    ModifierKind::SonicWaveDamage { total_beats, .. } => Some(total_beats),
+                    _ => None,
+                })
+            });
+        }
     }
+    assert_eq!(
+        saw_total_beats,
+        Some(13),
+        "Sonic Wave deals 13 damage ticks over 1.4s (total / 13)"
+    );
     let foe_end = world.pos(foe).expect("pos");
     let pushed = (foe_end.x - foe_start.x).to_int();
     assert!(
@@ -876,6 +890,83 @@ fn sonic_wave_cone_pure_pierces_bkb_dot_knockback_and_talents() {
     assert!(
         (740..=810).contains(&lost),
         "Sonic Wave pierced BKB for 800 Pure damage (net HP lost {lost})"
+    );
+}
+
+#[test]
+fn sonic_wave_debuff_amp_extends_duration_and_fires_extra_ticks_at_base_rate() {
+    let (mut world, qop, foe) = qop_arena(300);
+    set_qop_level_and_skills(&mut world, qop, 18, [4, 4, 4, 3]);
+    // Grant QoP +15% debuff duration amp (42 * 115 / 100 = 48 ticks -> 15 beats at 45 Pure/beat = 675 Pure).
+    world.put_modifier(
+        qop,
+        Modifier::new(
+            ModifierKind::StatBuff {
+                effect: bota_proto::EffectId::LION_TO_HELL_AND_BACK_BUFF,
+                buff: bota_core::Buff::flat(&[(bota_core::Stat::DebuffAmpPct, 15)]),
+                undispellable: false,
+            },
+            Some(qop),
+            None,
+            Some(300),
+        ),
+    );
+    world.level.insert(foe, Level(25));
+    world.put_modifier(
+        foe,
+        Modifier::new(ModifierKind::Rooted, None, None, Some(300)),
+    );
+    world.put_modifier(
+        foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(300)),
+    );
+    world.put_modifier(
+        qop,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(300)),
+    );
+    world.refresh_stats();
+    assert_eq!(stats_of(&world, qop).debuff_amp_pct, 15);
+
+    let max_hp = stats_of(&world, foe).max_hp;
+    world.health.get_mut(foe).expect("hp").hp = max_hp;
+    let foe_start = world.pos(foe).expect("pos");
+
+    cast_for(&mut world, 0, SONIC_WAVE, Target::Pos(foe_start));
+    let mut initial_ticks_left = None;
+    let mut max_beats_done = 0u16;
+    for _ in 0..90 {
+        world.advance_trusted(&[]);
+        if let Some(mods) = world.modifiers.get(foe) {
+            for m in mods.active() {
+                if let ModifierKind::SonicWaveDamage {
+                    total_beats,
+                    beats_done,
+                    ..
+                } = m.kind
+                {
+                    assert_eq!(total_beats, 13, "base rate stays total / 13");
+                    if initial_ticks_left.is_none() {
+                        initial_ticks_left = m.ticks_left;
+                    }
+                    max_beats_done = max_beats_done.max(beats_done);
+                }
+            }
+        }
+    }
+    assert_eq!(
+        initial_ticks_left,
+        Some(48),
+        "+15% debuff amp extends 42-tick Sonic Wave DoT to 48 ticks"
+    );
+    assert_eq!(
+        max_beats_done, 15,
+        "48-tick Sonic Wave DoT fires 15 beats (2 extra beats beyond 13)"
+    );
+    let lost = (max_hp - hp_of(&world, foe)).to_int();
+    // 15 * 45 = 675 Pure damage minus ~2.5s of Pudge HP regen (~20 HP) -> well above base 585!
+    assert!(
+        (620..=680).contains(&lost),
+        "15-beat Sonic Wave deals ~675 Pure damage at 45/beat (net HP lost {lost})"
     );
 }
 

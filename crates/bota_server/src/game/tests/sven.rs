@@ -218,10 +218,20 @@ fn storm_bolt_disjointed_by_blink() {
 
 #[test]
 fn storm_bolt_scepter_range_speed_dispel_and_alt_cast_flight() {
-    // 1. Scepter range (+30% = 780), speed (+30% = 1300), basic dispel, WITHOUT alt-cast flight.
+    // 1. Scepter range (+30% = 780), speed (+30% = 1300), basic dispel, WITH alt-cast toggled ON
+    // (disables carrying Sven).
     let (mut world, sven, foe) = sven_arena(740);
     set_sven_level_and_skills(&mut world, sven, 7, [4, 0, 0, 0]);
     grant_scepter(&mut world, sven);
+
+    order_for(
+        &mut world,
+        0,
+        Order::ToggleAuto {
+            slot: AbilitySlot(STORM_BOLT),
+        },
+    );
+    assert!(world.ability_auto_cast(sven, bota_proto::AbilityId::STORM_BOLT));
 
     // Put a basic-dispellable buff on foe.
     world.put_modifier(
@@ -251,14 +261,14 @@ fn storm_bolt_scepter_range_speed_dispel_and_alt_cast_flight() {
                 ..
             }
         ),
-        "no +180 bonus or flight when alt-cast is OFF"
+        "no +180 bonus or flight when alt-cast is ON"
     );
 
     run(&mut world, 25);
     assert_eq!(
         world.pos(sven).expect("sven"),
         sven_start,
-        "Sven did not fly when alt-cast was OFF"
+        "Sven did not fly when alt-cast was ON"
     );
     assert!(
         !world.wears(foe, ModifierKind::Phased),
@@ -266,20 +276,12 @@ fn storm_bolt_scepter_range_speed_dispel_and_alt_cast_flight() {
     );
     let plain_dmg = foe_hp_before - hp_of(&world, foe);
 
-    // 2. Scepter WITH alt-cast toggled ON: +180 bonus magical damage, Sven flies with
+    // 2. Scepter default cast (alt-cast OFF): +180 bonus magical damage, Sven flies with
     // modifier_sven_stormbolt_hide (invulnerable/hidden), lands adjacent, and attacks target.
     let (mut world, sven, foe) = sven_arena(740);
     set_sven_level_and_skills(&mut world, sven, 7, [4, 0, 0, 0]);
     grant_scepter(&mut world, sven);
-
-    order_for(
-        &mut world,
-        0,
-        Order::ToggleAuto {
-            slot: AbilitySlot(STORM_BOLT),
-        },
-    );
-    assert!(world.ability_auto_cast(sven, bota_proto::AbilityId::STORM_BOLT));
+    assert!(!world.ability_auto_cast(sven, bota_proto::AbilityId::STORM_BOLT));
 
     let foe_hp_before = hp_of(&world, foe);
     cast_for(&mut world, 0, STORM_BOLT, Target::Unit(wire_id(foe)));
@@ -313,7 +315,7 @@ fn storm_bolt_scepter_range_speed_dispel_and_alt_cast_flight() {
     let alt_dmg = foe_hp_before - hp_of(&world, foe);
     assert!(
         alt_dmg > plain_dmg,
-        "alt-cast Scepter Storm Hammer deals +180 bonus magical damage ({alt_dmg:?} > {plain_dmg:?})"
+        "default Scepter Storm Hammer flight deals +180 bonus magical damage ({alt_dmg:?} > {plain_dmg:?})"
     );
 
     // 3. Invulnerable target: refused without Scepter, allowed with Scepter.
@@ -720,13 +722,6 @@ fn storm_bolt_alt_cast_releases_sven_when_target_dies_mid_flight() {
     set_sven_level_and_skills(&mut world, sven, 7, [4, 0, 0, 0]);
     grant_scepter(&mut world, sven);
 
-    order_for(
-        &mut world,
-        0,
-        Order::ToggleAuto {
-            slot: AbilitySlot(STORM_BOLT),
-        },
-    );
     cast_for(&mut world, 0, STORM_BOLT, Target::Unit(wire_id(foe)));
 
     // Wait until bolt is mid-flight carrying Sven.
@@ -764,13 +759,6 @@ fn storm_bolt_alt_cast_releases_sven_when_scepter_lost_mid_flight() {
     set_sven_level_and_skills(&mut world, sven, 7, [4, 0, 0, 0]);
     give_item(&mut world, sven, SlotId(0), bota_core::SCEPTER_ITEM);
 
-    order_for(
-        &mut world,
-        0,
-        Order::ToggleAuto {
-            slot: AbilitySlot(STORM_BOLT),
-        },
-    );
     cast_for(&mut world, 0, STORM_BOLT, Target::Unit(wire_id(foe)));
 
     // Wait until bolt is mid-flight carrying Sven.

@@ -446,7 +446,7 @@ impl World {
             return;
         };
         let dur = Some(u32::from(knockback_ticks));
-        let total_beats = (knockback_ticks / tick_rate_ticks.max(1)).max(1);
+        let total_beats = ((knockback_ticks / tick_rate_ticks.max(1)).saturating_sub(1)).max(1);
         let dmg = ModifierKind::SonicWaveDamage {
             total_damage,
             tick_rate_ticks,

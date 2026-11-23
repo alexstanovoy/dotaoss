@@ -31,7 +31,7 @@ impl World {
         }
     }
 
-    /// Whether `unit` is currently flying inside a Scepter alt-cast Storm Hammer.
+    /// Whether `unit` is currently flying inside a Scepter Storm Hammer.
     pub(crate) fn is_stormbolt_hidden(&self, unit: Entity) -> bool {
         self.wears(unit, ModifierKind::StormboltHide)
     }
@@ -69,7 +69,7 @@ impl World {
         if !self.within_reach(caster, on, rules::units(self.reach_of(caster, range))) {
             return false;
         }
-        let carrying_sven = scepter && self.ability_auto_cast(caster, AbilityId::STORM_BOLT);
+        let carrying_sven = scepter && !self.ability_auto_cast(caster, AbilityId::STORM_BOLT);
         let damage = rules::STORM_BOLT_DAMAGE[level]
             + if carrying_sven {
                 rules::STORM_BOLT_SCEPTER_BONUS_DAMAGE

@@ -372,7 +372,9 @@ impl World {
     /// resistance, down to one tick.
     pub fn put_modifier(&mut self, on: Entity, mut modifier: Modifier) {
         if let Some(ticks) = modifier.ticks_left {
-            let ticks = if shortened_by_resistance(modifier.kind) {
+            let amped = shortened_by_resistance(modifier.kind)
+                || matches!(modifier.kind, ModifierKind::SonicWaveDamage { .. });
+            let ticks = if amped {
                 let amp = modifier
                     .source
                     .and_then(|s| self.stats.get(s))
@@ -946,9 +948,9 @@ impl World {
                         let elapsed = self.tick.saturating_sub(since);
                         let rate = u32::from(tick_rate_ticks.max(1));
                         let target_beats = if modifier.ticks_left == Some(1) {
-                            total_beats
+                            ((elapsed.saturating_sub(1) / rate) as u16).max(total_beats)
                         } else {
-                            ((elapsed / rate) as u16).min(total_beats)
+                            (elapsed / rate) as u16
                         };
                         if target_beats > beats_done && self.alive(entity) {
                             let mut beat = beats_done;
