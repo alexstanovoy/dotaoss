@@ -82,7 +82,10 @@ fn shared_talents_file(build: &str, heroes: &[Hero]) -> Result<String, String> {
 }
 
 fn hero_header(build: &str, hero: &Hero, body: &str) -> String {
-    let mut proto_imports = vec!["Attribute"];
+    let mut proto_imports = Vec::new();
+    if body.contains("Attribute::") {
+        proto_imports.push("Attribute");
+    }
     if body.contains("DamageKind::") {
         proto_imports.push("DamageKind");
     }
@@ -146,9 +149,10 @@ fn write_hero(out: &mut String, hero: &Hero) -> Result<(), String> {
         Ok((n / 1000).to_string())
     };
     let primary = match hero.primary {
-        "STRENGTH" => "Strength",
-        "AGILITY" => "Agility",
-        "INTELLECT" => "Intelligence",
+        "STRENGTH" => "Some(Attribute::Strength)",
+        "AGILITY" => "Some(Attribute::Agility)",
+        "INTELLECT" => "Some(Attribute::Intelligence)",
+        "ALL" => "None",
         other => return Err(format!("{}: AttributePrimary {other}", hero.key)),
     };
     let quoted = |keys: &mut dyn Iterator<Item = &str>| -> String {
@@ -164,7 +168,7 @@ fn write_hero(out: &mut String, hero: &Hero) -> Result<(), String> {
     let _ = write!(
         out,
         "\npub(crate) const {name}: HeroData = HeroData {{\n    key: \"{key}\",\n    \
-         primary: Attribute::{primary},\n    strength: {str},\n    strength_gain: {str_gain},\n    \
+         primary: {primary},\n    strength: {str},\n    strength_gain: {str_gain},\n    \
          agility: {agi},\n    agility_gain: {agi_gain},\n    intelligence: {int},\n    \
          intelligence_gain: {int_gain},\n    armor: {armor},\n    magic_resist: {resist},\n    \
          melee: {melee},\n    damage_min: {dmin},\n    damage_max: {dmax},\n    \

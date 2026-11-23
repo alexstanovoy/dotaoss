@@ -94,7 +94,14 @@ impl World {
             false
         };
         let adjust = if blocked {
-            Some(crate::game::CooldownAdjust::None)
+            if ability.id == AbilityId::SPIRIT_SIPHON {
+                self.spend_blocked_spirit_siphon(
+                    entity,
+                    usize::from(ability.level.saturating_sub(1)),
+                )
+            } else {
+                Some(crate::game::CooldownAdjust::None)
+            }
         } else {
             match NeutralAbility::of(ability.id) {
                 Some(spell) => self

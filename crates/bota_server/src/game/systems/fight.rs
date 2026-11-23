@@ -313,6 +313,7 @@ impl World {
         self.death_ward_ends(entity, bota_proto::Target::None);
         self.on_death_maledict_spread(entity);
         self.on_death_drop_gem(entity);
+        self.on_death_death_prophet(entity);
         self.carry_fights_on(entity);
         self.death_throes(entity);
         self.bury_lair(entity, killer);

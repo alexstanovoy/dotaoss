@@ -1,0 +1,604 @@
+//! End-to-end tests for Hero #11: Death Prophet (`npc_dota_hero_death_prophet`).
+
+use bota_core::{Control, ModifierKind, Talent, hero_def, rules};
+use bota_proto::{AbilityId, EffectId, Fixed, HeroId, ItemId, Order, SlotId, Target, Team, Vec2};
+
+use crate::game::tests::hero_harness::{
+    HeroTestFixture, give_item, give_spell_block, grant_scepter, grant_shard, grant_talent,
+    stats_of,
+};
+use crate::game::wire_id;
+
+#[test]
+fn death_prophet_spawns_universal_with_742_stats_and_witchcraft() {
+    let fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 400);
+    let def = hero_def(HeroId::DEATH_PROPHET).expect("death prophet def");
+    assert_eq!(def.key, "npc_dota_hero_death_prophet");
+    assert_eq!(def.unit.primary, None, "Death Prophet is Universal");
+
+    let s1 = stats_of(&fx.world, fx.hero);
+    // STR 21 + AGI 17 + INT 24 = 62 -> 62 * 0.45 = 27.9 -> 27; base 18-28 -> 45-55.
+    assert_eq!(s1.damage, 45);
+    assert_eq!(s1.damage_spread, 10);
+    assert_eq!(s1.max_hp.to_int(), 200 + 21 * rules::HP_PER_STRENGTH);
+    assert_eq!(s1.max_mana.to_int(), 75 + 24 * rules::MANA_PER_INTELLIGENCE);
+    assert!(fx.wears(fx.hero, ModifierKind::Witchcraft));
+}
+
+#[test]
+fn death_prophet_universal_damage_scales_with_str_agi_int() {
+    let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 400);
+    assert_eq!(stats_of(&fx.world, fx.hero).damage, 45);
+    // +10 STR (72 * 0.45 = 32.4 -> 32 -> 18+32=50)
+    give_item(&mut fx.world, fx.hero, SlotId(0), ItemId::OGRE_AXE);
+    assert_eq!(stats_of(&fx.world, fx.hero).damage, 50);
+    // +10 AGI (82 * 0.45 = 36.9 -> 36 -> 18+36=54)
+    give_item(&mut fx.world, fx.hero, SlotId(0), ItemId::BLADE_OF_ALACRITY);
+    assert_eq!(stats_of(&fx.world, fx.hero).damage, 54);
+    // +10 INT (92 * 0.45 = 41.4 -> 41 -> 18+41=59)
+    give_item(&mut fx.world, fx.hero, SlotId(0), ItemId::STAFF_OF_WIZARDRY);
+    assert_eq!(stats_of(&fx.world, fx.hero).damage, 59);
+}
+
+#[test]
+fn crypt_swarm_cone_wave_l20_talent_and_shard_charges_slow() {
+    let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 550);
+    fx.set_level_and_skills(fx.hero, 20, [4, 0, 0, 0]);
+    fx.order(
+        1,
+        Order::Move {
+            target: Target::None,
+        },
+    );
+    let foe_hp_before = fx.hp(fx.foe);
+    let foe_pos = fx.world.pos(fx.foe).expect("foe pos");
+    fx.cast(0, 0, Target::Pos(foe_pos));
+    fx.step(20);
+    let dealt_base = foe_hp_before - fx.hp(fx.foe);
+    assert!(
+        dealt_base > Fixed::from_int(200),
+        "L4 Crypt Swarm hits: {dealt_base:?}"
+    );
+
+    let mut fx2 = HeroTestFixture::new(HeroId::DEATH_PROPHET, 550);
+    fx2.set_level_and_skills(fx2.hero, 20, [4, 0, 0, 0]);
+    grant_talent(&mut fx2.world, fx2.hero, Talent::CryptSwarmDamage);
+    grant_shard(&mut fx2.world, fx2.hero);
+    fx2.order(
+        1,
+        Order::Move {
+            target: Target::None,
+        },
+    );
+    fx2.step(1);
+    let hp_before = fx2.hp(fx2.foe);
+    let pos2 = fx2.world.pos(fx2.foe).expect("foe pos");
+    fx2.cast(0, 0, Target::Pos(pos2));
+    fx2.step(20);
+    let dealt_talented = hp_before - fx2.hp(fx2.foe);
+    assert!(
+        dealt_talented > dealt_base + Fixed::from_int(60),
+        "L20 talent increases Crypt Swarm damage: {dealt_talented:?} vs {dealt_base:?}"
+    );
+    assert!(
+        fx2.has_modifier(fx2.foe, |m| m.kind.effect_id()
+            == EffectId::CRYPT_SWARM_SLOW),
+        "Shard Crypt Swarm applies 100% slow"
+    );
+    // With Shard (2 charges, 1s use CD), can cast a second time after 1s without waiting 7s.
+    fx2.step(35);
+    let hp_mid = fx2.hp(fx2.foe);
+    fx2.cast(0, 0, Target::Pos(pos2));
+    fx2.step(30);
+    assert!(
+        fx2.hp(fx2.foe) < hp_mid,
+        "Shard second Crypt Swarm charge fires after 1s use cooldown"
+    );
+}
+
+#[test]
+fn silence_projectile_applies_aoe_silence_and_l15_aoe_talent() {
+    let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 350);
+    fx.set_level_and_skills(fx.hero, 15, [0, 4, 0, 0]);
+    fx.order(
+        1,
+        Order::Move {
+            target: Target::None,
+        },
+    );
+    // Target point is 870u from DP (within 900u cast range) and 520u from foe (outside 450u, inside 575u).
+    let target_spot = fx.mid + Vec2::from_ints(350 + 520, 0);
+    fx.cast(0, 1, Target::Pos(target_spot));
+    fx.step(30);
+    assert!(
+        !fx.has_modifier(fx.foe, |m| matches!(
+            m.kind,
+            ModifierKind::Control {
+                control: Control::Silence,
+                ..
+            }
+        )),
+        "foe at 520u is outside base 450u Silence radius"
+    );
+
+    let mut fx2 = HeroTestFixture::new(HeroId::DEATH_PROPHET, 350);
+    fx2.set_level_and_skills(fx2.hero, 15, [0, 4, 0, 0]);
+    fx2.order(
+        1,
+        Order::Move {
+            target: Target::None,
+        },
+    );
+    grant_talent(&mut fx2.world, fx2.hero, Talent::SilenceAoe);
+    fx2.cast(0, 1, Target::Pos(target_spot));
+    fx2.step(30);
+    assert!(
+        fx2.has_modifier(fx2.foe, |m| {
+            m.kind.effect_id() == EffectId::DEATH_PROPHET_SILENCE
+        }),
+        "L15 talent widens Silence AoE to 575u and silences foe"
+    );
+}
+
+#[test]
+fn spirit_siphon_drains_heals_breaks_on_range_and_scepter_steals_as() {
+    let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 350);
+    fx.set_level_and_skills(fx.hero, 15, [0, 0, 4, 0]);
+    grant_scepter(&mut fx.world, fx.hero);
+    fx.world.health.get_mut(fx.hero).expect("hp").hp -= Fixed::from_int(300);
+    let dp_hp_start = fx.hp(fx.hero);
+    let foe_hp_start = fx.hp(fx.foe);
+    let dp_as_before = stats_of(&fx.world, fx.hero).attack_speed;
+    let foe_as_before = stats_of(&fx.world, fx.foe).attack_speed;
+
+    fx.cast(0, 2, Target::Unit(wire_id(fx.foe)));
+    fx.step(12);
+    assert!(
+        fx.has_modifier(fx.foe, |m| matches!(
+            m.kind,
+            ModifierKind::SpiritSiphon { .. }
+        )),
+        "Spirit Siphon debuff applied"
+    );
+    assert!(
+        stats_of(&fx.world, fx.hero).attack_speed >= dp_as_before + Fixed::from_int(120),
+        "Scepter Spirit Siphon grants +120 AS to Death Prophet"
+    );
+    assert!(
+        stats_of(&fx.world, fx.foe).attack_speed <= foe_as_before - Fixed::from_int(120),
+        "Scepter Spirit Siphon slows enemy hero AS by 120"
+    );
+
+    fx.step(60);
+    assert!(fx.hp(fx.foe) < foe_hp_start, "Spirit Siphon damages enemy");
+    assert!(
+        fx.hp(fx.hero) > dp_hp_start,
+        "Spirit Siphon heals Death Prophet"
+    );
+
+    fx.world.transform.get_mut(fx.foe).expect("t").pos = fx.mid + Vec2::from_ints(900, 0);
+    fx.step(2);
+    assert!(
+        !fx.has_modifier(fx.foe, |m| matches!(
+            m.kind,
+            ModifierKind::SpiritSiphon { .. }
+        )),
+        "Spirit Siphon breaks beyond 750u"
+    );
+}
+
+#[test]
+fn exorcism_spawns_spirits_damages_and_l25_unslowable() {
+    let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 300);
+    fx.set_level_and_skills(fx.hero, 25, [0, 0, 0, 3]);
+    grant_talent(&mut fx.world, fx.hero, Talent::ExorcismSpirits);
+    grant_talent(&mut fx.world, fx.hero, Talent::ExorcismUnslowable);
+
+    fx.world.health.get_mut(fx.hero).expect("hp").hp -= Fixed::from_int(400);
+    let foe_hp_before = fx.hp(fx.foe);
+
+    fx.cast(0, 3, Target::None);
+    fx.step(30);
+    assert!(
+        fx.has_modifier(fx.hero, |m| matches!(
+            m.kind,
+            ModifierKind::Exorcism {
+                unslowable: true,
+                ..
+            }
+        )),
+        "Exorcism active with L25 unslowable"
+    );
+
+    let ms_before_slow = stats_of(&fx.world, fx.hero).move_speed;
+    fx.world.apply_ability_mod(
+        fx.hero,
+        ModifierKind::Slowed { pct: 50 },
+        Some(fx.foe),
+        bota_proto::AbilityId::ROT,
+        Some(60),
+    );
+    fx.world.refresh_stats_of(fx.hero);
+    assert_eq!(
+        stats_of(&fx.world, fx.hero).move_speed,
+        ms_before_slow,
+        "L25 talent makes Death Prophet unslowable during Exorcism"
+    );
+
+    fx.step(120);
+    assert!(
+        fx.hp(fx.foe) < foe_hp_before,
+        "Exorcism spirits deal Physical damage to nearby enemy"
+    );
+    assert!(
+        !fx.world.death_prophet.spirits.is_empty(),
+        "Exorcism spirits are active"
+    );
+}
+
+#[test]
+fn witchcraft_ms_scales_with_level_and_attacks_launch_healing_ghosts() {
+    let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 350);
+    let ms_l1 = stats_of(&fx.world, fx.hero).move_speed;
+    fx.set_level_and_skills(fx.hero, 25, [0, 0, 0, 0]);
+    grant_talent(&mut fx.world, fx.hero, Talent::WitchcraftSpirit);
+    let ms_l25 = stats_of(&fx.world, fx.hero).move_speed;
+    assert!(
+        ms_l25 > ms_l1 + Fixed::from_int(30),
+        "Witchcraft grants +0.5% MS per level: L1={ms_l1:?}, L25={ms_l25:?}"
+    );
+
+    fx.world.apply_ability_mod(
+        fx.hero,
+        ModifierKind::Broken,
+        Some(fx.foe),
+        bota_proto::AbilityId::ROT,
+        Some(30),
+    );
+    fx.world.refresh_stats_of(fx.hero);
+    assert!(
+        stats_of(&fx.world, fx.hero).move_speed < ms_l25,
+        "Break suspends Witchcraft MS bonus"
+    );
+    fx.step(35);
+
+    fx.world.health.get_mut(fx.hero).expect("hp").hp -= Fixed::from_int(300);
+    let dp_hp_before = fx.hp(fx.hero);
+    fx.order(
+        0,
+        Order::Attack {
+            target: Target::Unit(wire_id(fx.foe)),
+        },
+    );
+    fx.step(40);
+    assert!(
+        fx.world
+            .death_prophet
+            .spirits
+            .iter()
+            .filter(|s| !s.exorcism)
+            .count()
+            >= 2,
+        "L25 Witchcraft launches 2 ghosts on attack"
+    );
+    fx.step(60);
+    assert!(
+        fx.hp(fx.hero) > dp_hp_before,
+        "Returning Witchcraft ghosts heal Death Prophet"
+    );
+}
+
+#[test]
+fn l10_stat_talents_fog_privacy_and_deterministic_state_hash() {
+    let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 400);
+    fx.set_level_and_skills(fx.hero, 10, [4, 1, 4, 1]);
+    let hp_before = fx.max_hp(fx.hero);
+    let dmg_before = stats_of(&fx.world, fx.hero).damage;
+    grant_talent(&mut fx.world, fx.hero, Talent::Hp200);
+    grant_talent(&mut fx.world, fx.hero, Talent::AttackDamage20);
+    assert_eq!(fx.max_hp(fx.hero), hp_before + Fixed::from_int(200));
+    assert_eq!(stats_of(&fx.world, fx.hero).damage, dmg_before + 20);
+
+    let run = || {
+        let mut f = HeroTestFixture::new(HeroId::DEATH_PROPHET, 350);
+        f.set_level_and_skills(f.hero, 18, [4, 4, 4, 3]);
+        f.world.all_vision = false;
+        f.world.transform.get_mut(f.foe).expect("t").pos = f.mid + Vec2::from_ints(2500, 0);
+        f.world.refresh_sight();
+        f.cast(0, 3, Target::None);
+        f.step(5);
+        let dire_view = f.world.view(Team::Dire);
+        assert!(
+            dire_view.units.iter().all(|u| u.id != wire_id(f.hero)),
+            "Fogged Death Prophet must remain hidden from Dire view"
+        );
+        f.world.transform.get_mut(f.foe).expect("t").pos = f.mid + Vec2::from_ints(350, 0);
+        f.world.refresh_sight();
+        let foe_pos = f.world.pos(f.foe).expect("pos");
+        f.cast(0, 0, Target::Pos(foe_pos));
+        f.step(20);
+        f.cast(0, 2, Target::Unit(wire_id(f.foe)));
+        f.step(90);
+        f.world.hash()
+    };
+    assert_eq!(run(), run(), "Death Prophet simulation is deterministic");
+}
+
+#[test]
+fn exorcism_skips_ethereal_and_credits_only_post_mitigation_damage() {
+    // Ethereal enemy takes zero physical damage and grants zero Exorcism heal credit.
+    let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 300);
+    fx.set_level_and_skills(fx.hero, 18, [4, 4, 4, 3]);
+    fx.order(
+        0,
+        Order::Move {
+            target: Target::None,
+        },
+    );
+    fx.order(
+        1,
+        Order::Move {
+            target: Target::None,
+        },
+    );
+    fx.world.apply_ability_mod(
+        fx.foe,
+        ModifierKind::Ethereal { pct: 40 },
+        Some(fx.foe),
+        AbilityId::ROT,
+        Some(200),
+    );
+    fx.world.refresh_stats_of(fx.foe);
+    let foe_hp_before = fx.hp(fx.foe);
+    fx.cast(0, 3, Target::None);
+    fx.step(90);
+    assert_eq!(
+        fx.hp(fx.foe),
+        foe_hp_before,
+        "Ethereal target takes no Exorcism physical damage"
+    );
+    let credited = fx
+        .world
+        .death_prophet
+        .exorcisms
+        .iter()
+        .find(|e| e.owner == fx.hero)
+        .map_or(0, |e| e.damage_dealt);
+    assert_eq!(
+        credited, 0,
+        "Ethereal target must not grant phantom Exorcism heal credit"
+    );
+}
+
+#[test]
+fn death_clears_exorcism_spirits_and_siphon_across_immediate_buyback() {
+    let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 300);
+    fx.set_level_and_skills(fx.hero, 18, [4, 4, 4, 3]);
+    grant_scepter(&mut fx.world, fx.hero);
+    fx.world.seats[0].gold = 10_000;
+    fx.cast(0, 3, Target::None);
+    fx.cast(0, 2, Target::Unit(wire_id(fx.foe)));
+    fx.step(30);
+    assert!(!fx.world.death_prophet.exorcisms.is_empty());
+    assert!(!fx.world.death_prophet.siphons.is_empty());
+    assert!(!fx.world.death_prophet.spirits.is_empty());
+
+    // Kill DP and immediately buy back on the very next tick.
+    fx.world.kill_by_hp_removal(fx.foe, fx.hero);
+    assert!(
+        fx.world.death_prophet.exorcisms.is_empty(),
+        "Exorcism cleared immediately on death"
+    );
+    assert!(
+        fx.world.death_prophet.spirits.is_empty(),
+        "Exorcism spirits cleared immediately on death"
+    );
+    assert!(
+        fx.world.death_prophet.siphons.is_empty(),
+        "Spirit Siphon links cleared immediately on death"
+    );
+    assert!(
+        !fx.has_modifier(fx.foe, |m| matches!(
+            m.kind,
+            ModifierKind::SpiritSiphon { .. }
+        )),
+        "Victim's Spirit Siphon debuff cleared immediately on caster death"
+    );
+
+    fx.order(0, Order::Buyback);
+    fx.step(2);
+    assert!(fx.world.alive(fx.hero), "Death Prophet bought back");
+    assert!(
+        fx.world.death_prophet.exorcisms.is_empty() && fx.world.death_prophet.siphons.is_empty(),
+        "Exorcism and Spirit Siphon do not survive death across buyback"
+    );
+}
+
+#[test]
+fn charges_tick_while_dead_and_refresh_restores_them() {
+    let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 300);
+    fx.set_level_and_skills(fx.hero, 10, [4, 1, 1, 1]);
+    // Level 1 Spirit Siphon has 1 charge; spend it then die.
+    fx.cast(0, 2, Target::Unit(wire_id(fx.foe)));
+    fx.step(10);
+    let rec_before = fx
+        .world
+        .death_prophet
+        .charges
+        .iter()
+        .find(|c| c.owner == fx.hero && c.ability == AbilityId::SPIRIT_SIPHON)
+        .expect("charge slot")
+        .recharge_left;
+    assert!(rec_before > 30);
+
+    fx.world.kill_by_hp_removal(fx.foe, fx.hero);
+    assert!(!fx.world.alive(fx.hero));
+    fx.step(30);
+    let rec_after = fx
+        .world
+        .death_prophet
+        .charges
+        .iter()
+        .find(|c| c.owner == fx.hero && c.ability == AbilityId::SPIRIT_SIPHON)
+        .expect("charge slot")
+        .recharge_left;
+    assert!(
+        rec_after < rec_before,
+        "Charge recharge timer must keep ticking while dead: before={rec_before}, after={rec_after}"
+    );
+
+    fx.world.refresh_cooldowns(fx.hero, true);
+    let slot = fx
+        .world
+        .death_prophet
+        .charges
+        .iter()
+        .find(|c| c.owner == fx.hero && c.ability == AbilityId::SPIRIT_SIPHON)
+        .expect("charge slot");
+    assert_eq!(slot.charges, slot.max_charges, "refresh restores charges");
+    assert_eq!(slot.recharge_left, 0, "refresh clears recharge timer");
+}
+
+#[test]
+fn linken_blocked_spirit_siphon_spends_charge_and_shard_cd_preserved() {
+    let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 300);
+    fx.set_level_and_skills(fx.hero, 15, [4, 4, 2, 2]);
+    // Level 2 Spirit Siphon has 2 charges; Linken's Sphere blocks cast and must spend 1 charge.
+    give_spell_block(&mut fx.world, fx.foe);
+    fx.cast(0, 2, Target::Unit(wire_id(fx.foe)));
+    fx.step(10);
+    assert!(
+        fx.world.death_prophet.siphons.is_empty(),
+        "Linken's Sphere blocks Spirit Siphon tether"
+    );
+    let slot = fx
+        .world
+        .death_prophet
+        .charges
+        .iter()
+        .find(|c| c.owner == fx.hero && c.ability == AbilityId::SPIRIT_SIPHON)
+        .expect("charge slot");
+    assert_eq!(
+        slot.charges, 1,
+        "Linken-blocked Spirit Siphon must still spend 1 charge"
+    );
+
+    // Shard Crypt Swarm: restoring 1 -> 2 charges must NOT wipe an active 1s between-cast cooldown.
+    grant_shard(&mut fx.world, fx.hero);
+    fx.step(1);
+    let foe_pos = fx.world.pos(fx.foe).expect("pos");
+    fx.cast(0, 0, Target::Pos(foe_pos));
+    fx.step(8);
+    // Simulate charge restore timer about to finish while 1s between-cast cooldown is still active.
+    if let Some(cs) = fx
+        .world
+        .death_prophet
+        .charges
+        .iter_mut()
+        .find(|c| c.owner == fx.hero && c.ability == AbilityId::CRYPT_SWARM)
+    {
+        cs.recharge_left = 1;
+    }
+    let cd_before = fx.world.abilities.get(fx.hero).expect("book").slots[0].cooldown;
+    assert!(
+        cd_before > 5,
+        "Shard Crypt Swarm has active 1s between-cast cooldown"
+    );
+    fx.step(1);
+    let cd_after = fx.world.abilities.get(fx.hero).expect("book").slots[0].cooldown;
+    assert!(
+        cd_after > 0,
+        "Restoring 1->2 charges must not wipe Shard Crypt Swarm's active between-cast cooldown"
+    );
+}
+
+#[test]
+fn exorcism_tower_damage_and_per_spirit_return_heal() {
+    let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 300);
+    fx.set_level_and_skills(fx.hero, 6, [1, 1, 3, 1]);
+    // Park enemy hero far away and spawn a Dire T1 tower (12 armor) 300 units from DP.
+    fx.world.transform.get_mut(fx.foe).expect("foe").pos = fx.mid + Vec2::from_ints(5000, 0);
+    let dp_pos = fx.world.pos(fx.hero).expect("dp pos");
+    let tower = fx.world.spawn_unit(
+        bota_core::tower_def(1),
+        Team::Dire,
+        dp_pos + Vec2::from_ints(300, 0),
+    );
+    fx.world.settle();
+    fx.order(
+        0,
+        Order::Move {
+            target: Target::None,
+        },
+    );
+    fx.world.refresh_sight();
+
+    let tower_hp0 = fx.hp(tower);
+    fx.cast(0, 3, Target::None);
+    // Step until at least 1 spirit hits the tower.
+    let mut first_hit_dmg = Fixed::ZERO;
+    for _ in 0..90 {
+        let before = fx.hp(tower);
+        fx.step(1);
+        let after = fx.hp(tower);
+        if after < before {
+            first_hit_dmg = before - after;
+            break;
+        }
+    }
+    assert!(
+        first_hit_dmg > Fixed::ZERO && first_hit_dmg <= Fixed::from_int(12),
+        "L1 Exorcism spirit hit vs Dire T1 tower must apply 50% building * 50% hero-vs-structure (~9-10 dmg): got {first_hit_dmg:?} (total tower loss={:?})",
+        tower_hp0 - fx.hp(tower)
+    );
+
+    // MED 5: When 40s Exorcism expires, surviving spirits return individually and heal on arrival;
+    // modifier_death_prophet_exorcism remains active until the last spirit returns.
+    let dp_pos = fx.world.pos(fx.hero).expect("dp pos");
+    fx.world.transform.get_mut(tower).expect("tower").pos = dp_pos + Vec2::from_ints(5000, 0);
+    fx.step(30);
+    fx.world.health.get_mut(fx.hero).expect("hp").hp -= Fixed::from_int(400);
+    if let Some(exo) = fx
+        .world
+        .death_prophet
+        .exorcisms
+        .iter_mut()
+        .find(|e| e.owner == fx.hero)
+    {
+        exo.damage_dealt = 800;
+        exo.ticks_left = 1;
+    }
+    for sp in &mut fx.world.death_prophet.spirits {
+        if sp.owner == fx.hero && sp.exorcism {
+            sp.pos = dp_pos + Vec2::from_ints(350, 0);
+        }
+    }
+    let hp_before_expiry = fx.hp(fx.hero);
+    fx.step(1);
+    assert!(
+        fx.has_modifier(fx.hero, |m| matches!(m.kind, ModifierKind::Exorcism { .. })),
+        "Exorcism modifier must stay active while finishing spirits are flying back"
+    );
+    assert!(
+        fx.world
+            .death_prophet
+            .spirits
+            .iter()
+            .any(|s| s.owner == fx.hero && s.exorcism && s.finishing && s.returning),
+        "Surviving spirits switch to finishing+returning on 40s expiry"
+    );
+    assert!(
+        fx.hp(fx.hero) < hp_before_expiry + Fixed::from_int(5),
+        "No instant lump-sum heal before spirits arrive back at DP"
+    );
+    fx.step(35);
+    assert!(
+        fx.hp(fx.hero) >= hp_before_expiry + Fixed::from_int(180),
+        "Returning spirits heal DP (~25% of 800 = 200) upon arrival: before={hp_before_expiry:?}, after={:?}",
+        fx.hp(fx.hero)
+    );
+    assert!(
+        !fx.has_modifier(fx.hero, |m| matches!(m.kind, ModifierKind::Exorcism { .. })),
+        "Exorcism modifier clears once all returning spirits arrive"
+    );
+}

@@ -11,6 +11,7 @@ use crate::GoldRange;
 // Hero numbers live with their heroes and are re-exported here, so a
 // constant is `rules::NAME` wherever it is kept.
 pub use crate::heroes::axe::numbers::*;
+pub use crate::heroes::death_prophet::numbers::*;
 pub use crate::heroes::earthshaker::numbers::*;
 pub use crate::heroes::lion::numbers::*;
 pub use crate::heroes::necrophos::numbers::*;
@@ -447,6 +448,10 @@ pub const MANA_PER_INTELLIGENCE: i32 = 12;
 pub const MANA_REGEN_PER_INTELLIGENCE: Fixed = Fixed::from_ratio(1, 20 * TICKS_PER_SECOND as i32);
 /// Attack damage one whole point of the primary attribute adds (see [`crate::primary_damage`]).
 pub const DAMAGE_PER_PRIMARY: i32 = 1;
+/// Attack damage one point of any attribute adds to a Universal hero, as a rational
+/// `UNIVERSAL_DAMAGE_NUM / UNIVERSAL_DAMAGE_DEN` (Dota 7.42: `0.45`, i.e. `9 / 20`).
+pub const UNIVERSAL_DAMAGE_NUM: i32 = 9;
+pub const UNIVERSAL_DAMAGE_DEN: i32 = 20;
 /// Magic resistance one point of intelligence adds, in basis points: 0.125%, added to the
 /// unit's base resistance before anything that multiplies it (Dota 7.42: "Magic Resistance
 /// gained per point of Intelligence increased from 0.1% to 0.125%"; its stats tooltip calls the

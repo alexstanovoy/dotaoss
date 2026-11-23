@@ -591,6 +591,23 @@ fn every_modifier() -> Vec<ModifierKind> {
             damage_amp_bp: 10_000,
         },
         ModifierKind::ViperNoseDive,
+        ModifierKind::StatBuff {
+            effect: EffectId::CRYPT_SWARM_SLOW,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: false,
+        },
+        ModifierKind::Control {
+            control: bota_core::Control::Silence,
+            effect: EffectId::DEATH_PROPHET_SILENCE,
+        },
+        ModifierKind::StatBuff {
+            effect: EffectId::SPIRIT_SIPHON,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: true,
+        },
+        ModifierKind::SpiritSiphon { attack_slow: 0 },
+        ModifierKind::Exorcism { unslowable: false },
+        ModifierKind::Witchcraft,
     ];
     // What every item that lays something lays.
     every.extend(
@@ -744,7 +761,10 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::ViperNethertoxin { .. }
             | ModifierKind::CorrosiveSkinSlow { .. }
             | ModifierKind::ViperStrike { .. }
-            | ModifierKind::ViperNoseDive => {}
+            | ModifierKind::ViperNoseDive
+            | ModifierKind::Witchcraft
+            | ModifierKind::SpiritSiphon { .. }
+            | ModifierKind::Exorcism { .. } => {}
         }
     }
     every
@@ -967,6 +987,9 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ("CorrosiveSkinSlow", "modifier_viper_corrosive_skin_slow"),
     ("ViperStrike", "modifier_viper_viper_strike_slow"),
     ("ViperNoseDive", "modifier_viper_nose_dive"),
+    ("SpiritSiphon", "modifier_death_prophet_spirit_siphon_slow"),
+    ("Exorcism", "modifier_death_prophet_exorcism"),
+    ("Witchcraft", "modifier_death_prophet_witchcraft"),
 ];
 
 /// A value's variant name, as its `Debug` spells it.

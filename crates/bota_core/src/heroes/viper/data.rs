@@ -13,7 +13,7 @@ use crate::{
 
 pub(crate) const NPC_DOTA_HERO_VIPER: HeroData = HeroData {
     key: "npc_dota_hero_viper",
-    primary: Attribute::Agility,
+    primary: Some(Attribute::Agility),
     strength: D::of("21"),
     strength_gain: D::of("2.4"),
     agility: D::of("21"),

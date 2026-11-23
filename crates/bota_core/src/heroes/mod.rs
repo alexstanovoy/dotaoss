@@ -31,6 +31,7 @@
 //!    the keys and the numbers.
 
 pub mod axe;
+pub mod death_prophet;
 pub mod earthshaker;
 pub mod lion;
 pub mod necrophos;
@@ -71,9 +72,14 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     sniper::HERO,
     tidehunter::HERO,
     viper::HERO,
+    death_prophet::HERO,
 ];
 
 pub use axe::{AXE, AXE_TALENTS, culling_blade_armor_bonus, one_man_army_strength};
+pub use death_prophet::{
+    DEATH_PROPHET, DEATH_PROPHET_TALENTS, exorcism_end_heal, spirit_siphon_beat_damage,
+    witchcraft_attack_damage_pct, witchcraft_move_speed_bp,
+};
 pub use earthshaker::{EARTHSHAKER, EARTHSHAKER_TALENTS, slugger_body_damage};
 pub use lion::{LION, LION_TALENTS, earth_spike_travel_distance, finger_of_death_damage};
 pub use queen_of_pain::{

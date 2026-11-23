@@ -25,7 +25,7 @@ pub const SHADOW_FIEND: UnitDef = UnitDef {
         agility: fixed(DATA.agility),
         intelligence: fixed(DATA.intelligence),
     },
-    primary: Some(DATA.primary),
+    primary: DATA.primary,
     max_hp: DATA.health,
     max_mana: DATA.mana,
     hp_regen: per_tick_of(DATA.health_regen),

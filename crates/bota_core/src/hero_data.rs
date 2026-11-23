@@ -15,8 +15,8 @@ use crate::{Behavior, Dec, Dispel, Ms, rules};
 pub struct HeroData {
     /// Its Dota key: `npc_dota_hero_pudge`.
     pub key: &'static str,
-    /// `AttributePrimary`.
-    pub primary: Attribute,
+    /// `AttributePrimary` (`None` for Universal / `DOTA_ATTRIBUTE_ALL`).
+    pub primary: Option<Attribute>,
     /// `AttributeBaseStrength` and `AttributeStrengthGain`.
     pub strength: Dec,
     pub strength_gain: Dec,

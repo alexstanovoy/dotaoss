@@ -151,6 +151,7 @@ impl World {
             } => self.apply_slugger_body_hit(victim, wave.owner, damage, damage_amp_bp),
             WavePayload::GushWave { .. } => self.apply_gush_wave_hit(victim, wave),
             WavePayload::Ravage { .. } => self.apply_ravage_hit(victim, wave),
+            WavePayload::CryptSwarm { .. } => self.apply_crypt_swarm_hit(victim, wave),
         }
     }
 }

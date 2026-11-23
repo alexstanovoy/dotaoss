@@ -188,6 +188,9 @@ world_tables! {
         /// Active Viper Nethertoxin projectiles/pools, Nose Dive flights, and Scepter ramp.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub viper: crate::game::ViperState = crate::game::ViperState::default();
+        /// Active Death Prophet spirits, Silence projectiles, and ability charge slots.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub death_prophet: crate::game::DeathProphetState = crate::game::DeathProphetState::default();
     }
 
     body {
@@ -1070,6 +1073,7 @@ impl World {
         self.tick_sniper();
         self.tick_tidehunter();
         self.tick_viper();
+        self.tick_death_prophet();
         self.tick_rune_regeneration();
         self.tick_hooks();
         self.tick_requiem_lines();
@@ -1369,6 +1373,7 @@ impl World {
         self.rouse_camps(&felt);
         self.owe_backdoor(&felt);
         self.credit_damage(&felt);
+        self.record_exorcism_damage(&felt);
         self.note_hurt(&felt);
         self.tell_of(&felt, events);
         let missed: Vec<Missed> = self.missed.drain(..).collect();

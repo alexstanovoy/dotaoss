@@ -208,6 +208,22 @@ pub enum Talent {
     ViperStrikeCost,
     /// Nethertoxin expands by +25 radius every 0.5s (`special_bonus_unique_viper_nethertoxin_radius`).
     NethertoxinRadius,
+    /// +200 Health (`special_bonus_hp_200`).
+    Hp200,
+    /// +20 Attack Damage (`special_bonus_attack_damage_20`).
+    AttackDamage20,
+    /// -8s Spirit Siphon Charge Restore Time (`special_bonus_unique_death_prophet_5`).
+    SpiritSiphonChargeRestore,
+    /// +125 Silence AoE (`special_bonus_unique_death_prophet_silence_aoe`).
+    SilenceAoe,
+    /// +110 Crypt Swarm Damage (`special_bonus_unique_death_prophet_crypt_swarm_damage`).
+    CryptSwarmDamage,
+    /// +6 Exorcism Spirits (`special_bonus_unique_death_prophet`).
+    ExorcismSpirits,
+    /// +1 Witchcraft Spirit (`special_bonus_unique_death_prophet_2`).
+    WitchcraftSpirit,
+    /// Unslowable During Exorcism (`special_bonus_unique_death_prophet_4`).
+    ExorcismUnslowable,
 }
 
 impl Talent {
@@ -318,6 +334,14 @@ impl Talent {
             Talent::ViperStrikeDps => "special_bonus_unique_viper_2",
             Talent::ViperStrikeCost => "special_bonus_unique_viper_8",
             Talent::NethertoxinRadius => "special_bonus_unique_viper_nethertoxin_radius",
+            Talent::Hp200 => "special_bonus_hp_200",
+            Talent::AttackDamage20 => "special_bonus_attack_damage_20",
+            Talent::SpiritSiphonChargeRestore => "special_bonus_unique_death_prophet_5",
+            Talent::SilenceAoe => "special_bonus_unique_death_prophet_silence_aoe",
+            Talent::CryptSwarmDamage => "special_bonus_unique_death_prophet_crypt_swarm_damage",
+            Talent::ExorcismSpirits => "special_bonus_unique_death_prophet",
+            Talent::WitchcraftSpirit => "special_bonus_unique_death_prophet_2",
+            Talent::ExorcismUnslowable => "special_bonus_unique_death_prophet_4",
         }
     }
 }

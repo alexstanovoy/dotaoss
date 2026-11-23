@@ -14,6 +14,7 @@ pub enum CooldownAdjust {
     None,
     Reduce(u32),
     Halve,
+    Set(u32),
 }
 
 impl CooldownAdjust {
@@ -22,6 +23,7 @@ impl CooldownAdjust {
             Self::None => cooldown,
             Self::Reduce(ticks) => cooldown.saturating_sub(ticks),
             Self::Halve => cooldown / 2,
+            Self::Set(ticks) => ticks,
         }
     }
 }
@@ -679,6 +681,57 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             on_cast: |world, caster, target| {
                 let level = level_of(world, caster, AbilityId::VIPER_STRIKE).min(2);
                 plain(world.cast_viper_strike(caster, level, target))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::CRYPT_SWARM,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                world.cast_crypt_swarm(
+                    caster,
+                    level_of(world, caster, AbilityId::CRYPT_SWARM),
+                    target,
+                )
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::SILENCE,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_silence(
+                    caster,
+                    level_of(world, caster, AbilityId::SILENCE),
+                    target,
+                ))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::SPIRIT_SIPHON,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                world.cast_spirit_siphon(
+                    caster,
+                    level_of(world, caster, AbilityId::SPIRIT_SIPHON),
+                    target,
+                )
+            },
+            ..INERT
+        },
+    ),
+    // Innate.
+    (AbilityId::WITCHCRAFT, INERT),
+    (
+        AbilityId::EXORCISM,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                let level = level_of(world, caster, AbilityId::EXORCISM).min(2);
+                plain(world.cast_exorcism(caster, level))
             },
             ..INERT
         },

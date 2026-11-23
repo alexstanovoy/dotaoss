@@ -48,6 +48,12 @@ pub enum WavePayload {
         damage_amp_bp: i32,
         stun_ticks: u32,
     },
+    CryptSwarm {
+        damage: i32,
+        damage_amp_bp: i32,
+        slow_pct: u8,
+        slow_ticks: u16,
+    },
 }
 
 /// A directional ground wave or expanding cone travelling along the map.
@@ -191,6 +197,18 @@ impl StateHash for WavePayload {
                 damage.state_hash(fnv);
                 damage_amp_bp.state_hash(fnv);
                 stun_ticks.state_hash(fnv);
+            }
+            Self::CryptSwarm {
+                damage,
+                damage_amp_bp,
+                slow_pct,
+                slow_ticks,
+            } => {
+                fnv.u8(5);
+                damage.state_hash(fnv);
+                damage_amp_bp.state_hash(fnv);
+                slow_pct.state_hash(fnv);
+                slow_ticks.state_hash(fnv);
             }
         }
     }

@@ -12,6 +12,7 @@ mod cheats;
 mod control;
 pub use control::{Reach, order_reach};
 mod courier;
+mod death_prophet;
 mod disassemble;
 mod earthshaker;
 mod econ;

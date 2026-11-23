@@ -130,11 +130,13 @@ pub const TARGET_FLAGS: [&str; 4] = [
 ];
 
 /// Keys read into [`Ability`].
-const READ: [&str; 20] = [
+const READ: [&str; 22] = [
     "AbilityBehavior",
     "AbilityCastPoint",
     "AbilityCastRange",
     "AbilityChannelTime",
+    "AbilityChargeRestoreTime",
+    "AbilityCharges",
     "AbilityCooldown",
     "AbilityDamage",
     "AbilityDuration",
@@ -224,7 +226,12 @@ pub fn read(key: &str, block: &Kv, dropped_facets: &[String]) -> Result<Ability,
         Some(other) => return Err(fail(format!("unknown AbilityType {other:?}"))),
     };
     let mut values = values(block, dropped_facets).map_err(fail)?;
-    for extra in ["AbilityDamage", "AbilityDuration"] {
+    for extra in [
+        "AbilityDamage",
+        "AbilityDuration",
+        "AbilityCharges",
+        "AbilityChargeRestoreTime",
+    ] {
         if let Some(raw) = text(extra)? {
             if values.iter().any(|v| v.name == extra) {
                 return Err(fail(format!("{extra} stands beside and among the values")));
@@ -390,6 +397,7 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Optio
     let fail = |why: String| format!("{name}: {why}");
     let inner = match value {
         Kv::Text(text) => {
+            let text = text.trim().strip_prefix('+').unwrap_or(text.trim());
             return Ok(Some(Value {
                 name: name.to_owned(),
                 levels: dec::levels(text).map_err(fail)?,
@@ -408,7 +416,8 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Optio
             return Err(fail(format!("{key} is a block")));
         };
         if key == "value" {
-            levels = Some(dec::levels(text).map_err(fail)?);
+            let trimmed = text.trim().strip_prefix('+').unwrap_or(text.trim());
+            levels = Some(dec::levels(trimmed).map_err(fail)?);
         } else if key == "affected_by_aoe_increase" {
             aoe = text.trim() == "1";
         } else if key == HERO_LEVELUP {

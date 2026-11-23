@@ -778,6 +778,19 @@ macro_rules! with_modifier_kinds {
             147 =>
             /// Viper's Aghanim's Scepter Nose Dive flight state.
             ViperNoseDive,
+            148 =>
+            /// Death Prophet's Witchcraft innate (`modifier_death_prophet_witchcraft`).
+            Witchcraft,
+            149 =>
+            /// Death Prophet's Spirit Siphon drain link on an enemy (`modifier_death_prophet_spirit_siphon_slow`).
+            SpiritSiphon {
+                attack_slow: i16,
+            },
+            150 =>
+            /// Death Prophet's Exorcism active spirit swarm (`modifier_death_prophet_exorcism`).
+            Exorcism {
+                unslowable: bool,
+            },
         }
     };
 }
@@ -1000,6 +1013,9 @@ impl ModifierKind {
             ModifierKind::CorrosiveSkinSlow { .. } => EffectId::VIPER_CORROSIVE_SKIN_SLOW,
             ModifierKind::ViperStrike { .. } => EffectId::VIPER_STRIKE_SLOW,
             ModifierKind::ViperNoseDive => EffectId::VIPER_NOSE_DIVE,
+            ModifierKind::Witchcraft => EffectId::WITCHCRAFT,
+            ModifierKind::SpiritSiphon { .. } => EffectId::SPIRIT_SIPHON_SLOW,
+            ModifierKind::Exorcism { .. } => EffectId::EXORCISM,
         }
     }
 

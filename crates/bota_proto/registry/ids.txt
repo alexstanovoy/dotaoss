@@ -881,3 +881,15 @@ effect 262 live modifier_viper_nethertoxin
 effect 263 live modifier_viper_corrosive_skin_slow
 effect 264 live modifier_viper_viper_strike_slow
 effect 265 live modifier_viper_nose_dive
+hero 12 live npc_dota_hero_death_prophet
+ability 155 live death_prophet_carrion_swarm
+ability 156 live death_prophet_silence
+ability 157 live death_prophet_spirit_siphon
+ability 158 live death_prophet_witchcraft
+ability 159 live death_prophet_exorcism
+effect 266 live modifier_death_prophet_crypt_swarm_slow
+effect 267 live modifier_death_prophet_silence
+effect 268 live modifier_death_prophet_spirit_siphon
+effect 269 live modifier_death_prophet_spirit_siphon_slow
+effect 270 live modifier_death_prophet_exorcism
+effect 271 live modifier_death_prophet_witchcraft

@@ -79,14 +79,22 @@ pub fn white_damage_least(unit: &UnitDef, level: u8, has: Attributes) -> i32 {
     unit.damage + unit.per_level.damage * levels + primary_damage(has, unit.primary)
 }
 
-/// The attack damage a primary attribute pays: none for a unit without one. Dota pays for whole
-/// points: it truncates the attribute before it multiplies it (the game's server code).
-/// Universal heroes, paid 0.45 a point of the three summed, are not modelled: no hero bota plays
-/// is one.
+/// The attack damage a primary attribute pays: for a Strength, Agility or Intelligence hero,
+/// [`rules::DAMAGE_PER_PRIMARY`] per point of that attribute; for a Universal hero
+/// (`primary: None`), `0.45` (`9 / 20`) per point of the three attributes summed (0 for units
+/// without attributes). Dota truncates the result to a whole number.
 pub fn primary_damage(has: Attributes, primary: Option<Attribute>) -> i32 {
-    primary.map_or(0, |primary| {
-        (has.of(primary) * Fixed::from_int(rules::DAMAGE_PER_PRIMARY)).to_int()
-    })
+    match primary {
+        Some(primary) => (has.of(primary) * Fixed::from_int(rules::DAMAGE_PER_PRIMARY)).to_int(),
+        None => {
+            // Live Dota 7.42 (`replay-crosscheck-core-742.md`): floor(0.45 * (STR + AGI + INT)).
+            let total_raw = i64::from(has.strength.raw)
+                + i64::from(has.agility.raw)
+                + i64::from(has.intelligence.raw);
+            let denom = i64::from(rules::UNIVERSAL_DAMAGE_DEN) << Fixed::FRAC_BITS;
+            (total_raw * i64::from(rules::UNIVERSAL_DAMAGE_NUM) / denom) as i32
+        }
+    }
 }
 
 /// The whole points of an attribute that pay for health and mana: Dota's hero stat

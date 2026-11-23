@@ -22,6 +22,7 @@ mod courier;
 mod creep_ai;
 mod dead_purchases;
 mod dead_shop;
+mod death_prophet;
 mod delay;
 mod determinism;
 mod disassembly;

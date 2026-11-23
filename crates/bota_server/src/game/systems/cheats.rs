@@ -589,6 +589,7 @@ impl World {
                     slot.cooldown = 0;
                 }
             }
+            self.death_prophet.refresh_charges(unit);
             if let Some(bag) = self.inventory.get_mut(unit) {
                 for stack in bag.every_stack_mut() {
                     stack.cooldown = 0;
@@ -624,6 +625,7 @@ impl World {
                     slot.cooldown = 0;
                 }
             }
+            self.death_prophet.refresh_charges(hero);
             if let Some(bag) = self.inventory.get_mut(hero) {
                 for stack in bag.every_stack_mut() {
                     stack.cooldown = 0;

@@ -523,7 +523,12 @@ impl Pace {
                 on_it.active().any(|held| {
                     matches!(
                         held.kind,
-                        ModifierKind::Haste { .. } | ModifierKind::SuppressBuff { .. }
+                        ModifierKind::Haste { .. }
+                            | ModifierKind::SuppressBuff { .. }
+                            | ModifierKind::Exorcism {
+                                unslowable: true,
+                                ..
+                            }
                     )
                 })
             }),
@@ -903,6 +908,17 @@ fn add_modifiers<'a>(
                         wearer.illusion,
                         bota_core::wrath_of_god_damage(now.attributes.strength, wearer.hero_level),
                     );
+                }
+            }
+            ModifierKind::Witchcraft => {
+                if !wearer.broken {
+                    sums.pace
+                        .change_bp(bota_core::witchcraft_move_speed_bp(wearer.hero_level));
+                }
+            }
+            ModifierKind::SpiritSiphon { attack_slow, .. } => {
+                if attack_slow > 0 {
+                    now.attack_speed -= Fixed::from_int(i32::from(attack_slow));
                 }
             }
             ModifierKind::Hexed { movespeed, .. } => {
@@ -1372,7 +1388,8 @@ fn add_modifiers<'a>(
             | ModifierKind::OneManArmy { .. }
             | ModifierKind::HeartstopperAura { .. }
             | ModifierKind::ReapersScythe { .. }
-            | ModifierKind::SadistStack { .. } => {}
+            | ModifierKind::SadistStack { .. }
+            | ModifierKind::Exorcism { .. } => {}
         }
     }
 }

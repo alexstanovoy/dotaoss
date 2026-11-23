@@ -54,8 +54,8 @@ pub const NUMBERS: [&str; 23] = [
     "VisionNighttimeRange",
 ];
 
-/// The `AttributePrimary`s bota models.
-const PRIMARIES: [&str; 3] = ["AGILITY", "INTELLECT", "STRENGTH"];
+/// The `AttributePrimary`s bota models (`ALL` = Universal).
+const PRIMARIES: [&str; 4] = ["AGILITY", "ALL", "INTELLECT", "STRENGTH"];
 
 /// The talent slots, `Ability10` to `Ability17`, and the first ability slots before them.
 const TALENT_SLOTS: std::ops::RangeInclusive<u32> = 10..=17;

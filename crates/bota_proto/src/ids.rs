@@ -74,6 +74,8 @@ impl HeroId {
     pub const TIDEHUNTER: HeroId = HeroId(10);
     /// Viper, the Netherdrake.
     pub const VIPER: HeroId = HeroId(11);
+    /// Death Prophet, Krobelus.
+    pub const DEATH_PROPHET: HeroId = HeroId(12);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -265,6 +267,16 @@ impl AbilityId {
     pub const PREDATOR: AbilityId = AbilityId(153);
     /// Viper's Viper Strike (`viper_viper_strike`): debuff-immunity-piercing DoT, decaying slow, and Break.
     pub const VIPER_STRIKE: AbilityId = AbilityId(154);
+    /// Death Prophet's Crypt Swarm (`death_prophet_carrion_swarm`): expanding cone Magical wave.
+    pub const CRYPT_SWARM: AbilityId = AbilityId(155);
+    /// Death Prophet's Silence (`death_prophet_silence`): point-targeted AoE silence.
+    pub const SILENCE: AbilityId = AbilityId(156);
+    /// Death Prophet's Spirit Siphon (`death_prophet_spirit_siphon`): charge-based HP drain link.
+    pub const SPIRIT_SIPHON: AbilityId = AbilityId(157);
+    /// Death Prophet's Witchcraft (`death_prophet_witchcraft`): innate MS scaling and attack ghosts.
+    pub const WITCHCRAFT: AbilityId = AbilityId(158);
+    /// Death Prophet's Exorcism (`death_prophet_exorcism`): spirit swarm attacking nearby enemies.
+    pub const EXORCISM: AbilityId = AbilityId(159);
 }
 
 /// Selects one purchasable item.
@@ -958,6 +970,18 @@ impl EffectId {
     pub const VIPER_STRIKE_SLOW: EffectId = EffectId(264);
     /// Viper's Nose Dive flight state (`modifier_viper_nose_dive`).
     pub const VIPER_NOSE_DIVE: EffectId = EffectId(265);
+    /// Death Prophet's Crypt Swarm Shard 100% slow (`modifier_death_prophet_crypt_swarm_slow`).
+    pub const CRYPT_SWARM_SLOW: EffectId = EffectId(266);
+    /// Death Prophet's Silence (`modifier_death_prophet_silence`).
+    pub const DEATH_PROPHET_SILENCE: EffectId = EffectId(267);
+    /// Death Prophet's Spirit Siphon Scepter attack speed steal buff (`modifier_death_prophet_spirit_siphon`).
+    pub const SPIRIT_SIPHON: EffectId = EffectId(268);
+    /// Death Prophet's Spirit Siphon drain link debuff (`modifier_death_prophet_spirit_siphon_slow`).
+    pub const SPIRIT_SIPHON_SLOW: EffectId = EffectId(269);
+    /// Death Prophet's Exorcism active spirit swarm (`modifier_death_prophet_exorcism`).
+    pub const EXORCISM: EffectId = EffectId(270);
+    /// Death Prophet's Witchcraft innate (`modifier_death_prophet_witchcraft`).
+    pub const WITCHCRAFT: EffectId = EffectId(271);
 }
 
 /// An index into a unit's ability slots, as listed in
