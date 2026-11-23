@@ -637,6 +637,52 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     ),
     // Innate.
     (AbilityId::LEVIATHANS_CATCH, INERT),
+    (
+        AbilityId::POISON_ATTACK,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_poison_attack(
+                    caster,
+                    level_of(world, caster, AbilityId::POISON_ATTACK),
+                    target,
+                ))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::NETHERTOXIN,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_nethertoxin(
+                    caster,
+                    level_of(world, caster, AbilityId::NETHERTOXIN),
+                    target,
+                ))
+            },
+            ..INERT
+        },
+    ),
+    (AbilityId::CORROSIVE_SKIN, INERT),
+    (
+        AbilityId::NOSE_DIVE,
+        AbilityHooks {
+            on_cast: |world, caster, target| plain(world.cast_nose_dive(caster, target)),
+            ..INERT
+        },
+    ),
+    // Innate.
+    (AbilityId::PREDATOR, INERT),
+    (
+        AbilityId::VIPER_STRIKE,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                let level = level_of(world, caster, AbilityId::VIPER_STRIKE).min(2);
+                plain(world.cast_viper_strike(caster, level, target))
+            },
+            ..INERT
+        },
+    ),
 ];
 
 /// Every ability's hooks, indexed by [`AbilityId`] like

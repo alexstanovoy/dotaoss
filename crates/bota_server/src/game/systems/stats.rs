@@ -43,6 +43,8 @@ pub struct StatsCx<'a> {
     /// What each illusion is: the share of its hero's damage it deals and
     /// of the damage dealt to it that lands.
     pub illusion: &'a Table<Illusion>,
+    /// Active Viper Scepter Nethertoxin boost state for Corrosive Skin magic resistance.
+    pub viper: &'a crate::game::ViperState,
     /// Whether it is night, which every unit sees by.
     pub night: bool,
     /// The one entity to rewrite, for one whose stats change within a tick (an item used that
@@ -75,6 +77,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         health,
         mana,
         illusion: illusions,
+        viper,
         night,
         only,
     } = cx;
@@ -295,7 +298,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             sheltered_by_fountain: kind.fountain_shelters,
             night,
             hero_level: (levels + 1).clamp(1, i32::from(u8::MAX)) as u8,
-            broken: wears(ModifierKind::Broken),
+            broken: modifiers
+                .get(entity)
+                .is_some_and(|on_it| on_it.active().any(|held| held.kind.breaks())),
             melee_range_bonus: carried.as_ref().map_or(0, |c| c.melee_range),
             finger_kills: held(ModifierKind::finger_kills),
             finger_per_kill: book.map_or(rules::FINGER_DAMAGE_PER_KILL, |b| {
@@ -329,6 +334,31 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         // Assassinate crosshair reveals invisible targets while marked.
         if working().any(|h| h.kind.effect_id() == EffectId::ASSASSINATE_TARGET) {
             now.hides = false;
+        }
+        // Viper's Corrosive Skin passive Magic Resistance (+10/15/20/25%, ramped up to +50%
+        // with Scepter while standing in Nethertoxin). Breakable, not granted to illusions.
+        if !wearer.broken
+            && !wearer.illusion
+            && let Some(cs_level) = book.and_then(|b| {
+                b.slots
+                    .iter()
+                    .find(|s| s.id == bota_proto::AbilityId::CORROSIVE_SKIN && s.level > 0)
+                    .map(|s| usize::from(s.level - 1))
+            })
+        {
+            let idx = cs_level.min(rules::CORROSIVE_SKIN_MAGIC_RESIST.len() - 1);
+            let base_pct = rules::CORROSIVE_SKIN_MAGIC_RESIST[idx];
+            let ramp = u32::from(rules::NETHERTOXIN_MAX_DURATION_TICKS).max(1);
+            let boost_ticks = u32::from(viper.boost_ticks(entity)).min(ramp);
+            let resist_bp = (i64::from(base_pct)
+                * i64::from(rules::NOMINAL_BP)
+                * (100 * i64::from(ramp) + 50 * i64::from(boost_ticks))
+                / (10_000 * i64::from(ramp)))
+            .clamp(
+                i64::from(rules::MIN_MAGIC_RESIST_BP),
+                i64::from(rules::NOMINAL_BP),
+            ) as i32;
+            now.magic_resist_bp = bota_core::resist_both(now.magic_resist_bp, resist_bp);
         }
         // Axe's One Man Army innate: +50% of final total armor as bonus Strength while solo
         // (or lingering for 3.0s). Strength does not grant armor, so there is no feedback loop.
@@ -1244,11 +1274,47 @@ fn add_modifiers<'a>(
                     now.attack_range += Fixed::from_int(range);
                 }
             }
+            ModifierKind::ViperPoisonAttack {
+                stacks,
+                slow_milli,
+                magic_resist_pct,
+                armor_shred,
+                ..
+            } => {
+                let s = i32::from(stacks);
+                sums.pace.change(-(slow_milli * s / 1000));
+                let mr = i32::from(magic_resist_pct) * s;
+                if mr > 0 {
+                    let_more_magic_through(now, mr);
+                }
+                if armor_shred > 0 {
+                    now.armor -= Fixed::from_int(i32::from(armor_shred) * s);
+                }
+            }
+            ModifierKind::ViperNethertoxin { attack_slow, .. } => {
+                now.attack_speed -= Fixed::from_int(i32::from(attack_slow));
+            }
+            ModifierKind::CorrosiveSkinSlow { attack_slow, .. } => {
+                now.attack_speed -= Fixed::from_int(i32::from(attack_slow));
+            }
+            ModifierKind::ViperStrike {
+                move_slow_pct,
+                attack_slow,
+                ..
+            } => {
+                let left = held.ticks_left.unwrap_or(0);
+                let total = held.ticks_total.unwrap_or(1);
+                let ms = bota_core::viper_strike_slow(i32::from(move_slow_pct), left, total);
+                let as_slow = bota_core::viper_strike_slow(i32::from(attack_slow), left, total);
+                sums.pace.change(-ms);
+                now.attack_speed -= Fixed::from_int(as_slow);
+            }
             ModifierKind::SpellBlock
             | ModifierKind::EchoShell
             | ModifierKind::SoulHeal { .. }
             | ModifierKind::ComboBreaker
             | ModifierKind::StaticCharge { .. }
+            | ModifierKind::ViperNoseDive
             | ModifierKind::DelayedSpell { .. }
             | ModifierKind::AuraEmitter { .. }
             | ModifierKind::Control { .. }

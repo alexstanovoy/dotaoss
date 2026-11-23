@@ -192,6 +192,22 @@ pub enum Talent {
     AnchorSmashBuildings,
     /// +1.0s Ravage stun duration (`special_bonus_unique_tidehunter_7`).
     RavageStun,
+    /// +15 Corrosive Skin DPS (`special_bonus_unique_viper_1`).
+    CorrosiveSkinDps,
+    /// +1s Viper Strike duration (`special_bonus_unique_viper_4`).
+    ViperStrikeDuration,
+    /// +15% Poison Attack slow and damage (`special_bonus_unique_viper_7`).
+    PoisonAttackPct,
+    /// +20/+50 Nethertoxin min/max DPS (`special_bonus_unique_viper_3`).
+    NethertoxinDps,
+    /// +0.35 Predator damage per missing HP% (`special_bonus_unique_viper_predator_damage`).
+    PredatorDamage,
+    /// +70 Viper Strike DPS (`special_bonus_unique_viper_2`).
+    ViperStrikeDps,
+    /// -50% Viper Strike cooldown and mana cost (`special_bonus_unique_viper_8`).
+    ViperStrikeCost,
+    /// Nethertoxin expands by +25 radius every 0.5s (`special_bonus_unique_viper_nethertoxin_radius`).
+    NethertoxinRadius,
 }
 
 impl Talent {
@@ -294,6 +310,14 @@ impl Talent {
             Talent::KrakenShellSmash => "special_bonus_unique_tidehunter_smash_on_blubber",
             Talent::AnchorSmashBuildings => "special_bonus_unique_tidehunter_10",
             Talent::RavageStun => "special_bonus_unique_tidehunter_7",
+            Talent::CorrosiveSkinDps => "special_bonus_unique_viper_1",
+            Talent::ViperStrikeDuration => "special_bonus_unique_viper_4",
+            Talent::PoisonAttackPct => "special_bonus_unique_viper_7",
+            Talent::NethertoxinDps => "special_bonus_unique_viper_3",
+            Talent::PredatorDamage => "special_bonus_unique_viper_predator_damage",
+            Talent::ViperStrikeDps => "special_bonus_unique_viper_2",
+            Talent::ViperStrikeCost => "special_bonus_unique_viper_8",
+            Talent::NethertoxinRadius => "special_bonus_unique_viper_nethertoxin_radius",
         }
     }
 }

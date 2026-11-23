@@ -682,6 +682,9 @@ impl World {
                 }
                 self.refresh_stats_of(by);
             }
+            if self.team.get(by) != self.team.get(on) {
+                self.on_attack_landed_viper(by, on, blow.effect);
+            }
             if !self.foes(by, on) {
                 continue;
             }

@@ -211,6 +211,8 @@ pub struct AbilityDef {
     pub point_or_unit: bool,
     /// Whether this ability is unlocked at level 1 by Aghanim's Shard (`IsGrantedByShard = 1`).
     pub granted_by_shard: bool,
+    /// Whether this ability is unlocked at level 1 by Aghanim's Scepter (`IsGrantedByScepter = 1`).
+    pub granted_by_scepter: bool,
 }
 
 /// Nothing at all, so an entry names only what sets it apart.
@@ -253,6 +255,7 @@ pub(crate) const BARE_ABILITY: AbilityDef = AbilityDef {
     alt_cast: false,
     point_or_unit: false,
     granted_by_shard: false,
+    granted_by_scepter: false,
 };
 
 /// A courier's ability: one level, cast for no mana, held from its owner's

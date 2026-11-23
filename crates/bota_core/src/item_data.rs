@@ -81,7 +81,7 @@ impl Ms {
 
 /// Dota's `AbilityBehavior` flags.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Behavior(u32);
+pub struct Behavior(u64);
 
 impl Behavior {
     pub const NONE: Behavior = Behavior(0);
@@ -131,6 +131,10 @@ impl Behavior {
     pub const SHOW_IN_GUIDES: Behavior = Behavior(1 << 29);
     /// Cannot be swapped out of its slot (`DOTA_ABILITY_BEHAVIOR_UNSWAPPABLE`).
     pub const UNSWAPPABLE: Behavior = Behavior(1 << 30);
+    /// Attack modifier ability (`DOTA_ABILITY_BEHAVIOR_ATTACK`).
+    pub const ATTACK: Behavior = Behavior(1 << 31);
+    /// Supports autocast toggling (`DOTA_ABILITY_BEHAVIOR_AUTOCAST`).
+    pub const AUTOCAST: Behavior = Behavior(1 << 32);
 
     /// Both sets of flags.
     pub const fn and(self, other: Behavior) -> Behavior {
@@ -138,7 +142,7 @@ impl Behavior {
     }
 
     /// The flags as bits, in the order of their constants.
-    pub const fn bits(self) -> u32 {
+    pub const fn bits(self) -> u64 {
         self.0
     }
 

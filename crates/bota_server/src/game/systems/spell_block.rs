@@ -3,7 +3,7 @@ use super::applied::cooldown_after;
 use crate::game::{
     AbilityBook, Entity, Event, EventVisibility, Modifiers, Stats, Table, World, wire_id,
 };
-use bota_core::{ModifierKind, NeutralAbility, Spell, ability_cooldown, ability_def, rules};
+use bota_core::{NeutralAbility, Spell, ability_cooldown, ability_def, rules};
 use bota_proto::{AbilityId, EventKind, Target, Team};
 
 #[derive(Clone, Copy, Debug)]
@@ -28,7 +28,7 @@ pub(crate) fn absorb(
     }
     let broken = modifiers
         .get(target)
-        .is_some_and(|mods| mods.active().any(|m| m.kind == ModifierKind::Broken));
+        .is_some_and(|mods| mods.active().any(|m| m.kind.breaks()));
     let book = abilities.get_mut(target)?;
     for state in &mut book.slots {
         if state.level == 0 || state.cooldown > 0 {

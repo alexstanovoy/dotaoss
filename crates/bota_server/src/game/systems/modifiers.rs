@@ -262,8 +262,11 @@ impl World {
     /// ([`World::disabled`]); the blows it lays strikes on and the throes of
     /// its death stop; a building's aura and what others put on it work as
     /// before.
+    /// Whether `entity` is broken (passives disabled).
     pub fn broken(&self, entity: Entity) -> bool {
-        self.active_modifier(entity, ModifierKind::Broken).is_some()
+        self.modifiers
+            .get(entity)
+            .is_some_and(|on_it| on_it.active().any(|held| held.kind.breaks()))
     }
 
     /// Whether a modifier on a unit is disabled: [`disabled_in`].
@@ -1175,6 +1178,11 @@ impl World {
                                 modifier.inflictor,
                             );
                         }
+                    }
+                    ModifierKind::ViperPoisonAttack { .. }
+                    | ModifierKind::CorrosiveSkinSlow { .. }
+                    | ModifierKind::ViperStrike { .. } => {
+                        self.tick_viper_dot(entity, modifier);
                     }
                     _ => {}
                 }

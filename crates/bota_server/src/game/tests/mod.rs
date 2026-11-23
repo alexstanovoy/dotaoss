@@ -92,6 +92,7 @@ mod tree_gaps;
 mod turning;
 mod twin_gates;
 mod view_bounds;
+mod viper;
 mod vision;
 mod ward_stacks;
 mod wards;

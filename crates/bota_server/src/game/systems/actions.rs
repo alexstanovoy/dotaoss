@@ -1015,8 +1015,31 @@ impl World {
         }
     }
 
+    /// Launches a manual-cast orb attack carrying `effect` (e.g. Viper's Poison Attack).
+    pub(crate) fn launch_orb_attack(&mut self, attacker: Entity, on: Entity, effect: HitEffect) {
+        let Some(stats) = self.stats.get(attacker).copied() else {
+            return;
+        };
+        if let Some(at) = self.pos(on)
+            && let Some(t) = self.transform.get_mut(attacker)
+        {
+            t.facing = facing_towards(t.pos, at);
+        }
+        self.strike_with_effect(attacker, on, &stats, Some(effect));
+    }
+
     /// Leaves what a swing that came due turns into.
     fn strike(&mut self, attacker: Entity, on: Entity, stats: &Stats) {
+        self.strike_with_effect(attacker, on, stats, None);
+    }
+
+    fn strike_with_effect(
+        &mut self,
+        attacker: Entity,
+        on: Entity,
+        stats: &Stats,
+        forced_effect: Option<HitEffect>,
+    ) {
         // A swing that began is never struck from where it may not be: [`World::worth_swinging_at`]
         // breaks it off first, so this is a guard and not the rule.
         debug_assert!(
@@ -1130,7 +1153,7 @@ impl World {
             // The magic riding with a swing (a pierce's) takes spell amplification as a spell's.
             // Pierce stocks a separate base value for illusions.
             magical_amp_bp: stats.spell_damage_amp_bp(DamageKind::Magical),
-            effect: self.attack_effect(attacker),
+            effect: forced_effect.unwrap_or_else(|| self.attack_effect(attacker, on)),
             laid,
             riders,
         };
@@ -1249,14 +1272,14 @@ impl World {
     }
 
     /// What an attacker's swing does besides its damage: a shot of the
-    /// fountain's Fountain Damage stacks, any other swing nothing.
-    fn attack_effect(&self, attacker: Entity) -> HitEffect {
+    /// fountain's Fountain Damage stacks, or an autocast attack modifier orb.
+    fn attack_effect(&mut self, attacker: Entity, on: Entity) -> HitEffect {
         if self.wears_fountain_passive(attacker) {
             HitEffect::FountainDamage {
                 stack_damage: rules::FOUNTAIN_STACK_DAMAGE,
             }
         } else {
-            HitEffect::None
+            self.maybe_consume_poison_attack(attacker, on)
         }
     }
 

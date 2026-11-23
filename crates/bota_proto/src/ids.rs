@@ -72,6 +72,8 @@ impl HeroId {
     pub const SNIPER: HeroId = HeroId(9);
     /// Tidehunter, Leviathan.
     pub const TIDEHUNTER: HeroId = HeroId(10);
+    /// Viper, the Netherdrake.
+    pub const VIPER: HeroId = HeroId(11);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -251,6 +253,18 @@ impl AbilityId {
     pub const RAVAGE: AbilityId = AbilityId(147);
     /// Tidehunter's Leviathan's Catch (`tidehunter_leviathans_catch`): passive innate growing from hero kills and even levels.
     pub const LEVIATHANS_CATCH: AbilityId = AbilityId(148);
+    /// Viper's Poison Attack (`viper_poison_attack`): stacking autocast attack modifier orb.
+    pub const POISON_ATTACK: AbilityId = AbilityId(149);
+    /// Viper's Nethertoxin (`viper_nethertoxin`): ramping magical DoT and attack-slow ground pool.
+    pub const NETHERTOXIN: AbilityId = AbilityId(150);
+    /// Viper's Corrosive Skin (`viper_corrosive_skin`): passive magic resist and damage retaliation.
+    pub const CORROSIVE_SKIN: AbilityId = AbilityId(151);
+    /// Viper's Nose Dive (`viper_nose_dive`): Scepter-granted dive releasing Nethertoxin and Corrosive Skin.
+    pub const NOSE_DIVE: AbilityId = AbilityId(152);
+    /// Viper's Predator (`viper_predator`): innate missing-HP physical attack damage.
+    pub const PREDATOR: AbilityId = AbilityId(153);
+    /// Viper's Viper Strike (`viper_viper_strike`): debuff-immunity-piercing DoT, decaying slow, and Break.
+    pub const VIPER_STRIKE: AbilityId = AbilityId(154);
 }
 
 /// Selects one purchasable item.
@@ -934,6 +948,16 @@ impl EffectId {
     pub const TIDEHUNTER_DEAD_IN_THE_WATER: EffectId = EffectId(259);
     /// Tidehunter's Leviathan's Catch permanent growth stacks (`modifier_tidehunter_leviathans_catch`).
     pub const TIDEHUNTER_LEVIATHANS_CATCH: EffectId = EffectId(260);
+    /// Viper's Poison Attack stacking debuff (`modifier_viper_poison_attack_slow`).
+    pub const VIPER_POISON_ATTACK_SLOW: EffectId = EffectId(261);
+    /// Viper's Nethertoxin pool debuff (`modifier_viper_nethertoxin`).
+    pub const VIPER_NETHERTOXIN: EffectId = EffectId(262);
+    /// Viper's Corrosive Skin retaliation debuff (`modifier_viper_corrosive_skin_slow`).
+    pub const VIPER_CORROSIVE_SKIN_SLOW: EffectId = EffectId(263);
+    /// Viper's Viper Strike debuff (`modifier_viper_viper_strike_slow`).
+    pub const VIPER_STRIKE_SLOW: EffectId = EffectId(264);
+    /// Viper's Nose Dive flight state (`modifier_viper_nose_dive`).
+    pub const VIPER_NOSE_DIVE: EffectId = EffectId(265);
 }
 
 /// An index into a unit's ability slots, as listed in

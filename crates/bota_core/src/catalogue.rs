@@ -1286,7 +1286,7 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
         .flag(retired)
         .aim(aim)
         .int(cast_range as i64)
-        .u64(behavior.bits() as u64)
+        .u64(behavior.bits())
         .values(values)
         .u64(spends)
         .u64(point as u64)

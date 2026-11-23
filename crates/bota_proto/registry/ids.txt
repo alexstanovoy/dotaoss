@@ -869,3 +869,15 @@ effect 257 live modifier_tidehunter_anchor_smash
 effect 258 live modifier_tidehunter_ravage
 effect 259 live modifier_tidehunter_dead_in_the_water
 effect 260 live modifier_tidehunter_leviathans_catch
+hero 11 live npc_dota_hero_viper
+ability 149 live viper_poison_attack
+ability 150 live viper_nethertoxin
+ability 151 live viper_corrosive_skin
+ability 152 live viper_nose_dive
+ability 153 live viper_predator
+ability 154 live viper_viper_strike
+effect 261 live modifier_viper_poison_attack_slow
+effect 262 live modifier_viper_nethertoxin
+effect 263 live modifier_viper_corrosive_skin_slow
+effect 264 live modifier_viper_viper_strike_slow
+effect 265 live modifier_viper_nose_dive

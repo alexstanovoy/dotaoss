@@ -74,6 +74,7 @@ mod tidehunter;
 mod tracking;
 mod trees;
 mod twin_gate;
+mod viper;
 mod visibility;
 mod walk;
 mod ward;

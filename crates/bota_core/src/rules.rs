@@ -20,6 +20,7 @@ pub use crate::heroes::shadow_fiend::numbers::*;
 pub use crate::heroes::sniper::numbers::*;
 pub use crate::heroes::sven::numbers::*;
 pub use crate::heroes::tidehunter::numbers::*;
+pub use crate::heroes::viper::numbers::*;
 pub use crate::heroes::witch_doctor::numbers::*;
 // The protocol's bounds are `bota_proto::limits`; the rules read them as `rules::NAME` too.
 pub use bota_proto::game_limits::{

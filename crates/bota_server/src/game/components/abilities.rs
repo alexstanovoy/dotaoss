@@ -69,8 +69,9 @@ impl AbilityBook {
                 .iter()
                 .enumerate()
                 .filter(|(_, held)| {
-                    ability_def(held.id)
-                        .is_none_or(|def| def.granted_at.is_none() && !def.granted_by_shard)
+                    ability_def(held.id).is_none_or(|def| {
+                        def.granted_at.is_none() && !def.granted_by_shard && !def.granted_by_scepter
+                    })
                 })
                 .filter(|(at, held)| {
                     let group = learn_group(held.id);
@@ -95,6 +96,7 @@ impl AbilityBook {
         };
         def.granted_at.is_none()
             && !def.granted_by_shard
+            && !def.granted_by_scepter
             && ability.level < def.max_level
             && self.points_spent() < hero_level
             && hero_level >= level_floor(def, ability.level)

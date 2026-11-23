@@ -314,6 +314,8 @@ pub enum HitEffect {
     ///
     /// [`ModifierKind::FountainDamage`]: bota_core::ModifierKind::FountainDamage
     FountainDamage { stack_damage: i32 },
+    /// Viper's Poison Attack orb riding on an attack projectile.
+    PoisonAttack { level: u8, shard: bool },
 }
 
 impl HitEffect {
@@ -410,6 +412,11 @@ impl StateHash for HitEffect {
             HitEffect::FountainDamage { stack_damage } => {
                 fnv.u8(6);
                 stack_damage.state_hash(fnv);
+            }
+            HitEffect::PoisonAttack { level, shard } => {
+                fnv.u8(7);
+                level.state_hash(fnv);
+                shard.state_hash(fnv);
             }
         }
     }

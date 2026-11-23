@@ -559,6 +559,38 @@ fn every_modifier() -> Vec<ModifierKind> {
             dragging: false,
         },
         ModifierKind::leviathans_catch(1),
+        ModifierKind::ViperPoisonAttack {
+            stacks: 1,
+            dps_milli: 4000,
+            slow_milli: 3000,
+            magic_resist_pct: 4,
+            armor_shred: 0,
+            building_dmg_pct: 0,
+            since: 1,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::ViperNethertoxin {
+            min_dps: 15,
+            max_dps: 35,
+            attack_slow: 30,
+            elapsed_ticks: 15,
+            beat_ticks: 0,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::CorrosiveSkinSlow {
+            dps: 10,
+            attack_slow: 9,
+            since: 1,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::ViperStrike {
+            dps: 70,
+            move_slow_pct: 60,
+            attack_slow: 100,
+            since: 1,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::ViperNoseDive,
     ];
     // What every item that lays something lays.
     every.extend(
@@ -707,7 +739,12 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::DeathSeekerHide
             | ModifierKind::KrakenShell { .. }
             | ModifierKind::RavageStun { .. }
-            | ModifierKind::DeadInTheWater { .. } => {}
+            | ModifierKind::DeadInTheWater { .. }
+            | ModifierKind::ViperPoisonAttack { .. }
+            | ModifierKind::ViperNethertoxin { .. }
+            | ModifierKind::CorrosiveSkinSlow { .. }
+            | ModifierKind::ViperStrike { .. }
+            | ModifierKind::ViperNoseDive => {}
         }
     }
     every
@@ -925,6 +962,11 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ("KrakenShell", "modifier_tidehunter_kraken_shell"),
     ("RavageStun", "modifier_tidehunter_ravage"),
     ("DeadInTheWater", "modifier_tidehunter_dead_in_the_water"),
+    ("ViperPoisonAttack", "modifier_viper_poison_attack_slow"),
+    ("ViperNethertoxin", "modifier_viper_nethertoxin"),
+    ("CorrosiveSkinSlow", "modifier_viper_corrosive_skin_slow"),
+    ("ViperStrike", "modifier_viper_viper_strike_slow"),
+    ("ViperNoseDive", "modifier_viper_nose_dive"),
 ];
 
 /// A value's variant name, as its `Debug` spells it.

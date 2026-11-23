@@ -33,18 +33,23 @@ impl World {
         })
     }
 
-    /// Synchronizes Shard-granted ability slots (`granted_by_shard`) with each hero's Shard state.
+    /// Synchronizes Shard- and Scepter-granted ability slots (`granted_by_shard`,
+    /// `granted_by_scepter`) with each hero's upgrade state.
     pub(crate) fn sync_shard_abilities(&mut self) {
         let seats: Vec<_> = self
             .seats
             .iter()
-            .filter_map(|s| s.unit.map(|u| (u, s.upgrades.shard)))
+            .filter_map(|s| s.unit.map(|u| (u, s.upgrades.shard, self.has_scepter(u))))
             .collect();
-        for (hero, has_shard) in seats {
+        for (hero, has_shard, has_scepter) in seats {
             if let Some(book) = self.abilities.get_mut(hero) {
                 for slot in &mut book.slots {
-                    if ability_def(slot.id).is_some_and(|def| def.granted_by_shard) {
-                        slot.level = u8::from(has_shard);
+                    if let Some(def) = ability_def(slot.id) {
+                        if def.granted_by_shard {
+                            slot.level = u8::from(has_shard);
+                        } else if def.granted_by_scepter {
+                            slot.level = u8::from(has_scepter);
+                        }
                     }
                 }
             }

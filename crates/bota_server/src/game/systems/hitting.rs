@@ -76,6 +76,8 @@ pub struct Landed {
     /// The blow as it was dealt, before amplification, armor and
     /// resistance: what a splash takes its share of.
     pub dealt: i32,
+    /// Attack-carried hit effect (e.g. Poison Attack orb).
+    pub effect: HitEffect,
 }
 
 /// What resolving blows reads and writes.
@@ -478,6 +480,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             riders: blow.riders,
             stolen,
             dealt,
+            effect: blow.effect,
         });
     }
 }
@@ -949,7 +952,10 @@ fn dealt<const AMPLIFIED: bool>(blow: Hit, on_it: Option<&Modifiers>) -> i32 {
 fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modifiers>) {
     match blow.effect {
         // A fountain's shot has stacked before it dealt its damage.
-        HitEffect::None | HitEffect::Dismember | HitEffect::FountainDamage { .. } => {}
+        HitEffect::None
+        | HitEffect::Dismember
+        | HitEffect::FountainDamage { .. }
+        | HitEffect::PoisonAttack { .. } => {}
         HitEffect::Shadowraze { slow_pct, .. } => {
             assert_eq!(blow.kind, DamageKind::Magical);
             assert!(blow.amount > 0);

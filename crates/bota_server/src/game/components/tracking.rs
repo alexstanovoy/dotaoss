@@ -108,6 +108,14 @@ pub enum TrackingPayload {
     DeadInTheWater {
         duration_ticks: u32,
     },
+    ViperStrike {
+        dps: i32,
+        move_slow_pct: u8,
+        attack_slow: u16,
+        duration_ticks: u32,
+        damage_amp_bp: i32,
+        source_team: Team,
+    },
 }
 
 state_hash!(TrackingProjectile {
@@ -305,6 +313,22 @@ impl StateHash for TrackingPayload {
             Self::DeadInTheWater { duration_ticks } => {
                 fnv.u8(13);
                 duration_ticks.state_hash(fnv);
+            }
+            Self::ViperStrike {
+                dps,
+                move_slow_pct,
+                attack_slow,
+                duration_ticks,
+                damage_amp_bp,
+                source_team,
+            } => {
+                fnv.u8(14);
+                dps.state_hash(fnv);
+                move_slow_pct.state_hash(fnv);
+                attack_slow.state_hash(fnv);
+                duration_ticks.state_hash(fnv);
+                damage_amp_bp.state_hash(fnv);
+                source_team.state_hash(fnv);
             }
         }
     }

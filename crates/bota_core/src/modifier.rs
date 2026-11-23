@@ -736,6 +736,48 @@ macro_rules! with_modifier_kinds {
                 chain_length: i32,
                 dragging: bool,
             },
+            143 =>
+            /// Viper's Poison Attack stacking DoT, slow, magic resist shred, and Shard armor shred.
+            ViperPoisonAttack {
+                stacks: u8,
+                dps_milli: i32,
+                slow_milli: i32,
+                magic_resist_pct: u8,
+                armor_shred: u8,
+                building_dmg_pct: u8,
+                since: u32,
+                damage_amp_bp: i32,
+            },
+            144 =>
+            /// Viper's Nethertoxin pool debuff (ramping Magical DoT and attack speed slow).
+            ViperNethertoxin {
+                min_dps: i32,
+                max_dps: i32,
+                attack_slow: u8,
+                elapsed_ticks: u16,
+                beat_ticks: u8,
+                damage_amp_bp: i32,
+            },
+            145 =>
+            /// Viper's Corrosive Skin retaliation debuff (1.0s Magical DoT and attack speed slow).
+            CorrosiveSkinSlow {
+                dps: i32,
+                attack_slow: i16,
+                since: u32,
+                damage_amp_bp: i32,
+            },
+            146 =>
+            /// Viper's Viper Strike ultimate (1.0s Magical DoT, decaying MS/AS slow, and Break).
+            ViperStrike {
+                dps: i32,
+                move_slow_pct: u8,
+                attack_slow: u16,
+                since: u32,
+                damage_amp_bp: i32,
+            },
+            147 =>
+            /// Viper's Aghanim's Scepter Nose Dive flight state.
+            ViperNoseDive,
         }
     };
 }
@@ -953,6 +995,11 @@ impl ModifierKind {
             ModifierKind::KrakenShell { .. } => EffectId::TIDEHUNTER_KRAKEN_SHELL,
             ModifierKind::RavageStun { .. } => EffectId::TIDEHUNTER_RAVAGE,
             ModifierKind::DeadInTheWater { .. } => EffectId::TIDEHUNTER_DEAD_IN_THE_WATER,
+            ModifierKind::ViperPoisonAttack { .. } => EffectId::VIPER_POISON_ATTACK_SLOW,
+            ModifierKind::ViperNethertoxin { .. } => EffectId::VIPER_NETHERTOXIN,
+            ModifierKind::CorrosiveSkinSlow { .. } => EffectId::VIPER_CORROSIVE_SKIN_SLOW,
+            ModifierKind::ViperStrike { .. } => EffectId::VIPER_STRIKE_SLOW,
+            ModifierKind::ViperNoseDive => EffectId::VIPER_NOSE_DIVE,
         }
     }
 
@@ -1079,7 +1126,8 @@ impl ModifierKind {
             | ModifierKind::VoodooSwitcheroo
             | ModifierKind::MantaPhase
             | ModifierKind::ReapersScythe { .. }
-            | ModifierKind::DeathSeekerHide => kind == Control::Stun,
+            | ModifierKind::DeathSeekerHide
+            | ModifierKind::ViperNoseDive => kind == Control::Stun,
             ModifierKind::Cyclone { movable_speed, .. } => {
                 if movable_speed > 0 {
                     matches!(kind, Control::Silence | Control::Disarm)
@@ -1096,6 +1144,14 @@ impl ModifierKind {
             }
             _ => false,
         }
+    }
+
+    /// Whether wearing this modifier applies Break (disabling passives).
+    pub const fn breaks(self) -> bool {
+        matches!(
+            self,
+            ModifierKind::Broken | ModifierKind::ViperStrike { .. }
+        )
     }
 
     /// The [`StatusFlags`] bits it sets on whatever wears it.
@@ -1125,12 +1181,14 @@ impl ModifierKind {
             | ModifierKind::Dismembered { .. }
             | ModifierKind::Rot { .. }
             | ModifierKind::SoulDamage { .. } => StatusFlags::DOT,
-            ModifierKind::Rotting { .. } | ModifierKind::ShadowStrike { .. } => {
-                StatusFlags::SLOWED | StatusFlags::DOT
-            }
-            ModifierKind::SonicWaveDamage { .. } | ModifierKind::Maledict { .. } => {
-                StatusFlags::DOT
-            }
+            ModifierKind::Rotting { .. }
+            | ModifierKind::ShadowStrike { .. }
+            | ModifierKind::ViperPoisonAttack { .. }
+            | ModifierKind::ViperStrike { .. } => StatusFlags::SLOWED | StatusFlags::DOT,
+            ModifierKind::SonicWaveDamage { .. }
+            | ModifierKind::Maledict { .. }
+            | ModifierKind::ViperNethertoxin { .. }
+            | ModifierKind::CorrosiveSkinSlow { .. } => StatusFlags::DOT,
             ModifierKind::BattleHunger { facing_away, .. } => {
                 StatusFlags::DOT | if facing_away { StatusFlags::SLOWED } else { 0 }
             }
@@ -1211,7 +1269,8 @@ impl ModifierKind {
             }
             ModifierKind::CounterHelix { count, .. } => Some(count as u32),
             ModifierKind::CounterHelixDamageReduction { stacks }
-            | ModifierKind::SadistStack { stacks, .. } => Some(stacks as u32),
+            | ModifierKind::SadistStack { stacks, .. }
+            | ModifierKind::ViperPoisonAttack { stacks, .. } => Some(stacks as u32),
             ModifierKind::Feasting { souls, .. } | ModifierKind::FeastLinger { souls } => {
                 Some(souls as u32)
             }

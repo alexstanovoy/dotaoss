@@ -185,6 +185,9 @@ world_tables! {
         /// Active Tidehunter Dead in the Water anchors, Leviathan's Catch fish, and level tracking.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub tidehunter: crate::game::TidehunterState = crate::game::TidehunterState::default();
+        /// Active Viper Nethertoxin projectiles/pools, Nose Dive flights, and Scepter ramp.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub viper: crate::game::ViperState = crate::game::ViperState::default();
     }
 
     body {
@@ -731,6 +734,7 @@ impl World {
     pub(crate) fn detach_body(&mut self, unit: Entity) {
         self.eject_allies_of(unit);
         self.release_stormbolt_of(unit);
+        self.viper.clear_unit(unit);
         self.cancel_action(unit);
         self.break_meteor(unit);
         self.rot_goes_out(unit);
@@ -1065,6 +1069,7 @@ impl World {
         self.tick_necrophos();
         self.tick_sniper();
         self.tick_tidehunter();
+        self.tick_viper();
         self.tick_rune_regeneration();
         self.tick_hooks();
         self.tick_requiem_lines();
@@ -1121,6 +1126,7 @@ impl World {
             applied: &self.applied,
             abilities: &self.abilities,
             illusion: &self.illusion,
+            viper: &self.viper,
             stats: &mut self.stats,
             health: &mut self.health,
             mana: &mut self.mana,
@@ -1355,6 +1361,7 @@ impl World {
         if !self.hits.is_empty() {
             felt.extend(self.feel_hits());
         }
+        self.on_damage_corrosive_skin(&felt);
         self.steal_spell_life(&felt);
         self.burst_bubbles();
         self.break_on_blows(&felt);

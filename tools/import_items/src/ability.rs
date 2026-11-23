@@ -83,10 +83,12 @@ pub const HERO_LEVELUP: &str = "hero_levelup";
 const MAX_HERO_LEVEL: i64 = 30;
 
 /// The `AbilityBehavior` flags an ability may carry.
-pub const BEHAVIORS: [&str; 25] = [
+pub const BEHAVIORS: [&str; 27] = [
     "ALT_CASTABLE",
     "AOE",
+    "ATTACK",
     "AURA",
+    "AUTOCAST",
     "CHANNELLED",
     "DIRECTIONAL",
     "DONT_RESUME_ATTACK",
@@ -155,7 +157,7 @@ const READ: [&str; 20] = [
 /// learning and casting), the flags that only say an upgrade exists (its values carry what it
 /// does), and `AbilityModifierSupportValue`, a weight of the ability's modifiers no rule bota
 /// models reads.
-const LEFT_OUT: [&str; 18] = [
+const LEFT_OUT: [&str; 19] = [
     "AbilityCastAnimation",
     "AbilityCastGestureSlot",
     "AbilityCastRangeBuffer",
@@ -168,6 +170,7 @@ const LEFT_OUT: [&str; 18] = [
     "FightRecapLevel",
     "HasScepterUpgrade",
     "HasShardUpgrade",
+    "IsGrantedByScepter",
     "IsGrantedByShard",
     "OnCastbar",
     "OnLearnbar",

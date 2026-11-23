@@ -69,11 +69,9 @@ impl Modifier {
 pub fn disabled_in(modifiers: &Table<Modifiers>, held: &Modifier) -> bool {
     held.breakable
         && held.source.is_some_and(|source| {
-            modifiers.get(source).is_some_and(|on_it| {
-                on_it
-                    .active()
-                    .any(|other| other.kind == ModifierKind::Broken)
-            })
+            modifiers
+                .get(source)
+                .is_some_and(|on_it| on_it.active().any(|other| other.kind.breaks()))
         })
 }
 
