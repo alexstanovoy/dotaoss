@@ -1,38 +1,19 @@
 use crate::support;
 
 use bota_client_core::ClientSession;
-use bota_lua::{BotSeat, GcStress, Keys, Limits, LuaTeam, ScriptKind};
-use bota_proto::{HeroId, Order, SlotId, Target, Team, Vec2};
+use bota_lua::{GcStress, Limits, LuaTeam, ScriptKind};
+use bota_proto::{SlotId, Team};
 use bota_server::local::LocalMatch;
 
 fn team(side: Team, slots: &[SlotId]) -> LuaTeam {
-    let seats: Vec<_> = slots
-        .iter()
-        .map(|&slot| BotSeat {
-            slot,
-            hero: HeroId::SHADOW_FIEND,
-        })
-        .collect();
-    let mut lua = LuaTeam::new(
-        side,
-        &seats,
-        Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    )
-    .expect("team");
+    let raw: Vec<u8> = slots.iter().map(|slot| slot.0).collect();
+    let mut lua = support::sf_slots_team(side, &raw, Limits::DEFAULT);
     lua.set_gc_stress(GcStress::Full);
     lua
 }
 
 fn advance(local: &mut LocalMatch, sessions: &mut [ClientSession]) {
-    let empty: Vec<&[bota_proto::OutgoingOrder]> = vec![&[]; sessions.len()];
-    let streams = local.step(&empty).expect("step");
-    for (session, stream) in sessions.iter_mut().zip(streams) {
-        support::fold(session, stream);
-    }
+    support::advance_sessions(local, sessions, 1);
 }
 
 fn assert_move(turn: &bota_lua::TeamTurn, slot: usize, x: i32) {
@@ -43,8 +24,8 @@ fn assert_move(turn: &bota_lua::TeamTurn, slot: usize, x: i32) {
     );
     assert_eq!(
         turn.bots[slot].orders[0].order,
-        Order::Move {
-            target: Target::Pos(Vec2::from_ints(9216 + x, 9416))
+        bota_proto::Order::Move {
+            target: bota_proto::Target::Pos(bota_proto::Vec2::from_ints(9216 + x, 9416)),
         }
     );
 }

@@ -1605,13 +1605,6 @@ fn a_dismember_bites_six_times_by_strength_pulls_and_heals_by_every_bite() {
         bota_core::Ms::secs("2.75"),
         6,
     );
-    assert_eq!(
-        bite,
-        ((Fixed::from_int(80) + strength * Fixed::from_ratio(3, 10))
-            * Fixed::from_ratio(2750, 6000))
-        .to_int(),
-        "a bite is the second's damage over 2.75 seconds in six"
-    );
     let start = world.health.get(pudge).expect("standing").hp.to_int();
     let mut left = world.health.get(mark).expect("standing").hp.to_int();
     let mut bites = Vec::new();

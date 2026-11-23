@@ -1,7 +1,7 @@
 use crate::support;
 
 use bota_client_core::{ClientSession, IssuedOrder};
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{Keys, Limits, LuaTeam, ScriptKind};
 use bota_proto::{EntityId, EventKind, HeroId, Order, SlotId, Target, Team};
 use bota_server::local::LocalMatch;
 use std::collections::BTreeSet;
@@ -13,19 +13,7 @@ fn attack_one_creep_then_stop(hero: HeroId, ranged: bool) {
         .expect("player")
         .unit
         .expect("hero");
-    let mut lua = LuaTeam::new(
-        Team::Radiant,
-        &[BotSeat {
-            slot: SlotId(0),
-            hero,
-        }],
-        Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    )
-    .expect("team");
+    let mut lua = crate::support::default_team(Team::Radiant, SlotId(0), hero);
     lua.add_script(SlotId(0), ScriptKind::Takeover, "once", b"local issued=false function Think() if not issued then local b=GetBot() local c=b:GetNearbyCreeps(1600,true) assert(#c>0) b:Action_AttackUnit(c[1],true) issued=true end end").expect("script");
     let mut projectiles = BTreeSet::new();
     let mut melee_attacks = 0;

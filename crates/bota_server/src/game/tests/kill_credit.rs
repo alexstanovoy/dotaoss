@@ -289,12 +289,20 @@ fn kill_credit_assist_participation_expires_after_twenty_seconds() {
             // The finishing step advances one tick; both causes use the same age.
             world.tick += ticks - 1;
             let before = world.seats[2].gold;
-            finish(&mut world, victim, ours[0]);
+            let events = finish(&mut world, victim, ours[0]);
+            let credited = ticks == 600;
             assert_eq!(
                 world.seats[2].gold - before,
-                if ticks == 600 { 77 } else { 0 },
+                if credited { 77 } else { 0 },
                 "damage={damage}, age={ticks} ticks"
             );
+            assert_eq!(world.seats[2].assists, u16::from(credited));
+            assert_eq!(world.seats[0].assists, 0, "the killer is no assist");
+            let assists = events.iter().find_map(|event| match event.kind() {
+                EventKind::Died { assists, .. } => Some(assists),
+                _ => None,
+            });
+            assert_eq!(assists, Some(if credited { 1 << 2 } else { 0 }));
         }
     }
 }

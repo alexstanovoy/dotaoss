@@ -200,6 +200,53 @@ fn attack_unrefreshed(world: &mut World, by: Entity, on: Entity, swings: usize) 
     attack_for(world, by, on, swings, false)
 }
 
+fn record_attack_events(
+    world: &World,
+    by: Entity,
+    on: Entity,
+    tick: u32,
+    events: Vec<crate::game::Event>,
+    attacks: &mut Attacks,
+) -> usize {
+    let mut landed_on = 0;
+    for event in events {
+        match event.kind() {
+            EventKind::AttackLaunched { attacker, .. } if attacker == wire_id(by) => {
+                attacks.launched.push(tick);
+            }
+            EventKind::Damaged {
+                source: Some(source),
+                target,
+                amount,
+                kind,
+                inflictor,
+                critical,
+                ..
+            } if source == wire_id(by) => {
+                let known = (target == wire_id(on))
+                    .then_some(on)
+                    .or_else(|| world.entities.iter().find(|&unit| wire_id(unit) == target));
+                let Some(target) = known else {
+                    continue;
+                };
+                if target == on && inflictor.is_none() {
+                    landed_on += 1;
+                }
+                attacks.blows.push(Blow {
+                    tick,
+                    target,
+                    amount,
+                    kind,
+                    inflictor,
+                    critical,
+                });
+            }
+            _ => {}
+        }
+    }
+    landed_on
+}
+
 fn attack_for(world: &mut World, by: Entity, on: Entity, swings: usize, refresh: bool) -> Attacks {
     let attacker = world.owner.get(by).expect("a seat's unit attacks").0;
     let unit = (seat_of(world, by).is_none()).then(|| wire_id(by));
@@ -231,38 +278,10 @@ fn attack_for(world: &mut World, by: Entity, on: Entity, swings: usize, refresh:
             ));
         }
         let tick = world.tick;
-        for event in world.advance_trusted(&std::mem::take(&mut commands)) {
-            match event.kind() {
-                EventKind::AttackLaunched { attacker, .. } if attacker == wire_id(by) => {
-                    attacks.launched.push(tick);
-                }
-                EventKind::Damaged {
-                    source: Some(source),
-                    target,
-                    amount,
-                    kind,
-                    inflictor,
-                    critical,
-                    ..
-                } if source == wire_id(by) => {
-                    let Some(target) = world.entities.iter().find(|&unit| wire_id(unit) == target)
-                    else {
-                        continue;
-                    };
-                    if target == on && inflictor.is_none() && after.is_none() {
-                        landed += 1;
-                    }
-                    attacks.blows.push(Blow {
-                        tick,
-                        target,
-                        amount,
-                        kind,
-                        inflictor,
-                        critical,
-                    });
-                }
-                _ => {}
-            }
+        let events = world.advance_trusted(&std::mem::take(&mut commands));
+        let hits = record_attack_events(world, by, on, tick, events, &mut attacks);
+        if after.is_none() {
+            landed += hits;
         }
         if landed >= swings && after.is_none() {
             // What leaps on from the last swing lands within a second; no more swings count.
@@ -2071,21 +2090,6 @@ fn specialists_array_splits_onto_a_hero_before_nearer_creeps() {
     assert_eq!(on_hero, procs, "one missile at the hero every split");
 }
 
-/// Battle Fury's Quell stacks with a Quelling Blade's but not another Battle Fury's: each kind of
-/// quell counts once (the install's Quelling Blade: "Effects of multiple quelling blades do not
-/// stack"). Two Battle Furies quell 10 (`quelling_bonus`), a Battle Fury and a Quelling Blade 18.
-#[test]
-fn two_battle_furies_quell_as_one_and_a_quelling_blade_adds() {
-    for (items, quell) in [
-        (&[ItemId::BATTLE_FURY, ItemId::BATTLE_FURY][..], 10),
-        (&[ItemId::BATTLE_FURY, ItemId::QUELLING_BLADE][..], 18),
-    ] {
-        let (world, hero, _) = duel(HeroId::PUDGE, items, HeroId::PUDGE, Vec2::from_ints(150, 0));
-        let got = world.stats.get(hero).expect("derived").damage_to_creeps;
-        assert_eq!(got, quell, "{items:?}");
-    }
-}
-
 /// Seat `slot`'s courier, walked by a validated order of its seat to `offset` from `of` and left
 /// standing there.
 fn courier_beside(world: &mut World, slot: u8, of: Entity, offset: Vec2) -> Entity {
@@ -2186,38 +2190,14 @@ fn attack_for_ticks(world: &mut World, by: Entity, on: Entity, ticks: u32) -> At
     };
     for _ in 0..ticks {
         let tick = world.tick;
-        for event in std::mem::take(&mut events) {
-            match event.kind() {
-                EventKind::AttackLaunched { attacker, .. } if attacker == wire_id(by) => {
-                    attacks.launched.push(tick);
-                }
-                EventKind::Damaged {
-                    source: Some(source),
-                    target,
-                    amount,
-                    kind,
-                    inflictor,
-                    critical,
-                    ..
-                } if source == wire_id(by) => {
-                    // The struck may be gone by now (a denied creep): it is named by its wire id.
-                    let known = (target == wire_id(on))
-                        .then_some(on)
-                        .or_else(|| world.entities.iter().find(|&unit| wire_id(unit) == target));
-                    if let Some(target) = known {
-                        attacks.blows.push(Blow {
-                            tick,
-                            target,
-                            amount,
-                            kind,
-                            inflictor,
-                            critical,
-                        });
-                    }
-                }
-                _ => {}
-            }
-        }
+        record_attack_events(
+            world,
+            by,
+            on,
+            tick,
+            std::mem::take(&mut events),
+            &mut attacks,
+        );
         if !world.alive(on) {
             let stand = unit_command(
                 world,

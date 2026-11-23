@@ -3,14 +3,13 @@
 //! player is one hero; three on Map2 or the full map play as the lobby had them, a side of two
 //! against a side of one.
 
-use std::net::TcpListener;
 use std::thread;
 use std::time::Duration;
 
 use bota_client_core::{Link, Lobby, Transport, greet};
 use bota_proto::{ClientMsg, HeroId, MapId, Role, ServerMsg};
 use bota_server::game::OrderDelay;
-use bota_server::game_loop::{ServerOpts, run};
+use bota_server::game_loop::ServerOpts;
 
 fn opts(map: MapId) -> ServerOpts {
     ServerOpts {
@@ -29,9 +28,7 @@ fn serve(
     String,
     thread::JoinHandle<std::io::Result<bota_server::game_loop::MatchEnd>>,
 ) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
-    let address = listener.local_addr().expect("bound").to_string();
-    (address, thread::spawn(move || run(listener, opts(map))))
+    crate::common::serve_result(opts(map))
 }
 
 /// A connection that has a seat and a pick but is not ready yet.

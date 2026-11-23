@@ -5,15 +5,7 @@ use bota_proto::{
     UnitActionPhase, Vec2,
 };
 
-fn step(
-    local: &mut bota_server::local::LocalMatch,
-    sessions: &mut [bota_client_core::ClientSession],
-    commands: &[&[bota_proto::OutgoingOrder]],
-) {
-    for (session, stream) in sessions.iter_mut().zip(local.step(commands).expect("step")) {
-        support::fold(session, stream);
-    }
-}
+use crate::support::step_sessions as step;
 
 /// Radiant sees Pudge channel on a hidden neutral; compare the same observed instant.
 fn run(resist: i32, dire_at: i32) -> (Option<bota_proto::ActionPhaseView>, Vec<Vec<u8>>) {

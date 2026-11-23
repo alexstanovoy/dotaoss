@@ -13,8 +13,7 @@
 use std::fmt::Write;
 use std::path::Path;
 
-use heatel::keyvalues::{Kv, parse_kv_repeats, text};
-use heatel::{DirSource, Vpk, find_game_dir};
+use heatel::keyvalues::{Kv, parse_kv_repeats};
 
 use crate::dec;
 use crate::emit::decimal;
@@ -230,17 +229,9 @@ pub fn table(
     registry: &str,
     committed: Option<&str>,
 ) -> Result<String, String> {
-    let game = find_game_dir(dota).ok_or("no Dota 2 install found; pass --dota")?;
-    let source = DirSource::new(&game);
-    let package = Vpk::open(&source, "pak01_dir.vpk").map_err(|e| format!("pak01_dir.vpk: {e}"))?;
-    let read = |path: &str| -> Result<String, String> {
-        let bytes = package
-            .read_file(&source, path)
-            .map_err(|e| format!("{path}: {e}"))?;
-        Ok(text(&bytes).map_err(|e| format!("{path}: {e}"))?.to_owned())
-    };
-    let units_text = read("scripts/npc/npc_units.txt")?;
-    let abilities_text = read("scripts/npc/npc_abilities.txt")?;
+    let package = crate::install::MainPackage::open(dota)?;
+    let units_text = package.text("scripts/npc/npc_units.txt")?;
+    let abilities_text = package.text("scripts/npc/npc_abilities.txt")?;
     let units = parse_kv_repeats(&units_text).map_err(|e| e.to_string())?;
     let abilities = parse_kv_repeats(&abilities_text).map_err(|e| e.to_string())?;
     let units = units
@@ -298,7 +289,7 @@ pub fn table(
         );
     }
     let mut hero_files = Vec::new();
-    for entry in package.entries() {
+    for entry in package.vpk().entries() {
         if entry.dir() == "scripts/npc/heroes" && entry.ext() == "txt" {
             hero_files.push(entry.path());
         }
@@ -313,7 +304,7 @@ pub fn table(
             None => {
                 let mut roots = Vec::new();
                 for path in &hero_files {
-                    let file = read(path)?;
+                    let file = package.text(path)?;
                     if file.contains(&format!("\"{key}\"")) {
                         roots.push(parse_kv_repeats(&file).map_err(|e| format!("{path}: {e}"))?);
                     }

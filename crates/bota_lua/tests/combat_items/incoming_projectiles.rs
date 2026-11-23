@@ -1,36 +1,20 @@
 use crate::support;
-use bota_client_core::{ClientSession, IssuedOrder};
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
-use bota_proto::{Cheat, HeroId, Order, OutgoingOrder, SlotId, Target, Team, Vec2};
+use bota_client_core::IssuedOrder;
+use bota_lua::{LuaTeam, ScriptKind};
+use bota_proto::{Cheat, HeroId, Order, SlotId, Target, Team, Vec2};
 
-fn step(
-    local: &mut bota_server::local::LocalMatch,
-    sessions: &mut [ClientSession],
-    commands: &[&[OutgoingOrder]],
-) {
-    for (session, stream) in sessions.iter_mut().zip(local.step(commands).expect("step")) {
-        support::fold(session, stream);
-    }
-}
+use crate::support::step_sessions as step;
 fn reader(observer: usize, actor: usize) -> LuaTeam {
     let slot = SlotId(observer as u8);
-    let mut team = LuaTeam::new(
+    let mut team = crate::support::default_team(
         if observer == 0 {
             Team::Radiant
         } else {
             Team::Dire
         },
-        &[BotSeat {
-            slot,
-            hero: HeroId::SHADOW_FIEND,
-        }],
-        Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    )
-    .expect("reader");
+        slot,
+        HeroId::SHADOW_FIEND,
+    );
     team.set_gc_stress(bota_lua::GcStress::Full);
     let player = if actor == 0 { 0 } else { 5 };
     let source = format!(

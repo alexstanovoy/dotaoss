@@ -1,27 +1,11 @@
 use crate::support;
 
 use bota_client_core::IssuedOrder;
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
-use bota_proto::{HeroId, Order, SlotId, Target, Team};
+use bota_lua::{Limits, LuaTeam, ScriptKind};
+use bota_proto::{Order, SlotId, Target, Team};
 
 fn team(slots: &[u8], limits: Limits) -> LuaTeam {
-    let seats: Vec<BotSeat> = slots
-        .iter()
-        .map(|&slot| BotSeat {
-            slot: SlotId(slot),
-            hero: HeroId::SHADOW_FIEND,
-        })
-        .collect();
-    LuaTeam::new(
-        Team::Radiant,
-        &seats,
-        limits,
-        Keys {
-            hash: [1, 2],
-            random: 3,
-        },
-    )
-    .expect("team")
+    support::sf_slots_team(Team::Radiant, slots, limits)
 }
 
 #[test]

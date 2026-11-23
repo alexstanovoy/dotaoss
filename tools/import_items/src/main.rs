@@ -60,9 +60,8 @@ fn heroes_path() -> PathBuf {
 fn tables_build() -> Result<String, String> {
     let path = table_path();
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{path:?}: {e}"))?;
-    text.lines()
-        .find_map(|line| line.strip_prefix(emit::BUILD_LINE))
-        .map(|named| named.trim_end_matches('.').to_owned())
+    import_common::build_of(&text)
+        .map(str::to_owned)
         .ok_or_else(|| format!("{path:?} names no build it was read from"))
 }
 
@@ -122,16 +121,22 @@ fn args() -> Result<Args, String> {
 /// Why a committed table differs from what the install gives: both client builds named, the
 /// one the table was read from and the install's.
 fn stale(path: &Path, committed: &str, build: &str) -> String {
-    let table_build = committed
-        .lines()
-        .find_map(|line| line.strip_prefix(emit::BUILD_LINE))
-        .map_or("no build named".to_owned(), |b| {
-            b.trim_end_matches('.').to_owned()
-        });
+    let table_build = import_common::build_of(committed).unwrap_or("no build named");
     format!(
         "{path:?} differs from what the install gives: the table was read from {table_build}, \
          the install is {build}; run import_items"
     )
+}
+
+fn check_or_write(path: &Path, made: &str, check: bool, build: &str) -> Result<(), String> {
+    if check {
+        let committed = std::fs::read_to_string(path).map_err(|e| format!("{path:?}: {e}"))?;
+        if !emit::same_items(&committed, made) {
+            return Err(stale(path, &committed, build));
+        }
+        return Ok(());
+    }
+    std::fs::write(path, made).map_err(|e| format!("{path:?}: {e}"))
 }
 
 fn import_neutrals(args: &Args) -> Result<(), String> {
@@ -165,7 +170,7 @@ fn run() -> Result<(), String> {
         return import_neutrals(&args);
     }
     let game = install::game_dir(args.dota.as_deref())?;
-    let build = install::build(&game.join("steam.inf"))?;
+    let build = install::build(&game)?;
     println!("import_items: reading {} ({build})", game.display());
     let committed_build = tables_build()?;
     if build != committed_build {
@@ -180,41 +185,30 @@ fn run() -> Result<(), String> {
         );
     }
     let creeps = rustfmt(&creeps::table(args.dota.as_deref())?)?;
-    let path = repo().join("crates/bota_core/src/creep_data.rs");
-    if args.check {
-        let committed = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-        if !emit::same_items(&committed, &creeps) {
-            return Err(stale(&path, &committed, &build));
-        }
-    } else {
-        std::fs::write(&path, creeps).map_err(|e| e.to_string())?;
-    }
+    check_or_write(
+        &repo().join("crates/bota_core/src/creep_data.rs"),
+        &creeps,
+        args.check,
+        &build,
+    )?;
     if args.creeps_only {
         return Ok(());
     }
     import_neutrals(&args)?;
     let boss = rustfmt(&boss::table(args.dota.as_deref())?)?;
-    let boss_path = repo().join("crates/bota_core/src/roshan_data.rs");
-    if args.check {
-        let committed =
-            std::fs::read_to_string(&boss_path).map_err(|e| format!("{boss_path:?}: {e}"))?;
-        if !emit::same_items(&committed, &boss) {
-            return Err(stale(&boss_path, &committed, &build));
-        }
-    } else {
-        std::fs::write(&boss_path, boss).map_err(|e| format!("{boss_path:?}: {e}"))?;
-    }
+    check_or_write(
+        &repo().join("crates/bota_core/src/roshan_data.rs"),
+        &boss,
+        args.check,
+        &build,
+    )?;
     let units = rustfmt(&units::table(args.dota.as_deref())?)?;
-    let units_path = repo().join("crates/bota_core/src/unit_data.rs");
-    if args.check {
-        let committed =
-            std::fs::read_to_string(&units_path).map_err(|e| format!("{units_path:?}: {e}"))?;
-        if !emit::same_items(&committed, &units) {
-            return Err(stale(&units_path, &committed, &build));
-        }
-    } else {
-        std::fs::write(&units_path, units).map_err(|e| format!("{units_path:?}: {e}"))?;
-    }
+    check_or_write(
+        &repo().join("crates/bota_core/src/unit_data.rs"),
+        &units,
+        args.check,
+        &build,
+    )?;
     let waves = rustfmt(&wave_rules::table(args.dota.as_deref())?)?;
     let wave_path = repo().join("crates/bota_core/src/wave_data.rs");
     let source = install::read(args.dota.as_deref())?;
@@ -247,14 +241,7 @@ fn run() -> Result<(), String> {
             neutral,
         ),
     ] {
-        if args.check {
-            let committed = std::fs::read_to_string(&path).map_err(|e| format!("{path:?}: {e}"))?;
-            if !emit::same_items(&committed, &made) {
-                return Err(stale(&path, &committed, &build));
-            }
-            continue;
-        }
-        std::fs::write(&path, made).map_err(|e| format!("{path:?}: {e}"))?;
+        check_or_write(&path, &made, args.check, &build)?;
     }
     Ok(())
 }
@@ -262,27 +249,7 @@ fn run() -> Result<(), String> {
 /// `source` as `cargo fmt` leaves it in this repository, so a formatting pass never changes the
 /// committed table.
 fn rustfmt(source: &str) -> Result<String, String> {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-    let mut child = Command::new("rustfmt")
-        .args(["--edition", "2024", "--emit", "stdout"])
-        .current_dir(repo())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("rustfmt: {e}"))?;
-    let mut stdin = child.stdin.take().ok_or("rustfmt: no stdin")?;
-    stdin
-        .write_all(source.as_bytes())
-        .map_err(|e| format!("rustfmt: {e}"))?;
-    drop(stdin);
-    let out = child
-        .wait_with_output()
-        .map_err(|e| format!("rustfmt: {e}"))?;
-    if !out.status.success() {
-        return Err(format!("rustfmt failed on the table: {}", out.status));
-    }
-    String::from_utf8(out.stdout).map_err(|e| format!("rustfmt: {e}"))
+    import_common::rustfmt(&repo(), source)
 }
 
 fn main() -> ExitCode {
@@ -302,7 +269,7 @@ mod tests {
     fn assert_the_install_is_the_tables_build() {
         let game =
             crate::install::game_dir(crate::pinned_install().as_deref()).expect("an install");
-        let build = crate::install::build(&game.join("steam.inf")).expect("its build");
+        let build = crate::install::build(&game).expect("its build");
         let tables = crate::tables_build().expect("the tables' build");
         assert_eq!(
             build,

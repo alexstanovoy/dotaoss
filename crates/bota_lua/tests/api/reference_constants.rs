@@ -1,6 +1,6 @@
 // Numeric bot-API constant contract. Names are sorted; desires retain promoted f32 values.
 use crate::support;
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{Keys, Limits, ScriptKind};
 use bota_proto::{HeroId, SlotId, Team};
 
 #[test]
@@ -21,19 +21,7 @@ fn every_reference_constant_is_defined_with_its_exact_value() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     for (index, session) in sessions.iter().enumerate() {
         let slot = SlotId(index as u8);
-        let mut team = LuaTeam::new(
-            session.team(),
-            &[BotSeat {
-                slot,
-                hero: HeroId::SHADOW_FIEND,
-            }],
-            Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
-        )
-        .unwrap();
+        let mut team = crate::support::default_team(session.team(), slot, HeroId::SHADOW_FIEND);
         team.add_script(
             slot,
             ScriptKind::Takeover,
@@ -129,19 +117,7 @@ fn reference_constants_are_writable_globals_without_changing_host_facts() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     for (index, session) in sessions.iter().enumerate() {
         let slot = SlotId(index as u8);
-        let mut team = LuaTeam::new(
-            session.team(),
-            &[BotSeat {
-                slot,
-                hero: HeroId::SHADOW_FIEND,
-            }],
-            Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
-        )
-        .unwrap();
+        let mut team = crate::support::default_team(session.team(), slot, HeroId::SHADOW_FIEND);
         team.add_script(
             slot,
             ScriptKind::Takeover,

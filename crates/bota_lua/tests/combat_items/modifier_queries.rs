@@ -2,8 +2,7 @@ use crate::support;
 
 use bota_lua::{Keys, Limits, LuaTeam, ScriptKind};
 use bota_proto::{
-    AbilityId, CastView, EffectId, EffectView, HeroId, Order, ServerMsg, SlotId, StatusFlags,
-    Target, Team, Vec2,
+    AbilityId, CastView, EffectId, EffectView, HeroId, ServerMsg, SlotId, StatusFlags, Team,
 };
 
 fn team() -> LuaTeam {
@@ -20,14 +19,7 @@ fn team() -> LuaTeam {
 }
 
 fn assert_script_ran(turn: &bota_lua::TeamTurn) {
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
-    assert_eq!(turn.bots[0].orders.len(), 1);
-    assert_eq!(
-        turn.bots[0].orders[0].order,
-        Order::Move {
-            target: Target::Pos(Vec2::from_ints(9339, 9672))
-        }
-    );
+    support::assert_move_order(turn, 0, 9339, 9672);
 }
 
 #[test]

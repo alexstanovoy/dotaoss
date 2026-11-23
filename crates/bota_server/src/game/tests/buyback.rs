@@ -4,14 +4,13 @@
 
 use bota_core::{DEMO_ID, MAP2_ID, fountain_landing_aim, item_def, map_of, rules};
 use bota_proto::{
-    AbilitySlot, BuybackView, Cheat, EffectId, EntityId, EventKind, ItemId, MapId, Order,
-    OutgoingOrder, PlayerView, RejectReason, ReplayRecord, ServerMsg, SlotId, Target, Team,
-    UnitView, WorldView, encode_frame_to_vec,
+    AbilitySlot, BuybackView, Cheat, EffectId, EventKind, ItemId, MapId, Order, PlayerView,
+    RejectReason, ReplayRecord, ServerMsg, SlotId, Target, Team, UnitView,
 };
 
 use super::local::mid_config;
-use crate::game::OrderDelay;
-use crate::local::{LocalError, LocalMatch};
+use super::support::LocalDriver;
+use crate::local::LocalError;
 
 const RADIANT: usize = 0;
 const DIRE: usize = 1;
@@ -20,18 +19,20 @@ const PENALTY: u32 = 25 * rules::TICKS_PER_SECOND;
 
 /// A cheat-enabled match of Shadow Fiend against Shadow Fiend, and what each seat was last sent.
 struct Duel {
-    local: LocalMatch,
-    seq: u32,
-    /// Each seat's latest snapshot.
-    views: [WorldView; 2],
-    /// Each seat's events of the latest step.
-    events: [Vec<EventKind>; 2],
-    /// Each seat's rejections of the latest step, in the order sent.
-    rejected: [Vec<RejectReason>; 2],
-    /// Every message each seat was sent, encoded as the wire carries it.
-    wire: [Vec<u8>; 2],
-    /// The winner, once the match is over.
-    over: Option<Team>,
+    driver: LocalDriver<2>,
+}
+
+impl std::ops::Deref for Duel {
+    type Target = LocalDriver<2>;
+    fn deref(&self) -> &Self::Target {
+        &self.driver
+    }
+}
+
+impl std::ops::DerefMut for Duel {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.driver
+    }
 }
 
 impl Duel {
@@ -41,23 +42,9 @@ impl Duel {
         cfg.cheats = cheats;
         cfg.objectives = map_of(map).default_objectives;
         cfg.runes = map_of(map).default_runes;
-        let (local, opening) = if recorded {
-            LocalMatch::new_recorded(&cfg, &[OrderDelay::NONE])
-        } else {
-            LocalMatch::new(&cfg, &[OrderDelay::NONE])
+        Duel {
+            driver: LocalDriver::new(&cfg, recorded, true),
         }
-        .expect("a match");
-        let mut duel = Duel {
-            local,
-            seq: 0,
-            views: [empty_view(), empty_view()],
-            events: [Vec::new(), Vec::new()],
-            rejected: [Vec::new(), Vec::new()],
-            wire: [Vec::new(), Vec::new()],
-            over: None,
-        };
-        duel.take(opening);
-        duel
     }
 
     /// A match on the map without a death limit, so a hero may die as often as a scenario needs.
@@ -65,49 +52,9 @@ impl Duel {
         Duel::on(DEMO_ID, true, false)
     }
 
-    fn take(&mut self, streams: Vec<Vec<ServerMsg>>) {
-        for (seat, stream) in streams.into_iter().enumerate() {
-            self.events[seat].clear();
-            self.rejected[seat].clear();
-            for msg in stream {
-                self.wire[seat].extend(encode_frame_to_vec(&msg).expect("a frame"));
-                match msg {
-                    ServerMsg::Snapshot { view } => self.views[seat] = view,
-                    ServerMsg::Events { events, .. } => self.events[seat].extend(events),
-                    ServerMsg::OrderRejected { reason, .. } => self.rejected[seat].push(reason),
-                    ServerMsg::MatchOver { winner, .. } => self.over = Some(winner),
-                    _ => {}
-                }
-            }
-        }
-    }
-
-    /// One tick with these orders of each seat, each naming who it names.
-    fn step_naming(&mut self, orders: [&[(Option<EntityId>, Order)]; 2]) {
-        let seen = self.local.tick();
-        let mut out: [Vec<OutgoingOrder>; 2] = [Vec::new(), Vec::new()];
-        for (seat, given) in orders.into_iter().enumerate() {
-            for &(unit, order) in given {
-                self.seq += 1;
-                out[seat].push(OutgoingOrder {
-                    seq: self.seq,
-                    unit,
-                    order,
-                    seen,
-                    queue: false,
-                });
-            }
-        }
-        let streams = self.local.step(&[&out[0], &out[1]]).expect("a step");
-        self.take(streams);
-    }
-
     /// One tick in which a seat gives one order naming nobody.
     fn give(&mut self, seat: usize, order: Order) {
-        let given = [(None, order)];
-        let mut orders: [&[(Option<EntityId>, Order)]; 2] = [&[], &[]];
-        orders[seat] = &given;
-        self.step_naming(orders);
+        self.driver.give(seat, None, order);
     }
 
     /// One tick in which a seat gives one order that must not be turned down.
@@ -121,9 +68,7 @@ impl Duel {
     }
 
     fn run(&mut self, ticks: u32) {
-        for _ in 0..ticks {
-            self.step_naming([&[], &[]]);
-        }
+        self.driver.run(ticks);
     }
 
     fn run_to(&mut self, tick: u32) {
@@ -185,13 +130,6 @@ impl Duel {
         self.done(seat, Order::Buyback);
         assert_eq!(self.me(seat).respawn_left, 0, "the hero stands");
         given
-    }
-}
-
-fn empty_view() -> WorldView {
-    WorldView {
-        tick: 0,
-        ..Default::default()
     }
 }
 
@@ -566,7 +504,7 @@ fn the_same_orders_buy_back_to_the_same_match_bit_for_bit() {
         duel.run(200);
         duel.kill(RADIANT);
         duel.run(100);
-        (duel.local.world().hash(), duel.wire)
+        (duel.local.world().hash(), duel.driver.wire)
     };
     let (first, second) = (play(), play());
     assert_eq!(first.0, second.0, "the world");

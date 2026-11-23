@@ -1,24 +1,12 @@
 use crate::support;
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{Keys, Limits, ScriptKind};
 use bota_proto::{HeroId, ItemSlot, Order, SlotId, Team};
 #[test]
 fn swapping_two_slots_issues_an_ordinary_inventory_order() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     for (at, session) in sessions.iter().enumerate() {
         let slot = SlotId(at as u8);
-        let mut lua = LuaTeam::new(
-            session.team(),
-            &[BotSeat {
-                slot,
-                hero: HeroId::SHADOW_FIEND,
-            }],
-            Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
-        )
-        .unwrap();
+        let mut lua = crate::support::default_team(session.team(), slot, HeroId::SHADOW_FIEND);
         lua.add_script(
             slot,
             ScriptKind::Takeover,

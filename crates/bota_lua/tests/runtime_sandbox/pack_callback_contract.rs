@@ -23,12 +23,7 @@ fn advance(
         .iter()
         .map(|&order| sessions[0].issue(order).unwrap())
         .collect();
-    for (session, stream) in sessions
-        .iter_mut()
-        .zip(local.step(&[&commands, &[]]).unwrap())
-    {
-        support::fold(session, stream);
-    }
+    support::step_sessions(local, sessions, &[&commands, &[]]);
 }
 fn marker(x: i32, y: i32) -> IssuedOrder {
     IssuedOrder::hero(Order::Move {

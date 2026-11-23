@@ -1,6 +1,6 @@
 use crate::support;
 use bota_client_core::{ClientSession, IssuedOrder};
-use bota_lua::{BotSeat, GcStress, Keys, Limits, LuaTeam, ModuleBank, ScriptKind};
+use bota_lua::{GcStress, Limits, LuaTeam, ModuleBank, ScriptKind};
 use bota_proto::{Cheat, HeroId, Order, SlotId, Target, Team, UnitActionPhase, Vec2};
 use bota_server::{
     game::{ActionPhase, ActionState, Entity},
@@ -24,15 +24,7 @@ fn at(observer: usize, x: i32, y: i32) -> Vec2 {
         )
     }
 }
-fn step(
-    local: &mut LocalMatch,
-    sessions: &mut [ClientSession],
-    commands: &[&[bota_proto::OutgoingOrder]],
-) {
-    for (session, stream) in sessions.iter_mut().zip(local.step(commands).expect("step")) {
-        support::fold(session, stream);
-    }
-}
+use crate::support::step_sessions as step;
 fn hidden_attack(observer: usize) -> (LocalMatch, Vec<ClientSession>, Entity, Entity) {
     let actor = 1 - observer;
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
@@ -232,19 +224,7 @@ fn a_visible_attack_phase_does_not_identify_which_hidden_neutral_is_attacked() {
 fn reader(observer: usize) -> LuaTeam {
     let actor = 1 - observer;
     let slot = SlotId(observer as u8);
-    let mut reader = LuaTeam::new(
-        team(observer),
-        &[BotSeat {
-            slot,
-            hero: HeroId::SHADOW_FIEND,
-        }],
-        Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    )
-    .expect("reader");
+    let mut reader = crate::support::default_team(team(observer), slot, HeroId::SHADOW_FIEND);
     reader.set_gc_stress(GcStress::Full);
     let mut modules = ModuleBank::new(Limits::DEFAULT);
     modules

@@ -1,6 +1,6 @@
 use crate::support;
 
-use bota_lua::{BotSeat, GcStress, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{GcStress, ScriptKind};
 use bota_proto::{HeroId, Order, SlotId, Target, Team, Vec2};
 
 #[test]
@@ -8,19 +8,7 @@ fn solo_mid_reports_its_engine_mode_and_assigned_mid_lane_on_both_sides() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     for (index, side) in [(0, Team::Radiant), (1, Team::Dire)] {
         let slot = SlotId(index as u8);
-        let mut lua = LuaTeam::new(
-            side,
-            &[BotSeat {
-                slot,
-                hero: HeroId::SHADOW_FIEND,
-            }],
-            Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
-        )
-        .expect("team");
+        let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
         lua.set_gc_stress(GcStress::Full);
         lua.add_script(
             slot,
@@ -59,19 +47,7 @@ fn a_non_solo_mid_map_rejects_an_unmapped_engine_mode_and_has_no_lane_assignment
     let (_, sessions) = support::local_on_map(&[Team::Radiant, Team::Dire], bota_proto::MapId(1));
     for (index, side) in [(0, Team::Radiant), (1, Team::Dire)] {
         let slot = SlotId(index as u8);
-        let mut lua = LuaTeam::new(
-            side,
-            &[BotSeat {
-                slot,
-                hero: HeroId::SHADOW_FIEND,
-            }],
-            Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
-        )
-        .expect("team");
+        let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
         lua.add_script(slot, ScriptKind::Takeover, "unmapped_engine_mode", br#"
             function Think()
                 local ok, reason = pcall(GetGameMode)

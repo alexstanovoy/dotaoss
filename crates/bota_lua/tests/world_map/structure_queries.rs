@@ -1,6 +1,6 @@
 use crate::support;
 
-use bota_lua::{BotSeat, GcStress, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{GcStress, ScriptKind};
 use bota_proto::{HeroId, Order, ServerMsg, SlotId, Target, Team, Vec2};
 
 fn destination(order: Order) -> Vec2 {
@@ -19,19 +19,7 @@ fn structure_queries_return_received_barracks_and_ancients_from_both_sides() {
     let mut teams = Vec::new();
     for (index, side) in [(0, Team::Radiant), (1, Team::Dire)] {
         let slot = SlotId(index as u8);
-        let mut lua = LuaTeam::new(
-            side,
-            &[BotSeat {
-                slot,
-                hero: HeroId::SHADOW_FIEND,
-            }],
-            Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
-        )
-        .expect("team");
+        let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
         lua.set_gc_stress(GcStress::Full);
         lua.add_script(slot, ScriptKind::Takeover,"structure_queries",br#"
             local frame, remembered = 0, nil

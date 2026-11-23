@@ -1,7 +1,7 @@
 use crate::support;
 
 use bota_client_core::IssuedOrder;
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ModuleBank};
+use bota_lua::{Keys, Limits, LuaTeam, ModuleBank};
 use bota_proto::{HeroId, Order, SlotId, Target, Team, Vec2};
 
 fn team(files: &[(&str, &str)]) -> LuaTeam {
@@ -13,19 +13,7 @@ fn team_for(side: Team, slot: SlotId, files: &[(&str, &str)]) -> LuaTeam {
     for &(name, source) in files {
         modules.insert(name, source.as_bytes()).expect("source");
     }
-    let mut team = LuaTeam::new(
-        side,
-        &[BotSeat {
-            slot,
-            hero: HeroId::SHADOW_FIEND,
-        }],
-        Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    )
-    .expect("team");
+    let mut team = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
     team.set_modules(modules).expect("modules");
     team.load_pack().expect("pack");
     team
@@ -353,19 +341,16 @@ fn default_callbacks_share_the_tick_fuel_and_each_report_exhaustion() {
     let limits = Limits::DEFAULT
         .with_fuel_per_call(2000)
         .with_fuel_per_tick(8);
-    let mut lua = LuaTeam::new(
+    let mut lua = crate::support::seat_team(
         Team::Radiant,
-        &[BotSeat {
-            slot: SlotId(0),
-            hero: HeroId::SHADOW_FIEND,
-        }],
+        SlotId(0),
+        HeroId::SHADOW_FIEND,
         limits,
         Keys {
             hash: [17, 19],
             random: 23,
         },
-    )
-    .expect("team");
+    );
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let turn = lua.think(&sessions[0]).expect("turn");
     assert!(turn.bots[0].orders.is_empty());
@@ -474,19 +459,16 @@ fn lazy_mode_setup_preserves_the_active_turn_fuel_budget() {
             b"function ItemPurchaseThink() end",
         )
         .expect("purchase source");
-    let mut lua = LuaTeam::new(
+    let mut lua = crate::support::seat_team(
         Team::Radiant,
-        &[BotSeat {
-            slot: SlotId(0),
-            hero: HeroId::SHADOW_FIEND,
-        }],
+        SlotId(0),
+        HeroId::SHADOW_FIEND,
         limits,
         Keys {
             hash: [17, 19],
             random: 23,
         },
-    )
-    .expect("team");
+    );
     lua.set_modules(modules).expect("modules");
     lua.load_pack().expect("pack");
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);

@@ -1,17 +1,10 @@
 use crate::support;
 
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{Keys, Limits, ScriptKind};
 use bota_proto::{Attribute, Fixed, HeroId, Order, ServerMsg, SlotId, Target, Team, Vec2};
 
 fn assert_script_ran(turn: &bota_lua::TeamTurn) {
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
-    assert_eq!(turn.bots[0].orders.len(), 1);
-    assert_eq!(
-        turn.bots[0].orders[0].order,
-        Order::Move {
-            target: Target::Pos(Vec2::from_ints(9339, 9672))
-        }
-    );
+    support::assert_move_order(turn, 0, 9339, 9672);
 }
 
 #[test]
@@ -59,19 +52,7 @@ fn unit_statistics_preserve_received_whole_points_fractions_and_time_units() {
                 &mut (),
             )
             .expect("events");
-        let mut lua = LuaTeam::new(
-            side,
-            &[BotSeat {
-                slot,
-                hero: HeroId::SHADOW_FIEND,
-            }],
-            Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
-        )
-        .expect("team");
+        let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
         lua.add_script(slot, ScriptKind::Takeover, "received_statistics", r#"
             function Think()
                 local unit = GetBot()
@@ -266,19 +247,7 @@ fn enemy_statistics_are_last_observed_only_until_the_received_track_expires() {
                 .expect("enemy")
                 .id,
         );
-        let mut lua = LuaTeam::new(
-            side,
-            &[BotSeat {
-                slot,
-                hero: HeroId::SHADOW_FIEND,
-            }],
-            Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
-        )
-        .expect("team");
+        let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
         lua.add_script(slot,ScriptKind::Takeover,"expired_enemy_statistics",br#"
             local phase, enemy, mana, ability = 0, nil, nil, nil
             function Think()

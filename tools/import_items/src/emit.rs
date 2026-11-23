@@ -11,7 +11,7 @@ use crate::overrides::{self, OVERRIDES, PATCH};
 use crate::registry::Registered;
 
 /// How the line naming the client build the table was read from starts.
-pub const BUILD_LINE: &str = "//! Read from ";
+pub use import_common::BUILD_LINE;
 
 /// Whether two tables hold the same rows: the same text but for the client
 /// build each was read from, so an install updated without a change to the

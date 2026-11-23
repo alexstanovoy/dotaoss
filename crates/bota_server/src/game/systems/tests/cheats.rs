@@ -181,40 +181,6 @@ fn an_item_is_handed_out_for_nothing_and_told_of_as_bought() {
 }
 
 #[test]
-fn a_match_without_cheats_refuses_every_cheat_and_one_with_them_takes_it() {
-    let (plain, _hero) = world_with(false);
-    let (cheating, _hero) = world_with(true);
-    for cheat in [
-        Cheat::Gold { amount: 1 },
-        Cheat::Levels { count: 1 },
-        Cheat::Refresh,
-        Cheat::Item {
-            item: ItemId::BUTTERFLY,
-        },
-        Cheat::ApplyModifier {
-            target: Target::None,
-            spec: a_spec(),
-            ticks: 10,
-        },
-        Cheat::ClearModifiers {
-            target: Target::None,
-        },
-    ] {
-        let order = Order::Cheat { cheat };
-        assert_eq!(
-            plain.validate_order(SlotId(0), None, &order),
-            Err(RejectReason::NoCheats),
-            "{cheat:?}"
-        );
-        assert_eq!(
-            cheating.validate_order(SlotId(0), None, &order),
-            Ok(()),
-            "{cheat:?}"
-        );
-    }
-}
-
-#[test]
 fn a_modifier_cheat_lands_on_the_named_unit_alone() {
     let (mut world, hero) = world_with(true);
     let creep = world.spawn_unit(&MELEE_CREEP, Team::Dire, Vec2::from_ints(7000, 7000));

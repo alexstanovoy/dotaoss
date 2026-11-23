@@ -8,16 +8,7 @@ fn advance(
     sessions: &mut [ClientSession],
     commands: &[Vec<bota_proto::OutgoingOrder>; 2],
 ) {
-    let streams = local.step(&[&commands[0], &commands[1]]).unwrap();
-    for (session, stream) in sessions.iter_mut().zip(streams) {
-        assert!(
-            !stream
-                .iter()
-                .any(|message| matches!(message, bota_proto::ServerMsg::OrderRejected { .. })),
-            "orders accepted: {stream:?}"
-        );
-        support::fold(session, stream);
-    }
+    support::step_accepted(local, sessions, &[&commands[0], &commands[1]]);
 }
 fn check_own(session: &ClientSession, source: &[u8]) {
     let mut lua = support::seat_team(

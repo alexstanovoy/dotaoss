@@ -69,16 +69,13 @@ fn class_overrides_are_team_wide_but_never_cross_vm_boundaries() {
     let turn = team.think(&sessions[0]).unwrap();
     assert!(turn.failures.is_empty(), "{:?}", turn.failures);
     for (session, slot) in [(&sessions[0], SlotId(0)), (&sessions[2], SlotId(2))] {
-        let mut separate = LuaTeam::new(
+        let mut separate = crate::support::seat_team(
             session.team(),
-            &[BotSeat {
-                slot,
-                hero: HeroId::SHADOW_FIEND,
-            }],
+            slot,
+            HeroId::SHADOW_FIEND,
             Limits::DEFAULT,
             keys,
-        )
-        .unwrap();
+        );
         separate.add_script(slot,ScriptKind::Takeover,"separate_pack",b"function Think() assert(GetBot():GetTeam()==GetTeam()); assert(GetBot():GetAbilityByName('nevermore_shadowraze1'):GetLevel()~=77) end").unwrap();
         assert!(separate.think(session).unwrap().failures.is_empty());
     }

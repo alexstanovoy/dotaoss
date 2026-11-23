@@ -494,6 +494,12 @@ pub fn stationary_creep_encounter(
     (local, sessions, target)
 }
 
+#[allow(dead_code, reason = "shared deterministic Lua VM keys")]
+pub const DEFAULT_KEYS: bota_lua::Keys = bota_lua::Keys {
+    hash: [17, 19],
+    random: 23,
+};
+
 #[allow(dead_code, reason = "shared single-seat LuaTeam builder")]
 pub fn seat_team(
     side: Team,
@@ -504,4 +510,101 @@ pub fn seat_team(
 ) -> bota_lua::LuaTeam {
     bota_lua::LuaTeam::new(side, &[bota_lua::BotSeat { slot, hero }], limits, keys)
         .expect("lua team")
+}
+
+#[allow(dead_code, reason = "shared default single-seat LuaTeam builder")]
+pub fn default_team(side: Team, slot: SlotId, hero: HeroId) -> bota_lua::LuaTeam {
+    seat_team(side, slot, hero, bota_lua::Limits::DEFAULT, DEFAULT_KEYS)
+}
+
+#[allow(
+    dead_code,
+    reason = "shared default Radiant Shadow Fiend LuaTeam builder"
+)]
+pub fn sf_team() -> bota_lua::LuaTeam {
+    default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND)
+}
+
+#[allow(dead_code, reason = "shared multi-slot Shadow Fiend LuaTeam builder")]
+pub fn sf_slots_team(side: Team, slots: &[u8], limits: bota_lua::Limits) -> bota_lua::LuaTeam {
+    let seats: Vec<_> = slots
+        .iter()
+        .map(|&slot| bota_lua::BotSeat {
+            slot: SlotId(slot),
+            hero: HeroId::SHADOW_FIEND,
+        })
+        .collect();
+    bota_lua::LuaTeam::new(side, &seats, limits, DEFAULT_KEYS).expect("lua team")
+}
+
+#[allow(dead_code, reason = "shared LocalMatch + ClientSession step helper")]
+pub fn step_sessions(
+    local: &mut LocalMatch,
+    sessions: &mut [ClientSession],
+    orders: &[&[bota_proto::OutgoingOrder]],
+) {
+    let streams = local.step(orders).expect("step");
+    for (session, stream) in sessions.iter_mut().zip(streams) {
+        fold(session, stream);
+    }
+}
+
+#[allow(dead_code, reason = "shared step helper asserting no order rejections")]
+pub fn step_accepted(
+    local: &mut LocalMatch,
+    sessions: &mut [ClientSession],
+    orders: &[&[bota_proto::OutgoingOrder]],
+) {
+    for (session, stream) in sessions.iter_mut().zip(local.step(orders).expect("step")) {
+        assert!(
+            !stream
+                .iter()
+                .any(|message| matches!(message, ServerMsg::OrderRejected { .. })),
+            "ordinary orders accepted: {stream:?}"
+        );
+        fold(session, stream);
+    }
+}
+
+#[allow(
+    dead_code,
+    reason = "shared seat-issued step helper asserting acceptance"
+)]
+pub fn step_issued(
+    local: &mut LocalMatch,
+    sessions: &mut [ClientSession],
+    seat: usize,
+    orders: &[bota_client_core::IssuedOrder],
+) {
+    let sent: Vec<_> = orders
+        .iter()
+        .map(|&order| sessions[seat].issue(order).expect("issue"))
+        .collect();
+    let mut batches: Vec<&[_]> = vec![&[]; sessions.len()];
+    batches[seat] = &sent;
+    step_accepted(local, sessions, &batches);
+}
+
+#[allow(dead_code, reason = "shared no-order tick advance helper")]
+pub fn advance_sessions(local: &mut LocalMatch, sessions: &mut [ClientSession], ticks: u32) {
+    let empty: Vec<&[bota_proto::OutgoingOrder]> = vec![&[]; sessions.len()];
+    for _ in 0..ticks {
+        step_sessions(local, sessions, &empty);
+    }
+}
+
+#[allow(dead_code, reason = "shared takeover script move assertion")]
+pub fn assert_move_order(turn: &bota_lua::TeamTurn, bot: usize, x: i32, y: i32) {
+    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    assert_eq!(
+        turn.bots[bot].orders.len(),
+        1,
+        "the script reached its final action"
+    );
+    assert_eq!(
+        turn.bots[bot].orders[0].order,
+        bota_proto::Order::Move {
+            target: bota_proto::Target::Pos(Vec2::from_ints(x, y)),
+        }
+    );
 }

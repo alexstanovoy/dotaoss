@@ -104,7 +104,24 @@ fn every_command_is_refused_without_cheats_and_taken_with_them() {
     let plain = world_on(1, false);
     let cheating = world_on(1, true);
     let at = an_empty_spot(&cheating);
-    for cheat in every_command(at) {
+    let mut all = every_command(at);
+    all.extend([
+        Cheat::Gold { amount: 1 },
+        Cheat::Levels { count: 1 },
+        Cheat::Refresh,
+        Cheat::Item {
+            item: bota_proto::ItemId::BUTTERFLY,
+        },
+        Cheat::ApplyModifier {
+            target: Target::None,
+            spec: bota_proto::ModifierSpec::NOMINAL,
+            ticks: 10,
+        },
+        Cheat::ClearModifiers {
+            target: Target::None,
+        },
+    ]);
+    for cheat in all {
         let order = Order::Cheat { cheat };
         assert_eq!(
             plain.validate_order(SlotId(0), None, &order),

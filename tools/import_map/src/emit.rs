@@ -5,7 +5,7 @@ pub const SOURCE_LINE: &str = "//! Map package SHA-256: ";
 
 /// Prefix of the client build the data was read from: the line `tools/import_items` writes into
 /// its tables too, so one test holds every generated table to one build.
-pub const BUILD_LINE: &str = "//! Read from ";
+pub use import_common::{BUILD_LINE, build_of};
 
 /// The opening lines of a generated file: what it holds, that it is generated, its package
 /// checksum and the client build it was read from.
@@ -21,13 +21,6 @@ pub fn header(what: &str, source: &str, build: &str) -> String {
 /// Whether the committed and generated tables are identical.
 pub fn same(one: &str, other: &str) -> bool {
     one.lines().eq(other.lines())
-}
-
-/// Read the client build named in the generated table's header.
-pub fn build_of(text: &str) -> Option<&str> {
-    text.lines()
-        .find_map(|line| line.strip_prefix(BUILD_LINE))
-        .map(|build| build.trim_end_matches('.'))
 }
 
 /// Read the checksum stored in the generated table's header.

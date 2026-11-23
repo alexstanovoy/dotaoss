@@ -1,35 +1,16 @@
 use crate::support;
 
 use bota_client_core::{ClientSession, IssuedOrder};
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{LuaTeam, ScriptKind};
 use bota_proto::{HeroId, Order, SlotId, Target, Team, UnitKind, Vec2};
 use bota_server::local::LocalMatch;
 
 fn assert_script_ran(turn: &bota_lua::TeamTurn, x: i32, y: i32) {
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
-    assert_eq!(turn.bots[0].orders.len(), 1);
-    assert_eq!(
-        turn.bots[0].orders[0].order,
-        Order::Move {
-            target: Target::Pos(Vec2::from_ints(x, y))
-        }
-    );
+    support::assert_move_order(turn, 0, x, y);
 }
 
 fn team(side: Team, slot: SlotId) -> LuaTeam {
-    LuaTeam::new(
-        side,
-        &[BotSeat {
-            slot,
-            hero: HeroId::SHADOW_FIEND,
-        }],
-        Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    )
-    .expect("team")
+    crate::support::default_team(side, slot, HeroId::SHADOW_FIEND)
 }
 
 fn move_both(local: &mut LocalMatch, sessions: &mut [ClientSession], positions: [Vec2; 2]) {

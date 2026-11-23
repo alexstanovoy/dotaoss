@@ -56,6 +56,11 @@ paths = ["Cargo.toml", "Cargo.lock", "tools/*.sh", "tools/test_groups.py", "tool
 groups = ["*"]
 
 [[route]]
+# Shared helpers used by both standalone data importers.
+paths = ["tools/import_common/**"]
+groups = ["import_items", "import_map"]
+
+[[route]]
 # Documents, the licence, the fuzz targets (the gate's fuzz-check builds them), the PGO script; deny.toml is the gate's
 # deny step, which always runs.
 paths = ["**.md", "LICENSE", ".gitignore", "deny.toml", "fuzz/**", "scripts/**"]

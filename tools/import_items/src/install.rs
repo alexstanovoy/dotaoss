@@ -2,31 +2,15 @@
 
 use std::path::Path;
 
-use heatel::keyvalues::{Kv, parse_kv, text};
-use heatel::vpk::Vpk;
-use heatel::{DirSource, find_game_dir};
+use heatel::keyvalues::{Kv, parse_kv};
+pub(crate) use import_common::{MainPackage, build};
 
 /// The `game/dota` folder of the install the tool reads. A folder that is named (`--dota` or
 /// `BOTA_DOTA_PATH`) is that install or an error naming what it lacks: falling back on another
 /// install would read another client build without a word. Only when none is named is the first
 /// Steam library's taken.
 pub fn game_dir(dota: Option<&Path>) -> Result<std::path::PathBuf, String> {
-    let Some(dota) = dota else {
-        return find_game_dir(None)
-            .ok_or_else(|| "no Dota 2 install found in a Steam library; pass --dota".to_owned());
-    };
-    if !dota.is_absolute() {
-        return Err(format!(
-            "the install {dota:?} is not an absolute path: name the \"dota 2 beta\" folder in full"
-        ));
-    }
-    let game = dota.join("game/dota");
-    for file in ["pak01_dir.vpk", "steam.inf"] {
-        if !game.join(file).is_file() {
-            return Err(format!("the install {dota:?} has no game/dota/{file}"));
-        }
-    }
-    Ok(game)
+    import_common::game_dir(dota, true)
 }
 
 /// The item scripts of one client build.
@@ -56,30 +40,25 @@ impl Source {
     }
 }
 
-/// Longest `steam.inf` read; Dota's is a few hundred bytes.
-const MAX_STEAM_INF: u64 = 64 << 10;
-
 /// Reads the item scripts of the install under `dota` (a `dota 2 beta` folder), else the first
 /// Steam library's.
 pub fn read(dota: Option<&Path>) -> Result<Source, String> {
-    let package = Package::open(dota)?;
+    let package = MainPackage::open(dota)?;
     let items = package.text("scripts/npc/items.txt")?;
     Source::new(package.build, &items)
 }
 
 /// The localized patch notes shipped alongside the numeric scripts.
 pub fn read_patch_notes(dota: Option<&Path>) -> Result<(String, Kv), String> {
-    const PATH: &str = "resource/localization/patchnotes/patchnotes_english.txt";
-    let package = Package::open(dota)?;
-    let notes = parse_kv(&package.text(PATH)?).map_err(|error| format!("{PATH}: {error}"))?;
+    let package = MainPackage::open(dota)?;
+    let notes = package.kv("resource/localization/patchnotes/patchnotes_english.txt")?;
     Ok((package.build, notes))
 }
 
 /// Ability behavior flags from the shared ability script.
 pub fn ability_has_behavior(dota: Option<&Path>, key: &str, flag: &str) -> Result<bool, String> {
     const PATH: &str = "scripts/npc/npc_abilities.txt";
-    let package = Package::open(dota)?;
-    let abilities = parse_kv(&package.text(PATH)?).map_err(|error| format!("{PATH}: {error}"))?;
+    let abilities = MainPackage::open(dota)?.kv(PATH)?;
     match abilities
         .get("DOTAAbilities")
         .and_then(|abilities| abilities.get(key))
@@ -92,9 +71,7 @@ pub fn ability_has_behavior(dota: Option<&Path>, key: &str, flag: &str) -> Resul
 
 /// The neutral crafting tiers, pools and enchantment choices.
 pub fn read_neutral_items(dota: Option<&Path>) -> Result<Kv, String> {
-    let package = Package::open(dota)?;
-    let script = package.text("scripts/npc/neutral_items.txt")?;
-    parse_kv(&script).map_err(|error| format!("neutral_items.txt: {error}"))
+    MainPackage::open(dota)?.kv("scripts/npc/neutral_items.txt")
 }
 
 /// The hero scripts of one client build: the base hero every hero falls back on, each hero
@@ -186,7 +163,7 @@ fn heroes_entry<'a>(root: &'a Kv, key: &str) -> Option<&'a Kv> {
 
 /// Reads every hero of `keys` and the shared abilities of the install under `dota`.
 pub fn read_heroes(dota: Option<&Path>, keys: &[&str]) -> Result<HeroSource, String> {
-    let package = Package::open(dota)?;
+    let package = MainPackage::open(dota)?;
     let base = package.text("scripts/npc/heroes/npc_dota_hero_base.txt")?;
     let mut heroes = Vec::with_capacity(keys.len());
     for key in keys {
@@ -200,70 +177,11 @@ pub fn read_heroes(dota: Option<&Path>, keys: &[&str]) -> Result<HeroSource, Str
     HeroSource::new(package.build, &base, &heroes, &abilities)
 }
 
-/// An install's main package.
-struct Package {
-    build: String,
-    source: DirSource,
-    vpk: Vpk,
-}
-
-impl Package {
-    /// The package of the install under `dota`, else the first Steam library's.
-    fn open(dota: Option<&Path>) -> Result<Package, String> {
-        let game = crate::install::game_dir(dota)?;
-        let build = build(&game.join("steam.inf"))?;
-        let source = DirSource::new(&game);
-        let vpk = Vpk::open(&source, "pak01_dir.vpk").map_err(|e| format!("pak01_dir.vpk: {e}"))?;
-        Ok(Package { build, source, vpk })
-    }
-
-    /// The text of the file at `path` in the package.
-    fn text(&self, path: &str) -> Result<String, String> {
-        let bytes = self
-            .vpk
-            .read_file(&self.source, path)
-            .map_err(|e| format!("{path}: {e}"))?;
-        Ok(text(&bytes).map_err(|e| format!("{path}: {e}"))?.to_owned())
-    }
-}
-
 /// The script of one hero's abilities in the install under `dota` (else the first Steam
 /// library's): `scripts/npc/heroes/npc_dota_hero_<hero>.txt`, parsed.
 #[cfg(test)]
 pub fn hero_script(dota: Option<&Path>, hero: &str) -> Result<Kv, String> {
-    let game = crate::install::game_dir(dota)?;
-    let source = DirSource::new(&game);
-    let vpk = Vpk::open(&source, "pak01_dir.vpk").map_err(|e| format!("pak01_dir.vpk: {e}"))?;
-    let path = format!("scripts/npc/heroes/npc_dota_hero_{hero}.txt");
-    let bytes = vpk
-        .read_file(&source, &path)
-        .map_err(|e| format!("{path}: {e}"))?;
-    parse_kv(text(&bytes).map_err(|e| format!("{path}: {e}"))?).map_err(|e| format!("{path}: {e}"))
-}
-
-/// `ClientVersion <n> (<VersionDate>)` of a `steam.inf`.
-pub(crate) fn build(path: &Path) -> Result<String, String> {
-    let size = std::fs::metadata(path)
-        .map_err(|e| format!("{path:?}: {e}"))?
-        .len();
-    if size > MAX_STEAM_INF {
-        return Err(format!("{path:?}: {size} bytes"));
-    }
-    let inf = std::fs::read_to_string(path).map_err(|e| format!("{path:?}: {e}"))?;
-    let field = |name: &str| {
-        inf.lines()
-            .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
-            .map(str::trim)
-            .filter(|value| {
-                !value.is_empty() && value.chars().all(|c| c.is_ascii_graphic() || c == ' ')
-            })
-            .ok_or(format!("{path:?}: no {name}"))
-    };
-    Ok(format!(
-        "client {} ({})",
-        field("ClientVersion")?,
-        field("VersionDate")?
-    ))
+    MainPackage::open(dota)?.kv(&format!("scripts/npc/heroes/npc_dota_hero_{hero}.txt"))
 }
 
 #[cfg(test)]

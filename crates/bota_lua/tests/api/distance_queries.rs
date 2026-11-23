@@ -1,5 +1,5 @@
 use crate::support;
-use bota_lua::{BotSeat, GcStress, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{GcStress, ScriptKind};
 use bota_proto::{Cheat, HeroId, Order, ServerMsg, SlotId, Target, Team, Vec2};
 
 #[test]
@@ -44,19 +44,7 @@ fn distance_queries_use_engine_xy_and_reject_forged_or_forgotten_units() {
             .find(|unit| unit.hero.is_some() && unit.team == side.enemy())
             .expect("visible enemy")
             .id;
-        let mut lua = LuaTeam::new(
-            side,
-            &[BotSeat {
-                slot,
-                hero: HeroId::SHADOW_FIEND,
-            }],
-            Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
-        )
-        .expect("team");
+        let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
         lua.set_gc_stress(GcStress::Full);
         let source=r#"
             local phase,enemy=0,nil

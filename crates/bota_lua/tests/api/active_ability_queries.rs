@@ -1,40 +1,13 @@
 use crate::support;
 use bota_client_core::{ClientSession, IssuedOrder};
-use bota_lua::{BotSeat, GcStress, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{GcStress, LuaTeam, ScriptKind};
 use bota_proto::{
-    AbilityId, AbilitySlot, Cheat, HeroId, Order, OutgoingOrder, ServerMsg, SlotId, Target, Team,
-    Vec2,
+    AbilityId, AbilitySlot, Cheat, HeroId, Order, ServerMsg, SlotId, Target, Team, Vec2,
 };
 
-fn step(
-    local: &mut bota_server::local::LocalMatch,
-    sessions: &mut [ClientSession],
-    commands: &[&[OutgoingOrder]],
-) {
-    for (session, stream) in sessions.iter_mut().zip(local.step(commands).expect("step")) {
-        assert!(
-            !stream
-                .iter()
-                .any(|message| matches!(message, ServerMsg::OrderRejected { .. })),
-            "ordinary order accepted"
-        );
-        support::fold(session, stream);
-    }
-}
+use crate::support::step_accepted as step;
 fn reader(side: Team, slot: SlotId, caster: usize) -> LuaTeam {
-    let mut lua = LuaTeam::new(
-        side,
-        &[BotSeat {
-            slot,
-            hero: HeroId::SHADOW_FIEND,
-        }],
-        Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    )
-    .expect("team");
+    let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
     lua.set_gc_stress(GcStress::Full);
     let key = bota_core::ability_def(AbilityId::RAZE_NEAR)
         .expect("raze")
@@ -254,19 +227,7 @@ fn channel_identity_unobserved_items_and_owned_death_have_distinct_results() {
         let own = sessions[index].own_hero().expect("hero").id;
         let mut view = sessions[index].current().expect("view").clone();
         let slot = SlotId(index as u8);
-        let mut lua = LuaTeam::new(
-            side,
-            &[BotSeat {
-                slot,
-                hero: HeroId::PUDGE,
-            }],
-            Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
-        )
-        .expect("team");
+        let mut lua = crate::support::default_team(side, slot, HeroId::PUDGE);
         lua.set_gc_stress(GcStress::Full);
         let key = bota_core::ability_def(AbilityId::DISMEMBER)
             .expect("dismember")
@@ -533,19 +494,7 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
             Team::Dire
         };
         let slot = SlotId(observer as u8);
-        let mut lua = LuaTeam::new(
-            side,
-            &[BotSeat {
-                slot,
-                hero: HeroId::SHADOW_FIEND,
-            }],
-            Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
-        )
-        .expect("team");
+        let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
         lua.set_gc_stress(GcStress::Full);
         let source=r#"
             local phase,enemy=0,nil

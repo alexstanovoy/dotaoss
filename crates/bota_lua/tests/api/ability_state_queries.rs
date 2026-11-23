@@ -1,6 +1,6 @@
 use crate::support;
 
-use bota_lua::{BotSeat, GcStress, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{GcStress, ScriptKind};
 use bota_proto::{Cheat, HeroId, ItemId, Order, ServerMsg, SlotId, Target, Team, Vec2};
 
 #[test]
@@ -29,19 +29,7 @@ fn ability_and_item_reads_follow_received_mana_cooldowns_charges_and_item_remova
         let key = bota_core::ability_def(sessions[index].own_hero().expect("hero").abilities[0].id)
             .expect("definition")
             .key;
-        let mut lua = LuaTeam::new(
-            side,
-            &[BotSeat {
-                slot,
-                hero: HeroId::SHADOW_FIEND,
-            }],
-            Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
-        )
-        .expect("team");
+        let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
         lua.set_gc_stress(GcStress::Full);
         let source = r#"
             local phase, ability, item = 0, nil, nil
@@ -227,19 +215,7 @@ fn enemy_item_cooldown_and_castability_are_unobserved_even_when_the_item_is_visi
     );
     for (index, side) in [(0, Team::Radiant), (1, Team::Dire)] {
         let slot = SlotId(index as u8);
-        let mut lua = LuaTeam::new(
-            side,
-            &[BotSeat {
-                slot,
-                hero: HeroId::SHADOW_FIEND,
-            }],
-            Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
-        )
-        .expect("team");
+        let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
         lua.set_gc_stress(GcStress::Full);
         lua.add_script(slot, ScriptKind::Takeover, "unobserved_item_cooldown", br#"
             function Think()

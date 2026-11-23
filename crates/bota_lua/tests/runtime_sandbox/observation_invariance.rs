@@ -1,6 +1,6 @@
 use crate::support;
 use bota_client_core::{ClientSession, IssuedOrder};
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{LuaTeam, ScriptKind};
 use bota_proto::{Cheat, HeroId, Order, SlotId, Target, Team, UnitKind, Vec2};
 use bota_server::{game::Tree, local::LocalMatch};
 fn step(
@@ -8,33 +8,10 @@ fn step(
     sessions: &mut [ClientSession],
     commands: &[Vec<bota_proto::OutgoingOrder>],
 ) {
-    for (session, stream) in sessions
-        .iter_mut()
-        .zip(world.step(&[&commands[0], &commands[1]]).unwrap())
-    {
-        assert!(
-            !stream
-                .iter()
-                .any(|m| matches!(m, bota_proto::ServerMsg::OrderRejected { .. })),
-            "scenario order accepted"
-        );
-        support::fold(session, stream);
-    }
+    support::step_accepted(world, sessions, &[&commands[0], &commands[1]]);
 }
 fn reader(side: Team, slot: SlotId) -> LuaTeam {
-    let mut lua = LuaTeam::new(
-        side,
-        &[BotSeat {
-            slot,
-            hero: HeroId::SHADOW_FIEND,
-        }],
-        Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    )
-    .unwrap();
+    let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
     lua.add_script(slot,ScriptKind::Takeover,"observations",br#"
  local enemy=nil
  function Think()

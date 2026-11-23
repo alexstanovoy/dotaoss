@@ -202,12 +202,7 @@ pub(crate) fn a_hero_beyond_the_stash(gold: i32) -> (World, Entity) {
 
 /// Shadow Fiend against Shadow Fiend: Radiant in seat 0, Dire in seat 1.
 pub(crate) fn fiend_against_fiend() -> Vec<Pick> {
-    let pick = |slot, team| Pick {
-        slot: SlotId(slot),
-        team,
-        hero: HeroId::SHADOW_FIEND,
-    };
-    vec![pick(0, Team::Radiant), pick(1, Team::Dire)]
+    picks(&[Team::Radiant, Team::Dire])
 }
 
 pub(crate) fn advance_validated(
@@ -230,37 +225,6 @@ pub(crate) fn advance_validated(
     let events = world.advance_trusted(&[command]);
     assert_eq!(world.tick, tick + 1);
     events
-}
-
-pub(crate) fn world_with_projectile_uphill_state(launch_tier: u8, can_miss_uphill: bool) -> World {
-    let mut world = World::new();
-    let target = world.spawn();
-    let missile = world.spawn();
-    world.projectile.insert(
-        missile,
-        Projectile {
-            proc: None,
-            speed: Fixed::ONE,
-            source: None,
-            inflictor: None,
-            model: None,
-            target,
-            damage: 1,
-            kind: DamageKind::Physical,
-            damage_amp_bp: rules::NOMINAL_BP,
-            launch_tier,
-            can_miss_uphill,
-            pierces: false,
-            pierced: Vec::new(),
-            pierce_amp_bp: rules::NOMINAL_BP,
-            effect: HitEffect::None,
-            striker: None,
-            laid: crate::game::Laid::NONE,
-            riders: crate::game::Riders::NONE,
-            category: crate::game::Category::Plain,
-        },
-    );
-    world
 }
 
 /// A Radiant melee creep with a lane mind of its own.
@@ -1462,5 +1426,129 @@ pub const fn planted_tree_ticks() -> u32 {
     match bota_core::ITEMS[ItemId::IRON_BRANCH.0 as usize].effect {
         bota_core::UseSpec::PlantTree { ticks } => ticks,
         _ => panic!("the branch plants a tree"),
+    }
+}
+
+/// A non-queued, seq-0 [`Command`] for `slot` naming `unit`.
+pub(crate) fn cmd(slot: u8, unit: Option<Entity>, order: Order) -> Command {
+    Command {
+        slot: SlotId(slot),
+        unit: unit.map(wire_id),
+        order,
+        queue: false,
+        seq: 0,
+    }
+}
+
+/// Shadow Fiend picks for `teams`, numbered `SlotId(0..teams.len())`.
+pub(crate) fn picks(teams: &[Team]) -> Vec<Pick> {
+    teams
+        .iter()
+        .enumerate()
+        .map(|(slot, &team)| Pick {
+            slot: SlotId(slot as u8),
+            team,
+            hero: HeroId::SHADOW_FIEND,
+        })
+        .collect()
+}
+
+/// Shared `N`-seat [`crate::local::LocalMatch`] test driver tracking snapshots, events,
+/// rejections, match end, and optional wire recordings.
+pub(crate) struct LocalDriver<const N: usize> {
+    pub(crate) local: crate::local::LocalMatch,
+    pub(crate) seq: u32,
+    pub(crate) views: [bota_proto::WorldView; N],
+    pub(crate) events: [Vec<EventKind>; N],
+    pub(crate) rejected: [Vec<RejectReason>; N],
+    pub(crate) wire: [Vec<u8>; N],
+    pub(crate) record_wire: bool,
+    pub(crate) over: Option<Team>,
+}
+
+impl<const N: usize> LocalDriver<N> {
+    pub(crate) fn new(cfg: &MatchConfig, recorded: bool, record_wire: bool) -> Self {
+        let delays = [crate::game::OrderDelay::NONE; N];
+        let (local, opening) = if recorded {
+            crate::local::LocalMatch::new_recorded(cfg, &delays)
+        } else {
+            crate::local::LocalMatch::new(cfg, &delays)
+        }
+        .expect("a match");
+        let mut driver = Self {
+            local,
+            seq: 0,
+            views: std::array::from_fn(|_| bota_proto::WorldView::default()),
+            events: std::array::from_fn(|_| Vec::new()),
+            rejected: std::array::from_fn(|_| Vec::new()),
+            wire: std::array::from_fn(|_| Vec::new()),
+            record_wire,
+            over: None,
+        };
+        driver.take(opening);
+        driver
+    }
+
+    pub(crate) fn take(&mut self, streams: Vec<Vec<bota_proto::ServerMsg>>) {
+        for (seat, stream) in streams.into_iter().enumerate() {
+            self.events[seat].clear();
+            self.rejected[seat].clear();
+            for msg in stream {
+                if self.record_wire {
+                    self.wire[seat].extend(bota_proto::encode_frame_to_vec(&msg).expect("a frame"));
+                }
+                match msg {
+                    bota_proto::ServerMsg::Snapshot { view } => self.views[seat] = view,
+                    bota_proto::ServerMsg::Events { events, .. } => {
+                        self.events[seat].extend(events)
+                    }
+                    bota_proto::ServerMsg::OrderRejected { reason, .. } => {
+                        self.rejected[seat].push(reason)
+                    }
+                    bota_proto::ServerMsg::MatchOver { winner, .. } => self.over = Some(winner),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    pub(crate) fn step_naming(&mut self, orders: [&[(Option<bota_proto::EntityId>, Order)]; N]) {
+        let seen = self.local.tick();
+        let out: [Vec<bota_proto::OutgoingOrder>; N] = std::array::from_fn(|seat| {
+            orders[seat]
+                .iter()
+                .map(|&(unit, order)| {
+                    self.seq += 1;
+                    bota_proto::OutgoingOrder {
+                        seq: self.seq,
+                        unit,
+                        order,
+                        seen,
+                        queue: false,
+                    }
+                })
+                .collect()
+        });
+        let slices: [&[bota_proto::OutgoingOrder]; N] =
+            std::array::from_fn(|seat| out[seat].as_slice());
+        let streams = self.local.step(&slices).expect("a step");
+        self.take(streams);
+    }
+
+    pub(crate) fn give(&mut self, seat: usize, unit: Option<bota_proto::EntityId>, order: Order) {
+        let given = [(unit, order)];
+        let mut orders: [&[(Option<bota_proto::EntityId>, Order)]; N] = [&[]; N];
+        orders[seat] = &given;
+        self.step_naming(orders);
+    }
+
+    pub(crate) fn run(&mut self, ticks: u32) {
+        for _ in 0..ticks {
+            self.step_naming([&[]; N]);
+        }
+    }
+
+    pub(crate) fn view(&self, seat: usize) -> &bota_proto::WorldView {
+        &self.views[seat]
     }
 }

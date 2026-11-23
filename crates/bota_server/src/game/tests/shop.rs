@@ -137,55 +137,6 @@ fn a_backpack_swap_projects_mute_until_the_exact_boundary() {
 }
 
 #[test]
-fn a_shop_backpack_landing_clears_residual_lane_inactivity() {
-    let (mut world, hero, boots) = a_hero_at_the_shop();
-    let pocket = rules::INVENTORY_SLOTS;
-    assert!(world.move_item(SlotId(0), hero, BAG_SLOTS, pocket));
-    world.transform.get_mut(hero).expect("standing").pos = Vec2::from_ints(8000, 8000);
-    world.settle();
-    // This fixture tests ordinary inactivity after the first-entry grace.
-    world.tick += rules::BACKPACK_GRACE_TICKS;
-    advance_validated(
-        &mut world,
-        None,
-        Order::Swap {
-            from: ItemSlot(pocket as u8),
-            to: ItemSlot(0),
-        },
-    );
-    assert!(slot_of(&world, hero, 0).expect("boots").mute > 0);
-    advance_validated(
-        &mut world,
-        None,
-        Order::Swap {
-            from: ItemSlot(0),
-            to: ItemSlot(pocket as u8),
-        },
-    );
-    assert!(slot_of(&world, hero, pocket).expect("boots").mute > 0);
-    world.transform.get_mut(hero).expect("standing").pos = fountain_pos(world.map, Team::Radiant);
-    world.settle();
-    advance_validated(
-        &mut world,
-        None,
-        Order::Swap {
-            from: ItemSlot(pocket as u8),
-            to: ItemSlot(1),
-        },
-    );
-    let landed = shown(&world, Some(Team::Radiant), hero).items[1].expect("boots");
-    assert_eq!(landed.id, boots);
-    assert_eq!(
-        landed.mute_left, 0,
-        "a shop landing clears an existing timer"
-    );
-    assert_eq!(
-        world.stats.get(hero).expect("stats").move_speed,
-        Fixed::from_int(SHADOW_FIEND.move_speed + 45)
-    );
-}
-
-#[test]
 fn the_stash_sells_from_anywhere_and_a_bag_far_out_only_marks() {
     let (mut world, hero) = match_hero();
     let stack = a_stack_of(ItemId::BOOTS, 0);

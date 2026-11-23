@@ -1,22 +1,10 @@
 use crate::support;
 use bota_client_core::IssuedOrder;
-use bota_lua::{BotSeat, GcStress, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{GcStress, LuaTeam, ScriptKind};
 use bota_proto::{Cheat, HeroId, Order, SlotId, Target, Team, Vec2};
 
 fn lua(side: Team, slot: SlotId, source: &[u8]) -> LuaTeam {
-    let mut lua = LuaTeam::new(
-        side,
-        &[BotSeat {
-            slot,
-            hero: HeroId::SHADOW_FIEND,
-        }],
-        Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    )
-    .expect("team");
+    let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
     lua.set_gc_stress(GcStress::Full);
     lua.add_script(slot, ScriptKind::Takeover, "glyph_queries", source)
         .expect("script");

@@ -856,13 +856,7 @@ fn burst_opens_at_owner_level_ten_and_shield_at_twenty_and_no_point_buys_them() 
             "and no point opens it"
         );
     }
-    world.advance_trusted(&[Command {
-        slot: SlotId(0),
-        unit: Some(wire_id(courier)),
-        order: learn,
-        queue: false,
-        seq: 0,
-    }]);
+    world.advance_trusted(&[crate::game::tests::support::cmd(0, Some(courier), learn)]);
     assert_eq!(at(&world, courier, 2).level, 0, "a point bought nothing");
     let courier = raise_owner(&mut world, rules::COURIER_BURST_LEVEL);
     assert_eq!(at(&world, courier, 2).level, 1);

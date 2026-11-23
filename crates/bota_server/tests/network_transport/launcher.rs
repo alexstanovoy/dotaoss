@@ -8,11 +8,11 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bota_client_core::{ClientSession, IssuedOrder, Link, Outcome, PlayError, UnpackedReplay};
+use bota_client_core::{ClientSession, IssuedOrder, Link, Outcome, PlayError};
 use bota_core::fountain_pos;
 use bota_proto::{
-    AbortReason, FrameReader, HeroId, MatchReport, Order, ReplayRecord, SeatKey, ServerMsg, SlotId,
-    Target, Team, decode_match_report,
+    AbortReason, HeroId, MatchReport, Order, ReplayRecord, SeatKey, ServerMsg, SlotId, Target,
+    Team, decode_match_report,
 };
 
 /// How long a test waits for the server binary to speak or exit. It guards against a hang
@@ -197,17 +197,7 @@ fn a_match_played_to_its_end_says_its_result_on_one_line_and_exits_0() {
 
 /// The frames of a replay, unpacked to the end of its stream: a stream cut off mid-way fails.
 fn replay_records(path: &std::path::Path) -> Vec<ReplayRecord> {
-    let mut bytes = Vec::new();
-    UnpackedReplay::new(std::fs::File::open(path).expect("the replay"))
-        .read_to_end(&mut bytes)
-        .expect("the replay's stream is closed whole");
-    let mut reader = FrameReader::new();
-    reader.push(&bytes);
-    let mut records = Vec::new();
-    while let Some(record) = reader.next_message().expect("a whole record") {
-        records.push(record);
-    }
-    records
+    crate::common::replay_records(path)
 }
 
 /// The long match behind the docker `--ulimit fsize` bug: a replay growing past the process's file

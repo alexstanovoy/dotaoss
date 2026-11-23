@@ -126,10 +126,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "import_common"
+version = "0.1.0"
+dependencies = [
+ "heatel",
+]
+
+[[package]]
 name = "import_map"
 version = "0.1.0"
 dependencies = [
  "heatel",
+ "import_common",
  "sha2",
 ]
 

@@ -2,8 +2,8 @@ mod conditions;
 use crate::support;
 
 use bota_client_core::{ClientSession, IssuedOrder};
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ModuleBank};
-use bota_proto::{Cheat, HeroId, Order, ServerMsg, SlotId, Target, Team, Vec2};
+use bota_lua::{Limits, LuaTeam, ModuleBank};
+use bota_proto::{Cheat, HeroId, Order, SlotId, Target, Team, Vec2};
 use bota_server::local::LocalMatch;
 
 fn laning(side: Team, slot: SlotId, think: &str) -> LuaTeam {
@@ -16,49 +16,13 @@ fn laning(side: Team, slot: SlotId, think: &str) -> LuaTeam {
     modules
         .insert("item_purchase_generic", b"function ItemPurchaseThink() end")
         .expect("purchase");
-    let mut team = LuaTeam::new(
-        side,
-        &[BotSeat {
-            slot,
-            hero: HeroId::SHADOW_FIEND,
-        }],
-        Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    )
-    .expect("team");
+    let mut team = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
     team.set_modules(modules).expect("modules");
     team.load_pack().expect("pack");
     team
 }
 
-fn advance(
-    local: &mut LocalMatch,
-    sessions: &mut [ClientSession],
-    seat: usize,
-    orders: &[IssuedOrder],
-) {
-    let sent: Vec<_> = orders
-        .iter()
-        .map(|&order| sessions[seat].issue(order).expect("issue"))
-        .collect();
-    let mut batches: Vec<&[_]> = vec![&[]; sessions.len()];
-    batches[seat] = &sent;
-    for (session, stream) in sessions
-        .iter_mut()
-        .zip(local.step(&batches).expect("server step"))
-    {
-        assert!(
-            !stream
-                .iter()
-                .any(|message| matches!(message, ServerMsg::OrderRejected { .. })),
-            "fixture and bot orders must be accepted: {stream:?}"
-        );
-        support::fold(session, stream);
-    }
-}
+use crate::support::step_issued as advance;
 
 /// Open mid-lane ground clear of both tier ones (the Radiant one stands at
 /// (7982, 7984)).

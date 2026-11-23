@@ -852,31 +852,6 @@ fn the_assists(events: &[crate::game::Event]) -> Option<u16> {
     })
 }
 
-/// Dota's wiki: damage to a hero credits its dealer an assist when an ally kills it soon after.
-#[test]
-fn an_ally_that_hurt_a_hero_a_moment_before_it_fell_is_told_as_an_assist() {
-    let (mut world, killer, _, prey) = a_hero_the_second_seat_has_hurt();
-    let mut events = Vec::new();
-    world.bury(vec![(prey, Some(killer))], &mut events);
-    assert_eq!(
-        the_assists(&events),
-        Some(0b10),
-        "seat 1 assisted, seat 0 killed"
-    );
-    assert_eq!(world.seats[1].assists, 1, "and the scoreboard counts it");
-    assert_eq!(world.seats[0].assists, 0, "the killer is no assist");
-}
-
-#[test]
-fn an_ally_that_hurt_a_hero_long_before_it_fell_is_no_assist() {
-    let (mut world, killer, _, prey) = a_hero_the_second_seat_has_hurt();
-    world.tick += crate::game::KILL_CREDIT_WINDOW_TICKS + 1;
-    let mut events = Vec::new();
-    world.bury(vec![(prey, Some(killer))], &mut events);
-    assert_eq!(the_assists(&events), Some(0));
-    assert_eq!(world.seats[1].assists, 0);
-}
-
 /// Liquipedia credits a creep finish after one hero damager to that hero.
 /// No self-assist follows from that credit; it is not a separate quoted rule.
 /// https://liquipedia.net/dota2/Gold#Hero_kills

@@ -6,19 +6,17 @@ use std::path::{Path, PathBuf};
 use heatel::kv3::Value;
 use heatel::physics::Physics;
 use heatel::world::{EntityLump, GridNav};
-use heatel::{Budget, DirSource, Resource, Vpk, find_game_dir};
+use heatel::{Budget, DirSource, Resource, Vpk};
+pub use import_common::{DOTA_PATH_VARIABLE, build};
 use sha2::{Digest, Sha256};
 
 /// Most entity lumps one map spawns with: its own and the layers it switches on.
 const MAX_LUMPS: usize = 16;
 /// Most trigger models one map's volumes name.
 const MAX_MODELS: usize = 256;
-/// Largest `steam.inf` read: the file is a few hundred bytes.
-const MAX_STEAM_INF: u64 = 64 << 10;
 
 /// The map source can be selected independently of the other data tools.
 pub const MAP_SOURCE_VARIABLE: &str = "BOTA_MAP_SOURCE_PATH";
-pub const DOTA_PATH_VARIABLE: &str = "BOTA_DOTA_PATH";
 
 /// Where a map's package lies in an install.
 #[derive(Clone, Copy)]
@@ -69,27 +67,7 @@ pub fn install_folder(dota: Option<&Path>) -> Option<PathBuf> {
 
 /// Resolves the package tree, preferring an explicitly named folder.
 pub fn game_dir(dota: Option<&Path>) -> Result<PathBuf, String> {
-    let game = match install_folder(dota) {
-        None => find_game_dir(None).ok_or(format!(
-            "no Dota 2 install found in a Steam library; pass --dota or set {DOTA_PATH_VARIABLE}"
-        ))?,
-        Some(folder) => {
-            if !folder.is_absolute() {
-                return Err(format!(
-                    "the install {folder:?} is not an absolute path: name the \"dota 2 beta\" \
-                     folder in full"
-                ));
-            }
-            let game = folder.join("game/dota");
-            if !game.join("pak01_dir.vpk").is_file() {
-                return Err(format!(
-                    "the folder {folder:?} has no game/dota/pak01_dir.vpk"
-                ));
-            }
-            game
-        }
-    };
-    Ok(game)
+    import_common::game_dir(install_folder(dota).as_deref(), false)
 }
 
 fn map_directory(game: &Path, package: Package) -> Result<PathBuf, String> {
@@ -132,35 +110,6 @@ pub fn fingerprint(game: &Path, package: Package) -> Result<String, String> {
         write!(checksum, "{byte:02x}").expect("writing to a string");
     }
     Ok(checksum)
-}
-
-/// `client <ClientVersion> (<VersionDate>)` of the install's `game/dota/steam.inf`, as
-/// `tools/import_items` names the build its tables were read from.
-pub fn build(game: &Path) -> Result<String, String> {
-    let path = game.join("steam.inf");
-    let size = std::fs::metadata(&path)
-        .map_err(|e| format!("{path:?}: {e}"))?
-        .len();
-    if size > MAX_STEAM_INF {
-        return Err(format!(
-            "{path:?}: {size} bytes, expected at most {MAX_STEAM_INF}"
-        ));
-    }
-    let inf = std::fs::read_to_string(&path).map_err(|e| format!("{path:?}: {e}"))?;
-    let field = |name: &str| {
-        inf.lines()
-            .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
-            .map(str::trim)
-            .filter(|value| {
-                !value.is_empty() && value.chars().all(|c| c.is_ascii_graphic() || c == ' ')
-            })
-            .ok_or(format!("{path:?}: no {name}"))
-    };
-    Ok(format!(
-        "client {} ({})",
-        field("ClientVersion")?,
-        field("VersionDate")?
-    ))
 }
 
 impl Map {

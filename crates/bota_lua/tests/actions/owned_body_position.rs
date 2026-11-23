@@ -1,7 +1,7 @@
 use crate::support;
 
 use bota_client_core::{ClientSession, IssuedOrder};
-use bota_lua::{BotSeat, GcStress, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{GcStress, LuaTeam, ScriptKind};
 use bota_proto::{
     Cheat, EntityId, HeroId, ItemId, ModifierSpec, Order, SlotId, Target, Team, Vec2,
 };
@@ -10,22 +10,7 @@ use bota_server::{
     local::LocalMatch,
 };
 
-#[track_caller]
-fn step(
-    local: &mut LocalMatch,
-    sessions: &mut [ClientSession],
-    orders: &[&[bota_proto::OutgoingOrder]],
-) {
-    for (session, stream) in sessions.iter_mut().zip(local.step(orders).expect("step")) {
-        assert!(
-            !stream
-                .iter()
-                .any(|message| matches!(message, bota_proto::ServerMsg::OrderRejected { .. })),
-            "ordinary orders are accepted"
-        );
-        support::fold(session, stream);
-    }
-}
+use crate::support::step_accepted as step;
 
 fn cheat(world: &mut World, slot: SlotId, unit: Entity, cheat: Cheat) {
     world
@@ -143,19 +128,7 @@ fn kill_and_expire(
 }
 
 fn script(side: Team, slot: SlotId, position: Vec2) -> LuaTeam {
-    let mut lua = LuaTeam::new(
-        side,
-        &[BotSeat {
-            slot,
-            hero: HeroId::SHADOW_FIEND,
-        }],
-        Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    )
-    .expect("team");
+    let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
     lua.set_gc_stress(GcStress::Full);
     let source = format!(
         r#"

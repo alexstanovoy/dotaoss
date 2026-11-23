@@ -2,8 +2,7 @@
 
 use bota_core::rules;
 use bota_proto::{
-    Cheat, HeroId, ItemId, MapId, Order, OutgoingOrder, Pick, ServerMsg, SlotId, Team, TickMode,
-    Vec2, WorldView,
+    Cheat, ItemId, MapId, Order, OutgoingOrder, ServerMsg, SlotId, Team, Vec2, WorldView,
 };
 use bota_server::{
     game::{MatchConfig, OrderDelay},
@@ -26,33 +25,10 @@ impl Match {
     }
 
     fn with_options(immortal_heroes: bool, runes: bota_proto::RuneSet) -> Self {
-        let map = bota_core::map_of(MapId(2));
         let config = MatchConfig {
-            match_id: 1,
-            master_key: [3; 32],
-            stream: 1,
-            picks: [Team::Radiant, Team::Radiant, Team::Dire]
-                .into_iter()
-                .enumerate()
-                .map(|(index, team)| Pick {
-                    slot: SlotId(index as u8),
-                    team,
-                    hero: HeroId::SHADOW_FIEND,
-                })
-                .collect(),
-            map: map.id,
-            mode: TickMode::Lockstep,
-            ack_timeout_ticks: 150,
-            cheats: true,
-            spawn_modifiers: Vec::new(),
-            immortal_structures: true,
             immortal_heroes,
-            starting_gold_lost: Vec::new(),
-            objectives: map.default_objectives,
             runes,
-            catalogue: bota_core::Catalogue::FULL,
-            economy_events: Vec::new(),
-            neutral_items: false,
+            ..crate::common::match_config(MapId(2), &[Team::Radiant, Team::Radiant, Team::Dire])
         };
         let (game, streams) = LocalMatch::new(&config, &[OrderDelay::NONE; 3]).expect("match");
         let mut result = Self {
@@ -268,32 +244,6 @@ fn a_cheated_headdress_emits_regeneration_to_allies_and_lingers_after_they_leave
         before,
         "the aura expires out of range; hero={:?}",
         game.hero(1)
-    );
-}
-
-#[test]
-fn a_pool_cheat_sets_missing_health_and_mana_without_playing_the_match() {
-    let mut game = Match::new();
-    game.cheat(
-        1,
-        Cheat::SetPools {
-            health: 25,
-            mana: 10,
-        },
-    );
-    let hero = game.hero(1);
-    assert!(
-        (hero.hp - hero.max_hp / 4).abs() <= 1,
-        "health is a quarter full: {hero:?}"
-    );
-    assert!(
-        (hero.mana - hero.max_mana / 10).abs() <= 1,
-        "mana is a tenth full"
-    );
-    assert_eq!(
-        game.hero(0).hp,
-        game.hero(0).max_hp,
-        "another seat's pools are untouched"
     );
 }
 

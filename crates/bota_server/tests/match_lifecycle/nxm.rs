@@ -43,9 +43,7 @@ fn opts(players: u8, reserved: Vec<ReservedSeat>, replay: Option<PathBuf>) -> Se
 }
 
 fn serve(opts: ServerOpts) -> (String, thread::JoinHandle<std::io::Result<MatchEnd>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
-    let address = listener.local_addr().expect("bound").to_string();
-    (address, thread::spawn(move || run(listener, opts)))
+    crate::common::serve_result(opts)
 }
 
 /// A link that leaves the match for good once it has acknowledged `leave_at`.

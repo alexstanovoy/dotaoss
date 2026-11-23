@@ -1,7 +1,7 @@
 use crate::support;
 
 use bota_client_core::IssuedOrder;
-use bota_lua::{BotSeat, GcStress, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{GcStress, ScriptKind};
 use bota_proto::{Cheat, HeroId, ItemId, ItemSlot, Order, SlotId, Target, Team, Vec2};
 
 #[test]
@@ -41,19 +41,7 @@ fn ability_metadata_identifies_talents_ultimates_and_training_after_real_learnin
         {
             support::fold(session, stream);
         }
-        let mut lua = LuaTeam::new(
-            side,
-            &[BotSeat {
-                slot,
-                hero: HeroId::SHADOW_FIEND,
-            }],
-            Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
-        )
-        .expect("team");
+        let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
         lua.set_gc_stress(GcStress::Full);
         let source = r#"
             local phase, skill, ultimate, talent, item = 0, nil, nil, nil, nil

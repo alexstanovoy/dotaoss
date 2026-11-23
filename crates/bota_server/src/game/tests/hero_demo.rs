@@ -8,7 +8,7 @@ use bota_proto::{
     PlayerView, RejectReason, ServerMsg, SlotId, Target, Team, UnitKind, UnitView, Vec2, WorldView,
 };
 
-use super::support::config;
+use super::support::{LocalDriver, config};
 use crate::game::{MatchConfig, OrderDelay};
 use crate::local::LocalMatch;
 
@@ -22,14 +22,29 @@ const DEMO_WAIT: u32 = rules::DEMO_RESPAWN_SECONDS * rules::TICKS_PER_SECOND;
 
 /// A one-seat match, as a Demo Hero is started, and what its seat was last sent.
 struct Demo {
-    local: LocalMatch,
-    seq: u32,
-    view: Option<WorldView>,
-    rejected: Vec<RejectReason>,
-    over: bool,
+    driver: LocalDriver<1>,
+}
+
+impl std::ops::Deref for Demo {
+    type Target = LocalDriver<1>;
+    fn deref(&self) -> &Self::Target {
+        &self.driver
+    }
+}
+
+impl std::ops::DerefMut for Demo {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.driver
+    }
 }
 
 impl Demo {
+    fn from_config(cfg: &MatchConfig) -> Demo {
+        Demo {
+            driver: LocalDriver::new(cfg, false, false),
+        }
+    }
+
     fn on(map: MapId) -> Demo {
         let cfg = MatchConfig {
             map,
@@ -38,64 +53,32 @@ impl Demo {
             runes: map_of(map).default_runes,
             ..config()
         };
-        let (local, opening) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("a match");
-        let mut demo = Demo {
-            local,
-            seq: 0,
-            view: None,
-            rejected: Vec::new(),
-            over: false,
-        };
-        demo.take(opening);
-        demo
-    }
-
-    fn take(&mut self, streams: Vec<Vec<ServerMsg>>) {
-        self.rejected.clear();
-        for msg in streams.into_iter().flatten() {
-            match msg {
-                ServerMsg::Snapshot { view } => self.view = Some(view),
-                ServerMsg::OrderRejected { reason, .. } => self.rejected.push(reason),
-                ServerMsg::MatchOver { .. } => self.over = true,
-                _ => {}
-            }
-        }
+        Self::from_config(&cfg)
     }
 
     fn step(&mut self, orders: &[Order]) {
         let named: Vec<_> = orders.iter().map(|&order| (None, order)).collect();
-        self.step_naming(&named);
+        self.driver.step_naming([&named]);
     }
 
     /// One tick with these orders, each to the unit it names (nobody: one's hero).
     fn step_naming(&mut self, orders: &[(Option<EntityId>, Order)]) {
-        let seen = self.local.tick();
-        let out: Vec<OutgoingOrder> = orders
-            .iter()
-            .map(|&(unit, order)| {
-                self.seq += 1;
-                OutgoingOrder {
-                    seq: self.seq,
-                    unit,
-                    order,
-                    seen,
-                    queue: false,
-                }
-            })
-            .collect();
-        let streams = self.local.step(&[&out]).expect("a step");
-        self.take(streams);
+        self.driver.step_naming([orders]);
     }
 
     fn cheat(&mut self, cheat: Cheat) {
         self.step(&[Order::Cheat { cheat }]);
-        assert_eq!(self.rejected, [], "{cheat:?} was turned down");
+        assert_eq!(self.driver.rejected[0], [], "{cheat:?} was turned down");
     }
 
     /// One order to a unit, which must not be turned down.
     fn order(&mut self, unit: EntityId, order: Order) {
         self.step_naming(&[(Some(unit), order)]);
-        assert_eq!(self.rejected, [], "{order:?} to {unit:?} was turned down");
+        assert_eq!(
+            self.driver.rejected[0],
+            [],
+            "{order:?} to {unit:?} was turned down"
+        );
     }
 
     /// A cheat aimed at a unit, which must not be turned down.
@@ -136,13 +119,11 @@ impl Demo {
     }
 
     fn run(&mut self, ticks: u32) {
-        for _ in 0..ticks {
-            self.step(&[]);
-        }
+        self.driver.run(ticks);
     }
 
     fn view(&self) -> &WorldView {
-        self.view.as_ref().expect("a snapshot was sent")
+        self.driver.view(0)
     }
 
     fn me(&self) -> &PlayerView {
@@ -398,7 +379,7 @@ fn nothing_the_player_does_ends_the_hero_demo() {
         demo.run(DEMO_WAIT - 1);
     }
     demo.run(2 * 60 * rules::TICKS_PER_SECOND);
-    assert!(!demo.over, "the hero demo ended");
+    assert!(demo.over.is_none(), "the hero demo ended");
     assert!(demo.hero().is_some(), "the hero stands");
 }
 
@@ -534,7 +515,7 @@ fn a_purchase_in_the_hero_demo_costs_nothing() {
         item: ItemId::BLINK_DAGGER,
     }]);
     assert_eq!(
-        demo.rejected,
+        demo.rejected[0],
         [],
         "a Blink Dagger costs more than the starting gold"
     );
@@ -568,7 +549,11 @@ fn the_panel_cannot_remove_the_players_own_hero_nor_aim_at_nothing() {
                 cheat: Cheat::RemoveHero,
             },
         )]);
-        assert_eq!(demo.rejected, [RejectReason::BadCheat], "aimed at {unit:?}");
+        assert_eq!(
+            demo.rejected[0],
+            [RejectReason::BadCheat],
+            "aimed at {unit:?}"
+        );
     }
     assert!(demo.hero().is_some());
 }
@@ -591,128 +576,6 @@ const PANEL_CHEATS: [Cheat; 3] = [
     Cheat::MaxAbilities,
     Cheat::UnlearnAbilities,
 ];
-
-#[test]
-fn a_match_without_cheats_refuses_the_hero_demos_cheats_and_control_of_other_heroes() {
-    // What a matchmaking service launches for people playing each other, rated or a lobby
-    // without cheats, and a match started directly: none honours cheats.
-    let cfg = MatchConfig {
-        picks: super::support::fiend_against_fiend(),
-        ..config()
-    };
-    assert!(!cfg.cheats);
-    let (mut local, opening) =
-        LocalMatch::new(&cfg, &[OrderDelay::NONE, OrderDelay::NONE]).expect("a match");
-    let enemy = opening[0]
-        .iter()
-        .find_map(|msg| match msg {
-            ServerMsg::Snapshot { view } => view.player(SlotId(1)).and_then(|row| row.unit),
-            _ => None,
-        })
-        .expect("the other side's hero in Seat 0's opening snapshot");
-    assert_eq!(
-        local.handle_of(0, local.hero_of(1).expect("seat 1 hero")),
-        Some(enemy),
-        "handle must resolve to Seat 1's hero in Seat 0's wire namespace"
-    );
-    let mut seq = 0;
-    for cheat in PANEL_CHEATS {
-        for (unit, why) in [
-            (None, RejectReason::NoCheats),
-            (Some(enemy), RejectReason::NotYourUnit),
-        ] {
-            seq += 1;
-            let order = OutgoingOrder {
-                seq,
-                unit,
-                order: Order::Cheat { cheat },
-                seen: local.tick(),
-                queue: false,
-            };
-            let streams = local.step(&[&[order], &[]]).expect("a step");
-            let refused: Vec<_> = streams[0]
-                .iter()
-                .filter_map(|msg| match msg {
-                    ServerMsg::OrderRejected { reason, .. } => Some(*reason),
-                    _ => None,
-                })
-                .collect();
-            assert_eq!(refused, [why], "{cheat:?} aimed at {unit:?}");
-        }
-    }
-    // Nor does anyone order the other side's hero.
-    seq += 1;
-    let order = OutgoingOrder {
-        seq,
-        unit: Some(enemy),
-        order: Order::Move {
-            target: Target::None,
-        },
-        seen: local.tick(),
-        queue: false,
-    };
-    let streams = local.step(&[&[order], &[]]).expect("a step");
-    assert!(
-        streams[0].iter().any(|msg| matches!(
-            msg,
-            ServerMsg::OrderRejected {
-                reason: RejectReason::NotYourUnit,
-                ..
-            }
-        )),
-        "the other side's hero took an order"
-    );
-}
-
-#[test]
-fn with_cheats_on_a_player_still_cannot_order_another_players_hero() {
-    let cfg = MatchConfig {
-        picks: super::support::fiend_against_fiend(),
-        cheats: true,
-        ..config()
-    };
-    let (mut local, opening) =
-        LocalMatch::new(&cfg, &[OrderDelay::NONE, OrderDelay::NONE]).expect("a match");
-    let other = opening[0]
-        .iter()
-        .find_map(|msg| match msg {
-            ServerMsg::Snapshot { view } => view.player(SlotId(1)).and_then(|row| row.unit),
-            _ => None,
-        })
-        .expect("the other player's hero in Seat 0's opening snapshot");
-    assert_eq!(
-        local.handle_of(0, local.hero_of(1).expect("seat 1 hero")),
-        Some(other),
-        "handle must resolve to Seat 1's hero in Seat 0's wire namespace"
-    );
-    for order in [
-        Order::Move {
-            target: Target::None,
-        },
-        Order::Cheat {
-            cheat: Cheat::Levels { count: 1 },
-        },
-    ] {
-        let given = OutgoingOrder {
-            seq: 1,
-            unit: Some(other),
-            order,
-            seen: local.tick(),
-            queue: false,
-        };
-        let streams = local.step(&[&[given], &[]]).expect("a step");
-        assert!(
-            streams[0].iter().any(|msg| matches!(
-                msg,
-                ServerMsg::OrderRejected {
-                    reason: RejectReason::NotYourUnit,
-                    ..
-                }
-            )),
-            "{order:?} reached another player's hero"
-        );
-    }
-}
 
 /// The demo map's Radiant tower, whose footprint nothing may stand in.
 fn radiant_tower() -> Vec2 {
@@ -805,7 +668,7 @@ fn a_bought_back_hero_of_the_hero_demo_rises_where_it_fell_and_owes_no_longer_wa
     demo.cheat(Cheat::Teleport { at: spot });
     let fell = demo.kill_hero();
     demo.step(&[Order::Buyback]);
-    assert_eq!(demo.rejected, [], "buyback is there as anywhere");
+    assert_eq!(demo.rejected[0], [], "buyback is there as anywhere");
     let risen = demo.hero().expect("bought back at once").pos;
     assert!(
         near(risen, fell, 150),
@@ -885,10 +748,20 @@ fn a_hero_rises_at_its_fountain_only_when_it_fell_within_the_enemy_fountains_rea
 /// Two players in one match with cheats on, Radiant in seat 0 and Dire in seat 1, as a lobby
 /// whose owner turned cheats on plays the Hero Demo.
 struct Pair {
-    local: LocalMatch,
-    seq: u32,
-    views: [Option<WorldView>; 2],
-    rejected: [Vec<RejectReason>; 2],
+    driver: LocalDriver<2>,
+}
+
+impl std::ops::Deref for Pair {
+    type Target = LocalDriver<2>;
+    fn deref(&self) -> &Self::Target {
+        &self.driver
+    }
+}
+
+impl std::ops::DerefMut for Pair {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.driver
+    }
 }
 
 impl Pair {
@@ -901,56 +774,9 @@ impl Pair {
             runes: map_of(map).default_runes,
             ..config()
         };
-        let (local, opening) =
-            LocalMatch::new(&cfg, &[OrderDelay::NONE, OrderDelay::NONE]).expect("a match");
-        let mut pair = Pair {
-            local,
-            seq: 0,
-            views: [None, None],
-            rejected: [Vec::new(), Vec::new()],
-        };
-        pair.take(opening);
-        pair
-    }
-
-    fn take(&mut self, streams: Vec<Vec<ServerMsg>>) {
-        for (seat, stream) in streams.into_iter().enumerate() {
-            self.rejected[seat].clear();
-            for msg in stream {
-                match msg {
-                    ServerMsg::Snapshot { view } => self.views[seat] = Some(view),
-                    ServerMsg::OrderRejected { reason, .. } => self.rejected[seat].push(reason),
-                    _ => {}
-                }
-            }
+        Pair {
+            driver: LocalDriver::new(&cfg, false, false),
         }
-    }
-
-    /// One tick in which `seat` gives one order naming `unit`.
-    fn give(&mut self, seat: usize, unit: Option<EntityId>, order: Order) {
-        self.seq += 1;
-        let given = [OutgoingOrder {
-            seq: self.seq,
-            unit,
-            order,
-            seen: self.local.tick(),
-            queue: false,
-        }];
-        let mut orders: [&[OutgoingOrder]; 2] = [&[], &[]];
-        orders[seat] = &given;
-        let streams = self.local.step(&orders).expect("a step");
-        self.take(streams);
-    }
-
-    fn run(&mut self, ticks: u32) {
-        for _ in 0..ticks {
-            let streams = self.local.step(&[&[], &[]]).expect("a step");
-            self.take(streams);
-        }
-    }
-
-    fn view(&self, seat: usize) -> &WorldView {
-        self.views[seat].as_ref().expect("a snapshot")
     }
 
     /// The hero seat 1 stands up on its own side with the panel's ALLY, a created hero of Dire.
@@ -1109,7 +935,7 @@ fn an_order_naming_a_removed_hero_is_refused_even_after_its_place_is_taken_again
     };
     demo.step_naming(&[(Some(removed), still)]);
     assert_eq!(
-        demo.rejected,
+        demo.rejected[0],
         [RejectReason::NotYourUnit],
         "the removed hero took an order"
     );
@@ -1122,7 +948,7 @@ fn an_order_naming_a_removed_hero_is_refused_even_after_its_place_is_taken_again
     assert_ne!(next, removed);
     demo.step_naming(&[(Some(removed), still)]);
     assert_eq!(
-        demo.rejected,
+        demo.rejected[0],
         [RejectReason::NotYourUnit],
         "the old handle reached the new hero"
     );
@@ -1571,15 +1397,7 @@ fn removing_a_created_hero_channelling_a_twin_gate_warp_puts_both_gates_out() {
         runes: bota_proto::RuneSet::NONE,
         ..config()
     };
-    let (local, opening) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("a match");
-    let mut demo = Demo {
-        local,
-        seq: 0,
-        view: None,
-        rejected: Vec::new(),
-        over: false,
-    };
-    demo.take(opening);
+    let mut demo = Demo::from_config(&cfg);
     demo.cheat(Cheat::AllVision { on: true });
 
     let gate_pos = DOTA_TWIN_GATES[0].at;
@@ -1652,15 +1470,7 @@ fn removing_a_created_hero_channelling_an_outpost_capture_releases_capture_progr
         runes: bota_proto::RuneSet::NONE,
         ..config()
     };
-    let (local, opening) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("a match");
-    let mut demo = Demo {
-        local,
-        seq: 0,
-        view: None,
-        rejected: Vec::new(),
-        over: false,
-    };
-    demo.take(opening);
+    let mut demo = Demo::from_config(&cfg);
     demo.cheat(Cheat::AllVision { on: true });
     demo.cheat(Cheat::StartGame);
     demo.run(2);
@@ -1753,7 +1563,7 @@ fn removing_a_created_hero_channelling_an_outpost_capture_releases_capture_progr
     demo.step(&[Order::Move {
         target: Target::Unit(outpost),
     }]);
-    assert_eq!(demo.rejected, []);
+    assert_eq!(demo.rejected[0], []);
     let mut channel_ticks = 0u32;
     for _ in 0..2 * CAPTURE_TICKS {
         demo.run(1);
@@ -1973,7 +1783,7 @@ fn deferred_cast_point_wait_overflow_on_a_controlled_hero_refuses_to_the_giver()
     );
     demo.step_naming(&[(Some(sf), cast_raze)]);
     assert_eq!(
-        demo.rejected,
+        demo.rejected[0],
         [RejectReason::QueueFull],
         "the giver must receive QueueFull when overflowing a controlled hero's cast-point wait"
     );
@@ -2219,7 +2029,7 @@ fn items_of_a_removed_hero_held_by_another_unit_become_that_holders() {
     demo.step(&[Order::Sell {
         slot: ItemSlot(blink_slot as u8),
     }]);
-    assert_eq!(demo.rejected, [RejectReason::NotYourItem]);
+    assert_eq!(demo.rejected[0], [RejectReason::NotYourItem]);
 
     // Remove hero A, then spawn hero B reusing SlotId(1).
     demo.cheat_at(hero_a, Cheat::RemoveHero);
@@ -2247,7 +2057,7 @@ fn items_of_a_removed_hero_held_by_another_unit_become_that_holders() {
     demo.step(&[Order::Sell {
         slot: ItemSlot(blink_slot as u8),
     }]);
-    assert_eq!(demo.rejected, [], "holder can sell the transferred item");
+    assert_eq!(demo.rejected[0], [], "holder can sell the transferred item");
     assert!(
         demo.me().gold.expect("own gold") > own_gold_before,
         "holder received the sale gold"
@@ -2293,7 +2103,7 @@ fn aimed_body_cheats_on_a_dead_created_hero_refuse_with_hero_dead_like_own_dead_
     for cheat in body_cheats {
         demo.step(&[Order::Cheat { cheat }]);
         assert_eq!(
-            demo.rejected,
+            demo.rejected[0],
             [RejectReason::HeroDead],
             "own dead hero must refuse {cheat:?} with HeroDead"
         );
@@ -2309,7 +2119,7 @@ fn aimed_body_cheats_on_a_dead_created_hero_refuse_with_hero_dead_like_own_dead_
     for cheat in body_cheats {
         demo.step_naming(&[(Some(pudge), Order::Cheat { cheat })]);
         assert_eq!(
-            demo.rejected,
+            demo.rejected[0],
             [RejectReason::HeroDead],
             "dead created hero must refuse {cheat:?} with HeroDead"
         );
@@ -2331,15 +2141,7 @@ fn hero_scoped_cheats_aimed_at_an_illusion_are_refused_as_not_a_hero_and_never_h
         runes: RuneSet::of(RuneKind::Illusion),
         ..config()
     };
-    let (local, opening) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("a match");
-    let mut demo = Demo {
-        local,
-        seq: 0,
-        view: None,
-        rejected: Vec::new(),
-        over: false,
-    };
-    demo.take(opening);
+    let mut demo = Demo::from_config(&cfg);
     demo.cheat(Cheat::AllVision { on: true });
 
     let rune_spot = map_of(map).rune_spots[0].at;
@@ -2405,7 +2207,7 @@ fn hero_scoped_cheats_aimed_at_an_illusion_are_refused_as_not_a_hero_and_never_h
     ] {
         demo.step_naming(&[(Some(illusion), Order::Cheat { cheat })]);
         assert_eq!(
-            demo.rejected,
+            demo.rejected[0],
             [RejectReason::NotAHero],
             "{cheat:?} aimed at a created hero's illusion must be refused as NotAHero"
         );
@@ -2434,6 +2236,15 @@ fn a_match_without_cheats_refuses_every_order_kind_aimed_at_another_players_hero
             .handle_of(0, pair.local.hero_of(1).expect("seat 1 hero")),
         Some(enemy)
     );
+    for cheat in PANEL_CHEATS {
+        for (unit, why) in [
+            (None, RejectReason::NoCheats),
+            (Some(enemy), RejectReason::NotYourUnit),
+        ] {
+            pair.give(0, unit, Order::Cheat { cheat });
+            assert_eq!(pair.rejected[0], [why], "{cheat:?} aimed at {unit:?}");
+        }
+    }
     for order in [
         Order::Move {
             target: Target::None,
@@ -2807,15 +2618,7 @@ fn demo_of(hero: HeroId) -> Demo {
         ..config()
     };
     cfg.picks[0].hero = hero;
-    let (local, opening) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("a match");
-    let mut demo = Demo {
-        local,
-        seq: 0,
-        view: None,
-        rejected: Vec::new(),
-        over: false,
-    };
-    demo.take(opening);
+    let mut demo = Demo::from_config(&cfg);
     demo.run(1);
     demo
 }
@@ -2897,7 +2700,7 @@ fn a_learn_ability_cheat_raises_one_ability_of_the_selected_enemy_without_a_poin
         },
     )]);
     assert_eq!(
-        demo.rejected,
+        demo.rejected[0],
         [RejectReason::BadCheat],
         "an ability at its last level takes no more"
     );
@@ -2908,7 +2711,7 @@ fn a_learn_ability_cheat_raises_one_ability_of_the_selected_enemy_without_a_poin
         },
     )]);
     assert_eq!(
-        demo.rejected,
+        demo.rejected[0],
         [RejectReason::BadCheat],
         "a slot the hero has not"
     );
@@ -2940,7 +2743,7 @@ fn a_free_level_leaves_the_heros_own_point_for_an_ordinary_learn_at_the_same_lev
     demo.step(&[Order::Learn {
         slot: AbilitySlot(1),
     }]);
-    assert_eq!(demo.rejected, [], "the point was not spent by the cheat");
+    assert_eq!(demo.rejected[0], [], "the point was not spent by the cheat");
     demo.run(1);
     assert_eq!(
         levels(&demo)[1],
@@ -2981,7 +2784,7 @@ fn a_secret_shop_item_is_still_refused_far_from_the_shops_on_the_dota_map() {
     demo.step(&[Order::Buy {
         item: secret_item(),
     }]);
-    assert_eq!(demo.rejected, [RejectReason::NotAtShop]);
+    assert_eq!(demo.rejected[0], [RejectReason::NotAtShop]);
 }
 
 #[test]

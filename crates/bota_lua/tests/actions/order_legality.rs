@@ -1,7 +1,7 @@
 use crate::support;
 
 use bota_client_core::{ClientSession, MatchStatic, SessionOptions};
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::ScriptKind;
 use bota_proto::{Fixed, HeroId, ItemId, SlotId, Team};
 use bota_server::game::{HeldRune, ItemStack};
 
@@ -171,19 +171,7 @@ fn session_from(
 }
 
 fn assert_lua(session: &ClientSession, hero: HeroId, source: &[u8]) {
-    let mut lua = LuaTeam::new(
-        Team::Radiant,
-        &[BotSeat {
-            slot: SlotId(0),
-            hero,
-        }],
-        Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    )
-    .expect("team");
+    let mut lua = crate::support::default_team(Team::Radiant, SlotId(0), hero);
     lua.add_script(SlotId(0), ScriptKind::Takeover, "castability", source)
         .expect("script");
     let turn = lua.think(session).expect("think");

@@ -4,18 +4,7 @@ use bota_lua::{BotSeat, GcStress, Keys, Limits, LuaTeam, ScriptKind};
 use bota_proto::{EntityId, HeroId, Order, SlotId, Target, Team, UnitView, Vec2};
 
 fn assert_move(turn: &bota_lua::TeamTurn, x: i32, y: i32) {
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
-    assert_eq!(
-        turn.bots[0].orders.len(),
-        1,
-        "the script reached its final action"
-    );
-    assert_eq!(
-        turn.bots[0].orders[0].order,
-        Order::Move {
-            target: Target::Pos(Vec2::from_ints(x, y))
-        }
-    );
+    support::assert_move_order(turn, 0, x, y);
 }
 
 fn enemy_observation(body: &UnitView, id: EntityId, position: Vec2) -> UnitView {
@@ -51,19 +40,7 @@ fn enemy_observation(body: &UnitView, id: EntityId, position: Vec2) -> UnitView 
 }
 
 fn team(team: Team, slot: SlotId) -> LuaTeam {
-    LuaTeam::new(
-        team,
-        &[BotSeat {
-            slot,
-            hero: HeroId::SHADOW_FIEND,
-        }],
-        Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    )
-    .expect("team")
+    crate::support::default_team(team, slot, HeroId::SHADOW_FIEND)
 }
 
 #[test]

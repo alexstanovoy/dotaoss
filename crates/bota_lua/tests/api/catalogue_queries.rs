@@ -3,25 +3,13 @@
     reason = "exact conversion of catalogue fixed point to the Lua coordinate convention"
 )]
 use crate::support;
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::ScriptKind;
 use bota_proto::{HeroId, SlotId, Team};
 fn run(source: &[u8]) {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     for (index, session) in sessions.iter().enumerate() {
         let slot = SlotId(index as u8);
-        let mut lua = LuaTeam::new(
-            session.team(),
-            &[BotSeat {
-                slot,
-                hero: HeroId::SHADOW_FIEND,
-            }],
-            Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
-        )
-        .unwrap();
+        let mut lua = crate::support::default_team(session.team(), slot, HeroId::SHADOW_FIEND);
         lua.add_script(slot, ScriptKind::Takeover, "catalogue_queries", source)
             .unwrap();
         let turn = lua.think(session).unwrap();

@@ -267,51 +267,6 @@ fn announced_home_shop_geometry_matches_server_execution_for_every_map_and_carri
 }
 
 #[test]
-fn a_dead_hero_at_home_buys_base_items_into_its_kit_through_orders() {
-    let (mut local, mut session) = arranged(&STATES[0]);
-    let world = local.world_mut();
-    let hero = world.seats[0].unit.unwrap();
-    world.kill_by_hp_removal(world.seats[1].unit.unwrap(), hero);
-    let dead = local.step(&[&[], &[]]).expect("death tick");
-    for message in dead.into_iter().next().unwrap() {
-        session.ingest(message, &mut ()).expect("dead snapshot");
-    }
-    assert!(local.world().seats[0].dead(), "the hero is actually dead");
-    let order = session
-        .issue(bota_client_core::IssuedOrder::hero(Order::Buy {
-            item: ItemId::IRON_BRANCH,
-        }))
-        .expect("a dead hero may issue a buy");
-    let bought = local.step(&[&[order], &[]]).expect("purchase tick");
-    for message in bought.into_iter().next().unwrap() {
-        session.ingest(message, &mut ()).expect("purchase snapshot");
-    }
-    assert!(
-        session
-            .own_player()
-            .unwrap()
-            .kit
-            .as_ref()
-            .unwrap()
-            .items
-            .iter()
-            .flatten()
-            .any(|item| item.id == ItemId::IRON_BRANCH),
-        "normal death purchases enter the persistent inventory"
-    );
-    assert!(
-        session
-            .own_player()
-            .unwrap()
-            .stash
-            .as_ref()
-            .unwrap()
-            .iter()
-            .all(Option::is_none)
-    );
-}
-
-#[test]
 fn f07_review_empty_split_recipe_is_refused_without_an_item_bought_event() {
     use bota_proto::OutgoingOrder;
     use bota_proto::{EventKind, ServerMsg};

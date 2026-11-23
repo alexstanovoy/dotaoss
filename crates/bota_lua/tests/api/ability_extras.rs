@@ -1,5 +1,5 @@
 use crate::support;
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{Keys, Limits, ScriptKind};
 use bota_proto::{Cheat, HeroId, ItemId, SlotId, Team};
 fn run(source: &[u8]) {
     let (mut local, mut sessions) =
@@ -19,19 +19,7 @@ fn run(source: &[u8]) {
     }
     for (index, session) in sessions.iter().enumerate() {
         let slot = SlotId(index as u8);
-        let mut lua = LuaTeam::new(
-            session.team(),
-            &[BotSeat {
-                slot,
-                hero: HeroId::SHADOW_FIEND,
-            }],
-            Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
-        )
-        .unwrap();
+        let mut lua = crate::support::default_team(session.team(), slot, HeroId::SHADOW_FIEND);
         lua.add_script(slot, ScriptKind::Takeover, "ability_extra", source)
             .unwrap();
         let turn = lua.think(session).unwrap();

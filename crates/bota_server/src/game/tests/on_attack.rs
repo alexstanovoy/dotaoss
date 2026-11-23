@@ -193,13 +193,7 @@ fn two_orbs_of_blight_corrupt_as_one() {
     assert_eq!(armor(&world, mark), bare - corruption().armor);
 }
 
-/// Corruption goes through spell immunity (`SpellImmunityType` `SPELL_IMMUNITY_ENEMIES_YES`) and
-/// lands on whatever an attack strikes (Liquipedia, *Orb of Blight*: it affects "Allied units",
-/// "Buildings", "Ward-type units", and excludes nothing, where Orb of Corrosion's page names
-/// "Couriers" among what it does not affect): a courier, immune to spells, a tower, a ward and an
-/// allied creep struck by a carrier of an Orb of Blight wear it.
-#[test]
-fn an_orb_of_blight_corrupts_through_spell_immunity_and_on_buildings_wards_and_allies() {
+fn assert_laid_on_non_hero_marks(item: ItemId, expected: usize) {
     let marks: [(&str, Put); 4] = [
         ("a courier", |world, at| {
             world.spawn_unit(&bota_core::COURIER, Team::Dire, at)
@@ -215,16 +209,24 @@ fn an_orb_of_blight_corrupts_through_spell_immunity_and_on_buildings_wards_and_a
         }),
     ];
     for (case, mark) in marks {
-        let (mut world, hero) = out_of_fountain_after_buying(&[ItemId::BLIGHT_STONE]);
+        let (mut world, hero) = out_of_fountain_after_buying(&[item]);
         let at = world.transform.get(hero).expect("standing").pos;
         let mark = mark(&mut world, at + Vec2::from_ints(300, 0));
         world.step();
-        world
-            .hits
-            .push_back(swing_laying(hero, mark, ItemId::BLIGHT_STONE));
+        world.hits.push_back(swing_laying(hero, mark, item));
         world.step();
-        assert_eq!(laid_on(&world, mark, ItemId::BLIGHT_STONE).0, 1, "{case}");
+        assert_eq!(laid_on(&world, mark, item).0, expected, "{case}");
     }
+}
+
+/// Corruption goes through spell immunity (`SpellImmunityType` `SPELL_IMMUNITY_ENEMIES_YES`) and
+/// lands on whatever an attack strikes (Liquipedia, *Orb of Blight*: it affects "Allied units",
+/// "Buildings", "Ward-type units", and excludes nothing, where Orb of Corrosion's page names
+/// "Couriers" among what it does not affect): a courier, immune to spells, a tower, a ward and an
+/// allied creep struck by a carrier of an Orb of Blight wear it.
+#[test]
+fn an_orb_of_blight_corrupts_through_spell_immunity_and_on_buildings_wards_and_allies() {
+    assert_laid_on_non_hero_marks(ItemId::BLIGHT_STONE, 1);
 }
 
 /// A basic dispel takes Corruption off (`SpellDispellableType` `SPELL_DISPELLABLE_YES`).
@@ -407,7 +409,8 @@ fn corruption_application(world: &World, target: Entity) -> (u32, Option<Entity>
 }
 
 #[test]
-fn a_queued_attacks_potency_changes_the_world_hash() {
+fn attack_potency_changes_the_world_hash() {
+    // Queued attack potency
     let (mut world, hero, _, target) = corruption_sources();
     let mut hit = swing_laying(hero, target, ItemId::BLIGHT_STONE);
     hit.laid.potency = bota_core::ItemPotency::ILLUSION;
@@ -415,16 +418,16 @@ fn a_queued_attacks_potency_changes_the_world_hash() {
     let before = world.hash();
     world.hits.back_mut().expect("queued strike").laid.potency =
         bota_core::ItemPotency::ILLUSION_RUNE;
-    assert_ne!(world.hash(), before);
-}
+    assert_ne!(world.hash(), before, "queued attack potency");
 
-#[test]
-fn a_debuffs_attack_potency_changes_the_world_hash() {
+    // Active debuff attack potency
     let (mut world, hero, _, target) = corruption_sources();
     land_corruption(&mut world, hero, target, bota_core::ItemPotency::ILLUSION);
     let before = world.hash();
-    let held = world.modifiers.get_mut(target).expect("modifiers");
-    let potency = held
+    let potency = world
+        .modifiers
+        .get_mut(target)
+        .expect("modifiers")
         .0
         .iter_mut()
         .find_map(|held| match &mut held.kind {
@@ -437,11 +440,9 @@ fn a_debuffs_attack_potency_changes_the_world_hash() {
         })
         .expect("Corruption");
     *potency = bota_core::ItemPotency::ILLUSION_RUNE;
-    assert_ne!(world.hash(), before);
-}
+    assert_ne!(world.hash(), before, "debuff attack potency");
 
-#[test]
-fn an_illusions_attack_potency_changes_the_world_hash() {
+    // Illusion item potency
     let (mut world, hero, _, _) = corruption_sources();
     let at = world.transform.get(hero).expect("standing").pos;
     let illusion =
@@ -452,7 +453,7 @@ fn an_illusions_attack_potency_changes_the_world_hash() {
         .get_mut(illusion)
         .expect("illusion")
         .item_potency = bota_core::ItemPotency::FULL;
-    assert_ne!(world.hash(), before);
+    assert_ne!(world.hash(), before, "illusion attack potency");
 }
 
 fn land_attack(world: &mut World, by: Entity, mark: Entity) {
@@ -621,31 +622,7 @@ fn an_orb_of_venom_poisons_once_each_cooldown() {
 /// Outside enemy hero bodies the poison has no target (Dota 7.42).
 #[test]
 fn an_orb_of_venom_leaves_buildings_wards_allies_and_couriers_unpoisoned() {
-    let marks: [(&str, Put); 4] = [
-        ("a tower", |world, at| {
-            world.spawn_unit(bota_core::tower_def(1), Team::Dire, at)
-        }),
-        ("a ward", |world, at| {
-            world.spawn_unit(&bota_core::OBSERVER_WARD, Team::Dire, at)
-        }),
-        ("an allied creep", |world, at| {
-            world.spawn_unit(&bota_core::MELEE_CREEP, Team::Radiant, at)
-        }),
-        ("a courier", |world, at| {
-            world.spawn_unit(&bota_core::COURIER, Team::Dire, at)
-        }),
-    ];
-    for (case, mark) in marks {
-        let (mut world, hero) = out_of_fountain_after_buying(&[ItemId::ORB_OF_VENOM]);
-        let at = world.transform.get(hero).expect("standing").pos;
-        let mark = mark(&mut world, at + Vec2::from_ints(300, 0));
-        world.step();
-        world
-            .hits
-            .push_back(swing_laying(hero, mark, ItemId::ORB_OF_VENOM));
-        world.step();
-        assert_eq!(laid_on(&world, mark, ItemId::ORB_OF_VENOM).0, 0, "{case}");
-    }
+    assert_laid_on_non_hero_marks(ItemId::ORB_OF_VENOM, 0);
 }
 
 /// The poison removes health, so nothing that answers to damage answers to it (Dota 7.07: "flagged
@@ -1014,31 +991,7 @@ fn frost_on_a_sange_carrier_leaves_the_difference_of_its_cut_and_amplification()
 /// "Couriers"; Dota 7.41e: "Frost no longer applies when attacking allies").
 #[test]
 fn an_orb_of_frost_lands_on_enemy_units_alone() {
-    let marks: [(&str, Put); 4] = [
-        ("a tower", |world, at| {
-            world.spawn_unit(bota_core::tower_def(1), Team::Dire, at)
-        }),
-        ("a ward", |world, at| {
-            world.spawn_unit(&bota_core::OBSERVER_WARD, Team::Dire, at)
-        }),
-        ("an allied creep", |world, at| {
-            world.spawn_unit(&bota_core::MELEE_CREEP, Team::Radiant, at)
-        }),
-        ("a courier", |world, at| {
-            world.spawn_unit(&bota_core::COURIER, Team::Dire, at)
-        }),
-    ];
-    for (case, mark) in marks {
-        let (mut world, hero) = out_of_fountain_after_buying(&[ItemId::ORB_OF_FROST]);
-        let at = world.transform.get(hero).expect("standing").pos;
-        let mark = mark(&mut world, at + Vec2::from_ints(300, 0));
-        world.step();
-        world
-            .hits
-            .push_back(swing_laying(hero, mark, ItemId::ORB_OF_FROST));
-        world.step();
-        assert_eq!(laid_on(&world, mark, ItemId::ORB_OF_FROST).0, 0, "{case}");
-    }
+    assert_laid_on_non_hero_marks(ItemId::ORB_OF_FROST, 0);
 }
 
 #[test]

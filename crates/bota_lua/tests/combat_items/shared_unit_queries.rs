@@ -1,21 +1,9 @@
 use crate::support;
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::ScriptKind;
 use bota_proto::{HeroId, SlotId, Team};
 fn check(session: &bota_client_core::ClientSession, index: usize, source: &[u8]) {
     let slot = SlotId(index as u8);
-    let mut lua = LuaTeam::new(
-        session.team(),
-        &[BotSeat {
-            slot,
-            hero: HeroId::SHADOW_FIEND,
-        }],
-        Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    )
-    .unwrap();
+    let mut lua = crate::support::default_team(session.team(), slot, HeroId::SHADOW_FIEND);
     lua.add_script(slot, ScriptKind::Takeover, "shared_query", source)
         .unwrap();
     let turn = lua.think(session).unwrap();

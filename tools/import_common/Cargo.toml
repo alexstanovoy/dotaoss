@@ -1,0 +1,13 @@
+[package]
+name = "import_common"
+version = "0.1.0"
+edition = "2024"
+license = "BSD-3-Clause"
+publish = false
+description = "Shared Dota 2 install resolution, VPK reading, build metadata, and rustfmt helpers for bota's data importers."
+
+# Shared standalone helper crate for tools/import_items and tools/import_map, outside the bota workspace.
+[workspace]
+
+[dependencies]
+heatel = { version = "0.2.0", default-features = false }

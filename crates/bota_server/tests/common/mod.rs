@@ -101,6 +101,19 @@ pub fn serve(opts: ServerOpts) -> (String, thread::JoinHandle<()>) {
     (address, server)
 }
 
+/// Starts `bota_server::game_loop::run` on an ephemeral loopback port and returns
+/// its bound address and raw `MatchEnd` join handle.
+pub fn serve_result(
+    opts: ServerOpts,
+) -> (
+    String,
+    thread::JoinHandle<std::io::Result<bota_server::game_loop::MatchEnd>>,
+) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let address = listener.local_addr().expect("bound").to_string();
+    (address, thread::spawn(move || run(listener, opts)))
+}
+
 /// Reads all framed [`ReplayRecord`]s from a finished replay file.
 pub fn replay_records(path: &Path) -> Vec<ReplayRecord> {
     let file = std::fs::File::open(path).expect("the replay exists");

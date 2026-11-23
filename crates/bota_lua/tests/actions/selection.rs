@@ -1,20 +1,8 @@
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
-use bota_proto::{HeroId, SlotId, Team};
+use bota_lua::{LuaTeam, ScriptKind};
+use bota_proto::{HeroId, SlotId};
 
 fn team() -> LuaTeam {
-    LuaTeam::new(
-        Team::Radiant,
-        &[BotSeat {
-            slot: SlotId(0),
-            hero: HeroId::SHADOW_FIEND,
-        }],
-        Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    )
-    .expect("team")
+    crate::support::sf_team()
 }
 
 #[test]

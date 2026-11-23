@@ -1,5 +1,5 @@
 use crate::support;
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{Keys, Limits, LuaTeam, ScriptKind};
 use bota_proto::{EffectId, HeroId, SlotId, Team};
 #[test]
 fn control_queries_read_the_visible_rule_facts() {
@@ -193,19 +193,7 @@ fn a_real_basic_dispel_clears_the_projected_silence_state() {
     ));
 }
 fn fog_reader(side: Team, slot: SlotId) -> LuaTeam {
-    let mut lua = LuaTeam::new(
-        side,
-        &[BotSeat {
-            slot,
-            hero: HeroId::SHADOW_FIEND,
-        }],
-        Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    )
-    .unwrap();
+    let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
     lua.add_script(slot,ScriptKind::Takeover,"fogged_controls",b"local enemy function Think() if not enemy then enemy=GetUnitList(UNIT_LIST_ENEMY_HEROES)[1]; assert(enemy) else assert(not enemy:IsSilenced()); assert(not enemy:IsRooted()); assert(not enemy:IsDisarmed()); assert(enemy:GetModifierStackCount(0)==-1); assert(enemy:GetCurrentActionType()==BOT_ACTION_TYPE_NONE); assert(enemy:NumQueuedActions()==-1); GetBot():Action_MoveToLocation(Vector(5,6,0)) end end").unwrap();
     lua
 }

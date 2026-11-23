@@ -1,9 +1,8 @@
 //! Independent flagbearer bounty and team reward through a real attack order.
 
-use bota_core::{Catalogue, passive_gold_by};
+use bota_core::passive_gold_by;
 use bota_proto::{
-    Cheat, Fixed, HeroId, MapId, Order, OutgoingOrder, Pick, ServerMsg, SlotId, Target, Team,
-    TickMode, UnitKind, Vec2,
+    Cheat, Fixed, MapId, Order, OutgoingOrder, ServerMsg, SlotId, Target, Team, UnitKind, Vec2,
 };
 use bota_server::{
     game::{MatchConfig, OrderDelay},
@@ -15,28 +14,9 @@ fn game() -> LocalMatch {
         match_id: 314,
         master_key: [7; 32],
         stream: 314,
-        picks: [Team::Radiant, Team::Dire, Team::Radiant]
-            .into_iter()
-            .enumerate()
-            .map(|(slot, team)| Pick {
-                slot: SlotId(slot as u8),
-                team,
-                hero: HeroId::SHADOW_FIEND,
-            })
-            .collect(),
-        map: MapId(0),
-        mode: TickMode::Lockstep,
-        ack_timeout_ticks: 150,
-        cheats: true,
-        spawn_modifiers: Vec::new(),
-        immortal_structures: true,
-        immortal_heroes: true,
-        neutral_items: false,
-        starting_gold_lost: Vec::new(),
         objectives: bota_proto::ObjectiveSet::NONE,
         runes: bota_proto::RuneSet::NONE,
-        catalogue: Catalogue::FULL,
-        economy_events: Vec::new(),
+        ..crate::common::match_config(MapId(0), &[Team::Radiant, Team::Dire, Team::Radiant])
     };
     LocalMatch::new(&config, &[OrderDelay::NONE])
         .expect("a match")

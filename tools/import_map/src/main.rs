@@ -195,27 +195,7 @@ fn run() -> Result<(), String> {
 /// `source` as `cargo fmt` leaves it in this repository, so a formatting pass never changes a
 /// committed table.
 fn rustfmt(source: &str) -> Result<String, String> {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-    let mut child = Command::new("rustfmt")
-        .args(["--edition", "2024", "--emit", "stdout"])
-        .current_dir(repo())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("rustfmt: {e}"))?;
-    let mut stdin = child.stdin.take().ok_or("rustfmt: no stdin")?;
-    stdin
-        .write_all(source.as_bytes())
-        .map_err(|e| format!("rustfmt: {e}"))?;
-    drop(stdin);
-    let out = child
-        .wait_with_output()
-        .map_err(|e| format!("rustfmt: {e}"))?;
-    if !out.status.success() {
-        return Err(format!("rustfmt failed on a table: {}", out.status));
-    }
-    String::from_utf8(out.stdout).map_err(|e| format!("rustfmt: {e}"))
+    import_common::rustfmt(&repo(), source)
 }
 
 fn main() -> ExitCode {

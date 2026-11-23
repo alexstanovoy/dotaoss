@@ -1,11 +1,11 @@
 //! Secret-shop purchases through the same delayed order and side-view path as a served match.
 
 use bota_proto::{
-    Cheat, HeroId, ItemId, MapId, Order, OutgoingOrder, Pick, RejectReason, ServerMsg, SlotId,
-    Team, TickMode, Vec2, WorldView,
+    Cheat, ItemId, MapId, Order, OutgoingOrder, RejectReason, ServerMsg, SlotId, Team, Vec2,
+    WorldView,
 };
 use bota_server::{
-    game::{Entity, MatchConfig, OrderDelay},
+    game::{Entity, OrderDelay},
     local::LocalMatch,
 };
 
@@ -18,30 +18,7 @@ struct Buyer {
 
 impl Buyer {
     fn new(map: MapId) -> Self {
-        let def = bota_core::map_of(map);
-        let cfg = MatchConfig {
-            match_id: 1,
-            master_key: [3; 32],
-            stream: 1,
-            picks: vec![Pick {
-                slot: SlotId(0),
-                team: Team::Radiant,
-                hero: HeroId::SHADOW_FIEND,
-            }],
-            map,
-            mode: TickMode::Lockstep,
-            ack_timeout_ticks: 150,
-            cheats: true,
-            spawn_modifiers: Vec::new(),
-            immortal_structures: true,
-            immortal_heroes: true,
-            neutral_items: false,
-            starting_gold_lost: Vec::new(),
-            objectives: def.default_objectives,
-            runes: def.default_runes,
-            catalogue: bota_core::Catalogue::FULL,
-            economy_events: Vec::new(),
-        };
+        let cfg = crate::common::match_config(map, &[Team::Radiant]);
         let (game, streams) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("a match");
         let view = snapshot(&streams[0]);
         let mut buyer = Self { game, view };

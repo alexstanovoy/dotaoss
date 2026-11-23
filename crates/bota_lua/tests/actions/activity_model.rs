@@ -2,15 +2,7 @@ use crate::support;
 use bota_client_core::{Activity, ActivityPhase, ActivityProfile, IssuedOrder};
 use bota_proto::{AbilitySlot, Cheat, Order, SlotId, Target, Team, Vec2};
 
-fn step(
-    local: &mut bota_server::local::LocalMatch,
-    sessions: &mut [bota_client_core::ClientSession],
-    commands: &[&[bota_proto::OutgoingOrder]],
-) {
-    for (session, stream) in sessions.iter_mut().zip(local.step(commands).expect("step")) {
-        support::fold(session, stream);
-    }
-}
+use crate::support::step_sessions as step;
 fn profile() -> ActivityProfile {
     ActivityProfile {
         idle_ms: Some(1000),
@@ -35,19 +27,7 @@ fn query(
         Team::Dire
     };
     let slot = SlotId(observer as u8);
-    let mut team = bota_lua::LuaTeam::new(
-        side,
-        &[bota_lua::BotSeat {
-            slot,
-            hero: bota_proto::HeroId::SHADOW_FIEND,
-        }],
-        bota_lua::Limits::DEFAULT,
-        bota_lua::Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    )
-    .expect("reader");
+    let mut team = crate::support::default_team(side, slot, bota_proto::HeroId::SHADOW_FIEND);
     team.set_gc_stress(bota_lua::GcStress::Full);
     let mut modules = bota_lua::ModuleBank::new(bota_lua::Limits::DEFAULT);
     modules
@@ -91,19 +71,7 @@ fn query(
     at.x.raw
 }
 fn fog_reader(side: Team, slot: SlotId, actor: usize) -> bota_lua::LuaTeam {
-    let mut team = bota_lua::LuaTeam::new(
-        side,
-        &[bota_lua::BotSeat {
-            slot,
-            hero: bota_proto::HeroId::SHADOW_FIEND,
-        }],
-        bota_lua::Limits::DEFAULT,
-        bota_lua::Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    )
-    .expect("fog reader");
+    let mut team = crate::support::default_team(side, slot, bota_proto::HeroId::SHADOW_FIEND);
     team.set_gc_stress(bota_lua::GcStress::Full);
     let mut modules = bota_lua::ModuleBank::new(bota_lua::Limits::DEFAULT);
     modules
