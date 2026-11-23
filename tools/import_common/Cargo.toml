@@ -10,4 +10,4 @@ description = "Shared Dota 2 install resolution, VPK reading, build metadata, an
 [workspace]
 
 [dependencies]
-heatel = { version = "0.2.0", default-features = false }
+heatel = { path = "../../../heatel", default-features = false }

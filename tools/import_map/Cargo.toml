@@ -10,6 +10,6 @@ description = "Writes bota's map from map packages: the ground, the forest, the 
 [workspace]
 
 [dependencies]
-heatel = { version = "0.2.0", default-features = false }
+heatel = { path = "../../../heatel", default-features = false }
 import_common = { path = "../import_common" }
 sha2 = { version = "0.11.1", default-features = false }

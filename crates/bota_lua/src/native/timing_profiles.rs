@@ -4,7 +4,7 @@ use crate::{BindingError, ModuleBank};
 use bota_client_core::ActivityProfile;
 use heatel::{
     DirSource, Resource, Vpk,
-    keyvalues::{Kv, parse_kv, text},
+    keyvalues::{parse_kv, text},
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -37,19 +37,7 @@ pub(super) fn populate(bank: &mut ModuleBank, runtime: Option<&Path>) -> Result<
             trees.push(parse_kv(text(&bytes).map_err(|_| error())?).map_err(|_| error())?);
         }
     }
-    let mut units = BTreeMap::new();
-    for tree in &trees {
-        if let Some(root) = tree.get("DOTAUnits").or_else(|| tree.get("DOTAHeroes")) {
-            for (name, definition) in root.block().unwrap_or_default() {
-                if definition.block().is_some() {
-                    if name.len() > 256 || units.len() >= 20_000 {
-                        return Err(error());
-                    }
-                    units.insert(name.as_str(), definition);
-                }
-            }
-        }
-    }
+    let unit_models = heatel::scripts::npc_models_from_trees(&trees).map_err(|_| error())?;
     let names: BTreeSet<_> = bota_core::HEROES
         .iter()
         .map(|hero| hero.key)
@@ -63,7 +51,8 @@ pub(super) fn populate(bank: &mut ModuleBank, runtime: Option<&Path>) -> Result<
         .collect();
     let mut models = BTreeMap::new();
     let mut selected = 0;
-    for (&name, definition) in &units {
+    for (name, model) in &unit_models {
+        let name = name.as_str();
         if !(names.contains(name)
             || name.starts_with("npc_dota_creep_")
             || name.starts_with("npc_dota_goodguys_")
@@ -75,18 +64,12 @@ pub(super) fn populate(bank: &mut ModuleBank, runtime: Option<&Path>) -> Result<
         if selected > MAX_UNITS {
             return Err(error());
         }
-        let Some(model) = model_name(definition, &units) else {
-            continue;
-        };
-        if model.len() > 512 {
-            return Err(error());
-        }
-        if !models.contains_key(model) {
+        if !models.contains_key(model.as_str()) {
             if models.len() >= MAX_MODELS {
                 return Err(error());
             }
             let path = if model.ends_with("_c") {
-                model.to_owned()
+                model.clone()
             } else {
                 format!("{model}_c")
             };
@@ -96,26 +79,13 @@ pub(super) fn populate(bank: &mut ModuleBank, runtime: Option<&Path>) -> Result<
             let bytes = read(&vpk, &source, &path, &mut remaining, MAX_MODEL_BYTES)?;
             let resource = Resource::parse(&bytes).map_err(|_| error())?;
             let sequences = heatel::anim::read_sequences(&resource).map_err(|_| error())?;
-            models.insert(model, from_sequences(&sequences)?);
+            models.insert(model.as_str(), from_sequences(&sequences)?);
         }
-        if let Some(&profile) = models.get(model) {
+        if let Some(&profile) = models.get(model.as_str()) {
             bank.set_activity_profile(name, profile)?;
         }
     }
     Ok(())
-}
-
-fn model_name<'a>(mut node: &'a Kv, units: &BTreeMap<&str, &'a Kv>) -> Option<&'a str> {
-    for _ in 0..16 {
-        if let Some(Kv::Text(model)) = node.get("Model") {
-            return (!model.is_empty()).then_some(model.as_str());
-        }
-        let Kv::Text(base) = node.get("BaseClass")? else {
-            return None;
-        };
-        node = units.get(base.as_str())?;
-    }
-    None
 }
 
 fn read(

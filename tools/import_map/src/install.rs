@@ -5,13 +5,11 @@ use std::path::{Path, PathBuf};
 
 use heatel::kv3::Value;
 use heatel::physics::Physics;
-use heatel::world::{EntityLump, GridNav};
+use heatel::world::{GridNav, active_entity_lumps};
 use heatel::{Budget, DirSource, Resource, Vpk};
 pub use import_common::{DOTA_PATH_VARIABLE, build};
 use sha2::{Digest, Sha256};
 
-/// Most entity lumps one map spawns with: its own and the layers it switches on.
-const MAX_LUMPS: usize = 16;
 /// Most trigger models one map's volumes name.
 const MAX_MODELS: usize = 256;
 
@@ -135,83 +133,22 @@ impl Map {
             &mut Budget::default(),
         )
         .map_err(|e| format!("world physics: {e}"))?;
-        let mut map = Map {
+        let world_path = format!("maps/{name}/world.vwrld_c");
+        let entities = active_entity_lumps(&source, &[&package], &world_path)
+            .map_err(|e| format!("{world_path}: {e}"))?
+            .into_iter()
+            .flat_map(|lump| lump.entities)
+            .collect();
+        Ok(Map {
             fingerprint,
             build,
             name: name.to_owned(),
-            entities: Vec::new(),
+            entities,
             nav,
             world,
             source,
             package,
-        };
-        map.entities = map.spawned_entities()?;
-        Ok(map)
-    }
-
-    /// The entities of the map's lump and of every layer it switches on at the start: the
-    /// layers an `info_world_layer` names with its first spawn flag ("start enabled") set.
-    fn spawned_entities(&self) -> Result<Vec<Value>, String> {
-        let lump = self.lump(&format!("maps/{}/entities/default_ents.vents", self.name))?;
-        let mut enabled: Vec<&str> = Vec::new();
-        for layer in lump
-            .entities
-            .iter()
-            .filter(|e| e.get("classname").and_then(Value::as_str) == Some("info_world_layer"))
-        {
-            let name = layer
-                .get("layerName")
-                .and_then(Value::as_str)
-                .ok_or("an info_world_layer names no layerName")?;
-            // An absent spawnflags is no flag set: the map compiler leaves the key out of a layer
-            // that starts disabled (the destruction layers).
-            let flags = match layer.get("spawnflags") {
-                None => 0,
-                Some(_) => int(layer, "spawnflags")
-                    .ok_or(format!("layer {name}: spawnflags not a number"))?,
-            };
-            if flags & 1 != 0 {
-                enabled.push(name);
-            }
-        }
-        for name in &enabled {
-            let path = format!("maps/{}/entities/{name}.vents", self.name);
-            if !lump.children.contains(&path) {
-                return Err(format!(
-                    "the enabled layer {name} is not one of the map's lumps"
-                ));
-            }
-        }
-        let mut entities = lump.entities.clone();
-        let mut lumps = 1;
-        for child in &lump.children {
-            let layer = child
-                .rsplit('/')
-                .next()
-                .and_then(|file| file.strip_suffix(".vents"))
-                .ok_or(format!("{child}: not an entity lump"))?;
-            if !enabled.contains(&layer) {
-                continue;
-            }
-            lumps += 1;
-            if lumps > MAX_LUMPS {
-                return Err("more entity layers than any map has".into());
-            }
-            entities.extend(self.lump(child)?.entities);
-        }
-        Ok(entities)
-    }
-
-    fn lump(&self, path: &str) -> Result<EntityLump, String> {
-        if !path.starts_with(&format!("maps/{}/entities/", self.name)) || path.contains("..") {
-            return Err(format!("{path}: outside the map's entities"));
-        }
-        let bytes = self
-            .package
-            .read_file(&self.source, &format!("{path}_c"))
-            .map_err(|e| format!("{path}: {e}"))?;
-        let resource = Resource::parse(&bytes).map_err(|e| format!("{path}: {e}"))?;
-        EntityLump::read(&resource).map_err(|e| format!("{path}: {e}"))
+        })
     }
 
     /// The collision of a trigger's model (`maps/<map>/entities/<x>.vmdl`), which must be one of

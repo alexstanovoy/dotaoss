@@ -10,5 +10,5 @@ description = "Writes bota_core's item and hero data from the scripts of a local
 [workspace]
 
 [dependencies]
-heatel = { version = "0.2.0", default-features = false }
+heatel = { path = "../../../heatel", default-features = false }
 import_common = { path = "../import_common" }
