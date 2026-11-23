@@ -61,7 +61,11 @@ pub fn soak(on_it: &mut Modifiers, mut taken: i32, kind: bota_proto::DamageKind)
                     }
                 }
             }
-            ModifierKind::WarcryBarrier { left } if kind == bota_proto::DamageKind::Physical => {
+            ModifierKind::Barrier {
+                kind: barrier_kind,
+                left,
+                ..
+            } if *barrier_kind == kind => {
                 let soaked = taken.min((*left).max(0));
                 *left -= soaked;
                 taken -= soaked;

@@ -35,8 +35,33 @@ pub mod lion;
 pub mod pudge;
 pub mod queen_of_pain;
 pub mod shadow_fiend;
+pub(crate) mod shared_talents_data;
 pub mod sven;
 pub mod witch_doctor;
+
+use crate::{AbilityData, AbilityDef, EffectDef, HeroData, HeroDef};
+
+/// Everything a hero module registers in one place: its hero definition, its abilities, its
+/// effects, and its imported Dota script rows. Adding a hero adds one `HeroEntry` to
+/// [`REGISTERED_HEROES`] without editing `hero.rs`, `ability.rs`, `effect.rs`, or `hero_data.rs`.
+pub struct HeroEntry {
+    pub def: HeroDef,
+    pub abilities: &'static [AbilityDef],
+    pub effects: &'static [EffectDef],
+    pub data: &'static HeroData,
+    pub ability_data: &'static [&'static AbilityData],
+}
+
+/// Every registered hero, collected once.
+pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
+    pudge::HERO,
+    shadow_fiend::HERO,
+    sven::HERO,
+    lion::HERO,
+    queen_of_pain::HERO,
+    axe::HERO,
+    witch_doctor::HERO,
+];
 
 pub use axe::{AXE, AXE_TALENTS, culling_blade_armor_bonus, one_man_army_strength};
 pub use lion::{LION, LION_TALENTS, earth_spike_travel_distance, finger_of_death_damage};

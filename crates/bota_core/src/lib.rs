@@ -48,7 +48,6 @@ mod fingerprint;
 mod hero;
 mod hero_data;
 pub mod heroes;
-mod heroes_data;
 mod hit_count;
 mod item;
 mod item_data;

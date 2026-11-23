@@ -2,6 +2,9 @@
 //! script marks `affected_by_aoe_increase`; one not marked (a cast range, a hook's width) is
 //! left as it is.
 
+use crate::ability_data;
+use crate::heroes::REGISTERED_HEROES;
+
 /// A radius of `radius` world units widened by an AoE bonus of `bonus`: Dota adds the bonus
 /// ("Effective radius increased from 350 to 400 due to item's built-in Area of Effect bonus",
 /// 7.41b Gleipnir).
@@ -9,45 +12,40 @@ pub const fn widened(radius: i32, bonus: i32) -> i32 {
     radius + bonus
 }
 
-/// The values of bota's heroes' abilities that an AoE bonus widens, by ability and value key:
-/// those their scripts mark `affected_by_aoe_increase`. An install-gated test of `import_items`
-/// holds this list to the install's; each is read through [`widened`] where bota uses it. The
-/// items' marks come with their rows ([`ItemData::aoe`](crate::ItemData::aoe)).
-pub const AOE_ABILITY_VALUES: [(&str, &str); 36] = [
-    ("axe_berserkers_call", "radius"),
-    ("axe_counter_helix", "radius"),
-    ("axe_culling_blade", "speed_aoe"),
-    ("lion_finger_of_death", "cleave_distance"),
-    ("lion_finger_of_death", "cleave_ending_width"),
-    ("lion_finger_of_death", "cleave_starting_width"),
-    ("lion_finger_of_death", "splash_radius"),
-    ("lion_impale", "width"),
-    ("lion_voodoo", "radius"),
-    ("nevermore_shadowraze1", "shadowraze_radius"),
-    ("nevermore_shadowraze2", "shadowraze_radius"),
-    ("nevermore_shadowraze3", "shadowraze_radius"),
-    ("nevermore_dark_lord", "presence_radius"),
-    ("nevermore_requiem", "requiem_radius"),
-    ("nevermore_requiem", "requiem_line_width_start"),
-    ("nevermore_requiem", "requiem_line_width_end"),
-    ("pudge_rot", "rot_radius"),
-    ("pudge_innate_graft_flesh", "flesh_heap_range"),
-    ("queenofpain_blink", "shard_aoe"),
-    ("queenofpain_bondage", "radius"),
-    ("queenofpain_scream_of_pain", "area_of_effect"),
-    ("queenofpain_shadow_strike", "aoe_radius"),
-    ("queenofpain_sonic_wave", "final_aoe"),
-    ("queenofpain_sonic_wave", "knockback_distance"),
-    ("queenofpain_succubus", "close_radius"),
-    ("queenofpain_succubus", "max_radius"),
-    ("sven_great_cleave", "cleave_distance"),
-    ("sven_great_cleave", "cleave_ending_width"),
-    ("sven_storm_bolt", "bolt_aoe"),
-    ("sven_storm_bolt", "vision_radius"),
-    ("sven_warcry", "radius"),
-    ("sven_warcry", "shard_radius"),
-    ("witch_doctor_death_ward", "bounce_radius"),
-    ("witch_doctor_maledict", "radius"),
-    ("witch_doctor_paralyzing_cask", "bounce_range"),
-    ("witch_doctor_voodoo_restoration", "radius"),
-];
+/// Whether `value_name` on `ability_key` is marked `affected_by_aoe_increase` in Dota's scripts
+/// (auto-derived from each hero's imported [`AbilityData`](crate::AbilityData)).
+pub fn is_aoe_value(ability_key: &str, value_name: &str) -> bool {
+    ability_data(ability_key)
+        .and_then(|data| data.find(value_name))
+        .is_some_and(|value| value.aoe)
+}
+
+/// Every `(ability_key, value_name)` pair across all registered heroes whose imported
+/// [`AbilityValue::aoe`](crate::AbilityValue::aoe) flag is set.
+pub fn aoe_ability_values() -> impl Iterator<Item = (&'static str, &'static str)> {
+    REGISTERED_HEROES
+        .iter()
+        .flat_map(|hero| hero.ability_data.iter().copied())
+        .flat_map(|ability| {
+            ability
+                .values
+                .iter()
+                .filter(|value| value.aoe)
+                .map(move |value| (ability.key, value.name))
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_derived_aoe_lookup_matches_imported_flags() {
+        assert!(is_aoe_value("sven_warcry", "radius"));
+        assert!(is_aoe_value("axe_berserkers_call", "radius"));
+        assert!(is_aoe_value("witch_doctor_maledict", "radius"));
+        assert!(!is_aoe_value("sven_storm_bolt", "bolt_speed"));
+        assert!(!is_aoe_value("unknown_ability", "radius"));
+        assert!(aoe_ability_values().count() >= 30);
+    }
+}

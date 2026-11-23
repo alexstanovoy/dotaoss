@@ -28,9 +28,9 @@ pub enum Talent {
     /// Cast points [`rules::TALENT_FEAST_CAST_POINT_PCT`] of their length
     /// while a feast runs.
     FeastCastSpeed,
-    /// [`TALENT_ARMOR`] more armor.
+    /// Generic `+5` armor (`special_bonus_armor_5`).
     Armor,
-    /// [`TALENT_SPELL_LIFESTEAL_PCT`] more spell lifesteal.
+    /// Generic `+8%` spell lifesteal (`special_bonus_spell_lifesteal_8`).
     SpellLifesteal,
     /// The rot slows more. This and the Pudge talents below give what their bonuses in his
     /// imported values say, by the talent's key
@@ -223,48 +223,55 @@ pub const fn attribute_bonus_floor(level: u8) -> u8 {
     rules::ATTRIBUTE_BONUS_LEVELS_APART * (level + 1)
 }
 
-/// Armor the generic `special_bonus_armor_5` gives: its imported `value`.
-pub const TALENT_ARMOR: i32 = crate::heroes_data::SPECIAL_BONUS_ARMOR_5
-    .value("value")
-    .first()
-    .int();
+/// A stat granted unconditionally by a generic `special_bonus_*` talent, read from its imported
+/// [`AbilityData`](crate::AbilityData) row so new heroes need no manual `stats.rs` match arms.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatTalent {
+    Hp(i32),
+    Strength(i32),
+    Agility(i32),
+    Intelligence(i32),
+    Armor(i32),
+    MovementSpeed(i32),
+    AttackDamage(i32),
+    AttackSpeed(i32),
+    MagicResistance(i32),
+    SpellLifesteal(i32),
+}
 
-/// Percent of spell damage the generic `special_bonus_spell_lifesteal_8` heals: its imported
-/// `value`.
-pub const TALENT_SPELL_LIFESTEAL_PCT: i32 = crate::heroes_data::SPECIAL_BONUS_SPELL_LIFESTEAL_8
-    .value("value")
-    .first()
-    .int();
-
-/// Flat movement speed the generic `special_bonus_movement_speed_20` gives: its imported `value`.
-pub const TALENT_MOVE_SPEED_20: i32 = crate::heroes_data::SPECIAL_BONUS_MOVEMENT_SPEED_20
-    .value("value")
-    .first()
-    .int();
-
-/// Strength the generic `special_bonus_strength_7` gives: its imported `value`.
-pub const TALENT_STRENGTH_7: i32 = crate::heroes_data::SPECIAL_BONUS_STRENGTH_7
-    .value("value")
-    .first()
-    .int();
-
-/// Flat bonus attack damage the generic `special_bonus_attack_damage_35` gives: its imported `value`.
-pub const TALENT_ATTACK_DAMAGE_35: i32 = crate::heroes_data::SPECIAL_BONUS_ATTACK_DAMAGE_35
-    .value("value")
-    .first()
-    .int();
-
-/// Strength the generic `special_bonus_strength_15` gives: its imported `value`.
-pub const TALENT_STRENGTH_15: i32 = crate::heroes_data::SPECIAL_BONUS_STRENGTH_15
-    .value("value")
-    .first()
-    .int();
-
-/// Health the generic `special_bonus_hp_175` gives: its imported `value`.
-pub const TALENT_HP_175: i32 = crate::heroes_data::SPECIAL_BONUS_HP_175
-    .value("value")
-    .first()
-    .int();
+/// Resolves a generic `special_bonus_<stat>_<N>` talent key to its [`StatTalent`] using the
+/// imported `AbilityData::value("value")`, or `None` for hero-specific / non-stat talents.
+pub fn stat_talent(key: &str) -> Option<StatTalent> {
+    let suffix_is_digits = |prefix: &str| {
+        key.strip_prefix(prefix)
+            .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let ctor: fn(i32) -> StatTalent = if suffix_is_digits("special_bonus_hp_") {
+        StatTalent::Hp
+    } else if suffix_is_digits("special_bonus_strength_") {
+        StatTalent::Strength
+    } else if suffix_is_digits("special_bonus_agility_") {
+        StatTalent::Agility
+    } else if suffix_is_digits("special_bonus_intelligence_") {
+        StatTalent::Intelligence
+    } else if suffix_is_digits("special_bonus_armor_") {
+        StatTalent::Armor
+    } else if suffix_is_digits("special_bonus_movement_speed_") {
+        StatTalent::MovementSpeed
+    } else if suffix_is_digits("special_bonus_attack_damage_") {
+        StatTalent::AttackDamage
+    } else if suffix_is_digits("special_bonus_attack_speed_") {
+        StatTalent::AttackSpeed
+    } else if suffix_is_digits("special_bonus_magic_resistance_") {
+        StatTalent::MagicResistance
+    } else if suffix_is_digits("special_bonus_spell_lifesteal_") {
+        StatTalent::SpellLifesteal
+    } else {
+        return None;
+    };
+    let value = crate::ability_data(key)?.find("value")?.first().int();
+    Some(ctor(value))
+}
 
 /// Whether a hero with a tree has learned the talent whose Dota key is `key`.
 #[inline]
@@ -280,4 +287,37 @@ pub fn has_talent(tree: &TalentTree, learned: Talents, talent: Talent) -> bool {
     tree.iter()
         .enumerate()
         .any(|(at, held)| *held == talent && learned.has(TalentSlot(at as u8)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generic_stat_talents_resolve_from_imported_data() {
+        assert_eq!(stat_talent(Talent::Armor.key()), Some(StatTalent::Armor(5)));
+        assert_eq!(
+            stat_talent(Talent::SpellLifesteal.key()),
+            Some(StatTalent::SpellLifesteal(8))
+        );
+        assert_eq!(
+            stat_talent(Talent::MoveSpeed20.key()),
+            Some(StatTalent::MovementSpeed(20))
+        );
+        assert_eq!(
+            stat_talent(Talent::Strength7.key()),
+            Some(StatTalent::Strength(7))
+        );
+        assert_eq!(
+            stat_talent(Talent::Strength15.key()),
+            Some(StatTalent::Strength(15))
+        );
+        assert_eq!(
+            stat_talent(Talent::AttackDamage35.key()),
+            Some(StatTalent::AttackDamage(35))
+        );
+        assert_eq!(stat_talent(Talent::Hp175.key()), Some(StatTalent::Hp(175)));
+        assert_eq!(stat_talent(Talent::WarcryArmor.key()), None);
+        assert_eq!(stat_talent("special_bonus_hp_regen_6"), None);
+    }
 }

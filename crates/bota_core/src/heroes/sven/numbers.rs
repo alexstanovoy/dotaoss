@@ -2,7 +2,7 @@
 //! `scripts/npc/heroes/npc_dota_hero_sven.txt` through the generated
 //! `heroes_data.rs`, by Dota's keys.
 
-use crate::heroes_data::{
+use super::data::{
     NPC_DOTA_HERO_SVEN, SVEN_GODS_STRENGTH, SVEN_GREAT_CLEAVE, SVEN_STORM_BOLT, SVEN_WARCRY,
     SVEN_WRATH_OF_GOD,
 };

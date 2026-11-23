@@ -2,8 +2,7 @@
 
 use bota_proto::{AbilityId, Attribute, Attributes, Fixed, HeroId};
 
-use crate::heroes::{axe, lion, pudge, queen_of_pain, shadow_fiend, sven, witch_doctor};
-use crate::table::placed_by_id;
+use crate::heroes::REGISTERED_HEROES;
 use crate::{TalentTree, UnitDef, rules};
 
 /// One hero: what it is made of and what it can do.
@@ -27,23 +26,25 @@ pub struct HeroDef {
     pub talents: Option<&'static TalentTree>,
 }
 
-/// Every hero, each carrying its id; [`HEROES`] places them by it.
-const HERO_ROWS: &[HeroDef] = &[
-    pudge::HERO_DEF,
-    shadow_fiend::HERO_DEF,
-    sven::HERO_DEF,
-    lion::HERO_DEF,
-    queen_of_pain::HERO_DEF,
-    axe::HERO_DEF,
-    witch_doctor::HERO_DEF,
-];
-
 /// How many hero ids the protocol has ever handed out.
-pub const HERO_COUNT: usize = HERO_ROWS.len();
+pub const HERO_COUNT: usize = REGISTERED_HEROES.len();
 
 /// Every hero, indexed by [`HeroId`].
-pub const HEROES: [HeroDef; HERO_COUNT] =
-    placed_by_id!(HERO_ROWS, HERO_COUNT, |row| row.id.0 as usize);
+pub const HEROES: [HeroDef; HERO_COUNT] = {
+    let mut table = [REGISTERED_HEROES[0].def; HERO_COUNT];
+    let mut placed = [false; HERO_COUNT];
+    let mut at = 0;
+    while at < HERO_COUNT {
+        let row = REGISTERED_HEROES[at].def;
+        let id = row.id.0 as usize;
+        assert!(id < HERO_COUNT, "an id runs past the table");
+        assert!(!placed[id], "two rows share an id");
+        placed[id] = true;
+        table[id] = row;
+        at += 1;
+    }
+    table
+};
 
 /// What one hero is, or nothing if no such hero exists.
 #[inline]

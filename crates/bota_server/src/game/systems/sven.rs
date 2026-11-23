@@ -303,9 +303,12 @@ impl World {
             self.put_modifier(
                 ally,
                 Modifier::new(
-                    ModifierKind::Warcry {
-                        armor,
-                        move_pct,
+                    ModifierKind::StatBuff {
+                        effect: bota_proto::EffectId::WARCRY,
+                        buff: bota_core::Buff::flat(&[
+                            (bota_core::Stat::Armor, armor),
+                            (bota_core::Stat::MovePct, move_pct),
+                        ]),
                         undispellable: shard,
                     },
                     Some(caster),
@@ -317,8 +320,11 @@ impl World {
                 self.put_modifier(
                     ally,
                     Modifier::new(
-                        ModifierKind::WarcryBarrier {
+                        ModifierKind::Barrier {
+                            effect: bota_proto::EffectId::WARCRY_BARRIER,
+                            kind: DamageKind::Physical,
                             left: rules::WARCRY_SHARD_BARRIER,
+                            undispellable: false,
                         },
                         Some(caster),
                         with,
@@ -346,9 +352,13 @@ impl World {
         self.put_modifier(
             caster,
             Modifier::new(
-                ModifierKind::GodsStrength {
-                    damage_pct,
-                    slow_resist_pct,
+                ModifierKind::StatBuff {
+                    effect: bota_proto::EffectId::GODS_STRENGTH,
+                    buff: bota_core::Buff::flat(&[
+                        (bota_core::Stat::DamagePct, damage_pct),
+                        (bota_core::Stat::SlowResistPct, slow_resist_pct),
+                    ]),
+                    undispellable: false,
                 },
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::GODS_STRENGTH)),

@@ -275,7 +275,11 @@ impl World {
             self.heal_entity(ally, base + bonus);
             self.apply_ability_mod(
                 ally,
-                ModifierKind::VoodooRestorationHeal,
+                ModifierKind::StatBuff {
+                    effect: bota_proto::EffectId::VOODOO_RESTORATION_HEAL,
+                    buff: bota_core::Buff::EMPTY,
+                    undispellable: false,
+                },
                 Some(caster),
                 AbilityId::VOODOO_RESTORATION,
                 ticks,

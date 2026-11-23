@@ -2,7 +2,8 @@
 
 use bota_core::{ModifierKind, Talent, facing_towards, rules};
 use bota_proto::{
-    Angle, DamageKind, Fixed, HeroId, ItemId, Order, RejectReason, SlotId, Target, Team, Vec2,
+    Angle, DamageKind, EffectId, Fixed, HeroId, ItemId, Order, RejectReason, SlotId, Target, Team,
+    Vec2,
 };
 
 use crate::game::{Dispel, DispelPower, Entity, Hit, Modifier, UnitOrder, World, wire_id};
@@ -500,10 +501,9 @@ fn culling_blade_threshold_kill_reset_boost_permanent_armor_and_non_hero_cases()
         fx.world.abilities.get(fx.hero).unwrap().slots[3].cooldown > 0,
         "above threshold puts Culling Blade on cooldown"
     );
-    assert!(!fx.has_modifier(ally, |m| matches!(
-        m.kind,
-        ModifierKind::CullingBladeBoost { .. }
-    )));
+    assert!(!fx.has_modifier(ally, |m| {
+        m.kind.effect_id() == EffectId::CULLING_BLADE_BOOST
+    }));
 
     // Reset CD & set foe HP <= 275 (exact threshold = 275) + immortal_heroes to prove lethal bypass!
     if let Some(book) = fx.world.abilities.get_mut(fx.hero) {
@@ -527,10 +527,9 @@ fn culling_blade_threshold_kill_reset_boost_permanent_armor_and_non_hero_cases()
         0,
         "real enemy hero kill resets Culling Blade cooldown to 0"
     );
-    assert!(fx.has_modifier(ally, |m| matches!(
-        m.kind,
-        ModifierKind::CullingBladeBoost { .. }
-    )));
+    assert!(fx.has_modifier(ally, |m| {
+        m.kind.effect_id() == EffectId::CULLING_BLADE_BOOST
+    }));
     assert_eq!(
         stats_of(&fx.world, ally).armor,
         ally_armor_before + Fixed::from_int(10)
@@ -542,9 +541,10 @@ fn culling_blade_threshold_kill_reset_boost_permanent_armor_and_non_hero_cases()
         .get(ally)
         .unwrap()
         .active()
-        .find_map(|m| match m.kind {
-            ModifierKind::CullingBladeBoost { .. } => m.ticks_left,
-            _ => None,
+        .find_map(|m| {
+            (m.kind.effect_id() == EffectId::CULLING_BLADE_BOOST)
+                .then_some(m.ticks_left)
+                .flatten()
         })
         .unwrap_or(0);
     assert!(
@@ -552,10 +552,9 @@ fn culling_blade_threshold_kill_reset_boost_permanent_armor_and_non_hero_cases()
         "L10R extends boost to 9s, got {boost_ticks}"
     );
     fx.world.dispel(ally, Dispel::Buffs, DispelPower::Basic);
-    assert!(!fx.has_modifier(ally, |m| matches!(
-        m.kind,
-        ModifierKind::CullingBladeBoost { .. }
-    )));
+    assert!(!fx.has_modifier(ally, |m| {
+        m.kind.effect_id() == EffectId::CULLING_BLADE_BOOST
+    }));
 
     // Permanent armor stack: +1 at L1, retroactively updates to +1.5 at L2 and +2 at L3!
     // (Dispel Axe's temporary boost first so we measure permanent armor cleanly.)
@@ -646,10 +645,9 @@ fn culling_blade_against_aegis_reincarnation_does_not_reset_or_grant_stack() {
         "Aegis reincarnation must NOT reset Culling Blade cooldown"
     );
     assert!(
-        !fx.has_modifier(fx.hero, |m| matches!(
-            m.kind,
-            ModifierKind::CullingBladeBoost { .. }
-        )),
+        !fx.has_modifier(fx.hero, |m| {
+            m.kind.effect_id() == EffectId::CULLING_BLADE_BOOST
+        }),
         "Aegis reincarnation must NOT grant Culling Blade boost"
     );
     assert_eq!(

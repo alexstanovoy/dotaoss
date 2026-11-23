@@ -1,11 +1,12 @@
 //! Heroes as Dota's `scripts/npc/heroes/` give them, in their own units: the shape of the
-//! generated table `heroes_data.rs`, and the conversions of its numbers into bota's. A hero
-//! module reads its numbers from here by Dota's keys, so a number of a hero is never copied
-//! by hand.
+//! generated per-hero `heroes/<name>/data.rs` tables, and the conversions of their numbers into
+//! bota's. A hero module reads its numbers from its own `data.rs` by Dota's keys, so a number of
+//! a hero is never copied by hand.
 
 use bota_proto::{Attribute, DamageKind, Fixed};
 
-use crate::heroes_data::{ABILITY_ROWS, HERO_ROWS};
+use crate::heroes::REGISTERED_HEROES;
+use crate::heroes::shared_talents_data::SHARED_TALENT_ROWS;
 use crate::item_data::str_eq;
 use crate::{Behavior, Dec, Dispel, Ms, rules};
 
@@ -177,6 +178,8 @@ pub struct AbilityValue {
     /// What a talent (`special_bonus_unique_pudge_7`), Aghanim's Scepter
     /// (`special_bonus_scepter`) or Shard (`special_bonus_shard`) makes of it, by its key.
     pub bonuses: &'static [(&'static str, Bonus)],
+    /// Whether the script marks this value `affected_by_aoe_increase = 1`.
+    pub aoe: bool,
 }
 
 /// What a talent or an upgrade makes of a value, as a script writes it.
@@ -238,7 +241,11 @@ impl AbilityData {
 
 /// The imported row of the ability `key`: an imported hero's ability, or a generic talent.
 pub fn ability_data(key: &str) -> Option<&'static AbilityData> {
-    ABILITY_ROWS.iter().copied().find(|row| row.key == key)
+    REGISTERED_HEROES
+        .iter()
+        .flat_map(|hero| hero.ability_data.iter().copied())
+        .chain(SHARED_TALENT_ROWS.iter().copied())
+        .find(|row| row.key == key)
 }
 
 impl AbilityData {
@@ -262,6 +269,15 @@ impl AbilityValue {
             name,
             levels,
             bonuses: &[],
+            aoe: false,
+        }
+    }
+
+    /// A value without talent or upgrade bonuses that is widened by AoE bonuses.
+    pub const fn plain_aoe(name: &'static str, levels: &'static [Dec]) -> Self {
+        Self {
+            aoe: true,
+            ..Self::plain(name, levels)
         }
     }
 
@@ -275,6 +291,19 @@ impl AbilityValue {
             name,
             levels,
             bonuses,
+            aoe: false,
+        }
+    }
+
+    /// A value with talent or upgrade bonuses that is widened by AoE bonuses.
+    pub const fn with_aoe(
+        name: &'static str,
+        levels: &'static [Dec],
+        bonuses: &'static [(&'static str, Bonus)],
+    ) -> Self {
+        Self {
+            aoe: true,
+            ..Self::with(name, levels, bonuses)
         }
     }
 
@@ -460,11 +489,23 @@ const _: () = {
     assert!(turn_rate_brads(Dec::of("1")) == rules::TOWER_TURN_RATE_BRADS);
 };
 
-/// Whether the imported table holds a row of the ability `key`.
+/// Whether the imported hero/talent tables hold a row of the ability `key`.
 const fn has_row(key: &str) -> bool {
+    let mut hero = 0;
+    while hero < REGISTERED_HEROES.len() {
+        let rows = REGISTERED_HEROES[hero].ability_data;
+        let mut at = 0;
+        while at < rows.len() {
+            if str_eq(rows[at].key, key) {
+                return true;
+            }
+            at += 1;
+        }
+        hero += 1;
+    }
     let mut at = 0;
-    while at < ABILITY_ROWS.len() {
-        if str_eq(ABILITY_ROWS[at].key, key) {
+    while at < SHARED_TALENT_ROWS.len() {
+        if str_eq(SHARED_TALENT_ROWS[at].key, key) {
             return true;
         }
         at += 1;
@@ -472,26 +513,56 @@ const fn has_row(key: &str) -> bool {
     false
 }
 
-/// The imported table is whole: every ability a hero's slots name has its row, and no two rows
+/// The imported tables are whole: every ability a hero's slots name has its row, and no two rows
 /// share a key.
 const _: () = {
     let mut hero = 0;
-    while hero < HERO_ROWS.len() {
+    while hero < REGISTERED_HEROES.len() {
+        let data = REGISTERED_HEROES[hero].data;
         let mut slot = 0;
-        while slot < HERO_ROWS[hero].abilities.len() {
+        while slot < data.abilities.len() {
             assert!(
-                has_row(HERO_ROWS[hero].abilities[slot]),
+                has_row(data.abilities[slot]),
                 "a slotted ability has no row"
             );
             slot += 1;
         }
+        let rows = REGISTERED_HEROES[hero].ability_data;
+        let mut i = 0;
+        while i < rows.len() {
+            let key = rows[i].key;
+            let mut j = i + 1;
+            while j < rows.len() {
+                assert!(!str_eq(key, rows[j].key));
+                j += 1;
+            }
+            let mut other_hero = hero + 1;
+            while other_hero < REGISTERED_HEROES.len() {
+                let other_rows = REGISTERED_HEROES[other_hero].ability_data;
+                let mut k = 0;
+                while k < other_rows.len() {
+                    assert!(!str_eq(key, other_rows[k].key));
+                    k += 1;
+                }
+                other_hero += 1;
+            }
+            let mut s = 0;
+            while s < SHARED_TALENT_ROWS.len() {
+                assert!(!str_eq(key, SHARED_TALENT_ROWS[s].key));
+                s += 1;
+            }
+            i += 1;
+        }
         hero += 1;
     }
     let mut one = 0;
-    while one < ABILITY_ROWS.len() {
+    while one < SHARED_TALENT_ROWS.len() {
         let mut other = one + 1;
-        while other < ABILITY_ROWS.len() {
-            assert!(!str_eq(ABILITY_ROWS[one].key, ABILITY_ROWS[other].key));
+        while other < SHARED_TALENT_ROWS.len() {
+            assert!(!str_eq(
+                SHARED_TALENT_ROWS[one].key,
+                SHARED_TALENT_ROWS[other].key
+            ));
             other += 1;
         }
         one += 1;

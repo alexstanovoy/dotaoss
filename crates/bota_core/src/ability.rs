@@ -4,7 +4,7 @@
 
 use bota_proto::{AbilityId, Aim, UnitKind};
 
-use crate::heroes::{axe, lion, pudge, queen_of_pain, shadow_fiend, sven, witch_doctor};
+use crate::heroes::REGISTERED_HEROES;
 use crate::{Aura, NEUTRAL_ABILITIES, UNIT_KINDS, objective, rules};
 
 /// Whether an ability reaches an enemy that is spell immune: its
@@ -271,9 +271,20 @@ const fn courier(id: AbilityId, key: &'static str, cooldown: &'static [u32]) -> 
     }
 }
 
+const fn hero_ability_count() -> usize {
+    let mut count = 0;
+    let mut at = 0;
+    while at < REGISTERED_HEROES.len() {
+        count += REGISTERED_HEROES[at].abilities.len();
+        at += 1;
+    }
+    count
+}
+
 /// How many abilities the game has: every table indexed by [`AbilityId`] is
 /// this long.
-pub const ABILITY_COUNT: usize = HERO_ABILITIES.len() + NEUTRAL_ABILITIES.len();
+pub const ABILITY_COUNT: usize =
+    SYSTEM_ABILITIES.len() + hero_ability_count() + NEUTRAL_ABILITIES.len();
 
 /// Every ability, indexed by [`AbilityId`]: each entry placed at the id it
 /// carries, the heroes', the couriers' and the neutrals' alike. Every id
@@ -283,12 +294,8 @@ pub const ABILITIES: [AbilityDef; ABILITY_COUNT] = {
     let mut every = [BARE_ABILITY; ABILITY_COUNT];
     let mut placed = [false; ABILITY_COUNT];
     let mut at = 0;
-    while at < ABILITY_COUNT {
-        let def = if at < HERO_ABILITIES.len() {
-            HERO_ABILITIES[at]
-        } else {
-            NEUTRAL_ABILITIES[at - HERO_ABILITIES.len()].def
-        };
+    while at < SYSTEM_ABILITIES.len() {
+        let def = SYSTEM_ABILITIES[at];
         let id = def.id.0 as usize;
         assert!(id < ABILITY_COUNT, "an ability id runs past the table");
         assert!(!placed[id], "two abilities share an id");
@@ -297,16 +304,38 @@ pub const ABILITIES: [AbilityDef; ABILITY_COUNT] = {
         every[id] = def;
         at += 1;
     }
+    let mut hero = 0;
+    while hero < REGISTERED_HEROES.len() {
+        let abilities = REGISTERED_HEROES[hero].abilities;
+        let mut slot = 0;
+        while slot < abilities.len() {
+            let def = abilities[slot];
+            let id = def.id.0 as usize;
+            assert!(id < ABILITY_COUNT, "an ability id runs past the table");
+            assert!(!placed[id], "two abilities share an id");
+            assert!(!def.key.is_empty(), "an ability has no key");
+            placed[id] = true;
+            every[id] = def;
+            slot += 1;
+        }
+        hero += 1;
+    }
+    let mut neutral = 0;
+    while neutral < NEUTRAL_ABILITIES.len() {
+        let def = NEUTRAL_ABILITIES[neutral].def;
+        let id = def.id.0 as usize;
+        assert!(id < ABILITY_COUNT, "an ability id runs past the table");
+        assert!(!placed[id], "two abilities share an id");
+        assert!(!def.key.is_empty(), "an ability has no key");
+        placed[id] = true;
+        every[id] = def;
+        neutral += 1;
+    }
     every
 };
 
-/// The abilities of the heroes and the couriers, each carrying its id.
-const HERO_ABILITIES: &[AbilityDef] = &[
-    pudge::MEAT_HOOK,
-    pudge::ROT,
-    pudge::FLESH_HEAP,
-    pudge::DISMEMBER,
-    pudge::MEAT_SHIELD,
+/// The non-hero abilities: objectives, couriers, and retired placeholders.
+const SYSTEM_ABILITIES: &[AbilityDef] = &[
     objective::CAPTURE,
     objective::LAMP_USE,
     objective::TWIN_GATE_WARP,
@@ -333,13 +362,6 @@ const HERO_ABILITIES: &[AbilityDef] = &[
             &[rules::COURIER_SHIELD_COOLDOWN],
         )
     },
-    shadow_fiend::RAZE_NEAR,
-    shadow_fiend::RAZE_MID,
-    shadow_fiend::RAZE_FAR,
-    shadow_fiend::REQUIEM,
-    shadow_fiend::NECROMASTERY,
-    shadow_fiend::PRESENCE,
-    shadow_fiend::FEAST_OF_SOULS,
     // Retired: a Blood Grenade in flight named a pseudo-ability; it names
     // its item now. Its id is never handed out again.
     AbilityDef {
@@ -349,32 +371,6 @@ const HERO_ABILITIES: &[AbilityDef] = &[
         retired: true,
         ..BARE_ABILITY
     },
-    sven::STORM_BOLT,
-    sven::GREAT_CLEAVE,
-    sven::WARCRY,
-    sven::GODS_STRENGTH,
-    sven::WRATH_OF_GOD,
-    lion::EARTH_SPIKE,
-    lion::HEX,
-    lion::MANA_DRAIN,
-    lion::FINGER_OF_DEATH,
-    lion::TO_HELL_AND_BACK,
-    queen_of_pain::SHADOW_STRIKE,
-    queen_of_pain::QOP_BLINK,
-    queen_of_pain::SCREAM_OF_PAIN,
-    queen_of_pain::SONIC_WAVE,
-    queen_of_pain::SUCCUBUS,
-    axe::BERSERKERS_CALL,
-    axe::BATTLE_HUNGER,
-    axe::COUNTER_HELIX,
-    axe::CULLING_BLADE,
-    axe::ONE_MAN_ARMY,
-    witch_doctor::PARALYZING_CASK,
-    witch_doctor::VOODOO_RESTORATION,
-    witch_doctor::MALEDICT,
-    witch_doctor::VOODOO_SWITCHEROO,
-    witch_doctor::GRIS_GRIS,
-    witch_doctor::DEATH_WARD,
 ];
 
 const _: () = {

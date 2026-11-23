@@ -33,7 +33,9 @@ use crate::engine::Entity;
 fn shortened_by_resistance(kind: ModifierKind) -> bool {
     match kind {
         ModifierKind::Control { .. } => true,
-        ModifierKind::Spell { .. } | ModifierKind::ItemBuff { .. } => kind
+        ModifierKind::Spell { .. }
+        | ModifierKind::ItemBuff { .. }
+        | ModifierKind::StatBuff { .. } => kind
             .stat_buff()
             .is_some_and(|(buff, level)| buff.get(Stat::MovePct, level) < 0),
         ModifierKind::Laid { item, .. } => item_def(item)
@@ -193,7 +195,7 @@ impl World {
     }
 
     /// One of an entity's radii, `radius` world units, as its AoE bonus widens it: a radius its
-    /// script marks `affected_by_aoe_increase` ([`bota_core::AOE_ABILITY_VALUES`], an item's
+    /// script marks `affected_by_aoe_increase` ([`bota_core::is_aoe_value`], an item's
     /// [`ItemData::aoe`](bota_core::ItemData::aoe)).
     pub(crate) fn widened_of(&self, entity: Entity, radius: i32) -> Fixed {
         rules::units(bota_core::widened(radius, self.aoe_bonus_of(entity)))

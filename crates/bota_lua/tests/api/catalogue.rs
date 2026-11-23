@@ -478,8 +478,8 @@ fn growing_spells_use_the_received_game_clock_instead_of_the_transport_tick() {
 fn neutral_buff_field(stat: bota_core::Stat) -> Option<(&'static str, i32)> {
     use bota_core::Stat;
     Some(match stat {
-        // This item-template stat has no neutral script-number mapping.
-        Stat::MoveFlat => return None,
+        // These item/hero-buff stats have no neutral script-number mapping.
+        Stat::MoveFlat | Stat::DebuffAmpPct | Stat::SpellAmpPct => return None,
         Stat::RestorationCutPct => ("restoration_reduction", 1),
         Stat::MovePct => ("movement_speed_pct", 1),
         Stat::AttackSpeed => ("bonus_attack_speed", 1),

@@ -59,6 +59,8 @@ pub struct Value {
     pub levels: Vec<Milli>,
     /// What each talent or upgrade makes of it, by its key, in file order.
     pub bonuses: Vec<(String, Bonus)>,
+    /// Whether `affected_by_aoe_increase` is `"1"` in the script.
+    pub aoe: bool,
 }
 
 /// What a talent or an upgrade makes of a value.
@@ -179,14 +181,13 @@ const LEVEL_KEYS: [&str; 4] = [
     "AbilityManaCost",
 ];
 
-/// Keys of a value's own block beside its `value` and its bonuses: how the client shows it, or
-/// what an area increase does to it, which bota does not model.
-const VALUE_MODIFIERS: [&str; 6] = [
+/// Keys of a value's own block beside its `value`, `affected_by_aoe_increase` and its bonuses:
+/// how the client shows it.
+const VALUE_MODIFIERS: [&str; 5] = [
     "CalculateSpellDamageTooltip",
     "DamageTypeTooltip",
     "RequiresScepter",
     "RequiresShard",
-    "affected_by_aoe_increase",
     "display_type",
 ];
 
@@ -220,14 +221,13 @@ pub fn read(key: &str, block: &Kv, dropped_facets: &[String]) -> Result<Ability,
     for extra in ["AbilityDamage", "AbilityDuration"] {
         if let Some(raw) = text(extra)? {
             if values.iter().any(|v| v.name == extra) {
-                return Err(fail(format!(
-                    "{extra} stands beside and among the values"
-                )));
+                return Err(fail(format!("{extra} stands beside and among the values")));
             }
             values.push(Value {
                 name: extra.to_owned(),
                 levels: dec::levels(raw).map_err(|e| fail(format!("{extra}: {e}")))?,
                 bonuses: Vec::new(),
+                aoe: false,
             });
         }
     }
@@ -371,12 +371,14 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Optio
                 name: name.to_owned(),
                 levels: dec::levels(text).map_err(fail)?,
                 bonuses: Vec::new(),
+                aoe: false,
             }));
         }
         Kv::Block(_) => value.block().unwrap_or(&[]),
     };
     let mut levels = None;
     let mut bonuses = Vec::new();
+    let mut aoe = false;
     let mut skipped_dropped_facet = false;
     for (key, text) in inner {
         let Kv::Text(text) = text else {
@@ -384,6 +386,8 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Optio
         };
         if key == "value" {
             levels = Some(dec::levels(text).map_err(fail)?);
+        } else if key == "affected_by_aoe_increase" {
+            aoe = text.trim() == "1";
         } else if key == HERO_LEVELUP {
             let every = match value.get("levelup_interval") {
                 Some(Kv::Text(every)) => dec::whole(every).map_err(fail)?,
@@ -434,6 +438,7 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Optio
         name: name.to_owned(),
         levels,
         bonuses,
+        aoe,
     }))
 }
 

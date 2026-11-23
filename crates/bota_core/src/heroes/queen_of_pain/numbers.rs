@@ -2,7 +2,7 @@
 //! `scripts/npc/heroes/npc_dota_hero_queenofpain.txt` through the generated
 //! `heroes_data.rs`, by Dota's keys.
 
-use crate::heroes_data::{
+use super::data::{
     NPC_DOTA_HERO_QUEENOFPAIN, QUEENOFPAIN_BLINK, QUEENOFPAIN_SCREAM_OF_PAIN,
     QUEENOFPAIN_SHADOW_STRIKE, QUEENOFPAIN_SONIC_WAVE, QUEENOFPAIN_SUCCUBUS,
 };

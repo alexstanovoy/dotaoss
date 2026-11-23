@@ -3,7 +3,7 @@
 
 use bota_proto::EffectId;
 
-use crate::table::placed_by_id;
+use crate::heroes::REGISTERED_HEROES;
 
 /// One entry of the effect list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,7 +43,7 @@ pub struct EffectDef {
     pub sighted_only: bool,
 }
 
-const fn buff(id: u16, key: &'static str) -> EffectDef {
+pub(crate) const fn buff(id: u16, key: &'static str) -> EffectDef {
     EffectDef {
         id: EffectId(id),
         key,
@@ -61,7 +61,7 @@ const fn buff(id: u16, key: &'static str) -> EffectDef {
     }
 }
 
-const fn debuff(id: u16, key: &'static str) -> EffectDef {
+pub(crate) const fn debuff(id: u16, key: &'static str) -> EffectDef {
     EffectDef {
         harmful: true,
         ..buff(id, key)
@@ -69,7 +69,7 @@ const fn debuff(id: u16, key: &'static str) -> EffectDef {
 }
 
 /// A count of what a hero has gathered, kept through its deaths.
-const fn gathered(id: u16, key: &'static str) -> EffectDef {
+pub(crate) const fn gathered(id: u16, key: &'static str) -> EffectDef {
     EffectDef {
         kept_through_death: true,
         ..buff(id, key)
@@ -77,7 +77,7 @@ const fn gathered(id: u16, key: &'static str) -> EffectDef {
 }
 
 /// A modifier no client is told of.
-const fn hidden(id: u16, key: &'static str) -> EffectDef {
+pub(crate) const fn hidden(id: u16, key: &'static str) -> EffectDef {
     EffectDef {
         hidden: true,
         ..buff(id, key)
@@ -85,7 +85,7 @@ const fn hidden(id: u16, key: &'static str) -> EffectDef {
 }
 
 /// A debuff a basic dispel takes off.
-const fn dispellable_debuff(id: u16, key: &'static str) -> EffectDef {
+pub(crate) const fn dispellable_debuff(id: u16, key: &'static str) -> EffectDef {
     EffectDef {
         dispellable: true,
         ..debuff(id, key)
@@ -93,16 +93,16 @@ const fn dispellable_debuff(id: u16, key: &'static str) -> EffectDef {
 }
 
 /// A buff a basic dispel takes off.
-const fn fleeting(id: u16, key: &'static str) -> EffectDef {
+pub(crate) const fn fleeting(id: u16, key: &'static str) -> EffectDef {
     EffectDef {
         dispellable: true,
         ..buff(id, key)
     }
 }
 
-/// Every effect, each carrying its id and its key; [`EFFECTS`] places them
-/// by id.
-const EFFECT_ROWS: &[EffectDef] = &[
+/// Non-hero effects (items, runes, creeps, neutrals, buildings, shared controls).
+/// Hero effects live in each hero's `HeroEntry::effects`.
+const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     EffectDef {
         retired: true,
         ..buff(0, "bota_haste")
@@ -119,22 +119,8 @@ const EFFECT_ROWS: &[EffectDef] = &[
     fleeting(7, "modifier_courier_burst"),
     buff(8, "modifier_courier_shield"),
     fleeting(9, "modifier_item_phase_boots_active"),
-    gathered(10, "modifier_pudge_innate_graft_flesh"),
-    gathered(11, "modifier_nevermore_necromastery"),
-    debuff(12, "modifier_nevermore_presence"),
     buff(13, "modifier_tower_armor_bonus"),
     buff(14, "modifier_flagbearer_creep_aura_effect"),
-    debuff(15, "modifier_nevermore_shadowraze_debuff"),
-    // Burns whoever wears it: the enemies in it and, never to death, its
-    // owner.
-    debuff(16, "modifier_pudge_rot"),
-    EffectDef {
-        strong_dispellable: true,
-        ..debuff(17, "modifier_nevermore_requiem_fear")
-    },
-    debuff(18, "modifier_nevermore_requiem_slow"),
-    fleeting(19, "modifier_nevermore_frenzy"),
-    buff(20, "modifier_nevermore_feast_of_souls_linger"),
     debuff(21, "modifier_item_blood_grenade_debuff"),
     EffectDef {
         dispellable: true,
@@ -182,11 +168,6 @@ const EFFECT_ROWS: &[EffectDef] = &[
     EffectDef {
         per_source: true,
         ..buff(56, "modifier_fountain_glyph")
-    },
-    buff(57, "modifier_pudge_flesh_heap_block"),
-    EffectDef {
-        strong_dispellable: true,
-        ..debuff(58, "modifier_pudge_dismember")
     },
     buff(59, "modifier_backdoor_protection_active"),
     EffectDef {
@@ -264,7 +245,6 @@ const EFFECT_ROWS: &[EffectDef] = &[
         sighted_only: true,
         ..buff(99, "modifier_twin_gate_fx")
     },
-    hidden(100, "modifier_pudge_meat_hook_followthrough"),
     buff(101, "modifier_item_headdress_aura"),
     buff(102, "modifier_item_ring_of_basilius_aura"),
     buff(103, "modifier_item_buckler_effect"),
@@ -316,85 +296,53 @@ const EFFECT_ROWS: &[EffectDef] = &[
     buff(134, "modifier_item_kobold_cup"),
     buff(135, "modifier_item_ash_legion_shield"),
     debuff(136, "bota_item_ash_legion_shield_slow"),
-    buff(137, "modifier_pudge_swallow_hide"),
-    fleeting(138, "modifier_sven_warcry"),
-    buff(139, "modifier_sven_warcry_barrier"),
-    buff(140, "modifier_sven_gods_strength"),
-    EffectDef {
-        kept_through_death: true,
-        ..hidden(141, "modifier_sven_wrath_of_god")
-    },
-    buff(142, "modifier_sven_stormbolt_hide"),
-    EffectDef {
-        strong_dispellable: true,
-        ..debuff(143, "modifier_lion_impale")
-    },
-    EffectDef {
-        strong_dispellable: true,
-        ..debuff(144, "modifier_lion_voodoo")
-    },
-    EffectDef {
-        per_source: true,
-        ..debuff(145, "modifier_lion_mana_drain")
-    },
-    buff(146, "modifier_lion_mana_drain_immunity"),
-    EffectDef {
-        per_source: true,
-        ..debuff(147, "modifier_lion_finger_of_death")
-    },
-    EffectDef {
-        per_source: true,
-        ..debuff(148, "modifier_lion_finger_of_death_delay")
-    },
-    gathered(149, "modifier_lion_finger_of_death_kill_counter"),
-    buff(150, "modifier_lion_finger_punch"),
-    buff(151, "modifier_lion_to_hell_and_back_buff"),
-    buff(152, "modifier_lion_to_hell_and_back_respawn_buff"),
-    dispellable_debuff(153, "modifier_queenofpain_shadow_strike"),
-    EffectDef {
-        dispellable: false,
-        ..debuff(154, "modifier_queenofpain_sonic_wave_damage")
-    },
-    EffectDef {
-        dispellable: false,
-        ..debuff(155, "modifier_queenofpain_sonic_wave_knockback")
-    },
-    EffectDef {
-        kept_through_death: true,
-        ..hidden(156, "modifier_queenofpain_succubus")
-    },
-    debuff(157, "modifier_axe_berserkers_call"),
-    buff(158, "modifier_axe_berserkers_call_armor"),
-    dispellable_debuff(159, "modifier_axe_battle_hunger"),
-    buff(160, "modifier_axe_battle_hunger_self_movespeed"),
-    EffectDef {
-        kept_through_death: true,
-        ..buff(161, "modifier_axe_counter_helix")
-    },
-    dispellable_debuff(162, "modifier_axe_counter_helix_damage_reduction"),
-    fleeting(163, "modifier_axe_culling_blade_boost"),
-    gathered(164, "modifier_axe_culling_blade_permanent"),
-    EffectDef {
-        kept_through_death: true,
-        ..buff(165, "modifier_axe_one_man_army")
-    },
-    buff(166, "modifier_voodoo_restoration_aura"),
-    buff(167, "modifier_voodoo_restoration_heal"),
-    debuff(168, "modifier_maledict"),
-    buff(169, "modifier_witchdoctor_voodoo_switcheroo"),
-    EffectDef {
-        kept_through_death: true,
-        ..buff(170, "modifier_item_grisgris_counter")
-    },
 ];
+
+const fn hero_effect_count() -> usize {
+    let mut count = 0;
+    let mut at = 0;
+    while at < REGISTERED_HEROES.len() {
+        count += REGISTERED_HEROES[at].effects.len();
+        at += 1;
+    }
+    count
+}
 
 /// How many effect ids the protocol has ever handed out, retired ones
 /// included: every table indexed by [`EffectId`] is this long.
-pub const EFFECT_COUNT: usize = EFFECT_ROWS.len();
+pub const EFFECT_COUNT: usize = COMMON_EFFECT_ROWS.len() + hero_effect_count();
 
 /// Every effect, indexed by [`EffectId`].
-pub const EFFECTS: [EffectDef; EFFECT_COUNT] =
-    placed_by_id!(EFFECT_ROWS, EFFECT_COUNT, |row| row.id.0 as usize);
+pub const EFFECTS: [EffectDef; EFFECT_COUNT] = {
+    let mut table = [COMMON_EFFECT_ROWS[0]; EFFECT_COUNT];
+    let mut placed = [false; EFFECT_COUNT];
+    let mut at = 0;
+    while at < COMMON_EFFECT_ROWS.len() {
+        let row = COMMON_EFFECT_ROWS[at];
+        let id = row.id.0 as usize;
+        assert!(id < EFFECT_COUNT, "an id runs past the table");
+        assert!(!placed[id], "two rows share an id");
+        placed[id] = true;
+        table[id] = row;
+        at += 1;
+    }
+    let mut hero = 0;
+    while hero < REGISTERED_HEROES.len() {
+        let effects = REGISTERED_HEROES[hero].effects;
+        let mut slot = 0;
+        while slot < effects.len() {
+            let row = effects[slot];
+            let id = row.id.0 as usize;
+            assert!(id < EFFECT_COUNT, "an id runs past the table");
+            assert!(!placed[id], "two rows share an id");
+            placed[id] = true;
+            table[id] = row;
+            slot += 1;
+        }
+        hero += 1;
+    }
+    table
+};
 
 /// What one effect is, or nothing if the id is retired or was never handed
 /// out.

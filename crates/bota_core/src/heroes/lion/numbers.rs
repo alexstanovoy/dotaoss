@@ -2,7 +2,7 @@
 //! `scripts/npc/heroes/npc_dota_hero_lion.txt` through the generated
 //! `heroes_data.rs`, by Dota's keys.
 
-use crate::heroes_data::{
+use super::data::{
     LION_FINGER_OF_DEATH, LION_IMPALE, LION_MANA_DRAIN, LION_TO_HELL_AND_BACK, LION_VOODOO,
     NPC_DOTA_HERO_LION,
 };

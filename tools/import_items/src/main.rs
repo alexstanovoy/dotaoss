@@ -49,9 +49,14 @@ fn table_path() -> PathBuf {
     repo().join("crates/bota_core/src/data/items.rs")
 }
 
-/// The committed hero table.
-fn heroes_path() -> PathBuf {
-    repo().join("crates/bota_core/src/heroes_data.rs")
+/// Per-hero generated data path (`crates/bota_core/src/heroes/<dir>/data.rs`).
+fn hero_data_path(dir: &str) -> PathBuf {
+    repo().join(format!("crates/bota_core/src/heroes/{dir}/data.rs"))
+}
+
+/// Shared generic talents table (`crates/bota_core/src/heroes/shared_talents_data.rs`).
+fn shared_talents_path() -> PathBuf {
+    repo().join("crates/bota_core/src/heroes/shared_talents_data.rs")
 }
 
 /// The client build the committed tables were read from: the `Read from` line of the item table,
@@ -65,17 +70,28 @@ fn tables_build() -> Result<String, String> {
         .ok_or_else(|| format!("{path:?} names no build it was read from"))
 }
 
-/// The heroes whose numbers bota reads from the install. A hero not named here keeps its
-/// numbers in its own module until it moves over.
-const HEROES: &[&str] = &[
-    "npc_dota_hero_pudge",
-    "npc_dota_hero_nevermore",
-    "npc_dota_hero_sven",
-    "npc_dota_hero_lion",
-    "npc_dota_hero_queenofpain",
-    "npc_dota_hero_axe",
-    "npc_dota_hero_witch_doctor",
+/// The heroes whose numbers bota reads from the install: `(dota_key, module_dir)`.
+const HEROES: &[(&str, &str)] = &[
+    ("npc_dota_hero_pudge", "pudge"),
+    ("npc_dota_hero_nevermore", "shadow_fiend"),
+    ("npc_dota_hero_sven", "sven"),
+    ("npc_dota_hero_lion", "lion"),
+    ("npc_dota_hero_queenofpain", "queen_of_pain"),
+    ("npc_dota_hero_axe", "axe"),
+    ("npc_dota_hero_witch_doctor", "witch_doctor"),
 ];
+
+fn hero_keys() -> Vec<&'static str> {
+    HEROES.iter().map(|(key, _)| *key).collect()
+}
+
+fn hero_dir(key: &str) -> &'static str {
+    HEROES
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, dir)| *dir)
+        .expect("every imported hero has a module dir")
+}
 
 /// The committed neutral creep table.
 fn neutrals_path() -> PathBuf {
@@ -232,8 +248,9 @@ fn run() -> Result<(), String> {
     }
     let registered = registry::items(&registry)?;
     let table = rustfmt(&emit::table(&source, &registered)?)?;
-    let hero_source = install::read_heroes(args.dota.as_deref(), HEROES)?;
-    let heroes = rustfmt(&emit_heroes::table(&hero_source)?)?;
+    let hero_keys = hero_keys();
+    let hero_source = install::read_heroes(args.dota.as_deref(), &hero_keys)?;
+    let hero_tables = emit_heroes::tables(&hero_source)?;
     let neutral = rustfmt(&neutral_crafting::table(
         &source,
         &install::read_neutral_items(args.dota.as_deref())?,
@@ -241,16 +258,20 @@ fn run() -> Result<(), String> {
     )?)?;
     let potency = rustfmt(&potency::table(args.dota.as_deref())?)?;
     let potency_path = repo().join("crates/bota_core/src/potency_data.rs");
-    for (path, made) in [
+    let mut outputs = vec![
         (table_path(), table),
-        (heroes_path(), heroes),
+        (shared_talents_path(), rustfmt(&hero_tables.shared_talents)?),
         (wave_path, waves),
         (potency_path, potency),
         (
             repo().join("crates/bota_core/src/neutral_item_data.rs"),
             neutral,
         ),
-    ] {
+    ];
+    for (key, src) in hero_tables.heroes {
+        outputs.push((hero_data_path(hero_dir(&key)), rustfmt(&src)?));
+    }
+    for (path, made) in outputs {
         check_or_write(&path, &made, args.check, &build)?;
     }
     Ok(())
@@ -292,9 +313,9 @@ mod tests {
     /// Every committed table names the same build as the item table ([`tables_build`](crate::tables_build)).
     #[test]
     fn every_committed_table_names_the_build_it_was_read_from() {
-        for file in [
+        let mut files: Vec<String> = [
             "crates/bota_core/src/data/items.rs",
-            "crates/bota_core/src/heroes_data.rs",
+            "crates/bota_core/src/heroes/shared_talents_data.rs",
             "crates/bota_core/src/creep_data.rs",
             "crates/bota_core/src/roshan_data.rs",
             "crates/bota_core/src/unit_data.rs",
@@ -302,8 +323,15 @@ mod tests {
             "crates/bota_core/src/map_data.rs",
             "crates/bota_server/src/game/config/dota_map.rs",
             "crates/bota_server/src/game/config/demo_map.rs",
-        ] {
-            let text = std::fs::read_to_string(crate::repo().join(file)).expect("a table");
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        for &(_, dir) in crate::HEROES {
+            files.push(format!("crates/bota_core/src/heroes/{dir}/data.rs"));
+        }
+        for file in files {
+            let text = std::fs::read_to_string(crate::repo().join(&file)).expect("a table");
             let named = text
                 .lines()
                 .find_map(|line| line.strip_prefix(crate::emit::BUILD_LINE))
@@ -316,52 +344,69 @@ mod tests {
         }
     }
 
-    /// The values of bota's heroes' abilities an AoE bonus widens, as `bota_core`'s
-    /// `AOE_ABILITY_VALUES` lists them: each `("ability", "value"),` line of `aoe.rs`'s table.
+    /// The values of bota's heroes' abilities an AoE bonus widens, as emitted in each hero's
+    /// `heroes/<dir>/data.rs` (`V::plain_aoe` / `V::with_aoe`).
     fn bota_aoe_values() -> std::collections::BTreeSet<(String, String)> {
-        let source = std::fs::read_to_string(crate::repo().join("crates/bota_core/src/aoe.rs"))
-            .expect("bota_core's aoe.rs");
-        let table = source
-            .split("AOE_ABILITY_VALUES")
-            .nth(1)
-            .and_then(|rest| rest.split("];").next())
-            .expect("the table");
-        table
-            .lines()
-            .filter_map(|line| {
-                let mut quoted = line.split('"').skip(1).step_by(2);
-                Some((quoted.next()?.to_owned(), quoted.next()?.to_owned()))
-            })
-            .collect()
+        let mut out = std::collections::BTreeSet::new();
+        for &(_, dir) in crate::HEROES {
+            let source = std::fs::read_to_string(crate::hero_data_path(dir))
+                .unwrap_or_else(|e| panic!("hero data for {dir}: {e}"));
+            for block in source.split("AbilityData = AbilityData {").skip(1) {
+                let ability = block
+                    .lines()
+                    .find_map(|line| {
+                        line.trim()
+                            .strip_prefix("key: \"")
+                            .and_then(|s| s.strip_suffix("\","))
+                    })
+                    .expect("ability key");
+                for marker in ["V::plain_aoe(", "V::with_aoe("] {
+                    for rest in block.split(marker).skip(1) {
+                        if let Some(val) = rest.split('"').nth(1) {
+                            out.insert((ability.to_owned(), val.to_owned()));
+                        }
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// The hero values bota widens by an AoE bonus are those the install's scripts of its heroes
     /// mark `affected_by_aoe_increase`, no more and no fewer: a new client build that marks or
-    /// unmarks one fails here until bota reads it through `widened` (or stops).
+    /// unmarks one fails here until bota re-imports and reads it through `widened` (or stops).
     #[test]
     #[ignore = "needs a Dota 2 install"]
     fn the_hero_values_an_aoe_bonus_widens_are_the_installs() {
         assert_the_install_is_the_tables_build();
         use heatel::keyvalues::Kv;
         let mut marked = std::collections::BTreeSet::new();
-        for hero in [
-            "nevermore",
-            "pudge",
-            "sven",
-            "lion",
-            "queenofpain",
-            "axe",
-            "witch_doctor",
-        ] {
-            let root = crate::install::hero_script(crate::pinned_install().as_deref(), hero)
+        for &(hero_key, _) in crate::HEROES {
+            let short = hero_key
+                .strip_prefix("npc_dota_hero_")
+                .expect("hero prefix");
+            let root = crate::install::hero_script(crate::pinned_install().as_deref(), short)
                 .expect("the hero's script");
-            let abilities = root
+            let hero_block = root
                 .get("DOTAHeroes")
-                .and_then(|heroes| heroes.get(&format!("npc_dota_hero_{hero}")))
-                .and_then(|block| block.get("AbilityDefinitions"))
+                .and_then(|heroes| heroes.get(hero_key))
+                .expect("the hero block");
+            let slotted: std::collections::BTreeSet<&str> = (1..=9)
+                .filter_map(|n| match hero_block.get(&format!("Ability{n}")) {
+                    Some(Kv::Text(t)) if !t.trim().is_empty() && t.trim() != "generic_hidden" => {
+                        Some(t.trim())
+                    }
+                    _ => None,
+                })
+                .collect();
+            let abilities = hero_block
+                .get("AbilityDefinitions")
                 .and_then(Kv::block)
                 .expect("its abilities");
             for (ability, def) in abilities {
+                if !slotted.contains(ability.as_str()) {
+                    continue;
+                }
                 let Some(values) = def.get("AbilityValues").and_then(Kv::block) else {
                     continue;
                 };
@@ -437,21 +482,32 @@ mod tests {
         );
     }
 
-    /// The committed hero table is what the install on this machine gives, the build it names
-    /// aside: a new client build that changes a hero fails here until the table is regenerated.
+    /// The committed hero tables are what the install on this machine gives, the build it names
+    /// aside: a new client build that changes a hero fails here until the tables are regenerated.
     #[test]
     #[ignore = "needs a Dota 2 install"]
     fn the_committed_hero_table_is_what_the_install_gives() {
         assert_the_install_is_the_tables_build();
-        let source = crate::install::read_heroes(crate::pinned_install().as_deref(), crate::HEROES)
+        let keys = crate::hero_keys();
+        let source = crate::install::read_heroes(crate::pinned_install().as_deref(), &keys)
             .expect("an install");
-        let table = crate::emit_heroes::table(&source).expect("importable heroes");
-        let table = crate::rustfmt(&table).expect("rustfmt");
-        let committed = std::fs::read_to_string(crate::heroes_path()).expect("the committed table");
+        let tables = crate::emit_heroes::tables(&source).expect("importable heroes");
+        let shared = crate::rustfmt(&tables.shared_talents).expect("rustfmt");
+        let committed_shared = std::fs::read_to_string(crate::shared_talents_path())
+            .expect("the committed shared talents table");
         assert!(
-            crate::emit::same_items(&committed, &table),
-            "the committed hero table is stale: run import_items"
+            crate::emit::same_items(&committed_shared, &shared),
+            "the committed shared talents table is stale: run import_items"
         );
+        for (key, src) in tables.heroes {
+            let formatted = crate::rustfmt(&src).expect("rustfmt");
+            let path = crate::hero_data_path(crate::hero_dir(&key));
+            let committed = std::fs::read_to_string(&path).expect("the committed hero table");
+            assert!(
+                crate::emit::same_items(&committed, &formatted),
+                "{path:?} is stale: run import_items"
+            );
+        }
     }
 
     /// The install's secret-shop components, all sixteen of which this catalogue registers. Pin

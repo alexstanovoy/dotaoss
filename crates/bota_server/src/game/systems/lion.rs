@@ -546,9 +546,7 @@ impl World {
                 .modifiers
                 .get(earner)
                 .map_or(0, |m| m.count_of(ModifierKind::finger_kills));
-            let kind = ModifierKind::FingerOfDeathKillCounter {
-                count: prev.saturating_add(1),
-            };
+            let kind = ModifierKind::finger_kills(prev.saturating_add(1));
             self.apply_ability_mod(earner, kind, Some(earner), AbilityId::FINGER_OF_DEATH, None);
             if self.alive(earner) {
                 self.refresh_stats_of(earner);
@@ -570,7 +568,11 @@ impl World {
             if credited_hero != Some(lion) && !assisted {
                 continue;
             }
-            let respawn = ModifierKind::ToHellAndBackRespawnBuff { spell_amp_pct: 0 };
+            let respawn = ModifierKind::StatBuff {
+                effect: EffectId::LION_TO_HELL_AND_BACK_RESPAWN_BUFF,
+                buff: bota_core::Buff::EMPTY,
+                undispellable: false,
+            };
             self.take_modifier(lion, respawn, Some(lion));
             if !self.broken(lion)
                 && let Some(vslot) = fallen_slot
@@ -580,8 +582,13 @@ impl World {
                     victims.dead_seats.push(vslot);
                 }
                 self.to_hell_victims.insert(lion, victims);
-                let buff = ModifierKind::ToHellAndBackBuff {
-                    debuff_amp_pct: rules::TO_HELL_DEBUFF_AMP_PCT,
+                let buff = ModifierKind::StatBuff {
+                    effect: EffectId::LION_TO_HELL_AND_BACK_BUFF,
+                    buff: bota_core::Buff::flat(&[(
+                        bota_core::Stat::DebuffAmpPct,
+                        rules::TO_HELL_DEBUFF_AMP_PCT,
+                    )]),
+                    undispellable: false,
                 };
                 self.apply_ability_mod(lion, buff, Some(lion), AbilityId::TO_HELL_AND_BACK, None);
             }
@@ -606,7 +613,11 @@ impl World {
             };
             victims.dead_seats.retain(|&s| s != slot);
             if victims.dead_seats.is_empty() {
-                let k = ModifierKind::ToHellAndBackBuff { debuff_amp_pct: 0 };
+                let k = ModifierKind::StatBuff {
+                    effect: EffectId::LION_TO_HELL_AND_BACK_BUFF,
+                    buff: bota_core::Buff::EMPTY,
+                    undispellable: false,
+                };
                 self.take_modifier(lion, k, Some(lion));
                 if self.alive(lion) {
                     self.refresh_stats_of(lion);
@@ -619,8 +630,13 @@ impl World {
             && let Some(lion) = unit
             && self.alive(lion)
         {
-            let buff = ModifierKind::ToHellAndBackRespawnBuff {
-                spell_amp_pct: rules::TO_HELL_SPELL_AMP_PCT,
+            let buff = ModifierKind::StatBuff {
+                effect: EffectId::LION_TO_HELL_AND_BACK_RESPAWN_BUFF,
+                buff: bota_core::Buff::flat(&[(
+                    bota_core::Stat::SpellAmpPct,
+                    rules::TO_HELL_SPELL_AMP_PCT,
+                )]),
+                undispellable: false,
             };
             let ab = AbilityId::TO_HELL_AND_BACK;
             self.apply_ability_mod(

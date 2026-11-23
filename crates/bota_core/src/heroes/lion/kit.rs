@@ -2,6 +2,10 @@
 
 use bota_proto::{AbilityId, Aim, Attributes, HeroId};
 
+use super::data::{
+    LION_FINGER_OF_DEATH, LION_IMPALE, LION_MANA_DRAIN, LION_TO_HELL_AND_BACK, LION_VOODOO,
+    NPC_DOTA_HERO_LION as DATA,
+};
 use super::numbers::{
     EARTH_SPIKE_CAST_POINT_MS, EARTH_SPIKE_COOLDOWN, EARTH_SPIKE_MANA, EARTH_SPIKE_RANGE,
     FINGER_CAST_POINT_MS, FINGER_COOLDOWN, FINGER_MANA, FINGER_RANGE, HEX_CAST_POINT_MS,
@@ -9,10 +13,6 @@ use super::numbers::{
     MANA_DRAIN_CHANNEL_TICKS, MANA_DRAIN_COOLDOWN, MANA_DRAIN_MANA, MANA_DRAIN_RANGE,
 };
 use crate::ability::BARE_ABILITY;
-use crate::heroes_data::{
-    LION_FINGER_OF_DEATH, LION_IMPALE, LION_MANA_DRAIN, LION_TO_HELL_AND_BACK, LION_VOODOO,
-    NPC_DOTA_HERO_LION as DATA,
-};
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{

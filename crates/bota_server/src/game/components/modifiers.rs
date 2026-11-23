@@ -151,6 +151,13 @@ fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
             },
         ) => !stacks_independently && held.source == fresh.source,
         (ModifierKind::Taunted { effect: had }, ModifierKind::Taunted { effect }) => had == effect,
+        (ModifierKind::StatBuff { effect: had, .. }, ModifierKind::StatBuff { effect, .. })
+        | (ModifierKind::Barrier { effect: had, .. }, ModifierKind::Barrier { effect, .. })
+        | (ModifierKind::Counter { effect: had, .. }, ModifierKind::Counter { effect, .. }) => {
+            had == effect
+                && (!bota_core::effect_def(effect).is_some_and(|e| e.per_source)
+                    || held.source == fresh.source)
+        }
         _ => {
             std::mem::discriminant(&held.kind) == std::mem::discriminant(&fresh.kind)
                 && (!bota_core::effect_def(fresh.kind.effect_id()).is_some_and(|e| e.per_source)
@@ -254,8 +261,13 @@ impl Modifiers {
     /// Ticks the modifier of `kind`'s kind from `source` still holds: none when it is not on.
     pub fn held_ticks(&self, kind: ModifierKind, source: Option<Entity>) -> u32 {
         let same = std::mem::discriminant(&kind);
+        let effect = kind.effect_id();
         self.active()
-            .find(|held| std::mem::discriminant(&held.kind) == same && held.source == source)
+            .find(|held| {
+                std::mem::discriminant(&held.kind) == same
+                    && held.kind.effect_id() == effect
+                    && held.source == source
+            })
             .and_then(|held| held.ticks_left)
             .unwrap_or(0)
     }
@@ -274,9 +286,13 @@ impl Modifiers {
     /// The count a counted kind holds, `of` making that kind from a count:
     /// zero while none is on.
     pub fn count_of(&self, of: fn(u32) -> ModifierKind) -> u32 {
-        let like = std::mem::discriminant(&of(0));
+        let sample = of(0);
+        let like = std::mem::discriminant(&sample);
+        let effect = sample.effect_id();
         self.active()
-            .find(|held| std::mem::discriminant(&held.kind) == like)
+            .find(|held| {
+                std::mem::discriminant(&held.kind) == like && held.kind.effect_id() == effect
+            })
             .and_then(|held| held.kind.stacks())
             .unwrap_or(0)
     }
@@ -290,11 +306,12 @@ impl Modifiers {
         count: u32,
         (bearer, ability): (Entity, AbilityId),
     ) {
-        let like = std::mem::discriminant(&of(0));
-        let at = self
-            .0
-            .iter()
-            .position(|held| std::mem::discriminant(&held.kind) == like);
+        let sample = of(0);
+        let like = std::mem::discriminant(&sample);
+        let effect = sample.effect_id();
+        let at = self.0.iter().position(|held| {
+            std::mem::discriminant(&held.kind) == like && held.kind.effect_id() == effect
+        });
         match (at, count) {
             (Some(at), 0) => {
                 self.0.remove(at);
@@ -314,8 +331,12 @@ impl Modifiers {
     /// is of it.
     pub fn take(&mut self, like: ModifierKind, source: Option<Entity>) {
         let same = std::mem::discriminant(&like);
-        self.0
-            .retain(|held| std::mem::discriminant(&held.kind) != same || held.source != source);
+        let effect = like.effect_id();
+        self.0.retain(|held| {
+            std::mem::discriminant(&held.kind) != same
+                || held.kind.effect_id() != effect
+                || held.source != source
+        });
     }
 
     /// The active modifier a neutral's spell left, from `source` when the

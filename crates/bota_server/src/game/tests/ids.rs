@@ -135,15 +135,21 @@ fn every_modifier() -> Vec<ModifierKind> {
         ModifierKind::Ethereal { pct: 30 },
         ModifierKind::TwinGateActive,
         ModifierKind::HookFollowthrough,
-        ModifierKind::Warcry {
-            armor: 5,
-            move_pct: 6,
+        ModifierKind::StatBuff {
+            effect: EffectId::WARCRY,
+            buff: bota_core::Buff::EMPTY,
             undispellable: false,
         },
-        ModifierKind::WarcryBarrier { left: 350 },
-        ModifierKind::GodsStrength {
-            damage_pct: 110,
-            slow_resist_pct: 40,
+        ModifierKind::Barrier {
+            effect: EffectId::WARCRY_BARRIER,
+            kind: DamageKind::Physical,
+            left: 350,
+            undispellable: false,
+        },
+        ModifierKind::StatBuff {
+            effect: EffectId::GODS_STRENGTH,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: false,
         },
         ModifierKind::WrathOfGod,
         ModifierKind::StormboltHide,
@@ -170,13 +176,24 @@ fn every_modifier() -> Vec<ModifierKind> {
             grace_ticks: 90,
         },
         ModifierKind::FingerOfDeathGrace,
-        ModifierKind::FingerOfDeathKillCounter { count: 1 },
+        ModifierKind::Counter {
+            effect: EffectId::LION_FINGER_OF_DEATH_KILL_COUNTER,
+            count: 1,
+        },
         ModifierKind::FingerPunch {
             level: 0,
             cleave_pct: 25,
         },
-        ModifierKind::ToHellAndBackBuff { debuff_amp_pct: 20 },
-        ModifierKind::ToHellAndBackRespawnBuff { spell_amp_pct: 15 },
+        ModifierKind::StatBuff {
+            effect: EffectId::LION_TO_HELL_AND_BACK_BUFF,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: false,
+        },
+        ModifierKind::StatBuff {
+            effect: EffectId::LION_TO_HELL_AND_BACK_RESPAWN_BUFF,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: false,
+        },
         ModifierKind::ShadowStrike {
             slow_pct: 25,
             tick_damage: 25,
@@ -204,7 +221,11 @@ fn every_modifier() -> Vec<ModifierKind> {
         ModifierKind::Taunted {
             effect: bota_proto::EffectId::BERSERKERS_CALL,
         },
-        ModifierKind::BerserkersCallArmor { armor: 12 },
+        ModifierKind::StatBuff {
+            effect: EffectId::BERSERKERS_CALL_ARMOR,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: false,
+        },
         ModifierKind::BattleHunger {
             tick_damage: 6,
             slow_pct: 16,
@@ -213,20 +234,32 @@ fn every_modifier() -> Vec<ModifierKind> {
             facing_away: false,
             stacks_independently: false,
         },
-        ModifierKind::BattleHungerSelfMoveSpeed { pct: 8 },
+        ModifierKind::StatBuff {
+            effect: EffectId::BATTLE_HUNGER_SELF_MOVESPEED,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: false,
+        },
         ModifierKind::CounterHelix {
             count: 1,
             ready_tick: 0,
         },
         ModifierKind::CounterHelixDamageReduction { stacks: 1 },
-        ModifierKind::CullingBladeBoost {
-            armor: 10,
-            move_pct: 25,
+        ModifierKind::StatBuff {
+            effect: EffectId::CULLING_BLADE_BOOST,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: false,
         },
-        ModifierKind::CullingBladePermanent { count: 1 },
+        ModifierKind::Counter {
+            effect: EffectId::CULLING_BLADE_PERMANENT,
+            count: 1,
+        },
         ModifierKind::OneManArmy { linger_ticks: 90 },
         ModifierKind::VoodooRestorationAura { level: 0, since: 1 },
-        ModifierKind::VoodooRestorationHeal,
+        ModifierKind::StatBuff {
+            effect: EffectId::VOODOO_RESTORATION_HEAL,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: false,
+        },
         ModifierKind::Maledict {
             dps: 18,
             burst_pct: 16,
@@ -327,9 +360,9 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::MeatShield { .. }
             | ModifierKind::ItemBuff { .. }
             | ModifierKind::SpellImmunity
-            | ModifierKind::Warcry { .. }
-            | ModifierKind::WarcryBarrier { .. }
-            | ModifierKind::GodsStrength { .. }
+            | ModifierKind::StatBuff { .. }
+            | ModifierKind::Barrier { .. }
+            | ModifierKind::Counter { .. }
             | ModifierKind::WrathOfGod
             | ModifierKind::StormboltHide
             | ModifierKind::Hexed { .. }
@@ -338,25 +371,17 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::ManaDrainImmunity { .. }
             | ModifierKind::FingerOfDeathDelay { .. }
             | ModifierKind::FingerOfDeathGrace
-            | ModifierKind::FingerOfDeathKillCounter { .. }
             | ModifierKind::FingerPunch { .. }
-            | ModifierKind::ToHellAndBackBuff { .. }
-            | ModifierKind::ToHellAndBackRespawnBuff { .. }
             | ModifierKind::ShadowStrike { .. }
             | ModifierKind::SonicWaveDamage { .. }
             | ModifierKind::SonicWaveKnockback { .. }
             | ModifierKind::Succubus
             | ModifierKind::Taunted { .. }
-            | ModifierKind::BerserkersCallArmor { .. }
             | ModifierKind::BattleHunger { .. }
-            | ModifierKind::BattleHungerSelfMoveSpeed { .. }
             | ModifierKind::CounterHelix { .. }
             | ModifierKind::CounterHelixDamageReduction { .. }
-            | ModifierKind::CullingBladeBoost { .. }
-            | ModifierKind::CullingBladePermanent { .. }
             | ModifierKind::OneManArmy { .. }
             | ModifierKind::VoodooRestorationAura { .. }
-            | ModifierKind::VoodooRestorationHeal
             | ModifierKind::Maledict { .. }
             | ModifierKind::VoodooSwitcheroo
             | ModifierKind::GrisGrisCounter { .. } => {}
@@ -503,9 +528,6 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
         "modifier_pudge_meat_hook_followthrough",
     ),
     ("Swallowed", "modifier_pudge_swallow_hide"),
-    ("Warcry", "modifier_sven_warcry"),
-    ("WarcryBarrier", "modifier_sven_warcry_barrier"),
-    ("GodsStrength", "modifier_sven_gods_strength"),
     ("WrathOfGod", "modifier_sven_wrath_of_god"),
     ("StormboltHide", "modifier_sven_stormbolt_hide"),
     ("EarthSpikeStun", "modifier_lion_impale"),
@@ -514,16 +536,7 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ("ManaDrainImmunity", "modifier_lion_mana_drain_immunity"),
     ("FingerOfDeathDelay", "modifier_lion_finger_of_death"),
     ("FingerOfDeathGrace", "modifier_lion_finger_of_death_delay"),
-    (
-        "FingerOfDeathKillCounter",
-        "modifier_lion_finger_of_death_kill_counter",
-    ),
     ("FingerPunch", "modifier_lion_finger_punch"),
-    ("ToHellAndBackBuff", "modifier_lion_to_hell_and_back_buff"),
-    (
-        "ToHellAndBackRespawnBuff",
-        "modifier_lion_to_hell_and_back_respawn_buff",
-    ),
     ("ShadowStrike", "modifier_queenofpain_shadow_strike"),
     ("SonicWaveDamage", "modifier_queenofpain_sonic_wave_damage"),
     (
@@ -532,25 +545,14 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ),
     ("Succubus", "modifier_queenofpain_succubus"),
     ("Taunted", "modifier_axe_berserkers_call"),
-    ("BerserkersCallArmor", "modifier_axe_berserkers_call_armor"),
     ("BattleHunger", "modifier_axe_battle_hunger"),
-    (
-        "BattleHungerSelfMoveSpeed",
-        "modifier_axe_battle_hunger_self_movespeed",
-    ),
     ("CounterHelix", "modifier_axe_counter_helix"),
     (
         "CounterHelixDamageReduction",
         "modifier_axe_counter_helix_damage_reduction",
     ),
-    ("CullingBladeBoost", "modifier_axe_culling_blade_boost"),
-    (
-        "CullingBladePermanent",
-        "modifier_axe_culling_blade_permanent",
-    ),
     ("OneManArmy", "modifier_axe_one_man_army"),
     ("VoodooRestorationAura", "modifier_voodoo_restoration_aura"),
-    ("VoodooRestorationHeal", "modifier_voodoo_restoration_heal"),
     ("Maledict", "modifier_maledict"),
     ("VoodooSwitcheroo", "modifier_witchdoctor_voodoo_switcheroo"),
     ("GrisGrisCounter", "modifier_item_grisgris_counter"),
@@ -589,7 +591,10 @@ fn every_effect_is_shown_under_its_registered_id() {
                     .key
                     .to_owned(),
             ),
-            ModifierKind::BonusArmor { effect, .. } => (
+            ModifierKind::BonusArmor { effect, .. }
+            | ModifierKind::StatBuff { effect, .. }
+            | ModifierKind::Barrier { effect, .. }
+            | ModifierKind::Counter { effect, .. } => (
                 effect.0,
                 effect_def(*effect).expect("registered").key.to_owned(),
             ),

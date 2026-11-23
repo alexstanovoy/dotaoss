@@ -32,7 +32,11 @@ impl World {
             .int();
         self.apply_ability_mod(
             caster,
-            ModifierKind::BerserkersCallArmor { armor },
+            ModifierKind::StatBuff {
+                effect: EffectId::BERSERKERS_CALL_ARMOR,
+                buff: bota_core::Buff::flat(&[(bota_core::Stat::Armor, armor)]),
+                undispellable: false,
+            },
             Some(caster),
             AbilityId::BERSERKERS_CALL,
             Some(duration),
@@ -177,15 +181,19 @@ impl World {
         if total > 0 {
             self.apply_ability_mod(
                 axe,
-                ModifierKind::BattleHungerSelfMoveSpeed { pct: total },
+                ModifierKind::StatBuff {
+                    effect: EffectId::BATTLE_HUNGER_SELF_MOVESPEED,
+                    buff: bota_core::Buff::flat(&[(bota_core::Stat::MovePct, i32::from(total))]),
+                    undispellable: false,
+                },
                 Some(axe),
                 AbilityId::BATTLE_HUNGER,
                 None,
             );
         } else if let Some(on_it) = self.modifiers.get_mut(axe) {
-            on_it.0.retain(|held| {
-                !matches!(held.kind, ModifierKind::BattleHungerSelfMoveSpeed { .. })
-            });
+            on_it
+                .0
+                .retain(|held| held.kind.effect_id() != EffectId::BATTLE_HUNGER_SELF_MOVESPEED);
         }
         self.refresh_stats_of(axe);
     }
@@ -364,7 +372,14 @@ impl World {
             for ally in allies {
                 self.apply_ability_mod(
                     ally,
-                    ModifierKind::CullingBladeBoost { armor, move_pct },
+                    ModifierKind::StatBuff {
+                        effect: EffectId::CULLING_BLADE_BOOST,
+                        buff: bota_core::Buff::flat(&[
+                            (bota_core::Stat::Armor, armor),
+                            (bota_core::Stat::MovePct, i32::from(move_pct)),
+                        ]),
+                        undispellable: false,
+                    },
                     Some(caster),
                     AbilityId::CULLING_BLADE,
                     Some(duration),
@@ -376,9 +391,7 @@ impl World {
             .modifiers
             .get(caster)
             .map_or(0, |m| m.count_of(ModifierKind::culling_blade_kills));
-        let stack = ModifierKind::CullingBladePermanent {
-            count: prev.saturating_add(1),
-        };
+        let stack = ModifierKind::culling_blade_kills(prev.saturating_add(1));
         self.apply_ability_mod(caster, stack, Some(caster), AbilityId::CULLING_BLADE, None);
         self.refresh_stats_of(caster);
         Some(CooldownAdjust::Reduce(u32::MAX))
@@ -425,7 +438,7 @@ impl World {
             if self.has_talent(entity, Talent::BattleHungerMoveSpeed)
                 || self.modifiers.get(entity).is_some_and(|m| {
                     m.active()
-                        .any(|h| matches!(h.kind, ModifierKind::BattleHungerSelfMoveSpeed { .. }))
+                        .any(|h| h.kind.effect_id() == EffectId::BATTLE_HUNGER_SELF_MOVESPEED)
                 })
             {
                 bh_speed_axes.push(entity);

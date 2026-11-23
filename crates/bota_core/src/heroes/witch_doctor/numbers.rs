@@ -2,7 +2,7 @@
 //! `scripts/npc/heroes/npc_dota_hero_witch_doctor.txt` through the generated `heroes_data.rs`,
 //! by Dota's keys.
 
-use crate::heroes_data::{
+use super::data::{
     NPC_DOTA_HERO_WITCH_DOCTOR, WITCH_DOCTOR_DEATH_WARD, WITCH_DOCTOR_GRIS_GRIS,
     WITCH_DOCTOR_MALEDICT, WITCH_DOCTOR_PARALYZING_CASK, WITCH_DOCTOR_VOODOO_RESTORATION,
     WITCH_DOCTOR_VOODOO_SWITCHEROO,

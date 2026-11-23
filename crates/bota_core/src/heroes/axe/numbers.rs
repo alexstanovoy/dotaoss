@@ -1,7 +1,7 @@
 //! Axe's numbers, as of Dota 7.42: read from `scripts/npc/heroes/npc_dota_hero_axe.txt`
 //! through the generated `heroes_data.rs`, by Dota's keys.
 
-use crate::heroes_data::{
+use super::data::{
     AXE_BATTLE_HUNGER, AXE_BERSERKERS_CALL, AXE_COUNTER_HELIX, AXE_CULLING_BLADE, AXE_ONE_MAN_ARMY,
     NPC_DOTA_HERO_AXE,
 };

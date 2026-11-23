@@ -232,6 +232,10 @@ pub enum Stat {
     MoveFlat,
     /// Percent taken off all health restoration, including incoming healing.
     RestorationCutPct,
+    /// Percent added to outgoing debuff durations.
+    DebuffAmpPct,
+    /// Percent added to outgoing spell damage amplification.
+    SpellAmpPct,
 }
 
 /// The stat changes of an ability or item modifier, a gain above zero and a loss below.
@@ -242,6 +246,9 @@ pub struct Buff {
 }
 
 impl Buff {
+    /// A buff that changes no stats (e.g. a pure indicator or marker modifier).
+    pub const EMPTY: Buff = Buff::many(&[]);
+
     /// One stat changed.
     pub const fn of(stat: Stat, values: Lv) -> Buff {
         Self::many(&[(stat, values)])
@@ -250,6 +257,18 @@ impl Buff {
     /// Two stats changed.
     pub const fn two(first: Stat, firsts: Lv, second: Stat, seconds: Lv) -> Buff {
         Self::many(&[(first, firsts), (second, seconds)])
+    }
+
+    /// A level-independent buff from flat `(stat, value)` pairs.
+    pub const fn flat(stats: &[(Stat, i32)]) -> Buff {
+        let mut buff = Buff::EMPTY;
+        assert!(stats.len() <= buff.stats.len(), "too many stats in a buff");
+        let mut at = 0;
+        while at < stats.len() {
+            buff.stats[at] = (stats[at].0, all(stats[at].1));
+            at += 1;
+        }
+        buff
     }
 
     /// A bounded set of stat changes, shared by ability and item effects.

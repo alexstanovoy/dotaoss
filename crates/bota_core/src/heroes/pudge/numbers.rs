@@ -4,7 +4,7 @@
 
 use bota_proto::Fixed;
 
-use crate::heroes_data::{
+use super::data::{
     NPC_DOTA_HERO_PUDGE, PUDGE_DISMEMBER, PUDGE_FLESH_HEAP, PUDGE_INNATE_GRAFT_FLESH,
     PUDGE_MEAT_HOOK, PUDGE_ROT,
 };

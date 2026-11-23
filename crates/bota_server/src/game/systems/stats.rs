@@ -3,12 +3,11 @@
 use bota_core::{
     AMPLIFY_DAMAGE_PCT, AMPLIFY_SPELL_AMP_BP, ARCANE_COOLDOWN_CUT_BP, ARCANE_MANA_CUT_BP, Buff,
     Carried, Growth, HASTE_RUNE_SPEED, INVISIBILITY_FADE_TICKS, ModifierKind, NeutralAbility, Odds,
-    Regen, Stat, TALENT_ARMOR, TALENT_ATTACK_DAMAGE_35, TALENT_HP_175, TALENT_MOVE_SPEED_20,
-    TALENT_SPELL_LIFESTEAL_PCT, TALENT_STRENGTH_7, TALENT_STRENGTH_15, Talent, UnitDef,
-    agility_armor, agility_attack_speed, cut_rate, fixed, intelligence_magic_resist_bp, item_def,
-    primary_damage, regen, rules, soul_damage, spell_buff,
+    Regen, Stat, StatTalent, Talent, UnitDef, agility_armor, agility_attack_speed, cut_rate, fixed,
+    intelligence_magic_resist_bp, item_def, primary_damage, regen, rules, soul_damage, spell_buff,
+    stat_talent,
 };
-use bota_proto::{Attributes, Fixed, ModifierSpec};
+use bota_proto::{Attributes, EffectId, Fixed, ModifierSpec, TalentSlot};
 
 use crate::game::{
     AbilityBook, AppliedModifiers, Def, Entity, EntityAllocator, Health, Illusion, Inventory,
@@ -169,35 +168,46 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             add_carried(&mut now, &mut sums, &carried, illusion, night);
         }
         let book = abilities.get(entity);
+        let mut talent_magic_resist_pct = 0;
         if let Some(book) = book {
             now.attributes +=
                 Attributes::all(rules::ATTRIBUTE_BONUS_POINTS * i32::from(book.attribute_bonus));
-            if book.has_talent(Talent::Armor) {
-                now.armor += kept(illusion, Fixed::from_int(TALENT_ARMOR));
-            }
-            if book.has_talent(Talent::SpellLifesteal) {
-                now.spell_lifesteal_pct += TALENT_SPELL_LIFESTEAL_PCT;
-            }
-            if book.has_talent(Talent::MoveSpeed20) {
-                now.move_speed += Fixed::from_int(TALENT_MOVE_SPEED_20);
-            }
-            if book.has_talent(Talent::Strength7) {
-                now.attributes.strength += Fixed::from_int(TALENT_STRENGTH_7);
-            }
-            if book.has_talent(Talent::Strength15) {
-                now.attributes.strength += Fixed::from_int(TALENT_STRENGTH_15);
-            }
-            if book.has_talent(Talent::AttackDamage35) {
-                sums.bonus_damage += kept(illusion, TALENT_ATTACK_DAMAGE_35);
-            }
-            if book.has_talent(Talent::Hp175) {
-                now.max_hp += Fixed::from_int(TALENT_HP_175);
+            if let Some(tree) = book.tree {
+                for (slot, talent) in tree.iter().enumerate() {
+                    if !book.talents.has(TalentSlot(slot as u8)) {
+                        continue;
+                    }
+                    let Some(bonus) = stat_talent(talent.key()) else {
+                        continue;
+                    };
+                    match bonus {
+                        StatTalent::Hp(v) => now.max_hp += Fixed::from_int(v),
+                        StatTalent::Strength(v) => now.attributes.strength += Fixed::from_int(v),
+                        StatTalent::Agility(v) => now.attributes.agility += Fixed::from_int(v),
+                        StatTalent::Intelligence(v) => {
+                            now.attributes.intelligence += Fixed::from_int(v);
+                        }
+                        StatTalent::Armor(v) => now.armor += kept(illusion, Fixed::from_int(v)),
+                        StatTalent::MovementSpeed(v) => now.move_speed += Fixed::from_int(v),
+                        StatTalent::AttackDamage(v) => sums.bonus_damage += kept(illusion, v),
+                        StatTalent::AttackSpeed(v) => now.attack_speed += Fixed::from_int(v),
+                        StatTalent::MagicResistance(v) => {
+                            talent_magic_resist_pct += kept(illusion, v);
+                        }
+                        StatTalent::SpellLifesteal(v) => now.spell_lifesteal_pct += v,
+                    }
+                }
             }
         }
         // A Break leaves the flesh heap whole, and the souls held work on:
         // it only stops new souls from being gathered (Liquipedia, Break).
         add_heap(&mut now, held(ModifierKind::flesh_heap), book);
         from_attributes(&mut now);
+        if talent_magic_resist_pct != 0 {
+            let resist_bp = (talent_magic_resist_pct * rules::NOMINAL_BP / 100)
+                .clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP);
+            now.magic_resist_bp = bota_core::resist_both(now.magic_resist_bp, resist_bp);
+        }
         let base_armor =
             Fixed::from_ratio(kind.armor * 2 + kind.per_upgrade.armor_halves * steps, 2)
                 + agility_armor(now.attributes);
@@ -707,14 +717,8 @@ fn add_modifiers<'a>(
                 now.true_sight_immune = true;
                 now.phased = true;
             }
-            ModifierKind::Warcry {
-                armor, move_pct, ..
-            } => {
-                now.armor += kept(wearer.illusion, Fixed::from_int(armor));
-                sums.pace.change(move_pct);
-            }
-            ModifierKind::GodsStrength { damage_pct, .. } => {
-                sums.damage_pct += kept(wearer.illusion, damage_pct);
+            ModifierKind::StatBuff { buff, .. } => {
+                add_buff(now, sums, &buff, 1, wearer);
             }
             ModifierKind::WrathOfGod => {
                 if !wearer.broken {
@@ -756,12 +760,6 @@ fn add_modifiers<'a>(
                     .unwrap_or(i32::MAX)
                     .saturating_mul(wearer.finger_per_kill);
                 sums.bonus_damage += kept(wearer.illusion, base_punch.saturating_add(extra));
-            }
-            ModifierKind::ToHellAndBackBuff { debuff_amp_pct } => {
-                now.debuff_amp_pct = now.debuff_amp_pct.saturating_add(debuff_amp_pct);
-            }
-            ModifierKind::ToHellAndBackRespawnBuff { spell_amp_pct } => {
-                now.spell_amp_pct = now.spell_amp_pct.saturating_add(spell_amp_pct);
             }
             ModifierKind::BloodGrenade { .. } => {
                 let slow = grenade_of(held.inflictor).map_or(0, |spec| spec.slow_pct);
@@ -859,9 +857,6 @@ fn add_modifiers<'a>(
                 let cur = bota_core::shadow_strike_slow_pct(i32::from(slow_pct), left, total);
                 sums.pace.change(-cur);
             }
-            ModifierKind::BerserkersCallArmor { armor } => {
-                now.armor += kept(wearer.illusion, Fixed::from_int(armor));
-            }
             ModifierKind::BattleHunger {
                 slow_pct,
                 facing_away,
@@ -871,18 +866,14 @@ fn add_modifiers<'a>(
                     sums.pace.change(-i32::from(slow_pct));
                 }
             }
-            ModifierKind::BattleHungerSelfMoveSpeed { pct } => {
-                sums.pace.change(i32::from(pct));
-            }
             ModifierKind::CounterHelixDamageReduction { stacks } => {
                 sums.outgoing_attack_pct -=
                     i32::from(stacks) * rules::COUNTER_HELIX_SCEPTER_DAMAGE_REDUCTION_PCT;
             }
-            ModifierKind::CullingBladeBoost { armor, move_pct } => {
-                now.armor += kept(wearer.illusion, Fixed::from_int(armor));
-                sums.pace.change(i32::from(move_pct));
-            }
-            ModifierKind::CullingBladePermanent { count } => {
+            ModifierKind::Counter {
+                effect: EffectId::CULLING_BLADE_PERMANENT,
+                count,
+            } => {
                 now.armor += kept(
                     wearer.illusion,
                     bota_core::culling_blade_armor_bonus(count, wearer.culling_level),
@@ -924,17 +915,16 @@ fn add_modifiers<'a>(
             | ModifierKind::RuneRegeneration { .. }
             | ModifierKind::RuneShield { .. }
             | ModifierKind::BottleRegeneration { .. }
-            | ModifierKind::WarcryBarrier { .. }
+            | ModifierKind::Barrier { .. }
+            | ModifierKind::Counter { .. }
             | ModifierKind::TwinGateActive
             | ModifierKind::EarthSpikeStun { .. }
             | ModifierKind::FingerOfDeathDelay { .. }
             | ModifierKind::FingerOfDeathGrace
-            | ModifierKind::FingerOfDeathKillCounter { .. }
             | ModifierKind::SonicWaveDamage { .. }
             | ModifierKind::SonicWaveKnockback { .. }
             | ModifierKind::Succubus
             | ModifierKind::VoodooRestorationAura { .. }
-            | ModifierKind::VoodooRestorationHeal
             | ModifierKind::Maledict { .. }
             | ModifierKind::GrisGrisCounter { .. }
             | ModifierKind::Taunted { .. }
@@ -1027,6 +1017,8 @@ fn add_buff(now: &mut Stats, sums: &mut Sums, buff: &Buff, level: u8, wearer: We
     }
     let accuracy = u8::try_from(of(Stat::AccuracyPct).clamp(0, 100)).unwrap_or(0);
     now.accuracy = now.accuracy.or(Odds::percent(accuracy));
+    now.debuff_amp_pct = now.debuff_amp_pct.saturating_add(of(Stat::DebuffAmpPct));
+    now.spell_amp_pct = now.spell_amp_pct.saturating_add(of(Stat::SpellAmpPct));
 }
 
 /// Folds everything applied to a unit into a freshly raised stat block.
@@ -1282,16 +1274,15 @@ fn resistance_keep<'a>(working: impl Iterator<Item = &'a Modifier>, stat: Stat) 
     let mut count = 0;
     for held in working.take(rules::MAX_EFFECTS_PER_UNIT) {
         let pct = match held.kind {
-            ModifierKind::Spell { .. } | ModifierKind::ItemBuff { .. } => held
+            ModifierKind::Spell { .. }
+            | ModifierKind::ItemBuff { .. }
+            | ModifierKind::StatBuff { .. } => held
                 .kind
                 .stat_buff()
                 .map_or(0, |(buff, level)| buff.get(stat, level)),
             ModifierKind::Journey { ability, .. } if stat == Stat::SlowResistPct => {
                 bota_core::migration_of(ability).map_or(0, |p| p.slow_resist_pct)
             }
-            ModifierKind::GodsStrength {
-                slow_resist_pct, ..
-            } if stat == Stat::SlowResistPct => slow_resist_pct,
             _ => 0,
         }
         .clamp(0, 100) as u8;

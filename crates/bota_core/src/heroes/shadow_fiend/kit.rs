@@ -3,13 +3,13 @@
 
 use bota_proto::{AbilityId, Attributes, HeroId};
 
+use super::data::{NEVERMORE_DARK_LORD, NPC_DOTA_HERO_NEVERMORE as DATA};
 use super::numbers::{
     FEAST_COOLDOWN, FEAST_MANA, FEAST_RADIUS, PRESENCE_LINGER_TICKS, PRESENCE_RADIUS,
     RAZE_CAST_POINT_MS, RAZE_COOLDOWN, RAZE_DISTANCE, RAZE_MANA, REQUIEM_BACKSWING_MS,
     REQUIEM_CAST_POINT_MS, REQUIEM_COOLDOWN, REQUIEM_LINE_DISTANCE, REQUIEM_MANA,
 };
 use crate::ability::BARE_ABILITY;
-use crate::heroes_data::{NEVERMORE_DARK_LORD, NPC_DOTA_HERO_NEVERMORE as DATA};
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
