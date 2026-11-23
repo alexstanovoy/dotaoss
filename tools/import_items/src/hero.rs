@@ -16,6 +16,8 @@ pub struct Hero {
     pub primary: &'static str,
     /// Each body number by its script key, in thousandths: see [`NUMBERS`].
     pub numbers: Vec<(&'static str, Milli)>,
+    /// `BaseAttackSpeed` if set on the hero or base hero, else `100` (in thousandths).
+    pub base_attack_speed: Milli,
     pub melee: bool,
     /// The abilities of the slots `Ability1` to `Ability9`, in slot order.
     pub abilities: Vec<Ability>,
@@ -63,10 +65,11 @@ const ABILITY_SLOTS: std::ops::RangeInclusive<u32> = 1..=9;
 const EMPTY_SLOT: &str = "generic_hidden";
 
 /// Keys of a hero's block read here or by [`NUMBERS`].
-const READ: [&str; 5] = [
+const READ: [&str; 6] = [
     "AbilityDefinitions",
     "AttackCapabilities",
     "AttributePrimary",
+    "BaseAttackSpeed",
     "Facets",
     "HeroID",
 ];
@@ -156,6 +159,16 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
             Ok((*name, number))
         })
         .collect::<Result<_, String>>()?;
+    let base_attack_speed = match hero
+        .get("BaseAttackSpeed")
+        .or_else(|| base.get("BaseAttackSpeed"))
+    {
+        Some(Kv::Text(raw)) => {
+            dec::milli(raw.trim()).map_err(|e| fail(format!("BaseAttackSpeed: {e}")))?
+        }
+        Some(Kv::Block(_)) => return Err(fail("BaseAttackSpeed is a block".into())),
+        None => 100_000,
+    };
     let primary = text("AttributePrimary")?;
     let primary = PRIMARIES
         .iter()
@@ -204,6 +217,7 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
         key: key.to_owned(),
         primary,
         numbers,
+        base_attack_speed,
         melee,
         abilities,
         talents,

@@ -55,6 +55,7 @@ mod spell_tick;
 mod stats;
 mod strike;
 mod support;
+mod sven;
 mod target;
 mod teleport;
 mod throe;

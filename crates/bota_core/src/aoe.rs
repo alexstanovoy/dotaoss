@@ -13,7 +13,7 @@ pub const fn widened(radius: i32, bonus: i32) -> i32 {
 /// those their scripts mark `affected_by_aoe_increase`. An install-gated test of `import_items`
 /// holds this list to the install's; each is read through [`widened`] where bota uses it. The
 /// items' marks come with their rows ([`ItemData::aoe`](crate::ItemData::aoe)).
-pub const AOE_ABILITY_VALUES: [(&str, &str); 9] = [
+pub const AOE_ABILITY_VALUES: [(&str, &str); 15] = [
     ("nevermore_shadowraze1", "shadowraze_radius"),
     ("nevermore_shadowraze2", "shadowraze_radius"),
     ("nevermore_shadowraze3", "shadowraze_radius"),
@@ -23,4 +23,10 @@ pub const AOE_ABILITY_VALUES: [(&str, &str); 9] = [
     ("nevermore_requiem", "requiem_line_width_end"),
     ("pudge_rot", "rot_radius"),
     ("pudge_innate_graft_flesh", "flesh_heap_range"),
+    ("sven_great_cleave", "cleave_distance"),
+    ("sven_great_cleave", "cleave_ending_width"),
+    ("sven_storm_bolt", "bolt_aoe"),
+    ("sven_storm_bolt", "vision_radius"),
+    ("sven_warcry", "radius"),
+    ("sven_warcry", "shard_radius"),
 ];

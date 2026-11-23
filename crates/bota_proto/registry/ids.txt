@@ -556,3 +556,15 @@ effect 134 live modifier_item_kobold_cup
 effect 135 live modifier_item_ash_legion_shield
 effect 136 live bota_item_ash_legion_shield_slow
 effect 137 live modifier_pudge_swallow_hide
+
+hero 2 live npc_dota_hero_sven
+ability 100 live sven_storm_bolt
+ability 101 live sven_great_cleave
+ability 102 live sven_warcry
+ability 103 live sven_gods_strength
+ability 104 live sven_wrath_of_god
+effect 138 live modifier_sven_warcry
+effect 139 live modifier_sven_warcry_barrier
+effect 140 live modifier_sven_gods_strength
+effect 141 live modifier_sven_wrath_of_god
+effect 142 live modifier_sven_stormbolt_hide

@@ -298,6 +298,8 @@ world_tables! {
         pub shockwave: crate::game::Shockwave;
         /// Per-entity pseudo-random sequences (evasion, accuracy, pierce, crit, block).
         pub prd: crate::game::PrdBank;
+        /// The Storm Hammer each entity that is one is flying.
+        pub storm_bolt: crate::game::StormBolt;
     }
 
     derived {
@@ -661,6 +663,7 @@ impl World {
     /// and owned marks, and clears every body-ephemeral table declared in `world_tables!`.
     pub(crate) fn detach_body(&mut self, unit: Entity) {
         self.eject_allies_of(unit);
+        self.release_stormbolt_of(unit);
         self.cancel_action(unit);
         self.rot_goes_out(unit);
         self.carry_fights_on(unit);
@@ -989,6 +992,7 @@ impl World {
         self.tick_requiem_lines();
         self.tick_shockwaves();
         self.tick_grenades();
+        self.tick_storm_bolts();
         self.tick_boulders();
         self.tick_area_waves();
         self.tick_feasts();
@@ -1072,6 +1076,17 @@ impl World {
             .map(|(side, at, radius)| (side, at, radius, true))
             .collect();
         scroll_sights.extend(viewers);
+        for entity in self.entities.iter() {
+            if let Some(bolt) = self.storm_bolt.get(entity)
+                && let (Some(side), Some(at)) = (self.team.get(entity).copied(), self.pos(entity))
+            {
+                let radius = bota_core::widened(
+                    bota_core::rules::STORM_BOLT_VISION_RADIUS,
+                    self.aoe_bonus_of(bolt.owner),
+                );
+                scroll_sights.push((side, at, radius, true));
+            }
+        }
         scroll_sights.extend(self.map.base_blockers.iter().map(|blocker| {
             (
                 blocker.team,

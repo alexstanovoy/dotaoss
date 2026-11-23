@@ -37,6 +37,7 @@ pub const PUDGE: UnitDef = UnitDef {
     attack_range: DATA.attack_range,
     acquisition: DATA.acquisition,
     attack_time: DATA.attack_rate.0,
+    attack_speed: DATA.base_attack_speed,
     attack_point: DATA.attack_point.0,
     attack_backswing: 1170,
     projectile_speed: None,

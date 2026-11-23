@@ -36,6 +36,8 @@ pub struct HeroData {
     pub damage_max: i32,
     /// `AttackRate`: the base attack time.
     pub attack_rate: Ms,
+    /// `BaseAttackSpeed`: base attack speed before agility (defaults to 100).
+    pub base_attack_speed: i32,
     /// `AttackAnimationPoint`.
     pub attack_point: Ms,
     /// `AttackRange`.

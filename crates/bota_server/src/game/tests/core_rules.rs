@@ -28,9 +28,14 @@ fn a_heros_view_shows_the_attributes_and_least_damage_the_core_computes_for_its_
                 "{} at level {level}",
                 hero_def.key
             );
+            let innate_bonus = if id == bota_proto::HeroId::SVEN {
+                bota_core::wrath_of_god_damage(shown.attributes.strength, level)
+            } else {
+                0
+            };
             assert_eq!(
                 shown.attack_damage_min,
-                base_damage_least(hero_def.unit, level),
+                base_damage_least(hero_def.unit, level) + innate_bonus,
                 "{} at level {level}",
                 hero_def.key
             );

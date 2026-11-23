@@ -4,7 +4,7 @@
 
 use bota_proto::{AbilityId, Aim, UnitKind};
 
-use crate::heroes::{pudge, shadow_fiend};
+use crate::heroes::{pudge, shadow_fiend, sven};
 use crate::{Aura, NEUTRAL_ABILITIES, UNIT_KINDS, objective, rules};
 
 /// Whether an ability reaches an enemy that is spell immune: its
@@ -198,6 +198,8 @@ pub struct AbilityDef {
     /// Whether a cast of it charges the enemy Magic Sticks about its caster:
     /// Dota's `ProcsMagicStick`, which most abilities do.
     pub procs_magic_stick: bool,
+    /// Whether this ability supports autocast / alt-cast toggling (`Order::ToggleAuto`).
+    pub alt_cast: bool,
 }
 
 /// Nothing at all, so an entry names only what sets it apart.
@@ -237,6 +239,7 @@ pub(crate) const BARE_ABILITY: AbilityDef = AbilityDef {
     dont_cancel_channel: false,
     teleport: false,
     procs_magic_stick: true,
+    alt_cast: false,
 };
 
 /// A courier's ability: one level, cast for no mana, held from its owner's
@@ -262,6 +265,7 @@ pub const ABILITY_COUNT: usize = HERO_ABILITIES.len() + NEUTRAL_ABILITIES.len();
 /// Every ability, indexed by [`AbilityId`]: each entry placed at the id it
 /// carries, the heroes', the couriers' and the neutrals' alike. Every id
 /// below [`ABILITY_COUNT`] holds exactly one entry.
+#[allow(clippy::large_const_arrays)]
 pub const ABILITIES: [AbilityDef; ABILITY_COUNT] = {
     let mut every = [BARE_ABILITY; ABILITY_COUNT];
     let mut placed = [false; ABILITY_COUNT];
@@ -332,6 +336,11 @@ const HERO_ABILITIES: &[AbilityDef] = &[
         retired: true,
         ..BARE_ABILITY
     },
+    sven::STORM_BOLT,
+    sven::GREAT_CLEAVE,
+    sven::WARCRY,
+    sven::GODS_STRENGTH,
+    sven::WRATH_OF_GOD,
 ];
 
 const _: () = {

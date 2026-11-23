@@ -317,6 +317,14 @@ const EFFECT_ROWS: &[EffectDef] = &[
     buff(135, "modifier_item_ash_legion_shield"),
     debuff(136, "bota_item_ash_legion_shield_slow"),
     buff(137, "modifier_pudge_swallow_hide"),
+    fleeting(138, "modifier_sven_warcry"),
+    buff(139, "modifier_sven_warcry_barrier"),
+    buff(140, "modifier_sven_gods_strength"),
+    EffectDef {
+        kept_through_death: true,
+        ..hidden(141, "modifier_sven_wrath_of_god")
+    },
+    buff(142, "modifier_sven_stormbolt_hide"),
 ];
 
 /// How many effect ids the protocol has ever handed out, retired ones

@@ -12,6 +12,7 @@ use crate::GoldRange;
 // constant is `rules::NAME` wherever it is kept.
 pub use crate::heroes::pudge::numbers::*;
 pub use crate::heroes::shadow_fiend::numbers::*;
+pub use crate::heroes::sven::numbers::*;
 // The protocol's bounds are `bota_proto::limits`; the rules read them as `rules::NAME` too.
 pub use bota_proto::game_limits::{
     BACKPACK_SLOTS, INVENTORY_SLOTS, MAX_EFFECTS_PER_UNIT, MAX_ORDER_DELAY_TICKS,

@@ -114,13 +114,14 @@ pub const TARGET_TYPES: [&str; 6] = ["BASIC", "BUILDING", "COURIER", "CREEP", "H
 pub const TARGET_FLAGS: [&str; 1] = ["MAGIC_IMMUNE_ENEMIES"];
 
 /// Keys read into [`Ability`].
-const READ: [&str; 19] = [
+const READ: [&str; 20] = [
     "AbilityBehavior",
     "AbilityCastPoint",
     "AbilityCastRange",
     "AbilityChannelTime",
     "AbilityCooldown",
     "AbilityDamage",
+    "AbilityDuration",
     "AbilityManaCost",
     "AbilityType",
     "AbilityUnitDamageType",
@@ -163,7 +164,13 @@ const LEVEL_KEYS: [&str; 4] = [
 
 /// Keys of a value's own block beside its `value` and its bonuses: how the client shows it, or
 /// what an area increase does to it, which bota does not model.
-const VALUE_MODIFIERS: [&str; 2] = ["CalculateSpellDamageTooltip", "affected_by_aoe_increase"];
+const VALUE_MODIFIERS: [&str; 5] = [
+    "CalculateSpellDamageTooltip",
+    "DamageTypeTooltip",
+    "RequiresScepter",
+    "RequiresShard",
+    "affected_by_aoe_increase",
+];
 
 /// The key of a value the client works out while the game runs, for its tooltip alone: such a
 /// value has no number in the script and is left out.
@@ -192,17 +199,19 @@ pub fn read(key: &str, block: &Kv, dropped_facets: &[String]) -> Result<Ability,
         Some(other) => return Err(fail(format!("unknown AbilityType {other:?}"))),
     };
     let mut values = values(block, dropped_facets).map_err(fail)?;
-    if let Some(damage) = text("AbilityDamage")? {
-        if values.iter().any(|v| v.name == "AbilityDamage") {
-            return Err(fail(
-                "AbilityDamage stands beside and among the values".into(),
-            ));
+    for extra in ["AbilityDamage", "AbilityDuration"] {
+        if let Some(raw) = text(extra)? {
+            if values.iter().any(|v| v.name == extra) {
+                return Err(fail(format!(
+                    "{extra} stands beside and among the values"
+                )));
+            }
+            values.push(Value {
+                name: extra.to_owned(),
+                levels: dec::levels(raw).map_err(|e| fail(format!("{extra}: {e}")))?,
+                bonuses: Vec::new(),
+            });
         }
-        values.push(Value {
-            name: "AbilityDamage".to_owned(),
-            levels: dec::levels(damage).map_err(|e| fail(format!("AbilityDamage: {e}")))?,
-            bonuses: Vec::new(),
-        });
     }
     let levels = |name: &str| -> Result<Vec<Milli>, String> {
         let beside = text(name)?
@@ -256,8 +265,8 @@ pub fn read(key: &str, block: &Kv, dropped_facets: &[String]) -> Result<Ability,
         damage: one_of("AbilityUnitDamageType", "DAMAGE_TYPE_", &DAMAGE_TYPES)?,
         pierces_immunity: match text("SpellImmunityType")? {
             None => None,
-            Some("SPELL_IMMUNITY_ENEMIES_YES") => Some(true),
-            Some("SPELL_IMMUNITY_ENEMIES_NO") => Some(false),
+            Some("SPELL_IMMUNITY_ENEMIES_YES" | "SPELL_IMMUNITY_ALLIES_YES") => Some(true),
+            Some("SPELL_IMMUNITY_ENEMIES_NO" | "SPELL_IMMUNITY_ALLIES_NO") => Some(false),
             Some(other) => return Err(fail(format!("unknown SpellImmunityType {other:?}"))),
         },
         dispel: one_of("SpellDispellableType", "SPELL_DISPELLABLE_", &DISPELS)?,
@@ -352,15 +361,12 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Value
         if key == "value" {
             levels = Some(dec::levels(text).map_err(fail)?);
         } else if key == HERO_LEVELUP {
-            let every = value
-                .get("levelup_interval")
-                .and_then(|every| match every {
-                    Kv::Text(every) => Some(every),
-                    Kv::Block(_) => None,
-                })
-                .ok_or_else(|| fail(format!("{HERO_LEVELUP} without levelup_interval")))?;
+            let every = match value.get("levelup_interval") {
+                Some(Kv::Text(every)) => dec::whole(every).map_err(fail)?,
+                Some(Kv::Block(_)) => return Err(fail("levelup_interval is a block".into())),
+                None => 1,
+            };
             let add = text.trim().strip_prefix('+').unwrap_or(text.trim());
-            let every = dec::whole(every).map_err(fail)?;
             if !(1..=MAX_HERO_LEVEL).contains(&every) {
                 return Err(fail(format!(
                     "levelup_interval {every} is no number of hero levels (1 to {MAX_HERO_LEVEL})"
@@ -524,7 +530,6 @@ mod tests {
         assert_eq!(value("tooltip"), None, "worked out by the client");
         for refused in [
             r#""AbilityValues" { "x" { "value" "1" "levelup_interval" "6" } }"#,
-            r#""AbilityValues" { "x" { "value" "1" "hero_levelup" "+1" } }"#,
             r#""AbilityValues" { "x" { "value" "1" "hero_levelup" "+1" "levelup_interval" "0" } }"#,
             r#""IsBreakable" "2""#,
             r#""AbilityDamage" "5" "AbilityValues" { "AbilityDamage" "5" }"#,

@@ -6,7 +6,7 @@ use bota_core::{
 };
 use bota_proto::{AbilityId, Talents};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, StateHash};
 
 /// One ability in a slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,6 +16,8 @@ pub struct AbilityState {
     pub level: u8,
     /// Ticks until it may be cast again.
     pub cooldown: u32,
+    /// Whether autocast / alt-cast is toggled on for this slot.
+    pub auto_cast: bool,
 }
 
 /// The abilities an entity holds, in slot order.
@@ -139,11 +141,38 @@ impl AbilityBook {
     }
 }
 
-state_hash!(AbilityState {
-    id,
-    level,
-    cooldown
-});
+impl StateHash for AbilityState {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        self.id.state_hash(fnv);
+        self.level.state_hash(fnv);
+        self.cooldown.state_hash(fnv);
+        // Emit 0 bytes when off so existing non-alt-cast hashes are unchanged.
+        if self.auto_cast {
+            0xACu8.state_hash(fnv);
+        }
+    }
+}
+
+#[cfg(test)]
+impl crate::engine::Specimen for AbilityState {
+    fn low() -> Self {
+        AbilityState {
+            id: crate::engine::Specimen::low(),
+            level: crate::engine::Specimen::low(),
+            cooldown: crate::engine::Specimen::low(),
+            auto_cast: false,
+        }
+    }
+
+    fn high() -> Self {
+        AbilityState {
+            id: crate::engine::Specimen::high(),
+            level: crate::engine::Specimen::high(),
+            cooldown: crate::engine::Specimen::high(),
+            auto_cast: true,
+        }
+    }
+}
 
 /// The talent tree is the hero's own and never changes, so only what has been learned goes in.
 impl StateHash for AbilityBook {

@@ -377,6 +377,7 @@ pub fn hero_kit(hero: HeroId) -> AbilityBook {
                 id: *id,
                 level: 0,
                 cooldown: 0,
+                auto_cast: false,
             })
             .collect(),
     }
@@ -645,6 +646,14 @@ impl World {
                     .flatten()
                     .any(|stack| stack.id == bota_core::SCEPTER_ITEM && stack.mute == 0)
             })
+    }
+
+    /// Effective upgrades of `hero`, including an active Aghanim's Scepter in inventory.
+    pub(crate) fn effective_upgrades_of(&self, hero: Entity) -> bota_proto::HeroUpgrades {
+        bota_proto::HeroUpgrades {
+            shard: self.has_shard(hero),
+            scepter_blessing: self.has_scepter(hero),
+        }
     }
 
     /// Whether the hero has consumed an Aghanim's Shard.
@@ -1726,6 +1735,7 @@ impl World {
         if let Some(transform) = self.transform.get_mut(user) {
             transform.pos = landing;
         }
+        self.disjoint_storm_bolts(user);
         true
     }
 

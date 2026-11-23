@@ -191,6 +191,18 @@ fn modifier_kind_hash_tags_do_not_collide() {
         ModifierKind::SpellImmunity,
         ModifierKind::RuneDisguise,
         ModifierKind::Swallowed { lock_ticks: 0 },
+        ModifierKind::Warcry {
+            armor: 5,
+            move_pct: 6,
+            undispellable: false,
+        },
+        ModifierKind::WarcryBarrier { left: 350 },
+        ModifierKind::GodsStrength {
+            damage_pct: 110,
+            slow_resist_pct: 40,
+        },
+        ModifierKind::WrathOfGod,
+        ModifierKind::StormboltHide,
     ];
     let mut tags = HashSet::new();
     for kind in &all {
@@ -258,7 +270,12 @@ fn modifier_kind_hash_tags_do_not_collide() {
             | ModifierKind::ItemBuff { .. }
             | ModifierKind::SpellImmunity
             | ModifierKind::RuneDisguise
-            | ModifierKind::Swallowed { .. } => {}
+            | ModifierKind::Swallowed { .. }
+            | ModifierKind::Warcry { .. }
+            | ModifierKind::WarcryBarrier { .. }
+            | ModifierKind::GodsStrength { .. }
+            | ModifierKind::WrathOfGod
+            | ModifierKind::StormboltHide => {}
         }
         let tag = crate::game::hash::modifier_hash_tag(kind);
         assert!(

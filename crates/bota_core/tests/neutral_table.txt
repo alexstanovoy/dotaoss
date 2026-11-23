@@ -7566,6 +7566,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: None,
     spell: Idle,
@@ -7611,6 +7612,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -7660,6 +7662,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: None,
     spell: Strike(
@@ -7732,6 +7735,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -7871,6 +7875,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: None,
     spell: Strike(
@@ -7920,6 +7925,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: None,
     spell: Piercing,
@@ -7972,6 +7978,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -8019,6 +8026,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: None,
     spell: Idle,
@@ -8064,6 +8072,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -8208,6 +8217,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         2,
@@ -8255,6 +8265,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -8396,6 +8407,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -8447,6 +8459,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -8548,6 +8561,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -8686,6 +8700,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -8790,6 +8805,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         2,
@@ -8971,6 +8987,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -9044,6 +9061,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         2,
@@ -9185,6 +9203,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -9265,6 +9284,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -9326,6 +9346,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         2,
@@ -9464,6 +9485,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -9555,6 +9577,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         2,
@@ -9693,6 +9716,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         2,
@@ -9791,6 +9815,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -9842,6 +9867,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -9919,6 +9945,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         2,
@@ -10009,6 +10036,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         2,
@@ -10143,6 +10171,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: None,
     spell: Throe(
@@ -10279,6 +10308,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -10459,6 +10489,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: None,
     spell: Throe(
@@ -10595,6 +10626,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -10660,6 +10692,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -10747,6 +10780,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         2,
@@ -10885,6 +10919,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -10965,6 +11000,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         2,
@@ -11053,6 +11089,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: None,
     spell: Uncast,
@@ -11112,6 +11149,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         2,
@@ -11250,6 +11288,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: None,
     spell: Uncast,
@@ -11295,6 +11334,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         2,
@@ -11361,6 +11401,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         3,
@@ -11509,6 +11550,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         2,
@@ -11657,6 +11699,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -11805,6 +11848,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         2,
@@ -11943,6 +11987,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         3,
@@ -12123,6 +12168,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -12279,6 +12325,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         2,
@@ -12420,6 +12467,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -12481,6 +12529,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -12619,6 +12668,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -12801,6 +12851,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         2,
@@ -12876,6 +12927,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -13014,6 +13066,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         5,
@@ -13108,6 +13161,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         5,
@@ -13202,6 +13256,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         5,
@@ -13296,6 +13351,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         2,
@@ -13381,6 +13437,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         2,
@@ -13466,6 +13523,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         2,
@@ -13561,6 +13619,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: None,
     spell: Aura(
@@ -13707,6 +13766,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -13840,6 +13900,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: None,
     spell: Intrinsic {
@@ -14019,6 +14080,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: None,
     spell: Intrinsic {
@@ -14171,6 +14233,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: None,
     spell: Block {
@@ -14297,6 +14360,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: None,
     spell: Strike(
@@ -14367,6 +14431,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: None,
     spell: Cast {
@@ -14558,6 +14623,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: None,
     spell: Cast {
@@ -14748,6 +14814,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: None,
     spell: Cast {
@@ -14848,6 +14915,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         2,
@@ -14937,6 +15005,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: None,
     spell: Idle,
@@ -14986,6 +15055,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -15033,6 +15103,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: None,
     spell: Strike(
@@ -15182,6 +15253,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         2,
@@ -15320,6 +15392,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         3,
@@ -15472,6 +15545,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         2,
@@ -15630,6 +15704,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: None,
     spell: Aura(
@@ -15762,6 +15837,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -15813,6 +15889,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -15901,6 +15978,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,
@@ -16066,6 +16144,7 @@ NeutralAbilityDef {
         dont_cancel_channel: false,
         teleport: false,
         procs_magic_stick: true,
+        alt_cast: false,
     },
     cast_animation_slot: Some(
         1,

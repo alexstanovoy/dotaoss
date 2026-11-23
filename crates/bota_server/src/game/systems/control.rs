@@ -75,6 +75,7 @@ pub const fn order_reach(order: &Order) -> Reach {
         | Order::LearnTalent { .. }
         | Order::LearnAttributeBonus
         | Order::SwitchWard { .. }
+        | Order::ToggleAuto { .. }
         | Order::MoveDirection { .. }
         | Order::Disassemble { .. }
         | Order::SetCombineLock { .. }

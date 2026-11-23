@@ -181,7 +181,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             Fixed::from_ratio(kind.armor * 2 + kind.per_upgrade.armor_halves * steps, 2)
                 + agility_armor(now.attributes);
         if let Some(carried) = &carried {
-            add_carried_shares(&mut now, carried, illusion);
+            add_carried_shares(&mut now, carried, illusion, kind.attack_speed);
         }
         sums.bonus_damage += kept(illusion, soul_damage(held(ModifierKind::souls), levels + 1));
         // What a breakable aura put on does nothing while its source is
@@ -193,6 +193,8 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             illusion,
             sheltered_by_fountain: kind.fountain_shelters,
             night,
+            hero_level: (levels + 1).clamp(1, i32::from(u8::MAX)) as u8,
+            broken: wears(ModifierKind::Broken),
         };
         add_modifiers(&mut now, &mut sums, working(), wearer, modifiers);
         sums.pace.change_bp(-sums.laid_slow_bp);
@@ -407,7 +409,7 @@ fn add_feast(now: &mut Stats, pace: &mut Pace, on_it: &Modifiers, book: Option<&
 /// already brought: of the maximum mana, of the base pace and what agility
 /// adds to it, and of the magic the base resistance (intelligence's
 /// included) lets through.
-fn add_carried_shares(now: &mut Stats, carried: &Carried, illusion: bool) {
+fn add_carried_shares(now: &mut Stats, carried: &Carried, illusion: bool, base_attack_speed: i32) {
     now.magic_resist_bp =
         bota_core::resist_both(now.magic_resist_bp, kept(illusion, carried.magic_resist_bp));
     if carried.mana_pct != 0 {
@@ -417,7 +419,7 @@ fn add_carried_shares(now: &mut Stats, carried: &Carried, illusion: bool) {
         now.max_hp += now.max_hp * Fixed::from_ratio(carried.hp_pct, 100);
     }
     if carried.base_attack_speed_pct != 0 {
-        let base = Fixed::from_int(rules::BASE_ATTACK_SPEED) + agility_attack_speed(now.attributes);
+        let base = Fixed::from_int(base_attack_speed) + agility_attack_speed(now.attributes);
         now.attack_speed += base * Fixed::from_ratio(carried.base_attack_speed_pct, 100);
     }
 }
@@ -490,6 +492,8 @@ struct Wearer {
     illusion: bool,
     sheltered_by_fountain: bool,
     night: bool,
+    hero_level: u8,
+    broken: bool,
 }
 
 /// A bonus as a unit keeps it: an illusion keeps none of a bonus of attack
@@ -622,11 +626,28 @@ fn add_modifiers<'a>(
                     );
                 }
             }
-            ModifierKind::Swallowed { .. } => {
+            ModifierKind::Swallowed { .. } | ModifierKind::StormboltHide => {
                 now.invulnerable = true;
                 now.hides = true;
                 now.true_sight_immune = true;
                 now.phased = true;
+            }
+            ModifierKind::Warcry {
+                armor, move_pct, ..
+            } => {
+                now.armor += kept(wearer.illusion, Fixed::from_int(armor));
+                sums.pace.change(move_pct);
+            }
+            ModifierKind::GodsStrength { damage_pct, .. } => {
+                sums.damage_pct += kept(wearer.illusion, damage_pct);
+            }
+            ModifierKind::WrathOfGod => {
+                if !wearer.broken {
+                    sums.bonus_damage += kept(
+                        wearer.illusion,
+                        bota_core::wrath_of_god_damage(now.attributes.strength, wearer.hero_level),
+                    );
+                }
             }
             ModifierKind::BloodGrenade { .. } => {
                 let slow = grenade_of(held.inflictor).map_or(0, |spec| spec.slow_pct);
@@ -752,6 +773,7 @@ fn add_modifiers<'a>(
             | ModifierKind::RuneRegeneration { .. }
             | ModifierKind::RuneShield { .. }
             | ModifierKind::BottleRegeneration { .. }
+            | ModifierKind::WarcryBarrier { .. }
             | ModifierKind::TwinGateActive => {}
         }
     }
@@ -1101,6 +1123,9 @@ fn resistance_keep<'a>(working: impl Iterator<Item = &'a Modifier>, stat: Stat) 
             ModifierKind::Journey { ability, .. } if stat == Stat::SlowResistPct => {
                 bota_core::migration_of(ability).map_or(0, |p| p.slow_resist_pct)
             }
+            ModifierKind::GodsStrength {
+                slow_resist_pct, ..
+            } if stat == Stat::SlowResistPct => slow_resist_pct,
             _ => 0,
         }
         .clamp(0, 100) as u8;

@@ -416,13 +416,16 @@ paths = [
     "crates/bota_server/src/game/systems/feast.rs",
     "crates/bota_server/src/game/systems/pudge.rs",
     "crates/bota_server/src/game/systems/hook.rs",
+    "crates/bota_server/src/game/systems/sven.rs",
     "crates/bota_server/src/game/components/feast.rs",
     "crates/bota_server/src/game/components/hook.rs",
     "crates/bota_server/src/game/components/requiem_line.rs",
+    "crates/bota_server/src/game/components/storm_bolt.rs",
     "crates/bota_server/src/game/tests/fiend.rs",
     "crates/bota_server/src/game/tests/feast.rs",
     "crates/bota_server/src/game/tests/pudge.rs",
     "crates/bota_server/src/game/tests/pudge_talents.rs",
+    "crates/bota_server/src/game/tests/sven.rs",
     "crates/bota_server/src/game/systems/tests/raze/**",
 ]
 tests = [{ crate = "bota_server", target = "lib", filters = [
@@ -430,6 +433,7 @@ tests = [{ crate = "bota_server", target = "lib", filters = [
     "game::tests::feast::",
     "game::tests::pudge::",
     "game::tests::pudge_talents::",
+    "game::tests::sven::",
     "game::systems::tests::raze::",
 ] }]
 

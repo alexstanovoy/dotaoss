@@ -43,6 +43,7 @@ fn give(world: &mut World, unit: Entity, ability: NeutralAbility) {
             id: ability.id(),
             level: 1,
             cooldown: 0,
+            auto_cast: false,
         });
 }
 

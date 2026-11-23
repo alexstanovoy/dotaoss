@@ -74,6 +74,9 @@ pub fn ability_range_for(id: AbilityId, upgrades: HeroUpgrades, allied_target: b
     if id == AbilityId::DISMEMBER && upgrades.shard && allied_target {
         return crate::rules::DISMEMBER_SHARD_ALLY_RANGE;
     }
+    if id == AbilityId::STORM_BOLT {
+        return crate::storm_bolt_range(upgrades.scepter_blessing);
+    }
     let base = crate::ability_def(id).map_or(0, |def| def.range);
     if id == AbilityId::MEAT_HOOK && upgrades.shard {
         base + crate::rules::HOOK_SHARD_RANGE

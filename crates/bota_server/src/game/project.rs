@@ -487,6 +487,13 @@ impl World {
             (ability(AbilityId::REQUIEM), Some(line.owner), None, None)
         } else if let Some(hook) = self.hook.get(entity) {
             (ability(AbilityId::MEAT_HOOK), Some(hook.owner), None, None)
+        } else if let Some(bolt) = self.storm_bolt.get(entity) {
+            (
+                ability(AbilityId::STORM_BOLT),
+                Some(bolt.owner),
+                Some(bolt.target),
+                None,
+            )
         } else {
             let grenade = self.grenade.get(entity)?;
             let item = Some(Inflictor::Item(grenade.item));
@@ -817,21 +824,28 @@ impl World {
             level: self.level.get(entity).map_or(0, |l| l.0),
             abilities: self.abilities.get(entity).map_or_else(Vec::new, |book| {
                 let level = self.level.get(entity).map_or(0, |held| held.0);
-                let upgrades = seat
-                    .filter(|_| viewer.is_none_or(|side| side == team))
-                    .map_or_else(bota_proto::HeroUpgrades::default, |seat| seat.upgrades);
+                let own_side = viewer.is_none_or(|side| side == team);
+                let upgrades = if seat.is_some() && own_side {
+                    self.effective_upgrades_of(entity)
+                } else {
+                    bota_proto::HeroUpgrades::default()
+                };
                 book.slots
                     .iter()
                     .enumerate()
                     .filter(|(_, ability)| slot_shown(ability))
                     .map(|(slot, ability)| {
-                        ability_view(
+                        let on =
+                            self.ability_on(entity, ability.id) || (own_side && ability.auto_cast);
+                        let mut view = ability_view(
                             ability,
-                            self.ability_on(entity, ability.id),
+                            on,
                             book.can_raise(slot, level),
                             mana_rate,
                             upgrades,
-                        )
+                        );
+                        view.mana_cost = self.ability_mana_cost(entity, ability.id, ability.level);
+                        view
                     })
                     .collect()
             }),

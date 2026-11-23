@@ -176,6 +176,7 @@ impl World {
                 id,
                 level: 1,
                 cooldown: 0,
+                auto_cast: false,
             }));
         book
     }
@@ -395,6 +396,7 @@ impl World {
                         id: ability.id(),
                         level: level.min(ability.entry().def.max_level),
                         cooldown: 0,
+                        auto_cast: false,
                     })
                     .collect(),
                 tree: None,
@@ -541,6 +543,7 @@ impl World {
                     id,
                     level: 0,
                     cooldown: 0,
+                    auto_cast: false,
                 })
                 .collect(),
             tree: None,
@@ -553,6 +556,7 @@ impl World {
                 id,
                 level: 0,
                 cooldown: 0,
+                auto_cast: false,
             }));
         book.grant(1);
         self.abilities.insert(entity, book);

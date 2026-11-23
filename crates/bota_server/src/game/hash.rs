@@ -210,6 +210,11 @@ pub(super) const fn modifier_hash_tag(kind: &ModifierKind) -> u8 {
         ModifierKind::SpellImmunity => 66,
         ModifierKind::RuneDisguise => 67,
         ModifierKind::Swallowed { .. } => 68,
+        ModifierKind::Warcry { .. } => 69,
+        ModifierKind::WarcryBarrier { .. } => 70,
+        ModifierKind::GodsStrength { .. } => 71,
+        ModifierKind::WrathOfGod => 72,
+        ModifierKind::StormboltHide => 73,
     }
 }
 
@@ -241,7 +246,9 @@ impl StateHash for ModifierKind {
             | ModifierKind::SpellImmunity
             | ModifierKind::RuneDisguise
             | ModifierKind::TwinGateActive
-            | ModifierKind::HookFollowthrough => {}
+            | ModifierKind::HookFollowthrough
+            | ModifierKind::WrathOfGod
+            | ModifierKind::StormboltHide => {}
             ModifierKind::FountainDamage { stacks }
             | ModifierKind::NeutralUpgrade { count: stacks }
             | ModifierKind::FleshHeap { count: stacks }
@@ -261,7 +268,24 @@ impl StateHash for ModifierKind {
             | ModifierKind::MagicBroken { pct }
             | ModifierKind::Ethereal { pct }
             | ModifierKind::MeatShield { amount: pct }
-            | ModifierKind::RuneShield { left: pct } => fnv.i32(pct),
+            | ModifierKind::RuneShield { left: pct }
+            | ModifierKind::WarcryBarrier { left: pct } => fnv.i32(pct),
+            ModifierKind::Warcry {
+                armor,
+                move_pct,
+                undispellable,
+            } => {
+                fnv.i32(armor);
+                fnv.i32(move_pct);
+                fnv.some(undispellable);
+            }
+            ModifierKind::GodsStrength {
+                damage_pct,
+                slow_resist_pct,
+            } => {
+                fnv.i32(damage_pct);
+                fnv.i32(slow_resist_pct);
+            }
             ModifierKind::Guarded {
                 armor,
                 hp_per_second,

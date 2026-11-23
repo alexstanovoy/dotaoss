@@ -100,13 +100,15 @@ impl World {
         let mut changes = super::restoration::Changes::of(self.modifiers.get(on));
         if let Some(mods) = self.modifiers.get_mut(on) {
             mods.0.retain(|m| {
-                let remove = bota_core::effect_def(m.kind.effect_id()).is_some_and(|d| {
-                    d.harmful == matches!(polarity, crate::game::Dispel::Debuffs)
-                        && (d.dispellable
-                            || bota_core::item_modifier(m.kind)
-                                .is_some_and(|template| template.basic_dispel)
-                            || (power == crate::game::DispelPower::Strong && d.strong_dispellable))
-                });
+                let remove = !m.kind.undispellable()
+                    && bota_core::effect_def(m.kind.effect_id()).is_some_and(|d| {
+                        d.harmful == matches!(polarity, crate::game::Dispel::Debuffs)
+                            && (d.dispellable
+                                || bota_core::item_modifier(m.kind)
+                                    .is_some_and(|template| template.basic_dispel)
+                                || (power == crate::game::DispelPower::Strong
+                                    && d.strong_dispellable))
+                    });
                 if remove {
                     changes.note(m.kind);
                 }

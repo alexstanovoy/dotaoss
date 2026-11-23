@@ -32,6 +32,7 @@
 
 pub mod pudge;
 pub mod shadow_fiend;
+pub mod sven;
 
 pub use pudge::{PUDGE, dismember_bite_damage, dismember_bite_tick};
 pub use shadow_fiend::{
@@ -39,4 +40,8 @@ pub use shadow_fiend::{
     feast_quickened, presence_armor, presence_magic_pct, raze_burn, raze_damage, raze_landing,
     raze_stack_damage, requiem_death_lines, requiem_fear_ticks, requiem_line_damage, requiem_lines,
     requiem_width, soul_cap, soul_damage,
+};
+pub use sven::{
+    SVEN, SVEN_TALENTS, storm_bolt_range, storm_bolt_speed, wrath_of_god_damage,
+    wrath_of_god_per_strength_milli,
 };

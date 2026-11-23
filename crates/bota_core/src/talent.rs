@@ -48,6 +48,22 @@ pub enum Talent {
     DismemberDamage,
     /// A feast heals [`rules::TALENT_FEAST_HEAL_PER_SOUL`] for every soul it takes (7.42).
     FeastHealPerSoul,
+    /// +20% God's Strength slow resistance.
+    GodsStrengthSlowResist,
+    /// +3.5s Warcry duration.
+    WarcryDuration,
+    /// +25% Great Cleave damage.
+    GreatCleaveDamage,
+    /// -12s God's Strength cooldown.
+    GodsStrengthCooldown,
+    /// +8 Warcry armor.
+    WarcryArmor,
+    /// -25% Storm Hammer cooldown and mana cost.
+    StormHammerCooldown,
+    /// +1s Storm Hammer stun duration.
+    StormHammerStun,
+    /// +50% God's Strength damage.
+    GodsStrengthDamage,
 }
 
 impl Talent {
@@ -74,6 +90,14 @@ impl Talent {
             Talent::FleshHeapBonuses => "special_bonus_unique_pudge_1",
             Talent::DismemberDamage => "special_bonus_unique_pudge_3",
             Talent::FeastHealPerSoul => "special_bonus_unique_nevermore_frenzy_heal_per_soul",
+            Talent::GodsStrengthSlowResist => "special_bonus_unique_sven_gods_strength_slow_resist",
+            Talent::WarcryDuration => "special_bonus_unique_sven_5",
+            Talent::GreatCleaveDamage => "special_bonus_unique_sven_8",
+            Talent::GodsStrengthCooldown => "special_bonus_unique_sven_3",
+            Talent::WarcryArmor => "special_bonus_unique_sven_7",
+            Talent::StormHammerCooldown => "special_bonus_unique_sven_stormhammer_cooldown",
+            Talent::StormHammerStun => "special_bonus_unique_sven_4",
+            Talent::GodsStrengthDamage => "special_bonus_unique_sven_2",
         }
     }
 }

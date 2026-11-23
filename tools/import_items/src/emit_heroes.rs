@@ -85,6 +85,11 @@ fn write_hero(out: &mut String, hero: &Hero) -> Result<(), String> {
             .collect::<Vec<_>>()
             .join(", ")
     };
+    let bas = if hero.base_attack_speed % 1000 != 0 {
+        return Err(format!("{}: BaseAttackSpeed is no whole number", hero.key));
+    } else {
+        (hero.base_attack_speed / 1000).to_string()
+    };
     let _ = write!(
         out,
         "\npub(crate) const {name}: HeroData = HeroData {{\n    key: \"{key}\",\n    \
@@ -92,7 +97,7 @@ fn write_hero(out: &mut String, hero: &Hero) -> Result<(), String> {
          agility: {agi},\n    agility_gain: {agi_gain},\n    intelligence: {int},\n    \
          intelligence_gain: {int_gain},\n    armor: {armor},\n    magic_resist: {resist},\n    \
          melee: {melee},\n    damage_min: {dmin},\n    damage_max: {dmax},\n    \
-         attack_rate: {rate},\n    attack_point: {point},\n    attack_range: {range},\n    \
+         attack_rate: {rate},\n    base_attack_speed: {bas},\n    attack_point: {point},\n    attack_range: {range},\n    \
          acquisition: {acq},\n    projectile_speed: {proj},\n    health: {hp},\n    \
          health_regen: {hp_regen},\n    mana: {mana},\n    mana_regen: {mana_regen},\n    \
          move_speed: {speed},\n    turn_rate: {turn},\n    day_vision: {day},\n    \

@@ -385,6 +385,30 @@ pub enum ModifierKind {
     SpellImmunity,
     /// The Invisibility Rune's separate protection from True Sight.
     RuneDisguise,
+    /// Sven's Warcry (`modifier_sven_warcry`): bonus armor and movement speed.
+    /// Basic-dispellable without Aghanim's Shard; undispellable with Shard.
+    Warcry {
+        armor: i32,
+        move_pct: i32,
+        undispellable: bool,
+    },
+    /// Sven's Aghanim's Shard Warcry physical damage barrier
+    /// (`modifier_sven_warcry_barrier`): absorbs physical damage before health.
+    WarcryBarrier {
+        left: i32,
+    },
+    /// Sven's God's Strength (`modifier_sven_gods_strength`): boosts base
+    /// (white) attack damage and grants slow resistance. Undispellable.
+    GodsStrength {
+        damage_pct: i32,
+        slow_resist_pct: i32,
+    },
+    /// Sven's Wrath of God innate (`modifier_sven_wrath_of_god`): flat (green)
+    /// bonus attack damage scaling with total Strength and hero level.
+    WrathOfGod,
+    /// Sven travelling with Aghanim's Scepter alt-cast Storm Hammer
+    /// (`modifier_sven_stormbolt_hide`): hidden, invulnerable, and untargetable.
+    StormboltHide,
 }
 
 impl ModifierKind {
@@ -475,7 +499,24 @@ impl ModifierKind {
             ModifierKind::Ethereal { .. } => EffectId::GHOST_FORM,
             ModifierKind::TwinGateActive => EffectId::TWIN_GATE_ACTIVE,
             ModifierKind::HookFollowthrough => EffectId::HOOK_FOLLOWTHROUGH,
+            ModifierKind::Warcry { .. } => EffectId::WARCRY,
+            ModifierKind::WarcryBarrier { .. } => EffectId::WARCRY_BARRIER,
+            ModifierKind::GodsStrength { .. } => EffectId::GODS_STRENGTH,
+            ModifierKind::WrathOfGod => EffectId::WRATH_OF_GOD,
+            ModifierKind::StormboltHide => EffectId::STORMBOLT_HIDE,
         }
+    }
+
+    /// Whether this specific modifier instance cannot be dispelled even if its
+    /// effect row is dispellable (e.g. Aghanim's Shard Warcry).
+    pub const fn undispellable(self) -> bool {
+        matches!(
+            self,
+            ModifierKind::Warcry {
+                undispellable: true,
+                ..
+            }
+        )
     }
 
     /// Whether whatever wears it takes nobody on of its own accord, as Dota's
@@ -534,7 +575,8 @@ impl ModifierKind {
             ModifierKind::Control { control, .. } => control == kind,
             ModifierKind::DelayedSpell { .. }
             | ModifierKind::Stunned
-            | ModifierKind::HookFollowthrough => kind == Control::Stun,
+            | ModifierKind::HookFollowthrough
+            | ModifierKind::StormboltHide => kind == Control::Stun,
             ModifierKind::Swallowed { lock_ticks } => lock_ticks > 0 && kind == Control::Stun,
             ModifierKind::Rooted => kind == Control::Root,
             ModifierKind::Disarmed => kind == Control::Disarm,
@@ -611,7 +653,9 @@ impl ModifierKind {
             ModifierKind::Feasting { souls, .. } | ModifierKind::FeastLinger { souls } => {
                 Some(souls as u32)
             }
-            ModifierKind::RuneShield { left } => Some(if left > 0 { left as u32 } else { 0 }),
+            ModifierKind::RuneShield { left } | ModifierKind::WarcryBarrier { left } => {
+                Some(if left > 0 { left as u32 } else { 0 })
+            }
             ModifierKind::RuneRegeneration { damped } => Some(if damped > 0 {
                 crate::REGENERATION_DAMPED_PCT as u32
             } else {

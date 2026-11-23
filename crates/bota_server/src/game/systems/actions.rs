@@ -145,7 +145,7 @@ impl World {
                 let allied = self
                     .unit_aimed_at(target)
                     .is_some_and(|mark| self.can_swallow_ally(entity, id, mark));
-                bota_core::ability_range_for(id, self.upgrades_of(entity), allied)
+                bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
             }
             PendingCast::Item { slot, target } => {
                 let Some(def) = self.item_def_in(entity, usize::from(slot.0)) else {
@@ -190,6 +190,7 @@ impl World {
     /// still in its windup is broken off before it lands. A spell's missile
     /// flies on.
     pub(crate) fn disjoint(&mut self, unit: Entity) {
+        self.disjoint_storm_bolts(unit);
         let entities = self.take_entity_snapshot();
         for entity in entities.iter().copied() {
             let aimed = self
@@ -276,7 +277,7 @@ impl World {
     /// Runs one entity's action one tick on: the phase the tick began in is
     /// broken off or carried on, and what comes due after it is done.
     fn run_action(&mut self, entity: Entity) {
-        if self.is_swallowed(entity) {
+        if self.is_swallowed(entity) || self.is_stormbolt_hidden(entity) {
             return;
         }
         self.try_immediate(entity);

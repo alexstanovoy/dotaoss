@@ -72,7 +72,14 @@ impl World {
         if pool_less && ability_def(id).is_some_and(|def| def.free_without_mana) {
             return 0;
         }
-        self.cost_after_rate(entity, ability_mana_cost(id, level))
+        let base = match imported(id, "AbilityManaCost") {
+            Some(value) => {
+                let at = usize::from(level.max(1) - 1);
+                self.talented(entity, value, at).0 / 1000
+            }
+            None => ability_mana_cost(id, level),
+        };
+        self.cost_after_rate(entity, base)
     }
 
     /// Ticks one cast of an ability puts on the clock, after its cooldown

@@ -2289,6 +2289,7 @@ fn migration_throw_is_absorbed_at_cast_point_and_a_blocked_attempt_only_consumes
             id: NeutralAbility::SpellBlock.id(),
             level: 1,
             cooldown: 0,
+            auto_cast: false,
         });
     let mut blocked = false;
     for _ in 0..50 {

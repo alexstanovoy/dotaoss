@@ -957,3 +957,5 @@ field EventKind::NeutralSlotState 0 slot: SlotId
 field EventKind::NeutralSlotState 1 ready_at: u32
 field EventKind::NeutralSlotState 2 active: bool
 field EventKind::NeutralSlotState 3 mana_cost: i32
+variant Order 21 ToggleAuto {}
+field Order::ToggleAuto 0 slot: AbilitySlot

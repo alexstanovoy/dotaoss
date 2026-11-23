@@ -70,6 +70,7 @@ mod shop;
 mod stacking;
 mod stats;
 pub(crate) mod support;
+mod sven;
 mod talents;
 mod target_retention;
 mod towers;

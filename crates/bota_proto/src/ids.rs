@@ -54,6 +54,8 @@ impl HeroId {
     pub const PUDGE: HeroId = HeroId(0);
     /// Shadow Fiend, the nevermore.
     pub const SHADOW_FIEND: HeroId = HeroId(1);
+    /// Sven, the rogue knight.
+    pub const SVEN: HeroId = HeroId(2);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -117,6 +119,21 @@ impl AbilityId {
     /// that carries its caster to the other gate. Never shown in a view: an
     /// attack or move order at a Twin Gate casts it.
     pub const TWIN_GATE_WARP: AbilityId = AbilityId(87);
+    /// Sven's Storm Hammer (`sven_storm_bolt`): a tracking bolt that damages
+    /// and stuns enemies around the target.
+    pub const STORM_BOLT: AbilityId = AbilityId(100);
+    /// Sven's Great Cleave (`sven_great_cleave`): melee attacks cleave enemies
+    /// in a trapezoid ahead of him.
+    pub const GREAT_CLEAVE: AbilityId = AbilityId(101);
+    /// Sven's Warcry (`sven_warcry`): immediate armor and movement speed buff
+    /// to Sven and nearby allies.
+    pub const WARCRY: AbilityId = AbilityId(102);
+    /// Sven's God's Strength (`sven_gods_strength`): boosts base attack damage
+    /// and grants slow resistance.
+    pub const GODS_STRENGTH: AbilityId = AbilityId(103);
+    /// Sven's Wrath of God (`sven_wrath_of_god`): innate bonus attack damage
+    /// from Strength, scaling with hero level.
+    pub const WRATH_OF_GOD: AbilityId = AbilityId(104);
 }
 
 /// Selects one purchasable item.
@@ -499,6 +516,19 @@ impl EffectId {
     pub const HOOK_FOLLOWTHROUGH: EffectId = EffectId(100);
     /// Disguise granted by the Invisibility Rune when the fade completes.
     pub const RUNE_DISGUISE: EffectId = EffectId(133);
+    /// Sven's Warcry armor and movement speed buff (`modifier_sven_warcry`).
+    pub const WARCRY: EffectId = EffectId(138);
+    /// Sven's Aghanim's Shard Warcry physical damage barrier
+    /// (`modifier_sven_warcry_barrier`).
+    pub const WARCRY_BARRIER: EffectId = EffectId(139);
+    /// Sven's God's Strength base damage and slow resistance buff
+    /// (`modifier_sven_gods_strength`).
+    pub const GODS_STRENGTH: EffectId = EffectId(140);
+    /// Sven's Wrath of God innate passive (`modifier_sven_wrath_of_god`).
+    pub const WRATH_OF_GOD: EffectId = EffectId(141);
+    /// Sven travelling with Aghanim's Scepter alt-cast Storm Hammer
+    /// (`modifier_sven_stormbolt_hide`): hidden and invulnerable in flight.
+    pub const STORMBOLT_HIDE: EffectId = EffectId(142);
 }
 
 /// An index into a unit's ability slots, as listed in

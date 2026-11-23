@@ -579,6 +579,12 @@ pub enum Order {
         /// Zero-based index into the current offer's enchantment options.
         enchantment: u8,
     },
+    /// Toggle autocast or alt-cast state on an ability slot (`DOTA_UNIT_ORDER_CAST_TOGGLE_AUTO`).
+    /// Interrupts nothing the body is doing.
+    ToggleAuto {
+        /// Which ability slot to toggle.
+        slot: AbilitySlot,
+    },
 }
 
 impl Order {
@@ -659,7 +665,8 @@ impl Order {
             | Order::SetCombineLock { .. }
             | Order::Glyph
             | Order::Buyback
-            | Order::CraftNeutral { .. } => return,
+            | Order::CraftNeutral { .. }
+            | Order::ToggleAuto { .. } => return,
         };
         if let Target::Pos(spot) = target {
             visit(spot);
@@ -736,7 +743,8 @@ impl Order {
             | Order::Glyph
             | Order::Buyback
             | Order::Scan { .. }
-            | Order::CraftNeutral { .. } => return,
+            | Order::CraftNeutral { .. }
+            | Order::ToggleAuto { .. } => return,
         };
         if let Target::Unit(id) = target {
             visit(id);

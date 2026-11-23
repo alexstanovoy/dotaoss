@@ -361,6 +361,18 @@ impl OrderContext<'_> {
             Order::Sell { slot } => self.sell(body, slot),
             Order::Swap { from, to } => self.swap(body, from, to),
             Order::SwitchWard { slot } => self.switch(body, slot),
+            Order::ToggleAuto { slot } => match body.abilities.get(usize::from(slot.0)) {
+                None => Verdict::Illegal(RejectReason::EmptySlot),
+                Some(ability) => {
+                    let ok = ability.level > 0
+                        && bota_core::ability_def(ability.id).is_some_and(|def| def.alt_cast);
+                    if ok {
+                        Verdict::Legal
+                    } else {
+                        Verdict::Illegal(RejectReason::NotCastable)
+                    }
+                }
+            },
             Order::Disassemble { slot } => self.disassemble(body, slot),
             Order::SetCombineLock { slot, .. } => self.lock(body, slot),
             Order::LearnTalent { talent } => self.talent(body, talent),

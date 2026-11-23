@@ -232,6 +232,41 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     ),
     // Retired: Throw Grenade.
     (AbilityId(16), INERT),
+    (
+        AbilityId::STORM_BOLT,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_storm_bolt(
+                    caster,
+                    level_of(world, caster, AbilityId::STORM_BOLT),
+                    target,
+                ))
+            },
+            ..INERT
+        },
+    ),
+    (AbilityId::GREAT_CLEAVE, INERT),
+    (
+        AbilityId::WARCRY,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                plain(world.cast_warcry(caster, level_of(world, caster, AbilityId::WARCRY)))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::GODS_STRENGTH,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                let level = level_of(world, caster, AbilityId::GODS_STRENGTH).min(2);
+                plain(world.cast_gods_strength(caster, level))
+            },
+            ..INERT
+        },
+    ),
+    // Innate.
+    (AbilityId::WRATH_OF_GOD, INERT),
 ];
 
 /// Every ability's hooks, indexed by [`AbilityId`] like

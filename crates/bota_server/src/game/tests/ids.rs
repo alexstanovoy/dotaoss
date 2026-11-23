@@ -135,6 +135,18 @@ fn every_modifier() -> Vec<ModifierKind> {
         ModifierKind::Ethereal { pct: 30 },
         ModifierKind::TwinGateActive,
         ModifierKind::HookFollowthrough,
+        ModifierKind::Warcry {
+            armor: 5,
+            move_pct: 6,
+            undispellable: false,
+        },
+        ModifierKind::WarcryBarrier { left: 350 },
+        ModifierKind::GodsStrength {
+            damage_pct: 110,
+            slow_resist_pct: 40,
+        },
+        ModifierKind::WrathOfGod,
+        ModifierKind::StormboltHide,
     ];
     // What every item that lays something lays.
     every.extend(
@@ -219,7 +231,12 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::Swallowed { .. }
             | ModifierKind::MeatShield { .. }
             | ModifierKind::ItemBuff { .. }
-            | ModifierKind::SpellImmunity => {}
+            | ModifierKind::SpellImmunity
+            | ModifierKind::Warcry { .. }
+            | ModifierKind::WarcryBarrier { .. }
+            | ModifierKind::GodsStrength { .. }
+            | ModifierKind::WrathOfGod
+            | ModifierKind::StormboltHide => {}
         }
     }
     every
@@ -363,6 +380,11 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
         "modifier_pudge_meat_hook_followthrough",
     ),
     ("Swallowed", "modifier_pudge_swallow_hide"),
+    ("Warcry", "modifier_sven_warcry"),
+    ("WarcryBarrier", "modifier_sven_warcry_barrier"),
+    ("GodsStrength", "modifier_sven_gods_strength"),
+    ("WrathOfGod", "modifier_sven_wrath_of_god"),
+    ("StormboltHide", "modifier_sven_stormbolt_hide"),
 ];
 
 /// A value's variant name, as its `Debug` spells it.

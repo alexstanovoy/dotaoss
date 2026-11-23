@@ -285,6 +285,7 @@ impl World {
                 self.craft_neutral(seat, artifact, enchantment);
             }
             Order::SwitchWard { slot } => self.switch_ward(unit, usize::from(slot.0)),
+            Order::ToggleAuto { slot } => self.toggle_auto_cast(unit, usize::from(slot.0)),
             Order::Disassemble { slot: at } => {
                 self.disassemble_item(seat, unit, usize::from(at.0));
             }
@@ -538,6 +539,7 @@ impl World {
             | Order::Swap { .. }
             | Order::Sell { .. }
             | Order::SwitchWard { .. }
+            | Order::ToggleAuto { .. }
             | Order::Disassemble { .. }
             | Order::SetCombineLock { .. }
             | Order::Buy { .. }
@@ -706,6 +708,7 @@ impl World {
             } => self.check_craft_neutral(seat.slot, *artifact, *enchantment),
             Order::Sell { slot: named } => self.check_sale(unit, seat, usize::from(named.0)),
             Order::SwitchWard { slot: named } => self.check_switch(unit, usize::from(named.0)),
+            Order::ToggleAuto { slot: named } => self.check_toggle_auto(unit, *named),
             Order::Disassemble { slot: named } => {
                 self.disassembly_refusal(unit, seat, usize::from(named.0))
             }
@@ -891,13 +894,33 @@ impl World {
                 if def.at_an_enemy && !self.hostile(unit, mark) {
                     return Err(RejectReason::WrongTargetKind);
                 }
-                if !self.aimable(unit, def, mark) {
+                let scepter_storm_bolt = ability.id == bota_proto::AbilityId::STORM_BOLT
+                    && self.has_scepter(unit)
+                    && self
+                        .kind
+                        .get(mark)
+                        .is_some_and(|&k| def.targets.takes(k, false));
+                if !scepter_storm_bolt && !self.aimable(unit, def, mark) {
                     return Err(RejectReason::WrongTargetKind);
                 }
             }
         }
         if self.short_of_mana_for_cast(unit, ability) {
             return Err(RejectReason::NotEnoughMana);
+        }
+        Ok(())
+    }
+
+    /// Whether an ability slot supports autocast / alt-cast toggling.
+    fn check_toggle_auto(
+        &self,
+        unit: Entity,
+        slot: bota_proto::AbilitySlot,
+    ) -> Result<(), RejectReason> {
+        let ability = self.slot_ability(unit, slot)?;
+        let def = bota_core::ability_def(ability.id).ok_or(RejectReason::EmptySlot)?;
+        if !def.alt_cast || ability.level == 0 {
+            return Err(RejectReason::NotCastable);
         }
         Ok(())
     }
@@ -1184,6 +1207,7 @@ fn inventory_transaction(order: Order) -> bool {
             | Order::Sell { .. }
             | Order::Swap { .. }
             | Order::SwitchWard { .. }
+            | Order::ToggleAuto { .. }
             | Order::Disassemble { .. }
             | Order::SetCombineLock { .. }
             | Order::CraftNeutral { .. }

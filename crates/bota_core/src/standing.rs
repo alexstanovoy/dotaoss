@@ -70,7 +70,8 @@ pub const fn order_queues(order: Order) -> bool {
         | Order::Glyph
         | Order::Buyback
         | Order::Scan { .. }
-        | Order::CraftNeutral { .. } => false,
+        | Order::CraftNeutral { .. }
+        | Order::ToggleAuto { .. } => false,
     }
 }
 

@@ -636,13 +636,35 @@ impl World {
                     self.let_loose_chain(by, rider.item, blow.target, blow.at);
                 }
             }
+            if !self.broken(by) && !self.wears_illusion(by) {
+                let cleave_level = self.carried_level(by, bota_proto::AbilityId::GREAT_CLEAVE);
+                if cleave_level > 0 {
+                    let at =
+                        usize::from(cleave_level - 1).min(rules::GREAT_CLEAVE_DAMAGE_PCT.len() - 1);
+                    let pct = self
+                        .talented(by, rules::GREAT_CLEAVE_DAMAGE_VALUE, at)
+                        .int();
+                    self.cleave(
+                        by,
+                        Inflictor::Ability(bota_proto::AbilityId::GREAT_CLEAVE),
+                        blow,
+                        Strike::Cleave {
+                            hero_pct: pct,
+                            creep_pct: pct,
+                            start_radius: rules::GREAT_CLEAVE_START_WIDTH,
+                            end_radius: rules::GREAT_CLEAVE_END_WIDTH[at],
+                            distance: rules::GREAT_CLEAVE_DISTANCE[at],
+                        },
+                    );
+                }
+            }
             for source in self.sources(by) {
                 match (source.strike, source.origin) {
                     (Strike::Splash { radius, pct }, _) => {
                         self.splash(by, Some(source.origin.inflictor()), blow, (radius, pct));
                     }
                     (strike @ Strike::Cleave { .. }, Origin::Item { item, .. }) => {
-                        self.cleave(by, item, blow, strike);
+                        self.cleave(by, Inflictor::Item(item), blow, strike);
                     }
                     (_, _) if blow.fatal => {}
                     (
@@ -718,7 +740,7 @@ impl World {
     /// damage, laid to `item`, a cleave a damage block answers to. The trapezoid opens at the
     /// attacker towards where the blow landed, `start_radius` to either side there and
     /// `end_radius` at `distance`, both widened by its AoE bonus.
-    fn cleave(&mut self, by: Entity, item: ItemId, blow: &Landed, strike: Strike) {
+    fn cleave(&mut self, by: Entity, inflictor: Inflictor, blow: &Landed, strike: Strike) {
         let Strike::Cleave {
             hero_pct,
             creep_pct,
@@ -759,7 +781,7 @@ impl World {
                 Some(by),
                 other,
                 blow.dealt * pct / 100,
-                Some(Inflictor::Item(item)),
+                Some(inflictor),
                 crate::game::Category::Cleave,
             );
         }
