@@ -111,8 +111,9 @@ fn adding_roshan_items_keeps_the_preexisting_catalogue_prefix_identical() {
         // orbs' attack passives open their part of the digest with a tag of their own; and by
         // Dota 7.42's numbers of items in it (the Wraith Band's attack speed, the Null
         // Talisman's mana, the Phase Boots' speeds and damage, the Blood Grenade's restock, ...).
-        // Poison Attack's hero-only target rule also belongs to this prefix.
-        digest: 0xc27c_0e10_0438_4097,
+        // Poison Attack's hero-only target rule also belongs to this prefix, as does
+        // Dota 7.42's 0.50s ward placement cooldown (Observer, Sentry, Dispenser).
+        digest: 0x1a03_a0e3_be29_8e9d,
     };
     assert_eq!(
         crate::Catalogue::first(previous.items)

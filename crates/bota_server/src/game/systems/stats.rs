@@ -404,6 +404,11 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             + restoration_keep_bp * (100 - sums.restoration_redirect_pct) / 100)
             .clamp(0, 2 * rules::NOMINAL_BP);
         now.restoration_redirect_bp = (before_redirect - now.restoration_bp).max(0);
+        // Dust of Appearance slows only units that are currently invisible (and revealable),
+        // evaluated before `reveals()` clears `now.hides`.
+        if sums.dust_slow_pct != 0 && now.hides && !now.true_sight_immune {
+            sums.pace.change(-sums.dust_slow_pct);
+        }
         // Disguise masks the wearer even when ordinary invisibility is revealed.
         if !now.true_sight_immune && working().any(|held| held.kind.reveals()) {
             now.hides = false;
@@ -739,6 +744,8 @@ struct Sums {
     /// (Liquipedia, Ghost Scepter: "the one with higher value takes priority"). Absent for one
     /// that wears none.
     ethereal_pct: Option<i32>,
+    /// Movement slow percent from Dust of Appearance, applied only when the unit is invisible.
+    dust_slow_pct: i32,
 }
 
 impl Sums {
@@ -760,6 +767,7 @@ impl Sums {
             laid_attack_slow: 0,
             kill_stack_cap: 0,
             ethereal_pct: None,
+            dust_slow_pct: 0,
         }
     }
 }
@@ -1258,7 +1266,7 @@ fn add_modifiers<'a>(
             }
             ModifierKind::DustRevealed { slow_pct } => {
                 if slow_pct != 0 {
-                    sums.pace.change(-slow_pct);
+                    sums.dust_slow_pct = sums.dust_slow_pct.max(slow_pct);
                 }
             }
             ModifierKind::SmokeOfDeceit { move_pct, .. } => {

@@ -1483,3 +1483,448 @@ fn reflected_projectile_is_blocked_by_linkens_sphere_on_caster() {
         "Blocked reflected Ethereal Blade must not apply Ethereal debuff"
     );
 }
+
+#[test]
+fn c2_observer_ward_kill_grants_scaling_unreliable_gold_shared_xp_and_credits_true_sight_provider()
+{
+    let mut world = World::new();
+    // Place game clock at 744s (12.40m) post-horn -> gold = 100 + 4*744/60 = 149, xp = 70 + 8*744/60 = 169.
+    let gt_sec = 744u32;
+    world.tick = world.schedule().horn + gt_sec * rules::TICKS_PER_SECOND;
+    let at = Vec2::from_ints(5000, 5000);
+    let support = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::LION,
+        Vec2::from_ints(5100, 5000),
+    );
+    let carry = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::SVEN,
+        Vec2::from_ints(5200, 5000),
+    );
+    let far_ally = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::PUDGE,
+        Vec2::from_ints(8000, 5000),
+    );
+    let enemy = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::AXE,
+        Vec2::from_ints(9000, 5000),
+    );
+    let _ = enemy;
+    // Support plants a Sentry Ward revealing the enemy Observer Ward.
+    world.spawn_ward(
+        &bota_core::SENTRY_WARD,
+        (Team::Radiant, Vec2::from_ints(5050, 5000)),
+        10_000,
+        (Some(support), Some(Inflictor::Item(ItemId::SENTRY_WARD))),
+    );
+    let obs = world.spawn_ward(
+        &bota_core::OBSERVER_WARD,
+        (Team::Dire, at),
+        10_000,
+        (None, Some(Inflictor::Item(ItemId::OBSERVER_WARD))),
+    );
+    world.settle();
+
+    let sup_seat = world
+        .seats
+        .iter()
+        .position(|s| s.unit == Some(support))
+        .unwrap();
+    let car_seat = world
+        .seats
+        .iter()
+        .position(|s| s.unit == Some(carry))
+        .unwrap();
+    let far_seat = world
+        .seats
+        .iter()
+        .position(|s| s.unit == Some(far_ally))
+        .unwrap();
+    let sup_gold_before = world.seats[sup_seat].gold;
+    let sup_unrel_before = world.seats[sup_seat].unreliable_gold();
+    let car_gold_before = world.seats[car_seat].gold;
+
+    let mut events = Vec::new();
+    let paid = world.pay_for(obs, Some(carry), &mut events);
+    assert_eq!(
+        paid, 149,
+        "Observer Ward gold at 744s is 100 + floor(4*744/60) = 149"
+    );
+    assert_eq!(
+        world.seats[sup_seat].gold - sup_gold_before,
+        149,
+        "Sentry owner (True Sight provider) receives the deward gold"
+    );
+    assert_eq!(
+        world.seats[sup_seat].unreliable_gold() - sup_unrel_before,
+        149,
+        "Observer Ward kill gold is 100% unreliable"
+    );
+    assert_eq!(
+        world.seats[car_seat].gold, car_gold_before,
+        "Last-hitting teammate does not double-dip gold when Sentry owner is credited"
+    );
+    // XP: 169 split equally among 2 living allies in 1500u (84 each), 0 to far ally.
+    assert_eq!(world.seats[sup_seat].xp, 84);
+    assert_eq!(world.seats[car_seat].xp, 84);
+    assert_eq!(world.seats[far_seat].xp, 0);
+
+    // Denying own Observer Ward grants 0 gold and 0 XP.
+    let own_obs = world.spawn_ward(
+        &bota_core::OBSERVER_WARD,
+        (Team::Radiant, at),
+        10_000,
+        (Some(support), Some(Inflictor::Item(ItemId::OBSERVER_WARD))),
+    );
+    let sup_gold_before_deny = world.seats[sup_seat].gold;
+    let sup_xp_before_deny = world.seats[sup_seat].xp;
+    assert_eq!(world.pay_for(own_obs, Some(support), &mut events), 0);
+    assert_eq!(world.seats[sup_seat].gold, sup_gold_before_deny);
+    assert_eq!(world.seats[sup_seat].xp, sup_xp_before_deny);
+
+    // Killing an enemy Sentry Ward grants 0 gold and 0 XP.
+    let enemy_sentry = world.spawn_ward(
+        &bota_core::SENTRY_WARD,
+        (Team::Dire, at),
+        10_000,
+        (None, Some(Inflictor::Item(ItemId::SENTRY_WARD))),
+    );
+    assert_eq!(world.pay_for(enemy_sentry, Some(carry), &mut events), 0);
+    assert_eq!(world.seats[car_seat].gold, car_gold_before);
+    assert_eq!(world.seats[car_seat].xp, 84);
+}
+
+#[test]
+fn h1_backpack_stash_and_courier_cooldowns_tick_at_half_rate() {
+    let mut world = World::new();
+    let hero = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::LION,
+        Vec2::from_ints(5000, 5000),
+    );
+    let seat_idx = world
+        .seats
+        .iter()
+        .position(|s| s.unit == Some(hero))
+        .unwrap();
+    let slot_id = world.seats[seat_idx].slot;
+    let refresher = bota_core::item_by_key("item_refresher").expect("item_refresher");
+    {
+        let bag = world.inventory.get_mut(hero).expect("bag");
+        let mut active = crate::game::ItemStack::granted(ItemId::BLINK_DAGGER, slot_id, 0, 0);
+        active.cooldown = 100;
+        bag.slots[0] = Some(active);
+
+        let mut tp = crate::game::ItemStack::granted(ItemId::TOWN_PORTAL_SCROLL, slot_id, 0, 1);
+        tp.cooldown = 100;
+        bag.town_portal = Some(Some(tp));
+
+        let mut bp = crate::game::ItemStack::granted(ItemId::BLINK_DAGGER, slot_id, 0, 0);
+        bp.cooldown = 100;
+        bag.slots[rules::INVENTORY_SLOTS] = Some(bp);
+
+        let mut bp_refresher = crate::game::ItemStack::granted(refresher, slot_id, 0, 0);
+        bp_refresher.cooldown = 100;
+        bag.slots[rules::INVENTORY_SLOTS + 1] = Some(bp_refresher);
+    }
+    let mut stash_item = crate::game::ItemStack::granted(ItemId::BLINK_DAGGER, slot_id, 0, 0);
+    stash_item.cooldown = 100;
+    world.seats[seat_idx].stash.slots[0] = Some(stash_item);
+    world.settle();
+
+    step_ticks(&mut world, 20);
+
+    let bag = world.inventory.get(hero).expect("bag");
+    assert_eq!(
+        bag.slots[0].unwrap().cooldown,
+        80,
+        "Active inventory ticks cooldown at 1.0x"
+    );
+    assert_eq!(
+        bag.town_portal.unwrap().unwrap().cooldown,
+        80,
+        "TP slot ticks cooldown at 1.0x"
+    );
+    assert_eq!(
+        bag.slots[rules::INVENTORY_SLOTS].unwrap().cooldown,
+        90,
+        "Backpack ticks cooldown at 0.5x"
+    );
+    assert_eq!(
+        bag.slots[rules::INVENTORY_SLOTS + 1].unwrap().cooldown,
+        100,
+        "cooldown_in_inventory item stays paused (0.0x) in backpack"
+    );
+    assert_eq!(
+        world.seats[seat_idx].stash.slots[0].unwrap().cooldown,
+        90,
+        "Stash ticks cooldown at 0.5x"
+    );
+}
+
+#[test]
+fn h2_gem_of_true_sight_starts_with_initial_stock_one() {
+    let def = bota_core::item_def(ItemId::GEM_OF_TRUE_SIGHT).expect("gem def");
+    let stock = def.stock.expect("gem stock");
+    assert_eq!(stock.initial, 1);
+    assert_eq!(stock.max, 1);
+    let world = World::new();
+    assert!(
+        world.in_stock(Team::Radiant, ItemId::GEM_OF_TRUE_SIGHT),
+        "Gem of True Sight must be in stock at match start"
+    );
+    assert!(
+        world.in_stock(Team::Dire, ItemId::GEM_OF_TRUE_SIGHT),
+        "Gem of True Sight must be in stock for Dire at match start"
+    );
+}
+
+#[test]
+fn h3_dust_pierces_bkb_damage_and_slows_only_invisible_units() {
+    let mut world = World::new();
+    let seeker = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::SVEN,
+        Vec2::from_ints(5000, 5000),
+    );
+    let visible_bkb = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::LION,
+        Vec2::from_ints(5200, 5000),
+    );
+    let stealth = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::PUDGE,
+        Vec2::from_ints(5300, 5000),
+    );
+    hand_item(&mut world, seeker, ItemId::DUST_OF_APPEARANCE, 1);
+    hand_item(&mut world, stealth, ItemId::SHADOW_BLADE, 0);
+    give_mana(&mut world, stealth, 500);
+    world.put_modifier(
+        visible_bkb,
+        Modifier::new(
+            ModifierKind::SpellImmunity,
+            Some(visible_bkb),
+            None,
+            Some(300),
+        ),
+    );
+    world.settle();
+
+    let mut events = Vec::new();
+    assert!(world.use_item(stealth, 0, Target::None, &mut events));
+    step_ticks(&mut world, 12);
+    assert!(
+        !world.can_see_of(seeker, stealth),
+        "stealth hero is invisible"
+    );
+
+    let bkb_hp_before = world.health.get(visible_bkb).expect("hp").hp.to_int();
+    let bkb_ms_before = world
+        .stats
+        .get(visible_bkb)
+        .expect("stats")
+        .move_speed
+        .to_int();
+    let stealth_ms_before = world.stats.get(stealth).expect("stats").move_speed.to_int();
+
+    assert!(world.use_item(seeker, 0, Target::None, &mut events));
+    world.step();
+
+    assert!(
+        world.health.get(visible_bkb).expect("hp").hp.to_int() < bkb_hp_before,
+        "Dust 25 Magical damage must pierce BKB (SpellImmunity)"
+    );
+    assert_eq!(
+        world
+            .stats
+            .get(visible_bkb)
+            .expect("stats")
+            .move_speed
+            .to_int(),
+        bkb_ms_before,
+        "Dust must NOT slow visible units"
+    );
+    assert!(
+        world.stats.get(stealth).expect("stats").move_speed.to_int() < stealth_ms_before,
+        "Dust must slow invisible units"
+    );
+}
+
+#[test]
+fn h4_illusion_rune_is_in_power_rotation_and_spawns_two_75s_illusions() {
+    use bota_proto::RuneKind;
+    assert!(
+        bota_core::POWER_ROTATION.has(RuneKind::Illusion),
+        "Illusion rune must be included in POWER_ROTATION"
+    );
+    assert_eq!(bota_core::POWER_ROTATION.iter().count(), 7);
+
+    let mut world = World::new();
+    let hero = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::SVEN,
+        Vec2::from_ints(5000, 5000),
+    );
+    world.settle();
+    world.activate_rune(hero, RuneKind::Illusion, 0, false);
+
+    let illusions: Vec<_> = world
+        .entities
+        .iter()
+        .filter(|&e| world.illusion.get(e).is_some_and(|ill| ill.of == hero))
+        .collect();
+    assert_eq!(illusions.len(), bota_core::ILLUSION_RUNE_COUNT);
+    for ill in illusions {
+        let left = world.modifiers.get(ill).and_then(|m| {
+            m.active()
+                .find(|held| held.kind == ModifierKind::Illusion)
+                .and_then(|held| held.ticks_left)
+        });
+        assert_eq!(left, Some(bota_core::ILLUSION_RUNE_TICKS));
+    }
+}
+
+#[test]
+fn h5_lotus_pool_upgrades_to_greater_at_50_00() {
+    use bota_proto::LotusTier;
+    assert_eq!(
+        bota_core::GREATER_AFTER_HORN,
+        50 * 60 * rules::TICKS_PER_SECOND
+    );
+    let schedule = bota_core::rules::Schedule::of(rules::DOTA_PREGAME_TICKS);
+    assert_eq!(
+        bota_core::grown_at(schedule.horn + 49 * 60 * rules::TICKS_PER_SECOND, schedule),
+        LotusTier::Great
+    );
+    assert_eq!(
+        bota_core::grown_at(schedule.horn + 50 * 60 * rules::TICKS_PER_SECOND, schedule),
+        LotusTier::Greater
+    );
+}
+
+#[test]
+fn m1_m3_ward_placement_cooldown_is_half_second_and_dispenser_metadata_is_742() {
+    for item in [
+        ItemId::OBSERVER_WARD,
+        ItemId::SENTRY_WARD,
+        ItemId::WARD_DISPENSER,
+    ] {
+        let def = bota_core::item_def(item).expect("ward item def");
+        assert_eq!(
+            def.cooldown,
+            rules::TICKS_PER_SECOND / 2,
+            "{item:?} placement cooldown must be 0.50s (15 ticks)"
+        );
+    }
+    let disp = bota_core::item_def(ItemId::WARD_DISPENSER).expect("dispenser def");
+    assert_eq!(disp.value_int("observer_cost"), 0);
+    assert_eq!(disp.value_int("sentry_cost"), 50);
+    assert_eq!(disp.value_int("sentry_duration_minutes_tooltip"), 7);
+}
+
+#[test]
+fn m2_smoke_of_deceit_cooldown_is_2s_and_spreads_within_300u_for_2s_once_per_cast() {
+    let smoke_def = bota_core::item_def(ItemId::SMOKE_OF_DECEIT).expect("smoke def");
+    assert_eq!(
+        smoke_def.cooldown,
+        2 * rules::TICKS_PER_SECOND,
+        "Smoke of Deceit cast cooldown must be 2.00s (60 ticks)"
+    );
+
+    let mut world = World::new();
+    let user = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::LION,
+        Vec2::from_ints(5000, 5000),
+    );
+    let ally_initial = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::SVEN,
+        Vec2::from_ints(5200, 5000),
+    );
+    // Outside 1200u initial radius; will walk within 300u of ally_initial during the 2.0s spread.
+    let ally_late = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::PUDGE,
+        Vec2::from_ints(7000, 5000),
+    );
+    // Outside 1200u; will walk within 300u only AFTER the 2.0s window expires.
+    let ally_too_late = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::AXE,
+        Vec2::from_ints(7500, 5000),
+    );
+    hand_item(&mut world, user, ItemId::SMOKE_OF_DECEIT, 2);
+    world.settle();
+
+    let mut events = Vec::new();
+    assert!(world.use_item(user, 0, Target::None, &mut events));
+    assert!(world.stats.get(user).expect("stats").true_sight_immune);
+    assert!(
+        world
+            .stats
+            .get(ally_initial)
+            .expect("stats")
+            .true_sight_immune
+    );
+    assert!(!world.stats.get(ally_late).expect("stats").true_sight_immune);
+
+    // Move ally_late within 300u of ally_initial after 10 ticks (inside 2.0s window).
+    step_ticks(&mut world, 10);
+    world.transform.get_mut(ally_late).expect("tf").pos = Vec2::from_ints(5400, 5000);
+    world.step();
+    assert!(
+        world.stats.get(ally_late).expect("stats").true_sight_immune,
+        "Ally entering 300u of a smoked teammate within 2.0s must receive Smoke"
+    );
+
+    // Break ally_initial's Smoke via attack; even though it stands 200u from user inside the 2.0s
+    // window, it must NOT be re-smoked by the same cast.
+    let _ = world.consume_invis_on_attack(ally_initial);
+    assert!(
+        !world
+            .stats
+            .get(ally_initial)
+            .expect("stats")
+            .true_sight_immune
+    );
+    step_ticks(&mut world, 5);
+    assert!(
+        !world
+            .stats
+            .get(ally_initial)
+            .expect("stats")
+            .true_sight_immune,
+        "Already-smoked ally that broke Smoke must not be re-smoked by the same cast"
+    );
+
+    // Advance past the 2.0s (60 tick) spread window, then bring ally_too_late within 300u.
+    step_ticks(&mut world, 50);
+    world.transform.get_mut(ally_too_late).expect("tf").pos = Vec2::from_ints(5100, 5000);
+    world.step();
+    assert!(
+        !world
+            .stats
+            .get(ally_too_late)
+            .expect("stats")
+            .true_sight_immune,
+        "Smoke must not spread after the 2.0s secondary window expires"
+    );
+}

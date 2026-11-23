@@ -175,7 +175,7 @@ fn both_sides_are_told_what_both_pools_hold_wherever_their_heroes_are() {
 }
 
 #[test]
-fn great_lotuses_grow_from_35_00_and_greater_from_60_00_rounding_up_what_a_pool_holds() {
+fn great_lotuses_grow_from_35_00_and_greater_from_50_00_rounding_up_what_a_pool_holds() {
     let mut world = pool_match(&radiant_and_dire());
     let pool = pool_at(&world, 0);
     fill(&mut world, pool, LotusTier::Healing, 4);
@@ -188,14 +188,15 @@ fn great_lotuses_grow_from_35_00_and_greater_from_60_00_rounding_up_what_a_pool_
     let events = step_at(&mut world, at_minute(36));
     assert_eq!(grown(&events), vec![LotusTier::Great; 2]);
     assert_eq!(held(&world, pool), (LotusTier::Great, 3));
-    step_at(&mut world, at_minute(60));
+    step_at(&mut world, at_minute(50));
     assert_eq!(
         held(&world, pool),
-        (LotusTier::Greater, 3),
-        "three great ones make two greater ones, and the mark grows one more"
+        (LotusTier::Greater, 2),
+        "three great ones round up to two greater ones at 50:00"
     );
-    let events = step_at(&mut world, at_minute(63));
+    let events = step_at(&mut world, at_minute(51));
     assert_eq!(grown(&events), vec![LotusTier::Greater; 2]);
+    assert_eq!(held(&world, pool), (LotusTier::Greater, 3));
 }
 
 #[test]

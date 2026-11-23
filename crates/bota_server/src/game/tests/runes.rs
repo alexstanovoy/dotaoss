@@ -533,7 +533,7 @@ fn a_power_rune_comes_every_two_minutes_from_six_to_a_river_spot_and_never_repea
         "none before six minutes"
     );
     let mut kinds = Vec::new();
-    for round in 0..18 {
+    for round in 0..21 {
         let events = step_at_minute(&mut world, 6 + 2 * round, 0);
         let power: Vec<(RuneKind, Vec2)> = spawned(&events)
             .into_iter()
@@ -584,7 +584,7 @@ fn both_river_spots_get_power_runes_over_a_match() {
 }
 
 #[test]
-fn an_illusion_rune_never_spawns_from_the_river_while_every_other_power_kind_does() {
+fn an_illusion_rune_spawns_from_the_river_alongside_every_other_power_kind() {
     let mut world = rune_match(&radiant_and_dire());
     assert!(
         world.runes.has(RuneKind::Illusion),
@@ -605,10 +605,6 @@ fn an_illusion_rune_never_spawns_from_the_river_while_every_other_power_kind_doe
         28,
         "a power rune every two minutes, six to sixty"
     );
-    assert!(
-        !power.contains(&RuneKind::Illusion),
-        "no Illusion Rune spawns: {power:?}"
-    );
     for kind in [
         RuneKind::Haste,
         RuneKind::AmplifyDamage,
@@ -616,8 +612,9 @@ fn an_illusion_rune_never_spawns_from_the_river_while_every_other_power_kind_doe
         RuneKind::Regeneration,
         RuneKind::Invisibility,
         RuneKind::Shield,
+        RuneKind::Illusion,
     ] {
-        assert!(power.contains(&kind), "{kind:?} still spawns: {power:?}");
+        assert!(power.contains(&kind), "{kind:?} spawns: {power:?}");
     }
 }
 

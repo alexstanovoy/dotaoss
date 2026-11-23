@@ -19,10 +19,9 @@ pub const POWER_RUNES: RuneSet = RuneSet::ALL
     .without(RuneSet::of(RuneKind::Water))
     .without(RuneSet::of(RuneKind::Bounty));
 
-/// The power runes the river's rotation draws from: all of [`POWER_RUNES`]
-/// but the Illusion Rune, held out until its illusions are done for the
-/// clients. The map still has spots for it, so a match may still ask for it.
-pub const POWER_ROTATION: RuneSet = POWER_RUNES.without(RuneSet::of(RuneKind::Illusion));
+/// The power runes the river's rotation draws from: all seven [`POWER_RUNES`]
+/// including Illusion (Dota 7.42).
+pub const POWER_ROTATION: RuneSet = POWER_RUNES;
 
 /// Where a rune spot lies on the map.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

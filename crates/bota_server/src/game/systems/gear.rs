@@ -479,11 +479,18 @@ impl World {
     /// Runs down ability and item cooldowns, inactivity, and timed modifiers,
     /// including the waits of dead heroes.
     pub fn tick_gear(&mut self) {
+        let half_rate_tick = (self.tick & 1) == 0;
         for seat in self.seats.iter_mut() {
             seat.item_clocks.retain_mut(|(_, left)| {
                 *left = left.saturating_sub(1);
                 *left > 0
             });
+            for stack in seat.stash.slots.iter_mut().flatten() {
+                let paused = item_def(stack.id).is_some_and(|def| def.cooldown_in_inventory);
+                if !paused && half_rate_tick {
+                    stack.cooldown = stack.cooldown.saturating_sub(1);
+                }
+            }
             seat.stash.lapse();
         }
         self.lapse_loot();
@@ -528,6 +535,7 @@ impl World {
                 })
             });
             if let Some(bag) = self.inventory.get_mut(entity) {
+                let tp_slot = bag.slots.len();
                 for (slot, held) in bag
                     .slots
                     .iter_mut()
@@ -538,9 +546,10 @@ impl World {
                         continue;
                     };
                     let def = item_def(stack.id);
+                    let active_slot = hero && (in_inventory(slot) || slot == tp_slot);
                     let paused = def.is_some_and(|def| def.cooldown_in_inventory)
                         && !(hero && in_inventory(slot));
-                    if !paused {
+                    if !paused && (active_slot || half_rate_tick) {
                         let extra = if enemy_hero_close
                             && in_inventory(slot)
                             && stack.mute == 0

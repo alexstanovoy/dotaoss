@@ -2,12 +2,12 @@
 
 use bota_core::{
     GoldRange, HERO, ModifierKind, assist_gold, denied_xp, fountain_landing_aim, fountain_pos,
-    hero_bounty, hero_def, hero_kill_xp, kind_def, passive_gold_by, rules,
+    hero_bounty, hero_def, hero_kill_xp, item_def, kind_def, passive_gold_by, rules,
 };
-use bota_proto::{EventKind, GoldAward, GoldAwardKind, Team, UnitKind, Vec2};
+use bota_proto::{EventKind, Fixed, GoldAward, GoldAwardKind, Team, UnitKind, Vec2};
 
 use crate::game::{
-    Bounty, Entity, Event, EventVisibility, GoldPool, KILL_CREDIT_WINDOW_TICKS, Landed,
+    Bounty, Def, Entity, Event, EventVisibility, GoldPool, KILL_CREDIT_WINDOW_TICKS, Landed,
     LandingBody, Level, Modifier, Purpose, RespawnSpot, World, wire_id,
 };
 
@@ -122,6 +122,15 @@ impl World {
         let at = self.pos(fallen).unwrap_or(Vec2::ZERO);
         let killer_side = killer.and_then(|unit| self.team.get(unit).copied());
         let denied = killer_side == Some(side);
+        let reward_source = if !denied
+            && self.is_observer_ward(fallen)
+            && let Some(ks) = killer_side
+        {
+            self.observer_ward_true_sight_provider(fallen, at, ks, reward_source)
+                .or(reward_source)
+        } else {
+            reward_source
+        };
         let striker_seat = reward_source.and_then(|unit| self.seat_of(unit));
         let (mut paid, awards) =
             self.pay_death_components(fallen, reward_source, bounty, credit.as_ref(), worths);
@@ -228,6 +237,19 @@ impl World {
     ) -> Option<(Bounty, Option<usize>, Option<Worths>)> {
         let fallen_seat = self.seat_of(fallen);
         let Some(index) = fallen_seat else {
+            if self.is_observer_ward(fallen) {
+                // Live Dota 7.42: Observer Ward kill grants 100 + floor(4 * gt_sec / 60)
+                // unreliable gold and 70 + floor(8 * gt_sec / 60) shared XP (Sentry stays 0/0).
+                let gt_sec =
+                    self.clock().saturating_sub(self.schedule().horn) / rules::TICKS_PER_SECOND;
+                let bounty = Bounty {
+                    gold: GoldRange::exactly(100 + (4 * gt_sec / 60) as i32),
+                    bonus: 0,
+                    team: 0,
+                    xp: 70 + (8 * gt_sec / 60) as i32,
+                };
+                return Some((bounty, None, None));
+            }
             let bounty = self.bounty.get(fallen).copied()?;
             return Some((bounty, None, None));
         };
@@ -632,6 +654,122 @@ impl World {
             earners,
             counts_as_kill,
         })
+    }
+
+    /// Whether `entity` is an Observer Ward (hidden ward with vision and no True Sight).
+    fn is_observer_ward(&self, entity: Entity) -> bool {
+        self.def.get(entity).is_some_and(|Def(def)| {
+            def.kind == UnitKind::Ward && def.hides && def.day_vision > 0 && def.true_sight == 0
+        })
+    }
+
+    /// Finds the allied hero that provided True Sight on a killed enemy Observer Ward
+    /// (Sentry Ward owner, Dust caster, or Gem carrier/owner), preferring `killer` if it
+    /// is itself a provider.
+    fn observer_ward_true_sight_provider(
+        &self,
+        ward: Entity,
+        at: Vec2,
+        killer_side: Team,
+        killer: Option<Entity>,
+    ) -> Option<Entity> {
+        let allied_hero = |entity: Entity| -> Option<Entity> {
+            let seat = self.seat_of(entity)?;
+            (self.seats[seat].team == killer_side).then_some(entity)
+        };
+        let mut first_provider: Option<Entity> = None;
+        let mut note = |provider: Entity| -> Option<Entity> {
+            if Some(provider) == killer {
+                return Some(provider);
+            }
+            if first_provider.is_none() {
+                first_provider = Some(provider);
+            }
+            None
+        };
+
+        // 1. Allied Sentry Wards revealing the spot.
+        for entity in self.entities.iter() {
+            if self.team.get(entity) != Some(&killer_side) || !self.alive(entity) {
+                continue;
+            }
+            let Some(Def(def)) = self.def.get(entity) else {
+                continue;
+            };
+            if def.kind != UnitKind::Ward || def.true_sight <= 0 {
+                continue;
+            }
+            let reach = self
+                .stats
+                .get(entity)
+                .map_or(rules::units(def.true_sight), |s| s.true_sight);
+            if reach <= Fixed::ZERO || !self.pos(entity).is_some_and(|p| p.within(at, reach)) {
+                continue;
+            }
+            if let Some(provider) = self.modifiers.get(entity).and_then(|mods| {
+                mods.active()
+                    .find(|m| m.kind == ModifierKind::TimedLife)
+                    .and_then(|m| m.source)
+                    .and_then(allied_hero)
+            }) && let Some(matched) = note(provider)
+            {
+                return Some(matched);
+            }
+        }
+
+        // 2. Dust of Appearance on the ward.
+        if let Some(mods) = self.modifiers.get(ward) {
+            for m in mods.active() {
+                if matches!(m.kind, ModifierKind::DustRevealed { .. })
+                    && let Some(provider) = m.source.and_then(allied_hero)
+                    && let Some(matched) = note(provider)
+                {
+                    return Some(matched);
+                }
+            }
+        }
+
+        // 3. Allied living hero with True Sight in range (e.g. Gem of True Sight).
+        for seat in &self.seats {
+            if seat.team != killer_side {
+                continue;
+            }
+            let Some(hero) = seat.unit.filter(|&u| self.alive(u)) else {
+                continue;
+            };
+            let reach = self.stats.get(hero).map_or(Fixed::ZERO, |s| s.true_sight);
+            if reach > Fixed::ZERO
+                && self.pos(hero).is_some_and(|p| p.within(at, reach))
+                && let Some(matched) = note(hero)
+            {
+                return Some(matched);
+            }
+        }
+
+        // 4. Dropped Gem on the ground owned by an allied seat.
+        for entity in self.entities.iter() {
+            let Some(loot) = self.loot.get(entity) else {
+                continue;
+            };
+            let Some(def) = item_def(loot.0.id).filter(|d| d.passive_true_sight > 0) else {
+                continue;
+            };
+            let reach = rules::units(def.passive_true_sight);
+            if !self.pos(entity).is_some_and(|p| p.within(at, reach)) {
+                continue;
+            }
+            if let Some(hero) = self
+                .seats
+                .iter()
+                .find(|s| s.slot == loot.0.owner && s.team == killer_side)
+                .and_then(|s| s.unit)
+                && let Some(matched) = note(hero)
+            {
+                return Some(matched);
+            }
+        }
+
+        first_provider
     }
 
     pub(super) fn seat_of(&self, entity: Entity) -> Option<usize> {

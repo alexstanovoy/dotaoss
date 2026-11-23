@@ -91,7 +91,7 @@ pub(crate) const ITEM_WARD_OBSERVER: ItemData = ItemData {
         .and(B::OPTIONAL_UNIT_TARGET)
         .and(B::SUPPRESS_ASSOCIATED_CONSUMABLE),
     cast_range: 500,
-    cooldown: Ms::secs("1"),
+    cooldown: Ms::secs("0.5"),
     charges: 1,
     stack: u8::MAX,
     stock: Some(StockData {
@@ -133,7 +133,7 @@ pub(crate) const ITEM_WARD_SENTRY: ItemData = ItemData {
         .and(B::OPTIONAL_UNIT_TARGET)
         .and(B::SUPPRESS_ASSOCIATED_CONSUMABLE),
     cast_range: 500,
-    cooldown: Ms::secs("1"),
+    cooldown: Ms::secs("0.5"),
     charges: 1,
     stack: u8::MAX,
     stock: Some(StockData {
@@ -713,7 +713,7 @@ pub(crate) const ITEM_WARD_DISPENSER: ItemData = ItemData {
         .and(B::OPTIONAL_UNIT_TARGET)
         .and(B::SUPPRESS_ASSOCIATED_CONSUMABLE),
     cast_range: 500,
-    cooldown: Ms::secs("1"),
+    cooldown: Ms::secs("0.5"),
     purchasable: false,
     builds: &[
         &[ItemId(6), ItemId(4)],
@@ -722,14 +722,13 @@ pub(crate) const ITEM_WARD_DISPENSER: ItemData = ItemData {
         &[ItemId(54), ItemId(54)],
     ],
     values: &[
-        ("bonus_health", &[D::of("75")]),
-        ("observer_cost", &[D::of("75")]),
-        ("sentry_cost", &[D::of("100")]),
+        ("observer_cost", &[D::of("0")]),
+        ("sentry_cost", &[D::of("50")]),
         ("lifetime_observer", &[D::of("360")]),
         ("lifetime_sentry", &[D::of("420")]),
         ("observer_vision_range_tooltip", &[D::of("1600")]),
         ("observer_duration_minutes_tooltip", &[D::of("6")]),
-        ("sentry_duration_minutes_tooltip", &[D::of("8")]),
+        ("sentry_duration_minutes_tooltip", &[D::of("7")]),
         ("true_sight_range", &[D::of("1050")]),
         ("cast_range_observer", &[D::of("500")]),
         ("cast_range_sentry", &[D::of("500")]),
@@ -4878,7 +4877,7 @@ pub(crate) const ITEM_GEM: ItemData = ItemData {
     cast_range: 300,
     cooldown: Ms::secs("12"),
     stock: Some(StockData {
-        initial: 0,
+        initial: 1,
         max: 1,
         every: Ms::secs("600"),
         opens: Ms::secs("0"),
@@ -4904,7 +4903,7 @@ pub(crate) const ITEM_SMOKE_OF_DECEIT: ItemData = ItemData {
     cost: 50,
     behavior: B::NO_TARGET.and(B::DONT_RESUME_ATTACK),
     cast_range: 1200,
-    cooldown: Ms::secs("1"),
+    cooldown: Ms::secs("2"),
     charges: 1,
     stack: u8::MAX,
     stock: Some(StockData {
