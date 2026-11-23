@@ -215,8 +215,7 @@ impl World {
     /// still in its windup is broken off before it lands. A spell's missile
     /// flies on.
     pub(crate) fn disjoint(&mut self, unit: Entity) {
-        self.disjoint_storm_bolts(unit);
-        self.disjoint_qop_daggers(unit);
+        self.disjoint_tracking_projectiles(unit);
         let entities = self.take_entity_snapshot();
         for entity in entities.iter().copied() {
             let aimed = self

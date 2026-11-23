@@ -151,7 +151,11 @@ fn every_modifier() -> Vec<ModifierKind> {
             movespeed: 120,
             effect: bota_proto::EffectId::LION_VOODOO,
         },
-        ModifierKind::EarthSpikeStun,
+        ModifierKind::EarthSpikeStun {
+            damage: 80,
+            damage_amp_bp: 10_000,
+            land_at: 15,
+        },
         ModifierKind::ManaDrain {
             move_pct: 20,
             ally: false,
@@ -288,7 +292,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::WrathOfGod
             | ModifierKind::StormboltHide
             | ModifierKind::Hexed { .. }
-            | ModifierKind::EarthSpikeStun
+            | ModifierKind::EarthSpikeStun { .. }
             | ModifierKind::ManaDrain { .. }
             | ModifierKind::ManaDrainImmunity { .. }
             | ModifierKind::FingerOfDeathDelay { .. }

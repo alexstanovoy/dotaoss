@@ -666,7 +666,10 @@ impl World {
                     })
                 })
             {
-                self.cleave(
+                if self.is_real_hero(on) && self.hostile_unseen(by, on) {
+                    self.apply_finger_grace(by, on, rules::FINGER_GRACE_TICKS);
+                }
+                let cleaved = self.cleave(
                     by,
                     Inflictor::Ability(bota_proto::AbilityId::FINGER_OF_DEATH),
                     blow,
@@ -681,6 +684,11 @@ impl World {
                         ),
                     },
                 );
+                for other in cleaved {
+                    if self.is_real_hero(other) {
+                        self.apply_finger_grace(by, other, rules::FINGER_GRACE_TICKS);
+                    }
+                }
             }
             for source in self.sources(by) {
                 match (source.strike, source.origin) {
@@ -764,7 +772,14 @@ impl World {
     /// damage, laid to `item`, a cleave a damage block answers to. The trapezoid opens at the
     /// attacker towards where the blow landed, `start_radius` to either side there and
     /// `end_radius` at `distance`, both widened by its AoE bonus.
-    fn cleave(&mut self, by: Entity, inflictor: Inflictor, blow: &Landed, strike: Strike) {
+    fn cleave(
+        &mut self,
+        by: Entity,
+        inflictor: Inflictor,
+        blow: &Landed,
+        strike: Strike,
+    ) -> Vec<Entity> {
+        let mut hit = Vec::new();
         let Strike::Cleave {
             hero_pct,
             creep_pct,
@@ -773,13 +788,13 @@ impl World {
             distance,
         } = strike
         else {
-            return;
+            return hit;
         };
         let Some(from) = self
             .pos(by)
             .filter(|_| self.aimed_at(by, blow.target, strike.rolls_at()))
         else {
-            return;
+            return hit;
         };
         let cone = Cone {
             from,
@@ -801,6 +816,7 @@ impl World {
             } else {
                 creep_pct
             };
+            hit.push(other);
             self.push_splash_hit(
                 Some(by),
                 other,
@@ -809,6 +825,7 @@ impl World {
                 crate::game::Category::Cleave,
             );
         }
+        hit
     }
 
     /// Whether `by` fights `on` and `on` is a unit its blows leave

@@ -84,6 +84,10 @@ pub fn disabled_in(modifiers: &Table<Modifiers>, held: &Modifier) -> bool {
 /// stacking aura or a strike.
 fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
     match (held.kind, fresh.kind) {
+        // Keep unlanded Earth Spike knock-ups independent so overlapping casts both deal damage.
+        (ModifierKind::EarthSpikeStun { damage, .. }, ModifierKind::EarthSpikeStun { .. }) => {
+            damage == 0
+        }
         (ModifierKind::Journey { ability: had, .. }, ModifierKind::Journey { ability, .. }) => {
             had == ability
         }

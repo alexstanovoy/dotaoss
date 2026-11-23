@@ -216,7 +216,7 @@ pub(super) const fn modifier_hash_tag(kind: &ModifierKind) -> u8 {
         ModifierKind::WrathOfGod => 72,
         ModifierKind::StormboltHide => 73,
         ModifierKind::Hexed { .. } => 74,
-        ModifierKind::EarthSpikeStun => 75,
+        ModifierKind::EarthSpikeStun { .. } => 75,
         ModifierKind::ManaDrain { .. } => 76,
         ModifierKind::ManaDrainImmunity { .. } => 77,
         ModifierKind::FingerOfDeathDelay { .. } => 78,
@@ -263,9 +263,17 @@ impl StateHash for ModifierKind {
             | ModifierKind::HookFollowthrough
             | ModifierKind::WrathOfGod
             | ModifierKind::StormboltHide
-            | ModifierKind::EarthSpikeStun
             | ModifierKind::FingerOfDeathGrace
             | ModifierKind::Succubus => {}
+            ModifierKind::EarthSpikeStun {
+                damage,
+                damage_amp_bp,
+                land_at,
+            } => {
+                fnv.i32(damage);
+                fnv.i32(damage_amp_bp);
+                fnv.u32(land_at);
+            }
             ModifierKind::FountainDamage { stacks }
             | ModifierKind::NeutralUpgrade { count: stacks }
             | ModifierKind::FleshHeap { count: stacks }

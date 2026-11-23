@@ -487,11 +487,13 @@ impl World {
             (ability(AbilityId::REQUIEM), Some(line.owner), None, None)
         } else if let Some(hook) = self.hook.get(entity) {
             (ability(AbilityId::MEAT_HOOK), Some(hook.owner), None, None)
-        } else if let Some(bolt) = self.storm_bolt.get(entity) {
+        } else if let Some(proj) = self.tracking.get(entity)
+            && matches!(proj.payload, crate::game::TrackingPayload::StormBolt { .. })
+        {
             (
                 ability(AbilityId::STORM_BOLT),
-                Some(bolt.owner),
-                Some(bolt.target),
+                Some(proj.owner),
+                Some(proj.target),
                 None,
             )
         } else {

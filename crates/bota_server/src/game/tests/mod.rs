@@ -37,6 +37,7 @@ mod grenade;
 mod handles;
 mod hash;
 mod hero_demo;
+pub(crate) mod hero_harness;
 mod ids;
 mod illusions;
 mod item_numbers;

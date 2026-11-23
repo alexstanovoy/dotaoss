@@ -60,8 +60,10 @@ pub struct Reservations {
     ahead: [Option<Spent>; MAX_QUEUED_ORDERS + 1],
     /// The cooldown each item use among them starts when it goes off, by the slot it uses.
     ahead_waits: [Option<AheadWait>; MAX_QUEUED_ORDERS + 1],
-    /// The mana those spend.
+    /// The mana those spend (including proportional mana loss from consuming stat-bearing items).
     ahead_mana: i64,
+    /// Actual mana cost spent by casts/uses ahead (excludes stat-loss drop, which preserves ratio).
+    ahead_spent_mana: i64,
     /// Whether the queue of casts is full: a cast given now is refused.
     queue_full: bool,
     /// The mana the cast in hand and the casts waiting will spend, which what goes off now
@@ -82,7 +84,11 @@ impl Reservations {
     pub fn of_with_neutral(unit: &UnitView, owed: &OwedOrders, neutral: Option<&ItemView>) -> Self {
         let casting = unit.cast.is_some();
         let mut ahead = [None; MAX_QUEUED_ORDERS + 1];
-        let mut ahead_mana = 0_i64;
+        let init_mana = i64::from(unit.mana.max(0));
+        let mut sim_mana = init_mana;
+        let mut sim_max_mana = i64::from(unit.max_mana.max(0));
+        let mut seen_emptied = 0_u32;
+        let mut ahead_spent_mana = 0_i64;
         let mut emptied = None;
         if let Some(cast) = unit.cast {
             let in_hand = match cast.ability {
@@ -90,16 +96,35 @@ impl Reservations {
                 None => owed.item_in_hand().map(Spent::Item),
             };
             ahead[0] = in_hand;
-            ahead_mana = in_hand.map_or(0, |spent| mana_of(unit, neutral, spent));
+            if let Some(spent) = in_hand {
+                fold_mana_step(
+                    &mut sim_mana,
+                    &mut sim_max_mana,
+                    &mut ahead_spent_mana,
+                    &mut seen_emptied,
+                    unit,
+                    neutral,
+                    spent,
+                );
+            }
             emptied = owed
                 .item_in_hand()
                 .filter(|&slot| item_in_with_neutral(unit, slot, neutral).is_some_and(use_empties));
         }
-        let mut waiting_mana = 0_i64;
+        let in_hand_reserved = init_mana - sim_mana;
+        let mut waiting_spent_mana = 0_i64;
         let mut slots = 0_u32;
         for (index, order) in owed.waiting().enumerate().take(MAX_QUEUED_ORDERS) {
             if let Some(spent) = spent_by(unit, order.order) {
-                waiting_mana += mana_of(unit, neutral, spent);
+                fold_mana_step(
+                    &mut sim_mana,
+                    &mut sim_max_mana,
+                    &mut waiting_spent_mana,
+                    &mut seen_emptied,
+                    unit,
+                    neutral,
+                    spent,
+                );
                 if casting && owed.casts_waiting() {
                     ahead[index + 1] = Some(spent);
                 }
@@ -108,10 +133,13 @@ impl Reservations {
                 slots |= 1_u32.checked_shl(u32::from(slot.0)).unwrap_or(0);
             }
         }
-        let owed_mana = ahead_mana + waiting_mana;
-        if casting && owed.casts_waiting() {
-            ahead_mana += waiting_mana;
-        }
+        let owed_mana = init_mana - sim_mana;
+        let ahead_mana = if casting && owed.casts_waiting() {
+            ahead_spent_mana += waiting_spent_mana;
+            owed_mana
+        } else {
+            in_hand_reserved
+        };
         let ahead_waits = ahead.map(|spent| match spent {
             Some(Spent::Item(slot)) => AheadWait::of(unit, slot, neutral),
             _ => None,
@@ -121,6 +149,7 @@ impl Reservations {
             ahead,
             ahead_waits,
             ahead_mana,
+            ahead_spent_mana,
             queue_full: casting && owed.casts_waiting() && owed.len() >= MAX_QUEUED_ORDERS,
             owed_mana,
             slots,
@@ -176,7 +205,7 @@ impl Reservations {
         !self.queue_full
             && lasts
             && affords_reserved(mana, self.ahead_mana, item.mana_cost)
-            && !(def.mana_deficit && self.casting && self.ahead_mana <= 0)
+            && !(def.mana_deficit && self.casting && self.ahead_spent_mana <= 0)
     }
 
     /// Whether the item in bag slot `slot` may be put down or handed over: an order to the
@@ -225,6 +254,49 @@ fn mana_of(unit: &UnitView, neutral: Option<&ItemView>, spent: Spent) -> i64 {
         }
     })
     .max(0)
+}
+
+/// Advances simulated `(mana, max_mana)` through one queued spend: subtracts its mana cost,
+/// then proportionally scales `mana` down if consuming an active stat-bearing item drops `max_mana`.
+fn fold_mana_step(
+    sim_mana: &mut i64,
+    sim_max_mana: &mut i64,
+    spent_total: &mut i64,
+    seen_emptied: &mut u32,
+    unit: &UnitView,
+    neutral: Option<&ItemView>,
+    spent: Spent,
+) {
+    let cost = mana_of(unit, neutral, spent);
+    *spent_total += cost;
+    *sim_mana = (*sim_mana - cost).max(0);
+    let Spent::Item(slot) = spent else {
+        return;
+    };
+    let active_slot =
+        usize::from(slot.0) < bota_core::rules::INVENTORY_SLOTS || slot == ItemSlot::NEUTRAL;
+    let bit = 1_u32.checked_shl(u32::from(slot.0)).unwrap_or(0);
+    if !active_slot || (*seen_emptied & bit) != 0 || *sim_max_mana <= 0 {
+        return;
+    }
+    let Some(item) = item_in_with_neutral(unit, slot, neutral).filter(|item| use_empties(item))
+    else {
+        return;
+    };
+    let Some(def) = bota_core::item_def(item.id) else {
+        return;
+    };
+    let lost_max = i64::from(def.carried.mana)
+        + i64::from(bota_core::intelligence_mana(
+            def.carried.attributes.intelligence,
+        ));
+    if lost_max <= 0 {
+        return;
+    }
+    *seen_emptied |= bit;
+    let new_max = (*sim_max_mana - lost_max).max(0);
+    *sim_mana = *sim_mana * new_max / *sim_max_mana;
+    *sim_max_mana = new_max;
 }
 
 pub fn item_in(unit: &UnitView, slot: ItemSlot) -> Option<&ItemView> {
@@ -377,5 +449,172 @@ mod tests {
         let grenade = bota_core::item_def(ItemId::BLOOD_GRENADE).expect("grenade");
         assert!(!grenade.shared_wait);
         assert!(!owed.holds_back(ItemSlot(0), &a_stack(ItemId::BLOOD_GRENADE), grenade));
+    }
+
+    #[test]
+    fn planting_iron_branch_ahead_reserves_proportional_mana_loss_for_tp() {
+        use super::super::pseudo_queue::PseudoQueue;
+        use super::super::pseudo_queue::tests::dummy_body;
+        use super::{Reservations, order_mana_is_affordable};
+        use crate::orders::{ControlledUnit, IssuedOrder};
+        use bota_proto::{Aim, Order, Target, Vec2};
+
+        let mut tp = a_stack(ItemId::TOWN_PORTAL_SCROLL);
+        tp.mana_cost = 75;
+        tp.aim = Some(Aim::Point);
+        let mut branch = a_stack(ItemId::IRON_BRANCH);
+        branch.mana_cost = 0;
+        branch.aim = Some(Aim::Point);
+
+        let mut body = dummy_body(75, true);
+        body.max_mana = 300;
+        body.cast = Some(bota_proto::CastView {
+            ability: None,
+            goes_off_in: 3,
+        });
+        body.items[0] = Some(branch);
+        body.town_portal = Some(tp);
+
+        // Queue Iron Branch (slot 0) ahead of a 75-mana TP at exact 75/300 mana:
+        // planting the branch removes +1 INT = 12 max mana, dropping current mana from 75 to 72.
+        let mut queue = PseudoQueue::default();
+        queue.give_with_neutral(
+            1,
+            IssuedOrder::hero(Order::Use {
+                slot: ItemSlot(0),
+                target: Target::Pos(Vec2::from_ints(100, 0)),
+            }),
+            1,
+            &body,
+            None,
+        );
+        let owed = queue.owed(ControlledUnit::Hero);
+        let tp_order = Order::Use {
+            slot: ItemSlot::TOWN_PORTAL,
+            target: Target::Pos(Vec2::from_ints(500, 500)),
+        };
+
+        assert!(
+            !order_mana_is_affordable(&body, owed, tp_order),
+            "75/300 mana cannot afford 75-mana TP after planting an Iron Branch (-3 mana drop)"
+        );
+
+        // With 78/300 mana: 78 * 288 / 300 = 74 < 75 (still insufficient);
+        // with 79/300 mana: 79 * 288 / 300 = 75 >= 75 (sufficient!).
+        body.mana = 78;
+        assert!(!order_mana_is_affordable(&body, owed, tp_order));
+        body.mana = 79;
+        assert!(order_mana_is_affordable(&body, owed, tp_order));
+        let res = Reservations::of(&body, owed);
+        assert!(res.allows_use(body.mana, ItemSlot::TOWN_PORTAL, &tp));
+    }
+
+    #[test]
+    fn sequential_stat_mana_loss_two_branches_order_sensitivity_and_mana_deficit() {
+        use super::super::pseudo_queue::PseudoQueue;
+        use super::super::pseudo_queue::tests::dummy_body;
+        use super::{Reservations, order_mana_is_affordable};
+        use crate::orders::{ControlledUnit, IssuedOrder};
+        use bota_proto::{Aim, Order, Target, Vec2};
+
+        let mut tp = a_stack(ItemId::TOWN_PORTAL_SCROLL);
+        tp.mana_cost = 75;
+        tp.aim = Some(Aim::Point);
+        let mut branch = a_stack(ItemId::IRON_BRANCH);
+        branch.aim = Some(Aim::Point);
+        let mango_id = bota_core::item_by_key("item_enchanted_mango").expect("mango");
+        let mut mango = a_stack(mango_id);
+        mango.aim = Some(Aim::Own);
+
+        let mut body = dummy_body(80, true);
+        body.max_mana = 300;
+        body.cast = Some(bota_proto::CastView {
+            ability: None,
+            goes_off_in: 3,
+        });
+        body.items[0] = Some(branch);
+        body.items[1] = Some(branch);
+        body.items[2] = Some(mango);
+        body.town_portal = Some(tp);
+
+        // (a) 2x Iron Branch before TP at 80/300: 80 -> 76 (288) -> 72 (276) < 75 -> refused;
+        // at 83/300: 83 -> 79 (288) -> 75 (276) >= 75 -> allowed!
+        let mut q2 = PseudoQueue::default();
+        q2.give_with_neutral(
+            1,
+            IssuedOrder::hero(Order::Use {
+                slot: ItemSlot(0),
+                target: Target::Pos(Vec2::from_ints(100, 0)),
+            }),
+            1,
+            &body,
+            None,
+        );
+        q2.give_with_neutral(
+            2,
+            IssuedOrder::hero(Order::Use {
+                slot: ItemSlot(1),
+                target: Target::Pos(Vec2::from_ints(120, 0)),
+            }),
+            2,
+            &body,
+            None,
+        );
+        let tp_order = Order::Use {
+            slot: ItemSlot::TOWN_PORTAL,
+            target: Target::Pos(Vec2::from_ints(500, 500)),
+        };
+        assert!(!order_mana_is_affordable(
+            &body,
+            q2.owed(ControlledUnit::Hero),
+            tp_order
+        ));
+        body.mana = 83;
+        assert!(order_mana_is_affordable(
+            &body,
+            q2.owed(ControlledUnit::Hero),
+            tp_order
+        ));
+
+        // (b) Order sensitivity at 100/300 with a 75-mana TP + Iron Branch ahead of a 24-mana cast:
+        // TP (75) then Branch -> 100 - 75 = 25 -> 25 * 288 / 300 = 24 >= 24 (allowed);
+        // Branch then TP (75) -> 100 * 288 / 300 = 96 -> 96 - 75 = 21 < 24 (refused!).
+        body.mana = 100;
+        let mut tp_then_branch = PseudoQueue::default();
+        tp_then_branch.give_with_neutral(1, IssuedOrder::hero(tp_order), 1, &body, None);
+        tp_then_branch.give_with_neutral(
+            2,
+            IssuedOrder::hero(Order::Use {
+                slot: ItemSlot(0),
+                target: Target::Pos(Vec2::from_ints(100, 0)),
+            }),
+            2,
+            &body,
+            None,
+        );
+        let res_tb = Reservations::of(&body, tp_then_branch.owed(ControlledUnit::Hero));
+        assert!(res_tb.allows_cast(body.mana, bota_proto::AbilityId::RAZE_NEAR, 24, false));
+
+        let mut branch_then_tp = PseudoQueue::default();
+        branch_then_tp.give_with_neutral(
+            1,
+            IssuedOrder::hero(Order::Use {
+                slot: ItemSlot(0),
+                target: Target::Pos(Vec2::from_ints(100, 0)),
+            }),
+            1,
+            &body,
+            None,
+        );
+        branch_then_tp.give_with_neutral(2, IssuedOrder::hero(tp_order), 2, &body, None);
+        let res_bt = Reservations::of(&body, branch_then_tp.owed(ControlledUnit::Hero));
+        assert!(!res_bt.allows_cast(body.mana, bota_proto::AbilityId::RAZE_NEAR, 24, false));
+
+        // (c) Enchanted Mango (mana_deficit) is NOT unlocked by Iron Branch stat loss (0 spent mana).
+        let res_branch_only = Reservations::of(&body, q2.owed(ControlledUnit::Hero));
+        assert!(
+            !res_branch_only.allows_use(body.mana, ItemSlot(2), &mango),
+            "mana_deficit item must stay blocked behind 0-mana Iron Branches"
+        );
     }
 }

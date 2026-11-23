@@ -330,7 +330,7 @@ fn shows(body: &UnitView, neutral: Option<&ItemView>, order: Order) -> Option<Op
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::order_legality::reservations::{
         Reservations, item_in_with_neutral, order_mana_is_affordable_with_neutral,
@@ -339,7 +339,7 @@ mod tests {
         AbilityView, Aim, Angle, Attributes, Fixed, HeroId, SlotId, Target, Team, UnitKind, Vec2,
     };
 
-    fn dummy_body(mana: i32, casting: bool) -> UnitView {
+    pub(in crate::order_legality) fn dummy_body(mana: i32, casting: bool) -> UnitView {
         UnitView {
             id: EntityId {
                 idx: 1,

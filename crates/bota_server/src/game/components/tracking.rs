@@ -1,0 +1,130 @@
+use bota_proto::{Team, Vec2};
+
+use crate::engine::{Fnv, StateHash, state_hash};
+use crate::game::Entity;
+
+/// A homing spell projectile flying towards a target unit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TrackingProjectile {
+    pub owner: Entity,
+    pub target: Entity,
+    pub last_pos: Vec2,
+    pub speed: i32,
+    pub disjointable: bool,
+    pub payload: TrackingPayload,
+}
+
+/// Ability-specific payload carried by a [`TrackingProjectile`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrackingPayload {
+    StormBolt {
+        damage: i32,
+        stun_ticks: u32,
+        aoe: i32,
+        damage_amp_bp: i32,
+        scepter: bool,
+        carrying_sven: bool,
+    },
+    QopDagger {
+        initial_damage: i32,
+        dot_damage: i32,
+        slow_pct: u8,
+        duration_ticks: u32,
+        interval_ticks: u16,
+        damage_amp_bp: i32,
+        primary: bool,
+        scepter_scream: bool,
+        source_team: Team,
+    },
+    ScreamBolt {
+        damage: i32,
+        damage_amp_bp: i32,
+        reflect_to_self: bool,
+    },
+}
+
+state_hash!(TrackingProjectile {
+    owner,
+    target,
+    last_pos,
+    speed,
+    disjointable,
+    payload
+});
+
+impl StateHash for TrackingPayload {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        match *self {
+            Self::StormBolt {
+                damage,
+                stun_ticks,
+                aoe,
+                damage_amp_bp,
+                scepter,
+                carrying_sven,
+            } => {
+                fnv.u8(0);
+                damage.state_hash(fnv);
+                stun_ticks.state_hash(fnv);
+                aoe.state_hash(fnv);
+                damage_amp_bp.state_hash(fnv);
+                scepter.state_hash(fnv);
+                carrying_sven.state_hash(fnv);
+            }
+            Self::QopDagger {
+                initial_damage,
+                dot_damage,
+                slow_pct,
+                duration_ticks,
+                interval_ticks,
+                damage_amp_bp,
+                primary,
+                scepter_scream,
+                source_team,
+            } => {
+                fnv.u8(1);
+                initial_damage.state_hash(fnv);
+                dot_damage.state_hash(fnv);
+                slow_pct.state_hash(fnv);
+                duration_ticks.state_hash(fnv);
+                interval_ticks.state_hash(fnv);
+                damage_amp_bp.state_hash(fnv);
+                primary.state_hash(fnv);
+                scepter_scream.state_hash(fnv);
+                source_team.state_hash(fnv);
+            }
+            Self::ScreamBolt {
+                damage,
+                damage_amp_bp,
+                reflect_to_self,
+            } => {
+                fnv.u8(2);
+                damage.state_hash(fnv);
+                damage_amp_bp.state_hash(fnv);
+                reflect_to_self.state_hash(fnv);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+impl crate::engine::Specimen for TrackingPayload {
+    fn low() -> Self {
+        Self::ScreamBolt {
+            damage: 0,
+            damage_amp_bp: 0,
+            reflect_to_self: false,
+        }
+    }
+
+    fn high() -> Self {
+        Self::StormBolt {
+            damage: 1,
+            stun_ticks: 1,
+            aoe: 1,
+            damage_amp_bp: 1,
+            scepter: true,
+            carrying_sven: true,
+        }
+    }
+}

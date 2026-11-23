@@ -417,7 +417,12 @@ pub enum ModifierKind {
         effect: EffectId,
     },
     /// Lion's Earth Spike stun (`modifier_lion_impale`): stunned, strong-dispellable.
-    EarthSpikeStun,
+    /// Deals `damage` (with `damage_amp_bp`) when the 0.5s knock-up lands at tick `land_at`.
+    EarthSpikeStun {
+        damage: i32,
+        damage_amp_bp: i32,
+        land_at: u32,
+    },
     /// Lion's Mana Drain tether (`modifier_lion_mana_drain`): slows enemies (with True Sight)
     /// or hastens allies while channeled.
     ManaDrain {
@@ -597,7 +602,7 @@ impl ModifierKind {
             ModifierKind::WrathOfGod => EffectId::WRATH_OF_GOD,
             ModifierKind::StormboltHide => EffectId::STORMBOLT_HIDE,
             ModifierKind::Hexed { effect, .. } => effect,
-            ModifierKind::EarthSpikeStun => EffectId::LION_IMPALE,
+            ModifierKind::EarthSpikeStun { .. } => EffectId::LION_IMPALE,
             ModifierKind::ManaDrain { .. } => EffectId::LION_MANA_DRAIN,
             ModifierKind::ManaDrainImmunity { .. } => EffectId::LION_MANA_DRAIN_IMMUNITY,
             ModifierKind::FingerOfDeathDelay { .. } => EffectId::LION_FINGER_OF_DEATH,
@@ -696,7 +701,7 @@ impl ModifierKind {
             ModifierKind::Control { control, .. } => control == kind,
             ModifierKind::DelayedSpell { .. }
             | ModifierKind::Stunned
-            | ModifierKind::EarthSpikeStun
+            | ModifierKind::EarthSpikeStun { .. }
             | ModifierKind::HookFollowthrough
             | ModifierKind::StormboltHide => kind == Control::Stun,
             ModifierKind::Hexed { .. } => matches!(kind, Control::Silence | Control::Disarm),
@@ -711,7 +716,7 @@ impl ModifierKind {
         match self {
             ModifierKind::DelayedSpell { .. }
             | ModifierKind::Stunned
-            | ModifierKind::EarthSpikeStun
+            | ModifierKind::EarthSpikeStun { .. }
             | ModifierKind::Control {
                 control: Control::Stun,
                 ..

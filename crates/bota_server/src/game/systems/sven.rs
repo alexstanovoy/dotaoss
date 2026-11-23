@@ -2,14 +2,12 @@
 //! Great Cleave hooks into [`World::land_strikes`], and Wrath of God is derived
 //! from Sven's innate modifier in [`derive_stats`].
 
-use bota_core::{
-    ModifierKind, ability_def, facing_towards, kind_def, move_towards, per_tick, rules,
-};
-use bota_proto::{AbilityId, DamageKind, EventKind, Inflictor, Target, Team, UnitKind, Vec2};
+use bota_core::{ModifierKind, ability_def, kind_def, rules};
+use bota_proto::{AbilityId, DamageKind, Inflictor, Target, Team, UnitKind, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{
-    Event, Hit, HitEffect, LandingBody, Modifier, StormBolt, UnitOrder, World, wire_id,
+    Hit, HitEffect, LandingBody, Modifier, TrackingPayload, TrackingProjectile, UnitOrder, World,
 };
 
 impl World {
@@ -50,23 +48,20 @@ impl World {
         if !self.alive(caster) || !self.can_see_of(caster, on) {
             return false;
         }
-        let (Some(from), Some(to), Some(side), Some(target_kind)) = (
+        let (Some(from), Some(to), Some(side), Some(target_kind), Some(def)) = (
             self.pos(caster),
             self.pos(on),
             self.team.get(caster).copied(),
             self.kind.get(on).copied(),
+            ability_def(AbilityId::STORM_BOLT),
         ) else {
             return false;
         };
         let own = self.team.get(on) == Some(&side);
-        let Some(def) = ability_def(AbilityId::STORM_BOLT) else {
-            return false;
-        };
         if own || !def.targets.takes(target_kind, own) {
             return false;
         }
         let scepter = self.has_scepter(caster);
-        // Without Scepter, invulnerable targets cannot be targeted.
         if !scepter && self.stats.get(on).is_some_and(|s| s.invulnerable) {
             return false;
         }
@@ -75,7 +70,6 @@ impl World {
             return false;
         }
         let carrying_sven = scepter && self.ability_auto_cast(caster, AbilityId::STORM_BOLT);
-        let speed = bota_core::storm_bolt_speed(scepter);
         let damage = rules::STORM_BOLT_DAMAGE[level]
             + if carrying_sven {
                 rules::STORM_BOLT_SCEPTER_BONUS_DAMAGE
@@ -86,23 +80,25 @@ impl World {
             .talented(caster, rules::STORM_BOLT_STUN_VALUE, level)
             .secs()
             .ticks();
-        let aoe = rules::STORM_BOLT_AOE[level];
         let damage_amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
-        let bolt = self.spawn_placed(from, facing_towards(from, to), side);
-        self.storm_bolt.insert(
-            bolt,
-            StormBolt {
+        self.spawn_tracking_projectile(
+            from,
+            side,
+            TrackingProjectile {
                 owner: caster,
                 target: on,
                 last_pos: to,
-                speed,
-                damage,
-                stun_ticks,
-                aoe,
-                damage_amp_bp,
-                scepter,
-                carrying_sven,
+                speed: bota_core::storm_bolt_speed(scepter),
+                disjointable: true,
+                payload: TrackingPayload::StormBolt {
+                    damage,
+                    stun_ticks,
+                    aoe: rules::STORM_BOLT_AOE[level],
+                    damage_amp_bp,
+                    scepter,
+                    carrying_sven,
+                },
             },
         );
         if carrying_sven {
@@ -121,78 +117,6 @@ impl World {
         true
     }
 
-    /// Advances every Storm Hammer in flight one tick, resolving impacts on arrival.
-    pub fn tick_storm_bolts(&mut self) {
-        let entities = self.take_entity_snapshot();
-        for entity in entities.iter().copied() {
-            let Some(mut bolt) = self.storm_bolt.get(entity).copied() else {
-                continue;
-            };
-            if self.alive(bolt.target)
-                && let Some(pos) = self.pos(bolt.target)
-            {
-                bolt.last_pos = pos;
-            }
-            let Some((next, facing)) = self.transform.get_mut(entity).map(|at| {
-                let next = move_towards(at.pos, bolt.last_pos, per_tick(rules::units(bolt.speed)));
-                at.pos = next;
-                at.facing = facing_towards(next, bolt.last_pos);
-                (next, at.facing)
-            }) else {
-                if bolt.carrying_sven {
-                    self.release_stormbolt_sven(bolt.owner, bolt.last_pos, None);
-                }
-                self.storm_bolt.remove(entity);
-                self.discard(entity);
-                continue;
-            };
-            if bolt.carrying_sven {
-                if self.alive(bolt.owner)
-                    && self.is_stormbolt_hidden(bolt.owner)
-                    && self.has_scepter(bolt.owner)
-                {
-                    if let Some(sven_t) = self.transform.get_mut(bolt.owner) {
-                        sven_t.pos = next;
-                        sven_t.facing = facing;
-                    }
-                } else {
-                    if self.alive(bolt.owner) && self.is_stormbolt_hidden(bolt.owner) {
-                        self.release_stormbolt_sven(bolt.owner, next, None);
-                    }
-                    bolt.carrying_sven = false;
-                }
-            }
-            if next == bolt.last_pos {
-                self.storm_bolt_impact(entity, bolt);
-                self.storm_bolt.remove(entity);
-                self.discard(entity);
-            } else {
-                self.storm_bolt.insert(entity, bolt);
-            }
-        }
-        self.recycle_entity_snapshot(entities);
-    }
-
-    /// Disjoints any in-flight Storm Hammers targeting `unit`.
-    pub(crate) fn disjoint_storm_bolts(&mut self, unit: Entity) {
-        let bolts: Vec<Entity> = self
-            .entities
-            .iter()
-            .filter(|&e| self.storm_bolt.get(e).is_some_and(|b| b.target == unit))
-            .collect();
-        for entity in bolts {
-            if let Some(bolt) = self.storm_bolt.get(entity).copied() {
-                if bolt.carrying_sven
-                    && let Some(at) = self.pos(entity)
-                {
-                    self.release_stormbolt_sven(bolt.owner, at, None);
-                }
-                self.storm_bolt.remove(entity);
-                self.discard(entity);
-            }
-        }
-    }
-
     /// Releases Sven from any Storm Hammer carrying him (used on detach/death/reset).
     pub(crate) fn release_stormbolt_of(&mut self, owner: Entity) {
         if let Some(on_it) = self.modifiers.get_mut(owner) {
@@ -201,17 +125,26 @@ impl World {
                 .retain(|held| held.kind != ModifierKind::StormboltHide);
         }
         for entity in self.entities.iter().collect::<Vec<_>>() {
-            if let Some(bolt) = self.storm_bolt.get_mut(entity)
-                && bolt.owner == owner
+            if let Some(proj) = self.tracking.get_mut(entity)
+                && proj.owner == owner
+                && let TrackingPayload::StormBolt {
+                    ref mut carrying_sven,
+                    ..
+                } = proj.payload
             {
-                bolt.carrying_sven = false;
+                *carrying_sven = false;
             }
         }
     }
 
     /// Ends Sven's flight, placing him on valid ground near `at` and optionally
     /// issuing an immediate attack on `attack_target`.
-    fn release_stormbolt_sven(&mut self, sven: Entity, at: Vec2, attack_target: Option<Entity>) {
+    pub(crate) fn release_stormbolt_sven(
+        &mut self,
+        sven: Entity,
+        at: Vec2,
+        attack_target: Option<Entity>,
+    ) {
         if let Some(on_it) = self.modifiers.get_mut(sven) {
             on_it
                 .0
@@ -222,8 +155,9 @@ impl World {
         }
         if let (Some(def), Some(side)) = (self.def.get(sven).copied(), self.team.get(sven).copied())
         {
-            let body = LandingBody::of_def(def.0, side);
-            let landed = self.resolve_landing_as(body, at).at;
+            let landed = self
+                .resolve_landing_as(LandingBody::of_def(def.0, side), at)
+                .at;
             if let Some(transform) = self.transform.get_mut(sven) {
                 transform.pos = landed;
             }
@@ -246,43 +180,33 @@ impl World {
     }
 
     /// Resolves a Storm Hammer arriving at its target.
-    fn storm_bolt_impact(&mut self, bolt_entity: Entity, bolt: StormBolt) {
+    pub(crate) fn storm_bolt_impact(&mut self, bolt_entity: Entity, proj: TrackingProjectile) {
+        let TrackingPayload::StormBolt {
+            damage,
+            stun_ticks,
+            aoe,
+            damage_amp_bp,
+            scepter,
+            carrying_sven,
+        } = proj.payload
+        else {
+            return;
+        };
         let with = Inflictor::Ability(AbilityId::STORM_BOLT);
         let side = self.team.get(bolt_entity).copied().unwrap_or(Team::Neutral);
-        self.events.push(Event::Fact {
-            kind: EventKind::Landed {
-                inflictor: with,
-                caster: Some(wire_id(bolt.owner)),
-                at: bolt.last_pos,
-                missile: Some(wire_id(bolt_entity)),
-            },
-            visible_to: self.who_sees_spot(bolt.last_pos, side),
-            gold_hidden_from: None,
-            source_told_to: self.who_may_name(Some(bolt.owner)),
-        });
+        self.emit_projectile_landed(bolt_entity, with, proj.owner, proj.target, proj.last_pos);
 
-        let primary_alive = self.alive(bolt.target);
-        let primary_invuln = self.stats.get(bolt.target).is_some_and(|s| s.invulnerable);
-        if primary_alive
-            && !primary_invuln
-            && let Some(activation) = super::spell_block::absorb(
-                bolt.target,
-                side,
-                &mut self.abilities,
-                &self.stats,
-                &self.modifiers,
-                &self.team,
-                self.wtf,
-            )
+        if self.alive(proj.target)
+            && !self.stats.get(proj.target).is_some_and(|s| s.invulnerable)
+            && self.try_spell_block(proj.target, side)
         {
-            self.tell_ability_triggered(activation.unit, activation.ability);
-            if bolt.carrying_sven {
-                self.release_stormbolt_sven(bolt.owner, bolt.last_pos, Some(bolt.target));
+            if carrying_sven {
+                self.release_stormbolt_sven(proj.owner, proj.last_pos, Some(proj.target));
             }
             return;
         }
 
-        let reach = self.widened_of(bolt.owner, bolt.aoe);
+        let reach = self.widened_of(proj.owner, aoe);
         let struck: Vec<Entity> = self
             .entities
             .iter()
@@ -295,7 +219,7 @@ impl World {
                         .is_some_and(|&k| kind_def(k).struck_by_area_spells)
                     && self
                         .pos(other)
-                        .is_some_and(|pos| pos.within(bolt.last_pos, reach))
+                        .is_some_and(|pos| pos.within(proj.last_pos, reach))
             })
             .collect();
 
@@ -303,7 +227,7 @@ impl World {
             if self.stats.get(other).is_some_and(|s| s.spell_immune) {
                 continue;
             }
-            if bolt.scepter {
+            if scepter {
                 self.dispel(
                     other,
                     crate::game::Dispel::Buffs,
@@ -314,33 +238,21 @@ impl World {
             if self.stats.get(other).is_some_and(|s| s.invulnerable) {
                 continue;
             }
-            self.hits.push_back(Hit {
-                proc: None,
-                blockable_source_team: None,
-                source: Some(bolt.owner),
-                inflictor: Some(with),
-                target: other,
-                amount: bolt.damage,
-                kind: DamageKind::Magical,
-                damage_amp_bp: bolt.damage_amp_bp,
-                attack: false,
-                spell: true,
-                striker: None,
-                pierces: false,
-                uphill: false,
-                effect: HitEffect::Stun {
-                    ticks: bolt.stun_ticks,
-                },
-                laid: crate::game::Laid::NONE,
-                removal: false,
-                spares: false,
-                riders: crate::game::Riders::NONE,
-                category: crate::game::Category::Plain,
-            });
+            self.hits.push_back(
+                Hit::spell(
+                    Some(proj.owner),
+                    Some(with),
+                    other,
+                    damage,
+                    DamageKind::Magical,
+                    damage_amp_bp,
+                )
+                .with_effect(HitEffect::Stun { ticks: stun_ticks }),
+            );
         }
 
-        if bolt.carrying_sven {
-            self.release_stormbolt_sven(bolt.owner, bolt.last_pos, Some(bolt.target));
+        if carrying_sven {
+            self.release_stormbolt_sven(proj.owner, proj.last_pos, Some(proj.target));
         }
     }
 
@@ -355,10 +267,11 @@ impl World {
             return false;
         };
         let shard = self.has_shard(caster);
-        let radius = self
-            .talented(caster, rules::WARCRY_RADIUS_VALUE, level)
-            .int();
-        let reach = self.widened_of(caster, radius);
+        let reach = self.widened_of(
+            caster,
+            self.talented(caster, rules::WARCRY_RADIUS_VALUE, level)
+                .int(),
+        );
         let duration = self
             .talented(caster, rules::WARCRY_DURATION_VALUE, level)
             .secs()
@@ -430,7 +343,6 @@ impl World {
         let slow_resist_pct = self
             .talented(caster, rules::GODS_STRENGTH_SLOW_RESIST_VALUE, level)
             .int();
-        let with = Some(Inflictor::Ability(AbilityId::GODS_STRENGTH));
         self.put_modifier(
             caster,
             Modifier::new(
@@ -439,7 +351,7 @@ impl World {
                     slow_resist_pct,
                 },
                 Some(caster),
-                with,
+                Some(Inflictor::Ability(AbilityId::GODS_STRENGTH)),
                 Some(rules::GODS_STRENGTH_DURATION_TICKS),
             ),
         );

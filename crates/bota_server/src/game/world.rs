@@ -298,20 +298,14 @@ world_tables! {
         pub shockwave: crate::game::Shockwave;
         /// Per-entity pseudo-random sequences (evasion, accuracy, pierce, crit, block).
         pub prd: crate::game::PrdBank;
-        /// The Storm Hammer each entity that is one is flying.
-        pub storm_bolt: crate::game::StormBolt;
-        /// The Earth Spike wave each entity that is one is travelling.
-        pub earth_spike: crate::game::EarthSpike;
+        /// Homing spell projectiles in flight (Storm Hammer, Shadow Strike, Scream of Pain, ...).
+        pub tracking: crate::game::TrackingProjectile;
+        /// Directional ground waves and expanding cones (Earth Spike, Sonic Wave, ...).
+        pub ground_wave: crate::game::GroundWave;
         /// Active Mana Drain channel state on Lion.
         pub mana_drain: crate::game::ManaDrainState;
         /// Dead enemy heroes tracked by Lion's To Hell innate.
         pub to_hell_victims: crate::game::ToHellVictims;
-        /// The Shadow Strike dagger each entity that is one is flying.
-        pub qop_dagger: crate::game::QopDagger;
-        /// The Scream of Pain projectile each entity that is one is flying.
-        pub scream_bolt: crate::game::ScreamBolt;
-        /// The Sonic Wave cone each entity that is one is travelling.
-        pub sonic_wave: crate::game::SonicWave;
     }
 
     derived {
@@ -1038,11 +1032,8 @@ impl World {
         self.tick_requiem_lines();
         self.tick_shockwaves();
         self.tick_grenades();
-        self.tick_storm_bolts();
-        self.tick_earth_spikes();
-        self.tick_qop_daggers();
-        self.tick_scream_bolts();
-        self.tick_sonic_waves();
+        self.tick_tracking_projectiles();
+        self.tick_ground_waves();
         self.tick_boulders();
         self.tick_area_waves();
         self.tick_feasts();
@@ -1127,12 +1118,13 @@ impl World {
             .collect();
         scroll_sights.extend(viewers);
         for entity in self.entities.iter() {
-            if let Some(bolt) = self.storm_bolt.get(entity)
+            if let Some(proj) = self.tracking.get(entity)
+                && matches!(proj.payload, crate::game::TrackingPayload::StormBolt { .. })
                 && let (Some(side), Some(at)) = (self.team.get(entity).copied(), self.pos(entity))
             {
                 let radius = bota_core::widened(
                     bota_core::rules::STORM_BOLT_VISION_RADIUS,
-                    self.aoe_bonus_of(bolt.owner),
+                    self.aoe_bonus_of(proj.owner),
                 );
                 scroll_sights.push((side, at, radius, true));
             }

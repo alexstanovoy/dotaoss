@@ -43,7 +43,7 @@ fn shortened_by_resistance(kind: ModifierKind) -> bool {
         _ => matches!(
             kind,
             ModifierKind::Stunned
-                | ModifierKind::EarthSpikeStun
+                | ModifierKind::EarthSpikeStun { .. }
                 | ModifierKind::Hexed { .. }
                 | ModifierKind::Dismembered { .. }
                 | ModifierKind::Feared
@@ -102,6 +102,7 @@ impl World {
     ) {
         let mut changes = super::restoration::Changes::of(self.modifiers.get(on));
         let mut scepter_screams: Vec<Entity> = Vec::new();
+        let mut earth_spike_landings: Vec<(Option<Entity>, i32, i32)> = Vec::new();
         if let Some(mods) = self.modifiers.get_mut(on) {
             mods.0.retain(|m| {
                 let remove = !m.kind.undispellable()
@@ -123,11 +124,32 @@ impl World {
                     {
                         scepter_screams.push(caster);
                     }
+                    if let ModifierKind::EarthSpikeStun {
+                        damage,
+                        damage_amp_bp,
+                        ..
+                    } = m.kind
+                        && damage > 0
+                    {
+                        earth_spike_landings.push((m.source, damage, damage_amp_bp));
+                    }
                 }
                 !remove
             });
         }
         self.refresh_restoration(on, changes);
+        for (source, damage, damage_amp_bp) in earth_spike_landings {
+            if !self.is_spell_blocked(on, false) {
+                self.push_spell_hit(
+                    source,
+                    AbilityId::EARTH_SPIKE,
+                    on,
+                    damage,
+                    DamageKind::Magical,
+                    damage_amp_bp,
+                );
+            }
+        }
         for caster in scepter_screams {
             self.emit_scepter_shadow_strike_scream(caster, on);
         }
@@ -300,6 +322,171 @@ impl World {
         self.refresh_restoration(on, changes);
     }
 
+    /// Shorthand for applying an ability-sourced modifier to `on`.
+    pub(crate) fn apply_ability_mod(
+        &mut self,
+        on: Entity,
+        kind: ModifierKind,
+        source: Option<Entity>,
+        ability: AbilityId,
+        ticks: Option<u32>,
+    ) {
+        self.put_modifier(
+            on,
+            Modifier::new(kind, source, Some(Inflictor::Ability(ability)), ticks),
+        );
+    }
+
+    /// Whether `unit` cannot be affected by a spell (dead, invulnerable, or spell immune).
+    pub(crate) fn is_spell_blocked(&self, unit: Entity, pierces_immunity: bool) -> bool {
+        !self.alive(unit)
+            || self
+                .stats
+                .get(unit)
+                .is_none_or(|s| s.invulnerable || (!pierces_immunity && s.spell_immune))
+    }
+
+    /// Queues a plain ability spell hit on `target`.
+    pub(crate) fn push_spell_hit(
+        &mut self,
+        source: Option<Entity>,
+        ability: AbilityId,
+        target: Entity,
+        amount: i32,
+        kind: DamageKind,
+        damage_amp_bp: i32,
+    ) {
+        self.hits.push_back(crate::game::Hit::spell(
+            source,
+            Some(Inflictor::Ability(ability)),
+            target,
+            amount,
+            kind,
+            damage_amp_bp,
+        ));
+    }
+
+    /// Triggers Linken's / Spell Block on `target` against `source_team`; returns `true` if absorbed.
+    pub(crate) fn try_spell_block(&mut self, target: Entity, source_team: Team) -> bool {
+        if let Some(act) = super::spell_block::absorb(
+            target,
+            source_team,
+            &mut self.abilities,
+            &self.stats,
+            &self.modifiers,
+            &self.team,
+            self.wtf,
+        ) {
+            self.tell_ability_triggered(act.unit, act.ability);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Applies a Hex debuff (reusable for Lion Hex, Scythe of Vyse, Shadow Shaman).
+    /// Instantly destroys illusions unless spell immune or invulnerable.
+    pub(crate) fn apply_hex(
+        &mut self,
+        caster: Entity,
+        victim: Entity,
+        inflictor: Inflictor,
+        effect: bota_proto::EffectId,
+        movespeed: i32,
+        duration_ticks: u32,
+    ) {
+        if self.is_spell_blocked(victim, false) {
+            return;
+        }
+        if self.wears_illusion(victim) {
+            self.kill_illusion(caster, victim, inflictor);
+            return;
+        }
+        let kind = ModifierKind::Hexed { movespeed, effect };
+        self.put_modifier(
+            victim,
+            Modifier::new(kind, Some(caster), Some(inflictor), Some(duration_ticks)),
+        );
+        self.refresh_stats_of(victim);
+    }
+
+    /// Instantly destroys an illusion through the normal hit/death pipeline.
+    pub(crate) fn kill_illusion(&mut self, caster: Entity, illusion: Entity, inflictor: Inflictor) {
+        let amt = self
+            .health
+            .get(illusion)
+            .map_or(10_000, |h| h.hp.to_int().max(1).saturating_add(1000));
+        let hit = crate::game::Hit::spell(
+            Some(caster),
+            Some(inflictor),
+            illusion,
+            amt,
+            DamageKind::Pure,
+            rules::NOMINAL_BP,
+        );
+        self.hits.push_back(hit.with_removal(true));
+    }
+
+    /// Resolves and validates a unit target for an ability cast; returns `(target, is_ally)`.
+    pub(crate) fn resolve_ability_unit_target(
+        &self,
+        caster: Entity,
+        ability: AbilityId,
+        target: bota_proto::Target,
+        range: Option<i32>,
+        pierces_immunity: bool,
+    ) -> Option<(Entity, bool)> {
+        let bota_proto::Target::Unit(id) = target else {
+            return None;
+        };
+        let on = self.of_wire(id).filter(|&u| self.alive(u))?;
+        let (side, t_side, kind, def) = (
+            self.team.get(caster).copied()?,
+            self.team.get(on).copied()?,
+            self.kind.get(on).copied()?,
+            bota_core::ability_def(ability)?,
+        );
+        let ally = t_side == side;
+        if !self.can_see_of(caster, on)
+            || !def.targets.takes(kind, ally)
+            || self.is_spell_blocked(on, pierces_immunity || ally)
+        {
+            return None;
+        }
+        if let Some(r) = range
+            && !self.within_reach(caster, on, rules::units(self.reach_of(caster, r)))
+        {
+            return None;
+        }
+        Some((on, ally))
+    }
+
+    /// Collects living enemy heroes and basic units within `radius` of `center`.
+    pub(crate) fn area_enemies(
+        &self,
+        center: bota_proto::Vec2,
+        caster_side: Team,
+        radius: Fixed,
+        pierces_immunity: bool,
+    ) -> Vec<Entity> {
+        self.entities
+            .iter()
+            .filter(|&other| {
+                self.alive(other)
+                    && self.team.get(other).is_some_and(|&t| t != caster_side)
+                    && self
+                        .kind
+                        .get(other)
+                        .is_some_and(|&k| kind_def(k).struck_by_area_spells)
+                    && !self
+                        .stats
+                        .get(other)
+                        .is_some_and(|s| s.invulnerable || (!pierces_immunity && s.spell_immune))
+                    && self.pos(other).is_some_and(|p| p.within(center, radius))
+            })
+            .collect()
+    }
+
     /// New item callbacks due at natural expiry run before their records are removed.
     pub(crate) fn tick_expiring_item_intervals(&mut self, entity: Entity) {
         let mut held = std::mem::take(&mut self.modifier_scratch);
@@ -405,6 +592,19 @@ impl World {
             for modifier in held.drain(..) {
                 match modifier.kind {
                     ModifierKind::ItemBuff { .. } => self.tick_item_interval(entity, modifier),
+                    ModifierKind::EarthSpikeStun {
+                        damage,
+                        damage_amp_bp,
+                        land_at,
+                    } if damage > 0 && (self.tick >= land_at || modifier.ticks_left == Some(1)) => {
+                        self.land_earth_spike_damage(
+                            entity,
+                            modifier.source,
+                            damage,
+                            damage_amp_bp,
+                            land_at,
+                        );
+                    }
                     ModifierKind::FingerOfDeathDelay {
                         damage,
                         damage_amp_bp,

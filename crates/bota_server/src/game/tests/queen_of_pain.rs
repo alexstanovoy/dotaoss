@@ -1,12 +1,13 @@
 //! Queen of Pain (npc_dota_hero_queenofpain) Dota 7.42 end-to-end tests.
 
-use bota_core::{ModifierKind, NeutralAbility, Talent, rules};
-use bota_proto::{
-    AbilityId, AbilitySlot, Fixed, HeroId, Order, SlotId, TalentSlot, Target, Team, Vec2,
-};
+use bota_core::{ModifierKind, Talent, rules};
+use bota_proto::{AbilityId, AbilitySlot, Fixed, HeroId, Order, SlotId, Target, Team, Vec2};
 
-use crate::game::{
-    AbilityState, Command, Dispel, DispelPower, Entity, Level, Modifier, Seat, World, wire_id,
+use crate::game::{Command, Dispel, DispelPower, Entity, Level, Modifier, World, wire_id};
+
+use super::hero_harness::{
+    cast_for, give_spell_block, grant_talent, hero_arena, hp_of, order_for,
+    set_level_and_skills as set_qop_level_and_skills, spawn_seated, stats_of,
 };
 
 const SHADOW_STRIKE: u8 = 0;
@@ -14,78 +15,8 @@ const BLINK: u8 = 1;
 const SCREAM_OF_PAIN: u8 = 2;
 const SONIC_WAVE: u8 = 3;
 
-fn spawn_seated(world: &mut World, slot: u8, team: Team, hero: HeroId, at: Vec2) -> Entity {
-    let unit = world.spawn_hero(team, at, SlotId(slot), hero);
-    let mut seat = Seat::new(SlotId(slot), team, hero, 0, rules::STASH_SLOTS);
-    seat.unit = Some(unit);
-    world.seats.push(seat);
-    unit
-}
-
 fn qop_arena(enemy_offset: i32) -> (World, Entity, Entity) {
-    let mut world = World::new();
-    world.all_vision = true;
-    let mid = Vec2::from_ints(9000, 9000);
-    let qop = spawn_seated(&mut world, 0, Team::Radiant, HeroId::QUEEN_OF_PAIN, mid);
-    let foe = spawn_seated(
-        &mut world,
-        1,
-        Team::Dire,
-        HeroId::PUDGE,
-        mid + Vec2::from_ints(enemy_offset, 0),
-    );
-    world.refresh_stats();
-    world.refresh_sight();
-    (world, qop, foe)
-}
-
-fn order_for(world: &mut World, slot: u8, order: Order) {
-    world.advance_trusted(&[Command {
-        slot: SlotId(slot),
-        unit: None,
-        order,
-        queue: false,
-        seq: 0,
-    }]);
-    assert!(
-        world.refused.is_empty(),
-        "order {order:?} refused: {:?}",
-        world.refused
-    );
-}
-
-fn set_qop_level_and_skills(world: &mut World, qop: Entity, hero_level: u8, skills: [u8; 4]) {
-    world.level.insert(qop, Level(hero_level));
-    if let Some(seat) = world.seats.iter_mut().find(|s| s.unit == Some(qop)) {
-        seat.level = hero_level;
-    }
-    if let Some(book) = world.abilities.get_mut(qop) {
-        for (i, &lvl) in skills.iter().enumerate() {
-            if let Some(slot) = book.slots.get_mut(i) {
-                slot.level = lvl;
-            }
-        }
-    }
-    world.refresh_stats();
-    if let Some(stats) = world.stats.get(qop).copied() {
-        if let Some(hp) = world.health.get_mut(qop) {
-            hp.hp = stats.max_hp;
-        }
-        if let Some(mp) = world.mana.get_mut(qop) {
-            mp.mana = stats.max_mana;
-        }
-    }
-}
-
-fn grant_talent(world: &mut World, hero: Entity, talent: Talent) {
-    let book = world.abilities.get_mut(hero).expect("book");
-    let tree = book.tree.expect("talent tree");
-    let idx = tree
-        .iter()
-        .position(|&t| t == talent)
-        .expect("talent in hero tree");
-    book.talents = book.talents.with(TalentSlot(idx as u8));
-    world.refresh_stats();
+    hero_arena(HeroId::QUEEN_OF_PAIN, enemy_offset)
 }
 
 fn grant_scepter(world: &mut World, slot: usize) {
@@ -98,21 +29,10 @@ fn grant_shard(world: &mut World, slot: usize) {
     world.refresh_stats();
 }
 
-fn give_spell_block(world: &mut World, unit: Entity) {
-    if let Some(book) = world.abilities.get_mut(unit) {
-        book.slots.push(AbilityState {
-            id: NeutralAbility::SpellBlock.id(),
-            level: 1,
-            cooldown: 0,
-            auto_cast: false,
-        });
-    }
-}
-
 #[test]
 fn qop_level_1_and_level_25_stats_match_dota_742() {
     let (mut world, qop, _) = qop_arena(400);
-    let s1 = *world.stats.get(qop).expect("L1 stats");
+    let s1 = stats_of(&world, qop);
     assert_eq!(s1.max_hp, Fixed::from_int(600), "L1 HP = 200 + 20*20");
     assert_eq!(s1.max_mana, Fixed::from_int(375), "L1 Mana = 75 + 25*12");
     assert_eq!(s1.damage, 51, "L1 min dmg = 26 + 25 INT");
@@ -128,7 +48,7 @@ fn qop_level_1_and_level_25_stats_match_dota_742() {
     );
 
     set_qop_level_and_skills(&mut world, qop, 25, [4, 4, 4, 3]);
-    let s25 = *world.stats.get(qop).expect("L25 stats");
+    let s25 = stats_of(&world, qop);
     // STR = 20 + 24*2.4 = 77.6 -> floor 77 -> HP = 200 + 77*20 = 1740
     assert_eq!(s25.max_hp, Fixed::from_int(1740), "L25 HP");
     // INT = 25 + 24*3.7 = 113.8 -> floor 113 -> Mana = 75 + 113*12 = 1431
@@ -143,18 +63,11 @@ fn shadow_strike_initial_dot_decaying_slow_and_interval_talent() {
     // Give foe lots of HP and zero HP regen noise by checking exact HP drops.
     world.level.insert(foe, Level(25));
     world.refresh_stats();
-    let max_hp = world.stats.get(foe).expect("stats").max_hp;
+    let max_hp = stats_of(&world, foe).max_hp;
     world.health.get_mut(foe).expect("hp").hp = max_hp;
 
-    let base_ms = world.stats.get(foe).expect("ms").move_speed;
-    order_for(
-        &mut world,
-        0,
-        Order::Cast {
-            slot: AbilitySlot(SHADOW_STRIKE),
-            target: Target::Unit(wire_id(foe)),
-        },
-    );
+    let base_ms = stats_of(&world, foe).move_speed;
+    cast_for(&mut world, 0, SHADOW_STRIKE, Target::Unit(wire_id(foe)));
     // Cast point 0.3s (9 ticks) + flight 400 / 900s (~14 ticks) -> 30 ticks is well past impact.
     for _ in 0..30 {
         world.advance_trusted(&[]);
@@ -165,23 +78,23 @@ fn shadow_strike_initial_dot_decaying_slow_and_interval_talent() {
     });
     assert!(has_ss, "Shadow Strike debuff applied on impact");
 
-    let ms_early = world.stats.get(foe).expect("ms").move_speed;
+    let ms_early = stats_of(&world, foe).move_speed;
     assert!(
         ms_early < base_ms,
         "Shadow Strike slows movement speed immediately ({ms_early:?} < {base_ms:?})"
     );
 
     // Advance 6 seconds (180 ticks): slow must have decayed significantly, and 2 DoT beats fired.
-    let hp_after_impact = world.health.get(foe).expect("hp").hp;
+    let hp_after_impact = hp_of(&world, foe);
     for _ in 0..180 {
         world.advance_trusted(&[]);
     }
-    let ms_mid = world.stats.get(foe).expect("ms").move_speed;
+    let ms_mid = stats_of(&world, foe).move_speed;
     assert!(
         ms_mid > ms_early && ms_mid < base_ms,
         "Shadow Strike slow decays linearly ({ms_early:?} < {ms_mid:?} < {base_ms:?})"
     );
-    let hp_mid = world.health.get(foe).expect("hp").hp;
+    let hp_mid = hp_of(&world, foe);
     assert!(
         hp_mid < hp_after_impact,
         "Shadow Strike periodic DoT reduced HP ({hp_mid:?} < {hp_after_impact:?})"
@@ -222,7 +135,7 @@ fn shadow_strike_initial_dot_decaying_slow_and_interval_talent() {
 fn shadow_strike_allows_ally_deny_below_25_pct_hp() {
     let (mut world, qop, foe) = qop_arena(300);
     set_qop_level_and_skills(&mut world, qop, 7, [4, 1, 1, 1]);
-    let max_hp = world.stats.get(foe).expect("stats").max_hp;
+    let max_hp = stats_of(&world, foe).max_hp;
 
     // Without Shadow Strike, an ally hero below 25% HP is NOT deniable.
     world.health.get_mut(foe).expect("hp").hp = Fixed::from_int(max_hp.to_int() / 5);
@@ -267,15 +180,8 @@ fn shadow_strike_disjointed_and_blocked_by_linkens() {
     // 1. Disjointed while in flight.
     let (mut world, qop, foe) = qop_arena(550);
     set_qop_level_and_skills(&mut world, qop, 7, [4, 1, 1, 1]);
-    let foe_hp_before = world.health.get(foe).expect("hp").hp;
-    order_for(
-        &mut world,
-        0,
-        Order::Cast {
-            slot: AbilitySlot(SHADOW_STRIKE),
-            target: Target::Unit(wire_id(foe)),
-        },
-    );
+    let foe_hp_before = hp_of(&world, foe);
+    cast_for(&mut world, 0, SHADOW_STRIKE, Target::Unit(wire_id(foe)));
     // Step past cast point (9 ticks) so dagger is mid-flight, then disjoint foe.
     for _ in 0..12 {
         world.advance_trusted(&[]);
@@ -290,7 +196,7 @@ fn shadow_strike_disjointed_and_blocked_by_linkens() {
     });
     assert!(!has_ss, "Disjointed Shadow Strike applies no debuff");
     assert!(
-        world.health.get(foe).expect("hp").hp >= foe_hp_before,
+        hp_of(&world, foe) >= foe_hp_before,
         "Disjointed Shadow Strike deals no damage"
     );
 
@@ -382,14 +288,7 @@ fn shadow_strike_scepter_aoe_and_scream_on_dispel_and_reapply() {
     set_qop_level_and_skills(&mut world, qop, 12, [4, 1, 4, 2]);
     grant_scepter(&mut world, 0);
 
-    order_for(
-        &mut world,
-        0,
-        Order::Cast {
-            slot: AbilitySlot(SHADOW_STRIKE),
-            target: Target::Unit(wire_id(foe1)),
-        },
-    );
+    cast_for(&mut world, 0, SHADOW_STRIKE, Target::Unit(wire_id(foe1)));
     for _ in 0..35 {
         world.advance_trusted(&[]);
     }
@@ -406,12 +305,12 @@ fn shadow_strike_scepter_aoe_and_scream_on_dispel_and_reapply() {
     );
 
     // Dispel Shadow Strike on foe1 -> must emit Scream of Pain around foe1 hitting foe2!
-    let foe2_hp_before = world.health.get(foe2).expect("hp").hp;
+    let foe2_hp_before = hp_of(&world, foe2);
     world.dispel(foe1, Dispel::Debuffs, DispelPower::Basic);
     for _ in 0..20 {
         world.advance_trusted(&[]);
     }
-    let foe2_hp_after = world.health.get(foe2).expect("hp").hp;
+    let foe2_hp_after = hp_of(&world, foe2);
     assert!(
         foe2_hp_after < foe2_hp_before - Fixed::from_int(150),
         "Dispelled Scepter Shadow Strike emitted Scream of Pain hitting foe2 ({foe2_hp_before:?} -> {foe2_hp_after:?})"
@@ -453,14 +352,7 @@ fn blink_overshoot_min_range_root_disable_disjoint_and_l25_cooldown() {
 
     // Cast Blink 2500 units away -> clamps to max range 1300 without walking first!
     let far = start + Vec2::from_ints(2500, 0);
-    order_for(
-        &mut world,
-        0,
-        Order::Cast {
-            slot: AbilitySlot(BLINK),
-            target: Target::Pos(far),
-        },
-    );
+    cast_for(&mut world, 0, BLINK, Target::Pos(far));
     // 0.33s cast point = 10 ticks.
     for _ in 0..12 {
         world.advance_trusted(&[]);
@@ -487,21 +379,19 @@ fn blink_shard_damages_and_silences_at_departure_and_arrival() {
     set_qop_level_and_skills(&mut world, qop, 12, [1, 4, 1, 1]);
     grant_shard(&mut world, 0);
 
-    let start_hp = world.health.get(foe_start).expect("hp").hp;
-    let end_hp = world.health.get(foe_end).expect("hp").hp;
-    order_for(
+    let start_hp = hp_of(&world, foe_start);
+    let end_hp = hp_of(&world, foe_end);
+    cast_for(
         &mut world,
         0,
-        Order::Cast {
-            slot: AbilitySlot(BLINK),
-            target: Target::Pos(mid + Vec2::from_ints(900, 0)),
-        },
+        BLINK,
+        Target::Pos(mid + Vec2::from_ints(900, 0)),
     );
     for _ in 0..14 {
         world.advance_trusted(&[]);
     }
     assert!(
-        world.health.get(foe_start).expect("hp").hp < start_hp,
+        hp_of(&world, foe_start) < start_hp,
         "Shard Blink damages enemy at departure"
     );
     assert!(
@@ -509,7 +399,7 @@ fn blink_shard_damages_and_silences_at_departure_and_arrival() {
         "Shard Blink silences enemy at departure"
     );
     assert!(
-        world.health.get(foe_end).expect("hp").hp < end_hp,
+        hp_of(&world, foe_end) < end_hp,
         "Shard Blink damages enemy at arrival"
     );
     assert!(
@@ -533,22 +423,15 @@ fn scream_of_pain_instant_non_disjointable_hits_invis_and_l20_damage() {
     world.refresh_stats();
     world.refresh_sight();
 
-    let foe_hp_before = world.health.get(foe).expect("hp").hp;
-    order_for(
-        &mut world,
-        0,
-        Order::Cast {
-            slot: AbilitySlot(SCREAM_OF_PAIN),
-            target: Target::None,
-        },
-    );
+    let foe_hp_before = hp_of(&world, foe);
+    cast_for(&mut world, 0, SCREAM_OF_PAIN, Target::None);
     // Instant cast (0.0s cast point) launches projectile immediately; disjoint foe mid-flight.
     world.advance_trusted(&[]);
     world.disjoint(foe);
     for _ in 0..25 {
         world.advance_trusted(&[]);
     }
-    let foe_hp_after = world.health.get(foe).expect("hp").hp;
+    let foe_hp_after = hp_of(&world, foe);
     // 345 + 100 = 445 raw magical damage -> ~333 after 25% magic resist.
     let dealt = (foe_hp_before - foe_hp_after).to_int();
     assert!(
@@ -579,18 +462,11 @@ fn scream_of_pain_self_reflect_25_pct_non_lethal_heroes_only() {
     world.refresh_stats();
     let start_hp = Fixed::from_int(300);
     world.health.get_mut(qop).expect("hp").hp = start_hp;
-    order_for(
-        &mut world,
-        0,
-        Order::Cast {
-            slot: AbilitySlot(SCREAM_OF_PAIN),
-            target: Target::None,
-        },
-    );
+    cast_for(&mut world, 0, SCREAM_OF_PAIN, Target::None);
     for _ in 0..25 {
         world.advance_trusted(&[]);
     }
-    let after_hp = world.health.get(qop).expect("hp").hp;
+    let after_hp = hp_of(&world, qop);
     let net_drop = (start_hp - after_hp).to_int();
     // ~60 post-MR self-reflect minus ~20 Succubus heal from foe damage => ~35..50 net drop.
     assert!(
@@ -918,14 +794,7 @@ fn sonic_wave_knockback_respects_impassable_terrain_and_does_not_disable() {
         "foe starts on clear ground before obstacle"
     );
 
-    order_for(
-        &mut world,
-        0,
-        Order::Cast {
-            slot: AbilitySlot(SONIC_WAVE),
-            target: Target::Pos(foe_start),
-        },
-    );
+    cast_for(&mut world, 0, SONIC_WAVE, Target::Pos(foe_start));
     let mut saw_knockback = false;
     for _ in 0..80 {
         world.advance_trusted(&[]);
@@ -986,18 +855,11 @@ fn sonic_wave_cone_pure_pierces_bkb_dot_knockback_and_talents() {
         Modifier::new(ModifierKind::Disarmed, None, None, Some(300)),
     );
     world.refresh_stats();
-    let max_hp = world.stats.get(foe).expect("stats").max_hp;
+    let max_hp = stats_of(&world, foe).max_hp;
     world.health.get_mut(foe).expect("hp").hp = max_hp;
     let foe_start = world.pos(foe).expect("pos");
 
-    order_for(
-        &mut world,
-        0,
-        Order::Cast {
-            slot: AbilitySlot(SONIC_WAVE),
-            target: Target::Pos(foe_start),
-        },
-    );
+    cast_for(&mut world, 0, SONIC_WAVE, Target::Pos(foe_start));
     // 0.452s cast point (~14 ticks) + travel (~17 ticks) + 1.4s DoT/knockback (42 ticks) -> 90 ticks.
     for _ in 0..90 {
         world.advance_trusted(&[]);
@@ -1008,7 +870,7 @@ fn sonic_wave_cone_pure_pierces_bkb_dot_knockback_and_talents() {
         (340..=360).contains(&pushed),
         "Sonic Wave knocks enemy back ~350 units (pushed {pushed})"
     );
-    let hp_after = world.health.get(foe).expect("hp").hp;
+    let hp_after = hp_of(&world, foe);
     let lost = (max_hp - hp_after).to_int();
     // Account for ~3s of Pudge HP regen (~20-30 HP) -> lost should be ~760..805 for 800 Pure!
     assert!(
@@ -1037,7 +899,7 @@ fn succubus_proximity_lifesteal_pure_damage_and_break() {
             Modifier::new(ModifierKind::Disarmed, None, None, Some(200)),
         );
         world.refresh_stats();
-        let foe_max = world.stats.get(foe).expect("stats").max_hp;
+        let foe_max = stats_of(&world, foe).max_hp;
         world.health.get_mut(foe).expect("hp").hp = foe_max;
         // Drop QoP HP so healing is observable.
         let start_hp = Fixed::from_int(300);
@@ -1052,19 +914,12 @@ fn succubus_proximity_lifesteal_pure_damage_and_break() {
         let foe_pos = world.pos(foe).expect("pos");
         // Aim within cast range (700) towards foe.
         let aim = world.pos(qop).expect("pos") + Vec2::from_ints(dist.min(600), 0);
-        order_for(
-            &mut world,
-            0,
-            Order::Cast {
-                slot: AbilitySlot(SONIC_WAVE),
-                target: Target::Pos(aim),
-            },
-        );
+        cast_for(&mut world, 0, SONIC_WAVE, Target::Pos(aim));
         let _ = foe_pos;
         for _ in 0..100 {
             world.advance_trusted(&[]);
         }
-        (world.health.get(qop).expect("hp").hp - start_hp).to_int()
+        (hp_of(&world, qop) - start_hp).to_int()
     };
 
     let heal_close = measure_heal(100, false);
@@ -1084,9 +939,9 @@ fn succubus_proximity_lifesteal_pure_damage_and_break() {
 #[test]
 fn generic_stat_talents_strength_7_and_attack_damage_35() {
     let (mut world, qop, _) = qop_arena(400);
-    let before = *world.stats.get(qop).expect("stats");
+    let before = stats_of(&world, qop);
     grant_talent(&mut world, qop, Talent::Strength7);
-    let after_str = *world.stats.get(qop).expect("stats");
+    let after_str = stats_of(&world, qop);
     assert_eq!(
         after_str.max_hp - before.max_hp,
         Fixed::from_int(7 * 20),
@@ -1094,10 +949,40 @@ fn generic_stat_talents_strength_7_and_attack_damage_35() {
     );
 
     grant_talent(&mut world, qop, Talent::AttackDamage35);
-    let after_dmg = *world.stats.get(qop).expect("stats");
+    let after_dmg = stats_of(&world, qop);
     assert_eq!(
         after_dmg.damage - after_str.damage,
         35,
         "+35 Attack Damage adds 35 bonus damage"
+    );
+}
+
+#[test]
+fn scream_of_pain_on_invisible_enemy_projects_zero_projectiles_to_qop_team() {
+    let (mut world, qop, foe) = qop_arena(350);
+    set_qop_level_and_skills(&mut world, qop, 7, [0, 0, 4, 0]);
+    world.all_vision = false;
+    world.put_modifier(
+        foe,
+        Modifier::new(ModifierKind::RuneDisguise, Some(foe), None, Some(300)),
+    );
+    world.refresh_stats();
+    world.refresh_sight();
+    assert!(
+        !world.can_see_of(qop, foe),
+        "foe must be invisible to QoP's team"
+    );
+
+    cast_for(&mut world, 0, SCREAM_OF_PAIN, Target::None);
+    world.advance_trusted(&[]);
+    assert!(
+        world.entities.iter().any(|e| world.tracking.contains(e)),
+        "ScreamBolt must be in flight towards invisible foe"
+    );
+    let view = world.view(Team::Radiant);
+    assert!(
+        view.projectiles.is_empty(),
+        "ScreamBolt targeting an invisible enemy must NOT be projected to QoP's team (got {:?})",
+        view.projectiles
     );
 }

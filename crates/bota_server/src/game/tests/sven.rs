@@ -2,116 +2,24 @@
 
 use bota_core::{ModifierKind, NeutralAbility, Talent, rules};
 use bota_proto::{
-    AbilitySlot, DamageKind, EffectId, Fixed, HeroId, ItemId, ItemSlot, Order, SlotId, TalentSlot,
-    Target, Team, Vec2,
+    AbilitySlot, DamageKind, EffectId, Fixed, HeroId, ItemId, ItemSlot, Order, SlotId, Target,
+    Team, Vec2,
 };
 
-use crate::game::{
-    AbilityState, Command, Dispel, DispelPower, Entity, ItemStack, Level, Modifier, Seat, World,
-    wire_id,
-};
+use crate::game::{AbilityState, Dispel, DispelPower, Entity, Modifier, World, wire_id};
 
+use super::hero_harness::{
+    cast_for, give_item, grant_scepter, grant_shard, grant_talent as learn_talent, hero_arena,
+    hp_of, order_for, set_level_and_skills as set_sven_level_and_skills, spawn_seated, stats_of,
+};
 use super::support::*;
 
 const STORM_BOLT: u8 = 0;
 const WARCRY: u8 = 2;
 const GODS_STRENGTH: u8 = 3;
 
-fn spawn_seated(world: &mut World, slot: u8, team: Team, hero: HeroId, at: Vec2) -> Entity {
-    let unit = world.spawn_hero(team, at, SlotId(slot), hero);
-    let mut seat = Seat::new(SlotId(slot), team, hero, 0, rules::STASH_SLOTS);
-    seat.unit = Some(unit);
-    world.seats.push(seat);
-    unit
-}
-
 fn sven_arena(enemy_offset: i32) -> (World, Entity, Entity) {
-    let mut world = World::new();
-    world.all_vision = true;
-    let mid = Vec2::from_ints(9000, 9000);
-    let sven = spawn_seated(&mut world, 0, Team::Radiant, HeroId::SVEN, mid);
-    let foe = spawn_seated(
-        &mut world,
-        1,
-        Team::Dire,
-        HeroId::PUDGE,
-        mid + Vec2::from_ints(enemy_offset, 0),
-    );
-    world.refresh_stats();
-    world.refresh_sight();
-    (world, sven, foe)
-}
-
-fn order_for(world: &mut World, slot: u8, order: Order) {
-    world.advance_trusted(&[Command {
-        slot: SlotId(slot),
-        unit: None,
-        order,
-        queue: false,
-        seq: 0,
-    }]);
-    assert!(
-        world.refused.is_empty(),
-        "order {order:?} refused: {:?}",
-        world.refused
-    );
-}
-
-fn give_item(world: &mut World, unit: Entity, owner: SlotId, item: ItemId) {
-    let stack = ItemStack::bought(item, owner, world.tick).expect("valid item");
-    let bag = world.inventory.get_mut(unit).expect("inventory");
-    let slot = bag
-        .slots
-        .iter_mut()
-        .take(rules::INVENTORY_SLOTS)
-        .find(|s| s.is_none())
-        .expect("bag space");
-    *slot = Some(stack);
-    world.refresh_stats();
-}
-
-fn set_sven_level_and_skills(world: &mut World, sven: Entity, hero_level: u8, skills: [u8; 4]) {
-    world.level.insert(sven, Level(hero_level));
-    if let Some(seat) = world.seats.iter_mut().find(|s| s.unit == Some(sven)) {
-        seat.level = hero_level;
-    }
-    if let Some(book) = world.abilities.get_mut(sven) {
-        for (i, &lvl) in skills.iter().enumerate() {
-            if let Some(slot) = book.slots.get_mut(i) {
-                slot.level = lvl;
-            }
-        }
-    }
-    world.refresh_stats();
-    if let Some(stats) = world.stats.get(sven).copied() {
-        if let Some(hp) = world.health.get_mut(sven) {
-            hp.hp = stats.max_hp;
-        }
-        if let Some(mp) = world.mana.get_mut(sven) {
-            mp.mana = stats.max_mana;
-        }
-    }
-}
-
-fn learn_talent(world: &mut World, hero: Entity, talent: Talent) {
-    let slot = bota_core::SVEN_TALENTS
-        .iter()
-        .position(|&t| t == talent)
-        .expect("Sven talent");
-    if let Some(book) = world.abilities.get_mut(hero) {
-        book.talents = book.talents.with(TalentSlot(slot as u8));
-    }
-    world.refresh_stats();
-}
-
-fn grant_scepter(world: &mut World, hero: Entity) {
-    world.grant_upgrade_on(hero, bota_core::HeroUpgrade::Scepter);
-    world.refresh_stats();
-}
-
-fn grant_shard(world: &mut World, hero: Entity) {
-    world.grant_upgrade_on(hero, bota_core::HeroUpgrade::Shard);
-    world.refresh_stats();
+    hero_arena(HeroId::SVEN, enemy_offset)
 }
 
 #[test]
@@ -120,7 +28,7 @@ fn sven_body_stats_and_wrath_of_god_scaling_from_level_1_to_25() {
 
     // Level 1: STR 24, AGI 18, INT 16, BAS 110, base dmg 37..39 + 24 (STR) = 61..63 white,
     // Wrath of God = floor(24 * 0.10) = 2 green -> 63..65 total.
-    let s1 = world.stats.get(sven).copied().expect("stats");
+    let s1 = stats_of(&world, sven);
     assert_eq!(s1.attributes.strength, Fixed::from_int(24));
     assert_eq!(s1.attributes.agility, Fixed::from_int(18));
     assert_eq!(s1.attributes.intelligence, Fixed::from_int(16));
@@ -139,7 +47,7 @@ fn sven_body_stats_and_wrath_of_god_scaling_from_level_1_to_25() {
 
     // Level 25: STR = 24 + 24*3.5 = 108, Wrath of God = floor(108 * 0.58) = 62.
     set_sven_level_and_skills(&mut world, sven, 25, [0, 0, 0, 0]);
-    let s25 = world.stats.get(sven).copied().expect("stats");
+    let s25 = stats_of(&world, sven);
     assert_eq!(s25.attributes.strength, Fixed::from_int(108));
     let expected_white = 37 + 108;
     let expected_wrath = bota_core::wrath_of_god_damage(Fixed::from_int(108), 25);
@@ -152,7 +60,7 @@ fn sven_body_stats_and_wrath_of_god_scaling_from_level_1_to_25() {
         Modifier::new(ModifierKind::Broken, None, None, Some(60)),
     );
     world.refresh_stats();
-    let broken = world.stats.get(sven).copied().expect("stats");
+    let broken = stats_of(&world, sven);
     assert_eq!(broken.damage, expected_white);
 }
 
@@ -171,17 +79,10 @@ fn storm_bolt_tracking_aoe_damage_stun_and_flying_vision() {
     world.refresh_stats();
     world.refresh_sight();
 
-    let foe_hp_before = world.health.get(foe).expect("hp").hp;
-    let bystander_hp_before = world.health.get(bystander).expect("hp").hp;
+    let foe_hp_before = hp_of(&world, foe);
+    let bystander_hp_before = hp_of(&world, bystander);
 
-    order_for(
-        &mut world,
-        0,
-        Order::Cast {
-            slot: AbilitySlot(STORM_BOLT),
-            target: Target::Unit(wire_id(foe)),
-        },
-    );
+    cast_for(&mut world, 0, STORM_BOLT, Target::Unit(wire_id(foe)));
 
     // Step past 0.2s cast point (6 ticks) -> projectile spawns and grants 225 flying vision.
     world.all_vision = false;
@@ -189,7 +90,7 @@ fn storm_bolt_tracking_aoe_damage_stun_and_flying_vision() {
     let bolt_entity = world
         .entities
         .iter()
-        .find(|&e| world.storm_bolt.contains(e))
+        .find(|&e| world.tracking.contains(e))
         .expect("Storm Hammer projectile in flight");
     assert!(world.pos(bolt_entity).is_some());
     // Move Sven far away so only the Storm Hammer's 225 flying vision reveals the target area.
@@ -209,11 +110,11 @@ fn storm_bolt_tracking_aoe_damage_stun_and_flying_vision() {
         "Storm Hammer projectile grants 225 flying vision while travelling"
     );
     assert!(
-        !world.entities.iter().any(|e| world.storm_bolt.contains(e)),
+        !world.entities.iter().any(|e| world.tracking.contains(e)),
         "bolt consumed on impact"
     );
-    assert!(world.health.get(foe).expect("hp").hp < foe_hp_before);
-    assert!(world.health.get(bystander).expect("hp").hp < bystander_hp_before);
+    assert!(hp_of(&world, foe) < foe_hp_before);
+    assert!(hp_of(&world, bystander) < bystander_hp_before);
     assert!(world.held(foe), "primary target stunned");
     assert!(world.held(bystander), "AoE bystander stunned");
 }
@@ -242,18 +143,11 @@ fn storm_bolt_blocked_by_spell_block_and_ignored_by_spell_immunity() {
             target: Target::None,
         },
     );
-    let hp_before = world.health.get(foe).expect("hp").hp;
-    order_for(
-        &mut world,
-        0,
-        Order::Cast {
-            slot: AbilitySlot(STORM_BOLT),
-            target: Target::Unit(wire_id(foe)),
-        },
-    );
+    let hp_before = hp_of(&world, foe);
+    cast_for(&mut world, 0, STORM_BOLT, Target::Unit(wire_id(foe)));
     run(&mut world, 20);
     assert!(
-        world.health.get(foe).expect("hp").hp >= hp_before,
+        hp_of(&world, foe) >= hp_before,
         "spell block prevented Storm Hammer damage"
     );
     assert!(!world.held(foe), "spell block prevented stun");
@@ -266,7 +160,7 @@ fn storm_bolt_blocked_by_spell_block_and_ignored_by_spell_immunity() {
         Modifier::new(ModifierKind::SpellImmunity, None, None, Some(150)),
     );
     world.refresh_stats();
-    let hp_before = world.health.get(foe).expect("hp").hp;
+    let hp_before = hp_of(&world, foe);
     let foe_pos = world.pos(foe).expect("foe");
     let nearby = spawn_seated(
         &mut world,
@@ -284,17 +178,10 @@ fn storm_bolt_blocked_by_spell_block_and_ignored_by_spell_immunity() {
             target: Target::None,
         },
     );
-    order_for(
-        &mut world,
-        0,
-        Order::Cast {
-            slot: AbilitySlot(STORM_BOLT),
-            target: Target::Unit(wire_id(nearby)),
-        },
-    );
+    cast_for(&mut world, 0, STORM_BOLT, Target::Unit(wire_id(nearby)));
     run(&mut world, 20);
     assert!(
-        world.health.get(foe).expect("hp").hp >= hp_before,
+        hp_of(&world, foe) >= hp_before,
         "spell-immune foe takes no Storm Hammer damage"
     );
     assert!(!world.held(foe), "spell-immune foe is not stunned");
@@ -306,19 +193,12 @@ fn storm_bolt_disjointed_by_blink() {
     let (mut world, sven, foe) = sven_arena(550);
     set_sven_level_and_skills(&mut world, sven, 7, [4, 0, 0, 0]);
     give_item(&mut world, foe, SlotId(1), ItemId::BLINK_DAGGER);
-    let hp_before = world.health.get(foe).expect("hp").hp;
+    let hp_before = hp_of(&world, foe);
 
-    order_for(
-        &mut world,
-        0,
-        Order::Cast {
-            slot: AbilitySlot(STORM_BOLT),
-            target: Target::Unit(wire_id(foe)),
-        },
-    );
+    cast_for(&mut world, 0, STORM_BOLT, Target::Unit(wire_id(foe)));
     // Wait until bolt is in flight.
     run(&mut world, 8);
-    assert!(world.entities.iter().any(|e| world.storm_bolt.contains(e)));
+    assert!(world.entities.iter().any(|e| world.tracking.contains(e)));
 
     // Foe blinks away -> disjoints Storm Hammer.
     let blink_to = world.pos(foe).expect("foe") + Vec2::from_ints(600, 0);
@@ -331,8 +211,8 @@ fn storm_bolt_disjointed_by_blink() {
         },
     );
     run(&mut world, 20);
-    assert!(!world.entities.iter().any(|e| world.storm_bolt.contains(e)));
-    assert_eq!(world.health.get(foe).expect("hp").hp, hp_before);
+    assert!(!world.entities.iter().any(|e| world.tracking.contains(e)));
+    assert_eq!(hp_of(&world, foe), hp_before);
     assert!(!world.held(foe));
 }
 
@@ -351,26 +231,28 @@ fn storm_bolt_scepter_range_speed_dispel_and_alt_cast_flight() {
     world.refresh_stats();
 
     let sven_start = world.pos(sven).expect("sven");
-    let foe_hp_before = world.health.get(foe).expect("hp").hp;
+    let foe_hp_before = hp_of(&world, foe);
 
-    order_for(
-        &mut world,
-        0,
-        Order::Cast {
-            slot: AbilitySlot(STORM_BOLT),
-            target: Target::Unit(wire_id(foe)),
-        },
-    );
+    cast_for(&mut world, 0, STORM_BOLT, Target::Unit(wire_id(foe)));
     // Cast immediately at 740 range (within 780 Scepter range, without walking).
     run(&mut world, 8);
     let bolt = world
         .entities
         .iter()
-        .find_map(|e| world.storm_bolt.get(e).copied())
+        .find_map(|e| world.tracking.get(e).copied())
         .expect("bolt in flight");
     assert_eq!(bolt.speed, 1300);
-    assert_eq!(bolt.damage, 320, "no +180 bonus when alt-cast is OFF");
-    assert!(!bolt.carrying_sven);
+    assert!(
+        matches!(
+            bolt.payload,
+            crate::game::TrackingPayload::StormBolt {
+                damage: 320,
+                carrying_sven: false,
+                ..
+            }
+        ),
+        "no +180 bonus or flight when alt-cast is OFF"
+    );
 
     run(&mut world, 25);
     assert_eq!(
@@ -382,7 +264,7 @@ fn storm_bolt_scepter_range_speed_dispel_and_alt_cast_flight() {
         !world.wears(foe, ModifierKind::Phased),
         "Scepter Storm Hammer basic-dispelled enemy buff"
     );
-    let plain_dmg = foe_hp_before - world.health.get(foe).expect("hp").hp;
+    let plain_dmg = foe_hp_before - hp_of(&world, foe);
 
     // 2. Scepter WITH alt-cast toggled ON: +180 bonus magical damage, Sven flies with
     // modifier_sven_stormbolt_hide (invulnerable/hidden), lands adjacent, and attacks target.
@@ -399,15 +281,8 @@ fn storm_bolt_scepter_range_speed_dispel_and_alt_cast_flight() {
     );
     assert!(world.ability_auto_cast(sven, bota_proto::AbilityId::STORM_BOLT));
 
-    let foe_hp_before = world.health.get(foe).expect("hp").hp;
-    order_for(
-        &mut world,
-        0,
-        Order::Cast {
-            slot: AbilitySlot(STORM_BOLT),
-            target: Target::Unit(wire_id(foe)),
-        },
-    );
+    let foe_hp_before = hp_of(&world, foe);
+    cast_for(&mut world, 0, STORM_BOLT, Target::Unit(wire_id(foe)));
 
     // Mid-flight: Sven wears modifier_sven_stormbolt_hide (invulnerable & hidden).
     run(&mut world, 10);
@@ -415,7 +290,7 @@ fn storm_bolt_scepter_range_speed_dispel_and_alt_cast_flight() {
         world.wears(sven, ModifierKind::StormboltHide),
         "Sven hidden in flight"
     );
-    let mid_stats = world.stats.get(sven).copied().expect("stats");
+    let mid_stats = stats_of(&world, sven);
     assert!(mid_stats.invulnerable);
     assert!(mid_stats.hides);
 
@@ -435,7 +310,7 @@ fn storm_bolt_scepter_range_speed_dispel_and_alt_cast_flight() {
         Some(foe),
         "Sven immediately targets foe for attack on arrival"
     );
-    let alt_dmg = foe_hp_before - world.health.get(foe).expect("hp").hp;
+    let alt_dmg = foe_hp_before - hp_of(&world, foe);
     assert!(
         alt_dmg > plain_dmg,
         "alt-cast Scepter Storm Hammer deals +180 bonus magical damage ({alt_dmg:?} > {plain_dmg:?})"
@@ -497,9 +372,9 @@ fn great_cleave_geometry_break_bkb_and_battle_fury_stacking() {
     world.refresh_stats();
     world.refresh_sight();
 
-    let in_cone_hp = world.health.get(in_cone).expect("hp").hp;
-    let bkb_hp = world.health.get(bkb_in_cone).expect("hp").hp;
-    let behind_hp = world.health.get(behind).expect("hp").hp;
+    let in_cone_hp = hp_of(&world, in_cone);
+    let bkb_hp = hp_of(&world, bkb_in_cone);
+    let behind_hp = hp_of(&world, behind);
 
     order_for(
         &mut world,
@@ -511,12 +386,12 @@ fn great_cleave_geometry_break_bkb_and_battle_fury_stacking() {
     // Step through one melee swing (~12 ticks at 400ms attack point).
     run(&mut world, 18);
 
-    let cleave_dmg = in_cone_hp - world.health.get(in_cone).expect("hp").hp;
-    let bkb_dmg = bkb_hp - world.health.get(bkb_in_cone).expect("hp").hp;
+    let cleave_dmg = in_cone_hp - hp_of(&world, in_cone);
+    let bkb_dmg = bkb_hp - hp_of(&world, bkb_in_cone);
     assert!(cleave_dmg > Fixed::ZERO, "enemy in cleave cone took damage");
     assert!(bkb_dmg > Fixed::ZERO, "Great Cleave pierces spell immunity");
     assert_eq!(
-        world.health.get(behind).expect("hp").hp,
+        hp_of(&world, behind),
         behind_hp,
         "enemy behind Sven took no cleave"
     );
@@ -527,10 +402,10 @@ fn great_cleave_geometry_break_bkb_and_battle_fury_stacking() {
         Modifier::new(ModifierKind::Broken, None, None, Some(100)),
     );
     world.refresh_stats();
-    let hp_before_break_swing = world.health.get(in_cone).expect("hp").hp;
+    let hp_before_break_swing = hp_of(&world, in_cone);
     run(&mut world, 50);
     assert!(
-        world.health.get(in_cone).expect("hp").hp >= hp_before_break_swing,
+        hp_of(&world, in_cone) >= hp_before_break_swing,
         "Break disables Great Cleave (no cleave damage taken)"
     );
 
@@ -538,9 +413,9 @@ fn great_cleave_geometry_break_bkb_and_battle_fury_stacking() {
     world.take_modifier(sven, ModifierKind::Broken, None);
     set_sven_level_and_skills(&mut world, sven, 18, [0, 4, 0, 3]);
     assert!(world.cast_gods_strength(sven, 2));
-    let hp_before_gs = world.health.get(in_cone).expect("hp").hp;
+    let hp_before_gs = hp_of(&world, in_cone);
     run(&mut world, 50);
-    let gs_cleave_dmg = hp_before_gs - world.health.get(in_cone).expect("hp").hp;
+    let gs_cleave_dmg = hp_before_gs - hp_of(&world, in_cone);
     assert!(
         gs_cleave_dmg > cleave_dmg,
         "God's Strength amplifies Great Cleave damage ({gs_cleave_dmg:?} > {cleave_dmg:?})"
@@ -548,9 +423,9 @@ fn great_cleave_geometry_break_bkb_and_battle_fury_stacking() {
 
     // Give Battle Fury: Great Cleave stacks independently with Battle Fury.
     give_item(&mut world, sven, SlotId(0), ItemId::BATTLE_FURY);
-    let hp_before_bfury = world.health.get(in_cone).expect("hp").hp;
+    let hp_before_bfury = hp_of(&world, in_cone);
     run(&mut world, 50);
-    let stacked_dmg = hp_before_bfury - world.health.get(in_cone).expect("hp").hp;
+    let stacked_dmg = hp_before_bfury - hp_of(&world, in_cone);
     assert!(
         stacked_dmg > gs_cleave_dmg,
         "Great Cleave stacks with Battle Fury ({stacked_dmg:?} > {gs_cleave_dmg:?})"
@@ -578,8 +453,8 @@ fn warcry_immediate_cast_buff_dispel_and_shard_barrier() {
     );
     world.refresh_stats();
 
-    let sven_armor_before = world.stats.get(sven).expect("s").armor;
-    let sven_ms_before = world.stats.get(sven).expect("s").move_speed;
+    let sven_armor_before = stats_of(&world, sven).armor;
+    let sven_ms_before = stats_of(&world, sven).move_speed;
 
     // Issue a move order, then cast Warcry: immediate cast (0 cast point) does NOT interrupt movement.
     let dest = sven_pos + Vec2::from_ints(0, 600);
@@ -590,21 +465,14 @@ fn warcry_immediate_cast_buff_dispel_and_shard_barrier() {
             target: Target::Pos(dest),
         },
     );
-    order_for(
-        &mut world,
-        0,
-        Order::Cast {
-            slot: AbilitySlot(WARCRY),
-            target: Target::None,
-        },
-    );
+    cast_for(&mut world, 0, WARCRY, Target::None);
     run(&mut world, 2);
 
     assert!(
         world.pos(sven).expect("sven").y > sven_pos.y,
         "Warcry is immediate and did not interrupt movement"
     );
-    let sven_stats = world.stats.get(sven).expect("s");
+    let sven_stats = stats_of(&world, sven);
     assert_eq!(sven_stats.armor, sven_armor_before + Fixed::from_int(14));
     assert!(sven_stats.move_speed > sven_ms_before);
     assert!(
@@ -630,7 +498,7 @@ fn warcry_immediate_cast_buff_dispel_and_shard_barrier() {
     world.dispel(sven, Dispel::Buffs, DispelPower::Basic);
     world.refresh_stats();
     assert_eq!(
-        world.stats.get(sven).expect("s").armor,
+        stats_of(&world, sven).armor,
         sven_armor_before,
         "Warcry without Shard is basic-dispellable"
     );
@@ -641,14 +509,7 @@ fn warcry_immediate_cast_buff_dispel_and_shard_barrier() {
     if let Some(book) = world.abilities.get_mut(sven) {
         book.slots[usize::from(WARCRY)].cooldown = 0;
     }
-    order_for(
-        &mut world,
-        0,
-        Order::Cast {
-            slot: AbilitySlot(WARCRY),
-            target: Target::None,
-        },
-    );
+    cast_for(&mut world, 0, WARCRY, Target::None);
 
     assert!(
         world
@@ -683,18 +544,18 @@ fn warcry_immediate_cast_buff_dispel_and_shard_barrier() {
     );
 
     // Barrier soaks physical damage (not magical damage).
-    let hp_before = world.health.get(sven).expect("hp").hp;
+    let hp_before = hp_of(&world, sven);
     world.push_hit(Some(foe), sven, 200, DamageKind::Physical, None);
     run(&mut world, 1);
     assert_eq!(
-        world.health.get(sven).expect("hp").hp,
+        hp_of(&world, sven),
         hp_before,
         "Shard Warcry physical barrier soaked 200 physical damage"
     );
     world.push_hit(Some(foe), sven, 200, DamageKind::Magical, None);
     run(&mut world, 1);
     assert!(
-        world.health.get(sven).expect("hp").hp < hp_before,
+        hp_of(&world, sven) < hp_before,
         "Shard Warcry physical barrier does NOT soak magical damage"
     );
 }
@@ -706,25 +567,18 @@ fn gods_strength_white_damage_multiplier_slow_resist_and_undispellable() {
     // Give Blades of Attack (+9 flat green damage) to prove God's Strength only multiplies white damage.
     give_item(&mut world, sven, SlotId(0), ItemId::BLADES_OF_ATTACK);
 
-    let before = world.stats.get(sven).copied().expect("stats");
+    let before = stats_of(&world, sven);
     let str_pts = before.attributes.strength.to_int();
     let white = 37 + str_pts;
     let wrath = bota_core::wrath_of_god_damage(before.attributes.strength, 18);
     let green = 9 + wrath;
     assert_eq!(before.damage, white + green);
 
-    order_for(
-        &mut world,
-        0,
-        Order::Cast {
-            slot: AbilitySlot(GODS_STRENGTH),
-            target: Target::None,
-        },
-    );
+    cast_for(&mut world, 0, GODS_STRENGTH, Target::None);
     // Cast point is 0.3s (9 ticks).
     run(&mut world, 11);
 
-    let after = world.stats.get(sven).copied().expect("stats");
+    let after = stats_of(&world, sven);
     // Level 3 God's Strength = +190% white damage ONLY (not green).
     assert_eq!(after.damage, white + white * 190 / 100 + green);
     // +40% Slow Resistance = 4000 bp.
@@ -733,7 +587,7 @@ fn gods_strength_white_damage_multiplier_slow_resist_and_undispellable() {
     // Undispellable.
     world.dispel(sven, Dispel::Buffs, DispelPower::Strong);
     world.refresh_stats();
-    assert_eq!(world.stats.get(sven).expect("s").damage, after.damage);
+    assert_eq!(stats_of(&world, sven).damage, after.damage);
 }
 
 #[test]
@@ -743,7 +597,7 @@ fn all_eight_sven_talents_apply_exact_742_bonuses() {
     set_sven_level_and_skills(&mut world, sven, 25, [4, 4, 4, 3]);
     learn_talent(&mut world, sven, Talent::GodsStrengthSlowResist);
     assert!(world.cast_gods_strength(sven, 2));
-    assert_eq!(world.stats.get(sven).expect("s").slow_resist_bp, 6000);
+    assert_eq!(stats_of(&world, sven).slow_resist_bp, 6000);
 
     // 2. L10R: +3.5s Warcry Duration (8s -> 11.5s = 345 ticks)
     let (mut world, sven, _) = sven_arena(400);
@@ -792,11 +646,11 @@ fn all_eight_sven_talents_apply_exact_742_bonuses() {
     // 5. L20L: +8 Warcry Armor (14 -> 22 at L4)
     let (mut world, sven, _) = sven_arena(400);
     set_sven_level_and_skills(&mut world, sven, 25, [4, 4, 4, 3]);
-    let base_armor = world.stats.get(sven).expect("s").armor;
+    let base_armor = stats_of(&world, sven).armor;
     learn_talent(&mut world, sven, Talent::WarcryArmor);
     assert!(world.cast_warcry(sven, 3));
     assert_eq!(
-        world.stats.get(sven).expect("s").armor,
+        stats_of(&world, sven).armor,
         base_armor + Fixed::from_int(22)
     );
 
@@ -851,12 +705,11 @@ fn all_eight_sven_talents_apply_exact_742_bonuses() {
             .attributes
             .strength
             .to_int();
-    let wrath =
-        bota_core::wrath_of_god_damage(world.stats.get(sven).expect("s").attributes.strength, 25);
+    let wrath = bota_core::wrath_of_god_damage(stats_of(&world, sven).attributes.strength, 25);
     learn_talent(&mut world, sven, Talent::GodsStrengthDamage);
     assert!(world.cast_gods_strength(sven, 2));
     assert_eq!(
-        world.stats.get(sven).expect("s").damage,
+        stats_of(&world, sven).damage,
         white + white * 240 / 100 + wrath
     );
 }
@@ -874,14 +727,7 @@ fn storm_bolt_alt_cast_releases_sven_when_target_dies_mid_flight() {
             slot: AbilitySlot(STORM_BOLT),
         },
     );
-    order_for(
-        &mut world,
-        0,
-        Order::Cast {
-            slot: AbilitySlot(STORM_BOLT),
-            target: Target::Unit(wire_id(foe)),
-        },
-    );
+    cast_for(&mut world, 0, STORM_BOLT, Target::Unit(wire_id(foe)));
 
     // Wait until bolt is mid-flight carrying Sven.
     run(&mut world, 10);
@@ -899,7 +745,7 @@ fn storm_bolt_alt_cast_releases_sven_when_target_dies_mid_flight() {
         !world.wears(sven, ModifierKind::StormboltHide),
         "StormboltHide removed when target died mid-flight"
     );
-    let stats = world.stats.get(sven).copied().expect("stats");
+    let stats = stats_of(&world, sven);
     assert!(!stats.invulnerable);
     assert!(!stats.hides);
     let landed_dist = world
@@ -925,14 +771,7 @@ fn storm_bolt_alt_cast_releases_sven_when_scepter_lost_mid_flight() {
             slot: AbilitySlot(STORM_BOLT),
         },
     );
-    order_for(
-        &mut world,
-        0,
-        Order::Cast {
-            slot: AbilitySlot(STORM_BOLT),
-            target: Target::Unit(wire_id(foe)),
-        },
-    );
+    cast_for(&mut world, 0, STORM_BOLT, Target::Unit(wire_id(foe)));
 
     // Wait until bolt is mid-flight carrying Sven.
     run(&mut world, 10);
@@ -951,11 +790,11 @@ fn storm_bolt_alt_cast_releases_sven_when_scepter_lost_mid_flight() {
         !world.wears(sven, ModifierKind::StormboltHide),
         "losing Scepter mid-flight releases Sven immediately"
     );
-    let stats = world.stats.get(sven).copied().expect("stats");
+    let stats = stats_of(&world, sven);
     assert!(!stats.invulnerable);
     assert!(!stats.hides);
 
     run(&mut world, 25);
     assert!(!world.wears(sven, ModifierKind::StormboltHide));
-    assert!(!world.entities.iter().any(|e| world.storm_bolt.contains(e)));
+    assert!(!world.entities.iter().any(|e| world.tracking.contains(e)));
 }

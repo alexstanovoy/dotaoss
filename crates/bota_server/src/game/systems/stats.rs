@@ -851,7 +851,7 @@ fn add_modifiers<'a>(
             | ModifierKind::BottleRegeneration { .. }
             | ModifierKind::WarcryBarrier { .. }
             | ModifierKind::TwinGateActive
-            | ModifierKind::EarthSpikeStun
+            | ModifierKind::EarthSpikeStun { .. }
             | ModifierKind::FingerOfDeathDelay { .. }
             | ModifierKind::FingerOfDeathGrace
             | ModifierKind::FingerOfDeathKillCounter { .. }

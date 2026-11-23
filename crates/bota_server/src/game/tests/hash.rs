@@ -207,7 +207,11 @@ fn modifier_kind_hash_tags_do_not_collide() {
             movespeed: 120,
             effect: EffectId::LION_VOODOO,
         },
-        ModifierKind::EarthSpikeStun,
+        ModifierKind::EarthSpikeStun {
+            damage: 80,
+            damage_amp_bp: 10_000,
+            land_at: 15,
+        },
         ModifierKind::ManaDrain {
             move_pct: 20,
             ally: false,
@@ -327,7 +331,7 @@ fn modifier_kind_hash_tags_do_not_collide() {
             | ModifierKind::WrathOfGod
             | ModifierKind::StormboltHide
             | ModifierKind::Hexed { .. }
-            | ModifierKind::EarthSpikeStun
+            | ModifierKind::EarthSpikeStun { .. }
             | ModifierKind::ManaDrain { .. }
             | ModifierKind::ManaDrainImmunity { .. }
             | ModifierKind::FingerOfDeathDelay { .. }

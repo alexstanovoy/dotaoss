@@ -25,6 +25,8 @@ pub const EARTH_SPIKE_RANGE_VALUE: &AbilityValue = LION_IMPALE.value("AbilityCas
 pub const EARTH_SPIKE_DAMAGE: [i32; 4] = LION_IMPALE.value("damage").ints();
 /// Earth Spike stun duration in ticks, by level.
 pub const EARTH_SPIKE_STUN_TICKS: [u32; 4] = LION_IMPALE.value("duration").ticks();
+/// Earth Spike knock-up air time in ticks before landing damage fires (`0.5s` = 15 ticks).
+pub const EARTH_SPIKE_AIR_TIME_TICKS: u32 = 15;
 /// Base line half-width / width of Earth Spike, in world units.
 pub const EARTH_SPIKE_WIDTH: i32 = LION_IMPALE.value("width").first().int();
 /// Extra travel distance beyond cast range, in world units.

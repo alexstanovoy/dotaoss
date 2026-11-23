@@ -1735,8 +1735,7 @@ impl World {
         if let Some(transform) = self.transform.get_mut(user) {
             transform.pos = landing;
         }
-        self.disjoint_storm_bolts(user);
-        self.disjoint_qop_daggers(user);
+        self.disjoint_tracking_projectiles(user);
         true
     }
 

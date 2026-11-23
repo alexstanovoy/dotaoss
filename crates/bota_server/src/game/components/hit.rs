@@ -58,6 +58,55 @@ pub struct Hit {
     pub spares: bool,
 }
 
+impl Hit {
+    /// Constructs a plain spell hit with standard defaults.
+    pub const fn spell(
+        source: Option<Entity>,
+        inflictor: Option<Inflictor>,
+        target: Entity,
+        amount: i32,
+        kind: DamageKind,
+        damage_amp_bp: i32,
+    ) -> Self {
+        Self {
+            source,
+            inflictor,
+            target,
+            amount,
+            kind,
+            damage_amp_bp,
+            attack: false,
+            spell: true,
+            striker: None,
+            pierces: false,
+            uphill: false,
+            effect: HitEffect::None,
+            laid: Laid::NONE,
+            proc: None,
+            riders: Riders::NONE,
+            category: Category::Plain,
+            blockable_source_team: None,
+            removal: false,
+            spares: false,
+        }
+    }
+
+    pub const fn with_effect(mut self, effect: HitEffect) -> Self {
+        self.effect = effect;
+        self
+    }
+
+    pub const fn with_pierces(mut self, pierces: bool) -> Self {
+        self.pierces = pierces;
+        self
+    }
+
+    pub const fn with_removal(mut self, removal: bool) -> Self {
+        self.removal = removal;
+        self
+    }
+}
+
 /// The items whose passive an attack's blow lays on the struck (Dota's
 /// attack modifiers), each item once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
