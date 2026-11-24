@@ -40,6 +40,7 @@ pub mod juggernaut;
 pub mod lich;
 pub mod lion;
 pub mod luna;
+pub mod mars;
 pub mod necrophos;
 pub mod phantom_assassin;
 pub mod pudge;
@@ -47,6 +48,7 @@ pub mod queen_of_pain;
 pub mod razor;
 pub mod riki;
 pub mod shadow_fiend;
+pub mod shadow_shaman;
 pub(crate) mod shared_talents_data;
 pub mod skywrath_mage;
 pub mod slark;
@@ -99,6 +101,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     lich::HERO,
     antimage::HERO,
     phantom_assassin::HERO,
+    shadow_shaman::HERO,
+    mars::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

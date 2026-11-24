@@ -307,6 +307,14 @@ impl World {
 
     /// Comes round towards a spot without leaving the one it stands on.
     fn turn_to(&mut self, entity: Entity, dest: Vec2) {
+        let casting = self.pending_cast(entity).is_some()
+            || matches!(
+                self.action.get(entity).map(|a| a.state),
+                Some(ActionState::CastAbility { .. } | ActionState::UseItem { .. })
+            );
+        if self.is_bulwark_active(entity) && !casting {
+            return;
+        }
         let (Some(from), Some(rate)) = (
             self.pos(entity),
             self.stats.get(entity).map(|stats| stats.turn_rate),
@@ -438,6 +446,10 @@ impl World {
     /// push of the bodies against each other, not a way the walker turns to:
     /// it keeps facing where it walks.
     fn step_heading(&mut self, entity: Entity, from: Vec2, heading: Vec2, to: Vec2) {
+        if self.is_bulwark_active(entity) {
+            self.moved(entity, from, to);
+            return;
+        }
         let (Some(facing), Some(rate)) = (
             self.transform.get(entity).map(|t| t.facing),
             self.stats.get(entity).map(|stats| stats.turn_rate),
@@ -1036,7 +1048,9 @@ impl World {
             motion.blocked = None;
         }
         let rate = self.stats.get(entity).map_or(0, |stats| stats.turn_rate);
-        if let Some(transform) = self.transform.get_mut(entity) {
+        if !self.is_bulwark_active(entity)
+            && let Some(transform) = self.transform.get_mut(entity)
+        {
             transform.facing = turn_towards(transform.facing, facing_towards(from, to), rate);
         }
         self.moved(entity, from, to);
@@ -1125,6 +1139,11 @@ impl World {
             return;
         };
         let from = at.pos;
+        if self.is_bulwark_active(entity) {
+            let next = clamp_to_map(move_towards(from, dest, step));
+            self.take_step(entity, from, next);
+            return;
+        }
         let wanted = facing_towards(from, dest);
         let facing = turn_towards(at.facing, wanted, rate);
         if let Some(transform) = self.transform.get_mut(entity) {

@@ -203,6 +203,14 @@ impl World {
                 idx,
             );
         }
+        if id == bota_proto::AbilityId::SHACKLES {
+            return self.ab_int(
+                entity,
+                bota_core::heroes::shadow_shaman::SHACKLES_DATA,
+                "AbilityCastRange",
+                idx,
+            );
+        }
         if id == bota_proto::AbilityId::ANCIENT_SEAL {
             let ranges =
                 bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ANCIENT_SEAL.cast_range;
@@ -1439,6 +1447,18 @@ impl World {
     /// A ranged swing's missile, thrown from where the attacker stands and
     /// seen by its side from the throw.
     pub(super) fn throw_at(&mut self, attacker: Entity, on: Entity, swing: Swing, speed: Fixed) {
+        let target = self.try_bulwark_redirect(attacker, on);
+        self.throw_raw_projectile(attacker, target, swing.clone(), speed);
+        self.fire_serpent_ward_split_shots(attacker, target, swing, speed);
+    }
+
+    pub(super) fn throw_raw_projectile(
+        &mut self,
+        attacker: Entity,
+        on: Entity,
+        swing: Swing,
+        speed: Fixed,
+    ) {
         let Some(at) = self.transform.get(attacker).copied() else {
             return;
         };

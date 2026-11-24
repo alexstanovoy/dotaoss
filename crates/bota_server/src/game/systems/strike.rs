@@ -39,6 +39,9 @@ pub(crate) struct InstantAttackSpec {
     pub bonus_flat_damage: i32,
     /// Damage multiplier in basis points (`rules::NOMINAL_BP` = 10_000 = 100%).
     pub damage_scale_bp: u16,
+    /// Optional guaranteed minimum critical strike percentage (e.g., God's Rebuke `160..345%`).
+    /// Resolved against rolled crits via Dota's highest-crit rule (never double-multiplied).
+    pub min_crit_pct: u16,
     /// Optional item potency override (defaults to `backstab_potency(item_potency)`).
     pub item_potency: Option<ItemPotency>,
     /// When `Some(speed)`, launches a ranged projectile at `speed`; when `None`, delivers the hit
@@ -68,6 +71,7 @@ impl InstantAttackSpec {
             roll_damage: false,
             bonus_flat_damage: 0,
             damage_scale_bp: rules::NOMINAL_BP as u16,
+            min_crit_pct: 0,
             item_potency: None,
             projectile_speed: None,
             spell_inflictor: None,
@@ -342,14 +346,20 @@ impl World {
             let laid = self.laid_by(spec.attacker, spec.target, potency);
             let laid_true_strike = super::item_wave_b::laid_has_true_strike(&laid);
             let pierced = self.roll_pierces(spec.attacker, spec.target, &stats, class_pct, potency);
+            let (crit_pct, critical) =
+                if i32::from(spec.min_crit_pct) >= boost.crit_pct && spec.min_crit_pct > 0 {
+                    (i32::from(spec.min_crit_pct), true)
+                } else {
+                    (boost.crit_pct, boost.critical)
+                };
             Swing {
                 proc: boost.proc.map(|proc| crate::game::AttackProc {
                     bonus_damage: proc.bonus_damage * class_pct / 100,
                     ..proc
                 }),
                 striker,
-                damage: base_damage * boost.crit_pct / 100 * class_pct / 100,
-                category: if boost.critical {
+                damage: base_damage * crit_pct / 100 * class_pct / 100,
+                category: if critical {
                     Category::Critical
                 } else {
                     Category::Plain
@@ -408,15 +418,19 @@ impl World {
 
     /// What a swing is worth in damage class: a neutral with the Piercing
     /// ability attacks as a piercing creep, any other unit as its kind.
-    pub(super) fn class_pct_of(&self, attacker: Entity, on: Entity) -> i32 {
+    pub(crate) fn class_pct_of(&self, attacker: Entity, on: Entity) -> i32 {
         let (Some(&from), Some(&to)) = (self.kind.get(attacker), self.kind.get(on)) else {
             return 100;
         };
-        let piercing = self.neutral.get(attacker).is_some()
+        let piercing = (self.neutral.get(attacker).is_some()
             && self.abilities.get(attacker).is_some_and(|book| {
                 book.slots
                     .iter()
                     .any(|state| NeutralAbility::of(state.id) == Some(NeutralAbility::Piercing))
+            }))
+            || self.modifiers.get(attacker).is_some_and(|m| {
+                m.active()
+                    .any(|h| h.kind.effect_id() == bota_proto::EffectId::SERPENT_WARD)
             });
         let base_pct = if piercing {
             class_pct(AttackClass::Piercing, to)

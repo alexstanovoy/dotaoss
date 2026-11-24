@@ -532,6 +532,20 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::HEALING_WARD_HEAL,
             EffectId::BLADEFORM,
             EffectId::BLADEFORM_LINGER,
+            EffectId::SHADOW_SHAMAN_VOODOO,
+            EffectId::SHADOW_SHAMAN_SHACKLES,
+            EffectId::FOWL_PLAY_CHICKEN,
+            EffectId::FOWL_PLAY_DAMAGE_REDUCTION,
+            EffectId::FOWL_PLAY_INVULN,
+            EffectId::SERPENT_WARD,
+            EffectId::MARS_SPEAR_IMPALE,
+            EffectId::MARS_SPEAR_STUN,
+            EffectId::MARS_SPEAR_BURN,
+            EffectId::MARS_GODS_REBUKE_SLOW,
+            EffectId::MARS_BULWARK_ACTIVE,
+            EffectId::MARS_DAUNTLESS,
+            EffectId::MARS_ARENA_REGEN,
+            EffectId::MARS_ARENA_KILL_BUFF,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

@@ -102,6 +102,8 @@ impl HeroId {
     pub const ANTIMAGE: HeroId = HeroId(24);
     /// Phantom Assassin, Mortred.
     pub const PHANTOM_ASSASSIN: HeroId = HeroId(25);
+    pub const SHADOW_SHAMAN: HeroId = HeroId(26);
+    pub const MARS: HeroId = HeroId(27);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -449,6 +451,17 @@ impl AbilityId {
     pub const IMMATERIAL: AbilityId = AbilityId(231);
     /// Phantom Assassin's Coup de Grace (`phantom_assassin_coup_de_grace`): passive critical strike via Deadly Focus.
     pub const COUP_DE_GRACE: AbilityId = AbilityId(232);
+    pub const ETHER_SHOCK: AbilityId = AbilityId(233);
+    pub const SHADOW_SHAMAN_VOODOO: AbilityId = AbilityId(234);
+    pub const SHACKLES: AbilityId = AbilityId(235);
+    pub const FOWL_PLAY: AbilityId = AbilityId(236);
+    pub const URNACONDA: AbilityId = AbilityId(237);
+    pub const MASS_SERPENT_WARD: AbilityId = AbilityId(238);
+    pub const MARS_SPEAR: AbilityId = AbilityId(239);
+    pub const GODS_REBUKE: AbilityId = AbilityId(240);
+    pub const BULWARK: AbilityId = AbilityId(241);
+    pub const DAUNTLESS: AbilityId = AbilityId(242);
+    pub const ARENA_OF_BLOOD: AbilityId = AbilityId(243);
 }
 
 /// Selects one purchasable item.
@@ -1304,6 +1317,20 @@ impl EffectId {
     pub const FAN_OF_KNIVES: EffectId = EffectId(345);
     /// Phantom Assassin's Coup de Grace Deadly Focus buff (`modifier_phantom_assassin_mark_of_death`).
     pub const MARK_OF_DEATH: EffectId = EffectId(346);
+    pub const SHADOW_SHAMAN_VOODOO: EffectId = EffectId(347);
+    pub const SHADOW_SHAMAN_SHACKLES: EffectId = EffectId(348);
+    pub const FOWL_PLAY_CHICKEN: EffectId = EffectId(349);
+    pub const FOWL_PLAY_DAMAGE_REDUCTION: EffectId = EffectId(350);
+    pub const FOWL_PLAY_INVULN: EffectId = EffectId(351);
+    pub const SERPENT_WARD: EffectId = EffectId(352);
+    pub const MARS_SPEAR_IMPALE: EffectId = EffectId(353);
+    pub const MARS_SPEAR_STUN: EffectId = EffectId(354);
+    pub const MARS_SPEAR_BURN: EffectId = EffectId(355);
+    pub const MARS_GODS_REBUKE_SLOW: EffectId = EffectId(356);
+    pub const MARS_BULWARK_ACTIVE: EffectId = EffectId(357);
+    pub const MARS_DAUNTLESS: EffectId = EffectId(358);
+    pub const MARS_ARENA_REGEN: EffectId = EffectId(359);
+    pub const MARS_ARENA_KILL_BUFF: EffectId = EffectId(360);
 }
 
 /// An index into a unit's ability slots, as listed in

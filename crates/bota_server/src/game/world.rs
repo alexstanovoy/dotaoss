@@ -218,6 +218,12 @@ world_tables! {
         /// Active tracked hero timed summons/wards (FIFO owner caps, hit-count health, ResetHero).
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub timed_summons: crate::game::TimedSummons = crate::game::TimedSummons::default();
+        /// Active Shadow Shaman Shackles channels and Urnaconda flights.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub shadow_shaman: crate::game::ShadowShamanState = crate::game::ShadowShamanState::default();
+        /// Active Mars Spear of Mars projectiles and Arena of Blood walls.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub mars: crate::game::MarsState = crate::game::MarsState::default();
     }
 
     body {
@@ -805,6 +811,8 @@ impl World {
             )
         });
         self.teardown_static_links(entity, full);
+        self.teardown_shadow_shaman(entity, full);
+        self.teardown_mars(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1369,6 +1377,8 @@ impl World {
         self.tick_juggernaut();
         self.tick_zeus_and_lich_charges();
         self.tick_phantom_assassin();
+        self.tick_shadow_shaman();
+        self.tick_mars();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1676,6 +1686,7 @@ impl World {
         self.walk_bodies();
         self.push_apart();
         self.enforce_pounce_leashes();
+        self.enforce_arena_of_blood();
     }
 
     /// Attack orders tended, pools regenerated, actions run, missiles flown; what they told of goes into the tick's events.
@@ -1689,6 +1700,7 @@ impl World {
             &mut self.modifiers,
         );
         self.run_actions();
+        self.block_arena_projectiles();
         let mut orphans = Vec::new();
         missile_system(MissileCx {
             entities: &mut self.entities,
@@ -1752,6 +1764,7 @@ impl World {
         self.on_damage_skywrath_mage(&felt);
         self.on_damage_wraith_king(&felt);
         self.on_damage_juggernaut(&felt);
+        self.on_damage_shadow_shaman(&felt);
         self.note_hurt(&felt);
         self.tell_of(&felt, events);
         let missed: Vec<Missed> = self.missed.drain(..).collect();
@@ -1778,10 +1791,12 @@ impl World {
         let mut blocks = Vec::new();
         let mut orphans = Vec::new();
         let mut aeon_triggers = Vec::new();
+        let mut fowl_play_triggers = Vec::new();
         let cx = HitCx {
             abilities: &mut self.abilities,
             blocks: &mut blocks,
             aeon_triggers: &mut aeon_triggers,
+            fowl_play_triggers: &mut fowl_play_triggers,
             free_spells: self.wtf,
             hits: &mut self.hits,
             landed: &mut self.landed,
@@ -1816,6 +1831,9 @@ impl World {
         }
         for hero in aeon_triggers {
             self.trigger_aeon_disk(hero);
+        }
+        for hero in fowl_play_triggers {
+            self.trigger_fowl_play(hero);
         }
         self.let_loose_orphans(orphans);
         self.landed.drain(..).collect()

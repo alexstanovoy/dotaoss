@@ -111,6 +111,15 @@ impl World {
         if id == AbilityId::FREEZING_FIELD && self.has_scepter(entity) {
             return 0;
         }
+        if id == AbilityId::SHACKLES {
+            let at = usize::from(level.max(1) - 1);
+            return self.ab_ticks(
+                entity,
+                bota_core::heroes::shadow_shaman::SHACKLES_DATA,
+                "channel_time",
+                at,
+            );
+        }
         if let Some(value) = imported(id, "AbilityChannelTime") {
             let at = usize::from(level.max(1) - 1);
             return self.talented(entity, value, at).secs().ticks();

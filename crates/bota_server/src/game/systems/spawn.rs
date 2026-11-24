@@ -247,6 +247,13 @@ impl World {
         }
         self.settle();
         self.fill_pools(hero);
+        if let Some(book) = self.abilities.get_mut(hero) {
+            for slot in &mut book.slots {
+                if slot.id == bota_proto::AbilityId::FOWL_PLAY {
+                    slot.cooldown = 0;
+                }
+            }
+        }
         self.on_hero_respawn_lion(index);
     }
 

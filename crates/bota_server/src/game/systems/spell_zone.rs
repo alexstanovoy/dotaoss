@@ -123,9 +123,14 @@ impl World {
                 if self.is_spell_blocked(unit, zone.pierces_bkb) {
                     continue;
                 }
+                let immune = self.is_debuff_immune(unit)
+                    || self.stats.get(unit).is_some_and(|s| s.spell_immune);
+                // Under Dota 7.42 Debuff Immunity, Magical AoE spell damage hits BKB'd enemies
+                // (mitigated by BKB's +60% MR), while non-piercing debuffs attach dormantly
+                // and remain suppressed via `modifier_suppressed_by_immunity`.
                 if !zone.pierces_bkb
-                    && (self.is_debuff_immune(unit)
-                        || self.stats.get(unit).is_some_and(|s| s.spell_immune))
+                    && immune
+                    && (zone.is_heal || zone.damage_kind != bota_proto::DamageKind::Magical)
                 {
                     continue;
                 }

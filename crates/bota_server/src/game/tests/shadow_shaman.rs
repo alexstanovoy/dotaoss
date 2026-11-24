@@ -1,0 +1,576 @@
+//! Shadow Shaman (`npc_dota_hero_shadow_shaman`) Dota 7.42 end-to-end tests.
+
+use bota_core::ModifierKind;
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, HeroId, TalentSlot, Target, Team, Vec2};
+
+use super::hero_harness::{
+    HeroTestFixture, give_spell_block, grant_scepter, grant_shard, spawn_creep, stats_of,
+};
+use crate::game::{Dispel, DispelPower, Entity, Modifier, World, wire_id};
+
+fn ss_arena(enemy_offset: i32) -> HeroTestFixture {
+    HeroTestFixture::new(HeroId::SHADOW_SHAMAN, enemy_offset)
+}
+
+fn set_ss_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
+    let skills: Vec<u8> = f
+        .world
+        .abilities
+        .get(f.hero)
+        .map(|book| {
+            book.slots
+                .iter()
+                .map(|slot| match slot.id {
+                    AbilityId::ETHER_SHOCK => q,
+                    AbilityId::SHADOW_SHAMAN_VOODOO => w,
+                    AbilityId::SHACKLES => e,
+                    AbilityId::MASS_SERPENT_WARD => r,
+                    _ => slot.level,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    f.set_level_and_skills(f.hero, hero_level, &skills);
+}
+
+fn slot_of(world: &World, unit: Entity, id: AbilityId) -> u8 {
+    world
+        .abilities
+        .get(unit)
+        .and_then(|b| b.slots.iter().position(|s| s.id == id))
+        .expect("ability slot") as u8
+}
+
+fn grant_talent(world: &mut World, hero: Entity, slot: u8) {
+    let book = world.abilities.get_mut(hero).expect("book");
+    book.talents = book.talents.with(TalentSlot(slot));
+    world.refresh_stats();
+}
+
+#[test]
+fn ether_shock_cone_multi_target_bkb_linkens_and_l25_talent() {
+    let mut f = ss_arena(400);
+    set_ss_skills(&mut f, 10, 4, 0, 0, 0);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.refresh_stats();
+
+    let hero_pos = f.pos(f.hero);
+    let c1 = spawn_creep(
+        &mut f.world,
+        Team::Dire,
+        Vec2 {
+            x: hero_pos.x + Fixed::from_int(450),
+            y: hero_pos.y + Fixed::from_int(60),
+        },
+    );
+    let c2 = spawn_creep(
+        &mut f.world,
+        Team::Dire,
+        Vec2 {
+            x: hero_pos.x - Fixed::from_int(300),
+            y: hero_pos.y,
+        },
+    );
+    let hp_foe_before = f.hp(f.foe);
+    let hp_c1_before = f.hp(c1);
+    let hp_c2_before = f.hp(c2);
+
+    let q_slot = slot_of(&f.world, f.hero, AbilityId::ETHER_SHOCK);
+    f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
+    f.step(15);
+
+    assert!(
+        f.hp(f.foe) < hp_foe_before,
+        "Ether Shock must damage primary target"
+    );
+    assert!(
+        f.hp(c1) < hp_c1_before,
+        "Ether Shock must hit secondary enemy in cone"
+    );
+    assert_eq!(
+        f.hp(c2),
+        hp_c2_before,
+        "Ether Shock must not hit enemy behind caster"
+    );
+
+    // 7.42 BKB: magical damage hits BKB'd enemies in cone (mitigated by BKB +60% MR).
+    f.world.refresh_cooldowns(f.hero, false);
+    f.world.fill_pools(f.hero);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::SERPENT_WARD,
+                dispel: bota_core::Dispel::No,
+                stackable: false,
+                delta: bota_core::StatDelta {
+                    magic_resist_pct: 60,
+                    ..bota_core::StatDelta::ZERO
+                },
+                flags: bota_core::ModFlags::DEBUFF_IMMUNE,
+            },
+            None,
+            None,
+            Some(300),
+        ),
+    );
+    f.world.refresh_stats();
+    let hp_c1_bkb = f.hp(c1);
+    let hp_foe_bkb = f.hp(f.foe);
+    // Cast on c1 so primary is not BKB-blocked, cone hits BKB'd foe.
+    f.cast(0, q_slot, Target::Unit(wire_id(c1)));
+    f.step(15);
+    assert!(
+        f.hp(f.foe) < hp_foe_bkb,
+        "7.42 Ether Shock cone magical damage must hit BKB'd secondary enemy"
+    );
+    assert!(f.hp(c1) < hp_c1_bkb);
+
+    // Linken's Sphere blocks primary target cast.
+    f.world
+        .remove_modifiers_where(f.foe, crate::game::RemovalReason::Teardown, |h| {
+            h.kind.effect_id() == EffectId::SERPENT_WARD
+        });
+    f.world.refresh_cooldowns(f.hero, false);
+    f.world.fill_pools(f.hero);
+    f.world.fill_pools(f.foe);
+    give_spell_block(&mut f.world, f.foe);
+    f.world.refresh_stats();
+    let hp_before_block = f.hp(f.foe);
+    f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
+    f.step(15);
+    assert_eq!(
+        f.hp(f.foe),
+        hp_before_block,
+        "Linken's Sphere must block Ether Shock"
+    );
+
+    // L25 Right talent (+250 Ether Shock damage).
+    f.world.refresh_cooldowns(f.hero, false);
+    f.world.fill_pools(f.hero);
+    f.world.fill_pools(f.foe);
+    grant_talent(&mut f.world, f.hero, 7);
+    let hp_pre_tal = f.hp(f.foe);
+    f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
+    f.step(15);
+    let dealt_tal = (hp_pre_tal - f.hp(f.foe)).to_int();
+    // 320 + 250 = 570 raw -> ~427 after 25% MR.
+    assert!(
+        dealt_tal >= 380,
+        "L25 +250 Ether Shock talent should deal ~427 post-MR, got {dealt_tal}"
+    );
+}
+
+#[test]
+fn hex_disables_strong_dispellable_and_instantly_destroys_illusions() {
+    let mut f = ss_arena(350);
+    set_ss_skills(&mut f, 10, 0, 4, 0, 0);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.refresh_stats();
+
+    let w_slot = slot_of(&f.world, f.hero, AbilityId::SHADOW_SHAMAN_VOODOO);
+    f.cast(0, w_slot, Target::Unit(wire_id(f.foe)));
+    f.step(3);
+
+    assert!(f.world.hexed(f.foe), "Hex must hex target");
+    assert!(f.world.silenced(f.foe), "Hex must silence target");
+    assert!(f.world.disarmed(f.foe), "Hex must disarm target");
+    assert_eq!(
+        stats_of(&f.world, f.foe).move_speed.to_int(),
+        100,
+        "Hex must set movement speed to 100"
+    );
+
+    // Basic dispel does NOT remove Hex; Strong dispel DOES.
+    f.world.dispel(f.foe, Dispel::Debuffs, DispelPower::Basic);
+    f.world.refresh_stats();
+    assert!(f.world.hexed(f.foe), "Basic dispel must not remove Hex");
+    f.world.dispel(f.foe, Dispel::Debuffs, DispelPower::Strong);
+    f.world.refresh_stats();
+    assert!(!f.world.hexed(f.foe), "Strong dispel must remove Hex");
+
+    // Instant-kills illusions.
+    let foe_pos = f.pos(f.foe);
+    let illu = f.world.spawn_hero(
+        Team::Dire,
+        Vec2 {
+            x: foe_pos.x,
+            y: foe_pos.y + Fixed::from_int(100),
+        },
+        bota_proto::SlotId(2),
+        HeroId::PUDGE,
+    );
+    f.world.put_modifier(
+        illu,
+        Modifier::new(ModifierKind::Illusion, Some(f.foe), None, Some(300)),
+    );
+    f.world.refresh_stats();
+    f.world.refresh_cooldowns(f.hero, false);
+    f.world.fill_pools(f.hero);
+    f.cast(0, w_slot, Target::Unit(wire_id(illu)));
+    f.step(3);
+    assert!(
+        !f.world.alive(illu),
+        "Shadow Shaman Hex must instantly destroy illusions"
+    );
+}
+
+#[test]
+fn shackles_channels_damage_self_heal_scepter_shock_and_talents() {
+    let mut f = ss_arena(350);
+    set_ss_skills(&mut f, 15, 4, 0, 4, 0);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    // Hurt Shadow Shaman so we can observe Shackles self-heal.
+    f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(300);
+    f.world.refresh_stats();
+
+    let e_slot = slot_of(&f.world, f.hero, AbilityId::SHACKLES);
+    assert_eq!(
+        f.world
+            .ability_cast_range(f.hero, AbilityId::SHACKLES, 4, false),
+        450
+    );
+    let foe_hp_before = f.hp(f.foe);
+    let ss_hp_before = f.hp(f.hero);
+    f.cast(0, e_slot, Target::Unit(wire_id(f.foe)));
+    f.step(30);
+
+    assert!(
+        f.world.held(f.foe),
+        "Shackles must stun target while channeling"
+    );
+    assert!(
+        f.hp(f.foe) < foe_hp_before,
+        "Shackles must deal periodic magical damage"
+    );
+    assert!(
+        f.hp(f.hero) > ss_hp_before,
+        "Shackles must heal Shadow Shaman for damage dealt"
+    );
+
+    // Scepter increases Shackles cast range by +150 (to 600) and periodically zaps nearby enemies.
+    f.world.cancel_action(f.hero);
+    f.world.refresh_cooldowns(f.hero, false);
+    f.world.fill_pools(f.hero);
+    grant_scepter(&mut f.world, f.hero);
+    assert_eq!(
+        f.world
+            .ability_cast_range(f.hero, AbilityId::SHACKLES, 4, false),
+        600
+    );
+    let foe_p = f.pos(f.foe);
+    let near_creep = spawn_creep(
+        &mut f.world,
+        Team::Dire,
+        Vec2 {
+            x: foe_p.x + Fixed::from_int(120),
+            y: foe_p.y,
+        },
+    );
+    let creep_hp_before = f.hp(near_creep);
+    f.cast(0, e_slot, Target::Unit(wire_id(f.foe)));
+    f.step(45);
+    assert!(
+        f.hp(near_creep) < creep_hp_before,
+        "Scepter Shackles must fire Ether Shock at nearby enemies every 0.9s"
+    );
+
+    // L20 Right talent (+1.5s Shackles channel_time).
+    let base_dur = f.world.ability_duration(f.hero, AbilityId::SHACKLES, 4);
+    grant_talent(&mut f.world, f.hero, 5);
+    let tal_dur = f.world.ability_duration(f.hero, AbilityId::SHACKLES, 4);
+    assert_eq!(
+        tal_dur - base_dur,
+        45,
+        "L20 +1.5s Shackles talent must add 45 ticks"
+    );
+}
+
+#[test]
+fn fowl_play_innate_prevents_lethal_damage_dispels_hexes_and_respects_break_and_cooldown() {
+    let mut f = ss_arena(350);
+    set_ss_skills(&mut f, 6, 1, 1, 1, 1);
+    f.world.refresh_stats();
+
+    // Put Shadow Shaman at 50 HP with a basic debuff, then deal 500 magical damage.
+    f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(50);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Stunned, Some(f.foe), None, Some(300)),
+    );
+    f.world.push_spell_hit(
+        Some(f.foe),
+        AbilityId::ETHER_SHOCK,
+        f.hero,
+        500,
+        DamageKind::Magical,
+        10_000,
+    );
+    f.step(1);
+
+    assert!(
+        f.world.alive(f.hero),
+        "Fowl Play must prevent lethal damage"
+    );
+    assert_eq!(
+        f.hp(f.hero).to_int(),
+        1,
+        "Fowl Play must leave hero at 1 HP"
+    );
+    assert!(
+        !f.world.held(f.hero),
+        "Fowl Play must apply a Strong Dispel removing stuns"
+    );
+    assert!(
+        f.world.hexed(f.hero),
+        "Fowl Play must transform hero into chicken"
+    );
+    assert!(
+        f.has_effect(f.hero, EffectId::FOWL_PLAY_DAMAGE_REDUCTION),
+        "Fowl Play must grant 1.0s 100% damage reduction"
+    );
+    let fp_slot = slot_of(&f.world, f.hero, AbilityId::FOWL_PLAY);
+    let cd = f.world.abilities.get(f.hero).expect("book").slots[usize::from(fp_slot)].cooldown;
+    assert!(
+        cd > 3000,
+        "Fowl Play must go on 120s cooldown, got {cd} ticks"
+    );
+
+    // While on cooldown, lethal damage kills normally (after DR expires), and respawn resets CD.
+    f.step(40);
+    f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(50);
+    f.world.push_spell_hit(
+        Some(f.foe),
+        AbilityId::ETHER_SHOCK,
+        f.hero,
+        500,
+        DamageKind::Magical,
+        10_000,
+    );
+    f.step(1);
+    assert!(
+        !f.world.alive(f.hero),
+        "Lethal damage while Fowl Play is on cooldown must kill"
+    );
+    f.world.raise_fallen_hero(0, f.pos(f.foe));
+    let cd_after_respawn =
+        f.world.abilities.get(f.hero).expect("book").slots[usize::from(fp_slot)].cooldown;
+    assert_eq!(
+        cd_after_respawn, 0,
+        "Fowl Play cooldown must reset to 0 on hero respawn"
+    );
+}
+
+#[test]
+fn mass_serpent_ward_ring_hit_count_cap_talents_split_shot_and_reset_teardown() {
+    let mut f = ss_arena(350);
+    set_ss_skills(&mut f, 18, 4, 4, 4, 3);
+    f.world.refresh_stats();
+
+    let r_slot = slot_of(&f.world, f.hero, AbilityId::MASS_SERPENT_WARD);
+    let aim = f.pos(f.foe);
+    f.cast(0, r_slot, Target::Pos(aim));
+    f.step(15);
+
+    let wards: Vec<Entity> = f
+        .world
+        .timed_summons
+        .iter()
+        .filter(|s| {
+            s.owner == f.hero
+                && s.ability == AbilityId::MASS_SERPENT_WARD
+                && f.world.alive(s.entity)
+        })
+        .map(|s| s.entity)
+        .collect();
+    assert_eq!(wards.len(), 10, "Mass Serpent Ward must spawn 10 wards");
+    let first = wards[0];
+    assert_eq!(
+        stats_of(&f.world, first).damage,
+        120,
+        "L3 Serpent Ward damage must be 120"
+    );
+    assert_eq!(
+        stats_of(&f.world, first).max_hp.to_int(),
+        2 * bota_core::QUARTERS_A_PIP,
+        "Base Serpent Ward HP must be 2 hero hits"
+    );
+
+    // L15 Right (+160 range), L20 Left (+1 ward health), L25 Left (+1 attack target split-shot).
+    grant_talent(&mut f.world, f.hero, 3);
+    grant_talent(&mut f.world, f.hero, 4);
+    grant_talent(&mut f.world, f.hero, 6);
+    f.world.refresh_cooldowns(f.hero, false);
+    f.world.fill_pools(f.hero);
+    f.cast(0, r_slot, Target::Pos(aim));
+    f.step(15);
+    // Cast a 3rd time to verify 24-ward owner cap.
+    f.world.refresh_cooldowns(f.hero, false);
+    f.world.fill_pools(f.hero);
+    f.cast(0, r_slot, Target::Pos(aim));
+    f.step(15);
+
+    let wards_after: Vec<Entity> = f
+        .world
+        .timed_summons
+        .iter()
+        .filter(|s| s.owner == f.hero && f.world.alive(s.entity))
+        .map(|s| s.entity)
+        .collect();
+    assert!(
+        wards_after.len() <= crate::game::MAX_SERPENT_WARDS_PER_OWNER,
+        "Active Serpent Wards must stay bounded by owner cap, got {}",
+        wards_after.len()
+    );
+    let newest = *wards_after.last().expect("newest ward");
+    assert_eq!(
+        stats_of(&f.world, newest).max_hp.to_int(),
+        3 * bota_core::QUARTERS_A_PIP,
+        "L20 talent must raise ward HP to 3 hero hits"
+    );
+    assert_eq!(
+        stats_of(&f.world, newest).attack_time,
+        1600,
+        "VPK 6989 Serpent Ward BAT must be 1.6s (1600ms)"
+    );
+    assert_eq!(
+        f.world.class_pct_of(newest, f.foe),
+        50,
+        "Serpent Ward must use AttackClass::Piercing (50% vs heroes)"
+    );
+    assert_eq!(
+        stats_of(&f.world, newest).attack_range.to_int(),
+        810,
+        "L15 talent must raise ward attack range from 650 to 810"
+    );
+
+    // L25 split-shot must hit a secondary enemy structure (tower) when attacking a hero.
+    let wpos = f.pos(newest);
+    let tower = f.world.spawn_unit(
+        bota_core::tower_def(1),
+        Team::Dire,
+        Vec2 {
+            x: wpos.x + Fixed::from_int(300),
+            y: wpos.y,
+        },
+    );
+    f.world.settle();
+    f.world.fill_pools(tower);
+    let tower_hp_before = f.hp(tower);
+    f.world
+        .perform_instant_attack(crate::game::InstantAttackSpec {
+            projectile_speed: Some(Fixed::from_int(900)),
+            ..crate::game::InstantAttackSpec::plain(newest, f.foe)
+        });
+    f.step(25);
+    assert!(
+        f.hp(tower) < tower_hp_before,
+        "L25 Serpent Ward split-shot must hit a secondary enemy tower"
+    );
+
+    // Reset teardown cleans up all owned Serpent Wards.
+    f.world
+        .teardown_unit_combat_state(f.hero, crate::game::TeardownReason::Reset);
+    let remaining = f
+        .world
+        .timed_summons
+        .iter()
+        .filter(|s| s.owner == f.hero && f.world.alive(s.entity))
+        .count();
+    assert_eq!(
+        remaining, 0,
+        "Reset teardown must clean up all Serpent Wards"
+    );
+}
+
+#[test]
+fn urnaconda_shard_aoe_damage_and_mega_serpent_ward() {
+    let mut f = ss_arena(350);
+    set_ss_skills(&mut f, 12, 4, 4, 4, 2);
+    grant_shard(&mut f.world, f.hero);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.refresh_stats();
+
+    let u_slot = slot_of(&f.world, f.hero, AbilityId::URNACONDA);
+    let hp_before = f.hp(f.foe);
+    let aim = f.pos(f.foe);
+    f.cast(0, u_slot, Target::Pos(aim));
+    f.step(25);
+
+    assert!(
+        f.hp(f.foe) < hp_before,
+        "Urnaconda impact must deal Magical AoE damage"
+    );
+    let mega: Vec<Entity> = f
+        .world
+        .timed_summons
+        .iter()
+        .filter(|s| {
+            s.owner == f.hero && s.ability == AbilityId::URNACONDA && f.world.alive(s.entity)
+        })
+        .map(|s| s.entity)
+        .collect();
+    assert_eq!(mega.len(), 1, "Urnaconda must spawn 1 Mega Serpent Ward");
+    // L2 Serpent Ward = 85 dmg * 4 = 340, HP = 2 * 4 = 8.
+    assert_eq!(
+        stats_of(&f.world, mega[0]).damage,
+        340,
+        "Mega Serpent Ward damage must be 4x"
+    );
+    assert_eq!(
+        stats_of(&f.world, mega[0]).max_hp.to_int(),
+        8 * bota_core::QUARTERS_A_PIP,
+        "Mega Serpent Ward HP must be 4x (8 hero hits)"
+    );
+}
+
+#[test]
+fn shadow_shaman_ability_draft_on_non_shaman_body() {
+    let mut f = HeroTestFixture::new(HeroId::SVEN, 350);
+    // Replace Sven's slot 0 with Ether Shock and slot 1 with Fowl Play to verify zero HeroId gating.
+    {
+        let book = f.world.abilities.get_mut(f.hero).expect("book");
+        book.slots[0].id = AbilityId::ETHER_SHOCK;
+        book.slots[0].level = 4;
+        book.slots[1].id = AbilityId::FOWL_PLAY;
+        book.slots[1].level = 1;
+        book.slots[1].cooldown = 0;
+    }
+    f.world.fill_pools(f.hero);
+    f.world.refresh_stats();
+
+    let hp_before = f.hp(f.foe);
+    f.cast(0, 0, Target::Unit(wire_id(f.foe)));
+    f.step(15);
+    assert!(
+        f.hp(f.foe) < hp_before,
+        "Drafted Ether Shock must work on a non-Shadow Shaman hero body"
+    );
+
+    f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(30);
+    f.world.push_spell_hit(
+        Some(f.foe),
+        AbilityId::ETHER_SHOCK,
+        f.hero,
+        500,
+        DamageKind::Magical,
+        10_000,
+    );
+    f.step(1);
+    assert!(
+        f.world.alive(f.hero) && f.world.hexed(f.hero),
+        "Drafted Fowl Play must work on a non-Shadow Shaman hero body"
+    );
+}

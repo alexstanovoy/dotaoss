@@ -114,6 +114,7 @@ pub struct HitCx<'a> {
     pub abilities: &'a mut Table<crate::game::AbilityBook>,
     pub blocks: &'a mut Vec<super::spell_block::BlockActivation>,
     pub aeon_triggers: &'a mut Vec<Entity>,
+    pub fowl_play_triggers: &'a mut Vec<Entity>,
     pub free_spells: bool,
     /// What is carried: a magic block's charges and cooldown are spent by the blows it blocks.
     pub inventory: &'a mut Table<Inventory>,
@@ -156,6 +157,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         abilities,
         blocks,
         aeon_triggers,
+        fowl_play_triggers,
         free_spells,
         inventory,
         illusion,
@@ -176,6 +178,9 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                 matches!(
                     held.kind,
                     ModifierKind::Shielded | ModifierKind::ComboBreaker
+                ) || matches!(
+                    held.kind,
+                    ModifierKind::StatMod { flags, .. } if flags.has(bota_core::ModFlags::INVULNERABLE)
                 )
             })
         });
@@ -398,12 +403,57 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                         .filter(|_| enemy && illusion.get(blow.target).is_none()),
                     wtf,
                 };
+                let target_broken = modifiers.get(blow.target).is_some_and(|m| {
+                    m.active().any(|h| {
+                        !crate::game::modifier_suppressed_by_immunity(h, stat.spell_immune)
+                            && matches!(
+                                h.kind,
+                                ModifierKind::Broken | ModifierKind::SilverEdgeBreak
+                            )
+                    })
+                });
+                let bulwark_red_pct = if blow.attack
+                    && blow.kind == DamageKind::Physical
+                    && !blow.removal
+                    && !target_broken
+                    && illusion.get(blow.target).is_none()
+                    && let Some(src_pos) = blow.source.and_then(|s| transform.get(s)).map(|t| t.pos)
+                    && let Some(tgt_t) = transform.get(blow.target)
+                    && let Some(book) = abilities.get(blow.target)
+                    && let Some(slot) = book
+                        .slots
+                        .iter()
+                        .find(|s| s.id == bota_proto::AbilityId::BULWARK && s.level > 0)
+                {
+                    let lvl = usize::from(slot.level - 1);
+                    let gap = bota_core::facing_gap(
+                        tgt_t.facing,
+                        bota_core::facing_towards(tgt_t.pos, src_pos),
+                    );
+                    let key = if gap <= super::mars::BULWARK_FRONT_HALF_BRADS {
+                        Some("physical_damage_reduction")
+                    } else if gap <= super::mars::BULWARK_SIDE_HALF_BRADS {
+                        Some("physical_damage_reduction_side")
+                    } else {
+                        None
+                    };
+                    key.map_or(0, |k| {
+                        bota_core::heroes::mars::BULWARK_DATA
+                            .value(k)
+                            .talented(lvl, |b| book.has_talent_key(b))
+                            .int()
+                            .clamp(0, 100) as u8
+                    })
+                } else {
+                    0
+                };
                 let (taken, stolen) = damage_taken::<AMPLIFIED>(
                     blow,
                     &stat,
                     modifiers.get_mut(blow.target),
                     guard,
                     blocked_off,
+                    bulwark_red_pct,
                 );
                 let taken = crate::game::World::soak_neutral_defenses(
                     neutral_items_rt,
@@ -462,6 +512,57 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                 aeon_triggers.push(blow.target);
             }
             (Fixed::ZERO, 0)
+        } else {
+            (lost, applied)
+        };
+        // Shadow Shaman Fowl Play innate: prevents lethal non-removal damage when off cooldown
+        // and not broken, leaving the carrier at 1 HP and briefly invulnerable.
+        let fowl_broken = modifiers.get(blow.target).is_some_and(|m| {
+            m.active().any(|h| {
+                !crate::game::modifier_suppressed_by_immunity(h, stat.spell_immune)
+                    && matches!(h.kind, ModifierKind::Broken | ModifierKind::SilverEdgeBreak)
+            })
+        });
+        let (lost, applied) = if !blow.removal
+            && !spared
+            && hp - lost <= Fixed::ZERO
+            && !fowl_broken
+            && illusion.get(blow.target).is_none()
+            && let Some(book) = abilities.get_mut(blow.target)
+            && let Some(slot) = book.slots.iter_mut().find(|s| {
+                s.id == bota_proto::AbilityId::FOWL_PLAY && s.level > 0 && s.cooldown == 0
+            }) {
+            let base_cd = bota_core::ability_cooldown(bota_proto::AbilityId::FOWL_PLAY, slot.level);
+            slot.cooldown = if wtf {
+                0
+            } else {
+                cooldown_after(base_cd, stat.cooldown_rate_bp)
+            };
+            if let Some(on_it) = modifiers.get_mut(blow.target) {
+                let invuln_ticks = bota_core::heroes::shadow_shaman::FOWL_PLAY_DATA
+                    .value("invuln_duration")
+                    .at(0)
+                    .secs()
+                    .ticks()
+                    .max(1);
+                on_it.put(Modifier::new(
+                    ModifierKind::StatMod {
+                        effect: bota_proto::EffectId::FOWL_PLAY_INVULN,
+                        dispel: bota_core::Dispel::No,
+                        stackable: false,
+                        delta: bota_core::StatDelta::ZERO,
+                        flags: bota_core::ModFlags::INVULNERABLE,
+                    },
+                    Some(blow.target),
+                    Some(Inflictor::Ability(bota_proto::AbilityId::FOWL_PLAY)),
+                    Some(invuln_ticks),
+                ));
+            }
+            if !fowl_play_triggers.contains(&blow.target) {
+                fowl_play_triggers.push(blow.target);
+            }
+            let spared_lost = (hp - Fixed::from_int(1)).max(Fixed::ZERO);
+            (spared_lost, spared_lost.to_int())
         } else {
             (lost, applied)
         };
@@ -549,6 +650,7 @@ fn damage_taken<const AMPLIFIED: bool>(
     on_it: Option<&mut Modifiers>,
     guard: MagicGuard<'_>,
     blocked_off: i32,
+    bulwark_red_pct: u8,
 ) -> (i32, i32) {
     let amount = (dealt::<AMPLIFIED>(blow, on_it.as_deref()) - blocked_off).max(0);
     let protected = on_it.as_deref().is_some_and(|on_it| {
@@ -577,6 +679,9 @@ fn damage_taken<const AMPLIFIED: bool>(
     if blow.attack && blow.striker == Some(bota_core::Striker::Illusion) {
         taken = (i64::from(taken) * i64::from(stat.illusion_attack_taken_bp)
             / i64::from(rules::NOMINAL_BP)) as i32;
+    }
+    if bulwark_red_pct > 0 {
+        taken = (i64::from(taken) * i64::from(100 - i32::from(bulwark_red_pct)) / 100) as i32;
     }
     if blow.attack
         && let Some(mods) = on_it.as_deref()
