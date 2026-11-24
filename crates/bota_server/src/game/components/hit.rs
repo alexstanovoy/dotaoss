@@ -345,6 +345,8 @@ pub enum HitEffect {
     Marksmanship,
     /// Abaddon Scepter Mist Coil instant attack (does not trigger Cleave).
     MistCoilAttack,
+    /// Omniknight's Hammer of Purity attack modifier riding on a swing.
+    HammerOfPurity { level: u8 },
 }
 
 impl HitEffect {
@@ -468,6 +470,10 @@ impl StateHash for HitEffect {
             }
             HitEffect::Marksmanship => fnv.u8(10),
             HitEffect::MistCoilAttack => fnv.u8(11),
+            HitEffect::HammerOfPurity { level } => {
+                fnv.u8(12);
+                level.state_hash(fnv);
+            }
         }
     }
 }

@@ -325,6 +325,35 @@ impl World {
             let r = bota_core::heroes::venomancer::SNAKEBITE_DATA.cast_range;
             return r[idx.min(r.len() - 1)];
         }
+        if id == bota_proto::AbilityId::LIGHT_STRIKE_ARRAY {
+            return self.ab_int(
+                entity,
+                bota_core::heroes::lina::LIGHT_STRIKE_ARRAY_DATA,
+                "AbilityCastRange",
+                idx,
+            );
+        }
+        if id == bota_proto::AbilityId::REPEL {
+            return self.ab_int(
+                entity,
+                bota_core::heroes::omniknight::REPEL_DATA,
+                "AbilityCastRange",
+                idx,
+            );
+        }
+        if id == bota_proto::AbilityId::HAMMER_OF_PURITY {
+            let atk = self
+                .stats
+                .get(entity)
+                .map_or(150, |s| s.attack_range.to_int());
+            let bonus = self.ab_int(
+                entity,
+                bota_core::heroes::omniknight::HAMMER_OF_PURITY_DATA,
+                "attack_range_bonus",
+                idx,
+            );
+            return atk + bonus;
+        }
         bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
     }
 
@@ -1209,6 +1238,17 @@ impl World {
         }
     }
 
+    /// Checks that `attacker` is off attack cooldown and starts a full attack cycle cooldown.
+    pub(crate) fn consume_orb_attack_cooldown(&mut self, attacker: Entity, stats: &Stats) -> bool {
+        if let Some(action) = self.action.get_mut(attacker) {
+            if action.attack_cooldown > 0 {
+                return false;
+            }
+            action.attack_cooldown = beats(stats.attack_time);
+        }
+        true
+    }
+
     /// Launches a manual-cast orb attack carrying `effect` (e.g. Viper's Poison Attack).
     pub(crate) fn launch_orb_attack(&mut self, attacker: Entity, on: Entity, effect: HitEffect) {
         let Some(stats) = self.stats.get(attacker).copied() else {
@@ -1529,7 +1569,12 @@ impl World {
                 if jfx != HitEffect::None {
                     jfx
                 } else {
-                    self.maybe_consume_frost_arrows(attacker, on)
+                    let ffx = self.maybe_consume_frost_arrows(attacker, on);
+                    if ffx != HitEffect::None {
+                        ffx
+                    } else {
+                        self.maybe_consume_hammer_of_purity(attacker, on)
+                    }
                 }
             }
         }

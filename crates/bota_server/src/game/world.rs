@@ -248,6 +248,12 @@ world_tables! {
         /// Active Drow Ranger Gust waves, Multishot volleys, and Glacier hills.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub drow_ranger: crate::game::DrowRangerState = crate::game::DrowRangerState::default();
+        /// Active Lina delayed Light Strike Array and Laguna Blade strikes.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub lina: crate::game::LinaState = crate::game::LinaState::default();
+        /// Active Omniknight Shard delayed Purification recasts.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub omniknight: crate::game::OmniknightState = crate::game::OmniknightState::default();
     }
 
     body {
@@ -862,6 +868,8 @@ impl World {
         self.teardown_bounty_hunter(entity, full);
         self.teardown_abaddon(entity, full);
         self.teardown_drow_ranger(entity, full);
+        self.teardown_lina(entity, full);
+        self.teardown_omniknight(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1442,6 +1450,8 @@ impl World {
         self.tick_bounty_hunter();
         self.tick_abaddon();
         self.tick_drow_ranger();
+        self.tick_lina();
+        self.tick_omniknight();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1850,6 +1860,7 @@ impl World {
         self.on_damage_dazzle(&mut felt);
         self.on_damage_ogre_magi(&felt);
         self.on_damage_abaddon(&felt);
+        self.on_damage_lina(&felt);
         self.note_hurt(&felt);
         self.tell_of(&felt, events);
         let missed: Vec<Missed> = self.missed.drain(..).collect();

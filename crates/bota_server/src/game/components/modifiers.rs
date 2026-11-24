@@ -296,10 +296,15 @@ fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
                 && (!bota_core::effect_def(effect).is_some_and(|e| e.per_source)
                     || held.source == fresh.source)
         }
+        (ModifierKind::Periodic { effect: had, .. }, ModifierKind::Periodic { effect, .. }) => {
+            effect != bota_proto::EffectId::LINA_SLOW_BURN
+                && had == effect
+                && (!bota_core::effect_def(effect).is_some_and(|e| e.per_source)
+                    || held.source == fresh.source)
+        }
         (ModifierKind::StatBuff { effect: had, .. }, ModifierKind::StatBuff { effect, .. })
         | (ModifierKind::Barrier { effect: had, .. }, ModifierKind::Barrier { effect, .. })
         | (ModifierKind::Counter { effect: had, .. }, ModifierKind::Counter { effect, .. })
-        | (ModifierKind::Periodic { effect: had, .. }, ModifierKind::Periodic { effect, .. })
         | (ModifierKind::Stacks { effect: had, .. }, ModifierKind::Stacks { effect, .. }) => {
             had == effect
                 && (!bota_core::effect_def(effect).is_some_and(|e| e.per_source)

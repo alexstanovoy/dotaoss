@@ -45,12 +45,14 @@ pub mod gyrocopter;
 pub mod juggernaut;
 pub mod legion_commander;
 pub mod lich;
+pub mod lina;
 pub mod lion;
 pub mod luna;
 pub mod mars;
 pub mod necrophos;
 pub mod night_stalker;
 pub mod ogre_magi;
+pub mod omniknight;
 pub mod phantom_assassin;
 pub mod pudge;
 pub mod queen_of_pain;
@@ -131,6 +133,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     bounty_hunter::HERO,
     abaddon::HERO,
     drow_ranger::HERO,
+    lina::HERO,
+    omniknight::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

@@ -709,6 +709,40 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         if working().any(|h| h.kind.effect_id() == EffectId::GLACIER_HILLTOP) {
             now.glacier_high_ground = true;
         }
+        // Lina's Fiery Soul dynamic attack speed and fractional move speed per stack
+        // (7/14/21/28 AS +10 talent; 1/1.5/2/2.5% MS +1% talent).
+        if !wearer.broken
+            && let Some(book) = book
+            && let Some(slot) = book
+                .slots
+                .iter()
+                .find(|s| s.id == bota_proto::AbilityId::FIERY_SOUL && s.level > 0)
+            && let Some(stacks) = working().find_map(|h| match h.kind {
+                ModifierKind::Stacks {
+                    effect: EffectId::LINA_FIERY_SOUL,
+                    stacks,
+                    ..
+                } => Some(stacks),
+                _ => None,
+            })
+        {
+            let lvl = usize::from(slot.level - 1);
+            let as_per = book
+                .talented(
+                    bota_core::heroes::lina::FIERY_SOUL_DATA.value("fiery_soul_attack_speed_bonus"),
+                    lvl,
+                )
+                .int();
+            now.attack_speed += Fixed::from_int(as_per * i32::from(stacks));
+            let ms_milli = book
+                .talented(
+                    bota_core::heroes::lina::FIERY_SOUL_DATA.value("fiery_soul_move_speed_bonus"),
+                    lvl,
+                )
+                .0;
+            // ms_milli is in thousandths of a percent; 1% = 100 bp, so bp = ms_milli * stacks / 10.
+            sums.pace.change_bp(ms_milli * i32::from(stacks) / 10);
+        }
         // Axe's One Man Army innate: +50% of final total armor as bonus Strength while solo
         // (or lingering for 3.0s). Strength does not grant armor, so there is no feedback loop.
         if !wearer.broken
@@ -2007,7 +2041,9 @@ fn add_modifiers<'a>(
                 per_stack,
                 ..
             } => {
-                if !(effect == EffectId::BLADEFORM && wearer.broken) {
+                if !(matches!(effect, EffectId::BLADEFORM | EffectId::LINA_FIERY_SOUL)
+                    && wearer.broken)
+                {
                     add_stat_delta(
                         now,
                         sums,

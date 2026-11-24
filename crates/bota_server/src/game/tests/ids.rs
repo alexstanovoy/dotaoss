@@ -623,6 +623,18 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::GLACIER_HILLTOP,
             EffectId::PRECISION_AURA_BUFF,
             EffectId::MARKSMANSHIP_ACTIVE,
+            EffectId::LINA_FIERY_SOUL,
+            EffectId::LINA_FLAME_CLOAK,
+            EffectId::LINA_SLOW_BURN,
+            EffectId::LINA_LAGUNA_BLADE,
+            EffectId::LINA_SUPER_CHARGED,
+            EffectId::OMNIKNIGHT_MARTYR,
+            EffectId::HAMMER_OF_PURITY_SLOW,
+            EffectId::HAMMER_OF_PURITY_HEAL,
+            EffectId::DEGEN_AURA_EFFECT,
+            EffectId::GUARDIAN_ANGEL_SELF,
+            EffectId::GUARDIAN_ANGEL,
+            EffectId::PURIFICATION_RECAST,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

@@ -130,6 +130,10 @@ impl HeroId {
     pub const ABADDON: HeroId = HeroId(40);
     /// Drow Ranger, Traxex.
     pub const DROW_RANGER: HeroId = HeroId(41);
+    /// Lina, the Slayer.
+    pub const LINA: HeroId = HeroId(42);
+    /// Omniknight, Purist Thunderwrath.
+    pub const OMNIKNIGHT: HeroId = HeroId(43);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -626,6 +630,17 @@ impl AbilityId {
     pub const GLACIER: AbilityId = AbilityId(321);
     pub const PRECISION_AURA: AbilityId = AbilityId(322);
     pub const MARKSMANSHIP: AbilityId = AbilityId(323);
+    pub const DRAGON_SLAVE: AbilityId = AbilityId(324);
+    pub const LIGHT_STRIKE_ARRAY: AbilityId = AbilityId(325);
+    pub const FIERY_SOUL: AbilityId = AbilityId(326);
+    pub const FLAME_CLOAK: AbilityId = AbilityId(327);
+    pub const SLOW_BURN: AbilityId = AbilityId(328);
+    pub const LAGUNA_BLADE: AbilityId = AbilityId(329);
+    pub const PURIFICATION: AbilityId = AbilityId(330);
+    pub const REPEL: AbilityId = AbilityId(331);
+    pub const HAMMER_OF_PURITY: AbilityId = AbilityId(332);
+    pub const DEGEN_AURA: AbilityId = AbilityId(333);
+    pub const GUARDIAN_ANGEL: AbilityId = AbilityId(334);
 }
 
 /// Selects one purchasable item.
@@ -1644,6 +1659,18 @@ impl EffectId {
     pub const GLACIER_HILLTOP: EffectId = EffectId(446);
     pub const PRECISION_AURA_BUFF: EffectId = EffectId(447);
     pub const MARKSMANSHIP_ACTIVE: EffectId = EffectId(448);
+    pub const LINA_FIERY_SOUL: EffectId = EffectId(449);
+    pub const LINA_FLAME_CLOAK: EffectId = EffectId(450);
+    pub const LINA_SLOW_BURN: EffectId = EffectId(451);
+    pub const LINA_LAGUNA_BLADE: EffectId = EffectId(452);
+    pub const LINA_SUPER_CHARGED: EffectId = EffectId(453);
+    pub const OMNIKNIGHT_MARTYR: EffectId = EffectId(454);
+    pub const HAMMER_OF_PURITY_SLOW: EffectId = EffectId(455);
+    pub const HAMMER_OF_PURITY_HEAL: EffectId = EffectId(456);
+    pub const DEGEN_AURA_EFFECT: EffectId = EffectId(457);
+    pub const GUARDIAN_ANGEL_SELF: EffectId = EffectId(458);
+    pub const GUARDIAN_ANGEL: EffectId = EffectId(459);
+    pub const PURIFICATION_RECAST: EffectId = EffectId(460);
 }
 
 /// An index into a unit's ability slots, as listed in

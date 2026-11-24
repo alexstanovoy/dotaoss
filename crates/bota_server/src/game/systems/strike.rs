@@ -750,6 +750,30 @@ impl World {
                 break;
             }
         }
+        // Lina's Slow Burn L25L crit (non-breakable per VPK 6989, requires active non-suppressed
+        // Slow Burn debuff from `attacker` on `on`).
+        if self.foes(attacker, on)
+            && self.carried_level(attacker, bota_proto::AbilityId::SLOW_BURN) > 0
+            && self.modifiers.get(on).is_some_and(|m| {
+                let immune = crate::game::has_debuff_immunity(m);
+                m.active().any(|h| {
+                    h.kind.effect_id() == bota_proto::EffectId::LINA_SLOW_BURN
+                        && h.source == Some(attacker)
+                        && !crate::game::modifier_suppressed_by_immunity(h, immune)
+                })
+            })
+        {
+            let mult = self.ab_int(
+                attacker,
+                bota_core::heroes::lina::SLOW_BURN_DATA,
+                "target_crit_multiplier",
+                0,
+            );
+            if mult > 100 && mult > boost.crit_pct {
+                boost.crit_pct = mult;
+                boost.critical = true;
+            }
+        }
         // Hero passive critical strikes: Wraith King's Mortal Strike (cooldown-based) and
         // Juggernaut's Blade Dance (PRD-based).
         if !self.broken(attacker) && self.foes(attacker, on) {
@@ -1119,6 +1143,7 @@ impl World {
                 self.on_attack_landed_warlock(by, on, blow.dealt);
                 self.on_attack_landed_ogre_magi(by, on);
                 self.on_attack_landed_abaddon(by, on);
+                self.on_attack_landed_omniknight(by, on, blow.effect);
                 self.on_attack_landed_neutral(by, on, blow.dealt);
             }
             if self.wears_fountain_passive(by) {

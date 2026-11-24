@@ -135,6 +135,7 @@ pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::THUNDERGODS_WRATH | AbilityId::LIGHTNING_BOLT => Some(AbilityId::NIMBUS),
         AbilityId::COUP_DE_GRACE | AbilityId::BLUR => Some(AbilityId::FAN_OF_KNIVES),
         AbilityId::FIREBLAST => Some(AbilityId::UNREFINED_FIREBLAST),
+        AbilityId::LAGUNA_BLADE => Some(AbilityId::FLAME_CLOAK),
         _ => None,
     }
 }

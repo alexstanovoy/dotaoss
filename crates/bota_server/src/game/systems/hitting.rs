@@ -204,7 +204,15 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             && blow.kind == DamageKind::Pure
             && !blow.pierces_immunity
             && !blow.removal;
-        let passes_by = (stat.ethereal && blow.kind == DamageKind::Physical)
+        let physical_immune = on_it.is_some_and(|on_it| {
+            on_it.active().any(|held| {
+                matches!(
+                    held.kind,
+                    ModifierKind::StatMod { flags, .. } if flags.has(bota_core::ModFlags::PHYSICAL_IMMUNE)
+                )
+            })
+        });
+        let passes_by = ((stat.ethereal || physical_immune) && blow.kind == DamageKind::Physical)
             || source_combo_breaker
             || blocked_pure_spell;
         if !standing
@@ -1355,7 +1363,8 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modif
         | HitEffect::BountyHunterStrike { .. }
         | HitEffect::FrostArrows { .. }
         | HitEffect::Marksmanship
-        | HitEffect::MistCoilAttack => {}
+        | HitEffect::MistCoilAttack
+        | HitEffect::HammerOfPurity { .. } => {}
         HitEffect::Shadowraze { slow_pct, .. } => {
             assert_eq!(blow.kind, DamageKind::Magical);
             assert!(blow.amount > 0);

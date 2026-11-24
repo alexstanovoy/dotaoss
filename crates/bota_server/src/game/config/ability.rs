@@ -1130,6 +1130,14 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
         World::multishot_ends
     ),
     cast_self!(no_level: AbilityId::GLACIER, cast_glacier),
+    cast_targeted!(AbilityId::DRAGON_SLAVE, cast_dragon_slave),
+    cast_targeted!(AbilityId::LIGHT_STRIKE_ARRAY, cast_light_strike_array),
+    cast_self!(AbilityId::FLAME_CLOAK, cast_flame_cloak),
+    cast_targeted!(AbilityId::LAGUNA_BLADE, cast_laguna_blade),
+    cast_targeted!(AbilityId::PURIFICATION, cast_purification),
+    cast_targeted!(AbilityId::REPEL, cast_repel),
+    cast_targeted!(AbilityId::HAMMER_OF_PURITY, cast_hammer_of_purity),
+    cast_self!(AbilityId::GUARDIAN_ANGEL, cast_guardian_angel),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that
