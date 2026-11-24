@@ -520,6 +520,46 @@ mod tests {
         assert_eq!(madstone_cap(1, Some(900)), Some(10));
         assert_eq!(madstone_cap(4, Some(3899)), Some(0));
         assert_eq!(madstone_cap(4, Some(3900)), None);
+
+        assert_eq!(
+            camp_madstone_award(CampKind::Small),
+            MadstoneAward::of(2, 1)
+        );
+        assert_eq!(
+            camp_madstone_award(CampKind::Medium),
+            MadstoneAward::of(2, 1)
+        );
+        assert_eq!(
+            camp_madstone_award(CampKind::Large),
+            MadstoneAward::of(2, 1)
+        );
+        assert_eq!(
+            camp_madstone_award(CampKind::Ancient),
+            MadstoneAward::of(3, 2)
+        );
+        assert_eq!(NEUTRAL_CRAFTING.bundle.normal[2], MadstoneAward::of(4, 3));
+    }
+
+    #[test]
+    fn universal_damage_rounding_and_base_hero_constants_match_742() {
+        use bota_proto::{Attributes, Fixed};
+        // Live Dota 7.42 Death Prophet L1 (total attributes 61.0 -> 27), L10 (143.8 -> 64),
+        // and L20 (310.8 -> 139) snapshots from `replay-crosscheck-core-742.md`.
+        let dp_l10 = Attributes {
+            strength: Fixed::from_ratio(488, 10),
+            agility: Fixed::from_ratio(420, 10),
+            intelligence: Fixed::from_ratio(530, 10),
+        };
+        assert_eq!(crate::primary_damage(dp_l10, None), 64);
+        let dp_l20 = Attributes {
+            strength: Fixed::from_ratio(1038, 10),
+            agility: Fixed::from_ratio(920, 10),
+            intelligence: Fixed::from_ratio(1150, 10),
+        };
+        assert_eq!(crate::primary_damage(dp_l20, None), 139);
+        assert_eq!(rules::HERO_HP, 120);
+        assert_eq!(rules::HERO_MANA, 75);
+        assert_eq!(rules::HERO_ATTACK_TIME, 1700);
     }
 
     #[test]

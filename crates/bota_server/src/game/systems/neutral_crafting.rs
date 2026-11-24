@@ -100,8 +100,15 @@ impl World {
                     .and_then(|slot| self.seats.iter().position(|seat| seat.slot == *slot))
             });
             let award = camp_madstone_award(camp_def.kind);
-            if let Some(seat_idx) = killer_seat {
-                self.grant_madstone_capped(seat_idx, u16::from(award.primary), seconds);
+            let killer_gain = killer_seat.map_or(0, |seat_idx| {
+                self.grant_madstone_capped(seat_idx, u16::from(award.primary), seconds)
+            });
+            let mut stream = None;
+            let mut touched = vec![false; self.seats.len()];
+            if let Some(seat_idx) = killer_seat
+                && seat_idx < touched.len()
+            {
+                touched[seat_idx] = true;
             }
             let teammates: Vec<usize> = (0..self.seats.len())
                 .filter(|&idx| {
@@ -110,14 +117,58 @@ impl World {
                         && self.madstone_headroom(idx, seconds) > 0
                 })
                 .collect();
-            if !teammates.is_empty() {
+            let secondary_gain = if !teammates.is_empty() && award.secondary > 0 {
                 let pick = if teammates.len() == 1 {
                     0
                 } else {
-                    let mut stream = self.rng.for_neutral_secondary(camp, self.tick);
-                    stream.below(teammates.len() as u32) as usize
+                    stream
+                        .get_or_insert_with(|| self.rng.for_neutral_secondary(camp, self.tick))
+                        .below(teammates.len() as u32) as usize
                 };
-                self.grant_madstone_capped(teammates[pick], u16::from(award.secondary), seconds);
+                let chosen = teammates[pick];
+                touched[chosen] = true;
+                self.grant_madstone_capped(chosen, u16::from(award.secondary), seconds)
+            } else {
+                0
+            };
+            let mut excess = u16::from(award.primary)
+                .saturating_sub(killer_gain)
+                .saturating_add(u16::from(award.secondary).saturating_sub(secondary_gain));
+            while excess > 0 {
+                let mut candidates: Vec<usize> = (0..self.seats.len())
+                    .filter(|&idx| {
+                        Some(idx) != killer_seat
+                            && self.seats[idx].team == killer_team
+                            && !touched[idx]
+                            && self.madstone_headroom(idx, seconds) > 0
+                    })
+                    .collect();
+                if candidates.is_empty() {
+                    candidates = (0..self.seats.len())
+                        .filter(|&idx| {
+                            Some(idx) != killer_seat
+                                && self.seats[idx].team == killer_team
+                                && self.madstone_headroom(idx, seconds) > 0
+                        })
+                        .collect();
+                }
+                if candidates.is_empty() {
+                    break;
+                }
+                let pick = if candidates.len() == 1 {
+                    0
+                } else {
+                    stream
+                        .get_or_insert_with(|| self.rng.for_neutral_secondary(camp, self.tick))
+                        .below(candidates.len() as u32) as usize
+                };
+                let chosen = candidates[pick];
+                touched[chosen] = true;
+                let gained = self.grant_madstone_capped(chosen, 1, seconds);
+                if gained == 0 {
+                    break;
+                }
+                excess = excess.saturating_sub(gained);
             }
         }
     }
@@ -132,13 +183,16 @@ impl World {
         }
     }
 
-    fn grant_madstone_capped(&mut self, seat_idx: usize, amount: u16, seconds: Option<u32>) {
+    fn grant_madstone_capped(&mut self, seat_idx: usize, amount: u16, seconds: Option<u32>) -> u16 {
         let headroom = self.madstone_headroom(seat_idx, seconds);
         let gained = amount.min(headroom);
         if gained > 0
             && let Some(nc) = self.neutral_crafting.seats.get_mut(seat_idx)
         {
             nc.madstone = nc.madstone.saturating_add(gained);
+            gained
+        } else {
+            0
         }
     }
 

@@ -496,13 +496,16 @@ impl World {
                     level,
                 },
                 _,
-            ) => self.cooled_down(Proc {
-                by,
-                on,
-                slot,
-                ability,
-                level,
-            }),
+            ) => {
+                !(ability == NeutralAbility::Bash && self.has_active_roshan_bash(on))
+                    && self.cooled_down(Proc {
+                        by,
+                        on,
+                        slot,
+                        ability,
+                        level,
+                    })
+            }
             (origin @ Origin::Item { item, .. }, Strike::Bash { .. })
                 if bota_core::item_def(item).is_some_and(|def| def.aim.is_some()) =>
             {
@@ -583,6 +586,25 @@ impl World {
                 }
             }
         }
+    }
+
+    /// Whether `on` already carries an active Roshan Bash stun (`NeutralAbility::Bash`), gating
+    /// overlapping stun-lock bash rolls during the stun window (live Dota 7.42, `REM-10`).
+    fn has_active_roshan_bash(&self, on: Entity) -> bool {
+        let bash_inflictor = Some(Inflictor::Ability(NeutralAbility::Bash.id()));
+        self.modifiers.get(on).is_some_and(|mods| {
+            mods.active().any(|held| {
+                held.inflictor == bash_inflictor
+                    || (held.kind
+                        == ModifierKind::Control {
+                            control: bota_core::Control::Stun,
+                            effect: bota_proto::EffectId::BASHED,
+                        }
+                        && held
+                            .source
+                            .is_some_and(|src| self.kind.get(src) == Some(&UnitKind::Roshan)))
+            })
+        })
     }
 
     /// Whether a unit is a building.

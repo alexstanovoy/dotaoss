@@ -1330,6 +1330,20 @@ impl World {
     /// Every entity's stats, or `only` one's, worked out afresh.
     fn derive_stats_of(&mut self, only: Option<Entity>) {
         let night = self.time_of_day().night;
+        let out_of_lane_creeps: Vec<Entity> = match only {
+            Some(entity) => {
+                if self.is_lane_creep_out_of_lane(entity) {
+                    vec![entity]
+                } else {
+                    Vec::new()
+                }
+            }
+            None => self
+                .entities
+                .iter()
+                .filter(|&entity| self.is_lane_creep_out_of_lane(entity))
+                .collect(),
+        };
         derive_stats(StatsCx {
             lairs: &self.lairs,
             seats: &self.seats,
@@ -1351,6 +1365,7 @@ impl World {
             night,
             broken_regalia: &self.neutral_items_rt.broken_regalia,
             curio_boost: &self.neutral_items_rt.curio_boost,
+            out_of_lane_creeps: &out_of_lane_creeps,
             only,
         });
     }

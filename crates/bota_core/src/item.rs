@@ -138,8 +138,11 @@ pub struct Carried {
     /// passives go through ([`carried_strikes`]). A carrier's total holds none.
     pub strikes: &'static [Strike],
     /// A chance to block a share of each attack that lands on the carrier. Of several carried
-    /// the one that blocks most counts ("Multiple sources of damage block do not stack").
+    /// the one that blocks most sits first in [`Carried::damage_blocks`].
     pub damage_block: Option<DamageBlock>,
+    /// Up to [`MAX_DAMAGE_BLOCKS`] carried damage-block sources sorted by descending block
+    /// `amount` (rolling independently from highest to lowest until one procs).
+    pub damage_blocks: [Option<DamageBlock>; MAX_DAMAGE_BLOCKS],
     /// Flat movement speed added that stacks with boots and Wind Lace (neutral enchantments such
     /// as Quickened).
     pub flat_move_speed: i32,
@@ -200,6 +203,37 @@ pub struct Carried {
 
 /// Most strikes one item carries ([`Carried::strikes`]).
 pub const MAX_ITEM_STRIKES: usize = 4;
+
+/// Most independent damage-block sources tracked on a carrier ([`Carried::damage_blocks`]).
+pub const MAX_DAMAGE_BLOCKS: usize = 3;
+
+/// Inserts `block` into `blocks`, keeping up to [`MAX_DAMAGE_BLOCKS`] sources sorted by descending
+/// block `amount` (breaking ties by higher `chance`).
+pub fn push_damage_block(
+    blocks: &mut [Option<DamageBlock>; MAX_DAMAGE_BLOCKS],
+    block: DamageBlock,
+) {
+    if block.amount <= 0 || block.chance == Odds::NEVER {
+        return;
+    }
+    let mut at = MAX_DAMAGE_BLOCKS;
+    for (idx, existing) in blocks.iter().enumerate() {
+        let beats = existing
+            .is_none_or(|had| (block.amount, block.chance.get()) > (had.amount, had.chance.get()));
+        if beats {
+            at = idx;
+            break;
+        }
+    }
+    if at < MAX_DAMAGE_BLOCKS {
+        let mut shift = MAX_DAMAGE_BLOCKS - 1;
+        while shift > at {
+            blocks[shift] = blocks[shift - 1];
+            shift -= 1;
+        }
+        blocks[at] = Some(block);
+    }
+}
 
 /// A chance to take a fixed amount off each attack on the carrier, before its armor: Dota's
 /// Damage Block (Vanguard: "Grants a 60% chance to block 50 damage from incoming attacks on melee
@@ -270,6 +304,7 @@ pub(crate) const NOTHING: Carried = Carried {
     missing_hp_regen_bp: 0,
     strikes: &[],
     damage_block: None,
+    damage_blocks: [None; MAX_DAMAGE_BLOCKS],
     flat_move_speed: 0,
     night_vision: 0,
     base_damage_pct: 0,
@@ -1702,12 +1737,9 @@ pub fn carried_bonus(items: impl Iterator<Item = CarriedItem>, ranged: bool) -> 
         total.outgoing_damage_pct += carried.outgoing_damage_pct;
         total.aoe_pct += carried.aoe_pct;
         total.unobstructed |= carried.unobstructed;
-        if let Some(block) = carried.damage_block
-            && total
-                .damage_block
-                .is_none_or(|best| block.amount > best.amount)
-        {
-            total.damage_block = Some(block);
+        if let Some(block) = carried.damage_block {
+            push_damage_block(&mut total.damage_blocks, block);
+            total.damage_block = total.damage_blocks[0];
         }
         for (stat, best) in STACKING_STATS.iter().zip(&mut lineages) {
             best.add(stat.source(stack.id, ranged), (stat.get)(carried));

@@ -2567,3 +2567,70 @@ fn specialists_array_rolls_nothing_on_a_deny() {
     assert!(!rolled(&world, hero, place), "Splitshot rolled on a deny");
     assert!(world.alive(enemy));
 }
+
+#[test]
+fn stacked_damage_blocks_roll_independently_in_descending_amount_order() {
+    let stout_shield =
+        bota_core::item_by_key("item_stout_shield").expect("stout shield in catalogue");
+    let crimson_guard =
+        bota_core::item_by_key("item_crimson_guard").expect("crimson guard in catalogue");
+    // 1. Carrying Stout Shield (20 @ 50%), Vanguard (50 @ 60%), and Crimson Guard (75 @ 60%)
+    //    populates `damage_blocks` in descending amount order `[75, 50, 20]` regardless of slot order.
+    let (world, hero, enemy) = duel(
+        HeroId::PUDGE,
+        &[stout_shield, ItemId::VANGUARD, crimson_guard],
+        HeroId::PUDGE,
+        Vec2::from_ints(150, 0),
+    );
+    let blocks = world.stats.get(hero).expect("derived").damage_blocks;
+    assert_eq!(blocks[0].map(|b| b.amount), Some(75));
+    assert_eq!(blocks[1].map(|b| b.amount), Some(50));
+    assert_eq!(blocks[2].map(|b| b.amount), Some(20));
+    assert_eq!(
+        world.stats.get(hero).expect("derived").damage_block,
+        blocks[0]
+    );
+
+    // 2. With two block sources (Vanguard 50 @ 60% + Stout Shield 20 @ 50%), each hit rolls
+    //    descending: when Vanguard procs, 50 is blocked and Stout Shield is not rolled; when
+    //    Vanguard misses, Stout Shield rolls as an independent fallback for 20 block (never summing
+    //    50 + 20 = 70 on a single hit).
+    let (mut world, hero, _enemy) = duel(
+        HeroId::PUDGE,
+        &[stout_shield, ItemId::VANGUARD],
+        HeroId::PUDGE,
+        Vec2::from_ints(150, 0),
+    );
+    let two_blocks = world.stats.get(hero).expect("derived").damage_blocks;
+    assert_eq!(two_blocks[0].map(|b| b.amount), Some(50));
+    assert_eq!(two_blocks[1].map(|b| b.amount), Some(20));
+    assert_eq!(two_blocks[2], None);
+
+    let mut saw_primary_50 = false;
+    let mut saw_fallback_20 = false;
+    let mut saw_unblocked_0 = false;
+    for _ in 0..40 {
+        let blocked =
+            crate::game::roll_damage_block(hero, &two_blocks, 0, &world.rng, &mut world.prd);
+        assert!(
+            matches!(blocked, 0 | 20 | 50),
+            "multi-source damage block must never sum two blocks on one hit: got {blocked}"
+        );
+        match blocked {
+            50 => saw_primary_50 = true,
+            20 => saw_fallback_20 = true,
+            0 => saw_unblocked_0 = true,
+            _ => unreachable!(),
+        }
+    }
+    assert!(saw_primary_50, "higher 50-damage Vanguard block must proc");
+    assert!(
+        saw_fallback_20,
+        "lower 20-damage Stout Shield fallback must proc when Vanguard misses"
+    );
+    assert!(
+        saw_unblocked_0,
+        "both blocks can miss on the same hit (~20% combined miss rate)"
+    );
+    let _ = enemy;
+}

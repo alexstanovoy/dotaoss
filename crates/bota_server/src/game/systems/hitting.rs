@@ -836,20 +836,13 @@ fn blocked_attack(
         on_target.map_or(0, |m| m.count_of(ModifierKind::leviathans_catch))
     };
     let (_, _, catch_block_bonus) = bota_core::leviathans_catch_bonuses(catch_stacks);
-    let item_block = match target.damage_block {
-        Some(block) => {
-            let bank = prd.get_or_insert_with(blow.target, Default::default);
-            let source = bank.block.get_or_insert_with(|| {
-                PseudoRandom::new(rng.for_unit(Purpose::ItemProc, wire_id(blow.target), 128))
-            });
-            if source.roll(block.chance) {
-                block.amount.max(0).saturating_add(catch_block_bonus)
-            } else {
-                0
-            }
-        }
-        None => 0,
-    };
+    let item_block = roll_damage_block(
+        blow.target,
+        &target.damage_blocks,
+        catch_block_bonus,
+        rng,
+        prd,
+    );
     let kraken_level = if is_illusion {
         0
     } else {
@@ -880,6 +873,31 @@ fn blocked_attack(
         0
     };
     item_block.max(kraken_block)
+}
+
+/// Rolls up to [`bota_core::MAX_DAMAGE_BLOCKS`] carried/active damage-block sources in descending
+/// `amount` order on the target's deterministic block PRD sequence until one procs (`1 - (1 - p1) *
+/// (1 - p2)` combined chance, highest procced amount applied, never summing two blocks on one hit).
+pub(crate) fn roll_damage_block(
+    target_entity: Entity,
+    blocks: &[Option<bota_core::DamageBlock>; bota_core::MAX_DAMAGE_BLOCKS],
+    catch_block_bonus: i32,
+    rng: &MatchRng,
+    prd: &mut Table<PrdBank>,
+) -> i32 {
+    if blocks[0].is_none() {
+        return 0;
+    }
+    let bank = prd.get_or_insert_with(target_entity, Default::default);
+    let source = bank.block.get_or_insert_with(|| {
+        PseudoRandom::new(rng.for_unit(Purpose::ItemProc, wire_id(target_entity), 128))
+    });
+    for block in blocks.iter().flatten() {
+        if source.roll(block.chance) {
+            return block.amount.max(0).saturating_add(catch_block_bonus);
+        }
+    }
+    0
 }
 
 /// The disable of a conditional attack occurs before its combined damage instance.

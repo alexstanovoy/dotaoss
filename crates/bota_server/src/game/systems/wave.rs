@@ -183,6 +183,7 @@ impl World {
                 .filter(|target| self.alive(*target))
                 .and_then(|target| self.pos(target));
             let ai = self.lane_ai.get(entity).copied();
+            let has_off_lane_chase = chasing.is_some() || ai.and_then(|ai| ai.last_seen).is_some();
             let going = chasing.or_else(|| ai.and_then(|ai| ai.last_seen));
             let going = match going {
                 Some(spot) => Some(spot),
@@ -192,12 +193,69 @@ impl World {
                     stop
                 }
             };
+            if has_off_lane_chase {
+                self.refresh_stats_of(entity);
+            }
             let Some(going) = going else {
                 continue;
             };
             self.set_order(entity, UnitOrder::AttackMove { pos: going });
         }
         self.recycle_entity_snapshot(entities);
+    }
+
+    /// Whether `entity` is a lane creep currently pulled outside its lane corridor
+    /// (`modifier_lane_creep_out_of_lane_slow`, `~6.5%` move slow in live Dota 7.42).
+    pub(crate) fn is_lane_creep_out_of_lane(&self, entity: Entity) -> bool {
+        if !self.march.contains(entity) {
+            return false;
+        }
+        let (Some(at), Some(team), Some(lane)) = (
+            self.pos(entity),
+            self.team.get(entity).copied(),
+            self.lane.get(entity).copied(),
+        ) else {
+            return false;
+        };
+        let target = self.target_of(entity).filter(|&t| self.alive(t));
+        let target_is_neutral = target
+            .is_some_and(|t| self.team.get(t) == Some(&Team::Neutral) || self.neutral.contains(t));
+        if !target_is_neutral {
+            return false;
+        }
+        let corridor_dist_sq = self.lane_route_distance_squared(team, lane.0, at);
+        let corridor_sq = rules::units(rules::LANE_CREEP_CORRIDOR_RADIUS).squared_raw();
+        corridor_dist_sq > corridor_sq
+    }
+
+    fn lane_route_distance_squared(&self, team: Team, lane: u8, at: Vec2) -> i64 {
+        let side = team_index(team);
+        let lane_idx = usize::from(lane);
+        if let Some(routes) = self.lane_routes.as_ref()
+            && let Some(route) = routes.get(side).and_then(|s| s.get(lane_idx))
+            && !route.is_empty()
+        {
+            if route.len() == 1 {
+                return at.distance_squared(route[0]);
+            }
+            return route
+                .windows(2)
+                .map(|w| bota_core::segment_distance_squared(at, w[0], w[1]))
+                .min()
+                .unwrap_or(i64::MAX);
+        }
+        let polyline = bota_core::lane_polyline(self.map, lane);
+        let pts = polyline.as_slice();
+        if pts.is_empty() {
+            return 0;
+        }
+        if pts.len() == 1 {
+            return at.distance_squared(pts[0]);
+        }
+        pts.windows(2)
+            .map(|w| bota_core::segment_distance_squared(at, w[0], w[1]))
+            .min()
+            .unwrap_or(0)
     }
 
     /// The next waypoint of a creep's lane, with its place on the route

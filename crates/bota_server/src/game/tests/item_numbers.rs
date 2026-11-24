@@ -750,7 +750,9 @@ fn assert_carries_its_values(item: ItemId, bare: Stats) {
     }
     add_worth_of_attributes(&mut expected, attributes);
     if let (Some(chance), Some(amount)) = block {
-        expected.damage_block = Some(bota_core::DamageBlock { chance, amount });
+        let db = bota_core::DamageBlock { chance, amount };
+        expected.damage_block = Some(db);
+        expected.damage_blocks[0] = Some(db);
     }
     // A share of the maximum health, strength's included, a second.
     expected.hp_regen += Fixed::from_ratio(

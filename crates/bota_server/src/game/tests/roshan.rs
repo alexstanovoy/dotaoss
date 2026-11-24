@@ -3250,3 +3250,53 @@ fn roshan_uses_each_exact_respawn_window_through_the_ninth_fall() {
         }
     }
 }
+
+#[test]
+fn roshan_bash_skips_rolling_while_target_carries_active_roshan_bash_stun() {
+    use crate::game::{Modifier, UnitOrder};
+    use bota_core::{Control, HERO, ModifierKind, NeutralAbility};
+    use bota_proto::{EffectId, EventKind, Inflictor, Team, Vec2};
+
+    let mut world = match_with_roshan();
+    world.immortal_heroes = true;
+    let boss = boss(&world);
+    let at = world.pos(boss).expect("boss");
+    let victim = world.spawn_unit(&HERO, Team::Radiant, at + Vec2::from_ints(100, 0));
+    world.set_order(victim, UnitOrder::Stand);
+    // Pre-apply an active Roshan Bash stun for 500 ticks on the victim.
+    world.put_modifier(
+        victim,
+        Modifier::new(
+            ModifierKind::Control {
+                control: Control::Stun,
+                effect: EffectId::BASHED,
+            },
+            Some(boss),
+            Some(Inflictor::Ability(NeutralAbility::Bash.id())),
+            Some(500),
+        ),
+    );
+    world.settle();
+    world.set_target(boss, victim);
+
+    let mut attacks_landed = 0;
+    for _ in 0..300 {
+        for event in world.step() {
+            assert!(
+                !matches!(
+                    event.kind(),
+                    EventKind::AbilityCast { ability, .. } if ability == NeutralAbility::Bash.id()
+                ),
+                "Roshan must not roll or proc overlapping Bash while target is already bashed by Roshan"
+            );
+            if matches!(event.kind(), EventKind::Damaged { target, .. } if target == crate::game::wire_id(victim))
+            {
+                attacks_landed += 1;
+            }
+        }
+    }
+    assert!(
+        attacks_landed >= 4,
+        "Roshan landed multiple attacks during the active bash stun window ({attacks_landed})"
+    );
+}

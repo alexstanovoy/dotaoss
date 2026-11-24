@@ -872,3 +872,56 @@ fn side_lane_corners_and_ranged_spawn_rank_stay_walkable_and_match_742_geometry(
         }
     }
 }
+
+#[test]
+fn lane_creeps_pulled_out_of_lane_slow_without_distorting_in_lane_wave_marching() {
+    let mut world = a_match_with_nobody_in_it(745, MapId(0));
+    world.spawn_wave(17);
+    let creep = world
+        .entities
+        .iter()
+        .find(|&e| {
+            world.team.get(e) == Some(&Team::Radiant)
+                && world.lane.get(e) == Some(&Lane(rules::LANE_MID))
+                && world.kind.get(e) == Some(&UnitKind::CreepMelee)
+        })
+        .expect("Radiant mid melee creep");
+
+    // 1. Normal in-lane marching keeps full 325 u/s lane speed.
+    assert!(!world.is_lane_creep_out_of_lane(creep));
+    assert_eq!(
+        world.stats.get(creep).expect("stats").move_speed.to_int(),
+        rules::CREEP_MOVE_SPEED
+    );
+
+    // 2. Pull the lane creep 1000u orthogonal to the mid lane line chasing a neutral target:
+    //    `modifier_lane_creep_out_of_lane_slow` (~6.5% slow) reduces speed from 325 to ~303-304 u/s.
+    let off_lane_pos = Vec2::from_ints(7000, 9500);
+    world.transform.get_mut(creep).expect("pos").pos = off_lane_pos;
+    let neutral = world.spawn_unit(
+        &bota_core::MELEE_CREEP,
+        Team::Neutral,
+        off_lane_pos + Vec2::from_ints(200, 0),
+    );
+    world.settle();
+    world.set_target(creep, neutral);
+    world.settle();
+    assert!(world.is_lane_creep_out_of_lane(creep));
+    let pulled_ms = world.stats.get(creep).expect("stats").move_speed.to_int();
+    assert!(
+        (303..=304).contains(&pulled_ms),
+        "out-of-lane pulled creep speed should be ~304 u/s (6.5% slow from 325), got {pulled_ms}"
+    );
+
+    // 3. Once the target is cleared and the creep returns to its lane route, full 325 u/s resumes.
+    world.target.remove(creep);
+    if let Some(ai) = world.lane_ai.get_mut(creep) {
+        ai.last_seen = None;
+    }
+    world.settle();
+    assert!(!world.is_lane_creep_out_of_lane(creep));
+    assert_eq!(
+        world.stats.get(creep).expect("stats").move_speed.to_int(),
+        rules::CREEP_MOVE_SPEED
+    );
+}

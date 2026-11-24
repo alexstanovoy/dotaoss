@@ -83,6 +83,7 @@ pub(crate) fn stats() -> Stats {
         spell_amp_debuff_bp: 0,
         cast_speed_pct: 0,
         damage_block: None,
+        damage_blocks: [None; bota_core::MAX_DAMAGE_BLOCKS],
         magic_taken_pct: 0,
         spell_amp_taken_pct: 0,
         damage_return_pct: 0,

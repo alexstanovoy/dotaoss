@@ -107,9 +107,12 @@ pub struct Stats {
     /// Percent added to how fast it casts: a cast point and a backswing take
     /// `100 / (100 + this)` of their length.
     pub cast_speed_pct: i32,
-    /// The damage block its items give it: a chance to take a fixed amount off an attack on it,
-    /// before armor.
+    /// The highest damage block its items or buffs give it: a chance to take a fixed amount off an
+    /// attack on it, before armor.
     pub damage_block: Option<bota_core::DamageBlock>,
+    /// Up to [`bota_core::MAX_DAMAGE_BLOCKS`] damage-block sources sorted by descending block
+    /// `amount`, rolled independently in descending order until one procs.
+    pub damage_blocks: [Option<bota_core::DamageBlock>; bota_core::MAX_DAMAGE_BLOCKS],
     /// Percent more magical damage it takes.
     pub magic_taken_pct: i32,
     /// Percent more spell damage it takes (Veil of Discord, Bloodstone aura, Bloodthorn).

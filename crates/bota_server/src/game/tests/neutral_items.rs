@@ -202,14 +202,15 @@ fn camp_clear_awards_primary_and_secondary_madstone_respects_cap_and_survives_de
     assert_eq!(world.neutral_crafting.seats[0].madstone, 5);
     assert_eq!(world.neutral_crafting.seats[1].madstone, 3);
 
-    // Clear another regular camp: killer hits Tier 1 cap of 6 (5 + 2 clamped to 6), teammate gets +1 (= 4).
+    // Clear another regular camp: killer hits Tier 1 cap of 6 (5 + 1 = 6), and the 1 excess
+    // primary Madstone overflows to the uncapped teammate alongside the 1 secondary (3 + 2 = 5).
     let (_, regular_2) = camp_creeps(&world, |k| k != CampKind::Ancient);
     for &creep in &regular_2 {
         let mut ev = Vec::new();
         world.bury(vec![(creep, Some(killer))], &mut ev);
     }
     assert_eq!(world.neutral_crafting.seats[0].madstone, 6);
-    assert_eq!(world.neutral_crafting.seats[1].madstone, 4);
+    assert_eq!(world.neutral_crafting.seats[1].madstone, 5);
 
     // Madstone is kept across hero death and respawn.
     give(
@@ -230,6 +231,116 @@ fn camp_clear_awards_primary_and_secondary_madstone_respects_cap_and_survives_de
     );
     assert!(!world.seats[0].dead());
     assert_eq!(world.neutral_crafting.seats[0].madstone, 6);
+}
+
+#[test]
+fn madstone_cap_overflow_redistributes_primary_and_secondary_across_uncapped_allies() {
+    let cfg = neutral_config(
+        MapId(0),
+        vec![
+            Pick {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                hero: HeroId::PUDGE,
+            },
+            Pick {
+                slot: SlotId(1),
+                team: Team::Radiant,
+                hero: HeroId::SHADOW_FIEND,
+            },
+            Pick {
+                slot: SlotId(2),
+                team: Team::Radiant,
+                hero: HeroId::LION,
+            },
+            Pick {
+                slot: SlotId(3),
+                team: Team::Dire,
+                hero: HeroId::SHADOW_FIEND,
+            },
+        ],
+        29,
+    );
+    let mut world = World::for_match(&cfg, cfg.rng());
+    world.settle();
+    start_game(&mut world);
+    give(
+        &mut world,
+        SlotId(0),
+        Order::Cheat {
+            cheat: Cheat::SpawnNeutrals,
+        },
+    );
+
+    let find_camps = |world: &World, ancient: bool, count: usize| -> Vec<Vec<Entity>> {
+        (0..world.map.camps.len())
+            .filter(|&i| (world.map.camps[i].kind == CampKind::Ancient) == ancient)
+            .filter_map(|idx| {
+                let creeps: Vec<Entity> = world
+                    .entities
+                    .iter()
+                    .filter(|&e| {
+                        world.alive(e)
+                            && world
+                                .camp_home
+                                .get(e)
+                                .is_some_and(|h| h.camp == Some(idx as u8))
+                    })
+                    .collect();
+                (creeps.len() >= 2).then_some(creeps)
+            })
+            .take(count)
+            .collect()
+    };
+
+    let regular_camps = find_camps(&world, false, 2);
+    let ancient_camps = find_camps(&world, true, 1);
+    let killer = hero_of(&world, SlotId(0));
+
+    // 1. Killer has 1 headroom (5/6), two allies at 0/6: clearing a regular (2, 1) camp splits
+    //    (1, 1, 1) across all three allies (0 Madstone lost).
+    world.neutral_crafting.seats[0].madstone = 5;
+    world.neutral_crafting.seats[1].madstone = 0;
+    world.neutral_crafting.seats[2].madstone = 0;
+    for &creep in &regular_camps[0] {
+        let mut ev = Vec::new();
+        world.bury(vec![(creep, Some(killer))], &mut ev);
+    }
+    assert_eq!(world.neutral_crafting.seats[0].madstone, 6);
+    assert_eq!(world.neutral_crafting.seats[1].madstone, 1);
+    assert_eq!(world.neutral_crafting.seats[2].madstone, 1);
+
+    // 2. Killer is already at cap (6/6): clearing another regular (2, 1) camp redistributes all
+    //    3 Madstone across the two uncapped allies (total team gain = +3, 0 lost).
+    for &creep in &regular_camps[1] {
+        let mut ev = Vec::new();
+        world.bury(vec![(creep, Some(killer))], &mut ev);
+    }
+    assert_eq!(world.neutral_crafting.seats[0].madstone, 6);
+    assert_eq!(
+        world.neutral_crafting.seats[1].madstone + world.neutral_crafting.seats[2].madstone,
+        5,
+        "all 3 Madstone from capped killer's camp clear must overflow to uncapped teammates"
+    );
+
+    // 3. Ancient camp (3, 2): when killer has 2 headroom (4/6), ally 1 has 5 headroom (1/6),
+    //    and ally 2 has 5 headroom (1/6), clearing an Ancient camp grants +2 to killer (capped at 6)
+    //    and distributes the remaining 3 across the two uncapped teammates ((2, 2, 1) split).
+    world.neutral_crafting.seats[0].madstone = 4;
+    world.neutral_crafting.seats[1].madstone = 1;
+    world.neutral_crafting.seats[2].madstone = 1;
+    for &creep in &ancient_camps[0] {
+        let mut ev = Vec::new();
+        world.bury(vec![(creep, Some(killer))], &mut ev);
+    }
+    assert_eq!(world.neutral_crafting.seats[0].madstone, 6);
+    let ally_a = world.neutral_crafting.seats[1].madstone - 1;
+    let ally_b = world.neutral_crafting.seats[2].madstone - 1;
+    assert_eq!(ally_a + ally_b, 3);
+    assert!(
+        (ally_a == 2 && ally_b == 1) || (ally_a == 1 && ally_b == 2),
+        "expected (2, 2, 1) Ancient overflow split, got killer=+2, allies=({ally_a}, {ally_b})"
+    );
 }
 
 #[test]

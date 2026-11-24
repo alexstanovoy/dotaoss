@@ -432,6 +432,10 @@ pub const EARLY_CREEP_SPEED_TICKS: u32 = 3 * TICKS_PER_SECOND;
 pub const EARLY_CREEP_SAFE_HASTE_PCT: i32 = 30;
 /// Move-speed penalty on early-game offlane creeps (Radiant Top, Dire Bot): -35% (211 u/s).
 pub const EARLY_CREEP_OFFLANE_SLOW_PCT: i32 = 35;
+/// Distance from a lane route centerline beyond which a pulled lane creep is outside its lane corridor.
+pub const LANE_CREEP_CORRIDOR_RADIUS: i32 = 1000;
+/// Movement speed reduction in basis points (`6.5%` = `650 bp`, `325 -> ~304 u/s`) when a lane creep is pulled out of lane (`modifier_lane_creep_out_of_lane_slow`).
+pub const LANE_CREEP_OUT_OF_LANE_SLOW_BP: i32 = 650;
 /// Flagbearer magic resistance, percent.
 pub const FLAGBEARER_MAGIC_RESIST_PCT: i32 = 40;
 /// Flagbearer experience.
@@ -488,10 +492,10 @@ pub const MAX_ATTACK_SPEED: i32 = 700;
 
 // Hero stats: what a hero keeps where it names none of its own.
 
-/// Hero health at level one, before strength.
-pub const HERO_HP: i32 = 180;
-/// Hero mana at level one, before intelligence.
-pub const HERO_MANA: i32 = 84;
+/// Hero health at level one, before strength (`npc_dota_hero_base` `StatusHealth`: 120).
+pub const HERO_HP: i32 = 120;
+/// Hero mana at level one, before intelligence (`npc_dota_hero_base` `StatusMana`: 75).
+pub const HERO_MANA: i32 = 75;
 /// Hero movement speed, world units per second.
 pub const HERO_MOVE_SPEED: i32 = 300;
 /// The least a unit that moves at all moves, world units per second, however
@@ -502,8 +506,8 @@ pub const MAX_MOVE_SPEED: i32 = 550;
 /// Hero attack damage at level one, before the primary attribute.
 pub const HERO_ATTACK_DAMAGE: i32 = 31;
 pub const HERO_ATTACK_RANGE: i32 = 600;
-/// Milliseconds between hero attack starts at [`BASE_ATTACK_SPEED`].
-pub const HERO_ATTACK_TIME: u32 = 2100;
+/// Milliseconds between hero attack starts at [`BASE_ATTACK_SPEED`] (`npc_dota_hero_base` `AttackRate`: 1.7s).
+pub const HERO_ATTACK_TIME: u32 = 1700;
 /// Milliseconds from attack start to the projectile leaving.
 pub const HERO_ATTACK_POINT: u32 = 300;
 /// Hero attack projectile speed, world units per second.

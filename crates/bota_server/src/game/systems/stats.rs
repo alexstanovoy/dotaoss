@@ -51,6 +51,8 @@ pub struct StatsCx<'a> {
     pub broken_regalia: &'a [Entity],
     /// Dormant Curio next-craft potency boosts per seat (`(slot, bonus_pct)`).
     pub curio_boost: &'a [(bota_proto::SlotId, i32)],
+    /// Lane creeps currently pulled outside their lane corridor (`modifier_lane_creep_out_of_lane_slow`).
+    pub out_of_lane_creeps: &'a [Entity],
     /// The one entity to rewrite, for one whose stats change within a tick (an item used that
     /// turns it ethereal); absent for every entity.
     pub only: Option<Entity>,
@@ -85,6 +87,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         night,
         broken_regalia,
         curio_boost,
+        out_of_lane_creeps,
         only,
     } = cx;
     for entity in entities
@@ -421,6 +424,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             }
         }
         sums.pace.change_bp(-sums.laid_slow_bp);
+        if out_of_lane_creeps.contains(&entity) {
+            sums.pace.change_bp(-rules::LANE_CREEP_OUT_OF_LANE_SLOW_BP);
+        }
         now.attack_speed -= Fixed::from_int(sums.laid_attack_slow);
         // Ethereal form does nothing while its wearer is spell immune (Dota 7.39e: "Ghost Form is
         // no longer active while the wearer is Debuff Immune"); its cut stacks multiplicatively
@@ -942,6 +948,7 @@ fn add_carried(
     now.spell_amp_pct += carried.spell_amp_pct;
     now.cast_speed_pct += carried.cast_speed_pct;
     now.damage_block = carried.damage_block;
+    now.damage_blocks = carried.damage_blocks;
     let range = if now.projectile_speed.is_none() {
         carried.melee_range
     } else {
@@ -1007,16 +1014,15 @@ fn add_modifiers<'a>(
                     );
                 }
                 if let Some(template) = bota_core::item_modifier(held.kind) {
-                    if template.active_damage_block.is_some()
-                        && amount > 0
-                        && now
-                            .damage_block
-                            .is_none_or(|best| amount > best.amount || best.chance != Odds::ALWAYS)
-                    {
-                        now.damage_block = Some(bota_core::DamageBlock {
-                            chance: Odds::ALWAYS,
-                            amount,
-                        });
+                    if template.active_damage_block.is_some() && amount > 0 {
+                        bota_core::push_damage_block(
+                            &mut now.damage_blocks,
+                            bota_core::DamageBlock {
+                                chance: Odds::ALWAYS,
+                                amount,
+                            },
+                        );
+                        now.damage_block = now.damage_blocks[0];
                     }
                     if template.temp_mana > 0 && amount > 0 {
                         now.temp_mana = now.temp_mana.saturating_add(amount);
@@ -1940,6 +1946,7 @@ fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
         knockback_resist_bp: 0,
         cast_range_bonus: 0,
         damage_block: None,
+        damage_blocks: [None; bota_core::MAX_DAMAGE_BLOCKS],
         ethereal: false,
         hit_count: kind.hit_count,
         glyph: false,

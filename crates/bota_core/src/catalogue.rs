@@ -385,6 +385,7 @@ impl Fnv {
             ],
             strikes => |h| if strikes.is_empty() { h } else { h.u64(0xCD).strikes(strikes) },
             some 0xCE => damage_block |h, b| digest_fields!(h, odds b.chance, int b.amount),
+            skip damage_blocks,
             nz [
                 0xD5 => flat_move_speed, 0xD6 => night_vision, 0xD7 => base_damage_pct,
                 0xD8 => hp_pct, 0xDB => attack_heal,
