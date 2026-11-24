@@ -227,6 +227,9 @@ world_tables! {
         /// Per-seat drafted ability kits for Ability Draft matches.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub drafted_kits: crate::game::DraftedKits = crate::game::DraftedKits::default();
+        /// Active Ursa L25R Earthshock ability charges. Empty by default (zero bytes in StateHash).
+        pub earthshock_charges: crate::game::EarthshockChargeTable =
+            crate::game::EarthshockChargeTable::default();
     }
 
     body {
@@ -811,8 +814,17 @@ impl World {
                 bota_core::ModifierKind::MantaPhase
                     | bota_core::ModifierKind::Pounce { .. }
                     | bota_core::ModifierKind::EyeOfTheStorm { .. }
+                    | bota_core::ModifierKind::EarthshockHop { .. }
             )
         });
+        if full {
+            self.earthshock_charges.0.retain(|c| c.unit != entity);
+        }
+        if reset {
+            self.remove_modifiers_where(entity, crate::game::RemovalReason::Teardown, |h| {
+                h.kind.effect_id() == bota_proto::EffectId::DUEL_DAMAGE_BOOST
+            });
+        }
         self.teardown_static_links(entity, full);
         self.teardown_shadow_shaman(entity, full);
         self.teardown_mars(entity, full);
@@ -1382,6 +1394,8 @@ impl World {
         self.tick_phantom_assassin();
         self.tick_shadow_shaman();
         self.tick_mars();
+        self.tick_legion_commander();
+        self.tick_ursa();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1771,6 +1785,7 @@ impl World {
         self.note_hurt(&felt);
         self.tell_of(&felt, events);
         let missed: Vec<Missed> = self.missed.drain(..).collect();
+        self.on_attack_missed_ursa(&missed);
         self.tell_of_misses(&missed, events);
         let fallen: Vec<(Entity, Option<Entity>)> = felt
             .iter()

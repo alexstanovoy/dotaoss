@@ -603,11 +603,11 @@ fn world_and_local_match_reject_invalid_drafted_kits() {
 }
 
 #[test]
-fn all_28_heroes_cross_kit_torture_matrix_and_determinism() {
-    assert_eq!(HEROES.len(), 28);
-    assert_eq!(HERO_COUNT, 28);
+fn all_heroes_cross_kit_torture_matrix_and_determinism() {
+    assert_eq!(HEROES.len(), HERO_COUNT);
+    const { assert!(HERO_COUNT >= 30) };
 
-    // Collect the 28 native draft pools (84 basics + 28 ultimates = 112 draftable abilities).
+    // Collect every registered hero's native draft pool (3 basics + 1 ultimate each).
     let pools: Vec<_> = HEROES
         .iter()
         .map(|h| draftable_kit(h.id).expect("draftable kit"))

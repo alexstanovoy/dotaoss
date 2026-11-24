@@ -80,7 +80,10 @@ impl World {
         {
             return CastOutcome::Refused;
         }
-        if self.silenced(entity) && !def.cast_while_silenced {
+        if self.silenced(entity)
+            && !def.cast_while_silenced
+            && !self.can_cast_overwhelming_odds_in_duel(entity, ability.id)
+        {
             return CastOutcome::Refused;
         }
         let cost = self.ability_mana_cost(entity, ability.id, ability.level);
@@ -151,6 +154,7 @@ impl World {
         if ability_def(ability).is_some_and(|def| def.procs_magic_stick && !def.toggle) {
             self.charge_nearby_items(entity);
             self.on_targeted_by_spell_storm_surge(entity, target);
+            self.on_ability_cast_legion_commander(entity, ability);
         }
         if let Some(mana) = self.mana.get_mut(entity) {
             mana.mana = (mana.mana - Fixed::from_int(cost)).max(Fixed::ZERO);
@@ -187,14 +191,16 @@ impl World {
         {
             return Some(RejectReason::NotLearned);
         }
+        let scepter_enrage = ability.id == AbilityId::URSA_ENRAGE && self.has_scepter(entity);
+        let oo_in_duel = self.can_cast_overwhelming_odds_in_duel(entity, ability.id);
         bota_core::cast_refusal(
             def,
             bota_core::CastConditions {
                 illusion: self.wears_illusion(entity),
                 level: ability.level,
                 cooldown: ability.cooldown,
-                held: self.held(entity),
-                feared: self.feared(entity) || self.taunted(entity),
+                held: self.held(entity) && !scepter_enrage,
+                feared: self.feared(entity) || (self.taunted(entity) && !oo_in_duel),
                 rooted: self.rooted(entity) || self.leashed(entity),
             },
         )

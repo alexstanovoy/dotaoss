@@ -633,6 +633,31 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             }
         }
         attack_damage(&mut now, &sums);
+        // Ursa's Maul innate: bonus attack damage equal to a percentage of current HP.
+        if !broken
+            && !illusion
+            && let Some(book) = abilities.get(entity)
+            && book
+                .slots
+                .iter()
+                .any(|s| s.id == bota_proto::AbilityId::MAUL && s.level > 0)
+        {
+            let val = bota_core::heroes::ursa::data::URSA_MAUL.value("health_as_damage_pct");
+            let pct_milli = val
+                .talented(0, |key| {
+                    (0..TalentSlot::COUNT).any(|idx| {
+                        let slot = TalentSlot(idx);
+                        book.talents.has(slot) && book.talent_key(slot) == Some(key)
+                    })
+                })
+                .0;
+            let cur_hp = health
+                .get(entity)
+                .map_or(now.max_hp, |h| h.hp)
+                .to_int()
+                .max(0);
+            now.damage += ((i64::from(cur_hp) * i64::from(pct_milli)) / 100_000) as i32;
+        }
         if night
             && working().any(|held| {
                 held.kind.effect_id() == bota_proto::EffectId::LUNAR_BLESSING
@@ -713,6 +738,27 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         if talent_hp_regen_tenths != 0 {
             regen.hp +=
                 Fixed::from_ratio(talent_hp_regen_tenths, 10 * rules::TICKS_PER_SECOND as i32);
+        }
+        for held in working() {
+            let delta = match held.kind {
+                ModifierKind::StatMod { delta, .. } | ModifierKind::Periodic { delta, .. } => delta,
+                ModifierKind::Stacks {
+                    stacks, per_stack, ..
+                } => per_stack.scaled(stacks),
+                _ => continue,
+            };
+            if delta.hp_regen_tenths != 0 {
+                regen.hp += Fixed::from_ratio(
+                    i32::from(delta.hp_regen_tenths),
+                    10 * rules::TICKS_PER_SECOND as i32,
+                );
+            }
+            if delta.mana_regen_tenths != 0 {
+                regen.mana += Fixed::from_ratio(
+                    i32::from(delta.mana_regen_tenths),
+                    10 * rules::TICKS_PER_SECOND as i32,
+                );
+            }
         }
         if talent_mp_regen_tenths != 0 {
             let mut mp =
@@ -1510,6 +1556,14 @@ fn add_modifiers<'a>(
                     bota_core::culling_blade_armor_bonus(count, wearer.culling_level),
                 );
             }
+            ModifierKind::Counter {
+                effect: EffectId::DUEL_DAMAGE_BOOST,
+                count,
+            } => {
+                if !wearer.illusion {
+                    sums.bonus_damage += count.min(i32::MAX as u32) as i32;
+                }
+            }
             ModifierKind::SwiftBlink { move_pct, .. } => {
                 now.phased = true;
                 sums.pace.change(move_pct);
@@ -1728,8 +1782,16 @@ fn add_modifiers<'a>(
                         .int(),
                 );
             }
-            ModifierKind::StatMod { delta, flags, .. } => {
+            ModifierKind::StatMod {
+                effect,
+                delta,
+                flags,
+                ..
+            } => {
                 add_stat_delta(now, sums, delta, flags, wearer);
+                if effect == EffectId::MOMENT_OF_COURAGE_LIFESTEAL {
+                    now.attack_speed += Fixed::from_int(1000);
+                }
             }
             ModifierKind::Periodic {
                 effect,
@@ -1756,6 +1818,13 @@ fn add_modifiers<'a>(
                         bota_core::ModFlags::NONE,
                         wearer,
                     );
+                }
+                if effect == EffectId::OVERPOWER && stacks > 0 {
+                    let bonus_as = bota_core::heroes::ursa::data::URSA_OVERPOWER
+                        .value("attack_speed_bonus_pct")
+                        .first()
+                        .int();
+                    now.attack_speed += Fixed::from_int(bonus_as);
                 }
             }
             ModifierKind::BoneGuardSummon { respawn_ticks, .. } => {
@@ -1872,7 +1941,8 @@ fn add_modifiers<'a>(
             | ModifierKind::ReapersScythe { .. }
             | ModifierKind::SadistStack { .. }
             | ModifierKind::Exorcism { .. }
-            | ModifierKind::RikiInnateBackstab => {}
+            | ModifierKind::RikiInnateBackstab
+            | ModifierKind::EarthshockHop { .. } => {}
         }
     }
 }
@@ -2382,6 +2452,16 @@ fn resistance_keep<'a>(working: impl Iterator<Item = &'a Modifier>, stat: Stat) 
                 if stat == Stat::StatusResistPct =>
             {
                 i32::from(delta.status_resist_pct)
+            }
+            ModifierKind::Stacks {
+                effect: EffectId::OVERPOWER,
+                stacks,
+                ..
+            } if stat == Stat::SlowResistPct && stacks > 0 => {
+                bota_core::heroes::ursa::data::URSA_OVERPOWER
+                    .value("slow_resist")
+                    .first()
+                    .int()
             }
             ModifierKind::Stacks {
                 stacks, per_stack, ..

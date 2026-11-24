@@ -1,0 +1,450 @@
+//! Legion Commander (`npc_dota_hero_legion_commander`) Dota 7.42 end-to-end tests.
+
+use bota_core::{ModifierKind, rules};
+use bota_proto::{
+    AbilityId, Cheat, EffectId, Fixed, HeroId, ItemId, Order, SlotId, TalentSlot, Target, Team,
+    Vec2,
+};
+
+use super::hero_harness::{
+    HeroTestFixture, give_item, give_spell_block, grant_scepter, grant_shard, push_attack_hit,
+    spawn_creep, stats_of,
+};
+use crate::game::{Entity, Modifier, World, wire_id};
+
+fn lc_arena(enemy_offset: i32) -> HeroTestFixture {
+    HeroTestFixture::new(HeroId::LEGION_COMMANDER, enemy_offset)
+}
+
+fn set_lc_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
+    let skills: Vec<u8> = f
+        .world
+        .abilities
+        .get(f.hero)
+        .map(|book| {
+            book.slots
+                .iter()
+                .map(|slot| match slot.id {
+                    AbilityId::OVERWHELMING_ODDS => q,
+                    AbilityId::PRESS_THE_ATTACK => w,
+                    AbilityId::MOMENT_OF_COURAGE => e,
+                    AbilityId::DUEL => r,
+                    _ => slot.level,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    f.set_level_and_skills(f.hero, hero_level, &skills);
+}
+
+fn grant_talent(world: &mut World, hero: Entity, slot: u8) {
+    let book = world.abilities.get_mut(hero).expect("book");
+    book.talents = book.talents.with(TalentSlot(slot));
+    world.refresh_stats();
+}
+
+#[test]
+fn overwhelming_odds_scaling_bkb_damage_post_mr_shard_barrier_and_talents() {
+    let mut f = lc_arena(250);
+    set_lc_skills(&mut f, 15, 4, 0, 0, 0);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.refresh_stats();
+
+    // Spawn 2 enemy lane creeps inside 600u radius of LC.
+    let origin = f.world.pos(f.hero).unwrap();
+    let c1 = spawn_creep(
+        &mut f.world,
+        Team::Dire,
+        origin
+            + Vec2 {
+                x: rules::units(150),
+                y: rules::units(50),
+            },
+    );
+    let _c2 = spawn_creep(
+        &mut f.world,
+        Team::Dire,
+        origin
+            + Vec2 {
+                x: rules::units(150),
+                y: rules::units(-50),
+            },
+    );
+
+    let hp_before = f.hp(f.foe);
+    let as_before = stats_of(&f.world, f.hero).attack_speed.to_int();
+    // L4 Overwhelming Odds: 130 base + 1*130 hero + 2*20 creeps = 300 raw magical damage.
+    f.cast(0, 0, Target::None);
+    f.step(12); // past 0.3s (9 ticks) cast point
+    let dealt = (hp_before - f.hp(f.foe)).to_int();
+    assert!(
+        (210..=240).contains(&dealt),
+        "expected ~225 magical damage (300 raw after ~25% MR), got {dealt}"
+    );
+    assert!(f.hp(c1) < stats_of(&f.world, c1).max_hp);
+    let as_after = stats_of(&f.world, f.hero).attack_speed.to_int();
+    assert!(
+        as_after - as_before >= 120,
+        "expected +125 attack speed buff, got delta {}",
+        as_after - as_before
+    );
+
+    // 7.42 BKB AoE magical damage: hits BKB'd enemy for mitigated damage, does NOT apply slow.
+    f.world.abilities.get_mut(f.hero).unwrap().slots[0].cooldown = 0;
+    f.world.mana.get_mut(f.hero).unwrap().mana = stats_of(&f.world, f.hero).max_mana;
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::SpellImmunity, Some(f.foe), None, Some(300)),
+    );
+    f.world.refresh_stats();
+    let hp_bkb = f.hp(f.foe);
+    f.cast(0, 0, Target::None);
+    f.step(12);
+    assert!(
+        f.hp(f.foe) < hp_bkb,
+        "7.42 Overwhelming Odds magical damage must hit BKB'd enemy"
+    );
+    assert!(
+        !f.world.modifiers.get(f.foe).is_some_and(|m| {
+            m.active()
+                .any(|h| h.kind.effect_id() == EffectId::OVERWHELMING_ODDS_SLOW)
+        }),
+        "Overwhelming Odds slow must NOT apply to Debuff-Immune enemy"
+    );
+
+    // Shard grants +100 radius (700u) and 50% of POST-MR hero damage as All-damage barrier,
+    // plus L10R (+30 AS) and L15L (+35 damage_per_hero).
+    grant_shard(&mut f.world, f.hero);
+    grant_talent(&mut f.world, f.hero, 1); // L10R +30 AS
+    grant_talent(&mut f.world, f.hero, 2); // L15L +35 dmg/hero -> 130 + 165 + 40 = 335 raw
+    f.world.abilities.get_mut(f.hero).unwrap().slots[0].cooldown = 0;
+    f.world.mana.get_mut(f.hero).unwrap().mana = stats_of(&f.world, f.hero).max_mana;
+    f.cast(0, 0, Target::None);
+    f.step(12);
+    let barrier = f.world.modifiers.get(f.hero).and_then(|m| {
+        m.active().find_map(|h| match h.kind {
+            ModifierKind::Barrier {
+                effect: EffectId::OVERWHELMING_ODDS_SHIELD,
+                remaining,
+                ..
+            } => Some(remaining),
+            _ => None,
+        })
+    });
+    // Foe still has BKB (+60% MR): 335 raw -> ~87 post-MR -> 50% Shard barrier = ~43 (vs 167 raw!).
+    assert!(
+        barrier.is_some_and(|b| (35..=55).contains(&b)),
+        "Shard Overwhelming Odds barrier must scale from post-MR hero damage, got {barrier:?}"
+    );
+    let as_talented = stats_of(&f.world, f.hero).attack_speed.to_int();
+    assert!(
+        as_talented - as_before >= 150,
+        "L10R talent must grant +155 total AS (125 + 30), got {}",
+        as_talented - as_before
+    );
+}
+
+#[test]
+fn press_the_attack_friendly_only_strong_dispel_talent_and_scepter_always_affects_caster() {
+    let mut f = lc_arena(300);
+    set_lc_skills(&mut f, 15, 0, 4, 0, 0);
+    // Place ally 600u away (>500u Scepter AoE radius, within 700u cast range) to test P1 #4.
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::SVEN, (600, 0));
+
+    // Enemy target must be rejected (friendly-only).
+    let enemy_cast = Order::Cast {
+        slot: bota_proto::AbilitySlot(1),
+        target: Target::Unit(wire_id(f.foe)),
+    };
+    assert!(
+        f.world
+            .validate_order(SlotId(0), None, &enemy_cast)
+            .is_err(),
+        "Press the Attack must reject enemy targets"
+    );
+
+    // Stun ally, then cast Press the Attack on ally: Strong Dispel clears stun & grants regen/MS.
+    f.world.put_modifier(
+        ally,
+        Modifier::new(ModifierKind::Stunned, Some(f.foe), None, Some(150)),
+    );
+    f.world.refresh_stats();
+    assert!(f.world.held(ally));
+
+    let ms_before = stats_of(&f.world, ally).move_speed.to_int();
+    let regen_hps = |w: &World, u: Entity| {
+        (stats_of(w, u).hp_regen * Fixed::from_int(rules::TICKS_PER_SECOND as i32)).to_int()
+    };
+    let regen_before = regen_hps(&f.world, ally);
+    f.cast(0, 1, Target::Unit(wire_id(ally)));
+    f.step(10); // past 0.2s (6 ticks) cast point
+    assert!(
+        !f.world.held(ally),
+        "Press the Attack Strong Dispel must clear Stun"
+    );
+    assert!(
+        regen_hps(&f.world, ally) >= regen_before + 55,
+        "L4 Press the Attack must grant +60 HP regen/s (before={regen_before}, after={})",
+        regen_hps(&f.world, ally)
+    );
+    assert!(
+        stats_of(&f.world, ally).move_speed.to_int() > ms_before,
+        "Press the Attack must grant movement speed"
+    );
+
+    // L15R (+40 HP regen -> +100) + Scepter (500 AoE & +12% MS): even though ally is 600u away
+    // (>500u AoE), Scepter Press the Attack must STILL buff the caster!
+    grant_talent(&mut f.world, f.hero, 3);
+    grant_scepter(&mut f.world, f.hero);
+    f.world.abilities.get_mut(f.hero).unwrap().slots[1].cooldown = 0;
+    f.world.mana.get_mut(f.hero).unwrap().mana = stats_of(&f.world, f.hero).max_mana;
+    let self_regen_before = regen_hps(&f.world, f.hero);
+    f.cast(0, 1, Target::Unit(wire_id(ally)));
+    f.step(10);
+    assert!(
+        regen_hps(&f.world, f.hero) >= self_regen_before + 95,
+        "Scepter Press the Attack must always buff caster even at 600u (>500u AoE)"
+    );
+}
+
+#[test]
+fn moment_of_courage_counter_max_as_break_and_outfight_them_ability_cast_stacking() {
+    let mut f = lc_arena(100);
+    set_lc_skills(&mut f, 20, 4, 4, 4, 0); // L4 MoC: trigger_attacks = 4, 85% lifesteal
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::SVEN, (300, 0));
+    f.set_level_and_skills(ally, 10, [4, 0, 4, 0, 0]);
+
+    // P0 #1: Outfight Them! triggers on ability casts (by LC OR nearby ally), NOT on attacks,
+    // and stacks independently on multiple casts!
+    let lc_armor_0 = stats_of(&f.world, f.hero).armor;
+    let ally_armor_0 = stats_of(&f.world, ally).armor;
+    push_attack_hit(&mut f.world, f.hero, f.foe, 40);
+    f.step(1);
+    assert_eq!(
+        stats_of(&f.world, f.hero).armor,
+        lc_armor_0,
+        "Outfight Them! must NOT trigger on plain attacks"
+    );
+
+    // Cast Overwhelming Odds (1st cast) -> grants 1 stack of Outfight Them! to LC & ally.
+    f.cast(0, 0, Target::None);
+    f.step(12);
+    let lc_armor_1 = stats_of(&f.world, f.hero).armor;
+    let ally_armor_1 = stats_of(&f.world, ally).armor;
+    assert!(
+        lc_armor_1 > lc_armor_0,
+        "Outfight Them! must grant armor to LC on ability cast"
+    );
+    assert!(
+        ally_armor_1 > ally_armor_0,
+        "Outfight Them! must grant 50% armor to nearby allies within 1200u"
+    );
+
+    // Ally casts Warcry (2nd cast within 1200u) -> stacks independently with 1st stack!
+    f.cast(2, 2, Target::None);
+    f.step(2);
+    let lc_armor_2 = stats_of(&f.world, f.hero).armor;
+    assert!(
+        lc_armor_2 > lc_armor_1,
+        "Outfight Them! must trigger on allied hero ability casts and stack independently ({lc_armor_1:?} -> {lc_armor_2:?})"
+    );
+
+    // Moment of Courage: 4 enemy attacks trigger counterattack + cooldown; while disarmed,
+    // lingering MOMENT_OF_COURAGE_LIFESTEAL grants +1000 max attack speed (P1 #7).
+    let foe_hp_before = f.hp(f.foe);
+    for _ in 0..4 {
+        push_attack_hit(&mut f.world, f.foe, f.hero, 20);
+        f.step(1);
+    }
+    f.step(2);
+    assert!(
+        f.hp(f.foe) < foe_hp_before,
+        "Moment of Courage must counterattack the attacker on the 4th hit"
+    );
+    assert!(
+        f.world.abilities.get(f.hero).unwrap().slots[2].cooldown > 0,
+        "Moment of Courage must go on 0.3s internal cooldown after proccing"
+    );
+
+    // Test max AS while disarmed so counterattack doesn't immediately consume the buff.
+    f.step(15);
+    let as_before_moc = stats_of(&f.world, f.hero).attack_speed.to_int();
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, Some(f.foe), None, Some(60)),
+    );
+    f.world.refresh_stats();
+    for _ in 0..4 {
+        push_attack_hit(&mut f.world, f.foe, f.hero, 10);
+        f.step(1);
+    }
+    assert!(
+        stats_of(&f.world, f.hero).attack_speed.to_int() >= as_before_moc + 500,
+        "Lingering Moment of Courage buff must grant max attack speed"
+    );
+
+    // Break disables Moment of Courage.
+    f.step(65);
+    f.world.abilities.get_mut(f.hero).unwrap().slots[2].cooldown = 0;
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(200)),
+    );
+    f.world.refresh_stats();
+    for _ in 0..5 {
+        push_attack_hit(&mut f.world, f.foe, f.hero, 10);
+        f.step(1);
+    }
+    assert_eq!(
+        f.world.abilities.get(f.hero).unwrap().slots[2].cooldown,
+        0,
+        "Break must prevent Moment of Courage from proccing"
+    );
+}
+
+#[test]
+fn duel_taunt_overwhelming_odds_l25_flat_cd_sr_sync_and_linkens() {
+    let mut f = lc_arena(150);
+    set_lc_skills(&mut f, 25, 4, 4, 0, 3); // L3 Duel: 5s, 50s (1500t) CD, +30 reward damage
+
+    // Linken's Sphere blocks Duel at cast.
+    give_spell_block(&mut f.world, f.foe);
+    f.cast(0, 4, Target::Unit(wire_id(f.foe)));
+    f.step(12);
+    assert!(!f.world.in_duel(f.hero), "SpellBlock must absorb Duel");
+
+    // Cast Duel piercing Debuff Immunity.
+    f.world.abilities.get_mut(f.hero).unwrap().slots[4].cooldown = 0;
+    f.world.mana.get_mut(f.hero).unwrap().mana = stats_of(&f.world, f.hero).max_mana;
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::SpellImmunity, Some(f.foe), None, Some(300)),
+    );
+    f.world.refresh_stats();
+    f.cast(0, 4, Target::Unit(wire_id(f.foe)));
+    f.step(12);
+    assert!(f.world.in_duel(f.hero) && f.world.in_duel(f.foe));
+    assert!(f.world.taunted(f.hero) && f.world.taunted(f.foe));
+
+    // Overwhelming Odds IS castable during Duel!
+    let oo_order = Order::Cast {
+        slot: bota_proto::AbilitySlot(0),
+        target: Target::None,
+    };
+    let oo_res = f.world.validate_order(SlotId(0), None, &oo_order);
+    assert!(
+        oo_res.is_ok(),
+        "Overwhelming Odds must be castable during Duel, got {oo_res:?}"
+    );
+    f.order(0, oo_order);
+    f.step(12);
+    assert!(
+        f.world.modifiers.get(f.hero).is_some_and(|m| {
+            m.active()
+                .any(|h| h.kind.effect_id() == EffectId::OVERWHELMING_ODDS)
+        }),
+        "Overwhelming Odds cast during Duel must execute and grant its buff"
+    );
+
+    // Grant Scepter (triggers Press the Attack on victory) and L25L (flat 25s = 750t Duel CD cut).
+    grant_scepter(&mut f.world, f.hero);
+    grant_talent(&mut f.world, f.hero, 6);
+    let dmg_before = stats_of(&f.world, f.hero).damage;
+    let cd_before = f.world.abilities.get(f.hero).unwrap().slots[4].cooldown;
+
+    // Kill foe during Duel -> LC wins +30 permanent damage, auto Press the Attack, flat -750t CD.
+    f.world.health.get_mut(f.foe).unwrap().hp = Fixed::from_int(1);
+    push_attack_hit(&mut f.world, f.hero, f.foe, 100);
+    f.step(2);
+    assert!(!f.world.in_duel(f.hero), "Duel must end on victor kill");
+    assert_eq!(
+        stats_of(&f.world, f.hero).damage,
+        dmg_before + 30,
+        "L3 Duel victory must grant +30 permanent bonus damage"
+    );
+    assert!(
+        f.world.modifiers.get(f.hero).is_some_and(|m| {
+            m.active()
+                .any(|h| h.kind.effect_id() == EffectId::PRESS_THE_ATTACK)
+        }),
+        "Scepter Duel victory must automatically trigger Press the Attack"
+    );
+    let cd_after = f.world.abilities.get(f.hero).unwrap().slots[4].cooldown;
+    let cd_drop = cd_before.saturating_sub(cd_after);
+    assert!(
+        (745..=760).contains(&cd_drop),
+        "L25L must subtract flat 25s (750 ticks) from Duel cooldown, dropped {cd_drop}t ({cd_before} -> {cd_after})"
+    );
+
+    // P1 #6: Asymmetric Status Resistance expiry ends Duel for BOTH duelists simultaneously.
+    let foe2 = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (150, 0));
+    f.world.abilities.get_mut(f.hero).unwrap().slots[4].cooldown = 0;
+    f.world.mana.get_mut(f.hero).unwrap().mana = stats_of(&f.world, f.hero).max_mana;
+    f.cast(0, 4, Target::Unit(wire_id(foe2)));
+    f.step(12);
+    assert!(f.world.in_duel(f.hero) && f.world.in_duel(foe2));
+    // Simulate foe2's Duel expiring early via Status Resistance.
+    f.world
+        .remove_modifiers_where(foe2, crate::game::RemovalReason::Expired, |h| {
+            h.kind.effect_id() == EffectId::DUEL
+        });
+    f.step(1);
+    assert!(
+        !f.world.in_duel(f.hero),
+        "LC's Duel must end on the same tick when opponent's Duel expires early"
+    );
+
+    // ResetHero clears permanent Duel damage boost cleanly.
+    f.world.cheats = true;
+    f.order(
+        0,
+        Order::Cheat {
+            cheat: Cheat::ResetHero,
+        },
+    );
+    f.step(2);
+    assert!(
+        !f.world.modifiers.get(f.hero).is_some_and(|m| {
+            m.active()
+                .any(|h| h.kind.effect_id() == EffectId::DUEL_DAMAGE_BOOST)
+        }),
+        "ResetHero must clear permanent Duel damage bonus"
+    );
+}
+
+#[test]
+fn legion_commander_abilities_work_on_non_lc_body_ability_draft_and_deterministic() {
+    let run = || {
+        let mut f = HeroTestFixture::new(HeroId::SVEN, 150);
+        // Replace Sven's book with LC's abilities to prove AD decoupling.
+        let book = f.world.abilities.get_mut(f.hero).unwrap();
+        book.slots[0].id = AbilityId::OVERWHELMING_ODDS;
+        book.slots[0].level = 4;
+        book.slots[1].id = AbilityId::OUTFIGHT_THEM;
+        book.slots[1].level = 1;
+        f.world.refresh_stats();
+
+        let hp_before = f.hp(f.foe);
+        let armor_before = stats_of(&f.world, f.hero).armor;
+        f.cast(0, 0, Target::None);
+        f.step(12);
+        assert!(
+            f.hp(f.foe) < hp_before,
+            "Overwhelming Odds must work on non-LC hero body (Ability Draft)"
+        );
+        assert!(
+            stats_of(&f.world, f.hero).armor > armor_before,
+            "Outfight Them! innate must work on non-LC hero body on ability cast (Ability Draft)"
+        );
+        give_item(&mut f.world, f.foe, SlotId(1), ItemId::LOTUS_ORB);
+        f.world.hash()
+    };
+    assert_eq!(
+        run(),
+        run(),
+        "Legion Commander simulation must be bit-deterministic"
+    );
+}

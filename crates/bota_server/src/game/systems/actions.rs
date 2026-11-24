@@ -437,10 +437,13 @@ impl World {
                 self.carry_swing_on(entity, &mut action, target, phase, &stats, held)
             }
             ActionState::CastAbility { phase, slot, .. } => {
+                let ab_id = self.ability_in(entity, slot);
+                let oo_in_duel = self.can_cast_overwhelming_odds_in_duel(entity, ab_id);
                 let silenced = self.silenced(entity)
-                    && ability_def(self.ability_in(entity, slot))
-                        .is_none_or(|d| !d.cast_while_silenced);
-                let interrupt_channel = held || self.taunted(entity) || self.hexed(entity);
+                    && ability_def(ab_id).is_none_or(|d| !d.cast_while_silenced)
+                    && !oo_in_duel;
+                let interrupt_channel =
+                    held || (self.taunted(entity) && !oo_in_duel) || self.hexed(entity);
                 self.carry_cast_on(
                     entity,
                     &mut action,
@@ -756,10 +759,15 @@ impl World {
             self.order_cast_off(entity);
             return false;
         }
+        let oo_in_duel = matches!(
+            pending,
+            PendingCast::Ability { slot, .. }
+                if self.can_cast_overwhelming_odds_in_duel(entity, self.ability_in(entity, slot))
+        );
         if self.cast_out_of_reach(entity)
             || self.held(entity)
             || self.feared(entity)
-            || self.taunted(entity)
+            || (self.taunted(entity) && !oo_in_duel)
         {
             return false;
         }
@@ -830,8 +838,10 @@ impl World {
                 .abilities
                 .get(entity)
                 .and_then(|b| b.slots.get(usize::from(slot.0)))
-                .and_then(|s| bota_core::ability_def(s.id))
-                .is_some_and(|d| d.cast_while_stunned),
+                .is_some_and(|s| {
+                    bota_core::ability_def(s.id).is_some_and(|d| d.cast_while_stunned)
+                        || (s.id == bota_proto::AbilityId::URSA_ENRAGE && self.has_scepter(entity))
+                }),
             PendingCast::Item { .. } => false,
         };
         if !self.taunted(entity) && (ignores_stun || (!self.held(entity) && !self.feared(entity))) {
@@ -1174,7 +1184,8 @@ impl World {
             } else {
                 0
             }
-            + self.keen_scope_bonus(attacker, on);
+            + self.keen_scope_bonus(attacker, on)
+            + self.fury_swipes_bonus_damage(attacker, on);
         let class_pct = self.class_pct_of(attacker, on);
         let potency = self.backstab_potency(attacker, on, self.item_potency(attacker));
         let boost = self.boost_of(attacker, on, stats);

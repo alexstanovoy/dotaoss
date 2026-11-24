@@ -104,6 +104,10 @@ impl HeroId {
     pub const PHANTOM_ASSASSIN: HeroId = HeroId(25);
     pub const SHADOW_SHAMAN: HeroId = HeroId(26);
     pub const MARS: HeroId = HeroId(27);
+    /// Legion Commander, Tresdin.
+    pub const LEGION_COMMANDER: HeroId = HeroId(28);
+    /// Ursa, Ulfsaar.
+    pub const URSA: HeroId = HeroId(29);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -462,6 +466,26 @@ impl AbilityId {
     pub const BULWARK: AbilityId = AbilityId(241);
     pub const DAUNTLESS: AbilityId = AbilityId(242);
     pub const ARENA_OF_BLOOD: AbilityId = AbilityId(243);
+    /// Legion Commander's Overwhelming Odds (`legion_commander_overwhelming_odds`): AoE Magical nuke, attack speed, and Shard barrier.
+    pub const OVERWHELMING_ODDS: AbilityId = AbilityId(244);
+    /// Legion Commander's Press the Attack (`legion_commander_press_the_attack`): allied Strong Dispel, HP regen, and movement speed.
+    pub const PRESS_THE_ATTACK: AbilityId = AbilityId(245);
+    /// Legion Commander's Moment of Courage (`legion_commander_moment_of_courage`): counterattack lifesteal passive.
+    pub const MOMENT_OF_COURAGE: AbilityId = AbilityId(246);
+    /// Legion Commander's Outfight Them! (`legion_commander_outfight_them`): innate armor buff on allied ability casts.
+    pub const OUTFIGHT_THEM: AbilityId = AbilityId(247);
+    /// Legion Commander's Duel (`legion_commander_duel`): mutual forced-attack ultimate granting permanent damage on victory.
+    pub const DUEL: AbilityId = AbilityId(248);
+    /// Ursa's Earthshock (`ursa_earthshock`): forward hop, AoE Magical damage, slow, and Shard Fury Swipes stacks.
+    pub const EARTHSHOCK: AbilityId = AbilityId(249);
+    /// Ursa's Overpower (`ursa_overpower`): fixed-charge max attack speed and slow resistance buff.
+    pub const OVERPOWER: AbilityId = AbilityId(250);
+    /// Ursa's Fury Swipes (`ursa_fury_swipes`): stacking physical bonus damage per attack.
+    pub const FURY_SWIPES: AbilityId = AbilityId(251);
+    /// Ursa's Maul (`ursa_maul`): innate bonus attack damage from current HP.
+    pub const MAUL: AbilityId = AbilityId(252);
+    /// Ursa's Enrage (`ursa_enrage`): Strong Dispel, incoming damage reduction, and status resistance.
+    pub const URSA_ENRAGE: AbilityId = AbilityId(253);
 }
 
 /// Selects one purchasable item.
@@ -1331,6 +1355,36 @@ impl EffectId {
     pub const MARS_DAUNTLESS: EffectId = EffectId(358);
     pub const MARS_ARENA_REGEN: EffectId = EffectId(359);
     pub const MARS_ARENA_KILL_BUFF: EffectId = EffectId(360);
+    /// Legion Commander's Overwhelming Odds attack speed buff (`modifier_legion_commander_overwhelming_odds`).
+    pub const OVERWHELMING_ODDS: EffectId = EffectId(361);
+    /// Legion Commander's Overwhelming Odds Shard all-damage barrier (`modifier_legion_commander_overwhelming_odds_shield`).
+    pub const OVERWHELMING_ODDS_SHIELD: EffectId = EffectId(362);
+    /// Legion Commander's Overwhelming Odds brief movement slow (`modifier_legion_commander_intimidate_slow`).
+    pub const OVERWHELMING_ODDS_SLOW: EffectId = EffectId(363);
+    /// Legion Commander's Press the Attack HP regen and movement speed buff (`modifier_legion_commander_press_the_attack`).
+    pub const PRESS_THE_ATTACK: EffectId = EffectId(364);
+    /// Legion Commander's Press the Attack Debuff Immunity buff (`modifier_legion_commander_press_the_attack_immunity`).
+    pub const PRESS_THE_ATTACK_IMMUNITY: EffectId = EffectId(365);
+    /// Legion Commander's Moment of Courage attack counter (`modifier_legion_commander_moment_of_courage`).
+    pub const MOMENT_OF_COURAGE: EffectId = EffectId(366);
+    /// Legion Commander's Moment of Courage lifesteal counterattack buff (`modifier_legion_commander_moment_of_courage_lifesteal`).
+    pub const MOMENT_OF_COURAGE_LIFESTEAL: EffectId = EffectId(367);
+    /// Legion Commander's Outfight Them! armor buff (`modifier_legion_commander_outfight_them_buff`).
+    pub const OUTFIGHT_THEM_BUFF: EffectId = EffectId(368);
+    /// Legion Commander's Duel forced-attack taunt, silence, and mute (`modifier_legion_commander_duel`).
+    pub const DUEL: EffectId = EffectId(369);
+    /// Legion Commander's permanent Duel victory bonus attack damage (`modifier_legion_commander_duel_damage_boost`).
+    pub const DUEL_DAMAGE_BOOST: EffectId = EffectId(370);
+    /// Ursa's Earthshock movement slow (`modifier_ursa_earthshock`).
+    pub const EARTHSHOCK_SLOW: EffectId = EffectId(371);
+    /// Ursa's Earthshock forward hop motion (`modifier_ursa_earthshock_move`).
+    pub const EARTHSHOCK_MOVE: EffectId = EffectId(372);
+    /// Ursa's Overpower attack speed and slow resistance buff (`modifier_ursa_overpower`).
+    pub const OVERPOWER: EffectId = EffectId(373);
+    /// Ursa's Fury Swipes stacking physical damage debuff (`modifier_ursa_fury_swipes_damage_increase`).
+    pub const FURY_SWIPES: EffectId = EffectId(374);
+    /// Ursa's Enrage damage reduction and status resistance buff (`modifier_ursa_enrage`).
+    pub const URSA_ENRAGE: EffectId = EffectId(375);
 }
 
 /// An index into a unit's ability slots, as listed in

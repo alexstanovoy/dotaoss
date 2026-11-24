@@ -308,6 +308,7 @@ impl World {
         let scythe = self.reapers_scythe_override(entity);
         let killer = scythe.map(|(necro, _)| necro).or(killer);
         let credited_hero = self.credited_hero(entity, killer);
+        self.on_unit_death_legion_commander(entity);
         self.teardown_unit_combat_state(entity, crate::game::TeardownReason::Death);
         self.drop_rapiers_on_death(entity);
         self.on_death_maledict_spread(entity);

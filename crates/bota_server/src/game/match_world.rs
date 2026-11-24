@@ -683,6 +683,11 @@ impl World {
         if !self.alive(unit) {
             return Err(RejectReason::HeroDead);
         }
+        let oo_in_duel = matches!(
+            order,
+            Order::Cast { slot, .. }
+                if self.can_cast_overwhelming_odds_in_duel(unit, self.ability_in(unit, *slot))
+        );
         if matches!(
             order,
             Order::Move { .. }
@@ -692,7 +697,8 @@ impl World {
                 | Order::Use { .. }
                 | Order::Put { .. }
                 | Order::Take { .. }
-        ) && (self.taunted(unit) || (self.is_swallowed(unit) && !self.swallowed_can_exit(unit)))
+        ) && ((self.taunted(unit) && !oo_in_duel)
+            || (self.is_swallowed(unit) && !self.swallowed_can_exit(unit)))
         {
             return Err(RejectReason::Disabled);
         }
@@ -982,6 +988,12 @@ impl World {
                 && !self.can_target_own_ice_spire(unit, ability.id, mark)
             {
                 if def.at_an_enemy && !self.hostile(unit, mark) {
+                    return Err(RejectReason::WrongTargetKind);
+                }
+                if bota_core::ability_data(def.key)
+                    .is_some_and(|d| d.target_team == Some(bota_core::TargetTeam::Friendly))
+                    && self.team.get(mark) != Some(&seat.team)
+                {
                     return Err(RejectReason::WrongTargetKind);
                 }
                 let scepter_storm_bolt = ability.id == bota_proto::AbilityId::STORM_BOLT

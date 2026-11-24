@@ -37,6 +37,7 @@ pub mod death_prophet;
 pub mod earthshaker;
 pub mod gyrocopter;
 pub mod juggernaut;
+pub mod legion_commander;
 pub mod lich;
 pub mod lion;
 pub mod luna;
@@ -55,6 +56,7 @@ pub mod slark;
 pub mod sniper;
 pub mod sven;
 pub mod tidehunter;
+pub mod ursa;
 pub mod viper;
 pub mod witch_doctor;
 pub mod wraith_king;
@@ -103,6 +105,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     phantom_assassin::HERO,
     shadow_shaman::HERO,
     mars::HERO,
+    legion_commander::HERO,
+    ursa::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

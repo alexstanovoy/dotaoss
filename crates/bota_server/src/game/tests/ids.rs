@@ -521,6 +521,14 @@ fn every_modifier() -> Vec<ModifierKind> {
             radius: 425,
             next_slash_tick: 1,
         },
+        ModifierKind::EarthshockHop {
+            dir_x_milli: 1000,
+            dir_y_milli: 0,
+            distance: 250,
+            total_ticks: 8,
+            step_done: 0,
+            level: 0,
+        },
     ];
     every.extend(
         [
@@ -546,6 +554,20 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::MARS_DAUNTLESS,
             EffectId::MARS_ARENA_REGEN,
             EffectId::MARS_ARENA_KILL_BUFF,
+            EffectId::OVERWHELMING_ODDS,
+            EffectId::OVERWHELMING_ODDS_SHIELD,
+            EffectId::OVERWHELMING_ODDS_SLOW,
+            EffectId::PRESS_THE_ATTACK,
+            EffectId::PRESS_THE_ATTACK_IMMUNITY,
+            EffectId::MOMENT_OF_COURAGE,
+            EffectId::MOMENT_OF_COURAGE_LIFESTEAL,
+            EffectId::OUTFIGHT_THEM_BUFF,
+            EffectId::DUEL,
+            EffectId::DUEL_DAMAGE_BOOST,
+            EffectId::EARTHSHOCK_SLOW,
+            EffectId::OVERPOWER,
+            EffectId::FURY_SWIPES,
+            EffectId::URSA_ENRAGE,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {
@@ -935,6 +957,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::WraithDelay { .. }
             | ModifierKind::BladeFury { .. }
             | ModifierKind::Omnislash { .. }
+            | ModifierKind::EarthshockHop { .. }
             | ModifierKind::SilverEdgeBreak
             | ModifierKind::StatMod { .. }
             | ModifierKind::Periodic { .. }
@@ -1201,6 +1224,7 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ),
     ("BladeFury", "modifier_juggernaut_blade_fury"),
     ("Omnislash", "modifier_juggernaut_omnislash"),
+    ("EarthshockHop", "modifier_ursa_earthshock_move"),
 ];
 
 /// A value's variant name, as its `Debug` spells it.

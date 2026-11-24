@@ -42,6 +42,7 @@ mod juggernaut;
 mod jungle;
 mod lair;
 mod lane_ai;
+mod legion_commander;
 mod lich;
 mod lion;
 mod lotus;
@@ -91,6 +92,7 @@ mod tidehunter;
 mod tracking;
 mod trees;
 mod twin_gate;
+mod ursa;
 mod viper;
 mod visibility;
 mod walk;
@@ -123,6 +125,7 @@ pub use spell_block::BlockActivation;
 pub use stats::*;
 pub(crate) use strike::InstantAttackSpec;
 pub use target::*;
+pub use ursa::EarthshockChargeTable;
 pub use visibility::*;
 
 #[cfg(test)]

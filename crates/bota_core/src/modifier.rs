@@ -1135,6 +1135,17 @@ macro_rules! with_modifier_kinds {
                 radius: u16,
                 next_slash_tick: u32,
             },
+            263 =>
+            /// Ursa's Earthshock forward hop (`modifier_ursa_earthshock_move`): moves forward
+            /// `distance` over `total_ticks` and slams on landing.
+            EarthshockHop {
+                dir_x_milli: i16,
+                dir_y_milli: i16,
+                distance: u16,
+                total_ticks: u8,
+                step_done: u8,
+                level: u8,
+            },
         }
     };
 }
@@ -1385,6 +1396,7 @@ impl ModifierKind {
             ModifierKind::WraithDelay { .. } => EffectId::WRAITH_DELAY,
             ModifierKind::BladeFury { .. } => EffectId::BLADE_FURY,
             ModifierKind::Omnislash { .. } => EffectId::OMNISLASH,
+            ModifierKind::EarthshockHop { .. } => EffectId::EARTHSHOCK_MOVE,
         }
     }
 

@@ -298,6 +298,10 @@ impl World {
             }
         };
         let mut base_damage = raw_base.saturating_add(spec.bonus_flat_damage);
+        if spec.spell_inflictor.is_none() {
+            base_damage = base_damage
+                .saturating_add(self.fury_swipes_bonus_damage(spec.attacker, spec.target));
+        }
         if i32::from(spec.damage_scale_bp) != rules::NOMINAL_BP {
             base_damage = (i64::from(base_damage) * i64::from(spec.damage_scale_bp)
                 / i64::from(rules::NOMINAL_BP)) as i32;
@@ -787,6 +791,30 @@ impl World {
                     boost.critical = true;
                 }
             }
+            if !self.wears_illusion(attacker)
+                && self.modifiers.get(attacker).is_some_and(|m| {
+                    m.active().any(|h| {
+                        h.kind.effect_id() == bota_proto::EffectId::MOMENT_OF_COURAGE_LIFESTEAL
+                    })
+                })
+            {
+                let moc_lvl =
+                    self.carried_level(attacker, bota_proto::AbilityId::MOMENT_OF_COURAGE);
+                if moc_lvl > 0 {
+                    let mult = self.ab_int(
+                        attacker,
+                        &bota_core::heroes::legion_commander::data::LEGION_COMMANDER_MOMENT_OF_COURAGE,
+                        "crit_mult",
+                        usize::from(moc_lvl - 1),
+                    );
+                    if mult > 100 {
+                        if mult > boost.crit_pct {
+                            boost.crit_pct = mult;
+                        }
+                        boost.critical = true;
+                    }
+                }
+            }
         }
         self.apply_coup_de_grace(attacker, on, is_dagger, &mut boost);
         boost.proc = self.conditional_proc(attacker, on, &sources);
@@ -1039,6 +1067,8 @@ impl World {
             self.lifesteal(by, on, blow.stolen);
             self.on_mortal_strike_landed(by, on, blow);
             self.on_blade_dance_crit_landed(by, blow);
+            self.on_attack_landed_legion_commander(by, on, blow);
+            self.on_attack_landed_ursa(by, on);
             if blow.inflictor != Some(Inflictor::Ability(bota_proto::AbilityId::HEADSHOT)) {
                 self.return_attack(by, on, blow.dealt);
                 self.on_attack_landed_counter_helix(by, on);
