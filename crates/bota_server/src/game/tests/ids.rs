@@ -598,6 +598,46 @@ fn every_modifier() -> Vec<ModifierKind> {
     );
     every.extend(
         [
+            EffectId::ZEUS_HEAVENLY_JUMP,
+            EffectId::ZEUS_STATIC_FIELD_SLOW,
+            EffectId::ZEUS_LIGHTNING_HANDS,
+            EffectId::LICH_FROSTNOVA_SLOW,
+            EffectId::LICH_FROST_SHIELD_SLOW,
+            EffectId::LICH_SINISTER_GAZE,
+            EffectId::LICH_CHAINFROST_SLOW,
+            EffectId::LICH_ICE_SPIRE_DEBUFF,
+        ]
+        .into_iter()
+        .map(|effect| ModifierKind::StatMod {
+            effect,
+            dispel: bota_core::Dispel::Basic,
+            stackable: false,
+            delta: bota_core::StatDelta::ZERO,
+            flags: bota_core::ModFlags::NONE,
+        }),
+    );
+    every.extend(
+        [
+            EffectId::ZEUS_CLOUD,
+            EffectId::LICH_FROST_SHIELD,
+            EffectId::LICH_ICE_SPIRE,
+        ]
+        .into_iter()
+        .map(|effect| ModifierKind::Periodic {
+            effect,
+            dispel: bota_core::Dispel::Basic,
+            interval_ticks: 30,
+            amount: 10,
+            kind: bota_proto::DamageKind::Magical,
+            is_heal: false,
+            lethal: true,
+            since: 1,
+            delta: bota_core::StatDelta::ZERO,
+            flags: bota_core::ModFlags::NONE,
+        }),
+    );
+    every.extend(
+        [
             EffectId::LION_FINGER_OF_DEATH_KILL_COUNTER,
             EffectId::CULLING_BLADE_PERMANENT,
             EffectId::NECROPHOS_REAPERS_SCYTHE_KILL_COUNTER,

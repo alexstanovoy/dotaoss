@@ -41,6 +41,7 @@ mod juggernaut;
 mod jungle;
 mod lair;
 mod lane_ai;
+mod lich;
 mod lion;
 mod lotus;
 mod luna;
@@ -93,6 +94,7 @@ mod ward;
 mod wave;
 mod witch_doctor;
 mod wraith_king;
+mod zeus;
 
 pub use applied::*;
 pub use aura::*;

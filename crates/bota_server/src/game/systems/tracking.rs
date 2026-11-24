@@ -272,6 +272,10 @@ impl World {
         else {
             return;
         };
+        if ability == bota_proto::AbilityId::CHAIN_FROST {
+            self.chain_frost_impact(missile, proj);
+            return;
+        }
         let with = Inflictor::Ability(ability);
         self.emit_projectile_landed(missile, with, proj.owner, proj.target, proj.last_pos);
         self.on_skywrath_projectile_impact(proj.owner, ability, proj.last_pos);

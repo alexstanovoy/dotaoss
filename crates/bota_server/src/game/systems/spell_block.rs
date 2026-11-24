@@ -73,7 +73,8 @@ impl World {
             return None;
         }
         let Target::Unit(id) = target else {
-            return None;
+            return (ability == AbilityId::SINISTER_GAZE && self.has_scepter(caster))
+                .then_some(false);
         };
         let on = self.of_wire(id).filter(|on| self.alive(*on))?;
         let def = ability_def(ability)?;
@@ -84,6 +85,7 @@ impl World {
         let own = self.team.get(on) == Some(&side);
         if self.can_swallow_ally(caster, ability, on)
             || self.can_frostbite_own_clone(caster, ability, on)
+            || self.can_target_own_ice_spire(caster, ability, on)
             || (own && ability == AbilityId::MANA_DRAIN)
         {
             return Some(false);

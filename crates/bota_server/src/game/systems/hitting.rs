@@ -578,6 +578,23 @@ fn damage_taken<const AMPLIFIED: bool>(
         taken = (i64::from(taken) * i64::from(stat.illusion_attack_taken_bp)
             / i64::from(rules::NOMINAL_BP)) as i32;
     }
+    if blow.attack
+        && let Some(mods) = on_it.as_deref()
+    {
+        for held in mods.active() {
+            if let ModifierKind::Periodic {
+                effect: bota_proto::EffectId::LICH_FROST_SHIELD,
+                delta,
+                ..
+            } = held.kind
+                && delta.incoming_damage_pct != 0
+            {
+                taken = (i64::from(taken)
+                    * i64::from((100 + i32::from(delta.incoming_damage_pct)).max(0))
+                    / 100) as i32;
+            }
+        }
+    }
     // What the target takes more or less of than lands on others, as an
     // illusion takes more.
     let taken = (i64::from(taken) * i64::from(stat.damage_taken_bp) / i64::from(rules::NOMINAL_BP))

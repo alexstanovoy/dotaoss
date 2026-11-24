@@ -42,6 +42,7 @@ impl World {
             .filter_map(|s| s.unit.map(|u| (u, s.upgrades.shard, self.has_scepter(u))))
             .collect();
         for (hero, has_shard, has_scepter) in seats {
+            let mut enable_lh = false;
             if let Some(book) = self.abilities.get_mut(hero) {
                 let ff_lvl = book
                     .slots
@@ -51,6 +52,10 @@ impl World {
                 for slot in &mut book.slots {
                     if let Some(def) = ability_def(slot.id) {
                         if def.granted_by_shard {
+                            if slot.id == AbilityId::LIGHTNING_HANDS && slot.level == 0 && has_shard
+                            {
+                                enable_lh = true;
+                            }
                             slot.level = u8::from(has_shard);
                         } else if def.granted_by_scepter {
                             slot.level = u8::from(has_scepter);
@@ -61,6 +66,9 @@ impl World {
                         }
                     }
                 }
+            }
+            if enable_lh {
+                self.enable_lightning_hands(hero);
             }
         }
     }

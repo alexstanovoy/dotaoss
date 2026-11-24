@@ -327,6 +327,7 @@ impl World {
         self.on_death_necrophos(entity, killer, scythe);
         self.on_death_sniper(entity, killer);
         self.on_unit_death_wraith_king(entity, killer);
+        self.on_death_lich(entity, killer);
         let kind = self.kind.get(entity).copied();
         let side = self.team.get(entity).copied();
         let denied = killer

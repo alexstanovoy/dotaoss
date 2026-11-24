@@ -216,6 +216,10 @@ impl World {
                 idx,
             );
         }
+        if id == bota_proto::AbilityId::LIGHTNING_BOLT {
+            let r = bota_core::heroes::zeus::ZUUS_LIGHTNING_BOLT.cast_range;
+            return r[idx.min(r.len() - 1)];
+        }
         bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
     }
 

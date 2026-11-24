@@ -61,6 +61,7 @@ mod items;
 mod juggernaut;
 mod jungle;
 mod kill_credit;
+mod lich;
 mod lion;
 mod local;
 mod lotus;
@@ -119,6 +120,7 @@ mod wave_f2a;
 mod waves;
 mod witch_doctor;
 mod wraith_king;
+mod zeus;
 
 mod roshan;
 mod roshan_loot;

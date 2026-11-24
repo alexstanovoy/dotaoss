@@ -90,6 +90,9 @@ impl World {
         let Some(next) = next else {
             return false;
         };
+        if chain.inflictor == bota_proto::Inflictor::Ability(bota_proto::AbilityId::ARC_LIGHTNING) {
+            self.apply_static_field(chain.source, next);
+        }
         if is_glaive {
             self.push_splash_hit(
                 Some(chain.source),

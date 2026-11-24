@@ -303,6 +303,21 @@ impl World {
         if elapsed == 0 || !elapsed.is_multiple_of(interval) || amount <= 0 || !self.alive(entity) {
             return;
         }
+        match modifier.kind.effect_id() {
+            bota_proto::EffectId::ZEUS_CLOUD => {
+                self.pulse_nimbus(entity, modifier.source, amount);
+                return;
+            }
+            bota_proto::EffectId::LICH_FROST_SHIELD => {
+                self.pulse_frost_shield(entity, modifier.source, amount);
+                return;
+            }
+            bota_proto::EffectId::LICH_ICE_SPIRE => {
+                self.pulse_ice_spire(entity, modifier.source, amount);
+                return;
+            }
+            _ => {}
+        }
         if is_heal {
             let healed = super::restoration::heal(
                 entity,

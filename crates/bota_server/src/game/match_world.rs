@@ -293,6 +293,12 @@ impl World {
             Order::Cheat { cheat } => {
                 self.cheat(seat, Some(unit), cheat, events);
             }
+            Order::Cast { slot, target }
+                if self.is_channelling_scepter_gaze(unit)
+                    && self.ability_in(unit, slot) != bota_proto::AbilityId::SINISTER_GAZE =>
+            {
+                self.cast_during_scepter_gaze(unit, slot, target, events);
+            }
             order if self.is_channelling(unit) && self.ignores_channel(unit, &order) => {
                 self.take_body_order(unit, order);
             }
@@ -912,6 +918,9 @@ impl World {
         let scepter_gush_point = ability.id == bota_proto::AbilityId::GUSH
             && self.has_scepter(unit)
             && matches!(target, Target::Pos(_));
+        let scepter_gaze_point = ability.id == bota_proto::AbilityId::SINISTER_GAZE
+            && self.has_scepter(unit)
+            && matches!(target, Target::Pos(_));
         let tricks_ally_cast = ability.id == bota_proto::AbilityId::TRICKS_OF_THE_TRADE
             && self.has_scepter(unit)
             && matches!(target, Target::Unit(_));
@@ -919,6 +928,7 @@ impl World {
             ability.id == bota_proto::AbilityId::ECLIPSE && self.has_scepter(unit);
         if !scepter_totem
             && !scepter_gush_point
+            && !scepter_gaze_point
             && !tricks_ally_cast
             && !scepter_eclipse
             && !bota_core::ability_aimed_right(def, target)
@@ -947,6 +957,13 @@ impl World {
             {
                 return Err(RejectReason::WrongTargetKind);
             }
+            if matches!(
+                ability.id,
+                bota_proto::AbilityId::FROST_SHIELD | bota_proto::AbilityId::DEATH_CHARGE
+            ) && !self.valid_lich_friendly_target(unit, ability.id, mark)
+            {
+                return Err(RejectReason::WrongTargetKind);
+            }
             if tricks_ally_cast || scepter_eclipse {
                 let is_ally = self.team.get(mark) == Some(&seat.team);
                 let ok_kind = self.kind.get(mark).is_some_and(|&k| {
@@ -961,6 +978,7 @@ impl World {
                 }
             } else if !self.can_swallow_ally(unit, ability.id, mark)
                 && !self.can_frostbite_own_clone(unit, ability.id, mark)
+                && !self.can_target_own_ice_spire(unit, ability.id, mark)
             {
                 if def.at_an_enemy && !self.hostile(unit, mark) {
                     return Err(RejectReason::WrongTargetKind);

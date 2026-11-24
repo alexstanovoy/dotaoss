@@ -1684,8 +1684,18 @@ fn add_modifiers<'a>(
                         .int(),
                 );
             }
-            ModifierKind::StatMod { delta, flags, .. }
-            | ModifierKind::Periodic { delta, flags, .. } => {
+            ModifierKind::StatMod { delta, flags, .. } => {
+                add_stat_delta(now, sums, delta, flags, wearer);
+            }
+            ModifierKind::Periodic {
+                effect,
+                mut delta,
+                flags,
+                ..
+            } => {
+                if effect == EffectId::LICH_FROST_SHIELD {
+                    delta.incoming_damage_pct = 0;
+                }
                 add_stat_delta(now, sums, delta, flags, wearer);
             }
             ModifierKind::Stacks {

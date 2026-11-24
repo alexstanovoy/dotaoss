@@ -48,9 +48,17 @@ impl World {
             ability_def(ability)?,
         );
         let own = target_side == side;
-        if (def.at_an_enemy && own)
-            || !def.targets.takes(target_kind, own)
-            || (own && on != caster && self.blocks_ally_targeting(on))
+        if matches!(ability, AbilityId::FROST_SHIELD | AbilityId::DEATH_CHARGE)
+            && !self.valid_lich_friendly_target(caster, ability, on)
+        {
+            return None;
+        }
+        let special_own = self.can_frostbite_own_clone(caster, ability, on)
+            || self.can_target_own_ice_spire(caster, ability, on);
+        if !special_own
+            && ((def.at_an_enemy && own)
+                || !def.targets.takes(target_kind, own)
+                || (own && on != caster && self.blocks_ally_targeting(on)))
         {
             return None;
         }

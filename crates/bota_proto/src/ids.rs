@@ -94,6 +94,10 @@ impl HeroId {
     pub const WRAITH_KING: HeroId = HeroId(20);
     /// Juggernaut, Yurnero.
     pub const JUGGERNAUT: HeroId = HeroId(21);
+    /// Zeus, the Lord of Heaven.
+    pub const ZEUS: HeroId = HeroId(22);
+    /// Lich, Ethreain.
+    pub const LICH: HeroId = HeroId(23);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -393,6 +397,32 @@ impl AbilityId {
     pub const BLADEFORM: AbilityId = AbilityId(207);
     /// Juggernaut's Omnislash (`juggernaut_omni_slash`): invulnerable multi-slash ultimate.
     pub const OMNISLASH: AbilityId = AbilityId(208);
+    /// Zeus's Arc Lightning (`zuus_arc_lightning`): chain-bouncing lightning bolt.
+    pub const ARC_LIGHTNING: AbilityId = AbilityId(209);
+    /// Zeus's Lightning Bolt (`zuus_lightning_bolt`): unit/ground lightning strike with ministun and True Sight.
+    pub const LIGHTNING_BOLT: AbilityId = AbilityId(210);
+    /// Zeus's Heavenly Jump (`zuus_heavenly_jump`): forward hop shocking and slowing nearby enemies.
+    pub const HEAVENLY_JUMP: AbilityId = AbilityId(211);
+    /// Zeus's Nimbus (`zuus_cloud`): Scepter-granted global storm cloud firing Lightning Bolts.
+    pub const NIMBUS: AbilityId = AbilityId(212);
+    /// Zeus's Lightning Hands (`zuus_lightning_hands`): Shard-granted toggle attack speed and Arc Lightning proc.
+    pub const LIGHTNING_HANDS: AbilityId = AbilityId(213);
+    /// Zeus's Thundergod's Wrath (`zuus_thundergods_wrath`): global strike and True Sight on all enemy heroes.
+    pub const THUNDERGODS_WRATH: AbilityId = AbilityId(214);
+    /// Zeus's Static Field (`zuus_static_field`): innate current-HP% damage on ability hits.
+    pub const STATIC_FIELD: AbilityId = AbilityId(215);
+    /// Lich's Frost Blast (`lich_frost_nova`): unit-targeted burst + AoE damage and slow.
+    pub const FROST_BLAST: AbilityId = AbilityId(216);
+    /// Lich's Frost Shield (`lich_frost_shield`): allied attack damage reduction and periodic AoE slow/damage pulse.
+    pub const FROST_SHIELD: AbilityId = AbilityId(217);
+    /// Lich's Sinister Gaze (`lich_sinister_gaze`): channeled hypnotic pull and mana drain.
+    pub const SINISTER_GAZE: AbilityId = AbilityId(218);
+    /// Lich's Ice Spire (`lich_ice_spire`): Shard-granted icicle ward with slow aura and Chain Frost bounce anchor.
+    pub const ICE_SPIRE: AbilityId = AbilityId(219);
+    /// Lich's Death Charge (`lich_death_charge`): innate nearby-death mana restore and allied creep sacrifice.
+    pub const DEATH_CHARGE: AbilityId = AbilityId(220);
+    /// Lich's Chain Frost (`lich_chain_frost`): bouncing frost orb with escalating damage and slow.
+    pub const CHAIN_FROST: AbilityId = AbilityId(221);
 }
 
 /// Selects one purchasable item.
@@ -1206,6 +1236,28 @@ impl EffectId {
     pub const BLADEFORM_LINGER: EffectId = EffectId(324);
     /// Juggernaut's active Omnislash invulnerability (`modifier_juggernaut_omnislash`).
     pub const OMNISLASH: EffectId = EffectId(325);
+    /// Zeus's Heavenly Jump airborne leap (`modifier_zuus_heavenly_jump`).
+    pub const ZEUS_HEAVENLY_JUMP: EffectId = EffectId(326);
+    /// Zeus's Heavenly Jump movement/attack/cast slow (`modifier_zuus_static_field_slow`).
+    pub const ZEUS_STATIC_FIELD_SLOW: EffectId = EffectId(327);
+    /// Zeus's Shard Lightning Hands toggle buff (`modifier_zuus_lightning_hands`).
+    pub const ZEUS_LIGHTNING_HANDS: EffectId = EffectId(328);
+    /// Zeus's Scepter Nimbus cloud marker (`modifier_zuus_cloud`).
+    pub const ZEUS_CLOUD: EffectId = EffectId(329);
+    /// Lich's Frost Blast movement and attack slow (`modifier_lich_frostnova_slow`).
+    pub const LICH_FROSTNOVA_SLOW: EffectId = EffectId(330);
+    /// Lich's Frost Shield allied buff (`modifier_lich_frost_shield`).
+    pub const LICH_FROST_SHIELD: EffectId = EffectId(331);
+    /// Lich's Frost Shield pulse movement slow (`modifier_lich_frost_shield_slow`).
+    pub const LICH_FROST_SHIELD_SLOW: EffectId = EffectId(332);
+    /// Lich's Sinister Gaze hypnotic pull debuff (`modifier_lich_sinister_gaze`).
+    pub const LICH_SINISTER_GAZE: EffectId = EffectId(333);
+    /// Lich's Chain Frost movement and attack slow (`modifier_lich_chainfrost_slow`).
+    pub const LICH_CHAINFROST_SLOW: EffectId = EffectId(334);
+    /// Lich's Shard Ice Spire ward marker (`modifier_lich_ice_spire`).
+    pub const LICH_ICE_SPIRE: EffectId = EffectId(335);
+    /// Lich's Shard Ice Spire aura slow (`modifier_lich_ice_spire_debuff`).
+    pub const LICH_ICE_SPIRE_DEBUFF: EffectId = EffectId(336);
 }
 
 /// An index into a unit's ability slots, as listed in

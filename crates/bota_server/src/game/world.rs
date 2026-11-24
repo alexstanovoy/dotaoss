@@ -968,6 +968,32 @@ impl World {
                     }
                 }
             }
+            if reset {
+                let chains: Vec<Entity> = self
+                    .entities
+                    .iter()
+                    .filter(|&e| self.chain.get(e).is_some_and(|c| c.source == entity))
+                    .collect();
+                for m in chains {
+                    self.chain.remove(m);
+                    self.despawn(m);
+                }
+                let tracked: Vec<(Entity, crate::game::TrackingProjectile)> = self
+                    .entities
+                    .iter()
+                    .filter_map(|e| {
+                        let p = *self.tracking.get(e)?;
+                        (p.owner == entity || p.target == entity).then_some((e, p))
+                    })
+                    .collect();
+                for (m, p) in tracked {
+                    if matches!(p.payload, crate::game::TrackingPayload::Assassinate { .. }) {
+                        self.clear_assassinate_mark(p.owner, p.target);
+                    }
+                    self.tracking.remove(m);
+                    self.despawn(m);
+                }
+            }
         }
     }
 }
@@ -1329,6 +1355,7 @@ impl World {
         self.tick_luna();
         self.tick_wraith_king();
         self.tick_juggernaut();
+        self.tick_zeus_and_lich_charges();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
