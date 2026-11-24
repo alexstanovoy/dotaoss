@@ -346,12 +346,8 @@ impl World {
             }
         })?;
         if self.alive(taunter)
+            && !self.is_out_of_world(taunter)
             && !self.stats.get(taunter).is_some_and(|s| s.invulnerable)
-            && !self.is_swallowed(taunter)
-            && !self.is_stormbolt_hidden(taunter)
-            && !self.is_switcheroo_hidden(taunter)
-            && !self.is_manta_hidden(taunter)
-            && !self.is_death_seeker_hidden(taunter)
         {
             Some(taunter)
         } else {
@@ -479,14 +475,55 @@ impl World {
         );
     }
 
+    /// Whether `unit` is currently banished out of the world (`Swallowed`, `StormboltHide`,
+    /// `VoodooSwitcheroo`, `DeathSeekerHide`, `MantaPhase`, `TricksOfTheTradePhase`).
+    pub(crate) fn is_out_of_world(&self, unit: Entity) -> bool {
+        self.stats.get(unit).is_some_and(|s| s.out_of_world)
+    }
+
+    /// Whether `unit` is currently lifted in a Cyclone (Eul's Scepter or Wind Waker).
+    pub(crate) fn is_cycloned(&self, unit: Entity) -> bool {
+        self.stats.get(unit).is_some_and(|s| s.cyclone)
+    }
+
+    /// Applies a basic enemy dispel (`Dispel::Buffs`, `DispelPower::Basic`) to `target`
+    /// unless dead or non-cyclone-invulnerable, refreshing stats immediately.
+    /// Allows enemy basic dispels to land on Cycloned targets (Dota 7.42).
+    #[allow(dead_code)]
+    pub(crate) fn dispel_enemy(&mut self, target: Entity) -> bool {
+        if self.is_spell_blocked_ext(target, true, true) {
+            return false;
+        }
+        self.dispel(
+            target,
+            crate::game::Dispel::Buffs,
+            crate::game::DispelPower::Basic,
+        );
+        self.refresh_stats_of(target);
+        true
+    }
+
     /// Whether `unit` cannot be targeted/struck by a spell (dead, invulnerable, or a
     /// spell-immune courier when `!pierces_immunity`). Under Dota 7.33+ Debuff Immunity,
     /// heroes and creeps are still struck; non-piercing debuffs are suppressed dormantly
     /// and non-piercing Pure damage is blocked in `hitting`.
     pub(crate) fn is_spell_blocked(&self, unit: Entity, pierces_immunity: bool) -> bool {
+        self.is_spell_blocked_ext(unit, pierces_immunity, false)
+    }
+
+    /// Like [`Self::is_spell_blocked`], except `dispels_cyclone` permits enemy dispels
+    /// (e.g. Nullifier / basic dispel) to target and dispel a Cycloned enemy (Dota 7.42).
+    pub(crate) fn is_spell_blocked_ext(
+        &self,
+        unit: Entity,
+        pierces_immunity: bool,
+        dispels_cyclone: bool,
+    ) -> bool {
         !self.alive(unit)
             || self.stats.get(unit).is_none_or(|s| {
-                s.invulnerable
+                let invuln = s.invulnerable && !(dispels_cyclone && s.cyclone && !s.out_of_world);
+                s.out_of_world
+                    || invuln
                     || (!pierces_immunity
                         && s.spell_immune
                         && self.kind.get(unit) == Some(&bota_proto::UnitKind::Courier))
@@ -989,9 +1026,8 @@ impl World {
                     ModifierKind::Taunted { .. } => {
                         let valid = modifier.source.is_some_and(|taunter| {
                             self.alive(taunter)
+                                && !self.is_out_of_world(taunter)
                                 && !self.stats.get(taunter).is_some_and(|s| s.invulnerable)
-                                && !self.is_swallowed(taunter)
-                                && !self.is_stormbolt_hidden(taunter)
                         });
                         if !valid && let Some(on_it) = self.modifiers.get_mut(entity) {
                             on_it.0.retain(|held| {

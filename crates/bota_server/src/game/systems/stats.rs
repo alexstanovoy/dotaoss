@@ -1058,7 +1058,9 @@ fn add_modifiers<'a>(
             | ModifierKind::StormboltHide
             | ModifierKind::VoodooSwitcheroo
             | ModifierKind::DeathSeekerHide
+            | ModifierKind::MantaPhase
             | ModifierKind::TricksOfTheTradePhase => {
+                now.out_of_world = true;
                 now.invulnerable = true;
                 now.hides = true;
                 now.true_sight_immune = true;
@@ -1338,6 +1340,7 @@ fn add_modifiers<'a>(
                 now.attack_speed += Fixed::from_int(bonus_as);
             }
             ModifierKind::Cyclone { movable_speed, .. } => {
+                now.cyclone = true;
                 now.invulnerable = true;
                 now.phased = true;
                 if movable_speed > 0 {
@@ -1418,9 +1421,6 @@ fn add_modifiers<'a>(
                 }
             }
             ModifierKind::ConsecratedBarrier { .. } => {}
-            ModifierKind::MantaPhase => {
-                now.invulnerable = true;
-            }
             ModifierKind::UnholyStrength { item, .. } => {
                 if let Some(def) = item_def(item) {
                     let dmg = def.value_int("unholy_bonus_damage");
@@ -1928,6 +1928,8 @@ fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
         tree_walking: kind.tree_walking,
         forced_move_immune: kind.forced_move_immune,
         phased: false,
+        out_of_world: false,
+        cyclone: false,
         invulnerable: kind.invulnerable,
         spell_immune: kind.spell_immune,
         aoe_bonus: 0,

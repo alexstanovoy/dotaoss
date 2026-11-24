@@ -58,6 +58,8 @@ pub(crate) fn stats() -> Stats {
         tree_walking: false,
         forced_move_immune: false,
         phased: false,
+        out_of_world: false,
+        cyclone: false,
         invulnerable: false,
         spell_immune: false,
         aoe_bonus: 0,

@@ -855,7 +855,12 @@ impl World {
             Target::None => user,
             Target::Pos(_) => return false,
         };
-        if !self.living_unit(on) || self.stats.get(on).is_none_or(|s| s.invulnerable) {
+        if !self.living_unit(on)
+            || self
+                .stats
+                .get(on)
+                .is_none_or(|s| s.out_of_world || s.invulnerable)
+        {
             return false;
         }
         let (Some(user_side), Some(on_side)) =

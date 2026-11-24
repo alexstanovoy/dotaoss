@@ -391,6 +391,7 @@ paths = [
     "crates/bota_server/src/game/components/growth.rs",
     "crates/bota_server/src/game/config/spawn_modifier.rs",
     "crates/bota_server/src/game/tests/cast.rs",
+    "crates/bota_server/src/game/tests/banish_motion.rs",
     "crates/bota_server/src/game/tests/auras.rs",
     "crates/bota_server/src/game/tests/barriers_and_regen.rs",
     "crates/bota_server/src/game/tests/talents.rs",
@@ -403,6 +404,7 @@ paths = [
 ]
 tests = [{ crate = "bota_server", target = "lib", filters = [
     "game::tests::cast::",
+    "game::tests::banish_motion::",
     "game::tests::auras::",
     "game::tests::barriers_and_regen::",
     "game::tests::talents::",

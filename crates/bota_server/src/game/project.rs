@@ -1293,20 +1293,105 @@ impl World {
     }
 
     fn forced_view(&self, entity: Entity) -> Option<bota_proto::ForcedView> {
-        let push = self.push.get(entity)?;
-        let Inflictor::Ability(ability) = push.inflictor else {
-            return None;
-        };
-        let phase = match push.phase {
-            crate::game::PushPhase::Ground => return None,
-            crate::game::PushPhase::Grip { .. } => bota_proto::ForcedPhase::Held,
-            crate::game::PushPhase::Arc { .. } => bota_proto::ForcedPhase::Airborne,
-        };
-        Some(bota_proto::ForcedView {
-            ability,
-            phase,
-            height: push.height(self.tick),
-        })
+        if let Some(push) = self.push.get(entity)
+            && let Inflictor::Ability(ability) = push.inflictor
+        {
+            let phase = match push.phase {
+                crate::game::PushPhase::Ground => None,
+                crate::game::PushPhase::Grip { .. } => Some(bota_proto::ForcedPhase::Held),
+                crate::game::PushPhase::Arc { .. } => Some(bota_proto::ForcedPhase::Airborne),
+            };
+            if let Some(phase) = phase {
+                return Some(bota_proto::ForcedView {
+                    ability,
+                    phase,
+                    height: push.height(self.tick),
+                });
+            }
+        }
+        // Cyclone (Eul's Scepter / Wind Waker) vertical lift arc (0..=250u).
+        if let Some(held) = self.modifiers.get(entity).and_then(|mods| {
+            mods.active()
+                .find(|m| matches!(m.kind, ModifierKind::Cyclone { .. }))
+        }) {
+            const CYCLONE_HEIGHT: i32 = 250;
+            let total = held.ticks_total.unwrap_or(1).max(1);
+            let left = held.ticks_left.unwrap_or(0).min(total);
+            if left > 0 {
+                let elapsed = total.saturating_sub(left).max(1);
+                let ramp = (total / 4).clamp(1, 9);
+                let progress = elapsed.min(left).min(ramp);
+                let raw =
+                    (i64::from(CYCLONE_HEIGHT) * i64::from(Fixed::ONE.raw) * i64::from(progress)
+                        / i64::from(ramp))
+                    .clamp(0, i32::MAX.into()) as i32;
+                return Some(bota_proto::ForcedView {
+                    ability: AbilityId(0),
+                    phase: bota_proto::ForcedPhase::Airborne,
+                    height: Fixed { raw },
+                });
+            }
+        }
+        // Slark Pounce airborne leap arc (0..=125u).
+        if let Some((dest, _)) = self
+            .modifiers
+            .get(entity)
+            .and_then(crate::game::SlarkState::active_pounce)
+            && let Some(pos) = self.pos(entity)
+        {
+            const POUNCE_HEIGHT: i32 = 125;
+            let total = i64::from(
+                bota_core::rules::units(if self.has_scepter(entity) {
+                    self.talented(entity, bota_core::rules::POUNCE_SCEPTER_DISTANCE_VALUE, 0)
+                        .int()
+                } else {
+                    bota_core::rules::POUNCE_DISTANCE
+                })
+                .raw,
+            )
+            .max(1);
+            let dx = i64::from(dest.x.raw) - i64::from(pos.x.raw);
+            let dy = i64::from(dest.y.raw) - i64::from(pos.y.raw);
+            let rem =
+                bota_core::isqrt64(dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy)))
+                    .min(total);
+            let done = (total - rem).max(1);
+            let raw = (4
+                * i128::from(POUNCE_HEIGHT)
+                * i128::from(Fixed::ONE.raw)
+                * i128::from(done)
+                * i128::from(rem.max(1))
+                / (i128::from(total) * i128::from(total)))
+            .clamp(1, i128::from(POUNCE_HEIGHT) * i128::from(Fixed::ONE.raw))
+                as i32;
+            return Some(bota_proto::ForcedView {
+                ability: AbilityId::POUNCE,
+                phase: bota_proto::ForcedPhase::Airborne,
+                height: Fixed { raw },
+            });
+        }
+        // Crystal Maiden Crystal Clone hop arc (0..=50u).
+        if let Some(hop) = self
+            .crystal_maiden
+            .clone_hops
+            .iter()
+            .find(|h| h.unit == entity && h.step_done < h.total_ticks)
+        {
+            const CLONE_HOP_HEIGHT: i32 = 50;
+            let span = i128::from(hop.total_ticks.max(1));
+            let age = i128::from(hop.step_done.max(1)).min(span);
+            let rem = (span - age).max(1);
+            let raw = (4 * i128::from(CLONE_HOP_HEIGHT) * i128::from(Fixed::ONE.raw) * age * rem
+                / (span * span))
+                .clamp(1, i128::from(CLONE_HOP_HEIGHT) * i128::from(Fixed::ONE.raw))
+                as i32;
+            return Some(bota_proto::ForcedView {
+                ability: AbilityId::CRYSTAL_CLONE,
+                phase: bota_proto::ForcedPhase::Airborne,
+                height: Fixed { raw },
+            });
+        }
+        None
     }
 
     /// The cast point an entity stands in: the ability it casts, none for

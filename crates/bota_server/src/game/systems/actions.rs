@@ -356,10 +356,9 @@ impl World {
     /// Runs one entity's action one tick on: the phase the tick began in is
     /// broken off or carried on, and what comes due after it is done.
     fn run_action(&mut self, entity: Entity) {
-        if self.is_swallowed(entity)
-            || self.is_stormbolt_hidden(entity)
-            || self.is_switcheroo_hidden(entity)
-            || self.is_manta_hidden(entity)
+        if (self.is_out_of_world(entity)
+            && !self.wears(entity, ModifierKind::TricksOfTheTradePhase))
+            || self.is_cycloned(entity)
         {
             return;
         }

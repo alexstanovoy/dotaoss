@@ -227,7 +227,13 @@ impl World {
         {
             return false;
         }
-        if self.is_spell_blocked(on, spec.pierces_immunity || ally) {
+        let dispels_cyclone = !ally
+            && spec.enemy_grants.iter().any(|&i| {
+                def.modifiers
+                    .get(usize::from(i))
+                    .is_some_and(|m| m.continuous_dispel)
+            });
+        if self.is_spell_blocked_ext(on, spec.pierces_immunity || ally, dispels_cyclone) {
             return false;
         }
         let reach =
@@ -361,7 +367,14 @@ impl World {
         }
         match def.effect {
             bota_core::UseSpec::TargetEffect(spec) => {
-                if self.is_spell_blocked(target, spec.pierces_immunity || ally) {
+                let dispels_cyclone = !ally
+                    && spec.enemy_grants.iter().any(|&i| {
+                        def.modifiers
+                            .get(usize::from(i))
+                            .is_some_and(|m| m.continuous_dispel)
+                    });
+                if self.is_spell_blocked_ext(target, spec.pierces_immunity || ally, dispels_cyclone)
+                {
                     return;
                 }
                 self.apply_target_effect(proj.owner, target, item, def, spec, ally);

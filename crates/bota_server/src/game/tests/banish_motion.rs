@@ -1,0 +1,371 @@
+//! Regression tests for AR-4: unified `out_of_world` banish state, Cyclone dispellability +
+//! wire `ForcedView` height arc, breakable `PounceLeash`, and forced-motion interruption for
+//! `Pounce` and `CrystalCloneHop`.
+
+use bota_core::{ModifierKind, item_def, rules};
+use bota_proto::{
+    AbilityId, Angle, EffectId, Fixed, ForcedPhase, HeroId, Inflictor, ItemId, Order, SlotId,
+    Target, Vec2,
+};
+
+use super::hero_harness::{HeroTestFixture, grant_shard};
+use crate::game::{ItemStack, Modifier, UnitOrder, wire_id};
+
+fn give_item(fx: &mut HeroTestFixture, unit: crate::game::Entity, item: ItemId) -> usize {
+    let slot_id = fx.world.owner.get(unit).copied().unwrap_or(SlotId(0));
+    let def = item_def(item).expect("item registered");
+    let stack = ItemStack::granted(item, slot_id, fx.world.tick, def.charges);
+    let bag = fx.world.inventory.get_mut(unit).expect("inventory");
+    let slot = bag
+        .slots
+        .iter()
+        .take(rules::INVENTORY_SLOTS)
+        .position(Option::is_none)
+        .expect("free inventory slot");
+    bag.slots[slot] = Some(stack);
+    fx.world.refresh_stats_of(unit);
+    slot
+}
+
+#[test]
+fn manta_phase_sets_out_of_world_hides_from_enemies_and_breaks_taunt() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 150);
+    fx.world.all_vision = false;
+    let (hero, foe) = (fx.hero, fx.foe);
+    let slot = give_item(&mut fx, hero, ItemId::MANTA);
+    fx.world.mana.get_mut(hero).expect("mana").mana = Fixed::from_int(500);
+    fx.world.refresh_stats();
+    fx.world.refresh_sight();
+
+    assert!(
+        fx.world.can_see_of(foe, hero),
+        "enemy sees hero before Manta split"
+    );
+
+    // Hero taunts foe, then activates Manta Style.
+    fx.world.apply_taunt(
+        hero,
+        foe,
+        Inflictor::Ability(AbilityId::BERSERKERS_CALL),
+        EffectId::BERSERKERS_CALL,
+        90,
+    );
+    assert!(fx.world.taunted(foe), "foe is taunted before Manta");
+
+    let mut events = Vec::new();
+    assert!(fx.world.use_item(hero, slot, Target::None, &mut events));
+    fx.world.refresh_sight();
+
+    let st = fx.world.stats.get(hero).expect("stats");
+    assert!(fx.world.is_out_of_world(hero));
+    assert!(
+        st.out_of_world && st.invulnerable && st.hides && st.true_sight_immune && st.phased,
+        "MantaPhase must set full out_of_world banish flags"
+    );
+    assert!(
+        !fx.world.can_see_of(foe, hero),
+        "hero must be hidden from enemies during Manta 3-tick split"
+    );
+    assert!(
+        fx.world.is_spell_blocked(hero, true),
+        "banished hero must be untargetable during Manta split"
+    );
+    assert!(
+        !fx.world.taunted(foe),
+        "Manta banish must immediately break active taunt"
+    );
+
+    fx.step(1);
+    assert!(
+        !fx.has_modifier(foe, |m| matches!(m.kind, ModifierKind::Taunted { .. })),
+        "Taunted modifier must be cleaned up when taunter enters MantaPhase"
+    );
+}
+
+#[test]
+fn tricks_of_the_trade_sets_out_of_world_breaks_taunt_and_completes_channel() {
+    let mut fx = HeroTestFixture::new(HeroId::RIKI, 150);
+    fx.set_level_and_skills(fx.hero, 7, [1, 1, 4, 1]);
+    fx.world.mana.get_mut(fx.hero).expect("mana").mana = Fixed::from_int(500);
+    fx.world.refresh_stats();
+
+    fx.world.apply_taunt(
+        fx.hero,
+        fx.foe,
+        Inflictor::Ability(AbilityId::BERSERKERS_CALL),
+        EffectId::BERSERKERS_CALL,
+        90,
+    );
+    assert!(fx.world.taunted(fx.foe));
+
+    let hp_before = fx.hp(fx.foe);
+    fx.cast(0, 2, Target::Pos(fx.mid));
+    fx.step(10);
+
+    assert!(
+        fx.wears(fx.hero, ModifierKind::TricksOfTheTradePhase),
+        "Riki must remain in TricksOfTheTradePhase during channel"
+    );
+    assert!(
+        fx.world.is_out_of_world(fx.hero),
+        "TricksOfTheTradePhase must set out_of_world"
+    );
+    assert!(
+        !fx.has_modifier(fx.foe, |m| matches!(m.kind, ModifierKind::Taunted { .. })),
+        "TricksOfTheTradePhase must clear Taunted on foe"
+    );
+
+    // Let the channel run to completion and verify attacks landed.
+    fx.step(60);
+    assert!(
+        !fx.wears(fx.hero, ModifierKind::TricksOfTheTradePhase),
+        "TricksOfTheTradePhase ends cleanly after channel completes"
+    );
+    assert!(
+        fx.hp(fx.foe) < hp_before,
+        "Riki's Tricks channel must NOT be cancelled by run_action and must damage foe"
+    );
+}
+
+#[test]
+fn cyclone_projects_forced_view_height_and_is_dispellable_by_enemy_nullifier() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 300);
+    let (hero, foe) = (fx.hero, fx.foe);
+    let nullifier_id = bota_core::ITEMS
+        .iter()
+        .find(|d| d.key == "item_nullifier")
+        .expect("item_nullifier")
+        .id;
+    let nullifier_slot = give_item(&mut fx, hero, nullifier_id);
+    let euls_slot = give_item(&mut fx, foe, ItemId::CYCLONE);
+    fx.world.mana.get_mut(hero).expect("mana").mana = Fixed::from_int(1000);
+    fx.world.mana.get_mut(foe).expect("mana").mana = Fixed::from_int(1000);
+    fx.world.refresh_stats();
+
+    // Foe self-casts Eul's Scepter (2.5s = 75 ticks).
+    let mut events = Vec::new();
+    assert!(fx.world.use_item(foe, euls_slot, Target::None, &mut events));
+    fx.step(5);
+
+    assert!(fx.world.is_cycloned(foe));
+    assert!(fx.world.stats.get(foe).expect("stats").invulnerable);
+    assert!(
+        fx.world.is_spell_blocked(foe, false),
+        "normal non-dispelling spells must still be blocked by Cyclone invulnerability"
+    );
+
+    // Wire projection must expose non-zero Airborne ForcedView height while Cycloned.
+    let view = fx.world.view_full();
+    let foe_view = view
+        .units
+        .iter()
+        .find(|u| u.id == wire_id(foe))
+        .expect("foe in snapshot");
+    let forced = foe_view
+        .forced
+        .expect("Cycloned unit must project ForcedView");
+    assert_eq!(forced.phase, ForcedPhase::Airborne);
+    assert!(
+        forced.height > Fixed::ZERO,
+        "Cyclone ForcedView height must be positive (got {:?})",
+        forced.height
+    );
+
+    // Enemy Nullifier CAN target and dispel the Cycloned foe early!
+    assert!(
+        fx.world.use_item(
+            hero,
+            nullifier_slot,
+            Target::Unit(wire_id(foe)),
+            &mut events
+        ),
+        "enemy Nullifier must be allowed to target a Cycloned enemy"
+    );
+    // Nullifier projectile travels at 1100 u/s over 300u (~9 ticks), well before 75t Cyclone ends.
+    fx.step(15);
+    assert!(
+        !fx.world.is_cycloned(foe),
+        "Nullifier must dispel Cyclone early"
+    );
+    assert!(
+        !fx.world.stats.get(foe).expect("stats").invulnerable,
+        "dispelling Cyclone must end invulnerability early"
+    );
+    let after_view = fx.world.view_full();
+    let after_foe = after_view
+        .units
+        .iter()
+        .find(|u| u.id == wire_id(foe))
+        .expect("foe in snapshot");
+    assert!(
+        after_foe.forced.is_none(),
+        "ForcedView must clear once Cyclone is dispelled"
+    );
+
+    // Also verify direct basic enemy dispel (`dispel_enemy`) strips Wind Waker Cyclone.
+    let ww_slot = give_item(&mut fx, foe, ItemId::WIND_WAKER);
+    assert!(fx.world.use_item(foe, ww_slot, Target::None, &mut events));
+    assert!(fx.world.is_cycloned(foe));
+    assert!(fx.world.dispel_enemy(foe));
+    assert!(!fx.world.is_cycloned(foe));
+    assert!(!fx.world.stats.get(foe).expect("stats").invulnerable);
+}
+
+#[test]
+fn slark_pounce_leash_clamps_normal_walk_but_breaks_on_cross_map_displacement() {
+    let mut fx = HeroTestFixture::new(HeroId::SLARK, 200);
+    fx.set_level_and_skills(fx.hero, 7, [1, 4, 1, 0]);
+    fx.world.transform.get_mut(fx.hero).expect("t").facing = Angle::default();
+    let anchor = fx.world.pos(fx.foe).expect("foe pos");
+    let leash = crate::game::SlarkState::pounce_leash_mod(anchor);
+    fx.world
+        .apply_ability_mod(fx.foe, leash, Some(fx.hero), AbilityId::POUNCE, Some(120));
+    fx.world.refresh_stats_of(fx.foe);
+
+    // Normal walking away from the anchor must clamp at leash_radius (400u) and keep the leash.
+    let walk_dest = anchor + Vec2::from_ints(1500, 0);
+    fx.order(
+        1,
+        Order::Move {
+            target: Target::Pos(walk_dest),
+        },
+    );
+    fx.step(45);
+    let clamped_pos = fx.world.pos(fx.foe).expect("pos");
+    assert!(
+        clamped_pos.within(anchor, rules::units(rules::POUNCE_LEASH_RADIUS + 2)),
+        "normal walk must stay clamped at leash_radius (anchor={anchor:?}, pos={clamped_pos:?})"
+    );
+    assert!(
+        fx.has_modifier(fx.foe, |m| matches!(
+            m.kind,
+            ModifierKind::PounceLeash { .. }
+        )),
+        "normal walk at perimeter must keep PounceLeash active"
+    );
+
+    // Cross-map displacement (e.g., finishing an already-channeling TP to fountain 7,000u away)
+    // must BREAK the leash cleanly instead of rubber-banding the hero back across the map!
+    let fountain_pos = Vec2::from_ints(2000, 2000);
+    fx.world.set_order(fx.foe, UnitOrder::Stand);
+    fx.world.transform.get_mut(fx.foe).expect("t").pos = fountain_pos;
+    fx.step(1);
+
+    assert!(
+        !fx.has_modifier(fx.foe, |m| matches!(
+            m.kind,
+            ModifierKind::PounceLeash { .. }
+        )),
+        "displacing beyond leash_radius + 100u must break PounceLeash cleanly"
+    );
+    let final_pos = fx.world.pos(fx.foe).expect("pos");
+    assert!(
+        final_pos.within(fountain_pos, Fixed::from_int(50)),
+        "hero must stay at fountain destination without rubber-banding (got {final_pos:?})"
+    );
+}
+
+#[test]
+fn stun_and_meat_hook_interrupt_pounce_leap_and_crystal_clone_hop() {
+    // 1. Stun interrupts Slark Pounce leap and clears ForcedView.
+    let mut fx = HeroTestFixture::new(HeroId::SLARK, 1500);
+    fx.set_level_and_skills(fx.hero, 7, [1, 4, 1, 0]);
+    fx.world.transform.get_mut(fx.hero).expect("t").facing = Angle::default();
+    assert!(fx.world.cast_pounce(fx.hero, 3).is_some());
+    fx.step(2);
+    assert!(
+        fx.has_modifier(fx.hero, |m| matches!(m.kind, ModifierKind::Pounce { .. })),
+        "Slark is mid-Pounce"
+    );
+    let pounce_view = fx.world.view_full();
+    let slark_forced = pounce_view
+        .units
+        .iter()
+        .find(|u| u.id == wire_id(fx.hero))
+        .and_then(|u| u.forced)
+        .expect("Pounce must project ForcedView");
+    assert_eq!(slark_forced.ability, AbilityId::POUNCE);
+    assert_eq!(slark_forced.phase, ForcedPhase::Airborne);
+    assert!(slark_forced.height > Fixed::ZERO);
+
+    let pos_at_stun = fx.world.pos(fx.hero).expect("pos");
+    fx.world.put_modifier(
+        fx.hero,
+        Modifier::new(ModifierKind::Stunned, Some(fx.foe), None, Some(30)),
+    );
+    fx.step(5);
+    assert!(
+        !fx.has_modifier(fx.hero, |m| matches!(m.kind, ModifierKind::Pounce { .. })),
+        "Stun must interrupt Slark Pounce leap"
+    );
+    assert_eq!(
+        fx.world.pos(fx.hero).expect("pos"),
+        pos_at_stun,
+        "stunned Slark must stop moving immediately"
+    );
+
+    // 2. Stun interrupts Crystal Maiden CrystalCloneHop and clears ForcedView.
+    let mut cm_fx = HeroTestFixture::new(HeroId::CRYSTAL_MAIDEN, 1500);
+    cm_fx.set_level_and_skills(cm_fx.hero, 12, [4, 4, 1, 2]);
+    grant_shard(&mut cm_fx.world, cm_fx.hero);
+    let aim = cm_fx.mid + Vec2::from_ints(500, 0);
+    assert!(cm_fx.world.cast_crystal_clone(cm_fx.hero, Target::Pos(aim)));
+    cm_fx.step(1);
+    assert!(
+        !cm_fx.world.crystal_maiden.clone_hops.is_empty(),
+        "CM is mid-CrystalCloneHop"
+    );
+    let cm_view = cm_fx.world.view_full();
+    let cm_forced = cm_view
+        .units
+        .iter()
+        .find(|u| u.id == wire_id(cm_fx.hero))
+        .and_then(|u| u.forced)
+        .expect("CrystalCloneHop must project ForcedView");
+    assert_eq!(cm_forced.ability, AbilityId::CRYSTAL_CLONE);
+    assert_eq!(cm_forced.phase, ForcedPhase::Airborne);
+    assert!(cm_forced.height > Fixed::ZERO);
+
+    let cm_pos_at_stun = cm_fx.world.pos(cm_fx.hero).expect("pos");
+    cm_fx.world.put_modifier(
+        cm_fx.hero,
+        Modifier::new(ModifierKind::Stunned, Some(cm_fx.foe), None, Some(30)),
+    );
+    cm_fx.step(5);
+    assert!(
+        cm_fx.world.crystal_maiden.clone_hops.is_empty(),
+        "Stun must interrupt CrystalCloneHop"
+    );
+    let cm_after = cm_fx.world.pos(cm_fx.hero).expect("pos");
+    // Hull separation from the statue at `cm_fx.mid` may ease CM out to ~48u,
+    // well short of the 275u hop destination.
+    assert!(
+        cm_after.x - cm_pos_at_stun.x < Fixed::from_int(30),
+        "stunned CM must stop sliding immediately (at_stun={cm_pos_at_stun:?}, after={cm_after:?})"
+    );
+
+    // 3. Meat Hook interrupts Slark Pounce leap and pulls Slark toward Pudge.
+    let mut hook_fx = HeroTestFixture::new(HeroId::SLARK, 400);
+    hook_fx.set_level_and_skills(hook_fx.hero, 7, [1, 4, 1, 0]);
+    hook_fx.set_level_and_skills(hook_fx.foe, 7, [4, 1, 1, 1]);
+    hook_fx.world.mana.get_mut(hook_fx.foe).expect("mana").mana = Fixed::from_int(500);
+    hook_fx.world.refresh_stats();
+    // Face Slark perpendicular (north) while Pudge hooks west straight at Slark.
+    hook_fx
+        .world
+        .transform
+        .get_mut(hook_fx.hero)
+        .expect("t")
+        .facing = Angle { brads: 16384 };
+    hook_fx.cast(1, 0, Target::Pos(hook_fx.mid));
+    hook_fx.step(9); // wait Pudge hook cast point (0.3s = 9 ticks)
+    assert!(hook_fx.world.cast_pounce(hook_fx.hero, 3).is_some());
+    hook_fx.step(12);
+    assert!(
+        !hook_fx.has_modifier(hook_fx.hero, |m| matches!(
+            m.kind,
+            ModifierKind::Pounce { .. }
+        )),
+        "Meat Hook must interrupt active Pounce leap"
+    );
+}

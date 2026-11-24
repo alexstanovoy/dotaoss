@@ -402,7 +402,15 @@ impl World {
         }
         let hops = std::mem::take(&mut self.crystal_maiden.clone_hops);
         for mut hop in hops {
-            let Some(delta) = self.alive(hop.unit).then(|| hop.next_delta()).flatten() else {
+            let interrupted = self.held(hop.unit)
+                || self.held_by_hook(hop.unit)
+                || self.push.contains(hop.unit)
+                || self.is_out_of_world(hop.unit)
+                || self.is_cycloned(hop.unit);
+            let Some(delta) = (self.alive(hop.unit) && !interrupted)
+                .then(|| hop.next_delta())
+                .flatten()
+            else {
                 continue;
             };
             if delta > 0

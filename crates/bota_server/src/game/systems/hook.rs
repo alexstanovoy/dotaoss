@@ -182,9 +182,16 @@ impl World {
         }
         hook.caught =
             (!self.stats.get(caught).is_some_and(|s| s.forced_move_immune)).then_some(caught);
-        if hook.caught.is_some() && self.push.get(caught).is_some_and(|push| push.carries()) {
-            self.push.remove(caught);
-            self.forget_walk(caught);
+        if hook.caught.is_some() {
+            if self.push.get(caught).is_some_and(|push| push.carries()) {
+                self.push.remove(caught);
+                self.forget_walk(caught);
+            }
+            if let Some(mods) = self.modifiers.get_mut(caught) {
+                mods.0
+                    .retain(|h| !matches!(h.kind, bota_core::ModifierKind::Pounce { .. }));
+            }
+            self.crystal_maiden.clone_hops.retain(|h| h.unit != caught);
         }
         if !enemy {
             return;

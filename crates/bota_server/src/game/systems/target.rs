@@ -99,11 +99,9 @@ impl World {
         let Some(&kind) = self.kind.get(target) else {
             return false;
         };
-        if self
-            .stats
-            .get(target)
-            .is_some_and(|stats| stats.invulnerable || (kind_def(kind).creep && stats.glyph))
-        {
+        if self.stats.get(target).is_some_and(|stats| {
+            stats.out_of_world || stats.invulnerable || (kind_def(kind).creep && stats.glyph)
+        }) {
             return false;
         }
         self.spell_reaches(ability, target)
@@ -122,7 +120,9 @@ impl World {
             Some(mine),
             Some(theirs),
             self.alive(target),
-            self.stats.get(target).is_some_and(|s| s.invulnerable),
+            self.stats
+                .get(target)
+                .is_some_and(|s| s.out_of_world || s.invulnerable),
         ) {
             return false;
         }
@@ -298,7 +298,10 @@ impl World {
             return false;
         };
         if mine != theirs {
-            return !self.stats.get(on).is_some_and(|s| s.invulnerable);
+            return !self
+                .stats
+                .get(on)
+                .is_some_and(|s| s.out_of_world || s.invulnerable);
         }
         self.deniable(on)
     }

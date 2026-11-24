@@ -255,8 +255,17 @@ impl World {
         }
     }
 
+    /// Extra distance beyond `leash_radius` at which a displaced victim breaks Pounce Leash
+    /// (e.g., completing an already-channeling TP, Meat Hook, Force Staff, or Blink).
+    const POUNCE_LEASH_BREAK_MARGIN: i32 = 100;
+
     pub(crate) fn enforce_pounce_leashes(&mut self) {
-        let clamped: Vec<(Entity, Vec2, Fixed)> = self
+        enum LeashAction {
+            Clamp(Entity, Vec2, Fixed),
+            Break(Entity),
+        }
+        let margin = rules::units(Self::POUNCE_LEASH_BREAK_MARGIN);
+        let actions: Vec<LeashAction> = self
             .entities
             .iter()
             .filter_map(|e| {
@@ -264,12 +273,28 @@ impl World {
                     .alive(e)
                     .then(|| self.modifiers.get(e).and_then(SlarkState::pounce_leash))
                     .flatten()?;
-                (!self.pos(e)?.within(a, lim)).then_some((e, a, lim))
+                let pos = self.pos(e)?;
+                if pos.within(a, lim) {
+                    return None;
+                }
+                if !pos.within(a, lim + margin) {
+                    Some(LeashAction::Break(e))
+                } else {
+                    Some(LeashAction::Clamp(e, a, lim))
+                }
             })
             .collect();
-        for (e, a, lim) in clamped {
-            if let Some(t) = self.transform.get_mut(e) {
-                t.pos = move_towards(a, t.pos, lim);
+        for action in actions {
+            match action {
+                LeashAction::Clamp(e, a, lim) => {
+                    if let Some(t) = self.transform.get_mut(e) {
+                        t.pos = move_towards(a, t.pos, lim);
+                    }
+                }
+                LeashAction::Break(e) => {
+                    self.clear_mod(e, |k| matches!(k, ModifierKind::PounceLeash { .. }));
+                    self.refresh_stats_of(e);
+                }
             }
         }
     }
@@ -359,7 +384,12 @@ impl World {
             .collect();
         let base_latch_r = rules::units(rules::POUNCE_RADIUS);
         for (s, dest, level) in leapers {
-            let Some(from) = self.pos(s).filter(|_| self.alive(s)) else {
+            let interrupted = self.held(s)
+                || self.held_by_hook(s)
+                || self.push.contains(s)
+                || self.is_out_of_world(s)
+                || self.is_cycloned(s);
+            let Some(from) = self.pos(s).filter(|_| self.alive(s) && !interrupted) else {
                 self.clear_mod(s, |k| matches!(k, ModifierKind::Pounce { .. }));
                 continue;
             };

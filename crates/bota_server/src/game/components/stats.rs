@@ -161,6 +161,12 @@ pub struct Stats {
     pub forced_move_immune: bool,
     /// Whether it walks through the bodies in its way.
     pub phased: bool,
+    /// Whether it is banished out of the world (Swallowed, StormboltHide, VoodooSwitcheroo,
+    /// DeathSeekerHide, MantaPhase, TricksOfTheTradePhase): implies invulnerable, hidden,
+    /// true-sight-immune, untargetable, and phased.
+    pub out_of_world: bool,
+    /// Whether it is currently lifted in a Cyclone (Eul's Scepter or Wind Waker).
+    pub cyclone: bool,
     /// Whether damage passes it by.
     pub invulnerable: bool,
     /// Whether an enemy's spell passes it by unless the spell pierces it.

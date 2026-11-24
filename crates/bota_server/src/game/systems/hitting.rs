@@ -207,7 +207,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                 riders: blow.riders,
             });
         }
-        if !standing || stat.invulnerable || shielded || passes_by {
+        if !standing || stat.out_of_world || stat.invulnerable || shielded || passes_by {
             continue;
         }
         if let Some(side) = blow.blockable_source_team

@@ -51,10 +51,6 @@ pub(crate) fn rapier_muted_for(holder: Option<SlotId>, stack: &ItemStack) -> boo
 impl World {
     // ── Manta Style ──────────────────────────────────────────────────────────
 
-    pub(crate) fn is_manta_hidden(&self, unit: Entity) -> bool {
-        self.wears(unit, ModifierKind::MantaPhase)
-    }
-
     pub(crate) fn begin_manta(&mut self, hero: Entity) -> bool {
         if !self.alive(hero) || self.hero.get(hero).is_none() {
             return false;

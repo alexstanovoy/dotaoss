@@ -9,6 +9,7 @@ mod auras;
 mod axe;
 mod backdoor;
 mod backpack_grace;
+mod banish_motion;
 mod barriers_and_regen;
 mod base_blockers;
 mod bottle;

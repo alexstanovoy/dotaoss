@@ -526,6 +526,10 @@ impl World {
         if !self.alive(entity)
             || total_ticks == 0
             || step_done >= total_ticks
+            || self.held_by_hook(entity)
+            || self.push.contains(entity)
+            || self.is_out_of_world(entity)
+            || self.is_cycloned(entity)
             || self.stats.get(entity).is_some_and(|s| s.forced_move_immune)
         {
             return;
