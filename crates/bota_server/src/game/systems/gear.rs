@@ -518,7 +518,7 @@ pub(crate) fn carried_bonus_for_holder_neutral(
         total.lifesteal_pct += scaled.lifesteal_pct;
         total.spell_lifesteal_pct += scaled.spell_lifesteal_pct;
         total.restoration_amp_bp =
-            bota_core::resist_both(total.restoration_amp_bp, scaled.restoration_amp_bp);
+            bota_core::amp_both(total.restoration_amp_bp, scaled.restoration_amp_bp);
         total.spell_amp_pct += scaled.spell_amp_pct;
         total.status_resist_bp =
             bota_core::resist_both(total.status_resist_bp, scaled.status_resist_bp);

@@ -429,19 +429,22 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             now.ethereal = true;
             let_more_magic_through(&mut now, pct);
         }
-        // Positive and negative Health Restoration stack separately (Dota 7.39).
-        let restoration_amp_bp = carried
-            .as_ref()
-            .map_or(0, |carried| carried.restoration_amp_bp)
-            + sums.restoration_amp_bp;
-        let restoration_keep_bp = sums.restoration_keep_bp
-            * (rules::NOMINAL_BP - sums.restoration_cut_bp)
-            / rules::NOMINAL_BP;
-        let before_redirect =
-            (restoration_keep_bp + restoration_amp_bp).clamp(0, 2 * rules::NOMINAL_BP);
-        now.restoration_bp = (restoration_amp_bp
-            + restoration_keep_bp * (100 - sums.restoration_redirect_pct) / 100)
-            .clamp(0, 2 * rules::NOMINAL_BP);
+        // Dota 7.42: all Health Restoration amplifications and reductions stack multiplicatively.
+        let mut restoration_factor_bp = sums.restoration_factor_bp;
+        if let Some(carried) = &carried
+            && carried.restoration_amp_bp != 0
+        {
+            restoration_factor_bp =
+                scale_restoration(restoration_factor_bp, carried.restoration_amp_bp);
+        }
+        if sums.restoration_cut_bp > 0 {
+            restoration_factor_bp =
+                scale_restoration(restoration_factor_bp, -sums.restoration_cut_bp);
+        }
+        let before_redirect = restoration_factor_bp.clamp(0, 2 * rules::NOMINAL_BP);
+        let redirect_pct = sums.restoration_redirect_pct.clamp(0, 100);
+        now.restoration_bp = (i64::from(before_redirect) * i64::from(100 - redirect_pct) / 100)
+            .clamp(0, i64::from(2 * rules::NOMINAL_BP)) as i32;
         now.restoration_redirect_bp = (before_redirect - now.restoration_bp).max(0);
         // Dust of Appearance slows only units that are currently invisible (and revealable),
         // evaluated before `reveals()` clears `now.hides`.
@@ -771,8 +774,9 @@ struct Sums {
     /// attacks laid: Dota's Frost-based items do not stack, "the highest
     /// values take priority" (7.39).
     restoration_cut_bp: i32,
-    restoration_amp_bp: i32,
-    restoration_keep_bp: i32,
+    /// Multiplicative Health Restoration factor accumulated from active modifiers,
+    /// in basis points (`rules::NOMINAL_BP` = 100%).
+    restoration_factor_bp: i32,
     restoration_redirect_pct: i32,
     mana_regen_amp_pct: i32,
     /// Basis points of pace lost to the strongest of what attacks laid, added to other slows.
@@ -798,8 +802,7 @@ impl Sums {
             bonus_damage: 0,
             bonus_spread: 0,
             restoration_cut_bp: 0,
-            restoration_amp_bp: 0,
-            restoration_keep_bp: rules::NOMINAL_BP,
+            restoration_factor_bp: rules::NOMINAL_BP,
             restoration_redirect_pct: 0,
             mana_regen_amp_pct: 0,
             laid_slow_bp: 0,
@@ -1021,8 +1024,9 @@ fn add_modifiers<'a>(
                 }
                 match super::restoration::effect(held, modifiers) {
                     Some(super::restoration::Effect::Cut(pct)) => {
-                        sums.restoration_keep_bp =
-                            cut_rate(sums.restoration_keep_bp, pct * rules::NOMINAL_BP / 100);
+                        let cut_bp = pct.clamp(0, 100) * rules::NOMINAL_BP / 100;
+                        sums.restoration_factor_bp =
+                            scale_restoration(sums.restoration_factor_bp, -cut_bp);
                     }
                     Some(super::restoration::Effect::Redirect { pct, .. }) => {
                         sums.restoration_redirect_pct =
@@ -1045,10 +1049,9 @@ fn add_modifiers<'a>(
             } => {
                 sums.pace.change(-i32::from(slow_pct).clamp(0, 100));
                 if regen_cut_pct > 0 {
-                    sums.restoration_keep_bp = cut_rate(
-                        sums.restoration_keep_bp,
-                        i32::from(regen_cut_pct) * rules::NOMINAL_BP / 100,
-                    );
+                    let cut_bp = i32::from(regen_cut_pct).clamp(0, 100) * rules::NOMINAL_BP / 100;
+                    sums.restoration_factor_bp =
+                        scale_restoration(sums.restoration_factor_bp, -cut_bp);
                 }
             }
             ModifierKind::Swallowed { .. }
@@ -1219,16 +1222,15 @@ fn add_modifiers<'a>(
             } => {
                 let cut = i32::from(magic_resist_cut_pct);
                 sums.ethereal_pct = Some(sums.ethereal_pct.map_or(cut, |had| had.max(cut)));
-                sums.restoration_amp_bp += i32::from(heal_bonus_pct) * 100;
+                sums.restoration_factor_bp =
+                    scale_restoration(sums.restoration_factor_bp, i32::from(heal_bonus_pct) * 100);
                 sums.mana_regen_amp_pct += i32::from(heal_bonus_pct);
             }
             ModifierKind::HeartstopperAura {
                 heal_reduction_pct, ..
             } if heal_reduction_pct > 0 => {
-                sums.restoration_keep_bp = cut_rate(
-                    sums.restoration_keep_bp,
-                    i32::from(heal_reduction_pct) * rules::NOMINAL_BP / 100,
-                );
+                let cut_bp = i32::from(heal_reduction_pct).clamp(0, 100) * rules::NOMINAL_BP / 100;
+                sums.restoration_factor_bp = scale_restoration(sums.restoration_factor_bp, -cut_bp);
             }
             ModifierKind::Guarded { armor, .. } => {
                 now.armor += kept(wearer.illusion, Fixed::from_int(armor));
@@ -1389,12 +1391,13 @@ fn add_modifiers<'a>(
             } => {
                 if restoration_cut_pct > 0 {
                     let cut = i32::from(restoration_cut_pct).clamp(0, 100) * 100;
-                    sums.restoration_keep_bp =
-                        sums.restoration_keep_bp * (rules::NOMINAL_BP - cut) / rules::NOMINAL_BP;
+                    sums.restoration_factor_bp =
+                        scale_restoration(sums.restoration_factor_bp, -cut);
                 }
             }
             ModifierKind::HealAmpBuff { amp_pct, .. } => {
-                sums.restoration_amp_bp += amp_pct * 100;
+                sums.restoration_factor_bp =
+                    scale_restoration(sums.restoration_factor_bp, amp_pct * 100);
             }
             ModifierKind::BloodslingerDebuff {
                 slow_min_pct,
@@ -1660,9 +1663,20 @@ fn add_buff(now: &mut Stats, sums: &mut Sums, buff: &Buff, level: u8, wearer: We
     sums.pace.change(of(Stat::MovePct));
     now.attack_speed += Fixed::from_int(of(Stat::AttackSpeed));
     now.move_speed += Fixed::from_int(of(Stat::MoveFlat));
-    sums.restoration_keep_bp =
-        sums.restoration_keep_bp * (100 - of(Stat::RestorationCutPct).clamp(0, 100)) / 100;
-    sums.restoration_amp_bp += of(Stat::RestorationAmpPct) * rules::NOMINAL_BP / 100;
+    let restoration_cut = of(Stat::RestorationCutPct).clamp(0, 100);
+    if restoration_cut != 0 {
+        sums.restoration_factor_bp = scale_restoration(
+            sums.restoration_factor_bp,
+            -(restoration_cut * rules::NOMINAL_BP / 100),
+        );
+    }
+    let restoration_amp = of(Stat::RestorationAmpPct);
+    if restoration_amp != 0 {
+        sums.restoration_factor_bp = scale_restoration(
+            sums.restoration_factor_bp,
+            restoration_amp * rules::NOMINAL_BP / 100,
+        );
+    }
     now.armor += kept(wearer.illusion, Fixed::from_int(of(Stat::Armor)));
     now.armor += kept(
         wearer.illusion,
@@ -1789,6 +1803,16 @@ fn combined_scale(total_delta: i32) -> i32 {
     rules::NOMINAL_BP
         .saturating_add(total_delta)
         .clamp(ModifierSpec::MIN_SCALE, ModifierSpec::MAX_SCALE)
+}
+
+/// Folds a restoration amplification (`mod_bp > 0`) or reduction (`mod_bp < 0`)
+/// multiplicatively onto `factor_bp` in fixed-point basis points, clamped `>= 0`.
+fn scale_restoration(factor_bp: i32, mod_bp: i32) -> i32 {
+    let mult = i64::from(rules::NOMINAL_BP)
+        .saturating_add(i64::from(mod_bp))
+        .max(0);
+    (i64::from(factor_bp) * mult / i64::from(rules::NOMINAL_BP)).clamp(0, i64::from(i32::MAX))
+        as i32
 }
 
 /// A value at a basis-point scale, where [`rules::NOMINAL_BP`] leaves it as

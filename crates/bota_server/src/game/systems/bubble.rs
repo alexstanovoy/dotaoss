@@ -8,7 +8,7 @@
 use bota_core::{Act, Lv, ModifierKind, NeutralAbility, Spell, at_level, kind_def, rules};
 use bota_proto::{Fixed, UnitKind};
 
-use crate::game::{Entity, Modifiers, World};
+use crate::game::{Entity, World};
 
 /// The bubble an ability puts up, if it puts one up.
 fn bubble_of(ability: NeutralAbility) -> Option<(Lv, i32, i32)> {
@@ -27,63 +27,9 @@ fn bubble_of(ability: NeutralAbility) -> Option<(Lv, i32, i32)> {
     }
 }
 
-/// Takes magical damage `taken` off the bubbles on a unit, the first put on
-/// first, and answers what is left of it for the unit's health.
-pub fn soak(on_it: &mut Modifiers, mut taken: i32, kind: bota_proto::DamageKind) -> i32 {
-    for held in on_it.0.iter_mut() {
-        if taken == 0 {
-            break;
-        }
-        if held.ticks_left == Some(0) {
-            continue;
-        }
-        match &mut held.kind {
-            ModifierKind::Spell {
-                ability, amount, ..
-            } if kind == bota_proto::DamageKind::Magical && bubble_of(*ability).is_some() => {
-                let soaked = taken.min(i32::from(*amount));
-                *amount -= soaked as u16;
-                taken -= soaked;
-            }
-            ModifierKind::ItemBuff {
-                item,
-                index,
-                amount,
-                ..
-            } => {
-                let template = bota_core::ITEMS[item.0 as usize].modifiers[usize::from(*index)];
-                if template.barrier.is_some_and(|barrier| barrier.kind == kind) {
-                    let soaked = taken.min((*amount).max(0));
-                    *amount -= soaked;
-                    taken -= soaked;
-                    if *amount == 0 {
-                        held.ticks_left = Some(0);
-                    }
-                }
-            }
-            ModifierKind::Barrier {
-                kind: barrier_kind,
-                left,
-                ..
-            } if *barrier_kind == kind => {
-                let soaked = taken.min((*left).max(0));
-                *left -= soaked;
-                taken -= soaked;
-                if *left == 0 {
-                    held.ticks_left = Some(0);
-                }
-            }
-            ModifierKind::ItemInvis {
-                magic_barrier_left, ..
-            } if kind == bota_proto::DamageKind::Magical && *magic_barrier_left > 0 => {
-                let soaked = taken.min((*magic_barrier_left).max(0));
-                *magic_barrier_left -= soaked;
-                taken -= soaked;
-            }
-            _ => {}
-        }
-    }
-    taken
+/// Whether `ability` puts up a magical-damage bubble.
+pub(crate) fn is_bubble(ability: NeutralAbility) -> bool {
+    bubble_of(ability).is_some()
 }
 
 impl World {

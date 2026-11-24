@@ -1224,12 +1224,12 @@ fn crozier_restoration_reduction_redirection_overheal_and_regen() {
         let (coll, healed) = crozier_heal_trial(amplified, None, true);
         assert_near(
             healed.unwrap().into(),
-            (requested * (100 + amp - redirected) / 100).into(),
+            (requested * (100 + amp) * (100 - redirected) / 10_000).into(),
             1,
         );
         assert_near(
             (coll - ctrl).into(),
-            (requested * redirected / 100).into(),
+            (requested * (100 + amp) * redirected / 10_000).into(),
             1,
         );
         for missing in [0u16, 10] {
@@ -1238,7 +1238,7 @@ fn crozier_restoration_reduction_redirection_overheal_and_regen() {
             assert_eq!(healed.is_some(), missing > 0);
             assert_near(
                 (coll - ctrl).into(),
-                (i32::from(missing) * redirected / (100 + amp - redirected)).into(),
+                (i32::from(missing) * redirected / (100 - redirected)).into(),
                 1,
             );
         }

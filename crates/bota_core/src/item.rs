@@ -1625,6 +1625,17 @@ pub const fn resist_both(first_bp: i32, second_bp: i32) -> i32 {
     (nominal - through) as i32
 }
 
+/// Two multiplicative amplification/reduction modifiers in basis points as one:
+/// `(1 + first) * (1 + second) - 1`.
+pub const fn amp_both(first_bp: i32, second_bp: i32) -> i32 {
+    let nominal = rules::NOMINAL_BP as i64;
+    let a = nominal + first_bp as i64;
+    let b = nominal + second_bp as i64;
+    let a = if a < 0 { 0 } else { a };
+    let b = if b < 0 { 0 } else { b };
+    (a * b / nominal - nominal) as i32
+}
+
 /// What the items carried add up to, for a carrier with a ranged attack
 /// or not: an item with a [`ranged`](ItemDef::ranged) variant adds that to
 /// a ranged one. Pass only the stacks that count: the inventory proper,
@@ -1790,7 +1801,7 @@ pub(crate) const STACKING_STATS: [StackingStat; 15] = [
     StackingStat {
         get: |carried| carried.restoration_amp_bp,
         set: |carried, value| carried.restoration_amp_bp = value,
-        stack: resist_both,
+        stack: amp_both,
         groups: &[],
         by: By::Lineage,
     },

@@ -11,7 +11,6 @@ use crate::game::{
     Modifiers, PrdBank, PseudoRandom, Purpose, RiderKind, Riders, Stats, Table, Transform, wire_id,
 };
 
-use super::bubble::soak;
 use super::modifiers::resisted_with_amp;
 
 use std::collections::VecDeque;
@@ -543,7 +542,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
 fn damage_taken<const AMPLIFIED: bool>(
     blow: Hit,
     stat: &Stats,
-    mut on_it: Option<&mut Modifiers>,
+    on_it: Option<&mut Modifiers>,
     guard: MagicGuard<'_>,
     blocked_off: i32,
 ) -> (i32, i32) {
@@ -569,9 +568,6 @@ fn damage_taken<const AMPLIFIED: bool>(
     if blow.spell && stat.spell_amp_taken_pct != 0 {
         taken = more_magic(taken, stat.spell_amp_taken_pct);
     }
-    if let Some(on_it) = on_it.as_deref_mut() {
-        taken = soak(on_it, taken, blow.kind);
-    }
     let stolen = taken;
     let mut taken = blocked(taken, on_it.as_deref());
     if blow.attack && blow.striker == Some(bota_core::Striker::Illusion) {
@@ -582,9 +578,12 @@ fn damage_taken<const AMPLIFIED: bool>(
     // illusion takes more.
     let taken = (i64::from(taken) * i64::from(stat.damage_taken_bp) / i64::from(rules::NOMINAL_BP))
         .clamp(0, i64::from(i32::MAX)) as i32;
+    // Dota 7.42: single-stage post-mitigation, post-`damage_taken_bp` barrier absorption
+    // in deterministic FIFO application order across all active barrier types.
+    // HP-removal hits bypass all barriers.
     let taken = match on_it {
-        Some(on_it) => barrier(on_it, taken),
-        None => taken,
+        Some(on_it) if !blow.removal => absorb_barriers(on_it, taken, blow.kind),
+        _ => taken,
     };
     (taken, stolen)
 }
@@ -707,14 +706,14 @@ impl Struck<'_> {
     }
 }
 
-/// What is left of a blow's damage once the barriers on the target have
-/// taken theirs, after armor, resistance and every cut: a Shield Rune's
-/// barrier takes damage of every kind, the first put on first, and is gone
-/// when it is spent [LIQ Runes: "absorbs damage instances (after
-/// reductions)"].
-fn barrier(on_it: &mut Modifiers, mut taken: i32) -> i32 {
-    if taken == 0 {
-        return 0;
+/// Unified post-mitigation, post-`damage_taken_bp` barrier absorption in deterministic FIFO
+/// application order across every active barrier matching `kind` (Physical, Magical, or
+/// universal): Water Bubble (`Spell`), Pipe/Pavise/Solar Crest (`ItemBuff`), hero barriers
+/// (`Barrier`), Glimmer Cape (`ItemInvis.magic_barrier_left`), Shield Rune (`RuneShield`), and
+/// Consecrated Wraps (`ConsecratedBarrier`).
+fn absorb_barriers(on_it: &mut Modifiers, mut taken: i32, kind: DamageKind) -> i32 {
+    if taken <= 0 {
+        return taken.max(0);
     }
     for held in on_it.0.iter_mut() {
         if taken == 0 {
@@ -724,6 +723,51 @@ fn barrier(on_it: &mut Modifiers, mut taken: i32) -> i32 {
             continue;
         }
         match &mut held.kind {
+            ModifierKind::Spell {
+                ability, amount, ..
+            } if kind == DamageKind::Magical && super::bubble::is_bubble(*ability) => {
+                let soaked = taken.min(i32::from(*amount));
+                *amount -= soaked as u16;
+                taken -= soaked;
+            }
+            ModifierKind::ItemBuff {
+                item,
+                index,
+                amount,
+                ..
+            } => {
+                let template = bota_core::ITEMS[item.0 as usize].modifiers[usize::from(*index)];
+                if template.barrier.is_some_and(|barrier| barrier.kind == kind) {
+                    let soaked = taken.min((*amount).max(0));
+                    *amount -= soaked;
+                    taken -= soaked;
+                    if *amount == 0
+                        && template.buff == bota_core::Buff::EMPTY
+                        && template.ranged_buff.is_none()
+                    {
+                        held.ticks_left = Some(0);
+                    }
+                }
+            }
+            ModifierKind::Barrier {
+                kind: barrier_kind,
+                left,
+                ..
+            } if *barrier_kind == kind => {
+                let soaked = taken.min((*left).max(0));
+                *left -= soaked;
+                taken -= soaked;
+                if *left == 0 {
+                    held.ticks_left = Some(0);
+                }
+            }
+            ModifierKind::ItemInvis {
+                magic_barrier_left, ..
+            } if kind == DamageKind::Magical && *magic_barrier_left > 0 => {
+                let soaked = taken.min((*magic_barrier_left).max(0));
+                *magic_barrier_left -= soaked;
+                taken -= soaked;
+            }
             ModifierKind::RuneShield { left } | ModifierKind::ConsecratedBarrier { left, .. } => {
                 let soaked = taken.min((*left).max(0));
                 *left -= soaked;

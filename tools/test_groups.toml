@@ -392,6 +392,7 @@ paths = [
     "crates/bota_server/src/game/config/spawn_modifier.rs",
     "crates/bota_server/src/game/tests/cast.rs",
     "crates/bota_server/src/game/tests/auras.rs",
+    "crates/bota_server/src/game/tests/barriers_and_regen.rs",
     "crates/bota_server/src/game/tests/talents.rs",
     "crates/bota_server/src/game/tests/stats.rs",
     "crates/bota_server/src/game/tests/fixtures/creep_bounty_fixture.rs",
@@ -403,6 +404,7 @@ paths = [
 tests = [{ crate = "bota_server", target = "lib", filters = [
     "game::tests::cast::",
     "game::tests::auras::",
+    "game::tests::barriers_and_regen::",
     "game::tests::talents::",
     "game::tests::stats::",
     "game::systems::tests::cast::",
