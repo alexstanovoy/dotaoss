@@ -49,6 +49,9 @@ pub(crate) struct InstantAttackSpec {
     pub spell_inflictor: Option<Inflictor>,
     /// Whether this instant attack breaks attack-breaking invisibility (`reveal_from_attack`).
     pub reveal_attacker: bool,
+    /// Whether this instant attack comes from Phantom Assassin's Stifling Dagger (uses
+    /// `dagger_crit_chance` for Coup de Grace).
+    pub is_dagger: bool,
 }
 
 impl InstantAttackSpec {
@@ -69,6 +72,7 @@ impl InstantAttackSpec {
             projectile_speed: None,
             spell_inflictor: None,
             reveal_attacker: false,
+            is_dagger: false,
         }
     }
 
@@ -84,7 +88,7 @@ impl InstantAttackSpec {
 
 /// What a unit's passives add to one swing, rolled at its attack point.
 #[derive(Clone, Copy)]
-pub(super) struct Boost {
+pub(crate) struct Boost {
     /// The percent of its damage the swing deals: 100 for a plain one.
     pub crit_pct: i32,
     /// Whether the roll that set [`Boost::crit_pct`] was a critical strike's: told by the roll
@@ -105,7 +109,7 @@ pub(super) struct Boost {
 
 /// A split shot that went off on a swing: [`Strike::Split`]'s numbers.
 #[derive(Clone, Copy)]
-pub(super) struct SplitShot {
+pub(crate) struct SplitShot {
     pub count: u8,
     pub range_bonus: i32,
     pub angle: i32,
@@ -318,7 +322,7 @@ impl World {
                 let base_pot = self.item_potency(spec.attacker);
                 self.backstab_potency(spec.attacker, spec.target, base_pot)
             });
-            let boost = self.boost_of(spec.attacker, spec.target, &stats);
+            let boost = self.boost_of_attack(spec.attacker, spec.target, &stats, spec.is_dagger);
             let mut riders = Riders::NONE;
             if let Some((pct, item)) = boost.phantom {
                 riders.add(Rider {
@@ -637,6 +641,16 @@ impl World {
     /// its run. A critical strike landed as magic ranks by the share of the
     /// swing the struck takes in all.
     pub(super) fn boost_of(&mut self, attacker: Entity, on: Entity, stats: &Stats) -> Boost {
+        self.boost_of_attack(attacker, on, stats, false)
+    }
+
+    pub(crate) fn boost_of_attack(
+        &mut self,
+        attacker: Entity,
+        on: Entity,
+        stats: &Stats,
+        is_dagger: bool,
+    ) -> Boost {
         let mut boost = Boost {
             crit_pct: 100,
             critical: false,
@@ -760,6 +774,7 @@ impl World {
                 }
             }
         }
+        self.apply_coup_de_grace(attacker, on, is_dagger, &mut boost);
         boost.proc = self.conditional_proc(attacker, on, &sources);
         boost.chain = self.roll_chain(attacker, on, &sources);
         boost.split = self.roll_split(attacker, on, &sources);
@@ -1019,6 +1034,7 @@ impl World {
                 self.on_attack_landed_storm_surge(by, on);
                 self.on_attack_landed_moon_glaives(by, on, blow.dealt);
                 self.on_attack_landed_lightning_hands(by, on);
+                self.on_attack_landed_antimage(by, on);
                 self.on_attack_landed_neutral(by, on, blow.dealt);
             }
             if self.wears_fountain_passive(by) {

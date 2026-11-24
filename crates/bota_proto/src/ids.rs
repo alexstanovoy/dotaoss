@@ -98,6 +98,10 @@ impl HeroId {
     pub const ZEUS: HeroId = HeroId(22);
     /// Lich, Ethreain.
     pub const LICH: HeroId = HeroId(23);
+    /// Anti-Mage, Magina.
+    pub const ANTIMAGE: HeroId = HeroId(24);
+    /// Phantom Assassin, Mortred.
+    pub const PHANTOM_ASSASSIN: HeroId = HeroId(25);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -423,6 +427,28 @@ impl AbilityId {
     pub const DEATH_CHARGE: AbilityId = AbilityId(220);
     /// Lich's Chain Frost (`lich_chain_frost`): bouncing frost orb with escalating damage and slow.
     pub const CHAIN_FROST: AbilityId = AbilityId(221);
+    /// Anti-Mage's Mana Break (`antimage_mana_break`): passive mana burn on attack.
+    pub const MANA_BREAK: AbilityId = AbilityId(222);
+    /// Anti-Mage's Blink (`antimage_blink`): short-distance teleport.
+    pub const ANTIMAGE_BLINK: AbilityId = AbilityId(223);
+    /// Anti-Mage's Counterspell (`antimage_counterspell`): passive magic resistance and active spell shield/reflect.
+    pub const COUNTERSPELL: AbilityId = AbilityId(224);
+    /// Anti-Mage's Persecutor (`antimage_persectur`): innate movement slow scaling with target's missing mana.
+    pub const PERSECUTOR: AbilityId = AbilityId(225);
+    /// Anti-Mage's Mana Void (`antimage_mana_void`): ministun and AoE damage per missing mana of primary target.
+    pub const MANA_VOID: AbilityId = AbilityId(226);
+    /// Phantom Assassin's Stifling Dagger (`phantom_assassin_stifling_dagger`): slowing dagger dealing attack + bonus damage.
+    pub const STIFLING_DAGGER: AbilityId = AbilityId(227);
+    /// Phantom Assassin's Phantom Strike (`phantom_assassin_phantom_strike`): unit-targeted blink granting attack speed and lifesteal.
+    pub const PHANTOM_STRIKE: AbilityId = AbilityId(228);
+    /// Phantom Assassin's Blur (`phantom_assassin_blur`): innate undetectable vanish and kill cooldown reduction.
+    pub const BLUR: AbilityId = AbilityId(229);
+    /// Phantom Assassin's Fan of Knives (`phantom_assassin_fan_of_knives`): Shard/Scepter AoE max-HP cut and Break.
+    pub const FAN_OF_KNIVES: AbilityId = AbilityId(230);
+    /// Phantom Assassin's Immaterial (`phantom_assassin_immaterial`): passive evasion.
+    pub const IMMATERIAL: AbilityId = AbilityId(231);
+    /// Phantom Assassin's Coup de Grace (`phantom_assassin_coup_de_grace`): passive critical strike via Deadly Focus.
+    pub const COUP_DE_GRACE: AbilityId = AbilityId(232);
 }
 
 /// Selects one purchasable item.
@@ -1258,6 +1284,26 @@ impl EffectId {
     pub const LICH_ICE_SPIRE: EffectId = EffectId(335);
     /// Lich's Shard Ice Spire aura slow (`modifier_lich_ice_spire_debuff`).
     pub const LICH_ICE_SPIRE_DEBUFF: EffectId = EffectId(336);
+    /// Anti-Mage's active Counterspell shield (`modifier_antimage_counterspell`).
+    pub const COUNTERSPELL: EffectId = EffectId(337);
+    /// Anti-Mage's Scepter post-Blink Empowered Mana Break buff (`modifier_antimage_empowered_mana_break`).
+    pub const EMPOWERED_MANA_BREAK: EffectId = EffectId(338);
+    /// Anti-Mage's Scepter Empowered Mana Break mana-lock debuff (`modifier_antimage_empowered_mana_break_debuff`).
+    pub const EMPOWERED_MANA_BREAK_DEBUFF: EffectId = EffectId(339);
+    /// Anti-Mage's Persecutor movement slow (`modifier_antimage_persectur_slow`).
+    pub const PERSECUTOR_SLOW: EffectId = EffectId(340);
+    /// Phantom Assassin's Stifling Dagger movement slow (`modifier_phantom_assassin_stiflingdagger`).
+    pub const STIFLING_DAGGER_SLOW: EffectId = EffectId(341);
+    /// Phantom Assassin's Phantom Strike attack speed and lifesteal buff (`modifier_phantom_assassin_phantom_strike`).
+    pub const PHANTOM_STRIKE: EffectId = EffectId(342);
+    /// Phantom Assassin's active Blur movement speed and vanish buff (`modifier_phantom_assassin_blur_active`).
+    pub const BLUR_ACTIVE: EffectId = EffectId(343);
+    /// Phantom Assassin's active Blur fade-out proximity state (`modifier_phantom_assassin_blurred`).
+    pub const BLURRED: EffectId = EffectId(344);
+    /// Phantom Assassin's Fan of Knives Break debuff (`modifier_phantom_assassin_fan_of_knives`).
+    pub const FAN_OF_KNIVES: EffectId = EffectId(345);
+    /// Phantom Assassin's Coup de Grace Deadly Focus buff (`modifier_phantom_assassin_mark_of_death`).
+    pub const MARK_OF_DEATH: EffectId = EffectId(346);
 }
 
 /// An index into a unit's ability slots, as listed in

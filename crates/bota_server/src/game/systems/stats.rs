@@ -500,6 +500,45 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 now.lifesteal_pct += (base.0 + 500 * wk_lvl) / 1000;
             }
         }
+        // Anti-Mage's Counterspell passive Magic Resistance (+14/21/28/35%, +10% talent).
+        if !wearer.broken
+            && !wearer.illusion
+            && let Some(book) = book
+            && let Some(slot) = book
+                .slots
+                .iter()
+                .find(|s| s.id == bota_proto::AbilityId::COUNTERSPELL && s.level > 0)
+        {
+            let mr_pct = book
+                .talented(
+                    bota_core::heroes::antimage::D_CS.value("magic_resistance"),
+                    usize::from(slot.level - 1),
+                )
+                .int();
+            let resist_bp = (mr_pct * rules::NOMINAL_BP / 100)
+                .clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP);
+            now.magic_resist_bp = bota_core::resist_both(now.magic_resist_bp, resist_bp);
+        }
+        // Phantom Assassin's Immaterial passive Evasion (20/30/40/50%, +15% talent).
+        if !wearer.broken
+            && let Some(book) = book
+            && let Some(slot) = book
+                .slots
+                .iter()
+                .find(|s| s.id == bota_proto::AbilityId::IMMATERIAL && s.level > 0)
+        {
+            let ev_pct = book
+                .talented(
+                    bota_core::heroes::phantom_assassin::D_IMMAT.value("evasion"),
+                    usize::from(slot.level - 1),
+                )
+                .int();
+            let ev = u8::try_from(ev_pct.clamp(0, 100)).unwrap_or(0);
+            now.evasion = now.evasion.or(Odds::percent(ev));
+        }
+        if working().any(|h| h.kind.effect_id() == EffectId::BLUR_ACTIVE) {
+            now.true_sight_immune = true;
+        }
         // Axe's One Man Army innate: +50% of final total armor as bonus Strength while solo
         // (or lingering for 3.0s). Strength does not grant armor, so there is no feedback loop.
         if !wearer.broken
@@ -702,7 +741,12 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         let health = super::restoration::gain(regen.hp, &now);
         now.hp_regen = health.amount;
         now.hp_regen_redirect = health.redirected;
-        now.mana_regen = regen.mana;
+        now.mana_regen =
+            if working().any(|h| h.kind.effect_id() == EffectId::EMPOWERED_MANA_BREAK_DEBUFF) {
+                Fixed::ZERO
+            } else {
+                regen.mana
+            };
         stats.insert(entity, now);
     }
 }

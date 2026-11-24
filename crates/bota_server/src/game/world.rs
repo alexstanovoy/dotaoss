@@ -953,6 +953,18 @@ impl World {
             }
             self.ground_zones.0.retain(|z| z.owner != entity);
             self.linear_waves.0.retain(|w| w.owner != entity);
+            if reset {
+                let owned_illusions: Vec<Entity> = self
+                    .entities
+                    .iter()
+                    .filter(|&e| {
+                        e != entity && self.illusion.get(e).is_some_and(|i| i.of == entity)
+                    })
+                    .collect();
+                for ill in owned_illusions {
+                    self.despawn(ill);
+                }
+            }
             if !self.timed_summons.is_empty() {
                 let mut removed_summons = Vec::new();
                 self.timed_summons.0.retain(|s| {
@@ -1356,6 +1368,7 @@ impl World {
         self.tick_wraith_king();
         self.tick_juggernaut();
         self.tick_zeus_and_lich_charges();
+        self.tick_phantom_assassin();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();

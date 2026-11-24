@@ -398,7 +398,7 @@ pub fn hero_kit(hero: HeroId) -> AbilityBook {
     } else {
         None
     };
-    AbilityBook {
+    let mut book = AbilityBook {
         tree,
         talent_keys,
         talents: bota_proto::Talents::default(),
@@ -413,7 +413,9 @@ pub fn hero_kit(hero: HeroId) -> AbilityBook {
                 auto_cast: false,
             })
             .collect(),
-    }
+    };
+    book.grant(1);
+    book
 }
 
 /// What a whole inventory adds.
@@ -1342,6 +1344,11 @@ impl World {
         if on != user && !self.within_reach(user, on, rules::units(reach)) {
             return false;
         }
+        if !self.is_debuff_immune(on)
+            && self.has_effect(on, bota_proto::EffectId::EMPOWERED_MANA_BREAK_DEBUFF)
+        {
+            return true;
+        }
         let maximum = self
             .stats
             .get(on)
@@ -1432,7 +1439,9 @@ impl World {
         )
         .to_int();
         let mut refilled = 0;
-        if let Some(pool) = self.mana.get_mut(on)
+        if (self.is_debuff_immune(on)
+            || !self.has_effect(on, bota_proto::EffectId::EMPOWERED_MANA_BREAK_DEBUFF))
+            && let Some(pool) = self.mana.get_mut(on)
             && let Some(most) = ceiling.map(|stats| stats.max_mana)
         {
             let before = pool.mana;

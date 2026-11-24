@@ -216,6 +216,18 @@ impl World {
                 idx,
             );
         }
+        if id == bota_proto::AbilityId::STIFLING_DAGGER {
+            let ranges = bota_core::heroes::phantom_assassin::D_DAGGER.cast_range;
+            return ranges[idx.min(ranges.len() - 1)];
+        }
+        if id == bota_proto::AbilityId::PHANTOM_STRIKE {
+            return self.ab_int(
+                entity,
+                bota_core::heroes::phantom_assassin::D_STRIKE,
+                "AbilityCastRange",
+                idx,
+            );
+        }
         if id == bota_proto::AbilityId::LIGHTNING_BOLT {
             let r = bota_core::heroes::zeus::ZUUS_LIGHTNING_BOLT.cast_range;
             return r[idx.min(r.len() - 1)];

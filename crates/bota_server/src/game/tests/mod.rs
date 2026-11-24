@@ -1,5 +1,6 @@
 mod aggro_view;
 mod ally_use;
+mod antimage;
 mod aoe;
 mod attack_classes;
 mod attack_launched;
@@ -82,6 +83,7 @@ mod objectives;
 mod on_attack;
 mod order_legality;
 mod orders;
+mod phantom_assassin;
 mod pudge;
 mod pudge_talents;
 mod purchase_rules;

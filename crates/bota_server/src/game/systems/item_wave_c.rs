@@ -62,6 +62,8 @@ pub struct ItemWaveCState {
     pub spell_proc_cooldowns: Vec<(Entity, u32, u32)>,
     /// Re-entrancy guard preventing Lotus Orb infinite reflection loops.
     pub reflecting: bool,
+    /// Scoped reflected debuff duration amplification (%) active during `reflecting`.
+    pub reflect_debuff_amp_pct: i16,
 }
 
 impl StateHash for ItemWaveCState {
@@ -69,7 +71,7 @@ impl StateHash for ItemWaveCState {
         // `reflecting` is a synchronous call-stack re-entrancy guard, always false at
         // tick/hash boundaries, so it is never serialized into persistent state hash.
         debug_assert!(
-            !self.reflecting,
+            !self.reflecting && self.reflect_debuff_amp_pct == 0,
             "reflecting re-entrancy guard must be false at state_hash boundary"
         );
         if self.dust_zones.is_empty()
@@ -152,6 +154,7 @@ impl crate::engine::Specimen for ItemWaveCState {
             echo_cooldowns: vec![(crate::engine::Specimen::high(), 150)],
             spell_proc_cooldowns: vec![(crate::engine::Specimen::high(), 240, 120)],
             reflecting: false,
+            reflect_debuff_amp_pct: 0,
         }
     }
 }
@@ -992,6 +995,11 @@ impl World {
         if self.team.get(target).is_none_or(|&side| side == from) {
             return false;
         }
+        // 0. Active Anti-Mage Counterspell blocks all enemy unit-targeted spells during its window
+        // without expiring or consuming Linken's Sphere.
+        if self.has_effect(target, EffectId::COUNTERSPELL) {
+            return true;
+        }
         // 1. Transferred Linken's buff takes priority.
         let mut took_block = false;
         self.remove_modifiers_where(target, crate::game::RemovalReason::Consumed, |m| {
@@ -1031,11 +1039,13 @@ impl World {
         false
     }
 
-    /// Whether `target` currently has an active Lotus Orb Echo Shell.
+    /// Whether `target` currently has an active Lotus Orb Echo Shell or Anti-Mage Counterspell.
     pub(crate) fn has_echo_shell(&self, target: Entity) -> bool {
-        self.modifiers
-            .get(target)
-            .is_some_and(|mods| mods.active().any(|m| m.kind == ModifierKind::EchoShell))
+        self.modifiers.get(target).is_some_and(|mods| {
+            mods.active().any(|m| {
+                m.kind == ModifierKind::EchoShell || m.kind.effect_id() == EffectId::COUNTERSPELL
+            })
+        })
     }
 
     /// Checks Lotus Orb reflection and Linken's Sphere block for a hostile unit-targeted item.
@@ -1109,7 +1119,24 @@ impl World {
             return;
         }
         let back = Target::Unit(wire_id(caster));
+        let counterspell = self.has_effect(on, EffectId::COUNTERSPELL);
+        let bonus_debuff_amp = if counterspell {
+            let cs_lvl = usize::from(
+                self.carried_level(on, bota_proto::AbilityId::COUNTERSPELL)
+                    .max(1)
+                    - 1,
+            );
+            self.ab_int(
+                on,
+                bota_core::heroes::antimage::D_CS,
+                "reflected_debuff_duration_pct",
+                cs_lvl,
+            ) as i16
+        } else {
+            0
+        };
         self.item_wave_c.reflecting = true;
+        self.item_wave_c.reflect_debuff_amp_pct = bonus_debuff_amp;
         if let Some(neutral) = bota_core::NeutralAbility::of(ability_id) {
             let _ = self.cast_spell(on, neutral, level, back);
         } else if let Some(hooks) = crate::game::ability_hooks(ability_id) {
@@ -1150,6 +1177,10 @@ impl World {
             }
         }
         self.item_wave_c.reflecting = false;
+        self.item_wave_c.reflect_debuff_amp_pct = 0;
+        if counterspell {
+            self.on_counterspell_reflect(on, caster);
+        }
     }
 
     // -----------------------------------------------------------------------

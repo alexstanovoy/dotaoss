@@ -325,10 +325,42 @@ impl World {
                         },
                     },
                 );
+                if self.has_effect(proj.target, bota_proto::EffectId::COUNTERSPELL) {
+                    self.on_counterspell_reflect(proj.target, proj.owner);
+                }
             }
             if self.try_spell_block(proj.target, source_team) {
                 return;
             }
+        }
+
+        let cs_lvl = if reflected {
+            self.carried_level(proj.owner, bota_proto::AbilityId::COUNTERSPELL)
+        } else {
+            0
+        };
+        let reflect_amp_pct = if cs_lvl > 0 {
+            self.ab_int(
+                proj.owner,
+                bota_core::heroes::antimage::D_CS,
+                "reflected_debuff_duration_pct",
+                usize::from(cs_lvl - 1),
+            ) as i16
+        } else {
+            0
+        };
+        if reflect_amp_pct != 0 {
+            self.item_wave_c.reflecting = true;
+            self.item_wave_c.reflect_debuff_amp_pct = reflect_amp_pct;
+        }
+
+        if ability == bota_proto::AbilityId::STIFLING_DAGGER {
+            self.stifling_dagger_impact(proj);
+            if reflect_amp_pct != 0 {
+                self.item_wave_c.reflecting = false;
+                self.item_wave_c.reflect_debuff_amp_pct = 0;
+            }
+            return;
         }
 
         let victims = if aoe_radius > 0 {
@@ -386,6 +418,10 @@ impl World {
             if stun_ticks > 0 || modifier.is_some() {
                 self.refresh_stats_of(victim);
             }
+        }
+        if reflect_amp_pct != 0 {
+            self.item_wave_c.reflecting = false;
+            self.item_wave_c.reflect_debuff_amp_pct = 0;
         }
     }
 }

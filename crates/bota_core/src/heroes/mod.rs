@@ -30,6 +30,7 @@
 //!    the front end's own, found by the Dota key; bota carries only the ids,
 //!    the keys and the numbers.
 
+pub mod antimage;
 pub mod axe;
 pub mod crystal_maiden;
 pub mod death_prophet;
@@ -40,6 +41,7 @@ pub mod lich;
 pub mod lion;
 pub mod luna;
 pub mod necrophos;
+pub mod phantom_assassin;
 pub mod pudge;
 pub mod queen_of_pain;
 pub mod razor;
@@ -95,8 +97,11 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     juggernaut::HERO,
     zeus::HERO,
     lich::HERO,
+    antimage::HERO,
+    phantom_assassin::HERO,
 ];
 
+pub use antimage::ANTIMAGE;
 pub use axe::{AXE, AXE_TALENTS, culling_blade_armor_bonus, one_man_army_strength};
 pub use death_prophet::{
     DEATH_PROPHET, DEATH_PROPHET_TALENTS, exorcism_end_heal, spirit_siphon_beat_damage,
@@ -130,6 +135,7 @@ pub use necrophos::{
     NECROPHOS, NECROPHOS_TALENTS, heartstopper_scepter_dps_milli, heartstopper_tick_damage,
     reapers_scythe_damage, sadist_regen_milli,
 };
+pub use phantom_assassin::PHANTOM_ASSASSIN;
 pub use pudge::{PUDGE, dismember_bite_damage, dismember_bite_tick};
 pub use shadow_fiend::{
     RequiemHold, SHADOW_FIEND, SHADOW_FIEND_RAZES, SHADOW_FIEND_TALENTS, cast_point_ms,

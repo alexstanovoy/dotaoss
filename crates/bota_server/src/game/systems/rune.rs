@@ -704,6 +704,7 @@ impl World {
         self.reveal(unit);
         self.end_disguise(unit);
         self.break_cloak_and_dagger(unit);
+        self.break_blur(unit);
     }
 
     /// An executed ability or item removes the rune's invisibility.

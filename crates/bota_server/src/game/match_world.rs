@@ -946,6 +946,7 @@ impl World {
             let mark = self.seen_by(seat, *target)?;
             if (ability.id == bota_proto::AbilityId::MANA_DRAIN
                 || ability.id == bota_proto::AbilityId::BLINK_STRIKE
+                || ability.id == bota_proto::AbilityId::PHANTOM_STRIKE
                 || tricks_ally_cast)
                 && mark == unit
             {

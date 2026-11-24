@@ -1038,6 +1038,13 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(AbilityId::ICE_SPIRE, cast_ice_spire),
     cast_adjust!(AbilityId::DEATH_CHARGE, cast_death_charge),
     cast_targeted!(AbilityId::CHAIN_FROST, cast_chain_frost),
+    cast_targeted!(AbilityId::ANTIMAGE_BLINK, cast_antimage_blink),
+    cast_self!(AbilityId::COUNTERSPELL, cast_counterspell),
+    cast_targeted!(AbilityId::MANA_VOID, cast_mana_void),
+    cast_targeted!(AbilityId::STIFLING_DAGGER, cast_stifling_dagger),
+    cast_adjust!(AbilityId::PHANTOM_STRIKE, cast_phantom_strike),
+    cast_self!(AbilityId::BLUR, cast_blur),
+    cast_self!(AbilityId::FAN_OF_KNIVES, cast_fan_of_knives),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

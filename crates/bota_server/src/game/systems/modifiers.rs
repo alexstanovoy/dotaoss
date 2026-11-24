@@ -650,10 +650,13 @@ impl World {
     /// resistance, down to one tick.
     pub fn put_modifier(&mut self, on: Entity, mut modifier: Modifier) {
         if let Some(ticks) = modifier.ticks_left {
-            let amp = modifier
+            let mut amp = modifier
                 .source
                 .and_then(|s| self.stats.get(s))
                 .map_or(0, |st| st.debuff_amp_pct);
+            if self.item_wave_c.reflecting && modifier.source != Some(on) {
+                amp += i32::from(self.item_wave_c.reflect_debuff_amp_pct);
+            }
             modifier.ticks_left = Some(resisted_with_amp(
                 self.stats.get(on),
                 modifier.kind,

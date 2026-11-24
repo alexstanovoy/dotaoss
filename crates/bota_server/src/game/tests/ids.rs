@@ -740,6 +740,28 @@ fn every_modifier() -> Vec<ModifierKind> {
                 .map(|(index, template)| template.kind(item.id, index as u8, 0, false)),
         );
     }
+    every.extend(
+        [
+            EffectId::COUNTERSPELL,
+            EffectId::EMPOWERED_MANA_BREAK,
+            EffectId::EMPOWERED_MANA_BREAK_DEBUFF,
+            EffectId::PERSECUTOR_SLOW,
+            EffectId::STIFLING_DAGGER_SLOW,
+            EffectId::PHANTOM_STRIKE,
+            EffectId::BLUR_ACTIVE,
+            EffectId::BLURRED,
+            EffectId::FAN_OF_KNIVES,
+            EffectId::MARK_OF_DEATH,
+        ]
+        .into_iter()
+        .map(|effect| ModifierKind::StatMod {
+            effect,
+            dispel: bota_core::Dispel::Basic,
+            stackable: false,
+            delta: bota_core::StatDelta::ZERO,
+            flags: bota_core::ModFlags::NONE,
+        }),
+    );
     for kind in &every {
         match kind {
             ModifierKind::Recovery { .. }

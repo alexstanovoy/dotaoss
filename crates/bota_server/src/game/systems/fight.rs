@@ -339,6 +339,7 @@ impl World {
         self.on_hero_death_item_wave_b(entity, credited_hero, killer, assists);
         self.on_hero_death_tidehunter(entity, credited_hero, killer);
         self.on_hero_death_slark(entity, credited_hero.or(killer));
+        self.on_hero_death_phantom_assassin(entity, credited_hero.or(killer));
         self.on_hero_death_neutral(entity, credited_hero, assists);
         events.push(Event::Fact {
             kind: EventKind::Died {

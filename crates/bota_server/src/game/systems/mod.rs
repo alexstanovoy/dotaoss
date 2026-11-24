@@ -1,4 +1,5 @@
 mod actions;
+mod antimage;
 mod applied;
 mod area_wave;
 mod aura;
@@ -53,6 +54,7 @@ mod neutral_cast;
 mod neutral_crafting;
 pub(crate) mod neutral_items_rt;
 mod objective;
+mod phantom_assassin;
 mod pudge;
 mod queen_of_pain;
 mod queue;
@@ -104,6 +106,8 @@ pub(crate) use econ::fountain_reach;
 pub use gear::*;
 pub use grenade::*;
 pub use hitting::*;
+#[cfg(test)]
+pub(crate) use illusion::{IllusionLifetime, IllusionSpec};
 pub use item_wave_c::*;
 pub use item_wave_d::*;
 pub use missile::*;

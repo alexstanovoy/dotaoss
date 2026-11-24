@@ -99,6 +99,8 @@ impl World {
                     entity,
                     usize::from(ability.level.saturating_sub(1)),
                 )
+            } else if ability.id == AbilityId::PHANTOM_STRIKE {
+                self.spend_blocked_phantom_strike(entity)
             } else {
                 Some(crate::game::CooldownAdjust::None)
             }
