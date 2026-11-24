@@ -4,8 +4,8 @@
 //! Illusion spawning) with zero new wire IDs or `ModifierKind` variants.
 
 use bota_core::{
-    Control, ItemPotency, ModifierKind, clamp_to_map, effect_def, item_def, kind_def, point_ahead,
-    rules, ticks_of_ms,
+    Control, ItemPotency, ModifierKind, clamp_to_map, item_def, kind_def, point_ahead, rules,
+    ticks_of_ms,
 };
 use bota_proto::{
     Angle, DamageKind, EffectId, Fixed, Inflictor, ItemId, SlotId, Target, Team, UnitKind, Vec2,
@@ -13,9 +13,11 @@ use bota_proto::{
 
 use crate::engine::{Fnv, StateHash};
 use crate::game::{
-    Bounty, Dispel, DispelPower, Entity, GoldPool, Illusion, Landed, Modifier, PseudoRandom,
-    Purpose, Push, PushPhase, UnitOrder, World, wire_id,
+    Dispel, DispelPower, Entity, GoldPool, Illusion, Landed, Modifier, PseudoRandom, Purpose, Push,
+    PushPhase, World, wire_id,
 };
+
+use super::illusion::{IllusionLifetime, IllusionSpec};
 
 pub(crate) const DORMANT_CURIO: ItemId = ItemId(167);
 pub(crate) const RED_LEDGER: ItemId = ItemId(168);
@@ -985,15 +987,18 @@ impl World {
     }
 
     fn use_riftshadow_prism(&mut self, user: Entity) -> bool {
-        let (Some(def), Some(team), Some(slot), Some(kind), Some(from)) = (
+        let (Some(def), Some(from)) = (
             item_def(RIFTSHADOW_PRISM),
-            self.team.get(user).copied(),
-            self.owner.get(user).copied(),
-            self.hero.get(user).copied(),
             self.transform.get(user).copied(),
         ) else {
             return false;
         };
+        if self.team.get(user).is_none()
+            || self.owner.get(user).is_none()
+            || self.hero.get(user).is_none()
+        {
+            return false;
+        }
         // Pay 4% current HP cost (non-lethal).
         let hp_cost_pct = def.value_int("health_cost").clamp(0, 99);
         if hp_cost_pct > 0
@@ -1011,90 +1016,20 @@ impl World {
         if !self.clearance.stands_clear(at) {
             at = from.pos;
         }
-        let level = self
-            .level
-            .get(user)
-            .copied()
-            .unwrap_or(crate::game::Level(1));
-        let illusion = self.spawn_hero(team, at, slot, kind);
-        let book = self.abilities.get(user).cloned();
-        let mut bag = self.inventory.get(user).cloned();
-        for stack in bag.iter_mut().flat_map(|b| b.every_stack_mut()) {
-            stack.rune = None;
-        }
-        self.level.insert(illusion, level);
-        if let Some(book) = book {
-            self.abilities.insert(illusion, book);
-        }
-        if let Some(bag) = bag {
-            self.inventory.insert(illusion, bag);
-        }
-        let kept: Vec<Modifier> = self
-            .modifiers
-            .get(user)
-            .into_iter()
-            .flat_map(|on_it| on_it.active().copied())
-            .filter(|held| effect_def(held.kind.effect_id()).is_some_and(|d| d.kept_through_death))
-            .collect();
-        for held in kept {
-            self.put_modifier(illusion, held);
-        }
-        if let Some(t) = self.transform.get_mut(illusion) {
-            t.facing = from.facing;
-        }
-        self.set_order(illusion, UnitOrder::Stand);
-        self.illusion.insert(
-            illusion,
-            Illusion {
-                of: user,
-                made: self.tick,
-                dealt_bp,
-                taken_bp,
-                item_potency: ItemPotency::from_percent(potency_pct),
-            },
-        );
-        let price = 2 * i32::from(level.0);
-        self.bounty.insert(
-            illusion,
-            Bounty {
-                gold: bota_core::GoldRange::exactly(price),
-                bonus: 0,
-                xp: price,
-                team: 0,
-            },
-        );
-        self.put_modifier(
-            illusion,
-            Modifier::new(
-                ModifierKind::Illusion,
-                Some(user),
-                Some(Inflictor::Item(RIFTSHADOW_PRISM)),
-                None,
-            ),
-        );
-        self.put_modifier(
-            illusion,
-            Modifier::new(
-                ModifierKind::TimedLife,
-                Some(user),
-                Some(Inflictor::Item(RIFTSHADOW_PRISM)),
-                Some(duration_ticks),
-            ),
-        );
-        self.refresh_stats_of(illusion);
-        let ill_stats = self.stats.get(illusion).copied();
-        if let (Some(src_hp), Some(dst_hp)) = (
-            self.health.get(user).copied(),
-            self.health.get_mut(illusion),
-        ) {
-            dst_hp.hp = ill_stats.map_or(src_hp.hp, |s| src_hp.hp.min(s.max_hp));
-        }
-        if let (Some(src_mp), Some(dst_mp)) =
-            (self.mana.get(user).copied(), self.mana.get_mut(illusion))
-        {
-            dst_mp.mana = ill_stats.map_or(src_mp.mana, |s| src_mp.mana.min(s.max_mana));
-        }
-        true
+        self.spawn_illusion(IllusionSpec {
+            owner: user,
+            template_unit: user,
+            pos: at,
+            facing: from.facing,
+            dealt_bp,
+            taken_bp,
+            item_potency: ItemPotency::from_percent(potency_pct),
+            inflictor: Some(Inflictor::Item(RIFTSHADOW_PRISM)),
+            lifetime: IllusionLifetime::TimedLife(duration_ticks),
+            bounty_override: None,
+            copy_hp_mana: true,
+        })
+        .is_some()
     }
 
     // ── Per-Tick Runtime Pass ────────────────────────────────────────────────

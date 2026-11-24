@@ -2,16 +2,85 @@
 //! attack point, and what a blow that landed leaves on its target.
 
 use bota_core::{
-    AttackClass, MAX_ITEM_STRIKES, ModifierKind, NeutralAbility, Odds, ProcTargets, Spell, Strike,
-    ability_cooldown, at_level, carried_strikes, class_pct, item_def, rules, ticks_of_ms,
+    AttackClass, ItemPotency, MAX_ITEM_STRIKES, ModifierKind, NeutralAbility, Odds, ProcTargets,
+    Spell, Strike, ability_cooldown, at_level, carried_strikes, class_pct, item_def, rules,
+    ticks_of_ms,
 };
 use bota_proto::{DamageKind, Fixed, Inflictor, ItemId, UnitKind, Vec2};
 
 use crate::game::{
-    Entity, Landed, Modifier, Orphan, PseudoRandom, Purpose, RiderKind, Stats, World, wire_id,
+    Category, Entity, Hit, HitEffect, Laid, Landed, Modifier, Orphan, PseudoRandom, Purpose, Rider,
+    RiderKind, Riders, Stats, World, wire_id,
 };
 
+use super::actions::Swing;
 use super::modifiers::resisted_ticks;
+
+/// Parameters for an instant or auxiliary attack routed through [`World::perform_instant_attack`].
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct InstantAttackSpec {
+    pub attacker: Entity,
+    pub target: Entity,
+    /// When `true`, rolls attack modifiers (`boost_of`: crit/bash/chain/accuracy, `laid_by`:
+    /// Desolator/Diffusal/Skadi/etc., and `roll_pierces`: MKB/Javelin). When `false`, deals plain
+    /// attack damage without rolling on-hit item modifiers (e.g. Flak Cannon secondary shots).
+    pub proc_modifiers: bool,
+    /// When `true`, the attack ignores evasion/blind/uphill miss (`pierces = true`).
+    pub true_strike: bool,
+    /// Whether the attack can miss via evasion/blind/uphill (`false` forces true strike).
+    pub can_miss: bool,
+    /// Optional explicit base damage (before `bonus_flat_damage`, `damage_scale_bp`, crit, and
+    /// attack-class scaling). When `None`, uses `stats.damage` (plus `roll_damage` if enabled).
+    pub damage_override: Option<i32>,
+    /// Whether to add `self.roll_damage(stats.damage_spread, stats.roll_count)` when
+    /// `damage_override` is `None`.
+    pub roll_damage: bool,
+    /// Flat bonus damage added to the base damage before scaling, crit, and attack-class scaling.
+    pub bonus_flat_damage: i32,
+    /// Damage multiplier in basis points (`rules::NOMINAL_BP` = 10_000 = 100%).
+    pub damage_scale_bp: u16,
+    /// Optional item potency override (defaults to `backstab_potency(item_potency)`).
+    pub item_potency: Option<ItemPotency>,
+    /// When `Some(speed)`, launches a ranged projectile at `speed`; when `None`, delivers the hit
+    /// immediately via `strike_home`.
+    pub projectile_speed: Option<Fixed>,
+    /// When `Some(inflictor)`, emits a spell-flagged physical hit (`attack: false, spell: true`,
+    /// `striker: None`, `spell_damage_amp_bp`) for abilities such as SF L25 Shadowraze.
+    pub spell_inflictor: Option<Inflictor>,
+    /// Whether this instant attack breaks attack-breaking invisibility (`reveal_from_attack`).
+    pub reveal_attacker: bool,
+}
+
+impl InstantAttackSpec {
+    /// Full instant attack with attack modifiers enabled (crit, bash, lifesteal, MKB, Diffusal,
+    /// Desolator, Skadi, Maelstrom).
+    pub(crate) const fn with_procs(attacker: Entity, target: Entity) -> Self {
+        Self {
+            attacker,
+            target,
+            proc_modifiers: true,
+            true_strike: false,
+            can_miss: true,
+            damage_override: None,
+            roll_damage: false,
+            bonus_flat_damage: 0,
+            damage_scale_bp: rules::NOMINAL_BP as u16,
+            item_potency: None,
+            projectile_speed: None,
+            spell_inflictor: None,
+            reveal_attacker: false,
+        }
+    }
+
+    /// Plain instant attack without attack modifiers (no crit, bash, chain, pierces, or on-hit
+    /// item debuffs).
+    pub(crate) const fn plain(attacker: Entity, target: Entity) -> Self {
+        Self {
+            proc_modifiers: false,
+            ..Self::with_procs(attacker, target)
+        }
+    }
+}
 
 /// What a unit's passives add to one swing, rolled at its attack point.
 #[derive(Clone, Copy)]
@@ -179,6 +248,144 @@ impl Cone {
 const PETRIFY_BEAT: u32 = ticks_of_ms(100);
 
 impl World {
+    /// Executes an instant or auxiliary attack from `spec.attacker` onto `spec.target`,
+    /// unifying crit/bash/chain/MKB/Desolator/Diffusal/Skadi/lifesteal procs across abilities and
+    /// items (Riki Tricks of the Trade / Blink Strike, Echo Sabre, Gyrocopter Flak / Side Gunner,
+    /// Shadow Fiend L25 Shadowraze).
+    pub(crate) fn perform_instant_attack(&mut self, spec: InstantAttackSpec) {
+        if !self.alive(spec.target)
+            || self.is_out_of_world(spec.target)
+            || self.stats.get(spec.target).is_some_and(|s| s.invulnerable)
+            || (spec.spell_inflictor.is_none() && self.attack_immune(spec.target))
+        {
+            return;
+        }
+        if spec.reveal_attacker {
+            self.reveal_from_attack(spec.attacker);
+        }
+        let Some(stats) = self.stats.get(spec.attacker).copied() else {
+            return;
+        };
+        let raw_base = match spec.damage_override {
+            Some(dmg) => dmg,
+            None => {
+                let creep_bonus = if spec.spell_inflictor.is_none()
+                    && self
+                        .kind
+                        .get(spec.target)
+                        .copied()
+                        .is_some_and(|kind| bota_core::kind_def(kind).creep)
+                {
+                    stats.damage_to_creeps
+                } else {
+                    0
+                };
+                stats.damage
+                    + creep_bonus
+                    + if spec.roll_damage {
+                        self.roll_damage(stats.damage_spread, stats.roll_count)
+                    } else {
+                        0
+                    }
+            }
+        };
+        let mut base_damage = raw_base.saturating_add(spec.bonus_flat_damage);
+        if i32::from(spec.damage_scale_bp) != rules::NOMINAL_BP {
+            base_damage = (i64::from(base_damage) * i64::from(spec.damage_scale_bp)
+                / i64::from(rules::NOMINAL_BP)) as i32;
+        }
+        let class_pct = self.class_pct_of(spec.attacker, spec.target);
+        if let Some(inflictor) = spec.spell_inflictor {
+            let mut hit = Hit::spell(
+                Some(spec.attacker),
+                Some(inflictor),
+                spec.target,
+                base_damage * class_pct / 100,
+                DamageKind::Physical,
+                stats.spell_damage_amp_bp(DamageKind::Physical),
+            );
+            hit.pierces = spec.true_strike && spec.can_miss;
+            self.hits.push_back(hit);
+            return;
+        }
+
+        let ranged = spec.projectile_speed.is_some() || stats.projectile_speed.is_some();
+        let striker = self.striker_of(spec.attacker, spec.target, ranged);
+        let force_accurate = spec.true_strike || !spec.can_miss;
+
+        let swing = if spec.proc_modifiers {
+            let potency = spec.item_potency.unwrap_or_else(|| {
+                let base_pot = self.item_potency(spec.attacker);
+                self.backstab_potency(spec.attacker, spec.target, base_pot)
+            });
+            let boost = self.boost_of(spec.attacker, spec.target, &stats);
+            let mut riders = Riders::NONE;
+            if let Some((pct, item)) = boost.phantom {
+                riders.add(Rider {
+                    item,
+                    kind: RiderKind::Magic {
+                        damage: base_damage * pct / 100 * class_pct / 100,
+                        amp_bp: stats.attack_rider_amp_bp(DamageKind::Magical),
+                    },
+                });
+            }
+            if let Some(item) = boost.chain {
+                riders.add(Rider {
+                    item,
+                    kind: RiderKind::Chain,
+                });
+            }
+            let laid = self.laid_by(spec.attacker, spec.target, potency);
+            let laid_true_strike = super::item_wave_b::laid_has_true_strike(&laid);
+            let pierced = self.roll_pierces(spec.attacker, spec.target, &stats, class_pct, potency);
+            Swing {
+                proc: boost.proc.map(|proc| crate::game::AttackProc {
+                    bonus_damage: proc.bonus_damage * class_pct / 100,
+                    ..proc
+                }),
+                striker,
+                damage: base_damage * boost.crit_pct / 100 * class_pct / 100,
+                category: if boost.critical {
+                    Category::Critical
+                } else {
+                    Category::Plain
+                },
+                accurate: force_accurate
+                    || boost.accurate
+                    || boost.chain.is_some()
+                    || laid_true_strike,
+                pierced,
+                physical_amp_bp: stats.damage_amp_bp(DamageKind::Physical),
+                magical_amp_bp: stats.spell_damage_amp_bp(DamageKind::Magical),
+                effect: HitEffect::None,
+                laid,
+                riders,
+                no_lifesteal: false,
+            }
+        } else {
+            Swing {
+                proc: None,
+                striker,
+                damage: base_damage * class_pct / 100,
+                category: Category::Plain,
+                accurate: force_accurate,
+                pierced: Vec::new(),
+                physical_amp_bp: stats.damage_amp_bp(DamageKind::Physical),
+                magical_amp_bp: stats.spell_damage_amp_bp(DamageKind::Magical),
+                effect: HitEffect::None,
+                laid: Laid::NONE,
+                riders: Riders::NONE,
+                no_lifesteal: true,
+            }
+        };
+
+        if let Some(speed) = spec.projectile_speed {
+            self.throw_at(spec.attacker, spec.target, swing, speed);
+        } else {
+            self.strike_home(spec.attacker, spec.target, swing);
+        }
+    }
+
     /// The strikes and chances a unit's own passives hold, by slot: none
     /// for a unit that is not a neutral, and none while it is broken.
     fn passives(&self, entity: Entity) -> Vec<(usize, NeutralAbility, u8)> {

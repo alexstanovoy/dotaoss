@@ -1280,6 +1280,7 @@ pub(crate) fn manual_projectile_damage(
                 laid: crate::game::Laid::NONE,
                 riders: crate::game::Riders::NONE,
                 category: crate::game::Category::Plain,
+                no_lifesteal: false,
             },
         );
     }

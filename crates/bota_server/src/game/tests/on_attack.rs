@@ -65,6 +65,7 @@ fn swing_laying(by: Entity, on: Entity, item: ItemId) -> Hit {
         pierces_immunity: false,
         riders: crate::game::Riders::NONE,
         category: crate::game::Category::Plain,
+        no_lifesteal: false,
     }
 }
 

@@ -1,12 +1,15 @@
 //! Riki (`npc_dota_hero_riki`) Dota 7.42 end-to-end tests.
 
 use bota_core::{ModifierKind, Odds, Talent, facing_towards, rules};
-use bota_proto::{Angle, EffectId, Fixed, HeroId, Order, RejectReason, SlotId, Target, Team, Vec2};
+use bota_proto::{
+    Angle, EffectId, EventKind, Fixed, HeroId, ItemId, Order, RejectReason, SlotId, Target, Team,
+    Vec2,
+};
 
-use crate::game::{Dispel, DispelPower, Modifier, wire_id};
+use crate::game::{Dispel, DispelPower, Event, Modifier, wire_id};
 
 use super::hero_harness::{
-    HeroTestFixture, grant_scepter, grant_shard, grant_talent, push_attack_hit, stats_of,
+    HeroTestFixture, give_item, grant_scepter, grant_shard, grant_talent, push_attack_hit, stats_of,
 };
 
 const SMOKE: u8 = 0;
@@ -513,5 +516,105 @@ fn cloak_and_dagger_fades_invis_breaks_only_on_attack_talent_ms_break_and_bonus_
         fx.world.seats[0].xp - xp_before,
         base_kill_xp + 390,
         "Riki gains +390 bonus XP on hero kill at Cloak and Dagger L3"
+    );
+}
+
+#[test]
+fn tricks_of_the_trade_and_blink_strike_trigger_on_hit_item_procs() {
+    let mut fx = riki_fixture(150);
+    fx.set_level_and_skills(fx.hero, 18, [0, 4, 4, 0]);
+    fx.set_level_and_skills(fx.foe, 25, [0, 0, 0, 0]);
+    fx.world.immortal_heroes = true;
+
+    // Equip Diffusal Blade, Desolator, Morbid Mask (Lifesteal), Daedalus (Crit), Skull Basher (Bash).
+    give_item(&mut fx.world, fx.hero, SlotId(0), ItemId::DIFFUSAL_BLADE);
+    give_item(&mut fx.world, fx.hero, SlotId(0), ItemId::DESOLATOR);
+    give_item(&mut fx.world, fx.hero, SlotId(0), ItemId::MORBID_MASK);
+    give_item(&mut fx.world, fx.hero, SlotId(0), ItemId::DAEDALUS);
+    give_item(&mut fx.world, fx.hero, SlotId(0), ItemId::SKULL_BASHER);
+
+    let foe_armor_before = stats_of(&fx.world, fx.foe).armor;
+    let foe_mana_before = fx.world.mana.get(fx.foe).expect("foe mana").mana;
+    // Lower Riki's HP so lifesteal heal is clearly measurable.
+    fx.world.health.get_mut(fx.hero).expect("riki hp").hp = Fixed::from_int(300);
+    let riki_hp_before = fx.hp(fx.hero);
+
+    let enemy_pos = fx.world.pos(fx.foe).expect("foe pos");
+    let mut saw_crit = false;
+    let mut saw_bash = false;
+    let mut saw_deso = false;
+
+    // Run 3 Tricks of the Trade channels (12 instant attacks) so PRD guarantees Crit (30%) and Bash (25%).
+    for _ in 0..3 {
+        fx.world.abilities.get_mut(fx.hero).unwrap().slots[TRICKS as usize].cooldown = 0;
+        fx.world.mana.get_mut(fx.hero).unwrap().mana = Fixed::from_int(500);
+        fx.cast(0, TRICKS, Target::Pos(enemy_pos));
+        for _ in 0..75 {
+            let events = fx.world.advance_trusted(&[]);
+            for ev in &events {
+                if let Event::Fact {
+                    kind:
+                        EventKind::Damaged {
+                            source: Some(src),
+                            target,
+                            critical: true,
+                            ..
+                        },
+                    ..
+                } = ev
+                    && *src == wire_id(fx.hero)
+                    && *target == wire_id(fx.foe)
+                {
+                    saw_crit = true;
+                }
+            }
+            if fx.world.held(fx.foe) {
+                saw_bash = true;
+            }
+            if stats_of(&fx.world, fx.foe).armor < foe_armor_before {
+                saw_deso = true;
+            }
+        }
+    }
+
+    let foe_mana_after = fx.world.mana.get(fx.foe).expect("foe mana").mana;
+    assert!(
+        foe_mana_after < foe_mana_before,
+        "Tricks of the Trade must trigger Diffusal Blade mana burn ({foe_mana_before:?} -> {foe_mana_after:?})"
+    );
+    assert!(
+        saw_deso,
+        "Tricks of the Trade must trigger Desolator armor corruption"
+    );
+    assert!(
+        fx.hp(fx.hero) > riki_hp_before + Fixed::from_int(150),
+        "Tricks of the Trade must trigger Lifesteal heal ({riki_hp_before:?} -> {:?})",
+        fx.hp(fx.hero)
+    );
+    assert!(
+        saw_crit,
+        "Tricks of the Trade must trigger Daedalus critical strike"
+    );
+    assert!(
+        saw_bash,
+        "Tricks of the Trade must trigger Skull Basher stun"
+    );
+
+    // Blink Strike also triggers on-hit item procs (Diffusal mana burn + Desolator corruption).
+    let mut fx2 = riki_fixture(300);
+    fx2.set_level_and_skills(fx2.hero, 12, [0, 4, 0, 0]);
+    give_item(&mut fx2.world, fx2.hero, SlotId(0), ItemId::DIFFUSAL_BLADE);
+    give_item(&mut fx2.world, fx2.hero, SlotId(0), ItemId::DESOLATOR);
+    let armor0 = stats_of(&fx2.world, fx2.foe).armor;
+    let mana0 = fx2.world.mana.get(fx2.foe).expect("foe mana").mana;
+    fx2.cast(0, BLINK, Target::Unit(wire_id(fx2.foe)));
+    fx2.step(12);
+    assert!(
+        fx2.world.mana.get(fx2.foe).expect("foe mana").mana < mana0,
+        "Blink Strike must trigger Diffusal Blade mana burn"
+    );
+    assert!(
+        stats_of(&fx2.world, fx2.foe).armor < armor0,
+        "Blink Strike must trigger Desolator armor corruption"
     );
 }

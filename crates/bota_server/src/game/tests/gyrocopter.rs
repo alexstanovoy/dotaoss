@@ -428,6 +428,40 @@ fn flak_cannon_split_attacks_charges_pierces_immunity_undispellable_and_talents(
         fx.hp(foe2) < hp2_before,
         "Flak Cannon must hit debuff-immune secondary enemy within 1050 radius"
     );
+
+    // Flak Cannon secondary projectiles must NOT trigger lifesteal (proc_modifiers: false).
+    let run_flak_lifesteal = |with_flak: bool| {
+        let mut f = gyro_fixture(300);
+        let sec = f.spawn_seated(2, Team::Dire, HeroId::PUDGE, (700, 0));
+        f.set_level_and_skills(f.hero, 12, [0, 0, 4, 0]);
+        give_item(&mut f.world, f.hero, SlotId(0), ItemId::MORBID_MASK);
+        if with_flak {
+            f.cast(0, FLAK_CANNON, Target::None);
+        }
+        f.world.set_order(f.foe, UnitOrder::Stand);
+        f.world.set_order(sec, UnitOrder::Stand);
+        f.world.health.get_mut(f.hero).expect("gyro hp").hp = Fixed::from_int(300);
+        let sec_hp0 = f.hp(sec);
+        f.order(
+            0,
+            Order::Attack {
+                target: Target::Unit(wire_id(f.foe)),
+            },
+        );
+        f.step(45);
+        if with_flak {
+            assert!(
+                f.hp(sec) < sec_hp0,
+                "Flak secondary shot must damage enemy hero"
+            );
+        }
+        f.hp(f.hero)
+    };
+    assert_eq!(
+        run_flak_lifesteal(true),
+        run_flak_lifesteal(false),
+        "Flak Cannon secondary targets must not trigger attack lifesteal"
+    );
 }
 
 #[test]

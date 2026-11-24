@@ -2,8 +2,8 @@
 //! feed. His presence is an aura ([`World::tick_auras`]).
 
 use bota_core::{
-    ModifierKind, SHADOW_FIEND_RAZES, Talent, attack_class_pct, hero_def, kind_def, move_towards,
-    per_tick, point_ahead, raze_damage, raze_landing, raze_stack_damage, requiem_death_lines,
+    ModifierKind, SHADOW_FIEND_RAZES, Talent, hero_def, kind_def, move_towards, per_tick,
+    point_ahead, raze_damage, raze_landing, raze_stack_damage, requiem_death_lines,
     requiem_fear_ticks, requiem_line_damage, requiem_lines, requiem_width, rules, soul_cap,
 };
 use bota_proto::{AbilityId, Angle, DamageKind, Fixed, Inflictor};
@@ -89,6 +89,7 @@ impl World {
                 pierces_immunity: false,
                 riders: crate::game::Riders::NONE,
                 category: crate::game::Category::Plain,
+                no_lifesteal: false,
             });
             if swings {
                 self.raze_strikes((caster, which), mark);
@@ -109,36 +110,12 @@ impl World {
     /// modifier rides with it: no crit, no pierce, nothing against creeps
     /// only.
     fn raze_strikes(&mut self, (caster, raze): (Entity, AbilityId), mark: Entity) {
-        let Some(stats) = self.stats.get(caster).copied() else {
-            return;
-        };
-        let damage = stats.damage + self.roll_damage(stats.damage_spread, stats.roll_count);
-        let class_pct = match (self.kind.get(caster), self.kind.get(mark)) {
-            (Some(&from), Some(&to)) => attack_class_pct(from, to),
-            _ => 100,
-        };
-        self.hits.push_back(Hit {
-            proc: None,
-            blockable_source_team: None,
-            source: Some(caster),
-            inflictor: Some(Inflictor::Ability(raze)),
-            target: mark,
-            amount: damage * class_pct / 100,
-            kind: DamageKind::Physical,
-            damage_amp_bp: stats.spell_damage_amp_bp(DamageKind::Physical),
-            attack: false,
-            spell: true,
-            striker: None,
-            pierces: false,
-            uphill: false,
-            effect: HitEffect::None,
-            laid: crate::game::Laid::NONE,
-            removal: false,
-            spares: false,
-            reflected: false,
-            pierces_immunity: false,
-            riders: crate::game::Riders::NONE,
-            category: crate::game::Category::Plain,
+        self.perform_instant_attack(super::strike::InstantAttackSpec {
+            roll_damage: true,
+            true_strike: true,
+            can_miss: false,
+            spell_inflictor: Some(Inflictor::Ability(raze)),
+            ..super::strike::InstantAttackSpec::plain(caster, mark)
         });
     }
 
@@ -408,6 +385,7 @@ impl World {
             pierces_immunity: false,
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
+            no_lifesteal: false,
         });
     }
 

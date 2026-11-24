@@ -48,6 +48,8 @@ pub struct Projectile {
     pub riders: crate::game::Riders,
     /// What its blow is: a critical strike's where the attack struck critically.
     pub category: crate::game::Category,
+    /// Suppresses attack lifesteal on impact (e.g. Flak Cannon secondary projectiles).
+    pub no_lifesteal: bool,
 }
 
 state_hash!(Projectile {
@@ -70,4 +72,4 @@ state_hash!(Projectile {
     proc,
     riders,
     category
-});
+}; 0xBA => { no_lifesteal: false });

@@ -271,7 +271,7 @@ impl World {
         let mut cands: Vec<Entity> = self
             .area_enemies(ch.center, ch.team, ch.radius, true)
             .into_iter()
-            .filter(|&e| self.shows(ch.team, e))
+            .filter(|&e| self.shows(ch.team, e) && !self.attack_immune(e))
             .collect();
         let base = self.stats.get(caster).map_or(0, |s| s.damage);
         let dmg = bota_core::tricks_of_the_trade_damage(ch.fixed_damage, base, ch.base_dmg_pct);
@@ -289,16 +289,12 @@ impl World {
         dmg: Option<i32>,
         bonus: i32,
     ) {
-        self.reveal_from_attack(caster);
-        let Some(s) = self.stats.get(caster).copied() else {
-            return;
-        };
-        let amt = (dmg.unwrap_or(s.damage) + bonus) * self.class_pct_of(caster, target) / 100;
-        let amp = s.damage_amp_bp(Dk::Physical);
-        let mut hit = Hit::spell(Some(caster), None, target, amt, Dk::Physical, amp);
-        hit.attack = true;
-        hit.spell = false;
-        self.hits.push_back(hit);
+        self.perform_instant_attack(super::strike::InstantAttackSpec {
+            damage_override: dmg,
+            bonus_flat_damage: bonus,
+            reveal_attacker: true,
+            ..super::strike::InstantAttackSpec::with_procs(caster, target)
+        });
     }
 
     pub(crate) fn is_backstab_angle(&self, a: Entity, d: Entity) -> bool {
@@ -320,7 +316,9 @@ impl World {
     }
 
     pub(crate) fn backstab_potency(&self, a: Entity, d: Entity, base: ItemPotency) -> ItemPotency {
-        if !self.can_backstab(a, d) || !self.is_backstab_angle(a, d) {
+        if !self.can_backstab(a, d)
+            || (!self.wears(a, Mk::TricksOfTheTradePhase) && !self.is_backstab_angle(a, d))
+        {
             return base;
         }
         let lvl = self.level.get(a).map_or(1, |l| l.0.max(1));

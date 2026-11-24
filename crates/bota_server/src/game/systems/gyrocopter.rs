@@ -212,7 +212,7 @@ impl World {
     }
 
     /// Consumes one Flak Cannon charge on a ranged attack and launches split projectiles.
-    pub(crate) fn trigger_flak_cannon(&mut self, atk: Entity, pri: Entity, dmg: i32, st: &Stats) {
+    pub(crate) fn trigger_flak_cannon(&mut self, atk: Entity, pri: Entity, dmg: i32, _st: &Stats) {
         if self.wears_illusion(atk) {
             return;
         }
@@ -243,7 +243,12 @@ impl World {
         let spd = Fixed::from_int(r::FLAK_CANNON_PROJECTILE_SPEED);
         let pot = ItemPotency::from_percent(r::FLAK_CANNON_EFFECTIVENESS_PCT as u8);
         for extra in targets {
-            self.launch_bonus_attack(atk, extra, dmg, st, spd, pot);
+            self.perform_instant_attack(super::strike::InstantAttackSpec {
+                damage_override: Some(dmg),
+                item_potency: Some(pot),
+                projectile_speed: Some(spd),
+                ..super::strike::InstantAttackSpec::plain(atk, extra)
+            });
         }
     }
 
@@ -483,10 +488,14 @@ impl World {
                 .max_by_key(|&e| self.pos(e).map_or(0, |p| dist_sq(p, at)));
             if let Some(victim) = target {
                 self.gyrocopter.side_gunners[idx].cooldown_ticks = r::SIDE_GUNNER_INTERVAL_TICKS;
-                let dmg = st.damage + self.roll_damage(st.damage_spread, st.roll_count);
                 let spd = st.projectile_speed.unwrap_or(Fixed::from_int(3000));
                 let pot = ItemPotency::from_percent(r::SIDE_GUNNER_EFFECTIVENESS_PCT as u8);
-                self.launch_bonus_attack(owner, victim, dmg, &st, spd, pot);
+                self.perform_instant_attack(super::strike::InstantAttackSpec {
+                    roll_damage: true,
+                    item_potency: Some(pot),
+                    projectile_speed: Some(spd),
+                    ..super::strike::InstantAttackSpec::with_procs(owner, victim)
+                });
             }
         }
     }

@@ -2,18 +2,15 @@
 //! Aeon Disk, Hand of Midas, Helm of the Dominator / Overlord, Boots of Travel 1 & 2,
 //! Meteor Hammer, Starforge, Mjollnir Static Charge, and Divine Rapier.
 
-use bota_core::{
-    GoldRange, ItemPotency, ModifierKind, effect_def, item_def, kind_def, point_ahead, rules,
-};
-use bota_proto::{
-    Angle, DamageKind, Fixed, Inflictor, ItemId, SlotId, Target, Team, UnitKind, Vec2,
-};
+use bota_core::{GoldRange, ItemPotency, ModifierKind, item_def, kind_def, rules};
+use bota_proto::{DamageKind, Fixed, Inflictor, ItemId, SlotId, Target, Team, UnitKind, Vec2};
 
 use crate::game::{
-    AeonProcCount, Bounty, ChannelingMeteor, Entity, GoldPool, Illusion, ItemStack, Landed,
-    MantaIllusion, MantaSplit, MidasRecharge, Modifier, PendingMeteor, Purpose, UnitOrder, World,
-    wire_id,
+    AeonProcCount, ChannelingMeteor, Entity, GoldPool, ItemStack, Landed, MantaIllusion,
+    MantaSplit, MidasRecharge, Modifier, PendingMeteor, Purpose, UnitOrder, World, wire_id,
 };
+
+use super::illusion::{IllusionLifetime, IllusionSpec};
 
 /// Armlet / Berserker's Sabatons strength ramp duration: `0.6s` = `18` ticks at 30 Hz.
 pub(crate) const UNHOLY_RAMP_TICKS: u8 = 18;
@@ -105,13 +102,8 @@ impl World {
         if !self.alive(hero) {
             return;
         }
-        let (Some(def), Some(team), Some(slot), Some(kind), Some(from)) = (
-            item_def(ItemId::MANTA),
-            self.team.get(hero).copied(),
-            self.owner.get(hero).copied(),
-            self.hero.get(hero).copied(),
-            self.transform.get(hero).copied(),
-        ) else {
+        let (Some(def), Some(from)) = (item_def(ItemId::MANTA), self.transform.get(hero).copied())
+        else {
             return;
         };
         let count = def.value_int("images_count").clamp(1, 4) as usize;
@@ -130,89 +122,26 @@ impl World {
         let taken_pct = (100 + def.value_int("images_take_damage_percent")).max(100);
         let dealt_bp = dealt_pct * rules::NOMINAL_BP / 100;
         let taken_bp = taken_pct * rules::NOMINAL_BP / 100;
-        let reach = self
-            .hull
-            .get(hero)
-            .map_or(Fixed::ZERO, |hull| hull.collision)
-            * Fixed::from_int(count as i32 + 2);
-        let level = self
-            .level
-            .get(hero)
-            .copied()
-            .unwrap_or(crate::game::Level(1));
         for nth in 0..count {
-            let facing = Angle {
-                brads: from
-                    .facing
-                    .brads
-                    .wrapping_add(((nth + 1) * 65_536 / (count + 1)) as u16),
-            };
-            let mut at = point_ahead(from.pos, facing, reach);
-            if !self.clearance.stands_clear(at) {
-                at = from.pos;
-            }
-            let illusion = self.spawn_hero(team, at, slot, kind);
-            let book = self.abilities.get(hero).cloned();
-            let mut bag = self.inventory.get(hero).cloned();
-            for stack in bag.iter_mut().flat_map(|bag| bag.every_stack_mut()) {
-                stack.rune = None;
-            }
-            self.level.insert(illusion, level);
-            if let Some(book) = book {
-                self.abilities.insert(illusion, book);
-            }
-            if let Some(bag) = bag {
-                self.inventory.insert(illusion, bag);
-            }
-            let kept: Vec<Modifier> = self
-                .modifiers
-                .get(hero)
-                .into_iter()
-                .flat_map(|on_it| on_it.active().copied())
-                .filter(|held| {
-                    effect_def(held.kind.effect_id()).is_some_and(|d| d.kept_through_death)
-                })
-                .collect();
-            for held in kept {
-                self.put_modifier(illusion, held);
-            }
-            if let Some(transform) = self.transform.get_mut(illusion) {
-                transform.facing = from.facing;
-            }
-            self.set_order(illusion, UnitOrder::Stand);
-            self.illusion.insert(
-                illusion,
-                Illusion {
-                    of: hero,
-                    made: self.tick,
-                    dealt_bp,
-                    taken_bp,
-                    item_potency: ItemPotency::from_percent(potency_pct),
-                },
-            );
-            let price = 2 * i32::from(level.0);
-            self.bounty.insert(
-                illusion,
-                Bounty {
-                    gold: GoldRange::exactly(price),
-                    bonus: 0,
-                    team: 0,
-                    xp: price,
-                },
-            );
-            self.put_modifier(
-                illusion,
-                Modifier::new(
-                    ModifierKind::Illusion,
-                    Some(hero),
-                    Some(Inflictor::Item(ItemId::MANTA)),
-                    Some(duration_ticks),
-                ),
-            );
-            self.item_wave_e.manta_illusions.push(MantaIllusion {
+            let pos = self.illusion_ring_pos(hero, from, nth, count);
+            if let Some(illusion) = self.spawn_illusion(IllusionSpec {
                 owner: hero,
-                illusion,
-            });
+                template_unit: hero,
+                pos,
+                facing: from.facing,
+                dealt_bp,
+                taken_bp,
+                item_potency: ItemPotency::from_percent(potency_pct),
+                inflictor: Some(Inflictor::Item(ItemId::MANTA)),
+                lifetime: IllusionLifetime::OnIllusion(duration_ticks),
+                bounty_override: None,
+                copy_hp_mana: false,
+            }) {
+                self.item_wave_e.manta_illusions.push(MantaIllusion {
+                    owner: hero,
+                    illusion,
+                });
+            }
         }
         self.call_off_aims_at(hero);
         self.settle();
@@ -945,6 +874,7 @@ impl World {
             pierces_immunity: false,
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
+            no_lifesteal: false,
         });
     }
 

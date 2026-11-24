@@ -1755,6 +1755,7 @@ impl World {
             pierces_immunity: false,
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
+            no_lifesteal: false,
         });
     }
 

@@ -526,7 +526,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             reflected: blow.reflected,
             critical: blow.category == Category::Critical,
             riders: blow.riders,
-            stolen,
+            stolen: if blow.no_lifesteal { 0 } else { stolen },
             dealt,
             effect: blow.effect,
         });
@@ -809,6 +809,7 @@ fn riding_magic(attack: &Hit, damage: i32, item: bota_proto::ItemId, amp_bp: i32
         pierces_immunity: false,
         riders: Riders::NONE,
         category: crate::game::Category::Critical,
+        no_lifesteal: false,
     }
 }
 

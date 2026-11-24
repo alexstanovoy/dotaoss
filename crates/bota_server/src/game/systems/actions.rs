@@ -25,29 +25,31 @@ use crate::game::{
 
 /// What one swing deals, rolled when it lands.
 #[derive(Clone)]
-struct Swing {
+pub(super) struct Swing {
     /// Who swings it, for health counted in hits.
-    striker: Striker,
+    pub(super) striker: Striker,
     /// Its physical damage.
-    damage: i32,
+    pub(super) damage: i32,
     /// [`Category::Critical`] where it strikes critically, else [`Category::Plain`].
-    category: Category,
+    pub(super) category: Category,
     /// Whether it goes through evasion for an accuracy aura's sake.
-    accurate: bool,
+    pub(super) accurate: bool,
     /// The magical damage each pierce that landed adds, and the item that
     /// pierced. Empty for none.
-    pierced: Vec<(i32, ItemId)>,
+    pub(super) pierced: Vec<(i32, ItemId)>,
     /// Physical amplification, in basis points.
-    physical_amp_bp: i32,
+    pub(super) physical_amp_bp: i32,
     /// Magical amplification, in basis points.
-    magical_amp_bp: i32,
+    pub(super) magical_amp_bp: i32,
     /// What its blow does besides its damage.
-    effect: HitEffect,
+    pub(super) effect: HitEffect,
     /// The items whose passive its blow lays on the struck.
-    laid: Laid,
-    proc: Option<crate::game::AttackProc>,
+    pub(super) laid: Laid,
+    pub(super) proc: Option<crate::game::AttackProc>,
     /// What its item procs let loose once it lands.
-    riders: Riders,
+    pub(super) riders: Riders,
+    /// Suppresses attack lifesteal on this swing (e.g. Flak Cannon secondary projectiles).
+    pub(super) no_lifesteal: bool,
 }
 
 /// How long an ability or an item holds the body: `point` and `backswing` in
@@ -1151,21 +1153,7 @@ impl World {
         }
         // A split shot's swing deals its base damage on top of a plain swing's.
         let split_base = boost.split.map_or(0, |shot| shot.base_damage);
-        let striker = match self.kind.get(attacker) {
-            // An illusion's attack counts as a creep's.
-            Some(kind) if !self.wears_illusion(attacker) => {
-                let kind = if self.kind.get(on) == Some(&UnitKind::Courier)
-                    && matches!(kind_def(*kind).attack_class, bota_core::AttackClass::Hero)
-                {
-                    UnitKind::Hero
-                } else {
-                    *kind
-                };
-                Striker::of(kind, stats.projectile_speed.is_some())
-            }
-            Some(_) => Striker::Illusion,
-            None => Striker::Other,
-        };
+        let striker = self.striker_of(attacker, on, stats.projectile_speed.is_some());
         let laid = self.laid_by(attacker, on, potency);
         let laid_true_strike = super::item_wave_b::laid_has_true_strike(&laid);
         let swing = Swing {
@@ -1191,13 +1179,17 @@ impl World {
             effect: forced_effect.unwrap_or_else(|| self.attack_effect(attacker, on)),
             laid,
             riders,
+            no_lifesteal: false,
         };
         match stats.projectile_speed {
             None => {
                 let echo_second = self.trigger_echo_strike(attacker, on);
-                self.strike_home(attacker, on, swing.clone());
+                self.strike_home(attacker, on, swing);
                 if echo_second {
-                    self.strike_home(attacker, on, swing);
+                    self.perform_instant_attack(super::strike::InstantAttackSpec {
+                        roll_damage: true,
+                        ..super::strike::InstantAttackSpec::with_procs(attacker, on)
+                    });
                 }
             }
             Some(speed) => {
@@ -1231,6 +1223,7 @@ impl World {
                             laid: Laid::NONE,
                             proc: None,
                             riders: Riders::NONE,
+                            no_lifesteal: false,
                         };
                         self.throw_at(attacker, extra, shot, speed);
                     }
@@ -1247,7 +1240,30 @@ impl World {
     /// waits, and the swing that does starts the wait of the stack it came
     /// from (Dota 7.38: "Poison Attack now has a 9s cooldown"; decided "upon
     /// reaching the attack point, not upon landing").
-    fn laid_by(&mut self, attacker: Entity, target: Entity, potency: ItemPotency) -> Laid {
+    pub(super) fn striker_of(&self, attacker: Entity, on: Entity, ranged: bool) -> Striker {
+        match self.kind.get(attacker) {
+            // An illusion's attack counts as a creep's.
+            Some(kind) if !self.wears_illusion(attacker) => {
+                let kind = if self.kind.get(on) == Some(&UnitKind::Courier)
+                    && matches!(kind_def(*kind).attack_class, bota_core::AttackClass::Hero)
+                {
+                    UnitKind::Hero
+                } else {
+                    *kind
+                };
+                Striker::of(kind, ranged)
+            }
+            Some(_) => Striker::Illusion,
+            None => Striker::Other,
+        }
+    }
+
+    pub(super) fn laid_by(
+        &mut self,
+        attacker: Entity,
+        target: Entity,
+        potency: ItemPotency,
+    ) -> Laid {
         let Some(bag) = self.inventory.get(attacker) else {
             return Laid::NONE;
         };
@@ -1330,7 +1346,7 @@ impl World {
 
     /// A melee swing's blows, laid where the target stands: the swing
     /// itself, and the magical damage of each pierce riding with it.
-    fn strike_home(&mut self, attacker: Entity, on: Entity, swing: Swing) {
+    pub(super) fn strike_home(&mut self, attacker: Entity, on: Entity, swing: Swing) {
         self.hits.push_back(Hit {
             proc: swing.proc,
             blockable_source_team: None,
@@ -1353,6 +1369,7 @@ impl World {
             pierces_immunity: false,
             riders: swing.riders,
             category: swing.category,
+            no_lifesteal: swing.no_lifesteal,
         });
         for (bonus, item) in swing.pierced {
             self.hits.push_back(Hit {
@@ -1377,46 +1394,14 @@ impl World {
                 pierces_immunity: false,
                 riders: crate::game::Riders::NONE,
                 category: Category::Plain,
+                no_lifesteal: false,
             });
         }
     }
 
-    /// Launches an auxiliary ranged attack projectile (e.g. Flak Cannon split or Side Gunner)
-    /// with custom projectile speed and item modifier potency (no crit/lifesteal on Flak).
-    pub(crate) fn launch_bonus_attack(
-        &mut self,
-        attacker: Entity,
-        target: Entity,
-        base_damage: i32,
-        stats: &Stats,
-        speed: Fixed,
-        potency: ItemPotency,
-    ) {
-        let class_pct = self.class_pct_of(attacker, target);
-        let striker = match self.kind.get(attacker) {
-            Some(kind) if !self.wears_illusion(attacker) => Striker::of(*kind, true),
-            Some(_) => Striker::Illusion,
-            None => Striker::Other,
-        };
-        let swing = Swing {
-            striker,
-            damage: base_damage * class_pct / 100,
-            category: Category::Plain,
-            accurate: false,
-            pierced: self.roll_pierces(attacker, target, stats, class_pct, potency),
-            physical_amp_bp: stats.damage_amp_bp(DamageKind::Physical),
-            magical_amp_bp: stats.spell_damage_amp_bp(DamageKind::Magical),
-            effect: HitEffect::None,
-            laid: self.laid_by(attacker, target, potency),
-            proc: None,
-            riders: Riders::NONE,
-        };
-        self.throw_at(attacker, target, swing, speed);
-    }
-
     /// A ranged swing's missile, thrown from where the attacker stands and
     /// seen by its side from the throw.
-    fn throw_at(&mut self, attacker: Entity, on: Entity, swing: Swing, speed: Fixed) {
+    pub(super) fn throw_at(&mut self, attacker: Entity, on: Entity, swing: Swing, speed: Fixed) {
         let Some(at) = self.transform.get(attacker).copied() else {
             return;
         };
@@ -1447,6 +1432,7 @@ impl World {
                 laid: swing.laid,
                 riders: swing.riders,
                 category: swing.category,
+                no_lifesteal: swing.no_lifesteal,
             },
         );
     }
@@ -1482,7 +1468,7 @@ impl World {
     /// every pierce the attacker carries ([`carried_pierces`]) rolls on a
     /// pseudo-random sequence of its own, its item's slot's, and a
     /// structure is never pierced.
-    fn roll_pierces(
+    pub(super) fn roll_pierces(
         &mut self,
         attacker: Entity,
         on: Entity,

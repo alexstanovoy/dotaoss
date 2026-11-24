@@ -5,11 +5,198 @@ use bota_core::{
     GoldRange, ILLUSION_DEALT_BP, ILLUSION_MELEE_TAKEN_BP, ILLUSION_RANGED_TAKEN_BP,
     ILLUSION_RUNE_COUNT, ILLUSION_RUNE_TICKS, ItemPotency, ModifierKind, effect_def, point_ahead,
 };
-use bota_proto::{Angle, Fixed, Team};
+use bota_proto::{Angle, Fixed, Inflictor, Team, Vec2};
 
-use crate::game::{Bounty, Entity, Illusion, Modifier, PendingCast, UnitOrder, World, wire_id};
+use crate::game::{
+    Bounty, Entity, Illusion, Modifier, PendingCast, Transform, UnitOrder, World, wire_id,
+};
+
+/// How an illusion's lifetime is tracked on its modifiers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum IllusionLifetime {
+    /// Duration lives directly on `ModifierKind::Illusion` (Illusion Rune, Manta Style).
+    OnIllusion(u32),
+    /// Permanent `ModifierKind::Illusion` paired with a `ModifierKind::TimedLife` timer
+    /// (Riftshadow Prism).
+    TimedLife(u32),
+}
+
+/// Parameters for spawning a single hero illusion via [`World::spawn_illusion`].
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct IllusionSpec {
+    /// Controlling hero entity recorded as `Illusion::of` and modifier source.
+    pub owner: Entity,
+    /// Hero entity whose kind, level, abilities, inventory, and kept modifiers are snapshotted.
+    pub template_unit: Entity,
+    /// Spawn position in world space.
+    pub pos: Vec2,
+    /// Initial facing angle.
+    pub facing: Angle,
+    /// Outgoing attack damage multiplier in basis points (`10_000 = 100%`).
+    pub dealt_bp: i32,
+    /// Incoming damage multiplier in basis points (`10_000 = 100%`).
+    pub taken_bp: i32,
+    /// Item modifier potency captured on the illusion.
+    pub item_potency: ItemPotency,
+    /// Optional inflictor attached to the illusion modifier(s).
+    pub inflictor: Option<Inflictor>,
+    /// Lifetime modifier configuration.
+    pub lifetime: IllusionLifetime,
+    /// Optional fixed `(gold, xp)` bounty; `None` uses Dota's `2 * level` hero illusion bounty.
+    pub bounty_override: Option<(i32, i32)>,
+    /// Whether to refresh stats immediately and copy current HP/mana from `template_unit`.
+    pub copy_hp_mana: bool,
+}
 
 impl World {
+    /// Computes the `nth` evenly-spaced formation spot around `hero` for `count` illusions,
+    /// falling back to `from.pos` if the offset spot is blocked.
+    pub(crate) fn illusion_ring_pos(
+        &self,
+        hero: Entity,
+        from: Transform,
+        nth: usize,
+        count: usize,
+    ) -> Vec2 {
+        let reach = self
+            .hull
+            .get(hero)
+            .map_or(Fixed::ZERO, |hull| hull.collision)
+            * Fixed::from_int(count as i32 + 2);
+        let facing = Angle {
+            brads: from
+                .facing
+                .brads
+                .wrapping_add(((nth + 1) * 65_536 / (count + 1)) as u16),
+        };
+        let at = point_ahead(from.pos, facing, reach);
+        if self.clearance.stands_clear(at) {
+            at
+        } else {
+            from.pos
+        }
+    }
+
+    /// Spawns a single hero illusion from `spec`: snapshots level, abilities, inventory (stripping
+    /// bottled runes), and death-persisted modifiers, configures `Illusion`, `Bounty`, and lifetime
+    /// modifiers, and optionally copies current HP/mana.
+    pub(crate) fn spawn_illusion(&mut self, spec: IllusionSpec) -> Option<Entity> {
+        let (team, slot, kind) = (
+            self.team.get(spec.template_unit).copied()?,
+            self.owner.get(spec.template_unit).copied()?,
+            self.hero.get(spec.template_unit).copied()?,
+        );
+        let level = self
+            .level
+            .get(spec.template_unit)
+            .copied()
+            .unwrap_or(crate::game::Level(1));
+        let illusion = self.spawn_hero(team, spec.pos, slot, kind);
+        let book = self.abilities.get(spec.template_unit).cloned();
+        let mut bag = self.inventory.get(spec.template_unit).cloned();
+        for stack in bag.iter_mut().flat_map(|bag| bag.every_stack_mut()) {
+            stack.rune = None;
+        }
+        self.level.insert(illusion, level);
+        if let Some(book) = book {
+            self.abilities.insert(illusion, book);
+        }
+        if let Some(bag) = bag {
+            self.inventory.insert(illusion, bag);
+        }
+        // What a hero keeps through its deaths (its souls, its heap)
+        // shows on its illusions; nothing else of what it wears does.
+        let kept: Vec<Modifier> = self
+            .modifiers
+            .get(spec.template_unit)
+            .into_iter()
+            .flat_map(|on_it| on_it.active().copied())
+            .filter(|held| {
+                effect_def(held.kind.effect_id()).is_some_and(|def| def.kept_through_death)
+            })
+            .collect();
+        for held in kept {
+            self.put_modifier(illusion, held);
+        }
+        if let Some(transform) = self.transform.get_mut(illusion) {
+            transform.facing = spec.facing;
+        }
+        self.set_order(illusion, UnitOrder::Stand);
+        self.illusion.insert(
+            illusion,
+            Illusion {
+                of: spec.owner,
+                made: self.tick,
+                dealt_bp: spec.dealt_bp,
+                taken_bp: spec.taken_bp,
+                item_potency: spec.item_potency,
+            },
+        );
+        let (gold, xp) = spec.bounty_override.unwrap_or_else(|| {
+            let price = 2 * i32::from(level.0);
+            (price, price)
+        });
+        self.bounty.insert(
+            illusion,
+            Bounty {
+                gold: GoldRange::exactly(gold),
+                bonus: 0,
+                team: 0,
+                xp,
+            },
+        );
+        match spec.lifetime {
+            IllusionLifetime::OnIllusion(ticks) => {
+                self.put_modifier(
+                    illusion,
+                    Modifier::new(
+                        ModifierKind::Illusion,
+                        Some(spec.owner),
+                        spec.inflictor,
+                        Some(ticks),
+                    ),
+                );
+            }
+            IllusionLifetime::TimedLife(ticks) => {
+                self.put_modifier(
+                    illusion,
+                    Modifier::new(
+                        ModifierKind::Illusion,
+                        Some(spec.owner),
+                        spec.inflictor,
+                        None,
+                    ),
+                );
+                self.put_modifier(
+                    illusion,
+                    Modifier::new(
+                        ModifierKind::TimedLife,
+                        Some(spec.owner),
+                        spec.inflictor,
+                        Some(ticks),
+                    ),
+                );
+            }
+        }
+        if spec.copy_hp_mana {
+            self.refresh_stats_of(illusion);
+            let ill_stats = self.stats.get(illusion).copied();
+            if let (Some(src_hp), Some(dst_hp)) = (
+                self.health.get(spec.template_unit).copied(),
+                self.health.get_mut(illusion),
+            ) {
+                dst_hp.hp = ill_stats.map_or(src_hp.hp, |s| src_hp.hp.min(s.max_hp));
+            }
+            if let (Some(src_mp), Some(dst_mp)) = (
+                self.mana.get(spec.template_unit).copied(),
+                self.mana.get_mut(illusion),
+            ) {
+                dst_mp.mana = ill_stats.map_or(src_mp.mana, |s| src_mp.mana.min(s.max_mana));
+            }
+        }
+        Some(illusion)
+    }
+
     /// Item potency captured at the attack point.
     pub(super) fn item_potency(&self, unit: Entity) -> ItemPotency {
         if let Some(illusion) = self.illusion.get(unit) {
@@ -31,14 +218,15 @@ impl World {
     /// off for each illusion and the hero: Dota's formation puts the hero in
     /// any of its places at random, which only changes who stands where.
     pub(crate) fn make_rune_illusions(&mut self, hero: Entity) {
-        let (Some(team), Some(slot), Some(kind), Some(from)) = (
-            self.team.get(hero).copied(),
-            self.owner.get(hero).copied(),
-            self.hero.get(hero).copied(),
-            self.transform.get(hero).copied(),
-        ) else {
+        let Some(from) = self.transform.get(hero).copied() else {
             return;
         };
+        if self.team.get(hero).is_none()
+            || self.owner.get(hero).is_none()
+            || self.hero.get(hero).is_none()
+        {
+            return;
+        }
         let old: Vec<Entity> = self
             .entities
             .iter()
@@ -62,87 +250,21 @@ impl World {
         } else {
             ILLUSION_MELEE_TAKEN_BP
         };
-        let reach = self
-            .hull
-            .get(hero)
-            .map_or(Fixed::ZERO, |hull| hull.collision)
-            * Fixed::from_int(ILLUSION_RUNE_COUNT as i32 + 2);
-        let level = self
-            .level
-            .get(hero)
-            .copied()
-            .unwrap_or(crate::game::Level(1));
         for nth in 0..ILLUSION_RUNE_COUNT {
-            let facing = Angle {
-                brads: from
-                    .facing
-                    .brads
-                    .wrapping_add(((nth + 1) * 65_536 / (ILLUSION_RUNE_COUNT + 1)) as u16),
-            };
-            let mut at = point_ahead(from.pos, facing, reach);
-            if !self.clearance.stands_clear(at) {
-                at = from.pos;
-            }
-            let illusion = self.spawn_hero(team, at, slot, kind);
-            let book = self.abilities.get(hero).cloned();
-            let mut bag = self.inventory.get(hero).cloned();
-            for stack in bag.iter_mut().flat_map(|bag| bag.every_stack_mut()) {
-                stack.rune = None;
-            }
-            self.level.insert(illusion, level);
-            if let Some(book) = book {
-                self.abilities.insert(illusion, book);
-            }
-            if let Some(bag) = bag {
-                self.inventory.insert(illusion, bag);
-            }
-            // What a hero keeps through its deaths (its souls, its heap)
-            // shows on its illusions; nothing else of what it wears does.
-            let kept: Vec<Modifier> = self
-                .modifiers
-                .get(hero)
-                .into_iter()
-                .flat_map(|on_it| on_it.active().copied())
-                .filter(|held| {
-                    effect_def(held.kind.effect_id()).is_some_and(|def| def.kept_through_death)
-                })
-                .collect();
-            for held in kept {
-                self.put_modifier(illusion, held);
-            }
-            if let Some(transform) = self.transform.get_mut(illusion) {
-                transform.facing = from.facing;
-            }
-            self.set_order(illusion, UnitOrder::Stand);
-            self.illusion.insert(
-                illusion,
-                Illusion {
-                    of: hero,
-                    made: self.tick,
-                    dealt_bp: ILLUSION_DEALT_BP,
-                    taken_bp,
-                    item_potency: ItemPotency::ILLUSION_RUNE,
-                },
-            );
-            let price = 2 * i32::from(level.0);
-            self.bounty.insert(
-                illusion,
-                Bounty {
-                    gold: GoldRange::exactly(price),
-                    bonus: 0,
-                    team: 0,
-                    xp: price,
-                },
-            );
-            self.put_modifier(
-                illusion,
-                Modifier::new(
-                    ModifierKind::Illusion,
-                    Some(hero),
-                    None,
-                    Some(ILLUSION_RUNE_TICKS),
-                ),
-            );
+            let pos = self.illusion_ring_pos(hero, from, nth, ILLUSION_RUNE_COUNT);
+            self.spawn_illusion(IllusionSpec {
+                owner: hero,
+                template_unit: hero,
+                pos,
+                facing: from.facing,
+                dealt_bp: ILLUSION_DEALT_BP,
+                taken_bp,
+                item_potency: ItemPotency::ILLUSION_RUNE,
+                inflictor: None,
+                lifetime: IllusionLifetime::OnIllusion(ILLUSION_RUNE_TICKS),
+                bounty_override: None,
+                copy_hp_mana: false,
+            });
         }
         self.call_off_aims_at(hero);
         self.settle();

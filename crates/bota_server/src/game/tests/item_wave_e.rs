@@ -67,6 +67,118 @@ fn manta_style_basic_dispels_invuln_splits_and_spawns_two_illusions() {
 }
 
 #[test]
+fn manta_and_illusion_rune_share_spawn_illusion_ratios_and_inventory_snapshot() {
+    // 1. Ranged Manta Style: 25% outgoing, 300% incoming, 18s duration, snapshot inventory.
+    let mut ranged = HeroTestFixture::new(HeroId::SHADOW_FIEND, 2000);
+    let sf = ranged.hero;
+    let manta_slot = give_item(&mut ranged.world, sf, ItemId::MANTA);
+    give_item(&mut ranged.world, sf, ItemId::DIFFUSAL_BLADE);
+    let mut events = Vec::new();
+    assert!(
+        ranged
+            .world
+            .use_item(sf, manta_slot, Target::None, &mut events)
+    );
+    ranged.step(4);
+    let ranged_ills: Vec<Entity> = ranged
+        .world
+        .entities
+        .iter()
+        .filter(|&e| ranged.world.illusion.get(e).is_some_and(|i| i.of == sf))
+        .collect();
+    assert_eq!(ranged_ills.len(), 2, "ranged Manta spawns 2 illusions");
+    // Give the hero another item AFTER split — illusions must keep the spawn-time snapshot only.
+    give_item(&mut ranged.world, sf, ItemId::DESOLATOR);
+    let expected_ranged_bp = (100
+        + item_def(ItemId::MANTA)
+            .expect("manta")
+            .value_int("images_do_damage_percent_ranged"))
+        * rules::NOMINAL_BP
+        / 100;
+    assert_eq!(expected_ranged_bp, 2500, "Dota 7.42 ranged Manta is 25%");
+    for ill_e in ranged_ills {
+        let ill = ranged.world.illusion.get(ill_e).expect("illusion");
+        assert_eq!(
+            ill.dealt_bp, expected_ranged_bp,
+            "ranged Manta deals exact item_def ranged damage ratio"
+        );
+        assert_eq!(ill.taken_bp, 30_000, "ranged Manta takes 300% damage");
+        let dur = ranged
+            .world
+            .modifiers
+            .get(ill_e)
+            .and_then(|m| {
+                m.active()
+                    .find(|h| h.kind == ModifierKind::Illusion)
+                    .and_then(|h| h.ticks_total)
+            })
+            .expect("illusion duration");
+        let expected_dur = item_def(ItemId::MANTA)
+            .expect("manta")
+            .value_ticks("illusion_duration");
+        assert_eq!(
+            dur, expected_dur,
+            "Manta illusion lasts exact item_def duration"
+        );
+        let bag = ranged.world.inventory.get(ill_e).expect("illusion bag");
+        let ids: Vec<ItemId> = bag
+            .slots
+            .iter()
+            .take(rules::INVENTORY_SLOTS)
+            .flatten()
+            .map(|s| s.id)
+            .collect();
+        assert!(
+            ids.contains(&ItemId::DIFFUSAL_BLADE),
+            "illusion snapshots items carried at spawn"
+        );
+        assert!(
+            !ids.contains(&ItemId::DESOLATOR),
+            "illusion inventory must not mutate when hero acquires items later"
+        );
+    }
+
+    // 2. Illusion Rune: 35% outgoing, 200% melee / 300% ranged incoming, 75s duration.
+    let mut melee = HeroTestFixture::new(HeroId::SVEN, 2000);
+    let sven = melee.hero;
+    give_item(&mut melee.world, sven, ItemId::DIFFUSAL_BLADE);
+    melee.world.make_rune_illusions(sven);
+    let melee_rune_ills: Vec<Entity> = melee
+        .world
+        .entities
+        .iter()
+        .filter(|&e| melee.world.illusion.get(e).is_some_and(|i| i.of == sven))
+        .collect();
+    assert_eq!(melee_rune_ills.len(), 2, "Illusion Rune spawns 2 illusions");
+    let mi = melee.world.illusion.get(melee_rune_ills[0]).expect("ill");
+    assert_eq!(mi.dealt_bp, bota_core::ILLUSION_DEALT_BP);
+    assert_eq!(mi.taken_bp, bota_core::ILLUSION_MELEE_TAKEN_BP);
+    let mdur = melee
+        .world
+        .modifiers
+        .get(melee_rune_ills[0])
+        .and_then(|m| {
+            m.active()
+                .find(|h| h.kind == ModifierKind::Illusion)
+                .and_then(|h| h.ticks_total)
+        })
+        .expect("rune illusion duration");
+    assert_eq!(mdur, bota_core::ILLUSION_RUNE_TICKS);
+
+    ranged.world.make_rune_illusions(sf);
+    let ranged_rune_ills: Vec<Entity> = ranged
+        .world
+        .entities
+        .iter()
+        .filter(|&e| ranged.world.illusion.get(e).is_some_and(|i| i.of == sf))
+        .collect();
+    assert_eq!(ranged_rune_ills.len(), 2);
+    let ri = ranged.world.illusion.get(ranged_rune_ills[0]).expect("ill");
+    assert_eq!(ri.dealt_bp, bota_core::ILLUSION_DEALT_BP);
+    assert_eq!(ri.taken_bp, bota_core::ILLUSION_RANGED_TAKEN_BP);
+}
+
+#[test]
 fn armlet_toggles_ramps_strength_and_drains_non_lethally() {
     let mut fx = HeroTestFixture::new(HeroId::SVEN, 2000);
     let hero = fx.hero;

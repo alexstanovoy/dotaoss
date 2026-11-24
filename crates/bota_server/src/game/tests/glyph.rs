@@ -48,6 +48,7 @@ fn pure_blow(world: &mut World, from: Entity, on: Entity) -> i32 {
         pierces_immunity: false,
         riders: crate::game::Riders::NONE,
         category: crate::game::Category::Plain,
+        no_lifesteal: false,
     });
     let before = world.health.get(on).expect("standing").hp;
     world.step();

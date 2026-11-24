@@ -392,6 +392,7 @@ impl World {
             pierces_immunity: landing.kind == DamageKind::Pure,
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
+            no_lifesteal: false,
         });
     }
 }

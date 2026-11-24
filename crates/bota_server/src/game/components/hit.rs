@@ -62,6 +62,8 @@ pub struct Hit {
     pub reflected: bool,
     /// Whether this spell damage pierces Debuff Immunity (relevant for Pure spell damage).
     pub pierces_immunity: bool,
+    /// Suppresses attack lifesteal on this blow (e.g. Flak Cannon secondary projectiles).
+    pub no_lifesteal: bool,
 }
 
 impl Hit {
@@ -96,6 +98,7 @@ impl Hit {
             spares: false,
             reflected: false,
             pierces_immunity: false,
+            no_lifesteal: false,
         }
     }
 
@@ -371,7 +374,7 @@ state_hash!(Hit {
     proc,
     riders,
     category
-});
+}; 0xB9 => { no_lifesteal: false });
 state_hash!(Fear {
     first,
     line,
