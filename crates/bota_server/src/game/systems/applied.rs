@@ -102,6 +102,18 @@ impl World {
         if id == AbilityId::GUSH && self.has_scepter(entity) {
             return self.cooldown_after_rate(entity, rules::GUSH_SCEPTER_COOLDOWN_TICKS);
         }
+        if id == AbilityId::SHURIKEN_TOSS && self.has_scepter(entity) {
+            let at = usize::from(level.max(1) - 1);
+            let scd = self.ab_ticks(
+                entity,
+                bota_core::heroes::bounty_hunter::SHURIKEN_TOSS_DATA,
+                "scepter_cooldown",
+                at,
+            );
+            if scd > 0 {
+                return self.cooldown_after_rate(entity, scd);
+            }
+        }
         let mut base = match imported(id, "AbilityCooldown") {
             Some(value) => {
                 let at = usize::from(level.max(1) - 1);

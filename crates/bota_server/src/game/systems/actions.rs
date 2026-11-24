@@ -291,6 +291,26 @@ impl World {
             let r = bota_core::heroes::ogre_magi::D_IGNITE.cast_range;
             return r[idx.min(r.len() - 1)];
         }
+        if id == bota_proto::AbilityId::SHURIKEN_TOSS {
+            return self.ab_int(
+                entity,
+                bota_core::heroes::bounty_hunter::SHURIKEN_TOSS_DATA,
+                "AbilityCastRange",
+                idx,
+            );
+        }
+        if id == bota_proto::AbilityId::VENOMOUS_GALE {
+            return self.ab_int(
+                entity,
+                bota_core::heroes::venomancer::VENOMOUS_GALE_DATA,
+                "AbilityCastRange",
+                idx,
+            );
+        }
+        if id == bota_proto::AbilityId::SNAKEBITE {
+            let r = bota_core::heroes::venomancer::SNAKEBITE_DATA.cast_range;
+            return r[idx.min(r.len() - 1)];
+        }
         bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
     }
 
@@ -921,7 +941,12 @@ impl World {
                         || item_def(stack.id)
                             .is_some_and(|def| def.behavior.has(Behavior::IGNORE_INVISIBLE))
                 }),
-            PendingCast::Ability { .. } => false,
+            PendingCast::Ability { slot, .. } => matches!(
+                self.ability_in(entity, slot),
+                bota_proto::AbilityId::TRACK
+                    | bota_proto::AbilityId::FRIENDLY_SHADOW
+                    | bota_proto::AbilityId::SHADOW_WALK
+            ),
         };
         let went = match what {
             PendingCast::Ability { slot, target } => {
@@ -1207,6 +1232,7 @@ impl World {
 
         self.expose(attacker, on);
         let invis_strike = self.consume_invis_on_attack(attacker);
+        let wind_walk_stun_ticks = self.consume_wind_walk_on_attack(attacker);
         self.reveal_from_attack(attacker);
         self.consume_pike_attack(attacker, on);
         self.events.push(Event::AttackLaunched {
@@ -1294,7 +1320,26 @@ impl World {
             // The magic riding with a swing (a pierce's) takes spell amplification as a spell's.
             // Pierce stocks a separate base value for illusions.
             magical_amp_bp: stats.spell_damage_amp_bp(DamageKind::Magical),
-            effect: forced_effect.unwrap_or_else(|| self.attack_effect(attacker, on)),
+            effect: {
+                let base = forced_effect.unwrap_or_else(|| self.attack_effect(attacker, on));
+                if wind_walk_stun_ticks > 0 {
+                    match base {
+                        HitEffect::BountyHunterStrike { jinada_level, .. } => {
+                            HitEffect::BountyHunterStrike {
+                                jinada_level,
+                                wind_walk_stun_ticks,
+                            }
+                        }
+                        HitEffect::None => HitEffect::BountyHunterStrike {
+                            jinada_level: None,
+                            wind_walk_stun_ticks,
+                        },
+                        other => other,
+                    }
+                } else {
+                    base
+                }
+            },
             laid,
             riders,
             no_lifesteal: false,
@@ -1451,7 +1496,12 @@ impl World {
                 stack_damage: rules::FOUNTAIN_STACK_DAMAGE,
             }
         } else {
-            self.maybe_consume_poison_attack(attacker, on)
+            let fx = self.maybe_consume_poison_attack(attacker, on);
+            if fx != HitEffect::None {
+                fx
+            } else {
+                self.maybe_consume_jinada(attacker, on)
+            }
         }
     }
 

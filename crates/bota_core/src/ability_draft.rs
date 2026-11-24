@@ -159,6 +159,7 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::ELDER_DRAGON_FORM => Some(AbilityId::FIREBALL),
         AbilityId::FLESH_GOLEM | AbilityId::TOMBSTONE => Some(AbilityId::UNDYING_BITE),
         AbilityId::IGNITE => Some(AbilityId::FIRE_SHIELD),
+        AbilityId::SHADOW_WALK => Some(AbilityId::FRIENDLY_SHADOW),
         _ => None,
     }
 }
@@ -172,6 +173,7 @@ fn ability_references_talent(ability: AbilityId, talent_key: &str) -> bool {
             AbilityId::SHADOW_SHAMAN_VOODOO,
             "special_bonus_unique_shadow_shaman_7"
         ) | (AbilityId::TOMBSTONE, "special_bonus_unique_undying_3")
+            | (AbilityId::TRACK, "special_bonus_unique_bounty_hunter_8")
     ) {
         return true;
     }

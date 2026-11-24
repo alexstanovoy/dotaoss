@@ -32,6 +32,7 @@
 
 pub mod antimage;
 pub mod axe;
+pub mod bounty_hunter;
 pub mod chaos_knight;
 pub mod crystal_maiden;
 pub mod dazzle;
@@ -64,6 +65,7 @@ pub mod sven;
 pub mod tidehunter;
 pub mod undying;
 pub mod ursa;
+pub mod venomancer;
 pub mod viper;
 pub mod warlock;
 pub mod witch_doctor;
@@ -123,6 +125,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     warlock::HERO,
     chaos_knight::HERO,
     ogre_magi::HERO,
+    venomancer::HERO,
+    bounty_hunter::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

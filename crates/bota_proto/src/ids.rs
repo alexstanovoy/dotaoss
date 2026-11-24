@@ -124,6 +124,8 @@ impl HeroId {
     pub const CHAOS_KNIGHT: HeroId = HeroId(36);
     /// Ogre Magi, Aggron Stonebreak.
     pub const OGRE_MAGI: HeroId = HeroId(37);
+    pub const VENOMANCER: HeroId = HeroId(38);
+    pub const BOUNTY_HUNTER: HeroId = HeroId(39);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -598,6 +600,17 @@ impl AbilityId {
     pub const DUMB_LUCK: AbilityId = AbilityId(300);
     /// Ogre Magi's Multicast (`ogre_magi_multicast`): passive chance to repeat cast spells and targeted offensive items.
     pub const MULTICAST: AbilityId = AbilityId(301);
+    pub const VENOMOUS_GALE: AbilityId = AbilityId(302);
+    pub const SNAKEBITE: AbilityId = AbilityId(303);
+    pub const PLAGUE_WARD: AbilityId = AbilityId(304);
+    pub const POISON_STING: AbilityId = AbilityId(305);
+    pub const NOXIOUS_PLAGUE: AbilityId = AbilityId(306);
+    pub const SHURIKEN_TOSS: AbilityId = AbilityId(307);
+    pub const JINADA: AbilityId = AbilityId(308);
+    pub const SHADOW_WALK: AbilityId = AbilityId(309);
+    pub const FRIENDLY_SHADOW: AbilityId = AbilityId(310);
+    pub const BIG_GAME_HUNTER: AbilityId = AbilityId(311);
+    pub const TRACK: AbilityId = AbilityId(312);
 }
 
 /// Selects one purchasable item.
@@ -1589,6 +1602,17 @@ impl EffectId {
     pub const BLOODLUST: EffectId = EffectId(420);
     /// Ogre Magi's Fire Shield layered damage reduction buff (`modifier_ogre_magi_smash_buff`).
     pub const FIRE_SHIELD: EffectId = EffectId(421);
+    pub const VENOMANCER_VENOMOUS_GALE: EffectId = EffectId(422);
+    pub const VENOMANCER_SNAKEBITE: EffectId = EffectId(423);
+    pub const VENOMANCER_POISON_STING: EffectId = EffectId(424);
+    pub const VENOMANCER_POISON_STING_WARD: EffectId = EffectId(425);
+    pub const VENOMANCER_PLAGUE_WARD: EffectId = EffectId(426);
+    pub const VENOMANCER_NOXIOUS_PLAGUE_PRIMARY: EffectId = EffectId(427);
+    pub const VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS: EffectId = EffectId(428);
+    pub const VENOMANCER_NOXIOUS_PLAGUE_SECONDARY: EffectId = EffectId(429);
+    pub const BOUNTY_HUNTER_WIND_WALK: EffectId = EffectId(430);
+    pub const BOUNTY_HUNTER_WIND_WALK_SLOW: EffectId = EffectId(431);
+    pub const BOUNTY_HUNTER_TRACK: EffectId = EffectId(432);
 }
 
 /// An index into a unit's ability slots, as listed in

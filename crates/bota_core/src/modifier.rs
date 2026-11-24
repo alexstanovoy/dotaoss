@@ -1458,12 +1458,17 @@ impl ModifierKind {
     /// Whether whatever wears it takes nobody on of its own accord, as Dota's
     /// `MODIFIER_PROPERTY_DISABLE_AUTOATTACK`.
     pub const fn disables_auto_attack(self) -> bool {
-        matches!(
-            self,
+        match self {
             ModifierKind::FountainInvulnerable
-                | ModifierKind::ItemInvis { .. }
-                | ModifierKind::SmokeOfDeceit { .. }
-        )
+            | ModifierKind::ItemInvis { .. }
+            | ModifierKind::SmokeOfDeceit { .. } => true,
+            ModifierKind::StatMod {
+                effect: EffectId::BOUNTY_HUNTER_WIND_WALK,
+                flags,
+                ..
+            } => flags.has(ModFlags::INVISIBLE),
+            _ => false,
+        }
     }
 
     /// Whether wearing it keeps a unit from hiding: it is seen though it would be invisible,

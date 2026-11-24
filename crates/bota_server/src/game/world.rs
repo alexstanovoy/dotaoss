@@ -236,6 +236,12 @@ world_tables! {
         /// Active Hero Wave 5A runtime state (Chaos Knight Phantasm/Armageddon, Ogre Magi Multicast).
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub wave5a: crate::game::Wave5aState = crate::game::Wave5aState::default();
+        /// Active Venomancer Venomous Gale waves and Noxious Plague hosts.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub venomancer: crate::game::VenomancerState = crate::game::VenomancerState::default();
+        /// Active Bounty Hunter Shuriken Toss flights and Shadow Walk fade states.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub bounty_hunter: crate::game::BountyHunterState = crate::game::BountyHunterState::default();
     }
 
     body {
@@ -846,6 +852,8 @@ impl World {
         self.teardown_spirit_breaker(entity, full);
         self.teardown_dazzle(entity, full);
         self.wave5a.clear_for(entity);
+        self.teardown_venomancer(entity, full);
+        self.teardown_bounty_hunter(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1422,6 +1430,8 @@ impl World {
         self.tick_warlock();
         self.tick_chaos_knight();
         self.tick_ogre_magi();
+        self.tick_venomancer();
+        self.tick_bounty_hunter();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1631,6 +1641,19 @@ impl World {
                             bota_core::rules::ASSASSINATE_VISION_RADIUS,
                             true,
                         ));
+                    } else if held.kind.effect_id() == bota_proto::EffectId::BOUNTY_HUNTER_TRACK
+                        && let Some(src) = held.source
+                        && let Some(side) = self.team.get(src).copied()
+                    {
+                        let radius =
+                            if self.has_bonus_key(src, "special_bonus_unique_bounty_hunter_8") {
+                                self.stats
+                                    .get(entity)
+                                    .map_or(400, |s| s.vision.to_int().max(400))
+                            } else {
+                                400
+                            };
+                        scroll_sights.push((side, at, radius, true));
                     }
                 }
             }

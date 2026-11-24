@@ -1067,6 +1067,8 @@ impl World {
                 {
                     self.on_attack_landed_dragon_knight(by, on, blow);
                 }
+                self.on_attack_landed_venomancer(by, on);
+                self.on_attack_landed_bounty_hunter(by, on, blow.effect);
             }
             let force_behind = self.wears(by, ModifierKind::TricksOfTheTradePhase);
             self.apply_backstab_hit(by, on, force_behind);

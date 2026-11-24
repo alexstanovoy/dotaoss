@@ -596,6 +596,17 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::FLESH_GOLEM,
             EffectId::FLESH_GOLEM_PLAGUE,
             EffectId::CEASELESS_DIRGE_BUFF,
+            EffectId::VENOMANCER_VENOMOUS_GALE,
+            EffectId::VENOMANCER_SNAKEBITE,
+            EffectId::VENOMANCER_POISON_STING,
+            EffectId::VENOMANCER_POISON_STING_WARD,
+            EffectId::VENOMANCER_PLAGUE_WARD,
+            EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY,
+            EffectId::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS,
+            EffectId::VENOMANCER_NOXIOUS_PLAGUE_SECONDARY,
+            EffectId::BOUNTY_HUNTER_WIND_WALK,
+            EffectId::BOUNTY_HUNTER_WIND_WALK_SLOW,
+            EffectId::BOUNTY_HUNTER_TRACK,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

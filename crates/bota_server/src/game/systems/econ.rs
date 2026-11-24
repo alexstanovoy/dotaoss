@@ -194,6 +194,7 @@ impl World {
         let striker_seat = killer.and_then(|unit| self.seat_of(unit));
         let detailed = !denied && (credit.is_some() || bounty.bonus > 0);
         let before = detailed.then(|| self.gold_balances());
+        let bh_before = (!denied && worths.is_some()).then(|| self.gold_balances());
         let mut paid = self.credit_killer(killer, denied, worths.is_some(), bounty.gold);
         if striker_seat.is_none()
             && let Some(credit) = credit
@@ -215,6 +216,9 @@ impl World {
                 &mut awards,
                 self.gold_awards_since(&before, GoldAwardKind::AssistGold),
             );
+        }
+        if let Some(bh_before) = bh_before {
+            self.award_bounty_hunter_kill_bonuses(fallen, at, &bh_before);
         }
         if !denied && bounty.bonus > 0 {
             let (bonus, breakdown) =

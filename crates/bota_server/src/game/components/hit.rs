@@ -330,6 +330,11 @@ pub enum HitEffect {
     FountainDamage { stack_damage: i32 },
     /// Viper's Poison Attack orb riding on an attack projectile.
     PoisonAttack { level: u8, shard: bool },
+    /// Bounty Hunter's Jinada and/or Shadow Walk invisibility-break stun riding on a swing.
+    BountyHunterStrike {
+        jinada_level: Option<u8>,
+        wind_walk_stun_ticks: u16,
+    },
 }
 
 impl HitEffect {
@@ -432,6 +437,14 @@ impl StateHash for HitEffect {
                 fnv.u8(7);
                 level.state_hash(fnv);
                 shard.state_hash(fnv);
+            }
+            HitEffect::BountyHunterStrike {
+                jinada_level,
+                wind_walk_stun_ticks,
+            } => {
+                fnv.u8(8);
+                jinada_level.state_hash(fnv);
+                wind_walk_stun_ticks.state_hash(fnv);
             }
         }
     }

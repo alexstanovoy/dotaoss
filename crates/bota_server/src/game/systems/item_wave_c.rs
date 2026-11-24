@@ -1263,6 +1263,7 @@ impl World {
         if changed {
             self.refresh_stats_of(unit);
         }
+        self.reveal_wind_walk(unit);
     }
 
     /// Consumes item invisibility (and Smoke of Deceit) on attack, returning optional

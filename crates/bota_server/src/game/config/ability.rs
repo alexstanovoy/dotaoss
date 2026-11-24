@@ -1109,6 +1109,15 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(AbilityId::BLOODLUST, cast_bloodlust),
     cast_targeted!(no_level: AbilityId::UNREFINED_FIREBLAST, cast_unrefined_fireblast),
     cast_targeted!(no_level: AbilityId::FIRE_SHIELD, cast_fire_shield),
+    cast_targeted!(AbilityId::VENOMOUS_GALE, cast_venomous_gale),
+    cast_targeted!(AbilityId::SNAKEBITE, cast_snakebite),
+    cast_targeted!(AbilityId::PLAGUE_WARD, cast_plague_ward),
+    cast_targeted!(AbilityId::NOXIOUS_PLAGUE, cast_noxious_plague),
+    cast_targeted!(AbilityId::SHURIKEN_TOSS, cast_shuriken_toss),
+    cast_targeted!(AbilityId::JINADA, cast_jinada),
+    cast_self!(AbilityId::SHADOW_WALK, cast_shadow_walk),
+    cast_targeted!(no_level: AbilityId::FRIENDLY_SHADOW, cast_friendly_shadow),
+    cast_targeted!(AbilityId::TRACK, cast_track),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

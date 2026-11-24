@@ -173,6 +173,11 @@ impl World {
     pub(crate) fn fresh_hero_book(&self, hero: HeroId) -> AbilityBook {
         let mut book = hero_kit(hero);
         book.grant(1);
+        for slot in &mut book.slots {
+            if slot.id == bota_proto::AbilityId::JINADA {
+                slot.auto_cast = true;
+            }
+        }
         book.slots
             .extend(self.interactions().map(|id| AbilityState {
                 id,
