@@ -204,6 +204,9 @@ impl World {
                 level,
                 reflected,
             };
+            if self.witch_doctor.cask_bounces.len() >= crate::game::MAX_CASK_BOUNCES {
+                self.witch_doctor.cask_bounces.remove(0);
+            }
             self.witch_doctor.cask_bounces.push(CaskBounce {
                 owner: proj.owner,
                 team: source_team,
@@ -697,6 +700,9 @@ impl World {
         let bounce = self
             .talented(caster, rules::DEATH_WARD_BOUNCE_RADIUS_VALUE, lvl)
             .int();
+        if self.witch_doctor.death_wards.len() >= crate::game::MAX_DEATH_WARDS {
+            self.witch_doctor.death_wards.remove(0);
+        }
         self.witch_doctor.death_wards.push(DeathWard {
             owner: caster,
             team,

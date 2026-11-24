@@ -7,6 +7,9 @@ use bota_proto::{DamageKind, EffectId};
 use crate::engine::{Fnv, StateHash, state_hash};
 use crate::game::Entity;
 
+/// Maximum concurrent Crystal Clone hops across a match (bounded DoS cap).
+pub const MAX_CLONE_HOPS: usize = 64;
+
 /// Constructs a `StatBuff` modifier kind for Crystal Maiden's slows and aura.
 pub fn cm_stat_buff(effect: EffectId, stats: &[(Stat, i32)], undispellable: bool) -> ModifierKind {
     ModifierKind::StatBuff {

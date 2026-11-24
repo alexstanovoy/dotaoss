@@ -236,6 +236,9 @@ impl World {
                 .tal_i32(c, rules::SHADOW_DANCE_ATTACK_SPEED_VALUE, 0)
                 .max(0) as u16,
         };
+        if self.slark.shrouds.len() >= crate::game::MAX_DEPTH_SHROUDS {
+            self.slark.shrouds.remove(0);
+        }
         self.slark.shrouds.push(cloud);
         self.apply_shroud_aura(cloud);
         true
@@ -278,7 +281,7 @@ impl World {
         while i < self.slark.pounce_charges.len() {
             let u = self.slark.pounce_charges[i].unit;
             if !self.entities.contains(u) || !self.has_scepter(u) {
-                self.slark.pounce_charges.swap_remove(i);
+                self.slark.pounce_charges.remove(i);
                 continue;
             }
             let max_c = self

@@ -49,6 +49,19 @@ pub(crate) const GIANTS_RING: ItemId = ItemId(219);
 pub(crate) const RIFTSHADOW_PRISM: ItemId = ItemId(221);
 pub(crate) const ENHANCEMENT_AUDACIOUS: ItemId = ItemId(227);
 
+/// Maximum concurrent Seeds of Serenity zones across a match (bounded DoS cap).
+pub const MAX_SEEDS_ZONES: usize = 64;
+/// Maximum pending Fallen Sky meteor drops across a match (bounded DoS cap).
+pub const MAX_FALLEN_SKIES: usize = 64;
+/// Maximum concurrent neutral item periodic DoTs across a match (bounded DoS cap).
+pub const MAX_NEUTRAL_DOTS: usize = 128;
+/// Maximum concurrent Vile Phial hit counters across a match (bounded DoS cap).
+pub const MAX_VILE_COUNTERS: usize = 128;
+/// Maximum concurrent Spellslinger restore buffs across a match (bounded DoS cap).
+pub const MAX_SPELLSLINGERS: usize = 64;
+/// Maximum concurrent Prophet's Pendulum delayed pools across a match (bounded DoS cap).
+pub const MAX_PENDULUMS: usize = 64;
+
 /// Ground healing aura zone created by Seeds of Serenity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SeedsZone {
@@ -172,7 +185,7 @@ impl StateHash for NeutralItemsState {
         {
             return;
         }
-        fnv.u8(0xD4);
+        fnv.u8(0xEA);
         fnv.u32(self.seeds_zones.len() as u32);
         for z in &self.seeds_zones {
             z.owner.state_hash(fnv);
@@ -656,6 +669,9 @@ impl World {
         }
         let radius = self.widened_of(user, def.value_int("radius")).to_int();
         let duration = def.value_ticks("duration").max(1);
+        if self.neutral_items_rt.seeds_zones.len() >= MAX_SEEDS_ZONES {
+            self.neutral_items_rt.seeds_zones.remove(0);
+        }
         self.neutral_items_rt.seeds_zones.push(SeedsZone {
             owner: user,
             team,
@@ -774,6 +790,9 @@ impl World {
             self.neutral_items_rt
                 .dots
                 .retain(|d| !(d.target == enemy && d.item == item));
+            if self.neutral_items_rt.dots.len() >= MAX_NEUTRAL_DOTS {
+                self.neutral_items_rt.dots.remove(0);
+            }
             self.neutral_items_rt.dots.push(NeutralDot {
                 source: user,
                 target: enemy,
@@ -926,6 +945,9 @@ impl World {
                 Some(land_ticks),
             ),
         );
+        if self.neutral_items_rt.fallen_skies.len() >= MAX_FALLEN_SKIES {
+            self.neutral_items_rt.fallen_skies.remove(0);
+        }
         self.neutral_items_rt.fallen_skies.push(FallenSkyDrop {
             caster: user,
             team,
@@ -1668,6 +1690,9 @@ impl World {
             entry.expires_at = expires_at;
             entry.hits
         } else {
+            if self.neutral_items_rt.vile_counters.len() >= MAX_VILE_COUNTERS {
+                self.neutral_items_rt.vile_counters.remove(0);
+            }
             self.neutral_items_rt.vile_counters.push(VilePhialCounter {
                 attacker,
                 target: victim,
@@ -1689,6 +1714,9 @@ impl World {
             self.neutral_items_rt
                 .dots
                 .retain(|d| !(d.target == victim && d.item == VILE_PHIAL));
+            if self.neutral_items_rt.dots.len() >= MAX_NEUTRAL_DOTS {
+                self.neutral_items_rt.dots.remove(0);
+            }
             self.neutral_items_rt.dots.push(NeutralDot {
                 source: attacker,
                 target: victim,
@@ -1970,6 +1998,9 @@ impl World {
                     let pulses = (dur / interval).clamp(1, u32::from(u8::MAX)) as u8;
                     let per_pulse = (total / i32::from(pulses)).max(1);
                     if total > 0 {
+                        if self.neutral_items_rt.spellslingers.len() >= MAX_SPELLSLINGERS {
+                            self.neutral_items_rt.spellslingers.remove(0);
+                        }
                         self.neutral_items_rt.spellslingers.push(SpellslingerBuff {
                             entity: caster,
                             mana_per_pulse: per_pulse,
@@ -2161,6 +2192,9 @@ impl World {
                 let interval = def.value_ticks("damage_interval").max(1);
                 let pulses = (delay_ticks / interval).clamp(1, u32::from(u8::MAX)) as u8;
                 let per_pulse = (delayed / i32::from(pulses)).max(1);
+                if rt.pendulums.len() >= MAX_PENDULUMS {
+                    rt.pendulums.remove(0);
+                }
                 rt.pendulums.push(PendulumPool {
                     entity: target,
                     remaining: delayed,

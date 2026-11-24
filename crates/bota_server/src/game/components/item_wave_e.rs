@@ -7,6 +7,9 @@ use bota_proto::{ItemId, SlotId, Team, Vec2};
 use crate::engine::{Fnv, StateHash, state_hash};
 use crate::game::Entity;
 
+/// Maximum pending Meteor Hammer / Starforge drops across a match (bounded DoS cap).
+pub const MAX_PENDING_METEORS: usize = 64;
+
 /// A pending Manta Style split waiting its `0.1s` (`3` tick) invulnerability window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MantaSplit {

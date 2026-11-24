@@ -362,6 +362,9 @@ impl World {
         self.put_cm(clone, Mk::TimedLife, cm, Ab::CRYSTAL_CLONE, dur);
         self.refresh_stats_of(clone);
         let (dist, ticks) = (r::CRYSTAL_CLONE_HOP_DISTANCE, r::CRYSTAL_CLONE_HOP_TICKS);
+        if self.crystal_maiden.clone_hops.len() >= crate::game::MAX_CLONE_HOPS {
+            self.crystal_maiden.clone_hops.remove(0);
+        }
         self.crystal_maiden
             .clone_hops
             .push(CrystalCloneHop::new(cm, brads, dist, ticks));

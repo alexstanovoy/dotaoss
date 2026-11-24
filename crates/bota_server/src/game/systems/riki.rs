@@ -57,6 +57,9 @@ impl World {
             ticks_left: SMOKE_SCREEN_DURATION_TICKS[lvl] as u16,
         };
         self.apply_smoke_cloud(cloud);
+        if self.riki.smoke_clouds.len() >= crate::game::MAX_SMOKE_CLOUDS {
+            self.riki.smoke_clouds.remove(0);
+        }
         self.riki.smoke_clouds.push(cloud);
         true
     }

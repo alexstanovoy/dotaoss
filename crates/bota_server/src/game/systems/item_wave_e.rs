@@ -738,7 +738,7 @@ impl World {
         else {
             return;
         };
-        let chan = self.item_wave_e.channeling_meteors.swap_remove(pos);
+        let chan = self.item_wave_e.channeling_meteors.remove(pos);
         let Some(team) = self.team.get(user).copied() else {
             return;
         };
@@ -746,6 +746,9 @@ impl World {
             .map_or(15, |d| d.value_ticks("land_time"))
             .max(1);
         let damage_amp_bp = self.outgoing_spell_amp_bp(Some(user), DamageKind::Magical);
+        if self.item_wave_e.pending_meteors.len() >= crate::game::MAX_PENDING_METEORS {
+            self.item_wave_e.pending_meteors.remove(0);
+        }
         self.item_wave_e.pending_meteors.push(PendingMeteor {
             caster: user,
             team,

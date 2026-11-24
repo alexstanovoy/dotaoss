@@ -758,7 +758,200 @@ impl World {
             }
         }
     }
+}
 
+/// Lifecycle reason for [`World::teardown_unit_combat_state`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TeardownReason {
+    /// Normal unit death (`fight::bury_entity`).
+    Death,
+    /// Aegis / reincarnation death (`reincarnation::begin_reincarnation`).
+    Reincarnation,
+    /// Hero Demo reset or created-seat removal (`cheats::reset_hero` / `remove_created_seat`).
+    Reset,
+    /// Entity removal from the world (`World::despawn`).
+    Despawn,
+}
+
+impl World {
+    /// Single exhaustive teardown funnel for combat, hero, and item runtime state owned by
+    /// `entity` across all four lifecycle boundaries (`Death`, `Reincarnation`, `Reset`, `Despawn`).
+    pub(crate) fn teardown_unit_combat_state(&mut self, entity: Entity, reason: TeardownReason) {
+        let full = matches!(reason, TeardownReason::Reset | TeardownReason::Despawn);
+        let reset = matches!(reason, TeardownReason::Reset);
+
+        // 1. Channels, toggles, and active combat modifiers that always end when leaving play.
+        self.cancel_action(entity);
+        self.rot_goes_out(entity);
+        self.voodoo_restoration_off(entity);
+        self.unholy_strength_off_on_death(entity);
+        self.death_ward_ends(entity, bota_proto::Target::None);
+        self.witch_doctor.death_wards.retain(|w| w.owner != entity);
+        self.on_death_death_prophet(entity);
+        self.freezing_field_ends(entity, bota_proto::Target::None);
+        self.crystal_maiden
+            .freezing_field_dwell
+            .retain(|d| d.caster != entity && d.target != entity);
+        self.crystal_maiden.clone_hops.retain(|h| h.unit != entity);
+        self.mana_drain_ends(entity, bota_proto::Target::None);
+        self.tricks_ends(entity, bota_proto::Target::None);
+        self.break_meteor(entity);
+        self.item_wave_e.manta_splits.retain(|s| s.hero != entity);
+        if let Some(on_it) = self.modifiers.get_mut(entity) {
+            on_it.0.retain(|h| {
+                !matches!(
+                    h.kind,
+                    bota_core::ModifierKind::MantaPhase
+                        | bota_core::ModifierKind::Pounce { .. }
+                        | bota_core::ModifierKind::EyeOfTheStorm { .. }
+                )
+            });
+        }
+        self.teardown_static_links(entity, full);
+
+        // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
+        let keep_persistent = matches!(
+            reason,
+            TeardownReason::Death | TeardownReason::Reincarnation
+        );
+        let slot = if reset {
+            self.owner.get(entity).copied()
+        } else {
+            None
+        };
+        self.clear_neutral_items_rt_for(entity, slot, keep_persistent);
+
+        // 3. Full teardown of lingering hero & item runtime state on Reset or Despawn.
+        if full {
+            self.viper.clear_unit(entity);
+            self.viper.shots.retain(|s| s.pool.owner != entity);
+            self.viper.pools.retain(|p| p.owner != entity);
+            self.fissures.0.retain(|f| f.caster != entity);
+            self.to_hell_victims.remove(entity);
+            self.tidehunter.even_levels.retain(|m| m.hero != entity);
+            if !self.tidehunter.anchors.is_empty() {
+                let mut removed_anchors = Vec::new();
+                self.tidehunter.anchors.retain(|l| {
+                    let drop =
+                        l.caster == entity || l.anchor == entity || (reset && l.victim == entity);
+                    if drop {
+                        removed_anchors.push(*l);
+                    }
+                    !drop
+                });
+                for l in removed_anchors {
+                    if let Some(mods) = self.modifiers.get_mut(l.victim) {
+                        mods.0.retain(|h| {
+                            !matches!(h.kind, bota_core::ModifierKind::DeadInTheWater { .. })
+                        });
+                    }
+                    if l.anchor != entity && self.entities.contains(l.anchor) {
+                        self.despawn(l.anchor);
+                    }
+                }
+            }
+            if !self.tidehunter.fish.is_empty() {
+                let mut removed_fish = Vec::new();
+                self.tidehunter.fish.retain(|f| {
+                    let drop = f.owner == entity || f.entity == entity;
+                    if drop {
+                        removed_fish.push(*f);
+                    }
+                    !drop
+                });
+                for f in removed_fish {
+                    if f.entity != entity && self.entities.contains(f.entity) {
+                        self.despawn(f.entity);
+                    }
+                }
+            }
+            self.witch_doctor.cask_bounces.retain(|b| b.owner != entity);
+            self.death_prophet
+                .silence_orbs
+                .retain(|o| o.owner != entity);
+            self.death_prophet.charges.retain(|c| c.owner != entity);
+            self.slark.shrouds.retain(|s| s.owner != entity);
+            self.slark.barracudas.retain(|b| b.unit != entity);
+            self.slark.pounce_charges.retain(|c| c.unit != entity);
+            if reset || self.kind.get(entity) == Some(&UnitKind::Hero) {
+                let live: Vec<Entity> = self.entities.iter().collect();
+                for other in live {
+                    if let Some(on_it) = self.modifiers.get_mut(other) {
+                        on_it.0.retain(|h| {
+                            !(h.source == Some(entity)
+                                && (matches!(h.kind, bota_core::ModifierKind::PounceLeash { .. })
+                                    || (reset
+                                        && matches!(
+                                            h.kind,
+                                            bota_core::ModifierKind::EssenceShiftDebuff
+                                        ))))
+                        });
+                    }
+                }
+            }
+            if !self.gyrocopter.missiles.is_empty() {
+                let mut removed_missiles = Vec::new();
+                self.gyrocopter.missiles.retain(|m| {
+                    let drop = m.owner == entity || (reset && m.target == entity);
+                    if drop {
+                        removed_missiles.push(*m);
+                    }
+                    !drop
+                });
+                for m in removed_missiles {
+                    self.clear_homing_marker(m.target, m.owner);
+                    if m.entity != entity && self.entities.contains(m.entity) {
+                        self.despawn(m.entity);
+                    }
+                }
+            }
+            self.gyrocopter.call_downs.retain(|s| s.owner != entity);
+            self.gyrocopter.afterburner.retain(|s| s.owner != entity);
+            self.gyrocopter.side_gunners.retain(|c| c.owner != entity);
+            self.gyrocopter
+                .shard_rocket_skips
+                .retain(|&(o, t)| o != entity && t != entity);
+            self.razor.rings.retain(|r| r.owner != entity);
+            self.razor.delayed_rings.retain(|r| r.owner != entity);
+            self.razor.storm_surge_cds.retain(|c| c.owner != entity);
+            self.riki.smoke_clouds.retain(|c| c.owner != entity);
+            self.sniper.shrapnel_zones.retain(|z| z.owner != entity);
+            self.sniper.shrapnel_charges.retain(|c| c.owner != entity);
+            self.sniper
+                .assassinate_pending
+                .retain(|&(t, s)| t != entity && s != entity);
+            self.item_wave_c
+                .echo_cooldowns
+                .retain(|&(e, _)| e != entity);
+            self.item_wave_c
+                .spell_proc_cooldowns
+                .retain(|&(e, _, _)| e != entity);
+            self.item_wave_c.dust_zones.retain(|z| z.source != entity);
+            self.item_wave_c
+                .smoke_spreads
+                .retain(|s| s.source != entity);
+            self.item_wave_d.charge_timers.retain(|t| t.unit != entity);
+            self.item_wave_d
+                .ground_distillers
+                .retain(|d| d.owner != entity);
+            self.item_wave_d.bloodslingers.retain(|b| b.owner != entity);
+            self.item_wave_e
+                .pending_meteors
+                .retain(|m| m.caster != entity);
+            self.item_wave_e
+                .midas_recharges
+                .retain(|r| r.owner != entity);
+            self.item_wave_e
+                .manta_illusions
+                .retain(|m| m.owner != entity && m.illusion != entity);
+            if let Some(s) = slot {
+                self.item_wave_e.aeon_procs.retain(|p| p.slot != s);
+            }
+        }
+    }
+}
+
+impl World {
     /// Single unified teardown for any body leaving the map (death, Hero Demo reset, seat
     /// removal, or despawn): cancels active actions/auras/swallow/warp, releases catching hooks
     /// and owned marks, and clears every body-ephemeral table declared in `world_tables!`.
@@ -813,7 +1006,11 @@ impl World {
         self.visibility.remove(entity);
         self.applied.remove(entity);
         self.prd.remove(entity);
-        self.clear_neutral_items_rt_for(entity, None, false);
+        if self.entities.contains(entity) {
+            self.teardown_unit_combat_state(entity, TeardownReason::Despawn);
+        } else {
+            self.clear_neutral_items_rt_for(entity, None, false);
+        }
         let hooks: Vec<Entity> = self
             .entities
             .iter()

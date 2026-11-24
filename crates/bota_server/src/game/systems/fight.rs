@@ -305,16 +305,10 @@ impl World {
         let scythe = self.reapers_scythe_override(entity);
         let killer = scythe.map(|(necro, _)| necro).or(killer);
         let credited_hero = self.credited_hero(entity, killer);
-        self.cancel_action(entity);
-        self.rot_goes_out(entity);
-        self.voodoo_restoration_off(entity);
-        self.unholy_strength_off_on_death(entity);
+        self.teardown_unit_combat_state(entity, crate::game::TeardownReason::Death);
         self.drop_rapiers_on_death(entity);
-        self.death_ward_ends(entity, bota_proto::Target::None);
         self.on_death_maledict_spread(entity);
         self.on_death_drop_gem(entity);
-        self.on_death_death_prophet(entity);
-        self.freezing_field_ends(entity, bota_proto::Target::None);
         self.shatter_crystal_clone(entity);
         self.carry_fights_on(entity);
         self.death_throes(entity);

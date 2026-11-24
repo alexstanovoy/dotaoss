@@ -7,6 +7,13 @@ use bota_proto::{Team, Vec2};
 use crate::engine::{Fnv, StateHash, state_hash};
 use crate::game::Entity;
 
+/// Maximum concurrent Homing Missiles across a match (bounded DoS cap).
+pub const MAX_HOMING_MISSILES: usize = 64;
+/// Maximum pending Call Down strikes across a match (bounded DoS cap).
+pub const MAX_CALL_DOWNS: usize = 64;
+/// Maximum active Homing Missile impact vision grants across a match (bounded DoS cap).
+pub const MAX_MISSILE_VISIONS: usize = 64;
+
 /// An active Homing Missile unit tracking a target enemy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HomingMissile {
@@ -173,6 +180,9 @@ impl GyrocopterState {
                 bota_core::call_down_strike_pos(from, center, i, r::CALL_DOWN_STRIKE_SEPARATION);
             let wait_ticks =
                 r::CALL_DOWN_FIRST_DELAY_TICKS + u16::from(i) * r::CALL_DOWN_STRIKE_DELAY_TICKS;
+            if self.call_downs.len() >= MAX_CALL_DOWNS {
+                self.call_downs.remove(0);
+            }
             self.call_downs.push(CallDownStrike {
                 owner,
                 team,
@@ -326,7 +336,10 @@ impl crate::engine::Specimen for GyrocopterState {
                 owner: crate::engine::Specimen::high(),
                 cooldown_ticks: 39,
             }],
-            shard_rocket_skips: Vec::new(),
+            shard_rocket_skips: vec![(
+                crate::engine::Specimen::high(),
+                crate::engine::Specimen::low(),
+            )],
         }
     }
 }

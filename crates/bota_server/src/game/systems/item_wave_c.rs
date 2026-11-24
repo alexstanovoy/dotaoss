@@ -17,6 +17,12 @@ const GLIMMER_SECONDARY_FADE_TICKS: u16 = 15;
 pub(crate) const DROPPED_GEM_VISION_RADIUS: i32 = 300;
 /// Beat interval in ticks for Overwhelming Blink's Strength-scaled DoT (0.5s).
 const OVERWHELMING_DOT_BEAT_TICKS: u16 = 15;
+/// Maximum concurrent Dust of Appearance ground zones across a match (bounded DoS cap).
+pub const MAX_DUST_ZONES: usize = 64;
+/// Maximum concurrent Gem of True Sight ground scans across a match (bounded DoS cap).
+pub const MAX_GEM_SCANS: usize = 64;
+/// Maximum concurrent Smoke of Deceit secondary-spread windows across a match (bounded DoS cap).
+pub const MAX_SMOKE_SPREADS: usize = 64;
 
 /// A lingering Dust of Appearance zone on the ground.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1330,6 +1336,9 @@ impl World {
             );
             self.refresh_stats_of(foe);
         }
+        if self.item_wave_c.dust_zones.len() >= MAX_DUST_ZONES {
+            self.item_wave_c.dust_zones.remove(0);
+        }
         self.item_wave_c.dust_zones.push(DustZone {
             team,
             source: user,
@@ -1361,6 +1370,9 @@ impl World {
             return false;
         }
         let radius = bota_core::widened(active_radius, self.aoe_bonus_of(user));
+        if self.item_wave_c.gem_scans.len() >= MAX_GEM_SCANS {
+            self.item_wave_c.gem_scans.remove(0);
+        }
         self.item_wave_c.gem_scans.push(GemScanZone {
             team,
             at,
@@ -1425,6 +1437,9 @@ impl World {
                 .filter(|&s| s > 0)
                 .unwrap_or(2) as u32;
             let spread_ticks = spread_secs * rules::TICKS_PER_SECOND;
+            if self.item_wave_c.smoke_spreads.len() >= MAX_SMOKE_SPREADS {
+                self.item_wave_c.smoke_spreads.remove(0);
+            }
             self.item_wave_c.smoke_spreads.push(SmokeSpread {
                 team,
                 source: user,

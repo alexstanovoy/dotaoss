@@ -59,10 +59,16 @@ impl World {
         let rad = bota_core::widened(r::PLASMA_FIELD_RADIUS, self.aoe_bonus_of(caster));
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let base = DelayedPlasmaField::primary(caster, side, at, lvl as u8, rad, slow_dt, amp);
+        if self.razor.rings.len() >= crate::game::MAX_PLASMA_RINGS {
+            self.razor.rings.remove(0);
+        }
         self.razor.rings.push(PlasmaFieldRing::from_delayed(base));
         let delay = self.rz_ticks(caster, r::PLASMA_FIELD_SECOND_RING_DELAY_VALUE, lvl);
         if delay > 0 {
             let cut = self.rz_int(caster, r::PLASMA_FIELD_SECOND_RING_REDUCTION_VALUE, lvl);
+            if self.razor.delayed_rings.len() >= crate::game::MAX_PLASMA_RINGS {
+                self.razor.delayed_rings.remove(0);
+            }
             self.razor.delayed_rings.push(base.second_ring(cut, delay));
         }
         true
@@ -243,6 +249,9 @@ impl World {
             d.last_pos = self.pos(d.owner).unwrap_or(d.last_pos);
             d.wait_ticks = d.wait_ticks.saturating_sub(1);
             if d.wait_ticks == 0 {
+                if self.razor.rings.len() >= crate::game::MAX_PLASMA_RINGS {
+                    self.razor.rings.remove(0);
+                }
                 self.razor.rings.push(PlasmaFieldRing::from_delayed(*d));
                 false
             } else {
@@ -360,6 +369,81 @@ impl World {
         ] {
             if let Some(mods) = self.modifiers.get_mut(u) {
                 mods.0.retain(|h| h.kind.effect_id() != ef);
+            }
+        }
+    }
+
+    /// Breaks any active Static Link involving `entity`. On `full_reset` (Hero Demo Reset /
+    /// Despawn), strips Static Link modifiers from both endpoints; on death/reincarnation,
+    /// preserves earned stolen damage on whichever endpoint remains alive.
+    pub(crate) fn teardown_static_links(&mut self, entity: Entity, full_reset: bool) {
+        if self.razor.links.is_empty() {
+            return;
+        }
+        let mut broken = Vec::new();
+        self.razor.links.retain(|link| {
+            if link.owner == entity || link.target == entity {
+                broken.push(*link);
+                false
+            } else {
+                true
+            }
+        });
+        for link in broken {
+            if full_reset {
+                for (u, ef) in [
+                    (link.owner, EffectId::STATIC_LINK_BUFF),
+                    (link.target, EffectId::STATIC_LINK_DEBUFF),
+                ] {
+                    if let Some(mods) = self.modifiers.get_mut(u) {
+                        mods.0.retain(|h| h.kind.effect_id() != ef);
+                    }
+                    self.refresh_stats_of(u);
+                }
+            } else {
+                // On death/reincarnation, `entity` is leaving the map: strip its Static Link
+                // modifier and leave the timed buff/debuff only on the surviving counterpart.
+                let (dead_ef, other, other_ef, sign) = if link.owner == entity {
+                    (
+                        EffectId::STATIC_LINK_BUFF,
+                        link.target,
+                        EffectId::STATIC_LINK_DEBUFF,
+                        -1,
+                    )
+                } else {
+                    (
+                        EffectId::STATIC_LINK_DEBUFF,
+                        link.owner,
+                        EffectId::STATIC_LINK_BUFF,
+                        1,
+                    )
+                };
+                if let Some(mods) = self.modifiers.get_mut(entity) {
+                    mods.0.retain(|h| h.kind.effect_id() != dead_ef);
+                }
+                if link.stolen_damage > 0 || link.stolen_as > 0 {
+                    if self.alive(other) {
+                        let buff = Buff::flat(&[
+                            (Stat::Damage, sign * link.stolen_damage),
+                            (Stat::AttackSpeed, sign * link.stolen_as),
+                        ]);
+                        let kind = ModifierKind::StatBuff {
+                            effect: other_ef,
+                            buff,
+                            undispellable: true,
+                        };
+                        self.apply_ability_mod(
+                            other,
+                            kind,
+                            Some(link.owner),
+                            AbilityId::STATIC_LINK,
+                            Some(link.drain_duration_ticks),
+                        );
+                        self.refresh_stats_of(other);
+                    }
+                } else if let Some(mods) = self.modifiers.get_mut(other) {
+                    mods.0.retain(|h| h.kind.effect_id() != other_ef);
+                }
             }
         }
     }

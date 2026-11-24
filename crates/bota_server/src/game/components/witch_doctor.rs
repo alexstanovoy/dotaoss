@@ -6,6 +6,11 @@ use bota_proto::{Team, Vec2};
 use crate::engine::{Fnv, StateHash, state_hash};
 use crate::game::{Entity, TrackingPayload};
 
+/// Maximum concurrent Death Wards across a match (bounded DoS cap).
+pub const MAX_DEATH_WARDS: usize = 64;
+/// Maximum pending Paralyzing Cask bounces across a match (bounded DoS cap).
+pub const MAX_CASK_BOUNCES: usize = 64;
+
 /// An active invulnerable Death Ward (from Death Ward channel or Voodoo Switcheroo).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeathWard {

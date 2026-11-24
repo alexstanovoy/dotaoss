@@ -9,6 +9,8 @@ use crate::game::Entity;
 
 /// Maximum active spirits across a match (bounded safety cap).
 pub const MAX_DP_SPIRITS: usize = 256;
+/// Maximum in-flight Silence orbs across a match (bounded DoS cap).
+pub const MAX_SILENCE_ORBS: usize = 64;
 
 /// A Death Prophet spirit (either Exorcism or Witchcraft innate).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -453,6 +455,9 @@ impl DeathProphetState {
         radius: i32,
         duration_ticks: u32,
     ) {
+        if self.silence_orbs.len() >= MAX_SILENCE_ORBS {
+            self.silence_orbs.remove(0);
+        }
         self.silence_orbs.push(SilenceOrb {
             owner,
             team,
@@ -535,7 +540,7 @@ impl DeathProphetState {
             .exorcisms
             .iter()
             .position(|e| e.owner == owner)
-            .map(|i| bota_core::exorcism_end_heal(self.exorcisms.swap_remove(i).damage_dealt));
+            .map(|i| bota_core::exorcism_end_heal(self.exorcisms.remove(i).damage_dealt));
         match (active_heal, returning_heal > 0) {
             (Some(a), _) => Some(a.saturating_add(returning_heal)),
             (None, true) => Some(returning_heal),
@@ -675,7 +680,7 @@ pub const fn exorcism_step_spawn(mut left: u8, mut accum: u8) -> (u8, u8, u8) {
 impl StateHash for DeathProphetState {
     fn state_hash(&self, fnv: &mut Fnv) {
         if !self.spirits.is_empty() {
-            fnv.u8(0xd4);
+            fnv.u8(0xec);
             self.spirits.state_hash(fnv);
         }
         if !self.silence_orbs.is_empty() {

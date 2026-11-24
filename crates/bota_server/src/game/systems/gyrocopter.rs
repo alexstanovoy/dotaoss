@@ -178,6 +178,13 @@ impl World {
         self.gmod(on, mark, src, ab, None);
         let amp = self.outgoing_spell_amp_bp(Some(src), Dk::Magical);
         let stun_ticks = stun.min(u32::from(u16::MAX)) as u16;
+        if self.gyrocopter.missiles.len() >= crate::game::MAX_HOMING_MISSILES {
+            let evicted = self.gyrocopter.missiles.remove(0);
+            self.clear_homing_marker(evicted.target, evicted.owner);
+            if self.entities.contains(evicted.entity) {
+                self.despawn(evicted.entity);
+            }
+        }
         self.gyrocopter.missiles.push(HomingMissile::new(
             entity, src, side, on, dmg, stun_ticks, amp, shard, srad, self.tick,
         ));
@@ -334,6 +341,9 @@ impl World {
             self.clear_homing_marker(m.target, m.owner);
             self.despawn(m.entity);
             let ticks_left = r::HOMING_MISSILE_VISION_TICKS;
+            if self.gyrocopter.vision.len() >= crate::game::MAX_MISSILE_VISIONS {
+                self.gyrocopter.vision.remove(0);
+            }
             self.gyrocopter.vision.push(MissileVision {
                 team: m.team,
                 pos: tpos,
@@ -354,7 +364,7 @@ impl World {
         self.gyrocopter.missiles = kept;
     }
 
-    fn clear_homing_marker(&mut self, target: Entity, owner: Entity) {
+    pub(crate) fn clear_homing_marker(&mut self, target: Entity, owner: Entity) {
         if let Some(m) = self.modifiers.get_mut(target) {
             m.0.retain(|h| !(h.kind.effect_id() == Ef::HOMING_MISSILE && h.source == Some(owner)));
         }
@@ -402,7 +412,7 @@ impl World {
             if b.inflictor == Some(Inflictor::Ability(Ab::ROCKET_BARRAGE))
                 && let Some(i) = skips.iter().position(|&(o, t)| o == src && t == b.target)
             {
-                skips.swap_remove(i);
+                skips.remove(i);
                 continue;
             }
             if self.broken(src) {

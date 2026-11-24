@@ -115,15 +115,15 @@ impl StateHash for ChargeTimer {
 impl StateHash for ItemWaveDState {
     fn state_hash(&self, fnv: &mut Fnv) {
         if !self.ground_distillers.is_empty() {
-            fnv.u8(0xbc);
+            fnv.u8(0xc4);
             self.ground_distillers.state_hash(fnv);
         }
         if !self.bloodslingers.is_empty() {
-            fnv.u8(0xbd);
+            fnv.u8(0xc5);
             self.bloodslingers.state_hash(fnv);
         }
         if !self.charge_timers.is_empty() {
-            fnv.u8(0xbe);
+            fnv.u8(0xc6);
             self.charge_timers.state_hash(fnv);
         }
     }

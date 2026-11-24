@@ -31,8 +31,7 @@ impl World {
             .expect("reincarnation item")
             .id;
         self.tell_item_used(unit, item, bota_proto::Target::Pos(at), Some(at));
-        self.cancel_action(unit);
-        self.rot_goes_out(unit);
+        self.teardown_unit_combat_state(unit, crate::game::TeardownReason::Reincarnation);
         self.carry_fights_on(unit);
         self.seats[seat].reincarnating_at = Some(at);
         self.lay_hero_down(seat, delay);

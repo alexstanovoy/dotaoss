@@ -1,0 +1,679 @@
+//! Regression tests for unified unit combat teardown (`AR-3`) and hard DoS capacity caps (`S8`).
+
+use bota_core::{ModifierKind, rules};
+use bota_proto::{
+    AbilityId, Cheat, EffectId, HeroId, ItemId, ItemSlot, Order, SlotId, Target, Team, Vec2,
+};
+
+use super::hero_harness::{HeroTestFixture, give_item, grant_shard};
+use crate::engine::{Fnv, Specimen, StateHash};
+use crate::game::{
+    AbilityChargeSlot, GyrocopterState, MAX_CALL_DOWNS, MAX_DEATH_WARDS, MAX_DEPTH_SHROUDS,
+    MAX_DUST_ZONES, MAX_GEM_SCANS, MAX_HOMING_MISSILES, MAX_NETHERTOXIN_POOLS,
+    MAX_NETHERTOXIN_SHOTS, MAX_PLASMA_RINGS, MAX_SEEDS_ZONES, MAX_SILENCE_ORBS, MAX_SMOKE_CLOUDS,
+    MidasRecharge, Modifier, PounceCharges, SideGunnerClock, StormSurgeCooldown, wire_id,
+};
+
+fn issue_cheat(fx: &mut HeroTestFixture, slot: u8, cheat: Cheat) {
+    fx.world.cheats = true;
+    fx.order(slot, Order::Cheat { cheat });
+}
+
+fn give_item_slot(fx: &mut HeroTestFixture, item: ItemId) -> usize {
+    give_item(&mut fx.world, fx.hero, SlotId(0), item);
+    fx.world
+        .inventory
+        .get(fx.hero)
+        .expect("bag")
+        .slots
+        .iter()
+        .position(|s| s.is_some_and(|st| st.id == item))
+        .expect("item in bag")
+}
+
+#[test]
+fn reset_hero_cleans_up_death_ward_exorcism_static_link_manta_and_armlet() {
+    // 1. Witch Doctor: active Death Ward is cleaned up on ResetHero.
+    let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 350);
+    fx.world.level.insert(fx.hero, crate::game::Level(6));
+    if let Some(book) = fx.world.abilities.get_mut(fx.hero) {
+        book.slots[4].level = 1; // R = Death Ward
+    }
+    fx.world.refresh_stats();
+    fx.cast(0, 4, Target::Pos(fx.mid + Vec2::from_ints(150, 0)));
+    fx.step(15);
+    assert!(
+        !fx.world.witch_doctor.death_wards.is_empty(),
+        "Death Ward must be active before ResetHero"
+    );
+    issue_cheat(&mut fx, 0, Cheat::ResetHero);
+    assert!(
+        fx.world.witch_doctor.death_wards.is_empty(),
+        "ResetHero must clean up active Death Wards"
+    );
+
+    // 2. Death Prophet: active Exorcism & spirits are cleaned up on ResetHero.
+    let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 350);
+    fx.set_level_and_skills(fx.hero, 6, [1, 1, 1, 1]);
+    fx.cast(0, 3, Target::None); // Exorcism
+    fx.step(20);
+    assert!(
+        !fx.world.death_prophet.exorcisms.is_empty(),
+        "Exorcism must be active before ResetHero"
+    );
+    issue_cheat(&mut fx, 0, Cheat::ResetHero);
+    assert!(
+        fx.world.death_prophet.exorcisms.is_empty() && fx.world.death_prophet.spirits.is_empty(),
+        "ResetHero must clean up Exorcism state and spirits"
+    );
+
+    // 3. Razor: active Static Link & foe debuff are cleaned up on ResetHero.
+    let mut fx = HeroTestFixture::new(HeroId::RAZOR, 350);
+    fx.set_level_and_skills(fx.hero, 6, [1, 1, 1, 1]);
+    let foe_id = wire_id(fx.foe);
+    fx.cast(0, 1, Target::Unit(foe_id)); // Static Link
+    fx.step(40);
+    assert!(
+        !fx.world.razor.links.is_empty(),
+        "Static Link must be active before ResetHero"
+    );
+    issue_cheat(&mut fx, 0, Cheat::ResetHero);
+    assert!(
+        fx.world.razor.links.is_empty(),
+        "ResetHero must remove active Static Links"
+    );
+    assert!(
+        !fx.has_modifier(fx.foe, |m| m.kind.effect_id()
+            == EffectId::STATIC_LINK_DEBUFF),
+        "ResetHero must strip Static Link debuff from the linked target"
+    );
+
+    // 4. Armlet toggle & Manta 3-tick split are cleaned up on ResetHero.
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 350);
+    let armlet_slot = give_item_slot(&mut fx, ItemId::ARMLET);
+    let manta_slot = give_item_slot(&mut fx, ItemId::MANTA);
+    fx.order(
+        0,
+        Order::Use {
+            slot: ItemSlot(armlet_slot as u8),
+            target: Target::None,
+        },
+    );
+    fx.order(
+        0,
+        Order::Use {
+            slot: ItemSlot(manta_slot as u8),
+            target: Target::None,
+        },
+    );
+    fx.step(1);
+    assert!(
+        fx.has_modifier(fx.hero, |m| matches!(
+            m.kind,
+            ModifierKind::UnholyStrength { .. }
+        )),
+        "Armlet Unholy Strength must be active before ResetHero"
+    );
+    assert!(
+        !fx.world.item_wave_e.manta_splits.is_empty(),
+        "Manta 3-tick split must be pending before ResetHero"
+    );
+    issue_cheat(&mut fx, 0, Cheat::ResetHero);
+    assert!(
+        fx.world.item_wave_e.manta_splits.is_empty(),
+        "ResetHero must cancel pending Manta splits"
+    );
+    assert!(
+        !fx.has_modifier(fx.hero, |m| matches!(
+            m.kind,
+            ModifierKind::MantaPhase | ModifierKind::UnholyStrength { .. }
+        )),
+        "ResetHero must clear MantaPhase and UnholyStrength modifiers"
+    );
+    fx.step(5);
+    assert!(
+        fx.world.item_wave_e.manta_illusions.is_empty(),
+        "Cancelled Manta split must not spawn illusions after ResetHero"
+    );
+}
+
+#[test]
+fn aegis_reincarnation_terminates_death_ward_resets_armlet_and_cancels_manta_split() {
+    let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 350);
+    fx.world.level.insert(fx.hero, crate::game::Level(6));
+    if let Some(book) = fx.world.abilities.get_mut(fx.hero) {
+        book.slots[4].level = 1; // R = Death Ward
+    }
+    fx.world.refresh_stats();
+
+    let armlet_slot = give_item_slot(&mut fx, ItemId::ARMLET);
+    fx.world
+        .inventory
+        .get_mut(fx.hero)
+        .expect("bag")
+        .receive(crate::game::ItemStack::granted(
+            ItemId::AEGIS,
+            SlotId(0),
+            fx.world.tick,
+            1,
+        ));
+    let manta_slot = give_item_slot(&mut fx, ItemId::MANTA);
+
+    // Toggle Armlet ON.
+    fx.order(
+        0,
+        Order::Use {
+            slot: ItemSlot(armlet_slot as u8),
+            target: Target::None,
+        },
+    );
+    fx.step(1);
+    assert!(
+        fx.world.inventory.get(fx.hero).unwrap().slots[armlet_slot]
+            .as_ref()
+            .unwrap()
+            .active,
+        "Armlet stack.active must be true before reincarnation"
+    );
+
+    // Cast Death Ward so a ward is active while Armlet is ON.
+    fx.cast(0, 4, Target::Pos(fx.mid + Vec2::from_ints(150, 0)));
+    fx.step(15);
+    assert!(
+        !fx.world.witch_doctor.death_wards.is_empty(),
+        "Death Ward must be active before reincarnation"
+    );
+
+    // Trigger Aegis reincarnation while Death Ward is actively channeling and Armlet is ON.
+    assert!(
+        fx.world.begin_reincarnation(fx.hero),
+        "Aegis must trigger reincarnation"
+    );
+    assert!(
+        fx.world.witch_doctor.death_wards.is_empty(),
+        "Aegis reincarnation must terminate Death Ward immediately"
+    );
+    assert!(
+        !fx.world.inventory.get(fx.hero).unwrap().slots[armlet_slot]
+            .as_ref()
+            .unwrap()
+            .active,
+        "Aegis reincarnation must sync Armlet ItemStack.active = false"
+    );
+    assert!(
+        !fx.has_modifier(fx.hero, |m| matches!(
+            m.kind,
+            ModifierKind::UnholyStrength { .. }
+        )),
+        "Aegis reincarnation must clear UnholyStrength"
+    );
+
+    // Advance several ticks while dead in Aegis: foe must take no Death Ward damage (HP >= before).
+    let foe_hp = fx.hp(fx.foe);
+    fx.step(10);
+    assert!(
+        fx.hp(fx.foe) >= foe_hp,
+        "Foe must take no Death Ward damage while WD is reincarnating"
+    );
+
+    // Separate check: Manta 3-tick split active when Aegis reincarnation triggers.
+    let mut fx2 = HeroTestFixture::new(HeroId::SVEN, 350);
+    fx2.world
+        .inventory
+        .get_mut(fx2.hero)
+        .expect("bag")
+        .receive(crate::game::ItemStack::granted(
+            ItemId::AEGIS,
+            SlotId(0),
+            fx2.world.tick,
+            1,
+        ));
+    let manta_slot2 = give_item_slot(&mut fx2, ItemId::MANTA);
+    fx2.order(
+        0,
+        Order::Use {
+            slot: ItemSlot(manta_slot2 as u8),
+            target: Target::None,
+        },
+    );
+    fx2.step(1);
+    assert!(
+        !fx2.world.item_wave_e.manta_splits.is_empty(),
+        "Manta split must be pending before reincarnation"
+    );
+    assert!(
+        fx2.world.begin_reincarnation(fx2.hero),
+        "Aegis must trigger reincarnation during Manta split"
+    );
+    assert!(
+        fx2.world.item_wave_e.manta_splits.is_empty(),
+        "Aegis reincarnation must cancel pending Manta split"
+    );
+    assert!(
+        !fx2.has_modifier(fx2.hero, |m| matches!(m.kind, ModifierKind::MantaPhase)),
+        "Aegis reincarnation must clear MantaPhase"
+    );
+    fx2.step(10);
+    assert!(
+        fx2.world.item_wave_e.manta_illusions.is_empty(),
+        "No Manta illusions may spawn during Aegis reincarnation"
+    );
+    let _ = manta_slot;
+}
+
+#[test]
+fn refresh_resets_internal_cooldowns_and_charges() {
+    let mut fx = HeroTestFixture::new(HeroId::AXE, 350);
+    let midas_slot = give_item_slot(&mut fx, ItemId::HAND_OF_MIDAS);
+    if let Some(stack) = fx
+        .world
+        .inventory
+        .get_mut(fx.hero)
+        .and_then(|bag| bag.slots[midas_slot].as_mut())
+    {
+        stack.charges = 0;
+    }
+
+    // Seed internal cooldowns & charges across all tracked hero/item systems.
+    fx.world.item_wave_c.echo_cooldowns.push((fx.hero, 150));
+    fx.world
+        .item_wave_c
+        .spell_proc_cooldowns
+        .push((fx.hero, 180, 90));
+    fx.world
+        .item_wave_d
+        .charge_timers
+        .push(crate::game::ChargeTimer {
+            unit: fx.hero,
+            item: ItemId::HOLY_LOCKET,
+            ticks_left: 200,
+        });
+    fx.world.item_wave_e.midas_recharges.push(MidasRecharge {
+        owner: fx.hero,
+        ticks_left: 1000,
+    });
+    fx.world.slark.pounce_charges.push(PounceCharges {
+        unit: fx.hero,
+        charges: 0,
+        restore_ticks: 300,
+    });
+    fx.world.razor.storm_surge_cds.push(StormSurgeCooldown {
+        owner: fx.hero,
+        ready_tick: fx.world.tick + 90,
+    });
+    fx.world.gyrocopter.side_gunners.push(SideGunnerClock {
+        owner: fx.hero,
+        cooldown_ticks: 39,
+    });
+    fx.world.death_prophet.charges.push(AbilityChargeSlot {
+        owner: fx.hero,
+        ability: AbilityId::SPIRIT_SIPHON,
+        charges: 0,
+        max_charges: 4,
+        recharge_left: 400,
+    });
+    fx.world.put_modifier(
+        fx.hero,
+        Modifier::new(
+            ModifierKind::CounterHelix {
+                count: 2,
+                ready_tick: fx.world.tick + 60,
+            },
+            Some(fx.hero),
+            None,
+            None,
+        ),
+    );
+
+    issue_cheat(
+        &mut fx,
+        0,
+        Cheat::RefreshHero {
+            spells: true,
+            health: true,
+        },
+    );
+
+    assert!(fx.world.item_wave_c.echo_cooldowns.is_empty());
+    assert!(fx.world.item_wave_c.spell_proc_cooldowns.is_empty());
+    assert!(fx.world.item_wave_d.charge_timers.is_empty());
+    assert!(fx.world.item_wave_e.midas_recharges.is_empty());
+    assert!(
+        fx.world.inventory.get(fx.hero).unwrap().slots[midas_slot]
+            .as_ref()
+            .unwrap()
+            .charges
+            >= 2,
+        "RefreshHero must refill Hand of Midas charges"
+    );
+    assert!(fx.world.slark.pounce_charges.is_empty());
+    assert!(fx.world.razor.storm_surge_cds.is_empty());
+    assert!(fx.world.gyrocopter.side_gunners.is_empty());
+    assert_eq!(fx.world.death_prophet.charges[0].charges, 4);
+    assert_eq!(fx.world.death_prophet.charges[0].recharge_left, 0);
+    let helix_ready = fx
+        .world
+        .modifiers
+        .get(fx.hero)
+        .and_then(|m| {
+            m.active().find_map(|h| match h.kind {
+                ModifierKind::CounterHelix { ready_tick, .. } => Some(ready_tick),
+                _ => None,
+            })
+        })
+        .unwrap();
+    assert_eq!(
+        helix_ready, 0,
+        "RefreshHero must clear CounterHelix.ready_tick"
+    );
+}
+
+#[test]
+fn unlearn_all_turns_off_voodoo_restoration_and_clears_charges() {
+    let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 350);
+    fx.world.level.insert(fx.hero, crate::game::Level(6));
+    if let Some(book) = fx.world.abilities.get_mut(fx.hero) {
+        book.slots[1].level = 1; // W = Voodoo Restoration
+    }
+    fx.world.refresh_stats();
+    fx.cast(0, 1, Target::None);
+    fx.step(2);
+    assert!(
+        fx.has_modifier(fx.hero, |m| matches!(
+            m.kind,
+            ModifierKind::VoodooRestorationAura { .. }
+        )),
+        "Voodoo Restoration must be toggled ON before UnlearnAll"
+    );
+    issue_cheat(&mut fx, 0, Cheat::UnlearnAbilities);
+    assert!(
+        !fx.has_modifier(fx.hero, |m| matches!(
+            m.kind,
+            ModifierKind::VoodooRestorationAura { .. }
+        )),
+        "UnlearnAll must turn off Voodoo Restoration"
+    );
+
+    let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 350);
+    fx.set_level_and_skills(fx.hero, 6, [1, 1, 1, 1]);
+    fx.world.death_prophet.charges.push(AbilityChargeSlot {
+        owner: fx.hero,
+        ability: AbilityId::SPIRIT_SIPHON,
+        charges: 1,
+        max_charges: 4,
+        recharge_left: 500,
+    });
+    issue_cheat(&mut fx, 0, Cheat::UnlearnAbilities);
+    assert!(
+        fx.world.death_prophet.charges.is_empty(),
+        "UnlearnAll must clear unlearned Death Prophet charge slots"
+    );
+}
+
+#[test]
+fn wtf_spam_respects_hard_capacity_caps() {
+    // 1. Dust of Appearance & Gem of True Sight scans.
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 350);
+    fx.world.wtf = true;
+    let dust_slot = give_item_slot(&mut fx, ItemId::DUST_OF_APPEARANCE);
+    let gem_slot = give_item_slot(&mut fx, ItemId::GEM_OF_TRUE_SIGHT);
+    for _ in 0..(MAX_DUST_ZONES + 20) {
+        fx.order(
+            0,
+            Order::Use {
+                slot: ItemSlot(dust_slot as u8),
+                target: Target::None,
+            },
+        );
+        fx.order(
+            0,
+            Order::Use {
+                slot: ItemSlot(gem_slot as u8),
+                target: Target::Pos(fx.mid + Vec2::from_ints(100, 0)),
+            },
+        );
+        fx.step(1);
+    }
+    assert!(
+        fx.world.item_wave_c.dust_zones.len() <= MAX_DUST_ZONES,
+        "dust_zones must be capped at {MAX_DUST_ZONES}"
+    );
+    assert!(
+        fx.world.item_wave_c.gem_scans.len() <= MAX_GEM_SCANS,
+        "gem_scans must be capped at {MAX_GEM_SCANS}"
+    );
+
+    // 2. Riki Smoke Screen clouds.
+    let mut fx = HeroTestFixture::new(HeroId::RIKI, 350);
+    fx.world.wtf = true;
+    fx.set_level_and_skills(fx.hero, 6, [1, 1, 1, 1]);
+    for _ in 0..(MAX_SMOKE_CLOUDS + 16) {
+        fx.world
+            .cast_smoke_screen(fx.hero, 0, Target::Pos(fx.mid + Vec2::from_ints(100, 0)));
+    }
+    assert!(
+        fx.world.riki.smoke_clouds.len() <= MAX_SMOKE_CLOUDS,
+        "smoke_clouds must be capped at {MAX_SMOKE_CLOUDS}"
+    );
+
+    // 3. Slark Depth Shroud clouds.
+    let mut fx = HeroTestFixture::new(HeroId::SLARK, 350);
+    fx.world.wtf = true;
+    grant_shard(&mut fx.world, fx.hero);
+    for _ in 0..(MAX_DEPTH_SHROUDS + 16) {
+        fx.world
+            .cast_depth_shroud(fx.hero, Target::Pos(fx.mid + Vec2::from_ints(100, 0)));
+    }
+    assert!(
+        fx.world.slark.shrouds.len() <= MAX_DEPTH_SHROUDS,
+        "shrouds must be capped at {MAX_DEPTH_SHROUDS}"
+    );
+
+    // 4. Razor Plasma Field rings.
+    let mut fx = HeroTestFixture::new(HeroId::RAZOR, 350);
+    fx.world.wtf = true;
+    fx.set_level_and_skills(fx.hero, 6, [1, 1, 1, 1]);
+    for _ in 0..(MAX_PLASMA_RINGS + 16) {
+        fx.world.cast_plasma_field(fx.hero, 0);
+    }
+    assert!(
+        fx.world.razor.rings.len() <= MAX_PLASMA_RINGS,
+        "rings must be capped at {MAX_PLASMA_RINGS}"
+    );
+
+    // 5. Gyrocopter Call Downs & Homing Missiles.
+    let mut fx = HeroTestFixture::new(HeroId::GYROCOPTER, 350);
+    fx.world.wtf = true;
+    fx.set_level_and_skills(fx.hero, 6, [1, 1, 1, 1]);
+    let foe_id = wire_id(fx.foe);
+    for _ in 0..(MAX_CALL_DOWNS + 10) {
+        fx.world.gyrocopter.push_call_down(
+            fx.hero,
+            Team::Radiant,
+            fx.mid,
+            fx.mid + Vec2::from_ints(200, 0),
+            425,
+            200,
+            rules::NOMINAL_BP,
+        );
+    }
+    assert!(
+        fx.world.gyrocopter.call_downs.len() <= MAX_CALL_DOWNS,
+        "call_downs must be capped at {MAX_CALL_DOWNS}"
+    );
+    for _ in 0..(MAX_HOMING_MISSILES + 10) {
+        fx.world
+            .cast_homing_missile(fx.hero, 0, Target::Unit(foe_id));
+    }
+    assert!(
+        fx.world.gyrocopter.missiles.len() <= MAX_HOMING_MISSILES,
+        "missiles must be capped at {MAX_HOMING_MISSILES}"
+    );
+
+    // 6. Death Prophet Silence orbs & Witch Doctor Death Wards.
+    let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 350);
+    for _ in 0..(MAX_SILENCE_ORBS + 10) {
+        fx.world.death_prophet.push_silence_orb(
+            fx.hero,
+            Team::Radiant,
+            fx.mid,
+            fx.mid + Vec2::from_ints(300, 0),
+            450,
+            105,
+        );
+    }
+    assert!(
+        fx.world.death_prophet.silence_orbs.len() <= MAX_SILENCE_ORBS,
+        "silence_orbs must be capped at {MAX_SILENCE_ORBS}"
+    );
+
+    let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 350);
+    fx.world.wtf = true;
+    grant_shard(&mut fx.world, fx.hero);
+    for _ in 0..(MAX_DEATH_WARDS + 10) {
+        fx.world.cast_voodoo_switcheroo(fx.hero);
+    }
+    assert!(
+        fx.world.witch_doctor.death_wards.len() <= MAX_DEATH_WARDS,
+        "death_wards must be capped at {MAX_DEATH_WARDS}"
+    );
+
+    // 7. Neutral Seeds of Serenity zones.
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 350);
+    fx.world.wtf = true;
+    for _ in 0..(MAX_SEEDS_ZONES + 10) {
+        fx.world.use_neutral_active(
+            fx.hero,
+            ItemId(171), // Seeds of Serenity
+            Target::Pos(fx.mid + Vec2::from_ints(100, 0)),
+            600,
+        );
+    }
+    assert!(
+        fx.world.neutral_items_rt.seeds_zones.len() <= MAX_SEEDS_ZONES,
+        "seeds_zones must be capped at {MAX_SEEDS_ZONES}"
+    );
+}
+
+#[test]
+fn gyrocopter_specimen_high_hashes_shard_rocket_skips() {
+    let high = GyrocopterState::high();
+    assert!(
+        !high.shard_rocket_skips.is_empty(),
+        "GyrocopterState::high() must populate shard_rocket_skips"
+    );
+    let mut cleared = high.clone();
+    cleared.shard_rocket_skips.clear();
+    let hash_of = |s: &GyrocopterState| {
+        let mut fnv = Fnv::new();
+        s.state_hash(&mut fnv);
+        fnv.done()
+    };
+    assert_ne!(
+        hash_of(&high),
+        hash_of(&cleared),
+        "shard_rocket_skips must affect GyrocopterState StateHash"
+    );
+}
+
+#[test]
+fn reset_hero_cleans_up_tidehunter_even_levels_and_viper_nethertoxin() {
+    // 1. Tidehunter: ResetHero clears `even_levels` so re-leveling to L2 awards Leviathan's Catch again.
+    let mut fx = HeroTestFixture::new(HeroId::TIDEHUNTER, 350);
+    fx.set_level_and_skills(fx.hero, 2, [1, 0, 0, 0]);
+    fx.step(2);
+    assert!(
+        fx.world
+            .tidehunter
+            .even_levels
+            .iter()
+            .any(|m| m.hero == fx.hero && m.awarded_pairs >= 1),
+        "Tidehunter L2 must record even_levels pair"
+    );
+    let catch_count = |w: &crate::game::World, h| {
+        w.modifiers
+            .get(h)
+            .and_then(|m| {
+                m.active().find_map(|held| match held.kind {
+                    ModifierKind::Counter {
+                        effect: EffectId::TIDEHUNTER_LEVIATHANS_CATCH,
+                        count,
+                    } => Some(count),
+                    _ => None,
+                })
+            })
+            .unwrap_or(0)
+    };
+    assert!(
+        catch_count(&fx.world, fx.hero) >= 1,
+        "Tidehunter L2 must award Leviathan's Catch stack before ResetHero"
+    );
+    issue_cheat(&mut fx, 0, Cheat::ResetHero);
+    assert!(
+        fx.world
+            .tidehunter
+            .even_levels
+            .iter()
+            .all(|m| m.hero != fx.hero || m.awarded_pairs == 0),
+        "ResetHero must reset Tidehunter even_levels awarded_pairs to 0"
+    );
+    assert_eq!(catch_count(&fx.world, fx.hero), 0);
+
+    // Re-level to L2: must award Leviathan's Catch again!
+    fx.set_level_and_skills(fx.hero, 2, [1, 0, 0, 0]);
+    fx.step(2);
+    assert!(
+        catch_count(&fx.world, fx.hero) >= 1,
+        "Re-leveling Tidehunter to L2 after ResetHero must award Leviathan's Catch again"
+    );
+
+    // 2. Viper: ResetHero clears active Nethertoxin shots and pools.
+    let mut fx = HeroTestFixture::new(HeroId::VIPER, 350);
+    fx.set_level_and_skills(fx.hero, 6, [1, 1, 1, 1]);
+    assert!(
+        fx.world
+            .cast_nethertoxin(fx.hero, 0, Target::Pos(fx.mid + Vec2::from_ints(50, 0)))
+    );
+    fx.step(5); // lands first pool
+    assert!(
+        fx.world
+            .cast_nethertoxin(fx.hero, 0, Target::Pos(fx.mid + Vec2::from_ints(800, 0)))
+    ); // leaves an in-flight shot
+    assert!(
+        !fx.world.viper.pools.is_empty() && !fx.world.viper.shots.is_empty(),
+        "Viper must have active Nethertoxin pool and in-flight shot before ResetHero"
+    );
+    issue_cheat(&mut fx, 0, Cheat::ResetHero);
+    assert!(
+        fx.world.viper.shots.is_empty() && fx.world.viper.pools.is_empty(),
+        "ResetHero must clear Viper Nethertoxin shots and pools"
+    );
+}
+
+#[test]
+fn wtf_spam_respects_viper_nethertoxin_caps() {
+    let mut fx = HeroTestFixture::new(HeroId::VIPER, 350);
+    fx.world.wtf = true;
+    fx.set_level_and_skills(fx.hero, 6, [1, 1, 1, 1]);
+
+    // Spam in-flight Nethertoxin shots past MAX_NETHERTOXIN_SHOTS.
+    for _ in 0..(MAX_NETHERTOXIN_SHOTS + 16) {
+        fx.world
+            .cast_nethertoxin(fx.hero, 0, Target::Pos(fx.mid + Vec2::from_ints(600, 0)));
+    }
+    assert!(
+        fx.world.viper.shots.len() <= MAX_NETHERTOXIN_SHOTS,
+        "viper.shots must be capped at {MAX_NETHERTOXIN_SHOTS}"
+    );
+
+    // Spam close-range Nethertoxin casts across ticks so > MAX_NETHERTOXIN_POOLS arrive and persist.
+    for _ in 0..(MAX_NETHERTOXIN_POOLS + 20) {
+        fx.world
+            .cast_nethertoxin(fx.hero, 0, Target::Pos(fx.mid + Vec2::from_ints(10, 0)));
+        fx.step(1);
+    }
+    assert!(
+        fx.world.viper.pools.len() <= MAX_NETHERTOXIN_POOLS,
+        "viper.pools must be capped at {MAX_NETHERTOXIN_POOLS}"
+    );
+}

@@ -170,7 +170,7 @@ impl World {
         };
         let aim = self.clamp_cast(c, from, pos, r::NETHERTOXIN_RANGE);
         let pool = self.build_nethertoxin_pool(c, side, aim, lvl);
-        self.viper.shots.push(NethertoxinShot { pos: from, pool });
+        self.viper.push_shot(NethertoxinShot { pos: from, pool });
         true
     }
 
@@ -446,7 +446,7 @@ impl World {
             let nt = self.carried_level(d.owner, AbilityId::NETHERTOXIN);
             if nt > 0 {
                 let p = self.build_nethertoxin_pool(d.owner, d.team, d.target, usize::from(nt - 1));
-                self.viper.pools.push(p);
+                self.viper.push_pool(p);
             }
             let cs = self.carried_level(d.owner, AbilityId::CORROSIVE_SKIN);
             if cs > 0 {

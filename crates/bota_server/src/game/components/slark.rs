@@ -7,6 +7,9 @@ use bota_proto::{Team, Vec2};
 use crate::engine::{Fnv, StateHash, state_hash};
 use crate::game::Entity;
 
+/// Maximum concurrent Depth Shroud clouds across a match (bounded DoS cap).
+pub const MAX_DEPTH_SHROUDS: usize = 64;
+
 /// An active Depth Shroud ground cloud granting Shadow Dance to allies inside.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DepthShroudCloud {

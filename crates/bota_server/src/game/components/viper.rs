@@ -7,6 +7,11 @@ use bota_proto::{Team, Vec2};
 use crate::engine::{Fnv, StateHash, state_hash};
 use crate::game::Entity;
 
+/// Maximum in-flight Nethertoxin projectiles across a match (bounded DoS cap).
+pub const MAX_NETHERTOXIN_SHOTS: usize = 64;
+/// Maximum active Nethertoxin ground pools across a match (bounded DoS cap).
+pub const MAX_NETHERTOXIN_POOLS: usize = 64;
+
 /// An active Nethertoxin ground pool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NethertoxinPool {
@@ -155,12 +160,28 @@ impl ViperState {
         }
     }
 
+    /// Pushes an in-flight Nethertoxin shot, evicting the oldest if at [`MAX_NETHERTOXIN_SHOTS`].
+    pub fn push_shot(&mut self, shot: NethertoxinShot) {
+        if self.shots.len() >= MAX_NETHERTOXIN_SHOTS {
+            self.shots.remove(0);
+        }
+        self.shots.push(shot);
+    }
+
+    /// Pushes an active Nethertoxin ground pool, evicting the oldest if at [`MAX_NETHERTOXIN_POOLS`].
+    pub fn push_pool(&mut self, pool: NethertoxinPool) {
+        if self.pools.len() >= MAX_NETHERTOXIN_POOLS {
+            self.pools.remove(0);
+        }
+        self.pools.push(pool);
+    }
+
     /// Advances all in-flight Nethertoxin shots by `step`, promoting arrivals to ground pools.
     pub fn advance_shots(&mut self, step: bota_proto::Fixed) {
         for mut shot in std::mem::take(&mut self.shots) {
             shot.pos = bota_core::move_towards(shot.pos, shot.pool.pos, step);
             if shot.pos == shot.pool.pos {
-                self.pools.push(shot.pool);
+                self.push_pool(shot.pool);
             } else {
                 self.shots.push(shot);
             }

@@ -6,6 +6,9 @@ use bota_proto::{Fixed, Team, Vec2};
 use crate::engine::{Fnv, StateHash, state_hash};
 use crate::game::Entity;
 
+/// Maximum concurrent Smoke Screen clouds across a match (bounded DoS cap).
+pub const MAX_SMOKE_CLOUDS: usize = 64;
+
 /// An active Smoke Screen ground cloud (`riki_smoke_screen`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SmokeCloud {

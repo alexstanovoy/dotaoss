@@ -7,6 +7,9 @@ use bota_proto::{Team, Vec2};
 use crate::engine::{Fnv, StateHash, state_hash};
 use crate::game::Entity;
 
+/// Maximum concurrent Plasma Field rings (active or delayed) across a match (bounded DoS cap).
+pub const MAX_PLASMA_RINGS: usize = 64;
+
 /// An active expanding and contracting Plasma Field ring.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlasmaFieldRing {

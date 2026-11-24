@@ -572,6 +572,39 @@ impl World {
         self.grant_xp(seat, needed.max(0), events);
     }
 
+    /// Resets per-unit internal passive cooldowns, charge timers, and charge pools on `-refresh`
+    /// / `RefreshHero`.
+    fn refresh_unit_internal_cooldowns(&mut self, unit: Entity) {
+        self.death_prophet.refresh_charges(unit);
+        self.item_wave_c.echo_cooldowns.retain(|&(e, _)| e != unit);
+        self.item_wave_c
+            .spell_proc_cooldowns
+            .retain(|&(e, _, _)| e != unit);
+        self.item_wave_d.charge_timers.retain(|t| t.unit != unit);
+        self.item_wave_e.midas_recharges.retain(|r| r.owner != unit);
+        let midas_max = bota_core::item_def(ItemId::HAND_OF_MIDAS).map_or(0, |d| d.max_charges);
+        if midas_max > 0
+            && let Some(bag) = self.inventory.get_mut(unit)
+        {
+            for stack in bag.every_stack_mut() {
+                if stack.id == ItemId::HAND_OF_MIDAS && stack.charges < midas_max {
+                    stack.charges = midas_max;
+                }
+            }
+        }
+        self.slark.pounce_charges.retain(|c| c.unit != unit);
+        self.razor.storm_surge_cds.retain(|c| c.owner != unit);
+        self.gyrocopter.side_gunners.retain(|c| c.owner != unit);
+        self.sniper.shrapnel_charges.retain(|c| c.owner != unit);
+        if let Some(on_it) = self.modifiers.get_mut(unit) {
+            for held in &mut on_it.0 {
+                if let bota_core::ModifierKind::CounterHelix { ready_tick, .. } = &mut held.kind {
+                    *ready_tick = 0;
+                }
+            }
+        }
+    }
+
     /// Dota's `-refresh`: every hero and illusion of both sides with full
     /// pools and nothing on cooldown, every seat's item waits gone, and both
     /// Glyphs ready. Buyback stays as it is: Dota's refresh calls none of
@@ -589,13 +622,13 @@ impl World {
                     slot.cooldown = 0;
                 }
             }
-            self.death_prophet.refresh_charges(unit);
             if let Some(bag) = self.inventory.get_mut(unit) {
                 for stack in bag.every_stack_mut() {
                     stack.cooldown = 0;
                     stack.mute = 0;
                 }
             }
+            self.refresh_unit_internal_cooldowns(unit);
         }
         for seat in &mut self.seats {
             seat.item_clocks.clear();
@@ -625,13 +658,13 @@ impl World {
                     slot.cooldown = 0;
                 }
             }
-            self.death_prophet.refresh_charges(hero);
             if let Some(bag) = self.inventory.get_mut(hero) {
                 for stack in bag.every_stack_mut() {
                     stack.cooldown = 0;
                     stack.mute = 0;
                 }
             }
+            self.refresh_unit_internal_cooldowns(hero);
             if let Some(seat) = self.seats.iter_mut().find(|seat| seat.unit == Some(hero)) {
                 seat.item_clocks.clear();
             }
@@ -842,7 +875,7 @@ impl World {
             return;
         };
         self.detach_body(unit);
-        self.clear_neutral_items_rt_for(unit, Some(slot), false);
+        self.teardown_unit_combat_state(unit, crate::game::TeardownReason::Reset);
         let mut changes = super::restoration::Changes::of(self.modifiers.get(unit));
         if let Some(on_it) = self.modifiers.get(unit) {
             for held in on_it.active() {
@@ -889,7 +922,7 @@ impl World {
         }
         for unit in driven {
             self.detach_body(unit);
-            self.clear_neutral_items_rt_for(unit, Some(slot), false);
+            self.teardown_unit_combat_state(unit, crate::game::TeardownReason::Reset);
             self.despawn(unit);
         }
         self.seats.remove(index);
@@ -1010,6 +1043,18 @@ impl World {
         };
         if unlearned(bota_proto::AbilityId::ROT) {
             self.rot_goes_out(hero);
+        }
+        if unlearned(bota_proto::AbilityId::VOODOO_RESTORATION) {
+            self.voodoo_restoration_off(hero);
+        }
+        self.death_prophet
+            .charges
+            .retain(|c| !(c.owner == hero && unlearned(c.ability)));
+        if unlearned(bota_proto::AbilityId::POUNCE) {
+            self.slark.pounce_charges.retain(|c| c.unit != hero);
+        }
+        if unlearned(bota_proto::AbilityId::SHRAPNEL) {
+            self.sniper.shrapnel_charges.retain(|c| c.owner != hero);
         }
         if let Some(crate::game::ActionState::CastAbility { slot, .. }) =
             self.action.get(hero).map(|action| action.state)

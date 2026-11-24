@@ -443,7 +443,7 @@ impl World {
             .iter()
             .position(|&(t, s)| t == victim && s == k)
         {
-            self.sniper.assassinate_pending.swap_remove(pos);
+            self.sniper.assassinate_pending.remove(pos);
             if let Some(book) = self.abilities.get_mut(k)
                 && let Some(slot) = book.slots.iter_mut().find(|s| s.id == A::ASSASSINATE)
             {

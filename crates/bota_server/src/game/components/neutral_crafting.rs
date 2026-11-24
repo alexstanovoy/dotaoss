@@ -7,7 +7,7 @@ use crate::engine::{Fnv, StateHash, state_hash};
 use crate::game::ItemStack;
 
 /// Tag under which enabled neutral crafting state enters the world fingerprint.
-const NEUTRAL_CRAFTING_HASH_TAG: u8 = 0xB9;
+const NEUTRAL_CRAFTING_HASH_TAG: u8 = 0xEB;
 
 /// The crafted neutral item sitting in a hero's dedicated neutral slot: its artifact, its
 /// enchantment, and the 1-based tier at which it was crafted.
