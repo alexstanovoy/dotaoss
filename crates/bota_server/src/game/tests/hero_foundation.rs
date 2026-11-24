@@ -761,3 +761,80 @@ fn wide_u16_hash_tags_and_state_hash_distinguish_declarative_modifiers() {
     let _ = Aim::Own;
     let _ = rules::TICKS_PER_SECOND;
 }
+
+#[test]
+fn fresh_hero_book_and_grant_unlock_level_one_granted_abilities() {
+    use crate::game::{AbilityBook, AbilityState};
+    use bota_core::Behavior;
+
+    // 1. `ability_from_data` sets `granted_at: Some(1)` for level-1 innates (`innate && max_level == 1`).
+    static INNATE_DATA: AbilityData = AbilityData {
+        key: "synthetic_level_one_innate",
+        behavior: Behavior::PASSIVE.and(Behavior::INNATE_UI),
+        innate: true,
+        max_level: 1,
+        ..AbilityData::DEFAULT
+    };
+    let innate_def = ability_from_data(AbilityId(999), &INNATE_DATA);
+    assert_eq!(innate_def.granted_at, Some(1));
+
+    // 2. `AbilityBook::grant(1)` raises `granted_at: Some(1)` slots from level 0 to level 1
+    //    without touching normal learnable abilities (`granted_at: None`) or higher-level grants.
+    let mut book = AbilityBook {
+        slots: vec![
+            AbilityState {
+                id: AbilityId::RETURN_ITEMS, // granted_at: Some(1)
+                level: 0,
+                cooldown: 0,
+                auto_cast: false,
+            },
+            AbilityState {
+                id: AbilityId::BURST, // granted_at: Some(10)
+                level: 0,
+                cooldown: 0,
+                auto_cast: false,
+            },
+            AbilityState {
+                id: AbilityId::CRYSTAL_NOVA, // granted_at: None
+                level: 0,
+                cooldown: 0,
+                auto_cast: false,
+            },
+        ],
+        ..AbilityBook::default()
+    };
+    book.grant(1);
+    assert_eq!(
+        book.slots[0].level, 1,
+        "granted_at: Some(1) must unlock at level 1"
+    );
+    assert_eq!(
+        book.slots[1].level, 0,
+        "granted_at: Some(10) must stay locked at level 1"
+    );
+    assert_eq!(
+        book.slots[2].level, 0,
+        "learnable ability must stay at level 0"
+    );
+    assert_eq!(
+        book.points_spent(),
+        0,
+        "granted abilities must not consume skill points"
+    );
+
+    // 3. `World::fresh_hero_book` invokes `book.grant(1)` cleanly and preserves legacy hero kits.
+    let f = HeroTestFixture::new(HeroId::CRYSTAL_MAIDEN, 500);
+    let fresh = f.world.fresh_hero_book(HeroId::CRYSTAL_MAIDEN);
+    let hero_kit_len = bota_core::hero_def(HeroId::CRYSTAL_MAIDEN)
+        .expect("cm")
+        .abilities
+        .len();
+    assert!(
+        fresh.slots[..hero_kit_len].iter().all(|s| s.level == 0),
+        "legacy heroes have no granted_at: Some(1) slots, so their kit starts at level 0"
+    );
+    assert!(
+        fresh.slots[hero_kit_len..].iter().all(|s| s.level == 1),
+        "objective interaction slots start at level 1"
+    );
+}

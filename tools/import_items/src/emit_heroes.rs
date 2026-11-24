@@ -368,6 +368,9 @@ fn write_ability(out: &mut String, ability: &Ability) -> Result<(), String> {
                             Bonus::Percent(pct) => {
                                 format!("Bonus::Percent(D::of(\"{}\"))", decimal(*pct))
                             }
+                            Bonus::PercentLevels(levels) => {
+                                format!("Bonus::PercentLevels({})", decs(levels))
+                            }
                             Bonus::HeroLevels { add, every } => format!(
                                 "Bonus::HeroLevels {{ add: D::of(\"{}\"), every: {every} }}",
                                 decimal(*add)

@@ -57,16 +57,18 @@ pub const NUMBERS: [&str; 23] = [
 /// The `AttributePrimary`s bota models (`ALL` = Universal).
 const PRIMARIES: [&str; 4] = ["AGILITY", "ALL", "INTELLECT", "STRENGTH"];
 
-/// The talent slots, `Ability10` to `Ability17`, and the first ability slots before them.
-const TALENT_SLOTS: std::ops::RangeInclusive<u32> = 10..=17;
-const ABILITY_SLOTS: std::ops::RangeInclusive<u32> = 1..=9;
+/// Default first talent slot (`Ability10`) when `AbilityTalentStart` is omitted, and highest
+/// numbered ability/talent slot a hero script carries (`Ability24`).
+const DEFAULT_TALENT_START: u32 = 10;
+const MAX_SLOT: u32 = 24;
 
 /// What fills a slot Dota keeps empty.
 const EMPTY_SLOT: &str = "generic_hidden";
 
 /// Keys of a hero's block read here or by [`NUMBERS`].
-const READ: [&str; 6] = [
+const READ: [&str; 7] = [
     "AbilityDefinitions",
+    "AbilityTalentStart",
     "AttackCapabilities",
     "AttributePrimary",
     "BaseAttackSpeed",
@@ -75,22 +77,32 @@ const READ: [&str; 6] = [
 ];
 
 /// Keys known and left out: presentation, cosmetics, the bot's script and the draft modes.
-const LEFT_OUT: [&str; 56] = [
+const LEFT_OUT: [&str; 79] = [
+    "ARDMDisabled",
     "AbilityDraftAbilities",
+    "AbilityLayout",
     "AbilityPreview",
     "Adjectives",
+    "AlternateLoadoutScale",
+    "AttackDamageType",
     "AttackRangeActivityModifiers",
+    "AttackRangeBuffer",
     "AttackSpeedActivityModifiers",
     "BanSound",
     "Bot",
+    "BotForceSelection",
     "BotImplemented",
     "BoundsHullName",
     "CMEnabled",
+    "CombatClassAttack",
+    "CombatClassDefend",
     "Complexity",
+    "DirectKeybindAbilities",
     "Enabled",
     "GameSoundsFile",
     "GibTintColor",
     "GibType",
+    "HUD",
     "HasAggressiveStance",
     "HealthBarOffset",
     "HeroGlowColor",
@@ -103,21 +115,39 @@ const LEFT_OUT: [&str; 56] = [
     "IdleSoundLoop",
     "ItemSlots",
     "LastHitChallengeRival",
+    "Legs",
     "LoadoutScale",
+    "MaxModelScaleMultiplier",
     "Model",
+    "Model1",
+    "Model2",
+    "Model3",
     "ModelScale",
+    "MovementCapabilities",
     "MovementSpeedActivityModifiers",
     "NameAliases",
+    "NewHero",
+    "NoCombine",
     "Persona",
     "PickSound",
+    "Press",
     "ProjectileModel",
+    "RandomEnabled",
+    "RareIdleExpression",
+    "ReleaseTimestamp",
     "RenderablePortrait",
+    "RingRadius",
     "Role",
     "Rolelevels",
+    "ShowcasePlayIdleExpression",
     "SimilarHeroes",
     "SoundSet",
     "SpectatorLoadoutScale",
     "Team",
+    "TeamName",
+    "TransformedLoadoutScale",
+    "TurnRate",
+    "UnitRelationshipClass",
     "VersusScale",
     "VoiceFile",
     "animation_transitions",
@@ -127,11 +157,6 @@ const LEFT_OUT: [&str; 56] = [
     "precache",
     "showcase_attachments",
     "workshop_guide_name",
-    "AbilityTalentStart",
-    "HUD",
-    "ARDMDisabled",
-    "NoCombine",
-    "TurnRate",
 ];
 
 /// Reads the hero `key` of `source`.
@@ -146,11 +171,24 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
         let known = READ.contains(&name.as_str())
             || LEFT_OUT.contains(&name.as_str())
             || NUMBERS.contains(&name.as_str())
-            || slot.is_some_and(|n| ABILITY_SLOTS.contains(&n) || TALENT_SLOTS.contains(&n));
+            || slot.is_some_and(|n| (1..=MAX_SLOT).contains(&n));
         if !known {
             return Err(fail(format!("unknown key {name:?}")));
         }
     }
+    let talent_start = match hero.get("AbilityTalentStart") {
+        None => DEFAULT_TALENT_START,
+        Some(Kv::Text(raw)) => {
+            let parsed =
+                dec::whole(raw.trim()).map_err(|e| fail(format!("AbilityTalentStart: {e}")))?;
+            u32::try_from(parsed)
+                .ok()
+                .filter(|&n| (DEFAULT_TALENT_START..=MAX_SLOT - 7).contains(&n))
+                .ok_or_else(|| fail(format!("AbilityTalentStart {raw:?}")))?
+        }
+        Some(Kv::Block(_)) => return Err(fail("AbilityTalentStart is a block".into())),
+    };
+    let talent_slots = talent_start..=(talent_start + 7);
     let text = |name: &str| -> Result<&str, String> {
         match hero.get(name).or_else(|| base.get(name)) {
             Some(Kv::Text(text)) => Ok(text.trim()),
@@ -198,7 +236,7 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
         }
     };
     let mut abilities = Vec::new();
-    for n in ABILITY_SLOTS {
+    for n in (1..talent_start).chain((talent_start + 8)..=MAX_SLOT) {
         let Some(name) = slot(n)?.filter(|name| name != EMPTY_SLOT) else {
             continue;
         };
@@ -210,7 +248,7 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
     let mut talents = Vec::new();
     for tier in 0..4 {
         for side in [1, 0] {
-            let n = TALENT_SLOTS.start() + 2 * tier + side;
+            let n = talent_slots.start() + 2 * tier + side;
             talents.push(slot(n)?.ok_or_else(|| fail(format!("no talent in Ability{n}")))?);
         }
     }
@@ -231,19 +269,43 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
     })
 }
 
-/// The facets the hero marks `Deprecated`: bota plays none, and a bonus of one of these is
-/// left out. A live facet fails the import.
+/// The facets the hero marks `Deprecated` (plus any orphaned `special_bonus_facet_*` keys in
+/// `AbilityDefinitions` whose facet block was already removed from `Facets`): bota plays none,
+/// and a bonus of one of these is left out. A live facet in `Facets` fails the import.
 fn dropped_facets(hero: &Kv) -> Result<Vec<String>, String> {
-    let Some(facets) = hero.get("Facets") else {
-        return Ok(Vec::new());
-    };
     let mut dropped = Vec::new();
-    for (name, facet) in facets.block().ok_or("Facets is no block")? {
+    let facet_entries = match hero.get("Facets") {
+        Some(facets) => facets.block().ok_or("Facets is no block")?,
+        None => &[],
+    };
+    for (name, facet) in facet_entries {
         match facet.get("Deprecated") {
-            Some(Kv::Text(flag)) if flag.trim() == "true" || flag.trim() == "1" => {
+            Some(Kv::Text(flag))
+                if flag.trim().eq_ignore_ascii_case("true") || flag.trim() == "1" =>
+            {
                 dropped.push(name::checked(name)?.to_owned());
             }
             _ => return Err(format!("the live facet {name:?}: bota plays no facet")),
+        }
+    }
+    if let Some(defs) = hero.get("AbilityDefinitions").and_then(Kv::block) {
+        for (_, ab_block) in defs {
+            let Some(vals) = ab_block.get("AbilityValues").and_then(Kv::block) else {
+                continue;
+            };
+            for (_, val) in vals {
+                let Some(inner) = val.block() else {
+                    continue;
+                };
+                for (ik, _) in inner {
+                    if let Some(facet) = ik.strip_prefix("special_bonus_facet_")
+                        && !facet_entries.iter().any(|(fname, _)| fname == facet)
+                        && !dropped.iter().any(|d| d == facet)
+                    {
+                        dropped.push(name::checked(facet)?.to_owned());
+                    }
+                }
+            }
         }
     }
     Ok(dropped)
@@ -276,5 +338,68 @@ mod tests {
         let refused = super::read(&source, "npc_dota_hero_x").expect_err("a hostile slot");
         assert!(refused.contains("Ability1: "), "{refused}");
         assert!(refused.contains("a name is ASCII letters"), "{refused}");
+    }
+
+    /// Heroes with `AbilityTalentStart` > 10, extra ability slots after the talents,
+    /// `"Deprecated" "True"` facets, orphaned facet bonuses, and cosmetic keys like `"Press"`
+    /// read cleanly.
+    #[test]
+    fn custom_talent_start_extra_slots_and_case_insensitive_deprecated_facets_are_read() {
+        let numbers: String = super::NUMBERS
+            .iter()
+            .map(|key| format!("\"{key}\" \"1\" "))
+            .collect();
+        let base = format!(
+            r#""DOTAHeroes" {{ "npc_dota_hero_base" {{ {numbers} "AttributePrimary" "DOTA_ATTRIBUTE_STRENGTH" "AttackCapabilities" "DOTA_UNIT_CAP_MELEE_ATTACK" }} }}"#
+        );
+        let hero = r#""DOTAHeroes" {
+            "npc_dota_hero_x" {
+                "HeroID" "1"
+                "Press" "1"
+                "AbilityTalentStart" "11"
+                "Ability1" "x_one"
+                "Ability10" "x_ten"
+                "Ability11" "special_bonus_unique_x_1"
+                "Ability12" "special_bonus_unique_x_2"
+                "Ability13" "special_bonus_unique_x_3"
+                "Ability14" "special_bonus_unique_x_4"
+                "Ability15" "special_bonus_unique_x_5"
+                "Ability16" "special_bonus_unique_x_6"
+                "Ability17" "special_bonus_unique_x_7"
+                "Ability18" "special_bonus_unique_x_8"
+                "Ability19" "x_after"
+                "Facets" {
+                    "x_facet_old" { "Deprecated" "True" }
+                }
+                "AbilityDefinitions" {
+                    "x_one" {
+                        "AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_NO_TARGET"
+                        "AbilityValues" {
+                            "damage" {
+                                "value" "100"
+                                "special_bonus_facet_x_facet_old" "+50"
+                                "special_bonus_facet_x_orphan" "+25"
+                            }
+                        }
+                    }
+                    "x_ten" { "AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_PASSIVE" }
+                    "x_after" { "AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_PASSIVE" }
+                }
+            }
+        }"#;
+        let abilities = r#""DOTAAbilities" { }"#;
+        let source = HeroSource::new(
+            "fixture".into(),
+            &base,
+            &[("npc_dota_hero_x", hero)],
+            abilities,
+        )
+        .expect("parses");
+        let parsed = super::read(&source, "npc_dota_hero_x").expect("reads hero");
+        let ab_keys: Vec<&str> = parsed.abilities.iter().map(|a| a.key.as_str()).collect();
+        assert_eq!(ab_keys, vec!["x_one", "x_ten", "x_after"]);
+        assert_eq!(parsed.talents.len(), 8);
+        assert_eq!(parsed.talents[0], "special_bonus_unique_x_2");
+        assert_eq!(parsed.talents[1], "special_bonus_unique_x_1");
     }
 }

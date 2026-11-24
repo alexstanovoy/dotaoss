@@ -172,6 +172,7 @@ impl World {
     /// Builds a hero's fresh ability book, including the map's objective interactions.
     pub(crate) fn fresh_hero_book(&self, hero: HeroId) -> AbilityBook {
         let mut book = hero_kit(hero);
+        book.grant(1);
         book.slots
             .extend(self.interactions().map(|id| AbilityState {
                 id,

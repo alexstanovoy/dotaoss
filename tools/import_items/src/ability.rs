@@ -70,6 +70,7 @@ pub enum Bonus {
     Times(Milli),
     Set(Vec<Milli>),
     Percent(Milli),
+    PercentLevels(Vec<Milli>),
     /// `hero_levelup` with `levelup_interval`: so much more every so many hero levels.
     HeroLevels {
         add: Milli,
@@ -83,22 +84,34 @@ pub const HERO_LEVELUP: &str = "hero_levelup";
 const MAX_HERO_LEVEL: i64 = 30;
 
 /// The `AbilityBehavior` flags an ability may carry.
-pub const BEHAVIORS: [&str; 27] = [
+pub const BEHAVIORS: [&str; 44] = [
+    "AFFECTED_BY_MUTE",
     "ALT_CASTABLE",
     "AOE",
     "ATTACK",
     "AURA",
     "AUTOCAST",
+    "CAN_SELF_CAST",
     "CHANNELLED",
     "DIRECTIONAL",
+    "DONT_ALERT_TARGET",
+    "DONT_CANCEL_CHANNEL",
+    "DONT_CANCEL_MOVEMENT",
+    "DONT_PROC_OTHER_ABILITIES",
     "DONT_RESUME_ATTACK",
     "DONT_RESUME_MOVEMENT",
+    "FORCE_KEYBIND",
     "FORCE_NO_INNATE_UI",
+    "HAS_DETAILS_UI",
     "HIDDEN",
     "IGNORE_BACKSWING",
     "IGNORE_CHANNEL",
+    "IGNORE_INVISIBLE",
+    "IGNORE_PSEUDO_QUEUE",
+    "IGNORE_SILENCE",
     "IMMEDIATE",
     "INNATE_UI",
+    "IS_FAKE_ITEM",
     "NORMAL_WHEN_STOLEN",
     "NOT_LEARNABLE",
     "NO_TARGET",
@@ -107,10 +120,15 @@ pub const BEHAVIORS: [&str; 27] = [
     "PASSIVE",
     "POINT",
     "ROOT_DISABLES",
+    "RUNE_TARGET",
     "SHOW_IN_GUIDES",
     "SKIP_FOR_KEYBINDS",
+    "SUPPRESS_ASSOCIATED_CONSUMABLE",
     "TOGGLE",
     "UNIT_TARGET",
+    "UNRESTRICTED",
+    "UNSWAPPABLE",
+    "VECTOR_TARGETING",
 ];
 
 /// The `AbilityUnitDamageType`s.
@@ -120,25 +138,37 @@ const DISPELS: [&str; 3] = ["NO", "YES", "YES_STRONG"];
 /// The `AbilityUnitTargetTeam`s.
 const TEAMS: [&str; 4] = ["BOTH", "CUSTOM", "ENEMY", "FRIENDLY"];
 /// The `AbilityUnitTargetType` flags.
-pub const TARGET_TYPES: [&str; 7] = [
+pub const TARGET_TYPES: [&str; 10] = [
     "BASIC",
     "BUILDING",
     "COURIER",
     "CREEP",
+    "CREEP_HERO",
     "CUSTOM",
     "HERO",
     "OTHER",
+    "SELF",
+    "TREE",
 ];
 /// The `AbilityUnitTargetFlags` an imported ability carries.
-pub const TARGET_FLAGS: [&str; 4] = [
+pub const TARGET_FLAGS: [&str; 13] = [
+    "CHECK_DISABLE_HELP",
+    "DEAD",
     "FOW_VISIBLE",
+    "INVULNERABLE",
     "MAGIC_IMMUNE_ENEMIES",
+    "NOT_ANCIENTS",
     "NOT_ATTACK_IMMUNE",
+    "NOT_CREEP_HERO",
+    "NOT_ILLUSIONS",
+    "NOT_MAGIC_IMMUNE_ALLIES",
+    "NOT_SUMMONED",
     "NO_INVIS",
+    "OUT_OF_WORLD",
 ];
 
 /// Keys read into [`Ability`].
-const READ: [&str; 22] = [
+const READ: [&str; 23] = [
     "AbilityBehavior",
     "AbilityCastPoint",
     "AbilityCastRange",
@@ -151,6 +181,7 @@ const READ: [&str; 22] = [
     "AbilityManaCost",
     "AbilityType",
     "AbilityUnitDamageType",
+    "AbilityUnitTargetFlag",
     "AbilityUnitTargetFlags",
     "AbilityUnitTargetTeam",
     "AbilityUnitTargetType",
@@ -167,27 +198,41 @@ const READ: [&str; 22] = [
 /// learning and casting), the flags that only say an upgrade exists (its values carry what it
 /// does), and `AbilityModifierSupportValue`, a weight of the ability's modifiers no rule bota
 /// models reads.
-const LEFT_OUT: [&str; 20] = [
+const LEFT_OUT: [&str; 34] = [
     "AbilityCastAnimation",
     "AbilityCastGestureSlot",
     "AbilityCastRangeBuffer",
     "AbilityChannelAnimation",
     "AbilityDraftExtraAbilities",
+    "AbilityDraftUltShardAbility",
+    "AbilityHealthCost",
     "AbilityModifierSupportBonus",
     "AbilityModifierSupportValue",
+    "AbilitySharedCooldown",
     "AbilitySound",
     "AbilityTextureName",
+    "AnimationIgnoresModelScale",
+    "AnimationPlaybackRate",
     "BaseClass",
+    "DependentOnAbility",
+    "EnableChargeDisplayOverride",
+    "FakeSubAbilityNames",
     "FightRecapLevel",
     "HasScepterUpgrade",
     "HasShardUpgrade",
+    "InitialAbilityCharges",
     "IsGrantedByScepter",
     "IsGrantedByShard",
+    "IsShardUpgrade",
     "OnCastbar",
     "OnLearnbar",
+    "RequiredLevel",
+    "RestrictValuesToMaxLevel",
+    "ShowCooldownInTooltips",
     "SpecialBonusIntrinsicModifier",
     "SubAbilityNames",
     "TooltipSummaryProperties",
+    "precache",
 ];
 
 /// The level-list keys that may stand among the values instead of beside them.
@@ -200,12 +245,14 @@ const LEVEL_KEYS: [&str; 4] = [
 
 /// Keys of a value's own block beside its `value`, `affected_by_aoe_increase` and its bonuses:
 /// how the client shows it.
-const VALUE_MODIFIERS: [&str; 5] = [
+const VALUE_MODIFIERS: [&str; 7] = [
     "CalculateSpellDamageTooltip",
     "DamageTypeTooltip",
     "RequiresScepter",
     "RequiresShard",
     "display_type",
+    "dynamic_value",
+    "var_type",
 ];
 
 /// The key of a value the client works out while the game runs, for its tooltip alone: such a
@@ -247,7 +294,7 @@ pub fn read(key: &str, block: &Kv, dropped_facets: &[String]) -> Result<Ability,
             }
             values.push(Value {
                 name: extra.to_owned(),
-                levels: dec::levels(raw).map_err(|e| fail(format!("{extra}: {e}")))?,
+                levels: ability_levels(raw).map_err(|e| fail(format!("{extra}: {e}")))?,
                 bonuses: Vec::new(),
                 aoe: false,
             });
@@ -255,13 +302,14 @@ pub fn read(key: &str, block: &Kv, dropped_facets: &[String]) -> Result<Ability,
     }
     let levels = |name: &str| -> Result<Vec<Milli>, String> {
         let beside = text(name)?
-            .map(|t| dec::levels(t).map_err(|e| fail(format!("{name}: {e}"))))
+            .map(|t| ability_levels(t).map_err(|e| fail(format!("{name}: {e}"))))
             .transpose()?;
         let among = values
             .iter()
             .find(|v| v.name == name)
             .map(|v| v.levels.clone());
         match (beside, among) {
+            (Some(b), Some(levels)) if b == [0] => Ok(levels),
             (Some(_), Some(_)) => Err(fail(format!("{name} stands beside and among the values"))),
             (Some(levels), None) | (None, Some(levels)) => Ok(levels),
             (None, None) => Ok(vec![0]),
@@ -280,14 +328,22 @@ pub fn read(key: &str, block: &Kv, dropped_facets: &[String]) -> Result<Ability,
             Kind::Talent => 1,
         },
     };
+    let target_flags_raw = match (
+        text("AbilityUnitTargetFlags")?,
+        text("AbilityUnitTargetFlag")?,
+    ) {
+        (Some(_), Some(_)) => {
+            return Err(fail(
+                "AbilityUnitTargetFlags and AbilityUnitTargetFlag both set".into(),
+            ));
+        }
+        (Some(t), None) | (None, Some(t)) => t,
+        (None, None) => "",
+    };
     Ok(Ability {
         key: key.to_owned(),
-        behavior: flags(
-            text("AbilityBehavior")?.unwrap_or(""),
-            "DOTA_ABILITY_BEHAVIOR_",
-            &BEHAVIORS,
-        )
-        .map_err(|e| fail(format!("AbilityBehavior: {e}")))?,
+        behavior: behavior_flags(text("AbilityBehavior")?.unwrap_or(""))
+            .map_err(|e| fail(format!("AbilityBehavior: {e}")))?,
         kind,
         innate: match text("Innate")? {
             None | Some("0") => false,
@@ -296,13 +352,16 @@ pub fn read(key: &str, block: &Kv, dropped_facets: &[String]) -> Result<Ability,
         },
         max_level,
         cast_point: text("AbilityCastPoint")?
-            .map_or(Ok(vec![0]), dec::levels)
+            .map_or(Ok(vec![0]), ability_levels)
             .map_err(|e| fail(format!("AbilityCastPoint: {e}")))?,
         cast_range: levels("AbilityCastRange")?,
         channel: levels("AbilityChannelTime")?,
         cooldown: levels("AbilityCooldown")?,
         mana: levels("AbilityManaCost")?,
-        damage: one_of("AbilityUnitDamageType", "DAMAGE_TYPE_", &DAMAGE_TYPES)?,
+        damage: match text("AbilityUnitDamageType")? {
+            None | Some("DAMAGE_TYPE_NONE") => None,
+            Some(_) => one_of("AbilityUnitDamageType", "DAMAGE_TYPE_", &DAMAGE_TYPES)?,
+        },
         pierces_immunity: match text("SpellImmunityType")? {
             None => None,
             Some("SPELL_IMMUNITY_ENEMIES_YES" | "SPELL_IMMUNITY_ALLIES_YES") => Some(true),
@@ -334,12 +393,8 @@ pub fn read(key: &str, block: &Kv, dropped_facets: &[String]) -> Result<Ability,
             &TARGET_TYPES,
         )
         .map_err(|e| fail(format!("AbilityUnitTargetType: {e}")))?,
-        target_flags: flags(
-            text("AbilityUnitTargetFlags")?.unwrap_or(""),
-            "DOTA_UNIT_TARGET_FLAG_",
-            &TARGET_FLAGS,
-        )
-        .map_err(|e| fail(format!("AbilityUnitTargetFlags: {e}")))?,
+        target_flags: flags(target_flags_raw, "DOTA_UNIT_TARGET_FLAG_", &TARGET_FLAGS)
+            .map_err(|e| fail(format!("AbilityUnitTargetFlags: {e}")))?,
         linked: text("LinkedAbility")?
             .map(|linked| name::checked(linked).map(str::to_owned))
             .transpose()
@@ -375,6 +430,80 @@ fn flags(text: &str, prefix: &str, known: &[&'static str]) -> Result<Vec<&'stati
         .collect()
 }
 
+/// The `AbilityBehavior` flags of `text`, filtering out any known `DOTA_UNIT_TARGET_FLAG_*`
+/// misplaced in `AbilityBehavior` by a script typo.
+fn behavior_flags(text: &str) -> Result<Vec<&'static str>, String> {
+    text.split(|c: char| c == '|' || c.is_ascii_whitespace())
+        .filter(|f| !f.is_empty())
+        .filter(|f| {
+            !f.trim()
+                .strip_prefix("DOTA_UNIT_TARGET_FLAG_")
+                .is_some_and(|tf| TARGET_FLAGS.contains(&tf))
+        })
+        .map(|f| flag(f, "DOTA_ABILITY_BEHAVIOR_", &BEHAVIORS))
+        .collect()
+}
+
+/// Parses an ability decimal in thousandths, allowing a trailing decimal point (`"0."`) or
+/// rounding 4–6 fractional digits half-away-from-zero to the nearest thousandth.
+fn ability_milli(text: &str) -> Result<Milli, String> {
+    if let Some(stripped) = text.strip_suffix('.')
+        && !stripped.is_empty()
+        && stripped
+            .trim_start_matches('-')
+            .bytes()
+            .all(|b| b.is_ascii_digit())
+    {
+        return dec::milli(stripped);
+    }
+    if let Ok(m) = dec::milli(text) {
+        return Ok(m);
+    }
+    let bad = || format!("{text:?} is no number of at most three decimal places");
+    if text.is_empty() || text.len() > 16 {
+        return Err(bad());
+    }
+    let (negative, digits) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text),
+    };
+    let Some((whole, fraction)) = digits.split_once('.') else {
+        return Err(bad());
+    };
+    if (whole.is_empty() && fraction.is_empty())
+        || fraction.len() <= 3
+        || fraction.len() > 6
+        || !whole.bytes().all(|b| b.is_ascii_digit())
+        || !fraction.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err(bad());
+    }
+    let whole: Milli = if whole.is_empty() {
+        0
+    } else {
+        whole.parse().map_err(|_| bad())?
+    };
+    let (first_three, rest) = fraction.split_at(3);
+    let mut thousandths: Milli = first_three.parse().map_err(|_| bad())?;
+    if rest.as_bytes()[0] >= b'5' {
+        thousandths += 1;
+    }
+    let value = whole * 1000 + thousandths;
+    Ok(if negative { -value } else { value })
+}
+
+/// Parses a whitespace-separated list of 1..=8 ability level numbers.
+fn ability_levels(text: &str) -> Result<Vec<Milli>, String> {
+    let levels: Vec<Milli> = text
+        .split_whitespace()
+        .map(ability_milli)
+        .collect::<Result<_, _>>()?;
+    if levels.is_empty() || levels.len() > 8 {
+        return Err(format!("{text:?} is no list of one to eight levels"));
+    }
+    Ok(levels)
+}
+
 /// `AbilityValues`: each a number a level, written alone or as the `value` of a block, with
 /// its bonuses.
 fn values(block: &Kv, dropped_facets: &[String]) -> Result<Vec<Value>, String> {
@@ -408,24 +537,37 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Optio
             let text = text.trim().strip_prefix('+').unwrap_or(text.trim());
             return Ok(Some(Value {
                 name: name.to_owned(),
-                levels: dec::levels(text).map_err(fail)?,
+                levels: ability_levels(text).map_err(fail)?,
                 bonuses: Vec::new(),
                 aoe: false,
             }));
         }
         Kv::Block(_) => value.block().unwrap_or(&[]),
     };
+    if inner.is_empty() {
+        return Ok(None);
+    }
     let mut levels = None;
     let mut bonuses = Vec::new();
     let mut aoe = false;
     let mut skipped_dropped_facet = false;
-    for (key, text) in inner {
-        let Kv::Text(text) = text else {
+    for (key, entry) in inner {
+        if let Some(facet) = key.strip_prefix("special_bonus_facet_") {
+            if !dropped_facets.iter().any(|dropped| dropped == facet) {
+                return Err(fail(format!("a bonus of the live facet {facet:?}")));
+            }
+            skipped_dropped_facet = true;
+            continue;
+        }
+        let Kv::Text(text) = entry else {
             return Err(fail(format!("{key} is a block")));
         };
         if key == "value" {
-            let trimmed = text.trim().strip_prefix('+').unwrap_or(text.trim());
-            levels = Some(dec::levels(trimmed).map_err(fail)?);
+            let raw = text.trim();
+            if !raw.is_empty() {
+                let trimmed = raw.strip_prefix(['+', '=']).unwrap_or(raw);
+                levels = Some(ability_levels(trimmed).map_err(fail)?);
+            }
         } else if key == "affected_by_aoe_increase" {
             aoe = text.trim() == "1";
         } else if key == HERO_LEVELUP {
@@ -443,7 +585,7 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Optio
             bonuses.push((
                 HERO_LEVELUP.to_owned(),
                 Bonus::HeroLevels {
-                    add: dec::milli(add).map_err(fail)?,
+                    add: ability_milli(add).map_err(fail)?,
                     every,
                 },
             ));
@@ -453,11 +595,6 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Optio
             }
         } else if VALUE_MODIFIERS.contains(&key.as_str()) {
             continue;
-        } else if let Some(facet) = key.strip_prefix("special_bonus_facet_") {
-            if !dropped_facets.iter().any(|dropped| dropped == facet) {
-                return Err(fail(format!("a bonus of the live facet {facet:?}")));
-            }
-            skipped_dropped_facet = true;
         } else if key.starts_with("special_bonus_") {
             let key = name::checked(key).map_err(fail)?;
             bonuses.push((
@@ -482,11 +619,11 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Optio
     }))
 }
 
-/// A bonus as a script writes it: `x1.5`, `=80 =120`, `+15%`, `+150`, `+-10` or a bare `-4`.
+/// A bonus as a script writes it: `x1.5`, `=80 =120`, `+15%`, `+150`, `+10 +20 +30`, `+-10` or a bare `-4`.
 fn bonus(text: &str) -> Result<Bonus, String> {
     let text = text.trim();
     if let Some(factor) = text.strip_prefix('x') {
-        return Ok(Bonus::Times(dec::milli(factor)?));
+        return Ok(Bonus::Times(ability_milli(factor)?));
     }
     if text.starts_with('=') {
         let set = text
@@ -495,16 +632,40 @@ fn bonus(text: &str) -> Result<Bonus, String> {
                 level
                     .strip_prefix('=')
                     .ok_or(format!("{text:?} mixes = with plain levels"))
-                    .and_then(dec::milli)
+                    .and_then(ability_milli)
             })
             .collect::<Result<_, _>>()?;
         return Ok(Bonus::Set(set));
     }
     let added = text.strip_prefix('+').unwrap_or(text);
-    if let Some(percent) = added.strip_suffix('%') {
-        return Ok(Bonus::Percent(dec::milli(percent)?));
+    if added.ends_with('%') {
+        let pcts = text
+            .split_whitespace()
+            .map(|level| {
+                level
+                    .strip_prefix('+')
+                    .unwrap_or(level)
+                    .strip_suffix('%')
+                    .ok_or_else(|| format!("{text:?} mixes % with plain levels"))
+                    .and_then(ability_milli)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if pcts.is_empty() || pcts.len() > 8 {
+            return Err(format!("{text:?} is no list of one to eight levels"));
+        }
+        if pcts.iter().all(|v| *v == pcts[0]) {
+            return Ok(Bonus::Percent(pcts[0]));
+        }
+        return Ok(Bonus::PercentLevels(pcts));
     }
-    Ok(Bonus::Add(dec::levels(added)?))
+    let levels: Vec<Milli> = text
+        .split_whitespace()
+        .map(|level| ability_milli(level.strip_prefix('+').unwrap_or(level)))
+        .collect::<Result<_, _>>()?;
+    if levels.is_empty() || levels.len() > 8 {
+        return Err(format!("{text:?} is no list of one to eight levels"));
+    }
+    Ok(Bonus::Add(levels))
 }
 
 #[cfg(test)]
@@ -571,6 +732,81 @@ mod tests {
         assert_eq!(bonus("shard_only").0, vec![0], "only an upgrade gives it");
     }
 
+    /// Multi-level additive/percent bonuses, nested blocks under a dropped facet, Valve's
+    /// target-flag-in-behavior typo, singular `AbilityUnitTargetFlag`, `DAMAGE_TYPE_NONE`,
+    /// empty value blocks, `=0` values, empty default charge values with a talent bonus,
+    /// 4–5 decimal place numbers, and `"0"` beside an `AbilityValues` level key all parse cleanly.
+    #[test]
+    fn hero_script_quirks_across_all_118_heroes_are_handled() {
+        let read = ability(
+            r#""AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IGNORE_SILENCE | DOTA_UNIT_TARGET_FLAG_MAGIC_IMMUNE_ENEMIES"
+            "AbilityUnitTargetFlag" "DOTA_UNIT_TARGET_FLAG_INVULNERABLE | DOTA_UNIT_TARGET_FLAG_NOT_CREEP_HERO"
+            "AbilityUnitDamageType" "DAMAGE_TYPE_NONE"
+            "AbilityCastPoint" "0."
+            "AbilityDuration" "0.6875"
+            "AbilityCooldown" "0"
+            "AbilityValues" {
+                "beams" { "value" "6 9 12" "special_bonus_scepter" "+0 +3 +6" }
+                "pct_multi" { "value" "10 20" "special_bonus_scepter" "+10% +15%" }
+                "attacks_to_proc" {
+                    "value" "6"
+                    "special_bonus_facet_gone" {
+                        "value" "6"
+                        "special_bonus_unique_x_2" "-1"
+                    }
+                }
+                "empty_block" { }
+                "stepping_stone" { "value" "=0" }
+                "AbilityCharges" { "value" "" "special_bonus_unique_x_1" "+2" }
+                "AbilityCooldown" { "value" "12" "special_bonus_unique_x_3" "-3" }
+                "crack_time" "2.7182"
+                "vision_cone" "0.08715"
+            }"#,
+        )
+        .expect("118-hero quirks parse");
+        assert_eq!(read.behavior, vec!["NO_TARGET", "IGNORE_SILENCE"]);
+        assert_eq!(read.target_flags, vec!["INVULNERABLE", "NOT_CREEP_HERO"]);
+        assert_eq!(read.damage, None);
+        assert_eq!(read.cast_point, vec![0]);
+        assert_eq!(read.cooldown, vec![12_000]);
+        let value = |name: &str| read.values.iter().find(|v| v.name == name).cloned();
+        assert_eq!(value("AbilityDuration").map(|v| v.levels), Some(vec![688]));
+        assert_eq!(
+            value("beams").map(|v| v.bonuses),
+            Some(vec![(
+                "special_bonus_scepter".to_owned(),
+                Bonus::Add(vec![0, 3_000, 6_000])
+            )])
+        );
+        assert_eq!(
+            value("pct_multi").map(|v| v.bonuses),
+            Some(vec![(
+                "special_bonus_scepter".to_owned(),
+                Bonus::PercentLevels(vec![10_000, 15_000])
+            )])
+        );
+        assert!(ability(r#""AbilityValues" { "x" { "value" "+" } }"#).is_err());
+        assert!(ability(r#""AbilityValues" { "x" { "value" "=" } }"#).is_err());
+        assert_eq!(
+            value("attacks_to_proc").map(|v| (v.levels, v.bonuses)),
+            Some((vec![6_000], Vec::new()))
+        );
+        assert_eq!(value("empty_block"), None);
+        assert_eq!(value("stepping_stone").map(|v| v.levels), Some(vec![0]));
+        assert_eq!(
+            value("AbilityCharges").map(|v| (v.levels, v.bonuses)),
+            Some((
+                vec![0],
+                vec![(
+                    "special_bonus_unique_x_1".to_owned(),
+                    Bonus::Add(vec![2_000])
+                )]
+            ))
+        );
+        assert_eq!(value("crack_time").map(|v| v.levels), Some(vec![2_718]));
+        assert_eq!(value("vision_cone").map(|v| v.levels), Some(vec![87]));
+    }
+
     /// What Shadow Fiend's script says beyond levels and bonuses is read: the raze it levels with,
     /// whether Break suspends it, a damage beside the values, a value's growth with the hero's
     /// level; a value the client works out for its tooltip is left out.
@@ -614,10 +850,12 @@ mod tests {
     #[test]
     fn an_unknown_key_flag_or_bonus_is_refused() {
         assert!(ability(r#""AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_POINT""#).is_ok());
+        assert!(ability(r#""AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_VECTOR_TARGETING""#).is_ok());
+        assert!(ability(r#""AbilityUnitTargetType" "DOTA_UNIT_TARGET_TREE""#).is_ok());
         let refused = [
             r#""AbilityFlavour" "1""#,
-            r#""AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_VECTOR_TARGETING""#,
-            r#""AbilityUnitTargetType" "DOTA_UNIT_TARGET_TREE""#,
+            r#""AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_BOGUS_FLAG""#,
+            r#""AbilityUnitTargetType" "DOTA_UNIT_TARGET_BOGUS_TYPE""#,
             r#""AbilityValues" { "range" { "value" "300" "RequiresFacet" "x" } }"#,
             r#""AbilityValues" { "range" { "value" "300" "special_bonus_facet_live" "+1" } }"#,
             r#""AbilityValues" { "range" { "value" "300" "special_bonus_x" "1e3" } }"#,

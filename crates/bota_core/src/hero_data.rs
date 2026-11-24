@@ -138,6 +138,8 @@ impl UnitTargets {
     pub const OTHER: UnitTargets = UnitTargets(1 << 5);
     pub const TREE: UnitTargets = UnitTargets(1 << 6);
     pub const CUSTOM: UnitTargets = UnitTargets(1 << 7);
+    pub const CREEP_HERO: UnitTargets = UnitTargets(1 << 8);
+    pub const SELF: UnitTargets = UnitTargets(1 << 9);
     /// Dota's `DOTA_UNIT_TARGET_BASIC`: creeps and couriers.
     pub const BASIC: UnitTargets = UnitTargets(Self::CREEP.0 | Self::COURIER.0);
 
@@ -167,6 +169,15 @@ impl TargetFlags {
     pub const FOW_VISIBLE: TargetFlags = TargetFlags(1 << 1);
     pub const NO_INVIS: TargetFlags = TargetFlags(1 << 2);
     pub const NOT_ATTACK_IMMUNE: TargetFlags = TargetFlags(1 << 3);
+    pub const INVULNERABLE: TargetFlags = TargetFlags(1 << 4);
+    pub const NOT_CREEP_HERO: TargetFlags = TargetFlags(1 << 5);
+    pub const NOT_ANCIENTS: TargetFlags = TargetFlags(1 << 6);
+    pub const NOT_ILLUSIONS: TargetFlags = TargetFlags(1 << 7);
+    pub const NOT_SUMMONED: TargetFlags = TargetFlags(1 << 8);
+    pub const DEAD: TargetFlags = TargetFlags(1 << 9);
+    pub const OUT_OF_WORLD: TargetFlags = TargetFlags(1 << 10);
+    pub const NOT_MAGIC_IMMUNE_ALLIES: TargetFlags = TargetFlags(1 << 11);
+    pub const CHECK_DISABLE_HELP: TargetFlags = TargetFlags(1 << 12);
 
     /// Both sets of flags.
     pub const fn and(self, other: TargetFlags) -> TargetFlags {
@@ -205,6 +216,8 @@ pub enum Bonus {
     Set(&'static [Dec]),
     /// `+15%`: so many percent more.
     Percent(Dec),
+    /// `+10% +15%`: so many percent more, a level.
+    PercentLevels(&'static [Dec]),
     /// `hero_levelup` with `levelup_interval`: `add` more for every `every` levels of the hero
     /// that holds the ability, kept under the key [`HERO_LEVELUP`]. Not a learned bonus: the
     /// hero's own formula reads it (Shadow Fiend's soul worth).
@@ -410,6 +423,10 @@ impl Bonus {
             Bonus::Times(factor) => Dec((value.0 as i64 * factor.0 as i64 / 1000) as i32),
             Bonus::Set(levels) => level_of(levels, level),
             Bonus::Percent(pct) => Dec(value.0 + (value.0 as i64 * pct.0 as i64 / 100_000) as i32),
+            Bonus::PercentLevels(levels) => {
+                let pct = level_of(levels, level);
+                Dec(value.0 + (value.0 as i64 * pct.0 as i64 / 100_000) as i32)
+            }
             // The hero's level, not a learned bonus, grows it: the hero's formula reads it.
             Bonus::HeroLevels { .. } => value,
         }
@@ -642,7 +659,8 @@ pub const fn ability_from_data(id: AbilityId, data: &'static AbilityData) -> Abi
     let toggle = b.has(Behavior::TOGGLE);
     let hidden = b.has(Behavior::HIDDEN);
     let root_disables = b.has(Behavior::ROOT_DISABLES);
-    let alt_cast = b.has(Behavior::AUTOCAST);
+    let alt_cast = b.has(Behavior::AUTOCAST) || b.has(Behavior::ALT_CASTABLE);
+    let cast_while_silenced = b.has(Behavior::IGNORE_SILENCE);
 
     let point = if immediate || ignores_channel {
         0
@@ -711,6 +729,7 @@ pub const fn ability_from_data(id: AbilityId, data: &'static AbilityData) -> Abi
         ultimate: data.ultimate,
         at_an_enemy,
         immediate,
+        cast_while_silenced,
         ignores_channel,
         dont_cancel_channel,
         mana,
@@ -966,5 +985,33 @@ mod tests {
         let sven_gods =
             ability_from_data(AbilityId::GODS_STRENGTH, &sven::data::SVEN_GODS_STRENGTH);
         assert_ability_def_eq(&sven_gods, &sven::GODS_STRENGTH);
+
+        const SILENCED_ALT: AbilityData = AbilityData {
+            key: "test_silenced_alt",
+            behavior: Behavior::NO_TARGET
+                .and(Behavior::ALT_CASTABLE)
+                .and(Behavior::IGNORE_SILENCE)
+                .and(Behavior::VECTOR_TARGETING),
+            target_types: UnitTargets::CREEP_HERO.and(UnitTargets::SELF),
+            target_flags: TargetFlags::INVULNERABLE
+                .and(TargetFlags::NOT_CREEP_HERO)
+                .and(TargetFlags::NOT_MAGIC_IMMUNE_ALLIES),
+            ..AbilityData::DEFAULT
+        };
+        let def = ability_from_data(AbilityId(0), &SILENCED_ALT);
+        assert!(def.alt_cast);
+        assert!(def.cast_while_silenced);
+
+        const PCT_LEVELS_VAL: AbilityValue = AbilityValue::with(
+            "damage",
+            &[Dec::of("100"), Dec::of("200"), Dec::of("300")],
+            &[(
+                "special_bonus_scepter",
+                Bonus::PercentLevels(&[Dec::of("10"), Dec::of("15"), Dec::of("25")]),
+            )],
+        );
+        assert_eq!(PCT_LEVELS_VAL.talented(0, |_| true), Dec::of("110"));
+        assert_eq!(PCT_LEVELS_VAL.talented(1, |_| true), Dec::of("230"));
+        assert_eq!(PCT_LEVELS_VAL.talented(2, |_| true), Dec::of("375"));
     }
 }

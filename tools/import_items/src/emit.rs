@@ -20,7 +20,7 @@ pub fn same_items(one: &str, other: &str) -> bool {
     let items = |table: &str| {
         table
             .lines()
-            .filter(|line| !line.starts_with(BUILD_LINE))
+            .filter(|line| !line.starts_with(BUILD_LINE) && !line.starts_with("//! - "))
             .map(str::to_owned)
             .collect::<Vec<_>>()
     };
@@ -393,9 +393,24 @@ mod tests {
     fn an_item_the_install_no_longer_lists_keeps_a_row_nobody_can_buy() {
         let source = Source::new(
             "fixture".into(),
-            // The ward dispenser stands in for every row the overrides name.
-            r#""DOTAAbilities" { "item_kept" { "ItemCost" "50" }
-                "item_ward_dispenser" { "ItemCost" "0" "AbilityCooldown" "0" } }"#,
+            // The overridden items stand in for every row the overrides name.
+            r#""DOTAAbilities" {
+                "item_kept" { "ItemCost" "50" }
+                "item_ward_observer" { "ItemCost" "0" "AbilityCooldown" "1.0" }
+                "item_ward_sentry" { "ItemCost" "50" "AbilityCooldown" "1.0" }
+                "item_ward_dispenser" {
+                    "ItemCost" "0"
+                    "AbilityCooldown" "0"
+                    "AbilityValues" {
+                        "bonus_health" "75"
+                        "observer_cost" "75"
+                        "sentry_cost" "100"
+                        "sentry_duration_minutes_tooltip" "8"
+                    }
+                }
+                "item_gem" { "ItemCost" "900" "ItemStockMax" "1" "ItemStockTime" "600" }
+                "item_smoke_of_deceit" { "ItemCost" "50" "AbilityCooldown" "1.0" }
+            }"#,
         )
         .expect("KV");
         let registered = [
@@ -405,13 +420,33 @@ mod tests {
                 retired: false,
             },
             Registered {
+                id: 1,
+                key: "item_gone".into(),
+                retired: false,
+            },
+            Registered {
                 id: 2,
+                key: "item_ward_observer".into(),
+                retired: false,
+            },
+            Registered {
+                id: 3,
+                key: "item_ward_sentry".into(),
+                retired: false,
+            },
+            Registered {
+                id: 4,
                 key: "item_ward_dispenser".into(),
                 retired: false,
             },
             Registered {
-                id: 1,
-                key: "item_gone".into(),
+                id: 5,
+                key: "item_gem".into(),
+                retired: false,
+            },
+            Registered {
+                id: 6,
+                key: "item_smoke_of_deceit".into(),
                 retired: false,
             },
         ];

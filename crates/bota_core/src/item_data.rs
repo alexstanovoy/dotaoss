@@ -135,6 +135,28 @@ impl Behavior {
     pub const ATTACK: Behavior = Behavior(1 << 31);
     /// Supports autocast toggling (`DOTA_ABILITY_BEHAVIOR_AUTOCAST`).
     pub const AUTOCAST: Behavior = Behavior(1 << 32);
+    /// Disabled by item mute (`DOTA_ABILITY_BEHAVIOR_AFFECTED_BY_MUTE`).
+    pub const AFFECTED_BY_MUTE: Behavior = Behavior(1 << 33);
+    /// Can be self-cast via double-tap / alt-cast (`DOTA_ABILITY_BEHAVIOR_CAN_SELF_CAST`).
+    pub const CAN_SELF_CAST: Behavior = Behavior(1 << 34);
+    /// Does not alert the target (`DOTA_ABILITY_BEHAVIOR_DONT_ALERT_TARGET`).
+    pub const DONT_ALERT_TARGET: Behavior = Behavior(1 << 35);
+    /// Forces a keybind assignment (`DOTA_ABILITY_BEHAVIOR_FORCE_KEYBIND`).
+    pub const FORCE_KEYBIND: Behavior = Behavior(1 << 36);
+    /// Shows extended details in the HUD (`DOTA_ABILITY_BEHAVIOR_HAS_DETAILS_UI`).
+    pub const HAS_DETAILS_UI: Behavior = Behavior(1 << 37);
+    /// Executes immediately without entering the pseudo-queue (`DOTA_ABILITY_BEHAVIOR_IGNORE_PSEUDO_QUEUE`).
+    pub const IGNORE_PSEUDO_QUEUE: Behavior = Behavior(1 << 38);
+    /// Usable while silenced (`DOTA_ABILITY_BEHAVIOR_IGNORE_SILENCE`).
+    pub const IGNORE_SILENCE: Behavior = Behavior(1 << 39);
+    /// Occupies an ability slot as a synthetic item (`DOTA_ABILITY_BEHAVIOR_IS_FAKE_ITEM`).
+    pub const IS_FAKE_ITEM: Behavior = Behavior(1 << 40);
+    /// Can target runes (`DOTA_ABILITY_BEHAVIOR_RUNE_TARGET`).
+    pub const RUNE_TARGET: Behavior = Behavior(1 << 41);
+    /// Usable regardless of caster command restrictions (`DOTA_ABILITY_BEHAVIOR_UNRESTRICTED`).
+    pub const UNRESTRICTED: Behavior = Behavior(1 << 42);
+    /// Uses two-point vector targeting (`DOTA_ABILITY_BEHAVIOR_VECTOR_TARGETING`).
+    pub const VECTOR_TARGETING: Behavior = Behavior(1 << 43);
 
     /// Both sets of flags.
     pub const fn and(self, other: Behavior) -> Behavior {

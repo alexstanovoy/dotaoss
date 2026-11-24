@@ -78,14 +78,6 @@ pub(crate) const SPECIAL_BONUS_SPELL_AOE_50: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SPECIAL_BONUS_INTELLIGENCE_12: AbilityData = AbilityData {
-    key: "special_bonus_intelligence_12",
-    behavior: B::PASSIVE,
-    max_level: 1,
-    values: &[V::plain("value", &[D::of("12")])],
-    ..AbilityData::DEFAULT
-};
-
 pub(crate) const SPECIAL_BONUS_HP_200: AbilityData = AbilityData {
     key: "special_bonus_hp_200",
     behavior: B::PASSIVE,
@@ -112,6 +104,14 @@ pub(crate) const SPECIAL_BONUS_ARMOR_4: AbilityData = AbilityData {
 
 pub(crate) const SPECIAL_BONUS_STRENGTH_12: AbilityData = AbilityData {
     key: "special_bonus_strength_12",
+    behavior: B::PASSIVE,
+    max_level: 1,
+    values: &[V::plain("value", &[D::of("12")])],
+    ..AbilityData::DEFAULT
+};
+
+pub(crate) const SPECIAL_BONUS_INTELLIGENCE_12: AbilityData = AbilityData {
+    key: "special_bonus_intelligence_12",
     behavior: B::PASSIVE,
     max_level: 1,
     values: &[V::plain("value", &[D::of("12")])],

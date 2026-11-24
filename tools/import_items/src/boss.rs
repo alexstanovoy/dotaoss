@@ -73,7 +73,8 @@ mod tests {
     #[test]
     #[ignore = "reads the installed patched game"]
     fn the_boss_table_includes_the_installed_team_award() {
-        let table = super::table(None).expect("the preserved 7.42 tables");
+        let table =
+            super::table(crate::pinned_install().as_deref()).expect("the preserved 7.42 tables");
         assert!(
             table
                 .lines()

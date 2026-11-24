@@ -741,14 +741,4 @@ pub fn describe() -> String {
 /// Units kept in the catalogue while art or the gold spawn rule is unavailable.
 pub fn held(key: &str) -> bool {
     key.ends_with("_gold")
-        || matches!(
-            key,
-            "npc_dota_neutral_radigull"
-                | "npc_dota_neutral_odobenus_footman"
-                | "npc_dota_neutral_odobenus_frostmage"
-                | "npc_dota_neutral_eimermole"
-                | "npc_dota_neutral_eimermole_foreman"
-                | "npc_dota_neutral_ogre_seal"
-                | "npc_dota_neutral_ogre_seal_pup"
-        )
 }
