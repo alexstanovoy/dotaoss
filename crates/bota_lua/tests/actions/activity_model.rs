@@ -184,31 +184,49 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
         let mut commands = [Vec::new(), Vec::new()];
         commands[actor].push(cast);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
-        let cast = sessions[observer]
+        // Enemy cast view is redacted on the wire (1_r0_3): enemy observers see
+        // Activity::Cast { ability: None, slot: None } + Windup from action_phase,
+        // while the casting side sees slot + advancing cast cycle.
+        let enemy_cast = sessions[observer]
             .entity(actor_id)
             .expect("seen actor")
             .activity
             .sample(profile())
             .expect("activity");
         assert!(matches!(
-            cast.activity,
+            enemy_cast.activity,
+            Activity::Cast {
+                ability: None,
+                slot: None,
+            }
+        ));
+        assert_eq!(enemy_cast.phase, ActivityPhase::Windup);
+        assert!(enemy_cast.cycle.is_none());
+        let own_cast = sessions[actor]
+            .entity(actor_id)
+            .expect("own actor")
+            .activity
+            .sample(profile())
+            .expect("activity");
+        assert!(matches!(
+            own_cast.activity,
             Activity::Cast {
                 slot: Some(AbilitySlot(0)),
                 ..
             }
         ));
-        assert_eq!(cast.phase, ActivityPhase::Windup);
-        let before = cast.cycle.expect("cast cycle");
-        let cast_query = query(&sessions[observer], observer, actor, 1510);
+        assert_eq!(own_cast.phase, ActivityPhase::Windup);
+        let before = own_cast.cycle.expect("cast cycle");
+        let cast_query = query(&sessions[actor], actor, actor, 1510);
         step(&mut local, &mut sessions, &[&[], &[]]);
-        let cast = sessions[observer]
+        let own_cast = sessions[actor]
             .entity(actor_id)
-            .expect("seen actor")
+            .expect("own actor")
             .activity
             .sample(profile())
             .expect("activity");
-        assert!(cast.cycle.expect("cast cycle") > before);
-        assert!(query(&sessions[observer], observer, actor, 1510) > cast_query);
+        assert!(own_cast.cycle.expect("cast cycle") > before);
+        assert!(query(&sessions[actor], actor, actor, 1510) > cast_query);
         let attack = sessions[actor]
             .issue(IssuedOrder::hero(Order::Attack {
                 target: Target::Unit(target),

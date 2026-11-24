@@ -101,13 +101,23 @@ fn whoever_sees_a_raze_in_its_cast_point_is_told_which_and_when_it_goes_off() {
             ability: Some(AbilityId::RAZE_MID),
             goes_off_in: point - went,
         });
-        for side in [Team::Radiant, Team::Dire] {
+        for viewer in [Some(Team::Radiant), None] {
             assert_eq!(
-                shown(&world, Some(side), fiend).cast,
+                shown(&world, viewer, fiend).cast,
                 told,
-                "{side:?}, {went} ticks in"
+                "{viewer:?}, {went} ticks in"
             );
         }
+        let enemy_view = shown(&world, Some(Team::Dire), fiend);
+        assert_eq!(
+            enemy_view.cast, None,
+            "enemy does not receive CastView, {went} ticks in"
+        );
+        assert_ne!(
+            enemy_view.statuses.bits & StatusFlags::CASTING,
+            0,
+            "enemy still observes casting status, {went} ticks in"
+        );
         world.step();
     }
     assert_eq!(

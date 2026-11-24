@@ -1210,16 +1210,16 @@ fn the_scoreboard_shows_an_enemy_hero_as_it_was_last_seen() {
     let seen = (2, rules::XP_THRESHOLDS[1]);
     assert_eq!(
         scored(&world, Some(Team::Radiant)),
-        (seen.0, seen.1, Some(seen_on), None),
-        "seen now, and its creep score withheld"
+        (seen.0, 0, Some(seen_on), None),
+        "seen now, with its experience and creep score withheld"
     );
     put(&mut world, enemy, Vec2::from_ints(9000, 9000));
     world.grant_xp(1, rules::XP_THRESHOLDS[3], &mut Vec::new());
     world.step();
     assert_eq!(
         scored(&world, Some(Team::Radiant)),
-        (seen.0, seen.1, Some(seen_on), None),
-        "out of sight, the level and experience as of the tick last seen"
+        (seen.0, 0, Some(seen_on), None),
+        "out of sight, the level as of the tick last seen and experience withheld"
     );
     let now = (4, rules::XP_THRESHOLDS[1] + rules::XP_THRESHOLDS[3]);
     let tick = Some(world.tick);
@@ -1236,8 +1236,8 @@ fn the_scoreboard_shows_an_enemy_hero_as_it_was_last_seen() {
     put(&mut world, enemy, Vec2::from_ints(1300, 1000));
     assert_eq!(
         scored(&world, Some(Team::Radiant)),
-        (now.0, now.1, tick, None),
-        "seen again, as it is"
+        (now.0, 0, tick, None),
+        "seen again, level updated while experience stays withheld"
     );
 }
 
@@ -1672,4 +1672,180 @@ fn the_fall_of_an_ancient_lifts_the_fog_for_both_sides_on_the_full_map_and_in_so
             "{map:?}: and Dire the Radiant hero"
         );
     }
+}
+
+#[test]
+fn enemy_ability_cooldown_and_cheat_mana_cost_rate_stay_with_its_side() {
+    let mut world = World::new();
+    world.cheats = true;
+    seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(1000, 1000));
+    let enemy = seat_hero(&mut world, 1, Team::Dire, Vec2::from_ints(1300, 1000));
+    world.settle();
+    world.advance_trusted(&[
+        crate::game::Command {
+            slot: bota_proto::SlotId(1),
+            unit: None,
+            order: bota_proto::Order::Learn {
+                slot: bota_proto::AbilitySlot(0),
+            },
+            queue: false,
+            seq: 0,
+        },
+        crate::game::Command {
+            slot: bota_proto::SlotId(1),
+            unit: None,
+            order: bota_proto::Order::Cheat {
+                cheat: bota_proto::Cheat::ApplyModifier {
+                    target: Target::None,
+                    spec: bota_proto::ModifierSpec {
+                        mana_cost_rate: 5_000,
+                        ..bota_proto::ModifierSpec::NOMINAL
+                    },
+                    ticks: 300,
+                },
+            },
+            queue: false,
+            seq: 1,
+        },
+    ]);
+    world.abilities.get_mut(enemy).expect("book").slots[0].cooldown = 90;
+    let base_cost = bota_core::ability_mana_cost(bota_proto::AbilityId::RAZE_NEAR, 1);
+    assert!(base_cost > 0);
+    let own = shown(&world, Some(Team::Dire), enemy);
+    let spec = shown(&world, None, enemy);
+    let foe = shown(&world, Some(Team::Radiant), enemy);
+    for (label, view) in [("own", &own), ("spectator", &spec)] {
+        assert_eq!(view.abilities[0].cooldown_left, 90, "{label} cooldown");
+        assert_eq!(
+            view.abilities[0].mana_cost,
+            base_cost / 2,
+            "{label} cheated mana cost"
+        );
+    }
+    assert_eq!(
+        foe.abilities[0].cooldown_left, 0,
+        "enemy ability cooldown_left must be zeroed"
+    );
+    assert_eq!(
+        foe.abilities[0].mana_cost, base_cost,
+        "enemy ability mana_cost must not leak hidden cheat mana_cost_rate_bp"
+    );
+}
+
+#[test]
+fn enemy_cast_view_is_withheld_while_action_phase_and_spectator_remain() {
+    let mut world = World::new();
+    seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(1000, 1000));
+    let enemy = seat_hero(&mut world, 1, Team::Dire, Vec2::from_ints(1300, 1000));
+    world.settle();
+    world.advance_trusted(&[
+        crate::game::Command {
+            slot: bota_proto::SlotId(1),
+            unit: None,
+            order: bota_proto::Order::Learn {
+                slot: bota_proto::AbilitySlot(0),
+            },
+            queue: false,
+            seq: 0,
+        },
+        crate::game::Command {
+            slot: bota_proto::SlotId(1),
+            unit: None,
+            order: bota_proto::Order::Cast {
+                slot: bota_proto::AbilitySlot(0),
+                target: Target::None,
+            },
+            queue: false,
+            seq: 1,
+        },
+    ]);
+    let own = shown(&world, Some(Team::Dire), enemy);
+    let spec = shown(&world, None, enemy);
+    let foe = shown(&world, Some(Team::Radiant), enemy);
+    for (label, view) in [("own", &own), ("spectator", &spec)] {
+        let cast = view.cast.expect("cast view preserved");
+        assert_eq!(
+            cast.ability,
+            Some(bota_proto::AbilityId::RAZE_NEAR),
+            "{label}"
+        );
+        assert!(cast.goes_off_in > 0, "{label}");
+    }
+    assert_eq!(foe.cast, None, "enemy CastView must be cleared");
+    assert_ne!(
+        foe.statuses.bits & bota_proto::StatusFlags::CASTING,
+        0,
+        "enemy still observes CASTING status"
+    );
+    assert!(
+        matches!(
+            foe.action_phase,
+            Some(bota_proto::ActionPhaseView {
+                phase: bota_proto::UnitActionPhase::CastPoint,
+                ..
+            })
+        ),
+        "enemy still observes ActionPhaseView::CastPoint"
+    );
+}
+
+#[test]
+fn enemy_hero_aggro_target_and_swing_are_withheld_while_ally_and_spectator_preserve_them() {
+    let mut world = World::new();
+    let radiant = seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(1000, 1000));
+    let dire = seat_hero(&mut world, 1, Team::Dire, Vec2::from_ints(1200, 1000));
+    world.settle();
+    world.advance_trusted(&[crate::game::Command {
+        slot: bota_proto::SlotId(1),
+        unit: None,
+        order: bota_proto::Order::Attack {
+            target: Target::Unit(wire_id(radiant)),
+        },
+        queue: false,
+        seq: 0,
+    }]);
+    let mut swinging = false;
+    for _ in 0..30 {
+        let own_view = world.view(Team::Dire);
+        if own_view
+            .aggro
+            .iter()
+            .any(|entry| entry.unit == wire_id(dire) && entry.swing.is_some())
+        {
+            swinging = true;
+            break;
+        }
+        world.step();
+    }
+    assert!(swinging, "Dire hero enters attack windup against Radiant");
+    let aggro_for = |viewer: Option<Team>| {
+        let view = viewer.map_or_else(|| world.view_full(), |team| world.view(team));
+        view.aggro
+            .iter()
+            .find(|entry| entry.unit == wire_id(dire))
+            .copied()
+    };
+    for (label, viewer) in [("own", Some(Team::Dire)), ("spectator", None)] {
+        let entry = aggro_for(viewer).expect("aggro entry preserved");
+        assert_eq!(entry.target, Some(wire_id(radiant)), "{label} target");
+        let swing = entry.swing.expect("swing preserved");
+        assert_eq!(swing.target, wire_id(radiant), "{label} swing target");
+        assert!(swing.strike_in > 0, "{label} strike_in");
+    }
+    assert_eq!(
+        aggro_for(Some(Team::Radiant)),
+        None,
+        "enemy hero AggroView target and swing must be withheld"
+    );
+    let foe_unit = shown(&world, Some(Team::Radiant), dire);
+    assert!(
+        matches!(
+            foe_unit.action_phase,
+            Some(bota_proto::ActionPhaseView {
+                phase: bota_proto::UnitActionPhase::AttackWindup,
+                ..
+            })
+        ),
+        "enemy still observes ActionPhaseView::AttackWindup"
+    );
 }

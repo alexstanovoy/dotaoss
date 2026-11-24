@@ -130,6 +130,7 @@ impl ModifierSpec {
             && self.max_hp == NOMINAL_RATE
             && self.max_mana == NOMINAL_RATE
             && self.gold_income == NOMINAL_RATE
+            && self.attack_speed == 0
     }
 }
 
@@ -748,6 +749,117 @@ impl Order {
         };
         if let Target::Unit(id) = target {
             visit(id);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modifier_spec_is_nominal_checks_all_twelve_fields() {
+        assert!(ModifierSpec::NOMINAL.is_nominal());
+
+        let cases: [(&str, ModifierSpec); 13] = [
+            (
+                "magic_resist",
+                ModifierSpec {
+                    magic_resist: 100,
+                    ..ModifierSpec::NOMINAL
+                },
+            ),
+            (
+                "status_resist",
+                ModifierSpec {
+                    status_resist: 100,
+                    ..ModifierSpec::NOMINAL
+                },
+            ),
+            (
+                "physical_damage",
+                ModifierSpec {
+                    physical_damage: NOMINAL_RATE + 100,
+                    ..ModifierSpec::NOMINAL
+                },
+            ),
+            (
+                "magic_damage",
+                ModifierSpec {
+                    magic_damage: NOMINAL_RATE + 100,
+                    ..ModifierSpec::NOMINAL
+                },
+            ),
+            (
+                "pure_damage",
+                ModifierSpec {
+                    pure_damage: NOMINAL_RATE + 100,
+                    ..ModifierSpec::NOMINAL
+                },
+            ),
+            (
+                "cooldown_rate",
+                ModifierSpec {
+                    cooldown_rate: NOMINAL_RATE - 100,
+                    ..ModifierSpec::NOMINAL
+                },
+            ),
+            (
+                "mana_cost_rate",
+                ModifierSpec {
+                    mana_cost_rate: NOMINAL_RATE - 100,
+                    ..ModifierSpec::NOMINAL
+                },
+            ),
+            (
+                "move_speed",
+                ModifierSpec {
+                    move_speed: NOMINAL_RATE + 100,
+                    ..ModifierSpec::NOMINAL
+                },
+            ),
+            (
+                "max_hp",
+                ModifierSpec {
+                    max_hp: NOMINAL_RATE + 100,
+                    ..ModifierSpec::NOMINAL
+                },
+            ),
+            (
+                "max_mana",
+                ModifierSpec {
+                    max_mana: NOMINAL_RATE + 100,
+                    ..ModifierSpec::NOMINAL
+                },
+            ),
+            (
+                "gold_income",
+                ModifierSpec {
+                    gold_income: NOMINAL_RATE + 100,
+                    ..ModifierSpec::NOMINAL
+                },
+            ),
+            (
+                "attack_speed_positive",
+                ModifierSpec {
+                    attack_speed: 50,
+                    ..ModifierSpec::NOMINAL
+                },
+            ),
+            (
+                "attack_speed_negative",
+                ModifierSpec {
+                    attack_speed: -50,
+                    ..ModifierSpec::NOMINAL
+                },
+            ),
+        ];
+
+        for (field, spec) in cases {
+            assert!(
+                !spec.is_nominal(),
+                "ModifierSpec with non-nominal {field} must not pass is_nominal()"
+            );
         }
     }
 }

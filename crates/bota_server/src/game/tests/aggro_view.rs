@@ -56,10 +56,12 @@ fn a_draw_is_told_to_both_sides_and_runs_out_on_the_wire() {
     }
     attack_click(&mut world, foe);
     let drawn = told_of(&received(&world, Some(Team::Radiant)), theirs).expect("it fights");
+    let dire_drawn = told_of(&received(&world, Some(Team::Dire)), theirs).expect("it fights");
     assert_eq!(drawn.target, Some(wire_id(hero)), "the click draws it");
+    assert_eq!(drawn.swing, None, "enemy swing windup is withheld");
     assert_eq!(
-        Some(drawn),
-        told_of(&received(&world, Some(Team::Dire)), theirs),
+        (drawn.target, drawn.held_for, drawn.draw_wait),
+        (dire_drawn.target, dire_drawn.held_for, dire_drawn.draw_wait),
         "both sides see the same creep fight the same hero"
     );
     let held = drawn.held_for.expect("a hold on a hero in view is told");
@@ -108,7 +110,7 @@ fn a_swing_strikes_on_the_tick_the_wire_said() {
     let (mut world, _hero, theirs, ours, _foe) = a_lane_with_a_hero(300);
     let mut ticks = 0;
     let swing = loop {
-        let told = told_of(&received(&world, Some(Team::Radiant)), theirs);
+        let told = told_of(&received(&world, Some(Team::Dire)), theirs);
         if let Some(swing) = told.and_then(|entry| entry.swing) {
             break swing;
         }
@@ -117,10 +119,20 @@ fn a_swing_strikes_on_the_tick_the_wire_said() {
         ticks += 1;
     };
     assert_eq!(swing.target, wire_id(ours));
+    assert_eq!(
+        told_of(&received(&world, Some(Team::Radiant)), theirs).and_then(|entry| entry.swing),
+        None,
+        "opponents do not receive SwingView for an enemy unit"
+    );
+    assert_eq!(
+        told_of(&received(&world, None), theirs).and_then(|entry| entry.swing),
+        Some(swing),
+        "spectators still receive SwingView"
+    );
     for left in (1..swing.strike_in).rev() {
         world.step();
         assert_eq!(swinging(&world, theirs), Some(ours), "still in the windup");
-        let told = told_of(&received(&world, Some(Team::Radiant)), theirs).expect("it fights");
+        let told = told_of(&received(&world, Some(Team::Dire)), theirs).expect("it fights");
         assert_eq!(told.swing.map(|swing| swing.strike_in), Some(left));
     }
     let struck = world.step().into_iter().any(|event| {

@@ -25,9 +25,13 @@ fn reader(side: Team, slot: SlotId, caster: usize) -> LuaTeam {
                 assert(caster and caster:GetCurrentActiveAbility()==nil)
             elseif phase==2 then
                 active=caster:GetCurrentActiveAbility()
-                assert(active and active:GetName()=='__KEY__')
-                assert(active==caster:GetAbilityByName('__KEY__'))
-                assert(not pcall(bot.GetCurrentActiveAbility,active))
+                if caster==bot then
+                    assert(active and active:GetName()=='__KEY__')
+                    assert(active==caster:GetAbilityByName('__KEY__'))
+                    assert(not pcall(bot.GetCurrentActiveAbility,active))
+                else
+                    assert(active==nil, 'enemy cast view is withheld on the wire')
+                end
             elseif phase==3 then
                 if caster==bot then assert(caster:GetCurrentActiveAbility()==nil)
                 else assert(caster:GetCurrentActiveAbility()==nil) end
@@ -155,10 +159,10 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
         assert!(
             sessions[1 - caster]
                 .known(id)
-                .expect("remembered cast")
+                .expect("remembered body")
                 .0
                 .cast
-                .is_some()
+                .is_none()
         );
         let orders = think(&mut readers, &sessions, true);
         for (index, batch) in orders.iter().enumerate() {
@@ -496,19 +500,19 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
         let slot = SlotId(observer as u8);
         let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
         lua.set_gc_stress(GcStress::Full);
-        let source=r#"
+        let source = r#"
             local phase,enemy=0,nil
             function Think()
                 phase=phase+1
                 if phase==1 then
                     enemy=GetUnitList(UNIT_LIST_ENEMY_HEROES)[1]
-                    assert(enemy and enemy:GetCurrentActiveAbility():GetName()=='__KEY__')
+                    assert(enemy and enemy:GetCurrentActiveAbility()==nil, 'enemy cast view is withheld on the wire')
                 else
                     assert(enemy:GetCurrentActiveAbility()==nil,'public death must override a retained cast')
                     GetBot():Action_MoveToLocation(Vector(phase,100,0))
                 end
             end
-        "#.replace("__KEY__",bota_core::ability_def(ultimate).expect("ability").key);
+        "#;
         lua.add_script(
             slot,
             ScriptKind::Takeover,
@@ -548,9 +552,9 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
             .expect("last visible body")
             .0
             .clone();
-        assert_eq!(
-            remembered.cast.expect("retained interrupted cast").ability,
-            Some(ultimate)
+        assert!(
+            remembered.cast.is_none(),
+            "enemy cast view is withheld on the wire"
         );
         assert!(
             sessions[observer]

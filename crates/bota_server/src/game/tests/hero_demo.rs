@@ -1765,8 +1765,9 @@ fn deferred_cast_point_wait_overflow_on_a_controlled_hero_refuses_to_the_giver()
             target: Target::None,
         },
     );
-    assert!(
-        demo.unit(sf).cast.is_some(),
+    assert_ne!(
+        demo.unit(sf).statuses.bits & bota_proto::StatusFlags::CASTING,
+        0,
         "Shadow Fiend stands in Requiem's cast point"
     );
 
@@ -1777,8 +1778,9 @@ fn deferred_cast_point_wait_overflow_on_a_controlled_hero_refuses_to_the_giver()
     for _ in 0..rules::MAX_QUEUED_ORDERS {
         demo.order(sf, cast_raze);
     }
-    assert!(
-        demo.unit(sf).cast.is_some(),
+    assert_ne!(
+        demo.unit(sf).statuses.bits & bota_proto::StatusFlags::CASTING,
+        0,
         "still in Requiem's cast point when the 33rd cast arrives"
     );
     demo.step_naming(&[(Some(sf), cast_raze)]);

@@ -401,7 +401,8 @@ fn units(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> {
 fn casts(view: &WorldView) -> Result<(), SessionError> {
     for unit in &view.units {
         let casting = unit.statuses.bits & StatusFlags::CASTING != 0;
-        if unit.cast.is_some() != casting {
+        let own = view.viewer.is_none_or(|team| team == unit.team);
+        if (own && unit.cast.is_some() != casting) || (!own && unit.cast.is_some() && !casting) {
             return Err(SessionError::CastOutOfRange(unit.id));
         }
         let Some(cast) = unit.cast else {

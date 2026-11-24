@@ -108,12 +108,19 @@ fn a_grenade_in_its_cast_point_shows_a_cast_that_names_no_item() {
     assert!(casting(&world), "the thrower stands in the cast point");
     assert_eq!(
         shown(&world, Some(Team::Dire), hero).cast,
-        Some(CastView {
-            ability: None,
-            goes_off_in: ticks_of(200),
-        }),
-        "a fifth of a second from its start"
+        None,
+        "opponents do not receive CastView"
     );
+    for viewer in [Some(Team::Radiant), None] {
+        assert_eq!(
+            shown(&world, viewer, hero).cast,
+            Some(CastView {
+                ability: None,
+                goes_off_in: ticks_of(200),
+            }),
+            "a fifth of a second from its start ({viewer:?})"
+        );
+    }
 }
 
 #[test]

@@ -213,7 +213,7 @@ impl World {
                 .filter(|unit| own || !disguised.contains(unit))
                 .map(wire_id),
             level: shown.level,
-            xp: shown.xp,
+            xp: if own { shown.xp } else { 0 },
             // A side is told its own gold, stash and what a fallen body
             // left, nobody else's.
             gold: own.then_some(seat.gold),
@@ -410,9 +410,10 @@ impl World {
             .then(|| self.lane_ai.get(entity))
             .flatten();
         let cooldown = self.orders.get(entity).map_or(0, |orders| orders.cooldown);
+        let own = viewer.is_none() || self.own_to(viewer, entity);
         // A hero's wait is its own side's; a tower's is anyone's to see.
         let draw_wait = match kind {
-            UnitKind::Hero if viewer.is_none() || self.own_to(viewer, entity) => Some(cooldown),
+            UnitKind::Hero if own => Some(cooldown),
             UnitKind::Hero => None,
             UnitKind::Tower => Some(cooldown),
             _ => Some(0),
@@ -420,10 +421,17 @@ impl World {
         let returning =
             kind_def(kind).neutral && self.neutral_ai.get(entity).is_some_and(|ai| ai.going_home);
         // A hold is on the target: of one the view does not carry, nothing
-        // is told.
-        let target = held.filter(|on| self.carried(viewer, *on)).map(wire_id);
+        // is told. An enemy hero's attack target and any enemy/neutral windup
+        // swing are withheld from the opposing side.
+        let target = (own || kind != UnitKind::Hero)
+            .then_some(held)
+            .flatten()
+            .filter(|on| self.carried(viewer, *on))
+            .map(wire_id);
         let held_for = target.map(|_| lane.map_or(0, |ai| ai.keep_until.saturating_sub(self.tick)));
-        let swing = swing
+        let swing = own
+            .then_some(swing)
+            .flatten()
             .filter(|(on, _)| self.carried(viewer, *on))
             .map(|(on, strike_in)| SwingView {
                 target: wire_id(on),
@@ -777,7 +785,12 @@ impl World {
         let seat = self.seats.iter().find(|seat| seat.unit == Some(entity));
         let clocks: &[(bota_proto::ItemId, u32)] = seat.map_or(&[], |seat| &seat.item_clocks);
         let team = self.team.get(entity).copied().unwrap_or(Team::Neutral);
-        let mana_rate = self.mana_cost_rate_of(Some(entity));
+        let own_side = viewer.is_none_or(|side| side == team);
+        let mana_rate = if own_side {
+            self.mana_cost_rate_of(Some(entity))
+        } else {
+            rules::NOMINAL_BP
+        };
         let bag = self.inventory.get(entity);
         let hull = self.hull.get(entity);
         Some(UnitView {
@@ -845,7 +858,6 @@ impl World {
             level: self.level.get(entity).map_or(0, |l| l.0),
             abilities: self.abilities.get(entity).map_or_else(Vec::new, |book| {
                 let level = self.level.get(entity).map_or(0, |held| held.0);
-                let own_side = viewer.is_none_or(|side| side == team);
                 let upgrades = if seat.is_some() && own_side {
                     self.effective_upgrades_of(entity)
                 } else {
@@ -865,7 +877,10 @@ impl World {
                             mana_rate,
                             upgrades,
                         );
-                        view.mana_cost = self.ability_mana_cost(entity, ability.id, ability.level);
+                        if own_side {
+                            view.mana_cost =
+                                self.ability_mana_cost(entity, ability.id, ability.level);
+                        }
                         view
                     })
                     .collect()
@@ -1102,13 +1117,12 @@ fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
 }
 
 /// Takes off a unit what only its own side is told: whether a skill point
-/// could go into an ability, which items are marked for sale, and how long
-/// its items wait. Dota shows another side's abilities with their levels and
-/// cooldowns, and its items with their charges, but not its unspent points,
-/// its own plans for its items, or their cooldowns (2016-03-25: "Fixed being
-/// able to see enemy item cooldowns in the item tooltips").
+/// could go into an ability, its ability cooldowns, which items are marked
+/// for sale, how long its items wait, and (for opposing-side units) its
+/// exact cast-point ability and countdown.
 fn keep_to_its_side(unit: &mut UnitView) {
     for ability in &mut unit.abilities {
+        ability.cooldown_left = 0;
         ability.learnable = None;
     }
     for item in unit.items.iter_mut().flatten().chain(&mut unit.town_portal) {
@@ -1117,6 +1131,9 @@ fn keep_to_its_side(unit: &mut UnitView) {
         item.locked = None;
         item.disassembly = None;
         item.rune = None;
+    }
+    if unit.team != Team::Neutral {
+        unit.cast = None;
     }
 }
 
