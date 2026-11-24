@@ -56,7 +56,7 @@ impl World {
         };
         let shard = self.has_shard(c);
         let reach = self.stats.get(c).map_or(Fixed::ZERO, |s| s.attack_range)
-            + r::units(r::POISON_ATTACK_BONUS_RANGE);
+            + r::units(r::POISON_ATTACK_BONUS_RANGE + r::CAST_RANGE_MOTION_BUFFER);
         let ok = self.alive(c)
             && !self.disarmed(c)
             && self.is_enemy(c, on)

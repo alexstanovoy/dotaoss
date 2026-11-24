@@ -251,6 +251,9 @@ impl World {
     /// flies on.
     pub(crate) fn disjoint(&mut self, unit: Entity) {
         self.disjoint_tracking_projectiles(unit);
+        self.death_prophet
+            .spirits
+            .retain(|sp| sp.exorcism || sp.returning || sp.target != Some(unit));
         let entities = self.take_entity_snapshot();
         for entity in entities.iter().copied() {
             let aimed = self

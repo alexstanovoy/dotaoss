@@ -11,6 +11,7 @@ pub use kit::{
     SLARK_TALENTS,
 };
 
+use crate::EffectDef;
 use crate::effect::{buff, debuff, dispellable_debuff, gathered};
 use crate::heroes::HeroEntry;
 
@@ -31,7 +32,10 @@ pub const HERO: HeroEntry = HeroEntry {
         dispellable_debuff(281, "modifier_slark_saltwater_shiv_effect"),
         buff(282, "modifier_slark_saltwater_shiv_buff"),
         buff(283, "modifier_slark_essence_shift_buff"),
-        debuff(284, "modifier_slark_essence_shift_debuff_counter"),
+        EffectDef {
+            kept_through_death: true,
+            ..debuff(284, "modifier_slark_essence_shift_debuff_counter")
+        },
         gathered(285, "modifier_slark_essence_shift_permanent_buff"),
         buff(286, "modifier_slark_shadow_dance"),
         buff(287, "modifier_slark_shadow_dance_passive_regen"),

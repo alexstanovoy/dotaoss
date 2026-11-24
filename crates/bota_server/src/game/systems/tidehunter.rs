@@ -329,7 +329,7 @@ impl World {
         let pay = TrackingPayload::DeadInTheWater {
             duration_ticks: r::DEAD_IN_THE_WATER_DURATION_TICKS,
         };
-        self.tide_proj(c, on, r::DEAD_IN_THE_WATER_PROJECTILE_SPEED, false, pay)
+        self.tide_proj(c, on, r::DEAD_IN_THE_WATER_PROJECTILE_SPEED, true, pay)
     }
 
     pub(crate) fn dead_in_the_water_impact(&mut self, missile: Entity, p: TrackingProjectile) {

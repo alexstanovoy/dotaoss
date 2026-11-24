@@ -88,6 +88,7 @@ pub enum TrackingPayload {
         death_pulse_level: u8,
         ethereal_ticks: u16,
         magic_resist_cut_pct: u8,
+        reflected: bool,
     },
     Assassinate {
         bonus_damage: i32,
@@ -121,6 +122,34 @@ pub enum TrackingPayload {
         damage_amp_bp: i32,
         shard_missile: bool,
     },
+}
+
+impl TrackingPayload {
+    /// Returns the wire [`bota_proto::Inflictor`] for this tracking projectile.
+    ///
+    /// Exhaustive match (no wildcard) so every current and future tracking
+    /// projectile variant is guaranteed to be projected into `WorldView::projectiles`.
+    pub const fn inflictor(&self) -> bota_proto::Inflictor {
+        use bota_proto::{AbilityId, Inflictor};
+        match *self {
+            Self::StormBolt { .. } => Inflictor::Ability(AbilityId::STORM_BOLT),
+            Self::QopDagger { .. } => Inflictor::Ability(AbilityId::SHADOW_STRIKE),
+            Self::ScreamBolt { .. } => Inflictor::Ability(AbilityId::SCREAM_OF_PAIN),
+            Self::ParalyzingCask { .. } => Inflictor::Ability(AbilityId::PARALYZING_CASK),
+            Self::MaledictSpread { .. } => Inflictor::Ability(AbilityId::MALEDICT),
+            Self::DeathWardShot { .. } => Inflictor::Ability(AbilityId::DEATH_WARD),
+            Self::ItemEffect { item, .. } => Inflictor::Item(item),
+            Self::EchoSlam { .. } => Inflictor::Ability(AbilityId::ECHO_SLAM),
+            Self::DeathPulse { .. } => Inflictor::Ability(AbilityId::DEATH_PULSE),
+            Self::DeathSeeker { .. } => Inflictor::Ability(AbilityId::DEATH_SEEKER),
+            Self::Assassinate { .. } => Inflictor::Ability(AbilityId::ASSASSINATE),
+            Self::ConcussiveGrenade { .. } => Inflictor::Ability(AbilityId::CONCUSSIVE_GRENADE),
+            Self::Gush(_) => Inflictor::Ability(AbilityId::GUSH),
+            Self::DeadInTheWater { .. } => Inflictor::Ability(AbilityId::DEAD_IN_THE_WATER),
+            Self::ViperStrike { .. } => Inflictor::Ability(AbilityId::VIPER_STRIKE),
+            Self::RocketBarrage { .. } => Inflictor::Ability(AbilityId::ROCKET_BARRAGE),
+        }
+    }
 }
 
 state_hash!(TrackingProjectile {
@@ -275,11 +304,13 @@ impl StateHash for TrackingPayload {
                 death_pulse_level,
                 ethereal_ticks,
                 magic_resist_cut_pct,
+                reflected,
             } => {
                 fnv.u8(9);
                 death_pulse_level.state_hash(fnv);
                 ethereal_ticks.state_hash(fnv);
                 magic_resist_cut_pct.state_hash(fnv);
+                reflected.state_hash(fnv);
             }
             Self::Assassinate {
                 bonus_damage,

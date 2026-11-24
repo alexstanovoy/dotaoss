@@ -100,7 +100,11 @@ impl World {
         if let Target::Unit(id) = target
             && let Some(c) = self.of_wire(id)
             && self.is_own_clone(cm, c)
-            && self.within_reach(cm, c, r::units(self.reach_of(cm, range)))
+            && self.within_reach(
+                cm,
+                c,
+                r::units(self.reach_of(cm, range) + r::CAST_RANGE_MOTION_BUFFER),
+            )
         {
             self.apply_frostbite(cm, c, lvl);
             return true;

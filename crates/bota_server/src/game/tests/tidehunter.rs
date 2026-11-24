@@ -581,6 +581,42 @@ fn dead_in_the_water_shard_leashes_clamps_speed_and_anchor_is_destructible() {
 }
 
 #[test]
+fn dead_in_the_water_projectile_is_disjointable() {
+    let mut f = HeroTestFixture::new(HeroId::TIDEHUNTER, 320);
+    set_tide_skills(&mut f, 12, 1, 1, 1, 1);
+    grant_shard(&mut f.world, f.hero);
+
+    f.cast(0, 3, Target::Unit(wire_id(f.foe)));
+    let mut in_flight = false;
+    for _ in 0..20 {
+        f.step(1);
+        if f.world.entities.iter().any(|e| {
+            f.world.tracking.get(e).is_some_and(|p| {
+                matches!(
+                    p.payload,
+                    crate::game::TrackingPayload::DeadInTheWater { .. }
+                ) && p.disjointable
+            })
+        }) {
+            in_flight = true;
+            break;
+        }
+    }
+    assert!(
+        in_flight,
+        "Dead in the Water projectile must be disjointable"
+    );
+    f.world.disjoint(f.foe);
+    f.step(25);
+    assert!(
+        !f.has_modifier(f.foe, |m| {
+            m.kind.effect_id() == EffectId::TIDEHUNTER_DEAD_IN_THE_WATER
+        }),
+        "disjointed Dead in the Water must not leash victim"
+    );
+}
+
+#[test]
 fn leviathans_catch_grants_stacks_on_even_levels_and_hero_kill_fish() {
     let mut f = HeroTestFixture::new(HeroId::TIDEHUNTER, 120);
     set_tide_skills(&mut f, 4, 4, 0, 0, 0);

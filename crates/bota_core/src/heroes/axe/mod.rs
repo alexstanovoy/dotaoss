@@ -28,7 +28,10 @@ pub const HERO: HeroEntry = HeroEntry {
         debuff(157, "modifier_axe_berserkers_call"),
         buff(158, "modifier_axe_berserkers_call_armor"),
         dispellable_debuff(159, "modifier_axe_battle_hunger"),
-        buff(160, "modifier_axe_battle_hunger_self_movespeed"),
+        EffectDef {
+            kept_through_death: true,
+            ..buff(160, "modifier_axe_battle_hunger_self_movespeed")
+        },
         EffectDef {
             kept_through_death: true,
             ..buff(161, "modifier_axe_counter_helix")
@@ -36,10 +39,7 @@ pub const HERO: HeroEntry = HeroEntry {
         dispellable_debuff(162, "modifier_axe_counter_helix_damage_reduction"),
         fleeting(163, "modifier_axe_culling_blade_boost"),
         gathered(164, "modifier_axe_culling_blade_permanent"),
-        EffectDef {
-            kept_through_death: true,
-            ..buff(165, "modifier_axe_one_man_army")
-        },
+        buff(165, "modifier_axe_one_man_army"),
     ],
     data: &data::NPC_DOTA_HERO_AXE,
     ability_data: data::ABILITY_ROWS,

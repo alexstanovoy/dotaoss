@@ -84,6 +84,8 @@ pub const WITCHCRAFT_SPIRITS_VALUE: &AbilityValue = DEATH_PROPHET_WITCHCRAFT.val
 pub const WITCHCRAFT_RADIUS: i32 = DEATH_PROPHET_WITCHCRAFT.value("radius").first().int();
 pub const WITCHCRAFT_SPIRIT_SPEED: i32 =
     DEATH_PROPHET_WITCHCRAFT.value("spirit_speed").first().int();
+/// Outbound attack-spirit projectile speed of Witchcraft (`2 * 650 = 1300` u/s in live Dota 7.42).
+pub const WITCHCRAFT_ATTACK_SPIRIT_SPEED: i32 = WITCHCRAFT_SPIRIT_SPEED * 2;
 pub const WITCHCRAFT_MAX_DISTANCE: i32 =
     DEATH_PROPHET_WITCHCRAFT.value("max_distance").first().int();
 pub const WITCHCRAFT_GIVE_UP_DISTANCE: i32 = DEATH_PROPHET_WITCHCRAFT

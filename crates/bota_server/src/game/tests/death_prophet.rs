@@ -602,3 +602,33 @@ fn exorcism_tower_damage_and_per_spirit_return_heal() {
         "Exorcism modifier clears once all returning spirits arrive"
     );
 }
+
+#[test]
+fn witchcraft_attack_spirit_travels_at_1300_and_is_disjointable() {
+    assert_eq!(rules::WITCHCRAFT_ATTACK_SPIRIT_SPEED, 1300);
+
+    let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 450);
+    fx.set_level_and_skills(fx.hero, 6, [1, 1, 1, 1]);
+    fx.world.on_attack_landed_witchcraft(fx.hero, fx.foe);
+    let spirit = fx
+        .world
+        .death_prophet
+        .spirits
+        .iter()
+        .find(|s| s.owner == fx.hero && !s.exorcism)
+        .expect("Witchcraft spirit spawned");
+    assert_eq!(
+        spirit.speed, 1300,
+        "Witchcraft attack-spirit must travel at 1300 u/s"
+    );
+
+    fx.world.disjoint(fx.foe);
+    assert!(
+        fx.world
+            .death_prophet
+            .spirits
+            .iter()
+            .all(|s| s.exorcism || s.target != Some(fx.foe)),
+        "outbound Witchcraft attack-spirit must be disjointable"
+    );
+}

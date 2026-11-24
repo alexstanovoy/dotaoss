@@ -332,7 +332,7 @@ impl DeathProphetState {
                 returning: false,
                 exorcism: false,
                 finishing: false,
-                speed: bota_core::rules::WITCHCRAFT_SPIRIT_SPEED,
+                speed: bota_core::rules::WITCHCRAFT_ATTACK_SPIRIT_SPEED,
                 min_damage: dmg,
                 max_damage: dmg,
                 pending_heal: 0,

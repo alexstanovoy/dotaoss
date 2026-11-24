@@ -142,7 +142,13 @@ impl World {
                         .kind
                         .get(on)
                         .is_some_and(|&k| def.targets.takes(k, true))
-                    && self.within_reach(caster, on, reach);
+                    && self.within_reach(
+                        caster,
+                        on,
+                        units(
+                            self.reach_of(caster, rng) + bota_core::rules::CAST_RANGE_MOTION_BUFFER,
+                        ),
+                    );
                 ok.then(|| self.pos(on).map(|p| (p, Some(on)))).flatten()?
             }
             _ => return None,

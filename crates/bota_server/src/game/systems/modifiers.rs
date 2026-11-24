@@ -569,7 +569,11 @@ impl World {
             return None;
         }
         if let Some(r) = range
-            && !self.within_reach(caster, on, rules::units(self.reach_of(caster, r)))
+            && !self.within_reach(
+                caster,
+                on,
+                rules::units(self.reach_of(caster, r) + rules::CAST_RANGE_MOTION_BUFFER),
+            )
         {
             return None;
         }

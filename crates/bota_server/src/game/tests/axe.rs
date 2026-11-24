@@ -598,6 +598,18 @@ fn culling_blade_threshold_kill_reset_boost_permanent_armor_and_non_hero_cases()
         1,
         "creep kill must NOT grant permanent stack"
     );
+    assert!(
+        !bota_core::effect_def(EffectId::ONE_MAN_ARMY)
+            .expect("def")
+            .kept_through_death,
+        "modifier_axe_one_man_army must clear on death (MED-8)"
+    );
+    assert!(
+        bota_core::effect_def(EffectId::BATTLE_HUNGER_SELF_MOVESPEED)
+            .expect("def")
+            .kept_through_death,
+        "modifier_axe_battle_hunger_self_movespeed must persist through death (MED-8)"
+    );
 
     // L25L +150 threshold (475 + 150 = 625) executes a 600 HP enemy hero!
     let foe2 = fx.spawn_seated(3, Team::Dire, HeroId::SVEN, (120, 0));

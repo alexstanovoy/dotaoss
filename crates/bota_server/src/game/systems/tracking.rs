@@ -132,6 +132,12 @@ impl World {
                 necro_t.facing = facing;
             }
 
+            if matches!(proj.payload, TrackingPayload::ConcussiveGrenade { .. })
+                && let Some(side) = self.team.get(entity).copied()
+            {
+                self.add_fow_viewer(side, next, rules::CONCUSSIVE_GRENADE_FOW_RADIUS, 1);
+            }
+
             if next == proj.last_pos {
                 self.resolve_tracking_impact(entity, proj);
                 if let TrackingPayload::Assassinate { .. } = proj.payload {

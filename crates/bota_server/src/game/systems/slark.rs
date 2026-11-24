@@ -71,7 +71,8 @@ impl World {
         let Some(st) = self.stats.get(c).copied() else {
             return false;
         };
-        let reach = st.attack_range + rules::units(rules::SALTWATER_SHIV_MELEE_BUFFER);
+        let reach = st.attack_range
+            + rules::units(rules::SALTWATER_SHIV_MELEE_BUFFER + rules::CAST_RANGE_MOTION_BUFFER);
         if lvl >= rules::SALTWATER_SHIV_MS_STEAL.len()
             || !self.alive(c)
             || self.disarmed(c)

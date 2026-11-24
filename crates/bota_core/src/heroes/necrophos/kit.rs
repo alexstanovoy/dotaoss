@@ -152,6 +152,7 @@ pub const DEATH_SEEKER: AbilityDef = AbilityDef {
     range: DEATH_SEEKER_RANGE,
     point: DEATH_SEEKER_CAST_POINT_MS,
     pierces: Pierces::No,
+    block: BlockTiming::Impact,
     root_disables: true,
     granted_by_shard: true,
     targets: TargetFilter::HEROES_AND_BASIC,

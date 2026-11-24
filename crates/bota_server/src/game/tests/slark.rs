@@ -453,6 +453,12 @@ fn slark_essence_shift_innate_drains_pierces_bkb_breaks_and_steals_permanent_agi
         slark_agi_base + 1,
         "permanent +1 Agility remains active after respawn"
     );
+    assert!(
+        bota_core::effect_def(EffectId::ESSENCE_SHIFT_DEBUFF)
+            .expect("def")
+            .kept_through_death,
+        "modifier_slark_essence_shift_debuff_counter must persist through death (MED-8)"
+    );
 }
 
 #[test]

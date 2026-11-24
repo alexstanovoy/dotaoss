@@ -964,7 +964,12 @@ fn scream_of_pain_on_invisible_enemy_projects_zero_projectiles_to_qop_team() {
     world.all_vision = false;
     world.put_modifier(
         foe,
-        Modifier::new(ModifierKind::RuneDisguise, Some(foe), None, Some(300)),
+        Modifier::new(
+            ModifierKind::ShadowDance { bonus_as: 0 },
+            Some(foe),
+            None,
+            Some(300),
+        ),
     );
     world.refresh_stats();
     world.refresh_sight();
@@ -975,6 +980,10 @@ fn scream_of_pain_on_invisible_enemy_projects_zero_projectiles_to_qop_team() {
 
     cast_for(&mut world, 0, SCREAM_OF_PAIN, Target::None);
     world.advance_trusted(&[]);
+    assert!(
+        !world.can_see_of(qop, foe),
+        "foe must remain invisible to QoP's team after cast"
+    );
     assert!(
         world.entities.iter().any(|e| world.tracking.contains(e)),
         "ScreamBolt must be in flight towards invisible foe"

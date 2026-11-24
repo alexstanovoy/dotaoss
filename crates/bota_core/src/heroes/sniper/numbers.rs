@@ -86,7 +86,10 @@ pub const CONCUSSIVE_GRENADE_KNOCKBACK_TICKS: u32 = SNIPER_CONCUSSIVE_GRENADE
     .first()
     .secs()
     .ticks();
-pub const CONCUSSIVE_GRENADE_SPEED: i32 = 1200;
+/// Concussive Grenade projectile speed (`2500` u/s in live Dota 7.42).
+pub const CONCUSSIVE_GRENADE_SPEED: i32 = 2500;
+/// Concussive Grenade projectile FoW vision radius (`375` u in live Dota 7.42).
+pub const CONCUSSIVE_GRENADE_FOW_RADIUS: i32 = 375;
 
 // --- Innate: Keen Scope ---
 pub const KEEN_SCOPE_BASE_MILLI: i32 = SNIPER_KEEN_SCOPE.value("bonus_damage_for_range").first().0;

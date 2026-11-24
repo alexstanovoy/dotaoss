@@ -443,3 +443,32 @@ fn sniper_full_kit_is_deterministic() {
     };
     assert_eq!(run(), run());
 }
+
+#[test]
+fn concussive_grenade_travels_at_2500_speed_with_375_fow_vision() {
+    assert_eq!(rules::CONCUSSIVE_GRENADE_SPEED, 2500);
+    assert_eq!(rules::CONCUSSIVE_GRENADE_FOW_RADIUS, 375);
+
+    let mut f = HeroTestFixture::new(HeroId::SNIPER, 500);
+    set_sniper_skills(&mut f, 12, 1, 1, 1, 1);
+    grant_shard(&mut f.world, f.hero);
+
+    let target = f.world.pos(f.foe).expect("foe pos");
+    f.cast(0, SLOT_D, Target::Pos(target));
+    // 0.1s cast point (3t) + 500u at 2500 u/s (6t) = 9t (at old 1200 u/s it took 16t).
+    f.step(5);
+    assert!(
+        f.world
+            .fow_viewers
+            .iter()
+            .any(|v| v.radius == rules::CONCUSSIVE_GRENADE_FOW_RADIUS),
+        "Concussive Grenade must provide 375u FoW vision in flight"
+    );
+    f.step(6);
+    assert!(
+        f.has_modifier(f.foe, |m| {
+            m.kind.effect_id() == EffectId::CONCUSSIVE_GRENADE_SLOW
+        }),
+        "Concussive Grenade must land within 11 ticks at 2500 u/s over 500u"
+    );
+}

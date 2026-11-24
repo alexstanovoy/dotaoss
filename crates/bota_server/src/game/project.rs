@@ -487,13 +487,32 @@ impl World {
             (ability(AbilityId::REQUIEM), Some(line.owner), None, None)
         } else if let Some(hook) = self.hook.get(entity) {
             (ability(AbilityId::MEAT_HOOK), Some(hook.owner), None, None)
-        } else if let Some(proj) = self.tracking.get(entity)
-            && matches!(proj.payload, crate::game::TrackingPayload::StormBolt { .. })
-        {
+        } else if let Some(proj) = self.tracking.get(entity) {
+            // AoE-homing projectiles that can acquire unseen/invisible targets must not
+            // leak an unseen enemy's location to the caster's team.
+            if matches!(
+                proj.payload,
+                crate::game::TrackingPayload::ScreamBolt { .. }
+                    | crate::game::TrackingPayload::DeathPulse { .. }
+                    | crate::game::TrackingPayload::EchoSlam { .. }
+                    | crate::game::TrackingPayload::ItemEffect {
+                        blockable: false,
+                        ..
+                    }
+            ) && viewer.is_some_and(|side| {
+                self.team.get(proj.target) != Some(&side) && !self.shows(side, proj.target)
+            }) {
+                return None;
+            }
+            let target = (!matches!(
+                proj.payload,
+                crate::game::TrackingPayload::ConcussiveGrenade { .. }
+            ))
+            .then_some(proj.target);
             (
-                ability(AbilityId::STORM_BOLT),
+                Some(proj.payload.inflictor()),
                 Some(proj.owner),
-                Some(proj.target),
+                target,
                 None,
             )
         } else {

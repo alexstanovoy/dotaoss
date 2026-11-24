@@ -583,3 +583,58 @@ fn death_pulse_respects_fog_privacy() {
     let _ = ally;
     let _ = EffectId::NECROPHOS_GHOST_SHROUD;
 }
+
+#[test]
+fn death_seeker_speed_is_1100_and_blocked_by_linkens_and_reflected_by_lotus() {
+    assert_eq!(
+        rules::DEATH_SEEKER_SPEED,
+        1100,
+        "Death Seeker speed is +175% bonus (2.75x) over 400 u/s Death Pulse = 1100 u/s"
+    );
+    assert_eq!(
+        bota_core::ability_def(AbilityId::DEATH_SEEKER)
+            .expect("def")
+            .block,
+        bota_core::BlockTiming::Impact
+    );
+
+    // 1. Linken's Sphere blocks Death Seeker on impact: Necrophos still lands, but
+    //    foe is NOT turned ethereal and takes no Death Pulse damage.
+    let mut f = HeroTestFixture::new(HeroId::NECROPHOS, 500);
+    set_necro_skills(&mut f.world, f.hero, 12, [4, 0, 0, 0]);
+    grant_shard(&mut f.world, f.hero);
+    give_spell_block(&mut f.world, f.foe);
+    let foe_hp_before = hp_of(&f.world, f.foe);
+
+    f.cast(0, 3, Target::Unit(wire_id(f.foe)));
+    f.step(25);
+    assert!(
+        !f.world.is_death_seeker_hidden(f.hero),
+        "Necrophos must still be released when Linken's blocks Death Seeker"
+    );
+    assert!(
+        !stats_of(&f.world, f.foe).ethereal,
+        "Linken's Sphere must block Death Seeker ethereal debuff"
+    );
+    assert!(
+        hp_of(&f.world, f.foe) >= foe_hp_before - Fixed::from_int(5),
+        "Linken's Sphere must prevent Death Seeker impact Death Pulse"
+    );
+
+    // 2. Lotus Orb Echo Shell reflects Death Seeker back at Necrophos (even without Shard on foe).
+    let mut f2 = HeroTestFixture::new(HeroId::NECROPHOS, 450);
+    set_necro_skills(&mut f2.world, f2.hero, 12, [4, 0, 0, 0]);
+    grant_shard(&mut f2.world, f2.hero);
+    f2.world.put_modifier(
+        f2.foe,
+        Modifier::new(ModifierKind::EchoShell, Some(f2.foe), None, Some(180)),
+    );
+    f2.world.refresh_stats();
+
+    f2.cast(0, 3, Target::Unit(wire_id(f2.foe)));
+    f2.step(25);
+    assert!(
+        stats_of(&f2.world, f2.hero).ethereal,
+        "Lotus Orb Echo Shell must reflect Death Seeker back onto Necrophos"
+    );
+}

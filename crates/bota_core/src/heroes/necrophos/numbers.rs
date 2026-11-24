@@ -101,12 +101,13 @@ pub const DEATH_SEEKER_COOLDOWN: [u32; 1] = ticks_of(NECROLYTE_DEATH_SEEKER.cool
 pub const DEATH_SEEKER_CAST_POINT_MS: u32 = NECROLYTE_DEATH_SEEKER.cast_point[0].0;
 /// Cast range of Death Seeker (`600`).
 pub const DEATH_SEEKER_RANGE: i32 = NECROLYTE_DEATH_SEEKER.cast_range[0];
-/// Speed multiplier percent of Death Seeker relative to Death Pulse (`175%` -> `700` u/s).
+/// Speed of Death Seeker (`+175%` bonus over Death Pulse -> `400 * 275 / 100 = 1100` u/s).
 pub const DEATH_SEEKER_SPEED: i32 = DEATH_PULSE_SPEED
-    * NECROLYTE_DEATH_SEEKER
-        .value("projectile_multiplier")
-        .first()
-        .int()
+    * (100
+        + NECROLYTE_DEATH_SEEKER
+            .value("projectile_multiplier")
+            .first()
+            .int())
     / 100;
 /// Ethereal duration applied to Death Seeker's target, in ticks (`2.5s` = 75 ticks).
 pub const DEATH_SEEKER_ETHEREAL_TICKS: u32 = NECROLYTE_DEATH_SEEKER

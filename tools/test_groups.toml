@@ -472,6 +472,7 @@ paths = [
     "crates/bota_server/src/game/tests/gyrocopter.rs",
     "crates/bota_server/src/game/tests/razor.rs",
     "crates/bota_server/src/game/tests/crystal_maiden.rs",
+    "crates/bota_server/src/game/tests/tracking.rs",
     "crates/bota_server/src/game/systems/tests/raze/**",
 ]
 tests = [{ crate = "bota_server", target = "lib", filters = [
@@ -493,6 +494,7 @@ tests = [{ crate = "bota_server", target = "lib", filters = [
     "game::tests::riki::",
     "game::tests::slark::",
     "game::tests::gyrocopter::",
+    "game::tests::tracking::",
     "game::tests::razor::",
     "game::tests::crystal_maiden::",
     "game::systems::tests::raze::",

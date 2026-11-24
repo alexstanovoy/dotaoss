@@ -241,7 +241,7 @@ impl World {
     }
 
     pub(crate) fn cast_death_seeker(&mut self, caster: Entity, target: Target) -> bool {
-        if !self.has_shard(caster) {
+        if !self.has_shard(caster) && !self.item_wave_c.reflecting {
             return false;
         }
         let ab = Ab::DEATH_SEEKER;
@@ -263,6 +263,7 @@ impl World {
             death_pulse_level: self.carried_level(caster, Ab::DEATH_PULSE),
             ethereal_ticks: r::DEATH_SEEKER_ETHEREAL_TICKS as u16,
             magic_resist_cut_pct: r::DEATH_SEEKER_MAGIC_RESIST_CUT as u8,
+            reflected: self.item_wave_c.reflecting,
         };
         let proj = Proj {
             owner: caster,
@@ -304,6 +305,7 @@ impl World {
             death_pulse_level: dp_lvl,
             ethereal_ticks: eth_ticks,
             magic_resist_cut_pct: mr_cut,
+            reflected,
         } = proj.payload
         else {
             return;
@@ -319,6 +321,18 @@ impl World {
         self.release_death_seeker(proj.owner, proj.last_pos);
         if self.alive(t) && !self.stats.get(t).is_some_and(|s| s.invulnerable) {
             let ally = self.team.get(proj.owner) == self.team.get(t);
+            let source_team = self.team.get(missile).copied().unwrap_or(Team::Neutral);
+            if !ally && !reflected {
+                self.reflect_ability_if_echo_shell(
+                    proj.owner,
+                    ab,
+                    1,
+                    Target::Unit(crate::game::wire_id(t)),
+                );
+            }
+            if !ally && self.try_spell_block(t, source_team) {
+                return;
+            }
             if ally || !self.is_spell_blocked(t, false) {
                 let kind = Mk::Ethereal {
                     pct: i32::from(mr_cut),
