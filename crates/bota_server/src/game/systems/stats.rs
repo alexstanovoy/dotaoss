@@ -616,6 +616,69 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             now.armor += Fixed::from_ratio(armor_base * mult_pct, 100_000);
             dragon_blood_regen_milli = regen_base * mult_pct / 100;
         }
+        // Warlock Golem 60% slow resistance (from Chaotic Offering `bonus_slow_resistance`).
+        if working().any(|h| h.kind.effect_id() == EffectId::WARLOCK_GOLEM_IMMOLATION) {
+            let sr = bota_core::heroes::warlock::data::WARLOCK_RAIN_OF_CHAOS
+                .value("bonus_slow_resistance")
+                .at(0)
+                .int()
+                .clamp(0, 99);
+            let keep = rules::NOMINAL_BP - sr * rules::NOMINAL_BP / 100;
+            sums.pace.slow_keep_bp = sums.pace.slow_keep_bp * keep / rules::NOMINAL_BP;
+            now.slow_resist_bp = rules::NOMINAL_BP - sums.pace.slow_keep_bp;
+        }
+        // Night Stalker's Hunter in the Night innate: bonus MS%, AS, and L15 Status Resistance
+        // during Night (breakable, AD-ready, scales with hero level and Aghanim's Scepter).
+        if night
+            && !wearer.broken
+            && let Some(book) = book
+            && book
+                .slots
+                .iter()
+                .any(|s| s.id == bota_proto::AbilityId::HUNTER_IN_THE_NIGHT && s.level > 0)
+        {
+            let has_scepter = seats
+                .iter()
+                .any(|s| s.unit == Some(entity) && s.upgrades.scepter_blessing)
+                || inventory.get(entity).is_some_and(|bag| {
+                    bag.slots
+                        .iter()
+                        .take(rules::INVENTORY_SLOTS)
+                        .flatten()
+                        .any(|stack| stack.id == bota_core::SCEPTER_ITEM && stack.mute == 0)
+                });
+            let data = &bota_core::heroes::night_stalker::data::NIGHT_STALKER_HUNTER_IN_THE_NIGHT;
+            let eval = |key: &str| -> i32 {
+                let val = data.value(key);
+                let mut out = val.talented(0, |b| {
+                    (b == "special_bonus_scepter" && has_scepter) || book.has_talent_key(b)
+                });
+                for &(_, bonus) in val.bonuses {
+                    if let bota_core::Bonus::HeroLevels { add, every } = bonus
+                        && wearer.hero_level > 0
+                        && every > 0
+                    {
+                        let steps = i32::from(wearer.hero_level / every);
+                        out = bota_core::Dec(out.0.saturating_add(add.0.saturating_mul(steps)));
+                    }
+                }
+                out.int()
+            };
+            let ms_pct = eval("bonus_movement_speed_pct_night");
+            let bonus_as = eval("bonus_attack_speed_night");
+            let sr_pct = eval("bonus_status_resist_night").clamp(0, 99);
+            if ms_pct != 0 {
+                sums.pace.change(ms_pct);
+            }
+            if bonus_as != 0 {
+                now.attack_speed += Fixed::from_int(bonus_as);
+            }
+            if sr_pct > 0 {
+                let keep = rules::NOMINAL_BP - sr_pct * rules::NOMINAL_BP / 100;
+                now.status_resist_bp = rules::NOMINAL_BP
+                    - (rules::NOMINAL_BP - now.status_resist_bp) * keep / rules::NOMINAL_BP;
+            }
+        }
         // Axe's One Man Army innate: +50% of final total armor as bonus Strength while solo
         // (or lingering for 3.0s). Strength does not grant armor, so there is no feedback loop.
         if !wearer.broken

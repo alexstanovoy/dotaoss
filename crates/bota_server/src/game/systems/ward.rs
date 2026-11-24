@@ -12,6 +12,7 @@ impl World {
         let entities = self.take_entity_snapshot();
         for entity in entities.iter().copied() {
             if lapsed.contains(&entity) {
+                self.on_warlock_imp_lapsed(entity);
                 self.despawn(entity);
                 continue;
             }

@@ -1087,6 +1087,8 @@ impl World {
                 self.on_attack_landed_greater_bash(by, on);
                 self.on_attack_landed_poison_touch(by, on);
                 self.on_attack_landed_undying(by, on);
+                self.on_attack_landed_night_stalker(by, on);
+                self.on_attack_landed_warlock(by, on, blow.dealt);
                 self.on_attack_landed_neutral(by, on, blow.dealt);
             }
             if self.wears_fountain_passive(by) {

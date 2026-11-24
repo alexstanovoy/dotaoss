@@ -816,6 +816,16 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::BLURRED,
             EffectId::FAN_OF_KNIVES,
             EffectId::MARK_OF_DEATH,
+            EffectId::NIGHT_STALKER_VOID,
+            EffectId::CRIPPLING_FEAR_AURA,
+            EffectId::CRIPPLING_FEAR,
+            EffectId::DARK_ASCENSION,
+            EffectId::FATAL_BONDS,
+            EffectId::SHADOW_WORD,
+            EffectId::UPHEAVAL,
+            EffectId::UPHEAVAL_ALLY,
+            EffectId::WARLOCK_GOLEM_IMMOLATION,
+            EffectId::WARLOCK_IMP_SPEED,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

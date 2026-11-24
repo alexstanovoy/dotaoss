@@ -1084,6 +1084,21 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(AbilityId::TOMBSTONE, cast_tombstone),
     cast_targeted!(AbilityId::UNDYING_BITE, cast_undying_bite),
     cast_self!(AbilityId::FLESH_GOLEM, cast_flesh_golem),
+    cast_targeted!(AbilityId::VOID, cast_void),
+    cast_self!(AbilityId::CRIPPLING_FEAR, cast_crippling_fear),
+    cast_targeted!(AbilityId::MIDNIGHT_FEAST, cast_midnight_feast),
+    (AbilityId::HUNTER_IN_THE_NIGHT, INERT),
+    cast_self!(AbilityId::DARK_ASCENSION, cast_dark_ascension),
+    cast_targeted!(AbilityId::FATAL_BONDS, cast_fatal_bonds),
+    cast_targeted!(AbilityId::SHADOW_WORD, cast_shadow_word),
+    cast_channeled!(
+        AbilityId::UPHEAVAL,
+        World::upheaval_begins,
+        World::upheaval_holds,
+        World::upheaval_ends
+    ),
+    (AbilityId::ELDRITCH_SUMMONING, INERT),
+    cast_targeted!(AbilityId::CHAOTIC_OFFERING, cast_chaotic_offering),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

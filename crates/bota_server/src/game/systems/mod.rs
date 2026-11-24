@@ -57,6 +57,7 @@ mod necrophos;
 mod neutral_cast;
 mod neutral_crafting;
 pub(crate) mod neutral_items_rt;
+mod night_stalker;
 mod objective;
 mod phantom_assassin;
 mod pudge;
@@ -101,6 +102,7 @@ mod viper;
 mod visibility;
 mod walk;
 mod ward;
+mod warlock;
 mod wave;
 mod witch_doctor;
 mod wraith_king;
@@ -132,6 +134,8 @@ pub(crate) use strike::InstantAttackSpec;
 pub use target::*;
 pub use ursa::EarthshockChargeTable;
 pub use visibility::*;
+#[cfg(test)]
+pub(crate) use warlock::{MAX_WARLOCK_GOLEMS_PER_OWNER, MAX_WARLOCK_IMPS_PER_OWNER};
 
 #[cfg(test)]
 mod tests;

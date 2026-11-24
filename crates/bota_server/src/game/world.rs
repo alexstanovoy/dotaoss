@@ -808,6 +808,7 @@ impl World {
             .retain(|d| d.caster != entity && d.target != entity);
         self.crystal_maiden.clone_hops.retain(|h| h.unit != entity);
         self.mana_drain_ends(entity, bota_proto::Target::None);
+        self.upheaval_ends(entity, bota_proto::Target::None);
         self.tricks_ends(entity, bota_proto::Target::None);
         self.break_meteor(entity);
         self.item_wave_e.manta_splits.retain(|s| s.hero != entity);
@@ -818,6 +819,9 @@ impl World {
                     | bota_core::ModifierKind::Pounce { .. }
                     | bota_core::ModifierKind::EyeOfTheStorm { .. }
                     | bota_core::ModifierKind::EarthshockHop { .. }
+            ) || matches!(
+                h.kind.effect_id(),
+                bota_proto::EffectId::DARK_ASCENSION | bota_proto::EffectId::CRIPPLING_FEAR_AURA
             )
         });
         if full {
@@ -1404,6 +1408,8 @@ impl World {
         self.tick_spirit_breaker();
         self.tick_dazzle();
         self.tick_undying();
+        self.tick_night_stalker();
+        self.tick_warlock();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1524,6 +1530,10 @@ impl World {
             .0
             .iter()
             .any(|z| z.ability == bota_proto::AbilityId::ECLIPSE && z.remaining_ticks > 0)
+            || self
+                .entities
+                .iter()
+                .any(|e| self.alive(e) && self.has_effect(e, bota_proto::EffectId::DARK_ASCENSION))
         {
             tod.night = true;
         }
@@ -1772,6 +1782,7 @@ impl World {
         self.on_damage_item_wave_e(&felt);
         self.on_damage_kraken_shell(&felt);
         self.on_damage_landed_neutral(&felt);
+        self.on_damage_warlock(&felt);
         if !self.hits.is_empty() {
             felt.extend(self.feel_hits());
         }

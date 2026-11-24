@@ -129,6 +129,11 @@ impl World {
                 at,
             );
         }
+        if id == AbilityId::UPHEAVAL {
+            let ch = bota_core::heroes::warlock::data::WARLOCK_UPHEAVAL.channel;
+            let at = usize::from(level.max(1) - 1).min(ch.len() - 1);
+            return ch[at].ticks();
+        }
         if let Some(value) = imported(id, "AbilityChannelTime") {
             let at = usize::from(level.max(1) - 1);
             return self.talented(entity, value, at).secs().ticks();

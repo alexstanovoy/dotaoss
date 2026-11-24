@@ -116,6 +116,10 @@ impl HeroId {
     pub const DRAGON_KNIGHT: HeroId = HeroId(32);
     /// Undying, the Almighty Dirge.
     pub const UNDYING: HeroId = HeroId(33);
+    /// Night Stalker, Balanar.
+    pub const NIGHT_STALKER: HeroId = HeroId(34);
+    /// Warlock, Demnok Lannik.
+    pub const WARLOCK: HeroId = HeroId(35);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -544,6 +548,26 @@ impl AbilityId {
     pub const CEASELESS_DIRGE: AbilityId = AbilityId(277);
     /// Undying's Flesh Golem (`undying_flesh_golem`): percentage Strength amplification, MS bonus, and plague/zombie on attack.
     pub const FLESH_GOLEM: AbilityId = AbilityId(278);
+    /// Night Stalker's Void (`night_stalker_void`): magical nuke, slow, and night ministun (Shard AoE).
+    pub const VOID: AbilityId = AbilityId(279);
+    /// Night Stalker's Crippling Fear (`night_stalker_crippling_fear`): silence and DPS aura around caster.
+    pub const CRIPPLING_FEAR: AbilityId = AbilityId(280);
+    /// Night Stalker's Midnight Feast (`night_stalker_midnight_feast`): creep devour and passive attack heal.
+    pub const MIDNIGHT_FEAST: AbilityId = AbilityId(281);
+    /// Night Stalker's Hunter in the Night (`night_stalker_hunter_in_the_night`): innate night MS/AS/status resist.
+    pub const HUNTER_IN_THE_NIGHT: AbilityId = AbilityId(282);
+    /// Night Stalker's Dark Ascension (`night_stalker_darkness`): forced night, flying movement/vision, bonus damage.
+    pub const DARK_ASCENSION: AbilityId = AbilityId(283);
+    /// Warlock's Fatal Bonds (`warlock_fatal_bonds`): links enemies to share damage taken.
+    pub const FATAL_BONDS: AbilityId = AbilityId(284);
+    /// Warlock's Shadow Word (`warlock_shadow_word`): AoE ally heal and enemy magical DoT.
+    pub const SHADOW_WORD: AbilityId = AbilityId(285);
+    /// Warlock's Upheaval (`warlock_upheaval`): channeled ramping AoE slow, magical DoT, and Shard Imps.
+    pub const UPHEAVAL: AbilityId = AbilityId(286);
+    /// Warlock's Eldritch Summoning (`warlock_eldritch_summoning`): innate spawning exploding Minor Imps.
+    pub const ELDRITCH_SUMMONING: AbilityId = AbilityId(287);
+    /// Warlock's Chaotic Offering (`warlock_rain_of_chaos`): BKB-piercing AoE stun and Warlock Golem summon.
+    pub const CHAOTIC_OFFERING: AbilityId = AbilityId(288);
 }
 
 /// Selects one purchasable item.
@@ -1499,6 +1523,26 @@ impl EffectId {
     pub const FLESH_GOLEM_PLAGUE: EffectId = EffectId(402);
     /// Undying's Ceaseless Dirge post-respawn marker (`modifier_undying_ceaseless_dirge_buff`).
     pub const CEASELESS_DIRGE_BUFF: EffectId = EffectId(403);
+    /// Night Stalker's Void movement and attack speed slow (`modifier_night_stalker_void`).
+    pub const NIGHT_STALKER_VOID: EffectId = EffectId(404);
+    /// Night Stalker's active Crippling Fear aura buff (`modifier_night_stalker_crippling_fear_aura`).
+    pub const CRIPPLING_FEAR_AURA: EffectId = EffectId(405);
+    /// Night Stalker's Crippling Fear silence debuff (`modifier_night_stalker_crippling_fear`).
+    pub const CRIPPLING_FEAR: EffectId = EffectId(406);
+    /// Night Stalker's Dark Ascension flight and bonus damage buff (`modifier_night_stalker_darkness`).
+    pub const DARK_ASCENSION: EffectId = EffectId(407);
+    /// Warlock's Fatal Bonds damage-sharing link (`modifier_warlock_fatal_bonds`).
+    pub const FATAL_BONDS: EffectId = EffectId(408);
+    /// Warlock's Shadow Word heal or magical DoT (`modifier_warlock_shadow_word`).
+    pub const SHADOW_WORD: EffectId = EffectId(409);
+    /// Warlock's Upheaval enemy slow (`modifier_warlock_upheaval`).
+    pub const UPHEAVAL: EffectId = EffectId(410);
+    /// Warlock's Upheaval allied attack speed buff (`modifier_warlock_upheaval_ally`).
+    pub const UPHEAVAL_ALLY: EffectId = EffectId(411);
+    /// Warlock Golem's Permanent Immolation and resistance aura (`modifier_warlock_golem_permanent_immolation`).
+    pub const WARLOCK_GOLEM_IMMOLATION: EffectId = EffectId(412);
+    /// Warlock Minor Imp hero-level movement speed scaling (`modifier_warlock_imp_speed`).
+    pub const WARLOCK_IMP_SPEED: EffectId = EffectId(413);
 }
 
 /// An index into a unit's ability slots, as listed in

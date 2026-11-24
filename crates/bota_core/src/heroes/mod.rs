@@ -45,6 +45,7 @@ pub mod lion;
 pub mod luna;
 pub mod mars;
 pub mod necrophos;
+pub mod night_stalker;
 pub mod phantom_assassin;
 pub mod pudge;
 pub mod queen_of_pain;
@@ -62,6 +63,7 @@ pub mod tidehunter;
 pub mod undying;
 pub mod ursa;
 pub mod viper;
+pub mod warlock;
 pub mod witch_doctor;
 pub mod wraith_king;
 pub mod zeus;
@@ -115,6 +117,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     dazzle::HERO,
     dragon_knight::HERO,
     undying::HERO,
+    night_stalker::HERO,
+    warlock::HERO,
 ];
 
 pub use antimage::ANTIMAGE;
@@ -151,6 +155,7 @@ pub use necrophos::{
     NECROPHOS, NECROPHOS_TALENTS, heartstopper_scepter_dps_milli, heartstopper_tick_damage,
     reapers_scythe_damage, sadist_regen_milli,
 };
+pub use night_stalker::NIGHT_STALKER;
 pub use phantom_assassin::PHANTOM_ASSASSIN;
 pub use pudge::{PUDGE, dismember_bite_damage, dismember_bite_tick};
 pub use shadow_fiend::{
@@ -176,6 +181,7 @@ pub use tidehunter::{
     anchor_smash_radius, kraken_shell_block, leviathans_catch_bonuses,
 };
 pub use viper::{VIPER, VIPER_TALENTS, nethertoxin_dps, predator_damage, viper_strike_slow};
+pub use warlock::{WARLOCK, WARLOCK_GOLEM_SCEPTER_UNITS, WARLOCK_GOLEM_UNITS, WARLOCK_IMP_UNIT};
 pub use witch_doctor::{
     WITCH_DOCTOR, WITCH_DOCTOR_TALENTS, death_ward_interval_third_ms, maledict_burst_damage,
     paralyzing_cask_damage,

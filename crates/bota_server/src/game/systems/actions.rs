@@ -278,6 +278,10 @@ impl World {
                 base
             };
         }
+        if id == bota_proto::AbilityId::SHADOW_WORD {
+            let r = bota_core::heroes::warlock::data::WARLOCK_SHADOW_WORD.cast_range;
+            return r[idx.min(r.len() - 1)];
+        }
         bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
     }
 

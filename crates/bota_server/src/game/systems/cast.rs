@@ -150,6 +150,7 @@ impl World {
             self.trigger_spell_cast_proc(entity, ability.id, target);
             if matches!(target, Target::Unit(_))
                 && ability.id != AbilityId::DEATH_SEEKER
+                && !(ability.id == AbilityId::VOID && self.has_shard(entity))
                 && matches!(def.block, bota_core::BlockTiming::Cast)
             {
                 self.reflect_ability_if_echo_shell(entity, ability.id, ability.level, target);

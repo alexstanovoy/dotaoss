@@ -72,6 +72,9 @@ impl World {
         if !self.alive(caster) {
             return None;
         }
+        if ability == AbilityId::VOID && self.has_shard(caster) {
+            return Some(false);
+        }
         let Target::Unit(id) = target else {
             return (ability == AbilityId::SINISTER_GAZE && self.has_scepter(caster))
                 .then_some(false);
@@ -92,6 +95,7 @@ impl World {
                     AbilityId::MANA_DRAIN | AbilityId::PHANTOM_STRIKE | AbilityId::PLANAR_POCKET
                 )
                 && on != caster)
+            || (own && ability == AbilityId::SHADOW_WORD)
         {
             return Some(false);
         }

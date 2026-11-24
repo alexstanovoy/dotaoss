@@ -1,0 +1,339 @@
+//! Night Stalker (`npc_dota_hero_night_stalker`) abilities: Void, Crippling Fear,
+//! Midnight Feast, Hunter in the Night (innate), and Dark Ascension.
+
+use bota_core::heroes::night_stalker::data::{
+    NIGHT_STALKER_CRIPPLING_FEAR, NIGHT_STALKER_DARKNESS, NIGHT_STALKER_HUNTER_IN_THE_NIGHT,
+    NIGHT_STALKER_MIDNIGHT_FEAST, NIGHT_STALKER_VOID,
+};
+use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, ability_def, rules};
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
+
+use crate::engine::Entity;
+use crate::game::{Modifier, World};
+
+/// Void night-time ministun duration (0.1s = 3 ticks).
+const VOID_NIGHT_MINISTUN_TICKS: u32 = 3;
+
+/// Crippling Fear aura silence linger duration (0.5s = 15 ticks).
+const CRIPPLING_FEAR_LINGER_TICKS: u32 = 15;
+
+impl World {
+    fn heal_with_restoration(&mut self, unit: Entity, amount: Fixed) {
+        if amount <= Fixed::ZERO || !self.alive(unit) {
+            return;
+        }
+        let healed = super::restoration::heal(
+            unit,
+            amount,
+            None,
+            &self.stats,
+            &mut self.health,
+            &mut self.modifiers,
+        );
+        if healed > Fixed::ZERO {
+            self.tell_healed(
+                (unit, Inflictor::Ability(AbilityId::MIDNIGHT_FEAST)),
+                unit,
+                healed.to_int(),
+                0,
+            );
+        }
+    }
+
+    fn apply_void_to(&mut self, caster: Entity, victim: Entity, level: usize, night: bool) {
+        let dmg = self.ab_int(caster, &NIGHT_STALKER_VOID, "damage", level);
+        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
+        self.push_spell_hit(
+            Some(caster),
+            AbilityId::VOID,
+            victim,
+            dmg,
+            DamageKind::Magical,
+            amp,
+        );
+
+        if self.is_debuff_immune(victim) || self.stats.get(victim).is_some_and(|s| s.spell_immune) {
+            return;
+        }
+        let slow_ms = self.ab_int(caster, &NIGHT_STALKER_VOID, "movespeed_slow", level);
+        let slow_as = self.ab_int(caster, &NIGHT_STALKER_VOID, "attackspeed_slow", level);
+        let dur_key = if night {
+            "duration_night"
+        } else {
+            "duration_day"
+        };
+        let dur = self.ab_ticks(caster, &NIGHT_STALKER_VOID, dur_key, level);
+        let slow = ModifierKind::StatMod {
+            effect: EffectId::NIGHT_STALKER_VOID,
+            dispel: Dispel::Basic,
+            delta: StatDelta {
+                move_speed_pct: -(slow_ms as i16),
+                attack_speed: -(slow_as as i16),
+                ..StatDelta::ZERO
+            },
+            flags: ModFlags::NONE,
+            stackable: false,
+        };
+        self.apply_ability_mod(victim, slow, Some(caster), AbilityId::VOID, Some(dur));
+        if night {
+            self.apply_ability_mod(
+                victim,
+                ModifierKind::Stunned,
+                Some(caster),
+                AbilityId::VOID,
+                Some(VOID_NIGHT_MINISTUN_TICKS),
+            );
+        }
+        self.refresh_stats_of(victim);
+    }
+
+    /// Q — Void: Magical nuke + MS/AS slow (longer duration and 0.1s ministun at Night).
+    /// With Aghanim's Shard (`cast_radius > 0`), becomes a ground/unit-targeted AoE spell.
+    pub(crate) fn cast_void(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+        let cast_radius = self.ab_int(caster, &NIGHT_STALKER_VOID, "cast_radius", level);
+        let night = self.time_of_day().night;
+        if cast_radius > 0 {
+            let Some((_, aim, _)) = self.validate_point_cast(caster, AbilityId::VOID, target, None)
+            else {
+                return false;
+            };
+            for enemy in self.enemies_in_radius(caster, aim, cast_radius, true) {
+                self.apply_void_to(caster, enemy, level, night);
+            }
+            return true;
+        }
+        let Some(uc) = self.validate_unit_cast(caster, AbilityId::VOID, target, None, false) else {
+            return false;
+        };
+        self.apply_void_to(caster, uc.target, level, night);
+        true
+    }
+
+    /// W — Crippling Fear: undispellable aura around caster silencing and dealing Magical DPS
+    /// to nearby enemies (longer duration at Night).
+    pub(crate) fn cast_crippling_fear(&mut self, caster: Entity, level: usize) -> bool {
+        if !self.alive(caster) {
+            return false;
+        }
+        let night = self.time_of_day().night;
+        let dur_key = if night {
+            "duration_night"
+        } else {
+            "duration_day"
+        };
+        let dur = self.ab_ticks(caster, &NIGHT_STALKER_CRIPPLING_FEAR, dur_key, level);
+        self.put_modifier(
+            caster,
+            Modifier {
+                cached_radius: Some(level as i32),
+                ..Modifier::new(
+                    ModifierKind::StatMod {
+                        effect: EffectId::CRIPPLING_FEAR_AURA,
+                        dispel: Dispel::No,
+                        delta: StatDelta::ZERO,
+                        flags: ModFlags::NONE,
+                        stackable: false,
+                    },
+                    Some(caster),
+                    Some(Inflictor::Ability(AbilityId::CRIPPLING_FEAR)),
+                    Some(dur),
+                )
+            },
+        );
+        self.pulse_crippling_fear_silence(caster, level);
+        true
+    }
+
+    fn pulse_crippling_fear_silence(&mut self, caster: Entity, level: usize) {
+        let Some(pos) = self.pos(caster).filter(|_| self.alive(caster)) else {
+            return;
+        };
+        let radius = self.ab_int(caster, &NIGHT_STALKER_CRIPPLING_FEAR, "radius", level);
+        let silence = ModifierKind::StatMod {
+            effect: EffectId::CRIPPLING_FEAR,
+            dispel: Dispel::No,
+            delta: StatDelta::ZERO,
+            flags: ModFlags::SILENCED,
+            stackable: false,
+        };
+        for enemy in self.enemies_in_radius(caster, pos, radius, true) {
+            if self.is_debuff_immune(enemy) || self.stats.get(enemy).is_some_and(|s| s.spell_immune)
+            {
+                continue;
+            }
+            self.apply_ability_mod(
+                enemy,
+                silence,
+                Some(caster),
+                AbilityId::CRIPPLING_FEAR,
+                Some(CRIPPLING_FEAR_LINGER_TICKS),
+            );
+            self.refresh_stats_of(enemy);
+        }
+    }
+
+    /// E — Midnight Feast active: devours an enemy or neutral non-ancient creep during Night,
+    /// killing it instantly and restoring a percentage of the caster's max HP and max Mana.
+    pub(crate) fn cast_midnight_feast(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        target: Target,
+    ) -> bool {
+        if !self.time_of_day().night {
+            return false;
+        }
+        let Some(uc) =
+            self.validate_unit_cast(caster, AbilityId::MIDNIGHT_FEAST, target, None, false)
+        else {
+            return false;
+        };
+        let is_creep = matches!(
+            self.kind.get(uc.target).copied(),
+            Some(
+                UnitKind::CreepMelee
+                    | UnitKind::CreepRanged
+                    | UnitKind::CreepFlagbearer
+                    | UnitKind::CreepSiege
+                    | UnitKind::CreepNeutral
+            )
+        );
+        let is_ancient = self.def.get(uc.target).is_some_and(|d| d.0.ancient);
+        if !is_creep || is_ancient {
+            return false;
+        }
+        self.kill_by_hp_removal(caster, uc.target);
+        let hp_pct = self.ab_int(caster, &NIGHT_STALKER_MIDNIGHT_FEAST, "hp_restore", level);
+        let mp_pct = self.ab_int(caster, &NIGHT_STALKER_MIDNIGHT_FEAST, "mp_restore", level);
+        if let Some(st) = self.stats.get(caster).copied() {
+            let heal = Fixed {
+                raw: (i64::from(st.max_hp.raw) * i64::from(hp_pct) / 100) as i32,
+            };
+            self.heal_with_restoration(caster, heal);
+            let mana_add = Fixed {
+                raw: (i64::from(st.max_mana.raw) * i64::from(mp_pct) / 100) as i32,
+            };
+            if mana_add > Fixed::ZERO
+                && let Some(m) = self.mana.get_mut(caster)
+            {
+                m.mana = (m.mana + mana_add).min(st.max_mana);
+            }
+        }
+        true
+    }
+
+    /// E — Midnight Feast passive: heals the attacker on attack landed (breakable, AD-ready).
+    pub(crate) fn on_attack_landed_night_stalker(&mut self, by: Entity, on: Entity) {
+        let lvl = self.carried_level(by, AbilityId::MIDNIGHT_FEAST);
+        if lvl == 0
+            || self.broken(by)
+            || self.wears_illusion(by)
+            || !self.alive(by)
+            || self.structure(on)
+            || self.kind.get(on) == Some(&UnitKind::Ward)
+        {
+            return;
+        }
+        let idx = usize::from(lvl - 1);
+        let heal = self.ab_int(by, &NIGHT_STALKER_MIDNIGHT_FEAST, "attack_heal", idx);
+        if heal > 0 {
+            self.heal_with_restoration(by, Fixed::from_int(heal));
+        }
+    }
+
+    /// R — Dark Ascension: forces artificial Night, grants flying movement/vision and bonus
+    /// attack damage. With Aghanim's Scepter, refreshes basic ability cooldowns.
+    pub(crate) fn cast_dark_ascension(&mut self, caster: Entity, level: usize) -> bool {
+        if !self.alive(caster) {
+            return false;
+        }
+        let dur = self.ab_ticks(caster, &NIGHT_STALKER_DARKNESS, "duration", level);
+        let bonus_dmg = self.ab_int(caster, &NIGHT_STALKER_DARKNESS, "bonus_damage", level);
+        self.apply_ability_mod(
+            caster,
+            ModifierKind::StatMod {
+                effect: EffectId::DARK_ASCENSION,
+                dispel: Dispel::No,
+                delta: StatDelta {
+                    damage: bonus_dmg as i16,
+                    ..StatDelta::ZERO
+                },
+                flags: ModFlags::FLYING.and(ModFlags::FREE_PATHING),
+                stackable: false,
+            },
+            Some(caster),
+            AbilityId::DARK_ASCENSION,
+            Some(dur),
+        );
+        let reset_cds = self.carried_level(caster, AbilityId::HUNTER_IN_THE_NIGHT) > 0
+            && self.ab_int(
+                caster,
+                &NIGHT_STALKER_HUNTER_IN_THE_NIGHT,
+                "reset_cooldowns",
+                0,
+            ) > 0;
+        if reset_cds && let Some(book) = self.abilities.get_mut(caster) {
+            for slot in &mut book.slots {
+                if slot.id != AbilityId::DARK_ASCENSION
+                    && ability_def(slot.id).is_some_and(|d| !d.ultimate)
+                {
+                    slot.cooldown = 0;
+                }
+            }
+        }
+        self.refresh_stats();
+        true
+    }
+
+    /// Per-tick pass for Night Stalker: ticks active Crippling Fear auras (silence + Magical DPS).
+    pub(crate) fn tick_night_stalker(&mut self) {
+        let mut active: Vec<(Entity, usize, u32)> = Vec::new();
+        for e in self.entities.iter() {
+            if !self.alive(e) || self.is_swallowed(e) {
+                continue;
+            }
+            let Some(mods) = self.modifiers.get(e) else {
+                continue;
+            };
+            for held in mods.active() {
+                if held.kind.effect_id() == EffectId::CRIPPLING_FEAR_AURA
+                    && let (Some(left), Some(total)) = (held.ticks_left, held.ticks_total)
+                {
+                    let lvl = held.cached_radius.unwrap_or(0).max(0) as usize;
+                    active.push((e, lvl, total.saturating_sub(left)));
+                }
+            }
+        }
+        for (caster, lvl, elapsed) in active {
+            self.pulse_crippling_fear_silence(caster, lvl);
+            let tick_rate = self
+                .ab_ticks(caster, &NIGHT_STALKER_CRIPPLING_FEAR, "tick_rate", lvl)
+                .max(1);
+            if elapsed == 0 || !elapsed.is_multiple_of(tick_rate) {
+                continue;
+            }
+            let Some(pos) = self.pos(caster) else {
+                continue;
+            };
+            let radius = self.ab_int(caster, &NIGHT_STALKER_CRIPPLING_FEAR, "radius", lvl);
+            let dps = self.ab_int(caster, &NIGHT_STALKER_CRIPPLING_FEAR, "dps", lvl);
+            let beats_per_sec = (rules::TICKS_PER_SECOND / tick_rate).max(1) as i32;
+            let beat = (elapsed / tick_rate).saturating_sub(1) as i32;
+            let beat_dmg = (dps * (beat + 1)) / beats_per_sec - (dps * beat) / beats_per_sec;
+            if beat_dmg <= 0 {
+                continue;
+            }
+            let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
+            for enemy in self.enemies_in_radius(caster, pos, radius, true) {
+                self.push_spell_hit(
+                    Some(caster),
+                    AbilityId::CRIPPLING_FEAR,
+                    enemy,
+                    beat_dmg,
+                    DamageKind::Magical,
+                    amp,
+                );
+            }
+        }
+    }
+}
