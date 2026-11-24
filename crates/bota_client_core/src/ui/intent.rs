@@ -83,6 +83,18 @@ pub enum Intent {
     SelectUnit(Option<EntityId>),
     /// Pick a seat's body; twice pins.
     SelectSeat(SlotId),
+    /// Replace the current selection with a group of controllable units.
+    SelectGroup(Vec<EntityId>),
+    /// Toggle a controllable unit in or out of the current selection group (Shift+click).
+    ToggleSelectUnit(EntityId),
+    /// Add controllable units to the current selection group (Shift+box-select or Shift+group).
+    AddSelectGroup(Vec<EntityId>),
+    /// Select all living controllable non-courier units; twice pins the camera.
+    SelectAllUnits,
+    /// Select all living controllable non-courier units except one's own hero; twice pins.
+    SelectOtherUnits,
+    /// Cycle the focused unit within `selected_group` (or across controllable units when 1 is selected).
+    CycleSelected { reverse: bool },
     /// Watch through the next eyes: a live spectator asks the server, a
     /// replay watches as the next seat.
     NextEyes,
@@ -110,19 +122,19 @@ impl App {
         match intent {
             Intent::Smart { at, unit } => self.smart(at, unit),
             Intent::AttackAt { at, unit } => self.attack_at(at, unit),
-            Intent::MoveTo(at) => self.send_order(Order::Move {
+            Intent::MoveTo(at) => self.send_movement_order(Order::Move {
                 target: Target::Pos(world_vec(at)),
             }),
-            Intent::MoveDirection(at) => self.send_order(Order::MoveDirection {
+            Intent::MoveDirection(at) => self.send_movement_order(Order::MoveDirection {
                 toward: world_vec(at),
             }),
-            Intent::AttackMoveTo(at) => self.send_order(Order::Attack {
+            Intent::AttackMoveTo(at) => self.send_movement_order(Order::Attack {
                 target: Target::Pos(world_vec(at)),
             }),
-            Intent::Stop => self.send_order(Order::Move {
+            Intent::Stop => self.send_movement_order(Order::Move {
                 target: Target::None,
             }),
-            Intent::Hold => self.send_order(Order::Attack {
+            Intent::Hold => self.send_movement_order(Order::Attack {
                 target: Target::None,
             }),
             Intent::Press { slot, ctrl } => self.press_slot(slot, ctrl),
@@ -203,6 +215,12 @@ impl App {
                 let again = self.tapped_twice(Tap::Seat(seat));
                 self.choose(body, again);
             }
+            Intent::SelectGroup(units) => self.select_group(units),
+            Intent::ToggleSelectUnit(id) => self.toggle_select_unit(id),
+            Intent::AddSelectGroup(units) => self.add_select_group(units),
+            Intent::SelectAllUnits => self.select_all_units(),
+            Intent::SelectOtherUnits => self.select_other_units(),
+            Intent::CycleSelected { reverse } => self.cycle_selected(reverse),
             Intent::NextEyes => self.next_eyes(),
             Intent::PickHero(hero) => self
                 .source
@@ -322,14 +340,14 @@ impl App {
             Some(target) => Target::Unit(target),
             None => Target::Pos(world_vec(at)),
         };
-        self.send_order(Order::Attack { target });
+        self.send_movement_order(Order::Attack { target });
     }
 
     /// A smart click: an enemy found is attacked, one of this side's own is
     /// followed, an item lying there is picked up, open ground is walked to.
     fn smart(&mut self, at: (f32, f32), unit: Option<EntityId>) {
         let Some(view) = self.view() else {
-            self.send_order(Order::Move {
+            self.send_movement_order(Order::Move {
                 target: Target::Pos(world_vec(at)),
             });
             return;
@@ -355,7 +373,245 @@ impl App {
                 target: Target::Pos(world_vec(at)),
             }
         };
+        self.send_movement_order(order);
+    }
+
+    /// Dispatches a movement or combat order to all controllable non-courier units when
+    /// `self.unified_orders` is active, to each unit in `self.selected_group` when multiple
+    /// controllable units are selected, or to the single active ordering unit otherwise.
+    fn send_movement_order(&mut self, order: Order) {
+        if self.unified_orders {
+            let units = self.controllable_units(true, false);
+            if !units.is_empty() {
+                for id in units {
+                    self.send_order_to(Some(id), order);
+                }
+                return;
+            }
+        }
+        if self.controls_selection() && self.selected_group.len() > 1 {
+            let units = self.selected_group.clone();
+            for id in units {
+                if self.is_living_controllable(id) {
+                    self.send_order_to(Some(id), order);
+                }
+            }
+            return;
+        }
         self.send_order(order);
+    }
+
+    /// Replaces the current selection with a filtered, deduplicated group of living controllable units.
+    fn select_group(&mut self, units: Vec<EntityId>) {
+        let my_hero = self.my_hero();
+        let mut hero_first = Vec::new();
+        let mut others = Vec::new();
+        for id in units {
+            if !self.is_living_controllable(id) || hero_first.contains(&id) || others.contains(&id)
+            {
+                continue;
+            }
+            if Some(id) == my_hero {
+                hero_first.push(id);
+            } else {
+                others.push(id);
+            }
+        }
+        hero_first.extend(others);
+        hero_first.truncate(crate::ui::app::MAX_SELECTED_UNITS);
+        if hero_first.is_empty() {
+            return;
+        }
+        self.selected = hero_first.first().copied();
+        self.selected_group = hero_first;
+        self.selection_controllable = true;
+        self.clear_cursor();
+    }
+
+    /// Toggles `id` in or out of the current controllable selection group.
+    fn toggle_select_unit(&mut self, id: EntityId) {
+        if self.selection_controllable && self.selected_group.contains(&id) {
+            if self.selected_group.len() > 1 {
+                self.selected_group.retain(|&u| u != id);
+                if self.selected == Some(id) {
+                    self.selected = self.selected_group.first().copied();
+                }
+                self.clear_cursor();
+            }
+            return;
+        }
+        if !self.is_living_controllable(id) {
+            return;
+        }
+        if !self.controls_selection() || (self.selected.is_some() && !self.selection_controllable) {
+            self.selected_group.clear();
+            self.selected = None;
+        } else {
+            let mut kept = std::mem::take(&mut self.selected_group);
+            kept.retain(|&u| self.is_living_controllable(u));
+            self.selected_group = kept;
+            if self.selected_group.is_empty()
+                && let Some(cur) = self
+                    .selected
+                    .filter(|&u| self.is_living_controllable(u))
+                    .or_else(|| {
+                        self.my_standing_hero()
+                            .filter(|&u| self.is_living_controllable(u))
+                    })
+            {
+                self.selected_group.push(cur);
+                self.selected = Some(cur);
+            }
+        }
+        if !self.selected_group.contains(&id)
+            && self.selected_group.len() < crate::ui::app::MAX_SELECTED_UNITS
+        {
+            self.selected_group.push(id);
+        }
+        if !self.selected_group.is_empty() {
+            if self
+                .selected
+                .is_none_or(|sel| !self.selected_group.contains(&sel))
+            {
+                self.selected = self.selected_group.first().copied();
+            }
+            self.selection_controllable = true;
+            self.clear_cursor();
+        }
+    }
+
+    /// Adds controllable living units to the current controllable selection group.
+    fn add_select_group(&mut self, units: Vec<EntityId>) {
+        let incoming: Vec<EntityId> = units
+            .into_iter()
+            .filter(|&id| self.is_living_controllable(id))
+            .collect();
+        if incoming.is_empty() {
+            return;
+        }
+        if !self.controls_selection() || (self.selected.is_some() && !self.selection_controllable) {
+            self.selected_group.clear();
+            self.selected = None;
+        } else {
+            let mut kept = std::mem::take(&mut self.selected_group);
+            kept.retain(|&u| self.is_living_controllable(u));
+            self.selected_group = kept;
+            if self.selected_group.is_empty()
+                && let Some(cur) = self
+                    .selected
+                    .filter(|&u| self.is_living_controllable(u))
+                    .or_else(|| {
+                        self.my_standing_hero()
+                            .filter(|&u| self.is_living_controllable(u))
+                    })
+            {
+                self.selected_group.push(cur);
+                self.selected = Some(cur);
+            }
+        }
+        let my_hero = self.my_hero();
+        for id in incoming {
+            if self.selected_group.contains(&id) {
+                continue;
+            }
+            if self.selected_group.len() >= crate::ui::app::MAX_SELECTED_UNITS {
+                break;
+            }
+            if Some(id) == my_hero && self.selected_group.is_empty() {
+                self.selected_group.insert(0, id);
+            } else {
+                self.selected_group.push(id);
+            }
+        }
+        if !self.selected_group.is_empty() {
+            if self
+                .selected
+                .is_none_or(|sel| !self.selected_group.contains(&sel))
+            {
+                self.selected = self.selected_group.first().copied();
+            }
+            self.selection_controllable = true;
+            self.clear_cursor();
+        }
+    }
+
+    /// Selects all living controllable non-courier units, pinning the camera on a double-tap.
+    fn select_all_units(&mut self) {
+        let again = self.tapped_twice(Tap::AllUnits);
+        let mut units = self.controllable_units(true, false);
+        units.truncate(crate::ui::app::MAX_SELECTED_UNITS);
+        if units.is_empty() {
+            return;
+        }
+        let first = units.first().copied();
+        self.selected = first;
+        self.selected_group = units;
+        self.selection_controllable = true;
+        self.clear_cursor();
+        if again {
+            self.pin_to(first);
+        }
+    }
+
+    /// Selects all living controllable non-courier units except one's own hero, pinning on a double-tap.
+    fn select_other_units(&mut self) {
+        let again = self.tapped_twice(Tap::OtherUnits);
+        let mut units = self.controllable_units(false, false);
+        units.truncate(crate::ui::app::MAX_SELECTED_UNITS);
+        if units.is_empty() {
+            return;
+        }
+        let first = units.first().copied();
+        self.selected = first;
+        self.selected_group = units;
+        self.selection_controllable = true;
+        self.clear_cursor();
+        if again {
+            self.pin_to(first);
+        }
+    }
+
+    /// Cycles the focused unit within `selected_group`, or across controllable units when at most one is selected.
+    fn cycle_selected(&mut self, reverse: bool) {
+        if !self.controls_selection() {
+            return;
+        }
+        if self.selected_group.len() > 1 {
+            let len = self.selected_group.len();
+            let cur = self
+                .selected
+                .and_then(|sel| self.selected_group.iter().position(|&id| id == sel))
+                .unwrap_or(0);
+            let next = if reverse {
+                (cur + len - 1) % len
+            } else {
+                (cur + 1) % len
+            };
+            self.selected = Some(self.selected_group[next]);
+            self.clear_cursor();
+            return;
+        }
+        let all = self.controllable_units(true, false);
+        if all.len() > 1 {
+            let len = all.len();
+            let cur_id = self.commanded();
+            let next_idx = match cur_id.and_then(|id| all.iter().position(|&u| u == id)) {
+                Some(cur) => {
+                    if reverse {
+                        (cur + len - 1) % len
+                    } else {
+                        (cur + 1) % len
+                    }
+                }
+                None => 0,
+            };
+            let chosen = all[next_idx];
+            self.selected = Some(chosen);
+            self.selected_group.clear();
+            self.selected_group.push(chosen);
+            self.selection_controllable = true;
+            self.clear_cursor();
+        }
     }
 
     /// Puts a bag item out at a world point. Whoever the panel is about puts
@@ -579,7 +835,15 @@ impl App {
             .ordering_unit()
             .and_then(|id| self.view()?.unit(id)?.owner)
             .is_some_and(|owner| self.created_seat(owner));
-        (self.my_standing_hero().is_some() || drives_created)
+        let drives_living = self
+            .ordering_unit()
+            .is_some_and(|id| self.is_living_controllable(id))
+            || (self.selection_controllable
+                && self
+                    .selected_group
+                    .iter()
+                    .any(|&id| self.is_living_controllable(id)));
+        (self.my_standing_hero().is_some() || drives_created || drives_living)
             && self.controls_selection()
             && self.over.is_none()
             && matches!(self.source, Source::Live(_))

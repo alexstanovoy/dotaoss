@@ -240,7 +240,16 @@ pub enum Tap {
     Unit(EntityId),
     /// A seat, clicked in the top bar.
     Seat(SlotId),
+    /// The key for all controllable non-courier units.
+    AllUnits,
+    /// The key for all controllable non-courier units other than one's own hero.
+    OtherUnits,
+    /// A control group key `0..10`.
+    ControlGroup(u8),
 }
+
+/// Maximum number of controllable units that can be held in a multi-unit selection or control group.
+pub const MAX_SELECTED_UNITS: usize = 32;
 
 /// Seconds after one press within which a second makes a pair.
 pub const DOUBLE_TAP: f32 = 0.35;
@@ -649,11 +658,19 @@ pub struct App {
     /// Whether the orders given now wait their turn in the unit's queue: the
     /// front end holds it while the player holds Shift, as in Dota.
     pub queueing: bool,
+    /// Whether movement and combat orders are issued to all controllable non-courier units:
+    /// the front end holds it while the player holds Ctrl with unified orders enabled.
+    pub unified_orders: bool,
     /// Which channels keep the orders given to the hero back until they end
     /// (Dota's "Require Hold/Stop" options).
     pub channel_stops: crate::ui::ChannelStops,
     /// The order kept back by a channel, to carry out when it ends.
     pub(crate) held_order: Option<IssuedOrder>,
+    /// Ordered list of currently selected units (capped at [`MAX_SELECTED_UNITS`], deduplicated).
+    pub selected_group: Vec<EntityId>,
+    /// Whether `selected_group` holds a controllable unit selection rather than an inspected
+    /// non-controllable unit.
+    pub(crate) selection_controllable: bool,
     /// The unit picked, if one is. Nothing picked means one's own hero.
     pub selected: Option<EntityId>,
     /// What the camera is pinned to. Nothing means a free camera.
@@ -747,8 +764,11 @@ impl App {
             seat: Seat::watching(SESSION_OPTIONS),
             attack_move_armed: false,
             queueing: false,
+            unified_orders: false,
             channel_stops: crate::ui::ChannelStops::default(),
             held_order: None,
+            selected_group: Vec::new(),
+            selection_controllable: false,
             selected: None,
             pinned: None,
             tapped: None,
@@ -1045,6 +1065,8 @@ impl App {
     /// Resets UI state tied to the watched viewer (live spectator eyes or replay POV).
     pub(crate) fn on_viewer_changed(&mut self) {
         self.clear_cursor();
+        self.selected_group.clear();
+        self.selection_controllable = false;
         self.selected = None;
         self.pinned = self.pov.map(Pin::Hero);
         self.held_order = None;
@@ -1163,17 +1185,107 @@ impl App {
         self.selected.or_else(|| self.my_hero())
     }
 
+    /// The currently selected units in group order.
+    pub fn selected_units(&self) -> &[EntityId] {
+        &self.selected_group
+    }
+
+    /// Whether `id` is currently focused or part of the multi-unit selection group.
+    pub fn is_selected(&self, id: EntityId) -> bool {
+        self.selected == Some(id) || self.selected_group.contains(&id)
+    }
+
+    /// Focuses `id` within the active selection group without dropping the remaining units.
+    pub fn focus_selected(&mut self, id: EntityId) {
+        if self.selected_group.contains(&id) {
+            self.selected = Some(id);
+            self.clear_cursor();
+        }
+    }
+
+    /// Whether `id` is a living, visible, selectable unit in the current view that this seat drives.
+    pub fn is_living_controllable(&self, id: EntityId) -> bool {
+        if Some(id) == self.my_hero() && self.my_standing_hero().is_none() {
+            return false;
+        }
+        self.view().and_then(|view| view.unit(id)).is_some_and(|u| {
+            u.hp > 0
+                && bota_core::kind_def(u.kind).selectable
+                && self.drives(u.id)
+                && self.sees(u.seen_by)
+        })
+    }
+
+    /// Whether `id` is the hero unit of our own seat or a cheat-created seat we control.
+    pub(crate) fn is_own_or_created_hero(&self, id: EntityId) -> bool {
+        self.view().is_some_and(|view| {
+            view.players
+                .iter()
+                .any(|p| p.unit == Some(id) && self.controls_seat(p.slot))
+        })
+    }
+
+    /// All living, visible, selectable units in the current view that this seat drives,
+    /// optionally including `self.my_hero()` and courier units, sorted stably by:
+    /// own hero first, then other hero/illusion units, then summons/creeps/wards, then courier,
+    /// with tie-breaking by `EntityId`.
+    pub fn controllable_units(&self, include_hero: bool, include_courier: bool) -> Vec<EntityId> {
+        let Some(view) = self.view() else {
+            return Vec::new();
+        };
+        let my_hero = self.my_hero();
+        let mut units: Vec<(u8, EntityId)> = view
+            .units
+            .iter()
+            .filter(|u| {
+                u.hp > 0
+                    && bota_core::kind_def(u.kind).selectable
+                    && self.drives(u.id)
+                    && self.sees(u.seen_by)
+                    && (include_hero || Some(u.id) != my_hero)
+                    && (include_courier || u.kind != UnitKind::Courier)
+            })
+            .map(|u| {
+                let rank = if Some(u.id) == my_hero {
+                    0
+                } else if u.kind == UnitKind::Hero {
+                    1
+                } else if u.kind != UnitKind::Courier {
+                    2
+                } else {
+                    3
+                };
+                (rank, u.id)
+            })
+            .collect();
+        units.sort_by_key(|&(rank, id)| (rank, id));
+        units.into_iter().map(|(_, id)| id).collect()
+    }
+
     /// Picks a unit, and pins the camera to it when `again` says the same
     /// thing was reached for twice. Picking alone never moves the camera.
     pub fn choose(&mut self, unit: Option<EntityId>, again: bool) {
         self.selected = unit;
+        self.selected_group.clear();
+        if let Some(id) = unit {
+            self.selected_group.push(id);
+            self.selection_controllable =
+                self.is_living_controllable(id) || self.is_own_or_created_hero(id);
+        } else {
+            self.selection_controllable = false;
+        }
         self.clear_cursor();
         if again {
-            self.pinned = unit.map(|id| match self.hero_seat(id) {
-                Some(slot) => Pin::Hero(slot),
-                None => Pin::Unit(id),
-            });
+            self.pin_to(unit);
         }
+    }
+
+    /// Pins the camera to `unit` (or clears the pin when `None`).
+    pub fn pin_to(&mut self, unit: Option<EntityId>) {
+        self.pinned = unit.map(|id| match self.hero_seat(id) {
+            Some(slot) => Pin::Hero(slot),
+            None => Pin::Unit(id),
+        });
     }
 
     /// Which seat a unit is the standing hero of, if it is one.
@@ -1478,7 +1590,9 @@ impl App {
             self.held_order = Some(issued);
             return None;
         }
-        if bota_core::order_queues(issued.order)
+        let for_my_hero = issued.unit.is_none() || issued.unit == self.my_hero();
+        if for_my_hero
+            && bota_core::order_queues(issued.order)
             && !issued.queue
             && !self.kept_through_channel(&issued)
         {
@@ -1645,6 +1759,7 @@ impl App {
         if self.my_standing_hero().is_none() {
             self.held_order = None;
         }
+        self.prune_selected_group();
         // The events of snapshots the server skipped for a slow client, so
         // no popup, sound or feed line is lost.
         let skipped = session_skipped(self.seat.session());
@@ -1658,6 +1773,52 @@ impl App {
             self.derived.snapshot(view);
         }
         self.launch_cues();
+    }
+
+    /// Prunes units from `selected_group` that died, disappeared from the view, or are no longer
+    /// controllable, advancing `self.selected` to the next remaining unit.
+    fn prune_selected_group(&mut self) {
+        if self.selected_group.is_empty() || !self.selection_controllable {
+            return;
+        }
+        if self.selected_group.len() == 1 && self.is_own_or_created_hero(self.selected_group[0]) {
+            return;
+        }
+        let prev_idx = self
+            .selected
+            .and_then(|sel| self.selected_group.iter().position(|&id| id == sel))
+            .unwrap_or(0);
+        let mut kept = Vec::with_capacity(self.selected_group.len());
+        let mut removed_before = 0usize;
+        for (i, &id) in self.selected_group.iter().enumerate() {
+            if self.is_living_controllable(id) {
+                kept.push(id);
+            } else if i < prev_idx {
+                removed_before += 1;
+            }
+        }
+        if kept.len() == self.selected_group.len() {
+            return;
+        }
+        self.selected_group = kept;
+        if self.selected_group.is_empty() {
+            if let Some(hero) = self.my_standing_hero() {
+                self.selected = Some(hero);
+                self.selected_group.push(hero);
+                self.selection_controllable = true;
+            } else {
+                self.selected = None;
+                self.selection_controllable = false;
+            }
+            self.clear_cursor();
+        } else if self
+            .selected
+            .is_none_or(|sel| !self.selected_group.contains(&sel))
+        {
+            let next_idx = prev_idx.saturating_sub(removed_before) % self.selected_group.len();
+            self.selected = Some(self.selected_group[next_idx]);
+            self.clear_cursor();
+        }
     }
 
     /// Shows a refused order, on the slot that earned it.

@@ -50,7 +50,8 @@ impl App {
     /// given unqueued to the body that is neither a stop or a hold, nor a cast
     /// or use that leaves a channel be, nor one the channel goes on through.
     pub(crate) fn held_by_channel(&self, issued: &IssuedOrder) -> bool {
-        if issued.queue || issued.unit.is_some() || !bota_core::order_queues(issued.order) {
+        let for_my_hero = issued.unit.is_none() || issued.unit == self.my_hero();
+        if issued.queue || !for_my_hero || !bota_core::order_queues(issued.order) {
             return false;
         }
         if matches!(
@@ -74,7 +75,8 @@ impl App {
     /// warped through). Such an order is neither kept back nor forgets one
     /// kept back.
     pub(crate) fn kept_through_channel(&self, issued: &IssuedOrder) -> bool {
-        if issued.queue || issued.unit.is_some() {
+        let for_my_hero = issued.unit.is_none() || issued.unit == self.my_hero();
+        if issued.queue || !for_my_hero {
             return false;
         }
         let Some(view) = self.view() else {

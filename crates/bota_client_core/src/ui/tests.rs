@@ -5174,3 +5174,487 @@ fn unrestricted_spectator_and_next_eyes_pov_switch_flushes_last_seen_tracks() {
     assert_eq!(replay.fog_team(), None);
     assert!(replay.unrestricted_spectator());
 }
+
+struct RecordingLink {
+    sent: std::rc::Rc<std::cell::RefCell<Vec<bota_proto::OutgoingOrder>>>,
+}
+
+impl crate::ui::app::LiveLink for RecordingLink {
+    fn poll(&mut self) -> Vec<bota_proto::ServerMsg> {
+        Vec::new()
+    }
+
+    fn send(&mut self, msg: &bota_proto::ClientMsg) -> std::io::Result<()> {
+        if let bota_proto::ClientMsg::Order {
+            seq,
+            unit,
+            order,
+            seen,
+            queue,
+        } = *msg
+        {
+            self.sent.borrow_mut().push(bota_proto::OutgoingOrder {
+                seq,
+                unit,
+                order,
+                seen: seen.unwrap_or(0),
+                queue,
+            });
+        }
+        Ok(())
+    }
+
+    fn is_closed(&self) -> bool {
+        false
+    }
+}
+
+fn recording_app() -> (
+    App,
+    std::rc::Rc<std::cell::RefCell<Vec<bota_proto::OutgoingOrder>>>,
+) {
+    let sent = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let mut app = App::new(crate::ui::app::Source::Live(Box::new(RecordingLink {
+        sent: sent.clone(),
+    })));
+    app.my_slot = Some(SlotId(0));
+    app.handle(a_match_start());
+    (app, sent)
+}
+
+#[test]
+fn multi_select_group_filters_deduplicates_caps_and_toggles() {
+    use crate::ui::app::MAX_SELECTED_UNITS;
+    use crate::ui::intent::Intent;
+
+    let mut app = a_started_app();
+    let hero = owned(1, UnitKind::Hero, Some(SlotId(0)));
+    let ill1 = owned(2, UnitKind::Hero, Some(SlotId(0)));
+    let ill2 = owned(3, UnitKind::Hero, Some(SlotId(0)));
+    let dead_ill_id = EntityId {
+        idx: 4,
+        generation: 1,
+    };
+    let mut enemy = owned(5, UnitKind::CreepMelee, None);
+    enemy.team = Team::Dire;
+    enemy.hero = None;
+
+    let mut units = vec![hero.clone(), ill1.clone(), ill2.clone(), enemy.clone()];
+    let mut extra_ids = Vec::new();
+    for idx in 10..50 {
+        let u = owned(idx, UnitKind::Hero, Some(SlotId(0)));
+        extra_ids.push(u.id);
+        units.push(u);
+    }
+    units.sort_by_key(|u| u.id);
+    app.handle(snapshot_of(
+        1,
+        units,
+        vec![a_seat(SlotId(0), Some(hero.id))],
+    ));
+    assert!(!app.lost, "snapshot accepted");
+
+    // SelectGroup filters dead/enemy units, deduplicates, and places own hero first.
+    app.act(Intent::SelectGroup(vec![
+        enemy.id,
+        dead_ill_id,
+        ill1.id,
+        hero.id,
+        ill1.id,
+        ill2.id,
+    ]));
+    assert_eq!(app.selected, Some(hero.id));
+    assert_eq!(app.selected_units(), &[hero.id, ill1.id, ill2.id]);
+    assert!(app.is_selected(hero.id));
+    assert!(app.is_selected(ill1.id));
+    assert!(!app.is_selected(enemy.id));
+
+    // SelectGroup with all invalid units leaves existing selection intact.
+    app.act(Intent::SelectGroup(vec![enemy.id, dead_ill_id]));
+    assert_eq!(app.selected_units(), &[hero.id, ill1.id, ill2.id]);
+
+    // SelectGroup caps at MAX_SELECTED_UNITS.
+    let mut big_group = vec![hero.id, ill1.id, ill2.id];
+    big_group.extend(extra_ids.iter().copied());
+    app.act(Intent::SelectGroup(big_group));
+    assert_eq!(app.selected_units().len(), MAX_SELECTED_UNITS);
+    assert_eq!(app.selected, Some(hero.id));
+
+    // ToggleSelectUnit removes units while len > 1, and keeps at least 1 unit when toggling the last.
+    app.act(Intent::SelectGroup(vec![hero.id, ill1.id]));
+    app.act(Intent::ToggleSelectUnit(ill2.id));
+    assert_eq!(app.selected_units(), &[hero.id, ill1.id, ill2.id]);
+
+    app.act(Intent::ToggleSelectUnit(hero.id));
+    assert_eq!(app.selected_units(), &[ill1.id, ill2.id]);
+    assert_eq!(app.selected, Some(ill1.id));
+
+    app.act(Intent::ToggleSelectUnit(ill1.id));
+    assert_eq!(app.selected_units(), &[ill2.id]);
+    assert_eq!(app.selected, Some(ill2.id));
+
+    // Toggling the sole remaining unit keeps it selected.
+    app.act(Intent::ToggleSelectUnit(ill2.id));
+    assert_eq!(app.selected_units(), &[ill2.id]);
+    assert_eq!(app.selected, Some(ill2.id));
+
+    // AddSelectGroup appends controllable living units without duplicates.
+    app.act(Intent::AddSelectGroup(vec![ill2.id, ill1.id, enemy.id]));
+    assert_eq!(app.selected_units(), &[ill2.id, ill1.id]);
+    assert_eq!(app.selected, Some(ill2.id));
+}
+
+#[test]
+fn multi_select_all_other_cycle_and_snapshot_pruning() {
+    use crate::ui::intent::Intent;
+
+    let mut app = a_started_app();
+    let hero = owned(1, UnitKind::Hero, Some(SlotId(0)));
+    let ill1 = owned(2, UnitKind::Hero, Some(SlotId(0)));
+    let ill2 = owned(3, UnitKind::Hero, Some(SlotId(0)));
+    let courier = owned(4, UnitKind::Courier, Some(SlotId(0)));
+
+    app.handle(snapshot_of(
+        1,
+        vec![hero.clone(), ill1.clone(), ill2.clone(), courier.clone()],
+        vec![a_seat(SlotId(0), Some(hero.id))],
+    ));
+
+    // SelectAllUnits selects hero + illusions, excluding courier.
+    app.act(Intent::SelectAllUnits);
+    assert_eq!(app.selected_units(), &[hero.id, ill1.id, ill2.id]);
+    assert_eq!(app.selected, Some(hero.id));
+
+    // SelectOtherUnits selects illusions, excluding hero and courier.
+    app.act(Intent::SelectOtherUnits);
+    assert_eq!(app.selected_units(), &[ill1.id, ill2.id]);
+    assert_eq!(app.selected, Some(ill1.id));
+
+    // CycleSelected wraps forward and backward within selected_group without changing selected_group.
+    app.act(Intent::SelectAllUnits);
+    assert_eq!(app.selected, Some(hero.id));
+    app.act(Intent::CycleSelected { reverse: false });
+    assert_eq!(app.selected, Some(ill1.id));
+    assert_eq!(app.selected_units(), &[hero.id, ill1.id, ill2.id]);
+    app.act(Intent::CycleSelected { reverse: false });
+    assert_eq!(app.selected, Some(ill2.id));
+    app.act(Intent::CycleSelected { reverse: false });
+    assert_eq!(app.selected, Some(hero.id));
+    app.act(Intent::CycleSelected { reverse: true });
+    assert_eq!(app.selected, Some(ill2.id));
+
+    // When only 1 unit is selected, CycleSelected cycles through controllable_units(true, false).
+    app.act(Intent::SelectHero);
+    assert_eq!(app.selected_units(), &[hero.id]);
+    app.act(Intent::CycleSelected { reverse: false });
+    assert_eq!(app.selected, Some(ill1.id));
+    assert_eq!(app.selected_units(), &[ill1.id]);
+    app.act(Intent::CycleSelected { reverse: false });
+    assert_eq!(app.selected, Some(ill2.id));
+    app.act(Intent::CycleSelected { reverse: true });
+    assert_eq!(app.selected, Some(ill1.id));
+
+    // Pruning on snapshot when the focused unit dies advances selected to the next live unit.
+    app.act(Intent::SelectAllUnits);
+    app.act(Intent::CycleSelected { reverse: false });
+    assert_eq!(app.selected, Some(ill1.id));
+
+    // Next snapshot: ill1 is gone (died).
+    app.handle(snapshot_of(
+        2,
+        vec![hero.clone(), ill2.clone(), courier.clone()],
+        vec![a_seat(SlotId(0), Some(hero.id))],
+    ));
+    assert_eq!(app.selected_units(), &[hero.id, ill2.id]);
+    assert_eq!(app.selected, Some(ill2.id));
+
+    // Next snapshot: ill2 loses control.
+    let mut lost_ill2 = ill2.clone();
+    lost_ill2.owner = None;
+    app.handle(snapshot_of(
+        3,
+        vec![hero.clone(), lost_ill2, courier],
+        vec![a_seat(SlotId(0), Some(hero.id))],
+    ));
+    assert_eq!(app.selected_units(), &[hero.id]);
+    assert_eq!(app.selected, Some(hero.id));
+}
+
+#[test]
+fn multi_select_order_dispatch_and_unified_orders() {
+    use crate::ui::intent::Intent;
+
+    let (mut app, sent) = recording_app();
+    let mut hero = owned(1, UnitKind::Hero, Some(SlotId(0)));
+    hero.abilities = vec![an_ability(1, 0, 50, false, false)];
+    hero.abilities[0].aim = Aim::Own;
+    let mut ill1 = owned(2, UnitKind::Hero, Some(SlotId(0)));
+    ill1.abilities = hero.abilities.clone();
+    let mut ill2 = owned(3, UnitKind::Hero, Some(SlotId(0)));
+    ill2.abilities = hero.abilities.clone();
+    let mut courier = owned(4, UnitKind::Courier, Some(SlotId(0)));
+    courier.hero = None;
+    let mut enemy = owned(5, UnitKind::CreepMelee, None);
+    enemy.team = Team::Dire;
+    enemy.hero = None;
+
+    app.handle(snapshot_of(
+        1,
+        vec![
+            hero.clone(),
+            ill1.clone(),
+            ill2.clone(),
+            courier.clone(),
+            enemy.clone(),
+        ],
+        vec![a_seat(SlotId(0), Some(hero.id))],
+    ));
+    assert!(!app.lost, "snapshot accepted");
+
+    // Select group [hero, ill1, ill2] and test MoveTo, AttackMoveTo, Smart, Stop, Hold.
+    app.act(Intent::SelectGroup(vec![hero.id, ill1.id, ill2.id]));
+    sent.borrow_mut().clear();
+
+    app.act(Intent::MoveTo((1200.0, 1400.0)));
+    {
+        let batch = sent.borrow();
+        assert_eq!(batch.len(), 3);
+        let units: Vec<_> = batch.iter().map(|o| o.unit).collect();
+        assert_eq!(units, vec![Some(hero.id), Some(ill1.id), Some(ill2.id)]);
+        assert!(batch.iter().all(|o| matches!(
+            o.order,
+            Order::Move {
+                target: Target::Pos(_)
+            }
+        )));
+    }
+
+    sent.borrow_mut().clear();
+    app.queueing = true;
+    app.act(Intent::AttackMoveTo((1500.0, 1600.0)));
+    app.queueing = false;
+    {
+        let batch = sent.borrow();
+        assert_eq!(batch.len(), 3);
+        assert!(batch.iter().all(|o| o.queue
+            && matches!(
+                o.order,
+                Order::Attack {
+                    target: Target::Pos(_)
+                }
+            )));
+    }
+
+    sent.borrow_mut().clear();
+    app.act(Intent::Smart {
+        at: (2000.0, 2000.0),
+        unit: Some(enemy.id),
+    });
+    {
+        let batch = sent.borrow();
+        assert_eq!(batch.len(), 3);
+        assert!(batch.iter().all(|o| {
+            o.order
+                == Order::Attack {
+                    target: Target::Unit(enemy.id),
+                }
+        }));
+    }
+
+    sent.borrow_mut().clear();
+    app.act(Intent::Stop);
+    assert_eq!(sent.borrow().len(), 3);
+    assert!(sent.borrow().iter().all(|o| {
+        o.order
+            == Order::Move {
+                target: Target::None,
+            }
+    }));
+
+    sent.borrow_mut().clear();
+    app.act(Intent::Hold);
+    assert_eq!(sent.borrow().len(), 3);
+    assert!(sent.borrow().iter().all(|o| {
+        o.order
+            == Order::Attack {
+                target: Target::None,
+            }
+    }));
+
+    // Unified orders: select ONLY the hero, set unified_orders = true -> dispatches to hero, ill1, ill2 (excluding courier).
+    app.act(Intent::SelectHero);
+    assert_eq!(app.selected_units(), &[hero.id]);
+    app.unified_orders = true;
+    sent.borrow_mut().clear();
+    app.act(Intent::MoveTo((3000.0, 3000.0)));
+    {
+        let batch = sent.borrow();
+        assert_eq!(batch.len(), 3);
+        let units: Vec<_> = batch.iter().map(|o| o.unit).collect();
+        assert_eq!(units, vec![Some(hero.id), Some(ill1.id), Some(ill2.id)]);
+    }
+
+    // Ability cast (Intent::Press) still targets ONLY the focused unit even with unified_orders = true and a multi-unit group selected.
+    app.act(Intent::SelectGroup(vec![hero.id, ill1.id, ill2.id]));
+    app.act(Intent::CycleSelected { reverse: false });
+    assert_eq!(app.selected, Some(ill1.id));
+    sent.borrow_mut().clear();
+    app.act(Intent::Press {
+        slot: Slot::Ability(0),
+        ctrl: false,
+    });
+    {
+        let batch = sent.borrow();
+        assert_eq!(batch.len(), 1);
+        assert_eq!(batch[0].unit, Some(ill1.id));
+        assert!(matches!(batch[0].order, Order::Cast { .. }));
+    }
+}
+
+#[test]
+fn multi_select_and_unified_orders_preserve_held_order_on_channelling_hero() {
+    use crate::ui::ChannelStops;
+    use crate::ui::intent::Intent;
+
+    let (mut app, sent) = recording_app();
+    app.channel_stops = ChannelStops {
+        teleport: true,
+        channels: true,
+    };
+    let mut hero = owned(1, UnitKind::Hero, Some(SlotId(0)));
+    hero.statuses = StatusFlags {
+        bits: StatusFlags::CHANNELLING,
+    };
+    let ill1 = owned(2, UnitKind::Hero, Some(SlotId(0)));
+    let ill2 = owned(3, UnitKind::Hero, Some(SlotId(0)));
+
+    app.handle(snapshot_of(
+        1,
+        vec![hero.clone(), ill1.clone(), ill2.clone()],
+        vec![a_seat(SlotId(0), Some(hero.id))],
+    ));
+
+    // Multi-unit selection with channelling hero first: MoveTo holds the hero's order in held_order
+    // while immediately dispatching MoveTo to ill1 and ill2 without wiping held_order.
+    app.act(Intent::SelectGroup(vec![hero.id, ill1.id, ill2.id]));
+    sent.borrow_mut().clear();
+    app.act(Intent::MoveTo((1800.0, 2200.0)));
+    {
+        let batch = sent.borrow();
+        let units: Vec<_> = batch.iter().map(|o| o.unit).collect();
+        assert_eq!(units, vec![Some(ill1.id), Some(ill2.id)]);
+    }
+    let held = app
+        .held_order
+        .expect("channelling hero order must not be wiped by subsequent illusion orders");
+    assert_eq!(held.unit, Some(hero.id));
+    assert!(matches!(
+        held.order,
+        Order::Move {
+            target: Target::Pos(_)
+        }
+    ));
+
+    // Ctrl unified orders while only an illusion is selected also preserve held_order on the channelling hero.
+    app.held_order = None;
+    app.choose(Some(ill1.id), false);
+    app.unified_orders = true;
+    sent.borrow_mut().clear();
+    app.act(Intent::MoveTo((2400.0, 2600.0)));
+    {
+        let batch = sent.borrow();
+        let units: Vec<_> = batch.iter().map(|o| o.unit).collect();
+        assert_eq!(units, vec![Some(ill1.id), Some(ill2.id)]);
+    }
+    let held = app
+        .held_order
+        .expect("unified order must hold the channelling hero's order without wiping it");
+    assert_eq!(held.unit, Some(hero.id));
+
+    // When the hero's channel finishes on the next snapshot, the preserved held_order is sent for the hero.
+    hero.statuses = StatusFlags::default();
+    sent.borrow_mut().clear();
+    app.handle(snapshot_of(
+        2,
+        vec![hero.clone(), ill1, ill2],
+        vec![a_seat(SlotId(0), Some(hero.id))],
+    ));
+    assert!(app.held_order.is_none());
+    {
+        let batch = sent.borrow();
+        assert_eq!(batch.len(), 1);
+        assert_eq!(batch[0].unit, Some(hero.id));
+    }
+}
+
+#[test]
+fn multi_select_gives_orders_to_living_illusions_while_own_hero_is_dead() {
+    use crate::ui::intent::Intent;
+
+    let (mut app, sent) = recording_app();
+    let hero = owned(1, UnitKind::Hero, Some(SlotId(0)));
+    let ill1 = owned(2, UnitKind::Hero, Some(SlotId(0)));
+
+    let mut dead_seat = a_seat(SlotId(0), Some(hero.id));
+    dead_seat.respawn_left = 300;
+    // While the hero is dead, only the living illusion stands in view.units.
+    app.handle(snapshot_of(1, vec![ill1.clone()], vec![dead_seat]));
+    assert!(!app.lost, "snapshot accepted");
+
+    // When only the dead hero is selected (implicitly or explicitly via SelectHero), gives_orders() is false.
+    assert!(!app.gives_orders());
+    app.act(Intent::SelectHero);
+    assert_eq!(app.selected, Some(hero.id));
+    assert!(!app.gives_orders());
+
+    // Selecting the living illusion while the hero is dead enables gives_orders() and dispatches orders to it.
+    app.act(Intent::SelectGroup(vec![hero.id, ill1.id]));
+    assert_eq!(app.selected_units(), &[ill1.id]);
+    assert_eq!(app.selected, Some(ill1.id));
+    assert!(app.gives_orders());
+
+    sent.borrow_mut().clear();
+    app.act(Intent::MoveTo((1500.0, 1500.0)));
+    {
+        let batch = sent.borrow();
+        assert_eq!(batch.len(), 1);
+        assert_eq!(batch[0].unit, Some(ill1.id));
+    }
+}
+
+#[test]
+fn multi_select_toggle_and_add_seed_from_implicit_standing_hero_before_f1() {
+    use crate::ui::intent::Intent;
+
+    let mut app = a_started_app();
+    let hero = owned(1, UnitKind::Hero, Some(SlotId(0)));
+    let ill1 = owned(2, UnitKind::Hero, Some(SlotId(0)));
+    let ill2 = owned(3, UnitKind::Hero, Some(SlotId(0)));
+
+    app.handle(snapshot_of(
+        1,
+        vec![hero.clone(), ill1.clone(), ill2.clone()],
+        vec![a_seat(SlotId(0), Some(hero.id))],
+    ));
+
+    // Before pressing F1, selected is None and selected_group is empty.
+    assert_eq!(app.selected, None);
+    assert!(app.selected_units().is_empty());
+
+    // Shift+clicking (ToggleSelectUnit) an illusion seeds from the implicit standing hero first.
+    app.act(Intent::ToggleSelectUnit(ill1.id));
+    assert_eq!(app.selected_units(), &[hero.id, ill1.id]);
+    assert_eq!(app.selected, Some(hero.id));
+
+    // Reset to initial unchosen state and verify Shift+boxing (AddSelectGroup) also seeds from the implicit hero.
+    let mut app2 = a_started_app();
+    app2.handle(snapshot_of(
+        1,
+        vec![hero.clone(), ill1.clone(), ill2.clone()],
+        vec![a_seat(SlotId(0), Some(hero.id))],
+    ));
+    assert_eq!(app2.selected, None);
+    app2.act(Intent::AddSelectGroup(vec![ill1.id, ill2.id]));
+    assert_eq!(app2.selected_units(), &[hero.id, ill1.id, ill2.id]);
+    assert_eq!(app2.selected, Some(hero.id));
+}
