@@ -11,7 +11,7 @@ use crate::{
     TargetTeam, UnitTargets as T,
 };
 
-pub(crate) const NPC_DOTA_HERO_SVEN: HeroData = HeroData {
+pub const NPC_DOTA_HERO_SVEN: HeroData = HeroData {
     key: "npc_dota_hero_sven",
     primary: Some(Attribute::Strength),
     strength: D::of("24"),
@@ -58,7 +58,7 @@ pub(crate) const NPC_DOTA_HERO_SVEN: HeroData = HeroData {
     ],
 };
 
-pub(crate) const SVEN_STORM_BOLT: AbilityData = AbilityData {
+pub const SVEN_STORM_BOLT: AbilityData = AbilityData {
     key: "sven_storm_bolt",
     behavior: B::UNIT_TARGET.and(B::AOE).and(B::IGNORE_BACKSWING),
     cast_point: &[
@@ -131,7 +131,7 @@ pub(crate) const SVEN_STORM_BOLT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SVEN_GREAT_CLEAVE: AbilityData = AbilityData {
+pub const SVEN_GREAT_CLEAVE: AbilityData = AbilityData {
     key: "sven_great_cleave",
     behavior: B::PASSIVE,
     pierces_immunity: Some(true),
@@ -156,7 +156,7 @@ pub(crate) const SVEN_GREAT_CLEAVE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SVEN_WARCRY: AbilityData = AbilityData {
+pub const SVEN_WARCRY: AbilityData = AbilityData {
     key: "sven_warcry",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
     cast_point: &[Ms::secs("0"), Ms::secs("0"), Ms::secs("0"), Ms::secs("0")],
@@ -224,7 +224,7 @@ pub(crate) const SVEN_WARCRY: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SVEN_GODS_STRENGTH: AbilityData = AbilityData {
+pub const SVEN_GODS_STRENGTH: AbilityData = AbilityData {
     key: "sven_gods_strength",
     behavior: B::NO_TARGET.and(B::IGNORE_BACKSWING),
     ultimate: true,
@@ -257,7 +257,7 @@ pub(crate) const SVEN_GODS_STRENGTH: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SVEN_WRATH_OF_GOD: AbilityData = AbilityData {
+pub const SVEN_WRATH_OF_GOD: AbilityData = AbilityData {
     key: "sven_wrath_of_god",
     behavior: B::PASSIVE.and(B::FORCE_NO_INNATE_UI).and(B::HIDDEN),
     innate: true,

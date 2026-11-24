@@ -6,7 +6,7 @@
 
 use crate::{AbilityData, AbilityValue as V, Behavior as B, Dec as D};
 
-pub(crate) const SPECIAL_BONUS_ARMOR_5: AbilityData = AbilityData {
+pub const SPECIAL_BONUS_ARMOR_5: AbilityData = AbilityData {
     key: "special_bonus_armor_5",
     behavior: B::PASSIVE,
     max_level: 1,
@@ -14,7 +14,7 @@ pub(crate) const SPECIAL_BONUS_ARMOR_5: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SPECIAL_BONUS_SPELL_LIFESTEAL_8: AbilityData = AbilityData {
+pub const SPECIAL_BONUS_SPELL_LIFESTEAL_8: AbilityData = AbilityData {
     key: "special_bonus_spell_lifesteal_8",
     behavior: B::PASSIVE,
     max_level: 1,
@@ -22,7 +22,7 @@ pub(crate) const SPECIAL_BONUS_SPELL_LIFESTEAL_8: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SPECIAL_BONUS_MOVEMENT_SPEED_20: AbilityData = AbilityData {
+pub const SPECIAL_BONUS_MOVEMENT_SPEED_20: AbilityData = AbilityData {
     key: "special_bonus_movement_speed_20",
     behavior: B::PASSIVE,
     max_level: 1,
@@ -30,7 +30,7 @@ pub(crate) const SPECIAL_BONUS_MOVEMENT_SPEED_20: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SPECIAL_BONUS_STRENGTH_7: AbilityData = AbilityData {
+pub const SPECIAL_BONUS_STRENGTH_7: AbilityData = AbilityData {
     key: "special_bonus_strength_7",
     behavior: B::PASSIVE,
     max_level: 1,
@@ -38,7 +38,7 @@ pub(crate) const SPECIAL_BONUS_STRENGTH_7: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SPECIAL_BONUS_ATTACK_DAMAGE_35: AbilityData = AbilityData {
+pub const SPECIAL_BONUS_ATTACK_DAMAGE_35: AbilityData = AbilityData {
     key: "special_bonus_attack_damage_35",
     behavior: B::PASSIVE,
     max_level: 1,
@@ -46,7 +46,7 @@ pub(crate) const SPECIAL_BONUS_ATTACK_DAMAGE_35: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SPECIAL_BONUS_STRENGTH_15: AbilityData = AbilityData {
+pub const SPECIAL_BONUS_STRENGTH_15: AbilityData = AbilityData {
     key: "special_bonus_strength_15",
     behavior: B::PASSIVE,
     max_level: 1,
@@ -54,7 +54,7 @@ pub(crate) const SPECIAL_BONUS_STRENGTH_15: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SPECIAL_BONUS_HP_175: AbilityData = AbilityData {
+pub const SPECIAL_BONUS_HP_175: AbilityData = AbilityData {
     key: "special_bonus_hp_175",
     behavior: B::PASSIVE,
     max_level: 1,
@@ -62,7 +62,7 @@ pub(crate) const SPECIAL_BONUS_HP_175: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SPECIAL_BONUS_ATTACK_BASE_DAMAGE_25: AbilityData = AbilityData {
+pub const SPECIAL_BONUS_ATTACK_BASE_DAMAGE_25: AbilityData = AbilityData {
     key: "special_bonus_attack_base_damage_25",
     behavior: B::PASSIVE,
     max_level: 1,
@@ -70,7 +70,7 @@ pub(crate) const SPECIAL_BONUS_ATTACK_BASE_DAMAGE_25: AbilityData = AbilityData 
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SPECIAL_BONUS_SPELL_AOE_50: AbilityData = AbilityData {
+pub const SPECIAL_BONUS_SPELL_AOE_50: AbilityData = AbilityData {
     key: "special_bonus_spell_aoe_50",
     behavior: B::PASSIVE,
     max_level: 1,
@@ -78,7 +78,7 @@ pub(crate) const SPECIAL_BONUS_SPELL_AOE_50: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SPECIAL_BONUS_HP_200: AbilityData = AbilityData {
+pub const SPECIAL_BONUS_HP_200: AbilityData = AbilityData {
     key: "special_bonus_hp_200",
     behavior: B::PASSIVE,
     max_level: 1,
@@ -86,7 +86,7 @@ pub(crate) const SPECIAL_BONUS_HP_200: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SPECIAL_BONUS_ATTACK_DAMAGE_20: AbilityData = AbilityData {
+pub const SPECIAL_BONUS_ATTACK_DAMAGE_20: AbilityData = AbilityData {
     key: "special_bonus_attack_damage_20",
     behavior: B::PASSIVE,
     max_level: 1,
@@ -94,7 +94,7 @@ pub(crate) const SPECIAL_BONUS_ATTACK_DAMAGE_20: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SPECIAL_BONUS_ARMOR_4: AbilityData = AbilityData {
+pub const SPECIAL_BONUS_ARMOR_4: AbilityData = AbilityData {
     key: "special_bonus_armor_4",
     behavior: B::PASSIVE,
     max_level: 1,
@@ -102,7 +102,7 @@ pub(crate) const SPECIAL_BONUS_ARMOR_4: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SPECIAL_BONUS_STRENGTH_12: AbilityData = AbilityData {
+pub const SPECIAL_BONUS_STRENGTH_12: AbilityData = AbilityData {
     key: "special_bonus_strength_12",
     behavior: B::PASSIVE,
     max_level: 1,
@@ -110,7 +110,7 @@ pub(crate) const SPECIAL_BONUS_STRENGTH_12: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SPECIAL_BONUS_INTELLIGENCE_12: AbilityData = AbilityData {
+pub const SPECIAL_BONUS_INTELLIGENCE_12: AbilityData = AbilityData {
     key: "special_bonus_intelligence_12",
     behavior: B::PASSIVE,
     max_level: 1,

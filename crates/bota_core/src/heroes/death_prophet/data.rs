@@ -11,7 +11,7 @@ use crate::{
     TargetTeam, UnitTargets as T,
 };
 
-pub(crate) const NPC_DOTA_HERO_DEATH_PROPHET: HeroData = HeroData {
+pub const NPC_DOTA_HERO_DEATH_PROPHET: HeroData = HeroData {
     key: "npc_dota_hero_death_prophet",
     primary: None,
     strength: D::of("21"),
@@ -58,7 +58,7 @@ pub(crate) const NPC_DOTA_HERO_DEATH_PROPHET: HeroData = HeroData {
     ],
 };
 
-pub(crate) const DEATH_PROPHET_CARRION_SWARM: AbilityData = AbilityData {
+pub const DEATH_PROPHET_CARRION_SWARM: AbilityData = AbilityData {
     key: "death_prophet_carrion_swarm",
     behavior: B::UNIT_TARGET.and(B::POINT),
     cast_point: &[Ms::secs("0.2")],
@@ -122,7 +122,7 @@ pub(crate) const DEATH_PROPHET_CARRION_SWARM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const DEATH_PROPHET_SILENCE: AbilityData = AbilityData {
+pub const DEATH_PROPHET_SILENCE: AbilityData = AbilityData {
     key: "death_prophet_silence",
     behavior: B::AOE.and(B::POINT),
     cast_point: &[Ms::secs("0.2")],
@@ -157,7 +157,7 @@ pub(crate) const DEATH_PROPHET_SILENCE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const DEATH_PROPHET_SPIRIT_SIPHON: AbilityData = AbilityData {
+pub const DEATH_PROPHET_SPIRIT_SIPHON: AbilityData = AbilityData {
     key: "death_prophet_spirit_siphon",
     behavior: B::UNIT_TARGET.and(B::IGNORE_BACKSWING),
     cast_point: &[Ms::secs("0.1")],
@@ -207,7 +207,7 @@ pub(crate) const DEATH_PROPHET_SPIRIT_SIPHON: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const DEATH_PROPHET_WITCHCRAFT: AbilityData = AbilityData {
+pub const DEATH_PROPHET_WITCHCRAFT: AbilityData = AbilityData {
     key: "death_prophet_witchcraft",
     behavior: B::PASSIVE
         .and(B::SKIP_FOR_KEYBINDS)
@@ -258,7 +258,7 @@ pub(crate) const DEATH_PROPHET_WITCHCRAFT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const DEATH_PROPHET_EXORCISM: AbilityData = AbilityData {
+pub const DEATH_PROPHET_EXORCISM: AbilityData = AbilityData {
     key: "death_prophet_exorcism",
     behavior: B::NO_TARGET,
     ultimate: true,

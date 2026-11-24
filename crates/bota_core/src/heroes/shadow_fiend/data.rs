@@ -11,7 +11,7 @@ use crate::{
     TargetTeam,
 };
 
-pub(crate) const NPC_DOTA_HERO_NEVERMORE: HeroData = HeroData {
+pub const NPC_DOTA_HERO_NEVERMORE: HeroData = HeroData {
     key: "npc_dota_hero_nevermore",
     primary: Some(Attribute::Agility),
     strength: D::of("19"),
@@ -60,7 +60,7 @@ pub(crate) const NPC_DOTA_HERO_NEVERMORE: HeroData = HeroData {
     ],
 };
 
-pub(crate) const NEVERMORE_SHADOWRAZE1: AbilityData = AbilityData {
+pub const NEVERMORE_SHADOWRAZE1: AbilityData = AbilityData {
     key: "nevermore_shadowraze1",
     behavior: B::NO_TARGET.and(B::IGNORE_BACKSWING),
     cast_point: &[Ms::secs("0.55")],
@@ -111,7 +111,7 @@ pub(crate) const NEVERMORE_SHADOWRAZE1: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const NEVERMORE_SHADOWRAZE2: AbilityData = AbilityData {
+pub const NEVERMORE_SHADOWRAZE2: AbilityData = AbilityData {
     key: "nevermore_shadowraze2",
     behavior: B::NO_TARGET.and(B::IGNORE_BACKSWING),
     cast_point: &[Ms::secs("0.55")],
@@ -162,7 +162,7 @@ pub(crate) const NEVERMORE_SHADOWRAZE2: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const NEVERMORE_SHADOWRAZE3: AbilityData = AbilityData {
+pub const NEVERMORE_SHADOWRAZE3: AbilityData = AbilityData {
     key: "nevermore_shadowraze3",
     behavior: B::NO_TARGET.and(B::IGNORE_BACKSWING),
     cast_point: &[Ms::secs("0.55")],
@@ -213,7 +213,7 @@ pub(crate) const NEVERMORE_SHADOWRAZE3: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const NEVERMORE_FRENZY: AbilityData = AbilityData {
+pub const NEVERMORE_FRENZY: AbilityData = AbilityData {
     key: "nevermore_frenzy",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
     cooldown: &[Ms::secs("21")],
@@ -274,7 +274,7 @@ pub(crate) const NEVERMORE_FRENZY: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const NEVERMORE_DARK_LORD: AbilityData = AbilityData {
+pub const NEVERMORE_DARK_LORD: AbilityData = AbilityData {
     key: "nevermore_dark_lord",
     behavior: B::PASSIVE.and(B::AURA),
     cast_range: &[1200],
@@ -305,7 +305,7 @@ pub(crate) const NEVERMORE_DARK_LORD: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const NEVERMORE_REQUIEM: AbilityData = AbilityData {
+pub const NEVERMORE_REQUIEM: AbilityData = AbilityData {
     key: "nevermore_requiem",
     behavior: B::NO_TARGET.and(B::NORMAL_WHEN_STOLEN),
     ultimate: true,
@@ -369,7 +369,7 @@ pub(crate) const NEVERMORE_REQUIEM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const NEVERMORE_NECROMASTERY: AbilityData = AbilityData {
+pub const NEVERMORE_NECROMASTERY: AbilityData = AbilityData {
     key: "nevermore_necromastery",
     behavior: B::PASSIVE
         .and(B::NOT_LEARNABLE)

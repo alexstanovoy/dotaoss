@@ -11,7 +11,7 @@ use crate::{
     TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
-pub(crate) const NPC_DOTA_HERO_WITCH_DOCTOR: HeroData = HeroData {
+pub const NPC_DOTA_HERO_WITCH_DOCTOR: HeroData = HeroData {
     key: "npc_dota_hero_witch_doctor",
     primary: Some(Attribute::Intelligence),
     strength: D::of("20"),
@@ -59,7 +59,7 @@ pub(crate) const NPC_DOTA_HERO_WITCH_DOCTOR: HeroData = HeroData {
     ],
 };
 
-pub(crate) const WITCH_DOCTOR_PARALYZING_CASK: AbilityData = AbilityData {
+pub const WITCH_DOCTOR_PARALYZING_CASK: AbilityData = AbilityData {
     key: "witch_doctor_paralyzing_cask",
     behavior: B::UNIT_TARGET,
     cast_point: &[Ms::secs("0.2")],
@@ -111,7 +111,7 @@ pub(crate) const WITCH_DOCTOR_PARALYZING_CASK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const WITCH_DOCTOR_VOODOO_RESTORATION: AbilityData = AbilityData {
+pub const WITCH_DOCTOR_VOODOO_RESTORATION: AbilityData = AbilityData {
     key: "witch_doctor_voodoo_restoration",
     behavior: B::NO_TARGET.and(B::TOGGLE).and(B::IGNORE_CHANNEL),
     cooldown: &[Ms::secs("0"), Ms::secs("0"), Ms::secs("0"), Ms::secs("0")],
@@ -163,7 +163,7 @@ pub(crate) const WITCH_DOCTOR_VOODOO_RESTORATION: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const WITCH_DOCTOR_MALEDICT: AbilityData = AbilityData {
+pub const WITCH_DOCTOR_MALEDICT: AbilityData = AbilityData {
     key: "witch_doctor_maledict",
     behavior: B::AOE.and(B::POINT).and(B::IGNORE_BACKSWING),
     cast_point: &[
@@ -232,7 +232,7 @@ pub(crate) const WITCH_DOCTOR_MALEDICT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const WITCH_DOCTOR_VOODOO_SWITCHEROO: AbilityData = AbilityData {
+pub const WITCH_DOCTOR_VOODOO_SWITCHEROO: AbilityData = AbilityData {
     key: "witch_doctor_voodoo_switcheroo",
     behavior: B::NO_TARGET.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
     max_level: 1,
@@ -247,7 +247,7 @@ pub(crate) const WITCH_DOCTOR_VOODOO_SWITCHEROO: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const WITCH_DOCTOR_GRIS_GRIS: AbilityData = AbilityData {
+pub const WITCH_DOCTOR_GRIS_GRIS: AbilityData = AbilityData {
     key: "witch_doctor_gris_gris",
     behavior: B::PASSIVE.and(B::INNATE_UI),
     innate: true,
@@ -259,7 +259,7 @@ pub(crate) const WITCH_DOCTOR_GRIS_GRIS: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const WITCH_DOCTOR_DEATH_WARD: AbilityData = AbilityData {
+pub const WITCH_DOCTOR_DEATH_WARD: AbilityData = AbilityData {
     key: "witch_doctor_death_ward",
     behavior: B::POINT.and(B::CHANNELLED),
     ultimate: true,

@@ -11,7 +11,7 @@ use crate::{
     TargetTeam, UnitTargets as T,
 };
 
-pub(crate) const NPC_DOTA_HERO_RIKI: HeroData = HeroData {
+pub const NPC_DOTA_HERO_RIKI: HeroData = HeroData {
     key: "npc_dota_hero_riki",
     primary: Some(Attribute::Agility),
     strength: D::of("18"),
@@ -58,7 +58,7 @@ pub(crate) const NPC_DOTA_HERO_RIKI: HeroData = HeroData {
     ],
 };
 
-pub(crate) const RIKI_SMOKE_SCREEN: AbilityData = AbilityData {
+pub const RIKI_SMOKE_SCREEN: AbilityData = AbilityData {
     key: "riki_smoke_screen",
     behavior: B::AOE.and(B::POINT).and(B::IGNORE_BACKSWING),
     cast_point: &[Ms::secs("0.2")],
@@ -105,7 +105,7 @@ pub(crate) const RIKI_SMOKE_SCREEN: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const RIKI_BLINK_STRIKE: AbilityData = AbilityData {
+pub const RIKI_BLINK_STRIKE: AbilityData = AbilityData {
     key: "riki_blink_strike",
     behavior: B::UNIT_TARGET
         .and(B::IGNORE_BACKSWING)
@@ -139,7 +139,7 @@ pub(crate) const RIKI_BLINK_STRIKE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const RIKI_TRICKS_OF_THE_TRADE: AbilityData = AbilityData {
+pub const RIKI_TRICKS_OF_THE_TRADE: AbilityData = AbilityData {
     key: "riki_tricks_of_the_trade",
     behavior: B::POINT.and(B::AOE).and(B::CHANNELLED),
     cast_point: &[Ms::secs("0.3")],
@@ -211,7 +211,7 @@ pub(crate) const RIKI_TRICKS_OF_THE_TRADE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const RIKI_INNATE_BACKSTAB: AbilityData = AbilityData {
+pub const RIKI_INNATE_BACKSTAB: AbilityData = AbilityData {
     key: "riki_innate_backstab",
     behavior: B::PASSIVE
         .and(B::NOT_LEARNABLE)
@@ -256,7 +256,7 @@ pub(crate) const RIKI_INNATE_BACKSTAB: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const RIKI_BACKSTAB: AbilityData = AbilityData {
+pub const RIKI_BACKSTAB: AbilityData = AbilityData {
     key: "riki_backstab",
     behavior: B::PASSIVE,
     ultimate: true,

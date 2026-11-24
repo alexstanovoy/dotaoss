@@ -877,11 +877,24 @@ impl World {
                         h.source == Some(entity)
                             && (matches!(h.kind, bota_core::ModifierKind::PounceLeash { .. })
                                 || (reset
-                                    && matches!(
+                                    && (matches!(
                                         h.kind,
                                         bota_core::ModifierKind::EssenceShiftDebuff
-                                    )))
+                                    ) || h.kind.effect_id() == bota_proto::EffectId::ECLIPSE)))
                     });
+                    if reset {
+                        if let Some(c) = self.contacts.get_mut(other) {
+                            c.0.retain(|k| {
+                                !(k.source == entity && k.ability == bota_proto::AbilityId::ECLIPSE)
+                            });
+                        }
+                        if other != entity
+                            && self.chain.get(other).is_some_and(|c| c.source == entity)
+                        {
+                            self.chain.remove(other);
+                            self.entities.free(other);
+                        }
+                    }
                 }
             }
             if !self.gyrocopter.missiles.is_empty() {
@@ -1313,6 +1326,7 @@ impl World {
         self.tick_gyrocopter();
         self.tick_razor();
         self.tick_crystal_maiden();
+        self.tick_luna();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1422,12 +1436,21 @@ impl World {
         self.map.schedule()
     }
 
-    /// The time of day now, moved on by the night toggle.
+    /// The time of day now, moved on by the night toggle or active Eclipse temporary night.
     pub fn time_of_day(&self) -> bota_core::TimeOfDay {
-        bota_core::time_of_day(
+        let mut tod = bota_core::time_of_day(
             self.clock().saturating_add(self.clock_shift.day),
             self.schedule(),
-        )
+        );
+        if self
+            .ground_zones
+            .0
+            .iter()
+            .any(|z| z.ability == bota_proto::AbilityId::ECLIPSE && z.remaining_ticks > 0)
+        {
+            tod.night = true;
+        }
+        tod
     }
 
     /// Who sees what, from where everything stands.
@@ -1436,14 +1459,35 @@ impl World {
         let mut scroll_sights: Vec<(Team, Vec2, i32, bool)> = self.temporary_sights().collect();
         for entity in self.entities.iter() {
             if let Some(proj) = self.tracking.get(entity)
-                && matches!(proj.payload, crate::game::TrackingPayload::StormBolt { .. })
                 && let (Some(side), Some(at)) = (self.team.get(entity).copied(), self.pos(entity))
             {
-                let radius = bota_core::widened(
-                    bota_core::rules::STORM_BOLT_VISION_RADIUS,
-                    self.aoe_bonus_of(proj.owner),
-                );
-                scroll_sights.push((side, at, radius, true));
+                if matches!(proj.payload, crate::game::TrackingPayload::StormBolt { .. }) {
+                    let radius = bota_core::widened(
+                        bota_core::rules::STORM_BOLT_VISION_RADIUS,
+                        self.aoe_bonus_of(proj.owner),
+                    );
+                    scroll_sights.push((side, at, radius, true));
+                } else if let crate::game::TrackingPayload::SpellHit { ability, .. } = proj.payload
+                {
+                    let r = match ability {
+                        bota_proto::AbilityId::ARCANE_BOLT => self.ab_int(
+                            proj.owner,
+                            &bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ARCANE_BOLT,
+                            "bolt_vision",
+                            0,
+                        ),
+                        bota_proto::AbilityId::CONCUSSIVE_SHOT => self.ab_aoe(
+                            proj.owner,
+                            &bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_CONCUSSIVE_SHOT,
+                            "shot_vision",
+                            0,
+                        ),
+                        _ => 0,
+                    };
+                    if r > 0 {
+                        scroll_sights.push((side, at, r, true));
+                    }
+                }
             }
             if let Some(wave) = self.ground_wave.get(entity)
                 && let crate::game::WavePayload::GushWave { vision_radius, .. } = wave.payload
@@ -1663,6 +1707,7 @@ impl World {
         self.credit_damage(&felt);
         self.record_exorcism_damage(&felt);
         self.on_damage_gyrocopter(&felt);
+        self.on_damage_skywrath_mage(&felt);
         self.note_hurt(&felt);
         self.tell_of(&felt, events);
         let missed: Vec<Missed> = self.missed.drain(..).collect();

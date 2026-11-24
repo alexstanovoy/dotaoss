@@ -86,6 +86,10 @@ impl HeroId {
     pub const RAZOR: HeroId = HeroId(16);
     /// Crystal Maiden, Rylai.
     pub const CRYSTAL_MAIDEN: HeroId = HeroId(17);
+    /// Skywrath Mage, Dragonus.
+    pub const SKYWRATH_MAGE: HeroId = HeroId(18);
+    /// Luna, the Moon Rider.
+    pub const LUNA: HeroId = HeroId(19);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -345,6 +349,26 @@ impl AbilityId {
     pub const FREEZING_FIELD: AbilityId = AbilityId(187);
     /// Crystal Maiden's Stop Freezing Field (`crystal_maiden_freezing_field_stop`): cancels Freezing Field.
     pub const FREEZING_FIELD_STOP: AbilityId = AbilityId(188);
+    /// Skywrath Mage's Arcane Bolt (`skywrath_mage_arcane_bolt`): INT-scaling homing bolt.
+    pub const ARCANE_BOLT: AbilityId = AbilityId(189);
+    /// Skywrath Mage's Concussive Shot (`skywrath_mage_concussive_shot`): long-range homing AoE slow shot.
+    pub const CONCUSSIVE_SHOT: AbilityId = AbilityId(190);
+    /// Skywrath Mage's Ancient Seal (`skywrath_mage_ancient_seal`): single-target silence and magic resistance reduction.
+    pub const ANCIENT_SEAL: AbilityId = AbilityId(191);
+    /// Skywrath Mage's Shield of the Scion (`skywrath_mage_shield_of_the_scion`): innate magical barrier and INT stacks on hero spell damage.
+    pub const SHIELD_OF_THE_SCION: AbilityId = AbilityId(192);
+    /// Skywrath Mage's Mystic Flare (`skywrath_mage_mystic_flare`): AoE magical bombardment split among enemy heroes.
+    pub const MYSTIC_FLARE: AbilityId = AbilityId(193);
+    /// Luna's Lucent Beam (`luna_lucent_beam`): single-target magical nuke and mini-stun.
+    pub const LUCENT_BEAM: AbilityId = AbilityId(194);
+    /// Luna's Lunar Orbit (`luna_lunar_orbit`): revolving glaives dealing attack-scaled physical damage and reducing incoming damage.
+    pub const LUNAR_ORBIT: AbilityId = AbilityId(195);
+    /// Luna's Moon Glaives (`luna_moon_glaive`): passive bouncing physical attack glaives.
+    pub const MOON_GLAIVE: AbilityId = AbilityId(196);
+    /// Luna's Lunar Blessing (`luna_lunar_blessing`): innate aura granting attack damage and night vision.
+    pub const LUNAR_BLESSING: AbilityId = AbilityId(197);
+    /// Luna's Eclipse (`luna_eclipse`): repeated Lucent Beams on nearby enemies and temporary night.
+    pub const ECLIPSE: AbilityId = AbilityId(198);
 }
 
 /// Selects one purchasable item.
@@ -1120,6 +1144,20 @@ impl EffectId {
     pub const FREEZING_FIELD_SLOW: EffectId = EffectId(305);
     /// Crystal Maiden's Crystal Clone statue marker (`modifier_crystal_maiden_crystal_clone_statue`).
     pub const CRYSTAL_CLONE_STATUE: EffectId = EffectId(306);
+    /// Skywrath Mage's Concussive Shot movement slow (`modifier_skywrath_mage_concussive_shot_slow`).
+    pub const CONCUSSIVE_SHOT_SLOW: EffectId = EffectId(307);
+    /// Skywrath Mage's Ancient Seal silence and magic resistance reduction (`modifier_skywrath_mage_ancient_seal`).
+    pub const ANCIENT_SEAL: EffectId = EffectId(308);
+    /// Skywrath Mage's Shield of the Scion magical damage barrier (`modifier_skywrath_mage_shield_barrier`).
+    pub const SHIELD_OF_THE_SCION_BARRIER: EffectId = EffectId(309);
+    /// Skywrath Mage's Shield of the Scion stacking INT buff (`modifier_skywrath_mage_shard_bonus_counter`).
+    pub const SHIELD_OF_THE_SCION_STACK: EffectId = EffectId(310);
+    /// Luna's Lunar Orbit revolving glaives and damage reduction (`modifier_luna_moon_glaive_shield`).
+    pub const LUNAR_ORBIT: EffectId = EffectId(311);
+    /// Luna's Lunar Blessing attack damage and night vision aura (`modifier_luna_lunar_blessing_aura`).
+    pub const LUNAR_BLESSING: EffectId = EffectId(312);
+    /// Luna's active Eclipse (`modifier_luna_eclipse`).
+    pub const ECLIPSE: EffectId = EffectId(313);
 }
 
 /// An index into a unit's ability slots, as listed in

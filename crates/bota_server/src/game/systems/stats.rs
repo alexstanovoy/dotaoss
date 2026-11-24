@@ -548,6 +548,26 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             }
         }
         attack_damage(&mut now, &sums);
+        if night
+            && working().any(|held| {
+                held.kind.effect_id() == bota_proto::EffectId::LUNAR_BLESSING
+                    && held.source == Some(entity)
+            })
+        {
+            let lvl = i32::from(level.get(entity).map_or(1, |l| l.0));
+            let val =
+                bota_core::heroes::luna::data::LUNA_LUNAR_BLESSING.value("bonus_night_vision");
+            let base = val.levels.first().map_or(225, |d| d.int());
+            let per_lvl = val
+                .bonuses
+                .iter()
+                .find_map(|(_, b)| match b {
+                    bota_core::Bonus::HeroLevels { add, .. } => Some(add.int()),
+                    _ => None,
+                })
+                .unwrap_or(25);
+            now.vision += Fixed::from_int(base + per_lvl * lvl);
+        }
         // What the items carried cut off the mana costs and the cooldowns multiplies with every
         // other source (Dota 7.31: cooldown reduction stacks multiplicatively), so it is taken
         // once the modifiers (a Time Warp aura) have had their say.

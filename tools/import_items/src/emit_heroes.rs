@@ -167,7 +167,7 @@ fn write_hero(out: &mut String, hero: &Hero) -> Result<(), String> {
     };
     let _ = write!(
         out,
-        "\npub(crate) const {name}: HeroData = HeroData {{\n    key: \"{key}\",\n    \
+        "\npub const {name}: HeroData = HeroData {{\n    key: \"{key}\",\n    \
          primary: {primary},\n    strength: {str},\n    strength_gain: {str_gain},\n    \
          agility: {agi},\n    agility_gain: {agi_gain},\n    intelligence: {int},\n    \
          intelligence_gain: {int_gain},\n    armor: {armor},\n    magic_resist: {resist},\n    \
@@ -267,7 +267,7 @@ fn write_ability(out: &mut String, ability: &Ability) -> Result<(), String> {
     });
     let _ = writeln!(
         out,
-        "\npub(crate) const {}: AbilityData = AbilityData {{\n    key: \"{}\",",
+        "\npub const {}: AbilityData = AbilityData {{\n    key: \"{}\",",
         ability.key.to_uppercase(),
         ability.key,
     );

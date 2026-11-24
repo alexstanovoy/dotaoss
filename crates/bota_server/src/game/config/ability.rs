@@ -1008,6 +1008,13 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
         World::freezing_field_ends
     ),
     cast_self!(no_level: AbilityId::FREEZING_FIELD_STOP, cast_freezing_field_stop),
+    cast_targeted!(AbilityId::ARCANE_BOLT, cast_arcane_bolt),
+    cast_self!(AbilityId::CONCUSSIVE_SHOT, cast_concussive_shot),
+    cast_targeted!(AbilityId::ANCIENT_SEAL, cast_ancient_seal),
+    cast_targeted!(AbilityId::MYSTIC_FLARE, cast_mystic_flare),
+    cast_targeted!(AbilityId::LUCENT_BEAM, cast_lucent_beam),
+    cast_self!(AbilityId::LUNAR_ORBIT, cast_lunar_orbit),
+    cast_targeted!(AbilityId::ECLIPSE, cast_eclipse),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

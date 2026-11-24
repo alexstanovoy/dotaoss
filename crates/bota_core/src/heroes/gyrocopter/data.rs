@@ -11,7 +11,7 @@ use crate::{
     TargetTeam, UnitTargets as T,
 };
 
-pub(crate) const NPC_DOTA_HERO_GYROCOPTER: HeroData = HeroData {
+pub const NPC_DOTA_HERO_GYROCOPTER: HeroData = HeroData {
     key: "npc_dota_hero_gyrocopter",
     primary: Some(Attribute::Agility),
     strength: D::of("22"),
@@ -59,7 +59,7 @@ pub(crate) const NPC_DOTA_HERO_GYROCOPTER: HeroData = HeroData {
     ],
 };
 
-pub(crate) const GYROCOPTER_ROCKET_BARRAGE: AbilityData = AbilityData {
+pub const GYROCOPTER_ROCKET_BARRAGE: AbilityData = AbilityData {
     key: "gyrocopter_rocket_barrage",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
     cooldown: &[
@@ -89,7 +89,7 @@ pub(crate) const GYROCOPTER_ROCKET_BARRAGE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const GYROCOPTER_HOMING_MISSILE: AbilityData = AbilityData {
+pub const GYROCOPTER_HOMING_MISSILE: AbilityData = AbilityData {
     key: "gyrocopter_homing_missile",
     behavior: B::UNIT_TARGET.and(B::IGNORE_BACKSWING),
     cast_range: &[1050],
@@ -147,7 +147,7 @@ pub(crate) const GYROCOPTER_HOMING_MISSILE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const GYROCOPTER_FLAK_CANNON: AbilityData = AbilityData {
+pub const GYROCOPTER_FLAK_CANNON: AbilityData = AbilityData {
     key: "gyrocopter_flak_cannon",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
     cast_point: &[Ms::secs("0"), Ms::secs("0"), Ms::secs("0"), Ms::secs("0")],
@@ -185,7 +185,7 @@ pub(crate) const GYROCOPTER_FLAK_CANNON: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const GYROCOPTER_AFTERBURNER: AbilityData = AbilityData {
+pub const GYROCOPTER_AFTERBURNER: AbilityData = AbilityData {
     key: "gyrocopter_afterburner",
     behavior: B::PASSIVE
         .and(B::SKIP_FOR_KEYBINDS)
@@ -226,7 +226,7 @@ pub(crate) const GYROCOPTER_AFTERBURNER: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const GYROCOPTER_SIDE_GUNNER_SPAWN_ABILITY: AbilityData = AbilityData {
+pub const GYROCOPTER_SIDE_GUNNER_SPAWN_ABILITY: AbilityData = AbilityData {
     key: "gyrocopter_side_gunner_spawn_ability",
     behavior: B::PASSIVE,
     max_level: 1,
@@ -243,7 +243,7 @@ pub(crate) const GYROCOPTER_SIDE_GUNNER_SPAWN_ABILITY: AbilityData = AbilityData
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const GYROCOPTER_CALL_DOWN: AbilityData = AbilityData {
+pub const GYROCOPTER_CALL_DOWN: AbilityData = AbilityData {
     key: "gyrocopter_call_down",
     behavior: B::POINT.and(B::AOE).and(B::SHOW_IN_GUIDES),
     ultimate: true,

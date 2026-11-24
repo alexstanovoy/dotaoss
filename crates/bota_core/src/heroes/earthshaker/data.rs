@@ -11,7 +11,7 @@ use crate::{
     TargetTeam, UnitTargets as T,
 };
 
-pub(crate) const NPC_DOTA_HERO_EARTHSHAKER: HeroData = HeroData {
+pub const NPC_DOTA_HERO_EARTHSHAKER: HeroData = HeroData {
     key: "npc_dota_hero_earthshaker",
     primary: Some(Attribute::Strength),
     strength: D::of("22"),
@@ -58,7 +58,7 @@ pub(crate) const NPC_DOTA_HERO_EARTHSHAKER: HeroData = HeroData {
     ],
 };
 
-pub(crate) const EARTHSHAKER_FISSURE: AbilityData = AbilityData {
+pub const EARTHSHAKER_FISSURE: AbilityData = AbilityData {
     key: "earthshaker_fissure",
     behavior: B::POINT.and(B::IGNORE_BACKSWING),
     cast_point: &[
@@ -130,7 +130,7 @@ pub(crate) const EARTHSHAKER_FISSURE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const EARTHSHAKER_ENCHANT_TOTEM: AbilityData = AbilityData {
+pub const EARTHSHAKER_ENCHANT_TOTEM: AbilityData = AbilityData {
     key: "earthshaker_enchant_totem",
     behavior: B::NO_TARGET,
     cast_point: &[Ms::secs("0.5")],
@@ -196,7 +196,7 @@ pub(crate) const EARTHSHAKER_ENCHANT_TOTEM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const EARTHSHAKER_AFTERSHOCK: AbilityData = AbilityData {
+pub const EARTHSHAKER_AFTERSHOCK: AbilityData = AbilityData {
     key: "earthshaker_aftershock",
     behavior: B::PASSIVE,
     damage: Some(DamageKind::Magical),
@@ -221,7 +221,7 @@ pub(crate) const EARTHSHAKER_AFTERSHOCK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const EARTHSHAKER_ECHO_SLAM: AbilityData = AbilityData {
+pub const EARTHSHAKER_ECHO_SLAM: AbilityData = AbilityData {
     key: "earthshaker_echo_slam",
     behavior: B::NO_TARGET,
     ultimate: true,
@@ -259,7 +259,7 @@ pub(crate) const EARTHSHAKER_ECHO_SLAM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const EARTHSHAKER_SLUGGER: AbilityData = AbilityData {
+pub const EARTHSHAKER_SLUGGER: AbilityData = AbilityData {
     key: "earthshaker_slugger",
     behavior: B::PASSIVE.and(B::INNATE_UI),
     innate: true,

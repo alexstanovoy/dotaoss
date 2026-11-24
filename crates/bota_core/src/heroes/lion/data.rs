@@ -11,7 +11,7 @@ use crate::{
     TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
-pub(crate) const NPC_DOTA_HERO_LION: HeroData = HeroData {
+pub const NPC_DOTA_HERO_LION: HeroData = HeroData {
     key: "npc_dota_hero_lion",
     primary: Some(Attribute::Intelligence),
     strength: D::of("18"),
@@ -58,7 +58,7 @@ pub(crate) const NPC_DOTA_HERO_LION: HeroData = HeroData {
     ],
 };
 
-pub(crate) const LION_IMPALE: AbilityData = AbilityData {
+pub const LION_IMPALE: AbilityData = AbilityData {
     key: "lion_impale",
     behavior: B::POINT.and(B::UNIT_TARGET).and(B::IGNORE_BACKSWING),
     cast_point: &[
@@ -107,7 +107,7 @@ pub(crate) const LION_IMPALE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const LION_VOODOO: AbilityData = AbilityData {
+pub const LION_VOODOO: AbilityData = AbilityData {
     key: "lion_voodoo",
     behavior: B::UNIT_TARGET,
     cast_point: &[Ms::secs("0"), Ms::secs("0"), Ms::secs("0"), Ms::secs("0")],
@@ -143,7 +143,7 @@ pub(crate) const LION_VOODOO: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const LION_MANA_DRAIN: AbilityData = AbilityData {
+pub const LION_MANA_DRAIN: AbilityData = AbilityData {
     key: "lion_mana_drain",
     behavior: B::UNIT_TARGET.and(B::CHANNELLED).and(B::IGNORE_BACKSWING),
     cast_point: &[
@@ -195,7 +195,7 @@ pub(crate) const LION_MANA_DRAIN: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const LION_TO_HELL_AND_BACK: AbilityData = AbilityData {
+pub const LION_TO_HELL_AND_BACK: AbilityData = AbilityData {
     key: "lion_to_hell_and_back",
     behavior: B::PASSIVE.and(B::SKIP_FOR_KEYBINDS),
     innate: true,
@@ -210,7 +210,7 @@ pub(crate) const LION_TO_HELL_AND_BACK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const LION_FINGER_OF_DEATH: AbilityData = AbilityData {
+pub const LION_FINGER_OF_DEATH: AbilityData = AbilityData {
     key: "lion_finger_of_death",
     behavior: B::UNIT_TARGET.and(B::AOE).and(B::ALT_CASTABLE),
     ultimate: true,

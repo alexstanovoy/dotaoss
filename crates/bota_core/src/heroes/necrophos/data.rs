@@ -11,7 +11,7 @@ use crate::{
     TargetTeam, UnitTargets as T,
 };
 
-pub(crate) const NPC_DOTA_HERO_NECROLYTE: HeroData = HeroData {
+pub const NPC_DOTA_HERO_NECROLYTE: HeroData = HeroData {
     key: "npc_dota_hero_necrolyte",
     primary: Some(Attribute::Intelligence),
     strength: D::of("18"),
@@ -59,7 +59,7 @@ pub(crate) const NPC_DOTA_HERO_NECROLYTE: HeroData = HeroData {
     ],
 };
 
-pub(crate) const NECROLYTE_DEATH_PULSE: AbilityData = AbilityData {
+pub const NECROLYTE_DEATH_PULSE: AbilityData = AbilityData {
     key: "necrolyte_death_pulse",
     behavior: B::NO_TARGET,
     cast_point: &[Ms::secs("0"), Ms::secs("0"), Ms::secs("0"), Ms::secs("0")],
@@ -94,7 +94,7 @@ pub(crate) const NECROLYTE_DEATH_PULSE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const NECROLYTE_GHOST_SHROUD: AbilityData = AbilityData {
+pub const NECROLYTE_GHOST_SHROUD: AbilityData = AbilityData {
     key: "necrolyte_ghost_shroud",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
     cooldown: &[
@@ -139,7 +139,7 @@ pub(crate) const NECROLYTE_GHOST_SHROUD: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const NECROLYTE_HEARTSTOPPER_AURA: AbilityData = AbilityData {
+pub const NECROLYTE_HEARTSTOPPER_AURA: AbilityData = AbilityData {
     key: "necrolyte_heartstopper_aura",
     behavior: B::PASSIVE.and(B::AURA),
     damage: Some(DamageKind::Magical),
@@ -174,7 +174,7 @@ pub(crate) const NECROLYTE_HEARTSTOPPER_AURA: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const NECROLYTE_DEATH_SEEKER: AbilityData = AbilityData {
+pub const NECROLYTE_DEATH_SEEKER: AbilityData = AbilityData {
     key: "necrolyte_death_seeker",
     behavior: B::UNIT_TARGET
         .and(B::ROOT_DISABLES)
@@ -198,7 +198,7 @@ pub(crate) const NECROLYTE_DEATH_SEEKER: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const NECROLYTE_SADIST: AbilityData = AbilityData {
+pub const NECROLYTE_SADIST: AbilityData = AbilityData {
     key: "necrolyte_sadist",
     behavior: B::PASSIVE
         .and(B::NOT_LEARNABLE)
@@ -233,7 +233,7 @@ pub(crate) const NECROLYTE_SADIST: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const NECROLYTE_REAPERS_SCYTHE: AbilityData = AbilityData {
+pub const NECROLYTE_REAPERS_SCYTHE: AbilityData = AbilityData {
     key: "necrolyte_reapers_scythe",
     behavior: B::UNIT_TARGET,
     ultimate: true,

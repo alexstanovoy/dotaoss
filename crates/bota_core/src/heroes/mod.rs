@@ -36,6 +36,7 @@ pub mod death_prophet;
 pub mod earthshaker;
 pub mod gyrocopter;
 pub mod lion;
+pub mod luna;
 pub mod necrophos;
 pub mod pudge;
 pub mod queen_of_pain;
@@ -43,6 +44,7 @@ pub mod razor;
 pub mod riki;
 pub mod shadow_fiend;
 pub(crate) mod shared_talents_data;
+pub mod skywrath_mage;
 pub mod slark;
 pub mod sniper;
 pub mod sven;
@@ -83,6 +85,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     gyrocopter::HERO,
     razor::HERO,
     crystal_maiden::HERO,
+    skywrath_mage::HERO,
+    luna::HERO,
 ];
 
 pub use axe::{AXE, AXE_TALENTS, culling_blade_armor_bonus, one_man_army_strength};

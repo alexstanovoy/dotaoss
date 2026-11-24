@@ -176,6 +176,11 @@ impl World {
         ability: crate::game::AbilityState,
         def: &bota_core::AbilityDef,
     ) -> Option<RejectReason> {
+        if ability.id == AbilityId::ECLIPSE
+            && self.carried_level(entity, AbilityId::LUCENT_BEAM) == 0
+        {
+            return Some(RejectReason::NotLearned);
+        }
         bota_core::cast_refusal(
             def,
             bota_core::CastConditions {

@@ -903,9 +903,12 @@ impl World {
         let tricks_ally_cast = ability.id == bota_proto::AbilityId::TRICKS_OF_THE_TRADE
             && self.has_scepter(unit)
             && matches!(target, Target::Unit(_));
+        let scepter_eclipse =
+            ability.id == bota_proto::AbilityId::ECLIPSE && self.has_scepter(unit);
         if !scepter_totem
             && !scepter_gush_point
             && !tricks_ally_cast
+            && !scepter_eclipse
             && !bota_core::ability_aimed_right(def, target)
         {
             return Err(RejectReason::WrongTargetKind);
@@ -932,12 +935,15 @@ impl World {
             {
                 return Err(RejectReason::WrongTargetKind);
             }
-            if tricks_ally_cast {
+            if tricks_ally_cast || scepter_eclipse {
                 let is_ally = self.team.get(mark) == Some(&seat.team);
-                let ok_kind = self
-                    .kind
-                    .get(mark)
-                    .is_some_and(|&k| def.targets.takes(k, true));
+                let ok_kind = self.kind.get(mark).is_some_and(|&k| {
+                    if scepter_eclipse {
+                        bota_core::TargetFilter::HEROES_AND_BASIC.takes(k, true)
+                    } else {
+                        def.targets.takes(k, true)
+                    }
+                });
                 if !is_ally || !ok_kind {
                     return Err(RejectReason::WrongTargetKind);
                 }
@@ -953,7 +959,18 @@ impl World {
                         .kind
                         .get(mark)
                         .is_some_and(|&k| def.targets.takes(k, false));
-                if !scepter_storm_bolt && !self.aimable(unit, def, mark) {
+                let talent_arcane_bolt = ability.id == bota_proto::AbilityId::ARCANE_BOLT
+                    && self.ab_int(
+                        unit,
+                        &bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ARCANE_BOLT,
+                        "pierce_spell_immunity",
+                        0,
+                    ) > 0
+                    && self
+                        .kind
+                        .get(mark)
+                        .is_some_and(|&k| def.targets.takes(k, false));
+                if !scepter_storm_bolt && !talent_arcane_bolt && !self.aimable(unit, def, mark) {
                     return Err(RejectReason::WrongTargetKind);
                 }
             }

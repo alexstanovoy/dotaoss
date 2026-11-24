@@ -936,6 +936,7 @@ impl World {
                 self.on_attack_landed_witchcraft(by, on);
                 self.on_attack_landed_slark(by, on);
                 self.on_attack_landed_storm_surge(by, on);
+                self.on_attack_landed_moon_glaives(by, on, blow.dealt);
                 self.on_attack_landed_neutral(by, on, blow.dealt);
             }
             if self.wears_fountain_passive(by) {

@@ -47,7 +47,9 @@ impl World {
             .filter(|last| self.alive(**last))
             .and_then(|last| self.pos(*last))
             .unwrap_or(chain.at);
-        let next = self
+        let is_glaive =
+            chain.inflictor == bota_proto::Inflictor::Ability(bota_proto::AbilityId::MOON_GLAIVE);
+        let mut next = self
             .entities
             .iter()
             .filter(|other| {
@@ -62,10 +64,41 @@ impl World {
                 self.pos(*other)
                     .map_or(i64::MAX, |pos| pos.distance_squared(from))
             });
+        if next.is_none()
+            && is_glaive
+            && chain.struck.len() > 1
+            && let Some(&last) = chain.struck.last()
+        {
+            chain.struck.clear();
+            chain.struck.push(last);
+            next = self
+                .entities
+                .iter()
+                .filter(|other| {
+                    *other != last
+                        && self.hostile(marker, *other)
+                        && self.is_foe(marker, *other)
+                        && self
+                            .pos(*other)
+                            .is_some_and(|pos| pos.within(from, chain.radius))
+                })
+                .min_by_key(|other| {
+                    self.pos(*other)
+                        .map_or(i64::MAX, |pos| pos.distance_squared(from))
+                });
+        }
         let Some(next) = next else {
             return false;
         };
-        if let Some(amp_bp) = chain.damage_amp_bp {
+        if is_glaive {
+            self.push_splash_hit(
+                Some(chain.source),
+                next,
+                chain.damage,
+                Some(chain.inflictor),
+                crate::game::Category::Plain,
+            );
+        } else if let Some(amp_bp) = chain.damage_amp_bp {
             self.push_hit_with_amp(
                 Some(chain.source),
                 next,

@@ -11,7 +11,7 @@ use crate::{
     TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
-pub(crate) const NPC_DOTA_HERO_PUDGE: HeroData = HeroData {
+pub const NPC_DOTA_HERO_PUDGE: HeroData = HeroData {
     key: "npc_dota_hero_pudge",
     primary: Some(Attribute::Strength),
     strength: D::of("25"),
@@ -58,7 +58,7 @@ pub(crate) const NPC_DOTA_HERO_PUDGE: HeroData = HeroData {
     ],
 };
 
-pub(crate) const PUDGE_MEAT_HOOK: AbilityData = AbilityData {
+pub const PUDGE_MEAT_HOOK: AbilityData = AbilityData {
     key: "pudge_meat_hook",
     behavior: B::POINT.and(B::IGNORE_BACKSWING),
     cast_point: &[
@@ -125,7 +125,7 @@ pub(crate) const PUDGE_MEAT_HOOK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const PUDGE_ROT: AbilityData = AbilityData {
+pub const PUDGE_ROT: AbilityData = AbilityData {
     key: "pudge_rot",
     behavior: B::NO_TARGET
         .and(B::TOGGLE)
@@ -160,7 +160,7 @@ pub(crate) const PUDGE_ROT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const PUDGE_FLESH_HEAP: AbilityData = AbilityData {
+pub const PUDGE_FLESH_HEAP: AbilityData = AbilityData {
     key: "pudge_flesh_heap",
     behavior: B::NO_TARGET
         .and(B::IGNORE_CHANNEL)
@@ -188,7 +188,7 @@ pub(crate) const PUDGE_FLESH_HEAP: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const PUDGE_INNATE_GRAFT_FLESH: AbilityData = AbilityData {
+pub const PUDGE_INNATE_GRAFT_FLESH: AbilityData = AbilityData {
     key: "pudge_innate_graft_flesh",
     behavior: B::HIDDEN.and(B::PASSIVE).and(B::FORCE_NO_INNATE_UI),
     innate: true,
@@ -204,7 +204,7 @@ pub(crate) const PUDGE_INNATE_GRAFT_FLESH: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const PUDGE_DISMEMBER: AbilityData = AbilityData {
+pub const PUDGE_DISMEMBER: AbilityData = AbilityData {
     key: "pudge_dismember",
     behavior: B::UNIT_TARGET.and(B::CHANNELLED).and(B::IGNORE_BACKSWING),
     ultimate: true,

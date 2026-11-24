@@ -47,8 +47,50 @@ impl World {
     }
 
     fn pulse_ground_zone(&mut self, zone: &GroundZone) {
+        if zone.ability == bota_proto::AbilityId::ECLIPSE {
+            return;
+        }
         let reach = self.widened_of(zone.owner, zone.radius);
         let with = Inflictor::Ability(zone.ability);
+        if zone.ability == bota_proto::AbilityId::MYSTIC_FLARE {
+            let mut heroes = Vec::new();
+            let mut creeps = Vec::new();
+            for unit in self.entities.iter() {
+                if !self.valid_area_enemy(zone.team, unit, zone.pierces_bkb) {
+                    continue;
+                }
+                let hull = self.hull.get(unit).map_or(Fixed::ZERO, |h| h.bound);
+                if self
+                    .pos(unit)
+                    .is_some_and(|p| p.within(zone.center, reach + hull))
+                {
+                    if self.is_real_hero(unit) {
+                        heroes.push(unit);
+                    } else {
+                        creeps.push(unit);
+                    }
+                }
+            }
+            let victims = if !heroes.is_empty() { heroes } else { creeps };
+            if !victims.is_empty() && zone.damage > 0 {
+                let p = (60u32.saturating_sub(zone.remaining_ticks)
+                    / u32::from(zone.interval_ticks.max(1)))
+                .min(19) as i32;
+                let pulse_dmg = (zone.damage * (p + 1)) / 20 - (zone.damage * p) / 20;
+                let each = (pulse_dmg / victims.len() as i32).max(1);
+                for unit in victims {
+                    self.hits.push_back(Hit::spell(
+                        Some(zone.owner),
+                        Some(with),
+                        unit,
+                        each,
+                        zone.damage_kind,
+                        zone.damage_amp_bp,
+                    ));
+                }
+            }
+            return;
+        }
         let candidates = self.take_entity_snapshot();
         for unit in candidates.iter().copied() {
             if !self.alive(unit) {

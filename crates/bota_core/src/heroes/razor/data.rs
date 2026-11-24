@@ -11,7 +11,7 @@ use crate::{
     TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
-pub(crate) const NPC_DOTA_HERO_RAZOR: HeroData = HeroData {
+pub const NPC_DOTA_HERO_RAZOR: HeroData = HeroData {
     key: "npc_dota_hero_razor",
     primary: Some(Attribute::Agility),
     strength: D::of("22"),
@@ -58,7 +58,7 @@ pub(crate) const NPC_DOTA_HERO_RAZOR: HeroData = HeroData {
     ],
 };
 
-pub(crate) const RAZOR_PLASMA_FIELD: AbilityData = AbilityData {
+pub const RAZOR_PLASMA_FIELD: AbilityData = AbilityData {
     key: "razor_plasma_field",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
     cast_point: &[Ms::secs("0"), Ms::secs("0"), Ms::secs("0"), Ms::secs("0")],
@@ -117,7 +117,7 @@ pub(crate) const RAZOR_PLASMA_FIELD: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const RAZOR_STATIC_LINK: AbilityData = AbilityData {
+pub const RAZOR_STATIC_LINK: AbilityData = AbilityData {
     key: "razor_static_link",
     behavior: B::UNIT_TARGET.and(B::IGNORE_BACKSWING),
     cast_point: &[
@@ -178,7 +178,7 @@ pub(crate) const RAZOR_STATIC_LINK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const RAZOR_STORM_SURGE: AbilityData = AbilityData {
+pub const RAZOR_STORM_SURGE: AbilityData = AbilityData {
     key: "razor_storm_surge",
     behavior: B::PASSIVE,
     damage: Some(DamageKind::Magical),
@@ -224,7 +224,7 @@ pub(crate) const RAZOR_STORM_SURGE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const RAZOR_UNSTABLE_CURRENT: AbilityData = AbilityData {
+pub const RAZOR_UNSTABLE_CURRENT: AbilityData = AbilityData {
     key: "razor_unstable_current",
     behavior: B::PASSIVE.and(B::INNATE_UI),
     innate: true,
@@ -244,7 +244,7 @@ pub(crate) const RAZOR_UNSTABLE_CURRENT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const RAZOR_EYE_OF_THE_STORM: AbilityData = AbilityData {
+pub const RAZOR_EYE_OF_THE_STORM: AbilityData = AbilityData {
     key: "razor_eye_of_the_storm",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
     ultimate: true,

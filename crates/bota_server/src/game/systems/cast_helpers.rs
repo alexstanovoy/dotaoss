@@ -61,7 +61,14 @@ impl World {
         {
             return None;
         }
-        if !own && !self.spell_reaches(ability, on) {
+        let pierces_talent = ability == AbilityId::ARCANE_BOLT
+            && self.ab_int(
+                caster,
+                &bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ARCANE_BOLT,
+                "pierce_spell_immunity",
+                0,
+            ) > 0;
+        if !own && !pierces_talent && !self.spell_reaches(ability, on) {
             return None;
         }
         let range = range_override.unwrap_or_else(|| {

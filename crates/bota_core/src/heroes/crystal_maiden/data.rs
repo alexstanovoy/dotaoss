@@ -11,7 +11,7 @@ use crate::{
     TargetTeam, UnitTargets as T,
 };
 
-pub(crate) const NPC_DOTA_HERO_CRYSTAL_MAIDEN: HeroData = HeroData {
+pub const NPC_DOTA_HERO_CRYSTAL_MAIDEN: HeroData = HeroData {
     key: "npc_dota_hero_crystal_maiden",
     primary: Some(Attribute::Intelligence),
     strength: D::of("17"),
@@ -60,7 +60,7 @@ pub(crate) const NPC_DOTA_HERO_CRYSTAL_MAIDEN: HeroData = HeroData {
     ],
 };
 
-pub(crate) const CRYSTAL_MAIDEN_CRYSTAL_NOVA: AbilityData = AbilityData {
+pub const CRYSTAL_MAIDEN_CRYSTAL_NOVA: AbilityData = AbilityData {
     key: "crystal_maiden_crystal_nova",
     behavior: B::POINT.and(B::AOE),
     cast_range: &[700],
@@ -108,7 +108,7 @@ pub(crate) const CRYSTAL_MAIDEN_CRYSTAL_NOVA: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const CRYSTAL_MAIDEN_FROSTBITE: AbilityData = AbilityData {
+pub const CRYSTAL_MAIDEN_FROSTBITE: AbilityData = AbilityData {
     key: "crystal_maiden_frostbite",
     behavior: B::UNIT_TARGET,
     cast_range: &[600],
@@ -147,7 +147,7 @@ pub(crate) const CRYSTAL_MAIDEN_FROSTBITE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const CRYSTAL_MAIDEN_BRILLIANCE_AURA: AbilityData = AbilityData {
+pub const CRYSTAL_MAIDEN_BRILLIANCE_AURA: AbilityData = AbilityData {
     key: "crystal_maiden_brilliance_aura",
     behavior: B::PASSIVE,
     pierces_immunity: Some(true),
@@ -172,7 +172,7 @@ pub(crate) const CRYSTAL_MAIDEN_BRILLIANCE_AURA: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const CRYSTAL_MAIDEN_CRYSTAL_CLONE: AbilityData = AbilityData {
+pub const CRYSTAL_MAIDEN_CRYSTAL_CLONE: AbilityData = AbilityData {
     key: "crystal_maiden_crystal_clone",
     behavior: B::POINT
         .and(B::HIDDEN)
@@ -198,7 +198,7 @@ pub(crate) const CRYSTAL_MAIDEN_CRYSTAL_CLONE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const CRYSTAL_MAIDEN_GLACIAL_GUARD: AbilityData = AbilityData {
+pub const CRYSTAL_MAIDEN_GLACIAL_GUARD: AbilityData = AbilityData {
     key: "crystal_maiden_glacial_guard",
     behavior: B::PASSIVE.and(B::HIDDEN).and(B::FORCE_NO_INNATE_UI),
     innate: true,
@@ -229,7 +229,7 @@ pub(crate) const CRYSTAL_MAIDEN_GLACIAL_GUARD: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const CRYSTAL_MAIDEN_FREEZING_FIELD: AbilityData = AbilityData {
+pub const CRYSTAL_MAIDEN_FREEZING_FIELD: AbilityData = AbilityData {
     key: "crystal_maiden_freezing_field",
     behavior: B::NO_TARGET.and(B::CHANNELLED).and(B::DONT_RESUME_ATTACK),
     ultimate: true,
@@ -285,7 +285,7 @@ pub(crate) const CRYSTAL_MAIDEN_FREEZING_FIELD: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const CRYSTAL_MAIDEN_FREEZING_FIELD_STOP: AbilityData = AbilityData {
+pub const CRYSTAL_MAIDEN_FREEZING_FIELD_STOP: AbilityData = AbilityData {
     key: "crystal_maiden_freezing_field_stop",
     behavior: B::NO_TARGET
         .and(B::NOT_LEARNABLE)

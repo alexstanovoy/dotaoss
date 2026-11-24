@@ -195,6 +195,27 @@ impl World {
                 .talented(entity, rules::FROSTBITE_RANGE_VALUE, idx)
                 .int();
         }
+        if id == bota_proto::AbilityId::ARCANE_BOLT {
+            return self.ab_int(
+                entity,
+                &bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ARCANE_BOLT,
+                "AbilityCastRange",
+                idx,
+            );
+        }
+        if id == bota_proto::AbilityId::ANCIENT_SEAL {
+            let ranges =
+                bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ANCIENT_SEAL.cast_range;
+            return ranges[idx.min(ranges.len() - 1)];
+        }
+        if id == bota_proto::AbilityId::ECLIPSE {
+            return self.ab_int(
+                entity,
+                &bota_core::heroes::luna::data::LUNA_ECLIPSE,
+                "AbilityCastRange",
+                idx,
+            );
+        }
         bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
     }
 

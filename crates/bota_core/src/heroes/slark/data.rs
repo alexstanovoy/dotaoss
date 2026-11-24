@@ -11,7 +11,7 @@ use crate::{
     TargetTeam, UnitTargets as T,
 };
 
-pub(crate) const NPC_DOTA_HERO_SLARK: HeroData = HeroData {
+pub const NPC_DOTA_HERO_SLARK: HeroData = HeroData {
     key: "npc_dota_hero_slark",
     primary: Some(Attribute::Agility),
     strength: D::of("20"),
@@ -59,7 +59,7 @@ pub(crate) const NPC_DOTA_HERO_SLARK: HeroData = HeroData {
     ],
 };
 
-pub(crate) const SLARK_DARK_PACT: AbilityData = AbilityData {
+pub const SLARK_DARK_PACT: AbilityData = AbilityData {
     key: "slark_dark_pact",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
     cast_point: &[
@@ -96,7 +96,7 @@ pub(crate) const SLARK_DARK_PACT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SLARK_POUNCE: AbilityData = AbilityData {
+pub const SLARK_POUNCE: AbilityData = AbilityData {
     key: "slark_pounce",
     behavior: B::NO_TARGET.and(B::ROOT_DISABLES),
     cooldown: &[
@@ -144,7 +144,7 @@ pub(crate) const SLARK_POUNCE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SLARK_SALTWATER_SHIV: AbilityData = AbilityData {
+pub const SLARK_SALTWATER_SHIV: AbilityData = AbilityData {
     key: "slark_saltwater_shiv",
     behavior: B::UNIT_TARGET
         .and(B::ATTACK)
@@ -184,7 +184,7 @@ pub(crate) const SLARK_SALTWATER_SHIV: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SLARK_DEPTH_SHROUD: AbilityData = AbilityData {
+pub const SLARK_DEPTH_SHROUD: AbilityData = AbilityData {
     key: "slark_depth_shroud",
     behavior: B::POINT.and(B::AOE).and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
     max_level: 1,
@@ -199,7 +199,7 @@ pub(crate) const SLARK_DEPTH_SHROUD: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SLARK_ESSENCE_SHIFT: AbilityData = AbilityData {
+pub const SLARK_ESSENCE_SHIFT: AbilityData = AbilityData {
     key: "slark_essence_shift",
     behavior: B::PASSIVE
         .and(B::AURA)
@@ -238,7 +238,7 @@ pub(crate) const SLARK_ESSENCE_SHIFT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SLARK_SHADOW_DANCE: AbilityData = AbilityData {
+pub const SLARK_SHADOW_DANCE: AbilityData = AbilityData {
     key: "slark_shadow_dance",
     behavior: B::IMMEDIATE.and(B::NO_TARGET),
     ultimate: true,

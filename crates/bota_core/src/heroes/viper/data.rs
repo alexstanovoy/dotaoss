@@ -11,7 +11,7 @@ use crate::{
     TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
-pub(crate) const NPC_DOTA_HERO_VIPER: HeroData = HeroData {
+pub const NPC_DOTA_HERO_VIPER: HeroData = HeroData {
     key: "npc_dota_hero_viper",
     primary: Some(Attribute::Agility),
     strength: D::of("21"),
@@ -59,7 +59,7 @@ pub(crate) const NPC_DOTA_HERO_VIPER: HeroData = HeroData {
     ],
 };
 
-pub(crate) const VIPER_POISON_ATTACK: AbilityData = AbilityData {
+pub const VIPER_POISON_ATTACK: AbilityData = AbilityData {
     key: "viper_poison_attack",
     behavior: B::UNIT_TARGET.and(B::AUTOCAST).and(B::ATTACK),
     cast_range: &[600],
@@ -111,7 +111,7 @@ pub(crate) const VIPER_POISON_ATTACK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const VIPER_NETHERTOXIN: AbilityData = AbilityData {
+pub const VIPER_NETHERTOXIN: AbilityData = AbilityData {
     key: "viper_nethertoxin",
     behavior: B::POINT.and(B::AOE),
     cast_point: &[Ms::secs("0.2")],
@@ -162,7 +162,7 @@ pub(crate) const VIPER_NETHERTOXIN: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const VIPER_CORROSIVE_SKIN: AbilityData = AbilityData {
+pub const VIPER_CORROSIVE_SKIN: AbilityData = AbilityData {
     key: "viper_corrosive_skin",
     behavior: B::PASSIVE,
     damage: Some(DamageKind::Magical),
@@ -209,7 +209,7 @@ pub(crate) const VIPER_CORROSIVE_SKIN: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const VIPER_NOSE_DIVE: AbilityData = AbilityData {
+pub const VIPER_NOSE_DIVE: AbilityData = AbilityData {
     key: "viper_nose_dive",
     behavior: B::POINT.and(B::AOE).and(B::ROOT_DISABLES),
     max_level: 1,
@@ -231,7 +231,7 @@ pub(crate) const VIPER_NOSE_DIVE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const VIPER_PREDATOR: AbilityData = AbilityData {
+pub const VIPER_PREDATOR: AbilityData = AbilityData {
     key: "viper_predator",
     behavior: B::PASSIVE.and(B::INNATE_UI),
     innate: true,
@@ -260,7 +260,7 @@ pub(crate) const VIPER_PREDATOR: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const VIPER_VIPER_STRIKE: AbilityData = AbilityData {
+pub const VIPER_VIPER_STRIKE: AbilityData = AbilityData {
     key: "viper_viper_strike",
     behavior: B::UNIT_TARGET,
     ultimate: true,

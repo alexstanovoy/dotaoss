@@ -450,6 +450,54 @@ fn every_modifier() -> Vec<ModifierKind> {
             radius: 425,
             frostbite_level: 0,
         },
+        ModifierKind::StatMod {
+            effect: EffectId::CONCUSSIVE_SHOT_SLOW,
+            dispel: bota_core::Dispel::Basic,
+            delta: bota_core::StatDelta::ZERO,
+            flags: bota_core::ModFlags::NONE,
+            stackable: false,
+        },
+        ModifierKind::StatMod {
+            effect: EffectId::ANCIENT_SEAL,
+            dispel: bota_core::Dispel::Basic,
+            delta: bota_core::StatDelta::ZERO,
+            flags: bota_core::ModFlags::SILENCED,
+            stackable: false,
+        },
+        ModifierKind::Barrier {
+            effect: EffectId::SHIELD_OF_THE_SCION_BARRIER,
+            dispel: bota_core::Dispel::Basic,
+            kind: bota_core::BarrierKind::Magical,
+            remaining: 50,
+        },
+        ModifierKind::Stacks {
+            effect: EffectId::SHIELD_OF_THE_SCION_STACK,
+            dispel: bota_core::Dispel::No,
+            stacks: 1,
+            max_stacks: 255,
+            per_stack: bota_core::StatDelta::ZERO,
+        },
+        ModifierKind::StatMod {
+            effect: EffectId::LUNAR_ORBIT,
+            dispel: bota_core::Dispel::No,
+            delta: bota_core::StatDelta::ZERO,
+            flags: bota_core::ModFlags::NONE,
+            stackable: false,
+        },
+        ModifierKind::StatMod {
+            effect: EffectId::LUNAR_BLESSING,
+            dispel: bota_core::Dispel::No,
+            delta: bota_core::StatDelta::ZERO,
+            flags: bota_core::ModFlags::NONE,
+            stackable: false,
+        },
+        ModifierKind::StatMod {
+            effect: EffectId::ECLIPSE,
+            dispel: bota_core::Dispel::No,
+            delta: bota_core::StatDelta::ZERO,
+            flags: bota_core::ModFlags::NONE,
+            stackable: false,
+        },
     ];
     every.extend(
         [

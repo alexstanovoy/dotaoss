@@ -11,7 +11,7 @@ use crate::{
     TargetTeam, UnitTargets as T,
 };
 
-pub(crate) const NPC_DOTA_HERO_QUEENOFPAIN: HeroData = HeroData {
+pub const NPC_DOTA_HERO_QUEENOFPAIN: HeroData = HeroData {
     key: "npc_dota_hero_queenofpain",
     primary: Some(Attribute::Intelligence),
     strength: D::of("20"),
@@ -58,7 +58,7 @@ pub(crate) const NPC_DOTA_HERO_QUEENOFPAIN: HeroData = HeroData {
     ],
 };
 
-pub(crate) const QUEENOFPAIN_SHADOW_STRIKE: AbilityData = AbilityData {
+pub const QUEENOFPAIN_SHADOW_STRIKE: AbilityData = AbilityData {
     key: "queenofpain_shadow_strike",
     behavior: B::UNIT_TARGET,
     cast_point: &[Ms::secs("0.3")],
@@ -116,7 +116,7 @@ pub(crate) const QUEENOFPAIN_SHADOW_STRIKE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const QUEENOFPAIN_BLINK: AbilityData = AbilityData {
+pub const QUEENOFPAIN_BLINK: AbilityData = AbilityData {
     key: "queenofpain_blink",
     behavior: B::POINT.and(B::ROOT_DISABLES).and(B::OVERSHOOT),
     cast_point: &[
@@ -157,7 +157,7 @@ pub(crate) const QUEENOFPAIN_BLINK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const QUEENOFPAIN_SCREAM_OF_PAIN: AbilityData = AbilityData {
+pub const QUEENOFPAIN_SCREAM_OF_PAIN: AbilityData = AbilityData {
     key: "queenofpain_scream_of_pain",
     behavior: B::NO_TARGET,
     cast_point: &[Ms::secs("0"), Ms::secs("0"), Ms::secs("0"), Ms::secs("0")],
@@ -186,7 +186,7 @@ pub(crate) const QUEENOFPAIN_SCREAM_OF_PAIN: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const QUEENOFPAIN_SUCCUBUS: AbilityData = AbilityData {
+pub const QUEENOFPAIN_SUCCUBUS: AbilityData = AbilityData {
     key: "queenofpain_succubus",
     behavior: B::PASSIVE.and(B::INNATE_UI),
     innate: true,
@@ -202,7 +202,7 @@ pub(crate) const QUEENOFPAIN_SUCCUBUS: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const QUEENOFPAIN_SONIC_WAVE: AbilityData = AbilityData {
+pub const QUEENOFPAIN_SONIC_WAVE: AbilityData = AbilityData {
     key: "queenofpain_sonic_wave",
     behavior: B::DIRECTIONAL.and(B::POINT),
     ultimate: true,

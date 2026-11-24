@@ -11,7 +11,7 @@ use crate::{
     TargetTeam, UnitTargets as T,
 };
 
-pub(crate) const NPC_DOTA_HERO_SNIPER: HeroData = HeroData {
+pub const NPC_DOTA_HERO_SNIPER: HeroData = HeroData {
     key: "npc_dota_hero_sniper",
     primary: Some(Attribute::Agility),
     strength: D::of("19"),
@@ -59,7 +59,7 @@ pub(crate) const NPC_DOTA_HERO_SNIPER: HeroData = HeroData {
     ],
 };
 
-pub(crate) const SNIPER_SHRAPNEL: AbilityData = AbilityData {
+pub const SNIPER_SHRAPNEL: AbilityData = AbilityData {
     key: "sniper_shrapnel",
     behavior: B::AOE.and(B::POINT).and(B::IGNORE_BACKSWING),
     cast_point: &[
@@ -103,7 +103,7 @@ pub(crate) const SNIPER_SHRAPNEL: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SNIPER_HEADSHOT: AbilityData = AbilityData {
+pub const SNIPER_HEADSHOT: AbilityData = AbilityData {
     key: "sniper_headshot",
     behavior: B::PASSIVE,
     damage: Some(DamageKind::Physical),
@@ -134,7 +134,7 @@ pub(crate) const SNIPER_HEADSHOT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SNIPER_TAKE_AIM: AbilityData = AbilityData {
+pub const SNIPER_TAKE_AIM: AbilityData = AbilityData {
     key: "sniper_take_aim",
     behavior: B::NO_TARGET,
     cast_point: &[Ms::secs("0"), Ms::secs("0"), Ms::secs("0"), Ms::secs("0")],
@@ -181,7 +181,7 @@ pub(crate) const SNIPER_TAKE_AIM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SNIPER_CONCUSSIVE_GRENADE: AbilityData = AbilityData {
+pub const SNIPER_CONCUSSIVE_GRENADE: AbilityData = AbilityData {
     key: "sniper_concussive_grenade",
     behavior: B::POINT.and(B::AOE),
     max_level: 1,
@@ -207,7 +207,7 @@ pub(crate) const SNIPER_CONCUSSIVE_GRENADE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SNIPER_KEEN_SCOPE: AbilityData = AbilityData {
+pub const SNIPER_KEEN_SCOPE: AbilityData = AbilityData {
     key: "sniper_keen_scope",
     behavior: B::PASSIVE
         .and(B::NOT_LEARNABLE)
@@ -233,7 +233,7 @@ pub(crate) const SNIPER_KEEN_SCOPE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const SNIPER_ASSASSINATE: AbilityData = AbilityData {
+pub const SNIPER_ASSASSINATE: AbilityData = AbilityData {
     key: "sniper_assassinate",
     behavior: B::UNIT_TARGET.and(B::NORMAL_WHEN_STOLEN),
     ultimate: true,

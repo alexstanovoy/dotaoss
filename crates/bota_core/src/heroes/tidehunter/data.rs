@@ -11,7 +11,7 @@ use crate::{
     TargetTeam, UnitTargets as T,
 };
 
-pub(crate) const NPC_DOTA_HERO_TIDEHUNTER: HeroData = HeroData {
+pub const NPC_DOTA_HERO_TIDEHUNTER: HeroData = HeroData {
     key: "npc_dota_hero_tidehunter",
     primary: Some(Attribute::Strength),
     strength: D::of("25"),
@@ -59,7 +59,7 @@ pub(crate) const NPC_DOTA_HERO_TIDEHUNTER: HeroData = HeroData {
     ],
 };
 
-pub(crate) const TIDEHUNTER_GUSH: AbilityData = AbilityData {
+pub const TIDEHUNTER_GUSH: AbilityData = AbilityData {
     key: "tidehunter_gush",
     behavior: B::UNIT_TARGET,
     cast_point: &[
@@ -124,7 +124,7 @@ pub(crate) const TIDEHUNTER_GUSH: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const TIDEHUNTER_KRAKEN_SHELL: AbilityData = AbilityData {
+pub const TIDEHUNTER_KRAKEN_SHELL: AbilityData = AbilityData {
     key: "tidehunter_kraken_shell",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
     cast_point: &[Ms::secs("0"), Ms::secs("0"), Ms::secs("0"), Ms::secs("0")],
@@ -159,7 +159,7 @@ pub(crate) const TIDEHUNTER_KRAKEN_SHELL: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const TIDEHUNTER_ANCHOR_SMASH: AbilityData = AbilityData {
+pub const TIDEHUNTER_ANCHOR_SMASH: AbilityData = AbilityData {
     key: "tidehunter_anchor_smash",
     behavior: B::NO_TARGET,
     cast_point: &[Ms::secs("0.4")],
@@ -214,7 +214,7 @@ pub(crate) const TIDEHUNTER_ANCHOR_SMASH: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const TIDEHUNTER_DEAD_IN_THE_WATER: AbilityData = AbilityData {
+pub const TIDEHUNTER_DEAD_IN_THE_WATER: AbilityData = AbilityData {
     key: "tidehunter_dead_in_the_water",
     behavior: B::UNIT_TARGET,
     max_level: 1,
@@ -238,7 +238,7 @@ pub(crate) const TIDEHUNTER_DEAD_IN_THE_WATER: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const TIDEHUNTER_RAVAGE: AbilityData = AbilityData {
+pub const TIDEHUNTER_RAVAGE: AbilityData = AbilityData {
     key: "tidehunter_ravage",
     behavior: B::NO_TARGET,
     ultimate: true,
@@ -273,7 +273,7 @@ pub(crate) const TIDEHUNTER_RAVAGE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const TIDEHUNTER_LEVIATHANS_CATCH: AbilityData = AbilityData {
+pub const TIDEHUNTER_LEVIATHANS_CATCH: AbilityData = AbilityData {
     key: "tidehunter_leviathans_catch",
     behavior: B::PASSIVE.and(B::FORCE_NO_INNATE_UI).and(B::HIDDEN),
     innate: true,

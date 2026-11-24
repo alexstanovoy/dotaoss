@@ -11,7 +11,7 @@ use crate::{
     TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
-pub(crate) const NPC_DOTA_HERO_AXE: HeroData = HeroData {
+pub const NPC_DOTA_HERO_AXE: HeroData = HeroData {
     key: "npc_dota_hero_axe",
     primary: Some(Attribute::Strength),
     strength: D::of("25"),
@@ -58,7 +58,7 @@ pub(crate) const NPC_DOTA_HERO_AXE: HeroData = HeroData {
     ],
 };
 
-pub(crate) const AXE_BERSERKERS_CALL: AbilityData = AbilityData {
+pub const AXE_BERSERKERS_CALL: AbilityData = AbilityData {
     key: "axe_berserkers_call",
     behavior: B::NO_TARGET.and(B::DONT_RESUME_MOVEMENT),
     cast_point: &[Ms::secs("0.3")],
@@ -100,7 +100,7 @@ pub(crate) const AXE_BERSERKERS_CALL: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const AXE_BATTLE_HUNGER: AbilityData = AbilityData {
+pub const AXE_BATTLE_HUNGER: AbilityData = AbilityData {
     key: "axe_battle_hunger",
     behavior: B::UNIT_TARGET,
     cast_point: &[
@@ -147,7 +147,7 @@ pub(crate) const AXE_BATTLE_HUNGER: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const AXE_COUNTER_HELIX: AbilityData = AbilityData {
+pub const AXE_COUNTER_HELIX: AbilityData = AbilityData {
     key: "axe_counter_helix",
     behavior: B::PASSIVE,
     cooldown: &[Ms::secs("0.3")],
@@ -202,7 +202,7 @@ pub(crate) const AXE_COUNTER_HELIX: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const AXE_CULLING_BLADE: AbilityData = AbilityData {
+pub const AXE_CULLING_BLADE: AbilityData = AbilityData {
     key: "axe_culling_blade",
     behavior: B::UNIT_TARGET,
     ultimate: true,
@@ -240,7 +240,7 @@ pub(crate) const AXE_CULLING_BLADE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
-pub(crate) const AXE_ONE_MAN_ARMY: AbilityData = AbilityData {
+pub const AXE_ONE_MAN_ARMY: AbilityData = AbilityData {
     key: "axe_one_man_army",
     behavior: B::PASSIVE.and(B::HIDDEN),
     innate: true,
