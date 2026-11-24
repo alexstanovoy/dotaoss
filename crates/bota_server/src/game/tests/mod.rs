@@ -46,6 +46,7 @@ pub(crate) mod hero_harness;
 mod ids;
 mod illusions;
 mod item_numbers;
+mod item_support;
 mod item_visibility;
 mod item_wave_a;
 mod item_wave_b;
