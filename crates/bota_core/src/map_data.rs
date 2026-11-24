@@ -271,11 +271,11 @@ pub const DIRE_CREEP_SPAWNS: [Vec2; 3] = [
     Vec2::from_ints(15488, 12864),
 ];
 
-/// Where the top lane bends: a hand-chosen corner ([`LANE_BENDS`] of the tool's overrides), not an entity.
-pub const TOP_CORNER: Vec2 = Vec2::from_ints(3050, 15150);
+/// Where the top lane bends: live 7.42 side-lane corner apex (midpoint of Radiant `(3171, 14437)` and Dire `(3348, 14717)`).
+pub const TOP_CORNER: Vec2 = Vec2::from_ints(3260, 14580);
 
-/// Where the bottom lane bends: a hand-chosen corner ([`LANE_BENDS`] of the tool's overrides), not an entity.
-pub const BOT_CORNER: Vec2 = Vec2::from_ints(15400, 2900);
+/// Where the bottom lane bends: live 7.42 side-lane corner apex (midpoint of Radiant `(14963, 3553)` and Dire `(14822, 3406)`).
+pub const BOT_CORNER: Vec2 = Vec2::from_ints(14890, 3480);
 
 /// Every camp, in the order of its spawner's map editor id: its `npc_dota_neutral_spawner` (`origin`, `NeutralType`, `AggroType` 1 for pullable, `MinSpawnType` and `MaxSpawnType` the rosters drawn from, 7 for a flooded camp's amphibians, `MaxUpgradeCount` the evolutions) and the box of its spawn volume, the `trigger_multiple` the spawner names: the volume's hull corners about its origin, least and greatest.
 pub const CAMPS: [CampDef; 28] = [

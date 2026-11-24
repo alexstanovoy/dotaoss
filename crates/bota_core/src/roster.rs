@@ -3,7 +3,7 @@
 //! The compositions for side-specific draws are defined separately and held until
 //! the matching map ranges and the new unit art are available.
 
-use crate::{CampDef, CampKind, NeutralKind, rules};
+use crate::{CampDef, CampKind, NeutralKind, PATCH_CAMP_ROSTERS, rules};
 
 /// One camp roster: the creeps a camp of that size may fill with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -243,19 +243,85 @@ pub const ROSTERS: [Roster; 22] = [
     },
 ];
 
+const fn patch_roster(kind: CampKind, row: usize) -> Roster {
+    let creeps = PATCH_CAMP_ROSTERS[kind as usize][row];
+    Roster {
+        kind,
+        creeps,
+        offered: !creeps.is_empty(),
+    }
+}
+
+/// Active Dota 7.42 side-specific dry-camp rosters, indexed by [`CampKind`] and
+/// zero-based spawn type (`MinSpawnType - 1 .. MaxSpawnType`).
+const PATCH_ROSTERS_BY_KIND: [&[Roster]; 4] = [
+    // Small: Radiant (1..=3) Kobold, Hill Troll+Kobold, Hill Troll;
+    // Dire (4..=6) Vhoul, Ghost, Harpy.
+    &[
+        patch_roster(CampKind::Small, 0),
+        patch_roster(CampKind::Small, 1),
+        patch_roster(CampKind::Small, 2),
+        patch_roster(CampKind::Small, 3),
+        patch_roster(CampKind::Small, 4),
+        patch_roster(CampKind::Small, 5),
+    ],
+    // Medium: Radiant (1..=3) Ogre, Wolf, Radigull;
+    // Dire (4..=6) Satyr, Mud Golem, Odobenus.
+    &[
+        patch_roster(CampKind::Medium, 0),
+        patch_roster(CampKind::Medium, 1),
+        patch_roster(CampKind::Medium, 2),
+        patch_roster(CampKind::Medium, 3),
+        patch_roster(CampKind::Medium, 4),
+        patch_roster(CampKind::Medium, 5),
+    ],
+    // Large: Radiant (1..=3) Large Centaur, Eimermole, Wildwing;
+    // Dire (4..=6) Hellbear, Large Satyr, Dark Troll.
+    &[
+        patch_roster(CampKind::Large, 0),
+        patch_roster(CampKind::Large, 1),
+        patch_roster(CampKind::Large, 2),
+        patch_roster(CampKind::Large, 3),
+        patch_roster(CampKind::Large, 4),
+        patch_roster(CampKind::Large, 5),
+    ],
+    // Ancient (1..=5): Granite Golem, Ogre Seal, Frostbitten, Black Dragon, Prowler.
+    &[
+        patch_roster(CampKind::Ancient, 0),
+        patch_roster(CampKind::Ancient, 1),
+        patch_roster(CampKind::Ancient, 2),
+        patch_roster(CampKind::Ancient, 3),
+        patch_roster(CampKind::Ancient, 4),
+    ],
+];
+
+const _: () = {
+    let mut kind = 0;
+    while kind < PATCH_ROSTERS_BY_KIND.len() {
+        let mut at = 0;
+        while at < PATCH_ROSTERS_BY_KIND[kind].len() {
+            assert!(PATCH_ROSTERS_BY_KIND[kind][at].creeps.len() <= MAX_CAMP_CREEPS);
+            at += 1;
+        }
+        kind += 1;
+    }
+};
+
 /// The rosters a dry camp draws from, with their numbers: those of its size
-/// numbered [`CampDef::rosters`] among them, counted from one.
+/// numbered [`CampDef::rosters`] among Dota 7.42's [`PATCH_CAMP_ROSTERS`],
+/// counted from one.
 pub fn rosters_of(camp: &CampDef) -> impl Iterator<Item = (u8, &'static Roster)> {
     let (first, last) = camp.rosters;
     let skipped = usize::from(first.saturating_sub(1));
-    ROSTERS
+    PATCH_ROSTERS_BY_KIND[camp.kind as usize]
         .iter()
         .enumerate()
-        .filter(move |(_, roster)| roster.kind == camp.kind)
         .skip(skipped)
         .take(usize::from(last).saturating_sub(skipped))
         .filter(|(_, roster)| {
-            roster.offered && roster.creeps.iter().all(|kind| kind.neutral().offered)
+            roster.offered
+                && !roster.creeps.is_empty()
+                && roster.creeps.iter().all(|kind| kind.neutral().offered)
         })
         .map(|(index, roster)| (index as u8, roster))
 }
@@ -264,27 +330,28 @@ pub fn rosters_of(camp: &CampDef) -> impl Iterator<Item = (u8, &'static Roster)>
 /// its line at a time.
 pub const FLOODED_CREEPS: usize = 3;
 
-/// The rungs a flooded camp's creeps climb, by its place in the camp: two
-/// Pollywogs become Boglets, Croakers and Ancient Croakers, the third a
-/// Marshmage Apprentice, a Marshmage and an Ancient Marshmage.
+/// The rungs a flooded camp's creeps climb, by its place in the camp: the
+/// Mage evolves first (Pollywog -> Marshmage Apprentice -> Marshmage -> Ancient
+/// Marshmage), followed by the two melee frogs (Pollywog -> Boglet -> Croaker
+/// -> Ancient Croaker).
 const FLOODED_LINES: [[NeutralKind; 4]; FLOODED_CREEPS] = [
-    [
-        NeutralKind::Tadpole,
-        NeutralKind::Froglet,
-        NeutralKind::GrownFrog,
-        NeutralKind::AncientFrog,
-    ],
-    [
-        NeutralKind::Tadpole,
-        NeutralKind::Froglet,
-        NeutralKind::GrownFrog,
-        NeutralKind::AncientFrog,
-    ],
     [
         NeutralKind::Tadpole,
         NeutralKind::FrogletMage,
         NeutralKind::GrownFrogMage,
         NeutralKind::AncientFrogMage,
+    ],
+    [
+        NeutralKind::Tadpole,
+        NeutralKind::Froglet,
+        NeutralKind::GrownFrog,
+        NeutralKind::AncientFrog,
+    ],
+    [
+        NeutralKind::Tadpole,
+        NeutralKind::Froglet,
+        NeutralKind::GrownFrog,
+        NeutralKind::AncientFrog,
     ],
 ];
 
@@ -536,7 +603,10 @@ mod tests {
     }
 
     #[test]
-    fn every_dry_camp_keeps_a_playable_roster_while_patch_rosters_are_held() {
+    fn every_dry_camp_draws_its_742_side_specific_patch_rosters() {
+        use CampKind::{Ancient, Large, Medium, Small};
+        use NeutralKind::*;
+
         for map in MAPS {
             for camp in map.camps.iter().filter(|camp| !camp.flooded) {
                 let rosters: Vec<_> = rosters_of(camp).map(|(_, roster)| roster).collect();
@@ -548,5 +618,138 @@ mod tests {
                 }
             }
         }
+
+        let draw = |kind, rosters| {
+            let camp = CampDef {
+                kind,
+                rosters,
+                flooded: false,
+                ..crate::CAMPS[0]
+            };
+            rosters_of(&camp).map(|(_, r)| r.creeps).collect::<Vec<_>>()
+        };
+
+        // Radiant vs Dire Small
+        assert_eq!(
+            draw(Small, (1, 3)),
+            vec![
+                &[Kobold, Kobold, KoboldTunneler, KoboldTaskmaster][..],
+                &[ForestTrollBerserker, ForestTrollBerserker, KoboldTaskmaster][..],
+                &[
+                    ForestTrollBerserker,
+                    ForestTrollBerserker,
+                    ForestTrollHighPriest
+                ][..],
+            ]
+        );
+        assert_eq!(
+            draw(Small, (4, 6)),
+            vec![
+                &[GnollAssassin, GnollAssassin, GnollAssassin][..],
+                &[FelBeast, FelBeast, Ghost][..],
+                &[HarpyScout, HarpyScout, HarpyStorm][..],
+            ]
+        );
+        assert_eq!(
+            draw(Small, (5, 6)),
+            vec![
+                &[FelBeast, FelBeast, Ghost][..],
+                &[HarpyScout, HarpyScout, HarpyStorm][..],
+            ]
+        );
+
+        // Radiant vs Dire Medium (includes 7.42 Radigull and Odobenus)
+        assert_eq!(
+            draw(Medium, (1, 3)),
+            vec![
+                &[OgreMauler, OgreMauler, OgreMagi][..],
+                &[GiantWolf, GiantWolf, AlphaWolf][..],
+                &[Radigull, Radigull][..],
+            ]
+        );
+        assert_eq!(
+            draw(Medium, (4, 6)),
+            vec![
+                &[
+                    SatyrTrickster,
+                    SatyrTrickster,
+                    SatyrSoulstealer,
+                    SatyrSoulstealer
+                ][..],
+                &[MudGolem, MudGolem][..],
+                &[OdobenusFootman, OdobenusFootman, OdobenusFrostmage][..],
+            ]
+        );
+
+        // Radiant vs Dire Large (includes 7.42 Eimermole)
+        assert_eq!(
+            draw(Large, (1, 3)),
+            vec![
+                &[CentaurOutrunner, CentaurKhan, CentaurOutrunner][..],
+                &[EimermoleForeman, Eimermole][..],
+                &[Wildkin, Wildkin, EnragedWildkin][..],
+            ]
+        );
+        assert_eq!(
+            draw(Large, (4, 6)),
+            vec![
+                &[PolarFurbolgChampion, PolarFurbolgUrsaWarrior][..],
+                &[SatyrSoulstealer, SatyrSoulstealer, SatyrHellcaller][..],
+                &[DarkTroll, DarkTroll, DarkTrollWarlord][..],
+            ]
+        );
+
+        // Ancients (all 5 including 7.42 Ogre Seal)
+        assert_eq!(
+            draw(Ancient, (1, 5)),
+            vec![
+                &[RockGolem, RockGolem, GraniteGolem][..],
+                &[OgreSealPup, OgreSealPup, OgreSeal][..],
+                &[FrostbittenGolem, FrostbittenGolem, IceShaman][..],
+                &[BlackDrake, BlackDrake, BlackDragon][..],
+                &[ProwlerAcolyte, ProwlerAcolyte, ProwlerShaman][..],
+            ]
+        );
+    }
+
+    #[test]
+    fn flooded_camps_evolve_the_mage_first() {
+        use NeutralKind::*;
+        let small = CampDef {
+            kind: CampKind::Small,
+            flooded: true,
+            rosters: (0, 0),
+            evolutions: 1,
+            ..crate::CAMPS[0]
+        };
+        assert_eq!(flooded_creeps(&small, 0), [Tadpole, Tadpole, Tadpole]);
+        assert_eq!(flooded_creeps(&small, 1), [FrogletMage, Tadpole, Tadpole]);
+        assert_eq!(flooded_creeps(&small, 2), [FrogletMage, Froglet, Tadpole]);
+        assert_eq!(flooded_creeps(&small, 3), [FrogletMage, Froglet, Froglet]);
+
+        let medium = CampDef {
+            kind: CampKind::Medium,
+            flooded: true,
+            rosters: (0, 0),
+            evolutions: 2,
+            ..crate::CAMPS[0]
+        };
+        assert_eq!(flooded_creeps(&medium, 0), [FrogletMage, Froglet, Froglet]);
+        assert_eq!(
+            flooded_creeps(&medium, 1),
+            [GrownFrogMage, Froglet, Froglet]
+        );
+        assert_eq!(
+            flooded_creeps(&medium, 3),
+            [GrownFrogMage, GrownFrog, GrownFrog]
+        );
+        assert_eq!(
+            flooded_creeps(&medium, 4),
+            [AncientFrogMage, GrownFrog, GrownFrog]
+        );
+        assert_eq!(
+            flooded_creeps(&medium, 6),
+            [AncientFrogMage, AncientFrog, AncientFrog]
+        );
     }
 }

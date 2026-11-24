@@ -2,6 +2,8 @@
 # Kind | last step | step zero | odd-step increment | even-step increment
 CreepMelee/Some(Normal) 318145 34 39 57 1 1 0 1 1 0
 CreepFlagbearer/Some(Normal) 318145 34 39 60 1 1 0 1 1 0
+CreepFlagbearer/Some(Super) 318145 20 26 28 0 0 0 0 0 0
+CreepFlagbearer/Some(Mega) 318145 20 26 28 0 0 0 0 0 0
 CreepRanged/Some(Normal) 318145 43 52 69 3 3 8 3 3 8
 CreepMelee/Some(Super) 318145 20 26 25 0 0 0 0 0 0
 CreepMelee/Some(Mega) 318145 20 26 25 0 0 0 0 0 0

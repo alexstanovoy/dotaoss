@@ -965,7 +965,6 @@ pub(crate) const NPC_DOTA_ENRAGED_WILDKIN_TORNADO: NeutralUnitData = NeutralUnit
 
 pub(crate) const NPC_DOTA_NEUTRAL_RADIGULL: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_radigull",
-    offered: false,
     attack: UnitAttack::Ranged,
     abilities: &["radigull_eggstremism", "neutral_upgrade"],
     bounty_gold: (34, 36),
@@ -984,7 +983,6 @@ pub(crate) const NPC_DOTA_NEUTRAL_RADIGULL: NeutralUnitData = NeutralUnitData {
 
 pub(crate) const NPC_DOTA_NEUTRAL_ODOBENUS_FOOTMAN: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_odobenus_footman",
-    offered: false,
     abilities: &["odobenus_blight", "neutral_upgrade"],
     armor: 1,
     bounty_gold: (18, 22),
@@ -999,7 +997,6 @@ pub(crate) const NPC_DOTA_NEUTRAL_ODOBENUS_FOOTMAN: NeutralUnitData = NeutralUni
 
 pub(crate) const NPC_DOTA_NEUTRAL_ODOBENUS_FROSTMAGE: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_odobenus_frostmage",
-    offered: false,
     abilities: &["bota_odobenus_snowball_shot", "neutral_upgrade"],
     armor: 3,
     bounty_gold: (32, 34),
@@ -1014,7 +1011,6 @@ pub(crate) const NPC_DOTA_NEUTRAL_ODOBENUS_FROSTMAGE: NeutralUnitData = NeutralU
 
 pub(crate) const NPC_DOTA_NEUTRAL_EIMERMOLE: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_eimermole",
-    offered: false,
     abilities: &["eimermole_miners_aura", "neutral_upgrade"],
     armor: 3,
     bounty_gold: (30, 38),
@@ -1028,7 +1024,6 @@ pub(crate) const NPC_DOTA_NEUTRAL_EIMERMOLE: NeutralUnitData = NeutralUnitData {
 
 pub(crate) const NPC_DOTA_NEUTRAL_EIMERMOLE_FOREMAN: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_eimermole_foreman",
-    offered: false,
     abilities: &["eimermole_miners_slam", "neutral_upgrade"],
     armor: 4,
     bounty_gold: (62, 66),
@@ -1044,7 +1039,6 @@ pub(crate) const NPC_DOTA_NEUTRAL_EIMERMOLE_FOREMAN: NeutralUnitData = NeutralUn
 
 pub(crate) const NPC_DOTA_NEUTRAL_OGRE_SEAL: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_ogre_seal",
-    offered: false,
     abilities: &["ogre_seal_flop", "neutral_upgrade"],
     armor: 3,
     bounty_gold: (68, 72),
@@ -1065,7 +1059,6 @@ pub(crate) const NPC_DOTA_NEUTRAL_OGRE_SEAL: NeutralUnitData = NeutralUnitData {
 
 pub(crate) const NPC_DOTA_NEUTRAL_OGRE_SEAL_PUP: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_ogre_seal_pup",
-    offered: false,
     abilities: &["ogre_seal_pup_disapproval_aura", "neutral_upgrade"],
     armor: 3,
     bounty_gold: (38, 44),

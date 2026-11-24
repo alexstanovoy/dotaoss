@@ -1,14 +1,16 @@
 //! Waves: putting them on the map and walking them down their lane.
 
 use bota_core::{
-    FLAGBEARER_CREEP, MEGA_MELEE_CREEP, MEGA_RANGED_CREEP, MEGA_SIEGE_CREEP, MELEE_CREEP,
-    RANGED_CREEP, SIEGE_CREEP, SUPER_MELEE_CREEP, SUPER_RANGED_CREEP, SUPER_SIEGE_CREEP,
-    StructureId, UnitDef, WavePlan, creep_spawn_pos, latest_wave, rules, spawn_offsets, team_index,
-    wave_at, wave_plan,
+    FLAGBEARER_CREEP, MEGA_FLAGBEARER_CREEP, MEGA_MELEE_CREEP, MEGA_RANGED_CREEP, MEGA_SIEGE_CREEP,
+    MELEE_CREEP, ModifierKind, RANGED_CREEP, SIEGE_CREEP, SUPER_FLAGBEARER_CREEP,
+    SUPER_MELEE_CREEP, SUPER_RANGED_CREEP, SUPER_SIEGE_CREEP, StructureId, UnitDef, WavePlan,
+    creep_spawn_pos, latest_wave, rules, spawn_offsets, team_index, wave_at, wave_plan,
 };
 use bota_proto::{CreepTier, Team, Vec2};
 
-use crate::game::{Entity, LandingBody, March, Purpose, UnitOrder, World, advance_waypoint};
+use crate::game::{
+    Entity, LandingBody, March, Modifier, Purpose, UnitOrder, World, advance_waypoint,
+};
 
 impl World {
     /// Puts a wave in each enabled lane when the clock calls for one, unless
@@ -40,12 +42,19 @@ impl World {
                 let offsets = spawn_offsets(&plan, forward);
                 let flag_slot = self.flag_slot(plan.melee);
                 let tiers = self.wave_creep_tiers(team, lane);
+                let early_speed = early_creep_speed_modifier(wave, team, lane);
                 for (index, def) in wave_tiers(&plan, flag_slot, tiers).into_iter().enumerate() {
                     let desired = at + offsets.get(index).copied().unwrap_or(Vec2::ZERO);
                     let Some(pos) = self.place_body(LandingBody::of_def(def, team), desired) else {
                         continue;
                     };
-                    self.spawn_creep(def, team, pos, lane, plan.upgrades);
+                    let creep = self.spawn_creep(def, team, pos, lane, plan.upgrades);
+                    if let Some(kind) = early_speed {
+                        self.put_modifier(
+                            creep,
+                            Modifier::new(kind, None, None, Some(rules::EARLY_CREEP_SPEED_TICKS)),
+                        );
+                    }
                 }
             }
         }
@@ -210,16 +219,41 @@ impl World {
     }
 }
 
+/// Early-game side-lane move speed modifier for waves 1..=16 (0:00 through 7:30):
+/// safe lanes (Radiant Bot, Dire Top) get +30% haste; offlanes (Radiant Top, Dire Bot)
+/// get -35% slow; mid lane and waves from 8:00 on get none.
+fn early_creep_speed_modifier(wave: u32, team: Team, lane: u8) -> Option<ModifierKind> {
+    if wave > rules::EARLY_CREEP_SPEED_LAST_WAVE {
+        return None;
+    }
+    match (team, lane) {
+        (Team::Radiant, rules::LANE_BOT) | (Team::Dire, rules::LANE_TOP) => {
+            Some(ModifierKind::Hastened {
+                pct: rules::EARLY_CREEP_SAFE_HASTE_PCT,
+            })
+        }
+        (Team::Radiant, rules::LANE_TOP) | (Team::Dire, rules::LANE_BOT) => {
+            Some(ModifierKind::Slowed {
+                pct: rules::EARLY_CREEP_OFFLANE_SLOW_PCT,
+            })
+        }
+        _ => None,
+    }
+}
+
 /// The kinds a wave is made of, in the order they are placed.
 ///
-/// `tiers` is how strong each kind spawns: melee, ranged, siege. The
-/// flagbearer stays its plain self whatever has fallen (Liquipedia, *Lane
-/// Creeps*: "only the default Flagbearer Creeps spawn").
+/// `tiers` is how strong each kind spawns: melee (including flagbearer), ranged, siege.
 fn wave_tiers(plan: &WavePlan, flag_slot: u32, tiers: [CreepTier; 3]) -> Vec<&'static UnitDef> {
     let melee_def = match tiers[0] {
         CreepTier::Normal => &MELEE_CREEP,
         CreepTier::Super => &SUPER_MELEE_CREEP,
         CreepTier::Mega => &MEGA_MELEE_CREEP,
+    };
+    let flagbearer_def = match tiers[0] {
+        CreepTier::Normal => &FLAGBEARER_CREEP,
+        CreepTier::Super => &SUPER_FLAGBEARER_CREEP,
+        CreepTier::Mega => &MEGA_FLAGBEARER_CREEP,
     };
     let ranged_def = match tiers[1] {
         CreepTier::Normal => &RANGED_CREEP,
@@ -242,11 +276,7 @@ fn wave_tiers(plan: &WavePlan, flag_slot: u32, tiers: [CreepTier; 3]) -> Vec<&'s
         }
         let flagged = plan.flagbearer && melee_seen == flag_slot;
         melee_seen += 1;
-        out.push(if flagged {
-            &FLAGBEARER_CREEP
-        } else {
-            melee_def
-        });
+        out.push(if flagged { flagbearer_def } else { melee_def });
     }
     for _ in 0..plan.ranged {
         out.push(ranged_def);

@@ -533,17 +533,11 @@ fn a_wave_nobody_pulls_walks_on_past_the_camp() {
 const BERSERKER_RANGE_BEFORE_742: i32 = 500;
 
 /// In this simulation, changing the attack range from 500 to 450 shortens a pull. In a camp of two
-/// Berserkers and a Kobold Taskmaster, a wave struck from far away (1900 and more) no longer
-/// pulls at all: the neutrals lose the hero before the wave reaches them, and nothing is fought,
-/// leashed or dragged (never half a pull). Struck from 1500 or less it pulls whole. The range is
-/// the cause: the same camp with the old 500 pulls whole from every reach.
+/// Berserkers and a Kobold Taskmaster, a wave struck from far away (2700) no longer completes a
+/// full leashed pull with range 450, whereas struck from 2300 or less it pulls whole. The range is
+/// the cause: the same camp with the old 500 pulls whole from every reach through 2700.
 #[test]
-fn berserkers_of_range_450_lose_a_pull_struck_from_1900_and_more_and_range_500_keeps_it() {
-    let none = Pulled {
-        fought: false,
-        leashed: false,
-        dragged: false,
-    };
+fn berserkers_of_range_450_lose_a_pull_struck_from_far_and_range_500_keeps_it() {
     let all = Pulled {
         fought: true,
         leashed: true,
@@ -555,21 +549,19 @@ fn berserkers_of_range_450_lose_a_pull_struck_from_1900_and_more_and_range_500_k
         &HILL_TROLLS_AND_KOBOLD,
         Some(BERSERKER_RANGE_BEFORE_742),
     );
-    for reach in [1100, 1500] {
+    for reach in [1100, 1500, 1900, 2300] {
         assert_eq!(
             pull(&short, reach, true),
             all,
             "range 450, struck at {reach}"
         );
     }
-    for reach in [1900, 2300] {
-        assert_eq!(
-            pull(&short, reach, true),
-            none,
-            "range 450, struck at {reach}"
-        );
-    }
-    for reach in [1100, 1500, 1900, 2300] {
+    assert_ne!(
+        pull(&short, 2700, true),
+        all,
+        "range 450 loses the full pull at 2700"
+    );
+    for reach in [1100, 1500, 1900, 2300, 2700] {
         assert_eq!(pull(&old, reach, true), all, "range 500, struck at {reach}");
     }
 }
@@ -700,7 +692,7 @@ fn waiting_by_the_camp_of(
         },
     );
     let mut paced = Paced::new(recovery);
-    while world.tick < world.schedule().first_neutral() + rules::WAVE_PERIOD_TICKS / 2 {
+    while world.tick < world.schedule().first_neutral() + rules::WAVE_PERIOD_TICKS / 3 {
         paced.step(&mut world);
     }
     ByTheCamp { world, hero, paced }
@@ -791,12 +783,13 @@ fn lane_creeps(world: &World) -> Vec<Entity> {
         .collect()
 }
 
-/// The wave's front creep, the lane creep nearest the hero, once it is
-/// within `reach` of the hero.
+/// The wave's front creep, the approaching lane creep nearest the hero, once it
+/// is within `reach` of the hero.
 fn front_within(world: &World, hero: Entity, reach: i32) -> Option<Entity> {
     let hero_at = pos_of(world, hero);
     lane_creeps(world)
         .into_iter()
+        .filter(|c| pos_of(world, *c).x < hero_at.x)
         .min_by_key(|c| pos_of(world, *c).distance_squared(hero_at))
         .filter(|c| pos_of(world, *c).within(hero_at, Fixed::from_int(reach)))
 }

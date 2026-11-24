@@ -341,6 +341,25 @@ pub const FLAGBEARER_CREEP: UnitDef = UnitDef {
     ..MELEE_CREEP
 };
 
+/// A super flagbearer creep: what spawns once the enemy melee barracks of
+/// the lane has fallen.
+pub const SUPER_FLAGBEARER_CREEP: UnitDef = UnitDef {
+    kind: UnitKind::CreepFlagbearer,
+    magic_resist_pct: rules::FLAGBEARER_MAGIC_RESIST_PCT,
+    bounty_xp: rules::SUPER_FLAGBEARER_XP,
+    auras: &FLAGBEARER_AURAS,
+    ..SUPER_MELEE_CREEP
+};
+
+/// A mega flagbearer creep, once every enemy barracks has fallen.
+pub const MEGA_FLAGBEARER_CREEP: UnitDef = UnitDef {
+    kind: UnitKind::CreepFlagbearer,
+    magic_resist_pct: rules::FLAGBEARER_MAGIC_RESIST_PCT,
+    bounty_xp: rules::SUPER_FLAGBEARER_XP,
+    auras: &FLAGBEARER_AURAS,
+    ..MEGA_MELEE_CREEP
+};
+
 /// A ranged lane creep.
 ///
 /// Normal ranged creeps retain the older level 1 / mana 0 approximation here, while the
@@ -778,10 +797,12 @@ pub const MAX_VISION: i32 = max_vision();
 /// The kinds of unit that stand on their own, not one of a table's rows: with the heroes, the
 /// neutrals and the wards the items stand, every kind of unit there is. Listed by hand: a new
 /// kind goes here too, or the server's sight pass asserts once one of it sees farther.
-pub const FIXED_UNIT_DEFS: [&UnitDef; 30] = [
+pub const FIXED_UNIT_DEFS: [&UnitDef; 32] = [
     &BARE_UNIT,
     &MELEE_CREEP,
     &FLAGBEARER_CREEP,
+    &SUPER_FLAGBEARER_CREEP,
+    &MEGA_FLAGBEARER_CREEP,
     &RANGED_CREEP,
     &SUPER_MELEE_CREEP,
     &MEGA_MELEE_CREEP,

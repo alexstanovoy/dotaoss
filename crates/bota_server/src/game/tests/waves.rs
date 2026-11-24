@@ -454,7 +454,7 @@ fn each_barracks_upgrades_only_its_lane_and_kind_and_all_six_upgrade_every_lane(
                 let upgrades = if ranged {
                     matches!(kind, UnitKind::CreepRanged | UnitKind::CreepSiege)
                 } else {
-                    kind == UnitKind::CreepMelee
+                    matches!(kind, UnitKind::CreepMelee | UnitKind::CreepFlagbearer)
                 };
                 let expected = if belongs && upgrades {
                     CreepTier::Super
@@ -482,9 +482,7 @@ fn each_barracks_upgrades_only_its_lane_and_kind_and_all_six_upgrade_every_lane(
                 .iter()
                 .filter(|e| !before.contains(e) && world.march.get(*e).is_some())
             {
-                let kind = *world.kind.get(entity).expect("kind");
-                let mega =
-                    world.team.get(entity) == Some(&enemy) && kind != UnitKind::CreepFlagbearer;
+                let mega = world.team.get(entity) == Some(&enemy);
                 let expected = if mega {
                     CreepTier::Mega
                 } else {
@@ -685,5 +683,192 @@ fn a_barracks_denied_by_its_own_side_still_upgrades_the_enemy_lane() {
             shown(&world, None, creep).creep_tier,
             Some(CreepTier::Super)
         );
+    }
+}
+
+#[test]
+fn early_game_side_lane_creeps_haste_and_slow_for_three_seconds_through_seven_thirty() {
+    let mut world = a_match_with_nobody_in_it(742, MapId(0));
+    world.spawn_wave(1);
+    let speeds = |world: &World| {
+        let mut by_lane = std::collections::BTreeMap::new();
+        for entity in world
+            .entities
+            .iter()
+            .filter(|e| world.march.get(*e).is_some())
+        {
+            let team = *world.team.get(entity).expect("team");
+            let lane = world.lane.get(entity).expect("lane").0;
+            let ms = world.stats.get(entity).expect("stats").move_speed.to_int();
+            by_lane.insert((team, lane), ms);
+        }
+        by_lane
+    };
+    let wave1 = speeds(&world);
+    assert_eq!(wave1[&(Team::Radiant, rules::LANE_BOT)], 422);
+    assert_eq!(wave1[&(Team::Dire, rules::LANE_TOP)], 422);
+    assert_eq!(wave1[&(Team::Radiant, rules::LANE_TOP)], 211);
+    assert_eq!(wave1[&(Team::Dire, rules::LANE_BOT)], 211);
+    assert_eq!(
+        wave1[&(Team::Radiant, rules::LANE_MID)],
+        rules::CREEP_MOVE_SPEED
+    );
+    assert_eq!(
+        wave1[&(Team::Dire, rules::LANE_MID)],
+        rules::CREEP_MOVE_SPEED
+    );
+
+    // Still active at tick 89; gone at tick 90 (3.00s).
+    run(&mut world, rules::EARLY_CREEP_SPEED_TICKS - 1);
+    let still = speeds(&world);
+    assert_eq!(still[&(Team::Radiant, rules::LANE_BOT)], 422);
+    assert_eq!(still[&(Team::Radiant, rules::LANE_TOP)], 211);
+    world.step();
+    let after = speeds(&world);
+    for ((team, lane), ms) in after {
+        assert_eq!(
+            ms,
+            rules::CREEP_MOVE_SPEED,
+            "{team:?} lane {lane} returns to base speed after 3.0s"
+        );
+    }
+
+    // Wave 16 (7:30) still receives the phase; wave 17 (8:00) does not.
+    let mut world16 = a_match_with_nobody_in_it(742, MapId(0));
+    world16.spawn_wave(16);
+    assert_eq!(speeds(&world16)[&(Team::Radiant, rules::LANE_BOT)], 422);
+    assert_eq!(speeds(&world16)[&(Team::Dire, rules::LANE_BOT)], 211);
+
+    let mut world17 = a_match_with_nobody_in_it(742, MapId(0));
+    world17.spawn_wave(17);
+    for ((team, lane), ms) in speeds(&world17) {
+        assert_eq!(
+            ms,
+            rules::CREEP_MOVE_SPEED,
+            "wave 17 (8:00) {team:?} lane {lane} has no early speed modifier"
+        );
+    }
+}
+
+#[test]
+fn flagbearer_creeps_upgrade_to_super_and_mega_when_barracks_fall() {
+    let mut world = a_match_with_nobody_in_it(743, MapId(0));
+    // Fall Radiant mid melee barracks -> Dire mid flagbearer becomes Super.
+    fell_at(&mut world, rules::RADIANT_BARRACKS[0].2);
+    // Wave 76 => 5 upgrades (75 / 15 = 5), flagbearer spawns every wave after 30:00.
+    world.spawn_wave(76);
+    let super_flag = world
+        .entities
+        .iter()
+        .find(|e| {
+            world.team.get(*e) == Some(&Team::Dire)
+                && world.lane.get(*e) == Some(&Lane(rules::LANE_MID))
+                && world.kind.get(*e) == Some(&UnitKind::CreepFlagbearer)
+        })
+        .expect("Dire mid super flagbearer");
+    let stats = world.stats.get(super_flag).expect("settled");
+    let bounty = world.bounty.get(super_flag).expect("bounty");
+    assert_eq!(
+        shown(&world, None, super_flag).creep_tier,
+        Some(CreepTier::Super)
+    );
+    assert_eq!(stats.max_hp, Fixed::from_int(700 + 5 * 19));
+    assert_eq!(stats.armor, Fixed::from_int(3));
+    assert_eq!(stats.magic_resist_bp, 4000);
+    assert_eq!(stats.damage, 41 + 5 * 2);
+    assert_eq!(stats.damage_spread, 8);
+    assert_eq!(bounty.xp, 28);
+
+    // Fall all remaining Radiant barracks -> Dire flagbearer becomes Mega.
+    for &(_, _, at) in rules::RADIANT_BARRACKS.iter().skip(1) {
+        fell_at(&mut world, at);
+    }
+    let before: Vec<_> = world.entities.iter().collect();
+    world.spawn_wave(76);
+    let mega_flag = world
+        .entities
+        .iter()
+        .find(|e| {
+            !before.contains(e)
+                && world.team.get(*e) == Some(&Team::Dire)
+                && world.lane.get(*e) == Some(&Lane(rules::LANE_MID))
+                && world.kind.get(*e) == Some(&UnitKind::CreepFlagbearer)
+        })
+        .expect("Dire mid mega flagbearer");
+    let stats = world.stats.get(mega_flag).expect("settled");
+    let bounty = world.bounty.get(mega_flag).expect("bounty");
+    assert_eq!(
+        shown(&world, None, mega_flag).creep_tier,
+        Some(CreepTier::Mega)
+    );
+    assert_eq!(stats.max_hp, Fixed::from_int(1270));
+    assert_eq!(stats.armor, Fixed::from_int(3));
+    assert_eq!(stats.magic_resist_bp, 4000);
+    assert_eq!(stats.damage, 101);
+    assert_eq!(stats.damage_spread, 8);
+    assert_eq!(bounty.xp, 28);
+}
+
+#[test]
+fn side_lane_corners_and_ranged_spawn_rank_stay_walkable_and_match_742_geometry() {
+    let mut world = a_match_with_nobody_in_it(744, MapId(0));
+    assert!(
+        world.clearance.walkable(rules::TOP_CORNER),
+        "TOP_CORNER is walkable"
+    );
+    assert!(
+        world.clearance.walkable(rules::BOT_CORNER),
+        "BOT_CORNER is walkable"
+    );
+    assert_eq!(rules::TOP_CORNER, Vec2::from_ints(3260, 14580));
+    assert_eq!(rules::BOT_CORNER, Vec2::from_ints(14890, 3480));
+    assert_eq!(rules::WAVE_SPAWN_RANK, 310);
+
+    // Spawn a late-game wave (wave 71: 4 melee + 2 ranged) so both ranged slots are checked.
+    world.spawn_wave(71);
+    for team in [Team::Radiant, Team::Dire] {
+        for lane in [rules::LANE_MID, rules::LANE_TOP, rules::LANE_BOT] {
+            let melee: Vec<Vec2> = world
+                .entities
+                .iter()
+                .filter(|e| {
+                    world.team.get(*e) == Some(&team)
+                        && world.lane.get(*e) == Some(&Lane(lane))
+                        && matches!(
+                            world.kind.get(*e),
+                            Some(UnitKind::CreepMelee | UnitKind::CreepFlagbearer)
+                        )
+                })
+                .map(|e| world.pos(e).expect("melee pos"))
+                .collect();
+            let ranged: Vec<Vec2> = world
+                .entities
+                .iter()
+                .filter(|e| {
+                    world.team.get(*e) == Some(&team)
+                        && world.lane.get(*e) == Some(&Lane(lane))
+                        && world.kind.get(*e) == Some(&UnitKind::CreepRanged)
+                })
+                .map(|e| world.pos(e).expect("ranged pos"))
+                .collect();
+            assert_eq!(melee.len(), 4, "{team:?} lane {lane} spawned all 4 melee");
+            assert_eq!(ranged.len(), 2, "{team:?} lane {lane} spawned all 2 ranged");
+            for &pos in melee.iter().chain(&ranged) {
+                assert!(
+                    world.clearance.walkable(pos),
+                    "{team:?} lane {lane} creep at {pos:?} is on walkable ground"
+                );
+            }
+            let melee_cx = melee.iter().map(|p| p.x.to_int()).sum::<i32>() / melee.len() as i32;
+            let melee_cy = melee.iter().map(|p| p.y.to_int()).sum::<i32>() / melee.len() as i32;
+            let melee_center = Vec2::from_ints(melee_cx, melee_cy);
+            for &rpos in &ranged {
+                let dist = isqrt64(rpos.distance_squared(melee_center)) >> 16;
+                assert!(
+                    (250..=400).contains(&dist),
+                    "{team:?} lane {lane} ranged creep distance {dist}u behind melee"
+                );
+            }
+        }
     }
 }

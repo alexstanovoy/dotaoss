@@ -420,12 +420,22 @@ pub const RANGED_UPGRADE_XP: i32 = 8;
 /// World units between neighbours in a wave's rank: two melee bodies and
 /// the margin.
 pub const WAVE_SPAWN_SPACING: i32 = 2 * MELEE_CREEP_COLLISION + STEER_MARGIN;
-/// World units the ranged rank trails the front one.
-pub const WAVE_SPAWN_RANK: i32 = 96;
+/// World units the ranged rank trails the front one (live 7.42 ranged spawners sit 288-347u behind melee).
+pub const WAVE_SPAWN_RANK: i32 = 310;
+/// Last 1-based wave to receive the early-game side-lane speed phase (waves 1..=16: 0:00 through 7:30 inclusive; ends at 8:00).
+pub const EARLY_CREEP_SPEED_LAST_WAVE: u32 = 16;
+/// Duration of the early-game side-lane creep haste/slow on spawn: 3.00 s (90 ticks).
+pub const EARLY_CREEP_SPEED_TICKS: u32 = 3 * TICKS_PER_SECOND;
+/// Move-speed bonus on early-game safe-lane creeps (Radiant Bot, Dire Top): +30% (422 u/s).
+pub const EARLY_CREEP_SAFE_HASTE_PCT: i32 = 30;
+/// Move-speed penalty on early-game offlane creeps (Radiant Top, Dire Bot): -35% (211 u/s).
+pub const EARLY_CREEP_OFFLANE_SLOW_PCT: i32 = 35;
 /// Flagbearer magic resistance, percent.
 pub const FLAGBEARER_MAGIC_RESIST_PCT: i32 = 40;
 /// Flagbearer experience.
 pub const FLAGBEARER_XP: i32 = 60;
+/// Super and Mega Flagbearer experience (live 7.42: 28 XP vs 25 XP for Super/Mega Melee).
+pub const SUPER_FLAGBEARER_XP: i32 = 28;
 /// Gold a flagbearer's fall pays on top of its own bounty, before the share
 /// of that bounty [`FLAGBEARER_BONUS_BOUNTY_PCT`] adds.
 pub const FLAGBEARER_BONUS_GOLD: i32 = 10;
