@@ -1,0 +1,275 @@
+//! Execution systems for generic [`GroundZone`] and [`LinearWave`] spell primitives.
+
+use bota_core::{ModifierKind, isqrt64, kind_def, segment_distance_squared};
+use bota_proto::{Fixed, Inflictor, UnitKind, Vec2};
+
+use crate::game::{
+    GroundZone, Hit, LinearWave, MAX_GROUND_ZONES, MAX_LINEAR_WAVE_HITS, MAX_LINEAR_WAVES, World,
+};
+
+impl World {
+    /// Spawns a bounded [`GroundZone`], evicting the oldest active zone (FIFO) when at
+    /// [`MAX_GROUND_ZONES`].
+    pub fn spawn_ground_zone(&mut self, zone: GroundZone) {
+        if zone.remaining_ticks == 0 {
+            return;
+        }
+        if self.ground_zones.len() >= MAX_GROUND_ZONES {
+            self.ground_zones.remove(0);
+        }
+        self.ground_zones.push(zone);
+    }
+
+    /// Advances all active [`GroundZone`] instances by one tick, firing periodic pulses and
+    /// expiring zones whose `remaining_ticks` reach zero.
+    pub(crate) fn tick_ground_zones(&mut self) {
+        if self.ground_zones.is_empty() {
+            return;
+        }
+        let mut zones = std::mem::take(&mut self.ground_zones.0);
+        let mut kept = Vec::with_capacity(zones.len());
+        for mut zone in zones.drain(..) {
+            if zone.remaining_ticks == 0 {
+                continue;
+            }
+            if zone.next_tick_in <= 1 {
+                self.pulse_ground_zone(&zone);
+                zone.next_tick_in = zone.interval_ticks.max(1);
+            } else {
+                zone.next_tick_in -= 1;
+            }
+            zone.remaining_ticks = zone.remaining_ticks.saturating_sub(1);
+            if zone.remaining_ticks > 0 {
+                kept.push(zone);
+            }
+        }
+        self.ground_zones.0 = kept;
+    }
+
+    fn pulse_ground_zone(&mut self, zone: &GroundZone) {
+        let reach = self.widened_of(zone.owner, zone.radius);
+        let with = Inflictor::Ability(zone.ability);
+        let candidates = self.take_entity_snapshot();
+        for unit in candidates.iter().copied() {
+            if !self.alive(unit) {
+                continue;
+            }
+            let (Some(u_team), Some(u_kind)) =
+                (self.team.get(unit).copied(), self.kind.get(unit).copied())
+            else {
+                continue;
+            };
+            if zone.heroes_only {
+                if u_kind != UnitKind::Hero {
+                    continue;
+                }
+            } else if !kind_def(u_kind).struck_by_area_spells || !kind_def(u_kind).selectable {
+                continue;
+            }
+            let is_ally = u_team == zone.team;
+            if (is_ally && !zone.affect_allies) || (!is_ally && !zone.affect_enemies) {
+                continue;
+            }
+            if self
+                .stats
+                .get(unit)
+                .is_none_or(|s| s.out_of_world || s.invulnerable)
+            {
+                continue;
+            }
+            if !is_ally {
+                if self.is_spell_blocked(unit, zone.pierces_bkb) {
+                    continue;
+                }
+                if !zone.pierces_bkb
+                    && (self.is_debuff_immune(unit)
+                        || self.stats.get(unit).is_some_and(|s| s.spell_immune))
+                {
+                    continue;
+                }
+            }
+            let hull = self.hull.get(unit).map_or(Fixed::ZERO, |h| h.bound);
+            if !self
+                .pos(unit)
+                .is_some_and(|p| p.within(zone.center, reach + hull))
+            {
+                continue;
+            }
+
+            if zone.damage > 0 {
+                if zone.is_heal {
+                    let healed = super::restoration::heal(
+                        unit,
+                        Fixed::from_int(zone.damage),
+                        None,
+                        &self.stats,
+                        &mut self.health,
+                        &mut self.modifiers,
+                    );
+                    if healed > Fixed::ZERO {
+                        self.tell_healed((zone.owner, with), unit, healed.to_int(), 0);
+                    }
+                } else {
+                    let mut hit = Hit::spell(
+                        Some(zone.owner),
+                        Some(with),
+                        unit,
+                        zone.damage,
+                        zone.damage_kind,
+                        zone.damage_amp_bp,
+                    );
+                    if zone.pierces_bkb {
+                        hit = hit.with_pierces_immunity(true);
+                    }
+                    self.hits.push_back(hit);
+                }
+            }
+
+            if let Some(mut mod_kind) = zone.modifier {
+                if let ModifierKind::Periodic { ref mut since, .. } = mod_kind {
+                    *since = self.tick;
+                }
+                let dur = (zone.modifier_ticks > 0).then_some(zone.modifier_ticks);
+                self.apply_ability_mod(unit, mod_kind, Some(zone.owner), zone.ability, dur);
+                self.refresh_stats_of(unit);
+            }
+        }
+        self.recycle_entity_snapshot(candidates);
+    }
+
+    /// Spawns a bounded [`LinearWave`], evicting the oldest active wave (FIFO) when at
+    /// [`MAX_LINEAR_WAVES`].
+    pub fn spawn_linear_wave(&mut self, wave: LinearWave) {
+        if wave.distance_left <= Fixed::ZERO || wave.speed_per_tick <= Fixed::ZERO {
+            return;
+        }
+        if self.linear_waves.len() >= MAX_LINEAR_WAVES {
+            self.linear_waves.remove(0);
+        }
+        self.linear_waves.push(wave);
+    }
+
+    /// Advances all active [`LinearWave`] instances by one tick, applying damage, stun, and
+    /// modifiers once per struck enemy along the expanding cone trajectory.
+    pub(crate) fn tick_linear_waves(&mut self) {
+        if self.linear_waves.is_empty() {
+            return;
+        }
+        let mut waves = std::mem::take(&mut self.linear_waves.0);
+        let mut kept = Vec::with_capacity(waves.len());
+        for mut wave in waves.drain(..) {
+            if wave.distance_left <= Fixed::ZERO || wave.speed_per_tick <= Fixed::ZERO {
+                continue;
+            }
+            let prev_pos = wave.pos;
+            let step = wave
+                .speed_per_tick
+                .max(Fixed::EPSILON)
+                .min(wave.distance_left);
+            let next_pos = advance_along_dir(prev_pos, wave.dir, step);
+            let total = wave.total_distance.raw.max(1);
+            let prev_traveled = (total - wave.distance_left.raw).clamp(0, total);
+            wave.pos = next_pos;
+            wave.distance_left = (wave.distance_left - step).max(Fixed::ZERO);
+            let cur_traveled = (total - wave.distance_left.raw).clamp(0, total);
+
+            let prev_base_r = wave.start_radius
+                + (i64::from(wave.end_radius - wave.start_radius) * i64::from(prev_traveled)
+                    / i64::from(total)) as i32;
+            let cur_base_r = wave.start_radius
+                + (i64::from(wave.end_radius - wave.start_radius) * i64::from(cur_traveled)
+                    / i64::from(total)) as i32;
+            let prev_r = self.widened_of(wave.owner, prev_base_r);
+            let cur_r = self.widened_of(wave.owner, cur_base_r);
+            let seg_r = prev_r.max(cur_r);
+            let with = Inflictor::Ability(wave.ability);
+
+            let candidates = self.take_entity_snapshot();
+            for other in candidates.iter().copied() {
+                if wave.hit.len() >= MAX_LINEAR_WAVE_HITS {
+                    break;
+                }
+                if wave.hit.contains(&other)
+                    || !self.valid_area_enemy(wave.team, other, wave.pierces_bkb)
+                {
+                    continue;
+                }
+                let Some(vpos) = self.pos(other) else {
+                    continue;
+                };
+                let hull = self.hull.get(other).map_or(Fixed::ZERO, |h| h.bound);
+                let hits = vpos.within(next_pos, cur_r + hull)
+                    || vpos.within(prev_pos, prev_r + hull)
+                    || segment_distance_squared(vpos, prev_pos, next_pos)
+                        <= (seg_r + hull).squared_raw();
+                if !hits {
+                    continue;
+                }
+                wave.hit.push(other);
+                if wave.damage > 0 {
+                    let mut hit = Hit::spell(
+                        Some(wave.owner),
+                        Some(with),
+                        other,
+                        wave.damage,
+                        wave.damage_kind,
+                        wave.damage_amp_bp,
+                    );
+                    if wave.pierces_bkb {
+                        hit = hit.with_pierces_immunity(true);
+                    }
+                    self.hits.push_back(hit);
+                }
+                if wave.stun_ticks > 0 {
+                    self.apply_ability_mod(
+                        other,
+                        ModifierKind::Stunned,
+                        Some(wave.owner),
+                        wave.ability,
+                        Some(u32::from(wave.stun_ticks)),
+                    );
+                }
+                if let Some(mut mod_kind) = wave.modifier {
+                    if let ModifierKind::Periodic { ref mut since, .. } = mod_kind {
+                        *since = self.tick;
+                    }
+                    let dur = (wave.modifier_ticks > 0).then_some(wave.modifier_ticks);
+                    self.apply_ability_mod(other, mod_kind, Some(wave.owner), wave.ability, dur);
+                }
+                if wave.stun_ticks > 0 || wave.modifier.is_some() {
+                    self.refresh_stats_of(other);
+                }
+            }
+            self.recycle_entity_snapshot(candidates);
+
+            if wave.distance_left > Fixed::ZERO {
+                kept.push(wave);
+            }
+        }
+        self.linear_waves.0 = kept;
+    }
+}
+
+fn advance_along_dir(pos: Vec2, dir: Vec2, step: Fixed) -> Vec2 {
+    let dx = i64::from(dir.x.raw);
+    let dy = i64::from(dir.y.raw);
+    let len = isqrt64(dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy)));
+    if len <= 0 {
+        return Vec2 {
+            x: pos.x + step,
+            y: pos.y,
+        };
+    }
+    let sx = (i128::from(dx) * i128::from(step.raw) / i128::from(len))
+        .clamp(i128::from(i32::MIN), i128::from(i32::MAX)) as i32;
+    let sy = (i128::from(dy) * i128::from(step.raw) / i128::from(len))
+        .clamp(i128::from(i32::MIN), i128::from(i32::MAX)) as i32;
+    Vec2 {
+        x: Fixed {
+            raw: pos.x.raw.saturating_add(sx),
+        },
+        y: Fixed {
+            raw: pos.y.raw.saturating_add(sy),
+        },
+    }
+}

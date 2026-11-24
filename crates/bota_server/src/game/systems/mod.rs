@@ -7,6 +7,7 @@ mod backdoor;
 mod bubble;
 mod buyback;
 pub(crate) mod cast;
+mod cast_helpers;
 mod cast_rule;
 mod cheats;
 mod control;
@@ -70,6 +71,7 @@ mod spell_call;
 mod spell_ricochet;
 mod spell_strike;
 mod spell_tick;
+mod spell_zone;
 mod stats;
 mod strike;
 mod support;
@@ -90,6 +92,7 @@ mod witch_doctor;
 
 pub use applied::*;
 pub use aura::*;
+pub use cast_helpers::*;
 #[cfg(test)]
 pub(crate) use econ::fountain_reach;
 pub use gear::*;

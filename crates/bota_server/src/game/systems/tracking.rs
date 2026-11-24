@@ -198,6 +198,189 @@ impl World {
             TrackingPayload::DeadInTheWater { .. } => self.dead_in_the_water_impact(missile, proj),
             TrackingPayload::ViperStrike { .. } => self.viper_strike_impact(missile, proj),
             TrackingPayload::RocketBarrage { .. } => self.rocket_barrage_impact(missile, proj),
+            TrackingPayload::SpellHit { .. } => self.spell_hit_impact(missile, proj),
+        }
+    }
+
+    /// Spawns a generic [`TrackingPayload::SpellHit`] homing projectile from `caster` towards
+    /// `target`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn_spell_projectile(
+        &mut self,
+        caster: Entity,
+        target: Entity,
+        ability: bota_proto::AbilityId,
+        speed: i32,
+        disjointable: bool,
+        damage: i32,
+        damage_kind: bota_proto::DamageKind,
+        stun_ticks: u16,
+        modifier: Option<bota_core::ModifierKind>,
+        modifier_ticks: u32,
+        aoe_radius: i32,
+        pierces_bkb: bool,
+        blockable: bool,
+    ) -> Entity {
+        let from = self.pos(caster).unwrap_or(Vec2::ZERO);
+        let last_pos = self.pos(target).unwrap_or(from);
+        let source_team = self.team.get(caster).copied().unwrap_or(Team::Neutral);
+        let damage_amp_bp = self.outgoing_spell_amp_bp(Some(caster), damage_kind);
+        let reflected = self.item_wave_c.reflecting;
+        self.spawn_tracking_projectile(
+            from,
+            source_team,
+            TrackingProjectile {
+                owner: caster,
+                target,
+                last_pos,
+                speed: speed.max(1),
+                disjointable,
+                payload: TrackingPayload::SpellHit {
+                    ability,
+                    damage,
+                    damage_kind,
+                    damage_amp_bp,
+                    stun_ticks,
+                    modifier,
+                    modifier_ticks,
+                    aoe_radius,
+                    pierces_bkb,
+                    blockable,
+                    reflected,
+                    source_team,
+                },
+            },
+        )
+    }
+
+    /// Resolves a generic [`TrackingPayload::SpellHit`] projectile arriving at `proj.target`.
+    pub(crate) fn spell_hit_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
+        let TrackingPayload::SpellHit {
+            ability,
+            damage,
+            damage_kind,
+            damage_amp_bp,
+            stun_ticks,
+            modifier,
+            modifier_ticks,
+            aoe_radius,
+            pierces_bkb,
+            blockable,
+            reflected,
+            source_team,
+        } = proj.payload
+        else {
+            return;
+        };
+        let with = Inflictor::Ability(ability);
+        self.emit_projectile_landed(missile, with, proj.owner, proj.target, proj.last_pos);
+
+        if blockable
+            && self.alive(proj.target)
+            && !self
+                .stats
+                .get(proj.target)
+                .is_some_and(|s| s.invulnerable || s.out_of_world)
+        {
+            if !reflected
+                && !self.item_wave_c.reflecting
+                && self.alive(proj.owner)
+                && self
+                    .team
+                    .get(proj.target)
+                    .is_some_and(|&t| t != source_team)
+                && self.has_echo_shell(proj.target)
+            {
+                let target_side = self.team.get(proj.target).copied().unwrap_or(Team::Neutral);
+                let from = self.pos(proj.target).unwrap_or(proj.last_pos);
+                let to = self.pos(proj.owner).unwrap_or(from);
+                let reflect_amp = self.outgoing_spell_amp_bp(Some(proj.target), damage_kind);
+                self.spawn_tracking_projectile(
+                    from,
+                    target_side,
+                    TrackingProjectile {
+                        owner: proj.target,
+                        target: proj.owner,
+                        last_pos: to,
+                        speed: proj.speed,
+                        disjointable: proj.disjointable,
+                        payload: TrackingPayload::SpellHit {
+                            ability,
+                            damage,
+                            damage_kind,
+                            damage_amp_bp: reflect_amp,
+                            stun_ticks,
+                            modifier,
+                            modifier_ticks,
+                            aoe_radius,
+                            pierces_bkb,
+                            blockable,
+                            reflected: true,
+                            source_team: target_side,
+                        },
+                    },
+                );
+            }
+            if self.try_spell_block(proj.target, source_team) {
+                return;
+            }
+        }
+
+        let victims = if aoe_radius > 0 {
+            let reach = self.widened_of(proj.owner, aoe_radius);
+            self.entities
+                .iter()
+                .filter(|&other| {
+                    let hull = self
+                        .hull
+                        .get(other)
+                        .map_or(bota_proto::Fixed::ZERO, |h| h.bound);
+                    self.valid_area_enemy(source_team, other, pierces_bkb)
+                        && self
+                            .pos(other)
+                            .is_some_and(|pos| pos.within(proj.last_pos, reach + hull))
+                })
+                .collect::<Vec<_>>()
+        } else if self.valid_area_enemy(source_team, proj.target, pierces_bkb) {
+            vec![proj.target]
+        } else {
+            Vec::new()
+        };
+
+        for victim in victims {
+            if damage > 0 {
+                let mut hit = crate::game::Hit::spell(
+                    Some(proj.owner),
+                    Some(with),
+                    victim,
+                    damage,
+                    damage_kind,
+                    damage_amp_bp,
+                );
+                if pierces_bkb {
+                    hit = hit.with_pierces_immunity(true);
+                }
+                self.hits.push_back(hit);
+            }
+            if stun_ticks > 0 {
+                self.apply_ability_mod(
+                    victim,
+                    bota_core::ModifierKind::Stunned,
+                    Some(proj.owner),
+                    ability,
+                    Some(u32::from(stun_ticks)),
+                );
+            }
+            if let Some(mut mod_kind) = modifier {
+                if let bota_core::ModifierKind::Periodic { ref mut since, .. } = mod_kind {
+                    *since = self.tick;
+                }
+                let dur = (modifier_ticks > 0).then_some(modifier_ticks);
+                self.apply_ability_mod(victim, mod_kind, Some(proj.owner), ability, dur);
+            }
+            if stun_ticks > 0 || modifier.is_some() {
+                self.refresh_stats_of(victim);
+            }
         }
     }
 }

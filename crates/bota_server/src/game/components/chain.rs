@@ -1,4 +1,4 @@
-use bota_proto::{Fixed, Inflictor, Vec2};
+use bota_proto::{DamageKind, Fixed, Inflictor, Vec2};
 
 use crate::engine::Entity;
 use crate::engine::{Fnv, StateHash, state_hash};
@@ -33,6 +33,10 @@ pub struct Chain {
     pub wait: u32,
     /// Whether it leaps on once its source is dead.
     pub life: ChainLife,
+    /// Damage kind dealt by each leap (defaults to `DamageKind::Magical`).
+    pub damage_kind: DamageKind,
+    /// Optional pre-captured spell amplification in basis points.
+    pub damage_amp_bp: Option<i32>,
 }
 
 /// How long a chain leaps with regard to its source.
@@ -79,4 +83,4 @@ state_hash!(Chain {
     delay,
     wait,
     life
-});
+}; 0xC8 => { damage_kind: DamageKind::Magical, damage_amp_bp: None });

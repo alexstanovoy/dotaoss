@@ -368,7 +368,7 @@ impl World {
         });
     }
 
-    fn is_debuff_immune(&self, entity: Entity) -> bool {
+    pub(crate) fn is_debuff_immune(&self, entity: Entity) -> bool {
         self.modifiers
             .get(entity)
             .is_some_and(crate::game::has_debuff_immunity)

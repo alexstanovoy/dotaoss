@@ -642,6 +642,12 @@ impl World {
                     .filter(move |viewer| viewer.until > tick)
                     .map(|viewer| (viewer.side, viewer.at, viewer.radius, viewer.flying)),
             )
+            .chain(
+                self.ground_zones
+                    .iter()
+                    .filter(|z| z.vision_radius > 0 && z.remaining_ticks > 0)
+                    .map(|z| (z.team, z.center, z.vision_radius, false)),
+            )
             .chain(self.map.base_blockers.iter().map(|blocker| {
                 (
                     blocker.team,

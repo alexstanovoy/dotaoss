@@ -39,14 +39,129 @@ pub type EndHook = fn(&mut World, Entity, Target);
 
 /// Wraps a plain boolean cast into `Option<CooldownAdjust>`.
 #[inline]
-fn plain(went: bool) -> Option<CooldownAdjust> {
+pub(crate) fn plain(went: bool) -> Option<CooldownAdjust> {
     went.then_some(CooldownAdjust::None)
 }
 
-/// Which level of an ability its caster has learned, counted from zero.
-fn level_of(world: &World, caster: Entity, id: AbilityId) -> usize {
-    usize::from(world.carried_level(caster, id).max(1) - 1)
+/// Which level of an ability its caster has learned, counted from zero,
+/// clamped to `max_level - 1`.
+pub(crate) fn level_of(world: &World, caster: Entity, id: AbilityId) -> usize {
+    let cap = bota_core::ability_def(id).map_or(u8::MAX, |d| d.max_level.max(1));
+    usize::from(world.carried_level(caster, id).clamp(1, cap) - 1)
 }
+
+/// Registers a unit- or point-targeted active ability hook (`fn(&mut World, Entity, usize, Target) -> bool`,
+/// or `no_level:` for `fn(&mut World, Entity, Target) -> bool`).
+macro_rules! cast_targeted {
+    ($id:expr, $method:ident) => {
+        (
+            $id,
+            $crate::game::AbilityHooks {
+                on_cast: |world, caster, target| {
+                    $crate::game::plain(world.$method(
+                        caster,
+                        $crate::game::level_of(world, caster, $id),
+                        target,
+                    ))
+                },
+                ..$crate::game::INERT
+            },
+        )
+    };
+    (no_level: $id:expr, $method:ident) => {
+        (
+            $id,
+            $crate::game::AbilityHooks {
+                on_cast: |world, caster, target| $crate::game::plain(world.$method(caster, target)),
+                ..$crate::game::INERT
+            },
+        )
+    };
+}
+
+/// Registers a self/no-target/toggle active ability hook (`fn(&mut World, Entity, usize) -> bool`,
+/// or `no_level:` for `fn(&mut World, Entity) -> bool`).
+macro_rules! cast_self {
+    ($id:expr, $method:ident) => {
+        (
+            $id,
+            $crate::game::AbilityHooks {
+                on_cast: |world, caster, _| {
+                    $crate::game::plain(
+                        world.$method(caster, $crate::game::level_of(world, caster, $id)),
+                    )
+                },
+                ..$crate::game::INERT
+            },
+        )
+    };
+    (no_level: $id:expr, $method:ident) => {
+        (
+            $id,
+            $crate::game::AbilityHooks {
+                on_cast: |world, caster, _| $crate::game::plain(world.$method(caster)),
+                ..$crate::game::INERT
+            },
+        )
+    };
+}
+
+/// Registers an active ability hook returning `Option<CooldownAdjust>` directly
+/// (`fn(&mut World, Entity, usize, Target) -> Option<CooldownAdjust>`, or `self:` for
+/// `fn(&mut World, Entity, usize) -> Option<CooldownAdjust>`).
+macro_rules! cast_adjust {
+    ($id:expr, $method:ident) => {
+        (
+            $id,
+            $crate::game::AbilityHooks {
+                on_cast: |world, caster, target| {
+                    world.$method(caster, $crate::game::level_of(world, caster, $id), target)
+                },
+                ..$crate::game::INERT
+            },
+        )
+    };
+    (self: $id:expr, $method:ident) => {
+        (
+            $id,
+            $crate::game::AbilityHooks {
+                on_cast: |world, caster, _| {
+                    world.$method(caster, $crate::game::level_of(world, caster, $id))
+                },
+                ..$crate::game::INERT
+            },
+        )
+    };
+}
+
+/// Registers a channeled ability hook (`on_cast`, `on_during`, `on_cancel`, `on_complete`).
+macro_rules! cast_channeled {
+    ($id:expr, $on_cast:expr, $on_during:expr, $on_end:expr) => {
+        (
+            $id,
+            $crate::game::AbilityHooks {
+                on_cast: $on_cast,
+                on_during: $on_during,
+                on_cancel: $on_end,
+                on_complete: $on_end,
+            },
+        )
+    };
+    ($id:expr, $on_cast:expr, $on_during:expr, $on_cancel:expr, $on_complete:expr) => {
+        (
+            $id,
+            $crate::game::AbilityHooks {
+                on_cast: $on_cast,
+                on_during: $on_during,
+                on_cancel: $on_cancel,
+                on_complete: $on_complete,
+            },
+        )
+    };
+}
+
+#[cfg(test)]
+pub(crate) use {cast_adjust, cast_channeled, cast_self, cast_targeted};
 
 /// What one ability does at each moment of its life.
 #[derive(Clone, Copy)]
@@ -63,7 +178,7 @@ pub struct AbilityHooks {
 }
 
 /// Does nothing at all, so a row names only the moments that do something.
-const INERT: AbilityHooks = AbilityHooks {
+pub const INERT: AbilityHooks = AbilityHooks {
     on_cast: |_, _, _| None,
     on_during: |_, _, _| true,
     on_cancel: |_, _, _| {},
@@ -685,45 +800,9 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             ..INERT
         },
     ),
-    (
-        AbilityId::CRYPT_SWARM,
-        AbilityHooks {
-            on_cast: |world, caster, target| {
-                world.cast_crypt_swarm(
-                    caster,
-                    level_of(world, caster, AbilityId::CRYPT_SWARM),
-                    target,
-                )
-            },
-            ..INERT
-        },
-    ),
-    (
-        AbilityId::SILENCE,
-        AbilityHooks {
-            on_cast: |world, caster, target| {
-                plain(world.cast_silence(
-                    caster,
-                    level_of(world, caster, AbilityId::SILENCE),
-                    target,
-                ))
-            },
-            ..INERT
-        },
-    ),
-    (
-        AbilityId::SPIRIT_SIPHON,
-        AbilityHooks {
-            on_cast: |world, caster, target| {
-                world.cast_spirit_siphon(
-                    caster,
-                    level_of(world, caster, AbilityId::SPIRIT_SIPHON),
-                    target,
-                )
-            },
-            ..INERT
-        },
-    ),
+    cast_adjust!(AbilityId::CRYPT_SWARM, cast_crypt_swarm),
+    cast_targeted!(AbilityId::SILENCE, cast_silence),
+    cast_adjust!(AbilityId::SPIRIT_SIPHON, cast_spirit_siphon),
     // Innate.
     (AbilityId::WITCHCRAFT, INERT),
     (
@@ -917,84 +996,56 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             ..INERT
         },
     ),
-    (
-        AbilityId::CRYSTAL_NOVA,
-        AbilityHooks {
-            on_cast: |world, caster, target| {
-                plain(world.cast_crystal_nova(
-                    caster,
-                    level_of(world, caster, AbilityId::CRYSTAL_NOVA),
-                    target,
-                ))
-            },
-            ..INERT
-        },
-    ),
-    (
-        AbilityId::FROSTBITE,
-        AbilityHooks {
-            on_cast: |world, caster, target| {
-                plain(world.cast_frostbite(
-                    caster,
-                    level_of(world, caster, AbilityId::FROSTBITE),
-                    target,
-                ))
-            },
-            ..INERT
-        },
-    ),
+    cast_targeted!(AbilityId::CRYSTAL_NOVA, cast_crystal_nova),
+    cast_targeted!(AbilityId::FROSTBITE, cast_frostbite),
     (AbilityId::BRILLIANCE_AURA, INERT),
-    (
-        AbilityId::CRYSTAL_CLONE,
-        AbilityHooks {
-            on_cast: |world, caster, target| plain(world.cast_crystal_clone(caster, target)),
-            ..INERT
-        },
-    ),
+    cast_targeted!(no_level: AbilityId::CRYSTAL_CLONE, cast_crystal_clone),
     (AbilityId::GLACIAL_GUARD, INERT),
-    (
+    cast_channeled!(
         AbilityId::FREEZING_FIELD,
-        AbilityHooks {
-            on_cast: World::freezing_field_begins,
-            on_during: |world, caster, _| world.alive(caster) && world.has_freezing_field(caster),
-            on_cancel: World::freezing_field_ends,
-            on_complete: World::freezing_field_ends,
-        },
+        World::freezing_field_begins,
+        |world, caster, _| world.alive(caster) && world.has_freezing_field(caster),
+        World::freezing_field_ends
     ),
-    (
-        AbilityId::FREEZING_FIELD_STOP,
-        AbilityHooks {
-            on_cast: |world, caster, _| plain(world.cast_freezing_field_stop(caster)),
-            ..INERT
-        },
-    ),
+    cast_self!(no_level: AbilityId::FREEZING_FIELD_STOP, cast_freezing_field_stop),
 ];
 
-/// Every ability's hooks, indexed by [`AbilityId`] like
-/// [`bota_core::ABILITIES`]: a hero's or courier's from [`HOOKS`], a
-/// neutral's inert.
-const ABILITY_HOOKS: [AbilityHooks; ABILITY_COUNT] = {
+/// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that
+/// no ability has duplicate rows, no neutral ability is in `hooks`, and every active
+/// (non-passive, non-innate, non-retired) hero/courier/objective ability has a hook while
+/// passive, innate, and retired abilities default to [`INERT`].
+pub(crate) const fn build_ability_hooks(
+    hooks: &[(AbilityId, AbilityHooks)],
+) -> [AbilityHooks; ABILITY_COUNT] {
     let mut every = [INERT; ABILITY_COUNT];
     let mut hooked = [false; ABILITY_COUNT];
     let mut at = 0;
-    while at < HOOKS.len() {
-        let id = HOOKS[at].0.0 as usize;
+    while at < hooks.len() {
+        let id = hooks[at].0.0 as usize;
         assert!(id < ABILITY_COUNT && !hooked[id], "one row an ability");
         hooked[id] = true;
-        every[id] = HOOKS[at].1;
+        every[id] = hooks[at].1;
         at += 1;
     }
     let mut id = 0;
     while id < ABILITY_COUNT {
         let neutral = NeutralAbility::of(AbilityId(id as u16)).is_some();
-        assert!(
-            hooked[id] != neutral,
-            "a row for every ability but a neutral's"
-        );
+        let def = &bota_core::ABILITIES[id];
+        let default_inert = def.passive || def.innate || def.retired;
+        if neutral {
+            assert!(!hooked[id], "a neutral ability uses no HOOKS row");
+        } else if !default_inert {
+            assert!(hooked[id], "a row for every active ability but a neutral's");
+        }
         id += 1;
     }
     every
-};
+}
+
+/// Every ability's hooks, indexed by [`AbilityId`] like
+/// [`bota_core::ABILITIES`]: a hero's or courier's from [`HOOKS`] (with
+/// passives and innates defaulting to [`INERT`]), a neutral's inert.
+const ABILITY_HOOKS: [AbilityHooks; ABILITY_COUNT] = build_ability_hooks(HOOKS);
 
 /// What one ability does, or nothing if no such ability exists. A neutral's
 /// goes off through its mechanics, before any hook: what is left to a hook

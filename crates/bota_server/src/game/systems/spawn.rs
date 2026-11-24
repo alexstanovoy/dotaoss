@@ -677,6 +677,96 @@ impl World {
         })
     }
 
+    /// Spawns a bounded hero summon or ward of `def` at `pos` owned by `owner` for `ability`,
+    /// attaching `TimedLife` (`duration_ticks`), optional fixed hero-hit count health (`fixed_hits`,
+    /// where each hero attack removes 1 pip = 4 quarter-pips), and enforcing `owner_cap` (FIFO
+    /// expiring the oldest active summon of `(owner, ability)` when over cap) plus `ResetHero`
+    /// cleanup.
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn_timed_summon(
+        &mut self,
+        owner: Entity,
+        ability: AbilityId,
+        def: &'static UnitDef,
+        pos: Vec2,
+        duration_ticks: u32,
+        fixed_hits: Option<u16>,
+        owner_cap: usize,
+    ) -> Entity {
+        let mut existing = std::mem::take(&mut self.timed_summons.0);
+        existing.retain(|s| self.alive(s.entity));
+        self.timed_summons.0 = existing;
+        if owner_cap > 0 {
+            while self
+                .timed_summons
+                .iter()
+                .filter(|s| s.owner == owner && s.ability == ability)
+                .count()
+                >= owner_cap
+            {
+                if let Some(idx) = self
+                    .timed_summons
+                    .iter()
+                    .position(|s| s.owner == owner && s.ability == ability)
+                {
+                    let oldest = self.timed_summons.remove(idx);
+                    if self.entities.contains(oldest.entity) {
+                        self.despawn(oldest.entity);
+                    }
+                } else {
+                    break;
+                }
+            }
+        }
+        if self.timed_summons.len() >= crate::game::MAX_TIMED_SUMMONS {
+            let oldest = self.timed_summons.remove(0);
+            if self.entities.contains(oldest.entity) {
+                self.despawn(oldest.entity);
+            }
+        }
+
+        let team = self.team.get(owner).copied().unwrap_or(Team::Neutral);
+        let entity = self.spawn_body(def, team, pos);
+        if def.collision > 0 {
+            self.give_hull(entity, def);
+        }
+        if def.damage > 0 {
+            self.give_action(entity);
+        }
+        if def.move_speed > 0 || def.damage > 0 {
+            self.give_orders(entity);
+        }
+        if let Some(slot) = self.owner.get(owner).copied() {
+            self.owner.insert(entity, slot);
+        }
+        if let Some(hits) = fixed_hits.filter(|&h| h > 0) {
+            let target_hp = i32::from(hits) * bota_core::QUARTERS_A_PIP;
+            self.stat_bonus.insert(
+                entity,
+                crate::game::StatBonus {
+                    max_hp: target_hp - def.max_hp,
+                    damage: 0,
+                },
+            );
+        }
+        if duration_ticks > 0 {
+            self.give_timed_life(
+                entity,
+                duration_ticks,
+                (Some(owner), Some(Inflictor::Ability(ability))),
+            );
+        }
+        self.timed_summons.push(crate::game::TimedSummon {
+            entity,
+            owner,
+            ability,
+            fixed_hits: fixed_hits.filter(|&h| h > 0),
+        });
+        self.refresh_stats_of(entity);
+        self.fill_pools(entity);
+        entity
+    }
+
     /// Puts one unit of any kind on the map with what its numbers call for:
     /// a hull for a collision size, an action for damage, orders for a speed,
     /// a march for a lane creep kind.

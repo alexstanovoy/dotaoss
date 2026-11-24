@@ -65,17 +65,100 @@ impl World {
         let Some(next) = next else {
             return false;
         };
-        self.push_hit(
-            Some(chain.source),
-            next,
-            chain.damage,
-            DamageKind::Magical,
-            Some(chain.inflictor),
-        );
+        if let Some(amp_bp) = chain.damage_amp_bp {
+            self.push_hit_with_amp(
+                Some(chain.source),
+                next,
+                chain.damage,
+                chain.damage_kind,
+                amp_bp,
+                Some(chain.inflictor),
+            );
+        } else {
+            self.push_hit(
+                Some(chain.source),
+                next,
+                chain.damage,
+                chain.damage_kind,
+                Some(chain.inflictor),
+            );
+        }
         chain.struck.push(next);
         chain.at = self.pos(next).unwrap_or(chain.at);
         chain.leaps_left -= 1;
         chain.damage = chain.damage * chain.keep_pct / 100;
+        true
+    }
+
+    /// Spawns a generalized chain-bounce spell cast for any [`bota_proto::AbilityId`], dealing
+    /// initial damage to `initial_target` and bouncing up to `max_leaps` times to the nearest
+    /// un-struck visible foe within `radius` (widened by `source`'s AoE bonus).
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn_chain_cast(
+        &mut self,
+        source: Entity,
+        ability: bota_proto::AbilityId,
+        initial_target: Entity,
+        damage: i32,
+        damage_kind: DamageKind,
+        keep_pct: i32,
+        max_leaps: u8,
+        radius: i32,
+        delay_ticks: u32,
+        life: crate::game::ChainLife,
+        damage_amp_bp: Option<i32>,
+    ) -> bool {
+        let Some(side) = self.team.get(source).copied() else {
+            return false;
+        };
+        let Some(at) = self
+            .pos(initial_target)
+            .filter(|_| self.alive(initial_target))
+        else {
+            return false;
+        };
+        let inflictor = bota_proto::Inflictor::Ability(ability);
+        if let Some(amp_bp) = damage_amp_bp {
+            self.push_hit_with_amp(
+                Some(source),
+                initial_target,
+                damage,
+                damage_kind,
+                amp_bp,
+                Some(inflictor),
+            );
+        } else {
+            self.push_hit(
+                Some(source),
+                initial_target,
+                damage,
+                damage_kind,
+                Some(inflictor),
+            );
+        }
+        if max_leaps > 0 {
+            let delay = delay_ticks.max(1);
+            let marker = self.spawn_placed(at, bota_proto::Angle::default(), side);
+            let reach = self.widened_of(source, radius);
+            self.chain.insert(
+                marker,
+                Chain {
+                    source,
+                    inflictor,
+                    at,
+                    struck: vec![initial_target],
+                    leaps_left: max_leaps,
+                    damage: damage * keep_pct / 100,
+                    keep_pct,
+                    radius: reach,
+                    delay,
+                    wait: delay,
+                    life,
+                    damage_kind,
+                    damage_amp_bp,
+                },
+            );
+        }
         true
     }
 

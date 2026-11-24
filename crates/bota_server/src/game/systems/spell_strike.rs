@@ -164,6 +164,8 @@ impl World {
                     delay,
                     wait: delay,
                     life: bolt.life,
+                    damage_kind: DamageKind::Magical,
+                    damage_amp_bp: None,
                 },
             );
         }

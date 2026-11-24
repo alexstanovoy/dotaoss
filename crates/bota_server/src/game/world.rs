@@ -209,6 +209,15 @@ world_tables! {
         /// Recent non-fountain teleport starts for the 25s / 1100u multi-TP channel penalty.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub recent_teleports: crate::game::RecentTeleports = crate::game::RecentTeleports::default();
+        /// Active generic circular ground zones (DoT/HoT/modifiers/vision).
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub ground_zones: crate::game::GroundZones = crate::game::GroundZones::default();
+        /// Active generic directional linear/cone spell waves.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub linear_waves: crate::game::LinearWaves = crate::game::LinearWaves::default();
+        /// Active tracked hero timed summons/wards (FIFO owner caps, hit-count health, ResetHero).
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub timed_summons: crate::game::TimedSummons = crate::game::TimedSummons::default();
     }
 
     body {
@@ -929,6 +938,23 @@ impl World {
             if let Some(s) = slot {
                 self.item_wave_e.aeon_procs.retain(|p| p.slot != s);
             }
+            self.ground_zones.0.retain(|z| z.owner != entity);
+            self.linear_waves.0.retain(|w| w.owner != entity);
+            if !self.timed_summons.is_empty() {
+                let mut removed_summons = Vec::new();
+                self.timed_summons.0.retain(|s| {
+                    let drop = (reset && s.owner == entity) || s.entity == entity;
+                    if drop {
+                        removed_summons.push(*s);
+                    }
+                    !drop
+                });
+                for s in removed_summons {
+                    if s.entity != entity && self.entities.contains(s.entity) {
+                        self.despawn(s.entity);
+                    }
+                }
+            }
         }
     }
 }
@@ -1297,6 +1323,8 @@ impl World {
         self.tick_ground_waves();
         self.tick_boulders();
         self.tick_area_waves();
+        self.tick_ground_zones();
+        self.tick_linear_waves();
         self.tick_feasts();
         self.tick_forest();
         self.tick_backdoor();
@@ -1368,6 +1396,17 @@ impl World {
             out_of_lane_creeps: &out_of_lane_creeps,
             only,
         });
+        for s in &self.timed_summons.0 {
+            if s.fixed_hits.is_some_and(|h| h > 0)
+                && only.is_none_or(|one| one == s.entity)
+                && let Some(st) = self.stats.get_mut(s.entity)
+            {
+                if st.hit_count.is_none() {
+                    st.hit_count = Some(bota_core::HitCount::pips(false));
+                }
+                st.hp_regen = bota_proto::Fixed::ZERO;
+            }
+        }
     }
 
     /// The tick of the game clock: the tick, moved on by `-startgame`. Every
@@ -1426,6 +1465,11 @@ impl World {
         for zone in &self.sniper.shrapnel_zones {
             if self.tick >= zone.active_at && self.tick <= zone.expires_at {
                 scroll_sights.push((zone.team, zone.center, zone.radius, true));
+            }
+        }
+        for zone in &self.ground_zones.0 {
+            if zone.vision_radius > 0 && zone.remaining_ticks > 0 {
+                scroll_sights.push((zone.team, zone.center, zone.vision_radius, false));
             }
         }
         for entity in self.entities.iter() {

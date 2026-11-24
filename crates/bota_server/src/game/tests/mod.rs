@@ -46,6 +46,7 @@ mod hash;
 mod hero_demo;
 mod hero_foundation;
 pub(crate) mod hero_harness;
+mod hero_spells_foundation;
 mod ids;
 mod illusions;
 mod item_numbers;

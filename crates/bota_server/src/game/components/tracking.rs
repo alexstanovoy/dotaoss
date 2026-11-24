@@ -128,6 +128,20 @@ pub enum TrackingPayload {
         damage_amp_bp: i32,
         shard_missile: bool,
     },
+    SpellHit {
+        ability: bota_proto::AbilityId,
+        damage: i32,
+        damage_kind: bota_proto::DamageKind,
+        damage_amp_bp: i32,
+        stun_ticks: u16,
+        modifier: Option<bota_core::ModifierKind>,
+        modifier_ticks: u32,
+        aoe_radius: i32,
+        pierces_bkb: bool,
+        blockable: bool,
+        reflected: bool,
+        source_team: Team,
+    },
 }
 
 impl TrackingPayload {
@@ -154,6 +168,7 @@ impl TrackingPayload {
             Self::DeadInTheWater { .. } => Inflictor::Ability(AbilityId::DEAD_IN_THE_WATER),
             Self::ViperStrike { .. } => Inflictor::Ability(AbilityId::VIPER_STRIKE),
             Self::RocketBarrage { .. } => Inflictor::Ability(AbilityId::ROCKET_BARRAGE),
+            Self::SpellHit { ability, .. } => Inflictor::Ability(ability),
         }
     }
 }
@@ -393,6 +408,34 @@ impl StateHash for TrackingPayload {
                 damage.state_hash(fnv);
                 damage_amp_bp.state_hash(fnv);
                 shard_missile.state_hash(fnv);
+            }
+            Self::SpellHit {
+                ability,
+                damage,
+                damage_kind,
+                damage_amp_bp,
+                stun_ticks,
+                modifier,
+                modifier_ticks,
+                aoe_radius,
+                pierces_bkb,
+                blockable,
+                reflected,
+                source_team,
+            } => {
+                fnv.u8(16);
+                ability.state_hash(fnv);
+                damage.state_hash(fnv);
+                damage_kind.state_hash(fnv);
+                damage_amp_bp.state_hash(fnv);
+                stun_ticks.state_hash(fnv);
+                modifier.state_hash(fnv);
+                modifier_ticks.state_hash(fnv);
+                aoe_radius.state_hash(fnv);
+                pierces_bkb.state_hash(fnv);
+                blockable.state_hash(fnv);
+                reflected.state_hash(fnv);
+                source_team.state_hash(fnv);
             }
         }
     }
