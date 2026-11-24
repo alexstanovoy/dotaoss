@@ -88,6 +88,7 @@ mod scan;
 mod shared_cooldown;
 mod shop;
 mod slark;
+mod slot_charges;
 mod sniper;
 mod stacking;
 mod stats;

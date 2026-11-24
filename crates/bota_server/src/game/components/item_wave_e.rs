@@ -1,6 +1,6 @@
 //! World-level deterministic state for Item Wave E (Manta Style splits, Meteor Hammer /
-//! Starforge channels & impacts, Hand of Midas charge recharges, Aeon Disk escalating proc
-//! counts). Contributes zero bytes to `World`'s state hash when empty.
+//! Starforge channels & impacts, Aeon Disk escalating proc counts). Contributes zero bytes to
+//! `World`'s state hash when empty.
 
 use bota_proto::{ItemId, SlotId, Team, Vec2};
 
@@ -70,15 +70,6 @@ state_hash!(PendingMeteor {
     damage_amp_bp
 });
 
-/// Per-unit Hand of Midas charge recharge timer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MidasRecharge {
-    pub owner: Entity,
-    pub ticks_left: u32,
-}
-
-state_hash!(MidasRecharge { owner, ticks_left });
-
 /// Per-seat Aeon Disk Combo Breaker proc count (`0..=3`, indexing escalating cooldowns).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AeonProcCount {
@@ -96,7 +87,6 @@ pub struct ItemWaveEState {
     pub manta_illusions: Vec<MantaIllusion>,
     pub channeling_meteors: Vec<ChannelingMeteor>,
     pub pending_meteors: Vec<PendingMeteor>,
-    pub midas_recharges: Vec<MidasRecharge>,
     pub aeon_procs: Vec<AeonProcCount>,
 }
 
@@ -117,10 +107,6 @@ impl StateHash for ItemWaveEState {
         if !self.pending_meteors.is_empty() {
             fnv.u8(0xc1);
             self.pending_meteors.state_hash(fnv);
-        }
-        if !self.midas_recharges.is_empty() {
-            fnv.u8(0xc2);
-            self.midas_recharges.state_hash(fnv);
         }
         if !self.aeon_procs.is_empty() {
             fnv.u8(0xc3);
@@ -161,10 +147,6 @@ impl crate::engine::Specimen for ItemWaveEState {
                 impact_hp_pct: 15,
                 land_tick: 45,
                 damage_amp_bp: 10_000,
-            }],
-            midas_recharges: vec![MidasRecharge {
-                owner: crate::engine::Specimen::high(),
-                ticks_left: 900,
             }],
             aeon_procs: vec![AeonProcCount {
                 slot: SlotId(0),

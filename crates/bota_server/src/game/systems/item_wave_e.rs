@@ -7,7 +7,7 @@ use bota_proto::{DamageKind, Fixed, Inflictor, ItemId, SlotId, Target, Team, Uni
 
 use crate::game::{
     AeonProcCount, ChannelingMeteor, Entity, GoldPool, ItemStack, Landed, MantaIllusion,
-    MantaSplit, MidasRecharge, Modifier, PendingMeteor, Purpose, UnitOrder, World, wire_id,
+    MantaSplit, Modifier, PendingMeteor, Purpose, UnitOrder, World, wire_id,
 };
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
@@ -412,79 +412,6 @@ impl World {
 
     fn is_ancient_neutral(&self, entity: Entity) -> bool {
         self.def.get(entity).is_some_and(|d| d.0.ancient)
-    }
-
-    fn tick_midas_recharges(&mut self) {
-        let Some(def) = item_def(ItemId::HAND_OF_MIDAS) else {
-            return;
-        };
-        let max_charges = def.max_charges;
-        let base_restore = def.charge_restore_ticks;
-        if max_charges == 0 || base_restore == 0 {
-            return;
-        }
-        let mut holders: Vec<(Entity, bool)> = Vec::new();
-        for entity in self.entities.iter() {
-            if let Some(bag) = self.inventory.get(entity)
-                && let Some(stack) = bag
-                    .slots
-                    .iter()
-                    .take(rules::INVENTORY_SLOTS)
-                    .flatten()
-                    .find(|s| s.id == ItemId::HAND_OF_MIDAS)
-            {
-                holders.push((entity, stack.charges < max_charges));
-            }
-        }
-        self.item_wave_e
-            .midas_recharges
-            .retain(|entry| holders.iter().any(|&(e, needs)| e == entry.owner && needs));
-        for (entity, needs) in holders {
-            if !needs {
-                continue;
-            }
-            let rate = self
-                .stats
-                .get(entity)
-                .map_or(rules::NOMINAL_BP, |s| s.cooldown_rate_bp);
-            let restore_ticks = bota_core::cooldown_after(base_restore, rate).max(1);
-            if let Some(entry) = self
-                .item_wave_e
-                .midas_recharges
-                .iter_mut()
-                .find(|e| e.owner == entity)
-            {
-                entry.ticks_left = entry.ticks_left.saturating_sub(1);
-                if entry.ticks_left == 0 {
-                    if let Some(bag) = self.inventory.get_mut(entity) {
-                        for stack in bag.slots.iter_mut().take(rules::INVENTORY_SLOTS).flatten() {
-                            if stack.id == ItemId::HAND_OF_MIDAS && stack.charges < max_charges {
-                                stack.charges += 1;
-                                break;
-                            }
-                        }
-                    }
-                    let still_needs = self.inventory.get(entity).is_some_and(|bag| {
-                        bag.slots
-                            .iter()
-                            .take(rules::INVENTORY_SLOTS)
-                            .flatten()
-                            .any(|s| s.id == ItemId::HAND_OF_MIDAS && s.charges < max_charges)
-                    });
-                    if still_needs {
-                        entry.ticks_left = restore_ticks;
-                    }
-                }
-            } else {
-                self.item_wave_e.midas_recharges.push(MidasRecharge {
-                    owner: entity,
-                    ticks_left: restore_ticks,
-                });
-            }
-        }
-        self.item_wave_e
-            .midas_recharges
-            .retain(|entry| entry.ticks_left > 0);
     }
 
     // ── Helm of the Dominator & Helm of the Overlord ─────────────────────────
@@ -993,7 +920,6 @@ impl World {
         }
         self.land_pending_meteors();
         self.tick_unholy_strength();
-        self.tick_midas_recharges();
     }
 
     /// Processes damage-reactive Wave E item mechanics: Mjollnir Static Charge procs.

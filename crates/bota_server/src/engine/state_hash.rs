@@ -33,22 +33,24 @@ pub trait Specimen: Sized {
 /// for a tuple struct of one field as `Name(0)`, or for an enum of unit variants as `Name as u8:`
 /// followed by two of its variants.
 macro_rules! state_hash {
-    ($ty:ident { $($field:ident),+ $(,)? }; $tag:expr => { $($extra:ident: $default:expr),+ $(,)? }) => {
+    ($ty:ident { $($field:ident),+ $(,)? }; $($tag:expr => { $($extra:ident: $default:expr),+ $(,)? });+ $(;)?) => {
         impl $crate::engine::StateHash for $ty {
             fn state_hash(&self, fnv: &mut $crate::engine::Fnv) {
-                let $ty { $($field,)+ $($extra,)+ } = self;
+                let $ty { $($field,)+ $($($extra,)+)+ } = self;
                 $($crate::engine::StateHash::state_hash($field, fnv);)+
                 // Default extension state contributes no bytes to an earlier catalogue's hash.
-                if ($(*$extra,)+) != ($($default,)+) {
-                    fnv.u8($tag);
-                    $($crate::engine::StateHash::state_hash($extra, fnv);)+
-                }
+                $(
+                    if ($(*$extra,)+) != ($($default,)+) {
+                        fnv.u8($tag);
+                        $($crate::engine::StateHash::state_hash($extra, fnv);)+
+                    }
+                )+
             }
         }
         #[cfg(test)]
         impl $crate::engine::Specimen for $ty {
-            fn low() -> Self { $ty { $($field: $crate::engine::Specimen::low(),)+ $($extra: $crate::engine::Specimen::low(),)+ } }
-            fn high() -> Self { $ty { $($field: $crate::engine::Specimen::high(),)+ $($extra: $crate::engine::Specimen::high(),)+ } }
+            fn low() -> Self { $ty { $($field: $crate::engine::Specimen::low(),)+ $($($extra: $crate::engine::Specimen::low(),)+)+ } }
+            fn high() -> Self { $ty { $($field: $crate::engine::Specimen::high(),)+ $($($extra: $crate::engine::Specimen::high(),)+)+ } }
         }
     };
     ($ty:ident { $($field:ident),+ $(,)? }) => {

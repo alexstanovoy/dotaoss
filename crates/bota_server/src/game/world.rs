@@ -936,7 +936,6 @@ impl World {
             self.item_wave_c
                 .smoke_spreads
                 .retain(|s| s.source != entity);
-            self.item_wave_d.charge_timers.retain(|t| t.unit != entity);
             self.item_wave_d
                 .ground_distillers
                 .retain(|d| d.owner != entity);
@@ -944,9 +943,6 @@ impl World {
             self.item_wave_e
                 .pending_meteors
                 .retain(|m| m.caster != entity);
-            self.item_wave_e
-                .midas_recharges
-                .retain(|r| r.owner != entity);
             self.item_wave_e
                 .manta_illusions
                 .retain(|m| m.owner != entity && m.illusion != entity);

@@ -118,6 +118,8 @@ pub struct ItemStack {
     pub active: bool,
     /// Physical recovery of a breakable passive; cooldown refresh does not repair it.
     pub passive_wait: u32,
+    /// Ticks remaining until the next charge restores (Hand of Midas, Holy Locket, Consecrated Wraps).
+    pub recharge_left: u16,
 }
 
 impl ItemStack {
@@ -175,6 +177,7 @@ impl ItemStack {
             backpack: BackpackHistory::default(),
             active: true,
             passive_wait: 0,
+            recharge_left: 0,
         })
     }
 
@@ -211,6 +214,7 @@ impl ItemStack {
             backpack: BackpackHistory::default(),
             active: true,
             passive_wait: 0,
+            recharge_left: 0,
         }
     }
 
@@ -307,6 +311,7 @@ impl ItemStack {
             touched: true,
             locked: false,
             disassemble_until: 0,
+            recharge_left: 0,
             ..*self
         };
         if self.id == ItemId::WARD_DISPENSER {
@@ -726,7 +731,7 @@ state_hash!(ItemStack {
     life,
     rune,
     backpack,
-}; 0xB4 => { active: true, passive_wait: 0 });
+}; 0xB4 => { active: true, passive_wait: 0 }; 0xB5 => { recharge_left: 0 });
 state_hash!(Inventory {
     slots,
     town_portal,

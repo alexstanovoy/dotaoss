@@ -170,6 +170,7 @@ impl World {
             life: 0,
             rune: None,
             backpack: built.backpack,
+            recharge_left: 0,
         }
     }
 

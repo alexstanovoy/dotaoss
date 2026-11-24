@@ -51,21 +51,12 @@ pub struct BloodslingerShot {
     pub damage_amp_bp: i32,
 }
 
-/// Periodic charge recharge timer for Holy Locket and Consecrated Wraps.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ChargeTimer {
-    pub unit: Entity,
-    pub item: ItemId,
-    pub ticks_left: u32,
-}
-
 /// World-level state for Item Wave D mechanics. Contributes zero bytes to the
 /// world fingerprint when empty so existing match digests stay unchanged.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ItemWaveDState {
     pub ground_distillers: Vec<GroundDistiller>,
     pub bloodslingers: Vec<BloodslingerShot>,
-    pub charge_timers: Vec<ChargeTimer>,
 }
 
 impl StateHash for GroundDistiller {
@@ -104,14 +95,6 @@ impl StateHash for BloodslingerShot {
     }
 }
 
-impl StateHash for ChargeTimer {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        self.unit.state_hash(fnv);
-        self.item.state_hash(fnv);
-        self.ticks_left.state_hash(fnv);
-    }
-}
-
 impl StateHash for ItemWaveDState {
     fn state_hash(&self, fnv: &mut Fnv) {
         if !self.ground_distillers.is_empty() {
@@ -121,10 +104,6 @@ impl StateHash for ItemWaveDState {
         if !self.bloodslingers.is_empty() {
             fnv.u8(0xc5);
             self.bloodslingers.state_hash(fnv);
-        }
-        if !self.charge_timers.is_empty() {
-            fnv.u8(0xc6);
-            self.charge_timers.state_hash(fnv);
         }
     }
 }
@@ -166,11 +145,6 @@ impl crate::engine::Specimen for ItemWaveDState {
                 slow_max_pct: 30,
                 debuff_ticks: 151,
                 damage_amp_bp: rules::NOMINAL_BP,
-            }],
-            charge_timers: vec![ChargeTimer {
-                unit: crate::engine::Specimen::high(),
-                item: ItemId::HOLY_LOCKET,
-                ticks_left: 90,
             }],
         }
     }
@@ -488,14 +462,16 @@ impl World {
             return;
         };
         // Reset recharge countdown on player/Roshan damage (Note0).
-        self.set_charge_timer(blow.target, item, cb.recharge_ticks);
-        if charges == 0 {
-            return;
-        }
         if let Some(bag) = self.inventory.get_mut(blow.target)
             && let Some(stack) = bag.slots[slot].as_mut()
         {
-            stack.charges = 0;
+            stack.recharge_left = cb.recharge_ticks.min(u32::from(u16::MAX)) as u16;
+            if charges > 0 {
+                stack.charges = 0;
+            }
+        }
+        if charges == 0 {
+            return;
         }
         let added = i32::from(charges) * cb.barrier_per_stack;
         let existing_left = self
@@ -523,12 +499,10 @@ impl World {
         );
     }
 
-    /// Periodic tick for Bloodslinger shots, Essence Distiller ground bottles,
-    /// and Holy Locket / Consecrated Wraps charge recharge timers.
+    /// Periodic tick for Bloodslinger shots and Essence Distiller ground bottles.
     pub(crate) fn tick_item_wave_d(&mut self) {
         self.tick_bloodslingers();
         self.tick_ground_distillers();
-        self.tick_charge_timers();
     }
 
     fn tick_bloodslingers(&mut self) {
@@ -683,131 +657,6 @@ impl World {
             }
         }
         self.item_wave_d.ground_distillers = remaining;
-    }
-
-    fn tick_charge_timers(&mut self) {
-        let heroes: Vec<Entity> = self
-            .entities
-            .iter()
-            .filter(|&e| self.alive(e) && self.is_real_hero(e))
-            .collect();
-        let mut active_pairs: Vec<(Entity, ItemId)> = Vec::new();
-        for hero in heroes {
-            let Some(bag) = self.inventory.get(hero) else {
-                continue;
-            };
-            let mut locket_slot: Option<(usize, u8, u32)> = None;
-            let mut wraps_slot: Option<(usize, u8, u32, u8, u32)> = None;
-            for (idx, held) in bag.slots.iter().take(rules::INVENTORY_SLOTS).enumerate() {
-                let Some(stack) = held.as_ref() else {
-                    continue;
-                };
-                if stack.mute > 0 {
-                    continue;
-                }
-                let Some(def) = item_def(stack.id) else {
-                    continue;
-                };
-                if let bota_core::UseSpec::HolyLocket(spec) = def.effect
-                    && locket_slot.is_none()
-                    && stack.charges < def.cast_charges
-                {
-                    locket_slot = Some((idx, def.cast_charges, spec.recharge_ticks));
-                }
-                if let Some(cb) = def.charge_barrier
-                    && wraps_slot.is_none()
-                    && stack.charges < cb.max_charges
-                {
-                    wraps_slot = Some((
-                        idx,
-                        cb.max_charges,
-                        cb.recharge_ticks,
-                        cb.move_speed_pct,
-                        cb.duration_ticks,
-                    ));
-                }
-            }
-            if let Some((slot, max_charges, period)) = locket_slot {
-                active_pairs.push((hero, ItemId::HOLY_LOCKET));
-                if self.advance_charge_timer(hero, ItemId::HOLY_LOCKET, period)
-                    && let Some(bag) = self.inventory.get_mut(hero)
-                    && let Some(stack) = bag.slots[slot].as_mut()
-                {
-                    stack.charges = stack.charges.saturating_add(1).min(max_charges);
-                }
-            }
-            if let Some((slot, max_charges, period, move_pct, duration_ticks)) = wraps_slot {
-                active_pairs.push((hero, ItemId::CONSECRATED_WRAPS));
-                if self.advance_charge_timer(hero, ItemId::CONSECRATED_WRAPS, period) {
-                    if let Some(bag) = self.inventory.get_mut(hero)
-                        && let Some(stack) = bag.slots[slot].as_mut()
-                    {
-                        stack.charges = stack.charges.saturating_add(1).min(max_charges);
-                    }
-                    self.put_modifier(
-                        hero,
-                        Modifier::new(
-                            ModifierKind::ConsecratedSpeed { move_pct },
-                            Some(hero),
-                            Some(Inflictor::Item(ItemId::CONSECRATED_WRAPS)),
-                            Some(duration_ticks),
-                        ),
-                    );
-                }
-            }
-        }
-        self.item_wave_d.charge_timers.retain(|t| {
-            active_pairs
-                .iter()
-                .any(|&(u, i)| u == t.unit && i == t.item)
-        });
-    }
-
-    fn charge_timer_mut(
-        &mut self,
-        unit: Entity,
-        item: ItemId,
-        initial_ticks: u32,
-    ) -> (&mut ChargeTimer, bool) {
-        if let Some(idx) = self
-            .item_wave_d
-            .charge_timers
-            .iter()
-            .position(|t| t.unit == unit && t.item == item)
-        {
-            (&mut self.item_wave_d.charge_timers[idx], false)
-        } else {
-            self.item_wave_d.charge_timers.push(ChargeTimer {
-                unit,
-                item,
-                ticks_left: initial_ticks,
-            });
-            let last = self.item_wave_d.charge_timers.len() - 1;
-            (&mut self.item_wave_d.charge_timers[last], true)
-        }
-    }
-
-    fn set_charge_timer(&mut self, unit: Entity, item: ItemId, ticks: u32) {
-        let (timer, inserted) = self.charge_timer_mut(unit, item, ticks);
-        if !inserted {
-            timer.ticks_left = ticks;
-        }
-    }
-
-    fn advance_charge_timer(&mut self, unit: Entity, item: ItemId, period: u32) -> bool {
-        if period == 0 {
-            return false;
-        }
-        let (timer, inserted) = self.charge_timer_mut(unit, item, period.saturating_sub(1));
-        if inserted {
-            return false;
-        }
-        if timer.ticks_left <= 1 {
-            timer.ticks_left = period;
-            return true;
-        }
-        timer.ticks_left -= 1;
-        false
     }
 
     /// Temporary sight circles contributed by Essence Distiller ground bottles.

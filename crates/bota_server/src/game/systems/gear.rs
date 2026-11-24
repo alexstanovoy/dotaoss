@@ -362,6 +362,7 @@ fn assemble_once(
             life: 0,
             rune: None,
             backpack,
+            recharge_left: 0,
         };
         let mut empty_landing: Option<usize> = None;
         for at in spent.iter() {
@@ -548,6 +549,26 @@ pub(crate) fn carried_bonus_for_holder_neutral(
     total
 }
 
+/// Advances a slot's passive charge recharge by one tick. Returns `true` when a charge was gained.
+fn tick_slot_charge(stack: &mut ItemStack, max_charges: u8, period: u16) -> bool {
+    if stack.charges >= max_charges {
+        stack.recharge_left = 0;
+        return false;
+    }
+    if stack.recharge_left == 0 {
+        stack.recharge_left = period;
+    }
+    stack.recharge_left -= 1;
+    if stack.recharge_left == 0 {
+        stack.charges = stack.charges.saturating_add(1).min(max_charges);
+        if stack.charges < max_charges {
+            stack.recharge_left = period;
+        }
+        return true;
+    }
+    false
+}
+
 impl World {
     /// Reconcile residence independently of how a stack arrived (purchase,
     /// courier, ground pickup, assembly or a swap). A later order in the same
@@ -591,6 +612,7 @@ impl World {
         self.lapse_loot();
         let mut expired = Vec::new();
         let mut delayed = Vec::new();
+        let mut consecrated_speed: Vec<(Entity, u8, u32)> = Vec::new();
         let entities = self.take_entity_snapshot();
         for entity in entities.iter().copied() {
             self.tick_expiring_item_intervals(entity);
@@ -601,6 +623,12 @@ impl World {
                 }
             }
             let hero = self.kind.get(entity) == Some(&bota_proto::UnitKind::Hero);
+            let real_hero = self.is_real_hero(entity);
+            let alive = self.alive(entity);
+            let cd_rate = self
+                .stats
+                .get(entity)
+                .map_or(rules::NOMINAL_BP, |s| s.cooldown_rate_bp);
             let entity_pos = self.pos(entity);
             let entity_team = self.team.get(entity).copied();
             // Pre-check if any active inventory item has proximity cooldown acceleration.
@@ -658,6 +686,40 @@ impl World {
                             0
                         };
                         stack.cooldown = stack.cooldown.saturating_sub(1 + extra);
+                    }
+                    // Slot-owned passive charge recharge (Hand of Midas, Holy Locket, Consecrated Wraps):
+                    // 1x in active inventory slots, 0.5x in backpack slots (never reset on swap).
+                    if real_hero
+                        && (in_inventory(slot) || (in_backpack(slot) && half_rate_tick))
+                        && let Some(def) = def
+                    {
+                        if let bota_core::UseSpec::HolyLocket(spec) = def.effect {
+                            if alive && spec.recharge_ticks > 0 {
+                                let period =
+                                    spec.recharge_ticks.clamp(1, u32::from(u16::MAX)) as u16;
+                                tick_slot_charge(stack, def.cast_charges, period);
+                            }
+                        } else if let Some(cb) = def.charge_barrier {
+                            if alive && cb.recharge_ticks > 0 {
+                                let period = cb.recharge_ticks.clamp(1, u32::from(u16::MAX)) as u16;
+                                if tick_slot_charge(stack, cb.max_charges, period)
+                                    && in_inventory(slot)
+                                    && stack.mute == 0
+                                {
+                                    consecrated_speed.push((
+                                        entity,
+                                        cb.move_speed_pct,
+                                        cb.duration_ticks,
+                                    ));
+                                }
+                            }
+                        } else if def.max_charges > 0 && def.charge_restore_ticks > 0 {
+                            let period =
+                                bota_core::cooldown_after(def.charge_restore_ticks, cd_rate)
+                                    .clamp(1, u32::from(u16::MAX))
+                                    as u16;
+                            tick_slot_charge(stack, def.max_charges, period);
+                        }
                     }
                     stack.mute = if at_shop {
                         0
@@ -717,6 +779,17 @@ impl World {
             }
         }
         self.recycle_entity_snapshot(entities);
+        for (entity, move_pct, duration_ticks) in consecrated_speed {
+            self.put_modifier(
+                entity,
+                Modifier::new(
+                    ModifierKind::ConsecratedSpeed { move_pct },
+                    Some(entity),
+                    Some(Inflictor::Item(ItemId::CONSECRATED_WRAPS)),
+                    Some(duration_ticks),
+                ),
+            );
+        }
         for (entity, ability, level) in delayed {
             self.finish_delayed_spell(entity, ability, level);
         }

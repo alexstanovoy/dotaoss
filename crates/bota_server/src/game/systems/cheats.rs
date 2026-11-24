@@ -580,18 +580,6 @@ impl World {
         self.item_wave_c
             .spell_proc_cooldowns
             .retain(|&(e, _, _)| e != unit);
-        self.item_wave_d.charge_timers.retain(|t| t.unit != unit);
-        self.item_wave_e.midas_recharges.retain(|r| r.owner != unit);
-        let midas_max = bota_core::item_def(ItemId::HAND_OF_MIDAS).map_or(0, |d| d.max_charges);
-        if midas_max > 0
-            && let Some(bag) = self.inventory.get_mut(unit)
-        {
-            for stack in bag.every_stack_mut() {
-                if stack.id == ItemId::HAND_OF_MIDAS && stack.charges < midas_max {
-                    stack.charges = midas_max;
-                }
-            }
-        }
         self.slark.pounce_charges.retain(|c| c.unit != unit);
         self.razor.storm_surge_cds.retain(|c| c.owner != unit);
         self.gyrocopter.side_gunners.retain(|c| c.owner != unit);
@@ -624,8 +612,7 @@ impl World {
             }
             if let Some(bag) = self.inventory.get_mut(unit) {
                 for stack in bag.every_stack_mut() {
-                    stack.cooldown = 0;
-                    stack.mute = 0;
+                    refresh_item_stack(stack);
                 }
             }
             self.refresh_unit_internal_cooldowns(unit);
@@ -660,8 +647,7 @@ impl World {
             }
             if let Some(bag) = self.inventory.get_mut(hero) {
                 for stack in bag.every_stack_mut() {
-                    stack.cooldown = 0;
-                    stack.mute = 0;
+                    refresh_item_stack(stack);
                 }
             }
             self.refresh_unit_internal_cooldowns(hero);
@@ -1108,5 +1094,20 @@ impl World {
             }
             Target::Pos(_) => Err(RejectReason::WrongTargetKind),
         }
+    }
+}
+
+/// Clears item cooldowns, backpack mute, and recharge timers, and refills charge-restoring
+/// items (such as Hand of Midas) to their maximum charges for `-refresh` / hero refresh cheats.
+fn refresh_item_stack(stack: &mut ItemStack) {
+    stack.cooldown = 0;
+    stack.mute = 0;
+    stack.recharge_left = 0;
+    if let Some(def) = bota_core::item_def(stack.id)
+        && def.max_charges > 0
+        && def.charge_restore_ticks > 0
+        && def.charge_barrier.is_none()
+    {
+        stack.charges = def.max_charges;
     }
 }

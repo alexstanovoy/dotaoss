@@ -11,7 +11,7 @@ use crate::game::{
     AbilityChargeSlot, GyrocopterState, MAX_CALL_DOWNS, MAX_DEATH_WARDS, MAX_DEPTH_SHROUDS,
     MAX_DUST_ZONES, MAX_FOW_VIEWERS, MAX_HOMING_MISSILES, MAX_NETHERTOXIN_POOLS,
     MAX_NETHERTOXIN_SHOTS, MAX_PLASMA_RINGS, MAX_SEEDS_ZONES, MAX_SILENCE_ORBS, MAX_SMOKE_CLOUDS,
-    MidasRecharge, Modifier, PounceCharges, SideGunnerClock, StormSurgeCooldown, wire_id,
+    Modifier, PounceCharges, SideGunnerClock, StormSurgeCooldown, wire_id,
 };
 
 fn issue_cheat(fx: &mut HeroTestFixture, slot: u8, cheat: Cheat) {
@@ -272,6 +272,7 @@ fn refresh_resets_internal_cooldowns_and_charges() {
         .and_then(|bag| bag.slots[midas_slot].as_mut())
     {
         stack.charges = 0;
+        stack.recharge_left = 1000;
     }
 
     // Seed internal cooldowns & charges across all tracked hero/item systems.
@@ -280,18 +281,6 @@ fn refresh_resets_internal_cooldowns_and_charges() {
         .item_wave_c
         .spell_proc_cooldowns
         .push((fx.hero, 180, 90));
-    fx.world
-        .item_wave_d
-        .charge_timers
-        .push(crate::game::ChargeTimer {
-            unit: fx.hero,
-            item: ItemId::HOLY_LOCKET,
-            ticks_left: 200,
-        });
-    fx.world.item_wave_e.midas_recharges.push(MidasRecharge {
-        owner: fx.hero,
-        ticks_left: 1000,
-    });
     fx.world.slark.pounce_charges.push(PounceCharges {
         unit: fx.hero,
         charges: 0,
@@ -336,15 +325,12 @@ fn refresh_resets_internal_cooldowns_and_charges() {
 
     assert!(fx.world.item_wave_c.echo_cooldowns.is_empty());
     assert!(fx.world.item_wave_c.spell_proc_cooldowns.is_empty());
-    assert!(fx.world.item_wave_d.charge_timers.is_empty());
-    assert!(fx.world.item_wave_e.midas_recharges.is_empty());
+    let midas_after = fx.world.inventory.get(fx.hero).unwrap().slots[midas_slot]
+        .as_ref()
+        .unwrap();
     assert!(
-        fx.world.inventory.get(fx.hero).unwrap().slots[midas_slot]
-            .as_ref()
-            .unwrap()
-            .charges
-            >= 2,
-        "RefreshHero must refill Hand of Midas charges"
+        midas_after.charges >= 2 && midas_after.recharge_left == 0,
+        "RefreshHero must refill Hand of Midas charges and clear recharge_left"
     );
     assert!(fx.world.slark.pounce_charges.is_empty());
     assert!(fx.world.razor.storm_surge_cds.is_empty());
