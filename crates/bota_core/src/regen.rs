@@ -111,6 +111,19 @@ fn from_modifier(kind: ModifierKind, max: Regen) -> Regen {
             let per_tick = hundredths_per_second(i32::try_from(count).unwrap_or(i32::MAX) * 100);
             (per_tick, per_tick)
         }
+        ModifierKind::StatMod { delta, .. } | ModifierKind::Periodic { delta, .. } => (
+            hundredths_per_second(i32::from(delta.hp_regen_tenths) * 10),
+            hundredths_per_second(i32::from(delta.mana_regen_tenths) * 10),
+        ),
+        ModifierKind::Stacks {
+            stacks, per_stack, ..
+        } => {
+            let delta = per_stack.scaled(stacks);
+            (
+                hundredths_per_second(i32::from(delta.hp_regen_tenths) * 10),
+                hundredths_per_second(i32::from(delta.mana_regen_tenths) * 10),
+            )
+        }
         _ => (Fixed::ZERO, Fixed::ZERO),
     };
     Regen { hp, mana }

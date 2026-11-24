@@ -51,9 +51,9 @@ fn barrier_left(world: &World, unit: Entity) -> i32 {
             m.active().find_map(|h| match h.kind {
                 ModifierKind::Barrier {
                     effect: EffectId::CRYSTAL_NOVA_BARRIER,
-                    left,
+                    remaining,
                     ..
-                } => Some(left),
+                } => Some(remaining),
                 _ => None,
             })
         })

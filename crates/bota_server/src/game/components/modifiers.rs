@@ -82,6 +82,10 @@ pub fn has_debuff_immunity(on_it: &Modifiers) -> bool {
         matches!(
             h.kind,
             ModifierKind::SpellImmunity | ModifierKind::ManaDrainImmunity { .. }
+        ) || matches!(
+            h.kind,
+            ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
+                if flags.has(bota_core::ModFlags::DEBUFF_IMMUNE)
         ) || bota_core::item_modifier(h.kind).is_some_and(|t| t.debuff_immune)
     })
 }
@@ -121,7 +125,10 @@ pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> b
         ModifierKind::Stunned
         | ModifierKind::Rooted
         | ModifierKind::Disarmed
-        | ModifierKind::Control { .. } => match held.inflictor {
+        | ModifierKind::Control { .. }
+        | ModifierKind::StatMod { .. }
+        | ModifierKind::Periodic { .. }
+        | ModifierKind::Stacks { .. } => match held.inflictor {
             Some(bota_proto::Inflictor::Ability(ab)) => {
                 !bota_core::ability_def(ab).is_some_and(|d| d.pierces != bota_core::Pierces::No)
             }
@@ -272,9 +279,22 @@ fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
             },
         ) => !stacks_independently && held.source == fresh.source,
         (ModifierKind::Taunted { effect: had }, ModifierKind::Taunted { effect }) => had == effect,
+        (
+            ModifierKind::StatMod { effect: had, .. },
+            ModifierKind::StatMod {
+                effect, stackable, ..
+            },
+        ) => {
+            !stackable
+                && had == effect
+                && (!bota_core::effect_def(effect).is_some_and(|e| e.per_source)
+                    || held.source == fresh.source)
+        }
         (ModifierKind::StatBuff { effect: had, .. }, ModifierKind::StatBuff { effect, .. })
         | (ModifierKind::Barrier { effect: had, .. }, ModifierKind::Barrier { effect, .. })
-        | (ModifierKind::Counter { effect: had, .. }, ModifierKind::Counter { effect, .. }) => {
+        | (ModifierKind::Counter { effect: had, .. }, ModifierKind::Counter { effect, .. })
+        | (ModifierKind::Periodic { effect: had, .. }, ModifierKind::Periodic { effect, .. })
+        | (ModifierKind::Stacks { effect: had, .. }, ModifierKind::Stacks { effect, .. }) => {
             had == effect
                 && (!bota_core::effect_def(effect).is_some_and(|e| e.per_source)
                     || held.source == fresh.source)
@@ -327,6 +347,7 @@ impl Modifiers {
         self.0.retain(|held| {
             !matches!(held.kind, ModifierKind::RuneShield { left } if left <= 0)
                 && !matches!(held.kind, ModifierKind::ConsecratedBarrier { left, .. } if left <= 0)
+                && !matches!(held.kind, ModifierKind::Barrier { remaining, .. } if remaining <= 0)
         });
     }
 

@@ -500,9 +500,9 @@ fn every_modifier() -> Vec<ModifierKind> {
             .into_iter()
             .map(|effect| ModifierKind::Barrier {
                 effect,
-                kind: DamageKind::Physical,
-                left: 50,
-                undispellable: false,
+                dispel: bota_core::Dispel::Basic,
+                kind: bota_core::BarrierKind::Physical,
+                remaining: 50,
             }),
     );
     every.extend(
@@ -764,7 +764,10 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::Frostbite { .. }
             | ModifierKind::FreezingField { .. }
             | ModifierKind::CrystalCloneStatue { .. }
-            | ModifierKind::SilverEdgeBreak => {}
+            | ModifierKind::SilverEdgeBreak
+            | ModifierKind::StatMod { .. }
+            | ModifierKind::Periodic { .. }
+            | ModifierKind::Stacks { .. } => {}
         }
     }
     every
@@ -1057,6 +1060,9 @@ fn every_effect_is_shown_under_its_registered_id() {
             | ModifierKind::StatBuff { effect, .. }
             | ModifierKind::Barrier { effect, .. }
             | ModifierKind::Counter { effect, .. }
+            | ModifierKind::StatMod { effect, .. }
+            | ModifierKind::Periodic { effect, .. }
+            | ModifierKind::Stacks { effect, .. }
             | ModifierKind::Cyclone { effect, .. }
             | ModifierKind::ItemInvis { effect, .. }
             | ModifierKind::CaduceusSlow { effect, .. }

@@ -118,20 +118,108 @@ impl World {
         ability_def(id).map_or(0, |def| def.duration)
     }
 
+    /// Whether `unit` holds the bonus named by `key`: `"special_bonus_scepter"`,
+    /// `"special_bonus_shard"`, or a learned talent key (resolved via the unit's
+    /// [`AbilityBook`](crate::game::AbilityBook) or its seat's [`HeroData::talents`](bota_core::HeroData::talents)).
+    pub fn has_bonus_key(&self, unit: Entity, key: &str) -> bool {
+        if key == "special_bonus_scepter" {
+            return self.has_scepter(unit);
+        }
+        if key == "special_bonus_shard" {
+            return self.has_shard(unit);
+        }
+        let Some(book) = self.abilities.get(unit) else {
+            return false;
+        };
+        if book.has_tree() {
+            book.has_talent_key(key)
+        } else {
+            self.seats
+                .iter()
+                .find(|s| s.unit == Some(unit))
+                .is_some_and(|s| bota_core::has_talent_key_of(s.hero, book.talents, key))
+        }
+    }
+
     /// An imported value at `level` (from zero), with the bonuses of the talents,
     /// Scepter, and Shard the entity holds.
     pub fn talented(&self, entity: Entity, value: &AbilityValue, level: usize) -> Dec {
-        let scepter = self.has_scepter(entity);
-        let shard = self.has_shard(entity);
-        let book = self.abilities.get(entity);
-        value.talented(level, |bonus| {
-            (bonus == "special_bonus_scepter" && scepter)
-                || (bonus == "special_bonus_shard" && shard)
-                || book.is_some_and(|book| {
-                    book.tree
-                        .is_some_and(|tree| bota_core::has_talent_key(tree, book.talents, bonus))
-                })
-        })
+        value.talented(level, |bonus| self.has_bonus_key(entity, bonus))
+    }
+
+    /// Looks up `data.value(key)` and evaluates it at 0-indexed `level` with all learned
+    /// talents, Scepter, Shard, and hero level (`Bonus::HeroLevels`) applied for `unit`.
+    pub fn ab_val(
+        &self,
+        unit: Entity,
+        data: &bota_core::AbilityData,
+        key: &str,
+        level: usize,
+    ) -> Dec {
+        let value = data.value(key);
+        let mut out = self.talented(unit, value, level);
+        let hero_level = self.level.get(unit).map_or(1, |l| l.0);
+        for &(_, bonus) in value.bonuses {
+            if let bota_core::Bonus::HeroLevels { add, every } = bonus
+                && hero_level > 0
+                && every > 0
+            {
+                let steps = i32::from(hero_level / every);
+                out = Dec(out.0.saturating_add(add.0.saturating_mul(steps)));
+            }
+        }
+        out
+    }
+
+    /// Evaluates `data.value(key)` at 0-indexed `level` as a truncated integer.
+    pub fn ab_int(
+        &self,
+        unit: Entity,
+        data: &bota_core::AbilityData,
+        key: &str,
+        level: usize,
+    ) -> i32 {
+        self.ab_val(unit, data, key, level).int()
+    }
+
+    /// Evaluates `data.value(key)` at 0-indexed `level` (in seconds) as server ticks.
+    pub fn ab_ticks(
+        &self,
+        unit: Entity,
+        data: &bota_core::AbilityData,
+        key: &str,
+        level: usize,
+    ) -> u32 {
+        self.ab_val(unit, data, key, level).secs().ticks()
+    }
+
+    /// Evaluates `data.value(key)` at 0-indexed `level` as a [`Fixed`] number.
+    pub fn ab_fixed(
+        &self,
+        unit: Entity,
+        data: &bota_core::AbilityData,
+        key: &str,
+        level: usize,
+    ) -> Fixed {
+        bota_core::fixed(self.ab_val(unit, data, key, level))
+    }
+
+    /// Evaluates `data.value(key)` at 0-indexed `level` as an integer radius in world units,
+    /// widened by `unit`'s `aoe_bonus` / `aoe_pct` when `data.value(key).aoe` is `true`.
+    pub fn ab_aoe(
+        &self,
+        unit: Entity,
+        data: &bota_core::AbilityData,
+        key: &str,
+        level: usize,
+    ) -> i32 {
+        let val = data.value(key);
+        let base = self.ab_val(unit, data, key, level).int();
+        if val.aoe {
+            self.widened_of(unit, base).to_int()
+        } else {
+            base
+        }
     }
 
     /// Mana one use of an item costs an entity, after its mana cost rate.

@@ -368,9 +368,9 @@ impl World {
                     Modifier::new(
                         ModifierKind::Barrier {
                             effect: bota_proto::EffectId::WARCRY_BARRIER,
-                            kind: DamageKind::Physical,
-                            left: rules::WARCRY_SHARD_BARRIER,
-                            undispellable: false,
+                            dispel: bota_core::Dispel::No,
+                            kind: bota_core::BarrierKind::Physical,
+                            remaining: rules::WARCRY_SHARD_BARRIER,
                         },
                         Some(caster),
                         with,

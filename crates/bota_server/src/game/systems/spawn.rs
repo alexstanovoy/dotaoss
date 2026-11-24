@@ -405,6 +405,7 @@ impl World {
                     })
                     .collect(),
                 tree: None,
+                talent_keys: None,
                 talents: bota_proto::Talents::default(),
                 attribute_bonus: 0,
                 free_levels: 0,
@@ -552,6 +553,7 @@ impl World {
                 })
                 .collect(),
             tree: None,
+            talent_keys: None,
             talents: bota_proto::Talents::default(),
             attribute_bonus: 0,
             free_levels: 0,

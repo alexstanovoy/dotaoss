@@ -751,13 +751,18 @@ fn absorb_barriers(on_it: &mut Modifiers, mut taken: i32, kind: DamageKind) -> i
             }
             ModifierKind::Barrier {
                 kind: barrier_kind,
-                left,
+                remaining,
                 ..
-            } if *barrier_kind == kind => {
-                let soaked = taken.min((*left).max(0));
-                *left -= soaked;
+            } if match *barrier_kind {
+                bota_core::BarrierKind::All => true,
+                bota_core::BarrierKind::Physical => kind == DamageKind::Physical,
+                bota_core::BarrierKind::Magical => kind == DamageKind::Magical,
+            } =>
+            {
+                let soaked = taken.min((*remaining).max(0));
+                *remaining -= soaked;
                 taken -= soaked;
-                if *left == 0 {
+                if *remaining == 0 {
                     held.ticks_left = Some(0);
                 }
             }

@@ -199,9 +199,9 @@ impl World {
             m.active().fold(0, |a, h| match h.kind {
                 Mk::Barrier {
                     effect: Ef::CRYSTAL_NOVA_BARRIER,
-                    left,
+                    remaining,
                     ..
-                } => left.max(0),
+                } => remaining.max(0),
                 _ => a,
             })
         });

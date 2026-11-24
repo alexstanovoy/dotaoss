@@ -2,7 +2,7 @@
 //! and Shard Crystal Clone slides. Contributes zero bytes to `World`'s state hash when empty.
 
 use bota_core::{Buff, ModifierKind, Stat};
-use bota_proto::{DamageKind, EffectId};
+use bota_proto::EffectId;
 
 use crate::engine::{Fnv, StateHash, state_hash};
 use crate::game::Entity;
@@ -23,9 +23,9 @@ pub fn cm_stat_buff(effect: EffectId, stats: &[(Stat, i32)], undispellable: bool
 pub fn glacial_guard_barrier(left: i32) -> ModifierKind {
     ModifierKind::Barrier {
         effect: EffectId::CRYSTAL_NOVA_BARRIER,
-        kind: DamageKind::Physical,
-        left,
-        undispellable: false,
+        dispel: bota_core::Dispel::Basic,
+        kind: bota_core::BarrierKind::Physical,
+        remaining: left,
     }
 }
 

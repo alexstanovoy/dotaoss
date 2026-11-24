@@ -225,16 +225,16 @@ fn single_stage_barriers_absorb_post_damage_taken_bp_identically() {
     let (hero_barrier_absorbed, hero_barrier_hp_lost) = run_trial(
         ModifierKind::Barrier {
             effect: EffectId::RUNE_SHIELD,
-            kind: DamageKind::Magical,
-            left: 500,
-            undispellable: false,
+            dispel: bota_core::Dispel::Basic,
+            kind: bota_core::BarrierKind::Magical,
+            remaining: 500,
         },
         |w, e| {
             w.modifiers
                 .get(e)
                 .and_then(|m| {
                     m.active().find_map(|h| match h.kind {
-                        ModifierKind::Barrier { left, .. } => Some(left),
+                        ModifierKind::Barrier { remaining, .. } => Some(remaining),
                         _ => None,
                     })
                 })
@@ -311,9 +311,9 @@ fn multi_barrier_fifo_ordering_and_damage_type_filtering() {
         hero,
         ModifierKind::Barrier {
             effect: EffectId::RUNE_SHIELD,
-            kind: DamageKind::Physical,
-            left: 100,
-            undispellable: false,
+            dispel: bota_core::Dispel::Basic,
+            kind: bota_core::BarrierKind::Physical,
+            remaining: 100,
         },
         300,
     );
@@ -350,7 +350,7 @@ fn multi_barrier_fifo_ordering_and_damage_type_filtering() {
     let phys_left = mods
         .active()
         .find_map(|h| match h.kind {
-            ModifierKind::Barrier { left, .. } => Some(left),
+            ModifierKind::Barrier { remaining, .. } => Some(remaining),
             _ => None,
         })
         .unwrap_or(0);
@@ -437,9 +437,9 @@ fn hp_removal_bypasses_all_barriers() {
         hero,
         ModifierKind::Barrier {
             effect: EffectId::RUNE_SHIELD,
-            kind: DamageKind::Pure,
-            left: 300,
-            undispellable: false,
+            dispel: bota_core::Dispel::Basic,
+            kind: bota_core::BarrierKind::All,
+            remaining: 300,
         },
         300,
     );
@@ -488,7 +488,7 @@ fn hp_removal_bypasses_all_barriers() {
     let barrier_left = mods
         .active()
         .find_map(|h| match h.kind {
-            ModifierKind::Barrier { left, .. } => Some(left),
+            ModifierKind::Barrier { remaining, .. } => Some(remaining),
             _ => None,
         })
         .unwrap_or(0);

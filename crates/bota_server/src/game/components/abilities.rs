@@ -25,8 +25,10 @@ pub struct AbilityState {
 pub struct AbilityBook {
     /// Every slot, in the order they are shown.
     pub slots: Vec<AbilityState>,
-    /// The talents it may learn. Absent for one with none.
+    /// The talents it may learn. Absent for one with none, or when data-driven [`Self::talent_keys`] is used.
     pub tree: Option<&'static TalentTree>,
+    /// Data-driven talent keys in [`bota_proto::TalentSlot`] order when `HeroDef::talents` is `None`.
+    pub talent_keys: Option<&'static [&'static str; 8]>,
     /// The talents it has learned, by slot of its tree.
     pub talents: Talents,
     pub attribute_bonus: u8,
@@ -40,9 +42,40 @@ impl AbilityBook {
         self.slots.get(index)
     }
 
+    /// Whether this book has a talent tree (either via [`Self::tree`] or [`Self::talent_keys`]).
+    pub fn has_tree(&self) -> bool {
+        self.tree.is_some() || self.talent_keys.is_some()
+    }
+
+    /// The Dota key of the talent at `slot`, if this book has a talent tree.
+    pub fn talent_key(&self, slot: bota_proto::TalentSlot) -> Option<&'static str> {
+        let idx = usize::from(slot.0);
+        if let Some(tree) = self.tree {
+            tree.get(idx).map(|t| t.key())
+        } else if let Some(keys) = self.talent_keys {
+            keys.get(idx).copied()
+        } else {
+            None
+        }
+    }
+
+    /// Whether the talent with Dota key `key` has been learned in this book.
+    pub fn has_talent_key(&self, key: &str) -> bool {
+        if let Some(tree) = self.tree {
+            has_talent_key(tree, self.talents, key)
+        } else if let Some(keys) = self.talent_keys {
+            bota_core::has_talent_key_in(keys, self.talents, key)
+        } else {
+            false
+        }
+    }
+
     pub fn has_talent(&self, talent: Talent) -> bool {
-        self.tree
-            .is_some_and(|tree| bota_core::has_talent(tree, self.talents, talent))
+        if let Some(tree) = self.tree {
+            bota_core::has_talent(tree, self.talents, talent)
+        } else {
+            self.has_talent_key(talent.key())
+        }
     }
 
     /// An imported value at `level` (from zero), with the bonus of every talent learned here:
@@ -50,10 +83,7 @@ impl AbilityBook {
     /// read, by [`AbilityData::value`](bota_core::AbilityData::value), so one that is missing
     /// fails the build.
     pub fn talented(&self, value: &AbilityValue, level: usize) -> Dec {
-        value.talented(level, |bonus| {
-            self.tree
-                .is_some_and(|tree| has_talent_key(tree, self.talents, bonus))
-        })
+        value.talented(level, |bonus| self.has_talent_key(bonus))
     }
 
     /// Skill points spent: on abilities and the Attribute Bonus. Talents
@@ -120,7 +150,7 @@ impl AbilityBook {
     /// point is unspent, the bonus is below its last level, and the hero
     /// level has reached [`attribute_bonus_floor`].
     pub fn can_learn_attribute_bonus(&self, hero_level: u8) -> bool {
-        self.tree.is_some()
+        self.has_tree()
             && self.attribute_bonus < rules::ATTRIBUTE_BONUS_MAX_LEVEL
             && self.points_spent() < hero_level
             && hero_level >= attribute_bonus_floor(self.attribute_bonus)
@@ -186,6 +216,7 @@ impl StateHash for AbilityBook {
         let AbilityBook {
             slots,
             tree: _,
+            talent_keys: _,
             talents,
             attribute_bonus,
             free_levels,
@@ -207,6 +238,7 @@ impl crate::engine::Specimen for AbilityBook {
         AbilityBook {
             slots: crate::engine::Specimen::low(),
             tree: None,
+            talent_keys: None,
             talents: crate::engine::Specimen::low(),
             attribute_bonus: crate::engine::Specimen::low(),
             free_levels: 0,
@@ -217,6 +249,7 @@ impl crate::engine::Specimen for AbilityBook {
         AbilityBook {
             slots: crate::engine::Specimen::high(),
             tree: None,
+            talent_keys: None,
             talents: crate::engine::Specimen::high(),
             attribute_bonus: crate::engine::Specimen::high(),
             free_levels: 1,

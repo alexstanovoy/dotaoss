@@ -1,7 +1,7 @@
 //! The talents a hero may learn, tier by tier, and the hero levels that open
 //! them; and the Attribute Bonus, which Dota keeps under the talent tree.
 
-use bota_proto::{TalentSlot, Talents};
+use bota_proto::{HeroId, TalentSlot, Talents};
 
 use crate::rules;
 
@@ -492,34 +492,61 @@ pub const fn attribute_bonus_floor(level: u8) -> u8 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StatTalent {
     Hp(i32),
+    Mana(i32),
+    /// Health regen per second in tenths (e.g., `+6` HP/s -> `60`).
+    HpRegen(i32),
+    /// Mana regen per second in tenths (e.g., `+1.5` MP/s -> `15`).
+    MpRegen(i32),
     Strength(i32),
     Agility(i32),
     Intelligence(i32),
+    AllStats(i32),
     Armor(i32),
     MovementSpeed(i32),
     AttackDamage(i32),
     AttackBaseDamage(i32),
     AttackSpeed(i32),
+    AttackRange(i32),
+    CastRange(i32),
     MagicResistance(i32),
+    Evasion(i32),
+    Lifesteal(i32),
     SpellLifesteal(i32),
+    SpellAmp(i32),
     SpellAoe(i32),
+    CooldownReduction(i32),
+    StatusResistance(i32),
+    SlowResistance(i32),
+    NightVision(i32),
 }
 
-/// Resolves a generic `special_bonus_<stat>_<N>` talent key to its [`StatTalent`] using the
-/// imported `AbilityData::value("value")`, or `None` for hero-specific / non-stat talents.
-pub fn stat_talent(key: &str) -> Option<StatTalent> {
+/// Resolves an imported [`AbilityData`](crate::AbilityData) row for a generic
+/// `special_bonus_<stat>_<N>` talent to its [`StatTalent`], or `None` for hero-specific talents.
+pub fn stat_talent_of_data(data: &crate::AbilityData) -> Option<StatTalent> {
+    let key = data.key;
     let suffix_is_digits = |prefix: &str| {
         key.strip_prefix(prefix)
             .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
     };
+    let val = data.find("value")?.first();
+    if suffix_is_digits("special_bonus_hp_regen_") {
+        return Some(StatTalent::HpRegen(val.0 / 100));
+    }
+    if suffix_is_digits("special_bonus_mp_regen_") {
+        return Some(StatTalent::MpRegen(val.0 / 100));
+    }
     let ctor: fn(i32) -> StatTalent = if suffix_is_digits("special_bonus_hp_") {
         StatTalent::Hp
+    } else if suffix_is_digits("special_bonus_mp_") || suffix_is_digits("special_bonus_mana_") {
+        StatTalent::Mana
     } else if suffix_is_digits("special_bonus_strength_") {
         StatTalent::Strength
     } else if suffix_is_digits("special_bonus_agility_") {
         StatTalent::Agility
     } else if suffix_is_digits("special_bonus_intelligence_") {
         StatTalent::Intelligence
+    } else if suffix_is_digits("special_bonus_all_stats_") {
+        StatTalent::AllStats
     } else if suffix_is_digits("special_bonus_armor_") {
         StatTalent::Armor
     } else if suffix_is_digits("special_bonus_movement_speed_") {
@@ -530,17 +557,67 @@ pub fn stat_talent(key: &str) -> Option<StatTalent> {
         StatTalent::AttackBaseDamage
     } else if suffix_is_digits("special_bonus_attack_speed_") {
         StatTalent::AttackSpeed
+    } else if suffix_is_digits("special_bonus_attack_range_") {
+        StatTalent::AttackRange
+    } else if suffix_is_digits("special_bonus_cast_range_") {
+        StatTalent::CastRange
     } else if suffix_is_digits("special_bonus_magic_resistance_") {
         StatTalent::MagicResistance
+    } else if suffix_is_digits("special_bonus_evasion_") {
+        StatTalent::Evasion
+    } else if suffix_is_digits("special_bonus_lifesteal_") {
+        StatTalent::Lifesteal
     } else if suffix_is_digits("special_bonus_spell_lifesteal_") {
         StatTalent::SpellLifesteal
+    } else if suffix_is_digits("special_bonus_spell_amplify_") {
+        StatTalent::SpellAmp
     } else if suffix_is_digits("special_bonus_spell_aoe_") {
         StatTalent::SpellAoe
+    } else if suffix_is_digits("special_bonus_cooldown_reduction_") {
+        StatTalent::CooldownReduction
+    } else if suffix_is_digits("special_bonus_status_resistance_") {
+        StatTalent::StatusResistance
+    } else if suffix_is_digits("special_bonus_slow_resistance_") {
+        StatTalent::SlowResistance
+    } else if suffix_is_digits("special_bonus_night_vision_") {
+        StatTalent::NightVision
     } else {
         return None;
     };
-    let value = crate::ability_data(key)?.find("value")?.first().int();
-    Some(ctor(value))
+    Some(ctor(val.int()))
+}
+
+/// Resolves a generic `special_bonus_<stat>_<N>` talent key to its [`StatTalent`] using the
+/// imported `AbilityData::value("value")`, or `None` for hero-specific / non-stat talents.
+pub fn stat_talent(key: &str) -> Option<StatTalent> {
+    let data = crate::ability_data(key)?;
+    stat_talent_of_data(data)
+}
+
+/// The 8 talent keys in [`TalentSlot`] order for `hero`, directly from its imported
+/// [`HeroData::talents`](crate::HeroData::talents).
+#[inline]
+pub fn hero_talent_keys(hero: HeroId) -> Option<&'static [&'static str; 8]> {
+    crate::hero_data(hero).map(|data| &data.talents)
+}
+
+/// Whether `learned` includes the talent slot whose key in `keys` is `key`.
+#[inline]
+pub fn has_talent_key_in(
+    keys: &[&str; TalentSlot::COUNT as usize],
+    learned: Talents,
+    key: &str,
+) -> bool {
+    keys.iter()
+        .enumerate()
+        .any(|(at, held)| *held == key && learned.has(TalentSlot(at as u8)))
+}
+
+/// Whether `hero` with `learned` talents has learned the talent whose Dota key is `key`,
+/// reading directly from [`hero_talent_keys`] without needing a [`Talent`] enum variant.
+#[inline]
+pub fn has_talent_key_of(hero: HeroId, learned: Talents, key: &str) -> bool {
+    hero_talent_keys(hero).is_some_and(|keys| has_talent_key_in(keys, learned, key))
 }
 
 /// Whether a hero with a tree has learned the talent whose Dota key is `key`.
@@ -589,5 +666,94 @@ mod tests {
         assert_eq!(stat_talent(Talent::Hp175.key()), Some(StatTalent::Hp(175)));
         assert_eq!(stat_talent(Talent::WarcryArmor.key()), None);
         assert_eq!(stat_talent("special_bonus_hp_regen_6"), None);
+    }
+
+    #[test]
+    fn extended_stat_talents_and_hero_talent_keys_resolve() {
+        use crate::{AbilityData, AbilityValue, Dec};
+
+        macro_rules! sample {
+            ($key:expr, $val:expr) => {{
+                const DATA: AbilityData = AbilityData {
+                    key: $key,
+                    max_level: 1,
+                    values: &[AbilityValue::plain("value", &[Dec::of($val)])],
+                    ..AbilityData::DEFAULT
+                };
+                &DATA
+            }};
+        }
+
+        assert_eq!(
+            stat_talent_of_data(sample!("special_bonus_mp_250", "250")),
+            Some(StatTalent::Mana(250))
+        );
+        assert_eq!(
+            stat_talent_of_data(sample!("special_bonus_hp_regen_6", "6")),
+            Some(StatTalent::HpRegen(60))
+        );
+        assert_eq!(
+            stat_talent_of_data(sample!("special_bonus_mp_regen_2", "1.5")),
+            Some(StatTalent::MpRegen(15))
+        );
+        assert_eq!(
+            stat_talent_of_data(sample!("special_bonus_all_stats_8", "8")),
+            Some(StatTalent::AllStats(8))
+        );
+        assert_eq!(
+            stat_talent_of_data(sample!("special_bonus_attack_range_100", "100")),
+            Some(StatTalent::AttackRange(100))
+        );
+        assert_eq!(
+            stat_talent_of_data(sample!("special_bonus_cast_range_125", "125")),
+            Some(StatTalent::CastRange(125))
+        );
+        assert_eq!(
+            stat_talent_of_data(sample!("special_bonus_evasion_15", "15")),
+            Some(StatTalent::Evasion(15))
+        );
+        assert_eq!(
+            stat_talent_of_data(sample!("special_bonus_lifesteal_12", "12")),
+            Some(StatTalent::Lifesteal(12))
+        );
+        assert_eq!(
+            stat_talent_of_data(sample!("special_bonus_spell_amplify_8", "8")),
+            Some(StatTalent::SpellAmp(8))
+        );
+        assert_eq!(
+            stat_talent_of_data(sample!("special_bonus_cooldown_reduction_10", "10")),
+            Some(StatTalent::CooldownReduction(10))
+        );
+        assert_eq!(
+            stat_talent_of_data(sample!("special_bonus_status_resistance_15", "15")),
+            Some(StatTalent::StatusResistance(15))
+        );
+        assert_eq!(
+            stat_talent_of_data(sample!("special_bonus_slow_resistance_20", "20")),
+            Some(StatTalent::SlowResistance(20))
+        );
+        assert_eq!(
+            stat_talent_of_data(sample!("special_bonus_night_vision_400", "400")),
+            Some(StatTalent::NightVision(400))
+        );
+
+        let cm_keys = hero_talent_keys(HeroId::CRYSTAL_MAIDEN).expect("CM talent keys");
+        assert_eq!(cm_keys[0], "special_bonus_intelligence_12");
+        let learned = Talents::default().with(TalentSlot(0)).with(TalentSlot(6));
+        assert!(has_talent_key_of(
+            HeroId::CRYSTAL_MAIDEN,
+            learned,
+            "special_bonus_intelligence_12"
+        ));
+        assert!(has_talent_key_of(
+            HeroId::CRYSTAL_MAIDEN,
+            learned,
+            "special_bonus_unique_crystal_maiden_2"
+        ));
+        assert!(!has_talent_key_of(
+            HeroId::CRYSTAL_MAIDEN,
+            learned,
+            "special_bonus_hp_200"
+        ));
     }
 }

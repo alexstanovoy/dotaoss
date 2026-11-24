@@ -3,7 +3,7 @@
 use bota_proto::{AbilityId, Attribute, Attributes, Fixed, HeroId};
 
 use crate::heroes::REGISTERED_HEROES;
-use crate::{TalentTree, UnitDef, rules};
+use crate::{HeroData, TalentTree, UnitDef, rules};
 
 /// One hero: what it is made of and what it can do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,10 +46,28 @@ pub const HEROES: [HeroDef; HERO_COUNT] = {
     table
 };
 
+/// Every hero's imported [`HeroData`], indexed by [`HeroId`].
+pub const HERO_DATA: [&HeroData; HERO_COUNT] = {
+    let mut table = [REGISTERED_HEROES[0].data; HERO_COUNT];
+    let mut at = 0;
+    while at < HERO_COUNT {
+        let entry = &REGISTERED_HEROES[at];
+        table[entry.def.id.0 as usize] = entry.data;
+        at += 1;
+    }
+    table
+};
+
 /// What one hero is, or nothing if no such hero exists.
 #[inline]
 pub fn hero_def(id: HeroId) -> Option<&'static HeroDef> {
     HEROES.get(usize::from(id.0))
+}
+
+/// The imported [`HeroData`] for `id`, or nothing if no such hero exists.
+#[inline]
+pub fn hero_data(id: HeroId) -> Option<&'static HeroData> {
+    HERO_DATA.get(usize::from(id.0)).copied()
 }
 
 /// The hero a Dota key names, if there is one.

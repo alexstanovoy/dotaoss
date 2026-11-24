@@ -242,34 +242,72 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         }
         let book = abilities.get(entity);
         let mut talent_magic_resist_pct = 0;
+        let mut talent_hp_regen_tenths = 0;
+        let mut talent_mp_regen_tenths = 0;
         if let Some(book) = book {
             now.attributes +=
                 Attributes::all(rules::ATTRIBUTE_BONUS_POINTS * i32::from(book.attribute_bonus));
-            if let Some(tree) = book.tree {
-                for (slot, talent) in tree.iter().enumerate() {
-                    if !book.talents.has(TalentSlot(slot as u8)) {
+            if book.has_tree() {
+                for slot in 0..TalentSlot::COUNT {
+                    let t_slot = TalentSlot(slot);
+                    if !book.talents.has(t_slot) {
                         continue;
                     }
-                    let Some(bonus) = stat_talent(talent.key()) else {
+                    let Some(key) = book.talent_key(t_slot) else {
+                        continue;
+                    };
+                    let Some(bonus) = stat_talent(key) else {
                         continue;
                     };
                     match bonus {
                         StatTalent::Hp(v) => now.max_hp += Fixed::from_int(v),
+                        StatTalent::Mana(v) => now.max_mana += Fixed::from_int(v),
+                        StatTalent::HpRegen(tenths) => talent_hp_regen_tenths += tenths,
+                        StatTalent::MpRegen(tenths) => talent_mp_regen_tenths += tenths,
                         StatTalent::Strength(v) => now.attributes.strength += Fixed::from_int(v),
                         StatTalent::Agility(v) => now.attributes.agility += Fixed::from_int(v),
                         StatTalent::Intelligence(v) => {
                             now.attributes.intelligence += Fixed::from_int(v);
                         }
+                        StatTalent::AllStats(v) => now.attributes += Attributes::all(v),
                         StatTalent::Armor(v) => now.armor += kept(illusion, Fixed::from_int(v)),
                         StatTalent::MovementSpeed(v) => now.move_speed += Fixed::from_int(v),
                         StatTalent::AttackDamage(v) => sums.bonus_damage += kept(illusion, v),
                         StatTalent::AttackBaseDamage(v) => now.damage += kept(illusion, v),
                         StatTalent::AttackSpeed(v) => now.attack_speed += Fixed::from_int(v),
+                        StatTalent::AttackRange(v) => now.attack_range += Fixed::from_int(v),
+                        StatTalent::CastRange(v) => now.cast_range_bonus += v,
                         StatTalent::MagicResistance(v) => {
                             talent_magic_resist_pct += kept(illusion, v);
                         }
+                        StatTalent::Evasion(v) => {
+                            let ev = u8::try_from(v.clamp(0, 100)).unwrap_or(0);
+                            now.evasion = now.evasion.or(Odds::percent(ev));
+                        }
+                        StatTalent::Lifesteal(v) => now.lifesteal_pct += v,
                         StatTalent::SpellLifesteal(v) => now.spell_lifesteal_pct += v,
+                        StatTalent::SpellAmp(v) => now.spell_amp_pct += v,
                         StatTalent::SpellAoe(v) => now.aoe_bonus += v,
+                        StatTalent::CooldownReduction(v) => {
+                            let cut_bp = (v * rules::NOMINAL_BP / 100)
+                                .clamp(-rules::NOMINAL_BP, rules::NOMINAL_BP);
+                            now.cooldown_rate_bp = cut_rate(now.cooldown_rate_bp, cut_bp);
+                        }
+                        StatTalent::StatusResistance(v) => {
+                            let keep = (100 - v.clamp(-100, 100)).max(0);
+                            now.status_resist_bp = rules::NOMINAL_BP
+                                - (rules::NOMINAL_BP - now.status_resist_bp) * keep / 100;
+                        }
+                        StatTalent::SlowResistance(v) => {
+                            let keep = (100 - v.clamp(0, 100)).max(0);
+                            sums.pace.slow_keep_bp = sums.pace.slow_keep_bp * keep / 100;
+                            now.slow_resist_bp = rules::NOMINAL_BP - sums.pace.slow_keep_bp;
+                        }
+                        StatTalent::NightVision(v) => {
+                            if night {
+                                now.vision += Fixed::from_int(v);
+                            }
+                        }
                     }
                 }
             }
@@ -287,6 +325,19 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 } => {
                     now.attributes.strength +=
                         super::item_wave_e::unholy_strength_bonus_str(item, ramp_ticks);
+                }
+                ModifierKind::StatMod { delta, .. } | ModifierKind::Periodic { delta, .. } => {
+                    now.attributes.strength += Fixed::from_int(i32::from(delta.str_delta));
+                    now.attributes.agility += Fixed::from_int(i32::from(delta.agi_delta));
+                    now.attributes.intelligence += Fixed::from_int(i32::from(delta.int_delta));
+                }
+                ModifierKind::Stacks {
+                    stacks, per_stack, ..
+                } => {
+                    let delta = per_stack.scaled(stacks);
+                    now.attributes.strength += Fixed::from_int(i32::from(delta.str_delta));
+                    now.attributes.agility += Fixed::from_int(i32::from(delta.agi_delta));
+                    now.attributes.intelligence += Fixed::from_int(i32::from(delta.int_delta));
                 }
                 _ => {}
             }
@@ -554,6 +605,21 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             kinds,
             sums.mana_regen_amp_pct + extra_mana_regen_amp_pct,
         );
+        if talent_hp_regen_tenths != 0 {
+            regen.hp +=
+                Fixed::from_ratio(talent_hp_regen_tenths, 10 * rules::TICKS_PER_SECOND as i32);
+        }
+        if talent_mp_regen_tenths != 0 {
+            let mut mp =
+                Fixed::from_ratio(talent_mp_regen_tenths, 10 * rules::TICKS_PER_SECOND as i32);
+            let amp_pct = carried.map_or(0, |c| c.mana_regen_amp_pct)
+                + sums.mana_regen_amp_pct
+                + extra_mana_regen_amp_pct;
+            if amp_pct != 0 && mp > Fixed::ZERO {
+                mp = scaled(mp, 100 + amp_pct);
+            }
+            regen.mana += mp;
+        }
         follow_pools(
             stats.get(entity).copied(),
             &now,
@@ -598,6 +664,10 @@ impl Pace {
                                 unslowable: true,
                                 ..
                             }
+                    ) || matches!(
+                        held.kind,
+                        ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
+                            if flags.has(bota_core::ModFlags::UNSLOWABLE)
                     )
                 })
             }),
@@ -1548,6 +1618,21 @@ fn add_modifiers<'a>(
                         .int(),
                 );
             }
+            ModifierKind::StatMod { delta, flags, .. }
+            | ModifierKind::Periodic { delta, flags, .. } => {
+                add_stat_delta(now, sums, delta, flags, wearer);
+            }
+            ModifierKind::Stacks {
+                stacks, per_stack, ..
+            } => {
+                add_stat_delta(
+                    now,
+                    sums,
+                    per_stack.scaled(stacks),
+                    bota_core::ModFlags::NONE,
+                    wearer,
+                );
+            }
             ModifierKind::SpellBlock
             | ModifierKind::EchoShell
             | ModifierKind::SoulHeal { .. }
@@ -1739,6 +1824,104 @@ fn add_buff(now: &mut Stats, sums: &mut Sums, buff: &Buff, level: u8, wearer: We
     now.spell_amp_pct = now.spell_amp_pct.saturating_add(of(Stat::SpellAmpPct));
     now.attack_range += Fixed::from_int(of(Stat::AttackRange));
     now.vision += Fixed::from_int(of(Stat::Vision));
+}
+
+fn add_stat_delta(
+    now: &mut Stats,
+    sums: &mut Sums,
+    delta: bota_core::StatDelta,
+    flags: bota_core::ModFlags,
+    wearer: Wearer,
+) {
+    if delta.move_speed != 0 {
+        now.move_speed += Fixed::from_int(i32::from(delta.move_speed));
+    }
+    if delta.move_speed_pct != 0 {
+        sums.pace.change(i32::from(delta.move_speed_pct));
+    }
+    if delta.attack_speed != 0 {
+        now.attack_speed += Fixed::from_int(i32::from(delta.attack_speed));
+    }
+    if delta.damage != 0 {
+        sums.bonus_damage += kept(wearer.illusion, i32::from(delta.damage));
+    }
+    if delta.damage_pct != 0 {
+        sums.damage_pct += kept(wearer.illusion, i32::from(delta.damage_pct));
+    }
+    if delta.armor_tenths != 0 {
+        now.armor += kept(
+            wearer.illusion,
+            Fixed::from_ratio(i32::from(delta.armor_tenths), 10),
+        );
+    }
+    if delta.magic_resist_pct > 0 {
+        let pct = kept(wearer.illusion, i32::from(delta.magic_resist_pct));
+        if pct != 0 {
+            let resist_bp = (pct * rules::NOMINAL_BP / 100)
+                .clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP);
+            now.magic_resist_bp = bota_core::resist_both(now.magic_resist_bp, resist_bp);
+        }
+    } else if delta.magic_resist_pct < 0 {
+        let_more_magic_through(now, -i32::from(delta.magic_resist_pct));
+    }
+    if delta.spell_amp_pct != 0 {
+        now.spell_amp_pct = now
+            .spell_amp_pct
+            .saturating_add(i32::from(delta.spell_amp_pct));
+    }
+    if delta.evasion_pct > 0 {
+        let ev = u8::try_from(delta.evasion_pct.clamp(0, 100)).unwrap_or(0);
+        now.evasion = now.evasion.or(Odds::percent(ev));
+    } else if delta.evasion_pct < 0 {
+        let blind = u8::try_from((-i32::from(delta.evasion_pct)).clamp(0, 100)).unwrap_or(0);
+        now.blind = now.blind.or(Odds::percent(blind));
+    }
+    if delta.attack_range != 0 {
+        now.attack_range += Fixed::from_int(i32::from(delta.attack_range));
+    }
+    if delta.cast_range != 0 {
+        now.cast_range_bonus = now
+            .cast_range_bonus
+            .saturating_add(i32::from(delta.cast_range));
+    }
+    if delta.incoming_damage_pct != 0 {
+        now.damage_taken_bp = (i64::from(now.damage_taken_bp)
+            * i64::from(100 + i32::from(delta.incoming_damage_pct))
+            / 100)
+            .clamp(0, i32::MAX.into()) as i32;
+    }
+    if delta.outgoing_damage_pct != 0 {
+        sums.outgoing_attack_pct += i32::from(delta.outgoing_damage_pct);
+    }
+    if delta.heal_amp_pct != 0 {
+        sums.restoration_factor_bp = scale_restoration(
+            sums.restoration_factor_bp,
+            i32::from(delta.heal_amp_pct) * rules::NOMINAL_BP / 100,
+        );
+    }
+    if flags.has(bota_core::ModFlags::PHASED) {
+        now.phased = true;
+    }
+    if flags.has(bota_core::ModFlags::INVULNERABLE) {
+        now.invulnerable = true;
+    }
+    if flags.has(bota_core::ModFlags::ETHEREAL) {
+        sums.ethereal_pct = Some(sums.ethereal_pct.map_or(40, |had| had.max(40)));
+    }
+    if flags.has(bota_core::ModFlags::INVISIBLE) {
+        now.hides = true;
+    }
+    if flags.has(bota_core::ModFlags::TRUE_STRIKE) {
+        now.accuracy = now.accuracy.or(Odds::percent(100));
+    }
+    if flags.has(bota_core::ModFlags::FLYING) {
+        now.flies = true;
+    }
+    if flags.has(bota_core::ModFlags::FREE_PATHING) {
+        now.unobstructed_movement = true;
+        now.tree_walking = true;
+        now.phased = true;
+    }
 }
 
 /// Folds everything applied to a unit into a freshly raised stat block.
@@ -2030,6 +2213,16 @@ fn resistance_keep<'a>(working: impl Iterator<Item = &'a Modifier>, stat: Stat) 
                 .map_or(0, |(buff, level)| buff.get(stat, level)),
             ModifierKind::Journey { ability, .. } if stat == Stat::SlowResistPct => {
                 bota_core::migration_of(ability).map_or(0, |p| p.slow_resist_pct)
+            }
+            ModifierKind::StatMod { delta, .. } | ModifierKind::Periodic { delta, .. }
+                if stat == Stat::StatusResistPct =>
+            {
+                i32::from(delta.status_resist_pct)
+            }
+            ModifierKind::Stacks {
+                stacks, per_stack, ..
+            } if stat == Stat::StatusResistPct => {
+                i32::from(per_stack.scaled(stacks).status_resist_pct)
             }
             _ => 0,
         }

@@ -17,7 +17,167 @@ pub fn control_effect(control: Control) -> EffectId {
     }
 }
 
-/// Single source of truth for every [`ModifierKind`] variant and its unique `u8` fingerprint tag.
+/// Which damage kinds a [`ModifierKind::Barrier`] absorbs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BarrierKind {
+    /// Universal damage barrier (absorbs Physical, Magical, and Pure damage).
+    All,
+    /// Physical damage barrier.
+    Physical,
+    /// Magical damage barrier.
+    Magical,
+}
+
+/// Compact, `Copy` stat delta carried by declarative modifiers ([`ModifierKind::StatMod`],
+/// [`ModifierKind::Periodic`], [`ModifierKind::Stacks`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StatDelta {
+    /// Flat movement speed delta (world units per second).
+    pub move_speed: i16,
+    /// Percentage movement speed delta (positive for haste, negative for slow).
+    pub move_speed_pct: i16,
+    /// Flat attack speed delta.
+    pub attack_speed: i16,
+    /// Flat bonus (green) attack damage delta.
+    pub damage: i16,
+    /// Percentage of base (white) attack damage added to bonus damage.
+    pub damage_pct: i16,
+    /// Armor delta in tenths (e.g., `+50` = `+5.0` armor, `-35` = `-3.5` armor).
+    pub armor_tenths: i16,
+    /// Magic resistance delta in percentage points (e.g., `+20` = `+20%`, `-25` = `-25%`).
+    pub magic_resist_pct: i16,
+    /// Status resistance delta in percentage points.
+    pub status_resist_pct: i16,
+    /// Outgoing spell damage amplification delta in percentage points.
+    pub spell_amp_pct: i16,
+    /// Evasion / miss chance delta in percentage points: positive adds evasion to the wearer,
+    /// negative adds blind (miss chance) to the wearer's outgoing attacks.
+    pub evasion_pct: i16,
+    /// Health regeneration delta in tenths per second (e.g., `+15` = `+1.5` HP/s).
+    pub hp_regen_tenths: i16,
+    /// Mana regeneration delta in tenths per second (e.g., `+20` = `+2.0` MP/s).
+    pub mana_regen_tenths: i16,
+    /// Attack range delta in world units.
+    pub attack_range: i16,
+    /// Cast range delta in world units.
+    pub cast_range: i16,
+    /// Strength attribute delta.
+    pub str_delta: i16,
+    /// Agility attribute delta.
+    pub agi_delta: i16,
+    /// Intelligence attribute delta.
+    pub int_delta: i16,
+    /// Incoming damage amplification delta in percentage points (positive increases damage taken,
+    /// negative reduces damage taken).
+    pub incoming_damage_pct: i16,
+    /// Outgoing attack damage delta in percentage points (e.g., `-30` reduces attack damage dealt by 30%).
+    pub outgoing_damage_pct: i16,
+    /// Health restoration / healing amplification delta in percentage points (negative reduces healing).
+    pub heal_amp_pct: i16,
+}
+
+impl StatDelta {
+    /// Zero stat delta across all fields.
+    pub const ZERO: Self = Self {
+        move_speed: 0,
+        move_speed_pct: 0,
+        attack_speed: 0,
+        damage: 0,
+        damage_pct: 0,
+        armor_tenths: 0,
+        magic_resist_pct: 0,
+        status_resist_pct: 0,
+        spell_amp_pct: 0,
+        evasion_pct: 0,
+        hp_regen_tenths: 0,
+        mana_regen_tenths: 0,
+        attack_range: 0,
+        cast_range: 0,
+        str_delta: 0,
+        agi_delta: 0,
+        int_delta: 0,
+        incoming_damage_pct: 0,
+        outgoing_damage_pct: 0,
+        heal_amp_pct: 0,
+    };
+
+    /// Scales every field by `stacks`, saturating at `i16` bounds.
+    #[must_use]
+    pub const fn scaled(self, stacks: u16) -> Self {
+        const fn scale_i16(v: i16, s: u16) -> i16 {
+            let prod = v as i32 * s as i32;
+            if prod < i16::MIN as i32 {
+                i16::MIN
+            } else if prod > i16::MAX as i32 {
+                i16::MAX
+            } else {
+                prod as i16
+            }
+        }
+        Self {
+            move_speed: scale_i16(self.move_speed, stacks),
+            move_speed_pct: scale_i16(self.move_speed_pct, stacks),
+            attack_speed: scale_i16(self.attack_speed, stacks),
+            damage: scale_i16(self.damage, stacks),
+            damage_pct: scale_i16(self.damage_pct, stacks),
+            armor_tenths: scale_i16(self.armor_tenths, stacks),
+            magic_resist_pct: scale_i16(self.magic_resist_pct, stacks),
+            status_resist_pct: scale_i16(self.status_resist_pct, stacks),
+            spell_amp_pct: scale_i16(self.spell_amp_pct, stacks),
+            evasion_pct: scale_i16(self.evasion_pct, stacks),
+            hp_regen_tenths: scale_i16(self.hp_regen_tenths, stacks),
+            mana_regen_tenths: scale_i16(self.mana_regen_tenths, stacks),
+            attack_range: scale_i16(self.attack_range, stacks),
+            cast_range: scale_i16(self.cast_range, stacks),
+            str_delta: scale_i16(self.str_delta, stacks),
+            agi_delta: scale_i16(self.agi_delta, stacks),
+            int_delta: scale_i16(self.int_delta, stacks),
+            incoming_damage_pct: scale_i16(self.incoming_damage_pct, stacks),
+            outgoing_damage_pct: scale_i16(self.outgoing_damage_pct, stacks),
+            heal_amp_pct: scale_i16(self.heal_amp_pct, stacks),
+        }
+    }
+}
+
+/// Bitflags for control states and movement/combat properties on declarative modifiers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ModFlags(pub u32);
+
+impl ModFlags {
+    pub const NONE: Self = Self(0);
+    pub const STUNNED: Self = Self(1 << 0);
+    pub const ROOTED: Self = Self(1 << 1);
+    pub const SILENCED: Self = Self(1 << 2);
+    pub const MUTED: Self = Self(1 << 3);
+    pub const DISARMED: Self = Self(1 << 4);
+    pub const BROKEN: Self = Self(1 << 5);
+    pub const HEXED: Self = Self(1 << 6);
+    pub const TAUNTED: Self = Self(1 << 7);
+    pub const FEARED: Self = Self(1 << 8);
+    pub const LEASHED: Self = Self(1 << 9);
+    pub const PHASED: Self = Self(1 << 10);
+    pub const UNSLOWABLE: Self = Self(1 << 11);
+    pub const INVULNERABLE: Self = Self(1 << 12);
+    pub const ETHEREAL: Self = Self(1 << 13);
+    pub const DEBUFF_IMMUNE: Self = Self(1 << 14);
+    pub const INVISIBLE: Self = Self(1 << 15);
+    pub const TRUE_STRIKE: Self = Self(1 << 16);
+    pub const FLYING: Self = Self(1 << 17);
+    pub const FREE_PATHING: Self = Self(1 << 18);
+    pub const REVEALED: Self = Self(1 << 19);
+
+    #[must_use]
+    pub const fn and(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    #[must_use]
+    pub const fn has(self, flags: Self) -> bool {
+        self.0 & flags.0 == flags.0
+    }
+}
+
+/// Single source of truth for every [`ModifierKind`] variant and its unique `u16` fingerprint tag.
 ///
 /// Adding a variant here automatically updates `ModifierKind`, [`ModifierKind::hash_tag`],
 /// [`ModifierKind::HASH_TAG_TABLE`], the compile-time tag collision check, and `bota_server`'s
@@ -479,12 +639,12 @@ macro_rules! with_modifier_kinds {
                 undispellable: bool,
             },
             103 =>
-            /// Reusable typed damage barrier (`DamageKind`, remaining soak `left`, `EffectId`).
+            /// Reusable typed damage barrier (`BarrierKind`, remaining soak `remaining`, `EffectId`, `Dispel`).
             Barrier {
                 effect: EffectId,
-                kind: DamageKind,
-                left: i32,
-                undispellable: bool,
+                dispel: $crate::Dispel,
+                kind: $crate::BarrierKind,
+                remaining: i32,
             },
             104 =>
             /// Reusable permanent/stacking integer counter (`count`, `EffectId`).
@@ -906,6 +1066,40 @@ macro_rules! with_modifier_kinds {
             /// Silver Edge Break (`modifier_silver_edge_debuff`): undispellable Break
             /// (suppressed, not purged, by Debuff Immunity).
             SilverEdgeBreak,
+            256 =>
+            /// Declarative stat and control modifier parameterized by [`EffectId`], [`crate::Dispel`],
+            /// [`StatDelta`], and [`ModFlags`].
+            StatMod {
+                effect: EffectId,
+                dispel: $crate::Dispel,
+                stackable: bool,
+                delta: $crate::StatDelta,
+                flags: $crate::ModFlags,
+            },
+            257 =>
+            /// Declarative periodic damage-over-time or heal-over-time modifier with optional
+            /// [`StatDelta`] and [`ModFlags`].
+            Periodic {
+                effect: EffectId,
+                dispel: $crate::Dispel,
+                interval_ticks: u16,
+                amount: i32,
+                kind: DamageKind,
+                is_heal: bool,
+                lethal: bool,
+                since: u32,
+                delta: $crate::StatDelta,
+                flags: $crate::ModFlags,
+            },
+            258 =>
+            /// Declarative stacking stat modifier scaling `per_stack` by `stacks` (up to `max_stacks`).
+            Stacks {
+                effect: EffectId,
+                dispel: $crate::Dispel,
+                stacks: u16,
+                max_stacks: u16,
+                per_stack: $crate::StatDelta,
+            },
         }
     };
 }
@@ -927,7 +1121,7 @@ macro_rules! define_modifier_enum {
 
         impl ModifierKind {
             /// Unique fingerprint discriminant tag for every [`ModifierKind`] variant.
-            pub const fn hash_tag(&self) -> u8 {
+            pub const fn hash_tag(&self) -> u16 {
                 match self {
                     $(
                         ModifierKind::$variant $({ $($field: _),* })? => $tag,
@@ -936,7 +1130,7 @@ macro_rules! define_modifier_enum {
             }
 
             /// Exhaustive `(variant_name, hash_tag)` table, auto-generated from the enum.
-            pub const HASH_TAG_TABLE: &'static [(&'static str, u8)] = &[
+            pub const HASH_TAG_TABLE: &'static [(&'static str, u16)] = &[
                 $(
                     (stringify!($variant), $tag),
                 )*
@@ -971,7 +1165,10 @@ impl ModifierKind {
             | ModifierKind::Control { effect, .. }
             | ModifierKind::BonusArmor { effect, .. }
             | ModifierKind::Hexed { effect, .. }
-            | ModifierKind::Taunted { effect } => effect,
+            | ModifierKind::Taunted { effect }
+            | ModifierKind::StatMod { effect, .. }
+            | ModifierKind::Periodic { effect, .. }
+            | ModifierKind::Stacks { effect, .. } => effect,
             ModifierKind::SpellImmunity => EffectId(122),
             ModifierKind::RuneDisguise => EffectId::RUNE_DISGUISE,
             ModifierKind::ItemBuff { item, index, .. } => {
@@ -1152,6 +1349,23 @@ impl ModifierKind {
         }
     }
 
+    /// Explicit per-instance dispel rule carried by declarative modifiers.
+    pub const fn dispel(self) -> Option<crate::Dispel> {
+        match self {
+            ModifierKind::Barrier { dispel, .. }
+            | ModifierKind::StatMod { dispel, .. }
+            | ModifierKind::Periodic { dispel, .. }
+            | ModifierKind::Stacks { dispel, .. } => {
+                if matches!(dispel, crate::Dispel::Unstated) {
+                    None
+                } else {
+                    Some(dispel)
+                }
+            }
+            _ => None,
+        }
+    }
+
     /// Whether this specific modifier instance cannot be dispelled even if its
     /// effect row is dispellable (e.g. Aghanim's Shard Warcry).
     pub const fn undispellable(self) -> bool {
@@ -1161,7 +1375,16 @@ impl ModifierKind {
                 undispellable: true,
                 ..
             } | ModifierKind::Barrier {
-                undispellable: true,
+                dispel: crate::Dispel::No,
+                ..
+            } | ModifierKind::StatMod {
+                dispel: crate::Dispel::No,
+                ..
+            } | ModifierKind::Periodic {
+                dispel: crate::Dispel::No,
+                ..
+            } | ModifierKind::Stacks {
+                dispel: crate::Dispel::No,
                 ..
             } | ModifierKind::SilverEdgeBreak
         )
@@ -1169,10 +1392,15 @@ impl ModifierKind {
 
     /// Whether this modifier applies Break.
     pub const fn is_break(self) -> bool {
-        matches!(
-            self,
-            ModifierKind::Broken | ModifierKind::SilverEdgeBreak | ModifierKind::ViperStrike { .. }
-        )
+        match self {
+            ModifierKind::Broken
+            | ModifierKind::SilverEdgeBreak
+            | ModifierKind::ViperStrike { .. } => true,
+            ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. } => {
+                flags.has(ModFlags::BROKEN)
+            }
+            _ => false,
+        }
     }
 
     /// Whether whatever wears it takes nobody on of its own accord, as Dota's
@@ -1189,27 +1417,33 @@ impl ModifierKind {
     /// Whether wearing it keeps a unit from hiding: it is seen though it would be invisible,
     /// as a dismember's hold or enemy Mana Drain reveals what it holds.
     pub const fn reveals(self) -> bool {
-        matches!(
-            self,
+        match self {
             ModifierKind::Dismembered { .. }
-                | ModifierKind::ManaDrain { ally: false, .. }
-                | ModifierKind::DustRevealed { .. }
-                | ModifierKind::SoulDamage {
-                    true_sight_and_vision: true,
-                    ..
-                }
-                | ModifierKind::Frostbite { .. }
-        )
+            | ModifierKind::ManaDrain { ally: false, .. }
+            | ModifierKind::DustRevealed { .. }
+            | ModifierKind::SoulDamage {
+                true_sight_and_vision: true,
+                ..
+            }
+            | ModifierKind::Frostbite { .. } => true,
+            ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. } => {
+                flags.has(ModFlags::REVEALED)
+            }
+            _ => false,
+        }
     }
 
     /// Whether wearing it keeps a unit from using items: Dota's `MODIFIER_STATE_MUTED`.
     pub const fn mutes(self) -> bool {
-        matches!(
-            self,
+        match self {
             ModifierKind::HookFollowthrough
-                | ModifierKind::Hexed { .. }
-                | ModifierKind::Cyclone { .. }
-        )
+            | ModifierKind::Hexed { .. }
+            | ModifierKind::Cyclone { .. } => true,
+            ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. } => {
+                flags.has(ModFlags::MUTED) || flags.has(ModFlags::HEXED)
+            }
+            _ => false,
+        }
     }
 
     /// The permanent Finger of Death kill stacks, `count` of them.
@@ -1302,6 +1536,14 @@ impl ModifierKind {
             ModifierKind::ItemBuff { .. } => {
                 crate::item_modifier(self).is_some_and(|template| template.control == Some(kind))
             }
+            ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. } => {
+                match kind {
+                    Control::Stun => flags.has(ModFlags::STUNNED),
+                    Control::Root => flags.has(ModFlags::ROOTED),
+                    Control::Silence => flags.has(ModFlags::SILENCED) || flags.has(ModFlags::HEXED),
+                    Control::Disarm => flags.has(ModFlags::DISARMED) || flags.has(ModFlags::HEXED),
+                }
+            }
             _ => false,
         }
     }
@@ -1314,6 +1556,63 @@ impl ModifierKind {
     /// The [`StatusFlags`] bits it sets on whatever wears it.
     pub fn statuses(self) -> u16 {
         match self {
+            ModifierKind::StatMod { delta, flags, .. } => {
+                (if flags.has(ModFlags::STUNNED) {
+                    StatusFlags::STUNNED
+                } else {
+                    0
+                }) | (if flags.has(ModFlags::DEBUFF_IMMUNE) || flags.has(ModFlags::INVULNERABLE) {
+                    StatusFlags::MAGIC_IMMUNE
+                } else {
+                    0
+                }) | (if flags.has(ModFlags::FEARED) {
+                    StatusFlags::FEARED
+                } else {
+                    0
+                }) | (if delta.move_speed < 0 || delta.move_speed_pct < 0 {
+                    StatusFlags::SLOWED
+                } else {
+                    0
+                })
+            }
+            ModifierKind::Periodic {
+                amount,
+                is_heal,
+                delta,
+                flags,
+                ..
+            } => {
+                (if flags.has(ModFlags::STUNNED) {
+                    StatusFlags::STUNNED
+                } else {
+                    0
+                }) | (if flags.has(ModFlags::DEBUFF_IMMUNE) || flags.has(ModFlags::INVULNERABLE) {
+                    StatusFlags::MAGIC_IMMUNE
+                } else {
+                    0
+                }) | (if flags.has(ModFlags::FEARED) {
+                    StatusFlags::FEARED
+                } else {
+                    0
+                }) | (if delta.move_speed < 0 || delta.move_speed_pct < 0 {
+                    StatusFlags::SLOWED
+                } else {
+                    0
+                }) | (if !is_heal && amount > 0 {
+                    StatusFlags::DOT
+                } else {
+                    0
+                })
+            }
+            ModifierKind::Stacks {
+                stacks, per_stack, ..
+            } => {
+                if stacks > 0 && (per_stack.move_speed < 0 || per_stack.move_speed_pct < 0) {
+                    StatusFlags::SLOWED
+                } else {
+                    0
+                }
+            }
             ModifierKind::DelayedSpell { .. }
             | ModifierKind::Stunned
             | ModifierKind::EarthSpikeStun { .. }
@@ -1433,10 +1732,13 @@ impl ModifierKind {
                 Some(souls as u32)
             }
             ModifierKind::RuneShield { left }
-            | ModifierKind::Barrier { left, .. }
+            | ModifierKind::Barrier {
+                remaining: left, ..
+            }
             | ModifierKind::ConsecratedBarrier { left, .. } => {
                 Some(if left > 0 { left as u32 } else { 0 })
             }
+            ModifierKind::Stacks { stacks, .. } => Some(stacks as u32),
             ModifierKind::HurricanePikeRange { attacks_left, .. } => Some(attacks_left as u32),
             ModifierKind::ItemInvis {
                 magic_barrier_left, ..

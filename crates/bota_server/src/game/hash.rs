@@ -2,8 +2,8 @@
 //! crate say it next to their definitions.
 
 use bota_core::{
-    Buff, Control, GoldRange, MapDef, ModifierKind, NeutralAbility, NeutralKind, Pierces,
-    PowerCycle, Stat, Striker,
+    BarrierKind, Buff, Control, Dispel, GoldRange, MapDef, ModFlags, ModifierKind, NeutralAbility,
+    NeutralKind, Pierces, PowerCycle, Stat, StatDelta, Striker,
 };
 use bota_proto::RuneSet;
 use bota_proto::{
@@ -51,6 +51,31 @@ state_hash!(RejectReason as u8: RejectReason::HeroDead, RejectReason::UnknownTar
 state_hash!(NeutralKind as u8: NeutralKind::Kobold, NeutralKind::KoboldTunneler);
 state_hash!(Stat as u8: Stat::MovePct, Stat::Armor);
 state_hash!(Buff { stats });
+state_hash!(Dispel as u8: Dispel::Basic, Dispel::Strong);
+state_hash!(BarrierKind as u8: BarrierKind::All, BarrierKind::Physical);
+state_hash!(ModFlags(0));
+state_hash!(StatDelta {
+    move_speed,
+    move_speed_pct,
+    attack_speed,
+    damage,
+    damage_pct,
+    armor_tenths,
+    magic_resist_pct,
+    status_resist_pct,
+    spell_amp_pct,
+    evasion_pct,
+    hp_regen_tenths,
+    mana_regen_tenths,
+    attack_range,
+    cast_range,
+    str_delta,
+    agi_delta,
+    int_delta,
+    incoming_damage_pct,
+    outgoing_damage_pct,
+    heal_amp_pct
+});
 
 impl StateHash for NeutralAbility {
     fn state_hash(&self, fnv: &mut Fnv) {
@@ -162,7 +187,14 @@ macro_rules! impl_modifier_state_hash {
     ) => {
         impl StateHash for ModifierKind {
             fn state_hash(&self, fnv: &mut Fnv) {
-                fnv.u8(self.hash_tag());
+                let tag = self.hash_tag();
+                if tag < 256 {
+                    fnv.u8(tag as u8);
+                } else {
+                    fnv.u8(0);
+                    fnv.u8((tag >> 8) as u8);
+                    fnv.u8((tag & 0xff) as u8);
+                }
                 // Legacy pin-preserving encodings for pre-existing variants whose bytes widen
                 // u16/i16 or skip default extension fields.
                 match *self {

@@ -72,9 +72,15 @@ fn view(state: &State, identity: Identity) -> Option<View> {
                 .talents
                 .iter()
                 .find(|talent| talent.slot == player.slot)?;
-            let tree = bota_core::hero_def(player.hero)?.talents?;
+            let key = if let Some(tree) = bota_core::hero_def(player.hero)?.talents {
+                tree.get(usize::from(slot.0))?.key()
+            } else {
+                bota_core::hero_talent_keys(player.hero)?
+                    .get(usize::from(slot.0))
+                    .copied()?
+            };
             Some(View {
-                key: tree.get(usize::from(slot.0))?.key(),
+                key,
                 level: u8::from(talent.learned.has(slot)),
                 range: 0,
                 castable: Some(false),
@@ -465,10 +471,14 @@ pub(super) fn lookup_ability(state: &State, id: EntityId, key: &[u8]) -> Option<
     {
         return None;
     }
-    let slot = hero
-        .talents?
-        .iter()
-        .position(|talent| talent.key().as_bytes() == key)?;
+    let slot = if let Some(tree) = hero.talents {
+        tree.iter()
+            .position(|talent| talent.key().as_bytes() == key)?
+    } else {
+        bota_core::hero_talent_keys(player.hero)?
+            .iter()
+            .position(|talent_key| talent_key.as_bytes() == key)?
+    };
     Some(Identity::Talent {
         unit: id,
         slot: TalentSlot(u8::try_from(slot).ok()?),

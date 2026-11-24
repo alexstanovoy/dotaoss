@@ -44,6 +44,7 @@ mod gyrocopter;
 mod handles;
 mod hash;
 mod hero_demo;
+mod hero_foundation;
 pub(crate) mod hero_harness;
 mod ids;
 mod illusions;

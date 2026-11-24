@@ -84,6 +84,7 @@ pub fn attribute_refusal(view: &TalentView, level: u8, unspent: u8) -> Option<Ta
 /// Whether a hero has a talent tree at all.
 pub fn has_talents(hero: u16) -> bool {
     hero_def(HeroId(hero)).is_some_and(|def| def.talents.is_some())
+        || bota_core::hero_talent_keys(HeroId(hero)).is_some()
 }
 
 /// A unit's attack damage the way Dota's panel shows it.

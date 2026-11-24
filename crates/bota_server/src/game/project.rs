@@ -340,7 +340,9 @@ impl World {
             .iter()
             .filter_map(|seat| {
                 let book = seat.unit.and_then(|unit| self.abilities.get(unit))?;
-                book.tree?;
+                if !book.has_tree() {
+                    return None;
+                }
                 let own = viewer.is_none_or(|team| team == seat.team);
                 let carried = seat.unit.is_some_and(|unit| {
                     units.iter().any(|shown| {

@@ -1,0 +1,763 @@
+//! End-to-end simulation and unit tests for the Hero Foundation (Part 1: `bota_core` Data
+//! Constructors, Data-Driven Talents, `ab_*` Value Helpers, and Declarative Modifiers).
+
+use bota_core::{
+    AbilityData, AbilityValue, BarrierKind, Bonus, Dec, Dispel as CoreDispel, ModFlags,
+    ModifierKind, StatDelta, ability_from_data, hero_talent_keys, rules, unit_from_hero_data,
+};
+use bota_proto::{
+    AbilityId, Aim, DamageKind, EffectId, Fixed, HeroId, Inflictor, TalentSlot, Team,
+};
+
+use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, stats_of};
+use crate::game::{Dispel, DispelPower, Modifier};
+
+#[test]
+fn data_driven_talents_and_ab_helpers_work_without_enum_tree() {
+    let mut f = HeroTestFixture::new(HeroId::CRYSTAL_MAIDEN, 500);
+    f.set_level_and_skills(f.hero, 30, [4, 4, 4, 3]);
+
+    // Simulate a new hero whose HeroDef has `talents: None` and relies entirely on
+    // `HeroData.talents` (`talent_keys`).
+    {
+        let book = f.world.abilities.get_mut(f.hero).expect("ability book");
+        book.tree = None;
+        book.talent_keys = hero_talent_keys(HeroId::CRYSTAL_MAIDEN);
+        assert!(book.has_tree());
+    }
+
+    // Verify talent learning via `World::learn_talent` works with `tree: None` + `talent_keys: Some`.
+    let hp_before = stats_of(&f.world, f.hero).max_hp.to_int();
+    let int_before = stats_of(&f.world, f.hero).attributes.intelligence.to_int();
+
+    assert!(f.world.can_learn_talent(f.hero, TalentSlot(0)));
+    assert!(f.world.learn_talent(f.hero, TalentSlot(0))); // special_bonus_intelligence_12
+    assert!(f.world.learn_talent(f.hero, TalentSlot(1))); // special_bonus_hp_200
+    assert!(f.world.learn_talent(f.hero, TalentSlot(6))); // special_bonus_unique_crystal_maiden_2 (+300 nova_damage)
+    f.world.refresh_stats();
+
+    let st = stats_of(&f.world, f.hero);
+    assert_eq!(st.attributes.intelligence.to_int(), int_before + 12);
+    assert_eq!(st.max_hp.to_int(), hp_before + 200);
+
+    // Verify `project_talents` still projects talents for the data-driven hero.
+    let view = f.world.view(Team::Radiant);
+    assert!(
+        view.talents
+            .iter()
+            .any(|t| t.learned.has(TalentSlot(0)) && t.learned.has(TalentSlot(6))),
+        "project_talents must include heroes using data-driven talent_keys"
+    );
+
+    // Verify `has_bonus_key` and `ab_val`, `ab_int`, `ab_ticks`, `ab_fixed`, `ab_aoe`.
+    assert!(
+        f.world
+            .has_bonus_key(f.hero, "special_bonus_intelligence_12")
+    );
+    assert!(
+        f.world
+            .has_bonus_key(f.hero, "special_bonus_unique_crystal_maiden_2")
+    );
+    assert!(!f.world.has_bonus_key(f.hero, "special_bonus_scepter"));
+    assert!(!f.world.has_bonus_key(f.hero, "special_bonus_shard"));
+
+    grant_scepter(&mut f.world, f.hero);
+    grant_shard(&mut f.world, f.hero);
+    assert!(f.world.has_bonus_key(f.hero, "special_bonus_scepter"));
+    assert!(f.world.has_bonus_key(f.hero, "special_bonus_shard"));
+
+    static SYNTHETIC_ABILITY: AbilityData = AbilityData {
+        key: "synthetic_test_ability",
+        values: &[
+            AbilityValue::with(
+                "damage",
+                &[
+                    Dec::of("100"),
+                    Dec::of("200"),
+                    Dec::of("300"),
+                    Dec::of("400"),
+                ],
+                &[
+                    (
+                        "special_bonus_unique_crystal_maiden_2",
+                        Bonus::Add(&[Dec::of("300")]),
+                    ),
+                    ("special_bonus_scepter", Bonus::Add(&[Dec::of("50")])),
+                ],
+            ),
+            AbilityValue::with(
+                "duration",
+                &[
+                    Dec::of("1.5"),
+                    Dec::of("2.0"),
+                    Dec::of("2.5"),
+                    Dec::of("3.0"),
+                ],
+                &[("special_bonus_shard", Bonus::Add(&[Dec::of("1.0")]))],
+            ),
+            AbilityValue::with_aoe(
+                "radius",
+                &[Dec::of("400")],
+                &[(
+                    "hero_levelup",
+                    Bonus::HeroLevels {
+                        add: Dec::of("5"),
+                        every: 10,
+                    },
+                )],
+            ),
+        ],
+        ..AbilityData::DEFAULT
+    };
+
+    // Level index 3 (L4): base 400 + 300 (talent) + 50 (scepter) = 750.
+    assert_eq!(
+        f.world.ab_val(f.hero, &SYNTHETIC_ABILITY, "damage", 3),
+        Dec::of("750")
+    );
+    assert_eq!(f.world.ab_int(f.hero, &SYNTHETIC_ABILITY, "damage", 3), 750);
+    assert_eq!(
+        f.world.ab_fixed(f.hero, &SYNTHETIC_ABILITY, "damage", 3),
+        Fixed::from_int(750)
+    );
+
+    // Duration at index 3 (L4): 3.0s + 1.0s (shard) = 4.0s = 120 ticks.
+    assert_eq!(
+        f.world.ab_ticks(f.hero, &SYNTHETIC_ABILITY, "duration", 3),
+        120
+    );
+
+    // AoE radius at hero level 30: base 400 + (30 / 10) * 5 = 415, plus unit's aoe_bonus.
+    f.world.stats.get_mut(f.hero).expect("stats").aoe_bonus = 50;
+    assert_eq!(f.world.ab_aoe(f.hero, &SYNTHETIC_ABILITY, "radius", 0), 465);
+}
+
+#[test]
+fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
+    let mut f = HeroTestFixture::new(HeroId::SVEN, 500);
+    let base = stats_of(&f.world, f.hero);
+
+    let buff = ModifierKind::StatMod {
+        effect: EffectId::WARCRY,
+        dispel: CoreDispel::Basic,
+        stackable: false,
+        delta: StatDelta {
+            move_speed: 25,
+            move_speed_pct: 10,
+            attack_speed: 40,
+            damage: 30,
+            damage_pct: 20,
+            armor_tenths: 35, // +3.5 armor
+            magic_resist_pct: 20,
+            status_resist_pct: 25,
+            spell_amp_pct: 12,
+            evasion_pct: 20,
+            hp_regen_tenths: 50,   // +5.0 HP/s
+            mana_regen_tenths: 30, // +3.0 MP/s
+            attack_range: 75,
+            cast_range: 100,
+            str_delta: 10,
+            agi_delta: 5,
+            int_delta: 8,
+            incoming_damage_pct: -15,
+            outgoing_damage_pct: 10,
+            heal_amp_pct: 20,
+        },
+        flags: ModFlags::PHASED
+            .and(ModFlags::UNSLOWABLE)
+            .and(ModFlags::TRUE_STRIKE),
+    };
+
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(
+            buff,
+            Some(f.hero),
+            Some(Inflictor::Ability(AbilityId::WARCRY)),
+            Some(150),
+        ),
+    );
+    f.world.refresh_stats();
+
+    let boosted = stats_of(&f.world, f.hero);
+    assert_eq!(
+        boosted.attributes.strength,
+        base.attributes.strength + Fixed::from_int(10)
+    );
+    assert_eq!(
+        boosted.attributes.agility,
+        base.attributes.agility + Fixed::from_int(5)
+    );
+    assert_eq!(
+        boosted.attributes.intelligence,
+        base.attributes.intelligence + Fixed::from_int(8)
+    );
+    assert!(boosted.move_speed > base.move_speed);
+    assert!(boosted.attack_speed > base.attack_speed);
+    assert!(boosted.damage > base.damage);
+    assert!(boosted.armor > base.armor + Fixed::from_int(3));
+    assert!(boosted.magic_resist_bp > base.magic_resist_bp);
+    assert_eq!(boosted.status_resist_bp, 2_500);
+    assert_eq!(boosted.spell_amp_pct, base.spell_amp_pct + 12);
+    assert_eq!(boosted.evasion, bota_core::Odds::percent(20));
+    assert_eq!(boosted.accuracy, bota_core::Odds::percent(100));
+    assert_eq!(
+        boosted.attack_range,
+        base.attack_range + Fixed::from_int(75)
+    );
+    assert_eq!(boosted.cast_range_bonus, base.cast_range_bonus + 100);
+    assert_eq!(boosted.damage_taken_bp, 8_500);
+    assert_eq!(boosted.restoration_bp, 12_000);
+    assert!(boosted.phased);
+    assert!(boosted.hp_regen > base.hp_regen);
+    assert!(boosted.mana_regen > base.mana_regen);
+
+    // Unslowable: applying a -50% slow does not reduce move speed while UNSLOWABLE holds.
+    let ms_unslowable = boosted.move_speed;
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::CRYSTAL_NOVA,
+                dispel: CoreDispel::Basic,
+                stackable: false,
+                delta: StatDelta {
+                    move_speed_pct: -50,
+                    ..StatDelta::ZERO
+                },
+                flags: ModFlags::NONE,
+            },
+            Some(f.foe),
+            None,
+            Some(90),
+        ),
+    );
+    f.world.refresh_stats();
+    assert_eq!(stats_of(&f.world, f.hero).move_speed, ms_unslowable);
+
+    // Basic dispel on Buffs removes the Basic-dispellable StatMod buff.
+    f.world.dispel(f.hero, Dispel::Buffs, DispelPower::Basic);
+    f.world.refresh_stats();
+    assert!(!f.has_modifier(f.hero, |m| m.kind.effect_id() == EffectId::WARCRY));
+
+    // Control flags on a harmful StatMod (STUNNED | SILENCED | MUTED | DISARMED | BROKEN | ROOTED | FEARED | LEASHED).
+    let disable = ModifierKind::StatMod {
+        effect: EffectId::FROSTBITE,
+        dispel: CoreDispel::Strong,
+        stackable: false,
+        delta: StatDelta {
+            evasion_pct: -40, // 40% blind
+            magic_resist_pct: -20,
+            ..StatDelta::ZERO
+        },
+        flags: ModFlags::STUNNED
+            .and(ModFlags::ROOTED)
+            .and(ModFlags::SILENCED)
+            .and(ModFlags::MUTED)
+            .and(ModFlags::DISARMED)
+            .and(ModFlags::BROKEN)
+            .and(ModFlags::FEARED)
+            .and(ModFlags::LEASHED)
+            .and(ModFlags::REVEALED),
+    };
+    f.world
+        .put_modifier(f.foe, Modifier::new(disable, Some(f.hero), None, Some(120)));
+    f.world.refresh_stats();
+    assert!(f.world.held(f.foe));
+    assert!(f.world.rooted(f.foe));
+    assert!(f.world.silenced(f.foe));
+    assert!(f.world.muted(f.foe));
+    assert!(f.world.disarmed(f.foe));
+    assert!(f.world.broken(f.foe));
+    assert!(f.world.feared(f.foe));
+    assert_eq!(f.world.flees_from(f.foe), Some(f.hero));
+    assert!(f.world.leashed(f.foe));
+    assert_eq!(
+        stats_of(&f.world, f.foe).blind,
+        bota_core::Odds::percent(40)
+    );
+
+    // Basic dispel does NOT remove a `Dispel::Strong` StatMod; Strong dispel DOES remove it.
+    f.world.dispel(f.foe, Dispel::Debuffs, DispelPower::Basic);
+    assert!(f.world.held(f.foe));
+    f.world.dispel(f.foe, Dispel::Debuffs, DispelPower::Strong);
+    assert!(!f.world.held(f.foe));
+}
+
+#[test]
+fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
+    let mut f = HeroTestFixture::new(HeroId::CRYSTAL_MAIDEN, 500);
+    // Disarm both heroes so auto-attacks do not interfere with periodic damage/healing numbers.
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(500)),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(500)),
+    );
+    f.world.refresh_stats();
+
+    // 1. Periodic Pure DoT: 30 ticks (1.0s) interval for 90 ticks (3.0s) -> 3 beats of 100 Pure damage.
+    let hp_before = f.hp(f.foe).to_int();
+    let dot = ModifierKind::Periodic {
+        effect: EffectId::BATTLE_HUNGER,
+        dispel: CoreDispel::Basic,
+        interval_ticks: 30,
+        amount: 100,
+        kind: DamageKind::Pure,
+        is_heal: false,
+        lethal: true,
+        since: f.world.tick,
+        delta: StatDelta {
+            move_speed_pct: -20,
+            ..StatDelta::ZERO
+        },
+        flags: ModFlags::NONE,
+    };
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(
+            dot,
+            Some(f.hero),
+            Some(Inflictor::Ability(AbilityId::CRYSTAL_NOVA)),
+            Some(90),
+        ),
+    );
+    f.world.refresh_stats();
+    assert_ne!(
+        dot.statuses() & (bota_proto::StatusFlags::DOT | bota_proto::StatusFlags::SLOWED),
+        0
+    );
+
+    f.step(92);
+    assert!(!f.has_modifier(f.foe, |m| matches!(m.kind, ModifierKind::Periodic { .. })));
+    let lost = hp_before - f.hp(f.foe).to_int();
+    assert!(
+        (285..=305).contains(&lost),
+        "expected ~300 total Pure damage across 3 beats (minus natural regen), got {lost}"
+    );
+
+    // 2. Non-lethal Periodic DoT (`lethal: false`) never kills a target at low HP (stops at >= 1 HP).
+    f.world.health.get_mut(f.foe).expect("hp").hp = Fixed::from_int(50);
+    let non_lethal = ModifierKind::Periodic {
+        effect: EffectId::BATTLE_HUNGER,
+        dispel: CoreDispel::No,
+        interval_ticks: 10,
+        amount: 200,
+        kind: DamageKind::Pure,
+        is_heal: false,
+        lethal: false,
+        since: f.world.tick,
+        delta: StatDelta::ZERO,
+        flags: ModFlags::NONE,
+    };
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(non_lethal, Some(f.hero), None, Some(30)),
+    );
+    f.step(32);
+    assert!(
+        f.world.alive(f.foe),
+        "non-lethal Periodic DoT must not kill"
+    );
+    assert!(f.hp(f.foe) >= Fixed::ONE);
+
+    // 3. Periodic Heal (`is_heal: true`): 3 beats of 80 HP every 15 ticks over 45 ticks = +240 HP.
+    f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(100);
+    let hp_low = f.hp(f.hero).to_int();
+    let hot = ModifierKind::Periodic {
+        effect: EffectId::VOODOO_RESTORATION_HEAL,
+        dispel: CoreDispel::Basic,
+        interval_ticks: 15,
+        amount: 80,
+        kind: DamageKind::Magical,
+        is_heal: true,
+        lethal: false,
+        since: f.world.tick,
+        delta: StatDelta::ZERO,
+        flags: ModFlags::NONE,
+    };
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(
+            hot,
+            Some(f.hero),
+            Some(Inflictor::Ability(AbilityId::BRILLIANCE_AURA)),
+            Some(45),
+        ),
+    );
+    f.step(47);
+    let healed = f.hp(f.hero).to_int() - hp_low;
+    assert!(
+        (240..=255).contains(&healed),
+        "expected ~240 HP healed over 3 periodic beats, got {healed}"
+    );
+}
+
+#[test]
+fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_and_barriers() {
+    let mut f = HeroTestFixture::new(HeroId::CRYSTAL_MAIDEN, 500);
+    // Disarm both heroes so auto-attacks cannot interfere.
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(500)),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(500)),
+    );
+    f.world.refresh_stats();
+
+    // Verify DISMEMBER has Pierces::Yes so a Periodic DoT with Inflictor::Ability(DISMEMBER) sets pierces = true.
+    assert_eq!(
+        bota_core::ability_def(AbilityId::DISMEMBER)
+            .expect("dismember")
+            .pierces,
+        bota_core::Pierces::Yes
+    );
+
+    // 1. Non-lethal Periodic Pure DoT from a Pierces::Yes ability damages a Debuff-Immune (BKB)
+    //    unit down to the 1 HP non-lethal floor (proving `pierces_immunity = true` and `spares = true`).
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::SpellImmunity, Some(f.foe), None, Some(300)),
+    );
+    f.world.refresh_stats();
+    assert!(stats_of(&f.world, f.foe).spell_immune);
+
+    f.world.health.get_mut(f.foe).expect("hp").hp = Fixed::from_int(50);
+    let piercing_non_lethal = ModifierKind::Periodic {
+        effect: EffectId::BATTLE_HUNGER,
+        dispel: CoreDispel::No,
+        interval_ticks: 10,
+        amount: 200,
+        kind: DamageKind::Pure,
+        is_heal: false,
+        lethal: false,
+        since: f.world.tick,
+        delta: StatDelta::ZERO,
+        flags: ModFlags::NONE,
+    };
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(
+            piercing_non_lethal,
+            Some(f.hero),
+            Some(Inflictor::Ability(AbilityId::DISMEMBER)),
+            Some(10),
+        ),
+    );
+    f.step(11);
+    assert!(
+        f.world.alive(f.foe),
+        "non-lethal piercing Periodic DoT must not kill the BKB target"
+    );
+    assert!(
+        f.hp(f.foe) < Fixed::from_int(10),
+        "non-lethal piercing Periodic Pure DoT must pierce Debuff Immunity down to the 1 HP floor (got {} HP)",
+        f.hp(f.foe).to_int()
+    );
+    assert!(f.hp(f.foe) >= Fixed::ONE);
+
+    // 2. The same non-lethal piercing Periodic DoT benefits from outgoing spell amp (+25%)
+    //    and is absorbed by a Barrier (proving `removal = false`, NOT HP Removal).
+    f.world.health.get_mut(f.foe).expect("hp").hp = Fixed::from_int(400);
+    let base_amp_pct = stats_of(&f.world, f.hero).spell_amp_pct;
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::WARCRY,
+                dispel: CoreDispel::No,
+                stackable: false,
+                delta: StatDelta {
+                    spell_amp_pct: 25,
+                    ..StatDelta::ZERO
+                },
+                flags: ModFlags::NONE,
+            },
+            Some(f.hero),
+            None,
+            Some(200),
+        ),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(
+            ModifierKind::Barrier {
+                effect: EffectId::RUNE_SHIELD,
+                dispel: CoreDispel::No,
+                kind: BarrierKind::All,
+                remaining: 200,
+            },
+            Some(f.foe),
+            None,
+            Some(200),
+        ),
+    );
+    f.world.refresh_stats();
+    let total_amp_pct = stats_of(&f.world, f.hero).spell_amp_pct;
+    assert_eq!(total_amp_pct, base_amp_pct + 25);
+
+    let hp_before_barrier = f.hp(f.foe);
+    let amp_beat = ModifierKind::Periodic {
+        effect: EffectId::BATTLE_HUNGER,
+        dispel: CoreDispel::No,
+        interval_ticks: 10,
+        amount: 100,
+        kind: DamageKind::Pure,
+        is_heal: false,
+        lethal: false,
+        since: f.world.tick,
+        delta: StatDelta::ZERO,
+        flags: ModFlags::NONE,
+    };
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(
+            amp_beat,
+            Some(f.hero),
+            Some(Inflictor::Ability(AbilityId::DISMEMBER)),
+            Some(10),
+        ),
+    );
+    f.step(11);
+
+    let barrier_left = f
+        .world
+        .modifiers
+        .get(f.foe)
+        .and_then(|m| {
+            m.active().find_map(|h| match h.kind {
+                ModifierKind::Barrier { remaining, .. } => Some(remaining),
+                _ => None,
+            })
+        })
+        .unwrap_or(0);
+    let expected_dealt = 100 + total_amp_pct;
+    assert_eq!(
+        barrier_left,
+        200 - expected_dealt,
+        "non-lethal piercing Periodic DoT must be amplified by spell amp (100 -> {expected_dealt}) and absorbed by Barrier"
+    );
+    assert!(
+        f.hp(f.foe) >= hp_before_barrier,
+        "Barrier must fully absorb the non-lethal Periodic beat without HP loss"
+    );
+}
+
+#[test]
+fn barrier_absorbs_matching_damage_kinds_and_removes_on_depletion() {
+    let mut f = HeroTestFixture::new(HeroId::SVEN, 500);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(500)),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(500)),
+    );
+    f.world.refresh_stats();
+
+    // 1. Physical barrier absorbs Physical damage, ignores Magical damage, and expires when depleted.
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(
+            ModifierKind::Barrier {
+                effect: EffectId::WARCRY_BARRIER,
+                dispel: CoreDispel::Basic,
+                kind: BarrierKind::Physical,
+                remaining: 100,
+            },
+            Some(f.hero),
+            None,
+            Some(300),
+        ),
+    );
+    let hp_before = f.hp(f.hero);
+    // Magical hit bypasses Physical barrier.
+    f.world
+        .push_hit(Some(f.foe), f.hero, 80, DamageKind::Magical, None);
+    f.step(1);
+    assert!(
+        f.hp(f.hero) < hp_before,
+        "Magical damage bypasses Physical barrier"
+    );
+    assert!(f.has_modifier(f.hero, |m| {
+        matches!(m.kind, ModifierKind::Barrier { remaining: 100, .. })
+    }));
+
+    // Physical hit of 500 post-mitigation > 100 barrier -> depletes and removes the barrier immediately.
+    f.world
+        .push_hit(Some(f.foe), f.hero, 500, DamageKind::Physical, None);
+    f.step(1);
+    assert!(
+        !f.has_modifier(f.hero, |m| matches!(m.kind, ModifierKind::Barrier { .. })),
+        "depleted Barrier must be removed immediately"
+    );
+
+    // 2. Universal barrier (`BarrierKind::All`) absorbs Pure, Physical, and Magical damage.
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(
+            ModifierKind::Barrier {
+                effect: EffectId::RUNE_SHIELD,
+                dispel: CoreDispel::No,
+                kind: BarrierKind::All,
+                remaining: 200,
+            },
+            Some(f.hero),
+            None,
+            Some(300),
+        ),
+    );
+    let hp_before_all = f.hp(f.hero);
+    f.world
+        .push_hit(Some(f.foe), f.hero, 120, DamageKind::Pure, None);
+    f.step(1);
+    assert!(
+        f.hp(f.hero) >= hp_before_all,
+        "All-barrier absorbs Pure damage"
+    );
+    let rem = f
+        .world
+        .modifiers
+        .get(f.hero)
+        .and_then(|m| {
+            m.active().find_map(|h| match h.kind {
+                ModifierKind::Barrier { remaining, .. } => Some(remaining),
+                _ => None,
+            })
+        })
+        .unwrap_or(0);
+    assert_eq!(rem, 80);
+}
+
+#[test]
+fn stacks_modifier_and_add_modifier_stacks_scale_and_clamp() {
+    let mut f = HeroTestFixture::new(HeroId::SVEN, 500);
+    let base_as = stats_of(&f.world, f.hero).attack_speed;
+    let base_dmg = stats_of(&f.world, f.hero).damage;
+
+    let per_stack = StatDelta {
+        attack_speed: 15,
+        damage: 10,
+        armor_tenths: 20, // +2.0 armor per stack
+        ..StatDelta::ZERO
+    };
+
+    // Add 2 stacks (max 4).
+    let count1 = f.world.add_modifier_stacks(
+        f.hero,
+        Some(f.hero),
+        Some(Inflictor::Ability(AbilityId::WARCRY)),
+        EffectId::WARCRY,
+        CoreDispel::Basic,
+        2,
+        4,
+        per_stack,
+        Some(60),
+    );
+    assert_eq!(count1, 2);
+    let s2 = stats_of(&f.world, f.hero);
+    assert_eq!(s2.attack_speed, base_as + Fixed::from_int(30));
+    assert_eq!(s2.damage, base_dmg + 20);
+
+    // Step 40 ticks, then add 5 more stacks -> clamped to max_stacks = 4 and duration refreshed to 60.
+    f.step(40);
+    let count2 = f.world.add_modifier_stacks(
+        f.hero,
+        Some(f.hero),
+        Some(Inflictor::Ability(AbilityId::WARCRY)),
+        EffectId::WARCRY,
+        CoreDispel::Basic,
+        5,
+        4,
+        per_stack,
+        Some(60),
+    );
+    assert_eq!(count2, 4);
+    let s4 = stats_of(&f.world, f.hero);
+    assert_eq!(s4.attack_speed, base_as + Fixed::from_int(60));
+    assert_eq!(s4.damage, base_dmg + 40);
+
+    let held = f
+        .world
+        .modifiers
+        .get(f.hero)
+        .and_then(|m| {
+            m.active()
+                .find(|h| matches!(h.kind, ModifierKind::Stacks { .. }))
+        })
+        .expect("stacks modifier");
+    assert_eq!(held.kind.stacks(), Some(4));
+    assert_eq!(held.ticks_left, Some(60));
+}
+
+#[test]
+fn wide_u16_hash_tags_and_state_hash_distinguish_declarative_modifiers() {
+    let mut f = HeroTestFixture::new(HeroId::SVEN, 500);
+    let stat_mod = ModifierKind::StatMod {
+        effect: EffectId::WARCRY,
+        dispel: CoreDispel::Basic,
+        stackable: false,
+        delta: StatDelta {
+            damage: 25,
+            ..StatDelta::ZERO
+        },
+        flags: ModFlags::PHASED,
+    };
+    let periodic = ModifierKind::Periodic {
+        effect: EffectId::BATTLE_HUNGER,
+        dispel: CoreDispel::Basic,
+        interval_ticks: 30,
+        amount: 50,
+        kind: DamageKind::Magical,
+        is_heal: false,
+        lethal: true,
+        since: 0,
+        delta: StatDelta::ZERO,
+        flags: ModFlags::NONE,
+    };
+    let stacks = ModifierKind::Stacks {
+        effect: EffectId::WARCRY,
+        dispel: CoreDispel::Basic,
+        stacks: 3,
+        max_stacks: 5,
+        per_stack: StatDelta {
+            attack_speed: 10,
+            ..StatDelta::ZERO
+        },
+    };
+
+    assert_eq!(stat_mod.hash_tag(), 256);
+    assert_eq!(periodic.hash_tag(), 257);
+    assert_eq!(stacks.hash_tag(), 258);
+
+    let h0 = f.world.hash();
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(stat_mod, Some(f.hero), None, Some(90)),
+    );
+    let h1 = f.world.hash();
+    assert_ne!(h0, h1);
+
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(periodic, Some(f.hero), None, Some(90)),
+    );
+    let h2 = f.world.hash();
+    assert_ne!(h1, h2);
+
+    f.world
+        .put_modifier(f.hero, Modifier::new(stacks, Some(f.hero), None, Some(90)));
+    let h3 = f.world.hash();
+    assert_ne!(h2, h3);
+
+    // Confirm unit_from_hero_data and ability_from_data are re-exported from bota_core.
+    let _ = unit_from_hero_data;
+    let _ = ability_from_data;
+    let _ = Aim::Own;
+    let _ = rules::TICKS_PER_SECOND;
+}

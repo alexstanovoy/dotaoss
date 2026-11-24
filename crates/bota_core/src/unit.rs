@@ -205,6 +205,34 @@ impl UnitDef {
         let experience = self.bounty_xp + self.per_upgrade.xp * steps;
         (gold, experience)
     }
+
+    /// Sets the intrinsic modifiers worn from spawn ([`Self::innate`]).
+    #[must_use]
+    pub const fn with_innate(mut self, innate: &'static [ModifierKind]) -> Self {
+        self.innate = innate;
+        self
+    }
+
+    /// Overrides the collision size ([`Self::collision`]).
+    #[must_use]
+    pub const fn with_collision(mut self, collision: i32) -> Self {
+        self.collision = collision;
+        self
+    }
+
+    /// Overrides the bound radius ([`Self::bound`]).
+    #[must_use]
+    pub const fn with_bound(mut self, bound: i32) -> Self {
+        self.bound = bound;
+        self
+    }
+
+    /// Sets the unit's intrinsic auras ([`Self::auras`]).
+    #[must_use]
+    pub const fn with_auras(mut self, auras: &'static [Aura]) -> Self {
+        self.auras = auras;
+        self
+    }
 }
 
 /// No gain at all.

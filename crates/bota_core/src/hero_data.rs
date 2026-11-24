@@ -3,12 +3,17 @@
 //! bota's. A hero module reads its numbers from its own `data.rs` by Dota's keys, so a number of
 //! a hero is never copied by hand.
 
-use bota_proto::{Attribute, DamageKind, Fixed};
+use bota_proto::{AbilityId, Aim, Attribute, Attributes, DamageKind, Fixed, UnitKind};
 
+use crate::ability::BARE_ABILITY;
 use crate::heroes::REGISTERED_HEROES;
 use crate::heroes::shared_talents_data::SHARED_TALENT_ROWS;
 use crate::item_data::str_eq;
-use crate::{Behavior, Dec, Dispel, Ms, rules};
+use crate::unit::NO_GROWTH;
+use crate::{
+    AbilityDef, Behavior, BlockTiming, Dec, Dispel, Growth, HERO, Ms, Pierces, TargetFilter,
+    UnitDef, rules,
+};
 
 /// One hero as its script has it, over `npc_dota_hero_base`'s defaults.
 #[derive(Clone, Copy, Debug)]
@@ -144,6 +149,11 @@ impl UnitTargets {
     /// Whether the two sets are the same.
     pub const fn is(self, other: UnitTargets) -> bool {
         self.0 == other.0
+    }
+
+    /// Whether every flag of `flags` is set.
+    pub const fn has(self, flags: UnitTargets) -> bool {
+        self.0 & flags.0 == flags.0
     }
 }
 
@@ -491,6 +501,241 @@ const _: () = {
     assert!(turn_rate_brads(Dec::of("1")) == rules::TOWER_TURN_RATE_BRADS);
 };
 
+/// Builds a [`UnitDef`] directly from an imported [`HeroData`] row and its attack animation
+/// backswing in milliseconds, eliminating ~45 lines of per-hero boilerplate.
+#[must_use]
+pub const fn unit_from_hero_data(data: &'static HeroData, attack_backswing: u32) -> UnitDef {
+    UnitDef {
+        attributes: Attributes {
+            strength: fixed(data.strength),
+            agility: fixed(data.agility),
+            intelligence: fixed(data.intelligence),
+        },
+        primary: data.primary,
+        max_hp: data.health,
+        max_mana: data.mana,
+        hp_regen: per_tick_of(data.health_regen),
+        mana_regen: per_tick_of(data.mana_regen),
+        damage: data.damage_min,
+        damage_spread: data.damage_max - data.damage_min,
+        attack_range: data.attack_range,
+        acquisition: data.acquisition,
+        attack_time: data.attack_rate.0,
+        attack_speed: data.base_attack_speed,
+        attack_point: data.attack_point.0,
+        attack_backswing,
+        projectile_speed: if data.melee || data.projectile_speed <= 0 {
+            None
+        } else {
+            Some(data.projectile_speed)
+        },
+        armor: data.armor.int(),
+        magic_resist_pct: data.magic_resist.int(),
+        move_speed: data.move_speed,
+        turn_rate: turn_rate_brads(data.turn_rate),
+        day_vision: data.day_vision,
+        night_vision: data.night_vision,
+        per_level: Growth {
+            attributes: Attributes {
+                strength: fixed(data.strength_gain),
+                agility: fixed(data.agility_gain),
+                intelligence: fixed(data.intelligence_gain),
+            },
+            ..NO_GROWTH
+        },
+        ..HERO
+    }
+}
+
+/// Derives [`TargetFilter`] from [`AbilityData::target_team`] and [`AbilityData::target_types`].
+#[must_use]
+pub const fn target_filter_from_data(data: &'static AbilityData) -> TargetFilter {
+    let own_side = !matches!(data.target_team, Some(TargetTeam::Enemy));
+    let types = data.target_types;
+    if types.is(UnitTargets::NONE) || types.has(UnitTargets::CUSTOM) {
+        return TargetFilter::ANY;
+    }
+    let has_hero = types.has(UnitTargets::HERO);
+    let has_basic = types.has(UnitTargets::BASIC) || types.has(UnitTargets::CREEP);
+    let has_building = types.has(UnitTargets::BUILDING);
+    if has_hero && has_basic && !has_building {
+        if own_side {
+            TargetFilter::HEROES_AND_BASIC
+        } else {
+            TargetFilter::ENEMY_HEROES_AND_BASIC
+        }
+    } else if has_hero && !has_basic && !has_building {
+        TargetFilter::of(&[UnitKind::Hero], own_side)
+    } else if !has_hero && has_basic && !has_building {
+        TargetFilter::of(
+            &[
+                UnitKind::CreepMelee,
+                UnitKind::CreepRanged,
+                UnitKind::CreepSiege,
+                UnitKind::CreepFlagbearer,
+                UnitKind::CreepNeutral,
+            ],
+            own_side,
+        )
+    } else if has_building && !has_hero && !has_basic {
+        TargetFilter::of(
+            &[
+                UnitKind::Tower,
+                UnitKind::Barracks,
+                UnitKind::Filler,
+                UnitKind::Ancient,
+            ],
+            own_side,
+        )
+    } else {
+        TargetFilter::ANY
+    }
+}
+
+const fn cast_point_ms_from_data(data: &'static AbilityData) -> u32 {
+    if !data.cast_point.is_empty() && data.cast_point[0].0 != 0 {
+        return data.cast_point[0].0;
+    }
+    let mut i = 0;
+    while i < data.values.len() {
+        if str_eq(data.values[i].name, "AbilityCastPoint") && !data.values[i].levels.is_empty() {
+            let ms = data.values[i].levels[0].0;
+            return if ms > 0 { ms as u32 } else { 0 };
+        }
+        i += 1;
+    }
+    0
+}
+
+/// Builds an [`AbilityDef`] directly from an [`AbilityId`] and an imported [`AbilityData`] row,
+/// populating all standard fields from the script data. Use [`AbilityDef`]'s `const fn` `with_*`
+/// builder methods for per-ability overrides.
+#[must_use]
+pub const fn ability_from_data(id: AbilityId, data: &'static AbilityData) -> AbilityDef {
+    let b = data.behavior;
+    let is_passive = b.has(Behavior::PASSIVE);
+    let is_unit_target = b.has(Behavior::UNIT_TARGET);
+    let is_opt_unit = b.has(Behavior::OPTIONAL_UNIT_TARGET);
+    let is_point = b.has(Behavior::POINT);
+
+    let (aim, point_or_unit) = if is_point && (is_unit_target || is_opt_unit) {
+        (Aim::Point, true)
+    } else if is_unit_target {
+        if data.target_types.is(UnitTargets::TREE) {
+            (Aim::Tree, false)
+        } else if data.target_types.is(UnitTargets::BUILDING) {
+            (Aim::Building, false)
+        } else {
+            (Aim::Unit, false)
+        }
+    } else if is_point {
+        (Aim::Point, false)
+    } else {
+        (Aim::Own, false)
+    };
+
+    let at_an_enemy =
+        (is_unit_target || is_opt_unit) && matches!(data.target_team, Some(TargetTeam::Enemy));
+    let immediate = b.has(Behavior::IMMEDIATE);
+    let ignores_channel = b.has(Behavior::IGNORE_CHANNEL);
+    let dont_cancel_channel = b.has(Behavior::DONT_CANCEL_CHANNEL);
+    let toggle = b.has(Behavior::TOGGLE);
+    let hidden = b.has(Behavior::HIDDEN);
+    let root_disables = b.has(Behavior::ROOT_DISABLES);
+    let alt_cast = b.has(Behavior::AUTOCAST);
+
+    let point = if immediate || ignores_channel {
+        0
+    } else {
+        cast_point_ms_from_data(data)
+    };
+
+    let duration = if immediate || ignores_channel {
+        0
+    } else if b.has(Behavior::CHANNELLED) && !data.channel.is_empty() && data.channel[0].0 > 0 {
+        data.channel[0].ticks()
+    } else {
+        0
+    };
+
+    let range = if !data.cast_range.is_empty() && data.cast_range[0] > 0 {
+        data.cast_range[0]
+    } else {
+        0
+    };
+
+    let pierces = if matches!(data.pierces_immunity, Some(true))
+        || data.target_flags.has(TargetFlags::MAGIC_IMMUNE_ENEMIES)
+    {
+        Pierces::Yes
+    } else {
+        Pierces::No
+    };
+
+    let mana: &'static [i32] = if is_passive && data.mana.len() == 1 && data.mana[0] == 0 {
+        &[]
+    } else {
+        data.mana
+    };
+
+    let (cooldown, cooldown_ms): (&'static [u32], &'static [Ms]) = if is_passive {
+        if data.cooldown.len() == 1 && data.cooldown[0].0 == 0 {
+            (&[], &[])
+        } else {
+            (&[], data.cooldown)
+        }
+    } else if data.cooldown.is_empty() || (data.cooldown.len() == 1 && data.cooldown[0].0 == 0) {
+        (&[0], &[])
+    } else {
+        (&[], data.cooldown)
+    };
+
+    let targets = if is_unit_target || is_opt_unit {
+        target_filter_from_data(data)
+    } else {
+        TargetFilter::ANY
+    };
+
+    let granted_at = if data.innate && data.max_level == 1 {
+        Some(1)
+    } else {
+        None
+    };
+
+    AbilityDef {
+        id,
+        key: data.key,
+        aim,
+        max_level: data.max_level,
+        passive: is_passive,
+        ultimate: data.ultimate,
+        at_an_enemy,
+        immediate,
+        ignores_channel,
+        dont_cancel_channel,
+        mana,
+        cooldown,
+        cooldown_ms,
+        range,
+        point,
+        duration,
+        toggle,
+        pierces,
+        innate: data.innate,
+        breakable: matches!(data.breakable, Some(true)),
+        damage: data.damage,
+        dispel: data.dispel,
+        granted_at,
+        hidden,
+        block: BlockTiming::Never,
+        targets,
+        root_disables,
+        alt_cast,
+        point_or_unit,
+        ..BARE_ABILITY
+    }
+}
+
 /// Whether the imported hero/talent tables hold a row of the ability `key`.
 const fn has_row(key: &str) -> bool {
     let mut hero = 0;
@@ -570,3 +815,156 @@ const _: () = {
         one += 1;
     }
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::heroes::{crystal_maiden, pudge, sven};
+    use crate::{ModifierKind, ability_cooldown};
+
+    fn assert_ability_def_eq(a: &AbilityDef, b: &AbilityDef) {
+        assert_eq!(a.id, b.id, "id mismatch for {}", a.key);
+        assert_eq!(a.key, b.key, "key mismatch");
+        assert_eq!(a.aim, b.aim, "aim mismatch for {}", a.key);
+        assert_eq!(a.max_level, b.max_level, "max_level mismatch for {}", a.key);
+        assert_eq!(a.passive, b.passive, "passive mismatch for {}", a.key);
+        assert_eq!(a.ultimate, b.ultimate, "ultimate mismatch for {}", a.key);
+        assert_eq!(
+            a.at_an_enemy, b.at_an_enemy,
+            "at_an_enemy mismatch for {}",
+            a.key
+        );
+        assert_eq!(a.immediate, b.immediate, "immediate mismatch for {}", a.key);
+        assert_eq!(
+            a.ignores_channel, b.ignores_channel,
+            "ignores_channel mismatch for {}",
+            a.key
+        );
+        assert_eq!(
+            a.mana.is_empty(),
+            b.mana.is_empty(),
+            "mana empty mismatch for {}",
+            a.key
+        );
+        for level in 1..=a.max_level.max(1) {
+            let mana_a = if a.mana.is_empty() {
+                0
+            } else {
+                a.mana[usize::from(level - 1).min(a.mana.len() - 1)]
+            };
+            let mana_b = crate::ability_mana_cost(b.id, level);
+            assert_eq!(
+                mana_a, mana_b,
+                "mana mismatch at level {level} for {}",
+                a.key
+            );
+            let cd_a = if !a.cooldown.is_empty() {
+                a.cooldown[usize::from(level - 1).min(a.cooldown.len() - 1)]
+            } else if !a.cooldown_ms.is_empty() {
+                a.cooldown_ms[usize::from(level - 1).min(a.cooldown_ms.len() - 1)].ticks()
+            } else {
+                0
+            };
+            let cd_b = ability_cooldown(b.id, level);
+            assert_eq!(
+                cd_a, cd_b,
+                "cooldown mismatch at level {level} for {}",
+                a.key
+            );
+        }
+        assert_eq!(a.range, b.range, "range mismatch for {}", a.key);
+        assert_eq!(a.point, b.point, "point mismatch for {}", a.key);
+        assert_eq!(a.duration, b.duration, "duration mismatch for {}", a.key);
+        assert_eq!(a.toggle, b.toggle, "toggle mismatch for {}", a.key);
+        assert_eq!(a.pierces, b.pierces, "pierces mismatch for {}", a.key);
+        assert_eq!(a.block, b.block, "block mismatch for {}", a.key);
+        assert_eq!(a.targets, b.targets, "targets mismatch for {}", a.key);
+        assert_eq!(
+            a.root_disables, b.root_disables,
+            "root_disables mismatch for {}",
+            a.key
+        );
+        assert_eq!(a.alt_cast, b.alt_cast, "alt_cast mismatch for {}", a.key);
+        assert_eq!(
+            a.point_or_unit, b.point_or_unit,
+            "point_or_unit mismatch for {}",
+            a.key
+        );
+        assert_eq!(
+            a.granted_by_shard, b.granted_by_shard,
+            "granted_by_shard mismatch for {}",
+            a.key
+        );
+        assert_eq!(
+            a.granted_by_scepter, b.granted_by_scepter,
+            "granted_by_scepter mismatch for {}",
+            a.key
+        );
+    }
+
+    #[test]
+    fn unit_from_hero_data_matches_existing_heroes() {
+        let cm = unit_from_hero_data(&crystal_maiden::data::NPC_DOTA_HERO_CRYSTAL_MAIDEN, 550);
+        assert_eq!(cm, crystal_maiden::CRYSTAL_MAIDEN);
+
+        let sven_unit = unit_from_hero_data(&sven::data::NPC_DOTA_HERO_SVEN, 300)
+            .with_innate(&[ModifierKind::WrathOfGod]);
+        assert_eq!(sven_unit, sven::SVEN);
+
+        let pudge_unit = unit_from_hero_data(&pudge::data::NPC_DOTA_HERO_PUDGE, 1170);
+        assert_eq!(pudge_unit, pudge::PUDGE);
+    }
+
+    #[test]
+    fn ability_from_data_matches_existing_abilities() {
+        let cm_nova = ability_from_data(
+            AbilityId::CRYSTAL_NOVA,
+            &crystal_maiden::data::CRYSTAL_MAIDEN_CRYSTAL_NOVA,
+        );
+        assert_ability_def_eq(&cm_nova, &crystal_maiden::CRYSTAL_NOVA);
+
+        let cm_frostbite = ability_from_data(
+            AbilityId::FROSTBITE,
+            &crystal_maiden::data::CRYSTAL_MAIDEN_FROSTBITE,
+        )
+        .with_block(BlockTiming::Cast);
+        assert_ability_def_eq(&cm_frostbite, &crystal_maiden::FROSTBITE);
+
+        let cm_aura = ability_from_data(
+            AbilityId::BRILLIANCE_AURA,
+            &crystal_maiden::data::CRYSTAL_MAIDEN_BRILLIANCE_AURA,
+        );
+        assert_ability_def_eq(&cm_aura, &crystal_maiden::BRILLIANCE_AURA);
+
+        let cm_clone = ability_from_data(
+            AbilityId::CRYSTAL_CLONE,
+            &crystal_maiden::data::CRYSTAL_MAIDEN_CRYSTAL_CLONE,
+        )
+        .with_aim(Aim::Point)
+        .with_shard(true);
+        assert_ability_def_eq(&cm_clone, &crystal_maiden::CRYSTAL_CLONE);
+
+        let cm_field = ability_from_data(
+            AbilityId::FREEZING_FIELD,
+            &crystal_maiden::data::CRYSTAL_MAIDEN_FREEZING_FIELD,
+        );
+        assert_ability_def_eq(&cm_field, &crystal_maiden::FREEZING_FIELD);
+
+        let sven_bolt = ability_from_data(AbilityId::STORM_BOLT, &sven::data::SVEN_STORM_BOLT)
+            .with_block(BlockTiming::Impact)
+            .with_alt_cast(true);
+        assert_ability_def_eq(&sven_bolt, &sven::STORM_BOLT);
+
+        let sven_cleave =
+            ability_from_data(AbilityId::GREAT_CLEAVE, &sven::data::SVEN_GREAT_CLEAVE);
+        assert_ability_def_eq(&sven_cleave, &sven::GREAT_CLEAVE);
+
+        let sven_warcry = ability_from_data(AbilityId::WARCRY, &sven::data::SVEN_WARCRY)
+            .with_range(rules::WARCRY_RADIUS);
+        assert_ability_def_eq(&sven_warcry, &sven::WARCRY);
+
+        let sven_gods =
+            ability_from_data(AbilityId::GODS_STRENGTH, &sven::data::SVEN_GODS_STRENGTH);
+        assert_ability_def_eq(&sven_gods, &sven::GODS_STRENGTH);
+    }
+}

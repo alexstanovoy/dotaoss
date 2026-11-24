@@ -239,7 +239,85 @@ impl World {
                     damage_amp_bp,
                 );
             }
+            ModifierKind::Periodic {
+                interval_ticks,
+                amount,
+                kind,
+                is_heal,
+                lethal,
+                since,
+                ..
+            } if reason == RemovalReason::Expired => {
+                self.fire_periodic_beat(
+                    unit,
+                    removed,
+                    interval_ticks,
+                    amount,
+                    kind,
+                    is_heal,
+                    lethal,
+                    since,
+                );
+            }
             _ => {}
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn fire_periodic_beat(
+        &mut self,
+        entity: Entity,
+        modifier: &Modifier,
+        interval_ticks: u16,
+        amount: i32,
+        kind: DamageKind,
+        is_heal: bool,
+        lethal: bool,
+        since: u32,
+    ) {
+        let elapsed = self.tick.saturating_sub(since);
+        let interval = u32::from(interval_ticks.max(1));
+        if elapsed == 0 || !elapsed.is_multiple_of(interval) || amount <= 0 || !self.alive(entity) {
+            return;
+        }
+        if is_heal {
+            let healed = super::restoration::heal(
+                entity,
+                Fixed::from_int(amount),
+                None,
+                &self.stats,
+                &mut self.health,
+                &mut self.modifiers,
+            );
+            if let (Some(src), Some(inf)) = (modifier.source, modifier.inflictor)
+                && healed > Fixed::ZERO
+            {
+                self.tell_healed((src, inf), entity, healed.to_int(), 0);
+            }
+        } else {
+            let pierces = match modifier.inflictor {
+                Some(Inflictor::Ability(ab)) => {
+                    bota_core::ability_def(ab).is_some_and(|d| d.pierces != bota_core::Pierces::No)
+                }
+                _ => false,
+            };
+            if !self.is_spell_blocked(entity, pierces) && (lethal || self.above_last_point(entity))
+            {
+                let amp_bp = self.outgoing_spell_amp_bp(modifier.source, kind);
+                let mut hit = crate::game::Hit::spell(
+                    modifier.source,
+                    modifier.inflictor,
+                    entity,
+                    amount,
+                    kind,
+                    amp_bp,
+                );
+                hit.spares = !lethal;
+                if pierces {
+                    hit = hit.with_pierces_immunity(true);
+                }
+                self.hits.push_back(hit);
+            }
         }
     }
 
@@ -272,10 +350,20 @@ impl World {
             !m.kind.undispellable()
                 && bota_core::effect_def(m.kind.effect_id()).is_some_and(|d| {
                     d.harmful == matches!(polarity, crate::game::Dispel::Debuffs)
-                        && (d.dispellable
-                            || bota_core::item_modifier(m.kind)
-                                .is_some_and(|template| template.basic_dispel)
-                            || (power == crate::game::DispelPower::Strong && d.strong_dispellable))
+                        && match m.kind.dispel() {
+                            Some(bota_core::Dispel::No) => false,
+                            Some(bota_core::Dispel::Basic) => true,
+                            Some(bota_core::Dispel::Strong) => {
+                                power == crate::game::DispelPower::Strong
+                            }
+                            Some(bota_core::Dispel::Unstated) | None => {
+                                d.dispellable
+                                    || bota_core::item_modifier(m.kind)
+                                        .is_some_and(|template| template.basic_dispel)
+                                    || (power == crate::game::DispelPower::Strong
+                                        && d.strong_dispellable)
+                            }
+                        }
                 })
         });
     }
@@ -306,7 +394,12 @@ impl World {
         self.modifiers.get(entity).is_some_and(|mods| {
             mods.active().any(|m| {
                 !crate::game::modifier_suppressed_by_immunity(m, immune)
-                    && matches!(m.kind, ModifierKind::Hexed { .. })
+                    && (matches!(m.kind, ModifierKind::Hexed { .. })
+                        || matches!(
+                            m.kind,
+                            ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
+                                if flags.has(bota_core::ModFlags::HEXED)
+                        ))
             })
         })
     }
@@ -317,7 +410,12 @@ impl World {
         self.modifiers.get(entity).is_some_and(|on_it| {
             on_it.active().any(|held| {
                 !crate::game::modifier_suppressed_by_immunity(held, immune)
-                    && matches!(held.kind, ModifierKind::PounceLeash { .. })
+                    && (matches!(held.kind, ModifierKind::PounceLeash { .. })
+                        || matches!(
+                            held.kind,
+                            ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
+                                if flags.has(bota_core::ModFlags::LEASHED)
+                        ))
             })
         })
     }
@@ -409,7 +507,12 @@ impl World {
         self.modifiers.get(entity).is_some_and(|on_it| {
             on_it.active().any(|held| {
                 !crate::game::modifier_suppressed_by_immunity(held, immune)
-                    && held.kind == ModifierKind::Feared
+                    && (held.kind == ModifierKind::Feared
+                        || matches!(
+                            held.kind,
+                            ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
+                                if flags.has(bota_core::ModFlags::FEARED)
+                        ))
             })
         })
     }
@@ -427,8 +530,13 @@ impl World {
         let immune = self.is_debuff_immune(entity);
         self.modifiers.get(entity)?.active().find_map(|held| {
             (!crate::game::modifier_suppressed_by_immunity(held, immune)
-                && held.kind == ModifierKind::Feared)
-                .then_some(held.source)?
+                && (held.kind == ModifierKind::Feared
+                    || matches!(
+                        held.kind,
+                        ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
+                            if flags.has(bota_core::ModFlags::FEARED)
+                    )))
+            .then_some(held.source)?
         })
     }
 
@@ -441,6 +549,11 @@ impl World {
             }
             match held.kind {
                 ModifierKind::Taunted { .. } => held.source,
+                ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
+                    if flags.has(bota_core::ModFlags::TAUNTED) =>
+                {
+                    held.source
+                }
                 _ => None,
             }
         })?;
@@ -561,6 +674,53 @@ impl World {
             on,
             Modifier::new(kind, source, Some(Inflictor::Ability(ability)), ticks),
         );
+    }
+
+    /// Increments (or creates) a [`ModifierKind::Stacks`] modifier on `unit` for `effect`,
+    /// clamping `stacks` to `max_stacks`, refreshing its duration to `duration_ticks`, and
+    /// refreshing `unit`'s derived stats. Returns the new stack count.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_modifier_stacks(
+        &mut self,
+        unit: Entity,
+        source: Option<Entity>,
+        inflictor: Option<Inflictor>,
+        effect: bota_proto::EffectId,
+        dispel: bota_core::Dispel,
+        add: u16,
+        max_stacks: u16,
+        per_stack: bota_core::StatDelta,
+        duration_ticks: Option<u32>,
+    ) -> u16 {
+        let cap = max_stacks.max(1);
+        let per_source = bota_core::effect_def(effect).is_some_and(|e| e.per_source);
+        let existing = self
+            .modifiers
+            .get(unit)
+            .and_then(|on_it| {
+                on_it.active().find_map(|held| match held.kind {
+                    ModifierKind::Stacks {
+                        effect: held_effect,
+                        stacks,
+                        ..
+                    } if held_effect == effect && (!per_source || held.source == source) => {
+                        Some(stacks)
+                    }
+                    _ => None,
+                })
+            })
+            .unwrap_or(0);
+        let new_stacks = existing.saturating_add(add).min(cap);
+        let kind = ModifierKind::Stacks {
+            effect,
+            dispel,
+            stacks: new_stacks,
+            max_stacks: cap,
+            per_stack,
+        };
+        self.put_modifier(unit, Modifier::new(kind, source, inflictor, duration_ticks));
+        self.refresh_stats_of(unit);
+        new_stacks
     }
 
     /// Whether `unit` is currently banished out of the world (`Swallowed`, `StormboltHide`,
@@ -1435,6 +1595,26 @@ impl World {
                         self.shatter_crystal_clone(entity);
                         self.discard(entity);
                     }
+                    ModifierKind::Periodic {
+                        interval_ticks,
+                        amount,
+                        kind,
+                        is_heal,
+                        lethal,
+                        since,
+                        ..
+                    } => {
+                        self.fire_periodic_beat(
+                            entity,
+                            &modifier,
+                            interval_ticks,
+                            amount,
+                            kind,
+                            is_heal,
+                            lethal,
+                            since,
+                        );
+                    }
                     _ => {}
                 }
             }
@@ -1662,6 +1842,14 @@ fn modifies_health_or_temp_mana(kind: ModifierKind) -> bool {
                 effect: bota_proto::EffectId::TIDEHUNTER_LEVIATHANS_CATCH,
                 ..
             }
+    ) || matches!(
+        kind,
+        ModifierKind::StatMod { delta, .. } | ModifierKind::Periodic { delta, .. }
+            if delta.str_delta != 0
+    ) || matches!(
+        kind,
+        ModifierKind::Stacks { per_stack, .. }
+            if per_stack.str_delta != 0
     ) || kind
         .stat_buff()
         .is_some_and(|(buff, level)| buff.get(bota_core::Stat::MaxHpPct, level) != 0)

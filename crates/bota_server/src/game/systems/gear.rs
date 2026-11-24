@@ -392,8 +392,15 @@ fn assemble_once(
 /// The slots a hero of this kind carries, all unlearned.
 pub fn hero_kit(hero: HeroId) -> AbilityBook {
     let carried = hero_def(hero).map_or(&[] as &[AbilityId], |def| def.abilities);
+    let tree = hero_def(hero).and_then(|def| def.talents);
+    let talent_keys = if tree.is_none() {
+        bota_core::hero_talent_keys(hero)
+    } else {
+        None
+    };
     AbilityBook {
-        tree: hero_def(hero).and_then(|def| def.talents),
+        tree,
+        talent_keys,
         talents: bota_proto::Talents::default(),
         attribute_bonus: 0,
         free_levels: 0,
@@ -2134,7 +2141,7 @@ impl World {
             return false;
         };
         let hero_level = self.level.get(entity).map_or(0, |level| level.0);
-        book.tree.is_some()
+        book.has_tree()
             && slot.0 < bota_proto::TalentSlot::COUNT
             && !book.talents.has(slot)
             && hero_level >= bota_core::talent_floor(slot, book.talents)

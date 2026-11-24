@@ -149,6 +149,8 @@ pub struct AbilityDef {
     pub mana: &'static [i32],
     /// Ticks between casts, by level.
     pub cooldown: &'static [u32],
+    /// Milliseconds between casts, by level, when read directly from [`AbilityData::cooldown`](crate::AbilityData::cooldown).
+    pub cooldown_ms: &'static [crate::Ms],
     /// How far it reaches, in world units. Zero for one that reaches nowhere.
     pub range: i32,
     /// Milliseconds of cast point. Zero: the effect lands in the same tick.
@@ -165,6 +167,14 @@ pub struct AbilityDef {
     pub toggle: bool,
     /// Whether it reaches an enemy that is spell immune.
     pub pierces: Pierces,
+    /// Whether it is an innate ability (`Innate = 1`).
+    pub innate: bool,
+    /// Whether Break suspends its passive effect (`IsBreakable = 1`).
+    pub breakable: bool,
+    /// Its primary damage kind (`AbilityUnitDamageType`), when stated.
+    pub damage: Option<bota_proto::DamageKind>,
+    /// How its modifiers are dispelled (`SpellDispellableType`), when stated.
+    pub dispel: crate::Dispel,
     /// What its passive hands out to the units standing near its carrier:
     /// Dota's `DOTA_ABILITY_BEHAVIOR_AURA`. Absent for one that hands out
     /// nothing.
@@ -213,6 +223,10 @@ pub struct AbilityDef {
     pub granted_by_shard: bool,
     /// Whether this ability is unlocked at level 1 by Aghanim's Scepter (`IsGrantedByScepter = 1`).
     pub granted_by_scepter: bool,
+    /// Maximum charges per level for charge-based abilities, when configured on the definition.
+    pub max_charges: &'static [u8],
+    /// Ticks to restore one charge per level for charge-based abilities, when configured.
+    pub charge_restore_time: &'static [u32],
 }
 
 /// Nothing at all, so an entry names only what sets it apart.
@@ -233,6 +247,7 @@ pub(crate) const BARE_ABILITY: AbilityDef = AbilityDef {
     ignores_channel: false,
     mana: &[],
     cooldown: &[],
+    cooldown_ms: &[],
     range: 0,
     point: 0,
     backswing: 0,
@@ -240,6 +255,10 @@ pub(crate) const BARE_ABILITY: AbilityDef = AbilityDef {
     resisted_channel: false,
     toggle: false,
     pierces: Pierces::No,
+    innate: false,
+    breakable: false,
+    damage: None,
+    dispel: crate::Dispel::Unstated,
     aura: None,
     granted_at: None,
     retired: false,
@@ -256,6 +275,8 @@ pub(crate) const BARE_ABILITY: AbilityDef = AbilityDef {
     point_or_unit: false,
     granted_by_shard: false,
     granted_by_scepter: false,
+    max_charges: &[],
+    charge_restore_time: &[],
 };
 
 /// A courier's ability: one level, cast for no mana, held from its owner's
@@ -406,7 +427,16 @@ pub fn ability_mana_cost(id: AbilityId, level: u8) -> i32 {
 /// What one cast puts on the clock at a level.
 #[inline]
 pub fn ability_cooldown(id: AbilityId, level: u8) -> u32 {
-    ability_def(id).map_or(0, |def| pick(def.cooldown, level))
+    ability_def(id).map_or(0, |def| {
+        if !def.cooldown.is_empty() {
+            pick(def.cooldown, level)
+        } else if !def.cooldown_ms.is_empty() {
+            let idx = usize::from(level.max(1) - 1).min(def.cooldown_ms.len() - 1);
+            def.cooldown_ms[idx].ticks()
+        } else {
+            0
+        }
+    })
 }
 
 /// The entry of a per-level table for a level, the last one standing for
@@ -456,5 +486,248 @@ impl AbilityDef {
                     && kind.statuses() & bota_proto::StatusFlags::STUNNED == 0)
                 || kind.controls(crate::Control::Root)
         })
+    }
+
+    #[must_use]
+    pub const fn with_aim(mut self, aim: Aim) -> Self {
+        self.aim = aim;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_max_level(mut self, max_level: u8) -> Self {
+        self.max_level = max_level;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_passive(mut self, passive: bool) -> Self {
+        self.passive = passive;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_ultimate(mut self, ultimate: bool) -> Self {
+        self.ultimate = ultimate;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_at_an_enemy(mut self, at_an_enemy: bool) -> Self {
+        self.at_an_enemy = at_an_enemy;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_immediate(mut self, immediate: bool) -> Self {
+        self.immediate = immediate;
+        if immediate {
+            self.point = 0;
+            self.backswing = 0;
+            self.duration = 0;
+        }
+        self
+    }
+
+    #[must_use]
+    pub const fn with_ignores_channel(mut self, ignores_channel: bool) -> Self {
+        self.ignores_channel = ignores_channel;
+        if ignores_channel {
+            self.point = 0;
+            self.backswing = 0;
+            self.duration = 0;
+        }
+        self
+    }
+
+    #[must_use]
+    pub const fn with_dont_cancel_channel(mut self, dont_cancel_channel: bool) -> Self {
+        self.dont_cancel_channel = dont_cancel_channel;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_cast_while_stunned(mut self, cast_while_stunned: bool) -> Self {
+        self.cast_while_stunned = cast_while_stunned;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_cast_while_silenced(mut self, cast_while_silenced: bool) -> Self {
+        self.cast_while_silenced = cast_while_silenced;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_caster_modifiers(
+        mut self,
+        caster_modifiers: &'static [(crate::ModifierKind, u32)],
+    ) -> Self {
+        self.caster_modifiers = caster_modifiers;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_mana(mut self, mana: &'static [i32]) -> Self {
+        self.mana = mana;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_cooldown(mut self, cooldown: &'static [u32]) -> Self {
+        self.cooldown = cooldown;
+        self.cooldown_ms = &[];
+        self
+    }
+
+    #[must_use]
+    pub const fn with_range(mut self, range: i32) -> Self {
+        self.range = range;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_point(mut self, point: u32) -> Self {
+        self.point = point;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_backswing(mut self, backswing: u32) -> Self {
+        self.backswing = backswing;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_duration(mut self, duration: u32) -> Self {
+        self.duration = duration;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_resisted_channel(mut self, resisted_channel: bool) -> Self {
+        self.resisted_channel = resisted_channel;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_toggle(mut self, toggle: bool) -> Self {
+        self.toggle = toggle;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_pierces(mut self, pierces: Pierces) -> Self {
+        self.pierces = pierces;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_aura(mut self, aura: Aura) -> Self {
+        self.aura = Some(aura);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_granted_at(mut self, granted_at: u8) -> Self {
+        self.granted_at = Some(granted_at);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_hidden(mut self, hidden: bool) -> Self {
+        self.hidden = hidden;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_block(mut self, block: BlockTiming) -> Self {
+        self.block = block;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_targets(mut self, targets: TargetFilter) -> Self {
+        self.targets = targets;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_root_disables(mut self, root_disables: bool) -> Self {
+        self.root_disables = root_disables;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_free_without_mana(mut self, free_without_mana: bool) -> Self {
+        self.free_without_mana = free_without_mana;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_teleport(mut self, teleport: bool) -> Self {
+        self.teleport = teleport;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_procs_magic_stick(mut self, procs_magic_stick: bool) -> Self {
+        self.procs_magic_stick = procs_magic_stick;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_alt_cast(mut self, alt_cast: bool) -> Self {
+        self.alt_cast = alt_cast;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_point_or_unit(mut self, point_or_unit: bool) -> Self {
+        self.point_or_unit = point_or_unit;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_shard(mut self, granted_by_shard: bool) -> Self {
+        self.granted_by_shard = granted_by_shard;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_granted_by_shard(mut self, granted_by_shard: bool) -> Self {
+        self.granted_by_shard = granted_by_shard;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_scepter(mut self, granted_by_scepter: bool) -> Self {
+        self.granted_by_scepter = granted_by_scepter;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_granted_by_scepter(mut self, granted_by_scepter: bool) -> Self {
+        self.granted_by_scepter = granted_by_scepter;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_charges(
+        mut self,
+        max_charges: &'static [u8],
+        charge_restore_time: &'static [u32],
+    ) -> Self {
+        self.max_charges = max_charges;
+        self.charge_restore_time = charge_restore_time;
+        self.cooldown = &[0];
+        self.cooldown_ms = &[];
+        self
+    }
+
+    #[must_use]
+    pub const fn with_breakable(mut self, breakable: bool) -> Self {
+        self.breakable = breakable;
+        self
     }
 }

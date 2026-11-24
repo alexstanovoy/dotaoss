@@ -854,7 +854,9 @@ impl World {
                     match &mut held.kind {
                         ModifierKind::RuneShield { left }
                         | ModifierKind::ConsecratedBarrier { left, .. }
-                        | ModifierKind::Barrier { left, .. } => {
+                        | ModifierKind::Barrier {
+                            remaining: left, ..
+                        } => {
                             let take = rem.min((*left).max(0));
                             *left -= take;
                             rem -= take;

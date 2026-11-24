@@ -19,6 +19,7 @@ pub struct AbilityEvalContext<'a> {
     pub shard: bool,
     pub aoe_bonus: i32,
     pub talent_tree: Option<&'static TalentTree>,
+    pub talent_keys: Option<&'static [&'static str; 8]>,
     pub learned_talents: Talents,
     pub extra_bonus_keys: &'a [&'static str],
 }
@@ -37,12 +38,14 @@ impl AbilityEvalContext<'_> {
             .hero
             .and_then(bota_core::hero_def)
             .and_then(|def| def.talents);
+        let talent_keys = actor.hero.and_then(bota_core::hero_talent_keys);
         Self {
             hero_level: actor.level,
             scepter,
             shard: false,
             aoe_bonus,
             talent_tree,
+            talent_keys,
             learned_talents: Talents::default(),
             extra_bonus_keys: &[],
         }
@@ -54,6 +57,9 @@ impl AbilityEvalContext<'_> {
             || self
                 .talent_tree
                 .is_some_and(|tree| bota_core::has_talent_key(tree, self.learned_talents, key))
+            || self
+                .talent_keys
+                .is_some_and(|keys| bota_core::has_talent_key_in(keys, self.learned_talents, key))
             || self.extra_bonus_keys.contains(&key)
     }
 }
