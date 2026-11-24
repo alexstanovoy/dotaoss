@@ -90,6 +90,7 @@ impl World {
                 riders: crate::game::Riders::NONE,
                 category: crate::game::Category::Plain,
                 no_lifesteal: false,
+                chaos_strike: false,
             });
             if swings {
                 self.raze_strikes((caster, which), mark);
@@ -396,6 +397,7 @@ impl World {
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
             no_lifesteal: false,
+            chaos_strike: false,
         });
     }
 

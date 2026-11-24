@@ -971,6 +971,13 @@ impl World {
             {
                 return Err(RejectReason::WrongTargetKind);
             }
+            if matches!(
+                ability.id,
+                bota_proto::AbilityId::BLOODLUST | bota_proto::AbilityId::FIRE_SHIELD
+            ) && !self.valid_ogre_friendly_target(unit, ability.id, mark)
+            {
+                return Err(RejectReason::WrongTargetKind);
+            }
             if tricks_ally_cast || scepter_eclipse {
                 let is_ally = self.team.get(mark) == Some(&seat.team);
                 let ok_kind = self.kind.get(mark).is_some_and(|&k| {

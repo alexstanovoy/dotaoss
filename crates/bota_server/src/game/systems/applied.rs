@@ -68,6 +68,16 @@ impl World {
         if id == AbilityId::VOODOO_RESTORATION && self.is_voodoo_restoration_on(entity) {
             return 0;
         }
+        if id == AbilityId::UNREFINED_FIREBLAST {
+            let pct = self.ab_int(
+                entity,
+                bota_core::heroes::ogre_magi::D_UNREFINED,
+                "scepter_mana",
+                0,
+            );
+            let cur = self.mana.get(entity).map_or(0, |m| m.mana.to_int().max(0));
+            return self.cost_after_rate(entity, (cur * pct) / 100);
+        }
         let pool_less = self
             .stats
             .get(entity)

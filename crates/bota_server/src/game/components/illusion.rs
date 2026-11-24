@@ -21,6 +21,8 @@ pub struct Illusion {
     pub taken_bp: i32,
     /// Potency specified by the illusion's creator, independently of its attack damage.
     pub item_potency: ItemPotency,
+    /// Strong illusions (e.g. Phantasm) cannot be instantly destroyed by Hex, Mana Drain, or Dagon.
+    pub strong: bool,
 }
 
 state_hash!(Illusion {
@@ -28,4 +30,4 @@ state_hash!(Illusion {
     made,
     dealt_bp,
     taken_bp
-}; 0xDA => { item_potency: ItemPotency::ILLUSION_RUNE });
+}; 0xDA => { item_potency: ItemPotency::ILLUSION_RUNE }; 0xDB => { strong: false });

@@ -53,6 +53,11 @@ impl World {
         {
             return None;
         }
+        if matches!(ability, AbilityId::BLOODLUST | AbilityId::FIRE_SHIELD)
+            && !self.valid_ogre_friendly_target(caster, ability, on)
+        {
+            return None;
+        }
         let special_own = self.can_frostbite_own_clone(caster, ability, on)
             || self.can_target_own_ice_spire(caster, ability, on);
         if !special_own
@@ -69,13 +74,20 @@ impl World {
         {
             return None;
         }
-        let pierces_talent = ability == AbilityId::ARCANE_BOLT
+        let pierces_talent = (ability == AbilityId::ARCANE_BOLT
             && self.ab_int(
                 caster,
                 &bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ARCANE_BOLT,
                 "pierce_spell_immunity",
                 0,
-            ) > 0;
+            ) > 0)
+            || (ability == AbilityId::REALITY_RIFT
+                && self.ab_int(
+                    caster,
+                    bota_core::heroes::chaos_knight::D_RIFT,
+                    "pierces_immunity",
+                    0,
+                ) > 0);
         if !own && !pierces_talent && !self.spell_reaches(ability, on) {
             return None;
         }

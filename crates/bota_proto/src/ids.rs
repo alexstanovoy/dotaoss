@@ -120,6 +120,10 @@ impl HeroId {
     pub const NIGHT_STALKER: HeroId = HeroId(34);
     /// Warlock, Demnok Lannik.
     pub const WARLOCK: HeroId = HeroId(35);
+    /// Chaos Knight, Nessaj.
+    pub const CHAOS_KNIGHT: HeroId = HeroId(36);
+    /// Ogre Magi, Aggron Stonebreak.
+    pub const OGRE_MAGI: HeroId = HeroId(37);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -568,6 +572,32 @@ impl AbilityId {
     pub const ELDRITCH_SUMMONING: AbilityId = AbilityId(287);
     /// Warlock's Chaotic Offering (`warlock_rain_of_chaos`): BKB-piercing AoE stun and Warlock Golem summon.
     pub const CHAOTIC_OFFERING: AbilityId = AbilityId(288);
+    /// Chaos Knight's Chaos Bolt (`chaos_knight_chaos_bolt`): inverse-proportional random stun and Magical damage projectile.
+    pub const CHAOS_BOLT: AbilityId = AbilityId(289);
+    /// Chaos Knight's Reality Rift (`chaos_knight_reality_rift`): pulls caster, illusions, and target together with armor reduction.
+    pub const REALITY_RIFT: AbilityId = AbilityId(290);
+    /// Chaos Knight's Chaos Strike (`chaos_knight_chaos_strike`): passive chance-based critical strike with lifesteal.
+    pub const CHAOS_STRIKE: AbilityId = AbilityId(291);
+    /// Chaos Knight's Armageddon (`chaos_knight_armageddon`): innate movement speed build-up and directional charge with illusions.
+    pub const ARMAGEDDON: AbilityId = AbilityId(292);
+    /// Chaos Knight's Phantasm (`chaos_knight_phantasm`): brief invulnerability, Basic Dispel, and Strong Illusions.
+    pub const PHANTASM: AbilityId = AbilityId(293);
+    /// Chaos Knight's Armageddon cancel sub-ability (`chaos_knight_armageddons_flank_end`).
+    pub const ARMAGEDDON_END: AbilityId = AbilityId(294);
+    /// Ogre Magi's Fireblast (`ogre_magi_fireblast`): instant stun and Magical damage.
+    pub const FIREBLAST: AbilityId = AbilityId(295);
+    /// Ogre Magi's Ignite (`ogre_magi_ignite`): slowing Magical DoT projectile with secondary target.
+    pub const IGNITE: AbilityId = AbilityId(296);
+    /// Ogre Magi's Bloodlust (`ogre_magi_bloodlust`): friendly movement and attack speed buff (supports buildings).
+    pub const BLOODLUST: AbilityId = AbilityId(297);
+    /// Ogre Magi's Unrefined Fireblast (`ogre_magi_unrefined_fireblast`): Scepter stun and STR-scaling Magical damage costing % current mana.
+    pub const UNREFINED_FIREBLAST: AbilityId = AbilityId(298);
+    /// Ogre Magi's Fire Shield (`ogre_magi_smash`): Shard friendly layered attack-damage reduction shield firing retaliatory fireballs.
+    pub const FIRE_SHIELD: AbilityId = AbilityId(299);
+    /// Ogre Magi's Dumb Luck (`ogre_magi_dumb_luck`): innate 0 INT with Strength granting max mana and mana regen.
+    pub const DUMB_LUCK: AbilityId = AbilityId(300);
+    /// Ogre Magi's Multicast (`ogre_magi_multicast`): passive chance to repeat cast spells and targeted offensive items.
+    pub const MULTICAST: AbilityId = AbilityId(301);
 }
 
 /// Selects one purchasable item.
@@ -1543,6 +1573,22 @@ impl EffectId {
     pub const WARLOCK_GOLEM_IMMOLATION: EffectId = EffectId(412);
     /// Warlock Minor Imp hero-level movement speed scaling (`modifier_warlock_imp_speed`).
     pub const WARLOCK_IMP_SPEED: EffectId = EffectId(413);
+    /// Chaos Knight's Reality Rift armor reduction debuff (`modifier_chaos_knight_reality_rift_debuff`).
+    pub const REALITY_RIFT_DEBUFF: EffectId = EffectId(414);
+    /// Chaos Knight's Phantasm brief invulnerability (`modifier_chaos_knight_phantasm`).
+    pub const PHANTASM_INVULN: EffectId = EffectId(415);
+    /// Chaos Knight's Armageddon windup phase (`modifier_chaos_knight_armageddon_windup`).
+    pub const ARMAGEDDON_WINDUP: EffectId = EffectId(416);
+    /// Chaos Knight's Armageddon active charge (`modifier_chaos_knight_armageddon_charge`).
+    pub const ARMAGEDDON_CHARGE: EffectId = EffectId(417);
+    /// Chaos Knight's Armageddon passive movement speed build-up (`modifier_chaos_knight_armageddon_speed`).
+    pub const ARMAGEDDON_SPEED: EffectId = EffectId(418);
+    /// Ogre Magi's Ignite slow and Magical DoT (`modifier_ogre_magi_ignite`).
+    pub const OGRE_IGNITE: EffectId = EffectId(419);
+    /// Ogre Magi's Bloodlust movement and attack speed buff (`modifier_ogre_magi_bloodlust`).
+    pub const BLOODLUST: EffectId = EffectId(420);
+    /// Ogre Magi's Fire Shield layered damage reduction buff (`modifier_ogre_magi_smash_buff`).
+    pub const FIRE_SHIELD: EffectId = EffectId(421);
 }
 
 /// An index into a unit's ability slots, as listed in

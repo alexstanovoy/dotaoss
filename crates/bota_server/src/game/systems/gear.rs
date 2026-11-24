@@ -1172,6 +1172,7 @@ impl World {
             return false;
         }
         self.pay_for_use(entity, slot, &stack, def, cost);
+        self.on_item_cast_ogre_magi(entity, stack.id, target);
         true
     }
 

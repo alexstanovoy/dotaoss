@@ -362,6 +362,22 @@ impl World {
             }
             return;
         }
+        if ability == bota_proto::AbilityId::CHAOS_BOLT {
+            self.chaos_bolt_impact(proj);
+            if reflect_amp_pct != 0 {
+                self.item_wave_c.reflecting = false;
+                self.item_wave_c.reflect_debuff_amp_pct = 0;
+            }
+            return;
+        }
+        if ability == bota_proto::AbilityId::IGNITE {
+            self.ignite_impact(proj);
+            if reflect_amp_pct != 0 {
+                self.item_wave_c.reflecting = false;
+                self.item_wave_c.reflect_debuff_amp_pct = 0;
+            }
+            return;
+        }
 
         let victims = if aoe_radius > 0 {
             let reach = self.widened_of(proj.owner, aoe_radius);

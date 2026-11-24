@@ -1,0 +1,738 @@
+//! Chaos Knight (`npc_dota_hero_chaos_knight`): Chaos Bolt, Reality Rift, Chaos Strike,
+//! Armageddon (innate + cancel sub-ability), and Phantasm.
+
+use bota_core::heroes::chaos_knight::{D_ARMA, D_BOLT, D_PHANTASM, D_RIFT, D_STRIKE};
+use bota_core::rules::{self, units};
+use bota_core::{
+    Control, Dispel, ItemPotency, ModFlags, ModifierKind as Mk, Odds, StatDelta, clamp_to_map,
+    facing_towards, move_towards, point_ahead,
+};
+use bota_proto::{
+    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
+};
+
+use crate::engine::Entity;
+use crate::game::{
+    ArmageddonCharge, ArmageddonSpeed, Dispel as WorldDispel, DispelPower, Hit, Landed,
+    MAX_ARMAGEDDON_HITS, MAX_ARMAGEDDON_UNITS, MAX_PHANTASM_SPLITS, PhantasmSplit, PseudoRandom,
+    Purpose, RemovalReason, TrackingPayload, TrackingProjectile, UnitOrder, World, wire_id,
+};
+
+use super::illusion::{IllusionLifetime, IllusionSpec};
+use super::strike::{Boost, InstantAttackSpec};
+
+/// Hard cap on active Phantasm / Shard Chaos Bolt illusions per owner.
+pub(crate) const MAX_PHANTASM_ILLUSIONS: usize = 12;
+
+/// Search radius for owned illusions pulled by Reality Rift.
+const REALITY_RIFT_ILLUSION_RADIUS: i32 = 1375;
+
+const fn stat_mod(effect: Ef, dispel: Dispel, delta: StatDelta, flags: ModFlags) -> Mk {
+    Mk::StatMod {
+        effect,
+        dispel,
+        stackable: false,
+        delta,
+        flags,
+    }
+}
+
+impl World {
+    fn enforce_phantasm_illusion_cap(&mut self, owner: Entity, incoming: usize) {
+        let ph_inf = Some(Inflictor::Ability(Ab::PHANTASM));
+        let bolt_inf = Some(Inflictor::Ability(Ab::CHAOS_BOLT));
+        let mut active: Vec<(u32, Entity)> = self
+            .entities
+            .iter()
+            .filter_map(|e| {
+                let ill = self.illusion.get(e)?;
+                if ill.of != owner {
+                    return None;
+                }
+                let is_ck = self.modifiers.get(e).is_some_and(|m| {
+                    m.0.iter()
+                        .any(|h| h.inflictor == ph_inf || h.inflictor == bolt_inf)
+                });
+                is_ck.then_some((ill.made, e))
+            })
+            .collect();
+        if active.len() + incoming <= MAX_PHANTASM_ILLUSIONS {
+            return;
+        }
+        active.sort_by_key(|&(made, e)| (made, e.index().0));
+        let drop_n = (active.len() + incoming).saturating_sub(MAX_PHANTASM_ILLUSIONS);
+        for (_, old) in active.into_iter().take(drop_n) {
+            self.despawn(old);
+        }
+    }
+
+    fn phantasm_illusion_rates(&self, owner: Entity, lvl: usize) -> (i32, i32) {
+        let dealt_bp = (100 + self.ab_int(owner, D_PHANTASM, "outgoing_damage", lvl)).max(0) * 100;
+        let taken_bp = (100 + self.ab_int(owner, D_PHANTASM, "incoming_damage", lvl)).max(0) * 100;
+        (dealt_bp, taken_bp)
+    }
+
+    fn spawn_phantasm_illusion(
+        &mut self,
+        owner: Entity,
+        template: Entity,
+        spot: (Vec2, bota_proto::Angle),
+        dur_ticks: u32,
+        inflictor: Inflictor,
+        lvl: usize,
+    ) -> Option<Entity> {
+        self.enforce_phantasm_illusion_cap(owner, 1);
+        let (dealt_bp, taken_bp) = self.phantasm_illusion_rates(owner, lvl);
+        let ill = self.spawn_illusion(IllusionSpec {
+            owner,
+            template_unit: template,
+            pos: spot.0,
+            facing: spot.1,
+            dealt_bp,
+            taken_bp,
+            item_potency: ItemPotency::ILLUSION,
+            inflictor: Some(inflictor),
+            lifetime: IllusionLifetime::OnIllusion(dur_ticks),
+            bounty_override: None,
+            copy_hp_mana: true,
+        })?;
+        // Phantasm and Shard Chaos Bolt spawn Strong Illusions (immune to Hex/Dagon/Mana Drain instant-kill).
+        if let Some(entry) = self.illusion.get_mut(ill) {
+            entry.strong = true;
+        }
+        Some(ill)
+    }
+
+    /// Q — Chaos Bolt: launches a tracking projectile with inverse-proportional random stun and
+    /// Magical damage. With Shard, spawns a Phantasm illusion attacking the target on impact.
+    pub(crate) fn cast_chaos_bolt(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
+        let Some(uc) = self.validate_unit_cast(caster, Ab::CHAOS_BOLT, target, None, false) else {
+            return false;
+        };
+        let speed = self.ab_int(caster, D_BOLT, "chaos_bolt_speed", lvl);
+        let stun_min = self.ab_ticks(caster, D_BOLT, "stun_min", lvl);
+        let stun_max = self.ab_ticks(caster, D_BOLT, "stun_max", lvl);
+        let dmg_min = self.ab_int(caster, D_BOLT, "damage_min", lvl);
+        let dmg_max = self.ab_int(caster, D_BOLT, "damage_max", lvl);
+        let roll = self.rng.global(Purpose::DamageRoll).below(1001);
+        let stun_ticks = stun_min + (stun_max.saturating_sub(stun_min) * roll) / 1000;
+        let damage = dmg_max - ((dmg_max.saturating_sub(dmg_min) as u32) * roll / 1000) as i32;
+        self.spawn_spell_projectile(
+            caster,
+            uc.target,
+            Ab::CHAOS_BOLT,
+            speed,
+            true,
+            damage,
+            DamageKind::Magical,
+            stun_ticks.min(u32::from(u16::MAX)) as u16,
+            None,
+            0,
+            0,
+            false,
+            true,
+        );
+        true
+    }
+
+    /// Resolves Chaos Bolt impact: 7.42 Magical damage (hits BKB mitigated by MR), non-piercing
+    /// stun, and Aghanim's Shard Phantasm illusion attacking the victim.
+    pub(crate) fn chaos_bolt_impact(&mut self, proj: TrackingProjectile) {
+        let TrackingPayload::SpellHit {
+            damage,
+            damage_kind,
+            damage_amp_bp,
+            stun_ticks,
+            ..
+        } = proj.payload
+        else {
+            return;
+        };
+        let (owner, target) = (proj.owner, proj.target);
+        if !self.alive(target)
+            || self
+                .stats
+                .get(target)
+                .is_some_and(|s| s.invulnerable || s.out_of_world)
+        {
+            return;
+        }
+        if damage > 0 {
+            self.hits.push_back(Hit::spell(
+                Some(owner),
+                Some(Inflictor::Ability(Ab::CHAOS_BOLT)),
+                target,
+                damage,
+                damage_kind,
+                damage_amp_bp,
+            ));
+        }
+        if stun_ticks > 0
+            && !self.is_debuff_immune(target)
+            && !self.stats.get(target).is_some_and(|s| s.spell_immune)
+        {
+            let stun = Mk::Control {
+                control: Control::Stun,
+                effect: Ef::STUNNED,
+            };
+            self.apply_ability_mod(
+                target,
+                stun,
+                Some(owner),
+                Ab::CHAOS_BOLT,
+                Some(u32::from(stun_ticks)),
+            );
+            self.refresh_stats_of(target);
+        }
+        let lvl = usize::from(self.carried_level(owner, Ab::CHAOS_BOLT).max(1) - 1);
+        let ill_dur = self.ab_ticks(owner, D_BOLT, "illusion_duration", lvl);
+        if ill_dur > 0 && self.alive(owner) && !self.wears_illusion(owner) {
+            let ph_lvl = usize::from(self.carried_level(owner, Ab::PHANTASM).max(1) - 1);
+            let target_pos = self.pos(target).unwrap_or(proj.last_pos);
+            let owner_pos = self.pos(owner).unwrap_or(target_pos);
+            let spawn_pos = clamp_to_map(move_towards(target_pos, owner_pos, units(72)));
+            let facing = facing_towards(spawn_pos, target_pos);
+            if let Some(ill) = self.spawn_phantasm_illusion(
+                owner,
+                owner,
+                (spawn_pos, facing),
+                ill_dur,
+                Inflictor::Ability(Ab::CHAOS_BOLT),
+                ph_lvl,
+            ) {
+                self.set_order(
+                    ill,
+                    UnitOrder::Attack {
+                        target,
+                        last_seen: target_pos,
+                    },
+                );
+                self.set_target(ill, target);
+            }
+        }
+    }
+
+    /// W — Reality Rift: pulls target towards caster by `pull_distance`, teleports caster and
+    /// nearby owned illusions in front of target, applies armor reduction, and orders attacks.
+    pub(crate) fn cast_reality_rift(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
+        let Some(uc) = self.validate_unit_cast(caster, Ab::REALITY_RIFT, target, None, false)
+        else {
+            return false;
+        };
+        let on = uc.target;
+        let pierces_bkb = self.ab_int(caster, D_RIFT, "pierces_immunity", lvl) > 0;
+        let blocked_by_bkb = !pierces_bkb
+            && (self.is_debuff_immune(on) || self.stats.get(on).is_some_and(|s| s.spell_immune));
+        if blocked_by_bkb {
+            return false;
+        }
+        let pull = units(self.ab_int(caster, D_RIFT, "pull_distance", lvl));
+        let target_dest = clamp_to_map(move_towards(uc.to, uc.from, pull));
+        let caster_dest = clamp_to_map(move_towards(target_dest, uc.from, units(64)));
+        let facing_target = facing_towards(caster_dest, target_dest);
+        if let Some(tf) = self.transform.get_mut(on) {
+            tf.pos = target_dest;
+        }
+        if let Some(tf) = self.transform.get_mut(caster) {
+            tf.pos = caster_dest;
+            tf.facing = facing_target;
+        }
+        let rift_radius = units(REALITY_RIFT_ILLUSION_RADIUS);
+        let illusions: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&e| {
+                self.alive(e)
+                    && self.illusion.get(e).is_some_and(|i| i.of == caster)
+                    && self.pos(e).is_some_and(|p| p.within(uc.from, rift_radius))
+            })
+            .collect();
+        for (idx, ill) in illusions.into_iter().enumerate() {
+            let offset_angle = bota_proto::Angle {
+                brads: facing_target
+                    .brads
+                    .wrapping_add(((idx as u16).wrapping_add(1)).wrapping_mul(4096)),
+            };
+            let ill_pos = clamp_to_map(point_ahead(target_dest, offset_angle, units(72)));
+            if let Some(tf) = self.transform.get_mut(ill) {
+                tf.pos = ill_pos;
+                tf.facing = facing_towards(ill_pos, target_dest);
+            }
+            self.set_order(
+                ill,
+                UnitOrder::Attack {
+                    target: on,
+                    last_seen: target_dest,
+                },
+            );
+            self.set_target(ill, on);
+        }
+        let armor_red = self.ab_int(caster, D_RIFT, "armor_reduction", lvl);
+        let dur = self.ab_ticks(caster, D_RIFT, "duration", lvl);
+        if armor_red > 0 && dur > 0 {
+            let delta = StatDelta {
+                armor_tenths: -(armor_red * 10).clamp(0, i32::from(i16::MAX)) as i16,
+                ..StatDelta::ZERO
+            };
+            let debuff = stat_mod(
+                Ef::REALITY_RIFT_DEBUFF,
+                Dispel::Basic,
+                delta,
+                ModFlags::NONE,
+            );
+            self.apply_ability_mod(on, debuff, Some(caster), Ab::REALITY_RIFT, Some(dur));
+            self.refresh_stats_of(on);
+        }
+        self.set_order(
+            caster,
+            UnitOrder::Attack {
+                target: on,
+                last_seen: target_dest,
+            },
+        );
+        self.set_target(caster, on);
+        true
+    }
+
+    /// E — Chaos Strike: passive chance-based critical strike (33.33% + talent) with random
+    /// multiplier in `[crit_min, crit_max]`. Inherited by illusions, respects Break, uses
+    /// highest-crit resolution.
+    pub(crate) fn apply_chaos_strike(&mut self, atk: Entity, on: Entity, boost: &mut Boost) {
+        let lvl = self.carried_level(atk, Ab::CHAOS_STRIKE);
+        if lvl == 0
+            || self.broken(atk)
+            || !self.foes(atk, on)
+            || self.structure(on)
+            || matches!(self.kind.get(on), Some(UnitKind::Ward | UnitKind::Courier))
+        {
+            return;
+        }
+        let idx = usize::from(lvl - 1);
+        let src = self.illusion.get(atk).map_or(atk, |i| i.of);
+        let chance_parts = ((self.ab_val(src, D_STRIKE, "chance", idx).0.max(0) as u64) * 1000)
+            .min(u64::from(Odds::WHOLE)) as u32;
+        let rng = &self.rng;
+        let bank = self.prd.get_or_insert_with(atk, Default::default);
+        let prd = bank.crit.at(4, || {
+            PseudoRandom::new(rng.for_unit(Purpose::Crit, wire_id(atk), 4))
+        });
+        if prd.roll(Odds::parts(chance_parts)) {
+            let cmin = self.ab_int(src, D_STRIKE, "crit_min", idx);
+            let cmax = self.ab_int(src, D_STRIKE, "crit_max", idx).max(cmin);
+            let span = (cmax - cmin + 1) as u32;
+            let mult = cmin + self.rng.global(Purpose::Crit).below(span) as i32;
+            if mult >= boost.crit_pct {
+                boost.crit_pct = mult;
+                boost.chaos_strike = true;
+            }
+            boost.critical = true;
+        }
+    }
+
+    /// Heals the attacker (including illusions) for Chaos Strike's lifesteal percentage on a
+    /// landed Chaos Strike critical strike via `restoration::heal` (`mend_part`), honoring heal
+    /// amp/cut, `tell_healed`, and `rules::LIFESTEAL_CREEP_PCT`.
+    pub(crate) fn on_chaos_strike_landed(&mut self, by: Entity, on: Entity, blow: &Landed) {
+        if !blow.chaos_strike
+            || blow.stolen <= 0
+            || self.broken(by)
+            || !self.living_unit(by)
+            || self.structure(on)
+        {
+            return;
+        }
+        let Some(target_kind) = self.kind.get(on).copied() else {
+            return;
+        };
+        if target_kind == UnitKind::Courier
+            || bota_core::kind_def(target_kind).target_class == bota_core::TargetClass::Ward
+        {
+            return;
+        }
+        let lvl = self.carried_level(by, Ab::CHAOS_STRIKE);
+        if lvl == 0 {
+            return;
+        }
+        let src = self.illusion.get(by).map_or(by, |i| i.of);
+        let ls_pct = self.ab_int(src, D_STRIKE, "lifesteal", usize::from(lvl - 1));
+        if ls_pct <= 0 {
+            return;
+        }
+        let creep_pct = if target_kind == UnitKind::Hero {
+            100
+        } else {
+            rules::LIFESTEAL_CREEP_PCT
+        };
+        let heal = Fixed::from_ratio(
+            (i64::from(blow.stolen) * i64::from(ls_pct) * i64::from(creep_pct) / 100) as i32,
+            100,
+        );
+        if heal > Fixed::ZERO {
+            self.mend_part(by, heal);
+        }
+    }
+
+    /// Innate active — Armageddon: directional charge forward with nearby illusions, performing
+    /// instant attacks against enemies within `hit_radius`.
+    pub(crate) fn cast_armageddon(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
+        let Some((from, to, _)) = self.validate_point_cast(caster, Ab::ARMAGEDDON, target, Some(0))
+        else {
+            return false;
+        };
+        let dir = if to == from {
+            let facing = self
+                .transform
+                .get(caster)
+                .map_or(bota_proto::Angle { brads: 0 }, |t| t.facing);
+            point_ahead(Vec2::ZERO, facing, units(100))
+        } else {
+            to - from
+        };
+        let dur = self.ab_ticks(caster, D_ARMA, "max_charge_time", lvl).max(1);
+        let ill_r = units(self.ab_int(caster, D_ARMA, "illusion_radius", lvl));
+        let illusions: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&e| {
+                self.alive(e)
+                    && self.illusion.get(e).is_some_and(|i| i.of == caster)
+                    && self.pos(e).is_some_and(|p| p.within(from, ill_r))
+            })
+            .collect();
+        let charge_mod = stat_mod(
+            Ef::ARMAGEDDON_CHARGE,
+            Dispel::No,
+            StatDelta::ZERO,
+            ModFlags::PHASED,
+        );
+        self.apply_ability_mod(caster, charge_mod, Some(caster), Ab::ARMAGEDDON, Some(dur));
+        self.refresh_stats_of(caster);
+        for &ill in &illusions {
+            self.apply_ability_mod(ill, charge_mod, Some(caster), Ab::ARMAGEDDON, Some(dur));
+            self.refresh_stats_of(ill);
+        }
+        self.wave5a
+            .armageddon_charges
+            .retain(|c| c.caster != caster);
+        if self.wave5a.armageddon_charges.len() < MAX_ARMAGEDDON_UNITS {
+            self.wave5a.armageddon_charges.push(ArmageddonCharge {
+                caster,
+                dir,
+                ticks_left: dur.min(u32::from(u16::MAX)) as u16,
+                illusions,
+                hit_targets: Vec::new(),
+            });
+        }
+        true
+    }
+
+    /// Cancels an active Armageddon charge early (`chaos_knight_armageddons_flank_end`).
+    pub(crate) fn cast_armageddon_end(&mut self, caster: Entity) -> bool {
+        let Some(pos) = self
+            .wave5a
+            .armageddon_charges
+            .iter()
+            .position(|c| c.caster == caster)
+        else {
+            return false;
+        };
+        let charge = self.wave5a.armageddon_charges.remove(pos);
+        self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
+            matches!(
+                h.kind.effect_id(),
+                Ef::ARMAGEDDON_CHARGE | Ef::ARMAGEDDON_WINDUP
+            )
+        });
+        self.refresh_stats_of(caster);
+        for ill in charge.illusions {
+            self.remove_modifiers_where(ill, RemovalReason::Consumed, |h| {
+                matches!(
+                    h.kind.effect_id(),
+                    Ef::ARMAGEDDON_CHARGE | Ef::ARMAGEDDON_WINDUP
+                )
+            });
+            self.refresh_stats_of(ill);
+        }
+        true
+    }
+
+    /// R — Phantasm: Basic Dispel, disjoint, brief invulnerability (`invuln_duration`), then
+    /// spawns `images_count` Strong Illusions (+ Scepter bonus illusion & global allied hero
+    /// illusions).
+    pub(crate) fn cast_phantasm(&mut self, caster: Entity, lvl: usize) -> bool {
+        if !self.alive(caster) {
+            return false;
+        }
+        self.dispel(caster, WorldDispel::Debuffs, DispelPower::Basic);
+        self.disjoint(caster);
+        self.call_off_aims_at(caster);
+        let invuln_ticks = self
+            .ab_ticks(caster, D_PHANTASM, "invuln_duration", lvl)
+            .max(1);
+        let invuln = stat_mod(
+            Ef::PHANTASM_INVULN,
+            Dispel::No,
+            StatDelta::ZERO,
+            ModFlags::INVULNERABLE,
+        );
+        self.apply_ability_mod(
+            caster,
+            invuln,
+            Some(caster),
+            Ab::PHANTASM,
+            Some(invuln_ticks),
+        );
+        self.refresh_stats_of(caster);
+        self.wave5a.phantasm_splits.retain(|s| s.caster != caster);
+        if self.wave5a.phantasm_splits.len() < MAX_PHANTASM_SPLITS {
+            self.wave5a.phantasm_splits.push(PhantasmSplit {
+                caster,
+                level: lvl as u8,
+                ticks_left: invuln_ticks.min(u32::from(u16::MAX)) as u16,
+            });
+        }
+        true
+    }
+
+    fn finish_phantasm_split(&mut self, caster: Entity, lvl: usize) {
+        if !self.alive(caster) {
+            return;
+        }
+        let Some(from) = self.transform.get(caster).copied() else {
+            return;
+        };
+        let dur = self.ab_ticks(caster, D_PHANTASM, "illusion_duration", lvl);
+        let mut count = self.ab_int(caster, D_PHANTASM, "images_count", lvl).max(0) as usize;
+        let bonus_chance = self.ab_int(caster, D_PHANTASM, "bonus_illusion_chance", lvl);
+        let bonus_count = self
+            .ab_int(caster, D_PHANTASM, "bonus_illusion_count", lvl)
+            .max(0) as usize;
+        if bonus_chance > 0
+            && bonus_count > 0
+            && self.rng.global(Purpose::Crit).below(100) < bonus_chance as u32
+        {
+            count += bonus_count;
+        }
+        let vision_r = self.ab_aoe(caster, D_PHANTASM, "vision_radius", lvl);
+        if let Some(side) = self.team.get(caster).copied()
+            && vision_r > 0
+        {
+            self.add_fow_viewer(side, from.pos, vision_r, rules::TICKS_PER_SECOND);
+        }
+        for nth in 0..count {
+            let pos = self.illusion_ring_pos(caster, from, nth, count);
+            self.spawn_phantasm_illusion(
+                caster,
+                caster,
+                (pos, from.facing),
+                dur,
+                Inflictor::Ability(Ab::PHANTASM),
+                lvl,
+            );
+        }
+        if self.has_scepter(caster)
+            && let Some(side) = self.team.get(caster).copied()
+        {
+            let allies: Vec<(Entity, crate::game::Transform)> = self
+                .entities
+                .iter()
+                .filter(|&e| {
+                    e != caster
+                        && self.is_real_hero(e)
+                        && self.alive(e)
+                        && self.team.get(e) == Some(&side)
+                })
+                .filter_map(|e| Some((e, *self.transform.get(e)?)))
+                .collect();
+            for (ally, ally_tf) in allies {
+                let pos = self.illusion_ring_pos(ally, ally_tf, 0, 1);
+                self.spawn_phantasm_illusion(
+                    caster,
+                    ally,
+                    (pos, ally_tf.facing),
+                    dur,
+                    Inflictor::Ability(Ab::PHANTASM),
+                    lvl,
+                );
+            }
+        }
+        self.call_off_aims_at(caster);
+    }
+
+    /// Per-tick update for Chaos Knight's Phantasm split timers, passive Armageddon speed
+    /// build-up, and active Armageddon charges.
+    pub(crate) fn tick_chaos_knight(&mut self) {
+        // 1. Phantasm invulnerability split completion.
+        let mut ready_splits = Vec::new();
+        let mut splits = std::mem::take(&mut self.wave5a.phantasm_splits);
+        splits.retain_mut(|s| {
+            if !self.alive(s.caster) {
+                return false;
+            }
+            if s.ticks_left <= 1 {
+                ready_splits.push((s.caster, usize::from(s.level)));
+                false
+            } else {
+                s.ticks_left -= 1;
+                true
+            }
+        });
+        self.wave5a.phantasm_splits = splits;
+        for (caster, lvl) in ready_splits {
+            self.finish_phantasm_split(caster, lvl);
+        }
+
+        // 2. Passive Armageddon movement speed build-up (AD-ready: keyed on AbilityId::ARMAGEDDON).
+        let arma_units: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&e| {
+                self.alive(e)
+                    && !self.wears_illusion(e)
+                    && self.carried_level(e, Ab::ARMAGEDDON) > 0
+            })
+            .collect();
+        for unit in arma_units {
+            let Some(pos) = self.pos(unit) else {
+                continue;
+            };
+            if self.broken(unit) {
+                self.wave5a.armageddon_speeds.retain(|s| s.unit != unit);
+                if self.has_effect(unit, Ef::ARMAGEDDON_SPEED) {
+                    self.remove_modifiers_where(unit, RemovalReason::Expired, |h| {
+                        h.kind.effect_id() == Ef::ARMAGEDDON_SPEED
+                    });
+                    self.refresh_stats_of(unit);
+                }
+                continue;
+            }
+            let max_ms = self.ab_int(unit, D_ARMA, "max_bonus_speed", 0) * 1000;
+            let gain_per_tick = self.ab_int(unit, D_ARMA, "speed_per_second", 0) * 1000
+                / rules::TICKS_PER_SECOND as i32;
+            let drain_mult = self.ab_int(unit, D_ARMA, "drain_rate_multiplier", 0).max(1);
+            let entry = if let Some(s) = self
+                .wave5a
+                .armageddon_speeds
+                .iter_mut()
+                .find(|s| s.unit == unit)
+            {
+                s
+            } else if self.wave5a.armageddon_speeds.len() < MAX_ARMAGEDDON_UNITS {
+                self.wave5a.armageddon_speeds.push(ArmageddonSpeed {
+                    unit,
+                    last_pos: pos,
+                    bonus_milli: 0,
+                });
+                self.wave5a.armageddon_speeds.last_mut().unwrap()
+            } else {
+                continue;
+            };
+            let prev_int = entry.bonus_milli / 1000;
+            if pos != entry.last_pos {
+                entry.bonus_milli = (entry.bonus_milli + gain_per_tick).min(max_ms);
+            } else {
+                entry.bonus_milli = (entry.bonus_milli - gain_per_tick * drain_mult).max(0);
+            }
+            entry.last_pos = pos;
+            let next_int = entry.bonus_milli / 1000;
+            if next_int != prev_int {
+                if next_int > 0 {
+                    let delta = StatDelta {
+                        move_speed: next_int.clamp(0, i32::from(i16::MAX)) as i16,
+                        ..StatDelta::ZERO
+                    };
+                    let m = stat_mod(Ef::ARMAGEDDON_SPEED, Dispel::No, delta, ModFlags::NONE);
+                    self.apply_ability_mod(unit, m, Some(unit), Ab::ARMAGEDDON, None);
+                } else {
+                    self.remove_modifiers_where(unit, RemovalReason::Expired, |h| {
+                        h.kind.effect_id() == Ef::ARMAGEDDON_SPEED
+                    });
+                }
+                self.refresh_stats_of(unit);
+            }
+        }
+
+        // 3. Active Armageddon charges (caster + gathered illusions).
+        let mut charges = std::mem::take(&mut self.wave5a.armageddon_charges);
+        charges.retain_mut(|charge| {
+            let caster = charge.caster;
+            if !self.alive(caster) || self.held(caster) || self.rooted(caster) {
+                self.remove_modifiers_where(caster, RemovalReason::Expired, |h| {
+                    h.kind.effect_id() == Ef::ARMAGEDDON_CHARGE
+                });
+                self.refresh_stats_of(caster);
+                for &ill in &charge.illusions {
+                    self.remove_modifiers_where(ill, RemovalReason::Expired, |h| {
+                        h.kind.effect_id() == Ef::ARMAGEDDON_CHARGE
+                    });
+                    self.refresh_stats_of(ill);
+                }
+                return false;
+            }
+            let Some(from) = self.pos(caster) else {
+                return false;
+            };
+            let base_ms = self
+                .stats
+                .get(caster)
+                .map_or(325, |s| s.move_speed.to_int());
+            let mult = self
+                .ab_int(caster, D_ARMA, "charge_speed_multiplier", 0)
+                .max(1);
+            let bonus = self.ab_int(caster, D_ARMA, "max_bonus_speed", 0);
+            let step = bota_core::per_tick(units(base_ms + bonus * mult));
+            let next = clamp_to_map(move_towards(from, from + charge.dir, step));
+            if let Some(tf) = self.transform.get_mut(caster) {
+                tf.pos = next;
+                if next != from {
+                    tf.facing = facing_towards(from, next);
+                }
+            }
+            for &ill in &charge.illusions {
+                if self.alive(ill)
+                    && let Some(ill_from) = self.pos(ill)
+                {
+                    let ill_next =
+                        clamp_to_map(move_towards(ill_from, ill_from + charge.dir, step));
+                    if let Some(tf) = self.transform.get_mut(ill) {
+                        tf.pos = ill_next;
+                        if ill_next != ill_from {
+                            tf.facing = facing_towards(ill_from, ill_next);
+                        }
+                    }
+                }
+            }
+            let hit_r = self.ab_int(caster, D_ARMA, "hit_radius", 0);
+            for enemy in self.enemies_in_radius(caster, next, hit_r, true) {
+                if !charge.hit_targets.contains(&enemy)
+                    && charge.hit_targets.len() < MAX_ARMAGEDDON_HITS
+                {
+                    charge.hit_targets.push(enemy);
+                    self.perform_instant_attack(InstantAttackSpec::with_procs(caster, enemy));
+                    for &ill in &charge.illusions {
+                        if self.alive(ill) {
+                            self.perform_instant_attack(InstantAttackSpec::with_procs(ill, enemy));
+                        }
+                    }
+                }
+            }
+            if charge.ticks_left <= 1 {
+                self.remove_modifiers_where(caster, RemovalReason::Expired, |h| {
+                    h.kind.effect_id() == Ef::ARMAGEDDON_CHARGE
+                });
+                self.refresh_stats_of(caster);
+                for &ill in &charge.illusions {
+                    self.remove_modifiers_where(ill, RemovalReason::Expired, |h| {
+                        h.kind.effect_id() == Ef::ARMAGEDDON_CHARGE
+                    });
+                    self.refresh_stats_of(ill);
+                }
+                false
+            } else {
+                charge.ticks_left -= 1;
+                true
+            }
+        });
+        self.wave5a.armageddon_charges = charges;
+    }
+}

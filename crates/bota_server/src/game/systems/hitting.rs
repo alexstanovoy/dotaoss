@@ -63,6 +63,8 @@ pub struct Landed {
     pub reflected: bool,
     /// Whether it was an attack's critical strike, see [`Category::Critical`].
     pub critical: bool,
+    /// True only when Chaos Knight's Chaos Strike was the winning critical strike on this blow.
+    pub chaos_strike: bool,
     /// What the attack's item procs let loose where it landed: its own blow only.
     pub riders: Riders,
     /// What lifesteal heals a share of: the blow after armor and resistance,
@@ -640,6 +642,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             removal: blow.removal,
             reflected: blow.reflected,
             critical: blow.category == Category::Critical,
+            chaos_strike: blow.chaos_strike,
             riders: blow.riders,
             stolen: if blow.no_lifesteal { 0 } else { stolen },
             dealt,
@@ -707,6 +710,18 @@ fn damage_taken<const AMPLIFIED: bool>(
                 taken = (i64::from(taken)
                     * i64::from((100 + i32::from(delta.incoming_damage_pct)).max(0))
                     / 100) as i32;
+            } else if let ModifierKind::Stacks {
+                effect: bota_proto::EffectId::FIRE_SHIELD,
+                stacks,
+                ..
+            } = held.kind
+                && stacks > 0
+            {
+                let absorb_pct = bota_core::heroes::ogre_magi::D_SHIELD
+                    .value("damage_absorb_pct")
+                    .at(0)
+                    .int();
+                taken = (i64::from(taken) * i64::from((100 - absorb_pct).max(0)) / 100) as i32;
             }
         }
     }
@@ -948,6 +963,7 @@ fn riding_magic(attack: &Hit, damage: i32, item: bota_proto::ItemId, amp_bp: i32
         riders: Riders::NONE,
         category: crate::game::Category::Critical,
         no_lifesteal: false,
+        chaos_strike: false,
     }
 }
 

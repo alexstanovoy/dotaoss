@@ -98,6 +98,8 @@ pub(crate) struct Boost {
     /// Whether the roll that set [`Boost::crit_pct`] was a critical strike's: told by the roll
     /// itself, so that a multiplier of 100 or a source of another kind is no different.
     pub critical: bool,
+    /// True only when Chaos Knight's Chaos Strike was the winning critical strike.
+    pub chaos_strike: bool,
     /// A critical strike landed as magic on top of the swing: the percent of its damage, and the
     /// item (Revenant's Brooch).
     pub phantom: Option<(i32, ItemId)>,
@@ -379,6 +381,7 @@ impl World {
                 laid,
                 riders,
                 no_lifesteal: false,
+                chaos_strike: boost.chaos_strike,
             }
         } else {
             Swing {
@@ -394,6 +397,7 @@ impl World {
                 laid: Laid::NONE,
                 riders: Riders::NONE,
                 no_lifesteal: true,
+                chaos_strike: false,
             }
         };
 
@@ -672,6 +676,7 @@ impl World {
         let mut boost = Boost {
             crit_pct: 100,
             critical: false,
+            chaos_strike: false,
             phantom: None,
             chain: None,
             split: None,
@@ -817,6 +822,7 @@ impl World {
             }
         }
         self.apply_coup_de_grace(attacker, on, is_dagger, &mut boost);
+        self.apply_chaos_strike(attacker, on, &mut boost);
         boost.proc = self.conditional_proc(attacker, on, &sources);
         boost.chain = self.roll_chain(attacker, on, &sources);
         boost.split = self.roll_split(attacker, on, &sources);
@@ -1074,6 +1080,7 @@ impl World {
             self.on_blade_dance_crit_landed(by, blow);
             self.on_attack_landed_legion_commander(by, on, blow);
             self.on_attack_landed_ursa(by, on);
+            self.on_chaos_strike_landed(by, on, blow);
             if blow.inflictor != Some(Inflictor::Ability(bota_proto::AbilityId::HEADSHOT)) {
                 self.return_attack(by, on, blow.dealt);
                 self.on_attack_landed_counter_helix(by, on);
@@ -1089,6 +1096,7 @@ impl World {
                 self.on_attack_landed_undying(by, on);
                 self.on_attack_landed_night_stalker(by, on);
                 self.on_attack_landed_warlock(by, on, blow.dealt);
+                self.on_attack_landed_ogre_magi(by, on);
                 self.on_attack_landed_neutral(by, on, blow.dealt);
             }
             if self.wears_fountain_passive(by) {

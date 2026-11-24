@@ -1284,6 +1284,7 @@ pub(crate) fn manual_projectile_damage(
                 riders: crate::game::Riders::NONE,
                 category: crate::game::Category::Plain,
                 no_lifesteal: false,
+                chaos_strike: false,
             },
         );
     }

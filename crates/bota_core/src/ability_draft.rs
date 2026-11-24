@@ -54,6 +54,7 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::RAZE_FAR
             | AbilityId::FREEZING_FIELD_STOP
             | AbilityId::NOTHL_PROJECTION_END
+            | AbilityId::ARMAGEDDON_END
     )
 }
 
@@ -119,6 +120,7 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::RAZE_NEAR => &[AbilityId::RAZE_MID, AbilityId::RAZE_FAR],
         AbilityId::FREEZING_FIELD => &[AbilityId::FREEZING_FIELD_STOP],
         AbilityId::NOTHL_PROJECTION => &[AbilityId::NOTHL_PROJECTION_END],
+        AbilityId::ARMAGEDDON => &[AbilityId::ARMAGEDDON_END],
         _ => &[],
     }
 }
@@ -132,6 +134,7 @@ pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::FLAK_CANNON => Some(AbilityId::SIDE_GUNNER),
         AbilityId::THUNDERGODS_WRATH | AbilityId::LIGHTNING_BOLT => Some(AbilityId::NIMBUS),
         AbilityId::COUP_DE_GRACE | AbilityId::BLUR => Some(AbilityId::FAN_OF_KNIVES),
+        AbilityId::FIREBLAST => Some(AbilityId::UNREFINED_FIREBLAST),
         _ => None,
     }
 }
@@ -155,6 +158,7 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::NOTHL_PROJECTION => Some(AbilityId::THROUGH_THE_REALM),
         AbilityId::ELDER_DRAGON_FORM => Some(AbilityId::FIREBALL),
         AbilityId::FLESH_GOLEM | AbilityId::TOMBSTONE => Some(AbilityId::UNDYING_BITE),
+        AbilityId::IGNITE => Some(AbilityId::FIRE_SHIELD),
         _ => None,
     }
 }

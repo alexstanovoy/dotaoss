@@ -58,6 +58,7 @@ mod transform;
 mod viper;
 mod vision;
 mod vitals;
+mod wave5a;
 mod witch_doctor;
 
 pub use abilities::*;
@@ -116,6 +117,7 @@ pub use transform::*;
 pub use viper::*;
 pub use vision::*;
 pub use vitals::*;
+pub use wave5a::*;
 pub use witch_doctor::*;
 
 #[cfg(test)]

@@ -50,6 +50,7 @@ pub(super) struct Swing {
     pub(super) riders: Riders,
     /// Suppresses attack lifesteal on this swing (e.g. Flak Cannon secondary projectiles).
     pub(super) no_lifesteal: bool,
+    pub(super) chaos_strike: bool,
 }
 
 /// How long an ability or an item holds the body: `point` and `backswing` in
@@ -280,6 +281,14 @@ impl World {
         }
         if id == bota_proto::AbilityId::SHADOW_WORD {
             let r = bota_core::heroes::warlock::data::WARLOCK_SHADOW_WORD.cast_range;
+            return r[idx.min(r.len() - 1)];
+        }
+        if id == bota_proto::AbilityId::REALITY_RIFT {
+            let r = bota_core::heroes::chaos_knight::D_RIFT.cast_range;
+            return r[idx.min(r.len() - 1)];
+        }
+        if id == bota_proto::AbilityId::IGNITE {
+            let r = bota_core::heroes::ogre_magi::D_IGNITE.cast_range;
             return r[idx.min(r.len() - 1)];
         }
         bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
@@ -1043,6 +1052,17 @@ impl World {
         if ability == bota_proto::AbilityId::ASSASSINATE && self.has_scepter(entity) {
             return rules::ASSASSINATE_SCEPTER_CAST_POINT_MS;
         }
+        if ability == bota_proto::AbilityId::FIREBLAST {
+            let bonus_cs = self.ab_int(
+                entity,
+                bota_core::heroes::ogre_magi::D_FIREBLAST,
+                "bonus_cast_speed",
+                0,
+            );
+            if bonus_cs > 0 {
+                return ordinary * 100 / (100 + bonus_cs as u32);
+            }
+        }
         if self.owner.contains(entity) {
             bota_core::controlled_neutral_cast_point(ability).unwrap_or(ordinary)
         } else {
@@ -1278,6 +1298,7 @@ impl World {
             laid,
             riders,
             no_lifesteal: false,
+            chaos_strike: boost.chaos_strike,
         };
         match stats.projectile_speed {
             None => {
@@ -1322,6 +1343,7 @@ impl World {
                             proc: None,
                             riders: Riders::NONE,
                             no_lifesteal: false,
+                            chaos_strike: false,
                         };
                         self.throw_at(attacker, extra, shot, speed);
                     }
@@ -1468,6 +1490,7 @@ impl World {
             riders: swing.riders,
             category: swing.category,
             no_lifesteal: swing.no_lifesteal,
+            chaos_strike: swing.chaos_strike,
         });
         for (bonus, item) in swing.pierced {
             self.hits.push_back(Hit {
@@ -1493,6 +1516,7 @@ impl World {
                 riders: crate::game::Riders::NONE,
                 category: Category::Plain,
                 no_lifesteal: false,
+                chaos_strike: false,
             });
         }
     }
@@ -1543,6 +1567,7 @@ impl World {
                 riders: swing.riders,
                 category: swing.category,
                 no_lifesteal: swing.no_lifesteal,
+                chaos_strike: swing.chaos_strike,
             },
         );
     }

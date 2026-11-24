@@ -233,6 +233,9 @@ world_tables! {
         /// Active Dazzle Nothl Projection soul-to-body links and return trajectories.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub dazzle: crate::game::DazzleState = crate::game::DazzleState::default();
+        /// Active Hero Wave 5A runtime state (Chaos Knight Phantasm/Armageddon, Ogre Magi Multicast).
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub wave5a: crate::game::Wave5aState = crate::game::Wave5aState::default();
     }
 
     body {
@@ -578,6 +581,7 @@ impl World {
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
             no_lifesteal: false,
+            chaos_strike: false,
         });
     }
 
@@ -615,6 +619,7 @@ impl World {
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
             no_lifesteal: false,
+            chaos_strike: false,
         });
     }
 
@@ -661,6 +666,7 @@ impl World {
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
             no_lifesteal: false,
+            chaos_strike: false,
         });
     }
 
@@ -698,6 +704,7 @@ impl World {
             riders: crate::game::Riders::NONE,
             category,
             no_lifesteal: false,
+            chaos_strike: false,
         });
     }
 
@@ -736,6 +743,7 @@ impl World {
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
             no_lifesteal: false,
+            chaos_strike: false,
         });
     }
 
@@ -837,6 +845,7 @@ impl World {
         self.teardown_mars(entity, full);
         self.teardown_spirit_breaker(entity, full);
         self.teardown_dazzle(entity, full);
+        self.wave5a.clear_for(entity);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -985,6 +994,7 @@ impl World {
             }
             self.ground_zones.0.retain(|z| z.owner != entity);
             self.linear_waves.0.retain(|w| w.owner != entity);
+            self.wave5a.clear_for(entity);
             if reset {
                 let owned_illusions: Vec<Entity> = self
                     .entities
@@ -1410,6 +1420,8 @@ impl World {
         self.tick_undying();
         self.tick_night_stalker();
         self.tick_warlock();
+        self.tick_chaos_knight();
+        self.tick_ogre_magi();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1802,6 +1814,7 @@ impl World {
         self.on_damage_juggernaut(&felt);
         self.on_damage_shadow_shaman(&felt);
         self.on_damage_dazzle(&mut felt);
+        self.on_damage_ogre_magi(&felt);
         self.note_hurt(&felt);
         self.tell_of(&felt, events);
         let missed: Vec<Missed> = self.missed.drain(..).collect();

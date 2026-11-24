@@ -1099,6 +1099,16 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     ),
     (AbilityId::ELDRITCH_SUMMONING, INERT),
     cast_targeted!(AbilityId::CHAOTIC_OFFERING, cast_chaotic_offering),
+    cast_targeted!(AbilityId::CHAOS_BOLT, cast_chaos_bolt),
+    cast_targeted!(AbilityId::REALITY_RIFT, cast_reality_rift),
+    cast_targeted!(AbilityId::ARMAGEDDON, cast_armageddon),
+    cast_self!(AbilityId::PHANTASM, cast_phantasm),
+    cast_self!(no_level: AbilityId::ARMAGEDDON_END, cast_armageddon_end),
+    cast_targeted!(AbilityId::FIREBLAST, cast_fireblast),
+    cast_targeted!(AbilityId::IGNITE, cast_ignite),
+    cast_targeted!(AbilityId::BLOODLUST, cast_bloodlust),
+    cast_targeted!(no_level: AbilityId::UNREFINED_FIREBLAST, cast_unrefined_fireblast),
+    cast_targeted!(no_level: AbilityId::FIRE_SHIELD, cast_fire_shield),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

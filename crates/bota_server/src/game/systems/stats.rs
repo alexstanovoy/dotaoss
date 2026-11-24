@@ -413,6 +413,32 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             now.attributes.intelligence = now.attributes.intelligence
                 * Fixed::from_ratio(100 + carried.intelligence_pct, 100);
         }
+        // Ogre Magi's Dumb Luck innate (AD-ready: keyed on AbilityId::DUMB_LUCK):
+        // locks Intelligence to 0 and grants max mana and mana regen from Strength.
+        let mut dumb_luck_mp_regen_milli = 0;
+        if let Some(book) = book
+            && book
+                .slots
+                .iter()
+                .any(|s| s.id == bota_proto::AbilityId::DUMB_LUCK && s.level > 0)
+        {
+            now.attributes.intelligence = Fixed::ZERO;
+            let mana_per_str = book
+                .talented(
+                    bota_core::heroes::ogre_magi::D_DUMB_LUCK.value("mana_per_str"),
+                    0,
+                )
+                .0;
+            let regen_per_str = book
+                .talented(
+                    bota_core::heroes::ogre_magi::D_DUMB_LUCK.value("mana_regen_per_str"),
+                    0,
+                )
+                .0;
+            let str_pts = now.attributes.strength.to_int().max(0);
+            now.max_mana += Fixed::from_ratio(str_pts * mana_per_str, 1000);
+            dumb_luck_mp_regen_milli = str_pts * regen_per_str;
+        }
         from_attributes(&mut now);
         if talent_magic_resist_pct != 0 {
             let resist_bp = (talent_magic_resist_pct * rules::NOMINAL_BP / 100)
@@ -914,9 +940,11 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 );
             }
         }
-        if talent_mp_regen_tenths != 0 {
-            let mut mp =
-                Fixed::from_ratio(talent_mp_regen_tenths, 10 * rules::TICKS_PER_SECOND as i32);
+        if talent_mp_regen_tenths != 0 || dumb_luck_mp_regen_milli != 0 {
+            let mut mp = Fixed::from_ratio(
+                talent_mp_regen_tenths * 100 + dumb_luck_mp_regen_milli,
+                1000 * rules::TICKS_PER_SECOND as i32,
+            );
             let amp_pct = carried.map_or(0, |c| c.mana_regen_amp_pct)
                 + sums.mana_regen_amp_pct
                 + extra_mana_regen_amp_pct;
@@ -1445,7 +1473,11 @@ fn add_modifiers<'a>(
             | ModifierKind::VoodooSwitcheroo
             | ModifierKind::DeathSeekerHide
             | ModifierKind::MantaPhase
-            | ModifierKind::TricksOfTheTradePhase => {
+            | ModifierKind::TricksOfTheTradePhase
+            | ModifierKind::StatMod {
+                effect: EffectId::PHANTASM_INVULN,
+                ..
+            } => {
                 now.out_of_world = true;
                 now.invulnerable = true;
                 now.hides = true;

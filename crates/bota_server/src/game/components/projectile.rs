@@ -50,6 +50,8 @@ pub struct Projectile {
     pub category: crate::game::Category,
     /// Suppresses attack lifesteal on impact (e.g. Flak Cannon secondary projectiles).
     pub no_lifesteal: bool,
+    /// True only when Chaos Knight's Chaos Strike was the winning critical strike on this shot.
+    pub chaos_strike: bool,
 }
 
 state_hash!(Projectile {
@@ -72,4 +74,4 @@ state_hash!(Projectile {
     proc,
     riders,
     category
-}; 0xBA => { no_lifesteal: false });
+}; 0xBA => { no_lifesteal: false }; 0xBD => { chaos_strike: false });

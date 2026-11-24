@@ -32,6 +32,7 @@
 
 pub mod antimage;
 pub mod axe;
+pub mod chaos_knight;
 pub mod crystal_maiden;
 pub mod dazzle;
 pub mod death_prophet;
@@ -46,6 +47,7 @@ pub mod luna;
 pub mod mars;
 pub mod necrophos;
 pub mod night_stalker;
+pub mod ogre_magi;
 pub mod phantom_assassin;
 pub mod pudge;
 pub mod queen_of_pain;
@@ -119,10 +121,13 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     undying::HERO,
     night_stalker::HERO,
     warlock::HERO,
+    chaos_knight::HERO,
+    ogre_magi::HERO,
 ];
 
 pub use antimage::ANTIMAGE;
 pub use axe::{AXE, AXE_TALENTS, culling_blade_armor_bonus, one_man_army_strength};
+pub use chaos_knight::CHAOS_KNIGHT;
 pub use death_prophet::{
     DEATH_PROPHET, DEATH_PROPHET_TALENTS, exorcism_end_heal, spirit_siphon_beat_damage,
     witchcraft_attack_damage_pct, witchcraft_move_speed_bp,
@@ -133,6 +138,7 @@ pub use gyrocopter::{
     call_down_strike_pos,
 };
 pub use lion::{LION, LION_TALENTS, earth_spike_travel_distance, finger_of_death_damage};
+pub use ogre_magi::OGRE_MAGI;
 pub use queen_of_pain::{
     QUEEN_OF_PAIN, QUEEN_OF_PAIN_TALENTS, shadow_strike_slow_pct, sonic_wave_tick_damage,
     succubus_lifesteal_bp,

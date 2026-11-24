@@ -64,6 +64,8 @@ pub struct Hit {
     pub pierces_immunity: bool,
     /// Suppresses attack lifesteal on this blow (e.g. Flak Cannon secondary projectiles).
     pub no_lifesteal: bool,
+    /// True only when Chaos Knight's Chaos Strike was the winning critical strike on this blow.
+    pub chaos_strike: bool,
 }
 
 impl Hit {
@@ -99,6 +101,7 @@ impl Hit {
             reflected: false,
             pierces_immunity: false,
             no_lifesteal: false,
+            chaos_strike: false,
         }
     }
 
@@ -374,7 +377,7 @@ state_hash!(Hit {
     proc,
     riders,
     category
-}; 0xB9 => { no_lifesteal: false });
+}; 0xB9 => { no_lifesteal: false }; 0xBC => { chaos_strike: false });
 state_hash!(Fear {
     first,
     line,

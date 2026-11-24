@@ -45,6 +45,7 @@ fn blow(world: &mut World, hero: crate::game::Entity, rax: crate::game::Entity) 
         riders: crate::game::Riders::NONE,
         category: crate::game::Category::Plain,
         no_lifesteal: false,
+        chaos_strike: false,
     });
     let before = world.health.get(rax).expect("standing").hp;
     world.step();
@@ -164,6 +165,7 @@ fn backdoor_protection_heals_at_90_hp_per_second() {
         riders: crate::game::Riders::NONE,
         category: crate::game::Category::Plain,
         no_lifesteal: false,
+        chaos_strike: false,
     });
     world.step();
     let after_hit = world.health.get(t2).expect("standing").hp;

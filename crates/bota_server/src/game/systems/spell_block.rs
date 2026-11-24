@@ -101,10 +101,21 @@ impl World {
         }
         let range =
             self.ability_cast_range(caster, ability, self.carried_level(caster, ability), own);
+        let rift_pierces = ability == AbilityId::REALITY_RIFT
+            && self.ab_int(
+                caster,
+                bota_core::heroes::chaos_knight::D_RIFT,
+                "pierces_immunity",
+                0,
+            ) > 0;
+        let rift_blocked_by_bkb = ability == AbilityId::REALITY_RIFT
+            && !rift_pierces
+            && (self.is_debuff_immune(on) || self.stats.get(on).is_some_and(|s| s.spell_immune));
         if own
             || !self.can_see_of(caster, on)
             || !def.targets.takes(kind, own)
-            || !self.spell_reaches(ability, on)
+            || (!rift_pierces && !self.spell_reaches(ability, on))
+            || rift_blocked_by_bkb
             || self.stats.get(on).is_none_or(|s| s.invulnerable)
             || !self.within_reach(
                 caster,

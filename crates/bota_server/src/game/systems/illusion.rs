@@ -130,6 +130,7 @@ impl World {
                 dealt_bp: spec.dealt_bp,
                 taken_bp: spec.taken_bp,
                 item_potency: spec.item_potency,
+                strong: false,
             },
         );
         let (gold, xp) = spec.bounty_override.unwrap_or_else(|| {

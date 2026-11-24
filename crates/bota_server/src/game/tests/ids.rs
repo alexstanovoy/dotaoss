@@ -826,6 +826,14 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::UPHEAVAL_ALLY,
             EffectId::WARLOCK_GOLEM_IMMOLATION,
             EffectId::WARLOCK_IMP_SPEED,
+            EffectId::REALITY_RIFT_DEBUFF,
+            EffectId::PHANTASM_INVULN,
+            EffectId::ARMAGEDDON_WINDUP,
+            EffectId::ARMAGEDDON_CHARGE,
+            EffectId::ARMAGEDDON_SPEED,
+            EffectId::OGRE_IGNITE,
+            EffectId::BLOODLUST,
+            EffectId::FIRE_SHIELD,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

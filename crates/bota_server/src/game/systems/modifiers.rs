@@ -974,7 +974,11 @@ impl World {
     }
 
     /// Instantly destroys an illusion through the normal hit/death pipeline.
+    /// Strong illusions (such as Chaos Knight's Phantasm) are immune to instant destruction.
     pub(crate) fn kill_illusion(&mut self, caster: Entity, illusion: Entity, inflictor: Inflictor) {
+        if self.illusion.get(illusion).is_some_and(|i| i.strong) {
+            return;
+        }
         let amt = self
             .health
             .get(illusion)
