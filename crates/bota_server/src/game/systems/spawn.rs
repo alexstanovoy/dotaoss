@@ -256,24 +256,16 @@ impl World {
     /// on it; the modifiers Dota removes on death go.
     fn leave_the_map(&mut self, unit: Entity) {
         self.detach_body(unit);
-        let mut changes = super::restoration::Changes::of(self.modifiers.get(unit));
-        if let Some(on_it) = self.modifiers.get_mut(unit) {
-            on_it.0.retain(|held| {
-                let keep = held.ticks_left != Some(0)
-                    && effect_def(held.kind.effect_id()).is_some_and(|def| def.kept_through_death);
-                if !keep {
-                    changes.note(held.kind);
-                }
-                keep
-            });
-        }
+        self.remove_modifiers_where(unit, crate::game::RemovalReason::Teardown, |held| {
+            !(held.ticks_left != Some(0)
+                && effect_def(held.kind.effect_id()).is_some_and(|def| def.kept_through_death))
+        });
         if let Some(health) = self.health.get_mut(unit) {
             health.hp = Fixed::ZERO;
         }
         if let Some(mana) = self.mana.get_mut(unit) {
             mana.mana = Fixed::ZERO;
         }
-        self.refresh_restoration(unit, changes);
     }
 
     /// Puts a unit taken off the map back on it at `at`, as `body` stands:

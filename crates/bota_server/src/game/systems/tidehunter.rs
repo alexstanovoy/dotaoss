@@ -462,9 +462,9 @@ impl World {
                     .any(|h| matches!(h.kind, Mk::DeadInTheWater { .. }))
             });
             if !self.alive(l.anchor) {
-                if let Some(m) = self.modifiers.get_mut(l.victim) {
-                    m.0.retain(|h| !matches!(h.kind, Mk::DeadInTheWater { .. }));
-                }
+                self.remove_modifiers_where(l.victim, crate::game::RemovalReason::Replaced, |h| {
+                    matches!(h.kind, Mk::DeadInTheWater { .. })
+                });
                 self.refresh_stats_of(l.victim);
             } else if !(self.alive(l.victim) && has_mod) {
                 self.discard(l.anchor);

@@ -141,11 +141,9 @@ impl World {
         if !had {
             return;
         }
-        if let Some(on_it) = self.modifiers.get_mut(killer) {
-            on_it
-                .0
-                .retain(|held| !matches!(held.kind, ModifierKind::BattleHunger { .. }));
-        }
+        self.remove_modifiers_where(killer, crate::game::RemovalReason::Consumed, |held| {
+            matches!(held.kind, ModifierKind::BattleHunger { .. })
+        });
         self.refresh_stats_of(killer);
         for src in sources {
             self.sync_battle_hunger_self_speed(src);
@@ -190,10 +188,10 @@ impl World {
                 AbilityId::BATTLE_HUNGER,
                 None,
             );
-        } else if let Some(on_it) = self.modifiers.get_mut(axe) {
-            on_it
-                .0
-                .retain(|held| held.kind.effect_id() != EffectId::BATTLE_HUNGER_SELF_MOVESPEED);
+        } else {
+            self.remove_modifiers_where(axe, crate::game::RemovalReason::Replaced, |held| {
+                held.kind.effect_id() == EffectId::BATTLE_HUNGER_SELF_MOVESPEED
+            });
         }
         self.refresh_stats_of(axe);
     }

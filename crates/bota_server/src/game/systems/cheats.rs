@@ -877,11 +877,9 @@ impl World {
         self.modifiers.insert(unit, Modifiers(Vec::new()));
         self.refresh_restoration(unit, changes);
         if let Some(courier) = self.seats[seat].courier {
-            if let Some(on_it) = self.modifiers.get_mut(courier) {
-                on_it
-                    .0
-                    .retain(|held| held.kind != bota_core::ModifierKind::Flying);
-            }
+            self.remove_modifiers_where(courier, crate::game::RemovalReason::Teardown, |held| {
+                held.kind == bota_core::ModifierKind::Flying
+            });
             self.set_level(courier, 1);
             self.errand.insert(courier, crate::game::Errand::None);
             self.inventory

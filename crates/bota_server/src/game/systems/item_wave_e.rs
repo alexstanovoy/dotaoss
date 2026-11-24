@@ -169,11 +169,10 @@ impl World {
             })
         });
         if let Some((held_item, ramp_ticks)) = existing {
-            if let Some(on_it) = self.modifiers.get_mut(user) {
-                on_it
-                    .0
-                    .retain(|h| !matches!(h.kind, ModifierKind::UnholyStrength { .. }));
-            }
+            let hp_before = self.health.get(user).map_or(Fixed::ONE, |h| h.hp);
+            self.remove_modifiers_where(user, crate::game::RemovalReason::Replaced, |h| {
+                matches!(h.kind, ModifierKind::UnholyStrength { .. })
+            });
             if let Some(stack) = self
                 .inventory
                 .get_mut(user)
@@ -183,7 +182,6 @@ impl World {
             }
             let str_lost = unholy_strength_bonus_str(held_item, ramp_ticks);
             let hp_lost = Fixed::from_int(bota_core::strength_health(str_lost));
-            let hp_before = self.health.get(user).map_or(Fixed::ONE, |h| h.hp);
             self.refresh_stats_of(user);
             if let Some(pool) = self.health.get_mut(user) {
                 let max_hp = self.stats.get(user).map_or(Fixed::ONE, |s| s.max_hp);
@@ -216,11 +214,9 @@ impl World {
     }
 
     pub(crate) fn unholy_strength_off_on_death(&mut self, entity: Entity) {
-        if let Some(on_it) = self.modifiers.get_mut(entity) {
-            on_it
-                .0
-                .retain(|h| !matches!(h.kind, ModifierKind::UnholyStrength { .. }));
-        }
+        self.remove_modifiers_where(entity, crate::game::RemovalReason::Teardown, |h| {
+            matches!(h.kind, ModifierKind::UnholyStrength { .. })
+        });
         if let Some(bag) = self.inventory.get_mut(entity) {
             for stack in bag.every_stack_mut() {
                 if matches!(stack.id, ItemId::ARMLET | ItemId::BERSERKERS_SABATONS) {
@@ -257,11 +253,9 @@ impl World {
                         .any(|s| s.id == item && s.mute == 0)
                 });
             if !still_held {
-                if let Some(on_it) = self.modifiers.get_mut(entity) {
-                    on_it
-                        .0
-                        .retain(|h| !matches!(h.kind, ModifierKind::UnholyStrength { .. }));
-                }
+                self.remove_modifiers_where(entity, crate::game::RemovalReason::Replaced, |h| {
+                    matches!(h.kind, ModifierKind::UnholyStrength { .. })
+                });
                 continue;
             }
             if ramp_ticks < UNHOLY_RAMP_TICKS {
@@ -665,11 +659,12 @@ impl World {
                 if is_building {
                     let dmg = impact_dmg * building_pct / 100;
                     if dmg > 0 {
-                        self.push_wave_e_magic_hit(
-                            Some(meteor.caster),
+                        self.push_item_spell_hit(
+                            meteor.caster,
                             meteor.item,
                             target,
                             dmg,
+                            DamageKind::Magical,
                             meteor.damage_amp_bp,
                         );
                     }
@@ -698,11 +693,12 @@ impl World {
                     };
                     let total_impact = impact_dmg + pct_dmg;
                     if total_impact > 0 {
-                        self.push_wave_e_magic_hit(
-                            Some(meteor.caster),
+                        self.push_item_spell_hit(
+                            meteor.caster,
                             meteor.item,
                             target,
                             total_impact,
+                            DamageKind::Magical,
                             meteor.damage_amp_bp,
                         );
                     }
@@ -767,42 +763,15 @@ impl World {
                 Some(Inflictor::Item(id)) => id,
                 _ => ItemId::METEOR_HAMMER,
             };
-            self.push_wave_e_magic_hit(modifier.source, item, entity, dmg, damage_amp_bp);
+            self.push_hit_with_amp(
+                modifier.source,
+                entity,
+                dmg,
+                DamageKind::Magical,
+                damage_amp_bp,
+                Some(Inflictor::Item(item)),
+            );
         }
-    }
-
-    fn push_wave_e_magic_hit(
-        &mut self,
-        source: Option<Entity>,
-        item: ItemId,
-        target: Entity,
-        amount: i32,
-        damage_amp_bp: i32,
-    ) {
-        self.hits.push_back(crate::game::Hit {
-            proc: None,
-            blockable_source_team: None,
-            source,
-            inflictor: Some(Inflictor::Item(item)),
-            target,
-            amount,
-            kind: DamageKind::Magical,
-            damage_amp_bp,
-            attack: false,
-            spell: true,
-            striker: None,
-            pierces: false,
-            uphill: false,
-            effect: crate::game::HitEffect::None,
-            laid: crate::game::Laid::NONE,
-            removal: false,
-            spares: false,
-            reflected: false,
-            pierces_immunity: false,
-            riders: crate::game::Riders::NONE,
-            category: crate::game::Category::Plain,
-            no_lifesteal: false,
-        });
     }
 
     // ── Mjollnir Static Charge ───────────────────────────────────────────────
@@ -1046,12 +1015,13 @@ impl World {
         if !self.alive(entity) || dps <= 0 {
             return;
         }
-        self.push_wave_e_magic_hit(
+        self.push_hit_with_amp(
             modifier.source,
-            ItemId::STARFORGE,
             entity,
             dps,
+            DamageKind::Magical,
             damage_amp_bp,
+            Some(Inflictor::Item(ItemId::STARFORGE)),
         );
     }
 
@@ -1109,7 +1079,14 @@ impl World {
             .unwrap_or(holder);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         for (target, _) in enemies.into_iter().take(max_strikes) {
-            self.push_wave_e_magic_hit(Some(caster), ItemId::MJOLLNIR, target, damage, amp);
+            self.push_item_spell_hit(
+                caster,
+                ItemId::MJOLLNIR,
+                target,
+                damage,
+                DamageKind::Magical,
+                amp,
+            );
         }
     }
 }

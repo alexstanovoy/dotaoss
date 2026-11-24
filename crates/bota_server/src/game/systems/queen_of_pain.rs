@@ -170,27 +170,6 @@ impl World {
         self.refresh_stats_of(proj.target);
     }
 
-    /// Deals one periodic magical DoT beat of Shadow Strike.
-    pub(crate) fn push_qop_shadow_strike_tick(
-        &mut self,
-        source: Option<Entity>,
-        target: Entity,
-        amount: i32,
-        damage_amp_bp: i32,
-    ) {
-        if amount > 0 && !self.is_spell_blocked(target, false) {
-            let ab = AbilityId::SHADOW_STRIKE;
-            self.push_spell_hit(
-                source,
-                ab,
-                target,
-                amount,
-                DamageKind::Magical,
-                damage_amp_bp,
-            );
-        }
-    }
-
     /// Emits a Scream of Pain centered on `origin_hero` at Queen of Pain's current Scream of Pain
     /// level (if learned >= 1), triggered by Scepter Shadow Strike ending/dispelled/re-applied.
     pub(crate) fn emit_scepter_shadow_strike_scream(

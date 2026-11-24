@@ -572,11 +572,11 @@ impl World {
                     break;
                 }
             }
-            if changed {
-                mods.0.retain(|m| m.ticks_left != Some(0));
-            }
         }
         if changed {
+            self.remove_modifiers_where(attacker, crate::game::RemovalReason::Consumed, |m| {
+                m.ticks_left == Some(0)
+            });
             self.refresh_stats_of(attacker);
         }
     }
@@ -993,13 +993,16 @@ impl World {
             return false;
         }
         // 1. Transferred Linken's buff takes priority.
-        if let Some(mods) = self.modifiers.get_mut(target)
-            && let Some(pos) = mods
-                .0
-                .iter()
-                .position(|m| m.kind == ModifierKind::SpellBlock && m.ticks_left != Some(0))
-        {
-            mods.0.remove(pos);
+        let mut took_block = false;
+        self.remove_modifiers_where(target, crate::game::RemovalReason::Consumed, |m| {
+            if !took_block && m.kind == ModifierKind::SpellBlock && m.ticks_left != Some(0) {
+                took_block = true;
+                true
+            } else {
+                false
+            }
+        });
+        if took_block {
             return true;
         }
         // 2. Passive carried Linken's Sphere (real heroes only, unmuted, off cooldown).
@@ -1205,23 +1208,26 @@ impl World {
     pub(crate) fn reveal_item_invis(&mut self, unit: Entity) {
         let mut changed = false;
         if let Some(mods) = self.modifiers.get_mut(unit) {
-            let before = mods.0.len();
-            mods.0.retain_mut(|m| match &mut m.kind {
-                ModifierKind::ItemInvis {
+            for m in &mut mods.0 {
+                if let ModifierKind::ItemInvis {
                     effect, fade_left, ..
-                } if *effect == EffectId::GLIMMER_CAPE_FADE => {
-                    if *fade_left == 0 {
-                        *fade_left = GLIMMER_SECONDARY_FADE_TICKS;
-                        changed = true;
-                    }
-                    true
+                } = &mut m.kind
+                    && *effect == EffectId::GLIMMER_CAPE_FADE
+                    && *fade_left == 0
+                {
+                    *fade_left = GLIMMER_SECONDARY_FADE_TICKS;
+                    changed = true;
                 }
-                ModifierKind::ItemInvis { .. } => false,
-                _ => true,
-            });
-            if mods.0.len() != before {
-                changed = true;
             }
+        }
+        if self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |m| {
+            matches!(
+                m.kind,
+                ModifierKind::ItemInvis { effect, .. } if effect != EffectId::GLIMMER_CAPE_FADE
+            )
+        }) > 0
+        {
+            changed = true;
         }
         if changed {
             self.refresh_stats_of(unit);
@@ -1237,38 +1243,39 @@ impl World {
         let mut result: Option<(i32, u32, Option<ItemId>)> = None;
         let mut changed = false;
         if let Some(mods) = self.modifiers.get_mut(attacker) {
-            let before = mods.0.len();
-            mods.0.retain_mut(|m| match &mut m.kind {
-                ModifierKind::SmokeOfDeceit { .. } => false,
-                ModifierKind::ItemInvis {
+            for m in &mut mods.0 {
+                if let ModifierKind::ItemInvis {
                     effect,
                     fade_left,
                     backstab_damage,
                     break_ticks,
                     ..
-                } => {
+                } = &mut m.kind
+                {
                     if *effect == EffectId::GLIMMER_CAPE_FADE {
                         if *fade_left == 0 {
                             *fade_left = GLIMMER_SECONDARY_FADE_TICKS;
                             changed = true;
                         }
-                        true
-                    } else {
-                        if *fade_left == 0 && (*backstab_damage > 0 || *break_ticks > 0) {
-                            let item = match m.inflictor {
-                                Some(Inflictor::Item(id)) => Some(id),
-                                _ => None,
-                            };
-                            result = Some((*backstab_damage, u32::from(*break_ticks), item));
-                        }
-                        false
+                    } else if *fade_left == 0 && (*backstab_damage > 0 || *break_ticks > 0) {
+                        let item = match m.inflictor {
+                            Some(Inflictor::Item(id)) => Some(id),
+                            _ => None,
+                        };
+                        result = Some((*backstab_damage, u32::from(*break_ticks), item));
                     }
                 }
-                _ => true,
-            });
-            if mods.0.len() != before {
-                changed = true;
             }
+        }
+        if self.remove_modifiers_where(attacker, crate::game::RemovalReason::Consumed, |m| {
+            matches!(m.kind, ModifierKind::SmokeOfDeceit { .. })
+                || matches!(
+                    m.kind,
+                    ModifierKind::ItemInvis { effect, .. } if effect != EffectId::GLIMMER_CAPE_FADE
+                )
+        }) > 0
+        {
+            changed = true;
         }
         if changed {
             self.refresh_stats_of(attacker);
@@ -1639,10 +1646,9 @@ impl World {
                 continue;
             };
             if self.enemy_breaks_disguise(team, at, rules::units(radius)) {
-                if let Some(mods) = self.modifiers.get_mut(entity) {
-                    mods.0
-                        .retain(|m| !matches!(m.kind, ModifierKind::SmokeOfDeceit { .. }));
-                }
+                self.remove_modifiers_where(entity, crate::game::RemovalReason::Consumed, |m| {
+                    matches!(m.kind, ModifierKind::SmokeOfDeceit { .. })
+                });
                 self.refresh_stats_of(entity);
             }
         }
@@ -1718,45 +1724,6 @@ impl World {
             self.item_wave_c.smoke_spreads = kept;
         }
         self.recycle_entity_snapshot(entities);
-    }
-
-    /// Pushes a magical/physical spell damage hit attributed to an item.
-    pub(crate) fn push_item_spell_hit(
-        &mut self,
-        source: Entity,
-        item: ItemId,
-        target: Entity,
-        amount: i32,
-        kind: DamageKind,
-        damage_amp_bp: i32,
-    ) {
-        if amount <= 0 {
-            return;
-        }
-        self.hits.push_back(crate::game::Hit {
-            source: Some(source),
-            target,
-            inflictor: Some(Inflictor::Item(item)),
-            amount,
-            kind,
-            damage_amp_bp,
-            attack: false,
-            spell: true,
-            striker: None,
-            pierces: false,
-            uphill: false,
-            effect: crate::game::HitEffect::None,
-            blockable_source_team: None,
-            proc: None,
-            laid: crate::game::Laid::NONE,
-            removal: false,
-            spares: false,
-            reflected: false,
-            pierces_immunity: false,
-            riders: crate::game::Riders::NONE,
-            category: crate::game::Category::Plain,
-            no_lifesteal: false,
-        });
     }
 
     pub(crate) fn facing_of(&self, entity: Entity) -> bota_proto::Angle {

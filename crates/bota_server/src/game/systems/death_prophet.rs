@@ -269,15 +269,13 @@ impl World {
     }
 
     fn dp_clear(&mut self, e: Entity, pred: impl Fn(&Mk) -> bool) {
-        if let Some(m) = self.modifiers.get_mut(e) {
-            m.0.retain(|h| !pred(&h.kind));
-        }
+        self.remove_modifiers_where(e, crate::game::RemovalReason::Replaced, |h| pred(&h.kind));
     }
 
     fn dp_strip_siphon(&mut self, v: Entity, c: Entity) {
-        if let Some(m) = self.modifiers.get_mut(v) {
-            m.0.retain(|h| !(h.source == Some(c) && matches!(h.kind, Mk::SpiritSiphon { .. })));
-        }
+        self.remove_modifiers_where(v, crate::game::RemovalReason::Replaced, |h| {
+            h.source == Some(c) && matches!(h.kind, Mk::SpiritSiphon { .. })
+        });
         self.refresh_stats_of(v);
     }
 

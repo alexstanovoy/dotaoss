@@ -187,10 +187,9 @@ impl World {
                 self.push.remove(caught);
                 self.forget_walk(caught);
             }
-            if let Some(mods) = self.modifiers.get_mut(caught) {
-                mods.0
-                    .retain(|h| !matches!(h.kind, bota_core::ModifierKind::Pounce { .. }));
-            }
+            self.remove_modifiers_where(caught, crate::game::RemovalReason::Replaced, |h| {
+                matches!(h.kind, bota_core::ModifierKind::Pounce { .. })
+            });
             self.crystal_maiden.clone_hops.retain(|h| h.unit != caught);
         }
         if !enemy {

@@ -367,9 +367,9 @@ impl World {
             (link.owner, EffectId::STATIC_LINK_BUFF),
             (link.target, EffectId::STATIC_LINK_DEBUFF),
         ] {
-            if let Some(mods) = self.modifiers.get_mut(u) {
-                mods.0.retain(|h| h.kind.effect_id() != ef);
-            }
+            self.remove_modifiers_where(u, crate::game::RemovalReason::Replaced, |h| {
+                h.kind.effect_id() == ef
+            });
         }
     }
 
@@ -395,9 +395,9 @@ impl World {
                     (link.owner, EffectId::STATIC_LINK_BUFF),
                     (link.target, EffectId::STATIC_LINK_DEBUFF),
                 ] {
-                    if let Some(mods) = self.modifiers.get_mut(u) {
-                        mods.0.retain(|h| h.kind.effect_id() != ef);
-                    }
+                    self.remove_modifiers_where(u, crate::game::RemovalReason::Teardown, |h| {
+                        h.kind.effect_id() == ef
+                    });
                     self.refresh_stats_of(u);
                 }
             } else {
@@ -418,9 +418,9 @@ impl World {
                         1,
                     )
                 };
-                if let Some(mods) = self.modifiers.get_mut(entity) {
-                    mods.0.retain(|h| h.kind.effect_id() != dead_ef);
-                }
+                self.remove_modifiers_where(entity, crate::game::RemovalReason::Teardown, |h| {
+                    h.kind.effect_id() == dead_ef
+                });
                 if link.stolen_damage > 0 || link.stolen_as > 0 {
                     if self.alive(other) {
                         let buff = Buff::flat(&[
@@ -441,8 +441,10 @@ impl World {
                         );
                         self.refresh_stats_of(other);
                     }
-                } else if let Some(mods) = self.modifiers.get_mut(other) {
-                    mods.0.retain(|h| h.kind.effect_id() != other_ef);
+                } else {
+                    self.remove_modifiers_where(other, crate::game::RemovalReason::Teardown, |h| {
+                        h.kind.effect_id() == other_ef
+                    });
                 }
             }
         }

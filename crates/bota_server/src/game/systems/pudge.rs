@@ -47,11 +47,9 @@ impl World {
 
     /// Puts an entity's rot out, and the cloud shown for it goes with it.
     pub fn rot_goes_out(&mut self, owner: Entity) {
-        if let Some(on_it) = self.modifiers.get_mut(owner) {
-            on_it
-                .0
-                .retain(|held| !matches!(held.kind, ModifierKind::Rot { .. }));
-        }
+        self.remove_modifiers_where(owner, crate::game::RemovalReason::Replaced, |held| {
+            matches!(held.kind, ModifierKind::Rot { .. })
+        });
         if let Some(shown) = self.mark_of(owner, AbilityId::ROT) {
             self.take_mark(shown);
         }
@@ -247,11 +245,9 @@ impl World {
         let origin = carrier
             .and_then(|pudge| self.pos(pudge))
             .or_else(|| self.pos(unit));
-        if let Some(on_it) = self.modifiers.get_mut(unit) {
-            on_it
-                .0
-                .retain(|held| !matches!(held.kind, ModifierKind::Swallowed { .. }));
-        }
+        self.remove_modifiers_where(unit, crate::game::RemovalReason::Replaced, |held| {
+            matches!(held.kind, ModifierKind::Swallowed { .. })
+        });
         if let Some(from) = origin {
             let landing = self.resolve_landing_for(unit, from);
             if let Some(transform) = self.transform.get_mut(unit) {

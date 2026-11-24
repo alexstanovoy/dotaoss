@@ -509,30 +509,14 @@ impl World {
         damage_amp_bp: i32,
         inflictor: Option<Inflictor>,
     ) {
-        self.hits.push_back(Hit {
-            proc: None,
-            blockable_source_team: None,
+        self.hits.push_back(Hit::spell(
             source,
             inflictor,
             target,
             amount,
             kind,
             damage_amp_bp,
-            attack: false,
-            spell: true,
-            striker: None,
-            pierces: false,
-            uphill: false,
-            effect: crate::game::HitEffect::None,
-            laid: crate::game::Laid::NONE,
-            removal: false,
-            spares: false,
-            reflected: false,
-            pierces_immunity: false,
-            riders: crate::game::Riders::NONE,
-            category: crate::game::Category::Plain,
-            no_lifesteal: false,
-        });
+        ));
     }
 
     /// Leaves reflected damage on the queue (Dota's `DOTA_DAMAGE_FLAG_REFLECTION` +
@@ -803,16 +787,14 @@ impl World {
         self.tricks_ends(entity, bota_proto::Target::None);
         self.break_meteor(entity);
         self.item_wave_e.manta_splits.retain(|s| s.hero != entity);
-        if let Some(on_it) = self.modifiers.get_mut(entity) {
-            on_it.0.retain(|h| {
-                !matches!(
-                    h.kind,
-                    bota_core::ModifierKind::MantaPhase
-                        | bota_core::ModifierKind::Pounce { .. }
-                        | bota_core::ModifierKind::EyeOfTheStorm { .. }
-                )
-            });
-        }
+        self.remove_modifiers_where(entity, crate::game::RemovalReason::Teardown, |h| {
+            matches!(
+                h.kind,
+                bota_core::ModifierKind::MantaPhase
+                    | bota_core::ModifierKind::Pounce { .. }
+                    | bota_core::ModifierKind::EyeOfTheStorm { .. }
+            )
+        });
         self.teardown_static_links(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
@@ -846,11 +828,11 @@ impl World {
                     !drop
                 });
                 for l in removed_anchors {
-                    if let Some(mods) = self.modifiers.get_mut(l.victim) {
-                        mods.0.retain(|h| {
-                            !matches!(h.kind, bota_core::ModifierKind::DeadInTheWater { .. })
-                        });
-                    }
+                    self.remove_modifiers_where(
+                        l.victim,
+                        crate::game::RemovalReason::Teardown,
+                        |h| matches!(h.kind, bota_core::ModifierKind::DeadInTheWater { .. }),
+                    );
                     if l.anchor != entity && self.entities.contains(l.anchor) {
                         self.despawn(l.anchor);
                     }
@@ -882,17 +864,15 @@ impl World {
             if reset || self.kind.get(entity) == Some(&UnitKind::Hero) {
                 let live: Vec<Entity> = self.entities.iter().collect();
                 for other in live {
-                    if let Some(on_it) = self.modifiers.get_mut(other) {
-                        on_it.0.retain(|h| {
-                            !(h.source == Some(entity)
-                                && (matches!(h.kind, bota_core::ModifierKind::PounceLeash { .. })
-                                    || (reset
-                                        && matches!(
-                                            h.kind,
-                                            bota_core::ModifierKind::EssenceShiftDebuff
-                                        ))))
-                        });
-                    }
+                    self.remove_modifiers_where(other, crate::game::RemovalReason::Teardown, |h| {
+                        h.source == Some(entity)
+                            && (matches!(h.kind, bota_core::ModifierKind::PounceLeash { .. })
+                                || (reset
+                                    && matches!(
+                                        h.kind,
+                                        bota_core::ModifierKind::EssenceShiftDebuff
+                                    )))
+                    });
                 }
             }
             if !self.gyrocopter.missiles.is_empty() {

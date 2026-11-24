@@ -65,6 +65,7 @@ mod magic_block;
 mod map2;
 mod map_invariants;
 mod match_flow;
+mod modifier_funnel;
 mod movement;
 mod movement_742;
 mod necrophos;

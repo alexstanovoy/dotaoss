@@ -227,8 +227,11 @@ impl World {
                     break;
                 }
             }
-            mods.0
-                .retain(|h| !matches!(h.kind, Mk::FlakCannon { attacks_left: 0 }));
+        }
+        if fired {
+            self.remove_modifiers_where(atk, crate::game::RemovalReason::Consumed, |h| {
+                matches!(h.kind, Mk::FlakCannon { attacks_left: 0 })
+            });
         }
         let (true, Some(at), Some(side)) = (fired, self.pos(atk), self.team.get(atk).copied())
         else {
@@ -355,9 +358,9 @@ impl World {
     }
 
     pub(crate) fn clear_homing_marker(&mut self, target: Entity, owner: Entity) {
-        if let Some(m) = self.modifiers.get_mut(target) {
-            m.0.retain(|h| !(h.kind.effect_id() == Ef::HOMING_MISSILE && h.source == Some(owner)));
-        }
+        self.remove_modifiers_where(target, crate::game::RemovalReason::Replaced, |h| {
+            h.kind.effect_id() == Ef::HOMING_MISSILE && h.source == Some(owner)
+        });
     }
 
     fn tick_call_downs(&mut self) {
@@ -432,9 +435,9 @@ impl World {
     fn sync_afterburner(&mut self, owner: Entity) {
         let (half_ms, max_t) = self.gyrocopter.afterburner_totals(owner);
         if half_ms == 0 || !self.alive(owner) {
-            if let Some(m) = self.modifiers.get_mut(owner) {
-                m.0.retain(|h| !matches!(h.kind, Mk::Afterburner { .. }));
-            }
+            self.remove_modifiers_where(owner, crate::game::RemovalReason::Replaced, |h| {
+                matches!(h.kind, Mk::Afterburner { .. })
+            });
             return;
         }
         let mk = Mk::Afterburner { half_ms };

@@ -590,16 +590,18 @@ impl World {
                 .is_none_or(|(stats, (hp, mana))| {
                     hp.hp >= stats.max_hp && mana.mana >= stats.max_mana
                 });
-            let Some(on_it) = self.modifiers.get_mut(entity) else {
-                continue;
-            };
-            on_it.0.retain_mut(|held| {
-                let ModifierKind::RuneRegeneration { damped } = &mut held.kind else {
-                    return true;
-                };
-                *damped = damped.saturating_sub(1);
-                !full
-            });
+            if let Some(on_it) = self.modifiers.get_mut(entity) {
+                for held in &mut on_it.0 {
+                    if let ModifierKind::RuneRegeneration { damped } = &mut held.kind {
+                        *damped = damped.saturating_sub(1);
+                    }
+                }
+            }
+            if full {
+                self.remove_modifiers_where(entity, crate::game::RemovalReason::Consumed, |held| {
+                    matches!(held.kind, ModifierKind::RuneRegeneration { .. })
+                });
+            }
         }
         self.recycle_entity_snapshot(entities);
     }
@@ -690,14 +692,11 @@ impl World {
     }
 
     fn end_disguise(&mut self, unit: Entity) {
-        if let Some(on_it) = self.modifiers.get_mut(unit) {
-            let before = on_it.0.len();
-            on_it
-                .0
-                .retain(|held| held.kind != ModifierKind::RuneDisguise);
-            if on_it.0.len() != before {
-                self.refresh_stats_of(unit);
-            }
+        if self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |held| {
+            held.kind == ModifierKind::RuneDisguise
+        }) > 0
+        {
+            self.refresh_stats_of(unit);
         }
     }
 
@@ -709,11 +708,9 @@ impl World {
 
     /// An executed ability or item removes the rune's invisibility.
     pub(crate) fn reveal(&mut self, unit: Entity) {
-        if let Some(on_it) = self.modifiers.get_mut(unit) {
-            on_it
-                .0
-                .retain(|held| held.kind != ModifierKind::RuneInvisibility);
-        }
+        self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |held| {
+            held.kind == ModifierKind::RuneInvisibility
+        });
         self.reveal_item_invis(unit);
     }
 }

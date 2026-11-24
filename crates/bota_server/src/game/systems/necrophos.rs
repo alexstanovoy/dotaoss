@@ -281,9 +281,9 @@ impl World {
     }
 
     pub(crate) fn release_death_seeker(&mut self, necro: Entity, at: Vec2) {
-        if let Some(on_it) = self.modifiers.get_mut(necro) {
-            on_it.0.retain(|h| h.kind != Mk::DeathSeekerHide);
-        }
+        self.remove_modifiers_where(necro, crate::game::RemovalReason::Replaced, |h| {
+            h.kind == Mk::DeathSeekerHide
+        });
         if !self.alive(necro) {
             return;
         }

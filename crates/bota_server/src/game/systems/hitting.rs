@@ -776,10 +776,7 @@ fn absorb_barriers(on_it: &mut Modifiers, mut taken: i32, kind: DamageKind) -> i
             _ => {}
         }
     }
-    on_it.0.retain(|held| {
-        !matches!(held.kind, ModifierKind::RuneShield { left } if left <= 0)
-            && !matches!(held.kind, ModifierKind::ConsecratedBarrier { left, .. } if left <= 0)
-    });
+    on_it.remove_depleted_barriers();
     taken
 }
 

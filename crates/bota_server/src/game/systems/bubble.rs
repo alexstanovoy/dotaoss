@@ -66,11 +66,11 @@ impl World {
 
     /// Takes one bubble off a unit and mends with it.
     fn burst_bubble(&mut self, on: Entity, ability: NeutralAbility, level: u8) {
-        if let Some(on_it) = self.modifiers.get_mut(on) {
-            on_it.0.retain(|held| {
-                !matches!(held.kind, ModifierKind::Spell { ability: it, .. } if it == ability)
-            });
-        }
+        self.remove_modifiers_where(
+            on,
+            crate::game::RemovalReason::Consumed,
+            |held| matches!(held.kind, ModifierKind::Spell { ability: it, .. } if it == ability),
+        );
         let Some((absorb, heal_pct, radius)) = bubble_of(ability) else {
             return;
         };

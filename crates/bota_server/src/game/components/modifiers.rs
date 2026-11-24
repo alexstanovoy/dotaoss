@@ -19,6 +19,21 @@ pub enum DispelPower {
     Strong,
 }
 
+/// Why one or more modifiers are being removed from an entity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemovalReason {
+    /// Natural timer expiry (`ticks_left` reached 0).
+    Expired,
+    /// Removed by a basic or strong dispel.
+    Dispelled,
+    /// Consumed by a gameplay trigger (e.g., Linken's block, invis attack, bubble burst).
+    Consumed,
+    /// Replaced or explicitly stripped by a system/ability/toggle (`take_modifier`, toggle-off).
+    Replaced,
+    /// Entity death or full teardown (`leave_the_map`). Skips expiry bursts and combat triggers.
+    Teardown,
+}
+
 /// One modifier on an entity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Modifier {
@@ -274,6 +289,10 @@ fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
 
 /// Everything on an entity right now. Present on every unit; empty when
 /// nothing is on.
+///
+/// Invariant: callers in `systems/` must remove modifiers through
+/// [`crate::game::World::remove_modifiers_where`] rather than mutating `.0` directly so
+/// cleanup hooks (`temp_mana`, restoration sync, health-pool floor, expiry triggers) always run.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Modifiers(pub Vec<Modifier>);
 
@@ -281,6 +300,34 @@ impl Modifiers {
     /// Every modifier that has not run out.
     pub fn active(&self) -> impl Iterator<Item = &Modifier> {
         self.0.iter().filter(|held| held.ticks_left != Some(0))
+    }
+
+    /// Removes every modifier matching `remove` (preserving relative order of kept modifiers)
+    /// and pushes each removed record into `removed`. Returns the number removed.
+    pub(crate) fn extract_where(
+        &mut self,
+        mut remove: impl FnMut(&Modifier) -> bool,
+        removed: &mut Vec<Modifier>,
+    ) -> usize {
+        let mut count = 0;
+        self.0.retain(|held| {
+            if remove(held) {
+                removed.push(*held);
+                count += 1;
+                false
+            } else {
+                true
+            }
+        });
+        count
+    }
+
+    /// Drops depleted shield/barrier modifiers whose remaining absorption reached `<= 0`.
+    pub(crate) fn remove_depleted_barriers(&mut self) {
+        self.0.retain(|held| {
+            !matches!(held.kind, ModifierKind::RuneShield { left } if left <= 0)
+                && !matches!(held.kind, ModifierKind::ConsecratedBarrier { left, .. } if left <= 0)
+        });
     }
 
     /// Replaces the same kind; Shadowraze replaces only the same source's

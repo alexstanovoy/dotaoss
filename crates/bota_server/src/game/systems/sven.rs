@@ -127,11 +127,9 @@ impl World {
 
     /// Releases Sven from any Storm Hammer carrying him (used on detach/death/reset).
     pub(crate) fn release_stormbolt_of(&mut self, owner: Entity) {
-        if let Some(on_it) = self.modifiers.get_mut(owner) {
-            on_it
-                .0
-                .retain(|held| held.kind != ModifierKind::StormboltHide);
-        }
+        self.remove_modifiers_where(owner, crate::game::RemovalReason::Replaced, |held| {
+            held.kind == ModifierKind::StormboltHide
+        });
         for entity in self.entities.iter().collect::<Vec<_>>() {
             if let Some(proj) = self.tracking.get_mut(entity)
                 && proj.owner == owner
@@ -153,11 +151,9 @@ impl World {
         at: Vec2,
         attack_target: Option<Entity>,
     ) {
-        if let Some(on_it) = self.modifiers.get_mut(sven) {
-            on_it
-                .0
-                .retain(|held| held.kind != ModifierKind::StormboltHide);
-        }
+        self.remove_modifiers_where(sven, crate::game::RemovalReason::Replaced, |held| {
+            held.kind == ModifierKind::StormboltHide
+        });
         if !self.alive(sven) {
             return;
         }

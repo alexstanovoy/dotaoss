@@ -488,9 +488,7 @@ impl World {
         self.talented(u, v, lvl).secs().ticks()
     }
     fn clear_mod(&mut self, e: Entity, pred: impl Fn(ModifierKind) -> bool) {
-        if let Some(m) = self.modifiers.get_mut(e) {
-            m.0.retain(|h| !pred(h.kind));
-        }
+        self.remove_modifiers_where(e, crate::game::RemovalReason::Replaced, |h| pred(h.kind));
     }
     fn has_mod(&self, e: Entity, pred: impl Fn(ModifierKind) -> bool) -> bool {
         self.modifiers

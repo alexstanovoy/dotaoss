@@ -3,7 +3,9 @@
 use bota_core::{ModifierKind, Ms, breaks_regen, dismember_bite_tick, item_def, kind_def, rules};
 use bota_proto::{AbilityId, DamageKind, Fixed, Inflictor, ItemId, Team};
 
-use crate::game::{Landed, Modifier, Stats, Table, World, cooldown_after, disabled_in};
+use crate::game::{
+    Landed, Modifier, RemovalReason, Stats, Table, World, cooldown_after, disabled_in,
+};
 
 use super::grenade::grenade_of;
 use crate::engine::Entity;
@@ -91,94 +93,191 @@ fn rot_beat(level: u8, scepter: bool) -> i32 {
 }
 
 impl World {
+    /// Single removal funnel for modifiers on `unit`.
+    ///
+    /// Extracts every modifier matching `pred` (preserving order of kept records) and runs
+    /// [`World::on_modifier_removed`] on each removed record so cleanup hooks (`SoulRing`
+    /// `temp_mana` deduction, restoration stat sync, health-pool floor, and expiry/dispel
+    /// triggers) can never be bypassed.
+    pub fn remove_modifiers_where(
+        &mut self,
+        unit: Entity,
+        reason: RemovalReason,
+        pred: impl FnMut(&Modifier) -> bool,
+    ) -> usize {
+        let mut changes = super::restoration::Changes::of(self.modifiers.get(unit));
+        let mut removed = Vec::new();
+        let count = if let Some(on_it) = self.modifiers.get_mut(unit) {
+            on_it.extract_where(pred, &mut removed)
+        } else {
+            0
+        };
+        if count == 0 {
+            return 0;
+        }
+        let mut health_or_temp_mana = false;
+        for held in &removed {
+            changes.note(held.kind);
+            if reason != RemovalReason::Teardown && modifies_health_or_temp_mana(held.kind) {
+                health_or_temp_mana = true;
+            }
+        }
+        for held in &removed {
+            self.on_modifier_removed(unit, held, reason);
+        }
+        if health_or_temp_mana {
+            self.faded_health_floor(unit);
+            changes.receiver = false;
+        }
+        self.refresh_restoration(unit, changes);
+        count
+    }
+
+    /// Runs per-modifier cleanup hooks whenever a modifier leaves `unit`.
+    fn on_modifier_removed(&mut self, unit: Entity, removed: &Modifier, reason: RemovalReason) {
+        if reason == RemovalReason::Teardown {
+            return;
+        }
+        // Deduct remaining Soul Ring temporary mana on ANY non-teardown removal (natural expiry,
+        // enemy dispel, replacement, or consumption) so dispelling Soul Ring never grants free mana.
+        if let ModifierKind::ItemBuff {
+            item,
+            index,
+            amount,
+            ..
+        } = removed.kind
+            && amount > 0
+            && bota_core::ITEMS[item.0 as usize].modifiers[usize::from(index)].temp_mana > 0
+            && let Some(pool) = self.mana.get_mut(unit)
+        {
+            pool.mana = (pool.mana - Fixed::from_int(amount)).max(Fixed::ZERO);
+        }
+        if removed.kind.controls(bota_core::Control::Stun) {
+            self.on_stun_ended_starforge(unit, removed.source);
+        }
+        match removed.kind {
+            ModifierKind::ShadowStrike {
+                tick_damage,
+                interval_ticks,
+                since,
+                scepter_scream,
+                damage_amp_bp,
+                ..
+            } => {
+                if reason == RemovalReason::Expired {
+                    let elapsed = self.tick.saturating_sub(since);
+                    let interval = u32::from(interval_ticks.max(1));
+                    if elapsed > 0 && elapsed.is_multiple_of(interval) {
+                        self.deal_periodic_spell_damage(
+                            removed.source,
+                            Some(Inflictor::Ability(AbilityId::SHADOW_STRIKE)),
+                            unit,
+                            tick_damage,
+                            DamageKind::Magical,
+                            damage_amp_bp,
+                            false,
+                        );
+                    }
+                }
+                if matches!(reason, RemovalReason::Expired | RemovalReason::Dispelled)
+                    && scepter_scream
+                    && let Some(caster) = removed.source
+                {
+                    self.emit_scepter_shadow_strike_scream(caster, unit);
+                }
+            }
+            ModifierKind::BloodslingerDebuff {
+                dps,
+                since,
+                damage_amp_bp,
+                ..
+            } if reason == RemovalReason::Expired => {
+                let since_then = self.tick.saturating_sub(since);
+                if since_then > 0 && since_then.is_multiple_of(rules::TICKS_PER_SECOND) {
+                    self.deal_periodic_spell_damage(
+                        removed.source,
+                        removed.inflictor,
+                        unit,
+                        dps,
+                        DamageKind::Magical,
+                        damage_amp_bp,
+                        false,
+                    );
+                }
+            }
+            ModifierKind::EarthSpikeStun {
+                damage,
+                damage_amp_bp,
+                ..
+            } if reason == RemovalReason::Dispelled
+                && damage > 0
+                && !self.is_spell_blocked(unit, false) =>
+            {
+                self.push_spell_hit(
+                    removed.source,
+                    AbilityId::EARTH_SPIKE,
+                    unit,
+                    damage,
+                    DamageKind::Magical,
+                    damage_amp_bp,
+                );
+            }
+            ModifierKind::RavageStun {
+                damage,
+                damage_amp_bp,
+                ..
+            } if reason == RemovalReason::Dispelled
+                && damage > 0
+                && !self.is_spell_blocked(unit, false) =>
+            {
+                self.push_spell_hit(
+                    removed.source,
+                    AbilityId::RAVAGE,
+                    unit,
+                    damage,
+                    DamageKind::Magical,
+                    damage_amp_bp,
+                );
+            }
+            _ => {}
+        }
+    }
+
+    /// Refreshes derived stats after a health-pool or temp-mana modifier fades so `max_hp` /
+    /// `temp_mana` take effect immediately and a living unit's HP stays non-lethal (`>= 1` when
+    /// it was `>= 1`, clamped to `<= max_hp`).
+    fn faded_health_floor(&mut self, unit: Entity) {
+        if !self.alive(unit) {
+            return;
+        }
+        let hp_before = self.health.get(unit).map(|h| h.hp);
+        self.refresh_stats_of(unit);
+        if let (Some(was), Some(pool), Some(st)) =
+            (hp_before, self.health.get_mut(unit), self.stats.get(unit))
+            && was > Fixed::ZERO
+            && st.max_hp > Fixed::ZERO
+        {
+            let floor = Fixed::ONE.min(was).min(st.max_hp);
+            pool.hp = pool.hp.max(floor).min(st.max_hp);
+        }
+    }
+
     pub(crate) fn dispel(
         &mut self,
         on: Entity,
         polarity: crate::game::Dispel,
         power: crate::game::DispelPower,
     ) {
-        let mut changes = super::restoration::Changes::of(self.modifiers.get(on));
-        let mut scepter_screams: Vec<Entity> = Vec::new();
-        let mut earth_spike_landings: Vec<(Option<Entity>, i32, i32)> = Vec::new();
-        let mut ended_stuns: Vec<Option<Entity>> = Vec::new();
-        let mut ravage_landings: Vec<(Option<Entity>, i32, i32)> = Vec::new();
-        if let Some(mods) = self.modifiers.get_mut(on) {
-            mods.0.retain(|m| {
-                let remove = !m.kind.undispellable()
-                    && bota_core::effect_def(m.kind.effect_id()).is_some_and(|d| {
-                        d.harmful == matches!(polarity, crate::game::Dispel::Debuffs)
-                            && (d.dispellable
-                                || bota_core::item_modifier(m.kind)
-                                    .is_some_and(|template| template.basic_dispel)
-                                || (power == crate::game::DispelPower::Strong
-                                    && d.strong_dispellable))
-                    });
-                if remove {
-                    changes.note(m.kind);
-                    if m.kind.controls(bota_core::Control::Stun) {
-                        ended_stuns.push(m.source);
-                    }
-                    if let ModifierKind::ShadowStrike {
-                        scepter_scream: true,
-                        ..
-                    } = m.kind
-                        && let Some(caster) = m.source
-                    {
-                        scepter_screams.push(caster);
-                    }
-                    if let ModifierKind::EarthSpikeStun {
-                        damage,
-                        damage_amp_bp,
-                        ..
-                    } = m.kind
-                        && damage > 0
-                    {
-                        earth_spike_landings.push((m.source, damage, damage_amp_bp));
-                    }
-                    if let ModifierKind::RavageStun {
-                        damage,
-                        damage_amp_bp,
-                        ..
-                    } = m.kind
-                        && damage > 0
-                    {
-                        ravage_landings.push((m.source, damage, damage_amp_bp));
-                    }
-                }
-                !remove
-            });
-        }
-        self.refresh_restoration(on, changes);
-        for stun_source in ended_stuns {
-            self.on_stun_ended_starforge(on, stun_source);
-        }
-        for (source, damage, damage_amp_bp) in earth_spike_landings {
-            if !self.is_spell_blocked(on, false) {
-                self.push_spell_hit(
-                    source,
-                    AbilityId::EARTH_SPIKE,
-                    on,
-                    damage,
-                    DamageKind::Magical,
-                    damage_amp_bp,
-                );
-            }
-        }
-        for (source, damage, damage_amp_bp) in ravage_landings {
-            if !self.is_spell_blocked(on, false) {
-                self.push_spell_hit(
-                    source,
-                    AbilityId::RAVAGE,
-                    on,
-                    damage,
-                    DamageKind::Magical,
-                    damage_amp_bp,
-                );
-            }
-        }
-        for caster in scepter_screams {
-            self.emit_scepter_shadow_strike_scream(caster, on);
-        }
+        self.remove_modifiers_where(on, RemovalReason::Dispelled, |m| {
+            !m.kind.undispellable()
+                && bota_core::effect_def(m.kind.effect_id()).is_some_and(|d| {
+                    d.harmful == matches!(polarity, crate::game::Dispel::Debuffs)
+                        && (d.dispellable
+                            || bota_core::item_modifier(m.kind)
+                                .is_some_and(|template| template.basic_dispel)
+                            || (power == crate::game::DispelPower::Strong && d.strong_dispellable))
+                })
+        });
     }
 
     fn is_debuff_immune(&self, entity: Entity) -> bool {
@@ -440,24 +539,13 @@ impl World {
     }
 
     pub fn take_modifier(&mut self, on: Entity, like: ModifierKind, source: Option<Entity>) {
-        let mut changes = super::restoration::Changes::of(self.modifiers.get(on));
-        changes.note(like);
-        let mut ended_stuns: Vec<Option<Entity>> = Vec::new();
-        if let Some(on_it) = self.modifiers.get_mut(on) {
-            for held in on_it.active() {
-                if held.kind.effect_id() == like.effect_id()
-                    && (source.is_none() || held.source == source)
-                    && held.kind.controls(bota_core::Control::Stun)
-                {
-                    ended_stuns.push(held.source);
-                }
-            }
-            on_it.take(like, source);
-        }
-        self.refresh_restoration(on, changes);
-        for stun_source in ended_stuns {
-            self.on_stun_ended_starforge(on, stun_source);
-        }
+        let same = std::mem::discriminant(&like);
+        let effect = like.effect_id();
+        self.remove_modifiers_where(on, RemovalReason::Replaced, |held| {
+            std::mem::discriminant(&held.kind) == same
+                && held.kind.effect_id() == effect
+                && held.source == source
+        });
     }
 
     /// Shorthand for applying an ability-sourced modifier to `on`.
@@ -540,14 +628,61 @@ impl World {
         kind: DamageKind,
         damage_amp_bp: i32,
     ) {
-        self.hits.push_back(crate::game::Hit::spell(
+        self.push_hit_with_amp(
             source,
-            Some(Inflictor::Ability(ability)),
             target,
             amount,
             kind,
             damage_amp_bp,
-        ));
+            Some(Inflictor::Ability(ability)),
+        );
+    }
+
+    /// Queues a spell hit attributed to an item on `target` (no-op when `amount <= 0`).
+    pub(crate) fn push_item_spell_hit(
+        &mut self,
+        source: Entity,
+        item: ItemId,
+        target: Entity,
+        amount: i32,
+        kind: DamageKind,
+        damage_amp_bp: i32,
+    ) {
+        if amount <= 0 {
+            return;
+        }
+        self.push_hit_with_amp(
+            Some(source),
+            target,
+            amount,
+            kind,
+            damage_amp_bp,
+            Some(Inflictor::Item(item)),
+        );
+    }
+
+    /// Deals one periodic spell-damage beat on `target` if `amount > 0` and `target` is not
+    /// spell-blocked.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn deal_periodic_spell_damage(
+        &mut self,
+        source: Option<Entity>,
+        inflictor: Option<Inflictor>,
+        target: Entity,
+        amount: i32,
+        kind: DamageKind,
+        damage_amp_bp: i32,
+        pierces_immunity: bool,
+    ) {
+        if amount <= 0 || self.is_spell_blocked(target, pierces_immunity) {
+            return;
+        }
+        let hit = crate::game::Hit::spell(source, inflictor, target, amount, kind, damage_amp_bp);
+        self.hits.push_back(if pierces_immunity {
+            hit.with_pierces_immunity(true)
+        } else {
+            hit
+        });
     }
 
     /// Queues a Debuff-Immunity-piercing ability spell hit on `target` (e.g. Meat Hook,
@@ -806,63 +941,41 @@ impl World {
             );
             self.refresh_stats_of(entity);
         }
-        if modifier.ticks_left == Some(1) {
-            if template.damage_burn_end_pct > 0 && amount > 0 {
-                if let Some(on_it) = self.modifiers.get_mut(entity) {
-                    for held in &mut on_it.0 {
-                        if let ModifierKind::ItemBuff {
-                            item: held_item,
-                            index: held_index,
-                            amount: ref mut stored,
-                            ..
-                        } = held.kind
-                            && held_item == item
-                            && held_index == index
-                        {
-                            *stored = 0;
-                        }
-                    }
-                }
-                if self.alive(entity) && !self.is_spell_blocked(entity, template.pierces_immunity) {
-                    let burst = (i64::from(amount) * i64::from(template.damage_burn_end_pct) / 100)
-                        .clamp(0, i64::from(i32::MAX)) as i32;
-                    if burst > 0 {
-                        let amp_bp = modifier.source.and_then(|s| self.stats.get(s)).map_or(
-                            rules::NOMINAL_BP,
-                            |st| {
-                                st.magic_amp_bp
-                                    .saturating_add(st.spell_amp_pct * rules::NOMINAL_BP / 100)
-                            },
-                        );
-                        self.hits.push_back(crate::game::Hit::spell(
-                            modifier.source,
-                            Some(Inflictor::Item(item)),
-                            entity,
-                            burst,
-                            DamageKind::Magical,
-                            amp_bp,
-                        ));
+        if modifier.ticks_left == Some(1) && template.damage_burn_end_pct > 0 && amount > 0 {
+            if let Some(on_it) = self.modifiers.get_mut(entity) {
+                for held in &mut on_it.0 {
+                    if let ModifierKind::ItemBuff {
+                        item: held_item,
+                        index: held_index,
+                        amount: ref mut stored,
+                        ..
+                    } = held.kind
+                        && held_item == item
+                        && held_index == index
+                    {
+                        *stored = 0;
                     }
                 }
             }
-            if template.temp_mana > 0 && amount > 0 {
-                if let Some(on_it) = self.modifiers.get_mut(entity) {
-                    for held in &mut on_it.0 {
-                        if let ModifierKind::ItemBuff {
-                            item: held_item,
-                            index: held_index,
-                            amount: ref mut stored,
-                            ..
-                        } = held.kind
-                            && held_item == item
-                            && held_index == index
-                        {
-                            *stored = 0;
-                        }
-                    }
-                }
-                if let Some(pool) = self.mana.get_mut(entity) {
-                    pool.mana = (pool.mana - Fixed::from_int(amount)).max(Fixed::ZERO);
+            if self.alive(entity) && !self.is_spell_blocked(entity, template.pierces_immunity) {
+                let burst = (i64::from(amount) * i64::from(template.damage_burn_end_pct) / 100)
+                    .clamp(0, i64::from(i32::MAX)) as i32;
+                if burst > 0 {
+                    let amp_bp = modifier.source.and_then(|s| self.stats.get(s)).map_or(
+                        rules::NOMINAL_BP,
+                        |st| {
+                            st.magic_amp_bp
+                                .saturating_add(st.spell_amp_pct * rules::NOMINAL_BP / 100)
+                        },
+                    );
+                    self.push_hit_with_amp(
+                        modifier.source,
+                        entity,
+                        burst,
+                        DamageKind::Magical,
+                        amp_bp,
+                        Some(Inflictor::Item(item)),
+                    );
                 }
             }
         }
@@ -959,25 +1072,21 @@ impl World {
                         tick_damage,
                         interval_ticks,
                         since,
-                        scepter_scream,
                         damage_amp_bp,
                         ..
                     } => {
                         let elapsed = self.tick.saturating_sub(since);
                         let interval = u32::from(interval_ticks.max(1));
-                        if elapsed > 0 && elapsed.is_multiple_of(interval) && self.alive(entity) {
-                            self.push_qop_shadow_strike_tick(
+                        if elapsed > 0 && elapsed.is_multiple_of(interval) {
+                            self.deal_periodic_spell_damage(
                                 modifier.source,
+                                Some(Inflictor::Ability(AbilityId::SHADOW_STRIKE)),
                                 entity,
                                 tick_damage,
+                                DamageKind::Magical,
                                 damage_amp_bp,
+                                false,
                             );
-                        }
-                        if modifier.ticks_left == Some(1)
-                            && scepter_scream
-                            && let Some(caster) = modifier.source
-                        {
-                            self.emit_scepter_shadow_strike_scream(caster, entity);
                         }
                     }
                     ModifierKind::BattleHunger {
@@ -1029,10 +1138,10 @@ impl World {
                                 && !self.is_out_of_world(taunter)
                                 && !self.stats.get(taunter).is_some_and(|s| s.invulnerable)
                         });
-                        if !valid && let Some(on_it) = self.modifiers.get_mut(entity) {
-                            on_it.0.retain(|held| {
-                                !(matches!(held.kind, ModifierKind::Taunted { .. })
-                                    && held.source == modifier.source)
+                        if !valid {
+                            self.remove_modifiers_where(entity, RemovalReason::Expired, |held| {
+                                matches!(held.kind, ModifierKind::Taunted { .. })
+                                    && held.source == modifier.source
                             });
                         }
                     }
@@ -1301,18 +1410,15 @@ impl World {
                         ..
                     } => {
                         let since_then = self.tick.saturating_sub(since);
-                        if since_then > 0
-                            && since_then.is_multiple_of(rules::TICKS_PER_SECOND)
-                            && self.alive(entity)
-                            && dps > 0
-                        {
-                            self.push_hit_with_amp(
+                        if since_then > 0 && since_then.is_multiple_of(rules::TICKS_PER_SECOND) {
+                            self.deal_periodic_spell_damage(
                                 modifier.source,
+                                modifier.inflictor,
                                 entity,
                                 dps,
                                 DamageKind::Magical,
                                 damage_amp_bp,
-                                modifier.inflictor,
+                                false,
                             );
                         }
                     }
@@ -1490,10 +1596,9 @@ impl World {
                         && (self.owner.get(source).is_some()
                             || self.kind.get(source) == Some(&bota_proto::UnitKind::Roshan))
                 })
-                && let Some(on_it) = self.modifiers.get_mut(blow.target)
             {
-                on_it.0.retain(|held| {
-                    !matches!(
+                self.remove_modifiers_where(blow.target, RemovalReason::Consumed, |held| {
+                    matches!(
                         held.kind,
                         ModifierKind::Recovery { .. } | ModifierKind::SoulHeal { .. }
                     )
@@ -1509,16 +1614,14 @@ impl World {
             if !breaks {
                 continue;
             }
-            if let Some(on_it) = self.modifiers.get_mut(blow.target) {
-                on_it.0.retain(|held| {
-                    !matches!(
-                        held.kind,
-                        ModifierKind::Mending { breaks: true, .. }
-                            | ModifierKind::Clarity { breaks: true, .. }
-                            | ModifierKind::BottleRegeneration { .. }
-                    )
-                });
-            }
+            self.remove_modifiers_where(blow.target, RemovalReason::Consumed, |held| {
+                matches!(
+                    held.kind,
+                    ModifierKind::Mending { breaks: true, .. }
+                        | ModifierKind::Clarity { breaks: true, .. }
+                        | ModifierKind::BottleRegeneration { .. }
+                )
+            });
             let rate = self
                 .stats
                 .get(blow.target)
@@ -1544,4 +1647,23 @@ impl World {
 /// the effect it shows is a harmful one.
 fn hostile(kind: ModifierKind) -> bool {
     bota_core::effect_def(kind.effect_id()).is_some_and(|def| def.harmful)
+}
+
+/// Whether removing `kind` changes its wearer's maximum health pool or temporary mana cap
+/// and therefore needs an immediate `faded_health_floor` stat refresh.
+fn modifies_health_or_temp_mana(kind: ModifierKind) -> bool {
+    matches!(
+        kind,
+        ModifierKind::UnholyStrength { .. }
+            | ModifierKind::Dominated { .. }
+            | ModifierKind::EssenceShiftDebuff
+            | ModifierKind::FleshHeap { .. }
+            | ModifierKind::Counter {
+                effect: bota_proto::EffectId::TIDEHUNTER_LEVIATHANS_CATCH,
+                ..
+            }
+    ) || kind
+        .stat_buff()
+        .is_some_and(|(buff, level)| buff.get(bota_core::Stat::MaxHpPct, level) != 0)
+        || bota_core::item_modifier(kind).is_some_and(|template| template.temp_mana > 0)
 }

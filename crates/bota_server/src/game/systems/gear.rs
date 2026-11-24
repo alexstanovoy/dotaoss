@@ -747,19 +747,11 @@ impl World {
                 }
                 bag.lapse_with(|stack| expired.push((entity, stack)));
             }
-            let mut changes = super::restoration::Changes::of(self.modifiers.get(entity));
-            let mut ended_stuns: Vec<(Entity, Option<Entity>)> = Vec::new();
+            let mut lapsed = false;
             if let Some(on_it) = self.modifiers.get_mut(entity) {
-                let mut lapsed = false;
-                on_it.0.retain_mut(|held| {
+                for held in &mut on_it.0 {
                     held.ticks_left = held.ticks_left.map(|left| left.saturating_sub(1));
                     let over = held.ticks_left == Some(0);
-                    if over {
-                        changes.note(held.kind);
-                        if held.kind.controls(bota_core::Control::Stun) {
-                            ended_stuns.push((entity, held.source));
-                        }
-                    }
                     if over
                         && let bota_core::ModifierKind::DelayedSpell { ability, level } = held.kind
                     {
@@ -767,15 +759,13 @@ impl World {
                     }
                     lapsed |= over
                         && effect_def(held.kind.effect_id()).is_some_and(|def| def.ends_its_wearer);
-                    !over
-                });
-                if lapsed {
-                    self.lapsed_lives.push(entity);
                 }
             }
-            self.refresh_restoration(entity, changes);
-            for (victim, stun_source) in ended_stuns {
-                self.on_stun_ended_starforge(victim, stun_source);
+            self.remove_modifiers_where(entity, crate::game::RemovalReason::Expired, |held| {
+                held.ticks_left == Some(0)
+            });
+            if lapsed {
+                self.lapsed_lives.push(entity);
             }
         }
         self.recycle_entity_snapshot(entities);

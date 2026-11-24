@@ -4044,7 +4044,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             damage_per_second: int(&ITEM_BLOODSLINGER, "damage_over_time"),
             slow_min_pct: -int(&ITEM_BLOODSLINGER, "movespeed_slow_min"),
             slow_max_pct: -int(&ITEM_BLOODSLINGER, "movespeed_slow_max"),
-            debuff_ticks: ticks(&ITEM_BLOODSLINGER, "debuff_duration") + 1,
+            debuff_ticks: ticks(&ITEM_BLOODSLINGER, "debuff_duration"),
         }),
         ..from(&ITEM_BLOODSLINGER)
     },

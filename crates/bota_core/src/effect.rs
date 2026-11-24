@@ -328,7 +328,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     dispellable_debuff(189, "modifier_bloodthorn_debuff"),
     dispellable_debuff(190, "modifier_item_ethereal_blade_slow"),
     debuff(191, "modifier_item_nullifier_mute"),
-    buff(192, "modifier_item_soul_ring_buff"),
+    fleeting(192, "modifier_item_soul_ring_buff"),
     debuff(193, "modifier_item_skadi_slow"),
     dispellable_debuff(194, "modifier_desolator_buff"),
     gathered(195, "modifier_item_desolator_soul_stealer"),

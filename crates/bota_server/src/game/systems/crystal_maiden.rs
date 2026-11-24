@@ -227,9 +227,9 @@ impl World {
     }
 
     pub(crate) fn freezing_field_ends(&mut self, cm: Entity, _: Target) {
-        if let Some(m) = self.modifiers.get_mut(cm) {
-            m.0.retain(|h| !matches!(h.kind, Mk::FreezingField { .. }));
-        }
+        self.remove_modifiers_where(cm, crate::game::RemovalReason::Replaced, |h| {
+            matches!(h.kind, Mk::FreezingField { .. })
+        });
         self.crystal_maiden
             .freezing_field_dwell
             .retain(|d| d.caster != cm);
@@ -384,9 +384,9 @@ impl World {
         }) else {
             return;
         };
-        if let Some(m) = self.modifiers.get_mut(clone) {
-            m.0.retain(|h| !matches!(h.kind, Mk::CrystalCloneStatue { .. }));
-        }
+        self.remove_modifiers_where(clone, crate::game::RemovalReason::Consumed, |h| {
+            matches!(h.kind, Mk::CrystalCloneStatue { .. })
+        });
         if let (Some(at), Some(side)) = (self.pos(clone), self.team.get(cm).copied()) {
             for v in self.area_enemies(at, side, r::units(radius), false) {
                 self.apply_frostbite(cm, v, usize::from(fb));

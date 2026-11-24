@@ -344,13 +344,11 @@ impl World {
     }
 
     pub(crate) fn clear_assassinate_mark(&mut self, c: Entity, target: Entity) {
-        if let Some(mods) = self.modifiers.get_mut(target) {
-            let n = mods.0.len();
-            mods.0
-                .retain(|m| !(m.source == Some(c) && m.kind.effect_id() == E::ASSASSINATE_TARGET));
-            if mods.0.len() != n {
-                self.refresh_stats_of(target);
-            }
+        if self.remove_modifiers_where(target, crate::game::RemovalReason::Replaced, |m| {
+            m.source == Some(c) && m.kind.effect_id() == E::ASSASSINATE_TARGET
+        }) > 0
+        {
+            self.refresh_stats_of(target);
         }
     }
 

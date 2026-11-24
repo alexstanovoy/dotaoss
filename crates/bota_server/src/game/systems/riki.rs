@@ -235,15 +235,15 @@ impl World {
             .find(|c| c.caster == caster)
             .and_then(|c| c.ally);
         self.riki.tricks.retain(|c| c.caster != caster);
-        if let Some(m) = self.modifiers.get_mut(caster) {
-            m.0.retain(|h| h.kind != Mk::TricksOfTheTradePhase);
-        }
+        self.remove_modifiers_where(caster, crate::game::RemovalReason::Replaced, |h| {
+            h.kind == Mk::TricksOfTheTradePhase
+        });
         self.refresh_stats_of(caster);
         if let Some(host) = ally {
-            if let Some(m) = self.modifiers.get_mut(host) {
-                let id = Ef::RIKI_TRICKS_OF_THE_TRADE_ALLY;
-                m.0.retain(|h| !(h.source == Some(caster) && h.kind.effect_id() == id));
-            }
+            let id = Ef::RIKI_TRICKS_OF_THE_TRADE_ALLY;
+            self.remove_modifiers_where(host, crate::game::RemovalReason::Replaced, |h| {
+                h.source == Some(caster) && h.kind.effect_id() == id
+            });
             self.refresh_stats_of(host);
         }
     }

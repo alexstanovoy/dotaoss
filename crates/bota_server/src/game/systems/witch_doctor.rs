@@ -243,11 +243,9 @@ impl World {
     }
 
     pub(crate) fn voodoo_restoration_off(&mut self, owner: Entity) {
-        if let Some(on_it) = self.modifiers.get_mut(owner) {
-            on_it
-                .0
-                .retain(|h| !matches!(h.kind, ModifierKind::VoodooRestorationAura { .. }));
-        }
+        self.remove_modifiers_where(owner, crate::game::RemovalReason::Replaced, |h| {
+            matches!(h.kind, ModifierKind::VoodooRestorationAura { .. })
+        });
     }
 
     /// Ticks Voodoo Restoration aura: pays upkeep mana every `0.33s` (`10` ticks) and refreshes
@@ -868,11 +866,9 @@ impl World {
                 })
             })
             .unwrap_or(0);
-        if let Some(on_it) = self.modifiers.get_mut(user) {
-            on_it
-                .0
-                .retain(|h| !matches!(h.kind, ModifierKind::GrisGrisCounter { .. }));
-        }
+        self.remove_modifiers_where(user, crate::game::RemovalReason::Consumed, |h| {
+            matches!(h.kind, ModifierKind::GrisGrisCounter { .. })
+        });
         if gold > 0 {
             self.seats[seat_idx].earn_gold(gold as i32, GoldPool::Reliable);
         }

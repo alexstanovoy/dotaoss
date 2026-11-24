@@ -867,10 +867,9 @@ impl World {
                 })
             });
             if let Some(cleave_pct) = totem_cleave {
-                if let Some(mods) = self.modifiers.get_mut(by) {
-                    mods.0
-                        .retain(|held| !matches!(held.kind, ModifierKind::EnchantTotem { .. }));
-                }
+                self.remove_modifiers_where(by, crate::game::RemovalReason::Consumed, |held| {
+                    matches!(held.kind, ModifierKind::EnchantTotem { .. })
+                });
                 if self.foes(by, on) && cleave_pct > 0 && !self.wears_illusion(by) {
                     let bonus = self.aoe_bonus_of(by);
                     self.cleave(
@@ -1393,12 +1392,10 @@ impl World {
 
     /// Takes a spell's modifier from one source off a unit.
     fn take_spell(&mut self, on: Entity, ability: NeutralAbility, source: Entity) {
-        if let Some(on_it) = self.modifiers.get_mut(on) {
-            on_it.0.retain(|held| {
-                !(matches!(held.kind, ModifierKind::Spell { ability: it, .. } if it == ability)
-                    && held.source == Some(source))
-            });
-        }
+        self.remove_modifiers_where(on, crate::game::RemovalReason::Replaced, |held| {
+            matches!(held.kind, ModifierKind::Spell { ability: it, .. } if it == ability)
+                && held.source == Some(source)
+        });
     }
 
     /// Lays a strike's debuff for `ticks`. Its damage beats on whole
