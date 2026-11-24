@@ -35,6 +35,7 @@ pub mod crystal_maiden;
 pub mod death_prophet;
 pub mod earthshaker;
 pub mod gyrocopter;
+pub mod juggernaut;
 pub mod lion;
 pub mod luna;
 pub mod necrophos;
@@ -51,6 +52,7 @@ pub mod sven;
 pub mod tidehunter;
 pub mod viper;
 pub mod witch_doctor;
+pub mod wraith_king;
 
 use crate::{AbilityData, AbilityDef, EffectDef, HeroData, HeroDef};
 
@@ -87,6 +89,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     crystal_maiden::HERO,
     skywrath_mage::HERO,
     luna::HERO,
+    wraith_king::HERO,
+    juggernaut::HERO,
 ];
 
 pub use axe::{AXE, AXE_TALENTS, culling_blade_armor_bonus, one_man_army_strength};

@@ -156,6 +156,9 @@ impl World {
             if self.begin_reincarnation(entity) {
                 continue;
             }
+            if self.try_skeleton_respawn_or_wraith_delay(entity, killer) {
+                continue;
+            }
             if self.neutral_crafting.enabled
                 && let Some(camp) = self.camp_home.get(entity).and_then(|home| home.camp)
             {
@@ -323,6 +326,7 @@ impl World {
         }
         self.on_death_necrophos(entity, killer, scythe);
         self.on_death_sniper(entity, killer);
+        self.on_unit_death_wraith_king(entity, killer);
         let kind = self.kind.get(entity).copied();
         let side = self.team.get(entity).copied();
         let denied = killer
@@ -573,6 +577,24 @@ impl World {
             (false, [false, true]) => Some(Team::Radiant),
             (false, [false, false]) => None,
         };
+    }
+
+    /// Finalizes a hero death when Vampiric Spirit's Wraith Delay expires, crediting the original
+    /// killer and bypassing Reincarnation / Aegis / Wraith Delay ("Cannot reincarnate after being a Wraith").
+    pub(crate) fn bury_wraith_expired(&mut self, entity: Entity, killer: Option<Entity>) {
+        if !self.entities.contains(entity) {
+            return;
+        }
+        if let Some(hp) = self.health.get_mut(entity) {
+            hp.hp = Fixed::ZERO;
+        }
+        let fallen = [(entity, killer)];
+        self.avenge(&fallen);
+        let told = self.told_of_fall(entity, killer);
+        self.refresh_glyph_for(entity);
+        let mut events = Vec::new();
+        self.bury_entity(entity, killer, told, &mut events);
+        self.events.extend(events);
     }
 
     pub(crate) fn map2_finished(&mut self) -> bool {

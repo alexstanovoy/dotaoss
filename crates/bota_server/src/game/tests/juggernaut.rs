@@ -1,0 +1,472 @@
+//! Juggernaut (`npc_dota_hero_juggernaut`) Dota 7.42 end-to-end tests.
+
+use bota_core::{Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta};
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, HeroId, TalentSlot, Target, Team, Vec2};
+
+use super::hero_harness::{
+    HeroTestFixture, give_spell_block, grant_scepter, grant_shard, spawn_creep, stats_of,
+};
+use crate::game::{Entity, InstantAttackSpec, Modifier, World, wire_id};
+
+fn jugg_arena(enemy_offset: i32) -> HeroTestFixture {
+    HeroTestFixture::new(HeroId::JUGGERNAUT, enemy_offset)
+}
+
+fn set_jugg_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
+    let skills: Vec<u8> = f
+        .world
+        .abilities
+        .get(f.hero)
+        .map(|book| {
+            book.slots
+                .iter()
+                .map(|slot| match slot.id {
+                    AbilityId::BLADE_FURY => q,
+                    AbilityId::HEALING_WARD => w,
+                    AbilityId::BLADE_DANCE => e,
+                    AbilityId::OMNISLASH => r,
+                    _ => slot.level,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    f.set_level_and_skills(f.hero, hero_level, &skills);
+}
+
+fn learn_slot(world: &mut World, hero: Entity, slot: u8) {
+    let book = world.abilities.get_mut(hero).expect("book");
+    book.talents = book.talents.with(TalentSlot(slot));
+    world.refresh_stats();
+}
+
+fn find_healing_ward(world: &World, jugg: Entity) -> Option<Entity> {
+    world
+        .timed_summons
+        .iter()
+        .find(|s| s.owner == jugg && s.ability == AbilityId::HEALING_WARD && world.alive(s.entity))
+        .map(|s| s.entity)
+}
+
+#[test]
+fn blade_fury_start_and_end_dispel_debuff_immunity_aoe_dot_scepter_attacks_and_l15_ms() {
+    let mut f = jugg_arena(200);
+    set_jugg_skills(&mut f, 15, 4, 0, 0, 0);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(500)),
+    );
+    f.world.refresh_stats();
+
+    // Learn L15 left talent (slot 2: +45 Blade Fury Movement Speed).
+    learn_slot(&mut f.world, f.hero, 2);
+    let base_ms = stats_of(&f.world, f.hero).move_speed;
+    let base_mr = stats_of(&f.world, f.hero).magic_resist_bp;
+    let foe_hp_before = f.hp(f.foe);
+
+    // Put a basic-dispellable slow on Juggernaut before casting Blade Fury.
+    let slow = ModifierKind::StatMod {
+        effect: EffectId::CRYSTAL_NOVA,
+        dispel: CoreDispel::Basic,
+        stackable: false,
+        delta: StatDelta {
+            move_speed_pct: -40,
+            ..StatDelta::ZERO
+        },
+        flags: ModFlags::NONE,
+    };
+    f.world
+        .put_modifier(f.hero, Modifier::new(slow, Some(f.foe), None, Some(200)));
+    f.world.refresh_stats();
+    assert!(f.has_effect(f.hero, EffectId::CRYSTAL_NOVA));
+
+    // Cast Q (Blade Fury L4: 175 DPS -> 35 dmg every 0.2s = 6 ticks for 5.0s = 150 ticks).
+    f.cast(0, 0, Target::None);
+    f.step(2);
+
+    assert!(f.world.has_blade_fury(f.hero));
+    assert!(
+        f.world.disarmed(f.hero),
+        "Blade Fury must disarm Juggernaut so he cannot perform normal attack swings"
+    );
+    assert!(
+        !f.has_effect(f.hero, EffectId::CRYSTAL_NOVA),
+        "Blade Fury must apply a Basic Dispel on cast"
+    );
+    let spinning = stats_of(&f.world, f.hero);
+    assert!(
+        spinning.spell_immune,
+        "Blade Fury must grant Debuff Immunity"
+    );
+    assert!(spinning.magic_resist_bp >= 8_500 && spinning.magic_resist_bp > base_mr);
+    assert_eq!(spinning.move_speed, base_ms + Fixed::from_int(45));
+
+    // Attach a dormant basic-dispellable debuff while spinning and verify Blade Fury's end dispel
+    // removes it when the 5.0s spin finishes.
+    f.world
+        .put_modifier(f.hero, Modifier::new(slow, Some(f.foe), None, Some(300)));
+    f.step(150);
+    assert!(!f.world.has_blade_fury(f.hero));
+    assert!(!f.world.disarmed(f.hero));
+    assert!(
+        !f.has_effect(f.hero, EffectId::CRYSTAL_NOVA),
+        "Blade Fury must apply a Basic Dispel when it ends"
+    );
+    let dealt = (foe_hp_before - f.hp(f.foe)).to_int();
+    assert!(
+        (550..=670).contains(&dealt),
+        "expected ~575-620 net magical damage from L4 Blade Fury over 5.0s, got {dealt}"
+    );
+
+    // Without Scepter, Blade Fury disarms Juggernaut even against a Debuff-Immune (BKB) enemy:
+    // normal attack swings cannot begin during Blade Fury.
+    f.world.fill_pools(f.foe);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::SpellImmunity, Some(f.foe), None, Some(400)),
+    );
+    f.world.refresh_stats();
+    f.world.abilities.get_mut(f.hero).unwrap().slots[0].cooldown = 0;
+    f.cast(0, 0, Target::None);
+    f.step(2);
+    f.world.set_target(f.hero, f.foe);
+    for _ in 0..20 {
+        f.step(1);
+        assert!(
+            !matches!(
+                f.world.action.get(f.hero).unwrap().state,
+                crate::game::ActionState::Attack { .. }
+            ),
+            "disarmed Juggernaut must never enter ActionState::Attack during Blade Fury"
+        );
+    }
+    f.step(135);
+    assert!(!f.world.has_blade_fury(f.hero));
+
+    // Scepter upgrade: Blade Fury performs periodic instant attacks at 75% damage against nearby
+    // visible enemies even while Juggernaut is disarmed by Blade Fury.
+    f.world.fill_pools(f.foe);
+    grant_scepter(&mut f.world, f.hero);
+    let hp_before_scepter = f.hp(f.foe);
+    f.world.abilities.get_mut(f.hero).unwrap().slots[0].cooldown = 0;
+    f.cast(0, 0, Target::None);
+    f.step(60); // 2.0s of Scepter Blade Fury -> multiple 75% physical attacks land on BKB foe
+    let scepter_dealt = (hp_before_scepter - f.hp(f.foe)).to_int();
+    assert!(
+        scepter_dealt >= 120,
+        "Scepter Blade Fury must land physical attacks on BKB foe, dealt {scepter_dealt}"
+    );
+}
+
+#[test]
+fn healing_ward_percentage_regen_linger_hits_to_kill_shard_and_talents() {
+    let mut f = jugg_arena(1200);
+    set_jugg_skills(&mut f, 20, 0, 4, 0, 0);
+    // Wound Juggernaut to 400 HP (out of ~1500+ max HP).
+    f.world.health.get_mut(f.hero).unwrap().hp = Fixed::from_int(400);
+
+    // Cast W (Healing Ward L4: 5.0% max HP/sec in 400 radius, 1 hero hit to kill).
+    let ward_pos = f.mid + Vec2::from_ints(100, 0);
+    f.cast(0, 1, Target::Pos(ward_pos));
+    f.step(40); // 0.3s cast point (9 ticks) + 1.0s (30 ticks) for first heal beat
+
+    let ward = find_healing_ward(&f.world, f.hero).expect("Healing Ward summoned");
+    assert!(f.has_effect(f.hero, EffectId::HEALING_WARD_HEAL));
+    assert!(
+        f.hp(f.hero) > Fixed::from_int(460),
+        "Healing Ward L4 must heal >= 5% max HP per second"
+    );
+
+    // Without Shard, 1 hero attack kills the Healing Ward.
+    f.world
+        .perform_instant_attack(InstantAttackSpec::with_procs(f.foe, ward));
+    f.step(1);
+    assert!(!f.world.alive(ward), "base Healing Ward dies in 1 hero hit");
+    // Aura heal buff lingers for 2.5s (75 ticks) after the ward dies.
+    assert!(f.has_effect(f.hero, EffectId::HEALING_WARD_HEAL));
+    f.step(80);
+    assert!(!f.has_effect(f.hero, EffectId::HEALING_WARD_HEAL));
+
+    // With Shard (+1 hit to kill -> 2 hero hits, +1.5% max HP/sec -> 6.5%/s) and L10 right talent
+    // (slot 1: -12s CD: 60s -> 48s = 1440 ticks).
+    grant_shard(&mut f.world, f.hero);
+    learn_slot(&mut f.world, f.hero, 1);
+    assert_eq!(
+        f.world.ability_cooldown(f.hero, AbilityId::HEALING_WARD, 4),
+        1440
+    );
+    assert_eq!(
+        f.world
+            .ab_val(
+                f.hero,
+                bota_core::heroes::juggernaut::HEALING_WARD_DATA,
+                "healing_ward_heal_amount",
+                3,
+            )
+            .0,
+        6500 // 5.0% + 1.5% (Shard) = 6.5%
+    );
+
+    f.world.abilities.get_mut(f.hero).unwrap().slots[1].cooldown = 0;
+    f.cast(0, 1, Target::Pos(ward_pos));
+    f.step(12);
+    let shard_ward = find_healing_ward(&f.world, f.hero).expect("Shard Healing Ward summoned");
+    f.world
+        .perform_instant_attack(InstantAttackSpec::with_procs(f.foe, shard_ward));
+    f.step(1);
+    assert!(
+        f.world.alive(shard_ward),
+        "Shard Healing Ward must survive 1 hero hit"
+    );
+    f.world
+        .perform_instant_attack(InstantAttackSpec::with_procs(f.foe, shard_ward));
+    f.step(1);
+    assert!(
+        !f.world.alive(shard_ward),
+        "Shard Healing Ward must die on 2nd hero hit"
+    );
+}
+
+#[test]
+fn blade_dance_prd_crit_l20_mult_l25_lifesteal_and_break() {
+    let mut f = jugg_arena(150);
+    set_jugg_skills(&mut f, 25, 0, 0, 4, 0);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(500)),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(500)),
+    );
+    f.world.refresh_stats();
+
+    // Learn L20 right talent (slot 5: +15% Blade Dance Crit Damage -> 215%) and
+    // L25 left talent (slot 6: +40% Blade Dance Lifesteal).
+    learn_slot(&mut f.world, f.hero, 5);
+    learn_slot(&mut f.world, f.hero, 6);
+    assert_eq!(
+        f.world.ab_int(
+            f.hero,
+            bota_core::heroes::juggernaut::BLADE_DANCE_DATA,
+            "blade_dance_crit_mult",
+            3,
+        ),
+        215
+    );
+
+    // Give foe level 30 HP pool and wound Juggernaut so we can observe crits and L25 crit lifesteal.
+    f.set_level_and_skills(f.foe, 30, [0, 0, 0, 0]);
+    f.world.health.get_mut(f.hero).unwrap().hp = Fixed::from_int(300);
+
+    let mut crits = 0;
+    for _ in 0..12 {
+        let jugg_hp_before = f.hp(f.hero);
+        let foe_hp_before = f.hp(f.foe);
+        f.world
+            .perform_instant_attack(InstantAttackSpec::with_procs(f.hero, f.foe));
+        f.step(1);
+        let dealt = (foe_hp_before - f.hp(f.foe)).to_int();
+        if dealt >= 130 {
+            crits += 1;
+            assert!(
+                f.hp(f.hero) > jugg_hp_before + Fixed::from_int(50),
+                "L25 Blade Dance crit must heal Juggernaut for 40% of crit damage"
+            );
+        }
+    }
+    assert!(
+        (2..=8).contains(&crits),
+        "expected ~4 PRD crits in 12 swings at 35% chance, got {crits}"
+    );
+
+    // Break suspends Blade Dance completely (0 crits).
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(200)),
+    );
+    f.world.refresh_stats();
+    for _ in 0..10 {
+        let foe_hp_before = f.hp(f.foe);
+        f.world
+            .perform_instant_attack(InstantAttackSpec::with_procs(f.hero, f.foe));
+        f.step(1);
+        let dealt = (foe_hp_before - f.hp(f.foe)).to_int();
+        assert!(
+            dealt < 120,
+            "Broken Juggernaut must not crit, dealt {dealt}"
+        );
+    }
+}
+
+#[test]
+fn bladeform_innate_stack_gain_agi_and_ms_scaling_damage_linger_and_l10_talent() {
+    let mut f = jugg_arena(1500);
+    // 0. Freshly spawned Level 1 Juggernaut naturally has BLADEFORM at level 1, and retains it
+    //    after Cheat::ResetHero.
+    assert_eq!(
+        f.world.carried_level(f.hero, AbilityId::BLADEFORM),
+        1,
+        "freshly spawned L1 Juggernaut must have innate BLADEFORM at level 1"
+    );
+    f.world.cheats = true;
+    f.world.cheat(
+        bota_proto::SlotId(0),
+        Some(f.hero),
+        bota_proto::Cheat::ResetHero,
+        &mut Vec::new(),
+    );
+    assert_eq!(
+        f.world.carried_level(f.hero, AbilityId::BLADEFORM),
+        1,
+        "ResetHero must keep innate BLADEFORM at level 1"
+    );
+
+    set_jugg_skills(&mut f, 10, 0, 0, 0, 0);
+    let agi_0 = stats_of(&f.world, f.hero).attributes.agility;
+    let ms_0 = stats_of(&f.world, f.hero).move_speed;
+
+    // Every 2.0s (60 ticks) out of combat, Juggernaut gains 1 Bladeform stack (up to 10).
+    f.step(120); // 2 stacks
+    assert!(f.has_effect(f.hero, EffectId::BLADEFORM));
+    let st_2 = stats_of(&f.world, f.hero);
+    assert!(st_2.attributes.agility > agi_0);
+    assert!(st_2.move_speed > ms_0);
+
+    // While Broken, Bladeform's Agility and movement speed bonuses are suspended.
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(30)),
+    );
+    f.world.refresh_stats();
+    assert_eq!(
+        stats_of(&f.world, f.hero).attributes.agility,
+        agi_0,
+        "Broken Juggernaut must not gain Bladeform Agility bonus"
+    );
+    assert_eq!(
+        stats_of(&f.world, f.hero).move_speed,
+        ms_0,
+        "Broken Juggernaut must not gain Bladeform MS bonus"
+    );
+    f.world
+        .take_modifier(f.hero, ModifierKind::Broken, Some(f.foe));
+    f.world.refresh_stats();
+
+    // Taking damage applies BLADEFORM_LINGER for 2.0s (60 ticks), pausing stack gain and
+    // clearing all Bladeform stacks when the linger expires.
+    f.world
+        .push_hit(Some(f.foe), f.hero, 50, DamageKind::Pure, None);
+    f.step(1);
+    assert!(f.has_effect(f.hero, EffectId::BLADEFORM_LINGER));
+    assert!(
+        f.has_effect(f.hero, EffectId::BLADEFORM),
+        "stacks remain during the 2.0s linger"
+    );
+
+    f.step(62);
+    assert!(!f.has_effect(f.hero, EffectId::BLADEFORM_LINGER));
+    assert!(
+        !f.has_effect(f.hero, EffectId::BLADEFORM),
+        "Bladeform stacks must clear when the 2.0s linger expires"
+    );
+    assert_eq!(stats_of(&f.world, f.hero).attributes.agility, agi_0);
+
+    // L10 left talent (slot 0: -1s Bladeform Stack Gain Time -> 1.0s = 30 ticks per stack).
+    learn_slot(&mut f.world, f.hero, 0);
+    assert_eq!(
+        f.world.ab_ticks(
+            f.hero,
+            bota_core::heroes::juggernaut::BLADEFORM_DATA,
+            "stack_gain_time",
+            0,
+        ),
+        30
+    );
+}
+
+#[test]
+fn omnislash_invulnerability_dispel_jumps_early_end_linkens_and_l25_duration_talent() {
+    let mut f = jugg_arena(250);
+    set_jugg_skills(&mut f, 25, 0, 0, 4, 3);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(500)),
+    );
+    f.world.refresh_stats();
+
+    let foe_hp_before = f.hp(f.foe);
+
+    // Cast R (Omnislash L3: 3.5s = 105 ticks, +35 bonus damage, +40 AS, 1.4x attack rate).
+    f.cast(0, 4, Target::Unit(wire_id(f.foe)));
+    f.step(12); // past 0.3s cast point; initial slash lands on cast
+
+    assert!(f.world.has_omnislash(f.hero));
+    assert!(stats_of(&f.world, f.hero).invulnerable);
+    assert!(
+        f.hp(f.foe) < foe_hp_before,
+        "initial Omnislash strike must land on cast"
+    );
+
+    // Step through the 3.5s Omnislash duration: multiple jump-slashes land on `f.foe`.
+    f.step(105);
+    assert!(!f.world.has_omnislash(f.hero));
+    let total_dealt = (foe_hp_before - f.hp(f.foe)).to_int();
+    assert!(
+        total_dealt >= 600,
+        "expected >= 600 physical damage over 3.5s Omnislash, got {total_dealt}"
+    );
+
+    // Early termination when the only visible target in 425 radius dies — invisible enemies
+    // without True Sight must not be jumped to by Omnislash.
+    let creep = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(150, 0));
+    if let Some(t) = f.world.transform.get_mut(f.foe) {
+        t.pos = f.mid + Vec2::from_ints(200, 0);
+    }
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::RuneInvisibility, Some(f.foe), None, Some(200)),
+    );
+    f.world.refresh_stats();
+    f.world.refresh_sight();
+    let invis_foe_hp = f.hp(f.foe);
+    f.world.health.get_mut(creep).unwrap().hp = Fixed::from_int(10);
+    f.world.abilities.get_mut(f.hero).unwrap().slots[4].cooldown = 0;
+    f.cast(0, 4, Target::Unit(wire_id(creep)));
+    f.step(30);
+    assert!(!f.world.alive(creep));
+    assert_eq!(
+        f.hp(f.foe),
+        invis_foe_hp,
+        "Omnislash must not jump to an invisible enemy without True Sight"
+    );
+    assert!(
+        !f.world.has_omnislash(f.hero),
+        "Omnislash must end early when no visible valid targets remain within 425 radius"
+    );
+    f.world
+        .take_modifier(f.foe, ModifierKind::RuneInvisibility, Some(f.foe));
+
+    // Linken's / SpellBlock blocks Omnislash on cast.
+    if let Some(t) = f.world.transform.get_mut(f.foe) {
+        t.pos = f.mid + Vec2::from_ints(200, 0);
+    }
+    f.world.refresh_stats();
+    f.world.refresh_sight();
+    give_spell_block(&mut f.world, f.foe);
+    f.world.abilities.get_mut(f.hero).unwrap().slots[4].cooldown = 0;
+    f.cast(0, 4, Target::Unit(wire_id(f.foe)));
+    f.step(12);
+    assert!(!f.world.has_omnislash(f.hero));
+
+    // L25 right talent (slot 7: +1.0s Omnislash Duration: 3.5s -> 4.5s = 135 ticks).
+    learn_slot(&mut f.world, f.hero, 7);
+    assert_eq!(
+        f.world.ab_ticks(
+            f.hero,
+            bota_core::heroes::juggernaut::OMNI_SLASH_DATA,
+            "duration",
+            2,
+        ),
+        135
+    );
+}

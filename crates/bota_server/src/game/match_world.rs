@@ -891,6 +891,18 @@ impl World {
         if let Some(reason) = self.cast_blocked(unit, ability, def) {
             return Err(reason);
         }
+        if ability.id == bota_proto::AbilityId::REINCARNATION {
+            if !matches!(target, Target::None)
+                && !matches!(target, Target::Unit(id) if *id == wire_id(unit))
+            {
+                return Err(RejectReason::WrongTargetKind);
+            }
+            return if self.short_of_mana_for_cast(unit, ability) {
+                Err(RejectReason::NotEnoughMana)
+            } else {
+                Ok(())
+            };
+        }
         let scepter_totem = ability.id == bota_proto::AbilityId::ENCHANT_TOTEM
             && self.has_scepter(unit)
             && matches!(target, Target::None | Target::Pos(_))

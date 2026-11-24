@@ -125,6 +125,9 @@ impl World {
                 self.reflect_ability_if_echo_shell(entity, ability.id, ability.level, target);
             }
         }
+        if !blocked && ability.id == AbilityId::REINCARNATION {
+            self.finish_wk_reincarnation_cast(entity, usize::from(ability.level.saturating_sub(1)));
+        }
         if blocked {
             CastOutcome::Blocked
         } else {
@@ -148,7 +151,7 @@ impl World {
             self.on_targeted_by_spell_storm_surge(entity, target);
         }
         if let Some(mana) = self.mana.get_mut(entity) {
-            mana.mana -= Fixed::from_int(cost);
+            mana.mana = (mana.mana - Fixed::from_int(cost)).max(Fixed::ZERO);
         }
         self.consume_temp_mana(entity, cost);
         if cost > 0 {

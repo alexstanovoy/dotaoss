@@ -498,7 +498,50 @@ fn every_modifier() -> Vec<ModifierKind> {
             flags: bota_core::ModFlags::NONE,
             stackable: false,
         },
+        ModifierKind::BoneGuardSummon {
+            can_respawn: true,
+            respawn_ticks: 0,
+            bonus_hero_dmg_pct: 24,
+        },
+        ModifierKind::WraithDelay {
+            killer: None,
+            attack_speed: 55,
+            move_speed_pct: 20,
+        },
+        ModifierKind::BladeFury {
+            tick_damage: 17,
+            radius: 260,
+            move_speed: 0,
+            scepter_attack_pct: 0,
+            since: 1,
+        },
+        ModifierKind::Omnislash {
+            bonus_damage: 25,
+            bonus_as: 40,
+            radius: 425,
+            next_slash_tick: 1,
+        },
     ];
+    every.extend(
+        [
+            EffectId::WRAITHFIRE_BLAST_DOT,
+            EffectId::BONE_GUARD,
+            EffectId::WRAITHFIRE_BLAST_SKELETON_BUFF,
+            EffectId::MORTAL_STRIKE_CURSE,
+            EffectId::REINCARNATE_SLOW,
+            EffectId::HEALING_WARD_HEAL,
+            EffectId::BLADEFORM,
+            EffectId::BLADEFORM_LINGER,
+        ]
+        .into_iter()
+        .map(|effect| ModifierKind::StatMod {
+            effect,
+            dispel: bota_core::Dispel::Basic,
+            stackable: false,
+            delta: bota_core::StatDelta::ZERO,
+            flags: bota_core::ModFlags::NONE,
+        }),
+    );
     every.extend(
         [
             EffectId::WARCRY,
@@ -812,6 +855,10 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::Frostbite { .. }
             | ModifierKind::FreezingField { .. }
             | ModifierKind::CrystalCloneStatue { .. }
+            | ModifierKind::BoneGuardSummon { .. }
+            | ModifierKind::WraithDelay { .. }
+            | ModifierKind::BladeFury { .. }
+            | ModifierKind::Omnislash { .. }
             | ModifierKind::SilverEdgeBreak
             | ModifierKind::StatMod { .. }
             | ModifierKind::Periodic { .. }
@@ -1068,6 +1115,16 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
         "CrystalCloneStatue",
         "modifier_crystal_maiden_crystal_clone_statue",
     ),
+    (
+        "BoneGuardSummon",
+        "modifier_skeleton_king_bone_guard_summon",
+    ),
+    (
+        "WraithDelay",
+        "modifier_skeleton_king_reincarnation_scepter_active",
+    ),
+    ("BladeFury", "modifier_juggernaut_blade_fury"),
+    ("Omnislash", "modifier_juggernaut_omnislash"),
 ];
 
 /// A value's variant name, as its `Debug` spells it.

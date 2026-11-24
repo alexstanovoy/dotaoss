@@ -149,6 +149,11 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         let debuff_immune = modifiers.get(entity).is_some_and(has_debuff_immunity);
         now.spell_immune |= debuff_immune;
         let spell_immune = now.spell_immune;
+        let broken = modifiers.get(entity).is_some_and(|on_it| {
+            on_it.active().any(|h| {
+                !crate::game::modifier_suppressed_by_immunity(h, spell_immune) && h.kind.is_break()
+            })
+        });
         let has_item_debuff_immunity = modifiers.get(entity).is_some_and(|on_it| {
             on_it
                 .active()
@@ -332,12 +337,22 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                     now.attributes.intelligence += Fixed::from_int(i32::from(delta.int_delta));
                 }
                 ModifierKind::Stacks {
-                    stacks, per_stack, ..
+                    effect,
+                    stacks,
+                    per_stack,
+                    ..
                 } => {
                     let delta = per_stack.scaled(stacks);
                     now.attributes.strength += Fixed::from_int(i32::from(delta.str_delta));
                     now.attributes.agility += Fixed::from_int(i32::from(delta.agi_delta));
                     now.attributes.intelligence += Fixed::from_int(i32::from(delta.int_delta));
+                    if !broken && effect == EffectId::BLADEFORM && stacks > 0 {
+                        let base_agi = kind.attributes.agility
+                            + kind.per_level.attributes.agility * Fixed::from_int(levels);
+                        let hero_lvl = (levels + 1).max(1);
+                        let pct_milli = (2500 + 100 * hero_lvl) * i32::from(stacks);
+                        now.attributes.agility += base_agi * Fixed::from_ratio(pct_milli, 100_000);
+                    }
                 }
                 _ => {}
             }
@@ -389,12 +404,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             sheltered_by_fountain: kind.fountain_shelters,
             night,
             hero_level: (levels + 1).clamp(1, i32::from(u8::MAX)) as u8,
-            broken: modifiers.get(entity).is_some_and(|on_it| {
-                on_it.active().any(|h| {
-                    !crate::game::modifier_suppressed_by_immunity(h, spell_immune)
-                        && h.kind.is_break()
-                })
-            }),
+            broken,
             melee_range_bonus: carried.as_ref().map_or(0, |c| c.melee_range),
             finger_kills: held(ModifierKind::finger_kills),
             finger_per_kill: book.map_or(rules::FINGER_DAMAGE_PER_KILL, |b| {
@@ -453,6 +463,42 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 i64::from(rules::NOMINAL_BP),
             ) as i32;
             now.magic_resist_bp = bota_core::resist_both(now.magic_resist_bp, resist_bp);
+        }
+        // Wraith King's Vampiric Spirit innate lifesteal (breakable on WK, inherited by his skeletons).
+        if !wearer.broken
+            && !wearer.illusion
+            && let Some(book) = book
+            && book
+                .slots
+                .iter()
+                .any(|s| s.id == bota_proto::AbilityId::VAMPIRIC_SPIRIT && s.level > 0)
+        {
+            let val = bota_core::heroes::wraith_king::VAMPIRIC_SPIRIT_DATA.value("vampiric_aura");
+            let base = book.talented(val, 0);
+            now.lifesteal_pct += (base.0 + 500 * i32::from(wearer.hero_level)) / 1000;
+        }
+        if let Some(wk) = working().find_map(|h| match h.kind {
+            ModifierKind::BoneGuardSummon { .. } => h.source,
+            _ => None,
+        }) && let Some(wk_book) = abilities.get(wk)
+            && wk_book
+                .slots
+                .iter()
+                .any(|s| s.id == bota_proto::AbilityId::VAMPIRIC_SPIRIT && s.level > 0)
+        {
+            let wk_broken = modifiers.get(wk).is_some_and(|on_wk| {
+                let wk_immune = has_debuff_immunity(on_wk);
+                on_wk
+                    .active()
+                    .any(|h| !modifier_suppressed_by_immunity(h, wk_immune) && h.kind.is_break())
+            });
+            if !wk_broken {
+                let wk_lvl = i32::from(level.get(wk).map_or(1, |l| l.0.max(1)));
+                let val =
+                    bota_core::heroes::wraith_king::VAMPIRIC_SPIRIT_DATA.value("vampiric_aura");
+                let base = wk_book.talented(val, 0);
+                now.lifesteal_pct += (base.0 + 500 * wk_lvl) / 1000;
+            }
         }
         // Axe's One Man Army innate: +50% of final total armor as bonus Strength while solo
         // (or lingering for 3.0s). Strength does not grant armor, so there is no feedback loop.
@@ -1643,15 +1689,59 @@ fn add_modifiers<'a>(
                 add_stat_delta(now, sums, delta, flags, wearer);
             }
             ModifierKind::Stacks {
-                stacks, per_stack, ..
+                effect,
+                stacks,
+                per_stack,
+                ..
             } => {
-                add_stat_delta(
-                    now,
-                    sums,
-                    per_stack.scaled(stacks),
-                    bota_core::ModFlags::NONE,
-                    wearer,
-                );
+                if !(effect == EffectId::BLADEFORM && wearer.broken) {
+                    add_stat_delta(
+                        now,
+                        sums,
+                        per_stack.scaled(stacks),
+                        bota_core::ModFlags::NONE,
+                        wearer,
+                    );
+                }
+            }
+            ModifierKind::BoneGuardSummon { respawn_ticks, .. } => {
+                if respawn_ticks > 0 {
+                    now.out_of_world = true;
+                    now.invulnerable = true;
+                    now.hides = true;
+                    now.true_sight_immune = true;
+                    now.phased = true;
+                }
+            }
+            ModifierKind::WraithDelay {
+                attack_speed,
+                move_speed_pct,
+                ..
+            } => {
+                now.attack_speed += Fixed::from_int(i32::from(attack_speed));
+                sums.pace.change(i32::from(move_speed_pct));
+                sums.restoration_factor_bp = 0;
+                now.phased = true;
+                now.unobstructed_movement = true;
+            }
+            ModifierKind::BladeFury { move_speed, .. } => {
+                if move_speed != 0 {
+                    now.move_speed += Fixed::from_int(i32::from(move_speed));
+                }
+                if !wearer.illusion {
+                    let resist_bp = 80 * rules::NOMINAL_BP / 100;
+                    now.magic_resist_bp = bota_core::resist_both(now.magic_resist_bp, resist_bp);
+                }
+            }
+            ModifierKind::Omnislash {
+                bonus_damage,
+                bonus_as,
+                ..
+            } => {
+                now.invulnerable = true;
+                now.phased = true;
+                sums.bonus_damage += kept(wearer.illusion, i32::from(bonus_damage));
+                now.attack_speed += Fixed::from_int(i32::from(bonus_as));
             }
             ModifierKind::SpellBlock
             | ModifierKind::EchoShell

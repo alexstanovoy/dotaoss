@@ -1100,6 +1100,41 @@ macro_rules! with_modifier_kinds {
                 max_stacks: u16,
                 per_stack: $crate::StatDelta,
             },
+            259 =>
+            /// Wraith King's Bone Guard skeleton summon (`modifier_skeleton_king_bone_guard_summon`):
+            /// tracks its one-time reincarnation charge, remaining reincarnate delay ticks, and hero damage bonus %.
+            BoneGuardSummon {
+                can_respawn: bool,
+                respawn_ticks: u8,
+                bonus_hero_dmg_pct: u8,
+            },
+            260 =>
+            /// Wraith King's Vampiric Spirit Wraith death delay (`modifier_skeleton_king_reincarnation_scepter_active`):
+            /// prevents death at 1 HP, grants bonus AS/MS and phased movement, and credits `killer` on expiry.
+            WraithDelay {
+                killer: Option<bota_proto::EntityId>,
+                attack_speed: i16,
+                move_speed_pct: i16,
+            },
+            261 =>
+            /// Juggernaut's Blade Fury (`modifier_juggernaut_blade_fury`): Debuff Immunity, 80% MR,
+            /// AoE Magical pulses every 0.2s, optional Scepter spin slashes, and end Basic Dispel.
+            BladeFury {
+                tick_damage: u16,
+                radius: u16,
+                move_speed: i16,
+                scepter_attack_pct: u8,
+                since: u32,
+            },
+            262 =>
+            /// Juggernaut's Omnislash (`modifier_juggernaut_omnislash`): invulnerable jump-slash state
+            /// with bonus attack damage and attack speed at 1.4x attack rate.
+            Omnislash {
+                bonus_damage: i16,
+                bonus_as: i16,
+                radius: u16,
+                next_slash_tick: u32,
+            },
         }
     };
 }
@@ -1346,6 +1381,10 @@ impl ModifierKind {
             ModifierKind::Frostbite { .. } => EffectId::FROSTBITE,
             ModifierKind::FreezingField { .. } => EffectId::FREEZING_FIELD,
             ModifierKind::CrystalCloneStatue { .. } => EffectId::CRYSTAL_CLONE_STATUE,
+            ModifierKind::BoneGuardSummon { .. } => EffectId::BONE_GUARD_SUMMON,
+            ModifierKind::WraithDelay { .. } => EffectId::WRAITH_DELAY,
+            ModifierKind::BladeFury { .. } => EffectId::BLADE_FURY,
+            ModifierKind::Omnislash { .. } => EffectId::OMNISLASH,
         }
     }
 
@@ -1531,6 +1570,11 @@ impl ModifierKind {
             ModifierKind::SmokeScreen { .. } => kind == Control::Silence,
             ModifierKind::Frostbite { .. } => matches!(kind, Control::Root | Control::Disarm),
             ModifierKind::Swallowed { lock_ticks } => lock_ticks > 0 && kind == Control::Stun,
+            ModifierKind::BoneGuardSummon { respawn_ticks, .. } => {
+                respawn_ticks > 0 && kind == Control::Stun
+            }
+            ModifierKind::BladeFury { .. } => kind == Control::Disarm,
+            ModifierKind::Omnislash { .. } => matches!(kind, Control::Root | Control::Disarm),
             ModifierKind::Rooted => kind == Control::Root,
             ModifierKind::Disarmed => kind == Control::Disarm,
             ModifierKind::ItemBuff { .. } => {
@@ -1625,7 +1669,9 @@ impl ModifierKind {
             ModifierKind::Swallowed { lock_ticks } if lock_ticks > 0 => StatusFlags::STUNNED,
             ModifierKind::Shielded
             | ModifierKind::SpellImmunity
-            | ModifierKind::ManaDrainImmunity { .. } => StatusFlags::MAGIC_IMMUNE,
+            | ModifierKind::ManaDrainImmunity { .. }
+            | ModifierKind::BladeFury { .. }
+            | ModifierKind::Omnislash { .. } => StatusFlags::MAGIC_IMMUNE,
             ModifierKind::Slowed { .. }
             | ModifierKind::ManaDrain { ally: false, .. }
             | ModifierKind::DustRevealed { .. }

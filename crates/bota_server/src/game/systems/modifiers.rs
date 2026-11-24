@@ -39,6 +39,10 @@ fn shortened_by_resistance(kind: ModifierKind) -> bool {
         ModifierKind::Rotting { .. }
             | ModifierKind::DustRevealed { .. }
             | ModifierKind::FountainDamage { .. }
+            | ModifierKind::Periodic {
+                effect: bota_proto::EffectId::MORTAL_STRIKE_CURSE,
+                ..
+            }
     ) {
         return false;
     }
@@ -258,6 +262,25 @@ impl World {
                     lethal,
                     since,
                 );
+            }
+            ModifierKind::BladeFury { .. } => {
+                self.dispel(
+                    unit,
+                    crate::game::Dispel::Debuffs,
+                    crate::game::DispelPower::Basic,
+                );
+            }
+            ModifierKind::StatMod {
+                effect: bota_proto::EffectId::BLADEFORM_LINGER,
+                ..
+            } if reason == RemovalReason::Expired => {
+                self.remove_modifiers_where(unit, RemovalReason::Expired, |h| {
+                    h.kind.effect_id() == bota_proto::EffectId::BLADEFORM
+                });
+                self.refresh_stats_of(unit);
+            }
+            ModifierKind::WraithDelay { killer, .. } if reason == RemovalReason::Expired => {
+                self.bury_wraith_expired(unit, killer.and_then(|id| self.of_wire(id)));
             }
             _ => {}
         }

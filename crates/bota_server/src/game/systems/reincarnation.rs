@@ -5,6 +5,9 @@ use bota_proto::ItemId;
 
 impl World {
     pub(crate) fn begin_reincarnation(&mut self, unit: Entity) -> bool {
+        if self.try_wk_reincarnation(unit) {
+            return true;
+        }
         let Some(seat) = self.seat_of(unit) else {
             return false;
         };

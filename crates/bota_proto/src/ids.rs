@@ -90,6 +90,10 @@ impl HeroId {
     pub const SKYWRATH_MAGE: HeroId = HeroId(18);
     /// Luna, the Moon Rider.
     pub const LUNA: HeroId = HeroId(19);
+    /// Wraith King, Ostarion.
+    pub const WRAITH_KING: HeroId = HeroId(20);
+    /// Juggernaut, Yurnero.
+    pub const JUGGERNAUT: HeroId = HeroId(21);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -369,6 +373,26 @@ impl AbilityId {
     pub const LUNAR_BLESSING: AbilityId = AbilityId(197);
     /// Luna's Eclipse (`luna_eclipse`): repeated Lucent Beams on nearby enemies and temporary night.
     pub const ECLIPSE: AbilityId = AbilityId(198);
+    /// Wraith King's Wraithfire Blast (`skeleton_king_hellfire_blast`): homing stun, slow, and Magical DoT.
+    pub const WRAITHFIRE_BLAST: AbilityId = AbilityId(199);
+    /// Wraith King's Bone Guard (`skeleton_king_bone_guard`): charge-based skeleton summons.
+    pub const BONE_GUARD: AbilityId = AbilityId(200);
+    /// Wraith King's Mortal Strike (`skeleton_king_mortal_strike`): cooldown-based critical strike and Shard curse.
+    pub const MORTAL_STRIKE: AbilityId = AbilityId(201);
+    /// Wraith King's Vampiric Spirit (`skeleton_king_vampiric_spirit`): innate lifesteal and Wraith death delay.
+    pub const VAMPIRIC_SPIRIT: AbilityId = AbilityId(202);
+    /// Wraith King's Reincarnation (`skeleton_king_reincarnation`): resurrection ultimate and AoE slow.
+    pub const REINCARNATION: AbilityId = AbilityId(203);
+    /// Juggernaut's Blade Fury (`juggernaut_blade_fury`): debuff-immune Magical spin.
+    pub const BLADE_FURY: AbilityId = AbilityId(204);
+    /// Juggernaut's Healing Ward (`juggernaut_healing_ward`): mobile percentage-HP healing ward summon.
+    pub const HEALING_WARD: AbilityId = AbilityId(205);
+    /// Juggernaut's Blade Dance (`juggernaut_blade_dance`): passive critical strike and L25 crit lifesteal.
+    pub const BLADE_DANCE: AbilityId = AbilityId(206);
+    /// Juggernaut's Bladeform (`juggernaut_bladeform`): innate stacking base Agility and movement speed.
+    pub const BLADEFORM: AbilityId = AbilityId(207);
+    /// Juggernaut's Omnislash (`juggernaut_omni_slash`): invulnerable multi-slash ultimate.
+    pub const OMNISLASH: AbilityId = AbilityId(208);
 }
 
 /// Selects one purchasable item.
@@ -1158,6 +1182,30 @@ impl EffectId {
     pub const LUNAR_BLESSING: EffectId = EffectId(312);
     /// Luna's active Eclipse (`modifier_luna_eclipse`).
     pub const ECLIPSE: EffectId = EffectId(313);
+    /// Wraith King's Wraithfire Blast slow and Magical DoT (`modifier_skeleton_king_hellfire_blast`).
+    pub const WRAITHFIRE_BLAST_DOT: EffectId = EffectId(314);
+    /// Wraith King's Bone Guard charge counter (`modifier_skeleton_king_bone_guard`).
+    pub const BONE_GUARD: EffectId = EffectId(315);
+    /// Wraith King's Bone Guard skeleton summon marker (`modifier_skeleton_king_bone_guard_summon`).
+    pub const BONE_GUARD_SUMMON: EffectId = EffectId(316);
+    /// Wraith King's Wraithfire Blast skeleton focus buff (`modifier_skeleton_king_hellfire_blast_skeleton_buff`).
+    pub const WRAITHFIRE_BLAST_SKELETON_BUFF: EffectId = EffectId(317);
+    /// Wraith King's Mortal Strike Shard delayed Pure damage curse (`modifier_skeleton_king_curse`).
+    pub const MORTAL_STRIKE_CURSE: EffectId = EffectId(318);
+    /// Wraith King's Reincarnation AoE movement and attack slow (`modifier_skeleton_king_reincarnate_slow`).
+    pub const REINCARNATE_SLOW: EffectId = EffectId(319);
+    /// Wraith King's Vampiric Spirit Wraith death delay (`modifier_skeleton_king_reincarnation_scepter_active`).
+    pub const WRAITH_DELAY: EffectId = EffectId(320);
+    /// Juggernaut's active Blade Fury spin (`modifier_juggernaut_blade_fury`).
+    pub const BLADE_FURY: EffectId = EffectId(321);
+    /// Juggernaut's Healing Ward allied regeneration aura (`modifier_juggernaut_healing_ward_heal`).
+    pub const HEALING_WARD_HEAL: EffectId = EffectId(322);
+    /// Juggernaut's Bladeform innate Agility and MS stacks (`modifier_juggernaut_bladeform`).
+    pub const BLADEFORM: EffectId = EffectId(323);
+    /// Juggernaut's Bladeform damage linger timer (`modifier_juggernaut_bladeform_linger`).
+    pub const BLADEFORM_LINGER: EffectId = EffectId(324);
+    /// Juggernaut's active Omnislash invulnerability (`modifier_juggernaut_omnislash`).
+    pub const OMNISLASH: EffectId = EffectId(325);
 }
 
 /// An index into a unit's ability slots, as listed in

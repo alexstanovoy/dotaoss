@@ -81,7 +81,9 @@ pub fn has_debuff_immunity(on_it: &Modifiers) -> bool {
     on_it.active().any(|h| {
         matches!(
             h.kind,
-            ModifierKind::SpellImmunity | ModifierKind::ManaDrainImmunity { .. }
+            ModifierKind::SpellImmunity
+                | ModifierKind::ManaDrainImmunity { .. }
+                | ModifierKind::BladeFury { .. }
         ) || matches!(
             h.kind,
             ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }

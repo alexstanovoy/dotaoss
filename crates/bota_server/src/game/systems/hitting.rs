@@ -365,6 +365,10 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         // A blow that spares stops one short of the last point after every amplification and
         // cut, as an immortal unit does.
         let spared = blow.spares
+            || modifiers.get(blow.target).is_some_and(|m| {
+                m.active()
+                    .any(|h| matches!(h.kind, ModifierKind::WraithDelay { .. }))
+            })
             || kind.get(blow.target).is_some_and(|k| {
                 (immortal_structures && kind_def(*k).structure)
                     || (immortal_heroes && *k == UnitKind::Hero)

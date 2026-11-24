@@ -1,0 +1,698 @@
+//! Wraith King's abilities: Wraithfire Blast, Bone Guard, Mortal Strike, Vampiric Spirit, and Reincarnation.
+
+use bota_core::heroes::wraith_king::{
+    BONE_GUARD_DATA, HELLFIRE_BLAST_DATA, MORTAL_STRIKE_DATA, REINCARNATION_DATA,
+    SKELETON_WARRIOR_UNIT, VAMPIRIC_SPIRIT_DATA,
+};
+use bota_core::{
+    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, kind_def, point_ahead, rules,
+};
+use bota_proto::{
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
+    Vec2,
+};
+
+use crate::engine::Entity;
+use crate::game::{
+    Dispel, DispelPower, Landed, Level, RemovalReason, StatBonus, UnitOrder, World, wire_id,
+};
+
+impl World {
+    /// Q — Wraithfire Blast: homing projectile dealing Magical damage, stun, and slow + DoT,
+    /// ordering Wraith King's living skeletons to attack the target with bonus AS/MS.
+    pub(crate) fn cast_wraithfire_blast(&mut self, wk: Entity, lvl: usize, target: Target) -> bool {
+        let Some(uc) = self.validate_unit_cast(wk, Ab::WRAITHFIRE_BLAST, target, None, false)
+        else {
+            return false;
+        };
+        self.fire_wraithfire_blast(wk, uc.target, lvl);
+        true
+    }
+
+    pub(crate) fn fire_wraithfire_blast(&mut self, wk: Entity, on: Entity, lvl: usize) {
+        let speed = self.ab_int(wk, HELLFIRE_BLAST_DATA, "blast_speed", lvl);
+        let dmg = self.ab_int(wk, HELLFIRE_BLAST_DATA, "damage", lvl);
+        let stun = self.ab_ticks(wk, HELLFIRE_BLAST_DATA, "blast_stun_duration", lvl) as u16;
+        let dot_ticks = self.ab_ticks(wk, HELLFIRE_BLAST_DATA, "blast_dot_duration", lvl);
+        let dot_dmg = self.ab_int(wk, HELLFIRE_BLAST_DATA, "blast_dot_damage", lvl);
+        let slow_pct = self.ab_int(wk, HELLFIRE_BLAST_DATA, "blast_slow", lvl) as i16;
+        let dot_mod = Mk::Periodic {
+            effect: Ef::WRAITHFIRE_BLAST_DOT,
+            dispel: CoreDispel::Basic,
+            interval_ticks: rules::TICKS_PER_SECOND as u16,
+            amount: dot_dmg,
+            kind: Dk::Magical,
+            is_heal: false,
+            lethal: true,
+            since: self.tick,
+            delta: StatDelta {
+                move_speed_pct: slow_pct,
+                ..StatDelta::ZERO
+            },
+            flags: ModFlags::NONE,
+        };
+        self.spawn_spell_projectile(
+            wk,
+            on,
+            Ab::WRAITHFIRE_BLAST,
+            speed,
+            true,
+            dmg,
+            Dk::Magical,
+            stun,
+            Some(dot_mod),
+            dot_ticks,
+            0,
+            false,
+            true,
+        );
+        let buff_ticks = u32::from(stun).saturating_add(dot_ticks).max(30);
+        let skel_buff = Mk::StatMod {
+            effect: Ef::WRAITHFIRE_BLAST_SKELETON_BUFF,
+            dispel: CoreDispel::Basic,
+            stackable: false,
+            delta: StatDelta {
+                attack_speed: 25,
+                move_speed: 25,
+                ..StatDelta::ZERO
+            },
+            flags: ModFlags::NONE,
+        };
+        let to = self.pos(on).unwrap_or(Vec2::ZERO);
+        for skel in self.wk_skeletons_of(wk) {
+            self.apply_ability_mod(
+                skel,
+                skel_buff,
+                Some(wk),
+                Ab::WRAITHFIRE_BLAST,
+                Some(buff_ticks),
+            );
+            self.set_target(skel, on);
+            self.set_order(
+                skel,
+                UnitOrder::Attack {
+                    target: on,
+                    last_seen: to,
+                },
+            );
+            self.refresh_stats_of(skel);
+        }
+    }
+
+    fn wk_skeletons_of(&self, wk: Entity) -> Vec<Entity> {
+        self.timed_summons
+            .iter()
+            .filter(|s| s.owner == wk && s.ability == Ab::BONE_GUARD && self.alive(s.entity))
+            .filter(|s| {
+                self.modifiers.get(s.entity).is_some_and(|m| {
+                    m.active().any(|h| {
+                        matches!(
+                            h.kind,
+                            Mk::BoneGuardSummon {
+                                respawn_ticks: 0,
+                                ..
+                            }
+                        )
+                    })
+                })
+            })
+            .map(|s| s.entity)
+            .collect()
+    }
+
+    /// Current Bone Guard skeleton charges on `wk`.
+    pub(crate) fn bone_guard_charges(&self, wk: Entity) -> u16 {
+        self.modifiers
+            .get(wk)
+            .and_then(|m| {
+                m.active().find_map(|h| match h.kind {
+                    Mk::Stacks {
+                        effect: Ef::BONE_GUARD,
+                        stacks,
+                        ..
+                    } => Some(stacks),
+                    Mk::Counter {
+                        effect: Ef::BONE_GUARD,
+                        count,
+                    } => Some(count.min(u32::from(u16::MAX)) as u16),
+                    _ => None,
+                })
+            })
+            .unwrap_or(0)
+    }
+
+    fn set_bone_guard_state(&mut self, wk: Entity, charges: u16, half_creep: u16) {
+        if charges == 0 && half_creep == 0 {
+            self.remove_modifiers_where(wk, RemovalReason::Consumed, |h| {
+                h.kind.effect_id() == Ef::BONE_GUARD
+            });
+            return;
+        }
+        let kind = Mk::Stacks {
+            effect: Ef::BONE_GUARD,
+            dispel: CoreDispel::No,
+            stacks: charges,
+            max_stacks: half_creep.max(1),
+            per_stack: StatDelta::ZERO,
+        };
+        self.apply_ability_mod(wk, kind, Some(wk), Ab::BONE_GUARD, None);
+    }
+
+    /// W — Bone Guard: consumes all skeleton charges (plus L20 `min_skeleton_spawn`) to summon
+    /// Skeleton Warriors that inherit Vampiric Spirit lifesteal and reincarnate once 3.0s after dying.
+    pub(crate) fn cast_bone_guard(&mut self, wk: Entity, lvl: usize) -> bool {
+        if !self.alive(wk) {
+            return false;
+        }
+        let Some(center) = self.pos(wk) else {
+            return false;
+        };
+        let charges = i32::from(self.bone_guard_charges(wk));
+        let min_spawn = self.ab_int(wk, BONE_GUARD_DATA, "min_skeleton_spawn", lvl);
+        let count = charges.saturating_add(min_spawn);
+        if count <= 0 {
+            return false;
+        }
+        self.set_bone_guard_state(wk, 0, 0);
+        self.spawn_wk_skeletons(wk, center, lvl, count as usize, None);
+        true
+    }
+
+    pub(crate) fn spawn_wk_skeletons(
+        &mut self,
+        wk: Entity,
+        center: Vec2,
+        lvl: usize,
+        count: usize,
+        attack_target: Option<Entity>,
+    ) {
+        if count == 0 {
+            return;
+        }
+        let dur = self.ab_ticks(wk, BONE_GUARD_DATA, "skeleton_duration", lvl);
+        let bonus_dmg = self.ab_int(wk, BONE_GUARD_DATA, "talent_skeleton_damage", lvl);
+        let hero_dmg_pct = self
+            .ab_int(wk, BONE_GUARD_DATA, "skeleton_bonus_hero_damage", lvl)
+            .clamp(0, 255) as u8;
+        let base_brads = self
+            .transform
+            .get(wk)
+            .map_or(0, |t| i32::from(t.facing.brads));
+        for i in 0..count {
+            let brads = (base_brads + (i as i32) * 65_536 / (count as i32)) as u16;
+            let spot = point_ahead(center, Angle { brads }, rules::units(100));
+            let skel = self.spawn_timed_summon(
+                wk,
+                Ab::BONE_GUARD,
+                &SKELETON_WARRIOR_UNIT,
+                spot,
+                dur,
+                None,
+                24,
+            );
+            if bonus_dmg != 0 {
+                self.stat_bonus.insert(
+                    skel,
+                    StatBonus {
+                        max_hp: 0,
+                        damage: bonus_dmg,
+                    },
+                );
+            }
+            self.apply_ability_mod(
+                skel,
+                Mk::BoneGuardSummon {
+                    can_respawn: true,
+                    respawn_ticks: 0,
+                    bonus_hero_dmg_pct: hero_dmg_pct,
+                },
+                Some(wk),
+                Ab::BONE_GUARD,
+                None,
+            );
+            self.refresh_stats_of(skel);
+            self.fill_pools(skel);
+            if let Some(target) = attack_target.filter(|&t| self.alive(t))
+                && let Some(to) = self.pos(target)
+            {
+                self.set_target(skel, target);
+                self.set_order(
+                    skel,
+                    UnitOrder::Attack {
+                        target,
+                        last_seen: to,
+                    },
+                );
+            }
+        }
+    }
+
+    /// Accumulates Bone Guard charges when Wraith King (or a summon owned by him) kills a unit:
+    /// 1 charge per 2 creep kills, 2 charges per enemy hero kill. Suspended while Broken.
+    pub(crate) fn on_unit_death_wraith_king(&mut self, fallen: Entity, killer: Option<Entity>) {
+        let Some(k) = killer else { return };
+        let Some(fallen_kind) = self.kind.get(fallen).copied() else {
+            return;
+        };
+        if kind_def(fallen_kind).structure
+            || matches!(fallen_kind, UnitKind::Ward | UnitKind::Courier)
+            || self.wears_illusion(fallen)
+        {
+            return;
+        }
+        let wk = if self.carried_level(k, Ab::BONE_GUARD) > 0 {
+            Some(k)
+        } else {
+            self.owner.get(k).and_then(|&slot| {
+                self.seats
+                    .iter()
+                    .find(|s| s.slot == slot)
+                    .and_then(|s| s.unit)
+            })
+        };
+        let Some(wk) = wk else { return };
+        let bg_level = self.carried_level(wk, Ab::BONE_GUARD);
+        if bg_level == 0 || !self.alive(wk) || self.wears_illusion(wk) || self.broken(wk) {
+            return;
+        }
+        let lvl = usize::from(bg_level - 1);
+        let max_charges = self
+            .ab_int(wk, BONE_GUARD_DATA, "max_skeleton_charges", lvl)
+            .clamp(0, i32::from(u16::MAX)) as u16;
+        let (cur_charges, cur_half) = self
+            .modifiers
+            .get(wk)
+            .and_then(|m| {
+                m.active().find_map(|h| match h.kind {
+                    Mk::Stacks {
+                        effect: Ef::BONE_GUARD,
+                        stacks,
+                        max_stacks,
+                        ..
+                    } => Some((stacks, u16::from(max_stacks == 2))),
+                    Mk::Counter {
+                        effect: Ef::BONE_GUARD,
+                        count,
+                    } => Some((count.min(u32::from(u16::MAX)) as u16, 0)),
+                    _ => None,
+                })
+            })
+            .unwrap_or((0, 0));
+        if cur_charges >= max_charges {
+            return;
+        }
+        let is_enemy_hero =
+            fallen_kind == UnitKind::Hero && self.team.get(fallen) != self.team.get(wk);
+        let (next_charges, next_half) = if is_enemy_hero {
+            (cur_charges.saturating_add(2).min(max_charges), cur_half)
+        } else if cur_half > 0 {
+            (cur_charges.saturating_add(1).min(max_charges), 0)
+        } else {
+            (cur_charges, 1)
+        };
+        let half_tag = if next_charges >= max_charges || next_half == 0 {
+            1
+        } else {
+            2
+        };
+        self.set_bone_guard_state(wk, next_charges, half_tag);
+    }
+
+    /// Applies Mortal Strike Shard curse on `on` when Wraith King lands a Mortal Strike crit,
+    /// starting the ability's slot cooldown.
+    pub(crate) fn on_mortal_strike_landed(&mut self, wk: Entity, on: Entity, blow: &Landed) {
+        if !blow.critical || self.broken(wk) || self.wears_illusion(wk) {
+            return;
+        }
+        let Some((slot_idx, level)) = self.abilities.get(wk).and_then(|b| {
+            b.slots
+                .iter()
+                .enumerate()
+                .find(|(_, s)| s.id == Ab::MORTAL_STRIKE && s.level > 0 && s.cooldown == 0)
+                .map(|(i, s)| (i, s.level))
+        }) else {
+            return;
+        };
+        let cd = self.ability_cooldown(wk, Ab::MORTAL_STRIKE, level);
+        if let Some(book) = self.abilities.get_mut(wk)
+            && let Some(slot) = book.slots.get_mut(slot_idx)
+        {
+            slot.cooldown = cd;
+        }
+        if self.has_shard(wk) && self.alive(on) && blow.amount > 0 {
+            let lvl = usize::from(level - 1);
+            let delay_ticks = self
+                .ab_ticks(wk, MORTAL_STRIKE_DATA, "curse_delay", lvl)
+                .max(1);
+            let dmg_pct = self.ab_int(wk, MORTAL_STRIKE_DATA, "curse_damage_pct", lvl);
+            let curse_dmg = (i64::from(blow.amount) * i64::from(dmg_pct) / 100).max(1) as i32;
+            let curse = Mk::Periodic {
+                effect: Ef::MORTAL_STRIKE_CURSE,
+                dispel: CoreDispel::Basic,
+                interval_ticks: delay_ticks.min(u32::from(u16::MAX)) as u16,
+                amount: curse_dmg,
+                kind: Dk::Pure,
+                is_heal: false,
+                lethal: true,
+                since: self.tick,
+                delta: StatDelta::ZERO,
+                flags: ModFlags::NONE,
+            };
+            self.apply_ability_mod(on, curse, Some(wk), Ab::MORTAL_STRIKE, Some(delay_ticks));
+        }
+    }
+
+    /// Vampiric Spirit lifesteal percentage for `wk` (`0` when Broken or unlearned).
+    pub(crate) fn vampiric_spirit_lifesteal_pct(&self, wk: Entity) -> i32 {
+        if self.broken(wk) || self.carried_level(wk, Ab::VAMPIRIC_SPIRIT) == 0 {
+            return 0;
+        }
+        let val = VAMPIRIC_SPIRIT_DATA.value("vampiric_aura");
+        let base = self.talented(wk, val, 0);
+        let hero_lvl = i32::from(self.level.get(wk).map_or(1, |Level(l)| *l));
+        (base.0 + 500 * hero_lvl) / 1000
+    }
+
+    /// Heals Wraith King via Vampiric Spirit lifesteal when his Mortal Strike Shard curse deals damage.
+    pub(crate) fn on_damage_wraith_king(&mut self, felt: &[Landed]) {
+        for blow in felt {
+            if blow.inflictor == Some(Inflictor::Ability(Ab::MORTAL_STRIKE))
+                && blow.amount > 0
+                && let Some(wk) = blow.source
+                && self.alive(wk)
+            {
+                let ls_pct = self.vampiric_spirit_lifesteal_pct(wk);
+                if ls_pct > 0 {
+                    let creep_pct = if self.kind.get(blow.target) == Some(&UnitKind::Hero) {
+                        100
+                    } else {
+                        rules::LIFESTEAL_CREEP_PCT
+                    };
+                    let heal_amt = (i64::from(blow.amount)
+                        * i64::from(ls_pct)
+                        * i64::from(creep_pct)
+                        / 10_000) as i32;
+                    if heal_amt > 0 {
+                        let healed = super::restoration::heal(
+                            wk,
+                            Fixed::from_int(heal_amt),
+                            None,
+                            &self.stats,
+                            &mut self.health,
+                            &mut self.modifiers,
+                        );
+                        if healed > Fixed::ZERO {
+                            self.tell_healed(
+                                (wk, Inflictor::Ability(Ab::VAMPIRIC_SPIRIT)),
+                                wk,
+                                healed.to_int(),
+                                0,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pub(crate) fn has_wraith_delay(&self, unit: Entity) -> bool {
+        self.modifiers
+            .get(unit)
+            .is_some_and(|m| m.active().any(|h| matches!(h.kind, Mk::WraithDelay { .. })))
+    }
+
+    /// Intercepts fatal damage in `bury` for either a Bone Guard skeleton's 1-time 3.0s
+    /// reincarnation or Vampiric Spirit's Wraith Delay on Wraith King (or an allied hero in his
+    /// Scepter aura).
+    pub(crate) fn try_skeleton_respawn_or_wraith_delay(
+        &mut self,
+        entity: Entity,
+        killer: Option<Entity>,
+    ) -> bool {
+        // 1. Bone Guard skeleton 1-time reincarnation after 3.0s (`reincarnate_time`).
+        let can_skel_respawn = self.modifiers.get(entity).is_some_and(|m| {
+            m.active().any(|h| {
+                matches!(
+                    h.kind,
+                    Mk::BoneGuardSummon {
+                        can_respawn: true,
+                        respawn_ticks: 0,
+                        ..
+                    }
+                )
+            })
+        });
+        if can_skel_respawn {
+            let wait = self
+                .ab_ticks(entity, BONE_GUARD_DATA, "reincarnate_time", 0)
+                .clamp(1, u32::from(u8::MAX)) as u8;
+            self.cancel_action(entity);
+            self.set_order(entity, UnitOrder::Idle);
+            self.target.remove(entity);
+            self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
+                !matches!(h.kind, Mk::BoneGuardSummon { .. } | Mk::TimedLife)
+                    && h.kind.effect_id() != Ef::WRAITHFIRE_BLAST_SKELETON_BUFF
+            });
+            if let Some(mods) = self.modifiers.get_mut(entity) {
+                for h in &mut mods.0 {
+                    if let Mk::BoneGuardSummon {
+                        can_respawn,
+                        respawn_ticks,
+                        ..
+                    } = &mut h.kind
+                    {
+                        *can_respawn = false;
+                        *respawn_ticks = wait;
+                    }
+                }
+            }
+            if let Some(hp) = self.health.get_mut(entity) {
+                hp.hp = Fixed::ONE;
+            }
+            self.carry_fights_on(entity);
+            self.refresh_stats_of(entity);
+            return true;
+        }
+
+        // 2. Vampiric Spirit Wraith Delay on lethal damage when Reincarnation/Aegis did not fire.
+        if !self.is_real_hero(entity) || self.has_wraith_delay(entity) {
+            return false;
+        }
+        let wk_source = if self.carried_level(entity, Ab::VAMPIRIC_SPIRIT) > 0
+            && !self.broken(entity)
+        {
+            Some(entity)
+        } else {
+            let (Some(at), Some(side)) = (self.pos(entity), self.team.get(entity).copied()) else {
+                return false;
+            };
+            self.entities.iter().find(|&ally| {
+                ally != entity
+                    && self.alive(ally)
+                    && self.team.get(ally) == Some(&side)
+                    && !self.wears_illusion(ally)
+                    && !self.broken(ally)
+                    && self.carried_level(ally, Ab::VAMPIRIC_SPIRIT) > 0
+                    && self.has_scepter(ally)
+                    && {
+                        let r = self.ab_aoe(ally, VAMPIRIC_SPIRIT_DATA, "scepter_aura_radius", 0);
+                        self.pos(ally)
+                            .is_some_and(|p| p.within(at, rules::units(r)))
+                    }
+            })
+        };
+        let Some(wk) = wk_source else {
+            return false;
+        };
+        let dur_ticks = self
+            .ab_ticks(wk, VAMPIRIC_SPIRIT_DATA, "duration", 0)
+            .max(1);
+        let bonus_as = self.ab_int(wk, VAMPIRIC_SPIRIT_DATA, "scepter_attack_speed", 0) as i16;
+        let bonus_ms_pct =
+            self.ab_int(wk, VAMPIRIC_SPIRIT_DATA, "scepter_move_speed_pct", 0) as i16;
+        if let Some(hp) = self.health.get_mut(entity) {
+            hp.hp = Fixed::ONE;
+        }
+        self.dispel(entity, Dispel::Debuffs, DispelPower::Basic);
+        self.apply_ability_mod(
+            entity,
+            Mk::WraithDelay {
+                killer: killer.map(wire_id),
+                attack_speed: bonus_as,
+                move_speed_pct: bonus_ms_pct,
+            },
+            Some(wk),
+            Ab::VAMPIRIC_SPIRIT,
+            Some(dur_ticks),
+        );
+        self.refresh_stats_of(entity);
+        true
+    }
+
+    /// Passive Reincarnation trigger on lethal damage (runs before Aegis and before Wraith Delay).
+    pub(crate) fn try_wk_reincarnation(&mut self, unit: Entity) -> bool {
+        let Some(seat) = self.seat_of(unit) else {
+            return false;
+        };
+        if self.wears_illusion(unit) || self.has_wraith_delay(unit) {
+            return false;
+        }
+        let Some(at) = self.pos(unit) else {
+            return false;
+        };
+        let Some((slot_idx, level)) = self.abilities.get(unit).and_then(|b| {
+            b.slots
+                .iter()
+                .enumerate()
+                .find(|(_, s)| s.id == Ab::REINCARNATION && s.level > 0 && s.cooldown == 0)
+                .map(|(i, s)| (i, s.level))
+        }) else {
+            return false;
+        };
+        let cost = self.ability_mana_cost(unit, Ab::REINCARNATION, level);
+        if self.mana.get(unit).map_or(0, |m| m.mana.to_int()) < cost {
+            return false;
+        }
+        let cd = self.ability_cooldown(unit, Ab::REINCARNATION, level);
+        if let Some(mana) = self.mana.get_mut(unit) {
+            mana.mana = (mana.mana - Fixed::from_int(cost)).max(Fixed::ZERO);
+        }
+        self.consume_temp_mana(unit, cost);
+        if let Some(book) = self.abilities.get_mut(unit)
+            && let Some(slot) = book.slots.get_mut(slot_idx)
+        {
+            slot.cooldown = cd;
+        }
+        self.tell_ability_triggered(unit, Ab::REINCARNATION);
+        let lvl = usize::from(level - 1);
+        self.trigger_wk_reincarnation_at(unit, seat, lvl, at);
+        true
+    }
+
+    /// R — Reincarnation active self-cast: validates self-cast before [`World::pay_for_ability`],
+    /// then [`World::finish_wk_reincarnation_cast`] lays Wraith King down.
+    pub(crate) fn cast_reincarnation(&mut self, wk: Entity, _lvl: usize, target: Target) -> bool {
+        (matches!(target, Target::None) || target == Target::Unit(wire_id(wk)))
+            && self.seat_of(wk).is_some()
+            && self.alive(wk)
+            && !self.wears_illusion(wk)
+            && !self.has_wraith_delay(wk)
+            && self.pos(wk).is_some()
+    }
+
+    pub(crate) fn finish_wk_reincarnation_cast(&mut self, wk: Entity, lvl: usize) {
+        let (Some(seat), Some(at)) = (self.seat_of(wk), self.pos(wk)) else {
+            return;
+        };
+        self.trigger_wk_reincarnation_at(wk, seat, lvl, at);
+    }
+
+    fn trigger_wk_reincarnation_at(&mut self, wk: Entity, seat: usize, lvl: usize, at: Vec2) {
+        let radius = self.ab_int(wk, REINCARNATION_DATA, "slow_radius", lvl);
+        let ms_slow = self.ab_int(wk, REINCARNATION_DATA, "movespeed", lvl) as i16;
+        let as_slow = self.ab_int(wk, REINCARNATION_DATA, "attackslow", lvl) as i16;
+        let slow_ticks = self.ab_ticks(wk, REINCARNATION_DATA, "slow_duration", lvl);
+        let skel_per_hero = self
+            .ab_int(wk, REINCARNATION_DATA, "shard_skeleton_count", lvl)
+            .max(0) as usize;
+        let cast_blast = self.ab_int(wk, REINCARNATION_DATA, "trigger_wraithfire_blast", lvl) > 0;
+        let bg_lvl = usize::from(self.carried_level(wk, Ab::BONE_GUARD).max(1) - 1);
+        let wf_level = self.carried_level(wk, Ab::WRAITHFIRE_BLAST);
+        let slow_mod = Mk::StatMod {
+            effect: Ef::REINCARNATE_SLOW,
+            dispel: CoreDispel::Basic,
+            stackable: false,
+            delta: StatDelta {
+                move_speed_pct: ms_slow,
+                attack_speed: as_slow,
+                ..StatDelta::ZERO
+            },
+            flags: ModFlags::NONE,
+        };
+        for enemy in self.enemies_in_radius(wk, at, radius, false) {
+            self.apply_ability_mod(
+                enemy,
+                slow_mod,
+                Some(wk),
+                Ab::REINCARNATION,
+                Some(slow_ticks),
+            );
+            self.refresh_stats_of(enemy);
+            if self.is_real_hero(enemy) {
+                if skel_per_hero > 0
+                    && let Some(epos) = self.pos(enemy)
+                {
+                    self.spawn_wk_skeletons(wk, epos, bg_lvl, skel_per_hero, Some(enemy));
+                }
+                if cast_blast && wf_level > 0 {
+                    self.fire_wraithfire_blast(wk, enemy, usize::from(wf_level - 1));
+                }
+            }
+        }
+        let delay = self
+            .ab_ticks(wk, REINCARNATION_DATA, "reincarnate_time", lvl)
+            .max(1);
+        self.teardown_unit_combat_state(wk, crate::game::TeardownReason::Reincarnation);
+        self.carry_fights_on(wk);
+        self.seats[seat].reincarnating_at = Some(at);
+        self.lay_hero_down(seat, delay);
+    }
+
+    /// Per-tick Wraith King update: skeleton 3.0s reincarnation timers and idle target acquisition.
+    pub(crate) fn tick_wraith_king(&mut self) {
+        let summons: Vec<Entity> = self
+            .timed_summons
+            .iter()
+            .filter(|s| s.ability == Ab::BONE_GUARD && self.alive(s.entity))
+            .map(|s| s.entity)
+            .collect();
+        for skel in summons {
+            let mut finished_respawn = false;
+            let mut active = false;
+            if let Some(mods) = self.modifiers.get_mut(skel) {
+                for h in &mut mods.0 {
+                    if let Mk::BoneGuardSummon { respawn_ticks, .. } = &mut h.kind {
+                        if *respawn_ticks > 0 {
+                            *respawn_ticks -= 1;
+                            if *respawn_ticks == 0 {
+                                finished_respawn = true;
+                                active = true;
+                            }
+                        } else {
+                            active = true;
+                        }
+                    }
+                }
+            }
+            if finished_respawn {
+                self.refresh_stats_of(skel);
+                self.fill_pools(skel);
+            }
+            if active
+                && self
+                    .orders
+                    .get(skel)
+                    .is_some_and(|o| matches!(o.current, UnitOrder::Idle))
+                && self.target_of(skel).is_none_or(|t| !self.alive(t))
+                && let Some(pos) = self.pos(skel)
+            {
+                let foe = self
+                    .enemies_in_radius(skel, pos, 600, true)
+                    .into_iter()
+                    .min_by_key(|&e| self.pos(e).map_or(i64::MAX, |p| p.distance_squared(pos)));
+                if let Some(target) = foe
+                    && let Some(to) = self.pos(target)
+                {
+                    self.set_target(skel, target);
+                    self.set_order(
+                        skel,
+                        UnitOrder::Attack {
+                            target,
+                            last_seen: to,
+                        },
+                    );
+                }
+            }
+        }
+    }
+}

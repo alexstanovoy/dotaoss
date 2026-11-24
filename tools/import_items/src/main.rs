@@ -92,6 +92,8 @@ const HEROES: &[(&str, &str)] = &[
     ("npc_dota_hero_crystal_maiden", "crystal_maiden"),
     ("npc_dota_hero_skywrath_mage", "skywrath_mage"),
     ("npc_dota_hero_luna", "luna"),
+    ("npc_dota_hero_skeleton_king", "wraith_king"),
+    ("npc_dota_hero_juggernaut", "juggernaut"),
 ];
 
 fn hero_keys() -> Vec<&'static str> {

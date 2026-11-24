@@ -1327,6 +1327,8 @@ impl World {
         self.tick_razor();
         self.tick_crystal_maiden();
         self.tick_luna();
+        self.tick_wraith_king();
+        self.tick_juggernaut();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1708,6 +1710,8 @@ impl World {
         self.record_exorcism_damage(&felt);
         self.on_damage_gyrocopter(&felt);
         self.on_damage_skywrath_mage(&felt);
+        self.on_damage_wraith_king(&felt);
+        self.on_damage_juggernaut(&felt);
         self.note_hurt(&felt);
         self.tell_of(&felt, events);
         let missed: Vec<Missed> = self.missed.drain(..).collect();

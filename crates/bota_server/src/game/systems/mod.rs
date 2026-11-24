@@ -37,6 +37,7 @@ pub(crate) mod item_wave_b;
 mod item_wave_c;
 mod item_wave_d;
 mod item_wave_e;
+mod juggernaut;
 mod jungle;
 mod lair;
 mod lane_ai;
@@ -91,6 +92,7 @@ mod walk;
 mod ward;
 mod wave;
 mod witch_doctor;
+mod wraith_king;
 
 pub use applied::*;
 pub use aura::*;
@@ -111,6 +113,7 @@ pub use regen::*;
 pub use spawn::*;
 pub use spell_block::BlockActivation;
 pub use stats::*;
+pub(crate) use strike::InstantAttackSpec;
 pub use target::*;
 pub use visibility::*;
 

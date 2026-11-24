@@ -1015,6 +1015,12 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(AbilityId::LUCENT_BEAM, cast_lucent_beam),
     cast_self!(AbilityId::LUNAR_ORBIT, cast_lunar_orbit),
     cast_targeted!(AbilityId::ECLIPSE, cast_eclipse),
+    cast_targeted!(AbilityId::WRAITHFIRE_BLAST, cast_wraithfire_blast),
+    cast_self!(AbilityId::BONE_GUARD, cast_bone_guard),
+    cast_targeted!(AbilityId::REINCARNATION, cast_reincarnation),
+    cast_self!(AbilityId::BLADE_FURY, cast_blade_fury),
+    cast_targeted!(AbilityId::HEALING_WARD, cast_healing_ward),
+    cast_targeted!(AbilityId::OMNISLASH, cast_omnislash),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

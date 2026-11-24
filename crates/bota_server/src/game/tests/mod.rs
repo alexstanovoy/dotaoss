@@ -58,6 +58,7 @@ mod item_wave_c;
 mod item_wave_d;
 mod item_wave_e;
 mod items;
+mod juggernaut;
 mod jungle;
 mod kill_credit;
 mod lion;
@@ -117,6 +118,7 @@ mod wards;
 mod wave_f2a;
 mod waves;
 mod witch_doctor;
+mod wraith_king;
 
 mod roshan;
 mod roshan_loot;

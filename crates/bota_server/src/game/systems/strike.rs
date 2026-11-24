@@ -414,11 +414,26 @@ impl World {
                     .iter()
                     .any(|state| NeutralAbility::of(state.id) == Some(NeutralAbility::Piercing))
             });
-        if piercing {
+        let base_pct = if piercing {
             class_pct(AttackClass::Piercing, to)
         } else {
             bota_core::attack_class_pct(from, to)
+        };
+        if let Some(hero_bonus_pct) = self.modifiers.get(attacker).and_then(|m| {
+            m.active().find_map(|h| match h.kind {
+                ModifierKind::BoneGuardSummon {
+                    bonus_hero_dmg_pct, ..
+                } => Some(i32::from(bonus_hero_dmg_pct)),
+                _ => None,
+            })
+        }) {
+            if bota_core::kind_def(to).structure {
+                return base_pct * 65 / 100;
+            } else if to == UnitKind::Hero {
+                return base_pct * (100 + hero_bonus_pct) / 100;
+            }
         }
+        base_pct
     }
 
     /// The strikes a unit holds, by place: its own passives (a neutral's, unless broken), then
@@ -681,6 +696,70 @@ impl World {
                 break;
             }
         }
+        // Hero passive critical strikes: Wraith King's Mortal Strike (cooldown-based) and
+        // Juggernaut's Blade Dance (PRD-based).
+        if !self.broken(attacker) && self.foes(attacker, on) {
+            if !self.wears_illusion(attacker)
+                && let Some(level) = self.abilities.get(attacker).and_then(|b| {
+                    b.slots
+                        .iter()
+                        .find(|s| {
+                            s.id == bota_proto::AbilityId::MORTAL_STRIKE
+                                && s.level > 0
+                                && s.cooldown == 0
+                        })
+                        .map(|s| s.level)
+                })
+            {
+                let mult = self.ab_int(
+                    attacker,
+                    bota_core::heroes::wraith_king::MORTAL_STRIKE_DATA,
+                    "crit_mult",
+                    usize::from(level - 1),
+                );
+                if mult > boost.crit_pct {
+                    boost.crit_pct = mult;
+                }
+                boost.critical = true;
+            }
+            if let Some((slot_idx, level)) = self.abilities.get(attacker).and_then(|b| {
+                b.slots
+                    .iter()
+                    .enumerate()
+                    .find(|(_, s)| s.id == bota_proto::AbilityId::BLADE_DANCE && s.level > 0)
+                    .map(|(i, s)| (i, s.level))
+            }) {
+                let lvl = usize::from(level - 1);
+                let chance = self.ab_int(
+                    attacker,
+                    bota_core::heroes::juggernaut::BLADE_DANCE_DATA,
+                    "blade_dance_crit_chance",
+                    lvl,
+                );
+                let mult = self.ab_int(
+                    attacker,
+                    bota_core::heroes::juggernaut::BLADE_DANCE_DATA,
+                    "blade_dance_crit_mult",
+                    lvl,
+                );
+                let odds = Odds::percent(u8::try_from(chance.clamp(0, 100)).unwrap_or(0));
+                let rng = &self.rng;
+                let bank = self.prd.get_or_insert_with(attacker, Default::default);
+                let prd = bank.crit.at(slot_idx, || {
+                    PseudoRandom::new(rng.for_unit(
+                        Purpose::Crit,
+                        wire_id(attacker),
+                        slot_idx as u8,
+                    ))
+                });
+                if prd.roll(odds) {
+                    if mult > boost.crit_pct {
+                        boost.crit_pct = mult;
+                    }
+                    boost.critical = true;
+                }
+            }
+        }
         boost.proc = self.conditional_proc(attacker, on, &sources);
         boost.chain = self.roll_chain(attacker, on, &sources);
         boost.split = self.roll_split(attacker, on, &sources);
@@ -929,6 +1008,8 @@ impl World {
             // An attack's own blow is physical; the magic riding with it is
             // a blow of its own, which lifesteal leaves alone.
             self.lifesteal(by, on, blow.stolen);
+            self.on_mortal_strike_landed(by, on, blow);
+            self.on_blade_dance_crit_landed(by, blow);
             if blow.inflictor != Some(Inflictor::Ability(bota_proto::AbilityId::HEADSHOT)) {
                 self.return_attack(by, on, blow.dealt);
                 self.on_attack_landed_counter_helix(by, on);
