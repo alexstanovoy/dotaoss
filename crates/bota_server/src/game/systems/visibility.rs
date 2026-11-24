@@ -25,10 +25,12 @@ pub struct SightCx<'a> {
     /// Sight strikes showed the sides struck at.
     pub exposure: &'a Table<Exposure>,
     /// Sight shown around a spot for a while, unobstructed where it flies: where a Town
-    /// Portal Scroll lands, a reincarnation's, and every FOW viewer.
+    /// Portal Scroll lands, a reincarnation's, and projectile/ability temporary sights.
     pub scroll_sights: &'a [(Team, Vec2, i32, bool)],
+    /// Active FOW viewers (with optional True Sight radius, e.g. Gem of True Sight active scan).
+    pub fow_viewers: &'a [FowViewer],
     /// Extra vision + True Sight sources: `(team, at, vision_radius, true_sight_radius, flying)`
-    /// (active Gem of True Sight scans and dropped Gems on the ground).
+    /// (dropped Gems on the ground and Wave D True Sight zones).
     pub extra_true_sights: &'a [(Team, Vec2, i32, i32, bool)],
     /// The tick being worked out, for which of that sight still shows.
     pub tick: u32,
@@ -140,6 +142,7 @@ pub fn visibility_system(cx: SightCx<'_>) {
         sight_block,
         exposure,
         scroll_sights,
+        fow_viewers,
         extra_true_sights,
         tick,
         visibility,
@@ -188,6 +191,16 @@ pub fn visibility_system(cx: SightCx<'_>) {
     sight.gather_exposures(exposure, tick, ground);
     for &(side, at, radius, flying) in scroll_sights {
         sight.viewers.push(reveal(side, at, radius, flying, ground));
+    }
+    for viewer in fow_viewers {
+        let mut entry = reveal(viewer.side, viewer.at, viewer.radius, viewer.flying, ground);
+        entry.true_sight = viewer.true_sight_radius;
+        if viewer.radius > 0 {
+            sight.viewers.push(entry);
+        }
+        if viewer.true_sight_radius > Fixed::ZERO {
+            sight.true_viewers.push(entry);
+        }
     }
     for &(side, at, vision_radius, true_sight_radius, flying) in extra_true_sights {
         let mut viewer = reveal(side, at, vision_radius, flying, ground);
@@ -423,9 +436,9 @@ impl SightScratch {
     }
 }
 
-/// FOW viewers shown at once at most: a hook's latch leaves one for 4 s, so a handful show in
-/// a match; the bound keeps a flood of them bounded.
-pub const MAX_FOW_VIEWERS: usize = 64;
+/// Maximum concurrent FOW viewers across a match (bounded DoS cap against `-wtf` spam of
+/// Crystal Nova, Gem of True Sight active scans, Homing Missile vision, hooks, etc.).
+pub const MAX_FOW_VIEWERS: usize = 128;
 
 /// The viewer a circle of sight shown to a side stands for: a scroll's
 /// landing, which flies, or a strike's circle.
@@ -458,23 +471,48 @@ fn true_sight_bound(hull: Option<&Hull>, kind: Option<UnitKind>) -> Fixed {
 impl World {
     /// Gives a side unobstructed sight `radius` around `at` for `ticks`:
     /// Dota's FOW viewer, which a hook's latch leaves. With
-    /// [`MAX_FOW_VIEWERS`] showing, the one that ends soonest goes.
+    /// [`MAX_FOW_VIEWERS`] showing, the oldest viewer is evicted.
     pub fn add_fow_viewer(&mut self, side: Team, at: Vec2, radius: i32, ticks: u32) {
-        self.push_fow_viewer(side, at, radius, ticks, true);
+        self.push_fow_viewer(side, at, radius, Fixed::ZERO, ticks, true);
+    }
+
+    /// Gives a side unobstructed sight `vision_radius` and True Sight `true_sight_radius`
+    /// around `at` for `duration_ticks` (e.g. Gem of True Sight active scan).
+    pub fn add_fow_viewer_with_truesight(
+        &mut self,
+        side: Team,
+        at: Vec2,
+        vision_radius: i32,
+        true_sight_radius: Fixed,
+        duration_ticks: u32,
+    ) {
+        self.push_fow_viewer(
+            side,
+            at,
+            vision_radius,
+            true_sight_radius,
+            duration_ticks,
+            true,
+        );
     }
 
     /// Gives a side ground sight `radius` around `at` for `ticks` (blocked by
     /// higher ground and trees): Sentry Ward placement vision and hero death linger.
     pub fn add_ground_fow_viewer(&mut self, side: Team, at: Vec2, radius: i32, ticks: u32) {
-        self.push_fow_viewer(side, at, radius, ticks, false);
+        self.push_fow_viewer(side, at, radius, Fixed::ZERO, ticks, false);
     }
 
-    fn push_fow_viewer(&mut self, side: Team, at: Vec2, radius: i32, ticks: u32, flying: bool) {
-        if self.fow_viewers.len() >= MAX_FOW_VIEWERS
-            && let Some(soonest) =
-                (0..self.fow_viewers.len()).min_by_key(|&at| self.fow_viewers[at].until)
-        {
-            self.fow_viewers.remove(soonest);
+    fn push_fow_viewer(
+        &mut self,
+        side: Team,
+        at: Vec2,
+        radius: i32,
+        true_sight_radius: Fixed,
+        ticks: u32,
+        flying: bool,
+    ) {
+        if self.fow_viewers.len() >= MAX_FOW_VIEWERS {
+            self.fow_viewers.remove(0);
         }
         self.fow_viewers.push(FowViewer {
             side,
@@ -482,17 +520,14 @@ impl World {
             radius,
             until: self.tick + ticks,
             flying,
+            true_sight_radius,
         });
     }
 
-    /// The sight every FOW viewer still showing gives, as a side, a spot, a
-    /// radius, and whether it flies; those that have run out go.
-    pub fn fow_viewer_sights(&mut self) -> impl Iterator<Item = (Team, Vec2, i32, bool)> + '_ {
+    /// Drops any FOW viewers whose duration has expired.
+    pub(crate) fn expire_fow_viewers(&mut self) {
         let tick = self.tick;
         self.fow_viewers.retain(|viewer| viewer.until > tick);
-        self.fow_viewers
-            .iter()
-            .map(|viewer| (viewer.side, viewer.at, viewer.radius, viewer.flying))
     }
 }
 

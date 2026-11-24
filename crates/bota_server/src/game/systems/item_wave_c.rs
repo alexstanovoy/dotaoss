@@ -19,8 +19,6 @@ pub(crate) const DROPPED_GEM_VISION_RADIUS: i32 = 300;
 const OVERWHELMING_DOT_BEAT_TICKS: u16 = 15;
 /// Maximum concurrent Dust of Appearance ground zones across a match (bounded DoS cap).
 pub const MAX_DUST_ZONES: usize = 64;
-/// Maximum concurrent Gem of True Sight ground scans across a match (bounded DoS cap).
-pub const MAX_GEM_SCANS: usize = 64;
 /// Maximum concurrent Smoke of Deceit secondary-spread windows across a match (bounded DoS cap).
 pub const MAX_SMOKE_SPREADS: usize = 64;
 
@@ -34,15 +32,6 @@ pub struct DustZone {
     pub radius: i32,
     pub slow_pct: i32,
     pub linger: u32,
-    pub ticks_left: u32,
-}
-
-/// An active Gem of True Sight ground reveal scan.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GemScanZone {
-    pub team: Team,
-    pub at: Vec2,
-    pub radius: i32,
     pub ticks_left: u32,
 }
 
@@ -66,7 +55,6 @@ pub struct SmokeSpread {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ItemWaveCState {
     pub dust_zones: Vec<DustZone>,
-    pub gem_scans: Vec<GemScanZone>,
     pub smoke_spreads: Vec<SmokeSpread>,
     /// Per-entity passive Echo Strike (Echo Sabre / Harpoon) remaining cooldown ticks.
     pub echo_cooldowns: Vec<(Entity, u32)>,
@@ -85,7 +73,6 @@ impl StateHash for ItemWaveCState {
             "reflecting re-entrancy guard must be false at state_hash boundary"
         );
         if self.dust_zones.is_empty()
-            && self.gem_scans.is_empty()
             && self.smoke_spreads.is_empty()
             && self.echo_cooldowns.is_empty()
             && self.spell_proc_cooldowns.is_empty()
@@ -103,13 +90,6 @@ impl StateHash for ItemWaveCState {
             fnv.i32(z.slow_pct);
             fnv.u32(z.linger);
             fnv.u32(z.ticks_left);
-        }
-        fnv.u32(self.gem_scans.len() as u32);
-        for g in &self.gem_scans {
-            fnv.team(g.team);
-            g.at.state_hash(fnv);
-            fnv.i32(g.radius);
-            fnv.u32(g.ticks_left);
         }
         fnv.u32(self.smoke_spreads.len() as u32);
         for s in &self.smoke_spreads {
@@ -157,12 +137,6 @@ impl crate::engine::Specimen for ItemWaveCState {
                 slow_pct: 20,
                 linger: 240,
                 ticks_left: 360,
-            }],
-            gem_scans: vec![GemScanZone {
-                team: Team::Dire,
-                at: Vec2::from_ints(300, 400),
-                radius: 300,
-                ticks_left: 120,
             }],
             smoke_spreads: vec![SmokeSpread {
                 team: Team::Radiant,
@@ -1370,15 +1344,7 @@ impl World {
             return false;
         }
         let radius = bota_core::widened(active_radius, self.aoe_bonus_of(user));
-        if self.item_wave_c.gem_scans.len() >= MAX_GEM_SCANS {
-            self.item_wave_c.gem_scans.remove(0);
-        }
-        self.item_wave_c.gem_scans.push(GemScanZone {
-            team,
-            at,
-            radius,
-            ticks_left: duration,
-        });
+        self.add_fow_viewer_with_truesight(team, at, radius, rules::units(radius), duration);
         true
     }
 
@@ -1479,15 +1445,10 @@ impl World {
         }
     }
 
-    /// Extra vision/True Sight entries from active Gem scans and dropped Gems on the ground.
+    /// Extra vision/True Sight entries from dropped Gems on the ground.
     /// Returns `(team, at, vision_radius, true_sight_radius, flying)`.
     pub(crate) fn item_wave_c_sights(&self) -> Vec<(Team, Vec2, i32, i32, bool)> {
         let mut out = Vec::new();
-        for scan in &self.item_wave_c.gem_scans {
-            if scan.ticks_left > 0 {
-                out.push((scan.team, scan.at, scan.radius, scan.radius, true));
-            }
-        }
         for entity in self.entities.iter() {
             let Some(loot) = self.loot.get(entity) else {
                 continue;
@@ -1538,13 +1499,7 @@ impl World {
             .spell_proc_cooldowns
             .retain(|&(_, e, a)| e > 0 || a > 0);
 
-        // 2. Tick Gem scans.
-        for scan in &mut self.item_wave_c.gem_scans {
-            scan.ticks_left = scan.ticks_left.saturating_sub(1);
-        }
-        self.item_wave_c.gem_scans.retain(|s| s.ticks_left > 0);
-
-        // 3. Tick Dust zones and refresh DustRevealed on enemies inside.
+        // 2. Tick Dust zones and refresh DustRevealed on enemies inside.
         let zones = std::mem::take(&mut self.item_wave_c.dust_zones);
         let mut kept = Vec::with_capacity(zones.len());
         for mut z in zones {

@@ -1,6 +1,6 @@
 //! Who can see what.
 
-use bota_proto::{Team, Vec2};
+use bota_proto::{Fixed, Team, Vec2};
 
 use crate::engine::state_hash;
 
@@ -69,6 +69,8 @@ pub struct FowViewer {
     pub until: u32,
     /// Whether sight passes over height and trees (flying vision vs ground vision).
     pub flying: bool,
+    /// How far True Sight reaches around `at` (`Fixed::ZERO` for ordinary FOW viewers).
+    pub true_sight_radius: Fixed,
 }
 
 state_hash!(Visibility(0));
@@ -78,6 +80,6 @@ state_hash!(FowViewer {
     radius,
     until,
     flying
-});
+}; 0xB7 => { true_sight_radius: Fixed::ZERO });
 state_hash!(ExposureCell { at, until, flying });
 state_hash!(Exposure(0));

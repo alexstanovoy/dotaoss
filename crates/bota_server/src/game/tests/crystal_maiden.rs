@@ -255,6 +255,48 @@ fn arcane_aura_global_proximity_self_amp_and_break() {
 }
 
 #[test]
+fn arcane_aura_stops_when_cm_dies_and_skips_when_absent() {
+    // 1. Living CM grants Arcane Aura; killing CM lets the aura expire after AURA_LINGER_TICKS.
+    let mut f = cm_arena(400);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::SVEN, (400, 0));
+    set_cm_skills(&mut f, 7, 0, 0, 0, 0);
+    f.step(2);
+    let base_regen = stats_of(&f.world, ally).mana_regen;
+
+    set_cm_skills(&mut f, 7, 0, 0, 4, 0);
+    f.step(3);
+    assert!(
+        f.has_modifier(ally, |m| m.kind.effect_id()
+            == EffectId::BRILLIANCE_AURA_EFFECT),
+        "living CM must apply Arcane Aura to allies"
+    );
+    assert!(stats_of(&f.world, ally).mana_regen > base_regen);
+
+    // Kill CM -> aura is no longer refreshed and expires after AURA_LINGER_TICKS.
+    f.world
+        .push_hit(Some(f.foe), f.hero, 10_000, DamageKind::Pure, None);
+    f.step(1);
+    assert!(!f.world.alive(f.hero), "CM must be dead");
+    f.step(rules::AURA_LINGER_TICKS + 2);
+    assert!(
+        !f.has_modifier(ally, |m| m.kind.effect_id()
+            == EffectId::BRILLIANCE_AURA_EFFECT),
+        "Arcane Aura must expire after CM dies"
+    );
+    assert_eq!(stats_of(&f.world, ally).mana_regen, base_regen);
+
+    // 2. Match without Crystal Maiden skips the aura scan cleanly.
+    let mut no_cm = HeroTestFixture::new(HeroId::SVEN, 400);
+    no_cm.step(5);
+    assert!(
+        !no_cm.has_modifier(no_cm.hero, |m| {
+            m.kind.effect_id() == EffectId::BRILLIANCE_AURA_EFFECT
+        }),
+        "non-CM match must not apply Arcane Aura"
+    );
+}
+
+#[test]
 fn glacial_guard_innate_barrier_scaling_soak_dispel_break_and_l20_talent() {
     let mut f = cm_arena(400);
     set_cm_skills(&mut f, 10, 4, 0, 0, 0);

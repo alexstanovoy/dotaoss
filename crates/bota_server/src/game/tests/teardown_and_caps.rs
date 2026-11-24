@@ -9,7 +9,7 @@ use super::hero_harness::{HeroTestFixture, give_item, grant_shard};
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{
     AbilityChargeSlot, GyrocopterState, MAX_CALL_DOWNS, MAX_DEATH_WARDS, MAX_DEPTH_SHROUDS,
-    MAX_DUST_ZONES, MAX_GEM_SCANS, MAX_HOMING_MISSILES, MAX_NETHERTOXIN_POOLS,
+    MAX_DUST_ZONES, MAX_FOW_VIEWERS, MAX_HOMING_MISSILES, MAX_NETHERTOXIN_POOLS,
     MAX_NETHERTOXIN_SHOTS, MAX_PLASMA_RINGS, MAX_SEEDS_ZONES, MAX_SILENCE_ORBS, MAX_SMOKE_CLOUDS,
     MidasRecharge, Modifier, PounceCharges, SideGunnerClock, StormSurgeCooldown, wire_id,
 };
@@ -439,8 +439,27 @@ fn wtf_spam_respects_hard_capacity_caps() {
         "dust_zones must be capped at {MAX_DUST_ZONES}"
     );
     assert!(
-        fx.world.item_wave_c.gem_scans.len() <= MAX_GEM_SCANS,
-        "gem_scans must be capped at {MAX_GEM_SCANS}"
+        fx.world.fow_viewers.len() <= MAX_FOW_VIEWERS,
+        "fow_viewers must be capped at {MAX_FOW_VIEWERS}"
+    );
+
+    // 1b. Direct FowViewer spam (Gem scans / Crystal Nova / Homing Missile) hits MAX_FOW_VIEWERS
+    // and evicts oldest-first.
+    fx.world.fow_viewers.clear();
+    for i in 0..(MAX_FOW_VIEWERS + 20) {
+        let spot = fx.mid + Vec2::from_ints(i as i32, 0);
+        fx.world
+            .add_fow_viewer_with_truesight(Team::Radiant, spot, 300, rules::units(300), 120);
+    }
+    assert_eq!(
+        fx.world.fow_viewers.len(),
+        MAX_FOW_VIEWERS,
+        "fow_viewers must be capped at {MAX_FOW_VIEWERS} under spam"
+    );
+    assert_eq!(
+        fx.world.fow_viewers[0].at,
+        fx.mid + Vec2::from_ints(20, 0),
+        "fow_viewers must evict oldest-first when exceeding MAX_FOW_VIEWERS"
     );
 
     // 2. Riki Smoke Screen clouds.

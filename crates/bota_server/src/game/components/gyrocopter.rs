@@ -1,5 +1,5 @@
 //! World-level deterministic state for Gyrocopter's active Homing Missiles,
-//! Call Down strikes, Afterburner stacks, missile vision grants, and Side Gunner clocks.
+//! Call Down strikes, Afterburner stacks, and Side Gunner clocks.
 //! Contributes zero bytes to `World`'s state hash when empty.
 
 use bota_proto::{Team, Vec2};
@@ -11,8 +11,6 @@ use crate::game::Entity;
 pub const MAX_HOMING_MISSILES: usize = 64;
 /// Maximum pending Call Down strikes across a match (bounded DoS cap).
 pub const MAX_CALL_DOWNS: usize = 64;
-/// Maximum active Homing Missile impact vision grants across a match (bounded DoS cap).
-pub const MAX_MISSILE_VISIONS: usize = 64;
 
 /// An active Homing Missile unit tracking a target enemy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,20 +121,6 @@ state_hash!(AfterburnerStack {
     ticks_left
 });
 
-/// Temporary vision left at a Homing Missile impact site (`4.0s` = 120 ticks).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MissileVision {
-    pub team: Team,
-    pub pos: Vec2,
-    pub ticks_left: u16,
-}
-
-state_hash!(MissileVision {
-    team,
-    pos,
-    ticks_left
-});
-
 /// Per-hero Side Gunner (Aghanim's Scepter) periodic attack timer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SideGunnerClock {
@@ -156,7 +140,6 @@ pub struct GyrocopterState {
     pub missiles: Vec<HomingMissile>,
     pub call_downs: Vec<CallDownStrike>,
     pub afterburner: Vec<AfterburnerStack>,
-    pub vision: Vec<MissileVision>,
     pub side_gunners: Vec<SideGunnerClock>,
     /// Intra-tick `(owner, target)` Shard Homing Missile rocket hits excluded from Afterburner.
     pub shard_rocket_skips: Vec<(Entity, Entity)>,
@@ -234,13 +217,6 @@ impl GyrocopterState {
         owners
     }
 
-    pub fn tick_vision(&mut self) {
-        self.vision.retain_mut(|v| {
-            v.ticks_left = v.ticks_left.saturating_sub(1);
-            v.ticks_left > 0
-        });
-    }
-
     pub fn side_gunner_ready(&mut self, owner: Entity) -> Option<usize> {
         let idx = match self.side_gunners.iter().position(|c| c.owner == owner) {
             Some(i) => i,
@@ -274,10 +250,6 @@ impl StateHash for GyrocopterState {
         if !self.afterburner.is_empty() {
             fnv.u8(0xe0);
             self.afterburner.state_hash(fnv);
-        }
-        if !self.vision.is_empty() {
-            fnv.u8(0xe1);
-            self.vision.state_hash(fnv);
         }
         if !self.side_gunners.is_empty() {
             fnv.u8(0xe2);
@@ -326,11 +298,6 @@ impl crate::engine::Specimen for GyrocopterState {
                 owner: crate::engine::Specimen::high(),
                 half_ms: 2,
                 ticks_left: 150,
-            }],
-            vision: vec![MissileVision {
-                team: Team::Radiant,
-                pos: Vec2::ZERO,
-                ticks_left: 120,
             }],
             side_gunners: vec![SideGunnerClock {
                 owner: crate::engine::Specimen::high(),

@@ -5,14 +5,13 @@ use bota_core::{
     Buff, ItemPotency, ModifierKind as Mk, Stat, kind_def, move_towards, per_tick, rules as r,
 };
 use bota_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, HeroId, Inflictor, Target, Team,
-    UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, HeroId, Inflictor, Target, UnitKind,
+    Vec2,
 };
 
 use crate::engine::Entity;
 use crate::game::{
-    HomingMissile, Landed, MissileVision, Purpose, Stats, TrackingPayload, TrackingProjectile,
-    World,
+    HomingMissile, Landed, Purpose, Stats, TrackingPayload, TrackingProjectile, World,
 };
 
 const MAX_AFTERBURNER: usize = 256;
@@ -263,16 +262,6 @@ impl World {
         true
     }
 
-    /// Temporary vision grants from recent Homing Missile impacts.
-    pub(crate) fn gyrocopter_vision_sights(
-        &self,
-    ) -> impl Iterator<Item = (Team, Vec2, i32, bool)> + '_ {
-        self.gyrocopter
-            .vision
-            .iter()
-            .map(|v| (v.team, v.pos, MISSILE_VIS_RAD, true))
-    }
-
     /// Advances all active Gyrocopter world state each tick.
     pub(crate) fn tick_gyrocopter(&mut self) {
         self.tick_homing_missiles();
@@ -283,7 +272,6 @@ impl World {
             }
         }
         self.tick_side_gunners();
-        self.gyrocopter.tick_vision();
     }
 
     fn tick_homing_missiles(&mut self) {
@@ -340,15 +328,12 @@ impl World {
             }
             self.clear_homing_marker(m.target, m.owner);
             self.despawn(m.entity);
-            let ticks_left = r::HOMING_MISSILE_VISION_TICKS;
-            if self.gyrocopter.vision.len() >= crate::game::MAX_MISSILE_VISIONS {
-                self.gyrocopter.vision.remove(0);
-            }
-            self.gyrocopter.vision.push(MissileVision {
-                team: m.team,
-                pos: tpos,
-                ticks_left,
-            });
+            self.add_fow_viewer(
+                m.team,
+                tpos,
+                MISSILE_VIS_RAD,
+                u32::from(r::HOMING_MISSILE_VISION_TICKS),
+            );
             if !self.try_spell_block(m.target, m.team) && !self.is_spell_blocked(m.target, false) {
                 let ab = Ab::HOMING_MISSILE;
                 self.ghit(m.owner, ab, m.target, m.damage, m.damage_amp_bp);

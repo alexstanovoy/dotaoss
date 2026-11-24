@@ -300,8 +300,10 @@ fn homing_missile_arming_tracking_talents_destructible_linkens_and_shard() {
         "L4 +25% talent Homing Missile must deal ~337 net Magical damage (lost {lost})"
     );
     assert!(
-        !fx.world.gyrocopter.vision.is_empty(),
-        "impact must grant 4s enemy vision"
+        fx.world.fow_viewers.iter().any(|v| {
+            v.side == Team::Radiant && v.radius == 400 && v.true_sight_radius == Fixed::ZERO
+        }),
+        "impact must grant 4s lingering vision via FowViewer"
     );
 
     // 2. Destructible: 3 hero attacks kill the missile before impact.

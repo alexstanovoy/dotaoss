@@ -1396,10 +1396,8 @@ impl World {
 
     /// Who sees what, from where everything stands.
     pub(super) fn refresh_sight(&mut self) {
+        self.expire_fow_viewers();
         let mut scroll_sights: Vec<(Team, Vec2, i32, bool)> = self.temporary_sights().collect();
-        let viewers: Vec<_> = self.fow_viewer_sights().collect();
-        scroll_sights.extend(viewers);
-        scroll_sights.extend(self.gyrocopter_vision_sights());
         for entity in self.entities.iter() {
             if let Some(proj) = self.tracking.get(entity)
                 && matches!(proj.payload, crate::game::TrackingPayload::StormBolt { .. })
@@ -1475,6 +1473,7 @@ impl World {
             sight_block: &self.sight_block,
             exposure: &self.exposure,
             scroll_sights: &scroll_sights,
+            fow_viewers: &self.fow_viewers,
             extra_true_sights: &extra_true_sights,
             tick: self.tick,
             visibility: &mut self.visibility,

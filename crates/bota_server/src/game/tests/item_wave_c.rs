@@ -750,14 +750,20 @@ fn gem_of_true_sight_grants_carried_true_sight_active_scan_and_drops_on_death() 
         "Carried Gem revealed invisible enemy within 900r"
     );
 
-    // 2. Active ground scan adds a GemScanZone.
+    // 2. Active ground scan adds a FowViewer with True Sight radius.
     assert!(world.use_item(
         carrier,
         0,
         Target::Pos(Vec2::from_ints(5200, 5000)),
         &mut events
     ));
-    assert_eq!(world.item_wave_c.gem_scans.len(), 1);
+    assert!(
+        world
+            .fow_viewers
+            .iter()
+            .any(|v| v.side == Team::Radiant && v.true_sight_radius > Fixed::ZERO),
+        "active Gem scan must create a FowViewer with true_sight_radius > 0"
+    );
 
     // 3. Kill carrier -> Gem drops on the ground as loot and still grants Radiant True Sight!
     world.push_hit(
@@ -779,6 +785,68 @@ fn gem_of_true_sight_grants_carried_true_sight_active_scan_and_drops_on_death() 
     assert!(
         world.can_see_of(carrier, stealth) || world.shows(Team::Radiant, stealth),
         "Dropped Gem continues granting True Sight on the ground"
+    );
+}
+
+#[test]
+fn gem_active_scan_reveals_invisible_enemy_and_ward_via_fow_viewer() {
+    let mut world = World::new();
+    let far_spot = Vec2::from_ints(8000, 5000);
+    let scan_spot = Vec2::from_ints(5200, 5000);
+    let carrier = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::SVEN,
+        Vec2::from_ints(5000, 5000),
+    );
+    let stealth = spawn_hero(&mut world, Team::Dire, HeroId::LION, scan_spot);
+    let ward = world.spawn_unit(
+        &bota_core::OBSERVER_WARD,
+        Team::Dire,
+        scan_spot + Vec2::from_ints(50, 0),
+    );
+    hand_item(&mut world, carrier, ItemId::GEM_OF_TRUE_SIGHT, 0);
+    hand_item(&mut world, stealth, ItemId::SHADOW_BLADE, 0);
+    give_mana(&mut world, stealth, 500);
+    world.settle();
+
+    // Turn enemy invisible, then cast Gem active scan at `scan_spot` and move carrier far away
+    // (outside 900r passive Gem aura and hero vision) so only the FowViewer can reveal them.
+    let mut events = Vec::new();
+    assert!(world.use_item(stealth, 0, Target::None, &mut events));
+    step_ticks(&mut world, 15);
+    assert!(world.use_item(carrier, 0, Target::Pos(scan_spot), &mut events));
+    assert!(
+        world.fow_viewers.iter().any(|v| {
+            v.side == Team::Radiant && v.at == scan_spot && v.true_sight_radius > Fixed::ZERO
+        }),
+        "Gem active scan must register a FowViewer with true_sight_radius"
+    );
+    world.transform.get_mut(carrier).expect("carrier pos").pos = far_spot;
+    world.step();
+
+    assert!(
+        world.shows(Team::Radiant, stealth),
+        "Gem active scan FowViewer must reveal invisible enemy even when carrier is far away"
+    );
+    assert!(
+        world.shows(Team::Radiant, ward),
+        "Gem active scan FowViewer must reveal enemy Observer Ward even when carrier is far away"
+    );
+
+    // Once the scan FowViewer expires, both invisible enemy and ward disappear from Radiant sight.
+    step_ticks(&mut world, 130);
+    assert!(
+        world.fow_viewers.is_empty(),
+        "Gem scan FowViewer must expire cleanly"
+    );
+    assert!(
+        !world.shows(Team::Radiant, stealth),
+        "invisible enemy must hide again after Gem scan FowViewer expires"
+    );
+    assert!(
+        !world.shows(Team::Radiant, ward),
+        "enemy ward must hide again after Gem scan FowViewer expires"
     );
 }
 

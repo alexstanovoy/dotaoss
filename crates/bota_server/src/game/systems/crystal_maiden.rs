@@ -396,38 +396,9 @@ impl World {
 
     /// Per-tick Crystal Maiden update: Arcane Aura and Crystal Clone slide steps.
     pub(crate) fn tick_crystal_maiden(&mut self) {
-        let inf = Some(Inflictor::Ability(Ab::BRILLIANCE_AURA));
-        let all: Vec<_> = self.entities.iter().collect();
-        for &cm in &all {
-            let lvl = self.carried_level(cm, Ab::BRILLIANCE_AURA);
-            if lvl == 0 || !self.alive(cm) || self.wears_illusion(cm) || self.is_swallowed(cm) {
-                continue;
-            }
-            let (Some(at), Some(side)) = (self.pos(cm), self.team.get(cm).copied()) else {
-                continue;
-            };
-            let prox = self.widened_of(cm, r::BRILLIANCE_AURA_PROX_RADIUS);
-            for &a in &all {
-                if self.alive(a)
-                    && self.team.get(a) == Some(&side)
-                    && self.kind.get(a) == Some(&UnitKind::Hero)
-                    && !self.stats.get(a).is_some_and(|s| s.invulnerable)
-                {
-                    let near = self.pos(a).is_some_and(|p| p.within(at, prox));
-                    let regen =
-                        bota_core::brilliance_aura_regen_hundredths(usize::from(lvl - 1), near);
-                    let kind = cm_stat_buff(
-                        Ef::BRILLIANCE_AURA_EFFECT,
-                        &[(Stat::ManaRegen, regen)],
-                        true,
-                    );
-                    let m = Modifier {
-                        breakable: true,
-                        ..Modifier::new(kind, Some(cm), inf, Some(r::AURA_LINGER_TICKS))
-                    };
-                    self.store_modifier(a, m);
-                }
-            }
+        self.tick_brilliance_aura();
+        if self.crystal_maiden.clone_hops.is_empty() {
+            return;
         }
         let hops = std::mem::take(&mut self.crystal_maiden.clone_hops);
         for mut hop in hops {
@@ -454,6 +425,61 @@ impl World {
             }
             if hop.step_done < hop.total_ticks {
                 self.crystal_maiden.clone_hops.push(hop);
+            }
+        }
+    }
+
+    /// Applies Arcane Aura (`BRILLIANCE_AURA_EFFECT`) to allied heroes when a living
+    /// Crystal Maiden with Arcane Aura learned is present; fast-path returns with zero
+    /// allocations when no Crystal Maiden is active.
+    fn tick_brilliance_aura(&mut self) {
+        let cms: Vec<_> = self
+            .seats
+            .iter()
+            .filter_map(|s| {
+                let cm = s.unit?;
+                if s.hero != HeroId::CRYSTAL_MAIDEN {
+                    return None;
+                }
+                let lvl = self.carried_level(cm, Ab::BRILLIANCE_AURA);
+                if lvl == 0 || !self.alive(cm) || self.wears_illusion(cm) || self.is_swallowed(cm) {
+                    return None;
+                }
+                let (at, side) = (self.pos(cm)?, self.team.get(cm).copied()?);
+                let prox = self.widened_of(cm, r::BRILLIANCE_AURA_PROX_RADIUS);
+                Some((cm, lvl, at, side, prox))
+            })
+            .collect();
+        if cms.is_empty() {
+            return;
+        }
+        let inf = Some(Inflictor::Ability(Ab::BRILLIANCE_AURA));
+        let allies: Vec<_> = self
+            .entities
+            .iter()
+            .filter(|&a| {
+                self.alive(a)
+                    && self.kind.get(a) == Some(&UnitKind::Hero)
+                    && !self.stats.get(a).is_some_and(|s| s.invulnerable)
+            })
+            .collect();
+        for (cm, lvl, at, side, prox) in cms {
+            for &a in &allies {
+                if self.team.get(a) == Some(&side) {
+                    let near = self.pos(a).is_some_and(|p| p.within(at, prox));
+                    let regen =
+                        bota_core::brilliance_aura_regen_hundredths(usize::from(lvl - 1), near);
+                    let kind = cm_stat_buff(
+                        Ef::BRILLIANCE_AURA_EFFECT,
+                        &[(Stat::ManaRegen, regen)],
+                        true,
+                    );
+                    let m = Modifier {
+                        breakable: true,
+                        ..Modifier::new(kind, Some(cm), inf, Some(r::AURA_LINGER_TICKS))
+                    };
+                    self.store_modifier(a, m);
+                }
             }
         }
     }
