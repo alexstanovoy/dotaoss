@@ -117,6 +117,8 @@ pub struct HitCx<'a> {
     pub blocks: &'a mut Vec<super::spell_block::BlockActivation>,
     pub aeon_triggers: &'a mut Vec<Entity>,
     pub fowl_play_triggers: &'a mut Vec<Entity>,
+    pub borrowed_time_triggers: &'a mut Vec<Entity>,
+    pub borrowed_time_heals: &'a mut Vec<(Entity, i32)>,
     pub free_spells: bool,
     /// What is carried: a magic block's charges and cooldown are spent by the blows it blocks.
     pub inventory: &'a mut Table<Inventory>,
@@ -160,6 +162,8 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         blocks,
         aeon_triggers,
         fowl_play_triggers,
+        borrowed_time_triggers,
+        borrowed_time_heals,
         free_spells,
         inventory,
         illusion,
@@ -393,15 +397,19 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         let Some(hp) = health.get(blow.target).map(|pool| pool.hp) else {
             continue;
         };
+        let borrowed_pre = modifiers.get(blow.target).is_some_and(|m| {
+            m.active()
+                .any(|h| h.kind.effect_id() == bota_proto::EffectId::BORROWED_TIME)
+        });
         // Health counted in hits loses its striker's share, a fraction of a
         // hit as readily as a whole one; the blow tells the health it took,
         // a part of one as one.
-        let (lost, applied, stolen) = match (stat.hit_count, blow.striker) {
+        let (lost, applied, stolen, raw_taken) = match (stat.hit_count, blow.striker) {
             (Some(count), Some(striker)) => {
                 let lost = bite_share(hp, count.taken(striker, stat.max_hp), spared);
                 let point = i64::from(Fixed::ONE.raw);
                 let applied = ((i64::from(lost.raw) + point - 1) >> Fixed::FRAC_BITS) as i32;
-                (lost, applied, 0)
+                (lost, applied, 0, applied)
             }
             (Some(_), None) => unreachable!("non-attack hits were skipped"),
             (None, _) => {
@@ -466,18 +474,23 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                     guard,
                     blocked_off,
                     bulwark_red_pct,
+                    borrowed_pre,
                 );
-                let taken = crate::game::World::soak_neutral_defenses(
-                    neutral_items_rt,
-                    inventory,
-                    illusion,
-                    blow.target,
-                    taken,
-                    blow.removal,
-                    tick,
-                );
+                let taken = if borrowed_pre {
+                    taken
+                } else {
+                    crate::game::World::soak_neutral_defenses(
+                        neutral_items_rt,
+                        inventory,
+                        illusion,
+                        blow.target,
+                        taken,
+                        blow.removal,
+                        tick,
+                    )
+                };
                 let applied = bite(hp, taken, spared);
-                (Fixed::from_int(applied), applied, stolen)
+                (Fixed::from_int(applied), applied, stolen, taken)
             }
         };
         // Aeon Disk Combo Breaker: triggers ONLY on non-removal enemy player-controlled damage
@@ -578,6 +591,73 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         } else {
             (lost, applied)
         };
+        // Abaddon Borrowed Time: passive auto-trigger when non-removal damage drops HP below
+        // threshold (400) while off cooldown and not broken, plus damage-to-heal conversion while
+        // Borrowed Time is active.
+        let mut borrowed_active = modifiers.get(blow.target).is_some_and(|m| {
+            m.active()
+                .any(|h| h.kind.effect_id() == bota_proto::EffectId::BORROWED_TIME)
+        });
+        if !borrowed_active
+            && !blow.removal
+            && applied > 0
+            && !fowl_broken
+            && illusion.get(blow.target).is_none()
+            && let Some(book) = abilities.get_mut(blow.target)
+            && let Some(slot_idx) = book.slots.iter().position(|s| {
+                s.id == bota_proto::AbilityId::BORROWED_TIME && s.level > 0 && s.cooldown == 0
+            })
+        {
+            let lvl = usize::from(book.slots[slot_idx].level - 1);
+            let threshold = bota_core::heroes::abaddon::BORROWED_TIME_DATA
+                .value("hp_threshold")
+                .talented(lvl, |b| book.has_talent_key(b))
+                .int();
+            let thresh_fixed = Fixed::from_int(threshold);
+            let after_hp = hp - lost;
+            if after_hp < thresh_fixed && (hp <= thresh_fixed || after_hp > Fixed::ZERO) {
+                let base_cd = bota_core::heroes::abaddon::BORROWED_TIME_DATA
+                    .value("AbilityCooldown")
+                    .talented(lvl, |b| book.has_talent_key(b))
+                    .secs()
+                    .ticks();
+                let bt_ticks = bota_core::heroes::abaddon::BORROWED_TIME_DATA
+                    .value("duration")
+                    .talented(lvl, |b| book.has_talent_key(b))
+                    .secs()
+                    .ticks()
+                    .max(1);
+                book.slots[slot_idx].cooldown = if wtf {
+                    0
+                } else {
+                    cooldown_after(base_cd, stat.cooldown_rate_bp)
+                };
+                if let Some(on_it) = modifiers.get_mut(blow.target) {
+                    on_it.put(Modifier::new(
+                        ModifierKind::StatMod {
+                            effect: bota_proto::EffectId::BORROWED_TIME,
+                            dispel: bota_core::Dispel::No,
+                            stackable: false,
+                            delta: bota_core::StatDelta::ZERO,
+                            flags: bota_core::ModFlags::NONE,
+                        },
+                        Some(blow.target),
+                        Some(Inflictor::Ability(bota_proto::AbilityId::BORROWED_TIME)),
+                        Some(bt_ticks),
+                    ));
+                }
+                if !borrowed_time_triggers.contains(&blow.target) {
+                    borrowed_time_triggers.push(blow.target);
+                }
+                borrowed_active = true;
+            }
+        }
+        let (lost, applied) = if borrowed_active && !blow.removal && raw_taken > 0 {
+            borrowed_time_heals.push((blow.target, raw_taken));
+            (Fixed::ZERO, 0)
+        } else {
+            (lost, applied)
+        };
         let Some(pool) = health.get_mut(blow.target) else {
             continue;
         };
@@ -664,6 +744,7 @@ fn damage_taken<const AMPLIFIED: bool>(
     guard: MagicGuard<'_>,
     blocked_off: i32,
     bulwark_red_pct: u8,
+    skip_barriers: bool,
 ) -> (i32, i32) {
     let amount = (dealt::<AMPLIFIED>(blow, on_it.as_deref()) - blocked_off).max(0);
     let protected = on_it.as_deref().is_some_and(|on_it| {
@@ -671,7 +752,20 @@ fn damage_taken<const AMPLIFIED: bool>(
             .active()
             .any(|held| held.kind == ModifierKind::BackdoorProtection)
     });
-    let mut taken = mitigate(amount, blow.kind, stat.armor, stat.magic_resist_bp);
+    let effective_armor = if blow.kind == DamageKind::Physical
+        && matches!(
+            blow.effect,
+            HitEffect::Marksmanship
+                | HitEffect::FrostArrows {
+                    ignore_base_armor: true,
+                    ..
+                }
+        ) {
+        stat.armor - stat.base_armor.max(Fixed::ZERO)
+    } else {
+        stat.armor
+    };
+    let mut taken = mitigate(amount, blow.kind, effective_armor, stat.magic_resist_bp);
     if stat.glyph {
         taken = 0;
     } else if protected {
@@ -731,9 +825,9 @@ fn damage_taken<const AMPLIFIED: bool>(
         .clamp(0, i64::from(i32::MAX)) as i32;
     // Dota 7.42: single-stage post-mitigation, post-`damage_taken_bp` barrier absorption
     // in deterministic FIFO application order across all active barrier types.
-    // HP-removal hits bypass all barriers.
+    // HP-removal hits and active Borrowed Time bypass all barriers.
     let taken = match on_it {
-        Some(on_it) if !blow.removal => absorb_barriers(on_it, taken, blow.kind),
+        Some(on_it) if !blow.removal && !skip_barriers => absorb_barriers(on_it, taken, blow.kind),
         _ => taken,
     };
     (taken, stolen)
@@ -1258,7 +1352,10 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modif
         | HitEffect::Dismember
         | HitEffect::FountainDamage { .. }
         | HitEffect::PoisonAttack { .. }
-        | HitEffect::BountyHunterStrike { .. } => {}
+        | HitEffect::BountyHunterStrike { .. }
+        | HitEffect::FrostArrows { .. }
+        | HitEffect::Marksmanship
+        | HitEffect::MistCoilAttack => {}
         HitEffect::Shadowraze { slow_pct, .. } => {
             assert_eq!(blow.kind, DamageKind::Magical);
             assert!(blow.amount > 0);

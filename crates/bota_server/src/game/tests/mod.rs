@@ -1,3 +1,4 @@
+mod abaddon;
 mod ability_draft;
 mod aggro_view;
 mod ally_use;
@@ -35,6 +36,7 @@ mod delay;
 mod determinism;
 mod disassembly;
 mod dragon_knight;
+mod drow_ranger;
 mod earthshaker;
 mod economy_events;
 mod enemy_base_shop;

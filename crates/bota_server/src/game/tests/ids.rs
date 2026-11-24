@@ -607,6 +607,22 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::BOUNTY_HUNTER_WIND_WALK,
             EffectId::BOUNTY_HUNTER_WIND_WALK_SLOW,
             EffectId::BOUNTY_HUNTER_TRACK,
+            EffectId::MIST_COIL_EFFECT,
+            EffectId::MIST_COIL_ALLY_BUFF,
+            EffectId::APHOTIC_SHIELD,
+            EffectId::CURSE_OF_AVERNUS_DEBUFF,
+            EffectId::CURSE_OF_AVERNUS_BUFF,
+            EffectId::WITHERING_MIST,
+            EffectId::BORROWED_TIME,
+            EffectId::FROST_ARROWS_SLOW,
+            EffectId::FROST_ARROWS_HYPOTHERMIA,
+            EffectId::FROST_ARROWS_HYPOTHERMIA_SLOW,
+            EffectId::GUST_SILENCE,
+            EffectId::GUST_SELF_BUFF,
+            EffectId::MULTISHOT_CHANNEL,
+            EffectId::GLACIER_HILLTOP,
+            EffectId::PRECISION_AURA_BUFF,
+            EffectId::MARKSMANSHIP_ACTIVE,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

@@ -52,6 +52,11 @@ pub struct Stats {
     /// Speed of the missile it throws. Absent for a melee attack.
     pub projectile_speed: Option<Fixed>,
     pub armor: Fixed,
+    /// Base armor from hero base + agility (before item/aura/debuff bonus armor),
+    /// pierced by effects like Drow Ranger's Marksmanship.
+    pub base_armor: Fixed,
+    /// Whether this unit stands on a Glacier hilltop (grants high-ground advantage).
+    pub glacier_high_ground: bool,
     /// Magic resistance, in basis points where 10_000 keeps everything out,
     /// within `rules::MIN_MAGIC_RESIST_BP..=10_000`. Below zero, magic
     /// damage lands amplified.

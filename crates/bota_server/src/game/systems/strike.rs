@@ -55,6 +55,8 @@ pub(crate) struct InstantAttackSpec {
     /// Whether this instant attack comes from Phantom Assassin's Stifling Dagger (uses
     /// `dagger_crit_chance` for Coup de Grace).
     pub is_dagger: bool,
+    /// Suppresses Cleave on this instant attack (e.g. Abaddon Scepter Mist Coil).
+    pub no_cleave: bool,
 }
 
 impl InstantAttackSpec {
@@ -77,6 +79,7 @@ impl InstantAttackSpec {
             spell_inflictor: None,
             reveal_attacker: false,
             is_dagger: false,
+            no_cleave: false,
         }
     }
 
@@ -111,6 +114,10 @@ pub(crate) struct Boost {
     /// that went off takes it through too: [`Boost::chain`]).
     pub accurate: bool,
     pub proc: Option<crate::game::AttackProc>,
+    /// Bonus physical damage from Drow Ranger's Marksmanship proc.
+    pub marksmanship_bonus: i32,
+    /// Whether this swing pierces the target's positive base armor (Drow Marksmanship).
+    pub ignore_base_armor: bool,
 }
 
 /// A split shot that went off on a swing: [`Strike::Split`]'s numbers.
@@ -377,7 +384,11 @@ impl World {
                 pierced,
                 physical_amp_bp: stats.damage_amp_bp(DamageKind::Physical),
                 magical_amp_bp: stats.spell_damage_amp_bp(DamageKind::Magical),
-                effect: HitEffect::None,
+                effect: if spec.no_cleave {
+                    HitEffect::MistCoilAttack
+                } else {
+                    HitEffect::None
+                },
                 laid,
                 riders,
                 no_lifesteal: false,
@@ -393,7 +404,11 @@ impl World {
                 pierced: Vec::new(),
                 physical_amp_bp: stats.damage_amp_bp(DamageKind::Physical),
                 magical_amp_bp: stats.spell_damage_amp_bp(DamageKind::Magical),
-                effect: HitEffect::None,
+                effect: if spec.no_cleave {
+                    HitEffect::MistCoilAttack
+                } else {
+                    HitEffect::None
+                },
                 laid: Laid::NONE,
                 riders: Riders::NONE,
                 no_lifesteal: true,
@@ -682,6 +697,8 @@ impl World {
             split: None,
             accurate: false,
             proc: None,
+            marksmanship_bonus: 0,
+            ignore_base_armor: false,
         };
         if stats.accuracy != Odds::NEVER {
             let rng = &self.rng;
@@ -823,6 +840,7 @@ impl World {
         }
         self.apply_coup_de_grace(attacker, on, is_dagger, &mut boost);
         self.apply_chaos_strike(attacker, on, &mut boost);
+        self.apply_marksmanship(attacker, on, &mut boost);
         boost.proc = self.conditional_proc(attacker, on, &sources);
         boost.chain = self.roll_chain(attacker, on, &sources);
         boost.split = self.roll_split(attacker, on, &sources);
@@ -1069,6 +1087,7 @@ impl World {
                 }
                 self.on_attack_landed_venomancer(by, on);
                 self.on_attack_landed_bounty_hunter(by, on, blow.effect);
+                self.on_attack_landed_drow_ranger(by, on, blow.effect);
             }
             let force_behind = self.wears(by, ModifierKind::TricksOfTheTradePhase);
             self.apply_backstab_hit(by, on, force_behind);
@@ -1099,6 +1118,7 @@ impl World {
                 self.on_attack_landed_night_stalker(by, on);
                 self.on_attack_landed_warlock(by, on, blow.dealt);
                 self.on_attack_landed_ogre_magi(by, on);
+                self.on_attack_landed_abaddon(by, on);
                 self.on_attack_landed_neutral(by, on, blow.dealt);
             }
             if self.wears_fountain_passive(by) {
@@ -1110,7 +1130,8 @@ impl World {
                     self.let_loose_chain(by, rider.item, blow.target, blow.at);
                 }
             }
-            if !self.broken(by) && !self.wears_illusion(by) {
+            let allow_cleave = blow.effect != HitEffect::MistCoilAttack;
+            if allow_cleave && !self.broken(by) && !self.wears_illusion(by) {
                 let cleave_level = self.carried_level(by, bota_proto::AbilityId::GREAT_CLEAVE);
                 if cleave_level > 0 {
                     let at =
@@ -1169,7 +1190,7 @@ impl World {
                     (Strike::Splash { radius, pct }, _) => {
                         self.splash(by, Some(source.origin.inflictor()), blow, (radius, pct));
                     }
-                    (strike @ Strike::Cleave { .. }, Origin::Item { item, .. }) => {
+                    (strike @ Strike::Cleave { .. }, Origin::Item { item, .. }) if allow_cleave => {
                         self.cleave(by, Inflictor::Item(item), blow, strike);
                     }
                     (_, _) if blow.fatal => {}

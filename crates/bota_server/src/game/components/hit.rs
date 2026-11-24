@@ -335,6 +335,16 @@ pub enum HitEffect {
         jinada_level: Option<u8>,
         wind_walk_stun_ticks: u16,
     },
+    /// Drow Ranger's Frost Arrows orb riding on an attack projectile (optionally combined with Marksmanship).
+    FrostArrows {
+        level: u8,
+        scepter: bool,
+        ignore_base_armor: bool,
+    },
+    /// Drow Ranger's Marksmanship proc (pierces target's positive base armor).
+    Marksmanship,
+    /// Abaddon Scepter Mist Coil instant attack (does not trigger Cleave).
+    MistCoilAttack,
 }
 
 impl HitEffect {
@@ -446,6 +456,18 @@ impl StateHash for HitEffect {
                 jinada_level.state_hash(fnv);
                 wind_walk_stun_ticks.state_hash(fnv);
             }
+            HitEffect::FrostArrows {
+                level,
+                scepter,
+                ignore_base_armor,
+            } => {
+                fnv.u8(9);
+                level.state_hash(fnv);
+                scepter.state_hash(fnv);
+                ignore_base_armor.state_hash(fnv);
+            }
+            HitEffect::Marksmanship => fnv.u8(10),
+            HitEffect::MistCoilAttack => fnv.u8(11),
         }
     }
 }

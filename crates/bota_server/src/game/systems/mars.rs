@@ -1058,7 +1058,7 @@ impl World {
         }
     }
 
-    fn push_unit_away(
+    pub(crate) fn push_unit_away(
         &mut self,
         source: Entity,
         victim: Entity,

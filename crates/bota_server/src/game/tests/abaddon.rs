@@ -1,0 +1,642 @@
+//! Abaddon (`npc_dota_hero_abaddon`) Dota 7.42 end-to-end tests.
+
+use bota_core::{ModifierKind, rules};
+use bota_proto::{
+    AbilityId, Cheat, DamageKind, EffectId, Fixed, HeroId, Order, TalentSlot, Target, Team, Vec2,
+};
+
+use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, spawn_creep, stats_of};
+use crate::game::{Entity, Hit, Modifier, World, wire_id};
+
+fn abaddon_arena(enemy_offset: i32) -> HeroTestFixture {
+    HeroTestFixture::new(HeroId::ABADDON, enemy_offset)
+}
+
+fn set_abaddon_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
+    let skills: Vec<u8> = f
+        .world
+        .abilities
+        .get(f.hero)
+        .map(|book| {
+            book.slots
+                .iter()
+                .map(|slot| match slot.id {
+                    AbilityId::MIST_COIL => q,
+                    AbilityId::APHOTIC_SHIELD => w,
+                    AbilityId::CURSE_OF_AVERNUS => e,
+                    AbilityId::BORROWED_TIME => r,
+                    _ => slot.level,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    f.set_level_and_skills(f.hero, hero_level, &skills);
+}
+
+fn slot_of(world: &World, unit: Entity, id: AbilityId) -> u8 {
+    world
+        .abilities
+        .get(unit)
+        .and_then(|b| b.slots.iter().position(|s| s.id == id))
+        .expect("ability slot") as u8
+}
+
+fn grant_talent(world: &mut World, hero: Entity, slot: u8) {
+    let book = world.abilities.get_mut(hero).expect("book");
+    book.talents = book.talents.with(TalentSlot(slot));
+    world.refresh_stats();
+}
+
+fn reset_cd_and_fill(f: &mut HeroTestFixture) {
+    let hero = f.hero;
+    if let Some(book) = f.world.abilities.get_mut(hero) {
+        for s in &mut book.slots {
+            s.cooldown = 0;
+        }
+    }
+    f.world.fill_pools(hero);
+}
+
+#[test]
+fn abaddon_base_stats_and_withering_mist_innate_scales_and_breaks() {
+    let mut f = abaddon_arena(200);
+    let st = stats_of(&f.world, f.hero);
+    assert_eq!(st.attributes.strength.to_int(), 21);
+    assert_eq!(st.attributes.agility.to_int(), 22);
+    assert_eq!(st.attributes.intelligence.to_int(), 19);
+    assert_eq!(st.move_speed.to_int(), 325);
+    assert_eq!(st.primary, None);
+
+    // Dealing damage to a wounded enemy applies Withering Mist heal reduction.
+    f.world.health.get_mut(f.foe).expect("hp").hp = Fixed::from_int(300);
+    f.world.hits.push_back(Hit::spell(
+        Some(f.hero),
+        None,
+        f.foe,
+        50,
+        DamageKind::Pure,
+        rules::NOMINAL_BP,
+    ));
+    f.step(1);
+    assert!(
+        f.world.has_effect(f.foe, EffectId::WITHERING_MIST),
+        "Withering Mist must apply on enemy damage"
+    );
+    let base_restoration = stats_of(&f.world, f.foe).restoration_bp;
+    assert!(
+        base_restoration < rules::NOMINAL_BP,
+        "Withering Mist must reduce enemy restoration ({base_restoration})"
+    );
+
+    // L15 Right talent (`special_bonus_unique_abaddon_6`, slot 3) increases heal reduction by +10%.
+    grant_talent(&mut f.world, f.hero, 3);
+    f.world.hits.push_back(Hit::spell(
+        Some(f.hero),
+        None,
+        f.foe,
+        10,
+        DamageKind::Pure,
+        rules::NOMINAL_BP,
+    ));
+    f.step(1);
+    let talented_restoration = stats_of(&f.world, f.foe).restoration_bp;
+    assert!(
+        talented_restoration < base_restoration,
+        "L15R talent must deepen Withering Mist heal reduction ({talented_restoration} < {base_restoration})"
+    );
+
+    // Item damage must NOT apply Withering Mist.
+    f.world
+        .remove_modifiers_where(f.foe, crate::game::RemovalReason::Teardown, |h| {
+            h.kind.effect_id() == EffectId::WITHERING_MIST
+        });
+    f.world.hits.push_back(Hit::spell(
+        Some(f.hero),
+        Some(bota_proto::Inflictor::Item(bota_proto::ItemId::DAGON)),
+        f.foe,
+        50,
+        DamageKind::Pure,
+        rules::NOMINAL_BP,
+    ));
+    f.step(1);
+    assert!(
+        !f.world.has_effect(f.foe, EffectId::WITHERING_MIST),
+        "Withering Mist must ignore item damage"
+    );
+
+    // Break disables Withering Mist.
+    f.world
+        .remove_modifiers_where(f.foe, crate::game::RemovalReason::Teardown, |h| {
+            h.kind.effect_id() == EffectId::WITHERING_MIST
+        });
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Broken, None, None, Some(120)),
+    );
+    f.world.refresh_stats();
+    f.world.hits.push_back(Hit::spell(
+        Some(f.hero),
+        None,
+        f.foe,
+        10,
+        DamageKind::Pure,
+        rules::NOMINAL_BP,
+    ));
+    f.step(1);
+    assert!(
+        !f.world.has_effect(f.foe, EffectId::WITHERING_MIST),
+        "Withering Mist must respect Break"
+    );
+}
+
+#[test]
+fn mist_coil_damages_enemy_heals_ally_denies_self_and_scepter_aoe_attack() {
+    let mut f = abaddon_arena(400);
+    set_abaddon_skills(&mut f, 18, 4, 0, 4, 0);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.refresh_stats();
+
+    let q_slot = slot_of(&f.world, f.hero, AbilityId::MIST_COIL);
+
+    // Cannot target self.
+    assert!(
+        !f.world.begin_ability(
+            f.hero,
+            bota_proto::AbilitySlot(q_slot),
+            Target::Unit(wire_id(f.hero))
+        ),
+        "Mist Coil cannot target self"
+    );
+
+    // Enemy target: deals self-damage, enemy Magical damage + slow.
+    let self_hp_before = f.hp(f.hero);
+    let foe_hp_before = f.hp(f.foe);
+    f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
+    f.step(25);
+    assert!(
+        f.hp(f.hero) < self_hp_before,
+        "Mist Coil must deal self-damage to caster"
+    );
+    assert!(
+        f.hp(f.foe) < foe_hp_before,
+        "Mist Coil must deal Magical damage to enemy"
+    );
+    assert!(
+        f.world.has_effect(f.foe, EffectId::MIST_COIL_EFFECT),
+        "Mist Coil must slow enemy"
+    );
+
+    // Ally target: heals ally AND grants +60% move speed buff (non-harmful).
+    let hero_pos = f.pos(f.hero);
+    let ally = spawn_creep(
+        &mut f.world,
+        Team::Radiant,
+        hero_pos + Vec2::from_ints(150, 0),
+    );
+    let ally_base_ms = stats_of(&f.world, ally).move_speed;
+    f.world.health.get_mut(ally).expect("hp").hp = Fixed::from_int(100);
+    reset_cd_and_fill(&mut f);
+    f.cast(0, q_slot, Target::Unit(wire_id(ally)));
+    f.step(20);
+    assert!(
+        f.hp(ally) > Fixed::from_int(100),
+        "Mist Coil must heal ally"
+    );
+    assert!(
+        f.world.has_effect(ally, EffectId::MIST_COIL_ALLY_BUFF),
+        "Mist Coil must grant ally +60% MS buff"
+    );
+    assert!(
+        stats_of(&f.world, ally).move_speed > ally_base_ms,
+        "Mist Coil ally buff must increase move speed"
+    );
+
+    // L10L talent (`special_bonus_unique_abaddon_7`, slot 0) adds +125 Mist Coil cast range (625 -> 750).
+    assert_eq!(
+        f.world
+            .ability_cast_range(f.hero, AbilityId::MIST_COIL, 4, false),
+        625
+    );
+    grant_talent(&mut f.world, f.hero, 0);
+    assert_eq!(
+        f.world
+            .ability_cast_range(f.hero, AbilityId::MIST_COIL, 4, false),
+        750,
+        "L10L talent must add +125 Mist Coil cast range"
+    );
+
+    // BKB'd enemy still takes 7.42 Magical damage (mitigated), no slow.
+    f.world
+        .remove_modifiers_where(f.foe, crate::game::RemovalReason::Teardown, |_| true);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(180)),
+    );
+    f.world.refresh_stats();
+    let bkb_hp_before = f.hp(f.foe);
+    reset_cd_and_fill(&mut f);
+    f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
+    f.step(25);
+    assert!(
+        f.hp(f.foe) < bkb_hp_before,
+        "Mist Coil Magical damage must hit BKB'd enemy under 7.42 rules"
+    );
+    assert!(
+        !f.world.has_effect(f.foe, EffectId::MIST_COIL_EFFECT),
+        "Mist Coil slow must not apply through BKB"
+    );
+
+    // Scepter: AoE Mist Coil + performs instant attack (applying Curse of Avernus) on enemies!
+    f.world
+        .remove_modifiers_where(f.foe, crate::game::RemovalReason::Teardown, |_| true);
+    f.world
+        .remove_modifiers_where(f.hero, crate::game::RemovalReason::Teardown, |_| true);
+    f.world.fill_pools(f.foe);
+    grant_scepter(&mut f.world, f.hero);
+    let foe_pos = f.pos(f.foe);
+    let extra_foe = spawn_creep(&mut f.world, Team::Dire, foe_pos + Vec2::from_ints(200, 0));
+    let extra_hp_before = f.hp(extra_foe);
+    reset_cd_and_fill(&mut f);
+    f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
+    f.step(25);
+    assert!(
+        f.hp(extra_foe) < extra_hp_before,
+        "Scepter Mist Coil must hit secondary enemies in 400 AoE"
+    );
+    assert!(
+        f.world.has_effect(f.foe, EffectId::CURSE_OF_AVERNUS_DEBUFF),
+        "Scepter Mist Coil instant attack must apply Curse of Avernus"
+    );
+
+    // Self-cost cannot kill/deny Abaddon in Dota 7.42 (spares at 1 HP).
+    reset_cd_and_fill(&mut f);
+    f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(50);
+    f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
+    f.step(12);
+    assert!(
+        f.world.alive(f.hero) && f.hp(f.hero) >= Fixed::from_int(1),
+        "Mist Coil self-cost must spare Abaddon at 1 HP (cannot self-kill)"
+    );
+}
+
+#[test]
+fn aphotic_shield_friendly_only_strong_dispel_barrier_explosion_shard_and_charges() {
+    let mut f = abaddon_arena(300);
+    set_abaddon_skills(&mut f, 25, 0, 4, 0, 0);
+    let w_slot = slot_of(&f.world, f.hero, AbilityId::APHOTIC_SHIELD);
+
+    // Enemy target must be refused.
+    assert!(
+        !f.world.begin_ability(
+            f.hero,
+            bota_proto::AbilitySlot(w_slot),
+            Target::Unit(wire_id(f.foe))
+        ),
+        "Aphotic Shield must refuse enemy target"
+    );
+
+    // Friendly ally with stun: Strong Dispel removes stun and applies Barrier.
+    let hero_pos = f.pos(f.hero);
+    let ally = spawn_creep(
+        &mut f.world,
+        Team::Radiant,
+        hero_pos + Vec2::from_ints(120, 0),
+    );
+    f.world.put_modifier(
+        ally,
+        Modifier::new(ModifierKind::Stunned, Some(f.foe), None, Some(120)),
+    );
+    f.world.refresh_stats();
+    assert!(f.world.held(ally));
+
+    f.cast(0, w_slot, Target::Unit(wire_id(ally)));
+    f.step(12);
+    assert!(
+        !f.world.held(ally),
+        "Aphotic Shield must Strong Dispel stun"
+    );
+    assert!(
+        f.world.has_effect(ally, EffectId::APHOTIC_SHIELD),
+        "Aphotic Shield barrier must be active"
+    );
+
+    // Breaking the barrier absorbs damage and explodes for AoE Magical damage (hitting BKB'd foe!).
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(180)),
+    );
+    f.world.refresh_stats();
+    let foe_hp_before = f.hp(f.foe);
+    let ally_hp_before = f.hp(ally);
+    f.world.hits.push_back(Hit::spell(
+        Some(f.foe),
+        None,
+        ally,
+        210,
+        DamageKind::Pure,
+        rules::NOMINAL_BP,
+    ));
+    f.step(2);
+    assert_eq!(
+        f.hp(ally),
+        ally_hp_before,
+        "Aphotic Shield barrier must soak full 210 damage"
+    );
+    assert!(
+        !f.world.has_effect(ally, EffectId::APHOTIC_SHIELD),
+        "Depleted Aphotic Shield must be removed"
+    );
+    assert!(
+        f.hp(f.foe) < foe_hp_before,
+        "Aphotic Shield break explosion must deal Magical damage even to BKB'd enemies"
+    );
+
+    // Shard + L20R (+80 absorb) + L25L (2 charges): stronger explosion & 2 consecutive casts!
+    f.world
+        .remove_modifiers_where(f.foe, crate::game::RemovalReason::Teardown, |_| true);
+    grant_shard(&mut f.world, f.hero);
+    grant_talent(&mut f.world, f.hero, 5); // L20R: +80 absorb (290 total)
+    grant_talent(&mut f.world, f.hero, 6); // L25L: +2 charges
+    reset_cd_and_fill(&mut f);
+    f.step(2);
+
+    f.cast(0, w_slot, Target::Unit(wire_id(f.hero)));
+    f.step(12);
+    let foe_hp_pre_shard = f.hp(f.foe);
+    f.world.hits.push_back(Hit::spell(
+        Some(f.foe),
+        None,
+        f.hero,
+        290,
+        DamageKind::Pure,
+        rules::NOMINAL_BP,
+    ));
+    f.step(2);
+    let shard_dmg_taken = (foe_hp_pre_shard - f.hp(f.foe)).to_int();
+    // 290 base + 75% of 290 (217) = 507 raw Magical -> ~380 after 25% MR (much higher than 210 base -> ~157).
+    assert!(
+        shard_dmg_taken > 300,
+        "Shard + L20R Aphotic Shield explosion must deal >300 post-MR damage, got {shard_dmg_taken}"
+    );
+}
+
+#[test]
+fn curse_of_avernus_slows_dots_grants_ally_as_and_respects_break() {
+    let mut f = abaddon_arena(120);
+    set_abaddon_skills(&mut f, 25, 0, 0, 4, 0);
+    let base_ms = stats_of(&f.world, f.foe).move_speed;
+    let base_as = stats_of(&f.world, f.hero).attack_speed;
+
+    // Abaddon attacks enemy: applies Curse debuff + self 1.5x attack speed buff.
+    f.world.on_attack_landed_abaddon(f.hero, f.foe);
+    f.step(1);
+    assert!(
+        f.world.has_effect(f.foe, EffectId::CURSE_OF_AVERNUS_DEBUFF),
+        "Curse of Avernus must apply debuff on attack"
+    );
+    assert!(
+        stats_of(&f.world, f.foe).move_speed < base_ms,
+        "Curse of Avernus must slow enemy"
+    );
+    assert!(
+        f.world.has_effect(f.hero, EffectId::CURSE_OF_AVERNUS_BUFF),
+        "Curse of Avernus must grant attack speed buff to Abaddon"
+    );
+    assert!(
+        stats_of(&f.world, f.hero).attack_speed >= base_as + Fixed::from_int(45),
+        "Abaddon self AS bonus at L4 must be +45"
+    );
+
+    // Periodic Magical DoT ticks every 0.5s (15 ticks).
+    let hp_before = f.hp(f.foe);
+    f.step(35);
+    assert!(
+        f.hp(f.foe) < hp_before,
+        "Curse of Avernus must deal periodic Magical damage"
+    );
+
+    // Allied attacker gets ally AS bonus (+30 at L4).
+    let foe_pos = f.pos(f.foe);
+    let ally = spawn_creep(
+        &mut f.world,
+        Team::Radiant,
+        foe_pos + Vec2::from_ints(80, 0),
+    );
+    let ally_base_as = stats_of(&f.world, ally).attack_speed;
+    f.world.on_attack_landed_abaddon(ally, f.foe);
+    f.step(1);
+    assert!(
+        stats_of(&f.world, ally).attack_speed >= ally_base_as + Fixed::from_int(30),
+        "Ally attacking cursed target must gain +30 AS"
+    );
+
+    // Break prevents applying Curse of Avernus.
+    f.world
+        .remove_modifiers_where(f.foe, crate::game::RemovalReason::Teardown, |_| true);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Broken, None, None, Some(120)),
+    );
+    f.world.refresh_stats();
+    f.world.on_attack_landed_abaddon(f.hero, f.foe);
+    f.step(1);
+    assert!(
+        !f.world.has_effect(f.foe, EffectId::CURSE_OF_AVERNUS_DEBUFF),
+        "Break must disable Curse of Avernus application"
+    );
+}
+
+#[test]
+fn borrowed_time_active_while_stunned_not_silenced_auto_triggers_heals_and_breaks() {
+    let mut f = abaddon_arena(300);
+    set_abaddon_skills(&mut f, 20, 0, 0, 0, 3);
+    let r_slot = slot_of(&f.world, f.hero, AbilityId::BORROWED_TIME);
+
+    // Active cast refused while silenced.
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(
+            ModifierKind::Control {
+                control: bota_core::Control::Silence,
+                effect: EffectId::SILENCED,
+            },
+            Some(f.foe),
+            None,
+            Some(60),
+        ),
+    );
+    f.world.refresh_stats();
+    assert!(
+        !f.world
+            .begin_ability(f.hero, bota_proto::AbilitySlot(r_slot), Target::None),
+        "Borrowed Time must NOT be castable while silenced"
+    );
+    f.world
+        .remove_modifiers_where(f.hero, crate::game::RemovalReason::Teardown, |_| true);
+
+    // Active cast WORKS while stunned, Strong Dispels stun, bypasses Aphotic Shield barrier,
+    // and heals for FULL post-mitigation damage (even when damage > current HP) via restoration::heal.
+    let w_slot = slot_of(&f.world, f.hero, AbilityId::APHOTIC_SHIELD);
+    set_abaddon_skills(&mut f, 20, 0, 4, 0, 3);
+    assert!(f.world.begin_ability(
+        f.hero,
+        bota_proto::AbilitySlot(w_slot),
+        Target::Unit(wire_id(f.hero))
+    ));
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Stunned, Some(f.foe), None, Some(90)),
+    );
+    f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(200);
+    f.world.refresh_stats();
+    assert!(
+        f.world
+            .begin_ability(f.hero, bota_proto::AbilitySlot(r_slot), Target::None),
+        "Borrowed Time MUST be castable while stunned"
+    );
+    assert!(
+        !f.world.held(f.hero),
+        "Borrowed Time must Strong Dispel stun"
+    );
+    assert!(f.world.has_effect(f.hero, EffectId::BORROWED_TIME));
+
+    // Hit for 500 Pure (> 200 current HP) while Aphotic Shield (210) is active:
+    // Aphotic Shield must NOT absorb, and Borrowed Time must heal full 500 (200 -> 700).
+    f.world.hits.push_back(Hit::spell(
+        Some(f.foe),
+        None,
+        f.hero,
+        500,
+        DamageKind::Pure,
+        rules::NOMINAL_BP,
+    ));
+    f.step(1);
+    assert!(
+        f.hp(f.hero) >= Fixed::from_int(695),
+        "Borrowed Time must heal full 500 damage even when > current HP (got {})",
+        f.hp(f.hero).to_int()
+    );
+    assert!(
+        f.world.has_effect(f.hero, EffectId::APHOTIC_SHIELD),
+        "Aphotic Shield must not absorb damage while Borrowed Time is active"
+    );
+
+    // Passive auto-trigger below 400 HP when off cooldown and not broken.
+    f.world
+        .remove_modifiers_where(f.hero, crate::game::RemovalReason::Teardown, |_| true);
+    reset_cd_and_fill(&mut f);
+    f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(450);
+    f.world.hits.push_back(Hit::spell(
+        Some(f.foe),
+        None,
+        f.hero,
+        100,
+        DamageKind::Pure,
+        rules::NOMINAL_BP,
+    ));
+    f.step(1);
+    assert!(
+        f.world.has_effect(f.hero, EffectId::BORROWED_TIME),
+        "Borrowed Time must auto-trigger when damage drops HP below 400"
+    );
+    assert!(
+        f.hp(f.hero) >= Fixed::from_int(545),
+        "Auto-triggered Borrowed Time must convert the triggering hit to healing"
+    );
+
+    // Break prevents passive auto-trigger.
+    f.world
+        .remove_modifiers_where(f.hero, crate::game::RemovalReason::Teardown, |_| true);
+    reset_cd_and_fill(&mut f);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(120)),
+    );
+    f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(450);
+    f.world.refresh_stats();
+    f.world.hits.push_back(Hit::spell(
+        Some(f.foe),
+        None,
+        f.hero,
+        100,
+        DamageKind::Pure,
+        rules::NOMINAL_BP,
+    ));
+    f.step(1);
+    assert!(
+        !f.world.has_effect(f.hero, EffectId::BORROWED_TIME),
+        "Break must prevent Borrowed Time passive auto-trigger"
+    );
+    assert!(
+        f.hp(f.hero) < Fixed::from_int(360),
+        "Broken Abaddon must take full damage below 400 HP"
+    );
+}
+
+#[test]
+fn abaddon_teardown_and_determinism() {
+    let run = || {
+        let mut f = abaddon_arena(350);
+        f.world.cheats = true;
+        set_abaddon_skills(&mut f, 18, 4, 4, 4, 3);
+        let q = slot_of(&f.world, f.hero, AbilityId::MIST_COIL);
+        let w = slot_of(&f.world, f.hero, AbilityId::APHOTIC_SHIELD);
+        f.cast(0, w, Target::Unit(wire_id(f.hero)));
+        f.step(12);
+        f.cast(0, q, Target::Unit(wire_id(f.foe)));
+        f.step(20);
+        let h1 = f.world.hash();
+        f.order(
+            0,
+            Order::Cheat {
+                cheat: Cheat::ResetHero,
+            },
+        );
+        f.step(2);
+        assert!(
+            f.world.abaddon.shields.is_empty(),
+            "ResetHero must clear tracked Aphotic Shields"
+        );
+        h1
+    };
+    assert_eq!(run(), run(), "Abaddon simulation must be bit-deterministic");
+}
+
+#[test]
+fn abaddon_projected_view_slot_order_allows_learning_and_casting_borrowed_time() {
+    let mut f = abaddon_arena(300);
+    f.set_level_and_skills(f.hero, 6, [0, 0, 0, 0, 1]);
+    let view = f.world.view(Team::Radiant);
+    let me = view
+        .units
+        .iter()
+        .find(|u| u.id == wire_id(f.hero))
+        .expect("hero in view");
+    let bt_view_idx = me
+        .abilities
+        .iter()
+        .position(|a| a.id == AbilityId::BORROWED_TIME)
+        .expect("BORROWED_TIME visible in view") as u8;
+    assert_eq!(
+        bt_view_idx,
+        slot_of(&f.world, f.hero, AbilityId::BORROWED_TIME),
+        "Projected view index for BORROWED_TIME must equal AbilityBook slot index"
+    );
+    f.order(
+        0,
+        Order::Learn {
+            slot: bota_proto::AbilitySlot(bt_view_idx),
+        },
+    );
+    f.step(1);
+    assert_eq!(f.world.carried_level(f.hero, AbilityId::BORROWED_TIME), 1);
+    f.cast(0, bt_view_idx, Target::None);
+    f.step(2);
+    assert!(
+        f.world.has_effect(f.hero, EffectId::BORROWED_TIME),
+        "Casting BORROWED_TIME via projected view index must succeed"
+    );
+}

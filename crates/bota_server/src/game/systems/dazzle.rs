@@ -623,6 +623,7 @@ impl World {
                     reveal_attacker: false,
                     is_dagger: false,
                     min_crit_pct: 0,
+                    no_cleave: false,
                 });
             }
         }

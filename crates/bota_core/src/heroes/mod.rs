@@ -30,6 +30,7 @@
 //!    the front end's own, found by the Dota key; bota carries only the ids,
 //!    the keys and the numbers.
 
+pub mod abaddon;
 pub mod antimage;
 pub mod axe;
 pub mod bounty_hunter;
@@ -38,6 +39,7 @@ pub mod crystal_maiden;
 pub mod dazzle;
 pub mod death_prophet;
 pub mod dragon_knight;
+pub mod drow_ranger;
 pub mod earthshaker;
 pub mod gyrocopter;
 pub mod juggernaut;
@@ -127,6 +129,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     ogre_magi::HERO,
     venomancer::HERO,
     bounty_hunter::HERO,
+    abaddon::HERO,
+    drow_ranger::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

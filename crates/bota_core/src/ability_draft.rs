@@ -160,6 +160,7 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::FLESH_GOLEM | AbilityId::TOMBSTONE => Some(AbilityId::UNDYING_BITE),
         AbilityId::IGNITE => Some(AbilityId::FIRE_SHIELD),
         AbilityId::SHADOW_WALK => Some(AbilityId::FRIENDLY_SHADOW),
+        AbilityId::MARKSMANSHIP => Some(AbilityId::GLACIER),
         _ => None,
     }
 }

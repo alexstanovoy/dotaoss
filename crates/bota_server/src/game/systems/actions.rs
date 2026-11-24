@@ -212,6 +212,20 @@ impl World {
                 idx,
             );
         }
+        if id == bota_proto::AbilityId::MIST_COIL {
+            return self.ab_int(
+                entity,
+                bota_core::heroes::abaddon::MIST_COIL_DATA,
+                "AbilityCastRange",
+                idx,
+            );
+        }
+        if id == bota_proto::AbilityId::FROST_ARROWS {
+            return self
+                .stats
+                .get(entity)
+                .map_or(625, |s| s.attack_range.to_int());
+        }
         if id == bota_proto::AbilityId::ANCIENT_SEAL {
             let ranges =
                 bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ANCIENT_SEAL.cast_range;
@@ -1300,13 +1314,27 @@ impl World {
         let striker = self.striker_of(attacker, on, stats.projectile_speed.is_some());
         let laid = self.laid_by(attacker, on, potency);
         let laid_true_strike = super::item_wave_b::laid_has_true_strike(&laid);
+        let mut effect = forced_effect.unwrap_or_else(|| self.attack_effect(attacker, on));
+        if boost.ignore_base_armor {
+            effect = match effect {
+                HitEffect::FrostArrows { level, scepter, .. } => HitEffect::FrostArrows {
+                    level,
+                    scepter,
+                    ignore_base_armor: true,
+                },
+                HitEffect::None => HitEffect::Marksmanship,
+                other => other,
+            };
+        }
         let swing = Swing {
             proc: boost.proc.map(|proc| crate::game::AttackProc {
                 bonus_damage: proc.bonus_damage * class_pct / 100,
                 ..proc
             }),
             striker,
-            damage: (damage + split_base) * boost.crit_pct / 100 * class_pct / 100,
+            damage: ((damage + split_base) * boost.crit_pct / 100 + boost.marksmanship_bonus)
+                * class_pct
+                / 100,
             category: if boost.critical {
                 Category::Critical
             } else {
@@ -1320,25 +1348,22 @@ impl World {
             // The magic riding with a swing (a pierce's) takes spell amplification as a spell's.
             // Pierce stocks a separate base value for illusions.
             magical_amp_bp: stats.spell_damage_amp_bp(DamageKind::Magical),
-            effect: {
-                let base = forced_effect.unwrap_or_else(|| self.attack_effect(attacker, on));
-                if wind_walk_stun_ticks > 0 {
-                    match base {
-                        HitEffect::BountyHunterStrike { jinada_level, .. } => {
-                            HitEffect::BountyHunterStrike {
-                                jinada_level,
-                                wind_walk_stun_ticks,
-                            }
-                        }
-                        HitEffect::None => HitEffect::BountyHunterStrike {
-                            jinada_level: None,
+            effect: if wind_walk_stun_ticks > 0 {
+                match effect {
+                    HitEffect::BountyHunterStrike { jinada_level, .. } => {
+                        HitEffect::BountyHunterStrike {
+                            jinada_level,
                             wind_walk_stun_ticks,
-                        },
-                        other => other,
+                        }
                     }
-                } else {
-                    base
+                    HitEffect::None => HitEffect::BountyHunterStrike {
+                        jinada_level: None,
+                        wind_walk_stun_ticks,
+                    },
+                    other => other,
                 }
+            } else {
+                effect
             },
             laid,
             riders,
@@ -1500,7 +1525,12 @@ impl World {
             if fx != HitEffect::None {
                 fx
             } else {
-                self.maybe_consume_jinada(attacker, on)
+                let jfx = self.maybe_consume_jinada(attacker, on);
+                if jfx != HitEffect::None {
+                    jfx
+                } else {
+                    self.maybe_consume_frost_arrows(attacker, on)
+                }
             }
         }
     }

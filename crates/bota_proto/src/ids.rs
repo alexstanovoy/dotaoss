@@ -126,6 +126,10 @@ impl HeroId {
     pub const OGRE_MAGI: HeroId = HeroId(37);
     pub const VENOMANCER: HeroId = HeroId(38);
     pub const BOUNTY_HUNTER: HeroId = HeroId(39);
+    /// Abaddon, Lord of Avernus.
+    pub const ABADDON: HeroId = HeroId(40);
+    /// Drow Ranger, Traxex.
+    pub const DROW_RANGER: HeroId = HeroId(41);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -611,6 +615,17 @@ impl AbilityId {
     pub const FRIENDLY_SHADOW: AbilityId = AbilityId(310);
     pub const BIG_GAME_HUNTER: AbilityId = AbilityId(311);
     pub const TRACK: AbilityId = AbilityId(312);
+    pub const MIST_COIL: AbilityId = AbilityId(313);
+    pub const APHOTIC_SHIELD: AbilityId = AbilityId(314);
+    pub const CURSE_OF_AVERNUS: AbilityId = AbilityId(315);
+    pub const WITHERING_MIST: AbilityId = AbilityId(316);
+    pub const BORROWED_TIME: AbilityId = AbilityId(317);
+    pub const FROST_ARROWS: AbilityId = AbilityId(318);
+    pub const GUST: AbilityId = AbilityId(319);
+    pub const MULTISHOT: AbilityId = AbilityId(320);
+    pub const GLACIER: AbilityId = AbilityId(321);
+    pub const PRECISION_AURA: AbilityId = AbilityId(322);
+    pub const MARKSMANSHIP: AbilityId = AbilityId(323);
 }
 
 /// Selects one purchasable item.
@@ -1613,6 +1628,22 @@ impl EffectId {
     pub const BOUNTY_HUNTER_WIND_WALK: EffectId = EffectId(430);
     pub const BOUNTY_HUNTER_WIND_WALK_SLOW: EffectId = EffectId(431);
     pub const BOUNTY_HUNTER_TRACK: EffectId = EffectId(432);
+    pub const MIST_COIL_EFFECT: EffectId = EffectId(433);
+    pub const MIST_COIL_ALLY_BUFF: EffectId = EffectId(434);
+    pub const APHOTIC_SHIELD: EffectId = EffectId(435);
+    pub const CURSE_OF_AVERNUS_DEBUFF: EffectId = EffectId(436);
+    pub const CURSE_OF_AVERNUS_BUFF: EffectId = EffectId(437);
+    pub const WITHERING_MIST: EffectId = EffectId(438);
+    pub const BORROWED_TIME: EffectId = EffectId(439);
+    pub const FROST_ARROWS_SLOW: EffectId = EffectId(440);
+    pub const FROST_ARROWS_HYPOTHERMIA: EffectId = EffectId(441);
+    pub const FROST_ARROWS_HYPOTHERMIA_SLOW: EffectId = EffectId(442);
+    pub const GUST_SILENCE: EffectId = EffectId(443);
+    pub const GUST_SELF_BUFF: EffectId = EffectId(444);
+    pub const MULTISHOT_CHANNEL: EffectId = EffectId(445);
+    pub const GLACIER_HILLTOP: EffectId = EffectId(446);
+    pub const PRECISION_AURA_BUFF: EffectId = EffectId(447);
+    pub const MARKSMANSHIP_ACTIVE: EffectId = EffectId(448);
 }
 
 /// An index into a unit's ability slots, as listed in

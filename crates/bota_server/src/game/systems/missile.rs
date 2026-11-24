@@ -95,7 +95,7 @@ pub fn missile_system(cx: MissileCx<'_>) {
         if next != to {
             continue;
         }
-        let uphill = !shot.pierces && thrown_uphill(&shot, to, transform, kind, ground);
+        let uphill = !shot.pierces && thrown_uphill(&shot, to, transform, stats, kind, ground);
         land(&shot, uphill, team.get(missile).copied(), hits);
         give_up(missile, entities, projectile, transform, team, visibility);
     }
@@ -167,13 +167,24 @@ fn thrown_uphill(
     shot: &Projectile,
     target_pos: Vec2,
     transform: &Table<Transform>,
+    stats: &Table<Stats>,
     kind: &Table<UnitKind>,
     ground: &Ground,
 ) -> bool {
-    let source_tier = shot
+    let base_source_tier = shot
         .source
         .and_then(|source| transform.get(source))
         .map_or(shot.launch_tier, |source| ground.tier(source.pos));
+    let source_tier = base_source_tier.saturating_add(u8::from(
+        shot.source
+            .and_then(|source| stats.get(source))
+            .is_some_and(|s| s.glacier_high_ground),
+    ));
+    let target_tier = ground.tier(target_pos).saturating_add(u8::from(
+        stats
+            .get(shot.target)
+            .is_some_and(|s| s.glacier_high_ground),
+    ));
     shot.can_miss_uphill
         && shot.source.is_some()
         && !kind.get(shot.target).copied().is_some_and(|target_kind| {
@@ -187,7 +198,7 @@ fn thrown_uphill(
                         .and_then(|s| kind.get(s).copied())
                         .is_some_and(|source_kind| kind_def(source_kind).lane_creep))
         })
-        && ground.tier(target_pos) > source_tier
+        && target_tier > source_tier
 }
 
 /// Takes a missile out of the air and out of the world.

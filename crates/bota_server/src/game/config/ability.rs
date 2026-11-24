@@ -1118,6 +1118,18 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_self!(AbilityId::SHADOW_WALK, cast_shadow_walk),
     cast_targeted!(no_level: AbilityId::FRIENDLY_SHADOW, cast_friendly_shadow),
     cast_targeted!(AbilityId::TRACK, cast_track),
+    cast_targeted!(AbilityId::MIST_COIL, cast_mist_coil),
+    cast_adjust!(AbilityId::APHOTIC_SHIELD, cast_aphotic_shield),
+    cast_self!(AbilityId::BORROWED_TIME, cast_borrowed_time),
+    cast_targeted!(AbilityId::FROST_ARROWS, cast_frost_arrows),
+    cast_targeted!(AbilityId::GUST, cast_gust),
+    cast_channeled!(
+        AbilityId::MULTISHOT,
+        World::multishot_begins,
+        World::multishot_during,
+        World::multishot_ends
+    ),
+    cast_self!(no_level: AbilityId::GLACIER, cast_glacier),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

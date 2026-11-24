@@ -288,6 +288,21 @@ impl World {
             ModifierKind::WraithDelay { killer, .. } if reason == RemovalReason::Expired => {
                 self.bury_wraith_expired(unit, killer.and_then(|id| self.of_wire(id)));
             }
+            ModifierKind::Barrier {
+                effect: bota_proto::EffectId::APHOTIC_SHIELD,
+                ..
+            } => {
+                self.on_aphotic_shield_removed(unit, reason);
+            }
+            ModifierKind::Stacks {
+                effect: bota_proto::EffectId::FROST_ARROWS_HYPOTHERMIA,
+                stacks,
+                ..
+            } if reason == RemovalReason::Expired => {
+                if let Some(caster) = removed.source {
+                    self.burst_hypothermia(unit, caster, stacks);
+                }
+            }
             _ => {}
         }
     }

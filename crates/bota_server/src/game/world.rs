@@ -242,6 +242,12 @@ world_tables! {
         /// Active Bounty Hunter Shuriken Toss flights and Shadow Walk fade states.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub bounty_hunter: crate::game::BountyHunterState = crate::game::BountyHunterState::default();
+        /// Active Abaddon Aphotic Shield tracking.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub abaddon: crate::game::AbaddonState = crate::game::AbaddonState::default();
+        /// Active Drow Ranger Gust waves, Multishot volleys, and Glacier hills.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub drow_ranger: crate::game::DrowRangerState = crate::game::DrowRangerState::default();
     }
 
     body {
@@ -854,6 +860,8 @@ impl World {
         self.wave5a.clear_for(entity);
         self.teardown_venomancer(entity, full);
         self.teardown_bounty_hunter(entity, full);
+        self.teardown_abaddon(entity, full);
+        self.teardown_drow_ranger(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1432,6 +1440,8 @@ impl World {
         self.tick_ogre_magi();
         self.tick_venomancer();
         self.tick_bounty_hunter();
+        self.tick_abaddon();
+        self.tick_drow_ranger();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1757,6 +1767,7 @@ impl World {
         self.push_apart();
         self.enforce_pounce_leashes();
         self.enforce_arena_of_blood();
+        self.enforce_drow_glaciers();
     }
 
     /// Attack orders tended, pools regenerated, actions run, missiles flown; what they told of goes into the tick's events.
@@ -1838,6 +1849,7 @@ impl World {
         self.on_damage_shadow_shaman(&felt);
         self.on_damage_dazzle(&mut felt);
         self.on_damage_ogre_magi(&felt);
+        self.on_damage_abaddon(&felt);
         self.note_hurt(&felt);
         self.tell_of(&felt, events);
         let missed: Vec<Missed> = self.missed.drain(..).collect();
@@ -1866,11 +1878,15 @@ impl World {
         let mut orphans = Vec::new();
         let mut aeon_triggers = Vec::new();
         let mut fowl_play_triggers = Vec::new();
+        let mut borrowed_time_triggers = Vec::new();
+        let mut borrowed_time_heals = Vec::new();
         let cx = HitCx {
             abilities: &mut self.abilities,
             blocks: &mut blocks,
             aeon_triggers: &mut aeon_triggers,
             fowl_play_triggers: &mut fowl_play_triggers,
+            borrowed_time_triggers: &mut borrowed_time_triggers,
+            borrowed_time_heals: &mut borrowed_time_heals,
             free_spells: self.wtf,
             hits: &mut self.hits,
             landed: &mut self.landed,
@@ -1909,6 +1925,13 @@ impl World {
         for hero in fowl_play_triggers {
             self.trigger_fowl_play(hero);
         }
+        for hero in borrowed_time_triggers {
+            self.trigger_borrowed_time_dispel(hero);
+        }
+        for (hero, amount) in borrowed_time_heals {
+            self.apply_borrowed_time_heal(hero, amount);
+        }
+        self.sync_aphotic_shields_after_hits();
         self.let_loose_orphans(orphans);
         self.landed.drain(..).collect()
     }

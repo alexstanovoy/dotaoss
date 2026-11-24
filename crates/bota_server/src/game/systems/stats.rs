@@ -448,6 +448,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         let base_armor =
             Fixed::from_ratio(kind.armor * 2 + kind.per_upgrade.armor_halves * steps, 2)
                 + agility_armor(now.attributes);
+        now.base_armor = base_armor;
         if let Some(carried) = &carried {
             add_carried_shares(&mut now, carried, illusion, kind.attack_speed);
         }
@@ -704,6 +705,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 now.status_resist_bp = rules::NOMINAL_BP
                     - (rules::NOMINAL_BP - now.status_resist_bp) * keep / rules::NOMINAL_BP;
             }
+        }
+        if working().any(|h| h.kind.effect_id() == EffectId::GLACIER_HILLTOP) {
+            now.glacier_high_ground = true;
         }
         // Axe's One Man Army innate: +50% of final total armor as bonus Strength while solo
         // (or lingering for 3.0s). Strength does not grant armor, so there is no feedback loop.
@@ -2496,6 +2500,8 @@ fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
         attack_backswing: kind.attack_backswing,
         projectile_speed: kind.projectile_speed.map(Fixed::from_int),
         armor: Fixed::from_ratio(kind.armor * 2 + up.armor_halves, 2),
+        base_armor: Fixed::from_ratio(kind.armor * 2 + up.armor_halves, 2),
+        glacier_high_ground: false,
         magic_resist_bp: kind.magic_resist_pct * 100,
         status_resist_bp: 0,
         debuff_amp_pct: 0,
