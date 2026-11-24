@@ -85,6 +85,11 @@ fn earth_spike_line_travel_aoe_stun_no_linkens_cone_and_range_talents() {
     );
     // Give foe1 Linken's Spell Block — Earth Spike must NOT trigger it.
     give_spell_block(&mut world, foe1);
+    // Keep foe_side stationary at (600, 220) so it does not walk into the 140u line.
+    world.put_modifier(
+        foe_side,
+        Modifier::new(ModifierKind::Rooted, None, None, Some(100)),
+    );
     world.refresh_stats();
 
     let hp1_before = hp_of(&world, foe1);

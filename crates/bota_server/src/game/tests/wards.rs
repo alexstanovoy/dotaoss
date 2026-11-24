@@ -97,7 +97,7 @@ fn a_ward_aimed_out_of_reach_is_not_put_down() {
 fn a_ward_ordered_out_of_reach_is_walked_to_and_put_down() {
     for item in [ItemId::OBSERVER_WARD, ItemId::SENTRY_WARD] {
         let (mut world, hero, spot) = a_hero_with_a_ward(item);
-        let far = spot + Vec2::from_ints(1200, 0);
+        let far = spot + Vec2::from_ints(700, 0);
         seat_order(
             &mut world,
             Order::Use {

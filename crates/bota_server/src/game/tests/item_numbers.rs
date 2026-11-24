@@ -235,17 +235,17 @@ fn power_treads_build_of_any_of_three_parts_set_to_its_attribute() {
     );
 }
 
-/// Dota's Blink Dagger overshoots (`DOTA_ABILITY_BEHAVIOR_OVERSHOOT`): ordered past its cast
-/// range it is not walked in, it lands its `blink_range_clamp` along the line at once.
+/// Dota 7.42 Blink Dagger clamps over-range clicks to its full effective `cast_range` (1200u,
+/// no pre-7.42 960u overshoot penalty) without walking in, and turns the hero to face the landing.
 #[test]
 fn a_blink_ordered_past_its_range_lands_at_its_clamp_without_walking_in() {
     let (mut world, hero) = hero_out_of_fountain(HeroId::SHADOW_FIEND);
     hand_item(&mut world, hero, ItemId::BLINK_DAGGER, 0);
     world.step();
     let def = item_def(ItemId::BLINK_DAGGER).expect("sold");
-    let clamp = def.value("blink_range_clamp").expect("a clamp")[0].int();
+    let max_range = def.cast_range;
     let from = world.transform.get(hero).expect("standing").pos;
-    let aim = from + Vec2::from_ints(-(def.cast_range + 300), 0);
+    let aim = from + Vec2::from_ints(max_range + 300, 0);
     seat_order(
         &mut world,
         Order::Use {
@@ -253,13 +253,24 @@ fn a_blink_ordered_past_its_range_lands_at_its_clamp_without_walking_in() {
             target: Target::Pos(aim),
         },
     );
-    run(&mut world, 3);
+    for _ in 0..10 {
+        if world.transform.get(hero).expect("standing").pos != from {
+            break;
+        }
+        world.step();
+    }
     let to = world.transform.get(hero).expect("standing").pos;
     let carried = (to - from).length_squared();
-    let clamp_raw = i64::from(clamp) << 16;
+    let max_raw = i64::from(max_range) << 16;
     assert!(
-        carried <= clamp_raw * clamp_raw && carried > (clamp_raw - (64 << 16)).pow(2),
-        "it lands {clamp} along the line, give or take a step back off closed ground"
+        carried <= max_raw * max_raw && carried > (max_raw - (64 << 16)).pow(2),
+        "it lands at full max_range {max_range} along the line, give or take a step back off closed ground"
+    );
+    let facing = world.transform.get(hero).expect("standing").facing;
+    assert_eq!(
+        facing,
+        bota_core::facing_towards(from, to),
+        "Blink Dagger updates hero facing toward the landing spot"
     );
 }
 
@@ -1013,6 +1024,7 @@ fn raze_from(
     transform.facing = bota_proto::Angle { brads: 0 };
     let at = transform.pos + Vec2::from_ints(rules::RAZE_DISTANCE[0], 0);
     let mark = on(&mut world, at);
+    world.set_order(mark, crate::game::UnitOrder::Stand);
     world.health.get_mut(hero).expect("alive").hp = Fixed::from_int(200);
     cast(&mut world, 0, Target::None);
     for _ in 0..60 {
@@ -1381,7 +1393,7 @@ fn an_aether_lens_lets_a_blink_dagger_land_1300_off() {
         cheat(&mut world, bota_proto::Cheat::Item { item });
     }
     let from = world.transform.get(hero).expect("standing").pos;
-    let aim = from + Vec2::from_ints(1300, 0);
+    let aim = from + Vec2::from_ints(1200, 500);
     assert!(world.clearance.stands_clear(aim), "open ground to land on");
     let slot = world
         .inventory

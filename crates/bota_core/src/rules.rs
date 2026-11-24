@@ -198,9 +198,11 @@ pub const DEMO_RISE_WAIT_TICKS: u32 = TICKS_PER_SECOND;
 
 // Trees and the jungle.
 
-/// Tree trunk collision radius. Also what a click has to land inside to be a
-/// click on that tree, and how near a tree another may not be planted.
-pub const TREE_RADIUS: i32 = 48;
+/// Tree trunk collision radius (half-extent of Dota's 128x128 gridnav tree
+/// square: hero_bound 24 + 64 = 88u / hero_collision 27 + 64 = 91u). Also what
+/// a click has to land inside to be a click on that tree, and how near a tree
+/// another may not be planted.
+pub const TREE_RADIUS: i32 = 64;
 /// Squared world units around a map tree within which a cell's centre is
 /// shut to sight. Dota's tree vision blocker is a circle of sqrt(2) tiles through
 /// the corners of the 2x2-tile square the tree stands on; the cells whose
@@ -1026,7 +1028,9 @@ pub const STRIKE_REVEAL_TICKS: u32 = 2 * TICKS_PER_SECOND;
 /// the caster.
 pub const CAST_REVEAL_RANGE: i32 = 1800;
 /// Room a route keeps past the walker's own collision size, in world units.
-pub const STEER_MARGIN: i32 = 8;
+/// 5u gives hero plan_radius = 27 + 5 = 32u, so 1-cell-wide (64u) lanes between
+/// TREE_RADIUS = 64 trees (96u from centerline to tree center) remain passable.
+pub const STEER_MARGIN: i32 = 5;
 /// The collision size a lane route keeps clear of every obstacle: the widest
 /// marcher's, so every creep of a wave can walk it.
 pub const WIDEST_MARCHER: i32 = SIEGE_CREEP_COLLISION;
@@ -1052,13 +1056,58 @@ pub const TURN_RATE_BRADS: u16 = 5795;
 /// How fast a quick unit turns, in brads per tick: a `MovementTurnRate` of
 /// 0.9, read the same way.
 pub const FAST_TURN_RATE_BRADS: u16 = 10431;
-/// A unit starts a swing only when facing within this error of its target,
-/// in brads: 11.5 degrees.
+/// A unit starts a swing or non-instant cast only when facing within this error
+/// of its target, in brads: 11.5 degrees.
 pub const ATTACK_ANGLE_BRADS: u16 = 2094;
 
-/// A unit walks only when facing within this error of where it is going, in
-/// brads.
+/// A unit walks (from rest or while moving) once facing within this error of
+/// where it is going, in brads: 2.0 radians (~114.59 degrees).
+pub const MOVE_ANGLE_BRADS: u16 = 20_860;
+
+/// Legacy 45-degree turn tolerance constant (retained for reference).
 pub const TURN_TOLERANCE_BRADS: u16 = 8192;
+
+/// Initial spawn and fountain-respawn facing for Radiant heroes: 45 degrees (NE).
+pub const RADIANT_SPAWN_FACING_BRADS: u16 = 8192;
+
+/// Initial spawn and fountain-respawn facing for Dire heroes: 225 degrees (SW).
+pub const DIRE_SPAWN_FACING_BRADS: u16 = 40960;
+
+/// Initial spawn and fountain-respawn facing for a hero on `team`.
+#[inline]
+pub const fn hero_spawn_facing(team: bota_proto::Team) -> bota_proto::Angle {
+    match team {
+        bota_proto::Team::Dire => bota_proto::Angle {
+            brads: DIRE_SPAWN_FACING_BRADS,
+        },
+        _ => bota_proto::Angle {
+            brads: RADIANT_SPAWN_FACING_BRADS,
+        },
+    }
+}
+
+/// Pudge Meat Hook pulls a hooked unit to this many world units in front of
+/// the cast point along the hook direction (Dota 7.42: 50.0u).
+pub const HOOK_LANDING_OFFSET: i32 = 50;
+
+/// Hurricane Pike bilateral enemy push duration: 0.20s (6 ticks, 425u = 2125 u/s).
+pub const PIKE_ENEMY_PUSH_TICKS: u32 = 6;
+
+/// Extra landing margin added to `sven_bound + target_bound` when releasing
+/// Aghanim's Scepter Storm Hammer-carried Sven short of the target along the
+/// approach direction (`24 + 24 + 94 = 142u` hero-to-hero).
+pub const STORM_BOLT_SCEPTER_LANDING_MARGIN: i32 = 94;
+
+/// Base Town Portal Scroll channel duration when targeting an Outpost: 4.0s.
+pub const TELEPORT_OUTPOST_TICKS: u32 = 4 * TICKS_PER_SECOND;
+/// Radius within which recent allied teleports increase TP channel time: 1100u.
+pub const TELEPORT_MULTI_RADIUS: i32 = 1100;
+/// Window during which a recent allied teleport counts toward multi-TP penalty: 25s.
+pub const TELEPORT_MULTI_WINDOW_TICKS: u32 = 25 * TICKS_PER_SECOND;
+/// Channel penalty added for the first recent allied TP in range: +2.0s.
+pub const TELEPORT_MULTI_FIRST_PENALTY_TICKS: u32 = 2 * TICKS_PER_SECOND;
+/// Additional channel penalty for each subsequent recent allied TP in range: +0.5s.
+pub const TELEPORT_MULTI_EXTRA_PENALTY_TICKS: u32 = TICKS_PER_SECOND / 2;
 
 // Abilities.
 

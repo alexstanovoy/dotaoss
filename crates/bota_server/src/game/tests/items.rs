@@ -303,6 +303,7 @@ fn a_blade_takes_only_the_tree_it_was_pointed_at_and_only_within_reach() {
 fn a_quelling_blade_is_worth_something_against_a_creep_and_nothing_against_a_hero() {
     let mut world = World::new();
     let hero = hero_at(&mut world, Vec2::from_ints(5000, 5000));
+    world.transform.get_mut(hero).expect("hero").facing = bota_proto::Angle::default();
     let creep = world.spawn_unit(&MELEE_CREEP, Team::Dire, Vec2::from_ints(5100, 5000));
     let theirs = world.spawn_hero(
         Team::Dire,
@@ -311,6 +312,8 @@ fn a_quelling_blade_is_worth_something_against_a_creep_and_nothing_against_a_her
         HeroId::SHADOW_FIEND,
     );
     world.settle();
+    world.set_order(creep, crate::game::UnitOrder::Stand);
+    world.set_order(theirs, crate::game::UnitOrder::Stand);
     world.step();
     let bare_creep = one_swing_takes(&mut world, hero, creep);
     let bare_hero = one_swing_takes(&mut world, hero, theirs);

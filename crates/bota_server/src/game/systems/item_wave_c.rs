@@ -187,10 +187,9 @@ impl World {
         item: ItemId,
         target: Target,
         range: i32,
-        overshoot: i32,
         on_land: Option<BlinkLand>,
     ) -> bool {
-        if !self.blink_to(user, target, range, overshoot) {
+        if !self.blink_to(user, target, range) {
             return false;
         }
         let Some(land) = on_land else {
@@ -403,6 +402,7 @@ impl World {
                 push_length,
                 enemy_length,
                 push_ticks,
+                enemy_push_ticks,
                 max_attacks,
                 bonus_attack_speed,
                 buff_ticks,
@@ -425,7 +425,7 @@ impl World {
                     on,
                     Some(dir_to_enemy),
                     enemy_length,
-                    push_ticks,
+                    enemy_push_ticks,
                 );
                 let _ = self.start_linear_push(
                     user,
@@ -433,7 +433,7 @@ impl World {
                     user,
                     Some(dir_to_user),
                     enemy_length,
-                    push_ticks,
+                    enemy_push_ticks,
                 );
                 self.put_modifier(
                     user,

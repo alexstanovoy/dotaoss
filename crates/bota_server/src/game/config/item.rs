@@ -160,12 +160,7 @@ impl World {
                 self.stand_ward(user, target, (item, unit), ticks, reach)
             }
             UseSpec::Dispense => self.dispense_ward(user, slot, target),
-            UseSpec::Teleport(scroll) => {
-                let channel = self
-                    .travel_boots_channel_ticks(user)
-                    .unwrap_or(def.duration);
-                self.begin_teleport(user, target, scroll, channel)
-            }
+            UseSpec::Teleport(scroll) => self.begin_teleport(user, target, scroll, def.duration),
             UseSpec::SwitchMode => self.switch_mode(user, slot),
             UseSpec::Phase {
                 pct,
@@ -178,18 +173,9 @@ impl World {
                     .is_some_and(|stats| stats.projectile_speed.is_some());
                 self.walk_through(user, if ranged { ranged_pct } else { pct }, ticks, with)
             }
-            UseSpec::Blink {
-                range,
-                overshoot,
-                on_land,
-            } => self.use_blink_with_land(
-                user,
-                item,
-                target,
-                self.reach_of(user, range),
-                overshoot,
-                on_land,
-            ),
+            UseSpec::Blink { range, on_land } => {
+                self.use_blink_with_land(user, item, target, self.reach_of(user, range), on_land)
+            }
             UseSpec::Restore {
                 hp_per_charge,
                 mana_per_charge,

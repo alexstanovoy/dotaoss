@@ -211,8 +211,8 @@ fn artifact01_possessed_mask_cannot_be_used() {
 fn artifact01_possessed_mask_heals_its_flat_amount_on_each_landed_attack() {
     let (mut world, mask) = world_with_tier1_artifact("item_possessed_mask");
     let (hero, enemy) = (hero_of(&world, RADIANT), hero_of(&world, DIRE));
-    duel_at_mid(&mut world);
     disarm_dire(&mut world, 600);
+    duel_at_river(&mut world);
     assert_eq!(
         heal_on_next_landed_attack(&mut world, hero, enemy),
         Some(value(mask, "lifesteal"))
@@ -223,16 +223,16 @@ fn artifact01_possessed_mask_heals_its_flat_amount_on_each_landed_attack() {
 fn artifact01_possessed_mask_stops_healing_when_recrafted_away() {
     let (mut world, mask) = world_with_tier1_artifact("item_possessed_mask");
     let (hero, enemy) = (hero_of(&world, RADIANT), hero_of(&world, DIRE));
-    duel_at_mid(&mut world);
     disarm_dire(&mut world, 600);
+    duel_at_river(&mut world);
     assert_eq!(
         heal_on_next_landed_attack(&mut world, hero, enemy),
         Some(value(mask, "lifesteal")),
         "the mask heals before the recraft"
     );
     recraft_away_from(&mut world, RADIANT, mask);
-    duel_at_mid(&mut world);
     disarm_dire(&mut world, 600);
+    duel_at_river(&mut world);
     assert_eq!(heal_on_next_landed_attack(&mut world, hero, enemy), Some(0));
 }
 
@@ -1165,8 +1165,8 @@ fn artifact02_chipped_vest_reflected_physical_damage_grants_no_spell_lifesteal()
 fn artifact09_weighted_dice_real_swings_roll_damage_twice_through_world_tick() {
     let (mut world, dice) = world_with_tier1_artifact("item_weighted_dice");
     let (hero, enemy) = (hero_of(&world, RADIANT), hero_of(&world, DIRE));
-    duel_at_river(&mut world);
     disarm_dire(&mut world, 2_000);
+    duel_at_river(&mut world);
     let stats = *world.stats.get(hero).expect("hero stats");
     assert_eq!(stats.roll_count, value(dice, "roll_count"));
     assert!(stats.damage_spread > 0);

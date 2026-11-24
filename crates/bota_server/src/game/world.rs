@@ -206,6 +206,9 @@ world_tables! {
         /// Active Wave F4b neutral artifact runtime state (zones, barriers, procs, broken regalia).
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub neutral_items_rt: crate::game::NeutralItemsState = crate::game::NeutralItemsState::default();
+        /// Recent non-fountain teleport starts for the 25s / 1100u multi-TP channel penalty.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub recent_teleports: crate::game::RecentTeleports = crate::game::RecentTeleports::default();
     }
 
     body {

@@ -1934,7 +1934,7 @@ fn chain_lightning_leaps_to_no_enemy_in_the_fog() {
             Vec2::from_ints(150, 0),
         );
         let near = foe(&mut world, hero, HeroId::PUDGE, Vec2::from_ints(350, 0));
-        let far = foe(&mut world, hero, HeroId::PUDGE, Vec2::from_ints(950, 0));
+        let far = foe(&mut world, hero, HeroId::PUDGE, Vec2::from_ints(900, 0));
         seat_cheat(&mut world, 0, Cheat::TimeOfDay { night });
         let attacks = attack_until(&mut world, hero, enemy, 12);
         let maelstrom = Some(Inflictor::Item(ItemId::MAELSTROM));

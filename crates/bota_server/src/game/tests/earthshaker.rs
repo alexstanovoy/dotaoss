@@ -297,6 +297,12 @@ fn enchant_totem_scepter_leap_self_cast_and_cleave() {
     assert!(has_effect(&fx, fx.hero, EffectId::ENCHANT_TOTEM));
 
     // Wait for CD, then point-target leap 600 units towards enemy (landing within Aftershock range).
+    fx.order(
+        1,
+        Order::Move {
+            target: Target::None,
+        },
+    );
     fx.step(160);
     let leap_dest = pos_of(&fx, fx.foe) - Vec2::from_ints(100, 0);
     let hp_before = fx.hp(fx.foe).to_int();

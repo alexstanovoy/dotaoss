@@ -112,8 +112,9 @@ fn adding_roshan_items_keeps_the_preexisting_catalogue_prefix_identical() {
         // Dota 7.42's numbers of items in it (the Wraith Band's attack speed, the Null
         // Talisman's mana, the Phase Boots' speeds and damage, the Blood Grenade's restock, ...).
         // Poison Attack's hero-only target rule also belongs to this prefix, as does
-        // Dota 7.42's 0.50s ward placement cooldown (Observer, Sentry, Dispenser).
-        digest: 0x1a03_a0e3_be29_8e9d,
+        // Dota 7.42's 0.50s ward placement cooldown (Observer, Sentry, Dispenser)
+        // and removing Blink Dagger's pre-7.42 960 overshoot clamp.
+        digest: 0x56e1_59c9_8d37_dc33,
     };
     assert_eq!(
         crate::Catalogue::first(previous.items)

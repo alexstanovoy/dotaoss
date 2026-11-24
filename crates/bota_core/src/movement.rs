@@ -74,10 +74,78 @@ fn offset_along(from: Vec2, dx: i64, dy: i64, span: i64, distance: Fixed) -> Vec
     }
 }
 
+/// Fixed-point `atan(i / 256)` in brads (`0..=8192`, where `8192 = pi/4`).
+const ATAN_OCTANT: [u16; 257] = [
+    0, 41, 81, 122, 163, 204, 244, 285, 326, 367, 407, 448, 489, 529, 570, 610, 651, 692, 732, 773,
+    813, 854, 894, 935, 975, 1015, 1056, 1096, 1136, 1177, 1217, 1257, 1297, 1337, 1377, 1417,
+    1457, 1497, 1537, 1577, 1617, 1656, 1696, 1736, 1775, 1815, 1854, 1894, 1933, 1973, 2012, 2051,
+    2090, 2129, 2168, 2207, 2246, 2285, 2324, 2363, 2401, 2440, 2478, 2517, 2555, 2594, 2632, 2670,
+    2708, 2746, 2784, 2822, 2860, 2897, 2935, 2973, 3010, 3047, 3085, 3122, 3159, 3196, 3233, 3270,
+    3307, 3344, 3380, 3417, 3453, 3490, 3526, 3562, 3599, 3635, 3670, 3706, 3742, 3778, 3813, 3849,
+    3884, 3920, 3955, 3990, 4025, 4060, 4095, 4129, 4164, 4199, 4233, 4267, 4302, 4336, 4370, 4404,
+    4438, 4471, 4505, 4539, 4572, 4605, 4639, 4672, 4705, 4738, 4771, 4803, 4836, 4869, 4901, 4933,
+    4966, 4998, 5030, 5062, 5094, 5125, 5157, 5188, 5220, 5251, 5282, 5313, 5344, 5375, 5406, 5437,
+    5467, 5498, 5528, 5559, 5589, 5619, 5649, 5679, 5708, 5738, 5768, 5797, 5826, 5856, 5885, 5914,
+    5943, 5972, 6000, 6029, 6058, 6086, 6114, 6142, 6171, 6199, 6227, 6254, 6282, 6310, 6337, 6365,
+    6392, 6419, 6446, 6473, 6500, 6527, 6554, 6580, 6607, 6633, 6660, 6686, 6712, 6738, 6764, 6790,
+    6815, 6841, 6867, 6892, 6917, 6943, 6968, 6993, 7018, 7043, 7068, 7092, 7117, 7141, 7166, 7190,
+    7214, 7238, 7262, 7286, 7310, 7334, 7358, 7381, 7405, 7428, 7451, 7475, 7498, 7521, 7544, 7566,
+    7589, 7612, 7635, 7657, 7679, 7702, 7724, 7746, 7768, 7790, 7812, 7834, 7856, 7877, 7899, 7920,
+    7942, 7963, 7984, 8005, 8026, 8047, 8068, 8089, 8110, 8131, 8151, 8172, 8192,
+];
+
+/// Fixed-point `round(tan(i * (pi/4) / 256) * 8192)` for `i in 0..=256`.
+const TAN_OCTANT: [u16; 257] = [
+    0, 25, 50, 75, 101, 126, 151, 176, 201, 226, 251, 277, 302, 327, 352, 377, 402, 428, 453, 478,
+    503, 529, 554, 579, 604, 630, 655, 680, 705, 731, 756, 781, 807, 832, 858, 883, 908, 934, 959,
+    985, 1010, 1036, 1061, 1087, 1113, 1138, 1164, 1189, 1215, 1241, 1267, 1292, 1318, 1344, 1370,
+    1396, 1421, 1447, 1473, 1499, 1525, 1551, 1577, 1603, 1629, 1656, 1682, 1708, 1734, 1761, 1787,
+    1813, 1840, 1866, 1892, 1919, 1945, 1972, 1999, 2025, 2052, 2079, 2105, 2132, 2159, 2186, 2213,
+    2240, 2267, 2294, 2321, 2348, 2376, 2403, 2430, 2458, 2485, 2512, 2540, 2568, 2595, 2623, 2651,
+    2678, 2706, 2734, 2762, 2790, 2818, 2846, 2875, 2903, 2931, 2960, 2988, 3016, 3045, 3074, 3102,
+    3131, 3160, 3189, 3218, 3247, 3276, 3305, 3334, 3364, 3393, 3423, 3452, 3482, 3512, 3541, 3571,
+    3601, 3631, 3661, 3692, 3722, 3752, 3783, 3813, 3844, 3875, 3905, 3936, 3967, 3998, 4029, 4061,
+    4092, 4124, 4155, 4187, 4218, 4250, 4282, 4314, 4346, 4379, 4411, 4444, 4476, 4509, 4542, 4575,
+    4608, 4641, 4674, 4707, 4741, 4774, 4808, 4842, 4876, 4910, 4944, 4979, 5013, 5048, 5083, 5117,
+    5152, 5188, 5223, 5258, 5294, 5329, 5365, 5401, 5437, 5474, 5510, 5547, 5583, 5620, 5657, 5695,
+    5732, 5769, 5807, 5845, 5883, 5921, 5960, 5998, 6037, 6076, 6115, 6154, 6193, 6233, 6273, 6313,
+    6353, 6393, 6434, 6474, 6515, 6556, 6598, 6639, 6681, 6723, 6765, 6808, 6850, 6893, 6936, 6979,
+    7023, 7066, 7110, 7155, 7199, 7244, 7289, 7334, 7379, 7425, 7471, 7517, 7563, 7610, 7657, 7704,
+    7752, 7799, 7847, 7896, 7944, 7993, 8043, 8092, 8142, 8192,
+];
+
+/// Deterministic fixed-point `atan(num / den)` in brads (`0..=8192`) for `0 <= num <= den`, `den > 0`.
+#[inline]
+fn atan_octant(num: i64, den: i64) -> i64 {
+    let u = (num << 16) / den;
+    let idx = (u >> 8) as usize;
+    if idx >= 256 {
+        return 8192;
+    }
+    let frac = u & 0xFF;
+    let a = i64::from(ATAN_OCTANT[idx]);
+    let b = i64::from(ATAN_OCTANT[idx + 1]);
+    a + (((b - a) * frac + 128) >> 8)
+}
+
+/// Deterministic fixed-point `round(tan(brads * pi / 32768) * 8192)` for `brads in 0..=8192`.
+#[inline]
+fn tan_octant(brads: i32) -> i32 {
+    let idx = (brads >> 5) as usize;
+    if idx >= 256 {
+        return 8192;
+    }
+    let frac = brads & 31;
+    let a = i32::from(TAN_OCTANT[idx]);
+    let b = i32::from(TAN_OCTANT[idx + 1]);
+    a + (((b - a) * frac + 16) >> 5)
+}
+
 /// The facing from one position towards another, in brads.
 ///
-/// A piecewise-linear octant approximation: exact on the axes and diagonals,
-/// within a few degrees elsewhere. [`heading_of`] is its inverse.
+/// Deterministic fixed-point `atan2` via a 256-interval octant LUT with linear
+/// interpolation: exact on the axes and diagonals, `< 0.006°` max error across
+/// all 360°. [`heading_of`] is its inverse.
 #[inline]
 pub fn facing_towards(from: Vec2, to: Vec2) -> Angle {
     let dx = i64::from(to.x.raw) - i64::from(from.x.raw);
@@ -86,11 +154,10 @@ pub fn facing_towards(from: Vec2, to: Vec2) -> Angle {
         return Angle { brads: 0 };
     }
     let (adx, ady) = (dx.abs(), dy.abs());
-    // 8192 brads per octant; the slope maps linearly onto one octant.
     let slope = if adx >= ady {
-        (ady << 13) / adx
+        atan_octant(ady, adx)
     } else {
-        (adx << 13) / ady
+        atan_octant(adx, ady)
     };
     let octant = match (dx >= 0, dy >= 0, adx >= ady) {
         (true, true, true) => slope,
@@ -107,25 +174,24 @@ pub fn facing_towards(from: Vec2, to: Vec2) -> Angle {
     }
 }
 
-/// An offset pointing where a facing looks, in the octant mapping of
-/// [`facing_towards`].
+/// An offset pointing where a facing looks, matching [`facing_towards`].
 ///
 /// The inverse of [`facing_towards`]: the facing from any point towards that
-/// point plus this offset is the angle handed in. Its larger component is
-/// 8192 world units.
+/// point plus this offset matches the angle handed in within `<= 1` brad.
+/// Its larger component is 8192 world units.
 #[inline]
 pub fn heading_of(facing: Angle) -> Vec2 {
     let brads = i32::from(facing.brads);
-    let slope = brads % 8192;
+    let rem = brads % 8192;
     let (dx, dy) = match brads / 8192 {
-        0 => (8192, slope),
-        1 => (8192 - slope, 8192),
-        2 => (-slope, 8192),
-        3 => (-8192, 8192 - slope),
-        4 => (-8192, -slope),
-        5 => (-(8192 - slope), -8192),
-        6 => (slope, -8192),
-        _ => (8192, -(8192 - slope)),
+        0 => (8192, tan_octant(rem)),
+        1 => (tan_octant(8192 - rem), 8192),
+        2 => (-tan_octant(rem), 8192),
+        3 => (-8192, tan_octant(8192 - rem)),
+        4 => (-8192, -tan_octant(rem)),
+        5 => (-tan_octant(8192 - rem), -8192),
+        6 => (tan_octant(rem), -8192),
+        _ => (8192, -tan_octant(8192 - rem)),
     };
     Vec2::from_ints(dx, dy)
 }
@@ -190,10 +256,10 @@ pub fn aim_ticks(facing: Angle, wanted: Angle, rate: u16) -> u32 {
 }
 
 /// Ticks a body turning at a rate stands before it may walk off in a new
-/// direction: it walks once within [`rules::TURN_TOLERANCE_BRADS`] of it.
+/// direction: it walks once within [`rules::MOVE_ANGLE_BRADS`] of it.
 #[inline]
 pub fn stall_ticks(facing: Angle, wanted: Angle, rate: u16) -> u32 {
-    turn_ticks(facing, wanted, rate, rules::TURN_TOLERANCE_BRADS)
+    turn_ticks(facing, wanted, rate, rules::MOVE_ANGLE_BRADS)
 }
 
 /// Ticks turning at a rate takes to bring a facing within `tolerance` of a
@@ -282,4 +348,58 @@ pub fn segment_box_distance_squared(a: Vec2, b: Vec2, lo: Vec2, hi: Vec2) -> i64
         best = best.min(segment_distance_squared(corner, a, b));
     }
     best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn facing_towards_matches_atan2_within_0_05_degrees_all_360() {
+        let origin = Vec2::from_ints(5000, 5000);
+        let radius = 4000.0_f64;
+        let mut max_err_deg = 0.0_f64;
+        for tenth_deg in 0..3600 {
+            let deg = f64::from(tenth_deg) / 10.0;
+            let rad = deg.to_radians();
+            let to = Vec2 {
+                x: Fixed {
+                    raw: origin.x.raw + (rad.cos() * radius * 65536.0).round() as i32,
+                },
+                y: Fixed {
+                    raw: origin.y.raw + (rad.sin() * radius * 65536.0).round() as i32,
+                },
+            };
+            let got = facing_towards(origin, to);
+            let got_deg = f64::from(got.brads) * 360.0 / 65536.0;
+            let mut diff = (got_deg - deg).abs();
+            if diff > 180.0 {
+                diff = 360.0 - diff;
+            }
+            max_err_deg = max_err_deg.max(diff);
+            assert!(
+                diff < 0.05,
+                "angle {deg} deg: got {got_deg:.4} deg (err {diff:.4} deg)"
+            );
+        }
+        assert!(
+            max_err_deg < 0.02,
+            "max facing_towards error {max_err_deg:.5} deg exceeded 0.02 deg"
+        );
+    }
+
+    #[test]
+    fn heading_of_roundtrips_with_facing_towards_for_all_65536_brads() {
+        let origin = Vec2::from_ints(5000, 5000);
+        for brads in 0..=u16::MAX {
+            let angle = Angle { brads };
+            let got = facing_towards(origin, origin + heading_of(angle));
+            let gap = facing_gap(angle, got);
+            assert!(
+                gap <= 2,
+                "brads {brads}: heading_of round-tripped to {} (gap {gap})",
+                got.brads
+            );
+        }
+    }
 }

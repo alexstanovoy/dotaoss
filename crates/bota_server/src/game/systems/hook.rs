@@ -93,14 +93,24 @@ impl World {
             let step = per_tick(hook.speed);
             if hook.returning {
                 // It comes back to where it was thrown from, wherever its
-                // thrower has gone (Dota, 2013-09-23).
-                let next = move_towards(at, hook.from, step);
-                self.put_at(entity, next, hook.from);
+                // thrower has gone (Dota, 2013-09-23). Hooked units land 50u in
+                // front of `hook.from` along the hook vector (Dota 7.42).
+                let return_to = if hook.caught.is_some_and(|c| self.hull.contains(c)) {
+                    point_along(
+                        hook.from,
+                        hook.aim,
+                        rules::units(rules::HOOK_LANDING_OFFSET),
+                    )
+                } else {
+                    hook.from
+                };
+                let next = move_towards(at, return_to, step);
+                self.put_at(entity, next, return_to);
                 self.lay_chain(&hook, home, next);
                 if let Some(caught) = hook.caught {
                     self.drag(entity, hook.owner, caught, next);
                 }
-                if next == hook.from {
+                if next == return_to {
                     self.let_go(entity);
                     continue;
                 }

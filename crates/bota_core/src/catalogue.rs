@@ -982,12 +982,8 @@ impl Fnv {
                 .int(pct as i64)
                 .int(ranged_pct as i64)
                 .u64(ticks as u64),
-            UseSpec::Blink {
-                range,
-                overshoot,
-                on_land,
-            } => {
-                let fnv = self.u64(9).int(range as i64).int(overshoot as i64);
+            UseSpec::Blink { range, on_land } => {
+                let fnv = self.u64(9).int(range as i64);
                 match on_land {
                     None => fnv,
                     Some(crate::BlinkLand::Restore { heal, mana }) => {
@@ -1093,6 +1089,7 @@ impl Fnv {
                     push_length,
                     enemy_length,
                     push_ticks,
+                    enemy_push_ticks,
                     enemy_range,
                     max_attacks,
                     bonus_attack_speed,
@@ -1103,6 +1100,7 @@ impl Fnv {
                     .int(push_length as i64)
                     .int(enemy_length as i64)
                     .u64(push_ticks as u64)
+                    .u64(enemy_push_ticks as u64)
                     .int(enemy_range as i64)
                     .u64(max_attacks as u64)
                     .int(bonus_attack_speed as i64)

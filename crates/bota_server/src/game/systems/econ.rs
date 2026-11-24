@@ -870,9 +870,9 @@ impl World {
             self.rise_where_fell(index, fell);
             return;
         }
-        let seat = &self.seats[index];
+        let team = self.seats[index].team;
         let at = if self.map.respawn_where_fell {
-            fountain_landing_aim(self.map, seat.team)
+            fountain_landing_aim(self.map, team)
         } else {
             self.hero_entry_position(index)
         };
@@ -880,6 +880,9 @@ impl World {
         let Some(hero) = self.seats[index].unit else {
             return;
         };
+        if let Some(transform) = self.transform.get_mut(hero) {
+            transform.facing = rules::hero_spawn_facing(team);
+        }
         // Risen at its fountain, untouchable until its player gives it a
         // command or the fountain's Rejuvenation no longer holds on it
         // (Dota's modifier_fountain_invulnerability).

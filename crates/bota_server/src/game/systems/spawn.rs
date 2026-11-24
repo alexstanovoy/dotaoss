@@ -186,6 +186,9 @@ impl World {
     pub fn spawn_hero(&mut self, team: Team, pos: Vec2, slot: SlotId, hero: HeroId) -> Entity {
         let body = hero_def(hero).map_or(&HERO, |def| def.unit);
         let entity = self.spawn_body(body, team, pos);
+        if let Some(transform) = self.transform.get_mut(entity) {
+            transform.facing = rules::hero_spawn_facing(team);
+        }
         self.give_hull(entity, body);
         self.give_action(entity);
         self.give_orders(entity);

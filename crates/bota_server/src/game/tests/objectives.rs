@@ -286,7 +286,7 @@ fn a_scroll_carries_to_an_outpost_its_side_holds() {
         world.seats[1].item_clocks.clear();
         place(world, dire, home + Vec2::from_ints(-600, -600));
         give(world, &[(1, read)]);
-        run(world, scroll_def().duration + 1);
+        run(world, rules::TELEPORT_OUTPOST_TICKS + 1);
         world.transform.get(dire).expect("standing").pos
     };
     let landed = carried(&mut world, dire);

@@ -425,10 +425,8 @@ pub enum UseSpec {
     },
     /// Carries the user to a spot, optionally applying a post-land effect.
     Blink {
-        /// The farthest it carries.
+        /// The farthest it carries (clamped to this effective range on over-range clicks).
         range: i32,
-        /// How far it carries along the same line when aimed past `range`.
-        overshoot: i32,
         /// Optional post-land effect (Arcane, Swift, Overwhelming Blink).
         on_land: Option<BlinkLand>,
     },
@@ -582,6 +580,7 @@ pub enum ForceKind {
         push_length: i32,
         enemy_length: i32,
         push_ticks: u32,
+        enemy_push_ticks: u32,
         enemy_range: i32,
         max_attacks: u8,
         bonus_attack_speed: i32,

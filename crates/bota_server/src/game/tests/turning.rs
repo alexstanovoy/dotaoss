@@ -28,6 +28,7 @@ fn measured_quarter_and_half_turns_match_dotas_formula_before_attacking() {
         ] {
             let mut world = World::new();
             let hero = seated_hero(&mut world, Vec2::from_ints(6000, 6000), hero_id);
+            world.transform.get_mut(hero).expect("hero").facing = bota_proto::Angle::default();
             let enemy = seat_hero(
                 &mut world,
                 1,
@@ -161,16 +162,17 @@ fn attack_move_and_stop_orders_never_snap_the_facing() {
 
 #[test]
 fn a_hero_sent_the_other_way_comes_round_in_dotas_time_and_walks_off_after() {
-    // Liquipedia, Turn Rate: a unit turns `MovementTurnRate` radians every
-    // 0.03 s, so at the 30 Hz tick it turns 1/0.9 of that a tick; it sets
-    // off once within 11.5 degrees (TURN_TOLERANCE) of its way.
+    // Dota 7.42: a unit turns `MovementTurnRate` radians every 0.03 s and
+    // begins walking as soon as yaw error enters ~115° (MOVE_ANGLE_BRADS = 2.0 rad).
     for (hero_id, dota_rate) in [(HeroId::SHADOW_FIEND, 0.9_f64), (HeroId::PUDGE, 0.7)] {
         let mut world = World::new();
         let hero = seated_hero(&mut world, Vec2::from_ints(6000, 6000), hero_id);
+        world.transform.get_mut(hero).expect("alive").facing = bota_proto::Angle::default();
         world.settle();
         let start = world.transform.get(hero).expect("alive").pos;
         let radians_a_tick = dota_rate * (1.0 / 30.0) / 0.03;
-        let to_walk = (180.0_f64.to_radians() - 11.5_f64.to_radians()) / radians_a_tick;
+        let move_cone_rad = f64::from(rules::MOVE_ANGLE_BRADS) * std::f64::consts::TAU / 65536.0;
+        let to_walk = (std::f64::consts::PI - move_cone_rad) / radians_a_tick;
         let expected = to_walk.ceil() as u32;
         let mut stood = 0u32;
         let target = spot_beside(&world, hero, -2000, 0);
@@ -183,7 +185,7 @@ fn a_hero_sent_the_other_way_comes_round_in_dotas_time_and_walks_off_after() {
         // The order's own tick and the tick of the first step bracket it.
         assert!(
             (stood + 1).abs_diff(expected) <= 1,
-            "{hero_id:?} stood {stood} ticks, Dota's turn takes {expected}"
+            "{hero_id:?} stood {stood} ticks, Dota's 115-deg move-start turn takes {expected}"
         );
     }
 }
@@ -227,6 +229,7 @@ fn stop_and_move_orders_alternating_never_snap_the_facing() {
 fn turn_before_a_cast(hero_id: HeroId, spot: Vec2) -> (u32, u16, i32) {
     let mut world = World::new();
     let hero = seated_hero(&mut world, Vec2::from_ints(6000, 6000), hero_id);
+    world.transform.get_mut(hero).expect("alive").facing = bota_proto::Angle::default();
     set_level(&mut world, hero, 0, 1);
     world.settle();
     world.fill_pools(hero);
@@ -334,6 +337,7 @@ fn an_attack_ordered_from_behind_in_reach_swings_only_once_come_round_at_the_rat
     for hero_id in [HeroId::SHADOW_FIEND, HeroId::PUDGE] {
         let mut world = World::new();
         let hero = seated_hero(&mut world, Vec2::from_ints(6000, 6000), hero_id);
+        world.transform.get_mut(hero).expect("alive").facing = bota_proto::Angle::default();
         let enemy = seat_hero(&mut world, 1, Team::Dire, Vec2::from_ints(5880, 6000));
         world.settle();
         let away = facing_gap(
@@ -376,11 +380,13 @@ fn a_blink_aimed_behind_goes_off_only_once_the_hero_has_come_round() {
     for hero_id in [HeroId::SHADOW_FIEND, HeroId::PUDGE] {
         let mut world = World::new();
         let hero = seated_hero(&mut world, Vec2::from_ints(6000, 6000), hero_id);
+        world.transform.get_mut(hero).expect("alive").facing = bota_proto::Angle::default();
         hand_item(&mut world, hero, ItemId::BLINK_DAGGER, 0);
         world.settle();
         let start = world.pos(hero).expect("alive");
         let aim = start - Vec2::from_ints(600, 0);
         let rate = rate_of(&world, hero);
+        let mut before = facing_of(&world, hero);
         seat_order(
             &mut world,
             Order::Use {
@@ -388,7 +394,23 @@ fn a_blink_aimed_behind_goes_off_only_once_the_hero_has_come_round() {
                 target: Target::Pos(aim),
             },
         );
-        let ticks = ticks_turning_until(&mut world, hero, |world| world.pos(hero) != Some(start));
+        let mut ticks = 1;
+        while world.pos(hero) == Some(start) {
+            let now = facing_of(&world, hero);
+            let step = angle_delta(
+                bota_proto::Angle { brads: before },
+                bota_proto::Angle { brads: now },
+            )
+            .abs();
+            assert!(
+                step <= rate,
+                "tick {ticks} turned {step} brads, more than the rate {rate}"
+            );
+            before = now;
+            world.step();
+            ticks += 1;
+            assert!(ticks < 60, "never blinked");
+        }
         assert_eq!(
             ticks,
             half_turn_ticks(rate),
@@ -399,10 +421,7 @@ fn a_blink_aimed_behind_goes_off_only_once_the_hero_has_come_round() {
             world.transform.get(hero).expect("alive").facing,
             bota_core::facing_towards(start, aim),
         );
-        assert!(
-            gap <= rules::ATTACK_ANGLE_BRADS,
-            "{hero_id:?} blinked {gap} brads off its aim"
-        );
+        assert_eq!(gap, 0, "{hero_id:?} faces blink direction on landing");
     }
 }
 
@@ -413,6 +432,7 @@ fn a_rooted_hero_comes_round_to_a_ward_placed_behind_and_places_it() {
     for hero_id in [HeroId::SHADOW_FIEND, HeroId::PUDGE] {
         let mut world = World::new();
         let hero = seated_hero(&mut world, Vec2::from_ints(6000, 6000), hero_id);
+        world.transform.get_mut(hero).expect("alive").facing = bota_proto::Angle::default();
         hand_item(&mut world, hero, ItemId::OBSERVER_WARD, 1);
         world.settle();
         put_on(&mut world, hero, ModifierKind::Rooted, 300);

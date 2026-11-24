@@ -15,12 +15,35 @@ pub struct Body {
     pub at: Vec2,
     /// Its collision size.
     pub radius: Fixed,
+    /// Its bound radius (used for hero-vs-creep separation in Dota 7.42).
+    pub bound: Fixed,
+    /// Whether this body is a hero.
+    pub is_hero: bool,
+    /// Whether this body is a lane or neutral creep.
+    pub is_creep: bool,
     /// Whether it never moves at all.
     pub fixed: bool,
     /// Whether it is not walking this tick ([`crate::game::World::walking`]):
     /// a stationary unit, which every walker's short pather lays its way
     /// round.
     pub stationary: bool,
+}
+
+impl Body {
+    /// Pairwise collision separation distance between `self` and `other`.
+    ///
+    /// Dota 7.42 separates Hero–Creep pairs by their bound-radius sum
+    /// (`24+16=40u` melee/flagbearer/siege, `24+8=32u` ranged, `24+24=48u`
+    /// neutral), while keeping collision-radius sums for Hero–Hero (`54u`),
+    /// Creep–Creep (`72u`/`36u`), and Unit–Building (`171u`/`180u`/`187u`).
+    #[inline]
+    pub fn separation_distance(&self, other: &Body) -> Fixed {
+        if (self.is_hero && other.is_creep) || (self.is_creep && other.is_hero) {
+            self.bound + other.bound
+        } else {
+            self.radius + other.radius
+        }
+    }
 }
 
 /// Every body of the world by the bucket it stands in, laid once a tick.
@@ -58,12 +81,11 @@ impl BodyIndex {
         }
     }
 
-    /// Whether a stationary body of a collision size stood exactly on a spot
-    /// when the index was laid.
-    pub fn stands_still(&self, at: Vec2, radius: Fixed) -> bool {
+    /// Whether a stationary body stood on `at` when the index was laid.
+    pub fn stands_still(&self, at: Vec2, _radius: Fixed) -> bool {
         let mut found = false;
         self.near(at, Fixed::ZERO, |body| {
-            found |= (body.fixed || body.stationary) && body.at == at && body.radius == radius;
+            found |= (body.fixed || body.stationary) && body.at == at;
         });
         found
     }

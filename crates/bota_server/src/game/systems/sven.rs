@@ -206,6 +206,30 @@ impl World {
         let side = self.team.get(bolt_entity).copied().unwrap_or(Team::Neutral);
         self.emit_projectile_landed(bolt_entity, with, proj.owner, proj.target, proj.last_pos);
 
+        let sven_landing = if carrying_sven {
+            let sven_bound = self
+                .hull
+                .get(proj.owner)
+                .map_or(rules::units(rules::HERO_BOUND), |h| h.bound);
+            let target_bound = self
+                .hull
+                .get(proj.target)
+                .map_or(rules::units(rules::HERO_BOUND), |h| h.bound);
+            let offset =
+                sven_bound + target_bound + rules::units(rules::STORM_BOLT_SCEPTER_LANDING_MARGIN);
+            let approach = self
+                .transform
+                .get(bolt_entity)
+                .map(|t| t.facing)
+                .unwrap_or_default();
+            let back = bota_proto::Angle {
+                brads: approach.brads.wrapping_add(32768),
+            };
+            bota_core::clamp_to_map(bota_core::point_ahead(proj.last_pos, back, offset))
+        } else {
+            proj.last_pos
+        };
+
         if self.alive(proj.target)
             && !self.stats.get(proj.target).is_some_and(|s| s.invulnerable)
             && self.check_ability_spell_shield(
@@ -218,7 +242,7 @@ impl World {
             )
         {
             if carrying_sven {
-                self.release_stormbolt_sven(proj.owner, proj.last_pos, Some(proj.target));
+                self.release_stormbolt_sven(proj.owner, sven_landing, Some(proj.target));
             }
             return;
         }
@@ -271,7 +295,7 @@ impl World {
         }
 
         if carrying_sven {
-            self.release_stormbolt_sven(proj.owner, proj.last_pos, Some(proj.target));
+            self.release_stormbolt_sven(proj.owner, sven_landing, Some(proj.target));
         }
     }
 

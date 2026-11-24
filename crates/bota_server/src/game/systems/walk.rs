@@ -449,13 +449,7 @@ impl World {
         if let Some(transform) = self.transform.get_mut(entity) {
             transform.facing = facing;
         }
-        let under_way = self.motion.get(entity).is_some_and(|m| m.still <= 1);
-        let tolerance = if under_way {
-            rules::TURN_TOLERANCE_BRADS
-        } else {
-            rules::ATTACK_ANGLE_BRADS
-        };
-        if facing_gap(facing, wanted) <= tolerance {
+        if facing_gap(facing, wanted) <= rules::MOVE_ANGLE_BRADS {
             self.moved(entity, from, to);
         }
     }
@@ -501,7 +495,7 @@ impl World {
         let mut met: Vec<Entity> = Vec::new();
         let mut to = Some(next);
         while let Some(step) = to
-            && let Some((body, centre, radius)) =
+            && let Some((body, centre, reach)) =
                 self.stood_in_the_way(entity, from, step, collision)
         {
             if met.contains(&body) {
@@ -509,7 +503,7 @@ impl World {
                 break;
             }
             met.push(body);
-            to = slide_along(from, step, centre, collision + radius);
+            to = slide_along(from, step, centre, reach);
         }
         let Some(to) = to.filter(|to| {
             *to != from
@@ -530,9 +524,9 @@ impl World {
     }
 
     /// The body a step would walk into, where it stood when the tick began,
-    /// and its collision size: the nearest to where the step begins of those
-    /// the step ends inside and nearer their centre. Phased bodies are
-    /// walked through.
+    /// and the pairwise separation distance: the nearest to where the step
+    /// begins of those the step ends inside and nearer their centre. Phased
+    /// bodies are walked through.
     fn stood_in_the_way(
         &self,
         mover: Entity,
@@ -545,17 +539,18 @@ impl World {
             if body.entity == mover || self.phased(body.entity) {
                 return;
             }
-            let least = (mine + body.radius).squared_raw();
+            let reach = self.pair_separation(mover, body);
+            let least = reach.squared_raw();
             let ahead = next.distance_squared(body.at);
             let near = from.distance_squared(body.at);
             if ahead >= least || ahead >= near {
                 return;
             }
             if best.is_none_or(|(had, _, _, _)| near < had) {
-                best = Some((near, body.entity, body.at, body.radius));
+                best = Some((near, body.entity, body.at, reach));
             }
         });
-        best.map(|(_, entity, at, radius)| (entity, at, radius))
+        best.map(|(_, entity, at, reach)| (entity, at, reach))
     }
 
     /// Where a walker stands and how far it walks this tick, or nothing
@@ -928,7 +923,9 @@ impl World {
             {
                 return;
             }
-            out.push((body.at, body.radius));
+            let effective =
+                (self.pair_separation(leg.entity, body) - leg.collision).max(Fixed::ZERO);
+            out.push((body.at, effective));
         });
     }
 
@@ -1133,7 +1130,7 @@ impl World {
         if let Some(transform) = self.transform.get_mut(entity) {
             transform.facing = facing;
         }
-        if facing_gap(facing, wanted) <= rules::TURN_TOLERANCE_BRADS {
+        if facing_gap(facing, wanted) <= rules::MOVE_ANGLE_BRADS {
             let next = clamp_to_map(move_towards(from, dest, step));
             self.take_step(entity, from, next);
         }

@@ -64,6 +64,7 @@ mod map2;
 mod map_invariants;
 mod match_flow;
 mod movement;
+mod movement_742;
 mod necrophos;
 mod neutral_artifacts;
 mod neutral_casts;

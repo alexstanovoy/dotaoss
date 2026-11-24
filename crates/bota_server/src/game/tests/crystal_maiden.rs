@@ -319,6 +319,11 @@ fn glacial_guard_innate_barrier_scaling_soak_dispel_break_and_l20_talent() {
 fn freezing_field_channel_slow_explosions_stop_and_l20_talent() {
     let mut f = cm_arena(300);
     set_cm_skills(&mut f, 20, 0, 0, 0, 3);
+    f.set_level_and_skills(f.foe, 25, [0, 0, 0, 0]);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Rooted, None, None, Some(200)),
+    );
     grant_talent(&mut f.world, f.hero, Talent::FreezingFieldDamage);
     let hp_before = f.hp(f.foe);
 

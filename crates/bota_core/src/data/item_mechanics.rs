@@ -511,7 +511,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         aim: Some(Aim::Point),
         effect: UseSpec::Blink {
             range: int(&ITEM_BLINK, "blink_range"),
-            overshoot: int(&ITEM_BLINK, "blink_range_clamp"),
             on_land: None,
         },
         ..from(&ITEM_BLINK)
@@ -3569,7 +3568,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         aim: Some(Aim::Point),
         effect: UseSpec::Blink {
             range: int(&ITEM_ARCANE_BLINK, "blink_range"),
-            overshoot: int(&ITEM_ARCANE_BLINK, "blink_range_clamp"),
             on_land: Some(BlinkLand::Restore {
                 heal: int(&ITEM_ARCANE_BLINK, "heal_amount"),
                 mana: int(&ITEM_ARCANE_BLINK, "mana_amount"),
@@ -3586,7 +3584,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         aim: Some(Aim::Point),
         effect: UseSpec::Blink {
             range: int(&ITEM_SWIFT_BLINK, "blink_range"),
-            overshoot: int(&ITEM_SWIFT_BLINK, "blink_range_clamp"),
             on_land: Some(BlinkLand::Swift {
                 move_pct: int(&ITEM_SWIFT_BLINK, "bonus_movement"),
                 bonus_agi: int(&ITEM_SWIFT_BLINK, "bonus_agi_active"),
@@ -3607,7 +3604,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         aim: Some(Aim::Point),
         effect: UseSpec::Blink {
             range: int(&ITEM_OVERWHELMING_BLINK, "blink_range"),
-            overshoot: int(&ITEM_OVERWHELMING_BLINK, "blink_range_clamp"),
             on_land: Some(BlinkLand::Overwhelming {
                 radius: int(&ITEM_OVERWHELMING_BLINK, "radius"),
                 damage_base: int(&ITEM_OVERWHELMING_BLINK, "damage_base"),
@@ -3653,6 +3649,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             push_length: int(&ITEM_HURRICANE_PIKE, "push_length"),
             enemy_length: int(&ITEM_HURRICANE_PIKE, "enemy_length"),
             push_ticks: ticks(&ITEM_HURRICANE_PIKE, "push_time"),
+            enemy_push_ticks: rules::PIKE_ENEMY_PUSH_TICKS,
             enemy_range: int(&ITEM_HURRICANE_PIKE, "cast_range_enemy"),
             max_attacks: byte(&ITEM_HURRICANE_PIKE, "max_attacks"),
             bonus_attack_speed: int(&ITEM_HURRICANE_PIKE, "bonus_attack_speed"),

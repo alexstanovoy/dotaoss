@@ -93,6 +93,15 @@ fn razor_plasma_field_double_hit_distance_scaling_dispel_immunity_and_talents() 
     fx.set_level_and_skills(fx.hero, 12, [4, 0, 0, 0]);
     let near = fx.spawn_seated(2, Team::Dire, HeroId::PUDGE, (120, 0));
     let far = fx.foe;
+    // Keep both targets stationary at 120u and 650u during the distance-scaling test.
+    fx.world.put_modifier(
+        near,
+        Modifier::new(ModifierKind::Rooted, None, None, Some(100)),
+    );
+    fx.world.put_modifier(
+        far,
+        Modifier::new(ModifierKind::Rooted, None, None, Some(100)),
+    );
     let near_hp0 = fx.hp(near);
     let far_hp0 = fx.hp(far);
 

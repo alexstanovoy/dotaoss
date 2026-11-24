@@ -1,8 +1,8 @@
 //! Walking with other bodies in the way: who stands where, whether a step
 //! runs into anybody, and easing apart what overlaps.
 
-use bota_core::{clamp_to_map, isqrt64, rules};
-use bota_proto::{Fixed, Vec2};
+use bota_core::{clamp_to_map, isqrt64, kind_def, rules};
+use bota_proto::{Fixed, UnitKind, Vec2};
 
 use crate::game::{Body, Entity, World};
 
@@ -34,15 +34,40 @@ impl World {
                 .stats
                 .get(entity)
                 .is_none_or(|stats| stats.move_speed == Fixed::ZERO);
+            let kind = self.kind.get(entity).copied();
+            let is_hero = kind == Some(UnitKind::Hero);
+            let is_creep = kind.is_some_and(|k| kind_def(k).creep);
             bodies.push(Body {
                 entity,
                 at: at.pos,
                 radius: hull.collision,
+                bound: hull.bound,
+                is_hero,
+                is_creep,
                 fixed,
                 stationary: !fixed && !self.walking(entity),
             });
         }
         bodies
+    }
+
+    /// Pairwise separation distance between `mover` and indexed `body`.
+    ///
+    /// Uses bound-radius sum for Hero–Creep pairs (`40u` melee/flagbearer/siege,
+    /// `32u` ranged, `48u` neutral) and collision-radius sum for all other pairs.
+    #[inline]
+    pub(crate) fn pair_separation(&self, mover: Entity, body: &Body) -> Fixed {
+        let Some(hull) = self.hull.get(mover) else {
+            return body.radius;
+        };
+        let kind = self.kind.get(mover).copied();
+        let is_hero = kind == Some(UnitKind::Hero);
+        let is_creep = kind.is_some_and(|k| kind_def(k).creep);
+        if (is_hero && body.is_creep) || (is_creep && body.is_hero) {
+            hull.bound + body.bound
+        } else {
+            hull.collision + body.radius
+        }
     }
 
     /// The body a step from one spot to another would walk into, the
@@ -60,7 +85,7 @@ impl World {
             let Some(at) = self.pos(body.entity) else {
                 return;
             };
-            let least = (mine + body.radius).squared_raw();
+            let least = self.pair_separation(mover, body).squared_raw();
             let ahead = next.distance_squared(at);
             if ahead >= least || ahead >= from.distance_squared(at) {
                 return;
@@ -143,7 +168,7 @@ impl World {
                 };
                 let dx = i64::from(there.x.raw) - i64::from(one.at.x.raw);
                 let dy = i64::from(there.y.raw) - i64::from(one.at.y.raw);
-                let least = i64::from((one.radius + other.radius).raw);
+                let least = i64::from(one.separation_distance(other).raw);
                 let apart = dx * dx + dy * dy;
                 if apart >= least * least {
                     return;

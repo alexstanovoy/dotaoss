@@ -821,6 +821,7 @@ impl World {
         fresh.hero_damage = old.hero_damage;
         fresh.structure_damage = old.structure_damage;
         self.seats[seat] = fresh;
+        self.recent_teleports.0.retain(|entry| entry.seat != slot);
         if self.neutral_crafting.enabled
             && let Some(nc) = self.neutral_crafting.seats.get_mut(seat)
         {
@@ -899,6 +900,7 @@ impl World {
         for seat in &mut self.seats {
             seat.hurt_by.retain(|hurt| hurt.by != slot);
         }
+        self.recent_teleports.0.retain(|entry| entry.seat != slot);
         // Ground items owned by the removed seat leave with it; stacks of its ownership held
         // by another unit become that holder's so a new hero reusing the slot inherits nothing.
         let ground_loot: Vec<Entity> = self

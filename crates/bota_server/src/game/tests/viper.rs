@@ -162,6 +162,11 @@ fn nethertoxin_ramping_dot_attack_slow_and_l25_expanding_radius() {
     f.world.immortal_heroes = true;
 
     let base_as = stats_of(&f.world, f.foe).attack_speed;
+    // Keep foe stationary at 480u so it does not walk into the initial 400u pool.
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Rooted, None, None, Some(120)),
+    );
     // Cast Nethertoxin at mid (480 units from foe; base radius 400 does NOT reach foe initially).
     f.cast(0, 1, Target::Pos(f.mid));
     f.step(10); // cast point (6 ticks) + projectile arrives at mid

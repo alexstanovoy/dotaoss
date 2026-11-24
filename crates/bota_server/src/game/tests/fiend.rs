@@ -685,7 +685,8 @@ fn a_raze_leaves_its_mark_where_it_lands_for_whoever_sees_the_spot() {
         apart > rules::CREEP_VISION,
         "the fiend is out of the creep's sight"
     );
-    let (mut world, _fiend, _mark) = fiend_and_a_mark(apart);
+    let (mut world, fiend, _mark) = fiend_and_a_mark(apart);
+    world.transform.get_mut(fiend).expect("fiend").facing = bota_proto::Angle::default();
     cast_through(&mut world, RAZE_FAR_SLOT, rules::RAZE_CAST_POINT_MS);
     // What a side sees is worked out before a cast goes off.
     world.step();

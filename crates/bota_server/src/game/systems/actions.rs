@@ -844,9 +844,8 @@ impl World {
         events: &mut Vec<Event>,
     ) -> bool {
         let duration = self.item_def_in(entity, slot).map_or(0, |def| {
-            if def.id == ItemId::TOWN_PORTAL_SCROLL {
-                self.travel_boots_channel_ticks(entity)
-                    .unwrap_or(def.duration)
+            if let bota_core::UseSpec::Teleport(scroll) = def.effect {
+                self.teleport_channel_ticks(entity, target, scroll, def.duration)
             } else {
                 def.duration
             }
@@ -886,11 +885,10 @@ impl World {
                 let point = self.base_ability_cast_point(entity, id, def.point);
                 (point, def.backswing, duration)
             }
-            PendingCast::Item { slot, .. } => {
+            PendingCast::Item { slot, target } => {
                 let def = self.item_def_in(entity, usize::from(slot.0))?;
-                let duration = if def.id == ItemId::TOWN_PORTAL_SCROLL {
-                    self.travel_boots_channel_ticks(entity)
-                        .unwrap_or(def.duration)
+                let duration = if let bota_core::UseSpec::Teleport(scroll) = def.effect {
+                    self.teleport_channel_ticks(entity, target, scroll, def.duration)
                 } else {
                     def.duration
                 };

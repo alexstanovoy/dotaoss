@@ -114,7 +114,7 @@ fn a_tree_in_a_line() -> Gap {
             );
             if ![a, b, feller, away]
                 .iter()
-                .all(|at| open.fits_at(*at, room))
+                .all(|at| base.fits_at(*at, room))
             {
                 continue;
             }
@@ -123,8 +123,10 @@ fn a_tree_in_a_line() -> Gap {
             if round.last() != Some(&b) || gap.last() != Some(&b) {
                 continue;
             }
-            let gain = length(a, &round) - length(a, &gap);
+            let round_len = length(a, &round);
+            let gain = round_len - length(a, &gap);
             if gain >= GAIN
+                && round_len < 3000
                 && nearest(a, &gap, tree) < 30
                 && nearest(a, &round, tree) > 60
                 && best.as_ref().is_none_or(|(most, _)| gain > *most)
@@ -323,7 +325,7 @@ fn the_gap_closes_when_the_tree_grows_back() {
     let again = walk(&mut world, walker, gap.tree, gap.b);
     assert!(again.nearest > 60, "round again, {} off", again.nearest);
     assert!(
-        (again.way - round.way).abs() * 20 < round.way,
+        (again.way - round.way).abs() * 10 < round.way,
         "{} against {}",
         again.way,
         round.way

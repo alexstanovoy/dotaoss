@@ -5,6 +5,59 @@ use bota_proto::{HeroId, ItemId, SlotId, Team, Vec2};
 use crate::engine::{Fnv, StateHash, state_hash};
 use crate::game::{Buyback, Entity, Inventory};
 
+/// Hard cap on tracked recent teleport entries to bound memory and state-hash work.
+pub const MAX_RECENT_TELEPORTS: usize = 32;
+
+/// A recent allied teleport start tracked for the multi-TP channel penalty
+/// (`1100u` radius, `25s` window).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RecentTeleport {
+    pub seat: SlotId,
+    pub team: Team,
+    pub at: Vec2,
+    pub started: u32,
+}
+
+/// Tag under which non-empty [`RecentTeleports`] enters the world state hash.
+const RECENT_TELEPORTS_HASH_TAG: u8 = 0xD4;
+
+/// World-level log of recent non-fountain teleports for the multi-TP penalty.
+/// Contributes zero bytes to [`StateHash`] when empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RecentTeleports(pub Vec<RecentTeleport>);
+
+impl StateHash for RecentTeleports {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        if self.0.is_empty() {
+            return;
+        }
+        fnv.u8(RECENT_TELEPORTS_HASH_TAG);
+        fnv.u32(self.0.len() as u32);
+        for entry in &self.0 {
+            entry.seat.state_hash(fnv);
+            fnv.team(entry.team);
+            entry.at.state_hash(fnv);
+            entry.started.state_hash(fnv);
+        }
+    }
+}
+
+#[cfg(test)]
+impl crate::engine::Specimen for RecentTeleports {
+    fn low() -> Self {
+        Self::default()
+    }
+
+    fn high() -> Self {
+        Self(vec![RecentTeleport {
+            seat: SlotId(0),
+            team: Team::Radiant,
+            at: Vec2::from_ints(100, 200),
+            started: 30,
+        }])
+    }
+}
+
 /// A Town Portal Scroll being read by a seat's hero, and the sight it
 /// leaves where it lands for a moment after.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

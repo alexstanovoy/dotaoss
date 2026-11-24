@@ -683,10 +683,10 @@ impl World {
     }
 
     pub(crate) fn travel_boots_channel_ticks(&self, user: Entity) -> Option<u32> {
-        if self.travel_boots_tier(user) == 2 {
-            item_def(ItemId::TRAVEL_BOOTS_2).map(|d| d.value_ticks("tp_channel_time"))
-        } else {
-            None
+        match self.travel_boots_tier(user) {
+            2 => item_def(ItemId::TRAVEL_BOOTS_2).map(|d| d.value_ticks("tp_channel_time")),
+            1 => Some(3 * rules::TICKS_PER_SECOND),
+            _ => None,
         }
     }
 

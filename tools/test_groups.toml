@@ -329,6 +329,7 @@ paths = [
     "crates/bota_server/src/game/ground.rs",
     "crates/bota_server/src/game/components/movement.rs",
     "crates/bota_server/src/game/tests/movement.rs",
+    "crates/bota_server/src/game/tests/movement_742.rs",
     "crates/bota_server/src/game/tests/turning.rs",
     "crates/bota_server/src/game/tests/forest_paths.rs",
     "crates/bota_server/src/game/tests/base_blockers.rs",
@@ -343,6 +344,7 @@ paths = [
 tests = [{ crate = "bota_server", target = "lib", filters = [
     "game::path::",
     "game::tests::movement::",
+    "game::tests::movement_742::",
     "game::tests::turning::",
     "game::tests::forest_paths::",
     "game::tests::base_blockers::",

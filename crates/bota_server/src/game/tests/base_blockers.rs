@@ -973,8 +973,8 @@ fn hook_case(centre: Vec2, vertical: bool, owner: Team, into_field: bool) {
     assert_landing_outside_field(&world, unit, centre, vertical);
     if !into_field {
         assert!(
-            at(&world, unit).within(home, rules::units(20)),
-            "the pull reaches the far side"
+            at(&world, unit).within(home, rules::units(rules::HOOK_LANDING_OFFSET + 20)),
+            "the pull reaches the far side (50u in front of Pudge's cast point)"
         );
     }
 }

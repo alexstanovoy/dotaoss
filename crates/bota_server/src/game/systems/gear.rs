@@ -1925,26 +1925,30 @@ impl World {
 
     /// Carries whoever used an item to a point.
     ///
-    /// Aimed further off than `range`, it carries `overshoot` along the same
-    /// line, as Dota's dagger lands short of its range when clicked past it.
-    /// A landing spot on closed ground steps back along that line until it
-    /// finds open ground, and the blink fails when it finds none.
-    pub fn blink_to(&mut self, user: Entity, target: Target, range: i32, overshoot: i32) -> bool {
+    /// Aimed further off than `range`, it clamps to `range` along the same line
+    /// (Dota 7.42 removed the 4/5 overshoot penalty). A landing spot on closed
+    /// ground steps back along that line until it finds open ground, and the
+    /// blink fails when it finds none.
+    pub fn blink_to(&mut self, user: Entity, target: Target, range: i32) -> bool {
         let Target::Pos(pos) = target else {
             return false;
         };
         let Some(from) = self.pos(user) else {
             return false;
         };
-        let aim = clamp_to_map(if from.within(pos, rules::units(range)) {
+        let max_range = rules::units(range);
+        let aim = clamp_to_map(if from.within(pos, max_range) {
             pos
         } else {
-            move_towards(from, pos, rules::units(overshoot))
+            move_towards(from, pos, max_range)
         });
         let Some(landing) = self.open_ground_back(user, from, aim) else {
             return false;
         };
         if let Some(transform) = self.transform.get_mut(user) {
+            if landing != from {
+                transform.facing = bota_core::facing_towards(from, landing);
+            }
             transform.pos = landing;
         }
         self.disjoint_tracking_projectiles(user);

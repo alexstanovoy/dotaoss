@@ -166,6 +166,11 @@ fn headshot_and_take_aim_guaranteed_proc_knockback_break_and_talents() {
     assert_eq!(s_active.attack_speed, as_before + Fixed::from_int(45));
 
     // Attack foe during Take Aim -> guaranteed Headshot proc + knockback + slow.
+    // Root foe so auto-acquire walking does not cancel out the knockback delta.
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Rooted, None, None, Some(30)),
+    );
     let foe_x_before = f.world.pos(f.foe).expect("pos").x;
     f.order(
         0,

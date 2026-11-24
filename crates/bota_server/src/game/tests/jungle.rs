@@ -685,6 +685,7 @@ fn waiting_by_the_camp_of(
     }
     world.settle();
     let wait = Vec2::from_ints(camp.pos.x.to_int(), camp.spawn_box.min.y.to_int() - 250);
+    put(&mut world, hero, wait);
     seat_order(
         &mut world,
         Order::Move {

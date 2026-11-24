@@ -5,8 +5,8 @@ use bota_core::{Scroll, clamp_to_map, fountain_pos, kind_def, point_along, rules
 use bota_proto::{EventKind, Fixed, Target, Team, UnitKind, Vec2};
 
 use crate::game::{
-    Entity, Event, EventVisibility, LandingBody, LandingResolution, Obstacles, Teleport, UnitOrder,
-    World, wire_id,
+    Entity, Event, EventVisibility, LandingBody, LandingResolution, Obstacles, RecentTeleport,
+    Teleport, UnitOrder, World, wire_id,
 };
 
 /// Raw [`Fixed`] of one over the square root of two, for the diagonal spots
@@ -295,9 +295,85 @@ impl World {
         None
     }
 
-    /// Begins reading `scroll`, channelled for `channel` ticks: works out
-    /// where it carries and shows both sides the channel. `false`, with
-    /// nothing begun, when it carries nowhere.
+    /// Computes the Dota 7.42 channel duration (in ticks) for `user` teleporting
+    /// to `building` at `landing` with `base` ticks (usually `3.0s` = `90t`).
+    ///
+    /// - Boots of Travel 2: `2.0s` (`60t`), exempt from multi-TP penalty.
+    /// - Boots of Travel 1: `3.0s` (`90t`), exempt from multi-TP penalty.
+    /// - Fountain: always `base` (`3.0s`), exempt from multi-TP penalty.
+    /// - Outpost: `4.0s` (`120t`) base, plus multi-TP penalty.
+    /// - Tower / Barracks / Ancient: `3.0s` (`90t`) base, plus multi-TP penalty.
+    /// - Multi-TP penalty: for recent allied TPs started within `1100u` over the
+    ///   last `25s` (`750t`), `+2.0s` (`60t`) for the 1st and `+0.5s` (`15t`) for
+    ///   each additional (`3/5/5.5/6s` tower, `4/6/6.5/7s` Outpost).
+    pub(crate) fn teleport_channel_ticks_for(
+        &self,
+        user: Entity,
+        building: Entity,
+        landing: Vec2,
+        base: u32,
+    ) -> u32 {
+        if let Some(bot_ticks) = self.travel_boots_channel_ticks(user) {
+            return bot_ticks;
+        }
+        let kind = self.kind.get(building).copied();
+        if kind == Some(UnitKind::Fountain) {
+            return base;
+        }
+        let base_ticks = if kind == Some(UnitKind::Outpost) {
+            rules::TELEPORT_OUTPOST_TICKS
+        } else {
+            base
+        };
+        let Some(side) = self.team.get(user).copied() else {
+            return base_ticks;
+        };
+        let caster_slot = self.seat_of(user).map(|i| self.seats[i].slot);
+        let radius = rules::units(rules::TELEPORT_MULTI_RADIUS);
+        let recent = self
+            .recent_teleports
+            .0
+            .iter()
+            .filter(|entry| {
+                entry.team == side
+                    && caster_slot != Some(entry.seat)
+                    && self.tick.saturating_sub(entry.started) < rules::TELEPORT_MULTI_WINDOW_TICKS
+                    && entry.at.within(landing, radius)
+            })
+            .count() as u32;
+        if recent == 0 {
+            base_ticks
+        } else {
+            base_ticks
+                + rules::TELEPORT_MULTI_FIRST_PENALTY_TICKS
+                + (recent - 1) * rules::TELEPORT_MULTI_EXTRA_PENALTY_TICKS
+        }
+    }
+
+    /// Channel duration for a Town Portal Scroll cast. If `user` already has a
+    /// live teleport underway, returns its locked-in duration so in-flight ticks
+    /// do not re-count the hero's own teleport.
+    pub(crate) fn teleport_channel_ticks(
+        &self,
+        user: Entity,
+        target: Target,
+        scroll: Scroll,
+        base: u32,
+    ) -> u32 {
+        if let Some(tp) = self.teleport_of(user).filter(|t| t.live) {
+            return tp.lands.saturating_sub(tp.started);
+        }
+        if let Some((building, landing)) = self.scroll_destination(user, target, scroll) {
+            self.teleport_channel_ticks_for(user, building, landing, base)
+        } else {
+            self.travel_boots_channel_ticks(user).unwrap_or(base)
+        }
+    }
+
+    /// Begins reading `scroll`, channelled for the computed duration (base
+    /// `channel` ticks adjusted for Outpost, multi-TP penalty, and Boots of
+    /// Travel): works out where it carries and shows both sides the channel.
+    /// `false`, with nothing begun, when it carries nowhere.
     pub fn begin_teleport(
         &mut self,
         user: Entity,
@@ -311,7 +387,26 @@ impl World {
         let Some(seat) = self.seat_of(user) else {
             return false;
         };
-        let lands = self.tick + channel;
+        let actual_channel = self.teleport_channel_ticks_for(user, building, landing, channel);
+        let lands = self.tick + actual_channel;
+        let slot = self.seats[seat].slot;
+        let side = self.seats[seat].team;
+        let now = self.tick;
+        self.recent_teleports
+            .0
+            .retain(|entry| now.saturating_sub(entry.started) < rules::TELEPORT_MULTI_WINDOW_TICKS);
+        if self.kind.get(building) != Some(&UnitKind::Fountain) {
+            self.recent_teleports.0.retain(|entry| entry.seat != slot);
+            while self.recent_teleports.0.len() >= crate::game::MAX_RECENT_TELEPORTS {
+                self.recent_teleports.0.remove(0);
+            }
+            self.recent_teleports.0.push(RecentTeleport {
+                seat: slot,
+                team: side,
+                at: landing,
+                started: now,
+            });
+        }
         self.seats[seat].teleport = Some(Teleport {
             building,
             landing,
@@ -398,7 +493,8 @@ impl World {
         });
     }
 
-    /// Forgets every teleport whose sight has run out.
+    /// Forgets every teleport whose sight has run out and prunes expired
+    /// multi-TP penalty entries older than 25 seconds.
     pub fn tick_teleports(&mut self) {
         let tick = self.tick;
         for seat in self.seats.iter_mut() {
@@ -409,6 +505,9 @@ impl World {
                 seat.teleport = None;
             }
         }
+        self.recent_teleports.0.retain(|entry| {
+            tick.saturating_sub(entry.started) < rules::TELEPORT_MULTI_WINDOW_TICKS
+        });
     }
 
     /// Every spot a scroll shows its side right now, and which side.

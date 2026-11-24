@@ -1803,7 +1803,7 @@ fn deferred_cast_point_wait_refusal_on_release_goes_to_the_giver() {
     );
     pair.give(1, Some(pudge), Order::Learn { slot: hook });
     assert_eq!(pair.rejected[1], []);
-    let aim = pair.view(1).unit(pudge).expect("pudge").pos + Vec2::from_ints(400, 0);
+    let aim = pair.view(1).unit(pudge).expect("pudge").pos + Vec2::from_ints(-400, -400);
     let cast_hook = Order::Cast {
         slot: hook,
         target: Target::Pos(aim),
