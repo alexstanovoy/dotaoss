@@ -610,7 +610,15 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 sums.pace.pct_bp,
                 pace_scale_bp,
                 kind.unbounded_pace
-                    || working().any(|m| matches!(m.kind, ModifierKind::Journey { .. })),
+                    || working().any(|m| {
+                        matches!(m.kind, ModifierKind::Journey { .. })
+                            || matches!(
+                                m.kind,
+                                ModifierKind::StatMod { flags, .. }
+                                    | ModifierKind::Periodic { flags, .. }
+                                    if flags.has(bota_core::ModFlags::UNBOUNDED_SPEED)
+                            )
+                    }),
                 now.slow_resist_bp,
             ),
         };

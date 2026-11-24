@@ -371,8 +371,18 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         // cut, as an immortal unit does.
         let spared = blow.spares
             || modifiers.get(blow.target).is_some_and(|m| {
-                m.active()
-                    .any(|h| matches!(h.kind, ModifierKind::WraithDelay { .. }))
+                m.active().any(|h| {
+                    matches!(h.kind, ModifierKind::WraithDelay { .. })
+                        || h.kind.effect_id() == bota_proto::EffectId::SHALLOW_GRAVE
+                        || (h.kind.effect_id() == bota_proto::EffectId::NOTHL_PROJECTION_BODY
+                            && h.source.is_some_and(|soul| {
+                                modifiers.get(soul).is_some_and(|sm| {
+                                    sm.active().any(|sh| {
+                                        sh.kind.effect_id() == bota_proto::EffectId::SHALLOW_GRAVE
+                                    })
+                                })
+                            }))
+                })
             })
             || kind.get(blow.target).is_some_and(|k| {
                 (immortal_structures && kind_def(*k).structure)

@@ -458,6 +458,7 @@ fn pick<T: Copy + Default>(table: &[T], level: u8) -> T {
 pub fn learn_group(id: AbilityId) -> AbilityId {
     match id {
         AbilityId::RAZE_MID | AbilityId::RAZE_FAR => AbilityId::RAZE_NEAR,
+        AbilityId::NOTHL_PROJECTION_END => AbilityId::NOTHL_PROJECTION,
         _ => id,
     }
 }

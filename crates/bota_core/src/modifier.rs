@@ -165,6 +165,7 @@ impl ModFlags {
     pub const FLYING: Self = Self(1 << 17);
     pub const FREE_PATHING: Self = Self(1 << 18);
     pub const REVEALED: Self = Self(1 << 19);
+    pub const UNBOUNDED_SPEED: Self = Self(1 << 20);
 
     #[must_use]
     pub const fn and(self, other: Self) -> Self {

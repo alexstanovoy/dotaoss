@@ -49,6 +49,7 @@ impl World {
                     let existing: Vec<AbilityId> = book.slots.iter().map(|s| s.id).collect();
                     let is_tail_slot = |id: AbilityId| {
                         id == AbilityId::FREEZING_FIELD_STOP
+                            || id == AbilityId::NOTHL_PROJECTION_END
                             || id == AbilityId::SIDE_GUNNER
                             || bota_core::ABILITIES[usize::from(id.0)].every_unit
                             || (bota_core::is_hero_innate(id)
@@ -63,7 +64,11 @@ impl World {
                     for &id in &existing {
                         for &sub in bota_core::linked_sub_abilities(id) {
                             if !book.slots.iter().any(|s| s.id == sub) {
-                                let pos = if sub == AbilityId::FREEZING_FIELD_STOP {
+                                let pos = if matches!(
+                                    sub,
+                                    AbilityId::FREEZING_FIELD_STOP
+                                        | AbilityId::NOTHL_PROJECTION_END
+                                ) {
                                     book.slots
                                         .iter()
                                         .position(|s| is_passive_tail_slot(s.id))
@@ -136,6 +141,11 @@ impl World {
                     .iter()
                     .find(|s| s.id == AbilityId::FREEZING_FIELD)
                     .map(|s| s.level);
+                let np_lvl = book
+                    .slots
+                    .iter()
+                    .find(|s| s.id == AbilityId::NOTHL_PROJECTION)
+                    .map(|s| s.level);
                 for slot in &mut book.slots {
                     if let Some(def) = ability_def(slot.id) {
                         if def.granted_by_shard && def.granted_by_scepter && ad {
@@ -145,13 +155,29 @@ impl World {
                             {
                                 enable_lh = true;
                             }
-                            slot.level = u8::from(has_shard);
+                            slot.level = if slot.id == AbilityId::THROUGH_THE_REALM {
+                                if has_shard {
+                                    if ad {
+                                        np_lvl.unwrap_or(1).max(1)
+                                    } else {
+                                        np_lvl.unwrap_or(0)
+                                    }
+                                } else {
+                                    0
+                                }
+                            } else {
+                                u8::from(has_shard)
+                            };
                         } else if def.granted_by_scepter
                             || (ad && slot.id == AbilityId::SIDE_GUNNER)
                         {
                             slot.level = u8::from(has_scepter);
                         } else if slot.id == AbilityId::FREEZING_FIELD_STOP
                             && let Some(lvl) = ff_lvl
+                        {
+                            slot.level = lvl;
+                        } else if slot.id == AbilityId::NOTHL_PROJECTION_END
+                            && let Some(lvl) = np_lvl
                         {
                             slot.level = lvl;
                         }

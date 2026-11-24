@@ -88,11 +88,28 @@ impl World {
         }
         let cost = self.ability_mana_cost(entity, ability.id, ability.level);
         let cooldown = self.ability_cooldown(entity, ability.id, ability.level);
+        let redirected = self.redirect_planar_pocket(entity, ability.id, target);
+        let target = redirected.unwrap_or(target);
         let blocked = if matches!(def.block, bota_core::BlockTiming::Cast) {
-            let Some(blocked) = self.block_cast_target(entity, ability.id, target) else {
-                return CastOutcome::Refused;
-            };
-            blocked
+            if redirected.is_some() {
+                let Target::Unit(id) = target else {
+                    return CastOutcome::Refused;
+                };
+                let Some(sb) = self.of_wire(id).filter(|&u| self.alive(u)) else {
+                    return CastOutcome::Refused;
+                };
+                let side = self
+                    .team
+                    .get(entity)
+                    .copied()
+                    .unwrap_or(bota_proto::Team::Neutral);
+                self.try_spell_block(sb, side)
+            } else {
+                let Some(blocked) = self.block_cast_target(entity, ability.id, target) else {
+                    return CastOutcome::Refused;
+                };
+                blocked
+            }
         } else {
             false
         };
@@ -112,8 +129,16 @@ impl World {
                 Some(spell) => self
                     .cast_spell(entity, spell, ability.level, target)
                     .then_some(crate::game::CooldownAdjust::None),
-                None => ability_hooks(ability.id)
-                    .and_then(|hooks| (hooks.on_cast)(self, entity, target)),
+                None => {
+                    let prev_reflecting = self.item_wave_c.reflecting;
+                    if redirected.is_some() {
+                        self.item_wave_c.reflecting = true;
+                    }
+                    let res = ability_hooks(ability.id)
+                        .and_then(|hooks| (hooks.on_cast)(self, entity, target));
+                    self.item_wave_c.reflecting = prev_reflecting;
+                    res
+                }
             }
         };
         let Some(cooldown_adjust) = adjust else {

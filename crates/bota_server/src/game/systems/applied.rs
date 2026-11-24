@@ -92,13 +92,22 @@ impl World {
         if id == AbilityId::GUSH && self.has_scepter(entity) {
             return self.cooldown_after_rate(entity, rules::GUSH_SCEPTER_COOLDOWN_TICKS);
         }
-        let base = match imported(id, "AbilityCooldown") {
+        let mut base = match imported(id, "AbilityCooldown") {
             Some(value) => {
                 let at = usize::from(level.max(1) - 1);
                 self.talented(entity, value, at).secs().ticks()
             }
             None => ability_cooldown(id, level),
         };
+        if id == AbilityId::SHADOW_WAVE && self.has_scepter(entity) {
+            let idx = usize::from(level.max(1) - 1).min(3);
+            base = base.saturating_add(self.ab_ticks(
+                entity,
+                &bota_core::heroes::dazzle::data::DAZZLE_SHADOW_WAVE,
+                "scepter_cd_increase",
+                idx,
+            ));
+        }
         self.cooldown_after_rate(entity, base)
     }
 

@@ -418,6 +418,9 @@ impl World {
             if stun_ticks > 0 || modifier.is_some() {
                 self.refresh_stats_of(victim);
             }
+            if ability == bota_proto::AbilityId::POISON_TOUCH {
+                self.on_dazzle_poison_touch_impact(proj.owner, victim);
+            }
         }
         if reflect_amp_pct != 0 {
             self.item_wave_c.reflecting = false;

@@ -13,6 +13,7 @@ impl World {
     /// An instant kill by HP removal: no damage, mitigation or damage
     /// reactions, with the ordinary death and bounty path still credited.
     pub(crate) fn kill_by_hp_removal(&mut self, source: Entity, target: Entity) {
+        let target = self.nothl_soul_of_body(target).unwrap_or(target);
         if !self.alive(target) {
             return;
         }
@@ -115,6 +116,7 @@ impl World {
     /// seen; a follow becomes a walk to that spot. A follower with orders
     /// queued is done with it instead, and takes up the next.
     pub(crate) fn carry_fights_on(&mut self, fallen: Entity) {
+        self.retarget_charge_on_death(fallen);
         for follower in self.entities.iter().collect::<Vec<_>>() {
             let queued = self.has_queued(follower);
             match self.orders.get(follower).map(|o| o.current) {

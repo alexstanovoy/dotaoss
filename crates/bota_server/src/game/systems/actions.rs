@@ -240,6 +240,26 @@ impl World {
             let r = bota_core::heroes::zeus::ZUUS_LIGHTNING_BOLT.cast_range;
             return r[idx.min(r.len() - 1)];
         }
+        if id == bota_proto::AbilityId::POISON_TOUCH {
+            let ranges = bota_core::heroes::dazzle::data::DAZZLE_POISON_TOUCH.cast_range;
+            return ranges[idx.min(ranges.len() - 1)];
+        }
+        if id == bota_proto::AbilityId::SHADOW_WAVE {
+            return self.ab_int(
+                entity,
+                &bota_core::heroes::dazzle::data::DAZZLE_SHADOW_WAVE,
+                "AbilityCastRange",
+                idx,
+            );
+        }
+        if id == bota_proto::AbilityId::NOTHL_PROJECTION {
+            return self.ab_int(
+                entity,
+                &bota_core::heroes::dazzle::data::DAZZLE_NOTHL_PROJECTION,
+                "AbilityCastRange",
+                idx,
+            );
+        }
         bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
     }
 

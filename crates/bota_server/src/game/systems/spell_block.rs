@@ -87,7 +87,10 @@ impl World {
             || self.can_frostbite_own_clone(caster, ability, on)
             || self.can_target_own_ice_spire(caster, ability, on)
             || (own
-                && matches!(ability, AbilityId::MANA_DRAIN | AbilityId::PHANTOM_STRIKE)
+                && matches!(
+                    ability,
+                    AbilityId::MANA_DRAIN | AbilityId::PHANTOM_STRIKE | AbilityId::PLANAR_POCKET
+                )
                 && on != caster)
         {
             return Some(false);

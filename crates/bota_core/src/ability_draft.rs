@@ -50,7 +50,10 @@ pub fn is_hero_innate(ability: AbilityId) -> bool {
 pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
     matches!(
         ability,
-        AbilityId::RAZE_MID | AbilityId::RAZE_FAR | AbilityId::FREEZING_FIELD_STOP
+        AbilityId::RAZE_MID
+            | AbilityId::RAZE_FAR
+            | AbilityId::FREEZING_FIELD_STOP
+            | AbilityId::NOTHL_PROJECTION_END
     )
 }
 
@@ -115,6 +118,7 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
     match ability {
         AbilityId::RAZE_NEAR => &[AbilityId::RAZE_MID, AbilityId::RAZE_FAR],
         AbilityId::FREEZING_FIELD => &[AbilityId::FREEZING_FIELD_STOP],
+        AbilityId::NOTHL_PROJECTION => &[AbilityId::NOTHL_PROJECTION_END],
         _ => &[],
     }
 }
@@ -147,6 +151,8 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::CHAIN_FROST | AbilityId::FROST_SHIELD => Some(AbilityId::ICE_SPIRE),
         AbilityId::COUP_DE_GRACE | AbilityId::BLUR => Some(AbilityId::FAN_OF_KNIVES),
         AbilityId::MASS_SERPENT_WARD => Some(AbilityId::URNACONDA),
+        AbilityId::NETHER_STRIKE => Some(AbilityId::PLANAR_POCKET),
+        AbilityId::NOTHL_PROJECTION => Some(AbilityId::THROUGH_THE_REALM),
         _ => None,
     }
 }
@@ -390,6 +396,38 @@ mod tests {
             ]
         );
         assert_eq!(mars.ultimate, AbilityId::ARENA_OF_BLOOD);
+        let sb = draftable_kit(HeroId::SPIRIT_BREAKER).expect("spirit breaker pool");
+        assert_eq!(
+            sb.basics,
+            [
+                AbilityId::CHARGE_OF_DARKNESS,
+                AbilityId::BULLDOZE,
+                AbilityId::GREATER_BASH,
+            ]
+        );
+        assert_eq!(sb.ultimate, AbilityId::NETHER_STRIKE);
+        assert_eq!(
+            shard_granted_ability(AbilityId::NETHER_STRIKE),
+            Some(AbilityId::PLANAR_POCKET)
+        );
+        let dazzle = draftable_kit(HeroId::DAZZLE).expect("dazzle pool");
+        assert_eq!(
+            dazzle.basics,
+            [
+                AbilityId::POISON_TOUCH,
+                AbilityId::SHALLOW_GRAVE,
+                AbilityId::SHADOW_WAVE,
+            ]
+        );
+        assert_eq!(dazzle.ultimate, AbilityId::NOTHL_PROJECTION);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::NOTHL_PROJECTION),
+            &[AbilityId::NOTHL_PROJECTION_END]
+        );
+        assert_eq!(
+            shard_granted_ability(AbilityId::NOTHL_PROJECTION),
+            Some(AbilityId::THROUGH_THE_REALM)
+        );
     }
 
     #[test]

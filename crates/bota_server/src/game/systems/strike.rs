@@ -1079,6 +1079,8 @@ impl World {
                 self.on_attack_landed_moon_glaives(by, on, blow.dealt);
                 self.on_attack_landed_lightning_hands(by, on);
                 self.on_attack_landed_antimage(by, on);
+                self.on_attack_landed_greater_bash(by, on);
+                self.on_attack_landed_poison_touch(by, on);
                 self.on_attack_landed_neutral(by, on, blow.dealt);
             }
             if self.wears_fountain_passive(by) {

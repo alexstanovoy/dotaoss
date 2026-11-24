@@ -230,6 +230,9 @@ world_tables! {
         /// Active Ursa L25R Earthshock ability charges. Empty by default (zero bytes in StateHash).
         pub earthshock_charges: crate::game::EarthshockChargeTable =
             crate::game::EarthshockChargeTable::default();
+        /// Active Dazzle Nothl Projection soul-to-body links and return trajectories.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub dazzle: crate::game::DazzleState = crate::game::DazzleState::default();
     }
 
     body {
@@ -828,6 +831,8 @@ impl World {
         self.teardown_static_links(entity, full);
         self.teardown_shadow_shaman(entity, full);
         self.teardown_mars(entity, full);
+        self.teardown_spirit_breaker(entity, full);
+        self.teardown_dazzle(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1396,6 +1401,8 @@ impl World {
         self.tick_mars();
         self.tick_legion_commander();
         self.tick_ursa();
+        self.tick_spirit_breaker();
+        self.tick_dazzle();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1782,6 +1789,7 @@ impl World {
         self.on_damage_wraith_king(&felt);
         self.on_damage_juggernaut(&felt);
         self.on_damage_shadow_shaman(&felt);
+        self.on_damage_dazzle(&mut felt);
         self.note_hurt(&felt);
         self.tell_of(&felt, events);
         let missed: Vec<Missed> = self.missed.drain(..).collect();

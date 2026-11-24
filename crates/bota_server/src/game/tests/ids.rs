@@ -568,6 +568,21 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::OVERPOWER,
             EffectId::FURY_SWIPES,
             EffectId::URSA_ENRAGE,
+            EffectId::CHARGE_OF_DARKNESS,
+            EffectId::CHARGE_OF_DARKNESS_TARGET,
+            EffectId::BULLDOZE,
+            EffectId::BULLDOZE_BARRIER,
+            EffectId::GREATER_BASH_KNOCKBACK,
+            EffectId::GREATER_BASH_SPEED,
+            EffectId::PLANAR_POCKET,
+            EffectId::PLANAR_POCKET_AURA,
+            EffectId::BULL_RUSH,
+            EffectId::POISON_TOUCH,
+            EffectId::POISON_TOUCH_HEX,
+            EffectId::SHALLOW_GRAVE,
+            EffectId::INNATE_WEAVE_ARMOR,
+            EffectId::NOTHL_PROJECTION_SOUL,
+            EffectId::NOTHL_PROJECTION_BODY,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

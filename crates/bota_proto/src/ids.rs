@@ -108,6 +108,10 @@ impl HeroId {
     pub const LEGION_COMMANDER: HeroId = HeroId(28);
     /// Ursa, Ulfsaar.
     pub const URSA: HeroId = HeroId(29);
+    /// Spirit Breaker, Barathrum.
+    pub const SPIRIT_BREAKER: HeroId = HeroId(30);
+    /// Dazzle, the Shadow Priest.
+    pub const DAZZLE: HeroId = HeroId(31);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -486,6 +490,32 @@ impl AbilityId {
     pub const MAUL: AbilityId = AbilityId(252);
     /// Ursa's Enrage (`ursa_enrage`): Strong Dispel, incoming damage reduction, and status resistance.
     pub const URSA_ENRAGE: AbilityId = AbilityId(253);
+    /// Spirit Breaker's Charge of Darkness (`spirit_breaker_charge_of_darkness`).
+    pub const CHARGE_OF_DARKNESS: AbilityId = AbilityId(254);
+    /// Spirit Breaker's Bulldoze (`spirit_breaker_bulldoze`).
+    pub const BULLDOZE: AbilityId = AbilityId(255);
+    /// Spirit Breaker's Greater Bash (`spirit_breaker_greater_bash`).
+    pub const GREATER_BASH: AbilityId = AbilityId(256);
+    /// Spirit Breaker's Planar Pocket (`spirit_breaker_planar_pocket`).
+    pub const PLANAR_POCKET: AbilityId = AbilityId(257);
+    /// Spirit Breaker's Empowering Haste innate (`spirit_breaker_bull_rush`).
+    pub const BULL_RUSH: AbilityId = AbilityId(258);
+    /// Spirit Breaker's Nether Strike (`spirit_breaker_nether_strike`).
+    pub const NETHER_STRIKE: AbilityId = AbilityId(259);
+    /// Dazzle's Poison Touch (`dazzle_poison_touch`).
+    pub const POISON_TOUCH: AbilityId = AbilityId(260);
+    /// Dazzle's Shallow Grave (`dazzle_shallow_grave`).
+    pub const SHALLOW_GRAVE: AbilityId = AbilityId(261);
+    /// Dazzle's Shadow Wave (`dazzle_shadow_wave`).
+    pub const SHADOW_WAVE: AbilityId = AbilityId(262);
+    /// Dazzle's Through the Realm (`dazzle_through_the_realm`).
+    pub const THROUGH_THE_REALM: AbilityId = AbilityId(263);
+    /// Dazzle's Weave innate (`dazzle_innate_weave`).
+    pub const INNATE_WEAVE: AbilityId = AbilityId(264);
+    /// Dazzle's Nothl Projection (`dazzle_nothl_projection`).
+    pub const NOTHL_PROJECTION: AbilityId = AbilityId(265);
+    /// Dazzle's End Projection (`dazzle_nothl_projection_end`).
+    pub const NOTHL_PROJECTION_END: AbilityId = AbilityId(266);
 }
 
 /// Selects one purchasable item.
@@ -1385,6 +1415,36 @@ impl EffectId {
     pub const FURY_SWIPES: EffectId = EffectId(374);
     /// Ursa's Enrage damage reduction and status resistance buff (`modifier_ursa_enrage`).
     pub const URSA_ENRAGE: EffectId = EffectId(375);
+    /// Spirit Breaker's Charge of Darkness self charge state (`modifier_spirit_breaker_charge_of_darkness`).
+    pub const CHARGE_OF_DARKNESS: EffectId = EffectId(376);
+    /// Spirit Breaker's Charge of Darkness target marker (`modifier_spirit_breaker_charge_of_darkness_target`).
+    pub const CHARGE_OF_DARKNESS_TARGET: EffectId = EffectId(377);
+    /// Spirit Breaker's Bulldoze MS and status resistance buff (`modifier_spirit_breaker_bulldoze`).
+    pub const BULLDOZE: EffectId = EffectId(378);
+    /// Spirit Breaker's Bulldoze L20 talent damage barrier (`modifier_spirit_breaker_bulldoze_barrier`).
+    pub const BULLDOZE_BARRIER: EffectId = EffectId(379);
+    /// Spirit Breaker's Greater Bash knockback and stun (`modifier_spiritbreaker_greater_bash_knockback`).
+    pub const GREATER_BASH_KNOCKBACK: EffectId = EffectId(380);
+    /// Spirit Breaker's Greater Bash bonus movement speed (`modifier_spirit_breaker_greater_bash_speed`).
+    pub const GREATER_BASH_SPEED: EffectId = EffectId(381);
+    /// Spirit Breaker's Planar Pocket magic resistance and spell redirect (`modifier_spirit_breaker_planar_pocket`).
+    pub const PLANAR_POCKET: EffectId = EffectId(382);
+    /// Spirit Breaker's Planar Pocket target marker (`modifier_spirit_breaker_planar_pocket_aura`).
+    pub const PLANAR_POCKET_AURA: EffectId = EffectId(383);
+    /// Spirit Breaker's Empowering Haste innate MS buff (`modifier_spirit_breaker_bull_rush`).
+    pub const BULL_RUSH: EffectId = EffectId(384);
+    /// Dazzle's Poison Touch DoT and slow (`modifier_dazzle_poison_touch`).
+    pub const POISON_TOUCH: EffectId = EffectId(385);
+    /// Dazzle's Poison Touch Nothl Projection hex (`modifier_hexxed`).
+    pub const POISON_TOUCH_HEX: EffectId = EffectId(386);
+    /// Dazzle's Shallow Grave death prevention and heal amp (`modifier_dazzle_shallow_grave`).
+    pub const SHALLOW_GRAVE: EffectId = EffectId(387);
+    /// Dazzle's Weave innate stacking armor change (`modifier_dazzle_innate_weave_armor_counter`).
+    pub const INNATE_WEAVE_ARMOR: EffectId = EffectId(388);
+    /// Dazzle's Nothl Projection soul state (`modifier_dazzle_nothl_projection_soul_debuff`).
+    pub const NOTHL_PROJECTION_SOUL: EffectId = EffectId(389);
+    /// Dazzle's Nothl Projection physical body anchor (`modifier_dazzle_nothl_projection_physical_body_debuff`).
+    pub const NOTHL_PROJECTION_BODY: EffectId = EffectId(390);
 }
 
 /// An index into a unit's ability slots, as listed in

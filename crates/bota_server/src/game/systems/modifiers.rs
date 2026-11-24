@@ -279,6 +279,12 @@ impl World {
                 });
                 self.refresh_stats_of(unit);
             }
+            ModifierKind::StatMod {
+                effect: bota_proto::EffectId::SHALLOW_GRAVE,
+                ..
+            } if reason == RemovalReason::Expired => {
+                self.on_shallow_grave_expired(unit, removed);
+            }
             ModifierKind::WraithDelay { killer, .. } if reason == RemovalReason::Expired => {
                 self.bury_wraith_expired(unit, killer.and_then(|id| self.of_wire(id)));
             }
@@ -387,7 +393,15 @@ impl World {
         self.remove_modifiers_where(on, RemovalReason::Dispelled, |m| {
             !m.kind.undispellable()
                 && bota_core::effect_def(m.kind.effect_id()).is_some_and(|d| {
-                    d.harmful == matches!(polarity, crate::game::Dispel::Debuffs)
+                    let harmful = match m.kind {
+                        ModifierKind::Stacks {
+                            effect: bota_proto::EffectId::INNATE_WEAVE_ARMOR,
+                            per_stack,
+                            ..
+                        } => per_stack.armor_tenths < 0,
+                        _ => d.harmful,
+                    };
+                    harmful == matches!(polarity, crate::game::Dispel::Debuffs)
                         && match m.kind.dispel() {
                             Some(bota_core::Dispel::No) => false,
                             Some(bota_core::Dispel::Basic) => true,

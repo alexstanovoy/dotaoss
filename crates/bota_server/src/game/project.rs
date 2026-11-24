@@ -1200,7 +1200,9 @@ impl World {
         if !self.drafted_kits.enabled {
             return true;
         }
-        if held.id == AbilityId::FREEZING_FIELD_STOP && !self.has_freezing_field(entity) {
+        if (held.id == AbilityId::FREEZING_FIELD_STOP && !self.has_freezing_field(entity))
+            || (held.id == AbilityId::NOTHL_PROJECTION_END && !self.is_in_nothl_projection(entity))
+        {
             return false;
         }
         if held.level == 0
@@ -1228,6 +1230,8 @@ impl World {
             while shown.len() > bota_proto::game_limits::MAX_ABILITY_SLOTS {
                 if let Some(pos) = shown.iter().rposition(|(_, a)| {
                     a.id == AbilityId::SIDE_GUNNER
+                        || a.id == AbilityId::NOTHL_PROJECTION_END
+                        || a.id == AbilityId::FREEZING_FIELD_STOP
                         || (bota_core::is_hero_innate(a.id)
                             && bota_core::ability_def(a.id).is_none_or(|d| d.passive))
                 }) {

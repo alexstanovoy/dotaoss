@@ -846,7 +846,10 @@ pub fn drafted_hero_kit(hero: HeroId, kit: &DraftedKit) -> AbilityBook {
     }
     for &id in &kit.abilities {
         for &sub in linked_sub_abilities(id) {
-            if sub != AbilityId::FREEZING_FIELD_STOP {
+            if !matches!(
+                sub,
+                AbilityId::FREEZING_FIELD_STOP | AbilityId::NOTHL_PROJECTION_END
+            ) {
                 push_unique(&mut slots, sub, 0);
             }
         }
@@ -859,7 +862,10 @@ pub fn drafted_hero_kit(hero: HeroId, kit: &DraftedKit) -> AbilityBook {
     }
     for &id in &kit.abilities {
         for &sub in linked_sub_abilities(id) {
-            if sub == AbilityId::FREEZING_FIELD_STOP {
+            if matches!(
+                sub,
+                AbilityId::FREEZING_FIELD_STOP | AbilityId::NOTHL_PROJECTION_END
+            ) {
                 push_unique(&mut slots, sub, 0);
             }
         }

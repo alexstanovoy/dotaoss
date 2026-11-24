@@ -150,6 +150,14 @@ pub const SPECIAL_BONUS_MP_REGEN_150: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+pub const SPECIAL_BONUS_NIGHT_VISION_500: AbilityData = AbilityData {
+    key: "special_bonus_night_vision_500",
+    behavior: B::PASSIVE,
+    max_level: 1,
+    values: &[V::plain("value", &[D::of("500")])],
+    ..AbilityData::DEFAULT
+};
+
 /// Every shared generic talent row above.
 pub(crate) const SHARED_TALENT_ROWS: &[&AbilityData] = &[
     &SPECIAL_BONUS_ARMOR_5,
@@ -170,4 +178,5 @@ pub(crate) const SHARED_TALENT_ROWS: &[&AbilityData] = &[
     &SPECIAL_BONUS_ATTACK_SPEED_40,
     &SPECIAL_BONUS_MP_REGEN_175,
     &SPECIAL_BONUS_MP_REGEN_150,
+    &SPECIAL_BONUS_NIGHT_VISION_500,
 ];
