@@ -30,28 +30,12 @@ fn grant_shard(world: &mut World, slot: usize) {
 }
 
 #[test]
-fn qop_level_1_and_level_25_stats_match_dota_742() {
+fn qop_succubus_and_level_25_scaling() {
     let (mut world, qop, _) = qop_arena(400);
-    let s1 = stats_of(&world, qop);
-    assert_eq!(s1.max_hp, Fixed::from_int(600), "L1 HP = 200 + 20*20");
-    assert_eq!(s1.max_mana, Fixed::from_int(375), "L1 Mana = 75 + 25*12");
-    assert_eq!(s1.damage, 51, "L1 min dmg = 26 + 25 INT");
-    assert_eq!(s1.damage + s1.damage_spread, 57, "L1 max dmg = 32 + 25 INT");
-    assert_eq!(s1.move_speed, Fixed::from_int(290), "L1 MS = 290");
-    assert_eq!(s1.attack_time, 1500, "BAT = 1.50s");
-    assert_eq!(s1.attack_point, 560, "AttackPoint = 0.56s");
-    assert_eq!(s1.attack_range, Fixed::from_int(550), "AttackRange = 550");
-    assert_eq!(s1.attack_speed, Fixed::from_int(120), "100 base + 20 AGI");
-    assert!(
-        world.wears(qop, ModifierKind::Succubus),
-        "Succubus innate active at level 1"
-    );
-
+    assert!(world.wears(qop, ModifierKind::Succubus));
     set_qop_level_and_skills(&mut world, qop, 25, [4, 4, 4, 3]);
     let s25 = stats_of(&world, qop);
-    // STR = 20 + 24*2.4 = 77.6 -> floor 77 -> HP = 200 + 77*20 = 1740
     assert_eq!(s25.max_hp, Fixed::from_int(1740), "L25 HP");
-    // INT = 25 + 24*3.7 = 113.8 -> floor 113 -> Mana = 75 + 113*12 = 1431
     assert_eq!(s25.max_mana, Fixed::from_int(1431), "L25 Mana");
     assert_eq!(s25.damage, 26 + 113, "L25 min dmg");
 }
@@ -205,14 +189,8 @@ fn shadow_strike_disjointed_and_blocked_by_linkens() {
     set_qop_level_and_skills(&mut world2, qop2, 7, [4, 1, 1, 1]);
     give_spell_block(&mut world2, foe2);
     // Disarm both so auto-attacks don't affect HP measurement.
-    world2.put_modifier(
-        qop2,
-        Modifier::new(ModifierKind::Disarmed, None, None, Some(100)),
-    );
-    world2.put_modifier(
-        foe2,
-        Modifier::new(ModifierKind::Disarmed, None, None, Some(100)),
-    );
+    super::support::put_on(&mut world2, qop2, ModifierKind::Disarmed, 100);
+    super::support::put_on(&mut world2, foe2, ModifierKind::Disarmed, 100);
     world2.refresh_stats();
     let hp_before = world2.health.get(foe2).expect("hp").hp;
     order_for(
@@ -328,10 +306,7 @@ fn blink_overshoot_min_range_root_disable_disjoint_and_l25_cooldown() {
     assert_eq!(world.ability_cooldown(qop, AbilityId::QOP_BLINK, 4), 120);
 
     // Root disables Blink (rejected by validate_order with Disabled).
-    world.put_modifier(
-        qop,
-        Modifier::new(ModifierKind::Rooted, None, None, Some(30)),
-    );
+    super::support::put_on(&mut world, qop, ModifierKind::Rooted, 30);
     world.refresh_stats();
     let start = world.pos(qop).expect("pos");
     let rooted_err = world.validate_order(
@@ -415,10 +390,7 @@ fn scream_of_pain_instant_non_disjointable_hits_invis_and_l20_damage() {
     grant_talent(&mut world, qop, Talent::ScreamOfPainDamage);
 
     // Make foe invisible (RuneDisguise sets hides=true, true_sight_immune=true).
-    world.put_modifier(
-        foe,
-        Modifier::new(ModifierKind::RuneDisguise, None, None, Some(300)),
-    );
+    super::support::put_on(&mut world, foe, ModifierKind::RuneDisguise, 300);
     world.all_vision = false;
     world.refresh_stats();
     world.refresh_sight();
@@ -447,18 +419,9 @@ fn scream_of_pain_self_reflect_25_pct_non_lethal_heroes_only() {
     //    never healing off the self-damage itself.
     let (mut world, qop, foe) = qop_arena(550);
     set_qop_level_and_skills(&mut world, qop, 10, [1, 1, 4, 1]);
-    world.put_modifier(
-        qop,
-        Modifier::new(ModifierKind::Disarmed, None, None, Some(100)),
-    );
-    world.put_modifier(
-        foe,
-        Modifier::new(ModifierKind::Disarmed, None, None, Some(100)),
-    );
-    world.put_modifier(
-        foe,
-        Modifier::new(ModifierKind::Rooted, None, None, Some(100)),
-    );
+    super::support::put_on(&mut world, qop, ModifierKind::Disarmed, 100);
+    super::support::put_on(&mut world, foe, ModifierKind::Disarmed, 100);
+    super::support::put_on(&mut world, foe, ModifierKind::Rooted, 100);
     world.refresh_stats();
     let start_hp = Fixed::from_int(300);
     world.health.get_mut(qop).expect("hp").hp = start_hp;
@@ -478,22 +441,10 @@ fn scream_of_pain_self_reflect_25_pct_non_lethal_heroes_only() {
     for initial_hp in [5, 1] {
         let (mut w, q, f) = qop_arena(300);
         set_qop_level_and_skills(&mut w, q, 10, [1, 1, 4, 1]);
-        w.put_modifier(
-            q,
-            Modifier::new(ModifierKind::Broken, None, None, Some(100)),
-        );
-        w.put_modifier(
-            q,
-            Modifier::new(ModifierKind::Disarmed, None, None, Some(100)),
-        );
-        w.put_modifier(
-            f,
-            Modifier::new(ModifierKind::Disarmed, None, None, Some(100)),
-        );
-        w.put_modifier(
-            f,
-            Modifier::new(ModifierKind::Rooted, None, None, Some(100)),
-        );
+        super::support::put_on(&mut w, q, ModifierKind::Broken, 100);
+        super::support::put_on(&mut w, q, ModifierKind::Disarmed, 100);
+        super::support::put_on(&mut w, f, ModifierKind::Disarmed, 100);
+        super::support::put_on(&mut w, f, ModifierKind::Rooted, 100);
         w.refresh_stats();
         w.health.get_mut(q).expect("hp").hp = Fixed::from_int(initial_hp);
         order_for(
@@ -522,26 +473,11 @@ fn scream_of_pain_self_reflect_25_pct_non_lethal_heroes_only() {
     // 3. Spell-immune (BKB) QoP takes 0 reflected magical damage.
     let (mut w_bkb, q_bkb, f_bkb) = qop_arena(300);
     set_qop_level_and_skills(&mut w_bkb, q_bkb, 10, [1, 1, 4, 1]);
-    w_bkb.put_modifier(
-        q_bkb,
-        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(100)),
-    );
-    w_bkb.put_modifier(
-        q_bkb,
-        Modifier::new(ModifierKind::Broken, None, None, Some(100)),
-    );
-    w_bkb.put_modifier(
-        q_bkb,
-        Modifier::new(ModifierKind::Disarmed, None, None, Some(100)),
-    );
-    w_bkb.put_modifier(
-        f_bkb,
-        Modifier::new(ModifierKind::Disarmed, None, None, Some(100)),
-    );
-    w_bkb.put_modifier(
-        f_bkb,
-        Modifier::new(ModifierKind::Rooted, None, None, Some(100)),
-    );
+    super::support::put_on(&mut w_bkb, q_bkb, ModifierKind::SpellImmunity, 100);
+    super::support::put_on(&mut w_bkb, q_bkb, ModifierKind::Broken, 100);
+    super::support::put_on(&mut w_bkb, q_bkb, ModifierKind::Disarmed, 100);
+    super::support::put_on(&mut w_bkb, f_bkb, ModifierKind::Disarmed, 100);
+    super::support::put_on(&mut w_bkb, f_bkb, ModifierKind::Rooted, 100);
     w_bkb.refresh_stats();
     let bkb_hp = w_bkb.health.get(q_bkb).expect("hp").hp;
     order_for(
@@ -563,14 +499,8 @@ fn scream_of_pain_self_reflect_25_pct_non_lethal_heroes_only() {
     // 4. Illusion does NOT reflect damage back to QoP.
     let (mut world2, qop2, foe2) = qop_arena(300);
     set_qop_level_and_skills(&mut world2, qop2, 10, [1, 1, 4, 1]);
-    world2.put_modifier(
-        foe2,
-        Modifier::new(ModifierKind::Illusion, Some(foe2), None, Some(300)),
-    );
-    world2.put_modifier(
-        qop2,
-        Modifier::new(ModifierKind::Broken, None, None, Some(100)),
-    );
+    super::support::put_from(&mut world2, foe2, ModifierKind::Illusion, foe2, 300);
+    super::support::put_on(&mut world2, qop2, ModifierKind::Broken, 100);
     world2.refresh_stats();
     let qop_hp = world2.health.get(qop2).expect("hp").hp;
     order_for(
@@ -595,20 +525,11 @@ fn scream_landed_event_does_not_leak_unseen_enemy_or_unseen_caster() {
     // 1. Scream of Pain hitting an invisible enemy must NOT emit a Landed event to QoP's team.
     let (mut world, qop, foe) = qop_arena(450);
     set_qop_level_and_skills(&mut world, qop, 10, [1, 1, 4, 1]);
-    world.put_modifier(
-        foe,
-        Modifier::new(ModifierKind::RuneInvisibility, None, None, Some(300)),
-    );
+    super::support::put_on(&mut world, foe, ModifierKind::RuneInvisibility, 300);
     // Keep foe from auto-attacking QoP and breaking its own invisibility before Scream lands.
     world.set_order(foe, crate::game::UnitOrder::Stand);
-    world.put_modifier(
-        foe,
-        Modifier::new(ModifierKind::Disarmed, None, None, Some(300)),
-    );
-    world.put_modifier(
-        qop,
-        Modifier::new(ModifierKind::Disarmed, None, None, Some(300)),
-    );
+    super::support::put_on(&mut world, foe, ModifierKind::Disarmed, 300);
+    super::support::put_on(&mut world, qop, ModifierKind::Disarmed, 300);
     world.all_vision = false;
     // Advance past Invisibility Rune fade time so foe is fully invisible.
     for _ in 0..(bota_core::INVISIBILITY_FADE_TICKS + 2) {
@@ -773,18 +694,9 @@ fn sonic_wave_knockback_respects_impassable_terrain_and_does_not_disable() {
         t.pos = foe_start;
     }
     world.level.insert(foe, Level(25));
-    world.put_modifier(
-        foe,
-        Modifier::new(ModifierKind::Rooted, None, None, Some(200)),
-    );
-    world.put_modifier(
-        foe,
-        Modifier::new(ModifierKind::Disarmed, None, None, Some(200)),
-    );
-    world.put_modifier(
-        qop,
-        Modifier::new(ModifierKind::Disarmed, None, None, Some(200)),
-    );
+    super::support::put_on(&mut world, foe, ModifierKind::Rooted, 200);
+    super::support::put_on(&mut world, foe, ModifierKind::Disarmed, 200);
+    super::support::put_on(&mut world, qop, ModifierKind::Disarmed, 200);
     world.refresh_stats();
     assert!(
         world.landing_clear(foe, foe_start),
@@ -835,19 +747,10 @@ fn sonic_wave_cone_pure_pierces_bkb_dot_knockback_and_talents() {
 
     // Give foe BKB (SpellImmunity) + Rooted/Disarmed + lots of HP to measure exact Pure damage & knockback.
     world.level.insert(foe, Level(25));
-    world.put_modifier(
-        foe,
-        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(300)),
-    );
+    super::support::put_on(&mut world, foe, ModifierKind::SpellImmunity, 300);
     world.set_order(foe, crate::game::UnitOrder::Stand);
-    world.put_modifier(
-        foe,
-        Modifier::new(ModifierKind::Disarmed, None, None, Some(300)),
-    );
-    world.put_modifier(
-        qop,
-        Modifier::new(ModifierKind::Disarmed, None, None, Some(300)),
-    );
+    super::support::put_on(&mut world, foe, ModifierKind::Disarmed, 300);
+    super::support::put_on(&mut world, qop, ModifierKind::Disarmed, 300);
     world.refresh_stats();
     let max_hp = stats_of(&world, foe).max_hp;
     world.health.get_mut(foe).expect("hp").hp = max_hp;
@@ -906,18 +809,9 @@ fn sonic_wave_debuff_amp_extends_duration_and_fires_extra_ticks_at_base_rate() {
         ),
     );
     world.level.insert(foe, Level(25));
-    world.put_modifier(
-        foe,
-        Modifier::new(ModifierKind::Rooted, None, None, Some(300)),
-    );
-    world.put_modifier(
-        foe,
-        Modifier::new(ModifierKind::Disarmed, None, None, Some(300)),
-    );
-    world.put_modifier(
-        qop,
-        Modifier::new(ModifierKind::Disarmed, None, None, Some(300)),
-    );
+    super::support::put_on(&mut world, foe, ModifierKind::Rooted, 300);
+    super::support::put_on(&mut world, foe, ModifierKind::Disarmed, 300);
+    super::support::put_on(&mut world, qop, ModifierKind::Disarmed, 300);
     world.refresh_stats();
     assert_eq!(stats_of(&world, qop).debuff_amp_pct, 15);
 
@@ -971,18 +865,9 @@ fn succubus_proximity_lifesteal_pure_damage_and_break() {
         let (mut world, qop, foe) = qop_arena(dist);
         set_qop_level_and_skills(&mut world, qop, 18, [1, 1, 1, 3]);
         world.level.insert(foe, Level(25));
-        world.put_modifier(
-            foe,
-            Modifier::new(ModifierKind::Rooted, None, None, Some(200)),
-        );
-        world.put_modifier(
-            foe,
-            Modifier::new(ModifierKind::Disarmed, None, None, Some(200)),
-        );
-        world.put_modifier(
-            qop,
-            Modifier::new(ModifierKind::Disarmed, None, None, Some(200)),
-        );
+        super::support::put_on(&mut world, foe, ModifierKind::Rooted, 200);
+        super::support::put_on(&mut world, foe, ModifierKind::Disarmed, 200);
+        super::support::put_on(&mut world, qop, ModifierKind::Disarmed, 200);
         world.refresh_stats();
         let foe_max = stats_of(&world, foe).max_hp;
         world.health.get_mut(foe).expect("hp").hp = foe_max;
@@ -990,10 +875,7 @@ fn succubus_proximity_lifesteal_pure_damage_and_break() {
         let start_hp = Fixed::from_int(300);
         world.health.get_mut(qop).expect("hp").hp = start_hp;
         if broken {
-            world.put_modifier(
-                qop,
-                Modifier::new(ModifierKind::Broken, None, None, Some(200)),
-            );
+            super::support::put_on(&mut world, qop, ModifierKind::Broken, 200);
             world.refresh_stats();
         }
         let foe_pos = world.pos(foe).expect("pos");

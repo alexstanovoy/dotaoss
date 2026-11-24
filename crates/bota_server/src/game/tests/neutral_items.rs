@@ -62,34 +62,20 @@ pub(super) fn hero_of(world: &World, slot: SlotId) -> Entity {
     world.seat(slot).and_then(|s| s.unit).expect("hero unit")
 }
 
+pub(super) fn cheat(world: &mut World, slot: SlotId, cheat: Cheat) -> Vec<Event> {
+    give(world, slot, Order::Cheat { cheat })
+}
+
 pub(super) fn start_game(world: &mut World) {
-    give(
-        world,
-        RADIANT,
-        Order::Cheat {
-            cheat: Cheat::StartGame,
-        },
-    );
+    cheat(world, RADIANT, Cheat::StartGame);
 }
 
 pub(super) fn set_time(world: &mut World, seconds: u32) {
-    give(
-        world,
-        RADIANT,
-        Order::Cheat {
-            cheat: Cheat::SetGameTime { seconds },
-        },
-    );
+    cheat(world, RADIANT, Cheat::SetGameTime { seconds });
 }
 
 pub(super) fn grant_madstone(world: &mut World, slot: SlotId, amount: u16) {
-    give(
-        world,
-        slot,
-        Order::Cheat {
-            cheat: Cheat::Madstone { amount },
-        },
-    );
+    cheat(world, slot, Cheat::Madstone { amount });
 }
 
 #[test]
@@ -525,23 +511,19 @@ fn craft_equips_neutral_slot_applies_and_replaces_stats_and_enforces_slot_restri
 
     // Fill all 6 inventory slots (Boots of Speed + 5 Iron Branches) to verify neutral crafting
     // uses the dedicated neutral slot and does not require a free inventory slot.
-    give(
+    cheat(
         &mut world,
         RADIANT,
-        Order::Cheat {
-            cheat: Cheat::Item {
-                item: ItemId::BOOTS,
-            },
+        Cheat::Item {
+            item: ItemId::BOOTS,
         },
     );
     for _ in 0..5 {
-        give(
+        cheat(
             &mut world,
             RADIANT,
-            Order::Cheat {
-                cheat: Cheat::Item {
-                    item: ItemId::IRON_BRANCH,
-                },
+            Cheat::Item {
+                item: ItemId::IRON_BRANCH,
             },
         );
     }
@@ -1022,13 +1004,11 @@ fn revenants_brooch_in_neutral_slot_procs_phantom_crit() {
 
     // Move Radiant next to Dire and attack continuously so 15% PRD Phantom Crit must proc.
     let dire_pos = world.pos(dire).expect("dire pos");
-    give(
+    cheat(
         &mut world,
         RADIANT,
-        Order::Cheat {
-            cheat: Cheat::Teleport {
-                at: dire_pos + Vec2::from_ints(200, 0),
-            },
+        Cheat::Teleport {
+            at: dire_pos + Vec2::from_ints(200, 0),
         },
     );
     give(
@@ -1129,20 +1109,8 @@ fn aoe_same_tick_camp_clear_awards_once_per_camp_and_handles_two_camps_in_one_ti
     let mut world = World::for_match(&cfg, cfg.rng());
     world.settle();
     start_game(&mut world);
-    give(
-        &mut world,
-        RADIANT,
-        Order::Cheat {
-            cheat: Cheat::SpawnNeutrals,
-        },
-    );
-    give(
-        &mut world,
-        RADIANT,
-        Order::Cheat {
-            cheat: Cheat::LearnAbility { slot: 0 },
-        },
-    );
+    cheat(&mut world, RADIANT, Cheat::SpawnNeutrals);
+    cheat(&mut world, RADIANT, Cheat::LearnAbility { slot: 0 });
 
     // Find a non-ancient camp with at least 2 living creeps so an AoE hit kills them together.
     let (camp_a, creeps_a) = (0..world.map.camps.len())
@@ -1359,13 +1327,7 @@ fn craft_neutral_rejects_unowned_unit_validates_at_delay_door_and_works_while_de
     );
 
     // 3. Crafting while the hero is dead succeeds (matching Dota 7.38+ and Order::Buy).
-    give(
-        &mut world,
-        RADIANT,
-        Order::Cheat {
-            cheat: Cheat::Suicide,
-        },
-    );
+    cheat(&mut world, RADIANT, Cheat::Suicide);
     assert!(world.seats[0].dead());
     give(
         &mut world,
@@ -1674,13 +1636,7 @@ fn post_65_minute_unlimited_madstone_cap_allows_camp_clear_earning_after_tier4()
     assert_eq!(world.neutral_crafting.seats[0].crafted_tier, 4);
     assert_eq!(world.neutral_crafting.seats[0].madstone, 0);
 
-    give(
-        &mut world,
-        RADIANT,
-        Order::Cheat {
-            cheat: Cheat::SpawnNeutrals,
-        },
-    );
+    cheat(&mut world, RADIANT, Cheat::SpawnNeutrals);
     let sf = hero_of(&world, RADIANT);
     let non_ancient_camps: Vec<Vec<Entity>> = (0..world.map.camps.len())
         .filter(|&i| world.map.camps[i].kind != CampKind::Ancient)
@@ -1732,13 +1688,7 @@ fn post_65_minute_unlimited_madstone_cap_allows_camp_clear_earning_after_tier4()
 fn neutral_crafting_and_equipped_events_emit_only_on_change_and_first_sight() {
     let mut world = duel_world(true, 9);
     // Tick 1: StartGame changes game time & unlocks Tier 1 -> emits initial NeutralCrafting.
-    let ev1 = give(
-        &mut world,
-        RADIANT,
-        Order::Cheat {
-            cheat: Cheat::StartGame,
-        },
-    );
+    let ev1 = cheat(&mut world, RADIANT, Cheat::StartGame);
     let r_ev1 = visible_events(&ev1, Some(Team::Radiant));
     assert!(
         r_ev1
@@ -1793,13 +1743,11 @@ fn neutral_crafting_and_equipped_events_emit_only_on_change_and_first_sight() {
 
     // Radiant teleports into Dire vision -> Dire receives NeutralEquipped ONCE, Radiant does NOT.
     let dire_pos = world.pos(hero_of(&world, DIRE)).expect("dire pos");
-    let ev_seen = give(
+    let ev_seen = cheat(
         &mut world,
         RADIANT,
-        Order::Cheat {
-            cheat: Cheat::Teleport {
-                at: dire_pos + Vec2::from_ints(150, 0),
-            },
+        Cheat::Teleport {
+            at: dire_pos + Vec2::from_ints(150, 0),
         },
     );
     assert!(
@@ -1862,15 +1810,13 @@ fn neutral_slot_use_order_and_root_disables_follow_inventory_item_rules() {
         Ok(()),
         "unrooted ROOT_DISABLES item in NEUTRAL_SLOT must be accepted"
     );
-    give(
+    cheat(
         &mut world,
         RADIANT,
-        Order::Cheat {
-            cheat: Cheat::Control {
-                target: Target::None,
-                control: bota_proto::ControlKind::Root,
-                ticks: 60,
-            },
+        Cheat::Control {
+            target: Target::None,
+            control: bota_proto::ControlKind::Root,
+            ticks: 60,
         },
     );
     assert_eq!(
@@ -2051,13 +1997,11 @@ fn neutral_slot_state_emits_on_craft_use_first_sight_and_clears_on_recraft() {
     // 4. Radiant teleports into Dire vision -> Dire gets NeutralSlotState ONCE with active ready_at;
     // Radiant is not re-sent unchanged state.
     let dire_pos = world.pos(hero_of(&world, DIRE)).expect("dire pos");
-    let ev_seen = give(
+    let ev_seen = cheat(
         &mut world,
         RADIANT,
-        Order::Cheat {
-            cheat: Cheat::Teleport {
-                at: dire_pos + Vec2::from_ints(150, 0),
-            },
+        Cheat::Teleport {
+            at: dire_pos + Vec2::from_ints(150, 0),
         },
     );
     assert_eq!(
@@ -2295,13 +2239,7 @@ fn client_core_neutral_slot_apis_follow_server_lifecycle() {
 #[test]
 fn enemy_neutral_equipped_and_cooldown_reappear_after_fog_reentry() {
     let mut world = duel_world(true, 9);
-    let _ = give(
-        &mut world,
-        RADIANT,
-        Order::Cheat {
-            cheat: Cheat::StartGame,
-        },
-    );
+    let _ = cheat(&mut world, RADIANT, Cheat::StartGame);
     grant_madstone(&mut world, RADIANT, 6);
     let _ = give(
         &mut world,
@@ -2315,13 +2253,7 @@ fn enemy_neutral_equipped_and_cooldown_reappear_after_fog_reentry() {
     let dire_pos = world.pos(hero_of(&world, DIRE)).expect("dire pos");
 
     // 1. Radiant enters Dire vision -> Dire receives NeutralEquipped and NeutralSlotState.
-    let ev_first = give(
-        &mut world,
-        RADIANT,
-        Order::Cheat {
-            cheat: Cheat::Teleport { at: dire_pos },
-        },
-    );
+    let ev_first = cheat(&mut world, RADIANT, Cheat::Teleport { at: dire_pos });
     let dire_first = visible_events(&ev_first, Some(Team::Dire));
     assert!(
         dire_first
@@ -2337,23 +2269,11 @@ fn enemy_neutral_equipped_and_cooldown_reappear_after_fog_reentry() {
     );
 
     // 2. Radiant leaves Dire vision (fogged) -> server clears Dire's emitted cache.
-    let _ = give(
-        &mut world,
-        RADIANT,
-        Order::Cheat {
-            cheat: Cheat::Teleport { at: rad_home },
-        },
-    );
+    let _ = cheat(&mut world, RADIANT, Cheat::Teleport { at: rad_home });
     let _ = world.advance_trusted(&[]);
 
     // 3. Radiant re-enters Dire vision -> Dire MUST receive BOTH NeutralEquipped & NeutralSlotState again!
-    let ev_again = give(
-        &mut world,
-        RADIANT,
-        Order::Cheat {
-            cheat: Cheat::Teleport { at: dire_pos },
-        },
-    );
+    let ev_again = cheat(&mut world, RADIANT, Cheat::Teleport { at: dire_pos });
     let dire_again = visible_events(&ev_again, Some(Team::Dire));
     assert!(
         dire_again
@@ -2370,6 +2290,11 @@ fn enemy_neutral_equipped_and_cooldown_reappear_after_fog_reentry() {
 }
 
 // ── Wave F4b: Neutral Enchantments (7/7) & Tier 1-4 Neutral Artifacts ───────
+
+fn equip(world: &mut World, hero: Entity, art_key: &str, ench_key: &str) {
+    let slot = world.owner.get(hero).copied().unwrap_or(RADIANT);
+    equip_neutral_pair(world, hero, slot, art_key, ench_key, 1);
+}
 
 fn equip_neutral_pair(
     world: &mut World,
@@ -2400,13 +2325,11 @@ fn f4b_all_seven_broken_enchantments_work_end_to_end() {
     start_game(&mut world);
     let rad = hero_of(&world, RADIANT);
     let dire = hero_of(&world, DIRE);
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_chipped_vest",
         "item_enhancement_greedy",
-        1,
     );
     assert_eq!(world.stats.get(rad).unwrap().bonus_gpm, 80);
     let rad_before = world.seats[0].gold;
@@ -2424,13 +2347,11 @@ fn f4b_all_seven_broken_enchantments_work_end_to_end() {
     );
 
     // 2. Evolved: +20 primary stat + 20% bonus_potency.
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_chipped_vest",
         "item_enhancement_evolved",
-        1,
     );
     let evolved_st = *world.stats.get(rad).unwrap();
     assert_eq!(evolved_st.bonus_potency_pct, 20);
@@ -2441,26 +2362,22 @@ fn f4b_all_seven_broken_enchantments_work_end_to_end() {
     );
 
     // 3. Timeless: +10% spell amp & +15% debuff amp.
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_chipped_vest",
         "item_enhancement_timeless",
-        1,
     );
     let timeless_st = *world.stats.get(rad).unwrap();
     assert_eq!(timeless_st.spell_amp_pct, 10);
     assert_eq!(timeless_st.debuff_amp_pct, 15);
 
     // 4. Audacious: +100 AS, +80 attack magic damage, +10% incoming damage amp.
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_chipped_vest",
         "item_enhancement_audacious",
-        1,
     );
     let aud_st = *world.stats.get(rad).unwrap();
     assert_eq!(aud_st.attack_magic_damage, 80);
@@ -2484,13 +2401,11 @@ fn f4b_all_seven_broken_enchantments_work_end_to_end() {
 
     // 6. Manic: -18% BAT, +20% cast speed, -20% vision.
     let base_vision = world.stats.get(dire).unwrap().vision;
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_chipped_vest",
         "item_enhancement_manic",
-        1,
     );
     let manic_st = *world.stats.get(rad).unwrap();
     assert_eq!(manic_st.attack_time, base_bat * 82 / 100);
@@ -2518,14 +2433,7 @@ fn f4b_tier1_and_tier2_neutral_artifacts_work() {
     let start_pos = world.pos(rad).unwrap();
 
     // Pogo Stick: leaps forward ~350u.
-    equip_neutral_pair(
-        &mut world,
-        rad,
-        RADIANT,
-        "item_pogo_stick",
-        "item_enhancement_vital",
-        1,
-    );
+    equip(&mut world, rad, "item_pogo_stick", "item_enhancement_vital");
     assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
     run(&mut world, 15);
     assert_ne!(
@@ -2535,13 +2443,11 @@ fn f4b_tier1_and_tier2_neutral_artifacts_work() {
     );
 
     // Stonefeather Satchel: toggle Feathers (+15 MS) <-> Stones (+5 armor, +30% KB resist).
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_stonefeather_satchel",
         "item_enhancement_vital",
-        1,
     );
     let feathers_ms = world.stats.get(rad).unwrap().move_speed;
     let feathers_armor = world.stats.get(rad).unwrap().armor;
@@ -2556,13 +2462,11 @@ fn f4b_tier1_and_tier2_neutral_artifacts_work() {
     assert_eq!(world.stats.get(rad).unwrap().knockback_resist_bp, 3000);
 
     // Forager's Kit: grants +30 reliable gold on channel completion (not at begin_item).
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_foragers_kit",
         "item_enhancement_vital",
-        1,
     );
     let gold_before = world.seats[0].gold;
     assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
@@ -2575,13 +2479,11 @@ fn f4b_tier1_and_tier2_neutral_artifacts_work() {
     assert_eq!(world.seats[0].gold, gold_before + 30);
 
     // Seeds of Serenity: spawns healing zone and heals damaged hero.
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_seeds_of_serenity",
         "item_enhancement_vital",
-        1,
     );
     world.health.get_mut(rad).unwrap().hp = Fixed::from_int(100);
     let pos = world.pos(rad).unwrap();
@@ -2591,13 +2493,11 @@ fn f4b_tier1_and_tier2_neutral_artifacts_work() {
     assert!(world.health.get(rad).unwrap().hp > Fixed::from_int(100));
 
     // Mana Draught: restores mana over time.
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_mana_draught",
         "item_enhancement_vital",
-        1,
     );
     world.mana.get_mut(rad).unwrap().mana = Fixed::ZERO;
     assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
@@ -2605,13 +2505,11 @@ fn f4b_tier1_and_tier2_neutral_artifacts_work() {
     assert!(world.mana.get(rad).unwrap().mana > Fixed::from_int(20));
 
     // Safety Bubble: soaks up to 125 damage.
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_safety_bubble",
         "item_enhancement_vital",
-        1,
     );
     run(&mut world, 2);
     let hp_before = world.health.get(rad).unwrap().hp;
@@ -2634,13 +2532,11 @@ fn f4b_tier1_and_tier2_neutral_artifacts_work() {
     );
 
     // Metamorphic Mandible: +40% MR, +15% MS, -30% base armor.
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_metamorphic_mandible",
         "item_enhancement_vital",
-        1,
     );
     let mr_before = world.stats.get(rad).unwrap().magic_resist_bp;
     assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
@@ -2648,13 +2544,11 @@ fn f4b_tier1_and_tier2_neutral_artifacts_work() {
     assert!(world.stats.get(rad).unwrap().magic_resist_bp > mr_before);
 
     // Partisan's Brand: +7% outgoing damage amp.
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_partisans_brand",
         "item_enhancement_vital",
-        1,
     );
     assert_eq!(world.stats.get(rad).unwrap().physical_amp_bp, 10_700);
 }
@@ -2674,13 +2568,11 @@ fn f4b_tier3_and_tier4_neutral_artifacts_and_broken_regalia() {
     // Ceremonial Robe: -10% status resist & -10% magic resist enemy aura!
     let dire_mr_before = world.stats.get(dire).unwrap().magic_resist_bp;
     let dire_sr_before = world.stats.get(dire).unwrap().status_resist_bp;
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_ceremonial_robe",
         "item_enhancement_vital",
-        1,
     );
     run(&mut world, 2);
     assert!(
@@ -2693,13 +2585,11 @@ fn f4b_tier3_and_tier4_neutral_artifacts_and_broken_regalia() {
     );
 
     // Dandelion Amulet: blocks 300 magic damage >= 75 and stays in neutral slot!
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_dandelion_amulet",
         "item_enhancement_vital",
-        1,
     );
     let hp_before = world.health.get(rad).unwrap().hp;
     world.push_hit(Some(dire), rad, 200, DamageKind::Magical, None);
@@ -2724,34 +2614,23 @@ fn f4b_tier3_and_tier4_neutral_artifacts_and_broken_regalia() {
     );
 
     // Harmonizer: 7% mana cost cut + 9% spell lifesteal.
-    equip_neutral_pair(
-        &mut world,
-        rad,
-        RADIANT,
-        "item_harmonizer",
-        "item_enhancement_vital",
-        1,
-    );
+    equip(&mut world, rad, "item_harmonizer", "item_enhancement_vital");
     assert_eq!(world.stats.get(rad).unwrap().mana_cost_rate_bp, 9_300);
     assert_eq!(world.stats.get(rad).unwrap().spell_lifesteal_pct, 9);
 
     // Enchanter's Bauble: amplifies enchantment stats!
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_chipped_vest",
         "item_enhancement_fleetfooted",
-        1,
     );
     let ms_normal = world.stats.get(rad).unwrap().move_speed;
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_enchanters_bauble",
         "item_enhancement_fleetfooted",
-        1,
     );
     assert!(
         world.stats.get(rad).unwrap().move_speed > ms_normal,
@@ -2759,13 +2638,11 @@ fn f4b_tier3_and_tier4_neutral_artifacts_and_broken_regalia() {
     );
 
     // Minotaur Horn: grants Debuff Immunity + 60% MR for 3s!
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_minotaur_horn",
         "item_enhancement_vital",
-        1,
     );
     assert!(!world.stats.get(rad).unwrap().spell_immune);
     assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
@@ -2776,13 +2653,11 @@ fn f4b_tier3_and_tier4_neutral_artifacts_and_broken_regalia() {
     );
 
     // Giant's Ring: grants unobstructed movement WITHOUT flying vision!
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_giants_ring",
         "item_enhancement_vital",
-        1,
     );
     let gr_st = *world.stats.get(rad).unwrap();
     assert!(!gr_st.flies, "Giant's Ring must NOT grant flying vision");
@@ -2796,50 +2671,42 @@ fn f4b_tier3_and_tier4_neutral_artifacts_and_broken_regalia() {
     );
 
     // Helm of the Hivemind: +120 cast range, -8% max HP, +80 cast range aura.
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_helm_of_the_hivemind",
         "item_enhancement_vital",
-        1,
     );
     run(&mut world, 2);
     assert_eq!(world.stats.get(rad).unwrap().cast_range_bonus, 200);
 
     // Dezun Bloodrite: +20% AoE radius.
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_dezun_bloodrite",
         "item_enhancement_vital",
-        1,
     );
     assert_eq!(world.stats.get(rad).unwrap().aoe_pct, 20);
     assert_eq!(world.widened_of(rad, 500), Fixed::from_int(600));
 
     // Riftshadow Prism: spawns 1 illusion on use.
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_riftshadow_prism",
         "item_enhancement_vital",
-        1,
     );
     let count_before = world.entities.iter().count();
     assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
     assert_eq!(world.entities.iter().count(), count_before + 1);
 
     // M4: Divine Regalia (+25% outgoing damage) breaks on hero death!
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_divine_regalia",
         "item_enhancement_vital",
-        1,
     );
     assert_eq!(world.stats.get(rad).unwrap().physical_amp_bp, 12_500);
     let mut ev = Vec::new();
@@ -2864,13 +2731,11 @@ fn f4b_ro_review_regressions_coexistence_sr_bauble_ledger_cleanup_and_dispel() {
     world.settle();
 
     // 1. Ceremonial Robe negative status resistance actually extends debuff durations by +10%!
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_ceremonial_robe",
         "item_enhancement_vital",
-        1,
     );
     run(&mut world, 2);
     assert_eq!(world.stats.get(dire).unwrap().status_resist_bp, -1000);
@@ -2940,14 +2805,7 @@ fn f4b_ro_review_regressions_coexistence_sr_bauble_ledger_cleanup_and_dispel() {
     );
 
     // 4. Red Ledger only pays bonus gold when target is marked!
-    equip_neutral_pair(
-        &mut world,
-        rad,
-        RADIANT,
-        "item_red_ledger",
-        "item_enhancement_vital",
-        1,
-    );
+    equip(&mut world, rad, "item_red_ledger", "item_enhancement_vital");
     let gold_unmarked_before = world.seats[0].gold;
     world.on_hero_death_neutral(dire, Some(rad), 0);
     assert_eq!(
@@ -2970,13 +2828,11 @@ fn f4b_ro_review_regressions_coexistence_sr_bauble_ledger_cleanup_and_dispel() {
     );
 
     // 5. Basic dispel drops Jidi Pollen Bag / Vile Phial NeutralDot immediately!
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_jidi_pollen_bag",
         "item_enhancement_vital",
-        1,
     );
     assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
     assert_eq!(world.neutral_items_rt.dots.len(), 1);
@@ -2994,13 +2850,7 @@ fn f4b_ro_review_regressions_coexistence_sr_bauble_ledger_cleanup_and_dispel() {
     // 6. ResetHero clears all NeutralItemsState for the reset hero (incl. broken_regalia & curio_boost)!
     world.neutral_items_rt.broken_regalia.push(rad);
     world.neutral_items_rt.curio_boost.push((RADIANT, 30));
-    give(
-        &mut world,
-        RADIANT,
-        Order::Cheat {
-            cheat: Cheat::ResetHero,
-        },
-    );
+    cheat(&mut world, RADIANT, Cheat::ResetHero);
     assert!(!world.neutral_items_rt.broken_regalia.contains(&rad));
     assert!(
         !world
@@ -3015,13 +2865,11 @@ fn f4b_ro_review_regressions_coexistence_sr_bauble_ledger_cleanup_and_dispel() {
     let rad_pos = world.pos(rad).unwrap();
     world.transform.get_mut(dire).unwrap().pos =
         Vec2::from_ints(rad_pos.x.to_int() + 150, rad_pos.y.to_int());
-    equip_neutral_pair(
+    equip(
         &mut world,
         rad,
-        RADIANT,
         "item_helm_of_the_hivemind",
         "item_enhancement_vital",
-        1,
     );
     run(&mut world, 2);
     let crossbow_id = item_by_key("item_crippling_crossbow").unwrap();

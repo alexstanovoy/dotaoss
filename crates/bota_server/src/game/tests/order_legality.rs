@@ -59,12 +59,7 @@ fn base_on(hero: HeroId, map: bota_proto::MapId) -> (LocalMatch, Entity) {
     .enumerate()
     {
         let stream = send(&mut local, Order::Cheat { cheat }, index as u32 + 1);
-        assert!(
-            !stream
-                .iter()
-                .any(|msg| matches!(msg, ServerMsg::OrderRejected { .. })),
-            "cheat {cheat:?}"
-        );
+        assert!(!is_rejected(&stream), "cheat {cheat:?}");
     }
     for slot in 0..6 {
         send(
@@ -77,6 +72,27 @@ fn base_on(hero: HeroId, map: bota_proto::MapId) -> (LocalMatch, Entity) {
     }
     let hero = local.hero_of(0).expect("hero");
     (local, hero)
+}
+
+fn ctx<'a>(
+    local: &LocalMatch,
+    view: &'a WorldView,
+    player: &'a bota_proto::PlayerView,
+    cheats: bool,
+) -> OrderContext<'a> {
+    OrderContext {
+        view,
+        player,
+        map: local.world().map,
+        catalogue: Catalogue::FULL,
+        cheats,
+    }
+}
+
+fn is_rejected(stream: &[ServerMsg]) -> bool {
+    stream
+        .iter()
+        .any(|msg| matches!(msg, ServerMsg::OrderRejected { .. }))
 }
 
 fn snapshot(local: &mut LocalMatch) -> WorldView {
@@ -107,14 +123,7 @@ fn compare_for(
         .iter()
         .find(|p| p.slot == SlotId(0))
         .expect("player");
-    let verdict = OrderContext {
-        view: &view,
-        player,
-        map: local.world().map,
-        catalogue: Catalogue::FULL,
-        cheats: true,
-    }
-    .check(unit, order, queue);
+    let verdict = ctx(&local, &view, player, true).check(unit, order, queue);
     let given = OutgoingOrder {
         seq: 1000,
         unit,
@@ -557,11 +566,7 @@ fn order_legality_distinguishes_free_and_bought_scroll_sales_only_at_the_server(
         }
     )));
     let accepted = send(&mut bought, sale, 5000);
-    assert!(
-        !accepted
-            .iter()
-            .any(|msg| matches!(msg, ServerMsg::OrderRejected { .. }))
-    );
+    assert!(!is_rejected(&accepted));
 }
 
 #[test]
@@ -589,12 +594,7 @@ fn order_legality_uses_the_issued_ledger_for_a_full_cast_point_queue() {
             body,
         );
         let stream = send(&mut local, order, 200 + index as u32);
-        assert!(
-            !stream
-                .iter()
-                .any(|msg| matches!(msg, ServerMsg::OrderRejected { .. })),
-            "queue entry {index}"
-        );
+        assert!(!is_rejected(&stream), "queue entry {index}");
         let now = snapshot(&mut local);
         let body = now
             .units
@@ -604,13 +604,7 @@ fn order_legality_uses_the_issued_ledger_for_a_full_cast_point_queue() {
         ledger.observe(Some(body), None);
     }
     let view = snapshot(&mut local);
-    let context = OrderContext {
-        view: &view,
-        player: &view.players[0],
-        map: local.world().map,
-        catalogue: Catalogue::FULL,
-        cheats: true,
-    };
+    let context = ctx(&local, &view, &view.players[0], true);
     let cast = Order::Cast {
         slot: AbilitySlot(0),
         target: Target::None,
@@ -653,13 +647,7 @@ fn order_legality_handles_oversized_and_extreme_public_views_without_panicking()
     assert!(!reservations.allows_cast(unit.mana, unit.abilities[0].id, i32::MAX, false));
     assert!(!reservations.names(usize::MAX));
     unit.pos.x = Fixed::MIN;
-    let context = OrderContext {
-        view: &view,
-        player: &view.players[0],
-        map: local.world().map,
-        catalogue: Catalogue::FULL,
-        cheats: true,
-    };
+    let context = ctx(&local, &view, &view.players[0], true);
     assert_eq!(
         context.check(
             None,
@@ -674,14 +662,7 @@ fn order_legality_handles_oversized_and_extreme_public_views_without_panicking()
     view.units
         .resize(bota_proto::limits::MAX_VIEW_UNITS + 1, template);
     assert_eq!(
-        OrderContext {
-            view: &view,
-            player: &view.players[0],
-            map: local.world().map,
-            catalogue: Catalogue::FULL,
-            cheats: true
-        }
-        .check(None, Order::Glyph, false),
+        ctx(&local, &view, &view.players[0], true).check(None, Order::Glyph, false),
         Verdict::Unknown(UnknownReason::MalformedView)
     );
 }
@@ -745,11 +726,7 @@ fn order_legality_keeps_fractional_and_exact_one_mana_admission_distinct_from_th
         }
     )));
     let accepted = send(&mut exact, order, 6000);
-    assert!(
-        !accepted
-            .iter()
-            .any(|msg| matches!(msg, ServerMsg::OrderRejected { .. }))
-    );
+    assert!(!is_rejected(&accepted));
 }
 
 #[test]
@@ -781,11 +758,7 @@ fn order_legality_does_not_infer_an_empty_mana_capacity_from_a_rounded_zero_maxi
     assert_eq!(compare(deficit.clone(), order, false), unknown);
     assert_eq!(compare(full.clone(), order, false), unknown);
     let accepted = send(&mut deficit, order, 7000);
-    assert!(
-        !accepted
-            .iter()
-            .any(|msg| matches!(msg, ServerMsg::OrderRejected { .. }))
-    );
+    assert!(!is_rejected(&accepted));
     let refused = send(&mut full, order, 7000);
     assert!(refused.iter().any(|msg| matches!(
         msg,
@@ -874,11 +847,7 @@ fn order_legality_does_not_equate_a_shown_target_with_cached_hostility_sight() {
         }
     )));
     let accepted = send(&mut fresh, order, 8001);
-    assert!(
-        !accepted
-            .iter()
-            .any(|msg| matches!(msg, ServerMsg::OrderRejected { .. }))
-    );
+    assert!(!is_rejected(&accepted));
 }
 
 #[test]
@@ -924,13 +893,7 @@ fn order_legality_rejects_a_scroll_swap_when_a_courier_has_no_dedicated_slot() {
         .slots[0] = crate::game::ItemStack::bought(ItemId::TOWN_PORTAL_SCROLL, SlotId(0), 0);
     let id = local.handle_of(0, courier).expect("courier handle");
     let view = snapshot(&mut local);
-    let context = OrderContext {
-        view: &view,
-        player: &view.players[0],
-        map: local.world().map,
-        catalogue: Catalogue::FULL,
-        cheats: true,
-    };
+    let context = ctx(&local, &view, &view.players[0], true);
     let order = Order::Swap {
         from: ItemSlot(0),
         to: ItemSlot::TOWN_PORTAL,
@@ -1027,11 +990,7 @@ fn order_legality_uses_the_seat_death_for_courier_stash_disassembly() {
         },
     };
     let stream = local.step(&[&[teleport], &[]]).expect("teleport").remove(0);
-    assert!(
-        !stream
-            .iter()
-            .any(|msg| matches!(msg, ServerMsg::OrderRejected { .. }))
-    );
+    assert!(!is_rejected(&stream));
     assert!(!local.world().at_shop(courier));
     let item = bota_core::ITEMS
         .iter()
@@ -1081,11 +1040,7 @@ fn order_legality_uses_the_seat_death_for_courier_stash_disassembly() {
         seen: local.tick(),
     };
     let stream = local.step(&[&[given], &[]]).expect("step").remove(0);
-    assert!(
-        !stream
-            .iter()
-            .any(|msg| matches!(msg, ServerMsg::OrderRejected { .. }))
-    );
+    assert!(!is_rejected(&stream));
     assert!(
         local.world().seats[0]
             .stash
@@ -1135,13 +1090,7 @@ fn order_legality_rejects_known_bad_cheats_even_when_created_seat_status_is_hidd
 
 fn put_after_cast_can_be_refused(mut local: LocalMatch, slot: ItemSlot) {
     let view = snapshot(&mut local);
-    let context = OrderContext {
-        view: &view,
-        player: &view.players[0],
-        map: local.world().map,
-        catalogue: Catalogue::FULL,
-        cheats: true,
-    };
+    let context = ctx(&local, &view, &view.players[0], true);
     let order = Order::Put {
         slot,
         target: Target::None,
@@ -1477,13 +1426,7 @@ fn order_legality_take_loot_behind_a_cast_is_unknown_when_another_carrier_can_ta
         ),
         Ok(())
     );
-    let context = OrderContext {
-        view: &view,
-        player: &view.players[0],
-        map: local.world().map,
-        catalogue: Catalogue::FULL,
-        cheats: true,
-    };
+    let context = ctx(&local, &view, &view.players[0], true);
     assert_eq!(
         context.check(None, order, false),
         Verdict::Unknown(UnknownReason::QueueState)
@@ -1536,14 +1479,7 @@ fn order_legality_take_loot_behind_a_cast_is_unknown_when_another_carrier_can_ta
 fn buyback_verdict(mut local: LocalMatch, unit: Option<EntityId>) -> Verdict {
     let view = snapshot(&mut local);
     let player = view.player(SlotId(0)).expect("player");
-    let verdict = OrderContext {
-        view: &view,
-        player,
-        map: local.world().map,
-        catalogue: Catalogue::FULL,
-        cheats: true,
-    }
-    .check(unit, Order::Buyback, false);
+    let verdict = ctx(&local, &view, player, true).check(unit, Order::Buyback, false);
     let given = OutgoingOrder {
         seq: 1000,
         unit,
@@ -1569,12 +1505,7 @@ fn order_legality_buyback_is_proven_from_the_seats_own_row_in_every_state() {
     let mut cheat = |local: &mut LocalMatch, cheat: Cheat| {
         seq += 1;
         let stream = send(local, Order::Cheat { cheat }, seq);
-        assert!(
-            !stream
-                .iter()
-                .any(|msg| matches!(msg, ServerMsg::OrderRejected { .. })),
-            "{cheat:?}"
-        );
+        assert!(!is_rejected(&stream), "{cheat:?}");
     };
     cheat(&mut local, Cheat::Gold { amount: 5_000 });
     assert_eq!(
@@ -1642,12 +1573,7 @@ fn order_legality_does_not_refuse_orders_to_a_created_hero_in_a_cheat_match() {
             seen: local.tick(),
         };
         let stream = local.step(&[&[given]]).expect("step").remove(0);
-        assert!(
-            !stream
-                .iter()
-                .any(|msg| matches!(msg, ServerMsg::OrderRejected { .. })),
-            "setup {order:?} refused"
-        );
+        assert!(!is_rejected(&stream), "setup {order:?} refused");
     };
     give(
         &mut local,
@@ -1685,14 +1611,7 @@ fn order_legality_does_not_refuse_orders_to_a_created_hero_in_a_cheat_match() {
             cheat: Cheat::Levels { count: 1 },
         },
     ] {
-        let verdict = OrderContext {
-            view: &view,
-            player,
-            map: local.world().map,
-            catalogue: Catalogue::FULL,
-            cheats: true,
-        }
-        .check(Some(created), order, false);
+        let verdict = ctx(&local, &view, player, true).check(Some(created), order, false);
         assert_eq!(
             verdict,
             Verdict::Unknown(UnknownReason::HiddenState),
@@ -1709,23 +1628,14 @@ fn order_legality_does_not_refuse_orders_to_a_created_hero_in_a_cheat_match() {
         };
         let stream = probe.step(&[&[given]]).expect("step").remove(0);
         assert!(
-            !stream
-                .iter()
-                .any(|msg| matches!(msg, ServerMsg::OrderRejected { .. })),
+            !is_rejected(&stream),
             "server accepted {order:?} to created hero"
         );
     }
 
     // Without cheats, the same other-owned hero is still proven Illegal(NotYourUnit).
     assert_eq!(
-        OrderContext {
-            view: &view,
-            player,
-            map: local.world().map,
-            catalogue: Catalogue::FULL,
-            cheats: false,
-        }
-        .check(
+        ctx(&local, &view, player, false).check(
             Some(created),
             Order::Move {
                 target: Target::None,
@@ -1743,14 +1653,7 @@ fn order_legality_does_not_refuse_orders_to_a_created_hero_in_a_cheat_match() {
         .expect("a tower")
         .id;
     assert_eq!(
-        OrderContext {
-            view: &view,
-            player,
-            map: local.world().map,
-            catalogue: Catalogue::FULL,
-            cheats: true,
-        }
-        .check(
+        ctx(&local, &view, player, true).check(
             Some(tower),
             Order::Move {
                 target: Target::None,
@@ -1787,12 +1690,7 @@ fn order_legality_allows_free_purchases_on_the_hero_demo_map_at_zero_gold() {
             seen: local.tick(),
         };
         let stream = local.step(&[&[given]]).expect("step").remove(0);
-        assert!(
-            !stream
-                .iter()
-                .any(|msg| matches!(msg, ServerMsg::OrderRejected { .. })),
-            "setup {cheat:?} refused"
-        );
+        assert!(!is_rejected(&stream), "setup {cheat:?} refused");
     }
     let view = snapshot(&mut local);
     let player = view.player(SlotId(0)).expect("player 0");
@@ -1800,14 +1698,7 @@ fn order_legality_allows_free_purchases_on_the_hero_demo_map_at_zero_gold() {
     let order = Order::Buy {
         item: ItemId::BLINK_DAGGER,
     };
-    let verdict = OrderContext {
-        view: &view,
-        player,
-        map: local.world().map,
-        catalogue: Catalogue::FULL,
-        cheats: true,
-    }
-    .check(None, order, false);
+    let verdict = ctx(&local, &view, player, true).check(None, order, false);
     assert_eq!(
         verdict,
         Verdict::Legal,
@@ -1823,9 +1714,7 @@ fn order_legality_allows_free_purchases_on_the_hero_demo_map_at_zero_gold() {
     };
     let stream = local.step(&[&[given]]).expect("step").remove(0);
     assert!(
-        !stream
-            .iter()
-            .any(|msg| matches!(msg, ServerMsg::OrderRejected { .. })),
+        !is_rejected(&stream),
         "server accepted free Blink Dagger purchase at 0 gold"
     );
 }
@@ -1861,14 +1750,7 @@ fn order_legality_refuses_panel_cheats_on_own_dead_hero_with_hero_dead() {
         Cheat::MaxAbilities,
         Cheat::UnlearnAbilities,
     ] {
-        let verdict = OrderContext {
-            view: &view,
-            player,
-            map: local.world().map,
-            catalogue: Catalogue::FULL,
-            cheats: true,
-        }
-        .check(None, Order::Cheat { cheat }, false);
+        let verdict = ctx(&local, &view, player, true).check(None, Order::Cheat { cheat }, false);
         assert_eq!(
             verdict,
             Verdict::Illegal(RejectReason::HeroDead),
@@ -1909,12 +1791,7 @@ fn a_use_waiting_behind_an_identical_items_cast_point_is_not_reserved_off_cooldo
         &hero_view(&view),
     );
     let stream = send(&mut local, throw(1), 300);
-    assert!(
-        !stream
-            .iter()
-            .any(|msg| matches!(msg, ServerMsg::OrderRejected { .. })),
-        "the first grenade is thrown"
-    );
+    assert!(!is_rejected(&stream), "the first grenade is thrown");
     let view = snapshot(&mut local);
     let body = hero_view(&view);
     ledger.observe(Some(&body), None);

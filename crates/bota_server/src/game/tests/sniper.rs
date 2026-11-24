@@ -16,36 +16,7 @@ const SLOT_D: u8 = 3;
 const SLOT_R: u8 = 4;
 
 fn set_sniper_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
-    f.set_level_and_skills(f.hero, hero_level, [q, w, e, 0]);
-    if let Some(book) = f.world.abilities.get_mut(f.hero)
-        && let Some(slot) = book.slots.get_mut(usize::from(SLOT_R))
-    {
-        slot.level = r;
-    }
-    f.world.refresh_stats();
-}
-
-#[test]
-fn sniper_spawns_with_dota_742_stats_and_vision() {
-    let mut f = HeroTestFixture::new(HeroId::SNIPER, 500);
-    let stats = stats_of(&f.world, f.hero);
-    assert_eq!(stats.attack_range, Fixed::from_int(550));
-    assert_eq!(stats.move_speed, Fixed::from_int(285));
-    // Pregame starts at night: Sniper has enhanced 1400 night vision and 1800 day vision.
-    assert_eq!(stats.vision, Fixed::from_int(1400));
-    f.world.clock_shift.day = 2 * 60 * rules::TICKS_PER_SECOND;
-    f.world.refresh_stats();
-    assert_eq!(stats_of(&f.world, f.hero).vision, Fixed::from_int(1800));
-    assert_eq!(stats.projectile_speed, Some(Fixed::from_int(3000)));
-    let book = f.world.abilities.get(f.hero).expect("book");
-    assert_eq!(book.slots[usize::from(SLOT_Q)].id, AbilityId::SHRAPNEL);
-    assert_eq!(book.slots[usize::from(SLOT_E)].id, AbilityId::TAKE_AIM);
-    assert_eq!(
-        book.slots[usize::from(SLOT_D)].id,
-        AbilityId::CONCUSSIVE_GRENADE
-    );
-    assert_eq!(book.slots[usize::from(SLOT_R)].id, AbilityId::ASSASSINATE);
-    assert_eq!(book.slots[usize::from(SLOT_D)].level, 0);
+    f.set_level_and_skills(f.hero, hero_level, [q, w, e, 0, r]);
 }
 
 #[test]
@@ -404,6 +375,11 @@ fn headshot_and_assassinate_physical_damage_use_attack_category() {
 fn concussive_grenade_shard_damages_disarms_slows_and_self_knocks_back() {
     let mut f = HeroTestFixture::new(HeroId::SNIPER, 200);
     set_sniper_skills(&mut f, 10, 0, 0, 0, 0);
+    assert_eq!(
+        f.world.abilities.get(f.hero).expect("b").slots[usize::from(SLOT_D)].level,
+        0,
+        "Concussive Grenade locked without Shard"
+    );
     grant_shard(&mut f.world, f.hero);
     assert_eq!(
         f.world.abilities.get(f.hero).expect("b").slots[usize::from(SLOT_D)].level,
@@ -427,32 +403,6 @@ fn concussive_grenade_shard_damages_disarms_slows_and_self_knocks_back() {
     assert!(f.world.pos(f.hero).expect("p").x < sniper_x0 - Fixed::from_int(300));
     assert!(f.hp(f.hero) >= sniper_hp0);
     assert!(!f.world.disarmed(f.hero));
-}
-
-#[test]
-fn sniper_full_kit_is_deterministic() {
-    let run = || {
-        let mut f = HeroTestFixture::new(HeroId::SNIPER, 500);
-        set_sniper_skills(&mut f, 18, 4, 4, 4, 3);
-        grant_shard(&mut f.world, f.hero);
-        let foe_pos = f.world.pos(f.foe).expect("p");
-        f.cast(0, SLOT_Q, Target::Pos(foe_pos));
-        f.step(15);
-        f.cast(0, SLOT_E, Target::None);
-        f.order(
-            0,
-            Order::Attack {
-                target: Target::Unit(wire_id(f.foe)),
-            },
-        );
-        f.step(30);
-        f.cast(0, SLOT_D, Target::Pos(f.mid + Vec2::from_ints(200, 0)));
-        f.step(25);
-        f.cast(0, SLOT_R, Target::Unit(wire_id(f.foe)));
-        f.step(90);
-        f.world.hash()
-    };
-    assert_eq!(run(), run());
 }
 
 #[test]

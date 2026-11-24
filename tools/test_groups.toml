@@ -479,6 +479,7 @@ paths = [
     "crates/bota_server/src/game/systems/tests/raze/**",
 ]
 tests = [{ crate = "bota_server", target = "lib", filters = [
+    "game::tests::hero_harness::",
     "game::tests::fiend::",
     "game::tests::feast::",
     "game::tests::pudge::",

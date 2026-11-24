@@ -10,6 +10,7 @@ use bota_proto::{
 
 use crate::game::{Entity, Modifier, World, wire_id};
 
+use super::hero_harness::has_effect;
 use super::item_numbers::{foe_hero, out_of_fountain_after_buying};
 use super::support::*;
 
@@ -56,13 +57,6 @@ fn use_item_slot_on(world: &mut World, slot: u8, target: Target) -> Vec<crate::g
             target,
         },
     )
-}
-
-fn has_effect(world: &World, unit: Entity, effect: EffectId) -> bool {
-    world
-        .modifiers
-        .get(unit)
-        .is_some_and(|mods| mods.active().any(|m| m.kind.effect_id() == effect))
 }
 
 #[test]
@@ -112,10 +106,7 @@ fn dagon_tiers_scale_damage_stats_cast_range_and_kill_illusions() {
     let victim = foe_hero(&mut world, mid + Vec2::from_ints(200, 0));
     hand_item(&mut world, victim, ItemId::VITALITY_BOOSTER, 0);
     // Disarm hero during vision settle so auto-attack does not alter victim HP before Dagon cast.
-    world.put_modifier(
-        hero,
-        Modifier::new(ModifierKind::Disarmed, None, None, Some(60)),
-    );
+    put_on(&mut world, hero, ModifierKind::Disarmed, 60);
     world.settle();
     let mr = world.stats.get(victim).expect("stats").magic_resist_bp;
     let expected = mitigate(800, DamageKind::Magical, Fixed::ZERO, mr);
@@ -167,10 +158,7 @@ fn dagon_tiers_scale_damage_stats_cast_range_and_kill_illusions() {
         .expect("dagon")
         .cooldown = 0;
     let illu = foe_hero(&mut world, mid + Vec2::from_ints(200, 0));
-    world.put_modifier(
-        illu,
-        Modifier::new(ModifierKind::Illusion, Some(victim), None, Some(600)),
-    );
+    super::support::put_from(&mut world, illu, ModifierKind::Illusion, victim, 600);
     world.settle();
     assert!(world.alive(illu));
     use_item_slot_on(&mut world, 0, Target::Unit(wire_id(illu)));
@@ -184,10 +172,7 @@ fn dagon_respects_fog_and_spell_immunity() {
     let at = world.transform.get(hero).expect("standing").pos;
     // Spell-immune target: Dagon does not fire and does not enter cooldown.
     let immune = foe_hero(&mut world, at + Vec2::from_ints(300, 0));
-    world.put_modifier(
-        immune,
-        Modifier::new(ModifierKind::SpellImmunity, Some(immune), None, Some(300)),
-    );
+    super::support::put_from(&mut world, immune, ModifierKind::SpellImmunity, immune, 300);
     world.step();
     let hp_before = world.health.get(immune).expect("hp").hp.to_int();
     use_item_slot_on(&mut world, 0, Target::Unit(wire_id(immune)));
@@ -205,10 +190,7 @@ fn skadi_pierces_spell_immunity_and_applies_ms_as_and_restoration_cut() {
     let (mut world, hero) = out_of_fountain_after_buying(&[ItemId::SKADI]);
     let at = world.transform.get(hero).expect("standing").pos;
     let victim = foe_hero(&mut world, at + Vec2::from_ints(120, 0));
-    world.put_modifier(
-        victim,
-        Modifier::new(ModifierKind::SpellImmunity, Some(victim), None, Some(300)),
-    );
+    super::support::put_from(&mut world, victim, ModifierKind::SpellImmunity, victim, 300);
     world.step();
     let ms_before = world.stats.get(victim).expect("stats").move_speed;
     let as_before = world.stats.get(victim).expect("stats").attack_speed;
@@ -433,10 +415,7 @@ fn hydras_breath_742_range_non_stacking_and_fractional_poison() {
         "victim max HP ({victim_max_hp}) yields >= 10 raw poison dmg/tick"
     );
     step_until_attack_lands(&mut world, hero, victim);
-    world.put_modifier(
-        hero,
-        Modifier::new(ModifierKind::Disarmed, None, None, Some(150)),
-    );
+    put_on(&mut world, hero, ModifierKind::Disarmed, 150);
     world.target.remove(hero);
     world.step();
     assert!(
@@ -470,10 +449,7 @@ fn hydras_breath_742_range_non_stacking_and_fractional_poison() {
     let victim2 = foe_hero(&mut world, at + Vec2::from_ints(150, 0));
     world.step();
     step_until_attack_lands(&mut world, hero, victim2);
-    world.put_modifier(
-        hero,
-        Modifier::new(ModifierKind::Disarmed, None, None, Some(120)),
-    );
+    put_on(&mut world, hero, ModifierKind::Disarmed, 120);
     world.target.remove(hero);
     world.health.get_mut(victim2).expect("hp").hp = Fixed::from_int(5);
     for _ in 0..40 {
@@ -493,10 +469,7 @@ fn mage_slayer_half_second_cadence_and_witch_blade_four_ticks() {
     let victim = foe_hero(&mut world, at + Vec2::from_ints(150, 0));
     world.step();
     step_until_attack_lands(&mut world, hero, victim);
-    world.put_modifier(
-        hero,
-        Modifier::new(ModifierKind::Disarmed, None, None, Some(150)),
-    );
+    put_on(&mut world, hero, ModifierKind::Disarmed, 150);
     world.target.remove(hero);
     let mut ms_ticks = 0u32;
     for _ in 0..100 {
@@ -524,10 +497,7 @@ fn mage_slayer_half_second_cadence_and_witch_blade_four_ticks() {
     let wb_victim = foe_hero(&mut wb_world, wb_at + Vec2::from_ints(150, 0));
     wb_world.step();
     step_until_attack_lands(&mut wb_world, wb_hero, wb_victim);
-    wb_world.put_modifier(
-        wb_hero,
-        Modifier::new(ModifierKind::Disarmed, None, None, Some(160)),
-    );
+    put_on(&mut wb_world, wb_hero, ModifierKind::Disarmed, 160);
     wb_world.target.remove(wb_hero);
     let mut wb_ticks = 0u32;
     for _ in 0..130 {

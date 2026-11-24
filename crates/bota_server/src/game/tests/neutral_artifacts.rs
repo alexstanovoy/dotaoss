@@ -2,7 +2,7 @@
 //! on, the artifact crafted and used through orders, its numbers read from the imported data.
 
 use super::neutral_items::{
-    DIRE, RADIANT, duel_world, give, grant_madstone, hero_of, set_time, start_game,
+    DIRE, RADIANT, cheat, duel_world, give, grant_madstone, hero_of, set_time, start_game,
 };
 use super::support::thinking_creep_of;
 use crate::game::{Entity, ItemStack, Purpose, World, perspective::visible_events, wire_id};
@@ -91,67 +91,39 @@ fn neutral_stack(world: &World, hero: Entity) -> ItemStack {
 }
 
 fn pools(world: &mut World, health: u8, mana: u8) {
-    give(
-        world,
-        RADIANT,
-        Order::Cheat {
-            cheat: Cheat::SetPools { health, mana },
-        },
-    );
+    cheat(world, RADIANT, Cheat::SetPools { health, mana });
 }
 
 /// Both heroes in the mid river, outside tower range, with lane creeps suppressed.
 fn duel_at_river(world: &mut World) {
-    give(
+    cheat(world, RADIANT, Cheat::CreepSpawning { on: false });
+    cheat(
         world,
         RADIANT,
-        Order::Cheat {
-            cheat: Cheat::CreepSpawning { on: false },
-        },
-    );
-    give(
-        world,
-        RADIANT,
-        Order::Cheat {
-            cheat: Cheat::KillCreeps {
-                which: CreepSide::All,
-            },
+        Cheat::KillCreeps {
+            which: CreepSide::All,
         },
     );
     for (slot, at) in [(RADIANT, RIVER), (DIRE, RIVER + Vec2::from_ints(150, 0))] {
-        give(
-            world,
-            slot,
-            Order::Cheat {
-                cheat: Cheat::Teleport { at },
-            },
-        );
+        cheat(world, slot, Cheat::Teleport { at });
     }
 }
 
 /// Both heroes at mid, side by side, the Dire one unable to attack.
 fn duel_at_mid(world: &mut World) {
     for (slot, at) in [(RADIANT, MID), (DIRE, MID + Vec2::from_ints(150, 0))] {
-        give(
-            world,
-            slot,
-            Order::Cheat {
-                cheat: Cheat::Teleport { at },
-            },
-        );
+        cheat(world, slot, Cheat::Teleport { at });
     }
 }
 
 fn disarm_dire(world: &mut World, ticks: u32) {
-    give(
+    cheat(
         world,
         DIRE,
-        Order::Cheat {
-            cheat: Cheat::Control {
-                target: Target::None,
-                control: ControlKind::Disarm,
-                ticks,
-            },
+        Cheat::Control {
+            target: Target::None,
+            control: ControlKind::Disarm,
+            ticks,
         },
     );
 }
@@ -596,15 +568,13 @@ fn artifact07_ash_legion_shield_takes_physical_damage_before_health_and_is_spent
     give(&mut world, RADIANT, neutral_use(Target::None));
     let full = world.health.get(hero).expect("health").hp;
     let hit = |world: &mut World, amount| {
-        give(
+        cheat(
             world,
             RADIANT,
-            Order::Cheat {
-                cheat: Cheat::Damage {
-                    target: Target::None,
-                    amount,
-                    kind: bota_proto::DamageKind::Physical,
-                },
+            Cheat::Damage {
+                target: Target::None,
+                amount,
+                kind: bota_proto::DamageKind::Physical,
             },
         );
     };
@@ -747,13 +717,11 @@ fn artifact04_polliwog_charm_rejects_tower_ward_and_enemy_and_does_not_mend_them
     let hero = hero_of(&world, RADIANT);
     let tower = first_tower(&world, Team::Radiant);
     let tower_pos = world.pos(tower).expect("tower pos");
-    give(
+    cheat(
         &mut world,
         RADIANT,
-        Order::Cheat {
-            cheat: Cheat::Teleport {
-                at: tower_pos + Vec2::from_ints(200, 0),
-            },
+        Cheat::Teleport {
+            at: tower_pos + Vec2::from_ints(200, 0),
         },
     );
     let ward = world.spawn_unit(
@@ -874,13 +842,11 @@ fn artifact01_possessed_mask_does_not_heal_against_tower_ward_or_fortified_targe
     // 3. Enemy tower -> heals 0 HP.
     let dire_tower = first_tower(&world, Team::Dire);
     let tower_pos = world.pos(dire_tower).expect("dire tower pos");
-    give(
+    cheat(
         &mut world,
         RADIANT,
-        Order::Cheat {
-            cheat: Cheat::Teleport {
-                at: tower_pos + Vec2::from_ints(-250, 0),
-            },
+        Cheat::Teleport {
+            at: tower_pos + Vec2::from_ints(-250, 0),
         },
     );
     assert_eq!(
@@ -952,15 +918,13 @@ fn artifact02_chipped_vest_returns_physical_damage_mitigated_and_blocked_by_barr
 
     // Physical barrier (Ash Legion Shield) must absorb Chipped Vest physical return damage.
     // Disarm Radiant so ONLY Chipped Vest's returned physical damage hits Dire's barrier.
-    give(
+    cheat(
         &mut world,
         RADIANT,
-        Order::Cheat {
-            cheat: Cheat::Control {
-                target: Target::None,
-                control: ControlKind::Disarm,
-                ticks: 300,
-            },
+        Cheat::Control {
+            target: Target::None,
+            control: ControlKind::Disarm,
+            ticks: 300,
         },
     );
     let shield = item_by_key("item_ash_legion_shield").expect("shield");
@@ -1008,13 +972,11 @@ fn artifact02_chipped_vest_returns_physical_damage_mitigated_and_blocked_by_barr
     // Attacking enemy tower must take 0 damage back from Chipped Vest.
     let dire_tower = first_tower(&world, Team::Dire);
     let tower_pos = world.pos(dire_tower).expect("dire tower pos");
-    give(
+    cheat(
         &mut world,
         RADIANT,
-        Order::Cheat {
-            cheat: Cheat::Teleport {
-                at: tower_pos + Vec2::from_ints(-250, 0),
-            },
+        Cheat::Teleport {
+            at: tower_pos + Vec2::from_ints(-250, 0),
         },
     );
     // Stop Radiant from attacking the tower so only tower shots happen.
@@ -1105,13 +1067,11 @@ fn neutral_artifacts_illusions_do_not_inherit_mask_heal_dice_rolls_or_vest_retur
 fn artifact02_chipped_vest_reflected_physical_damage_grants_no_spell_lifesteal() {
     let (mut world, vest) = world_with_tier1_artifact("item_chipped_vest");
     let (hero, enemy) = (hero_of(&world, RADIANT), hero_of(&world, DIRE));
-    give(
+    cheat(
         &mut world,
         RADIANT,
-        Order::Cheat {
-            cheat: Cheat::Item {
-                item: ItemId::VOODOO_MASK,
-            },
+        Cheat::Item {
+            item: ItemId::VOODOO_MASK,
         },
     );
     duel_at_mid(&mut world);

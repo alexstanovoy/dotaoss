@@ -1,13 +1,13 @@
 //! Riki (`npc_dota_hero_riki`) Dota 7.42 end-to-end tests.
 
 use bota_core::{ModifierKind, Odds, Talent, facing_towards, rules};
-use bota_proto::{
-    Angle, DamageKind, EffectId, Fixed, HeroId, Order, RejectReason, SlotId, Target, Team, Vec2,
+use bota_proto::{Angle, EffectId, Fixed, HeroId, Order, RejectReason, SlotId, Target, Team, Vec2};
+
+use crate::game::{Dispel, DispelPower, Modifier, wire_id};
+
+use super::hero_harness::{
+    HeroTestFixture, grant_scepter, grant_shard, grant_talent, push_attack_hit, stats_of,
 };
-
-use crate::game::{Dispel, DispelPower, Entity, Hit, Modifier, World, wire_id};
-
-use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, grant_talent, stats_of};
 
 const SMOKE: u8 = 0;
 const BLINK: u8 = 1;
@@ -17,33 +17,9 @@ fn riki_fixture(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::RIKI, enemy_offset)
 }
 
-fn push_attack_hit(world: &mut World, attacker: Entity, target: Entity, amount: i32) {
-    let mut hit = Hit::spell(
-        Some(attacker),
-        None,
-        target,
-        amount,
-        DamageKind::Physical,
-        rules::NOMINAL_BP,
-    );
-    hit.attack = true;
-    hit.spell = false;
-    world.hits.push_back(hit);
-    world.step();
-}
-
 #[test]
 fn riki_base_stats_and_innate_backstab_angle_scaling_deny_potency_illusion_and_break() {
     let mut fx = riki_fixture(120);
-    let s1 = stats_of(&fx.world, fx.hero);
-    assert_eq!(s1.attributes.strength, Fixed::from_int(18));
-    assert_eq!(s1.attributes.agility, Fixed::from_int(30));
-    assert_eq!(s1.attributes.intelligence, Fixed::from_int(14));
-    assert_eq!(s1.armor, bota_core::agility_armor(s1.attributes));
-    assert_eq!(s1.damage, 22 + 30);
-    assert_eq!(s1.damage_spread, 4);
-    assert_eq!(s1.move_speed, Fixed::from_int(315));
-    assert_eq!(s1.attack_speed, Fixed::from_int(90 + 30));
 
     // Face enemy AWAY from Riki (East = 0, Riki is West of enemy) -> Backstab triggers!
     fx.world.transform.get_mut(fx.foe).unwrap().facing = Angle { brads: 0 };

@@ -531,37 +531,52 @@ fn fiend_holding_fractions() -> (Stats, u8) {
     panic!("no level of Shadow Fiend's holds fractions of all three attributes");
 }
 
-/// The game's server code takes agility as held for armor: "GetAgility x 1/6", unfloored.
+/// Armor, attack speed (including exact view fraction), magic resistance, and regeneration all
+/// pay for fractional attributes, while attack damage pays only for whole points of the primary
+/// attribute.
 #[test]
-fn armor_pays_for_every_fraction_of_agility() {
+fn fractional_attributes_pay_unfloored_except_primary_damage() {
     let (stats, level) = fiend_holding_fractions();
     let base = &bota_core::SHADOW_FIEND;
-    let armor = |agility| Fixed::from_int(base.armor) + agility * Fixed::from_ratio(1, 6);
-    let agility = stats.attributes.agility;
-    assert_eq!(stats.armor, armor(agility), "level {level}");
-    assert_ne!(stats.armor, armor(Fixed::from_int(agility.to_int())));
-}
-
-/// And agility for attack speed: "GetAgility x 1", unfloored; bota truncated it to whole points
-/// before.
-#[test]
-fn attack_speed_pays_for_every_fraction_of_agility() {
-    let (stats, level) = fiend_holding_fractions();
-    let base = &bota_core::SHADOW_FIEND;
+    let has = stats.attributes;
     let levels = i32::from(level) - 1;
-    let speed = |agility| {
-        Fixed::from_int(base.attack_speed + base.per_level.attack_speed * levels) + agility
-    };
-    let agility = stats.attributes.agility;
-    assert_eq!(stats.attack_speed, speed(agility), "level {level}");
-    assert_ne!(stats.attack_speed, speed(Fixed::from_int(agility.to_int())));
-}
+    let whole = |f: Fixed| Fixed::from_int(f.to_int());
 
-/// The view tells the attack speed the server times with, fraction and all, beside the whole
-/// number the panel shows: a client that predicts swings from it predicts the server's.
-#[test]
-fn the_view_tells_the_exact_attack_speed_beside_the_whole_one() {
-    let (stats, level) = fiend_holding_fractions();
+    let armor = |agi| Fixed::from_int(base.armor) + agi * Fixed::from_ratio(1, 6);
+    assert_eq!(stats.armor, armor(has.agility), "level {level} armor");
+    assert_ne!(stats.armor, armor(whole(has.agility)));
+
+    let speed =
+        |agi| Fixed::from_int(base.attack_speed + base.per_level.attack_speed * levels) + agi;
+    assert_eq!(stats.attack_speed, speed(has.agility), "level {level} AS");
+    assert_ne!(stats.attack_speed, speed(whole(has.agility)));
+
+    let resist =
+        |int: Fixed| base.magic_resist_pct * 100 + (int * Fixed::from_ratio(25, 2)).to_int();
+    assert_eq!(
+        stats.magic_resist_bp,
+        resist(has.intelligence),
+        "level {level} MR"
+    );
+    assert_ne!(stats.magic_resist_bp, resist(whole(has.intelligence)));
+
+    let hp_r = |str_| base.hp_regen + rules::HP_REGEN_PER_STRENGTH * str_;
+    let mp_r = |int_| base.mana_regen + rules::MANA_REGEN_PER_INTELLIGENCE * int_;
+    assert_eq!(stats.hp_regen, hp_r(has.strength), "level {level} hp_regen");
+    assert_ne!(stats.hp_regen, hp_r(whole(has.strength)));
+    assert_eq!(
+        stats.mana_regen,
+        mp_r(has.intelligence),
+        "level {level} mp_regen"
+    );
+    assert_ne!(stats.mana_regen, mp_r(whole(has.intelligence)));
+
+    assert_eq!(
+        stats.damage,
+        base.damage + base.per_level.damage * levels + has.agility.to_int(),
+        "level {level} primary damage"
+    );
+
     let mut world = World::new();
     let fiend = seated_hero(
         &mut world,
@@ -574,57 +589,6 @@ fn the_view_tells_the_exact_attack_speed_beside_the_whole_one() {
     assert_eq!(bota_core::exact_attack_speed(&view), stats.attack_speed);
     assert_eq!(view.attack_speed, stats.attack_speed.to_int());
     assert_ne!(view.attack_speed_fraction, 0, "a fraction to tell");
-}
-
-/// And intelligence for magic resistance: "0.125 x multiplier x GetIntellect", unfloored.
-#[test]
-fn magic_resistance_pays_for_every_fraction_of_intelligence() {
-    let (stats, level) = fiend_holding_fractions();
-    let base = &bota_core::SHADOW_FIEND;
-    let resist = |intelligence: Fixed| {
-        base.magic_resist_pct * 100 + (intelligence * Fixed::from_ratio(25, 2)).to_int()
-    };
-    let intelligence = stats.attributes.intelligence;
-    assert_eq!(stats.magic_resist_bp, resist(intelligence), "level {level}");
-    assert_ne!(
-        stats.magic_resist_bp,
-        resist(Fixed::from_int(intelligence.to_int()))
-    );
-}
-
-/// And strength and intelligence for regeneration: 0.1 health and 0.05 mana a second a point,
-/// unfloored.
-#[test]
-fn regeneration_pays_for_every_fraction_of_strength_and_intelligence() {
-    let (stats, level) = fiend_holding_fractions();
-    let base = &bota_core::SHADOW_FIEND;
-    let has = stats.attributes;
-    let whole = |f: Fixed| Fixed::from_int(f.to_int());
-    let health = |strength| base.hp_regen + rules::HP_REGEN_PER_STRENGTH * strength;
-    let mana = |intelligence| base.mana_regen + rules::MANA_REGEN_PER_INTELLIGENCE * intelligence;
-    assert_eq!(stats.hp_regen, health(has.strength), "level {level} health");
-    assert_ne!(stats.hp_regen, health(whole(has.strength)));
-    assert_eq!(
-        stats.mana_regen,
-        mana(has.intelligence),
-        "level {level} mana"
-    );
-    assert_ne!(stats.mana_regen, mana(whole(has.intelligence)));
-}
-
-/// The primary attribute pays attack damage for its whole points: the game's server code
-/// truncates it before it multiplies ("trunc(that attribute)"), so half a point and more past a
-/// whole one pays nothing.
-#[test]
-fn attack_damage_pays_for_whole_points_of_the_primary_attribute() {
-    let (stats, level) = fiend_holding_fractions();
-    let base = &bota_core::SHADOW_FIEND;
-    let levels = i32::from(level) - 1;
-    assert_eq!(
-        stats.damage,
-        base.damage + base.per_level.damage * levels + stats.attributes.agility.to_int(),
-        "level {level}"
-    );
 }
 
 #[test]

@@ -26,139 +26,37 @@ fn hero_out_of_fountain(hero: HeroId) -> (World, Entity) {
     (world, unit)
 }
 
-/// The hero's stats once it carries one item in its first slot.
-fn carrying(world: &mut World, hero: Entity, item: ItemId) -> Stats {
-    hand_item(world, hero, item, 0);
-    world.step();
-    *world.stats.get(hero).expect("derived")
-}
-
 /// Whether two fixed-point values agree to a few raw units of rounding.
 fn near(a: Fixed, b: Fixed) -> bool {
     (a.raw - b.raw).abs() <= 4
 }
 
 #[test]
-fn the_shop_charges_dota_741_prices() {
-    for (item, price) in [
-        (ItemId::IRON_BRANCH, 55),
-        (ItemId::CLARITY, 60),
-        (ItemId::HEALING_SALVE, 100),
-        (ItemId::QUELLING_BLADE, 100),
-        (ItemId::CHAINMAIL, 500),
-        (ItemId::ENERGY_BOOSTER, 800),
-        (ItemId::MAGIC_WAND, 460),
-        (ItemId::PHASE_BOOTS, 1450),
-        (ItemId::POWER_TREADS, 1400),
-    ] {
-        let (mut world, _hero) = a_hero_with_gold(10_000);
-        assert!(world.buy(SlotId(0), item, &mut Vec::new()), "{item:?}");
-        assert_eq!(10_000 - world.seats[0].gold, price, "{item:?}");
-    }
-}
-
-#[test]
-fn the_bands_and_the_cheap_parts_carry_their_742_bonuses() {
-    let (mut world, hero) = hero_out_of_fountain(HeroId::SHADOW_FIEND);
-    let bare = *world.stats.get(hero).expect("derived");
-    let per_second = |hundredths: i32| Fixed::from_ratio(hundredths, 100 * 30);
-
-    let wraith = carrying(&mut world, hero, ItemId::WRAITH_BAND);
-    let band = Attributes {
-        strength: Fixed::from_int(2),
-        agility: Fixed::from_int(5),
-        intelligence: Fixed::from_int(2),
-    };
-    assert_eq!(wraith.attributes, bare.attributes + band);
-    // 7.42: "Attack Speed bonus increased from +6 to +10".
-    assert_eq!(
-        wraith.attack_speed - bare.attack_speed,
-        Fixed::from_int(10 + 5),
-        "ten attack speed besides the agility"
-    );
-    assert!(near(
-        wraith.armor - bare.armor,
-        Fixed::from_ratio(7, 4) + rules::ARMOR_PER_AGILITY * Fixed::from_int(5)
-    ));
-
-    let bracer = carrying(&mut world, hero, ItemId::BRACER);
-    assert_eq!(
-        bracer.attributes.strength - bare.attributes.strength,
-        Fixed::from_int(5)
-    );
-    assert_eq!(
-        bracer.attributes.agility - bare.attributes.agility,
-        Fixed::from_int(2)
-    );
-    assert_eq!(
-        bracer.max_hp - bare.max_hp,
-        Fixed::from_int(50 + 5 * rules::HP_PER_STRENGTH)
-    );
-    assert!(near(
-        bracer.hp_regen - bare.hp_regen,
-        per_second(75) + rules::HP_REGEN_PER_STRENGTH * Fixed::from_int(5)
-    ));
-
-    let null = carrying(&mut world, hero, ItemId::NULL_TALISMAN);
-    assert_eq!(
-        null.attributes.intelligence - bare.attributes.intelligence,
-        Fixed::from_int(5)
-    );
-    // 7.42: "No longer increases max mana by 3%", "Now provides +60 Mana".
-    let mana = bare.max_mana + Fixed::from_int(5 * rules::MANA_PER_INTELLIGENCE);
-    assert!(
-        near(null.max_mana, mana + Fixed::from_int(60)),
-        "sixty mana more, besides the intelligence's"
-    );
-    assert!(near(
-        null.mana_regen - bare.mana_regen,
-        per_second(100) + rules::MANA_REGEN_PER_INTELLIGENCE * Fixed::from_int(5)
-    ));
-
-    let ring = carrying(&mut world, hero, ItemId::RING_OF_REGEN);
-    assert!(near(ring.hp_regen - bare.hp_regen, per_second(125)));
-    let mask = carrying(&mut world, hero, ItemId::SAGES_MASK);
-    assert!(near(mask.mana_regen - bare.mana_regen, per_second(70)));
-    let chainmail = carrying(&mut world, hero, ItemId::CHAINMAIL);
-    assert_eq!(chainmail.armor - bare.armor, Fixed::from_int(4));
-    let broadsword = carrying(&mut world, hero, ItemId::BROADSWORD);
-    assert_eq!(broadsword.damage - bare.damage, 15);
-    let branch = carrying(&mut world, hero, ItemId::IRON_BRANCH);
-    assert_eq!(
-        branch.attributes,
-        bare.attributes + Attributes::all(1),
-        "a branch is one of each"
-    );
-}
-
-#[test]
 fn boots_and_the_blade_carry_less_to_a_ranged_hero() {
-    // Phase Boots since 7.42: +15 damage and +4 armor to both; +55 speed melee, +45 ranged
-    // ("Movement Speed bonus changed from +50 to +45/55 for Ranged/Melee Heroes", "Damage
-    // bonus changed from +18/12 for melee/ranged heroes to +15 for any wearer"). Treads: +55
-    // speed melee, +45 ranged. Quelling Blade: +8 melee, +4 ranged against creeps.
-    for (hero, phase_speed, treads_speed, quell) in [
-        (HeroId::PUDGE, 55, 55, 8),
-        (HeroId::SHADOW_FIEND, 45, 45, 4),
-    ] {
+    for (hero, speed, quell) in [(HeroId::PUDGE, 55, 8), (HeroId::SHADOW_FIEND, 45, 4)] {
         let (mut world, unit) = hero_out_of_fountain(hero);
         let bare = *world.stats.get(unit).expect("derived");
-        let phase = carrying(&mut world, unit, ItemId::PHASE_BOOTS);
-        assert_eq!(phase.damage - bare.damage, 15, "{hero:?}");
-        assert_eq!(phase.armor - bare.armor, Fixed::from_int(4));
+        for item in [ItemId::PHASE_BOOTS, ItemId::POWER_TREADS] {
+            hand_item(&mut world, unit, item, 0);
+            world.step();
+            let stats = world.stats.get(unit).unwrap();
+            if item == ItemId::PHASE_BOOTS {
+                assert_eq!(stats.damage - bare.damage, 15, "{hero:?}");
+                assert_eq!(stats.armor - bare.armor, Fixed::from_int(4), "{hero:?}");
+            }
+            assert_eq!(
+                stats.move_speed - bare.move_speed,
+                Fixed::from_int(speed),
+                "{hero:?} {item:?}"
+            );
+        }
+        hand_item(&mut world, unit, ItemId::QUELLING_BLADE, 0);
+        world.step();
         assert_eq!(
-            phase.move_speed - bare.move_speed,
-            Fixed::from_int(phase_speed),
+            world.stats.get(unit).unwrap().damage_to_creeps,
+            quell,
             "{hero:?}"
         );
-        let treads = carrying(&mut world, unit, ItemId::POWER_TREADS);
-        assert_eq!(
-            treads.move_speed - bare.move_speed,
-            Fixed::from_int(treads_speed),
-            "{hero:?}"
-        );
-        let blade = carrying(&mut world, unit, ItemId::QUELLING_BLADE);
-        assert_eq!(blade.damage_to_creeps, quell, "{hero:?}");
     }
 }
 
@@ -334,6 +232,7 @@ fn a_healing_salve_mends_thirty_a_second_for_thirteen_seconds() {
 pub(super) fn out_of_fountain_after_buying(items: &[ItemId]) -> (World, Entity) {
     let (mut world, hero) = a_hero_with_gold(30_000);
     for (slot, &item) in items.iter().enumerate() {
+        let gold_before = world.seats[0].gold;
         let events = seat_order(&mut world, Order::Buy { item });
         assert!(
             events.iter().any(|event| matches!(
@@ -341,6 +240,11 @@ pub(super) fn out_of_fountain_after_buying(items: &[ItemId]) -> (World, Entity) 
                 EventKind::ItemBought { item: bought, .. } if bought == item
             )),
             "{item:?} is sold"
+        );
+        assert_eq!(
+            gold_before - world.seats[0].gold,
+            price_of(item),
+            "{item:?}"
         );
         assert_eq!(slot_of(&world, hero, slot).map(|held| held.id), Some(item));
     }
@@ -402,6 +306,9 @@ fn every_stat_item_bought_adds_what_its_script_says_and_nothing_else() {
 fn every_stat_upgrade_bought_whole_adds_what_its_script_says_and_nothing_else() {
     let bare = stats_after_buying(&[]);
     for item in [
+        ItemId::WRAITH_BAND,
+        ItemId::BRACER,
+        ItemId::NULL_TALISMAN,
         ItemId::OBLIVION_STAFF,
         ItemId::PERSEVERANCE,
         ItemId::SOUL_BOOSTER,

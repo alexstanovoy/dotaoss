@@ -6,37 +6,31 @@ use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, HeroId, Order, Target, 
 use super::hero_harness::{
     HeroTestFixture, give_spell_block, grant_scepter, grant_shard, grant_talent, stats_of,
 };
-use crate::game::{Dispel, DispelPower, Entity, Level, Modifier, World, wire_id};
+use crate::game::{Dispel, DispelPower, Entity, Modifier, World, wire_id};
 
 fn cm_arena(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::CRYSTAL_MAIDEN, enemy_offset)
 }
 
 fn set_cm_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
-    f.world.level.insert(f.hero, Level(hero_level));
-    if let Some(seat) = f.world.seats.iter_mut().find(|s| s.unit == Some(f.hero)) {
-        seat.level = hero_level;
-    }
-    if let Some(book) = f.world.abilities.get_mut(f.hero) {
-        for slot in &mut book.slots {
-            slot.level = match slot.id {
-                AbilityId::CRYSTAL_NOVA => q,
-                AbilityId::FROSTBITE => w,
-                AbilityId::BRILLIANCE_AURA => e,
-                AbilityId::FREEZING_FIELD | AbilityId::FREEZING_FIELD_STOP => r,
-                _ => slot.level,
-            };
-        }
-    }
-    f.world.refresh_stats();
-    if let Some(stats) = f.world.stats.get(f.hero).copied() {
-        if let Some(hp) = f.world.health.get_mut(f.hero) {
-            hp.hp = stats.max_hp;
-        }
-        if let Some(mp) = f.world.mana.get_mut(f.hero) {
-            mp.mana = stats.max_mana;
-        }
-    }
+    let skills: Vec<u8> = f
+        .world
+        .abilities
+        .get(f.hero)
+        .map(|book| {
+            book.slots
+                .iter()
+                .map(|slot| match slot.id {
+                    AbilityId::CRYSTAL_NOVA => q,
+                    AbilityId::FROSTBITE => w,
+                    AbilityId::BRILLIANCE_AURA => e,
+                    AbilityId::FREEZING_FIELD | AbilityId::FREEZING_FIELD_STOP => r,
+                    _ => slot.level,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    f.set_level_and_skills(f.hero, hero_level, &skills);
 }
 
 fn find_clone(world: &World) -> Option<Entity> {
@@ -67,18 +61,9 @@ fn barrier_left(world: &World, unit: Entity) -> i32 {
 }
 
 #[test]
-fn crystal_maiden_body_stats_and_l10_stat_talents() {
+fn crystal_maiden_l10_stat_talents() {
     let mut f = cm_arena(400);
     let s1 = stats_of(&f.world, f.hero);
-    assert_eq!(s1.attributes.strength.to_int(), 17);
-    assert_eq!(s1.attributes.agility.to_int(), 16);
-    assert_eq!(s1.attributes.intelligence.to_int(), 20);
-    assert_eq!(s1.move_speed.to_int(), 280);
-    assert_eq!(s1.attack_range.to_int(), 600);
-    assert_eq!(s1.max_hp.to_int(), 200 + 17 * rules::HP_PER_STRENGTH);
-    assert_eq!(s1.max_mana.to_int(), 75 + 20 * rules::MANA_PER_INTELLIGENCE);
-
-    // L10 stat talents: +12 INT and +200 HP (handled via StatTalent).
     let hp_before = s1.max_hp.to_int();
     let int_before = s1.attributes.intelligence.to_int();
     grant_talent(&mut f.world, f.hero, Talent::Intelligence12);
@@ -495,40 +480,4 @@ fn crystal_clone_shard_slide_during_channel_and_shatter_frostbite() {
         f.has_modifier(f.foe, |m| matches!(m.kind, ModifierKind::Frostbite { .. })),
         "shattered Crystal Clone should Frostbite enemies within 425 radius"
     );
-}
-
-#[test]
-fn crystal_maiden_fog_privacy_and_determinism_identical_replay_hashes() {
-    let run = || {
-        let mut f = cm_arena(300);
-        set_cm_skills(&mut f, 18, 4, 4, 4, 3);
-        grant_shard(&mut f.world, f.hero);
-        f.world.all_vision = false;
-        f.world.transform.get_mut(f.foe).expect("t").pos = f.mid + Vec2::from_ints(2500, 0);
-        f.world.refresh_sight();
-        f.cast(0, 4, Target::None);
-        f.step(5);
-        let dire_view = f.world.view(Team::Dire);
-        assert!(
-            dire_view.units.iter().all(|u| u.id != wire_id(f.hero)),
-            "Fogged Crystal Maiden must remain hidden from Dire view"
-        );
-        f.cast(0, 5, Target::None);
-        f.step(2);
-        f.world.transform.get_mut(f.foe).expect("t").pos = f.mid + Vec2::from_ints(300, 0);
-        f.world.abilities.get_mut(f.hero).unwrap().slots[4].cooldown = 0;
-        f.world.mana.get_mut(f.hero).unwrap().mana = f.world.stats.get(f.hero).unwrap().max_mana;
-        f.world.refresh_sight();
-        let foe_pos = f.world.pos(f.foe).unwrap();
-        f.cast(0, 0, Target::Pos(foe_pos));
-        f.step(15);
-        f.cast(0, 1, Target::Unit(wire_id(f.foe)));
-        f.step(15);
-        f.cast(0, 4, Target::None);
-        f.step(10);
-        f.cast(0, 3, Target::Pos(f.mid + Vec2::from_ints(0, 400)));
-        f.step(60);
-        f.world.hash()
-    };
-    assert_eq!(run(), run());
 }

@@ -135,22 +135,6 @@ fn every_modifier() -> Vec<ModifierKind> {
         ModifierKind::Ethereal { pct: 30 },
         ModifierKind::TwinGateActive,
         ModifierKind::HookFollowthrough,
-        ModifierKind::StatBuff {
-            effect: EffectId::WARCRY,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: false,
-        },
-        ModifierKind::Barrier {
-            effect: EffectId::WARCRY_BARRIER,
-            kind: DamageKind::Physical,
-            left: 350,
-            undispellable: false,
-        },
-        ModifierKind::StatBuff {
-            effect: EffectId::GODS_STRENGTH,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: false,
-        },
         ModifierKind::WrathOfGod,
         ModifierKind::StormboltHide,
         ModifierKind::Hexed {
@@ -176,23 +160,9 @@ fn every_modifier() -> Vec<ModifierKind> {
             grace_ticks: 90,
         },
         ModifierKind::FingerOfDeathGrace,
-        ModifierKind::Counter {
-            effect: EffectId::LION_FINGER_OF_DEATH_KILL_COUNTER,
-            count: 1,
-        },
         ModifierKind::FingerPunch {
             level: 0,
             cleave_pct: 25,
-        },
-        ModifierKind::StatBuff {
-            effect: EffectId::LION_TO_HELL_AND_BACK_BUFF,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: false,
-        },
-        ModifierKind::StatBuff {
-            effect: EffectId::LION_TO_HELL_AND_BACK_RESPAWN_BUFF,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: false,
         },
         ModifierKind::ShadowStrike {
             slow_pct: 25,
@@ -221,11 +191,6 @@ fn every_modifier() -> Vec<ModifierKind> {
         ModifierKind::Taunted {
             effect: bota_proto::EffectId::BERSERKERS_CALL,
         },
-        ModifierKind::StatBuff {
-            effect: EffectId::BERSERKERS_CALL_ARMOR,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: false,
-        },
         ModifierKind::BattleHunger {
             tick_damage: 6,
             slow_pct: 16,
@@ -234,56 +199,17 @@ fn every_modifier() -> Vec<ModifierKind> {
             facing_away: false,
             stacks_independently: false,
         },
-        ModifierKind::StatBuff {
-            effect: EffectId::BATTLE_HUNGER_SELF_MOVESPEED,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: false,
-        },
         ModifierKind::CounterHelix {
             count: 1,
             ready_tick: 0,
         },
         ModifierKind::CounterHelixDamageReduction { stacks: 1 },
-        ModifierKind::StatBuff {
-            effect: EffectId::CULLING_BLADE_BOOST,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: false,
-        },
-        ModifierKind::Counter {
-            effect: EffectId::CULLING_BLADE_PERMANENT,
-            count: 1,
-        },
         ModifierKind::OneManArmy { linger_ticks: 90 },
         ModifierKind::VoodooRestorationAura { level: 0, since: 1 },
         ModifierKind::VoodooRestorationHeal {
             heal_per_sec: 20,
             bonus_pct: 0,
             since: 1,
-        },
-        ModifierKind::StatBuff {
-            effect: EffectId::SHRAPNEL_SLOW,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: true,
-        },
-        ModifierKind::StatBuff {
-            effect: EffectId::HEADSHOT_SLOW,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: false,
-        },
-        ModifierKind::StatBuff {
-            effect: EffectId::TAKE_AIM_BONUS,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: false,
-        },
-        ModifierKind::StatBuff {
-            effect: EffectId::ASSASSINATE_TARGET,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: true,
-        },
-        ModifierKind::StatBuff {
-            effect: EffectId::CONCUSSIVE_GRENADE_SLOW,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: false,
         },
         ModifierKind::Maledict {
             dps: 18,
@@ -330,112 +256,17 @@ fn every_modifier() -> Vec<ModifierKind> {
             attacks_left: 4,
             bonus_as: 100,
         },
-        ModifierKind::Cyclone {
-            effect: EffectId::CYCLONE,
-            drop_damage: 50,
-            movable_speed: 0,
-            damage_amp_bp: 10_000,
-        },
-        ModifierKind::Cyclone {
-            effect: EffectId::WIND_WAKER,
-            drop_damage: 50,
-            movable_speed: 360,
-            damage_amp_bp: 10_000,
-        },
         ModifierKind::SpellBlock,
         ModifierKind::EchoShell,
-        ModifierKind::ItemInvis {
-            effect: EffectId::SHADOW_AMULET_FADE,
-            fade_left: 0,
-            move_pct: 0,
-            backstab_damage: 0,
-            break_ticks: 0,
-            magic_barrier_left: 0,
-            phased: false,
-        },
-        ModifierKind::ItemInvis {
-            effect: EffectId::GLIMMER_CAPE_FADE,
-            fade_left: 0,
-            move_pct: 0,
-            backstab_damage: 0,
-            break_ticks: 0,
-            magic_barrier_left: 300,
-            phased: false,
-        },
-        ModifierKind::ItemInvis {
-            effect: EffectId::SHADOW_BLADE_INVIS,
-            fade_left: 0,
-            move_pct: 20,
-            backstab_damage: 175,
-            break_ticks: 0,
-            magic_barrier_left: 0,
-            phased: true,
-        },
-        ModifierKind::ItemInvis {
-            effect: EffectId::SILVER_EDGE_INVIS,
-            fade_left: 0,
-            move_pct: 25,
-            backstab_damage: 250,
-            break_ticks: 120,
-            magic_barrier_left: 0,
-            phased: true,
-        },
         ModifierKind::DustRevealed { slow_pct: 20 },
         ModifierKind::SmokeOfDeceit {
             move_pct: 15,
             break_radius: 1025,
         },
-        ModifierKind::CaduceusSlow {
-            effect: EffectId::CADUCEUS_SLOW,
-            slow_pct: 40,
-        },
-        ModifierKind::CaduceusSlow {
-            effect: EffectId::PHYLACTERY_SLOW,
-            slow_pct: 40,
-        },
         ModifierKind::CaduceusHaste { move_pct: 25 },
         ModifierKind::EchoSabreSlow {
             slow_pct: 100,
             attack_slow: 100,
-        },
-        ModifierKind::SoulHeal {
-            effect: EffectId::URN_HEAL,
-            heal_per_second: 30,
-        },
-        ModifierKind::SoulHeal {
-            effect: EffectId::SPIRIT_VESSEL_HEAL,
-            heal_per_second: 40,
-        },
-        ModifierKind::SoulHeal {
-            effect: EffectId::ESSENCE_DISTILLER_HEAL,
-            heal_per_second: 30,
-        },
-        ModifierKind::SoulDamage {
-            effect: EffectId::URN_DAMAGE,
-            dps: 25,
-            current_hp_pct: 0,
-            restoration_cut_pct: 0,
-            true_sight_and_vision: false,
-            since: 1,
-            damage_amp_bp: 10_000,
-        },
-        ModifierKind::SoulDamage {
-            effect: EffectId::SPIRIT_VESSEL_DAMAGE,
-            dps: 35,
-            current_hp_pct: 4,
-            restoration_cut_pct: 45,
-            true_sight_and_vision: false,
-            since: 1,
-            damage_amp_bp: 10_000,
-        },
-        ModifierKind::SoulDamage {
-            effect: EffectId::ESSENCE_DISTILLER_DAMAGE,
-            dps: 25,
-            current_hp_pct: 0,
-            restoration_cut_pct: 0,
-            true_sight_and_vision: true,
-            since: 1,
-            damage_amp_bp: 10_000,
         },
         ModifierKind::HealAmpBuff {
             effect: EffectId::HOLY_LOCKET_BUFF,
@@ -480,34 +311,11 @@ fn every_modifier() -> Vec<ModifierKind> {
             damage_pct: 100,
             cleave_pct: 0,
         },
-        ModifierKind::StatBuff {
-            effect: EffectId::FISSURE_SHARD_PATHING,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: true,
-        },
-        ModifierKind::StatBuff {
-            effect: EffectId::SLUGGER,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: true,
-        },
-        ModifierKind::Control {
-            control: bota_core::Control::Stun,
-            effect: EffectId::FISSURE_STUN,
-        },
-        ModifierKind::Control {
-            control: bota_core::Control::Stun,
-            effect: EffectId::AFTERSHOCK_STUN,
-        },
         ModifierKind::GhostShroud {
             heal_bonus_pct: 45,
             magic_resist_cut_pct: 20,
             slow_pct: 16,
             slow_radius: 700,
-        },
-        ModifierKind::StatBuff {
-            effect: EffectId::NECROPHOS_GHOST_SHROUD_AURA,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: false,
         },
         ModifierKind::HeartstopperAura {
             decay_milli_pct: 800,
@@ -520,33 +328,14 @@ fn every_modifier() -> Vec<ModifierKind> {
             damage_per_hp_milli: 700,
             damage_amp_bp: 10_000,
         },
-        ModifierKind::Counter {
-            effect: EffectId::NECROPHOS_REAPERS_SCYTHE_KILL_COUNTER,
-            count: 1,
-        },
         ModifierKind::SadistStack {
             regen_milli: 3500,
             stacks: 1,
         },
         ModifierKind::DeathSeekerHide,
-        ModifierKind::StatBuff {
-            effect: EffectId::TIDEHUNTER_GUSH,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: false,
-        },
         ModifierKind::KrakenShell {
             accumulated: 0,
             reset_at: 0,
-        },
-        ModifierKind::StatBuff {
-            effect: EffectId::TIDEHUNTER_KRAKEN_SHELL_BOOST,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: true,
-        },
-        ModifierKind::StatBuff {
-            effect: EffectId::TIDEHUNTER_ANCHOR_SMASH,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: false,
         },
         ModifierKind::RavageStun {
             damage: 275,
@@ -591,20 +380,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             damage_amp_bp: 10_000,
         },
         ModifierKind::ViperNoseDive,
-        ModifierKind::StatBuff {
-            effect: EffectId::CRYPT_SWARM_SLOW,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: false,
-        },
-        ModifierKind::Control {
-            control: bota_core::Control::Silence,
-            effect: EffectId::DEATH_PROPHET_SILENCE,
-        },
-        ModifierKind::StatBuff {
-            effect: EffectId::SPIRIT_SIPHON,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: true,
-        },
         ModifierKind::SpiritSiphon { attack_slow: 0 },
         ModifierKind::Exorcism { unslowable: false },
         ModifierKind::Witchcraft,
@@ -613,17 +388,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             armor_reduction: 0,
             block_targeting: false,
         },
-        ModifierKind::StatBuff {
-            effect: EffectId::RIKI_BLINKSTRIKE_SLOW,
-            buff: bota_core::Buff::flat(&[]),
-            undispellable: false,
-        },
         ModifierKind::TricksOfTheTradePhase,
-        ModifierKind::StatBuff {
-            effect: EffectId::RIKI_TRICKS_OF_THE_TRADE_ALLY,
-            buff: bota_core::Buff::flat(&[]),
-            undispellable: true,
-        },
         ModifierKind::CloakAndDagger {
             faded: false,
             fade_left: 60,
@@ -649,98 +414,29 @@ fn every_modifier() -> Vec<ModifierKind> {
             anchor_y: 0,
             radius: 400,
         },
-        ModifierKind::StatBuff {
-            effect: EffectId::SALTWATER_SHIV_DEBUFF,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: false,
-        },
-        ModifierKind::StatBuff {
-            effect: EffectId::SALTWATER_SHIV_BUFF,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: true,
-        },
         ModifierKind::EssenceShiftBuff { agi: 3 },
         ModifierKind::EssenceShiftDebuff,
-        ModifierKind::Counter {
-            effect: EffectId::ESSENCE_SHIFT_PERMANENT,
-            count: 1,
-        },
         ModifierKind::ShadowDance { bonus_as: 0 },
-        ModifierKind::StatBuff {
-            effect: EffectId::SHADOW_DANCE_PASSIVE_REGEN,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: true,
-        },
         ModifierKind::RocketBarrage {
             level: 0,
             since: 1,
             damage: 8,
             damage_amp_bp: 10_000,
         },
-        ModifierKind::StatBuff {
-            effect: EffectId::HOMING_MISSILE,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: true,
-        },
         ModifierKind::FlakCannon { attacks_left: 4 },
-        ModifierKind::StatBuff {
-            effect: EffectId::CALL_DOWN_SLOW,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: false,
-        },
         ModifierKind::Afterburner { half_ms: 2 },
-        ModifierKind::StatBuff {
-            effect: EffectId::PLASMA_FIELD_SLOW,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: false,
-        },
-        ModifierKind::StatBuff {
-            effect: EffectId::STATIC_LINK_BUFF,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: true,
-        },
-        ModifierKind::StatBuff {
-            effect: EffectId::STATIC_LINK_DEBUFF,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: true,
-        },
-        ModifierKind::StatBuff {
-            effect: EffectId::STORM_SURGE_SLOW,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: false,
-        },
         ModifierKind::EyeOfTheStorm {
             level: 0,
             interval_ticks: 21,
             next_strike_tick: 21,
             scepter: false,
         },
-        ModifierKind::Counter {
-            effect: EffectId::EYE_OF_THE_STORM_ARMOR,
-            count: 1,
-        },
         ModifierKind::UnstableCurrent,
-        ModifierKind::StatBuff {
-            effect: EffectId::CRYSTAL_NOVA,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: false,
-        },
-        ModifierKind::Barrier {
-            effect: EffectId::CRYSTAL_NOVA_BARRIER,
-            kind: DamageKind::Physical,
-            left: 50,
-            undispellable: false,
-        },
         ModifierKind::Frostbite {
             tick_damage: 25,
             beats_done: 0,
             since: 1,
             damage_amp_bp: 10_000,
-        },
-        ModifierKind::StatBuff {
-            effect: EffectId::BRILLIANCE_AURA_EFFECT,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: true,
         },
         ModifierKind::FreezingField {
             level: 0,
@@ -750,16 +446,150 @@ fn every_modifier() -> Vec<ModifierKind> {
             damage: 130,
             damage_amp_bp: 10_000,
         },
-        ModifierKind::StatBuff {
-            effect: EffectId::FREEZING_FIELD_SLOW,
-            buff: bota_core::Buff::EMPTY,
-            undispellable: false,
-        },
         ModifierKind::CrystalCloneStatue {
             radius: 425,
             frostbite_level: 0,
         },
     ];
+    every.extend(
+        [
+            EffectId::WARCRY,
+            EffectId::GODS_STRENGTH,
+            EffectId::LION_TO_HELL_AND_BACK_BUFF,
+            EffectId::LION_TO_HELL_AND_BACK_RESPAWN_BUFF,
+            EffectId::BERSERKERS_CALL_ARMOR,
+            EffectId::BATTLE_HUNGER_SELF_MOVESPEED,
+            EffectId::CULLING_BLADE_BOOST,
+            EffectId::SHRAPNEL_SLOW,
+            EffectId::HEADSHOT_SLOW,
+            EffectId::TAKE_AIM_BONUS,
+            EffectId::ASSASSINATE_TARGET,
+            EffectId::CONCUSSIVE_GRENADE_SLOW,
+            EffectId::FISSURE_SHARD_PATHING,
+            EffectId::SLUGGER,
+            EffectId::NECROPHOS_GHOST_SHROUD_AURA,
+            EffectId::TIDEHUNTER_GUSH,
+            EffectId::TIDEHUNTER_KRAKEN_SHELL_BOOST,
+            EffectId::TIDEHUNTER_ANCHOR_SMASH,
+            EffectId::CRYPT_SWARM_SLOW,
+            EffectId::SPIRIT_SIPHON,
+            EffectId::RIKI_BLINKSTRIKE_SLOW,
+            EffectId::RIKI_TRICKS_OF_THE_TRADE_ALLY,
+            EffectId::SALTWATER_SHIV_DEBUFF,
+            EffectId::SALTWATER_SHIV_BUFF,
+            EffectId::SHADOW_DANCE_PASSIVE_REGEN,
+            EffectId::HOMING_MISSILE,
+            EffectId::CALL_DOWN_SLOW,
+            EffectId::PLASMA_FIELD_SLOW,
+            EffectId::STATIC_LINK_BUFF,
+            EffectId::STATIC_LINK_DEBUFF,
+            EffectId::STORM_SURGE_SLOW,
+            EffectId::CRYSTAL_NOVA,
+            EffectId::BRILLIANCE_AURA_EFFECT,
+            EffectId::FREEZING_FIELD_SLOW,
+        ]
+        .into_iter()
+        .map(|effect| ModifierKind::StatBuff {
+            effect,
+            buff: bota_core::Buff::EMPTY,
+            undispellable: false,
+        }),
+    );
+    every.extend(
+        [EffectId::WARCRY_BARRIER, EffectId::CRYSTAL_NOVA_BARRIER]
+            .into_iter()
+            .map(|effect| ModifierKind::Barrier {
+                effect,
+                kind: DamageKind::Physical,
+                left: 50,
+                undispellable: false,
+            }),
+    );
+    every.extend(
+        [
+            EffectId::LION_FINGER_OF_DEATH_KILL_COUNTER,
+            EffectId::CULLING_BLADE_PERMANENT,
+            EffectId::NECROPHOS_REAPERS_SCYTHE_KILL_COUNTER,
+            EffectId::ESSENCE_SHIFT_PERMANENT,
+            EffectId::EYE_OF_THE_STORM_ARMOR,
+        ]
+        .into_iter()
+        .map(|effect| ModifierKind::Counter { effect, count: 1 }),
+    );
+    every.extend(
+        [
+            (bota_core::Control::Stun, EffectId::FISSURE_STUN),
+            (bota_core::Control::Stun, EffectId::AFTERSHOCK_STUN),
+            (bota_core::Control::Silence, EffectId::DEATH_PROPHET_SILENCE),
+        ]
+        .into_iter()
+        .map(|(control, effect)| ModifierKind::Control { control, effect }),
+    );
+    every.extend(
+        [EffectId::CYCLONE, EffectId::WIND_WAKER]
+            .into_iter()
+            .map(|effect| ModifierKind::Cyclone {
+                effect,
+                drop_damage: 50,
+                movable_speed: 0,
+                damage_amp_bp: 10_000,
+            }),
+    );
+    every.extend(
+        [
+            EffectId::SHADOW_AMULET_FADE,
+            EffectId::GLIMMER_CAPE_FADE,
+            EffectId::SHADOW_BLADE_INVIS,
+            EffectId::SILVER_EDGE_INVIS,
+        ]
+        .into_iter()
+        .map(|effect| ModifierKind::ItemInvis {
+            effect,
+            fade_left: 0,
+            move_pct: 0,
+            backstab_damage: 0,
+            break_ticks: 0,
+            magic_barrier_left: 0,
+            phased: false,
+        }),
+    );
+    every.extend(
+        [EffectId::CADUCEUS_SLOW, EffectId::PHYLACTERY_SLOW]
+            .into_iter()
+            .map(|effect| ModifierKind::CaduceusSlow {
+                effect,
+                slow_pct: 40,
+            }),
+    );
+    every.extend(
+        [
+            EffectId::URN_HEAL,
+            EffectId::SPIRIT_VESSEL_HEAL,
+            EffectId::ESSENCE_DISTILLER_HEAL,
+        ]
+        .into_iter()
+        .map(|effect| ModifierKind::SoulHeal {
+            effect,
+            heal_per_second: 30,
+        }),
+    );
+    every.extend(
+        [
+            EffectId::URN_DAMAGE,
+            EffectId::SPIRIT_VESSEL_DAMAGE,
+            EffectId::ESSENCE_DISTILLER_DAMAGE,
+        ]
+        .into_iter()
+        .map(|effect| ModifierKind::SoulDamage {
+            effect,
+            dps: 25,
+            current_hp_pct: 0,
+            restoration_cut_pct: 0,
+            true_sight_and_vision: false,
+            since: 1,
+            damage_amp_bp: 10_000,
+        }),
+    );
     // What every item that lays something lays.
     every.extend(
         bota_core::ITEMS

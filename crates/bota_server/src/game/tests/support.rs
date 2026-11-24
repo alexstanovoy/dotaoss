@@ -657,6 +657,17 @@ pub(crate) fn one_swing_takes(world: &mut World, from: Entity, on: Entity) -> i3
     panic!("the swing never landed")
 }
 
+/// Puts an effect from `source` on a unit for `ticks` ticks.
+pub(crate) fn put_from(
+    world: &mut World,
+    entity: Entity,
+    kind: ModifierKind,
+    source: Entity,
+    ticks: u32,
+) {
+    world.put_modifier(entity, Modifier::new(kind, Some(source), None, Some(ticks)));
+}
+
 /// Puts an effect with no source on a unit for `ticks` ticks.
 pub(crate) fn put_on(world: &mut World, entity: Entity, kind: ModifierKind, ticks: u32) {
     world.put_modifier(entity, Modifier::new(kind, None, None, Some(ticks)));

@@ -66,6 +66,14 @@ impl Demo {
         self.driver.step_naming([orders]);
     }
 
+    fn teleport(&mut self, at: Vec2) {
+        self.cheat(Cheat::Teleport { at });
+    }
+
+    fn create_hero(&mut self, hero: HeroId, enemy: bool, at: Vec2) {
+        self.cheat(Cheat::CreateHero { hero, enemy, at });
+    }
+
     fn cheat(&mut self, cheat: Cheat) {
         self.step(&[Order::Cheat { cheat }]);
         assert_eq!(self.driver.rejected[0], [], "{cheat:?} was turned down");
@@ -250,7 +258,7 @@ fn roshan_stands_in_the_hero_demos_pit_and_is_struck_only_from_inside_it() {
         0,
         "Roshan seen from outside his pit"
     );
-    demo.cheat(Cheat::Teleport { at: IN_THE_PIT });
+    demo.teleport(IN_THE_PIT);
     let roshan = demo
         .units(UnitKind::Roshan)
         .next()
@@ -277,7 +285,7 @@ fn roshan_stands_in_the_hero_demos_pit_and_is_struck_only_from_inside_it() {
 fn a_hero_of_the_hero_demo_rises_where_it_fell_four_seconds_later() {
     let mut demo = Demo::on(HERO_DEMO_ID);
     let lane = rules::DEMO_LANE_CORNERS[0];
-    demo.cheat(Cheat::Teleport { at: lane });
+    demo.teleport(lane);
     let fell = demo.kill_hero();
 
     // The tick it falls on counts as the first of its four seconds.
@@ -302,7 +310,7 @@ fn a_hero_of_the_hero_demo_rises_where_it_fell_each_time_at_any_level() {
         count: rules::HERO_MAX_LEVEL,
     });
     for spot in rules::DEMO_LANE_CORNERS {
-        demo.cheat(Cheat::Teleport { at: spot });
+        demo.teleport(spot);
         let fell = demo.kill_hero();
         demo.run(DEMO_WAIT - 1);
         // The waves fight along the lane: where one stands on the spot, the hero rises on the
@@ -322,9 +330,7 @@ fn a_hero_of_the_hero_demo_rises_where_it_fell_each_time_at_any_level() {
 #[test]
 fn a_hero_of_the_sandbox_map_still_rises_at_its_fountain_after_the_games_wait() {
     let mut demo = Demo::on(DEMO_ID);
-    demo.cheat(Cheat::Teleport {
-        at: rules::DEMO_LANE_CORNERS[0],
-    });
+    demo.teleport(rules::DEMO_LANE_CORNERS[0]);
     demo.kill_hero();
     demo.run(DEMO_WAIT - 1);
     assert!(
@@ -351,7 +357,7 @@ fn nothing_the_player_does_ends_the_hero_demo() {
         count: rules::HERO_MAX_LEVEL,
     });
     // Both towers fall, Roshan falls, and the hero dies again and again.
-    demo.cheat(Cheat::Teleport { at: IN_THE_PIT });
+    demo.teleport(IN_THE_PIT);
     let marks: Vec<_> = demo
         .view()
         .units
@@ -507,9 +513,10 @@ fn a_player_buys_an_item_for_an_enemy_hero_and_it_lands_in_that_heros_bag() {
 #[test]
 fn a_purchase_in_the_hero_demo_costs_nothing() {
     let mut demo = Demo::on(HERO_DEMO_ID);
-    demo.cheat(Cheat::Teleport {
-        at: bota_core::fountain_landing_aim(map_of(HERO_DEMO_ID), Team::Radiant),
-    });
+    demo.teleport(bota_core::fountain_landing_aim(
+        map_of(HERO_DEMO_ID),
+        Team::Radiant,
+    ));
     let gold = demo.me().gold;
     demo.step(&[Order::Buy {
         item: ItemId::BLINK_DAGGER,
@@ -583,164 +590,121 @@ fn radiant_tower() -> Vec2 {
 }
 
 #[test]
-fn a_hero_whose_spot_is_taken_by_a_structure_rises_on_clear_ground_beside_it() {
-    let mut demo = Demo::on(HERO_DEMO_ID);
-    demo.cheat(Cheat::Teleport {
-        at: radiant_tower() + Vec2::from_ints(0, 300),
-    });
-    demo.kill_hero();
-    // As where a hero thrown through the air falls: the spot it is remembered at lies in the
-    // tower's footprint.
-    let world = demo.local.world_mut();
-    world.seats[0].respawn_spot.at = Some(radiant_tower());
-    demo.run(DEMO_WAIT - 1);
-    let risen = demo.hero().expect("the hero stands again").pos;
-    let world = demo.local.world_mut();
-    assert!(
-        world.clearance.stands_clear(risen),
-        "it rose in the tower at {risen:?}"
-    );
-    assert!(
-        near(risen, radiant_tower(), LANDING_EXTENT),
-        "it rose far off, at {risen:?}"
-    );
-}
+fn hero_demo_respawn_landing_rules() {
+    let home = bota_core::fountain_landing_aim(map_of(HERO_DEMO_ID), Team::Radiant);
+    let enemy_fountain = map_of(HERO_DEMO_ID).fountains[1];
+    let lane = rules::DEMO_LANE_CORNERS[0];
+    let reach = crate::game::systems::fountain_reach(
+        bota_core::hero_def(HeroId::SHADOW_FIEND)
+            .expect("Shadow Fiend")
+            .unit,
+    )
+    .to_int();
+    let diag_out = |d: i32| {
+        let s = d * 7071 / 10000;
+        enemy_fountain - Vec2::from_ints(s, s)
+    };
 
-#[test]
-fn a_hero_whose_spot_another_hero_holds_rises_beside_it() {
+    // Table-driven landing cases: (label, spot, expect_home, expect_invuln, check_clear).
+    for (label, spot, expect_home, expect_invuln, check_clear) in [
+        ("tower footprint", radiant_tower(), false, false, true),
+        (
+            "under enemy fountain",
+            enemy_fountain + Vec2::from_ints(-600, -600),
+            true,
+            true,
+            false,
+        ),
+        (
+            "inside enemy fountain reach",
+            diag_out(reach - 60),
+            true,
+            false,
+            false,
+        ),
+        (
+            "outside enemy fountain reach",
+            diag_out(reach + 60),
+            false,
+            false,
+            false,
+        ),
+    ] {
+        let mut demo = Demo::on(HERO_DEMO_ID);
+        demo.kill_hero();
+        demo.local.world_mut().seats[0].respawn_spot.at = Some(spot);
+        demo.run(DEMO_WAIT - 1);
+        let (pos, bits) = {
+            let hero = demo.hero().expect("the hero stands again");
+            (hero.pos, hero.statuses.bits)
+        };
+        assert_eq!(near(pos, home, 300), expect_home, "{label}: {pos:?}");
+        if check_clear {
+            assert!(
+                demo.local.world_mut().clearance.stands_clear(pos),
+                "{label}"
+            );
+            assert!(near(pos, spot, LANDING_EXTENT), "{label}: {pos:?}");
+        }
+        if expect_invuln {
+            assert!(bits & bota_proto::StatusFlags::INVULNERABLE != 0, "{label}");
+        }
+    }
+
+    // Spot held by another hero: rises beside it without overlapping its hull.
     let mut demo = Demo::on(HERO_DEMO_ID);
-    let spot = rules::DEMO_LANE_CORNERS[0];
-    demo.cheat(Cheat::Teleport { at: spot });
+    demo.teleport(lane);
     let fell = demo.kill_hero();
-    // An allied hero the panel spawns stands idle on the very spot.
-    demo.cheat(Cheat::CreateHero {
-        hero: HeroId::PUDGE,
-        enemy: false,
-        at: fell,
-    });
+    demo.create_hero(HeroId::PUDGE, false, fell);
     let ally = demo
         .view()
         .players
         .last()
-        .and_then(|row| row.unit)
-        .expect("the ally");
-    let held = demo.unit(ally).pos;
-    assert!(near(held, fell, 50), "the ally stands at {held:?}");
+        .and_then(|r| r.unit)
+        .expect("ally");
+    assert!(near(demo.unit(ally).pos, fell, 50));
     demo.run(DEMO_WAIT - 2);
-    let risen = demo.hero().expect("the hero stands again").pos;
-    let held = demo.unit(ally).pos;
-    let apart = rules::units(
-        bota_core::hero_def(HeroId::PUDGE)
-            .expect("Pudge")
-            .unit
-            .collision,
-    );
-    assert!(
-        !risen.within(held, apart),
-        "the hero rose on the ally at {held:?}"
-    );
-    assert!(near(risen, fell, 400), "it rose far off, at {risen:?}");
-}
+    let risen = demo.hero().expect("risen").pos;
+    let apart = rules::units(bota_core::hero_def(HeroId::PUDGE).unwrap().unit.collision);
+    assert!(!risen.within(demo.unit(ally).pos, apart) && near(risen, fell, 400));
 
-#[test]
-fn a_hero_that_fell_under_the_enemy_fountain_rises_protected_at_its_own() {
-    let mut demo = Demo::on(HERO_DEMO_ID);
-    let enemy_fountain = map_of(HERO_DEMO_ID).fountains[1];
-    demo.cheat(Cheat::Teleport {
-        at: enemy_fountain + Vec2::from_ints(-600, -600),
-    });
-    demo.kill_hero();
-    demo.run(DEMO_WAIT - 1);
-    let hero = demo.hero().expect("the hero stands again");
-    let home = bota_core::fountain_landing_aim(map_of(HERO_DEMO_ID), Team::Radiant);
-    assert!(near(hero.pos, home, 300), "it rose at {:?}", hero.pos);
-    assert!(
-        hero.statuses.bits & bota_proto::StatusFlags::INVULNERABLE != 0,
-        "risen at its fountain, it is untouchable as any respawn there"
-    );
-}
-
-#[test]
-fn a_bought_back_hero_of_the_hero_demo_rises_where_it_fell_and_owes_no_longer_wait() {
+    // Buyback rises where it fell and owes no longer wait on the next death.
     let mut demo = Demo::on(HERO_DEMO_ID);
     demo.cheat(Cheat::Gold { amount: 10_000 });
-    let spot = rules::DEMO_LANE_CORNERS[1];
-    demo.cheat(Cheat::Teleport { at: spot });
+    demo.teleport(rules::DEMO_LANE_CORNERS[1]);
     let fell = demo.kill_hero();
     demo.step(&[Order::Buyback]);
-    assert_eq!(demo.rejected[0], [], "buyback is there as anywhere");
-    let risen = demo.hero().expect("bought back at once").pos;
-    assert!(
-        near(risen, fell, 150),
-        "fell at {fell:?}, rose at {risen:?}"
-    );
-    // The next death lies the fixed four seconds, the buyback's penalty forgotten.
+    assert_eq!(demo.rejected[0], []);
+    assert!(near(demo.hero().expect("bought back").pos, fell, 150));
     demo.kill_hero();
     demo.run(DEMO_WAIT - 1);
-    assert!(
-        demo.hero().is_some(),
-        "the death after a buyback lasted longer"
-    );
-}
+    assert!(demo.hero().is_some(), "no buyback penalty wait");
 
-#[test]
-fn a_hero_with_no_clear_ground_near_its_spot_waits_a_second_and_then_rises_at_its_fountain() {
-    let mut demo = Demo::on(HERO_DEMO_ID);
-    demo.kill_hero();
-    demo.local.world_mut().seats[0].respawn_spot.at = Some(NO_GROUND);
-    demo.run(DEMO_WAIT - 1);
-    demo.run(rules::DEMO_RISE_WAIT_TICKS - 1);
-    assert!(
-        demo.me().respawn_left > 0,
-        "it rose with no ground to rise on"
-    );
-    demo.run(1);
-    let risen = demo.hero().expect("it rose at last").pos;
-    let home = bota_core::fountain_landing_aim(map_of(HERO_DEMO_ID), Team::Radiant);
-    assert!(near(risen, home, 300), "it rose at {risen:?}");
-}
-
-#[test]
-fn a_hero_whose_spot_clears_while_it_waits_rises_beside_the_spot() {
-    let mut demo = Demo::on(HERO_DEMO_ID);
-    demo.kill_hero();
-    demo.local.world_mut().seats[0].respawn_spot.at = Some(NO_GROUND);
-    demo.run(DEMO_WAIT - 1 + 5);
-    assert!(
-        demo.me().respawn_left > 0,
-        "it rose with no ground to rise on"
-    );
-    // The ground clears: its spot is open lane now.
-    let lane = rules::DEMO_LANE_CORNERS[0];
-    demo.local.world_mut().seats[0].respawn_spot.at = Some(lane);
-    demo.run(1);
-    let risen = demo.hero().expect("it rose").pos;
-    assert!(near(risen, lane, LANDING_EXTENT), "it rose at {risen:?}");
-}
-
-#[test]
-fn a_hero_rises_at_its_fountain_only_when_it_fell_within_the_enemy_fountains_reach() {
-    let hero = bota_core::hero_def(HeroId::SHADOW_FIEND)
-        .expect("Shadow Fiend")
-        .unit;
-    let reach = crate::game::systems::fountain_reach(hero).to_int();
-    let enemy_fountain = map_of(HERO_DEMO_ID).fountains[1];
-    let home = bota_core::fountain_landing_aim(map_of(HERO_DEMO_ID), Team::Radiant);
-    // Along the diagonal out of the Dire base: 7071 / 10000 of a distance on each axis.
-    let out = |distance: i32| {
-        let side = distance * 7071 / 10000;
-        enemy_fountain - Vec2::from_ints(side, side)
-    };
-    for (distance, at_home) in [(reach - 60, true), (reach + 60, false)] {
+    // No clear ground: waits DEMO_RISE_WAIT_TICKS then rises at fountain; clearing mid-wait rises at spot.
+    for clears_mid_wait in [false, true] {
         let mut demo = Demo::on(HERO_DEMO_ID);
         demo.kill_hero();
-        demo.local.world_mut().seats[0].respawn_spot.at = Some(out(distance));
-        demo.run(DEMO_WAIT - 1);
-        let risen = demo.hero().expect("it rose").pos;
-        assert_eq!(
-            near(risen, home, 300),
-            at_home,
-            "fell {distance} from the enemy fountain (reach {reach}), rose at {risen:?}"
+        demo.local.world_mut().seats[0].respawn_spot.at = Some(NO_GROUND);
+        let wait = if clears_mid_wait {
+            5
+        } else {
+            rules::DEMO_RISE_WAIT_TICKS - 1
+        };
+        demo.run(DEMO_WAIT - 1 + wait);
+        assert!(demo.me().respawn_left > 0, "still waiting with no ground");
+        if clears_mid_wait {
+            demo.local.world_mut().seats[0].respawn_spot.at = Some(lane);
+        }
+        demo.run(1);
+        let risen = demo.hero().expect("risen").pos;
+        let (target, tol) = if clears_mid_wait {
+            (lane, LANDING_EXTENT)
+        } else {
+            (home, 300)
+        };
+        assert!(
+            near(risen, target, tol),
+            "clears={clears_mid_wait}: {risen:?}"
         );
     }
 }
@@ -1403,9 +1367,7 @@ fn removing_a_created_hero_channelling_a_twin_gate_warp_puts_both_gates_out() {
     let gate_pos = DOTA_TWIN_GATES[0].at;
     let far_gate_pos = DOTA_TWIN_GATES[1].at;
     // Stand own hero near the far gate so Radiant sees both gates' glow.
-    demo.cheat(Cheat::Teleport {
-        at: far_gate_pos + Vec2::from_ints(0, 170),
-    });
+    demo.teleport(far_gate_pos + Vec2::from_ints(0, 170));
     let gate_id = demo
         .view()
         .units
@@ -1414,11 +1376,7 @@ fn removing_a_created_hero_channelling_a_twin_gate_warp_puts_both_gates_out() {
         .expect("north-west Twin Gate")
         .id;
 
-    demo.cheat(Cheat::CreateHero {
-        hero: HeroId::PUDGE,
-        enemy: false,
-        at: gate_pos + Vec2::from_ints(0, -170),
-    });
+    demo.create_hero(HeroId::PUDGE, false, gate_pos + Vec2::from_ints(0, -170));
     let created = demo
         .view()
         .player(SlotId(1))
@@ -1518,11 +1476,11 @@ fn removing_a_created_hero_channelling_an_outpost_capture_releases_capture_progr
     assert_eq!(demo.unit(outpost).team, Team::Dire);
 
     // Spawn a created Radiant hero beside Dire's Outpost and channel halfway through capture.
-    demo.cheat(Cheat::CreateHero {
-        hero: HeroId::PUDGE,
-        enemy: false,
-        at: dire_outpost_pos + Vec2::from_ints(120, 0),
-    });
+    demo.create_hero(
+        HeroId::PUDGE,
+        false,
+        dire_outpost_pos + Vec2::from_ints(120, 0),
+    );
     let created = demo
         .view()
         .player(SlotId(1))
@@ -1557,9 +1515,7 @@ fn removing_a_created_hero_channelling_an_outpost_capture_releases_capture_progr
 
     // Now the player's own Radiant hero channels the same Outpost: it must take a full
     // CAPTURE_TICKS from scratch rather than inheriting the removed hero's progress.
-    demo.cheat(Cheat::Teleport {
-        at: dire_outpost_pos + Vec2::from_ints(120, 0),
-    });
+    demo.teleport(dire_outpost_pos + Vec2::from_ints(120, 0));
     demo.step(&[Order::Move {
         target: Target::Unit(outpost),
     }]);
@@ -1971,14 +1927,10 @@ fn items_of_a_removed_hero_held_by_another_unit_become_that_holders() {
     demo.cheat(Cheat::AllVision { on: true });
     let own = demo.me().unit.expect("own hero");
     let home = bota_core::fountain_landing_aim(map_of(DEMO_ID), Team::Radiant);
-    demo.cheat(Cheat::Teleport { at: home });
+    demo.teleport(home);
 
     // Create an allied Radiant hero beside the player's hero at the Radiant fountain.
-    demo.cheat(Cheat::CreateHero {
-        hero: HeroId::PUDGE,
-        enemy: false,
-        at: home + Vec2::from_ints(100, 0),
-    });
+    demo.create_hero(HeroId::PUDGE, false, home + Vec2::from_ints(100, 0));
     let hero_a = demo
         .view()
         .player(SlotId(1))
@@ -2046,11 +1998,7 @@ fn items_of_a_removed_hero_held_by_another_unit_become_that_holders() {
     );
     assert_ne!(owner_after, SlotId(u8::MAX));
 
-    demo.cheat(Cheat::CreateHero {
-        hero: HeroId::SHADOW_FIEND,
-        enemy: false,
-        at: home + Vec2::from_ints(100, 0),
-    });
+    demo.create_hero(HeroId::SHADOW_FIEND, false, home + Vec2::from_ints(100, 0));
     let hero_b_row = demo.view().player(SlotId(1)).expect("hero B reused slot 1");
     let hero_b_gold_before = hero_b_row.gold.expect("ally gold visible");
 
@@ -2147,11 +2095,7 @@ fn hero_scoped_cheats_aimed_at_an_illusion_are_refused_as_not_a_hero_and_never_h
     demo.cheat(Cheat::AllVision { on: true });
 
     let rune_spot = map_of(map).rune_spots[0].at;
-    demo.cheat(Cheat::CreateHero {
-        hero: HeroId::PUDGE,
-        enemy: false,
-        at: rune_spot + Vec2::from_ints(120, 0),
-    });
+    demo.create_hero(HeroId::PUDGE, false, rune_spot + Vec2::from_ints(120, 0));
     let pudge = demo
         .view()
         .player(SlotId(1))
@@ -2468,11 +2412,7 @@ fn removing_a_created_hero_that_a_hook_drags_takes_the_hook_away() {
     let hook = ability_slot_of(demo.unit(hooker), AbilityId::MEAT_HOOK);
     demo.order(hooker, Order::Learn { slot: hook });
     let spot = demo.unit(hooker).pos + Vec2::from_ints(400, 0);
-    demo.cheat(Cheat::CreateHero {
-        hero: HeroId::SHADOW_FIEND,
-        enemy: false,
-        at: spot,
-    });
+    demo.create_hero(HeroId::SHADOW_FIEND, false, spot);
     let victim = demo
         .view()
         .players
@@ -2565,7 +2505,7 @@ fn buy_far_from_the_shops(map: MapId, far: Vec2, item: ItemId) -> (bool, bool) {
     let mut demo = Demo::on(map);
     demo.run(1);
     demo.cheat(Cheat::Gold { amount: 9_000 });
-    demo.cheat(Cheat::Teleport { at: far });
+    demo.teleport(far);
     demo.run(1);
     let hero = demo.hero().expect("the hero stands").pos;
     assert!(
@@ -2781,7 +2721,7 @@ fn a_secret_shop_item_is_still_refused_far_from_the_shops_on_the_dota_map() {
     let mut demo = Demo::on(MapId(0));
     demo.run(1);
     demo.cheat(Cheat::Gold { amount: 9_000 });
-    demo.cheat(Cheat::Teleport { at: DOTA_MIDDLE });
+    demo.teleport(DOTA_MIDDLE);
     demo.run(1);
     demo.step(&[Order::Buy {
         item: secret_item(),

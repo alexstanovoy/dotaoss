@@ -3,25 +3,9 @@
 use bota_core::{ModifierKind, NeutralKind, item_def, rules};
 use bota_proto::{DamageKind, Fixed, HeroId, ItemId, ItemSlot, Order, SlotId, Target, Team, Vec2};
 
-use crate::game::{Command, Entity, ItemStack, Modifier, World, wire_id};
+use crate::game::{Entity, Modifier, World, wire_id};
 
-use super::hero_harness::HeroTestFixture;
-
-fn give_item(world: &mut World, hero: Entity, item: ItemId) -> usize {
-    let slot_id = world.owner.get(hero).copied().unwrap_or(SlotId(0));
-    let def = item_def(item).expect("item registered");
-    let stack = ItemStack::granted(item, slot_id, world.tick, def.charges);
-    let bag = world.inventory.get_mut(hero).expect("hero has inventory");
-    let at = bag
-        .slots
-        .iter()
-        .take(rules::INVENTORY_SLOTS)
-        .position(|s| s.is_none())
-        .expect("free inventory slot");
-    bag.slots[at] = Some(stack);
-    world.settle();
-    at
-}
+use super::hero_harness::{HeroTestFixture, give_item_slot as give_item, order_for};
 
 fn seat_idx(world: &World, hero: Entity) -> usize {
     world
@@ -32,13 +16,7 @@ fn seat_idx(world: &World, hero: Entity) -> usize {
 }
 
 fn issue(world: &mut World, slot: SlotId, order: Order) {
-    world.advance_trusted(&[Command {
-        slot,
-        unit: None,
-        order,
-        queue: false,
-        seq: 0,
-    }]);
+    order_for(world, slot.0, order);
 }
 
 #[test]

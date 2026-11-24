@@ -10,18 +10,11 @@ use crate::game::tests::hero_harness::{
 use crate::game::wire_id;
 
 #[test]
-fn death_prophet_spawns_universal_with_742_stats_and_witchcraft() {
+fn death_prophet_spawns_universal_with_witchcraft() {
     let fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 400);
     let def = hero_def(HeroId::DEATH_PROPHET).expect("death prophet def");
-    assert_eq!(def.key, "npc_dota_hero_death_prophet");
     assert_eq!(def.unit.primary, None, "Death Prophet is Universal");
-
-    let s1 = stats_of(&fx.world, fx.hero);
-    // STR 21 + AGI 17 + INT 24 = 62 -> 62 * 0.45 = 27.9 -> 27; base 18-28 -> 45-55.
-    assert_eq!(s1.damage, 45);
-    assert_eq!(s1.damage_spread, 10);
-    assert_eq!(s1.max_hp.to_int(), 200 + 21 * rules::HP_PER_STRENGTH);
-    assert_eq!(s1.max_mana.to_int(), 75 + 24 * rules::MANA_PER_INTELLIGENCE);
+    assert_eq!(stats_of(&fx.world, fx.hero).damage, 45);
     assert!(fx.wears(fx.hero, ModifierKind::Witchcraft));
 }
 
@@ -289,7 +282,7 @@ fn witchcraft_ms_scales_with_level_and_attacks_launch_healing_ghosts() {
 }
 
 #[test]
-fn l10_stat_talents_fog_privacy_and_deterministic_state_hash() {
+fn l10_stat_talents_apply_hp_and_damage() {
     let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 400);
     fx.set_level_and_skills(fx.hero, 10, [4, 1, 4, 1]);
     let hp_before = fx.max_hp(fx.hero);
@@ -298,30 +291,6 @@ fn l10_stat_talents_fog_privacy_and_deterministic_state_hash() {
     grant_talent(&mut fx.world, fx.hero, Talent::AttackDamage20);
     assert_eq!(fx.max_hp(fx.hero), hp_before + Fixed::from_int(200));
     assert_eq!(stats_of(&fx.world, fx.hero).damage, dmg_before + 20);
-
-    let run = || {
-        let mut f = HeroTestFixture::new(HeroId::DEATH_PROPHET, 350);
-        f.set_level_and_skills(f.hero, 18, [4, 4, 4, 3]);
-        f.world.all_vision = false;
-        f.world.transform.get_mut(f.foe).expect("t").pos = f.mid + Vec2::from_ints(2500, 0);
-        f.world.refresh_sight();
-        f.cast(0, 3, Target::None);
-        f.step(5);
-        let dire_view = f.world.view(Team::Dire);
-        assert!(
-            dire_view.units.iter().all(|u| u.id != wire_id(f.hero)),
-            "Fogged Death Prophet must remain hidden from Dire view"
-        );
-        f.world.transform.get_mut(f.foe).expect("t").pos = f.mid + Vec2::from_ints(350, 0);
-        f.world.refresh_sight();
-        let foe_pos = f.world.pos(f.foe).expect("pos");
-        f.cast(0, 0, Target::Pos(foe_pos));
-        f.step(20);
-        f.cast(0, 2, Target::Unit(wire_id(f.foe)));
-        f.step(90);
-        f.world.hash()
-    };
-    assert_eq!(run(), run(), "Death Prophet simulation is deterministic");
 }
 
 #[test]

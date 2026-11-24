@@ -13,38 +13,7 @@ use crate::game::{Dispel, DispelPower, Modifier, Place, wire_id};
 
 /// Helper to set Tidehunter's 4 learnable abilities `[Q, W, E, R]` (skipping Shard slot 3).
 fn set_tide_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
-    f.set_level_and_skills(f.hero, hero_level, [q, w, e, 0]);
-    if let Some(book) = f.world.abilities.get_mut(f.hero)
-        && let Some(slot) = book.slots.get_mut(4)
-    {
-        slot.level = r;
-    }
-    f.world.refresh_stats();
-}
-
-#[test]
-fn tidehunter_base_stats_and_abilities_match_742() {
-    let f = HeroTestFixture::new(HeroId::TIDEHUNTER, 400);
-    let st = stats_of(&f.world, f.hero);
-    assert_eq!(st.attributes.strength.to_int(), 25);
-    assert_eq!(st.attributes.agility.to_int(), 15);
-    assert_eq!(st.attributes.intelligence.to_int(), 20);
-    assert_eq!(st.move_speed.to_int(), 300);
-    assert_eq!(st.attack_range.to_int(), 150);
-    // 150 base HP + 25 * 22 = 700 HP (HERO base_hp=150 or 200+25*20=700).
-    assert_eq!(st.max_hp.to_int(), 700);
-    let book = f.world.abilities.get(f.hero).expect("book");
-    let ids: Vec<AbilityId> = book.slots.iter().map(|s| s.id).collect();
-    assert_eq!(
-        ids,
-        vec![
-            AbilityId::GUSH,
-            AbilityId::KRAKEN_SHELL,
-            AbilityId::ANCHOR_SMASH,
-            AbilityId::DEAD_IN_THE_WATER,
-            AbilityId::RAVAGE,
-        ]
-    );
+    f.set_level_and_skills(f.hero, hero_level, [q, w, e, 0, r]);
 }
 
 #[test]
@@ -656,22 +625,7 @@ fn leviathans_catch_grants_stacks_on_even_levels_and_hero_kill_fish() {
 }
 
 #[test]
-fn tidehunter_fog_privacy_and_state_hash_determinism() {
-    let mut a = HeroTestFixture::new(HeroId::TIDEHUNTER, 400);
-    let mut b = HeroTestFixture::new(HeroId::TIDEHUNTER, 400);
-    for f in [&mut a, &mut b] {
-        f.world.all_vision = false;
-        set_tide_skills(f, 12, 4, 4, 4, 2);
-        grant_shard(&mut f.world, f.hero);
-        f.cast(0, 0, Target::Unit(wire_id(f.foe)));
-        f.cast(0, 1, Target::None);
-        f.step(20);
-        f.cast(0, 4, Target::None);
-        f.step(30);
-    }
-    assert_eq!(a.world.hash(), b.world.hash());
-
-    // Scepter Gush wave reveals an enemy standing in fog along its line.
+fn scepter_gush_wave_reveals_enemies_in_fog() {
     let mut fog = HeroTestFixture::new(HeroId::TIDEHUNTER, 1950);
     fog.world.all_vision = false;
     fog.world.refresh_sight();

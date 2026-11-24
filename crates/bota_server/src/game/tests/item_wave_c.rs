@@ -6,47 +6,36 @@ use bota_proto::{
     ItemSlot, SlotId, Target, Team, Vec2,
 };
 
-use crate::game::{Entity, Modifier, Orders, Seat, UnitOrder, World, wire_id};
+use crate::game::{Entity, Modifier, UnitOrder, World, wire_id};
 
-use super::support::*;
-
-fn step_ticks(world: &mut World, ticks: u32) {
-    for _ in 0..ticks {
-        world.step();
-    }
-}
+use super::hero_harness::spawn_seated;
+use super::support::{run as step_ticks, *};
 
 fn spawn_hero(world: &mut World, team: Team, hero: HeroId, at: Vec2) -> Entity {
-    let slot = SlotId(world.seats.len() as u8);
-    let e = world.spawn_hero(team, at, slot, hero);
-    let mut seat = Seat::new(slot, team, hero, 0, rules::STASH_SLOTS);
-    seat.unit = Some(e);
-    world.seats.push(seat);
+    let e = spawn_seated(world, world.seats.len() as u8, team, hero, at);
     world.settle();
     e
 }
 
-fn set_order(world: &mut World, entity: Entity, current: UnitOrder) {
-    world.orders.insert(
-        entity,
-        Orders {
-            current,
-            cooldown: 0,
-            release_cooldown: 0,
-            demoted: None,
-            pending: None,
-            immediate: None,
-        },
-    );
+fn one_hero(hero: HeroId) -> (World, Entity) {
+    let mut world = World::new();
+    let e = spawn_hero(&mut world, Team::Radiant, hero, Vec2::from_ints(5000, 5000));
+    (world, e)
+}
+
+fn two_heroes(h1: HeroId, team2: Team, h2: HeroId, dx: i32) -> (World, Entity, Entity) {
+    let (mut world, a) = one_hero(h1);
+    let b = spawn_hero(&mut world, team2, h2, Vec2::from_ints(5000 + dx, 5000));
+    (world, a, b)
 }
 
 fn order_attack(world: &mut World, attacker: Entity, target: Entity) {
     let last_seen = world.pos(target).expect("target pos");
-    set_order(world, attacker, UnitOrder::Attack { target, last_seen });
+    world.set_order(attacker, UnitOrder::Attack { target, last_seen });
 }
 
 fn order_move(world: &mut World, entity: Entity, pos: Vec2) {
-    set_order(world, entity, UnitOrder::Move { pos });
+    world.set_order(entity, UnitOrder::Move { pos });
 }
 
 fn world_hash(world: &World) -> u64 {
@@ -65,13 +54,7 @@ fn give_mana(world: &mut World, entity: Entity, mana: i32) {
 
 #[test]
 fn arcane_blink_restores_hp_and_mana_on_land_and_respects_9s_cd() {
-    let mut world = World::new();
-    let hero = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::LION,
-        Vec2::from_ints(5000, 5000),
-    );
+    let (mut world, hero) = one_hero(HeroId::LION);
     hand_item(&mut world, hero, ItemId::ARCANE_BLINK, 0);
     world.settle();
 
@@ -105,13 +88,7 @@ fn arcane_blink_restores_hp_and_mana_on_land_and_respects_9s_cd() {
 
 #[test]
 fn swift_blink_grants_phased_ms_and_agility_buff_on_land() {
-    let mut world = World::new();
-    let hero = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::SVEN,
-        Vec2::from_ints(5000, 5000),
-    );
+    let (mut world, hero) = one_hero(HeroId::SVEN);
     hand_item(&mut world, hero, ItemId::SWIFT_BLINK, 0);
     world.settle();
 
@@ -155,19 +132,7 @@ fn swift_blink_grants_phased_ms_and_agility_buff_on_land() {
 
 #[test]
 fn overwhelming_blink_deals_str_scaled_burst_slow_and_dot_on_land() {
-    let mut world = World::new();
-    let caster = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::PUDGE,
-        Vec2::from_ints(5000, 5000),
-    );
-    let foe = spawn_hero(
-        &mut world,
-        Team::Dire,
-        HeroId::LION,
-        Vec2::from_ints(5700, 5000),
-    );
+    let (mut world, caster, foe) = two_heroes(HeroId::PUDGE, Team::Dire, HeroId::LION, 700);
     hand_item(&mut world, caster, ItemId::OVERWHELMING_BLINK, 0);
     world.settle();
 
@@ -208,13 +173,7 @@ fn overwhelming_blink_deals_str_scaled_burst_slow_and_dot_on_land() {
 
 #[test]
 fn force_staff_pushes_unit_along_facing_and_fells_trees_along_path() {
-    let mut world = World::new();
-    let hero = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::LION,
-        Vec2::from_ints(5000, 5000),
-    );
+    let (mut world, hero) = one_hero(HeroId::LION);
     hand_item(&mut world, hero, ItemId::FORCE_STAFF, 0);
     give_mana(&mut world, hero, 500);
     // Face +X (angle 0) and plant a tree directly ahead at (5250, 5000).
@@ -245,19 +204,7 @@ fn force_staff_pushes_unit_along_facing_and_fells_trees_along_path() {
 
 #[test]
 fn hurricane_pike_ally_pushes_and_enemy_pushes_both_apart_with_unlimited_range() {
-    let mut world = World::new();
-    let ranged = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::SHADOW_FIEND,
-        Vec2::from_ints(5000, 5000),
-    );
-    let foe = spawn_hero(
-        &mut world,
-        Team::Dire,
-        HeroId::PUDGE,
-        Vec2::from_ints(5300, 5000),
-    );
+    let (mut world, ranged, foe) = two_heroes(HeroId::SHADOW_FIEND, Team::Dire, HeroId::PUDGE, 300);
     hand_item(&mut world, ranged, ItemId::HURRICANE_PIKE, 0);
     give_mana(&mut world, ranged, 500);
     world.settle();
@@ -291,19 +238,7 @@ fn hurricane_pike_ally_pushes_and_enemy_pushes_both_apart_with_unlimited_range()
 
 #[test]
 fn harpoon_pulls_caster_and_enemy_together_and_procs_echo_double_strike() {
-    let mut world = World::new();
-    let melee = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::SVEN,
-        Vec2::from_ints(5000, 5000),
-    );
-    let foe = spawn_hero(
-        &mut world,
-        Team::Dire,
-        HeroId::LION,
-        Vec2::from_ints(5600, 5000),
-    );
+    let (mut world, melee, foe) = two_heroes(HeroId::SVEN, Team::Dire, HeroId::LION, 600);
     hand_item(&mut world, melee, ItemId::HARPOON, 0);
     give_mana(&mut world, melee, 500);
     world.settle();
@@ -341,19 +276,7 @@ fn harpoon_pulls_caster_and_enemy_together_and_procs_echo_double_strike() {
 
 #[test]
 fn caduceus_pushes_and_procs_separate_enemy_damage_slow_and_ally_heal_haste() {
-    let mut world = World::new();
-    let lion = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::LION,
-        Vec2::from_ints(5000, 5000),
-    );
-    let ally = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::SVEN,
-        Vec2::from_ints(5150, 5000),
-    );
+    let (mut world, lion, ally) = two_heroes(HeroId::LION, Team::Radiant, HeroId::SVEN, 150);
     let foe = spawn_hero(
         &mut world,
         Team::Dire,
@@ -418,19 +341,7 @@ fn caduceus_pushes_and_procs_separate_enemy_damage_slow_and_ally_heal_haste() {
 
 #[test]
 fn cyclone_euls_basic_dispels_invulnerables_and_deals_50_drop_damage_on_enemy_only() {
-    let mut world = World::new();
-    let caster = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::LION,
-        Vec2::from_ints(5000, 5000),
-    );
-    let ally = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::SVEN,
-        Vec2::from_ints(5200, 5000),
-    );
+    let (mut world, caster, ally) = two_heroes(HeroId::LION, Team::Radiant, HeroId::SVEN, 200);
     let foe = spawn_hero(
         &mut world,
         Team::Dire,
@@ -489,8 +400,8 @@ fn cyclone_euls_basic_dispels_invulnerables_and_deals_50_drop_damage_on_enemy_on
     );
 
     // Enemy cast deals 50 Magical drop damage on landing!
-    set_order(&mut world, caster, UnitOrder::Stand);
-    set_order(&mut world, foe, UnitOrder::Stand);
+    world.set_order(caster, UnitOrder::Stand);
+    world.set_order(foe, UnitOrder::Stand);
     world.inventory.get_mut(caster).expect("bag").slots[0]
         .as_mut()
         .expect("slot")
@@ -510,19 +421,7 @@ fn cyclone_euls_basic_dispels_invulnerables_and_deals_50_drop_damage_on_enemy_on
 
 #[test]
 fn wind_waker_casts_on_ally_and_allows_self_movement_during_cyclone() {
-    let mut world = World::new();
-    let caster = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::LION,
-        Vec2::from_ints(5000, 5000),
-    );
-    let ally = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::SVEN,
-        Vec2::from_ints(5200, 5000),
-    );
+    let (mut world, caster, ally) = two_heroes(HeroId::LION, Team::Radiant, HeroId::SVEN, 200);
     hand_item(&mut world, caster, ItemId::WIND_WAKER, 0);
     give_mana(&mut world, caster, 1000);
     world.settle();
@@ -558,19 +457,7 @@ fn wind_waker_casts_on_ally_and_allows_self_movement_during_cyclone() {
 
 #[test]
 fn linkens_sphere_blocks_enemy_cast_passively_and_transfers_block_to_ally() {
-    let mut world = World::new();
-    let lion = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::LION,
-        Vec2::from_ints(5000, 5000),
-    );
-    let holder = spawn_hero(
-        &mut world,
-        Team::Dire,
-        HeroId::PUDGE,
-        Vec2::from_ints(5300, 5000),
-    );
+    let (mut world, lion, holder) = two_heroes(HeroId::LION, Team::Dire, HeroId::PUDGE, 300);
     let ally = spawn_hero(
         &mut world,
         Team::Dire,
@@ -624,19 +511,7 @@ fn linkens_sphere_blocks_enemy_cast_passively_and_transfers_block_to_ally() {
 
 #[test]
 fn lotus_orb_dispels_and_reflects_enemy_spell_and_item_without_infinite_loop() {
-    let mut world = World::new();
-    let lion = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::LION,
-        Vec2::from_ints(5000, 5000),
-    );
-    let target = spawn_hero(
-        &mut world,
-        Team::Dire,
-        HeroId::PUDGE,
-        Vec2::from_ints(5300, 5000),
-    );
+    let (mut world, lion, target) = two_heroes(HeroId::LION, Team::Dire, HeroId::PUDGE, 300);
     hand_item(&mut world, lion, ItemId::LOTUS_ORB, 0);
     hand_item(&mut world, target, ItemId::LOTUS_ORB, 0);
     world.abilities.get_mut(lion).expect("book").slots[1].level = 1; // Hex
@@ -702,19 +577,7 @@ fn lotus_orb_dispels_and_reflects_enemy_spell_and_item_without_infinite_loop() {
 
 #[test]
 fn shadow_amulet_fades_into_invis_with_slow_and_breaks_on_attack() {
-    let mut world = World::new();
-    let hero = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::LION,
-        Vec2::from_ints(5000, 5000),
-    );
-    let foe = spawn_hero(
-        &mut world,
-        Team::Dire,
-        HeroId::PUDGE,
-        Vec2::from_ints(5200, 5000),
-    );
+    let (mut world, hero, foe) = two_heroes(HeroId::LION, Team::Dire, HeroId::PUDGE, 200);
     hand_item(&mut world, hero, ItemId::SHADOW_AMULET, 0);
     world.settle();
 
@@ -738,19 +601,7 @@ fn shadow_amulet_fades_into_invis_with_slow_and_breaks_on_attack() {
 
 #[test]
 fn glimmer_cape_fades_into_invis_with_ms_and_absorbs_375_magic_barrier() {
-    let mut world = World::new();
-    let hero = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::LION,
-        Vec2::from_ints(5000, 5000),
-    );
-    let foe = spawn_hero(
-        &mut world,
-        Team::Dire,
-        HeroId::PUDGE,
-        Vec2::from_ints(5200, 5000),
-    );
+    let (mut world, hero, foe) = two_heroes(HeroId::LION, Team::Dire, HeroId::PUDGE, 200);
     hand_item(&mut world, hero, ItemId::GLIMMER_CAPE, 0);
     give_mana(&mut world, hero, 500);
     world.settle();
@@ -786,19 +637,7 @@ fn glimmer_cape_fades_into_invis_with_ms_and_absorbs_375_magic_barrier() {
 
 #[test]
 fn shadow_blade_grants_phased_invis_and_175_backstab_damage() {
-    let mut world = World::new();
-    let hero = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::SVEN,
-        Vec2::from_ints(5000, 5000),
-    );
-    let foe = spawn_hero(
-        &mut world,
-        Team::Dire,
-        HeroId::PUDGE,
-        Vec2::from_ints(5100, 5000),
-    );
+    let (mut world, hero, foe) = two_heroes(HeroId::SVEN, Team::Dire, HeroId::PUDGE, 100);
     hand_item(&mut world, hero, ItemId::SHADOW_BLADE, 0);
     give_mana(&mut world, hero, 500);
     world.settle();
@@ -826,19 +665,7 @@ fn shadow_blade_grants_phased_invis_and_175_backstab_damage() {
 
 #[test]
 fn silver_edge_deals_300_backstab_damage_and_applies_break() {
-    let mut world = World::new();
-    let hero = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::SVEN,
-        Vec2::from_ints(5000, 5000),
-    );
-    let foe = spawn_hero(
-        &mut world,
-        Team::Dire,
-        HeroId::PUDGE,
-        Vec2::from_ints(5100, 5000),
-    );
+    let (mut world, hero, foe) = two_heroes(HeroId::SVEN, Team::Dire, HeroId::PUDGE, 100);
     hand_item(&mut world, hero, ItemId::SILVER_EDGE, 0);
     give_mana(&mut world, hero, 500);
     world.settle();
@@ -868,19 +695,7 @@ fn silver_edge_deals_300_backstab_damage_and_applies_break() {
 
 #[test]
 fn dust_of_appearance_reveals_invis_lingers_in_zone_deals_damage_and_slows() {
-    let mut world = World::new();
-    let seeker = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::SVEN,
-        Vec2::from_ints(5000, 5000),
-    );
-    let stealth = spawn_hero(
-        &mut world,
-        Team::Dire,
-        HeroId::LION,
-        Vec2::from_ints(5300, 5000),
-    );
+    let (mut world, seeker, stealth) = two_heroes(HeroId::SVEN, Team::Dire, HeroId::LION, 300);
     hand_item(&mut world, seeker, ItemId::DUST_OF_APPEARANCE, 1);
     hand_item(&mut world, stealth, ItemId::SHADOW_BLADE, 0);
     give_mana(&mut world, stealth, 500);
@@ -916,19 +731,7 @@ fn dust_of_appearance_reveals_invis_lingers_in_zone_deals_damage_and_slows() {
 
 #[test]
 fn gem_of_true_sight_grants_carried_true_sight_active_scan_and_drops_on_death() {
-    let mut world = World::new();
-    let carrier = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::SVEN,
-        Vec2::from_ints(5000, 5000),
-    );
-    let stealth = spawn_hero(
-        &mut world,
-        Team::Dire,
-        HeroId::LION,
-        Vec2::from_ints(5500, 5000),
-    );
+    let (mut world, carrier, stealth) = two_heroes(HeroId::SVEN, Team::Dire, HeroId::LION, 500);
     hand_item(&mut world, carrier, ItemId::GEM_OF_TRUE_SIGHT, 0);
     hand_item(&mut world, stealth, ItemId::SHADOW_BLADE, 0);
     give_mana(&mut world, stealth, 500);
@@ -981,19 +784,7 @@ fn gem_of_true_sight_grants_carried_true_sight_active_scan_and_drops_on_death() 
 
 #[test]
 fn smoke_of_deceit_disguises_allies_immune_to_true_sight_and_breaks_at_1025() {
-    let mut world = World::new();
-    let user = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::LION,
-        Vec2::from_ints(5000, 5000),
-    );
-    let ally = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::SVEN,
-        Vec2::from_ints(5200, 5000),
-    );
+    let (mut world, user, ally) = two_heroes(HeroId::LION, Team::Radiant, HeroId::SVEN, 200);
     let foe = spawn_hero(
         &mut world,
         Team::Dire,
@@ -1044,19 +835,7 @@ fn smoke_of_deceit_disguises_allies_immune_to_true_sight_and_breaks_at_1025() {
 
 #[test]
 fn caduceus_active_force_applies_effects_without_consuming_passive_cd() {
-    let mut world = World::new();
-    let caster = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::LION,
-        Vec2::from_ints(5000, 5000),
-    );
-    let foe = spawn_hero(
-        &mut world,
-        Team::Dire,
-        HeroId::SVEN,
-        Vec2::from_ints(5300, 5000),
-    );
+    let (mut world, caster, foe) = two_heroes(HeroId::LION, Team::Dire, HeroId::SVEN, 300);
     hand_item(&mut world, caster, ItemId::CADUCEUS, 0);
     give_mana(&mut world, caster, 500);
     world.settle();
@@ -1113,19 +892,7 @@ fn caduceus_active_force_applies_effects_without_consuming_passive_cd() {
 
 #[test]
 fn lotus_orb_reflects_cross_wave_items_without_blocking_or_looping() {
-    let mut world = World::new();
-    let caster = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::LION,
-        Vec2::from_ints(5000, 5000),
-    );
-    let foe = spawn_hero(
-        &mut world,
-        Team::Dire,
-        HeroId::SVEN,
-        Vec2::from_ints(5300, 5000),
-    );
+    let (mut world, caster, foe) = two_heroes(HeroId::LION, Team::Dire, HeroId::SVEN, 300);
     let skypiercer = bota_core::item_by_key("item_skypiercer").expect("skypiercer");
     {
         let bag = world.inventory.get_mut(caster).expect("bag");
@@ -1136,14 +903,8 @@ fn lotus_orb_reflects_cross_wave_items_without_blocking_or_looping() {
     give_mana(&mut world, caster, 1000);
     give_mana(&mut world, foe, 1000);
     // Put Echo Shell on BOTH heroes to also prove zero infinite reflection loop!
-    world.put_modifier(
-        foe,
-        Modifier::new(ModifierKind::EchoShell, Some(foe), None, Some(150)),
-    );
-    world.put_modifier(
-        caster,
-        Modifier::new(ModifierKind::EchoShell, Some(caster), None, Some(150)),
-    );
+    super::support::put_from(&mut world, foe, ModifierKind::EchoShell, foe, 150);
+    super::support::put_from(&mut world, caster, ModifierKind::EchoShell, caster, 150);
     world.settle();
 
     let mut events = Vec::new();
@@ -1227,19 +988,7 @@ fn all_wave_c_items_recipes_and_state_hash_determinism() {
 
     // Determinism check: two identical worlds running Wave C items produce identical state hashes.
     let run_once = || {
-        let mut world = World::new();
-        let a = spawn_hero(
-            &mut world,
-            Team::Radiant,
-            HeroId::LION,
-            Vec2::from_ints(5000, 5000),
-        );
-        let b = spawn_hero(
-            &mut world,
-            Team::Dire,
-            HeroId::PUDGE,
-            Vec2::from_ints(5300, 5000),
-        );
+        let (mut world, a, b) = two_heroes(HeroId::LION, Team::Dire, HeroId::PUDGE, 300);
         hand_item(&mut world, a, ItemId::DUST_OF_APPEARANCE, 1);
         hand_item(&mut world, b, ItemId::SHADOW_BLADE, 0);
         give_mana(&mut world, b, 500);
@@ -1261,31 +1010,13 @@ fn all_wave_c_items_recipes_and_state_hash_determinism() {
 
 #[test]
 fn lotus_orb_vs_lotus_orb_projectile_reflects_once_no_ping_pong() {
-    let mut world = World::new();
-    let caster = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::LION,
-        Vec2::from_ints(5000, 5000),
-    );
-    let target = spawn_hero(
-        &mut world,
-        Team::Dire,
-        HeroId::PUDGE,
-        Vec2::from_ints(5400, 5000),
-    );
+    let (mut world, caster, target) = two_heroes(HeroId::LION, Team::Dire, HeroId::PUDGE, 400);
     let eblade = bota_core::item_by_key("item_ethereal_blade").expect("item_ethereal_blade");
     hand_item(&mut world, caster, eblade, 0);
     give_mana(&mut world, caster, 1000);
     give_mana(&mut world, target, 1000);
-    world.put_modifier(
-        caster,
-        Modifier::new(ModifierKind::EchoShell, Some(caster), None, Some(300)),
-    );
-    world.put_modifier(
-        target,
-        Modifier::new(ModifierKind::EchoShell, Some(target), None, Some(300)),
-    );
+    super::support::put_from(&mut world, caster, ModifierKind::EchoShell, caster, 300);
+    super::support::put_from(&mut world, target, ModifierKind::EchoShell, target, 300);
     world.settle();
 
     let caster_hp_before = world.health.get(caster).expect("hp").hp;
@@ -1312,13 +1043,7 @@ fn lotus_orb_vs_lotus_orb_projectile_reflects_once_no_ping_pong() {
 
 #[test]
 fn lotus_orb_reflects_out_of_range_enemy_cast() {
-    let mut world = World::new();
-    let caster = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::LION,
-        Vec2::from_ints(5000, 5000),
-    );
+    let (mut world, caster) = one_hero(HeroId::LION);
     // Base Dagon cast range is 650; Aether Lens adds +225 -> 875.
     // Place target 800 units away: in caster's range, outside target's base range.
     let target = spawn_hero(
@@ -1343,10 +1068,7 @@ fn lotus_orb_reflects_out_of_range_enemy_cast() {
         ));
     }
     give_mana(&mut world, caster, 1000);
-    world.put_modifier(
-        target,
-        Modifier::new(ModifierKind::EchoShell, Some(target), None, Some(300)),
-    );
+    super::support::put_from(&mut world, target, ModifierKind::EchoShell, target, 300);
     world.settle();
 
     let caster_hp_before = world.health.get(caster).expect("hp").hp;
@@ -1365,19 +1087,7 @@ fn lotus_orb_reflects_out_of_range_enemy_cast() {
 
 #[test]
 fn status_resistance_applies_once_not_squared_on_wave_c_debuffs() {
-    let mut world = World::new();
-    let caster = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::LION,
-        Vec2::from_ints(5000, 5000),
-    );
-    let target = spawn_hero(
-        &mut world,
-        Team::Dire,
-        HeroId::PUDGE,
-        Vec2::from_ints(5300, 5000),
-    );
+    let (mut world, caster, target) = two_heroes(HeroId::LION, Team::Dire, HeroId::PUDGE, 300);
     // Grant 50% Status Resistance to target.
     let mut mods = crate::game::AppliedModifiers::default();
     mods.push(crate::game::AppliedModifier {
@@ -1421,19 +1131,7 @@ fn status_resistance_applies_once_not_squared_on_wave_c_debuffs() {
 
 #[test]
 fn reflected_projectile_is_blocked_by_linkens_sphere_on_caster() {
-    let mut world = World::new();
-    let caster = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::LION,
-        Vec2::from_ints(5000, 5000),
-    );
-    let target = spawn_hero(
-        &mut world,
-        Team::Dire,
-        HeroId::PUDGE,
-        Vec2::from_ints(5400, 5000),
-    );
+    let (mut world, caster, target) = two_heroes(HeroId::LION, Team::Dire, HeroId::PUDGE, 400);
     let eblade = bota_core::item_by_key("item_ethereal_blade").expect("item_ethereal_blade");
     {
         let bag = world.inventory.get_mut(caster).expect("bag");
@@ -1446,10 +1144,7 @@ fn reflected_projectile_is_blocked_by_linkens_sphere_on_caster() {
         ));
     }
     give_mana(&mut world, caster, 1000);
-    world.put_modifier(
-        target,
-        Modifier::new(ModifierKind::EchoShell, Some(target), None, Some(300)),
-    );
+    super::support::put_from(&mut world, target, ModifierKind::EchoShell, target, 300);
     world.settle();
 
     let caster_hp_before = world.health.get(caster).expect("hp").hp;
@@ -1603,13 +1298,7 @@ fn c2_observer_ward_kill_grants_scaling_unreliable_gold_shared_xp_and_credits_tr
 
 #[test]
 fn h1_backpack_stash_and_courier_cooldowns_tick_at_half_rate() {
-    let mut world = World::new();
-    let hero = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::LION,
-        Vec2::from_ints(5000, 5000),
-    );
+    let (mut world, hero) = one_hero(HeroId::LION);
     let seat_idx = world
         .seats
         .iter()
@@ -1689,19 +1378,7 @@ fn h2_gem_of_true_sight_starts_with_initial_stock_one() {
 
 #[test]
 fn h3_dust_pierces_bkb_damage_and_slows_only_invisible_units() {
-    let mut world = World::new();
-    let seeker = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::SVEN,
-        Vec2::from_ints(5000, 5000),
-    );
-    let visible_bkb = spawn_hero(
-        &mut world,
-        Team::Dire,
-        HeroId::LION,
-        Vec2::from_ints(5200, 5000),
-    );
+    let (mut world, seeker, visible_bkb) = two_heroes(HeroId::SVEN, Team::Dire, HeroId::LION, 200);
     let stealth = spawn_hero(
         &mut world,
         Team::Dire,
@@ -1771,13 +1448,7 @@ fn h4_illusion_rune_is_in_power_rotation_and_spawns_two_75s_illusions() {
     );
     assert_eq!(bota_core::POWER_ROTATION.iter().count(), 7);
 
-    let mut world = World::new();
-    let hero = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::SVEN,
-        Vec2::from_ints(5000, 5000),
-    );
+    let (mut world, hero) = one_hero(HeroId::SVEN);
     world.settle();
     world.activate_rune(hero, RuneKind::Illusion, 0, false);
 
@@ -1844,19 +1515,8 @@ fn m2_smoke_of_deceit_cooldown_is_2s_and_spreads_within_300u_for_2s_once_per_cas
         "Smoke of Deceit cast cooldown must be 2.00s (60 ticks)"
     );
 
-    let mut world = World::new();
-    let user = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::LION,
-        Vec2::from_ints(5000, 5000),
-    );
-    let ally_initial = spawn_hero(
-        &mut world,
-        Team::Radiant,
-        HeroId::SVEN,
-        Vec2::from_ints(5200, 5000),
-    );
+    let (mut world, user, ally_initial) =
+        two_heroes(HeroId::LION, Team::Radiant, HeroId::SVEN, 200);
     // Outside 1200u initial radius; will walk within 300u of ally_initial during the 2.0s spread.
     let ally_late = spawn_hero(
         &mut world,

@@ -98,19 +98,13 @@ fn a_hook_executes_non_ancient_creeps_and_passes_ancients() {
         let (mut world, pudge, old) = pudge_and_a_mark(600);
         world.despawn(old);
         let creep = world.spawn_unit(def, Team::Dire, Vec2::from_ints(5600, 5000));
-        world.put_modifier(
-            creep,
-            Modifier::new(ModifierKind::Stunned, None, None, Some(120)),
-        );
+        put_on(&mut world, creep, ModifierKind::Stunned, 120);
         world.settle();
         let before = world.health.get(creep).expect("a live creep").hp;
         let damage_bounty = (!def.ancient).then(|| damage_kill_bounty(&world, pudge, creep));
         cast(&mut world, 0, Target::Pos(Vec2::from_ints(6000, 5000)));
         until_the_hook_flies(&mut world);
-        world.put_modifier(
-            pudge,
-            Modifier::new(ModifierKind::Stunned, None, None, Some(120)),
-        );
+        put_on(&mut world, pudge, ModifierKind::Stunned, 120);
         let events: Vec<_> = (0..80).flat_map(|_| world.step()).collect();
         if def.ancient {
             assert_eq!(
@@ -221,10 +215,7 @@ fn a_hook_execution_leaves_camp_mates_asleep_but_a_damage_kill_wakes_them() {
 fn a_hook_saves_an_allied_creep_without_damage_or_execution() {
     let (mut world, pudge, creep) = pudge_and_a_mark(600);
     world.set_team(creep, Team::Radiant);
-    world.put_modifier(
-        creep,
-        Modifier::new(ModifierKind::Stunned, None, None, Some(120)),
-    );
+    put_on(&mut world, creep, ModifierKind::Stunned, 120);
     let before = world.health.get(creep).expect("a live ally").hp;
     cast(&mut world, 0, Target::Pos(Vec2::from_ints(6000, 5000)));
     run(&mut world, 80);
@@ -315,10 +306,7 @@ fn a_hook_passes_invulnerable_and_fortified_creeps_of_either_side() {
             let before = world.pos(creep);
             cast(&mut world, 0, Target::Pos(Vec2::from_ints(6000, 5000)));
             until_the_hook_flies(&mut world);
-            world.put_modifier(
-                pudge,
-                Modifier::new(ModifierKind::Stunned, None, None, Some(120)),
-            );
+            put_on(&mut world, pudge, ModifierKind::Stunned, 120);
             run(&mut world, 80);
             assert!(world.alive(creep), "protected creep lives");
             assert_eq!(world.pos(creep), before, "Hook passes protected creeps");
@@ -514,10 +502,7 @@ fn the_rot_slows_half_a_second_past_leaving_it_and_burns_no_more() {
     world.transform.get_mut(mark).expect("standing").pos =
         world.pos(pudge).expect("Pudge stands") + Vec2::from_ints(rules::ROT_RADIUS + 300, 0);
     // Held there, it walks back into nothing.
-    world.put_modifier(
-        mark,
-        Modifier::new(ModifierKind::Stunned, None, None, Some(60)),
-    );
+    put_on(&mut world, mark, ModifierKind::Stunned, 60);
     let left = world.health.get(mark).expect("standing").hp;
     run(&mut world, 13);
     assert!(rotting(&world, mark), "still slowed a while out of it");
@@ -581,9 +566,12 @@ fn a_flesh_heap_stack_lands_with_its_health() {
 fn switching_rot_on_breaks_invisibility() {
     let (mut world, pudge, _mark) = pudge_and_a_mark(1500);
     set_level(&mut world, pudge, 1, 1);
-    world.put_modifier(
+    super::support::put_from(
+        &mut world,
         pudge,
-        Modifier::new(ModifierKind::RuneInvisibility, Some(pudge), None, Some(900)),
+        ModifierKind::RuneInvisibility,
+        pudge,
+        900,
     );
     run(&mut world, 30);
     cast(&mut world, 1, Target::None);
@@ -1196,10 +1184,7 @@ fn a_hook_shows_its_side_where_it_latched_for_four_seconds() {
         SlotId(2),
         HeroId::SHADOW_FIEND,
     );
-    world.put_modifier(
-        watcher,
-        Modifier::new(ModifierKind::Stunned, None, None, Some(400)),
-    );
+    put_on(&mut world, watcher, ModifierKind::Stunned, 400);
     world.settle();
     world.step();
     let seen = |world: &World| {
@@ -1687,10 +1672,7 @@ fn a_dismember_lets_go_of_a_creep_its_glyph_fortifies() {
     world.fill_pools(pudge);
     dismember(&mut world, creep);
     assert!(world.is_channelling(pudge), "it takes hold");
-    world.put_modifier(
-        creep,
-        Modifier::new(ModifierKind::Fortified, None, None, Some(150)),
-    );
+    put_on(&mut world, creep, ModifierKind::Fortified, 150);
     run(&mut world, 2);
     assert!(
         !world.is_channelling(pudge),
@@ -1726,10 +1708,7 @@ fn a_dismember_keeps_what_it_holds_seen_through_an_invisibility_rune() {
     set_level(&mut world, pudge, 3, 1);
     world.fill_pools(pudge);
     dismember(&mut world, mark);
-    world.put_modifier(
-        mark,
-        Modifier::new(ModifierKind::RuneInvisibility, Some(mark), None, Some(1200)),
-    );
+    super::support::put_from(&mut world, mark, ModifierKind::RuneInvisibility, mark, 1200);
     run(&mut world, bota_core::INVISIBILITY_FADE_TICKS + 3);
     assert!(world.is_channelling(pudge), "still held");
     assert!(

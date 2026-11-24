@@ -8,58 +8,31 @@ use bota_proto::{
 
 use super::hero_harness::{
     HeroTestFixture, give_item, give_spell_block, grant_scepter, grant_shard, grant_talent, hp_of,
-    stats_of,
+    set_level_and_skills, stats_of,
 };
-use crate::game::{Entity, Level, Modifier, World, wire_id};
+use crate::game::{Entity, Modifier, World, wire_id};
 
 fn set_necro_skills(world: &mut World, hero: Entity, hero_level: u8, qwer: [u8; 4]) {
-    world.level.insert(hero, Level(hero_level));
-    if let Some(seat) = world.seats.iter_mut().find(|s| s.unit == Some(hero)) {
-        seat.level = hero_level;
-    }
-    if let Some(book) = world.abilities.get_mut(hero) {
-        book.slots[0].level = qwer[0];
-        book.slots[1].level = qwer[1];
-        book.slots[2].level = qwer[2];
-        book.slots[4].level = qwer[3];
-    }
-    world.refresh_stats();
-    if let Some(stats) = world.stats.get(hero).copied() {
-        if let Some(hp) = world.health.get_mut(hero) {
-            hp.hp = stats.max_hp;
-        }
-        if let Some(mp) = world.mana.get_mut(hero) {
-            mp.mana = stats.max_mana;
-        }
-    }
+    set_level_and_skills(
+        world,
+        hero,
+        hero_level,
+        [qwer[0], qwer[1], qwer[2], 0, qwer[3]],
+    );
 }
 
 #[test]
-fn necrophos_spawns_with_742_stats_and_five_slotted_abilities() {
+fn necrophos_shard_unlocks_death_seeker() {
     let mut f = HeroTestFixture::new(HeroId::NECROPHOS, 400);
-    let st = stats_of(&f.world, f.hero);
-    assert_eq!(st.attributes.strength.to_int(), 18);
-    assert_eq!(st.attributes.agility.to_int(), 12);
-    assert_eq!(st.attributes.intelligence.to_int(), 23);
-    assert_eq!(st.move_speed.to_int(), 280);
-    assert_eq!(st.attack_range.to_int(), 500);
-    assert_eq!(st.damage, 49);
-    assert_eq!(st.damage_spread, 4);
-
-    let book = f.world.abilities.get(f.hero).expect("book");
-    assert_eq!(book.slots[0].id, AbilityId::DEATH_PULSE);
-    assert_eq!(book.slots[1].id, AbilityId::GHOST_SHROUD);
-    assert_eq!(book.slots[2].id, AbilityId::HEARTSTOPPER_AURA);
-    assert_eq!(book.slots[3].id, AbilityId::DEATH_SEEKER);
     assert_eq!(
-        book.slots[3].level, 0,
-        "Shard ability unlearned without Shard"
+        f.world.abilities.get(f.hero).expect("book").slots[3].level,
+        0
     );
-    assert_eq!(book.slots[4].id, AbilityId::REAPERS_SCYTHE);
-
     grant_shard(&mut f.world, f.hero);
-    let book = f.world.abilities.get(f.hero).expect("book");
-    assert_eq!(book.slots[3].level, 1, "Shard unlocks Death Seeker");
+    assert_eq!(
+        f.world.abilities.get(f.hero).expect("book").slots[3].level,
+        1
+    );
 }
 
 #[test]

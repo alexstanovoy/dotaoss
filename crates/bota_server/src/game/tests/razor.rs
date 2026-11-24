@@ -1,11 +1,14 @@
 //! Razor (`npc_dota_hero_razor`) Dota 7.42 end-to-end tests.
 
-use bota_core::{ModifierKind, Talent, rules};
-use bota_proto::{DamageKind, EffectId, Fixed, HeroId, Order, Target, Team, UnitKind, Vec2};
+use bota_core::{ModifierKind, Talent};
+use bota_proto::{EffectId, Fixed, HeroId, Order, Target, Team, UnitKind, Vec2};
 
-use crate::game::{Dispel, DispelPower, Entity, Hit, Modifier, World, wire_id};
+use crate::game::{Dispel, DispelPower, Entity, wire_id};
 
-use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, grant_talent, stats_of};
+use super::hero_harness::{
+    HeroTestFixture, grant_scepter, grant_shard, grant_talent, push_attack_hit, spawn_creep,
+    stats_of,
+};
 
 const PLASMA: u8 = 0;
 const LINK: u8 = 1;
@@ -16,41 +19,13 @@ fn razor_fixture(enemy_offset: i32) -> HeroTestFixture {
 }
 
 fn has_effect(fx: &HeroTestFixture, entity: Entity, effect: EffectId) -> bool {
-    fx.has_modifier(entity, |m| m.kind.effect_id() == effect)
-}
-
-fn spawn_creep(world: &mut World, team: Team, pos: Vec2) -> Entity {
-    let creep = world.spawn_unit(&bota_core::MELEE_CREEP, team, pos);
-    world.refresh_stats();
-    creep
-}
-
-fn push_attack_hit(world: &mut World, attacker: Entity, target: Entity, amount: i32) {
-    let mut hit = Hit::spell(
-        Some(attacker),
-        None,
-        target,
-        amount,
-        DamageKind::Physical,
-        rules::NOMINAL_BP,
-    );
-    hit.attack = true;
-    hit.spell = false;
-    world.hits.push_back(hit);
-    world.step();
+    fx.has_effect(entity, effect)
 }
 
 #[test]
 fn razor_base_stats_innate_unstable_current_break_and_generic_talents() {
     let mut fx = razor_fixture(1200);
     let s1 = stats_of(&fx.world, fx.hero);
-    assert_eq!(s1.attributes.strength, Fixed::from_int(22));
-    assert_eq!(s1.attributes.agility, Fixed::from_int(24));
-    assert_eq!(s1.attributes.intelligence, Fixed::from_int(21));
-    assert_eq!(s1.armor, bota_core::agility_armor(s1.attributes));
-    assert_eq!(s1.damage, 44);
-    assert_eq!(s1.damage_spread, 12);
-    assert_eq!(s1.attack_range, Fixed::from_int(475));
     // Base 280 MS * (1 + 1% at L1) = 282.8
     assert_eq!(s1.move_speed, Fixed::from_ratio(280 * 101, 100));
 
@@ -61,10 +36,7 @@ fn razor_base_stats_innate_unstable_current_break_and_generic_talents() {
     assert_eq!(s20.move_speed, Fixed::from_int(336));
 
     // Break suspends Unstable Current -> back to 280 MS.
-    fx.world.put_modifier(
-        fx.hero,
-        Modifier::new(ModifierKind::Broken, Some(fx.foe), None, Some(30)),
-    );
+    super::support::put_from(&mut fx.world, fx.hero, ModifierKind::Broken, fx.foe, 30);
     fx.step(1);
     assert_eq!(
         stats_of(&fx.world, fx.hero).move_speed,
@@ -94,14 +66,8 @@ fn razor_plasma_field_double_hit_distance_scaling_dispel_immunity_and_talents() 
     let near = fx.spawn_seated(2, Team::Dire, HeroId::PUDGE, (120, 0));
     let far = fx.foe;
     // Keep both targets stationary at 120u and 650u during the distance-scaling test.
-    fx.world.put_modifier(
-        near,
-        Modifier::new(ModifierKind::Rooted, None, None, Some(100)),
-    );
-    fx.world.put_modifier(
-        far,
-        Modifier::new(ModifierKind::Rooted, None, None, Some(100)),
-    );
+    super::support::put_on(&mut fx.world, near, ModifierKind::Rooted, 100);
+    super::support::put_on(&mut fx.world, far, ModifierKind::Rooted, 100);
     let near_hp0 = fx.hp(near);
     let far_hp0 = fx.hp(far);
 
@@ -132,15 +98,9 @@ fn razor_plasma_field_double_hit_distance_scaling_dispel_immunity_and_talents() 
 
     // Under 7.33+ Debuff Immunity: Magical damage passes through with +60% MR (reduced),
     // while the slow debuff is suppressed.
-    fx.world.put_modifier(
-        fx.hero,
-        Modifier::new(ModifierKind::Disarmed, Some(far), None, Some(400)),
-    );
+    super::support::put_from(&mut fx.world, fx.hero, ModifierKind::Disarmed, far, 400);
     fx.step(310); // wait for CD
-    fx.world.put_modifier(
-        far,
-        Modifier::new(ModifierKind::SpellImmunity, Some(far), None, Some(100)),
-    );
+    super::support::put_from(&mut fx.world, far, ModifierKind::SpellImmunity, far, 100);
     fx.world.refresh_stats();
     let immune_hp = fx.hp(far);
     let immune_ms = stats_of(&fx.world, far).move_speed;
@@ -163,17 +123,14 @@ fn razor_plasma_field_double_hit_distance_scaling_dispel_immunity_and_talents() 
     fx2.set_level_and_skills(fx2.hero, 25, [4, 0, 0, 0]);
     grant_talent(&mut fx2.world, fx2.hero, Talent::PlasmaFieldSlowDuration);
     grant_talent(&mut fx2.world, fx2.hero, Talent::PlasmaFieldSecondRing);
-    fx2.world.put_modifier(
+    super::support::put_from(&mut fx2.world, fx2.foe, ModifierKind::Rooted, fx2.hero, 120);
+    super::support::put_from(&mut fx2.world, fx2.hero, ModifierKind::Rooted, fx2.foe, 120);
+    super::support::put_from(
+        &mut fx2.world,
+        fx2.hero,
+        ModifierKind::Disarmed,
         fx2.foe,
-        Modifier::new(ModifierKind::Rooted, Some(fx2.hero), None, Some(120)),
-    );
-    fx2.world.put_modifier(
-        fx2.hero,
-        Modifier::new(ModifierKind::Rooted, Some(fx2.foe), None, Some(120)),
-    );
-    fx2.world.put_modifier(
-        fx2.hero,
-        Modifier::new(ModifierKind::Disarmed, Some(fx2.foe), None, Some(120)),
+        120,
     );
     let hp_before = fx2.hp(fx2.foe);
     fx2.cast(0, PLASMA, Target::None);
@@ -195,14 +152,8 @@ fn razor_plasma_field_ring_width_76_tick_round_trip_and_storm_hull_reach() {
     let close = fx.spawn_seated(2, Team::Dire, HeroId::PUDGE, (0, 60));
     let out_of_range = fx.spawn_seated(3, Team::Dire, HeroId::PUDGE, (960, 0));
     for unit in [fx.hero, fx.foe, close, out_of_range] {
-        fx.world.put_modifier(
-            unit,
-            Modifier::new(ModifierKind::Rooted, Some(fx.hero), None, Some(120)),
-        );
-        fx.world.put_modifier(
-            unit,
-            Modifier::new(ModifierKind::Disarmed, Some(fx.hero), None, Some(120)),
-        );
+        super::support::put_from(&mut fx.world, unit, ModifierKind::Rooted, fx.hero, 120);
+        super::support::put_from(&mut fx.world, unit, ModifierKind::Disarmed, fx.hero, 120);
     }
 
     let edge_hp0 = fx.hp(fx.foe);
@@ -256,9 +207,12 @@ fn razor_plasma_field_ring_width_76_tick_round_trip_and_storm_hull_reach() {
     let mut fx2 = razor_fixture(515);
     fx2.set_level_and_skills(fx2.hero, 18, [0, 0, 0, 3]);
     let too_far = fx2.spawn_seated(2, Team::Dire, HeroId::PUDGE, (535, 0));
-    fx2.world.put_modifier(
+    super::support::put_from(
+        &mut fx2.world,
         fx2.hero,
-        Modifier::new(ModifierKind::Disarmed, Some(fx2.foe), None, Some(60)),
+        ModifierKind::Disarmed,
+        fx2.foe,
+        60,
     );
     let hp_edge = fx2.hp(fx2.foe);
     let hp_far = fx2.hp(too_far);
@@ -282,9 +236,12 @@ fn razor_static_link_drain_linger_break_immunity_talents_and_move_attack() {
     grant_talent(&mut fx.world, fx.hero, Talent::StaticLinkAttackSpeed);
 
     // Enemy is Debuff Immune: Static Link still pierces!
-    fx.world.put_modifier(
+    super::support::put_from(
+        &mut fx.world,
         fx.foe,
-        Modifier::new(ModifierKind::SpellImmunity, Some(fx.foe), None, Some(200)),
+        ModifierKind::SpellImmunity,
+        fx.foe,
+        200,
     );
     let razor_dmg0 = stats_of(&fx.world, fx.hero).damage;
     let razor_as0 = stats_of(&fx.world, fx.hero).attack_speed;
@@ -385,10 +342,7 @@ fn razor_storm_surge_spell_target_attack_proc_break_l20_and_shard_in_storm() {
 
     // Break disables Storm Surge.
     fx.step(80); // internal CD ready
-    fx.world.put_modifier(
-        fx.hero,
-        Modifier::new(ModifierKind::Broken, Some(sven), None, Some(60)),
-    );
+    super::support::put_from(&mut fx.world, fx.hero, ModifierKind::Broken, sven, 60);
     let hp_broken = fx.hp(sven);
     for _ in 0..10 {
         push_attack_hit(&mut fx.world, sven, fx.hero, 5);
@@ -428,10 +382,7 @@ fn razor_eye_of_the_storm_priority_armor_l20_scepter_buildings_and_stacking() {
     }
 
     // Disarm Razor so auto-attacks do not confound Eye of the Storm strike timing.
-    fx.world.put_modifier(
-        fx.hero,
-        Modifier::new(ModifierKind::Disarmed, Some(fx.foe), None, Some(60)),
-    );
+    super::support::put_from(&mut fx.world, fx.hero, ModifierKind::Disarmed, fx.foe, 60);
     // Without Static Link: Eye of the Storm deals 0 damage at dt = 0 and first strikes at dt = 15 (0.5s).
     let armor0 = stats_of(&fx.world, low_creep).armor;
     fx.cast(0, STORM, Target::None);
@@ -472,9 +423,12 @@ fn razor_eye_of_the_storm_priority_armor_l20_scepter_buildings_and_stacking() {
     fx2.set_level_and_skills(fx2.hero, 20, [0, 0, 0, 3]);
     grant_talent(&mut fx2.world, fx2.hero, Talent::EyeOfTheStormInterval);
     grant_scepter(&mut fx2.world, fx2.hero);
-    fx2.world.put_modifier(
+    super::support::put_from(
+        &mut fx2.world,
         fx2.hero,
-        Modifier::new(ModifierKind::Disarmed, Some(fx2.foe), None, Some(60)),
+        ModifierKind::Disarmed,
+        fx2.foe,
+        60,
     );
     let tower = fx2.world.spawn_unit(
         &bota_core::TOWERS[0],
@@ -509,27 +463,4 @@ fn razor_eye_of_the_storm_priority_armor_l20_scepter_buildings_and_stacking() {
             .count()
     });
     assert_eq!(active_storms, 2, "multiple Eye of the Storm casts stack");
-}
-
-#[test]
-fn razor_fog_privacy_and_determinism() {
-    let run = || {
-        let mut fx = razor_fixture(2500);
-        fx.world.all_vision = false;
-        fx.world.refresh_sight();
-        fx.set_level_and_skills(fx.hero, 18, [4, 4, 4, 3]);
-        fx.cast(0, PLASMA, Target::None);
-        fx.cast(0, STORM, Target::None);
-        fx.step(40);
-        let dire_view = fx.world.view(Team::Dire);
-        assert!(
-            dire_view
-                .units
-                .iter()
-                .all(|u| u.hero != Some(HeroId::RAZOR)),
-            "unseen Razor must not leak into Dire view"
-        );
-        fx.world.hash()
-    };
-    assert_eq!(run(), run(), "Razor simulation must be deterministic");
 }

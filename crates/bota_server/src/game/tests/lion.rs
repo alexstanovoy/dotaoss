@@ -33,31 +33,14 @@ fn grant_shard(world: &mut World, slot: usize) {
 }
 
 #[test]
-fn lion_level_1_and_25_stats_match_dota_742() {
+fn lion_level_25_scaling_and_ms_talent() {
     let (mut world, lion, _) = lion_arena(500);
-    let s1 = stats_of(&world, lion);
-    assert_eq!(s1.max_hp, Fixed::from_int(560), "L1 HP = 200 + 18*20");
-    assert_eq!(s1.max_mana, Fixed::from_int(303), "L1 Mana = 75 + 19*12");
-    assert_eq!(s1.move_speed, Fixed::from_int(290), "L1 MS = 290");
-    assert_eq!(
-        s1.attack_speed,
-        Fixed::from_int(115 + 18),
-        "L1 AS = BaseAttackSpeed(115) + AGI(18)"
-    );
-    assert_eq!(s1.damage, 48, "L1 min dmg = 29 + 19 INT");
-    assert_eq!(s1.damage + s1.damage_spread, 54, "L1 max dmg = 35 + 19 INT");
-    assert_eq!(s1.attack_range, Fixed::from_int(600));
-    assert_eq!(s1.projectile_speed, Some(Fixed::from_int(900)));
-
     set_lion_level_and_skills(&mut world, lion, 25, [4, 4, 4, 3]);
     let s25 = stats_of(&world, lion);
-    // STR = 18 + 24*2.4 = 75.6 -> floor 75 -> HP = 200 + 75*20 = 1700
     assert_eq!(s25.max_hp, Fixed::from_int(1700));
-    // INT = 19 + 24*3.5 = 103.0 -> Mana = 75 + 103*12 = 1311
     assert_eq!(s25.max_mana, Fixed::from_int(1311));
     assert_eq!(s25.damage, 29 + 103);
 
-    // L10 +20 MS talent
     grant_talent(&mut world, lion, Talent::MoveSpeed20);
     assert_eq!(stats_of(&world, lion).move_speed, Fixed::from_int(310));
 }
@@ -223,10 +206,7 @@ fn hex_instant_cast_ms_120_controls_illusion_kill_linkens_and_talents() {
         SlotId(1),
         HeroId::PUDGE,
     );
-    world.put_modifier(
-        illu,
-        Modifier::new(ModifierKind::Illusion, Some(foe), None, Some(300)),
-    );
+    super::support::put_from(&mut world, illu, ModifierKind::Illusion, foe, 300);
     let foe2 = spawn_seated(
         &mut world,
         2,
@@ -373,10 +353,7 @@ fn mana_drain_enemy_ally_empty_slow_true_sight_illusion_break_and_shard() {
         SlotId(1),
         HeroId::PUDGE,
     );
-    world.put_modifier(
-        illu,
-        Modifier::new(ModifierKind::Illusion, Some(foe), None, Some(300)),
-    );
+    super::support::put_from(&mut world, illu, ModifierKind::Illusion, foe, 300);
     world.refresh_stats();
     let lion_mr_before = stats_of(&world, lion).magic_resist_bp;
     world.abilities.get_mut(lion).expect("book").slots[MANA_DRAIN as usize].cooldown = 0;
@@ -442,10 +419,7 @@ fn finger_of_death_delay_dodge_grace_stacks_scepter_melee_fist_and_alt_cast() {
     );
 
     // Make foe invulnerable during delay -> damage is dodged!
-    world.put_modifier(
-        foe,
-        Modifier::new(ModifierKind::Shielded, Some(foe), None, Some(20)),
-    );
+    super::support::put_from(&mut world, foe, ModifierKind::Shielded, foe, 20);
     world.refresh_stats();
     step_ticks(&mut world, 10);
     assert_eq!(

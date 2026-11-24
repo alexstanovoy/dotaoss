@@ -1,15 +1,15 @@
 //! Gyrocopter (`npc_dota_hero_gyrocopter`) Dota 7.42 end-to-end tests.
 
-use bota_core::{ModifierKind, Talent, hero_def, rules};
+use bota_core::{ModifierKind, Talent, rules};
 use bota_proto::{
     DamageKind, EffectId, Fixed, HeroId, ItemId, Order, SlotId, Target, Team, UnitKind, Vec2,
 };
 
-use crate::game::{Dispel, DispelPower, Entity, Hit, Modifier, UnitOrder, World, wire_id};
+use crate::game::{Dispel, DispelPower, Hit, Modifier, UnitOrder, wire_id};
 
 use super::hero_harness::{
     HeroTestFixture, give_item, give_spell_block, grant_scepter, grant_shard, grant_talent,
-    stats_of,
+    push_attack_hit, spawn_creep, stats_of,
 };
 
 const ROCKET_BARRAGE: u8 = 0;
@@ -21,49 +21,10 @@ fn gyro_fixture(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::GYROCOPTER, enemy_offset)
 }
 
-fn spawn_creep(world: &mut World, team: Team, pos: Vec2) -> Entity {
-    let creep = world.spawn_unit(&bota_core::MELEE_CREEP, team, pos);
-    world.refresh_stats();
-    creep
-}
-
-fn push_attack_hit(world: &mut World, attacker: Entity, target: Entity, amount: i32) {
-    let mut hit = Hit::spell(
-        Some(attacker),
-        None,
-        target,
-        amount,
-        DamageKind::Physical,
-        rules::NOMINAL_BP,
-    );
-    hit.attack = true;
-    hit.spell = false;
-    world.hits.push_back(hit);
-    world.step();
-}
-
 #[test]
 fn gyrocopter_base_stats_hp_talent_and_afterburner_stacking_break_and_l25_talent() {
     let mut fx = gyro_fixture(300);
-    let def = hero_def(HeroId::GYROCOPTER).expect("gyrocopter def");
-    assert_eq!(def.key, "npc_dota_hero_gyrocopter");
-    assert_eq!(def.abilities.len(), 4);
-
     let s1 = stats_of(&fx.world, fx.hero);
-    assert_eq!(s1.attributes.strength, Fixed::from_int(22));
-    assert_eq!(s1.attributes.agility, Fixed::from_int(25));
-    assert_eq!(s1.attributes.intelligence, Fixed::from_int(21));
-    assert_eq!(
-        s1.armor,
-        Fixed::from_int(1) + bota_core::agility_armor(s1.attributes)
-    );
-    assert_eq!(s1.damage, 18 + 25);
-    assert_eq!(s1.damage_spread, 6);
-    assert_eq!(s1.attack_range, Fixed::from_int(365));
-    assert_eq!(s1.projectile_speed, Some(Fixed::from_int(3000)));
-    assert_eq!(s1.move_speed, Fixed::from_int(315));
-    assert_eq!(s1.vision, Fixed::from_int(1000));
-    assert_eq!(bota_core::GYROCOPTER.day_vision, 1800);
 
     // L10L +175 HP talent via StatTalent.
     let hp_before = s1.max_hp;
@@ -560,21 +521,4 @@ fn side_gunner_scepter_targets_furthest_works_while_stunned_and_breakable() {
         fx.hp(far_foe) >= far_hp_broken,
         "Break must suspend Side Gunner"
     );
-}
-
-#[test]
-fn gyrocopter_full_combo_is_deterministic() {
-    let run = || {
-        let mut fx = gyro_fixture(350);
-        fx.set_level_and_skills(fx.hero, 18, [4, 4, 4, 3]);
-        grant_shard(&mut fx.world, fx.hero);
-        grant_scepter(&mut fx.world, fx.hero);
-        fx.cast(0, ROCKET_BARRAGE, Target::None);
-        fx.cast(0, FLAK_CANNON, Target::None);
-        fx.cast(0, HOMING_MISSILE, Target::Unit(wire_id(fx.foe)));
-        fx.cast(0, CALL_DOWN, Target::Pos(fx.mid + Vec2::from_ints(350, 0)));
-        fx.step(130);
-        fx.world.hash()
-    };
-    assert_eq!(run(), run(), "Gyrocopter simulation must be deterministic");
 }

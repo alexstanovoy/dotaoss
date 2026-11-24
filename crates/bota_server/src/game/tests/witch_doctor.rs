@@ -1,6 +1,6 @@
 //! End-to-end tests for Witch Doctor (`npc_dota_hero_witch_doctor`, Dota 7.42).
 
-use bota_core::{ModifierKind, Talent, hero_def, rules};
+use bota_core::{ModifierKind, Talent};
 use bota_proto::{
     AbilityId, AbilitySlot, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, ItemSlot, Order,
     SlotId, Target, Team, Vec2,
@@ -9,9 +9,7 @@ use bota_proto::{
 use super::hero_harness::{
     HeroTestFixture, give_item, grant_scepter, grant_shard, grant_talent, hp_of, stats_of,
 };
-use crate::game::{
-    Command, Dispel, DispelPower, Entity, Level, Modifier, UnitOrder, World, wire_id,
-};
+use crate::game::{Command, Dispel, DispelPower, Entity, Modifier, UnitOrder, World, wire_id};
 
 const Q_CASK: u8 = 0;
 const W_VOODOO: u8 = 1;
@@ -20,25 +18,7 @@ const D_SWITCHEROO: u8 = 3;
 const R_DEATH_WARD: u8 = 4;
 
 fn set_wd_skills(fx: &mut HeroTestFixture, hero_level: u8, [q, w, e, r]: [u8; 4]) {
-    fx.world.level.insert(fx.hero, Level(hero_level));
-    if let Some(seat) = fx.world.seats.iter_mut().find(|s| s.unit == Some(fx.hero)) {
-        seat.level = hero_level;
-    }
-    if let Some(book) = fx.world.abilities.get_mut(fx.hero) {
-        book.slots[usize::from(Q_CASK)].level = q;
-        book.slots[usize::from(W_VOODOO)].level = w;
-        book.slots[usize::from(E_MALEDICT)].level = e;
-        book.slots[usize::from(R_DEATH_WARD)].level = r;
-    }
-    fx.world.refresh_stats();
-    if let Some(stats) = fx.world.stats.get(fx.hero).copied() {
-        if let Some(hp) = fx.world.health.get_mut(fx.hero) {
-            hp.hp = stats.max_hp;
-        }
-        if let Some(mp) = fx.world.mana.get_mut(fx.hero) {
-            mp.mana = stats.max_mana;
-        }
-    }
+    fx.set_level_and_skills(fx.hero, hero_level, [q, w, e, 0, r]);
 }
 
 fn mp_of(world: &World, entity: Entity) -> Fixed {
@@ -61,16 +41,7 @@ fn grisgris_gold(world: &World, entity: Entity) -> u32 {
 #[test]
 fn witch_doctor_base_stats_and_l10_hp_talent() {
     let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 400);
-    let def = hero_def(HeroId::WITCH_DOCTOR).expect("witch doctor def");
-    assert_eq!(def.key, "npc_dota_hero_witch_doctor");
-    let stats = stats_of(&fx.world, fx.hero);
-    assert_eq!(stats.attributes.strength.to_int(), 20);
-    assert_eq!(stats.attributes.agility.to_int(), 13);
-    assert_eq!(stats.attributes.intelligence.to_int(), 22);
-    assert_eq!(stats.attack_range, rules::units(550));
-    assert_eq!(stats.move_speed.to_int(), 300);
-
-    let hp_before = stats.max_hp.to_int();
+    let hp_before = stats_of(&fx.world, fx.hero).max_hp.to_int();
     grant_talent(&mut fx.world, fx.hero, Talent::Hp175);
     assert_eq!(
         stats_of(&fx.world, fx.hero).max_hp.to_int(),
@@ -490,39 +461,6 @@ fn voodoo_switcheroo_requires_shard_hides_invulnerable_and_fires_at_dw_level_0()
         dmg >= 240,
         "Switcheroo ward must attack using L1 Death Ward stats even when DW is level 0, dmg={dmg}"
     );
-}
-
-#[test]
-fn witch_doctor_fog_privacy_and_state_hash_determinism() {
-    let run = || {
-        let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 350);
-        set_wd_skills(&mut fx, 12, [4, 4, 4, 2]);
-        grant_shard(&mut fx.world, fx.hero);
-        fx.world.all_vision = false;
-        // Move foe out of vision first to verify fog privacy on unseen casts.
-        fx.world.transform.get_mut(fx.foe).expect("t").pos = fx.mid + Vec2::from_ints(2500, 0);
-        fx.world.refresh_sight();
-        fx.cast(0, W_VOODOO, Target::None);
-        fx.step(5);
-        let dire_view = fx.world.view(Team::Dire);
-        assert!(
-            dire_view.units.iter().all(|u| u.id != wire_id(fx.hero)),
-            "Fogged Witch Doctor must remain hidden from Dire view"
-        );
-        // Bring foe back into vision and run a full combo.
-        fx.world.transform.get_mut(fx.foe).expect("t").pos = fx.mid + Vec2::from_ints(300, 0);
-        fx.world.refresh_sight();
-        fx.cast(0, Q_CASK, Target::Unit(wire_id(fx.foe)));
-        fx.step(20);
-        fx.cast(0, E_MALEDICT, Target::Pos(fx.mid + Vec2::from_ints(300, 0)));
-        fx.step(20);
-        fx.cast(0, D_SWITCHEROO, Target::None);
-        fx.step(40);
-        fx.world.hash()
-    };
-    let h1 = run();
-    let h2 = run();
-    assert_eq!(h1, h2, "Witch Doctor simulation must be bit-deterministic");
 }
 
 #[test]

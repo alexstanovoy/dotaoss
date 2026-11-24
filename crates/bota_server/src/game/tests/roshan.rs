@@ -41,6 +41,18 @@ fn match_with_roshan() -> World {
     world
 }
 
+fn pudge_roshan_match(immortal: bool) -> (World, crate::game::Entity) {
+    let mut cfg = config();
+    cfg.map = MapId(0);
+    cfg.objectives = ObjectiveSet::of(ObjectiveKind::Roshan);
+    cfg.picks[0].hero = bota_proto::HeroId::PUDGE;
+    cfg.immortal_heroes = immortal;
+    let mut world = World::for_match(&cfg, cfg.rng());
+    world.creeps_halted = true;
+    let hero = world.seats[0].unit.expect("Pudge");
+    (world, hero)
+}
+
 fn boss(world: &World) -> crate::game::Entity {
     world.lairs[0].unit.expect("Roshan standing")
 }
@@ -348,7 +360,6 @@ fn roshans_clock_keeps_growing_while_he_is_dead_and_respawns_at_current_strength
 
 #[test]
 fn devotion_only_spreads_its_fractional_armor_to_close_vulnerable_allies_and_lingers() {
-    use crate::game::Modifier;
     use bota_core::{ModifierKind, NeutralKind, rules};
     use bota_proto::{Fixed, Team, Vec2};
     let mut world = match_with_roshan();
@@ -358,10 +369,7 @@ fn devotion_only_spreads_its_fractional_armor_to_close_vulnerable_allies_and_lin
     world.step();
     let ally = world.spawn_neutral(NeutralKind::Kobold, at + Vec2::from_ints(1, 0), 0, 0);
     let shielded = world.spawn_neutral(NeutralKind::Kobold, at + Vec2::from_ints(0, 1), 0, 0);
-    world.put_modifier(
-        shielded,
-        Modifier::new(ModifierKind::Shielded, None, None, Some(100)),
-    );
+    put_on(&mut world, shielded, ModifierKind::Shielded, 100);
     let enemy = world.spawn_unit(NeutralKind::Kobold.def(), Team::Radiant, at);
     world.settle();
     world.tick_auras();
@@ -431,16 +439,12 @@ fn roshans_npc_level_attack_speed_and_bounty_are_the_boss_rows() {
 
 #[test]
 fn roshans_status_resistance_and_slow_resistance_reduce_different_parts_of_a_slow() {
-    use crate::game::Modifier;
     use bota_core::ModifierKind;
     use bota_proto::Fixed;
     let mut world = match_with_roshan();
     let boss = boss(&world);
     assert_eq!(world.stats.get(boss).expect("boss").status_resist_bp, 2500);
-    world.put_modifier(
-        boss,
-        Modifier::new(ModifierKind::Slowed { pct: 50 }, None, None, Some(100)),
-    );
+    put_on(&mut world, boss, ModifierKind::Slowed { pct: 50 }, 100);
     world.settle();
     let slow = world
         .modifiers
@@ -458,24 +462,15 @@ fn roshans_status_resistance_and_slow_resistance_reduce_different_parts_of_a_slo
 
 #[test]
 fn spell_block_spends_dismembers_mana_and_cooldown_without_starting_a_channel() {
-    use crate::game::Modifier;
     use bota_core::ModifierKind;
-    use bota_proto::{AbilitySlot, EventKind, Fixed, HeroId, Order, Target};
-    let mut cfg = config();
-    cfg.map = MapId(0);
-    cfg.objectives = ObjectiveSet::of(ObjectiveKind::Roshan);
-    cfg.picks[0].hero = HeroId::PUDGE;
-    let mut world = World::for_match(&cfg, cfg.rng());
-    world.creeps_halted = true;
+    use bota_proto::{AbilitySlot, EventKind, Fixed, Order, Target};
+    let (mut world, _pudge_seat0) = pudge_roshan_match(false);
     let hero = world.seats[0].unit.expect("Pudge");
     let boss = boss(&world);
     world.transform.get_mut(hero).expect("hero").pos =
         world.pos(boss).expect("boss") + bota_proto::Vec2::from_ints(100, 0);
     set_level(&mut world, hero, 3, 1);
-    world.put_modifier(
-        boss,
-        Modifier::new(ModifierKind::Stunned, None, None, Some(1000)),
-    );
+    put_on(&mut world, boss, ModifierKind::Stunned, 1000);
     world.settle();
     let mana = world.mana.get(hero).expect("mana").mana;
     seat_order(
@@ -524,7 +519,6 @@ fn roshan_spell_block_slot(world: &World, boss: crate::game::Entity) -> usize {
 
 #[test]
 fn spell_block_absorbs_one_of_simultaneous_zero_damage_bolts_at_impact_even_if_the_caster_died() {
-    use crate::game::Modifier;
     use bota_core::{ModifierKind, NeutralAbility, NeutralKind};
     use bota_proto::{DamageKind, EventKind, Target, Team, Vec2};
     let mut world = match_with_roshan();
@@ -580,10 +574,7 @@ fn spell_block_absorbs_one_of_simultaneous_zero_damage_bolts_at_impact_even_if_t
         world.abilities.get(boss).expect("book").slots[slot].cooldown,
         0
     );
-    world.put_modifier(
-        boss,
-        Modifier::new(ModifierKind::Broken, None, None, Some(100)),
-    );
+    put_on(&mut world, boss, ModifierKind::Broken, 100);
     world.settle();
     assert_eq!(
         world
@@ -597,16 +588,12 @@ fn spell_block_absorbs_one_of_simultaneous_zero_damage_bolts_at_impact_even_if_t
 
 #[test]
 fn illusion_attack_reduction_does_not_reduce_spell_damage() {
-    use crate::game::Modifier;
     use bota_core::{ModifierKind, Striker};
     use bota_proto::{AbilityId, DamageKind, Inflictor};
     let mut world = match_with_roshan();
     let boss = boss(&world);
     let hero = world.seats[0].unit;
-    world.put_modifier(
-        boss,
-        Modifier::new(ModifierKind::Stunned, None, None, Some(1000)),
-    );
+    put_on(&mut world, boss, ModifierKind::Stunned, 1000);
     world.push_hit(hero, boss, 100, DamageKind::Pure, None);
     let hit = world.hits.back_mut().expect("attack");
     hit.attack = true;
@@ -689,10 +676,7 @@ fn lifesteal_from_roshan_keeps_fractional_health_with_the_creep_factor() {
             None,
         ),
     );
-    world.put_modifier(
-        boss,
-        Modifier::new(ModifierKind::Stunned, None, None, Some(1000)),
-    );
+    put_on(&mut world, boss, ModifierKind::Stunned, 1000);
     world.settle();
     world.health.get_mut(attacker).expect("attacker").hp = Fixed::from_int(50);
     world.orders.get_mut(attacker).expect("orders").current = UnitOrder::Attack {
@@ -751,7 +735,7 @@ fn roshan_can_target_a_courier_and_his_melee_attack_counts_as_a_heros() {
 
 #[test]
 fn an_illusion_arrow_keeps_its_attack_classification_after_the_illusion_is_gone() {
-    use crate::game::{Modifier, UnitOrder};
+    use crate::game::UnitOrder;
     use bota_core::{ModifierKind, Striker, mitigate, rules};
     use bota_proto::{EventKind, Vec2};
     let mut world = match_with_roshan();
@@ -777,10 +761,7 @@ fn an_illusion_arrow_keeps_its_attack_classification_after_the_illusion_is_gone(
         },
     );
     world.transform.get_mut(hero).expect("hero").pos = world.map.fountains[0];
-    world.put_modifier(
-        boss,
-        Modifier::new(ModifierKind::Stunned, None, None, Some(1000)),
-    );
+    put_on(&mut world, boss, ModifierKind::Stunned, 1000);
     world.settle();
     let mut damage = None;
     for _ in 0..90 {
@@ -879,16 +860,9 @@ fn a_spell_bolt_arrives_as_a_spell_instead_of_an_attack() {
 
 #[test]
 fn spell_block_ignores_invalid_targets_and_becomes_ready_after_fifteen_seconds() {
-    use crate::game::Modifier;
     use bota_core::ModifierKind;
-    use bota_proto::{AbilityId, Fixed, HeroId, Target, Team, Vec2};
-    let mut cfg = config();
-    cfg.map = MapId(0);
-    cfg.objectives = ObjectiveSet::of(ObjectiveKind::Roshan);
-    cfg.picks[0].hero = HeroId::PUDGE;
-    cfg.immortal_heroes = true;
-    let mut world = World::for_match(&cfg, cfg.rng());
-    world.creeps_halted = true;
+    use bota_proto::{AbilityId, Fixed, Target, Team, Vec2};
+    let (mut world, _pudge_seat0) = pudge_roshan_match(true);
     let hero = world.seats[0].unit.expect("hero");
     let boss = boss(&world);
     let at = world.pos(boss).expect("boss");
@@ -902,10 +876,7 @@ fn spell_block_ignores_invalid_targets_and_becomes_ready_after_fifteen_seconds()
         None
     );
     world.set_team(boss, Team::Neutral);
-    world.put_modifier(
-        boss,
-        Modifier::new(ModifierKind::Shielded, None, None, Some(100)),
-    );
+    put_on(&mut world, boss, ModifierKind::Shielded, 100);
     world.settle();
     assert_eq!(
         world.block_cast_target(hero, AbilityId::DISMEMBER, target),
@@ -949,13 +920,8 @@ fn spell_block_ignores_invalid_targets_and_becomes_ready_after_fifteen_seconds()
 #[test]
 fn dismember_refuses_without_spending_when_pit_sight_disappears_before_its_cast_point() {
     use bota_core::OBSERVER_WARD;
-    use bota_proto::{AbilitySlot, HeroId, Target, Team, Vec2};
-    let mut cfg = config();
-    cfg.map = MapId(0);
-    cfg.objectives = ObjectiveSet::of(ObjectiveKind::Roshan);
-    cfg.picks[0].hero = HeroId::PUDGE;
-    let mut world = World::for_match(&cfg, cfg.rng());
-    world.creeps_halted = true;
+    use bota_proto::{AbilitySlot, Target, Team, Vec2};
+    let (mut world, _pudge_seat0) = pudge_roshan_match(false);
     let hero = world.seats[0].unit.expect("hero");
     let boss = boss(&world);
     let home = world.pos(boss).expect("boss");
@@ -1174,10 +1140,7 @@ fn roshans_bash_is_a_conditional_physical_attack_bonus_blocked_once_and_disabled
     }
     assert!(plain > 0);
     assert!(bashes > 0, "PRD must proc within32 attacks");
-    world.put_modifier(
-        boss,
-        Modifier::new(ModifierKind::Broken, None, None, Some(2000)),
-    );
+    put_on(&mut world, boss, ModifierKind::Broken, 2000);
     for _ in 0..600 {
         for event in world.step() {
             if let EventKind::Damaged {
@@ -1214,10 +1177,7 @@ fn roshan_roars_while_stunned_and_silenced_then_disarms_and_amplifies_after_wind
         .iter()
         .position(|s| ability_def(s.id).is_some_and(|d| d.key == "roshan_revengeroar"))
         .expect("Roar in the imported NPC book");
-    world.put_modifier(
-        boss,
-        Modifier::new(ModifierKind::Stunned, Some(hero), None, Some(300)),
-    );
+    super::support::put_from(&mut world, boss, ModifierKind::Stunned, hero, 300);
     world.put_modifier(
         boss,
         Modifier::new(
@@ -1230,10 +1190,7 @@ fn roshan_roars_while_stunned_and_silenced_then_disarms_and_amplifies_after_wind
             Some(300),
         ),
     );
-    world.put_modifier(
-        boss,
-        Modifier::new(ModifierKind::Rooted, Some(hero), None, Some(300)),
-    );
+    super::support::put_from(&mut world, boss, ModifierKind::Rooted, hero, 300);
     assert!(world.begin_ability(boss, AbilitySlot(slot as u8), Target::None));
     assert!(!world.rooted(boss), "strong dispel removes Ensnare's root");
     assert!(
@@ -1340,14 +1297,8 @@ fn roshan_only_roars_below_85_percent_at_a_real_hero_from_the_previous_killing_s
         world.set_target(boss, hero);
         world.neutral_ai.get_mut(boss).expect("mind").awake = true;
         world.neutral_ai.get_mut(boss).expect("mind").roused_by = Some(hero);
-        world.put_modifier(
-            boss,
-            Modifier::new(ModifierKind::Disarmed, Some(hero), None, Some(300)),
-        );
-        world.put_modifier(
-            boss,
-            Modifier::new(ModifierKind::Stunned, Some(hero), None, Some(300)),
-        );
+        super::support::put_from(&mut world, boss, ModifierKind::Disarmed, hero, 300);
+        super::support::put_from(&mut world, boss, ModifierKind::Stunned, hero, 300);
         world.put_modifier(
             boss,
             Modifier::new(
@@ -1399,13 +1350,7 @@ fn unblocked_dismember_releases_roshan_after_his_status_resisted_duration() {
     use bota_core::{ModifierKind, rules};
     use bota_proto::{AbilitySlot, ModifierSpec, Order, Target, Vec2};
     for change_resistance in [false, true] {
-        let mut cfg = config();
-        cfg.map = bota_proto::MapId(0);
-        cfg.objectives = bota_proto::ObjectiveSet::of(bota_proto::ObjectiveKind::Roshan);
-        cfg.picks[0].hero = bota_proto::HeroId::PUDGE;
-        let mut world = World::for_match(&cfg, cfg.rng());
-        world.creeps_halted = true;
-        world.immortal_heroes = true;
+        let (mut world, _pudge_seat0) = pudge_roshan_match(true);
         let boss = boss(&world);
         let at = world.pos(boss).expect("boss");
         let hero = world.seats[0].unit.expect("hero");
@@ -1514,7 +1459,6 @@ fn roshan_does_not_slam_two_foes_or_a_crowd_without_a_hero() {
 
 #[test]
 fn slam_does_not_damage_or_slow_spell_immune_heroes_or_couriers() {
-    use crate::game::Modifier;
     use bota_core::{COURIER, HERO, ModifierKind, NeutralAbility};
     use bota_proto::{AbilitySlot, Target, Team, Vec2};
     for def in [&COURIER, &HERO] {
@@ -1522,10 +1466,7 @@ fn slam_does_not_damage_or_slow_spell_immune_heroes_or_couriers() {
         let boss = boss(&world);
         let at = world.pos(boss).expect("boss");
         let target = world.spawn_unit(def, Team::Radiant, at + Vec2::from_ints(100, 0));
-        world.put_modifier(
-            target,
-            Modifier::new(ModifierKind::Shielded, None, None, Some(100)),
-        );
+        put_on(&mut world, target, ModifierKind::Shielded, 100);
         world.settle();
         let hp = world.health.get(target).expect("target").hp;
         let slot = world
@@ -1554,13 +1495,7 @@ fn slam_does_not_damage_or_slow_spell_immune_heroes_or_couriers() {
 fn roars_strong_dispel_cancels_a_normal_dismember_without_a_final_pull_or_bite() {
     use bota_core::{ModifierKind, NeutralAbility};
     use bota_proto::{AbilitySlot, Fixed, Order, Target, Vec2};
-    let mut cfg = config();
-    cfg.map = bota_proto::MapId(0);
-    cfg.objectives = bota_proto::ObjectiveSet::of(bota_proto::ObjectiveKind::Roshan);
-    cfg.picks[0].hero = bota_proto::HeroId::PUDGE;
-    let mut world = World::for_match(&cfg, cfg.rng());
-    world.creeps_halted = true;
-    world.immortal_heroes = true;
+    let (mut world, _pudge_seat0) = pudge_roshan_match(true);
     let boss = boss(&world);
     let at = world.pos(boss).expect("boss");
     let hero = world.seats[0].unit.expect("hero");
@@ -1635,10 +1570,7 @@ fn an_illusion_rune_cleanses_slam_but_preserves_the_heros_beneficial_haste() {
             Some(120),
         ),
     );
-    world.put_modifier(
-        hero,
-        Modifier::new(ModifierKind::Hastened { pct: 20 }, None, None, Some(120)),
-    );
+    put_on(&mut world, hero, ModifierKind::Hastened { pct: 20 }, 120);
     world.make_rune_illusions(hero);
     assert!(
         !world
@@ -2612,7 +2544,7 @@ fn migration_simultaneous_landings_keep_every_victim_still_in_both_tick_orders()
 
 #[test]
 fn migration_fear_cannot_move_or_turn_a_carried_hero_and_resumes_after_the_landing_stun() {
-    use crate::game::{Modifier, PushPhase, UnitOrder};
+    use crate::game::{PushPhase, UnitOrder};
     use bota_core::{Act, HERO, ModifierKind, NeutralAbility, Spell, rules};
     use bota_proto::{Fixed, Team, Vec2};
     const SCARE: bota_core::UnitDef = bota_core::UnitDef {
@@ -2648,10 +2580,7 @@ fn migration_fear_cannot_move_or_turn_a_carried_hero_and_resumes_after_the_landi
         let before = world.pos(hero).expect("hero");
         let facing = world.transform.get(hero).expect("hero").facing;
         let scare = world.spawn_unit(&SCARE, Team::Dire, before + Vec2::from_ints(1500, 750));
-        world.put_modifier(
-            hero,
-            Modifier::new(ModifierKind::Feared, Some(scare), None, Some(300)),
-        );
+        super::support::put_from(&mut world, hero, ModifierKind::Feared, scare, 300);
         world.step();
         let after = world.pos(hero).expect("carried");
         if airborne {
@@ -3239,13 +3168,8 @@ fn a_hero_outside_the_pit_begins_no_swing_at_roshan_standing_in_it() {
 #[test]
 fn spells_and_item_actives_reach_roshan_walking_between_pits() {
     use bota_core::rules;
-    use bota_proto::{AbilitySlot, HeroId, ItemId, Target};
-    let mut cfg = config();
-    cfg.map = MapId(0);
-    cfg.objectives = ObjectiveSet::of(ObjectiveKind::Roshan);
-    cfg.picks[0].hero = HeroId::PUDGE;
-    let mut world = World::for_match(&cfg, cfg.rng());
-    world.creeps_halted = true;
+    use bota_proto::{AbilitySlot, ItemId, Target};
+    let (mut world, _pudge_seat0) = pudge_roshan_match(false);
     let it = boss(&world);
     let hero = world.seats[0].unit.expect("hero");
     world.clock_shift.game =

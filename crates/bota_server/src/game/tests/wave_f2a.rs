@@ -66,10 +66,7 @@ fn bkb_magical_passthrough_and_60pct_mr_never_double_applied() {
     assert_eq!(bkb_mr, expected_bkb_mr, "BKB grants multiplicative +60% MR");
 
     // Also stacking ModifierKind::SpellImmunity must NOT double-apply +60% MR.
-    world.put_modifier(
-        victim,
-        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(100)),
-    );
+    super::support::put_on(&mut world, victim, ModifierKind::SpellImmunity, 100);
     world.refresh_stats();
     assert_eq!(
         stats_of(&world, victim).magic_resist_bp,
@@ -100,10 +97,7 @@ fn bkb_magical_passthrough_and_60pct_mr_never_double_applied() {
 fn bkb_post_expiry_lingering_debuffs_take_effect_after_bkb_ends() {
     let (mut world, caster, victim) = arena_heroes(HeroId::SVEN, HeroId::PUDGE, 400);
     // Give victim 20 ticks of BKB (SpellImmunity).
-    world.put_modifier(
-        victim,
-        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(20)),
-    );
+    super::support::put_on(&mut world, victim, ModifierKind::SpellImmunity, 20);
     world.refresh_stats();
     assert!(stats_of(&world, victim).spell_immune);
 
@@ -135,10 +129,7 @@ fn bkb_post_expiry_lingering_debuffs_take_effect_after_bkb_ends() {
 #[test]
 fn bkb_piercing_pure_spells_land_and_non_piercing_pure_spells_are_blocked() {
     let (mut world, axe, victim) = arena_heroes(HeroId::AXE, HeroId::SVEN, 200);
-    world.put_modifier(
-        victim,
-        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(150)),
-    );
+    super::support::put_on(&mut world, victim, ModifierKind::SpellImmunity, 150);
     world.refresh_stats();
 
     // Non-piercing Pure spell (Battle Hunger) is blocked while BKB is active.
@@ -185,10 +176,7 @@ fn bkb_piercing_pure_spells_land_and_non_piercing_pure_spells_are_blocked() {
 fn bkb_allows_enemy_unit_target_casting() {
     let (mut world, axe, victim) = arena_heroes(HeroId::AXE, HeroId::SVEN, 300);
     set_level(&mut world, axe, 1, 1); // Battle Hunger
-    world.put_modifier(
-        victim,
-        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(150)),
-    );
+    super::support::put_on(&mut world, victim, ModifierKind::SpellImmunity, 150);
     world.refresh_stats();
 
     assert!(
@@ -201,10 +189,7 @@ fn bkb_allows_enemy_unit_target_casting() {
 fn blade_mail_active_and_passive_blocked_by_bkb() {
     let (mut world, attacker, defender) = arena_heroes(HeroId::SVEN, HeroId::AXE, 150);
     give_item(&mut world, defender, SlotId(1), item_id("item_blade_mail"));
-    world.put_modifier(
-        attacker,
-        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(200)),
-    );
+    super::support::put_on(&mut world, attacker, ModifierKind::SpellImmunity, 200);
     world.settle();
 
     // Activate Blade Mail on defender.
@@ -265,10 +250,7 @@ fn hex_and_root_cancel_tp_while_silence_does_not_cancel_channel() {
     assert!(world.teleport_holds(victim));
 
     // Root cancels TP via teleport_holds.
-    world.put_modifier(
-        victim,
-        Modifier::new(ModifierKind::Rooted, Some(caster), None, Some(60)),
-    );
+    super::support::put_from(&mut world, victim, ModifierKind::Rooted, caster, 60);
     assert!(!world.teleport_holds(victim), "Root must cancel active TP");
     world.take_modifier(victim, ModifierKind::Rooted, Some(caster));
     assert!(world.teleport_holds(victim));
@@ -361,10 +343,7 @@ fn silver_edge_break_is_undispellable_and_suppressed_by_bkb() {
     );
 
     // Suppressed (not purged) while BKB is active; re-applies when BKB ends.
-    world.put_modifier(
-        victim,
-        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(20)),
-    );
+    super::support::put_on(&mut world, victim, ModifierKind::SpellImmunity, 20);
     world.refresh_stats();
     assert!(
         !world.broken(victim),
@@ -395,10 +374,7 @@ fn lotus_orb_reflects_block_timing_impact_at_impact_not_cast() {
     );
 
     // Apply Lotus Orb Echo Shell mid-flight (before impact).
-    world.put_modifier(
-        foe,
-        Modifier::new(ModifierKind::EchoShell, Some(foe), None, Some(150)),
-    );
+    super::support::put_from(&mut world, foe, ModifierKind::EchoShell, foe, 150);
     world.refresh_stats();
 
     let sven_hp_before = hp_of(&world, sven);
@@ -510,10 +486,7 @@ fn status_resistance_negative_sr_debuff_amp_and_rot_exclusion() {
     assert_eq!(stats_of(&world, caster).debuff_amp_pct, 15);
 
     // 100-tick stun: 100 * 1.10 * 1.15 = 126.5 -> 126 ticks.
-    world.put_modifier(
-        victim,
-        Modifier::new(ModifierKind::Stunned, Some(caster), None, Some(100)),
-    );
+    super::support::put_from(&mut world, victim, ModifierKind::Stunned, caster, 100);
     let stun_ticks = world
         .modifiers
         .get(victim)
@@ -616,22 +589,10 @@ fn cast_out_of_reach_includes_unit_hulls() {
 fn dormant_bkb_debuffs_do_not_emit_wire_status_flags() {
     use bota_proto::StatusFlags;
     let (mut world, hero, foe) = arena_heroes(HeroId::SVEN, HeroId::LION, 400);
-    world.put_modifier(
-        hero,
-        Modifier::new(ModifierKind::SpellImmunity, Some(hero), None, Some(60)),
-    );
-    world.put_modifier(
-        hero,
-        Modifier::new(ModifierKind::Stunned, Some(foe), None, Some(90)),
-    );
-    world.put_modifier(
-        hero,
-        Modifier::new(ModifierKind::Slowed { pct: 40 }, Some(foe), None, Some(90)),
-    );
-    world.put_modifier(
-        hero,
-        Modifier::new(ModifierKind::Feared, Some(foe), None, Some(90)),
-    );
+    super::support::put_from(&mut world, hero, ModifierKind::SpellImmunity, hero, 60);
+    super::support::put_from(&mut world, hero, ModifierKind::Stunned, foe, 90);
+    super::support::put_from(&mut world, hero, ModifierKind::Slowed { pct: 40 }, foe, 90);
+    super::support::put_from(&mut world, hero, ModifierKind::Feared, foe, 90);
     world.put_modifier(
         hero,
         Modifier::new(
@@ -678,10 +639,7 @@ fn lotus_impact_reflection_bypasses_fog_and_cast_range() {
     world.refresh_sight();
 
     // Put Echo Shell directly on foe.
-    world.put_modifier(
-        foe,
-        Modifier::new(ModifierKind::EchoShell, Some(foe), None, Some(150)),
-    );
+    super::support::put_from(&mut world, foe, ModifierKind::EchoShell, foe, 150);
     world.refresh_stats();
 
     // Sven casts Storm Bolt at foe.
@@ -841,10 +799,7 @@ fn dormant_shadow_strike_under_bkb_does_not_allow_deny_or_qop_as_bonus() {
     );
 
     // Activate BKB on victim -> Shadow Strike becomes dormant.
-    world.put_modifier(
-        victim,
-        Modifier::new(ModifierKind::SpellImmunity, Some(victim), None, Some(60)),
-    );
+    super::support::put_from(&mut world, victim, ModifierKind::SpellImmunity, victim, 60);
     world.settle();
     assert!(
         !world.deniable(victim),

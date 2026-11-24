@@ -2,14 +2,14 @@
 
 use bota_core::{ModifierKind, Talent, facing_towards, rules};
 use bota_proto::{
-    Angle, DamageKind, EffectId, Fixed, HeroId, ItemId, Order, RejectReason, SlotId, Target, Team,
-    Vec2,
+    Angle, EffectId, Fixed, HeroId, ItemId, Order, RejectReason, SlotId, Target, Team, Vec2,
 };
 
-use crate::game::{Dispel, DispelPower, Entity, Hit, Modifier, UnitOrder, World, wire_id};
+use crate::game::{Dispel, DispelPower, Modifier, UnitOrder, wire_id};
 
 use super::hero_harness::{
-    HeroTestFixture, give_item, grant_scepter, grant_shard, grant_talent, stats_of,
+    HeroTestFixture, give_item, grant_scepter, grant_shard, grant_talent, push_attack_hit,
+    spawn_creep, stats_of,
 };
 
 const CALL: u8 = 0;
@@ -18,27 +18,6 @@ const CULL: u8 = 3;
 
 fn axe_fixture(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::AXE, enemy_offset)
-}
-
-fn spawn_creep(world: &mut World, team: Team, pos: Vec2) -> Entity {
-    let creep = world.spawn_unit(&bota_core::MELEE_CREEP, team, pos);
-    world.refresh_stats();
-    creep
-}
-
-fn push_attack_hit(world: &mut World, attacker: Entity, target: Entity, amount: i32) {
-    let mut hit = Hit::spell(
-        Some(attacker),
-        None,
-        target,
-        amount,
-        DamageKind::Physical,
-        rules::NOMINAL_BP,
-    );
-    hit.attack = true;
-    hit.spell = false;
-    world.hits.push_back(hit);
-    world.step();
 }
 
 #[test]
@@ -50,13 +29,6 @@ fn axe_base_stats_one_man_army_solo_linger_illusions_break_and_armor_feed() {
     let expected_str = Fixed::from_int(25) + bota_core::one_man_army_strength(expected_armor);
     assert_eq!(s1.armor, expected_armor);
     assert_eq!(s1.attributes.strength, expected_str);
-    assert_eq!(
-        s1.max_hp,
-        Fixed::from_int(200 + 26 * rules::HP_PER_STRENGTH)
-    );
-    assert_eq!(s1.damage, 31 + 26);
-    assert_eq!(s1.damage_spread, 4);
-    assert_eq!(s1.move_speed, Fixed::from_int(315));
 
     // Ally illusion within 700 does NOT cancel One Man Army.
     let ally = fx.spawn_seated(2, Team::Radiant, HeroId::SVEN, (200, 0));
@@ -120,10 +92,7 @@ fn axe_base_stats_one_man_army_solo_linger_illusions_break_and_armor_feed() {
     );
 
     // Break disables One Man Army.
-    fx.world.put_modifier(
-        fx.hero,
-        Modifier::new(ModifierKind::Broken, None, None, Some(60)),
-    );
+    super::support::put_on(&mut fx.world, fx.hero, ModifierKind::Broken, 60);
     fx.world.refresh_stats();
     let broken = stats_of(&fx.world, fx.hero);
     assert_eq!(
@@ -146,9 +115,12 @@ fn berserkers_call_taunt_blocks_orders_pierces_immunity_ends_on_death_and_shard(
     fx.set_level_and_skills(fx.hero, 15, [4, 0, 0, 0]);
     fx.set_level_and_skills(fx.foe, 7, [4, 0, 0, 0]);
     // Give foe Spell Immunity: Berserker's Call must pierce it.
-    fx.world.put_modifier(
+    super::support::put_from(
+        &mut fx.world,
         fx.foe,
-        Modifier::new(ModifierKind::SpellImmunity, Some(fx.foe), None, Some(300)),
+        ModifierKind::SpellImmunity,
+        fx.foe,
+        300,
     );
     fx.world.refresh_stats();
 
@@ -396,9 +368,12 @@ fn counter_helix_deterministic_counter_vanguard_block_cd_break_and_scepter() {
     // Give Axe Vanguard so small attacks are 100% blocked: Counter Helix must STILL increment!
     give_item(&mut fx.world, fx.hero, SlotId(0), ItemId::VANGUARD);
     // Give foe Spell Immunity: Counter Helix Pure damage must pierce it!
-    fx.world.put_modifier(
+    super::support::put_from(
+        &mut fx.world,
         fx.foe,
-        Modifier::new(ModifierKind::SpellImmunity, Some(fx.foe), None, Some(600)),
+        ModifierKind::SpellImmunity,
+        fx.foe,
+        600,
     );
     fx.world.refresh_stats();
 
@@ -440,10 +415,7 @@ fn counter_helix_deterministic_counter_vanguard_block_cd_break_and_scepter() {
 
     // Break disables Counter Helix.
     fx.step(10);
-    fx.world.put_modifier(
-        fx.hero,
-        Modifier::new(ModifierKind::Broken, None, None, Some(60)),
-    );
+    super::support::put_on(&mut fx.world, fx.hero, ModifierKind::Broken, 60);
     let hp_before_broken = fx.hp(fx.foe);
     for _ in 0..5 {
         push_attack_hit(&mut fx.world, fx.foe, fx.hero, 10);
@@ -670,37 +642,5 @@ fn culling_blade_against_aegis_reincarnation_does_not_reset_or_grant_stack() {
             .count_of(ModifierKind::culling_blade_kills),
         0,
         "Aegis reincarnation must NOT grant permanent armor stack"
-    );
-}
-
-#[test]
-fn axe_state_hash_determinism_and_fog_privacy() {
-    let run_sim = || {
-        let mut fx = axe_fixture(200);
-        fx.set_level_and_skills(fx.hero, 18, [4, 4, 4, 3]);
-        fx.cast(0, CALL, Target::None);
-        fx.step(15);
-        fx.cast(0, HUNGER, Target::Unit(wire_id(fx.foe)));
-        fx.step(30);
-        fx.world.hash()
-    };
-    assert_eq!(
-        run_sim(),
-        run_sim(),
-        "identical Axe simulations must hash identically"
-    );
-
-    // Fog-of-war privacy: enemy far away cannot see hidden Axe casting Berserker's Call.
-    let mut fx = axe_fixture(3000);
-    fx.world.all_vision = false;
-    fx.set_level_and_skills(fx.hero, 7, [4, 0, 0, 0]);
-    fx.world.refresh_sight();
-    assert!(!fx.world.shows(Team::Dire, fx.hero));
-    fx.cast(0, CALL, Target::None);
-    fx.step(12);
-    let dire_view = fx.world.view(Team::Dire);
-    assert!(
-        dire_view.units.iter().all(|u| u.hero != Some(HeroId::AXE)),
-        "hidden Axe must not leak into enemy fog-of-war view"
     );
 }

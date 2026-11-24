@@ -65,6 +65,10 @@ impl Prd {
 }
 
 /// Seat `slot` gives a cheat, validated as any order, and the world advances one tick.
+fn cheat_item(world: &mut World, slot: u8, item: ItemId) {
+    seat_cheat(world, slot, Cheat::Item { item });
+}
+
 fn seat_cheat(world: &mut World, slot: u8, cheat: Cheat) {
     let command = seat_command(world, slot, Order::Cheat { cheat });
     world.advance_trusted(&[command]);
@@ -74,6 +78,10 @@ fn seat_cheat(world: &mut World, slot: u8, cheat: Cheat) {
 /// level 25 (`-lvlup`) and handed `items` (`-item`) in the slots the cheat puts them, and seat 1's
 /// `foe` (an enemy player) moved `offset` from it. The foe's player keeps it standing with
 /// `-refresh` while it is struck ([`attack_until`]).
+fn melee_duel(items: &[ItemId]) -> (World, Entity, Entity) {
+    duel(HeroId::PUDGE, items, HeroId::PUDGE, Vec2::from_ints(150, 0))
+}
+
 fn duel(hero: HeroId, items: &[ItemId], foe: HeroId, offset: Vec2) -> (World, Entity, Entity) {
     let mut cfg = config();
     cfg.cheats = true;
@@ -359,17 +367,70 @@ fn taken_at(world: &World, by: Entity, on: Entity, pct: i32) -> std::ops::RangeI
     physical_on(world, on, low * pct / 100)..=physical_on(world, on, high * pct / 100)
 }
 
+/// Verifies that every blow in `blows` falls within `proc_span` when `expected` is true and
+/// `plain_span` otherwise, and that at least one proc occurred.
+fn assert_prd_spans(
+    blows: &[Blow],
+    expected: &[bool],
+    plain_span: &std::ops::RangeInclusive<i32>,
+    proc_span: &std::ops::RangeInclusive<i32>,
+    label: &str,
+) {
+    assert!(
+        expected.contains(&true),
+        "{label}: expected at least one proc"
+    );
+    for (blow, &procced) in blows.iter().zip(expected) {
+        let span = if procced { proc_span } else { plain_span };
+        assert!(
+            span.contains(&blow.amount),
+            "{label} {blow:?}: {span:?}, proc {procced}"
+        );
+    }
+}
+
+/// Runs a Skull Basher PRD duel (melee or ranged, single or double basher) and verifies every
+/// swing against the 2.3 s bash cooldown PRD sequence.
+fn assert_basher_run(
+    hero_id: HeroId,
+    items: &[ItemId],
+    offset: i32,
+    c: u64,
+    swings: usize,
+    check_gaps: bool,
+) -> (World, Entity) {
+    let (mut world, hero, enemy) = duel(hero_id, items, HeroId::PUDGE, Vec2::from_ints(offset, 0));
+    cheat_item(&mut world, 1, ItemId::HEART);
+    let place = item_place(slot_holding(&world, hero, ItemId::SKULL_BASHER));
+    let run = Prd::new(&world, hero, place, c);
+    let (plain, bashed) = (
+        taken_with(&world, hero, enemy, 100, 0),
+        taken_with(&world, hero, enemy, 100, 100),
+    );
+    assert!(plain.end() < bashed.start());
+    let attacks = attack_unrefreshed(&mut world, hero, enemy, swings);
+    let blows = attack_blows(&attacks.blows, enemy);
+    let ticks: Vec<u32> = blows.iter().map(|b| b.tick).collect();
+    let wait = ticks_of(2300);
+    if check_gaps {
+        assert_eq!(attacks.launched.len(), blows.len());
+        let gaps: Vec<u32> = ticks.windows(2).map(|p| p[1] - p[0]).collect();
+        assert!(
+            gaps.iter().all(|&g| g * 2 < wait && g * 3 > wait),
+            "{gaps:?}"
+        );
+    }
+    let expected = procs_with_wait(run, &ticks, wait);
+    assert_prd_spans(&blows, &expected, &plain, &bashed, "basher");
+    (world, hero)
+}
+
 /// A Crystalys carried makes its carrier's swings critical strikes of 160% (`crit_chance` 30,
 /// `crit_multiplier` 160) on Dota's 30% pseudo-random run: the swings that strike critically are
 /// those the run says, and each takes 160% of a damage roll.
 #[test]
 fn a_crystalys_strikes_critically_on_dotas_thirty_percent_run_for_160_percent() {
-    let (mut world, hero, enemy) = duel(
-        HeroId::PUDGE,
-        &[ItemId::CRYSTALYS],
-        HeroId::PUDGE,
-        Vec2::from_ints(150, 0),
-    );
+    let (mut world, hero, enemy) = melee_duel(&[ItemId::CRYSTALYS]);
     let place = item_place(slot_holding(&world, hero, ItemId::CRYSTALYS));
     let mut run = Prd::new(&world, hero, place, C30);
     let (plain, crit) = (
@@ -379,14 +440,8 @@ fn a_crystalys_strikes_critically_on_dotas_thirty_percent_run_for_160_percent() 
     assert!(plain.end() < crit.start(), "{plain:?} and {crit:?} apart");
     let blows = attack_blows(&attack_until(&mut world, hero, enemy, 40).blows, enemy);
     let expected: Vec<bool> = blows.iter().map(|_| run.next()).collect();
-    assert!(expected.contains(&true) && expected.contains(&false));
-    for (blow, critical) in blows.iter().zip(expected) {
-        let span = if critical { &crit } else { &plain };
-        assert!(
-            span.contains(&blow.amount),
-            "{blow:?}: {span:?}, critical {critical}"
-        );
-    }
+    assert!(expected.contains(&false));
+    assert_prd_spans(&blows, &expected, &plain, &crit, "crystalys");
 }
 
 /// `by` attacks with `item` alone until 40 swings landed; the run of its 30% proc says which
@@ -457,12 +512,7 @@ fn a_phantom_critical_is_told_as_critical_on_its_magic_and_not_on_its_plain_swin
 /// rolls the Daedalus's run, and the Crystalys's only when the Daedalus did not proc.
 #[test]
 fn of_a_daedalus_and_a_crystalys_the_daedalus_rolls_first_and_a_proc_stops_the_rolls() {
-    let (mut world, hero, enemy) = duel(
-        HeroId::PUDGE,
-        &[ItemId::CRYSTALYS, ItemId::DAEDALUS],
-        HeroId::PUDGE,
-        Vec2::from_ints(150, 0),
-    );
+    let (mut world, hero, enemy) = melee_duel(&[ItemId::CRYSTALYS, ItemId::DAEDALUS]);
     let place = |item| item_place(slot_holding(&world, hero, item));
     let mut daedalus = Prd::new(&world, hero, place(ItemId::DAEDALUS), C30);
     let mut crystalys = Prd::new(&world, hero, place(ItemId::CRYSTALYS), C30);
@@ -501,12 +551,7 @@ fn of_a_daedalus_and_a_crystalys_the_daedalus_rolls_first_and_a_proc_stops_the_r
 /// hands it out.
 #[test]
 fn a_revenants_brooch_lands_its_critical_strike_as_magic_on_top_of_a_plain_swing() {
-    let (mut world, hero, enemy) = duel(
-        HeroId::PUDGE,
-        &[ItemId::REVENANTS_BROOCH],
-        HeroId::PUDGE,
-        Vec2::from_ints(150, 0),
-    );
+    let (mut world, hero, enemy) = melee_duel(&[ItemId::REVENANTS_BROOCH]);
     let place = item_place(slot_holding(&world, hero, ItemId::REVENANTS_BROOCH));
     let mut run = Prd::new(&world, hero, place, C15);
     let plain = taken_at(&world, hero, enemy, 100);
@@ -549,12 +594,7 @@ fn a_revenants_brooch_lands_its_critical_strike_as_magic_on_top_of_a_plain_swing
 /// primary text says how Dota ranks it.
 #[test]
 fn a_phantom_critical_ranks_by_the_whole_it_deals_after_a_crystalys() {
-    let (mut world, hero, enemy) = duel(
-        HeroId::PUDGE,
-        &[ItemId::CRYSTALYS, ItemId::REVENANTS_BROOCH],
-        HeroId::PUDGE,
-        Vec2::from_ints(150, 0),
-    );
+    let (mut world, hero, enemy) = melee_duel(&[ItemId::CRYSTALYS, ItemId::REVENANTS_BROOCH]);
     let place = |item| item_place(slot_holding(&world, hero, item));
     let mut brooch = Prd::new(&world, hero, place(ItemId::REVENANTS_BROOCH), C15);
     let mut crystalys = Prd::new(&world, hero, place(ItemId::CRYSTALYS), C30);
@@ -616,63 +656,21 @@ fn procs_with_wait(mut run: Prd, swings: &[u32], wait: u32) -> Vec<bool> {
 /// and three longer.
 #[test]
 fn a_melee_skull_basher_bashes_on_a_quarter_run_while_off_its_cooldown() {
-    let (mut world, hero, enemy) = duel(
+    assert_basher_run(
         HeroId::PUDGE,
         &[ItemId::SKULL_BASHER, ItemId::YASHA],
-        HeroId::PUDGE,
-        Vec2::from_ints(150, 0),
+        150,
+        C25,
+        24,
+        true,
     );
-    seat_cheat(
-        &mut world,
-        1,
-        Cheat::Item {
-            item: ItemId::HEART,
-        },
-    );
-    let place = item_place(slot_holding(&world, hero, ItemId::SKULL_BASHER));
-    let run = Prd::new(&world, hero, place, C25);
-    let (plain, bashed) = (
-        taken_with(&world, hero, enemy, 100, 0),
-        taken_with(&world, hero, enemy, 100, 100),
-    );
-    assert!(plain.end() < bashed.start());
-    let attacks = attack_unrefreshed(&mut world, hero, enemy, 24);
-    let blows = attack_blows(&attacks.blows, enemy);
-    assert_eq!(attacks.launched.len(), blows.len());
-    let ticks: Vec<u32> = blows.iter().map(|blow| blow.tick).collect();
-    let gaps: Vec<u32> = ticks.windows(2).map(|pair| pair[1] - pair[0]).collect();
-    let wait = ticks_of(2300);
-    assert!(
-        gaps.iter().all(|&gap| gap * 2 < wait && gap * 3 > wait),
-        "{gaps:?}"
-    );
-    let expected = procs_with_wait(run, &ticks, wait);
-    assert!(expected.contains(&true));
-    for (blow, bash) in blows.iter().zip(expected) {
-        let span = if bash { &bashed } else { &plain };
-        assert!(
-            span.contains(&blow.amount),
-            "{blow:?}: {span:?}, bash {bash}"
-        );
-    }
 }
 
 /// A bash stuns for 1.2 s (`bash_duration`), Dota's `modifier_bashed`, laid to the Skull Basher.
 #[test]
 fn a_skull_bashers_bash_stuns_for_its_duration() {
-    let (mut world, hero, enemy) = duel(
-        HeroId::PUDGE,
-        &[ItemId::SKULL_BASHER],
-        HeroId::PUDGE,
-        Vec2::from_ints(150, 0),
-    );
-    seat_cheat(
-        &mut world,
-        0,
-        Cheat::Item {
-            item: ItemId::YASHA,
-        },
-    );
+    let (mut world, hero, enemy) = melee_duel(&[ItemId::SKULL_BASHER]);
+    cheat_item(&mut world, 0, ItemId::YASHA);
     let attacks = attack_until(&mut world, hero, enemy, 1);
     assert_eq!(attack_blows(&attacks.blows, enemy).len(), 1);
     attack_click(&mut world, enemy);
@@ -706,77 +704,28 @@ fn a_skull_bashers_bash_stuns_for_its_duration() {
 /// A ranged carrier bashes on Dota's 10% run (`bash_chance_ranged`).
 #[test]
 fn a_ranged_skull_basher_bashes_on_a_tenth_run() {
-    let (mut world, hero, enemy) = duel(
+    assert_basher_run(
         HeroId::SHADOW_FIEND,
         &[ItemId::SKULL_BASHER],
-        HeroId::PUDGE,
-        Vec2::from_ints(400, 0),
+        400,
+        C10,
+        30,
+        false,
     );
-    seat_cheat(
-        &mut world,
-        1,
-        Cheat::Item {
-            item: ItemId::HEART,
-        },
-    );
-    let place = item_place(slot_holding(&world, hero, ItemId::SKULL_BASHER));
-    let run = Prd::new(&world, hero, place, C10);
-    let (plain, bashed) = (
-        taken_with(&world, hero, enemy, 100, 0),
-        taken_with(&world, hero, enemy, 100, 100),
-    );
-    assert!(plain.end() < bashed.start());
-    let attacks = attack_unrefreshed(&mut world, hero, enemy, 30);
-    let blows = attack_blows(&attacks.blows, enemy);
-    // A missile lands as long after its swing went off as the last did: the waits of the
-    // swings are the waits of their blows.
-    let ticks: Vec<u32> = blows.iter().map(|blow| blow.tick).collect();
-    let expected = procs_with_wait(run, &ticks, ticks_of(2300));
-    assert!(expected.contains(&true));
-    for (blow, bash) in blows.iter().zip(expected) {
-        let span = if bash { &bashed } else { &plain };
-        assert!(
-            span.contains(&blow.amount),
-            "{blow:?}: {span:?}, bash {bash}"
-        );
-    }
 }
 
 /// Bashes do not stack ("Does not stack with other sources of Bash"): with two Skull Bashers one
 /// rolls, the first, on its own run and wait, and the second rolls nothing.
 #[test]
 fn two_skull_bashers_bash_as_one() {
-    let (mut world, hero, enemy) = duel(
+    let (world, hero) = assert_basher_run(
         HeroId::PUDGE,
         &[ItemId::SKULL_BASHER, ItemId::SKULL_BASHER, ItemId::YASHA],
-        HeroId::PUDGE,
-        Vec2::from_ints(150, 0),
+        150,
+        C25,
+        24,
+        false,
     );
-    seat_cheat(
-        &mut world,
-        1,
-        Cheat::Item {
-            item: ItemId::HEART,
-        },
-    );
-    let run = Prd::new(&world, hero, item_place(0), C25);
-    let (plain, bashed) = (
-        taken_with(&world, hero, enemy, 100, 0),
-        taken_with(&world, hero, enemy, 100, 100),
-    );
-    let blows = attack_blows(
-        &attack_unrefreshed(&mut world, hero, enemy, 24).blows,
-        enemy,
-    );
-    let ticks: Vec<u32> = blows.iter().map(|blow| blow.tick).collect();
-    let expected = procs_with_wait(run, &ticks, ticks_of(2300));
-    for (blow, bash) in blows.iter().zip(expected) {
-        let span = if bash { &bashed } else { &plain };
-        assert!(
-            span.contains(&blow.amount),
-            "{blow:?}: {span:?}, bash {bash}"
-        );
-    }
     let rolls = &world.prd.get(hero).expect("rolled").crit;
     let second = rolls.sources().get(usize::from(item_place(1)));
     assert!(second.is_none_or(Option::is_none), "the second rolled");
@@ -892,12 +841,7 @@ fn along_and_aside(from: Vec2, towards: Vec2, at: Vec2) -> (i64, i64) {
 /// Fury, and nothing to one behind the attacker or past the cone's 650 (`cleave_distance`).
 #[test]
 fn a_battle_fury_cleaves_sixty_percent_of_each_swing_onto_a_hero_in_its_cone() {
-    let (mut world, hero, enemy) = duel(
-        HeroId::PUDGE,
-        &[ItemId::BATTLE_FURY],
-        HeroId::PUDGE,
-        Vec2::from_ints(150, 0),
-    );
+    let (mut world, hero, enemy) = melee_duel(&[ItemId::BATTLE_FURY]);
     let behind = foe(&mut world, hero, HeroId::PUDGE, Vec2::from_ints(400, 0));
     let back = foe(&mut world, hero, HeroId::PUDGE, Vec2::from_ints(-300, 0));
     let past = foe(&mut world, hero, HeroId::PUDGE, Vec2::from_ints(1000, 0));
@@ -940,12 +884,7 @@ fn a_battle_fury_cleaves_sixty_percent_of_each_swing_onto_a_hero_in_its_cone() {
 /// a camp of enemy lane creeps placed behind the struck by `-createcreeps`.
 #[test]
 fn a_battle_fury_cleaves_forty_percent_onto_creeps_in_its_cone() {
-    let (mut world, hero, enemy) = duel(
-        HeroId::PUDGE,
-        &[ItemId::BATTLE_FURY],
-        HeroId::PUDGE,
-        Vec2::from_ints(150, 0),
-    );
+    let (mut world, hero, enemy) = melee_duel(&[ItemId::BATTLE_FURY]);
     let at = world.pos(hero).expect("standing") + Vec2::from_ints(350, 0);
     seat_cheat(&mut world, 0, Cheat::CreateCreeps { enemy: true, at });
     let attacks = attack_until(&mut world, hero, enemy, 1);
@@ -988,12 +927,7 @@ fn a_ranged_battle_fury_carrier_cleaves_nothing() {
 #[test]
 fn a_battle_furys_cleave_reaches_its_radius_to_either_side() {
     for (offset, inside) in [((400, 200), true), ((100, 200), false), ((100, 160), true)] {
-        let (mut world, hero, enemy) = duel(
-            HeroId::PUDGE,
-            &[ItemId::BATTLE_FURY],
-            HeroId::PUDGE,
-            Vec2::from_ints(150, 0),
-        );
+        let (mut world, hero, enemy) = melee_duel(&[ItemId::BATTLE_FURY]);
         let beside = foe(
             &mut world,
             hero,
@@ -1047,12 +981,7 @@ fn a_chasm_stone_widens_a_battle_furys_cleave() {
 /// (`chain_strikes`): a fifth enemy in reach is spared.
 #[test]
 fn maelstroms_chain_lightning_strikes_four_on_a_quarter_run() {
-    let (mut world, hero, enemy) = duel(
-        HeroId::PUDGE,
-        &[ItemId::MAELSTROM],
-        HeroId::PUDGE,
-        Vec2::from_ints(150, 0),
-    );
+    let (mut world, hero, enemy) = melee_duel(&[ItemId::MAELSTROM]);
     // Each a leap from the last; the fifth, behind the attacker, is never the nearest.
     let line: Vec<Entity> = [(350, 0), (550, 0), (750, 0), (-200, 0)]
         .map(|(x, y)| foe(&mut world, hero, HeroId::PUDGE, Vec2::from_ints(x, y)))
@@ -1111,19 +1040,8 @@ fn maelstroms_chain_lightning_strikes_four_on_a_quarter_run() {
 /// struck's evasion (a Talisman of Evasion its player carries); swings that do not may miss.
 #[test]
 fn a_swing_that_lets_loose_chain_lightning_goes_through_evasion() {
-    let (mut world, hero, enemy) = duel(
-        HeroId::PUDGE,
-        &[ItemId::MAELSTROM],
-        HeroId::PUDGE,
-        Vec2::from_ints(150, 0),
-    );
-    seat_cheat(
-        &mut world,
-        1,
-        Cheat::Item {
-            item: ItemId::TALISMAN_OF_EVASION,
-        },
-    );
+    let (mut world, hero, enemy) = melee_duel(&[ItemId::MAELSTROM]);
+    cheat_item(&mut world, 1, ItemId::TALISMAN_OF_EVASION);
     let place = item_place(slot_holding(&world, hero, ItemId::MAELSTROM));
     let mut run = Prd::new(&world, hero, place, C25);
     let attacks = attack_until(&mut world, hero, enemy, 30);
@@ -1207,12 +1125,7 @@ fn specialists_array_splits_a_ranged_swing_onto_the_two_nearest_in_front() {
 /// Splitshot is a ranged carrier's ("Ranged Only"): a melee carrier splits nothing.
 #[test]
 fn a_melee_specialists_array_carrier_splits_nothing() {
-    let (mut world, hero, enemy) = duel(
-        HeroId::PUDGE,
-        &[ItemId::SPECIALISTS_ARRAY],
-        HeroId::PUDGE,
-        Vec2::from_ints(150, 0),
-    );
+    let (mut world, hero, enemy) = melee_duel(&[ItemId::SPECIALISTS_ARRAY]);
     let beside = foe(&mut world, hero, HeroId::PUDGE, Vec2::from_ints(300, 150));
     let attacks = attack_until(&mut world, hero, enemy, 10);
     assert!(attacks.blows.iter().all(|blow| blow.target != beside));
@@ -1237,13 +1150,8 @@ fn vanguard_blocks_attacks_on_a_sixty_percent_run_fifty_melee_twenty_five_ranged
         );
         assert!(blocked.end() < plain.start(), "{blocked:?} {plain:?}");
         let blows = attack_blows(&attack_until(&mut world, enemy, hero, 30).blows, hero);
-        for blow in blows {
-            let span = if run.next() { &blocked } else { &plain };
-            assert!(
-                span.contains(&blow.amount),
-                "{carrier:?} {blow:?}: {span:?}"
-            );
-        }
+        let expected: Vec<bool> = blows.iter().map(|_| run.next()).collect();
+        assert_prd_spans(&blows, &expected, &plain, &blocked, "vanguard");
     }
 }
 
@@ -1291,6 +1199,10 @@ fn rolled(world: &World, unit: Entity, place: u8) -> bool {
 /// spot (`-spawnrune`, a validated take order); then the hero is moved away (`-teleport`) and
 /// seat 1's `foe` (`-lvlup`) is moved `offset` from the first illusion, which seat 0 commands.
 /// Answers the world, the hero, that illusion and the foe.
+fn illusion_melee_duel(items: &[ItemId]) -> (World, Entity, Entity, Entity) {
+    illusion_duel(HeroId::PUDGE, items, HeroId::PUDGE, Vec2::from_ints(150, 0))
+}
+
 fn illusion_duel(
     hero: HeroId,
     items: &[ItemId],
@@ -1415,12 +1327,7 @@ fn illusion_taken(
 /// 160% of its weakened swing on Dota's 30% run.
 #[test]
 fn an_illusion_strikes_critically_with_a_crystalys_on_its_own_run() {
-    let (mut world, _, illusion, enemy) = illusion_duel(
-        HeroId::PUDGE,
-        &[ItemId::CRYSTALYS],
-        HeroId::PUDGE,
-        Vec2::from_ints(150, 0),
-    );
+    let (mut world, _, illusion, enemy) = illusion_melee_duel(&[ItemId::CRYSTALYS]);
     let place = item_place(slot_holding(&world, illusion, ItemId::CRYSTALYS));
     let mut run = Prd::new(&world, illusion, place, C30);
     let (plain, crit) = (
@@ -1447,12 +1354,7 @@ fn an_illusion_strikes_critically_with_a_crystalys_on_its_own_run() {
 /// artifact), amplified by the illusion's magical share, on Dota's 15% run.
 #[test]
 fn an_illusions_phantom_critical_lands_its_weakened_magic() {
-    let (mut world, _, illusion, enemy) = illusion_duel(
-        HeroId::PUDGE,
-        &[ItemId::REVENANTS_BROOCH],
-        HeroId::PUDGE,
-        Vec2::from_ints(150, 0),
-    );
+    let (mut world, _, illusion, enemy) = illusion_melee_duel(&[ItemId::REVENANTS_BROOCH]);
     let place = item_place(slot_holding(&world, illusion, ItemId::REVENANTS_BROOCH));
     let mut run = Prd::new(&world, illusion, place, C15);
     let stats = *world.stats.get(illusion).expect("derived");
@@ -1554,12 +1456,7 @@ fn an_illusion_splits_no_shot() {
 /// damage block is no attack modifier of the illusion's.
 #[test]
 fn an_illusions_vanguard_blocks_attacks_on_its_own_run() {
-    let (mut world, _, illusion, enemy) = illusion_duel(
-        HeroId::PUDGE,
-        &[ItemId::VANGUARD],
-        HeroId::PUDGE,
-        Vec2::from_ints(150, 0),
-    );
+    let (mut world, _, illusion, enemy) = illusion_melee_duel(&[ItemId::VANGUARD]);
     let mut run = Prd::new(&world, illusion, 128, C60);
     let stats = world.stats.get(enemy).expect("derived");
     let (low, high) = (stats.damage, stats.damage + stats.damage_spread);
@@ -1595,13 +1492,7 @@ fn a_vanguard_blocks_a_cleave_before_armor() {
         Vec2::from_ints(400, 0),
     );
     let struck = foe(&mut world, hero, HeroId::PUDGE, Vec2::from_ints(150, 0));
-    seat_cheat(
-        &mut world,
-        1,
-        Cheat::Item {
-            item: ItemId::VANGUARD,
-        },
-    );
+    cheat_item(&mut world, 1, ItemId::VANGUARD);
     let mut run = Prd::new(&world, carrier, 128, C60);
     let (low, high) = damage_range(&world, hero);
     let span = |less: i32| {
@@ -1646,13 +1537,7 @@ fn maelstroms_wait_is_its_own_and_a_skull_bashers_is_its_items() {
         HeroId::PUDGE,
         Vec2::from_ints(150, 0),
     );
-    seat_cheat(
-        &mut world,
-        1,
-        Cheat::Item {
-            item: ItemId::HEART,
-        },
-    );
+    cheat_item(&mut world, 1, ItemId::HEART);
     let maelstrom = slot_holding(&world, hero, ItemId::MAELSTROM);
     let basher = slot_holding(&world, hero, ItemId::SKULL_BASHER);
     let attacks = attack_unrefreshed(&mut world, hero, enemy, 1);
@@ -1707,12 +1592,7 @@ fn maelstroms_wait_is_its_own_and_a_skull_bashers_is_its_items() {
 /// laid on the queue, no Dota cheat kills a hero at a tick) and the bolt leaps no more.
 #[test]
 fn maelstroms_lightning_stops_when_its_wielder_dies() {
-    let (mut world, hero, enemy) = duel(
-        HeroId::PUDGE,
-        &[ItemId::MAELSTROM],
-        HeroId::PUDGE,
-        Vec2::from_ints(150, 0),
-    );
+    let (mut world, hero, enemy) = melee_duel(&[ItemId::MAELSTROM]);
     foe(&mut world, hero, HeroId::PUDGE, Vec2::from_ints(350, 0));
     // Both sides see everything (`-allvision`): the wielder's death takes no sight off the leap.
     seat_cheat(&mut world, 0, Cheat::AllVision { on: true });
@@ -1892,12 +1772,7 @@ fn an_invulnerable_target_takes_no_bolt_and_no_phantom_magic() {
 /// attack order leaves both runs unrolled.
 #[test]
 fn a_swing_broken_off_before_its_attack_point_rolls_nothing() {
-    let (mut world, hero, enemy) = duel(
-        HeroId::PUDGE,
-        &[ItemId::MAELSTROM, ItemId::CRYSTALYS],
-        HeroId::PUDGE,
-        Vec2::from_ints(150, 0),
-    );
+    let (mut world, hero, enemy) = melee_duel(&[ItemId::MAELSTROM, ItemId::CRYSTALYS]);
     attack_click(&mut world, enemy);
     let stand = seat_command(
         &world,
@@ -1927,12 +1802,7 @@ fn a_swing_broken_off_before_its_attack_point_rolls_nothing() {
 #[test]
 fn chain_lightning_leaps_to_no_enemy_in_the_fog() {
     for night in [false, true] {
-        let (mut world, hero, enemy) = duel(
-            HeroId::PUDGE,
-            &[ItemId::MAELSTROM],
-            HeroId::PUDGE,
-            Vec2::from_ints(150, 0),
-        );
+        let (mut world, hero, enemy) = melee_duel(&[ItemId::MAELSTROM]);
         let near = foe(&mut world, hero, HeroId::PUDGE, Vec2::from_ints(350, 0));
         let far = foe(&mut world, hero, HeroId::PUDGE, Vec2::from_ints(900, 0));
         seat_cheat(&mut world, 0, Cheat::TimeOfDay { night });
@@ -1953,12 +1823,7 @@ fn chain_lightning_leaps_to_no_enemy_in_the_fog() {
 /// and the second's is never rolled.
 #[test]
 fn two_maelstroms_roll_as_one() {
-    let (mut world, hero, enemy) = duel(
-        HeroId::PUDGE,
-        &[ItemId::MAELSTROM, ItemId::MAELSTROM],
-        HeroId::PUDGE,
-        Vec2::from_ints(150, 0),
-    );
+    let (mut world, hero, enemy) = melee_duel(&[ItemId::MAELSTROM, ItemId::MAELSTROM]);
     let mut run = Prd::new(&world, hero, item_place(0), C25);
     let attacks = attack_until(&mut world, hero, enemy, 24);
     let maelstrom = Some(Inflictor::Item(ItemId::MAELSTROM));
@@ -1987,19 +1852,8 @@ fn two_maelstroms_roll_as_one() {
 /// lands no magic.
 #[test]
 fn a_revenants_brooch_lands_no_magic_with_an_evaded_swing() {
-    let (mut world, hero, enemy) = duel(
-        HeroId::PUDGE,
-        &[ItemId::REVENANTS_BROOCH],
-        HeroId::PUDGE,
-        Vec2::from_ints(150, 0),
-    );
-    seat_cheat(
-        &mut world,
-        1,
-        Cheat::Item {
-            item: ItemId::TALISMAN_OF_EVASION,
-        },
-    );
+    let (mut world, hero, enemy) = melee_duel(&[ItemId::REVENANTS_BROOCH]);
+    cheat_item(&mut world, 1, ItemId::TALISMAN_OF_EVASION);
     let place = item_place(slot_holding(&world, hero, ItemId::REVENANTS_BROOCH));
     let mut run = Prd::new(&world, hero, place, C15);
     let attacks = attack_until(&mut world, hero, enemy, 40);
@@ -2154,12 +2008,7 @@ fn maelstrom_goes_off_on_no_swing_at_a_courier() {
 /// enemy courier nearer the struck than the next enemy hero is passed over, and the hero is struck.
 #[test]
 fn chain_lightning_leaps_past_a_spell_immune_courier() {
-    let (mut world, hero, enemy) = duel(
-        HeroId::PUDGE,
-        &[ItemId::MAELSTROM],
-        HeroId::PUDGE,
-        Vec2::from_ints(150, 0),
-    );
+    let (mut world, hero, enemy) = melee_duel(&[ItemId::MAELSTROM]);
     let next = foe(&mut world, hero, HeroId::PUDGE, Vec2::from_ints(550, 0));
     let courier = courier_beside(&mut world, 1, hero, Vec2::from_ints(300, 100));
     let attacks = attack_until(&mut world, hero, enemy, 12);
@@ -2255,12 +2104,7 @@ fn cleave_and_splitshot_pass_couriers_over() {
 /// and the bolt's timer is neither (a Maelstrom shows no cooldown).
 #[test]
 fn a_refresh_leaves_chain_lightnings_wait_as_it_was() {
-    let (mut world, hero, enemy) = duel(
-        HeroId::PUDGE,
-        &[ItemId::MAELSTROM],
-        HeroId::PUDGE,
-        Vec2::from_ints(150, 0),
-    );
+    let (mut world, hero, enemy) = melee_duel(&[ItemId::MAELSTROM]);
     let place = usize::from(item_place(slot_holding(&world, hero, ItemId::MAELSTROM)));
     let wait_of = |world: &World| {
         let roll = world
@@ -2296,13 +2140,7 @@ fn a_damage_block_answers_to_a_physical_cleave_and_nothing_else_that_is_not_an_a
     ] {
         let (mut world, hero, enemy) =
             duel(HeroId::PUDGE, &[], HeroId::PUDGE, Vec2::from_ints(150, 0));
-        seat_cheat(
-            &mut world,
-            1,
-            Cheat::Item {
-                item: ItemId::VANGUARD,
-            },
-        );
+        cheat_item(&mut world, 1, ItemId::VANGUARD);
         let mut run = Prd::new(&world, enemy, 128, C60);
         let mut blocked = 0;
         for _ in 0..6 {
@@ -2624,12 +2462,7 @@ fn a_ward_rolls_no_critical_strike_chain_or_split_but_the_bash() {
 /// wait and the next roll bashes, then swings at an enemy Observer Ward: the Basher starts no wait.
 #[test]
 fn a_skull_basher_that_procs_on_a_ward_bashes_nothing() {
-    let (mut world, hero, enemy) = duel(
-        HeroId::PUDGE,
-        &[ItemId::SKULL_BASHER],
-        HeroId::PUDGE,
-        Vec2::from_ints(150, 0),
-    );
+    let (mut world, hero, enemy) = melee_duel(&[ItemId::SKULL_BASHER]);
     let ward = an_enemy_ward_beside(&mut world, hero, enemy, Vec2::from_ints(0, 150));
     let slot = slot_holding(&world, hero, ItemId::SKULL_BASHER);
     let mut run = Prd::new(&world, hero, item_place(slot), C25);

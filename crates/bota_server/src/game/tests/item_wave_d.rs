@@ -10,85 +10,49 @@ use bota_proto::{
 
 use crate::game::{Entity, MatchConfig, World, wire_id};
 
+use super::hero_harness::{give_item_charges as give_item, has_effect};
 use super::support::*;
 
-fn two_heroes(radiant: HeroId, dire: HeroId, apart: i32) -> (World, Entity, Entity) {
+fn heroes_on_spot(spec: &[(Team, HeroId, i32)]) -> (World, Vec<Entity>) {
     let cfg = MatchConfig {
-        starting_gold_lost: Vec::new(),
-        economy_events: Vec::new(),
-        picks: vec![
-            Pick {
-                slot: SlotId(0),
-                team: Team::Radiant,
-                hero: radiant,
-            },
-            Pick {
-                slot: SlotId(1),
-                team: Team::Dire,
-                hero: dire,
-            },
-        ],
+        picks: spec
+            .iter()
+            .enumerate()
+            .map(|(i, &(team, hero, _))| Pick {
+                slot: SlotId(i as u8),
+                team,
+                hero,
+            })
+            .collect(),
         ..config()
     };
     let mut world = World::for_match(&cfg, cfg.rng());
-    let (r, d) = (
-        world.seats[0].unit.expect("radiant hero"),
-        world.seats[1].unit.expect("dire hero"),
-    );
     let at = an_empty_spot(&world);
-    world.transform.get_mut(r).expect("r pos").pos = at;
-    world.transform.get_mut(d).expect("d pos").pos = at + Vec2::from_ints(apart, 0);
+    let units: Vec<Entity> = spec
+        .iter()
+        .enumerate()
+        .map(|(i, &(_, _, dx))| {
+            let u = world.seats[i].unit.expect("hero");
+            world.transform.get_mut(u).expect("pos").pos = at + Vec2::from_ints(dx, 0);
+            u
+        })
+        .collect();
     world.step();
-    (world, r, d)
+    (world, units)
+}
+
+fn two_heroes(radiant: HeroId, dire: HeroId, apart: i32) -> (World, Entity, Entity) {
+    let (w, u) = heroes_on_spot(&[(Team::Radiant, radiant, 0), (Team::Dire, dire, apart)]);
+    (w, u[0], u[1])
 }
 
 fn three_heroes(apart_ally: i32, apart_enemy: i32) -> (World, Entity, Entity, Entity) {
-    let cfg = MatchConfig {
-        starting_gold_lost: Vec::new(),
-        economy_events: Vec::new(),
-        picks: vec![
-            Pick {
-                slot: SlotId(0),
-                team: Team::Radiant,
-                hero: HeroId::SHADOW_FIEND,
-            },
-            Pick {
-                slot: SlotId(1),
-                team: Team::Radiant,
-                hero: HeroId::PUDGE,
-            },
-            Pick {
-                slot: SlotId(2),
-                team: Team::Dire,
-                hero: HeroId::SHADOW_FIEND,
-            },
-        ],
-        ..config()
-    };
-    let mut world = World::for_match(&cfg, cfg.rng());
-    let (r1, r2, d) = (
-        world.seats[0].unit.expect("r1"),
-        world.seats[1].unit.expect("r2"),
-        world.seats[2].unit.expect("d"),
-    );
-    let at = an_empty_spot(&world);
-    world.transform.get_mut(r1).expect("r1 pos").pos = at;
-    world.transform.get_mut(r2).expect("r2 pos").pos = at + Vec2::from_ints(apart_ally, 0);
-    world.transform.get_mut(d).expect("d pos").pos = at + Vec2::from_ints(apart_enemy, 0);
-    world.step();
-    (world, r1, r2, d)
-}
-
-fn give_item(world: &mut World, hero: Entity, slot: usize, item: ItemId, charges: u8) {
-    let owner = world
-        .seats
-        .iter()
-        .find(|s| s.unit == Some(hero))
-        .map_or(SlotId(0), |s| s.slot);
-    let mut stack = fresh_stack(item, charges);
-    stack.owner = owner;
-    world.inventory.get_mut(hero).expect("bag").slots[slot] = Some(stack);
-    world.refresh_stats();
+    let (w, u) = heroes_on_spot(&[
+        (Team::Radiant, HeroId::SHADOW_FIEND, 0),
+        (Team::Radiant, HeroId::PUDGE, apart_ally),
+        (Team::Dire, HeroId::SHADOW_FIEND, apart_enemy),
+    ]);
+    (w, u[0], u[1], u[2])
 }
 
 fn charges_at(world: &World, hero: Entity, slot: usize) -> u8 {
@@ -97,13 +61,6 @@ fn charges_at(world: &World, hero: Entity, slot: usize) -> u8 {
         .get(hero)
         .and_then(|bag| bag.slots[slot])
         .map_or(0, |s| s.charges)
-}
-
-fn has_effect(world: &World, unit: Entity, effect: EffectId) -> bool {
-    world
-        .modifiers
-        .get(unit)
-        .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == effect))
 }
 
 #[test]

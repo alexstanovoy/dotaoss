@@ -1,99 +1,26 @@
 //! End-to-end tests for all 25 Item Wave A shop items (Tier 0 + Declarative Primitive P1).
 
-use bota_core::{ModifierKind, item_by_key, item_def, rules};
+use bota_core::{ModifierKind, item_by_key, rules};
 use bota_proto::{
-    DamageKind, EffectId, Fixed, HeroId, Inflictor, ItemId, ItemSlot, Order, SlotId, Target, Team,
-    Vec2,
+    DamageKind, EffectId, Fixed, HeroId, Inflictor, ItemSlot, Order, Target, Team, Vec2,
 };
 
-use super::hero_harness::{HeroTestFixture, order_for};
-use crate::game::{Entity, Hit, ItemStack, Modifier, World, wire_id};
-
-fn id(key: &str) -> ItemId {
-    item_by_key(key).unwrap_or_else(|| panic!("missing Wave A item {key}"))
-}
-
-fn give_item(world: &mut World, hero: Entity, slot: usize, key: &str) -> ItemId {
-    let item = id(key);
-    let owner = world
-        .seats
-        .iter()
-        .find(|s| s.unit == Some(hero))
-        .map_or(SlotId(0), |s| s.slot);
-    let stack = ItemStack::bought(item, owner, world.tick)
-        .unwrap_or_else(|| ItemStack::granted(item, owner, world.tick, 0));
-    world.inventory.get_mut(hero).expect("bag").slots[slot] = Some(stack);
-    world.refresh_stats();
-    item
-}
+use super::hero_harness::{
+    HeroTestFixture, full_mana, give_item_key as give_item, has_effect, order_for,
+};
+use crate::game::{Hit, Modifier, wire_id};
 
 fn use_item(fx: &mut HeroTestFixture, player_slot: u8, item_slot: u8, target: Target) {
-    fx.order(
-        player_slot,
-        Order::Use {
-            slot: ItemSlot(item_slot),
-            target,
-        },
-    );
+    fx.use_item(player_slot, item_slot, target);
 }
 
-fn use_item_on(fx: &mut HeroTestFixture, player_slot: u8, item_slot: u8, target: Entity) {
-    use_item(fx, player_slot, item_slot, Target::Unit(wire_id(target)));
-}
-
-fn full_mana(world: &mut World, entity: Entity) {
-    let max = world.stats.get(entity).expect("stats").max_mana;
-    if let Some(mp) = world.mana.get_mut(entity) {
-        mp.mana = max;
-    }
-}
-
-fn has_effect(world: &World, entity: Entity, effect: EffectId) -> bool {
-    world
-        .modifiers
-        .get(entity)
-        .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == effect))
-}
-
-#[test]
-fn wave_a_all_25_items_are_registered_and_have_valid_defs() {
-    let keys = [
-        "item_stout_shield",
-        "item_orb_of_corrosion",
-        "item_satanic",
-        "item_refresher",
-        "item_black_king_bar",
-        "item_blade_mail",
-        "item_bloodstone",
-        "item_ristuls_devotion",
-        "item_veil_of_discord",
-        "item_mask_of_madness",
-        "item_crimson_guard",
-        "item_pavise",
-        "item_solar_crest",
-        "item_heavens_halberd",
-        "item_skypiercer",
-        "item_rod_of_atos",
-        "item_gungir",
-        "item_sheepstick",
-        "item_abyssal_blade",
-        "item_orchid",
-        "item_bloodthorn",
-        "item_ethereal_blade",
-        "item_nullifier",
-        "item_soul_ring",
-        "item_moon_shard",
-    ];
-    assert_eq!(keys.len(), 25);
-    for key in keys {
-        let item_id = id(key);
-        let def = item_def(item_id).unwrap_or_else(|| panic!("no ItemDef for {key}"));
-        assert_eq!(def.key, key);
-        assert!(def.cost > 0, "{key} cost must be > 0");
-    }
-    // AoE preview radii are populated from data for Veil and Gleipnir.
-    assert!(item_def(id("item_veil_of_discord")).unwrap().radius() == Some(900));
-    assert!(item_def(id("item_gungir")).unwrap().radius() == Some(340));
+fn use_item_on(
+    fx: &mut HeroTestFixture,
+    player_slot: u8,
+    item_slot: u8,
+    target: crate::game::Entity,
+) {
+    fx.use_item_on(player_slot, item_slot, target);
 }
 
 #[test]
@@ -139,10 +66,7 @@ fn satanic_active_dispels_self_and_grants_unholy_lifesteal() {
     let mut fx = HeroTestFixture::new(HeroId::SVEN, 300);
     give_item(&mut fx.world, fx.hero, 0, "item_satanic");
     // Apply a basic-dispellable debuff (Rooted).
-    fx.world.put_modifier(
-        fx.hero,
-        Modifier::new(ModifierKind::Rooted, Some(fx.foe), None, Some(150)),
-    );
+    super::support::put_from(&mut fx.world, fx.hero, ModifierKind::Rooted, fx.foe, 150);
     fx.world.refresh_stats();
     assert!(fx.world.rooted(fx.hero));
     let ls_before = fx.world.stats.get(fx.hero).unwrap().lifesteal_pct;
@@ -204,10 +128,7 @@ fn black_king_bar_dispels_grants_immunity_magic_resist_and_decays_9_8_7s() {
     let mr_before = fx.world.stats.get(fx.hero).unwrap().magic_resist_bp;
 
     // Apply dispellable debuff before first BKB activation.
-    fx.world.put_modifier(
-        fx.hero,
-        Modifier::new(ModifierKind::Rooted, Some(fx.foe), None, Some(150)),
-    );
+    super::support::put_from(&mut fx.world, fx.hero, ModifierKind::Rooted, fx.foe, 150);
     use_item(&mut fx, 0, 0, Target::None);
     assert!(!fx.world.rooted(fx.hero), "BKB basic-dispels self");
     let st = fx.world.stats.get(fx.hero).unwrap();
@@ -566,10 +487,7 @@ fn sheepstick_hexes_hero_and_instantly_destroys_illusions() {
 
     // Cast on an enemy illusion -> destroys it immediately!
     let illu = fx.spawn_seated(3, Team::Dire, HeroId::SVEN, (300, 0));
-    fx.world.put_modifier(
-        illu,
-        Modifier::new(ModifierKind::Illusion, Some(fx.foe), None, Some(600)),
-    );
+    super::support::put_from(&mut fx.world, illu, ModifierKind::Illusion, fx.foe, 600);
     fx.world.inventory.get_mut(fx.hero).unwrap().slots[0]
         .as_mut()
         .unwrap()
@@ -724,7 +642,7 @@ fn nullifier_projectile_continuously_dispels_ghost_form_and_buffs() {
         Modifier::new(
             ModifierKind::Ethereal { pct: 40 },
             Some(fx.foe),
-            Some(Inflictor::Item(id("item_ghost"))),
+            Some(Inflictor::Item(item_by_key("item_ghost").unwrap())),
             Some(120),
         ),
     );

@@ -2,10 +2,13 @@
 
 use bota_core::{ModifierKind, NeutralAbility, Talent, rules};
 use bota_proto::{
-    AbilitySlot, Fixed, HeroId, ItemId, Order, SlotId, TalentSlot, Target, Team, Vec2,
+    AbilitySlot, DamageKind, EffectId, Fixed, HeroId, ItemId, ItemSlot, Order, SlotId, TalentSlot,
+    Target, Team, Vec2,
 };
 
-use crate::game::{AbilityState, Command, Entity, ItemStack, Level, Modifier, Seat, World};
+use crate::game::{
+    AbilityState, Command, Entity, Hit, ItemStack, Level, Modifier, Seat, World, wire_id,
+};
 
 /// Standard arena fixture with a Radiant hero at `(9000, 9000)` and a Dire foe at `+enemy_offset`.
 pub(crate) struct HeroTestFixture {
@@ -56,8 +59,13 @@ impl HeroTestFixture {
         unit
     }
 
-    pub fn set_level_and_skills(&mut self, entity: Entity, hero_level: u8, skills: [u8; 4]) {
-        set_level_and_skills(&mut self.world, entity, hero_level, skills);
+    pub fn set_level_and_skills(
+        &mut self,
+        entity: Entity,
+        hero_level: u8,
+        skills: impl AsRef<[u8]>,
+    ) {
+        set_level_and_skills(&mut self.world, entity, hero_level, skills.as_ref());
     }
 
     pub fn order(&mut self, slot: u8, order: Order) {
@@ -66,6 +74,20 @@ impl HeroTestFixture {
 
     pub fn cast(&mut self, slot: u8, ability: u8, target: Target) {
         cast_for(&mut self.world, slot, ability, target);
+    }
+
+    pub fn use_item(&mut self, player_slot: u8, item_slot: u8, target: Target) {
+        self.order(
+            player_slot,
+            Order::Use {
+                slot: ItemSlot(item_slot),
+                target,
+            },
+        );
+    }
+
+    pub fn use_item_on(&mut self, player_slot: u8, item_slot: u8, target: Entity) {
+        self.use_item(player_slot, item_slot, Target::Unit(wire_id(target)));
     }
 
     pub fn step(&mut self, ticks: u32) {
@@ -80,11 +102,19 @@ impl HeroTestFixture {
         self.world.stats.get(entity).expect("stats").max_hp
     }
 
+    pub fn pos(&self, entity: Entity) -> Vec2 {
+        self.world.pos(entity).expect("pos")
+    }
+
     pub fn has_modifier(&self, entity: Entity, pred: impl Fn(&Modifier) -> bool) -> bool {
         self.world
             .modifiers
             .get(entity)
             .is_some_and(|m| m.active().any(pred))
+    }
+
+    pub fn has_effect(&self, entity: Entity, effect: EffectId) -> bool {
+        has_effect(&self.world, entity, effect)
     }
 
     pub fn wears(&self, entity: Entity, kind: ModifierKind) -> bool {
@@ -162,14 +192,14 @@ pub(crate) fn set_level_and_skills(
     world: &mut World,
     hero: Entity,
     hero_level: u8,
-    skills: [u8; 4],
+    skills: impl AsRef<[u8]>,
 ) {
     world.level.insert(hero, Level(hero_level));
     if let Some(seat) = world.seats.iter_mut().find(|s| s.unit == Some(hero)) {
         seat.level = hero_level;
     }
     if let Some(book) = world.abilities.get_mut(hero) {
-        for (i, &lvl) in skills.iter().enumerate() {
+        for (i, &lvl) in skills.as_ref().iter().enumerate() {
             if let Some(slot) = book.slots.get_mut(i) {
                 slot.level = lvl;
             }
@@ -221,5 +251,243 @@ pub(crate) fn give_spell_block(world: &mut World, unit: Entity) {
 pub(crate) fn step_ticks(world: &mut World, ticks: u32) {
     for _ in 0..ticks {
         world.advance_trusted(&[]);
+    }
+}
+
+pub(crate) fn spawn_creep(world: &mut World, team: Team, pos: Vec2) -> Entity {
+    let creep = world.spawn_unit(&bota_core::MELEE_CREEP, team, pos);
+    world.refresh_stats();
+    creep
+}
+
+pub(crate) fn push_attack_hit(world: &mut World, attacker: Entity, target: Entity, amount: i32) {
+    let mut hit = Hit::spell(
+        Some(attacker),
+        None,
+        target,
+        amount,
+        DamageKind::Physical,
+        rules::NOMINAL_BP,
+    );
+    hit.attack = true;
+    hit.spell = false;
+    world.hits.push_back(hit);
+    world.step();
+}
+
+pub(crate) fn has_effect(world: &World, entity: Entity, effect: EffectId) -> bool {
+    world
+        .modifiers
+        .get(entity)
+        .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == effect))
+}
+
+pub(crate) fn full_mana(world: &mut World, entity: Entity) {
+    let max = world.stats.get(entity).expect("stats").max_mana;
+    if let Some(mp) = world.mana.get_mut(entity) {
+        mp.mana = max;
+    }
+}
+
+pub(crate) fn give_item_key(world: &mut World, hero: Entity, slot: usize, key: &str) -> ItemId {
+    let item = bota_core::item_by_key(key).unwrap_or_else(|| panic!("missing item {key}"));
+    let owner = world
+        .seats
+        .iter()
+        .find(|s| s.unit == Some(hero))
+        .map_or(SlotId(0), |s| s.slot);
+    let stack = ItemStack::bought(item, owner, world.tick)
+        .unwrap_or_else(|| ItemStack::granted(item, owner, world.tick, 0));
+    world.inventory.get_mut(hero).expect("bag").slots[slot] = Some(stack);
+    world.refresh_stats();
+    item
+}
+
+pub(crate) fn give_item_charges(
+    world: &mut World,
+    hero: Entity,
+    slot: usize,
+    item: ItemId,
+    charges: u8,
+) {
+    let owner = world
+        .seats
+        .iter()
+        .find(|s| s.unit == Some(hero))
+        .map_or(SlotId(0), |s| s.slot);
+    let mut stack = super::support::fresh_stack(item, charges);
+    stack.owner = owner;
+    world.inventory.get_mut(hero).expect("bag").slots[slot] = Some(stack);
+    world.refresh_stats();
+}
+
+pub(crate) fn give_item_slot(world: &mut World, hero: Entity, item: ItemId) -> usize {
+    let slot_id = world.owner.get(hero).copied().unwrap_or(SlotId(0));
+    let def = bota_core::item_def(item).expect("item registered");
+    let stack = ItemStack::granted(item, slot_id, world.tick, def.charges);
+    let bag = world.inventory.get_mut(hero).expect("hero has inventory");
+    let at = bag
+        .slots
+        .iter()
+        .take(rules::INVENTORY_SLOTS)
+        .position(|s| s.is_none())
+        .expect("free inventory slot");
+    bag.slots[at] = Some(stack);
+    world.settle();
+    at
+}
+
+#[test]
+fn all_heroes_invariants() {
+    for def in &bota_core::HEROES {
+        assert!(
+            def.key.starts_with("npc_dota_hero_"),
+            "unexpected hero key {}",
+            def.key
+        );
+
+        // 1. Spawn stats, attributes, vision (night & day), and ability slots match HeroDef.
+        let mut fx = HeroTestFixture::new(def.id, 400);
+        let s = stats_of(&fx.world, fx.hero);
+        assert_eq!(
+            s.attributes.agility, def.unit.attributes.agility,
+            "{}",
+            def.key
+        );
+        assert_eq!(
+            s.attributes.intelligence, def.unit.attributes.intelligence,
+            "{}",
+            def.key
+        );
+        if def.id == HeroId::AXE {
+            assert!(s.attributes.strength >= def.unit.attributes.strength);
+        } else {
+            assert_eq!(
+                s.attributes.strength, def.unit.attributes.strength,
+                "{}",
+                def.key
+            );
+        }
+        assert_eq!(s.damage_spread, def.unit.damage_spread, "{}", def.key);
+        assert_eq!(
+            s.attack_range,
+            Fixed::from_int(def.unit.attack_range),
+            "{}",
+            def.key
+        );
+        assert_eq!(s.attack_time, def.unit.attack_time, "{}", def.key);
+        assert_eq!(
+            s.projectile_speed,
+            def.unit.projectile_speed.map(Fixed::from_int),
+            "{}",
+            def.key
+        );
+        if matches!(def.id, HeroId::RAZOR | HeroId::DEATH_PROPHET) {
+            assert!(
+                s.move_speed > Fixed::from_int(def.unit.move_speed),
+                "{}",
+                def.key
+            );
+        } else {
+            assert_eq!(
+                s.move_speed,
+                Fixed::from_int(def.unit.move_speed),
+                "{}",
+                def.key
+            );
+        }
+        assert_eq!(
+            s.vision,
+            Fixed::from_int(def.unit.night_vision),
+            "{}",
+            def.key
+        );
+        fx.world.clock_shift.day = 2 * 60 * rules::TICKS_PER_SECOND;
+        fx.world.refresh_stats();
+        assert_eq!(
+            stats_of(&fx.world, fx.hero).vision,
+            Fixed::from_int(def.unit.day_vision),
+            "{}",
+            def.key
+        );
+
+        let book = fx.world.abilities.get(fx.hero).expect("ability book");
+        let slot_ids: Vec<_> = book.slots.iter().map(|slot| slot.id).collect();
+        assert_eq!(slot_ids, def.abilities, "{}", def.key);
+
+        // 2. Fog-of-war privacy: unseen hero 3000 units away casting self/ground abilities never
+        //    leaks into enemy view.
+        let max_levels: Vec<u8> = def
+            .abilities
+            .iter()
+            .map(|&aid| bota_core::ability_def(aid).map_or(1, |a| a.max_level.max(1)))
+            .collect();
+        let mut fog = HeroTestFixture::new(def.id, 3000);
+        fog.world.all_vision = false;
+        fog.set_level_and_skills(fog.hero, 18, &max_levels);
+        grant_shard(&mut fog.world, fog.hero);
+        grant_scepter(&mut fog.world, fog.hero);
+        fog.world.refresh_sight();
+        assert!(!fog.world.shows(Team::Dire, fog.hero), "{}", def.key);
+        for (i, &aid) in def.abilities.iter().enumerate() {
+            let Some(adef) = bota_core::ability_def(aid) else {
+                continue;
+            };
+            let target = match adef.aim {
+                bota_proto::Aim::Own => Target::None,
+                bota_proto::Aim::Point | bota_proto::Aim::Tree | bota_proto::Aim::Building => {
+                    Target::Pos(fog.mid)
+                }
+                bota_proto::Aim::Unit => continue,
+            };
+            let order = Order::Cast {
+                slot: AbilitySlot(i as u8),
+                target,
+            };
+            if fog.world.validate_order(SlotId(0), None, &order).is_ok() {
+                fog.order(0, order);
+                fog.step(5);
+            }
+        }
+        fog.step(10);
+        let dire_view = fog.world.view(Team::Dire);
+        assert!(
+            dire_view.units.iter().all(|u| u.id != wire_id(fog.hero)),
+            "hidden {} leaked into enemy fog-of-war view",
+            def.key
+        );
+
+        // 3. Bit-for-bit determinism across two independent runs with full kit + upgrades.
+        let run = || {
+            let mut sim = HeroTestFixture::new(def.id, 350);
+            sim.set_level_and_skills(sim.hero, 18, &max_levels);
+            grant_shard(&mut sim.world, sim.hero);
+            grant_scepter(&mut sim.world, sim.hero);
+            let foe = sim.foe;
+            let foe_pos = sim.pos(foe);
+            for (i, &aid) in def.abilities.iter().enumerate() {
+                let Some(adef) = bota_core::ability_def(aid) else {
+                    continue;
+                };
+                let target = match adef.aim {
+                    bota_proto::Aim::Own => Target::None,
+                    bota_proto::Aim::Point | bota_proto::Aim::Tree | bota_proto::Aim::Building => {
+                        Target::Pos(foe_pos)
+                    }
+                    bota_proto::Aim::Unit => Target::Unit(wire_id(foe)),
+                };
+                let order = Order::Cast {
+                    slot: AbilitySlot(i as u8),
+                    target,
+                };
+                if sim.world.validate_order(SlotId(0), None, &order).is_ok() {
+                    sim.order(0, order);
+                    sim.step(10);
+                }
+            }
+            sim.step(30);
+            sim.world.hash()
+        };
+        assert_eq!(run(), run(), "{} simulation must be deterministic", def.key);
     }
 }

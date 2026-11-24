@@ -13,46 +13,7 @@ use crate::game::{Hit, Modifier, Place, wire_id};
 
 /// Helper: sets Viper's Q(0), W(1), E(2), R(4) levels (slot 3 is Scepter-granted Nose Dive).
 fn set_viper_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
-    f.set_level_and_skills(f.hero, hero_level, [q, w, e, 0]);
-    if let Some(book) = f.world.abilities.get_mut(f.hero)
-        && let Some(slot) = book.slots.get_mut(4)
-    {
-        slot.level = r;
-    }
-    f.world.refresh_stats();
-    if let Some(s) = f.world.stats.get(f.hero).copied() {
-        if let Some(hp) = f.world.health.get_mut(f.hero) {
-            hp.hp = s.max_hp;
-        }
-        if let Some(mp) = f.world.mana.get_mut(f.hero) {
-            mp.mana = s.max_mana;
-        }
-    }
-}
-
-#[test]
-fn viper_base_stats_and_talents_match_742() {
-    let f = HeroTestFixture::new(HeroId::VIPER, 400);
-    let s = stats_of(&f.world, f.hero);
-    assert_eq!(s.attributes.strength, Fixed::from_int(21));
-    assert_eq!(s.attributes.agility, Fixed::from_int(21));
-    assert_eq!(s.attributes.intelligence, Fixed::from_int(17));
-    assert_eq!(s.damage, 48);
-    assert_eq!(s.damage_spread, 2);
-    assert_eq!(s.attack_range, Fixed::from_int(575));
-    assert_eq!(s.attack_time, 1700);
-    assert_eq!(s.move_speed, Fixed::from_int(275));
-    assert_eq!(s.vision, Fixed::from_int(800));
-    assert_eq!(bota_core::VIPER.day_vision, 1800);
-    assert_eq!(bota_core::VIPER.night_vision, 800);
-    let book = f.world.abilities.get(f.hero).expect("book");
-    assert_eq!(book.slots.len(), 5);
-    assert_eq!(book.slots[0].id, AbilityId::POISON_ATTACK);
-    assert_eq!(book.slots[1].id, AbilityId::NETHERTOXIN);
-    assert_eq!(book.slots[2].id, AbilityId::CORROSIVE_SKIN);
-    assert_eq!(book.slots[3].id, AbilityId::NOSE_DIVE);
-    assert_eq!(book.slots[4].id, AbilityId::VIPER_STRIKE);
-    assert_eq!(book.slots[3].level, 0, "Nose Dive locked without Scepter");
+    f.set_level_and_skills(f.hero, hero_level, [q, w, e, 0, r]);
 }
 
 #[test]
@@ -206,10 +167,7 @@ fn corrosive_skin_passive_mr_retaliation_break_and_scepter() {
     // Passive +25% multiplicative Magic Resistance at level 4.
     let mr_with_cs = stats_of(&f.world, f.hero).magic_resist_bp;
     // Break disables Corrosive Skin's passive MR.
-    f.world.put_modifier(
-        f.hero,
-        Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(60)),
-    );
+    super::support::put_from(&mut f.world, f.hero, ModifierKind::Broken, f.foe, 60);
     f.world.refresh_stats();
     let mr_broken = stats_of(&f.world, f.hero).magic_resist_bp;
     assert!(
@@ -350,6 +308,11 @@ fn viper_strike_blocked_by_spell_block_on_impact() {
 fn nose_dive_scepter_dive_spawns_nethertoxin_and_corrosive_skin_through_break() {
     let mut f = HeroTestFixture::new(HeroId::VIPER, 500);
     set_viper_skills(&mut f, 12, 0, 3, 4, 0);
+    assert_eq!(
+        f.world.abilities.get(f.hero).expect("book").slots[3].level,
+        0,
+        "Nose Dive locked without Scepter"
+    );
     grant_scepter(&mut f.world, f.hero);
     assert_eq!(
         f.world.abilities.get(f.hero).expect("book").slots[3].level,
@@ -358,10 +321,7 @@ fn nose_dive_scepter_dive_spawns_nethertoxin_and_corrosive_skin_through_break() 
     );
 
     // Break Viper to verify Nose Dive still applies Corrosive Skin on landing.
-    f.world.put_modifier(
-        f.hero,
-        Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(120)),
-    );
+    super::support::put_from(&mut f.world, f.hero, ModifierKind::Broken, f.foe, 120);
     f.world.refresh_stats();
 
     let dest = f.mid + Vec2::from_ints(450, 0);
@@ -468,10 +428,7 @@ fn predator_innate_scales_with_missing_hp_level_talent_and_respects_break() {
     f.world.refresh_stats();
 
     // While Broken, Predator does not proc.
-    f.world.put_modifier(
-        f.hero,
-        Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(120)),
-    );
+    super::support::put_from(&mut f.world, f.hero, ModifierKind::Broken, f.foe, 120);
     f.world.refresh_stats();
     let mut saw_broken_predator = false;
     for _ in 0..45 {
@@ -535,10 +492,9 @@ fn viper_strike_tick_count_5_in_6s_and_6_in_7s_with_talent() {
 }
 
 #[test]
-fn viper_state_hash_determinism_and_fog_privacy() {
+fn viper_state_contributes_to_world_hash() {
     use crate::engine::Specimen;
-    let mut f = HeroTestFixture::new(HeroId::VIPER, 400);
-    set_viper_skills(&mut f, 6, 0, 1, 0, 1);
+    let f = HeroTestFixture::new(HeroId::VIPER, 400);
     let h0 = f.world.hash();
     assert_eq!(f.world.viper, crate::game::ViperState::default());
 
@@ -548,32 +504,5 @@ fn viper_state_hash_determinism_and_fog_privacy() {
         h0,
         cloned.hash(),
         "non-empty ViperState changes world state hash"
-    );
-
-    // Deterministic replay: two identical worlds casting Nethertoxin match bit-for-bit.
-    let mut w1 = f.world.clone();
-    let mut w2 = f.world.clone();
-    let dest = f.mid + Vec2::from_ints(300, 0);
-    for w in [&mut w1, &mut w2] {
-        super::hero_harness::cast_for(w, 0, 1, Target::Pos(dest));
-        super::hero_harness::step_ticks(w, 60);
-    }
-    assert_eq!(w1.hash(), w2.hash());
-
-    // Fog-of-war privacy: hidden Viper casting Nethertoxin far away does not leak to Dire view.
-    let mut fog = HeroTestFixture::new(HeroId::VIPER, 3000);
-    fog.world.all_vision = false;
-    set_viper_skills(&mut fog, 6, 0, 1, 0, 0);
-    fog.world.refresh_sight();
-    assert!(!fog.world.shows(Team::Dire, fog.hero));
-    fog.cast(0, 1, Target::Pos(fog.mid));
-    fog.step(15);
-    let dire_view = fog.world.view(Team::Dire);
-    assert!(
-        dire_view
-            .units
-            .iter()
-            .all(|u| u.hero != Some(HeroId::VIPER)),
-        "hidden Viper must not leak into enemy fog-of-war view"
     );
 }

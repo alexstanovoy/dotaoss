@@ -3,10 +3,10 @@
 use bota_core::{ModifierKind, Odds, Talent, rules, slugger_body_damage};
 use bota_proto::{DamageKind, EffectId, Fixed, HeroId, ItemId, Order, SlotId, Target, Team, Vec2};
 
-use crate::game::{Dispel, DispelPower, Entity, Hit, Modifier, World, wire_id};
+use crate::game::{Dispel, DispelPower, Entity, Hit, World, wire_id};
 
 use super::hero_harness::{
-    HeroTestFixture, give_item, grant_scepter, grant_shard, grant_talent, stats_of,
+    HeroTestFixture, give_item, grant_scepter, grant_shard, grant_talent, spawn_creep, stats_of,
 };
 
 const FISSURE: u8 = 0;
@@ -17,18 +17,12 @@ fn es_fixture(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::EARTHSHAKER, enemy_offset)
 }
 
-fn spawn_creep(world: &mut World, team: Team, pos: Vec2) -> Entity {
-    let creep = world.spawn_unit(&bota_core::MELEE_CREEP, team, pos);
-    world.refresh_stats();
-    creep
-}
-
 fn has_effect(fx: &HeroTestFixture, entity: Entity, effect: EffectId) -> bool {
-    fx.has_modifier(entity, |m| m.kind.effect_id() == effect)
+    fx.has_effect(entity, effect)
 }
 
 fn pos_of(fx: &HeroTestFixture, entity: Entity) -> Vec2 {
-    fx.world.pos(entity).expect("pos")
+    fx.pos(entity)
 }
 
 fn cooldown_of(world: &World, entity: Entity, slot: u8) -> u32 {
@@ -47,21 +41,6 @@ fn post_mr(raw: i32, world: &World, unit: Entity) -> i32 {
 #[test]
 fn earthshaker_base_stats_and_base_damage_talent() {
     let mut fx = es_fixture(1200);
-    let s1 = stats_of(&fx.world, fx.hero);
-    assert_eq!(s1.attributes.strength, Fixed::from_int(22));
-    assert_eq!(s1.attributes.agility, Fixed::from_int(12));
-    assert_eq!(s1.attributes.intelligence, Fixed::from_int(18));
-    // Base armor 2 + AGI/6.
-    assert_eq!(
-        s1.armor,
-        Fixed::from_int(2) + bota_core::agility_armor(s1.attributes)
-    );
-    // Base damage 29-39 + 22 STR = 51-61.
-    assert_eq!(s1.damage, 29 + 22);
-    assert_eq!(s1.damage_spread, 10);
-    assert_eq!(s1.attack_range, Fixed::from_int(150));
-    assert_eq!(s1.move_speed, Fixed::from_int(315));
-
     // L10R +25 Base Attack Damage adds to base damage (multiplied by Enchant Totem!).
     grant_talent(&mut fx.world, fx.hero, Talent::AttackBaseDamage25);
     fx.world.refresh_stats();
@@ -357,10 +336,7 @@ fn aftershock_triggers_on_casts_scales_with_talent_and_is_breakable() {
 
     // Break suppresses Aftershock completely.
     fx.step(160);
-    fx.world.put_modifier(
-        fx.hero,
-        Modifier::new(ModifierKind::Broken, Some(fx.foe), None, Some(100)),
-    );
+    super::support::put_from(&mut fx.world, fx.hero, ModifierKind::Broken, fx.foe, 100);
     fx.world.refresh_stats();
     let hp_broken = fx.hp(fx.foe).to_int();
     fx.cast(0, TOTEM, Target::None);
@@ -437,10 +413,7 @@ fn slugger_launches_slain_body_and_respects_break() {
     );
 
     // Break suppresses Slugger on kill.
-    fx.world.put_modifier(
-        fx.hero,
-        Modifier::new(ModifierKind::Broken, Some(fx.foe), None, Some(100)),
-    );
+    super::support::put_from(&mut fx.world, fx.hero, ModifierKind::Broken, fx.foe, 100);
     fx.world.refresh_stats();
     let creep2 = spawn_creep(&mut fx.world, Team::Dire, creep_pos);
     let hp_broken = fx.hp(fx.foe).to_int();
@@ -456,44 +429,6 @@ fn slugger_launches_slain_body_and_respects_break() {
     assert!(
         fx.hp(fx.foe).to_int() >= hp_broken,
         "Break must suppress Slugger flying body"
-    );
-}
-
-#[test]
-fn earthshaker_fog_privacy_and_hash_determinism() {
-    let run = || {
-        let mut fx = es_fixture(500);
-        fx.set_level_and_skills(fx.hero, 18, [2, 2, 2, 1]);
-        let pos = pos_of(&fx, fx.foe);
-        fx.cast(0, FISSURE, Target::Pos(pos));
-        fx.step(30);
-        fx.cast(0, TOTEM, Target::None);
-        fx.step(20);
-        fx.cast(0, ECHO, Target::None);
-        fx.step(25);
-        fx.world.hash()
-    };
-    assert_eq!(
-        run(),
-        run(),
-        "Earthshaker world state hash must be 100% deterministic"
-    );
-
-    // Fog privacy: when Earthshaker is unseen (3000 units away), Dire must not see him in view.
-    let mut fx = es_fixture(3000);
-    fx.world.all_vision = false;
-    fx.set_level_and_skills(fx.hero, 7, [1, 1, 1, 0]);
-    fx.world.refresh_sight();
-    assert!(!fx.world.shows(Team::Dire, fx.hero));
-    fx.cast(0, TOTEM, Target::None);
-    fx.step(20);
-    let dire_view = fx.world.view(Team::Dire);
-    assert!(
-        dire_view
-            .units
-            .iter()
-            .all(|u| u.hero != Some(HeroId::EARTHSHAKER)),
-        "hidden Earthshaker must not leak into enemy fog-of-war view"
     );
 }
 

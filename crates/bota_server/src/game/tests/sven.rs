@@ -6,7 +6,7 @@ use bota_proto::{
     Team, Vec2,
 };
 
-use crate::game::{AbilityState, Dispel, DispelPower, Entity, Modifier, World, wire_id};
+use crate::game::{AbilityState, Dispel, DispelPower, Entity, World, wire_id};
 
 use super::hero_harness::{
     cast_for, give_item, grant_scepter, grant_shard, grant_talent as learn_talent, hero_arena,
@@ -23,27 +23,9 @@ fn sven_arena(enemy_offset: i32) -> (World, Entity, Entity) {
 }
 
 #[test]
-fn sven_body_stats_and_wrath_of_god_scaling_from_level_1_to_25() {
+fn sven_wrath_of_god_scaling_from_level_1_to_25() {
     let (mut world, sven, _) = sven_arena(400);
-
-    // Level 1: STR 24, AGI 18, INT 16, BAS 110, base dmg 37..39 + 24 (STR) = 61..63 white,
-    // Wrath of God = floor(24 * 0.10) = 2 green -> 63..65 total.
-    let s1 = stats_of(&world, sven);
-    assert_eq!(s1.attributes.strength, Fixed::from_int(24));
-    assert_eq!(s1.attributes.agility, Fixed::from_int(18));
-    assert_eq!(s1.attributes.intelligence, Fixed::from_int(16));
-    assert_eq!(
-        s1.max_hp,
-        Fixed::from_int(200 + 24 * rules::HP_PER_STRENGTH)
-    );
-    assert_eq!(
-        s1.max_mana,
-        Fixed::from_int(75 + 16 * rules::MANA_PER_INTELLIGENCE)
-    );
-    assert_eq!(s1.attack_speed, Fixed::from_int(110 + 18));
-    assert_eq!(s1.damage, 37 + 24 + 2);
-    assert_eq!(s1.damage_spread, 2);
-    assert_eq!(s1.move_speed, Fixed::from_int(325));
+    assert_eq!(stats_of(&world, sven).damage, 37 + 24 + 2);
 
     // Level 25: STR = 24 + 24*3.5 = 108, Wrath of God = floor(108 * 0.58) = 62.
     set_sven_level_and_skills(&mut world, sven, 25, [0, 0, 0, 0]);
@@ -55,13 +37,9 @@ fn sven_body_stats_and_wrath_of_god_scaling_from_level_1_to_25() {
     assert_eq!(s25.damage, expected_white + expected_wrath);
 
     // Break disables Wrath of God.
-    world.put_modifier(
-        sven,
-        Modifier::new(ModifierKind::Broken, None, None, Some(60)),
-    );
+    put_on(&mut world, sven, ModifierKind::Broken, 60);
     world.refresh_stats();
-    let broken = stats_of(&world, sven);
-    assert_eq!(broken.damage, expected_white);
+    assert_eq!(stats_of(&world, sven).damage, expected_white);
 }
 
 #[test]
@@ -155,10 +133,7 @@ fn storm_bolt_blocked_by_spell_block_and_ignored_by_spell_immunity() {
     // 2. Spell Immunity (BKB): Storm Hammer does not pierce debuff immunity.
     let (mut world, sven, foe) = sven_arena(400);
     set_sven_level_and_skills(&mut world, sven, 7, [4, 0, 0, 0]);
-    world.put_modifier(
-        foe,
-        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(150)),
-    );
+    put_on(&mut world, foe, ModifierKind::SpellImmunity, 150);
     world.refresh_stats();
     let hp_before = hp_of(&world, foe);
     let foe_pos = world.pos(foe).expect("foe");
@@ -236,10 +211,7 @@ fn storm_bolt_scepter_range_speed_dispel_and_alt_cast_flight() {
     assert!(world.ability_auto_cast(sven, bota_proto::AbilityId::STORM_BOLT));
 
     // Put a basic-dispellable buff on foe (Haste Rune; Phase Boots is undispellable in 7.42).
-    world.put_modifier(
-        foe,
-        Modifier::new(ModifierKind::RuneHaste, None, None, Some(300)),
-    );
+    put_on(&mut world, foe, ModifierKind::RuneHaste, 300);
     world.refresh_stats();
 
     let sven_start = world.pos(sven).expect("sven");
@@ -323,10 +295,7 @@ fn storm_bolt_scepter_range_speed_dispel_and_alt_cast_flight() {
     // 3. Invulnerable target: refused without Scepter, allowed with Scepter.
     let (mut world, sven, foe) = sven_arena(400);
     set_sven_level_and_skills(&mut world, sven, 7, [4, 0, 0, 0]);
-    world.put_modifier(
-        foe,
-        Modifier::new(ModifierKind::FountainInvulnerable, None, None, Some(120)),
-    );
+    put_on(&mut world, foe, ModifierKind::FountainInvulnerable, 120);
     world.refresh_stats();
     assert!(
         !world.cast_storm_bolt(sven, 3, Target::Unit(wire_id(foe))),
@@ -361,10 +330,7 @@ fn great_cleave_geometry_break_bkb_and_battle_fury_stacking() {
         HeroId::PUDGE,
         sven_pos + Vec2::from_ints(350, -50),
     );
-    world.put_modifier(
-        bkb_in_cone,
-        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(300)),
-    );
+    put_on(&mut world, bkb_in_cone, ModifierKind::SpellImmunity, 300);
     // Enemy behind Sven (outside cleave cone).
     let behind = spawn_seated(
         &mut world,
@@ -401,10 +367,7 @@ fn great_cleave_geometry_break_bkb_and_battle_fury_stacking() {
     );
 
     // Break disables Great Cleave.
-    world.put_modifier(
-        sven,
-        Modifier::new(ModifierKind::Broken, None, None, Some(100)),
-    );
+    put_on(&mut world, sven, ModifierKind::Broken, 100);
     world.refresh_stats();
     let hp_before_break_swing = hp_of(&world, in_cone);
     run(&mut world, 50);
