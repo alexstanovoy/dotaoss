@@ -70,3 +70,25 @@ fn map_volumes_reject_extreme_wire_coordinates_without_overflow() {
         assert!(crate::DOTA_BOSS_ZONES.iter().all(|zone| !zone.contains(at)));
     }
 }
+
+#[test]
+fn replaced_neutral_spells_keep_their_old_wire_identity() {
+    use bota_proto::AbilityId;
+
+    use crate::{NeutralAbility, NeutralKind, Spell, Strike};
+
+    let old = NeutralAbility::of(AbilityId(19)).expect("the original Steal Weapon");
+    assert!(matches!(
+        old.spell(),
+        Spell::Strike(Strike::Disarm { hits: 3, .. })
+    ));
+    assert!(!NEUTRALS.iter().any(|unit| unit.abilities.contains(&old)));
+    for id in [AbilityId(53), AbilityId(55)] {
+        let old = NeutralAbility::of(id).expect("the original spell");
+        assert!(!NEUTRALS.iter().any(|unit| unit.abilities.contains(&old)));
+    }
+    assert_ne!(
+        NeutralKind::KoboldTunneler.neutral().abilities[0].id(),
+        AbilityId(19)
+    );
+}
