@@ -260,6 +260,24 @@ impl World {
                 idx,
             );
         }
+        if id == bota_proto::AbilityId::DRAGON_TAIL {
+            let base = bota_core::heroes::dragon_knight::data::DRAGON_KNIGHT_DRAGON_TAIL
+                .cast_range
+                .first()
+                .copied()
+                .unwrap_or(150);
+            return if self.has_elder_dragon_form(entity) {
+                let eff_lvl = self.elder_dragon_form_level(entity);
+                base + self.ab_int(
+                    entity,
+                    &bota_core::heroes::dragon_knight::data::DRAGON_KNIGHT_ELDER_DRAGON_FORM,
+                    "bonus_ability_cast_range",
+                    eff_lvl,
+                )
+            } else {
+                base
+            };
+        }
         bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
     }
 

@@ -1403,6 +1403,7 @@ impl World {
         self.tick_ursa();
         self.tick_spirit_breaker();
         self.tick_dazzle();
+        self.tick_undying();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();

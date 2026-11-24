@@ -126,7 +126,18 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         let pace_scale_bp = applied
             .get(entity)
             .map_or(rules::NOMINAL_BP, |on_it| fold_applied(&mut now, on_it));
-        let ranged = kind.projectile_speed.is_some();
+        let in_dragon_form = modifiers.get(entity).is_some_and(|on_it| {
+            on_it
+                .active()
+                .any(|h| h.kind.effect_id() == EffectId::ELDER_DRAGON_FORM)
+        });
+        if in_dragon_form && now.projectile_speed.is_none() {
+            now.projectile_speed = Some(Fixed::from_int(
+                bota_core::heroes::dragon_knight::data::NPC_DOTA_HERO_DRAGON_KNIGHT
+                    .projectile_speed,
+            ));
+        }
+        let ranged = now.projectile_speed.is_some();
         let holder_slot = owner.get(entity).copied();
         let regalia_broken = broken_regalia.contains(&entity);
         let carried = inventory.get(entity).filter(|_| !kind.porter).map(|bag| {
@@ -320,6 +331,14 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         // A Break leaves the flesh heap whole, and the souls held work on:
         // it only stops new souls from being gathered (Liquipedia, Break).
         add_heap(&mut now, held(ModifierKind::flesh_heap), book);
+        let add_attr = |attr: &mut Fixed, d: i16| {
+            let d = i32::from(d);
+            if d < 0 && *attr >= Fixed::ONE {
+                *attr = (*attr + Fixed::from_int(d)).max(Fixed::ONE);
+            } else {
+                *attr += Fixed::from_int(d);
+            }
+        };
         for m in working() {
             match m.kind {
                 ModifierKind::SwiftBlink { bonus_agi, .. } => {
@@ -332,9 +351,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                         super::item_wave_e::unholy_strength_bonus_str(item, ramp_ticks);
                 }
                 ModifierKind::StatMod { delta, .. } | ModifierKind::Periodic { delta, .. } => {
-                    now.attributes.strength += Fixed::from_int(i32::from(delta.str_delta));
-                    now.attributes.agility += Fixed::from_int(i32::from(delta.agi_delta));
-                    now.attributes.intelligence += Fixed::from_int(i32::from(delta.int_delta));
+                    add_attr(&mut now.attributes.strength, delta.str_delta);
+                    add_attr(&mut now.attributes.agility, delta.agi_delta);
+                    add_attr(&mut now.attributes.intelligence, delta.int_delta);
                 }
                 ModifierKind::Stacks {
                     effect,
@@ -343,9 +362,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                     ..
                 } => {
                     let delta = per_stack.scaled(stacks);
-                    now.attributes.strength += Fixed::from_int(i32::from(delta.str_delta));
-                    now.attributes.agility += Fixed::from_int(i32::from(delta.agi_delta));
-                    now.attributes.intelligence += Fixed::from_int(i32::from(delta.int_delta));
+                    add_attr(&mut now.attributes.strength, delta.str_delta);
+                    add_attr(&mut now.attributes.agility, delta.agi_delta);
+                    add_attr(&mut now.attributes.intelligence, delta.int_delta);
                     if !broken && effect == EffectId::BLADEFORM && stacks > 0 {
                         let base_agi = kind.attributes.agility
                             + kind.per_level.attributes.agility * Fixed::from_int(levels);
@@ -371,6 +390,23 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             }
         }
         add_essence_shift(&mut now, modifiers.get(entity));
+        if working().any(|h| h.kind.effect_id() == EffectId::FLESH_GOLEM) {
+            let fg_data = &bota_core::heroes::undying::data::UNDYING_FLESH_GOLEM;
+            let str_pct = if let Some(book) = book {
+                let idx = book
+                    .slots
+                    .iter()
+                    .find(|s| s.id == bota_proto::AbilityId::FLESH_GOLEM && s.level > 0)
+                    .map_or(0, |s| usize::from(s.level - 1).min(2));
+                book.talented(fg_data.value("str_percentage"), idx).int()
+            } else {
+                fg_data.value("str_percentage").levels[0].int()
+            };
+            if str_pct != 0 {
+                now.attributes.strength =
+                    now.attributes.strength * Fixed::from_ratio(100 + str_pct, 100);
+            }
+        }
         if let Some(carried) = &carried
             && carried.intelligence_pct != 0
         {
@@ -538,6 +574,47 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         }
         if working().any(|h| h.kind.effect_id() == EffectId::BLUR_ACTIVE) {
             now.true_sight_immune = true;
+        }
+        // Dragon Knight's Wyrm's Wrath passive AoE radius bonus (breakable, not on illusions).
+        if !wearer.broken
+            && !wearer.illusion
+            && let Some(book) = book
+            && let Some(slot) = book
+                .slots
+                .iter()
+                .find(|s| s.id == bota_proto::AbilityId::WYRMS_WRATH && s.level > 0)
+        {
+            let idx = usize::from(slot.level - 1).min(3);
+            let val = bota_core::heroes::dragon_knight::data::DRAGON_KNIGHT_WYRMS_WRATH
+                .value("bonus_aoe");
+            now.aoe_bonus += book.talented(val, idx).int();
+        }
+        // Dragon Knight's Dragon Blood innate passive armor and HP regen (1.5x during Elder Dragon Form).
+        let mut dragon_blood_regen_milli = 0i32;
+        if !wearer.broken
+            && !wearer.illusion
+            && let Some(book) = book
+            && book
+                .slots
+                .iter()
+                .any(|s| s.id == bota_proto::AbilityId::DRAGON_BLOOD && s.level > 0)
+        {
+            let db_data = &bota_core::heroes::dragon_knight::data::DRAGON_KNIGHT_DRAGON_BLOOD;
+            let mult_pct = if in_dragon_form {
+                100 + book
+                    .talented(
+                        db_data.value("regen_and_armor_multiplier_during_dragon_form"),
+                        0,
+                    )
+                    .int()
+            } else {
+                100
+            };
+            let lvl_milli = 500 * i32::from(wearer.hero_level);
+            let armor_base = book.talented(db_data.value("armor"), 0).0 + lvl_milli;
+            let regen_base = book.talented(db_data.value("health_regen"), 0).0 + lvl_milli;
+            now.armor += Fixed::from_ratio(armor_base * mult_pct, 100_000);
+            dragon_blood_regen_milli = regen_base * mult_pct / 100;
         }
         // Axe's One Man Army innate: +50% of final total armor as bonus Strength while solo
         // (or lingering for 3.0s). Strength does not grant armor, so there is no feedback loop.
@@ -746,6 +823,12 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         if talent_hp_regen_tenths != 0 {
             regen.hp +=
                 Fixed::from_ratio(talent_hp_regen_tenths, 10 * rules::TICKS_PER_SECOND as i32);
+        }
+        if dragon_blood_regen_milli != 0 {
+            regen.hp += Fixed::from_ratio(
+                dragon_blood_regen_milli,
+                1000 * rules::TICKS_PER_SECOND as i32,
+            );
         }
         for held in working() {
             let delta = match held.kind {
@@ -1796,6 +1879,13 @@ fn add_modifiers<'a>(
                 flags,
                 ..
             } => {
+                if effect == EffectId::TOMBSTONE_BUNKER {
+                    now.out_of_world = true;
+                    now.invulnerable = true;
+                    now.hides = true;
+                    now.true_sight_immune = true;
+                    now.phased = true;
+                }
                 add_stat_delta(now, sums, delta, flags, wearer);
                 if effect == EffectId::MOMENT_OF_COURAGE_LIFESTEAL {
                     now.attack_speed += Fixed::from_int(1000);

@@ -332,6 +332,7 @@ impl World {
         self.on_unit_death_wraith_king(entity, killer);
         self.on_death_lich(entity, killer);
         self.on_unit_death_mars(entity);
+        self.on_death_undying(entity);
         let kind = self.kind.get(entity).copied();
         let side = self.team.get(entity).copied();
         let denied = killer
@@ -519,7 +520,12 @@ impl World {
                         );
                     }
                 }
+                let (wait, dirge_triggered) =
+                    self.adjust_respawn_ceaseless_dirge(entity, index, wait);
                 self.lay_hero_down(index, wait);
+                if dirge_triggered {
+                    self.mark_ceaseless_dirge_pending(entity, wait);
+                }
                 fallen_hero_team = Some(self.seats[index].team);
             }
             if self.seats[index].courier == Some(entity) {

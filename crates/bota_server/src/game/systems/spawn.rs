@@ -255,6 +255,7 @@ impl World {
             }
         }
         self.on_hero_respawn_lion(index);
+        self.on_hero_respawn_undying(index);
     }
 
     /// Takes a unit that respawns (a hero, a courier) off the map and keeps

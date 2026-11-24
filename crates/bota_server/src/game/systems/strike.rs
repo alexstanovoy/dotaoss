@@ -1056,6 +1056,11 @@ impl World {
             }
             if self.team.get(by) != self.team.get(on) {
                 self.on_attack_landed_viper(by, on, blow.effect);
+                if self.team.get(on).is_some()
+                    && blow.inflictor != Some(Inflictor::Ability(bota_proto::AbilityId::HEADSHOT))
+                {
+                    self.on_attack_landed_dragon_knight(by, on, blow);
+                }
             }
             let force_behind = self.wears(by, ModifierKind::TricksOfTheTradePhase);
             self.apply_backstab_hit(by, on, force_behind);
@@ -1081,6 +1086,7 @@ impl World {
                 self.on_attack_landed_antimage(by, on);
                 self.on_attack_landed_greater_bash(by, on);
                 self.on_attack_landed_poison_touch(by, on);
+                self.on_attack_landed_undying(by, on);
                 self.on_attack_landed_neutral(by, on, blow.dealt);
             }
             if self.wears_fountain_passive(by) {

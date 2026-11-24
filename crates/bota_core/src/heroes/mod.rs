@@ -35,6 +35,7 @@ pub mod axe;
 pub mod crystal_maiden;
 pub mod dazzle;
 pub mod death_prophet;
+pub mod dragon_knight;
 pub mod earthshaker;
 pub mod gyrocopter;
 pub mod juggernaut;
@@ -58,6 +59,7 @@ pub mod sniper;
 pub mod spirit_breaker;
 pub mod sven;
 pub mod tidehunter;
+pub mod undying;
 pub mod ursa;
 pub mod viper;
 pub mod witch_doctor;
@@ -111,6 +113,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     ursa::HERO,
     spirit_breaker::HERO,
     dazzle::HERO,
+    dragon_knight::HERO,
+    undying::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

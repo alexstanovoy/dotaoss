@@ -112,6 +112,10 @@ impl HeroId {
     pub const SPIRIT_BREAKER: HeroId = HeroId(30);
     /// Dazzle, the Shadow Priest.
     pub const DAZZLE: HeroId = HeroId(31);
+    /// Dragon Knight, Davion.
+    pub const DRAGON_KNIGHT: HeroId = HeroId(32);
+    /// Undying, the Almighty Dirge.
+    pub const UNDYING: HeroId = HeroId(33);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -516,6 +520,30 @@ impl AbilityId {
     pub const NOTHL_PROJECTION: AbilityId = AbilityId(265);
     /// Dazzle's End Projection (`dazzle_nothl_projection_end`).
     pub const NOTHL_PROJECTION_END: AbilityId = AbilityId(266);
+    /// Dragon Knight's Breathe Fire (`dragon_knight_breathe_fire`): cone Magical wave reducing enemy attack damage.
+    pub const BREATHE_FIRE: AbilityId = AbilityId(267);
+    /// Dragon Knight's Dragon Tail (`dragon_knight_dragon_tail`): melee stun (or 500-range homing projectile in Elder Dragon Form).
+    pub const DRAGON_TAIL: AbilityId = AbilityId(268);
+    /// Dragon Knight's Wyrm's Wrath (`dragon_knight_wyrms_wrath`): passive AoE radius bonus and bonus Magical attack damage.
+    pub const WYRMS_WRATH: AbilityId = AbilityId(269);
+    /// Dragon Knight's Fireball (`dragon_knight_fireball`): Shard-granted ground burn zone with lingering Magical DoT.
+    pub const FIREBALL: AbilityId = AbilityId(270);
+    /// Dragon Knight's Dragon Blood (`dragon_knight_dragon_blood`): innate bonus armor and HP regen (1.5x during Elder Dragon Form).
+    pub const DRAGON_BLOOD: AbilityId = AbilityId(271);
+    /// Dragon Knight's Elder Dragon Form (`dragon_knight_elder_dragon_form`): ranged dragon transformation with Corrosive Breath, Splash, and Frost Breath.
+    pub const ELDER_DRAGON_FORM: AbilityId = AbilityId(272);
+    /// Undying's Decay (`undying_decay`): AoE Magical damage (2x vs creeps) and temporary Strength steal from enemy heroes.
+    pub const DECAY: AbilityId = AbilityId(273);
+    /// Undying's Soul Rip (`undying_soul_rip`): unit-targeted Magical nuke or ally/Tombstone heal scaled by nearby units.
+    pub const SOUL_RIP: AbilityId = AbilityId(274);
+    /// Undying's Tombstone (`undying_tombstone`): summons a Tombstone that periodically spawns Deathlust Zombies (and bunkers an ally with Shard).
+    pub const TOMBSTONE: AbilityId = AbilityId(275);
+    /// Undying's Undying Bite (`undying_bite`): lunge attack dealing Physical damage and spawning a Zombie.
+    pub const UNDYING_BITE: AbilityId = AbilityId(276);
+    /// Undying's Ceaseless Dirge (`undying_ceaseless_dirge`): innate rapid fountain respawn on death with 480s cooldown.
+    pub const CEASELESS_DIRGE: AbilityId = AbilityId(277);
+    /// Undying's Flesh Golem (`undying_flesh_golem`): percentage Strength amplification, MS bonus, and plague/zombie on attack.
+    pub const FLESH_GOLEM: AbilityId = AbilityId(278);
 }
 
 /// Selects one purchasable item.
@@ -1445,6 +1473,32 @@ impl EffectId {
     pub const NOTHL_PROJECTION_SOUL: EffectId = EffectId(389);
     /// Dazzle's Nothl Projection physical body anchor (`modifier_dazzle_nothl_projection_physical_body_debuff`).
     pub const NOTHL_PROJECTION_BODY: EffectId = EffectId(390);
+    /// Dragon Knight's Breathe Fire attack damage reduction (`modifier_dragonknight_breathefire_reduction`).
+    pub const BREATHE_FIRE_REDUCTION: EffectId = EffectId(391);
+    /// Dragon Knight's Fireball lingering Magical DoT (`modifier_dragon_knight_fireball_burn`).
+    pub const FIREBALL_BURN: EffectId = EffectId(392);
+    /// Dragon Knight's Elder Dragon Form transformation (`modifier_dragon_knight_dragon_form`).
+    pub const ELDER_DRAGON_FORM: EffectId = EffectId(393);
+    /// Dragon Knight's Elder Dragon Form Corrosive Breath DoT (`modifier_dragon_knight_corrosive_breath_dot`).
+    pub const CORROSIVE_BREATH_DOT: EffectId = EffectId(394);
+    /// Dragon Knight's Elder Dragon Form Frost Breath movement and attack slow (`modifier_dragon_knight_frost_breath_slow`).
+    pub const FROST_BREATH_SLOW: EffectId = EffectId(395);
+    /// Undying's Decay stolen Strength debuff (`modifier_undying_decay_debuff_counter`).
+    pub const DECAY_DEBUFF: EffectId = EffectId(396);
+    /// Undying's Decay gained Strength buff (`modifier_undying_decay_buff_counter`).
+    pub const DECAY_BUFF: EffectId = EffectId(397);
+    /// Undying's Tombstone Zombie Deathlust slow and frenzy (`modifier_undying_tombstone_zombie_modifier`).
+    pub const TOMBSTONE_ZOMBIE_DEATHLUST: EffectId = EffectId(398);
+    /// Undying's Shard Tombstone friendly bunker hide (`modifier_undying_tombstone_bunker_friendly`).
+    pub const TOMBSTONE_BUNKER: EffectId = EffectId(399);
+    /// Undying's Shard Tombstone bunker re-entry cooldown (`modifier_undying_tombstone_bunker_cooldown`).
+    pub const TOMBSTONE_BUNKER_CD: EffectId = EffectId(400);
+    /// Undying's Flesh Golem transformation (`modifier_undying_flesh_golem`).
+    pub const FLESH_GOLEM: EffectId = EffectId(401);
+    /// Undying's Flesh Golem attack slow and damage amplification debuff (`modifier_undying_flesh_golem_slow`).
+    pub const FLESH_GOLEM_PLAGUE: EffectId = EffectId(402);
+    /// Undying's Ceaseless Dirge post-respawn marker (`modifier_undying_ceaseless_dirge_buff`).
+    pub const CEASELESS_DIRGE_BUFF: EffectId = EffectId(403);
 }
 
 /// An index into a unit's ability slots, as listed in

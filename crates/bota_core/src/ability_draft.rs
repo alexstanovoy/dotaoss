@@ -153,20 +153,21 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::MASS_SERPENT_WARD => Some(AbilityId::URNACONDA),
         AbilityId::NETHER_STRIKE => Some(AbilityId::PLANAR_POCKET),
         AbilityId::NOTHL_PROJECTION => Some(AbilityId::THROUGH_THE_REALM),
+        AbilityId::ELDER_DRAGON_FORM => Some(AbilityId::FIREBALL),
+        AbilityId::FLESH_GOLEM | AbilityId::TOMBSTONE => Some(AbilityId::UNDYING_BITE),
         _ => None,
     }
 }
 
 fn ability_references_talent(ability: AbilityId, talent_key: &str) -> bool {
-    // VPK 6989 defines `special_bonus_unique_shadow_shaman_7` on the talent block with
-    // `ad_linked_abilities = "shadow_shaman_voodoo"` rather than inside `shadow_shaman_voodoo`'s
-    // `AbilityValues`.
+    // VPK 6989 defines `special_bonus_unique_shadow_shaman_7` and `special_bonus_unique_undying_3`
+    // on the talent block with `ad_linked_abilities` rather than inside the ability's `AbilityValues`.
     if matches!(
         (ability, talent_key),
         (
             AbilityId::SHADOW_SHAMAN_VOODOO,
             "special_bonus_unique_shadow_shaman_7"
-        )
+        ) | (AbilityId::TOMBSTONE, "special_bonus_unique_undying_3")
     ) {
         return true;
     }
@@ -427,6 +428,34 @@ mod tests {
         assert_eq!(
             shard_granted_ability(AbilityId::NOTHL_PROJECTION),
             Some(AbilityId::THROUGH_THE_REALM)
+        );
+        let dk = draftable_kit(HeroId::DRAGON_KNIGHT).expect("dragon knight pool");
+        assert_eq!(
+            dk.basics,
+            [
+                AbilityId::BREATHE_FIRE,
+                AbilityId::DRAGON_TAIL,
+                AbilityId::WYRMS_WRATH,
+            ]
+        );
+        assert_eq!(dk.ultimate, AbilityId::ELDER_DRAGON_FORM);
+        assert_eq!(
+            shard_granted_ability(AbilityId::ELDER_DRAGON_FORM),
+            Some(AbilityId::FIREBALL)
+        );
+        let undying = draftable_kit(HeroId::UNDYING).expect("undying pool");
+        assert_eq!(
+            undying.basics,
+            [AbilityId::DECAY, AbilityId::SOUL_RIP, AbilityId::TOMBSTONE,]
+        );
+        assert_eq!(undying.ultimate, AbilityId::FLESH_GOLEM);
+        assert_eq!(
+            shard_granted_ability(AbilityId::FLESH_GOLEM),
+            Some(AbilityId::UNDYING_BITE)
+        );
+        assert_eq!(
+            shard_granted_ability(AbilityId::TOMBSTONE),
+            Some(AbilityId::UNDYING_BITE)
         );
     }
 

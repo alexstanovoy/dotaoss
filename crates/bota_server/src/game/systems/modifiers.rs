@@ -1899,8 +1899,8 @@ fn modifies_health_or_temp_mana(kind: ModifierKind) -> bool {
             }
     ) || matches!(
         kind,
-        ModifierKind::StatMod { delta, .. } | ModifierKind::Periodic { delta, .. }
-            if delta.str_delta != 0
+        ModifierKind::StatMod { effect, delta, .. } | ModifierKind::Periodic { effect, delta, .. }
+            if delta.str_delta != 0 || effect == bota_proto::EffectId::FLESH_GOLEM
     ) || matches!(
         kind,
         ModifierKind::Stacks { per_stack, .. }

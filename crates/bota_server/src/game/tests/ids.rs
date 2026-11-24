@@ -583,6 +583,19 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::INNATE_WEAVE_ARMOR,
             EffectId::NOTHL_PROJECTION_SOUL,
             EffectId::NOTHL_PROJECTION_BODY,
+            EffectId::BREATHE_FIRE_REDUCTION,
+            EffectId::FIREBALL_BURN,
+            EffectId::ELDER_DRAGON_FORM,
+            EffectId::CORROSIVE_BREATH_DOT,
+            EffectId::FROST_BREATH_SLOW,
+            EffectId::DECAY_DEBUFF,
+            EffectId::DECAY_BUFF,
+            EffectId::TOMBSTONE_ZOMBIE_DEATHLUST,
+            EffectId::TOMBSTONE_BUNKER,
+            EffectId::TOMBSTONE_BUNKER_CD,
+            EffectId::FLESH_GOLEM,
+            EffectId::FLESH_GOLEM_PLAGUE,
+            EffectId::CEASELESS_DIRGE_BUFF,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {
