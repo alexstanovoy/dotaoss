@@ -186,10 +186,14 @@ fn a_ward_dependency_must_fit_inside_its_containing_catalogue_prefix() {
 fn every_digest_tag_opens_one_part_alone() {
     let source = include_str!("../catalogue.rs");
     let mut tags: Vec<&str> = source
-        .match_indices("u64(0x")
-        .map(|(at, _)| {
-            let tag = &source[at + 4..];
-            &tag[..tag.find(')').expect("a closed call")]
+        .match_indices("0x")
+        .filter_map(|(at, _)| {
+            let rest = &source[at + 2..];
+            let end = rest
+                .find(|c: char| !c.is_ascii_hexdigit() && c != '_')
+                .unwrap_or(rest.len());
+            // Optional digest tags are 2-3 hex digits (0xA1..=0x103); skip 64-bit FNV/pin constants.
+            (2..=4).contains(&end).then_some(&source[at..at + 2 + end])
         })
         .collect();
     assert!(tags.len() > 10, "the tags are found: {tags:?}");
