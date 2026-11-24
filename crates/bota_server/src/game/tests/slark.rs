@@ -598,3 +598,44 @@ fn slark_fog_privacy_and_state_hash_determinism() {
     assert_eq!(h1, h2, "Slark simulation is strictly deterministic");
     assert!(!seen1 && !seen2, "Shadow Dance respects fog privacy");
 }
+
+#[test]
+fn slark_saltwater_shiv_direct_cast_routes_through_unit_target_pipeline_and_charges_stick() {
+    let mut f = HeroTestFixture::new(HeroId::SLARK, 120);
+    f.set_level_and_skills(f.hero, 7, [1, 1, 4, 0]);
+    give_item(&mut f.world, f.foe, SlotId(1), ItemId::MAGIC_STICK);
+    let e = slot_of(&f, AbilityId::SALTWATER_SHIV);
+
+    // Invulnerable target is rejected by `resolve_ability_unit_target` before striking.
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(
+            ModifierKind::FountainInvulnerable,
+            Some(f.foe),
+            None,
+            Some(30),
+        ),
+    );
+    f.world.refresh_stats_of(f.foe);
+    assert!(
+        !f.world
+            .cast_saltwater_shiv(f.hero, 3, Target::Unit(wire_id(f.foe))),
+        "direct-cast Saltwater Shiv must reject invulnerable target via resolve_ability_unit_target"
+    );
+    f.step(35);
+
+    // Normal direct-cast via Order::Cast charges enemy Magic Stick and applies debuff.
+    f.cast(0, e, Target::Unit(wire_id(f.foe)));
+    f.step(3);
+    let stick_charges = f
+        .world
+        .inventory
+        .get(f.foe)
+        .and_then(|b| b.slots[0])
+        .map_or(0, |s| s.charges);
+    assert_eq!(
+        stick_charges, 1,
+        "direct-cast Saltwater Shiv must grant a Magic Stick charge"
+    );
+    assert!(f.has_effect(f.foe, EffectId::SALTWATER_SHIV_DEBUFF));
+}

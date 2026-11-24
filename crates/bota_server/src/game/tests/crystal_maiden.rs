@@ -523,3 +523,43 @@ fn crystal_clone_shard_slide_during_channel_and_shatter_frostbite() {
         "shattered Crystal Clone should Frostbite enemies within 425 radius"
     );
 }
+
+#[test]
+fn crystal_clone_statue_rejects_hand_of_midas_and_helm_of_the_dominator() {
+    use super::hero_harness::give_item_slot;
+    use bota_proto::ItemId;
+
+    let mut f = cm_arena(250);
+    set_cm_skills(&mut f, 12, 4, 4, 0, 2);
+    grant_shard(&mut f.world, f.hero);
+    f.step(1);
+    let start = f.world.pos(f.hero).expect("cm pos");
+    f.cast(0, 3, Target::Pos(start + Vec2::from_ints(0, 500)));
+    f.step(4);
+    let clone = find_clone(&f.world).expect("crystal clone statue");
+
+    let midas = give_item_slot(&mut f.world, f.foe, ItemId::HAND_OF_MIDAS);
+    let dom = give_item_slot(&mut f.world, f.foe, ItemId::HELM_OF_THE_DOMINATOR);
+    let ov = give_item_slot(&mut f.world, f.foe, ItemId::HELM_OF_THE_OVERLORD);
+
+    let mut events = Vec::new();
+    let foe_gold_before = f.world.seats[1].gold;
+    assert!(
+        !f.world
+            .use_item(f.foe, midas, Target::Unit(wire_id(clone)), &mut events),
+        "Hand of Midas must not transmute Crystal Clone statue"
+    );
+    assert!(
+        !f.world
+            .use_item(f.foe, dom, Target::Unit(wire_id(clone)), &mut events),
+        "Helm of the Dominator must not dominate Crystal Clone statue"
+    );
+    assert!(
+        !f.world
+            .use_item(f.foe, ov, Target::Unit(wire_id(clone)), &mut events),
+        "Helm of the Overlord must not dominate Crystal Clone statue"
+    );
+    assert!(f.world.alive(clone), "clone statue must remain alive");
+    assert_eq!(f.world.team.get(clone), Some(&Team::Radiant));
+    assert_eq!(f.world.seats[1].gold, foe_gold_before);
+}

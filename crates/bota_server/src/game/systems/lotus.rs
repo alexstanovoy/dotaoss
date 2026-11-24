@@ -33,14 +33,20 @@ impl World {
             }
             if grows && pool.lotuses < POOL_MAX_LOTUSES {
                 pool.lotuses += 1;
+                let visible_to = self.pos(entity).map_or(EventVisibility::Nobody, |at| {
+                    EventVisibility::of(
+                        self.can_see_point(Team::Radiant, at),
+                        self.can_see_point(Team::Dire, at),
+                    )
+                });
                 self.events.push(Event::Fact {
                     kind: EventKind::LotusGrown {
                         pool: wire_id(entity),
                         tier: pool.tier,
                     },
-                    visible_to: EventVisibility::Everyone,
+                    visible_to,
                     gold_hidden_from: None,
-                    source_told_to: EventVisibility::Everyone,
+                    source_told_to: visible_to,
                 });
             }
             self.pool.insert(entity, pool);
@@ -157,8 +163,17 @@ impl World {
         {
             return;
         }
+        let before = pool.lotuses;
         pool.lotuses -= 1;
         pool.plucked += 1;
+        let visible_to = self.who_sees_spot(at, side);
+        for team in [Team::Radiant, Team::Dire] {
+            if !visible_to.tells(team)
+                && let Some(idx) = bota_core::side_index(team)
+            {
+                pool.known_lotuses[idx].get_or_insert(before);
+            }
+        }
         let seen_by = self.who_may_name(Some(hero));
         self.events.push(Event::Fact {
             kind: EventKind::LotusPlucked {
@@ -166,7 +181,7 @@ impl World {
                 unit: Some(wire_id(hero)),
                 tier,
             },
-            visible_to: EventVisibility::Everyone,
+            visible_to,
             gold_hidden_from: None,
             source_told_to: seen_by,
         });
@@ -206,19 +221,56 @@ impl World {
         true
     }
 
-    /// What every pool holds, for a view.
-    pub(crate) fn project_pools(&self) -> Vec<bota_proto::PoolView> {
+    /// Clears stale lotus-count memory for any side that currently has sight of a pool.
+    pub(crate) fn note_pool_sightings(&mut self) {
+        if self.pool.is_empty() {
+            return;
+        }
+        let pools: Vec<(Entity, bota_proto::Vec2)> = self
+            .entities
+            .iter()
+            .filter_map(|entity| {
+                self.pool.get(entity)?;
+                Some((entity, self.pos(entity)?))
+            })
+            .collect();
+        for (entity, at) in pools {
+            for team in [Team::Radiant, Team::Dire] {
+                if self.can_see_point(team, at)
+                    && let Some(idx) = bota_core::side_index(team)
+                    && let Some(pool) = self.pool.get_mut(entity)
+                {
+                    pool.known_lotuses[idx] = None;
+                }
+            }
+        }
+    }
+
+    /// What every pool holds, for `viewer`.
+    pub(crate) fn project_pools(&self, viewer: Option<Team>) -> Vec<bota_proto::PoolView> {
         let clock = self.clock();
         let mut pools: Vec<bota_proto::PoolView> = self
             .entities
             .iter()
             .filter_map(|entity| {
                 let pool = self.pool.get(entity)?;
+                let lotuses = match viewer {
+                    Some(team)
+                        if !self
+                            .pos(entity)
+                            .is_some_and(|at| self.can_see_point(team, at)) =>
+                    {
+                        bota_core::side_index(team)
+                            .and_then(|idx| pool.known_lotuses[idx])
+                            .unwrap_or(pool.lotuses)
+                    }
+                    _ => pool.lotuses,
+                };
                 Some(bota_proto::PoolView {
                     id: wire_id(entity),
                     tier: pool.tier,
-                    lotuses: pool.lotuses,
-                    next_in: (pool.lotuses < POOL_MAX_LOTUSES)
+                    lotuses,
+                    next_in: (lotuses < POOL_MAX_LOTUSES)
                         .then(|| bota_core::next_growth_in(clock, self.schedule())),
                 })
             })

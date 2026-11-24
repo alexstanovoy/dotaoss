@@ -69,6 +69,7 @@ impl World {
                     LotusPool {
                         tier: bota_proto::LotusTier::Healing,
                         lotuses: 0,
+                        known_lotuses: [None, None],
                         streak: 0,
                         plucked: 0,
                     },

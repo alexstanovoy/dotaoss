@@ -648,3 +648,48 @@ fn scepter_gush_wave_reveals_enemies_in_fog() {
     }
     assert!(saw_in_fog, "Scepter Gush wave must reveal enemies in fog");
 }
+
+#[test]
+fn dead_in_the_water_anchor_and_fish_are_visible_without_true_sight_and_destructible_by_attack_order()
+ {
+    let mut f = HeroTestFixture::new(HeroId::TIDEHUNTER, 220);
+    f.world.all_vision = false;
+    set_tide_skills(&mut f, 12, 0, 0, 0, 0);
+    grant_shard(&mut f.world, f.hero);
+    f.world.refresh_stats();
+    f.world.refresh_sight();
+
+    f.cast(0, 3, Target::Unit(wire_id(f.foe)));
+    f.step(20);
+    assert_eq!(f.world.tidehunter.anchors.len(), 1);
+    let anchor = f.world.tidehunter.anchors[0].anchor;
+    const {
+        assert!(!bota_core::DEAD_IN_THE_WATER_ANCHOR.hides);
+        assert!(!bota_core::DEAD_IN_THE_WATER_ANCHOR.neutral_ward_target);
+        assert!(!bota_core::LEVIATHANS_CATCH_FISH.hides);
+        assert!(!bota_core::LEVIATHANS_CATCH_FISH.neutral_ward_target);
+    };
+    assert!(
+        f.world.shows(Team::Dire, anchor),
+        "enemy hero without True Sight must see the Dead in the Water anchor"
+    );
+
+    // Enemy hero destroys the anchor via a real Order::Attack (4 hero attacks).
+    f.order(
+        1,
+        Order::Attack {
+            target: Target::Unit(wire_id(anchor)),
+        },
+    );
+    f.step(180);
+    assert!(
+        !f.world.alive(anchor),
+        "enemy hero must destroy the anchor via real Order::Attack without True Sight"
+    );
+    assert!(
+        !f.has_modifier(f.foe, |m| {
+            m.kind.effect_id() == EffectId::TIDEHUNTER_DEAD_IN_THE_WATER
+        }),
+        "destroying the anchor via Order::Attack must remove the Dead in the Water leash"
+    );
+}

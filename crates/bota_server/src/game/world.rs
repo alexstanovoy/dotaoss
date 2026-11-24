@@ -1499,17 +1499,29 @@ impl World {
         }
         self.note_sightings();
         self.note_lair_sightings();
+        self.note_pool_sightings();
     }
 
-    /// Notes on each seat what every side shown its hero now saw of it, for
-    /// that side's scoreboard.
+    /// Whether `team` sees `hero` or any standing illusion of `hero`.
+    pub(crate) fn shows_hero_or_illusion(&self, team: Team, hero: Entity) -> bool {
+        self.shows(team, hero)
+            || self.entities.iter().any(|entity| {
+                self.illusion
+                    .get(entity)
+                    .is_some_and(|illusion| illusion.of == hero)
+                    && self.shows(team, entity)
+            })
+    }
+
+    /// Notes on each seat what every side shown its hero (or an illusion of it)
+    /// now saw of it, for that side's scoreboard.
     fn note_sightings(&mut self) {
         for index in 0..self.seats.len() {
             let Some(unit) = self.seats[index].unit else {
                 continue;
             };
             for team in [Team::Radiant, Team::Dire] {
-                let shown = self.shows(team, unit);
+                let shown = self.shows_hero_or_illusion(team, unit);
                 let seat = &mut self.seats[index];
                 if let (true, Some(side)) = (shown, bota_core::side_index(team)) {
                     seat.sighted[side] = crate::game::Sighting {

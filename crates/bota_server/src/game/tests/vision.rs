@@ -1849,3 +1849,327 @@ fn enemy_hero_aggro_target_and_swing_are_withheld_while_ally_and_spectator_prese
         "enemy still observes ActionPhaseView::AttackWindup"
     );
 }
+
+#[test]
+fn visible_illusion_updates_seen_at_and_freezes_spawn_inventory_against_fogged_purchases() {
+    let mut world = World::new();
+    let radiant = seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(1000, 1000));
+    let dire = seat_hero(&mut world, 1, Team::Dire, Vec2::from_ints(1300, 1000));
+    hand_item(&mut world, dire, ItemId::IRON_BRANCH, 1);
+    world.settle();
+    world.step();
+
+    // Move Dire real hero to fog, spawn an illusion of Dire in Radiant's sight.
+    put(&mut world, dire, Vec2::from_ints(14000, 14000));
+    let illusion =
+        super::illusions::stand_in_illusion(&mut world, dire, Vec2::from_ints(1300, 1000));
+    world.step();
+    let seen_tick = world.tick;
+    let player_view = world
+        .view(Team::Radiant)
+        .player(bota_proto::SlotId(1))
+        .cloned()
+        .expect("dire player");
+    assert_eq!(
+        player_view.seen_at,
+        Some(seen_tick),
+        "visible enemy illusion must refresh PlayerView.seen_at just like the real hero (S2)"
+    );
+
+    // Real hero in fog receives a new item (Blink Dagger); the visible lane illusion must NOT leak it.
+    hand_item(&mut world, dire, ItemId::BLINK_DAGGER, 1);
+    world.step();
+    let shown_illusion = shown(&world, Some(Team::Radiant), illusion);
+    let shown_items: Vec<ItemId> = shown_illusion
+        .items
+        .iter()
+        .flatten()
+        .map(|item| item.id)
+        .collect();
+    assert_eq!(
+        shown_items,
+        vec![ItemId::IRON_BRANCH],
+        "fogged real-hero item purchase must not leak onto visible illusion (S3)"
+    );
+    let _ = radiant;
+}
+
+#[test]
+fn enemy_travel_boots_teleport_to_fogged_creep_is_withheld_while_building_tp_is_shown() {
+    let mut world = World::new();
+    seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(1000, 1000));
+    let dire = seat_hero(&mut world, 1, Team::Dire, Vec2::from_ints(14000, 14000));
+    let fog_creep = world.spawn_unit(
+        &bota_core::MELEE_CREEP,
+        Team::Dire,
+        Vec2::from_ints(12000, 12000),
+    );
+    hand_item(&mut world, dire, ItemId::TRAVEL_BOOTS, 1);
+    world.settle();
+
+    assert!(world.begin_teleport(
+        dire,
+        Target::Unit(wire_id(fog_creep)),
+        bota_core::Scroll {
+            min_distance: 70,
+            max_distance: 575,
+            sight_radius: 200,
+        },
+        90,
+    ));
+    assert!(
+        world.view(Team::Radiant).teleports.is_empty(),
+        "enemy Boots of Travel teleport to fogged creep must not leak in WorldView.teleports (S4)"
+    );
+    assert_eq!(world.view(Team::Dire).teleports.len(), 1);
+    assert_eq!(world.view_full().teleports.len(), 1);
+
+    // Cancel and completion of a fogged Boots of Travel teleport must also withhold
+    // EventKind::Teleported from the unseen enemy while delivering it to the caster's
+    // side and spectators.
+    world.break_teleport(dire);
+    let cancel_events = std::mem::take(&mut world.events);
+    assert!(
+        crate::game_loop::visible_events(&cancel_events, Some(Team::Radiant))
+            .iter()
+            .all(|e| !matches!(e, EventKind::Teleported { .. })),
+        "fogged BoT cancellation must not leak EventKind::Teleported to enemy"
+    );
+    assert!(
+        crate::game_loop::visible_events(&cancel_events, Some(Team::Dire))
+            .iter()
+            .any(|e| matches!(e, EventKind::Teleported { landed: false, .. })),
+        "own side receives EventKind::Teleported on BoT cancel"
+    );
+    assert!(
+        crate::game_loop::visible_events(&cancel_events, None)
+            .iter()
+            .any(|e| matches!(e, EventKind::Teleported { landed: false, .. })),
+        "spectators receive EventKind::Teleported on BoT cancel"
+    );
+
+    assert!(world.begin_teleport(
+        dire,
+        Target::Unit(wire_id(fog_creep)),
+        bota_core::Scroll {
+            min_distance: 70,
+            max_distance: 575,
+            sight_radius: 200,
+        },
+        90,
+    ));
+    world.teleport_to(dire, usize::from(bota_proto::ItemSlot::TOWN_PORTAL.0));
+    let land_events = std::mem::take(&mut world.events);
+    assert!(
+        crate::game_loop::visible_events(&land_events, Some(Team::Radiant))
+            .iter()
+            .all(|e| !matches!(e, EventKind::Teleported { .. })),
+        "fogged BoT landing must not leak EventKind::Teleported to enemy"
+    );
+    assert!(
+        crate::game_loop::visible_events(&land_events, Some(Team::Dire))
+            .iter()
+            .any(|e| matches!(e, EventKind::Teleported { landed: true, .. })),
+        "own side receives EventKind::Teleported on BoT landing"
+    );
+    assert!(
+        crate::game_loop::visible_events(&land_events, None)
+            .iter()
+            .any(|e| matches!(e, EventKind::Teleported { landed: true, .. })),
+        "spectators receive EventKind::Teleported on BoT landing"
+    );
+}
+
+#[test]
+fn fogged_lotus_pluck_and_hooked_rune_do_not_leak_across_fog() {
+    use bota_core::{DOTA_LOTUS_POOLS, PLUCK_TICKS, POOL_MAX_LOTUSES};
+    use bota_proto::{EventKind, LotusTier, ObjectiveKind, ObjectiveSet, Pick, RuneKind, SlotId};
+
+    let mut cfg = config();
+    cfg.map = MapId(0);
+    cfg.runes = bota_proto::RuneSet::ALL;
+    cfg.objectives = ObjectiveSet::of(ObjectiveKind::LotusPools);
+    cfg.picks = vec![
+        Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: bota_proto::HeroId::SHADOW_FIEND,
+        },
+        Pick {
+            slot: SlotId(1),
+            team: Team::Dire,
+            hero: bota_proto::HeroId::SHADOW_FIEND,
+        },
+    ];
+    let mut world = World::for_match(&cfg, cfg.rng());
+    let pool = world
+        .entities
+        .iter()
+        .find(|&e| {
+            world.kind.get(e) == Some(&bota_proto::UnitKind::LotusPool)
+                && world.pos(e) == Some(DOTA_LOTUS_POOLS[0])
+        })
+        .expect("pool");
+    world.pool.get_mut(pool).expect("pool").lotuses = POOL_MAX_LOTUSES;
+    world.pool.get_mut(pool).expect("pool").tier = LotusTier::Healing;
+    let radiant = world.seats[0].unit.expect("radiant");
+    let dire = world.seats[1].unit.expect("dire");
+
+    // Dire first sees the pool full at POOL_MAX_LOTUSES (6), then leaves to fog.
+    put(
+        &mut world,
+        dire,
+        DOTA_LOTUS_POOLS[0] + Vec2::from_ints(300, 0),
+    );
+    world.step();
+    assert_eq!(
+        world
+            .view(Team::Dire)
+            .pools
+            .iter()
+            .find(|p| p.id == wire_id(pool))
+            .expect("pool view")
+            .lotuses,
+        POOL_MAX_LOTUSES
+    );
+
+    put(&mut world, radiant, DOTA_LOTUS_POOLS[0]);
+    put(&mut world, dire, Vec2::from_ints(14000, 14000));
+
+    let mut dire_saw_pluck = false;
+    let mut dire_saw_gathering = false;
+    let mut radiant_saw_gathering = false;
+    let mut full_saw_gathering = false;
+    for _ in 0..(PLUCK_TICKS[0] + 3) {
+        let events = world.step();
+        if crate::game_loop::visible_events(&events, Some(Team::Dire))
+            .iter()
+            .any(|e| matches!(e, EventKind::LotusPlucked { .. }))
+        {
+            dire_saw_pluck = true;
+        }
+        if shown(&world, Some(Team::Dire), pool).gathering.is_some() {
+            dire_saw_gathering = true;
+        }
+        if shown(&world, Some(Team::Radiant), pool).gathering.is_some() {
+            radiant_saw_gathering = true;
+        }
+        if shown(&world, None, pool).gathering.is_some() {
+            full_saw_gathering = true;
+        }
+        if world.pool.get(pool).expect("pool").lotuses == POOL_MAX_LOTUSES - 1 {
+            break;
+        }
+    }
+    assert!(
+        !dire_saw_pluck,
+        "LotusPlucked in fog must not be broadcast to unseen enemy team (S5)"
+    );
+    assert!(
+        !dire_saw_gathering,
+        "LotusPool UnitView.gathering must be hidden from an enemy without vision of the pool"
+    );
+    assert!(
+        radiant_saw_gathering && full_saw_gathering,
+        "gathering side and spectators must still see LotusPool UnitView.gathering"
+    );
+
+    // Move Radiant away after plucking 1 lotus in fog (pool now holds 5, Dire thinks 6).
+    put(&mut world, radiant, Vec2::from_ints(1000, 1000));
+    world.step();
+    let dire_pool = world
+        .view(Team::Dire)
+        .pools
+        .into_iter()
+        .find(|p| p.id == wire_id(pool))
+        .expect("pool view");
+    assert_eq!(
+        dire_pool.lotuses, POOL_MAX_LOTUSES,
+        "unseen enemy Lotus Pool count must remain at last known value until scouted (S5)"
+    );
+
+    // Next 3-minute lotus growth tick: pool grows from 5 back to 6 in fog.
+    // Dire (without vision of the pool) must NOT receive EventKind::LotusGrown,
+    // while spectators DO receive it, and a team with vision of the pool also receives it.
+    put(
+        &mut world,
+        radiant,
+        DOTA_LOTUS_POOLS[0] + Vec2::from_ints(300, 0),
+    );
+    world.settle();
+    let three_min = world.schedule().at_minute(3);
+    world.tick = three_min - 1 - world.clock_shift.game;
+    let growth_events = world.step();
+    assert!(
+        crate::game_loop::visible_events(&growth_events, Some(Team::Dire))
+            .iter()
+            .all(|e| !matches!(e, EventKind::LotusGrown { pool: id, .. } if *id == wire_id(pool))),
+        "unseen LotusGrown must not leak fogged pluck to enemy who last saw the pool full"
+    );
+    assert!(
+        crate::game_loop::visible_events(&growth_events, Some(Team::Radiant))
+            .iter()
+            .any(|e| matches!(e, EventKind::LotusGrown { pool: id, .. } if *id == wire_id(pool))),
+        "team with vision of the pool receives EventKind::LotusGrown"
+    );
+    assert!(
+        crate::game_loop::visible_events(&growth_events, None)
+            .iter()
+            .any(|e| matches!(e, EventKind::LotusGrown { pool: id, .. } if *id == wire_id(pool))),
+        "spectators receive EventKind::LotusGrown"
+    );
+
+    // Radiant plucks once more while Dire gains vision mid-pluck: Dire now sees gathering and updated count.
+    put(&mut world, radiant, DOTA_LOTUS_POOLS[0]);
+    world.step();
+    assert_eq!(shown(&world, Some(Team::Dire), pool).gathering, None);
+    put(
+        &mut world,
+        dire,
+        DOTA_LOTUS_POOLS[0] + Vec2::from_ints(500, 0),
+    );
+    world.step();
+    assert!(
+        shown(&world, Some(Team::Dire), pool).gathering.is_some(),
+        "once Dire gains vision of the Lotus Pool, UnitView.gathering is shown"
+    );
+    for _ in 0..(PLUCK_TICKS[0] + 3) {
+        world.step();
+        if world.pool.get(pool).expect("pool").lotuses == POOL_MAX_LOTUSES - 1 {
+            break;
+        }
+    }
+    let dire_pool_seen = world
+        .view(Team::Dire)
+        .pools
+        .into_iter()
+        .find(|p| p.id == wire_id(pool))
+        .expect("pool view");
+    assert_eq!(dire_pool_seen.lotuses, POOL_MAX_LOTUSES - 1);
+
+    // S6: Hero walking to a rune stops chasing when the rune moves into fog.
+    let rune_spot = world.map.rune_spots[0].at;
+    put(&mut world, radiant, rune_spot - Vec2::from_ints(400, 0));
+    put(&mut world, dire, Vec2::from_ints(14000, 14000));
+    world.put_rune(RuneKind::Haste, 0);
+    world.step();
+    let rune = world
+        .entities
+        .iter()
+        .find(|&e| world.rune.get(e).is_some())
+        .expect("rune");
+    assert!(world.take_item(radiant, wire_id(rune)));
+    world.step();
+    assert!(
+        world.handling.get(radiant).is_some(),
+        "walking to visible rune"
+    );
+
+    // Displace the rune into fog where Radiant cannot see it.
+    world.transform.get_mut(rune).expect("rune pos").pos = Vec2::from_ints(13000, 13000);
+    world.step();
+    assert!(
+        world.handling.get(radiant).is_none(),
+        "hero must stop homing onto a rune moved into fog (S6)"
+    );
+}

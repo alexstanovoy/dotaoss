@@ -33,6 +33,9 @@ pub struct LotusPool {
     pub tier: LotusTier,
     /// How many lotuses it holds.
     pub lotuses: u8,
+    /// What each side (`[Radiant, Dire]`) last saw it hold when an enemy
+    /// plucked a lotus out of that side's sight; `None` while synchronized.
+    pub known_lotuses: [Option<u8>; 2],
     /// Lotuses plucked in a row by heroes that have not left it since: the
     /// next takes less time for each.
     pub streak: u8,
@@ -82,7 +85,7 @@ state_hash!(LotusPool {
     lotuses,
     streak,
     plucked
-});
+}; 0xED => { known_lotuses: [None, None] });
 state_hash!(Outpost { home });
 state_hash!(Capture { team, progress });
 state_hash!(TwinGate { partner, exit });

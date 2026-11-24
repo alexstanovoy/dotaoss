@@ -58,24 +58,23 @@ impl World {
     }
 
     pub(crate) fn cast_saltwater_shiv(&mut self, c: Entity, lvl: usize, target: Target) -> bool {
-        let Target::Unit(id) = target else {
-            return false;
-        };
-        let Some(on) = self.of_wire(id).filter(|&u| self.alive(u)) else {
-            return false;
-        };
         let Some(st) = self.stats.get(c).copied() else {
             return false;
         };
-        let reach = st.attack_range
-            + rules::units(rules::SALTWATER_SHIV_MELEE_BUFFER + rules::CAST_RANGE_MOTION_BUFFER);
+        let range = self.ability_cast_range(c, AbilityId::SALTWATER_SHIV, (lvl + 1) as u8, false);
+        let Some((on, false)) = self.resolve_ability_unit_target(
+            c,
+            AbilityId::SALTWATER_SHIV,
+            target,
+            Some(range),
+            false,
+        ) else {
+            return false;
+        };
         if lvl >= rules::SALTWATER_SHIV_MS_STEAL.len()
             || !self.alive(c)
             || self.disarmed(c)
-            || !self.is_hero(on)
-            || !self.foes(c, on)
-            || !self.can_see_of(c, on)
-            || !self.within_reach(c, on, reach)
+            || !self.open_to_attack_from(c, on)
         {
             return false;
         }

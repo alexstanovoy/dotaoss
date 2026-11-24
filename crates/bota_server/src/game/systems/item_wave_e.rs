@@ -383,7 +383,11 @@ impl World {
         let Some(kind) = self.kind.get(on).copied() else {
             return false;
         };
-        if !kind_def(kind).creep || kind == UnitKind::Roshan || self.is_ancient_neutral(on) {
+        if !kind_def(kind).creep
+            || kind == UnitKind::Roshan
+            || self.is_ancient_neutral(on)
+            || self.is_crystal_clone_entity(on)
+        {
             return false;
         }
         if !self.within_reach(user, on, rules::units(reach)) {
@@ -439,7 +443,10 @@ impl World {
         let Some(kind) = self.kind.get(on).copied() else {
             return false;
         };
-        if !kind_def(kind).creep || matches!(kind, UnitKind::CreepSiege | UnitKind::Roshan) {
+        if !kind_def(kind).creep
+            || matches!(kind, UnitKind::CreepSiege | UnitKind::Roshan)
+            || self.is_crystal_clone_entity(on)
+        {
             return false;
         }
         if !overlord && self.is_ancient_neutral(on) {

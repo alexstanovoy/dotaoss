@@ -25,6 +25,16 @@ impl World {
         ab == Ab::FROSTBITE && self.is_own_clone(cm, u)
     }
 
+    pub(crate) fn is_crystal_clone_entity(&self, entity: Entity) -> bool {
+        self.def
+            .get(entity)
+            .is_some_and(|d| core::ptr::eq(d.0, &bota_core::CRYSTAL_CLONE_UNIT))
+            || self.modifiers.get(entity).is_some_and(|m| {
+                m.active()
+                    .any(|h| matches!(h.kind, Mk::CrystalCloneStatue { .. }))
+            })
+    }
+
     fn is_own_clone(&self, cm: Entity, u: Entity) -> bool {
         self.alive(u)
             && self.modifiers.get(u).is_some_and(|m| {

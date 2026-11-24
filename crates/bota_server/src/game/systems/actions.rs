@@ -1545,13 +1545,7 @@ impl World {
         if stats.turn_rate == 0 || self.static_link_target(attacker) == Some(on) {
             return true;
         }
-        let (Some(from), Some(at)) = (self.transform.get(attacker), self.transform.get(on)) else {
-            return false;
-        };
-        // Looked at, within the angle a swing allows. Only the start waits on
-        // this: once under way the attacker keeps turning with its target.
-        let wanted = facing_towards(from.pos, at.pos);
-        facing_gap(from.facing, wanted) <= rules::ATTACK_ANGLE_BRADS
+        self.faces(attacker, self.pos(on))
     }
 
     /// Whether a swing already under way is still worth finishing.

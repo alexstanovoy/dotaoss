@@ -290,6 +290,13 @@ impl World {
         else {
             return true;
         };
+        if !self
+            .team
+            .get(unit)
+            .is_some_and(|&team| self.can_see_point(team, spot))
+        {
+            return true;
+        }
         let reach = self
             .stats
             .get(unit)
@@ -326,7 +333,13 @@ impl World {
         let (Some(held), Some(spot)) = (self.rune.get(rune).copied(), self.pos(rune)) else {
             return true;
         };
-        if !self.is_real_hero(unit) || self.pos(unit).is_none() {
+        if !self.is_real_hero(unit)
+            || self.pos(unit).is_none()
+            || !self
+                .team
+                .get(unit)
+                .is_some_and(|&team| self.can_see_point(team, spot))
+        {
             return true;
         }
         if !self.walk_into_reach(unit, spot, bota_core::RUNE_PICKUP_RANGE)

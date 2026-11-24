@@ -70,6 +70,7 @@ pub const TIDEHUNTER: UnitDef = UnitDef {
 
 /// Destructible anchor unit spawned by Dead in the Water (`4` hero attacks to destroy).
 pub const DEAD_IN_THE_WATER_ANCHOR: UnitDef = UnitDef {
+    neutral_ward_target: false,
     kind: UnitKind::Ward,
     max_hp: DEAD_IN_THE_WATER_ATTACKS as i32,
     hit_count: Some(HitCount::hits(
@@ -80,17 +81,20 @@ pub const DEAD_IN_THE_WATER_ANCHOR: UnitDef = UnitDef {
     day_vision: 0,
     night_vision: 0,
     move_speed: 0,
+    hides: false,
     ..OBSERVER_WARD
 };
 
 /// Destructible fish unit spawned by Leviathan's Catch (`1` attack to destroy).
 pub const LEVIATHANS_CATCH_FISH: UnitDef = UnitDef {
+    neutral_ward_target: false,
     kind: UnitKind::Ward,
     max_hp: 1,
     hit_count: Some(HitCount::hits(1, 1, 1)),
     day_vision: 0,
     night_vision: 0,
     move_speed: 0,
+    hides: false,
     ..OBSERVER_WARD
 };
 

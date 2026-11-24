@@ -147,11 +147,11 @@ impl World {
             skipped_ticks: Vec::new(),
             stock: self.project_stock(viewer),
             talents,
-            teleports: self.teleport_views(),
+            teleports: self.teleport_views(viewer),
             glyphs: self.glyph_views(viewer),
             clock: self.clock_shift(),
             runes,
-            pools: self.project_pools(),
+            pools: self.project_pools(viewer),
             lairs: self.project_lairs(viewer),
             tethers,
             cheats: self.cheats.then_some(bota_proto::CheatSwitches {
@@ -192,7 +192,7 @@ impl World {
         let in_view = seat
             .unit
             .zip(viewer)
-            .is_some_and(|(unit, team)| self.shows(team, unit));
+            .is_some_and(|(unit, team)| self.shows_hero_or_illusion(team, unit));
         let shown = if own || in_view {
             crate::game::Sighting {
                 level: seat.level,
@@ -690,6 +690,15 @@ impl World {
             unit.effects
                 .retain(|effect| effect_def(effect.id).is_none_or(|def| !def.sighted_only));
         }
+        if let Some(team) = viewer
+            && unit.kind == UnitKind::LotusPool
+            && unit
+                .gathering
+                .is_some_and(|gathering| gathering.side != team)
+            && !self.can_see_point(team, unit.pos)
+        {
+            unit.gathering = None;
+        }
         unit.vision_grant = unit.vision_grant.filter(|(side, _)| Some(*side) == viewer);
         keep_to_its_side(&mut unit);
         Some(unit)
@@ -1093,9 +1102,9 @@ fn keep_within_bounds(viewer: Option<Team>, units: &mut Vec<UnitView>) -> bool {
 }
 
 /// Puts a hero's sheet on the view of an illusion of it: everything that
-/// says what the hero is and holds, leaving the illusion's own body (where
-/// it stands and faces, its health, statuses, effects, cast, forced
-/// movement, channel and queue).
+/// says what the hero is and holds, leaving the illusion's own body and
+/// spawn-snapshotted inventory (where it stands and faces, its health, items,
+/// statuses, effects, cast, forced movement, channel and queue).
 fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
     let body = UnitView {
         id: illusion.id,
@@ -1104,6 +1113,8 @@ fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
         facing: illusion.facing,
         hp: illusion.hp,
         max_hp: illusion.max_hp,
+        items: core::mem::take(&mut illusion.items),
+        town_portal: illusion.town_portal.take(),
         statuses: illusion.statuses,
         effects: core::mem::take(&mut illusion.effects),
         cast: illusion.cast,
