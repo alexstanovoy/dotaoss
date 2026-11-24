@@ -2,7 +2,7 @@
 
 use bota_core::{Buff, ModifierKind as Mk, Stat, kind_def, rules as r};
 use bota_proto::{
-    AbilityId as Ab, DamageKind, EffectId, Fixed, HeroId, Inflictor, Target, Team, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
 };
 
 use crate::engine::Entity;
@@ -217,7 +217,7 @@ impl World {
             return;
         };
         if !self.alive(necro)
-            || self.hero.get(necro) != Some(&HeroId::NECROPHOS)
+            || !self.has_ability_or_innate(necro, Ab::SADIST)
             || self.wears_illusion(necro)
             || self.broken(necro)
         {

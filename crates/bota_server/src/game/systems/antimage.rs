@@ -7,7 +7,7 @@ use bota_core::{
     facing_towards, move_towards, point_ahead,
 };
 use bota_proto::{
-    AbilityId as Ab, Angle, DamageKind, EffectId as Ef, Fixed, HeroId, Inflictor, Target, UnitKind,
+    AbilityId as Ab, Angle, DamageKind, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
 };
 
 use crate::engine::Entity;
@@ -257,7 +257,7 @@ impl World {
             }
         }
 
-        if self.hero.get(src) == Some(&HeroId::ANTIMAGE) && self.alive(on) {
+        if self.has_ability_or_innate(src, Ab::PERSECUTOR) && self.alive(on) {
             let now_mana = self.mana.get(on).map_or(Fixed::ZERO, |m| m.mana);
             let thresh_pct = i64::from(self.ab_int(src, D_PER, "mana_threshold", 0));
             let thresh_raw = i64::from(max_mana.raw) * thresh_pct / 100;

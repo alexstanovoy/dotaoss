@@ -13,8 +13,8 @@ use bota_proto::{AbortReason, HeroId, Role, SeatKey, Team, encode_match_report};
 use bota_server::chat::{ChatOpts, SeatChat};
 use bota_server::game::OrderDelay;
 use bota_server::game_loop::{
-    DEFAULT_IDLE_TIMEOUT, DEFAULT_SPECTATORS_PER_SEAT, MatchEnd, ServerOpts, check_opts, run_with,
-    run_with_profiles,
+    DEFAULT_IDLE_TIMEOUT, DEFAULT_SPECTATORS_PER_SEAT, MatchEnd, ServerOpts, check_opts,
+    run_ability_draft, run_with, run_with_profiles,
 };
 use bota_server::lobby::ReservedSeat;
 use bota_server::net::{DEFAULT_MESSAGES_PER_SEC, Listeners};
@@ -249,6 +249,9 @@ struct Args {
     /// Enable Dota 7.42 neutral item crafting and Madstone (off by default).
     #[arg(long)]
     neutral_items: bool,
+    /// Enable Dota 7.42 Ability Draft mode (off by default).
+    #[arg(long)]
+    ability_draft: bool,
     /// Which of the map's objectives stand: all, none, or names separated by commas (roshan,
     /// tormentor, watchers, outposts, shrines, lotus_pools, twin_gates). The map's default when
     /// absent; one the map does not play is refused.
@@ -462,6 +465,9 @@ fn serve(mut args: Args, told: std::sync::mpsc::Sender<MatchEnd>) -> std::io::Re
     let outside = outside_of(&args)?.telling(told);
     println!("READY");
     let profiles = launch_profiles(&args, opts.players).map_err(std::io::Error::other)?;
+    if args.ability_draft {
+        return run_ability_draft(listeners, opts, profiles, outside);
+    }
     match profiles {
         Some(profiles) => run_with_profiles(listeners, opts, profiles, outside),
         None => run_with(listeners, opts, outside),

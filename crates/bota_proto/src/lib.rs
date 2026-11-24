@@ -5,6 +5,7 @@
 //! needed to read what crosses the wire. What the server promises about the
 //! exchange beyond the types is the [`contract`].
 
+pub mod ability_draft;
 mod attrs;
 mod bounded;
 mod chat;
@@ -32,6 +33,7 @@ mod view;
 #[cfg(test)]
 mod tests;
 
+pub use ability_draft::*;
 pub use attrs::*;
 pub use bounded::seat_name as deserialize_seat_name;
 pub use bounded::seq as deserialize_bounded_seq;

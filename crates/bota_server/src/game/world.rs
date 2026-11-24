@@ -224,6 +224,9 @@ world_tables! {
         /// Active Mars Spear of Mars projectiles and Arena of Blood walls.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub mars: crate::game::MarsState = crate::game::MarsState::default();
+        /// Per-seat drafted ability kits for Ability Draft matches.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub drafted_kits: crate::game::DraftedKits = crate::game::DraftedKits::default();
     }
 
     body {

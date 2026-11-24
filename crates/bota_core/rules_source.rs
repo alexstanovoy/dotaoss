@@ -17,6 +17,7 @@ pub const SIM_ROOTS: [&str; 4] = [
     "crates/bota_server/src/engine/mod.rs",
 ];
 const PROTO_SIM_MODULES: &[&str] = &[
+    "ability_draft",
     "attrs",
     "entity_ids",
     "ids",

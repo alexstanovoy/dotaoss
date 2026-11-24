@@ -100,6 +100,7 @@ impl World {
 
     pub(crate) fn apply_essence_shift(&mut self, s: Entity, v: Entity, stacks: u8) {
         if stacks == 0
+            || !self.has_ability_or_innate(s, AbilityId::ESSENCE_SHIFT)
             || !self.alive(s)
             || self.wears_illusion(s)
             || self.broken(s)
@@ -135,7 +136,7 @@ impl World {
         if self.wears_illusion(by) || !self.alive(by) || !self.foes(by, on) {
             return;
         }
-        if self.is_slark(by) && self.is_real_hero(on) {
+        if self.has_ability_or_innate(by, AbilityId::ESSENCE_SHIFT) && self.is_real_hero(on) {
             self.apply_essence_shift(by, on, 1);
         }
         let ab = AbilityId::SALTWATER_SHIV;
@@ -247,7 +248,10 @@ impl World {
         for blow in felt {
             let neutral =
                 blow.source.and_then(|s| self.team.get(s).copied()) == Some(Team::Neutral);
-            if blow.amount > 0 && self.is_slark(blow.target) && neutral {
+            if blow.amount > 0
+                && self.carried_level(blow.target, AbilityId::SHADOW_DANCE) > 0
+                && neutral
+            {
                 self.slark.barracuda_mut(blow.target).neutral_disable_ticks =
                     rules::SHADOW_DANCE_NEUTRAL_DISABLE_TICKS;
             }
@@ -448,9 +452,7 @@ impl World {
     fn tick_barracudas(&mut self) {
         let delay = rules::SHADOW_DANCE_ACTIVATION_DELAY_TICKS;
         for s in self.entities_by(|e| {
-            self.is_slark(e)
-                && !self.wears_illusion(e)
-                && self.carried_level(e, AbilityId::SHADOW_DANCE) > 0
+            !self.wears_illusion(e) && self.carried_level(e, AbilityId::SHADOW_DANCE) > 0
         }) {
             let Some(&team) = self.team.get(s) else {
                 continue;
@@ -493,12 +495,5 @@ impl World {
         self.modifiers
             .get(e)
             .is_some_and(|m| m.active().any(|h| pred(h.kind)))
-    }
-    fn is_slark(&self, e: Entity) -> bool {
-        self.abilities.get(e).is_some_and(|b| {
-            b.slots
-                .iter()
-                .any(|s| s.id == AbilityId::DARK_PACT || s.id == AbilityId::SHADOW_DANCE)
-        })
     }
 }

@@ -5,7 +5,7 @@ use bota_core::heroes::luna::data::{
     LUNA_ECLIPSE, LUNA_LUCENT_BEAM, LUNA_LUNAR_BLESSING, LUNA_LUNAR_ORBIT, LUNA_MOON_GLAIVE,
 };
 use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, rules};
-use bota_proto::{AbilityId, Angle, DamageKind, EffectId, HeroId, Inflictor, Target, Team, Vec2};
+use bota_proto::{AbilityId, Angle, DamageKind, EffectId, Inflictor, Target, Team, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{
@@ -221,7 +221,10 @@ impl World {
     /// calls down `beams` Lucent Beams (no stun) on random nearby enemies capped at `hit_count`
     /// per target. With Scepter, can target an allied unit or ground spot within 2500u.
     pub(crate) fn cast_eclipse(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        if !self.alive(caster) || self.carried_level(caster, AbilityId::LUCENT_BEAM) == 0 {
+        if !self.alive(caster)
+            || (!self.drafted_kits.enabled
+                && self.carried_level(caster, AbilityId::LUCENT_BEAM) == 0)
+        {
             return false;
         }
         let Some(team) = self.team.get(caster).copied() else {
@@ -377,7 +380,7 @@ impl World {
         let mut eclipses: Vec<(Entity, Entity, usize, u32)> = Vec::new();
 
         for e in self.entities.iter() {
-            if self.hero.get(e) == Some(&HeroId::LUNA)
+            if self.carried_level(e, AbilityId::LUNAR_BLESSING) > 0
                 && self.alive(e)
                 && !self.broken(e)
                 && !self.wears_illusion(e)

@@ -1,0 +1,1017 @@
+//! Dota 7.42 Ability Draft snake-draft engine and runtime kit wiring.
+
+use core::fmt;
+
+use bota_core::{
+    HERO_COUNT, HEROES, ability_def, draftable_kit, hero_def, hero_talent_keys, is_hero_innate,
+    is_linked_sub_ability, linked_sub_abilities, map_of, rules,
+};
+use bota_proto::{
+    AD_BASIC_QUOTA, AD_DRAFT_ROUNDS, AbilityDraftPool, AbilityDraftSnapshot, AbilityId,
+    DraftAbilitySlot, DraftChoice, DraftHeroSlot, DraftPickEvent, DraftedKit, HeroId,
+    MAX_AD_KIT_ABILITIES, MAX_SEATS, Pick, SeatDraftState, SlotId, Team,
+};
+
+use crate::engine::{Entity, Fnv, StateHash};
+use crate::game::{
+    AbilityBook, AbilityState, MatchConfig, MatchConfigError, MatchRng, Seat, World,
+};
+
+/// Default ticks per turn in Ability Draft (`7s` at `30 Hz`).
+pub const DEFAULT_AD_PICK_TIMEOUT_TICKS: u32 = 7 * 30;
+
+/// Default extra hero bodies added to the shared Ability Draft pool beyond the seated players.
+pub const DEFAULT_AD_EXTRA_HEROES: u8 = 2;
+
+/// Configuration for an [`AbilityDraftSession`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AbilityDraftConfig {
+    /// Expected number of player seats (`1..=10`).
+    pub seat_count: u8,
+    /// Whether Radiant takes the first pick of Round 1 (alternating teams in base turn order).
+    pub radiant_first: bool,
+    /// Ticks before an active draft turn automatically picks a valid remaining option.
+    pub pick_timeout_ticks: u32,
+    /// Number of extra unpicked hero bodies added to the pool (`2` in standard Dota 7.42 AD).
+    pub extra_heroes: u8,
+}
+
+impl Default for AbilityDraftConfig {
+    fn default() -> Self {
+        Self {
+            seat_count: 10,
+            radiant_first: true,
+            pick_timeout_ticks: DEFAULT_AD_PICK_TIMEOUT_TICKS,
+            extra_heroes: DEFAULT_AD_EXTRA_HEROES,
+        }
+    }
+}
+
+/// Why an [`AbilityDraftSession`] could not be created.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AbilityDraftError {
+    /// No seats were supplied.
+    EmptySeats,
+    /// More seats than `MAX_SEATS` (`10`), or `seat_count` mismatch.
+    TooManySeats { count: usize },
+    /// `cfg.seat_count` did not match `seats.len()`.
+    SeatCountMismatch { expected: u8, got: usize },
+    /// Two seats shared the same [`SlotId`].
+    DuplicateSeat { slot: SlotId },
+    /// A seat carried a non-player team (`Team::Neutral`).
+    InvalidTeam { slot: SlotId, team: Team },
+    /// `pick_timeout_ticks` was zero.
+    ZeroTimeout,
+}
+
+impl fmt::Display for AbilityDraftError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptySeats => f.write_str("ability draft requires at least one seat"),
+            Self::TooManySeats { count } => {
+                write!(
+                    f,
+                    "ability draft supports at most {MAX_SEATS} seats, got {count}"
+                )
+            }
+            Self::SeatCountMismatch { expected, got } => write!(
+                f,
+                "ability draft config seat_count {expected} does not match {got} seats"
+            ),
+            Self::DuplicateSeat { slot } => {
+                write!(f, "duplicate seat slot {} in ability draft", slot.0)
+            }
+            Self::InvalidTeam { slot, team } => {
+                write!(
+                    f,
+                    "seat {} has invalid team {team:?} for ability draft",
+                    slot.0
+                )
+            }
+            Self::ZeroTimeout => f.write_str("ability draft pick_timeout_ticks must be > 0"),
+        }
+    }
+}
+
+impl std::error::Error for AbilityDraftError {}
+
+/// Why a draft action (`submit_pick` or `finish`) was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DraftError {
+    /// All 5 rounds of picks have already completed.
+    DraftComplete,
+    /// `finish()` was called before all turns completed.
+    DraftIncomplete {
+        completed_turns: usize,
+        total_turns: usize,
+    },
+    /// `slot` does not belong to any seat in the session.
+    UnknownSeat { slot: SlotId },
+    /// `slot` tried to pick on another seat's turn.
+    OutOfTurn { expected: SlotId, got: SlotId },
+    /// The requested hero is not in this session's 12-hero pool.
+    HeroNotInPool { hero: HeroId },
+    /// The requested hero was already drafted by `by`.
+    HeroAlreadyTaken { hero: HeroId, by: SlotId },
+    /// The requested ability is not in this session's 48-ability pool.
+    AbilityNotInPool { ability: AbilityId },
+    /// The requested ability was already drafted by `by`.
+    AbilityAlreadyTaken { ability: AbilityId, by: SlotId },
+    /// The seat has already drafted its 1 hero body.
+    HeroQuotaFull { slot: SlotId },
+    /// The seat has already drafted its 3 basic abilities.
+    BasicQuotaFull { slot: SlotId },
+    /// The seat has already drafted its 1 ultimate ability.
+    UltimateQuotaFull { slot: SlotId },
+}
+
+impl fmt::Display for DraftError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::DraftComplete => f.write_str("ability draft is already complete"),
+            Self::DraftIncomplete {
+                completed_turns,
+                total_turns,
+            } => write!(
+                f,
+                "ability draft is incomplete ({completed_turns}/{total_turns} turns)"
+            ),
+            Self::UnknownSeat { slot } => write!(f, "unknown seat slot {}", slot.0),
+            Self::OutOfTurn { expected, got } => write!(
+                f,
+                "seat {} cannot pick on seat {}'s turn",
+                got.0, expected.0
+            ),
+            Self::HeroNotInPool { hero } => {
+                write!(f, "hero {} is not in the ability draft pool", hero.0)
+            }
+            Self::HeroAlreadyTaken { hero, by } => {
+                write!(f, "hero {} was already drafted by seat {}", hero.0, by.0)
+            }
+            Self::AbilityNotInPool { ability } => {
+                write!(f, "ability {} is not in the ability draft pool", ability.0)
+            }
+            Self::AbilityAlreadyTaken { ability, by } => write!(
+                f,
+                "ability {} was already drafted by seat {}",
+                ability.0, by.0
+            ),
+            Self::HeroQuotaFull { slot } => {
+                write!(f, "seat {} already drafted a hero body", slot.0)
+            }
+            Self::BasicQuotaFull { slot } => {
+                write!(f, "seat {} already drafted 3 basic abilities", slot.0)
+            }
+            Self::UltimateQuotaFull { slot } => {
+                write!(f, "seat {} already drafted an ultimate ability", slot.0)
+            }
+        }
+    }
+}
+
+impl std::error::Error for DraftError {}
+
+/// Why a [`DraftedKit`] slice passed to [`World::new_ability_draft`] was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DraftKitError {
+    /// Number of kits did not match `cfg.picks.len()`.
+    KitCountMismatch { expected: usize, got: usize },
+    /// A kit referenced a [`SlotId`] not present in `cfg.picks`.
+    UnknownSeat { slot: SlotId },
+    /// Two kits referenced the same [`SlotId`].
+    DuplicateSeat { slot: SlotId },
+    /// A kit carried 0 abilities.
+    EmptyKit { slot: SlotId },
+    /// A kit carried more than [`MAX_AD_KIT_ABILITIES`] (`12`) abilities.
+    TooManyAbilities { slot: SlotId, count: usize },
+    /// A kit contained an unknown or non-hero [`AbilityId`].
+    InvalidAbility { slot: SlotId, ability: AbilityId },
+    /// A kit contained the same [`AbilityId`] more than once.
+    DuplicateAbility { slot: SlotId, ability: AbilityId },
+}
+
+impl fmt::Display for DraftKitError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::KitCountMismatch { expected, got } => write!(
+                f,
+                "ability draft expected {expected} drafted kits (one per pick), got {got}"
+            ),
+            Self::UnknownSeat { slot } => {
+                write!(f, "drafted kit references unknown seat slot {}", slot.0)
+            }
+            Self::DuplicateSeat { slot } => {
+                write!(f, "duplicate drafted kit for seat slot {}", slot.0)
+            }
+            Self::EmptyKit { slot } => {
+                write!(f, "drafted kit for seat {} cannot be empty", slot.0)
+            }
+            Self::TooManyAbilities { slot, count } => write!(
+                f,
+                "drafted kit for seat {} has {count} abilities (max {MAX_AD_KIT_ABILITIES})",
+                slot.0
+            ),
+            Self::InvalidAbility { slot, ability } => write!(
+                f,
+                "drafted kit for seat {} contains invalid ability {}",
+                slot.0, ability.0
+            ),
+            Self::DuplicateAbility { slot, ability } => write!(
+                f,
+                "drafted kit for seat {} contains duplicate ability {}",
+                slot.0, ability.0
+            ),
+        }
+    }
+}
+
+impl std::error::Error for DraftKitError {}
+
+/// Deterministic Dota 7.42 Ability Draft snake-draft state machine.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AbilityDraftSession {
+    cfg: AbilityDraftConfig,
+    pool: AbilityDraftPool,
+    seats: Vec<SeatDraftState>,
+    base_order: Vec<SlotId>,
+    turn_cursor: usize,
+    ticks_remaining: u32,
+    auto_pick_step: u16,
+}
+
+impl AbilityDraftSession {
+    /// Creates a new Ability Draft session, drawing `min(HERO_COUNT, seats.len() + extra_heroes)`
+    /// distinct heroes and their `4 * pool_heroes` draftable abilities (`3` basics + `1` ultimate
+    /// per hero) deterministically from `rng`.
+    pub fn new(
+        rng: &mut MatchRng,
+        seats: &[(SlotId, Team)],
+        cfg: AbilityDraftConfig,
+    ) -> Result<Self, AbilityDraftError> {
+        if seats.is_empty() {
+            return Err(AbilityDraftError::EmptySeats);
+        }
+        if seats.len() > MAX_SEATS {
+            return Err(AbilityDraftError::TooManySeats { count: seats.len() });
+        }
+        if cfg.seat_count != 0 && usize::from(cfg.seat_count) != seats.len() {
+            return Err(AbilityDraftError::SeatCountMismatch {
+                expected: cfg.seat_count,
+                got: seats.len(),
+            });
+        }
+        if cfg.pick_timeout_ticks == 0 {
+            return Err(AbilityDraftError::ZeroTimeout);
+        }
+        for (i, &(slot, team)) in seats.iter().enumerate() {
+            if !matches!(team, Team::Radiant | Team::Dire) {
+                return Err(AbilityDraftError::InvalidTeam { slot, team });
+            }
+            if seats[..i].iter().any(|&(other, _)| other == slot) {
+                return Err(AbilityDraftError::DuplicateSeat { slot });
+            }
+        }
+
+        // Deterministically shuffle all registered heroes using Fisher-Yates on a dedicated stream.
+        let mut deck: Vec<HeroId> = HEROES.iter().map(|h| h.id).collect();
+        let mut stream = rng.for_ability_draft(0);
+        for i in (1..deck.len()).rev() {
+            let j = stream.below((i + 1) as u32) as usize;
+            deck.swap(i, j);
+        }
+
+        let pool_hero_count = (seats.len() + usize::from(cfg.extra_heroes))
+            .max(seats.len())
+            .min(HERO_COUNT);
+        let mut heroes = Vec::with_capacity(pool_hero_count);
+        let mut abilities = Vec::with_capacity(pool_hero_count * 4);
+        for &hero in &deck[..pool_hero_count] {
+            heroes.push(DraftHeroSlot {
+                hero,
+                taken_by: None,
+            });
+            let kit = draftable_kit(hero).expect("registered hero must have draftable_kit");
+            for basic in kit.basics {
+                abilities.push(DraftAbilitySlot {
+                    ability: basic,
+                    source_hero: hero,
+                    is_ultimate: false,
+                    taken_by: None,
+                });
+            }
+            abilities.push(DraftAbilitySlot {
+                ability: kit.ultimate,
+                source_hero: hero,
+                is_ultimate: true,
+                taken_by: None,
+            });
+        }
+
+        // Sort seats by slot for canonical lookup; build alternating team base order for snake rounds.
+        let mut sorted_seats: Vec<(SlotId, Team)> = seats.to_vec();
+        sorted_seats.sort_by_key(|&(slot, _)| slot.0);
+
+        let radiant: Vec<SlotId> = sorted_seats
+            .iter()
+            .filter(|&&(_, t)| t == Team::Radiant)
+            .map(|&(s, _)| s)
+            .collect();
+        let dire: Vec<SlotId> = sorted_seats
+            .iter()
+            .filter(|&&(_, t)| t == Team::Dire)
+            .map(|&(s, _)| s)
+            .collect();
+
+        let (first, second) = if cfg.radiant_first {
+            (&radiant, &dire)
+        } else {
+            (&dire, &radiant)
+        };
+        let mut base_order = Vec::with_capacity(sorted_seats.len());
+        let max_side = first.len().max(second.len());
+        for i in 0..max_side {
+            if let Some(&s) = first.get(i) {
+                base_order.push(s);
+            }
+            if let Some(&s) = second.get(i) {
+                base_order.push(s);
+            }
+        }
+
+        let seat_states = sorted_seats
+            .into_iter()
+            .map(|(slot, team)| SeatDraftState {
+                slot,
+                team,
+                hero: None,
+                basics: Vec::with_capacity(usize::from(AD_BASIC_QUOTA)),
+                ultimate: None,
+            })
+            .collect();
+
+        Ok(Self {
+            cfg: AbilityDraftConfig {
+                seat_count: seats.len() as u8,
+                ..cfg
+            },
+            pool: AbilityDraftPool { heroes, abilities },
+            seats: seat_states,
+            base_order,
+            turn_cursor: 0,
+            ticks_remaining: cfg.pick_timeout_ticks,
+            auto_pick_step: 1,
+        })
+    }
+
+    /// The shared hero and ability draft pool.
+    #[must_use]
+    pub fn pool(&self) -> &AbilityDraftPool {
+        &self.pool
+    }
+
+    /// Per-seat draft state in slot order.
+    #[must_use]
+    pub fn seats(&self) -> &[SeatDraftState] {
+        &self.seats
+    }
+
+    /// Total number of turns across all 5 snake rounds (`5 * seats.len()`).
+    #[must_use]
+    pub fn total_turns(&self) -> usize {
+        usize::from(AD_DRAFT_ROUNDS) * self.base_order.len()
+    }
+
+    /// Number of turns completed so far (`0..=total_turns()`).
+    #[must_use]
+    pub fn completed_turns(&self) -> usize {
+        self.turn_cursor
+    }
+
+    /// Whether all 5 rounds of picks have finished.
+    #[must_use]
+    pub fn is_complete(&self) -> bool {
+        self.turn_cursor >= self.total_turns()
+    }
+
+    /// Zero-based round index (`0..5`, or `5` when completed).
+    #[must_use]
+    pub fn current_round(&self) -> u8 {
+        if self.is_complete() {
+            AD_DRAFT_ROUNDS
+        } else {
+            (self.turn_cursor / self.base_order.len()) as u8
+        }
+    }
+
+    /// Zero-based turn index within the overall draft (`0..total_turns()`).
+    #[must_use]
+    pub fn current_turn(&self) -> u8 {
+        self.turn_cursor as u8
+    }
+
+    /// Remaining ticks on the active turn before auto-pick triggers.
+    #[must_use]
+    pub fn ticks_remaining(&self) -> u32 {
+        if self.is_complete() {
+            0
+        } else {
+            self.ticks_remaining
+        }
+    }
+
+    /// Returns the [`SlotId`] whose turn it is at `turn_index` (`0..total_turns()`) under
+    /// 5-round snake-draft ordering (even rounds forward, odd rounds reversed).
+    #[must_use]
+    pub fn slot_for_turn(&self, turn_index: usize) -> Option<SlotId> {
+        let n = self.base_order.len();
+        if n == 0 || turn_index >= self.total_turns() {
+            return None;
+        }
+        let round = turn_index / n;
+        let offset = turn_index % n;
+        let idx = if round.is_multiple_of(2) {
+            offset
+        } else {
+            n - 1 - offset
+        };
+        Some(self.base_order[idx])
+    }
+
+    /// Returns the [`SlotId`] currently on the clock, or `None` once the draft is complete.
+    #[must_use]
+    pub fn active_slot(&self) -> Option<SlotId> {
+        self.slot_for_turn(self.turn_cursor)
+    }
+
+    /// Produces a serializable wire snapshot of the draft session.
+    #[must_use]
+    pub fn snapshot(&self) -> AbilityDraftSnapshot {
+        AbilityDraftSnapshot {
+            pool: self.pool.clone(),
+            seats: self.seats.clone(),
+            round: self.current_round(),
+            turn: self.current_turn(),
+            active_slot: self.active_slot(),
+            ticks_remaining: self.ticks_remaining(),
+            completed: self.is_complete(),
+        }
+    }
+
+    /// Submits an explicit pick for `slot` on its turn.
+    pub fn submit_pick(
+        &mut self,
+        slot: SlotId,
+        choice: DraftChoice,
+    ) -> Result<DraftPickEvent, DraftError> {
+        self.apply_pick(slot, choice, false)
+    }
+
+    fn apply_pick(
+        &mut self,
+        slot: SlotId,
+        choice: DraftChoice,
+        auto_picked: bool,
+    ) -> Result<DraftPickEvent, DraftError> {
+        if self.is_complete() {
+            return Err(DraftError::DraftComplete);
+        }
+        if !self.seats.iter().any(|s| s.slot == slot) {
+            return Err(DraftError::UnknownSeat { slot });
+        }
+        let expected = self.active_slot().ok_or(DraftError::DraftComplete)?;
+        if slot != expected {
+            return Err(DraftError::OutOfTurn {
+                expected,
+                got: slot,
+            });
+        }
+        let seat_idx = self
+            .seats
+            .iter()
+            .position(|s| s.slot == slot)
+            .ok_or(DraftError::UnknownSeat { slot })?;
+
+        match choice {
+            DraftChoice::Hero(hero) => {
+                let hero_idx = self
+                    .pool
+                    .heroes
+                    .iter()
+                    .position(|h| h.hero == hero)
+                    .ok_or(DraftError::HeroNotInPool { hero })?;
+                if let Some(by) = self.pool.heroes[hero_idx].taken_by {
+                    return Err(DraftError::HeroAlreadyTaken { hero, by });
+                }
+                if self.seats[seat_idx].hero.is_some() {
+                    return Err(DraftError::HeroQuotaFull { slot });
+                }
+                self.pool.heroes[hero_idx].taken_by = Some(slot);
+                self.seats[seat_idx].hero = Some(hero);
+            }
+            DraftChoice::Ability(ability) => {
+                let ab_idx = self
+                    .pool
+                    .abilities
+                    .iter()
+                    .position(|a| a.ability == ability)
+                    .ok_or(DraftError::AbilityNotInPool { ability })?;
+                if let Some(by) = self.pool.abilities[ab_idx].taken_by {
+                    return Err(DraftError::AbilityAlreadyTaken { ability, by });
+                }
+                let is_ult = self.pool.abilities[ab_idx].is_ultimate;
+                if is_ult {
+                    if self.seats[seat_idx].ultimate.is_some() {
+                        return Err(DraftError::UltimateQuotaFull { slot });
+                    }
+                    self.pool.abilities[ab_idx].taken_by = Some(slot);
+                    self.seats[seat_idx].ultimate = Some(ability);
+                } else {
+                    if self.seats[seat_idx].basics.len() >= usize::from(AD_BASIC_QUOTA) {
+                        return Err(DraftError::BasicQuotaFull { slot });
+                    }
+                    self.pool.abilities[ab_idx].taken_by = Some(slot);
+                    self.seats[seat_idx].basics.push(ability);
+                }
+            }
+        }
+
+        let event = DraftPickEvent {
+            round: self.current_round(),
+            turn: self.current_turn(),
+            slot,
+            choice,
+            auto_picked,
+        };
+        self.turn_cursor += 1;
+        self.ticks_remaining = if self.is_complete() {
+            0
+        } else {
+            self.cfg.pick_timeout_ticks
+        };
+        Ok(event)
+    }
+
+    /// Deterministically picks a random valid remaining option for the active seat on turn timeout,
+    /// respecting the seat's unfilled quotas (`1` hero body, `3` basics, `1` ultimate).
+    pub fn auto_pick_current(&mut self, rng: &mut MatchRng) -> DraftPickEvent {
+        let slot = self
+            .active_slot()
+            .expect("auto_pick_current called on an incomplete draft session");
+        let seat = self
+            .seats
+            .iter()
+            .find(|s| s.slot == slot)
+            .expect("active seat must exist");
+
+        let need_hero = seat.hero.is_none();
+        let need_ult = seat.ultimate.is_none();
+        let need_basic = seat.basics.len() < usize::from(AD_BASIC_QUOTA);
+
+        let mut candidates = Vec::new();
+        if need_hero {
+            for entry in &self.pool.heroes {
+                if entry.taken_by.is_none() {
+                    candidates.push(DraftChoice::Hero(entry.hero));
+                }
+            }
+        }
+        if need_basic || need_ult {
+            for entry in &self.pool.abilities {
+                if entry.taken_by.is_none()
+                    && ((entry.is_ultimate && need_ult) || (!entry.is_ultimate && need_basic))
+                {
+                    candidates.push(DraftChoice::Ability(entry.ability));
+                }
+            }
+        }
+        assert!(
+            !candidates.is_empty(),
+            "active seat {} has unfilled quota but no valid pool candidates",
+            slot.0
+        );
+        let step = self.auto_pick_step;
+        self.auto_pick_step = self.auto_pick_step.wrapping_add(1);
+        let mut stream = rng.for_ability_draft(step);
+        let idx = stream.below(candidates.len() as u32) as usize;
+        let choice = candidates[idx];
+        self.apply_pick(slot, choice, true)
+            .expect("candidate from unfilled quota must be valid")
+    }
+
+    /// Advances the turn timer by 1 tick; triggers [`Self::auto_pick_current`] when the clock
+    /// reaches zero on an active turn.
+    pub fn tick(&mut self, rng: &mut MatchRng) -> Option<DraftPickEvent> {
+        if self.is_complete() {
+            return None;
+        }
+        if self.ticks_remaining > 1 {
+            self.ticks_remaining -= 1;
+            None
+        } else {
+            Some(self.auto_pick_current(rng))
+        }
+    }
+
+    /// Auto-picks all remaining turns until the 5-round draft is complete.
+    pub fn auto_complete(&mut self, rng: &mut MatchRng) -> Vec<DraftPickEvent> {
+        let mut events = Vec::with_capacity(self.total_turns().saturating_sub(self.turn_cursor));
+        while !self.is_complete() {
+            events.push(self.auto_pick_current(rng));
+        }
+        events
+    }
+
+    /// Finalizes a completed 5-round draft into ready-to-play [`Pick`]s and [`DraftedKit`]s
+    /// sorted by [`SlotId`].
+    pub fn finish(&self) -> Result<(Vec<Pick>, Vec<DraftedKit>), DraftError> {
+        if !self.is_complete() {
+            return Err(DraftError::DraftIncomplete {
+                completed_turns: self.turn_cursor,
+                total_turns: self.total_turns(),
+            });
+        }
+        let mut picks = Vec::with_capacity(self.seats.len());
+        let mut kits = Vec::with_capacity(self.seats.len());
+        for seat in &self.seats {
+            let hero = seat.hero.ok_or(DraftError::DraftIncomplete {
+                completed_turns: self.turn_cursor,
+                total_turns: self.total_turns(),
+            })?;
+            let ultimate = seat.ultimate.ok_or(DraftError::DraftIncomplete {
+                completed_turns: self.turn_cursor,
+                total_turns: self.total_turns(),
+            })?;
+            if seat.basics.len() != usize::from(AD_BASIC_QUOTA) {
+                return Err(DraftError::DraftIncomplete {
+                    completed_turns: self.turn_cursor,
+                    total_turns: self.total_turns(),
+                });
+            }
+            picks.push(Pick {
+                slot: seat.slot,
+                team: seat.team,
+                hero,
+            });
+            let mut abilities = Vec::with_capacity(4);
+            abilities.extend_from_slice(&seat.basics);
+            abilities.push(ultimate);
+            kits.push(DraftedKit {
+                slot: seat.slot,
+                abilities,
+            });
+        }
+        Ok((picks, kits))
+    }
+}
+
+/// Match-wide Ability Draft state stored in [`World`].
+///
+/// Contributes zero bytes to the world fingerprint when disabled (`enabled == false` and
+/// `kits.is_empty()`), so All Pick matches keep bit-for-bit identical [`StateHash`] values.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DraftedKits {
+    pub enabled: bool,
+    pub kits: Vec<DraftedKit>,
+    /// Per-seat 8-slot bitmask (`1 << talent_slot` for `talent_slot` in `0..8`) recording which
+    /// talent slots have already awarded their one-time Ability Draft fallback gold
+    /// (`+250/+500/+750/+1250`).
+    pub talent_gold_paid: Vec<(SlotId, u8)>,
+}
+
+impl DraftedKits {
+    #[must_use]
+    pub fn kit_for(&self, slot: SlotId) -> Option<&DraftedKit> {
+        self.kits.iter().find(|k| k.slot == slot)
+    }
+
+    /// Marks `talent_slot` (`0..8`, corresponding to [`bota_proto::TalentSlot`]) as having
+    /// awarded Ability Draft fallback gold for `slot`.
+    /// Returns `true` if this is the first time `slot` claimed fallback gold for `talent_slot`.
+    pub fn claim_talent_gold(&mut self, slot: SlotId, talent_slot: u8) -> bool {
+        if talent_slot >= bota_proto::TalentSlot::COUNT {
+            return false;
+        }
+        let bit = 1u8 << talent_slot;
+        if let Some((_, mask)) = self.talent_gold_paid.iter_mut().find(|(s, _)| *s == slot) {
+            if (*mask & bit) != 0 {
+                return false;
+            }
+            *mask |= bit;
+            true
+        } else {
+            self.talent_gold_paid.push((slot, bit));
+            true
+        }
+    }
+
+    /// Clears the paid talent-gold bitmask for `slot` (called on `Cheat::ResetHero`, which
+    /// resets the seat's gold back to `STARTING_GOLD`).
+    pub fn clear_talent_gold(&mut self, slot: SlotId) {
+        self.talent_gold_paid.retain(|(s, _)| *s != slot);
+    }
+}
+
+impl StateHash for DraftedKits {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        if !self.enabled && self.kits.is_empty() && self.talent_gold_paid.is_empty() {
+            return;
+        }
+        fnv.u8(0xAD);
+        self.enabled.state_hash(fnv);
+        (self.kits.len() as u32).state_hash(fnv);
+        for kit in &self.kits {
+            kit.slot.state_hash(fnv);
+            (kit.abilities.len() as u32).state_hash(fnv);
+            for ability in &kit.abilities {
+                ability.state_hash(fnv);
+            }
+        }
+        if !self.talent_gold_paid.is_empty() {
+            fnv.u8(0xAE);
+            (self.talent_gold_paid.len() as u32).state_hash(fnv);
+            for &(slot, mask) in &self.talent_gold_paid {
+                slot.state_hash(fnv);
+                mask.state_hash(fnv);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+impl crate::engine::Specimen for DraftedKits {
+    fn low() -> Self {
+        Self::default()
+    }
+
+    fn high() -> Self {
+        Self {
+            enabled: true,
+            kits: vec![DraftedKit {
+                slot: SlotId(0),
+                abilities: vec![
+                    AbilityId::BERSERKERS_CALL,
+                    AbilityId::BATTLE_HUNGER,
+                    AbilityId::COUNTER_HELIX,
+                    AbilityId::CULLING_BLADE,
+                ],
+            }],
+            talent_gold_paid: vec![(SlotId(0), 0b0001)],
+        }
+    }
+}
+
+/// Validates a slice of [`DraftedKit`]s against `picks`.
+pub fn validate_drafted_kits(picks: &[Pick], kits: &[DraftedKit]) -> Result<(), DraftKitError> {
+    if kits.len() != picks.len() {
+        return Err(DraftKitError::KitCountMismatch {
+            expected: picks.len(),
+            got: kits.len(),
+        });
+    }
+    for (i, kit) in kits.iter().enumerate() {
+        if !picks.iter().any(|p| p.slot == kit.slot) {
+            return Err(DraftKitError::UnknownSeat { slot: kit.slot });
+        }
+        if kits[..i].iter().any(|other| other.slot == kit.slot) {
+            return Err(DraftKitError::DuplicateSeat { slot: kit.slot });
+        }
+        if kit.abilities.is_empty() {
+            return Err(DraftKitError::EmptyKit { slot: kit.slot });
+        }
+        if kit.abilities.len() > MAX_AD_KIT_ABILITIES {
+            return Err(DraftKitError::TooManyAbilities {
+                slot: kit.slot,
+                count: kit.abilities.len(),
+            });
+        }
+        for (j, &ability) in kit.abilities.iter().enumerate() {
+            let valid = usize::from(ability.0) < bota_core::ABILITY_COUNT
+                && !bota_core::ABILITIES[usize::from(ability.0)].every_unit
+                && !is_linked_sub_ability(ability)
+                && ability_def(ability).is_some_and(|def| !def.retired);
+            if !valid {
+                return Err(DraftKitError::InvalidAbility {
+                    slot: kit.slot,
+                    ability,
+                });
+            }
+            if kit.abilities[..j].contains(&ability) {
+                return Err(DraftKitError::DuplicateAbility {
+                    slot: kit.slot,
+                    ability,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Builds an Ability Draft [`AbilityBook`] for a `hero` body carrying `kit`.
+///
+/// The book's slots are ordered so active castable/learnable abilities occupy the leading
+/// indices (matching projected [`bota_proto::UnitView::abilities`] 1-for-1 within the
+/// 8-slot wire limit):
+/// 1. The drafted abilities in `kit.abilities` (starting at `level: 0`).
+/// 2. Multi-slot active linked sub-abilities (`RAZE_NEAR -> RAZE_MID, RAZE_FAR`).
+/// 3. Active hero body innate (`AbilityId::BLUR`), if any (`level: 1`).
+/// 4. Channel-cancel sub-ability (`FREEZING_FIELD -> FREEZING_FIELD_STOP`), if any.
+/// 5. Passive hero body innate (`hero_def(hero).innate`), if not already in the kit (`level: 1`).
+///
+/// Scepter- and Shard-granted sub-abilities are dynamically inserted by
+/// [`World::sync_shard_abilities`] when Scepter or Shard is acquired.
+#[must_use]
+pub fn drafted_hero_kit(hero: HeroId, kit: &DraftedKit) -> AbilityBook {
+    let tree = hero_def(hero).and_then(|def| def.talents);
+    let talent_keys = if tree.is_none() {
+        hero_talent_keys(hero)
+    } else {
+        None
+    };
+
+    let mut slots: Vec<AbilityState> = Vec::with_capacity(kit.abilities.len() + 4);
+    let push_unique = |slots: &mut Vec<AbilityState>, id: AbilityId, level: u8| {
+        if !slots.iter().any(|s| s.id == id) {
+            slots.push(AbilityState {
+                id,
+                level,
+                cooldown: 0,
+                auto_cast: false,
+            });
+        }
+    };
+
+    for &id in &kit.abilities {
+        let initial_level = u8::from(is_hero_innate(id));
+        push_unique(&mut slots, id, initial_level);
+    }
+    for &id in &kit.abilities {
+        for &sub in linked_sub_abilities(id) {
+            if sub != AbilityId::FREEZING_FIELD_STOP {
+                push_unique(&mut slots, sub, 0);
+            }
+        }
+    }
+    let body_innate = hero_def(hero).and_then(|def| def.innate);
+    if let Some(innate) = body_innate
+        && ability_def(innate).is_some_and(|def| !def.passive)
+    {
+        push_unique(&mut slots, innate, 1);
+    }
+    for &id in &kit.abilities {
+        for &sub in linked_sub_abilities(id) {
+            if sub == AbilityId::FREEZING_FIELD_STOP {
+                push_unique(&mut slots, sub, 0);
+            }
+        }
+    }
+    if let Some(innate) = body_innate {
+        push_unique(&mut slots, innate, 1);
+    }
+
+    AbilityBook {
+        slots,
+        tree,
+        talent_keys,
+        talents: bota_proto::Talents::default(),
+        attribute_bonus: 0,
+        free_levels: 0,
+    }
+}
+
+/// Runs a deterministic 5-round snake draft over `cfg.rng()`, replaces `cfg.picks` with the
+/// drafted hero bodies from the shared pool, and returns the per-seat [`DraftedKit`]s.
+pub fn apply_auto_ability_draft(cfg: &mut MatchConfig) -> Result<Vec<DraftedKit>, String> {
+    let mut draft_rng = cfg.rng();
+    let draft_seats: Vec<(SlotId, Team)> = cfg.picks.iter().map(|p| (p.slot, p.team)).collect();
+    let draft_cfg = AbilityDraftConfig {
+        seat_count: draft_seats.len() as u8,
+        ..AbilityDraftConfig::default()
+    };
+    let mut session = AbilityDraftSession::new(&mut draft_rng, &draft_seats, draft_cfg)
+        .map_err(|e| format!("ability draft failed: {e}"))?;
+    session.auto_complete(&mut draft_rng);
+    let (picks, kits) = session
+        .finish()
+        .map_err(|e| format!("ability draft finish failed: {e}"))?;
+    cfg.picks = picks;
+    Ok(kits)
+}
+
+impl World {
+    /// Creates a world at tick zero for an Ability Draft match with explicit per-seat
+    /// [`DraftedKit`]s.
+    pub fn new_ability_draft(
+        cfg: &MatchConfig,
+        kits: &[DraftedKit],
+    ) -> Result<World, MatchConfigError> {
+        cfg.validate()?;
+        validate_drafted_kits(&cfg.picks, kits)
+            .map_err(|error| MatchConfigError::DraftedKit { error })?;
+
+        let mut sorted_kits = kits.to_vec();
+        sorted_kits.sort_by_key(|k| k.slot.0);
+
+        let map = map_of(cfg.map);
+        let mut world = World::on_map(map);
+        world.rng = cfg.rng();
+        world.cheats = cfg.cheats;
+        world.catalogue = cfg.catalogue;
+        world.shop_stock = crate::game::fresh_stock(cfg.catalogue);
+        world.immortal_structures = cfg.immortal_structures;
+        world.immortal_heroes = cfg.immortal_heroes;
+        world.rule_overrides = crate::game::RuleOverrides {
+            death_limit: cfg.death_limit_override,
+            fixed_respawn: cfg.fixed_respawn_override,
+        };
+        world.drafted_kits = DraftedKits {
+            enabled: true,
+            kits: sorted_kits,
+            talent_gold_paid: Vec::new(),
+        };
+        world.spawn_modifiers = cfg.spawn_modifiers.clone();
+        world.apply_spawn_modifiers_to_all();
+        let mut events = cfg.economy_events.clone();
+        events.sort_by_key(|event| event.tick);
+        world.economy_events = crate::game::EconomySchedule(events.into());
+        world.stand_up_objectives(cfg.objectives);
+        world.stand_up_runes(cfg.runes);
+        for pick in &cfg.picks {
+            let mut seat = Seat::new(
+                pick.slot,
+                pick.team,
+                pick.hero,
+                rules::STARTING_GOLD - cfg.gold_lost_by(pick.slot),
+                rules::STASH_SLOTS,
+            );
+            seat.item_clocks.push((
+                bota_proto::ItemId::TOWN_PORTAL_SCROLL,
+                world.schedule().scroll_first_ready(),
+            ));
+            world.seats.push(seat);
+        }
+        for index in 0..world.seats.len() {
+            let at = world.hero_entry_position(index);
+            let seat = &world.seats[index];
+            let hero = world.spawn_hero(seat.team, at, seat.slot, seat.hero);
+            world.seats[index].unit = Some(hero);
+        }
+        for seat in 0..world.seats.len() {
+            world.stand_up_courier(seat);
+        }
+        world.init_neutral_crafting(cfg.neutral_items);
+        world.settle();
+        world.lay_passability();
+        Ok(world)
+    }
+
+    /// Builds a fresh hero [`AbilityBook`] for `(slot, hero)`, respecting the seat's
+    /// [`DraftedKit`] when Ability Draft mode is active.
+    pub(crate) fn fresh_hero_book_for(&self, slot: SlotId, hero: HeroId) -> AbilityBook {
+        if self.drafted_kits.enabled
+            && let Some(kit) = self.drafted_kits.kit_for(slot)
+        {
+            let mut book = drafted_hero_kit(hero, kit);
+            book.grant(1);
+            book.slots
+                .extend(self.interactions().map(|id| AbilityState {
+                    id,
+                    level: 1,
+                    cooldown: 0,
+                    auto_cast: false,
+                }));
+            return book;
+        }
+        self.fresh_hero_book(hero)
+    }
+
+    /// Returns the hero body's innate ability id for `unit`, if `unit` has a `HeroId` with an innate.
+    #[must_use]
+    pub(crate) fn hero_innate(&self, unit: Entity) -> Option<AbilityId> {
+        self.hero
+            .get(unit)
+            .and_then(|&hero| hero_def(hero))
+            .and_then(|def| def.innate)
+    }
+
+    /// Returns whether `unit` owns `ability` either as a learned slot in its [`AbilityBook`]
+    /// (`carried_level(unit, ability) > 0`) or as its hero body's innate ability.
+    #[must_use]
+    pub(crate) fn has_ability_or_innate(&self, unit: Entity, ability: AbilityId) -> bool {
+        self.carried_level(unit, ability) > 0
+            || (!self.wears_illusion(unit) && self.hero_innate(unit) == Some(ability))
+    }
+
+    /// Returns whether `unit`'s [`AbilityBook`] contains a slot for `ability` (at any level).
+    #[must_use]
+    pub(crate) fn has_ability_slot(&self, unit: Entity, ability: AbilityId) -> bool {
+        self.abilities
+            .get(unit)
+            .is_some_and(|book| book.slots.iter().any(|s| s.id == ability))
+    }
+}
+
+/// Returns whether an ability slot is a non-point-spending automatic/innate/sub-ability slot.
+#[must_use]
+pub(crate) fn is_non_learnable_extra_ability(id: AbilityId) -> bool {
+    is_hero_innate(id) || is_linked_sub_ability(id) || id == AbilityId::SIDE_GUNNER
+}

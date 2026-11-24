@@ -6,7 +6,7 @@ use bota_core::heroes::zeus::{
     ZUUS_STATIC_FIELD, ZUUS_THUNDERGODS_WRATH,
 };
 use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, kind_def, rules};
-use bota_proto::{AbilityId, DamageKind, EffectId, HeroId, Target, Team, UnitKind, Vec2};
+use bota_proto::{AbilityId, DamageKind, EffectId, Target, Team, UnitKind, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{ChainLife, CooldownAdjust, CrystalCloneHop, World};
@@ -40,7 +40,7 @@ impl World {
         if !self.alive(caster)
             || self.wears_illusion(caster)
             || self.broken(caster)
-            || self.hero.get(caster) != Some(&HeroId::ZEUS)
+            || !self.has_ability_or_innate(caster, AbilityId::STATIC_FIELD)
             || !self.alive(target)
             || self.is_spell_blocked(target, false)
             || !self.kind.get(target).is_some_and(|&k| {
@@ -443,15 +443,19 @@ impl World {
             return;
         }
         let real = self.illusion.get(attacker).map_or(attacker, |i| i.of);
-        if self.hero.get(real) != Some(&HeroId::ZEUS)
-            || !self.wears_effect(real, EffectId::ZEUS_LIGHTNING_HANDS)
+        if !self.wears_effect(real, EffectId::ZEUS_LIGHTNING_HANDS)
             || !self.kind.get(target).is_some_and(|&k| {
                 !kind_def(k).structure && k != UnitKind::Ward && k != UnitKind::Courier
             })
         {
             return;
         }
-        let arc_lvl = self.carried_level(real, AbilityId::ARC_LIGHTNING);
+        let raw_arc = self.carried_level(real, AbilityId::ARC_LIGHTNING);
+        let arc_lvl = if raw_arc == 0 && self.drafted_kits.enabled {
+            1
+        } else {
+            raw_arc
+        };
         if arc_lvl == 0 {
             return;
         }

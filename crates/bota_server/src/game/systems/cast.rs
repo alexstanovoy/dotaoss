@@ -182,6 +182,7 @@ impl World {
         def: &bota_core::AbilityDef,
     ) -> Option<RejectReason> {
         if ability.id == AbilityId::ECLIPSE
+            && !self.drafted_kits.enabled
             && self.carried_level(entity, AbilityId::LUCENT_BEAM) == 0
         {
             return Some(RejectReason::NotLearned);

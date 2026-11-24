@@ -840,6 +840,7 @@ impl World {
         fresh.hero_damage = old.hero_damage;
         fresh.structure_damage = old.structure_damage;
         self.seats[seat] = fresh;
+        self.drafted_kits.clear_talent_gold(slot);
         self.recent_teleports.0.retain(|entry| entry.seat != slot);
         if self.neutral_crafting.enabled
             && let Some(nc) = self.neutral_crafting.seats.get_mut(seat)
@@ -870,11 +871,24 @@ impl World {
         }
         self.prd.remove(unit);
         self.level.insert(unit, Level(1));
-        let book = self.fresh_hero_book(hero);
+        let book = self.fresh_hero_book_for(slot, hero);
         self.abilities.insert(unit, book);
-        self.inventory
-            .insert(unit, Inventory::of_hero(slot, self.tick));
-        self.modifiers.insert(unit, Modifiers(Vec::new()));
+        let mut bag = Inventory::of_hero(slot, self.tick);
+        if self.has_ability_or_innate(unit, bota_proto::AbilityId::GRIS_GRIS) {
+            bag.slots[0] = Some(crate::game::ItemStack::granted(
+                bota_proto::ItemId::GRISGRIS,
+                slot,
+                self.tick,
+                1,
+            ));
+        }
+        self.inventory.insert(unit, bag);
+        let worn = def
+            .innate
+            .iter()
+            .map(|&kind| crate::game::Modifier::new(kind, Some(unit), None, None))
+            .collect();
+        self.modifiers.insert(unit, Modifiers(worn));
         self.refresh_restoration(unit, changes);
         if let Some(courier) = self.seats[seat].courier {
             self.remove_modifiers_where(courier, crate::game::RemovalReason::Teardown, |held| {
@@ -1005,6 +1019,7 @@ impl World {
             }
         }
         book.free_levels += 1;
+        self.sync_shard_abilities();
         self.settle();
     }
 
@@ -1013,17 +1028,20 @@ impl World {
     /// grants it keeps. Any toggle of an unlearned ability goes off, and any cast or channel
     /// of one is cancelled before its level is zeroed.
     fn unlearn_all(&mut self, hero: Entity) {
-        let kit = self
-            .hero
+        let Some(held_ids): Option<Vec<bota_proto::AbilityId>> = self
+            .abilities
             .get(hero)
-            .and_then(|id| hero_def(*id))
-            .map_or(&[] as &[bota_proto::AbilityId], |def| def.abilities);
-        if self.abilities.get(hero).is_none() {
+            .map(|book| book.slots.iter().map(|s| s.id).collect())
+        else {
             return;
-        }
+        };
         let unlearned = |id: bota_proto::AbilityId| {
-            kit.contains(&id)
-                && bota_core::ability_def(id).is_some_and(|def| def.granted_at.is_none())
+            held_ids.contains(&id)
+                && !bota_core::ABILITIES[usize::from(id.0)].every_unit
+                && !crate::game::is_non_learnable_extra_ability(id)
+                && bota_core::ability_def(id).is_some_and(|def| {
+                    def.granted_at.is_none() && !def.granted_by_shard && !def.granted_by_scepter
+                })
         };
         if unlearned(bota_proto::AbilityId::ROT) {
             self.rot_goes_out(hero);

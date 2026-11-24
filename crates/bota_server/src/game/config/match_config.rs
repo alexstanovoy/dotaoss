@@ -39,6 +39,8 @@ pub enum MatchConfigError {
     DeathLimitOverride { limit: u16 },
     /// A fixed respawn override outside `1..=MAX_FIXED_RESPAWN_OVERRIDE`.
     FixedRespawnOverride { ticks: u32 },
+    /// An invalid [`bota_proto::DraftedKit`] slice in [`crate::game::World::new_ability_draft`].
+    DraftedKit { error: crate::game::DraftKitError },
 }
 
 impl core::fmt::Display for MatchConfigError {
@@ -81,6 +83,9 @@ impl core::fmt::Display for MatchConfigError {
                 f,
                 "fixed_respawn_override {ticks} must be in 1..={MAX_FIXED_RESPAWN_OVERRIDE}"
             ),
+            MatchConfigError::DraftedKit { error } => {
+                write!(f, "ability draft kit is refused: {error}")
+            }
         }
     }
 }

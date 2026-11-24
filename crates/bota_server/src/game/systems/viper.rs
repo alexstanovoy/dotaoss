@@ -5,7 +5,7 @@ use bota_core::{
     ModifierKind as Mk, Talent, clamp_to_map, facing_towards, kind_def, move_towards, per_tick,
     predator_damage, rules as r,
 };
-use bota_proto::{AbilityId, DamageKind, Fixed, HeroId, Inflictor, Target, Team, UnitKind, Vec2};
+use bota_proto::{AbilityId, DamageKind, Fixed, Inflictor, Target, Team, UnitKind, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{
@@ -104,7 +104,7 @@ impl World {
         if let HitEffect::PoisonAttack { level, shard } = fx {
             self.apply_poison_attack(by, on, usize::from(level), shard);
         }
-        let pred = self.hero.get(by) == Some(&HeroId::VIPER)
+        let pred = self.has_ability_or_innate(by, AbilityId::PREDATOR)
             && !self.wears_illusion(by)
             && !self.broken(by)
             && !self.is_spell_blocked(on, true)

@@ -5,8 +5,7 @@ use bota_core::{
     Buff, ItemPotency, ModifierKind as Mk, Stat, kind_def, move_towards, per_tick, rules as r,
 };
 use bota_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, HeroId, Inflictor, Target, UnitKind,
-    Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
 };
 
 use crate::engine::Entity;
@@ -395,7 +394,7 @@ impl World {
             let Some(src) = ok.then_some(b.source).flatten() else {
                 continue;
             };
-            if self.hero.get(src) != Some(&HeroId::GYROCOPTER)
+            if !self.has_ability_or_innate(src, Ab::AFTERBURNER)
                 || self.wears_illusion(src)
                 || !self.alive(src)
                 || self.team.get(src) == Some(&b.side)
@@ -451,7 +450,8 @@ impl World {
             .iter()
             .filter_map(|s| s.unit)
             .filter(|&u| {
-                self.hero.get(u) == Some(&HeroId::GYROCOPTER)
+                (self.carried_level(u, Ab::SIDE_GUNNER) > 0
+                    || self.has_ability_slot(u, Ab::FLAK_CANNON))
                     && self.alive(u)
                     && self.has_scepter(u)
             })

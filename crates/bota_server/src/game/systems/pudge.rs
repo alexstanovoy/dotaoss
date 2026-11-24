@@ -1,7 +1,7 @@
 //! The rot, the dismember, the meat shield and what the flesh heap keeps.
 
 use bota_core::{
-    ModifierKind, Ms, ability_def, dismember_bite_damage, hero_def, move_towards, per_tick, rules,
+    ModifierKind, Ms, ability_def, dismember_bite_damage, move_towards, per_tick, rules,
 };
 use bota_proto::{AbilityId, DamageKind, Fixed, Inflictor, Target};
 
@@ -403,10 +403,9 @@ impl World {
 
     /// Whether an entity is a hero whose innate is the flesh heap.
     fn keeps_flesh_heap(&self, entity: Entity) -> bool {
-        self.hero
-            .get(entity)
-            .and_then(|hero| hero_def(*hero))
-            .is_some_and(|def| def.innate == Some(AbilityId::FLESH_HEAP))
+        self.has_ability_or_innate(entity, AbilityId::FLESH_HEAP)
+            || (self.wears_illusion(entity)
+                && self.hero_innate(entity) == Some(AbilityId::FLESH_HEAP))
     }
 
     /// Feeds the flesh heap of every hero standing near an enemy hero's

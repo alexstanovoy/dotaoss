@@ -2,8 +2,7 @@
 
 use bota_core::{ModifierKind, rules};
 use bota_proto::{
-    AbilityId, Angle, DamageKind, EffectId, Fixed, HeroId, Inflictor, SlotId, Target, Team,
-    UnitKind,
+    AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, SlotId, Target, Team, UnitKind,
 };
 
 use super::ground_wave::unit_dir_milli;
@@ -558,7 +557,9 @@ impl World {
             .iter()
             .filter_map(|s| {
                 let u = s.unit.filter(|&u| {
-                    s.hero == HeroId::LION && s.team != fallen_side && self.alive(u)
+                    self.has_ability_or_innate(u, AbilityId::TO_HELL_AND_BACK)
+                        && s.team != fallen_side
+                        && self.alive(u)
                 })?;
                 Some((u, s.slot))
             })
@@ -601,7 +602,9 @@ impl World {
         let Some(seat) = self.seats.get(respawned_index) else {
             return;
         };
-        let (slot, is_lion, unit) = (seat.slot, seat.hero == HeroId::LION, seat.unit);
+        let (slot, unit) = (seat.slot, seat.unit);
+        let is_lion =
+            unit.is_some_and(|u| self.has_ability_or_innate(u, AbilityId::TO_HELL_AND_BACK));
         let tracked: Vec<Entity> = self
             .entities
             .iter()

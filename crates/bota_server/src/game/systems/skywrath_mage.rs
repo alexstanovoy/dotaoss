@@ -6,7 +6,7 @@ use bota_core::heroes::skywrath_mage::data::{
     SKYWRATH_MAGE_MYSTIC_FLARE, SKYWRATH_MAGE_SHIELD_OF_THE_SCION,
 };
 use bota_core::{BarrierKind, Dispel, ModFlags, ModifierKind, StatDelta};
-use bota_proto::{AbilityId, DamageKind, EffectId, HeroId, Inflictor, Target, Vec2};
+use bota_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{GroundZone, Landed, World};
@@ -340,7 +340,7 @@ impl World {
             let Some(by) = blow.source.filter(|&e| self.entities.contains(e)) else {
                 continue;
             };
-            if self.hero.get(by) != Some(&HeroId::SKYWRATH_MAGE)
+            if !self.has_ability_or_innate(by, AbilityId::SHIELD_OF_THE_SCION)
                 || !self.alive(by)
                 || self.broken(by)
                 || self.wears_illusion(by)

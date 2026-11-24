@@ -2122,6 +2122,7 @@ impl World {
                 held.level += 1;
             }
         }
+        self.sync_shard_abilities();
         true
     }
 
@@ -2135,6 +2136,36 @@ impl World {
             return false;
         };
         book.talents = book.talents.with(slot);
+        if self.drafted_kits.enabled
+            && let Some(hero) = self.hero.get(entity).copied()
+        {
+            let mut owned: Vec<AbilityId> = book
+                .slots
+                .iter()
+                .map(|s| s.id)
+                .filter(|id| !bota_core::ABILITIES[usize::from(id.0)].every_unit)
+                .collect();
+            if let Some(innate) = hero_def(hero).and_then(|def| def.innate)
+                && !owned.contains(&innate)
+            {
+                owned.push(innate);
+            }
+            if !bota_core::talent_slot_applies_to_abilities(hero, slot, &owned) {
+                let tier_u8 = (slot.0 / 2).min((bota_core::AD_TALENT_GOLD.len() - 1) as u8);
+                let bonus_gold = bota_core::AD_TALENT_GOLD[usize::from(tier_u8)];
+                let owner_slot = self.owner.get(entity).copied();
+                if let Some(seat_idx) = self
+                    .seats
+                    .iter()
+                    .position(|s| s.unit == Some(entity) || Some(s.slot) == owner_slot)
+                {
+                    let seat_slot = self.seats[seat_idx].slot;
+                    if self.drafted_kits.claim_talent_gold(seat_slot, slot.0) {
+                        self.seats[seat_idx].adjust_gold(bonus_gold);
+                    }
+                }
+            }
+        }
         true
     }
 

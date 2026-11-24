@@ -9,7 +9,7 @@ use bota_core::{
     facing_towards, point_ahead, rules,
 };
 use bota_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, HeroId, Inflictor, Target,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target,
 };
 
 use crate::engine::Entity;
@@ -451,8 +451,7 @@ impl World {
             }
 
             // 3. Innate Bladeform stack gain while out of combat (no BLADEFORM_LINGER) and not Broken.
-            if self.hero.get(unit) == Some(&HeroId::JUGGERNAUT)
-                && !self.wears_illusion(unit)
+            if !self.wears_illusion(unit)
                 && !self.broken(unit)
                 && self.carried_level(unit, Ab::BLADEFORM) > 0
             {

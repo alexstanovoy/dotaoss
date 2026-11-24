@@ -7,7 +7,7 @@ use bota_core::{
     widened,
 };
 use bota_proto::{
-    AbilityId as A, Angle, DamageKind as D, EffectId as E, Fixed, HeroId, Inflictor, Target, Team,
+    AbilityId as A, Angle, DamageKind as D, EffectId as E, Fixed, Inflictor, Target, Team,
     UnitKind, Vec2,
 };
 
@@ -293,7 +293,7 @@ impl World {
 
     /// Innate — Keen Scope: distance-scaled bonus Physical attack damage.
     pub(crate) fn keen_scope_bonus(&self, atk: Entity, target: Entity) -> i32 {
-        if self.hero.get(atk).copied() != Some(HeroId::SNIPER)
+        if !self.has_ability_or_innate(atk, A::KEEN_SCOPE)
             || self.broken(atk)
             || self.wears_illusion(atk)
         {

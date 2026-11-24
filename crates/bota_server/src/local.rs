@@ -75,7 +75,7 @@ impl LocalMatch {
         cfg: &MatchConfig,
         delays: &[OrderDelay],
     ) -> Result<(Self, Vec<Vec<ServerMsg>>), LocalError> {
-        Self::start(cfg, delays, false)
+        Self::start(cfg, None, delays, false)
     }
 
     /// Like [`Self::new`], and keeps what a server's replay of the match would
@@ -86,11 +86,31 @@ impl LocalMatch {
         cfg: &MatchConfig,
         delays: &[OrderDelay],
     ) -> Result<(Self, Vec<Vec<ServerMsg>>), LocalError> {
-        Self::start(cfg, delays, true)
+        Self::start(cfg, None, delays, true)
+    }
+
+    /// Creates a local lockstep match in Dota 7.42 Ability Draft mode with explicit per-seat
+    /// [`bota_proto::DraftedKit`]s and advances it to tick one.
+    pub fn new_ability_draft(
+        cfg: &MatchConfig,
+        kits: &[bota_proto::DraftedKit],
+        delays: &[OrderDelay],
+    ) -> Result<(Self, Vec<Vec<ServerMsg>>), LocalError> {
+        Self::start(cfg, Some(kits), delays, false)
+    }
+
+    /// Like [`Self::new_ability_draft`], and records replay records for [`Self::take_records`].
+    pub fn new_ability_draft_recorded(
+        cfg: &MatchConfig,
+        kits: &[bota_proto::DraftedKit],
+        delays: &[OrderDelay],
+    ) -> Result<(Self, Vec<Vec<ServerMsg>>), LocalError> {
+        Self::start(cfg, Some(kits), delays, true)
     }
 
     fn start(
         cfg: &MatchConfig,
+        kits: Option<&[bota_proto::DraftedKit]>,
         delays: &[OrderDelay],
         recorded: bool,
     ) -> Result<(Self, Vec<Vec<ServerMsg>>), LocalError> {
@@ -99,7 +119,10 @@ impl LocalMatch {
         };
         cfg.validate().map_err(|e| refused(&e))?;
         let line = DelayLine::new(cfg, delays).map_err(|e| refused(&e))?;
-        let mut world = World::for_match(cfg, cfg.rng());
+        let mut world = match kits {
+            Some(kits) => World::new_ability_draft(cfg, kits).map_err(|e| refused(&e))?,
+            None => World::for_match(cfg, cfg.rng()),
+        };
         let handles = Handles::new(cfg, &world);
         let before = world.tick;
         let events = world.advance_trusted(&[]);

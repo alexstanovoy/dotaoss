@@ -36,6 +36,7 @@ impl World {
     /// Synchronizes Shard- and Scepter-granted ability slots (`granted_by_shard`,
     /// `granted_by_scepter`) with each hero's upgrade state.
     pub(crate) fn sync_shard_abilities(&mut self) {
+        let ad = self.drafted_kits.enabled;
         let seats: Vec<_> = self
             .seats
             .iter()
@@ -44,6 +45,92 @@ impl World {
         for (hero, has_shard, has_scepter) in seats {
             let mut enable_lh = false;
             if let Some(book) = self.abilities.get_mut(hero) {
+                if ad {
+                    let existing: Vec<AbilityId> = book.slots.iter().map(|s| s.id).collect();
+                    let is_tail_slot = |id: AbilityId| {
+                        id == AbilityId::FREEZING_FIELD_STOP
+                            || id == AbilityId::SIDE_GUNNER
+                            || bota_core::ABILITIES[usize::from(id.0)].every_unit
+                            || (bota_core::is_hero_innate(id)
+                                && ability_def(id).is_none_or(|d| d.passive))
+                    };
+                    let is_passive_tail_slot = |id: AbilityId| {
+                        id == AbilityId::SIDE_GUNNER
+                            || bota_core::ABILITIES[usize::from(id.0)].every_unit
+                            || (bota_core::is_hero_innate(id)
+                                && ability_def(id).is_none_or(|d| d.passive))
+                    };
+                    for &id in &existing {
+                        for &sub in bota_core::linked_sub_abilities(id) {
+                            if !book.slots.iter().any(|s| s.id == sub) {
+                                let pos = if sub == AbilityId::FREEZING_FIELD_STOP {
+                                    book.slots
+                                        .iter()
+                                        .position(|s| is_passive_tail_slot(s.id))
+                                        .unwrap_or(book.slots.len())
+                                } else {
+                                    book.slots
+                                        .iter()
+                                        .position(|s| is_tail_slot(s.id))
+                                        .unwrap_or(book.slots.len())
+                                };
+                                book.slots.insert(
+                                    pos,
+                                    crate::game::AbilityState {
+                                        id: sub,
+                                        level: 0,
+                                        cooldown: 0,
+                                        auto_cast: false,
+                                    },
+                                );
+                            }
+                        }
+                        if has_scepter
+                            && let Some(scepter_sub) = bota_core::scepter_granted_ability(id)
+                            && !book.slots.iter().any(|s| s.id == scepter_sub)
+                        {
+                            let pos = if scepter_sub == AbilityId::SIDE_GUNNER {
+                                book.slots
+                                    .iter()
+                                    .position(|s| is_passive_tail_slot(s.id))
+                                    .unwrap_or(book.slots.len())
+                            } else {
+                                book.slots
+                                    .iter()
+                                    .position(|s| is_tail_slot(s.id))
+                                    .unwrap_or(book.slots.len())
+                            };
+                            book.slots.insert(
+                                pos,
+                                crate::game::AbilityState {
+                                    id: scepter_sub,
+                                    level: 0,
+                                    cooldown: 0,
+                                    auto_cast: false,
+                                },
+                            );
+                        }
+                        if has_shard
+                            && let Some(shard_sub) = bota_core::shard_granted_ability(id)
+                            && !book.slots.iter().any(|s| s.id == shard_sub)
+                        {
+                            let pos = book
+                                .slots
+                                .iter()
+                                .position(|s| is_tail_slot(s.id))
+                                .unwrap_or(book.slots.len());
+                            book.slots.insert(
+                                pos,
+                                crate::game::AbilityState {
+                                    id: shard_sub,
+                                    level: 0,
+                                    cooldown: 0,
+                                    auto_cast: false,
+                                },
+                            );
+                        }
+                    }
+                }
                 let ff_lvl = book
                     .slots
                     .iter()
@@ -51,13 +138,17 @@ impl World {
                     .map(|s| s.level);
                 for slot in &mut book.slots {
                     if let Some(def) = ability_def(slot.id) {
-                        if def.granted_by_shard {
+                        if def.granted_by_shard && def.granted_by_scepter && ad {
+                            slot.level = u8::from(has_shard || has_scepter);
+                        } else if def.granted_by_shard {
                             if slot.id == AbilityId::LIGHTNING_HANDS && slot.level == 0 && has_shard
                             {
                                 enable_lh = true;
                             }
                             slot.level = u8::from(has_shard);
-                        } else if def.granted_by_scepter {
+                        } else if def.granted_by_scepter
+                            || (ad && slot.id == AbilityId::SIDE_GUNNER)
+                        {
                             slot.level = u8::from(has_scepter);
                         } else if slot.id == AbilityId::FREEZING_FIELD_STOP
                             && let Some(lvl) = ff_lvl

@@ -2,9 +2,9 @@
 //! feed. His presence is an aura ([`World::tick_auras`]).
 
 use bota_core::{
-    ModifierKind, SHADOW_FIEND_RAZES, Talent, hero_def, kind_def, move_towards, per_tick,
-    point_ahead, raze_damage, raze_landing, raze_stack_damage, requiem_death_lines,
-    requiem_fear_ticks, requiem_line_damage, requiem_lines, requiem_width, rules, soul_cap,
+    ModifierKind, SHADOW_FIEND_RAZES, Talent, kind_def, move_towards, per_tick, point_ahead,
+    raze_damage, raze_landing, raze_stack_damage, requiem_death_lines, requiem_fear_ticks,
+    requiem_line_damage, requiem_lines, requiem_width, rules, soul_cap,
 };
 use bota_proto::{AbilityId, Angle, DamageKind, Fixed, Inflictor};
 
@@ -124,7 +124,12 @@ impl World {
     /// spent; with nothing gathered the cast still happens and nothing goes
     /// out.
     pub fn cast_requiem(&mut self, caster: Entity, level: usize) -> bool {
-        let lines = requiem_lines(self.souls_of(caster));
+        let souls = self.souls_of(caster);
+        let lines = if souls == 0 && self.drafted_kits.enabled && !self.gathers_souls(caster) {
+            requiem_lines(soul_cap(false))
+        } else {
+            requiem_lines(souls)
+        };
         self.release_lines(caster, level, lines, true)
     }
 
@@ -138,7 +143,12 @@ impl World {
         if level == 0 {
             return;
         }
-        let lines = requiem_death_lines(self.souls_of(fallen));
+        let souls = self.souls_of(fallen);
+        let lines = if souls == 0 && self.drafted_kits.enabled && !self.gathers_souls(fallen) {
+            requiem_death_lines(soul_cap(false))
+        } else {
+            requiem_death_lines(souls)
+        };
         let level = usize::from(level - 1).min(rules::REQUIEM_LINE_DAMAGE.len() - 1);
         self.release_lines(fallen, level, lines, false);
     }
@@ -457,10 +467,9 @@ impl World {
     /// Whether an entity gathers souls at all: it is a hero whose innate is
     /// the necromastery.
     pub fn gathers_souls(&self, entity: Entity) -> bool {
-        self.hero
-            .get(entity)
-            .and_then(|hero| hero_def(*hero))
-            .is_some_and(|def| def.innate == Some(AbilityId::NECROMASTERY))
+        self.has_ability_or_innate(entity, AbilityId::NECROMASTERY)
+            || (self.wears_illusion(entity)
+                && self.hero_innate(entity) == Some(AbilityId::NECROMASTERY))
     }
 
     /// How many souls an entity may gather from kills, its talent included.

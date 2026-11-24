@@ -9,8 +9,14 @@
 #![forbid(unsafe_code)]
 
 mod ability;
+mod ability_draft;
 mod ability_neutral;
 mod ability_queries;
+pub use ability_draft::{
+    AD_TALENT_GOLD, HeroDraftPool, draftable_kit, is_hero_innate, is_linked_sub_ability,
+    linked_sub_abilities, scepter_granted_ability, shard_granted_ability,
+    talent_applies_to_abilities, talent_slot_applies_to_abilities,
+};
 mod aggro;
 mod aoe;
 mod attack_class;

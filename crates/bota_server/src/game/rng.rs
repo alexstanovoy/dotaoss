@@ -58,6 +58,8 @@ pub enum Purpose {
     NeutralOffer = 21,
     /// Deterministic teammate choice for secondary Madstone awards on camp clears.
     NeutralSecondary = 22,
+    /// Deterministic Ability Draft hero pool draws and turn timeout auto-picks.
+    AbilityDraft = 23,
 }
 
 /// The purposes with a stream of the match as a whole, whose draws the
@@ -104,6 +106,15 @@ impl MatchRng {
         open_stream(
             self.seed,
             ((purpose as u64) << PURPOSE_SHIFT) | ((unit.idx as u64) << UNIT_SHIFT) | source as u64,
+        )
+    }
+
+    /// A fresh stream for Ability Draft pool generation (`step == 0`) and timeout auto-picks
+    /// (`step >= 1`). Independent of match-global RNG streams.
+    pub fn for_ability_draft(&self, step: u16) -> Stream {
+        open_stream(
+            self.seed,
+            ((Purpose::AbilityDraft as u64) << PURPOSE_SHIFT) | u64::from(step),
         )
     }
 

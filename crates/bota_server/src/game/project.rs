@@ -282,7 +282,10 @@ impl World {
         let bag = self.inventory.get(hero);
         bota_proto::Kit {
             abilities: self.abilities.get(hero).map_or_else(Vec::new, |book| {
-                ability_views(book, mana_rate, seat.upgrades)
+                self.visible_ability_slots(hero, book)
+                    .into_iter()
+                    .map(|(_, held)| ability_view(held, false, false, mana_rate, seat.upgrades))
+                    .collect()
             }),
             items: bag.map_or_else(Vec::new, |bag| {
                 item_views(bag, mana_rate, clocks, self.tick)
@@ -874,10 +877,8 @@ impl World {
                 } else {
                     bota_proto::HeroUpgrades::default()
                 };
-                book.slots
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, ability)| slot_shown(ability))
+                self.visible_ability_slots(entity, book)
+                    .into_iter()
                     .map(|(slot, ability)| {
                         let on =
                             self.ability_on(entity, ability.id) || (own_side && ability.auto_cast);
@@ -1185,20 +1186,6 @@ fn ability_view(
     }
 }
 
-/// A whole book on the wire, as it stands with no body under it: nothing
-/// toggled on and no point to spend.
-fn ability_views(
-    book: &crate::game::AbilityBook,
-    mana_rate_bp: i32,
-    upgrades: bota_proto::HeroUpgrades,
-) -> Vec<AbilityView> {
-    book.slots
-        .iter()
-        .filter(|held| slot_shown(held))
-        .map(|held| ability_view(held, false, false, mana_rate_bp, upgrades))
-        .collect()
-}
-
 /// Whether a view shows a slot: every one but a hidden ability's, which
 /// sits after the shown ones, so a shown slot's index is its slot's.
 fn slot_shown(held: &crate::game::AbilityState) -> bool {
@@ -1206,6 +1193,53 @@ fn slot_shown(held: &crate::game::AbilityState) -> bool {
 }
 
 impl World {
+    fn ad_slot_shown(&self, entity: Entity, held: &crate::game::AbilityState) -> bool {
+        if !slot_shown(held) {
+            return false;
+        }
+        if !self.drafted_kits.enabled {
+            return true;
+        }
+        if held.id == AbilityId::FREEZING_FIELD_STOP && !self.has_freezing_field(entity) {
+            return false;
+        }
+        if held.level == 0
+            && (held.id == AbilityId::SIDE_GUNNER
+                || bota_core::ability_def(held.id)
+                    .is_some_and(|def| def.granted_by_shard || def.granted_by_scepter))
+        {
+            return false;
+        }
+        true
+    }
+
+    fn visible_ability_slots<'a>(
+        &self,
+        entity: Entity,
+        book: &'a crate::game::AbilityBook,
+    ) -> Vec<(usize, &'a crate::game::AbilityState)> {
+        let mut shown: Vec<(usize, &'a crate::game::AbilityState)> = book
+            .slots
+            .iter()
+            .enumerate()
+            .filter(|(_, ability)| self.ad_slot_shown(entity, ability))
+            .collect();
+        if shown.len() > bota_proto::game_limits::MAX_ABILITY_SLOTS {
+            while shown.len() > bota_proto::game_limits::MAX_ABILITY_SLOTS {
+                if let Some(pos) = shown.iter().rposition(|(_, a)| {
+                    a.id == AbilityId::SIDE_GUNNER
+                        || (bota_core::is_hero_innate(a.id)
+                            && bota_core::ability_def(a.id).is_none_or(|d| d.passive))
+                }) {
+                    shown.remove(pos);
+                } else {
+                    break;
+                }
+            }
+            shown.truncate(bota_proto::game_limits::MAX_ABILITY_SLOTS);
+        }
+        shown
+    }
     /// Everything showing on one entity: its active modifiers but those Dota
     /// hides, each with who put it on, while the viewer's units carry that
     /// one, and with what. One a Break disables shows a count of zero, as

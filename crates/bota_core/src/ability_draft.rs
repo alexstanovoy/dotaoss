@@ -1,0 +1,433 @@
+use bota_proto::{AbilityId, HeroId, TalentSide, TalentSlot};
+
+use crate::{HEROES, ability_data, ability_def, hero_def, hero_talent_keys, stat_talent};
+
+/// Dota 7.42 Ability Draft gold fallback awarded when learning a hero talent whose
+/// corresponding ability is not owned by the hero (`+250 / +500 / +750 / +1250` for
+/// Tiers 1..=4, levels 10 / 15 / 20 / 25, matching `ad_special_bonus_gold_lvl{10,15,20,25}_{l,r}`).
+pub const AD_TALENT_GOLD: [i32; 4] = [250, 500, 750, 1250];
+
+/// The 4 draftable abilities contributed by a hero to the Ability Draft pool:
+/// 3 non-ultimate basic abilities and 1 ultimate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeroDraftPool {
+    pub hero: HeroId,
+    pub basics: [AbilityId; 3],
+    pub ultimate: AbilityId,
+}
+
+impl HeroDraftPool {
+    /// Returns all 4 draftable abilities in pool order (`basics[0..3]` followed by `ultimate`).
+    #[must_use]
+    pub const fn all_abilities(&self) -> [AbilityId; 4] {
+        [
+            self.basics[0],
+            self.basics[1],
+            self.basics[2],
+            self.ultimate,
+        ]
+    }
+
+    /// Returns whether `ability` is one of this hero's 4 draftable pool entries.
+    #[must_use]
+    pub fn contains(&self, ability: AbilityId) -> bool {
+        self.basics.contains(&ability) || self.ultimate == ability
+    }
+}
+
+/// Returns whether `ability` is a hero innate ability across the registered hero roster.
+///
+/// Hero innates remain permanently bound to their hero body in Ability Draft and are never
+/// placed into the shared draftable ability pool.
+#[must_use]
+pub fn is_hero_innate(ability: AbilityId) -> bool {
+    ability_def(ability).is_some_and(|def| def.innate)
+        || HEROES.iter().any(|hero| hero.innate == Some(ability))
+}
+
+/// Returns whether `ability` is a linked sub-ability granted automatically with a parent ability.
+#[must_use]
+pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
+    matches!(
+        ability,
+        AbilityId::RAZE_MID | AbilityId::RAZE_FAR | AbilityId::FREEZING_FIELD_STOP
+    )
+}
+
+/// Authoritative 7.42 VPK `AbilityDraftAbilities` mapping for each registered hero:
+/// returns the 3 draftable basic abilities and 1 draftable ultimate ability.
+///
+/// Excludes hero innates (which stay on the hero body), linked sub-abilities (`RAZE_MID`,
+/// `RAZE_FAR`, `FREEZING_FIELD_STOP`), and Scepter/Shard-granted sub-abilities.
+#[must_use]
+pub fn draftable_kit(hero: HeroId) -> Option<HeroDraftPool> {
+    let def = hero_def(hero)?;
+    let mut basics = [AbilityId(0); 3];
+    let mut basic_count = 0usize;
+    let mut ultimate = None;
+
+    for &ability in def.abilities {
+        if def.innate == Some(ability) || is_linked_sub_ability(ability) {
+            continue;
+        }
+        let ab = ability_def(ability)?;
+        if ab.innate
+            || ab.granted_by_shard
+            || ab.granted_by_scepter
+            || ab.hidden
+            || ab.retired
+            || ability == AbilityId::SIDE_GUNNER
+        {
+            continue;
+        }
+        if ab.ultimate {
+            if ultimate.is_some() {
+                return None;
+            }
+            ultimate = Some(ability);
+        } else {
+            if basic_count >= 3 {
+                return None;
+            }
+            basics[basic_count] = ability;
+            basic_count += 1;
+        }
+    }
+
+    if basic_count != 3 {
+        return None;
+    }
+    Some(HeroDraftPool {
+        hero,
+        basics,
+        ultimate: ultimate?,
+    })
+}
+
+/// Multi-slot linked sub-abilities granted alongside a drafted primary ability in Ability Draft.
+///
+/// - Drafting Shadow Fiend's `RAZE_NEAR` (`nevermore_shadowraze1`) grants `RAZE_MID` and
+///   `RAZE_FAR`, and leveling any Shadowraze levels all three in lockstep.
+/// - Drafting Crystal Maiden's `FREEZING_FIELD` grants `FREEZING_FIELD_STOP` so the channel
+///   can be cancelled cleanly.
+#[must_use]
+pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
+    match ability {
+        AbilityId::RAZE_NEAR => &[AbilityId::RAZE_MID, AbilityId::RAZE_FAR],
+        AbilityId::FREEZING_FIELD => &[AbilityId::FREEZING_FIELD_STOP],
+        _ => &[],
+    }
+}
+
+/// Sub-ability granted by Aghanim's Scepter when a hero owns `ability` in Ability Draft
+/// (Dota 7.42 VPK `AbilityDraftExtraAbilities` `"scepter"` entries).
+#[must_use]
+pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
+    match ability {
+        AbilityId::VIPER_STRIKE => Some(AbilityId::NOSE_DIVE),
+        AbilityId::FLAK_CANNON => Some(AbilityId::SIDE_GUNNER),
+        AbilityId::THUNDERGODS_WRATH | AbilityId::LIGHTNING_BOLT => Some(AbilityId::NIMBUS),
+        AbilityId::COUP_DE_GRACE | AbilityId::BLUR => Some(AbilityId::FAN_OF_KNIVES),
+        _ => None,
+    }
+}
+
+/// Sub-ability granted by Aghanim's Shard when a hero owns `ability` in Ability Draft
+/// (Dota 7.42 VPK `AbilityDraftExtraAbilities` `"shard"` entries).
+#[must_use]
+pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
+    match ability {
+        AbilityId::FREEZING_FIELD | AbilityId::FROSTBITE => Some(AbilityId::CRYSTAL_CLONE),
+        AbilityId::SHADOW_DANCE => Some(AbilityId::DEPTH_SHROUD),
+        AbilityId::DEATH_WARD => Some(AbilityId::VOODOO_SWITCHEROO),
+        AbilityId::DEATH_PULSE | AbilityId::REAPERS_SCYTHE => Some(AbilityId::DEATH_SEEKER),
+        AbilityId::ASSASSINATE => Some(AbilityId::CONCUSSIVE_GRENADE),
+        AbilityId::RAVAGE => Some(AbilityId::DEAD_IN_THE_WATER),
+        AbilityId::THUNDERGODS_WRATH | AbilityId::ARC_LIGHTNING => Some(AbilityId::LIGHTNING_HANDS),
+        AbilityId::CHAIN_FROST | AbilityId::FROST_SHIELD => Some(AbilityId::ICE_SPIRE),
+        AbilityId::COUP_DE_GRACE | AbilityId::BLUR => Some(AbilityId::FAN_OF_KNIVES),
+        AbilityId::MASS_SERPENT_WARD => Some(AbilityId::URNACONDA),
+        _ => None,
+    }
+}
+
+fn ability_references_talent(ability: AbilityId, talent_key: &str) -> bool {
+    // VPK 6989 defines `special_bonus_unique_shadow_shaman_7` on the talent block with
+    // `ad_linked_abilities = "shadow_shaman_voodoo"` rather than inside `shadow_shaman_voodoo`'s
+    // `AbilityValues`.
+    if matches!(
+        (ability, talent_key),
+        (
+            AbilityId::SHADOW_SHAMAN_VOODOO,
+            "special_bonus_unique_shadow_shaman_7"
+        )
+    ) {
+        return true;
+    }
+    let Some(def) = ability_def(ability) else {
+        return false;
+    };
+    let Some(data) = ability_data(def.key) else {
+        return false;
+    };
+    data.values.iter().any(|val| {
+        val.bonuses
+            .iter()
+            .any(|(bonus_key, _)| *bonus_key == talent_key)
+    })
+}
+
+/// Returns whether a hero body's talent at `(tier, side)` (`tier` in `0..4`) applies to any
+/// ability in `owned` (or is a universal stat talent that applies to any kit).
+///
+/// In Dota 7.42 Ability Draft, when a player learns a talent for which this function returns
+/// `false`, the hero automatically receives [`AD_TALENT_GOLD`]`[tier]` bonus gold (`+250`,
+/// `+500`, `+750`, `+1250`).
+#[must_use]
+pub fn talent_applies_to_abilities(
+    hero: HeroId,
+    tier: u8,
+    side: TalentSide,
+    owned: &[AbilityId],
+) -> bool {
+    if tier >= 4 {
+        return false;
+    }
+    let slot_idx = tier * 2 + u8::from(side.is_right());
+    let Some(keys) = hero_talent_keys(hero) else {
+        return false;
+    };
+    let talent_key = keys[usize::from(slot_idx)];
+    if stat_talent(talent_key).is_some() {
+        return true;
+    }
+
+    for &ability in owned {
+        if ability_references_talent(ability, talent_key) {
+            return true;
+        }
+        for &sub in linked_sub_abilities(ability) {
+            if ability_references_talent(sub, talent_key) {
+                return true;
+            }
+        }
+        if let Some(scepter_sub) = scepter_granted_ability(ability)
+            && ability_references_talent(scepter_sub, talent_key)
+        {
+            return true;
+        }
+        if let Some(shard_sub) = shard_granted_ability(ability)
+            && ability_references_talent(shard_sub, talent_key)
+        {
+            return true;
+        }
+    }
+
+    false
+}
+
+/// Convenience wrapper over [`talent_applies_to_abilities`] taking a [`TalentSlot`].
+#[must_use]
+pub fn talent_slot_applies_to_abilities(
+    hero: HeroId,
+    slot: TalentSlot,
+    owned: &[AbilityId],
+) -> bool {
+    if slot.0 >= TalentSlot::COUNT {
+        return false;
+    }
+    let side = if slot.0 % 2 == 1 {
+        TalentSide::Right
+    } else {
+        TalentSide::Left
+    };
+    talent_applies_to_abilities(hero, slot.0 / 2, side, owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::HERO_COUNT;
+
+    #[test]
+    fn all_registered_heroes_have_valid_four_ability_draft_pool() {
+        assert_eq!(HEROES.len(), HERO_COUNT);
+        for hero_def in HEROES {
+            let pool = draftable_kit(hero_def.id)
+                .unwrap_or_else(|| panic!("missing draftable_kit for {}", hero_def.key));
+            assert_eq!(pool.hero, hero_def.id);
+
+            // 3 distinct non-ultimate basics
+            for i in 0..3 {
+                let b = pool.basics[i];
+                let def = ability_def(b).expect("basic ability def");
+                assert!(
+                    !def.ultimate,
+                    "{} basic {} is ultimate",
+                    hero_def.key, def.key
+                );
+                assert!(!def.innate, "{} basic {} is innate", hero_def.key, def.key);
+                assert!(
+                    !is_hero_innate(b),
+                    "{} basic {} is hero innate",
+                    hero_def.key,
+                    def.key
+                );
+                assert!(
+                    !def.granted_by_shard,
+                    "{} basic {} is shard",
+                    hero_def.key, def.key
+                );
+                assert!(
+                    !def.granted_by_scepter,
+                    "{} basic {} is scepter",
+                    hero_def.key, def.key
+                );
+                assert!(!is_linked_sub_ability(b));
+                for j in (i + 1)..3 {
+                    assert_ne!(b, pool.basics[j], "duplicate basic in {}", hero_def.key);
+                }
+            }
+
+            // 1 ultimate
+            let ult_def = ability_def(pool.ultimate).expect("ultimate ability def");
+            assert!(
+                ult_def.ultimate,
+                "{} ultimate {} is not marked ultimate",
+                hero_def.key, ult_def.key
+            );
+            assert!(!ult_def.innate);
+            assert!(!is_hero_innate(pool.ultimate));
+            assert!(!pool.basics.contains(&pool.ultimate));
+        }
+    }
+
+    #[test]
+    fn shadow_fiend_and_sub_abilities_mappings_match_742() {
+        let sf = draftable_kit(HeroId::SHADOW_FIEND).expect("sf pool");
+        assert_eq!(
+            sf.basics,
+            [
+                AbilityId::RAZE_NEAR,
+                AbilityId::FEAST_OF_SOULS,
+                AbilityId::PRESENCE
+            ]
+        );
+        assert_eq!(sf.ultimate, AbilityId::REQUIEM);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::RAZE_NEAR),
+            &[AbilityId::RAZE_MID, AbilityId::RAZE_FAR]
+        );
+        assert_eq!(
+            linked_sub_abilities(AbilityId::FREEZING_FIELD),
+            &[AbilityId::FREEZING_FIELD_STOP]
+        );
+        assert_eq!(
+            scepter_granted_ability(AbilityId::VIPER_STRIKE),
+            Some(AbilityId::NOSE_DIVE)
+        );
+        assert_eq!(
+            scepter_granted_ability(AbilityId::FLAK_CANNON),
+            Some(AbilityId::SIDE_GUNNER)
+        );
+        assert_eq!(
+            shard_granted_ability(AbilityId::FREEZING_FIELD),
+            Some(AbilityId::CRYSTAL_CLONE)
+        );
+        assert_eq!(
+            shard_granted_ability(AbilityId::SHADOW_DANCE),
+            Some(AbilityId::DEPTH_SHROUD)
+        );
+        assert_eq!(
+            shard_granted_ability(AbilityId::DEATH_WARD),
+            Some(AbilityId::VOODOO_SWITCHEROO)
+        );
+        assert_eq!(
+            shard_granted_ability(AbilityId::ASSASSINATE),
+            Some(AbilityId::CONCUSSIVE_GRENADE)
+        );
+        assert_eq!(
+            shard_granted_ability(AbilityId::RAVAGE),
+            Some(AbilityId::DEAD_IN_THE_WATER)
+        );
+        assert_eq!(
+            scepter_granted_ability(AbilityId::THUNDERGODS_WRATH),
+            Some(AbilityId::NIMBUS)
+        );
+        assert_eq!(
+            shard_granted_ability(AbilityId::THUNDERGODS_WRATH),
+            Some(AbilityId::LIGHTNING_HANDS)
+        );
+        assert_eq!(
+            shard_granted_ability(AbilityId::CHAIN_FROST),
+            Some(AbilityId::ICE_SPIRE)
+        );
+        assert_eq!(
+            shard_granted_ability(AbilityId::COUP_DE_GRACE),
+            Some(AbilityId::FAN_OF_KNIVES)
+        );
+        assert_eq!(
+            shard_granted_ability(AbilityId::MASS_SERPENT_WARD),
+            Some(AbilityId::URNACONDA)
+        );
+        let ss = draftable_kit(HeroId::SHADOW_SHAMAN).expect("shadow shaman pool");
+        assert_eq!(
+            ss.basics,
+            [
+                AbilityId::ETHER_SHOCK,
+                AbilityId::SHADOW_SHAMAN_VOODOO,
+                AbilityId::SHACKLES,
+            ]
+        );
+        assert_eq!(ss.ultimate, AbilityId::MASS_SERPENT_WARD);
+        let mars = draftable_kit(HeroId::MARS).expect("mars pool");
+        assert_eq!(
+            mars.basics,
+            [
+                AbilityId::MARS_SPEAR,
+                AbilityId::GODS_REBUKE,
+                AbilityId::BULWARK,
+            ]
+        );
+        assert_eq!(mars.ultimate, AbilityId::ARENA_OF_BLOOD);
+    }
+
+    #[test]
+    fn talent_applicability_covers_all_registered_heroes() {
+        for hero_def in HEROES {
+            let pool = draftable_kit(hero_def.id).expect("draft pool");
+            let mut native_owned = pool.all_abilities().to_vec();
+            if let Some(innate) = hero_def.innate {
+                native_owned.push(innate);
+            }
+            // With native kit + innate, every single one of the 8 talents must apply!
+            for tier in 0..4 {
+                for side in [TalentSide::Left, TalentSide::Right] {
+                    assert!(
+                        talent_applies_to_abilities(hero_def.id, tier, side, &native_owned),
+                        "native talent ({}, tier={}, {:?}) did not match native kit",
+                        hero_def.key,
+                        tier,
+                        side
+                    );
+                }
+            }
+
+            // With an empty owned list, only stat talents should return true, and any
+            // ability-specific talent must return false.
+            let keys = hero_talent_keys(hero_def.id).expect("talent keys");
+            for slot_idx in 0..8u8 {
+                let slot = TalentSlot(slot_idx);
+                let is_stat = stat_talent(keys[usize::from(slot_idx)]).is_some();
+                assert_eq!(
+                    talent_slot_applies_to_abilities(hero_def.id, slot, &[]),
+                    is_stat,
+                    "empty kit mismatch on {} slot {} ({})",
+                    hero_def.key,
+                    slot_idx,
+                    keys[usize::from(slot_idx)]
+                );
+            }
+        }
+    }
+}

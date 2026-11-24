@@ -3,8 +3,8 @@
 
 use bota_core::{ModifierKind as Mk, Stat, facing_towards, kind_def, point_ahead, rules as r};
 use bota_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, HeroId, Inflictor, Target,
-    UnitKind, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
+    Vec2,
 };
 
 use crate::engine::Entity;
@@ -179,10 +179,8 @@ impl World {
 
     /// Innate Glacial Guard: converts `(30 + 2*lvl + 20?)%` of mana spent into an `8.0s` barrier.
     pub(crate) fn on_ability_mana_spent_glacial_guard(&mut self, cm: Entity, mana: i32) {
-        let is_cm = self
-            .seats
-            .iter()
-            .any(|s| s.unit == Some(cm) && s.hero == HeroId::CRYSTAL_MAIDEN);
+        let is_cm = self.seats.iter().any(|s| s.unit == Some(cm))
+            && self.has_ability_or_innate(cm, Ab::GLACIAL_GUARD);
         if mana <= 0 || !is_cm || !self.alive(cm) || self.wears_illusion(cm) || self.broken(cm) {
             return;
         }
@@ -456,9 +454,6 @@ impl World {
             .iter()
             .filter_map(|s| {
                 let cm = s.unit?;
-                if s.hero != HeroId::CRYSTAL_MAIDEN {
-                    return None;
-                }
                 let lvl = self.carried_level(cm, Ab::BRILLIANCE_AURA);
                 if lvl == 0 || !self.alive(cm) || self.wears_illusion(cm) || self.is_swallowed(cm) {
                     return None;

@@ -99,9 +99,12 @@ impl AbilityBook {
                 .iter()
                 .enumerate()
                 .filter(|(_, held)| {
-                    ability_def(held.id).is_none_or(|def| {
-                        def.granted_at.is_none() && !def.granted_by_shard && !def.granted_by_scepter
-                    })
+                    !crate::game::is_non_learnable_extra_ability(held.id)
+                        && ability_def(held.id).is_none_or(|def| {
+                            def.granted_at.is_none()
+                                && !def.granted_by_shard
+                                && !def.granted_by_scepter
+                        })
                 })
                 .filter(|(at, held)| {
                     let group = learn_group(held.id);
@@ -121,6 +124,12 @@ impl AbilityBook {
         let Some(ability) = self.slot(slot) else {
             return false;
         };
+        if ability.id == AbilityId::FREEZING_FIELD_STOP
+            || ability.id == AbilityId::SIDE_GUNNER
+            || bota_core::is_hero_innate(ability.id)
+        {
+            return false;
+        }
         let Some(def) = ability_def(ability.id) else {
             return false;
         };
@@ -139,7 +148,9 @@ impl AbilityBook {
     pub fn grant(&mut self, level: u8) {
         for held in &mut self.slots {
             let opens = ability_def(held.id).and_then(|def| def.granted_at);
-            if opens.is_some_and(|from| level >= from) {
+            if opens.is_some_and(|from| level >= from)
+                || (level >= 1 && bota_core::is_hero_innate(held.id))
+            {
                 held.level = held.level.max(1);
             }
         }

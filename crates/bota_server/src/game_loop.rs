@@ -228,6 +228,7 @@ pub fn run_with(
         opts,
         None,
         outside,
+        false,
         #[cfg(test)]
         TestHooks::default(),
     )
@@ -254,6 +255,36 @@ pub fn run_with_profiles(
         opts,
         Some(profiles),
         outside,
+        false,
+        #[cfg(test)]
+        TestHooks::default(),
+    )
+}
+
+/// [`run_with`] for a Dota 7.42 Ability Draft match (`--ability-draft`), running a deterministic
+/// 5-round snake draft over the match RNG to assign each seat's cross-hero drafted kit.
+pub fn run_ability_draft(
+    listeners: impl Into<Listeners>,
+    opts: ServerOpts,
+    profiles: Option<bota_replay::meta::Profiles>,
+    outside: Outside,
+) -> std::io::Result<MatchEnd> {
+    if let Some(ref profiles) = profiles
+        && profiles
+            .seats()
+            .iter()
+            .any(|(slot, _)| *slot >= opts.players)
+    {
+        return Err(std::io::Error::other(
+            "profile account outside the match roster",
+        ));
+    }
+    run_inner(
+        listeners,
+        opts,
+        profiles,
+        outside,
+        true,
         #[cfg(test)]
         TestHooks::default(),
     )
@@ -289,7 +320,7 @@ pub(crate) fn run_hooked(
     opts: ServerOpts,
     hooks: TestHooks,
 ) -> std::io::Result<MatchEnd> {
-    run_inner(listeners, opts, None, Outside::default(), hooks)
+    run_inner(listeners, opts, None, Outside::default(), false, hooks)
 }
 
 fn run_inner(
@@ -297,6 +328,7 @@ fn run_inner(
     opts: ServerOpts,
     profiles: Option<bota_replay::meta::Profiles>,
     outside: Outside,
+    ability_draft: bool,
     #[cfg(test)] hooks: TestHooks,
 ) -> std::io::Result<MatchEnd> {
     check_opts(&opts).map_err(std::io::Error::other)?;
@@ -365,6 +397,7 @@ fn run_inner(
         pick_clock: PickClock::Waiting,
         left: Vec::new(),
         world_tick: Arc::new(AtomicU32::new(0)),
+        ability_draft,
         #[cfg(test)]
         start_gate: hooks.start_gate,
         #[cfg(test)]
@@ -636,6 +669,8 @@ struct Server {
     world_tick: Arc<AtomicU32>,
     /// The hero selection clock; runs in the lobby phase only.
     pick_clock: PickClock,
+    /// Whether this match runs in Dota 7.42 Ability Draft mode.
+    ability_draft: bool,
     /// Permanent departures, shared by admission, input handling and the final report.
     /// A pick-phase departure has tick zero because the world has not started.
     left: Vec<MatchLeave>,
@@ -1736,12 +1771,20 @@ impl Server {
 
     /// Runs the match to its end; a setup the match rules refuse ends the server with that
     /// refusal, before anything is told or recorded.
-    fn match_phase(&mut self, cfg: MatchConfig) -> std::io::Result<MatchEnd> {
+    fn match_phase(&mut self, mut cfg: MatchConfig) -> std::io::Result<MatchEnd> {
         cfg.validate().map_err(|error| {
             std::io::Error::other(format!("the match setup was refused: {error}"))
         })?;
         let mut replay = std::mem::replace(&mut self.replay, ReplayWriter::disabled());
-        let mut world = World::for_match(&cfg, cfg.rng());
+        let mut world = if self.ability_draft {
+            let kits =
+                crate::game::apply_auto_ability_draft(&mut cfg).map_err(std::io::Error::other)?;
+            World::new_ability_draft(&cfg, &kits).map_err(|error| {
+                std::io::Error::other(format!("the match setup was refused: {error}"))
+            })?
+        } else {
+            World::for_match(&cfg, cfg.rng())
+        };
         let start = ServerMsg::MatchStart { info: cfg.info() };
         self.broadcast(&start);
         replay.record(&ReplayRecord::Msg(start));

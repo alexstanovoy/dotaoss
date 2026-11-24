@@ -9,7 +9,7 @@ use bota_core::heroes::zeus::ZUUS_HEAVENLY_JUMP;
 use bota_core::{
     Dispel, ModFlags, ModifierKind, StatDelta, facing_towards, isqrt64, move_towards, rules,
 };
-use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, HeroId, Inflictor, Target, UnitKind};
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
 
 use crate::engine::Entity;
 use crate::game::{
@@ -699,9 +699,10 @@ impl World {
             let liches: Vec<Entity> = self
                 .seats
                 .iter()
-                .filter_map(|s| (s.hero == HeroId::LICH).then_some(s.unit).flatten())
+                .filter_map(|s| s.unit)
                 .filter(|&u| {
                     u != fallen
+                        && self.has_ability_or_innate(u, AbilityId::DEATH_CHARGE)
                         && self.alive(u)
                         && !self.wears_illusion(u)
                         && !self.broken(u)
@@ -732,7 +733,7 @@ impl World {
         }
 
         // 2. L20 Talent: Chain Frost on Lich Death (`should_fire_chain_frost_on_death`).
-        if self.hero.get(fallen) == Some(&HeroId::LICH) && !self.wears_illusion(fallen) {
+        if !self.wears_illusion(fallen) {
             let cf_lvl = self.carried_level(fallen, AbilityId::CHAIN_FROST);
             if cf_lvl > 0 {
                 let idx = usize::from(cf_lvl - 1);
@@ -779,19 +780,12 @@ impl World {
     /// Ticks ability charge recovery for Zeus (L25 Heavenly Jump) and Lich (L20 Frost Shield, Death Charge).
     pub(crate) fn tick_zeus_and_lich_charges(&mut self) {
         for idx in 0..self.seats.len() {
-            let hero_id = self.seats[idx].hero;
-            if !matches!(hero_id, HeroId::ZEUS | HeroId::LICH) {
-                continue;
-            }
             let Some(e) = self.seats[idx].unit else {
                 continue;
             };
-            if hero_id == HeroId::ZEUS {
-                self.tick_data_ability_charge(e, AbilityId::HEAVENLY_JUMP, ZUUS_HEAVENLY_JUMP);
-            } else {
-                self.tick_data_ability_charge(e, AbilityId::FROST_SHIELD, LICH_FROST_SHIELD);
-                self.tick_data_ability_charge(e, AbilityId::DEATH_CHARGE, LICH_DEATH_CHARGE);
-            }
+            self.tick_data_ability_charge(e, AbilityId::HEAVENLY_JUMP, ZUUS_HEAVENLY_JUMP);
+            self.tick_data_ability_charge(e, AbilityId::FROST_SHIELD, LICH_FROST_SHIELD);
+            self.tick_data_ability_charge(e, AbilityId::DEATH_CHARGE, LICH_DEATH_CHARGE);
         }
     }
 

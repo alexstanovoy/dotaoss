@@ -1,3 +1,4 @@
+mod ability_draft;
 mod bodies;
 mod clearance;
 mod components;
@@ -22,6 +23,7 @@ mod world_tables;
 
 pub use crate::engine::{Entity, EntityAllocator, Fnv, Generation, Index, Table};
 
+pub use ability_draft::*;
 pub use bodies::*;
 pub use clearance::*;
 pub use components::*;

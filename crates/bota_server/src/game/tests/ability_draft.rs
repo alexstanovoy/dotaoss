@@ -1,0 +1,1839 @@
+//! Comprehensive Dota 7.42 Ability Draft test suite:
+//! 1. Snake-draft state machine, arbitrary pick order, quota & duplicate rejections, timeout auto-pick,
+//!    1v1 / 2v2 / 5v5 scaling, and deterministic seed reproducibility.
+//! 2. All-28-hero cross-kit torture matrix (all 28 hero bodies x all 112 draftable abilities, Scepter,
+//!    Shard, Level 30, active casts, attacks, illusions, Break, BKB, 150 ticks, `Cheat::ResetHero`,
+//!    and cloned-world `StateHash` determinism).
+//! 3. Dota 7.42 Ability Draft rules verification (talent gold fallback `+250/+500/+750/+1250`,
+//!    hero body innates kept at L1 & after `ResetHero`, Scepter/Shard sub-abilities following drafted
+//!    parent, `Shadowraze` 3-button link, `Eclipse` without `Lucent Beam`, `Requiem of Souls` without
+//!    `Necromastery`, Lotus Orb reflection of cross-hero spells, and illusions inheriting drafted
+//!    passives).
+
+use bota_core::{
+    AD_TALENT_GOLD, HERO_COUNT, HEROES, ability_def, draftable_kit, hero_def, hero_talent_keys,
+    map_of, stat_talent, talent_slot_applies_to_abilities,
+};
+use bota_proto::{
+    AD_DRAFT_ROUNDS, AbilityId, AbilitySlot, Aim, Cheat, DraftChoice, DraftedKit, EffectId, HeroId,
+    ItemId, ItemSlot, MAX_AD_KIT_ABILITIES, MAX_AD_POOL_ABILITIES, MAX_AD_POOL_HEROES, MapId,
+    Order, OutgoingOrder, Pick, SlotId, TalentSlot, Target, Team, TickMode, Vec2,
+};
+
+use crate::game::tests::hero_harness::{order_for, set_level_and_skills, step_ticks};
+use crate::game::{
+    AbilityDraftConfig, AbilityDraftError, AbilityDraftSession, Command, DraftError, DraftKitError,
+    ItemStack, Level, MatchConfig, MatchConfigError, MatchRng, OrderDelay, World, wire_id,
+};
+use crate::local::LocalMatch;
+
+fn seats_5v5() -> Vec<(SlotId, Team)> {
+    (0..10u8)
+        .map(|i| (SlotId(i), if i < 5 { Team::Radiant } else { Team::Dire }))
+        .collect()
+}
+
+fn ad_match_config(picks: Vec<Pick>, cheats: bool) -> MatchConfig {
+    let map = MapId(1);
+    let def = map_of(map);
+    MatchConfig {
+        match_id: 0xAD742,
+        master_key: [0x42; 32],
+        stream: 7,
+        picks,
+        map,
+        mode: TickMode::Lockstep,
+        ack_timeout_ticks: 30,
+        cheats,
+        spawn_modifiers: Vec::new(),
+        immortal_structures: false,
+        immortal_heroes: false,
+        neutral_items: false,
+        death_limit_override: None,
+        fixed_respawn_override: None,
+        objectives: def.default_objectives,
+        runes: def.default_runes,
+        economy_events: Vec::new(),
+        catalogue: bota_core::Catalogue::FULL,
+        starting_gold_lost: Vec::new(),
+    }
+}
+
+#[test]
+fn snake_draft_5v5_pool_rounds_quotas_and_reproducibility() {
+    let seats = seats_5v5();
+    let cfg = AbilityDraftConfig::default();
+
+    let mut rng_a = MatchRng::new(&[0x77; 32], 11);
+    let mut rng_b = MatchRng::new(&[0x77; 32], 11);
+    let mut session_a =
+        AbilityDraftSession::new(&mut rng_a, &seats, cfg).expect("valid 5v5 session");
+    let mut session_b =
+        AbilityDraftSession::new(&mut rng_b, &seats, cfg).expect("valid 5v5 session");
+
+    // 1. 5v5 pool has 12 distinct heroes (10 players + 2 extra) and 48 distinct abilities (36 basics + 12 ults).
+    assert_eq!(session_a.pool().heroes.len(), MAX_AD_POOL_HEROES);
+    assert_eq!(session_a.pool().abilities.len(), MAX_AD_POOL_ABILITIES);
+    assert_eq!(session_a.snapshot(), session_b.snapshot());
+
+    let basics_count = session_a
+        .pool()
+        .abilities
+        .iter()
+        .filter(|a| !a.is_ultimate)
+        .count();
+    let ults_count = session_a
+        .pool()
+        .abilities
+        .iter()
+        .filter(|a| a.is_ultimate)
+        .count();
+    assert_eq!(basics_count, 36);
+    assert_eq!(ults_count, 12);
+
+    // 2. Verify 5 rounds (50 turns) with snake reversal on odd rounds.
+    assert_eq!(session_a.total_turns(), 50);
+    // Base order alternates Radiant and Dire: R0(0), D0(5), R1(1), D1(6), R2(2), D2(7), R3(3), D3(8), R4(4), D4(9)
+    let expected_base = [
+        SlotId(0),
+        SlotId(5),
+        SlotId(1),
+        SlotId(6),
+        SlotId(2),
+        SlotId(7),
+        SlotId(3),
+        SlotId(8),
+        SlotId(4),
+        SlotId(9),
+    ];
+    for round in 0..usize::from(AD_DRAFT_ROUNDS) {
+        for step in 0..10 {
+            let turn = round * 10 + step;
+            let expected = if round % 2 == 0 {
+                expected_base[step]
+            } else {
+                expected_base[9 - step]
+            };
+            assert_eq!(
+                session_a.slot_for_turn(turn),
+                Some(expected),
+                "snake order mismatch at round {round} step {step}"
+            );
+        }
+    }
+
+    // Also verify radiant_first = false starts with Dire (SlotId(5), SlotId(0), ...).
+    let mut rng_dire = MatchRng::new(&[0x77; 32], 11);
+    let session_dire = AbilityDraftSession::new(
+        &mut rng_dire,
+        &seats,
+        AbilityDraftConfig {
+            radiant_first: false,
+            ..cfg
+        },
+    )
+    .expect("dire-first session");
+    assert_eq!(session_dire.slot_for_turn(0), Some(SlotId(5)));
+    assert_eq!(session_dire.slot_for_turn(1), Some(SlotId(0)));
+    assert_eq!(session_dire.slot_for_turn(10), Some(SlotId(4)));
+    assert_eq!(session_dire.slot_for_turn(19), Some(SlotId(5)));
+
+    // 3. Arbitrary pick order: Turn 0 (SlotId(0)) picks an ULTIMATE ability first,
+    //    Turn 1 (SlotId(5)) picks a HERO body first, Turn 2 (SlotId(1)) picks a BASIC ability first.
+    let first_ult = session_a
+        .pool()
+        .abilities
+        .iter()
+        .find(|a| a.is_ultimate)
+        .unwrap()
+        .ability;
+    let first_hero = session_a.pool().heroes[0].hero;
+    let first_basic = session_a
+        .pool()
+        .abilities
+        .iter()
+        .find(|a| !a.is_ultimate)
+        .unwrap()
+        .ability;
+
+    // Out-of-turn rejection
+    assert_eq!(
+        session_a.submit_pick(SlotId(5), DraftChoice::Hero(first_hero)),
+        Err(DraftError::OutOfTurn {
+            expected: SlotId(0),
+            got: SlotId(5)
+        })
+    );
+    // Unknown seat rejection
+    assert_eq!(
+        session_a.submit_pick(SlotId(99), DraftChoice::Hero(first_hero)),
+        Err(DraftError::UnknownSeat { slot: SlotId(99) })
+    );
+
+    // Turn 0: SlotId(0) drafts an ultimate in Round 1!
+    let ev0 = session_a
+        .submit_pick(SlotId(0), DraftChoice::Ability(first_ult))
+        .expect("slot 0 ult pick in round 1");
+    assert_eq!(ev0.slot, SlotId(0));
+    assert_eq!(ev0.round, 0);
+    assert_eq!(ev0.turn, 0);
+    assert!(!ev0.auto_picked);
+    let _ = session_b
+        .submit_pick(SlotId(0), DraftChoice::Ability(first_ult))
+        .unwrap();
+
+    // Turn 1: SlotId(5) tries to take the same ultimate -> AbilityAlreadyTaken!
+    assert_eq!(
+        session_a.submit_pick(SlotId(5), DraftChoice::Ability(first_ult)),
+        Err(DraftError::AbilityAlreadyTaken {
+            ability: first_ult,
+            by: SlotId(0),
+        })
+    );
+    // Turn 1: SlotId(5) drafts a hero body!
+    session_a
+        .submit_pick(SlotId(5), DraftChoice::Hero(first_hero))
+        .expect("slot 5 hero pick");
+    session_b
+        .submit_pick(SlotId(5), DraftChoice::Hero(first_hero))
+        .unwrap();
+
+    // Turn 2: SlotId(1) tries to take the same hero -> HeroAlreadyTaken!
+    assert_eq!(
+        session_a.submit_pick(SlotId(1), DraftChoice::Hero(first_hero)),
+        Err(DraftError::HeroAlreadyTaken {
+            hero: first_hero,
+            by: SlotId(5),
+        })
+    );
+    // Turn 2: SlotId(1) drafts a basic ability!
+    session_a
+        .submit_pick(SlotId(1), DraftChoice::Ability(first_basic))
+        .expect("slot 1 basic pick");
+    session_b
+        .submit_pick(SlotId(1), DraftChoice::Ability(first_basic))
+        .unwrap();
+
+    // Premature finish() before all 50 turns complete is rejected.
+    assert_eq!(
+        session_a.finish(),
+        Err(DraftError::DraftIncomplete {
+            completed_turns: 3,
+            total_turns: 50,
+        })
+    );
+
+    // 4. Turn timeout via `tick()` auto-picks deterministically on turn 3.
+    let timeout = cfg.pick_timeout_ticks;
+    for _ in 0..(timeout - 1) {
+        assert_eq!(session_a.tick(&mut rng_a), None);
+        assert_eq!(session_b.tick(&mut rng_b), None);
+    }
+    let auto_a = session_a
+        .tick(&mut rng_a)
+        .expect("timeout tick must auto-pick");
+    let auto_b = session_b
+        .tick(&mut rng_b)
+        .expect("timeout tick must auto-pick");
+    assert!(auto_a.auto_picked);
+    assert_eq!(auto_a, auto_b);
+
+    // 5. Auto-complete the remaining 46 turns and verify both sessions produce identical Picks & DraftedKits.
+    let rest_a = session_a.auto_complete(&mut rng_a);
+    let rest_b = session_b.auto_complete(&mut rng_b);
+    assert_eq!(rest_a.len(), 46);
+    assert_eq!(rest_a, rest_b);
+    assert!(session_a.is_complete());
+    assert_eq!(
+        session_a.submit_pick(SlotId(0), DraftChoice::Hero(first_hero)),
+        Err(DraftError::DraftComplete)
+    );
+
+    let (picks_a, kits_a) = session_a.finish().expect("finish completed draft");
+    let (picks_b, kits_b) = session_b.finish().expect("finish completed draft");
+    assert_eq!(picks_a, picks_b);
+    assert_eq!(kits_a, kits_b);
+    assert_eq!(picks_a.len(), 10);
+    assert_eq!(kits_a.len(), 10);
+
+    // Every seat has 1 unique hero, 3 basics + 1 ultimate (4 abilities), and no ability is shared across seats.
+    let mut all_taken_heroes = Vec::new();
+    let mut all_taken_abilities = Vec::new();
+    for (pick, kit) in picks_a.iter().zip(&kits_a) {
+        assert_eq!(pick.slot, kit.slot);
+        assert!(!all_taken_heroes.contains(&pick.hero));
+        all_taken_heroes.push(pick.hero);
+        assert_eq!(kit.abilities.len(), 4);
+        for (idx, &ab) in kit.abilities.iter().enumerate() {
+            assert!(!all_taken_abilities.contains(&ab));
+            all_taken_abilities.push(ab);
+            let def = ability_def(ab).expect("drafted ability def");
+            if idx < 3 {
+                assert!(!def.ultimate, "slot 0..3 must be basic ability");
+            } else {
+                assert!(def.ultimate, "slot 3 must be ultimate ability");
+            }
+        }
+    }
+}
+
+#[test]
+fn snake_draft_quota_enforcement_and_1v1_2v2_scaling() {
+    // 1v1 session (2 seats -> 4 heroes, 16 abilities, 10 turns).
+    let seats_1v1 = vec![(SlotId(0), Team::Radiant), (SlotId(1), Team::Dire)];
+    let mut rng = MatchRng::new(&[0x11; 32], 3);
+    let mut s1 = AbilityDraftSession::new(
+        &mut rng,
+        &seats_1v1,
+        AbilityDraftConfig {
+            seat_count: 2,
+            radiant_first: true,
+            pick_timeout_ticks: 30,
+            extra_heroes: 2,
+        },
+    )
+    .expect("1v1 session");
+    assert_eq!(s1.pool().heroes.len(), 4);
+    assert_eq!(s1.pool().abilities.len(), 16);
+    assert_eq!(s1.total_turns(), 10);
+
+    let h0 = s1.pool().heroes[0].hero;
+    let h1 = s1.pool().heroes[1].hero;
+    let h2 = s1.pool().heroes[2].hero;
+    let ults: Vec<AbilityId> = s1
+        .pool()
+        .abilities
+        .iter()
+        .filter(|a| a.is_ultimate)
+        .map(|a| a.ability)
+        .collect();
+    let basics: Vec<AbilityId> = s1
+        .pool()
+        .abilities
+        .iter()
+        .filter(|a| !a.is_ultimate)
+        .map(|a| a.ability)
+        .collect();
+
+    // Round 0: Turn 0 (Slot 0) picks h0; Turn 1 (Slot 1) picks ults[0]
+    s1.submit_pick(SlotId(0), DraftChoice::Hero(h0)).unwrap();
+    s1.submit_pick(SlotId(1), DraftChoice::Ability(ults[0]))
+        .unwrap();
+
+    // Round 1 (snake reversed): Turn 2 is Slot 1! Slot 1 tries to pick a second ultimate -> UltimateQuotaFull!
+    assert_eq!(
+        s1.submit_pick(SlotId(1), DraftChoice::Ability(ults[1])),
+        Err(DraftError::UltimateQuotaFull { slot: SlotId(1) })
+    );
+    // Slot 1 picks basics[0] instead.
+    s1.submit_pick(SlotId(1), DraftChoice::Ability(basics[0]))
+        .unwrap();
+
+    // Turn 3 is Slot 0! Slot 0 tries to pick a second hero -> HeroQuotaFull!
+    assert_eq!(
+        s1.submit_pick(SlotId(0), DraftChoice::Hero(h2)),
+        Err(DraftError::HeroQuotaFull { slot: SlotId(0) })
+    );
+    // Slot 0 picks basics[1].
+    s1.submit_pick(SlotId(0), DraftChoice::Ability(basics[1]))
+        .unwrap();
+
+    // Round 2: Turn 4 is Slot 0 (picks basics[2]), Turn 5 is Slot 1 (picks basics[3])
+    s1.submit_pick(SlotId(0), DraftChoice::Ability(basics[2]))
+        .unwrap();
+    s1.submit_pick(SlotId(1), DraftChoice::Ability(basics[3]))
+        .unwrap();
+
+    // Round 3 (snake reversed): Turn 6 is Slot 1 (picks basics[4]), Turn 7 is Slot 0 (picks basics[5])
+    s1.submit_pick(SlotId(1), DraftChoice::Ability(basics[4]))
+        .unwrap();
+    s1.submit_pick(SlotId(0), DraftChoice::Ability(basics[5]))
+        .unwrap();
+
+    // Round 4: Turn 8 is Slot 0 (already has 3 basics! Tries to pick basics[6] -> BasicQuotaFull!)
+    assert_eq!(
+        s1.submit_pick(SlotId(0), DraftChoice::Ability(basics[6])),
+        Err(DraftError::BasicQuotaFull { slot: SlotId(0) })
+    );
+    // Slot 0 picks ults[1], Turn 9 is Slot 1 (already has 1 ult + 3 basics, tries basic -> BasicQuotaFull, then picks h1).
+    s1.submit_pick(SlotId(0), DraftChoice::Ability(ults[1]))
+        .unwrap();
+    assert_eq!(
+        s1.submit_pick(SlotId(1), DraftChoice::Ability(basics[6])),
+        Err(DraftError::BasicQuotaFull { slot: SlotId(1) })
+    );
+    s1.submit_pick(SlotId(1), DraftChoice::Hero(h1)).unwrap();
+    assert!(s1.is_complete());
+    let (picks_1v1, kits_1v1) = s1.finish().expect("1v1 finish");
+    assert_eq!(picks_1v1.len(), 2);
+    assert_eq!(kits_1v1.len(), 2);
+
+    // 2v2 session (4 seats -> 6 heroes, 24 abilities, 20 turns).
+    let seats_2v2 = vec![
+        (SlotId(0), Team::Radiant),
+        (SlotId(1), Team::Radiant),
+        (SlotId(2), Team::Dire),
+        (SlotId(3), Team::Dire),
+    ];
+    let mut s2 = AbilityDraftSession::new(
+        &mut rng,
+        &seats_2v2,
+        AbilityDraftConfig {
+            seat_count: 4,
+            ..AbilityDraftConfig::default()
+        },
+    )
+    .expect("2v2 session");
+    assert_eq!(s2.pool().heroes.len(), 6);
+    assert_eq!(s2.pool().abilities.len(), 24);
+    assert_eq!(s2.total_turns(), 20);
+    s2.auto_complete(&mut rng);
+    let (picks_2v2, kits_2v2) = s2.finish().expect("2v2 finish");
+    assert_eq!(picks_2v2.len(), 4);
+    assert_eq!(kits_2v2.len(), 4);
+
+    // Session config error checks
+    assert_eq!(
+        AbilityDraftSession::new(&mut rng, &[], AbilityDraftConfig::default()),
+        Err(AbilityDraftError::EmptySeats)
+    );
+    assert_eq!(
+        AbilityDraftSession::new(
+            &mut rng,
+            &[(SlotId(0), Team::Radiant), (SlotId(0), Team::Dire)],
+            AbilityDraftConfig {
+                seat_count: 2,
+                ..AbilityDraftConfig::default()
+            }
+        ),
+        Err(AbilityDraftError::DuplicateSeat { slot: SlotId(0) })
+    );
+    assert_eq!(
+        AbilityDraftSession::new(
+            &mut rng,
+            &[(SlotId(0), Team::Radiant)],
+            AbilityDraftConfig {
+                seat_count: 1,
+                pick_timeout_ticks: 0,
+                ..AbilityDraftConfig::default()
+            }
+        ),
+        Err(AbilityDraftError::ZeroTimeout)
+    );
+}
+
+#[test]
+fn world_and_local_match_reject_invalid_drafted_kits() {
+    let picks = vec![
+        Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::AXE,
+        },
+        Pick {
+            slot: SlotId(1),
+            team: Team::Dire,
+            hero: HeroId::LION,
+        },
+    ];
+    let cfg = ad_match_config(picks, true);
+
+    // 1. Wrong kit count
+    assert_eq!(
+        World::new_ability_draft(&cfg, &[]).err(),
+        Some(MatchConfigError::DraftedKit {
+            error: DraftKitError::KitCountMismatch {
+                expected: 2,
+                got: 0
+            }
+        })
+    );
+
+    // 2. Unknown seat
+    assert_eq!(
+        World::new_ability_draft(
+            &cfg,
+            &[
+                DraftedKit::new(SlotId(0), vec![AbilityId::EARTH_SPIKE]),
+                DraftedKit::new(SlotId(9), vec![AbilityId::HEX]),
+            ]
+        )
+        .err(),
+        Some(MatchConfigError::DraftedKit {
+            error: DraftKitError::UnknownSeat { slot: SlotId(9) }
+        })
+    );
+
+    // 3. Duplicate seat
+    assert_eq!(
+        World::new_ability_draft(
+            &cfg,
+            &[
+                DraftedKit::new(SlotId(0), vec![AbilityId::EARTH_SPIKE]),
+                DraftedKit::new(SlotId(0), vec![AbilityId::HEX]),
+            ]
+        )
+        .err(),
+        Some(MatchConfigError::DraftedKit {
+            error: DraftKitError::DuplicateSeat { slot: SlotId(0) }
+        })
+    );
+
+    // 4. Empty kit
+    assert_eq!(
+        World::new_ability_draft(
+            &cfg,
+            &[
+                DraftedKit::new(SlotId(0), vec![]),
+                DraftedKit::new(SlotId(1), vec![AbilityId::HEX]),
+            ]
+        )
+        .err(),
+        Some(MatchConfigError::DraftedKit {
+            error: DraftKitError::EmptyKit { slot: SlotId(0) }
+        })
+    );
+
+    // 5. Too many abilities (> 12)
+    let too_many: Vec<AbilityId> = (0..(MAX_AD_KIT_ABILITIES + 1))
+        .map(|i| AbilityId(i as u16))
+        .collect();
+    assert_eq!(
+        World::new_ability_draft(
+            &cfg,
+            &[
+                DraftedKit::new(SlotId(0), too_many),
+                DraftedKit::new(SlotId(1), vec![AbilityId::HEX]),
+            ]
+        )
+        .err(),
+        Some(MatchConfigError::DraftedKit {
+            error: DraftKitError::TooManyAbilities {
+                slot: SlotId(0),
+                count: MAX_AD_KIT_ABILITIES + 1
+            }
+        })
+    );
+
+    // 6. Duplicate ability in kit
+    assert_eq!(
+        World::new_ability_draft(
+            &cfg,
+            &[
+                DraftedKit::new(SlotId(0), vec![AbilityId::HEX, AbilityId::HEX]),
+                DraftedKit::new(SlotId(1), vec![AbilityId::EARTH_SPIKE]),
+            ]
+        )
+        .err(),
+        Some(MatchConfigError::DraftedKit {
+            error: DraftKitError::DuplicateAbility {
+                slot: SlotId(0),
+                ability: AbilityId::HEX
+            }
+        })
+    );
+
+    // 7. Invalid ability id (out-of-range or standalone linked sub-ability)
+    assert_eq!(
+        World::new_ability_draft(
+            &cfg,
+            &[
+                DraftedKit::new(SlotId(0), vec![AbilityId(9999)]),
+                DraftedKit::new(SlotId(1), vec![AbilityId::EARTH_SPIKE]),
+            ]
+        )
+        .err(),
+        Some(MatchConfigError::DraftedKit {
+            error: DraftKitError::InvalidAbility {
+                slot: SlotId(0),
+                ability: AbilityId(9999)
+            }
+        })
+    );
+    for sub in [
+        AbilityId::RAZE_MID,
+        AbilityId::RAZE_FAR,
+        AbilityId::FREEZING_FIELD_STOP,
+    ] {
+        assert_eq!(
+            World::new_ability_draft(
+                &cfg,
+                &[
+                    DraftedKit::new(SlotId(0), vec![sub]),
+                    DraftedKit::new(SlotId(1), vec![AbilityId::EARTH_SPIKE]),
+                ]
+            )
+            .err(),
+            Some(MatchConfigError::DraftedKit {
+                error: DraftKitError::InvalidAbility {
+                    slot: SlotId(0),
+                    ability: sub
+                }
+            })
+        );
+    }
+
+    // 8. Valid LocalMatch::new_ability_draft creation and stepping
+    let valid_kits = vec![
+        DraftedKit::from_picks(
+            SlotId(0),
+            [
+                AbilityId::EARTH_SPIKE,
+                AbilityId::HEX,
+                AbilityId::BLADE_FURY,
+            ],
+            AbilityId::FINGER_OF_DEATH,
+        ),
+        DraftedKit::from_picks(
+            SlotId(1),
+            [
+                AbilityId::BERSERKERS_CALL,
+                AbilityId::BATTLE_HUNGER,
+                AbilityId::COUNTER_HELIX,
+            ],
+            AbilityId::CULLING_BLADE,
+        ),
+    ];
+    let (mut local, streams) =
+        LocalMatch::new_ability_draft(&cfg, &valid_kits, &[OrderDelay::NONE; 2])
+            .expect("valid LocalMatch::new_ability_draft");
+    assert_eq!(streams.len(), 2);
+    let empty: [&[OutgoingOrder]; 2] = [&[], &[]];
+    local.step(&empty).expect("step AD local match");
+}
+
+#[test]
+fn all_28_heroes_cross_kit_torture_matrix_and_determinism() {
+    assert_eq!(HEROES.len(), 28);
+    assert_eq!(HERO_COUNT, 28);
+
+    // Collect the 28 native draft pools (84 basics + 28 ultimates = 112 draftable abilities).
+    let pools: Vec<_> = HEROES
+        .iter()
+        .map(|h| draftable_kit(h.id).expect("draftable kit"))
+        .collect();
+
+    // For every registered hero body `i`, build a cross-hero kit using abilities from heroes
+    // `(i + 1)`, `(i + 5)`, `(i + 11)`, and ultimate from `(i + 17)` so no hero receives any
+    // ability from its own native kit and all 88 draftable abilities are exercised on foreign bodies!
+    for i in 0..HEROES.len() {
+        let hero_a = HEROES[i].id;
+        let hero_b = HEROES[(i + 7) % HEROES.len()].id;
+
+        let kit_a = DraftedKit::from_picks(
+            SlotId(0),
+            [
+                pools[(i + 1) % HEROES.len()].basics[0],
+                pools[(i + 5) % HEROES.len()].basics[1],
+                pools[(i + 11) % HEROES.len()].basics[2],
+            ],
+            pools[(i + 17) % HEROES.len()].ultimate,
+        );
+        let kit_b = DraftedKit::from_picks(
+            SlotId(1),
+            [
+                pools[(i + 2) % HEROES.len()].basics[0],
+                pools[(i + 8) % HEROES.len()].basics[1],
+                pools[(i + 14) % HEROES.len()].basics[2],
+            ],
+            pools[(i + 19) % HEROES.len()].ultimate,
+        );
+
+        let picks = vec![
+            Pick {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                hero: hero_a,
+            },
+            Pick {
+                slot: SlotId(1),
+                team: Team::Dire,
+                hero: hero_b,
+            },
+        ];
+        let cfg = ad_match_config(picks, true);
+        let kits = [kit_a.clone(), kit_b.clone()];
+
+        let mut world = World::new_ability_draft(&cfg, &kits).expect("AD world");
+        world.all_vision = true;
+        let unit_a = world.seats[0].unit.expect("unit_a");
+        let unit_b = world.seats[1].unit.expect("unit_b");
+        let ally_a = world.spawn_hero(
+            Team::Radiant,
+            Vec2::from_ints(8850, 9000),
+            SlotId(0),
+            HeroId::SVEN,
+        );
+
+        // Place heroes near each other in an open arena spot
+        let mid = Vec2::from_ints(9000, 9000);
+        let foe_pos = Vec2::from_ints(9220, 9000);
+        if let Some(t) = world.transform.get_mut(unit_a) {
+            t.pos = mid;
+        }
+        if let Some(t) = world.transform.get_mut(unit_b) {
+            t.pos = foe_pos;
+        }
+
+        // Verify innate is present at level 1 on spawn
+        if let Some(innate) = hero_def(hero_a).and_then(|d| d.innate) {
+            assert!(
+                world.has_ability_or_innate(unit_a, innate),
+                "hero {} missing innate {:?} at spawn",
+                HEROES[i].key,
+                innate
+            );
+            assert_eq!(world.carried_level(unit_a, innate), 1);
+        }
+
+        // Level both heroes to 30, max all drafted abilities, grant Scepter + Shard + Manta + BKB + Silver Edge
+        order_for(
+            &mut world,
+            0,
+            Order::Cheat {
+                cheat: Cheat::Levels { count: 29 },
+            },
+        );
+        order_for(
+            &mut world,
+            0,
+            Order::Cheat {
+                cheat: Cheat::MaxAbilities,
+            },
+        );
+        order_for(
+            &mut world,
+            1,
+            Order::Cheat {
+                cheat: Cheat::Levels { count: 29 },
+            },
+        );
+        order_for(
+            &mut world,
+            1,
+            Order::Cheat {
+                cheat: Cheat::MaxAbilities,
+            },
+        );
+        world.seats[0].upgrades.scepter_blessing = true;
+        world.seats[0].upgrades.shard = true;
+        world.seats[1].upgrades.scepter_blessing = true;
+        world.seats[1].upgrades.shard = true;
+        if let Some(bag) = world.inventory.get_mut(unit_a) {
+            bag.slots[0] = Some(ItemStack::granted(ItemId::MANTA, SlotId(0), 0, 1));
+            bag.slots[1] = Some(ItemStack::granted(ItemId::LOTUS_ORB, SlotId(0), 0, 1));
+            bag.slots[2] = Some(ItemStack::granted(ItemId::SILVER_EDGE, SlotId(0), 0, 1));
+        }
+        world.sync_shard_abilities();
+        world.settle();
+
+        // Give high HP/Mana and enable immortal_heroes + wtf so every spell in the kit can fire
+        world.immortal_heroes = true;
+        world.wtf = true;
+        for &u in &[unit_a, unit_b, ally_a] {
+            if let Some(st) = world.stats.get_mut(u) {
+                st.max_hp = bota_proto::Fixed::from_int(20_000);
+                st.max_mana = bota_proto::Fixed::from_int(20_000);
+            }
+            if let Some(h) = world.health.get_mut(u) {
+                h.hp = bota_proto::Fixed::from_int(20_000);
+            }
+            if let Some(m) = world.mana.get_mut(u) {
+                m.mana = bota_proto::Fixed::from_int(20_000);
+            }
+        }
+
+        // Clone the world before combat to prove deterministic StateHash equality across all 22 kits!
+        let mut twin = world.clone();
+        assert_eq!(world.hash(), twin.hash());
+
+        let issue = |w: &mut World, slot: u8, order: Order| {
+            w.advance_trusted(&[Command {
+                slot: SlotId(slot),
+                unit: None,
+                order,
+                queue: false,
+                seq: 0,
+            }]);
+        };
+
+        let run_barrage = |w: &mut World| {
+            let slot_count = w.abilities.get(unit_a).map_or(0, |b| b.slots.len());
+            for slot_idx in 0..slot_count {
+                let Some(ab_state) = w
+                    .abilities
+                    .get(unit_a)
+                    .and_then(|b| b.slot(slot_idx))
+                    .copied()
+                else {
+                    continue;
+                };
+                if bota_core::ABILITIES[usize::from(ab_state.id.0)].every_unit {
+                    continue;
+                }
+                let Some(def) = ability_def(ab_state.id) else {
+                    continue;
+                };
+                if def.passive || def.innate || ab_state.level == 0 {
+                    continue;
+                }
+
+                issue(
+                    w,
+                    0,
+                    Order::Cheat {
+                        cheat: Cheat::Refresh,
+                    },
+                );
+                let target = match def.aim {
+                    Aim::Own | Aim::Building => Target::None,
+                    Aim::Point | Aim::Tree => Target::Pos(foe_pos),
+                    Aim::Unit => Target::Unit(wire_id(unit_b)),
+                };
+                issue(
+                    w,
+                    0,
+                    Order::Cast {
+                        slot: AbilitySlot(slot_idx as u8),
+                        target,
+                    },
+                );
+                step_ticks(w, 6);
+
+                // Also try ally-targeted or point-targeted cast for flexible spells
+                if matches!(def.aim, Aim::Unit | Aim::Point) {
+                    issue(
+                        w,
+                        0,
+                        Order::Cheat {
+                            cheat: Cheat::Refresh,
+                        },
+                    );
+                    issue(
+                        w,
+                        0,
+                        Order::Cast {
+                            slot: AbilitySlot(slot_idx as u8),
+                            target: Target::Unit(wire_id(ally_a)),
+                        },
+                    );
+                    step_ticks(w, 4);
+                }
+            }
+
+            // Use Manta Style (spawns illusions with drafted kit), Lotus Orb, and Silver Edge, then attack!
+            issue(
+                w,
+                0,
+                Order::Use {
+                    slot: ItemSlot(0),
+                    target: Target::None,
+                },
+            );
+            step_ticks(w, 5);
+            issue(
+                w,
+                0,
+                Order::Use {
+                    slot: ItemSlot(1),
+                    target: Target::Unit(wire_id(unit_a)),
+                },
+            );
+            issue(
+                w,
+                0,
+                Order::Use {
+                    slot: ItemSlot(2),
+                    target: Target::None,
+                },
+            );
+            issue(
+                w,
+                0,
+                Order::Attack {
+                    target: Target::Unit(wire_id(unit_b)),
+                },
+            );
+            issue(
+                w,
+                1,
+                Order::Attack {
+                    target: Target::Unit(wire_id(unit_a)),
+                },
+            );
+            // Step 150 ticks (5.0s) so all DoTs, zones, projectiles, summons, and return waves resolve
+            step_ticks(w, 150);
+        };
+
+        run_barrage(&mut world);
+        run_barrage(&mut twin);
+        assert_eq!(
+            world.hash(),
+            twin.hash(),
+            "StateHash diverged on hero {} cross-kit torture run",
+            HEROES[i].key
+        );
+
+        // Execute Cheat::ResetHero on seat 0 and verify the DraftedKit + innate are preserved
+        // and all active combat state owned by unit_a is torn down cleanly!
+        issue(
+            &mut world,
+            0,
+            Order::Cheat {
+                cheat: Cheat::ResetHero,
+            },
+        );
+        let reset_unit = world.seats[0].unit.expect("reset unit");
+        let reset_book = world.abilities.get(reset_unit).expect("reset book");
+        for (slot_idx, &expected_ab) in kit_a.abilities.iter().enumerate() {
+            assert_eq!(
+                reset_book.slots[slot_idx].id, expected_ab,
+                "ResetHero lost drafted ability at slot {slot_idx} for {}",
+                HEROES[i].key
+            );
+            assert_eq!(reset_book.slots[slot_idx].level, 0);
+        }
+        if let Some(innate) = hero_def(hero_a).and_then(|d| d.innate) {
+            assert_eq!(
+                world.carried_level(reset_unit, innate),
+                1,
+                "ResetHero must keep hero body innate {:?} at level 1 for {}",
+                innate,
+                HEROES[i].key
+            );
+        }
+        assert!(
+            !world.ground_zones.0.iter().any(|z| z.owner == reset_unit),
+            "ResetHero leaked ground_zones for {}",
+            HEROES[i].key
+        );
+        assert!(
+            !world.linear_waves.0.iter().any(|w| w.owner == reset_unit),
+            "ResetHero leaked linear_waves for {}",
+            HEROES[i].key
+        );
+        assert!(
+            !world.timed_summons.0.iter().any(|s| s.owner == reset_unit),
+            "ResetHero leaked timed_summons for {}",
+            HEROES[i].key
+        );
+    }
+}
+
+#[test]
+fn dota_742_ad_talent_gold_fallback_vs_applicable_talents() {
+    // Axe body with Lion's kit (EARTH_SPIKE, HEX, MANA_DRAIN, FINGER_OF_DEATH).
+    // Axe owns none of his native abilities (BERSERKERS_CALL, BATTLE_HUNGER, COUNTER_HELIX,
+    // CULLING_BLADE), only his innate ONE_MAN_ARMY.
+    // Checking Axe's 8 talents: any talent modifying BERSERKERS_CALL / BATTLE_HUNGER /
+    // COUNTER_HELIX / CULLING_BLADE is unowned and must award +250 / +500 / +750 / +1250 gold!
+    // Meanwhile, a seat that drafted Axe's native kit (or learns a stat talent) gets +0 gold.
+    let picks = vec![
+        Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::AXE,
+        },
+        Pick {
+            slot: SlotId(1),
+            team: Team::Dire,
+            hero: HeroId::AXE,
+        },
+    ];
+    let kits = vec![
+        // Seat 0: Axe with Lion's kit (none of Axe's 4 draftable abilities)
+        DraftedKit::from_picks(
+            SlotId(0),
+            [
+                AbilityId::EARTH_SPIKE,
+                AbilityId::HEX,
+                AbilityId::MANA_DRAIN,
+            ],
+            AbilityId::FINGER_OF_DEATH,
+        ),
+        // Seat 1: Axe with Axe's own kit (all 4 of Axe's abilities owned)
+        DraftedKit::from_picks(
+            SlotId(1),
+            [
+                AbilityId::BERSERKERS_CALL,
+                AbilityId::BATTLE_HUNGER,
+                AbilityId::COUNTER_HELIX,
+            ],
+            AbilityId::CULLING_BLADE,
+        ),
+    ];
+    let cfg = ad_match_config(picks, true);
+    let mut world = World::new_ability_draft(&cfg, &kits).expect("AD world");
+    let axe_foreign = world.seats[0].unit.unwrap();
+    let axe_native = world.seats[1].unit.unwrap();
+    world.level.insert(axe_foreign, Level(25));
+    world.level.insert(axe_native, Level(25));
+
+    let foreign_owned = [
+        AbilityId::EARTH_SPIKE,
+        AbilityId::HEX,
+        AbilityId::MANA_DRAIN,
+        AbilityId::FINGER_OF_DEATH,
+        AbilityId::ONE_MAN_ARMY,
+    ];
+    let axe_keys = hero_talent_keys(HeroId::AXE).expect("axe talent keys");
+
+    // For each tier 0..4, pick a talent slot that does NOT apply to `foreign_owned` (an Axe ability talent).
+    for tier in 0..4u8 {
+        let left = TalentSlot(tier * 2);
+        let right = TalentSlot(tier * 2 + 1);
+        let unowned_slot = [left, right]
+            .into_iter()
+            .find(|&s| !talent_slot_applies_to_abilities(HeroId::AXE, s, &foreign_owned))
+            .unwrap_or_else(|| panic!("Axe tier {tier} must have at least one ability talent"));
+
+        let gold_before_foreign = world.seats[0].gold;
+        assert!(world.learn_talent(axe_foreign, unowned_slot));
+        let gold_after_foreign = world.seats[0].gold;
+        assert_eq!(
+            gold_after_foreign - gold_before_foreign,
+            AD_TALENT_GOLD[usize::from(tier)],
+            "tier {tier} unowned talent ({}) must grant +{} gold",
+            axe_keys[usize::from(unowned_slot.0)],
+            AD_TALENT_GOLD[usize::from(tier)]
+        );
+
+        // Seat 1 (native kit) learning the exact same talent slot gets +0 gold because it owns the ability!
+        let gold_before_native = world.seats[1].gold;
+        assert!(world.learn_talent(axe_native, unowned_slot));
+        assert_eq!(
+            world.seats[1].gold, gold_before_native,
+            "owned ability talent must grant +0 gold"
+        );
+    }
+
+    // Also verify a generic stat talent on a hero with foreign abilities grants +0 gold.
+    // Find any hero and tier with a stat talent:
+    let (stat_hero, stat_slot) = HEROES
+        .iter()
+        .find_map(|h| {
+            let keys = hero_talent_keys(h.id)?;
+            (0..8u8).find_map(|idx| {
+                stat_talent(keys[usize::from(idx)]).map(|_| (h.id, TalentSlot(idx)))
+            })
+        })
+        .expect("at least one stat talent exists");
+    let stat_cfg = ad_match_config(
+        vec![Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: stat_hero,
+        }],
+        true,
+    );
+    let mut stat_world = World::new_ability_draft(
+        &stat_cfg,
+        &[DraftedKit::new(SlotId(0), vec![AbilityId::EARTH_SPIKE])],
+    )
+    .unwrap();
+    let stat_unit = stat_world.seats[0].unit.unwrap();
+    stat_world.level.insert(stat_unit, Level(30));
+    let before = stat_world.seats[0].gold;
+    assert!(stat_world.learn_talent(stat_unit, stat_slot));
+    assert_eq!(
+        stat_world.seats[0].gold, before,
+        "universal stat talent must apply normally and grant +0 fallback gold"
+    );
+}
+
+#[test]
+fn dota_742_ad_scepter_and_shard_sub_abilities_follow_drafted_parent() {
+    // Seat 0 (Axe body) drafts:
+    // - Basics: FROSTBITE, FLAK_CANNON, EARTH_SPIKE
+    // - Ultimate: VIPER_STRIKE
+    // Seat 1 (Sven body) drafts:
+    // - Basics: CRYSTAL_NOVA, POUNCE, HEX
+    // - Ultimate: SHADOW_DANCE
+    // Seat 2 (Lion body) drafts:
+    // - Basics: PARALYZING_CASK, DEATH_PULSE, SHRAPNEL
+    // - Ultimate: FREEZING_FIELD
+    let picks = vec![
+        Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::AXE,
+        },
+        Pick {
+            slot: SlotId(1),
+            team: Team::Radiant,
+            hero: HeroId::SVEN,
+        },
+        Pick {
+            slot: SlotId(2),
+            team: Team::Dire,
+            hero: HeroId::LION,
+        },
+    ];
+    let kits = vec![
+        DraftedKit::from_picks(
+            SlotId(0),
+            [
+                AbilityId::FROSTBITE,
+                AbilityId::FLAK_CANNON,
+                AbilityId::EARTH_SPIKE,
+            ],
+            AbilityId::VIPER_STRIKE,
+        ),
+        DraftedKit::from_picks(
+            SlotId(1),
+            [AbilityId::CRYSTAL_NOVA, AbilityId::POUNCE, AbilityId::HEX],
+            AbilityId::SHADOW_DANCE,
+        ),
+        DraftedKit::from_picks(
+            SlotId(2),
+            [
+                AbilityId::PARALYZING_CASK,
+                AbilityId::DEATH_PULSE,
+                AbilityId::SHRAPNEL,
+            ],
+            AbilityId::FREEZING_FIELD,
+        ),
+    ];
+    let cfg = ad_match_config(picks, true);
+    let mut world = World::new_ability_draft(&cfg, &kits).expect("AD world");
+    let axe = world.seats[0].unit.unwrap();
+    let sven = world.seats[1].unit.unwrap();
+    let lion = world.seats[2].unit.unwrap();
+
+    // Before Scepter/Shard, sub-abilities are at level 0.
+    assert_eq!(world.carried_level(axe, AbilityId::NOSE_DIVE), 0);
+    assert_eq!(world.carried_level(axe, AbilityId::SIDE_GUNNER), 0);
+    assert_eq!(world.carried_level(sven, AbilityId::DEPTH_SHROUD), 0);
+    assert_eq!(world.carried_level(lion, AbilityId::CRYSTAL_CLONE), 0);
+
+    // Grant Scepter to Axe -> NOSE_DIVE (from VIPER_STRIKE) and SIDE_GUNNER (from FLAK_CANNON) become level 1!
+    world.seats[0].upgrades.scepter_blessing = true;
+    // Grant Shard to Sven -> DEPTH_SHROUD (from SHADOW_DANCE) becomes level 1!
+    world.seats[1].upgrades.shard = true;
+    // Grant Shard to Lion -> CRYSTAL_CLONE (from FREEZING_FIELD) and DEATH_SEEKER (from DEATH_PULSE) become level 1!
+    world.seats[2].upgrades.shard = true;
+    world.sync_shard_abilities();
+
+    assert_eq!(world.carried_level(axe, AbilityId::NOSE_DIVE), 1);
+    assert_eq!(world.carried_level(axe, AbilityId::SIDE_GUNNER), 1);
+    assert_eq!(world.carried_level(sven, AbilityId::DEPTH_SHROUD), 1);
+    assert_eq!(world.carried_level(lion, AbilityId::CRYSTAL_CLONE), 1);
+    assert_eq!(world.carried_level(lion, AbilityId::DEATH_SEEKER), 1);
+
+    // Cast Nose Dive on Axe, Depth Shroud on Sven, and Crystal Clone on Lion!
+    let mid = Vec2::from_ints(9000, 9000);
+    world.transform.get_mut(axe).unwrap().pos = mid;
+    world.transform.get_mut(sven).unwrap().pos = mid + Vec2::from_ints(200, 0);
+    world.transform.get_mut(lion).unwrap().pos = mid + Vec2::from_ints(400, 0);
+    world.settle();
+
+    let nose_dive_slot = world
+        .abilities
+        .get(axe)
+        .unwrap()
+        .slots
+        .iter()
+        .position(|s| s.id == AbilityId::NOSE_DIVE)
+        .unwrap();
+    order_for(
+        &mut world,
+        0,
+        Order::Cast {
+            slot: AbilitySlot(nose_dive_slot as u8),
+            target: Target::Pos(mid + Vec2::from_ints(150, 0)),
+        },
+    );
+
+    let depth_shroud_slot = world
+        .abilities
+        .get(sven)
+        .unwrap()
+        .slots
+        .iter()
+        .position(|s| s.id == AbilityId::DEPTH_SHROUD)
+        .unwrap();
+    order_for(
+        &mut world,
+        1,
+        Order::Cast {
+            slot: AbilitySlot(depth_shroud_slot as u8),
+            target: Target::Pos(mid + Vec2::from_ints(200, 0)),
+        },
+    );
+
+    let crystal_clone_slot = world
+        .abilities
+        .get(lion)
+        .unwrap()
+        .slots
+        .iter()
+        .position(|s| s.id == AbilityId::CRYSTAL_CLONE)
+        .unwrap();
+    order_for(
+        &mut world,
+        2,
+        Order::Cast {
+            slot: AbilitySlot(crystal_clone_slot as u8),
+            target: Target::Pos(mid + Vec2::from_ints(500, 0)),
+        },
+    );
+
+    step_ticks(&mut world, 25);
+    assert!(
+        !world.slark.shrouds.is_empty(),
+        "Sven casting Shard Depth Shroud must spawn a Depth Shroud cloud"
+    );
+}
+
+#[test]
+fn dota_742_ad_shadowraze_link_standalone_ultimates_innates_lotus_and_illusions() {
+    // Seat 0: Sven body with Shadow Fiend's RAZE_NEAR, Luna's MOON_GLAIVE, Lion's HEX,
+    //         and Luna's ECLIPSE (without LUCENT_BEAM!).
+    // Seat 1: Pudge body with Crystal Maiden's BRILLIANCE_AURA, Axe's COUNTER_HELIX,
+    //         Viper's CORROSIVE_SKIN, and Shadow Fiend's REQUIEM (without NECROMASTERY!).
+    let picks = vec![
+        Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::SVEN,
+        },
+        Pick {
+            slot: SlotId(1),
+            team: Team::Dire,
+            hero: HeroId::PUDGE,
+        },
+    ];
+    let kits = vec![
+        DraftedKit::from_picks(
+            SlotId(0),
+            [AbilityId::RAZE_NEAR, AbilityId::MOON_GLAIVE, AbilityId::HEX],
+            AbilityId::ECLIPSE,
+        ),
+        DraftedKit::from_picks(
+            SlotId(1),
+            [
+                AbilityId::BRILLIANCE_AURA,
+                AbilityId::COUNTER_HELIX,
+                AbilityId::CORROSIVE_SKIN,
+            ],
+            AbilityId::REQUIEM,
+        ),
+    ];
+    let cfg = ad_match_config(picks, true);
+    let mut world = World::new_ability_draft(&cfg, &kits).expect("AD world");
+    world.all_vision = true;
+    let sven = world.seats[0].unit.unwrap();
+    let pudge = world.seats[1].unit.unwrap();
+
+    // 1. Shadowraze 3-button link on Sven:
+    //    Drafting RAZE_NEAR automatically adds RAZE_MID and RAZE_FAR to Sven's AbilityBook.
+    assert!(world.has_ability_slot(sven, AbilityId::RAZE_NEAR));
+    assert!(world.has_ability_slot(sven, AbilityId::RAZE_MID));
+    assert!(world.has_ability_slot(sven, AbilityId::RAZE_FAR));
+
+    // Spending 1 skill point on slot 0 (RAZE_NEAR) levels all 3 Razes to 1 and spends only 1 point!
+    assert!(world.learn(sven, 0));
+    assert_eq!(world.carried_level(sven, AbilityId::RAZE_NEAR), 1);
+    assert_eq!(world.carried_level(sven, AbilityId::RAZE_MID), 1);
+    assert_eq!(world.carried_level(sven, AbilityId::RAZE_FAR), 1);
+    assert_eq!(world.abilities.get(sven).unwrap().points_spent(), 1);
+
+    // Position Pudge 200u east of Sven (facing east) and cast RAZE_NEAR from Sven!
+    let mid = Vec2::from_ints(9000, 9000);
+    world.transform.get_mut(sven).unwrap().pos = mid;
+    world.transform.get_mut(sven).unwrap().facing = bota_proto::Angle { brads: 0 };
+    world.transform.get_mut(pudge).unwrap().pos = mid + Vec2::from_ints(200, 0);
+    world.settle();
+
+    let pudge_hp_before_raze = world.health.get(pudge).unwrap().hp;
+    order_for(
+        &mut world,
+        0,
+        Order::Cast {
+            slot: AbilitySlot(0),
+            target: Target::None,
+        },
+    );
+    step_ticks(&mut world, 25);
+    assert!(
+        world.health.get(pudge).unwrap().hp < pudge_hp_before_raze,
+        "Sven casting drafted Shadowraze (Near) must damage enemy Pudge"
+    );
+
+    // 2. Eclipse without Lucent Beam on Sven:
+    //    Level Sven to 6 and learn ECLIPSE (slot 3). Verify LUCENT_BEAM is at level 0,
+    //    yet Eclipse casts and fires Level-1 Lucent Beam damage at Pudge!
+    set_level_and_skills(&mut world, sven, 6, [1, 4, 1, 1]);
+    assert_eq!(world.carried_level(sven, AbilityId::LUCENT_BEAM), 0);
+    assert_eq!(world.carried_level(sven, AbilityId::ECLIPSE), 1);
+
+    let pudge_hp_before_eclipse = world.health.get(pudge).unwrap().hp;
+    order_for(
+        &mut world,
+        0,
+        Order::Cast {
+            slot: AbilitySlot(3),
+            target: Target::None,
+        },
+    );
+    step_ticks(&mut world, 30);
+    assert!(
+        world.health.get(pudge).unwrap().hp < pudge_hp_before_eclipse,
+        "Sven casting drafted Eclipse without Lucent Beam must fire Level-1 Lucent Beams"
+    );
+
+    // 3. Requiem of Souls without Necromastery on Pudge:
+    //    Level Pudge to 6 and learn REQUIEM (slot 3). Pudge has 0 souls and does not have
+    //    Necromastery, yet Requiem fires base soul lines (`requiem_lines(soul_cap(false))` = 20)
+    //    and damages/fears Sven!
+    set_level_and_skills(&mut world, pudge, 6, [1, 1, 1, 1]);
+    assert_eq!(world.souls_of(pudge), 0);
+    assert!(!world.gathers_souls(pudge));
+    let sven_hp_before_requiem = world.health.get(sven).unwrap().hp;
+    order_for(
+        &mut world,
+        1,
+        Order::Cast {
+            slot: AbilitySlot(3),
+            target: Target::None,
+        },
+    );
+    // Requiem has a 1.67s cast point (~50 ticks) + line travel
+    step_ticks(&mut world, 70);
+    assert!(
+        world.health.get(sven).unwrap().hp < sven_hp_before_requiem,
+        "Pudge casting drafted Requiem of Souls without Necromastery must fire damaging lines"
+    );
+
+    // 4. Hero Body Keeps Innate:
+    //    Pudge body still has Flesh Heap (`keeps_flesh_heap`) even with 4 foreign abilities,
+    //    and Brilliance Aura drafted onto Pudge grants mana regen aura!
+    assert!(world.has_ability_or_innate(pudge, AbilityId::FLESH_HEAP));
+    assert!(
+        world.modifiers.get(pudge).is_some_and(|m| m
+            .active()
+            .any(|h| h.kind.effect_id() == EffectId::BRILLIANCE_AURA_EFFECT)),
+        "Pudge who drafted Crystal Maiden's Brilliance Aura must emit and receive Brilliance Aura"
+    );
+
+    // 5. Lotus Orb Echo Shell reflects a cross-hero drafted targeted spell (Sven casting Lion's Hex
+    //    on Pudge wearing Echo Shell -> Sven is hexed too!).
+    world.modifiers.get_mut(sven).unwrap().0.clear();
+    world.transform.get_mut(sven).unwrap().pos = mid;
+    world.transform.get_mut(pudge).unwrap().pos = mid + Vec2::from_ints(200, 0);
+    if let Some(bag) = world.inventory.get_mut(pudge) {
+        bag.slots[0] = Some(ItemStack::granted(ItemId::LOTUS_ORB, SlotId(1), 0, 1));
+    }
+    world.settle();
+    order_for(
+        &mut world,
+        1,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Unit(wire_id(pudge)),
+        },
+    );
+    step_ticks(&mut world, 2);
+    order_for(
+        &mut world,
+        0,
+        Order::Cheat {
+            cheat: Cheat::Refresh,
+        },
+    );
+    // Slot 2 on Sven is Lion's HEX
+    order_for(
+        &mut world,
+        0,
+        Order::Cast {
+            slot: AbilitySlot(2),
+            target: Target::Unit(wire_id(pudge)),
+        },
+    );
+    step_ticks(&mut world, 5);
+    assert!(
+        world.modifiers.get(sven).is_some_and(|m| m
+            .active()
+            .any(|h| h.kind.effect_id() == EffectId::LION_VOODOO)),
+        "Lotus Orb on Pudge must reflect Sven's drafted Lion Hex back onto Sven"
+    );
+
+    // 6. Illusions of a hero in AD inherit and apply drafted passives (Sven with drafted Moon Glaives).
+    world.modifiers.get_mut(sven).unwrap().0.clear();
+    if let Some(bag) = world.inventory.get_mut(sven) {
+        bag.slots[0] = Some(ItemStack::granted(ItemId::MANTA, SlotId(0), 0, 1));
+    }
+    let second_foe = world.spawn_hero(
+        Team::Dire,
+        mid + Vec2::from_ints(320, 0),
+        SlotId(1),
+        HeroId::AXE,
+    );
+    world.settle();
+    order_for(
+        &mut world,
+        0,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::None,
+        },
+    );
+    step_ticks(&mut world, 6);
+    let illusion = world
+        .entities
+        .iter()
+        .find(|&e| world.wears_illusion(e))
+        .expect("Manta must spawn Sven illusions");
+    assert_eq!(
+        world.carried_level(illusion, AbilityId::MOON_GLAIVE),
+        4,
+        "Sven illusion must inherit drafted Moon Glaives at level 4"
+    );
+    let second_foe_hp_before = world.health.get(second_foe).unwrap().hp;
+    world.advance_trusted(&[Command {
+        slot: SlotId(0),
+        unit: Some(wire_id(illusion)),
+        order: Order::Attack {
+            target: Target::Unit(wire_id(pudge)),
+        },
+        queue: false,
+        seq: 1,
+    }]);
+    step_ticks(&mut world, 45);
+    assert!(
+        world.health.get(second_foe).unwrap().hp < second_foe_hp_before,
+        "Sven illusion's attacks must bounce drafted Moon Glaives onto secondary enemy"
+    );
+}
+
+#[test]
+fn maximal_expanded_ad_kit_projection_stays_within_max_ability_slots_and_decodes() {
+    use bota_proto::game_limits::MAX_ABILITY_SLOTS;
+
+    // Pudge body (passive innate FLESH_HEAP) drafting RAZE_NEAR (+RAZE_MID, RAZE_FAR),
+    // FLAK_CANNON (+Scepter SIDE_GUNNER), DEATH_PULSE (+Shard DEATH_SEEKER),
+    // and FREEZING_FIELD (+FREEZING_FIELD_STOP, +Shard CRYSTAL_CLONE).
+    let picks = vec![
+        Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::PUDGE,
+        },
+        Pick {
+            slot: SlotId(1),
+            team: Team::Dire,
+            hero: HeroId::AXE,
+        },
+    ];
+    let kits = vec![
+        DraftedKit::from_picks(
+            SlotId(0),
+            [
+                AbilityId::RAZE_NEAR,
+                AbilityId::FLAK_CANNON,
+                AbilityId::DEATH_PULSE,
+            ],
+            AbilityId::FREEZING_FIELD,
+        ),
+        DraftedKit::from_picks(
+            SlotId(1),
+            [
+                AbilityId::EARTH_SPIKE,
+                AbilityId::HEX,
+                AbilityId::MANA_DRAIN,
+            ],
+            AbilityId::FINGER_OF_DEATH,
+        ),
+    ];
+    let cfg = ad_match_config(picks, true);
+    let mut world = World::new_ability_draft(&cfg, &kits).expect("AD world");
+    let pudge = world.seats[0].unit.unwrap();
+
+    // 1. Before Scepter/Shard, unacquired Scepter/Shard sub-abilities and non-channeling
+    //    FREEZING_FIELD_STOP are hidden in projected UnitView.abilities.
+    let view_initial = world.view(Team::Radiant);
+    let pudge_view = view_initial
+        .units
+        .iter()
+        .find(|u| u.id == wire_id(pudge))
+        .expect("pudge in view");
+    assert!(pudge_view.abilities.len() <= MAX_ABILITY_SLOTS);
+    assert!(
+        !pudge_view
+            .abilities
+            .iter()
+            .any(|a| a.id == AbilityId::FREEZING_FIELD_STOP),
+        "FREEZING_FIELD_STOP must be hidden when not channeling Freezing Field"
+    );
+    assert!(
+        !pudge_view.abilities.iter().any(|a| matches!(
+            a.id,
+            AbilityId::CRYSTAL_CLONE | AbilityId::DEATH_SEEKER | AbilityId::SIDE_GUNNER
+        )),
+        "unacquired Scepter/Shard sub-abilities must be hidden"
+    );
+
+    // 2. P2 #6: Learning FREEZING_FIELD (slot 3) at Level 6 immediately sets FREEZING_FIELD_STOP
+    //    to level 1 on the same tick without waiting for a tick step.
+    world.level.insert(pudge, Level(30));
+    assert!(world.learn(pudge, 3));
+    assert_eq!(world.carried_level(pudge, AbilityId::FREEZING_FIELD), 1);
+    assert_eq!(
+        world.carried_level(pudge, AbilityId::FREEZING_FIELD_STOP),
+        1,
+        "learning FREEZING_FIELD must immediately sync FREEZING_FIELD_STOP level on the same tick"
+    );
+
+    // 3. Grant Scepter + Shard + max all abilities: total slots in book.slots exceed 8
+    //    (4 drafted + 2 Razes + 2 active Shard subs + FREEZING_FIELD_STOP + SIDE_GUNNER + FLESH_HEAP + 3 map = 14 slots).
+    //    Verify `view_full`, `view(Radiant)`, `view(Dire)`, dead-hero `kit`, wire encode/decode,
+    //    and `LocalMatch::step` all stay within `MAX_ABILITY_SLOTS` (8) and prioritize the 8
+    //    active castable abilities!
+    world.seats[0].upgrades.scepter_blessing = true;
+    world.seats[0].upgrades.shard = true;
+    world.sync_shard_abilities();
+    order_for(
+        &mut world,
+        0,
+        Order::Cheat {
+            cheat: Cheat::MaxAbilities,
+        },
+    );
+
+    for v in [
+        world.view_full(),
+        world.view(Team::Radiant),
+        world.view(Team::Dire),
+    ] {
+        for u in &v.units {
+            assert!(
+                u.abilities.len() <= MAX_ABILITY_SLOTS,
+                "unit {:?} projected {} abilities (> MAX_ABILITY_SLOTS={MAX_ABILITY_SLOTS})",
+                u.hero,
+                u.abilities.len()
+            );
+        }
+        let msg = bota_proto::ServerMsg::Snapshot { view: v };
+        let bytes = bota_proto::encode_frame_to_vec(&msg).expect("encode snapshot");
+        let decoded: bota_proto::ServerMsg =
+            bota_proto::decode_payload(&bytes[bota_proto::LEN_PREFIX..])
+                .expect("decode snapshot within wire limits");
+        assert_eq!(decoded, msg);
+    }
+
+    let rad_view = world.view(Team::Radiant);
+    let pudge_unit_view = rad_view
+        .units
+        .iter()
+        .find(|u| u.id == wire_id(pudge))
+        .expect("pudge unit view");
+    assert_eq!(pudge_unit_view.abilities.len(), MAX_ABILITY_SLOTS);
+    let shown_ids: Vec<AbilityId> = pudge_unit_view.abilities.iter().map(|a| a.id).collect();
+    assert_eq!(
+        shown_ids,
+        vec![
+            AbilityId::RAZE_NEAR,
+            AbilityId::FLAK_CANNON,
+            AbilityId::DEATH_PULSE,
+            AbilityId::FREEZING_FIELD,
+            AbilityId::RAZE_MID,
+            AbilityId::RAZE_FAR,
+            AbilityId::DEATH_SEEKER,
+            AbilityId::CRYSTAL_CLONE,
+        ],
+        "8-slot cap must keep all 8 active castable abilities and drop passive SIDE_GUNNER / FLESH_HEAP"
+    );
+    // Every shown active ability's index in `pudge_unit_view.abilities` matches `book.slots[idx]`.
+    let book = world.abilities.get(pudge).unwrap();
+    for (idx, view_ab) in pudge_unit_view.abilities.iter().enumerate() {
+        assert_eq!(book.slots[idx].id, view_ab.id);
+    }
+
+    // Also verify LocalMatch::step with the maximal kit encodes/decodes cleanly.
+    let (mut local, _) =
+        LocalMatch::new_ability_draft(&cfg, &kits, &[OrderDelay::NONE; 2]).expect("local match");
+    let empty: [&[OutgoingOrder]; 2] = [&[], &[]];
+    let step_msgs = local.step(&empty).expect("local step");
+    for seat_msgs in &step_msgs {
+        for m in seat_msgs {
+            let bytes = bota_proto::encode_frame_to_vec(m).expect("encode local msg");
+            let _: bota_proto::ServerMsg =
+                bota_proto::decode_payload(&bytes[bota_proto::LEN_PREFIX..])
+                    .expect("decode local msg");
+        }
+    }
+}
+
+#[test]
+fn slark_essence_shift_and_barracuda_decoupled_in_ability_draft() {
+    // Seat 0: Axe body drafting Slark's DARK_PACT, POUNCE, SALTWATER_SHIV, and SHADOW_DANCE
+    //         (does NOT have Slark's innate ESSENCE_SHIFT, DOES have SHADOW_DANCE Barracuda).
+    // Seat 1: Slark body drafting Lion's EARTH_SPIKE, HEX, MANA_DRAIN, and FINGER_OF_DEATH
+    //         (does NOT have DARK_PACT or SHADOW_DANCE, DOES have Slark's innate ESSENCE_SHIFT).
+    let picks = vec![
+        Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::AXE,
+        },
+        Pick {
+            slot: SlotId(1),
+            team: Team::Dire,
+            hero: HeroId::SLARK,
+        },
+    ];
+    let kits = vec![
+        DraftedKit::from_picks(
+            SlotId(0),
+            [
+                AbilityId::DARK_PACT,
+                AbilityId::POUNCE,
+                AbilityId::SALTWATER_SHIV,
+            ],
+            AbilityId::SHADOW_DANCE,
+        ),
+        DraftedKit::from_picks(
+            SlotId(1),
+            [
+                AbilityId::EARTH_SPIKE,
+                AbilityId::HEX,
+                AbilityId::MANA_DRAIN,
+            ],
+            AbilityId::FINGER_OF_DEATH,
+        ),
+    ];
+    let cfg = ad_match_config(picks, true);
+    let mut world = World::new_ability_draft(&cfg, &kits).expect("AD world");
+    let axe = world.seats[0].unit.unwrap();
+    let slark = world.seats[1].unit.unwrap();
+    set_level_and_skills(&mut world, axe, 6, [1, 1, 1, 1]);
+    set_level_and_skills(&mut world, slark, 6, [1, 1, 1, 1]);
+
+    // (a) Axe attacks Slark: Axe has DARK_PACT & SHADOW_DANCE but NOT ESSENCE_SHIFT -> 0 Essence Shift stacks!
+    world.on_attack_landed_slark(axe, slark);
+    assert!(
+        !world.has_effect(axe, EffectId::ESSENCE_SHIFT_BUFF),
+        "non-Slark hero drafting Dark Pact / Shadow Dance must not steal Essence Shift"
+    );
+    assert!(!world.has_effect(slark, EffectId::ESSENCE_SHIFT_DEBUFF));
+
+    // (b) Slark attacks Axe: Slark has neither DARK_PACT nor SHADOW_DANCE, but has innate ESSENCE_SHIFT!
+    world.on_attack_landed_slark(slark, axe);
+    assert!(
+        world.has_effect(slark, EffectId::ESSENCE_SHIFT_BUFF),
+        "Slark body without Dark Pact / Shadow Dance must still trigger innate Essence Shift"
+    );
+    assert!(world.has_effect(axe, EffectId::ESSENCE_SHIFT_DEBUFF));
+
+    // (c) Neutral damage on Axe (who drafted SHADOW_DANCE) disables Axe's Barracuda passive!
+    let neutral_creep = world.spawn_hero(
+        Team::Neutral,
+        Vec2::from_ints(5000, 5000),
+        SlotId(9),
+        HeroId::AXE,
+    );
+    world.push_hit(
+        Some(neutral_creep),
+        axe,
+        50,
+        bota_proto::DamageKind::Physical,
+        None,
+    );
+    step_ticks(&mut world, 1);
+    assert!(
+        world.slark.barracuda_mut(axe).neutral_disable_ticks > 0,
+        "neutral damage must disable Barracuda on any hero who drafted Shadow Dance"
+    );
+}
+
+#[test]
+fn auto_ability_draft_replaces_cfg_picks_with_drafted_hero_bodies() {
+    let initial_picks = vec![
+        Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::PUDGE,
+        },
+        Pick {
+            slot: SlotId(1),
+            team: Team::Dire,
+            hero: HeroId::PUDGE,
+        },
+    ];
+    let mut cfg = ad_match_config(initial_picks, true);
+
+    // Run independent session with the same RNG to know the expected drafted hero bodies.
+    let mut expected_rng = cfg.rng();
+    let seats = vec![(SlotId(0), Team::Radiant), (SlotId(1), Team::Dire)];
+    let mut session = AbilityDraftSession::new(
+        &mut expected_rng,
+        &seats,
+        AbilityDraftConfig {
+            seat_count: 2,
+            ..AbilityDraftConfig::default()
+        },
+    )
+    .unwrap();
+    session.auto_complete(&mut expected_rng);
+    let (expected_picks, expected_kits) = session.finish().unwrap();
+
+    let kits = crate::game::apply_auto_ability_draft(&mut cfg).expect("apply auto ability draft");
+    assert_eq!(cfg.picks, expected_picks);
+    assert_eq!(kits, expected_kits);
+    assert_ne!(
+        cfg.picks[0].hero, cfg.picks[1].hero,
+        "drafted hero bodies from pool must be distinct"
+    );
+
+    let world = World::new_ability_draft(&cfg, &kits).expect("AD world from auto draft");
+    assert_eq!(world.seats[0].hero, expected_picks[0].hero);
+    assert_eq!(world.seats[1].hero, expected_picks[1].hero);
+    assert_eq!(cfg.info().picks, expected_picks);
+}
+
+#[test]
+fn unlearn_abilities_cheat_does_not_double_award_ad_talent_gold_and_requiem_death_fallback() {
+    // Seat 0: Axe with Lion's kit (unowned Axe ability talents)
+    // Seat 1: Crystal Maiden with Requiem of Souls (no Necromastery, 0 souls)
+    let picks = vec![
+        Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::AXE,
+        },
+        Pick {
+            slot: SlotId(1),
+            team: Team::Dire,
+            hero: HeroId::CRYSTAL_MAIDEN,
+        },
+    ];
+    let kits = vec![
+        DraftedKit::from_picks(
+            SlotId(0),
+            [
+                AbilityId::EARTH_SPIKE,
+                AbilityId::HEX,
+                AbilityId::MANA_DRAIN,
+            ],
+            AbilityId::FINGER_OF_DEATH,
+        ),
+        DraftedKit::from_picks(
+            SlotId(1),
+            [
+                AbilityId::CRYSTAL_NOVA,
+                AbilityId::FROSTBITE,
+                AbilityId::BRILLIANCE_AURA,
+            ],
+            AbilityId::REQUIEM,
+        ),
+    ];
+    let cfg = ad_match_config(picks, true);
+    let mut world = World::new_ability_draft(&cfg, &kits).expect("AD world");
+    let axe = world.seats[0].unit.unwrap();
+    let cm = world.seats[1].unit.unwrap();
+    world.level.insert(axe, Level(25));
+
+    let foreign_owned = [
+        AbilityId::EARTH_SPIKE,
+        AbilityId::HEX,
+        AbilityId::MANA_DRAIN,
+        AbilityId::FINGER_OF_DEATH,
+        AbilityId::ONE_MAN_ARMY,
+    ];
+    let mut chosen_slots = [TalentSlot(0); 4];
+    for tier in 0..4u8 {
+        chosen_slots[usize::from(tier)] = [TalentSlot(tier * 2), TalentSlot(tier * 2 + 1)]
+            .into_iter()
+            .find(|&s| !talent_slot_applies_to_abilities(HeroId::AXE, s, &foreign_owned))
+            .unwrap();
+    }
+
+    let start_gold = world.seats[0].gold;
+    for &slot in &chosen_slots {
+        assert!(world.learn_talent(axe, slot));
+    }
+    assert_eq!(AD_TALENT_GOLD, [250, 500, 750, 1250]);
+    let total_bonus: i32 = AD_TALENT_GOLD.iter().sum();
+    assert_eq!(total_bonus, 2750);
+    assert_eq!(world.seats[0].gold, start_gold + total_bonus);
+
+    // At Level 30 (levels 27..=30 unlock the opposite talent column), learning an inapplicable
+    // opposite-column talent must also award its tier's fallback gold once (`1u8 << slot.0`)!
+    world.level.insert(axe, Level(30));
+    let mut opposite_unowned = Vec::new();
+    for tier in 0..4u8 {
+        let primary = chosen_slots[usize::from(tier)];
+        let opposite = TalentSlot(primary.0 ^ 1);
+        let gold_before_opp = world.seats[0].gold;
+        assert!(world.learn_talent(axe, opposite));
+        if !talent_slot_applies_to_abilities(HeroId::AXE, opposite, &foreign_owned) {
+            assert_eq!(
+                world.seats[0].gold - gold_before_opp,
+                AD_TALENT_GOLD[usize::from(tier)],
+                "opposite-column unowned talent at L27-30 must award tier {tier} fallback gold once"
+            );
+            opposite_unowned.push(opposite);
+        } else {
+            assert_eq!(world.seats[0].gold, gold_before_opp);
+        }
+    }
+    assert!(
+        !opposite_unowned.is_empty(),
+        "Axe must have at least one tier where both L and R talents are ability-specific"
+    );
+
+    // Execute Cheat::UnlearnAbilities and re-learn ALL 8 slots (both primary and opposite column)
+    // -> must award +0 additional gold!
+    order_for(
+        &mut world,
+        0,
+        Order::Cheat {
+            cheat: Cheat::UnlearnAbilities,
+        },
+    );
+    let gold_after_unlearn = world.seats[0].gold;
+    for &slot in &chosen_slots {
+        assert!(world.learn_talent(axe, slot));
+    }
+    for tier in 0..4u8 {
+        let opposite = TalentSlot(chosen_slots[usize::from(tier)].0 ^ 1);
+        assert!(world.learn_talent(axe, opposite));
+    }
+    assert_eq!(
+        world.seats[0].gold, gold_after_unlearn,
+        "re-learning primary or opposite-column talents after Cheat::UnlearnAbilities must not double-award AD fallback gold"
+    );
+
+    // Execute Cheat::ResetHero -> resets seat gold to STARTING_GOLD and clears the paid bitmask.
+    order_for(
+        &mut world,
+        0,
+        Order::Cheat {
+            cheat: Cheat::ResetHero,
+        },
+    );
+    let reset_axe = world.seats[0].unit.unwrap();
+    world.level.insert(reset_axe, Level(25));
+    let gold_after_reset = world.seats[0].gold;
+    assert!(world.learn_talent(reset_axe, chosen_slots[0]));
+    assert_eq!(
+        world.seats[0].gold - gold_after_reset,
+        AD_TALENT_GOLD[0],
+        "Cheat::ResetHero must clear the seat's talent_gold_paid mask along with resetting gold"
+    );
+
+    // P2 #7: Requiem on death without Necromastery (0 souls) on Crystal Maiden releases death lines!
+    set_level_and_skills(&mut world, cm, 6, [1, 1, 1, 1]);
+    assert_eq!(world.souls_of(cm), 0);
+    assert!(!world.gathers_souls(cm));
+    world.requiem_on_death(cm);
+    let active_lines = world
+        .entities
+        .iter()
+        .filter(|&e| world.requiem_line.contains(e))
+        .count();
+    assert!(
+        active_lines > 0,
+        "requiem_on_death in AD without Necromastery must release fallback death lines"
+    );
+}
