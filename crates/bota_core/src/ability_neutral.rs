@@ -254,6 +254,10 @@ pub enum Stat {
     AttackRange,
     /// Flat world units added to vision range.
     Vision,
+    /// Percent chance attacks against this wearer miss (Idol of Scree'auk).
+    EvasionPct,
+    /// Bonus cast range in world units (Helm of the Hivemind aura).
+    CastRangeBonus,
 }
 
 /// The stat changes of an ability or item modifier, a gain above zero and a loss below.

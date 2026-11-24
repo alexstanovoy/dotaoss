@@ -1953,8 +1953,19 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..NOTHING
         },
     ),
-    neutral_from(&ITEM_DORMANT_CURIO),
-    neutral_from(&ITEM_RED_LEDGER),
+    carried_neutral(
+        &ITEM_DORMANT_CURIO,
+        Carried {
+            bonus_potency_pct: int(&ITEM_DORMANT_CURIO, "item_potency"),
+            ..NOTHING
+        },
+    ),
+    ItemDef {
+        aim: Some(Aim::Own),
+        immediate: true,
+        effect: UseSpec::NeutralActive,
+        ..neutral_from(&ITEM_RED_LEDGER)
+    },
     carried_neutral(
         &ITEM_WEIGHTED_DICE,
         Carried {
@@ -1979,8 +1990,16 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         }),
         ..neutral_from(&ITEM_POLLIWOG_CHARM)
     },
-    neutral_from(&ITEM_SEEDS_OF_SERENITY),
-    neutral_from(&ITEM_FORAGERS_KIT),
+    ItemDef {
+        aim: Some(Aim::Point),
+        effect: UseSpec::NeutralActive,
+        ..neutral_from(&ITEM_SEEDS_OF_SERENITY)
+    },
+    ItemDef {
+        aim: Some(Aim::Own),
+        effect: UseSpec::NeutralActive,
+        ..neutral_from(&ITEM_FORAGERS_KIT)
+    },
     ItemDef {
         // Janggo's grant: a timed buff laid on every allied unit about the user, the user too.
         modifiers: &[ItemModifier {
@@ -1998,8 +2017,18 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         }),
         ..neutral_from(&ITEM_KOBOLD_CUP)
     },
-    neutral_from(&ITEM_STONEFEATHER_SATCHEL),
-    neutral_from(&ITEM_POGO_STICK),
+    ItemDef {
+        // Feathers (inactive): +15 flat MS; Stones (active): +5 armor, +30% knockback resist.
+        aim: Some(Aim::Own),
+        immediate: true,
+        effect: UseSpec::Toggle,
+        ..neutral_from(&ITEM_STONEFEATHER_SATCHEL)
+    },
+    ItemDef {
+        aim: Some(Aim::Own),
+        effect: UseSpec::NeutralActive,
+        ..neutral_from(&ITEM_POGO_STICK)
+    },
     // Tier 1-4 multi-level enchantments.
     ItemDef {
         carried_levels: &[quickened_level(0), quickened_level(1), quickened_level(2)],
@@ -2026,18 +2055,123 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..neutral_from(&ITEM_ENHANCEMENT_MYSTICAL)
     },
     // Tier 2 artifacts.
-    neutral_from(&ITEM_PSYCHIC_HEADBAND),
+    ItemDef {
+        aim: Some(Aim::Unit),
+        effect: UseSpec::NeutralActive,
+        ..neutral_from(&ITEM_PSYCHIC_HEADBAND)
+    },
     neutral_from(&ITEM_SAFETY_BUBBLE),
-    neutral_from(&ITEM_METAMORPHIC_MANDIBLE),
-    neutral_from(&ITEM_JIDI_POLLEN_BAG),
-    neutral_from(&ITEM_BRICK),
-    neutral_from(&ITEM_CRIPPLING_CROSSBOW),
-    neutral_from(&ITEM_IMP_CLAW),
+    ItemDef {
+        modifiers: &[ItemModifier {
+            ticks: ticks(&ITEM_METAMORPHIC_MANDIBLE, "duration"),
+            basic_dispel: true,
+            ..ItemModifier::buff(
+                EffectId(126),
+                Buff::many(&[
+                    (
+                        Stat::MagicResistPct,
+                        [int(&ITEM_METAMORPHIC_MANDIBLE, "bonus_magic_resistance"); 4],
+                    ),
+                    (
+                        Stat::MovePct,
+                        [int(&ITEM_METAMORPHIC_MANDIBLE, "bonus_movespeed"); 4],
+                    ),
+                    (
+                        Stat::BaseArmorPct,
+                        [-int(&ITEM_METAMORPHIC_MANDIBLE, "armor_decrease"); 4],
+                    ),
+                ]),
+            )
+        }],
+        aim: Some(Aim::Own),
+        effect: UseSpec::Support(AreaSupport {
+            grants: &[0],
+            reaches: Reach::Bearer,
+            ..AreaSupport::recovery(0, 0, 0)
+        }),
+        ..neutral_from(&ITEM_METAMORPHIC_MANDIBLE)
+    },
+    ItemDef {
+        modifiers: &[ItemModifier {
+            ticks: ticks(&ITEM_JIDI_POLLEN_BAG, "debuff_duration"),
+            basic_dispel: true,
+            ..ItemModifier::buff(
+                EffectId(190),
+                Buff::of(
+                    Stat::RestorationCutPct,
+                    [int(&ITEM_JIDI_POLLEN_BAG, "health_regen_loss"); 4],
+                ),
+            )
+        }],
+        aim: Some(Aim::Own),
+        immediate: true,
+        effect: UseSpec::NeutralActive,
+        ..neutral_from(&ITEM_JIDI_POLLEN_BAG)
+    },
+    ItemDef {
+        aim: Some(Aim::Unit),
+        effect: UseSpec::NeutralActive,
+        ..neutral_from(&ITEM_BRICK)
+    },
+    ItemDef {
+        modifiers: &[ItemModifier {
+            ticks: ticks(&ITEM_CRIPPLING_CROSSBOW, "duration"),
+            basic_dispel: true,
+            ..ItemModifier::buff(
+                EffectId(125),
+                Buff::many(&[
+                    (
+                        Stat::MovePct,
+                        [-int(&ITEM_CRIPPLING_CROSSBOW, "slow_pct"); 4],
+                    ),
+                    (
+                        Stat::RestorationCutPct,
+                        [int(&ITEM_CRIPPLING_CROSSBOW, "heal_reduce"); 4],
+                    ),
+                ]),
+            )
+        }],
+        aim: Some(Aim::Unit),
+        effect: UseSpec::TargetEffect(TargetEffectSpec {
+            team: ItemTargetTeam::Enemy,
+            pierces_immunity: false,
+            projectile_speed: Some(int(&ITEM_CRIPPLING_CROSSBOW, "projectile_speed")),
+            disjointable: true,
+            enemy_grants: &[0],
+            ally_grants: &[],
+            self_grants: &[],
+            enemy_damage: Some(EffectDamage {
+                base: int(&ITEM_CRIPPLING_CROSSBOW, "damage"),
+                kind: DamageKind::Magical,
+                target_primary_pct: 0,
+            }),
+        }),
+        ..neutral_from(&ITEM_CRIPPLING_CROSSBOW)
+    },
+    carried_neutral(
+        &ITEM_IMP_CLAW,
+        Carried {
+            strikes: &[IMP_CLAW_CRIT],
+            ..NOTHING
+        },
+    ),
     neutral_from(&ITEM_GUNPOWDER_GAUNTLETS),
     neutral_from(&ITEM_DEFIANT_SHELL),
-    neutral_from(&ITEM_PARTISANS_BRAND),
+    carried_neutral(
+        &ITEM_PARTISANS_BRAND,
+        Carried {
+            outgoing_damage_pct: int(&ITEM_PARTISANS_BRAND, "bonus_damage_pct"),
+            ..NOTHING
+        },
+    ),
     neutral_from(&ITEM_SPELLSLINGER),
-    neutral_from(&ITEM_MANA_DRAUGHT),
+    ItemDef {
+        aim: Some(Aim::Own),
+        ally_target: true,
+        immediate: true,
+        effect: UseSpec::NeutralActive,
+        ..neutral_from(&ITEM_MANA_DRAUGHT)
+    },
     // Tier 2-3 enchantments.
     ItemDef {
         carried_levels: &[crude_level(0), crude_level(1)],
@@ -2057,53 +2191,201 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     },
     // Tier 3 artifacts (Revenant's Brooch is id 121 above).
     neutral_from(&ITEM_PROPHETS_PENDULUM),
-    neutral_from(&ITEM_DANDELION_AMULET),
-    neutral_from(&ITEM_IDOL_OF_SCREEAUK),
+    ItemDef {
+        magic_block: Some(MagicBlock {
+            amount: int(&ITEM_DANDELION_AMULET, "magic_block"),
+            min_damage: int(&ITEM_DANDELION_AMULET, "min_damage"),
+        }),
+        ..neutral_from(&ITEM_DANDELION_AMULET)
+    },
+    ItemDef {
+        modifiers: &[ItemModifier {
+            ticks: ticks(&ITEM_IDOL_OF_SCREEAUK, "duration"),
+            basic_dispel: true,
+            ..ItemModifier::buff(
+                EffectId(182),
+                Buff::many(&[
+                    (
+                        Stat::SlowResistPct,
+                        [int(&ITEM_IDOL_OF_SCREEAUK, "slow_resist"); 4],
+                    ),
+                    (
+                        Stat::EvasionPct,
+                        [int(&ITEM_IDOL_OF_SCREEAUK, "evasion"); 4],
+                    ),
+                ]),
+            )
+        }],
+        aim: Some(Aim::Own),
+        effect: UseSpec::Support(AreaSupport {
+            grants: &[0],
+            reaches: Reach::Bearer,
+            ..AreaSupport::recovery(0, 0, 0)
+        }),
+        ..neutral_from(&ITEM_IDOL_OF_SCREEAUK)
+    },
     neutral_from(&ITEM_BALMHOOK),
     neutral_from(&ITEM_RATTLECAGE),
     neutral_from(&ITEM_STORMCRAFTER),
     neutral_from(&ITEM_ENCHANTERS_BAUBLE),
-    neutral_from(&ITEM_CEREMONIAL_ROBE),
-    neutral_from(&ITEM_HARMONIZER),
-    neutral_from(&ITEM_VILE_PHIAL),
+    ItemDef {
+        auras: &[ItemAura::enemies(
+            0,
+            int(&ITEM_CEREMONIAL_ROBE, "aura_radius"),
+        )],
+        modifiers: &[ItemModifier::buff(
+            EffectId(123),
+            Buff::many(&[
+                (
+                    Stat::StatusResistPct,
+                    [-int(&ITEM_CEREMONIAL_ROBE, "status_resistance"); 4],
+                ),
+                (
+                    Stat::MagicResistPct,
+                    [-int(&ITEM_CEREMONIAL_ROBE, "magic_resistance"); 4],
+                ),
+            ]),
+        )],
+        ..neutral_from(&ITEM_CEREMONIAL_ROBE)
+    },
+    carried_neutral(
+        &ITEM_HARMONIZER,
+        Carried {
+            mana_cost_cut_bp: bp(&ITEM_HARMONIZER, "manacost_reduction"),
+            spell_lifesteal_pct: int(&ITEM_HARMONIZER, "spell_lifesteal"),
+            ..NOTHING
+        },
+    ),
+    ItemDef {
+        modifiers: &[ItemModifier {
+            ticks: ticks(&ITEM_VILE_PHIAL, "poison_duration"),
+            basic_dispel: true,
+            ..ItemModifier::buff(
+                EffectId(178),
+                Buff::of(
+                    Stat::RestorationCutPct,
+                    [int(&ITEM_VILE_PHIAL, "heal_reduce"); 4],
+                ),
+            )
+        }],
+        ..neutral_from(&ITEM_VILE_PHIAL)
+    },
     neutral_from(&ITEM_SERRATED_SHIV),
     // Tier 3 enchantment.
     carried_neutral(
         &ITEM_ENHANCEMENT_GREEDY,
         Carried {
+            bonus_gpm: int(&ITEM_ENHANCEMENT_GREEDY, "bonus_gpm"),
             mana: int(&ITEM_ENHANCEMENT_GREEDY, "bonus_mana"),
             damage: int(&ITEM_ENHANCEMENT_GREEDY, "bonus_damage"),
             ..NOTHING
         },
     ),
     // Tier 4 artifacts.
-    neutral_from(&ITEM_FALLEN_SKY),
-    neutral_from(&ITEM_FLICKER),
-    neutral_from(&ITEM_MINOTAUR_HORN),
+    ItemDef {
+        aim: Some(Aim::Point),
+        breaks_on_damage: ticks(&ITEM_FALLEN_SKY, "blink_damage_cooldown"),
+        effect: UseSpec::NeutralActive,
+        ..neutral_from(&ITEM_FALLEN_SKY)
+    },
+    ItemDef {
+        aim: Some(Aim::Own),
+        immediate: true,
+        effect: UseSpec::NeutralActive,
+        ..neutral_from(&ITEM_FLICKER)
+    },
+    ItemDef {
+        modifiers: &[ItemModifier {
+            ticks: ticks(&ITEM_MINOTAUR_HORN, "duration"),
+            debuff_immune: true,
+            ..ItemModifier::buff(
+                EffectId(173),
+                Buff::of(
+                    Stat::MagicResistPct,
+                    [int(&ITEM_MINOTAUR_HORN, "magic_resist"); 4],
+                ),
+            )
+        }],
+        aim: Some(Aim::Own),
+        immediate: true,
+        effect: UseSpec::Support(AreaSupport {
+            grants: &[0],
+            dispel_self: true,
+            reaches: Reach::Bearer,
+            ..AreaSupport::recovery(0, 0, 0)
+        }),
+        ..neutral_from(&ITEM_MINOTAUR_HORN)
+    },
     neutral_from(&ITEM_MIND_BREAKER),
-    neutral_from(&ITEM_DIVINE_REGALIA),
-    neutral_from(&ITEM_HEAVY_BLADE),
     carried_neutral(
-        &ITEM_HELM_OF_THE_HIVEMIND,
+        &ITEM_DIVINE_REGALIA,
         Carried {
-            cast_range_bonus: int(&ITEM_HELM_OF_THE_HIVEMIND, "cast_range"),
+            outgoing_damage_pct: int(&ITEM_DIVINE_REGALIA, "outgoing_damage"),
             ..NOTHING
         },
     ),
-    neutral_from(&ITEM_DEZUN_BLOODRITE),
+    ItemDef {
+        aim: Some(Aim::Point),
+        effect: UseSpec::NeutralActive,
+        ..neutral_from(&ITEM_HEAVY_BLADE)
+    },
+    ItemDef {
+        carried: Carried {
+            cast_range_bonus: int(&ITEM_HELM_OF_THE_HIVEMIND, "cast_range"),
+            hp_pct: -int(&ITEM_HELM_OF_THE_HIVEMIND, "hp_loss_pct"),
+            ..NOTHING
+        },
+        auras: &[ItemAura::allies(0, 1200)],
+        modifiers: &[ItemModifier::buff(
+            EffectId(124),
+            Buff::of(
+                Stat::CastRangeBonus,
+                [int(&ITEM_HELM_OF_THE_HIVEMIND, "bonus_cast_range"); 4],
+            ),
+        )],
+        ..neutral_from(&ITEM_HELM_OF_THE_HIVEMIND)
+    },
+    carried_neutral(
+        &ITEM_DEZUN_BLOODRITE,
+        Carried {
+            aoe_pct: int(&ITEM_DEZUN_BLOODRITE, "aoe_pct"),
+            ..NOTHING
+        },
+    ),
     neutral_from(&ITEM_CONJURERS_CATALYST),
-    neutral_from(&ITEM_GIANTS_RING),
+    carried_neutral(
+        &ITEM_GIANTS_RING,
+        Carried {
+            unobstructed: true,
+            ..NOTHING
+        },
+    ),
+    // Demonicon requires Necronomicon Warrior & Archer UnitDefs (deferred until summon unit IDs).
     neutral_from(&ITEM_DEMONICON),
-    neutral_from(&ITEM_RIFTSHADOW_PRISM),
+    ItemDef {
+        aim: Some(Aim::Own),
+        immediate: true,
+        effect: UseSpec::NeutralActive,
+        ..neutral_from(&ITEM_RIFTSHADOW_PRISM)
+    },
     // Tier 4 enchantments.
     carried_neutral(
         &ITEM_ENHANCEMENT_TIMELESS,
         Carried {
             spell_amp_pct: int(&ITEM_ENHANCEMENT_TIMELESS, "spell_amp"),
+            debuff_amp_pct: int(&ITEM_ENHANCEMENT_TIMELESS, "debuff_amp"),
             ..NOTHING
         },
     ),
-    neutral_from(&ITEM_ENHANCEMENT_EVOLVED),
+    carried_neutral(
+        &ITEM_ENHANCEMENT_EVOLVED,
+        Carried {
+            primary_stat: int(&ITEM_ENHANCEMENT_EVOLVED, "primary_stat"),
+            primary_stat_universal: int(&ITEM_ENHANCEMENT_EVOLVED, "primary_stat_universal"),
+            bonus_potency_pct: int(&ITEM_ENHANCEMENT_EVOLVED, "bonus_potency"),
+            ..NOTHING
+        },
+    ),
     carried_neutral(
         &ITEM_ENHANCEMENT_FLEETFOOTED,
         Carried {
@@ -2134,6 +2416,8 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         &ITEM_ENHANCEMENT_AUDACIOUS,
         Carried {
             attack_speed: int(&ITEM_ENHANCEMENT_AUDACIOUS, "attack_speed"),
+            attack_magic_damage: int(&ITEM_ENHANCEMENT_AUDACIOUS, "magic_damage"),
+            incoming_damage_pct: int(&ITEM_ENHANCEMENT_AUDACIOUS, "incoming_damage"),
             ..NOTHING
         },
     ),
@@ -2148,7 +2432,9 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     carried_neutral(
         &ITEM_ENHANCEMENT_MANIC,
         Carried {
+            bat_reduce_pct: int(&ITEM_ENHANCEMENT_MANIC, "bat_reduce"),
             cast_speed_pct: int(&ITEM_ENHANCEMENT_MANIC, "cast_speed"),
+            vision_reduce_pct: int(&ITEM_ENHANCEMENT_MANIC, "vision_reduce"),
             ..NOTHING
         },
     ),
@@ -4044,6 +4330,7 @@ const fn tough_level(l: usize) -> Carried {
     Carried {
         damage: int_at(&ITEM_ENHANCEMENT_TOUGH, "bonus_damage", l),
         armor: armor_at(&ITEM_ENHANCEMENT_TOUGH, "armor", l),
+        knockback_resist_bp: bp_at(&ITEM_ENHANCEMENT_TOUGH, "knockback_resist", l),
         ..NOTHING
     }
 }
@@ -4070,6 +4357,8 @@ const fn mystical_level(l: usize) -> Carried {
 const fn crude_level(l: usize) -> Carried {
     Carried {
         restoration_amp_bp: bp_at(&ITEM_ENHANCEMENT_CRUDE, "health_restoration", l),
+        bat_reduce_pct: int_at(&ITEM_ENHANCEMENT_CRUDE, "bat_reduce", l),
+        intelligence_pct: int_at(&ITEM_ENHANCEMENT_CRUDE, "intelligence_pct", l),
         ..NOTHING
     }
 }
@@ -4115,6 +4404,12 @@ const fn crit(d: &ItemData, magic: bool) -> Strike {
 const CRYSTALYS_CRIT: Strike = crit(&ITEM_LESSER_CRIT, false);
 const DAEDALUS_CRIT: Strike = crit(&ITEM_GREATER_CRIT, false);
 const PHANTOM_CRIT: Strike = crit(&ITEM_REVENANTS_BROOCH, true);
+const IMP_CLAW_CRIT: Strike = Strike::Crit {
+    chance_pct: 100,
+    mult_pct: [int(&ITEM_IMP_CLAW, "crit_multiplier"); 4],
+    magic: false,
+    targets: ProcTargets::EnemyUnits,
+};
 
 /// Health regeneration, in hundredths a second, 7.41f's Guardian Greaves gave a wearer below a
 /// quarter of its health (`aura_health_regen_bonus` 14.5), gone from 7.42's script.

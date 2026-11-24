@@ -33,7 +33,8 @@ struct HeroCredit {
 
 impl World {
     /// Hands out the gold that arrives on its own, to every seat: what
-    /// [`passive_gold_by`] owes for this tick of the clock.
+    /// [`passive_gold_by`] owes for this tick of the clock, plus any carried
+    /// `bonus_gpm` (e.g. Greedy neutral enchantment).
     pub fn passive_gold(&mut self) {
         let horn = self.schedule().horn;
         if self.clock() <= horn {
@@ -41,11 +42,20 @@ impl World {
         }
         let since = self.clock() - horn;
         let due = passive_gold_by(since) - passive_gold_by(since - 1);
-        if due == 0 {
-            return;
-        }
-        for seat in self.seats.iter_mut() {
-            seat.earn_gold(due, GoldPool::Reliable);
+        let ticks_per_min = u64::from(rules::TICKS_PER_SECOND) * 60;
+        for index in 0..self.seats.len() {
+            let mut gain = due;
+            if let Some(hero) = self.seats[index].unit
+                && let Some(gpm) = self.stats.get(hero).map(|s| s.bonus_gpm).filter(|&g| g > 0)
+            {
+                let gpm = u64::from(gpm as u32);
+                let now = u64::from(since) * gpm / ticks_per_min;
+                let prev = u64::from(since - 1) * gpm / ticks_per_min;
+                gain += now.saturating_sub(prev) as i32;
+            }
+            if gain > 0 {
+                self.seats[index].earn_gold(gain, GoldPool::Reliable);
+            }
         }
     }
 

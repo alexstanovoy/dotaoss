@@ -153,8 +153,10 @@ pub struct Stats {
     pub true_sight_immune: bool,
     pub pit_blind: bool,
     pub neutral_ward_target: bool,
-    /// Whether it flies: closed ground is nothing to it.
+    /// Whether it flies: closed ground is nothing to it, and it sees over cliffs/trees.
     pub flies: bool,
+    /// Unobstructed movement over cliffs, trees, and units WITHOUT flying vision (Giant's Ring).
+    pub unobstructed_movement: bool,
     pub tree_walking: bool,
     pub forced_move_immune: bool,
     /// Whether it walks through the bodies in its way.
@@ -166,6 +168,16 @@ pub struct Stats {
     /// World units added to every radius of its that an AoE bonus widens: what it carries
     /// ([`Carried::aoe_bonus`](bota_core::Carried::aoe_bonus)).
     pub aoe_bonus: i32,
+    /// Percent added to AoE radii (Dezun Bloodrite).
+    pub aoe_pct: i32,
+    /// Passive reliable gold per minute (Greedy enchantment).
+    pub bonus_gpm: i32,
+    /// Percent bonus item potency (Evolved enchantment, Dormant Curio).
+    pub bonus_potency_pct: i32,
+    /// Bonus magical damage riding on landed attacks against enemy units (Audacious enchantment).
+    pub attack_magic_damage: i32,
+    /// Knockback resistance in basis points (Tough L3, Stonefeather Satchel).
+    pub knockback_resist_bp: i32,
     /// World units added to the reach of its casts: what it carries
     /// ([`Carried::cast_range_bonus`](bota_core::Carried::cast_range_bonus)).
     pub cast_range_bonus: i32,

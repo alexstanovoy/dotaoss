@@ -455,10 +455,14 @@ impl World {
             since: self.tick,
             damage_amp_bp,
         };
+        let kb_resist = self.stats.get(victim).map_or(0, |s| s.knockback_resist_bp);
+        let effective_distance = (i64::from(knockback_distance)
+            * i64::from((rules::NOMINAL_BP - kb_resist).max(0))
+            / i64::from(rules::NOMINAL_BP)) as i32;
         let kb = ModifierKind::SonicWaveKnockback {
             dir_x_milli: wave.dir_x_milli as i16,
             dir_y_milli: wave.dir_y_milli as i16,
-            distance: knockback_distance,
+            distance: effective_distance,
             total_ticks: knockback_ticks,
             step_done: 0,
         };

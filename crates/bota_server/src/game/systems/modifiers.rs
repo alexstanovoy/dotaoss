@@ -90,7 +90,7 @@ pub fn resisted_by(stats: Option<&Stats>, kind: ModifierKind, ticks: u32) -> u32
     }
     let resist = stats
         .map_or(0, |stats| stats.status_resist_bp)
-        .clamp(0, rules::NOMINAL_BP - 1);
+        .clamp(-rules::NOMINAL_BP, rules::NOMINAL_BP - 1);
     let kept =
         i64::from(ticks) * i64::from(rules::NOMINAL_BP - resist) / i64::from(rules::NOMINAL_BP);
     kept.max(1) as u32
@@ -237,7 +237,14 @@ impl World {
     /// script marks `affected_by_aoe_increase` ([`bota_core::is_aoe_value`], an item's
     /// [`ItemData::aoe`](bota_core::ItemData::aoe)).
     pub(crate) fn widened_of(&self, entity: Entity, radius: i32) -> Fixed {
-        rules::units(bota_core::widened(radius, self.aoe_bonus_of(entity)))
+        let flat = bota_core::widened(radius, self.aoe_bonus_of(entity));
+        let pct = self.stats.get(entity).map_or(0, |s| s.aoe_pct);
+        let scaled = if pct > 0 {
+            (i64::from(flat) * i64::from(100 + pct) / 100).clamp(0, i64::from(i32::MAX)) as i32
+        } else {
+            flat
+        };
+        rules::units(scaled)
     }
 
     /// Whether no attack reaches an entity: an ethereal one (Dota's Ghost

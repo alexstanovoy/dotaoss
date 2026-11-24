@@ -47,6 +47,10 @@ pub struct StatsCx<'a> {
     pub viper: &'a crate::game::ViperState,
     /// Whether it is night, which every unit sees by.
     pub night: bool,
+    /// Heroes whose Divine Regalia broke on death (M4).
+    pub broken_regalia: &'a [Entity],
+    /// Dormant Curio next-craft potency boosts per seat (`(slot, bonus_pct)`).
+    pub curio_boost: &'a [(bota_proto::SlotId, i32)],
     /// The one entity to rewrite, for one whose stats change within a tick (an item used that
     /// turns it ethereal); absent for every entity.
     pub only: Option<Entity>,
@@ -79,6 +83,8 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         illusion: illusions,
         viper,
         night,
+        broken_regalia,
+        curio_boost,
         only,
     } = cx;
     for entity in entities
@@ -119,10 +125,16 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             .map_or(rules::NOMINAL_BP, |on_it| fold_applied(&mut now, on_it));
         let ranged = kind.projectile_speed.is_some();
         let holder_slot = owner.get(entity).copied();
-        let carried = inventory
-            .get(entity)
-            .filter(|_| !kind.porter)
-            .map(|bag| super::gear::carried_bonus_for_holder(bag, ranged, illusion, holder_slot));
+        let regalia_broken = broken_regalia.contains(&entity);
+        let carried = inventory.get(entity).filter(|_| !kind.porter).map(|bag| {
+            super::gear::carried_bonus_for_holder_neutral(
+                bag,
+                ranged,
+                illusion,
+                holder_slot,
+                regalia_broken,
+            )
+        });
         // Every percent change of the pace and of the main attack damage is
         // summed and taken once, and flat bonus damage is added after, as
         // Dota works movement speed and attack damage out.
@@ -199,7 +211,20 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         let mut sums = Sums::of(modifiers.get(entity));
         sums.pace.slow_keep_bp = slow_keep;
         if let Some(carried) = carried {
-            add_carried(&mut now, &mut sums, &carried, illusion, night);
+            add_carried(
+                &mut now,
+                &mut sums,
+                &carried,
+                illusion,
+                night,
+                kind.kind == bota_proto::UnitKind::Hero,
+            );
+        }
+        if !illusion
+            && let Some(slot) = holder_slot
+            && let Some(&(_, boost)) = curio_boost.iter().find(|(s, _)| *s == slot)
+        {
+            now.bonus_potency_pct = now.bonus_potency_pct.saturating_add(boost);
         }
         if !illusion
             && seats
@@ -276,6 +301,12 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             }
         }
         add_essence_shift(&mut now, modifiers.get(entity));
+        if let Some(carried) = &carried
+            && carried.intelligence_pct != 0
+        {
+            now.attributes.intelligence = now.attributes.intelligence
+                * Fixed::from_ratio(100 + carried.intelligence_pct, 100);
+        }
         from_attributes(&mut now);
         if talent_magic_resist_pct != 0 {
             let resist_bp = (talent_magic_resist_pct * rules::NOMINAL_BP / 100)
@@ -819,10 +850,61 @@ fn kept<T: Ord + Default>(illusion: bool, bonus: T) -> T {
 
 /// Adds what the inventory proper carries; its flat damage is a bonus, and
 /// an illusion keeps none of it nor of the armor.
-fn add_carried(now: &mut Stats, sums: &mut Sums, carried: &Carried, illusion: bool, night: bool) {
+fn add_carried(
+    now: &mut Stats,
+    sums: &mut Sums,
+    carried: &Carried,
+    illusion: bool,
+    night: bool,
+    is_hero: bool,
+) {
     now.attributes += carried.attributes;
+    if carried.primary_stat != 0 || carried.primary_stat_universal != 0 {
+        match now.primary {
+            Some(bota_proto::Attribute::Strength) => {
+                now.attributes.strength += Fixed::from_int(carried.primary_stat);
+            }
+            Some(bota_proto::Attribute::Agility) => {
+                now.attributes.agility += Fixed::from_int(carried.primary_stat);
+            }
+            Some(bota_proto::Attribute::Intelligence) => {
+                now.attributes.intelligence += Fixed::from_int(carried.primary_stat);
+            }
+            None if is_hero => {
+                now.attributes += Attributes::all(carried.primary_stat_universal);
+            }
+            None => {}
+        }
+    }
     now.aoe_bonus = carried.aoe_bonus;
+    now.aoe_pct = carried.aoe_pct;
     now.cast_range_bonus = carried.cast_range_bonus;
+    now.bonus_gpm = kept(illusion, carried.bonus_gpm);
+    now.bonus_potency_pct = kept(illusion, carried.bonus_potency_pct);
+    now.debuff_amp_pct = now.debuff_amp_pct.saturating_add(carried.debuff_amp_pct);
+    now.attack_magic_damage = kept(illusion, carried.attack_magic_damage);
+    now.knockback_resist_bp =
+        bota_core::resist_both(now.knockback_resist_bp, carried.knockback_resist_bp);
+    if carried.incoming_damage_pct != 0 {
+        now.damage_taken_bp =
+            (i64::from(now.damage_taken_bp) * i64::from(100 + carried.incoming_damage_pct) / 100)
+                .clamp(0, i32::MAX.into()) as i32;
+    }
+    if carried.outgoing_damage_pct != 0 {
+        let delta = kept(illusion, carried.outgoing_damage_pct) * rules::NOMINAL_BP / 100;
+        now.physical_amp_bp += delta;
+        now.magic_amp_bp += delta;
+        now.pure_amp_bp += delta;
+    }
+    if carried.bat_reduce_pct != 0 {
+        let factor = (100 - carried.bat_reduce_pct).clamp(1, 200) as u32;
+        now.attack_time = ((u64::from(now.attack_time) * u64::from(factor)) / 100).max(1) as u32;
+    }
+    if carried.unobstructed {
+        now.unobstructed_movement = true;
+        now.tree_walking = true;
+        now.phased = true;
+    }
     now.max_hp += Fixed::from_int(carried.hp);
     now.max_mana += Fixed::from_int(carried.mana);
     sums.bonus_damage += kept(illusion, carried.damage);
@@ -834,6 +916,10 @@ fn add_carried(now: &mut Stats, sums: &mut Sums, carried: &Carried, illusion: bo
         Fixed::from_int(carried.move_speed + carried.lace_speed + carried.flat_move_speed);
     if night && carried.night_vision != 0 {
         now.vision += Fixed::from_int(carried.night_vision);
+    }
+    if carried.vision_reduce_pct != 0 {
+        let keep = (100 - carried.vision_reduce_pct).clamp(0, 100);
+        now.vision = now.vision * Fixed::from_ratio(keep, 100);
     }
     sums.pace.change(carried.move_speed_pct);
     now.evasion = carried.evasion;
@@ -1615,6 +1701,11 @@ fn add_buff(now: &mut Stats, sums: &mut Sums, buff: &Buff, level: u8, wearer: We
     }
     let accuracy = u8::try_from(of(Stat::AccuracyPct).clamp(0, 100)).unwrap_or(0);
     now.accuracy = now.accuracy.or(Odds::percent(accuracy));
+    let evasion = u8::try_from(of(Stat::EvasionPct).clamp(0, 100)).unwrap_or(0);
+    now.evasion = now.evasion.or(Odds::percent(evasion));
+    now.cast_range_bonus = now
+        .cast_range_bonus
+        .saturating_add(of(Stat::CastRangeBonus));
     now.debuff_amp_pct = now.debuff_amp_pct.saturating_add(of(Stat::DebuffAmpPct));
     now.spell_amp_pct = now.spell_amp_pct.saturating_add(of(Stat::SpellAmpPct));
     now.attack_range += Fixed::from_int(of(Stat::AttackRange));
@@ -1800,12 +1891,18 @@ fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
         pit_blind: kind.pit_blind,
         neutral_ward_target: kind.neutral_ward_target,
         flies: kind.flies,
+        unobstructed_movement: false,
         tree_walking: kind.tree_walking,
         forced_move_immune: kind.forced_move_immune,
         phased: false,
         invulnerable: kind.invulnerable,
         spell_immune: kind.spell_immune,
         aoe_bonus: 0,
+        aoe_pct: 0,
+        bonus_gpm: 0,
+        bonus_potency_pct: 0,
+        attack_magic_damage: 0,
+        knockback_resist_bp: 0,
         cast_range_bonus: 0,
         damage_block: None,
         ethereal: false,
@@ -1878,7 +1975,7 @@ fn scaled(speed: Fixed, pct: i32) -> Fixed {
 
 /// Each resistance source acts on what previous sources left, independently of duration.
 fn resistance_keep<'a>(working: impl Iterator<Item = &'a Modifier>, stat: Stat) -> i32 {
-    let mut values = [0u8; rules::MAX_EFFECTS_PER_UNIT];
+    let mut values = [0i16; rules::MAX_EFFECTS_PER_UNIT];
     let mut count = 0;
     for held in working.take(rules::MAX_EFFECTS_PER_UNIT) {
         let pct = match held.kind {
@@ -1893,16 +1990,16 @@ fn resistance_keep<'a>(working: impl Iterator<Item = &'a Modifier>, stat: Stat) 
             }
             _ => 0,
         }
-        .clamp(0, 100) as u8;
-        if pct > 0 {
+        .clamp(-100, 100) as i16;
+        if pct != 0 {
             values[count] = pct;
             count += 1;
         }
     }
     values[..count].sort_unstable();
     let scale = 1u128 << 64;
-    let keep = values[..count]
-        .iter()
-        .fold(scale, |keep, pct| keep * u128::from(100 - pct) / 100);
+    let keep = values[..count].iter().fold(scale, |keep, &pct| {
+        keep * u128::from((100i32 - i32::from(pct)).max(0) as u32) / 100
+    });
     ((keep * rules::NOMINAL_BP as u128 + scale / 2) / scale) as i32
 }

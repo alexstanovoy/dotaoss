@@ -480,7 +480,7 @@ impl World {
         }
     }
 
-    fn start_linear_push(
+    pub(crate) fn start_linear_push(
         &mut self,
         source: Entity,
         item: ItemId,
@@ -495,6 +495,14 @@ impl World {
         {
             return false;
         }
+        let enemy_push = self.team.get(source) != self.team.get(on);
+        let distance = if enemy_push {
+            let kb_resist = self.stats.get(on).map_or(0, |s| s.knockback_resist_bp);
+            (i64::from(distance) * i64::from((rules::NOMINAL_BP - kb_resist).max(0))
+                / i64::from(rules::NOMINAL_BP)) as i32
+        } else {
+            distance
+        };
         let Some(tf) = self.transform.get(on).copied() else {
             return false;
         };
@@ -1715,7 +1723,7 @@ impl World {
     }
 
     /// Pushes a magical/physical spell damage hit attributed to an item.
-    fn push_item_spell_hit(
+    pub(crate) fn push_item_spell_hit(
         &mut self,
         source: Entity,
         item: ItemId,
@@ -1751,7 +1759,7 @@ impl World {
         });
     }
 
-    fn facing_of(&self, entity: Entity) -> bota_proto::Angle {
+    pub(crate) fn facing_of(&self, entity: Entity) -> bota_proto::Angle {
         self.transform
             .get(entity)
             .map_or(bota_proto::Angle { brads: 0 }, |t| t.facing)
@@ -1760,7 +1768,11 @@ impl World {
 
 /// Normalized integer direction vector (`Fixed`, length ~1.0) from `from` to `to`,
 /// falling back to `fallback_facing` if both points coincide.
-fn direction_or_facing(from: Vec2, to: Vec2, fallback_facing: bota_proto::Angle) -> Vec2 {
+pub(crate) fn direction_or_facing(
+    from: Vec2,
+    to: Vec2,
+    fallback_facing: bota_proto::Angle,
+) -> Vec2 {
     let dx = i64::from(to.x.raw) - i64::from(from.x.raw);
     let dy = i64::from(to.y.raw) - i64::from(from.y.raw);
     let len = bota_core::isqrt64(dx * dx + dy * dy);

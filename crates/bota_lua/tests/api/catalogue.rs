@@ -516,7 +516,9 @@ fn neutral_buff_field(stat: bota_core::Stat) -> Option<(&'static str, i32)> {
         | Stat::AttackProcCreepMagic
         | Stat::AttackRange
         | Stat::Vision
-        | Stat::RestorationAmpPct => return None,
+        | Stat::RestorationAmpPct
+        | Stat::EvasionPct
+        | Stat::CastRangeBonus => return None,
         Stat::RestorationCutPct => ("restoration_reduction", 1),
         Stat::MovePct => ("movement_speed_pct", 1),
         Stat::AttackSpeed => ("bonus_attack_speed", 1),

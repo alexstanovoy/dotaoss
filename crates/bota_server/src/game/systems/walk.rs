@@ -36,7 +36,9 @@ impl World {
 
     /// Movement flight does not imply flying vision.
     pub(crate) fn pathing_flight(&self, entity: Entity) -> bool {
-        self.stats.get(entity).is_some_and(|stats| stats.flies)
+        self.stats
+            .get(entity)
+            .is_some_and(|stats| stats.flies || stats.unobstructed_movement)
             || self.def.get(entity).is_some_and(|def| def.0.pathing_flight)
     }
 

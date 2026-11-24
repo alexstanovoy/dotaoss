@@ -263,6 +263,20 @@ impl Fnv {
             max_damage,
             projectile_speed_bonus,
             kill_stack_cap,
+            bonus_gpm,
+            primary_stat,
+            primary_stat_universal,
+            bonus_potency_pct,
+            debuff_amp_pct,
+            attack_magic_damage,
+            incoming_damage_pct,
+            bat_reduce_pct,
+            intelligence_pct,
+            vision_reduce_pct,
+            knockback_resist_bp,
+            outgoing_damage_pct,
+            aoe_pct,
+            unobstructed,
         } = value;
         let fnv = self
             .attributes(attributes)
@@ -418,10 +432,60 @@ impl Fnv {
         } else {
             fnv.u64(0xFA).int(projectile_speed_bonus as i64)
         };
-        if kill_stack_cap == 0 {
+        let fnv = if kill_stack_cap == 0 {
             fnv
         } else {
             fnv.u64(0xFB).int(kill_stack_cap as i64)
+        };
+        let fnv = if bonus_gpm == 0 {
+            fnv
+        } else {
+            fnv.u64(0xFC).int(bonus_gpm as i64)
+        };
+        let fnv = if primary_stat == 0 && primary_stat_universal == 0 {
+            fnv
+        } else {
+            fnv.u64(0xFD)
+                .int(primary_stat as i64)
+                .int(primary_stat_universal as i64)
+        };
+        let fnv = if bonus_potency_pct == 0 {
+            fnv
+        } else {
+            fnv.u64(0xFE).int(bonus_potency_pct as i64)
+        };
+        let fnv = if debuff_amp_pct == 0 {
+            fnv
+        } else {
+            fnv.u64(0xFF).int(debuff_amp_pct as i64)
+        };
+        let fnv = if attack_magic_damage == 0 && incoming_damage_pct == 0 {
+            fnv
+        } else {
+            fnv.u64(0x100)
+                .int(attack_magic_damage as i64)
+                .int(incoming_damage_pct as i64)
+        };
+        let fnv = if bat_reduce_pct == 0 && intelligence_pct == 0 && vision_reduce_pct == 0 {
+            fnv
+        } else {
+            fnv.u64(0x101)
+                .int(bat_reduce_pct as i64)
+                .int(intelligence_pct as i64)
+                .int(vision_reduce_pct as i64)
+        };
+        let fnv = if knockback_resist_bp == 0 {
+            fnv
+        } else {
+            fnv.u64(0x102).int(knockback_resist_bp as i64)
+        };
+        if outgoing_damage_pct == 0 && aoe_pct == 0 && !unobstructed {
+            fnv
+        } else {
+            fnv.u64(0x103)
+                .int(outgoing_damage_pct as i64)
+                .int(aoe_pct as i64)
+                .flag(unobstructed)
         }
     }
 
@@ -1155,6 +1219,7 @@ impl Fnv {
             } => self.u64(33).int(radius as i64).int(impact_hp_pct as i64),
             UseSpec::StaticCharge => self.u64(34),
             UseSpec::RapierToggle => self.u64(35),
+            UseSpec::NeutralActive => self.u64(36),
         }
     }
 

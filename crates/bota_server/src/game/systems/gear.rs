@@ -430,11 +430,45 @@ pub fn carried_bonus_for_holder(
     illusion: bool,
     holder: Option<SlotId>,
 ) -> Carried {
+    carried_bonus_for_holder_neutral(inventory, ranged, illusion, holder, false)
+}
+
+/// Carried item stats including neutral-slot modifiers (Stonefeather Satchel toggle,
+/// Enchanter's Bauble enchantment amplification, and Divine Regalia broken state).
+pub(crate) fn carried_bonus_for_holder_neutral(
+    inventory: &Inventory,
+    ranged: bool,
+    illusion: bool,
+    holder: Option<SlotId>,
+    regalia_broken: bool,
+) -> Carried {
+    use super::neutral_items_rt::{
+        DIVINE_REGALIA, ENCHANTERS_BAUBLE, STONEFEATHER_SATCHEL, scale_enchantment_carried,
+        stonefeather_bonus,
+    };
+    let bauble = inventory
+        .neutral
+        .as_ref()
+        .filter(|n| n.artifact.id == ENCHANTERS_BAUBLE && !illusion)
+        .map(|n| (n.artifact.level, n.enchantment.level));
+    let stonefeather = inventory
+        .neutral
+        .as_ref()
+        .filter(|n| n.artifact.id == STONEFEATHER_SATCHEL)
+        .map(|n| n.artifact.active);
     let neutral = inventory
         .neutral
         .iter()
-        .flat_map(|slot| [&slot.artifact, &slot.enchantment]);
-    bota_core::carried_bonus(
+        .flat_map(|slot| [&slot.artifact, &slot.enchantment])
+        .filter(|stack| !(regalia_broken && stack.id == DIVINE_REGALIA))
+        .filter(|stack| {
+            !(bauble.is_some()
+                && inventory
+                    .neutral
+                    .as_ref()
+                    .is_some_and(|n| stack.id == n.enchantment.id))
+        });
+    let mut total = bota_core::carried_bonus(
         inventory
             .slots
             .iter()
@@ -450,7 +484,68 @@ pub fn carried_bonus_for_holder(
                 mode: stack.mode,
             }),
         ranged,
-    )
+    );
+    if let Some(active) = stonefeather {
+        let sf = stonefeather_bonus(active);
+        total.flat_move_speed += sf.flat_move_speed;
+        total.armor += sf.armor;
+        total.knockback_resist_bp =
+            bota_core::resist_both(total.knockback_resist_bp, sf.knockback_resist_bp);
+    }
+    if let (Some((art_lvl, ench_lvl)), Some(n)) = (bauble, inventory.neutral.as_ref())
+        && let Some(def) = item_def(n.enchantment.id)
+    {
+        let raw = *def.carried_at(ranged, n.enchantment.level);
+        let scaled = scale_enchantment_carried(raw, art_lvl, ench_lvl);
+        // Merge scaled enchantment stats on top of base carried total.
+        total.attributes += scaled.attributes;
+        total.move_speed = total.move_speed.max(scaled.move_speed);
+        total.flat_move_speed += scaled.flat_move_speed;
+        total.move_speed_pct += scaled.move_speed_pct;
+        total.damage += scaled.damage;
+        total.base_damage_pct += scaled.base_damage_pct;
+        total.attack_speed += scaled.attack_speed;
+        total.armor += scaled.armor;
+        total.hp += scaled.hp;
+        total.hp_pct += scaled.hp_pct;
+        total.mana += scaled.mana;
+        total.mana_pct += scaled.mana_pct;
+        total.hp_regen += scaled.hp_regen;
+        total.mana_regen += scaled.mana_regen;
+        total.evasion = total.evasion.or(scaled.evasion);
+        total.magic_resist_bp =
+            bota_core::resist_both(total.magic_resist_bp, scaled.magic_resist_bp);
+        total.lifesteal_pct += scaled.lifesteal_pct;
+        total.spell_lifesteal_pct += scaled.spell_lifesteal_pct;
+        total.restoration_amp_bp =
+            bota_core::resist_both(total.restoration_amp_bp, scaled.restoration_amp_bp);
+        total.spell_amp_pct += scaled.spell_amp_pct;
+        total.status_resist_bp =
+            bota_core::resist_both(total.status_resist_bp, scaled.status_resist_bp);
+        total.mana_cost_cut_bp =
+            bota_core::resist_both(total.mana_cost_cut_bp, scaled.mana_cost_cut_bp);
+        total.cast_speed_pct += scaled.cast_speed_pct;
+        total.cast_range_bonus += scaled.cast_range_bonus;
+        total.cooldown_cut_bp =
+            bota_core::resist_both(total.cooldown_cut_bp, scaled.cooldown_cut_bp);
+        total.melee_range += scaled.melee_range;
+        total.ranged_range += scaled.ranged_range;
+        total.night_vision += scaled.night_vision;
+        total.max_hp_regen_bp += scaled.max_hp_regen_bp;
+        total.bonus_gpm += scaled.bonus_gpm;
+        total.primary_stat += scaled.primary_stat;
+        total.primary_stat_universal += scaled.primary_stat_universal;
+        total.bonus_potency_pct += scaled.bonus_potency_pct;
+        total.debuff_amp_pct += scaled.debuff_amp_pct;
+        total.attack_magic_damage += scaled.attack_magic_damage;
+        total.incoming_damage_pct += scaled.incoming_damage_pct;
+        total.bat_reduce_pct += scaled.bat_reduce_pct;
+        total.intelligence_pct += scaled.intelligence_pct;
+        total.vision_reduce_pct += scaled.vision_reduce_pct;
+        total.knockback_resist_bp =
+            bota_core::resist_both(total.knockback_resist_bp, scaled.knockback_resist_bp);
+    }
+    total
 }
 
 impl World {
@@ -571,7 +666,21 @@ impl World {
                     };
                 }
                 if let Some(neutral) = bag.neutral.as_mut() {
-                    neutral.artifact.cooldown = neutral.artifact.cooldown.saturating_sub(1);
+                    let water_extra = if neutral.artifact.id
+                        == super::neutral_items_rt::MANA_DRAUGHT
+                        && neutral.artifact.cooldown > 0
+                        && entity_pos.is_some_and(|p| self.ground.water(p))
+                        && let Some(def) = item_def(neutral.artifact.id)
+                    {
+                        let accel = u64::from(def.value_int("water_acceleration").max(0) as u32);
+                        let now = u64::from(self.tick) * accel / 100;
+                        let prev = u64::from(self.tick.saturating_sub(1)) * accel / 100;
+                        now.saturating_sub(prev) as u32
+                    } else {
+                        0
+                    };
+                    neutral.artifact.cooldown =
+                        neutral.artifact.cooldown.saturating_sub(1 + water_extra);
                     neutral.enchantment.cooldown = neutral.enchantment.cooldown.saturating_sub(1);
                 }
                 bag.lapse_with(|stack| expired.push((entity, stack)));

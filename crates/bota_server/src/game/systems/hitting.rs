@@ -122,6 +122,8 @@ pub struct HitCx<'a> {
     pub illusion: &'a Table<Illusion>,
     /// Active Requiem of Souls lines: returning Scepter lines accumulate heal for arrival.
     pub requiem_line: &'a mut Table<crate::game::RequiemLine>,
+    /// Neutral artifact runtime defenses (Safety Bubble barrier, Prophet's Pendulum delay).
+    pub neutral_items_rt: &'a mut super::neutral_items_rt::NeutralItemsState,
     /// Whether every cooldown comes to nothing (`-wtf`).
     pub wtf: bool,
 }
@@ -159,6 +161,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         inventory,
         illusion,
         requiem_line,
+        neutral_items_rt,
         wtf,
     } = cx;
     while let Some(mut blow) = hits.pop_front() {
@@ -279,6 +282,26 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                 hits.push_back(riding_magic(&blow, damage, rider.item, amp_bp));
             }
         }
+        // Attacker-side attack magic damage (Audacious neutral enchantment: +80 magic on attack).
+        if blow.attack
+            && !blow.removal
+            && struck.foe
+            && struck.kind.is_some_and(|k| {
+                !kind_def(k).structure && !matches!(k, UnitKind::Ward | UnitKind::Courier)
+            })
+            && let Some(src) = blow.source
+            && let Some(atk_magic) = stats
+                .get(src)
+                .map(|s| s.attack_magic_damage)
+                .filter(|&d| d > 0)
+        {
+            hits.push_back(riding_magic(
+                &blow,
+                atk_magic,
+                super::neutral_items_rt::ENHANCEMENT_AUDACIOUS,
+                rules::NOMINAL_BP,
+            ));
+        }
         // Target-side attack magic procs (e.g. Bloodthorn Soul Rend: +50 from heroes, +20 from creeps).
         if blow.attack && !blow.removal {
             let from_hero = blow
@@ -364,6 +387,15 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                     modifiers.get_mut(blow.target),
                     guard,
                     blocked_off,
+                );
+                let taken = crate::game::World::soak_neutral_defenses(
+                    neutral_items_rt,
+                    inventory,
+                    illusion,
+                    blow.target,
+                    taken,
+                    blow.removal,
+                    tick,
                 );
                 let applied = bite(hp, taken, spared);
                 (Fixed::from_int(applied), applied, stolen)
@@ -848,10 +880,26 @@ impl MagicGuard<'_> {
             stack.touched = true;
             stack.disassemble_until = 0;
             stack.spend_one();
-            if stack.charges == 0 {
+            if def.charges > 0 && stack.charges == 0 {
                 *held = None;
             }
             return taken - guard.amount.clamp(0, taken.max(0));
+        }
+        if let Some(neutral) = bag.neutral.as_mut() {
+            let stack = &mut neutral.artifact;
+            if stack.mute == 0
+                && stack.cooldown == 0
+                && let Some(def) = item_def(stack.id)
+                && let Some(guard) = def.magic_block
+                && dealt >= guard.min_damage
+            {
+                stack.cooldown = if self.wtf {
+                    0
+                } else {
+                    cooldown_after(def.cooldown, cooldown_rate_bp.max(1))
+                };
+                return taken - guard.amount.clamp(0, taken.max(0));
+            }
         }
         taken
     }

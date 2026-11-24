@@ -129,12 +129,20 @@ impl World {
             return;
         }
         let per_source = effect_def(template.effect).is_some_and(|effect| effect.per_source);
-        let fresh = !self.modifiers.get(target).is_some_and(|on_it| {
-            on_it.active().any(|held| {
-                held.kind.effect_id() == template.effect
-                    && (!per_source || held.source == Some(user))
-            })
-        });
+        let matches_grant = |held: &Modifier| {
+            matches!(
+                held.kind,
+                ModifierKind::ItemBuff {
+                    item: held_item,
+                    index: held_index,
+                    ..
+                } if held_item == item && held_index == index
+            ) && (!per_source || held.source == Some(user))
+        };
+        let fresh = !self
+            .modifiers
+            .get(target)
+            .is_some_and(|on_it| on_it.active().any(matches_grant));
         let mut kind = template.kind(item, index, self.tick, false);
         if let Some(block) = template.active_damage_block
             && let ModifierKind::ItemBuff { ref mut amount, .. } = kind
@@ -173,12 +181,7 @@ impl World {
             && let Some(radius) = self
                 .modifiers
                 .get(target)
-                .and_then(|on_it| {
-                    on_it.active().find(|held| {
-                        held.kind.effect_id() == template.effect
-                            && (!per_source || held.source == Some(user))
-                    })
-                })
+                .and_then(|on_it| on_it.active().find(|held| matches_grant(held)))
                 .and_then(|held| held.cached_radius)
         {
             self.steal_movement(target, item, steal, radius);
@@ -505,8 +508,14 @@ impl World {
             .get(target)
             .and_then(|on_it| {
                 on_it.active().find(|held| {
-                    held.kind.effect_id() == template.effect
-                        && (!per_source || held.source == Some(user))
+                    matches!(
+                        held.kind,
+                        ModifierKind::ItemBuff {
+                            item: held_item,
+                            index: held_index,
+                            ..
+                        } if held_item == item && held_index == index
+                    ) && (!per_source || held.source == Some(user))
                 })
             })
             .copied();

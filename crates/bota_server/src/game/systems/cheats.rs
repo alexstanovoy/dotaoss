@@ -831,6 +831,7 @@ impl World {
         }
         // The same hero starts over: nothing learned, carried or worn.
         let Some(unit) = self.seats[seat].unit else {
+            self.clear_neutral_items_rt_slot(slot);
             let unit = self.spawn_hero(team, at, slot, hero);
             if self.seats[seat].created {
                 self.set_order(unit, UnitOrder::Stand);
@@ -840,6 +841,7 @@ impl World {
             return;
         };
         self.detach_body(unit);
+        self.clear_neutral_items_rt_for(unit, Some(slot), false);
         let mut changes = super::restoration::Changes::of(self.modifiers.get(unit));
         if let Some(on_it) = self.modifiers.get(unit) {
             for held in on_it.active() {
@@ -886,9 +888,11 @@ impl World {
         }
         for unit in driven {
             self.detach_body(unit);
+            self.clear_neutral_items_rt_for(unit, Some(slot), false);
             self.despawn(unit);
         }
         self.seats.remove(index);
+        self.clear_neutral_items_rt_slot(slot);
         if index < self.neutral_crafting.seats.len() {
             self.neutral_crafting.seats.remove(index);
         }

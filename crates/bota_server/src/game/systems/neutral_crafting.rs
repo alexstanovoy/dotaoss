@@ -232,6 +232,10 @@ impl World {
         if let Some(hero) = self.seats[index].unit
             && let Some(bag) = self.inventory.get_mut(hero)
         {
+            let had_curio = bag
+                .neutral
+                .as_ref()
+                .is_some_and(|n| n.artifact.id == super::neutral_items_rt::DORMANT_CURIO);
             let mut art_stack = ItemStack::granted(artifact_id, slot, self.tick, 0);
             art_stack.level = offer.tier;
             let mut ench_stack = ItemStack::granted(ench.item, slot, self.tick, 0);
@@ -241,6 +245,15 @@ impl World {
                 enchantment: ench_stack,
                 tier: offer.tier,
             });
+            self.neutral_items_rt.broken_regalia.retain(|&e| e != hero);
+            if had_curio {
+                let bonus = bota_core::item_def(super::neutral_items_rt::DORMANT_CURIO)
+                    .map_or(30, |d| d.value_int("item_potency"));
+                self.neutral_items_rt
+                    .curio_boost
+                    .retain(|&(s, _)| s != slot);
+                self.neutral_items_rt.curio_boost.push((slot, bonus));
+            }
             self.refresh_stats_of(hero);
         }
         self.ensure_neutral_offers();

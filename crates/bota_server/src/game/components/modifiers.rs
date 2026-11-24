@@ -134,7 +134,14 @@ fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
             spell_effect(had) == spell_effect(ability)
                 && (!ability.per_source() || held.source == fresh.source)
         }
-        (ModifierKind::ItemBuff { .. }, ModifierKind::ItemBuff { .. }) => {
+        (
+            ModifierKind::ItemBuff {
+                item: had_item,
+                index: had_index,
+                ..
+            },
+            ModifierKind::ItemBuff { item, index, .. },
+        ) => {
             let fresh_family =
                 bota_core::item_modifier(fresh.kind).and_then(|template| template.lockout_family);
             let held_family =
@@ -143,7 +150,10 @@ fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
                 return true;
             }
             let effect = fresh.kind.effect_id();
+            let same_origin = (had_item == item && had_index == index)
+                || (!bota_core::is_neutral_item(had_item) && !bota_core::is_neutral_item(item));
             held.kind.effect_id() == effect
+                && same_origin
                 && (!bota_core::effect_def(effect).is_some_and(|def| def.per_source)
                     || held.source == fresh.source)
         }
@@ -200,7 +210,10 @@ impl Modifiers {
     /// those [`per_source`](bota_core::NeutralAbility::per_source) keeps
     /// apart). Its time left is its full length from here.
     pub fn put(&mut self, mut modifier: Modifier) {
-        let effect = modifier.kind.effect_id();
+        let prev_kind = self
+            .active()
+            .find(|held| replaces(&modifier, held))
+            .map(|held| held.kind);
         if let ModifierKind::ItemBuff {
             item,
             index,
@@ -212,12 +225,11 @@ impl Modifiers {
             if (template.pulse.is_some()
                 || template.collection_period.is_some()
                 || template.movement_steal.is_some())
-                && let Some(previous) = self.active().find(|held| held.kind.effect_id() == effect)
-                && let ModifierKind::ItemBuff {
+                && let Some(ModifierKind::ItemBuff {
                     since: began,
                     amount: pending,
                     ..
-                } = previous.kind
+                }) = prev_kind
             {
                 *since = began;
                 if template.collection_period.is_some() {

@@ -1432,13 +1432,44 @@ fn every_new_neutral_item_and_level_propagates_its_carried_stats_to_the_hero() {
                 let after = *world.stats.get(hero).expect("after stats");
                 let tag = format!("{} (id={raw_id}) L{level} ranged={ranged}", def.key);
 
-                let mut expected_hp = base.max_hp + Fixed::from_int(carried.hp);
+                let mut expected_attr = base.attributes + carried.attributes;
+                if carried.primary_stat != 0 {
+                    match base.primary {
+                        Some(bota_proto::Attribute::Strength) => {
+                            expected_attr.strength += Fixed::from_int(carried.primary_stat);
+                        }
+                        Some(bota_proto::Attribute::Agility) => {
+                            expected_attr.agility += Fixed::from_int(carried.primary_stat);
+                        }
+                        Some(bota_proto::Attribute::Intelligence) => {
+                            expected_attr.intelligence += Fixed::from_int(carried.primary_stat);
+                        }
+                        None => {}
+                    }
+                }
+                if carried.intelligence_pct != 0 {
+                    expected_attr.intelligence = expected_attr.intelligence
+                        * Fixed::from_ratio(100 + carried.intelligence_pct, 100);
+                }
+                let attr_hp_delta = bota_core::strength_health(expected_attr.strength)
+                    - bota_core::strength_health(base.attributes.strength);
+                let attr_mana_delta = bota_core::intelligence_mana(expected_attr.intelligence)
+                    - bota_core::intelligence_mana(base.attributes.intelligence);
+                let attr_armor_delta = bota_core::agility_armor(expected_attr)
+                    - bota_core::agility_armor(base.attributes);
+                let attr_as_delta = bota_core::agility_attack_speed(expected_attr)
+                    - bota_core::agility_attack_speed(base.attributes);
+                let attr_dmg_delta = bota_core::primary_damage(expected_attr, base.primary)
+                    - bota_core::primary_damage(base.attributes, base.primary);
+
+                let mut expected_hp = base.max_hp + Fixed::from_int(carried.hp + attr_hp_delta);
                 if carried.hp_pct != 0 {
                     expected_hp += expected_hp * Fixed::from_ratio(carried.hp_pct, 100);
                 }
                 assert_eq!(after.max_hp, expected_hp, "{tag}: max_hp");
 
-                let mut expected_mana = base.max_mana + Fixed::from_int(carried.mana);
+                let mut expected_mana =
+                    base.max_mana + Fixed::from_int(carried.mana + attr_mana_delta);
                 if carried.mana_pct != 0 {
                     expected_mana += expected_mana * Fixed::from_ratio(carried.mana_pct, 100);
                 }
@@ -1460,13 +1491,18 @@ fn every_new_neutral_item_and_level_propagates_its_carried_stats_to_the_hero() {
                         "{tag}: mana_regen"
                     );
                 }
+                let main_dmg = base.damage + attr_dmg_delta;
                 let expected_damage =
-                    base.damage + base.damage * carried.base_damage_pct / 100 + carried.damage;
+                    main_dmg + main_dmg * carried.base_damage_pct / 100 + carried.damage;
                 assert_eq!(after.damage, expected_damage, "{tag}: damage");
-                assert_eq!(after.armor - base.armor, carried.armor, "{tag}: armor");
+                assert_eq!(
+                    after.armor - base.armor,
+                    carried.armor + attr_armor_delta,
+                    "{tag}: armor"
+                );
                 assert_eq!(
                     after.attack_speed - base.attack_speed,
-                    Fixed::from_int(carried.attack_speed),
+                    Fixed::from_int(carried.attack_speed) + attr_as_delta,
                     "{tag}: attack_speed"
                 );
                 if carried.move_speed != 0
@@ -2330,5 +2366,685 @@ fn enemy_neutral_equipped_and_cooldown_reappear_after_fog_reentry() {
             .iter()
             .any(|e| matches!(e, EventKind::NeutralSlotState { slot, .. } if *slot == RADIANT)),
         "Dire must receive Radiant NeutralSlotState again after seen -> fogged -> seen: {dire_again:?}"
+    );
+}
+
+// ── Wave F4b: Neutral Enchantments (7/7) & Tier 1-4 Neutral Artifacts ───────
+
+fn equip_neutral_pair(
+    world: &mut World,
+    hero: Entity,
+    slot: SlotId,
+    art_key: &str,
+    ench_key: &str,
+    ench_level: u8,
+) {
+    let art_id = item_by_key(art_key).unwrap_or_else(|| panic!("missing {art_key}"));
+    let ench_id = item_by_key(ench_key).unwrap_or_else(|| panic!("missing {ench_key}"));
+    let mut art = crate::game::ItemStack::granted(art_id, slot, world.tick, 0);
+    art.level = 1;
+    let mut ench = crate::game::ItemStack::granted(ench_id, slot, world.tick, 0);
+    ench.level = ench_level;
+    world.inventory.get_mut(hero).expect("bag").neutral = Some(crate::game::NeutralSlot {
+        artifact: art,
+        enchantment: ench,
+        tier: 1,
+    });
+    world.settle();
+}
+
+#[test]
+fn f4b_all_seven_broken_enchantments_work_end_to_end() {
+    // 1. Greedy: +80 GPM reliable gold over 60s (1800 ticks).
+    let mut world = duel_world(true, 101);
+    start_game(&mut world);
+    let rad = hero_of(&world, RADIANT);
+    let dire = hero_of(&world, DIRE);
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_chipped_vest",
+        "item_enhancement_greedy",
+        1,
+    );
+    assert_eq!(world.stats.get(rad).unwrap().bonus_gpm, 80);
+    let rad_before = world.seats[0].gold;
+    let dire_before = world.seats[1].gold;
+    for _ in 0..1800 {
+        world.tick += 1;
+        world.passive_gold();
+    }
+    let rad_gain = world.seats[0].gold - rad_before;
+    let dire_gain = world.seats[1].gold - dire_before;
+    assert_eq!(
+        rad_gain - dire_gain,
+        80,
+        "Greedy must grant exact +80 GPM over 60s"
+    );
+
+    // 2. Evolved: +20 primary stat + 20% bonus_potency.
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_chipped_vest",
+        "item_enhancement_evolved",
+        1,
+    );
+    let evolved_st = *world.stats.get(rad).unwrap();
+    assert_eq!(evolved_st.bonus_potency_pct, 20);
+    let base_agi = world.stats.get(dire).unwrap().attributes.agility;
+    assert_eq!(
+        evolved_st.attributes.agility - base_agi,
+        Fixed::from_int(20)
+    );
+
+    // 3. Timeless: +10% spell amp & +15% debuff amp.
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_chipped_vest",
+        "item_enhancement_timeless",
+        1,
+    );
+    let timeless_st = *world.stats.get(rad).unwrap();
+    assert_eq!(timeless_st.spell_amp_pct, 10);
+    assert_eq!(timeless_st.debuff_amp_pct, 15);
+
+    // 4. Audacious: +100 AS, +80 attack magic damage, +10% incoming damage amp.
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_chipped_vest",
+        "item_enhancement_audacious",
+        1,
+    );
+    let aud_st = *world.stats.get(rad).unwrap();
+    assert_eq!(aud_st.attack_magic_damage, 80);
+    assert_eq!(aud_st.damage_taken_bp, 11_000);
+
+    // 5. Crude: BAT reduction 7%/12% & -9% intelligence.
+    let base_bat = world.stats.get(dire).unwrap().attack_time;
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_chipped_vest",
+        "item_enhancement_crude",
+        2,
+    );
+    let crude_st = *world.stats.get(rad).unwrap();
+    assert_eq!(crude_st.attack_time, base_bat * 88 / 100);
+    assert!(
+        crude_st.attributes.intelligence < world.stats.get(dire).unwrap().attributes.intelligence
+    );
+
+    // 6. Manic: -18% BAT, +20% cast speed, -20% vision.
+    let base_vision = world.stats.get(dire).unwrap().vision;
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_chipped_vest",
+        "item_enhancement_manic",
+        1,
+    );
+    let manic_st = *world.stats.get(rad).unwrap();
+    assert_eq!(manic_st.attack_time, base_bat * 82 / 100);
+    assert_eq!(manic_st.cast_speed_pct, 20);
+    assert_eq!(manic_st.vision, base_vision * Fixed::from_ratio(80, 100));
+
+    // 7. Tough L3: 40% knockback resistance.
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_chipped_vest",
+        "item_enhancement_tough",
+        3,
+    );
+    assert_eq!(world.stats.get(rad).unwrap().knockback_resist_bp, 4000);
+}
+
+#[test]
+fn f4b_tier1_and_tier2_neutral_artifacts_work() {
+    let mut world = duel_world(true, 102);
+    start_game(&mut world);
+    let rad = hero_of(&world, RADIANT);
+    let dire = hero_of(&world, DIRE);
+    let start_pos = world.pos(rad).unwrap();
+
+    // Pogo Stick: leaps forward ~350u.
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_pogo_stick",
+        "item_enhancement_vital",
+        1,
+    );
+    assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
+    run(&mut world, 15);
+    assert_ne!(
+        world.pos(rad).unwrap(),
+        start_pos,
+        "Pogo Stick must move hero"
+    );
+
+    // Stonefeather Satchel: toggle Feathers (+15 MS) <-> Stones (+5 armor, +30% KB resist).
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_stonefeather_satchel",
+        "item_enhancement_vital",
+        1,
+    );
+    let feathers_ms = world.stats.get(rad).unwrap().move_speed;
+    let feathers_armor = world.stats.get(rad).unwrap().armor;
+    assert_eq!(world.stats.get(rad).unwrap().knockback_resist_bp, 0);
+    assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
+    world.settle();
+    assert!(world.stats.get(rad).unwrap().move_speed < feathers_ms);
+    assert_eq!(
+        world.stats.get(rad).unwrap().armor - feathers_armor,
+        Fixed::from_int(5)
+    );
+    assert_eq!(world.stats.get(rad).unwrap().knockback_resist_bp, 3000);
+
+    // Forager's Kit: grants +30 reliable gold on channel completion (not at begin_item).
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_foragers_kit",
+        "item_enhancement_vital",
+        1,
+    );
+    let gold_before = world.seats[0].gold;
+    assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
+    assert_eq!(
+        world.seats[0].gold, gold_before,
+        "Forager's Kit must not grant gold before channel completes"
+    );
+    let fk_def = item_def(item_by_key("item_foragers_kit").unwrap()).unwrap();
+    world.use_completes(rad, bota_proto::NEUTRAL_SLOT, fk_def);
+    assert_eq!(world.seats[0].gold, gold_before + 30);
+
+    // Seeds of Serenity: spawns healing zone and heals damaged hero.
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_seeds_of_serenity",
+        "item_enhancement_vital",
+        1,
+    );
+    world.health.get_mut(rad).unwrap().hp = Fixed::from_int(100);
+    let pos = world.pos(rad).unwrap();
+    assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::Pos(pos)));
+    assert_eq!(world.neutral_items_rt.seeds_zones.len(), 1);
+    run(&mut world, 30);
+    assert!(world.health.get(rad).unwrap().hp > Fixed::from_int(100));
+
+    // Mana Draught: restores mana over time.
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_mana_draught",
+        "item_enhancement_vital",
+        1,
+    );
+    world.mana.get_mut(rad).unwrap().mana = Fixed::ZERO;
+    assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
+    run(&mut world, 60);
+    assert!(world.mana.get(rad).unwrap().mana > Fixed::from_int(20));
+
+    // Safety Bubble: soaks up to 125 damage.
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_safety_bubble",
+        "item_enhancement_vital",
+        1,
+    );
+    run(&mut world, 2);
+    let hp_before = world.health.get(rad).unwrap().hp;
+    world.push_hit(Some(dire), rad, 100, DamageKind::Pure, None);
+    run(&mut world, 1);
+    assert!(
+        world.health.get(rad).unwrap().hp >= hp_before,
+        "Safety Bubble must soak 100 Pure damage completely"
+    );
+    assert_eq!(
+        world
+            .neutral_items_rt
+            .safety_bubbles
+            .iter()
+            .find(|b| b.entity == rad)
+            .unwrap()
+            .left,
+        25,
+        "Safety Bubble must have 25 barrier left after soaking 100 of 125"
+    );
+
+    // Metamorphic Mandible: +40% MR, +15% MS, -30% base armor.
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_metamorphic_mandible",
+        "item_enhancement_vital",
+        1,
+    );
+    let mr_before = world.stats.get(rad).unwrap().magic_resist_bp;
+    assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
+    world.settle();
+    assert!(world.stats.get(rad).unwrap().magic_resist_bp > mr_before);
+
+    // Partisan's Brand: +7% outgoing damage amp.
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_partisans_brand",
+        "item_enhancement_vital",
+        1,
+    );
+    assert_eq!(world.stats.get(rad).unwrap().physical_amp_bp, 10_700);
+}
+
+#[test]
+fn f4b_tier3_and_tier4_neutral_artifacts_and_broken_regalia() {
+    let mut world = duel_world(true, 103);
+    start_game(&mut world);
+    let rad = hero_of(&world, RADIANT);
+    let dire = hero_of(&world, DIRE);
+    let rad_pos = world.pos(rad).unwrap();
+    // Place Dire right next to Radiant for aura & combat tests.
+    world.transform.get_mut(dire).unwrap().pos =
+        Vec2::from_ints(rad_pos.x.to_int() + 200, rad_pos.y.to_int());
+    world.settle();
+
+    // Ceremonial Robe: -10% status resist & -10% magic resist enemy aura!
+    let dire_mr_before = world.stats.get(dire).unwrap().magic_resist_bp;
+    let dire_sr_before = world.stats.get(dire).unwrap().status_resist_bp;
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_ceremonial_robe",
+        "item_enhancement_vital",
+        1,
+    );
+    run(&mut world, 2);
+    assert!(
+        world.stats.get(dire).unwrap().magic_resist_bp < dire_mr_before,
+        "Ceremonial Robe aura must lower enemy magic resistance"
+    );
+    assert!(
+        world.stats.get(dire).unwrap().status_resist_bp < dire_sr_before,
+        "Ceremonial Robe aura must lower enemy status resistance"
+    );
+
+    // Dandelion Amulet: blocks 300 magic damage >= 75 and stays in neutral slot!
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_dandelion_amulet",
+        "item_enhancement_vital",
+        1,
+    );
+    let hp_before = world.health.get(rad).unwrap().hp;
+    world.push_hit(Some(dire), rad, 200, DamageKind::Magical, None);
+    run(&mut world, 1);
+    assert_eq!(
+        world.health.get(rad).unwrap().hp,
+        hp_before,
+        "Dandelion Amulet must block 200 magic damage completely"
+    );
+    assert!(
+        world
+            .inventory
+            .get(rad)
+            .unwrap()
+            .neutral
+            .as_ref()
+            .unwrap()
+            .artifact
+            .cooldown
+            > 0,
+        "Dandelion Amulet must go on cooldown after blocking"
+    );
+
+    // Harmonizer: 7% mana cost cut + 9% spell lifesteal.
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_harmonizer",
+        "item_enhancement_vital",
+        1,
+    );
+    assert_eq!(world.stats.get(rad).unwrap().mana_cost_rate_bp, 9_300);
+    assert_eq!(world.stats.get(rad).unwrap().spell_lifesteal_pct, 9);
+
+    // Enchanter's Bauble: amplifies enchantment stats!
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_chipped_vest",
+        "item_enhancement_fleetfooted",
+        1,
+    );
+    let ms_normal = world.stats.get(rad).unwrap().move_speed;
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_enchanters_bauble",
+        "item_enhancement_fleetfooted",
+        1,
+    );
+    assert!(
+        world.stats.get(rad).unwrap().move_speed > ms_normal,
+        "Enchanter's Bauble must amplify enchantment movement speed"
+    );
+
+    // Minotaur Horn: grants Debuff Immunity + 60% MR for 3s!
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_minotaur_horn",
+        "item_enhancement_vital",
+        1,
+    );
+    assert!(!world.stats.get(rad).unwrap().spell_immune);
+    assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
+    world.settle();
+    assert!(
+        world.stats.get(rad).unwrap().spell_immune,
+        "Minotaur Horn must grant Debuff Immunity"
+    );
+
+    // Giant's Ring: grants unobstructed movement WITHOUT flying vision!
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_giants_ring",
+        "item_enhancement_vital",
+        1,
+    );
+    let gr_st = *world.stats.get(rad).unwrap();
+    assert!(!gr_st.flies, "Giant's Ring must NOT grant flying vision");
+    assert!(
+        gr_st.unobstructed_movement && gr_st.tree_walking && gr_st.phased,
+        "Giant's Ring must grant unobstructed movement, tree walking, and phased"
+    );
+    assert!(
+        world.pathing_flight(rad),
+        "Giant's Ring carrier must have pathing_flight for cliffs/trees"
+    );
+
+    // Helm of the Hivemind: +120 cast range, -8% max HP, +80 cast range aura.
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_helm_of_the_hivemind",
+        "item_enhancement_vital",
+        1,
+    );
+    run(&mut world, 2);
+    assert_eq!(world.stats.get(rad).unwrap().cast_range_bonus, 200);
+
+    // Dezun Bloodrite: +20% AoE radius.
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_dezun_bloodrite",
+        "item_enhancement_vital",
+        1,
+    );
+    assert_eq!(world.stats.get(rad).unwrap().aoe_pct, 20);
+    assert_eq!(world.widened_of(rad, 500), Fixed::from_int(600));
+
+    // Riftshadow Prism: spawns 1 illusion on use.
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_riftshadow_prism",
+        "item_enhancement_vital",
+        1,
+    );
+    let count_before = world.entities.iter().count();
+    assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
+    assert_eq!(world.entities.iter().count(), count_before + 1);
+
+    // M4: Divine Regalia (+25% outgoing damage) breaks on hero death!
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_divine_regalia",
+        "item_enhancement_vital",
+        1,
+    );
+    assert_eq!(world.stats.get(rad).unwrap().physical_amp_bp, 12_500);
+    let mut ev = Vec::new();
+    world.bury(vec![(rad, Some(dire))], &mut ev);
+    world.settle();
+    assert_eq!(
+        world.stats.get(rad).unwrap().physical_amp_bp,
+        10_000,
+        "Divine Regalia must lose its +25% outgoing damage after hero death (M4)"
+    );
+}
+
+#[test]
+fn f4b_ro_review_regressions_coexistence_sr_bauble_ledger_cleanup_and_dispel() {
+    let mut world = duel_world(true, 104);
+    start_game(&mut world);
+    let rad = hero_of(&world, RADIANT);
+    let dire = hero_of(&world, DIRE);
+    let rad_pos = world.pos(rad).unwrap();
+    world.transform.get_mut(dire).unwrap().pos =
+        Vec2::from_ints(rad_pos.x.to_int() + 200, rad_pos.y.to_int());
+    world.settle();
+
+    // 1. Ceremonial Robe negative status resistance actually extends debuff durations by +10%!
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_ceremonial_robe",
+        "item_enhancement_vital",
+        1,
+    );
+    run(&mut world, 2);
+    assert_eq!(world.stats.get(dire).unwrap().status_resist_bp, -1000);
+    world.put_modifier(
+        dire,
+        crate::game::Modifier::new(bota_core::ModifierKind::Stunned, Some(rad), None, Some(100)),
+    );
+    let extended = world
+        .modifiers
+        .get(dire)
+        .unwrap()
+        .active()
+        .find(|m| m.kind == bota_core::ModifierKind::Stunned)
+        .and_then(|m| m.ticks_left);
+    assert_eq!(
+        extended,
+        Some(110),
+        "Ceremonial Robe -10% status resist must extend 100-tick stun to 110 ticks"
+    );
+
+    // 2. EffectId coexistence: Veil of Discord + Vile Phial AND Pavise + Idol of Scree'auk coexist!
+    let veil_id = item_by_key("item_veil_of_discord").unwrap();
+    let veil_def = item_def(veil_id).unwrap();
+    let vile_id = item_by_key("item_vile_phial").unwrap();
+    let vile_def = item_def(vile_id).unwrap();
+    world.grant_modifier(rad, dire, (veil_id, veil_def), 0);
+    world.grant_modifier(rad, dire, (vile_id, vile_def), 0);
+    let dire_mods = world.modifiers.get(dire).unwrap();
+    assert!(
+        dire_mods.active().any(
+            |m| matches!(m.kind, bota_core::ModifierKind::ItemBuff { item, .. } if item == veil_id)
+        ) && dire_mods.active().any(
+            |m| matches!(m.kind, bota_core::ModifierKind::ItemBuff { item, .. } if item == vile_id)
+        ),
+        "Veil of Discord and Vile Phial must coexist without overwriting each other"
+    );
+
+    let pavise_id = item_by_key("item_pavise").unwrap();
+    let pavise_def = item_def(pavise_id).unwrap();
+    let idol_id = item_by_key("item_idol_of_screeauk").unwrap();
+    let idol_def = item_def(idol_id).unwrap();
+    world.grant_modifier(rad, rad, (pavise_id, pavise_def), 0);
+    world.grant_modifier(rad, rad, (idol_id, idol_def), 0);
+    let rad_mods = world.modifiers.get(rad).unwrap();
+    assert!(
+        rad_mods
+            .active()
+            .any(|m| matches!(m.kind, bota_core::ModifierKind::ItemBuff { item, .. } if item == pavise_id))
+            && rad_mods
+                .active()
+                .any(|m| matches!(m.kind, bota_core::ModifierKind::ItemBuff { item, .. } if item == idol_id)),
+        "Pavise and Idol of Scree'auk must coexist without overwriting each other"
+    );
+
+    // 3. Enchanter's Bauble preserves & scales Quickened L3 evasion!
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_enchanters_bauble",
+        "item_enhancement_quickened",
+        3,
+    );
+    assert!(
+        world.stats.get(rad).unwrap().evasion != bota_core::Odds::NEVER,
+        "Enchanter's Bauble must not drop Quickened L3 evasion"
+    );
+
+    // 4. Red Ledger only pays bonus gold when target is marked!
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_red_ledger",
+        "item_enhancement_vital",
+        1,
+    );
+    let gold_unmarked_before = world.seats[0].gold;
+    world.on_hero_death_neutral(dire, Some(rad), 0);
+    assert_eq!(
+        world.seats[0].gold, gold_unmarked_before,
+        "Red Ledger must NOT pay bonus gold for an unmarked hero death"
+    );
+    assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
+    assert!(
+        world
+            .neutral_items_rt
+            .red_ledger_marks
+            .iter()
+            .any(|&(s, t)| s == RADIANT && t == dire)
+    );
+    world.on_hero_death_neutral(dire, Some(rad), 0);
+    assert_eq!(
+        world.seats[0].gold,
+        gold_unmarked_before + 50,
+        "Red Ledger must pay +50 base gold for a marked hero death"
+    );
+
+    // 5. Basic dispel drops Jidi Pollen Bag / Vile Phial NeutralDot immediately!
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_jidi_pollen_bag",
+        "item_enhancement_vital",
+        1,
+    );
+    assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
+    assert_eq!(world.neutral_items_rt.dots.len(), 1);
+    world.dispel(
+        dire,
+        crate::game::Dispel::Debuffs,
+        crate::game::DispelPower::Basic,
+    );
+    world.tick_neutral_items_rt();
+    assert!(
+        world.neutral_items_rt.dots.is_empty(),
+        "Basic dispel must drop Jidi Pollen Bag NeutralDot immediately"
+    );
+
+    // 6. ResetHero clears all NeutralItemsState for the reset hero (incl. broken_regalia & curio_boost)!
+    world.neutral_items_rt.broken_regalia.push(rad);
+    world.neutral_items_rt.curio_boost.push((RADIANT, 30));
+    give(
+        &mut world,
+        RADIANT,
+        Order::Cheat {
+            cheat: Cheat::ResetHero,
+        },
+    );
+    assert!(!world.neutral_items_rt.broken_regalia.contains(&rad));
+    assert!(
+        !world
+            .neutral_items_rt
+            .curio_boost
+            .iter()
+            .any(|&(s, _)| s == RADIANT)
+    );
+
+    // 7. Crella's Crozier works cleanly alongside Helm of the Hivemind (EffectId 124)
+    //    and Crippling Crossbow (EffectId 125) without colliding in put/grant/stack_item_buff!
+    let rad_pos = world.pos(rad).unwrap();
+    world.transform.get_mut(dire).unwrap().pos =
+        Vec2::from_ints(rad_pos.x.to_int() + 150, rad_pos.y.to_int());
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_helm_of_the_hivemind",
+        "item_enhancement_vital",
+        1,
+    );
+    run(&mut world, 2);
+    let crossbow_id = item_by_key("item_crippling_crossbow").unwrap();
+    let crossbow_def = item_def(crossbow_id).unwrap();
+    world.grant_modifier(rad, dire, (crossbow_id, crossbow_def), 0);
+    let crozier_id = item_by_key("item_crellas_crozier").unwrap();
+    let crozier_def = item_def(crozier_id).unwrap();
+    world.grant_modifier(rad, rad, (crozier_id, crozier_def), 1);
+    let rad_mods = world.modifiers.get(rad).unwrap();
+    assert!(
+        rad_mods
+            .active()
+            .any(|m| matches!(m.kind, bota_core::ModifierKind::ItemBuff { item, .. } if item == crozier_id)),
+        "Crella's Crozier active must coexist with Helm of the Hivemind aura"
+    );
+    let dire_mods = world.modifiers.get(dire).unwrap();
+    assert!(
+        dire_mods
+            .active()
+            .any(|m| matches!(m.kind, bota_core::ModifierKind::ItemBuff { item, .. } if item == crossbow_id))
+            && dire_mods
+                .active()
+                .any(|m| matches!(m.kind, bota_core::ModifierKind::ItemBuff { item, .. } if item == crozier_id)),
+        "Crella's Crozier movement-steal debuff must stack independently of Crippling Crossbow"
     );
 }

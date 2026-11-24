@@ -315,6 +315,7 @@ impl World {
             } => self.begin_meteor(user, item, target, radius, impact_hp_pct, reach),
             UseSpec::StaticCharge => self.cast_static_charge(user, target, reach),
             UseSpec::RapierToggle => self.toggle_rapier(user, slot),
+            UseSpec::NeutralActive => self.use_neutral_active(user, item, target, reach),
         }
     }
 
@@ -360,6 +361,7 @@ impl World {
         match def.effect {
             UseSpec::Teleport(_) => self.teleport_to(user, slot),
             UseSpec::Meteor { .. } => self.complete_meteor(user),
+            UseSpec::NeutralActive => self.complete_neutral_active(user, def.id),
             _ => {}
         }
     }

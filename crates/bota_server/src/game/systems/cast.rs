@@ -157,6 +157,7 @@ impl World {
         if cost > 0 {
             self.on_ability_mana_spent_glacial_guard(entity, cost);
         }
+        self.on_spell_cast_neutral(entity, cost);
         if let Some(book) = self.abilities.get_mut(entity)
             && let Some(ability) = book.slots.get_mut(at)
         {

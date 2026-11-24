@@ -168,6 +168,34 @@ pub struct Carried {
     pub projectile_speed_bonus: i32,
     /// Maximum bonus attack damage contributed by kill-stack modifiers (Desolator Soul Stealer).
     pub kill_stack_cap: i32,
+    /// Passive reliable gold per minute (Greedy neutral enchantment).
+    pub bonus_gpm: i32,
+    /// Bonus to hero's primary attribute (Evolved neutral enchantment).
+    pub primary_stat: i32,
+    /// Bonus to all three attributes for Universal heroes (Evolved neutral enchantment).
+    pub primary_stat_universal: i32,
+    /// Percent bonus item potency (Evolved neutral enchantment, Dormant Curio).
+    pub bonus_potency_pct: i32,
+    /// Percent added to outgoing debuff durations (Timeless neutral enchantment).
+    pub debuff_amp_pct: i32,
+    /// Bonus magical damage riding on landed attacks against enemy units (Audacious enchantment).
+    pub attack_magic_damage: i32,
+    /// Percent added to incoming damage taken (Audacious enchantment).
+    pub incoming_damage_pct: i32,
+    /// Percent reduction to Base Attack Time (Crude, Manic enchantments).
+    pub bat_reduce_pct: i32,
+    /// Percent change to total Intelligence (Crude enchantment: -9%).
+    pub intelligence_pct: i32,
+    /// Percent reduction to day and night vision radius (Manic enchantment: 20%).
+    pub vision_reduce_pct: i32,
+    /// Knockback resistance in basis points (Tough L3: 4000, Stonefeather Satchel: 3000).
+    pub knockback_resist_bp: i32,
+    /// Percent added to all outgoing damage (Partisan's Brand: 7%, Divine Regalia: 25%).
+    pub outgoing_damage_pct: i32,
+    /// Percent added to AoE radii (Dezun Bloodrite: 20%).
+    pub aoe_pct: i32,
+    /// Unobstructed movement over trees, cliffs, and units (Giant's Ring).
+    pub unobstructed: bool,
 }
 
 /// Most strikes one item carries ([`Carried::strikes`]).
@@ -254,6 +282,20 @@ pub(crate) const NOTHING: Carried = Carried {
     max_damage: 0,
     projectile_speed_bonus: 0,
     kill_stack_cap: 0,
+    bonus_gpm: 0,
+    primary_stat: 0,
+    primary_stat_universal: 0,
+    bonus_potency_pct: 0,
+    debuff_amp_pct: 0,
+    attack_magic_damage: 0,
+    incoming_damage_pct: 0,
+    bat_reduce_pct: 0,
+    intelligence_pct: 0,
+    vision_reduce_pct: 0,
+    knockback_resist_bp: 0,
+    outgoing_damage_pct: 0,
+    aoe_pct: 0,
+    unobstructed: false,
 };
 
 /// Whole points of one attribute and none of the others.
@@ -499,6 +541,8 @@ pub enum UseSpec {
     StaticCharge,
     /// Divine Rapier 7.42 toggle between attack damage and spell amp + base damage.
     RapierToggle,
+    /// Neutral artifact active dispatched by `ItemId` in the server neutral-item runtime.
+    NeutralActive,
 }
 
 /// What an upgraded Blink Dagger does immediately upon landing.
@@ -1633,6 +1677,21 @@ pub fn carried_bonus(items: impl Iterator<Item = CarriedItem>, ranged: bool) -> 
         total.roll_count = total.roll_count.max(carried.roll_count);
         total.max_damage += carried.max_damage;
         total.kill_stack_cap = total.kill_stack_cap.max(carried.kill_stack_cap);
+        total.bonus_gpm += carried.bonus_gpm;
+        total.primary_stat += carried.primary_stat;
+        total.primary_stat_universal += carried.primary_stat_universal;
+        total.bonus_potency_pct += carried.bonus_potency_pct;
+        total.debuff_amp_pct += carried.debuff_amp_pct;
+        total.attack_magic_damage += carried.attack_magic_damage;
+        total.incoming_damage_pct += carried.incoming_damage_pct;
+        total.bat_reduce_pct += carried.bat_reduce_pct;
+        total.intelligence_pct += carried.intelligence_pct;
+        total.vision_reduce_pct += carried.vision_reduce_pct;
+        total.knockback_resist_bp =
+            resist_both(total.knockback_resist_bp, carried.knockback_resist_bp);
+        total.outgoing_damage_pct += carried.outgoing_damage_pct;
+        total.aoe_pct += carried.aoe_pct;
+        total.unobstructed |= carried.unobstructed;
         if let Some(block) = carried.damage_block
             && total
                 .damage_block

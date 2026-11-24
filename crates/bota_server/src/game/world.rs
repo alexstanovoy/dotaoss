@@ -203,6 +203,9 @@ world_tables! {
         pub razor: crate::game::RazorState = crate::game::RazorState::default();
         pub crystal_maiden: crate::game::CrystalMaidenState =
             crate::game::CrystalMaidenState::default();
+        /// Active Wave F4b neutral artifact runtime state (zones, barriers, procs, broken regalia).
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub neutral_items_rt: crate::game::NeutralItemsState = crate::game::NeutralItemsState::default();
     }
 
     body {
@@ -801,6 +804,7 @@ impl World {
         self.visibility.remove(entity);
         self.applied.remove(entity);
         self.prd.remove(entity);
+        self.clear_neutral_items_rt_for(entity, None, false);
         let hooks: Vec<Entity> = self
             .entities
             .iter()
@@ -1095,6 +1099,7 @@ impl World {
         self.tick_gyrocopter();
         self.tick_razor();
         self.tick_crystal_maiden();
+        self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
         self.tick_requiem_lines();
@@ -1156,6 +1161,8 @@ impl World {
             health: &mut self.health,
             mana: &mut self.mana,
             night,
+            broken_regalia: &self.neutral_items_rt.broken_regalia,
+            curio_boost: &self.neutral_items_rt.curio_boost,
             only,
         });
     }
@@ -1383,6 +1390,7 @@ impl World {
         self.return_active_damage(&felt);
         self.on_damage_item_wave_e(&felt);
         self.on_damage_kraken_shell(&felt);
+        self.on_damage_landed_neutral(&felt);
         if !self.hits.is_empty() {
             felt.extend(self.feel_hits());
         }
@@ -1448,6 +1456,7 @@ impl World {
             inventory: &mut self.inventory,
             illusion: &self.illusion,
             requiem_line: &mut self.requiem_line,
+            neutral_items_rt: &mut self.neutral_items_rt,
             wtf: self.wtf,
         };
         if amplified {

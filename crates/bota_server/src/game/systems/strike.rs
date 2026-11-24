@@ -379,7 +379,7 @@ impl World {
     }
 
     /// Whether a unit is a building.
-    fn structure(&self, entity: Entity) -> bool {
+    pub(crate) fn structure(&self, entity: Entity) -> bool {
         self.kind
             .get(entity)
             .is_some_and(|kind| bota_core::kind_def(*kind).structure)
@@ -413,7 +413,10 @@ impl World {
         let sources = self.sources(attacker);
         let mut crits: Vec<(i32, Source, i32, i32, bool)> = sources
             .iter()
-            .filter(|source| self.aimed_at(attacker, on, source.strike.rolls_at()))
+            .filter(|source| {
+                self.aimed_at(attacker, on, source.strike.rolls_at())
+                    && self.strike_ready(attacker, on, **source)
+            })
             .filter_map(|source| match source.strike {
                 Strike::Crit {
                     chance_pct,
@@ -434,6 +437,11 @@ impl World {
         });
         for (_, source, chance_pct, mult, magic) in crits {
             if self.rolls(attacker, source.origin, chance_pct) {
+                if let Origin::Item { item, .. } = source.origin
+                    && bota_core::item_def(item).is_some_and(|def| def.cooldown > 0)
+                {
+                    self.start_wait(attacker, on, source);
+                }
                 match source.origin {
                     Origin::Item { item, .. } if magic => boost.phantom = Some((mult, item)),
                     _ => {
@@ -700,6 +708,7 @@ impl World {
                 self.on_attack_landed_witchcraft(by, on);
                 self.on_attack_landed_slark(by, on);
                 self.on_attack_landed_storm_surge(by, on);
+                self.on_attack_landed_neutral(by, on, blow.dealt);
             }
             if self.wears_fountain_passive(by) {
                 let splash = (rules::FOUNTAIN_SPLASH_RADIUS, rules::FOUNTAIN_SPLASH_PCT);

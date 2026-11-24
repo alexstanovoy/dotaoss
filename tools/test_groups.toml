@@ -649,6 +649,7 @@ paths = [
     "crates/bota_server/src/game/systems/jungle.rs",
     "crates/bota_server/src/game/systems/neutral_cast.rs",
     "crates/bota_server/src/game/systems/neutral_crafting.rs",
+    "crates/bota_server/src/game/systems/neutral_items_rt.rs",
     "crates/bota_server/src/game/components/neutral_crafting.rs",
     "crates/bota_server/src/game/systems/cast_rule.rs",
     "crates/bota_server/src/game/systems/spell.rs",
