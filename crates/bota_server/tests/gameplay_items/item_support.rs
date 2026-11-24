@@ -2779,14 +2779,20 @@ fn magical_item_effects_respect_immunity_and_blasts_leave_allies_untouched() {
         };
         for _ in 0..horizon {
             for facts in &game.facts {
-                assert!(!facts.iter().any(|fact| matches!(fact,
-                    EventKind::Damaged { target, kind: DamageKind::Magical, inflictor: Some(Inflictor::Item(used)), .. }
-                    if (*target == enemy || *target == ally) && *used == item(key))),
-                    "{key}: no magical damage to an immune enemy or an ally");
+                assert!(
+                    !facts.iter().any(|fact| matches!(fact,
+                        EventKind::Damaged { target, kind: DamageKind::Magical, inflictor: Some(Inflictor::Item(used)), .. }
+                        if *target == ally && *used == item(key))),
+                    "{key}: no magical damage to an ally"
+                );
             }
             game.advance(1);
         }
-        assert!(game.hero(2).hp >= before, "{key}: immunity blocks damage");
+        // 7.33+ Debuff Immunity: Magical item damage lands through BKB reduced by +60% MR.
+        assert!(
+            game.hero(2).hp < before,
+            "{key}: magical damage passes through BKB"
+        );
     }
 }
 

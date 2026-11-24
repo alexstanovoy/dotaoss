@@ -10,10 +10,6 @@ use crate::game::{
 };
 
 impl World {
-    pub(crate) fn leashed(&self, e: Entity) -> bool {
-        self.has_mod(e, |k| matches!(k, ModifierKind::PounceLeash { .. }))
-    }
-
     pub(crate) fn cast_dark_pact(&mut self, c: Entity, lvl: usize) -> bool {
         if !self.alive(c) {
             return false;

@@ -60,6 +60,8 @@ pub struct Hit {
     /// ward-owned attack): never reflects damage back to `source` and never
     /// triggers hero-owned attack/spell lifesteal or on-attack procs.
     pub reflected: bool,
+    /// Whether this spell damage pierces Debuff Immunity (relevant for Pure spell damage).
+    pub pierces_immunity: bool,
 }
 
 impl Hit {
@@ -93,6 +95,7 @@ impl Hit {
             removal: false,
             spares: false,
             reflected: false,
+            pierces_immunity: false,
         }
     }
 
@@ -108,6 +111,11 @@ impl Hit {
 
     pub const fn with_removal(mut self, removal: bool) -> Self {
         self.removal = removal;
+        self
+    }
+
+    pub const fn with_pierces_immunity(mut self, pierces_immunity: bool) -> Self {
+        self.pierces_immunity = pierces_immunity;
         self
     }
 }
@@ -358,6 +366,7 @@ state_hash!(Hit {
     removal,
     spares,
     reflected,
+    pierces_immunity,
     blockable_source_team,
     proc,
     riders,

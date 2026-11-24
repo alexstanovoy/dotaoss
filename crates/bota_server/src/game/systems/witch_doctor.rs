@@ -123,6 +123,8 @@ impl World {
                 damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
                 source_team: side,
                 primary: true,
+                level: (level + 1) as u8,
+                reflected: self.item_wave_c.reflecting,
             },
         };
         self.spawn_tracking_projectile(from, side, proj);
@@ -142,6 +144,8 @@ impl World {
             damage_amp_bp,
             source_team,
             primary,
+            level,
+            reflected,
         } = proj.payload
         else {
             return;
@@ -154,7 +158,16 @@ impl World {
             proj.target,
             proj.last_pos,
         );
-        if primary && self.try_spell_block(proj.target, source_team) {
+        if primary
+            && self.check_ability_spell_shield(
+                proj.owner,
+                proj.target,
+                ab,
+                level,
+                source_team,
+                reflected,
+            )
+        {
             return;
         }
         if !self.is_spell_blocked(proj.target, false) {
@@ -188,6 +201,8 @@ impl World {
                 damage_amp_bp,
                 source_team,
                 primary: false,
+                level,
+                reflected,
             };
             self.witch_doctor.cask_bounces.push(CaskBounce {
                 owner: proj.owner,
@@ -280,7 +295,10 @@ impl World {
                             || (kind_def(k).struck_by_area_spells && k != UnitKind::Courier)
                     })
                     && !self.stats.get(a).is_some_and(|s| s.invulnerable)
-                    && self.pos(a).is_some_and(|p| p.within(at, radius))
+                    && self.pos(a).is_some_and(|p| {
+                        let hull = self.hull.get(a).map_or(Fixed::ZERO, |h| h.bound);
+                        p.within(at, radius + hull)
+                    })
             })
             .collect();
         let linger = Some(rules::VOODOO_RESTORATION_LINGER_TICKS);
@@ -762,6 +780,7 @@ impl World {
                 DamageKind::Pure,
                 rules::NOMINAL_BP,
             )
+            .with_pierces_immunity(true)
         };
         self.hits.push_back(blow);
         if scepter_lifesteal_pct > 0 && self.alive(proj.owner) {
@@ -787,7 +806,7 @@ impl World {
                     target,
                     last_pos: to,
                     speed: rules::DEATH_WARD_PROJECTILE_SPEED,
-                    disjointable: false,
+                    disjointable: true,
                     payload: TrackingPayload::DeathWardShot {
                         damage,
                         scepter_lifesteal_pct,
@@ -966,7 +985,7 @@ impl World {
                     target,
                     last_pos: to,
                     speed: rules::DEATH_WARD_PROJECTILE_SPEED,
-                    disjointable: false,
+                    disjointable: true,
                     payload: TrackingPayload::DeathWardShot {
                         damage: w.damage,
                         scepter_lifesteal_pct: w.scepter_lifesteal_pct,

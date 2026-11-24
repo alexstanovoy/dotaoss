@@ -1,8 +1,6 @@
 //! What is on a unit: putting it on, doing its work each tick, taking it off.
 
-use bota_core::{
-    ModifierKind, Ms, Stat, breaks_regen, dismember_bite_tick, item_def, kind_def, rules,
-};
+use bota_core::{ModifierKind, Ms, breaks_regen, dismember_bite_tick, item_def, kind_def, rules};
 use bota_proto::{AbilityId, DamageKind, Fixed, Inflictor, ItemId, Team};
 
 use crate::game::{Landed, Modifier, Stats, Table, World, cooldown_after, disabled_in};
@@ -31,46 +29,18 @@ use crate::engine::Entity;
 ///   nothing of damage over time (Dota 7.07 once kept the damage of slowing
 ///   damage-over-time debuffs whole); validate it before adding such effects.
 fn shortened_by_resistance(kind: ModifierKind) -> bool {
-    match kind {
-        ModifierKind::Control { .. } => true,
-        ModifierKind::Spell { .. }
-        | ModifierKind::ItemBuff { .. }
-        | ModifierKind::StatBuff { .. } => kind
-            .stat_buff()
-            .is_some_and(|(buff, level)| buff.get(Stat::MovePct, level) < 0),
-        ModifierKind::Laid { item, .. } => item_def(item)
-            .and_then(|def| def.on_attack)
-            .is_some_and(|laid| laid.slow_pct > 0 || laid.ranged_slow_pct > 0),
-        ModifierKind::Shadowraze { slow_pct, .. } => slow_pct > 0,
-        ModifierKind::MeteorBurn { slow_pct, .. }
-        | ModifierKind::StarforgeFrostfireBurn { slow_pct, .. } => slow_pct > 0,
-        _ => matches!(
-            kind,
-            ModifierKind::Stunned
-                | ModifierKind::EarthSpikeStun { .. }
-                | ModifierKind::RavageStun { .. }
-                | ModifierKind::Hexed { .. }
-                | ModifierKind::Dismembered { .. }
-                | ModifierKind::Feared
-                | ModifierKind::Taunted { .. }
-                | ModifierKind::Slowed { .. }
-                | ModifierKind::PurgeSlow { .. }
-                | ModifierKind::Rotting { .. }
-                | ModifierKind::MagicBroken { .. }
-                | ModifierKind::BloodGrenade { .. }
-                | ModifierKind::ShadowStrike { .. }
-                | ModifierKind::BattleHunger { .. }
-                | ModifierKind::Rooted
-                | ModifierKind::PounceLeash { .. }
-                | ModifierKind::Disarmed
-                | ModifierKind::Broken
-                | ModifierKind::OverwhelmingBlink { .. }
-                | ModifierKind::DustRevealed { .. }
-                | ModifierKind::CaduceusSlow { .. }
-                | ModifierKind::EchoSabreSlow { .. }
-                | ModifierKind::Frostbite { .. }
-        ),
+    if !bota_core::effect_def(kind.effect_id()).is_some_and(|d| d.harmful) {
+        return false;
     }
+    if matches!(
+        kind,
+        ModifierKind::Rotting { .. }
+            | ModifierKind::DustRevealed { .. }
+            | ModifierKind::FountainDamage { .. }
+    ) {
+        return false;
+    }
+    true
 }
 
 /// How long a disable or slow holds on an entity after its status
@@ -85,14 +55,27 @@ pub fn resisted_ticks(stats: &Table<Stats>, on: Entity, kind: ModifierKind, tick
 /// How long a disable or slow holds on a bearer of `stats` (none: no
 /// resistance), as [`resisted_ticks`] tells.
 pub fn resisted_by(stats: Option<&Stats>, kind: ModifierKind, ticks: u32) -> u32 {
+    resisted_with_amp(stats, kind, ticks, 0)
+}
+
+/// Applies target Status Resistance (including negative SR) and attacker Debuff Amp
+/// multiplicatively: `ticks * (1 - SR) * (1 + DA)`.
+pub fn resisted_with_amp(
+    stats: Option<&Stats>,
+    kind: ModifierKind,
+    ticks: u32,
+    debuff_amp_pct: i32,
+) -> u32 {
     if !shortened_by_resistance(kind) {
         return ticks;
     }
     let resist = stats
         .map_or(0, |stats| stats.status_resist_bp)
         .clamp(-rules::NOMINAL_BP, rules::NOMINAL_BP - 1);
-    let kept =
-        i64::from(ticks) * i64::from(rules::NOMINAL_BP - resist) / i64::from(rules::NOMINAL_BP);
+    let kept = i64::from(ticks)
+        * i64::from(rules::NOMINAL_BP - resist)
+        * i64::from((100 + debuff_amp_pct).max(1))
+        / (i64::from(rules::NOMINAL_BP) * 100);
     kept.max(1) as u32
 }
 
@@ -198,15 +181,46 @@ impl World {
         }
     }
 
-    pub fn controlled(&self, entity: Entity, control: bota_core::Control) -> bool {
+    fn is_debuff_immune(&self, entity: Entity) -> bool {
         self.modifiers
             .get(entity)
-            .is_some_and(|mods| mods.active().any(|m| m.kind.controls(control)))
+            .is_some_and(crate::game::has_debuff_immunity)
+    }
+
+    pub fn controlled(&self, entity: Entity, control: bota_core::Control) -> bool {
+        let immune = self.is_debuff_immune(entity);
+        self.modifiers.get(entity).is_some_and(|mods| {
+            mods.active().any(|m| {
+                !crate::game::modifier_suppressed_by_immunity(m, immune) && m.kind.controls(control)
+            })
+        })
     }
     /// Whether an entity is held: it neither walks, nor turns, nor swings,
     /// nor casts until it lifts.
     pub fn silenced(&self, entity: Entity) -> bool {
         self.controlled(entity, bota_core::Control::Silence)
+    }
+
+    /// Whether an entity is hexed (unsuppressed by Debuff Immunity).
+    pub fn hexed(&self, entity: Entity) -> bool {
+        let immune = self.is_debuff_immune(entity);
+        self.modifiers.get(entity).is_some_and(|mods| {
+            mods.active().any(|m| {
+                !crate::game::modifier_suppressed_by_immunity(m, immune)
+                    && matches!(m.kind, ModifierKind::Hexed { .. })
+            })
+        })
+    }
+
+    /// Whether an entity is leashed (blocks TP/Blink without cancelling non-TP channels).
+    pub fn leashed(&self, entity: Entity) -> bool {
+        let immune = self.is_debuff_immune(entity);
+        self.modifiers.get(entity).is_some_and(|on_it| {
+            on_it.active().any(|held| {
+                !crate::game::modifier_suppressed_by_immunity(held, immune)
+                    && matches!(held.kind, ModifierKind::PounceLeash { .. })
+            })
+        })
     }
 
     pub fn held(&self, entity: Entity) -> bool {
@@ -259,11 +273,14 @@ impl World {
         self.wears_state(entity, ModifierKind::mutes)
     }
 
-    /// Whether an entity wears an active modifier of a kind `state` holds for.
+    /// Whether an entity wears an active, unsuppressed modifier of a kind `state` holds for.
     fn wears_state(&self, entity: Entity, state: fn(ModifierKind) -> bool) -> bool {
-        self.modifiers
-            .get(entity)
-            .is_some_and(|on_it| on_it.active().any(|held| state(held.kind)))
+        let immune = self.is_debuff_immune(entity);
+        self.modifiers.get(entity).is_some_and(|on_it| {
+            on_it.active().any(|held| {
+                !crate::game::modifier_suppressed_by_immunity(held, immune) && state(held.kind)
+            })
+        })
     }
 
     /// Whether an entity is broken: its own passives do nothing. What the
@@ -273,9 +290,12 @@ impl World {
     /// before.
     /// Whether `entity` is broken (passives disabled).
     pub fn broken(&self, entity: Entity) -> bool {
-        self.modifiers
-            .get(entity)
-            .is_some_and(|on_it| on_it.active().any(|held| held.kind.breaks()))
+        let immune = self.is_debuff_immune(entity);
+        self.modifiers.get(entity).is_some_and(|on_it| {
+            on_it.active().any(|held| {
+                !crate::game::modifier_suppressed_by_immunity(held, immune) && held.kind.is_break()
+            })
+        })
     }
 
     /// Whether a modifier on a unit is disabled: [`disabled_in`].
@@ -286,7 +306,13 @@ impl World {
     /// Whether an entity is feared: it runs from whoever put the fear on,
     /// and neither swings nor casts until it lifts.
     pub fn feared(&self, entity: Entity) -> bool {
-        self.active_modifier(entity, ModifierKind::Feared).is_some()
+        let immune = self.is_debuff_immune(entity);
+        self.modifiers.get(entity).is_some_and(|on_it| {
+            on_it.active().any(|held| {
+                !crate::game::modifier_suppressed_by_immunity(held, immune)
+                    && held.kind == ModifierKind::Feared
+            })
+        })
     }
 
     /// Whether an entity wears what keeps it from taking anybody on of its
@@ -299,19 +325,26 @@ impl World {
 
     /// Whoever a feared entity runs from, while that one is still known.
     pub fn flees_from(&self, entity: Entity) -> Option<Entity> {
-        self.active_modifier(entity, ModifierKind::Feared)?.source
+        let immune = self.is_debuff_immune(entity);
+        self.modifiers.get(entity)?.active().find_map(|held| {
+            (!crate::game::modifier_suppressed_by_immunity(held, immune)
+                && held.kind == ModifierKind::Feared)
+                .then_some(held.source)?
+        })
     }
 
     /// Whoever is currently taunting `entity`, if that taunter is still alive and targetable.
     pub fn taunted_by(&self, entity: Entity) -> Option<Entity> {
-        let taunter = self
-            .modifiers
-            .get(entity)?
-            .active()
-            .find_map(|held| match held.kind {
+        let immune = self.is_debuff_immune(entity);
+        let taunter = self.modifiers.get(entity)?.active().find_map(|held| {
+            if crate::game::modifier_suppressed_by_immunity(held, immune) {
+                return None;
+            }
+            match held.kind {
                 ModifierKind::Taunted { .. } => held.source,
                 _ => None,
-            })?;
+            }
+        })?;
         if self.alive(taunter)
             && !self.stats.get(taunter).is_some_and(|s| s.invulnerable)
             && !self.is_swallowed(taunter)
@@ -365,36 +398,22 @@ impl World {
             .is_some_and(|on_it| on_it.active().any(|held| held.kind == kind))
     }
 
-    /// The first active modifier of exactly this kind on an entity.
-    fn active_modifier(&self, entity: Entity, kind: ModifierKind) -> Option<&Modifier> {
-        self.modifiers
-            .get(entity)?
-            .active()
-            .find(|held| held.kind == kind)
-    }
-
     /// Puts a modifier on an entity. One that is not a unit takes nothing.
     ///
     /// A timed disable or slow is shortened first by the target's status
     /// resistance, down to one tick.
     pub fn put_modifier(&mut self, on: Entity, mut modifier: Modifier) {
         if let Some(ticks) = modifier.ticks_left {
-            let amped = shortened_by_resistance(modifier.kind)
-                || matches!(modifier.kind, ModifierKind::SonicWaveDamage { .. });
-            let ticks = if amped {
-                let amp = modifier
-                    .source
-                    .and_then(|s| self.stats.get(s))
-                    .map_or(0, |st| st.debuff_amp_pct);
-                if amp != 0 {
-                    ((i64::from(ticks) * i64::from(100 + amp)) / 100).max(1) as u32
-                } else {
-                    ticks
-                }
-            } else {
-                ticks
-            };
-            modifier.ticks_left = Some(resisted_ticks(&self.stats, on, modifier.kind, ticks));
+            let amp = modifier
+                .source
+                .and_then(|s| self.stats.get(s))
+                .map_or(0, |st| st.debuff_amp_pct);
+            modifier.ticks_left = Some(resisted_with_amp(
+                self.stats.get(on),
+                modifier.kind,
+                ticks,
+                amp,
+            ));
         }
         self.store_modifier(on, modifier);
     }
@@ -460,13 +479,18 @@ impl World {
         );
     }
 
-    /// Whether `unit` cannot be affected by a spell (dead, invulnerable, or spell immune).
+    /// Whether `unit` cannot be targeted/struck by a spell (dead, invulnerable, or a
+    /// spell-immune courier when `!pierces_immunity`). Under Dota 7.33+ Debuff Immunity,
+    /// heroes and creeps are still struck; non-piercing debuffs are suppressed dormantly
+    /// and non-piercing Pure damage is blocked in `hitting`.
     pub(crate) fn is_spell_blocked(&self, unit: Entity, pierces_immunity: bool) -> bool {
         !self.alive(unit)
-            || self
-                .stats
-                .get(unit)
-                .is_none_or(|s| s.invulnerable || (!pierces_immunity && s.spell_immune))
+            || self.stats.get(unit).is_none_or(|s| {
+                s.invulnerable
+                    || (!pierces_immunity
+                        && s.spell_immune
+                        && self.kind.get(unit) == Some(&bota_proto::UnitKind::Courier))
+            })
     }
 
     /// Queues a plain ability spell hit on `target`.
@@ -489,6 +513,30 @@ impl World {
         ));
     }
 
+    /// Queues a Debuff-Immunity-piercing ability spell hit on `target` (e.g. Meat Hook,
+    /// Counter Helix, Culling Blade, Sonic Wave).
+    pub(crate) fn push_piercing_spell_hit(
+        &mut self,
+        source: Option<Entity>,
+        ability: AbilityId,
+        target: Entity,
+        amount: i32,
+        kind: DamageKind,
+        damage_amp_bp: i32,
+    ) {
+        self.hits.push_back(
+            crate::game::Hit::spell(
+                source,
+                Some(Inflictor::Ability(ability)),
+                target,
+                amount,
+                kind,
+                damage_amp_bp,
+            )
+            .with_pierces_immunity(true),
+        );
+    }
+
     /// Triggers Linken's / Spell Block on `target` against `source_team`; returns `true` if absorbed.
     pub(crate) fn try_spell_block(&mut self, target: Entity, source_team: Team) -> bool {
         if let Some(act) = super::spell_block::absorb(
@@ -508,7 +556,7 @@ impl World {
     }
 
     /// Applies a Hex debuff (reusable for Lion Hex, Scythe of Vyse, Shadow Shaman).
-    /// Instantly destroys illusions unless spell immune or invulnerable.
+    /// Instantly destroys non-immune illusions and cancels active casts/channels when not immune.
     pub(crate) fn apply_hex(
         &mut self,
         caster: Entity,
@@ -521,9 +569,14 @@ impl World {
         if self.is_spell_blocked(victim, false) {
             return;
         }
-        if self.wears_illusion(victim) {
+        let immune = self.is_debuff_immune(victim);
+        if !immune && self.wears_illusion(victim) {
             self.kill_illusion(caster, victim, inflictor);
             return;
+        }
+        if !immune {
+            self.cancel_action(victim);
+            self.order_cast_off(victim);
         }
         let kind = ModifierKind::Hexed { movespeed, effect };
         self.put_modifier(
@@ -571,13 +624,14 @@ impl World {
         );
         let ally = t_side == side;
         if (ally && on != caster && self.blocks_ally_targeting(on))
-            || !self.can_see_of(caster, on)
+            || (!self.item_wave_c.reflecting && !self.can_see_of(caster, on))
             || !def.targets.takes(kind, ally)
             || self.is_spell_blocked(on, pierces_immunity || ally)
         {
             return None;
         }
-        if let Some(r) = range
+        if !self.item_wave_c.reflecting
+            && let Some(r) = range
             && !self.within_reach(
                 caster,
                 on,
@@ -589,7 +643,7 @@ impl World {
         Some((on, ally))
     }
 
-    /// Collects living enemy heroes and basic units within `radius` of `center`.
+    /// Collects living enemy heroes and basic units within `radius` (+ victim hull) of `center`.
     pub(crate) fn area_enemies(
         &self,
         center: bota_proto::Vec2,
@@ -600,17 +654,17 @@ impl World {
         self.entities
             .iter()
             .filter(|&other| {
+                let hull = self.hull.get(other).map_or(Fixed::ZERO, |h| h.bound);
                 self.alive(other)
                     && self.team.get(other).is_some_and(|&t| t != caster_side)
                     && self
                         .kind
                         .get(other)
                         .is_some_and(|&k| kind_def(k).struck_by_area_spells)
-                    && !self
-                        .stats
-                        .get(other)
-                        .is_some_and(|s| s.invulnerable || (!pierces_immunity && s.spell_immune))
-                    && self.pos(other).is_some_and(|p| p.within(center, radius))
+                    && !self.is_spell_blocked(other, pierces_immunity)
+                    && self
+                        .pos(other)
+                        .is_some_and(|p| p.within(center, radius + hull))
             })
             .collect()
     }
@@ -782,7 +836,9 @@ impl World {
                 .stats
                 .get(entity)
                 .is_some_and(|stats| stats.spell_immune);
-            if super::support::item_works(modifier.kind, immune) {
+            if pulse.kind == DamageKind::Magical
+                || super::support::item_works(modifier.kind, immune)
+            {
                 let damage = i64::from(amount) * i64::from(pulse.period)
                     / i64::from(rules::TICKS_PER_SECOND);
                 self.push_hit(
@@ -954,10 +1010,19 @@ impl World {
                     } => {
                         let elapsed = self.tick.saturating_sub(since);
                         let rate = u32::from(tick_rate_ticks.max(1));
+                        let nominal_dur = u32::from(total_beats) * rate;
+                        let actual_dur = modifier.ticks_total.unwrap_or(nominal_dur).max(1);
                         let target_beats = if modifier.ticks_left == Some(1) {
-                            ((elapsed.saturating_sub(1) / rate) as u16).max(total_beats)
-                        } else {
+                            if actual_dur > nominal_dur {
+                                ((elapsed.saturating_sub(1) / rate) as u16).max(total_beats)
+                            } else {
+                                total_beats
+                            }
+                        } else if actual_dur >= nominal_dur {
                             (elapsed / rate) as u16
+                        } else {
+                            ((elapsed * u32::from(total_beats) / actual_dur) as u16)
+                                .min(total_beats)
                         };
                         if target_beats > beats_done && self.alive(entity) {
                             let mut beat = beats_done;
@@ -999,15 +1064,27 @@ impl World {
                         total_ticks,
                         step_done,
                     } => {
-                        if step_done < total_ticks {
-                            self.step_sonic_wave_knockback(
-                                entity,
-                                dir_x_milli,
-                                dir_y_milli,
-                                distance,
-                                total_ticks,
-                                step_done,
-                            );
+                        let actual_total = modifier
+                            .ticks_total
+                            .map_or(total_ticks, |t| (t.min(u32::from(u16::MAX)) as u16).max(1));
+                        let target_step = if modifier.ticks_left == Some(1) {
+                            actual_total
+                        } else {
+                            (step_done + 1).min(actual_total)
+                        };
+                        if step_done < target_step {
+                            let mut s = step_done;
+                            while s < target_step {
+                                self.step_sonic_wave_knockback(
+                                    entity,
+                                    dir_x_milli,
+                                    dir_y_milli,
+                                    distance,
+                                    actual_total,
+                                    s,
+                                );
+                                s += 1;
+                            }
                             if let Some(on_it) = self.modifiers.get_mut(entity) {
                                 for held_mod in on_it.0.iter_mut() {
                                     if held_mod.kind == modifier.kind
@@ -1018,7 +1095,7 @@ impl World {
                                             ..
                                         } = held_mod.kind
                                     {
-                                        *done = step_done + 1;
+                                        *done = target_step;
                                         break;
                                     }
                                 }

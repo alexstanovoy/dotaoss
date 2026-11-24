@@ -25,8 +25,8 @@ const TICK_WINDOWS: [u32; 2] = [600, 3_000];
 
 /// The world and view fingerprints of each measured tick window.
 const TICK_WINDOW_DIGESTS: [(u32, u64, u64); 2] = [
-    (600, 0x43cc_da34_1e5c_2a8a, 0x7021_bdda_b3ea_761c),
-    (3000, 0x2441_5bb8_7c4a_2083, 0x9108_08d6_afa6_acdd),
+    (600, 0x7a27_167a_a468_ebf3, 0x6b3e_1361_448c_cbbc),
+    (3000, 0x4f20_0b8c_53c3_2b97, 0x69e9_7698_3e7d_bb07),
 ];
 
 /// Ticks of the skirmish measured: the pregame and the lane

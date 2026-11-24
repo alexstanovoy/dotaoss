@@ -180,9 +180,11 @@ fn storm_bolt_blocked_by_spell_block_and_ignored_by_spell_immunity() {
     );
     cast_for(&mut world, 0, STORM_BOLT, Target::Unit(wire_id(nearby)));
     run(&mut world, 20);
+    // 7.33+ Debuff Immunity: Magical damage passes through reduced by BKB's +60% MR,
+    // while the non-piercing stun is suppressed while BKB is active.
     assert!(
-        hp_of(&world, foe) >= hp_before,
-        "spell-immune foe takes no Storm Hammer damage"
+        hp_of(&world, foe) < hp_before,
+        "spell-immune foe takes reduced Magical Storm Hammer damage"
     );
     assert!(!world.held(foe), "spell-immune foe is not stunned");
     assert!(world.held(nearby), "non-immune target is stunned");
@@ -233,10 +235,10 @@ fn storm_bolt_scepter_range_speed_dispel_and_alt_cast_flight() {
     );
     assert!(world.ability_auto_cast(sven, bota_proto::AbilityId::STORM_BOLT));
 
-    // Put a basic-dispellable buff on foe.
+    // Put a basic-dispellable buff on foe (Haste Rune; Phase Boots is undispellable in 7.42).
     world.put_modifier(
         foe,
-        Modifier::new(ModifierKind::Phased, None, None, Some(300)),
+        Modifier::new(ModifierKind::RuneHaste, None, None, Some(300)),
     );
     world.refresh_stats();
 
@@ -271,7 +273,7 @@ fn storm_bolt_scepter_range_speed_dispel_and_alt_cast_flight() {
         "Sven did not fly when alt-cast was ON"
     );
     assert!(
-        !world.wears(foe, ModifierKind::Phased),
+        !world.wears(foe, ModifierKind::RuneHaste),
         "Scepter Storm Hammer basic-dispelled enemy buff"
     );
     let plain_dmg = foe_hp_before - hp_of(&world, foe);

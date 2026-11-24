@@ -179,13 +179,13 @@ impl World {
         if !enemy {
             return;
         }
-        self.push_hit_with_amp(
+        self.push_piercing_spell_hit(
             Some(hook.owner),
+            AbilityId::MEAT_HOOK,
             caught,
             hook.damage,
             DamageKind::Pure,
             hook.damage_amp_bp,
-            Some(Inflictor::Ability(AbilityId::MEAT_HOOK)),
         );
     }
 

@@ -2509,14 +2509,14 @@ fn migration_a_passive_spell_block_during_grab_does_not_replace_the_visible_chan
 #[test]
 fn migration_disables_on_the_tick_before_release_cancel_instead_of_launching() {
     use crate::game::Modifier;
-    use bota_core::{Act, Control, ModifierKind, NeutralAbility, Spell};
+    use bota_core::{Act, ModifierKind, NeutralAbility, Spell};
     use bota_proto::EffectId;
     for disable in [
         ModifierKind::Stunned,
         ModifierKind::Feared,
-        ModifierKind::Control {
-            control: Control::Silence,
-            effect: EffectId(92),
+        ModifierKind::Hexed {
+            effect: EffectId::LION_VOODOO,
+            movespeed: 140,
         },
     ] {
         let (mut world, boss, hero) = migrating_boss_on_open_ground();
@@ -3290,10 +3290,10 @@ fn roshan_uses_each_exact_respawn_window_through_the_ninth_fall() {
         [420, 600],
         [360, 540],
         [300, 480],
-        [300, 420],
-        [300, 360],
-        [300, 300],
-        [240, 300],
+        [240, 420],
+        [180, 360],
+        [180, 300],
+        [180, 300],
         [180, 300],
     ];
     for (index, [earliest, latest]) in windows.into_iter().enumerate() {

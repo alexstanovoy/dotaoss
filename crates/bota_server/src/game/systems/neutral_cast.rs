@@ -10,7 +10,7 @@
 //! fighting; Dota's neutrals walk in. Areas are counted by the distance to
 //! the centre, as the game's own searches of a radius do for these spells.
 
-use bota_core::{ModifierKind, NeutralAbility, NeutralKind, Spell, When, kind_def, rules};
+use bota_core::{NeutralAbility, NeutralKind, Spell, When, kind_def, rules};
 use bota_proto::{AbilitySlot, Target, Team, Vec2};
 
 use crate::game::{AbilityState, ActionState, Entity, PendingCast, Purpose, World};
@@ -95,14 +95,9 @@ impl World {
             self.action.get(caster).map(|action| action.state),
             None | Some(ActionState::CastAbility { .. } | ActionState::UseItem { .. })
         );
-        let disarmed = self.modifiers.get(caster).is_some_and(|on_it| {
-            on_it
-                .active()
-                .any(|held| held.kind == ModifierKind::Disarmed)
-        });
         awake
             && !busy
-            && !disarmed
+            && !self.disarmed(caster)
             && self.alive(caster)
             && self.pending_cast(caster).is_none()
             && !self.held(caster)

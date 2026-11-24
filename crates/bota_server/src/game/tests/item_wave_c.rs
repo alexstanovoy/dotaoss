@@ -852,8 +852,8 @@ fn silver_edge_deals_300_backstab_damage_and_applies_break() {
     order_attack(&mut world, hero, foe);
     step_ticks(&mut world, 25);
     assert!(
-        carries(&world, foe, ModifierKind::Broken),
-        "Silver Edge backstab applied Break"
+        carries(&world, foe, ModifierKind::SilverEdgeBreak) && world.broken(foe),
+        "Silver Edge backstab applied undispellable Break"
     );
     let dealt = hp_before - world.health.get(foe).expect("hp").hp.to_int();
     assert!(

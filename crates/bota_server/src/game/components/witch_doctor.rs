@@ -121,6 +121,8 @@ impl crate::engine::Specimen for WitchDoctorState {
                     damage_amp_bp: 10_000,
                     source_team: Team::Radiant,
                     primary: false,
+                    level: 1,
+                    reflected: false,
                 },
             }],
         }

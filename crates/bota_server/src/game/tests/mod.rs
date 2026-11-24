@@ -103,6 +103,7 @@ mod viper;
 mod vision;
 mod ward_stacks;
 mod wards;
+mod wave_f2a;
 mod waves;
 mod witch_doctor;
 

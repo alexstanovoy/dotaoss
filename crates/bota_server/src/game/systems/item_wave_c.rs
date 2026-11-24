@@ -1076,6 +1076,29 @@ impl World {
         self.absorb_linkens(target, from)
     }
 
+    /// Checks Lotus Orb reflection and Linken's Sphere / Spell Block for a `BlockTiming::Impact`
+    /// hostile unit-targeted ability projectile. Reflects back at `caster` on impact unless
+    /// already `reflected`; returns `true` only if Spell Block / Linken's absorbed the impact.
+    pub(crate) fn check_ability_spell_shield(
+        &mut self,
+        caster: Entity,
+        target: Entity,
+        ability_id: bota_proto::AbilityId,
+        level: u8,
+        source_team: Team,
+        reflected: bool,
+    ) -> bool {
+        if !reflected && self.alive(caster) {
+            self.reflect_ability_if_echo_shell(
+                caster,
+                ability_id,
+                level,
+                Target::Unit(wire_id(target)),
+            );
+        }
+        self.try_spell_block(target, source_team)
+    }
+
     /// Reflects a unit-targeted hostile ability back at `caster` if `target` wears Echo Shell.
     /// Protected by `self.item_wave_c.reflecting` to prevent infinite loops.
     pub(crate) fn reflect_ability_if_echo_shell(
@@ -1754,6 +1777,7 @@ impl World {
             removal: false,
             spares: false,
             reflected: false,
+            pierces_immunity: false,
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
         });

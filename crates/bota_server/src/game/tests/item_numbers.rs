@@ -1159,6 +1159,7 @@ fn morbid_swing_heal(amount: i32, on: impl FnOnce(&mut World, Vec2) -> Entity) -
         removal: false,
         spares: false,
         reflected: false,
+        pierces_immunity: false,
         riders: crate::game::Riders::NONE,
         category: crate::game::Category::Plain,
     });
@@ -1277,8 +1278,11 @@ fn a_voodoo_mask_heals_nothing_off_pure_damage_allies_buildings_wards_or_courier
         voodoo_heal_off(Magical, foe_hero) > Fixed::ZERO,
         "a spell's magic heals"
     );
-    let none: [(&str, Fixed); 5] = [
-        ("pure", voodoo_heal_off(Pure, foe_hero)),
+    assert!(
+        voodoo_heal_off(Pure, foe_hero) > Fixed::ZERO,
+        "a spell's pure damage heals (Dota 7.42)"
+    );
+    let none: [(&str, Fixed); 4] = [
         (
             "an ally",
             voodoo_heal_off(Magical, |world, at| {

@@ -325,10 +325,14 @@ impl World {
     }
 
     /// Whether the channel still has somewhere to carry to: the building it
-    /// was aimed at stands.
+    /// was aimed at stands and the caster is neither rooted nor leashed.
     pub fn teleport_holds(&self, user: Entity) -> bool {
-        self.teleport_of(user)
-            .is_some_and(|teleport| teleport.live && self.alive(teleport.building))
+        self.teleport_of(user).is_some_and(|teleport| {
+            teleport.live
+                && self.alive(teleport.building)
+                && !self.rooted(user)
+                && !self.leashed(user)
+        })
     }
 
     /// Ends a channel without carrying: the sight where it would have landed

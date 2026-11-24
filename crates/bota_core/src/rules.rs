@@ -987,8 +987,10 @@ pub const FOUNTAIN_HEAL_RADIUS: i32 = 1200;
 
 // Combat.
 
-/// How far past attack range a started attack still connects.
-pub const ATTACK_RANGE_LEEWAY: i32 = 100;
+/// How far past attack range a started attack still connects (`dota_attack_motion_buffer`).
+pub const ATTACK_RANGE_LEEWAY: i32 = 250;
+/// How far past cast range + hulls a started unit-targeted cast still completes.
+pub const CAST_RANGE_MOTION_BUFFER: i32 = 250;
 /// How far an idle hero looks for something to attack.
 pub const ACQUISITION_RANGE: i32 = 600;
 /// Candidates within this many world units of each other rank as equally
@@ -1347,10 +1349,6 @@ pub const WARD_MELEE_RANGE_BONUS: i32 = 150;
 pub const DENY_BUILDING_HP_PCT: i32 = 10;
 /// Percent of a denied lane creep's experience the enemy still gets.
 pub const DENIED_XP_PCT: i32 = 50;
-
-/// Extra cast-range motion buffer Dota 2 allows on unit-targeted cast-point completion
-/// when the target moves away during the caster's windup (`+250` world units).
-pub const CAST_RANGE_MOTION_BUFFER: i32 = 250;
 
 /// A whole number of world units as a [`Fixed`] distance.
 #[inline]

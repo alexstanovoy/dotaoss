@@ -512,7 +512,7 @@ fn the_rot_slows_half_a_second_past_leaving_it_and_burns_no_more() {
     run(&mut world, 3);
     assert!(rotting(&world, mark), "slowed in it");
     world.transform.get_mut(mark).expect("standing").pos =
-        world.pos(pudge).expect("Pudge stands") + Vec2::from_ints(rules::ROT_RADIUS + 200, 0);
+        world.pos(pudge).expect("Pudge stands") + Vec2::from_ints(rules::ROT_RADIUS + 300, 0);
     // Held there, it walks back into nothing.
     world.put_modifier(
         mark,

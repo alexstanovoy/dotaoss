@@ -12,7 +12,7 @@ pub use kit::{
 };
 
 use crate::EffectDef;
-use crate::effect::{buff, debuff};
+use crate::effect::{buff, debuff, fleeting};
 use crate::heroes::HeroEntry;
 
 pub const HERO: HeroEntry = HeroEntry {
@@ -27,7 +27,7 @@ pub const HERO: HeroEntry = HeroEntry {
             dispellable: false,
             ..buff(237, "modifier_earthshaker_fissure_shard_pathing")
         },
-        buff(238, "modifier_earthshaker_enchant_totem"),
+        fleeting(238, "modifier_earthshaker_enchant_totem"),
         EffectDef {
             dispellable: false,
             ..buff(239, "modifier_earthshaker_enchant_totem_leap")

@@ -58,10 +58,7 @@ impl World {
         let Some((gate, _)) = self.warp_gates(target) else {
             return false;
         };
-        let within = match (self.pos(caster), self.pos(gate)) {
-            (Some(from), Some(at)) => from.within(at, rules::units(WARP_RANGE)),
-            _ => false,
-        };
+        let within = self.within_reach(caster, gate, rules::units(WARP_RANGE));
         if !self.alive(caster) || !within {
             return false;
         }

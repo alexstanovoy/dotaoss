@@ -600,10 +600,7 @@ fn scream_landed_event_does_not_leak_unseen_enemy_or_unseen_caster() {
         Modifier::new(ModifierKind::RuneInvisibility, None, None, Some(300)),
     );
     // Keep foe from auto-attacking QoP and breaking its own invisibility before Scream lands.
-    world.put_modifier(
-        foe,
-        Modifier::new(ModifierKind::Rooted, None, None, Some(300)),
-    );
+    world.set_order(foe, crate::game::UnitOrder::Stand);
     world.put_modifier(
         foe,
         Modifier::new(ModifierKind::Disarmed, None, None, Some(300)),
@@ -842,10 +839,7 @@ fn sonic_wave_cone_pure_pierces_bkb_dot_knockback_and_talents() {
         foe,
         Modifier::new(ModifierKind::SpellImmunity, None, None, Some(300)),
     );
-    world.put_modifier(
-        foe,
-        Modifier::new(ModifierKind::Rooted, None, None, Some(300)),
-    );
+    world.set_order(foe, crate::game::UnitOrder::Stand);
     world.put_modifier(
         foe,
         Modifier::new(ModifierKind::Disarmed, None, None, Some(300)),

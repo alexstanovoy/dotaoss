@@ -111,16 +111,15 @@ impl World {
                         .kind
                         .get(other)
                         .is_some_and(|&k| kind_def(k).struck_by_area_spells)
-                    || self.stats.get(other).is_none_or(|s| {
-                        s.invulnerable || (!wave.pierces_immunity && s.spell_immune)
-                    })
+                    || self.is_spell_blocked(other, wave.pierces_immunity)
                 {
                     continue;
                 }
                 let Some(vpos) = self.pos(other) else {
                     continue;
                 };
-                if wave_hits(&wave, cur_pos, prev_pos, vpos) {
+                let hull = self.hull.get(other).map_or(0, |h| h.bound.to_int());
+                if wave_hits(&wave, cur_pos, prev_pos, vpos, hull) {
                     wave.struck.push(other);
                     self.dispatch_wave_hit(other, &wave);
                 }
@@ -156,19 +155,25 @@ impl World {
     }
 }
 
-fn wave_hits(wave: &GroundWave, cur_pos: Vec2, prev_pos: Vec2, vpos: Vec2) -> bool {
+fn wave_hits(wave: &GroundWave, cur_pos: Vec2, prev_pos: Vec2, vpos: Vec2, hull: i32) -> bool {
     match wave.shape {
         WaveShape::Line { half_width } => {
             let (fwd, perp) = project_onto_wave(wave, vpos);
-            fwd >= 0 && fwd <= i64::from(wave.traveled) && perp <= i64::from(half_width)
+            fwd >= -i64::from(hull)
+                && fwd <= i64::from(wave.traveled) + i64::from(hull)
+                && perp <= i64::from(half_width) + i64::from(hull)
         }
         WaveShape::AngularCone {
             half_width,
             tan_milli,
         } => {
             let (fwd, perp) = project_onto_wave(wave, vpos);
-            let allowed = i64::from(half_width) + fwd.saturating_mul(i64::from(tan_milli)) / 1000;
-            fwd >= 0 && fwd <= i64::from(wave.traveled) && perp <= allowed
+            let allowed = i64::from(half_width)
+                + fwd.max(0).saturating_mul(i64::from(tan_milli)) / 1000
+                + i64::from(hull);
+            fwd >= -i64::from(hull)
+                && fwd <= i64::from(wave.traveled) + i64::from(hull)
+                && perp <= allowed
         }
         WaveShape::ExpandingCone {
             start_radius,
@@ -176,7 +181,8 @@ fn wave_hits(wave: &GroundWave, cur_pos: Vec2, prev_pos: Vec2, vpos: Vec2) -> bo
         } => {
             let radius = start_radius
                 + (i64::from(end_radius - start_radius) * i64::from(wave.traveled)
-                    / i64::from(wave.max_distance.max(1))) as i32;
+                    / i64::from(wave.max_distance.max(1))) as i32
+                + hull;
             let radius_fixed = rules::units(radius);
             cur_pos.within(vpos, radius_fixed) || prev_pos.within(vpos, radius_fixed)
         }

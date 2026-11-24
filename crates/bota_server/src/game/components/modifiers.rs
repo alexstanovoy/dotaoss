@@ -61,17 +61,95 @@ impl Modifier {
     }
 }
 
+/// Whether an entity's modifier list currently grants Debuff Immunity (BKB, Lion Mana Drain Shard, etc.).
+pub fn has_debuff_immunity(on_it: &Modifiers) -> bool {
+    on_it.active().any(|h| {
+        matches!(
+            h.kind,
+            ModifierKind::SpellImmunity | ModifierKind::ManaDrainImmunity { .. }
+        ) || bota_core::item_modifier(h.kind).is_some_and(|t| t.debuff_immune)
+    })
+}
+
+/// Whether `held` is a non-piercing harmful debuff currently suppressed (dormant) by
+/// Dota 7.33+ Debuff Immunity. Its timer and Magical DoT ticks still run, and any
+/// remaining duration takes effect immediately when Debuff Immunity expires.
+pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> bool {
+    if !spell_immune {
+        return false;
+    }
+    if !bota_core::effect_def(held.kind.effect_id()).is_some_and(|d| d.harmful) {
+        return false;
+    }
+    match held.kind {
+        ModifierKind::ItemBuff { .. } => {
+            !bota_core::item_modifier(held.kind).is_some_and(|t| t.pierces_immunity)
+        }
+        ModifierKind::Laid { item, .. } => !bota_core::item_def(item)
+            .and_then(|d| d.on_attack)
+            .is_some_and(|l| l.pierces_immunity),
+        ModifierKind::Dismembered { .. }
+        | ModifierKind::SonicWaveDamage { .. }
+        | ModifierKind::SonicWaveKnockback { .. }
+        | ModifierKind::CounterHelixDamageReduction { .. }
+        | ModifierKind::ViperStrike { .. }
+        | ModifierKind::EssenceShiftDebuff
+        | ModifierKind::HeartstopperAura { .. }
+        | ModifierKind::StatBuff {
+            effect: bota_proto::EffectId::STATIC_LINK_DEBUFF,
+            ..
+        }
+        | ModifierKind::FountainDamage { .. } => false,
+        ModifierKind::Taunted { effect } => effect != bota_proto::EffectId::BERSERKERS_CALL,
+        ModifierKind::Spell { ability, .. } => !bota_core::ability_def(ability.id())
+            .is_some_and(|d| d.pierces != bota_core::Pierces::No),
+        ModifierKind::Stunned
+        | ModifierKind::Rooted
+        | ModifierKind::Disarmed
+        | ModifierKind::Control { .. } => match held.inflictor {
+            Some(bota_proto::Inflictor::Ability(ab)) => {
+                !bota_core::ability_def(ab).is_some_and(|d| d.pierces != bota_core::Pierces::No)
+            }
+            Some(bota_proto::Inflictor::Item(item)) => {
+                let pierces = bota_core::item_def(item).is_some_and(|def| {
+                    matches!(
+                        def.effect,
+                        bota_core::UseSpec::TargetEffect(bota_core::TargetEffectSpec {
+                            pierces_immunity: true,
+                            ..
+                        }) | bota_core::UseSpec::AreaEffect(bota_core::AreaEffectSpec {
+                            pierces_immunity: true,
+                            ..
+                        })
+                    ) || def
+                        .carried
+                        .strikes
+                        .iter()
+                        .any(|s| matches!(s, bota_core::Strike::Bash { .. }))
+                });
+                !pierces
+            }
+            None => true,
+        },
+        _ => true,
+    }
+}
+
 /// Whether a modifier is disabled: a breakable aura put it on, and a Break
-/// holds on its source. It stays on and does nothing until the break lifts,
-/// as Dota's: "The aura itself continues to place its buff or debuff on
-/// units, but when Break is applied on the source of the aura, the buff or
-/// debuff is disabled for the duration" (Liquipedia, Break).
+/// holds on its source (not suppressed by Debuff Immunity). It stays on and
+/// does nothing until the break lifts, as Dota's: "The aura itself continues
+/// to place its buff or debuff on units, but when Break is applied on the
+/// source of the aura, the buff or debuff is disabled for the duration"
+/// (Liquipedia, Break).
 pub fn disabled_in(modifiers: &Table<Modifiers>, held: &Modifier) -> bool {
     held.breakable
         && held.source.is_some_and(|source| {
-            modifiers
-                .get(source)
-                .is_some_and(|on_it| on_it.active().any(|other| other.kind.breaks()))
+            modifiers.get(source).is_some_and(|on_it| {
+                let immune = has_debuff_immunity(on_it);
+                on_it.active().any(|other| {
+                    !modifier_suppressed_by_immunity(other, immune) && other.kind.is_break()
+                })
+            })
         })
 }
 

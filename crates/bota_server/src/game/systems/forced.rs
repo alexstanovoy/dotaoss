@@ -107,9 +107,9 @@ impl World {
         };
         let owns=self.action.get(push.source).is_some_and(|a|matches!(a.state,ActionState::CastAbility{slot,target:Target::Unit(victim),phase:crate::game::ActionPhase::During{..}} if victim==wire_id(on)&&self.ability_in(push.source,slot)==id));
         let def = &ability.entry().def;
-        let interrupted = (self.held(push.source) || self.feared(push.source))
-            && !def.cast_while_stunned
-            || self.silenced(push.source) && !def.cast_while_silenced;
+        let interrupted =
+            (self.held(push.source) || self.feared(push.source) || self.hexed(push.source))
+                && !def.cast_while_stunned;
         if !self.alive(push.source) || !owns || interrupted {
             self.push.remove(on);
             self.forget_walk(on);
@@ -389,6 +389,7 @@ impl World {
             removal: false,
             spares: false,
             reflected: false,
+            pierces_immunity: landing.kind == DamageKind::Pure,
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
         });

@@ -72,9 +72,10 @@ impl World {
         self.can_see_of(seeker, target) && self.hostile_unseen(seeker, target)
     }
 
-    /// Whether an ability's effect reaches a unit: one that is not spell
-    /// immune, or one the ability [`pierces`](bota_core::AbilityDef::pierces),
-    /// a courier only when it pierces couriers too.
+    /// Whether an ability's effect reaches a unit under Dota 7.33+ Debuff Immunity:
+    /// heroes and creeps can be targeted and struck through Debuff Immunity (non-piercing
+    /// debuffs are suppressed dormantly and non-piercing Pure damage is blocked in `hitting`);
+    /// a spell-immune courier still requires `Pierces::All`.
     pub(crate) fn spell_reaches(&self, ability: AbilityId, target: Entity) -> bool {
         if !self
             .stats
@@ -83,9 +84,13 @@ impl World {
         {
             return true;
         }
+        let kind = self.kind.get(target).copied();
+        if kind != Some(UnitKind::Courier) {
+            return true;
+        }
         ability_def(ability)
             .map_or(Pierces::No, |def| def.pierces)
-            .reaches(self.kind.get(target).copied())
+            .reaches(kind)
     }
 
     /// Whether `ability` may hit `target` (neither invulnerable, nor a glyphed creep, and
@@ -317,8 +322,11 @@ impl World {
         };
         if kind == bota_proto::UnitKind::Hero
             && self.modifiers.get(entity).is_some_and(|mods| {
-                mods.active()
-                    .any(|held| matches!(held.kind, bota_core::ModifierKind::ShadowStrike { .. }))
+                let debuff_immune = crate::game::has_debuff_immunity(mods);
+                mods.active().any(|held| {
+                    matches!(held.kind, bota_core::ModifierKind::ShadowStrike { .. })
+                        && !crate::game::modifier_suppressed_by_immunity(held, debuff_immune)
+                })
             })
         {
             return i64::from(health.hp.raw) * 100

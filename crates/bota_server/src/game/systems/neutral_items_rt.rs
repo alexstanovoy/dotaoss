@@ -883,9 +883,10 @@ impl World {
         let min_r = def.value_int("min_range").max(1);
         let max_r = def.value_int("max_range").max(min_r);
         let span = (max_r - min_r + 1) as u32;
-        let dist = min_r + (self.rng.global(Purpose::ItemProc).below(span) as i32);
+        let mut roll = self.rng.for_unit(Purpose::ItemProc, wire_id(user), 201);
+        let dist = min_r + (roll.below(span) as i32);
         let angle = Angle {
-            brads: self.rng.global(Purpose::ItemProc).below(65_536) as u16,
+            brads: roll.below(65_536) as u16,
         };
         let aim = clamp_to_map(point_ahead(from, angle, rules::units(dist)));
         if let Some(landing) = self.open_ground_back(user, from, aim)

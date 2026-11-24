@@ -111,8 +111,8 @@ fn kill_credit_assigns_a_creep_or_tower_finish_to_the_single_recent_enemy_damage
             world.seats[0].assists, 0,
             "its own credited kill is not an assist"
         );
-        // 7.42 level-one bounty 100 + 10, First Blood 135; assist 15 + 50 + 0.037 * 1000, equal team worth.
-        assert_eq!(world.seats[0].gold - before, 347);
+        // 7.42 level-one bounty 100 + 10, First Blood 135; assist uses post-loss (975) & post-bounty (1245) worths = 79.
+        assert_eq!(world.seats[0].gold - before, 324);
         assert!(events.iter().any(|event| matches!(event.kind(), EventKind::Died { unit, killer: Some(killer), ref credited_hero, .. } if unit == wire_id(victim) && killer == wire_id(source) && credited_hero.as_deref() == Some(&wire_id(ours[0])))));
     }
 }
@@ -137,9 +137,9 @@ fn kill_credit_distinguishes_the_single_damager_from_a_debuff_only_contributor()
             seat.gold - before[index]
         );
     }
-    // Both contributors receive 15 + (50 + 0.037 * 2000) / 2 = 77; only the damager gets 245 kill gold.
-    assert_eq!(world.seats[0].gold - before[0], 322);
-    assert_eq!(world.seats[2].gold - before[2], 77);
+    // Post-loss (1950) & post-bounty (2245) worths: assist = floor(76 * 1950 / 2245) = 66; damager gets 245 + 66 = 311.
+    assert_eq!(world.seats[0].gold - before[0], 311);
+    assert_eq!(world.seats[2].gold - before[2], 66);
 }
 
 #[test]
@@ -160,16 +160,16 @@ fn kill_credit_assist_gold_includes_distant_damage_or_debuff_and_nearby_nonparti
         world.transform.get_mut(ours[3]).unwrap().pos = FALL + Vec2::from_ints(3000, 0);
         let before: Vec<_> = world.seats.iter().map(|seat| seat.gold).collect();
         finish(&mut world, victim, ours[0]);
-        // Killer, distant participant, nearby observer: 15 + (50 + 0.037 * 2000) / 3 gives 56 after the shared component is rounded.
-        assert_eq!(world.seats[0].gold - before[0], 301);
+        // Killer, distant participant, nearby observer: post-loss (1950) & post-bounty (2245) worths -> assist = 48.
+        assert_eq!(world.seats[0].gold - before[0], 293);
         assert_eq!(
             world.seats[2].gold - before[2],
-            56,
+            48,
             "the distant participant shares gold"
         );
         assert_eq!(
             world.seats[3].gold - before[3],
-            56,
+            48,
             "proximity also qualifies"
         );
         assert_eq!(
@@ -197,15 +197,15 @@ fn kill_credit_does_not_assign_an_arbitrary_hero_after_multiple_or_expired_damag
             assert_eq!(world.seats[0].kills, 0);
             assert_eq!(world.seats[2].kills, 0);
             assert_eq!(world.first_blood_claimed, !expired);
-            // Fresh damagers share 245 / 2 kill gold and 77 assist gold each.
-            // Expired damage leaves 110 / 2 for each enemy; only the nearby ally gets 139 assist gold.
+            // Fresh damagers share 245 / 2 = 122 kill gold and 66 assist gold each (= 188).
+            // Expired damage leaves 110 / 2 = 55 for each enemy; nearby ally also gets post-loss/post-bounty assist = 126 (= 181).
             assert_eq!(
                 world.seats[0].gold - before[0],
-                if expired { 55 } else { 199 }
+                if expired { 55 } else { 188 }
             );
             assert_eq!(
                 world.seats[2].gold - before[2],
-                if expired { 194 } else { 199 }
+                if expired { 181 } else { 188 }
             );
             assert!(events.iter().any(|event| matches!(event.kind(), EventKind::Died { unit, killer: Some(killer), .. } if unit == wire_id(victim) && killer == wire_id(source))));
         }
@@ -231,8 +231,8 @@ fn kill_credit_a_distant_participant_still_receives_assist_gold_after_dying() {
     let before = world.seats[2].gold;
     finish(&mut world, victim, ours[0]);
     assert!(!world.alive(ours[1]));
-    // Its death leaves its team at 1988 worth: floor(2000 / 1988 * (15 + 124 / 3)) = 56.
-    assert_eq!(world.seats[2].gold - before, 56);
+    // Post-loss (1950) & post-bounty (2233) worths: floor(56 * 1950 / 2233) = 48.
+    assert_eq!(world.seats[2].gold - before, 48);
 }
 
 #[test]
@@ -293,7 +293,7 @@ fn kill_credit_assist_participation_expires_after_twenty_seconds() {
             let credited = ticks == 600;
             assert_eq!(
                 world.seats[2].gold - before,
-                if credited { 77 } else { 0 },
+                if credited { 66 } else { 0 },
                 "damage={damage}, age={ticks} ticks"
             );
             assert_eq!(world.seats[2].assists, u16::from(credited));
@@ -374,13 +374,13 @@ fn kill_credit_awards_report_scaled_assist_gold_and_filter_it_by_recipient_team(
                 recipient: SlotId(0),
                 team: Team::Radiant,
                 kind: GoldAwardKind::AssistGold,
-                amount: 77
+                amount: 66
             },
             GoldAward {
                 recipient: SlotId(2),
                 team: Team::Radiant,
                 kind: GoldAwardKind::AssistGold,
-                amount: 154
+                amount: 132
             },
         ]
     );
@@ -416,7 +416,7 @@ fn kill_credit_awards_report_scaled_assist_gold_and_filter_it_by_recipient_team(
         };
         assert_eq!(
             *bounty,
-            Some(322),
+            Some(311),
             "legacy bounty stays the killer's aggregate"
         );
         assert_eq!(*assists, 1 << 2);
@@ -534,7 +534,7 @@ fn kill_credit_a_shared_hero_kill_spends_first_blood_once() {
 
 #[test]
 fn kill_credit_trailing_team_uses_the_victim_to_earner_worth_ratio() {
-    for (allies, victim_worth, assist) in [(2, 4000, 228), (3, 9000, 429)] {
+    for (allies, victim_worth, assist) in [(2, 4000, 194), (3, 9000, 378)] {
         let (mut world, ours, victim) = scene(allies);
         for seat in &mut world.seats {
             seat.gold = if seat.team == Team::Dire {
@@ -716,8 +716,8 @@ fn kill_credit_a_zero_damage_blow_earns_an_assist_but_not_the_kill() {
     assert_eq!(world.seats[0].assists, 1);
     assert_eq!(
         world.seats[0].gold - before,
-        212,
-        "110 shared base bounty and 102 assist gold"
+        198,
+        "110 shared base bounty and 88 post-loss/post-bounty assist gold"
     );
 }
 
@@ -999,10 +999,10 @@ fn kill_credit_uses_current_wealth_for_the_assist_award() {
     world.seats[1].net_worth = 1000;
     let before = world.seats[0].gold;
     finish(&mut world, victim, ours[0]);
-    // round(50 + 0.037 * 600) + 15 is 87. Multiply by 600 / 1000 then truncate.
+    // Post-loss (585) & post-bounty (1245) worths: floor(87 * 585 / 1245) = 40.
     assert_eq!(
         world.seats[0].gold - before,
-        245 + 52,
+        245 + 40,
         "hero bounty plus scaled assist"
     );
 }

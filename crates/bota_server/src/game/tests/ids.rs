@@ -933,7 +933,8 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::EyeOfTheStorm { .. }
             | ModifierKind::Frostbite { .. }
             | ModifierKind::FreezingField { .. }
-            | ModifierKind::CrystalCloneStatue { .. } => {}
+            | ModifierKind::CrystalCloneStatue { .. }
+            | ModifierKind::SilverEdgeBreak => {}
         }
     }
     every

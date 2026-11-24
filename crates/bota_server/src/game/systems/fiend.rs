@@ -44,8 +44,11 @@ impl World {
             .entities
             .iter()
             .filter(|other| {
+                let hull = self.hull.get(*other).map_or(Fixed::ZERO, |h| h.bound);
                 self.burns((caster, SHADOW_FIEND_RAZES[reach]), *other)
-                    && self.pos(*other).is_some_and(|pos| pos.within(at, radius))
+                    && self
+                        .pos(*other)
+                        .is_some_and(|pos| pos.within(at, radius + hull))
             })
             .collect();
         let amount = raze_damage(level, self.souls_of(caster));
@@ -83,6 +86,7 @@ impl World {
                 removal: false,
                 spares: false,
                 reflected: false,
+                pierces_immunity: false,
                 riders: crate::game::Riders::NONE,
                 category: crate::game::Category::Plain,
             });
@@ -132,6 +136,7 @@ impl World {
             removal: false,
             spares: false,
             reflected: false,
+            pierces_immunity: false,
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
         });
@@ -400,6 +405,7 @@ impl World {
             removal: false,
             spares: false,
             reflected: false,
+            pierces_immunity: false,
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
         });

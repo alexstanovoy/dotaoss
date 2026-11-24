@@ -120,6 +120,8 @@ fn shrapnel_l20_talent_boosts_damage_and_respects_spell_immunity() {
         "expected L20 boosted shrapnel tick >= 68, got {lost}"
     );
 
+    // Under 7.33+ Debuff Immunity: Magical damage passes through with +60% MR (reduced),
+    // while the slow debuff is suppressed.
     f.world.put_modifier(
         f.foe,
         Modifier::new(ModifierKind::SpellImmunity, None, None, Some(120)),
@@ -127,7 +129,11 @@ fn shrapnel_l20_talent_boosts_damage_and_respects_spell_immunity() {
     f.world.refresh_stats();
     let hp_immune = f.hp(f.foe);
     f.step(60);
-    assert!(f.hp(f.foe) >= hp_immune);
+    let lost_immune = (hp_immune - f.hp(f.foe)).to_int();
+    assert!(
+        lost_immune < lost,
+        "Debuff Immunity reduces Shrapnel magical damage via +60% MR: immune={lost_immune}, normal={lost}"
+    );
 }
 
 #[test]

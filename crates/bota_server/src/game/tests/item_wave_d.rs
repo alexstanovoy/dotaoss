@@ -690,10 +690,10 @@ fn urn_soul_damage_pure_dot_not_shortened_by_status_resistance() {
                 .find(|m| matches!(m.kind, ModifierKind::SoulDamage { .. }))
         })
         .expect("SoulDamage applied");
-    // Pure DoT: 8s = 240 ticks + 1 boundary tick = 241 ticks, NOT shortened to 120 by 50% SR.
+    // 7.42: timed non-aura enemy debuffs (including SoulDamage) are shortened by 50% SR.
     assert_eq!(
         soul.ticks_total,
-        Some(241),
-        "Pure-DoT SoulDamage must not be shortened by status resistance"
+        Some(120),
+        "SoulDamage duration is shortened by 50% status resistance"
     );
 }

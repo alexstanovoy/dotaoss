@@ -229,15 +229,22 @@ impl World {
 
     /// Whether an entity has a cast to make that it still has to walk in
     /// for: one aimed somewhere further off than the cast reaches.
+    /// Unit-targeted casts include caster + target hull radii (`within_reach`).
     pub fn cast_out_of_reach(&self, entity: Entity) -> bool {
         let Some(pending) = self.pending_cast(entity) else {
             return false;
         };
         let reach = self.cast_reach(entity, pending);
+        if reach <= 0 {
+            return false;
+        }
+        if let Some(on) = self.unit_aimed_at(pending.target()) {
+            return !self.within_reach(entity, on, rules::units(reach));
+        }
         let (Some(spot), Some(at)) = (self.cast_spot(pending), self.pos(entity)) else {
             return false;
         };
-        reach > 0 && !at.within(spot, rules::units(reach))
+        !at.within(spot, rules::units(reach))
     }
 
     /// Breaks off what the body is doing, the way an order does.
@@ -387,21 +394,20 @@ impl World {
                 let silenced = self.silenced(entity)
                     && ability_def(self.ability_in(entity, slot))
                         .is_none_or(|d| !d.cast_while_silenced);
+                let interrupt_channel = held || self.taunted(entity) || self.hexed(entity);
                 self.carry_cast_on(
                     entity,
                     &mut action,
                     phase,
                     cast_gain,
-                    held || silenced || self.taunted(entity),
+                    interrupt_channel || silenced,
+                    interrupt_channel,
                 )
             }
-            ActionState::UseItem { phase, .. } => self.carry_cast_on(
-                entity,
-                &mut action,
-                phase,
-                cast_gain,
-                held || self.taunted(entity),
-            ),
+            ActionState::UseItem { phase, .. } => {
+                let interrupt = held || self.taunted(entity) || self.hexed(entity);
+                self.carry_cast_on(entity, &mut action, phase, cast_gain, interrupt, interrupt)
+            }
         };
         if !broken {
             self.come_due(entity, &mut action, &stats, carry, held);
@@ -504,12 +510,13 @@ impl World {
         action: &mut Action,
         phase: ActionPhase,
         cast_gain: u32,
-        held: bool,
+        before_interrupt: bool,
+        during_interrupt: bool,
     ) -> bool {
         let what = what_of(action.state).expect("a cast names what it casts");
         let phase = match phase {
             ActionPhase::Before { progress } => {
-                if held {
+                if before_interrupt {
                     if let PendingCast::Ability { slot, target } = what
                         && self.ability_in(entity, slot) == bota_proto::AbilityId::ASSASSINATE
                         && let Some(on) = self.unit_aimed_at(target)
@@ -524,7 +531,7 @@ impl World {
                 }
             }
             ActionPhase::During { progress } => {
-                if held || !self.call_during(entity, what) {
+                if during_interrupt || !self.call_during(entity, what) {
                     self.call_cancel(entity, what);
                     action.state = ActionState::Ready;
                     return true;
@@ -1096,13 +1103,12 @@ impl World {
         if let Some((_, break_ticks, break_item)) = invis_strike
             && break_ticks > 0
             && self.living_unit(on)
-            && self.stats.get(on).is_some_and(|s| !s.spell_immune)
         {
             let scaled = self.item_potency(attacker).scale(break_ticks as i32).max(1) as u32;
             self.put_modifier(
                 on,
                 crate::game::Modifier::new(
-                    bota_core::ModifierKind::Broken,
+                    bota_core::ModifierKind::SilverEdgeBreak,
                     Some(attacker),
                     break_item.map(bota_proto::Inflictor::Item),
                     Some(scaled),
@@ -1347,6 +1353,7 @@ impl World {
             removal: false,
             spares: false,
             reflected: false,
+            pierces_immunity: false,
             riders: swing.riders,
             category: swing.category,
         });
@@ -1370,6 +1377,7 @@ impl World {
                 removal: false,
                 spares: false,
                 reflected: false,
+                pierces_immunity: false,
                 riders: crate::game::Riders::NONE,
                 category: Category::Plain,
             });

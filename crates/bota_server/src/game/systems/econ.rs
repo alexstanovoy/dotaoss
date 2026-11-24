@@ -205,9 +205,10 @@ impl World {
         }
         let mut awards =
             before.map(|before| self.gold_awards_since(&before, GoldAwardKind::KillBounty));
-        if let Some(worths) = worths
+        if let Some(mut worths) = worths
             && credit.is_some()
         {
+            worths.killer_side = self.side_worth(other_side(side));
             let before = self.gold_balances();
             paid += self.pay_assist_gold(fallen, at, other_side(side), worths, striker_seat);
             Self::append_gold_awards(
@@ -280,11 +281,7 @@ impl World {
             xp: hero_kill_xp(seat.xp, if counts_as_kill { streak } else { 0 }, level),
         };
         let worth = self.owned_net_worth(seat);
-        let worths = Worths {
-            fallen: worth,
-            fallen_side: self.side_worth(seat.team),
-            killer_side: self.side_worth(other_side(seat.team)),
-        };
+        let fallen_team = seat.team;
         let seat = &mut self.seats[index];
         let loss = (worth / rules::DEATH_GOLD_LOSS_SHARE).min(seat.unreliable_gold());
         seat.spend_gold(loss);
@@ -296,6 +293,11 @@ impl World {
         if let Some(hero) = fallen_unit {
             self.on_death_grisgris(hero, loss);
         }
+        let worths = Worths {
+            fallen: (worth - loss).max(0),
+            fallen_side: self.side_worth(fallen_team),
+            killer_side: self.side_worth(other_side(fallen_team)),
+        };
         Some((bounty, fallen_seat, Some(worths)))
     }
 

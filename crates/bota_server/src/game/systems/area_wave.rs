@@ -84,6 +84,7 @@ impl World {
             if wave.struck.len() >= MAX_AREA_WAVE_TARGETS {
                 break;
             }
+            let hull = self.hull.get(target).map_or(Fixed::ZERO, |h| h.bound);
             if !self.alive(target)
                 || !self.reach_takes(Reach::Combatants, target)
                 || self.team.get(target).copied() == Some(wave.side)
@@ -93,26 +94,17 @@ impl World {
                     .is_none_or(|stats| stats.invulnerable)
                 || self
                     .pos(target)
-                    .is_none_or(|at| !at.within(wave.at, radius))
+                    .is_none_or(|at| !at.within(wave.at, radius + hull))
                 || wave.struck.contains(&target)
             {
                 continue;
             }
             wave.struck.insert(target);
-            let immune = self
-                .stats
-                .get(target)
-                .is_some_and(|stats| stats.spell_immune);
-            if immune && !spec.pierces_immunity {
-                continue;
-            }
             let kind = template.kind(wave.item, spec.debuff, self.tick, false);
-            if super::support::item_works(kind, immune) {
-                self.put_modifier(
-                    target,
-                    Modifier::new(kind, Some(wave.owner), Some(with), Some(template.ticks)),
-                );
-            }
+            self.put_modifier(
+                target,
+                Modifier::new(kind, Some(wave.owner), Some(with), Some(template.ticks)),
+            );
             self.push_hit_with_amp(
                 Some(wave.owner),
                 target,

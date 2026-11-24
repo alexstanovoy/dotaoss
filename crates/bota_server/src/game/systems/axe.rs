@@ -269,7 +269,7 @@ impl World {
             .int();
         let amp = self.outgoing_spell_amp_bp(Some(axe), DamageKind::Pure);
         for enemy in self.area_enemies(at, side, radius, true) {
-            self.push_spell_hit(
+            self.push_piercing_spell_hit(
                 Some(axe),
                 AbilityId::COUNTER_HELIX,
                 enemy,
@@ -329,7 +329,7 @@ impl World {
         let hp = self.health.get(on).map_or(Fixed::ZERO, |h| h.hp);
         if hp > Fixed::from_int(threshold) {
             let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure);
-            self.push_spell_hit(
+            self.push_piercing_spell_hit(
                 Some(caster),
                 AbilityId::CULLING_BLADE,
                 on,
@@ -366,7 +366,11 @@ impl World {
                                 || (kind_def(k).struck_by_area_spells && k != UnitKind::Courier)
                         })
                         && !self.stats.get(ally).is_some_and(|s| s.invulnerable)
-                        && (ally == caster || self.pos(ally).is_some_and(|p| p.within(at, reach)))
+                        && (ally == caster
+                            || self.pos(ally).is_some_and(|p| {
+                                let hull = self.hull.get(ally).map_or(Fixed::ZERO, |h| h.bound);
+                                p.within(at, reach + hull)
+                            }))
                 })
                 .collect();
             for ally in allies {

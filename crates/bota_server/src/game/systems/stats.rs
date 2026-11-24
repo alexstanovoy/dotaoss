@@ -12,7 +12,7 @@ use bota_proto::{Attributes, EffectId, Fixed, ModifierSpec, TalentSlot};
 use crate::game::{
     AbilityBook, AppliedModifiers, Def, Entity, EntityAllocator, Health, Illusion, Inventory,
     Level, MAX_COMBINED_MODIFIER_SCALE, Mana, Modifier, Modifiers, StatBonus, Stats, Table,
-    Upgrades, disabled_in,
+    Upgrades, disabled_in, has_debuff_immunity, modifier_suppressed_by_immunity,
 };
 
 use super::grenade::grenade_of;
@@ -143,14 +143,14 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             .find(|l| l.unit == Some(entity))
             .and_then(|l| l.journey)
             .map(|j| j.modifier(entity));
-        now.spell_immune |= wears(ModifierKind::SpellImmunity)
-            || modifiers.get(entity).is_some_and(|on_it| {
-                on_it.active().any(|h| {
-                    matches!(h.kind, ModifierKind::ManaDrainImmunity { .. })
-                        || bota_core::item_modifier(h.kind).is_some_and(|t| t.debuff_immune)
-                })
-            });
+        let debuff_immune = modifiers.get(entity).is_some_and(has_debuff_immunity);
+        now.spell_immune |= debuff_immune;
         let spell_immune = now.spell_immune;
+        let has_item_debuff_immunity = modifiers.get(entity).is_some_and(|on_it| {
+            on_it
+                .active()
+                .any(|h| bota_core::item_modifier(h.kind).is_some_and(|t| t.debuff_immune))
+        });
         let working = || {
             modifiers
                 .get(entity)
@@ -159,6 +159,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .chain(journey.iter())
                 .filter(|held| {
                     !disabled_in(modifiers, held)
+                        && !modifier_suppressed_by_immunity(held, debuff_immune)
                         && super::support::item_works(held.kind, spell_immune)
                         && !held.kind.seal_slow_suppressed(spell_immune)
                 })
@@ -322,6 +323,10 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         sums.bonus_damage += kept(illusion, soul_damage(held(ModifierKind::souls), levels + 1));
         // What a breakable aura put on does nothing while its source is
         // broken.
+        if wears(ModifierKind::SpellImmunity) && !has_item_debuff_immunity && !illusion {
+            let bkb_mr_bp = 60 * rules::NOMINAL_BP / 100;
+            now.magic_resist_bp = bota_core::resist_both(now.magic_resist_bp, bkb_mr_bp);
+        }
         let wearer = Wearer {
             base_armor,
             hero: kind.kind == bota_proto::UnitKind::Hero,
@@ -330,9 +335,12 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             sheltered_by_fountain: kind.fountain_shelters,
             night,
             hero_level: (levels + 1).clamp(1, i32::from(u8::MAX)) as u8,
-            broken: modifiers
-                .get(entity)
-                .is_some_and(|on_it| on_it.active().any(|held| held.kind.breaks())),
+            broken: modifiers.get(entity).is_some_and(|on_it| {
+                on_it.active().any(|h| {
+                    !crate::game::modifier_suppressed_by_immunity(h, spell_immune)
+                        && h.kind.is_break()
+                })
+            }),
             melee_range_bonus: carried.as_ref().map_or(0, |c| c.melee_range),
             finger_kills: held(ModifierKind::finger_kills),
             finger_per_kill: book.map_or(rules::FINGER_DAMAGE_PER_KILL, |b| {
@@ -1565,6 +1573,7 @@ fn add_modifiers<'a>(
             | ModifierKind::HookFollowthrough
             | ModifierKind::Disarmed
             | ModifierKind::Broken
+            | ModifierKind::SilverEdgeBreak
             | ModifierKind::LampOff
             | ModifierKind::CaptureGuard
             | ModifierKind::ShrineReady
@@ -1757,7 +1766,7 @@ fn fold_applied(now: &mut Stats, applied: &AppliedModifiers) -> i32 {
     // Held to its bounds once intelligence is in (`from_attributes`): what
     // is applied adds to the base resistance the attribute adds to.
     now.magic_resist_bp = now.magic_resist_bp.saturating_add(magic_resist);
-    now.status_resist_bp = add(now.status_resist_bp, status_resist, 0, nominal - 1);
+    now.status_resist_bp = add(now.status_resist_bp, status_resist, -nominal, nominal - 1);
     now.physical_amp_bp = add(now.physical_amp_bp, physical, 0, most);
     now.magic_amp_bp = add(now.magic_amp_bp, magical, 0, most);
     now.pure_amp_bp = add(now.pure_amp_bp, pure, 0, most);
@@ -1974,6 +1983,7 @@ fn scaled(speed: Fixed, pct: i32) -> Fixed {
 }
 
 /// Each resistance source acts on what previous sources left, independently of duration.
+/// Supports negative resistance sources (e.g. Ceremonial Robe `-10%` Status Resistance).
 fn resistance_keep<'a>(working: impl Iterator<Item = &'a Modifier>, stat: Stat) -> i32 {
     let mut values = [0i16; rules::MAX_EFFECTS_PER_UNIT];
     let mut count = 0;

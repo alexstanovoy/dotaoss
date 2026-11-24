@@ -45,7 +45,7 @@ impl World {
         let Some(on) = self.of_wire(id).filter(|on| self.alive(*on)) else {
             return false;
         };
-        if !self.alive(caster) || !self.can_see_of(caster, on) {
+        if !self.alive(caster) || (!self.item_wave_c.reflecting && !self.can_see_of(caster, on)) {
             return false;
         }
         let (Some(from), Some(to), Some(side), Some(target_kind), Some(def)) = (
@@ -66,7 +66,13 @@ impl World {
             return false;
         }
         let range = bota_core::storm_bolt_range(scepter);
-        if !self.within_reach(caster, on, rules::units(self.reach_of(caster, range))) {
+        if !self.item_wave_c.reflecting
+            && !self.within_reach(
+                caster,
+                on,
+                rules::units(self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
+            )
+        {
             return false;
         }
         let carrying_sven = scepter && !self.ability_auto_cast(caster, AbilityId::STORM_BOLT);
@@ -98,6 +104,8 @@ impl World {
                     damage_amp_bp,
                     scepter,
                     carrying_sven,
+                    level: (level + 1) as u8,
+                    reflected: self.item_wave_c.reflecting,
                 },
             },
         );
@@ -188,6 +196,8 @@ impl World {
             damage_amp_bp,
             scepter,
             carrying_sven,
+            level,
+            reflected,
         } = proj.payload
         else {
             return;
@@ -198,7 +208,14 @@ impl World {
 
         if self.alive(proj.target)
             && !self.stats.get(proj.target).is_some_and(|s| s.invulnerable)
-            && self.try_spell_block(proj.target, side)
+            && self.check_ability_spell_shield(
+                proj.owner,
+                proj.target,
+                AbilityId::STORM_BOLT,
+                level,
+                side,
+                reflected,
+            )
         {
             if carrying_sven {
                 self.release_stormbolt_sven(proj.owner, proj.last_pos, Some(proj.target));
@@ -211,6 +228,10 @@ impl World {
             .entities
             .iter()
             .filter(|&other| {
+                let hull = self
+                    .hull
+                    .get(other)
+                    .map_or(bota_proto::Fixed::ZERO, |h| h.bound);
                 self.alive(other)
                     && self.team.get(other).is_some_and(|&t| t != side)
                     && self
@@ -219,15 +240,13 @@ impl World {
                         .is_some_and(|&k| kind_def(k).struck_by_area_spells)
                     && self
                         .pos(other)
-                        .is_some_and(|pos| pos.within(proj.last_pos, reach))
+                        .is_some_and(|pos| pos.within(proj.last_pos, reach + hull))
             })
             .collect();
 
         for other in struck {
-            if self.stats.get(other).is_some_and(|s| s.spell_immune) {
-                continue;
-            }
-            if scepter {
+            let immune = self.stats.get(other).is_some_and(|s| s.spell_immune);
+            if scepter && !immune {
                 self.dispel(
                     other,
                     crate::game::Dispel::Buffs,
@@ -295,7 +314,14 @@ impl World {
                             || (kind_def(k).struck_by_area_spells && k != UnitKind::Courier)
                     })
                     && !self.stats.get(ally).is_some_and(|s| s.invulnerable)
-                    && (ally == caster || self.pos(ally).is_some_and(|p| p.within(at, reach)))
+                    && (ally == caster
+                        || self.pos(ally).is_some_and(|p| {
+                            let hull = self
+                                .hull
+                                .get(ally)
+                                .map_or(bota_proto::Fixed::ZERO, |h| h.bound);
+                            p.within(at, reach + hull)
+                        }))
             })
             .collect();
 

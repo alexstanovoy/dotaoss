@@ -525,6 +525,7 @@ impl World {
             removal: false,
             spares: false,
             reflected: false,
+            pierces_immunity: false,
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
         });
@@ -561,6 +562,7 @@ impl World {
             removal: false,
             spares: false,
             reflected: true,
+            pierces_immunity: false,
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
         });
@@ -596,6 +598,7 @@ impl World {
             removal: false,
             spares: true,
             reflected: true,
+            pierces_immunity: false,
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
         });
@@ -640,6 +643,7 @@ impl World {
             removal: removes,
             spares: true,
             reflected: false,
+            pierces_immunity: false,
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
         });
@@ -675,6 +679,7 @@ impl World {
             removal: false,
             spares: false,
             reflected: false,
+            pierces_immunity: false,
             riders: crate::game::Riders::NONE,
             category,
         });
@@ -711,6 +716,7 @@ impl World {
             removal: false,
             spares: false,
             reflected: false,
+            pierces_immunity: false,
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
         });

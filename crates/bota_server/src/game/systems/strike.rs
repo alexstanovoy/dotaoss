@@ -963,7 +963,11 @@ impl World {
     /// leaves no attack or spell lifesteal, is never amplified or returned in turn, and does not
     /// return damage to structures. An illusion carries nothing back.
     fn return_attack(&mut self, attacker: Entity, victim: Entity, dealt: i32) {
-        if self.wears_illusion(victim) || self.structure(attacker) || !self.foes(victim, attacker) {
+        if self.wears_illusion(victim)
+            || self.structure(attacker)
+            || !self.foes(victim, attacker)
+            || self.stats.get(attacker).is_some_and(|s| s.spell_immune)
+        {
             return;
         }
         let from_hero = self.kind.get(attacker) == Some(&UnitKind::Hero);
@@ -1010,6 +1014,7 @@ impl World {
                 || self.wears_illusion(victim)
                 || self.structure(attacker)
                 || !self.foes(victim, attacker)
+                || self.stats.get(attacker).is_some_and(|s| s.spell_immune)
             {
                 continue;
             }
@@ -1058,7 +1063,7 @@ impl World {
             };
             let has_succubus = self.has_active_succubus(by);
             let spell = match blow.kind {
-                DamageKind::Pure => blow.spell && has_succubus,
+                DamageKind::Pure => blow.spell,
                 DamageKind::Physical => blow.spell,
                 DamageKind::Magical => true,
             };

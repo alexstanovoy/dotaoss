@@ -12,7 +12,7 @@ use crate::game::{
 };
 
 use super::bubble::soak;
-use super::modifiers::{resisted_by, resisted_ticks};
+use super::modifiers::resisted_with_amp;
 
 use std::collections::VecDeque;
 
@@ -187,9 +187,16 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             })
         });
         // Physical damage passes an ethereal unit by (Dota's Ghost Form: "immune to physical
-        // damage").
-        let passes_by =
-            (stat.ethereal && blow.kind == DamageKind::Physical) || source_combo_breaker;
+        // damage"). Non-piercing Pure spell damage is blocked by Debuff Immunity (7.33+);
+        // Magical spell damage passes through reduced by BKB's multiplicative +60% MR.
+        let blocked_pure_spell = stat.spell_immune
+            && blow.spell
+            && blow.kind == DamageKind::Pure
+            && !blow.pierces_immunity
+            && !blow.removal;
+        let passes_by = (stat.ethereal && blow.kind == DamageKind::Physical)
+            || source_combo_breaker
+            || blocked_pure_spell;
         if !standing
             && blow.riders != Riders::NONE
             && let Some(source) = blow.source
@@ -255,7 +262,14 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             kind: kind.get(blow.target).copied(),
             foe: blow.source.and_then(|by| team.get(by)) != Some(&side),
         };
-        let fresh_cut = lay(blow, struck, modifiers.get_mut(blow.target), tick);
+        let attacker_amp = attacker_debuff_amp(stats, blow.source);
+        let fresh_cut = lay(
+            blow,
+            struck,
+            attacker_amp,
+            modifiers.get_mut(blow.target),
+            tick,
+        );
         let mana_burn_bonus = super::item_wave_b::apply_mana_burn(
             &blow,
             struck.foe,
@@ -575,11 +589,23 @@ fn damage_taken<const AMPLIFIED: bool>(
     (taken, stolen)
 }
 
+fn attacker_debuff_amp(stats: &Table<Stats>, source: Option<Entity>) -> i32 {
+    source
+        .and_then(|s| stats.get(s))
+        .map_or(0, |st| st.debuff_amp_pct)
+}
+
 /// Puts on the struck what the blow lays ([`Hit::laid`]), each item's
 /// modifier freshened if it is on already; nothing that spell immunity keeps
 /// off, where the item's does not go through it. The armor taken off by what
 /// was not on before.
-fn lay(blow: Hit, struck: Struck<'_>, on_it: Option<&mut Modifiers>, tick: u32) -> Fixed {
+fn lay(
+    blow: Hit,
+    struck: Struck<'_>,
+    attacker_amp: i32,
+    on_it: Option<&mut Modifiers>,
+    tick: u32,
+) -> Fixed {
     let Some(on_it) = on_it else {
         return Fixed::ZERO;
     };
@@ -596,14 +622,21 @@ fn lay(blow: Hit, struck: Struck<'_>, on_it: Option<&mut Modifiers>, tick: u32) 
         });
         let potency = blow.laid.potency;
         if super::item_wave_b::accepts_mr_potency(worn, potency) {
+            let kind = ModifierKind::LaidMagicResist {
+                item: mr_item,
+                potency,
+            };
+            let ticks = resisted_with_amp(
+                Some(struck.stat),
+                kind,
+                laid.magic_resist_cut_ticks,
+                attacker_amp,
+            );
             on_it.put(Modifier::new(
-                ModifierKind::LaidMagicResist {
-                    item: mr_item,
-                    potency,
-                },
+                kind,
                 blow.source,
                 Some(Inflictor::Item(mr_item)),
-                Some(laid.magic_resist_cut_ticks),
+                Some(ticks),
             ));
         }
     }
@@ -626,8 +659,10 @@ fn lay(blow: Hit, struck: Struck<'_>, on_it: Option<&mut Modifiers>, tick: u32) 
         if !accepts_item_application(worn.map(|(_, potency)| potency), potency) {
             continue;
         }
-        let previous_cut = worn.map_or(Fixed::ZERO, |(_, potency)| laid.armor_at(potency));
-        fresh_cut += laid.armor_at(potency) - previous_cut;
+        if !struck.stat.spell_immune || laid.pierces_immunity {
+            let previous_cut = worn.map_or(Fixed::ZERO, |(_, potency)| laid.armor_at(potency));
+            fresh_cut += laid.armor_at(potency) - previous_cut;
+        }
         let kind = ModifierKind::Laid {
             item,
             since: worn.map_or(tick, |(since, _)| since),
@@ -641,7 +676,7 @@ fn lay(blow: Hit, struck: Struck<'_>, on_it: Option<&mut Modifiers>, tick: u32) 
             // lifts: three beats in three seconds (Liquipedia, Orb of Venom: "resulting in 3
             // instances").
             Some(
-                resisted_by(Some(struck.stat), kind, laid.ticks)
+                resisted_with_amp(Some(struck.stat), kind, laid.ticks, attacker_amp)
                     + u32::from(laid.has_periodic_damage()),
             ),
         ));
@@ -665,13 +700,9 @@ struct Struck<'a> {
 }
 
 impl Struck<'_> {
-    /// Whether what an attack passive lays lands on it: what spell immunity
-    /// keeps off unless it goes through, and only enemy units for one that
-    /// lands on them alone.
+    /// Whether what an attack passive lays lands on it. Under Dota 7.33+ Debuff Immunity,
+    /// non-piercing attack debuffs still attach dormantly and linger past BKB expiry.
     fn takes(self, laid: bota_core::OnAttack) -> bool {
-        if self.stat.spell_immune && !laid.pierces_immunity {
-            return false;
-        }
         laid.affects.takes(self.foe, self.kind)
     }
 }
@@ -731,6 +762,7 @@ fn riding_magic(attack: &Hit, damage: i32, item: bota_proto::ItemId, amp_bp: i32
         removal: false,
         spares: false,
         reflected: false,
+        pierces_immunity: false,
         riders: Riders::NONE,
         category: crate::game::Category::Critical,
     }
@@ -812,7 +844,7 @@ fn blocked_attack(
 fn apply_attack_proc(
     blow: Hit,
     proc: crate::game::AttackProc,
-    target: &Stats,
+    _target: &Stats,
     kinds: &Table<UnitKind>,
     stats: &Table<Stats>,
     modifiers: &mut Table<Modifiers>,
@@ -826,10 +858,12 @@ fn apply_attack_proc(
     {
         return;
     }
-    if target.spell_immune && !proc.pierces.reaches(kinds.get(blow.target).copied()) {
-        return;
-    }
-    let ticks = resisted_ticks(stats, blow.target, modifier, proc.ticks);
+    let ticks = resisted_with_amp(
+        stats.get(blow.target),
+        modifier,
+        proc.ticks,
+        attacker_debuff_amp(stats, blow.source),
+    );
     if let Some(held) = modifiers.get_mut(blow.target) {
         held.put(Modifier::new(
             modifier,
@@ -1012,14 +1046,14 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modif
             assert!(blow.amount > 0);
             let caster = blow.source.expect("a Shadowraze hit has a caster");
             let ticks = if slow_pct > 0 {
-                resisted_ticks(
-                    stats,
-                    blow.target,
+                resisted_with_amp(
+                    stats.get(blow.target),
                     ModifierKind::Shadowraze {
                         stacks: 1,
                         slow_pct,
                     },
                     rules::RAZE_DEBUFF_TICKS,
+                    attacker_debuff_amp(stats, blow.source),
                 )
             } else {
                 rules::RAZE_DEBUFF_TICKS
@@ -1055,6 +1089,7 @@ fn frighten(
         return;
     };
     let tear = fear.tear_pct;
+    let attacker_amp = attacker_debuff_amp(stats, blow.source);
     for kind in [
         ModifierKind::Slowed {
             pct: rules::REQUIEM_SLOW_PCT[level],
@@ -1070,7 +1105,7 @@ fn frighten(
         } else {
             fear.line
         };
-        let ticks = resisted_ticks(stats, blow.target, kind, share);
+        let ticks = resisted_with_amp(stats.get(blow.target), kind, share, attacker_amp);
         on_it.extend(
             Modifier::new(kind, blow.source, blow.inflictor, Some(ticks)),
             fear.most,
@@ -1086,7 +1121,12 @@ fn hold(
     stats: &Table<Stats>,
     modifiers: &mut Table<Modifiers>,
 ) {
-    let ticks = resisted_ticks(stats, blow.target, kind, ticks);
+    let ticks = resisted_with_amp(
+        stats.get(blow.target),
+        kind,
+        ticks,
+        attacker_debuff_amp(stats, blow.source),
+    );
     if let Some(on_it) = modifiers.get_mut(blow.target) {
         on_it.put(Modifier::new(
             kind,

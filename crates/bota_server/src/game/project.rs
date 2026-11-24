@@ -1371,12 +1371,19 @@ impl World {
     /// and whether it hides, cannot be hurt or channels.
     fn statuses_of(&self, entity: Entity, stats: &crate::game::Stats) -> u16 {
         let mut bits = 0;
+        let debuff_immune = self
+            .modifiers
+            .get(entity)
+            .is_some_and(crate::game::has_debuff_immunity);
         for held in self
             .modifiers
             .get(entity)
             .into_iter()
             .flat_map(|on_it| on_it.active())
         {
+            if crate::game::modifier_suppressed_by_immunity(held, debuff_immune) {
+                continue;
+            }
             bits |= held.kind.statuses();
         }
         for (set, flag) in [

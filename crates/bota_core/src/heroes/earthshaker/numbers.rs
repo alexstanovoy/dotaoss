@@ -149,8 +149,8 @@ pub const ECHO_SLAM_INITIAL_DAMAGE: [i32; 3] = EARTHSHAKER_ECHO_SLAM
 /// Imported Echo Slam echo damage (`60/80/100`, `+45` with L20R talent).
 pub const ECHO_SLAM_ECHO_DAMAGE_VALUE: &AbilityValue =
     EARTHSHAKER_ECHO_SLAM.value("echo_slam_echo_damage");
-/// Echo Slam tracking projectile speed (Liquipedia *Earthshaker*: `600`).
-pub const ECHO_SLAM_PROJECTILE_SPEED: i32 = 600;
+/// Echo Slam tracking projectile speed (live Dota 7.42: `650`).
+pub const ECHO_SLAM_PROJECTILE_SPEED: i32 = 650;
 
 /// Slugger flying-body projectile speed (`1600`).
 pub const SLUGGER_SPEED: i32 = EARTHSHAKER_SLUGGER

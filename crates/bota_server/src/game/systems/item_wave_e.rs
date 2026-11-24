@@ -943,6 +943,7 @@ impl World {
             removal: false,
             spares: false,
             reflected: false,
+            pierces_immunity: false,
             riders: crate::game::Riders::NONE,
             category: crate::game::Category::Plain,
         });

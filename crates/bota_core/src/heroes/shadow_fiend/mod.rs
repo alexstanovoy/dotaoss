@@ -9,7 +9,7 @@ pub use formulas::*;
 pub use kit::*;
 
 use crate::EffectDef;
-use crate::effect::{buff, debuff, fleeting, gathered};
+use crate::effect::{buff, debuff, dispellable_debuff, fleeting, gathered};
 use crate::heroes::HeroEntry;
 
 pub const HERO: HeroEntry = HeroEntry {
@@ -26,12 +26,13 @@ pub const HERO: HeroEntry = HeroEntry {
     effects: &[
         gathered(11, "modifier_nevermore_necromastery"),
         debuff(12, "modifier_nevermore_presence"),
-        debuff(15, "modifier_nevermore_shadowraze_debuff"),
+        dispellable_debuff(15, "modifier_nevermore_shadowraze_debuff"),
         EffectDef {
+            dispellable: true,
             strong_dispellable: true,
             ..debuff(17, "modifier_nevermore_requiem_fear")
         },
-        debuff(18, "modifier_nevermore_requiem_slow"),
+        dispellable_debuff(18, "modifier_nevermore_requiem_slow"),
         fleeting(19, "modifier_nevermore_frenzy"),
         buff(20, "modifier_nevermore_feast_of_souls_linger"),
     ],

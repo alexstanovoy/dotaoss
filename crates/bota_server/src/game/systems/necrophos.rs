@@ -456,7 +456,8 @@ impl World {
                 DamageKind::Magical,
                 r::NOMINAL_BP,
             );
-            self.hits.push_back(hit.with_removal(true));
+            self.hits
+                .push_back(hit.with_removal(true).with_pierces_immunity(true));
         }
     }
 }

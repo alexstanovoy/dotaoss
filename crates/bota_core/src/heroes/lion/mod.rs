@@ -48,7 +48,7 @@ pub const HERO: HeroEntry = HeroEntry {
         },
         gathered(149, "modifier_lion_finger_of_death_kill_counter"),
         buff(150, "modifier_lion_finger_punch"),
-        buff(151, "modifier_lion_to_hell_and_back_buff"),
+        fleeting(151, "modifier_lion_to_hell_and_back_buff"),
         fleeting(152, "modifier_lion_to_hell_and_back_respawn_buff"),
     ],
     data: &data::NPC_DOTA_HERO_LION,

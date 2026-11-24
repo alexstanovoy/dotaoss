@@ -902,6 +902,10 @@ macro_rules! with_modifier_kinds {
                 radius: i32,
                 frostbite_level: u8,
             },
+            169 =>
+            /// Silver Edge Break (`modifier_silver_edge_debuff`): undispellable Break
+            /// (suppressed, not purged, by Debuff Immunity).
+            SilverEdgeBreak,
         }
     };
 }
@@ -1015,7 +1019,7 @@ impl ModifierKind {
             ModifierKind::BloodGrenade { .. } => EffectId::BLOOD_GRENADE,
             ModifierKind::Rooted => EffectId::ROOTED,
             ModifierKind::Disarmed => EffectId::DISARMED,
-            ModifierKind::Broken => EffectId::BROKEN,
+            ModifierKind::Broken | ModifierKind::SilverEdgeBreak => EffectId::BROKEN,
             ModifierKind::BackdoorProtection => EffectId::BACKDOOR_PROTECTION,
             ModifierKind::TimedLife => EffectId::TIMED_LIFE,
             ModifierKind::Illusion => EffectId::ILLUSION,
@@ -1159,7 +1163,15 @@ impl ModifierKind {
             } | ModifierKind::Barrier {
                 undispellable: true,
                 ..
-            }
+            } | ModifierKind::SilverEdgeBreak
+        )
+    }
+
+    /// Whether this modifier applies Break.
+    pub const fn is_break(self) -> bool {
+        matches!(
+            self,
+            ModifierKind::Broken | ModifierKind::SilverEdgeBreak | ModifierKind::ViperStrike { .. }
         )
     }
 
@@ -1296,10 +1308,7 @@ impl ModifierKind {
 
     /// Whether wearing this modifier applies Break (disabling passives).
     pub const fn breaks(self) -> bool {
-        matches!(
-            self,
-            ModifierKind::Broken | ModifierKind::ViperStrike { .. }
-        )
+        self.is_break()
     }
 
     /// The [`StatusFlags`] bits it sets on whatever wears it.

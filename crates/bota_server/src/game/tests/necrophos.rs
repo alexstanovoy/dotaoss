@@ -191,6 +191,12 @@ fn heartstopper_aura_decays_hp_removal_pierces_bkb_ignores_ancients_breakable_an
     let mut f = HeroTestFixture::new(HeroId::NECROPHOS, 600);
     set_necro_skills(&mut f.world, f.hero, 20, [0, 0, 4, 0]);
     give_item(&mut f.world, f.foe, SlotId(1), ItemId::BLINK_DAGGER);
+    // Give foe enough max HP so 2.4%/s Magical decay still exceeds natural HP regen under
+    // 7.33+ Debuff Immunity's +60% Magic Resistance.
+    give_item(&mut f.world, f.foe, SlotId(1), ItemId::VITALITY_BOOSTER);
+    give_item(&mut f.world, f.foe, SlotId(1), ItemId::VITALITY_BOOSTER);
+    f.world.refresh_stats();
+    f.world.health.get_mut(f.foe).expect("hp").hp = f.max_hp(f.foe);
     // Disarm both heroes so auto-attacks cannot interfere with Blink Dagger cooldown or HP loss.
     f.world.put_modifier(
         f.hero,
@@ -208,7 +214,7 @@ fn heartstopper_aura_decays_hp_removal_pierces_bkb_ignores_ancients_breakable_an
     // Debuff-immune enemy still takes Heartstopper Aura decay.
     f.world.put_modifier(
         f.foe,
-        Modifier::new(ModifierKind::SpellImmunity, Some(f.foe), None, Some(120)),
+        Modifier::new(ModifierKind::SpellImmunity, Some(f.foe), None, Some(40)),
     );
     f.world.refresh_stats();
     let foe_before = hp_of(&f.world, f.foe);

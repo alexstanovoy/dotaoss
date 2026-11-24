@@ -121,7 +121,8 @@ fn razor_plasma_field_double_hit_distance_scaling_dispel_immunity_and_talents() 
     );
     assert!(fx.hp(far) < far_mid, "far enemy hit again on inward pass");
 
-    // Does NOT pierce debuff immunity (disarm Razor so auto-attacks do not confound damage).
+    // Under 7.33+ Debuff Immunity: Magical damage passes through with +60% MR (reduced),
+    // while the slow debuff is suppressed.
     fx.world.put_modifier(
         fx.hero,
         Modifier::new(ModifierKind::Disarmed, Some(far), None, Some(400)),
@@ -131,14 +132,22 @@ fn razor_plasma_field_double_hit_distance_scaling_dispel_immunity_and_talents() 
         far,
         Modifier::new(ModifierKind::SpellImmunity, Some(far), None, Some(100)),
     );
+    fx.world.refresh_stats();
     let immune_hp = fx.hp(far);
+    let immune_ms = stats_of(&fx.world, far).move_speed;
     fx.cast(0, PLASMA, Target::None);
     fx.step(80);
+    let immune_lost = (immune_hp - fx.hp(far)).to_int();
+    let non_immune_lost = far_dmg1.to_int();
     assert!(
-        fx.hp(far) >= immune_hp,
-        "Plasma Field does not pierce immunity"
+        immune_lost < non_immune_lost,
+        "Debuff Immunity reduces Plasma Field magical damage via +60% MR: immune={immune_lost}, normal={non_immune_lost}"
     );
-    assert!(!has_effect(&fx, far, EffectId::PLASMA_FIELD_SLOW));
+    assert_eq!(
+        stats_of(&fx.world, far).move_speed,
+        immune_ms,
+        "Plasma Field slow is suppressed while Debuff Immune"
+    );
 
     // L10 slow duration (+0.75s -> 2.25s = 68 ticks) + L25 second ring after 0.8s (-30% dmg).
     let mut fx2 = razor_fixture(650);

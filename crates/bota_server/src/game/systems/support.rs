@@ -230,7 +230,8 @@ impl World {
         if self.is_spell_blocked(on, spec.pierces_immunity || ally) {
             return false;
         }
-        let reach = rules::units(self.reach_of(user, def.cast_range));
+        let reach =
+            rules::units(self.reach_of(user, def.cast_range) + rules::CAST_RANGE_MOTION_BUFFER);
         if !self.item_wave_c.reflecting && !self.within_reach(user, on, reach) {
             return false;
         }

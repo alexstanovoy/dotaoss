@@ -912,15 +912,22 @@ fn public_lair_timer_uses_death_relative_game_time_and_only_public_team_evidence
         ),
         (
             7,
-            299,
+            179,
             LairState::Dead {
+                remaining: ticks(1),
+            },
+        ),
+        (
+            7,
+            299,
+            LairState::Possible {
                 remaining: ticks(1),
             },
         ),
         (7, 300, LairState::Alive),
         (
             8,
-            239,
+            179,
             LairState::Dead {
                 remaining: ticks(1),
             },

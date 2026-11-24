@@ -24,6 +24,8 @@ pub enum TrackingPayload {
         damage_amp_bp: i32,
         scepter: bool,
         carrying_sven: bool,
+        level: u8,
+        reflected: bool,
     },
     QopDagger {
         initial_damage: i32,
@@ -35,6 +37,8 @@ pub enum TrackingPayload {
         primary: bool,
         scepter_scream: bool,
         source_team: Team,
+        level: u8,
+        reflected: bool,
     },
     ScreamBolt {
         damage: i32,
@@ -52,6 +56,8 @@ pub enum TrackingPayload {
         damage_amp_bp: i32,
         source_team: Team,
         primary: bool,
+        level: u8,
+        reflected: bool,
     },
     MaledictSpread {
         dps: i32,
@@ -171,6 +177,8 @@ impl StateHash for TrackingPayload {
                 damage_amp_bp,
                 scepter,
                 carrying_sven,
+                level,
+                reflected,
             } => {
                 fnv.u8(0);
                 damage.state_hash(fnv);
@@ -179,6 +187,8 @@ impl StateHash for TrackingPayload {
                 damage_amp_bp.state_hash(fnv);
                 scepter.state_hash(fnv);
                 carrying_sven.state_hash(fnv);
+                level.state_hash(fnv);
+                reflected.state_hash(fnv);
             }
             Self::QopDagger {
                 initial_damage,
@@ -190,6 +200,8 @@ impl StateHash for TrackingPayload {
                 primary,
                 scepter_scream,
                 source_team,
+                level,
+                reflected,
             } => {
                 fnv.u8(1);
                 initial_damage.state_hash(fnv);
@@ -201,6 +213,8 @@ impl StateHash for TrackingPayload {
                 primary.state_hash(fnv);
                 scepter_scream.state_hash(fnv);
                 source_team.state_hash(fnv);
+                level.state_hash(fnv);
+                reflected.state_hash(fnv);
             }
             Self::ScreamBolt {
                 damage,
@@ -223,6 +237,8 @@ impl StateHash for TrackingPayload {
                 damage_amp_bp,
                 source_team,
                 primary,
+                level,
+                reflected,
             } => {
                 fnv.u8(3);
                 bounces_left.state_hash(fnv);
@@ -235,6 +251,8 @@ impl StateHash for TrackingPayload {
                 damage_amp_bp.state_hash(fnv);
                 source_team.state_hash(fnv);
                 primary.state_hash(fnv);
+                level.state_hash(fnv);
+                reflected.state_hash(fnv);
             }
             Self::MaledictSpread {
                 dps,
@@ -398,6 +416,8 @@ impl crate::engine::Specimen for TrackingPayload {
             damage_amp_bp: 1,
             scepter: true,
             carrying_sven: true,
+            level: 1,
+            reflected: false,
         }
     }
 }

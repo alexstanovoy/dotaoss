@@ -485,16 +485,20 @@ fn gold_income_scales_the_bounty_a_kill_pays() {
     cheat_modifier(&mut world, spec(|s| s.gold_income = 15_000), 1_000);
     let before = world.seats[0].gold;
     let net_worth = world.seats[0].net_worth;
+    let loss = (world.seats[1].net_worth / rules::DEATH_GOLD_LOSS_SHARE)
+        .min(world.seats[1].unreliable_gold());
+    let fallen_nw = world.seats[1].net_worth - loss;
+    let killer_bounty = composed * 15_000 / 10_000;
     let assist = assist_gold(
-        world.seats[1].net_worth,
+        fallen_nw,
         1,
-        i64::from(world.seats[0].net_worth),
-        i64::from(world.seats[1].net_worth),
+        i64::from(world.seats[0].net_worth + killer_bounty),
+        i64::from(fallen_nw),
     );
     world.push_hit(Some(killer), victim, 100_000, DamageKind::Pure, None);
     let events = world.step();
     // The head and the killer's assist share, each scaled once.
-    let expected = composed * 15_000 / 10_000 + assist * 15_000 / 10_000;
+    let expected = killer_bounty + assist * 15_000 / 10_000;
     assert_eq!(
         world.seats[0].gold,
         before + expected,

@@ -90,7 +90,7 @@ impl World {
             .int();
         let stun = rules::FISSURE_STUN_TICKS[level];
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        let hit_r2 = rules::units(rules::FISSURE_RADIUS).squared_raw();
+        let hit_r = rules::units(rules::FISSURE_RADIUS);
 
         let entities = self.take_entity_snapshot();
         for unit in entities.iter().copied() {
@@ -116,7 +116,11 @@ impl World {
                 }
                 self.forget_walk(unit);
             }
-            if segment_distance_squared(u_pos, start, end) <= hit_r2
+            let hull = self
+                .hull
+                .get(unit)
+                .map_or(bota_proto::Fixed::ZERO, |h| h.bound);
+            if segment_distance_squared(u_pos, start, end) <= (hit_r + hull).squared_raw()
                 && self.team.get(unit).is_some_and(|&t| t != side)
                 && !self.is_spell_blocked(unit, false)
             {
@@ -238,7 +242,6 @@ impl World {
             return;
         }
         let shard_stun = (stun * rules::FISSURE_SHARD_AFTERSHOCK_STUN_PCT as u32 / 100).max(1);
-        let r2 = radius.squared_raw();
         let entities = self.take_entity_snapshot();
         for v in entities.iter().copied() {
             if direct.contains(&v)
@@ -252,6 +255,11 @@ impl World {
             {
                 continue;
             }
+            let hull = self
+                .hull
+                .get(v)
+                .map_or(bota_proto::Fixed::ZERO, |h| h.bound);
+            let r2 = (radius + hull).squared_raw();
             if let Some(vp) = self.pos(v)
                 && own
                     .iter()

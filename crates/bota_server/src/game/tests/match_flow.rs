@@ -154,8 +154,16 @@ fn a_hero_kill_pays_dotas_bounty_first_blood_and_assist_gold() {
     world.bury(vec![(prey, Some(hunter))], &mut events);
 
     // 7.42: "Hero kill bounty rescaled". Level four pays 100 + 10 × 4 before streak
-    // and First Blood. The shared assist component rounds 68.5 to 69 before adding 15.
-    let head = 100 + 40 + 60 + 135 + 84;
+    // and First Blood. AoE assist gold snapshots post-death-loss & post-killer-bounty worths.
+    let killer_bounty = 100 + 40 + 60 + 135;
+    let loss = 500 / rules::DEATH_GOLD_LOSS_SHARE;
+    let assist = bota_core::assist_gold(
+        500 - loss,
+        1,
+        i64::from(500 + killer_bounty),
+        i64::from(500 - loss),
+    );
+    let head = killer_bounty + assist;
     assert_eq!(
         world.seats[0].gold - 500,
         head,
@@ -198,7 +206,13 @@ fn a_hero_kill_pays_dotas_bounty_first_blood_and_assist_gold() {
     world.settle();
     let before = world.seats[0].gold;
     world.bury(vec![(prey, Some(hunter))], &mut Vec::new());
-    let assist = (15_000 + 50_000 + 37 * 1000) * 1000 / 1435 / 1000;
+    let loss = 1000 / rules::DEATH_GOLD_LOSS_SHARE;
+    let assist = bota_core::assist_gold(
+        1000 - loss,
+        1,
+        i64::from(1435 + 110),
+        i64::from(1000 - loss),
+    );
     assert_eq!(world.seats[0].gold - before, 110 + assist);
 }
 

@@ -26,9 +26,11 @@ pub(crate) fn absorb(
     if teams.get(target).is_none_or(|side| *side == from) {
         return None;
     }
-    let broken = modifiers
-        .get(target)
-        .is_some_and(|mods| mods.active().any(|m| m.kind.breaks()));
+    let broken = modifiers.get(target).is_some_and(|mods| {
+        let immune = crate::game::has_debuff_immunity(mods);
+        mods.active()
+            .any(|m| !crate::game::modifier_suppressed_by_immunity(m, immune) && m.kind.is_break())
+    });
     let book = abilities.get_mut(target)?;
     for state in &mut book.slots {
         if state.level == 0 || state.cooldown > 0 {
@@ -93,7 +95,11 @@ impl World {
             || !def.targets.takes(kind, own)
             || !self.spell_reaches(ability, on)
             || self.stats.get(on).is_none_or(|s| s.invulnerable)
-            || !self.within_reach(caster, on, rules::units(self.reach_of(caster, range)))
+            || !self.within_reach(
+                caster,
+                on,
+                rules::units(self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
+            )
         {
             return None;
         }

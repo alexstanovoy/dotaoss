@@ -1463,10 +1463,11 @@ impl World {
         {
             return false;
         }
-        let (Some(from), Some(at)) = (self.pos(user), self.pos(on)) else {
-            return false;
-        };
-        if !from.within(at, rules::units(range)) {
+        if !self.within_reach(
+            user,
+            on,
+            rules::units(range + rules::CAST_RANGE_MOTION_BUFFER),
+        ) {
             return false;
         }
         // What eats a tree is paid for by one: with none in reach nothing is

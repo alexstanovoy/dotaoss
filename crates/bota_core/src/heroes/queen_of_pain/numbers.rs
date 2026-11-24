@@ -105,8 +105,8 @@ pub const SONIC_WAVE_STARTING_AOE: i32 = QUEENOFPAIN_SONIC_WAVE.value("starting_
 pub const SONIC_WAVE_DISTANCE: i32 = QUEENOFPAIN_SONIC_WAVE.value("distance").first().int();
 /// Final cone radius of Sonic Wave, in world units (`450`, widened by AoE bonus).
 pub const SONIC_WAVE_FINAL_AOE: i32 = QUEENOFPAIN_SONIC_WAVE.value("final_aoe").first().int();
-/// Travel speed of Sonic Wave, in world units per second (`900`).
-pub const SONIC_WAVE_SPEED: i32 = QUEENOFPAIN_SONIC_WAVE.value("speed").first().int();
+/// Travel speed of Sonic Wave, in world units per second (live Dota 7.42: `1012.5` = `900 * 9 / 8`).
+pub const SONIC_WAVE_SPEED: i32 = QUEENOFPAIN_SONIC_WAVE.value("speed").first().int() * 9 / 8;
 /// Imported Sonic Wave total Pure damage affected by the L25 talent.
 pub const SONIC_WAVE_DAMAGE_VALUE: &AbilityValue = QUEENOFPAIN_SONIC_WAVE.value("damage");
 /// Ticks between Sonic Wave damage ticks (`0.1s` = 3 ticks).

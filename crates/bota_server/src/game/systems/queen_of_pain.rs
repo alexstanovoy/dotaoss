@@ -47,6 +47,8 @@ impl World {
         let base_aoe = t_val(rules::SHADOW_STRIKE_AOE_VALUE).int();
         let damage_amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
+        let reflected = self.item_wave_c.reflecting;
+        let cast_level = (level + 1) as u8;
         let make = |target: Entity, last_pos: Vec2, primary: bool| TrackingProjectile {
             owner: caster,
             target,
@@ -63,6 +65,8 @@ impl World {
                 primary,
                 scepter_scream,
                 source_team: side,
+                level: cast_level,
+                reflected,
             },
         };
         self.spawn_tracking_projectile(from, side, make(on, target_pos, true));
@@ -93,6 +97,8 @@ impl World {
             primary,
             scepter_scream,
             source_team,
+            level,
+            reflected,
         } = proj.payload
         else {
             return;
@@ -108,7 +114,16 @@ impl World {
         if self.is_spell_blocked(proj.target, false) {
             return;
         }
-        if primary && self.try_spell_block(proj.target, source_team) {
+        if primary
+            && self.check_ability_spell_shield(
+                proj.owner,
+                proj.target,
+                ab,
+                level,
+                source_team,
+                reflected,
+            )
+        {
             return;
         }
         let (has_ss, has_sc) = self.modifiers.get(proj.target).map_or((false, false), |m| {
@@ -209,8 +224,11 @@ impl World {
             .is_some_and(|b| b.has_talent(Talent::ShadowStrikeAttackSpeed));
         let struck = has_t
             && self.modifiers.get(target).is_some_and(|m| {
-                m.active()
-                    .any(|h| matches!(h.kind, ModifierKind::ShadowStrike { .. }))
+                let debuff_immune = crate::game::has_debuff_immunity(m);
+                m.active().any(|h| {
+                    matches!(h.kind, ModifierKind::ShadowStrike { .. })
+                        && !crate::game::modifier_suppressed_by_immunity(h, debuff_immune)
+                })
             });
         if struck {
             self.talented(attacker, rules::SHADOW_STRIKE_ATTACK_SPEED_VALUE, 0)
@@ -491,7 +509,8 @@ impl World {
             DamageKind::Pure,
             damage_amp_bp,
         );
-        self.hits.push_back(hit.with_pierces(true));
+        self.hits
+            .push_back(hit.with_pierces(true).with_pierces_immunity(true));
     }
 
     /// Steps Sonic Wave knockback by one tick on `entity` (forced movement only, no stun).

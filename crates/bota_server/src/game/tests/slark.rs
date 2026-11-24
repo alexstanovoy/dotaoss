@@ -399,7 +399,8 @@ fn slark_essence_shift_innate_drains_pierces_bkb_breaks_and_steals_permanent_agi
         "Break prevents gaining new Essence Shift stacks"
     );
 
-    // Kill affected foe within 300 radius -> +1 permanent Agility stack!
+    // Let BKB expire, then kill affected foe within 300 radius -> +1 permanent Agility stack!
+    f.step(35);
     f.world
         .push_hit(Some(f.hero), f.foe, 10_000, DamageKind::Pure, None);
     f.step(2);

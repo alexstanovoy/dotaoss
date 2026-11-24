@@ -105,7 +105,10 @@ impl World {
             if !self.within_reach(
                 caster,
                 on,
-                rules::units(self.reach_of(caster, rules::DISMEMBER_SHARD_ALLY_RANGE)),
+                rules::units(
+                    self.reach_of(caster, rules::DISMEMBER_SHARD_ALLY_RANGE)
+                        + rules::CAST_RANGE_MOTION_BUFFER,
+                ),
             ) {
                 return None;
             }
@@ -170,7 +173,9 @@ impl World {
             || !self.within_reach(
                 caster,
                 on,
-                rules::units(self.reach_of(caster, rules::DISMEMBER_RANGE)),
+                rules::units(
+                    self.reach_of(caster, rules::DISMEMBER_RANGE) + rules::CAST_RANGE_MOTION_BUFFER,
+                ),
             )
         {
             return None;
@@ -350,7 +355,9 @@ impl World {
             || !self.within_reach(
                 caster,
                 on,
-                rules::units(self.reach_of(caster, rules::DISMEMBER_RANGE)),
+                rules::units(
+                    self.reach_of(caster, rules::DISMEMBER_RANGE) + rules::CAST_RANGE_MOTION_BUFFER,
+                ),
             )
         {
             return false;
