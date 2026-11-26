@@ -1878,3 +1878,203 @@ fn a_dead_couriers_bag_counts_toward_a_purchase_for_the_client_as_for_the_server
     );
     assert!(bota_client_core::held_items(&view, &view.players[0]).contains(&ItemId::CIRCLET));
 }
+
+fn projected_cast(
+    local: &mut LocalMatch,
+    hero: Entity,
+    ability: bota_proto::AbilityId,
+    target: Target,
+) -> Order {
+    let view = snapshot(local);
+    let handle = local.handle_of(0, hero).expect("caster handle");
+    let unit = view
+        .units
+        .iter()
+        .find(|unit| unit.id == handle)
+        .expect("caster");
+    let slot = unit
+        .abilities
+        .iter()
+        .position(|held| held.id == ability)
+        .expect("cast slot");
+    assert!(
+        unit.abilities[slot].level > 0,
+        "{ability:?} must be learned"
+    );
+    Order::Cast {
+        slot: AbilitySlot(slot as u8),
+        target,
+    }
+}
+
+#[test]
+fn order_legality_allows_scepter_enrage_while_stunned() {
+    use bota_proto::AbilityId;
+
+    for scepter in [false, true] {
+        let (mut local, ursa) = base(HeroId::URSA);
+        if scepter {
+            assert!(
+                local
+                    .world_mut()
+                    .grant_upgrade_on(ursa, bota_core::HeroUpgrade::Scepter)
+            );
+        }
+        local.world_mut().put_modifier(
+            ursa,
+            Modifier::new(ModifierKind::Stunned, None, None, Some(90)),
+        );
+        local.world_mut().settle();
+        let cast = projected_cast(&mut local, ursa, AbilityId::URSA_ENRAGE, Target::None);
+        assert_eq!(compare(local, cast, false).is_illegal(), !scepter);
+    }
+}
+
+#[test]
+fn order_legality_allows_blood_magic_to_pay_item_costs_with_health() {
+    use super::support::hand_item;
+
+    for item in [
+        ItemId::TOWN_PORTAL_SCROLL,
+        bota_core::item_by_key("item_black_king_bar").expect("Black King Bar"),
+        ItemId::FORCE_STAFF,
+        ItemId::DAGON,
+    ] {
+        let (mut local, huskar) = base(HeroId::HUSKAR);
+        let enemy = local.hero_of(1).expect("enemy");
+        local
+            .world_mut()
+            .transform
+            .get_mut(huskar)
+            .expect("Huskar position")
+            .pos = Vec2::from_ints(8000, 8000);
+        local
+            .world_mut()
+            .transform
+            .get_mut(enemy)
+            .expect("enemy position")
+            .pos = Vec2::from_ints(8200, 8000);
+        let slot = if item == ItemId::TOWN_PORTAL_SCROLL {
+            ItemSlot::TOWN_PORTAL
+        } else {
+            hand_item(local.world_mut(), huskar, item, 0);
+            ItemSlot(0)
+        };
+        local.world_mut().settle();
+        let view = snapshot(&mut local);
+        let body_id = local.handle_of(0, huskar).expect("Huskar handle");
+        let target = match item {
+            ItemId::FORCE_STAFF => Target::Unit(body_id),
+            ItemId::DAGON => Target::Unit(local.handle_of(0, enemy).expect("enemy handle")),
+            _ => Target::None,
+        };
+        let body = view
+            .units
+            .iter()
+            .find(|unit| unit.id == body_id)
+            .expect("Huskar");
+        assert_eq!(body.mana, 0);
+        assert!(
+            bota_client_core::order_legality::item_in(body, slot)
+                .expect("item")
+                .mana_cost
+                > 0
+        );
+        let order = Order::Use { slot, target };
+        assert!(bota_client_core::order_legality::order_mana_is_affordable(
+            body,
+            &Default::default(),
+            order
+        ));
+        assert!(!compare(local, order, false).is_illegal());
+    }
+}
+
+#[test]
+fn order_legality_allows_shard_overload_as_an_active_cast() {
+    use bota_proto::AbilityId;
+
+    for shard in [false, true] {
+        let (mut local, storm) = base(HeroId::STORM_SPIRIT);
+        if shard {
+            assert!(
+                local
+                    .world_mut()
+                    .grant_upgrade_on(storm, bota_core::HeroUpgrade::Shard)
+            );
+        }
+        local.world_mut().settle();
+        let cast = projected_cast(&mut local, storm, AbilityId::OVERLOAD, Target::None);
+        assert_eq!(compare(local, cast, false).is_illegal(), !shard);
+    }
+}
+
+#[test]
+fn order_legality_allows_no_target_for_scepter_electric_vortex() {
+    use bota_proto::AbilityId;
+
+    for scepter in [false, true] {
+        let (mut local, storm) = base(HeroId::STORM_SPIRIT);
+        if scepter {
+            assert!(
+                local
+                    .world_mut()
+                    .grant_upgrade_on(storm, bota_core::HeroUpgrade::Scepter)
+            );
+        }
+        local.world_mut().settle();
+        let cast = projected_cast(&mut local, storm, AbilityId::ELECTRIC_VORTEX, Target::None);
+        assert_eq!(compare(local, cast, false).is_illegal(), !scepter);
+    }
+}
+
+#[test]
+fn order_legality_allows_travel_boots_to_target_creeps_and_upgraded_boots_to_target_heroes() {
+    use super::hero_harness::{give_item, spawn_seated};
+    use bota_proto::Team;
+
+    for boots in [ItemId::TRAVEL_BOOTS, ItemId::TRAVEL_BOOTS_2] {
+        let (mut local, hero) = base(HeroId::SVEN);
+        let at = local.world().pos(hero).expect("hero position") + Vec2::from_ints(350, 0);
+        let world = local.world_mut();
+        give_item(world, hero, SlotId(0), boots);
+        let ally = if boots == ItemId::TRAVEL_BOOTS_2 {
+            spawn_seated(world, 2, Team::Radiant, HeroId::LINA, at)
+        } else {
+            world.spawn_creep(&bota_core::MELEE_CREEP, Team::Radiant, at, 0, 0)
+        };
+        world.settle();
+        snapshot(&mut local);
+        let target = Target::Unit(local.handle_of(0, ally).expect("ally handle"));
+        assert!(
+            !compare(
+                local,
+                Order::Use {
+                    slot: ItemSlot::TOWN_PORTAL,
+                    target
+                },
+                false
+            )
+            .is_illegal()
+        );
+    }
+}
+
+#[test]
+fn order_legality_allows_alchemist_to_gift_a_scepter_to_an_ally() {
+    use super::{hero_harness::spawn_seated, support::hand_item};
+
+    let (mut local, alchemist) = base(HeroId::ALCHEMIST);
+    let at = local.world().pos(alchemist).expect("hero position") + Vec2::from_ints(200, 0);
+    let world = local.world_mut();
+    let ally = spawn_seated(world, 2, bota_proto::Team::Radiant, HeroId::SVEN, at);
+    hand_item(world, alchemist, bota_core::SCEPTER_ITEM, 0);
+    world.settle();
+    let slot = ItemSlot(0);
+    snapshot(&mut local);
+    let target = Target::Unit(local.handle_of(0, ally).expect("ally handle"));
+    assert_eq!(
+        compare(local, Order::Use { slot, target }, false),
+        Verdict::Legal
+    );
+}

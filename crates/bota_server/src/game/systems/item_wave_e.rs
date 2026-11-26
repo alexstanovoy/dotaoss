@@ -510,19 +510,14 @@ impl World {
         let Some(bag) = self.inventory.get(user) else {
             return 0;
         };
-        let mut tier = 0u8;
-        for stack in bag.slots.iter().take(rules::INVENTORY_SLOTS).flatten() {
-            if stack.mute > 0 {
-                continue;
-            }
-            if stack.id == ItemId::TRAVEL_BOOTS_2 {
-                return 2;
-            }
-            if stack.id == ItemId::TRAVEL_BOOTS {
-                tier = 1;
-            }
-        }
-        tier
+        bag.slots
+            .iter()
+            .take(rules::INVENTORY_SLOTS)
+            .flatten()
+            .filter(|stack| stack.mute == 0)
+            .map(|stack| bota_core::travel_boots_level(stack.id))
+            .max()
+            .unwrap_or(0)
     }
 
     pub(crate) fn travel_boots_tp_cooldown(&self, user: Entity) -> Option<u32> {

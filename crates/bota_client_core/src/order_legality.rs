@@ -454,7 +454,32 @@ impl OrderContext<'_> {
         let Some(ability) = body.abilities.get(usize::from(slot.0)) else {
             return Verdict::Illegal(RejectReason::EmptySlot);
         };
-        let ready = ability_readiness(body, ability);
+        let seat_body = self.player.unit == Some(body.id)
+            || readiness::has_effect(body, EffectId::VENGEANCE_HYBRID);
+        let blessed = seat_body
+            && self
+                .player
+                .upgrades
+                .is_some_and(|upgrades| upgrades.scepter_blessing);
+        let ready = readiness::ability_readiness_with_scepter(body, ability, blessed);
+        let target = if ability.id == AbilityId::ELECTRIC_VORTEX
+            && ability.aim == Aim::Own
+            && matches!(target, Target::Unit(_))
+        {
+            Target::None
+        } else {
+            target
+        };
+        self.cast_target(body, ability, target, ready)
+    }
+
+    fn cast_target(
+        &self,
+        body: &UnitView,
+        ability: &AbilityView,
+        target: Target,
+        ready: Verdict,
+    ) -> Verdict {
         if ability.id == bota_proto::AbilityId::DARK_PORTAL && target == Target::Unit(body.id) {
             return ready;
         }
@@ -475,102 +500,119 @@ impl OrderContext<'_> {
             && matches!(target, Target::Unit(_) | Target::Pos(_));
         if !ally_nova
             && !familiar_alt
-            && !ability_aimed_right(def, &target)
+            && !ability_aimed_right(
+                &bota_core::AbilityDef {
+                    aim: ability.aim,
+                    ..*def
+                },
+                &target,
+            )
+            && !(ability.id == AbilityId::SUPERNOVA && target == Target::None)
             && !bota_core::trap_cursor_cast(ability.id, ability.on, &target)
         {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         }
-        if let Target::Unit(id) | Target::VectorUnit { unit: id, .. } = target {
-            if !self.seen(id) {
-                return Verdict::Illegal(RejectReason::UnknownTarget);
+        let (Target::Unit(id) | Target::VectorUnit { unit: id, .. }) = target else {
+            return ready;
+        };
+        if !self.seen(id) {
+            return Verdict::Illegal(RejectReason::UnknownTarget);
+        }
+        let Some(mark) = self.unit(id) else {
+            return ready.and(Verdict::Unknown(UnknownReason::HiddenState));
+        };
+        self.cast_unit_target(body, mark, def, ally_nova, familiar_alt, ready)
+    }
+
+    fn cast_unit_target(
+        &self,
+        body: &UnitView,
+        mark: &UnitView,
+        def: &bota_core::AbilityDef,
+        ally_nova: bool,
+        familiar_alt: bool,
+        ready: Verdict,
+    ) -> Verdict {
+        let allied = mark.team == body.team;
+        if ally_nova {
+            return ally_supernova_target(ready, allied, mark);
+        }
+        if familiar_alt {
+            return ready;
+        }
+        if def.id == bota_proto::AbilityId::GEOMAGNETIC_GRIP
+            && (mark
+                .effects
+                .iter()
+                .any(|effect| effect.id == bota_proto::EffectId::DUEL)
+                || (!allied
+                    && !mark.effects.iter().any(|effect| {
+                        matches!(
+                            effect.id,
+                            bota_proto::EffectId::EARTH_SPIRIT_PETRIFIED
+                                | bota_proto::EffectId::EARTH_SPIRIT_PETRIFIED_ENEMY
+                        )
+                    })))
+        {
+            return Verdict::Illegal(RejectReason::WrongTargetKind);
+        }
+        if def.id == bota_proto::AbilityId::DEATH_PACT {
+            if allied {
+                return if mark
+                    .effects
+                    .iter()
+                    .any(|effect| effect.id == EffectId::CLINKZ_BURNING_ARMY)
+                {
+                    ready
+                } else {
+                    Verdict::Illegal(RejectReason::WrongTargetKind)
+                };
             }
-            let Some(mark) = self.unit(id) else {
+            if !kind_def(mark.kind).creep || mark.kind == UnitKind::Roshan {
+                return Verdict::Illegal(RejectReason::WrongTargetKind);
+            }
+        }
+        if def.id == bota_proto::AbilityId::DISMEMBER && allied {
+            let illusion = readiness::illusion(mark);
+            let Some(upgrades) = self.player.upgrades else {
                 return ready.and(Verdict::Unknown(UnknownReason::HiddenState));
             };
-            let allied = mark.team == body.team;
-            if ally_nova {
-                return ally_supernova_target(ready, allied, mark);
-            }
-            if familiar_alt {
+            if bota_core::shard_ally_dismember(
+                def.id,
+                upgrades.shard,
+                bota_core::AllySwallowTarget {
+                    allied,
+                    self_target: mark.id == body.id,
+                    kind: mark.kind,
+                    alive: mark.hp > 0,
+                    illusion,
+                    invulnerable: mark.statuses.bits & StatusFlags::INVULNERABLE != 0,
+                },
+            ) {
                 return ready;
             }
-            if ability.id == bota_proto::AbilityId::GEOMAGNETIC_GRIP
-                && (mark
-                    .effects
-                    .iter()
-                    .any(|effect| effect.id == bota_proto::EffectId::DUEL)
-                    || (!allied
-                        && !mark.effects.iter().any(|effect| {
-                            matches!(
-                                effect.id,
-                                bota_proto::EffectId::EARTH_SPIRIT_PETRIFIED
-                                    | bota_proto::EffectId::EARTH_SPIRIT_PETRIFIED_ENEMY
-                            )
-                        })))
-            {
-                return Verdict::Illegal(RejectReason::WrongTargetKind);
-            }
-            if ability.id == bota_proto::AbilityId::DEATH_PACT {
-                if allied {
-                    return if mark
-                        .effects
-                        .iter()
-                        .any(|effect| effect.id == EffectId::CLINKZ_BURNING_ARMY)
-                    {
-                        ready
-                    } else {
-                        Verdict::Illegal(RejectReason::WrongTargetKind)
-                    };
-                }
-                if !kind_def(mark.kind).creep || mark.kind == UnitKind::Roshan {
-                    return Verdict::Illegal(RejectReason::WrongTargetKind);
-                }
-            }
-            if ability.id == bota_proto::AbilityId::DISMEMBER && allied {
-                let illusion = mark
-                    .effects
-                    .iter()
-                    .any(|e| e.id == bota_proto::EffectId::ILLUSION);
-                let Some(upgrades) = self.player.upgrades else {
-                    return ready.and(Verdict::Unknown(UnknownReason::HiddenState));
-                };
-                if bota_core::shard_ally_dismember(
-                    ability.id,
-                    upgrades.shard,
-                    bota_core::AllySwallowTarget {
-                        allied,
-                        self_target: mark.id == body.id,
-                        kind: mark.kind,
-                        alive: mark.hp > 0,
-                        illusion,
-                        invulnerable: mark.statuses.bits & StatusFlags::INVULNERABLE != 0,
-                    },
-                ) {
-                    return ready;
-                }
-                return Verdict::Illegal(RejectReason::WrongTargetKind);
-            }
-            if (def.at_an_enemy
-                && !bota_core::hostile_body(
-                    Some(body.team),
-                    Some(mark.team),
-                    mark.hp > 0,
-                    bota_core::ability_blocked_by_invulnerability(
-                        ability.id,
-                        mark.statuses.bits & StatusFlags::INVULNERABLE != 0,
-                        mark.statuses.bits & StatusFlags::SONG_SLEEP_ONLY != 0,
-                    ),
-                ))
-                || !bota_core::ability_target_kind(def, Some(mark.kind), allied)
-            {
-                return Verdict::Illegal(RejectReason::WrongTargetKind);
-            }
-            // Addressability uses shows(), but hostile spells also require can_see().
-            // A unit moved after the sight pass can be shown by the former while the
-            // cached latter still excludes it. The snapshot does not carry that cache.
-            if def.at_an_enemy {
-                return ready.and(Verdict::Unknown(UnknownReason::HostilitySight));
-            }
+            return Verdict::Illegal(RejectReason::WrongTargetKind);
+        }
+        if (def.at_an_enemy
+            && !bota_core::hostile_body(
+                Some(body.team),
+                Some(mark.team),
+                mark.hp > 0,
+                bota_core::ability_blocked_by_invulnerability(
+                    def.id,
+                    mark.statuses.bits & StatusFlags::INVULNERABLE != 0,
+                    mark.statuses.bits & StatusFlags::SONG_SLEEP_ONLY != 0,
+                ),
+            ))
+            || !bota_core::ability_target_kind(def, Some(mark.kind), allied)
+        {
+            return Verdict::Illegal(RejectReason::WrongTargetKind);
+        }
+        // Addressability uses shows(), but hostile spells also require can_see().
+        // A unit moved after the sight pass can be shown by the former while the
+        // cached latter still excludes it. The snapshot does not carry that cache.
+        if def.at_an_enemy {
+            return ready.and(Verdict::Unknown(UnknownReason::HostilitySight));
         }
         ready
     }
@@ -673,7 +715,50 @@ impl OrderContext<'_> {
         let Some(item) = item_in(body, slot) else {
             return Verdict::Illegal(RejectReason::EmptySlot);
         };
+        if item.id == bota_core::SCEPTER_ITEM
+            && let Target::Unit(id) = target
+        {
+            return self.gift_scepter(body, slot, id);
+        }
         self.use_item_view(body, slot, item, target)
+    }
+
+    fn gift_scepter(&self, body: &UnitView, slot: ItemSlot, id: EntityId) -> Verdict {
+        if !bota_core::in_inventory(usize::from(slot.0)) {
+            return Verdict::Illegal(RejectReason::WrongTargetKind);
+        }
+        if !self.seen(id) {
+            return Verdict::Illegal(RejectReason::UnknownTarget);
+        }
+        let Some(ally) = self.unit(id) else {
+            return Verdict::Illegal(RejectReason::NotCastable);
+        };
+        if !readiness::knows_ability_or_innate(body, AbilityId::GOBLINS_GREED)
+            || readiness::has_effect(body, EffectId::BROKEN)
+            || readiness::illusion(body)
+            || readiness::illusion(ally)
+            || ally.id == body.id
+            || ally.kind != UnitKind::Hero
+            || ally.team != body.team
+            || ally.hp <= 0
+        {
+            return Verdict::Illegal(RejectReason::NotCastable);
+        }
+        if readiness::disabled(body) {
+            return Verdict::Illegal(RejectReason::Disabled);
+        }
+        match self
+            .view
+            .players
+            .iter()
+            .find(|player| player.unit == Some(id))
+            .and_then(|player| player.upgrades)
+        {
+            Some(upgrades) => {
+                Verdict::from_check(!upgrades.scepter_blessing, RejectReason::NotCastable)
+            }
+            None => Verdict::Unknown(UnknownReason::HiddenState),
+        }
     }
 
     fn use_item_view(
@@ -766,7 +851,17 @@ impl OrderContext<'_> {
     fn scroll_target(&self, body: &UnitView, target: Target) -> Verdict {
         let fits = match target {
             Target::Unit(id) => self.unit(id).is_some_and(|mark| {
-                bota_core::scroll_target_kind(mark.kind, mark.team == body.team, mark.hp > 0)
+                if bota_core::scroll_target_kind(mark.kind, mark.team == body.team, mark.hp > 0) {
+                    return true;
+                }
+                let tier = readiness::active_items(body)
+                    .map(|item| bota_core::travel_boots_level(item.id))
+                    .max()
+                    .unwrap_or(0);
+                mark.id != body.id
+                    && mark.team == body.team
+                    && mark.hp > 0
+                    && bota_core::travel_boots_target_kind(tier, mark.kind)
             }),
             Target::None => bota_core::may_scroll_to_fountain(
                 body.pos,

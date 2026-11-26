@@ -353,6 +353,7 @@ pub fn order_mana_is_affordable_with_neutral(
     order: Order,
 ) -> bool {
     let owing = Reservations::of_with_neutral(unit, owed, neutral);
+    let mana = super::readiness::mana_for_costs(unit);
     match order {
         Order::Cast { slot, .. } => {
             unit.abilities
@@ -360,11 +361,11 @@ pub fn order_mana_is_affordable_with_neutral(
                 .is_some_and(|ability| {
                     let immediate =
                         bota_core::ability_def(ability.id).is_some_and(|def| def.immediate);
-                    owing.allows_cast(unit.mana, ability.id, ability.mana_cost, immediate)
+                    owing.allows_cast(mana, ability.id, ability.mana_cost, immediate)
                 })
         }
         Order::Use { slot, .. } => item_in_with_neutral(unit, slot, neutral)
-            .is_some_and(|item| owing.allows_use(unit.mana, slot, item)),
+            .is_some_and(|item| owing.allows_use(mana, slot, item)),
         _ => true,
     }
 }

@@ -421,13 +421,23 @@ fn retribution_and_scepter_strong_illusion_full_respawn_survival_shard_and_respa
     let creep_hp = f.hp(creep);
     let hp_before = f.hp(f.foe);
     let q_slot = slot_of(&f.world, ill, AbilityId::MAGIC_MISSILE);
+    let order = Order::Cast {
+        slot: AbilitySlot(q_slot),
+        target: Target::Unit(wire_id(f.foe)),
+    };
+    let view = f.world.view(Team::Radiant);
+    let context = bota_client_core::order_legality::OrderContext {
+        player: &view.players[0],
+        view: &view,
+        map: f.world.map,
+        catalogue: bota_core::Catalogue::FULL,
+        cheats: false,
+    };
+    assert!(!context.check(Some(wire_id(ill)), order, false).is_illegal());
     f.world.advance_trusted(&[Command {
         slot: SlotId(0),
         unit: Some(wire_id(ill)),
-        order: Order::Cast {
-            slot: AbilitySlot(q_slot),
-            target: Target::Unit(wire_id(f.foe)),
-        },
+        order,
         queue: false,
         seq: 0,
     }]);

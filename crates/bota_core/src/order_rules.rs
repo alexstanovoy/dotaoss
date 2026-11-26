@@ -190,6 +190,24 @@ pub const fn scroll_target_kind(kind: bota_proto::UnitKind, allied: bool, alive:
     allied && alive && crate::kind_def(kind).takes_scrolls
 }
 
+/// The travel upgrade granted by an active inventory item.
+pub const fn travel_boots_level(item: bota_proto::ItemId) -> u8 {
+    match item {
+        bota_proto::ItemId::TRAVEL_BOOTS => 1,
+        bota_proto::ItemId::TRAVEL_BOOTS_2 => 2,
+        _ => 0,
+    }
+}
+
+/// Whether a living allied unit other than the caster is a Boots of Travel destination.
+pub const fn travel_boots_target_kind(tier: u8, kind: bota_proto::UnitKind) -> bool {
+    if matches!(kind, bota_proto::UnitKind::Hero) {
+        tier >= 2
+    } else {
+        tier >= 1 && crate::kind_def(kind).creep
+    }
+}
+
 /// Whether a unit of `kind` may receive a unit-targeted allied mend (e.g. Polliwog Charm):
 /// heroes and creeps only — never structures/buildings, wards/banners, or couriers.
 pub const fn is_mendable_unit(kind: bota_proto::UnitKind) -> bool {

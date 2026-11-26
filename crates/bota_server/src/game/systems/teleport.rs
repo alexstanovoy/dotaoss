@@ -65,24 +65,12 @@ impl World {
         if self.takes_scrolls_of(entity, side) {
             return true;
         }
-        let tier = self.travel_boots_tier(user);
-        if tier == 0
-            || entity == user
-            || self.team.get(entity) != Some(&side)
-            || !self.alive(entity)
-        {
-            return false;
-        }
-        let Some(kind) = self.kind.get(entity).copied() else {
-            return false;
-        };
-        if kind == UnitKind::Hero {
-            tier >= 2
-        } else if kind_def(kind).creep {
-            tier >= 1
-        } else {
-            false
-        }
+        entity != user
+            && self.team.get(entity) == Some(&side)
+            && self.alive(entity)
+            && self.kind.get(entity).is_some_and(|&kind| {
+                bota_core::travel_boots_target_kind(self.travel_boots_tier(user), kind)
+            })
     }
 
     pub(super) fn teleport_anchor(

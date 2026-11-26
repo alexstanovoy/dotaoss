@@ -1,6 +1,8 @@
 use super::{UnknownReason, Verdict};
 use bota_core::{CastConditions, ItemDef, cast_refusal, item_def};
-use bota_proto::{AbilityView, EffectId, ItemSlot, ItemView, RejectReason, StatusFlags, UnitView};
+use bota_proto::{
+    AbilityId, AbilityView, EffectId, ItemSlot, ItemView, RejectReason, StatusFlags, UnitView,
+};
 
 /// What whole-point wire mana proves about paying a nonnegative cost.
 /// A positive fractional pool is shown as one, so one cannot prove a one-point cost.
@@ -14,11 +16,48 @@ pub fn mana_affordability(mana: i32, cost: i32) -> Verdict {
     Verdict::from_check(mana >= cost, bota_proto::RejectReason::NotEnoughMana)
 }
 
-pub(super) fn illusion(unit: &UnitView) -> bool {
+pub(super) fn has_effect(unit: &UnitView, id: EffectId) -> bool {
     unit.effects
         .iter()
         .take(bota_proto::limits::MAX_EFFECTS_PER_UNIT)
-        .any(|effect| effect.id == EffectId::ILLUSION)
+        .any(|effect| effect.id == id)
+}
+
+pub(super) fn illusion(unit: &UnitView) -> bool {
+    has_effect(unit, EffectId::ILLUSION)
+}
+
+pub(super) fn knows_ability(unit: &UnitView, id: AbilityId) -> bool {
+    unit.abilities
+        .iter()
+        .take(bota_proto::limits::MAX_ABILITY_SLOTS)
+        .any(|ability| ability.id == id && ability.level > 0)
+}
+
+pub(super) fn active_items(unit: &UnitView) -> impl Iterator<Item = &ItemView> {
+    unit.items
+        .iter()
+        .take(bota_core::rules::INVENTORY_SLOTS)
+        .flatten()
+        .filter(|item| item.mute_left == 0)
+}
+
+pub(super) fn knows_ability_or_innate(unit: &UnitView, id: AbilityId) -> bool {
+    knows_ability(unit, id)
+        || (!illusion(unit)
+            && unit
+                .hero
+                .and_then(bota_core::hero_def)
+                .and_then(|hero| hero.innate)
+                == Some(id))
+}
+
+pub(super) fn mana_for_costs(unit: &UnitView) -> i32 {
+    if knows_ability_or_innate(unit, AbilityId::BLOOD_MAGIC) {
+        i32::MAX
+    } else {
+        unit.mana
+    }
 }
 
 fn hidden_control(unit: &UnitView) -> bool {
@@ -38,23 +77,34 @@ pub(super) fn disabled(unit: &UnitView) -> bool {
 /// Root-sensitive abilities remain unknown because the wire does not expose root state.
 /// Channeling and silence do not bar admission. This does not promise an effect will occur.
 pub fn ability_readiness(unit: &UnitView, ability: &AbilityView) -> Verdict {
-    use bota_proto::RejectReason;
+    ability_readiness_with_scepter(unit, ability, false)
+}
+
+pub(super) fn ability_readiness_with_scepter(
+    unit: &UnitView,
+    ability: &AbilityView,
+    has_blessing: bool,
+) -> Verdict {
     if unit.hp <= 0 {
         return Verdict::Illegal(RejectReason::HeroDead);
     }
     let Some(def) = bota_core::ability_def(ability.id).filter(|def| !def.hidden) else {
         return Verdict::Illegal(RejectReason::EmptySlot);
     };
-    if ability.passive {
-        return Verdict::Illegal(RejectReason::NotCastable);
-    }
+    let effective = bota_core::AbilityDef {
+        passive: ability.passive,
+        ..*def
+    };
+    let enrage_while_held = ability.id == AbilityId::URSA_ENRAGE
+        && (has_blessing || active_items(unit).any(|item| item.id == bota_core::SCEPTER_ITEM));
     if let Some(reason) = cast_refusal(
-        def,
+        &effective,
         CastConditions {
-            illusion: illusion(unit),
+            illusion: illusion(unit) && !has_effect(unit, EffectId::VENGEANCE_HYBRID),
             level: ability.level,
             cooldown: ability.cooldown_left,
             held: unit.statuses.bits & StatusFlags::STUNNED != 0
+                && !enrage_while_held
                 && !self_petrified_smash(unit, ability),
             feared: unit.statuses.bits & StatusFlags::FEARED != 0,
             rooted: false,
@@ -62,7 +112,7 @@ pub fn ability_readiness(unit: &UnitView, ability: &AbilityView) -> Verdict {
     ) {
         return Verdict::Illegal(reason);
     }
-    let mana = ability_resources(ability, unit.mana);
+    let mana = ability_resources(ability, mana_for_costs(unit));
     if def.root_disables && mana.is_legal() {
         return Verdict::Unknown(UnknownReason::RootState);
     }
@@ -100,7 +150,7 @@ pub(super) fn item_ready(unit: &UnitView, slot: ItemSlot, item: &ItemView, gives
     if needs_charge && item.charges.is_none() {
         return Verdict::Unknown(UnknownReason::MalformedView);
     }
-    let resources = item_resource_check(item, unit.mana, gives);
+    let resources = item_resource_check(item, mana_for_costs(unit), gives);
     if disabled(unit)
         || (def.behavior.has(bota_core::Behavior::ROOT_DISABLES)
             && unit.statuses.bits & StatusFlags::ROOTED != 0)
