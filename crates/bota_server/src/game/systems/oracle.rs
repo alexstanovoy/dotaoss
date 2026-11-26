@@ -12,7 +12,7 @@ use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team
 use crate::engine::{Fnv, StateHash, state_hash};
 use crate::game::{
     Dispel, DispelPower, Entity, FortunesEndImpact, Hit, Landed, Modifier, Purpose, RemovalReason,
-    TrackingPayload, TrackingProjectile, World,
+    Stream, TrackingPayload, TrackingProjectile, World, wire_id,
 };
 use crate::game::{ModifierRuntime, PromiseLedger};
 
@@ -32,6 +32,11 @@ pub const CARD_THE_WORLD: u8 = 2;
 pub const CARD_THE_LOVERS: u8 = 3;
 pub const CARD_THE_TOWER: u8 = 4;
 const CARD_COUNT: u32 = 5;
+
+fn roll_next_tarot_card(cards: &mut Stream, exclude: u8) -> u8 {
+    let index = cards.below(CARD_COUNT - 1) as u8;
+    if index >= exclude { index + 1 } else { index }
+}
 
 /// Active Fortune's End channel tracking the target and start tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,7 +132,7 @@ impl StateHash for OracleState {
         {
             return;
         }
-        fnv.u8(0x60);
+        fnv.u8(0x7f);
         self.channels.state_hash(fnv);
         self.rain_zones.state_hash(fnv);
         self.false_promises.state_hash(fnv);
@@ -999,14 +1004,6 @@ impl World {
         }
     }
 
-    fn roll_next_tarot_card(&mut self, _hero: Entity, exclude: u8) -> u8 {
-        let mut next = self.rng.global(Purpose::TickOrder).below(CARD_COUNT) as u8;
-        if next == exclude {
-            next = ((u32::from(next) + 1) % CARD_COUNT) as u8;
-        }
-        next
-    }
-
     pub(crate) fn knows_prognostications(&self, viewer: Option<Team>) -> bool {
         let Some(viewer) = viewer else {
             return false;
@@ -1017,6 +1014,11 @@ impl World {
                     .unit
                     .is_some_and(|hero| self.has_ability_or_innate(hero, AbilityId::PROGNOSTICATE))
         })
+    }
+
+    fn diviners_deck_stream(&self, hero: Entity) -> Stream {
+        self.rng
+            .for_unit_at_tick(Purpose::DivinersDeck, wire_id(hero), self.tick)
     }
 
     fn tick_diviners_deck_for(&mut self, hero: Entity) {
@@ -1036,8 +1038,9 @@ impl World {
             .ab_ticks(hero, &ORACLE_DIVINERS_DECK, "duration", 0)
             .max(1);
         let Some(pos) = self.oracle.decks.iter().position(|d| d.unit == hero) else {
-            let cur = self.rng.global(Purpose::TickOrder).below(CARD_COUNT) as u8;
-            let next = self.roll_next_tarot_card(hero, cur);
+            let mut cards = self.diviners_deck_stream(hero);
+            let cur = cards.below(CARD_COUNT) as u8;
+            let next = roll_next_tarot_card(&mut cards, cur);
             if self.oracle.decks.len() >= MAX_DIVINERS_DECKS {
                 self.oracle.decks.remove(0);
             }
@@ -1053,7 +1056,7 @@ impl World {
         };
         if self.oracle.decks[pos].ticks_left <= 1 {
             let new_cur = self.oracle.decks[pos].next_card;
-            let new_next = self.roll_next_tarot_card(hero, new_cur);
+            let new_next = roll_next_tarot_card(&mut self.diviners_deck_stream(hero), new_cur);
             let d = &mut self.oracle.decks[pos];
             d.current_card = new_cur;
             d.next_card = new_next;

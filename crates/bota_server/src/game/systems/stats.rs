@@ -1371,7 +1371,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             restoration_factor_bp =
                 scale_restoration(restoration_factor_bp, equilibrium_heal_amp_bp);
         }
-        now.outgoing_heal_bp = rules::NOMINAL_BP + equilibrium_heal_amp_bp;
+        now.outgoing_ally_heal_amp_bp = equilibrium_heal_amp_bp;
         if working().any(|h| h.kind.effect_id() == EffectId::ORACLE_DECK_THE_LOVERS) {
             let percent = bota_core::heroes::oracle::data::ORACLE_DIVINERS_DECK
                 .value("heal_amplification")
@@ -3868,7 +3868,7 @@ fn combined_scale(total_delta: i32) -> i32 {
 
 /// Folds a restoration amplification (`mod_bp > 0`) or reduction (`mod_bp < 0`)
 /// multiplicatively onto `factor_bp` in fixed-point basis points, clamped `>= 0`.
-fn scale_restoration(factor_bp: i32, mod_bp: i32) -> i32 {
+pub(super) fn scale_restoration(factor_bp: i32, mod_bp: i32) -> i32 {
     let mult = i64::from(rules::NOMINAL_BP)
         .saturating_add(i64::from(mod_bp))
         .max(0);
@@ -3995,6 +3995,7 @@ fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
         damage_taken_bp: rules::NOMINAL_BP,
         restoration_bp: rules::NOMINAL_BP,
         outgoing_heal_bp: rules::NOMINAL_BP,
+        outgoing_ally_heal_amp_bp: 0,
         restoration_redirect_bp: 0,
         illusion_attack_taken_bp: rules::NOMINAL_BP,
         slow_resist_bp: 0,

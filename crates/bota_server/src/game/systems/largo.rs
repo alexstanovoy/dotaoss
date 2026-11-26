@@ -275,7 +275,18 @@ impl World {
             Some(caster)
         };
         let Some(ally) = recipient else { return };
+        self.apply_encore_item(caster, ally, (item, def), target);
+    }
+
+    fn apply_encore_item(
+        &mut self,
+        caster: Entity,
+        ally: Entity,
+        (item, def): (bota_proto::ItemId, &bota_core::ItemDef),
+        original_target: Target,
+    ) {
         let reach = self.reach_of(caster, def.cast_range);
+        let target = Target::Unit(crate::game::wire_id(ally));
         match def.effect {
             bota_core::UseSpec::SpellShield(bota_core::SpellShieldSpec::Reflect { duration }) => {
                 self.dispel(ally, DispelTarget::Debuffs, DispelPower::Basic);
@@ -290,7 +301,7 @@ impl World {
                 );
             }
             bota_core::UseSpec::SpellShield(bota_core::SpellShieldSpec::Block { duration })
-                if original != caster =>
+                if ally == caster =>
             {
                 self.put_modifier(
                     ally,
@@ -303,31 +314,15 @@ impl World {
                 );
             }
             bota_core::UseSpec::Invisibility(spec) if spec.ally_castable => {
-                let _ = self.use_invisibility(
-                    caster,
-                    item,
-                    Target::Unit(crate::game::wire_id(ally)),
-                    spec,
-                    reach,
-                );
+                let _ = self.use_invisibility(caster, item, target, spec, reach);
             }
             bota_core::UseSpec::StaticCharge => {
-                let _ = self.cast_static_charge(
-                    caster,
-                    Target::Unit(crate::game::wire_id(ally)),
-                    reach,
-                );
+                let _ = self.cast_static_charge(caster, target, reach);
             }
             bota_core::UseSpec::TargetEffect(spec)
-                if !spec.ally_grants.is_empty() && matches!(target, Target::Unit(_)) =>
+                if !spec.ally_grants.is_empty() && matches!(original_target, Target::Unit(_)) =>
             {
-                let _ = self.use_target_effect(
-                    caster,
-                    item,
-                    def,
-                    spec,
-                    Target::Unit(crate::game::wire_id(ally)),
-                );
+                let _ = self.use_target_effect(caster, item, def, spec, target);
             }
             _ => {}
         }

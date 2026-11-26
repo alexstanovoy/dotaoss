@@ -266,19 +266,19 @@ impl ViperState {
 impl StateHash for ViperState {
     fn state_hash(&self, fnv: &mut Fnv) {
         if !self.shots.is_empty() {
-            fnv.u8(0xd0);
+            fnv.u8(0xa6);
             self.shots.state_hash(fnv);
         }
         if !self.pools.is_empty() {
-            fnv.u8(0xd1);
+            fnv.u8(0xa8);
             self.pools.state_hash(fnv);
         }
         if !self.dives.is_empty() {
-            fnv.u8(0xd2);
+            fnv.u8(0xa9);
             self.dives.state_hash(fnv);
         }
         if !self.corrosive_boosts.is_empty() {
-            fnv.u8(0xd3);
+            fnv.u8(0xaa);
             self.corrosive_boosts.state_hash(fnv);
         }
     }

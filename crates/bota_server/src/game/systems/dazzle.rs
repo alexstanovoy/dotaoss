@@ -52,7 +52,7 @@ impl StateHash for DazzleState {
         if self.projections.is_empty() {
             return;
         }
-        fnv.u8(0xc7);
+        fnv.u8(0xa4);
         self.projections.state_hash(fnv);
     }
 }

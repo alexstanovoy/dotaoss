@@ -98,11 +98,11 @@ impl StateHash for BloodslingerShot {
 impl StateHash for ItemWaveDState {
     fn state_hash(&self, fnv: &mut Fnv) {
         if !self.ground_distillers.is_empty() {
-            fnv.u8(0xc4);
+            fnv.u8(0xa0);
             self.ground_distillers.state_hash(fnv);
         }
         if !self.bloodslingers.is_empty() {
-            fnv.u8(0xc5);
+            fnv.u8(0xa1);
             self.bloodslingers.state_hash(fnv);
         }
     }

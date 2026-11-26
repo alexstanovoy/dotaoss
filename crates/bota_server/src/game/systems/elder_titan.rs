@@ -712,7 +712,7 @@ impl World {
         };
         self.scan_astral_spirit_touches(spirit, at);
         if !spirit.returning {
-            spirit.ticks_left -= 1;
+            spirit.ticks_left = spirit.ticks_left.saturating_sub(1);
             if spirit.ticks_left == 0 {
                 spirit.returning = true;
                 spirit.stomping = false;

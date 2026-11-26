@@ -105,7 +105,7 @@ impl StateHash for VisageState {
         {
             return;
         }
-        fnv.u8(0x75);
+        fnv.u8(0x9f);
         self.soul_damage.state_hash(fnv);
         self.cloak_recoveries.state_hash(fnv);
         self.pending_stone_forms.state_hash(fnv);

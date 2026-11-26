@@ -153,6 +153,8 @@ pub struct Stats {
     pub restoration_redirect_bp: i32,
     /// Amplification of healing this unit produces.
     pub outgoing_heal_bp: i32,
+    /// Extra healing amplification when healing another unit, in basis points.
+    pub outgoing_ally_heal_amp_bp: i32,
     pub illusion_attack_taken_bp: i32,
     pub slow_resist_bp: i32,
     /// Chance an attack of its goes through evasion: every source of it

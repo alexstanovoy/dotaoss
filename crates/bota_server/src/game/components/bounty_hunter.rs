@@ -91,7 +91,7 @@ impl StateHash for BountyHunterState {
         if self.shurikens.is_empty() && self.wind_walks.is_empty() {
             return;
         }
-        fnv.u8(0xc7);
+        fnv.u8(0xa3);
         self.shurikens.state_hash(fnv);
         self.wind_walks.state_hash(fnv);
     }

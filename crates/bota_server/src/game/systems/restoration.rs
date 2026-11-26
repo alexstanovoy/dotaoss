@@ -96,11 +96,21 @@ pub(crate) fn gain(requested: Fixed, stats: &Stats) -> Gain {
     }
 }
 
-pub(crate) fn outgoing_heal(source: Option<Entity>, amount: Fixed, stats: &Table<Stats>) -> Fixed {
+pub(crate) fn outgoing_heal(
+    source: Option<Entity>,
+    target: Entity,
+    amount: Fixed,
+    stats: &Table<Stats>,
+) -> Fixed {
     if let Some(stat) = source.and_then(|source| stats.get(source))
         && amount > Fixed::ZERO
     {
-        super::bubble::restored(amount, stat.outgoing_heal_bp)
+        // Equilibrium already amplifies Io's own healing through Health Restoration.
+        let mut factor = stat.outgoing_heal_bp;
+        if source != Some(target) {
+            factor = super::stats::scale_restoration(factor, stat.outgoing_ally_heal_amp_bp);
+        }
+        super::bubble::restored(amount, factor)
     } else {
         amount
     }
@@ -115,7 +125,7 @@ pub(crate) fn heal_from(
     health: &mut Table<Health>,
     modifiers: &mut Table<Modifiers>,
 ) -> Fixed {
-    let amount = outgoing_heal(source, amount, stats);
+    let amount = outgoing_heal(source, target, amount, stats);
     heal(target, amount, origin, stats, health, modifiers)
 }
 

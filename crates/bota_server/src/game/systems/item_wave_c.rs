@@ -83,7 +83,7 @@ impl StateHash for ItemWaveCState {
         {
             return;
         }
-        fnv.u8(0xC7);
+        fnv.u8(0xa5);
         fnv.u32(self.dust_zones.len() as u32);
         for z in &self.dust_zones {
             fnv.team(z.team);

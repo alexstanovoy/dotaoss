@@ -725,3 +725,27 @@ fn losing_summon_thunderhide_retires_its_existing_ancient() {
     assert!(fx.world.beastmaster.raptors.is_empty());
     assert!(!fx.world.timed_summons.0.iter().any(|s| s.owner == fx.hero));
 }
+
+#[test]
+fn beastmaster_shard_wild_axes_attack_duration_accounts_for_status_resistance() {
+    let mut fx = bm_fixture(450);
+    fx.set_level_and_skills(fx.hero, 7, [1, 0, 0, 0, 0, 1]);
+    grant_shard(&mut fx.world, fx.hero);
+    fx.world
+        .stats
+        .get_mut(fx.foe)
+        .expect("stats")
+        .status_resist_bp = 2500;
+
+    fx.world.on_attack_landed_beastmaster(fx.hero, fx.foe);
+
+    let mark = fx
+        .world
+        .modifiers
+        .get(fx.foe)
+        .expect("modifiers")
+        .active()
+        .find(|held| held.kind.effect_id() == EffectId::WILD_AXES_AMP)
+        .expect("Shard Wild Axes debuff");
+    assert_eq!(mark.ticks_left, Some(225));
+}

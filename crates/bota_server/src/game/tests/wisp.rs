@@ -36,7 +36,25 @@ fn wisp_l1_stats_and_equilibrium_innate_scales_with_hp_fraction() {
     let st_low = stats_of(&fx.world, fx.hero);
     assert!(st_low.magic_amp_bp < st_full.magic_amp_bp);
     assert!(st_low.restoration_bp > st_full.restoration_bp);
-    assert!(st_low.outgoing_heal_bp > st_full.outgoing_heal_bp);
+    assert!(st_low.outgoing_ally_heal_amp_bp > st_full.outgoing_ally_heal_amp_bp);
+}
+
+#[test]
+fn equilibrium_amplifies_self_healing_once() {
+    let mut fx = wisp_fixture(400);
+    fx.set_level_and_skills(fx.hero, 30, []);
+    let half_hp = stats_of(&fx.world, fx.hero).max_hp * Fixed::from_ratio(1, 2);
+    fx.world.health.get_mut(fx.hero).expect("health").hp = half_hp;
+    fx.world.refresh_stats_of(fx.hero);
+
+    fx.world.heal_from_ability(
+        fx.hero,
+        fx.hero,
+        AbilityId::WISP_TETHER,
+        Fixed::from_int(100),
+    );
+
+    assert_eq!(fx.hp(fx.hero) - half_hp, Fixed::from_ratio(213, 2));
 }
 
 #[test]

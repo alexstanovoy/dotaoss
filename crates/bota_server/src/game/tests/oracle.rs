@@ -307,6 +307,14 @@ fn diviners_deck_scepter_draws_and_rotates_tarot_cards() {
     let mut fx = oracle_fixture(400);
     fx.set_level_and_skills(fx.hero, 12, [0, 0, 0, 0, 0, 0, 1]);
     grant_scepter(&mut fx.world, fx.hero);
+    let tick_order_draws = |fx: &HeroTestFixture| {
+        fx.world
+            .rng
+            .global_draws()
+            .nth(crate::game::Purpose::TickOrder as usize)
+            .expect("tick-order stream")
+    };
+    let before = tick_order_draws(&fx);
     fx.step(3);
 
     let (cur, next) = fx
@@ -315,6 +323,13 @@ fn diviners_deck_scepter_draws_and_rotates_tarot_cards() {
         .expect("Diviner's Deck must activate with Scepter");
     assert_ne!(cur, next, "next Tarot Card must be known and distinct");
     assert!(fx.has_effect(fx.hero, crate::game::systems::deck_card_effect(cur)));
+
+    fx.world.oracle.decks[0].ticks_left = 1;
+    fx.step(1);
+    let (new_cur, new_next) = fx.world.oracle_diviners_deck_cards(fx.hero).expect("deck");
+    assert_eq!(new_cur, next);
+    assert_ne!(new_cur, new_next);
+    assert_eq!(tick_order_draws(&fx), before + 4);
 }
 
 #[test]

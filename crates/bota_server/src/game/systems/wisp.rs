@@ -181,7 +181,7 @@ impl StateHash for WispState {
         {
             return;
         }
-        fnv.u8(0x61);
+        fnv.u8(0x9e);
         self.tethers.state_hash(fnv);
         self.spirits.state_hash(fnv);
         self.relocates.state_hash(fnv);
@@ -835,6 +835,7 @@ impl World {
             let percent = self.ab_int(link.caster, &WISP_TETHER, "tether_heal_amp", level);
             let amount = super::restoration::outgoing_heal(
                 Some(link.caster),
+                link.ally,
                 tether_share(health, percent),
                 &self.stats,
             );

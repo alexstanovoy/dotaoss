@@ -129,7 +129,7 @@ impl StateHash for VenomancerState {
         if self.gales.is_empty() && self.plagues.is_empty() && self.gale_slows.is_empty() {
             return;
         }
-        fnv.u8(0xc6);
+        fnv.u8(0xa2);
         self.gales.state_hash(fnv);
         self.plagues.state_hash(fnv);
         self.gale_slows.state_hash(fnv);

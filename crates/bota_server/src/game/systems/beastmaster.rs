@@ -144,7 +144,7 @@ impl StateHash for BeastmasterState {
         {
             return;
         }
-        fnv.u8(0x46);
+        fnv.u8(0x7e);
         self.axes.state_hash(fnv);
         self.eggs.state_hash(fnv);
         self.raptors.state_hash(fnv);

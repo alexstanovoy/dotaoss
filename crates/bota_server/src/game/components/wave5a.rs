@@ -132,7 +132,7 @@ impl Wave5aState {
 impl StateHash for Wave5aState {
     fn state_hash(&self, fnv: &mut Fnv) {
         if !self.phantasm_splits.is_empty() {
-            fnv.u8(0xEC);
+            fnv.u8(0xac);
             self.phantasm_splits.state_hash(fnv);
         }
         if !self.armageddon_speeds.is_empty() {

@@ -153,6 +153,7 @@ mod queen_of_pain;
 mod queue;
 mod rattletrap;
 mod razor;
+mod reincarnation;
 mod riki;
 mod ringmaster;
 mod runes;

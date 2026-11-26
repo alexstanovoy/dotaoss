@@ -65,6 +65,8 @@ pub enum Purpose {
     LuckyShot = 25,
     /// Soul Assumption targets equidistant from the caster.
     SoulAssumption = 26,
+    /// Oracle draws a new Tarot Card.
+    DivinersDeck = 27,
 }
 
 /// The purposes with a stream of the match as a whole, whose draws the
@@ -112,6 +114,13 @@ impl MatchRng {
             self.seed,
             ((purpose as u64) << PURPOSE_SHIFT) | ((unit.idx as u64) << UNIT_SHIFT) | source as u64,
         )
+    }
+
+    /// A per-unit stream starting at the ChaCha block for this tick.
+    pub fn for_unit_at_tick(&self, purpose: Purpose, unit: EntityId, tick: u32) -> Stream {
+        let mut stream = self.for_unit(purpose, unit, 0);
+        stream.inner.set_word_pos(u128::from(tick) << 4);
+        stream
     }
 
     /// A fresh stream for Ability Draft pool generation (`step == 0`) and timeout auto-picks
