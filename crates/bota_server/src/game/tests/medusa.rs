@@ -1,0 +1,626 @@
+//! Medusa (`npc_dota_hero_medusa`) Dota 7.42 end-to-end tests.
+
+use bota_core::ModifierKind;
+use bota_proto::{
+    AbilityId, Angle, DamageKind, EffectId, Fixed, HeroId, ItemId, Order, SlotId, TalentSlot,
+    Target, Team, Vec2,
+};
+
+use super::hero_harness::{
+    HeroTestFixture, give_item, grant_scepter, grant_shard, spawn_creep, stats_of,
+};
+use crate::game::{Entity, Hit, Modifier, World, wire_id};
+
+fn medusa_arena(enemy_offset: i32) -> HeroTestFixture {
+    HeroTestFixture::new(HeroId::MEDUSA, enemy_offset)
+}
+
+fn mana_of(world: &World, unit: Entity) -> i32 {
+    world.mana.get(unit).expect("mana").mana.to_int()
+}
+
+fn set_medusa_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
+    let skills: Vec<u8> = f
+        .world
+        .abilities
+        .get(f.hero)
+        .map(|book| {
+            book.slots
+                .iter()
+                .map(|slot| match slot.id {
+                    AbilityId::SPLIT_SHOT => q,
+                    AbilityId::MYSTIC_SNAKE => w,
+                    AbilityId::GORGON_GRASP => e,
+                    AbilityId::STONE_GAZE => r,
+                    _ => slot.level,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    f.set_level_and_skills(f.hero, hero_level, &skills);
+}
+
+fn slot_of(world: &World, unit: Entity, id: AbilityId) -> u8 {
+    world
+        .abilities
+        .get(unit)
+        .and_then(|b| b.slots.iter().position(|s| s.id == id))
+        .expect("ability slot") as u8
+}
+
+fn grant_talent(world: &mut World, hero: Entity, slot: u8) {
+    let book = world.abilities.get_mut(hero).expect("book");
+    book.talents = book.talents.with(TalentSlot(slot));
+    world.refresh_stats();
+}
+
+fn apply_bkb(world: &mut World, unit: Entity) {
+    world.put_modifier(
+        unit,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::SERPENT_WARD,
+                dispel: bota_core::Dispel::No,
+                stackable: false,
+                delta: bota_core::StatDelta {
+                    magic_resist_pct: 60,
+                    ..bota_core::StatDelta::ZERO
+                },
+                flags: bota_core::ModFlags::DEBUFF_IMMUNE,
+            },
+            None,
+            None,
+            Some(300),
+        ),
+    );
+    world.refresh_stats();
+}
+
+#[test]
+fn medusa_base_stats_and_mana_shield_absorption_unbreakable_and_scaling() {
+    let mut f = medusa_arena(400);
+    set_medusa_skills(&mut f, 1, 0, 0, 0, 0);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.refresh_stats();
+
+    let st = stats_of(&f.world, f.hero);
+    assert_eq!(st.attributes.strength, Fixed::ZERO, "Medusa has 0 STR");
+    assert_eq!(st.max_hp.to_int(), 200, "Medusa L1 max HP is 200");
+    assert_eq!(st.move_speed.to_int(), 275, "Medusa base MS is 275");
+
+    // 100 Pure damage at L1: 98 absorbed by Mana Shield at 2.0 dmg/mana (49 mana), ~2 HP lost.
+    let hp_before = f.hp(f.hero).to_int();
+    let mp_before = mana_of(&f.world, f.hero);
+    f.world.hits.push_back(Hit::spell(
+        Some(f.foe),
+        None,
+        f.hero,
+        100,
+        DamageKind::Pure,
+        bota_core::rules::NOMINAL_BP,
+    ));
+    f.step(1);
+    let hp_lost_l1 = hp_before - f.hp(f.hero).to_int();
+    let mp_lost_l1 = mp_before - mana_of(&f.world, f.hero);
+    assert!(
+        hp_lost_l1 <= 5,
+        "Mana Shield must absorb 98% of damage (hp_lost={hp_lost_l1})"
+    );
+    assert!(
+        (45..=52).contains(&mp_lost_l1),
+        "Mana Shield L1 should spend ~49 mana for 98 absorbed (mp_lost={mp_lost_l1})"
+    );
+
+    // Mana Shield is NOT breakable in 7.42.
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(150)),
+    );
+    f.world.refresh_stats();
+    let hp_brk = f.hp(f.hero).to_int();
+    let mp_brk = mana_of(&f.world, f.hero);
+    f.world.hits.push_back(Hit::spell(
+        Some(f.foe),
+        None,
+        f.hero,
+        100,
+        DamageKind::Pure,
+        bota_core::rules::NOMINAL_BP,
+    ));
+    f.step(1);
+    assert!(
+        hp_brk - f.hp(f.hero).to_int() <= 5 && mp_brk - mana_of(&f.world, f.hero) >= 40,
+        "Mana Shield must NOT be breakable in 7.42"
+    );
+
+    // Level 20 scaling: 2.0 + 1.9 = 3.9 dmg/mana -> ~25 mana spent for 98 absorbed.
+    set_medusa_skills(&mut f, 20, 0, 0, 0, 0);
+    f.world.fill_pools(f.hero);
+    let mp_l20 = mana_of(&f.world, f.hero);
+    f.world.hits.push_back(Hit::spell(
+        Some(f.foe),
+        None,
+        f.hero,
+        100,
+        DamageKind::Pure,
+        bota_core::rules::NOMINAL_BP,
+    ));
+    f.step(1);
+    let mp_lost_l20 = mp_l20 - mana_of(&f.world, f.hero);
+    assert!(
+        mp_lost_l20 < mp_lost_l1 - 15,
+        "Higher hero level must improve Mana Shield efficiency (l1={mp_lost_l1}, l20={mp_lost_l20})"
+    );
+
+    // At 0 mana, full damage hits HP.
+    if let Some(m) = f.world.mana.get_mut(f.hero) {
+        m.mana = Fixed::ZERO;
+    }
+    let hp_zero = f.hp(f.hero).to_int();
+    f.world.hits.push_back(Hit::spell(
+        Some(f.foe),
+        None,
+        f.hero,
+        80,
+        DamageKind::Pure,
+        bota_core::rules::NOMINAL_BP,
+    ));
+    f.step(1);
+    assert!(
+        hp_zero - f.hp(f.hero).to_int() >= 75,
+        "With 0 mana, incoming damage must hit HP directly"
+    );
+}
+
+#[test]
+fn medusa_split_shot_toggle_secondary_arrows_scepter_talent_and_break() {
+    let mut f = medusa_arena(350);
+    set_medusa_skills(&mut f, 20, 4, 0, 0, 0);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.refresh_stats();
+
+    let mpos = f.pos(f.hero);
+    let creep1 = spawn_creep(
+        &mut f.world,
+        Team::Dire,
+        Vec2 {
+            x: mpos.x + Fixed::from_int(300),
+            y: mpos.y + Fixed::from_int(150),
+        },
+    );
+    let creep2 = spawn_creep(
+        &mut f.world,
+        Team::Dire,
+        Vec2 {
+            x: mpos.x + Fixed::from_int(300),
+            y: mpos.y - Fixed::from_int(150),
+        },
+    );
+
+    let q_slot = slot_of(&f.world, f.hero, AbilityId::SPLIT_SHOT);
+    f.cast(0, q_slot, Target::None);
+    f.step(2);
+    assert!(
+        f.has_effect(f.hero, EffectId::MEDUSA_SPLIT_SHOT),
+        "Split Shot toggle must apply MEDUSA_SPLIT_SHOT"
+    );
+
+    let c1_hp = f.hp(creep1);
+    let c2_hp = f.hp(creep2);
+    f.order(
+        0,
+        Order::Attack {
+            target: Target::Unit(wire_id(f.foe)),
+        },
+    );
+    f.step(35);
+    assert!(
+        f.hp(creep1) < c1_hp && f.hp(creep2) < c2_hp,
+        "Split Shot must fire secondary arrows at nearby enemies"
+    );
+
+    // Scepter enables attack modifiers on split arrows (Desolator corruption on secondary target).
+    grant_scepter(&mut f.world, f.hero);
+    give_item(&mut f.world, f.hero, SlotId(0), ItemId::DESOLATOR);
+    grant_talent(&mut f.world, f.hero, 4); // L20 +12% Split Shot damage
+    let creep3 = spawn_creep(
+        &mut f.world,
+        Team::Dire,
+        Vec2 {
+            x: mpos.x + Fixed::from_int(250),
+            y: mpos.y + Fixed::from_int(100),
+        },
+    );
+    f.step(40);
+    assert!(
+        f.has_effect(creep3, EffectId::DESOLATOR_CORRUPTION),
+        "Scepter Split Shot arrows must apply attack modifiers"
+    );
+
+    // Break disables secondary arrows.
+    let creep4 = spawn_creep(
+        &mut f.world,
+        Team::Dire,
+        Vec2 {
+            x: mpos.x + Fixed::from_int(250),
+            y: mpos.y - Fixed::from_int(100),
+        },
+    );
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(150)),
+    );
+    f.world.refresh_stats();
+    let c4_hp = f.hp(creep4);
+    f.step(40);
+    assert_eq!(
+        f.hp(creep4),
+        c4_hp,
+        "Break must disable Split Shot secondary arrows"
+    );
+}
+
+#[test]
+fn medusa_mystic_snake_bounces_mana_return_bkb_shard_and_talents() {
+    let mut f = medusa_arena(350);
+    set_medusa_skills(&mut f, 20, 0, 4, 0, 0);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.refresh_stats();
+
+    let fpos = f.pos(f.foe);
+    let creep = spawn_creep(
+        &mut f.world,
+        Team::Dire,
+        Vec2 {
+            x: fpos.x + Fixed::from_int(150),
+            y: fpos.y,
+        },
+    );
+    if let Some(m) = f.world.mana.get_mut(f.hero) {
+        m.mana = Fixed::from_int(200);
+    }
+    let foe_hp = f.hp(f.foe);
+    let foe_mp = mana_of(&f.world, f.foe);
+    let creep_hp = f.hp(creep);
+    let w_slot = slot_of(&f.world, f.hero, AbilityId::MYSTIC_SNAKE);
+    f.cast(0, w_slot, Target::Unit(wire_id(f.foe)));
+    f.step(10); // past 0.2s cast point so mana cost is spent
+    let mp_after_cast = mana_of(&f.world, f.hero);
+    f.step(65);
+
+    assert!(
+        f.hp(f.foe) < foe_hp,
+        "Mystic Snake must damage primary target"
+    );
+    assert!(
+        mana_of(&f.world, f.foe) < foe_mp,
+        "Mystic Snake must steal enemy mana"
+    );
+    assert!(
+        f.hp(creep) < creep_hp,
+        "Mystic Snake must bounce to nearby enemy"
+    );
+    assert!(
+        mana_of(&f.world, f.hero) > mp_after_cast,
+        "Mystic Snake must return stolen mana to caster"
+    );
+
+    // Shard petrifies non-BKB enemy; BKB takes magical damage without mana steal or petrify.
+    grant_shard(&mut f.world, f.hero);
+    grant_talent(&mut f.world, f.hero, 2); // L15 -4s Mystic Snake cooldown
+    f.world.refresh_cooldowns(f.hero, false);
+    f.world.fill_pools(f.hero);
+    f.world.fill_pools(f.foe);
+    f.cast(0, w_slot, Target::Unit(wire_id(f.foe)));
+    f.step(30);
+    assert!(
+        f.has_effect(f.foe, EffectId::STONE_GAZE_STONE),
+        "Shard Mystic Snake must petrify non-BKB target"
+    );
+
+    // 7.42 BKB: magical damage hits BKB'd enemy, no petrify or mana steal.
+    f.world.refresh_cooldowns(f.hero, false);
+    f.world.fill_pools(f.hero);
+    f.world.fill_pools(f.foe);
+    f.world
+        .remove_modifiers_where(f.foe, crate::game::RemovalReason::Teardown, |_| true);
+    apply_bkb(&mut f.world, f.foe);
+    let bkb_hp = f.hp(f.foe);
+    let bkb_mp = mana_of(&f.world, f.foe);
+    f.cast(0, w_slot, Target::Unit(wire_id(f.foe)));
+    f.step(35);
+    assert!(
+        f.hp(f.foe) < bkb_hp,
+        "7.42 BKB: Mystic Snake magical damage must hit BKB'd enemy"
+    );
+    assert!(
+        !f.has_effect(f.foe, EffectId::STONE_GAZE_STONE),
+        "7.42 BKB: Mystic Snake must NOT petrify BKB'd enemy"
+    );
+    assert!(
+        mana_of(&f.world, f.foe) >= bkb_mp - 2,
+        "7.42 BKB: Mystic Snake must NOT steal mana from BKB'd enemy"
+    );
+}
+
+#[test]
+fn medusa_gorgon_grasp_rings_root_dot_bkb_and_talents() {
+    let mut f = medusa_arena(350);
+    set_medusa_skills(&mut f, 18, 0, 0, 4, 0);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.refresh_stats();
+
+    let e_slot = slot_of(&f.world, f.hero, AbilityId::GORGON_GRASP);
+    let fpos = f.pos(f.foe);
+    let hp_before = f.hp(f.foe);
+    f.cast(0, e_slot, Target::Pos(fpos));
+    f.step(35);
+
+    assert!(
+        f.hp(f.foe) < hp_before,
+        "Gorgon's Grasp must deal Magical burst damage"
+    );
+    assert!(
+        f.has_effect(f.foe, EffectId::GORGON_GRASP_ROOT),
+        "Gorgon's Grasp must root enemy"
+    );
+    assert!(f.world.rooted(f.foe), "Target must be rooted");
+    assert_eq!(
+        stats_of(&f.world, f.foe).turn_rate,
+        0,
+        "Gorgon's Grasp root must prevent turning"
+    );
+
+    // 7.42 BKB: takes Magical burst damage; root is attached dormantly (suppressed while BKB holds,
+    // activating if BKB expires mid-duration).
+    f.world.refresh_cooldowns(f.hero, false);
+    f.world.fill_pools(f.hero);
+    f.world.fill_pools(f.foe);
+    f.world
+        .remove_modifiers_where(f.foe, crate::game::RemovalReason::Teardown, |_| true);
+    apply_bkb(&mut f.world, f.foe);
+    let bkb_hp = f.hp(f.foe);
+    let bkb_pos = f.pos(f.foe);
+    f.cast(0, e_slot, Target::Pos(bkb_pos));
+    f.step(40);
+    assert!(
+        f.hp(f.foe) < bkb_hp,
+        "7.42 BKB: Gorgon's Grasp magical damage must hit BKB'd enemy"
+    );
+    assert!(
+        f.has_effect(f.foe, EffectId::GORGON_GRASP_ROOT),
+        "7.42 BKB: Gorgon's Grasp debuff attaches dormantly under BKB"
+    );
+    assert!(
+        !f.world.rooted(f.foe),
+        "7.42 BKB: dormant Gorgon's Grasp root must NOT root while BKB is active"
+    );
+    // Remove BKB mid-duration -> dormant root activates immediately!
+    f.world
+        .remove_modifiers_where(f.foe, crate::game::RemovalReason::Teardown, |h| {
+            h.kind.effect_id() == EffectId::SERPENT_WARD
+        });
+    f.world.refresh_stats();
+    assert!(
+        f.world.rooted(f.foe),
+        "7.42 BKB: dormant Gorgon's Grasp root must activate once BKB expires"
+    );
+
+    // Verify exact Gorgon's Grasp DoT DPS without integer truncation (L4 = 48 DPS -> 48 raw over 1.0s).
+    let raw_target = spawn_creep(
+        &mut f.world,
+        Team::Dire,
+        f.mid + Vec2::from_ints(-1000, -1000),
+    );
+    f.world.put_modifier(
+        raw_target,
+        Modifier::new(
+            ModifierKind::Periodic {
+                effect: EffectId::GORGON_GRASP_ROOT,
+                dispel: bota_core::Dispel::Basic,
+                interval_ticks: 6,
+                amount: 48,
+                kind: DamageKind::Pure,
+                is_heal: false,
+                lethal: true,
+                since: f.world.tick,
+                delta: bota_core::StatDelta::ZERO,
+                flags: bota_core::ModFlags::ROOTED,
+            },
+            Some(f.hero),
+            Some(bota_proto::Inflictor::Ability(AbilityId::GORGON_GRASP)),
+            Some(35),
+        ),
+    );
+    let creep_hp_before = f.hp(raw_target).to_int();
+    f.step(30);
+    let creep_dmg = creep_hp_before - f.hp(raw_target).to_int();
+    assert!(
+        (46..=50).contains(&creep_dmg),
+        "Gorgon's Grasp L4 DoT must deal exact ~48 DPS over 1.0s without truncation (got {creep_dmg})"
+    );
+}
+
+#[test]
+fn medusa_cold_blooded_shard_counter_snake_and_break() {
+    let mut f = medusa_arena(350);
+    set_medusa_skills(&mut f, 12, 0, 4, 0, 0);
+    // Spawn a Dire Lion at seat 2 with Hex (unit-targeted spell) to target Medusa.
+    let lion = f.spawn_seated(2, Team::Dire, HeroId::LION, (350, 0));
+    f.set_level_and_skills(lion, 6, [0, 1, 0, 0, 0]);
+    grant_shard(&mut f.world, f.hero);
+    f.world.refresh_stats();
+
+    assert_eq!(
+        f.world.carried_level(f.hero, AbilityId::COLD_BLOODED),
+        1,
+        "Shard must grant Cold Blooded at level 1"
+    );
+
+    let lion_hp = f.hp(lion);
+    let hex_slot = slot_of(&f.world, lion, AbilityId::HEX);
+    f.cast(2, hex_slot, Target::Unit(wire_id(f.hero)));
+    f.step(40);
+    assert!(
+        f.hp(lion) < lion_hp,
+        "Cold Blooded must counter-fire Mystic Snake at enemy caster"
+    );
+    let cb_cd = f
+        .world
+        .abilities
+        .get(f.hero)
+        .and_then(|b| b.slots.iter().find(|s| s.id == AbilityId::COLD_BLOODED))
+        .map_or(0, |s| s.cooldown);
+    assert!(cb_cd > 0, "Cold Blooded must go on cooldown after proccing");
+}
+
+#[test]
+fn medusa_stone_gaze_facing_petrify_bkb_phys_amp_and_teardown() {
+    let mut f = medusa_arena(350);
+    set_medusa_skills(&mut f, 18, 0, 0, 0, 3);
+    grant_talent(&mut f.world, f.hero, 0); // L10 +12% Stone Gaze bonus physical damage
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    // Face foe directly toward Medusa (Medusa is to the left of foe, so angle = 32768 = west).
+    if let Some(t) = f.world.transform.get_mut(f.foe) {
+        t.facing = Angle { brads: 32_768 };
+    }
+    apply_bkb(&mut f.world, f.foe);
+
+    let r_slot = slot_of(&f.world, f.hero, AbilityId::STONE_GAZE);
+    let ms_before = stats_of(&f.world, f.hero).move_speed.to_int();
+    f.cast(0, r_slot, Target::None);
+    f.step(20);
+    assert!(
+        f.has_effect(f.hero, EffectId::STONE_GAZE),
+        "Stone Gaze must apply self buff"
+    );
+    assert!(
+        stats_of(&f.world, f.hero).move_speed.to_int() > ms_before,
+        "Stone Gaze must boost Medusa move speed"
+    );
+    assert!(
+        f.has_effect(f.foe, EffectId::STONE_GAZE_FACING),
+        "Enemy facing Medusa must receive facing slow even through BKB"
+    );
+
+    // Step past 60 ticks of facing -> petrified!
+    f.step(65);
+    assert!(
+        f.has_effect(f.foe, EffectId::STONE_GAZE_STONE),
+        "Stone Gaze must petrify enemy after 2.0s facing, piercing BKB"
+    );
+    assert!(f.world.held(f.foe), "Petrified enemy must be stunned");
+
+    // Verify physical damage amplification on petrified target.
+    let hp_before = f.hp(f.foe).to_int();
+    f.world.hits.push_back(Hit::spell(
+        Some(f.hero),
+        None,
+        f.foe,
+        100,
+        DamageKind::Physical,
+        bota_core::rules::NOMINAL_BP,
+    ));
+    f.step(1);
+    let phys_taken_stoned = hp_before - f.hp(f.foe).to_int();
+
+    // Compare against un-petrified target with same armor.
+    f.world
+        .remove_modifiers_where(f.foe, crate::game::RemovalReason::Teardown, |h| {
+            h.kind.effect_id() == EffectId::STONE_GAZE_STONE
+        });
+    f.world.refresh_stats();
+    let hp_plain = f.hp(f.foe).to_int();
+    f.world.hits.push_back(Hit::spell(
+        Some(f.hero),
+        None,
+        f.foe,
+        100,
+        DamageKind::Physical,
+        bota_core::rules::NOMINAL_BP,
+    ));
+    f.step(1);
+    let phys_taken_plain = hp_plain - f.hp(f.foe).to_int();
+    assert!(
+        phys_taken_stoned > phys_taken_plain + 25,
+        "Stone Gaze must amplify Physical damage taken (stoned={phys_taken_stoned}, plain={phys_taken_plain})"
+    );
+
+    // Full reset teardown must leave zero lingering Medusa state.
+    f.world
+        .teardown_unit_combat_state(f.hero, crate::game::TeardownReason::Reset);
+    assert!(f.world.medusa.snakes.is_empty());
+    assert!(f.world.medusa.grasps.is_empty());
+    assert!(f.world.medusa.stone_gazes.is_empty());
+}
+
+#[test]
+fn medusa_stone_gaze_petrified_illusion_is_buried_cleanly() {
+    let mut f = medusa_arena(350);
+    set_medusa_skills(&mut f, 18, 0, 0, 0, 3);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    let ill = f.world.spawn_illusion(crate::game::IllusionSpec {
+        owner: f.foe,
+        template_unit: f.foe,
+        pos: f.pos(f.foe),
+        facing: Angle { brads: 32_768 },
+        dealt_bp: 5_000,
+        taken_bp: 20_000,
+        item_potency: bota_core::ItemPotency::FULL,
+        inflictor: None,
+        lifetime: crate::game::IllusionLifetime::OnIllusion(600),
+        bounty_override: None,
+        copy_hp_mana: false,
+    });
+    let ill = ill.expect("spawned illusion");
+    f.world.put_modifier(
+        ill,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    if let Some(t) = f.world.transform.get_mut(ill) {
+        t.facing = Angle { brads: 32_768 };
+    }
+    f.world.refresh_stats();
+
+    let r_slot = slot_of(&f.world, f.hero, AbilityId::STONE_GAZE);
+    f.cast(0, r_slot, Target::None);
+    f.step(80);
+    assert!(
+        !f.world.entities.contains(ill),
+        "Petrified illusion must be killed and buried through feel_hits -> bury, not left at 0 HP"
+    );
+}

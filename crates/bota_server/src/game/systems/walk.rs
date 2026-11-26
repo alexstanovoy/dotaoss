@@ -123,6 +123,7 @@ impl World {
             || self.is_charging_of_darkness(entity)
             || self.blocks_normal_walk_dawnbreaker(entity)
             || self.is_onslaught_active(entity)
+            || self.is_cart_passenger(entity)
         {
             return Goal::Stand;
         }

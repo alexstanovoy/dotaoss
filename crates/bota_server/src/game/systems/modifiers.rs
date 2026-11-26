@@ -343,6 +343,22 @@ impl World {
             }
             _ => {}
         }
+        let amount = if modifier.kind.effect_id() == bota_proto::EffectId::GORGON_GRASP_ROOT {
+            // `amount` carries exact DPS; distribute across `interval_ticks` beats without
+            // integer truncation loss (exact cumulative Bresenham rounding).
+            let beat = elapsed / interval;
+            let prev = i64::from(amount) * i64::from(beat - 1) * i64::from(interval)
+                / i64::from(rules::TICKS_PER_SECOND);
+            let curr = i64::from(amount) * i64::from(beat) * i64::from(interval)
+                / i64::from(rules::TICKS_PER_SECOND);
+            let dmg = (curr - prev) as i32;
+            if dmg <= 0 {
+                return;
+            }
+            dmg
+        } else {
+            amount
+        };
         if is_heal {
             let healed = super::restoration::heal(
                 entity,

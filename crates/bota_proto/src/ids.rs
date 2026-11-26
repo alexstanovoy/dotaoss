@@ -144,6 +144,8 @@ impl HeroId {
     pub const PRIMAL_BEAST: HeroId = HeroId(49);
     pub const DARK_SEER: HeroId = HeroId(50);
     pub const HUSKAR: HeroId = HeroId(51);
+    pub const MEDUSA: HeroId = HeroId(52);
+    pub const CENTAUR: HeroId = HeroId(53);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -702,6 +704,19 @@ impl AbilityId {
     pub const BERSERKERS_BLOOD: AbilityId = AbilityId(383);
     pub const BLOOD_MAGIC: AbilityId = AbilityId(384);
     pub const LIFE_BREAK: AbilityId = AbilityId(385);
+    pub const SPLIT_SHOT: AbilityId = AbilityId(386);
+    pub const MYSTIC_SNAKE: AbilityId = AbilityId(387);
+    pub const GORGON_GRASP: AbilityId = AbilityId(388);
+    pub const COLD_BLOODED: AbilityId = AbilityId(389);
+    pub const MANA_SHIELD: AbilityId = AbilityId(390);
+    pub const STONE_GAZE: AbilityId = AbilityId(391);
+    pub const HOOF_STOMP: AbilityId = AbilityId(392);
+    pub const DOUBLE_EDGE: AbilityId = AbilityId(393);
+    pub const RETALIATE: AbilityId = AbilityId(394);
+    pub const WORK_HORSE: AbilityId = AbilityId(395);
+    pub const CENTAUR_MOUNT: AbilityId = AbilityId(396);
+    pub const STAMPEDE: AbilityId = AbilityId(397);
+    pub const HORSEPOWER: AbilityId = AbilityId(398);
 }
 
 /// Selects one purchasable item.
@@ -1792,6 +1807,18 @@ impl EffectId {
     pub const HUSKAR_LIFE_BREAK_CHARGE: EffectId = EffectId(518);
     pub const HUSKAR_LIFE_BREAK_SLOW: EffectId = EffectId(519);
     pub const HUSKAR_LIFE_BREAK_TAUNT: EffectId = EffectId(520);
+    pub const MEDUSA_SPLIT_SHOT: EffectId = EffectId(521);
+    pub const GORGON_GRASP_ROOT: EffectId = EffectId(522);
+    pub const STONE_GAZE: EffectId = EffectId(523);
+    pub const STONE_GAZE_FACING: EffectId = EffectId(524);
+    pub const STONE_GAZE_STONE: EffectId = EffectId(525);
+    pub const HOOF_STOMP_WINDUP: EffectId = EffectId(526);
+    pub const DOUBLE_EDGE_BUFF: EffectId = EffectId(527);
+    pub const DOUBLE_EDGE_SLOW: EffectId = EffectId(528);
+    pub const CENTAUR_STAMPEDE: EffectId = EffectId(529);
+    pub const CENTAUR_STAMPEDE_SLOW: EffectId = EffectId(530);
+    pub const CENTAUR_WORK_HORSE: EffectId = EffectId(531);
+    pub const CENTAUR_CART: EffectId = EffectId(532);
 }
 
 /// An index into a unit's ability slots, as listed in

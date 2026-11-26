@@ -1,0 +1,722 @@
+//! Centaur Warrunner (`npc_dota_hero_centaur`) abilities: Hoof Stomp, Double Edge,
+//! Retaliate, Work Horse & Hitch a Ride (Scepter), Stampede, and Horsepower (innate).
+
+use bota_core::heroes::centaur::{
+    CENTAUR_MOUNT_DATA, DOUBLE_EDGE_DATA, HOOF_STOMP_DATA, RETALIATE_DATA, STAMPEDE_DATA,
+    WORK_HORSE_DATA,
+};
+use bota_core::{
+    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, point_ahead, rules,
+};
+use bota_proto::{
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
+    Vec2,
+};
+
+use crate::engine::Entity;
+use crate::game::{
+    CentaurCart, Hit, HoofStompWindup, MAX_CENTAUR_CARTS, MAX_HOOF_STOMPS, MAX_STAMPEDES,
+    RemovalReason, StampedeActive, World,
+};
+
+/// Offset distance behind Centaur where a cart passenger sits.
+const CART_TRAIL_OFFSET: i32 = 80;
+
+impl World {
+    /// Whether `unit` is currently riding inside a Centaur Hitch a Ride cart.
+    pub(crate) fn is_cart_passenger(&self, unit: Entity) -> bool {
+        self.centaur.carts.iter().any(|c| c.passenger == unit)
+    }
+
+    /// Q — Hoof Stomp: begins a 0.5s wind-up (allowing movement while disarmed) that detonates
+    /// at the caster's position for AoE Magical damage and Strong-dispellable stun.
+    pub(crate) fn cast_hoof_stomp(&mut self, caster: Entity, level: usize) -> bool {
+        let Some(side) = self.team.get(caster).copied() else {
+            return false;
+        };
+        if !self.alive(caster) {
+            return false;
+        }
+        let windup_ticks = self
+            .ab_ticks(caster, HOOF_STOMP_DATA, "windup_time", level)
+            .clamp(1, u32::from(u16::MAX)) as u16;
+        let radius = self.ab_int(caster, HOOF_STOMP_DATA, "radius", level);
+        let damage = self.ab_int(caster, HOOF_STOMP_DATA, "stomp_damage", level);
+        let stun_ticks = self
+            .ab_ticks(caster, HOOF_STOMP_DATA, "stun_duration", level)
+            .max(1);
+        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
+
+        self.apply_ability_mod(
+            caster,
+            Mk::StatMod {
+                effect: Ef::HOOF_STOMP_WINDUP,
+                dispel: CoreDispel::No,
+                stackable: false,
+                delta: StatDelta::ZERO,
+                flags: ModFlags::DISARMED,
+            },
+            Some(caster),
+            Ab::HOOF_STOMP,
+            Some(u32::from(windup_ticks)),
+        );
+        self.refresh_stats_of(caster);
+
+        self.centaur.stomps.retain(|s| s.owner != caster);
+        if self.centaur.stomps.len() >= MAX_HOOF_STOMPS {
+            self.centaur.stomps.remove(0);
+        }
+        self.centaur.stomps.push(HoofStompWindup {
+            owner: caster,
+            team: side,
+            remaining_ticks: windup_ticks,
+            radius,
+            damage,
+            stun_ticks,
+            damage_amp_bp: amp,
+        });
+        true
+    }
+
+    /// W — Double Edge: melee AoE Strength-scaled Magical nuke dealing non-lethal Magical
+    /// self-damage. With Shard, slows enemies and grants stacking Strength per enemy hero hit.
+    pub(crate) fn cast_double_edge(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        target: Target,
+    ) -> bool {
+        let Some(uc) = self.validate_unit_cast(caster, Ab::DOUBLE_EDGE, target, None, false) else {
+            return false;
+        };
+        let Some(tpos) = self.pos(uc.target) else {
+            return false;
+        };
+        let base_dmg = self.ab_int(caster, DOUBLE_EDGE_DATA, "edge_damage", level);
+        let str_pct = self.ab_int(caster, DOUBLE_EDGE_DATA, "strength_damage", level);
+        let total_str = self
+            .stats
+            .get(caster)
+            .map_or(0, |s| s.attributes.strength.to_int().max(0));
+        let raw_dmg = base_dmg + (i64::from(total_str) * i64::from(str_pct) / 100) as i32;
+        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
+
+        let heroes_hit = self.hit_with_double_edge(caster, level, tpos, raw_dmg, amp);
+        // Non-lethal Magical self-damage (cannot kill Centaur).
+        let mut self_hit = Hit::spell(
+            Some(caster),
+            Some(Inflictor::Ability(Ab::DOUBLE_EDGE)),
+            caster,
+            raw_dmg,
+            Dk::Magical,
+            amp,
+        );
+        self_hit.spares = true;
+        self.hits.push_back(self_hit);
+
+        self.gain_double_edge_strength(caster, level, total_str, heroes_hit);
+        true
+    }
+
+    fn gain_double_edge_strength(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        total_str: i32,
+        heroes_hit: u16,
+    ) {
+        let shard_str_pct = self.ab_int(caster, DOUBLE_EDGE_DATA, "shard_str_pct", level);
+        let shard_str_ticks = self.ab_ticks(caster, DOUBLE_EDGE_DATA, "shard_str_duration", level);
+        let shard_max_stacks = self
+            .ab_int(caster, DOUBLE_EDGE_DATA, "shard_max_stacks", level)
+            .clamp(0, 20) as u16;
+        if shard_str_pct > 0 && shard_str_ticks > 0 && shard_max_stacks > 0 && heroes_hit > 0 {
+            let existing_stacks = self
+                .modifiers
+                .get(caster)
+                .and_then(|m| {
+                    m.active().find_map(|h| match h.kind {
+                        Mk::Stacks {
+                            effect: Ef::DOUBLE_EDGE_BUFF,
+                            stacks,
+                            ..
+                        } => Some(stacks),
+                        _ => None,
+                    })
+                })
+                .unwrap_or(0);
+            let new_stacks = existing_stacks
+                .saturating_add(heroes_hit)
+                .min(shard_max_stacks);
+            let str_per_stack = ((i64::from(total_str) * i64::from(shard_str_pct)) / 100)
+                .clamp(1, i64::from(i16::MAX)) as i16;
+            self.apply_ability_mod(
+                caster,
+                Mk::Stacks {
+                    effect: Ef::DOUBLE_EDGE_BUFF,
+                    dispel: CoreDispel::No,
+                    stacks: new_stacks,
+                    max_stacks: shard_max_stacks,
+                    per_stack: StatDelta {
+                        str_delta: str_per_stack,
+                        ..StatDelta::ZERO
+                    },
+                },
+                Some(caster),
+                Ab::DOUBLE_EDGE,
+                Some(shard_str_ticks),
+            );
+            self.refresh_stats_of(caster);
+        }
+    }
+
+    fn hit_with_double_edge(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        tpos: Vec2,
+        raw_dmg: i32,
+        amp: i32,
+    ) -> u16 {
+        let radius = self.ab_int(caster, DOUBLE_EDGE_DATA, "radius", level);
+        let shard_slow_pct = self
+            .ab_int(caster, DOUBLE_EDGE_DATA, "shard_movement_slow", level)
+            .clamp(0, 100) as i16;
+        let shard_slow_ticks = self.ab_ticks(
+            caster,
+            DOUBLE_EDGE_DATA,
+            "shard_movement_slow_duration",
+            level,
+        );
+
+        let victims = self.enemies_in_radius(caster, tpos, radius, true);
+        let mut heroes_hit = 0u16;
+        for enemy in victims {
+            self.push_spell_hit(
+                Some(caster),
+                Ab::DOUBLE_EDGE,
+                enemy,
+                raw_dmg,
+                Dk::Magical,
+                amp,
+            );
+            if self.alive(enemy) {
+                if shard_slow_pct > 0 && shard_slow_ticks > 0 {
+                    self.apply_ability_mod(
+                        enemy,
+                        Mk::StatMod {
+                            effect: Ef::DOUBLE_EDGE_SLOW,
+                            dispel: CoreDispel::Basic,
+                            stackable: false,
+                            delta: StatDelta {
+                                move_speed_pct: -shard_slow_pct,
+                                ..StatDelta::ZERO
+                            },
+                            flags: ModFlags::NONE,
+                        },
+                        Some(caster),
+                        Ab::DOUBLE_EDGE,
+                        Some(shard_slow_ticks),
+                    );
+                    self.refresh_stats_of(enemy);
+                }
+                if self.is_real_hero(enemy) {
+                    heroes_hit = heroes_hit.saturating_add(1);
+                }
+            }
+        }
+        heroes_hit
+    }
+
+    /// E — Retaliate passive: deals Strength-scaled Physical return damage to any enemy
+    /// (including towers) that launches an attack against the Retaliate holder (or an allied hero
+    /// within the L25 Retaliate Aura radius).
+    pub(crate) fn trigger_retaliate(&mut self, attacker: Entity, defender: Entity) {
+        if !self.alive(attacker) || !self.alive(defender) || !self.foes(attacker, defender) {
+            return;
+        }
+        // Check defender's own Retaliate first, else nearest allied L25 Retaliate Aura owner.
+        let source = if !self.broken(defender)
+            && !self.wears_illusion(defender)
+            && self.carried_level(defender, Ab::RETALIATE) > 0
+        {
+            Some(defender)
+        } else if self.is_hero(defender)
+            && let (Some(dpos), Some(dteam)) = (self.pos(defender), self.team.get(defender))
+        {
+            self.entities.iter().find(|&e| {
+                e != defender
+                    && self.alive(e)
+                    && self.team.get(e) == Some(dteam)
+                    && !self.broken(e)
+                    && !self.wears_illusion(e)
+                    && self.carried_level(e, Ab::RETALIATE) > 0
+                    && self.ab_int(
+                        e,
+                        RETALIATE_DATA,
+                        "aura_enabled",
+                        usize::from(self.carried_level(e, Ab::RETALIATE) - 1),
+                    ) > 0
+                    && self.pos(e).is_some_and(|p| {
+                        let r =
+                            self.widened_of(e, self.ab_int(e, RETALIATE_DATA, "aura_radius", 0));
+                        p.within(dpos, r)
+                    })
+            })
+        } else {
+            None
+        };
+        let Some(holder) = source else {
+            return;
+        };
+        let lvl = usize::from(self.carried_level(holder, Ab::RETALIATE).max(1) - 1);
+        let base = self.ab_int(holder, RETALIATE_DATA, "return_damage", lvl);
+        let str_pct = self.ab_int(holder, RETALIATE_DATA, "return_damage_str", lvl);
+        let holder_str = self
+            .stats
+            .get(holder)
+            .map_or(0, |s| s.attributes.strength.to_int().max(0));
+        let dmg = base + (i64::from(holder_str) * i64::from(str_pct) / 100) as i32;
+        if dmg <= 0 {
+            return;
+        }
+        let mut hit = Hit::spell(
+            Some(holder),
+            Some(Inflictor::Ability(Ab::RETALIATE)),
+            attacker,
+            dmg,
+            Dk::Physical,
+            rules::NOMINAL_BP,
+        );
+        hit.pierces_immunity = true;
+        hit.reflected = true;
+        self.hits.push_back(hit);
+    }
+
+    /// R — Stampede: grants all allied heroes max-speed phased movement that tramples each enemy
+    /// once for Strength-scaled Magical damage and 100% movement slow.
+    pub(crate) fn cast_stampede(&mut self, caster: Entity, level: usize) -> bool {
+        let Some(side) = self.team.get(caster).copied() else {
+            return false;
+        };
+        if !self.alive(caster) {
+            return false;
+        }
+        let base_dur = self
+            .ab_ticks(caster, STAMPEDE_DATA, "duration", level)
+            .max(1);
+        let scepter_bonus = self.ab_ticks(caster, STAMPEDE_DATA, "scepter_bonus_duration", level);
+        let duration = base_dur.saturating_add(scepter_bonus);
+        self.start_stampede(caster, side, level, duration, false);
+        true
+    }
+
+    /// Scepter — Work Horse: grants Centaur a self-only Stampede buff for 6s.
+    pub(crate) fn cast_work_horse(&mut self, caster: Entity) -> bool {
+        let Some(side) = self.team.get(caster).copied() else {
+            return false;
+        };
+        if !self.alive(caster) {
+            return false;
+        }
+        let duration = self.ab_ticks(caster, WORK_HORSE_DATA, "duration", 0).max(1);
+        self.apply_ability_mod(
+            caster,
+            Mk::StatMod {
+                effect: Ef::CENTAUR_WORK_HORSE,
+                dispel: CoreDispel::No,
+                stackable: false,
+                delta: StatDelta::ZERO,
+                flags: ModFlags::NONE,
+            },
+            Some(caster),
+            Ab::WORK_HORSE,
+            Some(duration),
+        );
+        let stampede_lvl = usize::from(self.carried_level(caster, Ab::STAMPEDE).max(1) - 1);
+        self.start_stampede(caster, side, stampede_lvl, duration, true);
+        true
+    }
+
+    fn start_stampede(
+        &mut self,
+        caster: Entity,
+        side: bota_proto::Team,
+        level: usize,
+        duration: u32,
+        self_only: bool,
+    ) {
+        let radius = self.ab_int(caster, STAMPEDE_DATA, "radius", level);
+        let base_dmg = self.ab_int(caster, STAMPEDE_DATA, "base_damage", level);
+        let str_mult = self.ab_val(caster, STAMPEDE_DATA, "strength_damage", level);
+        let caster_str = self
+            .stats
+            .get(caster)
+            .map_or(0, |s| s.attributes.strength.to_int().max(0));
+        let dmg = base_dmg + (i64::from(caster_str) * i64::from(str_mult.0) / 1000) as i32;
+        let slow_pct = self
+            .ab_int(caster, STAMPEDE_DATA, "slow_movement_speed", level)
+            .clamp(0, 100) as i16;
+        let slow_ticks = self
+            .ab_ticks(caster, STAMPEDE_DATA, "slow_duration", level)
+            .max(1);
+        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
+
+        self.apply_stampede_movement(caster, side, duration, self_only);
+        if self.centaur.stampedes.len() >= MAX_STAMPEDES {
+            self.centaur.stampedes.remove(0);
+        }
+        self.centaur.stampedes.push(StampedeActive {
+            owner: caster,
+            team: side,
+            remaining_ticks: duration,
+            radius,
+            damage: dmg,
+            slow_pct,
+            slow_ticks,
+            damage_amp_bp: amp,
+            self_only,
+            trampled: Vec::new(),
+        });
+    }
+
+    fn apply_stampede_movement(
+        &mut self,
+        caster: Entity,
+        side: bota_proto::Team,
+        duration: u32,
+        self_only: bool,
+    ) {
+        let runners: Vec<Entity> = if self_only {
+            vec![caster]
+        } else {
+            self.entities
+                .iter()
+                .filter(|&e| {
+                    self.alive(e)
+                        && self.team.get(e) == Some(&side)
+                        && self.kind.get(e).is_some_and(|&k| {
+                            !matches!(k, UnitKind::Courier | UnitKind::Ward)
+                                && !bota_core::kind_def(k).structure
+                        })
+                        && (self.is_hero(e) || self.owner.contains(e))
+                })
+                .collect()
+        };
+        for runner in runners {
+            self.apply_ability_mod(
+                runner,
+                Mk::StatMod {
+                    effect: Ef::CENTAUR_STAMPEDE,
+                    dispel: CoreDispel::No,
+                    stackable: false,
+                    delta: StatDelta::ZERO,
+                    flags: ModFlags::PHASED.and(ModFlags::UNSLOWABLE),
+                },
+                Some(caster),
+                Ab::STAMPEDE,
+                Some(duration),
+            );
+            self.refresh_stats_of(runner);
+        }
+    }
+
+    /// Scepter — Hitch a Ride (`centaur_mount`): pulls target allied hero into Centaur's cart
+    /// where they are untargetable and follow Centaur while still able to cast and attack.
+    pub(crate) fn cast_centaur_mount(&mut self, caster: Entity, target: Target) -> bool {
+        let Some(uc) = self.validate_unit_cast(caster, Ab::CENTAUR_MOUNT, target, None, true)
+        else {
+            return false;
+        };
+        let ally = uc.target;
+        if ally == caster || !self.is_real_hero(ally) {
+            return false;
+        }
+        let Some(driver_pos) = self.pos(caster) else {
+            return false;
+        };
+        let duration = self
+            .ab_ticks(caster, CENTAUR_MOUNT_DATA, "duration", 0)
+            .max(1);
+        let break_dist = rules::units(self.ab_int(caster, CENTAUR_MOUNT_DATA, "break_distance", 0));
+        let melee_range = self
+            .ab_int(caster, CENTAUR_MOUNT_DATA, "melee_attack_range", 0)
+            .clamp(0, i32::from(i16::MAX)) as i16;
+        let is_melee = self
+            .stats
+            .get(ally)
+            .is_some_and(|s| s.projectile_speed.is_none());
+        let range_bonus = if is_melee { melee_range } else { 0 };
+
+        // Release any previous passenger of this driver or cart holding this ally.
+        self.release_cart_for(caster);
+        self.release_cart_for(ally);
+
+        self.apply_ability_mod(
+            ally,
+            Mk::StatMod {
+                effect: Ef::CENTAUR_CART,
+                dispel: CoreDispel::No,
+                stackable: false,
+                delta: StatDelta {
+                    attack_range: range_bonus,
+                    ..StatDelta::ZERO
+                },
+                flags: ModFlags::INVULNERABLE,
+            },
+            Some(caster),
+            Ab::CENTAUR_MOUNT,
+            Some(duration),
+        );
+        self.forget_walk(ally);
+        self.refresh_stats_of(ally);
+
+        if self.centaur.carts.len() >= MAX_CENTAUR_CARTS {
+            let evicted = self.centaur.carts.remove(0);
+            self.clear_cart_mod(evicted.passenger);
+        }
+        self.centaur.carts.push(CentaurCart {
+            driver: caster,
+            passenger: ally,
+            remaining_ticks: duration,
+            break_distance: break_dist,
+            last_driver_pos: driver_pos,
+        });
+        self.snap_cart_passenger(caster, ally);
+        true
+    }
+
+    fn snap_cart_passenger(&mut self, driver: Entity, passenger: Entity) {
+        let Some(dt) = self.transform.get(driver).copied() else {
+            return;
+        };
+        let back = Angle {
+            brads: dt.facing.brads.wrapping_add(32_768),
+        };
+        let pos = clamp_to_map(point_ahead(dt.pos, back, rules::units(CART_TRAIL_OFFSET)));
+        if let Some(pt) = self.transform.get_mut(passenger) {
+            pt.pos = pos;
+        }
+        self.forget_walk(passenger);
+    }
+
+    fn clear_cart_mod(&mut self, passenger: Entity) {
+        self.remove_modifiers_where(passenger, RemovalReason::Teardown, |h| {
+            h.kind.effect_id() == Ef::CENTAUR_CART
+        });
+        self.refresh_stats_of(passenger);
+    }
+
+    fn release_cart_for(&mut self, entity: Entity) {
+        let mut released = Vec::new();
+        self.centaur.carts.retain(|c| {
+            if c.driver == entity || c.passenger == entity {
+                released.push(c.passenger);
+                false
+            } else {
+                true
+            }
+        });
+        for passenger in released {
+            self.clear_cart_mod(passenger);
+        }
+    }
+
+    /// Per-tick Centaur update: advances Hoof Stomp wind-ups, Stampede tramples, and carts.
+    pub(crate) fn tick_centaur(&mut self) {
+        self.tick_hoof_stomps();
+        self.tick_stampedes();
+        self.tick_centaur_carts();
+    }
+
+    fn tick_hoof_stomps(&mut self) {
+        if self.centaur.stomps.is_empty() {
+            return;
+        }
+        let stomps = std::mem::take(&mut self.centaur.stomps);
+        let mut kept = Vec::with_capacity(stomps.len());
+        for mut s in stomps {
+            if !self.alive(s.owner)
+                || self.held(s.owner)
+                || self.silenced(s.owner)
+                || self.feared(s.owner)
+            {
+                self.remove_modifiers_where(s.owner, RemovalReason::Teardown, |h| {
+                    h.kind.effect_id() == Ef::HOOF_STOMP_WINDUP
+                });
+                self.refresh_stats_of(s.owner);
+                continue;
+            }
+            if s.remaining_ticks > 1 {
+                s.remaining_ticks -= 1;
+                kept.push(s);
+                continue;
+            }
+            self.remove_modifiers_where(s.owner, RemovalReason::Consumed, |h| {
+                h.kind.effect_id() == Ef::HOOF_STOMP_WINDUP
+            });
+            self.refresh_stats_of(s.owner);
+            let Some(pos) = self.pos(s.owner) else {
+                continue;
+            };
+            let victims = self.enemies_in_radius(s.owner, pos, s.radius, true);
+            for enemy in victims {
+                self.push_spell_hit(
+                    Some(s.owner),
+                    Ab::HOOF_STOMP,
+                    enemy,
+                    s.damage,
+                    Dk::Magical,
+                    s.damage_amp_bp,
+                );
+                if self.alive(enemy) {
+                    self.apply_ability_mod(
+                        enemy,
+                        Mk::Stunned,
+                        Some(s.owner),
+                        Ab::HOOF_STOMP,
+                        Some(s.stun_ticks),
+                    );
+                    self.refresh_stats_of(enemy);
+                }
+            }
+        }
+        self.centaur.stomps = kept;
+    }
+
+    fn tick_stampedes(&mut self) {
+        if self.centaur.stampedes.is_empty() {
+            return;
+        }
+        let stampedes = std::mem::take(&mut self.centaur.stampedes);
+        let mut kept = Vec::with_capacity(stampedes.len());
+        for mut st in stampedes {
+            if st.remaining_ticks == 0 {
+                continue;
+            }
+            st.remaining_ticks -= 1;
+            let runners: Vec<Entity> = if st.self_only {
+                if self.alive(st.owner) {
+                    vec![st.owner]
+                } else {
+                    Vec::new()
+                }
+            } else {
+                self.entities
+                    .iter()
+                    .filter(|&e| {
+                        self.alive(e)
+                            && self.team.get(e) == Some(&st.team)
+                            && self.modifiers.get(e).is_some_and(|m| {
+                                m.active().any(|h| {
+                                    h.kind.effect_id() == Ef::CENTAUR_STAMPEDE
+                                        && h.source == Some(st.owner)
+                                })
+                            })
+                    })
+                    .collect()
+            };
+            self.trample_stampede_targets(&mut st, runners);
+            if st.remaining_ticks > 0 {
+                kept.push(st);
+            }
+        }
+        self.centaur.stampedes = kept;
+    }
+
+    fn trample_stampede_targets(&mut self, st: &mut StampedeActive, runners: Vec<Entity>) {
+        for runner in runners {
+            let Some(rpos) = self.pos(runner) else {
+                continue;
+            };
+            let victims = self.enemies_in_radius(st.owner, rpos, st.radius, true);
+            for enemy in victims {
+                if st.trampled.contains(&enemy) {
+                    continue;
+                }
+                st.trampled.push(enemy);
+                self.push_spell_hit(
+                    Some(st.owner),
+                    Ab::STAMPEDE,
+                    enemy,
+                    st.damage,
+                    Dk::Magical,
+                    st.damage_amp_bp,
+                );
+                if self.alive(enemy) {
+                    self.apply_ability_mod(
+                        enemy,
+                        Mk::StatMod {
+                            effect: Ef::CENTAUR_STAMPEDE_SLOW,
+                            dispel: CoreDispel::Basic,
+                            stackable: false,
+                            delta: StatDelta {
+                                move_speed_pct: -st.slow_pct,
+                                ..StatDelta::ZERO
+                            },
+                            flags: ModFlags::NONE,
+                        },
+                        Some(st.owner),
+                        Ab::STAMPEDE,
+                        Some(st.slow_ticks),
+                    );
+                    self.refresh_stats_of(enemy);
+                }
+            }
+        }
+    }
+
+    fn tick_centaur_carts(&mut self) {
+        if self.centaur.carts.is_empty() {
+            return;
+        }
+        let carts = std::mem::take(&mut self.centaur.carts);
+        let mut kept = Vec::with_capacity(carts.len());
+        for mut c in carts {
+            if c.remaining_ticks == 0 || !self.alive(c.driver) || !self.alive(c.passenger) {
+                self.clear_cart_mod(c.passenger);
+                continue;
+            }
+            let Some(dpos) = self.pos(c.driver) else {
+                self.clear_cart_mod(c.passenger);
+                continue;
+            };
+            if c.break_distance > Fixed::ZERO && !dpos.within(c.last_driver_pos, c.break_distance) {
+                self.clear_cart_mod(c.passenger);
+                continue;
+            }
+            c.last_driver_pos = dpos;
+            c.remaining_ticks -= 1;
+            self.snap_cart_passenger(c.driver, c.passenger);
+            if c.remaining_ticks == 0 {
+                self.clear_cart_mod(c.passenger);
+            } else {
+                kept.push(c);
+            }
+        }
+        self.centaur.carts = kept;
+    }
+
+    pub(crate) fn teardown_centaur(&mut self, entity: Entity, full: bool) {
+        self.release_cart_for(entity);
+        self.centaur.stomps.retain(|s| s.owner != entity);
+        self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
+            matches!(
+                h.kind.effect_id(),
+                Ef::HOOF_STOMP_WINDUP | Ef::CENTAUR_WORK_HORSE | Ef::CENTAUR_CART
+            )
+        });
+        if full {
+            self.centaur.stampedes.retain(|s| s.owner != entity);
+            self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
+                matches!(
+                    h.kind.effect_id(),
+                    Ef::DOUBLE_EDGE_BUFF
+                        | Ef::DOUBLE_EDGE_SLOW
+                        | Ef::CENTAUR_STAMPEDE
+                        | Ef::CENTAUR_STAMPEDE_SLOW
+                )
+            });
+        }
+    }
+}

@@ -96,8 +96,10 @@ pub struct HitCx<'a> {
     pub stats: &'a mut Table<Stats>,
     /// What the blow comes off.
     pub health: &'a mut Table<Health>,
-    /// Mana pool, read and drained by Mana Break on landed attacks.
+    /// Mana pool, read and drained by Mana Break on landed attacks and Mana Shield.
     pub mana: &'a mut Table<crate::game::Mana>,
+    /// Hero levels, read by level-scaled defensive innates (Mana Shield).
+    pub level: &'a Table<crate::game::Level>,
     /// What is on each entity, read and added to by successful blows.
     pub modifiers: &'a mut Table<Modifiers>,
     pub kind: &'a Table<UnitKind>,
@@ -151,6 +153,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         stats,
         health,
         mana,
+        level,
         modifiers,
         kind,
         immortal_structures,
@@ -482,15 +485,27 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                     modifiers.get(blow.target),
                     illusion,
                 );
+                let stone_phys_amp_pct =
+                    stone_gaze_damage_amp(blow, modifiers.get(blow.target), abilities);
+                let mana_shield_absorbed = soak_mana_shield::<AMPLIFIED>(
+                    blow,
+                    modifiers.get(blow.target),
+                    abilities,
+                    mana,
+                    level,
+                    illusion.get(blow.target).is_some(),
+                    blocked_off,
+                );
                 let (taken, stolen) = damage_taken::<AMPLIFIED>(
                     blow,
                     &stat,
                     modifiers.get_mut(blow.target),
                     guard,
-                    blocked_off,
+                    blocked_off.saturating_add(mana_shield_absorbed),
                     bulwark_red_pct,
                     borrowed_pre,
                     retribution_pct,
+                    stone_phys_amp_pct,
                 );
                 let taken = if borrowed_pre {
                     taken
@@ -748,6 +763,94 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
     }
 }
 
+fn stone_gaze_damage_amp(
+    blow: Hit,
+    on_it: Option<&Modifiers>,
+    abilities: &Table<crate::game::AbilityBook>,
+) -> i32 {
+    if blow.kind == DamageKind::Physical
+        && !blow.removal
+        && let Some(src) = on_it.and_then(|m| {
+            m.active().find_map(|h| {
+                (h.kind.effect_id() == bota_proto::EffectId::STONE_GAZE_STONE)
+                    .then_some(h.source)
+                    .flatten()
+            })
+        })
+    {
+        abilities.get(src).map_or(35, |book| {
+            let lvl = book
+                .slots
+                .iter()
+                .find(|s| s.id == bota_proto::AbilityId::STONE_GAZE)
+                .map_or(0, |s| usize::from(s.level.max(1) - 1));
+            bota_core::heroes::medusa::STONE_GAZE_DATA
+                .value("bonus_physical_damage")
+                .talented(lvl, |b| book.has_talent_key(b))
+                .int()
+                .clamp(0, 200)
+        })
+    } else {
+        0
+    }
+}
+
+/// Mana Shield drains mana before armor and resistance and stays active through Break.
+fn soak_mana_shield<const AMPLIFIED: bool>(
+    blow: Hit,
+    on_it: Option<&Modifiers>,
+    abilities: &Table<crate::game::AbilityBook>,
+    mana: &mut Table<crate::game::Mana>,
+    level: &Table<crate::game::Level>,
+    is_illusion: bool,
+    blocked_off: i32,
+) -> i32 {
+    if !blow.removal
+        && let Some(book) = abilities.get(blow.target)
+        && book
+            .slots
+            .iter()
+            .any(|s| s.id == bota_proto::AbilityId::MANA_SHIELD && s.level > 0)
+        && let Some(mp) = mana.get_mut(blow.target)
+        && mp.mana > Fixed::ZERO
+    {
+        let pre_shield = (self::dealt::<AMPLIFIED>(blow, on_it) - blocked_off).max(0);
+        let abs_pct = bota_core::heroes::medusa::MANA_SHIELD_DATA
+            .value("absorption_pct")
+            .at(0)
+            .int()
+            .clamp(0, 100);
+        let base_dpm_milli = bota_core::heroes::medusa::MANA_SHIELD_DATA
+            .value("damage_per_mana")
+            .at(0)
+            .0;
+        let hero_lvl = i32::from(level.get(blow.target).map_or(1, |l| l.0.max(1)));
+        let mut dpm_milli = base_dpm_milli + 100 * (hero_lvl - 1);
+        if is_illusion {
+            let ill_pct = bota_core::heroes::medusa::MANA_SHIELD_DATA
+                .value("illusion_percentage")
+                .at(0)
+                .int()
+                .clamp(1, 100);
+            dpm_milli = (dpm_milli * ill_pct / 100).max(1);
+        }
+        let wanted = (i64::from(pre_shield) * i64::from(abs_pct) / 100) as i32;
+        let max_absorb = (i64::from(mp.mana.raw) * i64::from(dpm_milli)
+            / (i64::from(Fixed::ONE.raw) * 1000)) as i32;
+        let absorbed = wanted.min(max_absorb).max(0);
+        if absorbed > 0 {
+            let mana_cost_raw = ((i64::from(absorbed) * i64::from(Fixed::ONE.raw) * 1000
+                + i64::from(dpm_milli)
+                - 1)
+                / i64::from(dpm_milli)) as i32;
+            mp.mana = (mp.mana - Fixed { raw: mana_cost_raw }).max(Fixed::ZERO);
+        }
+        absorbed
+    } else {
+        0
+    }
+}
+
 /// The health a blow takes of a target whose health damage takes: the blow
 /// amplified, then armor or resistance, the Glyph or backdoor protection,
 /// the extra magic it takes and what soaks magic, and what blocks a share of
@@ -764,6 +867,7 @@ fn damage_taken<const AMPLIFIED: bool>(
     bulwark_red_pct: u8,
     skip_barriers: bool,
     retribution_pct: i32,
+    stone_phys_amp_pct: i32,
 ) -> (i32, i32) {
     let amount = (dealt::<AMPLIFIED>(blow, on_it.as_deref()) - blocked_off).max(0);
     let protected = on_it.as_deref().is_some_and(|on_it| {
@@ -811,6 +915,9 @@ fn damage_taken<const AMPLIFIED: bool>(
     }
     if retribution_pct > 0 && !blow.removal {
         taken = (i64::from(taken) * i64::from(100 + retribution_pct) / 100) as i32;
+    }
+    if stone_phys_amp_pct > 0 {
+        taken = (i64::from(taken) * i64::from(100 + stone_phys_amp_pct) / 100) as i32;
     }
     if blow.attack
         && let Some(mods) = on_it.as_deref()

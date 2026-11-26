@@ -1,0 +1,476 @@
+//! Centaur Warrunner (`npc_dota_hero_centaur`) Dota 7.42 end-to-end tests.
+
+use bota_core::ModifierKind;
+use bota_proto::{
+    AbilityId, EffectId, Fixed, HeroId, ItemId, Order, SlotId, TalentSlot, Target, Team, Vec2,
+};
+
+use super::hero_harness::{
+    HeroTestFixture, give_item, grant_scepter, grant_shard, spawn_creep, stats_of,
+};
+use crate::game::{Entity, Modifier, World, wire_id};
+
+fn centaur_arena(enemy_offset: i32) -> HeroTestFixture {
+    HeroTestFixture::new(HeroId::CENTAUR, enemy_offset)
+}
+
+fn set_centaur_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
+    let skills: Vec<u8> = f
+        .world
+        .abilities
+        .get(f.hero)
+        .map(|book| {
+            book.slots
+                .iter()
+                .map(|slot| match slot.id {
+                    AbilityId::HOOF_STOMP => q,
+                    AbilityId::DOUBLE_EDGE => w,
+                    AbilityId::RETALIATE => e,
+                    AbilityId::STAMPEDE => r,
+                    _ => slot.level,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    f.set_level_and_skills(f.hero, hero_level, &skills);
+}
+
+fn slot_of(world: &World, unit: Entity, id: AbilityId) -> u8 {
+    world
+        .abilities
+        .get(unit)
+        .and_then(|b| b.slots.iter().position(|s| s.id == id))
+        .expect("ability slot") as u8
+}
+
+fn grant_talent(world: &mut World, hero: Entity, slot: u8) {
+    let book = world.abilities.get_mut(hero).expect("book");
+    book.talents = book.talents.with(TalentSlot(slot));
+    world.refresh_stats();
+}
+
+fn apply_bkb(world: &mut World, unit: Entity) {
+    world.put_modifier(
+        unit,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::SERPENT_WARD,
+                dispel: bota_core::Dispel::No,
+                stackable: false,
+                delta: bota_core::StatDelta {
+                    magic_resist_pct: 60,
+                    ..bota_core::StatDelta::ZERO
+                },
+                flags: bota_core::ModFlags::DEBUFF_IMMUNE,
+            },
+            None,
+            None,
+            Some(300),
+        ),
+    );
+    world.refresh_stats();
+}
+
+#[test]
+fn centaur_horsepower_innate_str_ms_cap_and_break() {
+    let mut f = centaur_arena(400);
+    set_centaur_skills(&mut f, 1, 0, 0, 0, 0);
+
+    // Base MS 295 + 40% of 28 STR (11.2) = 306 MS.
+    let ms_l1 = stats_of(&f.world, f.hero).move_speed.to_int();
+    assert!(
+        ms_l1 >= 305,
+        "Horsepower must add 40% of Strength to move speed (ms={ms_l1})"
+    );
+
+    // Break disables Horsepower bonus MS.
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(150)),
+    );
+    f.world.refresh_stats();
+    let ms_broken = stats_of(&f.world, f.hero).move_speed.to_int();
+    assert_eq!(ms_broken, 295, "Break must disable Horsepower bonus MS");
+
+    // High STR + speed items exceed standard 550 cap up to 600.
+    f.world
+        .remove_modifiers_where(f.hero, crate::game::RemovalReason::Teardown, |_| true);
+    set_centaur_skills(&mut f, 25, 0, 0, 0, 0);
+    give_item(&mut f.world, f.hero, SlotId(0), ItemId::HEART);
+    give_item(&mut f.world, f.hero, SlotId(0), ItemId::HEART);
+    give_item(&mut f.world, f.hero, SlotId(0), ItemId::TRAVEL_BOOTS_2);
+    give_item(&mut f.world, f.hero, SlotId(0), ItemId::YASHA);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Hastened { pct: 40 }, None, None, Some(150)),
+    );
+    f.world.refresh_stats();
+    let ms_capped = stats_of(&f.world, f.hero).move_speed.to_int();
+    assert_eq!(
+        ms_capped, 600,
+        "Horsepower must raise MS cap above 550 to 600 (ms={ms_capped})"
+    );
+}
+
+#[test]
+fn centaur_hoof_stomp_movable_windup_bkb_and_cancel() {
+    let mut f = centaur_arena(450);
+    set_centaur_skills(&mut f, 25, 4, 0, 0, 0);
+    grant_talent(&mut f.world, f.hero, 6); // L25 +1s Hoof Stomp stun
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.refresh_stats();
+
+    // Start Hoof Stomp outside 325 radius (at 450) and walk toward foe during the 0.5s wind-up!
+    let q_slot = slot_of(&f.world, f.hero, AbilityId::HOOF_STOMP);
+    let start_pos = f.pos(f.hero);
+    let hp_before = f.hp(f.foe);
+    f.cast(0, q_slot, Target::None);
+    f.step(2);
+    assert!(
+        f.has_effect(f.hero, EffectId::HOOF_STOMP_WINDUP),
+        "Hoof Stomp must apply wind-up buff"
+    );
+    let foe_pos = f.pos(f.foe);
+    f.order(
+        0,
+        Order::Move {
+            target: Target::Pos(foe_pos),
+        },
+    );
+    f.step(18);
+    assert!(
+        f.pos(f.hero).x > start_pos.x + Fixed::from_int(80),
+        "Centaur must be able to move freely during Hoof Stomp wind-up"
+    );
+    assert!(
+        f.hp(f.foe) < hp_before,
+        "Hoof Stomp must detonate at Centaur's new position and damage enemy"
+    );
+    assert!(f.world.held(f.foe), "Hoof Stomp must stun enemy");
+
+    // 7.42 BKB: Magical damage hits BKB'd enemy; stun attaches dormantly and activates when BKB ends.
+    f.world.refresh_cooldowns(f.hero, false);
+    f.world.fill_pools(f.hero);
+    f.world.fill_pools(f.foe);
+    f.world
+        .remove_modifiers_where(f.foe, crate::game::RemovalReason::Teardown, |_| true);
+    apply_bkb(&mut f.world, f.foe);
+    let bkb_hp = f.hp(f.foe);
+    f.cast(0, q_slot, Target::None);
+    f.step(20);
+    assert!(
+        f.hp(f.foe) < bkb_hp,
+        "7.42 BKB: Hoof Stomp magical damage must hit BKB'd enemy"
+    );
+    assert!(
+        !f.world.held(f.foe),
+        "7.42 BKB: Hoof Stomp must NOT stun while BKB holds"
+    );
+    f.world
+        .remove_modifiers_where(f.foe, crate::game::RemovalReason::Teardown, |h| {
+            h.kind.effect_id() == EffectId::SERPENT_WARD
+        });
+    f.world.refresh_stats();
+    assert!(
+        f.world.held(f.foe),
+        "7.42 BKB: dormant Hoof Stomp stun must activate once BKB expires"
+    );
+
+    // Stunning Centaur during wind-up cancels Hoof Stomp.
+    f.world.refresh_cooldowns(f.hero, false);
+    f.world.fill_pools(f.hero);
+    let hp_cancel = f.hp(f.foe);
+    f.cast(0, q_slot, Target::None);
+    f.step(3);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Stunned, Some(f.foe), None, Some(30)),
+    );
+    f.world.refresh_stats();
+    f.step(20);
+    assert!(
+        f.hp(f.foe) >= hp_cancel,
+        "Stunning Centaur during Hoof Stomp wind-up must cancel detonation"
+    );
+}
+
+#[test]
+fn centaur_double_edge_str_nuke_nonlethal_self_bkb_and_shard() {
+    let mut f = centaur_arena(150);
+    set_centaur_skills(&mut f, 15, 0, 4, 0, 0);
+    grant_shard(&mut f.world, f.hero);
+    grant_talent(&mut f.world, f.hero, 2); // L15 +25% Double Edge STR damage
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.refresh_stats();
+
+    // Put Centaur at 10 HP to verify non-lethal self-damage!
+    if let Some(h) = f.world.health.get_mut(f.hero) {
+        h.hp = Fixed::from_int(10);
+    }
+    let str_before = stats_of(&f.world, f.hero).attributes.strength.to_int();
+    let foe_hp = f.hp(f.foe).to_int();
+    let w_slot = slot_of(&f.world, f.hero, AbilityId::DOUBLE_EDGE);
+    f.cast(0, w_slot, Target::Unit(wire_id(f.foe)));
+    f.step(15);
+
+    assert!(
+        f.world.alive(f.hero),
+        "Double Edge self-damage must be non-lethal"
+    );
+    assert!(
+        f.hp(f.hero).to_int() >= 1 && f.hp(f.hero).to_int() <= 5,
+        "Non-lethal Double Edge self-damage leaves Centaur alive at ~1 HP"
+    );
+    assert!(
+        f.hp(f.foe).to_int() < foe_hp - 200,
+        "Double Edge must deal heavy STR-scaled damage"
+    );
+    assert!(
+        f.has_effect(f.foe, EffectId::DOUBLE_EDGE_SLOW),
+        "Shard Double Edge must slow enemy"
+    );
+    assert!(
+        f.has_effect(f.hero, EffectId::DOUBLE_EDGE_BUFF),
+        "Shard Double Edge must grant stacking STR buff on hero hit"
+    );
+    assert!(
+        stats_of(&f.world, f.hero).attributes.strength.to_int() > str_before,
+        "Shard Double Edge buff must increase Centaur Strength"
+    );
+
+    // Shard Double Edge hitting a BKB'd enemy hero still grants STR stacks and dormant slow.
+    f.world
+        .remove_modifiers_where(f.hero, crate::game::RemovalReason::Teardown, |h| {
+            h.kind.effect_id() == EffectId::DOUBLE_EDGE_BUFF
+        });
+    f.world
+        .remove_modifiers_where(f.foe, crate::game::RemovalReason::Teardown, |_| true);
+    f.world.refresh_cooldowns(f.hero, false);
+    f.world.fill_pools(f.hero);
+    f.world.fill_pools(f.foe);
+    apply_bkb(&mut f.world, f.foe);
+    f.cast(0, w_slot, Target::Unit(wire_id(f.foe)));
+    f.step(15);
+    assert!(
+        f.has_effect(f.hero, EffectId::DOUBLE_EDGE_BUFF),
+        "Shard Double Edge must grant STR stack even when hitting a BKB'd enemy hero"
+    );
+    assert!(
+        f.has_effect(f.foe, EffectId::DOUBLE_EDGE_SLOW),
+        "Shard Double Edge slow attaches dormantly under BKB"
+    );
+}
+
+#[test]
+fn centaur_retaliate_return_damage_break_and_talent() {
+    let mut f = centaur_arena(140);
+    set_centaur_skills(&mut f, 20, 0, 0, 4, 0);
+    grant_talent(&mut f.world, f.hero, 5); // L20 +45 Retaliate damage
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.refresh_stats();
+
+    let foe_hp = f.hp(f.foe);
+    f.order(
+        1,
+        Order::Attack {
+            target: Target::Unit(wire_id(f.hero)),
+        },
+    );
+    f.step(30);
+    assert!(
+        f.hp(f.foe) < foe_hp,
+        "Retaliate must deal Physical return damage when enemy attacks Centaur"
+    );
+
+    // Break disables Retaliate.
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(150)),
+    );
+    f.world.refresh_stats();
+    let hp_brk = f.hp(f.foe);
+    f.step(40);
+    assert!(
+        f.hp(f.foe) >= hp_brk,
+        "Break must disable Retaliate return damage"
+    );
+}
+
+#[test]
+fn centaur_stampede_global_haste_trample_once_bkb_and_scepter() {
+    let mut f = centaur_arena(150);
+    set_centaur_skills(&mut f, 18, 0, 0, 0, 3);
+    grant_scepter(&mut f.world, f.hero);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.refresh_stats();
+
+    // Spawn an allied courier to verify Stampede does NOT buff couriers.
+    let courier = f.world.spawn_unit(
+        &bota_core::COURIER,
+        Team::Radiant,
+        f.pos(f.hero) - Vec2::from_ints(100, 0),
+    );
+    f.world.refresh_stats();
+
+    let r_slot = slot_of(&f.world, f.hero, AbilityId::STAMPEDE);
+    let foe_hp = f.hp(f.foe);
+    f.cast(0, r_slot, Target::None);
+    f.step(2);
+    assert!(
+        f.has_effect(f.hero, EffectId::CENTAUR_STAMPEDE),
+        "Stampede must buff Centaur"
+    );
+    assert!(
+        !f.has_effect(courier, EffectId::CENTAUR_STAMPEDE),
+        "Stampede must NOT buff allied couriers"
+    );
+    assert!(
+        stats_of(&f.world, f.hero).move_speed.to_int() >= 550,
+        "Stampede must grant max haste speed"
+    );
+    assert!(
+        stats_of(&f.world, f.hero).phased,
+        "Stampede must grant phased movement"
+    );
+
+    // Walk through foe to trample them once.
+    let fpos = f.pos(f.foe);
+    f.order(
+        0,
+        Order::Move {
+            target: Target::Pos(Vec2 {
+                x: fpos.x + Fixed::from_int(150),
+                y: fpos.y,
+            }),
+        },
+    );
+    f.step(30);
+    let hp_after_trample = f.hp(f.foe);
+    assert!(
+        hp_after_trample < foe_hp,
+        "Stampede must trample enemy for STR-scaled Magical damage"
+    );
+    assert!(
+        f.has_effect(f.foe, EffectId::CENTAUR_STAMPEDE_SLOW),
+        "Stampede trample must apply movement slow"
+    );
+
+    // Walking back over the same enemy during the same Stampede must NOT trample twice.
+    f.order(
+        0,
+        Order::Move {
+            target: Target::Pos(fpos),
+        },
+    );
+    f.step(25);
+    assert!(
+        f.hp(f.foe) >= hp_after_trample,
+        "Stampede must trample each enemy at most once per cast"
+    );
+}
+
+#[test]
+fn centaur_work_horse_and_hitch_a_ride_cart_and_teardown() {
+    let mut f = centaur_arena(500);
+    set_centaur_skills(&mut f, 18, 0, 0, 0, 3);
+    grant_scepter(&mut f.world, f.hero);
+    f.world.refresh_stats();
+
+    assert_eq!(
+        f.world.carried_level(f.hero, AbilityId::WORK_HORSE),
+        1,
+        "Scepter must grant Work Horse"
+    );
+    assert_eq!(
+        f.world.carried_level(f.hero, AbilityId::CENTAUR_MOUNT),
+        1,
+        "Scepter must grant Hitch a Ride (centaur_mount)"
+    );
+
+    // Spawn an allied hero right next to Centaur.
+    let cpos = f.pos(f.hero);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::LION, (100, 0));
+    let foe_pos = f.pos(f.foe);
+    let _creep = spawn_creep(&mut f.world, Team::Dire, foe_pos);
+
+    // Cast Work Horse -> grants self-Stampede.
+    let wh_slot = slot_of(&f.world, f.hero, AbilityId::WORK_HORSE);
+    f.cast(0, wh_slot, Target::None);
+    f.step(2);
+    assert!(
+        f.has_effect(f.hero, EffectId::CENTAUR_WORK_HORSE)
+            && f.has_effect(f.hero, EffectId::CENTAUR_STAMPEDE),
+        "Work Horse must grant CENTAUR_WORK_HORSE and CENTAUR_STAMPEDE"
+    );
+
+    // Cast Hitch a Ride on ally -> ally enters cart, becomes invulnerable, and follows Centaur.
+    let mount_slot = slot_of(&f.world, f.hero, AbilityId::CENTAUR_MOUNT);
+    f.cast(0, mount_slot, Target::Unit(wire_id(ally)));
+    f.step(5);
+    assert!(
+        f.has_effect(ally, EffectId::CENTAUR_CART),
+        "Hitch a Ride must put ally in cart"
+    );
+    assert!(
+        stats_of(&f.world, ally).invulnerable,
+        "Ally in cart must be invulnerable/untargetable"
+    );
+
+    let dest = Vec2 {
+        x: cpos.x - Fixed::from_int(300),
+        y: cpos.y,
+    };
+    // Issue a Move order to the cart passenger in the opposite direction: passenger must stay on cart!
+    f.order(
+        2,
+        Order::Move {
+            target: Target::Pos(Vec2 {
+                x: cpos.x + Fixed::from_int(800),
+                y: cpos.y,
+            }),
+        },
+    );
+    f.order(
+        0,
+        Order::Move {
+            target: Target::Pos(dest),
+        },
+    );
+    f.step(20);
+    let dist_sq = f.pos(ally).distance_squared(f.pos(f.hero));
+    assert!(
+        dist_sq <= Fixed::from_int(120).squared_raw(),
+        "Cart passenger must ignore Move orders and follow Centaur's movement"
+    );
+
+    // Full reset teardown releases cart passenger and clears all Centaur state cleanly.
+    f.world
+        .teardown_unit_combat_state(f.hero, crate::game::TeardownReason::Reset);
+    assert!(
+        !f.has_effect(ally, EffectId::CENTAUR_CART),
+        "Teardown must release cart passenger"
+    );
+    assert!(f.world.centaur.stomps.is_empty());
+    assert!(f.world.centaur.stampedes.is_empty());
+    assert!(f.world.centaur.carts.is_empty());
+}

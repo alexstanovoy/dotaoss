@@ -34,6 +34,7 @@ pub mod abaddon;
 pub mod antimage;
 pub mod axe;
 pub mod bounty_hunter;
+pub mod centaur;
 pub mod chaos_knight;
 pub mod crystal_maiden;
 pub mod dark_seer;
@@ -53,6 +54,7 @@ pub mod lina;
 pub mod lion;
 pub mod luna;
 pub mod mars;
+pub mod medusa;
 pub mod necrophos;
 pub mod night_stalker;
 pub mod ogre_magi;
@@ -151,6 +153,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     primal_beast::HERO,
     dark_seer::HERO,
     huskar::HERO,
+    medusa::HERO,
+    centaur::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

@@ -1525,6 +1525,7 @@ impl World {
                     );
                 }
                 self.trigger_flak_cannon(attacker, on, damage, stats);
+                self.trigger_medusa_split_shot(attacker, on, *stats, speed);
                 for extra in self.multishot_targets(attacker, on, stats) {
                     let share = self.class_pct_on(attacker, extra);
                     let shot = Swing {
@@ -1691,6 +1692,7 @@ impl World {
     /// A melee swing's blows, laid where the target stands: the swing
     /// itself, and the magical damage of each pierce riding with it.
     pub(super) fn strike_home(&mut self, attacker: Entity, on: Entity, swing: Swing) {
+        self.trigger_retaliate(attacker, on);
         self.hits.push_back(Hit {
             proc: swing.proc,
             blockable_source_team: None,
@@ -1749,6 +1751,7 @@ impl World {
     /// seen by its side from the throw.
     pub(super) fn throw_at(&mut self, attacker: Entity, on: Entity, swing: Swing, speed: Fixed) {
         let target = self.try_bulwark_redirect(attacker, on);
+        self.trigger_retaliate(attacker, target);
         self.throw_raw_projectile(attacker, target, swing.clone(), speed);
         self.fire_serpent_ward_split_shots(attacker, target, swing, speed);
     }

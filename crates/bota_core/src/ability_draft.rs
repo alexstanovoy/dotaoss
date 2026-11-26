@@ -61,6 +61,7 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::CONVERGE
             | AbilityId::DAWNBREAKER_LAND
             | AbilityId::ONSLAUGHT_RELEASE
+            | AbilityId::CENTAUR_MOUNT
     )
 }
 
@@ -133,6 +134,7 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::CELESTIAL_HAMMER => &[AbilityId::CONVERGE],
         AbilityId::SOLAR_GUARDIAN => &[AbilityId::DAWNBREAKER_LAND],
         AbilityId::ONSLAUGHT => &[AbilityId::ONSLAUGHT_RELEASE],
+        AbilityId::WORK_HORSE => &[AbilityId::CENTAUR_MOUNT],
         _ => &[],
     }
 }
@@ -151,6 +153,7 @@ pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::WALRUS_PUNCH => Some(AbilityId::WALRUS_KICK),
         AbilityId::MORTIMER_KISSES => Some(AbilityId::GOBBLE_UP),
         AbilityId::WALL_OF_REPLICA => Some(AbilityId::NORMAL_PUNCH),
+        AbilityId::STAMPEDE => Some(AbilityId::WORK_HORSE),
         _ => None,
     }
 }
@@ -179,6 +182,7 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::MARKSMANSHIP => Some(AbilityId::GLACIER),
         AbilityId::TAG_TEAM => Some(AbilityId::DRINKING_BUDDIES),
         AbilityId::PULVERIZE => Some(AbilityId::ROCK_THROW),
+        AbilityId::MYSTIC_SNAKE => Some(AbilityId::COLD_BLOODED),
         _ => None,
     }
 }
@@ -591,6 +595,42 @@ mod tests {
             ]
         );
         assert_eq!(huskar.ultimate, AbilityId::LIFE_BREAK);
+    }
+
+    #[test]
+    fn medusa_and_centaur_keep_their_linked_and_upgrade_abilities() {
+        let medusa = draftable_kit(HeroId::MEDUSA).expect("medusa pool");
+        assert_eq!(
+            medusa.basics,
+            [
+                AbilityId::SPLIT_SHOT,
+                AbilityId::MYSTIC_SNAKE,
+                AbilityId::GORGON_GRASP,
+            ]
+        );
+        assert_eq!(medusa.ultimate, AbilityId::STONE_GAZE);
+        assert_eq!(
+            shard_granted_ability(AbilityId::MYSTIC_SNAKE),
+            Some(AbilityId::COLD_BLOODED)
+        );
+        let centaur = draftable_kit(HeroId::CENTAUR).expect("centaur pool");
+        assert_eq!(
+            centaur.basics,
+            [
+                AbilityId::HOOF_STOMP,
+                AbilityId::DOUBLE_EDGE,
+                AbilityId::RETALIATE,
+            ]
+        );
+        assert_eq!(centaur.ultimate, AbilityId::STAMPEDE);
+        assert_eq!(
+            scepter_granted_ability(AbilityId::STAMPEDE),
+            Some(AbilityId::WORK_HORSE)
+        );
+        assert_eq!(
+            linked_sub_abilities(AbilityId::WORK_HORSE),
+            &[AbilityId::CENTAUR_MOUNT]
+        );
     }
 
     #[test]

@@ -683,6 +683,18 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::PULVERIZE_SELF,
             EffectId::PULVERIZE_TARGET,
             EffectId::COLOSSAL,
+            EffectId::MEDUSA_SPLIT_SHOT,
+            EffectId::GORGON_GRASP_ROOT,
+            EffectId::STONE_GAZE,
+            EffectId::STONE_GAZE_FACING,
+            EffectId::STONE_GAZE_STONE,
+            EffectId::HOOF_STOMP_WINDUP,
+            EffectId::DOUBLE_EDGE_BUFF,
+            EffectId::DOUBLE_EDGE_SLOW,
+            EffectId::CENTAUR_STAMPEDE,
+            EffectId::CENTAUR_STAMPEDE_SLOW,
+            EffectId::CENTAUR_WORK_HORSE,
+            EffectId::CENTAUR_CART,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

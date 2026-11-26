@@ -242,6 +242,12 @@ world_tables! {
         /// Active Huskar Burning Spear stacks, Shard cleanses, and Life Break leaps.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub huskar: crate::game::HuskarState = crate::game::HuskarState::default();
+        /// Active Medusa Mystic Snakes, Gorgon's Grasp rings, and Stone Gaze trackers.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub medusa: crate::game::MedusaState = crate::game::MedusaState::default();
+        /// Active Centaur Warrunner Hoof Stomp wind-ups, Stampedes, and cart passengers.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub centaur: crate::game::CentaurState = crate::game::CentaurState::default();
         /// Per-seat drafted ability kits for Ability Draft matches.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub drafted_kits: crate::game::DraftedKits = crate::game::DraftedKits::default();
@@ -898,6 +904,8 @@ impl World {
         self.teardown_primal_beast(entity, full);
         self.teardown_dark_seer(entity, full);
         self.teardown_huskar(entity, full);
+        self.teardown_medusa(entity, full);
+        self.teardown_centaur(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1488,6 +1496,8 @@ impl World {
         self.tick_primal_beast();
         self.tick_dark_seer();
         self.tick_huskar();
+        self.tick_medusa();
+        self.tick_centaur();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1947,6 +1957,7 @@ impl World {
             stats: &mut self.stats,
             health: &mut self.health,
             mana: &mut self.mana,
+            level: &self.level,
             modifiers: &mut self.modifiers,
             kind: &self.kind,
             immortal_structures: self.immortal_structures,

@@ -879,9 +879,36 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         if let Some(on_it) = modifiers.get(entity) {
             add_feast(&mut now, &mut sums.pace, on_it, abilities.get(entity));
         }
+        if working().any(|h| h.kind.effect_id() == EffectId::GORGON_GRASP_ROOT) {
+            now.turn_rate = 0;
+        }
+        // Centaur Warrunner's Horsepower innate (breakable): gains 40% of Strength as flat
+        // movement speed and raises max movement speed cap to 600.
+        let mut horsepower_cap = false;
+        if !wearer.broken
+            && let Some(book) = book
+            && book
+                .slots
+                .iter()
+                .any(|s| s.id == bota_proto::AbilityId::HORSEPOWER && s.level > 0)
+        {
+            let pct = bota_core::heroes::centaur::HORSEPOWER_DATA
+                .value("strength_to_movement_pct")
+                .at(0)
+                .int();
+            if pct > 0 {
+                now.move_speed += now.attributes.strength * Fixed::from_ratio(pct, 100);
+            }
+            horsepower_cap = true;
+        }
         if let Some(hex_ms) = sums.hex_base_speed {
             now.move_speed = Fixed::from_int(hex_ms);
         }
+        let max_ms = if horsepower_cap {
+            600
+        } else {
+            rules::MAX_MOVE_SPEED
+        };
         now.move_speed = match sums.absolute_pace {
             Some(pace) => Fixed::from_int(pace),
             None => paced(
@@ -899,11 +926,15 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                             )
                     }),
                 now.slow_resist_bp,
+                max_ms,
             ),
         };
-        // A Haste Rune moves its wearer at the haste speed at least, and
+        // A Haste Rune or Centaur Stampede moves its wearer at max haste speed at least, and
         // what slows it cannot take it below.
-        if working().any(|held| held.kind == ModifierKind::RuneHaste) {
+        if working().any(|held| {
+            held.kind == ModifierKind::RuneHaste
+                || held.kind.effect_id() == EffectId::CENTAUR_STAMPEDE
+        }) {
             now.move_speed = now
                 .move_speed
                 .max(scaled_bp(Fixed::from_int(HASTE_RUNE_SPEED), pace_scale_bp));
@@ -2747,7 +2778,14 @@ fn let_more_magic_through(now: &mut Stats, pct: i32) {
 /// (nominal unless its world's paces are scaled); a unit whose pace is
 /// `unbounded` (Dota's courier) keeps only the lower limit. A unit with no
 /// pace of its own (a building, a ward) stays still.
-fn paced(flat: Fixed, pct: i32, scale_bp: i32, unbounded: bool, slow_resist_bp: i32) -> Fixed {
+fn paced(
+    flat: Fixed,
+    pct: i32,
+    scale_bp: i32,
+    unbounded: bool,
+    slow_resist_bp: i32,
+    max_move_speed: i32,
+) -> Fixed {
     if flat <= Fixed::ZERO {
         return flat;
     }
@@ -2760,7 +2798,7 @@ fn paced(flat: Fixed, pct: i32, scale_bp: i32, unbounded: bool, slow_resist_bp: 
     if unbounded {
         pace
     } else {
-        pace.min(limit(rules::MAX_MOVE_SPEED))
+        pace.min(limit(max_move_speed))
     }
 }
 
