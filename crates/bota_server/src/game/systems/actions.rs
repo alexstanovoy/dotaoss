@@ -240,6 +240,14 @@ impl World {
                 .get(entity)
                 .map_or(625, |s| s.attack_range.to_int());
         }
+        if id == bota_proto::AbilityId::VISCOUS_NASAL_GOO {
+            return self.ab_int(
+                entity,
+                bota_core::heroes::bristleback::VISCOUS_NASAL_GOO_DATA,
+                "AbilityCastRange",
+                idx,
+            );
+        }
         if id == bota_proto::AbilityId::ANCIENT_SEAL {
             let ranges =
                 bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ANCIENT_SEAL.cast_range;
@@ -959,7 +967,12 @@ impl World {
         // the walk comes round to it meanwhile. That holds for one with no
         // cast point too: a Blink Dagger turns its hero first. Only an
         // immediate cast, which never waits here, goes off unturned.
-        if !self.faces(entity, spot) {
+        let ignore_cast_angle = matches!(
+            pending,
+            PendingCast::Ability { slot, .. }
+                if self.ability_in(entity, slot) == bota_proto::AbilityId::BRISTLEBACK
+        );
+        if !ignore_cast_angle && !self.faces(entity, spot) {
             return false;
         }
         if timing.instant() {

@@ -35,6 +35,7 @@ pub mod antimage;
 pub mod axe;
 pub mod bloodseeker;
 pub mod bounty_hunter;
+pub mod bristleback;
 pub mod centaur;
 pub mod chaos_knight;
 pub mod crystal_maiden;
@@ -50,6 +51,7 @@ pub mod huskar;
 pub mod jakiro;
 pub mod juggernaut;
 pub mod legion_commander;
+pub mod leshrac;
 pub mod lich;
 pub mod lina;
 pub mod lion;
@@ -159,6 +161,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     centaur::HERO,
     bloodseeker::HERO,
     slardar::HERO,
+    leshrac::HERO,
+    bristleback::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

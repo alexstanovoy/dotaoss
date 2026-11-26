@@ -674,6 +674,23 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             let ev = u8::try_from(ev_pct.clamp(0, 100)).unwrap_or(0);
             now.evasion = now.evasion.or(Odds::percent(ev));
         }
+        // Leshrac's Defilement innate: +0.6 AoE radius per point of Intelligence (breakable).
+        if !wearer.broken
+            && !wearer.illusion
+            && book.is_some_and(|b| {
+                b.slots
+                    .iter()
+                    .any(|s| s.id == bota_proto::AbilityId::DEFILEMENT && s.level > 0)
+            })
+        {
+            let aoe_per_int_milli = bota_core::heroes::leshrac::DEFILEMENT_DATA
+                .value("aoe_per_int")
+                .at(0)
+                .0;
+            let total_int = now.attributes.intelligence.to_int().max(0);
+            let bonus = (i64::from(total_int) * i64::from(aoe_per_int_milli) / 1000) as i32;
+            now.aoe_bonus = now.aoe_bonus.saturating_add(bonus);
+        }
         if working().any(|h| h.kind.effect_id() == EffectId::BLUR_ACTIVE) {
             now.true_sight_immune = true;
         }
@@ -2184,16 +2201,19 @@ fn add_modifiers<'a>(
                 per_stack,
                 ..
             } => {
-                if !(matches!(effect, EffectId::BLADEFORM | EffectId::LINA_FIERY_SOUL)
-                    && wearer.broken)
+                if !(matches!(
+                    effect,
+                    EffectId::BLADEFORM | EffectId::LINA_FIERY_SOUL | EffectId::BRISTLEBACK_WARPATH
+                ) && wearer.broken)
                 {
-                    add_stat_delta(
-                        now,
-                        sums,
-                        per_stack.scaled(stacks),
-                        bota_core::ModFlags::NONE,
-                        wearer,
-                    );
+                    let mut scaled = per_stack.scaled(stacks);
+                    if effect == EffectId::BRISTLEBACK_VISCOUS_NASAL_GOO && stacks > 0 {
+                        // Base armor equals armor_per_stack (1/2/3/4); base move slow is 12%.
+                        scaled.armor_tenths =
+                            scaled.armor_tenths.saturating_add(per_stack.armor_tenths);
+                        scaled.move_speed_pct = scaled.move_speed_pct.saturating_sub(12);
+                    }
+                    add_stat_delta(now, sums, scaled, bota_core::ModFlags::NONE, wearer);
                 }
                 if effect == EffectId::OVERPOWER && stacks > 0 {
                     let bonus_as = bota_core::heroes::ursa::data::URSA_OVERPOWER

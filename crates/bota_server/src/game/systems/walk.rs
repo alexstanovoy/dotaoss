@@ -318,7 +318,9 @@ impl World {
                 self.action.get(entity).map(|a| a.state),
                 Some(ActionState::CastAbility { .. } | ActionState::UseItem { .. })
             );
-        if self.is_bulwark_active(entity) && !casting {
+        if self.is_bristleback_scepter_active(entity)
+            || (self.is_bulwark_active(entity) && !casting)
+        {
             return;
         }
         let (Some(from), Some(rate)) = (
@@ -452,7 +454,7 @@ impl World {
     /// push of the bodies against each other, not a way the walker turns to:
     /// it keeps facing where it walks.
     fn step_heading(&mut self, entity: Entity, from: Vec2, heading: Vec2, to: Vec2) {
-        if self.is_bulwark_active(entity) {
+        if self.is_bulwark_active(entity) || self.is_bristleback_scepter_active(entity) {
             self.moved(entity, from, to);
             return;
         }
@@ -1054,7 +1056,7 @@ impl World {
             motion.blocked = None;
         }
         let rate = self.stats.get(entity).map_or(0, |stats| stats.turn_rate);
-        if !self.is_bulwark_active(entity)
+        if !(self.is_bulwark_active(entity) || self.is_bristleback_scepter_active(entity))
             && let Some(transform) = self.transform.get_mut(entity)
         {
             transform.facing = turn_towards(transform.facing, facing_towards(from, to), rate);
@@ -1145,7 +1147,7 @@ impl World {
             return;
         };
         let from = at.pos;
-        if self.is_bulwark_active(entity) {
+        if self.is_bulwark_active(entity) || self.is_bristleback_scepter_active(entity) {
             let next = clamp_to_map(move_towards(from, dest, step));
             self.take_step(entity, from, next);
             return;

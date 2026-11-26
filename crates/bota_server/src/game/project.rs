@@ -1171,15 +1171,25 @@ fn ability_view(
     upgrades: bota_proto::HeroUpgrades,
 ) -> AbilityView {
     let def = bota_core::ability_def(held.id);
+    let scepter_only_passive =
+        held.id == bota_proto::AbilityId::BRISTLEBACK && !upgrades.scepter_blessing;
+    let raw_mana = if held.id == bota_proto::AbilityId::BRISTLEBACK && upgrades.scepter_blessing {
+        bota_core::heroes::bristleback::BRISTLEBACK_DATA
+            .value("activation_manacost")
+            .at(usize::from(held.level.max(1) - 1))
+            .int()
+    } else {
+        ability_mana_cost(held.id, held.level)
+    };
     AbilityView {
         id: held.id,
         level: held.level,
         max_level: def.map_or(0, |def| def.max_level),
         cooldown_left: held.cooldown,
-        mana_cost: crate::game::cost_after(ability_mana_cost(held.id, held.level), mana_rate_bp),
+        mana_cost: crate::game::cost_after(raw_mana, mana_rate_bp),
         range: bota_core::ability_range(held.id, upgrades),
         aim: def.map_or(bota_proto::Aim::Own, |def| def.aim),
-        passive: def.is_some_and(|def| def.passive),
+        passive: def.is_some_and(|def| def.passive) || scepter_only_passive,
         on,
         can_level: false,
         learnable: Some(can_level),

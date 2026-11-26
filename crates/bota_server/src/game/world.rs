@@ -254,6 +254,12 @@ world_tables! {
         /// Active Slardar Water Puddles, Corrosive Haze trails, and Guardian Sprint bursts.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub slardar: crate::game::SlardarState = crate::game::SlardarState::default();
+        /// Active Leshrac Split Earth pulses, Diabolic Edict salvos, Lightning Storm chains, and Pulse Novas.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub leshrac: crate::game::LeshracState = crate::game::LeshracState::default();
+        /// Active Bristleback rear-damage counters, Scepter Quill Spray barrages, and Shard Hairballs.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub bristleback: crate::game::BristlebackState = crate::game::BristlebackState::default();
         /// Per-seat drafted ability kits for Ability Draft matches.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub drafted_kits: crate::game::DraftedKits = crate::game::DraftedKits::default();
@@ -914,6 +920,8 @@ impl World {
         self.teardown_centaur(entity, full);
         self.teardown_bloodseeker(entity, full);
         self.teardown_slardar(entity, full);
+        self.teardown_leshrac(entity, full);
+        self.teardown_bristleback(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1508,6 +1516,8 @@ impl World {
         self.tick_centaur();
         self.tick_bloodseeker();
         self.tick_slardar();
+        self.tick_leshrac();
+        self.tick_bristleback();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1897,6 +1907,7 @@ impl World {
         self.return_active_damage(&felt);
         self.on_damage_item_wave_e(&felt);
         self.on_damage_kraken_shell(&felt);
+        self.on_damage_bristleback(&felt);
         self.on_damage_landed_neutral(&felt);
         self.on_damage_warlock(&felt);
         if !self.hits.is_empty() {

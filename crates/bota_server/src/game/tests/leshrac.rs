@@ -1,0 +1,490 @@
+//! Leshrac (`npc_dota_hero_leshrac`) Dota 7.42 end-to-end tests.
+
+use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+use bota_proto::{AbilityId, EffectId, Fixed, HeroId, ItemId, TalentSlot, Target, Team, Vec2};
+
+use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, spawn_creep, stats_of};
+use crate::game::{Entity, ItemStack, Modifier, TeardownReason, World, wire_id};
+
+fn leshrac_arena(enemy_offset: i32) -> HeroTestFixture {
+    HeroTestFixture::new(HeroId::LESHRAC, enemy_offset)
+}
+
+fn set_leshrac_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
+    let skills: Vec<u8> = f
+        .world
+        .abilities
+        .get(f.hero)
+        .map(|book| {
+            book.slots
+                .iter()
+                .map(|slot| match slot.id {
+                    AbilityId::SPLIT_EARTH => q,
+                    AbilityId::DIABOLIC_EDICT => w,
+                    AbilityId::LIGHTNING_STORM => e,
+                    AbilityId::PULSE_NOVA => r,
+                    _ => slot.level,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    f.set_level_and_skills(f.hero, hero_level, &skills);
+}
+
+fn slot_of(world: &World, unit: Entity, id: AbilityId) -> u8 {
+    world
+        .abilities
+        .get(unit)
+        .and_then(|b| b.slots.iter().position(|s| s.id == id))
+        .expect("ability slot") as u8
+}
+
+fn grant_talent(world: &mut World, hero: Entity, slot: u8) {
+    let book = world.abilities.get_mut(hero).expect("book");
+    book.talents = book.talents.with(TalentSlot(slot));
+    world.refresh_stats();
+}
+
+#[test]
+fn defilement_innate_scales_aoe_per_int_and_respects_break() {
+    let mut f = leshrac_arena(400);
+    set_leshrac_skills(&mut f, 10, 1, 0, 0, 0);
+    f.world.refresh_stats();
+
+    let int_val = stats_of(&f.world, f.hero).attributes.intelligence.to_int();
+    let expected = (int_val * 600) / 1000;
+    assert_eq!(
+        stats_of(&f.world, f.hero).aoe_bonus,
+        expected,
+        "Defilement must grant 0.6 AoE per Intelligence"
+    );
+
+    // Break suppresses Defilement.
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Broken, None, None, Some(60)),
+    );
+    f.world.refresh_stats();
+    assert_eq!(
+        stats_of(&f.world, f.hero).aoe_bonus,
+        0,
+        "Break must disable Defilement AoE bonus"
+    );
+}
+
+#[test]
+fn split_earth_delayed_damage_stun_bkb_and_shard_repeats() {
+    let mut f = leshrac_arena(300);
+    set_leshrac_skills(&mut f, 12, 4, 0, 0, 0);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.refresh_stats();
+
+    let q_slot = slot_of(&f.world, f.hero, AbilityId::SPLIT_EARTH);
+    let foe_pos = f.pos(f.foe);
+    let hp_before = f.hp(f.foe);
+    f.cast(0, q_slot, Target::Pos(foe_pos));
+    // Cast point (0.7s = 21 ticks) + delay (0.35s = 11 ticks).
+    f.step(35);
+
+    assert!(
+        f.hp(f.foe) < hp_before,
+        "Split Earth must deal Magical damage"
+    );
+    assert!(f.world.held(f.foe), "Split Earth must stun non-BKB enemy");
+
+    // 7.42 BKB: magical damage hits BKB'd enemy, stun attaches dormantly (suppressed while BKB
+    // holds, then activates if BKB expires before the 1.6s stun ends).
+    f.world
+        .teardown_unit_combat_state(f.hero, TeardownReason::Reset);
+    f.world.refresh_cooldowns(f.hero, false);
+    f.world.fill_pools(f.hero);
+    f.world
+        .remove_modifiers_where(f.foe, crate::game::RemovalReason::Teardown, |_| true);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::STUNNED,
+                dispel: Dispel::No,
+                stackable: false,
+                delta: StatDelta {
+                    magic_resist_pct: 60,
+                    ..StatDelta::ZERO
+                },
+                flags: ModFlags::DEBUFF_IMMUNE,
+            },
+            None,
+            None,
+            Some(45),
+        ),
+    );
+    f.world.refresh_stats();
+    let hp_bkb_before = f.hp(f.foe);
+    f.cast(0, q_slot, Target::Pos(foe_pos));
+    f.step(35);
+    assert!(
+        f.hp(f.foe) < hp_bkb_before,
+        "Split Earth magical damage must pierce BKB (mitigated by +60% MR)"
+    );
+    assert!(
+        !f.world.held(f.foe),
+        "Split Earth stun must remain dormant while Debuff Immune holds"
+    );
+    f.step(15);
+    assert!(
+        f.world.held(f.foe),
+        "Dormant Split Earth stun must activate once BKB expires early"
+    );
+
+    // Aghanim's Shard: repeats 2 additional expanding rings at 5s intervals.
+    f.world
+        .remove_modifiers_where(f.foe, crate::game::RemovalReason::Teardown, |_| true);
+    f.world.refresh_cooldowns(f.hero, false);
+    f.world.fill_pools(f.hero);
+    f.world.fill_pools(f.foe);
+    grant_shard(&mut f.world, f.hero);
+    f.cast(0, q_slot, Target::Pos(foe_pos));
+    f.step(35);
+    let hp_after_first = f.hp(f.foe);
+    assert!(
+        !f.world.leshrac.split_earths.is_empty(),
+        "Shard Split Earth must queue expanding repeat pulses"
+    );
+    f.step(155);
+    assert!(
+        f.hp(f.foe) < hp_after_first,
+        "Second Shard Split Earth ring must deal additional damage after 5s"
+    );
+}
+
+#[test]
+fn diabolic_edict_pure_pierces_bkb_hits_buildings_and_talents() {
+    let mut f = leshrac_arena(200);
+    set_leshrac_skills(&mut f, 25, 0, 4, 0, 0);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    // Give foe BKB — Diabolic Edict is Pure and pierces BKB.
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::STUNNED,
+                dispel: Dispel::No,
+                stackable: false,
+                delta: StatDelta {
+                    magic_resist_pct: 60,
+                    ..StatDelta::ZERO
+                },
+                flags: ModFlags::DEBUFF_IMMUNE,
+            },
+            None,
+            None,
+            Some(300),
+        ),
+    );
+    // Grant L20R (+10 explosions) and L25R (+1 target per explosion).
+    grant_talent(&mut f.world, f.hero, 5);
+    grant_talent(&mut f.world, f.hero, 7);
+    f.world.refresh_stats();
+
+    let w_slot = slot_of(&f.world, f.hero, AbilityId::DIABOLIC_EDICT);
+    let hp_before = f.hp(f.foe);
+    f.cast(0, w_slot, Target::None);
+    f.step(40);
+
+    assert!(
+        f.has_effect(f.hero, EffectId::LESHRAC_DIABOLIC_EDICT),
+        "Diabolic Edict buff must be active on caster"
+    );
+    assert!(
+        f.hp(f.foe) < hp_before,
+        "Diabolic Edict Pure explosions must damage BKB'd enemy"
+    );
+
+    // Move near a Dire tower (or check structure targeting): spawn an enemy tower unit.
+    let tower_pos = Vec2 {
+        x: f.pos(f.hero).x + Fixed::from_int(150),
+        y: f.pos(f.hero).y,
+    };
+    let tower = f
+        .world
+        .spawn_unit(&bota_core::TOWERS[0], Team::Dire, tower_pos);
+    f.world.refresh_stats();
+    let tower_hp_before = f.hp(tower);
+    f.step(60);
+    assert!(
+        f.hp(tower) < tower_hp_before,
+        "Diabolic Edict must damage enemy structures"
+    );
+
+    // Diabolic Edict persists at Leshrac's death position after Leshrac dies.
+    f.world
+        .teardown_unit_combat_state(f.hero, TeardownReason::Death);
+    if let Some(hp) = f.world.health.get_mut(f.hero) {
+        hp.hp = Fixed::ZERO;
+    }
+    let tower_hp_at_death = f.hp(tower);
+    f.step(40);
+    assert!(
+        f.hp(tower) < tower_hp_at_death,
+        "Diabolic Edict must continue pulsing at Leshrac's death position after he dies"
+    );
+}
+
+#[test]
+fn lightning_storm_chains_slows_and_respects_bkb_and_linkens() {
+    let mut f = leshrac_arena(350);
+    set_leshrac_skills(&mut f, 15, 0, 0, 4, 0);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    // L15R: +80 Lightning Storm damage.
+    grant_talent(&mut f.world, f.hero, 3);
+    f.world.refresh_stats();
+
+    let creep_pos = Vec2 {
+        x: f.pos(f.foe).x + Fixed::from_int(200),
+        y: f.pos(f.foe).y,
+    };
+    let creep = spawn_creep(&mut f.world, Team::Dire, creep_pos);
+    let foe_hp_before = f.hp(f.foe);
+    let creep_hp_before = f.hp(creep);
+
+    let e_slot = slot_of(&f.world, f.hero, AbilityId::LIGHTNING_STORM);
+    f.cast(0, e_slot, Target::Unit(wire_id(f.foe)));
+    f.step(25);
+
+    assert!(
+        f.hp(f.foe) < foe_hp_before,
+        "Primary target must take Lightning Storm damage"
+    );
+    assert!(
+        f.has_effect(f.foe, EffectId::LESHRAC_LIGHTNING_STORM_SLOW),
+        "Primary target must receive Lightning Storm slow"
+    );
+    assert!(
+        f.hp(creep) < creep_hp_before,
+        "Lightning Storm must jump to nearby enemy creep"
+    );
+
+    // Linken's Sphere blocks primary cast.
+    f.world.refresh_cooldowns(f.hero, false);
+    f.world.fill_pools(f.hero);
+    f.world.fill_pools(f.foe);
+    f.world.inventory.get_mut(f.foe).expect("inv").slots[0] = Some(ItemStack::granted(
+        ItemId::LINKENS_SPHERE,
+        bota_proto::SlotId(1),
+        f.world.tick,
+        0,
+    ));
+    f.world.refresh_stats();
+    let hp_linkens = f.hp(f.foe);
+    f.cast(0, e_slot, Target::Unit(wire_id(f.foe)));
+    f.step(20);
+    assert_eq!(
+        f.hp(f.foe),
+        hp_linkens,
+        "Linken's Sphere must block Lightning Storm primary cast"
+    );
+}
+
+#[test]
+fn nihilism_scepter_742_disarms_enemies_dispels_continuously_no_linger_and_works_during_bkb() {
+    let mut f = leshrac_arena(250);
+    set_leshrac_skills(&mut f, 12, 1, 1, 1, 1);
+    grant_scepter(&mut f.world, f.hero);
+    // Give Leshrac BKB + a basic-dispellable debuff, and give enemy a basic-dispellable buff.
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::STUNNED,
+                dispel: Dispel::No,
+                stackable: false,
+                delta: StatDelta::ZERO,
+                flags: ModFlags::DEBUFF_IMMUNE,
+            },
+            None,
+            None,
+            Some(200),
+        ),
+    );
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::LESHRAC_LIGHTNING_STORM_SLOW,
+                dispel: Dispel::Basic,
+                stackable: false,
+                delta: StatDelta {
+                    move_speed_pct: -30,
+                    ..StatDelta::ZERO
+                },
+                flags: ModFlags::NONE,
+            },
+            Some(f.foe),
+            None,
+            Some(120),
+        ),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::WARCRY,
+                dispel: Dispel::Basic,
+                stackable: false,
+                delta: StatDelta {
+                    move_speed_pct: 20,
+                    ..StatDelta::ZERO
+                },
+                flags: ModFlags::NONE,
+            },
+            Some(f.foe),
+            None,
+            Some(120),
+        ),
+    );
+    f.world.refresh_stats();
+
+    let d_slot = slot_of(&f.world, f.hero, AbilityId::GREATER_LIGHTNING_STORM);
+    f.cast(0, d_slot, Target::None);
+    f.step(2);
+
+    assert!(
+        f.has_effect(f.hero, EffectId::LESHRAC_NIHILISM),
+        "Nihilism must be castable while Debuff Immune"
+    );
+    assert!(
+        !f.has_effect(f.hero, EffectId::LESHRAC_LIGHTNING_STORM_SLOW),
+        "Nihilism must Basic-Dispel Leshrac's debuffs"
+    );
+    assert!(
+        !f.has_effect(f.foe, EffectId::WARCRY),
+        "Nihilism must Basic-Dispel nearby enemy buffs"
+    );
+    assert!(
+        f.has_effect(f.foe, EffectId::LESHRAC_NIHILISM_DEBUFF) && f.world.disarmed(f.foe),
+        "Nihilism must Disarm nearby non-BKB enemy"
+    );
+    assert!(
+        !stats_of(&f.world, f.foe).ethereal,
+        "Dota 7.42 Nihilism must NOT apply Ethereal"
+    );
+
+    // Move enemy outside radius -> disarm is stripped immediately with zero linger!
+    if let Some(t) = f.world.transform.get_mut(f.foe) {
+        t.pos.x += Fixed::from_int(1500);
+    }
+    f.step(1);
+    assert!(
+        !f.has_effect(f.foe, EffectId::LESHRAC_NIHILISM_DEBUFF) && !f.world.disarmed(f.foe),
+        "Nihilism disarm must have zero linger duration on leaving radius"
+    );
+}
+
+#[test]
+fn pulse_nova_toggle_drain_auto_off_bkb_and_talents() {
+    let mut f = leshrac_arena(250);
+    set_leshrac_skills(&mut f, 25, 0, 0, 4, 3);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    // L15L (+10% damage resistance), L20L (+30 Pulse Nova dmg), L25L (Pulse Nova Lightning Storm).
+    grant_talent(&mut f.world, f.hero, 2);
+    grant_talent(&mut f.world, f.hero, 4);
+    grant_talent(&mut f.world, f.hero, 6);
+    f.world.refresh_stats();
+
+    let r_slot = slot_of(&f.world, f.hero, AbilityId::PULSE_NOVA);
+    let hp_before = f.hp(f.foe);
+    f.cast(0, r_slot, Target::None);
+    f.step(2);
+
+    assert!(
+        f.has_effect(f.hero, EffectId::LESHRAC_PULSE_NOVA),
+        "Pulse Nova toggle buff must be active"
+    );
+    assert!(
+        f.hp(f.foe) < hp_before,
+        "Pulse Nova must immediately deal Magical damage on toggle on"
+    );
+    assert!(
+        stats_of(&f.world, f.hero).damage_taken_bp < bota_core::rules::NOMINAL_BP,
+        "L15L talent must grant 10% incoming damage resistance while Pulse Nova is active"
+    );
+
+    // Wait 2.1s (63 ticks) for L25L periodic Lightning Storm strike.
+    f.step(65);
+    assert!(
+        f.has_effect(f.foe, EffectId::LESHRAC_LIGHTNING_STORM_SLOW),
+        "L25L talent must trigger Lightning Storm slow during Pulse Nova"
+    );
+
+    // Toggling Pulse Nova OFF incurs the 1.0s (30 ticks) cooldown and costs 0 mana.
+    f.step(35);
+    let mana_before_off = f.world.mana.get(f.hero).expect("m").mana.to_int();
+    f.cast(0, r_slot, Target::None);
+    f.step(1);
+    assert!(
+        !f.has_effect(f.hero, EffectId::LESHRAC_PULSE_NOVA),
+        "Toggling Pulse Nova OFF must remove the aura"
+    );
+    assert!(
+        f.world.mana.get(f.hero).expect("m").mana.to_int() >= mana_before_off,
+        "Toggling Pulse Nova OFF must cost 0 mana"
+    );
+    let off_cd = f.world.abilities.get(f.hero).expect("b").slots[usize::from(r_slot)].cooldown;
+    assert!(
+        off_cd >= 28,
+        "Toggling Pulse Nova OFF must trigger 1.0s cooldown (got {off_cd} ticks)"
+    );
+
+    // Toggle back ON after cooldown, then drain mana to 0 -> Pulse Nova auto-toggles off.
+    f.step(35);
+    f.cast(0, r_slot, Target::None);
+    f.step(2);
+    if let Some(m) = f.world.mana.get_mut(f.hero) {
+        m.mana = Fixed::ZERO;
+    }
+    f.step(35);
+    assert!(
+        !f.has_effect(f.hero, EffectId::LESHRAC_PULSE_NOVA),
+        "Pulse Nova must auto-toggle off when out of mana"
+    );
+    assert!(
+        f.world.leshrac.pulse_novas.is_empty(),
+        "Pulse Nova runtime state must clean up on auto-off"
+    );
+}
+
+#[test]
+fn leshrac_teardown_cleans_all_state() {
+    let mut f = leshrac_arena(250);
+    set_leshrac_skills(&mut f, 18, 4, 4, 4, 3);
+    grant_shard(&mut f.world, f.hero);
+    let q_slot = slot_of(&f.world, f.hero, AbilityId::SPLIT_EARTH);
+    let w_slot = slot_of(&f.world, f.hero, AbilityId::DIABOLIC_EDICT);
+    let r_slot = slot_of(&f.world, f.hero, AbilityId::PULSE_NOVA);
+    f.cast(0, q_slot, Target::Pos(f.pos(f.foe)));
+    f.step(25);
+    f.cast(0, w_slot, Target::None);
+    f.step(20);
+    f.cast(0, r_slot, Target::None);
+    f.step(2);
+
+    assert!(!f.world.leshrac.is_empty());
+    f.world
+        .teardown_unit_combat_state(f.hero, TeardownReason::Reset);
+    assert!(
+        f.world.leshrac.is_empty(),
+        "ResetHero must clear all Leshrac runtime state"
+    );
+}

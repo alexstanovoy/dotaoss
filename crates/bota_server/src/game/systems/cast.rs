@@ -149,6 +149,7 @@ impl World {
         let cooldown = cooldown_adjust.apply(cooldown);
         self.pay_for_ability(entity, at, ability.id, cost, cooldown, target);
         if !def.toggle {
+            self.on_ability_cast_warpath(entity);
             self.trigger_spell_cast_proc(entity, ability.id, target);
             if matches!(target, Target::Unit(_))
                 && ability.id != AbilityId::DEATH_SEEKER
@@ -216,6 +217,9 @@ impl World {
         ability: crate::game::AbilityState,
         def: &bota_core::AbilityDef,
     ) -> Option<RejectReason> {
+        if ability.id == AbilityId::BRISTLEBACK && !self.has_scepter(entity) {
+            return Some(RejectReason::NotCastable);
+        }
         if ability.id == AbilityId::ECLIPSE
             && !self.drafted_kits.enabled
             && self.carried_level(entity, AbilityId::LUCENT_BEAM) == 0

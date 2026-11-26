@@ -704,6 +704,15 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::SLARDAR_BASH_COUNTER,
             EffectId::SLARDAR_SEABORN_SENTINEL_RIVER,
             EffectId::SLARDAR_AMPLIFY_DAMAGE,
+            EffectId::LESHRAC_DIABOLIC_EDICT,
+            EffectId::LESHRAC_LIGHTNING_STORM_SLOW,
+            EffectId::LESHRAC_NIHILISM,
+            EffectId::LESHRAC_NIHILISM_DEBUFF,
+            EffectId::LESHRAC_PULSE_NOVA,
+            EffectId::BRISTLEBACK_VISCOUS_NASAL_GOO,
+            EffectId::BRISTLEBACK_QUILL_SPRAY,
+            EffectId::BRISTLEBACK_ACTIVE,
+            EffectId::BRISTLEBACK_WARPATH,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

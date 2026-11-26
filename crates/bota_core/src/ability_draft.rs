@@ -154,6 +154,9 @@ pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::MORTIMER_KISSES => Some(AbilityId::GOBBLE_UP),
         AbilityId::WALL_OF_REPLICA => Some(AbilityId::NORMAL_PUNCH),
         AbilityId::STAMPEDE => Some(AbilityId::WORK_HORSE),
+        AbilityId::PULSE_NOVA | AbilityId::LIGHTNING_STORM => {
+            Some(AbilityId::GREATER_LIGHTNING_STORM)
+        }
         _ => None,
     }
 }
@@ -183,6 +186,9 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::TAG_TEAM => Some(AbilityId::DRINKING_BUDDIES),
         AbilityId::PULVERIZE => Some(AbilityId::ROCK_THROW),
         AbilityId::MYSTIC_SNAKE => Some(AbilityId::COLD_BLOODED),
+        AbilityId::WARPATH | AbilityId::VISCOUS_NASAL_GOO | AbilityId::QUILL_SPRAY => {
+            Some(AbilityId::HAIRBALL)
+        }
         _ => None,
     }
 }
@@ -490,6 +496,34 @@ mod tests {
         assert_eq!(
             shard_granted_ability(AbilityId::TOMBSTONE),
             Some(AbilityId::UNDYING_BITE)
+        );
+        let lesh = draftable_kit(HeroId::LESHRAC).expect("leshrac pool");
+        assert_eq!(
+            lesh.basics,
+            [
+                AbilityId::SPLIT_EARTH,
+                AbilityId::DIABOLIC_EDICT,
+                AbilityId::LIGHTNING_STORM,
+            ]
+        );
+        assert_eq!(lesh.ultimate, AbilityId::PULSE_NOVA);
+        assert_eq!(
+            scepter_granted_ability(AbilityId::PULSE_NOVA),
+            Some(AbilityId::GREATER_LIGHTNING_STORM)
+        );
+        let bb = draftable_kit(HeroId::BRISTLEBACK).expect("bristleback pool");
+        assert_eq!(
+            bb.basics,
+            [
+                AbilityId::VISCOUS_NASAL_GOO,
+                AbilityId::QUILL_SPRAY,
+                AbilityId::BRISTLEBACK,
+            ]
+        );
+        assert_eq!(bb.ultimate, AbilityId::WARPATH);
+        assert_eq!(
+            shard_granted_ability(AbilityId::WARPATH),
+            Some(AbilityId::HAIRBALL)
         );
     }
 

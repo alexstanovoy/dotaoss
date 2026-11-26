@@ -45,6 +45,9 @@ pub fn ability_readiness(unit: &UnitView, ability: &AbilityView) -> Verdict {
     let Some(def) = bota_core::ability_def(ability.id).filter(|def| !def.hidden) else {
         return Verdict::Illegal(RejectReason::EmptySlot);
     };
+    if ability.passive {
+        return Verdict::Illegal(RejectReason::NotCastable);
+    }
     if let Some(reason) = cast_refusal(
         def,
         CastConditions {

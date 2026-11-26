@@ -148,6 +148,8 @@ impl HeroId {
     pub const CENTAUR: HeroId = HeroId(53);
     pub const BLOODSEEKER: HeroId = HeroId(54);
     pub const SLARDAR: HeroId = HeroId(55);
+    pub const LESHRAC: HeroId = HeroId(56);
+    pub const BRISTLEBACK: HeroId = HeroId(57);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -729,6 +731,18 @@ impl AbilityId {
     pub const BASH_OF_THE_DEEP: AbilityId = AbilityId(406);
     pub const SEABORN_SENTINEL: AbilityId = AbilityId(407);
     pub const CORROSIVE_HAZE: AbilityId = AbilityId(408);
+    pub const SPLIT_EARTH: AbilityId = AbilityId(409);
+    pub const DIABOLIC_EDICT: AbilityId = AbilityId(410);
+    pub const LIGHTNING_STORM: AbilityId = AbilityId(411);
+    pub const GREATER_LIGHTNING_STORM: AbilityId = AbilityId(412);
+    pub const DEFILEMENT: AbilityId = AbilityId(413);
+    pub const PULSE_NOVA: AbilityId = AbilityId(414);
+    pub const VISCOUS_NASAL_GOO: AbilityId = AbilityId(415);
+    pub const QUILL_SPRAY: AbilityId = AbilityId(416);
+    pub const BRISTLEBACK: AbilityId = AbilityId(417);
+    pub const HAIRBALL: AbilityId = AbilityId(418);
+    pub const WARPATH: AbilityId = AbilityId(419);
+    pub const PRICKLY: AbilityId = AbilityId(420);
 }
 
 /// Selects one purchasable item.
@@ -1840,6 +1854,15 @@ impl EffectId {
     pub const SLARDAR_BASH_COUNTER: EffectId = EffectId(539);
     pub const SLARDAR_SEABORN_SENTINEL_RIVER: EffectId = EffectId(540);
     pub const SLARDAR_AMPLIFY_DAMAGE: EffectId = EffectId(541);
+    pub const LESHRAC_DIABOLIC_EDICT: EffectId = EffectId(542);
+    pub const LESHRAC_LIGHTNING_STORM_SLOW: EffectId = EffectId(543);
+    pub const LESHRAC_NIHILISM: EffectId = EffectId(544);
+    pub const LESHRAC_NIHILISM_DEBUFF: EffectId = EffectId(545);
+    pub const LESHRAC_PULSE_NOVA: EffectId = EffectId(546);
+    pub const BRISTLEBACK_VISCOUS_NASAL_GOO: EffectId = EffectId(547);
+    pub const BRISTLEBACK_QUILL_SPRAY: EffectId = EffectId(548);
+    pub const BRISTLEBACK_ACTIVE: EffectId = EffectId(549);
+    pub const BRISTLEBACK_WARPATH: EffectId = EffectId(550);
 }
 
 /// An index into a unit's ability slots, as listed in

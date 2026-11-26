@@ -78,6 +78,19 @@ impl World {
             let cur = self.mana.get(entity).map_or(0, |m| m.mana.to_int().max(0));
             return self.cost_after_rate(entity, (cur * pct) / 100);
         }
+        if id == AbilityId::PULSE_NOVA && self.is_pulse_nova_on(entity) {
+            return 0;
+        }
+        if id == AbilityId::BRISTLEBACK {
+            let at = usize::from(level.max(1) - 1);
+            let base = self.ab_int(
+                entity,
+                bota_core::heroes::bristleback::BRISTLEBACK_DATA,
+                "activation_manacost",
+                at,
+            );
+            return self.cost_after_rate(entity, base);
+        }
         let pool_less = self
             .stats
             .get(entity)
@@ -113,6 +126,16 @@ impl World {
             if scd > 0 {
                 return self.cooldown_after_rate(entity, scd);
             }
+        }
+        if id == AbilityId::BRISTLEBACK {
+            let at = usize::from(level.max(1) - 1);
+            let base = self.ab_ticks(
+                entity,
+                bota_core::heroes::bristleback::BRISTLEBACK_DATA,
+                "activation_cooldown",
+                at,
+            );
+            return self.cooldown_after_rate(entity, base);
         }
         let mut base = match imported(id, "AbilityCooldown") {
             Some(value) => {

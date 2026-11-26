@@ -487,6 +487,27 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                 );
                 let stone_phys_amp_pct =
                     stone_gaze_damage_amp(blow, modifiers.get(blow.target), abilities);
+                let mut bristleback_red_pct = 0;
+                if enemy && !blow.removal {
+                    if !target_broken && illusion.get(blow.target).is_none() {
+                        bristleback_red_pct = bristleback_reduction(blow, abilities, transform);
+                    }
+                    if kind.get(blow.target) == Some(&UnitKind::Hero) {
+                        amplify_prickly(
+                            &mut blow,
+                            abilities,
+                            transform,
+                            illusion,
+                            modifiers,
+                            level,
+                            |source| {
+                                source
+                                    .and_then(|by| stats.get(by))
+                                    .is_some_and(|s| s.spell_immune)
+                            },
+                        );
+                    }
+                }
                 let mana_shield_absorbed = soak_mana_shield::<AMPLIFIED>(
                     blow,
                     modifiers.get(blow.target),
@@ -506,6 +527,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                     borrowed_pre,
                     retribution_pct,
                     stone_phys_amp_pct,
+                    bristleback_red_pct,
                 );
                 let taken = if borrowed_pre {
                     taken
@@ -763,6 +785,102 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
     }
 }
 
+/// Bristleback reduces damage from enemies striking his sides or rear.
+fn bristleback_reduction(
+    blow: Hit,
+    abilities: &Table<crate::game::AbilityBook>,
+    transform: &Table<Transform>,
+) -> u8 {
+    if let Some(src) = blow.source
+        && let Some(src_pos) = transform.get(src).map(|t| t.pos)
+        && let Some(tgt_t) = transform.get(blow.target)
+        && src_pos != tgt_t.pos
+        && let Some(book) = abilities.get(blow.target)
+        && let Some(slot) = book
+            .slots
+            .iter()
+            .find(|s| s.id == bota_proto::AbilityId::BRISTLEBACK && s.level > 0)
+    {
+        let lvl = usize::from(slot.level - 1);
+        let gap_from_rear = bota_core::facing_gap(
+            super::bristleback::opposite_facing(tgt_t.facing),
+            bota_core::facing_towards(tgt_t.pos, src_pos),
+        );
+        let key = if gap_from_rear <= super::bristleback::BRISTLEBACK_BACK_HALF_BRADS {
+            Some("back_damage_reduction")
+        } else if gap_from_rear <= super::bristleback::BRISTLEBACK_SIDE_HALF_BRADS {
+            Some("side_damage_reduction")
+        } else {
+            None
+        };
+        key.map_or(0, |k| {
+            bota_core::heroes::bristleback::BRISTLEBACK_DATA
+                .value(k)
+                .talented(lvl, |b| book.has_talent_key(b))
+                .int()
+                .clamp(0, 100) as u8
+        })
+    } else {
+        0
+    }
+}
+
+/// Prickly amplifies damage dealt to enemy heroes at the sides or rear.
+fn amplify_prickly(
+    blow: &mut Hit,
+    abilities: &Table<crate::game::AbilityBook>,
+    transform: &Table<Transform>,
+    illusion: &Table<Illusion>,
+    modifiers: &Table<Modifiers>,
+    level: &Table<crate::game::Level>,
+    is_spell_immune: impl FnOnce(Option<Entity>) -> bool,
+) {
+    if let Some(src) = blow.source
+        && illusion.get(src).is_none()
+        && let Some(src_t) = transform.get(src)
+        && let Some(tgt_pos) = transform.get(blow.target).map(|t| t.pos)
+        && src_t.pos != tgt_pos
+        && let Some(src_book) = abilities.get(src)
+        && src_book
+            .slots
+            .iter()
+            .any(|s| s.id == bota_proto::AbilityId::PRICKLY && s.level > 0)
+    {
+        let src_spell_immune = is_spell_immune(blow.source);
+        let src_broken = modifiers.get(src).is_some_and(|m| {
+            m.active().any(|h| {
+                !crate::game::modifier_suppressed_by_immunity(h, src_spell_immune)
+                    && matches!(h.kind, ModifierKind::Broken | ModifierKind::SilverEdgeBreak)
+            })
+        });
+        if !src_broken {
+            let gap_from_rear = bota_core::facing_gap(
+                super::bristleback::opposite_facing(src_t.facing),
+                bota_core::facing_towards(src_t.pos, tgt_pos),
+            );
+            if gap_from_rear <= super::bristleback::BRISTLEBACK_SIDE_HALF_BRADS {
+                let val = bota_core::heroes::bristleback::PRICKLY_DATA.value("amp_pct");
+                let mut amp_milli = val.at(0).0;
+                let hero_lvl = level.get(src).map_or(1, |l| l.0);
+                for &(_, bonus) in val.bonuses {
+                    if let bota_core::Bonus::HeroLevels { add, every } = bonus
+                        && hero_lvl > 0
+                        && every > 0
+                    {
+                        amp_milli = amp_milli
+                            .saturating_add(add.0.saturating_mul(i32::from(hero_lvl / every)));
+                    }
+                }
+                if amp_milli > 0 {
+                    blow.amount = (i64::from(blow.amount) * i64::from(100_000 + amp_milli)
+                        / 100_000)
+                        .clamp(0, i64::from(i32::MAX)) as i32;
+                }
+            }
+        }
+    }
+}
+
 fn stone_gaze_damage_amp(
     blow: Hit,
     on_it: Option<&Modifiers>,
@@ -868,6 +986,7 @@ fn damage_taken<const AMPLIFIED: bool>(
     skip_barriers: bool,
     retribution_pct: i32,
     stone_phys_amp_pct: i32,
+    bristleback_red_pct: u8,
 ) -> (i32, i32) {
     let amount = (dealt::<AMPLIFIED>(blow, on_it.as_deref()) - blocked_off).max(0);
     let protected = on_it.as_deref().is_some_and(|on_it| {
@@ -912,6 +1031,9 @@ fn damage_taken<const AMPLIFIED: bool>(
     }
     if bulwark_red_pct > 0 {
         taken = (i64::from(taken) * i64::from(100 - i32::from(bulwark_red_pct)) / 100) as i32;
+    }
+    if bristleback_red_pct > 0 {
+        taken = (i64::from(taken) * i64::from(100 - i32::from(bristleback_red_pct)) / 100) as i32;
     }
     if retribution_pct > 0 && !blow.removal {
         taken = (i64::from(taken) * i64::from(100 + retribution_pct) / 100) as i32;

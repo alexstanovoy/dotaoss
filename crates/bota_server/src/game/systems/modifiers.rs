@@ -707,12 +707,20 @@ impl World {
             if self.item_wave_c.reflecting && modifier.source != Some(on) {
                 amp += i32::from(self.item_wave_c.reflect_debuff_amp_pct);
             }
-            modifier.ticks_left = Some(resisted_with_amp(
-                self.stats.get(on),
-                modifier.kind,
-                ticks,
-                amp,
-            ));
+            let mut adjusted = resisted_with_amp(self.stats.get(on), modifier.kind, ticks, amp);
+            if let Some(src) = modifier.source
+                && src != on
+                && hostile(modifier.kind)
+            {
+                let prickly_milli = self.prickly_amp_milli(src, on);
+                if prickly_milli > 0 {
+                    adjusted = ((u64::from(adjusted) * u64::from(100_000 + prickly_milli as u32)
+                        + 50_000)
+                        / 100_000)
+                        .clamp(1, u64::from(u32::MAX)) as u32;
+                }
+            }
+            modifier.ticks_left = Some(adjusted);
         }
         self.store_modifier(on, modifier);
     }
