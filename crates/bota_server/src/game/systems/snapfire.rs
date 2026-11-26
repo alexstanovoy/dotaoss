@@ -79,7 +79,7 @@ impl World {
             .transform
             .get(caster)
             .map_or(Angle::default(), |t| t.facing);
-        let dir = super::item_wave_c::direction_or_facing(from, raw_to, fallback);
+        let dir = super::cast_helpers::unit_dir_or_facing(from, raw_to, fallback);
         let cast_range = self.reach_of(caster, SCATTERBLAST_DATA.cast_range[0]);
         let start_r = self.ab_int(caster, SCATTERBLAST_DATA, "blast_width_initial", level);
         let end_r = self.ab_int(caster, SCATTERBLAST_DATA, "blast_width_end", level);

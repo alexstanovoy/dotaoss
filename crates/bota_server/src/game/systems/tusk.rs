@@ -50,7 +50,7 @@ impl World {
         } else {
             raw_to
         };
-        let dir = super::item_wave_c::direction_or_facing(from, to, fallback);
+        let dir = super::cast_helpers::unit_dir_or_facing(from, to, fallback);
         let speed = self
             .ab_int(caster, ICE_SHARDS_DATA, "shard_speed", level)
             .max(1);

@@ -1,6 +1,7 @@
 mod abaddon;
 mod actions;
 mod alchemist;
+mod ancient_apparition;
 mod antimage;
 mod applied;
 mod area_wave;
@@ -27,6 +28,7 @@ mod dawnbreaker;
 mod dazzle;
 mod death_prophet;
 mod disassemble;
+mod disruptor;
 mod dragon_knight;
 mod drow_ranger;
 mod earthshaker;
@@ -137,10 +139,12 @@ mod wraith_king;
 mod zeus;
 
 pub use alchemist::AlchemistState;
+pub use ancient_apparition::AncientApparitionState;
 pub use applied::*;
 pub use aura::*;
 pub use cast_helpers::*;
 pub use dazzle::*;
+pub use disruptor::DisruptorState;
 #[cfg(test)]
 pub(crate) use econ::fountain_reach;
 pub use gear::*;

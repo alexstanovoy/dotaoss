@@ -32,6 +32,8 @@ pub struct Stats {
     pub damage_to_creeps: i32,
     /// How far it reaches, edge to edge.
     pub attack_range: Fixed,
+    /// The share of attack range supplied by a ready autocast Chilling Touch.
+    pub chilling_touch_range: Fixed,
     /// How far it looks for something to attack.
     pub acquisition: Fixed,
     /// Milliseconds between the starts of two attacks at the base attack

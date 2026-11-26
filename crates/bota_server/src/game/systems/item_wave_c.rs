@@ -397,7 +397,8 @@ impl World {
                 let (Some(u_pos), Some(t_pos)) = (self.pos(user), self.pos(on)) else {
                     return false;
                 };
-                let dir_to_enemy = direction_or_facing(u_pos, t_pos, self.facing_of(user));
+                let dir_to_enemy =
+                    super::cast_helpers::unit_dir_or_facing(u_pos, t_pos, self.facing_of(user));
                 let dir_to_user = Vec2 {
                     x: -dir_to_enemy.x,
                     y: -dir_to_enemy.y,
@@ -450,7 +451,8 @@ impl World {
                 if each == 0 {
                     return true;
                 }
-                let dir_to_enemy = direction_or_facing(u_pos, t_pos, self.facing_of(user));
+                let dir_to_enemy =
+                    super::cast_helpers::unit_dir_or_facing(u_pos, t_pos, self.facing_of(user));
                 let dir_to_user = Vec2 {
                     x: -dir_to_enemy.x,
                     y: -dir_to_enemy.y,
@@ -1791,30 +1793,5 @@ impl World {
         self.transform
             .get(entity)
             .map_or(bota_proto::Angle { brads: 0 }, |t| t.facing)
-    }
-}
-
-/// Normalized integer direction vector (`Fixed`, length ~1.0) from `from` to `to`,
-/// falling back to `fallback_facing` if both points coincide.
-pub(crate) fn direction_or_facing(
-    from: Vec2,
-    to: Vec2,
-    fallback_facing: bota_proto::Angle,
-) -> Vec2 {
-    let dx = i64::from(to.x.raw) - i64::from(from.x.raw);
-    let dy = i64::from(to.y.raw) - i64::from(from.y.raw);
-    let len = bota_core::isqrt64(dx * dx + dy * dy);
-    if len == 0 {
-        let ahead = bota_core::point_ahead(Vec2::ZERO, fallback_facing, Fixed::ONE);
-        return ahead;
-    }
-    let scale = i64::from(Fixed::ONE.raw);
-    Vec2 {
-        x: Fixed {
-            raw: (dx * scale / len) as i32,
-        },
-        y: Fixed {
-            raw: (dy * scale / len) as i32,
-        },
     }
 }

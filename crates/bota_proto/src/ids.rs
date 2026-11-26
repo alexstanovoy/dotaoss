@@ -162,6 +162,10 @@ impl HeroId {
     pub const MAGNATAUR: HeroId = HeroId(62);
     /// Nyx Assassin, the Zealot Scarab.
     pub const NYX_ASSASSIN: HeroId = HeroId(63);
+    /// Ancient Apparition, Kaldr.
+    pub const ANCIENT_APPARITION: HeroId = HeroId(64);
+    /// Disruptor, the Stormcrafter.
+    pub const DISRUPTOR: HeroId = HeroId(65);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -833,6 +837,30 @@ impl AbilityId {
     pub const VENDETTA: AbilityId = AbilityId(458);
     /// Nyx Assassin's Scarab Metabolism (`nyx_assassin_scarab_metabolism`): innate out-of-combat regen and movement speed.
     pub const SCARAB_METABOLISM: AbilityId = AbilityId(459);
+    /// Ancient Apparition's Cold Feet (`ancient_apparition_cold_feet`): Magical DoT that freezes unless the target moves out of break range.
+    pub const COLD_FEET: AbilityId = AbilityId(460);
+    /// Ancient Apparition's Ice Vortex (`ancient_apparition_ice_vortex`): ground zone slowing, dragging, damaging, and reducing Magic Resistance.
+    pub const ICE_VORTEX: AbilityId = AbilityId(461);
+    /// Ancient Apparition's Chilling Touch (`ancient_apparition_chilling_touch`): autocast attack modifier with bonus range, Magical damage, and slow.
+    pub const CHILLING_TOUCH: AbilityId = AbilityId(462);
+    /// Ancient Apparition's Bone Chill (`ancient_apparition_bone_chill`): innate stacking Strength reduction on spell damage.
+    pub const BONE_CHILL: AbilityId = AbilityId(463);
+    /// Ancient Apparition's Ice Blast (`ancient_apparition_ice_blast`): global tracer launching an anti-heal shattering hail blast.
+    pub const ICE_BLAST: AbilityId = AbilityId(464);
+    /// Ancient Apparition's Ice Blast Release (`ancient_apparition_ice_blast_release`): releases the Ice Blast hail projectile at the tracer's position.
+    pub const ICE_BLAST_RELEASE: AbilityId = AbilityId(465);
+    /// Disruptor's Thunder Strike (`disruptor_thunder_strike`): periodic AoE Magical lightning strikes with brief slow and vision.
+    pub const THUNDER_STRIKE: AbilityId = AbilityId(466);
+    /// Disruptor's Glimpse (`disruptor_glimpse`): sends an enemy hero back to their position 4 seconds ago with distance-scaled Magical damage.
+    pub const GLIMPSE: AbilityId = AbilityId(467);
+    /// Disruptor's Kinetic Field (`disruptor_kinetic_field`): delayed circular energy barrier trapping enemies.
+    pub const KINETIC_FIELD: AbilityId = AbilityId(468);
+    /// Disruptor's Kinetic Fence (`disruptor_kinetic_fence`): Shard-granted straight energy wall blocking enemy movement.
+    pub const KINETIC_FENCE: AbilityId = AbilityId(469);
+    /// Disruptor's Electromagnetic Repulsion (`disruptor_electromagnetic_repulsion`): innate damage-threshold AoE knockback and Magical damage.
+    pub const ELECTROMAGNETIC_REPULSION: AbilityId = AbilityId(470);
+    /// Disruptor's Static Storm (`disruptor_static_storm`): ground zone silencing (and with Scepter, muting) enemies with ramping Magical damage.
+    pub const STATIC_STORM: AbilityId = AbilityId(471);
 }
 
 /// Selects one purchasable item.
@@ -2035,6 +2063,24 @@ impl EffectId {
     pub const NYX_VENDETTA_BREAK: EffectId = EffectId(590);
     /// Nyx Assassin's Scarab Metabolism innate buff (`modifier_nyx_assassin_scarab_metabolism`).
     pub const NYX_SCARAB_METABOLISM: EffectId = EffectId(591);
+    /// Ancient Apparition's Bone Chill stacking Strength reduction debuff (`modifier_ancient_apparition_bone_chill_debuff`).
+    pub const BONE_CHILL_DEBUFF: EffectId = EffectId(592);
+    /// Ancient Apparition's Cold Feet countdown debuff (`modifier_cold_feet`).
+    pub const COLD_FEET: EffectId = EffectId(593);
+    /// Ancient Apparition's Cold Feet freeze stun (`modifier_ancientapparition_coldfeet_freeze`).
+    pub const COLD_FEET_FREEZE: EffectId = EffectId(594);
+    /// Ancient Apparition's Ice Vortex slow and Magic Resistance debuff (`modifier_ice_vortex`).
+    pub const ICE_VORTEX: EffectId = EffectId(595);
+    /// Ancient Apparition's Chilling Touch movement slow (`modifier_chilling_touch_super_slow`).
+    pub const CHILLING_TOUCH_SLOW: EffectId = EffectId(596);
+    /// Ancient Apparition's Ice Blast Frostbitten anti-heal, DoT, and shatter debuff (`modifier_ice_blast`).
+    pub const ICE_BLAST: EffectId = EffectId(597);
+    /// Disruptor's Thunder Strike active lightning debuff (`modifier_disruptor_thunder_strike`).
+    pub const THUNDER_STRIKE: EffectId = EffectId(598);
+    /// Disruptor's Thunder Strike brief movement slow (`modifier_disruptor_thunder_strike_slow`).
+    pub const THUNDER_STRIKE_SLOW: EffectId = EffectId(599);
+    /// Disruptor's Static Storm silence (and Scepter mute) debuff (`modifier_disruptor_static_storm`).
+    pub const STATIC_STORM: EffectId = EffectId(600);
 }
 
 /// An index into a unit's ability slots, as listed in

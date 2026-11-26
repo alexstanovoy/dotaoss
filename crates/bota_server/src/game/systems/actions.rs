@@ -8,9 +8,9 @@
 //! is aimed at is in reach.
 
 use bota_core::{
-    BEATS_PER_TICK, Behavior, ItemPotency, ModifierKind, Striker, Talent, ability_def, attack_gain,
-    beats, carried_pierces, cast_point_ms, cross, facing_gap, facing_towards, item_def, kind_def,
-    rules,
+    BEATS_PER_TICK, Behavior, ItemPotency, ModifierKind, Striker, Talent, ability_def,
+    attack_duration, attack_gain, beats, carried_pierces, cast_point_ms, cross, facing_gap,
+    facing_towards, item_def, kind_def, rules,
 };
 use bota_proto::UnitKind;
 use bota_proto::{
@@ -412,6 +412,26 @@ impl World {
             let base = bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied);
             return base + self.burrow_cast_range_bonus(entity, id);
         }
+        if id == bota_proto::AbilityId::COLD_FEET {
+            let r = bota_core::heroes::ancient_apparition::data::ANCIENT_APPARITION_COLD_FEET
+                .cast_range;
+            return r[idx.min(r.len() - 1)];
+        }
+        if id == bota_proto::AbilityId::CHILLING_TOUCH {
+            let atk = self
+                .stats
+                .get(entity)
+                .map_or(0, |s| (s.attack_range - s.chilling_touch_range).to_int());
+            return atk
+                + super::ancient_apparition::chilling_touch_bonus_range(
+                    self.abilities.get(entity),
+                    level,
+                );
+        }
+        if id == bota_proto::AbilityId::GLIMPSE {
+            let r = bota_core::heroes::disruptor::data::DISRUPTOR_GLIMPSE.cast_range;
+            return r[idx.min(r.len() - 1)];
+        }
         bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
     }
 
@@ -430,6 +450,8 @@ impl World {
                     bota_proto::AbilityId::LIQUID_FIRE | bota_proto::AbilityId::LIQUID_ICE
                 ) {
                     self.jakiro_orb_reach(entity, range)
+                } else if id == bota_proto::AbilityId::CHILLING_TOUCH {
+                    range
                 } else {
                     self.reach_of(entity, range)
                 }
@@ -847,6 +869,10 @@ impl World {
                         && !held
                         && !self.disarmed(entity)
                         && stats.damage > 0
+                        && (!self
+                            .pending_cast(entity)
+                            .is_some_and(|cast| self.is_chilling_touch_cast(entity, cast))
+                            || self.taunted(entity))
                         && let Some(on) = attack_target
                         && self.may_swing(entity, on, stats)
                     {
@@ -934,6 +960,12 @@ impl World {
                         return false;
                     }
                     super::cast::CastOutcome::Applied => {
+                        if self.is_chilling_touch_cast(entity, what)
+                            && let Some(launched) = self.action.get(entity)
+                        {
+                            // The cast hook starts the attack cycle in the world row.
+                            action.attack_cooldown = launched.attack_cooldown;
+                        }
                         cast_state(what, ActionPhase::During { progress: over })
                     }
                     super::cast::CastOutcome::Blocked => {
@@ -957,6 +989,20 @@ impl World {
             }
         }
         true
+    }
+
+    fn is_chilling_touch_cast(&self, entity: Entity, what: PendingCast) -> bool {
+        matches!(
+            what,
+            PendingCast::Ability { slot, .. }
+                if self.ability_in(entity, slot) == bota_proto::AbilityId::CHILLING_TOUCH
+        )
+    }
+
+    pub(super) fn attack_ready(&self, entity: Entity) -> bool {
+        self.action
+            .get(entity)
+            .is_some_and(|action| action.attack_cooldown == 0)
     }
 
     /// Starts the cast an entity was ordered to make, once it is in reach
@@ -1003,6 +1049,7 @@ impl World {
             .is_some_and(|a| a.attack_cooldown > 0);
         if self.cast_out_of_reach(entity)
             || burning_spear_wait
+            || (self.is_chilling_touch_cast(entity, pending) && !self.attack_ready(entity))
             || self.held(entity)
             || self.feared(entity)
             || (self.taunted(entity) && !oo_in_duel)
@@ -1171,6 +1218,19 @@ impl World {
 
     /// How long a cast holds the body. Absent when the slot holds nothing.
     fn timing_of(&self, entity: Entity, what: PendingCast) -> Option<Timing> {
+        if self.is_chilling_touch_cast(entity, what) {
+            let stats = self.stats.get(entity)?;
+            let bonus =
+                self.shadow_strike_attack_speed_bonus(entity, self.unit_aimed_at(what.target()));
+            return Some(Timing {
+                point: attack_duration(
+                    stats.attack_point,
+                    stats.attack_speed + Fixed::from_int(bonus),
+                ),
+                backswing: 0,
+                duration: 0,
+            });
+        }
         let (point, backswing, duration) = match what {
             PendingCast::Ability { slot, target } => {
                 let id = self.ability_in(entity, slot);
@@ -1749,6 +1809,7 @@ impl World {
                 Self::maybe_consume_hammer_of_purity,
                 Self::maybe_consume_jakiro_orb,
                 Self::maybe_consume_burning_spear,
+                Self::maybe_consume_chilling_touch,
             ] {
                 let effect = consume(self, attacker, on);
                 if effect != HitEffect::None {

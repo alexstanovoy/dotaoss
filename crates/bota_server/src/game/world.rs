@@ -305,6 +305,13 @@ world_tables! {
         pub magnataur: crate::game::MagnataurState = crate::game::MagnataurState::default();
         /// Runtime state for Nyx Assassin (Impale, Spiked Carapace, Scarab Metabolism). Empty by default (zero bytes in StateHash).
         pub nyx: crate::game::NyxAssassinState = crate::game::NyxAssassinState::default();
+        /// Active Ancient Apparition Ice Blast tracers, hail projectiles, and Ice Vortices.
+        /// Empty by default (zero bytes in StateHash).
+        pub ancient_apparition: crate::game::AncientApparitionState =
+            crate::game::AncientApparitionState::default();
+        /// Active Disruptor Glimpse history/travels, Kinetic barriers, Static Storms, and Repulsion.
+        /// Empty by default (zero bytes in StateHash).
+        pub disruptor: crate::game::DisruptorState = crate::game::DisruptorState::default();
     }
 
     body {
@@ -946,6 +953,8 @@ impl World {
         self.teardown_life_stealer(entity, reset);
         self.teardown_magnataur(entity, full);
         self.teardown_nyx_assassin(entity, full);
+        self.teardown_ancient_apparition(entity, full);
+        self.teardown_disruptor(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1548,6 +1557,8 @@ impl World {
         self.tick_life_stealer();
         self.tick_magnataur();
         self.tick_nyx_assassin();
+        self.tick_ancient_apparition();
+        self.tick_disruptor();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1629,6 +1640,7 @@ impl World {
             broken_regalia: &self.neutral_items_rt.broken_regalia,
             out_of_lane_creeps: &out_of_lane_creeps,
             only,
+            wtf: self.wtf,
         });
         for s in &self.timed_summons.0 {
             if s.fixed_hits.is_some_and(|h| h > 0)
@@ -1868,6 +1880,7 @@ impl World {
     /// eased apart.
     fn step_movement(&mut self) {
         self.landing_hold.clear();
+        let barrier_starts = self.disruptor_barrier_starts();
         let intent = self.scope(Phase::MovementIntent);
         self.tick_jungle();
         self.tick_neutral_spells();
@@ -1878,6 +1891,7 @@ impl World {
         self.enforce_pounce_leashes();
         self.enforce_arena_of_blood();
         self.enforce_drow_glaciers();
+        self.enforce_disruptor_barriers(&barrier_starts);
     }
 
     /// Attack orders tended, pools regenerated, actions run, missiles flown; what they told of goes into the tick's events.
@@ -1940,6 +1954,11 @@ impl World {
         self.on_damage_bristleback(&felt);
         self.on_damage_landed_neutral(&felt);
         self.on_damage_warlock(&felt);
+        if !self.hits.is_empty() {
+            felt.extend(self.feel_hits());
+        }
+        self.on_damage_ancient_apparition(&felt);
+        self.on_damage_disruptor(&felt);
         if !self.hits.is_empty() {
             felt.extend(self.feel_hits());
         }

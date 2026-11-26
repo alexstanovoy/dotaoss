@@ -362,6 +362,8 @@ pub enum HitEffect {
     LilShredder { armor_tenths: i16, armor_ticks: u32 },
     /// Huskar's Burning Spear orb riding on an attack projectile.
     BurningSpear { level: u8 },
+    /// Ancient Apparition's Chilling Touch orb riding on an attack projectile.
+    ChillingTouch { level: u8 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -523,6 +525,10 @@ impl StateHash for HitEffect {
             }
             HitEffect::BurningSpear { level } => {
                 fnv.u8(18);
+                level.state_hash(fnv);
+            }
+            HitEffect::ChillingTouch { level } => {
+                fnv.u8(19);
                 level.state_hash(fnv);
             }
         }

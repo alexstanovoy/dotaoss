@@ -113,6 +113,7 @@ pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> b
         | ModifierKind::SonicWaveDamage { .. }
         | ModifierKind::SonicWaveKnockback { .. }
         | ModifierKind::CounterHelixDamageReduction { .. }
+        | ModifierKind::IceBlast { .. }
         | ModifierKind::ViperStrike { .. }
         | ModifierKind::EssenceShiftDebuff
         | ModifierKind::HeartstopperAura { .. }

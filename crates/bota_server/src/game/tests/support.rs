@@ -25,6 +25,7 @@ pub(crate) fn stats() -> Stats {
         mana_regen: Fixed::ZERO,
         damage: 0,
         attack_range: Fixed::ZERO,
+        chilling_touch_range: Fixed::ZERO,
         acquisition: Fixed::ZERO,
         attack_time: 1000,
         attack_speed: Fixed::from_int(100),

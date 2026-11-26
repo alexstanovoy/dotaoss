@@ -506,12 +506,15 @@ impl World {
         self.modifiers.get(entity).is_some_and(|on_it| {
             on_it.active().any(|held| {
                 !crate::game::modifier_suppressed_by_immunity(held, immune)
-                    && (matches!(held.kind, ModifierKind::PounceLeash { .. })
-                        || matches!(
-                            held.kind,
-                            ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
-                                if flags.has(bota_core::ModFlags::LEASHED)
-                        ))
+                    && (matches!(
+                        held.kind,
+                        ModifierKind::PounceLeash { .. }
+                            | ModifierKind::ColdFeet { leashed: true, .. }
+                    ) || matches!(
+                        held.kind,
+                        ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
+                            if flags.has(bota_core::ModFlags::LEASHED)
+                    ))
             })
         })
     }

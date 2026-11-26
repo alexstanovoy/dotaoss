@@ -1567,3 +1567,27 @@ effect 588 live modifier_nyx_assassin_vendetta
 effect 589 live modifier_nyx_assassin_vendetta_fast
 effect 590 live modifier_nyx_assassin_vendetta_break
 effect 591 live modifier_nyx_assassin_scarab_metabolism
+
+hero 64 live npc_dota_hero_ancient_apparition
+ability 460 live ancient_apparition_cold_feet
+ability 461 live ancient_apparition_ice_vortex
+ability 462 live ancient_apparition_chilling_touch
+ability 463 live ancient_apparition_bone_chill
+ability 464 live ancient_apparition_ice_blast
+ability 465 live ancient_apparition_ice_blast_release
+effect 592 live modifier_ancient_apparition_bone_chill_debuff
+effect 593 live modifier_cold_feet
+effect 594 live modifier_ancientapparition_coldfeet_freeze
+effect 595 live modifier_ice_vortex
+effect 596 live modifier_chilling_touch_super_slow
+effect 597 live modifier_ice_blast
+hero 65 live npc_dota_hero_disruptor
+ability 466 live disruptor_thunder_strike
+ability 467 live disruptor_glimpse
+ability 468 live disruptor_kinetic_field
+ability 469 live disruptor_kinetic_fence
+ability 470 live disruptor_electromagnetic_repulsion
+ability 471 live disruptor_static_storm
+effect 598 live modifier_disruptor_thunder_strike
+effect 599 live modifier_disruptor_thunder_strike_slow
+effect 600 live modifier_disruptor_static_storm

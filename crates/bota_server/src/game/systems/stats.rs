@@ -16,6 +16,7 @@ use crate::game::{
     Upgrades, disabled_in, has_debuff_immunity, modifier_suppressed_by_immunity,
 };
 
+use super::ancient_apparition::{chilling_touch_autocast_ready, chilling_touch_bonus_range};
 use super::grenade::grenade_of;
 
 /// What working out stats reads and writes.
@@ -55,6 +56,7 @@ pub struct StatsCx<'a> {
     /// The one entity to rewrite, for one whose stats change within a tick (an item used that
     /// turns it ethereal); absent for every entity.
     pub only: Option<Entity>,
+    pub wtf: bool,
 }
 
 /// Rewrites every entity's [`Stats`] from the kind of unit it is, how far it
@@ -87,6 +89,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         broken_regalia,
         out_of_lane_creeps,
         only,
+        wtf,
     } = cx;
     for entity in entities
         .iter()
@@ -407,6 +410,17 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                         let pct_milli = (2500 + 100 * hero_lvl) * i32::from(stacks);
                         now.attributes.agility += base_agi * Fixed::from_ratio(pct_milli, 100_000);
                     }
+                }
+                ModifierKind::BoneChill {
+                    stacks,
+                    str_loss_milli,
+                    ..
+                } => {
+                    let loss = Fixed::from_ratio(
+                        i32::from(stacks).saturating_mul(i32::from(str_loss_milli)),
+                        1000,
+                    );
+                    now.attributes.strength = (now.attributes.strength - loss).max(Fixed::ZERO);
                 }
                 _ => {}
             }
@@ -1345,6 +1359,19 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             } else {
                 regen.mana
             };
+        if let (Some(book), Some(pool)) = (book, mana.get(entity))
+            && !illusion
+            && let Some((level, _)) = chilling_touch_autocast_ready(
+                book,
+                pool.mana,
+                if wtf { 0 } else { now.mana_cost_rate_bp.max(1) },
+            )
+            && !working().any(|held| held.kind.controls(bota_core::Control::Silence))
+        {
+            now.chilling_touch_range =
+                Fixed::from_int(chilling_touch_bonus_range(Some(book), level));
+            now.attack_range += now.chilling_touch_range;
+        }
         stats.insert(entity, now);
     }
 }
@@ -2475,6 +2502,23 @@ fn add_modifiers<'a>(
                 sums.bonus_damage += kept(wearer.illusion, i32::from(bonus_damage));
                 now.attack_speed += Fixed::from_int(i32::from(bonus_as));
             }
+            ModifierKind::BoneChill {
+                stacks, slow_pct, ..
+            } => {
+                if stacks > 0 && slow_pct > 0 {
+                    let total = (i32::from(stacks) * i32::from(slow_pct)).min(100);
+                    sums.pace.change(-total);
+                }
+            }
+            ModifierKind::ColdFeet { slow_pct, .. } => {
+                if slow_pct > 0 {
+                    sums.pace.change(-i32::from(slow_pct));
+                }
+            }
+            ModifierKind::IceBlast { .. } => {
+                sums.restoration_factor_bp = 0;
+            }
+            ModifierKind::ThunderStrike { .. } => {}
             ModifierKind::SpellBlock
             | ModifierKind::EchoShell
             | ModifierKind::SoulHeal { .. }
@@ -2917,6 +2961,7 @@ fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
         damage_spread: kind.damage_spread,
         damage_to_creeps: 0,
         attack_range: Fixed::from_int(kind.attack_range),
+        chilling_touch_range: Fixed::ZERO,
         acquisition: Fixed::from_int(kind.acquisition),
         attack_time: kind.attack_time,
         attack_speed: Fixed::from_int(kind.attack_speed + up.attack_speed),

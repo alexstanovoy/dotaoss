@@ -777,7 +777,7 @@ impl World {
         let (Some(u_pos), Some(t_pos)) = (self.pos(user), self.pos(on)) else {
             return false;
         };
-        let dir = super::item_wave_c::direction_or_facing(u_pos, t_pos, self.facing_of(user));
+        let dir = super::cast_helpers::unit_dir_or_facing(u_pos, t_pos, self.facing_of(user));
         let push_len = def.value_int("push_length").max(1);
         let push_ticks = def.value_ticks("push_duration").max(1);
         self.start_linear_push(user, item, on, Some(dir), push_len, push_ticks)

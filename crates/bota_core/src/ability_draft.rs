@@ -66,6 +66,7 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::FOCUSFIRE_CANCEL
             | AbilityId::CONSUME
             | AbilityId::UNBURROW
+            | AbilityId::ICE_BLAST_RELEASE
     )
 }
 
@@ -143,6 +144,7 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::FOCUSFIRE => &[AbilityId::FOCUSFIRE_CANCEL],
         AbilityId::INFEST => &[AbilityId::CONSUME],
         AbilityId::BURROW => &[AbilityId::UNBURROW],
+        AbilityId::ICE_BLAST => &[AbilityId::ICE_BLAST_RELEASE],
         _ => &[],
     }
 }
@@ -204,6 +206,7 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
             Some(AbilityId::BERSERK_POTION)
         }
         AbilityId::FOCUSFIRE | AbilityId::WINDRUN => Some(AbilityId::GALE_FORCE),
+        AbilityId::KINETIC_FIELD | AbilityId::STATIC_STORM => Some(AbilityId::KINETIC_FENCE),
         _ => None,
     }
 }
@@ -749,6 +752,37 @@ mod tests {
         assert_eq!(
             linked_sub_abilities(AbilityId::BURROW),
             &[AbilityId::UNBURROW]
+        );
+    }
+    #[test]
+    fn ancient_apparition_and_disruptor_keep_their_linked_and_upgrade_abilities() {
+        let aa = draftable_kit(HeroId::ANCIENT_APPARITION).expect("aa pool");
+        assert_eq!(
+            aa.basics,
+            [
+                AbilityId::COLD_FEET,
+                AbilityId::ICE_VORTEX,
+                AbilityId::CHILLING_TOUCH,
+            ]
+        );
+        assert_eq!(aa.ultimate, AbilityId::ICE_BLAST);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::ICE_BLAST),
+            &[AbilityId::ICE_BLAST_RELEASE]
+        );
+        let dis = draftable_kit(HeroId::DISRUPTOR).expect("disruptor pool");
+        assert_eq!(
+            dis.basics,
+            [
+                AbilityId::THUNDER_STRIKE,
+                AbilityId::GLIMPSE,
+                AbilityId::KINETIC_FIELD,
+            ]
+        );
+        assert_eq!(dis.ultimate, AbilityId::STATIC_STORM);
+        assert_eq!(
+            shard_granted_ability(AbilityId::KINETIC_FIELD),
+            Some(AbilityId::KINETIC_FENCE)
         );
     }
 }

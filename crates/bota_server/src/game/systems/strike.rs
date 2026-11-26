@@ -1114,6 +1114,7 @@ impl World {
                 self.on_attack_landed_tusk(by, on, blow.effect);
                 self.on_attack_landed_snapfire(by, on, blow.effect);
                 self.on_attack_landed_huskar(by, on, blow.effect);
+                self.on_attack_landed_ancient_apparition(by, on, blow.effect);
             }
             let force_behind = self.wears(by, ModifierKind::TricksOfTheTradePhase);
             self.apply_backstab_hit(by, on, force_behind);

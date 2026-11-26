@@ -1156,6 +1156,53 @@ macro_rules! with_modifier_kinds {
                 bonus_ms_pct: u8,
                 disarmed: bool,
             },
+            265 =>
+            /// Ancient Apparition's Bone Chill stacking Strength reduction and optional L15R slow
+            /// (`modifier_ancient_apparition_bone_chill_debuff`).
+            BoneChill {
+                stacks: u16,
+                str_loss_milli: u16,
+                slow_pct: u8,
+            },
+            266 =>
+            /// Ancient Apparition's Cold Feet countdown debuff (`modifier_cold_feet`): deals
+            /// periodic Magical damage, slows, optionally leashes, and freezes if unbroken.
+            ColdFeet {
+                origin_x: i32,
+                origin_y: i32,
+                break_dist: u16,
+                dps: u16,
+                slow_pct: u8,
+                stun_ticks: u16,
+                leashed: bool,
+                since: u32,
+                damage_amp_bp: i32,
+            },
+            267 =>
+            /// Ancient Apparition's Ice Blast Frostbitten debuff (`modifier_ice_blast`): pierces
+            /// Debuff Immunity, prevents all healing/regen, deals Magical DoT, and shatters below
+            /// `kill_pct`% max HP.
+            IceBlast {
+                dps: u16,
+                kill_pct: u8,
+                since: u32,
+                damage_amp_bp: i32,
+            },
+            268 =>
+            /// Disruptor's Thunder Strike debuff (`modifier_disruptor_thunder_strike`): periodically
+            /// strikes in an AoE around the wearer for Magical damage, brief slow, and vision.
+            ThunderStrike {
+                strikes_left: u8,
+                strike_idx: u8,
+                interval_ticks: u16,
+                next_strike_in: u16,
+                damage: u16,
+                bonus_per_strike: u16,
+                radius: u16,
+                slow_pct: u8,
+                slow_ticks: u16,
+                damage_amp_bp: i32,
+            },
         }
     };
 }
@@ -1408,6 +1455,10 @@ impl ModifierKind {
             ModifierKind::Omnislash { .. } => EffectId::OMNISLASH,
             ModifierKind::EarthshockHop { .. } => EffectId::EARTHSHOCK_MOVE,
             ModifierKind::InfestHost { .. } => EffectId::INFEST_EFFECT,
+            ModifierKind::BoneChill { .. } => EffectId::BONE_CHILL_DEBUFF,
+            ModifierKind::ColdFeet { .. } => EffectId::COLD_FEET,
+            ModifierKind::IceBlast { .. } => EffectId::ICE_BLAST,
+            ModifierKind::ThunderStrike { .. } => EffectId::THUNDER_STRIKE,
         }
     }
 
@@ -1449,6 +1500,7 @@ impl ModifierKind {
                 dispel: crate::Dispel::No,
                 ..
             } | ModifierKind::SilverEdgeBreak
+                | ModifierKind::IceBlast { .. }
         )
     }
 
@@ -1724,6 +1776,13 @@ impl ModifierKind {
             ModifierKind::BattleHunger { facing_away, .. } => {
                 StatusFlags::DOT | if facing_away { StatusFlags::SLOWED } else { 0 }
             }
+            ModifierKind::BoneChill {
+                stacks, slow_pct, ..
+            } if stacks > 0 && slow_pct > 0 => StatusFlags::SLOWED,
+            ModifierKind::ColdFeet { slow_pct, .. } => {
+                StatusFlags::DOT | if slow_pct > 0 { StatusFlags::SLOWED } else { 0 }
+            }
+            ModifierKind::IceBlast { .. } | ModifierKind::ThunderStrike { .. } => StatusFlags::DOT,
             ModifierKind::Feared => StatusFlags::FEARED,
             ModifierKind::BloodGrenade { .. } | ModifierKind::BloodslingerDebuff { .. } => {
                 StatusFlags::SLOWED | StatusFlags::DOT
@@ -1813,7 +1872,9 @@ impl ModifierKind {
             | ModifierKind::ConsecratedBarrier { left, .. } => {
                 Some(if left > 0 { left as u32 } else { 0 })
             }
-            ModifierKind::Stacks { stacks, .. } => Some(stacks as u32),
+            ModifierKind::Stacks { stacks, .. } | ModifierKind::BoneChill { stacks, .. } => {
+                Some(stacks as u32)
+            }
             ModifierKind::HurricanePikeRange { attacks_left, .. } => Some(attacks_left as u32),
             ModifierKind::ItemInvis {
                 magic_barrier_left, ..

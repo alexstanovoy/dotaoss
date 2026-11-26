@@ -1007,6 +1007,9 @@ impl World {
         let Some(held) = book.slot(slot) else {
             return;
         };
+        if held.id == bota_proto::AbilityId::ICE_BLAST_RELEASE {
+            return;
+        }
         let group = bota_core::learn_group(held.id);
         let raisable = bota_core::ability_def(held.id)
             .is_some_and(|def| def.granted_at.is_none() && held.level < def.max_level);

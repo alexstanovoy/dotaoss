@@ -1,11 +1,22 @@
 //! Reusable cast validation, target spell-shield resolution, and deterministic spatial queries.
 
-use bota_core::{ability_def, isqrt64, kind_def, rules, segment_distance_squared};
+use bota_core::{
+    ability_def, isqrt64, kind_def, point_ahead, point_along, rules, segment_distance_squared,
+};
 use bota_proto::{AbilityId, Angle, Fixed, Target, Team, Vec2};
 
 use super::ground_wave::unit_dir_milli;
 use crate::engine::Entity;
 use crate::game::{World, wire_id};
+
+/// Unit vector from `from` to `to`, or along `facing` when they coincide.
+pub(super) fn unit_dir_or_facing(from: Vec2, to: Vec2, facing: Angle) -> Vec2 {
+    if from == to {
+        point_ahead(Vec2::ZERO, facing, Fixed::ONE)
+    } else {
+        point_along(Vec2::ZERO, to - from, Fixed::ONE)
+    }
+}
 
 /// Validated unit-target cast context returned by [`World::validate_unit_cast`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

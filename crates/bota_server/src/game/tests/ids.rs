@@ -534,6 +534,40 @@ fn every_modifier() -> Vec<ModifierKind> {
             bonus_ms_pct: 15,
             disarmed: false,
         },
+        ModifierKind::BoneChill {
+            stacks: 2,
+            str_loss_milli: 200,
+            slow_pct: 0,
+        },
+        ModifierKind::ColdFeet {
+            origin_x: 0,
+            origin_y: 0,
+            break_dist: 725,
+            dps: 25,
+            slow_pct: 4,
+            stun_ticks: 54,
+            leashed: false,
+            since: 0,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::IceBlast {
+            dps: 12,
+            kill_pct: 12,
+            since: 0,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::ThunderStrike {
+            strikes_left: 3,
+            strike_idx: 1,
+            interval_ticks: 60,
+            next_strike_in: 60,
+            damage: 30,
+            bonus_per_strike: 0,
+            radius: 260,
+            slow_pct: 100,
+            slow_ticks: 9,
+            damage_amp_bp: 10_000,
+        },
     ];
     every.extend(
         [
@@ -758,6 +792,11 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::NYX_VENDETTA_FAST,
             EffectId::NYX_VENDETTA_BREAK,
             EffectId::NYX_SCARAB_METABOLISM,
+            EffectId::COLD_FEET_FREEZE,
+            EffectId::ICE_VORTEX,
+            EffectId::CHILLING_TOUCH_SLOW,
+            EffectId::THUNDER_STRIKE_SLOW,
+            EffectId::STATIC_STORM,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {
@@ -1179,6 +1218,10 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::Omnislash { .. }
             | ModifierKind::EarthshockHop { .. }
             | ModifierKind::InfestHost { .. }
+            | ModifierKind::BoneChill { .. }
+            | ModifierKind::ColdFeet { .. }
+            | ModifierKind::IceBlast { .. }
+            | ModifierKind::ThunderStrike { .. }
             | ModifierKind::SilverEdgeBreak
             | ModifierKind::StatMod { .. }
             | ModifierKind::Periodic { .. }
@@ -1447,6 +1490,10 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ("Omnislash", "modifier_juggernaut_omnislash"),
     ("EarthshockHop", "modifier_ursa_earthshock_move"),
     ("InfestHost", "modifier_life_stealer_infest_effect"),
+    ("BoneChill", "modifier_ancient_apparition_bone_chill_debuff"),
+    ("ColdFeet", "modifier_cold_feet"),
+    ("IceBlast", "modifier_ice_blast"),
+    ("ThunderStrike", "modifier_disruptor_thunder_strike"),
 ];
 
 /// A value's variant name, as its `Debug` spells it.

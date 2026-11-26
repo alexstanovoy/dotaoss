@@ -32,6 +32,7 @@
 
 pub mod abaddon;
 pub mod alchemist;
+pub mod ancient_apparition;
 pub mod antimage;
 pub mod axe;
 pub mod bloodseeker;
@@ -44,6 +45,7 @@ pub mod dark_seer;
 pub mod dawnbreaker;
 pub mod dazzle;
 pub mod death_prophet;
+pub mod disruptor;
 pub mod dragon_knight;
 pub mod drow_ranger;
 pub mod earthshaker;
@@ -175,6 +177,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     life_stealer::HERO,
     magnataur::HERO,
     nyx_assassin::HERO,
+    ancient_apparition::HERO,
+    disruptor::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

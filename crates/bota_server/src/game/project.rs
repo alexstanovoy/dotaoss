@@ -1237,6 +1237,9 @@ impl World {
         {
             return false;
         }
+        if held.id == AbilityId::ICE_BLAST_RELEASE && !self.has_ice_blast_tracer(entity) {
+            return false;
+        }
         if held.level == 0
             && !(held.id == AbilityId::BURROW && self.is_burrowed(entity))
             && (held.id == AbilityId::SIDE_GUNNER

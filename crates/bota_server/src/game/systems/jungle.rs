@@ -402,7 +402,7 @@ impl World {
         if ai.going_home || ai.fleeing.is_some() || !self.alive(creep) {
             return;
         }
-        let away = super::item_wave_c::direction_or_facing(attacker, at, self.facing_of(creep));
+        let away = super::cast_helpers::unit_dir_or_facing(attacker, at, self.facing_of(creep));
         let destination = bota_core::clamp_to_map(at + away * rules::units(policy.guard));
         ai.fleeing = Some((destination, self.tick.saturating_add(policy.short_window)));
         ai.roused_by = None;
