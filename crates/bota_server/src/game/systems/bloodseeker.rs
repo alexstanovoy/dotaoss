@@ -576,6 +576,7 @@ impl World {
                     flags: ModFlags::REVEALED,
                 };
                 self.apply_ability_mod(enemy, vis_mod, Some(owner), Ab::THIRST, Some(2));
+                self.refresh_stats_of(enemy);
             }
         }
 
@@ -591,24 +592,29 @@ impl World {
                 flags: ModFlags::NONE,
             };
             self.apply_ability_mod(owner, speed_mod, Some(owner), Ab::THIRST, Some(2));
-        } else if self.has_effect(owner, Ef::BLOODSEEKER_THIRST_SPEED) {
-            self.remove_modifiers_where(owner, RemovalReason::Teardown, |h| {
-                h.kind.effect_id() == Ef::BLOODSEEKER_THIRST_SPEED
-            });
+            self.refresh_stats_of(owner);
+        } else {
+            self.clear_thirst_speed(owner);
+        }
+    }
+
+    fn clear_thirst_speed(&mut self, owner: Entity) {
+        if self.remove_modifiers_where(owner, RemovalReason::Teardown, |h| {
+            h.kind.effect_id() == Ef::BLOODSEEKER_THIRST_SPEED
+        }) > 0
+        {
+            self.refresh_stats_of(owner);
         }
     }
 
     fn clear_broken_thirst(&mut self, owner: Entity, candidates: &[Entity]) {
-        if self.has_effect(owner, Ef::BLOODSEEKER_THIRST_SPEED) {
-            self.remove_modifiers_where(owner, RemovalReason::Teardown, |h| {
-                h.kind.effect_id() == Ef::BLOODSEEKER_THIRST_SPEED
-            });
-        }
+        self.clear_thirst_speed(owner);
         for &enemy in candidates {
-            if self.has_effect(enemy, Ef::BLOODSEEKER_THIRST_VISION) {
-                self.remove_modifiers_where(enemy, RemovalReason::Teardown, |h| {
-                    h.kind.effect_id() == Ef::BLOODSEEKER_THIRST_VISION && h.source == Some(owner)
-                });
+            if self.remove_modifiers_where(enemy, RemovalReason::Teardown, |h| {
+                h.kind.effect_id() == Ef::BLOODSEEKER_THIRST_VISION && h.source == Some(owner)
+            }) > 0
+            {
+                self.refresh_stats_of(enemy);
             }
         }
     }

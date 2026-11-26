@@ -931,12 +931,20 @@ impl World {
                 }
                 inner_limit
             } else {
-                if !pos.within(field.center, outer_limit) {
+                // An arc can cross both sides of the ring in one tick.
+                if !pos.within(field.center, outer_limit)
+                    && segment_distance_squared(field.center, prev_pos, pos)
+                        > field.radius.squared_raw()
+                {
                     continue;
                 }
                 outer_limit
             };
-            let toward = if pos == field.center { prev_pos } else { pos };
+            let toward = if !was_in && (inside(pos) || !pos.within(field.center, outer_limit)) {
+                prev_pos
+            } else {
+                pos
+            };
             let clamped = point_along(field.center, toward, limit);
             self.place_at_barrier(unit, prev_pos, clamped, |at| inside(at) == was_in);
             if field.strike_on_touch
@@ -1259,7 +1267,7 @@ impl World {
     /// damage within 7s triggers a cooldown-gated AoE Magical blast and knockback around Disruptor.
     pub(crate) fn on_damage_disruptor(&mut self, felt: &[Landed]) {
         for blow in felt {
-            if blow.dealt <= 0 {
+            if blow.amount <= 0 || blow.removal {
                 continue;
             }
             let target = blow.target;
@@ -1273,7 +1281,7 @@ impl World {
             if blow.source.is_some_and(|src| !self.foes(src, target)) {
                 continue;
             }
-            if self.charge_repulsion(target, blow.dealt)
+            if self.charge_repulsion(target, blow.amount)
                 && let Some(origin) = self.pos(target)
             {
                 let radius = self.ab_int(

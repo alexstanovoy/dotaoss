@@ -770,6 +770,7 @@ impl World {
                     flags: ModFlags::NONE,
                 };
                 self.apply_ability_mod(v, debuff, Some(u), Ab::FORTUNE_FAVORS_THE_BOLD, Some(15));
+                self.refresh_stats_of(v);
             }
         }
     }
@@ -997,7 +998,7 @@ impl World {
             lvl
         };
         let stun_ticks = self.ab_ticks(caster, data, "stun_duration", stun_level);
-        let damage = self.roll_collision_damage(caster, roll_level);
+        let damage = self.roll_collision_damage(caster, roll_level, ability == Ab::GYROSHELL);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
         for victim in self.enemies_in_radius(caster, pos, radius, true) {
             let still_stunned = self.modifiers.get(victim).is_some_and(|modifiers| {
@@ -1027,14 +1028,17 @@ impl World {
         }
     }
 
-    fn roll_collision_damage(&self, caster: Entity, roll_level: u8) -> i32 {
+    fn roll_collision_damage(&self, caster: Entity, roll_level: u8, include_attack: bool) -> i32 {
         let Some(level) = roll_level.checked_sub(1).map(usize::from) else {
             return 0;
         };
         let data = &PANGOLIER_GYROSHELL;
+        let base = self.ab_int(caster, data, "AbilityDamage", level);
+        if !include_attack {
+            return base;
+        }
         let attack = self.stats.get(caster).map_or(0, |stats| stats.damage);
-        self.ab_int(caster, data, "AbilityDamage", level)
-            + attack * self.ab_int(caster, data, "damage_pct", level) / 100
+        base + attack * self.ab_int(caster, data, "damage_pct", level) / 100
     }
 
     fn advance_roll(

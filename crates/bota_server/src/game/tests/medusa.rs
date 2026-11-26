@@ -624,3 +624,20 @@ fn medusa_stone_gaze_petrified_illusion_is_buried_cleanly() {
         "Petrified illusion must be killed and buried through feel_hits -> bury, not left at 0 HP"
     );
 }
+
+#[test]
+fn stone_gaze_facing_applies_both_slows_before_the_global_stats_pass() {
+    let mut f = medusa_arena(300);
+    set_medusa_skills(&mut f, 18, 0, 0, 0, 3);
+    f.world.transform.get_mut(f.foe).unwrap().facing = Angle { brads: 32_768 };
+    let base = stats_of(&f.world, f.foe);
+    let slot = slot_of(&f.world, f.hero, AbilityId::STONE_GAZE);
+    assert!(
+        f.world
+            .begin_ability(f.hero, bota_proto::AbilitySlot(slot), Target::None)
+    );
+    f.world.tick_medusa();
+    let slowed = stats_of(&f.world, f.foe);
+    assert!(slowed.move_speed < base.move_speed);
+    assert!(slowed.attack_speed < base.attack_speed);
+}

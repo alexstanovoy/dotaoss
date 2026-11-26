@@ -601,14 +601,13 @@ impl World {
         if self.medusa.stone_gazes.is_empty() {
             return;
         }
-        let gazes = std::mem::take(&mut self.medusa.stone_gazes);
-        let mut kept = Vec::with_capacity(gazes.len());
-        for mut g in gazes {
+        let mut gazes = std::mem::take(&mut self.medusa.stone_gazes);
+        gazes.retain_mut(|g| {
             if g.remaining_ticks == 0 || !self.alive(g.owner) {
-                continue;
+                return false;
             }
             let Some(mpos) = self.pos(g.owner) else {
-                continue;
+                return false;
             };
             g.remaining_ticks -= 1;
             let enemies = self.enemies_in_radius(g.owner, mpos, g.radius, true);
@@ -619,10 +618,10 @@ impl World {
                 let Some(et) = self.transform.get(enemy).copied() else {
                     continue;
                 };
-                let facing_medusa = et.pos == mpos
-                    || facing_gap(et.facing, facing_towards(et.pos, mpos))
-                        <= STONE_GAZE_HALF_ANGLE_BRADS;
-                if !facing_medusa {
+                if et.pos != mpos
+                    && facing_gap(et.facing, facing_towards(et.pos, mpos))
+                        > STONE_GAZE_HALF_ANGLE_BRADS
+                {
                     continue;
                 }
                 self.apply_ability_mod(
@@ -658,13 +657,13 @@ impl World {
                         h.kind.effect_id() == Ef::STONE_GAZE_FACING && h.source == Some(g.owner)
                     });
                     self.apply_stone_gaze_petrify(g.owner, enemy, g.stone_ticks);
+                } else {
+                    self.refresh_stats_of(enemy);
                 }
             }
-            if g.remaining_ticks > 0 {
-                kept.push(g);
-            }
-        }
-        self.medusa.stone_gazes = kept;
+            g.remaining_ticks > 0
+        });
+        self.medusa.stone_gazes = gazes;
     }
 
     fn apply_stone_gaze_petrify(&mut self, caster: Entity, target: Entity, stone_ticks: u32) {

@@ -708,3 +708,54 @@ fn dead_in_the_water_anchor_and_fish_are_visible_without_true_sight_and_destruct
         "destroying the anchor via Order::Attack must remove the Dead in the Water leash"
     );
 }
+
+#[test]
+fn kraken_shell_counts_player_damage_from_either_team_and_self() {
+    use super::support::{put_from, put_on};
+
+    let mut f = HeroTestFixture::new(HeroId::TIDEHUNTER, 1500);
+    set_tide_skills(&mut f, 20, 0, 4, 0, 0);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::LION, (1400, 0));
+    let roshan = f.world.spawn_unit(
+        &bota_core::ROSHAN,
+        Team::Neutral,
+        f.mid + Vec2::from_ints(1700, 0),
+    );
+    let max_hp = stats_of(&f.world, f.hero).max_hp;
+    put_on(
+        &mut f.world,
+        f.hero,
+        ModifierKind::Barrier {
+            effect: EffectId::RUNE_SHIELD,
+            dispel: bota_core::Dispel::No,
+            kind: bota_core::BarrierKind::All,
+            remaining: 500,
+        },
+        100,
+    );
+
+    for (source, removal, reflected, absorbed, cleanses) in [
+        (f.foe, false, false, true, false),
+        (f.foe, true, false, false, false),
+        (roshan, false, false, false, false),
+        (ally, false, false, false, true),
+        (f.hero, false, false, false, true),
+        (f.foe, false, true, false, true),
+        (f.foe, false, false, false, true),
+    ] {
+        put_from(&mut f.world, f.hero, ModifierKind::Stunned, f.foe, 100);
+        f.world.health.get_mut(f.hero).unwrap().hp = max_hp;
+        let mut hit =
+            crate::game::Hit::spell(Some(source), None, f.hero, 500, DamageKind::Pure, 10_000);
+        hit.removal = removal;
+        hit.reflected = reflected;
+        f.world.hits.push_back(hit);
+        f.step(1);
+        assert_eq!(f.hp(f.hero) < max_hp, !absorbed);
+        assert_eq!(
+            f.world.held(f.hero),
+            !cleanses,
+            "source {source:?}, removal {removal}, reflected {reflected}, absorbed {absorbed}"
+        );
+    }
+}

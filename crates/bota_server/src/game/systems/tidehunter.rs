@@ -142,14 +142,13 @@ impl World {
         true
     }
 
-    /// Tracks player-owned damage on Kraken Shell bearers, triggering Strong Dispel (and L20 smash).
+    /// Tracks damage from player units toward Kraken Shell's Strong Dispel.
     pub(crate) fn on_damage_kraken_shell(&mut self, felt: &[Landed]) {
         for b in felt {
             let t = b.target;
             let lvl = self.carried_level(t, Ab::KRAKEN_SHELL);
             let psrc = b.source.is_some_and(|s| {
-                s != t
-                    && (self.is_hero(s) || self.owner.contains(s))
+                (self.is_hero(s) || self.owner.contains(s))
                     && matches!(self.team.get(s), Some(Team::Radiant | Team::Dire))
             });
             let ok = b.amount > 0 && !b.removal && !b.fatal && lvl > 0 && psrc;

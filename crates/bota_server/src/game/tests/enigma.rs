@@ -539,3 +539,49 @@ fn enigma_event_horizon_uses_an_85_degree_cone() {
         );
     }
 }
+
+#[test]
+fn black_hole_damages_roshan_without_pulling_him() {
+    let mut f = enigma_arena(1800);
+    set_enigma_skills(&mut f, 18, 0, 0, 0, 3);
+    let start = f.mid + Vec2::from_ints(300, 0);
+    let roshan = f.world.spawn_unit(&bota_core::ROSHAN, Team::Neutral, start);
+    f.world.set_order(roshan, crate::game::UnitOrder::Stand);
+    f.world.refresh_stats();
+    let hp = f.hp(roshan);
+    let slot = enigma_slot_index(&f.world, f.hero, AbilityId::BLACK_HOLE);
+    f.cast(0, slot, Target::Pos(f.mid));
+    f.step(40);
+    assert!(f.hp(roshan) < hp);
+    assert_eq!(f.world.pos(roshan), Some(start));
+}
+
+#[test]
+fn eidolons_only_count_landed_attacks_on_eligible_enemies() {
+    let mut f = enigma_arena(350);
+    set_enigma_skills(&mut f, 7, 0, 1, 0, 0);
+    let slot = enigma_slot_index(&f.world, f.hero, AbilityId::DEMONIC_CONVERSION);
+    f.cast(0, slot, Target::Pos(f.mid));
+    f.step(15);
+    let eidolon = f.world.enigma.eidolons[0].entity;
+    let invalid = [
+        (&bota_core::OBSERVER_WARD, Team::Dire),
+        (bota_core::tower_def(1), Team::Dire),
+        (&bota_core::COURIER, Team::Dire),
+        (&bota_core::ROSHAN, Team::Neutral),
+    ];
+    for (index, (def, team)) in invalid.into_iter().enumerate() {
+        let at = f.mid + Vec2::from_ints(500, index as i32 * 100);
+        let target = f.world.spawn_unit(def, team, at);
+        f.world.set_order(target, crate::game::UnitOrder::Stand);
+        f.world.refresh_stats();
+        push_attack_hit(&mut f.world, eidolon, target, 15);
+        assert_eq!(
+            f.world.enigma.eidolons[0].attacks_done, 0,
+            "target kind {:?}",
+            def.kind
+        );
+    }
+    push_attack_hit(&mut f.world, eidolon, f.foe, 15);
+    assert_eq!(f.world.enigma.eidolons[0].attacks_done, 1);
+}

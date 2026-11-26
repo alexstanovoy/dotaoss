@@ -137,12 +137,14 @@ impl World {
         }
     }
 
-    /// Innate — Bladeform: taking any non-removal damage applies a 2.0s linger that pauses stack
-    /// gain and clears all Bladeform stacks when the linger expires.
+    /// Enemy hero damage pauses Bladeform stack gain and clears stacks after a 2.0s linger.
     pub(crate) fn on_damage_juggernaut(&mut self, felt: &[Landed]) {
         for blow in felt {
             if !blow.removal
                 && blow.amount > 0
+                && blow
+                    .source
+                    .is_some_and(|source| self.is_hero(source) && self.foes(source, blow.target))
                 && self.alive(blow.target)
                 && self.carried_level(blow.target, Ab::BLADEFORM) > 0
                 && !self.wears_illusion(blow.target)

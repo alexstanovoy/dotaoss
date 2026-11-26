@@ -491,3 +491,26 @@ fn bladeform_stops_at_twelve_stacks() {
         });
     assert_eq!(hold, Some(12));
 }
+
+#[test]
+fn bladeform_linger_requires_enemy_hero_damage() {
+    let mut f = jugg_arena(1400);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::LION, (1200, 0));
+    let creep = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(1800, 0));
+    for (source, removal, linger) in [
+        (ally, false, false),
+        (f.hero, false, false),
+        (creep, false, false),
+        (f.foe, true, false),
+        (f.foe, false, true),
+    ] {
+        let mut hit =
+            crate::game::Hit::spell(Some(source), None, f.hero, 80, DamageKind::Pure, 10_000);
+        hit.removal = removal;
+        f.world.hits.push_back(hit);
+        let hp = f.hp(f.hero);
+        f.step(1);
+        assert!(f.hp(f.hero) < hp);
+        assert_eq!(f.has_effect(f.hero, EffectId::BLADEFORM_LINGER), linger);
+    }
+}

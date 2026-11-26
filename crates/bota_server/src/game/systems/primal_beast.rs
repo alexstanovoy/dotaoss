@@ -437,7 +437,7 @@ impl World {
     /// Passive Uproar stack accumulation when taking hero damage >= `damage_limit`.
     pub(crate) fn on_damage_primal_beast(&mut self, felt: &[crate::game::Landed]) {
         for hit in felt {
-            if hit.amount <= 0 {
+            if hit.amount <= 0 || hit.removal {
                 continue;
             }
             let target = hit.target;

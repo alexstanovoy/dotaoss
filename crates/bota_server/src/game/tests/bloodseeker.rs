@@ -443,3 +443,18 @@ fn bloodseeker_rupture_lotus_single_reflection_and_scepter_charge_safety() {
         "Second Scepter Rupture charge must be castable right after Linken's blocked the first"
     );
 }
+
+#[test]
+fn thirst_updates_move_speed_on_application_and_removal() {
+    let mut f = bs_fixture(1200);
+    f.set_level_and_skills(f.hero, 15, [0, 0, 4, 0]);
+    let base = stats_of(&f.world, f.hero).move_speed;
+    let enemy_max = stats_of(&f.world, f.foe).max_hp;
+    f.world.health.get_mut(f.foe).unwrap().hp = enemy_max * Fixed::from_ratio(1, 5);
+    f.world.tick_bloodseeker();
+    assert!(stats_of(&f.world, f.hero).move_speed > base);
+
+    f.world.health.get_mut(f.foe).unwrap().hp = enemy_max;
+    f.world.tick_bloodseeker();
+    assert_eq!(stats_of(&f.world, f.hero).move_speed, base);
+}

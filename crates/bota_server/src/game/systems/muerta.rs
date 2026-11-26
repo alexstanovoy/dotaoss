@@ -162,6 +162,7 @@ impl StateHash for MuertaState {
             && self.ricochets.is_empty()
             && self.calling_zones.is_empty()
             && self.dead_shot_levels.is_empty()
+            && !self.in_gunslinger
         {
             return;
         }
@@ -170,6 +171,7 @@ impl StateHash for MuertaState {
         self.ricochets.state_hash(h);
         self.calling_zones.state_hash(h);
         self.dead_shot_levels.state_hash(h);
+        self.in_gunslinger.state_hash(h);
     }
 }
 

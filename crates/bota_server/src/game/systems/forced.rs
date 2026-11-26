@@ -147,11 +147,20 @@ impl World {
             self.push.remove(on);
             return;
         };
-        let owns=self.action.get(push.source).is_some_and(|a|matches!(a.state,ActionState::CastAbility{slot,target:Target::Unit(victim),phase:crate::game::ActionPhase::During{..}} if victim==wire_id(on)&&self.ability_in(push.source,slot)==id));
-        let def = &ability.entry().def;
-        let interrupted =
-            (self.held(push.source) || self.feared(push.source) || self.hexed(push.source))
-                && !def.cast_while_stunned;
+        let source = push.source;
+        let owns = self.action.get(source).is_some_and(|action| {
+            matches!(
+                action.state,
+                ActionState::CastAbility {
+                    slot,
+                    target: Target::Unit(victim),
+                    phase: crate::game::ActionPhase::During { .. },
+                } if victim == wire_id(on) && self.ability_in(source, slot) == id
+            )
+        });
+        let interrupted = self.silenced(source)
+            || !ability.entry().def.cast_while_stunned
+                && (self.held(source) || self.feared(source) || self.hexed(source));
         if !self.alive(push.source) || !owns || interrupted {
             self.push.remove(on);
             self.forget_walk(on);

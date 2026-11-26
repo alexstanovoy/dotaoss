@@ -489,3 +489,29 @@ fn admirals_rum_innate_triggers_below_threshold_absorbs_and_delays_non_lethally(
         .teardown_unit_combat_state(f.hero, TeardownReason::Reset);
     assert!(f.world.kunkka.rum_pools.is_empty());
 }
+
+#[test]
+fn admirals_rum_threshold_requires_enemy_hero_damage() {
+    let mut f = HeroTestFixture::new(HeroId::KUNKKA, 1400);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::LION, (1200, 0));
+    let creep = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(1800, 0));
+    let below_threshold = stats_of(&f.world, f.hero).max_hp * Fixed::from_ratio(1, 2);
+    for (source, removal, triggers) in [
+        (ally, false, false),
+        (f.hero, false, false),
+        (creep, false, false),
+        (f.foe, true, false),
+        (f.foe, false, true),
+    ] {
+        f.world.health.get_mut(f.hero).unwrap().hp = below_threshold;
+        let mut hit = Hit::spell(Some(source), None, f.hero, 10, DamageKind::Pure, 10_000);
+        hit.removal = removal;
+        f.world.hits.push_back(hit);
+        f.step(1);
+        assert!(f.hp(f.hero) < below_threshold);
+        assert_eq!(
+            f.has_effect(f.hero, EffectId::GHOSTSHIP_RUM_ABSORB),
+            triggers
+        );
+    }
+}

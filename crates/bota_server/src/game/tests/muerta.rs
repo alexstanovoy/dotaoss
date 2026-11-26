@@ -200,6 +200,16 @@ fn gunslinger_secondary_shot_toggle_and_break() {
 }
 
 #[test]
+fn world_hash_includes_the_gunslinger_recursion_guard() {
+    let mut f = muerta_arena(300);
+    let clear = f.world.hash();
+    f.world.muerta.in_gunslinger = true;
+    assert_ne!(f.world.hash(), clear);
+    f.world.muerta.in_gunslinger = false;
+    assert_eq!(f.world.hash(), clear);
+}
+
+#[test]
 fn spectral_slug_shard_charges_knockback_ethereal_and_bkb() {
     let mut f = muerta_arena(350);
     set_muerta_skills(&mut f, 15, 0, 0, 0, 0);

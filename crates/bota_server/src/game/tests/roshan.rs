@@ -3301,3 +3301,37 @@ fn roshan_bash_skips_rolling_while_target_carries_active_roshan_bash_stun() {
         "Roshan landed multiple attacks during the active bash stun window ({attacks_landed})"
     );
 }
+
+#[test]
+fn silencing_roshan_during_grab_releases_the_victim() {
+    use crate::game::PushPhase;
+    use bota_core::{Control, ModifierKind};
+    use bota_proto::EffectId;
+
+    let (mut world, boss, hero) = migrating_boss_on_open_ground();
+    for _ in 0..50 {
+        if world.push.contains(hero) {
+            break;
+        }
+        world.step();
+    }
+    assert!(matches!(
+        world.push.get(hero).unwrap().phase,
+        PushPhase::Grip { .. }
+    ));
+    assert!(world.is_channelling(boss));
+    super::support::put_from(
+        &mut world,
+        boss,
+        ModifierKind::Control {
+            control: Control::Silence,
+            effect: EffectId::SILENCED,
+        },
+        hero,
+        60,
+    );
+    assert!(world.silenced(boss));
+    world.step();
+    assert!(!world.push.contains(hero));
+    assert!(!world.is_channelling(boss));
+}

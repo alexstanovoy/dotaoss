@@ -862,7 +862,12 @@ impl World {
                     pool.stored_damage = pool.stored_damage.saturating_add(absorbed.max(1));
                 }
             }
-            self.try_trigger_admirals_rum(target);
+            if blow
+                .source
+                .is_some_and(|source| self.is_hero(source) && self.foes(source, target))
+            {
+                self.try_trigger_admirals_rum(target);
+            }
         }
     }
 

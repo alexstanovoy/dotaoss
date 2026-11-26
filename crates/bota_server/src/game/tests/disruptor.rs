@@ -587,3 +587,112 @@ fn kinetic_fence_blocks_a_forced_push_that_crosses_the_entire_wall() {
     assert!(reflected.aim.x > f.pos(f.foe).x);
     assert_eq!(reflected.aim.y, wall.y);
 }
+
+#[test]
+fn repulsion_counts_eligible_health_loss_after_barriers() {
+    use super::support::put_on;
+    use bota_proto::Team;
+
+    let mut f = disruptor_arena(200);
+    set_disruptor_skills(&mut f, 18, 0, 0, 0, 0);
+    disarm_both(&mut f, 600);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::LION, (1500, 0));
+    let roshan = f.world.spawn_unit(
+        &bota_core::ROSHAN,
+        Team::Neutral,
+        f.mid + Vec2::from_ints(1700, 0),
+    );
+    put_on(
+        &mut f.world,
+        f.hero,
+        ModifierKind::Barrier {
+            effect: EffectId::RUNE_SHIELD,
+            dispel: bota_core::Dispel::No,
+            kind: bota_core::BarrierKind::All,
+            remaining: 400,
+        },
+        100,
+    );
+    for (source, amount, removal, reflected, expected) in [
+        (f.foe, 300, false, false, 0),
+        (f.foe, 200, false, false, 100),
+        (f.foe, 100, true, false, 100),
+        (ally, 100, false, false, 100),
+        (f.hero, 100, false, false, 100),
+        (f.foe, 100, false, true, 200),
+        (roshan, 40, false, false, 240),
+    ] {
+        let mut hit = Hit::spell(
+            Some(source),
+            None,
+            f.hero,
+            amount,
+            DamageKind::Pure,
+            rules::NOMINAL_BP,
+        );
+        hit.removal = removal;
+        hit.reflected = reflected;
+        f.world.hits.push_back(hit);
+        f.step(1);
+        let charged = f
+            .world
+            .disruptor
+            .repulsion
+            .iter()
+            .find(|entry| entry.unit == f.hero)
+            .map_or(0, |entry| entry.damage);
+        assert_eq!(
+            charged, expected,
+            "source {source:?}, raw {amount}, removal {removal}, reflected {reflected}"
+        );
+        let cooldown = f
+            .world
+            .abilities
+            .get(f.hero)
+            .unwrap()
+            .slots
+            .iter()
+            .find(|slot| slot.id == AbilityId::ELECTROMAGNETIC_REPULSION)
+            .unwrap()
+            .cooldown;
+        assert_eq!(cooldown, 0);
+    }
+}
+
+#[test]
+fn kinetic_field_blocks_a_late_enemy_arc_across_the_entire_ring() {
+    use bota_proto::{ItemId, Team};
+
+    let mut f = disruptor_arena(1800);
+    set_disruptor_skills(&mut f, 18, 0, 0, 4, 0);
+    let center = f.mid + Vec2::from_ints(200, 0);
+    f.cast(0, 2, Target::Pos(center));
+    f.step(40);
+    assert_eq!(f.world.disruptor.fields[0].formation_left, 0);
+    let late = f.spawn_seated(2, Team::Dire, HeroId::LION, (700, 0));
+    assert!(f.world.start_linear_push(
+        late,
+        ItemId::FORCE_STAFF,
+        late,
+        Some(Vec2::from_ints(-1, 0)),
+        1000,
+        1,
+    ));
+    f.step(1);
+    assert!(
+        f.pos(late).x > center.x,
+        "the far side of the ring is unreachable through the wall"
+    );
+
+    // An enemy arriving inside by spawn still has to obey the wall on the way out.
+    let inside = f.spawn_seated(3, Team::Dire, HeroId::LION, (300, 0));
+    let radius = f.world.disruptor.fields[0].radius;
+    f.world.transform.get_mut(inside).unwrap().facing = bota_proto::Angle { brads: 0 };
+    let slot = super::hero_harness::give_item_slot(&mut f.world, inside, ItemId::FORCE_STAFF);
+    f.use_item_on(3, slot as u8, inside);
+    assert!(f.world.push.contains(inside));
+    for _ in 0..13 {
+        f.step(1);
+        assert!(f.pos(inside).within(center, radius));
+    }
+}

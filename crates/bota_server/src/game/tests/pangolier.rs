@@ -469,3 +469,55 @@ fn pangolier_rollup_stuns_without_damage_when_rolling_thunder_is_unlearned() {
     assert!(f.has_effect(f.foe, Ef::GYROSHELL_STUNNED));
     assert_eq!(f.hp(f.foe), hp_before);
 }
+
+#[test]
+fn fortune_aura_application_refreshes_target_stats_in_the_same_phase() {
+    use super::hero_harness::stats_of;
+    use super::support::put_on;
+
+    let mut f = HeroTestFixture::new(HeroId::PANGOLIER, 150);
+    let base = stats_of(&f.world, f.foe).armor;
+    // Another same-phase modifier still needs to be reflected in the cached stats.
+    put_on(
+        &mut f.world,
+        f.foe,
+        Mk::BonusArmor {
+            armor: Fixed::from_int(7),
+            effect: Ef::WARCRY,
+        },
+        30,
+    );
+    f.world.tick = 6;
+    f.world.tick_pangolier();
+    assert!(f.world.has_fortune_favors_the_bold_debuff(f.foe));
+    assert_eq!(stats_of(&f.world, f.foe).armor, base + Fixed::from_int(7));
+}
+
+#[test]
+fn reactive_roll_up_collision_damage_is_independent_of_attack_damage() {
+    let collision = |extra_damage| {
+        let mut f = HeroTestFixture::new(HeroId::PANGOLIER, 110);
+        set_pango_skills(&mut f, 6, 0, 0, 0, 1);
+        grant_shard(&mut f.world, f.hero);
+        let rollup = slot_of(&f.world, f.hero, Ab::ROLLUP);
+        assert!(f.world.begin_ability(f.hero, rollup, Target::None));
+        f.world
+            .perform_instant_attack(crate::game::InstantAttackSpec {
+                can_miss: false,
+                ..crate::game::InstantAttackSpec::with_procs(f.foe, f.hero)
+            });
+        f.step(1);
+        f.world.stats.get_mut(f.hero).unwrap().damage += extra_damage;
+        f.world.tick_pangolier();
+        f.world
+            .hits
+            .iter()
+            .find(|hit| {
+                hit.target == f.foe
+                    && hit.inflictor == Some(bota_proto::Inflictor::Ability(Ab::ROLLUP))
+            })
+            .unwrap()
+            .amount
+    };
+    assert_eq!(collision(100), collision(0));
+}

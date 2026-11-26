@@ -444,3 +444,61 @@ fn linked_onslaught_release_lotus_pulverize_trample_break_blink_and_uproar_bkb()
         "Under 7.42 BKB, Uproar Scepter Break debuff must be suppressed by Debuff Immunity"
     );
 }
+
+#[test]
+fn uproar_counts_allied_enemy_and_reflected_hero_damage() {
+    use super::support::put_on;
+    use bota_proto::Team;
+
+    let mut f = pb_arena(1200);
+    set_pb_skills(&mut f, 18, 0, 0, 4, 0);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::LION, (1500, 0));
+    let roshan = f.world.spawn_unit(
+        &bota_core::ROSHAN,
+        Team::Neutral,
+        f.mid + Vec2::from_ints(1700, 0),
+    );
+    put_on(
+        &mut f.world,
+        f.hero,
+        ModifierKind::Barrier {
+            effect: EffectId::RUNE_SHIELD,
+            dispel: Dispel::No,
+            kind: bota_core::BarrierKind::All,
+            remaining: 150,
+        },
+        100,
+    );
+    for (source, removal, reflected, absorbed, expected_stacks) in [
+        (f.foe, false, false, true, 0),
+        (ally, false, false, false, 1),
+        (f.hero, false, false, false, 1),
+        (f.foe, true, false, false, 1),
+        (roshan, false, false, false, 1),
+        (f.foe, false, true, false, 2),
+        (f.foe, false, false, false, 3),
+    ] {
+        let mut hit = Hit::spell(Some(source), None, f.hero, 150, DamageKind::Pure, 10_000);
+        hit.removal = removal;
+        hit.reflected = reflected;
+        f.world.hits.push_back(hit);
+        let hp = f.hp(f.hero);
+        f.step(1);
+        assert_eq!(f.hp(f.hero) < hp, !absorbed);
+        let stacks = f
+            .world
+            .modifiers
+            .get(f.hero)
+            .unwrap()
+            .active()
+            .find_map(|m| match m.kind {
+                ModifierKind::Stacks {
+                    effect: EffectId::UPROAR_STACKS,
+                    stacks,
+                    ..
+                } => Some(stacks),
+                _ => None,
+            });
+        assert_eq!(stacks.unwrap_or(0), expected_stacks);
+    }
+}

@@ -380,7 +380,19 @@ impl World {
 
     /// Splits a tracked Eidolon into 2 (healing and extending duration) after `split_attack_count`
     /// (6) attacks land.
-    pub(crate) fn on_attack_landed_enigma(&mut self, attacker: Entity, _target: Entity) {
+    pub(crate) fn on_attack_landed_enigma(&mut self, attacker: Entity, target: Entity) {
+        if self.structure(target)
+            || matches!(
+                self.kind.get(target),
+                Some(
+                    bota_proto::UnitKind::Ward
+                        | bota_proto::UnitKind::Courier
+                        | bota_proto::UnitKind::Roshan
+                )
+            )
+        {
+            return;
+        }
         let Some(idx) = self
             .enigma
             .eidolons
@@ -630,6 +642,13 @@ impl World {
         speed: Fixed,
         previously_pulled: &[(Entity, Vec2)],
     ) {
+        if self
+            .stats
+            .get(victim)
+            .is_some_and(|stats| stats.forced_move_immune)
+        {
+            return;
+        }
         let Some(transform) = self.transform.get_mut(victim) else {
             return;
         };
