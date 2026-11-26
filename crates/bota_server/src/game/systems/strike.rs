@@ -363,7 +363,7 @@ impl World {
             let mut riders = Riders::NONE;
             if let Some((pct, item)) = boost.phantom {
                 riders.add(Rider {
-                    item,
+                    inflictor: Inflictor::Item(item),
                     kind: RiderKind::Magic {
                         damage: base_damage * pct / 100 * class_pct / 100,
                         amp_bp: stats.attack_rider_amp_bp(DamageKind::Magical),
@@ -372,10 +372,11 @@ impl World {
             }
             if let Some(item) = boost.chain {
                 riders.add(Rider {
-                    item,
+                    inflictor: Inflictor::Item(item),
                     kind: RiderKind::Chain,
                 });
             }
+            self.phase_shift_attack_rider(spec.attacker, spec.target, &stats, &mut riders);
             let laid = self.laid_by(spec.attacker, spec.target, potency);
             let laid_true_strike = super::item_wave_b::laid_has_true_strike(&laid);
             let pierced = self.roll_pierces(spec.attacker, spec.target, &stats, class_pct, potency);
@@ -1163,6 +1164,7 @@ impl World {
                 self.on_attack_landed_obsidian_destroyer(by, on, blow.effect);
             }
             self.on_attack_landed_rattletrap(by, on);
+            self.on_attack_landed_templar_assassin(by, on, blow);
             let force_behind = self.wears(by, ModifierKind::TricksOfTheTradePhase);
             self.apply_backstab_hit(by, on, force_behind);
             self.on_attack_landed_life_stealer(by, on, blow.target_hp_before);
@@ -1232,8 +1234,8 @@ impl World {
                 self.splash(by, None, blow, splash);
             }
             for rider in blow.riders.iter() {
-                if rider.kind == RiderKind::Chain {
-                    self.let_loose_chain(by, rider.item, blow.target, blow.at);
+                if let (RiderKind::Chain, Inflictor::Item(item)) = (rider.kind, rider.inflictor) {
+                    self.let_loose_chain(by, item, blow.target, blow.at);
                 }
             }
             let allow_cleave = blow.effect != HitEffect::MistCoilAttack;
@@ -1366,8 +1368,8 @@ impl World {
     pub(crate) fn let_loose_orphans(&mut self, orphans: Vec<Orphan>) {
         for orphan in orphans {
             for rider in orphan.riders.iter() {
-                if rider.kind == RiderKind::Chain {
-                    self.let_loose_chain(orphan.source, rider.item, orphan.target, orphan.at);
+                if let (RiderKind::Chain, Inflictor::Item(item)) = (rider.kind, rider.inflictor) {
+                    self.let_loose_chain(orphan.source, item, orphan.target, orphan.at);
                 }
             }
         }

@@ -256,6 +256,14 @@ impl World {
         if id == AbilityId::FREEZING_FIELD && self.has_scepter(entity) {
             return 0;
         }
+        if id == AbilityId::PHASE_SHIFT {
+            return self.ab_ticks(
+                entity,
+                &bota_core::heroes::puck::data::PUCK_PHASE_SHIFT,
+                "duration",
+                usize::from(level.clamp(1, 4) - 1),
+            );
+        }
         if id == AbilityId::SHACKLES {
             let at = usize::from(level.max(1) - 1);
             return self.ab_ticks(

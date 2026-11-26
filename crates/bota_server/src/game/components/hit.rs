@@ -228,27 +228,25 @@ impl crate::engine::Specimen for Category {
     }
 }
 
-/// Most item procs one attack carries to where it lands: a critical strike landed as magic and a
-/// chain of lightning.
-pub const MAX_RIDERS: usize = 2;
+/// An attack can carry a magical critical strike, chain lightning, and an ability damage bonus.
+pub const MAX_RIDERS: usize = 3;
 
-/// What the item procs of an attack that went off at its attack point let loose once it lands
-/// (one that misses lets loose none), each by its item.
+/// What an attack's procs let loose if it lands.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Riders {
     items: [Option<Rider>; MAX_RIDERS],
     pub shadow_realm: Option<(i32, i32)>,
 }
 
-/// One item proc an attack carries to where it lands.
+/// A proc an attack carries to impact.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rider {
-    /// The item whose proc it is, what the damage it deals is laid to.
-    pub item: ItemId,
+    /// The item or ability that added this proc.
+    pub inflictor: Inflictor,
     pub kind: RiderKind,
 }
 
-/// What an item proc lets loose where its attack lands.
+/// What a proc lets loose where its attack lands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RiderKind {
     /// `damage` magical damage on the struck, amplified by `amp_bp` as captured at the swing: a
@@ -293,7 +291,13 @@ impl StateHash for Riders {
             amp_bp.state_hash(fnv);
         }
         for rider in self.iter() {
-            rider.item.state_hash(fnv);
+            match rider.inflictor {
+                Inflictor::Item(item) => item.state_hash(fnv),
+                Inflictor::Ability(ability) => {
+                    u16::MAX.state_hash(fnv);
+                    ability.state_hash(fnv);
+                }
+            }
             match rider.kind {
                 RiderKind::Magic { damage, amp_bp } => {
                     fnv.u8(0);
@@ -389,6 +393,14 @@ pub enum HitEffect {
     TimeLockFollowUp { depth: u8 },
     /// Clinkz's Searing Arrows orb riding on an attack projectile.
     SearingArrows { bonus_damage: i32, multishot: bool },
+    /// Templar Assassin's Meld strike: reduces armor before attack damage, deals bonus Physical
+    /// damage, and optionally bashes (L25R talent).
+    Meld {
+        bonus_damage: i32,
+        armor_reduction: i16,
+        debuff_ticks: u16,
+        bash_ticks: u16,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -586,6 +598,18 @@ impl StateHash for HitEffect {
                 bonus_damage.state_hash(fnv);
                 multishot.state_hash(fnv);
             }
+            HitEffect::Meld {
+                bonus_damage,
+                armor_reduction,
+                debuff_ticks,
+                bash_ticks,
+            } => {
+                fnv.u8(0x78);
+                bonus_damage.state_hash(fnv);
+                armor_reduction.state_hash(fnv);
+                debuff_ticks.state_hash(fnv);
+                bash_ticks.state_hash(fnv);
+            }
         }
     }
 }
@@ -612,7 +636,7 @@ impl crate::engine::Specimen for Riders {
     fn high() -> Self {
         let mut riders = Riders::NONE;
         riders.add(Rider {
-            item: ItemId(1),
+            inflictor: Inflictor::Item(ItemId(1)),
             kind: RiderKind::Chain,
         });
         riders

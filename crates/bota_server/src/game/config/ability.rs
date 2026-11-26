@@ -1440,6 +1440,27 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_self!(AbilityId::DISPERSION, cast_dispersion),
     cast_targeted!(no_level: AbilityId::REALITY, cast_reality),
     cast_self!(AbilityId::HAUNT, cast_haunt),
+    cast_self!(AbilityId::REFRACTION, cast_refraction),
+    cast_self!(AbilityId::MELD, cast_meld),
+    cast_targeted!(no_level: AbilityId::PSIONIC_TRAP_SPRING, cast_psionic_trap_spring),
+    cast_channeled!(
+        AbilityId::PSIONIC_PROJECTION,
+        World::psionic_projection_begins,
+        World::psionic_projection_holds,
+        World::psionic_projection_cancels,
+        World::psionic_projection_completes
+    ),
+    cast_targeted!(AbilityId::PSIONIC_TRAP, cast_psionic_trap),
+    cast_targeted!(AbilityId::ILLUSORY_ORB, cast_illusory_orb),
+    cast_targeted!(AbilityId::WANING_RIFT, cast_waning_rift),
+    cast_channeled!(
+        AbilityId::PHASE_SHIFT,
+        World::phase_shift_begins,
+        World::phase_shift_holds,
+        World::phase_shift_ends
+    ),
+    cast_self!(no_level: AbilityId::ETHEREAL_JAUNT, cast_ethereal_jaunt),
+    cast_targeted!(AbilityId::DREAM_COIL, cast_dream_coil),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

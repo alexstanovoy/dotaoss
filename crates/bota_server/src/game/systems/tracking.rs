@@ -154,12 +154,17 @@ impl World {
 
     /// Disjoints all in-flight disjointable [`TrackingProjectile`]s targeting `unit`.
     pub(crate) fn disjoint_tracking_projectiles(&mut self, unit: Entity) {
+        let my_team = self.team.get(unit).copied();
+        let mut dodged_spells = 0u32;
         let entities = self.take_entity_snapshot();
         for entity in entities.iter().copied() {
             if let Some(proj) = self.tracking.get(entity).copied()
                 && proj.disjointable
                 && proj.target == unit
             {
+                if self.team.get(proj.owner).copied() != my_team {
+                    dodged_spells = dodged_spells.saturating_add(1);
+                }
                 if let TrackingPayload::StormBolt {
                     carrying_sven: true,
                     ..
@@ -176,6 +181,9 @@ impl World {
             }
         }
         self.recycle_entity_snapshot(entities);
+        if dodged_spells > 0 {
+            self.on_disjoint_puckish(unit, 0, dodged_spells);
+        }
     }
 
     fn resolve_tracking_impact(&mut self, missile: Entity, proj: TrackingProjectile) {

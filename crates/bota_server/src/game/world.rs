@@ -375,6 +375,13 @@ world_tables! {
         /// Active Spectre Spectral Daggers, dark path trails, and Shadow Step / Haunt illusions.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub spectre: crate::game::SpectreState = crate::game::SpectreState::default();
+        /// Active Templar Assassin Psionic Traps, Meld anchors, Inner Peace timers, and Projections.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub templar_assassin: crate::game::TemplarAssassinState =
+            crate::game::TemplarAssassinState::default();
+        /// Active Puck Illusory Orbs and Dream Coil tethers.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub puck: crate::game::PuckState = crate::game::PuckState::default();
     }
 
     body {
@@ -1030,6 +1037,8 @@ impl World {
         self.teardown_rattletrap(entity, full);
         self.teardown_bane(entity, full);
         self.teardown_spectre(entity, full);
+        self.teardown_templar_assassin(entity, full);
+        self.teardown_puck(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1656,6 +1665,8 @@ impl World {
         self.tick_clinkz();
         self.tick_rattletrap();
         self.tick_bane();
+        self.tick_templar_assassin();
+        self.tick_puck();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -2139,6 +2150,9 @@ impl World {
         self.steal_spell_life(&felt);
         self.burst_bubbles();
         self.break_on_blows(&felt);
+        for blow in felt.iter().filter(|blow| blow.amount > 0 && !blow.removal) {
+            self.reset_inner_peace(blow.target);
+        }
         self.on_neutral_damage_slark(&felt);
         self.damp_rune_regeneration(&felt);
         self.rouse_camps(&felt);

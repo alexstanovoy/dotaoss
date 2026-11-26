@@ -438,7 +438,9 @@ impl OrderContext<'_> {
         let Some(def) = bota_core::ability_def(ability.id) else {
             return ready;
         };
-        if !ability_aimed_right(def, &target) {
+        if !ability_aimed_right(def, &target)
+            && !bota_core::trap_cursor_cast(ability.id, ability.on, &target)
+        {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         }
         if let Target::Unit(id) | Target::VectorUnit { unit: id, .. } = target {

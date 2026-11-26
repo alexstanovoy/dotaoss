@@ -1518,6 +1518,18 @@ impl World {
                 ticks_total: held.ticks_total,
             })
             .collect();
+        let absorb = bota_proto::EffectId::REFRACTION_ABSORB;
+        if let Some(first) = effects.iter().position(|effect| effect.id == absorb) {
+            let mut count = 0;
+            effects.retain(|effect| {
+                if effect.id == absorb {
+                    count += 1;
+                    return count == 1;
+                }
+                true
+            });
+            effects[first].stacks = Some(count);
+        }
         if let Some(push) = self.push.get(entity)
             && let Some(effect) = push.effect
         {

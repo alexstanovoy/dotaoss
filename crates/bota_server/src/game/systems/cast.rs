@@ -306,6 +306,7 @@ impl World {
             return Some(RejectReason::NotLearned);
         }
         let scepter_enrage = ability.id == AbilityId::URSA_ENRAGE && self.has_scepter(entity);
+        let shard_refraction = self.can_cast_refraction_while_disabled(entity, ability.id);
         let oo_in_duel = self.can_cast_overwhelming_odds_in_duel(entity, ability.id);
         if ability.id == AbilityId::BERSERKERS_BLOOD && !self.has_shard(entity) {
             return Some(RejectReason::NotCastable);
@@ -324,7 +325,7 @@ impl World {
                 illusion: self.wears_illusion(entity) && !self.is_vengeance_illusion(entity),
                 level: ability.level,
                 cooldown: self.cast_wait(entity, ability, def),
-                held: self.held(entity) && !scepter_enrage,
+                held: self.held(entity) && !scepter_enrage && !shard_refraction,
                 feared: self.feared(entity) || (self.taunted(entity) && !oo_in_duel),
                 rooted: self.rooted(entity) || self.leashed(entity),
             },

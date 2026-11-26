@@ -1083,6 +1083,7 @@ impl World {
             && !scepter_vortex
             && !remnant_in_place
             && !shard_overload
+            && !bota_core::trap_cursor_cast(ability.id, ability.auto_cast, target)
             && !bota_core::ability_aimed_right(def, target)
         {
             return Err(RejectReason::WrongTargetKind);

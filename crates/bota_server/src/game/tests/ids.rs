@@ -934,6 +934,16 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::SPECTRAL_DAGGER_FREE_PATHING,
             EffectId::DISPERSION_BOOST,
             EffectId::HAUNT_FEAR,
+            EffectId::REFRACTION_ABSORB,
+            EffectId::REFRACTION_DAMAGE,
+            EffectId::MELD,
+            EffectId::MELD_ARMOR,
+            EffectId::PSIONIC_TRAP_UNIT,
+            EffectId::PSIONIC_TRAP_SLOW,
+            EffectId::INNER_PEACE,
+            EffectId::PHASE_SHIFT,
+            EffectId::DREAM_COIL,
+            EffectId::DREAM_COIL_BREAK_STUN,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

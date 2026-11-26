@@ -524,6 +524,94 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         } else {
             false
         };
+        // Templar Assassin Meld: apply armor reduction BEFORE attack damage and emit Meld bonus Physical damage.
+        if let HitEffect::Meld {
+            bonus_damage,
+            armor_reduction,
+            debuff_ticks,
+            bash_ticks,
+        } = blow.effect
+            && blow.attack
+            && struck.foe
+            && struck.kind.is_some_and(|k| {
+                !kind_def(k).structure && !matches!(k, UnitKind::Ward | UnitKind::Courier)
+            })
+        {
+            let prev_cut_tenths = modifiers.get(blow.target).map_or(0i32, |m| {
+                m.active()
+                    .find_map(|h| match h.kind {
+                        ModifierKind::StatMod {
+                            effect: bota_proto::EffectId::MELD_ARMOR,
+                            delta,
+                            ..
+                        } => Some(-i32::from(delta.armor_tenths)),
+                        _ => None,
+                    })
+                    .unwrap_or(0)
+            });
+            let new_cut_tenths = i32::from(armor_reduction) * 10;
+            if let Some(on_it) = modifiers.get_mut(blow.target) {
+                let kind_mod = super::templar_assassin::meld_armor(armor_reduction);
+                let dur =
+                    resisted_with_amp(Some(&stat), kind_mod, u32::from(debuff_ticks), attacker_amp);
+                on_it.put(Modifier::new(
+                    kind_mod,
+                    blow.source,
+                    Some(Inflictor::Ability(bota_proto::AbilityId::MELD)),
+                    Some(dur),
+                ));
+                if bash_ticks > 0 {
+                    let stun_dur = resisted_with_amp(
+                        Some(&stat),
+                        ModifierKind::Stunned,
+                        u32::from(bash_ticks),
+                        attacker_amp,
+                    );
+                    on_it.put(Modifier::new(
+                        ModifierKind::Stunned,
+                        blow.source,
+                        Some(Inflictor::Ability(bota_proto::AbilityId::MELD)),
+                        Some(stun_dur),
+                    ));
+                }
+            }
+            let delta_tenths = new_cut_tenths - prev_cut_tenths;
+            if delta_tenths != 0 {
+                stat.armor -= Fixed::from_ratio(delta_tenths, 10);
+                if let Some(current) = stats.get_mut(blow.target) {
+                    current.armor = stat.armor;
+                }
+            }
+            if bonus_damage > 0 {
+                hits.push_back(Hit {
+                    proc: None,
+                    blockable_source_team: None,
+                    source: blow.source,
+                    inflictor: Some(Inflictor::Ability(bota_proto::AbilityId::MELD)),
+                    target: blow.target,
+                    amount: bonus_damage,
+                    kind: DamageKind::Physical,
+                    damage_amp_bp: blow.damage_amp_bp,
+                    attack: false,
+                    spell: false,
+                    striker: None,
+                    pierces: true,
+                    uphill: false,
+                    effect: HitEffect::None,
+                    laid: crate::game::Laid::NONE,
+                    removal: false,
+                    spares: false,
+                    reflected: false,
+                    pierces_immunity: true,
+                    riders: Riders::NONE,
+                    category: crate::game::Category::Plain,
+                    no_lifesteal: false,
+                    chaos_strike: false,
+                    vendetta: None,
+                    tidebringer: None,
+                });
+            }
+        }
         if let Some(proc) = blow.proc {
             apply_attack_proc(blow, proc, &stat, kind, stats, modifiers);
         }
@@ -542,7 +630,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         }
         for rider in blow.riders.iter() {
             if let RiderKind::Magic { damage, amp_bp } = rider.kind {
-                hits.push_back(riding_magic(&blow, damage, rider.item, amp_bp));
+                hits.push_back(riding_magic(&blow, damage, rider.inflictor, amp_bp));
             }
         }
         // Attacker-side attack magic damage (Audacious neutral enchantment: +80 magic on attack).
@@ -561,7 +649,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             hits.push_back(riding_magic(
                 &blow,
                 atk_magic,
-                super::neutral_items_rt::ENHANCEMENT_AUDACIOUS,
+                Inflictor::Item(super::neutral_items_rt::ENHANCEMENT_AUDACIOUS),
                 rules::NOMINAL_BP,
             ));
         }
@@ -593,7 +681,12 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                         })
                     })
                     .unwrap_or(bota_proto::ItemId(0));
-                hits.push_back(riding_magic(&blow, proc_dmg, proc_item, rules::NOMINAL_BP));
+                hits.push_back(riding_magic(
+                    &blow,
+                    proc_dmg,
+                    Inflictor::Item(proc_item),
+                    rules::NOMINAL_BP,
+                ));
             }
         }
         let blocked_off = blocked_attack(
@@ -1584,6 +1677,7 @@ fn absorb_barriers(on_it: &mut Modifiers, mut taken: i32, kind: DamageKind) -> i
                 }
             }
             ModifierKind::Barrier {
+                effect,
                 kind: barrier_kind,
                 remaining,
                 ..
@@ -1595,7 +1689,11 @@ fn absorb_barriers(on_it: &mut Modifiers, mut taken: i32, kind: DamageKind) -> i
             {
                 let soaked = taken.min((*remaining).max(0));
                 *remaining -= soaked;
-                taken -= soaked;
+                if *effect == bota_proto::EffectId::REFRACTION_ABSORB {
+                    taken = 0;
+                } else {
+                    taken -= soaked;
+                }
                 if *remaining == 0 {
                     held.ticks_left = Some(0);
                 }
@@ -1622,12 +1720,12 @@ fn absorb_barriers(on_it: &mut Modifiers, mut taken: i32, kind: DamageKind) -> i
 /// The magic an attack's critical strike lands on top once the attack landed (Revenant's Brooch's
 /// Phantom Critical): riding with the attack, no spell's and no attack of its own. It is the
 /// critical strike's damage (the swing itself stays plain), so it is told as critical.
-fn riding_magic(attack: &Hit, damage: i32, item: bota_proto::ItemId, amp_bp: i32) -> Hit {
+fn riding_magic(attack: &Hit, damage: i32, inflictor: Inflictor, amp_bp: i32) -> Hit {
     Hit {
         proc: None,
         blockable_source_team: None,
         source: attack.source,
-        inflictor: Some(Inflictor::Item(item)),
+        inflictor: Some(inflictor),
         target: attack.target,
         amount: damage,
         kind: DamageKind::Magical,
@@ -1644,7 +1742,10 @@ fn riding_magic(attack: &Hit, damage: i32, item: bota_proto::ItemId, amp_bp: i32
         reflected: false,
         pierces_immunity: false,
         riders: Riders::NONE,
-        category: crate::game::Category::Critical,
+        category: match inflictor {
+            Inflictor::Item(_) => Category::Critical,
+            Inflictor::Ability(_) => Category::Plain,
+        },
         no_lifesteal: false,
         chaos_strike: false,
         vendetta: None,
@@ -1942,6 +2043,7 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modif
         HitEffect::None
         | HitEffect::Dismember
         | HitEffect::FountainDamage { .. }
+        | HitEffect::Meld { .. }
         | HitEffect::SearingArrows { .. }
         | HitEffect::TimeLockFollowUp { .. }
         | HitEffect::ArcaneOrb { .. }

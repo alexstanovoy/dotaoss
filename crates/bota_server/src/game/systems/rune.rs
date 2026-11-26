@@ -716,6 +716,11 @@ impl World {
 
     /// An executed ability or item removes the rune's invisibility.
     pub(crate) fn reveal(&mut self, unit: Entity, preserves_walk: bool) {
+        self.reveal_cast_invisibility(unit, preserves_walk);
+        self.break_meld(unit);
+    }
+
+    pub(super) fn reveal_cast_invisibility(&mut self, unit: Entity, preserves_walk: bool) {
         self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |held| {
             held.kind == ModifierKind::RuneInvisibility
         });

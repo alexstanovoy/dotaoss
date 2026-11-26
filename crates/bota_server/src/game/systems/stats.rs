@@ -1013,6 +1013,57 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .int();
             now.turn_rate = (i32::from(now.turn_rate) * (100 - rate) / 100).max(1) as u16;
         }
+        // Templar Assassin's Psi Blades passive: bonus attack range (respects Break).
+        if !wearer.broken
+            && let Some(book) = book
+            && let Some(slot) = book
+                .slots
+                .iter()
+                .find(|s| s.id == bota_proto::AbilityId::PSI_BLADES && s.level > 0)
+        {
+            let idx = usize::from(slot.level - 1).min(3);
+            let bonus_range = book
+                .talented(
+                    bota_core::heroes::templar_assassin::data::TEMPLAR_ASSASSIN_PSI_BLADES
+                        .value("bonus_attack_range"),
+                    idx,
+                )
+                .int();
+            now.attack_range += Fixed::from_int(bonus_range);
+        }
+        // Templar Assassin's Refraction bonus attack damage when active stacks > 0.
+        if !wearer.illusion
+            && working().any(|h| {
+                matches!(
+                    h.kind,
+                    ModifierKind::Stacks {
+                        effect: EffectId::REFRACTION_DAMAGE,
+                        stacks,
+                        ..
+                    } if stacks > 0
+                )
+            })
+        {
+            let ref_lvl = book
+                .and_then(|b| {
+                    b.slots
+                        .iter()
+                        .find(|s| s.id == bota_proto::AbilityId::REFRACTION)
+                })
+                .map_or(1, |s| s.level.max(1));
+            let idx = usize::from(ref_lvl - 1).min(3);
+            let has_shard = seats
+                .iter()
+                .any(|seat| seat.unit == Some(entity) && seat.upgrades.shard);
+            let bonus_dmg = bota_core::heroes::templar_assassin::data::TEMPLAR_ASSASSIN_REFRACTION
+                .value("bonus_damage")
+                .talented(idx, |k| {
+                    (k == "special_bonus_shard" && has_shard)
+                        || book.is_some_and(|b| b.has_talent_key(k))
+                })
+                .int();
+            now.damage += bonus_dmg;
+        }
         // Axe's One Man Army innate: +50% of final total armor as bonus Strength while solo
         // (or lingering for 3.0s). Strength does not grant armor, so there is no feedback loop.
         if !wearer.broken
@@ -2747,12 +2798,12 @@ fn add_modifiers<'a>(
                     delta.move_speed_pct = (i32::from(delta.move_speed_pct) * left / total) as i16;
                     delta.attack_speed = (i32::from(delta.attack_speed) * left / total) as i16;
                 }
-                if effect == EffectId::TOMBSTONE_BUNKER {
+                if effect == EffectId::TOMBSTONE_BUNKER || effect == EffectId::PHASE_SHIFT {
                     now.out_of_world = true;
                     now.invulnerable = true;
                     now.hides = true;
                     now.true_sight_immune = true;
-                    now.phased = true;
+                    now.phased |= effect == EffectId::TOMBSTONE_BUNKER;
                 }
                 if matches!(
                     effect,

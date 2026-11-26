@@ -2720,3 +2720,192 @@ fn spectre_bane_draft(basics: [AbilityId; 3], ultimate: AbilityId) -> (World, Ma
     );
     (world, cfg)
 }
+
+#[test]
+fn draft_reserves_projection_slot_and_resolves_past_inactive_upgrade() {
+    let cfg = ad_match_config(
+        vec![
+            Pick {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                hero: HeroId::AXE,
+            },
+            Pick {
+                slot: SlotId(1),
+                team: Team::Dire,
+                hero: HeroId::LION,
+            },
+        ],
+        true,
+    );
+    let mut kits = [
+        DraftedKit::from_picks(
+            SlotId(0),
+            [
+                AbilityId::RAZE_NEAR,
+                AbilityId::ILLUSORY_ORB,
+                AbilityId::MELD,
+            ],
+            AbilityId::PSIONIC_TRAP,
+        ),
+        DraftedKit::new(SlotId(1), vec![AbilityId::HEX]),
+    ];
+    assert_eq!(
+        World::new_ability_draft(&cfg, &kits).err(),
+        Some(MatchConfigError::DraftedKit {
+            error: DraftKitError::AbilitySlotBudget {
+                slot: SlotId(0),
+                count: 9
+            },
+        }),
+    );
+
+    kits[0].abilities[0] = AbilityId::FROSTBITE;
+    let mut world = World::new_ability_draft(&cfg, &kits).expect("eight-slot draft");
+    let hero = world.seats[0].unit.expect("drafted hero");
+    world.seats[0].upgrades.scepter_blessing = true;
+    world.refresh_stats();
+    order_for(
+        &mut world,
+        0,
+        Order::Cheat {
+            cheat: Cheat::MaxAbilities,
+        },
+    );
+
+    let view = world.view_full();
+    let abilities = &view
+        .units
+        .iter()
+        .find(|unit| unit.id == wire_id(hero))
+        .unwrap()
+        .abilities;
+    assert!(
+        !abilities
+            .iter()
+            .any(|ability| ability.id == AbilityId::CRYSTAL_CLONE)
+    );
+    let projection = abilities
+        .iter()
+        .position(|ability| ability.id == AbilityId::PSIONIC_PROJECTION)
+        .unwrap();
+    let destination = world.pos(hero).unwrap() + Vec2::from_ints(220, 0);
+    assert!(world.cast_psionic_trap(hero, 0, Target::Pos(destination)));
+    let cast = Order::Cast {
+        slot: AbilitySlot(projection as u8),
+        target: Target::Pos(destination),
+    };
+    let book_order = world.map_ability_order(hero, cast, true).unwrap();
+    assert_ne!(
+        book_order, cast,
+        "the inactive Shard grant is skipped in the view"
+    );
+    for (slot, ability) in abilities.iter().enumerate() {
+        let order = Order::Learn {
+            slot: AbilitySlot(slot as u8),
+        };
+        let Order::Learn { slot } = world.map_ability_order(hero, order, true).unwrap() else {
+            unreachable!();
+        };
+        assert_eq!(world.ability_in(hero, slot), ability.id);
+    }
+    world.advance_checked(&[Command {
+        slot: SlotId(0),
+        unit: None,
+        order: cast,
+        queue: false,
+        seq: 1,
+    }]);
+    assert!(world.refused.is_empty());
+    step_ticks(&mut world, 100);
+    assert!(
+        world.templar_assassin.traps.is_empty(),
+        "the wire slot cast Projection"
+    );
+}
+
+#[test]
+fn snake_draft_rejects_a_pick_that_would_require_nine_slots() {
+    let seat = SlotId(0);
+    let config = AbilityDraftConfig {
+        seat_count: 1,
+        extra_heroes: 11,
+        ..AbilityDraftConfig::default()
+    };
+    let required = [
+        AbilityId::RAZE_NEAR,
+        AbilityId::ILLUSORY_ORB,
+        AbilityId::PSIONIC_TRAP,
+    ];
+    let mut rng = MatchRng::new(&[0x85; 32], 1440);
+    let mut session = AbilityDraftSession::new(&mut rng, &[(seat, Team::Radiant)], config).unwrap();
+    assert!(required.iter().all(|&id| {
+        session
+            .pool()
+            .abilities
+            .iter()
+            .any(|slot| slot.ability == id)
+    }));
+    session
+        .submit_pick(seat, DraftChoice::Ability(AbilityId::RAZE_NEAR))
+        .unwrap();
+    session
+        .submit_pick(seat, DraftChoice::Ability(AbilityId::ILLUSORY_ORB))
+        .unwrap();
+    let before = session.snapshot();
+    assert_eq!(
+        session.submit_pick(seat, DraftChoice::Ability(AbilityId::PSIONIC_TRAP)),
+        Err(DraftError::AbilitySlotBudget { slot: seat }),
+    );
+    assert_eq!(session.snapshot(), before);
+    session.auto_complete(&mut rng);
+    let (picks, kits) = session.finish().unwrap();
+    assert!(crate::game::validate_drafted_kits(&picks, &kits).is_ok());
+}
+
+#[test]
+fn snake_draft_reserves_a_legal_ultimate_for_the_other_seats() {
+    let seats = [
+        (SlotId(0), Team::Radiant),
+        (SlotId(1), Team::Dire),
+        (SlotId(2), Team::Radiant),
+    ];
+    let config = AbilityDraftConfig {
+        seat_count: 3,
+        extra_heroes: 0,
+        ..AbilityDraftConfig::default()
+    };
+    let required = [HeroId::SHADOW_FIEND, HeroId::PUCK, HeroId::TEMPLAR_ASSASSIN];
+    let mut rng = MatchRng::new(&[0xb1; 32], 149_963);
+    let mut session = AbilityDraftSession::new(&mut rng, &seats, config).unwrap();
+    assert!(
+        required
+            .iter()
+            .all(|&hero| { session.pool().heroes.iter().any(|slot| slot.hero == hero) })
+    );
+    for (seat, choice) in [
+        (0, DraftChoice::Ability(AbilityId::RAZE_NEAR)),
+        (1, DraftChoice::Hero(HeroId::PUCK)),
+        (2, DraftChoice::Hero(HeroId::SHADOW_FIEND)),
+        (2, DraftChoice::Ability(AbilityId::REQUIEM)),
+        (1, DraftChoice::Ability(AbilityId::MELD)),
+        (0, DraftChoice::Ability(AbilityId::ILLUSORY_ORB)),
+        (0, DraftChoice::Hero(HeroId::TEMPLAR_ASSASSIN)),
+    ] {
+        session
+            .submit_pick(SlotId(seat), choice)
+            .expect("legal setup pick");
+    }
+    let seat = SlotId(1);
+    assert_eq!(
+        session.submit_pick(seat, DraftChoice::Ability(AbilityId::DREAM_COIL)),
+        Err(DraftError::AbilitySlotBudget { slot: seat }),
+        "the remaining Psionic Trap would overflow seat zero's bar",
+    );
+    session
+        .submit_pick(seat, DraftChoice::Ability(AbilityId::PSIONIC_TRAP))
+        .unwrap();
+    session.auto_complete(&mut rng);
+    let (picks, kits) = session.finish().unwrap();
+    assert!(crate::game::validate_drafted_kits(&picks, &kits).is_ok());
+}

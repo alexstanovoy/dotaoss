@@ -158,6 +158,12 @@ impl World {
             self.finish_reactive_bomb(unit, remaining, reason);
         }
         self.remove_glaives_partner(unit, removed);
+        if matches!(
+            removed.kind.effect_id(),
+            bota_proto::EffectId::DREAM_COIL | bota_proto::EffectId::DREAM_COIL_BREAK_STUN
+        ) {
+            self.on_dream_coil_removed(unit, removed);
+        }
         if reason == RemovalReason::Teardown {
             return;
         }

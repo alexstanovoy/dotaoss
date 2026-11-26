@@ -582,6 +582,11 @@ impl World {
             let ranges = bota_core::heroes::bane::data::BANE_NIGHTMARE.cast_range;
             return ranges[idx.min(ranges.len() - 1)];
         }
+        if id == bota_proto::AbilityId::PSIONIC_TRAP {
+            let ranges =
+                bota_core::heroes::templar_assassin::data::TEMPLAR_ASSASSIN_PSIONIC_TRAP.cast_range;
+            return ranges[idx.min(ranges.len() - 1)];
+        }
         let base = bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied);
         if idx == 4
             && let Some(data) = ability_def(id).and_then(|def| bota_core::ability_data(def.key))
@@ -684,13 +689,19 @@ impl World {
         self.death_prophet
             .spirits
             .retain(|sp| sp.exorcism || sp.returning || sp.target != Some(unit));
+        let my_team = self.team.get(unit).copied();
+        let mut dodged_attacks = 0u32;
         let entities = self.take_entity_snapshot();
         for entity in entities.iter().copied() {
             let aimed = self
                 .projectile
                 .get(entity)
-                .is_some_and(|shot| shot.target == unit && shot.striker.is_some());
-            if aimed {
+                .filter(|shot| shot.target == unit && shot.striker.is_some())
+                .and_then(|shot| shot.striker);
+            if let Some(striker) = aimed {
+                if self.team.get(entity).copied() != my_team && striker != Striker::Structure {
+                    dodged_attacks = dodged_attacks.saturating_add(1);
+                }
                 self.projectile.remove(entity);
                 self.discard(entity);
                 continue;
@@ -708,6 +719,9 @@ impl World {
             }
         }
         self.recycle_entity_snapshot(entities);
+        if dodged_attacks > 0 {
+            self.on_disjoint_puckish(unit, dodged_attacks, 0);
+        }
     }
 
     pub fn cancel_action(&mut self, entity: Entity) {
@@ -822,7 +836,11 @@ impl World {
             return;
         }
         if (self.is_out_of_world(entity)
-            && !self.wears(entity, ModifierKind::TricksOfTheTradePhase))
+            && !self.wears(entity, ModifierKind::TricksOfTheTradePhase)
+            && !self.modifiers.get(entity).is_some_and(|m| {
+                m.active()
+                    .any(|h| h.kind.effect_id() == bota_proto::EffectId::PHASE_SHIFT)
+            }))
             || self.is_cycloned(entity)
             || self.is_skewering(entity)
         {
@@ -1419,6 +1437,7 @@ impl World {
                 .is_some_and(|s| {
                     bota_core::ability_def(s.id).is_some_and(|d| d.cast_while_stunned)
                         || (s.id == bota_proto::AbilityId::URSA_ENRAGE && self.has_scepter(entity))
+                        || self.can_cast_refraction_while_disabled(entity, s.id)
                 }),
             PendingCast::Item { .. } => false,
         };
@@ -1469,10 +1488,15 @@ impl World {
             }
         };
         if went.went() && !lets_out && !self.is_searing_order(entity, what) {
-            let preserves_walk = matches!(what, PendingCast::Ability { slot, .. }
-                if matches!(self.ability_in(entity, slot),
-                    bota_proto::AbilityId::STRAFE | bota_proto::AbilityId::DEATH_PACT));
-            self.reveal(entity, preserves_walk);
+            match what {
+                PendingCast::Ability { slot, .. } => match self.ability_in(entity, slot) {
+                    AbilityId::MELD => {}
+                    AbilityId::PSIONIC_PROJECTION => self.reveal_cast_invisibility(entity, false),
+                    AbilityId::STRAFE | AbilityId::DEATH_PACT => self.reveal(entity, true),
+                    _ => self.reveal(entity, false),
+                },
+                PendingCast::Item { .. } => self.reveal(entity, false),
+            }
         }
         went
     }
@@ -1865,6 +1889,7 @@ impl World {
         }
 
         self.expose(attacker, on);
+        let meld_effect = self.consume_meld_on_attack(attacker);
         let invis_strike = self.consume_invis_on_attack(attacker, on);
         let wind_walk_stun_ticks = self.consume_wind_walk_on_attack(attacker);
         let vendetta_strike = self.consume_vendetta_on_attack(attacker);
@@ -1943,7 +1968,7 @@ impl World {
         // the magic riding with a swing is.
         if let Some((pct, item)) = boost.phantom {
             riders.add(Rider {
-                item,
+                inflictor: Inflictor::Item(item),
                 kind: RiderKind::Magic {
                     damage: damage * pct / 100 * class_pct / 100,
                     amp_bp: stats.attack_rider_amp_bp(DamageKind::Magical),
@@ -1952,14 +1977,16 @@ impl World {
         }
         if let Some(item) = boost.chain {
             riders.add(Rider {
-                item,
+                inflictor: Inflictor::Item(item),
                 kind: RiderKind::Chain,
             });
         }
+        self.phase_shift_attack_rider(attacker, on, stats, &mut riders);
         // A split shot's swing deals its base damage on top of a plain swing's.
         let split_base = boost.split.map_or(0, |shot| shot.base_damage);
         let striker = self.striker_of(attacker, on, stats.projectile_speed.is_some());
         let mut effect = forced_effect
+            .or(meld_effect)
             .or(shredder_effect)
             .or(walrus_effect)
             .unwrap_or_else(|| self.attack_effect(attacker, on));
@@ -2004,7 +2031,8 @@ impl World {
                 || boost.chain.is_some()
                 || laid_true_strike
                 || self.normal_punch_ready(attacker, on)
-                || vendetta_strike.is_some(),
+                || vendetta_strike.is_some()
+                || meld_effect.is_some(),
             pierced: self.roll_pierces(attacker, on, stats, class_pct, potency),
             physical_amp_bp: stats.damage_amp_bp(DamageKind::Physical),
             // The magic riding with a swing (a pierce's) takes spell amplification as a spell's.

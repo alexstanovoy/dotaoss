@@ -76,6 +76,8 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::JETPACK_TOGGLE
             | AbilityId::NIGHTMARE_END
             | AbilityId::REALITY
+            | AbilityId::PSIONIC_TRAP_SPRING
+            | AbilityId::ETHEREAL_JAUNT
     )
 }
 
@@ -172,6 +174,8 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::JETPACK => &[AbilityId::JETPACK_TOGGLE],
         AbilityId::NIGHTMARE => &[AbilityId::NIGHTMARE_END],
         AbilityId::SHADOW_STEP | AbilityId::HAUNT => &[AbilityId::REALITY],
+        AbilityId::PSIONIC_TRAP => &[AbilityId::PSIONIC_TRAP_SPRING],
+        AbilityId::ILLUSORY_ORB => &[AbilityId::ETHEREAL_JAUNT],
         _ => &[],
     }
 }
@@ -202,6 +206,7 @@ pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::TIME_WALK => Some(AbilityId::TIME_WALK_REVERSE),
         AbilityId::SKELETON_WALK => Some(AbilityId::BURNING_ARMY),
         AbilityId::HOOKSHOT => Some(AbilityId::OVERCLOCKING),
+        AbilityId::PSIONIC_TRAP => Some(AbilityId::PSIONIC_PROJECTION),
         _ => None,
     }
 }
@@ -926,6 +931,38 @@ mod tests {
         assert_eq!(
             linked_sub_abilities(AbilityId::HAUNT),
             &[AbilityId::REALITY]
+        );
+        let ta = draftable_kit(HeroId::TEMPLAR_ASSASSIN).expect("templar assassin pool");
+        assert_eq!(
+            ta.basics,
+            [
+                AbilityId::REFRACTION,
+                AbilityId::MELD,
+                AbilityId::PSI_BLADES,
+            ]
+        );
+        assert_eq!(ta.ultimate, AbilityId::PSIONIC_TRAP);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::PSIONIC_TRAP),
+            &[AbilityId::PSIONIC_TRAP_SPRING]
+        );
+        assert_eq!(
+            scepter_granted_ability(AbilityId::PSIONIC_TRAP),
+            Some(AbilityId::PSIONIC_PROJECTION)
+        );
+        let puck = draftable_kit(HeroId::PUCK).expect("puck pool");
+        assert_eq!(
+            puck.basics,
+            [
+                AbilityId::ILLUSORY_ORB,
+                AbilityId::WANING_RIFT,
+                AbilityId::PHASE_SHIFT,
+            ]
+        );
+        assert_eq!(puck.ultimate, AbilityId::DREAM_COIL);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::ILLUSORY_ORB),
+            &[AbilityId::ETHEREAL_JAUNT]
         );
     }
 

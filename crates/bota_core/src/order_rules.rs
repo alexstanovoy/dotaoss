@@ -50,10 +50,20 @@ pub const fn aimed_right(aim: Aim, target: &Target) -> bool {
 /// Whether an order has the target shape an ability definition takes.
 #[must_use]
 pub const fn ability_aimed_right(def: &AbilityDef, target: &Target) -> bool {
-    if matches!(def.id, bota_proto::AbilityId::BURNING_ARMY) {
+    if matches!(
+        def.id,
+        bota_proto::AbilityId::BURNING_ARMY | bota_proto::AbilityId::ILLUSORY_ORB
+    ) {
         return matches!(target, Target::Pos(_) | Target::Vector { .. });
     }
     aimed_right(def.aim, target) || (def.point_or_unit && matches!(target, Target::Unit(_)))
+}
+
+/// Trap's alt-cast uses the cursor as a point target.
+pub const fn trap_cursor_cast(id: bota_proto::AbilityId, alt_cast: bool, target: &Target) -> bool {
+    id.0 == bota_proto::AbilityId::PSIONIC_TRAP_SPRING.0
+        && alt_cast
+        && matches!(target, Target::Pos(_))
 }
 
 /// Whether an order has the target shape an item definition takes.

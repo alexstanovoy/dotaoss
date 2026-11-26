@@ -82,6 +82,7 @@ pub mod ogre_magi;
 pub mod omniknight;
 pub mod phantom_assassin;
 pub mod primal_beast;
+pub mod puck;
 pub mod pudge;
 pub mod pugna;
 pub mod queen_of_pain;
@@ -104,6 +105,7 @@ pub mod spectre;
 pub mod spirit_breaker;
 pub mod storm_spirit;
 pub mod sven;
+pub mod templar_assassin;
 pub mod tidehunter;
 pub mod tiny;
 pub mod tusk;
@@ -223,6 +225,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     rattletrap::HERO,
     bane::HERO,
     spectre::HERO,
+    templar_assassin::HERO,
+    puck::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

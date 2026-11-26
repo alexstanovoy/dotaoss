@@ -358,6 +358,14 @@ fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
                 && (!bota_core::effect_def(effect).is_some_and(|e| e.per_source)
                     || held.source == fresh.source)
         }
+        // Each Refraction barrier has its own capacity and is spent independently.
+        (
+            ModifierKind::Barrier { .. },
+            ModifierKind::Barrier {
+                effect: bota_proto::EffectId::REFRACTION_ABSORB,
+                ..
+            },
+        ) => false,
         (ModifierKind::StatBuff { effect: had, .. }, ModifierKind::StatBuff { effect, .. })
         | (ModifierKind::Barrier { effect: had, .. }, ModifierKind::Barrier { effect, .. })
         | (ModifierKind::Counter { effect: had, .. }, ModifierKind::Counter { effect, .. })

@@ -183,6 +183,7 @@ impl World {
         self.alive(entity)
             && self.loot.get(entity).is_none()
             && self.kind.get(entity) != Some(&UnitKind::Courier)
+            && !self.is_psionic_trap(entity)
             && self.pos(entity).is_some_and(|pos| spawn_box.contains(pos))
     }
 

@@ -210,6 +210,10 @@ impl HeroId {
     pub const BANE: HeroId = HeroId(86);
     /// Spectre, Mercurial.
     pub const SPECTRE: HeroId = HeroId(87);
+    /// Templar Assassin, Lanaya.
+    pub const TEMPLAR_ASSASSIN: HeroId = HeroId(88);
+    /// Puck, the Faerie Dragon.
+    pub const PUCK: HeroId = HeroId(89);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1169,6 +1173,32 @@ impl AbilityId {
     pub const DESOLATE: AbilityId = AbilityId(602);
     /// Spectre's Haunt (`spectre_haunt`): creates Spectre illusions attacking every enemy hero.
     pub const HAUNT: AbilityId = AbilityId(603);
+    /// Templar Assassin's Refraction (`templar_assassin_refraction`): barrier absorb instances and bonus attack damage instances.
+    pub const REFRACTION: AbilityId = AbilityId(604);
+    /// Templar Assassin's Meld (`templar_assassin_meld`): stationary invisibility with bonus Physical damage and armor reduction strike.
+    pub const MELD: AbilityId = AbilityId(605);
+    /// Templar Assassin's Psi Blades (`templar_assassin_psi_blades`): bonus attack range and linear Pure damage spill.
+    pub const PSI_BLADES: AbilityId = AbilityId(606);
+    /// Templar Assassin's Trap (`templar_assassin_trap`): springs the closest Psionic Trap.
+    pub const PSIONIC_TRAP_SPRING: AbilityId = AbilityId(607);
+    /// Templar Assassin's Psionic Projection (`templar_assassin_trap_teleport`): Scepter channeled teleport to a Psionic Trap.
+    pub const PSIONIC_PROJECTION: AbilityId = AbilityId(608);
+    /// Templar Assassin's Psionic Trap (`templar_assassin_psionic_trap`): places invisible charging slow/DoT traps.
+    pub const PSIONIC_TRAP: AbilityId = AbilityId(609);
+    /// Templar Assassin's Inner Peace (`templar_assassin_inner_peace`): innate stationary HP and Mana regen ramp.
+    pub const INNER_PEACE: AbilityId = AbilityId(610);
+    /// Puck's Illusory Orb (`puck_illusory_orb`): linear Magical damage orb granting vision.
+    pub const ILLUSORY_ORB: AbilityId = AbilityId(611);
+    /// Puck's Waning Rift (`puck_waning_rift`): short blink with AoE Magical damage and Silence.
+    pub const WANING_RIFT: AbilityId = AbilityId(612);
+    /// Puck's Phase Shift (`puck_phase_shift`): channeled self-banish and projectile disjoint.
+    pub const PHASE_SHIFT: AbilityId = AbilityId(613);
+    /// Puck's Ethereal Jaunt (`puck_ethereal_jaunt`): teleports Puck to its active Illusory Orb.
+    pub const ETHEREAL_JAUNT: AbilityId = AbilityId(614);
+    /// Puck's Puckish (`puck_puckish`): innate HP and Mana restoration when disjointing attacks or spells.
+    pub const PUCKISH: AbilityId = AbilityId(615);
+    /// Puck's Dream Coil (`puck_dream_coil`): AoE Magical ministun and leash that damages and stuns on break.
+    pub const DREAM_COIL: AbilityId = AbilityId(616);
 }
 
 /// Selects one purchasable item.
@@ -2667,6 +2697,26 @@ impl EffectId {
     pub const SPECTRAL_DAGGER_HASTE: EffectId = EffectId(736);
     /// Spectral Dagger's terrain and collision bypass.
     pub const SPECTRAL_DAGGER_FREE_PATHING: EffectId = EffectId(737);
+    /// Templar Assassin's Refraction defensive barrier (`modifier_templar_assassin_refraction_absorb`).
+    pub const REFRACTION_ABSORB: EffectId = EffectId(738);
+    /// Templar Assassin's Refraction bonus damage instances (`modifier_templar_assassin_refraction_damage`).
+    pub const REFRACTION_DAMAGE: EffectId = EffectId(739);
+    /// Templar Assassin's Meld stationary invisibility (`modifier_templar_assassin_meld`).
+    pub const MELD: EffectId = EffectId(740);
+    /// Templar Assassin's Meld armor reduction debuff (`modifier_templar_assassin_meld_armor`).
+    pub const MELD_ARMOR: EffectId = EffectId(741);
+    /// Templar Assassin's Psionic Trap ward marker (`modifier_templar_assassin_trap`).
+    pub const PSIONIC_TRAP_UNIT: EffectId = EffectId(742);
+    /// Templar Assassin's Psionic Trap slow and Magical DoT (`modifier_templar_assassin_trap_slow`).
+    pub const PSIONIC_TRAP_SLOW: EffectId = EffectId(743);
+    /// Templar Assassin's Inner Peace meditation regen buff (`modifier_templar_assassin_inner_peace`).
+    pub const INNER_PEACE: EffectId = EffectId(744);
+    /// Puck's Phase Shift self-banish (`modifier_puck_phase_shift`).
+    pub const PHASE_SHIFT: EffectId = EffectId(745);
+    /// Puck's Dream Coil leash tether (`modifier_puck_coiled`).
+    pub const DREAM_COIL: EffectId = EffectId(746);
+    /// Puck's Dream Coil break stun (`modifier_puck_coil_break_stun`).
+    pub const DREAM_COIL_BREAK_STUN: EffectId = EffectId(747);
 }
 
 /// An index into a unit's ability slots, as listed in

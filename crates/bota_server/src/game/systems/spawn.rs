@@ -152,7 +152,7 @@ impl World {
 
     /// A body that takes orders, told nothing yet, with the route, the plan
     /// and the motion a walk keeps, all empty.
-    fn give_orders(&mut self, entity: Entity) {
+    pub(super) fn give_orders(&mut self, entity: Entity) {
         self.orders.insert(
             entity,
             Orders {
