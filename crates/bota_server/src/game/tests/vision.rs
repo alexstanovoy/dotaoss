@@ -1675,7 +1675,7 @@ fn the_fall_of_an_ancient_lifts_the_fog_for_both_sides_on_the_full_map_and_in_so
 }
 
 #[test]
-fn enemy_ability_cooldown_and_cheat_mana_cost_rate_stay_with_its_side() {
+fn enemy_ability_level_cooldown_and_mana_cost_stay_with_its_side() {
     let mut world = World::new();
     world.cheats = true;
     seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(1000, 1000));
@@ -1715,6 +1715,7 @@ fn enemy_ability_cooldown_and_cheat_mana_cost_rate_stay_with_its_side() {
     let spec = shown(&world, None, enemy);
     let foe = shown(&world, Some(Team::Radiant), enemy);
     for (label, view) in [("own", &own), ("spectator", &spec)] {
+        assert_eq!(view.abilities[0].level, 1, "{label} level");
         assert_eq!(view.abilities[0].cooldown_left, 90, "{label} cooldown");
         assert_eq!(
             view.abilities[0].mana_cost,
@@ -1726,10 +1727,8 @@ fn enemy_ability_cooldown_and_cheat_mana_cost_rate_stay_with_its_side() {
         foe.abilities[0].cooldown_left, 0,
         "enemy ability cooldown_left must be zeroed"
     );
-    assert_eq!(
-        foe.abilities[0].mana_cost, base_cost,
-        "enemy ability mana_cost must not leak hidden cheat mana_cost_rate_bp"
-    );
+    assert_eq!(foe.abilities[0].level, 0);
+    assert_eq!(foe.abilities[0].mana_cost, 0);
 }
 
 #[test]
@@ -2172,4 +2171,113 @@ fn fogged_lotus_pluck_and_hooked_rune_do_not_leak_across_fog() {
         world.handling.get(radiant).is_none(),
         "hero must stop homing onto a rune moved into fog (S6)"
     );
+}
+
+#[test]
+fn fogged_enemy_fountain_teleport_requires_sight_of_caster_or_landing() {
+    let mut world = World::on_map(map_of(MapId(0)));
+    let radiant = seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(1000, 1000));
+    let from = Vec2::from_ints(14000, 12000);
+    let dire = seat_hero(&mut world, 1, Team::Dire, from);
+    world.settle();
+    assert!(world.begin_teleport(
+        dire,
+        Target::None,
+        bota_core::Scroll {
+            min_distance: 70,
+            max_distance: 575,
+            sight_radius: 200,
+        },
+        90,
+    ));
+    let landing = world.view(Team::Dire).teleports[0].destination;
+    assert!(!world.can_see_point(Team::Radiant, landing));
+    assert!(!world.shows(Team::Radiant, dire));
+    assert!(world.view(Team::Radiant).teleports.is_empty());
+    for at in [from + Vec2::from_ints(100, 0), landing] {
+        put(&mut world, radiant, at);
+        world.settle();
+        assert_eq!(world.view(Team::Radiant).teleports.len(), 1);
+    }
+}
+
+#[test]
+fn rocket_barrage_projectile_hides_an_unseen_target_vector() {
+    use crate::game::{TrackingPayload, TrackingProjectile};
+
+    let mut world = World::new();
+    let from = Vec2::from_ints(2000, 2000);
+    let to = Vec2::from_ints(10000, 10000);
+    let owner = seat_hero(&mut world, 0, Team::Radiant, from);
+    let target = seat_hero(&mut world, 1, Team::Dire, to);
+    let missile = world.spawn_tracking_projectile(
+        from,
+        Team::Radiant,
+        TrackingProjectile {
+            owner,
+            target,
+            last_pos: to,
+            speed: 1000,
+            disjointable: true,
+            payload: TrackingPayload::RocketBarrage {
+                damage: 10,
+                damage_amp_bp: 0,
+                shard_missile: false,
+            },
+        },
+    );
+    world.settle();
+    let includes_missile = |view: bota_proto::WorldView| {
+        view.projectiles
+            .iter()
+            .any(|proj| proj.id == wire_id(missile))
+    };
+    assert!(!world.shows(Team::Radiant, target));
+    assert!(includes_missile(world.view_full()));
+    assert!(!includes_missile(world.view(Team::Radiant)));
+    put(&mut world, owner, to + Vec2::from_ints(100, 0));
+    world.settle();
+    assert!(includes_missile(world.view(Team::Radiant)));
+}
+
+#[test]
+fn unseen_lotus_pluck_does_not_stop_public_growth_estimate() {
+    use bota_core::{DOTA_LOTUS_POOLS, PLUCK_TICKS};
+
+    let mut cfg = config();
+    cfg.map = MapId(0);
+    cfg.objectives = bota_proto::ObjectiveSet::of(bota_proto::ObjectiveKind::LotusPools);
+    let mut world = World::for_match(&cfg, cfg.rng());
+    let at = DOTA_LOTUS_POOLS[0];
+    let pool = world
+        .entities
+        .iter()
+        .find(|&e| world.pool.contains(e) && world.pos(e) == Some(at))
+        .expect("pool");
+    let radiant = seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(1000, 1000));
+    let dire = seat_hero(&mut world, 1, Team::Dire, Vec2::from_ints(14000, 14000));
+    world.pool.get_mut(pool).expect("pool").lotuses = 2;
+    put(&mut world, radiant, at);
+    put(&mut world, dire, Vec2::from_ints(14000, 14000));
+    world.settle();
+    assert!(!world.can_see_point(Team::Dire, at));
+    for _ in 0..PLUCK_TICKS[0] + 3 {
+        world.step();
+    }
+    assert_eq!(world.pool.get(pool).expect("pool").lotuses, 1);
+    let estimate = |world: &World| {
+        world
+            .view(Team::Dire)
+            .pools
+            .into_iter()
+            .find(|p| p.id == wire_id(pool))
+            .expect("pool view")
+            .lotuses
+    };
+    assert_eq!(estimate(&world), 2);
+    put(&mut world, radiant, Vec2::from_ints(1000, 1000));
+    world.tick = world.schedule().at_minute(3) - 1 - world.clock_shift.game;
+    world.step();
+    assert_eq!(world.pool.get(pool).expect("pool").lotuses, 2);
+    assert_eq!(estimate(&world), 3);
 }

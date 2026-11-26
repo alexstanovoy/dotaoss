@@ -520,24 +520,9 @@ impl World {
         } else if let Some(hook) = self.hook.get(entity) {
             (ability(AbilityId::MEAT_HOOK), Some(hook.owner), None, None)
         } else if let Some(proj) = self.tracking.get(entity) {
-            // AoE-homing projectiles that can acquire unseen/invisible targets must not
-            // leak an unseen enemy's location to the caster's team.
-            if matches!(
-                proj.payload,
-                crate::game::TrackingPayload::ScreamBolt { .. }
-                    | crate::game::TrackingPayload::DeathPulse { .. }
-                    | crate::game::TrackingPayload::EchoSlam { .. }
-                    | crate::game::TrackingPayload::SpellHit {
-                        ability: AbilityId::ENSNARE,
-                        ..
-                    }
-                    | crate::game::TrackingPayload::ItemEffect {
-                        blockable: false,
-                        ..
-                    }
-            ) && viewer.is_some_and(|side| {
-                self.team.get(proj.target) != Some(&side) && !self.shows(side, proj.target)
-            }) {
+            if proj.payload.hides_fogged_target()
+                && viewer.is_some_and(|side| !self.carried(Some(side), proj.target))
+            {
                 return None;
             }
             let target = (!matches!(
@@ -721,26 +706,29 @@ impl World {
                     && self.wears_illusion(entity)
                     && shown == entity)
         });
-        // What shows on a building both sides always know of only shows to
-        // a side that sees its spot, when it is of the kind that does.
+        let sighted_objective = matches!(
+            unit.kind,
+            UnitKind::Shrine | UnitKind::Watcher | UnitKind::LotusPool
+        );
+        let sighted_effect =
+            |effect: &EffectView| effect_def(effect.id).is_some_and(|def| def.sighted_only);
         if let Some(team) = viewer
-            && unit
-                .effects
-                .iter()
-                .any(|effect| effect_def(effect.id).is_some_and(|def| def.sighted_only))
+            && (sighted_objective || unit.effects.iter().any(sighted_effect))
             && !self.can_see_point(team, unit.pos)
         {
-            unit.effects
-                .retain(|effect| effect_def(effect.id).is_none_or(|def| !def.sighted_only));
-        }
-        if let Some(team) = viewer
-            && unit.kind == UnitKind::LotusPool
-            && unit
-                .gathering
-                .is_some_and(|gathering| gathering.side != team)
-            && !self.can_see_point(team, unit.pos)
-        {
-            unit.gathering = None;
+            unit.effects.retain(|effect| !sighted_effect(effect));
+            match unit.kind {
+                UnitKind::Shrine => unit.gathering = None,
+                UnitKind::Watcher => unit.lit_for = None,
+                UnitKind::LotusPool
+                    if unit
+                        .gathering
+                        .is_some_and(|gathering| gathering.side != team) =>
+                {
+                    unit.gathering = None;
+                }
+                _ => (),
+            }
         }
         unit.vision_grant = unit.vision_grant.filter(|(side, _)| Some(*side) == viewer);
         keep_to_its_side(&mut unit);
@@ -1197,13 +1185,18 @@ fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
 }
 
 /// Takes off a unit what only its own side is told: whether a skill point
-/// could go into an ability, its ability cooldowns, which items are marked
+/// could go into an ability, its ability cooldowns, levels and costs, which items are marked
 /// for sale, how long its items wait, and (for opposing-side units) its
 /// exact cast-point ability and countdown.
 fn keep_to_its_side(unit: &mut UnitView) {
     for ability in &mut unit.abilities {
         ability.cooldown_left = 0;
         ability.learnable = None;
+        if unit.team != Team::Neutral {
+            ability.level = 0;
+            ability.mana_cost = 0;
+            ability.range = bota_core::ability_range(ability.id, Default::default());
+        }
     }
     for item in unit.items.iter_mut().flatten().chain(&mut unit.town_portal) {
         item.cooldown_left = 0;

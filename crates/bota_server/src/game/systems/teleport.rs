@@ -518,6 +518,7 @@ impl World {
         };
         teleport.live = false;
         teleport.sight_until = tick + rules::SCROLL_SIGHT_LINGER_TICKS;
+        let teleport = *teleport;
         let building = teleport.building;
         let side = self.seats[seat].team;
         let slot = self.seats[seat].slot;
@@ -526,7 +527,12 @@ impl World {
             .get(building)
             .is_some_and(|&kind| kind_def(kind).always_seen);
         let told = |team: Team| {
-            team == side || always_seen || self.shows(team, building) || self.shows(team, user)
+            team == side
+                || if self.kind.get(building) == Some(&UnitKind::Fountain) {
+                    self.sees_fountain_teleport(team, teleport, Some(user))
+                } else {
+                    always_seen || self.shows(team, building) || self.shows(team, user)
+                }
         };
         let visible_to = EventVisibility::of(told(Team::Radiant), told(Team::Dire));
         self.events.push(Event::Fact {
@@ -566,10 +572,18 @@ impl World {
         })
     }
 
-    /// Every channel under way as `viewer` is allowed to see it, by seat:
-    /// a teleport to a building is shown to both sides through the fog, while
-    /// a Boots of Travel teleport to a creep or hero is shown to the other side
-    /// only while that side sees the target unit or destination.
+    fn sees_fountain_teleport(
+        &self,
+        team: Team,
+        teleport: Teleport,
+        caster: Option<Entity>,
+    ) -> bool {
+        self.can_see_point(team, teleport.landing)
+            || caster.is_some_and(|caster| self.shows(team, caster))
+    }
+
+    /// Every visible channel, by seat. A fountain recall requires sight of the
+    /// caster or landing spot. Other channels follow the target's visibility.
     pub fn teleport_views(&self, viewer: Option<Team>) -> Vec<bota_proto::TeleportView> {
         self.seats
             .iter()
@@ -577,7 +591,11 @@ impl World {
                 let teleport = seat.teleport.filter(|teleport| teleport.live)?;
                 if let Some(team) = viewer
                     && team != seat.team
-                    && !self.shows(team, teleport.building)
+                    && !if self.kind.get(teleport.building) == Some(&UnitKind::Fountain) {
+                        self.sees_fountain_teleport(team, teleport, seat.unit)
+                    } else {
+                        self.shows(team, teleport.building)
+                    }
                 {
                     return None;
                 }

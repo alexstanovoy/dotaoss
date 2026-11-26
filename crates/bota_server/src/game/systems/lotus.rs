@@ -29,7 +29,15 @@ impl World {
             let tier = grown_at(clock, self.schedule());
             if pool.tier < tier {
                 pool.lotuses = rounded_up(pool.lotuses, pool.tier, tier);
+                for known in pool.known_lotuses.iter_mut().flatten() {
+                    *known = rounded_up(*known, pool.tier, tier);
+                }
                 pool.tier = tier;
+            }
+            if grows {
+                for known in pool.known_lotuses.iter_mut().flatten() {
+                    *known = (*known + 1).min(POOL_MAX_LOTUSES);
+                }
             }
             if grows && pool.lotuses < POOL_MAX_LOTUSES {
                 pool.lotuses += 1;

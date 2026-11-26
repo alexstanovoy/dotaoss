@@ -171,6 +171,37 @@ pub enum TrackingPayload {
 }
 
 impl TrackingPayload {
+    /// The missile's position and heading would disclose a target in fog.
+    pub(crate) const fn hides_fogged_target(&self) -> bool {
+        matches!(
+            self,
+            Self::ScreamBolt { .. }
+                | Self::DeathPulse { .. }
+                | Self::EchoSlam { .. }
+                | Self::RocketBarrage { .. }
+                | Self::ParalyzingCask { primary: false, .. }
+                | Self::MaledictSpread { .. }
+                | Self::DeathWardShot { .. }
+                | Self::SplinterBlast {
+                    blockable: false,
+                    ..
+                }
+                | Self::SpellHit {
+                    blockable: false,
+                    ..
+                }
+                | Self::SpellHit {
+                    ability: bota_proto::AbilityId::ENSNARE,
+                    ..
+                }
+                | Self::ItemEffect {
+                    blockable: false,
+                    ..
+                }
+                | Self::ConcussiveGrenade { .. }
+        )
+    }
+
     /// Returns the wire [`bota_proto::Inflictor`] for this tracking projectile.
     ///
     /// Exhaustive match (no wildcard) so every current and future tracking

@@ -595,10 +595,9 @@ fn a_watchers_vision_grant_is_told_only_to_its_recipient_and_full_view() {
 }
 
 /// The side a Watcher is lit for is public, as Dota's colours show it to everyone who sees the
-/// Watcher: told to both sides and the whole map's view, the grant itself to its recipient only;
-/// put out, it is lit for nobody in every view.
+/// Watcher. The grant itself goes to its recipient.
 #[test]
-fn the_side_a_watcher_is_lit_for_is_told_to_every_view() {
+fn watcher_capture_is_hidden_until_the_observer_has_vision() {
     let (mut world, watcher) = a_watcher_and_its_lighter();
     for viewer in [None, Some(Team::Radiant), Some(Team::Dire)] {
         assert_eq!(
@@ -608,6 +607,11 @@ fn the_side_a_watcher_is_lit_for_is_told_to_every_view() {
         );
     }
     assert!(light(&mut world, 0, watcher));
+    let at = world.transform.get(watcher).expect("standing").pos;
+    assert!(!world.can_see_point(Team::Dire, at));
+    assert_eq!(shown(&world, Some(Team::Dire), watcher).lit_for, None);
+    place_hero(&mut world, 1, at + Vec2::from_ints(-100, 0));
+    world.settle();
     for viewer in [None, Some(Team::Radiant), Some(Team::Dire)] {
         assert_eq!(
             shown(&world, viewer, watcher).lit_for,
@@ -615,8 +619,6 @@ fn the_side_a_watcher_is_lit_for_is_told_to_every_view() {
             "{viewer:?}: lit"
         );
     }
-    let at = world.transform.get(watcher).expect("standing").pos;
-    place_hero(&mut world, 1, at + Vec2::from_ints(-100, 0));
     assert!(light(&mut world, 1, watcher));
     for viewer in [None, Some(Team::Radiant), Some(Team::Dire)] {
         assert_eq!(
@@ -668,7 +670,7 @@ fn gathered(events: &[Event]) -> Option<(Team, i32, Option<EntityId>)> {
 /// A Shrine's countdown is told to whoever sees the Shrine, as Dota's ring on the ground shows
 /// it: absent while none runs, then the side running it, how far and how long it is.
 #[test]
-fn a_shrines_countdown_is_told_to_both_sides_as_it_runs() {
+fn shrine_gathering_is_hidden_until_the_observer_has_vision() {
     let (mut world, shrine) = the_shrine_before(1, 1, &[Team::Radiant, Team::Dire]);
     let at = world.transform.get(shrine).expect("standing").pos;
     for viewer in [None, Some(Team::Radiant), Some(Team::Dire)] {
@@ -680,6 +682,11 @@ fn a_shrines_countdown_is_told_to_both_sides_as_it_runs() {
     assert_eq!(told.side, Team::Radiant);
     assert_eq!(told.ticks, SHRINE_COUNTDOWN_TICKS);
     assert!(told.progress > 0 && told.progress < told.ticks, "{told:?}");
+    assert!(!world.can_see_point(Team::Dire, at));
+    assert_eq!(shown(&world, Some(Team::Dire), shrine).gathering, None);
+    place_hero(&mut world, 1, at + Vec2::from_ints(400, 0));
+    world.settle();
+    assert!(world.can_see_point(Team::Dire, at));
     for viewer in [Some(Team::Radiant), Some(Team::Dire)] {
         assert_eq!(
             shown(&world, viewer, shrine).gathering,
