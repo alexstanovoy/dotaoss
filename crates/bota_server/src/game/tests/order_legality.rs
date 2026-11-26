@@ -2033,30 +2033,56 @@ fn order_legality_allows_travel_boots_to_target_creeps_and_upgraded_boots_to_tar
     use super::hero_harness::{give_item, spawn_seated};
     use bota_proto::Team;
 
+    #[derive(Clone, Copy)]
+    enum TargetKind {
+        Creep,
+        AllyHero,
+        AllyIllusion,
+    }
+
     for boots in [ItemId::TRAVEL_BOOTS, ItemId::TRAVEL_BOOTS_2] {
-        let (mut local, hero) = base(HeroId::SVEN);
-        let at = local.world().pos(hero).expect("hero position") + Vec2::from_ints(350, 0);
-        let world = local.world_mut();
-        give_item(world, hero, SlotId(0), boots);
-        let ally = if boots == ItemId::TRAVEL_BOOTS_2 {
-            spawn_seated(world, 2, Team::Radiant, HeroId::LINA, at)
-        } else {
-            world.spawn_creep(&bota_core::MELEE_CREEP, Team::Radiant, at, 0, 0)
-        };
-        world.settle();
-        snapshot(&mut local);
-        let target = Target::Unit(local.handle_of(0, ally).expect("ally handle"));
-        assert!(
-            !compare(
-                local,
-                Order::Use {
-                    slot: ItemSlot::TOWN_PORTAL,
-                    target
-                },
-                false
-            )
-            .is_illegal()
-        );
+        for kind in [
+            TargetKind::Creep,
+            TargetKind::AllyHero,
+            TargetKind::AllyIllusion,
+        ] {
+            let (mut local, hero) = base(HeroId::SVEN);
+            let at = local.world().pos(hero).expect("hero position") + Vec2::from_ints(350, 0);
+            let world = local.world_mut();
+            give_item(world, hero, SlotId(0), boots);
+            let target_entity = match kind {
+                TargetKind::Creep => {
+                    world.spawn_creep(&bota_core::MELEE_CREEP, Team::Radiant, at, 0, 0)
+                }
+                TargetKind::AllyHero => spawn_seated(world, 2, Team::Radiant, HeroId::LINA, at),
+                TargetKind::AllyIllusion => {
+                    let ally = spawn_seated(world, 2, Team::Radiant, HeroId::LINA, at);
+                    world.make_rune_illusions(ally);
+                    world
+                        .entities
+                        .iter()
+                        .find(|&unit| world.illusion.get(unit).is_some_and(|ill| ill.of == ally))
+                        .expect("allied illusion")
+                }
+            };
+            world.settle();
+            snapshot(&mut local);
+            let target = Target::Unit(local.handle_of(0, target_entity).expect("target handle"));
+            let expect_illegal =
+                boots == ItemId::TRAVEL_BOOTS && !matches!(kind, TargetKind::Creep);
+            assert_eq!(
+                compare(
+                    local,
+                    Order::Use {
+                        slot: ItemSlot::TOWN_PORTAL,
+                        target
+                    },
+                    false
+                )
+                .is_illegal(),
+                expect_illegal
+            );
+        }
     }
 }
 

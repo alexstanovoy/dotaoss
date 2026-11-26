@@ -2820,6 +2820,19 @@ impl World {
         let missile = self.spawn();
         self.transform.insert(missile, at);
         self.set_team(missile, side);
+        let launch_tier = self.ground.tier(at.pos).saturating_add(u8::from(
+            self.stats
+                .get(attacker)
+                .is_some_and(|stats| stats.glacier_high_ground),
+        ));
+        let attacker_is_lane_creep = self
+            .kind
+            .get(attacker)
+            .is_some_and(|&kind| bota_core::kind_def(kind).lane_creep);
+        let can_miss_uphill = !self.kind.get(on).is_some_and(|&kind| {
+            let defense = bota_core::kind_def(kind);
+            defense.surely_struck || (defense.structure && attacker_is_lane_creep)
+        });
         let magical = self.attack_deals_magical(attacker, on);
         self.projectile.insert(
             missile,
@@ -2841,7 +2854,8 @@ impl World {
                 } else {
                     swing.physical_amp_bp
                 },
-                uphill_at_launch: self.projectile_aims_uphill(attacker, at.pos, on),
+                launch_tier,
+                can_miss_uphill,
                 pierces: !swing.pierced.is_empty() || swing.accurate,
                 pierced: swing.pierced,
                 pierce_amp_bp: swing.magical_amp_bp,
@@ -2856,36 +2870,6 @@ impl World {
                 tidebringer: swing.tidebringer,
             },
         );
-    }
-
-    fn projectile_aims_uphill(
-        &self,
-        attacker: Entity,
-        from: bota_proto::Vec2,
-        target: Entity,
-    ) -> bool {
-        let Some(to) = self.pos(target) else {
-            return false;
-        };
-        if self.kind.get(target).is_some_and(|&kind| {
-            let defense = bota_core::kind_def(kind);
-            defense.surely_struck
-                || (defense.structure
-                    && self
-                        .kind
-                        .get(attacker)
-                        .is_some_and(|&kind| bota_core::kind_def(kind).lane_creep))
-        }) {
-            return false;
-        }
-        let tier = |entity, pos| {
-            self.ground.tier(pos).saturating_add(u8::from(
-                self.stats
-                    .get(entity)
-                    .is_some_and(|stats| stats.glacier_high_ground),
-            ))
-        };
-        tier(attacker, from) < tier(target, to)
     }
 
     /// How a ranged swing's missile looks: Dota's `ProjectileModel` of the

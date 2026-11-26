@@ -1803,3 +1803,73 @@ fn dust_damages_an_invisible_late_arrival_once_per_reveal() {
         "the lingering reveal does not repeat damage"
     );
 }
+
+#[test]
+fn dust_applies_reveal_modifier_to_visible_enemy_without_damage_or_breaking_salve_or_blink() {
+    let (mut world, seeker, visible) = two_heroes(HeroId::SVEN, Team::Dire, HeroId::LION, 400);
+    let stealth = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::PUDGE,
+        Vec2::from_ints(5400, 5200),
+    );
+    hand_item(&mut world, seeker, ItemId::DUST_OF_APPEARANCE, 1);
+    for unit in [visible, stealth] {
+        world.health.get_mut(unit).expect("hp").hp = Fixed::from_int(400);
+        hand_item(&mut world, unit, ItemId::HEALING_SALVE, 1);
+        world.settle();
+        assert!(world.use_item(unit, 0, Target::None, &mut Vec::new()));
+        world.inventory.get_mut(unit).expect("bag").slots[1] =
+            Some(fresh_stack(ItemId::BLINK_DAGGER, 0));
+    }
+    hand_item(&mut world, stealth, ItemId::SHADOW_BLADE, 0);
+    give_mana(&mut world, stealth, 500);
+    world.settle();
+
+    assert!(world.use_item(stealth, 0, Target::None, &mut Vec::new()));
+    step_ticks(&mut world, 12);
+    assert!(!world.can_see_of(seeker, stealth));
+
+    let vis_hp_before = world.health.get(visible).expect("hp").hp.to_int();
+    let invis_hp_before = world.health.get(stealth).expect("hp").hp.to_int();
+    assert!(world.use_item(seeker, 0, Target::None, &mut Vec::new()));
+    world.step();
+
+    let has_salve = |world: &World, unit: Entity| {
+        world.modifiers.get(unit).is_some_and(|m| {
+            m.active()
+                .any(|h| matches!(h.kind, ModifierKind::Mending { .. }))
+        })
+    };
+
+    assert!(world.has_effect(visible, EffectId::DUST_OF_APPEARANCE));
+    assert!(has_salve(&world, visible));
+    assert!(
+        world.health.get(visible).expect("hp").hp.to_int() >= vis_hp_before,
+        "visible enemy takes 0 Dust damage and keeps Healing Salve"
+    );
+    assert_eq!(
+        world
+            .inventory
+            .get(visible)
+            .and_then(|b| b.slots[1])
+            .map_or(0, |s| s.cooldown),
+        0,
+        "visible enemy Blink Dagger stays ready"
+    );
+
+    assert!(world.has_effect(stealth, EffectId::DUST_OF_APPEARANCE));
+    assert!(!has_salve(&world, stealth));
+    assert!(
+        world.health.get(stealth).expect("hp").hp.to_int() < invis_hp_before,
+        "invisible enemy takes Dust damage and loses Healing Salve"
+    );
+    assert!(
+        world
+            .inventory
+            .get(stealth)
+            .and_then(|b| b.slots[1])
+            .is_some_and(|s| s.cooldown > 0),
+        "invisible enemy Blink Dagger is put on 3.0s damage lock"
+    );
+}

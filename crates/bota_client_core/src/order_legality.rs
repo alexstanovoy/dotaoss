@@ -861,11 +861,7 @@ impl OrderContext<'_> {
                 mark.id != body.id
                     && mark.team == body.team
                     && mark.hp > 0
-                    && bota_core::travel_boots_target_kind(
-                        tier,
-                        mark.kind,
-                        readiness::illusion(mark),
-                    )
+                    && bota_core::travel_boots_target_kind(tier, mark.kind)
             }),
             Target::None => bota_core::may_scroll_to_fountain(
                 body.pos,

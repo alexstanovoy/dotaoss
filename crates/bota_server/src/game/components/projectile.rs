@@ -25,8 +25,11 @@ pub struct Projectile {
     pub kind: DamageKind,
     /// Outgoing amplification of `damage`, captured when it was thrown.
     pub damage_amp_bp: i32,
-    /// Whether the shot faces higher ground at launch and can miss for that reason.
-    pub uphill_at_launch: bool,
+    /// Effective elevation tier under its source when it was released
+    /// (terrain tier plus any release-time high-ground bonus).
+    pub launch_tier: u8,
+    /// Whether higher ground at impact may evade it.
+    pub can_miss_uphill: bool,
     /// Whether it goes through evasion and an uphill miss.
     pub pierces: bool,
     /// The magical damage each pierce that landed adds, and the item that
@@ -63,7 +66,8 @@ state_hash!(Projectile {
     damage,
     kind,
     damage_amp_bp,
-    uphill_at_launch,
+    launch_tier,
+    can_miss_uphill,
     pierces,
     pierced,
     pierce_amp_bp,

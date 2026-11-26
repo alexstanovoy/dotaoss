@@ -407,9 +407,13 @@ fn centaur_work_horse_and_hitch_a_ride_cart_and_teardown() {
         "Scepter must grant Hitch a Ride (centaur_mount)"
     );
 
-    // Spawn an allied hero right next to Centaur.
+    // Spawn an allied hero right next to Centaur, plus Dire Lion (Hex) and Tidehunter (Ravage).
     let cpos = f.pos(f.hero);
     let ally = f.spawn_seated(2, Team::Radiant, HeroId::LION, (100, 0));
+    let dire_lion = f.spawn_seated(3, Team::Dire, HeroId::LION, (250, 0));
+    f.set_level_and_skills(dire_lion, 6, [0, 1, 0, 0]);
+    let dire_tide = f.spawn_seated(4, Team::Dire, HeroId::TIDEHUNTER, (250, 100));
+    f.set_level_and_skills(dire_tide, 6, [0, 0, 0, 1]);
     let foe_pos = f.pos(f.foe);
     let _creep = spawn_creep(&mut f.world, Team::Dire, foe_pos);
 
@@ -423,7 +427,7 @@ fn centaur_work_horse_and_hitch_a_ride_cart_and_teardown() {
         "Work Horse must grant CENTAUR_WORK_HORSE and CENTAUR_STAMPEDE"
     );
 
-    // Cast Hitch a Ride on ally -> ally enters the cart and follows Centaur.
+    // Cast Hitch a Ride on ally -> ally enters the cart, becomes invulnerable, and follows Centaur.
     let mount_slot = slot_of(&f.world, f.hero, AbilityId::CENTAUR_MOUNT);
     f.cast(0, mount_slot, Target::Unit(wire_id(ally)));
     f.step(5);
@@ -431,15 +435,46 @@ fn centaur_work_horse_and_hitch_a_ride_cart_and_teardown() {
         f.has_effect(ally, EffectId::CENTAUR_CART),
         "Hitch a Ride must put ally in cart"
     );
-    assert!(f.world.is_untargetable(ally));
-    assert!(!stats_of(&f.world, ally).invulnerable);
+    assert!(
+        stats_of(&f.world, ally).invulnerable,
+        "Hitch a Ride must grant true invulnerability (NEON-1262)"
+    );
+    assert!(
+        !f.world.is_out_of_world(ally),
+        "Cart passenger remains in-world (not banished)"
+    );
+
+    // Hostile targeted Hex is rejected without spending mana or cooldown.
+    let hex_slot = slot_of(&f.world, dire_lion, AbilityId::HEX);
+    let lion_mana_before = f.world.mana.get(dire_lion).expect("mana").mana;
+    f.cast(3, hex_slot, Target::Unit(wire_id(ally)));
+    f.step(2);
+    assert_eq!(
+        f.world.mana.get(dire_lion).expect("mana").mana,
+        lion_mana_before,
+        "invulnerable cart passenger rejects Hex without spending mana"
+    );
+    assert_eq!(
+        f.world.abilities.get(dire_lion).expect("book").slots[usize::from(hex_slot)].cooldown,
+        0,
+        "invulnerable cart passenger rejects Hex without starting cooldown"
+    );
+
+    // Area damage/disables (Ravage + direct hit) deal 0 damage and do not stun the passenger.
     let before = f.hp(ally);
+    let ravage_slot = slot_of(&f.world, dire_tide, AbilityId::RAVAGE);
+    f.cast(4, ravage_slot, Target::None);
     f.world
         .push_hit(Some(f.foe), ally, 100, bota_proto::DamageKind::Pure, None);
-    f.step(1);
+    f.step(15);
+    assert_eq!(
+        f.hp(ally),
+        before,
+        "invulnerable cart passenger takes 0 damage from Ravage and AoE hits"
+    );
     assert!(
-        f.hp(ally) < before,
-        "area damage reaches the cart passenger"
+        !f.has_effect(ally, EffectId::TIDEHUNTER_RAVAGE),
+        "invulnerable cart passenger is not stunned by Ravage"
     );
 
     let dest = Vec2 {

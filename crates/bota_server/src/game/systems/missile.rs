@@ -2,11 +2,11 @@
 
 use std::collections::VecDeque;
 
-use bota_core::{facing_towards, move_towards, per_tick};
+use bota_core::{facing_towards, kind_def, move_towards, per_tick};
 use bota_proto::{DamageKind, Fixed, Inflictor, Team, UnitKind, Vec2};
 
 use crate::game::{
-    Entity, EntityAllocator, Health, Hit, HitEffect, Projectile, Stats, Table, Transform,
+    Entity, EntityAllocator, Ground, Health, Hit, HitEffect, Projectile, Stats, Table, Transform,
     Visibility,
 };
 
@@ -33,8 +33,11 @@ pub struct MissileCx<'a> {
     pub health: &'a Table<Health>,
     /// Whether a target is ethereal: an attack's missile in flight at one is given up.
     pub stats: &'a Table<Stats>,
-    /// Distortion Field slows attacks aimed at heroes.
+    /// Distortion Field slows attacks aimed at heroes; surely-struck targets and
+    /// lane creeps attacking structures never evade uphill.
     pub kind: &'a Table<UnitKind>,
+    /// Terrain elevation for the target's impact uphill check.
+    pub ground: &'a Ground,
     /// Where an arriving missile leaves its blow.
     pub hits: &'a mut VecDeque<Hit>,
     /// Where an attack's missile whose target fell before it arrived leaves the procs it
@@ -58,6 +61,7 @@ pub fn missile_system(cx: MissileCx<'_>) {
         health,
         stats,
         kind,
+        ground,
         hits,
         orphans,
         distortion_fields,
@@ -119,14 +123,15 @@ pub fn missile_system(cx: MissileCx<'_>) {
         if next != to {
             continue;
         }
-        land(&shot, team.get(missile).copied(), hits);
+        let uphill = !shot.pierces && thrown_uphill(&shot, to, stats, kind, ground);
+        land(&shot, uphill, team.get(missile).copied(), hits);
         give_up(missile, entities, projectile, transform, team, visibility);
     }
 }
 
 /// Lays the blows a missile that arrived deals: its own, and the magical
 /// damage of each pierce riding with it.
-fn land(shot: &Projectile, side: Option<Team>, hits: &mut VecDeque<Hit>) {
+fn land(shot: &Projectile, uphill: bool, side: Option<Team>, hits: &mut VecDeque<Hit>) {
     let blockable = matches!(shot.inflictor,Some(Inflictor::Ability(id)) if bota_core::ability_def(id).is_some_and(|def|def.block==bota_core::BlockTiming::Impact));
     hits.push_back(Hit {
         proc: shot.proc,
@@ -141,7 +146,7 @@ fn land(shot: &Projectile, side: Option<Team>, hits: &mut VecDeque<Hit>) {
         spell: shot.striker.is_none(),
         striker: shot.striker,
         pierces: shot.pierces,
-        uphill: !shot.pierces && shot.uphill_at_launch,
+        uphill,
         effect: shot.effect,
         laid: shot.laid,
         removal: false,
@@ -184,6 +189,34 @@ fn land(shot: &Projectile, side: Option<Team>, hits: &mut VecDeque<Hit>) {
             tidebringer: None,
         });
     }
+}
+
+/// Whether a missile arriving at `target_pos` was thrown uphill: compares
+/// the shooter's elevation sampled at release (`shot.launch_tier`) against the
+/// target's elevation at impact (`target_pos`), excluding exempt targets.
+fn thrown_uphill(
+    shot: &Projectile,
+    target_pos: Vec2,
+    stats: &Table<Stats>,
+    kind: &Table<UnitKind>,
+    ground: &Ground,
+) -> bool {
+    let target_tier = ground.tier(target_pos).saturating_add(u8::from(
+        stats
+            .get(shot.target)
+            .is_some_and(|s| s.glacier_high_ground),
+    ));
+    shot.can_miss_uphill
+        && shot.source.is_some()
+        && !kind.get(shot.target).copied().is_some_and(|target_kind| {
+            kind_def(target_kind).surely_struck
+                || (kind_def(target_kind).structure
+                    && shot
+                        .source
+                        .and_then(|s| kind.get(s).copied())
+                        .is_some_and(|source_kind| kind_def(source_kind).lane_creep))
+        })
+        && target_tier > shot.launch_tier
 }
 
 /// Takes a missile out of the air and out of the world.

@@ -88,10 +88,10 @@ fn every_tier_stands_and_shoots_as_in_seven_forty_one() {
 }
 
 #[test]
-fn a_tower_deny_pays_half_bounty_only_to_the_enemy_team() {
+fn a_fallen_tower_pays_its_side_and_its_striker_and_a_deny_pays_both_sides_half() {
     // Dota 7.42, Tier 1: a fixed last hit of 100 ("Buildings no longer have variable last hit
     // bounties") on top of a 75 team bounty to every hero of the side; a deny pays half of it,
-    // 37, to every seat on the enemy team.
+    // 37, to every seat of both sides (live 6997 Oracle NEON-1037).
     let range = rules::TOWER_TIER_BOUNTY[0];
     let team = rules::TOWER_TIER_TEAM_BOUNTY[0];
     let (mut world, _) = a_tower_and_three_seats();
@@ -125,8 +125,42 @@ fn a_tower_deny_pays_half_bounty_only_to_the_enemy_team() {
     let mut events = Vec::new();
     world.bury(vec![(tower, Some(denier))], &mut events);
     let gold: Vec<i32> = world.seats.iter().map(|seat| seat.gold).collect();
-    assert_eq!(gold, vec![team / 2, team / 2, 0]);
-    assert_eq!(paid(&events), Some(0));
+    assert_eq!(gold, vec![team / 2; 3], "a deny pays every seat half");
+    assert_eq!(paid(&events), Some(team / 2));
+}
+
+#[test]
+fn dire_t1_deny_pays_37_gold_to_each_seat_on_both_teams() {
+    let mut world = World::new();
+    let tower = world.spawn_unit(tower_def(1), Team::Dire, Vec2::from_ints(5000, 5000));
+    for i in 0..5u8 {
+        seat_hero(
+            &mut world,
+            i,
+            Team::Radiant,
+            Vec2::from_ints(5300 + i32::from(i) * 100, 5000),
+        );
+        seat_hero(
+            &mut world,
+            5 + i,
+            Team::Dire,
+            Vec2::from_ints(4700 - i32::from(i) * 100, 5000),
+        );
+    }
+    world.settle();
+    world.health.insert(tower, health(0));
+    let denier = world.seats[5].unit.expect("seated Dire denier");
+    let mut events = Vec::new();
+    world.bury(vec![(tower, Some(denier))], &mut events);
+    let gold: Vec<i32> = world.seats.iter().map(|seat| seat.gold).collect();
+    assert_eq!(gold, vec![37; 10]);
+    assert_eq!(
+        gold[..5].iter().sum::<i32>(),
+        185,
+        "Radiant side receives 185"
+    );
+    assert_eq!(gold[5..].iter().sum::<i32>(), 185, "Dire side receives 185");
+    assert_eq!(paid(&events), Some(37));
 }
 
 /// A Dire tier-one tower, two Radiant seats (the first beside it, the

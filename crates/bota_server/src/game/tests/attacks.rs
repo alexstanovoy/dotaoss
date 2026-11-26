@@ -703,8 +703,9 @@ mod siege_tower_integer_loss {
     }
 }
 
-mod uphill_elevation_sampled_at_launch {
-    //! Stock 6997 Batch 09 ASTRA-424: 96/96 hits when the source moved down after launch.
+mod uphill_release_vs_impact_elevation {
+    //! Live 6997 Oracle Batch 10 VERIF-UPHILL-RELEASE-IMPACT:
+    //! ranged uphill accuracy compares shooter elevation at release against target elevation at impact.
     use crate::game::{Entity, MatchRng, Modifier, UnitOrder, World, wire_id};
     use bota_core::{ModifierKind, map_of};
     use bota_proto::{EventKind, HeroId, MapId, SlotId, Team, Vec2};
@@ -799,25 +800,75 @@ mod uphill_elevation_sampled_at_launch {
         panic!("the ordinary projectile did not reach the target");
     }
 
+    fn count_misses(
+        n: u8,
+        from: Vec2,
+        release_target: Vec2,
+        impact_source: Vec2,
+        impact_target: Vec2,
+    ) -> usize {
+        (0..n)
+            .filter(|&seed| {
+                !hit_after_moving(seed, from, release_target, impact_source, impact_target)
+            })
+            .count()
+    }
+
     #[test]
-    fn high_ground_attack_retains_accuracy_when_shooter_moves_down_in_flight() {
-        assert!((0..12).all(|seed| hit_after_moving(seed, HIGH, TARGET, HIGH, TARGET)));
-        let misses = (0..32)
-            .filter(|&seed| !hit_after_moving(seed, HIGH, TARGET, LOW, TARGET))
-            .count();
-        assert_eq!(
-            misses, 0,
-            "an already launched level-ground attack cannot acquire uphill miss"
+    fn stationary_uphill_misses_and_level_hits() {
+        assert_eq!(count_misses(32, LOW, LOW_TARGET, LOW, LOW_TARGET), 0);
+        let misses = count_misses(64, LOW, TARGET, LOW, TARGET);
+        assert!(
+            misses > 0 && misses < 32,
+            "stationary uphill misses ~25%: {misses}/64"
         );
     }
+
     #[test]
-    fn level_ground_attack_retains_accuracy_when_target_moves_up_in_flight() {
-        let (mut control_misses, mut moved_misses) = (0, 0);
-        for seed in 0..32 {
-            control_misses +=
-                usize::from(!hit_after_moving(seed, LOW, LOW_TARGET, LOW, LOW_TARGET));
-            moved_misses += usize::from(!hit_after_moving(seed, LOW, LOW_TARGET, LOW, TARGET));
-        }
-        assert_eq!((control_misses, moved_misses), (0, 0));
+    fn shooter_motion_keeps_release_elevation() {
+        // Shooter rising after an uphill release still misses ~25%.
+        let rising_misses = count_misses(64, LOW, TARGET, HIGH, TARGET);
+        assert!(
+            rising_misses > 0 && rising_misses < 32,
+            "shooter rising after uphill release still misses ~25%: {rising_misses}/64"
+        );
+        // Shooter falling from a level high-ground release hits 100%.
+        assert_eq!(
+            count_misses(64, HIGH, TARGET, LOW, TARGET),
+            0,
+            "shooter falling from level release hits 100%"
+        );
+    }
+
+    #[test]
+    fn target_motion_uses_impact_elevation() {
+        // Target rising onto high ground before impact misses ~25%.
+        let rising_misses = count_misses(64, LOW, LOW_TARGET, LOW, TARGET);
+        assert!(
+            rising_misses > 0 && rising_misses < 32,
+            "target rising before impact misses ~25%: {rising_misses}/64"
+        );
+        // Target falling to low ground after an uphill release hits 100%.
+        assert_eq!(
+            count_misses(64, LOW, TARGET, LOW, LOW_TARGET),
+            0,
+            "target falling after uphill release hits 100%"
+        );
+    }
+
+    #[test]
+    fn reversed_geometries_hit_when_release_equals_impact_elevation() {
+        // Uphill at release -> downhill at impact (source LOW->HIGH, target TARGET->LOW_TARGET).
+        assert_eq!(
+            count_misses(64, LOW, TARGET, HIGH, LOW_TARGET),
+            0,
+            "both reverse uphill-to-downhill hits 100%"
+        );
+        // Downhill at release -> uphill at impact (source HIGH->LOW, target LOW_TARGET->TARGET).
+        assert_eq!(
+            count_misses(64, HIGH, LOW_TARGET, LOW, TARGET),
+            0,
+            "both reverse downhill-to-uphill hits 100%"
+        );
     }
 }

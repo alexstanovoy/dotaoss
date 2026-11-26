@@ -960,10 +960,17 @@ fn starforge_frostfire_burn_triggers_on_take_modifier_stun_removal() {
 }
 
 #[test]
-fn travel_boots_one_can_teleport_to_allied_hero_illusions() {
+fn travel_boots_one_rejects_allied_heroes_and_illusions_while_travel_boots_two_accepts_them() {
     let mut fixture = HeroTestFixture::new(HeroId::SVEN, 2000);
     let hero = fixture.hero;
     let ally = fixture.spawn_seated(2, Team::Radiant, HeroId::SVEN, (1200, 0));
+    let creep = fixture.world.spawn_creep(
+        &bota_core::MELEE_CREEP,
+        Team::Radiant,
+        fixture.mid + bota_proto::Vec2::from_ints(900, 0),
+        0,
+        0,
+    );
     fixture.world.make_rune_illusions(ally);
     let illusion = fixture
         .world
@@ -978,6 +985,33 @@ fn travel_boots_one_can_teleport_to_allied_hero_illusions() {
         })
         .expect("allied illusion");
     give_item(&mut fixture.world, hero, ItemId::TRAVEL_BOOTS);
+    fixture.world.settle();
+    assert!(!fixture.world.use_item(
+        hero,
+        bota_proto::TOWN_PORTAL_SLOT,
+        Target::Unit(wire_id(ally)),
+        &mut Vec::new()
+    ));
+    assert!(!fixture.world.use_item(
+        hero,
+        bota_proto::TOWN_PORTAL_SLOT,
+        Target::Unit(wire_id(illusion)),
+        &mut Vec::new()
+    ));
+    assert!(fixture.world.use_item(
+        hero,
+        bota_proto::TOWN_PORTAL_SLOT,
+        Target::Unit(wire_id(creep)),
+        &mut Vec::new()
+    ));
+    fixture.world.seats[0].teleport = None;
+    fixture.world.seats[0].item_clocks.clear();
+    if let Some(bag) = fixture.world.inventory.get_mut(hero) {
+        for tp in bag.town_portal.iter_mut().flatten() {
+            tp.cooldown = 0;
+        }
+    }
+    give_item(&mut fixture.world, hero, ItemId::TRAVEL_BOOTS_2);
     fixture.world.settle();
     assert!(fixture.world.use_item(
         hero,
