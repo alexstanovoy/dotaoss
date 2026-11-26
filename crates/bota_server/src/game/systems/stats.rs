@@ -8,7 +8,7 @@ use bota_core::{
     intelligence_magic_resist_bp, item_def, regen, rules, scaled_primary_damage, soul_damage,
     spell_buff, stat_talent,
 };
-use bota_proto::{Attributes, EffectId, Fixed, ModifierSpec, TalentSlot};
+use bota_proto::{AbilityId, Attributes, EffectId, Fixed, ModifierSpec, TalentSlot};
 
 use crate::game::{
     AbilityBook, AppliedModifiers, Def, Entity, EntityAllocator, Health, Illusion, Inventory,
@@ -48,6 +48,8 @@ pub struct StatsCx<'a> {
     pub illusion: &'a Table<Illusion>,
     /// Active Viper Scepter Nethertoxin boost state for Corrosive Skin magic resistance.
     pub viper: &'a crate::game::ViperState,
+    pub ability_charges: &'a [crate::game::AbilityChargeSlot],
+    pub timed_summons: &'a crate::game::TimedSummons,
     /// Active Outworld Destroyer Astral Imprisonment max-mana steals.
     pub od_mana_steals: &'a [crate::game::AstralManaSteal],
     /// Active Weaver Threads of Fate state for established thread bonus damage.
@@ -96,6 +98,8 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         mana,
         illusion: illusions,
         viper,
+        ability_charges,
+        timed_summons,
         od_mana_steals,
         weaver,
         clinkz,
@@ -991,6 +995,16 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             );
         }
         super::broodmother::apply_broodmother_stats(&mut now, working(), book);
+        now.damage += visage_damage_bonus(entity, abilities, timed_summons);
+        if !wearer.broken {
+            sums.fractional_damage_bp = stone_caller_damage_bp(
+                entity,
+                book,
+                wearer.hero_level,
+                ability_charges,
+                working().any(|h| h.kind.effect_id() == EffectId::STONE_CALLER_BUFF),
+            );
+        }
         // Night Stalker's Hunter in the Night innate: bonus MS%, AS, and L15 Status Resistance
         // during Night (breakable, AD-ready, scales with hero level and Aghanim's Scepter).
         if night
@@ -2301,6 +2315,7 @@ struct Sums {
     hex_base_speed: Option<i32>,
     /// Percent added to the main attack damage.
     damage_pct: i32,
+    fractional_damage_bp: i32,
     /// Percent added to total outgoing attack damage (e.g. Counter Helix Scepter `-12%` per stack).
     outgoing_attack_pct: i32,
     /// Flat bonus attack damage: the items', the souls', the buffs'.
@@ -2335,6 +2350,7 @@ impl Sums {
             absolute_pace: None,
             hex_base_speed: None,
             damage_pct: 0,
+            fractional_damage_bp: 0,
             outgoing_attack_pct: 0,
             bonus_damage: 0,
             bonus_spread: 0,
@@ -2351,6 +2367,71 @@ impl Sums {
     }
 }
 
+fn visage_damage_bonus(
+    entity: Entity,
+    abilities: &Table<AbilityBook>,
+    summons: &crate::game::TimedSummons,
+) -> i32 {
+    let Some(book) = abilities.get(entity) else {
+        return 0;
+    };
+    let level = |book: &AbilityBook, id| {
+        book.slots
+            .iter()
+            .find(|s| s.id == id)?
+            .level
+            .checked_sub(1)
+            .map(usize::from)
+    };
+    let data = &bota_core::heroes::visage::data::VISAGE_SUMMON_FAMILIARS;
+    if let Some(level) = level(book, AbilityId::SUMMON_FAMILIARS) {
+        return book.talented(data.value("visage_base_damage"), level).int();
+    }
+    let Some(level) = level(book, AbilityId::SUMMON_FAMILIARS_STONE_FORM) else {
+        return 0;
+    };
+    let owner = summons
+        .0
+        .iter()
+        .find(|s| s.entity == entity && s.ability == AbilityId::SUMMON_FAMILIARS)
+        .and_then(|s| abilities.get(s.owner));
+    let damage = data.value("familiar_attack_damage");
+    owner.map_or(0, |book| {
+        book.talented(damage, level).int() - damage.at(level).int()
+    })
+}
+
+fn stone_caller_damage_bp(
+    entity: Entity,
+    book: Option<&AbilityBook>,
+    level: u8,
+    charges: &[crate::game::AbilityChargeSlot],
+    used: bool,
+) -> i32 {
+    if !book.is_some_and(|b| {
+        b.slots
+            .iter()
+            .any(|s| s.id == AbilityId::STONE_CALLER && s.level > 0)
+    }) {
+        return 0;
+    }
+    let data = &bota_core::heroes::earth_spirit::data::EARTH_SPIRIT_STONE_CALLER;
+    let limit = data.value("AbilityCharges").at(0).int() + i32::from(level / 5);
+    let unused = charges
+        .iter()
+        .find(|c| c.owner == entity && c.ability == AbilityId::STONE_CALLER)
+        .map_or(limit, |c| {
+            (limit + i32::from(c.charges) - i32::from(c.max_charges)).clamp(0, limit)
+        });
+    let per_stone = data.value("attack_damage_per_stone").at(0).0;
+    let refreshed = if used {
+        data.value("attack_damage_per_stone_used").at(0).0
+    } else {
+        0
+    };
+    (unused * per_stone + refreshed) / 10
+}
+
 /// The attack damage as Dota adds it up (Liquipedia, *Attack Damage*: the
 /// base and main value times the percent bonus multiplier, plus the flat
 /// bonuses): the main damage, its base and what the primary attribute pays,
@@ -2360,8 +2441,11 @@ fn attack_damage(now: &mut Stats, sums: &Sums) {
     let main = now.damage;
     now.base_attack_damage = main;
     now.base_attack_spread = now.damage_spread;
-    now.damage = main + main * sums.damage_pct / 100 + sums.bonus_damage;
-    now.damage_spread += now.damage_spread * sums.damage_pct / 100 + sums.bonus_spread;
+    let damage_bp = sums.damage_pct * (rules::NOMINAL_BP / 100) + sums.fractional_damage_bp;
+    let bonus =
+        |base| (i64::from(base) * i64::from(damage_bp) / i64::from(rules::NOMINAL_BP)) as i32;
+    now.damage = main + bonus(main) + sums.bonus_damage;
+    now.damage_spread += bonus(now.damage_spread) + sums.bonus_spread;
     if sums.outgoing_attack_pct != 0 {
         let keep = (100 + sums.outgoing_attack_pct).max(0);
         now.damage = now.damage * keep / 100;

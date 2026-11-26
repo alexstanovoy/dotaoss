@@ -1101,7 +1101,7 @@ impl World {
                 self.pending_cast(caster)
             && self.ability_in(caster, slot) == Ab::SWASHBUCKLE
         {
-            return self.cast_spot(pending);
+            return self.cast_spot(caster, pending);
         }
         None
     }

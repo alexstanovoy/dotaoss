@@ -32,12 +32,14 @@ fn a_heros_view_shows_the_attributes_and_least_damage_the_core_computes_for_its_
             }
             let shown = shown(&world, None, hero);
             let mut expected_attributes = attributes_at_level(hero_def.unit, level);
+            let least_damage = base_damage_least(hero_def.unit, level);
             let mut innate_bonus = match id {
                 bota_proto::HeroId::SVEN => {
                     bota_core::wrath_of_god_damage(shown.attributes.strength, level)
                 }
                 bota_proto::HeroId::LUNA => 2 * i32::from(level),
                 bota_proto::HeroId::URSA => shown.hp * 175 / 10_000,
+                bota_proto::HeroId::EARTH_SPIRIT => stone_caller_bonus(level, least_damage),
                 bota_proto::HeroId::VOID_SPIRIT => {
                     let data = &bota_core::heroes::void_spirit::data::VOID_SPIRIT_INTRINSIC_EDGE;
                     let pct = data.value("damage_stat_bonus_pct").first().int();
@@ -67,12 +69,19 @@ fn a_heros_view_shows_the_attributes_and_least_damage_the_core_computes_for_its_
             );
             assert_eq!(
                 shown.attack_damage_min,
-                base_damage_least(hero_def.unit, level) + innate_bonus,
+                least_damage + innate_bonus,
                 "{} at level {level}",
                 hero_def.key
             );
         }
     }
+}
+
+fn stone_caller_bonus(level: u8, least_damage: i32) -> i32 {
+    let data = &bota_core::heroes::earth_spirit::data::EARTH_SPIRIT_STONE_CALLER;
+    let full_charges = data.value("AbilityCharges").first().int() + i32::from(level / 5);
+    let percent_per_charge = data.value("attack_damage_per_stone").first().int();
+    least_damage * full_charges * percent_per_charge / 100
 }
 
 #[test]

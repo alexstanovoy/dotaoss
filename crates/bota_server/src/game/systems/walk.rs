@@ -130,7 +130,7 @@ impl World {
         if self.is_supernova_passenger(entity) {
             return self
                 .supernova_pending_cast(entity)
-                .and_then(|pending| self.cast_spot(pending))
+                .and_then(|pending| self.cast_spot(entity, pending))
                 .map_or(Goal::Stand, Goal::Face);
         }
         if self.is_phoenix_diving(entity)
@@ -215,7 +215,7 @@ impl World {
                 .filter(|&cast| {
                     self.acting_on(entity).is_none() && !self.ignores_cast_angle(entity, cast)
                 })
-                .and_then(|pending| self.cast_spot(pending));
+                .and_then(|pending| self.cast_spot(entity, pending));
             return Some(aim.or_else(set_on).map_or(Goal::Stand, Goal::Face));
         }
         if let Some(face) = self.acting_on(entity) {
@@ -228,7 +228,7 @@ impl World {
             return Some(self.little_friend_goal(entity, forced));
         }
         if let Some(pending) = self.pending_cast(entity)
-            && let Some(aim) = self.cast_spot(pending)
+            && let Some(aim) = self.cast_spot(entity, pending)
         {
             let reach = self.cast_reach(entity, pending);
             if self.ignores_cast_angle(entity, pending) && !self.cast_out_of_reach(entity) {

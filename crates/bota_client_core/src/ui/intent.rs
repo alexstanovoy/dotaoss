@@ -332,6 +332,9 @@ impl App {
                     }
                 }
             }
+            Some(Aim::Point) if self.earth_spirit_can_aim_at_unit(slot) => {
+                unit.map_or_else(|| Target::Pos(world_vec(at)), Target::Unit)
+            }
             Some(Aim::Point | Aim::Tree | Aim::Building) => Target::Pos(world_vec(at)),
             Some(Aim::Unit) => match unit {
                 Some(id) => Target::Unit(id),
@@ -345,6 +348,22 @@ impl App {
         if !displaced {
             self.send_slot_order(slot, order_for(slot, target));
         }
+    }
+
+    fn earth_spirit_can_aim_at_unit(&self, slot: Slot) -> bool {
+        let Slot::Ability(index) = slot else {
+            return false;
+        };
+        self.slot_unit()
+            .and_then(|unit| unit.abilities.get(usize::from(index)))
+            .is_some_and(|ability| {
+                matches!(
+                    ability.id,
+                    bota_proto::AbilityId::BOULDER_SMASH
+                        | bota_proto::AbilityId::GEOMAGNETIC_GRIP
+                        | bota_proto::AbilityId::PETRIFY
+                )
+            })
     }
 
     fn vector_start_at(

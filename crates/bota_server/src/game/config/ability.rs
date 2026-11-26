@@ -1762,6 +1762,24 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(AbilityId::WISP_RELOCATE, cast_wisp_relocate),
     cast_self!(no_level: AbilityId::WISP_TETHER_BREAK, cast_wisp_tether_break),
     (AbilityId::WISP_EQUILIBRIUM, INERT),
+    cast_targeted!(AbilityId::BOULDER_SMASH, cast_boulder_smash),
+    cast_targeted!(AbilityId::ROLLING_BOULDER, cast_rolling_boulder),
+    cast_targeted!(AbilityId::GEOMAGNETIC_GRIP, cast_geomagnetic_grip),
+    cast_targeted!(AbilityId::STONE_CALLER, cast_stone_caller),
+    cast_adjust!(AbilityId::PETRIFY, cast_petrify),
+    cast_self!(AbilityId::MAGNETIZE, cast_magnetize),
+    cast_targeted!(AbilityId::GRAVE_CHILL, cast_grave_chill),
+    cast_targeted!(AbilityId::SOUL_ASSUMPTION, cast_soul_assumption),
+    (AbilityId::GRAVEKEEPERS_CLOAK, INERT),
+    cast_self!(AbilityId::CLOAK_STONE_FORM, cast_cloak_stone_form),
+    cast_targeted!(AbilityId::STONE_FORM_SELF_CAST, cast_stone_form_self_cast),
+    cast_self!(AbilityId::SUMMON_FAMILIARS_RECALL, cast_familiar_recall),
+    cast_self!(AbilityId::SILENT_AS_THE_GRAVE, cast_silent_as_the_grave),
+    cast_adjust!(self: AbilityId::SUMMON_FAMILIARS, cast_summon_or_recall_familiars),
+    cast_self!(
+        AbilityId::SUMMON_FAMILIARS_STONE_FORM,
+        cast_summon_familiars_stone_form
+    ),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

@@ -112,6 +112,8 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::WISP_TETHER_BREAK
             | AbilityId::WISP_SPIRITS_IN
             | AbilityId::WISP_SPIRITS_OUT
+            | AbilityId::STONE_FORM_SELF_CAST
+            | AbilityId::STONE_CALLER
     )
 }
 
@@ -232,6 +234,8 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         ],
         AbilityId::WISP_TETHER => &[AbilityId::WISP_TETHER_BREAK],
         AbilityId::WISP_SPIRITS => &[AbilityId::WISP_SPIRITS_IN, AbilityId::WISP_SPIRITS_OUT],
+        AbilityId::SUMMON_FAMILIARS => &[AbilityId::STONE_FORM_SELF_CAST],
+        AbilityId::MAGNETIZE => &[AbilityId::STONE_CALLER],
         _ => &[],
     }
 }
@@ -283,6 +287,7 @@ pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::PROXIMITY_MINES => Some(AbilityId::MINEFIELD_SIGN),
         AbilityId::SPIRIT_FORM => Some(AbilityId::WILL_O_WISP),
         AbilityId::FALSE_PROMISE => Some(AbilityId::DIVINERS_DECK),
+        AbilityId::MAGNETIZE => Some(AbilityId::PETRIFY),
         _ => None,
     }
 }
@@ -336,6 +341,7 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::MUTUALLY_ASSURED_DESTRUCTION => Some(AbilityId::FOCUSED_DETONATE),
         AbilityId::WHEEL_OF_WONDER => Some(AbilityId::SPOTLIGHT),
         AbilityId::FALSE_PROMISE => Some(AbilityId::RAIN_OF_DESTINY),
+        AbilityId::GRAVEKEEPERS_CLOAK => Some(AbilityId::CLOAK_STONE_FORM),
         _ => None,
     }
 }
@@ -1244,6 +1250,42 @@ mod tests {
         assert_eq!(
             scepter_granted_ability(AbilityId::SHAPESHIFT),
             Some(AbilityId::WOLF_BITE)
+        );
+        let es = draftable_kit(HeroId::EARTH_SPIRIT).expect("earth spirit pool");
+        assert_eq!(
+            es.basics,
+            [
+                AbilityId::BOULDER_SMASH,
+                AbilityId::ROLLING_BOULDER,
+                AbilityId::GEOMAGNETIC_GRIP,
+            ]
+        );
+        assert_eq!(es.ultimate, AbilityId::MAGNETIZE);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::MAGNETIZE),
+            &[AbilityId::STONE_CALLER]
+        );
+        assert_eq!(
+            scepter_granted_ability(AbilityId::MAGNETIZE),
+            Some(AbilityId::PETRIFY)
+        );
+        let visage = draftable_kit(HeroId::VISAGE).expect("visage pool");
+        assert_eq!(
+            visage.basics,
+            [
+                AbilityId::GRAVE_CHILL,
+                AbilityId::SOUL_ASSUMPTION,
+                AbilityId::GRAVEKEEPERS_CLOAK,
+            ]
+        );
+        assert_eq!(visage.ultimate, AbilityId::SUMMON_FAMILIARS);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::SUMMON_FAMILIARS),
+            &[AbilityId::STONE_FORM_SELF_CAST]
+        );
+        assert_eq!(
+            shard_granted_ability(AbilityId::GRAVEKEEPERS_CLOAK),
+            Some(AbilityId::CLOAK_STONE_FORM)
         );
     }
 

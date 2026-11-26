@@ -264,6 +264,10 @@ impl HeroId {
     pub const ORACLE: HeroId = HeroId(114);
     /// Io, the Guardian Wisp.
     pub const WISP: HeroId = HeroId(115);
+    /// Earth Spirit, Kaolin.
+    pub const EARTH_SPIRIT: HeroId = HeroId(116);
+    /// Visage, the Bound Form of Necro'lic.
+    pub const VISAGE: HeroId = HeroId(117);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -277,6 +281,9 @@ pub struct NeutralId(pub u16);
 pub struct AbilityId(pub u16);
 
 impl AbilityId {
+    /// An empty projected slot reserved for an ability that is currently unavailable.
+    pub const EMPTY: AbilityId = AbilityId(u16::MAX);
+
     /// Pudge's hook.
     pub const MEAT_HOOK: AbilityId = AbilityId(0);
     /// Pudge's rot: a toggle that burns everything near, its owner included.
@@ -1604,6 +1611,36 @@ impl AbilityId {
     pub const WISP_TETHER_BREAK: AbilityId = AbilityId(801);
     /// Io's Equilibrium (`wisp_equilibrium`): innate scaling outgoing damage amp at high HP and heal amp at low HP.
     pub const WISP_EQUILIBRIUM: AbilityId = AbilityId(802);
+    /// Earth Spirit's Boulder Smash (`earth_spirit_boulder_smash`): kicks a Stone Remnant or unit.
+    pub const BOULDER_SMASH: AbilityId = AbilityId(803);
+    /// Earth Spirit's Rolling Boulder (`earth_spirit_rolling_boulder`): invulnerable roll that stuns on hero impact.
+    pub const ROLLING_BOULDER: AbilityId = AbilityId(804);
+    /// Earth Spirit's Geomagnetic Grip (`earth_spirit_geomagnetic_grip`): pulls a Stone Remnant or ally, silencing enemies.
+    pub const GEOMAGNETIC_GRIP: AbilityId = AbilityId(805);
+    /// Earth Spirit's Stone Remnant (`earth_spirit_stone_caller`): charge-based innate placing invulnerable Stone Remnants.
+    pub const STONE_CALLER: AbilityId = AbilityId(806);
+    /// Earth Spirit's Enchant Remnant (`earth_spirit_petrify`): Scepter ability turning a hero into a kickable stone.
+    pub const PETRIFY: AbilityId = AbilityId(807);
+    /// Earth Spirit's Magnetize (`earth_spirit_magnetize`): AoE magical DoT refreshed by Stone Remnants.
+    pub const MAGNETIZE: AbilityId = AbilityId(808);
+    /// Visage's Grave Chill (`visage_grave_chill`): drains MS and AS from an enemy for Visage and nearby Familiars.
+    pub const GRAVE_CHILL: AbilityId = AbilityId(809);
+    /// Visage's Soul Assumption (`visage_soul_assumption`): unleashes accumulated soul charges as magical burst.
+    pub const SOUL_ASSUMPTION: AbilityId = AbilityId(810);
+    /// Visage's Gravekeeper's Cloak (`visage_gravekeepers_cloak`): layered damage reduction passive and Familiar aura.
+    pub const GRAVEKEEPERS_CLOAK: AbilityId = AbilityId(811);
+    /// Visage's Stone Form self-cast (`visage_stone_form_self_cast`): commands the nearest ready Familiar to land.
+    pub const STONE_FORM_SELF_CAST: AbilityId = AbilityId(812);
+    /// Visage's Silent as the Grave (`visage_silent_as_the_grave`): innate flying/MS buff upgraded by Scepter with invisibility.
+    pub const SILENT_AS_THE_GRAVE: AbilityId = AbilityId(813);
+    /// Visage's Summon Familiars (`visage_summon_familiars`): summons controllable flying Familiars.
+    pub const SUMMON_FAMILIARS: AbilityId = AbilityId(814);
+    /// Visage's Familiar Stone Form (`visage_summon_familiars_stone_form`): Familiar ability that lands in Stone Form.
+    pub const SUMMON_FAMILIARS_STONE_FORM: AbilityId = AbilityId(815);
+    /// Gravekeeper's Cloak Shard ability that turns its bearer into stone.
+    pub const CLOAK_STONE_FORM: AbilityId = AbilityId(816);
+    /// A Familiar's command to return to its owner after a delay.
+    pub const SUMMON_FAMILIARS_RECALL: AbilityId = AbilityId(817);
 }
 
 /// Selects one purchasable item.
@@ -3504,6 +3541,40 @@ impl EffectId {
     pub const WISP_RELOCATE_RETURN: EffectId = EffectId(947);
     /// Fate's Edict's dispellable allied magic resistance.
     pub const ORACLE_FATES_EDICT_RESISTANCE: EffectId = EffectId(948);
+    /// Earth Spirit's Boulder Smash movement slow (`modifier_earth_spirit_boulder_smash_debuff`).
+    pub const BOULDER_SMASH_SLOW: EffectId = EffectId(949);
+    /// Earth Spirit's Rolling Boulder invulnerable roll state (`modifier_earth_spirit_rolling_boulder_caster`).
+    pub const ROLLING_BOULDER_CASTER: EffectId = EffectId(950);
+    /// Earth Spirit's Geomagnetic Grip silence (`modifier_earth_spirit_geomagnetic_grip_debuff`).
+    pub const GEOMAGNETIC_GRIP_SILENCE: EffectId = EffectId(951);
+    /// Earth Spirit's Stone Remnant innate bonus attack damage (`modifier_earth_spirit_stone_caller_buff`).
+    pub const STONE_CALLER_BUFF: EffectId = EffectId(952);
+    /// Earth Spirit's Enchant Remnant petrification (`modifier_earth_spirit_petrify`).
+    pub const EARTH_SPIRIT_PETRIFIED: EffectId = EffectId(953);
+    /// Earth Spirit's Magnetize DoT debuff (`modifier_earth_spirit_magnetize`).
+    pub const EARTH_SPIRIT_MAGNETIZE: EffectId = EffectId(954);
+    /// Earth Spirit's L25 self-Magnetize aura (`modifier_earth_spirit_magnetize_self`).
+    pub const EARTH_SPIRIT_MAGNETIZE_SELF: EffectId = EffectId(955);
+    /// Visage's Grave Chill speed buff (`modifier_visage_grave_chill_buff`).
+    pub const GRAVE_CHILL_BUFF: EffectId = EffectId(956);
+    /// Visage's Grave Chill speed debuff (`modifier_visage_grave_chill_debuff`).
+    pub const GRAVE_CHILL_DEBUFF: EffectId = EffectId(957);
+    /// Visage's Gravekeeper's Cloak damage reduction layers (`modifier_visage_gravekeepers_cloak`).
+    pub const GRAVEKEEPERS_CLOAK: EffectId = EffectId(958);
+    /// Visage's Gravekeeper's Cloak aura on Familiars (`modifier_visage_gravekeepers_cloak_aura`).
+    pub const GRAVEKEEPERS_CLOAK_AURA: EffectId = EffectId(959);
+    /// Visage's Shard self-cast Stone Form (`modifier_visage_stone_form_self_cast`).
+    pub const VISAGE_STONE_FORM: EffectId = EffectId(960);
+    /// Visage's Silent as the Grave flight/invis buff (`modifier_visage_silent_as_the_grave`).
+    pub const SILENT_AS_THE_GRAVE: EffectId = EffectId(961);
+    /// Visage's Silent as the Grave bonus damage (`modifier_visage_silent_as_the_grave_bonus`).
+    pub const SILENT_AS_THE_GRAVE_BONUS: EffectId = EffectId(962);
+    /// Visage Familiar's Stone Form invulnerability and regen (`modifier_visage_summon_familiars_stone_form_buff`).
+    pub const FAMILIAR_STONE_FORM: EffectId = EffectId(963);
+    /// Visage L20 talent stacking armor reduction (`modifier_visage_armor_reduction`).
+    pub const VISAGE_ARMOR_REDUCTION: EffectId = EffectId(964);
+    /// Enchant Remnant on an enemy hero.
+    pub const EARTH_SPIRIT_PETRIFIED_ENEMY: EffectId = EffectId(965);
 }
 
 /// An index into a unit's ability slots, as listed in

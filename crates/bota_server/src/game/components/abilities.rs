@@ -186,8 +186,10 @@ impl AbilityBook {
         for index in 0..self.slots.len() {
             let parent = self.slots[index];
             for &child in bota_core::linked_sub_abilities(parent.id) {
-                if !matches!(child, AbilityId::RAZE_MID | AbilityId::RAZE_FAR)
-                    && let Some(held) = self.slots.iter_mut().find(|held| held.id == child)
+                if !matches!(
+                    child,
+                    AbilityId::RAZE_MID | AbilityId::RAZE_FAR | AbilityId::STONE_CALLER
+                ) && let Some(held) = self.slots.iter_mut().find(|held| held.id == child)
                     && let Some(def) = ability_def(child)
                 {
                     let next = parent.level.min(def.max_level);

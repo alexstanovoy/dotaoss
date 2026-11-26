@@ -45,7 +45,14 @@ fn insert_drafted_upgrade(book: &mut AbilityBook, id: AbilityId) {
 
 fn is_linked_tail_slot(id: AbilityId) -> bool {
     // The razes share a skill point and sit with the drafted attacks.
-    is_linked_sub_ability(id) && !matches!(id, AbilityId::RAZE_MID | AbilityId::RAZE_FAR)
+    is_linked_sub_ability(id)
+        && !matches!(
+            id,
+            AbilityId::RAZE_MID
+                | AbilityId::RAZE_FAR
+                | AbilityId::STONE_FORM_SELF_CAST
+                | AbilityId::STONE_CALLER
+        )
 }
 
 fn is_passive_tail_slot(id: AbilityId) -> bool {
@@ -78,7 +85,10 @@ fn insert_drafted_extra(book: &mut AbilityBook, id: AbilityId) {
         position,
         AbilityState {
             id,
-            level: u8::from(id == AbilityId::EMPTY_SOUVENIR),
+            level: u8::from(matches!(
+                id,
+                AbilityId::EMPTY_SOUVENIR | AbilityId::STONE_CALLER
+            )),
             cooldown: 0,
             auto_cast: false,
         },
@@ -135,7 +145,12 @@ impl World {
                         bota_core::linked_sub_abilities(s.id)
                             .iter()
                             .filter(|&&sub| {
-                                !matches!(sub, AbilityId::RAZE_MID | AbilityId::RAZE_FAR)
+                                !matches!(
+                                    sub,
+                                    AbilityId::RAZE_MID
+                                        | AbilityId::RAZE_FAR
+                                        | AbilityId::STONE_CALLER
+                                )
                             })
                             .map(move |&sub| (sub, s.level))
                     })

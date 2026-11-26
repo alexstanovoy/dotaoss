@@ -1034,7 +1034,44 @@ impl World {
                     && self.ability_slot_available(unit, ability)
             })
             .ok_or(RejectReason::EmptySlot)?;
+        if matches!(
+            ability.id,
+            bota_proto::AbilityId::BOULDER_SMASH
+                | bota_proto::AbilityId::GEOMAGNETIC_GRIP
+                | bota_proto::AbilityId::PETRIFY
+                | bota_proto::AbilityId::STONE_FORM_SELF_CAST
+        ) {
+            return self.check_hero_target_cast(unit, seat, ability, def, *target);
+        }
         self.cast_refusal(unit, seat, ability, def, target)
+    }
+
+    fn check_hero_target_cast(
+        &self,
+        unit: Entity,
+        seat: &Seat,
+        ability: crate::game::AbilityState,
+        def: &bota_core::AbilityDef,
+        target: Target,
+    ) -> Result<(), RejectReason> {
+        if let Some(reason) = self.cast_blocked(unit, ability, def) {
+            return Err(reason);
+        }
+        if let Target::Unit(id) = target {
+            self.seen_by(seat, id)?;
+        }
+        let allowed = if ability.id == bota_proto::AbilityId::STONE_FORM_SELF_CAST {
+            self.familiar_stone_form_aim(unit, target).is_some()
+        } else {
+            self.earth_spirit_target_allowed(unit, ability.id, target)
+        };
+        if !allowed {
+            return Err(RejectReason::WrongTargetKind);
+        }
+        if self.short_of_mana_for_cast(unit, ability) {
+            return Err(RejectReason::NotEnoughMana);
+        }
+        Ok(())
     }
 
     /// Whether a unit may cast the hidden ability of the map objective an

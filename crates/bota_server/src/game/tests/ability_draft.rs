@@ -4316,3 +4316,178 @@ fn maximal_wave_kits_keep_their_wire_slots_through_swaps() {
     crate::game::tests::hero_harness::cast_for(&mut world, 1, 0, Target::None);
     assert_eq!(world.groovin_stacks(largo), 1);
 }
+
+fn familiar_draft_basics(hero: HeroId, basics: [AbilityId; 3]) -> World {
+    let cfg = ad_match_config(
+        vec![Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero,
+        }],
+        true,
+    );
+    let kit = DraftedKit::from_picks(SlotId(0), basics, AbilityId::SUMMON_FAMILIARS);
+    let mut world = World::new_ability_draft(&cfg, &[kit]).expect("drafted Familiars");
+    let unit = world.seats[0].unit.unwrap();
+    world.transform.get_mut(unit).unwrap().pos = Vec2::from_ints(9000, 9000);
+    world.level.insert(unit, Level(30));
+    world.seats[0].level = 30;
+    world.settle();
+    order_for(
+        &mut world,
+        0,
+        Order::Cheat {
+            cheat: Cheat::MaxAbilities,
+        },
+    );
+    world
+}
+
+fn familiar_draft(hero: HeroId, third_basic: AbilityId) -> World {
+    familiar_draft_basics(
+        hero,
+        [
+            AbilityId::GRAVEKEEPERS_CLOAK,
+            AbilityId::LIGHTNING_BOLT,
+            third_basic,
+        ],
+    )
+}
+
+fn projected_draft_slots(world: &World) -> Vec<AbilityId> {
+    let unit = world.seats[0].unit.unwrap();
+    world
+        .view(Team::Radiant)
+        .units
+        .into_iter()
+        .find(|u| u.id == wire_id(unit))
+        .expect("drafted hero")
+        .abilities
+        .into_iter()
+        .map(|a| a.id)
+        .collect()
+}
+
+#[test]
+fn draft_sync_appends_missing_grants_once_without_moving_existing_slots() {
+    let mut world = familiar_draft(HeroId::VISAGE, AbilityId::GRAVE_CHILL);
+    let hero = world.seats[0].unit.unwrap();
+    world.abilities.get_mut(hero).unwrap().slots.truncate(4);
+    let base = projected_draft_slots(&world);
+
+    world.sync_shard_abilities();
+    let linked = [base.as_slice(), &[AbilityId::STONE_FORM_SELF_CAST]].concat();
+    assert_eq!(projected_draft_slots(&world), linked);
+    assert_eq!(
+        world.carried_level(hero, AbilityId::STONE_FORM_SELF_CAST),
+        world.carried_level(hero, AbilityId::SUMMON_FAMILIARS)
+    );
+
+    world.seats[0].upgrades.shard = true;
+    world.sync_shard_abilities();
+    let with_shard = [linked.as_slice(), &[AbilityId::CLOAK_STONE_FORM]].concat();
+    assert_eq!(projected_draft_slots(&world), with_shard);
+
+    world.seats[0].upgrades.scepter_blessing = true;
+    world.sync_shard_abilities();
+    let with_both = [with_shard.as_slice(), &[AbilityId::NIMBUS]].concat();
+    assert_eq!(projected_draft_slots(&world), with_both);
+    world.sync_shard_abilities();
+    assert_eq!(projected_draft_slots(&world), with_both);
+}
+
+#[test]
+fn familiar_command_and_upgrade_slots_dispatch_in_both_acquisition_orders() {
+    let dispatch = |world: &mut World, order: Order| {
+        world.advance_checked(&[Command {
+            slot: SlotId(0),
+            unit: None,
+            order,
+            queue: false,
+            seq: 0,
+        }]);
+        assert!(world.refused.is_empty(), "refused: {:?}", world.refused);
+    };
+    for shard_first in [true, false] {
+        let mut world = familiar_draft(HeroId::VISAGE, AbilityId::GRAVE_CHILL);
+        let hero = world.seats[0].unit.unwrap();
+        let initial = projected_draft_slots(&world);
+        let command = initial
+            .iter()
+            .position(|&id| id == AbilityId::STONE_FORM_SELF_CAST)
+            .unwrap();
+        world.seats[0].upgrades.shard = shard_first;
+        world.seats[0].upgrades.scepter_blessing = !shard_first;
+        world.sync_shard_abilities();
+        let halfway = projected_draft_slots(&world);
+        assert_eq!(&halfway[..initial.len()], initial.as_slice());
+        world.seats[0].upgrades.shard = true;
+        world.seats[0].upgrades.scepter_blessing = true;
+        world.sync_shard_abilities();
+        let final_slots = projected_draft_slots(&world);
+        assert_eq!(final_slots.len(), bota_proto::MAX_ABILITY_SLOTS);
+        assert_eq!(&final_slots[..initial.len()], initial.as_slice());
+        for &id in &halfway {
+            assert!(final_slots.contains(&id));
+        }
+        let cast = |slot| Order::Cast {
+            slot: AbilitySlot(slot as u8),
+            target: Target::None,
+        };
+        dispatch(&mut world, cast(3));
+        dispatch(&mut world, cast(command));
+        assert_eq!(world.visage.pending_stone_forms.len(), 1);
+        assert_ne!(world.visage.pending_stone_forms[0].unit, hero);
+        let cloak = final_slots
+            .iter()
+            .position(|&id| id == AbilityId::CLOAK_STONE_FORM)
+            .unwrap();
+        assert!(final_slots.contains(&AbilityId::NIMBUS));
+        dispatch(&mut world, cast(cloak));
+        assert!(
+            world
+                .visage
+                .pending_stone_forms
+                .iter()
+                .any(|form| form.unit == hero)
+        );
+    }
+}
+
+#[test]
+fn shadowraze_expansion_keeps_the_familiar_command_inside_the_wire_limit() {
+    let mut world = familiar_draft_basics(
+        HeroId::PUDGE,
+        [
+            AbilityId::GRAVEKEEPERS_CLOAK,
+            AbilityId::GRAVE_CHILL,
+            AbilityId::RAZE_NEAR,
+        ],
+    );
+    let initial = projected_draft_slots(&world);
+    world.seats[0].upgrades.shard = true;
+    world.seats[0].upgrades.scepter_blessing = true;
+    world.sync_shard_abilities();
+    let upgraded = projected_draft_slots(&world);
+    assert_eq!(upgraded.len(), bota_proto::MAX_ABILITY_SLOTS);
+    let command = initial
+        .iter()
+        .position(|&id| id == AbilityId::STONE_FORM_SELF_CAST)
+        .unwrap();
+    assert_eq!(upgraded[command], AbilityId::STONE_FORM_SELF_CAST);
+    assert_eq!(upgraded[7], AbilityId::CLOAK_STONE_FORM);
+    for slot in [3u8, command as u8] {
+        world.advance_checked(&[Command {
+            slot: SlotId(0),
+            unit: None,
+            order: Order::Cast {
+                slot: AbilitySlot(slot),
+                target: Target::None,
+            },
+            queue: false,
+            seq: 0,
+        }]);
+        assert!(world.refused.is_empty());
+    }
+    assert_eq!(world.visage.pending_stone_forms.len(), 1);
+}

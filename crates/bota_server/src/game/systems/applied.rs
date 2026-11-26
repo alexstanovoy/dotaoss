@@ -78,8 +78,20 @@ impl World {
         } else {
             (id, level)
         };
+        if id == AbilityId::SUMMON_FAMILIARS && self.ability_auto_cast(entity, id) {
+            return 0;
+        }
         if id == AbilityId::VOODOO_RESTORATION && self.is_voodoo_restoration_on(entity) {
             return 0;
+        }
+        if id == AbilityId::CLOAK_STONE_FORM {
+            let base = self.ab_int(
+                entity,
+                &bota_core::heroes::visage::data::VISAGE_GRAVEKEEPERS_CLOAK,
+                "shard_manacost",
+                0,
+            );
+            return self.cost_after_rate(entity, base);
         }
         if id == AbilityId::UNREFINED_FIREBLAST {
             let pct = self.ab_int(
@@ -194,6 +206,24 @@ impl World {
         };
         if id == AbilityId::GUSH && self.has_scepter(entity) {
             return self.cooldown_after_rate(entity, rules::GUSH_SCEPTER_COOLDOWN_TICKS);
+        }
+        if id == AbilityId::SILENT_AS_THE_GRAVE {
+            let base = self.ab_ticks(
+                entity,
+                &bota_core::heroes::visage::data::VISAGE_SILENT_AS_THE_GRAVE,
+                "AbilityCooldown",
+                0,
+            );
+            return self.cooldown_after_rate(entity, base);
+        }
+        if id == AbilityId::CLOAK_STONE_FORM {
+            let base = self.ab_ticks(
+                entity,
+                &bota_core::heroes::visage::data::VISAGE_GRAVEKEEPERS_CLOAK,
+                "shard_cooldown",
+                0,
+            );
+            return self.cooldown_after_rate(entity, base);
         }
         if id == AbilityId::MISCHIEF {
             let cd = self.ab_ticks(

@@ -1419,6 +1419,7 @@ impl World {
                         view.cooldown_left = self.cast_wait(entity, *ability, def);
                     }
                     view.mana_cost = self.ability_mana_cost(entity, ability.id, ability.level);
+                    self.project_familiar_command(entity, &mut view);
                     if ability.id == AbilityId::DEAD_SHOT
                         || (ability.level == 5 && book.edda_level(ability.id) != 0)
                     {
@@ -1500,6 +1501,17 @@ impl World {
             *chakram = recall;
         }
         shown
+    }
+
+    fn project_familiar_command(&self, unit: Entity, view: &mut AbilityView) {
+        if !view.on {
+            return;
+        }
+        match view.id {
+            AbilityId::STONE_FORM_SELF_CAST => view.aim = bota_proto::Aim::Point,
+            AbilityId::SUMMON_FAMILIARS => view.cooldown_left = self.familiar_recall_cooldown(unit),
+            _ => {}
+        }
     }
 
     // A crowded draft has one radius control. It offers the opposite direction
@@ -1632,6 +1644,7 @@ impl World {
         Some(order)
     }
 
+    #[cfg(test)]
     pub(crate) fn book_order(&self, unit: Entity, order: Order) -> Option<Order> {
         self.map_ability_order(unit, order, true)
     }

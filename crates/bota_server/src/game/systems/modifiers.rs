@@ -141,6 +141,9 @@ impl World {
                 self.on_spirit_modifier_removed(unit, held, reason);
             }
             self.on_modifier_removed(unit, held, reason);
+            if reason != RemovalReason::Teardown {
+                self.finish_hero_modifier(unit, held, reason);
+            }
         }
         if health_or_temp_mana {
             self.faded_health_floor(unit);
@@ -151,6 +154,24 @@ impl World {
     }
 
     /// Runs per-modifier cleanup hooks whenever a modifier leaves `unit`.
+    fn finish_hero_modifier(&mut self, unit: Entity, removed: &Modifier, reason: RemovalReason) {
+        use bota_proto::EffectId;
+        match removed.kind.effect_id() {
+            EffectId::EARTH_SPIRIT_PETRIFIED | EffectId::EARTH_SPIRIT_PETRIFIED_ENEMY => {
+                let suppressed = removed.kind.effect_id() == EffectId::EARTH_SPIRIT_PETRIFIED_ENEMY
+                    && self.is_debuff_immune(unit);
+                self.finish_petrify(unit, reason == RemovalReason::Expired && !suppressed);
+            }
+            EffectId::SILENT_AS_THE_GRAVE => self.land_after_silent_as_the_grave(unit),
+            EffectId::EARTH_SPIRIT_MAGNETIZE | EffectId::EARTH_SPIRIT_MAGNETIZE_SELF => {
+                if let Some(source) = removed.source {
+                    self.finish_magnetize(unit, source, reason == RemovalReason::Expired);
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn on_modifier_removed(&mut self, unit: Entity, removed: &Modifier, reason: RemovalReason) {
         if removed.kind.effect_id() == bota_proto::EffectId::REACTIVE_TAZER
             && let Some(caster) = removed.source

@@ -2225,6 +2225,12 @@ impl World {
                 }
             }
         }
+        if self.carried_level(entity, AbilityId::SUMMON_FAMILIARS) > 0 {
+            self.refresh_stats_of(entity);
+            for familiar in self.visage_familiars_of(entity) {
+                self.refresh_stats_of(familiar);
+            }
+        }
         true
     }
 

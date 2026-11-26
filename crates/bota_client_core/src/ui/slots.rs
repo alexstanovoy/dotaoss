@@ -424,6 +424,7 @@ fn filled(app: &App, slot: Slot) -> Option<Option<Aim>> {
             .slot_unit()?
             .abilities
             .get(usize::from(at))
+            .filter(|held| held.id != bota_proto::AbilityId::EMPTY)
             .map(|held| Some(held.aim)),
         Slot::Item(at) => {
             let item = app.item_in(at)?;
@@ -450,7 +451,7 @@ pub fn order_for(slot: Slot, target: Target) -> Order {
 /// How one ability slot should be drawn, given the mana its holder has.
 /// `usable` requires provable resource readiness; caster control and targets need a unit view.
 pub fn ability_look(held: Option<&AbilityView>, mana: i32) -> Look {
-    let Some(held) = held else {
+    let Some(held) = held.filter(|held| held.id != bota_proto::AbilityId::EMPTY) else {
         return Look::default();
     };
     Look {

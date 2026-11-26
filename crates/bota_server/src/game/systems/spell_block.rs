@@ -74,6 +74,11 @@ impl World {
         if ability == AbilityId::ELECTRIC_VORTEX && self.has_scepter(caster) {
             return matches!(target, Target::None | Target::Unit(_)).then_some(false);
         }
+        if matches!(ability, AbilityId::BOULDER_SMASH | AbilityId::PETRIFY) {
+            let on = self.earth_spirit_spell_block(caster, ability, target)?;
+            let side = *self.team.get(caster)?;
+            return Some(on.is_some_and(|unit| self.try_spell_block(unit, side)));
+        }
         let def = ability_def(ability)?;
         let id = match target {
             Target::Unit(id) => id,

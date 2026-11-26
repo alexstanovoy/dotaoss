@@ -1082,7 +1082,7 @@ fn expanded_slots(hero: Option<HeroId>, abilities: &[AbilityId]) -> Vec<AbilityS
         .iter()
         .flat_map(|&id| linked_sub_abilities(id).iter().copied());
     for id in linked.clone().filter(|&id| !situational_ad_button(id)) {
-        push(id, 0);
+        push(id, u8::from(id == AbilityId::STONE_CALLER));
     }
     let innate = hero.and_then(hero_def).and_then(|def| def.innate);
     if let Some(id) = innate {

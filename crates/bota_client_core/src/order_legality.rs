@@ -470,7 +470,11 @@ impl OrderContext<'_> {
         let ally_nova = ability.id == bota_proto::AbilityId::SUPERNOVA
             && ability.aim == bota_proto::Aim::Unit
             && matches!(target, Target::Unit(_));
+        let familiar_alt = ability.id == bota_proto::AbilityId::STONE_FORM_SELF_CAST
+            && ability.on
+            && matches!(target, Target::Unit(_) | Target::Pos(_));
         if !ally_nova
+            && !familiar_alt
             && !ability_aimed_right(def, &target)
             && !bota_core::trap_cursor_cast(ability.id, ability.on, &target)
         {
@@ -486,6 +490,25 @@ impl OrderContext<'_> {
             let allied = mark.team == body.team;
             if ally_nova {
                 return ally_supernova_target(ready, allied, mark);
+            }
+            if familiar_alt {
+                return ready;
+            }
+            if ability.id == bota_proto::AbilityId::GEOMAGNETIC_GRIP
+                && (mark
+                    .effects
+                    .iter()
+                    .any(|effect| effect.id == bota_proto::EffectId::DUEL)
+                    || (!allied
+                        && !mark.effects.iter().any(|effect| {
+                            matches!(
+                                effect.id,
+                                bota_proto::EffectId::EARTH_SPIRIT_PETRIFIED
+                                    | bota_proto::EffectId::EARTH_SPIRIT_PETRIFIED_ENEMY
+                            )
+                        })))
+            {
+                return Verdict::Illegal(RejectReason::WrongTargetKind);
             }
             if ability.id == bota_proto::AbilityId::DEATH_PACT {
                 if allied {

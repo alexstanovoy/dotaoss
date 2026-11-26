@@ -63,6 +63,8 @@ pub enum Purpose {
     /// Shard Glaives choose a unit to bounce to at impact.
     GlaivesBounce = 24,
     LuckyShot = 25,
+    /// Soul Assumption targets equidistant from the caster.
+    SoulAssumption = 26,
 }
 
 /// The purposes with a stream of the match as a whole, whose draws the

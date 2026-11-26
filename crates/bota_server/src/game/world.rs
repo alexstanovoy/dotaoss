@@ -272,6 +272,12 @@ world_tables! {
         /// Active Dazzle Nothl Projection soul-to-body links and return trajectories.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub dazzle: crate::game::DazzleState = crate::game::DazzleState::default();
+        /// Active Earth Spirit Stone Remnants, kicks, rolls, pulls, and petrifications.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub earth_spirit: crate::game::EarthSpiritState = crate::game::EarthSpiritState::default();
+        /// Active Visage Soul Assumption charges, Cloak recoveries, and pending Stone Forms.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub visage: crate::game::VisageState = crate::game::VisageState::default();
         /// Active Beastmaster Wild Axes flights, Raptor clocks, and Thunderhide clocks.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub beastmaster: crate::game::BeastmasterState = crate::game::BeastmasterState::default();
@@ -1161,6 +1167,8 @@ impl World {
         self.cleanup_troll_warlord(entity, full);
         self.teardown_phantom_lancer(entity);
         self.teardown_terrorblade(entity, full);
+        self.teardown_earth_spirit(entity, full);
+        self.teardown_visage(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1739,6 +1747,8 @@ impl World {
         self.tick_undying();
         self.tick_night_stalker();
         self.tick_warlock();
+        self.tick_earth_spirit();
+        self.tick_visage();
         self.tick_chaos_knight();
         self.tick_ogre_magi();
         self.tick_venomancer();
@@ -1921,6 +1931,8 @@ impl World {
             abilities: &self.abilities,
             illusion: &self.illusion,
             viper: &self.viper,
+            ability_charges: &self.death_prophet.charges,
+            timed_summons: &self.timed_summons,
             od_mana_steals: &self.obsidian_destroyer.mana_steals,
             weaver: &self.weaver,
             clinkz: &self.clinkz,
@@ -2333,6 +2345,7 @@ impl World {
         self.on_damage_largo(&felt);
         self.on_damage_oracle(&felt);
         self.on_damage_wisp(&felt);
+        self.on_damage_visage(&felt);
         self.on_damage_corrosive_skin(&felt);
         self.steal_spell_life(&felt);
         self.burst_bubbles();

@@ -131,7 +131,15 @@ impl World {
     ///
     /// A cast at a unit is aimed where the unit stands while it stands;
     /// one at nothing in particular is aimed nowhere.
-    pub fn cast_spot(&self, pending: PendingCast) -> Option<Vec2> {
+    pub fn cast_spot(&self, entity: Entity, pending: PendingCast) -> Option<Vec2> {
+        if let PendingCast::Ability {
+            slot,
+            target: bota_proto::Target::Pos(at),
+        } = pending
+            && self.ability_in(entity, slot) == bota_proto::AbilityId::PETRIFY
+        {
+            return self.enchant_stone_pos(entity, at);
+        }
         match pending.target() {
             bota_proto::Target::Pos(pos) | bota_proto::Target::Vector { start: pos, .. } => {
                 Some(pos)
@@ -810,7 +818,14 @@ impl World {
                 let allied = self
                     .unit_aimed_at(target)
                     .is_some_and(|mark| self.can_swallow_ally(entity, id, mark));
-                let range = self.ability_cast_range(entity, id, level, allied);
+                let range = self
+                    .earth_spirit_cast_range(
+                        entity,
+                        id,
+                        usize::from(level.saturating_sub(1)),
+                        target,
+                    )
+                    .unwrap_or_else(|| self.ability_cast_range(entity, id, level, allied));
                 if matches!(
                     id,
                     bota_proto::AbilityId::LIQUID_FIRE | bota_proto::AbilityId::LIQUID_ICE
@@ -866,7 +881,7 @@ impl World {
         if let Some(on) = self.unit_aimed_at(pending.target()) {
             return !self.within_reach(entity, on, rules::units(reach));
         }
-        let (Some(spot), Some(at)) = (self.cast_spot(pending), self.pos(entity)) else {
+        let (Some(spot), Some(at)) = (self.cast_spot(entity, pending), self.pos(entity)) else {
             return false;
         };
         !at.within(spot, rules::units(reach))
@@ -1599,11 +1614,8 @@ impl World {
             self.order_cast_off(entity);
             return false;
         }
-        let spot = self.cast_spot(pending);
-        if let bota_proto::Target::Unit(_) | bota_proto::Target::VectorUnit { .. } =
-            pending.target()
-            && spot.is_none()
-        {
+        let spot = self.cast_spot(entity, pending);
+        if pending.target() != bota_proto::Target::None && spot.is_none() {
             self.order_cast_off(entity);
             return false;
         }
@@ -1611,6 +1623,11 @@ impl World {
             pending,
             PendingCast::Ability { slot, .. }
                 if self.can_cast_overwhelming_odds_in_duel(entity, self.ability_in(entity, slot))
+        );
+        let self_smash = matches!(
+            pending,
+            PendingCast::Ability { slot, .. }
+                if self.can_smash_while_petrified(entity, self.ability_in(entity, slot))
         );
         let burning_spear_wait = matches!(
             pending,
@@ -1629,7 +1646,7 @@ impl World {
                     .action
                     .get(entity)
                     .is_some_and(|a| a.attack_cooldown != 0))
-            || self.held(entity)
+            || (self.held(entity) && !self_smash)
             || self.feared(entity)
             || (self.taunted(entity) && !oo_in_duel)
         {
@@ -1658,7 +1675,8 @@ impl World {
             PendingCast::Ability { slot, .. }
                 if self.ability_in(entity, slot) == bota_proto::AbilityId::BRISTLEBACK
         );
-        if !ignore_cast_angle
+        if !self_smash
+            && !ignore_cast_angle
             && !self.ignores_cast_angle(entity, pending)
             && !self.faces(entity, spot)
         {
@@ -1835,7 +1853,10 @@ impl World {
                     AbilityId::STRAFE | AbilityId::DEATH_PACT => self.reveal(entity, true),
                     _ => self.reveal(entity, false),
                 },
-                PendingCast::Item { .. } => self.reveal(entity, false),
+                PendingCast::Item { .. } => {
+                    self.break_silent_as_the_grave(entity);
+                    self.reveal(entity, false);
+                }
             }
         }
         went
@@ -2197,6 +2218,7 @@ impl World {
         {
             t.facing = facing_towards(t.pos, at);
         }
+        let stats = self.attack_launch_stats(attacker, on, &stats);
         self.strike_with_effect(attacker, on, &stats, Some(effect), None);
     }
 
@@ -2211,7 +2233,19 @@ impl World {
 
     /// Leaves what a swing that came due turns into.
     pub(super) fn strike(&mut self, attacker: Entity, on: Entity, stats: &Stats) {
-        self.strike_with_effect(attacker, on, stats, None, None);
+        let stats = self.attack_launch_stats(attacker, on, stats);
+        self.strike_with_effect(attacker, on, &stats, None, None);
+    }
+
+    fn attack_launch_stats(&mut self, attacker: Entity, target: Entity, stats: &Stats) -> Stats {
+        if self.has_effect(attacker, bota_proto::EffectId::SILENT_AS_THE_GRAVE)
+            && self.open_to_attack_from(attacker, target)
+            && self.break_silent_as_the_grave(attacker)
+        {
+            self.stats.get(attacker).copied().unwrap_or(*stats)
+        } else {
+            *stats
+        }
     }
 
     pub(super) fn strike_with_effect(

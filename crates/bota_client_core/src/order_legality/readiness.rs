@@ -54,7 +54,8 @@ pub fn ability_readiness(unit: &UnitView, ability: &AbilityView) -> Verdict {
             illusion: illusion(unit),
             level: ability.level,
             cooldown: ability.cooldown_left,
-            held: unit.statuses.bits & StatusFlags::STUNNED != 0,
+            held: unit.statuses.bits & StatusFlags::STUNNED != 0
+                && !self_petrified_smash(unit, ability),
             feared: unit.statuses.bits & StatusFlags::FEARED != 0,
             rooted: false,
         },
@@ -157,6 +158,14 @@ fn item_in_usable_slot(item: &ItemView, slot: ItemSlot) -> Result<&'static ItemD
     bota_core::can_use_item_slot(usize::from(slot.0), def)
         .then_some(def)
         .ok_or(RejectReason::WrongTargetKind)
+}
+
+fn self_petrified_smash(unit: &UnitView, ability: &AbilityView) -> bool {
+    ability.id == bota_proto::AbilityId::BOULDER_SMASH
+        && unit.effects.iter().any(|effect| {
+            effect.id == bota_proto::EffectId::EARTH_SPIRIT_PETRIFIED
+                && effect.caster == Some(unit.id)
+        })
 }
 
 fn item_resource_check(item: &ItemView, mana: i32, gives: bool) -> Verdict {

@@ -56,6 +56,7 @@ pub mod disruptor;
 pub mod doom_bringer;
 pub mod dragon_knight;
 pub mod drow_ranger;
+pub mod earth_spirit;
 pub mod earthshaker;
 pub mod elder_titan;
 pub mod ember_spirit;
@@ -138,6 +139,7 @@ pub mod ursa;
 pub mod vengefulspirit;
 pub mod venomancer;
 pub mod viper;
+pub mod visage;
 pub mod void_spirit;
 pub mod warlock;
 pub mod weaver;
@@ -279,6 +281,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     largo::HERO,
     oracle::HERO,
     wisp::HERO,
+    earth_spirit::HERO,
+    visage::HERO,
 ];
 
 pub use antimage::ANTIMAGE;
@@ -290,6 +294,7 @@ pub use death_prophet::{
     DEATH_PROPHET, DEATH_PROPHET_TALENTS, exorcism_end_heal, spirit_siphon_beat_damage,
     witchcraft_attack_damage_pct, witchcraft_move_speed_bp,
 };
+pub use earth_spirit::EARTH_SPIRIT;
 pub use earthshaker::{EARTHSHAKER, EARTHSHAKER_TALENTS, slugger_body_damage};
 pub use elder_titan::ELDER_TITAN;
 pub use gyrocopter::{
@@ -354,6 +359,7 @@ pub use tidehunter::{
 };
 pub use tusk::TUSK;
 pub use viper::{VIPER, VIPER_TALENTS, nethertoxin_dps, predator_damage, viper_strike_slow};
+pub use visage::{VISAGE, VISAGE_FAMILIAR_UNITS};
 pub use warlock::{WARLOCK, WARLOCK_GOLEM_SCEPTER_UNITS, WARLOCK_GOLEM_UNITS, WARLOCK_IMP_UNIT};
 pub use wisp::WISP;
 pub use witch_doctor::{

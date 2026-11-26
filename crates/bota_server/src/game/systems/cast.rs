@@ -189,6 +189,7 @@ impl World {
     ) -> CastOutcome {
         let cost = self.ability_mana_cost(entity, ability.id, ability.level);
         let cooldown = self.ability_cooldown(entity, ability.id, ability.level);
+        let reflectable = self.reflectable_cast(entity, ability.id, def, target);
         let adjust = if blocked {
             self.spend_blocked_cast(entity, ability)
         } else {
@@ -201,7 +202,8 @@ impl World {
         let Some(cooldown_adjust) = adjust else {
             return CastOutcome::Refused;
         };
-        let cooldown = if ability.cooldown > 0 && !def.toggle {
+        let recall_familiars = ability.id == AbilityId::SUMMON_FAMILIARS && ability.auto_cast;
+        let cooldown = if ability.cooldown > 0 && !def.toggle && !recall_familiars {
             self.consume_oblivion_savant_charge(entity);
             None
         } else {
@@ -211,6 +213,13 @@ impl World {
             self.record_oblivion_cast(entity, ability.id);
         }
         self.pay_for_ability(entity, at, ability.id, cost, cooldown, target);
+        if !bota_core::ability_data(def.key)
+            .is_some_and(|data| data.behavior.has(bota_core::Behavior::IGNORE_INVISIBLE))
+            && ability.id != AbilityId::SILENT_AS_THE_GRAVE
+            && !self.ability_is_toggle(entity, ability.id)
+        {
+            self.break_silent_as_the_grave(entity);
+        }
         if !blocked {
             self.finish_phoenix_slot_cast(entity, ability.id);
             self.finish_pangolier_slot_cast(entity, ability.id);
@@ -235,7 +244,9 @@ impl World {
         if !self.ability_is_toggle(entity, ability.id) {
             self.on_ability_cast_warpath(entity);
             self.trigger_spell_cast_proc(entity, ability.id, target);
-            self.reflect_cast_shield(entity, ability.id, ability.level, target);
+            if reflectable {
+                self.reflect_cast_shield(entity, ability.id, ability.level, target);
+            }
             self.maybe_duplicate_soulbind_ability(entity, ability.id, ability.level, target);
         }
         if !blocked && ability.id == AbilityId::REINCARNATION {
@@ -320,6 +331,29 @@ impl World {
             return self.spend_solar_bind_charge(entity);
         }
         result
+    }
+
+    fn reflectable_cast(
+        &self,
+        caster: Entity,
+        ability: AbilityId,
+        def: &bota_core::AbilityDef,
+        target: Target,
+    ) -> bool {
+        if !matches!(target, Target::Unit(_))
+            || def.block != bota_core::BlockTiming::Cast
+            || ability == AbilityId::DEATH_SEEKER
+            || (ability == AbilityId::VOID && self.has_shard(caster))
+        {
+            return false;
+        }
+        if matches!(ability, AbilityId::BOULDER_SMASH | AbilityId::PETRIFY) {
+            return self
+                .earth_spirit_spell_block(caster, ability, target)
+                .flatten()
+                .is_some();
+        }
+        true
     }
 
     pub(super) fn reflect_cast_shield(
@@ -496,8 +530,15 @@ impl World {
             bota_core::CastConditions {
                 illusion: self.wears_illusion(entity) && !self.is_vengeance_illusion(entity),
                 level: ability.level,
-                cooldown: self.cast_wait(entity, ability, def),
-                held: self.held(entity) && !scepter_enrage && !shard_refraction,
+                cooldown: if ability.id == AbilityId::SUMMON_FAMILIARS && ability.auto_cast {
+                    0
+                } else {
+                    self.cast_wait(entity, ability, def)
+                },
+                held: self.held(entity)
+                    && !scepter_enrage
+                    && !shard_refraction
+                    && !self.can_smash_while_petrified(entity, ability.id),
                 feared: self.feared(entity) || (self.taunted(entity) && !oo_in_duel),
                 rooted: self.rooted(entity) || self.leashed(entity),
             },
