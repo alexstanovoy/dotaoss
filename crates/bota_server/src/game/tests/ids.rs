@@ -424,6 +424,11 @@ fn every_modifier() -> Vec<ModifierKind> {
             damage_amp_bp: 10_000,
         },
         ModifierKind::FlakCannon { attacks_left: 4 },
+        ModifierKind::AstralStepMark {
+            slow_pct: 40,
+            damage: 130,
+            damage_amp_bp: 10_000,
+        },
         ModifierKind::Afterburner { half_ms: 2 },
         ModifierKind::EyeOfTheStorm {
             level: 0,
@@ -972,6 +977,16 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::ATROPHY_AURA_DAMAGE,
             EffectId::RAID_BOSS_BUFF,
             EffectId::RAID_BOSS_BARRIER,
+            EffectId::SEARING_CHAINS,
+            EffectId::SLEIGHT_OF_FIST_CASTER,
+            EffectId::FLAME_GUARD,
+            EffectId::FIRE_REMNANT_DASH,
+            EffectId::IMMOLATION_DEBUFF,
+            EffectId::AETHER_REMNANT_PULL,
+            EffectId::DISSIMILATE_PHASE,
+            EffectId::DISSIMILATE_ROOT,
+            EffectId::RESONANT_PULSE_BARRIER,
+            EffectId::RESONANT_PULSE_SILENCE,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {
@@ -1398,6 +1413,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::IceBlast { .. }
             | ModifierKind::ThunderStrike { .. }
             | ModifierKind::SilverEdgeBreak
+            | ModifierKind::AstralStepMark { .. }
             | ModifierKind::StatMod { .. }
             | ModifierKind::Periodic { .. }
             | ModifierKind::LastWord { .. }
@@ -1671,6 +1687,7 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ("ColdFeet", "modifier_cold_feet"),
     ("IceBlast", "modifier_ice_blast"),
     ("ThunderStrike", "modifier_disruptor_thunder_strike"),
+    ("AstralStepMark", "modifier_void_spirit_astral_step_debuff"),
 ];
 
 /// A value's variant name, as its `Debug` spells it.

@@ -393,6 +393,14 @@ world_tables! {
         /// Active Underlord Firestorms, Pits of Malice, Atrophy Aura stacks, and Fiend's Gate portals.
         /// Emits zero bytes to `StateHash` when empty.
         pub underlord: crate::game::UnderlordState = crate::game::UnderlordState::default();
+        /// Active Fire Remnants, Sleight of Fist, dashes, and Flame Guard burns.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub ember_spirit: crate::game::EmberSpiritState = crate::game::EmberSpiritState::default();
+        /// Active Aether Remnants, pulls, Dissimilate portals, pulses, and mark targets.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub void_spirit: crate::game::VoidSpiritState = crate::game::VoidSpiritState::default();
+        /// Spent ability charges that are recharging.
+        pub ability_charges: crate::game::AbilityCharges = crate::game::AbilityCharges::default();
     }
 
     body {
@@ -1062,6 +1070,11 @@ impl World {
         {
             self.push.remove(entity);
         }
+        self.teardown_ember_spirit(entity, full);
+        self.teardown_void_spirit(entity, full);
+        if full {
+            self.clear_ability_charges(entity);
+        }
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1696,6 +1709,9 @@ impl World {
         self.tick_treant();
         self.tick_enchantress();
         self.tick_underlord();
+        self.tick_ability_charges();
+        self.tick_ember_spirit();
+        self.tick_void_spirit();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -2009,6 +2025,7 @@ impl World {
             scroll_sights: &scroll_sights,
             fow_viewers: &self.fow_viewers,
             extra_true_sights: &extra_true_sights,
+            remnant_sights: &self.aether_remnant_sights(),
             tick: self.tick,
             visibility: &mut self.visibility,
             sight: &mut self.sight_scratch,

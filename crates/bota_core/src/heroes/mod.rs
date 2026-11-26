@@ -55,6 +55,7 @@ pub mod doom_bringer;
 pub mod dragon_knight;
 pub mod drow_ranger;
 pub mod earthshaker;
+pub mod ember_spirit;
 pub mod enchantress;
 pub mod enigma;
 pub mod faceless_void;
@@ -118,6 +119,7 @@ pub mod ursa;
 pub mod vengefulspirit;
 pub mod venomancer;
 pub mod viper;
+pub mod void_spirit;
 pub mod warlock;
 pub mod weaver;
 pub mod windrunner;
@@ -235,6 +237,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     treant::HERO,
     enchantress::HERO,
     abyssal_underlord::HERO,
+    ember_spirit::HERO,
+    void_spirit::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

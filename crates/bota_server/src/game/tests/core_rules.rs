@@ -38,6 +38,15 @@ fn a_heros_view_shows_the_attributes_and_least_damage_the_core_computes_for_its_
                 }
                 bota_proto::HeroId::LUNA => 2 * i32::from(level),
                 bota_proto::HeroId::URSA => shown.hp * 175 / 10_000,
+                bota_proto::HeroId::VOID_SPIRIT => {
+                    let data = &bota_core::heroes::void_spirit::data::VOID_SPIRIT_INTRINSIC_EDGE;
+                    let pct = data.value("damage_stat_bonus_pct").first().int();
+                    bota_core::scaled_primary_damage(
+                        shown.attributes,
+                        hero_def.unit.primary,
+                        100 + pct,
+                    ) - bota_core::primary_damage(shown.attributes, hero_def.unit.primary)
+                }
                 _ => 0,
             };
             if id == bota_proto::HeroId::AXE {

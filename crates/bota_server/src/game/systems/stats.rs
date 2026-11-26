@@ -5,8 +5,8 @@ use bota_core::{
     AMPLIFY_DAMAGE_PCT, AMPLIFY_SPELL_AMP_BP, ARCANE_COOLDOWN_CUT_BP, ARCANE_MANA_CUT_BP, Buff,
     Carried, Growth, HASTE_RUNE_SPEED, INVISIBILITY_FADE_TICKS, ModifierKind, NeutralAbility, Odds,
     Regen, Stat, StatTalent, Talent, UnitDef, agility_armor, agility_attack_speed, cut_rate, fixed,
-    intelligence_magic_resist_bp, item_def, primary_damage, regen, rules, soul_damage, spell_buff,
-    stat_talent,
+    intelligence_magic_resist_bp, item_def, regen, rules, scaled_primary_damage, soul_damage,
+    spell_buff, stat_talent,
 };
 use bota_proto::{Attributes, EffectId, Fixed, ModifierSpec, TalentSlot};
 
@@ -538,7 +538,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             .unwrap_or(0);
         now.turn_rate = (i32::from(now.turn_rate) * (100 - turn_slow) / 100)
             .max(i32::from(now.turn_rate > 0)) as u16;
-        from_attributes(&mut now);
+        let (attribute_secondary_pct, attribute_damage_pct) =
+            attribute_scales(book, broken, illusion);
+        from_attributes(&mut now, attribute_secondary_pct, attribute_damage_pct);
         if talent_magic_resist_pct != 0 {
             let resist_bp = (talent_magic_resist_pct * rules::NOMINAL_BP / 100)
                 .clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP);
@@ -1096,8 +1098,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 let hp_delta = bota_core::strength_health(now.attributes.strength)
                     - bota_core::strength_health(old_attr.strength);
                 now.max_hp += Fixed::from_int(hp_delta);
-                let dmg_delta = primary_damage(now.attributes, kind.primary)
-                    - primary_damage(old_attr, kind.primary);
+                let dmg_delta =
+                    scaled_primary_damage(now.attributes, kind.primary, attribute_damage_pct)
+                        - scaled_primary_damage(old_attr, kind.primary, attribute_damage_pct);
                 now.damage += dmg_delta;
             }
         }
@@ -1637,7 +1640,11 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         let mut regen = settled_regen(
             kind,
             carried,
-            now.attributes,
+            Attributes {
+                strength: scaled(now.attributes.strength, attribute_secondary_pct),
+                intelligence: scaled(now.attributes.intelligence, attribute_secondary_pct),
+                ..now.attributes
+            },
             max,
             kinds,
             sums.mana_regen_amp_pct + extra_mana_regen_amp_pct,
@@ -2807,6 +2814,9 @@ fn add_modifiers<'a>(
                         .int(),
                 );
             }
+            ModifierKind::AstralStepMark { slow_pct, .. } => {
+                sums.pace.change(-i32::from(slow_pct));
+            }
             ModifierKind::StatMod {
                 effect,
                 mut delta,
@@ -2849,7 +2859,12 @@ fn add_modifiers<'a>(
                         * total.saturating_sub(left) as i32
                         / total.max(1) as i32) as i16;
                 }
-                if effect == EffectId::TOMBSTONE_BUNKER || effect == EffectId::PHASE_SHIFT {
+                if matches!(
+                    effect,
+                    EffectId::TOMBSTONE_BUNKER
+                        | EffectId::PHASE_SHIFT
+                        | EffectId::DISSIMILATE_PHASE
+                ) {
                     now.out_of_world = true;
                     now.invulnerable = true;
                     now.hides = true;
@@ -3390,11 +3405,30 @@ pub(super) fn scaled_bp(value: Fixed, bp: i32) -> Fixed {
     }
 }
 
+fn attribute_scales(book: Option<&AbilityBook>, broken: bool, illusion: bool) -> (i32, i32) {
+    if !broken
+        && !illusion
+        && book.is_some_and(|book| {
+            book.slots
+                .iter()
+                .any(|s| s.id == bota_proto::AbilityId::INTRINSIC_EDGE && s.level > 0)
+        })
+    {
+        let data = &bota_core::heroes::void_spirit::data::VOID_SPIRIT_INTRINSIC_EDGE;
+        (
+            100 + data.value("secondary_stat_bonus_pct").first().int(),
+            100 + data.value("damage_stat_bonus_pct").first().int(),
+        )
+    } else {
+        (100, 100)
+    }
+}
+
 /// What the three attributes are worth, added to whatever already stands.
 ///
 /// Read after everything that adds attributes and before anything that reads
 /// what they pay for.
-fn from_attributes(now: &mut Stats) {
+fn from_attributes(now: &mut Stats, secondary_pct: i32, damage_pct: i32) {
     let has = now.attributes;
     now.max_hp += Fixed::from_int(bota_core::strength_health(has.strength));
     now.max_mana += Fixed::from_int(bota_core::intelligence_mana(has.intelligence));
@@ -3405,8 +3439,8 @@ fn from_attributes(now: &mut Stats) {
         .saturating_add(intelligence_magic_resist_bp(has))
         .clamp(0, rules::NOMINAL_BP);
     now.armor += agility_armor(has);
-    now.attack_speed += agility_attack_speed(has);
-    now.damage += primary_damage(has, now.primary);
+    now.attack_speed += scaled(agility_attack_speed(has), secondary_pct);
+    now.damage += scaled_primary_damage(has, now.primary, damage_pct);
 }
 
 /// The plain form of a kind raised by `levels` levels and `steps` upgrades,

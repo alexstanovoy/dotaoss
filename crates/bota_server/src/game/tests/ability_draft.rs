@@ -3194,3 +3194,189 @@ fn drafted_enchantress_kit_uses_stable_projected_slots_with_both_upgrades() {
         }
     }
 }
+
+fn ember_draft_fixture() -> (MatchConfig, Vec<DraftedKit>) {
+    let picks = vec![
+        Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::EMBER_SPIRIT,
+        },
+        Pick {
+            slot: SlotId(1),
+            team: Team::Dire,
+            hero: HeroId::AXE,
+        },
+    ];
+    let kits = vec![
+        DraftedKit::from_picks(
+            SlotId(0),
+            [
+                AbilityId::RAZE_NEAR,
+                AbilityId::FROSTBITE,
+                AbilityId::ARC_LIGHTNING,
+            ],
+            AbilityId::FIRE_REMNANT,
+        ),
+        DraftedKit::from_picks(
+            SlotId(1),
+            [
+                AbilityId::EARTH_SPIKE,
+                AbilityId::HEX,
+                AbilityId::MANA_DRAIN,
+            ],
+            AbilityId::FINGER_OF_DEATH,
+        ),
+    ];
+    let cfg = ad_match_config(picks, true);
+    (cfg, kits)
+}
+
+#[test]
+fn ember_draft_refuses_nine_simultaneous_commands() {
+    let (cfg, kits) = ember_draft_fixture();
+    assert_eq!(
+        World::new_ability_draft(&cfg, &kits).err(),
+        Some(MatchConfigError::DraftedKit {
+            error: DraftKitError::AbilitySlotBudget {
+                slot: SlotId(0),
+                count: 9
+            },
+        })
+    );
+}
+
+#[test]
+fn reserved_upgrade_commands_keep_their_indices_and_cast_from_the_bar() {
+    let (cfg, mut kits) = ember_draft_fixture();
+    kits[0].abilities[3] = AbilityId::CULLING_BLADE;
+    let mut world = World::new_ability_draft(&cfg, &kits).unwrap();
+    let hero = world.seats[0].unit.unwrap();
+    let before = world.abilities.get(hero).unwrap().slots.clone();
+    world.seats[0].upgrades.shard = true;
+    world.sync_shard_abilities();
+    order_for(
+        &mut world,
+        0,
+        Order::Cheat {
+            cheat: Cheat::MaxAbilities,
+        },
+    );
+    let book = world.abilities.get(hero).unwrap();
+    assert!(
+        before
+            .iter()
+            .zip(&book.slots)
+            .all(|(old, new)| old.id == new.id)
+    );
+
+    let view = world.view(Team::Radiant);
+    let body = view.unit(wire_id(hero)).unwrap();
+    assert_eq!(
+        body.abilities.len(),
+        bota_proto::game_limits::MAX_ABILITY_SLOTS
+    );
+    for (id, target) in [
+        (AbilityId::CRYSTAL_CLONE, Target::Pos(body.pos)),
+        (AbilityId::LIGHTNING_HANDS, Target::None),
+    ] {
+        let index = before.iter().position(|held| held.id == id).unwrap();
+        assert_eq!(body.abilities[index].id, id);
+        assert_eq!(
+            world.validate_order(
+                SlotId(0),
+                None,
+                &Order::Cast {
+                    slot: AbilitySlot(index as u8),
+                    target,
+                }
+            ),
+            Ok(()),
+        );
+    }
+}
+
+#[test]
+fn freezing_field_cancel_overlays_the_parent_without_shifting_draft_slots() {
+    let (cfg, mut kits) = ember_draft_fixture();
+    kits[0].abilities = vec![
+        AbilityId::RAZE_NEAR,
+        AbilityId::DEATH_PULSE,
+        AbilityId::FLAK_CANNON,
+        AbilityId::FREEZING_FIELD,
+    ];
+    let mut world = World::new_ability_draft(&cfg, &kits).unwrap();
+    let hero = world.seats[0].unit.unwrap();
+    world.level.insert(hero, Level(30));
+    assert!(world.learn(hero, 3));
+    world.seats[0].upgrades.shard = true;
+    world.sync_shard_abilities();
+
+    let first = world
+        .view(Team::Radiant)
+        .unit(wire_id(hero))
+        .unwrap()
+        .abilities
+        .clone();
+    assert_eq!(first.len(), bota_proto::game_limits::MAX_ABILITY_SLOTS);
+    assert_eq!(first[3].id, AbilityId::FREEZING_FIELD);
+    assert!(world.freezing_field_begins(hero, Target::None).is_some());
+    let active = world.view(Team::Radiant);
+    let active = &active.unit(wire_id(hero)).unwrap().abilities;
+    assert_eq!(active[3].id, AbilityId::FREEZING_FIELD_STOP);
+    assert!(
+        active
+            .iter()
+            .zip(&first)
+            .enumerate()
+            .all(|(index, (a, b))| index == 3 || a.id == b.id)
+    );
+
+    let order = Order::Cast {
+        slot: AbilitySlot(3),
+        target: Target::None,
+    };
+    assert_eq!(world.validate_order(SlotId(0), None, &order), Ok(()));
+    order_for(&mut world, 0, order);
+    assert!(!world.has_freezing_field(hero));
+    assert_eq!(
+        world
+            .view(Team::Radiant)
+            .unit(wire_id(hero))
+            .unwrap()
+            .abilities[3]
+            .id,
+        AbilityId::FREEZING_FIELD
+    );
+}
+
+#[test]
+fn manual_draft_book_appends_both_upgrade_grants_without_moving_existing_commands() {
+    use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard};
+    let mut fixture = HeroTestFixture::new(HeroId::SVEN, 300);
+    let hero = fixture.hero;
+    fixture.world.drafted_kits.enabled = true;
+    let book = fixture.world.abilities.get_mut(hero).unwrap();
+    book.slots[0].id = AbilityId::VIPER_STRIKE;
+    book.slots[1].id = AbilityId::ARC_LIGHTNING;
+
+    grant_shard(&mut fixture.world, hero);
+    let before = fixture.world.view(Team::Radiant);
+    let before = &before.unit(wire_id(hero)).unwrap().abilities;
+    let lightning = before
+        .iter()
+        .position(|slot| slot.id == AbilityId::LIGHTNING_HANDS)
+        .unwrap();
+    assert_eq!(before[lightning].level, 1);
+    grant_scepter(&mut fixture.world, hero);
+
+    let after = fixture.world.view(Team::Radiant);
+    let after = &after.unit(wire_id(hero)).unwrap().abilities;
+    assert!(before.iter().zip(after).all(|(old, new)| old.id == new.id));
+    assert_eq!(after[lightning].id, AbilityId::LIGHTNING_HANDS);
+    assert!(
+        after
+            .iter()
+            .any(|slot| slot.id == AbilityId::NOSE_DIVE && slot.level == 1)
+    );
+}

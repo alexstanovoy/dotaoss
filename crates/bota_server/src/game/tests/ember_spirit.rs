@@ -1,0 +1,527 @@
+//! End-to-end tests for Ember Spirit (`npc_dota_hero_ember_spirit`).
+
+use bota_core::ModifierKind as Mk;
+use bota_proto::{
+    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, TalentSlot, Target, Team, Vec2,
+};
+
+use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard};
+use crate::game::{Entity, Hit, World};
+
+fn set_ember_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
+    let skills: Vec<u8> = f
+        .world
+        .abilities
+        .get(f.hero)
+        .map(|book| {
+            book.slots
+                .iter()
+                .map(|slot| match slot.id {
+                    Ab::SEARING_CHAINS => q,
+                    Ab::SLEIGHT_OF_FIST => w,
+                    Ab::FLAME_GUARD => e,
+                    Ab::FIRE_REMNANT => r,
+                    _ => slot.level,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    f.set_level_and_skills(f.hero, hero_level, &skills);
+    f.world.sync_shard_abilities();
+}
+
+fn learn_slot(world: &mut World, hero: Entity, slot: u8) {
+    let book = world.abilities.get_mut(hero).expect("book");
+    book.talents = book.talents.with(TalentSlot(slot));
+    world.refresh_stats();
+}
+
+#[test]
+fn ember_spirit_spawn_stats_and_immolation_innate_and_shard() {
+    let mut f = HeroTestFixture::new(HeroId::EMBER_SPIRIT, 180);
+    let s1 = f.world.stats.get(f.hero).copied().unwrap();
+    assert_eq!(s1.attributes.strength, Fixed::from_int(21));
+    assert_eq!(s1.attributes.agility, Fixed::from_int(21));
+    assert_eq!(s1.attributes.intelligence, Fixed::from_int(20));
+    assert_eq!(s1.move_speed, Fixed::from_int(295));
+    assert_eq!(f.world.carried_level(f.hero, Ab::IMMOLATION), 1);
+
+    // Disarm both heroes so only Immolation burn affects HP.
+    f.world.apply_ability_mod(
+        f.hero,
+        Mk::Disarmed,
+        Some(f.foe),
+        Ab::SEARING_CHAINS,
+        Some(300),
+    );
+    f.world.apply_ability_mod(
+        f.foe,
+        Mk::Disarmed,
+        Some(f.hero),
+        Ab::SEARING_CHAINS,
+        Some(300),
+    );
+    f.world.set_order(f.hero, crate::game::UnitOrder::Hold);
+    f.world.set_order(f.foe, crate::game::UnitOrder::Hold);
+    // Immolation burns nearby enemy every 0.2s (6 ticks).
+    let hp_before = f.hp(f.foe);
+    f.step(30);
+    assert!(
+        f.hp(f.foe) < hp_before,
+        "Immolation innate must burn enemies within 200u"
+    );
+
+    // Break disables Immolation burn.
+    f.world.apply_ability_mod(
+        f.hero,
+        Mk::Broken,
+        Some(f.foe),
+        Ab::SEARING_CHAINS,
+        Some(90),
+    );
+    f.world.refresh_stats_of(f.hero);
+    let hp_broken = f.hp(f.foe);
+    f.step(30);
+    assert!(
+        f.hp(f.foe) >= hp_broken,
+        "Broken Ember Spirit must not deal Immolation damage"
+    );
+
+    // Shard expands Immolation radius (200 -> 350) and applies Immolation around active Fire Remnants.
+    let mut f2 = HeroTestFixture::new(HeroId::EMBER_SPIRIT, 800);
+    set_ember_skills(&mut f2, 12, 0, 0, 0, 1);
+    grant_shard(&mut f2.world, f2.hero);
+    let foe_pos = f2.pos(f2.foe);
+    let hp_start = f2.hp(f2.foe);
+    f2.world.apply_ability_mod(
+        f2.hero,
+        Mk::Broken,
+        Some(f2.foe),
+        Ab::SEARING_CHAINS,
+        Some(90),
+    );
+    f2.world.refresh_stats_of(f2.hero);
+    // Cast Fire Remnant (slot 5) onto foe 800u away.
+    f2.cast(0, 5, Target::Pos(foe_pos));
+    f2.step(45);
+    assert!(
+        f2.hp(f2.foe) < hp_start,
+        "Shard Fire Remnant burns with Immolation through Break"
+    );
+}
+
+#[test]
+fn searing_chains_roots_deals_dot_and_picks_only_eligible_units() {
+    let mut f = HeroTestFixture::new(HeroId::EMBER_SPIRIT, 250);
+    set_ember_skills(&mut f, 7, 4, 0, 0, 0);
+    let foe2 = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (200, 100));
+    let hp1 = f.hp(f.foe);
+    let hp2 = f.hp(foe2);
+
+    f.cast(0, 0, Target::None);
+    f.step(40);
+    assert!(f.has_effect(f.foe, Ef::SEARING_CHAINS));
+    assert!(f.has_effect(foe2, Ef::SEARING_CHAINS));
+    assert!(f.world.rooted(f.foe));
+    assert!(f.hp(f.foe) < hp1);
+    assert!(f.hp(foe2) < hp2);
+
+    let mut f2 = HeroTestFixture::new(HeroId::EMBER_SPIRIT, 250);
+    set_ember_skills(&mut f2, 20, 4, 0, 0, 0);
+    learn_slot(&mut f2.world, f2.hero, 2);
+    learn_slot(&mut f2.world, f2.hero, 4);
+    let hidden = f2.spawn_seated(2, Team::Dire, HeroId::SVEN, (280, 0));
+    let visible = f2.spawn_seated(3, Team::Dire, HeroId::AXE, (300, 60));
+    let other = f2.spawn_seated(4, Team::Dire, HeroId::LION, (340, -60));
+    f2.world.apply_ability_mod(
+        f2.foe,
+        Mk::SpellImmunity,
+        Some(f2.foe),
+        Ab::SEARING_CHAINS,
+        Some(30),
+    );
+    f2.world.apply_ability_mod(
+        hidden,
+        Mk::ItemInvis {
+            effect: Ef::SHADOW_BLADE_INVIS,
+            fade_left: 0,
+            move_pct: 0,
+            backstab_damage: 0,
+            break_ticks: 0,
+            magic_barrier_left: 0,
+            phased: false,
+        },
+        Some(hidden),
+        Ab::SEARING_CHAINS,
+        Some(50),
+    );
+    for unit in [f2.hero, f2.foe, hidden, visible, other] {
+        f2.world.set_order(unit, crate::game::UnitOrder::Hold);
+        f2.world.apply_ability_mod(
+            unit,
+            Mk::Disarmed,
+            Some(unit),
+            Ab::SEARING_CHAINS,
+            Some(100),
+        );
+        f2.world.refresh_stats_of(unit);
+    }
+    let excluded = [(f2.foe, f2.hp(f2.foe)), (hidden, f2.hp(hidden))];
+    f2.cast(0, 0, Target::None);
+    f2.step(35);
+    for (unit, hp) in excluded {
+        assert_eq!(f2.hp(unit), hp);
+        assert!(!f2.has_effect(unit, Ef::SEARING_CHAINS));
+        assert!(!f2.world.rooted(unit));
+    }
+    for unit in [visible, other] {
+        assert!(f2.world.rooted(unit));
+        assert!(f2.hp(unit) < f2.max_hp(unit));
+    }
+}
+
+#[test]
+fn sleight_of_fist_slashes_invulnerably_returns_and_supports_l25r_charges() {
+    let mut f = HeroTestFixture::new(HeroId::EMBER_SPIRIT, 400);
+    set_ember_skills(&mut f, 7, 4, 4, 0, 0);
+    let foe2 = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (450, 80));
+    let start_pos = f.pos(f.hero);
+    let hp1 = f.hp(f.foe);
+    let hp2 = f.hp(foe2);
+
+    f.cast(0, 1, Target::Pos(f.pos(f.foe)));
+    f.step(2);
+    assert!(f.has_effect(f.hero, Ef::SLEIGHT_OF_FIST_CASTER));
+    assert!(f.world.stats.get(f.hero).unwrap().invulnerable);
+    // Can cast Searing Chains during Sleight of Fist!
+    f.cast(0, 0, Target::None);
+    for _ in 0..30 {
+        f.step(1);
+        if !f.has_effect(f.hero, Ef::SLEIGHT_OF_FIST_CASTER) {
+            break;
+        }
+    }
+
+    assert!(!f.has_effect(f.hero, Ef::SLEIGHT_OF_FIST_CASTER));
+    assert!(f.hp(f.foe) < hp1, "Sleight of Fist must slash first foe");
+    assert!(f.hp(foe2) < hp2, "Sleight of Fist must slash second foe");
+    assert!(
+        f.pos(f.hero).within(start_pos, Fixed::from_int(32)),
+        "Ember Spirit must return to start position after Sleight of Fist"
+    );
+
+    // L25R grants 2 Sleight of Fist charges.
+    set_ember_skills(&mut f, 25, 4, 4, 0, 0);
+    learn_slot(&mut f.world, f.hero, 7); // L25R
+    f.world.refresh_cooldowns(f.hero, false);
+    assert_eq!(
+        f.world
+            .remaining_charges(f.hero, Ab::SLEIGHT_OF_FIST)
+            .unwrap_or(0),
+        2
+    );
+    f.cast(0, 1, Target::Pos(f.pos(f.foe)));
+    f.step(5);
+    assert_eq!(
+        f.world
+            .remaining_charges(f.hero, Ab::SLEIGHT_OF_FIST)
+            .unwrap_or(0),
+        1
+    );
+}
+
+#[test]
+fn flame_guard_magical_barrier_burn_and_talents() {
+    let mut f = HeroTestFixture::new(HeroId::EMBER_SPIRIT, 250);
+    set_ember_skills(&mut f, 15, 0, 0, 4, 0);
+    learn_slot(&mut f.world, f.hero, 0); // L10L +165 barrier (300 + 165 = 465)
+    learn_slot(&mut f.world, f.hero, 3); // L15R +70% DPS
+
+    let foe_hp = f.hp(f.foe);
+    f.cast(0, 2, Target::None);
+    f.step(2);
+    assert!(f.has_effect(f.hero, Ef::FLAME_GUARD));
+    f.step(18);
+    assert!(f.hp(f.foe) < foe_hp, "Flame Guard must burn nearby enemies");
+
+    let fixed_hp = f.max_hp(f.hero);
+    let resist = f.world.stats.get(f.hero).unwrap().magic_resist_bp;
+    let after_resist = |raw| bota_core::mitigate(raw, DamageKind::Magical, Fixed::ZERO, resist);
+    f.world.health.get_mut(f.hero).unwrap().hp = fixed_hp;
+    deal_magic_to_ember(&mut f, 200);
+    assert_eq!(f.hp(f.hero), fixed_hp - Fixed::from_int(after_resist(60)));
+    assert_eq!(flame_guard_capacity(&f), Some(325));
+
+    f.world.health.get_mut(f.hero).unwrap().hp = fixed_hp;
+    deal_magic_to_ember(&mut f, 500);
+    assert_eq!(f.hp(f.hero), fixed_hp - Fixed::from_int(after_resist(175)));
+    assert_eq!(flame_guard_capacity(&f), None);
+
+    let foe_resist = f.world.stats.get(f.foe).unwrap().magic_resist_bp;
+    let burn_damage = bota_core::mitigate(17, DamageKind::Magical, Fixed::ZERO, foe_resist);
+    let depletion = f.world.tick;
+    for offset in 1..=20 {
+        let events = f.world.step();
+        let damage: Vec<_> = events
+            .iter()
+            .filter_map(|event| match event.kind() {
+                bota_proto::EventKind::Damaged {
+                    amount,
+                    inflictor: Some(bota_proto::Inflictor::Ability(Ab::FLAME_GUARD)),
+                    ..
+                } => Some(amount),
+                _ => None,
+            })
+            .collect();
+        let burn_due = offset < 15 && (depletion + offset).is_multiple_of(6);
+        assert_eq!(
+            damage,
+            if burn_due {
+                vec![burn_damage]
+            } else {
+                Vec::new()
+            },
+            "tick {offset}"
+        );
+    }
+}
+
+fn flame_guard_capacity(f: &HeroTestFixture) -> Option<i32> {
+    f.world
+        .modifiers
+        .get(f.hero)?
+        .active()
+        .find_map(|modifier| match modifier.kind {
+            Mk::Barrier {
+                effect: Ef::FLAME_GUARD,
+                remaining,
+                ..
+            } => Some(remaining),
+            _ => None,
+        })
+}
+
+fn deal_magic_to_ember(f: &mut HeroTestFixture, damage: i32) {
+    f.world.hits.push_back(Hit::spell(
+        Some(f.foe),
+        None,
+        f.hero,
+        damage,
+        DamageKind::Magical,
+        10_000,
+    ));
+    f.step(1);
+}
+
+#[test]
+fn fire_remnant_and_activate_charges_scepter_linked_level_and_dash() {
+    let mut f = HeroTestFixture::new(HeroId::EMBER_SPIRIT, 600);
+    set_ember_skills(&mut f, 18, 0, 0, 0, 1);
+    // Linked sub-ability ACTIVATE_FIRE_REMNANT syncs to FIRE_REMNANT level and cannot be raised directly.
+    assert_eq!(f.world.carried_level(f.hero, Ab::ACTIVATE_FIRE_REMNANT), 1);
+    assert!(!f.world.abilities.get(f.hero).unwrap().can_raise(3, 18));
+    assert!(f.world.abilities.get(f.hero).unwrap().can_raise(5, 18));
+    set_ember_skills(&mut f, 18, 0, 0, 0, 3);
+    assert_eq!(
+        f.world
+            .remaining_charges(f.hero, Ab::FIRE_REMNANT)
+            .unwrap_or(0),
+        3
+    );
+
+    // Place a Fire Remnant on the foe, then Activate Fire Remnant to dash and explode it.
+    let foe_pos = f.pos(f.foe);
+    let foe_hp = f.hp(f.foe);
+    f.cast(0, 5, Target::Pos(foe_pos));
+    f.step(20);
+    assert_eq!(
+        f.world
+            .remaining_charges(f.hero, Ab::FIRE_REMNANT)
+            .unwrap_or(0),
+        2
+    );
+    assert_eq!(f.world.ember_spirit.remnants.len(), 1);
+
+    let mana_before = f.world.mana.get(f.hero).unwrap().mana.to_int();
+    f.cast(0, 3, Target::Pos(foe_pos));
+    f.step(35);
+    assert!(
+        f.world.ember_spirit.remnants.is_empty(),
+        "Activate must consume all remnants"
+    );
+    assert!(
+        f.hp(f.foe) < foe_hp,
+        "Activate Fire Remnant must explode for AoE Magical damage"
+    );
+    assert!(
+        f.pos(f.hero).within(foe_pos, Fixed::from_int(64)),
+        "Ember Spirit must land at the target remnant"
+    );
+    let mana_spent = mana_before - f.world.mana.get(f.hero).unwrap().mana.to_int();
+    assert!(
+        mana_spent >= 140,
+        "L3 Activate costs 150 mana without Scepter"
+    );
+
+    // Scepter increases max charges to 5, cast range to 3000, and Activate mana cost to 75.
+    grant_scepter(&mut f.world, f.hero);
+    assert_eq!(
+        f.world
+            .ability_cast_range(f.hero, Ab::FIRE_REMNANT, 3, false),
+        3000
+    );
+    assert_eq!(
+        f.world
+            .ability_mana_cost(f.hero, Ab::ACTIVATE_FIRE_REMNANT, 3),
+        75
+    );
+    f.world.refresh_cooldowns(f.hero, false);
+    assert_eq!(
+        f.world
+            .remaining_charges(f.hero, Ab::FIRE_REMNANT)
+            .unwrap_or(0),
+        5
+    );
+
+    // Teardown cleans all Ember Spirit state.
+    f.cast(0, 5, Target::Pos(f.mid + Vec2::from_ints(300, 0)));
+    f.step(5);
+    assert!(!f.world.ember_spirit.remnants.is_empty());
+    f.world
+        .teardown_unit_combat_state(f.hero, crate::game::TeardownReason::Reset);
+    assert!(f.world.ember_spirit.remnants.is_empty());
+    assert!(
+        f.world
+            .remaining_charges(f.hero, Ab::FIRE_REMNANT)
+            .unwrap_or(0)
+            == 5
+    );
+}
+
+#[test]
+fn fire_remnant_shard_refunds_real_deaths_and_preserves_placement_cooldown() {
+    let mut f = HeroTestFixture::new(HeroId::EMBER_SPIRIT, 350);
+    set_ember_skills(&mut f, 12, 0, 0, 0, 1);
+    grant_shard(&mut f.world, f.hero);
+    f.world.set_order(f.hero, crate::game::UnitOrder::Hold);
+    f.world.set_order(f.foe, crate::game::UnitOrder::Hold);
+    let target = Target::Pos(f.mid + Vec2::from_ints(5, 0));
+    for remaining in (0..3).rev() {
+        f.cast(0, 5, target);
+        for _ in 0..10 {
+            if f.world.remaining_charges(f.hero, Ab::FIRE_REMNANT) == Some(remaining) {
+                break;
+            }
+            f.step(1);
+        }
+        assert_eq!(
+            f.world.remaining_charges(f.hero, Ab::FIRE_REMNANT),
+            Some(remaining)
+        );
+        if remaining > 0 {
+            f.step(15);
+        }
+    }
+    assert_eq!(f.world.remaining_charges(f.hero, Ab::FIRE_REMNANT), Some(0));
+
+    f.world
+        .apply_ability_mod(f.foe, Mk::Illusion, Some(f.foe), Ab::SEARING_CHAINS, None);
+    f.world.on_death_ember_spirit(f.foe, Some(f.hero));
+    assert_eq!(f.world.remaining_charges(f.hero, Ab::FIRE_REMNANT), Some(0));
+    f.world
+        .remove_modifiers_where(f.foe, crate::game::RemovalReason::Consumed, |held| {
+            held.kind == Mk::Illusion
+        });
+
+    let order = bota_proto::Order::Cast {
+        slot: bota_proto::AbilitySlot(5),
+        target,
+    };
+    f.world.on_death_ember_spirit(f.foe, Some(f.hero));
+    assert_eq!(f.world.remaining_charges(f.hero, Ab::FIRE_REMNANT), Some(1));
+    assert_eq!(
+        f.world.validate_order(bota_proto::SlotId(0), None, &order),
+        Err(bota_proto::RejectReason::OnCooldown)
+    );
+    f.step(15);
+    assert!(
+        f.world
+            .validate_order(bota_proto::SlotId(0), None, &order)
+            .is_ok()
+    );
+    let hero = crate::game::wire_id(f.hero);
+    let view = f.world.view(Team::Radiant);
+    assert_eq!(view.unit(hero).unwrap().abilities[5].cooldown_left, 0);
+    f.cast(0, 5, target);
+
+    f.step(5);
+    let at = f.pos(f.hero);
+    f.world
+        .push_hit(Some(f.foe), f.hero, 10_000, DamageKind::Pure, None);
+    f.step(1);
+    assert!(!f.world.alive(f.hero));
+    assert!(
+        f.world
+            .ember_spirit
+            .remnants
+            .last()
+            .is_some_and(|r| r.owner == f.hero && r.pos == at && r.arrived)
+    );
+    assert_eq!(f.world.ember_spirit.remnants.len(), 5);
+}
+
+#[test]
+fn activate_routes_nearest_next_and_sends_the_aimed_remnant_last() {
+    let mut f = HeroTestFixture::new(HeroId::EMBER_SPIRIT, 1200);
+    set_ember_skills(&mut f, 12, 0, 0, 0, 1);
+    grant_scepter(&mut f.world, f.hero);
+    let positions = [
+        f.mid + Vec2::from_ints(500, 0),
+        f.mid + Vec2::from_ints(0, 100),
+        f.mid + Vec2::from_ints(0, -100),
+        f.mid + Vec2::from_ints(30, 0),
+    ];
+    for pos in positions {
+        f.cast(0, 5, Target::Pos(pos));
+        f.step(20);
+    }
+    assert!(
+        f.world
+            .cast_activate_fire_remnant(f.hero, 0, Target::Pos(positions[3]))
+    );
+    assert_eq!(
+        f.world.ember_spirit.dashes[0].waypoints,
+        [positions[1], positions[2], positions[0], positions[3]]
+    );
+}
+
+#[test]
+fn sleight_attacks_with_eighty_percent_item_potency_and_cleave() {
+    use bota_proto::{Inflictor, ItemId, SlotId};
+    let mut f = HeroTestFixture::new(HeroId::EMBER_SPIRIT, 450);
+    set_ember_skills(&mut f, 4, 0, 1, 0, 0);
+    let secondary = f.spawn_seated(2, Team::Dire, HeroId::AXE, (800, 0));
+    let inventory = f.world.inventory.get_mut(f.hero).unwrap();
+    inventory.put_in(
+        0,
+        crate::game::ItemStack::bought(ItemId::DESOLATOR, SlotId(0), 0).unwrap(),
+    );
+    inventory.put_in(
+        1,
+        crate::game::ItemStack::bought(ItemId::BATTLE_FURY, SlotId(0), 0).unwrap(),
+    );
+    f.world.refresh_stats_of(f.hero);
+    let aim = Target::Pos(f.pos(f.foe));
+    assert!(f.world.cast_sleight_of_fist(f.hero, 0, aim).is_some());
+    let strike = f.world.hits.front().unwrap();
+    assert!(strike.attack && !strike.spell);
+    assert_eq!(
+        strike.inflictor,
+        Some(Inflictor::Ability(Ab::SLEIGHT_OF_FIST))
+    );
+    assert_eq!(strike.laid.potency.basis_points(), 8000);
+    assert!(strike.laid.items().any(|item| item == ItemId::DESOLATOR));
+    let hp = f.hp(secondary);
+    f.step(1);
+    assert!(f.hp(secondary) < hp);
+}

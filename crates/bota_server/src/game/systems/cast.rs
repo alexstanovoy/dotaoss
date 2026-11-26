@@ -417,6 +417,10 @@ impl World {
         ability: crate::game::AbilityState,
         def: &bota_core::AbilityDef,
     ) -> u32 {
+        let charged_wait = self.ability_ready_cooldown(entity, ability);
+        if self.remaining_charges(entity, ability.id) == Some(0) {
+            return charged_wait;
+        }
         if ability.cooldown == 0 || def.toggle {
             return ability.cooldown;
         }

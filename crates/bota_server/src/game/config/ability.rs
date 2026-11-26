@@ -1485,6 +1485,15 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(AbilityId::FIRESTORM, cast_firestorm),
     cast_targeted!(AbilityId::PIT_OF_MALICE, cast_pit_of_malice),
     cast_targeted!(AbilityId::DARK_PORTAL, cast_dark_portal),
+    cast_self!(AbilityId::SEARING_CHAINS, cast_searing_chains),
+    cast_adjust!(AbilityId::SLEIGHT_OF_FIST, cast_sleight_of_fist),
+    cast_self!(AbilityId::FLAME_GUARD, cast_flame_guard),
+    cast_targeted!(AbilityId::ACTIVATE_FIRE_REMNANT, cast_activate_fire_remnant),
+    cast_adjust!(AbilityId::FIRE_REMNANT, cast_fire_remnant),
+    cast_targeted!(AbilityId::AETHER_REMNANT, cast_aether_remnant),
+    cast_self!(AbilityId::DISSIMILATE, cast_dissimilate),
+    cast_adjust!(self: AbilityId::RESONANT_PULSE, cast_resonant_pulse),
+    cast_adjust!(AbilityId::ASTRAL_STEP, cast_astral_step),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

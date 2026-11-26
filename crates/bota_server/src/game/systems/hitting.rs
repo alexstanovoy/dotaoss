@@ -1415,7 +1415,7 @@ fn soak_mana_shield<const AMPLIFIED: bool>(
 fn damage_taken<const AMPLIFIED: bool>(
     (blow, shred_source): (Hit, Option<Entity>),
     stat: &Stats,
-    on_it: Option<&mut Modifiers>,
+    mut on_it: Option<&mut Modifiers>,
     guard: MagicGuard<'_>,
     blocked_off: i32,
     bulwark_red_pct: u8,
@@ -1470,7 +1470,17 @@ fn damage_taken<const AMPLIFIED: bool>(
             };
         }
     }
-    let mut taken = mitigate(amount, blow.kind, armor, stat.magic_resist_bp);
+    let unshielded = if !blow.removal
+        && !skip_barriers
+        && !stat.glyph
+        && blow.kind == DamageKind::Magical
+        && let Some(modifiers) = on_it.as_deref_mut()
+    {
+        absorb_flame_guard(modifiers, amount)
+    } else {
+        amount
+    };
+    let mut taken = mitigate(unshielded, blow.kind, armor, stat.magic_resist_bp);
     if stat.glyph {
         taken = 0;
     } else if protected {
@@ -1665,6 +1675,31 @@ impl Struck<'_> {
     }
 }
 
+fn absorb_flame_guard(modifiers: &mut Modifiers, amount: i32) -> i32 {
+    let pct = bota_core::heroes::ember_spirit::data::EMBER_SPIRIT_FLAME_GUARD
+        .value("shield_pct_absorb")
+        .first()
+        .int();
+    for held in &mut modifiers.0 {
+        if held.ticks_left != Some(0)
+            && let ModifierKind::Barrier {
+                effect: bota_proto::EffectId::FLAME_GUARD,
+                remaining,
+                ..
+            } = &mut held.kind
+        {
+            let absorbed = (i64::from(amount) * i64::from(pct) / 100) as i32;
+            let absorbed = absorbed.min(*remaining);
+            *remaining -= absorbed;
+            if *remaining == 0 {
+                held.ticks_left = Some(0);
+            }
+            return amount - absorbed;
+        }
+    }
+    amount
+}
+
 /// Unified post-mitigation, post-`damage_taken_bp` barrier absorption in deterministic FIFO
 /// application order across every active barrier matching `kind` (Physical, Magical, or
 /// universal): Water Bubble (`Spell`), Pipe/Pavise/Solar Crest (`ItemBuff`), hero barriers
@@ -1713,11 +1748,12 @@ fn absorb_barriers(on_it: &mut Modifiers, mut taken: i32, kind: DamageKind) -> i
                 kind: barrier_kind,
                 remaining,
                 ..
-            } if match *barrier_kind {
-                bota_core::BarrierKind::All => true,
-                bota_core::BarrierKind::Physical => kind == DamageKind::Physical,
-                bota_core::BarrierKind::Magical => kind == DamageKind::Magical,
-            } =>
+            } if *effect != bota_proto::EffectId::FLAME_GUARD
+                && match *barrier_kind {
+                    bota_core::BarrierKind::All => true,
+                    bota_core::BarrierKind::Physical => kind == DamageKind::Physical,
+                    bota_core::BarrierKind::Magical => kind == DamageKind::Magical,
+                } =>
             {
                 let soaked = taken.min((*remaining).max(0));
                 *remaining -= soaked;

@@ -78,6 +78,7 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::REALITY
             | AbilityId::PSIONIC_TRAP_SPRING
             | AbilityId::ETHEREAL_JAUNT
+            | AbilityId::ACTIVATE_FIRE_REMNANT
     )
 }
 
@@ -176,6 +177,7 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::SHADOW_STEP | AbilityId::HAUNT => &[AbilityId::REALITY],
         AbilityId::PSIONIC_TRAP => &[AbilityId::PSIONIC_TRAP_SPRING],
         AbilityId::ILLUSORY_ORB => &[AbilityId::ETHEREAL_JAUNT],
+        AbilityId::FIRE_REMNANT => &[AbilityId::ACTIVATE_FIRE_REMNANT],
         _ => &[],
     }
 }
@@ -1019,6 +1021,30 @@ mod tests {
             ]
         );
         assert_eq!(ul.ultimate, AbilityId::DARK_PORTAL);
+        let ember = draftable_kit(HeroId::EMBER_SPIRIT).expect("ember spirit pool");
+        assert_eq!(
+            ember.basics,
+            [
+                AbilityId::SEARING_CHAINS,
+                AbilityId::SLEIGHT_OF_FIST,
+                AbilityId::FLAME_GUARD,
+            ]
+        );
+        assert_eq!(ember.ultimate, AbilityId::FIRE_REMNANT);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::FIRE_REMNANT),
+            &[AbilityId::ACTIVATE_FIRE_REMNANT]
+        );
+        let vs = draftable_kit(HeroId::VOID_SPIRIT).expect("void spirit pool");
+        assert_eq!(
+            vs.basics,
+            [
+                AbilityId::AETHER_REMNANT,
+                AbilityId::DISSIMILATE,
+                AbilityId::RESONANT_PULSE,
+            ]
+        );
+        assert_eq!(vs.ultimate, AbilityId::ASTRAL_STEP);
     }
 
     #[test]

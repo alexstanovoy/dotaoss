@@ -126,6 +126,15 @@ impl World {
             );
             return self.cost_after_rate(entity, base);
         }
+        if id == AbilityId::ACTIVATE_FIRE_REMNANT && self.has_scepter(entity) {
+            let scepter_cost = self.ab_int(
+                entity,
+                &bota_core::heroes::ember_spirit::data::EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT,
+                "scepter_mana_cost",
+                usize::from(level.max(1) - 1).min(2),
+            );
+            return self.cost_after_rate(entity, scepter_cost);
+        }
         let pool_less = self
             .stats
             .get(entity)

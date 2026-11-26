@@ -8,21 +8,7 @@ use crate::rules;
 #[inline]
 pub fn isqrt64(n: i64) -> i64 {
     debug_assert!(n >= 0, "no square root of a negative");
-    if n <= 0 {
-        return 0;
-    }
-    let n = n as u64;
-    // The correctly rounded f64 root is at most one off the integer root of any
-    // i64, and the integer steps settle it exactly: the hot paths take a root per
-    // candidate step, where a bit-by-bit search cost ~17 ns against ~1 ns.
-    let mut root = (n as f64).sqrt() as u64;
-    while root * root > n {
-        root -= 1;
-    }
-    while (root + 1) * (root + 1) <= n {
-        root += 1;
-    }
-    root as i64
+    n.max(0).isqrt()
 }
 
 /// The distance covered in one tick at a per-second speed.

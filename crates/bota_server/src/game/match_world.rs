@@ -499,6 +499,16 @@ impl World {
 
     /// Sets a body on what an order asks of it.
     fn take_body_order(&mut self, unit: Entity, order: Order) {
+        if let Order::Move {
+            target: Target::Pos(pos),
+        }
+        | Order::Attack {
+            target: Target::Pos(pos),
+        } = order
+            && self.steer_dissimilate(unit, pos)
+        {
+            return;
+        }
         let wanted = match order {
             Order::Move {
                 target: Target::Pos(pos),

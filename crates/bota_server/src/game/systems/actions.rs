@@ -471,6 +471,23 @@ impl World {
             id,
             bota_proto::AbilityId::NYX_IMPALE | bota_proto::AbilityId::MIND_FLARE
         ) {
+            if id == bota_proto::AbilityId::FIRE_REMNANT {
+                let data = &bota_core::heroes::ember_spirit::data::EMBER_SPIRIT_FIRE_REMNANT;
+                let scepter = self.ab_int(entity, data, "scepter_range", idx);
+                return if scepter > 0 {
+                    scepter
+                } else {
+                    data.cast_range.first().copied().unwrap_or(1400)
+                };
+            }
+            if id == bota_proto::AbilityId::ASTRAL_STEP {
+                return self.ab_int(
+                    entity,
+                    &bota_core::heroes::void_spirit::data::VOID_SPIRIT_ASTRAL_STEP,
+                    "max_travel_distance",
+                    idx,
+                );
+            }
             let base = bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied);
             return base + self.burrow_cast_range_bonus(entity, id);
         }
@@ -2343,13 +2360,23 @@ impl World {
     /// A melee swing's blows, laid where the target stands: the swing
     /// itself, and the magical damage of each pierce riding with it.
     pub(super) fn strike_home(&mut self, attacker: Entity, on: Entity, swing: Swing) {
+        self.strike_home_attributed(attacker, on, swing, None);
+    }
+
+    pub(super) fn strike_home_attributed(
+        &mut self,
+        attacker: Entity,
+        on: Entity,
+        swing: Swing,
+        ability: Option<AbilityId>,
+    ) {
         self.trigger_retaliate(attacker, on);
         let magical = self.attack_deals_magical(attacker, on);
         self.hits.push_back(Hit {
             proc: swing.proc,
             blockable_source_team: None,
             source: Some(attacker),
-            inflictor: None,
+            inflictor: ability.map(Inflictor::Ability),
             target: on,
             amount: swing.damage,
             kind: if magical {

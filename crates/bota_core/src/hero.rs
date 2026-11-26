@@ -102,16 +102,30 @@ pub fn white_damage_least(unit: &UnitDef, level: u8, has: Attributes) -> i32 {
 /// (`primary: None`), `0.45` (`9 / 20`) per point of the three attributes summed (0 for units
 /// without attributes). Dota truncates the result to a whole number.
 pub fn primary_damage(has: Attributes, primary: Option<Attribute>) -> i32 {
-    match primary {
-        Some(primary) => (has.of(primary) * Fixed::from_int(rules::DAMAGE_PER_PRIMARY)).to_int(),
+    scaled_primary_damage(has, primary, 100)
+}
+
+/// Computes attribute damage with a percentage applied before whole damage is rounded down.
+pub fn scaled_primary_damage(has: Attributes, primary: Option<Attribute>, pct: i32) -> i32 {
+    let (raw, num, denom) = match primary {
+        Some(primary) => (i64::from(has.of(primary).raw), rules::DAMAGE_PER_PRIMARY, 1),
         None => {
-            // Live Dota 7.42 (`replay-crosscheck-core-742.md`): floor(0.45 * (STR + AGI + INT)).
-            let total_raw = i64::from(has.strength.raw)
+            let total = i64::from(has.strength.raw)
                 + i64::from(has.agility.raw)
                 + i64::from(has.intelligence.raw);
-            let denom = i64::from(rules::UNIVERSAL_DAMAGE_DEN) << Fixed::FRAC_BITS;
-            (total_raw * i64::from(rules::UNIVERSAL_DAMAGE_NUM) / denom) as i32
+            (
+                total,
+                rules::UNIVERSAL_DAMAGE_NUM,
+                rules::UNIVERSAL_DAMAGE_DEN,
+            )
         }
+    };
+    let dividend = raw * i64::from(num) * i64::from(pct);
+    let divisor = (100 * i64::from(denom)) << Fixed::FRAC_BITS;
+    if primary.is_some() {
+        dividend.div_euclid(divisor) as i32
+    } else {
+        (dividend / divisor) as i32
     }
 }
 

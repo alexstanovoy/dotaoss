@@ -1,0 +1,536 @@
+//! End-to-end tests for Void Spirit (`npc_dota_hero_void_spirit`).
+
+use bota_core::ModifierKind as Mk;
+use bota_proto::{
+    AbilityId as Ab, Angle, DamageKind, EffectId as Ef, Fixed, HeroId, Order, TalentSlot, Target,
+    Team, Vec2,
+};
+
+use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, spawn_creep};
+use crate::game::{Entity, Hit, World};
+
+fn set_void_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
+    let skills: Vec<u8> = f
+        .world
+        .abilities
+        .get(f.hero)
+        .map(|book| {
+            book.slots
+                .iter()
+                .map(|slot| match slot.id {
+                    Ab::AETHER_REMNANT => q,
+                    Ab::DISSIMILATE => w,
+                    Ab::RESONANT_PULSE => e,
+                    Ab::ASTRAL_STEP => r,
+                    _ => slot.level,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    f.set_level_and_skills(f.hero, hero_level, &skills);
+}
+
+fn learn_slot(world: &mut World, hero: Entity, slot: u8) {
+    let book = world.abilities.get_mut(hero).expect("book");
+    book.talents = book.talents.with(TalentSlot(slot));
+    world.refresh_stats();
+}
+
+#[test]
+fn void_spirit_spawn_stats_and_intrinsic_edge_innate() {
+    let mut f = HeroTestFixture::new(HeroId::VOID_SPIRIT, 500);
+    let s1 = f.world.stats.get(f.hero).copied().unwrap();
+    assert_eq!(s1.attributes.strength, Fixed::from_int(22));
+    assert_eq!(s1.attributes.agility, Fixed::from_int(22));
+    assert_eq!(s1.attributes.intelligence, Fixed::from_int(24));
+    assert_eq!(s1.move_speed, Fixed::from_int(290));
+    assert_eq!(f.world.carried_level(f.hero, Ab::INTRINSIC_EDGE), 1);
+
+    // Hidden innate must sit at the tail of ABILITY_IDS (after ASTRAL_STEP).
+    let slots = &f.world.abilities.get(f.hero).unwrap().slots;
+    assert_eq!(slots.last().unwrap().id, Ab::INTRINSIC_EDGE);
+
+    f.world.apply_ability_mod(
+        f.hero,
+        Mk::Broken,
+        Some(f.foe),
+        Ab::AETHER_REMNANT,
+        Some(90),
+    );
+    f.world.refresh_stats_of(f.hero);
+    let broken = f.world.stats.get(f.hero).copied().unwrap();
+    assert_eq!(s1.armor, broken.armor);
+    assert_eq!(s1.magic_resist_bp, broken.magic_resist_bp);
+    assert_eq!(
+        s1.attack_speed - broken.attack_speed,
+        Fixed::from_ratio(66, 10)
+    );
+    assert_eq!(s1.hp_regen.raw - broken.hp_regen.raw, 1438);
+    assert_eq!(s1.mana_regen.raw - broken.mana_regen.raw, 784);
+    assert_eq!(s1.damage - broken.damage, 5);
+}
+
+fn eastward(origin: Vec2) -> Target {
+    Target::Vector {
+        start: origin,
+        end: origin + Vec2::from_ints(100, 0),
+    }
+}
+
+#[test]
+fn aether_remnant_pulls_damages_and_shard_pierces_creeps() {
+    let mut f = HeroTestFixture::new(HeroId::VOID_SPIRIT, 400);
+    set_void_skills(&mut f, 15, 4, 0, 0, 0);
+    learn_slot(&mut f.world, f.hero, 2); // L15L +65 impact damage
+    let foe_start = f.mid + Vec2::from_ints(400, -200);
+    f.world.transform.get_mut(f.foe).unwrap().pos = foe_start;
+    let hp_before = f.hp(f.foe);
+
+    let rem_pos = f.mid + Vec2::from_ints(0, -200);
+    f.cast(0, 0, eastward(rem_pos));
+    f.step(40);
+
+    assert!(
+        f.hp(f.foe) < hp_before,
+        "Aether Remnant must deal impact damage"
+    );
+    assert!(
+        f.has_effect(f.foe, Ef::AETHER_REMNANT_PULL),
+        "Aether Remnant must apply pull disable"
+    );
+    assert!(
+        f.pos(f.foe).distance_squared(rem_pos) < foe_start.distance_squared(rem_pos),
+        "Aether Remnant must pull enemy toward the remnant"
+    );
+    assert!(
+        f.world.void_spirit.remnants.is_empty(),
+        "Remnant is consumed on hero trigger"
+    );
+
+    // Shard: remnant passes through creeps dealing periodic damage without consuming itself.
+    let mut f2 = HeroTestFixture::new(HeroId::VOID_SPIRIT, 1200);
+    set_void_skills(&mut f2, 10, 4, 0, 0, 0);
+    grant_shard(&mut f2.world, f2.hero);
+    let creep = spawn_creep(&mut f2.world, Team::Dire, f2.mid + Vec2::from_ints(350, 0));
+    let creep_hp = f2.hp(creep);
+    f2.cast(0, 0, eastward(f2.mid + Vec2::from_ints(200, 0)));
+    f2.step(55);
+    assert!(
+        f2.hp(creep) < creep_hp,
+        "Shard Aether Remnant must deal periodic damage to creeps in gaze"
+    );
+    assert_eq!(
+        f2.world.void_spirit.remnants.len(),
+        1,
+        "Shard Aether Remnant must NOT be consumed by creeps"
+    );
+}
+
+#[test]
+fn dissimilate_banishes_steers_portals_outer_ring_and_l25l_root() {
+    let mut f = HeroTestFixture::new(HeroId::VOID_SPIRIT, 520);
+    set_void_skills(&mut f, 25, 0, 4, 0, 0);
+    learn_slot(&mut f.world, f.hero, 5); // L20R outer ring (13 portals)
+    learn_slot(&mut f.world, f.hero, 6); // L25L 2.0s root
+    f.world.transform.get_mut(f.hero).unwrap().facing = Angle { brads: 0 };
+    let foe_pos = f.pos(f.foe);
+    let hp_before = f.hp(f.foe);
+
+    f.cast(0, 1, Target::None);
+    f.step(12); // past 0.3s cast point
+    assert!(f.has_effect(f.hero, Ef::DISSIMILATE_PHASE));
+    assert!(f.world.is_out_of_world(f.hero));
+    let portals = &f.world.void_spirit.dissimilates[0].portals;
+    let expected_offsets = [
+        (0, 0),
+        (520, 0),
+        (260, 450),
+        (-260, 450),
+        (-520, 0),
+        (-260, -450),
+        (260, -450),
+        (1040, 0),
+        (520, 901),
+        (-520, 901),
+        (-1040, 0),
+        (-520, -901),
+        (520, -901),
+    ];
+    assert_eq!(portals.len(), expected_offsets.len());
+    for (&pos, (x, y)) in portals.iter().zip(expected_offsets) {
+        assert!(
+            pos.within(portals[0] + Vec2::from_ints(x, y), Fixed::ONE),
+            "portal at {pos:?}"
+        );
+    }
+
+    // Steer exit portal to the east ring portal nearest foe (520, 0).
+    f.order(
+        0,
+        Order::Move {
+            target: Target::Pos(foe_pos),
+        },
+    );
+    f.step(40);
+
+    assert!(!f.has_effect(f.hero, Ef::DISSIMILATE_PHASE));
+    assert!(!f.world.is_out_of_world(f.hero));
+    assert!(
+        f.pos(f.hero).within(foe_pos, Fixed::from_int(64)),
+        "Void Spirit must emerge at the steered east portal"
+    );
+    assert!(
+        f.hp(f.foe) < hp_before,
+        "Dissimilate emerge must deal AoE Magical damage"
+    );
+    assert!(
+        f.has_effect(f.foe, Ef::DISSIMILATE_ROOT) && f.world.rooted(f.foe),
+        "L25L Dissimilate must root enemies hit on emerge"
+    );
+}
+
+#[test]
+fn resonant_pulse_barrier_scaling_scepter_charges_and_silence() {
+    let mut f = HeroTestFixture::new(HeroId::VOID_SPIRIT, 250);
+    set_void_skills(&mut f, 15, 0, 0, 4, 0);
+    learn_slot(&mut f.world, f.hero, 0); // L10L +40 damage
+    learn_slot(&mut f.world, f.hero, 3); // L15R +20% barrier
+    grant_scepter(&mut f.world, f.hero);
+
+    let foe_hp = f.hp(f.foe);
+    assert_eq!(
+        f.world
+            .remaining_charges(f.hero, Ab::RESONANT_PULSE)
+            .unwrap_or(0),
+        2
+    );
+    f.cast(0, 2, Target::None);
+    f.step(15);
+
+    assert_eq!(
+        f.world
+            .remaining_charges(f.hero, Ab::RESONANT_PULSE)
+            .unwrap_or(0),
+        1
+    );
+    assert!(
+        f.hp(f.foe) < foe_hp,
+        "Resonant Pulse must deal AoE Magical damage"
+    );
+    assert!(
+        f.has_effect(f.hero, Ef::RESONANT_PULSE_BARRIER),
+        "Resonant Pulse must grant Physical barrier"
+    );
+    assert!(
+        f.has_effect(f.foe, Ef::RESONANT_PULSE_SILENCE) && f.world.silenced(f.foe),
+        "Scepter Resonant Pulse must silence enemies hit"
+    );
+
+    // Physical damage is absorbed by Resonant Pulse barrier.
+    let vs_hp = f.hp(f.hero);
+    f.world.hits.push_back(Hit::spell(
+        Some(f.foe),
+        None,
+        f.hero,
+        150,
+        DamageKind::Physical,
+        10_000,
+    ));
+    f.step(1);
+    assert_eq!(
+        f.hp(f.hero),
+        vs_hp,
+        "Resonant Pulse barrier must absorb Physical damage"
+    );
+}
+
+#[test]
+fn astral_step_charges_dash_slow_delayed_pop_and_teardown() {
+    let mut f = HeroTestFixture::new(HeroId::VOID_SPIRIT, 400);
+    set_void_skills(&mut f, 25, 0, 0, 0, 3);
+    learn_slot(&mut f.world, f.hero, 4); // L20L -3s restore
+    learn_slot(&mut f.world, f.hero, 7); // L25R 140% crit
+    assert_eq!(
+        f.world
+            .ability_cast_range(f.hero, Ab::ASTRAL_STEP, 3, false),
+        1000
+    );
+    assert_eq!(
+        f.world
+            .remaining_charges(f.hero, Ab::ASTRAL_STEP)
+            .unwrap_or(0),
+        2
+    );
+
+    let dest = f.mid + Vec2::from_ints(800, 0);
+    let hp_before = f.hp(f.foe);
+    let ms_before = f.world.stats.get(f.foe).unwrap().move_speed;
+
+    f.cast(0, 3, Target::Pos(dest));
+    f.step(10); // past 0.2s cast point
+    assert_eq!(
+        f.world
+            .remaining_charges(f.hero, Ab::ASTRAL_STEP)
+            .unwrap_or(0),
+        1
+    );
+    assert!(
+        f.pos(f.hero).within(dest, Fixed::from_int(64)),
+        "Astral Step must dash to destination"
+    );
+    let hp_after_slash = f.hp(f.foe);
+    assert!(
+        hp_after_slash < hp_before,
+        "Astral Step must instantly attack enemies along path"
+    );
+    assert!(f.has_effect(f.foe, Ef::ASTRAL_STEP_DEBUFF));
+    assert!(
+        f.world.stats.get(f.foe).unwrap().move_speed < ms_before,
+        "Astral Step Void Mark must slow enemy"
+    );
+
+    // Wait for pop_damage_delay (1.25s = 38 ticks) to detonate for Magical damage.
+    f.step(40);
+    assert!(
+        f.hp(f.foe) < hp_after_slash,
+        "Astral Step Void Mark must detonate for delayed Magical damage"
+    );
+
+    // Teardown cleans all Void Spirit state.
+    f.world
+        .teardown_unit_combat_state(f.hero, crate::game::TeardownReason::Reset);
+    assert!(
+        f.world
+            .remaining_charges(f.hero, Ab::ASTRAL_STEP)
+            .unwrap_or(0)
+            == 2
+    );
+    assert!(f.world.void_spirit.astral_marks.is_empty());
+}
+
+#[test]
+fn remnant_watch_paths_reveal_units_and_exclude_wards_from_true_sight() {
+    let mut f = HeroTestFixture::new(HeroId::VOID_SPIRIT, 1850);
+    set_void_skills(&mut f, 10, 1, 0, 0, 0);
+    grant_shard(&mut f.world, f.hero);
+    f.world.all_vision = false;
+    let origin = f.mid + Vec2::from_ints(700, 0);
+    let hidden_at = origin + Vec2::from_ints(200, 125);
+    f.world.transform.get_mut(f.foe).unwrap().pos = hidden_at;
+    f.world.put_modifier(
+        f.foe,
+        crate::game::Modifier::new(
+            Mk::ItemInvis {
+                effect: Ef::SHADOW_BLADE_INVIS,
+                fade_left: 0,
+                move_pct: 0,
+                backstab_damage: 0,
+                break_ticks: 0,
+                magic_barrier_left: 0,
+                phased: false,
+            },
+            Some(f.foe),
+            None,
+            Some(200),
+        ),
+    );
+    let ward = f.world.spawn_ward(
+        &bota_core::OBSERVER_WARD,
+        (Team::Dire, hidden_at),
+        300,
+        (None, None),
+    );
+    assert!(f.world.cast_aether_remnant(f.hero, 0, eastward(origin)));
+    f.world.transform.get_mut(f.hero).unwrap().pos = f.mid + Vec2::from_ints(-3000, 0);
+    f.step(24);
+    assert!(f.world.sees_now(Team::Radiant, f.foe));
+    assert!(!f.world.sees_now(Team::Radiant, ward));
+    let first = f.world.aether_remnant_sights();
+    assert_eq!(first.len(), 2);
+    assert_eq!(first[0].4, 475);
+    assert_eq!(first[0].3, 200);
+    assert!(
+        f.world
+            .can_see_point(Team::Radiant, origin + Vec2::from_ints(625, 0))
+    );
+    f.step(1);
+    let next = f.world.aether_remnant_sights();
+    assert_eq!(next[0].2, first[0].2);
+    assert_ne!(next[1].2, first[1].2);
+}
+
+#[test]
+fn reset_removes_live_aether_pull_and_its_stun() {
+    let mut f = HeroTestFixture::new(HeroId::VOID_SPIRIT, 400);
+    set_void_skills(&mut f, 10, 4, 0, 0, 0);
+    f.cast(0, 0, eastward(f.mid + Vec2::from_ints(200, 0)));
+    f.step(28);
+    assert!(f.has_effect(f.foe, Ef::AETHER_REMNANT_PULL));
+    f.world
+        .teardown_unit_combat_state(f.hero, crate::game::TeardownReason::Reset);
+    assert!(f.world.void_spirit.pulls.is_empty());
+    assert!(!f.has_effect(f.foe, Ef::AETHER_REMNANT_PULL));
+    assert!(f.world.landing_clear(f.foe, f.pos(f.foe)));
+}
+
+#[test]
+fn astral_marks_pop_on_purge_and_reset_removes_a_live_mark() {
+    let mut f = HeroTestFixture::new(HeroId::VOID_SPIRIT, 400);
+    set_void_skills(&mut f, 18, 0, 0, 0, 3);
+    let dest = f.mid + Vec2::from_ints(800, 0);
+    f.cast(0, 3, Target::Pos(dest));
+    f.step(20);
+    assert!(f.has_effect(f.foe, Ef::ASTRAL_STEP_DEBUFF));
+    f.world.dispel(
+        f.foe,
+        crate::game::Dispel::Debuffs,
+        crate::game::DispelPower::Basic,
+    );
+    assert!(!f.has_effect(f.foe, Ef::ASTRAL_STEP_DEBUFF));
+    assert!(f.world.void_spirit.astral_marks.is_empty());
+    let events = f.world.step();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(
+                e.kind(),
+                bota_proto::EventKind::Damaged {
+                    inflictor: Some(bota_proto::Inflictor::Ability(Ab::ASTRAL_STEP)),
+                    kind: DamageKind::Magical,
+                    ..
+                }
+            ))
+            .count(),
+        1
+    );
+    for _ in 0..38 {
+        assert!(!f.world.step().iter().any(|e| matches!(
+            e.kind(),
+            bota_proto::EventKind::Damaged {
+                inflictor: Some(bota_proto::Inflictor::Ability(Ab::ASTRAL_STEP)),
+                ..
+            }
+        )));
+    }
+    f.cast(0, 3, Target::Pos(f.mid));
+    f.step(20);
+    assert!(f.has_effect(f.foe, Ef::ASTRAL_STEP_DEBUFF));
+    f.world
+        .teardown_unit_combat_state(f.hero, crate::game::TeardownReason::Reset);
+    assert!(!f.has_effect(f.foe, Ef::ASTRAL_STEP_DEBUFF));
+    assert!(f.world.void_spirit.astral_marks.is_empty());
+}
+
+#[test]
+fn old_resonant_pulse_keeps_its_origin_and_cannot_credit_the_new_barrier() {
+    let mut f = HeroTestFixture::new(HeroId::VOID_SPIRIT, 420);
+    set_void_skills(&mut f, 12, 0, 0, 1, 0);
+    grant_scepter(&mut f.world, f.hero);
+    let hp = f.hp(f.foe);
+
+    assert!(f.world.cast_resonant_pulse(f.hero, 0).is_some());
+    f.world.transform.get_mut(f.hero).unwrap().pos = f.mid + Vec2::from_ints(-1500, 0);
+    assert!(f.world.cast_resonant_pulse(f.hero, 0).is_some());
+    f.step(90);
+
+    assert!(f.hp(f.foe) < hp);
+    let capacity = f
+        .world
+        .modifiers
+        .get(f.hero)
+        .unwrap()
+        .active()
+        .find_map(|held| match held.kind {
+            Mk::Barrier {
+                effect: Ef::RESONANT_PULSE_BARRIER,
+                remaining,
+                ..
+            } => Some(remaining),
+            _ => None,
+        });
+    assert_eq!(capacity, Some(40));
+}
+
+#[test]
+fn astral_step_rolls_a_critical_attack_with_item_potency_and_no_cleave() {
+    use bota_proto::{Inflictor, ItemId, SlotId};
+    let mut f = HeroTestFixture::new(HeroId::VOID_SPIRIT, 450);
+    set_void_skills(&mut f, 25, 0, 0, 0, 3);
+    learn_slot(&mut f.world, f.hero, 7);
+    let secondary = f.spawn_seated(2, Team::Dire, HeroId::AXE, (450, 350));
+    let bag = f.world.inventory.get_mut(f.hero).unwrap();
+    bag.put_in(
+        0,
+        crate::game::ItemStack::bought(ItemId::DESOLATOR, SlotId(0), 0).unwrap(),
+    );
+    bag.put_in(
+        1,
+        crate::game::ItemStack::bought(ItemId::BATTLE_FURY, SlotId(0), 0).unwrap(),
+    );
+    f.world.refresh_stats_of(f.hero);
+    let stats = f.world.stats.get_mut(f.hero).unwrap();
+    stats.damage = 100;
+    stats.damage_spread = 0;
+    let dest = f.mid + Vec2::from_ints(900, 0);
+    assert!(
+        f.world
+            .cast_astral_step(f.hero, 2, Target::Pos(dest))
+            .is_some()
+    );
+    let strike = f.world.hits.front().unwrap();
+    assert!(strike.attack && !strike.spell);
+    assert_eq!(strike.inflictor, Some(Inflictor::Ability(Ab::ASTRAL_STEP)));
+    assert_eq!(strike.amount, 140);
+    assert_eq!(strike.category, crate::game::Category::Critical);
+    assert_eq!(strike.laid.potency.basis_points(), 12_500);
+    assert!(strike.laid.items().any(|item| item == ItemId::DESOLATOR));
+    let hp = f.hp(secondary);
+    f.step(1);
+    assert_eq!(f.hp(secondary), hp);
+}
+
+#[test]
+fn resisted_aether_pull_ends_at_clear_ground_when_its_modifier_expires() {
+    use crate::game::{AppliedModifier, AppliedModifiers, AppliedOrigin};
+    let mut f = HeroTestFixture::new(HeroId::VOID_SPIRIT, 400);
+    set_void_skills(&mut f, 10, 4, 0, 0, 0);
+    let mut applied = AppliedModifiers::default();
+    applied.push(AppliedModifier {
+        spec: bota_proto::ModifierSpec {
+            status_resist: 5000,
+            ..bota_proto::ModifierSpec::NOMINAL
+        },
+        ticks_left: None,
+        origin: AppliedOrigin::Setup,
+    });
+    f.world.applied.insert(f.foe, applied);
+    f.world.set_order(f.foe, crate::game::UnitOrder::Hold);
+    f.world.refresh_stats_of(f.foe);
+    let point = f.mid + Vec2::from_ints(200, 0);
+    assert!(f.world.cast_aether_remnant(f.hero, 3, eastward(point)));
+    for _ in 0..30 {
+        f.step(1);
+        if !f.world.void_spirit.pulls.is_empty() {
+            break;
+        }
+    }
+    let held = f
+        .world
+        .modifiers
+        .get(f.foe)
+        .unwrap()
+        .active()
+        .find(|held| held.kind.effect_id() == Ef::AETHER_REMNANT_PULL)
+        .unwrap();
+    assert_eq!(held.ticks_left, Some(24));
+    let final_point = f.world.void_spirit.pulls[0].dest;
+    super::support::stand_a_wall(&mut f.world, final_point, Fixed::from_int(32));
+    assert!(!f.world.landing_clear(f.foe, final_point));
+    f.step(23);
+    assert!(f.has_effect(f.foe, Ef::AETHER_REMNANT_PULL));
+    assert!(f.world.landing_clear(f.foe, f.pos(f.foe)));
+    f.step(1);
+    assert!(!f.has_effect(f.foe, Ef::AETHER_REMNANT_PULL));
+    assert!(f.world.void_spirit.pulls.is_empty());
+    assert!(f.world.landing_clear(f.foe, f.pos(f.foe)));
+}

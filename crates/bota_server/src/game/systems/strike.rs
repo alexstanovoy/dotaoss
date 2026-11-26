@@ -48,6 +48,7 @@ pub(crate) struct InstantAttackSpec {
     /// immediately via `strike_home`.
     pub projectile_speed: Option<Fixed>,
     pub projectile_origin: Option<Vec2>,
+    pub attack_ability: Option<bota_proto::AbilityId>,
     /// When `Some(inflictor)`, emits a spell-flagged physical hit (`attack: false, spell: true`,
     /// `striker: None`, `spell_damage_amp_bp`) for abilities such as SF L25 Shadowraze.
     pub spell_inflictor: Option<Inflictor>,
@@ -78,6 +79,7 @@ impl InstantAttackSpec {
             item_potency: None,
             projectile_speed: None,
             projectile_origin: None,
+            attack_ability: None,
             spell_inflictor: None,
             reveal_attacker: false,
             is_dagger: false,
@@ -359,7 +361,13 @@ impl World {
                 self.backstab_potency(spec.attacker, spec.target, base)
             });
             let potency = self.quiver_potency(spec.attacker, effect, base_potency);
-            let boost = self.boost_of_attack(spec.attacker, spec.target, &stats, spec.is_dagger);
+            let boost = self.boost_with_potency(
+                spec.attacker,
+                spec.target,
+                &stats,
+                spec.is_dagger,
+                potency,
+            );
             let mut riders = Riders::NONE;
             if let Some((pct, item)) = boost.phantom {
                 riders.add(Rider {
@@ -454,7 +462,7 @@ impl World {
                 self.throw_at(spec.attacker, spec.target, swing, speed);
             }
         } else {
-            self.strike_home(spec.attacker, spec.target, swing);
+            self.strike_home_attributed(spec.attacker, spec.target, swing, spec.attack_ability);
         }
     }
 
@@ -567,6 +575,10 @@ impl World {
     /// pseudo-random sequence: a neutral's passive on its ability slot's, an item's on its place's.
     fn rolls(&mut self, by: Entity, origin: Origin, chance_pct: i32) -> bool {
         let odds = Odds::percent(u8::try_from(chance_pct.clamp(0, 100)).unwrap_or(0));
+        self.rolls_with_odds(by, origin, odds)
+    }
+
+    fn rolls_with_odds(&mut self, by: Entity, origin: Origin, odds: Odds) -> bool {
         let place = origin.place();
         let rng = &self.rng;
         let bank = self.prd.get_or_insert_with(by, Default::default);
@@ -726,6 +738,18 @@ impl World {
         on: Entity,
         stats: &Stats,
         is_dagger: bool,
+    ) -> Boost {
+        let potency = self.backstab_potency(attacker, on, self.item_potency(attacker));
+        self.boost_with_potency(attacker, on, stats, is_dagger, potency)
+    }
+
+    fn boost_with_potency(
+        &mut self,
+        attacker: Entity,
+        on: Entity,
+        stats: &Stats,
+        is_dagger: bool,
+        potency: ItemPotency,
     ) -> Boost {
         let mut boost = Boost {
             crit_pct: 100,
@@ -905,8 +929,8 @@ impl World {
         self.apply_chaos_strike(attacker, on, &mut boost);
         self.apply_marksmanship(attacker, on, &mut boost);
         self.apply_luminosity_crit(attacker, on, &mut boost);
-        boost.proc = self.conditional_proc(attacker, on, &sources);
-        boost.chain = self.roll_chain(attacker, on, &sources);
+        boost.proc = self.conditional_proc(attacker, on, &sources, potency);
+        boost.chain = self.roll_chain(attacker, on, &sources, potency);
         boost.split = self.roll_split(attacker, on, &sources);
         boost
     }
@@ -920,6 +944,7 @@ impl World {
         attacker: Entity,
         on: Entity,
         sources: &[Source],
+        potency: ItemPotency,
     ) -> Option<crate::game::AttackProc> {
         if self.wears_illusion(attacker) {
             return None;
@@ -939,9 +964,15 @@ impl World {
         else {
             return None;
         };
+        let odds = Odds::percent(chance_pct.clamp(0, 100) as u8);
+        let odds = if matches!(source.origin, Origin::Item { .. }) {
+            potency.odds(odds)
+        } else {
+            odds
+        };
         if !self.aimed_at(attacker, on, rolls_at)
             || !self.strike_ready(attacker, on, source)
-            || !self.rolls(attacker, source.origin, chance_pct)
+            || !self.rolls_with_odds(attacker, source.origin, odds)
         {
             return None;
         }
@@ -976,7 +1007,13 @@ impl World {
     /// carries, the one that deals most, rolled while off its wait, and only at an enemy unit (no
     /// building, no ward) its bolt reaches (no spell-immune one, for a bolt that does not go
     /// through spell immunity). Its item waits from the roll that hit.
-    fn roll_chain(&mut self, attacker: Entity, on: Entity, sources: &[Source]) -> Option<ItemId> {
+    fn roll_chain(
+        &mut self,
+        attacker: Entity,
+        on: Entity,
+        sources: &[Source],
+        potency: ItemPotency,
+    ) -> Option<ItemId> {
         let (source, _) = strongest(sources, |strike, _| match strike {
             Strike::Chain { damage, .. } => Some(damage),
             _ => None,
@@ -989,8 +1026,9 @@ impl World {
         if !self.aimed_at(attacker, on, source.strike.rolls_at()) {
             return None;
         }
+        let odds = potency.odds(Odds::percent(chance_pct.clamp(0, 100) as u8));
         if !self.strike_ready(attacker, on, source)
-            || !self.rolls(attacker, source.origin, chance_pct)
+            || !self.rolls_with_odds(attacker, source.origin, odds)
         {
             return None;
         }

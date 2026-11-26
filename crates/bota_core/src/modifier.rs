@@ -1079,6 +1079,13 @@ macro_rules! with_modifier_kinds {
             /// Silver Edge Break (`modifier_silver_edge_debuff`): undispellable Break
             /// (suppressed, not purged, by Debuff Immunity).
             SilverEdgeBreak,
+            170 =>
+            /// One Astral Step mark. Its damage is released when this instance ends.
+            AstralStepMark {
+                slow_pct: i16,
+                damage: i32,
+                damage_amp_bp: i32,
+            },
             256 =>
             /// Declarative stat and control modifier parameterized by [`EffectId`], [`crate::Dispel`],
             /// [`StatDelta`], and [`ModFlags`].
@@ -1289,6 +1296,7 @@ impl ModifierKind {
             | ModifierKind::StatMod { effect, .. }
             | ModifierKind::Periodic { effect, .. }
             | ModifierKind::Stacks { effect, .. } => effect,
+            ModifierKind::AstralStepMark { .. } => EffectId::ASTRAL_STEP_DEBUFF,
             ModifierKind::SpellImmunity => EffectId(122),
             ModifierKind::RuneDisguise => EffectId::RUNE_DISGUISE,
             ModifierKind::ItemBuff { item, index, .. } => {
@@ -1706,6 +1714,7 @@ impl ModifierKind {
     /// The [`StatusFlags`] bits it sets on whatever wears it.
     pub fn statuses(self) -> u16 {
         match self {
+            ModifierKind::AstralStepMark { .. } => StatusFlags::SLOWED,
             ModifierKind::StatMod { delta, flags, .. } => {
                 (if flags.has(ModFlags::STUNNED) {
                     StatusFlags::STUNNED

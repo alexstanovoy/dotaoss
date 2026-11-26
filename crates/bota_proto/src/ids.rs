@@ -222,6 +222,10 @@ impl HeroId {
     pub const ENCHANTRESS: HeroId = HeroId(92);
     /// Underlord, Vrogros.
     pub const ABYSSAL_UNDERLORD: HeroId = HeroId(93);
+    /// Ember Spirit, Xin.
+    pub const EMBER_SPIRIT: HeroId = HeroId(94);
+    /// Void Spirit, Inai.
+    pub const VOID_SPIRIT: HeroId = HeroId(95);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1255,6 +1259,28 @@ impl AbilityId {
     pub const RAID_BOSS: AbilityId = AbilityId(639);
     /// Underlord's Fiend's Gate (`abyssal_underlord_dark_portal`): two-way global allied portal pair.
     pub const DARK_PORTAL: AbilityId = AbilityId(640);
+    /// Ember Spirit's Searing Chains (`ember_spirit_searing_chains`): roots random nearby enemies and deals Magical DoT.
+    pub const SEARING_CHAINS: AbilityId = AbilityId(641);
+    /// Ember Spirit's Sleight of Fist (`ember_spirit_sleight_of_fist`): invulnerable rapid attacks on every enemy in AoE.
+    pub const SLEIGHT_OF_FIST: AbilityId = AbilityId(642);
+    /// Ember Spirit's Flame Guard (`ember_spirit_flame_guard`): Magical damage barrier with AoE burn while active.
+    pub const FLAME_GUARD: AbilityId = AbilityId(643);
+    /// Ember Spirit's Activate Fire Remnant (`ember_spirit_activate_fire_remnant`): dashes through active remnants exploding each.
+    pub const ACTIVATE_FIRE_REMNANT: AbilityId = AbilityId(644);
+    /// Ember Spirit's Immolation (`ember_spirit_immolation`): innate constant AoE Magical burn around self (and remnants with Shard).
+    pub const IMMOLATION: AbilityId = AbilityId(645);
+    /// Ember Spirit's Fire Remnant (`ember_spirit_fire_remnant`): charge-based spirit remnant placement.
+    pub const FIRE_REMNANT: AbilityId = AbilityId(646);
+    /// Void Spirit's Aether Remnant (`void_spirit_aether_remnant`): watching remnant pulling and damaging first enemy in gaze.
+    pub const AETHER_REMNANT: AbilityId = AbilityId(647);
+    /// Void Spirit's Dissimilate (`void_spirit_dissimilate`): banishes into steerable ground portals and damages on emerge.
+    pub const DISSIMILATE: AbilityId = AbilityId(648);
+    /// Void Spirit's Resonant Pulse (`void_spirit_resonant_pulse`): AoE Magical pulse granting Physical barrier scaled per hero hit.
+    pub const RESONANT_PULSE: AbilityId = AbilityId(649);
+    /// Void Spirit's Intrinsic Edge (`void_spirit_intrinsic_edge`): innate bonus secondary stats and damage from attributes.
+    pub const INTRINSIC_EDGE: AbilityId = AbilityId(650);
+    /// Void Spirit's Astral Step (`void_spirit_astral_step`): charge-based dash applying instant attacks, slow, and delayed detonation.
+    pub const ASTRAL_STEP: AbilityId = AbilityId(651);
 }
 
 /// Selects one purchasable item.
@@ -2829,6 +2855,28 @@ impl EffectId {
     pub const RAID_BOSS_BUFF: EffectId = EffectId(774);
     /// Underlord's Invading Force physical damage barrier (`modifier_underlord_portal_barrier`).
     pub const RAID_BOSS_BARRIER: EffectId = EffectId(775);
+    /// Ember Spirit's Searing Chains root and Magical DoT (`modifier_ember_spirit_searing_chains`).
+    pub const SEARING_CHAINS: EffectId = EffectId(776);
+    /// Ember Spirit's Sleight of Fist invulnerable slash state (`modifier_ember_spirit_sleight_of_fist_caster`).
+    pub const SLEIGHT_OF_FIST_CASTER: EffectId = EffectId(777);
+    /// Ember Spirit's Flame Guard Magical barrier and burn (`modifier_ember_spirit_flame_guard`).
+    pub const FLAME_GUARD: EffectId = EffectId(778);
+    /// Ember Spirit's Activate Fire Remnant invulnerable dash (`modifier_ember_spirit_fire_remnant`).
+    pub const FIRE_REMNANT_DASH: EffectId = EffectId(779);
+    /// Ember Spirit's Immolation burn indicator (`modifier_ember_spirit_immolation_debuff`).
+    pub const IMMOLATION_DEBUFF: EffectId = EffectId(780);
+    /// Void Spirit's Aether Remnant pull disable (`modifier_void_spirit_aether_remnant_pull`).
+    pub const AETHER_REMNANT_PULL: EffectId = EffectId(781);
+    /// Void Spirit's Dissimilate banish phase (`modifier_void_spirit_dissimilate_phase`).
+    pub const DISSIMILATE_PHASE: EffectId = EffectId(782);
+    /// Void Spirit's Dissimilate L25L root (`modifier_void_spirit_dissimilate_root`).
+    pub const DISSIMILATE_ROOT: EffectId = EffectId(783);
+    /// Void Spirit's Resonant Pulse Physical barrier (`modifier_void_spirit_resonant_pulse_physical_buff`).
+    pub const RESONANT_PULSE_BARRIER: EffectId = EffectId(784);
+    /// Void Spirit's Resonant Pulse Scepter silence (`modifier_void_spirit_resonant_pulse_silence`).
+    pub const RESONANT_PULSE_SILENCE: EffectId = EffectId(785);
+    /// Void Spirit's Astral Step Void Mark slow and delayed detonation (`modifier_void_spirit_astral_step_debuff`).
+    pub const ASTRAL_STEP_DEBUFF: EffectId = EffectId(786);
 }
 
 /// An index into a unit's ability slots, as listed in

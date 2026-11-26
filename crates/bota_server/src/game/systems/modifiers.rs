@@ -137,6 +137,9 @@ impl World {
             }
         }
         for held in &removed {
+            if reason != RemovalReason::Teardown {
+                self.on_spirit_modifier_removed(unit, held, reason);
+            }
             self.on_modifier_removed(unit, held, reason);
         }
         if health_or_temp_mana {

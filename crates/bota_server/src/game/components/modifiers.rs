@@ -162,6 +162,7 @@ pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> b
         | ModifierKind::Rooted
         | ModifierKind::Disarmed
         | ModifierKind::Control { .. }
+        | ModifierKind::AstralStepMark { .. }
         | ModifierKind::StatMod { .. }
         | ModifierKind::Periodic { .. }
         | ModifierKind::Stacks { .. } => match held.inflictor {
@@ -218,6 +219,7 @@ pub fn disabled_in(modifiers: &Table<Modifiers>, held: &Modifier) -> bool {
 /// stacking aura or a strike.
 fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
     match (held.kind, fresh.kind) {
+        (ModifierKind::AstralStepMark { .. }, ModifierKind::AstralStepMark { .. }) => false,
         // Keep unlanded Earth Spike knock-ups independent so overlapping casts both deal damage.
         (ModifierKind::EarthSpikeStun { damage, .. }, ModifierKind::EarthSpikeStun { .. }) => {
             damage == 0

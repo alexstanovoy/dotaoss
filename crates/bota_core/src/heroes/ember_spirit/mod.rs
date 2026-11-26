@@ -1,0 +1,95 @@
+//! Ember Spirit (`npc_dota_hero_ember_spirit`) at Dota 7.42's numbers.
+
+pub mod data;
+
+use bota_proto::{AbilityId, EffectId, HeroId};
+
+use crate::effect::{buff, debuff, dispellable_debuff};
+use crate::heroes::HeroEntry;
+use crate::{AbilityDef, EffectDef, HeroDef, UnitDef, ability_from_data, unit_from_hero_data};
+
+pub const EMBER_SPIRIT: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_EMBER_SPIRIT, 300);
+
+pub const SEARING_CHAINS: AbilityDef = ability_from_data(
+    AbilityId::SEARING_CHAINS,
+    &data::EMBER_SPIRIT_SEARING_CHAINS,
+);
+
+pub const SLEIGHT_OF_FIST: AbilityDef = ability_from_data(
+    AbilityId::SLEIGHT_OF_FIST,
+    &data::EMBER_SPIRIT_SLEIGHT_OF_FIST,
+);
+
+pub const FLAME_GUARD: AbilityDef =
+    ability_from_data(AbilityId::FLAME_GUARD, &data::EMBER_SPIRIT_FLAME_GUARD);
+
+pub const ACTIVATE_FIRE_REMNANT: AbilityDef = AbilityDef {
+    range: 0,
+    ..ability_from_data(
+        AbilityId::ACTIVATE_FIRE_REMNANT,
+        &data::EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT,
+    )
+    .with_hidden(false)
+};
+
+pub const IMMOLATION: AbilityDef =
+    ability_from_data(AbilityId::IMMOLATION, &data::EMBER_SPIRIT_IMMOLATION);
+
+pub const FIRE_REMNANT: AbilityDef =
+    ability_from_data(AbilityId::FIRE_REMNANT, &data::EMBER_SPIRIT_FIRE_REMNANT);
+
+const ABILITY_IDS: &[AbilityId] = &[
+    AbilityId::SEARING_CHAINS,
+    AbilityId::SLEIGHT_OF_FIST,
+    AbilityId::FLAME_GUARD,
+    AbilityId::ACTIVATE_FIRE_REMNANT,
+    AbilityId::IMMOLATION,
+    AbilityId::FIRE_REMNANT,
+];
+
+const ABILITIES: &[AbilityDef] = &[
+    SEARING_CHAINS,
+    SLEIGHT_OF_FIST,
+    FLAME_GUARD,
+    ACTIVATE_FIRE_REMNANT,
+    IMMOLATION,
+    FIRE_REMNANT,
+];
+
+const EFFECTS: &[EffectDef] = &[
+    dispellable_debuff(
+        EffectId::SEARING_CHAINS.0,
+        "modifier_ember_spirit_searing_chains",
+    ),
+    buff(
+        EffectId::SLEIGHT_OF_FIST_CASTER.0,
+        "modifier_ember_spirit_sleight_of_fist_caster",
+    ),
+    EffectDef {
+        dispellable: true,
+        ..buff(EffectId::FLAME_GUARD.0, "modifier_ember_spirit_flame_guard")
+    },
+    buff(
+        EffectId::FIRE_REMNANT_DASH.0,
+        "modifier_ember_spirit_fire_remnant",
+    ),
+    debuff(
+        EffectId::IMMOLATION_DEBUFF.0,
+        "modifier_ember_spirit_immolation_debuff",
+    ),
+];
+
+pub const HERO: HeroEntry = HeroEntry {
+    def: HeroDef {
+        id: HeroId::EMBER_SPIRIT,
+        key: data::NPC_DOTA_HERO_EMBER_SPIRIT.key,
+        unit: &EMBER_SPIRIT,
+        abilities: ABILITY_IDS,
+        innate: Some(AbilityId::IMMOLATION),
+        talents: None,
+    },
+    abilities: ABILITIES,
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_EMBER_SPIRIT,
+    ability_data: data::ABILITY_ROWS,
+};
