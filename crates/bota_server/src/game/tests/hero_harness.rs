@@ -480,22 +480,28 @@ fn all_heroes_invariants() {
             "{}",
             def.key
         );
-        if matches!(
-            def.id,
-            HeroId::RAZOR | HeroId::DEATH_PROPHET | HeroId::NIGHT_STALKER | HeroId::CENTAUR
-        ) {
-            assert!(
-                s.move_speed > Fixed::from_int(def.unit.move_speed),
-                "{}",
-                def.key
-            );
-        } else {
-            assert_eq!(
+        let base_move_speed = def.unit.move_speed;
+        match def.id {
+            // Ghoul Frenzy grants 0.3% move speed per hero level, including level one.
+            HeroId::LIFE_STEALER => assert_eq!(
                 s.move_speed,
-                Fixed::from_int(def.unit.move_speed),
+                Fixed::from_ratio(base_move_speed * 1003, 1000),
                 "{}",
                 def.key
-            );
+            ),
+            HeroId::RAZOR | HeroId::DEATH_PROPHET | HeroId::NIGHT_STALKER | HeroId::CENTAUR => {
+                assert!(
+                    s.move_speed > Fixed::from_int(base_move_speed),
+                    "{}",
+                    def.key
+                );
+            }
+            _ => assert_eq!(
+                s.move_speed,
+                Fixed::from_int(base_move_speed),
+                "{}",
+                def.key
+            ),
         }
         assert_eq!(
             s.vision,

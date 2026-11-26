@@ -1,7 +1,7 @@
 //! The dummy match the criterion benches play and the fixed inputs of the
 //! micro cases under it.
 
-use bota_core::{MapDef, OBSERVER_WARD, SENTRY_WARD, isqrt64, map_of};
+use bota_core::{Catalogue, MapDef, OBSERVER_WARD, SENTRY_WARD, isqrt64, map_of};
 use bota_proto::{HeroId, MapId, Order, Pick, SlotId, Target, Team, TickMode, Vec2, WorldView};
 
 use crate::game::{Clearance, Command, Entity, Fnv, MatchConfig, World};
@@ -18,6 +18,11 @@ const MASTER_KEY: [u8; 32] = [0x42; 32];
 const WARD_TICKS: u32 = 12_600;
 /// The map the dummy is played on.
 const DUMMY_MAP: MapId = MapId(1);
+/// The catalogue used to record the dummy and skirmish fingerprints.
+const PINNED_CATALOGUE: Catalogue = match Catalogue::first(361) {
+    Some(catalogue) => catalogue,
+    None => panic!("the pinned benchmark catalogue is a prefix of this build's"),
+};
 /// The radius the capsule case walks a body at, in world units.
 pub(crate) const CAPSULE_RADIUS: i32 = 8;
 /// Inputs in each fixed micro case.
@@ -222,7 +227,7 @@ pub(crate) fn two_fiends(match_id: u64, master_key: [u8; 32], map: MapId) -> Mat
         fixed_respawn_override: None,
         objectives: bota_core::map_of(map).default_objectives,
         runes: bota_core::map_of(map).default_runes,
-        catalogue: bota_core::Catalogue::FULL,
+        catalogue: PINNED_CATALOGUE,
     }
 }
 

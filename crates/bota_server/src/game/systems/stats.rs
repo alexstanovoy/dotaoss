@@ -2792,6 +2792,14 @@ fn add_modifiers<'a>(
                 } else if effect == EffectId::PUGNA_DECREPIFY_ALLY {
                     sums.ethereal_pct = Some(sums.ethereal_pct.unwrap_or(0));
                 }
+                if effect == EffectId::MOONLIGHT_SHADOW {
+                    let bonus = i32::from(std::mem::take(&mut delta.outgoing_damage_pct))
+                        * rules::NOMINAL_BP
+                        / 100;
+                    now.physical_amp_bp += bonus;
+                    now.magic_amp_bp += bonus;
+                    now.pure_amp_bp += bonus;
+                }
                 if effect == EffectId::TIME_DILATION_SELFBUFF {
                     let left = held.ticks_left.unwrap_or(0) as i32;
                     let total = held.ticks_total.unwrap_or(1).max(1) as i32;
@@ -3206,12 +3214,7 @@ fn add_stat_delta(
             / i64::from(rules::NOMINAL_BP))
         .clamp(0, i32::MAX.into()) as i32;
     }
-    if delta.outgoing_damage_pct != 0 {
-        let bonus = i32::from(delta.outgoing_damage_pct) * rules::NOMINAL_BP / 100;
-        now.physical_amp_bp += bonus;
-        now.magic_amp_bp += bonus;
-        now.pure_amp_bp += bonus;
-    }
+    sums.outgoing_attack_pct += i32::from(delta.outgoing_damage_pct);
     if delta.heal_amp_pct != 0 {
         sums.restoration_factor_bp = scale_restoration(
             sums.restoration_factor_bp,

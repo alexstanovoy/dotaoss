@@ -620,6 +620,16 @@ impl World {
             }
             self.shadow_demon.poison_tracks.push(track);
         }
+        if self.drafted_kits.enabled
+            && let Some(book) = self.abilities.get_mut(caster)
+            && let Some(poison) = book
+                .slots
+                .iter_mut()
+                .find(|slot| slot.id == Ab::SHADOW_POISON && slot.level > 0)
+        {
+            // Arm the release when the traveling wave actually applies poison.
+            poison.auto_cast = true;
+        }
     }
 
     fn remove_poison_track(&mut self, track: ShadowPoisonTrack, reason: RemovalReason) {

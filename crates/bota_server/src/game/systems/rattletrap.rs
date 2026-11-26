@@ -26,6 +26,8 @@ use crate::game::{CooldownAdjust, Def, Modifier, Purpose, RemovalReason, World};
 
 const COG_COUNT: usize = 8;
 const MAX_COGS_PER_OWNER: usize = 16;
+pub(crate) const MAX_ROCKET_FLARES: usize = 128;
+const OVERCLOCKED_ROCKET_OFFSETS: [u16; 2] = [16_384, 49_152];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BatteryAssaultState {
@@ -171,6 +173,7 @@ impl StateHash for RattletrapState {
             || !self.rockets.is_empty()
             || !self.hooks.is_empty()
         {
+            h.u8(0x7d);
             self.battery.state_hash(h);
             self.cog_rings.state_hash(h);
             self.rockets.state_hash(h);
@@ -368,6 +371,15 @@ impl World {
         target: Target,
     ) -> Option<CooldownAdjust> {
         let (from, to, team) = self.validate_point_cast(caster, Ab::ROCKET_FLARE, target, None)?;
+        let overclocked = self.has_overclocking(caster);
+        let rocket_count = if overclocked {
+            1 + OVERCLOCKED_ROCKET_OFFSETS.len()
+        } else {
+            1
+        };
+        if self.rattletrap.rockets.len() > MAX_ROCKET_FLARES - rocket_count {
+            return None;
+        }
         let d = &RATTLETRAP_ROCKET_FLARE;
         let charges = self.ab_int(caster, d, "AbilityCharges", level) as u8;
         let adjust = if charges > 0 {
@@ -400,7 +412,6 @@ impl World {
             vision_at: self.tick,
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
         };
-        let overclocked = self.has_overclocking(caster);
         if overclocked {
             self.supercharge_rocket(&mut rocket);
         }
@@ -426,7 +437,7 @@ impl World {
         let offset_pct = self.ab_int(rocket.owner, d, "rocket_flare_offset_pct", 0);
         let offset = r::units(rocket.radius * offset_pct / 100);
         let heading = facing_towards(rocket.pos, rocket.target);
-        for (index, turn) in [16384_u16, 49152].into_iter().enumerate() {
+        for (index, turn) in OVERCLOCKED_ROCKET_OFFSETS.into_iter().enumerate() {
             let facing = Angle {
                 brads: heading.brads.wrapping_add(turn),
             };

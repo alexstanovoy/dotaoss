@@ -25,6 +25,8 @@ use crate::engine::{Entity, Fnv, StateHash, state_hash};
 use crate::game::{CooldownAdjust, Def, HitEffect, Purpose, RemovalReason, StatBonus, World};
 
 const MAX_SKELETON_ARCHERS: usize = 12;
+pub(crate) const MAX_BARRAGE_WAVES: usize = 128;
+pub(crate) const MAX_BURNING_ARMIES: usize = 32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeathPactHp {
@@ -117,6 +119,7 @@ impl StateHash for ClinkzState {
             || !self.barrages.is_empty()
             || !self.armies.is_empty()
         {
+            h.u8(0x7c);
             self.walk_fades.state_hash(h);
             self.waves.state_hash(h);
             self.death_pact_hp.state_hash(h);
@@ -508,6 +511,9 @@ impl World {
     }
 
     fn fire_barrage_wave(&mut self, channel: BarrageChannel) {
+        if self.clinkz.waves.len() >= MAX_BARRAGE_WAVES {
+            return;
+        }
         let Some(origin) = self.pos(channel.caster) else {
             return;
         };
@@ -564,7 +570,7 @@ impl World {
 
     /// F (Scepter) — Burning Army: spawns a line of 6 fiery Skeleton Archers.
     pub(crate) fn cast_burning_army(&mut self, c: Entity, _lvl: usize, tgt: Target) -> bool {
-        if !self.has_scepter(c) {
+        if !self.has_scepter(c) || self.clinkz.armies.len() >= MAX_BURNING_ARMIES {
             return false;
         }
         let aim = match tgt {

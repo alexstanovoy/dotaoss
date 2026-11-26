@@ -2311,30 +2311,33 @@ fn drafted_shadow_poison_releases_into_disruption_when_autocast_turns_off() {
     world.transform.get_mut(target).unwrap().pos = at;
     world.settle();
     assert!(world.begin_ability(caster, AbilitySlot(1), Target::Unit(wire_id(target))));
-    assert!(world.begin_ability(caster, AbilitySlot(0), Target::Pos(at)));
-    step_ticks(&mut world, 12);
-    assert!(world.is_out_of_world(target));
-    assert!(has_effect(
-        &world,
-        target,
-        EffectId::SHADOW_DEMON_SHADOW_POISON
-    ));
-    assert!(world.ability_auto_cast(caster, AbilityId::SHADOW_POISON));
-    let hp = world.health.get(target).unwrap().hp;
+    world.wtf = true;
     let toggle = Order::ToggleAuto {
         slot: AbilitySlot(0),
     };
-    assert_eq!(world.validate_order(SlotId(0), None, &toggle), Ok(()));
-    order_for(&mut world, 0, toggle);
-    world.step();
-    assert!(!world.ability_auto_cast(caster, AbilityId::SHADOW_POISON));
-    assert!(!has_effect(
-        &world,
-        target,
-        EffectId::SHADOW_DEMON_SHADOW_POISON
-    ));
-    assert!(world.is_out_of_world(target));
-    assert!(world.health.get(target).unwrap().hp < hp);
+    for _ in 0..2 {
+        assert!(world.begin_ability(caster, AbilitySlot(0), Target::Pos(at)));
+        step_ticks(&mut world, 12);
+        assert!(world.is_out_of_world(target));
+        assert!(has_effect(
+            &world,
+            target,
+            EffectId::SHADOW_DEMON_SHADOW_POISON
+        ));
+        assert!(world.ability_auto_cast(caster, AbilityId::SHADOW_POISON));
+        let hp = world.health.get(target).unwrap().hp;
+        assert_eq!(world.validate_order(SlotId(0), None, &toggle), Ok(()));
+        order_for(&mut world, 0, toggle);
+        world.step();
+        assert!(!world.ability_auto_cast(caster, AbilityId::SHADOW_POISON));
+        assert!(!has_effect(
+            &world,
+            target,
+            EffectId::SHADOW_DEMON_SHADOW_POISON
+        ));
+        assert!(world.is_out_of_world(target));
+        assert!(world.health.get(target).unwrap().hp < hp);
+    }
 }
 
 #[test]

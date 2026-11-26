@@ -429,3 +429,28 @@ fn draft_grants_cannot_reserve_more_than_eight_cast_buttons() {
         );
     }
 }
+
+#[test]
+fn rocket_flare_requires_room_for_the_whole_overclocked_volley() {
+    use crate::game::MAX_ROCKET_FLARES;
+
+    let mut f = HeroTestFixture::new(HeroId::RATTLETRAP, 400);
+    f.world.wtf = true;
+    grant_scepter(&mut f.world, f.hero);
+    let target = Target::Pos(f.pos(f.foe));
+    for _ in 0..MAX_ROCKET_FLARES - 2 {
+        assert!(f.world.cast_rocket_flare(f.hero, 0, target).is_some());
+    }
+
+    assert!(f.world.cast_overclocking(f.hero));
+    assert!(f.world.cast_rocket_flare(f.hero, 0, target).is_none());
+    assert_eq!(f.world.rattletrap.rockets.len(), MAX_ROCKET_FLARES - 2);
+
+    f.world
+        .rattletrap
+        .rockets
+        .pop()
+        .expect("an in-flight rocket");
+    assert!(f.world.cast_rocket_flare(f.hero, 0, target).is_some());
+    assert_eq!(f.world.rattletrap.rockets.len(), MAX_ROCKET_FLARES);
+}
