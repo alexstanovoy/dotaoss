@@ -19,8 +19,9 @@ use super::support::{self, advance_validated, fiend_against_fiend};
 const MID_MAP: MapId = MAP2_ID;
 /// Map2's clock: Solo Mid's pregame.
 const SCHEDULE: rules::Schedule = rules::Schedule::of(rules::SOLO_MID_PREGAME_TICKS);
-const TICK_CAP: u32 = MAP2_TICK_CAP;
-const FINAL_WAVE: u32 = (TICK_CAP - SCHEDULE.first_wave()) / rules::WAVE_PERIOD_TICKS + 1;
+const TWENTY_MINUTES: u32 = MAP2_TICK_CAP;
+const WAVE_AT_TWENTY_MINUTES: u32 =
+    (TWENTY_MINUTES - SCHEDULE.first_wave()) / rules::WAVE_PERIOD_TICKS + 1;
 
 fn config(map: MapId) -> MatchConfig {
     MatchConfig {
@@ -221,9 +222,9 @@ fn map0_and_map2_initial_worlds_have_identical_buildings_heroes_and_shops() {
 }
 
 #[test]
-fn map2_spawns_only_mid_waves_for_both_sides_through_the_cap() {
+fn map2_spawns_only_mid_waves_for_both_sides_through_twenty_minutes() {
     let map = map_of(MID_MAP);
-    for wave in 1..=FINAL_WAVE {
+    for wave in 1..=WAVE_AT_TWENTY_MINUTES {
         let mut world = World::on_map(map);
         world.tick = world.schedule().first_wave() + (wave - 1) * rules::WAVE_PERIOD_TICKS;
         let plan = wave_plan(wave);
@@ -602,21 +603,21 @@ fn map2_simultaneous_first_hero_deaths_do_not_end_the_match() {
 }
 
 #[test]
-fn map2_cap_draws_at_twenty_game_minutes_plus_unchanged_pregame() {
+fn map2_keeps_the_original_pregame_and_continues_at_twenty_minutes() {
     let mut world = match_world(MID_MAP);
-    world.tick = TICK_CAP - 2;
+    world.tick = TWENTY_MINUTES - 2;
 
     world.advance_trusted(&[]);
 
-    assert_eq!(world.tick, TICK_CAP - 1);
+    assert_eq!(world.tick, TWENTY_MINUTES - 1);
     assert_eq!(world.victor(), None);
     world.advance_trusted(&[]);
     assert_eq!(
         world.tick,
         SCHEDULE.horn + 20 * 60 * rules::TICKS_PER_SECOND
     );
-    assert_eq!(world.victor(), Some(Team::Neutral));
-    assert_eq!(world.match_stats().duration, TICK_CAP);
+    assert_eq!(world.victor(), None);
+    assert_eq!(world.match_stats().duration, TWENTY_MINUTES);
 }
 
 #[test]
@@ -644,9 +645,9 @@ fn every_map_sends_waves_down_distinct_lanes_it_has() {
 }
 
 #[test]
-fn map2_cap_tick_completes_orders_gold_waves_and_tower_death_before_drawing() {
+fn map2_at_twenty_minutes_completes_orders_gold_waves_and_tower_death() {
     let mut world = match_world(MID_MAP);
-    world.tick = TICK_CAP - 1;
+    world.tick = TWENTY_MINUTES - 1;
     let hero = world.seats[0].unit.expect("Radiant buyer");
     let boots = ItemId::BOOTS;
     let cost = item_def(boots).expect("boots in catalog").cost;
@@ -663,14 +664,14 @@ fn map2_cap_tick_completes_orders_gold_waves_and_tower_death_before_drawing() {
             .held()
             .any(|stack| stack.id == boots)
     );
-    // The cap tick's passive gold, and the fallen tower's team bounty.
-    let since = TICK_CAP - SCHEDULE.horn;
+    // The tick's passive gold, and the fallen tower's team bounty.
+    let since = TWENTY_MINUTES - SCHEDULE.horn;
     let passive = passive_gold_by(since) - passive_gold_by(since - 1);
     assert_eq!(
         world.seats[0].gold,
         gold - cost + passive + rules::TOWER_TIER_TEAM_BOUNTY[0]
     );
-    let plan = wave_plan(FINAL_WAVE);
+    let plan = wave_plan(WAVE_AT_TWENTY_MINUTES);
     let creeps = world
         .entities
         .iter()
@@ -678,50 +679,29 @@ fn map2_cap_tick_completes_orders_gold_waves_and_tower_death_before_drawing() {
         .count();
     assert_eq!(creeps, 2 * (plan.melee + plan.ranged + plan.siege) as usize);
     assert_destroyed(&events, victim, Team::Dire);
-    assert_eq!(world.victor(), Some(Team::Neutral));
-    assert_eq!(world.match_stats().duration, TICK_CAP);
+    assert_eq!(world.victor(), Some(Team::Radiant));
+    assert_eq!(world.match_stats().duration, TWENTY_MINUTES);
 }
 
 #[test]
-fn map2_already_at_cap_draws_without_running_a_late_step_or_command() {
-    for with_command in [false, true] {
-        let mut world = match_world(MID_MAP);
-        world.tick = TICK_CAP;
-        let before = world.view_full();
-
-        let events = if with_command {
-            world.advance_trusted(&[late_buy()])
-        } else {
-            world.step()
-        };
-
-        assert_eq!(world.tick, TICK_CAP, "command: {with_command}");
-        assert!(events.is_empty(), "command: {with_command}");
-        assert_eq!(world.view_full(), before, "command: {with_command}");
-        assert_eq!(world.match_stats().duration, TICK_CAP);
-        assert_eq!(world.victor(), Some(Team::Neutral));
-    }
-}
-
-#[test]
-fn map2_tower_loss_one_tick_before_cap_wins_but_on_cap_draws() {
-    for (tick, expected) in [(TICK_CAP - 2, Team::Dire), (TICK_CAP - 1, Team::Neutral)] {
+fn map2_tower_loss_before_at_and_after_twenty_minutes_wins() {
+    for tick in [TWENTY_MINUTES - 2, TWENTY_MINUTES - 1, TWENTY_MINUTES] {
         let mut world = match_world(MID_MAP);
         world.tick = tick;
         let victim = topple(&mut world, Team::Radiant);
 
         let events = world.advance_trusted(&[]);
 
-        assert_eq!(world.victor(), Some(expected));
+        assert_eq!(world.victor(), Some(Team::Dire));
         assert_eq!(world.match_stats().duration, tick + 1);
         assert_destroyed(&events, victim, Team::Radiant);
     }
 }
 
 #[test]
-fn map2_second_hero_death_on_cap_is_a_draw_after_death_accounting() {
+fn map2_second_hero_death_at_twenty_minutes_wins_after_death_accounting() {
     let mut world = match_world(MID_MAP);
-    world.tick = TICK_CAP - 1;
+    world.tick = TWENTY_MINUTES - 1;
     world.seats[0].deaths = 1;
     let victim = world.seats[0].unit.expect("second life");
     lethal_hit(&mut world, victim);
@@ -729,18 +709,14 @@ fn map2_second_hero_death_on_cap_is_a_draw_after_death_accounting() {
     world.advance_trusted(&[]);
 
     assert_eq!(world.seats[0].deaths, 2);
-    assert_eq!(world.victor(), Some(Team::Neutral));
+    assert_eq!(world.victor(), Some(Team::Dire));
 }
 
 #[test]
 fn map2_terminal_step_and_advance_freeze_world_and_ignore_shop_orders() {
-    for cap in [false, true] {
+    for loser in [Team::Radiant, Team::Dire] {
         let mut world = match_world(MID_MAP);
-        if cap {
-            world.tick = TICK_CAP - 1;
-        } else {
-            topple(&mut world, Team::Dire);
-        }
+        topple(&mut world, loser);
         world.advance_trusted(&[]);
         assert!(world.victor().is_some());
         let before = world.hash();
@@ -759,17 +735,20 @@ fn map2_terminal_step_and_advance_freeze_world_and_ignore_shop_orders() {
 }
 
 #[test]
-fn map2_cap_is_independent_of_mode() {
+fn live_map2_plays_past_twenty_minutes_in_both_tick_modes() {
     for mode in [TickMode::Lockstep, TickMode::Realtime] {
         let mut config = config(MID_MAP);
         config.mode = mode;
         let mut world = World::for_match(&config, config.rng());
-        world.tick = TICK_CAP - 1;
+        world.tick = TWENTY_MINUTES - 1;
 
+        assert_eq!(world.clock(), TWENTY_MINUTES - 1);
         world.advance_trusted(&[]);
+        assert_eq!(world.victor(), None);
+        world.step();
 
-        assert_eq!(world.victor(), Some(Team::Neutral));
-        assert_eq!(world.match_stats().duration, TICK_CAP);
+        assert_eq!(world.victor(), None);
+        assert_eq!(world.tick, TWENTY_MINUTES + 1);
     }
 }
 
@@ -794,16 +773,16 @@ fn map0_spawns_waves_on_three_lanes_and_map1_on_one() {
 }
 
 #[test]
-fn map0_and_map1_do_not_gain_the_map2_cap() {
+fn live_map0_and_map1_play_past_twenty_minutes() {
     for map in [MapId(0), MapId(1)] {
         let mut world = match_world(map);
-        world.tick = TICK_CAP - 1;
+        world.tick = TWENTY_MINUTES - 1;
 
         world.advance_trusted(&[]);
         world.advance_trusted(&[]);
 
         assert_eq!(world.victor(), None);
-        assert_eq!(world.tick, TICK_CAP + 1);
+        assert_eq!(world.tick, TWENTY_MINUTES + 1);
     }
 }
 
@@ -836,7 +815,8 @@ fn map2_step_and_match_advance_share_completion_events_stats_and_hash() {
             if let Some(team) = loser {
                 topple(world, team);
             } else {
-                world.tick = TICK_CAP - 1;
+                topple(world, Team::Radiant);
+                topple(world, Team::Dire);
             }
         }
 
@@ -861,7 +841,8 @@ fn map2_native_frames_and_replay_preserve_world_result_and_final_statistics() {
     for winner in [Team::Radiant, Team::Dire, Team::Neutral] {
         let mut world = match_world(MID_MAP);
         if winner == Team::Neutral {
-            world.tick = TICK_CAP - 1;
+            topple(&mut world, Team::Radiant);
+            topple(&mut world, Team::Dire);
         } else {
             let loser = if winner == Team::Radiant {
                 Team::Dire

@@ -19,14 +19,13 @@ pub const DEMO_ID: MapId = MapId(1);
 pub const MAP2_ID: MapId = MapId(2);
 /// Hero lives lost across a side's seats before that side loses Map2.
 pub const MAP2_DEATH_LIMIT: u16 = 2;
-/// Map2 gameplay duration in simulation ticks, excluding pregame.
+/// Standard Solo Mid training duration in simulation ticks, excluding pregame.
 pub const MAP2_GAME_TICKS: u32 = 20 * 60 * rules::TICKS_PER_SECOND;
 /// The hero demo game: the demo map as Dota's Hero Demo plays it, with
 /// Roshan in his pit and heroes that rise where they fell.
 pub const HERO_DEMO_ID: MapId = MapId(3);
 
-/// The tick Map2 ends on as a draw when nothing decided it earlier, its
-/// pregame (Solo Mid's) included.
+/// Standard Solo Mid training limit, including pregame.
 pub const MAP2_TICK_CAP: u32 = rules::SOLO_MID_PREGAME_TICKS + MAP2_GAME_TICKS;
 
 /// A stretch of the ground as the map's volumes bound it: a convex polygon,
@@ -360,8 +359,8 @@ const DEMO: MapDef = MapDef {
     needs_cheats: false,
 };
 
-/// Full Dota geometry with mid-only waves and a hero/tower finish bounded by
-/// [`MAP2_GAME_TICKS`] past the horn; the side tier ones stand invulnerable as in Dota's
+/// Full Dota geometry with mid-only waves and a hero/tower finish.
+/// The side tier ones stand invulnerable as in Dota's
 /// "1v1 Solo Mid", so only a mid tower can end it.
 ///
 /// It holds every objective of the Dota map, but stands none and spawns no

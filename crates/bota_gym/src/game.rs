@@ -139,7 +139,6 @@ struct CompletedTick {
 pub struct Game<A: Access = Player> {
     local: LocalMatch,
     seats: usize,
-    limit: u32,
     /// The ending every seat was told in `MatchOver`, once the match ended.
     result: Option<(Team, MatchStats)>,
     /// Whether the match keeps replay records, which must be drained every tick.
@@ -154,7 +153,6 @@ impl Clone for Game<Privileged> {
         Self {
             local: self.local.clone(),
             seats: self.seats,
-            limit: self.limit,
             result: self.result.clone(),
             recorded: self.recorded,
             recorder: self.recorder.clone(),
@@ -194,15 +192,17 @@ impl<A: Access> Game<A> {
         } else {
             1 + spec.longest_delay()
         };
-        if local.tick() + setup_ticks >= spec.tick_limit {
+        if spec
+            .tick_limit
+            .is_some_and(|limit| local.tick() + setup_ticks >= limit)
+        {
             return Err(GymError::Config(
                 "tick_limit leaves no tick after the opening and setup",
             ));
         }
         let mut game = Self {
             seats: spec.picks.len(),
-            local,
-            limit: spec.tick_limit,
+            local: local.with_tick_limit(spec.tick_limit),
             result: None,
             recorded: spec.record_meta,
             recorder,
@@ -309,13 +309,6 @@ impl<A: Access> Game<A> {
                 len: batch.len(),
             });
         }
-        let tick = self.local.tick();
-        if tick >= self.limit {
-            return Err(GymError::TickLimit {
-                tick,
-                limit: self.limit,
-            });
-        }
         let step = self.local.step_with_facts(orders).map_err(local_error)?;
         let streams = &step.streams;
         self.record();
@@ -365,8 +358,6 @@ impl<A: Access> Game<A> {
         if !(1..=MAX_ADVANCE_TICKS).contains(&ticks) {
             return Err(GymError::Config("advance ticks must be 1..=MAX_ADVANCE_TICKS").into());
         }
-        let start = self.local.tick();
-        let ticks = ticks.min(self.limit.saturating_sub(start)).max(1);
         let none: [&[OutgoingOrder]; MAX_SEATS] = [&[]; MAX_SEATS];
         let mut advance = Advance {
             ticks: 0,
@@ -382,12 +373,12 @@ impl<A: Access> Game<A> {
             let CompletedTick { step, winner } = self.step_told(given)?;
             advance.ticks += 1;
             advance.winner = winner;
+            advance.limited = self.local.is_limited();
             each_tick(step, &self.local)?;
-            if winner.is_some() {
-                return Ok(advance);
+            if advance.done() {
+                break;
             }
         }
-        advance.limited = self.local.tick() >= self.limit;
         Ok(advance)
     }
 
@@ -418,8 +409,8 @@ impl<A: Access> Game<A> {
         self.seats
     }
 
-    pub const fn tick_limit(&self) -> u32 {
-        self.limit
+    pub const fn tick_limit(&self) -> Option<u32> {
+        self.local.tick_limit()
     }
 
     /// Whether the match sent `MatchOver`.
@@ -542,7 +533,9 @@ fn validate(spec: &MatchSpec) -> Result<(), GymError> {
     if spec.picks.is_empty() || spec.picks.len() > MAX_SEATS {
         return Err(GymError::Config("a match needs 1..=MAX_SEATS seats"));
     }
-    if !(1..=MAX_TICK_LIMIT).contains(&spec.tick_limit) {
+    if let Some(limit) = spec.tick_limit
+        && !(1..=MAX_TICK_LIMIT).contains(&limit)
+    {
         return Err(GymError::Config("tick_limit must be 1..=MAX_TICK_LIMIT"));
     }
     if spec.setup.len() > MAX_SETUP_CHEATS {
@@ -616,6 +609,7 @@ fn local_error(error: LocalError) -> GymError {
         LocalError::Config { message } => GymError::Match(message),
         LocalError::OrderCount { expected, got } => GymError::OrderCount { expected, got },
         LocalError::MatchOver => GymError::MatchOver,
+        LocalError::TickLimit { tick, limit } => GymError::TickLimit { tick, limit },
     }
 }
 

@@ -451,7 +451,7 @@ fn a_seat_that_heard_the_match_aborted_does_not_dial_again_when_its_line_is_rese
 }
 
 #[test]
-fn a_match_at_its_time_cap_cancels_new_orders_without_repeating_its_last_tick() {
+fn an_uncapped_map2_match_applies_orders_past_twenty_minutes() {
     use bota_proto::{ItemId, Order, OutgoingOrder, SlotId, Team};
     use bota_server::{game::OrderDelay, local::LocalMatch};
 
@@ -487,11 +487,10 @@ fn a_match_at_its_time_cap_cancels_new_orders_without_repeating_its_last_tick() 
         queue: false,
     };
     let messages = game.step(&[&[buy]]).expect("one server tick").remove(0);
-    assert_eq!(game.tick(), tick, "a finished simulation advances no tick");
-    assert_eq!(
-        game.world().seats[0].gold,
-        gold,
-        "the cancelled purchase spends nothing"
+    assert_eq!(game.tick(), tick + 1);
+    assert!(
+        game.world().seats[0].gold < gold,
+        "the purchase spends gold"
     );
     assert!(
         game.world()
@@ -501,52 +500,24 @@ fn a_match_at_its_time_cap_cancels_new_orders_without_repeating_its_last_tick() 
             .slots
             .iter()
             .flatten()
-            .all(|item| item.id != ItemId::CIRCLET),
-        "the cancelled purchase gives no item"
+            .any(|item| item.id == ItemId::CIRCLET)
     );
-    assert!(
-        !messages
-            .iter()
-            .any(|m| matches!(m, ServerMsg::OrderRejected { .. })),
-        "MatchOver cancels post-completion orders without a separate refusal"
-    );
-    assert!(messages.iter().any(|m| matches!(
-        m,
-        ServerMsg::MatchOver {
-            winner: Team::Neutral,
-            ..
-        }
+    assert!(messages.iter().all(|message| !matches!(
+        message,
+        ServerMsg::MatchOver { .. } | ServerMsg::OrderRejected { .. }
     )));
-    for message in messages.iter().cloned() {
+    for message in messages {
         client
             .ingest(message, &mut ())
-            .expect("terminal stream remains valid for the real client");
+            .expect("the continuing stream remains valid for the real client");
     }
-    assert!(
-        !messages
-            .iter()
-            .any(|m| matches!(m, ServerMsg::Snapshot { .. } | ServerMsg::Events { .. })),
-        "a completed world publishes no repeated tick"
-    );
     let records = game.take_records();
-    assert!(
-        !records
-            .iter()
-            .any(|r| matches!(r, ReplayRecord::Orders { .. })),
-        "no commands applied on a new tick"
-    );
-    assert!(
-        !records
-            .iter()
-            .any(|r| matches!(r, ReplayRecord::Msg(ServerMsg::Snapshot { .. }))),
-        "no repeated snapshot tick"
-    );
-    assert_eq!(records.len(), 1, "only the final result is recorded");
     assert!(matches!(
-        &records[0],
-        ReplayRecord::Msg(ServerMsg::MatchOver {
-            winner: Team::Neutral,
-            ..
-        })
+        records.first(),
+        Some(ReplayRecord::Orders { tick: at, orders }) if *at == tick + 1 && orders.len() == 1
+    ));
+    assert!(matches!(
+        records.get(1),
+        Some(ReplayRecord::Msg(ServerMsg::Snapshot { view })) if view.tick == tick + 1
     ));
 }

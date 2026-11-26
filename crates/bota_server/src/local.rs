@@ -23,6 +23,8 @@ pub enum LocalError {
     OrderCount { expected: usize, got: usize },
     /// The match already sent `MatchOver`.
     MatchOver,
+    /// A training match reached its simulation-tick limit.
+    TickLimit { tick: u32, limit: u32 },
 }
 
 impl fmt::Display for LocalError {
@@ -33,6 +35,12 @@ impl fmt::Display for LocalError {
                 formatter,
                 "order count must equal seat count {expected}, got {got}"
             ),
+            Self::TickLimit { tick, limit } => {
+                write!(
+                    formatter,
+                    "the training match reached tick {tick} (limit {limit})"
+                )
+            }
             Self::MatchOver => formatter.write_str("the match cannot step after MatchOver"),
         }
     }
@@ -44,6 +52,7 @@ impl std::error::Error for LocalError {}
 #[derive(Clone)]
 pub struct LocalMatch {
     world: World,
+    tick_limit: Option<u32>,
     seats: Vec<SlotId>,
     /// The side each seat sees as, in seat order.
     teams: Vec<Team>,
@@ -128,6 +137,7 @@ impl LocalMatch {
         let events = world.advance_trusted(&[]);
         let mut local = Self {
             world,
+            tick_limit: None,
             seats: cfg.picks.iter().map(|pick| pick.slot).collect(),
             teams: cfg.picks.iter().map(|pick| pick.team).collect(),
             line,
@@ -140,6 +150,23 @@ impl LocalMatch {
         let mut streams = vec![vec![start]; local.seats.len()];
         local.publish(&mut streams, &events);
         Ok((local, streams))
+    }
+
+    /// Sets a training cutoff in simulation ticks. Ordinary local matches start uncapped.
+    #[must_use]
+    pub fn with_tick_limit(mut self, tick_limit: Option<u32>) -> Self {
+        self.tick_limit = tick_limit;
+        self
+    }
+
+    /// The optional training cutoff in simulation ticks.
+    pub const fn tick_limit(&self) -> Option<u32> {
+        self.tick_limit
+    }
+
+    /// Whether training reached its cutoff without a native outcome.
+    pub fn is_limited(&self) -> bool {
+        self.world.victor().is_none() && self.tick_limit.is_some_and(|limit| self.tick() >= limit)
     }
 
     /// Gives each seat's orders, in the order given, to the lines, advances
@@ -163,6 +190,14 @@ impl LocalMatch {
             return Err(LocalError::OrderCount {
                 expected: self.seats.len(),
                 got: orders.len(),
+            });
+        }
+        if let Some(limit) = self.tick_limit
+            && self.tick() >= limit
+        {
+            return Err(LocalError::TickLimit {
+                tick: self.tick(),
+                limit,
             });
         }
         let mut streams: Vec<Vec<ServerMsg>> =
@@ -378,7 +413,7 @@ mod tests {
     use bota_proto::{ItemId, Order};
 
     #[test]
-    fn an_applied_batch_is_recorded_even_without_another_tick_at_the_time_cap() {
+    fn an_applied_batch_is_recorded_even_without_another_tick_after_match_over() {
         let map = bota_core::map_of(bota_core::MAP2_ID);
         let cfg = MatchConfig {
             map: map.id,
@@ -406,10 +441,9 @@ mod tests {
         assert!(game.refused.is_empty());
         assert!(game.world.seats[0].gold < gold, "the purchase was applied");
         assert_eq!(commands.len(), 1);
-        // Current cheats cannot jump past the cap. Pin the recorder's contract
-        // for an applied batch whose recording phase advances no further tick.
+        // An applied batch remains on tape if recording finds the world already complete.
         let tick = game.tick();
-        game.world.clock_shift.game = bota_core::MAP2_TICK_CAP - tick;
+        game.world.winner = Some(Team::Neutral);
         assert!(game.world.step().is_empty());
         assert_eq!(game.tick(), tick);
         game.record_tick(tick, &commands, &events);

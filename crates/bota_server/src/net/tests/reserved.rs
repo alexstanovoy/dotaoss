@@ -584,9 +584,6 @@ fn a_referee_hears_the_lobby_and_the_end_but_no_ticks_of_a_match_nobody_joined()
     opts.start_after = Some(Duration::from_millis(300));
     let (addr, start) = start_gated_server(opts);
     let mut referee = TestClient::connect(addr);
-    // A referee is told no tick, so nothing it hears shows the match advancing, and nobody
-    // plays: the server simulates all of Map 2's twenty minutes at the pace of the CPU, a debug
-    // build on a busy machine included.
     referee
         .stream
         .set_read_timeout(Some(HANG_GUARD * 6))
@@ -614,13 +611,9 @@ fn a_referee_hears_the_lobby_and_the_end_but_no_ticks_of_a_match_nobody_joined()
         }
     };
     assert!(started);
-    // Nobody played, so the waves fight on alone: most seeds draw at the time cap, on some a
-    // wave takes a tower first. Either way the match plays to its own end.
-    let cap = bota_core::MAP2_TICK_CAP;
-    match winner {
-        Team::Neutral => assert_eq!(stats.duration, cap, "a draw comes at the time cap"),
-        _ => assert!(stats.duration < cap, "a side wins before the cap"),
-    }
+    assert_ne!(winner, Team::Neutral, "one side's mid tower fell first");
+    assert!(stats.slots.iter().all(|slot| slot.deaths == 0));
+    assert!(stats.duration > bota_core::rules::SOLO_MID_PREGAME_TICKS);
     assert_eq!(stats.slots.len(), 2);
 }
 

@@ -1,7 +1,7 @@
 //! Who stands and who is in reach, telling of blows, and clearing away what
 //! has fallen.
 
-use bota_core::{MAP2_ID, MAP2_TICK_CAP, kind_def, respawn_wait, rules};
+use bota_core::{MAP2_ID, kind_def, respawn_wait, rules};
 use bota_proto::{EventKind, Fixed, Team, UnitKind, Vec2};
 
 use crate::game::{
@@ -618,11 +618,11 @@ impl World {
             (self.map.tower_ends_it && tower_losses[1])
                 || (death_limit > 0 && deaths(Team::Dire) >= death_limit),
         ];
-        self.winner = match (self.clock() >= MAP2_TICK_CAP, lost) {
-            (true, _) | (false, [true, true]) => Some(Team::Neutral),
-            (false, [true, false]) => Some(Team::Dire),
-            (false, [false, true]) => Some(Team::Radiant),
-            (false, [false, false]) => None,
+        self.winner = match lost {
+            [true, true] => Some(Team::Neutral),
+            [true, false] => Some(Team::Dire),
+            [false, true] => Some(Team::Radiant),
+            [false, false] => None,
         };
     }
 
@@ -644,14 +644,8 @@ impl World {
         self.events.extend(events);
     }
 
-    pub(crate) fn map2_finished(&mut self) -> bool {
-        if self.map.id != MAP2_ID {
-            return false;
-        }
-        if self.clock() >= MAP2_TICK_CAP {
-            self.winner.get_or_insert(Team::Neutral);
-        }
-        self.winner.is_some()
+    pub(crate) fn map2_finished(&self) -> bool {
+        self.map.id == MAP2_ID && self.winner.is_some()
     }
 }
 

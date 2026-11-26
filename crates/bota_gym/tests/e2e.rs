@@ -591,7 +591,7 @@ fn drivers_and_matches_refuse_what_is_out_of_bounds() {
         Game::<bota_gym::Player>::new(&spec).err()
     };
     assert_eq!(
-        refused(&|spec| spec.tick_limit = 0),
+        refused(&|spec| spec.tick_limit = Some(0)),
         Some(GymError::Config("tick_limit must be 1..=MAX_TICK_LIMIT"))
     );
     assert_eq!(
@@ -690,9 +690,9 @@ fn a_tick_limit_with_no_tick_left_after_the_opening_and_setup_is_refused() {
         "tick_limit leaves no tick after the opening and setup",
     ));
     let mut spec = duel(1, 10);
-    spec.tick_limit = 1;
+    spec.tick_limit = Some(1);
     assert_eq!(Game::<bota_gym::Player>::new(&spec).err(), refused);
-    spec.tick_limit = 2;
+    spec.tick_limit = Some(2);
     spec.setup = vec![SetupCheat {
         seat: 0,
         cheat: Cheat::Gold { amount: 100 },
@@ -704,7 +704,7 @@ fn a_tick_limit_with_no_tick_left_after_the_opening_and_setup_is_refused() {
 fn the_tightest_accepted_limit_ends_as_a_cut_on_the_first_step() {
     for (limit, setup) in [(2, Vec::new()), (3, vec![Cheat::Gold { amount: 100 }])] {
         let mut spec = duel(1, 10);
-        spec.tick_limit = limit;
+        spec.tick_limit = Some(limit);
         spec.setup = setup
             .into_iter()
             .map(|cheat| SetupCheat { seat: 0, cheat })
@@ -821,5 +821,54 @@ fn a_spec_that_takes_cheats_accepts_one_mid_game_and_one_that_does_not_refuses_i
         });
         let expected = (!cheats).then_some(RejectReason::NoCheats);
         assert_eq!(refused, expected, "cheats {cheats}");
+    }
+}
+
+#[test]
+fn training_maps_stop_at_their_exact_default_cutoff() {
+    use bota_proto::{MapId, ServerMsg};
+
+    for (map, minutes, expected) in [(bota_core::MAP2_ID, 20, 36_900), (MapId(0), 90, 164_700)] {
+        let spec = MatchSpec::training(map, support::picks(), 17);
+        let (mut game, _) = Game::<Privileged>::new(&spec).expect("training match");
+        let horn = game.truth().world().schedule().horn;
+        assert_eq!(
+            expected,
+            horn + minutes * 60 * bota_core::rules::TICKS_PER_SECOND
+        );
+        assert_eq!(game.tick_limit(), Some(expected));
+        game.arrange(|world| world.tick = expected - 2);
+        let before = game
+            .advance::<GymError>(&[None, None], 1, |_| Ok(()))
+            .unwrap();
+        assert!(!before.done());
+        let end = game
+            .advance::<GymError>(&[None, None], 3, |streams| {
+                for stream in streams {
+                    assert!(stream.iter().any(|message| matches!(
+                        message,
+                        ServerMsg::Snapshot { view } if view.tick == expected
+                    )));
+                    assert!(
+                        !stream
+                            .iter()
+                            .any(|message| matches!(message, ServerMsg::MatchOver { .. }))
+                    );
+                }
+                Ok(())
+            })
+            .unwrap();
+        assert!(end.limited);
+        assert_eq!(end.ticks, 1);
+        assert_eq!(end.winner, None);
+        assert_eq!(game.tick(), expected);
+        assert_eq!(
+            game.step(&[None, None]).unwrap_err(),
+            GymError::TickLimit {
+                tick: expected,
+                limit: expected
+            }
+        );
+        assert_eq!(game.tick(), expected);
     }
 }

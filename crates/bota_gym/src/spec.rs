@@ -4,6 +4,12 @@ use bota_core::Catalogue;
 use bota_proto::{Cheat, MapId, ObjectiveSet, Pick, RuneSet};
 use bota_server::game::{EconomyEvent, OrderDelay, SpawnModifier};
 
+/// Solo Mid training limit: 30 seconds of pregame and 20 minutes after the horn.
+pub const MAP2_TRAINING_TICK_CAP: u32 = bota_core::MAP2_TICK_CAP;
+/// Full-map training limit: 90 seconds of pregame and 90 minutes after the horn.
+pub const FULL_MAP_TRAINING_TICK_CAP: u32 =
+    bota_core::rules::DOTA_PREGAME_TICKS + 90 * 60 * bota_core::rules::TICKS_PER_SECOND;
+
 /// Upper bound on [`MatchSpec::tick_limit`]: about 38 hours of play at 30 ticks a second.
 pub const MAX_TICK_LIMIT: u32 = 1 << 22;
 /// Upper bound on [`MatchSpec::setup`].
@@ -60,9 +66,9 @@ pub struct MatchSpec {
     /// outside as it runs. A cheat lobby either way, which every seat is told in its
     /// `MatchStart`.
     pub cheats: bool,
-    /// The tick the game is cut at, at the latest, if nothing ends it before;
-    /// `1..=MAX_TICK_LIMIT`.
-    pub tick_limit: u32,
+    /// Training cutoff in simulation ticks (`1..=MAX_TICK_LIMIT`). A native outcome on
+    /// that tick takes precedence. `None` runs until the match ends under its own rules.
+    pub tick_limit: Option<u32>,
     /// Keep bota_replay's match metadata (per-minute samples, kills, purchases, structures),
     /// returned by [`Game::finish`](crate::Game::finish). It records the whole map every tick,
     /// so it costs simulation time: for evaluation, not for training.
@@ -72,7 +78,12 @@ pub struct MatchSpec {
 impl MatchSpec {
     /// A match on `map` with `picks`, the map's default objectives and runes, the full catalogue,
     /// no order delay, no setup and no metadata.
-    pub fn new(map: MapId, picks: Vec<Pick>, seed: u64, tick_limit: u32) -> Self {
+    pub fn new(
+        map: MapId,
+        picks: Vec<Pick>,
+        seed: u64,
+        tick_limit: impl Into<Option<u32>>,
+    ) -> Self {
         let def = bota_core::map_of(map);
         Self {
             seed,
@@ -90,9 +101,20 @@ impl MatchSpec {
             economy_events: Vec::new(),
             setup: Vec::new(),
             cheats: false,
-            tick_limit,
+            tick_limit: tick_limit.into(),
             record_meta: false,
         }
+    }
+
+    /// A training match with the default cutoff for its map. Map2 gets 20 minutes and
+    /// Map0 gets 90 minutes after the horn. Other maps have no default cutoff.
+    pub fn training(map: MapId, picks: Vec<Pick>, seed: u64) -> Self {
+        let tick_limit = match map {
+            bota_core::MAP2_ID => Some(MAP2_TRAINING_TICK_CAP),
+            MapId(0) => Some(FULL_MAP_TRAINING_TICK_CAP),
+            _ => None,
+        };
+        Self::new(map, picks, seed, tick_limit)
     }
 
     /// The largest delay any seat's order can take, in ticks.
