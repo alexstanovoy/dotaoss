@@ -2050,7 +2050,7 @@ fn neutral_slot_states(events: &[Event], viewer: Option<Team>) -> Vec<(SlotId, u
 }
 
 #[test]
-fn crafting_transfers_the_remaining_neutral_slot_cooldown() {
+fn crafting_starts_new_neutral_artifact_off_cooldown() {
     let (mut world, _, cup_idx, _) = world_offering_tier1_artifact("item_kobold_cup");
     grant_madstone(&mut world, RADIANT, 30);
     give(
@@ -2082,8 +2082,7 @@ fn crafting_transfers_the_remaining_neutral_slot_cooldown() {
             .artifact
             .cooldown
     };
-    let ready_at = world.tick + cooldown(&world);
-    assert!(ready_at > world.tick + 1);
+    assert!(cooldown(&world) > 1);
     let events = give(
         &mut world,
         RADIANT,
@@ -2092,7 +2091,7 @@ fn crafting_transfers_the_remaining_neutral_slot_cooldown() {
             enchantment: 0,
         },
     );
-    assert_eq!(world.tick + cooldown(&world), ready_at);
+    assert_eq!(cooldown(&world), 0);
     let item = world
         .inventory
         .get(hero)
@@ -2105,7 +2104,7 @@ fn crafting_transfers_the_remaining_neutral_slot_cooldown() {
     for team in [Team::Radiant, Team::Dire] {
         assert_eq!(
             neutral_slot_states(&events, Some(team)),
-            [(RADIANT, ready_at, true, mana_cost)]
+            [(RADIANT, 0, true, mana_cost)]
         );
     }
 }

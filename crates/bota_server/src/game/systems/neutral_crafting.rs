@@ -295,7 +295,6 @@ impl World {
             }
             let mut art_stack = ItemStack::granted(artifact_id, slot, self.tick, 0);
             art_stack.level = offer.tier;
-            art_stack.cooldown = bag.neutral.map_or(0, |slot| slot.artifact.cooldown);
             let mut ench_stack = ItemStack::granted(ench.item, slot, self.tick, 0);
             ench_stack.level = ench.level;
             bag.neutral = Some(NeutralSlot {
