@@ -198,6 +198,7 @@ pub struct TimedSummon {
     pub owner: Entity,
     pub ability: AbilityId,
     pub fixed_hits: Option<u16>,
+    pub explosion_radius: Option<bota_proto::Fixed>,
 }
 
 state_hash!(TimedSummon {
@@ -205,7 +206,7 @@ state_hash!(TimedSummon {
     owner,
     ability,
     fixed_hits
-});
+}; 0xEF => { explosion_radius: None });
 
 /// Match-wide pool of tracked [`TimedSummon`]s. Emits zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -333,25 +333,21 @@ fn ranged_heroes_miss_uphill_against_buildings_while_ranged_creeps_do_not() {
 }
 
 #[test]
-fn uphill_eligibility_uses_attacker_and_target_elevation_at_impact() {
+fn uphill_eligibility_keeps_the_elevation_at_release() {
     let ground = Ground::of(crate::game::dota_terrain());
     let (low, _, high) = nearby_elevations(&ground);
     let low_tier = ground.tier(low);
     let high_tier = ground.tier(high);
     let moved_up = manual_projectile_damage(high, high, low_tier, false);
     let moved_down = manual_projectile_damage(low, high, high_tier, false);
-    let pierced_down = manual_projectile_damage(low, high, high_tier, true);
+    let pierced_down = manual_projectile_damage(high, high, low_tier, true);
     assert_eq!(
-        moved_up, 512,
-        "an attacker now level with its target does not miss"
+        moved_down, 512,
+        "a shot released on level ground stays accurate as the attacker moves down"
     );
     assert!(
-        moved_down < moved_up,
-        "an attacker now below its target can miss"
-    );
-    assert!(
-        moved_down > moved_up / 2,
-        "the miss rate stays near one quarter"
+        moved_up < moved_down && moved_up > moved_down / 2,
+        "a shot released uphill can still miss after the attacker moves up"
     );
     assert_eq!(pierced_down, 512, "a shot that pierces never misses uphill");
 }
@@ -603,4 +599,225 @@ fn pudge_recovers_from_a_swing_for_1_17_seconds() {
     // a backswing of 31 ticks from it (it was 400 ms, 11 ticks).
     assert_eq!(runs[0], ('B', 13), "the windup: {marks}");
     assert_eq!(runs[1], ('A', 31), "the backswing: {marks}");
+}
+
+mod siege_tower_integer_loss {
+    //! Valve 6997, Batch 05 stock Tier-1 tower matrix, 12 armor, no Glyph or Backdoor.
+    use crate::game::{Place, UnitOrder, World};
+    use bota_core::{SIEGE_CREEP, TOWERS, UnitDef};
+    use bota_proto::{Fixed, Team, Vec2};
+
+    const fn fixed_siege_roll(damage: i32) -> UnitDef {
+        UnitDef {
+            damage,
+            damage_spread: 0,
+            ..SIEGE_CREEP
+        }
+    }
+
+    static STOCK_ROLLS: [UnitDef; 12] = [
+        fixed_siege_roll(35),
+        fixed_siege_roll(36),
+        fixed_siege_roll(37),
+        fixed_siege_roll(38),
+        fixed_siege_roll(39),
+        fixed_siege_roll(40),
+        fixed_siege_roll(41),
+        fixed_siege_roll(42),
+        fixed_siege_roll(43),
+        fixed_siege_roll(44),
+        fixed_siege_roll(45),
+        fixed_siege_roll(46),
+    ];
+
+    fn tower_hp_loss(def: &'static UnitDef) -> i32 {
+        let mut world = World::new();
+        let at = Vec2::from_ints(5000, 5000);
+        let tower = world.spawn_building(
+            &TOWERS[0],
+            Team::Dire,
+            at + Vec2::from_ints(120, 0),
+            Place::Tower { lane: 0, tier: 1 },
+        );
+        let creep = world.spawn_creep(def, Team::Radiant, at, 0, 0);
+        world.settle();
+        assert_eq!(world.stats.get(tower).unwrap().armor, Fixed::from_int(12));
+        assert_eq!(world.stats.get(creep).unwrap().damage, def.damage);
+        assert!(world.can_see(Team::Radiant, tower));
+        world.set_target(creep, tower);
+        world.set_order(
+            creep,
+            UnitOrder::Attack {
+                target: tower,
+                last_seen: world.transform.get(tower).unwrap().pos,
+            },
+        );
+        let full = world.health.get(tower).unwrap().hp;
+        for _ in 0..90 {
+            world.step();
+            let hp = world.health.get(tower).unwrap().hp;
+            if hp < full {
+                return (full - hp).to_int();
+            }
+        }
+        panic!("the creep never hit the fixture tower");
+    }
+
+    #[test]
+    fn stock_siege_rolls_use_one_final_ceiling_against_tier_one() {
+        assert_eq!(
+            (
+                SIEGE_CREEP.damage,
+                SIEGE_CREEP.damage + SIEGE_CREEP.damage_spread
+            ),
+            (35, 46)
+        );
+        let losses = std::array::from_fn::<_, 12, _>(|index| tower_hp_loss(&STOCK_ROLLS[index]));
+        assert_eq!(losses, [51, 53, 54, 56, 57, 59, 60, 62, 63, 64, 66, 67]);
+    }
+    #[test]
+    fn melee_flagbearer_and_ranged_creeps_keep_fractional_class_damage_until_armor() {
+        const MELEE: UnitDef = UnitDef {
+            damage: 25,
+            damage_spread: 0,
+            ..bota_core::MELEE_CREEP
+        };
+        const FLAGBEARER: UnitDef = UnitDef {
+            damage: 25,
+            damage_spread: 0,
+            ..bota_core::FLAGBEARER_CREEP
+        };
+        const RANGED: UnitDef = UnitDef {
+            damage: 25,
+            damage_spread: 0,
+            ..bota_core::RANGED_CREEP
+        };
+        assert_eq!(
+            [
+                tower_hp_loss(&MELEE),
+                tower_hp_loss(&FLAGBEARER),
+                tower_hp_loss(&RANGED)
+            ],
+            [11, 11, 6]
+        );
+    }
+}
+
+mod uphill_elevation_sampled_at_launch {
+    //! Stock 6997 Batch 09 ASTRA-424: 96/96 hits when the source moved down after launch.
+    use crate::game::{Entity, MatchRng, Modifier, UnitOrder, World, wire_id};
+    use bota_core::{ModifierKind, map_of};
+    use bota_proto::{EventKind, HeroId, MapId, SlotId, Team, Vec2};
+
+    const LOW: Vec2 = Vec2::from_ints(7906, 10338);
+    const HIGH: Vec2 = Vec2::from_ints(8192, 10880);
+    const TARGET: Vec2 = Vec2::from_ints(8192, 10624);
+    const LOW_TARGET: Vec2 = Vec2::from_ints(8192, 10176);
+
+    fn disarm(world: &mut World, entity: Entity) {
+        world.put_modifier(
+            entity,
+            Modifier::new(ModifierKind::Disarmed, None, None, Some(90)),
+        );
+    }
+
+    fn hit_after_moving(
+        seed: u8,
+        from: Vec2,
+        release_target: Vec2,
+        impact_source: Vec2,
+        impact_target: Vec2,
+    ) -> bool {
+        let mut world = World::on_map(map_of(MapId(0)));
+        world.all_vision = true;
+        world.creeps_halted = true;
+        world.rng = MatchRng::new(&[seed; 32], 0);
+        assert!(world.ground.tier(LOW) < world.ground.tier(TARGET));
+        assert_eq!(world.ground.tier(HIGH), world.ground.tier(TARGET));
+        assert_eq!(world.ground.tier(LOW), world.ground.tier(LOW_TARGET));
+        let shooter = world.spawn_hero(Team::Radiant, from, SlotId(0), HeroId::LINA);
+        let target = world.spawn_hero(Team::Dire, release_target, SlotId(1), HeroId::SVEN);
+        world.transform.get_mut(shooter).unwrap().pos = from;
+        world.transform.get_mut(target).unwrap().pos = release_target;
+        disarm(&mut world, target);
+        world.settle();
+
+        world.set_target(shooter, target);
+        world.set_order(
+            shooter,
+            UnitOrder::Attack {
+                target,
+                last_seen: release_target,
+            },
+        );
+        let in_flight = |world: &World| {
+            world.entities.iter().any(|e| {
+                world
+                    .projectile
+                    .get(e)
+                    .is_some_and(|shot| shot.source == Some(shooter) && shot.target == target)
+            })
+        };
+        for _ in 0..90 {
+            world.step();
+            if in_flight(&world) {
+                break;
+            }
+        }
+        assert!(
+            in_flight(&world),
+            "fixture needs a native ranged attack projectile"
+        );
+        assert_eq!(world.transform.get(shooter).unwrap().pos, from);
+        world.transform.get_mut(shooter).unwrap().pos = impact_source;
+        world.transform.get_mut(target).unwrap().pos = impact_target;
+        disarm(&mut world, shooter);
+        for _ in 0..45 {
+            for event in world.step() {
+                match event.kind() {
+                    EventKind::Damaged {
+                        source,
+                        target: victim,
+                        amount,
+                        ..
+                    } if source == Some(wire_id(shooter))
+                        && victim == wire_id(target)
+                        && amount > 0 =>
+                    {
+                        return true;
+                    }
+                    EventKind::Missed {
+                        source,
+                        target: victim,
+                    } if source == Some(wire_id(shooter)) && victim == wire_id(target) => {
+                        return false;
+                    }
+                    _ => (),
+                }
+            }
+        }
+        panic!("the ordinary projectile did not reach the target");
+    }
+
+    #[test]
+    fn high_ground_attack_retains_accuracy_when_shooter_moves_down_in_flight() {
+        assert!((0..12).all(|seed| hit_after_moving(seed, HIGH, TARGET, HIGH, TARGET)));
+        let misses = (0..32)
+            .filter(|&seed| !hit_after_moving(seed, HIGH, TARGET, LOW, TARGET))
+            .count();
+        assert_eq!(
+            misses, 0,
+            "an already launched level-ground attack cannot acquire uphill miss"
+        );
+    }
+    #[test]
+    fn level_ground_attack_retains_accuracy_when_target_moves_up_in_flight() {
+        let (mut control_misses, mut moved_misses) = (0, 0);
+        for seed in 0..32 {
+            control_misses +=
+                usize::from(!hit_after_moving(seed, LOW, LOW_TARGET, LOW, LOW_TARGET));
+            moved_misses += usize::from(!hit_after_moving(seed, LOW, LOW_TARGET, LOW, TARGET));
+        }
+        assert_eq!((control_misses, moved_misses), (0, 0));
+    }
 }

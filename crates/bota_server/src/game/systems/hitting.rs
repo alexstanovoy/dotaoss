@@ -989,18 +989,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                         after_neutral
                     };
                 let taken = subtract_whole_damage(taken, rounded - after_armor, precision);
-                if precision != 1 {
-                    let capped = if spared {
-                        (hp - Fixed::ONE).max(Fixed::ZERO)
-                    } else {
-                        hp
-                    };
-                    let lost = Fixed { raw: taken }.min(capped);
-                    (lost, lost.to_int(), stolen / precision, taken / precision)
-                } else {
-                    let applied = bite(hp, taken, spared);
-                    (Fixed::from_int(applied), applied, stolen, taken)
-                }
+                landed_health_loss(blow, hp, taken, stolen, spared)
             }
         };
         // Oracle False Promise: delay all non-removal incoming damage until expiry (unclamped
@@ -1709,10 +1698,37 @@ fn damage_taken<const AMPLIFIED: bool>(
 }
 
 fn damage_precision(blow: Hit) -> i32 {
-    if blow.effect == HitEffect::FractionalDamage {
-        Fixed::ONE.raw
+    match blow.effect {
+        HitEffect::FractionalDamage | HitEffect::CreepBuildingAttack { .. } => Fixed::ONE.raw,
+        _ => 1,
+    }
+}
+
+fn landed_health_loss(
+    blow: Hit,
+    hp: Fixed,
+    taken: i32,
+    stolen: i32,
+    spared: bool,
+) -> (Fixed, i32, i32, i32) {
+    if matches!(blow.effect, HitEffect::CreepBuildingAttack { .. }) {
+        let round = |raw: i32| (raw.max(0) as u32).div_ceil(Fixed::ONE.raw as u32) as i32;
+        let taken = round(taken);
+        let applied = bite(hp, taken, spared);
+        return (Fixed::from_int(applied), applied, round(stolen), taken);
+    }
+    let precision = damage_precision(blow);
+    if precision != 1 {
+        let capped = if spared {
+            (hp - Fixed::ONE).max(Fixed::ZERO)
+        } else {
+            hp
+        };
+        let lost = Fixed { raw: taken }.min(capped);
+        (lost, lost.to_int(), stolen / precision, taken / precision)
     } else {
-        1
+        let applied = bite(hp, taken, spared);
+        (Fixed::from_int(applied), applied, stolen, taken)
     }
 }
 
@@ -2301,7 +2317,14 @@ fn stacked_damage(blow: Hit, on_it: Option<&Modifiers>) -> i32 {
 /// Pre-mitigation damage, amplified only when `AMPLIFIED`.
 fn dealt<const AMPLIFIED: bool>(blow: Hit, on_it: Option<&Modifiers>) -> i32 {
     let amount = stacked_damage(blow, on_it);
-    let amount = amount.saturating_add(blow.proc.map_or(0, |proc| proc.bonus_damage));
+    let proc = blow.proc.map_or(0, |proc| proc.bonus_damage);
+    let amount = if let HitEffect::CreepBuildingAttack { class_pct } = blow.effect {
+        let whole = i64::from(Fixed::ONE.raw);
+        (i64::from(amount) * i64::from(class_pct) * whole / 100 + i64::from(proc) * whole)
+            .clamp(0, i64::from(i32::MAX)) as i32
+    } else {
+        amount.saturating_add(proc)
+    };
     if AMPLIFIED {
         amplify(amount, blow.damage_amp_bp)
     } else {
@@ -2332,6 +2355,7 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modif
         // A fountain's shot has stacked before it dealt its damage.
         HitEffect::None
         | HitEffect::FractionalDamage
+        | HitEffect::CreepBuildingAttack { .. }
         | HitEffect::Dismember
         | HitEffect::InkSwellHeal { .. }
         | HitEffect::WukongSoldier { .. }

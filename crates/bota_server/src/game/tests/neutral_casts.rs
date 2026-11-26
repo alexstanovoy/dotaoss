@@ -1575,3 +1575,80 @@ fn thunderhide_slam_slows_heroes_and_creeps_for_sixty_ticks() {
         assert_eq!(slow.ticks_left, Some(60));
     }
 }
+
+mod doom_egg_radius_snapshots_at_lay {
+    //! Valve 6997 Batch 07 ASTRA-317: the +40 Chasm Stone radius is captured when eggs are laid.
+    use crate::game::{Entity, ItemStack, World};
+    use bota_core::{MELEE_CREEP, NeutralAbility, UnitDef};
+    use bota_proto::{Fixed, HeroId, ItemId, SlotId, Target, Team, Vec2};
+
+    const PROBE: UnitDef = UnitDef {
+        bound: 0,
+        move_speed: 0,
+        damage: 0,
+        damage_spread: 0,
+        magic_resist_pct: 0,
+        hp_regen: Fixed::ZERO,
+        ..MELEE_CREEP
+    };
+
+    fn set_chasm(world: &mut World, doom: Entity, active: bool) {
+        world.inventory.get_mut(doom).unwrap().slots[0] =
+            active.then(|| ItemStack::granted(ItemId::CHASM_STONE, SlotId(0), world.tick, 1));
+        world.settle();
+        assert_eq!(
+            world.stats.get(doom).unwrap().aoe_bonus,
+            if active { 40 } else { 0 }
+        );
+    }
+
+    fn damage(chasm_when_laid: bool, chasm_when_detonated: bool) -> i32 {
+        let mut world = World::new();
+        world.creeps_halted = true;
+        world.all_vision = true;
+        let caster = world.spawn_hero(
+            Team::Radiant,
+            Vec2::from_ints(5000, 5000),
+            SlotId(0),
+            HeroId::DOOM_BRINGER,
+        );
+        world.put_modifier(
+            caster,
+            crate::game::Modifier::new(bota_core::ModifierKind::Disarmed, None, None, Some(120)),
+        );
+        set_chasm(&mut world, caster, chasm_when_laid);
+        let ability = NeutralAbility::Eggstremism;
+        assert!(world.cast_spell(caster, ability, 1, Target::Pos(Vec2::from_ints(5300, 5000))));
+        let mut eggs: Vec<_> = world
+            .timed_summons
+            .iter()
+            .filter(|egg| egg.owner == caster && egg.ability == ability.id())
+            .map(|egg| world.transform.get(egg.entity).unwrap().pos)
+            .collect();
+        assert_eq!(eggs.len(), 2);
+        eggs.sort_by_key(|point| point.y.raw);
+        let probe_at = eggs[0] - Vec2::from_ints(0, 175);
+        let probe = world.spawn_creep(&PROBE, Team::Dire, probe_at, 0, 0);
+        world.settle();
+        assert_eq!(world.transform.get(probe).unwrap().pos, probe_at);
+        let full = world.health.get(probe).unwrap().hp;
+        for _ in 0..15 {
+            world.step();
+        }
+        set_chasm(&mut world, caster, chasm_when_detonated);
+        for _ in 0..65 {
+            world.step();
+        }
+        (full - world.health.get(probe).unwrap().hp).to_int()
+    }
+
+    #[test]
+    fn constant_chasm_stone_has_the_expected_175_unit_reach() {
+        assert_eq!((damage(false, false), damage(true, true)), (0, 125));
+    }
+
+    #[test]
+    fn egg_radius_tracks_chasm_stone_at_lay_even_if_inventory_changes_before_fuse() {
+        assert_eq!((damage(true, false), damage(false, true)), (125, 0));
+    }
+}

@@ -317,6 +317,10 @@ pub enum HitEffect {
     None,
     /// The hit amount is expressed in raw fixed-point health.
     FractionalDamage,
+    /// Unscaled lane-creep attack damage against a structure, rounded after mitigation.
+    CreepBuildingAttack {
+        class_pct: i32,
+    },
     /// Adds `stack_damage` per Shadowraze stack the source already holds on
     /// the target, and stacks one more on a target that takes damage and
     /// survives. `stack_damage` is the cast level's
@@ -541,6 +545,10 @@ impl StateHash for HitEffect {
         match self {
             HitEffect::None => fnv.u8(0),
             HitEffect::FractionalDamage => fnv.u8(0x34),
+            HitEffect::CreepBuildingAttack { class_pct } => {
+                fnv.u8(0xF0);
+                class_pct.state_hash(fnv);
+            }
             HitEffect::InkSwellHeal { ally, heal_bp } => {
                 fnv.u8(0x37);
                 ally.state_hash(fnv);

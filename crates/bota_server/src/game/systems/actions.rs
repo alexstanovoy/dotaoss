@@ -2402,15 +2402,16 @@ impl World {
         let tidebringer = forced_tidebringer
             .or_else(|| self.prepare_tidebringer(attacker, on, false))
             .map(|tide| tide.scaled(damage + split_base, boost.crit_pct, class_pct));
+        let raw_damage = (damage + split_base) * boost.crit_pct / 100 + boost.marksmanship_bonus;
+        let (classed_damage, damage_effect) =
+            self.class_attack_damage(attacker, on, raw_damage, class_pct, effect);
         let swing = Swing {
             proc: boost.proc.map(|proc| crate::game::AttackProc {
                 bonus_damage: proc.bonus_damage * class_pct / 100,
                 ..proc
             }),
             striker,
-            damage: ((damage + split_base) * boost.crit_pct / 100 + boost.marksmanship_bonus)
-                * class_pct
-                / 100,
+            damage: classed_damage,
             category: if boost.critical {
                 Category::Critical
             } else {
@@ -2444,7 +2445,7 @@ impl World {
                     other => other,
                 }
             } else {
-                effect
+                damage_effect
             },
             laid,
             riders,
@@ -2530,6 +2531,30 @@ impl World {
                     }
                 }
             }
+        }
+    }
+
+    fn class_attack_damage(
+        &self,
+        attacker: Entity,
+        target: Entity,
+        damage: i32,
+        class_pct: i32,
+        effect: HitEffect,
+    ) -> (i32, HitEffect) {
+        if effect == HitEffect::None
+            && self
+                .kind
+                .get(attacker)
+                .is_some_and(|&kind| bota_core::kind_def(kind).lane_creep)
+            && self
+                .kind
+                .get(target)
+                .is_some_and(|&kind| bota_core::kind_def(kind).structure)
+        {
+            (damage, HitEffect::CreepBuildingAttack { class_pct })
+        } else {
+            (damage * class_pct / 100, effect)
         }
     }
 
@@ -2816,8 +2841,7 @@ impl World {
                 } else {
                     swing.physical_amp_bp
                 },
-                launch_tier: self.ground.tier(at.pos),
-                can_miss_uphill: true,
+                uphill_at_launch: self.projectile_aims_uphill(attacker, at.pos, on),
                 pierces: !swing.pierced.is_empty() || swing.accurate,
                 pierced: swing.pierced,
                 pierce_amp_bp: swing.magical_amp_bp,
@@ -2832,6 +2856,36 @@ impl World {
                 tidebringer: swing.tidebringer,
             },
         );
+    }
+
+    fn projectile_aims_uphill(
+        &self,
+        attacker: Entity,
+        from: bota_proto::Vec2,
+        target: Entity,
+    ) -> bool {
+        let Some(to) = self.pos(target) else {
+            return false;
+        };
+        if self.kind.get(target).is_some_and(|&kind| {
+            let defense = bota_core::kind_def(kind);
+            defense.surely_struck
+                || (defense.structure
+                    && self
+                        .kind
+                        .get(attacker)
+                        .is_some_and(|&kind| bota_core::kind_def(kind).lane_creep))
+        }) {
+            return false;
+        }
+        let tier = |entity, pos| {
+            self.ground.tier(pos).saturating_add(u8::from(
+                self.stats
+                    .get(entity)
+                    .is_some_and(|stats| stats.glacier_high_ground),
+            ))
+        };
+        tier(attacker, from) < tier(target, to)
     }
 
     /// How a ranged swing's missile looks: Dota's `ProjectileModel` of the

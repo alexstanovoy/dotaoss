@@ -805,6 +805,7 @@ impl World {
             owner,
             ability,
             fixed_hits: fixed_hits.filter(|&h| h > 0),
+            explosion_radius: None,
         });
         self.refresh_stats_of(entity);
         self.fill_pools(entity);

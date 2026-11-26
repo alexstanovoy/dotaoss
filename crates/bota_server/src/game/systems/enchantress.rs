@@ -487,6 +487,7 @@ impl World {
             owner: caster,
             ability: Ab::ENCHANT,
             fixed_hits: None,
+            explosion_radius: None,
         });
     }
 

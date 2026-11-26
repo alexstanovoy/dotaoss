@@ -85,6 +85,7 @@ impl World {
         };
         let facing = bota_core::facing_towards(from, to);
         let count = eggs.count.clamp(1, 2);
+        let radius = self.widened_of(cast.caster, at_level(&eggs.radius, cast.level));
         for index in 0..count {
             let offset = (2 * index + 1 - count) * eggs.spread_degrees * 65_536 / 720;
             let direction = Angle {
@@ -104,6 +105,9 @@ impl World {
                 None,
                 4,
             );
+            let summon = self.timed_summons.last_mut().expect("just spawned egg");
+            debug_assert_eq!(summon.entity, egg);
+            summon.explosion_radius = Some(radius);
             self.level.insert(egg, Level(cast.level));
         }
         true
@@ -111,11 +115,11 @@ impl World {
 
     pub(crate) fn on_radigull_egg_lapsed(&mut self, egg: Entity) {
         let ability = NeutralAbility::Eggstremism;
-        let Some(owner) = self
+        let Some((owner, reach)) = self
             .timed_summons
             .iter()
             .find(|s| s.entity == egg && s.ability == ability.id())
-            .map(|s| s.owner)
+            .and_then(|s| Some((s.owner, s.explosion_radius?)))
         else {
             return;
         };
@@ -131,7 +135,6 @@ impl World {
         };
         let source = self.entities.contains(owner).then_some(owner);
         let inflictor = Some(Inflictor::Ability(ability.id()));
-        let reach = self.widened_of(owner, at_level(&eggs.radius, level));
         for foe in self.foes_within(egg, at, reach) {
             if !self.spell_reaches(ability.id(), foe) {
                 continue;

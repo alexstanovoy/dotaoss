@@ -2254,7 +2254,6 @@ impl World {
             health: &self.health,
             stats: &self.stats,
             kind: &self.kind,
-            ground: &self.ground,
             hits: &mut self.hits,
             orphans: &mut orphans,
             distortion_fields: &distortion_fields,
