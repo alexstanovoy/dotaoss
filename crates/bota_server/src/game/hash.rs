@@ -75,7 +75,7 @@ state_hash!(StatDelta {
     incoming_damage_pct,
     outgoing_damage_pct,
     heal_amp_pct
-});
+}; 0x64 => { hp_regen_hundredths: 0 });
 
 impl StateHash for NeutralAbility {
     fn state_hash(&self, fnv: &mut Fnv) {

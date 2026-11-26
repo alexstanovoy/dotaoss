@@ -139,6 +139,15 @@ impl World {
 
     /// Runs per-modifier cleanup hooks whenever a modifier leaves `unit`.
     fn on_modifier_removed(&mut self, unit: Entity, removed: &Modifier, reason: RemovalReason) {
+        if let ModifierKind::Barrier {
+            effect: bota_proto::EffectId::REACTIVE_ARMOR_BOMB,
+            remaining,
+            ..
+        } = removed.kind
+        {
+            self.finish_reactive_bomb(unit, remaining, reason);
+        }
+        self.remove_glaives_partner(unit, removed);
         if reason == RemovalReason::Teardown {
             return;
         }
@@ -308,6 +317,12 @@ impl World {
             } if reason == RemovalReason::Expired => {
                 self.on_kunkka_x_mark_expired(unit, removed);
             }
+            ModifierKind::LastWord { level, .. } => {
+                self.refresh_stats_of(unit);
+                if reason == RemovalReason::Expired {
+                    self.trigger_last_word(unit, removed.source, level);
+                }
+            }
             ModifierKind::WraithDelay { killer, .. } if reason == RemovalReason::Expired => {
                 self.bury_wraith_expired(unit, killer.and_then(|id| self.of_wire(id)));
             }
@@ -405,9 +420,14 @@ impl World {
                 self.tell_healed((src, inf), entity, healed.to_int(), 0);
             }
         } else {
+            let inflictor = if modifier.kind.effect_id() == bota_proto::EffectId::ARCANE_CURSE {
+                Some(Inflictor::Ability(AbilityId::ARCANE_CURSE))
+            } else {
+                modifier.inflictor
+            };
             let pierces = (modifier.kind.effect_id() == bota_proto::EffectId::MACROPYRE_BURN
                 && kind == DamageKind::Pure)
-                || match modifier.inflictor {
+                || match inflictor {
                     Some(Inflictor::Ability(ab)) => bota_core::ability_def(ab)
                         .is_some_and(|d| d.pierces != bota_core::Pierces::No),
                     _ => false,
@@ -417,7 +437,7 @@ impl World {
                 let amp_bp = self.outgoing_spell_amp_bp(modifier.source, kind);
                 let mut hit = crate::game::Hit::spell(
                     modifier.source,
-                    modifier.inflictor,
+                    inflictor,
                     entity,
                     amount,
                     kind,
@@ -780,8 +800,20 @@ impl World {
         }
         let mut changes = super::restoration::Changes::of(self.modifiers.get(on));
         changes.note(modifier.kind);
-        if let Some(on_it) = self.modifiers.get_mut(on) {
-            on_it.put(modifier);
+        let displaced = self
+            .modifiers
+            .get_mut(on)
+            .and_then(|on_it| on_it.put(modifier));
+        if let Some(displaced) = displaced {
+            self.remove_glaives_partner(on, &displaced);
+            if let ModifierKind::Barrier {
+                effect: bota_proto::EffectId::REACTIVE_ARMOR_BOMB,
+                remaining,
+                ..
+            } = displaced.kind
+            {
+                self.finish_reactive_bomb(on, remaining, RemovalReason::Replaced);
+            }
         }
         self.refresh_restoration(on, changes);
     }
@@ -1746,6 +1778,12 @@ impl World {
                         since,
                         ..
                     } => {
+                        if super::silencer::scepter_curse_overlapped(
+                            &modifier,
+                            self.modifiers.get(entity),
+                        ) {
+                            continue;
+                        }
                         self.fire_periodic_beat(
                             entity,
                             &modifier,

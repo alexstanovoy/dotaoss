@@ -47,6 +47,7 @@ pub(crate) struct InstantAttackSpec {
     /// When `Some(speed)`, launches a ranged projectile at `speed`; when `None`, delivers the hit
     /// immediately via `strike_home`.
     pub projectile_speed: Option<Fixed>,
+    pub projectile_origin: Option<Vec2>,
     /// When `Some(inflictor)`, emits a spell-flagged physical hit (`attack: false, spell: true`,
     /// `striker: None`, `spell_damage_amp_bp`) for abilities such as SF L25 Shadowraze.
     pub spell_inflictor: Option<Inflictor>,
@@ -76,6 +77,7 @@ impl InstantAttackSpec {
             min_crit_pct: 0,
             item_potency: None,
             projectile_speed: None,
+            projectile_origin: None,
             spell_inflictor: None,
             reveal_attacker: false,
             is_dagger: false,
@@ -430,7 +432,17 @@ impl World {
         };
 
         if let Some(speed) = spec.projectile_speed {
-            self.throw_at(spec.attacker, spec.target, swing, speed);
+            if spec.projectile_origin.is_some() {
+                self.throw_raw_projectile_from(
+                    spec.attacker,
+                    spec.target,
+                    swing,
+                    speed,
+                    spec.projectile_origin,
+                );
+            } else {
+                self.throw_at(spec.attacker, spec.target, swing, speed);
+            }
         } else {
             self.strike_home(spec.attacker, spec.target, swing);
         }
@@ -1133,6 +1145,7 @@ impl World {
                 self.on_attack_landed_ancient_apparition(by, on, blow.effect);
                 self.on_attack_landed_overload(by, on, blow.dealt);
                 self.on_attack_landed_doom(by, on, blow.effect);
+                self.on_attack_landed_silencer(by, on, blow.effect);
             }
             let force_behind = self.wears(by, ModifierKind::TricksOfTheTradePhase);
             self.apply_backstab_hit(by, on, force_behind);
@@ -1161,6 +1174,7 @@ impl World {
             if let Some(vendetta) = blow.vendetta {
                 self.on_vendetta_attack_landed(by, on, vendetta);
             }
+            self.on_attack_resolved_shredder(by, on);
             if blow.inflictor != Some(Inflictor::Ability(bota_proto::AbilityId::HEADSHOT)) {
                 self.return_attack(by, on, blow.dealt);
                 self.on_attack_landed_counter_helix(by, on);

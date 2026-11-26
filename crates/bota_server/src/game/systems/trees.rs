@@ -28,10 +28,17 @@ impl World {
             gold_hidden_from: None,
             source_told_to: self.who_may_name(Some(by)),
         });
+        self.on_trees_felled_shredder(by, 1);
     }
 
-    /// Fells a capsule of trees in one passability/vision update.
-    pub(crate) fn fell_trees_along(&mut self, from: Vec2, to: Vec2, radius: i32, by: Entity) {
+    /// Fells a capsule of trees in one passability/vision update, returning how many trees fell.
+    pub(crate) fn fell_trees_along(
+        &mut self,
+        from: Vec2,
+        to: Vec2,
+        radius: i32,
+        by: Entity,
+    ) -> usize {
         let middle = Vec2 {
             x: bota_proto::Fixed {
                 raw: ((i64::from(from.x.raw) + i64::from(to.x.raw)) / 2) as i32,
@@ -60,14 +67,12 @@ impl World {
             self.trees
                 .planted()
                 .iter()
-                .enumerate()
-                .rev()
-                .filter_map(|(i, tree)| struck(tree.at).then_some((Tree::Planted(i), tree.at))),
+                .filter_map(|tree| struck(tree.at).then_some((Tree::Planted(tree.id), tree.at))),
         );
         if trees.is_empty() {
-            return;
+            return 0;
         }
-        let side = self.team.get(by).copied().unwrap_or(Team::Neutral);
+        let count = trees.len();
         for (tree, at) in trees {
             self.trees.fell(tree, self.tick);
             self.events.push(Event::Fact {
@@ -75,13 +80,18 @@ impl World {
                     at,
                     by: Some(wire_id(by)),
                 },
-                visible_to: self.who_sees_spot(at, side),
+                visible_to: EventVisibility::of(
+                    self.can_see_point(Team::Radiant, at),
+                    self.can_see_point(Team::Dire, at),
+                ),
                 gold_hidden_from: None,
                 source_told_to: self.who_may_name(Some(by)),
             });
         }
         self.lay_sight_block();
         self.lay_passability();
+        self.on_trees_felled_shredder(by, count);
+        count
     }
 
     /// The forest's tick: the map's trees whose time is up grow back where

@@ -178,6 +178,12 @@ impl World {
             self.record_oblivion_cast(entity, ability.id);
         }
         self.pay_for_ability(entity, at, ability.id, cost, cooldown, target);
+        if def.procs_magic_stick
+            && !def.toggle
+            && (blocked || self.ability_channel_duration(entity, ability, target) == 0)
+        {
+            self.trigger_last_word_on_cast(entity);
+        }
         if !def.toggle {
             self.on_ability_cast_warpath(entity);
             self.trigger_spell_cast_proc(entity, ability.id, target);
@@ -220,6 +226,7 @@ impl World {
             self.on_targeted_by_spell_cold_blooded(entity, target);
             self.on_ability_cast_windrunner(entity);
             self.on_ability_cast_overload(entity, ability);
+            self.extend_arcane_curse_on_cast(entity);
         }
         if !self.pay_blood_magic_cost(entity, cost) {
             if let Some(mana) = self.mana.get_mut(entity) {

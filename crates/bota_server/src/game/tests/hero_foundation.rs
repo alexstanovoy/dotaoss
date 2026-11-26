@@ -152,7 +152,8 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
             status_resist_pct: 25,
             spell_amp_pct: 12,
             evasion_pct: 20,
-            hp_regen_tenths: 50,   // +5.0 HP/s
+            hp_regen_tenths: 50, // +5.0 HP/s
+            hp_regen_hundredths: 0,
             mana_regen_tenths: 30, // +3.0 MP/s
             attack_range: 75,
             cast_range: 100,

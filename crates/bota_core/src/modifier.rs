@@ -55,6 +55,8 @@ pub struct StatDelta {
     pub evasion_pct: i16,
     /// Health regeneration delta in tenths per second (e.g., `+15` = `+1.5` HP/s).
     pub hp_regen_tenths: i16,
+    /// Additional health regeneration in hundredths per second.
+    pub hp_regen_hundredths: i16,
     /// Mana regeneration delta in tenths per second (e.g., `+20` = `+2.0` MP/s).
     pub mana_regen_tenths: i16,
     /// Attack range delta in world units.
@@ -90,6 +92,7 @@ impl StatDelta {
         spell_amp_pct: 0,
         evasion_pct: 0,
         hp_regen_tenths: 0,
+        hp_regen_hundredths: 0,
         mana_regen_tenths: 0,
         attack_range: 0,
         cast_range: 0,
@@ -126,6 +129,7 @@ impl StatDelta {
             spell_amp_pct: scale_i16(self.spell_amp_pct, stacks),
             evasion_pct: scale_i16(self.evasion_pct, stacks),
             hp_regen_tenths: scale_i16(self.hp_regen_tenths, stacks),
+            hp_regen_hundredths: scale_i16(self.hp_regen_hundredths, stacks),
             mana_regen_tenths: scale_i16(self.mana_regen_tenths, stacks),
             attack_range: scale_i16(self.attack_range, stacks),
             cast_range: scale_i16(self.cast_range, stacks),
@@ -1137,6 +1141,12 @@ macro_rules! with_modifier_kinds {
                 radius: u16,
                 next_slash_tick: u32,
             },
+            269 =>
+            /// Last Word retains its applied level and grants sight around its target.
+            LastWord { level: u8, side: bota_proto::Team },
+            270 =>
+            /// One half of an independently timed Glaives intelligence transfer.
+            GlaivesTransfer { partner: bota_proto::EntityId, expires_at: u32, amount: i16 },
             263 =>
             /// Ursa's Earthshock forward hop (`modifier_ursa_earthshock_move`): moves forward
             /// `distance` over `total_ticks` and slams on landing.
@@ -1459,6 +1469,14 @@ impl ModifierKind {
             ModifierKind::ColdFeet { .. } => EffectId::COLD_FEET,
             ModifierKind::IceBlast { .. } => EffectId::ICE_BLAST,
             ModifierKind::ThunderStrike { .. } => EffectId::THUNDER_STRIKE,
+            ModifierKind::LastWord { .. } => EffectId::LAST_WORD,
+            ModifierKind::GlaivesTransfer { amount, .. } => {
+                if amount > 0 {
+                    EffectId::GLAIVES_INT_BUFF
+                } else {
+                    EffectId::GLAIVES_INT_DEBUFF
+                }
+            }
         }
     }
 
@@ -1875,6 +1893,7 @@ impl ModifierKind {
             ModifierKind::Stacks { stacks, .. } | ModifierKind::BoneChill { stacks, .. } => {
                 Some(stacks as u32)
             }
+            ModifierKind::GlaivesTransfer { amount, .. } => Some(amount.unsigned_abs() as u32),
             ModifierKind::HurricanePikeRange { attacks_left, .. } => Some(attacks_left as u32),
             ModifierKind::ItemInvis {
                 magic_barrier_left, ..

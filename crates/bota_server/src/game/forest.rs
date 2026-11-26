@@ -1,8 +1,7 @@
 //! The forest as it stands right now: what is down, and what has been put up.
 //!
 //! The map's own trees are named by their place in [`tree_positions`], which
-//! never changes; a tree put up during a match is named by its place in
-//! [`Forest::planted`], which is compacted only when one goes.
+//! never changes; a tree put up during a match is named by its planting order.
 //!
 //! Each side also keeps the forest as it last saw it: since 2014 Dota shows
 //! no tree falling, growing back or put up where a side has no sight, so a
@@ -22,13 +21,14 @@ use crate::engine::{Fnv, StateHash, state_hash};
 pub enum Tree {
     /// One of the map's own, by its place in the map's list.
     Rooted(usize),
-    /// One put up during the match, by its place in the standing list.
-    Planted(usize),
+    /// One put up during the match, by its stable planting order.
+    Planted(u32),
 }
 
 /// A tree put up during the match.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Planted {
+    pub id: u32,
     pub at: Vec2,
     /// The tick it goes on its own.
     pub until: u32,
@@ -47,6 +47,7 @@ pub struct Forest {
     down: Vec<u32>,
     /// What has been put up and not yet gone.
     planted: Vec<Planted>,
+    next_planted_id: u32,
     /// The forest as each side last saw it: Radiant's, then Dire's.
     known: [KnownForest; 2],
 }
@@ -74,6 +75,7 @@ impl Forest {
             spots,
             down: Vec::new(),
             planted: Vec::new(),
+            next_planted_id: 0,
             known: Default::default(),
         }
     }
@@ -160,7 +162,10 @@ impl Forest {
     pub fn spot(&self, tree: Tree) -> Option<Vec2> {
         match tree {
             Tree::Rooted(index) => self.rooted_stands(index).then(|| self.spots[index]),
-            Tree::Planted(index) => self.planted.get(index).map(|tree| tree.at),
+            Tree::Planted(id) => self
+                .planted_index(id)
+                .ok()
+                .map(|index| self.planted[index].at),
         }
     }
 
@@ -168,10 +173,10 @@ impl Forest {
     /// taken before one of the map's own at the same distance.
     pub fn nearest(&self, at: Vec2, reach: bota_proto::Fixed) -> Option<Tree> {
         let mut best: Option<(i64, Tree)> = None;
-        for (index, tree) in self.planted.iter().enumerate() {
+        for tree in &self.planted {
             let far = at.distance_squared(tree.at);
             if tree.at.within(at, reach) && best.is_none_or(|(b, _)| far < b) {
-                best = Some((far, Tree::Planted(index)));
+                best = Some((far, Tree::Planted(tree.id)));
             }
         }
         for (index, &spot) in self.spots.iter().enumerate() {
@@ -198,16 +203,22 @@ impl Forest {
                     }
                 }
             }
-            Tree::Planted(index) => {
-                if index < self.planted.len() {
+            Tree::Planted(id) => {
+                if let Ok(index) = self.planted_index(id) {
                     self.planted.remove(index);
                 }
             }
         }
     }
 
+    fn planted_index(&self, id: u32) -> Result<usize, usize> {
+        self.planted.binary_search_by_key(&id, |tree| tree.id)
+    }
+
     pub fn plant(&mut self, at: Vec2, until: u32) {
-        self.planted.push(Planted { at, until });
+        let id = self.next_planted_id;
+        self.next_planted_id = id.checked_add(1).expect("planted tree IDs exhausted");
+        self.planted.push(Planted { id, at, until });
     }
 
     /// Brings back what has waited out its time with nobody standing by its
@@ -282,7 +293,31 @@ fn differing<'a>(truth: &'a [u32], known: &'a [u32]) -> impl Iterator<Item = (u3
     })
 }
 
-state_hash!(Planted { at, until });
+impl StateHash for Planted {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        self.at.state_hash(fnv);
+        self.until.state_hash(fnv);
+    }
+}
+#[cfg(test)]
+impl crate::engine::Specimen for Planted {
+    fn low() -> Self {
+        Self {
+            id: 0,
+            at: Vec2::ZERO,
+            until: 0,
+        }
+    }
+
+    fn high() -> Self {
+        Self {
+            id: 1,
+            at: Vec2::from_ints(1, 2),
+            until: 3,
+        }
+    }
+}
+
 state_hash!(KnownForest { down, planted });
 
 /// The map's own trees stand where the map has them, whatever happens, so their places are left out.
@@ -294,6 +329,7 @@ impl StateHash for Forest {
             back,
             down,
             planted,
+            next_planted_id: _,
             known,
         } = self;
         back.state_hash(fnv);
@@ -316,6 +352,7 @@ impl crate::engine::Specimen for Forest {
             back: crate::engine::Specimen::high(),
             down: crate::engine::Specimen::high(),
             planted: crate::engine::Specimen::high(),
+            next_planted_id: 3,
             known: crate::engine::Specimen::high(),
         }
     }

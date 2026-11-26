@@ -71,6 +71,7 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::HOODWINK_SHARPSHOOTER_RELEASE
             | AbilityId::KUNKKA_RETURN
             | AbilityId::BEDLAM
+            | AbilityId::RETURN_CHAKRAM
     )
 }
 
@@ -153,6 +154,7 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::HOODWINK_SHARPSHOOTER => &[AbilityId::HOODWINK_SHARPSHOOTER_RELEASE],
         AbilityId::X_MARKS_THE_SPOT => &[AbilityId::KUNKKA_RETURN],
         AbilityId::TERRORIZE => &[AbilityId::BEDLAM],
+        AbilityId::CHAKRAM => &[AbilityId::RETURN_CHAKRAM],
         _ => &[],
     }
 }
@@ -219,6 +221,7 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::KINETIC_FIELD | AbilityId::STATIC_STORM => Some(AbilityId::KINETIC_FENCE),
         AbilityId::HOODWINK_SHARPSHOOTER => Some(AbilityId::HOODWINK_HUNTERS_BOOMERANG),
         AbilityId::GHOSTSHIP => Some(AbilityId::TIDAL_WAVE),
+        AbilityId::CHAKRAM => Some(AbilityId::FLAMETHROWER),
         _ => None,
     }
 }
@@ -715,6 +718,34 @@ mod tests {
             ]
         );
         assert_eq!(enigma.ultimate, AbilityId::BLACK_HOLE);
+        let shredder = draftable_kit(HeroId::SHREDDER).expect("shredder pool");
+        assert_eq!(
+            shredder.basics,
+            [
+                AbilityId::WHIRLING_DEATH,
+                AbilityId::TIMBER_CHAIN,
+                AbilityId::REACTIVE_ARMOR,
+            ]
+        );
+        assert_eq!(shredder.ultimate, AbilityId::CHAKRAM);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::CHAKRAM),
+            &[AbilityId::RETURN_CHAKRAM]
+        );
+        assert_eq!(
+            shard_granted_ability(AbilityId::CHAKRAM),
+            Some(AbilityId::FLAMETHROWER)
+        );
+        let silencer = draftable_kit(HeroId::SILENCER).expect("silencer pool");
+        assert_eq!(
+            silencer.basics,
+            [
+                AbilityId::ARCANE_CURSE,
+                AbilityId::GLAIVES_OF_WISDOM,
+                AbilityId::LAST_WORD,
+            ]
+        );
+        assert_eq!(silencer.ultimate, AbilityId::GLOBAL_SILENCE);
     }
 
     #[test]

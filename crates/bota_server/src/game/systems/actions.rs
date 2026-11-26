@@ -62,11 +62,12 @@ struct Timing {
     point: u32,
     backswing: u32,
     duration: u32,
+    attack: bool,
 }
 
 impl Timing {
     fn instant(self) -> bool {
-        self.point == 0 && self.backswing == 0 && self.duration == 0
+        !self.attack && self.point == 0 && self.backswing == 0 && self.duration == 0
     }
 }
 
@@ -496,6 +497,20 @@ impl World {
             let ranges = bota_core::heroes::dark_willow::data::DARK_WILLOW_BRAMBLE_MAZE.cast_range;
             return ranges[idx.min(ranges.len() - 1)];
         }
+        if id == bota_proto::AbilityId::TIMBER_CHAIN {
+            return self.ab_int(
+                entity,
+                &bota_core::heroes::shredder::data::SHREDDER_TIMBER_CHAIN,
+                "AbilityCastRange",
+                idx,
+            );
+        }
+        if id == bota_proto::AbilityId::GLAIVES_OF_WISDOM {
+            return self
+                .stats
+                .get(entity)
+                .map_or(600, |s| s.attack_range.to_int());
+        }
         bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
     }
 
@@ -758,12 +773,17 @@ impl World {
                     && !oo_in_duel;
                 let interrupt_channel =
                     held || (self.taunted(entity) && !oo_in_duel) || self.hexed(entity);
+                let attack_cast = ab_id == bota_proto::AbilityId::GLAIVES_OF_WISDOM;
                 self.carry_cast_on(
                     entity,
                     &mut action,
                     phase,
-                    cast_gain,
-                    interrupt_channel || silenced,
+                    if attack_cast {
+                        if took { 0 } else { gain }
+                    } else {
+                        cast_gain
+                    },
+                    interrupt_channel || silenced || (attack_cast && self.disarmed(entity)),
                     interrupt_channel,
                 )
             }
@@ -897,6 +917,10 @@ impl World {
             ActionPhase::During { progress } => {
                 if during_interrupt || !self.call_during(entity, what) {
                     self.call_cancel(entity, what);
+                    // Some channels lose their target modifier in upkeep on the final tick.
+                    if !during_interrupt && let PendingCast::Ability { slot, .. } = what {
+                        self.trigger_last_word_after_channel(entity, self.ability_in(entity, slot));
+                    }
                     action.state = ActionState::Ready;
                     return true;
                 }
@@ -1041,6 +1065,12 @@ impl World {
                         {
                             action.attack_cooldown = launched.attack_cooldown;
                         }
+                        if timing.attack
+                            && let Some(stats) = self.stats.get(entity)
+                        {
+                            action.attack_cooldown =
+                                beats(stats.attack_time).saturating_sub(progress);
+                        }
                         cast_state(what, ActionPhase::During { progress: over })
                     }
                     super::cast::CastOutcome::Blocked => {
@@ -1054,6 +1084,11 @@ impl World {
                     return false;
                 };
                 self.call_complete(entity, what);
+                if timing.duration > 0
+                    && let PendingCast::Ability { slot, .. } = what
+                {
+                    self.trigger_last_word_after_channel(entity, self.ability_in(entity, slot));
+                }
                 action.state = cast_state(what, ActionPhase::After { progress: over });
             }
             ActionPhase::After { progress } => {
@@ -1152,6 +1187,21 @@ impl World {
                 if self.ability_in(entity, slot) == bota_proto::AbilityId::BRISTLEBACK
         );
         if !ignore_cast_angle && !self.faces(entity, spot) {
+            return false;
+        }
+        if timing.attack
+            && (self.disarmed(entity)
+                || self.action.get(entity).is_some_and(|action| {
+                    action.attack_cooldown > 0
+                        && !matches!(
+                            action.state,
+                            ActionState::Attack {
+                                phase: ActionPhase::Before { .. },
+                                ..
+                            }
+                        )
+                }))
+        {
             return false;
         }
         if timing.instant() {
@@ -1323,6 +1373,7 @@ impl World {
                 ),
                 backswing: 0,
                 duration: 0,
+                attack: false,
             });
         }
         if self.is_tidebringer_cast(entity, what) {
@@ -1330,18 +1381,29 @@ impl World {
                 point: self.stats.get(entity)?.attack_point,
                 backswing: 0,
                 duration: 0,
+                attack: false,
             });
         }
         let (point, backswing, duration) = match what {
             PendingCast::Ability { slot, target } => {
                 let id = self.ability_in(entity, slot);
                 let def = ability_def(id)?;
+                if id == bota_proto::AbilityId::GLAIVES_OF_WISDOM {
+                    let stats = self.stats.get(entity)?;
+                    return Some(Timing {
+                        point: stats.attack_point,
+                        backswing: stats.attack_backswing,
+                        duration: 0,
+                        attack: true,
+                    });
+                }
                 if id == AbilityId::INFERNAL_BLADE {
                     let stats = self.stats.get(entity)?;
                     return Some(Timing {
                         point: bota_core::attack_duration(stats.attack_point, stats.attack_speed),
                         backswing: 0,
                         duration: 0,
+                        attack: false,
                     });
                 }
                 let level = self
@@ -1379,7 +1441,24 @@ impl World {
             point: self.cast_point_of(entity, point),
             backswing: self.cast_sped(entity, backswing),
             duration,
+            attack: false,
         })
+    }
+
+    pub(super) fn ability_channel_duration(
+        &self,
+        entity: Entity,
+        ability: crate::game::AbilityState,
+        target: bota_proto::Target,
+    ) -> u32 {
+        let base = self.ability_duration(entity, ability.id, ability.level);
+        if let Some(def) = ability_def(ability.id)
+            && def.resisted_channel
+        {
+            self.channel_duration(entity, target, def, base)
+        } else {
+            base
+        }
     }
 
     fn channel_duration(
@@ -1570,6 +1649,15 @@ impl World {
             t.facing = facing_towards(t.pos, at);
         }
         self.strike_with_effect(attacker, on, &stats, Some(effect), None);
+    }
+
+    /// Sets `action.attack_cooldown` to the unit's full attack period after a manual orb cast.
+    pub(crate) fn set_orb_attack_cooldown(&mut self, attacker: Entity) {
+        if let Some(stats) = self.stats.get(attacker).copied()
+            && let Some(action) = self.action.get_mut(attacker)
+        {
+            action.attack_cooldown = beats(stats.attack_time);
+        }
     }
 
     /// Leaves what a swing that came due turns into.
@@ -1931,6 +2019,7 @@ impl World {
                 Self::maybe_consume_chilling_touch,
                 Self::maybe_consume_infernal_blade,
                 Self::autocast_quiver,
+                Self::maybe_consume_glaives_of_wisdom,
             ] {
                 let effect = consume(self, attacker, on);
                 if effect != HitEffect::None {
@@ -2037,9 +2126,23 @@ impl World {
         swing: Swing,
         speed: Fixed,
     ) {
-        let Some(at) = self.transform.get(attacker).copied() else {
+        self.throw_raw_projectile_from(attacker, on, swing, speed, None);
+    }
+
+    pub(super) fn throw_raw_projectile_from(
+        &mut self,
+        attacker: Entity,
+        on: Entity,
+        swing: Swing,
+        speed: Fixed,
+        origin: Option<Vec2>,
+    ) {
+        let Some(mut at) = self.transform.get(attacker).copied() else {
             return;
         };
+        if let Some(origin) = origin {
+            at.pos = origin;
+        }
         let side = self.team.get(attacker).copied().unwrap_or(Team::Neutral);
         let model = self.missile_model(attacker);
         let missile = self.spawn();

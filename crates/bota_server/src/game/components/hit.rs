@@ -381,6 +381,8 @@ pub enum HitEffect {
     InfernalBlade { level: u8 },
     /// The magical bonus carried by an empowered Celestial Quiver attack.
     CelestialQuiver { damage: i32, amp_bp: i32 },
+    /// Silencer's Glaives of Wisdom orb riding on an attack projectile.
+    GlaivesOfWisdom { level: u8, bounce_left: u8 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -556,6 +558,11 @@ impl StateHash for HitEffect {
                 fnv.u8(0x62);
                 damage.state_hash(fnv);
                 amp_bp.state_hash(fnv);
+            }
+            HitEffect::GlaivesOfWisdom { level, bounce_left } => {
+                fnv.u8(0x65);
+                level.state_hash(fnv);
+                bounce_left.state_hash(fnv);
             }
         }
     }

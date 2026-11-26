@@ -186,6 +186,10 @@ impl HeroId {
     pub const MIRANA: HeroId = HeroId(74);
     /// Enigma, the Consumer of Worlds.
     pub const ENIGMA: HeroId = HeroId(75);
+    /// Timbersaw, Rizzrack (`npc_dota_hero_shredder`).
+    pub const SHREDDER: HeroId = HeroId(76);
+    /// Silencer, Nortrom (`npc_dota_hero_silencer`).
+    pub const SILENCER: HeroId = HeroId(77);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -997,6 +1001,30 @@ impl AbilityId {
     pub const EVENT_HORIZON: AbilityId = AbilityId(528);
     /// Enigma's Black Hole (`enigma_black_hole`).
     pub const BLACK_HOLE: AbilityId = AbilityId(529);
+    /// Timbersaw's Whirling Death (`shredder_whirling_death`).
+    pub const WHIRLING_DEATH: AbilityId = AbilityId(530);
+    /// Timbersaw's Timber Chain (`shredder_timber_chain`).
+    pub const TIMBER_CHAIN: AbilityId = AbilityId(531);
+    /// Timbersaw's Reactive Armor (`shredder_reactive_armor`).
+    pub const REACTIVE_ARMOR: AbilityId = AbilityId(532);
+    /// Timbersaw's Flamethrower (`shredder_flamethrower`).
+    pub const FLAMETHROWER: AbilityId = AbilityId(533);
+    /// Timbersaw's Chakram (`shredder_chakram`).
+    pub const CHAKRAM: AbilityId = AbilityId(534);
+    /// Timbersaw's Return Chakram (`shredder_return_chakram`).
+    pub const RETURN_CHAKRAM: AbilityId = AbilityId(535);
+    /// Timbersaw's Exposure Therapy innate (`shredder_exposure_therapy`).
+    pub const EXPOSURE_THERAPY: AbilityId = AbilityId(536);
+    /// Silencer's Arcane Curse (`silencer_curse_of_the_silent`).
+    pub const ARCANE_CURSE: AbilityId = AbilityId(537);
+    /// Silencer's Glaives of Wisdom (`silencer_glaives_of_wisdom`).
+    pub const GLAIVES_OF_WISDOM: AbilityId = AbilityId(538);
+    /// Silencer's Last Word (`silencer_last_word`).
+    pub const LAST_WORD: AbilityId = AbilityId(539);
+    /// Silencer's Brain Drain innate (`silencer_brain_drain`).
+    pub const BRAIN_DRAIN: AbilityId = AbilityId(540);
+    /// Silencer's Global Silence (`silencer_global_silence`).
+    pub const GLOBAL_SILENCE: AbilityId = AbilityId(541);
 }
 
 /// Selects one purchasable item.
@@ -2337,6 +2365,38 @@ impl EffectId {
     pub const ENIGMA_EVENT_HORIZON: EffectId = EffectId(659);
     /// Enigma's Black Hole BKB-piercing disable and pull (`modifier_enigma_black_hole_pull`).
     pub const ENIGMA_BLACK_HOLE: EffectId = EffectId(660);
+    /// Timbersaw's Whirling Death primary attribute reduction (`modifier_shredder_whirling_death_debuff`).
+    pub const WHIRLING_DEATH_DEBUFF: EffectId = EffectId(661);
+    /// Timbersaw's Timber Chain pull motion state (`modifier_shredder_timber_chain`).
+    pub const TIMBER_CHAIN: EffectId = EffectId(662);
+    /// Timbersaw's Reactive Armor stacking armor and HP regen (`modifier_shredder_reactive_armor_stack`).
+    pub const REACTIVE_ARMOR_STACK: EffectId = EffectId(663);
+    /// Timbersaw's Reactive Armor Scepter barrier and explosion bomb (`modifier_shredder_reactive_armor_bomb`).
+    pub const REACTIVE_ARMOR_BOMB: EffectId = EffectId(664);
+    /// Timbersaw's Flamethrower active cone buff (`modifier_shredder_flamethrower`).
+    pub const FLAMETHROWER: EffectId = EffectId(665);
+    /// Timbersaw's Flamethrower burn and slow debuff (`modifier_shredder_flamethrower_damage`).
+    pub const FLAMETHROWER_DAMAGE: EffectId = EffectId(666);
+    /// Timbersaw's Chakram self-disarm while saw blade is out (`modifier_shredder_chakram_disarm`).
+    pub const CHAKRAM_DISARM: EffectId = EffectId(667);
+    /// Timbersaw's Chakram missing-HP-scaled slow debuff (`modifier_shredder_chakram_debuff`).
+    pub const CHAKRAM_DEBUFF: EffectId = EffectId(668);
+    /// Silencer's Arcane Curse DoT and slow debuff (`modifier_silencer_curse_of_the_silent`).
+    pub const ARCANE_CURSE: EffectId = EffectId(669);
+    /// Silencer's Glaives of Wisdom temporary stolen Intelligence buff (`modifier_silencer_glaives_of_wisdom_buff_counter`).
+    pub const GLAIVES_INT_BUFF: EffectId = EffectId(670);
+    /// Silencer's Glaives of Wisdom temporary lost Intelligence debuff (`modifier_silencer_glaives_of_wisdom_debuff_counter`).
+    pub const GLAIVES_INT_DEBUFF: EffectId = EffectId(671);
+    /// Silencer's Last Word enchantment timer debuff (`modifier_silencer_last_word`).
+    pub const LAST_WORD: EffectId = EffectId(672);
+    /// Silencer's Last Word triggered silence debuff (`modifier_silencer_last_word_disarm`).
+    pub const LAST_WORD_SILENCE: EffectId = EffectId(673);
+    /// Silencer's Brain Drain permanent stolen Intelligence buff (`modifier_silencer_brain_drain`).
+    pub const BRAIN_DRAIN_GAIN: EffectId = EffectId(674);
+    /// Silencer's Brain Drain permanent lost Intelligence debuff (`modifier_silencer_brain_drain_loss`).
+    pub const BRAIN_DRAIN_LOSS: EffectId = EffectId(675);
+    /// Silencer's Global Silence BKB-piercing silence (`modifier_silencer_global_silence`).
+    pub const GLOBAL_SILENCE: EffectId = EffectId(676);
 }
 
 /// An index into a unit's ability slots, as listed in

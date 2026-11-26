@@ -60,6 +60,8 @@ pub enum Purpose {
     NeutralSecondary = 22,
     /// Deterministic Ability Draft hero pool draws and turn timeout auto-picks.
     AbilityDraft = 23,
+    /// Shard Glaives choose a unit to bounce to at impact.
+    GlaivesBounce = 24,
 }
 
 /// The purposes with a stream of the match as a whole, whose draws the
@@ -151,6 +153,16 @@ impl MatchRng {
                 | (u64::from(tick) << UNIT_SHIFT)
                 | u64::from(camp),
         )
+    }
+
+    pub fn for_glaives_bounce(&self, source: EntityId, target: EntityId, tick: u32) -> Stream {
+        let mut stream = open_stream(
+            self.seed,
+            ((Purpose::GlaivesBounce as u64) << PURPOSE_SHIFT) | u64::from(source.idx),
+        );
+        let impact = (u128::from(tick) << 32) | u128::from(target.idx);
+        stream.inner.set_word_pos(impact << 4);
+        stream
     }
 
     /// The root seed every stream is derived from.

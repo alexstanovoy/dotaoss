@@ -463,6 +463,7 @@ pub fn learn_group(id: AbilityId) -> AbilityId {
         AbilityId::TINY_TOSS_TREE => AbilityId::TINY_TREE_GRAB,
         AbilityId::HOODWINK_SHARPSHOOTER_RELEASE => AbilityId::HOODWINK_SHARPSHOOTER,
         AbilityId::BEDLAM => AbilityId::TERRORIZE,
+        AbilityId::RETURN_CHAKRAM => AbilityId::CHAKRAM,
         _ => id,
     }
 }

@@ -1237,7 +1237,7 @@ pub(super) fn slot_shown(held: &crate::game::AbilityState) -> bool {
 
 impl World {
     pub(super) fn ad_slot_shown(&self, entity: Entity, held: &crate::game::AbilityState) -> bool {
-        if !slot_shown(held) {
+        if held.id == AbilityId::RETURN_CHAKRAM || !slot_shown(held) {
             return false;
         }
         let active_effect = match held.id {
@@ -1316,6 +1316,18 @@ impl World {
                 shown.pop();
             }
         }
+        if self.can_recall_chakram(entity)
+            && let Some(chakram) = shown
+                .iter_mut()
+                .find(|(_, held)| held.id == AbilityId::CHAKRAM)
+            && let Some(recall) = book
+                .slots
+                .iter()
+                .enumerate()
+                .find(|(_, held)| held.id == AbilityId::RETURN_CHAKRAM)
+        {
+            *chakram = recall;
+        }
         shown
     }
 
@@ -1354,6 +1366,25 @@ impl World {
         };
         *slot = AbilitySlot(u8::try_from(mapped).ok()?);
         Some(order)
+    }
+
+    /// Resolves the index in the projected ability bar to the held ability.
+    pub(crate) fn projected_ability_slot(
+        &self,
+        entity: Entity,
+        slot: bota_proto::AbilitySlot,
+    ) -> Option<bota_proto::AbilitySlot> {
+        let book = self.abilities.get(entity);
+        if !self.drafted_kits.enabled
+            && book.is_none_or(|book| !book.slots.iter().any(|held| held.id == AbilityId::CHAKRAM))
+        {
+            return Some(slot);
+        }
+        let book = book?;
+        let (index, _) = *self
+            .visible_ability_slots(entity, book)
+            .get(usize::from(slot.0))?;
+        u8::try_from(index).ok().map(bota_proto::AbilitySlot)
     }
 
     /// Everything showing on one entity: its active modifiers but those Dota
@@ -1577,6 +1608,17 @@ impl World {
                 ..
             } => {
                 let ability = self.ability_in(entity, slot);
+                if ability == AbilityId::GLAIVES_OF_WISDOM {
+                    let stats = self.stats.get(entity)?;
+                    return Some(CastView {
+                        ability: Some(ability),
+                        goes_off_in: phase_ticks_left(
+                            stats.attack_point,
+                            progress,
+                            stats.attack_speed,
+                        ),
+                    });
+                }
                 let point = bota_core::ability_def(ability).map_or(0, |def| {
                     self.base_ability_cast_point(entity, ability, def.point)
                 });

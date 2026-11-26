@@ -134,6 +134,8 @@ mod scan;
 mod shadow_shaman;
 mod shared_cooldown;
 mod shop;
+mod shredder;
+mod silencer;
 mod skywrath_mage;
 mod slardar;
 mod slark;

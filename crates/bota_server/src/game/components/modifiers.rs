@@ -141,6 +141,11 @@ pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> b
             effect: bota_proto::EffectId::INFEST_DOT,
             ..
         } => true,
+        ModifierKind::LastWord { .. } => true,
+        ModifierKind::Periodic {
+            effect: bota_proto::EffectId::ARCANE_CURSE,
+            ..
+        } => true,
         ModifierKind::Stunned
         | ModifierKind::Rooted
         | ModifierKind::Disarmed
@@ -205,6 +210,32 @@ fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
         (ModifierKind::EarthSpikeStun { damage, .. }, ModifierKind::EarthSpikeStun { .. }) => {
             damage == 0
         }
+        (
+            ModifierKind::GlaivesTransfer {
+                partner: old_partner,
+                expires_at: old_expiry,
+                ..
+            },
+            ModifierKind::GlaivesTransfer {
+                partner,
+                expires_at,
+                ..
+            },
+        ) => {
+            old_partner == partner
+                && old_expiry == expires_at
+                && held.kind.effect_id() == fresh.kind.effect_id()
+        }
+        (
+            ModifierKind::Periodic {
+                effect: bota_proto::EffectId::ARCANE_CURSE,
+                ..
+            },
+            ModifierKind::Periodic {
+                effect: bota_proto::EffectId::ARCANE_CURSE,
+                ..
+            },
+        ) => held.inflictor == fresh.inflictor,
         // Essence Shift and Saltwater Shiv stacks are independently timed.
         (ModifierKind::EssenceShiftBuff { .. }, ModifierKind::EssenceShiftBuff { .. })
         | (ModifierKind::EssenceShiftDebuff, ModifierKind::EssenceShiftDebuff) => false,
@@ -371,7 +402,7 @@ impl Modifiers {
         self.0.retain(|held| {
             !matches!(held.kind, ModifierKind::RuneShield { left } if left <= 0)
                 && !matches!(held.kind, ModifierKind::ConsecratedBarrier { left, .. } if left <= 0)
-                && !matches!(held.kind, ModifierKind::Barrier { remaining, .. } if remaining <= 0)
+                && !matches!(held.kind, ModifierKind::Barrier { effect, remaining, .. } if remaining <= 0 && effect != bota_proto::EffectId::REACTIVE_ARMOR_BOMB)
         });
     }
 
@@ -379,7 +410,7 @@ impl Modifiers {
     /// record, and a neutral's spell the same spell (the same source's, for
     /// those [`per_source`](bota_core::NeutralAbility::per_source) keeps
     /// apart). Its time left is its full length from here.
-    pub fn put(&mut self, mut modifier: Modifier) {
+    pub fn put(&mut self, mut modifier: Modifier) -> Option<Modifier> {
         let prev_kind = self
             .active()
             .find(|held| replaces(&modifier, held))
@@ -435,27 +466,28 @@ impl Modifiers {
                 self.0.remove(at);
             }
         }
-        self.admit(modifier);
+        self.admit(modifier)
     }
 
     /// Adds a modifier to a unit that may be full
     /// ([`rules::MAX_MODIFIERS_PER_UNIT`]): the modifier with the least time
     /// left, one that ran out first of all, makes room for it. A unit
     /// carrying nothing but untimed ones takes no more.
-    fn admit(&mut self, modifier: Modifier) {
-        if self.0.len() >= rules::MAX_MODIFIERS_PER_UNIT {
+    fn admit(&mut self, modifier: Modifier) -> Option<Modifier> {
+        let displaced = if self.0.len() >= rules::MAX_MODIFIERS_PER_UNIT {
             let soonest = self
                 .0
                 .iter()
                 .enumerate()
                 .filter_map(|(at, held)| held.ticks_left.map(|left| (left, at)))
                 .min();
-            let Some((_, at)) = soonest else {
-                return;
-            };
-            self.0.remove(at);
-        }
+            let (_, at) = soonest?;
+            Some(self.0.remove(at))
+        } else {
+            None
+        };
         self.0.push(modifier);
+        displaced
     }
 
     /// Ticks the modifier of `kind`'s kind from `source` still holds: none when it is not on.
@@ -518,12 +550,14 @@ impl Modifiers {
             }
             (Some(at), _) => self.0[at].kind = of(count),
             (None, 0) => {}
-            (None, _) => self.admit(Modifier::new(
-                of(count),
-                Some(bearer),
-                Some(Inflictor::Ability(ability)),
-                None,
-            )),
+            (None, _) => {
+                self.admit(Modifier::new(
+                    of(count),
+                    Some(bearer),
+                    Some(Inflictor::Ability(ability)),
+                    None,
+                ));
+            }
         }
     }
 

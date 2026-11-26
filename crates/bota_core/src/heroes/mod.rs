@@ -86,6 +86,8 @@ pub mod sand_king;
 pub mod shadow_fiend;
 pub mod shadow_shaman;
 pub(crate) mod shared_talents_data;
+pub mod shredder;
+pub mod silencer;
 pub mod skywrath_mage;
 pub mod slardar;
 pub mod slark;
@@ -199,6 +201,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     doom_bringer::HERO,
     mirana::HERO,
     enigma::HERO,
+    shredder::HERO,
+    silencer::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

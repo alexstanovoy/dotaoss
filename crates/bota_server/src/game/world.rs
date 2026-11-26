@@ -340,6 +340,9 @@ world_tables! {
         /// Active Enigma Malefice tracks, Eidolon split counters, and Black Hole channels.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub enigma: crate::game::EnigmaState = crate::game::EnigmaState::default();
+        /// Active Timbersaw Timber Chains, Reactive Armor Scepter bombs, Flamethrowers, and Chakrams.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub shredder: crate::game::ShredderState = crate::game::ShredderState::default();
     }
 
     body {
@@ -983,6 +986,8 @@ impl World {
         self.teardown_doom_bringer(entity, full);
         self.teardown_mirana(entity, full);
         self.teardown_enigma(entity, full);
+        self.teardown_shredder(entity, full);
+        self.teardown_silencer(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1509,6 +1514,7 @@ impl World {
         self.tick_runes();
         self.tick_shrines();
         self.tick_pools();
+        self.tick_silencer();
         self.tick_gear();
         self.tick_bottles();
         self.assemble_bags();
@@ -1597,6 +1603,7 @@ impl World {
         self.tick_doom_bringer();
         self.tick_mirana();
         self.tick_enigma();
+        self.tick_shredder();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1636,7 +1643,35 @@ impl World {
     /// One entity's stats worked out afresh within a tick, for what changes them before the
     /// tick's blows are felt (Ghost Form put on by an item's use).
     pub(crate) fn refresh_stats_of(&mut self, entity: Entity) {
+        let was_immune = self
+            .stats
+            .get(entity)
+            .is_some_and(|stats| stats.spell_immune);
         self.derive_stats_of(Some(entity));
+        if was_immune
+            != self
+                .stats
+                .get(entity)
+                .is_some_and(|stats| stats.spell_immune)
+        {
+            let mut partners: Vec<_> = self
+                .modifiers
+                .get(entity)
+                .into_iter()
+                .flat_map(|mods| mods.active())
+                .filter_map(|held| match held.kind {
+                    bota_core::ModifierKind::GlaivesTransfer {
+                        partner, amount, ..
+                    } if amount < 0 => self.of_wire(partner),
+                    _ => None,
+                })
+                .collect();
+            partners.sort_unstable();
+            partners.dedup();
+            for partner in partners {
+                self.derive_stats_of(Some(partner));
+            }
+        }
     }
 
     /// Every entity's stats, or `only` one's, worked out afresh.
@@ -1997,6 +2032,7 @@ impl World {
         // beat) is felt in the same tick.
         self.record_lvl_pain_damage(&felt);
         self.land_strikes(&felt);
+        self.finish_depleted_reactive_bombs();
         self.return_active_damage(&felt);
         self.on_damage_item_wave_e(&felt);
         self.on_damage_kraken_shell(&felt);
@@ -2013,6 +2049,7 @@ impl World {
         if !self.hits.is_empty() {
             felt.extend(self.feel_hits());
         }
+        self.finish_depleted_reactive_bombs();
         self.on_damage_corrosive_skin(&felt);
         self.steal_spell_life(&felt);
         self.burst_bubbles();
@@ -2042,6 +2079,11 @@ impl World {
         self.tell_of(&felt, events);
         let missed: Vec<Missed> = self.missed.drain(..).collect();
         self.on_attack_missed_ursa(&missed);
+        for miss in &missed {
+            if let Some(attacker) = miss.source {
+                self.on_attack_resolved_shredder(attacker, miss.target);
+            }
+        }
         self.tell_of_misses(&missed, events);
         let fallen: Vec<(Entity, Option<Entity>)> = felt
             .iter()
@@ -2058,6 +2100,31 @@ impl World {
     /// the health they land on; answers the ones that were felt.
     fn feel_hits(&mut self) -> Vec<Landed> {
         self.filter_mistwoods_wayfarer_hits();
+        // Silencer Brain Drain ("Suffer in Silence"): deal bonus damage to silenced targets
+        // and take reduced damage from silenced attackers.
+        for i in 0..self.hits.len() {
+            let hit = self.hits[i];
+            if hit.removal || hit.amount <= 0 {
+                continue;
+            }
+            let mut amt = hit.amount;
+            if let Some(src) = hit.source {
+                let amp_bp = self.brain_drain_damage_bp(src);
+                if amp_bp > 0 && self.foes(src, hit.target) && self.silenced(hit.target) {
+                    amt = (i64::from(amt) * i64::from(bota_core::rules::NOMINAL_BP + amp_bp)
+                        / i64::from(bota_core::rules::NOMINAL_BP))
+                    .clamp(0, i64::from(i32::MAX)) as i32;
+                }
+                let red_bp = self.brain_drain_damage_bp(hit.target);
+                if red_bp > 0 && self.foes(src, hit.target) && self.silenced(src) {
+                    amt = (i64::from(amt)
+                        * i64::from((bota_core::rules::NOMINAL_BP - red_bp).max(0))
+                        / i64::from(bota_core::rules::NOMINAL_BP))
+                    .clamp(0, i64::from(i32::MAX)) as i32;
+                }
+            }
+            self.hits[i].amount = amt;
+        }
         self.shuffle_hits();
         let amplified = self
             .hits

@@ -857,6 +857,22 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::ENIGMA_MIDNIGHT_PULSE,
             EffectId::ENIGMA_EVENT_HORIZON,
             EffectId::ENIGMA_BLACK_HOLE,
+            EffectId::WHIRLING_DEATH_DEBUFF,
+            EffectId::TIMBER_CHAIN,
+            EffectId::REACTIVE_ARMOR_STACK,
+            EffectId::REACTIVE_ARMOR_BOMB,
+            EffectId::FLAMETHROWER,
+            EffectId::FLAMETHROWER_DAMAGE,
+            EffectId::CHAKRAM_DISARM,
+            EffectId::CHAKRAM_DEBUFF,
+            EffectId::ARCANE_CURSE,
+            EffectId::GLAIVES_INT_BUFF,
+            EffectId::GLAIVES_INT_DEBUFF,
+            EffectId::LAST_WORD,
+            EffectId::LAST_WORD_SILENCE,
+            EffectId::BRAIN_DRAIN_GAIN,
+            EffectId::BRAIN_DRAIN_LOSS,
+            EffectId::GLOBAL_SILENCE,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {
@@ -1285,6 +1301,8 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::SilverEdgeBreak
             | ModifierKind::StatMod { .. }
             | ModifierKind::Periodic { .. }
+            | ModifierKind::LastWord { .. }
+            | ModifierKind::GlaivesTransfer { .. }
             | ModifierKind::Stacks { .. } => {}
         }
     }

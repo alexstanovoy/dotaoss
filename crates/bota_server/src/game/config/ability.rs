@@ -1344,6 +1344,16 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
         World::black_hole_during,
         World::black_hole_ends
     ),
+    cast_self!(AbilityId::WHIRLING_DEATH, cast_whirling_death),
+    cast_targeted!(AbilityId::TIMBER_CHAIN, cast_timber_chain),
+    cast_self!(AbilityId::REACTIVE_ARMOR, cast_reactive_armor),
+    cast_self!(no_level: AbilityId::FLAMETHROWER, cast_flamethrower),
+    cast_targeted!(AbilityId::CHAKRAM, cast_chakram),
+    cast_self!(no_level: AbilityId::RETURN_CHAKRAM, cast_return_chakram),
+    cast_targeted!(AbilityId::ARCANE_CURSE, cast_arcane_curse),
+    cast_targeted!(AbilityId::GLAIVES_OF_WISDOM, cast_glaives_of_wisdom),
+    cast_targeted!(AbilityId::LAST_WORD, cast_last_word),
+    cast_self!(AbilityId::GLOBAL_SILENCE, cast_global_silence),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

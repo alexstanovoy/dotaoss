@@ -184,6 +184,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                         && !modifier_suppressed_by_immunity(held, debuff_immune)
                         && super::support::item_works(held.kind, spell_immune)
                         && !held.kind.seal_slow_suppressed(spell_immune)
+                        && !super::silencer::scepter_curse_overlapped(held, modifiers.get(entity))
                 })
                 .filter(|held| {
                     !item_buff_outranked(held, modifiers.get(entity), spell_immune, modifiers)
@@ -423,6 +424,26 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                         1000,
                     );
                     now.attributes.strength = (now.attributes.strength - loss).max(Fixed::ZERO);
+                }
+                ModifierKind::GlaivesTransfer { amount, .. }
+                    if super::silencer::glaives_transfer_active(entity, m, modifiers, entities) =>
+                {
+                    now.attributes.intelligence += Fixed::from_int(i32::from(amount));
+                }
+                ModifierKind::Counter {
+                    effect: EffectId::BRAIN_DRAIN_GAIN,
+                    count,
+                } => {
+                    now.attributes.intelligence +=
+                        Fixed::from_int(count.min(i32::MAX as u32) as i32);
+                }
+                ModifierKind::Counter {
+                    effect: EffectId::BRAIN_DRAIN_LOSS,
+                    count,
+                } => {
+                    now.attributes.intelligence = (now.attributes.intelligence
+                        - Fixed::from_int(count.min(i32::MAX as u32) as i32))
+                    .max(Fixed::ONE);
                 }
                 _ => {}
             }
@@ -1386,7 +1407,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 } => per_stack.scaled(stacks),
                 _ => continue,
             };
-            if delta.hp_regen_tenths != 0 {
+            // Reactive Armor's complete per-stack regen is already included by core regen.
+            if delta.hp_regen_tenths != 0 && held.kind.effect_id() != EffectId::REACTIVE_ARMOR_STACK
+            {
                 regen.hp += Fixed::from_ratio(
                     i32::from(delta.hp_regen_tenths),
                     10 * rules::TICKS_PER_SECOND as i32,
@@ -2203,6 +2226,9 @@ fn add_modifiers<'a>(
                 now.hides = true;
                 now.true_sight_immune = true;
             }
+            ModifierKind::LastWord { side, .. } => {
+                now.vision_grant = Some((side, Fixed::from_int(300)));
+            }
             ModifierKind::VisionGrant { side, day, night } => {
                 let radius = if wearer.night { night } else { day };
                 now.vision_grant = Some((side, Fixed::from_int(radius)));
@@ -2704,7 +2730,8 @@ fn add_modifiers<'a>(
             | ModifierKind::SadistStack { .. }
             | ModifierKind::Exorcism { .. }
             | ModifierKind::RikiInnateBackstab
-            | ModifierKind::EarthshockHop { .. } => {}
+            | ModifierKind::EarthshockHop { .. }
+            | ModifierKind::GlaivesTransfer { .. } => {}
             ModifierKind::InfestHost {
                 bonus_hp,
                 bonus_ms_pct,

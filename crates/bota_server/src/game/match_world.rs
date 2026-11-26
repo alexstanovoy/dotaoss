@@ -215,10 +215,26 @@ impl World {
         }
         // An order to the body given unqueued replaces the queue; what goes
         // off beside the body, and what needs no body, leaves it be.
-        if bota_core::order_queues(cmd.order) && self.immediate_cast(unit, cmd.order).is_none() {
+        if bota_core::order_queues(cmd.order)
+            && self
+                .project_ability_order(unit, cmd.order)
+                .and_then(|order| self.immediate_cast(unit, order))
+                .is_none()
+        {
             self.queue.remove(unit);
         }
         self.carry_out(cmd.slot, giver, unit, cmd.order, cmd.seq, events);
+    }
+
+    /// Resolves wire indices before handing orders to the action system.
+    fn project_ability_order(&self, unit: Entity, mut order: Order) -> Option<Order> {
+        match &mut order {
+            Order::Cast { slot, .. } | Order::Learn { slot } | Order::ToggleAuto { slot } => {
+                *slot = self.projected_ability_slot(unit, *slot)?;
+            }
+            _ => {}
+        }
+        Some(order)
     }
 
     /// Carries one order out on a unit of the seat that acts for it, with
@@ -232,6 +248,10 @@ impl World {
         seq: u32,
         events: &mut Vec<Event>,
     ) {
+        let wire_order = order;
+        let Some(order) = self.project_ability_order(unit, wire_order) else {
+            return;
+        };
         let active_command = matches!(
             order,
             Order::Move { .. }
@@ -320,7 +340,7 @@ impl World {
             // again while the warp runs.
             order if self.is_channelling(unit) && self.keeps_channel(unit, &order) => {}
             order if bota_core::order_queues(order) && !is_halt(order) && self.is_casting(unit) => {
-                self.wait_for_cast(seat, giver, unit, order, seq);
+                self.wait_for_cast(seat, giver, unit, wire_order, seq);
             }
             order => {
                 self.interrupt(unit, order);
@@ -724,6 +744,10 @@ impl World {
         } else {
             order
         };
+        let order = self
+            .project_ability_order(unit, *order)
+            .ok_or(RejectReason::EmptySlot)?;
+        let order = &order;
         let oo_in_duel = matches!(
             order,
             Order::Cast { slot, .. }
