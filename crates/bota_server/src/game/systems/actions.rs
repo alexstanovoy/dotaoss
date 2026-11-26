@@ -139,7 +139,9 @@ impl World {
             bota_proto::Target::Unit(target)
             | bota_proto::Target::VectorUnit { unit: target, .. } => {
                 let on = self.of_wire(target)?;
-                self.alive(on).then(|| self.pos(on)).flatten()
+                (self.alive(on) || self.rune.contains(on))
+                    .then(|| self.pos(on))
+                    .flatten()
             }
             bota_proto::Target::None => None,
         }
@@ -249,6 +251,22 @@ impl World {
         }
         if id == bota_proto::AbilityId::HEX {
             return bota_core::ability_rank_value(&rules::HEX_RANGE, idx);
+        }
+        if id == bota_proto::AbilityId::WHEEL_OF_WONDER {
+            return self.ab_int(
+                entity,
+                &bota_core::heroes::ringmaster::data::RINGMASTER_WHEEL,
+                "AbilityCastRange",
+                idx,
+            );
+        }
+        if id == bota_proto::AbilityId::CATCHY_LICK {
+            return self.ab_int(
+                entity,
+                &bota_core::heroes::largo::data::LARGO_CATCHY_LICK,
+                "AbilityCastRange",
+                idx,
+            );
         }
         if id == bota_proto::AbilityId::SHADOW_STRIKE {
             return bota_core::ability_rank_value(&rules::SHADOW_STRIKE_RANGE, idx);

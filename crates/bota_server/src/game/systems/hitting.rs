@@ -89,6 +89,14 @@ pub struct Landed {
     pub tidebringer: bool,
 }
 
+impl Landed {
+    pub(crate) fn spell_amp_eligible(self) -> bool {
+        self.spell
+            || (self.critical
+                && self.inflictor == Some(Inflictor::Item(bota_proto::ItemId::REVENANTS_BROOCH)))
+    }
+}
+
 /// What resolving blows reads and writes.
 pub struct HitCx<'a> {
     /// The blows waiting to be felt.
@@ -2320,7 +2328,8 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modif
         | HitEffect::LilShredder { .. }
         | HitEffect::BurningSpear { .. }
         | HitEffect::LeechSeed { .. }
-        | HitEffect::Impetus { .. } => {}
+        | HitEffect::Impetus { .. }
+        | HitEffect::CatchyLick { .. } => {}
         HitEffect::Shadowraze { slow_pct, .. } => {
             assert_eq!(blow.kind, DamageKind::Magical);
             assert!(blow.amount > 0);

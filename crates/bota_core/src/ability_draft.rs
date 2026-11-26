@@ -100,6 +100,15 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::SOLAR_BIND
             | AbilityId::MOVE_SPIRIT
             | AbilityId::RETURN_SPIRIT
+            | AbilityId::TAME_THE_BEASTS_CRACK
+            | AbilityId::EMPTY_SOUVENIR
+            | AbilityId::FUNHOUSE_MIRROR
+            | AbilityId::STRONGMAN_TONIC
+            | AbilityId::WHOOPEE_CUSHION
+            | AbilityId::SUMMON_UNICYCLE
+            | AbilityId::LARGO_SONG_FIGHT_SONG
+            | AbilityId::LARGO_SONG_DOUBLE_TIME
+            | AbilityId::LARGO_SONG_GOOD_VIBRATIONS
     )
 }
 
@@ -211,6 +220,13 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::ILLUMINATE => &[AbilityId::ILLUMINATE_END],
         AbilityId::SPIRIT_FORM => &[AbilityId::SOLAR_BIND],
         AbilityId::ANCESTRAL_SPIRIT => &[AbilityId::MOVE_SPIRIT, AbilityId::RETURN_SPIRIT],
+        AbilityId::TAME_THE_BEASTS => &[AbilityId::TAME_THE_BEASTS_CRACK],
+        AbilityId::DARK_CARNIVAL_SOUVENIRS => &[AbilityId::EMPTY_SOUVENIR],
+        AbilityId::AMPHIBIAN_RHAPSODY => &[
+            AbilityId::LARGO_SONG_FIGHT_SONG,
+            AbilityId::LARGO_SONG_DOUBLE_TIME,
+            AbilityId::LARGO_SONG_GOOD_VIBRATIONS,
+        ],
         _ => &[],
     }
 }
@@ -312,6 +328,7 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::SUNDER => Some(AbilityId::DEMON_ZEAL),
         AbilityId::REARM => Some(AbilityId::WARP_GRENADE),
         AbilityId::MUTUALLY_ASSURED_DESTRUCTION => Some(AbilityId::FOCUSED_DETONATE),
+        AbilityId::WHEEL_OF_WONDER => Some(AbilityId::SPOTLIGHT),
         _ => None,
     }
 }

@@ -467,6 +467,9 @@ pub enum HitEffect {
         amp: i16,
         duration: u32,
     },
+    CatchyLick {
+        rank: u8,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -701,6 +704,10 @@ impl StateHash for HitEffect {
                 fnv.u8(0x48);
                 amp.state_hash(fnv);
                 duration.state_hash(fnv);
+            }
+            HitEffect::CatchyLick { rank } => {
+                fnv.u8(0x5D);
+                rank.state_hash(fnv);
             }
         }
     }

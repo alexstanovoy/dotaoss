@@ -135,16 +135,18 @@ impl World {
         ) else {
             return false;
         };
-        if !bota_core::hostile_body(
-            Some(mine),
-            Some(theirs),
-            self.alive(target),
-            self.is_untargetable(target)
-                || self
-                    .stats
-                    .get(target)
-                    .is_some_and(|s| s.out_of_world || s.invulnerable),
-        ) {
+        if self.is_escape_boxed(target)
+            || !bota_core::hostile_body(
+                Some(mine),
+                Some(theirs),
+                self.alive(target),
+                self.is_untargetable(target)
+                    || self
+                        .stats
+                        .get(target)
+                        .is_some_and(|s| s.out_of_world || s.invulnerable),
+            )
+        {
             return false;
         }
         if mine == Team::Neutral
@@ -313,6 +315,7 @@ impl World {
         if !self.alive(on)
             || !self.can_see_of(attacker, on)
             || (self.attack_immune(on) && !self.can_attack_ethereal(attacker))
+            || self.is_escape_boxed(on)
         {
             return false;
         }

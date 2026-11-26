@@ -256,6 +256,10 @@ impl HeroId {
     pub const KEEPER_OF_THE_LIGHT: HeroId = HeroId(110);
     /// Elder Titan, the Worldsmith.
     pub const ELDER_TITAN: HeroId = HeroId(111);
+    /// Ringmaster, Cogliostro Kettle.
+    pub const RINGMASTER: HeroId = HeroId(112);
+    /// Largo, the Bard.
+    pub const LARGO: HeroId = HeroId(113);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1526,6 +1530,46 @@ impl AbilityId {
     pub const RETURN_SPIRIT: AbilityId = AbilityId(766);
     /// The generic 40% Cleave talent.
     pub const TALENT_CLEAVE_40: AbilityId = AbilityId(767);
+    /// Ringmaster's Tame the Beasts (`ringmaster_tame_the_beasts`): channeled whip dealing AoE magical damage and fear.
+    pub const TAME_THE_BEASTS: AbilityId = AbilityId(768);
+    /// Ringmaster's Escape Act (`ringmaster_the_box`): mobile untargetable box for an allied hero.
+    pub const ESCAPE_ACT: AbilityId = AbilityId(769);
+    /// Ringmaster's Impalement Arts (`ringmaster_impalement`): charge-based linear dagger with max-HP% bleed and slow.
+    pub const IMPALEMENT_ARTS: AbilityId = AbilityId(770);
+    /// Ringmaster's empty Dark Carnival Souvenir slot (`ringmaster_empty_souvenir`).
+    pub const EMPTY_SOUVENIR: AbilityId = AbilityId(771);
+    /// Ringmaster's Spotlight (`ringmaster_spotlight`, Shard): sweeping True Sight, miss chance, and illusion damage.
+    pub const SPOTLIGHT: AbilityId = AbilityId(772);
+    /// Ringmaster's Wheel of Wonder (`ringmaster_wheel`): hypnotic wheel that mesmerizes, slows, burns, and explodes.
+    pub const WHEEL_OF_WONDER: AbilityId = AbilityId(773);
+    /// Ringmaster's Tame the Beasts early crack sub-ability (`ringmaster_tame_the_beasts_crack`).
+    pub const TAME_THE_BEASTS_CRACK: AbilityId = AbilityId(774);
+    /// Ringmaster's Dark Carnival Barker innate (`ringmaster_dark_carnival_souvenirs`).
+    pub const DARK_CARNIVAL_SOUVENIRS: AbilityId = AbilityId(775);
+    /// Ringmaster's Funhouse Mirror souvenir (`ringmaster_funhouse_mirror`).
+    pub const FUNHOUSE_MIRROR: AbilityId = AbilityId(776);
+    /// Ringmaster's Strongman Tonic souvenir (`ringmaster_strongman_tonic`).
+    pub const STRONGMAN_TONIC: AbilityId = AbilityId(777);
+    /// Ringmaster's Whoopee Cushion souvenir (`ringmaster_whoopee_cushion`).
+    pub const WHOOPEE_CUSHION: AbilityId = AbilityId(778);
+    /// Ringmaster's Unicycle souvenir (`ringmaster_summon_unicycle`).
+    pub const SUMMON_UNICYCLE: AbilityId = AbilityId(779);
+    /// Largo's Catchy Lick (`largo_catchy_lick`): pulls ally/enemy, basic dispels, damages enemies, grants regen.
+    pub const CATCHY_LICK: AbilityId = AbilityId(780);
+    /// Largo's Frogstomp (`largo_frogstomp`): ground AoE pulsing magical damage, ministuns, and slow.
+    pub const FROGSTOMP: AbilityId = AbilityId(781);
+    /// Largo's Croak of Genius (`largo_croak_of_genius`): ally mana cost reduction and reverberating spell damage.
+    pub const CROAK_OF_GENIUS: AbilityId = AbilityId(782);
+    /// Largo's Encore innate (`largo_encore`): buff duration amplification and Shard unit-target buff repeat.
+    pub const ENCORE: AbilityId = AbilityId(783);
+    /// Largo's Amphibian Rhapsody (`largo_amphibian_rhapsody`): toggle bard stance with rhythm songs and Groovin' stacks.
+    pub const AMPHIBIAN_RHAPSODY: AbilityId = AbilityId(784);
+    /// Largo's Bullbelly Blitz rhythm song (`largo_song_fight_song`).
+    pub const LARGO_SONG_FIGHT_SONG: AbilityId = AbilityId(785);
+    /// Largo's Hotfeet Hustle rhythm song (`largo_song_double_time`).
+    pub const LARGO_SONG_DOUBLE_TIME: AbilityId = AbilityId(786);
+    /// Largo's Island Elixir rhythm song (`largo_song_good_vibrations`).
+    pub const LARGO_SONG_GOOD_VIBRATIONS: AbilityId = AbilityId(787);
 }
 
 /// Selects one purchasable item.
@@ -3344,6 +3388,50 @@ impl EffectId {
     pub const NATURAL_ORDER_MAGIC_RESIST: EffectId = EffectId(906);
     /// Elder Titan's Earth Splitter movement slow (`modifier_elder_titan_earth_splitter`).
     pub const EARTH_SPLITTER: EffectId = EffectId(907);
+    /// Ringmaster Tame the Beasts fear debuff (`modifier_ringmaster_tame_the_beasts_fear`).
+    pub const RINGMASTER_WHIP_FEAR: EffectId = EffectId(908);
+    /// Ringmaster Tame the Beasts channeling buff (`modifier_ringmaster_tame_the_beasts`).
+    pub const RINGMASTER_WHIP_CHANNEL: EffectId = EffectId(909);
+    /// Ringmaster Escape Act box buff (`modifier_ringmaster_the_box_buff`).
+    pub const RINGMASTER_ESCAPE_ACT: EffectId = EffectId(910);
+    /// Ringmaster Impalement Arts bleed DoT (`modifier_ringmaster_impalement_bleed`).
+    pub const RINGMASTER_IMPALEMENT_BLEED: EffectId = EffectId(911);
+    /// Ringmaster Impalement Arts slow (`modifier_ringmaster_impalement_slow`).
+    pub const RINGMASTER_IMPALEMENT_SLOW: EffectId = EffectId(912);
+    /// Ringmaster Spotlight miss/reveal debuff (`modifier_ringmaster_spotlight_debuff`).
+    pub const RINGMASTER_SPOTLIGHT_DEBUFF: EffectId = EffectId(913);
+    /// Ringmaster Wheel of Wonder mesmerize (`modifier_ringmaster_wheel_mesmerize_facing`).
+    pub const RINGMASTER_WHEEL_MESMERIZE: EffectId = EffectId(914);
+    /// Ringmaster Wheel of Wonder aura slow (`modifier_ringmaster_wheel_debuff`).
+    pub const RINGMASTER_WHEEL_SLOW: EffectId = EffectId(915);
+    /// Ringmaster Strongman Tonic strength buff (`modifier_ringmaster_strongman_tonic_buff`).
+    pub const RINGMASTER_STRONGMAN_TONIC: EffectId = EffectId(916);
+    /// Ringmaster Whoopee Cushion slow (`modifier_ringmaster_whoopee_cushion_debuff`).
+    pub const RINGMASTER_WHOOPEE_CUSHION_SLOW: EffectId = EffectId(917);
+    /// Ringmaster Unicycle mount buff (`modifier_ringmaster_unicycle_movement`).
+    pub const RINGMASTER_UNICYCLE: EffectId = EffectId(918);
+    /// Ringmaster Dark Carnival Souvenir charge counter (`modifier_ringmaster_souvenir_charges`).
+    pub const RINGMASTER_SOUVENIR_CHARGES: EffectId = EffectId(919);
+    /// Largo Catchy Lick dispel/kill health regen buff (`modifier_largo_catchy_lick_buff`).
+    pub const LARGO_CATCHY_LICK_BUFF: EffectId = EffectId(920);
+    /// Largo Frogstomp movement slow (`modifier_largo_frogstomp_debuff`).
+    pub const LARGO_FROGSTOMP_SLOW: EffectId = EffectId(921);
+    /// Largo Croak of Genius ally buff (`modifier_largo_croak_of_genius_buff`).
+    pub const LARGO_CROAK_OF_GENIUS_BUFF: EffectId = EffectId(922);
+    /// Largo Croak of Genius reverberation DoT (`modifier_largo_croak_of_genius_debuff`).
+    pub const LARGO_CROAK_OF_GENIUS_DEBUFF: EffectId = EffectId(923);
+    /// Largo Amphibian Rhapsody active stance (`modifier_largo_amphibian_rhapsody_self`).
+    pub const LARGO_AMPHIBIAN_RHAPSODY: EffectId = EffectId(924);
+    /// Largo Groovin' stack buff (`modifier_largo_groovin`).
+    pub const LARGO_GROOVIN: EffectId = EffectId(925);
+    /// Largo Groovin' allied armor aura buff (`modifier_largo_amphibian_rhapsody_ambient_buff`).
+    pub const LARGO_GROOVIN_ALLY_ARMOR: EffectId = EffectId(926);
+    /// Largo Bullbelly Blitz attack/spell amp buff (`modifier_largo_song_attack_burst`).
+    pub const LARGO_FIGHT_SONG_BUFF: EffectId = EffectId(927);
+    /// Largo Hotfeet Hustle movement speed buff (`modifier_largo_song_speed_burst`).
+    pub const LARGO_DOUBLE_TIME_BUFF: EffectId = EffectId(928);
+    /// Largo Hotfeet Hustle slow resistance buff (`modifier_largo_song_speed_burst_slowres`).
+    pub const LARGO_DOUBLE_TIME_SLOWRES: EffectId = EffectId(929);
 }
 
 /// An index into a unit's ability slots, as listed in

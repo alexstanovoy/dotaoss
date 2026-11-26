@@ -162,6 +162,13 @@ impl World {
             }
             return self.flees_from(entity).map_or(Goal::Stand, Goal::Flee);
         }
+        if let Some(pos) = self.mesmerized_destination(entity) {
+            return if self.rooted(entity) {
+                Goal::Face(pos)
+            } else {
+                Goal::Walk(pos, rules::units(24))
+            };
+        }
         if let Some(taunter) = self.taunted_by(entity) {
             return match self.pos(taunter) {
                 Some(pos) if self.rooted(entity) => Goal::Face(pos),

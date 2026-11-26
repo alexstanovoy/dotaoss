@@ -50,7 +50,7 @@ impl World {
             _ => return None,
         };
         let on = self.of_wire(id).filter(|&u| self.alive(u))?;
-        if !self.alive(caster) {
+        if !self.alive(caster) || self.is_escape_boxed(on) {
             return None;
         }
         if !self.item_wave_c.reflecting && !self.can_see_of(caster, on) {

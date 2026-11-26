@@ -464,6 +464,11 @@ impl Modifiers {
     /// those [`per_source`](bota_core::NeutralAbility::per_source) keeps
     /// apart). Its time left is its full length from here.
     pub fn put(&mut self, mut modifier: Modifier) -> Option<Modifier> {
+        if modifier.kind.effect_id() == bota_proto::EffectId::LARGO_CROAK_OF_GENIUS_DEBUFF {
+            // Each reverberating hit has its own duration and can be dispelled.
+            modifier.ticks_total = modifier.ticks_left;
+            return self.admit(modifier);
+        }
         let prev_kind = self
             .active()
             .find(|held| replaces(&modifier, held))

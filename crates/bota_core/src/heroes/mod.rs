@@ -71,6 +71,7 @@ pub mod jakiro;
 pub mod juggernaut;
 pub mod keeper_of_the_light;
 pub mod kunkka;
+pub mod largo;
 pub mod legion_commander;
 pub mod leshrac;
 pub mod lich;
@@ -105,6 +106,7 @@ pub mod queen_of_pain;
 pub mod rattletrap;
 pub mod razor;
 pub mod riki;
+pub mod ringmaster;
 pub mod sand_king;
 pub mod shadow_demon;
 pub mod shadow_fiend;
@@ -271,6 +273,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     tinker::HERO,
     keeper_of_the_light::HERO,
     elder_titan::HERO,
+    ringmaster::HERO,
+    largo::HERO,
 ];
 
 pub use antimage::ANTIMAGE;
@@ -289,6 +293,7 @@ pub use gyrocopter::{
     call_down_strike_pos,
 };
 pub use keeper_of_the_light::{KEEPER_OF_THE_LIGHT, WILL_O_WISP_UNIT};
+pub use largo::LARGO;
 pub use lion::{LION, LION_TALENTS, earth_spike_travel_distance, finger_of_death_damage};
 pub use lycan::{LYCAN, LYCAN_WOLF_UNITS};
 pub use naga_siren::NAGA_SIREN;
@@ -318,6 +323,7 @@ pub use necrophos::{
 pub use night_stalker::NIGHT_STALKER;
 pub use phantom_assassin::PHANTOM_ASSASSIN;
 pub use pudge::{PUDGE, dismember_bite_damage, dismember_bite_tick};
+pub use ringmaster::RINGMASTER;
 pub use shadow_fiend::{
     RequiemHold, SHADOW_FIEND, SHADOW_FIEND_RAZES, SHADOW_FIEND_TALENTS, cast_point_ms,
     feast_quickened, presence_armor, presence_magic_pct, raze_burn, raze_damage, raze_landing,

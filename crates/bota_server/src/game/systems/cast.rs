@@ -105,6 +105,7 @@ impl World {
         }
         if self.cast_blocked(entity, ability, def).is_some()
             || self.short_of_mana_for_cast(entity, ability)
+            || self.selects_escape_box(target)
         {
             return CastOutcome::Refused;
         }
@@ -243,6 +244,7 @@ impl World {
         if blocked {
             CastOutcome::Blocked
         } else {
+            self.encore_repeat(entity, ability.id, target);
             CastOutcome::Applied
         }
     }
@@ -260,6 +262,7 @@ impl World {
             AbilityId::DISRUPTION => self.spend_blocked_disruption(entity, rank),
             AbilityId::DEMONIC_PURGE => self.spend_blocked_demonic_purge(entity),
             AbilityId::SOLAR_BIND => self.spend_solar_bind_charge(entity),
+            AbilityId::CATCHY_LICK => self.spend_lick_charge(entity, rank),
             _ => Some(crate::game::CooldownAdjust::None),
         }
     }
@@ -380,13 +383,22 @@ impl World {
         if cost > 0 {
             self.on_ability_mana_spent_glacial_guard(entity, cost);
             self.on_mana_spent_nether_ward(entity, cost);
+            self.on_mana_spent_largo(entity, cost);
         }
         self.on_spell_cast_neutral(entity, cost);
         if let Some(cooldown) = cooldown
             && let Some(book) = self.abilities.get_mut(entity)
-            && let Some(ability) = book.slots.get_mut(at)
         {
-            ability.cooldown = cooldown;
+            if let Some(held) = book.slots.get_mut(at) {
+                held.cooldown = cooldown;
+            }
+            if Self::is_largo_song(ability) {
+                for held in &mut book.slots {
+                    if Self::is_largo_song(held.id) {
+                        held.cooldown = cooldown;
+                    }
+                }
+            }
         }
         self.tell_ability_triggered(entity, ability);
     }
@@ -406,6 +418,20 @@ impl World {
     ) -> Option<RejectReason> {
         if self.is_supernova_passenger(entity) && !self.supernova_allows_cast(entity, ability.id) {
             return Some(RejectReason::Disabled);
+        }
+        if Self::is_ringmaster_souvenir(ability.id) {
+            if self.muted(entity) {
+                return Some(RejectReason::Disabled);
+            }
+            if self.current_souvenir(entity) != Some(ability.id) {
+                return Some(RejectReason::NotCastable);
+            }
+        }
+        if (Self::is_largo_song(ability.id) && !self.is_in_amphibian_rhapsody(entity))
+            || (ability.id == AbilityId::TAME_THE_BEASTS_CRACK
+                && !self.is_channeling_tame_the_beasts(entity))
+        {
+            return Some(RejectReason::NotCastable);
         }
         if ability.id == AbilityId::SOLAR_BIND
             && let Some(reason) = self.solar_bind_refusal(entity)

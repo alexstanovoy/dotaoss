@@ -176,6 +176,7 @@ impl World {
             }
             None => ability_mana_cost(id, level),
         };
+        let base = (base - self.largo_song_mana_reduction(entity, id, level)).max(0);
         self.cost_after_rate(entity, base)
     }
 
@@ -529,7 +530,19 @@ impl World {
         if self.wtf {
             return 0;
         }
-        self.rate_of(entity, |stats| stats.mana_cost_rate_bp)
+        let rate = self.rate_of(entity, |stats| stats.mana_cost_rate_bp);
+        if let Some(unit) = entity
+            && self.has_effect(unit, bota_proto::EffectId::LARGO_CROAK_OF_GENIUS_BUFF)
+        {
+            let reduction = self.ab_int(
+                unit,
+                &bota_core::heroes::largo::data::LARGO_CROAK_OF_GENIUS,
+                "mana_cost_reduction",
+                0,
+            );
+            return bota_core::cut_rate(rate, reduction * 100);
+        }
+        rate
     }
 
     /// One rate stat of an optional entity, nominal when it has no stats.

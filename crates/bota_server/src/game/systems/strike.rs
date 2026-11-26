@@ -1369,6 +1369,7 @@ impl World {
                 self.on_attack_landed_furion(by, on);
                 self.on_attack_landed_night_stalker(by, on);
                 self.on_attack_landed_warlock(by, on, blow.dealt);
+                self.on_attack_landed_largo(by, on, blow.dealt);
                 self.on_attack_landed_ogre_magi(by, on);
                 self.on_attack_landed_monkey_king(by, on, blow.stolen);
                 if blow.effect != HitEffect::FervorShard {

@@ -59,8 +59,8 @@ const PRIMARIES: [&str; 4] = ["AGILITY", "ALL", "INTELLECT", "STRENGTH"];
 
 /// Default first talent slot (`Ability10`) when `AbilityTalentStart` is omitted, and highest
 /// numbered ability/talent slot a hero script carries (`Ability24`).
-const DEFAULT_TALENT_START: u32 = 10;
-const MAX_SLOT: u32 = 24;
+pub(super) const DEFAULT_TALENT_START: u32 = 10;
+pub(super) const MAX_SLOT: u32 = 24;
 
 /// What fills a slot Dota keeps empty.
 const EMPTY_SLOT: &str = "generic_hidden";

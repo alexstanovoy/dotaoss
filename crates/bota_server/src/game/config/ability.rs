@@ -1693,6 +1693,55 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(AbilityId::EARTH_SPLITTER, cast_earth_splitter),
     cast_self!(no_level: AbilityId::RETURN_SPIRIT, cast_return_spirit),
     (AbilityId::TALENT_CLEAVE_40, INERT),
+    cast_channeled!(
+        AbilityId::TAME_THE_BEASTS,
+        World::tame_the_beasts_begins,
+        World::tame_the_beasts_holds,
+        World::tame_the_beasts_ends
+    ),
+    cast_self!(no_level: AbilityId::TAME_THE_BEASTS_CRACK, cast_tame_the_beasts_crack),
+    cast_adjust!(AbilityId::ESCAPE_ACT, cast_escape_act),
+    cast_adjust!(AbilityId::IMPALEMENT_ARTS, cast_impalement_arts),
+    (AbilityId::EMPTY_SOUVENIR, INERT),
+    cast_targeted!(no_level: AbilityId::SPOTLIGHT, cast_spotlight),
+    cast_targeted!(AbilityId::WHEEL_OF_WONDER, cast_wheel_of_wonder),
+    (AbilityId::DARK_CARNIVAL_SOUVENIRS, INERT),
+    cast_self!(no_level: AbilityId::FUNHOUSE_MIRROR, cast_funhouse_mirror),
+    cast_targeted!(no_level: AbilityId::STRONGMAN_TONIC, cast_strongman_tonic),
+    cast_self!(no_level: AbilityId::WHOOPEE_CUSHION, cast_whoopee_cushion),
+    cast_self!(no_level: AbilityId::SUMMON_UNICYCLE, cast_summon_unicycle),
+    cast_adjust!(AbilityId::CATCHY_LICK, cast_catchy_lick),
+    cast_targeted!(AbilityId::FROGSTOMP, cast_frogstomp),
+    cast_targeted!(AbilityId::CROAK_OF_GENIUS, cast_croak_of_genius),
+    (AbilityId::ENCORE, INERT),
+    cast_self!(AbilityId::AMPHIBIAN_RHAPSODY, toggle_amphibian_rhapsody),
+    (
+        AbilityId::LARGO_SONG_FIGHT_SONG,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                plain(world.cast_largo_song(caster, AbilityId::LARGO_SONG_FIGHT_SONG))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::LARGO_SONG_DOUBLE_TIME,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                plain(world.cast_largo_song(caster, AbilityId::LARGO_SONG_DOUBLE_TIME))
+            },
+            ..INERT
+        },
+    ),
+    (
+        AbilityId::LARGO_SONG_GOOD_VIBRATIONS,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                plain(world.cast_largo_song(caster, AbilityId::LARGO_SONG_GOOD_VIBRATIONS))
+            },
+            ..INERT
+        },
+    ),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

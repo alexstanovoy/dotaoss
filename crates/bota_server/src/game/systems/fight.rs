@@ -367,6 +367,7 @@ impl World {
         self.on_unit_death_broodmother(entity, killer);
         self.on_unit_death_kotl(entity);
         self.on_unit_death_elder_titan(entity);
+        self.on_hero_death_ringmaster(entity);
         let kind = self.kind.get(entity).copied();
         let side = self.team.get(entity).copied();
         let denied = killer

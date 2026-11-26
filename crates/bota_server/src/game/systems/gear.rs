@@ -1200,6 +1200,7 @@ impl World {
         }
         if self.ready(entity, &stack, def, false).is_err()
             || self.short_of_mana_for(entity, stack.id)
+            || self.selects_escape_box(target)
         {
             return false;
         }
@@ -1218,6 +1219,7 @@ impl World {
                 world.use_effect(entity, slot, (stack.id, def), partner);
             });
         }
+        self.encore_repeat_item(entity, (stack.id, def), target);
         true
     }
 
@@ -1238,6 +1240,7 @@ impl World {
             pool.mana -= Fixed::from_int(cost);
             self.consume_temp_mana(entity, cost);
             self.on_mana_spent_nether_ward(entity, cost);
+            self.on_mana_spent_largo(entity, cost);
         }
         if def.health_cost > 0
             && let Some(pool) = self.health.get_mut(entity)

@@ -290,6 +290,12 @@ world_tables! {
         /// Active Elder Titan Astral Spirits and Earth Splitter cracks.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub elder_titan: crate::game::ElderTitanState = crate::game::ElderTitanState::default();
+        /// Active Ringmaster channels, boxes, daggers, spotlights, wheels, charges, and souvenirs.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub ringmaster: crate::game::RingmasterState = crate::game::RingmasterState::default();
+        /// Active Frogstomp pools, Rhapsody stances, and Catchy Lick charges and rune pulls.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub largo: crate::game::LargoState = crate::game::LargoState::default();
         /// Active Hero Wave 5A runtime state (Chaos Knight Phantasm/Armageddon, Ogre Magi Multicast).
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub wave5a: crate::game::Wave5aState = crate::game::Wave5aState::default();
@@ -1033,6 +1039,8 @@ impl World {
         self.teardown_tinker(entity, full);
         self.cleanup_kotl_entity(entity, full);
         self.cleanup_elder_titan_entity(entity, full);
+        self.teardown_ringmaster(entity, full);
+        self.teardown_largo(entity, full);
         self.tricks_ends(entity, bota_proto::Target::None);
         self.break_meteor(entity);
         self.item_wave_e.manta_splits.retain(|s| s.hero != entity);
@@ -1798,6 +1806,8 @@ impl World {
         self.tick_tinker();
         self.tick_kotl();
         self.tick_elder_titan();
+        self.tick_ringmaster();
+        self.tick_largo();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -2263,6 +2273,11 @@ impl World {
         self.on_damage_bristleback(&felt);
         self.on_damage_landed_neutral(&felt);
         self.on_damage_warlock(&felt);
+        for blow in &felt {
+            if !blow.removal && !blow.reflected && blow.amount > 0 {
+                self.on_damage_ringmaster(blow.target, blow.source, blow.amount);
+            }
+        }
         self.on_damage_monkey_king(&felt);
         if !self.hits.is_empty() {
             let followups = self.feel_hits();
@@ -2301,6 +2316,7 @@ impl World {
             self.on_damage_grimstroke(blow);
         }
         self.on_damage_elder_titan(&felt);
+        self.on_damage_largo(&felt);
         self.on_damage_corrosive_skin(&felt);
         self.steal_spell_life(&felt);
         self.burst_bubbles();

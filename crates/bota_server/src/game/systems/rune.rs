@@ -230,10 +230,12 @@ impl World {
     /// Whether a hook is dragging a rune: what a hook drags is nobody's
     /// until it lies again.
     pub(crate) fn rune_is_dragged(&self, rune: Entity) -> bool {
-        self.entities
-            .iter()
-            .filter_map(|hook| self.hook.get(hook).and_then(|hook| hook.caught))
-            .any(|caught| caught == rune)
+        self.largo.rune_pulls.iter().any(|pull| pull.rune == rune)
+            || self
+                .entities
+                .iter()
+                .filter_map(|hook| self.hook.get(hook).and_then(|hook| hook.caught))
+                .any(|caught| caught == rune)
     }
 
     /// A hero takes a rune it was ordered to take and stands within reach of:

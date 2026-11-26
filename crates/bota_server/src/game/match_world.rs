@@ -1019,6 +1019,12 @@ impl World {
         slot: bota_proto::AbilitySlot,
         target: &Target,
     ) -> Result<(), RejectReason> {
+        if self.selects_escape_box(*target)
+            && let Target::Unit(id) = *target
+        {
+            self.seen_by(seat, id)?;
+            return Err(RejectReason::WrongTargetKind);
+        }
         let ability = self.slot_ability(unit, slot)?;
         // A hidden ability is no slot a seat sees: only an order at what it
         // works on casts it.

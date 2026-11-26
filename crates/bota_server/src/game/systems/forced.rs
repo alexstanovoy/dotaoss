@@ -7,6 +7,48 @@ use bota_core::{Act, Grab, NeutralAbility, Spell, point_ahead, rules, ticks_of_m
 use bota_proto::{DamageKind, Fixed, Inflictor, Target, Team, Vec2};
 
 impl World {
+    pub(super) fn start_ability_motion(
+        &mut self,
+        on: Entity,
+        caster: Entity,
+        ability: bota_proto::AbilityId,
+        aim: Vec2,
+        duration: u32,
+        height: i32,
+    ) -> bool {
+        if self.push.contains(on)
+            || self.held_by_hook(on)
+            || self.stats.get(on).is_some_and(|s| s.forced_move_immune)
+        {
+            return false;
+        }
+        let Some(from) = self.pos(on) else {
+            return false;
+        };
+        self.push.insert(
+            on,
+            Push {
+                source: caster,
+                inflictor: Inflictor::Ability(ability),
+                team: self.team.get(caster).copied().unwrap_or(Team::Neutral),
+                aim: bota_core::clamp_to_map(aim),
+                speed: Fixed::ZERO,
+                clear: from,
+                effect: None,
+                phase: PushPhase::Arc {
+                    from,
+                    started: self.tick,
+                    duration: duration.max(1),
+                    height,
+                    tree_radius: 0,
+                    landing: None,
+                },
+            },
+        );
+        self.forget_walk(on);
+        true
+    }
+
     pub(super) fn start_grab(&mut self, cast: Cast, spec: &Grab, target: Target) -> bool {
         let Some(on) = self
             .foe_aimed_at(cast, target)

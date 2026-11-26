@@ -84,7 +84,20 @@ impl World {
                 .then_some(false);
             }
         };
-        let on = self.of_wire(id).filter(|on| self.alive(*on))?;
+        let on = self.of_wire(id)?;
+        if ability == AbilityId::CATCHY_LICK {
+            if self.rune.contains(on) {
+                return self.lick_rune_target(caster, target).map(|_| false);
+            }
+            if self.team.get(on) == self.team.get(caster) {
+                return self
+                    .validate_unit_cast(caster, ability, target, None, false)
+                    .map(|_| false);
+            }
+        }
+        if !self.alive(on) || self.is_escape_boxed(on) {
+            return None;
+        }
         if matches!(
             ability,
             AbilityId::MARCI_DISPOSE

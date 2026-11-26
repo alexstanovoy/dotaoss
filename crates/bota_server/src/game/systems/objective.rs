@@ -104,6 +104,12 @@ impl World {
     /// Whether an ability may be aimed at a unit by its filter: the unit's
     /// kind, and its side against the caster's.
     pub(crate) fn aimable(&self, caster: Entity, def: &AbilityDef, mark: Entity) -> bool {
+        if self.is_escape_boxed(mark) {
+            return false;
+        }
+        if def.id == AbilityId::CATCHY_LICK && self.rune.contains(mark) {
+            return true;
+        }
         let own = self.team.get(caster).is_some() && self.team.get(caster) == self.team.get(mark);
         bota_core::ability_target_kind(def, self.kind.get(mark).copied(), own)
     }

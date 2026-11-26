@@ -231,7 +231,35 @@ impl World {
                 self.on_spawn_spiderlings_impact(proj.owner, proj.target, payload);
             }
             TrackingPayload::WarpFlare(warp) => self.warp_flare_impact(missile, proj, warp),
+            TrackingPayload::SpellHit {
+                ability: bota_proto::AbilityId::STRONGMAN_TONIC,
+                modifier: Some(buff),
+                modifier_ticks,
+                source_team,
+                ..
+            } => self.strongman_tonic_lands(proj, buff, modifier_ticks, source_team),
             TrackingPayload::SpellHit { .. } => self.spell_hit_impact(missile, proj),
+        }
+    }
+
+    fn strongman_tonic_lands(
+        &mut self,
+        projectile: TrackingProjectile,
+        buff: bota_core::ModifierKind,
+        duration: u32,
+        side: bota_proto::Team,
+    ) {
+        let on = projectile.target;
+        if self.team.get(on) == Some(&side) && !self.is_spell_blocked(on, true) {
+            self.apply_ability_mod(
+                on,
+                buff,
+                Some(projectile.owner),
+                bota_proto::AbilityId::STRONGMAN_TONIC,
+                Some(duration),
+            );
+            self.track_strongman_tonic(projectile.owner, on, buff);
+            self.refresh_stats_of(on);
         }
     }
 

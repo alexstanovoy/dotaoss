@@ -50,19 +50,21 @@ fn is_linked_tail_slot(id: AbilityId) -> bool {
 
 fn is_passive_tail_slot(id: AbilityId) -> bool {
     id == AbilityId::SIDE_GUNNER
+        || World::is_souvenir_slot(id)
         || bota_core::ABILITIES[usize::from(id.0)].every_unit
         || (bota_core::is_hero_innate(id) && ability_def(id).is_none_or(|def| def.passive))
 }
 
 fn insert_drafted_extra(book: &mut AbilityBook, id: AbilityId) {
-    if book
-        .slots
-        .iter()
-        .any(|slot| slot.id == id || (slot.id == AbilityId::ROLLUP_STOP && id == AbilityId::ROLLUP))
-    {
+    if book.slots.iter().any(|slot| {
+        slot.id == id
+            || (slot.id == AbilityId::ROLLUP_STOP && id == AbilityId::ROLLUP)
+            || (id == AbilityId::EMPTY_SOUVENIR && World::is_souvenir_slot(slot.id))
+    }) {
         return;
     }
-    let follows_upgrades = id == AbilityId::SIDE_GUNNER || is_linked_tail_slot(id);
+    let follows_upgrades =
+        id == AbilityId::SIDE_GUNNER || id == AbilityId::EMPTY_SOUVENIR || is_linked_tail_slot(id);
     let position = book
         .slots
         .iter()
@@ -74,7 +76,7 @@ fn insert_drafted_extra(book: &mut AbilityBook, id: AbilityId) {
         position,
         AbilityState {
             id,
-            level: 0,
+            level: u8::from(id == AbilityId::EMPTY_SOUVENIR),
             cooldown: 0,
             auto_cast: false,
         },

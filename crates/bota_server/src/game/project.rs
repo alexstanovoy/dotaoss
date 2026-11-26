@@ -1301,6 +1301,10 @@ impl World {
                 | AbilityId::FOCUSED_DETONATE
                 | AbilityId::ILLUMINATE_END
                 | AbilityId::RETURN_SPIRIT
+                | AbilityId::TAME_THE_BEASTS_CRACK
+                | AbilityId::LARGO_SONG_FIGHT_SONG
+                | AbilityId::LARGO_SONG_DOUBLE_TIME
+                | AbilityId::LARGO_SONG_GOOD_VIBRATIONS
         ) || !slot_shown(held)
         {
             return false;
@@ -1314,6 +1318,9 @@ impl World {
         };
         if let Some(effect) = active_effect {
             return held.level > 0 && self.has_effect(entity, effect);
+        }
+        if held.id == AbilityId::SPOTLIGHT && held.level == 0 {
+            return false;
         }
         if !self.drafted_kits.enabled {
             return true;
@@ -1443,6 +1450,7 @@ impl World {
         for _ in 0..shown.len().saturating_sub(cap) {
             if let Some(pos) = shown.iter().rposition(|(_, a)| {
                 a.id == AbilityId::SIDE_GUNNER
+                    || Self::is_souvenir_slot(a.id)
                     || (crate::game::is_conditional_linked_slot(a.id)
                         && a.id != AbilityId::REALITY
                         && crate::game::ability_draft::ad_cancelled_parent(a.id).is_none())
@@ -1518,6 +1526,11 @@ impl World {
                         | AbilityId::FOCUSED_DETONATE
                         | AbilityId::ILLUMINATE_END
                         | AbilityId::RETURN_SPIRIT
+                        | AbilityId::SPOTLIGHT
+                        | AbilityId::TAME_THE_BEASTS_CRACK
+                        | AbilityId::LARGO_SONG_FIGHT_SONG
+                        | AbilityId::LARGO_SONG_DOUBLE_TIME
+                        | AbilityId::LARGO_SONG_GOOD_VIBRATIONS
                 )
             })
         {
@@ -1533,25 +1546,42 @@ impl World {
                 index
             }
         } else {
-            shown.iter().position(|&(at, held)| {
-                at == index
-                    || (casting
-                        && book.slot(index).is_some_and(|action| {
-                            matches!(
-                                (held.id, action.id),
-                                (AbilityId::TIME_WALK, AbilityId::TIME_WALK_REVERSE)
-                                    | (AbilityId::JETPACK, AbilityId::JETPACK_TOGGLE)
-                                    | (AbilityId::REACTIVE_TAZER, AbilityId::REACTIVE_TAZER_STOP)
-                                    | (
-                                        AbilityId::MUTUALLY_ASSURED_DESTRUCTION,
-                                        AbilityId::FOCUSED_DETONATE
+            shown
+                .iter()
+                .enumerate()
+                .position(|(shown_pos, &(at, held))| {
+                    at == index
+                        || (casting
+                            && book.slot(index).is_some_and(|action| {
+                                crate::game::LARGO_SONGS
+                                    .iter()
+                                    .position(|&song| song == action.id)
+                                    == Some(shown_pos)
+                                    || matches!(
+                                        (held.id, action.id),
+                                        (AbilityId::TIME_WALK, AbilityId::TIME_WALK_REVERSE)
+                                            | (AbilityId::JETPACK, AbilityId::JETPACK_TOGGLE)
+                                            | (
+                                                AbilityId::REACTIVE_TAZER,
+                                                AbilityId::REACTIVE_TAZER_STOP
+                                            )
+                                            | (
+                                                AbilityId::MUTUALLY_ASSURED_DESTRUCTION,
+                                                AbilityId::FOCUSED_DETONATE
+                                            )
+                                            | (AbilityId::ILLUMINATE, AbilityId::ILLUMINATE_END)
+                                            | (
+                                                AbilityId::ANCESTRAL_SPIRIT,
+                                                AbilityId::RETURN_SPIRIT
+                                            )
+                                            | (AbilityId::SPIRIT_FORM, AbilityId::SOLAR_BIND)
+                                            | (
+                                                AbilityId::TAME_THE_BEASTS,
+                                                AbilityId::TAME_THE_BEASTS_CRACK
+                                            )
                                     )
-                                    | (AbilityId::ILLUMINATE, AbilityId::ILLUMINATE_END)
-                                    | (AbilityId::ANCESTRAL_SPIRIT, AbilityId::RETURN_SPIRIT)
-                                    | (AbilityId::SPIRIT_FORM, AbilityId::SOLAR_BIND)
-                            )
-                        }))
-            })?
+                            }))
+                })?
         };
         *slot = AbilitySlot(u8::try_from(mapped).ok()?);
         Some(order)
@@ -1569,6 +1599,10 @@ impl World {
             AbilityId::SOLAR_BIND => self.has_spirit_form(entity),
             AbilityId::MOVE_SPIRIT => self.can_move_astral_spirit(entity),
             AbilityId::RETURN_SPIRIT => self.astral_spirit_can_command(entity),
+            AbilityId::TAME_THE_BEASTS_CRACK => self.is_channeling_tame_the_beasts(entity),
+            AbilityId::LARGO_SONG_FIGHT_SONG
+            | AbilityId::LARGO_SONG_DOUBLE_TIME
+            | AbilityId::LARGO_SONG_GOOD_VIBRATIONS => self.is_in_amphibian_rhapsody(entity),
             _ => true,
         }
     }
@@ -1585,6 +1619,10 @@ impl World {
             AbilityId::SOLAR_BIND => self.has_spirit_form(entity),
             AbilityId::MOVE_SPIRIT => self.can_move_astral_spirit(entity),
             AbilityId::RETURN_SPIRIT => self.astral_spirit_can_command(entity),
+            AbilityId::TAME_THE_BEASTS_CRACK => self.is_channeling_tame_the_beasts(entity),
+            AbilityId::LARGO_SONG_FIGHT_SONG
+            | AbilityId::LARGO_SONG_DOUBLE_TIME
+            | AbilityId::LARGO_SONG_GOOD_VIBRATIONS => self.is_in_amphibian_rhapsody(entity),
             _ => true,
         }
     }
@@ -1597,6 +1635,28 @@ impl World {
         index: usize,
     ) -> (usize, &'a crate::game::AbilityState) {
         let original = &book.slots[index];
+        if self.is_in_amphibian_rhapsody(entity) {
+            let song = if self.drafted_kits.enabled {
+                (index < 3 && original.id != AbilityId::AMPHIBIAN_RHAPSODY)
+                    .then(|| crate::game::LARGO_SONGS[index])
+            } else {
+                match original.id {
+                    AbilityId::CATCHY_LICK => Some(AbilityId::LARGO_SONG_FIGHT_SONG),
+                    AbilityId::FROGSTOMP => Some(AbilityId::LARGO_SONG_DOUBLE_TIME),
+                    AbilityId::CROAK_OF_GENIUS => Some(AbilityId::LARGO_SONG_GOOD_VIBRATIONS),
+                    _ => None,
+                }
+            };
+            if let Some(song) = song
+                && let Some(found) = book
+                    .slots
+                    .iter()
+                    .enumerate()
+                    .find(|(_, held)| held.id == song && held.level > 0)
+            {
+                return found;
+            }
+        }
         if original.id == AbilityId::JETPACK
             && self.drafted_kits.enabled
             && self.wears_effect(entity, bota_proto::EffectId::JETPACK)
@@ -1655,6 +1715,9 @@ impl World {
             }
             AbilityId::SPIRIT_FORM if self.drafted_kits.enabled && self.has_spirit_form(entity) => {
                 AbilityId::SOLAR_BIND
+            }
+            AbilityId::TAME_THE_BEASTS if self.is_channeling_tame_the_beasts(entity) => {
+                AbilityId::TAME_THE_BEASTS_CRACK
             }
             AbilityId::WHIRLING_AXES_RANGED
                 if self.is_troll_melee(entity)

@@ -4202,3 +4202,117 @@ fn wave_linked_buttons_swap_in_place_and_queued_casts_use_the_shown_slot() {
     step_ticks(&mut world, 70);
     assert_eq!(world.kotl.wisps.len(), 1);
 }
+
+#[test]
+fn maximal_wave_kits_keep_their_wire_slots_through_swaps() {
+    use AbilityId as A;
+    let picks = vec![
+        Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::RINGMASTER,
+        },
+        Pick {
+            slot: SlotId(1),
+            team: Team::Dire,
+            hero: HeroId::LARGO,
+        },
+    ];
+    let kits = vec![
+        DraftedKit::from_picks(
+            SlotId(0),
+            [A::RAZE_NEAR, A::TAME_THE_BEASTS, A::DEATH_PULSE],
+            A::WHEEL_OF_WONDER,
+        ),
+        DraftedKit::from_picks(
+            SlotId(1),
+            [A::CATCHY_LICK, A::FROGSTOMP, A::CROAK_OF_GENIUS],
+            A::AMPHIBIAN_RHAPSODY,
+        ),
+    ];
+    let mut world = World::new_ability_draft(&ad_match_config(picks, true), &kits).unwrap();
+    let ringmaster = world.seats[0].unit.unwrap();
+    let largo = world.seats[1].unit.unwrap();
+    world.seats[0].upgrades.shard = true;
+    world.seats[1].upgrades.shard = true;
+    set_level_and_skills(&mut world, ringmaster, 18, [4, 4, 4, 3]);
+    set_level_and_skills(&mut world, largo, 18, [4, 4, 4, 3]);
+    let slots = |world: &World, hero| {
+        world
+            .view_full()
+            .units
+            .iter()
+            .find(|unit| unit.id == wire_id(hero))
+            .unwrap()
+            .abilities
+            .iter()
+            .map(|ability| ability.id)
+            .collect::<Vec<_>>()
+    };
+    let mut active = vec![
+        A::RAZE_NEAR,
+        A::TAME_THE_BEASTS,
+        A::DEATH_PULSE,
+        A::WHEEL_OF_WONDER,
+        A::RAZE_MID,
+        A::RAZE_FAR,
+        A::DEATH_SEEKER,
+        A::SPOTLIGHT,
+    ];
+    assert_eq!(slots(&world, ringmaster), active);
+    world.grant_souvenir_charge(ringmaster);
+    world.sync_shard_abilities();
+    assert_eq!(
+        world
+            .abilities
+            .get(ringmaster)
+            .unwrap()
+            .slots
+            .iter()
+            .filter(|held| World::is_souvenir_slot(held.id))
+            .count(),
+        1
+    );
+    assert_eq!(slots(&world, ringmaster), active);
+
+    let at = Vec2::from_ints(9000, 9000);
+    let transform = world.transform.get_mut(ringmaster).unwrap();
+    transform.pos = at;
+    transform.facing = bota_proto::Angle::default();
+    world.transform.get_mut(largo).unwrap().pos = at + Vec2::from_ints(1000, 0);
+    world.settle();
+    crate::game::tests::hero_harness::cast_for(
+        &mut world,
+        0,
+        1,
+        Target::Pos(at + Vec2::from_ints(200, 0)),
+    );
+    step_ticks(&mut world, 10);
+    active[1] = A::TAME_THE_BEASTS_CRACK;
+    assert_eq!(slots(&world, ringmaster), active);
+    crate::game::tests::hero_harness::cast_for(&mut world, 0, 1, Target::None);
+    active[1] = A::TAME_THE_BEASTS;
+    assert_eq!(slots(&world, ringmaster), active);
+
+    assert_eq!(
+        &slots(&world, largo)[..4],
+        &[
+            A::CATCHY_LICK,
+            A::FROGSTOMP,
+            A::CROAK_OF_GENIUS,
+            A::AMPHIBIAN_RHAPSODY
+        ]
+    );
+    crate::game::tests::hero_harness::cast_for(&mut world, 1, 3, Target::None);
+    assert_eq!(
+        &slots(&world, largo)[..4],
+        &[
+            A::LARGO_SONG_FIGHT_SONG,
+            A::LARGO_SONG_DOUBLE_TIME,
+            A::LARGO_SONG_GOOD_VIBRATIONS,
+            A::AMPHIBIAN_RHAPSODY
+        ]
+    );
+    crate::game::tests::hero_harness::cast_for(&mut world, 1, 0, Target::None);
+    assert_eq!(world.groovin_stacks(largo), 1);
+}

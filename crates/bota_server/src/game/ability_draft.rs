@@ -1009,6 +1009,12 @@ pub fn drafted_hero_kit(hero: HeroId, kit: &DraftedKit) -> AbilityBook {
     }
 }
 
+pub(crate) const LARGO_SONGS: [AbilityId; 3] = [
+    AbilityId::LARGO_SONG_FIGHT_SONG,
+    AbilityId::LARGO_SONG_DOUBLE_TIME,
+    AbilityId::LARGO_SONG_GOOD_VIBRATIONS,
+];
+
 pub(crate) fn ad_cancelled_parent(id: AbilityId) -> Option<AbilityId> {
     match id {
         AbilityId::FREEZING_FIELD_STOP => Some(AbilityId::FREEZING_FIELD),
@@ -1031,6 +1037,7 @@ pub(crate) fn optional_ad_slot(id: AbilityId) -> bool {
             | AbilityId::CURSE_OF_THE_FOREST
             | AbilityId::BUNNY_HOP
     ) || situational_ad_button(id)
+        || World::is_souvenir_slot(id)
         || (is_hero_innate(id) && ability_def(id).is_some_and(|def| def.passive))
 }
 
@@ -1096,6 +1103,11 @@ fn expanded_slots(hero: Option<HeroId>, abilities: &[AbilityId]) -> Vec<AbilityS
         push(id, 0);
         if let Some(action) = bota_core::replacement_action(id) {
             push(action, 0);
+        }
+    }
+    if let Some(id) = innate {
+        for &sub in linked_sub_abilities(id) {
+            push(sub, 1);
         }
     }
     slots
@@ -1265,5 +1277,9 @@ pub(crate) const fn is_conditional_linked_slot(id: AbilityId) -> bool {
             | AbilityId::SOLAR_BIND
             | AbilityId::MOVE_SPIRIT
             | AbilityId::RETURN_SPIRIT
+            | AbilityId::TAME_THE_BEASTS_CRACK
+            | AbilityId::LARGO_SONG_FIGHT_SONG
+            | AbilityId::LARGO_SONG_DOUBLE_TIME
+            | AbilityId::LARGO_SONG_GOOD_VIBRATIONS
     )
 }

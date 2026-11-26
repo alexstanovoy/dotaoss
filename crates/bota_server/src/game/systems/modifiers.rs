@@ -483,20 +483,9 @@ impl World {
         } else {
             amount
         };
+        let amount = amount.saturating_add(self.croak_reverb_health_bonus(entity, modifier));
         if is_heal {
-            let healed = super::restoration::heal(
-                entity,
-                Fixed::from_int(amount),
-                None,
-                &self.stats,
-                &mut self.health,
-                &mut self.modifiers,
-            );
-            if let (Some(src), Some(inf)) = (modifier.source, modifier.inflictor)
-                && healed > Fixed::ZERO
-            {
-                self.tell_healed((src, inf), entity, healed.to_int(), 0);
-            }
+            self.heal_periodic_beat(entity, modifier, amount);
         } else {
             let inflictor = if modifier.kind.effect_id() == bota_proto::EffectId::ARCANE_CURSE {
                 Some(Inflictor::Ability(AbilityId::ARCANE_CURSE))
@@ -530,6 +519,22 @@ impl World {
         }
     }
 
+    fn heal_periodic_beat(&mut self, entity: Entity, modifier: &Modifier, amount: i32) {
+        let healed = super::restoration::heal(
+            entity,
+            Fixed::from_int(amount),
+            None,
+            &self.stats,
+            &mut self.health,
+            &mut self.modifiers,
+        );
+        if let (Some(src), Some(inf)) = (modifier.source, modifier.inflictor)
+            && healed > Fixed::ZERO
+        {
+            self.tell_healed((src, inf), entity, healed.to_int(), 0);
+        }
+    }
+
     /// Refreshes derived stats after a health-pool or temp-mana modifier fades so `max_hp` /
     /// `temp_mana` take effect immediately and a living unit's HP stays non-lethal (`>= 1` when
     /// it was `>= 1`, clamped to `<= max_hp`).
@@ -554,9 +559,10 @@ impl World {
         on: Entity,
         polarity: crate::game::Dispel,
         power: crate::game::DispelPower,
-    ) {
+    ) -> bool {
         self.remove_modifiers_where(on, RemovalReason::Dispelled, |m| {
-            !m.kind.undispellable()
+            m.ticks_left != Some(0)
+                && !m.kind.undispellable()
                 && bota_core::effect_def(m.kind.effect_id()).is_some_and(|d| {
                     let harmful = match m.kind {
                         ModifierKind::Stacks {
@@ -582,7 +588,7 @@ impl World {
                             }
                         }
                 })
-        });
+        }) != 0
     }
 
     pub(crate) fn is_debuff_immune(&self, entity: Entity) -> bool {
@@ -832,6 +838,20 @@ impl World {
     /// resistance, down to one tick.
     pub fn put_modifier(&mut self, on: Entity, mut modifier: Modifier) {
         if let Some(ticks) = modifier.ticks_left {
+            let mut ticks = ticks;
+            if !hostile(modifier.kind)
+                && let Some(src) = modifier.source
+                && self.team.get(src) == self.team.get(on)
+            {
+                let amp_pct = self.encore_buff_amp_pct(src);
+                if amp_pct > 0 {
+                    ticks = ((u64::from(ticks) * (100 + amp_pct as u64)) / 100).max(1) as u32;
+                    if let Some(total) = modifier.ticks_total {
+                        modifier.ticks_total =
+                            Some(((u64::from(total) * (100 + amp_pct as u64)) / 100).max(1) as u32);
+                    }
+                }
+            }
             let mut amp = modifier
                 .source
                 .and_then(|s| self.stats.get(s))

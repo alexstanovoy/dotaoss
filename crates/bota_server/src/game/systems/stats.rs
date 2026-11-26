@@ -3964,6 +3964,15 @@ fn resistance_keep<'a>(working: impl Iterator<Item = &'a Modifier>, stat: Stat) 
                 .kind
                 .stat_buff()
                 .map_or(0, |(buff, level)| buff.get(stat, level)),
+            ModifierKind::StatMod {
+                effect: EffectId::LARGO_DOUBLE_TIME_SLOWRES,
+                ..
+            } if stat == Stat::SlowResistPct => {
+                bota_core::heroes::largo::data::LARGO_SONG_DOUBLE_TIME
+                    .value("slow_resistance")
+                    .at(held.cached_radius.unwrap_or(0).clamp(0, 2) as usize)
+                    .int()
+            }
             ModifierKind::Journey { ability, .. } if stat == Stat::SlowResistPct => {
                 bota_core::migration_of(ability).map_or(0, |p| p.slow_resist_pct)
             }

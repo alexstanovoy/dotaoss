@@ -184,6 +184,8 @@ const HEROES: &[(&str, &str)] = &[
     ("npc_dota_hero_tinker", "tinker"),
     ("npc_dota_hero_keeper_of_the_light", "keeper_of_the_light"),
     ("npc_dota_hero_elder_titan", "elder_titan"),
+    ("npc_dota_hero_ringmaster", "ringmaster"),
+    ("npc_dota_hero_largo", "largo"),
 ];
 
 fn hero_keys() -> Vec<&'static str> {
@@ -502,7 +504,14 @@ mod tests {
                 .get("DOTAHeroes")
                 .and_then(|heroes| heroes.get(hero_key))
                 .expect("the hero block");
-            let slotted: std::collections::BTreeSet<&str> = (1..=9)
+            let talent_start = match hero_block.get("AbilityTalentStart") {
+                Some(Kv::Text(start)) => start.trim().parse().expect("first talent slot"),
+                None => crate::hero::DEFAULT_TALENT_START,
+                Some(Kv::Block(_)) => panic!("AbilityTalentStart must be a number"),
+            };
+            let talent_slots = talent_start..talent_start + 8;
+            let slotted: std::collections::BTreeSet<&str> = (1..=crate::hero::MAX_SLOT)
+                .filter(|n| !talent_slots.contains(n))
                 .filter_map(|n| match hero_block.get(&format!("Ability{n}")) {
                     Some(Kv::Text(t)) if !t.trim().is_empty() && t.trim() != "generic_hidden" => {
                         Some(t.trim())
