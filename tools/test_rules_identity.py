@@ -77,7 +77,9 @@ class RulesIdentityBuildTests(unittest.TestCase):
             (tree / "crates/bota_proto/registry/ids.txt").write_text(original_registry)
 
             self.git(tree, "switch", "-qc", "formation")
-            server.write_text(original.replace("ILLUSION_RUNE_COUNT as i32 + 2", "ILLUSION_RUNE_COUNT as i32 + 3"))
+            changed_server = original.replace("count as i32 + 2", "count as i32 + 3", 1)
+            self.assertNotEqual(changed_server, original, "illusion ring spacing probe must mutate illusion.rs")
+            server.write_text(changed_server)
             formation = self.identity(tree)
             self.assertNotEqual(formation, initial, "a server rule must automatically move RULES")
             self.git(tree, "add", ".")
@@ -129,7 +131,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
         registry.write_text(registry.read_text().rstrip() + f"\nitem {item_id} live item_rules_test\n")
 
     def make_tree(self, tree):
-        for crate in ("bota_core", "bota_proto"):
+        for crate in ("bota_core", "bota_proto", "bota_dev_features"):
             shutil.copytree(ROOT / "crates" / crate, tree / "crates" / crate)
         shutil.copytree(ROOT / "crates/bota_server/src", tree / "crates/bota_server/src")
         # These probes change catalogue rows on purpose; an admitted earlier wire pins its catalogue at build time
@@ -153,7 +155,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
         manifest = (ROOT / "Cargo.toml").read_text()
         rest = manifest[manifest.index("[workspace.package]"):]
         (tree / "Cargo.toml").write_text(
-            '[workspace]\nresolver = "3"\nmembers = ["crates/bota_core", "crates/bota_proto", "probe"]\n' + rest
+            '[workspace]\nresolver = "3"\nmembers = ["crates/bota_core", "crates/bota_proto", "crates/bota_dev_features", "probe"]\n' + rest
         )
         shutil.copyfile(ROOT / "Cargo.lock", tree / "Cargo.lock")
         (tree / ".gitignore").write_text("/target/\n")

@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/bota_client_core",
     "crates/bota_core",
+    "crates/bota_derive",
     "crates/bota_dev_features",
     "crates/bota_gym",
     "crates/bota_lua",
@@ -16,6 +17,7 @@ members = [
 default-members = [
     "crates/bota_client_core",
     "crates/bota_core",
+    "crates/bota_derive",
     "crates/bota_proto",
     "crates/bota_replay",
     "crates/bota_server",
@@ -42,6 +44,7 @@ getrandom = { version = "=0.4.3", default-features = false }
 luagee = { version = "0.1.1", default-features = false }
 bota_client_core = { path = "crates/bota_client_core" }
 bota_core = { path = "crates/bota_core" }
+bota_derive = { path = "crates/bota_derive" }
 bota_proto = { path = "crates/bota_proto" }
 bota_radovid = { path = "crates/bota_radovid" }
 bota_replay = { path = "crates/bota_replay" }

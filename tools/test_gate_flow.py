@@ -63,6 +63,7 @@ class GateFlow(unittest.TestCase):
         for name in ("gate.sh", "precheck.sh", "stamp.sh", "steps.sh"):
             self.write(f"tools/{name}", (TOOLS / name).read_text(), executable=True)
         self.write("tools/test_groups.py", GROUPS)
+        self.write("tools/feature_forks.py", "import sys\nsys.exit(0)\n")
         self.write("tools/ignored_audit.sh", "#!/bin/sh\n", executable=True)
         self.write("fuzz/fuzz.sh", '#!/bin/sh\necho "fuzz.sh $*" >> "$FLOW_TRACE"\n[ -z "$FLOW_FUZZ_FAILS" ]\n', executable=True)
         self.write("crates/bota_lua/fuzz/fuzz.sh", '#!/bin/sh\necho "lua-fuzz.sh $*" >> "$FLOW_TRACE"\n[ -z "$FLOW_LUA_FUZZ_FAILS" ]\n', executable=True)

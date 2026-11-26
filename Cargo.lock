@@ -217,6 +217,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bota_derive"
+version = "0.1.0"
+dependencies = [
+ "bota_dev_features",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "bota_dev_features"
 version = "0.1.0"
 dependencies = [

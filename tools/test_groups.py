@@ -27,6 +27,7 @@ full check's: it is the quick check while working, and the full one stays the me
 """
 
 import argparse
+import functools
 import hashlib
 import json
 import math
@@ -429,6 +430,27 @@ def target_name(target: dict) -> str:
     return f"{kind}:{target['name']}"
 
 
+@functools.lru_cache(maxsize=1)
+def rust_lib_dirs() -> tuple[str, ...]:
+    """Shared-library directories cargo puts on LD_LIBRARY_PATH so proc-macro unit test binaries find libstd."""
+    dirs: list[str] = []
+    for flag in ("target-libdir", "sysroot"):
+        got = subprocess.run(["rustc", "--print", flag], capture_output=True, text=True, check=True).stdout.strip()
+        path = Path(got) / "lib" if flag == "sysroot" else Path(got)
+        if str(path) not in dirs:
+            dirs.append(str(path))
+    return tuple(dirs)
+
+
+def test_binary_ld_path(executable: Path, current: str | None = None) -> str:
+    """LD_LIBRARY_PATH value matching cargo test: target deps dir, rustc target-libdir, sysroot/lib, then existing."""
+    entries: list[str] = []
+    for part in (str(executable.parent), *rust_lib_dirs(), *(current.split(os.pathsep) if current else ())):
+        if part and part not in entries:
+            entries.append(part)
+    return os.pathsep.join(entries)
+
+
 def list_build(crates: dict[str, Crate], build: Build) -> Listed:
     """Builds the test targets of `build` and asks each for its tests (libtest's `--list`), the doc tests too."""
     if build.profile == UNITTEST:
@@ -453,7 +475,8 @@ def list_build(crates: dict[str, Crate], build: Build) -> Listed:
         name = target_name(target)
         if name.startswith("test:") and target["name"] in crate.harnessless:
             raise Failure(f"{build.crate}: test target {target['name']} has `harness = false`; it cannot be listed, so no group can hold it")
-        listing = subprocess.run([message["executable"], "--list", "--format", "terse"], cwd=ROOT / crate.directory, capture_output=True, text=True, check=True)
+        list_env = os.environ | {"LD_LIBRARY_PATH": test_binary_ld_path(Path(message["executable"]), os.environ.get("LD_LIBRARY_PATH"))}
+        listing = subprocess.run([message["executable"], "--list", "--format", "terse"], cwd=ROOT / crate.directory, env=list_env, capture_output=True, text=True, check=True)
         listed.tests[name] = tests_of(listing.stdout)
         listed.roots[name] = Path(target["src_path"])
         listed.executables[name] = Path(message["executable"])
@@ -1489,8 +1512,15 @@ def invocation(crates: dict[str, Crate], listed: Listed, target: Target, owners:
         command = cargo_test(crates, build) + ["--doc", "--", *target.filters, *target.args]
         return Invocation(key, command, ROOT, env, expected, owners)
     crate = crates[build.crate]
-    # as `cargo test` runs a test binary: from its crate's directory, told where that is
-    env |= {"CARGO_MANIFEST_DIR": str(ROOT / crate.directory), "CARGO_PKG_NAME": crate.name}
+    # as `cargo test` runs a test binary: from its crate's directory, told where that is, with rustc's shared libs
+    env |= {
+        "CARGO_MANIFEST_DIR": str(ROOT / crate.directory),
+        "CARGO_PKG_NAME": crate.name,
+        "LD_LIBRARY_PATH": test_binary_ld_path(
+            listed.executables[target.name],
+            env.get("LD_LIBRARY_PATH") or os.environ.get("LD_LIBRARY_PATH"),
+        ),
+    }
     # Libtest applies --exact to both filters and --skip. Expand the already selected
     # names so substring group filters retain their meaning without suppressing name prefixes.
     command = [str(listed.executables[target.name]), "--exact", *selected, *target.args, *local_args, *skips]

@@ -738,5 +738,18 @@ class Changes(unittest.TestCase):
         self.assertEqual(test_groups.changed("HEAD~1")[1], ["new.rs", "old.rs"])
 
 
+class TestBinaryLdPathTest(unittest.TestCase):
+    def test_prepends_deps_and_rustc_lib_dirs_preserving_existing_entries(self):
+        with patch.object(test_groups, "rust_lib_dirs", return_value=("/rust/target-lib", "/rust/sysroot/lib")):
+            got = test_groups.test_binary_ld_path(
+                Path("/build/deps/bota_derive-abc"),
+                "/custom/lib:/rust/target-lib:/other/lib",
+            )
+        self.assertEqual(
+            got.split(os.pathsep),
+            ["/build/deps", "/rust/target-lib", "/rust/sysroot/lib", "/custom/lib", "/other/lib"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

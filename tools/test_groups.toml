@@ -17,6 +17,7 @@
 
 [crate.bota_proto]
 [crate.bota_core]
+[crate.bota_derive]
 [crate.bota_replay]
 
 [crate.bota_lua]
@@ -270,7 +271,7 @@ groups = ["game_movement", "game_combat", "game_neutrals"]
 
 [[group]]
 name = "game_world"
-about = "the world's frame: the entity tables, the fingerprint, handles and ids, order delay, the core rules"
+about = "the world's frame: the entity tables, the fingerprint and its derives, handles and ids, order delay, the core rules"
 paths = [
     "crates/bota_server/src/game/tests/hash.rs",
     "crates/bota_server/src/game/tests/ids.rs",
@@ -292,7 +293,7 @@ tests = [{ crate = "bota_server", target = "lib", filters = [
     "game::tests::core_rules::",
     "game::components::tests::validation::",
     "game::components::tests::protocol::",
-] }]
+] }, { crate = "bota_derive" }]
 
 [[group]]
 name = "game_determinism"
