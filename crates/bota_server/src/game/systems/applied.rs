@@ -491,7 +491,17 @@ impl World {
         } else {
             item_def(id).map_or(0, |def| def.cooldown)
         };
-        self.cooldown_after_rate(entity, base)
+        let after_rate = self.cooldown_after_rate(entity, base);
+        let eureka_pct = self.eureka_item_cdr_pct(entity);
+        if eureka_pct > 0 && after_rate > 0 {
+            ((u64::from(after_rate) * u64::from((100 - eureka_pct).max(1) as u32)) / 100) as u32
+        } else {
+            after_rate
+        }
+    }
+
+    pub(super) fn mana_loss_rate(&self, entity: Entity) -> i32 {
+        self.rate_of(Some(entity), |stats| stats.mana_loss_rate_bp)
     }
 
     /// A base mana cost after the entity's mana cost rate.
@@ -552,4 +562,12 @@ pub(super) fn ability_value_at_hero_level(
         }
     }
     out
+}
+
+/// Scale a mana drain before limiting it to the target's current mana.
+pub(super) fn mana_loss_after(amount: Fixed, rate: i32) -> Fixed {
+    Fixed {
+        raw: (i64::from(amount.raw) * i64::from(rate) / i64::from(rules::NOMINAL_BP))
+            .clamp(0, i64::from(i32::MAX)) as i32,
+    }
 }

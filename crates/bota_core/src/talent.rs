@@ -515,6 +515,7 @@ pub enum StatTalent {
     SpellAmp(i32),
     SpellAoe(i32),
     CooldownReduction(i32),
+    ManaReduction(i32),
     StatusResistance(i32),
     SlowResistance(i32),
     NightVision(i32),
@@ -581,6 +582,8 @@ pub fn stat_talent_of_data(data: &crate::AbilityData) -> Option<StatTalent> {
         StatTalent::SpellAoe
     } else if suffix_is_digits("special_bonus_cooldown_reduction_") {
         StatTalent::CooldownReduction
+    } else if suffix_is_digits("special_bonus_mana_reduction_") {
+        StatTalent::ManaReduction
     } else if suffix_is_digits("special_bonus_status_resistance_") {
         StatTalent::StatusResistance
     } else if suffix_is_digits("special_bonus_slow_resistance_") {

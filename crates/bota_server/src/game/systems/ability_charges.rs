@@ -156,7 +156,17 @@ impl World {
     }
 
     pub(crate) fn clear_ability_charges(&mut self, unit: Entity) {
-        self.ability_charges.0.retain(|slot| slot.unit != unit);
+        self.clear_matching_ability_charges(unit, |_| true);
+    }
+
+    pub(crate) fn clear_matching_ability_charges(
+        &mut self,
+        unit: Entity,
+        allowed: impl Fn(AbilityId) -> bool,
+    ) {
+        self.ability_charges
+            .0
+            .retain(|slot| !(slot.unit == unit && allowed(slot.ability)));
     }
 
     pub(crate) fn tick_ability_charges(&mut self) {

@@ -63,19 +63,58 @@ impl World {
     }
 
     pub(crate) fn refresh_cooldowns(&mut self, unit: Entity, items: bool) -> bool {
+        self.refresh_allowed_cooldowns(unit, items, |id| {
+            id != bota_proto::AbilityId::CEASELESS_DIRGE
+        })
+    }
+
+    pub(super) fn refresh_allowed_cooldowns(
+        &mut self,
+        unit: Entity,
+        items: bool,
+        allowed: impl Fn(bota_proto::AbilityId) -> bool,
+    ) -> bool {
+        use bota_proto::AbilityId;
         if let Some(book) = self.abilities.get_mut(unit) {
             for state in &mut book.slots {
-                state.cooldown = 0;
+                if allowed(state.id) {
+                    state.cooldown = 0;
+                }
             }
         }
-        self.death_prophet.refresh_charges(unit);
-        self.refresh_shadow_demon_charges(unit);
-        self.refresh_earthshock_charges(unit);
-        self.refresh_muerta_charges(unit);
-        self.refresh_tiny_charges(unit);
-        self.refresh_hoodwink_charges(unit);
-        self.refresh_broodmother_charges(unit);
-        self.clear_ability_charges(unit);
+        self.death_prophet.refresh_matching_charges(unit, &allowed);
+        if allowed(AbilityId::SHRAPNEL) {
+            self.sniper
+                .shrapnel_charges
+                .retain(|charge| charge.owner != unit);
+        }
+        if allowed(AbilityId::POUNCE) {
+            self.slark
+                .pounce_charges
+                .retain(|charge| charge.unit != unit);
+        }
+        if allowed(AbilityId::DISRUPTION) || allowed(AbilityId::DEMONIC_PURGE) {
+            self.refresh_shadow_demon_charges(unit);
+        }
+        if allowed(AbilityId::EARTHSHOCK) {
+            self.refresh_earthshock_charges(unit);
+        }
+        if allowed(AbilityId::THE_CALLING) || allowed(AbilityId::DEAD_SHOT) {
+            self.refresh_muerta_charges(unit);
+        }
+        if allowed(AbilityId::TINY_TOSS) {
+            self.refresh_tiny_charges(unit);
+        }
+        if allowed(AbilityId::HOODWINK_SCURRY) {
+            self.refresh_hoodwink_charges(unit);
+        }
+        if allowed(AbilityId::SPIN_WEB) || allowed(AbilityId::STICKY_SNARE) {
+            self.refresh_broodmother_charges(unit);
+        }
+        if allowed(AbilityId::PROXIMITY_MINES) {
+            self.refresh_proximity_mine_charges(unit);
+        }
+        self.clear_matching_ability_charges(unit, &allowed);
         if items && let Some(bag) = self.inventory.get_mut(unit) {
             for stack in bag.every_stack_mut() {
                 if !item_def(stack.id)

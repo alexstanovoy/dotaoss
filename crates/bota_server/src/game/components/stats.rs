@@ -88,6 +88,8 @@ pub struct Stats {
     /// Scale on every mana cost it pays, in basis points where 10_000 is
     /// nominal.
     pub mana_cost_rate_bp: i32,
+    /// Scale on involuntary mana loss, in basis points.
+    pub mana_loss_rate_bp: i32,
     /// Chance an attack at it misses: every source of it stacked as Dota
     /// stacks evasion.
     pub evasion: Odds,

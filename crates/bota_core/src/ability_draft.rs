@@ -94,6 +94,8 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::REEL_IN_AD
             | AbilityId::SONG_OF_THE_SIREN_CANCEL
             | AbilityId::DESTROY_SPIN_WEB
+            | AbilityId::REACTIVE_TAZER_STOP
+            | AbilityId::KEEN_TELEPORT
     )
 }
 
@@ -200,6 +202,8 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::WHIRLING_AXES_RANGED => &[AbilityId::WHIRLING_AXES_MELEE],
         AbilityId::ENSNARE => &[AbilityId::REEL_IN_AD],
         AbilityId::SONG_OF_THE_SIREN => &[AbilityId::SONG_OF_THE_SIREN_CANCEL],
+        AbilityId::REACTIVE_TAZER => &[AbilityId::REACTIVE_TAZER_STOP],
+        AbilityId::REARM => &[AbilityId::KEEN_TELEPORT],
         _ => &[],
     }
 }
@@ -248,6 +252,7 @@ pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::SHAPESHIFT => Some(AbilityId::WOLF_BITE),
         AbilityId::PRIMAL_ROAR => Some(AbilityId::SUMMON_THUNDERHIDE),
         AbilityId::SPAWN_SPIDERLINGS => Some(AbilityId::STICKY_SNARE),
+        AbilityId::PROXIMITY_MINES => Some(AbilityId::MINEFIELD_SIGN),
         _ => None,
     }
 }
@@ -297,6 +302,8 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::UNTOUCHABLE => Some(AbilityId::BUNNY_HOP),
         AbilityId::GYROSHELL => Some(AbilityId::ROLLUP),
         AbilityId::SUNDER => Some(AbilityId::DEMON_ZEAL),
+        AbilityId::REARM => Some(AbilityId::WARP_GRENADE),
+        AbilityId::MUTUALLY_ASSURED_DESTRUCTION => Some(AbilityId::FOCUSED_DETONATE),
         _ => None,
     }
 }
@@ -1458,6 +1465,42 @@ mod tests {
         assert_eq!(
             scepter_granted_ability(AbilityId::SPAWN_SPIDERLINGS),
             Some(AbilityId::STICKY_SNARE)
+        );
+        let techies = draftable_kit(HeroId::TECHIES).expect("techies pool");
+        assert_eq!(
+            techies.basics,
+            [
+                AbilityId::STICKY_BOMB,
+                AbilityId::REACTIVE_TAZER,
+                AbilityId::BLAST_OFF,
+            ]
+        );
+        assert_eq!(techies.ultimate, AbilityId::PROXIMITY_MINES);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::REACTIVE_TAZER),
+            &[AbilityId::REACTIVE_TAZER_STOP]
+        );
+        assert_eq!(
+            scepter_granted_ability(AbilityId::PROXIMITY_MINES),
+            Some(AbilityId::MINEFIELD_SIGN)
+        );
+        let tinker = draftable_kit(HeroId::TINKER).expect("tinker pool");
+        assert_eq!(
+            tinker.basics,
+            [
+                AbilityId::LASER,
+                AbilityId::MARCH_OF_THE_MACHINES,
+                AbilityId::DEPLOY_TURRETS,
+            ]
+        );
+        assert_eq!(tinker.ultimate, AbilityId::REARM);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::REARM),
+            &[AbilityId::KEEN_TELEPORT]
+        );
+        assert_eq!(
+            shard_granted_ability(AbilityId::REARM),
+            Some(AbilityId::WARP_GRENADE)
         );
     }
 }

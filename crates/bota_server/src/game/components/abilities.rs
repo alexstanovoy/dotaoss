@@ -173,6 +173,9 @@ impl AbilityBook {
         let group = learn_group(self.slots[slot].id);
         for held in &mut self.slots {
             if learn_group(held.id) == group {
+                if held.id == AbilityId::KEEN_TELEPORT && held.level == 0 {
+                    held.cooldown = bota_core::heroes::tinker::KEEN_STARTING_COOLDOWN;
+                }
                 held.level += 1;
             }
         }
@@ -187,7 +190,11 @@ impl AbilityBook {
                     && let Some(held) = self.slots.iter_mut().find(|held| held.id == child)
                     && let Some(def) = ability_def(child)
                 {
-                    held.level = parent.level.min(def.max_level);
+                    let next = parent.level.min(def.max_level);
+                    if held.id == AbilityId::KEEN_TELEPORT && held.level == 0 && next > 0 {
+                        held.cooldown = bota_core::heroes::tinker::KEEN_STARTING_COOLDOWN;
+                    }
+                    held.level = next;
                 }
             }
         }

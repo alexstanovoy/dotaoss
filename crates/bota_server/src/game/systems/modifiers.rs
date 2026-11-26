@@ -152,6 +152,11 @@ impl World {
 
     /// Runs per-modifier cleanup hooks whenever a modifier leaves `unit`.
     fn on_modifier_removed(&mut self, unit: Entity, removed: &Modifier, reason: RemovalReason) {
+        if removed.kind.effect_id() == bota_proto::EffectId::REACTIVE_TAZER
+            && let Some(caster) = removed.source
+        {
+            self.reactive_tazer_removed(unit, caster, reason);
+        }
         if let ModifierKind::Barrier {
             effect: bota_proto::EffectId::REACTIVE_ARMOR_BOMB,
             remaining,

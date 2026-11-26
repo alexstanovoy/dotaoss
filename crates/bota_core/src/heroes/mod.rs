@@ -119,9 +119,11 @@ pub mod spectre;
 pub mod spirit_breaker;
 pub mod storm_spirit;
 pub mod sven;
+pub mod techies;
 pub mod templar_assassin;
 pub mod terrorblade;
 pub mod tidehunter;
+pub mod tinker;
 pub mod tiny;
 pub mod treant;
 pub mod troll_warlord;
@@ -263,6 +265,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     lycan::HERO,
     beastmaster::HERO,
     broodmother::HERO,
+    techies::HERO,
+    tinker::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

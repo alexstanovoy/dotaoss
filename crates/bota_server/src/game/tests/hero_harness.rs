@@ -150,6 +150,19 @@ impl HeroTestFixture {
         cast_for(&mut self.world, slot, ability, target);
     }
 
+    #[track_caller]
+    pub fn cast_projected(&mut self, unit: Entity, id: bota_proto::AbilityId, target: Target) {
+        let seat = self.world.owner.get(unit).unwrap().0;
+        let order = Order::Cast {
+            slot: projected_slot(&self.world, unit, id),
+            target,
+        };
+        self.world
+            .validate_order(SlotId(seat), None, &order)
+            .unwrap();
+        self.order(seat, order);
+    }
+
     pub fn use_item(&mut self, player_slot: u8, item_slot: u8, target: Target) {
         self.order(
             player_slot,
@@ -194,6 +207,26 @@ impl HeroTestFixture {
     pub fn wears(&self, entity: Entity, kind: ModifierKind) -> bool {
         self.world.wears(entity, kind)
     }
+}
+
+#[track_caller]
+pub(crate) fn projected_slot(
+    world: &World,
+    unit: Entity,
+    id: bota_proto::AbilityId,
+) -> AbilitySlot {
+    let view = world.view_full();
+    let unit = view
+        .units
+        .iter()
+        .find(|view| view.id == wire_id(unit))
+        .unwrap();
+    let index = unit
+        .abilities
+        .iter()
+        .position(|ability| ability.id == id)
+        .unwrap_or_else(|| panic!("ability {id:?} missing from projection"));
+    AbilitySlot(index as u8)
 }
 
 pub(crate) fn spawn_seated(

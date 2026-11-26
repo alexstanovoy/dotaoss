@@ -178,7 +178,11 @@ impl World {
                         } else if let Some(&(_, parent_lvl)) =
                             linked_levels.iter().find(|&&(sub, _)| sub == slot.id)
                         {
-                            slot.level = parent_lvl.min(def.max_level);
+                            let next = parent_lvl.min(def.max_level);
+                            if slot.id == AbilityId::KEEN_TELEPORT && slot.level == 0 && next > 0 {
+                                slot.cooldown = bota_core::heroes::tinker::KEEN_STARTING_COOLDOWN;
+                            }
+                            slot.level = next;
                         }
                     }
                 }

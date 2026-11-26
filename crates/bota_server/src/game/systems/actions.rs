@@ -173,25 +173,53 @@ impl World {
                 &bota_core::heroes::beastmaster::data::BEASTMASTER_PRIMAL_ROAR,
                 "AbilityCastRange",
             ),
+            Ab::PROXIMITY_MINES => {
+                let data = &bota_core::heroes::techies::data::TECHIES_LAND_MINES;
+                let base = data.cast_range.first().copied().unwrap_or(450);
+                return Some(base + self.ab_int(caster, data, "cast_range_scepter_bonus", level));
+            }
+            Ab::MUTUALLY_ASSURED_DESTRUCTION => {
+                return Some(self.ab_int(
+                    caster,
+                    &bota_core::heroes::techies::data::TECHIES_MUTUALLY_ASSURED_DESTRUCTION,
+                    "AbilityCastRange",
+                    0,
+                ));
+            }
             _ => return None,
         };
         Some(self.ab_int(caster, data, key, level))
     }
 
     /// A cast range of `range` lengthened by what `entity` carries ([`bota_core::lengthened_reach`]),
-    /// then reduced by Bane's Enfeeble percentage cast range reduction if active.
+    /// then reduced by Bane's Enfeeble or Tinker's Warp Flare percentage cast range reduction.
     pub(crate) fn reach_of(&self, entity: Entity, range: i32) -> i32 {
         let bonus = self
             .stats
             .get(entity)
             .map_or(0, |stats| stats.cast_range_bonus);
-        let reach = bota_core::lengthened_reach(range, bonus);
+        let mut reach = bota_core::lengthened_reach(range, bonus);
         let cut_pct = self.enfeeble_cast_range_reduction_pct(entity);
         if cut_pct > 0 && reach > 0 {
-            (i64::from(reach) * i64::from(100 - cut_pct) / 100) as i32
-        } else {
-            reach
+            reach = (i64::from(reach) * i64::from(100 - cut_pct) / 100) as i32;
         }
+        let warped = self.modifiers.get(entity).is_some_and(|m| {
+            let immune = crate::game::has_debuff_immunity(m);
+            m.active().any(|h| {
+                !crate::game::modifier_suppressed_by_immunity(h, immune)
+                    && h.kind.effect_id() == bota_proto::EffectId::TINKER_WARP_GRENADE
+            })
+        });
+        if warped {
+            let red = bota_core::heroes::tinker::data::TINKER_WARP_GRENADE
+                .value("range_reduction")
+                .first()
+                .int()
+                .clamp(0, 100);
+            reach = (i64::from(reach) * i64::from(100 - red) / 100)
+                .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+        }
+        reach
     }
 
     /// Effective base cast range of `id` for `entity` at `level` (1-based),
@@ -1887,7 +1915,9 @@ impl World {
                 let base = self
                     .fiends_gate_channel_ticks(entity, id, target)
                     .unwrap_or_else(|| self.ability_duration(entity, id, level));
-                let duration = if def.resisted_channel {
+                let duration = if id == bota_proto::AbilityId::KEEN_TELEPORT {
+                    self.keen_channel_ticks(entity, base)
+                } else if def.resisted_channel {
                     self.channel_duration(entity, target, def, base)
                 } else {
                     base

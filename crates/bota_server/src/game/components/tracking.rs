@@ -151,6 +151,7 @@ pub enum TrackingPayload {
         reflected: bool,
     },
     Spiderlings(crate::game::SpiderlingPayload),
+    WarpFlare(crate::game::WarpFlare),
     SpellHit {
         ability: bota_proto::AbilityId,
         damage: i32,
@@ -194,6 +195,7 @@ impl TrackingPayload {
             Self::RocketBarrage { .. } => Inflictor::Ability(AbilityId::ROCKET_BARRAGE),
             Self::SplinterBlast { .. } => Inflictor::Ability(AbilityId::SPLINTER_BLAST),
             Self::Spiderlings(_) => Inflictor::Ability(AbilityId::SPAWN_SPIDERLINGS),
+            Self::WarpFlare(_) => Inflictor::Ability(AbilityId::WARP_GRENADE),
             Self::SpellHit { ability, .. } => Inflictor::Ability(ability),
         }
     }
@@ -483,6 +485,10 @@ impl StateHash for TrackingPayload {
             Self::Spiderlings(payload) => {
                 fnv.u8(0x49);
                 payload.state_hash(fnv);
+            }
+            Self::WarpFlare(warp) => {
+                fnv.u8(0x57);
+                warp.state_hash(fnv);
             }
         }
     }

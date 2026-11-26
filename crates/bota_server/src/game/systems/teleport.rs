@@ -32,31 +32,18 @@ impl World {
     ) -> Option<(Entity, Vec2)> {
         let side = self.team.get(user).copied()?;
         let fountain = fountain_pos(self.map, side);
-        let (building, clicked) = match target {
-            Target::Pos(pos) => {
-                let building = self.nearest_scroll_target(user, side, pos)?;
-                (building, pos)
+        let (building, clicked) = if target == Target::None {
+            let from = self.pos(user)?;
+            if !bota_core::may_scroll_to_fountain(from, fountain) {
+                return None;
             }
-            Target::Unit(id) => {
-                let building = self.of_wire(id)?;
-                if !self.takes_scroll_from(user, building, side) {
-                    return None;
-                }
-                let at = self.pos(building)?;
-                (building, at)
-            }
-            Target::Vector { .. } | Target::VectorUnit { .. } => return None,
-            Target::None => {
-                let from = self.pos(user)?;
-                if !bota_core::may_scroll_to_fountain(from, fountain) {
-                    return None;
-                }
-                let building = self.entities.iter().find(|entity| {
-                    self.kind.get(*entity) == Some(&UnitKind::Fountain)
-                        && self.takes_scrolls_of(*entity, side)
-                })?;
-                (building, self.pos(building)?)
-            }
+            let building = self.entities.iter().find(|entity| {
+                self.kind.get(*entity) == Some(&UnitKind::Fountain)
+                    && self.takes_scrolls_of(*entity, side)
+            })?;
+            (building, self.pos(building)?)
+        } else {
+            self.teleport_anchor(target, |entity| self.takes_scroll_from(user, entity, side))?
         };
         let aim = self.scroll_aim(user, building, clicked, scroll)?;
         Some((building, self.open_landing_for(user, aim)?))
@@ -98,23 +85,25 @@ impl World {
         }
     }
 
-    /// The standing allied TP target nearest a spot, the first in slot order
-    /// of those equally near.
-    fn nearest_scroll_target(&self, user: Entity, side: Team, to: Vec2) -> Option<Entity> {
-        let mut best: Option<(i64, Entity)> = None;
-        for entity in self.entities.iter() {
-            if !self.takes_scroll_from(user, entity, side) {
-                continue;
+    pub(super) fn teleport_anchor(
+        &self,
+        target: Target,
+        eligible: impl Fn(Entity) -> bool,
+    ) -> Option<(Entity, Vec2)> {
+        match target {
+            Target::Pos(clicked) => self
+                .entities
+                .iter()
+                .filter(|&entity| eligible(entity))
+                .filter_map(|entity| Some((self.pos(entity)?.distance_squared(clicked), entity)))
+                .min_by_key(|&(distance, entity)| (distance, entity.index().0))
+                .map(|(_, entity)| (entity, clicked)),
+            Target::Unit(id) => {
+                let entity = self.of_wire(id).filter(|&entity| eligible(entity))?;
+                Some((entity, self.pos(entity)?))
             }
-            let Some(at) = self.pos(entity) else {
-                continue;
-            };
-            let far = at.distance_squared(to);
-            if best.is_none_or(|(nearest, _)| far < nearest) {
-                best = Some((far, entity));
-            }
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => None,
         }
-        best.map(|(_, entity)| entity)
     }
 
     /// A click inside minimum reach lands beyond the building's hull. A click
@@ -126,13 +115,25 @@ impl World {
         clicked: Vec2,
         scroll: Scroll,
     ) -> Option<Vec2> {
-        let centre = self.pos(building)?;
-        let near = rules::units(scroll.min_distance);
-        let far = rules::units(if self.kind.get(building) == Some(&UnitKind::Outpost) {
+        let maximum = if self.kind.get(building) == Some(&UnitKind::Outpost) {
             scroll.max_distance.min(OUTPOST_SCROLL_MAX_DISTANCE)
         } else {
             scroll.max_distance
-        });
+        };
+        self.teleport_aim(caster, building, clicked, scroll.min_distance, maximum)
+    }
+
+    pub(super) fn teleport_aim(
+        &self,
+        caster: Entity,
+        building: Entity,
+        clicked: Vec2,
+        minimum: i32,
+        maximum: i32,
+    ) -> Option<Vec2> {
+        let centre = self.pos(building)?;
+        let near = rules::units(minimum);
+        let far = rules::units(maximum);
         let span = centre.distance_squared(clicked);
         let toward = if clicked == centre {
             self.pos(caster)?
@@ -389,7 +390,6 @@ impl World {
             return false;
         };
         let actual_channel = self.teleport_channel_ticks_for(user, building, landing, channel);
-        let lands = self.tick + actual_channel;
         let slot = self.seats[seat].slot;
         let side = self.seats[seat].team;
         let now = self.tick;
@@ -408,6 +408,21 @@ impl World {
                 started: now,
             });
         }
+        self.begin_teleport_at(user, building, landing, actual_channel, scroll.sight_radius)
+    }
+
+    pub(super) fn begin_teleport_at(
+        &mut self,
+        user: Entity,
+        building: Entity,
+        landing: Vec2,
+        duration: u32,
+        sight_radius: i32,
+    ) -> bool {
+        let Some(seat) = self.seat_of(user) else {
+            return false;
+        };
+        let lands = self.tick + duration;
         self.seats[seat].teleport = Some(Teleport {
             building,
             landing,
@@ -415,7 +430,7 @@ impl World {
             lands,
             live: true,
             sight_until: lands + rules::SCROLL_SIGHT_LINGER_TICKS,
-            sight_radius: scroll.sight_radius,
+            sight_radius,
         });
         true
     }
@@ -455,20 +470,26 @@ impl World {
         } else {
             teleport.landing
         };
+        if self.finish_teleport_at(user, aim) {
+            if self.travel_boots_tier(user) == 0 {
+                self.spend_charge(user, slot);
+            }
+            self.on_ally_teleport_raid_boss(user, false);
+        }
+    }
+
+    pub(super) fn finish_teleport_at(&mut self, user: Entity, aim: Vec2) -> bool {
         let landing = self.open_landing_for(user, aim);
         self.end_teleport(user, landing.is_some());
         let Some(landing) = landing else {
-            return;
+            return false;
         };
         if let Some(at) = self.transform.get_mut(user) {
             at.pos = landing;
         }
         self.forget_walk(user);
         self.set_order(user, UnitOrder::Idle);
-        if self.travel_boots_tier(user) == 0 {
-            self.spend_charge(user, slot);
-        }
-        self.on_ally_teleport_raid_boss(user, false);
+        true
     }
 
     /// Ends a channel under way, telling both sides on this tick whether the
@@ -560,7 +581,7 @@ impl World {
             .collect()
     }
 
-    fn teleport_of(&self, user: Entity) -> Option<Teleport> {
+    pub(super) fn teleport_of(&self, user: Entity) -> Option<Teleport> {
         self.seats[self.seat_of(user)?].teleport
     }
 }

@@ -400,6 +400,9 @@ impl World {
         if ability.id == AbilityId::BRISTLEBACK && !self.has_scepter(entity) {
             return Some(RejectReason::NotCastable);
         }
+        if ability.id == AbilityId::MUTUALLY_ASSURED_DESTRUCTION && !self.has_shard(entity) {
+            return Some(RejectReason::NotCastable);
+        }
         if ability.id == AbilityId::ECLIPSE
             && !self.drafted_kits.enabled
             && self.carried_level(entity, AbilityId::LUCENT_BEAM) == 0

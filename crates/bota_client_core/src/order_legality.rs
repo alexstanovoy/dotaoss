@@ -461,6 +461,9 @@ impl OrderContext<'_> {
         let Some(def) = bota_core::ability_def(ability.id) else {
             return ready;
         };
+        if ability.id == bota_proto::AbilityId::KEEN_TELEPORT {
+            return self.keen_conveyance(body, ability.level, target, ready);
+        }
         let ally_nova = ability.id == bota_proto::AbilityId::SUPERNOVA
             && ability.aim == bota_proto::Aim::Unit
             && matches!(target, Target::Unit(_));
@@ -544,6 +547,34 @@ impl OrderContext<'_> {
             }
         }
         ready
+    }
+
+    fn keen_conveyance(
+        &self,
+        body: &UnitView,
+        rank: u8,
+        target: Target,
+        ready: Verdict,
+    ) -> Verdict {
+        let id = match target {
+            Target::Pos(_) => return ready.and(Verdict::Unknown(UnknownReason::HiddenState)),
+            Target::Unit(id) if self.seen(id) => id,
+            Target::Unit(_) => return Verdict::Illegal(RejectReason::UnknownTarget),
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => {
+                return Verdict::Illegal(RejectReason::WrongTargetKind);
+            }
+        };
+        let Some(mark) = self.unit(id) else {
+            return ready.and(Verdict::Unknown(UnknownReason::HiddenState));
+        };
+        if mark.id == body.id
+            || mark.team != body.team
+            || mark.hp <= 0
+            || !bota_core::heroes::tinker::keen_destination_kind(mark.kind, rank)
+        {
+            return Verdict::Illegal(RejectReason::WrongTargetKind);
+        }
+        ready.and(Verdict::Unknown(UnknownReason::HiddenState))
     }
 
     /// Checks admission of [`Order::Use`] for [`ItemSlot::NEUTRAL`] given whether neutral items

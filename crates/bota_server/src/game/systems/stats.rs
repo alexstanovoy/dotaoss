@@ -378,6 +378,12 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                                 .clamp(-rules::NOMINAL_BP, rules::NOMINAL_BP);
                             now.cooldown_rate_bp = cut_rate(now.cooldown_rate_bp, cut_bp);
                         }
+                        StatTalent::ManaReduction(v) => {
+                            let cut_bp = (v * rules::NOMINAL_BP / 100)
+                                .clamp(-rules::NOMINAL_BP, rules::NOMINAL_BP);
+                            now.mana_cost_rate_bp = cut_rate(now.mana_cost_rate_bp, cut_bp);
+                            now.mana_loss_rate_bp = cut_rate(now.mana_loss_rate_bp, cut_bp);
+                        }
                         StatTalent::StatusResistance(v) => {
                             let keep = (100 - v.clamp(-100, 100)).max(0);
                             now.status_resist_bp = rules::NOMINAL_BP
@@ -698,6 +704,8 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             ) as i32;
             now.magic_resist_bp = bota_core::resist_both(now.magic_resist_bp, resist_bp);
         }
+        apply_shrink_ray_to_pool(&mut now, working());
+        apply_warp_flare_range_cut(&mut now, working());
         // Wraith King's Vampiric Spirit innate lifesteal (breakable on WK, inherited by his skeletons).
         if !wearer.broken
             && !wearer.illusion
@@ -1895,7 +1903,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             if working().any(|h| h.kind.effect_id() == EffectId::EMPOWERED_MANA_BREAK_DEBUFF) {
                 Fixed::ZERO
             } else {
-                regen.mana
+                regen.mana + mad_mana_regen(&wearer, book, now.max_mana)
             };
         if let (Some(book), Some(pool)) = (book, mana.get(entity))
             && !illusion
@@ -3513,6 +3521,9 @@ fn add_stat_delta(
     if flags.has(bota_core::ModFlags::INVISIBLE) {
         now.hides = true;
     }
+    if flags.has(bota_core::ModFlags::TRUE_SIGHT_IMMUNE) {
+        now.true_sight_immune = true;
+    }
     if flags.has(bota_core::ModFlags::TRUE_STRIKE) {
         now.accuracy = now.accuracy.or(Odds::percent(100));
     }
@@ -3713,6 +3724,7 @@ fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
         illusion_spell_amp_bp: None,
         cooldown_rate_bp: rules::NOMINAL_BP,
         mana_cost_rate_bp: rules::NOMINAL_BP,
+        mana_loss_rate_bp: rules::NOMINAL_BP,
         evasion: Odds::NEVER,
         blind: Odds::NEVER,
         lifesteal_pct: 0,
@@ -3946,5 +3958,69 @@ fn apply_armaments_floor(now: &mut Stats, floor: i32, dealt_bp: i32) {
         let previous_max = now.damage.saturating_add(now.damage_spread);
         now.damage = now.damage.max(minimum as i32);
         now.damage_spread = previous_max.saturating_sub(now.damage).max(0);
+    }
+}
+
+fn apply_shrink_ray_to_pool<'a>(now: &mut Stats, working: impl Iterator<Item = &'a Modifier>) {
+    let stacks: i32 = working
+        .filter_map(|held| match held.kind {
+            ModifierKind::Stacks {
+                effect: EffectId::TINKER_SHRINK_RAY,
+                stacks,
+                ..
+            } => Some(i32::from(stacks)),
+            _ => None,
+        })
+        .sum();
+    if stacks > 0 {
+        let per_stack = bota_core::heroes::tinker::data::TINKER_LASER
+            .value("scepter_reduction_pct")
+            .talented(0, |key| key == "special_bonus_scepter")
+            .int();
+        now.max_hp = scaled(now.max_hp, 100 - (stacks * per_stack).clamp(0, 99)).max(Fixed::ONE);
+    }
+}
+
+fn apply_warp_flare_range_cut<'a>(
+    now: &mut Stats,
+    mut working: impl Iterator<Item = &'a Modifier>,
+) {
+    if working.any(|h| h.kind.effect_id() == EffectId::TINKER_WARP_GRENADE) {
+        let red = bota_core::heroes::tinker::data::TINKER_WARP_GRENADE
+            .value("range_reduction")
+            .first()
+            .int()
+            .clamp(0, 100);
+        now.attack_range = Fixed {
+            raw: (i64::from(now.attack_range.raw) * i64::from(100 - red) / 100) as i32,
+        };
+    }
+}
+
+fn mad_mana_regen(wearer: &Wearer, book: Option<&AbilityBook>, max_mana: Fixed) -> Fixed {
+    if wearer.broken
+        || wearer.illusion
+        || !book.is_some_and(|book| {
+            book.slots.iter().any(|slot| {
+                slot.id == bota_proto::AbilityId::MUTUALLY_ASSURED_DESTRUCTION && slot.level > 0
+            })
+        })
+    {
+        return Fixed::ZERO;
+    }
+    let value = bota_core::heroes::techies::data::TECHIES_MUTUALLY_ASSURED_DESTRUCTION
+        .value("bonus_mana_as_mana_regen");
+    let mut pct_milli = value.first().0;
+    for &(_, bonus) in value.bonuses {
+        if let bota_core::Bonus::HeroLevels { add, every } = bonus
+            && every > 0
+        {
+            pct_milli += add.0 * i32::from(wearer.hero_level / every);
+        }
+    }
+    Fixed {
+        raw: (i64::from(max_mana.raw) * i64::from(pct_milli)
+            / (100_000 * i64::from(rules::TICKS_PER_SECOND)))
+        .max(0) as i32,
     }
 }

@@ -508,6 +508,8 @@ pub fn learn_group(id: AbilityId) -> AbilityId {
         AbilityId::SHADOW_POISON_RELEASE => AbilityId::SHADOW_POISON,
         AbilityId::PSIONIC_TRAP_SPRING => AbilityId::PSIONIC_TRAP,
         AbilityId::ETHEREAL_JAUNT => AbilityId::ILLUSORY_ORB,
+        AbilityId::REACTIVE_TAZER_STOP => AbilityId::REACTIVE_TAZER,
+        AbilityId::KEEN_TELEPORT => AbilityId::REARM,
         _ => id,
     }
 }

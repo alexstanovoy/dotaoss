@@ -422,6 +422,30 @@ pub const SPECIAL_BONUS_AGILITY_25: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+pub const SPECIAL_BONUS_MP_150: AbilityData = AbilityData {
+    key: "special_bonus_mp_150",
+    behavior: B::PASSIVE,
+    max_level: 1,
+    values: &[V::plain("value", &[D::of("150")])],
+    ..AbilityData::DEFAULT
+};
+
+pub const SPECIAL_BONUS_ATTACK_DAMAGE_253: AbilityData = AbilityData {
+    key: "special_bonus_attack_damage_253",
+    behavior: B::PASSIVE,
+    max_level: 1,
+    values: &[V::plain("value", &[D::of("253")])],
+    ..AbilityData::DEFAULT
+};
+
+pub const SPECIAL_BONUS_MANA_REDUCTION_10: AbilityData = AbilityData {
+    key: "special_bonus_mana_reduction_10",
+    behavior: B::PASSIVE,
+    max_level: 1,
+    values: &[V::plain("value", &[D::of("10")])],
+    ..AbilityData::DEFAULT
+};
+
 /// Every shared generic talent row above.
 pub(crate) const SHARED_TALENT_ROWS: &[&AbilityData] = &[
     &SPECIAL_BONUS_ARMOR_5,
@@ -476,4 +500,7 @@ pub(crate) const SHARED_TALENT_ROWS: &[&AbilityData] = &[
     &SPECIAL_BONUS_ATTACK_BASE_DAMAGE_50,
     &SPECIAL_BONUS_ALL_STATS_10,
     &SPECIAL_BONUS_AGILITY_25,
+    &SPECIAL_BONUS_MP_150,
+    &SPECIAL_BONUS_ATTACK_DAMAGE_253,
+    &SPECIAL_BONUS_MANA_REDUCTION_10,
 ];

@@ -1389,6 +1389,7 @@ impl World {
                 self.on_attack_landed_beastmaster(by, on);
                 self.on_attack_landed_broodmother(by, on);
             }
+            self.on_attack_landed_techies(by, on);
             if self.wears_fountain_passive(by) {
                 let splash = (rules::FOUNTAIN_SPLASH_RADIUS, rules::FOUNTAIN_SPLASH_PCT);
                 self.splash(by, None, blow, splash);

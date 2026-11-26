@@ -477,6 +477,18 @@ impl World {
         distance: i32,
         duration: u32,
     ) -> bool {
+        self.start_linear_displacement(source, Inflictor::Item(item), on, dir, distance, duration)
+    }
+
+    pub(super) fn start_linear_displacement(
+        &mut self,
+        source: Entity,
+        inflictor: Inflictor,
+        on: Entity,
+        dir: Option<Vec2>,
+        distance: i32,
+        duration: u32,
+    ) -> bool {
         if self.push.contains(on)
             || self.held_by_hook(on)
             || self.stats.get(on).is_some_and(|s| s.forced_move_immune)
@@ -494,31 +506,23 @@ impl World {
         let Some(tf) = self.transform.get(on).copied() else {
             return false;
         };
-        let aim = match dir {
-            Some(unit_dir) => {
-                let dx = Fixed {
-                    raw: (i64::from(unit_dir.x.raw) * i64::from(distance)) as i32,
-                };
-                let dy = Fixed {
-                    raw: (i64::from(unit_dir.y.raw) * i64::from(distance)) as i32,
-                };
-                bota_core::clamp_to_map(Vec2 {
-                    x: tf.pos.x + dx,
-                    y: tf.pos.y + dy,
-                })
+        let distance = rules::units(distance);
+        let aim = bota_core::clamp_to_map(match dir {
+            Some(dir) => {
+                tf.pos
+                    + Vec2 {
+                        x: dir.x * distance,
+                        y: dir.y * distance,
+                    }
             }
-            None => bota_core::clamp_to_map(bota_core::point_ahead(
-                tf.pos,
-                tf.facing,
-                rules::units(distance),
-            )),
-        };
+            None => bota_core::point_ahead(tf.pos, tf.facing, distance),
+        });
         let team = self.team.get(source).copied().unwrap_or(Team::Neutral);
         self.push.insert(
             on,
             Push {
                 source,
-                inflictor: Inflictor::Item(item),
+                inflictor,
                 team,
                 aim,
                 speed: Fixed::ZERO,
@@ -529,7 +533,11 @@ impl World {
                     started: self.tick,
                     duration: duration.max(1),
                     height: 0,
-                    tree_radius: FORCE_TREE_RADIUS,
+                    tree_radius: if matches!(inflictor, Inflictor::Item(_)) {
+                        FORCE_TREE_RADIUS
+                    } else {
+                        0
+                    },
                     landing: None,
                 },
             },
@@ -1022,22 +1030,13 @@ impl World {
         if !self.is_real_hero(target) {
             return false;
         }
-        let rate = self
-            .stats
-            .get(target)
-            .map_or(rules::NOMINAL_BP, |s| s.cooldown_rate_bp);
-        let wtf = self.wtf;
+        let cooldown = self.item_cooldown(target, ItemId::LINKENS_SPHERE);
         let Some(bag) = self.inventory.get_mut(target) else {
             return false;
         };
         for stack in bag.slots.iter_mut().take(rules::INVENTORY_SLOTS).flatten() {
             if stack.id == ItemId::LINKENS_SPHERE && stack.mute == 0 && stack.cooldown == 0 {
-                let base_cd = item_def(ItemId::LINKENS_SPHERE).map_or(0, |d| d.cooldown);
-                stack.cooldown = if wtf {
-                    0
-                } else {
-                    cooldown_after(base_cd, rate)
-                };
+                stack.cooldown = cooldown;
                 return true;
             }
         }

@@ -230,6 +230,7 @@ impl World {
             TrackingPayload::Spiderlings(payload) => {
                 self.on_spawn_spiderlings_impact(proj.owner, proj.target, payload);
             }
+            TrackingPayload::WarpFlare(warp) => self.warp_flare_impact(missile, proj, warp),
             TrackingPayload::SpellHit { .. } => self.spell_hit_impact(missile, proj),
         }
     }

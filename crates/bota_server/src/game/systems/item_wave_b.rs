@@ -43,6 +43,7 @@ pub(super) fn apply_mana_burn(
     struck_kind: Option<UnitKind>,
     spell_immune: bool,
     mana: &mut Table<Mana>,
+    loss_rate: i32,
 ) -> i32 {
     let mut best_burn = 0i32;
     let mut best_ratio_milli = 0i32;
@@ -71,13 +72,11 @@ pub(super) fn apply_mana_burn(
     let Some(pool) = mana.get_mut(blow.target) else {
         return 0;
     };
-    let available = pool.mana.to_int().max(0);
-    if available <= 0 {
-        return 0;
-    }
-    let burned = available.min(best_burn);
-    pool.mana = (pool.mana - Fixed::from_int(burned)).max(Fixed::ZERO);
-    (i64::from(burned) * i64::from(best_ratio_milli) / 1000) as i32
+    let burn = super::applied::mana_loss_after(Fixed::from_int(best_burn), loss_rate);
+    let burned = burn.min(Fixed::from_int(pool.mana.to_int().max(0)));
+    pool.mana -= burned;
+    (i64::from(burned.raw) * i64::from(best_ratio_milli) / (1000 * i64::from(Fixed::ONE.raw)))
+        as i32
 }
 
 /// Whether `laid` on `def` is gated by the item's passive cooldown (passive items only; active

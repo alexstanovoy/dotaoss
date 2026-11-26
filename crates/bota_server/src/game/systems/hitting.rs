@@ -517,6 +517,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             struck.kind,
             stat.spell_immune,
             mana,
+            stat.mana_loss_rate_bp,
         );
         if mana_burn_bonus > 0 {
             blow.amount = blow.amount.saturating_add(mana_burn_bonus);

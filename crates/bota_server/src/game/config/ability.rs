@@ -1596,6 +1596,45 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_adjust!(AbilityId::STICKY_SNARE, cast_sticky_snare),
     (AbilityId::SPIDERS_MILK, INERT),
     cast_targeted!(AbilityId::SPAWN_SPIDERLINGS, cast_spawn_spiderlings),
+    cast_targeted!(AbilityId::STICKY_BOMB, cast_sticky_bomb),
+    cast_targeted!(AbilityId::REACTIVE_TAZER, cast_reactive_tazer),
+    cast_targeted!(AbilityId::BLAST_OFF, cast_blast_off),
+    cast_targeted!(no_level: AbilityId::MINEFIELD_SIGN, cast_minefield_sign),
+    cast_adjust!(AbilityId::PROXIMITY_MINES, cast_proximity_mines),
+    cast_self!(no_level: AbilityId::REACTIVE_TAZER_STOP, cast_reactive_tazer_stop),
+    cast_self!(no_level: AbilityId::FOCUSED_DETONATE, cast_focused_detonate),
+    cast_targeted!(no_level: AbilityId::MUTUALLY_ASSURED_DESTRUCTION, cast_mutually_assured_destruction),
+    cast_targeted!(AbilityId::LASER, cast_laser),
+    cast_targeted!(AbilityId::MARCH_OF_THE_MACHINES, cast_march_of_the_machines),
+    cast_targeted!(AbilityId::DEPLOY_TURRETS, cast_deploy_turrets),
+    cast_targeted!(AbilityId::WARP_GRENADE, cast_warp_grenade),
+    (
+        AbilityId::KEEN_TELEPORT,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.keen_teleport_begins(
+                    caster,
+                    level_of(world, caster, AbilityId::KEEN_TELEPORT),
+                    target,
+                ))
+            },
+            on_during: World::keen_teleport_holds,
+            on_cancel: World::keen_teleport_cancels,
+            on_complete: World::keen_teleport_completes,
+        },
+    ),
+    (
+        AbilityId::REARM,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                plain(world.rearm_begins(caster, level_of(world, caster, AbilityId::REARM)))
+            },
+            on_during: World::rearm_holds,
+            on_cancel: World::rearm_cancels,
+            on_complete: World::rearm_completes,
+        },
+    ),
+    (AbilityId::EUREKA, INERT),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

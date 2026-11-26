@@ -240,7 +240,8 @@ impl World {
                     raw: (i64::from(burn.raw) * ill_pct / 100) as i32,
                 };
             }
-            let actual = burn.min(cur_mana).max(Fixed::ZERO);
+            let actual =
+                super::applied::mana_loss_after(burn, self.mana_loss_rate(on)).min(cur_mana);
             if actual > Fixed::ZERO {
                 if let Some(m) = self.mana.get_mut(on) {
                     m.mana = (m.mana - actual).max(Fixed::ZERO);

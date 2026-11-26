@@ -2864,6 +2864,24 @@ fn draft_reserves_projection_slot_and_resolves_past_inactive_upgrade() {
     );
 }
 
+fn rng_drawing_heroes(seed: &[u8; 32], count: usize, required: &[HeroId]) -> MatchRng {
+    let base: Vec<HeroId> = bota_core::HEROES.iter().map(|h| h.id).collect();
+    let mut deck = base.clone();
+    for nonce in 0.. {
+        let rng = MatchRng::new(seed, nonce);
+        deck.copy_from_slice(&base);
+        let mut stream = rng.for_ability_draft(0);
+        for i in (1..deck.len()).rev() {
+            let j = stream.below((i + 1) as u32) as usize;
+            deck.swap(i, j);
+        }
+        if required.iter().all(|h| deck[..count].contains(h)) {
+            return rng;
+        }
+    }
+    unreachable!()
+}
+
 #[test]
 fn snake_draft_rejects_a_pick_that_would_require_nine_slots() {
     let seat = SlotId(0);
@@ -2877,7 +2895,8 @@ fn snake_draft_rejects_a_pick_that_would_require_nine_slots() {
         AbilityId::ILLUSORY_ORB,
         AbilityId::PSIONIC_TRAP,
     ];
-    let mut rng = MatchRng::new(&[0x85; 32], 342);
+    let heroes = [HeroId::SHADOW_FIEND, HeroId::PUCK, HeroId::TEMPLAR_ASSASSIN];
+    let mut rng = rng_drawing_heroes(&[0x85; 32], 12, &heroes);
     let mut session = AbilityDraftSession::new(&mut rng, &[(seat, Team::Radiant)], config).unwrap();
     assert!(required.iter().all(|&id| {
         session
@@ -2916,7 +2935,7 @@ fn snake_draft_reserves_a_legal_ultimate_for_the_other_seats() {
         ..AbilityDraftConfig::default()
     };
     let required = [HeroId::SHADOW_FIEND, HeroId::PUCK, HeroId::TEMPLAR_ASSASSIN];
-    let mut rng = MatchRng::new(&[0xb1; 32], 67_308);
+    let mut rng = rng_drawing_heroes(&[0xb1; 32], 3, &required);
     let mut session = AbilityDraftSession::new(&mut rng, &seats, config).unwrap();
     assert!(
         required

@@ -1257,7 +1257,8 @@ fn ability_view(
         },
         passive: (def.is_some_and(|def| def.passive)
             && !(held.id == AbilityId::OVERLOAD && upgrades.shard))
-            || scepter_only_passive,
+            || scepter_only_passive
+            || (held.id == AbilityId::MUTUALLY_ASSURED_DESTRUCTION && !upgrades.shard),
         on,
         can_level: false,
         learnable: Some(can_level),
@@ -1268,6 +1269,21 @@ fn ability_view(
 /// sits after the shown ones, so a shown slot's index is its slot's.
 pub(super) fn slot_shown(held: &crate::game::AbilityState) -> bool {
     bota_core::ability_def(held.id).is_none_or(|def| !def.hidden)
+}
+
+fn is_unlocked_ad_extra(held: &crate::game::AbilityState) -> bool {
+    if held.level == 0 {
+        return false;
+    }
+    if bota_core::is_linked_sub_ability(held.id) {
+        return true;
+    }
+    bota_core::ability_def(held.id).is_some_and(|def| {
+        !def.passive
+            && (def.granted_by_shard
+                || def.granted_by_scepter
+                || bota_core::is_hero_innate(held.id))
+    })
 }
 
 impl World {
@@ -1281,6 +1297,8 @@ impl World {
                 | AbilityId::UNTRANSFORM
                 | AbilityId::WHIRLING_AXES_MELEE
                 | AbilityId::TRANSFIGURATION
+                | AbilityId::REACTIVE_TAZER_STOP
+                | AbilityId::FOCUSED_DETONATE
         ) || !slot_shown(held)
         {
             return false;
@@ -1438,12 +1456,9 @@ impl World {
                     *parent = replacement;
                 }
             } else if self.drafted_kits.enabled
-                && matches!(
-                    shown.last().map(|(_, a)| a.id),
-                    Some(AbilityId::BURROW | AbilityId::UNBURROW)
-                )
+                && let Some(pos) = shown.iter().rposition(|(_, a)| !is_unlocked_ad_extra(a))
             {
-                shown.remove(shown.len() - 2);
+                shown.remove(pos);
             } else {
                 shown.pop();
             }
@@ -1494,6 +1509,8 @@ impl World {
                         | AbilityId::WHIRLING_AXES_MELEE
                         | AbilityId::TRANSFIGURATION
                         | AbilityId::SONG_OF_THE_SIREN_CANCEL
+                        | AbilityId::REACTIVE_TAZER_STOP
+                        | AbilityId::FOCUSED_DETONATE
                 )
             })
         {
@@ -1517,12 +1534,33 @@ impl World {
                                 (held.id, action.id),
                                 (AbilityId::TIME_WALK, AbilityId::TIME_WALK_REVERSE)
                                     | (AbilityId::JETPACK, AbilityId::JETPACK_TOGGLE)
+                                    | (AbilityId::REACTIVE_TAZER, AbilityId::REACTIVE_TAZER_STOP)
+                                    | (
+                                        AbilityId::MUTUALLY_ASSURED_DESTRUCTION,
+                                        AbilityId::FOCUSED_DETONATE
+                                    )
                             )
                         }))
             })?
         };
         *slot = AbilitySlot(u8::try_from(mapped).ok()?);
         Some(order)
+    }
+
+    pub(crate) fn book_order(&self, unit: Entity, order: Order) -> Option<Order> {
+        self.map_ability_order(unit, order, true)
+    }
+
+    pub(crate) fn ability_slot_available(
+        &self,
+        entity: Entity,
+        held: crate::game::AbilityState,
+    ) -> bool {
+        match held.id {
+            AbilityId::REACTIVE_TAZER_STOP => self.has_active_reactive_tazer(entity),
+            AbilityId::FOCUSED_DETONATE => self.has_planted_mad_barrel(entity),
+            _ => true,
+        }
     }
 
     /// The casting ability in a shared slot. Its original ability still owns the learn index.
@@ -1576,6 +1614,12 @@ impl World {
             AbilityId::MISCHIEF if self.is_mischief_active(entity) => AbilityId::UNTRANSFORM,
             AbilityId::WUKONGS_COMMAND if self.has_wukong_arena(entity) => {
                 AbilityId::TRANSFIGURATION
+            }
+            AbilityId::REACTIVE_TAZER if self.has_active_reactive_tazer(entity) => {
+                AbilityId::REACTIVE_TAZER_STOP
+            }
+            AbilityId::MUTUALLY_ASSURED_DESTRUCTION if self.has_planted_mad_barrel(entity) => {
+                AbilityId::FOCUSED_DETONATE
             }
             AbilityId::WHIRLING_AXES_RANGED
                 if self.is_troll_melee(entity)

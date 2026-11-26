@@ -278,6 +278,12 @@ world_tables! {
         /// Active Broodmother Spin Web zones, Spinner's Snare wires, and ability charges.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub broodmother: crate::game::BroodmotherState = crate::game::BroodmotherState::default();
+        /// Active Techies bombs, mines, signs, M.A.D. barrels, and Reactive Tazer trackers.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub techies: crate::game::TechiesState = crate::game::TechiesState::default();
+        /// Active Tinker March zones/bots, Deploy Turrets, missiles, and Keen Conveyance channels.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub tinker: crate::game::TinkerState = crate::game::TinkerState::default();
         /// Active Hero Wave 5A runtime state (Chaos Knight Phantasm/Armageddon, Ogre Magi Multicast).
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub wave5a: crate::game::Wave5aState = crate::game::Wave5aState::default();
@@ -1014,6 +1020,11 @@ impl World {
         self.clear_lycan_state(entity, full);
         self.clear_beastmaster_state(entity, full);
         self.clear_broodmother_state(entity, full);
+        if matches!(reason, TeardownReason::Death) {
+            self.on_death_techies(entity);
+        }
+        self.teardown_techies(entity, full);
+        self.teardown_tinker(entity, full);
         self.tricks_ends(entity, bota_proto::Target::None);
         self.break_meteor(entity);
         self.item_wave_e.manta_splits.retain(|s| s.hero != entity);
@@ -1775,6 +1786,8 @@ impl World {
         self.tick_lycan();
         self.tick_beastmaster();
         self.tick_broodmother();
+        self.tick_techies();
+        self.tick_tinker();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();

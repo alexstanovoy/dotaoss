@@ -335,13 +335,14 @@ impl World {
                     tr.pos = next;
                 }
             }
+            let rate = self.mana_loss_rate(v);
             if drain_pct > 0
                 && let Some(mp) = self.mana.get_mut(v)
                 && mp.mana > Fixed::ZERO
             {
                 let take = (mp.mana * Fixed::from_ratio(drain_pct, 100 * tps))
-                    .max(Fixed::from_ratio(1, tps))
-                    .min(mp.mana);
+                    .max(Fixed::from_ratio(1, tps));
+                let take = super::applied::mana_loss_after(take, rate).min(mp.mana);
                 mp.mana -= take;
                 if let (Some(max_mp), Some(c_mp)) = (
                     self.stats.get(caster).map(|st| st.max_mana),

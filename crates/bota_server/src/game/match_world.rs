@@ -1020,7 +1020,8 @@ impl World {
         // works on casts it.
         let def = bota_core::ability_def(ability.id)
             .filter(|def| {
-                !def.hidden || ability.id == bota_proto::AbilityId::SONG_OF_THE_SIREN_CANCEL
+                (!def.hidden || ability.id == bota_proto::AbilityId::SONG_OF_THE_SIREN_CANCEL)
+                    && self.ability_slot_available(unit, ability)
             })
             .ok_or(RejectReason::EmptySlot)?;
         self.cast_refusal(unit, seat, ability, def, target)
@@ -1041,6 +1042,26 @@ impl World {
             return self.cast_blocked(unit, ability, def).map_or(Ok(()), Err);
         }
         self.cast_refusal(unit, seat, ability, def, target)
+    }
+
+    fn check_keen_teleport_cast(
+        &self,
+        unit: Entity,
+        seat: &Seat,
+        ability: crate::game::AbilityState,
+        target: &Target,
+    ) -> Result<(), RejectReason> {
+        if let Target::Unit(mark) = target {
+            self.seen_by(seat, *mark)?;
+        }
+        if !self.keen_cast_has_destination(unit, ability.level, *target) {
+            return Err(RejectReason::WrongTargetKind);
+        }
+        if self.short_of_mana_for_cast(unit, ability) {
+            Err(RejectReason::NotEnoughMana)
+        } else {
+            Ok(())
+        }
     }
 
     /// The ability a unit has in a slot.
@@ -1088,6 +1109,9 @@ impl World {
             } else {
                 Ok(())
             };
+        }
+        if ability.id == bota_proto::AbilityId::KEEN_TELEPORT {
+            return self.check_keen_teleport_cast(unit, seat, ability, target);
         }
         if ability.id == bota_proto::AbilityId::SUPERNOVA
             && let Target::Unit(id) = target

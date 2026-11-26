@@ -286,6 +286,7 @@ impl World {
     }
 
     fn transfer_mana(&mut self, from: Entity, to: Entity, amount: Fixed) {
+        let amount = super::applied::mana_loss_after(amount, self.mana_loss_rate(from));
         let taken = self.mana.get_mut(from).map_or(Fixed::ZERO, |mp| {
             let take = mp.mana.min(amount).max(Fixed::ZERO);
             mp.mana -= take;

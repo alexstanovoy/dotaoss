@@ -200,8 +200,16 @@ impl DeathProphetState {
 
     /// Refills all tracked ability charge slots owned by `owner` (used by `-refresh` / Refresher).
     pub fn refresh_charges(&mut self, owner: Entity) {
+        self.refresh_matching_charges(owner, |_| true);
+    }
+
+    pub(crate) fn refresh_matching_charges(
+        &mut self,
+        owner: Entity,
+        allowed: impl Fn(AbilityId) -> bool,
+    ) {
         for slot in &mut self.charges {
-            if slot.owner == owner {
+            if slot.owner == owner && allowed(slot.ability) {
                 slot.charges = slot.max_charges;
                 slot.recharge_left = 0;
             }

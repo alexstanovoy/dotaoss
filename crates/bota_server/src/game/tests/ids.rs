@@ -1341,6 +1341,18 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::SPAWN_SPIDERLINGS_SLOW,
             EffectId::SPIDERLING_POISON_STING,
             EffectId::SPAWN_SPIDERITE_DEBUFF,
+            EffectId::STICKY_BOMB_SLOW,
+            EffectId::STICKY_BOMB_SLOW_SECONDARY,
+            EffectId::REACTIVE_TAZER,
+            EffectId::REACTIVE_TAZER_DISARMED,
+            EffectId::BLAST_OFF_LEAP,
+            EffectId::PROXIMITY_MINE,
+            EffectId::PROXIMITY_MINE_BURN,
+            EffectId::TINKER_LASER_BLIND,
+            EffectId::TINKER_SHRINK_RAY,
+            EffectId::TINKER_REPAIR_BOTS,
+            EffectId::TINKER_WARP_GRENADE,
+            EffectId::TINKER_REARM,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

@@ -262,7 +262,11 @@ pub fn share_regen(carried: &Carried, max: Fixed, missing: Fixed) -> Fixed {
 /// `bonus`: Dota adds the bonus to every cast range, a Blink Dagger's and a Meat Hook's travel
 /// among them. A cast that reaches nowhere (aimed at the caster) takes none.
 pub const fn lengthened_reach(reach: i32, bonus: i32) -> i32 {
-    if reach > 0 { reach + bonus } else { reach }
+    if reach > 0 {
+        reach.saturating_add(bonus)
+    } else {
+        reach
+    }
 }
 
 /// Nothing carried at all, so an entry names only what it adds.

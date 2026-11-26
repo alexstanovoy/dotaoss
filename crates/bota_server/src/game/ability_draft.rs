@@ -1259,5 +1259,7 @@ pub(crate) const fn is_conditional_linked_slot(id: AbilityId) -> bool {
             | AbilityId::WHIRLING_AXES_MELEE
             | AbilityId::REEL_IN_AD
             | AbilityId::SONG_OF_THE_SIREN_CANCEL
+            | AbilityId::REACTIVE_TAZER_STOP
+            | AbilityId::FOCUSED_DETONATE
     )
 }

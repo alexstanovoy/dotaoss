@@ -248,6 +248,10 @@ impl HeroId {
     pub const BEASTMASTER: HeroId = HeroId(106);
     /// Broodmother, Black Arachnia.
     pub const BROODMOTHER: HeroId = HeroId(107);
+    /// Techies, Squee, Spleen, and Spoon.
+    pub const TECHIES: HeroId = HeroId(108);
+    /// Tinker, Boush.
+    pub const TINKER: HeroId = HeroId(109);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1456,6 +1460,36 @@ impl AbilityId {
     pub const SPAWN_SPIDERLINGS: AbilityId = AbilityId(735);
     /// Destroys the selected Spin Web.
     pub const DESTROY_SPIN_WEB: AbilityId = AbilityId(736);
+    /// Techies' Sticky Bomb (`techies_sticky_bomb`): lobbed bomb latching onto enemy hero, slowing and exploding.
+    pub const STICKY_BOMB: AbilityId = AbilityId(737);
+    /// Techies' Reactive Tazer (`techies_reactive_tazer`): bonus MS, attacker disarm/damage/dispel, and AoE explosion.
+    pub const REACTIVE_TAZER: AbilityId = AbilityId(738);
+    /// Techies' Blast Off! (`techies_suicide`): leap to target point with non-lethal self-damage, AoE Magical damage, and stun.
+    pub const BLAST_OFF: AbilityId = AbilityId(739);
+    /// Techies' Mutually Assured Destruction (`techies_mutually_assured_destruction`): innate mana regen and death/Shard barrel explosion.
+    pub const MUTUALLY_ASSURED_DESTRUCTION: AbilityId = AbilityId(740);
+    /// Techies' Minefield Sign (`techies_minefield_sign`): Scepter sign protecting mines and triggering moving-enemy minefield.
+    pub const MINEFIELD_SIGN: AbilityId = AbilityId(741);
+    /// Techies' Proximity Mines (`techies_land_mines`): charge-based invisible mines detonating for Magical damage and MR reduction.
+    pub const PROXIMITY_MINES: AbilityId = AbilityId(742);
+    /// Techies' Reactive Tazer Detonate (`techies_reactive_tazer_stop`): early detonation sub-ability.
+    pub const REACTIVE_TAZER_STOP: AbilityId = AbilityId(743);
+    /// Techies' Focused Detonate (`techies_focused_detonate`): manual detonation sub-ability for Shard M.A.D. barrel.
+    pub const FOCUSED_DETONATE: AbilityId = AbilityId(744);
+    /// Tinker's Laser (`tinker_laser`): unit-target Pure damage, 100% blind, and Scepter Shrink Ray.
+    pub const LASER: AbilityId = AbilityId(745);
+    /// Tinker's March of the Machines (`tinker_march_of_the_machines`): waves of clockwork bots dealing Magical damage (and Scepter ally heal).
+    pub const MARCH_OF_THE_MACHINES: AbilityId = AbilityId(746);
+    /// Tinker's Deploy Turrets (`tinker_deploy_turrets`): drops 3 missile-firing turrets with impact knockback and damage.
+    pub const DEPLOY_TURRETS: AbilityId = AbilityId(747);
+    /// Tinker's Warp Flare (`tinker_warp_grenade`): Shard projectile dealing Magical damage, teleporting target away, and reducing range.
+    pub const WARP_GRENADE: AbilityId = AbilityId(748);
+    /// Tinker's Keen Conveyance (`tinker_keen_teleport`): channeled teleport to friendly structures/creeps/heroes scaling with Rearm.
+    pub const KEEN_TELEPORT: AbilityId = AbilityId(749);
+    /// Tinker's Rearm (`tinker_rearm`): channeled ability refreshing all other ability cooldowns.
+    pub const REARM: AbilityId = AbilityId(750);
+    /// Tinker's Eureka! (`tinker_eureka`): innate granting item cooldown reduction scaling with Intelligence.
+    pub const EUREKA: AbilityId = AbilityId(751);
 }
 
 /// Selects one purchasable item.
@@ -3228,6 +3262,30 @@ impl EffectId {
     pub const SPIDERLING_POISON_STING: EffectId = EffectId(883);
     /// Broodmother's Spiderling Spawn Spiderite debuff (`modifier_broodmother_spawn_spiderite_debuff`).
     pub const SPAWN_SPIDERITE_DEBUFF: EffectId = EffectId(884);
+    /// Techies' Sticky Bomb latch slow (`modifier_techies_sticky_bomb_slow`).
+    pub const STICKY_BOMB_SLOW: EffectId = EffectId(885);
+    /// Techies' Sticky Bomb post-explosion secondary slow (`modifier_techies_sticky_bomb_slow_secondary`).
+    pub const STICKY_BOMB_SLOW_SECONDARY: EffectId = EffectId(886);
+    /// Techies' Reactive Tazer active buff (`modifier_techies_reactive_tazer`).
+    pub const REACTIVE_TAZER: EffectId = EffectId(887);
+    /// Techies' Reactive Tazer disarm debuff (`modifier_techies_reactive_tazer_disarmed`).
+    pub const REACTIVE_TAZER_DISARMED: EffectId = EffectId(888);
+    /// Techies' Blast Off! mid-air leap state (`modifier_techies_suicide_leap`).
+    pub const BLAST_OFF_LEAP: EffectId = EffectId(889);
+    /// Techies' Proximity Mine invisibility (`modifier_techies_land_mine`).
+    pub const PROXIMITY_MINE: EffectId = EffectId(890);
+    /// Techies' Proximity Mine magic resistance reduction debuff (`modifier_techies_land_mine_burn`).
+    pub const PROXIMITY_MINE_BURN: EffectId = EffectId(891);
+    /// Tinker's Laser 100% blind debuff (`modifier_tinker_laser_blind`).
+    pub const TINKER_LASER_BLIND: EffectId = EffectId(892);
+    /// Tinker's Scepter Shrink Ray max HP reduction stacks (`modifier_tinker_shrink_ray`).
+    pub const TINKER_SHRINK_RAY: EffectId = EffectId(893);
+    /// Tinker's Scepter March of the Machines ally heal over time (`modifier_tinker_repair_bots`).
+    pub const TINKER_REPAIR_BOTS: EffectId = EffectId(894);
+    /// Tinker's Warp Flare range reduction and movement slow debuff (`modifier_tinker_warp_grenade`).
+    pub const TINKER_WARP_GRENADE: EffectId = EffectId(895);
+    /// Tinker's Rearm active channel indicator (`modifier_tinker_rearm`).
+    pub const TINKER_REARM: EffectId = EffectId(896);
 }
 
 /// An index into a unit's ability slots, as listed in
