@@ -636,6 +636,7 @@ impl World {
     fn tick_spectral_daggers(&mut self) {
         let mut daggers = std::mem::take(&mut self.spectre.daggers);
         daggers.retain_mut(|flight| self.advance_spectral_dagger(flight));
+        debug_assert!(self.spectre.daggers.is_empty());
         self.spectre.daggers = daggers;
     }
 

@@ -1504,7 +1504,7 @@ impl World {
             || self.taunted(entity)
             || self.unleash_recovering(entity)
             || self.cast_out_of_reach(entity)
-            || !self.faces(entity, self.cast_spot(pending))
+            || !self.faces(entity, self.cast_spot(entity, pending))
         {
             return false;
         }

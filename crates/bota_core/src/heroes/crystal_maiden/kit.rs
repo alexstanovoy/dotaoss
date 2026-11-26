@@ -64,7 +64,7 @@ pub const CRYSTAL_MAIDEN: UnitDef = UnitDef {
 };
 
 /// Attackable, spell-targetable frozen clone statue spawned by Aghanim's Shard Crystal Clone.
-pub const CRYSTAL_CLONE_UNIT: UnitDef = UnitDef {
+pub static CRYSTAL_CLONE_UNIT: UnitDef = UnitDef {
     kind: UnitKind::CreepMelee,
     max_hp: CRYSTAL_CLONE_HEALTH,
     collision: 24,
