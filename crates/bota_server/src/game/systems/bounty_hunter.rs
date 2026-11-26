@@ -436,8 +436,11 @@ impl World {
         at: Vec2,
         before_gold: &[i32],
     ) {
-        // 1. Big Game Hunter innate: +20% on hero kill & assist gold when the dying enemy hero is
-        //    in the top 3 net worth on their team.
+        self.pay_big_game_hunter(fallen, before_gold);
+        self.pay_track_gold(fallen, at);
+    }
+
+    fn pay_big_game_hunter(&mut self, fallen: Entity, before_gold: &[i32]) {
         let fallen_team = self.team.get(fallen).copied();
         let is_big_game = self.seat_of(fallen).is_some_and(|fallen_idx| {
             let fallen_nw = self.owned_net_worth(&self.seats[fallen_idx]);
@@ -477,8 +480,10 @@ impl World {
                 }
             }
         }
+    }
 
-        // 2. Track bonus gold: self gold to tracker + ally gold to nearby allies within radius.
+    fn pay_track_gold(&mut self, fallen: Entity, at: Vec2) {
+        let fallen_team = self.team.get(fallen).copied();
         let tracker = self.modifiers.get(fallen).and_then(|mods| {
             mods.active()
                 .find(|h| h.kind.effect_id() == Ef::BOUNTY_HUNTER_TRACK)

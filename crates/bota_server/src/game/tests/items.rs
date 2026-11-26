@@ -739,3 +739,22 @@ fn roshans_actual_attack_and_slam_stop_drinks_and_disable_blink() {
         assert!(blink_wait(&world, drinker) > 0);
     }
 }
+
+#[test]
+fn moon_shard_consumption_is_immediate_on_self_and_a_distant_ally() {
+    use super::hero_harness::{HeroTestFixture, give_item_key};
+
+    let mut f = HeroTestFixture::new(bota_proto::HeroId::LION, 1500);
+    let ally = f.spawn_seated(2, Team::Radiant, bota_proto::HeroId::PUDGE, (2000, 0));
+    let start = f.pos(f.hero);
+    give_item_key(&mut f.world, f.hero, 0, "item_moon_shard");
+
+    f.use_item_on(0, 0, ally);
+    assert!(f.world.upgrades_of(ally).moon_shard);
+    assert!(f.world.held_in_bag(f.hero, 0).is_none());
+    assert_eq!(f.pos(f.hero), start);
+
+    give_item_key(&mut f.world, f.hero, 0, "item_moon_shard");
+    f.use_item_on(0, 0, f.hero);
+    assert!(f.world.upgrades_of(f.hero).moon_shard);
+}

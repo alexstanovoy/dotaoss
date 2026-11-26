@@ -356,8 +356,7 @@ impl Seat {
             (0..=self.gold).contains(&self.reliable_gold),
             "reliable gold must fit the purse"
         );
-        let from_reliable = (amount - self.unreliable_gold()).max(0);
-        self.reliable_gold -= from_reliable;
+        self.reliable_gold -= amount.saturating_sub(self.unreliable_gold()).max(0);
         self.gold -= amount;
     }
 

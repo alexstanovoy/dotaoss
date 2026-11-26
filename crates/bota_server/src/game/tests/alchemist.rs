@@ -369,3 +369,33 @@ fn goblins_greed_scepter_synth_gifting_grants_ally_scepter_and_caster_bonuses() 
         "1 gifted Scepter must add +3 Greevil's Greed gold on top of +2 base (+5 total)"
     );
 }
+
+#[test]
+fn greed_pays_only_base_bounty_and_grants_no_stacks_for_enemy_illusions() {
+    let mut f = alch_arena(300);
+    f.world.make_rune_illusions(f.foe);
+    let illusion = f
+        .world
+        .entities
+        .iter()
+        .find(|&unit| f.world.wears_illusion(unit))
+        .unwrap();
+    let gold = f.world.seats[0].gold;
+    let damage = stats_of(&f.world, f.hero).damage;
+    f.world.kill_by_hp_removal(f.hero, illusion);
+    assert!(!f.world.alive(illusion));
+    assert_eq!(f.world.seats[0].gold - gold, 2);
+    assert!(!f.world.has_effect(f.hero, EffectId::GOBLINS_GREED));
+    assert_eq!(stats_of(&f.world, f.hero).damage, damage);
+}
+
+#[test]
+fn dead_alchemist_receives_only_the_team_bounty_rune_award() {
+    let mut f = alch_arena(300);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::LION, (100, 100));
+    f.world.bury(vec![(f.hero, None)], &mut Vec::new());
+    assert!(!f.world.alive(f.hero));
+    let gold = f.world.seats[0].gold;
+    f.world.activate_rune(ally, RuneKind::Bounty, 40, false);
+    assert_eq!(f.world.seats[0].gold - gold, 40);
+}

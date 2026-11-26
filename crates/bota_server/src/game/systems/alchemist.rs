@@ -569,7 +569,7 @@ impl World {
         {
             return false;
         }
-        if self.team.get(fallen) == self.team.get(killer) {
+        if self.wears_illusion(fallen) || self.team.get(fallen) == self.team.get(killer) {
             return false;
         }
         self.kind.get(fallen).is_some_and(|&k| {
@@ -589,7 +589,9 @@ impl World {
             .enumerate()
             .filter(|(_, s)| s.team == side)
             .filter_map(|(i, s)| s.unit.map(|u| (i, u)))
-            .filter(|&(_, u)| self.carried_level(u, Ab::GOBLINS_GREED) > 0 && !self.broken(u))
+            .filter(|&(_, u)| {
+                self.alive(u) && self.carried_level(u, Ab::GOBLINS_GREED) > 0 && !self.broken(u)
+            })
             .collect();
         for (seat_idx, bearer) in bearers {
             let mult = self.ab_int(bearer, &ALCHEMIST_GOBLINS_GREED, "bounty_multiplier", 0);

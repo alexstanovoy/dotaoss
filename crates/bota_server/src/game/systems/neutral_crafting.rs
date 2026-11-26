@@ -12,6 +12,8 @@ use crate::game::{
     NeutralCraftingWorld, NeutralEquippedKey, NeutralSlot, NeutralSlotStateKey, World,
 };
 
+use super::neutral_items_rt::{DIVINE_REGALIA, DORMANT_CURIO};
+
 impl World {
     /// Initializes neutral crafting state for a match according to its knob.
     pub(crate) fn init_neutral_crafting(&mut self, enabled: bool) {
@@ -94,82 +96,83 @@ impl World {
             if killer_team == Team::Neutral {
                 continue;
             }
-            let killer_seat = self.seat_of(killer).or_else(|| {
+            let Some(killer_seat) = self.seat_of(killer).or_else(|| {
                 self.owner
                     .get(killer)
                     .and_then(|slot| self.seats.iter().position(|seat| seat.slot == *slot))
-            });
-            let award = camp_madstone_award(camp_def.kind);
-            let killer_gain = killer_seat.map_or(0, |seat_idx| {
-                self.grant_madstone_capped(seat_idx, u16::from(award.primary), seconds)
-            });
-            let mut stream = None;
-            let mut touched = vec![false; self.seats.len()];
-            if let Some(seat_idx) = killer_seat
-                && seat_idx < touched.len()
-            {
-                touched[seat_idx] = true;
-            }
-            let teammates: Vec<usize> = (0..self.seats.len())
-                .filter(|&idx| {
-                    Some(idx) != killer_seat
-                        && self.seats[idx].team == killer_team
-                        && self.madstone_headroom(idx, seconds) > 0
-                })
-                .collect();
-            let secondary_gain = if !teammates.is_empty() && award.secondary > 0 {
-                let pick = if teammates.len() == 1 {
-                    0
-                } else {
-                    stream
-                        .get_or_insert_with(|| self.rng.for_neutral_secondary(camp, self.tick))
-                        .below(teammates.len() as u32) as usize
-                };
-                let chosen = teammates[pick];
-                touched[chosen] = true;
-                self.grant_madstone_capped(chosen, u16::from(award.secondary), seconds)
-            } else {
-                0
+            }) else {
+                continue;
             };
-            let mut excess = u16::from(award.primary)
-                .saturating_sub(killer_gain)
-                .saturating_add(u16::from(award.secondary).saturating_sub(secondary_gain));
-            while excess > 0 {
-                let mut candidates: Vec<usize> = (0..self.seats.len())
-                    .filter(|&idx| {
-                        Some(idx) != killer_seat
-                            && self.seats[idx].team == killer_team
-                            && !touched[idx]
-                            && self.madstone_headroom(idx, seconds) > 0
-                    })
-                    .collect();
-                if candidates.is_empty() {
-                    candidates = (0..self.seats.len())
-                        .filter(|&idx| {
-                            Some(idx) != killer_seat
-                                && self.seats[idx].team == killer_team
-                                && self.madstone_headroom(idx, seconds) > 0
-                        })
-                        .collect();
-                }
-                if candidates.is_empty() {
-                    break;
-                }
-                let pick = if candidates.len() == 1 {
-                    0
-                } else {
-                    stream
-                        .get_or_insert_with(|| self.rng.for_neutral_secondary(camp, self.tick))
-                        .below(candidates.len() as u32) as usize
-                };
-                let chosen = candidates[pick];
-                touched[chosen] = true;
-                let gained = self.grant_madstone_capped(chosen, 1, seconds);
-                if gained == 0 {
-                    break;
-                }
-                excess = excess.saturating_sub(gained);
+            self.distribute_madstone(camp, camp_def.kind, killer_seat, killer_team, seconds);
+        }
+    }
+
+    fn distribute_madstone(
+        &mut self,
+        camp: u8,
+        kind: bota_core::CampKind,
+        killer_seat: usize,
+        killer_team: Team,
+        seconds: Option<u32>,
+    ) {
+        let award = camp_madstone_award(kind);
+        let killer_gain =
+            self.grant_madstone_capped(killer_seat, u16::from(award.primary), seconds);
+        let mut stream = None;
+        let can_receive = |world: &Self, idx: usize| {
+            idx != killer_seat
+                && world.seats[idx].team == killer_team
+                && world.madstone_headroom(idx, seconds) > 0
+        };
+        let mut touched = vec![false; self.seats.len()];
+        let teammates: Vec<usize> = (0..self.seats.len())
+            .filter(|&idx| can_receive(self, idx))
+            .collect();
+        let mut pick = |world: &mut Self, count: usize| {
+            if count == 1 {
+                0
+            } else {
+                stream
+                    .get_or_insert_with(|| world.rng.for_neutral_secondary(camp, world.tick))
+                    .below(count as u32) as usize
             }
+        };
+        let secondary_gain = if !teammates.is_empty() && award.secondary > 0 {
+            let pick = pick(self, teammates.len());
+            let chosen = teammates[pick];
+            touched[chosen] = true;
+            self.grant_madstone_capped(chosen, u16::from(award.secondary), seconds)
+        } else {
+            0
+        };
+        let mut excess = u16::from(award.primary)
+            .saturating_sub(killer_gain)
+            .saturating_add(u16::from(award.secondary).saturating_sub(secondary_gain));
+        while excess > 0 {
+            let mut candidates: Vec<usize> = teammates
+                .iter()
+                .copied()
+                .filter(|&idx| !touched[idx] && can_receive(self, idx))
+                .collect();
+            if candidates.is_empty() {
+                candidates.extend(
+                    teammates
+                        .iter()
+                        .copied()
+                        .filter(|&idx| can_receive(self, idx)),
+                );
+            }
+            if candidates.is_empty() {
+                break;
+            }
+            let pick = pick(self, candidates.len());
+            let chosen = candidates[pick];
+            touched[chosen] = true;
+            let gained = self.grant_madstone_capped(chosen, 1, seconds);
+            if gained == 0 {
+                break;
+            }
+            excess = excess.saturating_sub(gained);
         }
     }
 
@@ -286,12 +289,13 @@ impl World {
         if let Some(hero) = self.seats[index].unit
             && let Some(bag) = self.inventory.get_mut(hero)
         {
-            let had_curio = bag
-                .neutral
-                .as_ref()
-                .is_some_and(|n| n.artifact.id == super::neutral_items_rt::DORMANT_CURIO);
+            let previous_artifact = bag.neutral.map(|slot| slot.artifact.id);
+            if artifact_id != DIVINE_REGALIA || previous_artifact != Some(artifact_id) {
+                self.neutral_items_rt.broken_regalia.retain(|&e| e != hero);
+            }
             let mut art_stack = ItemStack::granted(artifact_id, slot, self.tick, 0);
             art_stack.level = offer.tier;
+            art_stack.cooldown = bag.neutral.map_or(0, |slot| slot.artifact.cooldown);
             let mut ench_stack = ItemStack::granted(ench.item, slot, self.tick, 0);
             ench_stack.level = ench.level;
             bag.neutral = Some(NeutralSlot {
@@ -299,10 +303,9 @@ impl World {
                 enchantment: ench_stack,
                 tier: offer.tier,
             });
-            self.neutral_items_rt.broken_regalia.retain(|&e| e != hero);
-            if had_curio {
-                let bonus = bota_core::item_def(super::neutral_items_rt::DORMANT_CURIO)
-                    .map_or(30, |d| d.value_int("item_potency"));
+            if previous_artifact == Some(DORMANT_CURIO) {
+                let bonus =
+                    bota_core::item_def(DORMANT_CURIO).map_or(30, |d| d.value_int("item_potency"));
                 self.neutral_items_rt
                     .curio_boost
                     .retain(|&(s, _)| s != slot);

@@ -362,6 +362,48 @@ fn track_pierces_bkb_true_sight_amp_and_kill_gold_plus_big_game_hunter() {
 }
 
 #[test]
+fn track_pays_unreliable_gold() {
+    let reliable = |world: &World, index: usize| {
+        let seat = &world.seats[index];
+        seat.gold - seat.unreliable_gold()
+    };
+    let payout = |track: bool| {
+        let mut f = bh_arena(400);
+        set_bh_skills(&mut f, 18, 4, 0, 0, 3);
+        f.spawn_seated(2, Team::Radiant, HeroId::LION, (400, 100));
+        let slot = slot_of(&f.world, f.hero, AbilityId::BIG_GAME_HUNTER);
+        f.world.abilities.get_mut(f.hero).unwrap().slots[usize::from(slot)].level = 0;
+        if track {
+            let slot = slot_of(&f.world, f.hero, AbilityId::TRACK);
+            f.cast(0, slot, Target::Unit(wire_id(f.foe)));
+            f.step(15);
+            assert!(f.world.has_effect(f.foe, EffectId::BOUNTY_HUNTER_TRACK));
+        } else {
+            f.step(16);
+        }
+        let before = [0, 2].map(|index| {
+            (
+                reliable(&f.world, index),
+                f.world.seats[index].unreliable_gold(),
+            )
+        });
+        f.world.kill_by_hp_removal(f.hero, f.foe);
+        [0, 2].map(|index| {
+            let (reliable_before, unreliable_before) = before[index / 2];
+            assert_eq!(reliable(&f.world, index), reliable_before);
+            f.world.seats[index].unreliable_gold() - unreliable_before
+        })
+    };
+    let [killer_bounty, ally_bounty] = payout(false);
+    let [killer_tracked, ally_tracked] = payout(true);
+    assert_eq!(
+        [killer_tracked - killer_bounty, ally_tracked - ally_bounty],
+        [240, 120],
+        "Track credits both the killer and nearby ally"
+    );
+}
+
+#[test]
 fn shuriken_range_scaling_track_preserves_invis_and_big_game_hunter_top3() {
     let mut f = bh_arena(450);
     set_bh_skills(&mut f, 18, 4, 1, 4, 3);

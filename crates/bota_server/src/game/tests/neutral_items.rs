@@ -2034,26 +2034,177 @@ fn world_offering_tier1_artifact(key: &str) -> (World, u64, usize, ItemId) {
     panic!("no seed offered {key}");
 }
 
+fn neutral_slot_states(events: &[Event], viewer: Option<Team>) -> Vec<(SlotId, u32, bool, i32)> {
+    visible_events(events, viewer)
+        .into_iter()
+        .filter_map(|e| match e {
+            EventKind::NeutralSlotState {
+                slot,
+                ready_at,
+                active,
+                mana_cost,
+            } => Some((slot, ready_at, active, mana_cost)),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
-fn neutral_slot_state_emits_on_craft_use_first_sight_and_clears_on_recraft() {
+fn crafting_transfers_the_remaining_neutral_slot_cooldown() {
+    let (mut world, _, cup_idx, _) = world_offering_tier1_artifact("item_kobold_cup");
+    grant_madstone(&mut world, RADIANT, 30);
+    give(
+        &mut world,
+        RADIANT,
+        Order::CraftNeutral {
+            artifact: cup_idx as u8,
+            enchantment: 0,
+        },
+    );
+    let hero = hero_of(&world, RADIANT);
+    set_time(&mut world, 900);
+    world.all_vision = true;
+    give(
+        &mut world,
+        RADIANT,
+        Order::Use {
+            slot: ItemSlot::NEUTRAL,
+            target: Target::None,
+        },
+    );
+    let cooldown = |world: &World| {
+        world
+            .inventory
+            .get(hero)
+            .unwrap()
+            .neutral
+            .unwrap()
+            .artifact
+            .cooldown
+    };
+    let ready_at = world.tick + cooldown(&world);
+    assert!(ready_at > world.tick + 1);
+    let events = give(
+        &mut world,
+        RADIANT,
+        Order::CraftNeutral {
+            artifact: 0,
+            enchantment: 0,
+        },
+    );
+    assert_eq!(world.tick + cooldown(&world), ready_at);
+    let item = world
+        .inventory
+        .get(hero)
+        .unwrap()
+        .neutral
+        .unwrap()
+        .artifact
+        .id;
+    let mana_cost = item_def(item).unwrap().mana_cost;
+    for team in [Team::Radiant, Team::Dire] {
+        assert_eq!(
+            neutral_slot_states(&events, Some(team)),
+            [(RADIANT, ready_at, true, mana_cost)]
+        );
+    }
+}
+
+#[test]
+fn recrafting_replaces_broken_regalia_but_an_enchantment_swap_does_not() {
+    let mut world = duel_world(true, 104);
+    start_game(&mut world);
+    set_time(&mut world, 3900);
+    let hero = hero_of(&world, RADIANT);
+    let regalia = item_by_key("item_divine_regalia").unwrap();
+    let flicker = item_by_key("item_flicker").unwrap();
+    let vital = item_by_key("item_enhancement_vital").unwrap();
+    equip(
+        &mut world,
+        hero,
+        "item_divine_regalia",
+        "item_enhancement_vital",
+    );
+    world.bury(vec![(hero, None)], &mut Vec::new());
+    assert!(world.neutral_items_rt.broken_regalia.contains(&hero));
+    world.neutral_crafting.seats[0].crafted_tier = 4;
+    world.ensure_neutral_offers();
+    let mut offer = world.neutral_crafting.seats[0].offer.unwrap();
+    offer.artifacts[..2].copy_from_slice(&[regalia, flicker]);
+    offer.artifact_count = 2;
+    let enchantment = offer
+        .enchantments()
+        .iter()
+        .position(|choice| choice.item != vital)
+        .unwrap() as u8;
+    let craft = |world: &mut World, artifact| {
+        let seat = &mut world.neutral_crafting.seats[0];
+        seat.offer = Some(offer);
+        seat.madstone = bota_core::neutral_craft_cost(seat.crafted_tier, seat.recrafts).unwrap();
+        give(
+            world,
+            RADIANT,
+            Order::CraftNeutral {
+                artifact,
+                enchantment,
+            },
+        );
+    };
+    craft(&mut world, 0);
+    assert!(world.neutral_items_rt.broken_regalia.contains(&hero));
+    assert_eq!(world.stats.get(hero).unwrap().physical_amp_bp, 10_000);
+    craft(&mut world, 1);
+    assert!(!world.neutral_items_rt.broken_regalia.contains(&hero));
+    craft(&mut world, 0);
+    assert_eq!(world.stats.get(hero).unwrap().physical_amp_bp, 12_500);
+}
+
+#[test]
+fn unassisted_lane_creep_camp_clear_awards_no_global_madstone() {
+    let cfg = neutral_config(
+        MapId(0),
+        vec![Pick {
+            slot: RADIANT,
+            team: Team::Radiant,
+            hero: HeroId::PUDGE,
+        }],
+        11,
+    );
+    let mut world = World::for_match(&cfg, cfg.rng());
+    world.settle();
+    start_game(&mut world);
+    cheat(&mut world, RADIANT, Cheat::SpawnNeutrals);
+    let camp = 0;
+    let creeps: Vec<_> = world
+        .entities
+        .iter()
+        .filter(|&unit| {
+            world
+                .camp_home
+                .get(unit)
+                .is_some_and(|home| home.camp == Some(camp))
+        })
+        .collect();
+    assert!(!creeps.is_empty());
+    let lane = world.spawn_unit(
+        &bota_core::MELEE_CREEP,
+        Team::Radiant,
+        world.map.camps[0].pos,
+    );
+    world.bury(
+        creeps
+            .into_iter()
+            .map(|creep| (creep, Some(lane)))
+            .collect(),
+        &mut Vec::new(),
+    );
+    assert_eq!(world.neutral_crafting.seats[0].madstone, 0);
+}
+
+#[test]
+fn neutral_slot_state_emits_on_craft_use_and_first_sight() {
     let (mut world, _, cup_idx, cup) = world_offering_tier1_artifact("item_kobold_cup");
     let cup_cost = item_def(cup).expect("cup").mana_cost;
-    let slot_states = |events: &[Event], viewer: Option<Team>| -> Vec<(SlotId, u32, bool, i32)> {
-        visible_events(events, viewer)
-            .into_iter()
-            .filter_map(|e| match e {
-                EventKind::NeutralSlotState {
-                    slot,
-                    ready_at,
-                    active,
-                    mana_cost,
-                } => Some((slot, ready_at, active, mana_cost)),
-                _ => None,
-            })
-            .collect()
-    };
-
-    // 1. Craft Kobold Cup while fogged from Dire: Radiant gets NeutralSlotState, Dire does not.
     grant_madstone(&mut world, RADIANT, 6);
     let ev_craft = give(
         &mut world,
@@ -2064,20 +2215,17 @@ fn neutral_slot_state_emits_on_craft_use_first_sight_and_clears_on_recraft() {
         },
     );
     assert_eq!(
-        slot_states(&ev_craft, Some(Team::Radiant)),
+        neutral_slot_states(&ev_craft, Some(Team::Radiant)),
         vec![(RADIANT, 0, true, cup_cost)],
         "Radiant must receive initial NeutralSlotState on craft"
     );
     assert!(
-        slot_states(&ev_craft, Some(Team::Dire)).is_empty(),
+        neutral_slot_states(&ev_craft, Some(Team::Dire)).is_empty(),
         "fogged Dire must not receive Radiant's NeutralSlotState"
     );
 
-    // 2. Unchanged tick emits zero NeutralSlotState events.
-    let ev_idle = world.advance_trusted(&[]);
-    assert!(slot_states(&ev_idle, None).is_empty());
+    assert!(neutral_slot_states(&world.advance_trusted(&[]), None).is_empty());
 
-    // 3. Using Kobold Cup while fogged emits updated ready_at to Radiant only, not Dire.
     let ev_use = give(
         &mut world,
         RADIANT,
@@ -2086,7 +2234,7 @@ fn neutral_slot_state_emits_on_craft_use_first_sight_and_clears_on_recraft() {
             target: Target::None,
         },
     );
-    let rad_use = slot_states(&ev_use, Some(Team::Radiant));
+    let rad_use = neutral_slot_states(&ev_use, Some(Team::Radiant));
     assert_eq!(rad_use.len(), 1);
     let used_ready_at = rad_use[0].1;
     assert!(
@@ -2094,19 +2242,16 @@ fn neutral_slot_state_emits_on_craft_use_first_sight_and_clears_on_recraft() {
         "using Kobold Cup must emit NeutralSlotState with future ready_at"
     );
     assert!(
-        slot_states(&ev_use, Some(Team::Dire)).is_empty(),
+        neutral_slot_states(&ev_use, Some(Team::Dire)).is_empty(),
         "fogged Dire must not see Radiant's neutral cooldown start"
     );
 
-    // Next tick while cooldown counts down (same ready_at) -> ZERO NeutralSlotState re-emitted.
     let ev_cd_tick = world.advance_trusted(&[]);
     assert!(
-        slot_states(&ev_cd_tick, Some(Team::Radiant)).is_empty(),
+        neutral_slot_states(&ev_cd_tick, Some(Team::Radiant)).is_empty(),
         "unchanged ready_at during cooldown must not re-emit NeutralSlotState"
     );
 
-    // 4. Radiant teleports into Dire vision -> Dire gets NeutralSlotState ONCE with active ready_at;
-    // Radiant is not re-sent unchanged state.
     let dire_pos = world.pos(hero_of(&world, DIRE)).expect("dire pos");
     let ev_seen = cheat(
         &mut world,
@@ -2116,45 +2261,13 @@ fn neutral_slot_state_emits_on_craft_use_first_sight_and_clears_on_recraft() {
         },
     );
     assert_eq!(
-        slot_states(&ev_seen, Some(Team::Dire)),
+        neutral_slot_states(&ev_seen, Some(Team::Dire)),
         vec![(RADIANT, used_ready_at, true, cup_cost)],
         "Dire must receive NeutralSlotState on first sight"
     );
     assert!(
-        slot_states(&ev_seen, Some(Team::Radiant)).is_empty(),
+        neutral_slot_states(&ev_seen, Some(Team::Radiant)).is_empty(),
         "Radiant must not be re-sent unchanged NeutralSlotState when spotted"
-    );
-
-    // 5. Recrafting to Tier 2 while visible clears the cached slot_state and emits fresh state
-    // (ready_at == 0) to BOTH Radiant and Dire.
-    set_time(&mut world, 900);
-    grant_madstone(&mut world, RADIANT, 10);
-    let offer2 = world.neutral_crafting.seats[0].offer.expect("tier 2 offer");
-    let next_idx = offer2
-        .artifacts()
-        .iter()
-        .position(|&id| id != cup)
-        .expect("different tier 2 artifact");
-    let next_cost = item_def(offer2.artifacts()[next_idx])
-        .expect("next def")
-        .mana_cost;
-    let ev_recraft = give(
-        &mut world,
-        RADIANT,
-        Order::CraftNeutral {
-            artifact: next_idx as u8,
-            enchantment: 0,
-        },
-    );
-    assert_eq!(
-        slot_states(&ev_recraft, Some(Team::Radiant)),
-        vec![(RADIANT, 0, true, next_cost)],
-        "Radiant must receive reset NeutralSlotState on recraft"
-    );
-    assert_eq!(
-        slot_states(&ev_recraft, Some(Team::Dire)),
-        vec![(RADIANT, 0, true, next_cost)],
-        "visible Dire must receive reset NeutralSlotState on recraft"
     );
 }
 
