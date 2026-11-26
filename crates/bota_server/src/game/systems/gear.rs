@@ -1159,8 +1159,17 @@ impl World {
             || self.muted(entity)
             || (def.behavior.has(bota_core::Behavior::ROOT_DISABLES)
                 && (self.rooted(entity) || self.leashed(entity)))
-            || self.usable(entity, &stack, def).is_err()
         {
+            return false;
+        }
+        if stack.id == bota_core::SCEPTER_ITEM
+            && matches!(target, Target::Unit(_))
+            && self.carried_level(entity, bota_proto::AbilityId::GOBLINS_GREED) > 0
+            && !self.broken(entity)
+        {
+            return self.try_gift_scepter(entity, slot, target);
+        }
+        if self.usable(entity, &stack, def).is_err() {
             return false;
         }
         // One charge given to an ally waits for no cooldown and costs nothing.

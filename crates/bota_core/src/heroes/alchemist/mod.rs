@@ -1,0 +1,108 @@
+//! Alchemist (`npc_dota_hero_alchemist`) — Dota 7.42 hero definition.
+
+pub mod data;
+
+use bota_proto::{AbilityId, EffectId, HeroId};
+
+use crate::effect::{buff, debuff, dispellable_debuff};
+use crate::{
+    AbilityDef, BlockTiming, EffectDef, HeroDef, HeroEntry, UnitDef, ability_from_data,
+    unit_from_hero_data,
+};
+
+pub const ALCHEMIST: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_ALCHEMIST, 650);
+
+pub const ACID_SPRAY: AbilityDef =
+    ability_from_data(AbilityId::ACID_SPRAY, &data::ALCHEMIST_ACID_SPRAY)
+        .with_pierces(crate::Pierces::Yes);
+
+pub const UNSTABLE_CONCOCTION: AbilityDef = ability_from_data(
+    AbilityId::UNSTABLE_CONCOCTION,
+    &data::ALCHEMIST_UNSTABLE_CONCOCTION,
+);
+
+pub const CORROSIVE_WEAPONRY: AbilityDef = ability_from_data(
+    AbilityId::CORROSIVE_WEAPONRY,
+    &data::ALCHEMIST_CORROSIVE_WEAPONRY,
+);
+
+pub const BERSERK_POTION: AbilityDef =
+    ability_from_data(AbilityId::BERSERK_POTION, &data::ALCHEMIST_BERSERK_POTION)
+        .with_shard(true)
+        .with_hidden(false);
+
+pub const CHEMICAL_RAGE: AbilityDef =
+    ability_from_data(AbilityId::CHEMICAL_RAGE, &data::ALCHEMIST_CHEMICAL_RAGE);
+
+pub const UNSTABLE_CONCOCTION_THROW: AbilityDef = ability_from_data(
+    AbilityId::UNSTABLE_CONCOCTION_THROW,
+    &data::ALCHEMIST_UNSTABLE_CONCOCTION_THROW,
+)
+.with_hidden(false)
+.with_block(BlockTiming::Impact);
+
+pub const GOBLINS_GREED: AbilityDef =
+    ability_from_data(AbilityId::GOBLINS_GREED, &data::ALCHEMIST_GOBLINS_GREED);
+
+pub const ABILITIES: &[AbilityDef] = &[
+    ACID_SPRAY,
+    UNSTABLE_CONCOCTION,
+    CORROSIVE_WEAPONRY,
+    BERSERK_POTION,
+    CHEMICAL_RAGE,
+    UNSTABLE_CONCOCTION_THROW,
+    GOBLINS_GREED,
+];
+
+pub const EFFECTS: &[EffectDef] = &[
+    debuff(EffectId::ACID_SPRAY.0, "modifier_alchemist_acid_spray"),
+    buff(
+        EffectId::UNSTABLE_CONCOCTION_BREW.0,
+        "modifier_alchemist_unstable_concoction",
+    ),
+    dispellable_debuff(
+        EffectId::CORROSIVE_WEAPONRY.0,
+        "modifier_alchemist_corrosive_weaponry_debuff",
+    ),
+    buff(
+        EffectId::BERSERK_POTION.0,
+        "modifier_alchemist_berserk_potion",
+    ),
+    buff(
+        EffectId::GOBLINS_GREED.0,
+        "modifier_alchemist_goblins_greed",
+    ),
+    buff(
+        EffectId::CHEMICAL_RAGE.0,
+        "modifier_alchemist_chemical_rage",
+    ),
+    buff(
+        EffectId::ALCHEMIST_SCEPTER_SYNTH.0,
+        "modifier_alchemist_scepter_synth",
+    ),
+];
+
+pub const HERO_DEF: HeroDef = HeroDef {
+    id: HeroId::ALCHEMIST,
+    key: "npc_dota_hero_alchemist",
+    unit: &ALCHEMIST,
+    abilities: &[
+        AbilityId::ACID_SPRAY,
+        AbilityId::UNSTABLE_CONCOCTION,
+        AbilityId::CORROSIVE_WEAPONRY,
+        AbilityId::BERSERK_POTION,
+        AbilityId::CHEMICAL_RAGE,
+        AbilityId::UNSTABLE_CONCOCTION_THROW,
+        AbilityId::GOBLINS_GREED,
+    ],
+    innate: Some(AbilityId::GOBLINS_GREED),
+    talents: None,
+};
+
+pub const HERO: HeroEntry = HeroEntry {
+    def: HERO_DEF,
+    abilities: ABILITIES,
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_ALCHEMIST,
+    ability_data: data::ABILITY_ROWS,
+};

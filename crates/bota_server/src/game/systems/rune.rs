@@ -368,6 +368,7 @@ impl World {
         for seat in self.seats.iter_mut().filter(|seat| seat.team == side) {
             seat.earn_gold(gold, crate::game::GoldPool::Reliable);
         }
+        self.pay_goblins_greed_bounty_rune(side, gold);
     }
 
     /// Uses a Bottle: it lets out the rune it holds on its user, or it is

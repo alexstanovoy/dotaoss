@@ -58,10 +58,12 @@ pub fn missile_system(cx: MissileCx<'_>) {
         let Some(shot) = projectile.get(missile).cloned() else {
             continue;
         };
-        // An attack's missile does not reach an ethereal target, however far it has flown (Dota
-        // 6.87: "Ethereal now blocks in-flight attack projectiles fully").
-        let attack_blocked =
-            shot.striker.is_some() && stats.get(shot.target).is_some_and(|stats| stats.ethereal);
+        // A Physical attack's missile does not reach an ethereal target, however far it has flown
+        // (Dota 6.87: "Ethereal now blocks in-flight attack projectiles fully"). Magical attack
+        // projectiles (Muerta's Supernatural / Pierce the Veil) pass through ethereal immunity.
+        let attack_blocked = shot.striker.is_some()
+            && shot.kind == DamageKind::Physical
+            && stats.get(shot.target).is_some_and(|stats| stats.ethereal);
         let standing = health
             .get(shot.target)
             .is_some_and(|health| health.hp > Fixed::ZERO)

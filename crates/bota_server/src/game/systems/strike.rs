@@ -273,7 +273,9 @@ impl World {
         if !self.alive(spec.target)
             || self.is_out_of_world(spec.target)
             || self.stats.get(spec.target).is_some_and(|s| s.invulnerable)
-            || (spec.spell_inflictor.is_none() && self.attack_immune(spec.target))
+            || (spec.spell_inflictor.is_none()
+                && self.attack_immune(spec.target)
+                && !self.can_attack_ethereal(spec.attacker))
         {
             return;
         }
@@ -1123,6 +1125,7 @@ impl World {
             self.on_attack_landed_legion_commander(by, on, blow);
             self.on_attack_landed_ursa(by, on);
             self.on_chaos_strike_landed(by, on, blow);
+            self.on_attack_landed_alchemist(by, on);
             if blow.inflictor != Some(Inflictor::Ability(bota_proto::AbilityId::HEADSHOT)) {
                 self.return_attack(by, on, blow.dealt);
                 self.on_attack_landed_counter_helix(by, on);

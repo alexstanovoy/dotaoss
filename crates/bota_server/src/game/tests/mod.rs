@@ -1,6 +1,7 @@
 mod abaddon;
 mod ability_draft;
 mod aggro_view;
+mod alchemist;
 mod ally_use;
 mod antimage;
 mod aoe;
@@ -93,6 +94,7 @@ mod medusa;
 mod modifier_funnel;
 mod movement;
 mod movement_742;
+mod muerta;
 mod necrophos;
 mod neutral_artifacts;
 mod neutral_casts;

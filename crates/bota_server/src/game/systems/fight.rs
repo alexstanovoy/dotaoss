@@ -312,6 +312,10 @@ impl World {
         let credited_hero = self.credited_hero(entity, killer);
         self.on_unit_death_legion_commander(entity);
         self.on_unit_death_drow_ranger(entity);
+        self.on_hero_death_muerta(entity, credited_hero.or(killer));
+        if let Some(k) = credited_hero.or(killer) {
+            self.on_kill_goblins_greed(k, entity);
+        }
         self.teardown_unit_combat_state(entity, crate::game::TeardownReason::Death);
         self.drop_rapiers_on_death(entity);
         self.on_death_maledict_spread(entity);

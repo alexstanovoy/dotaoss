@@ -713,6 +713,20 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::BRISTLEBACK_QUILL_SPRAY,
             EffectId::BRISTLEBACK_ACTIVE,
             EffectId::BRISTLEBACK_WARPATH,
+            EffectId::DEAD_SHOT_SLOW,
+            EffectId::DEAD_SHOT_FEAR,
+            EffectId::THE_CALLING_SLOW,
+            EffectId::THE_CALLING_SILENCE,
+            EffectId::SPECTRAL_SLUG_ETHEREAL,
+            EffectId::PIERCE_THE_VEIL,
+            EffectId::SUPERNATURAL_STACKS,
+            EffectId::ACID_SPRAY,
+            EffectId::UNSTABLE_CONCOCTION_BREW,
+            EffectId::CORROSIVE_WEAPONRY,
+            EffectId::BERSERK_POTION,
+            EffectId::GOBLINS_GREED,
+            EffectId::CHEMICAL_RAGE,
+            EffectId::ALCHEMIST_SCEPTER_SYNTH,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

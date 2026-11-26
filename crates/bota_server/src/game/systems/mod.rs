@@ -1,5 +1,6 @@
 mod abaddon;
 mod actions;
+mod alchemist;
 mod antimage;
 mod applied;
 mod area_wave;
@@ -67,6 +68,7 @@ mod medusa;
 mod migration;
 mod missile;
 mod modifiers;
+mod muerta;
 mod necrophos;
 mod neutral_cast;
 mod neutral_crafting;
@@ -130,6 +132,7 @@ mod witch_doctor;
 mod wraith_king;
 mod zeus;
 
+pub use alchemist::AlchemistState;
 pub use applied::*;
 pub use aura::*;
 pub use cast_helpers::*;
@@ -143,6 +146,7 @@ pub(crate) use illusion::{IllusionLifetime, IllusionSpec};
 pub use item_wave_c::*;
 pub use item_wave_d::*;
 pub use missile::*;
+pub use muerta::MuertaState;
 pub use neutral_items_rt::{
     MAX_FALLEN_SKIES, MAX_NEUTRAL_DOTS, MAX_PENDULUMS, MAX_SEEDS_ZONES, MAX_SPELLSLINGERS,
     MAX_VILE_COUNTERS, NeutralItemsState,

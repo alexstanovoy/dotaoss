@@ -210,7 +210,7 @@ impl World {
     pub fn reachable(&self, seeker: Entity, range: Fixed, other: Entity) -> bool {
         self.within_reach(seeker, other, range)
             && self.hostile(seeker, other)
-            && !self.attack_immune(other)
+            && (!self.attack_immune(other) || self.can_attack_ethereal(seeker))
     }
 
     /// Whether two entities stand within `reach` of each other, edge to edge.
@@ -289,7 +289,10 @@ impl World {
     /// An enemy may unless it is invulnerable; one of your own only once it
     /// is [`deniable`](World::deniable).
     pub fn may_attack_on_order(&self, attacker: Entity, on: Entity) -> bool {
-        if !self.alive(on) || !self.can_see_of(attacker, on) || self.attack_immune(on) {
+        if !self.alive(on)
+            || !self.can_see_of(attacker, on)
+            || (self.attack_immune(on) && !self.can_attack_ethereal(attacker))
+        {
             return false;
         }
         let (Some(mine), Some(theirs)) =

@@ -150,6 +150,10 @@ impl HeroId {
     pub const SLARDAR: HeroId = HeroId(55);
     pub const LESHRAC: HeroId = HeroId(56);
     pub const BRISTLEBACK: HeroId = HeroId(57);
+    /// Muerta, the dead reckoning.
+    pub const MUERTA: HeroId = HeroId(58);
+    /// Alchemist, Razzil Darkbrew.
+    pub const ALCHEMIST: HeroId = HeroId(59);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -743,6 +747,32 @@ impl AbilityId {
     pub const HAIRBALL: AbilityId = AbilityId(418);
     pub const WARPATH: AbilityId = AbilityId(419);
     pub const PRICKLY: AbilityId = AbilityId(420);
+    /// Muerta's Dead Shot (`muerta_dead_shot`): Magical shot slowing primary target and ricocheting to fear enemies.
+    pub const DEAD_SHOT: AbilityId = AbilityId(421);
+    /// Muerta's The Calling (`muerta_the_calling`): slowing ground zone with orbiting silencing revenants.
+    pub const THE_CALLING: AbilityId = AbilityId(422);
+    /// Muerta's Gunslinger (`muerta_gunslinger`): toggleable passive secondary attack proc.
+    pub const GUNSLINGER: AbilityId = AbilityId(423);
+    /// Muerta's Spectral Slug (`muerta_spectral_slug`): Shard-granted knockback and ethereal shot.
+    pub const SPECTRAL_SLUG: AbilityId = AbilityId(424);
+    /// Muerta's Pierce the Veil (`muerta_pierce_the_veil`): Basic Dispel, attack immunity, phased movement, and Magical attacks.
+    pub const PIERCE_THE_VEIL: AbilityId = AbilityId(425);
+    /// Muerta's Supernatural (`muerta_supernatural`): innate allowing attacks on Ethereal targets and spell amp stacks.
+    pub const SUPERNATURAL: AbilityId = AbilityId(426);
+    /// Alchemist's Acid Spray (`alchemist_acid_spray`): BKB-piercing Physical DoT and armor reduction zone.
+    pub const ACID_SPRAY: AbilityId = AbilityId(427);
+    /// Alchemist's Unstable Concoction (`alchemist_unstable_concoction`): brews an explosive stun and Physical damage flask.
+    pub const UNSTABLE_CONCOCTION: AbilityId = AbilityId(428);
+    /// Alchemist's Corrosive Weaponry (`alchemist_corrosive_weaponry`): stacking attack slow and outgoing damage reduction.
+    pub const CORROSIVE_WEAPONRY: AbilityId = AbilityId(429);
+    /// Alchemist's Berserk Potion (`alchemist_berserk_potion`): Shard-granted allied Basic Dispel, attack speed, move speed, and HP regen.
+    pub const BERSERK_POTION: AbilityId = AbilityId(430);
+    /// Alchemist's Chemical Rage (`alchemist_chemical_rage`): Basic Dispel, reduced BAT, HP regen, and move speed.
+    pub const CHEMICAL_RAGE: AbilityId = AbilityId(431);
+    /// Alchemist's Unstable Concoction Throw (`alchemist_unstable_concoction_throw`): throws the brewed concoction at an enemy hero.
+    pub const UNSTABLE_CONCOCTION_THROW: AbilityId = AbilityId(432);
+    /// Alchemist's Greevil's Greed (`alchemist_goblins_greed`): innate stacking kill gold, Bounty Rune multiplier, and Scepter synth bonuses.
+    pub const GOBLINS_GREED: AbilityId = AbilityId(433);
 }
 
 /// Selects one purchasable item.
@@ -1863,6 +1893,34 @@ impl EffectId {
     pub const BRISTLEBACK_QUILL_SPRAY: EffectId = EffectId(548);
     pub const BRISTLEBACK_ACTIVE: EffectId = EffectId(549);
     pub const BRISTLEBACK_WARPATH: EffectId = EffectId(550);
+    /// Muerta's Dead Shot primary impact slow (`modifier_muerta_dead_shot_slow`).
+    pub const DEAD_SHOT_SLOW: EffectId = EffectId(551);
+    /// Muerta's Dead Shot ricochet fear (`modifier_muerta_dead_shot_fear`).
+    pub const DEAD_SHOT_FEAR: EffectId = EffectId(552);
+    /// Muerta's The Calling aura slow (`modifier_muerta_the_calling_aura_slow`).
+    pub const THE_CALLING_SLOW: EffectId = EffectId(553);
+    /// Muerta's The Calling revenant silence (`modifier_muerta_the_calling_silence`).
+    pub const THE_CALLING_SILENCE: EffectId = EffectId(554);
+    /// Muerta's Spectral Slug ethereal slow and magic amp (`modifier_muerta_spectral_slug_ethereal`).
+    pub const SPECTRAL_SLUG_ETHEREAL: EffectId = EffectId(555);
+    /// Muerta's Pierce the Veil ethereal transformation (`modifier_muerta_pierce_the_veil_buff`).
+    pub const PIERCE_THE_VEIL: EffectId = EffectId(556);
+    /// Muerta's Supernatural innate spell amp stacks (`modifier_muerta_supernatural`).
+    pub const SUPERNATURAL_STACKS: EffectId = EffectId(557);
+    /// Alchemist's Acid Spray armor reduction (`modifier_alchemist_acid_spray`).
+    pub const ACID_SPRAY: EffectId = EffectId(558);
+    /// Alchemist's Unstable Concoction brewing state (`modifier_alchemist_unstable_concoction`).
+    pub const UNSTABLE_CONCOCTION_BREW: EffectId = EffectId(559);
+    /// Alchemist's Corrosive Weaponry stacking slow and damage reduction (`modifier_alchemist_corrosive_weaponry_debuff`).
+    pub const CORROSIVE_WEAPONRY: EffectId = EffectId(560);
+    /// Alchemist's Berserk Potion allied buff (`modifier_alchemist_berserk_potion`).
+    pub const BERSERK_POTION: EffectId = EffectId(561);
+    /// Alchemist's Greevil's Greed stacking gold bonus (`modifier_alchemist_goblins_greed`).
+    pub const GOBLINS_GREED: EffectId = EffectId(562);
+    /// Alchemist's Chemical Rage transformation (`modifier_alchemist_chemical_rage`).
+    pub const CHEMICAL_RAGE: EffectId = EffectId(563);
+    /// Alchemist's Scepter Synth gifted Scepter counter (`modifier_alchemist_scepter_synth`).
+    pub const ALCHEMIST_SCEPTER_SYNTH: EffectId = EffectId(564);
 }
 
 /// An index into a unit's ability slots, as listed in

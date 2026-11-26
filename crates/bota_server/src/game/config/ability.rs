@@ -1218,6 +1218,22 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_self!(AbilityId::QUILL_SPRAY, cast_quill_spray),
     cast_targeted!(AbilityId::BRISTLEBACK, cast_bristleback_scepter),
     cast_targeted!(no_level: AbilityId::HAIRBALL, cast_hairball),
+    cast_adjust!(AbilityId::DEAD_SHOT, cast_dead_shot),
+    cast_targeted!(AbilityId::THE_CALLING, cast_the_calling),
+    cast_self!(no_level: AbilityId::GUNSLINGER, toggle_gunslinger),
+    (
+        AbilityId::SPECTRAL_SLUG,
+        AbilityHooks {
+            on_cast: |world, caster, target| world.cast_spectral_slug(caster, target),
+            ..INERT
+        },
+    ),
+    cast_self!(AbilityId::PIERCE_THE_VEIL, cast_pierce_the_veil),
+    cast_targeted!(AbilityId::ACID_SPRAY, cast_acid_spray),
+    cast_self!(AbilityId::UNSTABLE_CONCOCTION, cast_unstable_concoction),
+    cast_targeted!(no_level: AbilityId::UNSTABLE_CONCOCTION_THROW, cast_unstable_concoction_throw),
+    cast_targeted!(no_level: AbilityId::BERSERK_POTION, cast_berserk_potion),
+    cast_self!(AbilityId::CHEMICAL_RAGE, cast_chemical_rage),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

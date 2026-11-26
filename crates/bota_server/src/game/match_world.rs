@@ -932,11 +932,14 @@ impl World {
             && matches!(target, Target::Unit(_));
         let scepter_eclipse =
             ability.id == bota_proto::AbilityId::ECLIPSE && self.has_scepter(unit);
+        let dead_shot_tree = ability.id == bota_proto::AbilityId::DEAD_SHOT
+            && matches!(target, Target::Pos(p) if self.trees.nearest(*p, bota_core::rules::units(150)).is_some());
         if !scepter_totem
             && !scepter_gush_point
             && !scepter_gaze_point
             && !tricks_ally_cast
             && !scepter_eclipse
+            && !dead_shot_tree
             && !bota_core::ability_aimed_right(def, target)
         {
             return Err(RejectReason::WrongTargetKind);
@@ -1177,6 +1180,19 @@ impl World {
         }
         if self.muted(unit) {
             return Err(RejectReason::Disabled);
+        }
+        // Alchemist Greevil's Greed Scepter Synth: Aghanim's Scepter can be targeted onto an
+        // allied hero who doesn't already hold Scepter Blessing.
+        if stack.id == bota_core::SCEPTER_ITEM
+            && let Target::Unit(id) = target
+        {
+            let mark = self.seen_by(seat, *id)?;
+            if self.can_gift_scepter(unit, mark) {
+                if self.held(unit) || self.feared(unit) || self.taunted(unit) {
+                    return Err(RejectReason::Disabled);
+                }
+                return Ok(());
+            }
         }
         let aim = self.usable(unit, &stack, def)?;
         // What is given away waits for nothing and costs nothing; what lands on an ally is a use.

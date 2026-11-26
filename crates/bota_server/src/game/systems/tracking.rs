@@ -300,7 +300,7 @@ impl World {
                 let from = self.pos(proj.target).unwrap_or(proj.last_pos);
                 let to = self.pos(proj.owner).unwrap_or(from);
                 let reflect_amp = self.outgoing_spell_amp_bp(Some(proj.target), damage_kind);
-                self.spawn_tracking_projectile(
+                let reflected_missile = self.spawn_tracking_projectile(
                     from,
                     target_side,
                     TrackingProjectile {
@@ -325,11 +325,17 @@ impl World {
                         },
                     },
                 );
+                if ability == bota_proto::AbilityId::DEAD_SHOT {
+                    self.copy_dead_shot_level(missile, reflected_missile);
+                }
                 if self.has_effect(proj.target, bota_proto::EffectId::COUNTERSPELL) {
                     self.on_counterspell_reflect(proj.target, proj.owner);
                 }
             }
             if self.try_spell_block(proj.target, source_team) {
+                if ability == bota_proto::AbilityId::DEAD_SHOT {
+                    let _ = self.take_dead_shot_level(missile, proj.owner);
+                }
                 return;
             }
         }
@@ -354,8 +360,20 @@ impl World {
             self.item_wave_c.reflect_debuff_amp_pct = reflect_amp_pct;
         }
 
-        if ability == bota_proto::AbilityId::STIFLING_DAGGER {
-            self.stifling_dagger_impact(proj);
+        if matches!(
+            ability,
+            bota_proto::AbilityId::STIFLING_DAGGER
+                | bota_proto::AbilityId::DEAD_SHOT
+                | bota_proto::AbilityId::SPECTRAL_SLUG
+                | bota_proto::AbilityId::BERSERK_POTION
+        ) {
+            match ability {
+                bota_proto::AbilityId::STIFLING_DAGGER => self.stifling_dagger_impact(proj),
+                bota_proto::AbilityId::DEAD_SHOT => self.dead_shot_impact(missile, proj),
+                bota_proto::AbilityId::SPECTRAL_SLUG => self.spectral_slug_impact(proj),
+                bota_proto::AbilityId::BERSERK_POTION => self.berserk_potion_impact(proj),
+                _ => {}
+            }
             if reflect_amp_pct != 0 {
                 self.item_wave_c.reflecting = false;
                 self.item_wave_c.reflect_debuff_amp_pct = 0;

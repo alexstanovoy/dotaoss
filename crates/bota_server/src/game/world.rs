@@ -292,6 +292,10 @@ world_tables! {
         pub omniknight: crate::game::OmniknightState = crate::game::OmniknightState::default();
         /// Jakiro runtime state (delayed Dual Breath fire, Ice Paths, Macropyres, Double Trouble).
         pub jakiro: crate::game::JakiroState = crate::game::JakiroState::default();
+        /// Active Muerta runtime state (charges, ricochets, The Calling zones). Empty by default.
+        pub muerta: crate::game::MuertaState = crate::game::MuertaState::default();
+        /// Active Alchemist runtime state (Unstable Concoction brews). Empty by default.
+        pub alchemist: crate::game::AlchemistState = crate::game::AlchemistState::default();
     }
 
     body {
@@ -922,6 +926,8 @@ impl World {
         self.teardown_slardar(entity, full);
         self.teardown_leshrac(entity, full);
         self.teardown_bristleback(entity, full);
+        self.teardown_muerta(entity, full, reset);
+        self.teardown_alchemist(entity, full, reset);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1518,6 +1524,8 @@ impl World {
         self.tick_slardar();
         self.tick_leshrac();
         self.tick_bristleback();
+        self.tick_muerta();
+        self.tick_alchemist();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();

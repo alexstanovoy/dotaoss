@@ -284,7 +284,13 @@ impl World {
             abilities: self.abilities.get(hero).map_or_else(Vec::new, |book| {
                 self.visible_ability_slots(hero, book)
                     .into_iter()
-                    .map(|(_, held)| ability_view(held, false, false, mana_rate, seat.upgrades))
+                    .map(|(_, held)| {
+                        let mut view = ability_view(held, false, false, mana_rate, seat.upgrades);
+                        if held.id == AbilityId::DEAD_SHOT {
+                            view.range = self.ability_cast_range(hero, held.id, held.level, false);
+                        }
+                        view
+                    })
                     .collect()
             }),
             items: bag.map_or_else(Vec::new, |bag| {
@@ -892,6 +898,14 @@ impl World {
                         if own_side {
                             view.mana_cost =
                                 self.ability_mana_cost(entity, ability.id, ability.level);
+                            if ability.id == AbilityId::DEAD_SHOT {
+                                view.range = self.ability_cast_range(
+                                    entity,
+                                    ability.id,
+                                    ability.level,
+                                    false,
+                                );
+                            }
                         }
                         view
                     })

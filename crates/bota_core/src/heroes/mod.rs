@@ -31,6 +31,7 @@
 //!    the keys and the numbers.
 
 pub mod abaddon;
+pub mod alchemist;
 pub mod antimage;
 pub mod axe;
 pub mod bloodseeker;
@@ -58,6 +59,7 @@ pub mod lion;
 pub mod luna;
 pub mod mars;
 pub mod medusa;
+pub mod muerta;
 pub mod necrophos;
 pub mod night_stalker;
 pub mod ogre_magi;
@@ -163,6 +165,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     slardar::HERO,
     leshrac::HERO,
     bristleback::HERO,
+    muerta::HERO,
+    alchemist::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

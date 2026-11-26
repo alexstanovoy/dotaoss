@@ -1,0 +1,691 @@
+//! Alchemist (`npc_dota_hero_alchemist`) abilities: Acid Spray, Unstable Concoction & Throw,
+//! Corrosive Weaponry, Berserk Potion (Shard), Chemical Rage, and Greevil's Greed (innate).
+
+use bota_core::heroes::alchemist::data::{
+    ALCHEMIST_ACID_SPRAY, ALCHEMIST_BERSERK_POTION, ALCHEMIST_CHEMICAL_RAGE,
+    ALCHEMIST_CORROSIVE_WEAPONRY, ALCHEMIST_GOBLINS_GREED, ALCHEMIST_UNSTABLE_CONCOCTION,
+    ALCHEMIST_UNSTABLE_CONCOCTION_THROW,
+};
+use bota_core::{Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, kind_def};
+use bota_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Target, UnitKind};
+
+use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::game::{
+    Dispel, DispelPower, GoldPool, GroundZone, RemovalReason, TrackingProjectile, World,
+};
+
+const MAX_BREWS: usize = 16;
+
+/// Active Unstable Concoction brew state for one caster.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ConcoctionBrew {
+    pub caster: Entity,
+    pub level: u8,
+    pub elapsed_ticks: u16,
+    pub brew_time_ticks: u16,
+    pub explosion_ticks: u16,
+}
+
+state_hash!(ConcoctionBrew {
+    caster,
+    level,
+    elapsed_ticks,
+    brew_time_ticks,
+    explosion_ticks
+});
+
+/// Match-scoped Alchemist runtime state; emits zero bytes to `StateHash` when empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AlchemistState {
+    pub brews: Vec<ConcoctionBrew>,
+}
+
+impl StateHash for AlchemistState {
+    fn state_hash(&self, h: &mut Fnv) {
+        if !self.brews.is_empty() {
+            h.u8(0x81);
+            self.brews.state_hash(h);
+        }
+    }
+}
+
+#[cfg(test)]
+impl crate::engine::Specimen for AlchemistState {
+    fn low() -> Self {
+        Self {
+            brews: vec![crate::engine::Specimen::low()],
+        }
+    }
+    fn high() -> Self {
+        Self {
+            brews: vec![crate::engine::Specimen::high()],
+        }
+    }
+}
+
+impl World {
+    /// Whether `unit` is currently brewing an Unstable Concoction.
+    pub(crate) fn is_brewing_concoction(&self, unit: Entity) -> bool {
+        self.alchemist.brews.iter().any(|b| b.caster == unit)
+    }
+
+    /// Q — Acid Spray: spawns a BKB-piercing Physical DoT and armor reduction GroundZone.
+    pub(crate) fn cast_acid_spray(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
+        let Some((_, to, side)) = self.validate_point_cast(caster, Ab::ACID_SPRAY, target, None)
+        else {
+            return false;
+        };
+        let radius = self.ab_int(caster, &ALCHEMIST_ACID_SPRAY, "radius", lvl);
+        let duration = self.ab_ticks(caster, &ALCHEMIST_ACID_SPRAY, "duration", lvl);
+        let damage = self.ab_int(caster, &ALCHEMIST_ACID_SPRAY, "damage", lvl);
+        let armor_red = self.ab_int(caster, &ALCHEMIST_ACID_SPRAY, "armor_reduction", lvl);
+        let tick_rate = self
+            .ab_ticks(caster, &ALCHEMIST_ACID_SPRAY, "tick_rate", lvl)
+            .clamp(1, u32::from(u16::MAX)) as u16;
+        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
+        let armor_mod = Mk::StatMod {
+            effect: Ef::ACID_SPRAY,
+            dispel: CoreDispel::No,
+            stackable: false,
+            delta: StatDelta {
+                armor_tenths: -(armor_red * 10) as i16,
+                ..StatDelta::ZERO
+            },
+            flags: ModFlags::NONE,
+        };
+        self.spawn_ground_zone(GroundZone {
+            owner: caster,
+            team: side,
+            ability: Ab::ACID_SPRAY,
+            center: to,
+            radius,
+            remaining_ticks: duration,
+            interval_ticks: tick_rate,
+            next_tick_in: 1,
+            damage,
+            damage_kind: Dk::Physical,
+            damage_amp_bp: amp,
+            modifier: Some(armor_mod),
+            modifier_ticks: u32::from(tick_rate).saturating_add(5),
+            pierces_bkb: true,
+            affect_enemies: true,
+            affect_allies: false,
+            is_heal: false,
+            heroes_only: false,
+            vision_radius: 0,
+        });
+        true
+    }
+
+    /// W — Unstable Concoction: starts brewing for up to 5.0s (self-detonates at 5.5s).
+    pub(crate) fn cast_unstable_concoction(&mut self, caster: Entity, lvl: usize) -> bool {
+        if !self.alive(caster) || self.is_brewing_concoction(caster) {
+            return false;
+        }
+        let brew_time = self
+            .ab_ticks(caster, &ALCHEMIST_UNSTABLE_CONCOCTION, "brew_time", lvl)
+            .clamp(1, u32::from(u16::MAX)) as u16;
+        let explosion = self
+            .ab_ticks(
+                caster,
+                &ALCHEMIST_UNSTABLE_CONCOCTION,
+                "brew_explosion",
+                lvl,
+            )
+            .clamp(u32::from(brew_time), u32::from(u16::MAX)) as u16;
+        let ms_pct = self.ab_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION, "move_speed", lvl) as i16;
+        if self.alchemist.brews.len() >= MAX_BREWS {
+            self.alchemist.brews.remove(0);
+        }
+        self.alchemist.brews.push(ConcoctionBrew {
+            caster,
+            level: lvl as u8,
+            elapsed_ticks: 0,
+            brew_time_ticks: brew_time,
+            explosion_ticks: explosion,
+        });
+        self.apply_ability_mod(
+            caster,
+            Mk::StatMod {
+                effect: Ef::UNSTABLE_CONCOCTION_BREW,
+                dispel: CoreDispel::No,
+                stackable: false,
+                delta: StatDelta {
+                    move_speed_pct: ms_pct,
+                    ..StatDelta::ZERO
+                },
+                flags: ModFlags::NONE,
+            },
+            Some(caster),
+            Ab::UNSTABLE_CONCOCTION,
+            Some(u32::from(explosion).saturating_add(1)),
+        );
+        self.refresh_stats_of(caster);
+        true
+    }
+
+    /// W sub-ability — Unstable Concoction Throw: launches the brewed flask at an enemy hero.
+    pub(crate) fn cast_unstable_concoction_throw(
+        &mut self,
+        caster: Entity,
+        target: Target,
+    ) -> bool {
+        let Some(idx) = self.alchemist.brews.iter().position(|b| b.caster == caster) else {
+            return false;
+        };
+        let cast =
+            self.validate_unit_cast(caster, Ab::UNSTABLE_CONCOCTION_THROW, target, None, false);
+        let Some(cast) = cast else {
+            return false;
+        };
+        if self.kind.get(cast.target) != Some(&UnitKind::Hero) {
+            return false;
+        }
+        let brew = self.alchemist.brews.remove(idx);
+        self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
+            h.kind.effect_id() == Ef::UNSTABLE_CONCOCTION_BREW
+        });
+        self.refresh_stats_of(caster);
+
+        let lvl = usize::from(brew.level);
+        let (damage, stun_ticks) = self.concoction_scaled_values(caster, brew);
+        let speed = self.ab_int(
+            caster,
+            &ALCHEMIST_UNSTABLE_CONCOCTION_THROW,
+            "projectile_speed",
+            lvl,
+        );
+        let radius = self.ab_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION, "radius", lvl);
+        self.spawn_spell_projectile(
+            caster,
+            cast.target,
+            Ab::UNSTABLE_CONCOCTION_THROW,
+            speed,
+            false,
+            damage,
+            Dk::Physical,
+            stun_ticks.clamp(0, u32::from(u16::MAX)) as u16,
+            None,
+            0,
+            radius,
+            false,
+            true,
+        );
+        true
+    }
+
+    fn concoction_scaled_values(&self, caster: Entity, brew: ConcoctionBrew) -> (i32, u32) {
+        let lvl = usize::from(brew.level);
+        let min_dmg = self.ab_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION, "min_damage", lvl);
+        let max_dmg = self.ab_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION, "max_damage", lvl);
+        let min_stun = self.ab_ticks(caster, &ALCHEMIST_UNSTABLE_CONCOCTION, "min_stun", lvl);
+        let max_stun = self.ab_ticks(caster, &ALCHEMIST_UNSTABLE_CONCOCTION, "max_stun", lvl);
+        let num = u64::from(brew.elapsed_ticks.min(brew.brew_time_ticks));
+        let den = u64::from(brew.brew_time_ticks.max(1));
+        let damage = min_dmg + ((i64::from(max_dmg - min_dmg) * num as i64) / den as i64) as i32;
+        let stun = min_stun + ((u64::from(max_stun.saturating_sub(min_stun)) * num) / den) as u32;
+        (damage, stun)
+    }
+
+    /// Advances active Unstable Concoction brews and self-detonates expired flasks.
+    pub(crate) fn tick_alchemist(&mut self) {
+        if self.alchemist.brews.is_empty() {
+            return;
+        }
+        let mut brews = std::mem::take(&mut self.alchemist.brews);
+        let mut kept = Vec::with_capacity(brews.len());
+        let mut exploded = Vec::new();
+        for mut b in brews.drain(..) {
+            if !self.alive(b.caster) {
+                continue;
+            }
+            b.elapsed_ticks = b.elapsed_ticks.saturating_add(1);
+            if b.elapsed_ticks >= b.explosion_ticks {
+                exploded.push(b);
+            } else {
+                kept.push(b);
+            }
+        }
+        self.alchemist.brews = kept;
+        for b in exploded {
+            self.detonate_concoction_on_self(b);
+        }
+    }
+
+    fn detonate_concoction_on_self(&mut self, brew: ConcoctionBrew) {
+        let caster = brew.caster;
+        self.remove_modifiers_where(caster, RemovalReason::Expired, |h| {
+            h.kind.effect_id() == Ef::UNSTABLE_CONCOCTION_BREW
+        });
+        if !self.alive(caster) {
+            return;
+        }
+        let Some(pos) = self.pos(caster) else {
+            return;
+        };
+        let lvl = usize::from(brew.level);
+        let (damage, stun_ticks) = self.concoction_scaled_values(caster, brew);
+        let radius = self.ab_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION, "radius", lvl);
+        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
+        // Self-damage and self-stun (if not invulnerable/debuff-immune).
+        if !self.is_debuff_immune(caster) && !self.stats.get(caster).is_some_and(|s| s.invulnerable)
+        {
+            self.push_spell_hit(
+                Some(caster),
+                Ab::UNSTABLE_CONCOCTION,
+                caster,
+                damage,
+                Dk::Physical,
+                amp,
+            );
+            if stun_ticks > 0 {
+                self.apply_ability_mod(
+                    caster,
+                    Mk::Stunned,
+                    Some(caster),
+                    Ab::UNSTABLE_CONCOCTION,
+                    Some(stun_ticks),
+                );
+            }
+            self.refresh_stats_of(caster);
+        }
+        // Also hits nearby enemies in explosion radius.
+        for enemy in self.enemies_in_radius(caster, pos, radius, false) {
+            self.push_spell_hit(
+                Some(caster),
+                Ab::UNSTABLE_CONCOCTION,
+                enemy,
+                damage,
+                Dk::Physical,
+                amp,
+            );
+            if stun_ticks > 0 {
+                self.apply_ability_mod(
+                    enemy,
+                    Mk::Stunned,
+                    Some(caster),
+                    Ab::UNSTABLE_CONCOCTION,
+                    Some(stun_ticks),
+                );
+                self.refresh_stats_of(enemy);
+            }
+        }
+    }
+
+    /// E — Corrosive Weaponry: on attack landed, applies stacking slow + base/attack damage
+    /// reduction debuff (`stacks_per_attack = 2`, up to `max_stacks`, `4.0s` duration).
+    /// Respects Break; attaches dormantly during Debuff Immunity (suppressed while BKB holds).
+    pub(crate) fn on_attack_landed_alchemist(&mut self, attacker: Entity, target: Entity) {
+        let lvl_u8 = self.carried_level(attacker, Ab::CORROSIVE_WEAPONRY);
+        if lvl_u8 == 0
+            || self.broken(attacker)
+            || self.wears_illusion(attacker)
+            || !self.proc_target(attacker, target)
+        {
+            return;
+        }
+        let lvl = usize::from(lvl_u8 - 1);
+        let max_stacks = self
+            .ab_int(attacker, &ALCHEMIST_CORROSIVE_WEAPONRY, "max_stacks", lvl)
+            .clamp(1, i32::from(u16::MAX)) as u16;
+        let per_hit = self
+            .ab_int(
+                attacker,
+                &ALCHEMIST_CORROSIVE_WEAPONRY,
+                "stacks_per_attack",
+                lvl,
+            )
+            .clamp(1, i32::from(u16::MAX)) as u16;
+        let dur = self.ab_ticks(
+            attacker,
+            &ALCHEMIST_CORROSIVE_WEAPONRY,
+            "debuff_duration",
+            lvl,
+        );
+        let prev = self
+            .modifiers
+            .get(target)
+            .and_then(|m| {
+                m.active().find_map(|h| match h.kind {
+                    Mk::Stacks {
+                        effect: Ef::CORROSIVE_WEAPONRY,
+                        stacks,
+                        ..
+                    } => Some(stacks),
+                    _ => None,
+                })
+            })
+            .unwrap_or(0);
+        let next = prev.saturating_add(per_hit).min(max_stacks);
+        self.apply_ability_mod(
+            target,
+            Mk::Stacks {
+                effect: Ef::CORROSIVE_WEAPONRY,
+                dispel: CoreDispel::Basic,
+                stacks: next,
+                max_stacks,
+                per_stack: StatDelta::ZERO,
+            },
+            Some(attacker),
+            Ab::CORROSIVE_WEAPONRY,
+            Some(dur),
+        );
+        self.refresh_stats_of(target);
+    }
+
+    /// D (Shard) — Berserk Potion: friendly-only projectile applying Basic Dispel, attack speed,
+    /// move speed, and HP regen.
+    pub(crate) fn cast_berserk_potion(&mut self, caster: Entity, target: Target) -> bool {
+        if !self.has_shard(caster) {
+            return false;
+        }
+        let Some(cast) = self.validate_unit_cast(caster, Ab::BERSERK_POTION, target, None, false)
+        else {
+            return false;
+        };
+        // Explicit friendly-only check (excluding wards, couriers, structures).
+        if self.team.get(cast.target) != self.team.get(caster) {
+            return false;
+        }
+        let valid_kind = self.kind.get(cast.target).is_some_and(|&k| {
+            k == UnitKind::Hero
+                || (!kind_def(k).structure && k != UnitKind::Ward && k != UnitKind::Courier)
+        });
+        if !valid_kind {
+            return false;
+        }
+        let speed = self.ab_int(caster, &ALCHEMIST_BERSERK_POTION, "projectile_speed", 0);
+        let dur = self.ab_ticks(caster, &ALCHEMIST_BERSERK_POTION, "duration", 0);
+        let bonus_as = self.ab_int(caster, &ALCHEMIST_BERSERK_POTION, "attack_speed", 0) as i16;
+        let bonus_ms = self.ab_int(caster, &ALCHEMIST_BERSERK_POTION, "move_speed", 0) as i16;
+        let hp_regen = self.ab_int(caster, &ALCHEMIST_BERSERK_POTION, "hp_regen", 0);
+        let buff = Mk::StatMod {
+            effect: Ef::BERSERK_POTION,
+            dispel: CoreDispel::No,
+            stackable: false,
+            delta: StatDelta {
+                attack_speed: bonus_as,
+                move_speed: bonus_ms,
+                hp_regen_tenths: (hp_regen * 10) as i16,
+                ..StatDelta::ZERO
+            },
+            flags: ModFlags::NONE,
+        };
+        self.spawn_spell_projectile(
+            caster,
+            cast.target,
+            Ab::BERSERK_POTION,
+            speed,
+            false,
+            0,
+            Dk::Magical,
+            0,
+            Some(buff),
+            dur,
+            0,
+            true,
+            false,
+        );
+        true
+    }
+
+    /// Resolves Berserk Potion impact on an allied unit: Basic Dispel + stat buff.
+    pub(crate) fn berserk_potion_impact(&mut self, proj: TrackingProjectile) {
+        let crate::game::TrackingPayload::SpellHit {
+            modifier,
+            modifier_ticks,
+            source_team,
+            ..
+        } = proj.payload
+        else {
+            return;
+        };
+        if !self.alive(proj.target)
+            || self.team.get(proj.target) != Some(&source_team)
+            || self
+                .stats
+                .get(proj.target)
+                .is_some_and(|s| s.out_of_world || s.invulnerable)
+        {
+            return;
+        }
+        self.dispel(proj.target, Dispel::Debuffs, DispelPower::Basic);
+        if let Some(mod_kind) = modifier
+            && modifier_ticks > 0
+        {
+            self.apply_ability_mod(
+                proj.target,
+                mod_kind,
+                Some(proj.owner),
+                Ab::BERSERK_POTION,
+                Some(modifier_ticks),
+            );
+            self.refresh_stats_of(proj.target);
+        }
+    }
+
+    /// R — Chemical Rage: Basic Dispel + reduced BAT (`1.2/1.1/1.0s`, L20R `-0.1s`) + massive HP
+    /// regen + bonus move speed.
+    pub(crate) fn cast_chemical_rage(&mut self, caster: Entity, lvl: usize) -> bool {
+        if !self.alive(caster) {
+            return false;
+        }
+        self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
+        let dur = self.ab_ticks(caster, &ALCHEMIST_CHEMICAL_RAGE, "duration", lvl);
+        let regen = self.ab_int(caster, &ALCHEMIST_CHEMICAL_RAGE, "bonus_health_regen", lvl);
+        let ms = self.ab_int(caster, &ALCHEMIST_CHEMICAL_RAGE, "bonus_movespeed", lvl) as i16;
+        self.apply_ability_mod(
+            caster,
+            Mk::StatMod {
+                effect: Ef::CHEMICAL_RAGE,
+                dispel: CoreDispel::No,
+                stackable: false,
+                delta: StatDelta {
+                    hp_regen_tenths: (regen * 10) as i16,
+                    move_speed: ms,
+                    ..StatDelta::ZERO
+                },
+                flags: ModFlags::NONE,
+            },
+            Some(caster),
+            Ab::CHEMICAL_RAGE,
+            Some(dur),
+        );
+        self.refresh_stats_of(caster);
+        true
+    }
+
+    /// Innate — Greevil's Greed: awards stacking bonus unreliable gold on unit kills.
+    /// Respects Break and illusions.
+    pub(crate) fn on_kill_goblins_greed(&mut self, killer: Entity, fallen: Entity) {
+        if !self.greevils_greed_pays_for(killer, fallen) {
+            return;
+        }
+        let Some(seat_idx) = self.seat_of(killer) else {
+            return;
+        };
+        let base_gold = self.ab_int(killer, &ALCHEMIST_GOBLINS_GREED, "bonus_gold", 0);
+        let step_gold = self.ab_int(killer, &ALCHEMIST_GOBLINS_GREED, "bonus_bonus_gold", 0);
+        let cap_gold = self.ab_int(killer, &ALCHEMIST_GOBLINS_GREED, "bonus_gold_cap", 0);
+        let dur = self.ab_ticks(killer, &ALCHEMIST_GOBLINS_GREED, "duration", 0);
+        let dmg_per_stack = self.ab_int(killer, &ALCHEMIST_GOBLINS_GREED, "damage", 0) as i16;
+        let synth_count = self.scepter_synth_count(killer);
+        let per_scepter = self.ab_int(
+            killer,
+            &ALCHEMIST_GOBLINS_GREED,
+            "bonus_gold_per_scepter",
+            0,
+        );
+
+        let prev_stacks = self
+            .modifiers
+            .get(killer)
+            .and_then(|m| {
+                m.active().find_map(|h| match h.kind {
+                    Mk::Stacks {
+                        effect: Ef::GOBLINS_GREED,
+                        stacks,
+                        ..
+                    } => Some(stacks),
+                    _ => None,
+                })
+            })
+            .unwrap_or(0);
+        let bonus = (base_gold + i32::from(prev_stacks) * step_gold).min(cap_gold)
+            + synth_count as i32 * per_scepter;
+        if bonus > 0 {
+            self.seats[seat_idx].earn_gold(bonus, GoldPool::Unreliable);
+        }
+        let max_stacks = if step_gold > 0 {
+            ((cap_gold - base_gold).max(0) / step_gold + 1).clamp(1, 32) as u16
+        } else {
+            1
+        };
+        let next_stacks = prev_stacks.saturating_add(1).min(max_stacks);
+        self.apply_ability_mod(
+            killer,
+            Mk::Stacks {
+                effect: Ef::GOBLINS_GREED,
+                dispel: CoreDispel::No,
+                stacks: next_stacks,
+                max_stacks,
+                per_stack: StatDelta {
+                    damage: dmg_per_stack,
+                    ..StatDelta::ZERO
+                },
+            },
+            Some(killer),
+            Ab::GOBLINS_GREED,
+            Some(dur),
+        );
+        self.refresh_stats_of(killer);
+    }
+
+    fn greevils_greed_pays_for(&self, killer: Entity, fallen: Entity) -> bool {
+        if !self.alive(killer)
+            || self.carried_level(killer, Ab::GOBLINS_GREED) == 0
+            || self.broken(killer)
+            || self.wears_illusion(killer)
+        {
+            return false;
+        }
+        if self.team.get(fallen) == self.team.get(killer) {
+            return false;
+        }
+        self.kind.get(fallen).is_some_and(|&k| {
+            !kind_def(k).structure && k != UnitKind::Ward && k != UnitKind::Courier
+        })
+    }
+
+    /// Innate — Greevil's Greed Bounty Rune multiplier: grants additional reliable gold
+    /// (`gold * (bounty_multiplier - 1)`) to any unbroken bearer on `side`.
+    pub(crate) fn pay_goblins_greed_bounty_rune(&mut self, side: bota_proto::Team, gold: i32) {
+        if gold <= 0 {
+            return;
+        }
+        let bearers: Vec<(usize, Entity)> = self
+            .seats
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.team == side)
+            .filter_map(|(i, s)| s.unit.map(|u| (i, u)))
+            .filter(|&(_, u)| self.carried_level(u, Ab::GOBLINS_GREED) > 0 && !self.broken(u))
+            .collect();
+        for (seat_idx, bearer) in bearers {
+            let mult = self.ab_int(bearer, &ALCHEMIST_GOBLINS_GREED, "bounty_multiplier", 0);
+            if mult > 1 {
+                self.seats[seat_idx].earn_gold(gold * (mult - 1), GoldPool::Reliable);
+            }
+        }
+    }
+
+    /// Whether `caster` (carrying unbroken Greevil's Greed) can gift Aghanim's Scepter to `ally`.
+    pub(crate) fn can_gift_scepter(&self, caster: Entity, ally: Entity) -> bool {
+        self.carried_level(caster, Ab::GOBLINS_GREED) > 0
+            && !self.broken(caster)
+            && !self.wears_illusion(caster)
+            && ally != caster
+            && self.alive(ally)
+            && self.is_real_hero(ally)
+            && self.team.get(ally) == self.team.get(caster)
+            && !self.upgrades_of(ally).scepter_blessing
+    }
+
+    /// Consumes Aghanim's Scepter from `slot` to grant permanent Scepter Blessing to an allied
+    /// hero and increments `ALCHEMIST_SCEPTER_SYNTH` on `caster` (+20 damage, +3 Greed gold).
+    pub(crate) fn try_gift_scepter(&mut self, caster: Entity, slot: usize, target: Target) -> bool {
+        let Target::Unit(id) = target else {
+            return false;
+        };
+        let Some(ally) = self.of_wire(id) else {
+            return false;
+        };
+        if !self.can_gift_scepter(caster, ally) {
+            return false;
+        }
+        let reach = bota_core::rules::units(self.reach_of(caster, 600));
+        if !self.within_reach(caster, ally, reach) {
+            return false;
+        }
+        if !self.grant_upgrade_on(ally, bota_core::HeroUpgrade::Scepter) {
+            return false;
+        }
+        if let Some(bag) = self.inventory.get_mut(caster)
+            && let Some(held) = bag.slot_mut(slot)
+        {
+            *held = None;
+        }
+        let next = self.scepter_synth_count(caster).saturating_add(1);
+        self.apply_ability_mod(
+            caster,
+            Mk::Counter {
+                effect: Ef::ALCHEMIST_SCEPTER_SYNTH,
+                count: next,
+            },
+            Some(caster),
+            Ab::GOBLINS_GREED,
+            None,
+        );
+        self.sync_shard_abilities();
+        self.refresh_stats_of(caster);
+        self.refresh_stats_of(ally);
+        true
+    }
+
+    /// Number of Scepters gifted via Greevil's Greed Synth on `unit`.
+    pub(crate) fn scepter_synth_count(&self, unit: Entity) -> u32 {
+        self.modifiers
+            .get(unit)
+            .and_then(|m| {
+                m.active().find_map(|h| match h.kind {
+                    Mk::Counter {
+                        effect: Ef::ALCHEMIST_SCEPTER_SYNTH,
+                        count,
+                    } => Some(count),
+                    _ => None,
+                })
+            })
+            .unwrap_or(0)
+    }
+
+    /// Cleans up Alchemist runtime state on death, reincarnation, or ResetHero.
+    pub(crate) fn teardown_alchemist(&mut self, entity: Entity, full: bool, reset: bool) {
+        self.alchemist.brews.retain(|b| b.caster != entity);
+        self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
+            h.kind.effect_id() == Ef::UNSTABLE_CONCOCTION_BREW
+        });
+        if full {
+            self.ground_zones
+                .0
+                .retain(|z| !(z.owner == entity && z.ability == Ab::ACID_SPRAY));
+        }
+        if reset {
+            self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
+                matches!(
+                    h.kind.effect_id(),
+                    Ef::GOBLINS_GREED | Ef::ALCHEMIST_SCEPTER_SYNTH
+                )
+            });
+        }
+    }
+}

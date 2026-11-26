@@ -289,6 +289,14 @@ impl World {
                 idx,
             );
         }
+        if id == bota_proto::AbilityId::DEAD_SHOT {
+            return self.ab_int(
+                entity,
+                &bota_core::heroes::muerta::data::MUERTA_DEAD_SHOT,
+                "AbilityCastRange",
+                idx,
+            );
+        }
         if id == bota_proto::AbilityId::NOTHL_PROJECTION {
             return self.ab_int(
                 entity,
@@ -407,6 +415,13 @@ impl World {
                 }
             }
             PendingCast::Item { slot, target } => {
+                if self
+                    .held_in_bag(entity, usize::from(slot.0))
+                    .is_some_and(|s| s.id == bota_core::SCEPTER_ITEM)
+                    && self.carried_level(entity, bota_proto::AbilityId::GOBLINS_GREED) > 0
+                {
+                    return 600;
+                }
                 let Some(def) = self.item_def_in(entity, usize::from(slot.0)) else {
                     return 0;
                 };
@@ -1533,6 +1548,7 @@ impl World {
                         ..super::strike::InstantAttackSpec::with_procs(attacker, on)
                     });
                 }
+                self.maybe_trigger_gunslinger(attacker, on);
             }
             Some(speed) => {
                 self.throw_at(attacker, on, swing.clone(), speed);
@@ -1545,6 +1561,7 @@ impl World {
                         speed,
                     );
                 }
+                self.maybe_trigger_gunslinger(attacker, on);
                 self.trigger_flak_cannon(attacker, on, damage, stats);
                 self.trigger_medusa_split_shot(attacker, on, *stats, speed);
                 for extra in self.multishot_targets(attacker, on, stats) {
@@ -1714,6 +1731,7 @@ impl World {
     /// itself, and the magical damage of each pierce riding with it.
     pub(super) fn strike_home(&mut self, attacker: Entity, on: Entity, swing: Swing) {
         self.trigger_retaliate(attacker, on);
+        let magical = self.attack_deals_magical(attacker, on);
         self.hits.push_back(Hit {
             proc: swing.proc,
             blockable_source_team: None,
@@ -1721,8 +1739,16 @@ impl World {
             inflictor: None,
             target: on,
             amount: swing.damage,
-            kind: DamageKind::Physical,
-            damage_amp_bp: swing.physical_amp_bp,
+            kind: if magical {
+                DamageKind::Magical
+            } else {
+                DamageKind::Physical
+            },
+            damage_amp_bp: if magical {
+                swing.magical_amp_bp
+            } else {
+                swing.physical_amp_bp
+            },
             attack: true,
             spell: false,
             striker: Some(swing.striker),
@@ -1792,6 +1818,7 @@ impl World {
         let missile = self.spawn();
         self.transform.insert(missile, at);
         self.set_team(missile, side);
+        let magical = self.attack_deals_magical(attacker, on);
         self.projectile.insert(
             missile,
             Projectile {
@@ -1802,8 +1829,16 @@ impl World {
                 model,
                 target: on,
                 damage: swing.damage,
-                kind: DamageKind::Physical,
-                damage_amp_bp: swing.physical_amp_bp,
+                kind: if magical {
+                    DamageKind::Magical
+                } else {
+                    DamageKind::Physical
+                },
+                damage_amp_bp: if magical {
+                    swing.magical_amp_bp
+                } else {
+                    swing.physical_amp_bp
+                },
                 launch_tier: self.ground.tier(at.pos),
                 can_miss_uphill: true,
                 pierces: !swing.pierced.is_empty() || swing.accurate,
@@ -1952,7 +1987,7 @@ impl World {
             .get(on)
             .is_some_and(|health| health.hp > Fixed::ZERO)
             && self.can_see_of(attacker, on)
-            && !self.attack_immune(on)
+            && (!self.attack_immune(on) || self.can_attack_ethereal(attacker))
             && self.open_to_attack_from(attacker, on)
             && (self.within_reach(attacker, on, reach)
                 || self.has_pike_unlimited_range(attacker, on))

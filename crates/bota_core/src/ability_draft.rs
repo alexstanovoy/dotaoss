@@ -62,6 +62,7 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::DAWNBREAKER_LAND
             | AbilityId::ONSLAUGHT_RELEASE
             | AbilityId::CENTAUR_MOUNT
+            | AbilityId::UNSTABLE_CONCOCTION_THROW
     )
 }
 
@@ -135,6 +136,7 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::SOLAR_GUARDIAN => &[AbilityId::DAWNBREAKER_LAND],
         AbilityId::ONSLAUGHT => &[AbilityId::ONSLAUGHT_RELEASE],
         AbilityId::WORK_HORSE => &[AbilityId::CENTAUR_MOUNT],
+        AbilityId::UNSTABLE_CONCOCTION => &[AbilityId::UNSTABLE_CONCOCTION_THROW],
         _ => &[],
     }
 }
@@ -188,6 +190,10 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::MYSTIC_SNAKE => Some(AbilityId::COLD_BLOODED),
         AbilityId::WARPATH | AbilityId::VISCOUS_NASAL_GOO | AbilityId::QUILL_SPRAY => {
             Some(AbilityId::HAIRBALL)
+        }
+        AbilityId::PIERCE_THE_VEIL => Some(AbilityId::SPECTRAL_SLUG),
+        AbilityId::CHEMICAL_RAGE | AbilityId::UNSTABLE_CONCOCTION => {
+            Some(AbilityId::BERSERK_POTION)
         }
         _ => None,
     }

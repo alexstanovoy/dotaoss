@@ -921,6 +921,46 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         if let Some(hex_ms) = sums.hex_base_speed {
             now.move_speed = Fixed::from_int(hex_ms);
         }
+        // Alchemist's Corrosive Weaponry: stacking move speed slow & outgoing attack damage reduction.
+        if let Some(held) = working().find(|h| h.kind.effect_id() == EffectId::CORROSIVE_WEAPONRY)
+            && let ModifierKind::Stacks { stacks, .. } = held.kind
+            && stacks > 0
+        {
+            let src_book = held.source.and_then(|s| abilities.get(s));
+            let cw_lvl = src_book
+                .and_then(|b| {
+                    b.slots
+                        .iter()
+                        .find(|s| s.id == bota_proto::AbilityId::CORROSIVE_WEAPONRY)
+                        .map(|s| s.level.max(1))
+                })
+                .unwrap_or(1);
+            let has_tal = |key: &str| {
+                src_book.is_some_and(|b| {
+                    (0..TalentSlot::COUNT).any(|idx| {
+                        let slot = TalentSlot(idx);
+                        b.talents.has(slot) && b.talent_key(slot) == Some(key)
+                    })
+                })
+            };
+            let slow_milli = bota_core::heroes::alchemist::data::ALCHEMIST_CORROSIVE_WEAPONRY
+                .value("slow_per_stack")
+                .talented(usize::from(cw_lvl - 1), has_tal)
+                .0;
+            let dmg_milli = bota_core::heroes::alchemist::data::ALCHEMIST_CORROSIVE_WEAPONRY
+                .value("attack_dmg_per_stack")
+                .talented(usize::from(cw_lvl - 1), has_tal)
+                .0;
+            let slow_pct =
+                ((i64::from(slow_milli) * i64::from(stacks)) / 1000).clamp(0, 100) as i32;
+            let dmg_cut = ((i64::from(dmg_milli) * i64::from(stacks)) / 1000).clamp(0, 100) as i32;
+            if slow_pct > 0 {
+                sums.pace.change(-slow_pct);
+            }
+            if dmg_cut > 0 {
+                sums.outgoing_attack_pct -= dmg_cut;
+            }
+        }
         let max_ms = if horsepower_cap {
             600
         } else {
@@ -1007,6 +1047,27 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .to_int()
                 .max(0);
             now.damage += ((i64::from(cur_hp) * i64::from(pct_milli)) / 100_000) as i32;
+        }
+        // Alchemist's Chemical Rage: reduced Base Attack Time (1.2 / 1.1 / 1.0s, L20R -0.1s).
+        if working().any(|h| h.kind.effect_id() == EffectId::CHEMICAL_RAGE)
+            && let Some(book) = abilities.get(entity)
+        {
+            let cr_lvl = book
+                .slots
+                .iter()
+                .find(|s| s.id == bota_proto::AbilityId::CHEMICAL_RAGE)
+                .map_or(1, |s| s.level.max(1));
+            let bat_ms = bota_core::heroes::alchemist::data::ALCHEMIST_CHEMICAL_RAGE
+                .value("base_attack_time")
+                .talented(usize::from(cr_lvl - 1), |key| {
+                    (0..TalentSlot::COUNT).any(|idx| {
+                        let slot = TalentSlot(idx);
+                        book.talents.has(slot) && book.talent_key(slot) == Some(key)
+                    })
+                })
+                .0
+                .max(100) as u32;
+            now.attack_time = now.attack_time.min(bat_ms);
         }
         if night
             && working().any(|held| {
@@ -1939,6 +2000,18 @@ fn add_modifiers<'a>(
                     sums.bonus_damage += count.min(i32::MAX as u32) as i32;
                 }
             }
+            ModifierKind::Counter {
+                effect: EffectId::ALCHEMIST_SCEPTER_SYNTH,
+                count,
+            } => {
+                if !wearer.illusion && !wearer.broken {
+                    let per = bota_core::heroes::alchemist::data::ALCHEMIST_GOBLINS_GREED
+                        .value("scepter_bonus_damage")
+                        .first()
+                        .int();
+                    sums.bonus_damage += per.saturating_mul(count.min(100) as i32);
+                }
+            }
             ModifierKind::SwiftBlink { move_pct, .. } => {
                 now.phased = true;
                 sums.pace.change(move_pct);
@@ -2170,7 +2243,17 @@ fn add_modifiers<'a>(
                     now.true_sight_immune = true;
                     now.phased = true;
                 }
-                add_stat_delta(now, sums, delta, flags, wearer);
+                if matches!(
+                    effect,
+                    EffectId::PIERCE_THE_VEIL | EffectId::SPECTRAL_SLUG_ETHEREAL
+                ) {
+                    let clean_flags =
+                        bota_core::ModFlags(flags.0 & !bota_core::ModFlags::ETHEREAL.0);
+                    add_stat_delta(now, sums, delta, clean_flags, wearer);
+                    now.ethereal = true;
+                } else {
+                    add_stat_delta(now, sums, delta, flags, wearer);
+                }
                 if effect == EffectId::MOMENT_OF_COURAGE_LIFESTEAL {
                     now.attack_speed += Fixed::from_int(1000);
                 } else if matches!(
