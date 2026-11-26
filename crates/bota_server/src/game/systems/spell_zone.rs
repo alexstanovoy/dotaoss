@@ -52,6 +52,58 @@ impl World {
         }
         let reach = self.widened_of(zone.owner, zone.radius);
         let with = Inflictor::Ability(zone.ability);
+        if zone.ability == bota_proto::AbilityId::MIDNIGHT_PULSE {
+            let candidates = self.take_entity_snapshot();
+            let base_dps = zone.damage;
+            let hp_pct = i64::from(zone.modifier_ticks);
+            for unit in candidates.iter().copied() {
+                if !self.valid_area_enemy(zone.team, unit, true)
+                    || self.modifiers.get(unit).is_some_and(|mods| {
+                        mods.active().any(|m| {
+                            m.kind.effect_id() == bota_proto::EffectId::ENIGMA_MIDNIGHT_PULSE
+                        })
+                    })
+                {
+                    continue;
+                }
+                let hull = self.hull.get(unit).map_or(Fixed::ZERO, |h| h.bound);
+                if !self
+                    .pos(unit)
+                    .is_some_and(|p| p.within(zone.center, reach + hull))
+                {
+                    continue;
+                }
+                let cur_hp = self.health.get(unit).map_or(0, |h| h.hp.to_int().max(0));
+                // Midnight Pulse ticks every 0.5s (half of per-second base + current-HP% damage).
+                let per_sec = i64::from(base_dps) + (i64::from(cur_hp) * hp_pct) / 100;
+                let pulse_dmg = (per_sec / 2).max(1) as i32;
+                let hit = Hit::spell(
+                    Some(zone.owner),
+                    Some(with),
+                    unit,
+                    pulse_dmg,
+                    zone.damage_kind,
+                    zone.damage_amp_bp,
+                )
+                .with_pierces_immunity(true);
+                self.hits.push_back(hit);
+                self.apply_ability_mod(
+                    unit,
+                    ModifierKind::StatMod {
+                        effect: bota_proto::EffectId::ENIGMA_MIDNIGHT_PULSE,
+                        dispel: bota_core::Dispel::No,
+                        stackable: false,
+                        delta: bota_core::StatDelta::ZERO,
+                        flags: bota_core::ModFlags::NONE,
+                    },
+                    Some(zone.owner),
+                    zone.ability,
+                    Some(u32::from(zone.interval_ticks).max(1)),
+                );
+            }
+            self.recycle_entity_snapshot(candidates);
+            return;
+        }
         if zone.ability == bota_proto::AbilityId::MYSTIC_FLARE {
             let mut heroes = Vec::new();
             let mut creeps = Vec::new();

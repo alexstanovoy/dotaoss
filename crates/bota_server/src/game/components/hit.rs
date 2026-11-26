@@ -379,6 +379,8 @@ pub enum HitEffect {
     ChillingTouch { level: u8 },
     /// Doom's Infernal Blade orb riding on a melee attack.
     InfernalBlade { level: u8 },
+    /// The magical bonus carried by an empowered Celestial Quiver attack.
+    CelestialQuiver { damage: i32, amp_bp: i32 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -549,6 +551,11 @@ impl StateHash for HitEffect {
             HitEffect::InfernalBlade { level } => {
                 fnv.u8(20);
                 level.state_hash(fnv);
+            }
+            HitEffect::CelestialQuiver { damage, amp_bp } => {
+                fnv.u8(0x62);
+                damage.state_hash(fnv);
+                amp_bp.state_hash(fnv);
             }
         }
     }

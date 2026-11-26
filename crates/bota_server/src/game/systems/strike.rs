@@ -338,10 +338,16 @@ impl World {
         let force_accurate = spec.true_strike || !spec.can_miss;
 
         let swing = if spec.proc_modifiers {
-            let potency = spec.item_potency.unwrap_or_else(|| {
-                let base_pot = self.item_potency(spec.attacker);
-                self.backstab_potency(spec.attacker, spec.target, base_pot)
+            let effect = if spec.hit_effect == HitEffect::None {
+                self.autocast_quiver(spec.attacker, spec.target)
+            } else {
+                spec.hit_effect
+            };
+            let base_potency = spec.item_potency.unwrap_or_else(|| {
+                let base = self.item_potency(spec.attacker);
+                self.backstab_potency(spec.attacker, spec.target, base)
             });
+            let potency = self.quiver_potency(spec.attacker, effect, base_potency);
             let boost = self.boost_of_attack(spec.attacker, spec.target, &stats, spec.is_dagger);
             let mut riders = Riders::NONE;
             if let Some((pct, item)) = boost.phantom {
@@ -395,7 +401,7 @@ impl World {
                 pierced,
                 physical_amp_bp: stats.damage_amp_bp(DamageKind::Physical),
                 magical_amp_bp: stats.spell_damage_amp_bp(DamageKind::Magical),
-                effect: spec.hit_effect,
+                effect,
                 laid,
                 riders,
                 no_lifesteal: false,
@@ -1167,6 +1173,8 @@ impl World {
                 self.on_attack_landed_antimage(by, on);
                 self.on_attack_landed_greater_bash(by, on);
                 self.on_attack_landed_poison_touch(by, on);
+                self.on_quiver_landed(by, on, blow.effect);
+                self.on_attack_landed_enigma(by, on);
                 self.on_attack_landed_undying(by, on);
                 self.on_attack_landed_night_stalker(by, on);
                 self.on_attack_landed_warlock(by, on, blow.dealt);

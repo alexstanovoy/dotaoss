@@ -182,6 +182,10 @@ impl HeroId {
     pub const STORM_SPIRIT: HeroId = HeroId(72);
     /// Doom (`npc_dota_hero_doom_bringer`).
     pub const DOOM_BRINGER: HeroId = HeroId(73);
+    /// Mirana, the Princess of the Moon.
+    pub const MIRANA: HeroId = HeroId(74);
+    /// Enigma, the Consumer of Worlds.
+    pub const ENIGMA: HeroId = HeroId(75);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -973,6 +977,26 @@ impl AbilityId {
     pub const DOOM: AbilityId = AbilityId(518);
     /// Doom's Lvl? Pain innate (`doom_bringer_lvl_pain`).
     pub const LVL_PAIN: AbilityId = AbilityId(519);
+    /// Mirana's Starstorm (`mirana_starfall`).
+    pub const STARFALL: AbilityId = AbilityId(520);
+    /// Mirana's Sacred Arrow (`mirana_arrow`).
+    pub const SACRED_ARROW: AbilityId = AbilityId(521);
+    /// Mirana's Leap (`mirana_leap`).
+    pub const LEAP: AbilityId = AbilityId(522);
+    /// Mirana's Celestial Quiver innate (`mirana_celestial_quiver`).
+    pub const CELESTIAL_QUIVER: AbilityId = AbilityId(523);
+    /// Mirana's Moonlight Shadow (`mirana_invis`).
+    pub const MOONLIGHT_SHADOW: AbilityId = AbilityId(524);
+    /// Enigma's Malefice (`enigma_malefice`).
+    pub const MALEFICE: AbilityId = AbilityId(525);
+    /// Enigma's Demonic Summoning (`enigma_demonic_conversion`).
+    pub const DEMONIC_CONVERSION: AbilityId = AbilityId(526);
+    /// Enigma's Midnight Pulse (`enigma_midnight_pulse`).
+    pub const MIDNIGHT_PULSE: AbilityId = AbilityId(527);
+    /// Enigma's Event Horizon innate (`enigma_event_horizon`).
+    pub const EVENT_HORIZON: AbilityId = AbilityId(528);
+    /// Enigma's Black Hole (`enigma_black_hole`).
+    pub const BLACK_HOLE: AbilityId = AbilityId(529);
 }
 
 /// Selects one purchasable item.
@@ -2295,6 +2319,24 @@ impl EffectId {
     pub const DOOM_AURA_SELF: EffectId = EffectId(650);
     /// Doom's Lvl? Pain debuff (`modifier_doom_bringer_lvl_pain_debuff`).
     pub const LVL_PAIN_DEBUFF: EffectId = EffectId(651);
+    /// Mirana's Leap flight state (`modifier_mirana_leap`).
+    pub const MIRANA_LEAP: EffectId = EffectId(652);
+    /// Mirana's Leap attack speed and movement speed buff (`modifier_mirana_leap_buff`).
+    pub const MIRANA_LEAP_BUFF: EffectId = EffectId(653);
+    /// Mirana's Moonlight Shadow global allied invisibility and buff (`modifier_mirana_moonlight_shadow`).
+    pub const MOONLIGHT_SHADOW: EffectId = EffectId(654);
+    /// Mirana's Celestial Quiver innate charge buff (`modifier_mirana_celestial_quiver`).
+    pub const CELESTIAL_QUIVER: EffectId = EffectId(655);
+    /// Enigma's Malefice periodic stun and damage debuff (`modifier_enigma_malefice`).
+    pub const ENIGMA_MALEFICE: EffectId = EffectId(656);
+    /// Enigma's Demonic Summoning Eidolon stat buff (`modifier_demonic_conversion`).
+    pub const ENIGMA_EIDOLON: EffectId = EffectId(657);
+    /// Enigma's Midnight Pulse ground zone DoT indicator (`modifier_enigma_midnight_pulse_damage`).
+    pub const ENIGMA_MIDNIGHT_PULSE: EffectId = EffectId(658);
+    /// Enigma's Event Horizon moving-away slow aura (`modifier_enigma_event_horizon_aura_effect`).
+    pub const ENIGMA_EVENT_HORIZON: EffectId = EffectId(659);
+    /// Enigma's Black Hole BKB-piercing disable and pull (`modifier_enigma_black_hole_pull`).
+    pub const ENIGMA_BLACK_HOLE: EffectId = EffectId(660);
 }
 
 /// An index into a unit's ability slots, as listed in

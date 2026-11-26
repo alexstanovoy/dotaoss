@@ -848,6 +848,15 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::DOOM,
             EffectId::DOOM_AURA_SELF,
             EffectId::LVL_PAIN_DEBUFF,
+            EffectId::MIRANA_LEAP,
+            EffectId::MIRANA_LEAP_BUFF,
+            EffectId::MOONLIGHT_SHADOW,
+            EffectId::CELESTIAL_QUIVER,
+            EffectId::ENIGMA_MALEFICE,
+            EffectId::ENIGMA_EIDOLON,
+            EffectId::ENIGMA_MIDNIGHT_PULSE,
+            EffectId::ENIGMA_EVENT_HORIZON,
+            EffectId::ENIGMA_BLACK_HOLE,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

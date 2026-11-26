@@ -303,6 +303,10 @@ impl World {
             let ranges = bota_core::heroes::dazzle::data::DAZZLE_POISON_TOUCH.cast_range;
             return ranges[idx.min(ranges.len() - 1)];
         }
+        if id == bota_proto::AbilityId::MALEFICE {
+            let ranges = bota_core::heroes::enigma::data::ENIGMA_MALEFICE.cast_range;
+            return ranges[idx.min(ranges.len() - 1)];
+        }
         if id == bota_proto::AbilityId::SHADOW_WAVE {
             return self.ab_int(
                 entity,
@@ -1679,8 +1683,6 @@ impl World {
         // A split shot's swing deals its base damage on top of a plain swing's.
         let split_base = boost.split.map_or(0, |shot| shot.base_damage);
         let striker = self.striker_of(attacker, on, stats.projectile_speed.is_some());
-        let laid = self.laid_by(attacker, on, potency);
-        let laid_true_strike = super::item_wave_b::laid_has_true_strike(&laid);
         let mut effect = forced_effect
             .or(shredder_effect)
             .or(walrus_effect)
@@ -1696,6 +1698,9 @@ impl World {
                 other => other,
             };
         }
+        let potency = self.quiver_potency(attacker, effect, potency);
+        let laid = self.laid_by(attacker, on, potency);
+        let laid_true_strike = super::item_wave_b::laid_has_true_strike(&laid);
         let tidebringer = forced_tidebringer
             .or_else(|| self.prepare_tidebringer(attacker, on, false))
             .map(|tide| tide.scaled(damage + split_base, boost.crit_pct, class_pct));
@@ -1925,6 +1930,7 @@ impl World {
                 Self::maybe_consume_burning_spear,
                 Self::maybe_consume_chilling_touch,
                 Self::maybe_consume_infernal_blade,
+                Self::autocast_quiver,
             ] {
                 let effect = consume(self, attacker, on);
                 if effect != HitEffect::None {

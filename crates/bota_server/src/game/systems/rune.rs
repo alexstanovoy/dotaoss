@@ -721,6 +721,7 @@ impl World {
         });
         self.reveal_item_invis(unit);
         self.reset_sand_storm_fade(unit);
+        self.break_moonlight_shadow_invis(unit);
     }
 }
 

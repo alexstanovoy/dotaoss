@@ -51,6 +51,7 @@ pub mod doom_bringer;
 pub mod dragon_knight;
 pub mod drow_ranger;
 pub mod earthshaker;
+pub mod enigma;
 pub mod gyrocopter;
 pub mod hoodwink;
 pub mod huskar;
@@ -67,6 +68,7 @@ pub mod luna;
 pub mod magnataur;
 pub mod mars;
 pub mod medusa;
+pub mod mirana;
 pub mod muerta;
 pub mod necrophos;
 pub mod night_stalker;
@@ -195,6 +197,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     dark_willow::HERO,
     storm_spirit::HERO,
     doom_bringer::HERO,
+    mirana::HERO,
+    enigma::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

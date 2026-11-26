@@ -2899,7 +2899,10 @@ fn add_stat_delta(
             .clamp(0, i32::MAX.into()) as i32;
     }
     if delta.outgoing_damage_pct != 0 {
-        sums.outgoing_attack_pct += i32::from(delta.outgoing_damage_pct);
+        let bonus = i32::from(delta.outgoing_damage_pct) * rules::NOMINAL_BP / 100;
+        now.physical_amp_bp += bonus;
+        now.magic_amp_bp += bonus;
+        now.pure_amp_bp += bonus;
     }
     if delta.heal_amp_pct != 0 {
         sums.restoration_factor_bp = scale_restoration(

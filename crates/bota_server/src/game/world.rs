@@ -334,6 +334,12 @@ world_tables! {
         /// Active Devour charges and payouts, Doom auras, and Lvl? Pain curses.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub doom_bringer: crate::game::DoomBringerState = crate::game::DoomBringerState::default();
+        /// Active Mirana Sacred Arrows, Leap flights, charge tables, and Moonlight Shadow buffs.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub mirana: crate::game::MiranaState = crate::game::MiranaState::default();
+        /// Active Enigma Malefice tracks, Eidolon split counters, and Black Hole channels.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub enigma: crate::game::EnigmaState = crate::game::EnigmaState::default();
     }
 
     body {
@@ -975,6 +981,8 @@ impl World {
         self.teardown_dark_willow(entity, full);
         self.teardown_storm_spirit(entity, full);
         self.teardown_doom_bringer(entity, full);
+        self.teardown_mirana(entity, full);
+        self.teardown_enigma(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1587,6 +1595,8 @@ impl World {
         self.tick_dark_willow();
         self.tick_storm_spirit();
         self.tick_doom_bringer();
+        self.tick_mirana();
+        self.tick_enigma();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();

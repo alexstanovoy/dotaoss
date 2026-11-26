@@ -695,6 +695,26 @@ mod tests {
             linked_sub_abilities(AbilityId::WORK_HORSE),
             &[AbilityId::CENTAUR_MOUNT]
         );
+        let mirana = draftable_kit(HeroId::MIRANA).expect("mirana pool");
+        assert_eq!(
+            mirana.basics,
+            [
+                AbilityId::STARFALL,
+                AbilityId::SACRED_ARROW,
+                AbilityId::LEAP,
+            ]
+        );
+        assert_eq!(mirana.ultimate, AbilityId::MOONLIGHT_SHADOW);
+        let enigma = draftable_kit(HeroId::ENIGMA).expect("enigma pool");
+        assert_eq!(
+            enigma.basics,
+            [
+                AbilityId::MALEFICE,
+                AbilityId::DEMONIC_CONVERSION,
+                AbilityId::MIDNIGHT_PULSE,
+            ]
+        );
+        assert_eq!(enigma.ultimate, AbilityId::BLACK_HOLE);
     }
 
     #[test]
