@@ -41,7 +41,7 @@ impl World {
         }
         let damage = self
             .talented(src, r::ROCKET_BARRAGE_DAMAGE_VALUE, lvl)
-            .int();
+            .trunc();
         let amp = self.outgoing_spell_amp_bp(Some(src), Dk::Magical);
         let mk = Mk::RocketBarrage {
             level: lvl as u8,
@@ -153,7 +153,7 @@ impl World {
         };
         let dmg = self
             .talented(src, r::HOMING_MISSILE_DAMAGE_VALUE, lvl)
-            .int();
+            .trunc();
         let stun = self
             .talented(src, r::HOMING_MISSILE_STUN_VALUE, lvl)
             .secs()
@@ -196,7 +196,7 @@ impl World {
         }
         let n = self
             .talented(src, r::FLAK_CANNON_MAX_ATTACKS_VALUE, lvl)
-            .int();
+            .trunc();
         let mk = Mk::FlakCannon {
             attacks_left: n.clamp(1, 255) as u8,
         };

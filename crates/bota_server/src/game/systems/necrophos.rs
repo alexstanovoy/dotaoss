@@ -34,9 +34,10 @@ impl World {
         let Some(side) = self.team.get(caster).copied() else {
             return false;
         };
-        let idx = level.min(r::DEATH_PULSE_DAMAGE.len() - 1);
-        let dmg = r::DEATH_PULSE_DAMAGE[idx];
-        let heal = self.talented(caster, r::DEATH_PULSE_HEAL_VALUE, idx).int();
+        let dmg = bota_core::ability_rank_value(&r::DEATH_PULSE_DAMAGE, level);
+        let heal = self
+            .talented(caster, r::DEATH_PULSE_HEAL_VALUE, level)
+            .trunc();
         let reach = self.widened_of(caster, r::DEATH_PULSE_RADIUS);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         self.necro_heal(caster, heal);
@@ -108,21 +109,24 @@ impl World {
     }
 
     pub(crate) fn cast_ghost_shroud(&mut self, caster: Entity, level: usize) -> bool {
-        assert!(level < r::GHOST_SHROUD_DURATION.len());
+        assert!(level <= r::GHOST_SHROUD_DURATION.len());
         if !self.alive(caster) {
             return false;
         }
         let slow = self
             .talented(caster, r::GHOST_SHROUD_SLOW_VALUE, level)
-            .int()
+            .trunc()
             .clamp(0, 100);
         let kind = Mk::GhostShroud {
-            heal_bonus_pct: r::GHOST_SHROUD_HEAL_BONUS[level] as u8,
+            heal_bonus_pct: bota_core::ability_rank_value(&r::GHOST_SHROUD_HEAL_BONUS, level) as u8,
             magic_resist_cut_pct: r::GHOST_SHROUD_MAGIC_RESIST_CUT as u8,
             slow_pct: slow as u8,
             slow_radius: r::GHOST_SHROUD_SLOW_RADIUS,
         };
-        let dur = Some(r::GHOST_SHROUD_DURATION[level]);
+        let dur = Some(bota_core::ability_rank_value(
+            &r::GHOST_SHROUD_DURATION,
+            level,
+        ));
         self.apply_ability_mod(caster, kind, Some(caster), Ab::GHOST_SHROUD, dur);
         self.refresh_stats_of(caster);
         true

@@ -74,7 +74,7 @@ impl World {
 
     /// Q — Crystal Nova: instant Magical AoE damage, MS/AS slow, and `6.0s` flying vision.
     pub(crate) fn cast_crystal_nova(&mut self, cm: Entity, lvl: usize, target: Target) -> bool {
-        assert!(lvl < r::CRYSTAL_NOVA_MOVE_SLOW_PCT.len());
+        assert!(lvl <= r::CRYSTAL_NOVA_MOVE_SLOW_PCT.len());
         let (Target::Pos(at), Some(side)) = (target, self.team.get(cm).copied()) else {
             return false;
         };
@@ -82,10 +82,10 @@ impl World {
             return false;
         }
         let ru = bota_core::widened(r::CRYSTAL_NOVA_RADIUS, self.aoe_bonus_of(cm));
-        let dmg = self.talented(cm, r::CRYSTAL_NOVA_DAMAGE_VALUE, lvl).int();
+        let dmg = self.talented(cm, r::CRYSTAL_NOVA_DAMAGE_VALUE, lvl).trunc();
         let amp = self.outgoing_spell_amp_bp(Some(cm), Dk::Magical);
-        let ms = r::CRYSTAL_NOVA_MOVE_SLOW_PCT[lvl];
-        let atk = r::CRYSTAL_NOVA_ATTACK_SLOW[lvl];
+        let ms = bota_core::ability_rank_value(&r::CRYSTAL_NOVA_MOVE_SLOW_PCT, lvl);
+        let atk = bota_core::ability_rank_value(&r::CRYSTAL_NOVA_ATTACK_SLOW, lvl);
         let debuff = cm_stat_buff(
             Ef::CRYSTAL_NOVA,
             &[(Stat::MovePct, ms), (Stat::AttackSpeed, atk)],
@@ -186,7 +186,7 @@ impl World {
         }
         let base = self
             .talented(cm, r::GLACIAL_GUARD_MANA_MULTIPLIER_VALUE, 0)
-            .int();
+            .trunc();
         let pct =
             bota_core::glacial_guard_barrier_pct(base, self.level.get(cm).map_or(1, |Level(l)| *l));
         let add = bota_core::glacial_guard_barrier_amount(mana, pct);

@@ -71,7 +71,7 @@ impl World {
         ) else {
             return false;
         };
-        if lvl >= rules::SALTWATER_SHIV_MS_STEAL.len()
+        if lvl > rules::SALTWATER_SHIV_MS_STEAL.len()
             || !self.alive(c)
             || self.disarmed(c)
             || !self.open_to_attack_from(c, on)
@@ -418,8 +418,12 @@ impl World {
                 self.fell_trees_along(next, next, rules::POUNCE_TREE_RADIUS, s);
             }
             if let Some(v) = victim {
-                let idx = usize::from(level).min(rules::POUNCE_ESSENCE_STACKS.len() - 1);
-                self.apply_essence_shift(s, v, rules::POUNCE_ESSENCE_STACKS[idx] as u8);
+                let idx = usize::from(level);
+                self.apply_essence_shift(
+                    s,
+                    v,
+                    bota_core::ability_rank_value(&rules::POUNCE_ESSENCE_STACKS, idx) as u8,
+                );
                 let ticks = self.tal_ticks(s, rules::POUNCE_LEASH_DURATION_VALUE, idx);
                 let leash = SlarkState::pounce_leash_mod(self.pos(v).unwrap_or(next));
                 self.put_mod(v, leash, s, AbilityId::POUNCE, Some(ticks));
@@ -483,7 +487,7 @@ impl World {
         self.apply_ability_mod(on, k, Some(src), ab, d);
     }
     fn tal_i32(&self, u: Entity, v: &AbilityValue, lvl: usize) -> i32 {
-        self.talented(u, v, lvl).int()
+        self.talented(u, v, lvl).trunc()
     }
     fn tal_ticks(&self, u: Entity, v: &AbilityValue, lvl: usize) -> u32 {
         self.talented(u, v, lvl).secs().ticks()

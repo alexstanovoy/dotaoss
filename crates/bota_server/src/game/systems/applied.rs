@@ -1,8 +1,8 @@
 //! Applied stat changes: their countdown and the rates they leave.
 
 use bota_core::{
-    AbilityValue, Dec, ability_cooldown, ability_data, ability_def, ability_mana_cost, item_def,
-    rules,
+    AbilityValue, Dec, ability_cooldown, ability_data, ability_def, ability_mana_cost, edda_value,
+    item_def, rules,
 };
 use bota_proto::{AbilityId, DamageKind, Fixed, ItemId};
 
@@ -105,6 +105,9 @@ impl World {
             );
             return self.cost_after_rate(entity, cost);
         }
+        if id == AbilityId::ARCTIC_BURN && self.has_scepter(entity) {
+            return 0;
+        }
         let pool_less = self
             .stats
             .get(entity)
@@ -112,10 +115,13 @@ impl World {
         if pool_less && ability_def(id).is_some_and(|def| def.free_without_mana) {
             return 0;
         }
+        let level = ability_def(id).map_or(level, |def| level.min(def.max_level));
         let base = match imported(id, "AbilityManaCost") {
             Some(value) => {
                 let at = usize::from(level.max(1) - 1);
-                self.talented(entity, value, at).0 / 1000
+                value
+                    .talented(at, |bonus| self.has_bonus_key(entity, bonus))
+                    .trunc()
             }
             None => ability_mana_cost(id, level),
         };
@@ -161,15 +167,15 @@ impl World {
             );
             return self.cooldown_after_rate(entity, cd);
         }
+        let idx = usize::from(level.max(1) - 1);
         let mut base = match imported(id, "AbilityCooldown") {
-            Some(value) => {
-                let at = usize::from(level.max(1) - 1);
-                self.talented(entity, value, at).secs().ticks()
-            }
-            None => ability_cooldown(id, level),
+            Some(value) => Dec(self.talented(entity, value, idx).0.max(0))
+                .secs()
+                .ticks(),
+            None => edda_value(idx, |rank| i64::from(ability_cooldown(id, rank as u8 + 1))).max(0)
+                as u32,
         };
         if id == AbilityId::SHADOW_WAVE && self.has_scepter(entity) {
-            let idx = usize::from(level.max(1) - 1).min(3);
             base = base.saturating_add(self.ab_ticks(
                 entity,
                 &bota_core::heroes::dazzle::data::DAZZLE_SHADOW_WAVE,
@@ -192,6 +198,15 @@ impl World {
         let burrow_cut = self.burrow_cooldown_reduction_pct(entity, id);
         if burrow_cut > 0 {
             base = (u64::from(base) * u64::from((100 - burrow_cut) as u32) / 100) as u32;
+        }
+        if id == AbilityId::COLD_EMBRACE {
+            let cut = self.ab_ticks(
+                entity,
+                &bota_core::heroes::winter_wyvern::data::WINTER_WYVERN_COLD_EMBRACE,
+                "shard_cooldown_reduction",
+                idx,
+            );
+            base = base.saturating_sub(cut);
         }
         self.cooldown_after_rate(entity, base)
     }
@@ -261,7 +276,13 @@ impl World {
     /// An imported value at `level` (from zero), with the bonuses of the talents,
     /// Scepter, and Shard the entity holds.
     pub fn talented(&self, entity: Entity, value: &AbilityValue, level: usize) -> Dec {
-        value.talented(level, |bonus| self.has_bonus_key(entity, bonus))
+        Dec(edda_value(level, |rank| {
+            i64::from(
+                value
+                    .talented(rank, |bonus| self.has_bonus_key(entity, bonus))
+                    .0,
+            )
+        }) as i32)
     }
 
     /// Looks up `data.value(key)` and evaluates it at 0-indexed `level` with all learned
@@ -296,7 +317,7 @@ impl World {
         key: &str,
         level: usize,
     ) -> i32 {
-        self.ab_val(unit, data, key, level).int()
+        self.ab_val(unit, data, key, level).trunc()
     }
 
     /// Evaluates `data.value(key)` at 0-indexed `level` (in seconds) as server ticks.
@@ -331,7 +352,7 @@ impl World {
         level: usize,
     ) -> i32 {
         let val = data.value(key);
-        let base = self.ab_val(unit, data, key, level).int();
+        let base = self.ab_val(unit, data, key, level).trunc();
         if val.aoe {
             self.widened_of(unit, base).to_int()
         } else {

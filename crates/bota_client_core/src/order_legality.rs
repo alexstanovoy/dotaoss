@@ -375,6 +375,24 @@ impl OrderContext<'_> {
             },
             Order::Disassemble { slot } => self.disassemble(body, slot),
             Order::SetCombineLock { slot, .. } => self.lock(body, slot),
+            Order::ConsumeEdda { slot } => {
+                let eligible = body
+                    .abilities
+                    .get(usize::from(slot.0))
+                    .is_some_and(|ability| {
+                        bota_core::heroes::winter_wyvern::edda_can_upgrade(ability.id)
+                    });
+                let has_edda = body
+                    .items
+                    .iter()
+                    .flatten()
+                    .any(|item| item.id == bota_proto::ItemId::ELDWURMS_EDDA);
+                if eligible && has_edda {
+                    Verdict::Legal
+                } else {
+                    Verdict::Illegal(RejectReason::NotCastable)
+                }
+            }
             Order::LearnTalent { talent } => self.talent(body, talent),
             Order::LearnAttributeBonus => self.attribute_bonus(body),
             Order::Cheat { cheat } => self.cheat(cheat, true),

@@ -311,7 +311,8 @@ impl World {
     ) -> Option<(UnitKind, Team)> {
         assert!(self.entities.contains(entity));
         let scythe = self.reapers_scythe_override(entity);
-        let killer = scythe.map(|(necro, _)| necro).or(killer);
+        let curse_killer = self.winters_curse_override(entity);
+        let killer = scythe.map(|(necro, _)| necro).or(curse_killer).or(killer);
         let credited_hero = self.credited_hero(entity, killer);
         self.on_unit_death_legion_commander(entity);
         self.on_unit_death_drow_ranger(entity);

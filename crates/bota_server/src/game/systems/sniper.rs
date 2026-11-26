@@ -129,15 +129,17 @@ impl World {
             self.sniper
                 .spend_shrapnel_charge(c, r::SHRAPNEL_CHARGES, restore)?
         };
-        let i = lvl.min(r::SHRAPNEL_RADIUS.len() - 1);
         let at = self.tick.saturating_add(r::SHRAPNEL_DELAY_TICKS);
         let zone = ShrapnelZone::new(
             c,
             team,
             center,
-            widened(r::SHRAPNEL_RADIUS[i], self.aoe_bonus_of(c)),
-            self.tv(c, r::SHRAPNEL_DAMAGE_VALUE, i).0 / 1000,
-            (-r::SHRAPNEL_SLOW_PCT[i]).max(0),
+            widened(
+                bota_core::ability_rank_value(&r::SHRAPNEL_RADIUS, lvl),
+                self.aoe_bonus_of(c),
+            ),
+            self.tv(c, r::SHRAPNEL_DAMAGE_VALUE, lvl).0 / 1000,
+            (-bota_core::ability_rank_value(&r::SHRAPNEL_SLOW_PCT, lvl)).max(0),
             self.outgoing_spell_amp_bp(Some(c), D::Magical),
             at,
             r::SHRAPNEL_DURATION_TICKS,
@@ -179,8 +181,8 @@ impl World {
                 return;
             }
         }
-        let i = usize::from(lvl - 1).min(r::HEADSHOT_SLOW_TICKS.len() - 1);
-        let dmg = self.tv(atk, r::HEADSHOT_DAMAGE_VALUE, i).int();
+        let i = usize::from(lvl - 1);
+        let dmg = self.tv(atk, r::HEADSHOT_DAMAGE_VALUE, i).trunc();
         let amp = self.outgoing_damage_amp_bp(Some(atk), D::Physical);
         self.hit_attack((atk, A::HEADSHOT), def, dmg, amp);
         let s = -r::HEADSHOT_SLOW_PCT;
@@ -189,7 +191,7 @@ impl World {
             (atk, A::HEADSHOT),
             E::HEADSHOT_SLOW,
             &[(S::MovePct, s), (S::AttackSpeed, s)],
-            Some(r::HEADSHOT_SLOW_TICKS[i]),
+            Some(bota_core::ability_rank_value(&r::HEADSHOT_SLOW_TICKS, i)),
         );
         if let (Some(from), Some(to)) = (self.pos(atk), self.pos(def)) {
             let range = self
@@ -208,15 +210,20 @@ impl World {
         if !self.alive(c) {
             return false;
         }
-        let i = lvl.min(r::TAKE_AIM_ACTIVE_RANGE.len() - 1);
-        let dur = self.tv(c, r::TAKE_AIM_DURATION_VALUE, i).secs().ticks();
+        let dur = self.tv(c, r::TAKE_AIM_DURATION_VALUE, lvl).secs().ticks();
         let st = [
-            (S::AttackRange, r::TAKE_AIM_ACTIVE_RANGE[i]),
-            (S::Vision, r::TAKE_AIM_BONUS_VISION[i]),
+            (
+                S::AttackRange,
+                bota_core::ability_rank_value(&r::TAKE_AIM_ACTIVE_RANGE, lvl),
+            ),
+            (
+                S::Vision,
+                bota_core::ability_rank_value(&r::TAKE_AIM_BONUS_VISION, lvl),
+            ),
             (S::MovePct, -r::TAKE_AIM_SLOW_PCT),
             (
                 S::AttackSpeed,
-                self.tv(c, r::TAKE_AIM_ATTACK_SPEED_VALUE, i).int(),
+                self.tv(c, r::TAKE_AIM_ATTACK_SPEED_VALUE, lvl).trunc(),
             ),
         ];
         self.put_sb(c, (c, A::TAKE_AIM), E::TAKE_AIM_BONUS, &st, Some(dur));

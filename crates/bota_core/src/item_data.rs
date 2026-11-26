@@ -49,6 +49,11 @@ impl Dec {
         self.0 / 1000
     }
 
+    /// The integer part of a runtime value, discarding any fractional part.
+    pub const fn trunc(self) -> i32 {
+        self.0 / 1000
+    }
+
     /// The number in hundredths. Fails the build for one finer than that.
     pub const fn hundredths(self) -> i32 {
         assert!(self.0 % 10 == 0, "finer than hundredths");

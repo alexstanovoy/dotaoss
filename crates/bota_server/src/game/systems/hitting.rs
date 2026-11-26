@@ -4,11 +4,12 @@ use bota_core::{
     ItemPotency, ModifierKind, Odds, amplify, bite, bite_share, cooldown_after, item_def, kind_def,
     mitigate, rules,
 };
-use bota_proto::{DamageKind, Fixed, Inflictor, Team, UnitKind, Vec2};
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Team, UnitKind, Vec2};
 
 use crate::game::{
     Category, Entity, Fear, Health, Hit, HitEffect, Illusion, Inventory, MatchRng, Modifier,
-    Modifiers, PrdBank, PseudoRandom, Purpose, RiderKind, Riders, Stats, Table, Transform, wire_id,
+    Modifiers, PrdBank, PseudoRandom, Purpose, RiderKind, Riders, Stats, Table, Transform, World,
+    wire_id,
 };
 
 use super::modifiers::resisted_with_amp;
@@ -129,6 +130,9 @@ pub struct HitCx<'a> {
     pub borrowed_time_heals: &'a mut Vec<(Entity, i32)>,
     pub carapace_triggers: &'a mut Vec<crate::game::CarapaceTrigger>,
     pub nyx: &'a mut crate::game::NyxAssassinState,
+    pub objurgation_scepter_triggers: &'a mut Vec<Entity>,
+    pub od_scepter_cds: &'a mut Vec<(Entity, u32)>,
+    pub seats: &'a [crate::game::Seat],
     pub free_spells: bool,
     /// What is carried: a magic block's charges and cooldown are spent by the blows it blocks.
     pub inventory: &'a mut Table<Inventory>,
@@ -140,6 +144,92 @@ pub struct HitCx<'a> {
     pub neutral_items_rt: &'a mut super::neutral_items_rt::NeutralItemsState,
     /// Whether every cooldown comes to nothing (`-wtf`).
     pub wtf: bool,
+}
+
+struct ObjurgationHit<'a> {
+    level: u8,
+    tick: u32,
+    cooldowns: &'a mut Vec<(Entity, u32)>,
+    inventory: Option<&'a Inventory>,
+    seats: &'a [crate::game::Seat],
+    modifiers: Option<&'a mut Modifiers>,
+}
+
+impl World {
+    /// Attaches the barrier and starts its cooldown before the next queued hit.
+    fn trigger_objurgation_scepter_on_hit(
+        unit: Entity,
+        stats: &Stats,
+        hp_after: Fixed,
+        hit: ObjurgationHit<'_>,
+    ) -> bool {
+        if hit.level == 0
+            || hit
+                .cooldowns
+                .iter()
+                .any(|&(on, ready)| on == unit && ready > hit.tick)
+        {
+            return false;
+        }
+        let data = &bota_core::heroes::obsidian_destroyer::data::OBSIDIAN_DESTROYER_OBJURGATION;
+        let rank = usize::from(hit.level - 1);
+        let value = |key| {
+            data.value(key)
+                .talented_at_rank(rank, |bonus| bonus == "special_bonus_scepter")
+        };
+        let threshold = value("automatic_trigger_threshold").trunc();
+        if i64::from(hp_after.raw) * 100 >= i64::from(stats.max_hp.raw) * i64::from(threshold) {
+            return false;
+        }
+        let scepter = hit.inventory.is_some_and(|bag| {
+            bag.slots
+                .iter()
+                .take(rules::INVENTORY_SLOTS)
+                .flatten()
+                .any(|stack| stack.mute == 0 && stack.id == bota_core::SCEPTER_ITEM)
+        }) || hit
+            .seats
+            .iter()
+            .any(|seat| seat.unit == Some(unit) && seat.upgrades.scepter_blessing);
+        if !scepter {
+            return false;
+        }
+        let amount = value("barrier_flat").trunc()
+            + stats.max_mana.to_int() * value("mana_to_barrier").trunc() / 100;
+        if let Some(modifiers) = hit.modifiers {
+            modifiers.put(Modifier::new(
+                ModifierKind::Barrier {
+                    effect: EffectId::OBJURGATION_BARRIER,
+                    dispel: bota_core::Dispel::No,
+                    kind: bota_core::BarrierKind::All,
+                    remaining: amount,
+                },
+                Some(unit),
+                Some(Inflictor::Ability(AbilityId::OBJURGATION)),
+                Some(value("barrier_duration").secs().ticks()),
+            ));
+        }
+        hit.cooldowns.retain(|&(on, _)| on != unit);
+        if hit.cooldowns.len() >= super::obsidian_destroyer::MAX_OD_SCEPTER_CDS {
+            hit.cooldowns.remove(0);
+        }
+        hit.cooldowns.push((
+            unit,
+            hit.tick
+                .saturating_add(value("automatic_trigger_cd").secs().ticks()),
+        ));
+        true
+    }
+}
+
+fn curse_caster(modifiers: &Table<Modifiers>, primary: Entity) -> Option<Entity> {
+    modifiers.get(primary)?.active().find_map(|held| {
+        if held.kind.effect_id() == EffectId::WINTERS_CURSE_AURA {
+            held.source
+        } else {
+            None
+        }
+    })
 }
 
 /// Takes every waiting blow off the health it landed on.
@@ -177,6 +267,9 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         borrowed_time_heals,
         carapace_triggers,
         nyx,
+        objurgation_scepter_triggers,
+        od_scepter_cds,
+        seats,
         free_spells,
         inventory,
         illusion,
@@ -217,6 +310,35 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             && blow.kind == DamageKind::Pure
             && !blow.pierces_immunity
             && !blow.removal;
+        let cold_embrace_phys = blow.kind == DamageKind::Physical
+            && !blow.removal
+            && on_it.is_some_and(|m| {
+                m.active()
+                    .any(|h| h.kind.effect_id() == bota_proto::EffectId::COLD_EMBRACE)
+            });
+        let winters_curse_immune = !blow.removal
+            && blow.source.is_some_and(|source| {
+                team.get(source)
+                    .zip(team.get(blow.target))
+                    .is_some_and(|(from, to)| from != to)
+                    && on_it.is_some_and(|mods| {
+                        mods.active().any(|held| {
+                            let caster = match held.kind.effect_id() {
+                                EffectId::WINTERS_CURSE_AURA => held.source,
+                                EffectId::WINTERS_CURSE_TAUNT if !stat.spell_immune => held
+                                    .source
+                                    .and_then(|primary| curse_caster(modifiers, primary)),
+                                _ => None,
+                            };
+                            caster.is_some_and(|caster| {
+                                source != caster
+                                    && !owner
+                                        .get(caster)
+                                        .is_some_and(|slot| owner.get(source) == Some(slot))
+                            })
+                        })
+                    })
+            });
         let physical_immune = on_it.is_some_and(|on_it| {
             on_it.active().any(|held| {
                 matches!(
@@ -226,6 +348,8 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             })
         });
         let passes_by = ((stat.ethereal || physical_immune) && blow.kind == DamageKind::Physical)
+            || cold_embrace_phys
+            || winters_curse_immune
             || source_combo_breaker
             || blocked_pure_spell;
         if !standing
@@ -239,7 +363,16 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                 riders: blow.riders,
             });
         }
-        if !standing || stat.out_of_world || stat.invulnerable || shielded || passes_by {
+        let hits_astral = blow.inflictor == Some(Inflictor::Ability(AbilityId::SANITY_ECLIPSE))
+            && on_it.is_some_and(|mods| {
+                mods.active()
+                    .any(|h| h.kind.effect_id() == EffectId::ASTRAL_IMPRISONMENT_PRISON)
+            });
+        if !standing
+            || ((stat.out_of_world || stat.invulnerable) && !hits_astral)
+            || shielded
+            || passes_by
+        {
             continue;
         }
         if let Some(side) = blow.blockable_source_team
@@ -770,6 +903,32 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         }
         let (lost, applied) = if borrowed_active && !blow.removal && raw_taken > 0 {
             borrowed_time_heals.push((blow.target, raw_taken));
+            (Fixed::ZERO, 0)
+        } else {
+            (lost, applied)
+        };
+        let (lost, applied) = if !blow.removal
+            && applied > 0
+            && !fowl_broken
+            && kind.get(blow.target) == Some(&UnitKind::Hero)
+            && illusion.get(blow.target).is_none()
+            && World::trigger_objurgation_scepter_on_hit(
+                blow.target,
+                &stat,
+                hp - lost,
+                ObjurgationHit {
+                    level: abilities
+                        .get(blow.target)
+                        .and_then(|book| book.slots.iter().find(|s| s.id == AbilityId::OBJURGATION))
+                        .map_or(0, |s| s.level),
+                    tick,
+                    cooldowns: od_scepter_cds,
+                    inventory: inventory.get(blow.target),
+                    seats,
+                    modifiers: modifiers.get_mut(blow.target),
+                },
+            ) {
+            objurgation_scepter_triggers.push(blow.target);
             (Fixed::ZERO, 0)
         } else {
             (lost, applied)
@@ -1670,6 +1829,7 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modif
         HitEffect::None
         | HitEffect::Dismember
         | HitEffect::FountainDamage { .. }
+        | HitEffect::ArcaneOrb { .. }
         | HitEffect::GlaivesOfWisdom { .. }
         | HitEffect::CelestialQuiver { .. }
         | HitEffect::InfernalBlade { .. }

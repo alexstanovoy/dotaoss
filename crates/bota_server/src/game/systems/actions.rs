@@ -134,6 +134,11 @@ impl World {
         }
     }
 
+    fn is_arcane_orb_cast(&self, entity: Entity, pending: PendingCast) -> bool {
+        matches!(pending, PendingCast::Ability { slot, .. }
+            if self.ability_in(entity, slot) == bota_proto::AbilityId::ARCANE_ORB)
+    }
+
     /// A cast range of `range` lengthened by what `entity` carries ([`bota_core::lengthened_reach`]).
     pub(crate) fn reach_of(&self, entity: Entity, range: i32) -> i32 {
         let bonus = self
@@ -166,19 +171,21 @@ impl World {
         if id == bota_proto::AbilityId::EARTH_SPIKE {
             return self
                 .talented(entity, rules::EARTH_SPIKE_RANGE_VALUE, idx)
-                .int();
+                .trunc();
         }
         if id == bota_proto::AbilityId::HEX {
-            return rules::HEX_RANGE[idx.min(rules::HEX_RANGE.len() - 1)];
+            return bota_core::ability_rank_value(&rules::HEX_RANGE, idx);
         }
         if id == bota_proto::AbilityId::SHADOW_STRIKE {
-            return rules::SHADOW_STRIKE_RANGE[idx.min(rules::SHADOW_STRIKE_RANGE.len() - 1)];
+            return bota_core::ability_rank_value(&rules::SHADOW_STRIKE_RANGE, idx);
         }
         if id == bota_proto::AbilityId::BATTLE_HUNGER {
-            return rules::BATTLE_HUNGER_RANGE[idx.min(rules::BATTLE_HUNGER_RANGE.len() - 1)];
+            return bota_core::ability_rank_value(&rules::BATTLE_HUNGER_RANGE, idx);
         }
         if id == bota_proto::AbilityId::FISSURE {
-            return self.talented(entity, rules::FISSURE_RANGE_VALUE, idx).int();
+            return self
+                .talented(entity, rules::FISSURE_RANGE_VALUE, idx)
+                .trunc();
         }
         if id == bota_proto::AbilityId::ENCHANT_TOTEM {
             return if self.has_scepter(entity) {
@@ -190,12 +197,12 @@ impl World {
         if id == bota_proto::AbilityId::BLINK_STRIKE {
             return self
                 .talented(entity, rules::BLINK_STRIKE_RANGE_VALUE, idx)
-                .int();
+                .trunc();
         }
         if id == bota_proto::AbilityId::TRICKS_OF_THE_TRADE {
             return self
                 .talented(entity, rules::TRICKS_OF_THE_TRADE_RANGE_VALUE, idx)
-                .int();
+                .trunc();
         }
         if id == bota_proto::AbilityId::SALTWATER_SHIV {
             let atk = self
@@ -207,7 +214,7 @@ impl World {
         if id == bota_proto::AbilityId::FROSTBITE {
             return self
                 .talented(entity, rules::FROSTBITE_RANGE_VALUE, idx)
-                .int();
+                .trunc();
         }
         if id == bota_proto::AbilityId::MAGIC_MISSILE {
             return self.ab_int(
@@ -262,7 +269,7 @@ impl World {
         if id == bota_proto::AbilityId::ANCIENT_SEAL {
             let ranges =
                 bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ANCIENT_SEAL.cast_range;
-            return ranges[idx.min(ranges.len() - 1)];
+            return bota_core::ability_rank_value(ranges, idx);
         }
         if id == bota_proto::AbilityId::ECLIPSE {
             return self.ab_int(
@@ -274,7 +281,26 @@ impl World {
         }
         if id == bota_proto::AbilityId::STIFLING_DAGGER {
             let ranges = bota_core::heroes::phantom_assassin::D_DAGGER.cast_range;
-            return ranges[idx.min(ranges.len() - 1)];
+            return bota_core::ability_rank_value(ranges, idx);
+        }
+        if id == bota_proto::AbilityId::ARCANE_ORB {
+            return self
+                .stats
+                .get(entity)
+                .map_or(0, |s| s.attack_range.to_int());
+        }
+        if id == bota_proto::AbilityId::ASTRAL_IMPRISONMENT {
+            return self.ab_int(
+                entity,
+                &bota_core::heroes::obsidian_destroyer::data::OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT,
+                "AbilityCastRange",
+                idx,
+            );
+        }
+        if id == bota_proto::AbilityId::COLD_EMBRACE {
+            let ranges =
+                bota_core::heroes::winter_wyvern::data::WINTER_WYVERN_COLD_EMBRACE.cast_range;
+            return bota_core::ability_rank_value(ranges, idx);
         }
         if id == bota_proto::AbilityId::OPEN_WOUNDS {
             let ranges = bota_core::heroes::life_stealer::data::LIFE_STEALER_OPEN_WOUNDS.cast_range;
@@ -298,11 +324,11 @@ impl World {
         }
         if id == bota_proto::AbilityId::LIGHTNING_BOLT {
             let r = bota_core::heroes::zeus::ZUUS_LIGHTNING_BOLT.cast_range;
-            return r[idx.min(r.len() - 1)];
+            return bota_core::ability_rank_value(r, idx);
         }
         if id == bota_proto::AbilityId::POISON_TOUCH {
             let ranges = bota_core::heroes::dazzle::data::DAZZLE_POISON_TOUCH.cast_range;
-            return ranges[idx.min(ranges.len() - 1)];
+            return bota_core::ability_rank_value(ranges, idx);
         }
         if id == bota_proto::AbilityId::MALEFICE {
             let ranges = bota_core::heroes::enigma::data::ENIGMA_MALEFICE.cast_range;
@@ -511,7 +537,21 @@ impl World {
                 .get(entity)
                 .map_or(600, |s| s.attack_range.to_int());
         }
-        bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
+        let base = bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied);
+        if idx == 4
+            && let Some(data) = ability_def(id).and_then(|def| bota_core::ability_data(def.key))
+        {
+            let ranges = data.cast_range;
+            let read_range = |rank: usize| {
+                ranges
+                    .get(rank)
+                    .or_else(|| ranges.last())
+                    .copied()
+                    .unwrap_or(0)
+            };
+            return base + bota_core::ability_rank_value(ranges, idx) - read_range(3);
+        }
+        base
     }
 
     /// How far a pending cast reaches, including range bonuses. Zero for casts that never walk.
@@ -529,7 +569,7 @@ impl World {
                     bota_proto::AbilityId::LIQUID_FIRE | bota_proto::AbilityId::LIQUID_ICE
                 ) {
                     self.jakiro_orb_reach(entity, range)
-                } else if id == bota_proto::AbilityId::CHILLING_TOUCH {
+                } else if matches!(id, AbilityId::CHILLING_TOUCH | AbilityId::ARCANE_ORB) {
                     range
                 } else {
                     self.reach_of(entity, range)
@@ -773,7 +813,8 @@ impl World {
                     && !oo_in_duel;
                 let interrupt_channel =
                     held || (self.taunted(entity) && !oo_in_duel) || self.hexed(entity);
-                let attack_cast = ab_id == bota_proto::AbilityId::GLAIVES_OF_WISDOM;
+                let attack_cast =
+                    matches!(ab_id, AbilityId::GLAIVES_OF_WISDOM | AbilityId::ARCANE_ORB);
                 self.carry_cast_on(
                     entity,
                     &mut action,
@@ -963,6 +1004,9 @@ impl World {
                             .pending_cast(entity)
                             .is_some_and(|pending| self.is_tidebringer_cast(entity, pending))
                         && !self.infernal_blade_pending(entity)
+                        && !self
+                            .pending_cast(entity)
+                            .is_some_and(|pending| self.is_arcane_orb_cast(entity, pending))
                         && !held
                         && !self.disarmed(entity)
                         && stats.damage > 0
@@ -1051,7 +1095,19 @@ impl World {
                 let Some(over) = cross(progress, beats(timing.point)) else {
                     return false;
                 };
-                action.state = match self.begin(entity, what) {
+                let orb = self.is_arcane_orb_cast(entity, what);
+                if orb {
+                    // The cast reads and updates the attack clock at release.
+                    self.action.insert(entity, *action);
+                }
+                let outcome = self.begin(entity, what);
+                if orb
+                    && outcome == super::cast::CastOutcome::Applied
+                    && let Some(cast_action) = self.action.get(entity)
+                {
+                    action.attack_cooldown = cast_action.attack_cooldown;
+                }
+                action.state = match outcome {
                     super::cast::CastOutcome::Applied if self.is_infesting(entity) => {
                         action.state = ActionState::Ready;
                         return false;
@@ -1204,6 +1260,14 @@ impl World {
         {
             return false;
         }
+        if self.is_arcane_orb_cast(entity, pending)
+            && self
+                .action
+                .get(entity)
+                .is_some_and(|action| action.attack_cooldown > 0)
+        {
+            return false;
+        }
         if timing.instant() {
             self.order_cast_off(entity);
             self.begin(entity, pending);
@@ -1215,6 +1279,11 @@ impl World {
         ) {
             return false;
         }
+        self.start_pending_windup(entity, pending);
+        true
+    }
+
+    fn start_pending_windup(&mut self, entity: Entity, pending: PendingCast) {
         self.order_cast_off(entity);
         if let PendingCast::Ability { slot, target } = pending
             && self.ability_in(entity, slot) == bota_proto::AbilityId::ASSASSINATE
@@ -1225,7 +1294,6 @@ impl World {
             entity,
             cast_state(pending, ActionPhase::Before { progress: 0 }),
         );
-        true
     }
 
     fn infernal_blade_pending(&self, entity: Entity) -> bool {
@@ -1425,6 +1493,14 @@ impl World {
                 } else {
                     self.base_ability_cast_point(entity, id, def.point)
                 };
+                if id == bota_proto::AbilityId::ARCANE_ORB {
+                    return Some(Timing {
+                        point,
+                        backswing: 0,
+                        duration: 0,
+                        attack: false,
+                    });
+                }
                 (point, def.backswing, duration)
             }
             PendingCast::Item { slot, target } => {
@@ -1501,6 +1577,9 @@ impl World {
         ability: bota_proto::AbilityId,
         ordinary: u32,
     ) -> u32 {
+        if ability == bota_proto::AbilityId::ARCANE_ORB {
+            return self.stats.get(entity).map_or(ordinary, |s| s.attack_point);
+        }
         if ability == bota_proto::AbilityId::ASSASSINATE && self.has_scepter(entity) {
             return rules::ASSASSINATE_SCEPTER_CAST_POINT_MS;
         }
@@ -2020,6 +2099,7 @@ impl World {
                 Self::maybe_consume_infernal_blade,
                 Self::autocast_quiver,
                 Self::maybe_consume_glaives_of_wisdom,
+                Self::maybe_consume_arcane_orb,
             ] {
                 let effect = consume(self, attacker, on);
                 if effect != HitEffect::None {

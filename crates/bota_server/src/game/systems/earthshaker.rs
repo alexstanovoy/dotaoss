@@ -51,14 +51,14 @@ impl World {
     /// Casts Fissure: spawns an impassable wall, triggers Aftershock, pushes blocking units aside,
     /// and damages + stuns enemies along the line.
     pub(crate) fn cast_fissure(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        assert!(level < rules::FISSURE_DURATION_TICKS.len());
+        assert!(level <= rules::FISSURE_DURATION_TICKS.len());
         let (Target::Pos(spot), Some((origin, side))) = (target, self.es_caster(caster)) else {
             return false;
         };
         let (dx, dy, _) = self.es_dir(caster, origin, spot);
         let base_range = self
             .talented(caster, rules::FISSURE_RANGE_VALUE, level)
-            .int();
+            .trunc();
         let range = self.reach_of(caster, base_range);
         let start = bota_core::clamp_to_map(offset_by_milli(origin, dx, dy, FISSURE_START_OFFSET));
         let end = bota_core::clamp_to_map(offset_by_milli(origin, dx, dy, range));
@@ -69,9 +69,10 @@ impl World {
             start,
             end,
             wall_radius: rules::FISSURE_WALL_RADIUS,
-            expires_at: self
-                .tick
-                .saturating_add(rules::FISSURE_DURATION_TICKS[level]),
+            expires_at: self.tick.saturating_add(bota_core::ability_rank_value(
+                &rules::FISSURE_DURATION_TICKS,
+                level,
+            )),
             shard,
         };
         if self.fissures.len() >= MAX_ACTIVE_FISSURES {
@@ -87,8 +88,8 @@ impl World {
 
         let dmg = self
             .talented(caster, rules::FISSURE_DAMAGE_VALUE, level)
-            .int();
-        let stun = rules::FISSURE_STUN_TICKS[level];
+            .trunc();
+        let stun = bota_core::ability_rank_value(&rules::FISSURE_STUN_TICKS, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let hit_r = rules::units(rules::FISSURE_RADIUS);
 
@@ -152,7 +153,7 @@ impl World {
         let scepter = self.has_scepter(caster);
         let damage_pct = self
             .talented(caster, rules::ENCHANT_TOTEM_DAMAGE_PCT_VALUE, level)
-            .int();
+            .trunc();
         let cleave_pct = if scepter {
             rules::ENCHANT_TOTEM_SCEPTER_CLEAVE_PCT as u8
         } else {
@@ -210,12 +211,12 @@ impl World {
         let Some((at, side)) = self.es_caster(caster) else {
             return;
         };
-        let idx = usize::from(lvl - 1).min(rules::AFTERSHOCK_STUN_TICKS.len() - 1);
+        let idx = usize::from(lvl - 1);
         let radius = self.widened_of(caster, rules::AFTERSHOCK_RANGE);
         let dmg = self
             .talented(caster, rules::AFTERSHOCK_DAMAGE_VALUE, idx)
-            .int();
-        let stun = rules::AFTERSHOCK_STUN_TICKS[idx];
+            .trunc();
+        let stun = bota_core::ability_rank_value(&rules::AFTERSHOCK_STUN_TICKS, idx);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         let direct = self.area_enemies(at, side, radius, false);

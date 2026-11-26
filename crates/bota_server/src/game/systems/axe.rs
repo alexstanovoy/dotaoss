@@ -14,7 +14,7 @@ impl World {
     /// Casts Berserker's Call: grants Axe bonus armor and taunts nearby enemies.
     /// With Aghanim's Shard, applies current-level Battle Hunger to affected enemies if learned.
     pub(crate) fn cast_berserkers_call(&mut self, caster: Entity, level: usize) -> bool {
-        assert!(level < rules::BERSERKERS_CALL_ARMOR.len());
+        assert!(level <= rules::BERSERKERS_CALL_ARMOR.len());
         if !self.alive(caster) {
             return false;
         }
@@ -24,12 +24,12 @@ impl World {
         let radius = self.widened_of(
             caster,
             self.talented(caster, rules::BERSERKERS_CALL_RADIUS_VALUE, level)
-                .int(),
+                .trunc(),
         );
-        let duration = rules::BERSERKERS_CALL_DURATION_TICKS[level];
+        let duration = bota_core::ability_rank_value(&rules::BERSERKERS_CALL_DURATION_TICKS, level);
         let armor = self
             .talented(caster, rules::BERSERKERS_CALL_ARMOR_VALUE, level)
-            .int();
+            .trunc();
         self.apply_ability_mod(
             caster,
             ModifierKind::StatBuff {
@@ -66,8 +66,8 @@ impl World {
         level: usize,
         target: Target,
     ) -> bool {
-        assert!(level < rules::BATTLE_HUNGER_DPS.len());
-        let range = rules::BATTLE_HUNGER_RANGE[level];
+        assert!(level <= rules::BATTLE_HUNGER_DPS.len());
+        let range = bota_core::ability_rank_value(&rules::BATTLE_HUNGER_RANGE, level);
         let Some((on, false)) = self.resolve_ability_unit_target(
             caster,
             AbilityId::BATTLE_HUNGER,
@@ -88,8 +88,8 @@ impl World {
         }
         let dps = self
             .talented(caster, rules::BATTLE_HUNGER_DPS_VALUE, level)
-            .int();
-        let slow_pct = rules::BATTLE_HUNGER_SLOW_PCT[level] as u8;
+            .trunc();
+        let slow_pct = bota_core::ability_rank_value(&rules::BATTLE_HUNGER_SLOW_PCT, level) as u8;
         let damage_amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure);
         let facing_away = self.is_facing_away(victim, caster);
         let stacks_independently = self.has_shard(caster);
@@ -170,7 +170,7 @@ impl World {
         }
         let per_unit = if has_talent {
             self.talented(axe, rules::BATTLE_HUNGER_SPEED_BONUS_VALUE, 0)
-                .int()
+                .trunc()
                 .max(0) as u32
         } else {
             0
@@ -223,8 +223,8 @@ impl World {
         if level == 0 {
             return;
         }
-        let idx = usize::from(level - 1).min(rules::COUNTER_HELIX_TRIGGER_ATTACKS.len() - 1);
-        let trigger = rules::COUNTER_HELIX_TRIGGER_ATTACKS[idx];
+        let idx = usize::from(level - 1);
+        let trigger = bota_core::ability_rank_value(&rules::COUNTER_HELIX_TRIGGER_ATTACKS, idx);
         let scepter = self.has_scepter(axe);
         let (cur_count, ready_tick) = self
             .modifiers
@@ -264,7 +264,7 @@ impl World {
         let radius = self.widened_of(axe, rules::COUNTER_HELIX_RADIUS);
         let damage = self
             .talented(axe, rules::COUNTER_HELIX_DAMAGE_VALUE, idx)
-            .int();
+            .trunc();
         let amp = self.outgoing_spell_amp_bp(Some(axe), DamageKind::Pure);
         for enemy in self.area_enemies(at, side, radius, true) {
             self.push_piercing_spell_hit(

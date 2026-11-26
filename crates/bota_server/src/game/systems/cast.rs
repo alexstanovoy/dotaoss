@@ -19,6 +19,11 @@ impl CastOutcome {
 }
 
 impl World {
+    pub(crate) fn ability_is_toggle(&self, entity: Entity, id: AbilityId) -> bool {
+        ability_def(id).is_some_and(|def| def.toggle)
+            || (id == AbilityId::ARCTIC_BURN && self.has_scepter(entity))
+    }
+
     /// Whether an entity stands at either base shop.
     pub fn at_shop(&self, entity: Entity) -> bool {
         if self.kind.get(entity) == Some(&UnitKind::Courier) {
@@ -184,7 +189,7 @@ impl World {
         {
             self.trigger_last_word_on_cast(entity);
         }
-        if !def.toggle {
+        if !self.ability_is_toggle(entity, ability.id) {
             self.on_ability_cast_warpath(entity);
             self.trigger_spell_cast_proc(entity, ability.id, target);
             if matches!(target, Target::Unit(_))
@@ -219,7 +224,9 @@ impl World {
             self.break_vendetta(entity);
         }
         // A toggle charges no Magic Stick (Liquipedia, *Magic Stick*).
-        if ability_def(ability).is_some_and(|def| def.procs_magic_stick && !def.toggle) {
+        if ability_def(ability).is_some_and(|def| def.procs_magic_stick)
+            && !self.ability_is_toggle(entity, ability)
+        {
             self.charge_nearby_items(entity);
             self.on_targeted_by_spell_storm_surge(entity, target);
             self.on_ability_cast_legion_commander(entity, ability);
@@ -227,6 +234,7 @@ impl World {
             self.on_ability_cast_windrunner(entity);
             self.on_ability_cast_overload(entity, ability);
             self.extend_arcane_curse_on_cast(entity);
+            self.on_spell_cast_equilibrium(entity, ability);
         }
         if !self.pay_blood_magic_cost(entity, cost) {
             if let Some(mana) = self.mana.get_mut(entity) {

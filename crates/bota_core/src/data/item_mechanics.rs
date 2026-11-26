@@ -257,6 +257,10 @@ const fn bracer_kin(d: &ItemData, which: Attribute, five: &str, two: &str) -> At
 
 /// Every item, each its script's row and what bota does with it.
 pub(crate) static ITEM_ROWS: &[ItemDef] = &[
+    ItemDef {
+        limits: ITEM_ELDWURMS_EDDA.limits,
+        ..from(&ITEM_ELDWURMS_EDDA)
+    },
     carried(
         &ITEM_BOOTS,
         Carried {

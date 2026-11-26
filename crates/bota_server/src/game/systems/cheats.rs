@@ -505,7 +505,7 @@ impl World {
                 let raisable = self.abilities.get(unit).is_some_and(|book| {
                     book.slot(usize::from(*slot)).is_some_and(|held| {
                         bota_core::ability_def(held.id).is_some_and(|def| {
-                            def.granted_at.is_none() && held.level < def.max_level
+                            def.granted_at.is_none() && held.level < book.max_level(held.id)
                         })
                     })
                 });
@@ -1012,7 +1012,7 @@ impl World {
         }
         let group = bota_core::learn_group(held.id);
         let raisable = bota_core::ability_def(held.id)
-            .is_some_and(|def| def.granted_at.is_none() && held.level < def.max_level);
+            .is_some_and(|def| def.granted_at.is_none() && held.level < book.max_level(held.id));
         if !raisable {
             return;
         }
@@ -1091,9 +1091,10 @@ impl World {
         };
         // The hero's own abilities alone: what the map lends every unit (an objective's
         // interaction) is no learning.
+        let edda_skill = book.edda_skill;
         for held in book.slots.iter_mut() {
             if unlearned(held.id) {
-                held.level = 0;
+                held.level = u8::from(edda_skill == Some(bota_core::learn_group(held.id)));
             }
         }
         book.attribute_bonus = 0;

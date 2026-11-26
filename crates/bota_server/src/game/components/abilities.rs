@@ -35,6 +35,8 @@ pub struct AbilityBook {
     /// Levels a tester's `LearnAbility` cheat gave for no point: they raise the abilities but
     /// are not counted among the points spent, so the hero's own points stay as they were.
     pub free_levels: u8,
+    /// Learn group permanently enhanced by Eldwurm's Edda.
+    pub edda_skill: Option<AbilityId>,
 }
 
 impl AbilityBook {
@@ -83,7 +85,7 @@ impl AbilityBook {
     /// read, by [`AbilityData::value`](bota_core::AbilityData::value), so one that is missing
     /// fails the build.
     pub fn talented(&self, value: &AbilityValue, level: usize) -> Dec {
-        value.talented(level, |bonus| self.has_talent_key(bonus))
+        value.talented_at_rank(level, |bonus| self.has_talent_key(bonus))
     }
 
     /// Skill points spent: on abilities and the Attribute Bonus. Talents
@@ -112,9 +114,17 @@ impl AbilityBook {
                         .iter()
                         .any(|other| !is_automatic_slot(other.id) && learn_group(other.id) == group)
                 })
-                .map(|(_, held)| held.level)
+                .map(|(_, held)| held.level.saturating_sub(self.edda_level(held.id)))
                 .sum::<u8>())
         .saturating_sub(self.free_levels)
+    }
+
+    pub fn edda_level(&self, id: AbilityId) -> u8 {
+        u8::from(self.edda_skill == Some(learn_group(id)))
+    }
+
+    pub fn max_level(&self, id: AbilityId) -> u8 {
+        ability_def(id).map_or(0, |def| def.max_level + self.edda_level(id))
     }
 
     /// Whether a point could raise one slot at a hero level: one a point
@@ -133,9 +143,13 @@ impl AbilityBook {
         def.granted_at.is_none()
             && !def.granted_by_shard
             && !def.granted_by_scepter
-            && ability.level < def.max_level
+            && ability.level < self.max_level(ability.id)
             && self.points_spent() < hero_level
-            && hero_level >= level_floor(def, ability.level)
+            && hero_level
+                >= level_floor(
+                    def,
+                    ability.level.saturating_sub(self.edda_level(ability.id)),
+                )
     }
 
     /// Gives every ability its bearer's level opens ([`AbilityDef::granted_at`])
@@ -228,6 +242,7 @@ impl StateHash for AbilityBook {
             talents,
             attribute_bonus,
             free_levels,
+            edda_skill,
         } = self;
         slots.state_hash(fnv);
         talents.state_hash(fnv);
@@ -236,6 +251,10 @@ impl StateHash for AbilityBook {
         if *free_levels != 0 {
             0xF1u8.state_hash(fnv);
             free_levels.state_hash(fnv);
+        }
+        if let Some(skill) = edda_skill {
+            fnv.u8(0x68);
+            skill.state_hash(fnv);
         }
     }
 }
@@ -250,6 +269,7 @@ impl crate::engine::Specimen for AbilityBook {
             talents: crate::engine::Specimen::low(),
             attribute_bonus: crate::engine::Specimen::low(),
             free_levels: 0,
+            edda_skill: None,
         }
     }
 
@@ -261,6 +281,7 @@ impl crate::engine::Specimen for AbilityBook {
             talents: crate::engine::Specimen::high(),
             attribute_bonus: crate::engine::Specimen::high(),
             free_levels: 1,
+            edda_skill: Some(AbilityId::ARCTIC_BURN),
         }
     }
 }

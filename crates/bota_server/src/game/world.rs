@@ -343,6 +343,14 @@ world_tables! {
         /// Active Timbersaw Timber Chains, Reactive Armor Scepter bombs, Flamethrowers, and Chakrams.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub shredder: crate::game::ShredderState = crate::game::ShredderState::default();
+        /// Active Outworld Destroyer Scepter cooldowns, Astral mana steals, and prisons.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub obsidian_destroyer: crate::game::ObsidianDestroyerState =
+            crate::game::ObsidianDestroyerState::default();
+        /// Active Winter Wyvern Arctic Burn hit-tracking and Eldwurm's Edda grants.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub winter_wyvern: crate::game::WinterWyvernState =
+            crate::game::WinterWyvernState::default();
     }
 
     body {
@@ -988,6 +996,8 @@ impl World {
         self.teardown_enigma(entity, full);
         self.teardown_shredder(entity, full);
         self.teardown_silencer(entity, full);
+        self.teardown_obsidian_destroyer(entity, full);
+        self.teardown_winter_wyvern(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1604,6 +1614,8 @@ impl World {
         self.tick_mirana();
         self.tick_enigma();
         self.tick_shredder();
+        self.tick_obsidian_destroyer();
+        self.tick_winter_wyvern();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1706,6 +1718,7 @@ impl World {
             abilities: &self.abilities,
             illusion: &self.illusion,
             viper: &self.viper,
+            od_mana_steals: &self.obsidian_destroyer.mana_steals,
             stats: &mut self.stats,
             health: &mut self.health,
             mana: &mut self.mana,
@@ -2137,6 +2150,7 @@ impl World {
         let mut borrowed_time_triggers = Vec::new();
         let mut borrowed_time_heals = Vec::new();
         let mut carapace_triggers = Vec::new();
+        let mut objurgation_scepter_triggers = Vec::new();
         let cx = HitCx {
             abilities: &mut self.abilities,
             blocks: &mut blocks,
@@ -2146,6 +2160,9 @@ impl World {
             borrowed_time_heals: &mut borrowed_time_heals,
             carapace_triggers: &mut carapace_triggers,
             nyx: &mut self.nyx,
+            objurgation_scepter_triggers: &mut objurgation_scepter_triggers,
+            od_scepter_cds: &mut self.obsidian_destroyer.scepter_cd,
+            seats: &self.seats,
             free_spells: self.wtf,
             hits: &mut self.hits,
             landed: &mut self.landed,
@@ -2194,6 +2211,9 @@ impl World {
         self.sync_aphotic_shields_after_hits();
         for trig in carapace_triggers {
             self.trigger_spiked_carapace(trig);
+        }
+        if !objurgation_scepter_triggers.is_empty() {
+            self.complete_objurgation_scepter_triggers(&objurgation_scepter_triggers);
         }
         self.let_loose_orphans(orphans);
         let felt: Vec<_> = self.landed.drain(..).collect();

@@ -5712,3 +5712,19 @@ pub(crate) const ITEM_RECIPE_MJOLLNIR: ItemData = ItemData {
     behavior: B::NONE,
     ..ItemData::DEFAULT
 };
+
+pub(crate) const ITEM_ELDWURMS_EDDA: ItemData = ItemData {
+    id: ItemId(361),
+    key: "item_eldwurms_edda",
+    behavior: B::PASSIVE.and(B::UNSWAPPABLE),
+    cooldown: Ms::secs("600"),
+    purchasable: false,
+    limits: ItemLimits {
+        droppable: false,
+        sellable: false,
+        backpack: false,
+        ..ItemLimits::UNRESTRICTED
+    },
+    values: &[("intellect_pct", &[D::of("25")])],
+    ..ItemData::DEFAULT
+};

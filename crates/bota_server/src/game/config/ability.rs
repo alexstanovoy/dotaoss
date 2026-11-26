@@ -48,8 +48,19 @@ pub(crate) fn plain(went: bool) -> Option<CooldownAdjust> {
 /// Which level of an ability its caster has learned, counted from zero,
 /// clamped to `max_level - 1`.
 pub(crate) fn level_of(world: &World, caster: Entity, id: AbilityId) -> usize {
-    let cap = bota_core::ability_def(id).map_or(u8::MAX, |d| d.max_level.max(1));
-    usize::from(world.carried_level(caster, id).clamp(1, cap) - 1)
+    let level = world.carried_level(caster, id);
+    if level == 5
+        && world.item_wave_c.reflecting
+        && bota_core::heroes::winter_wyvern::edda_can_upgrade(id)
+    {
+        return 4;
+    }
+    let cap = world
+        .abilities
+        .get(caster)
+        .map_or(0, |book| book.max_level(id))
+        .max(1);
+    usize::from(level.clamp(1, cap) - 1)
 }
 
 /// Registers a unit- or point-targeted active ability hook (`fn(&mut World, Entity, usize, Target) -> bool`,
@@ -1354,6 +1365,14 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(AbilityId::GLAIVES_OF_WISDOM, cast_glaives_of_wisdom),
     cast_targeted!(AbilityId::LAST_WORD, cast_last_word),
     cast_self!(AbilityId::GLOBAL_SILENCE, cast_global_silence),
+    cast_targeted!(AbilityId::ARCANE_ORB, cast_arcane_orb),
+    cast_targeted!(AbilityId::ASTRAL_IMPRISONMENT, cast_astral_imprisonment),
+    cast_self!(AbilityId::OBJURGATION, cast_objurgation),
+    cast_targeted!(AbilityId::SANITY_ECLIPSE, cast_sanity_eclipse),
+    cast_adjust!(self: AbilityId::ARCTIC_BURN, cast_arctic_burn),
+    cast_targeted!(AbilityId::SPLINTER_BLAST, cast_splinter_blast),
+    cast_targeted!(AbilityId::COLD_EMBRACE, cast_cold_embrace),
+    cast_targeted!(AbilityId::WINTERS_CURSE, cast_winters_curse),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

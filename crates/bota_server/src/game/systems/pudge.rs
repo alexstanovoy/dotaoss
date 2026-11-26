@@ -189,7 +189,7 @@ impl World {
         );
         let bites = self
             .talented(caster, rules::DISMEMBER_BITES_VALUE, level)
-            .int();
+            .trunc();
         let held = ModifierKind::Dismembered {
             level: level as u8,
             bites: u8::try_from(bites).expect("a dismember bites a handful of times"),
@@ -316,7 +316,7 @@ impl World {
         let block = ModifierKind::MeatShield {
             amount: self
                 .talented(caster, rules::MEAT_SHIELD_BLOCK_VALUE, level)
-                .int(),
+                .trunc(),
         };
         let ticks = rules::MEAT_SHIELD_TICKS[level];
         let with = Some(Inflictor::Ability(AbilityId::MEAT_SHIELD));

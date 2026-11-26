@@ -383,6 +383,8 @@ pub enum HitEffect {
     CelestialQuiver { damage: i32, amp_bp: i32 },
     /// Silencer's Glaives of Wisdom orb riding on an attack projectile.
     GlaivesOfWisdom { level: u8, bounce_left: u8 },
+    /// Outworld Destroyer's Arcane Orb bonus Pure damage riding on an attack projectile.
+    ArcaneOrb { bonus_damage: i32 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -563,6 +565,10 @@ impl StateHash for HitEffect {
                 fnv.u8(0x65);
                 level.state_hash(fnv);
                 bounce_left.state_hash(fnv);
+            }
+            HitEffect::ArcaneOrb { bonus_damage } => {
+                fnv.u8(0x69);
+                bonus_damage.state_hash(fnv);
             }
         }
     }

@@ -33,7 +33,7 @@ impl World {
         target: Target,
     ) -> Option<CooldownAdjust> {
         let ab = Ab::CRYPT_SWARM;
-        if lvl >= r::CRYPT_SWARM_MANA.len() || !self.alive(c) {
+        if lvl > r::CRYPT_SWARM_MANA.len() || !self.alive(c) {
             return None;
         }
         let (from, side) = (self.pos(c)?, *self.team.get(c)?);
@@ -106,7 +106,7 @@ impl World {
         let Target::Pos(spot) = target else {
             return false;
         };
-        if lvl >= r::DP_SILENCE_DURATION_TICKS.len() || !self.alive(c) {
+        if lvl > r::DP_SILENCE_DURATION_TICKS.len() || !self.alive(c) {
             return false;
         }
         let (Some(pos), Some(team)) = (self.pos(c), self.team.get(c).copied()) else {
@@ -114,7 +114,7 @@ impl World {
         };
         let rad = self.dp_int(c, r::DP_SILENCE_RADIUS_VALUE, lvl);
         let rad = bota_core::widened(rad, self.aoe_bonus_of(c));
-        let dur = r::DP_SILENCE_DURATION_TICKS[lvl];
+        let dur = bota_core::ability_rank_value(&r::DP_SILENCE_DURATION_TICKS, lvl);
         self.death_prophet
             .push_silence_orb(c, team, pos, spot, rad, dur);
         true
@@ -128,7 +128,7 @@ impl World {
         target: Target,
     ) -> Option<CooldownAdjust> {
         let ab = Ab::SPIRIT_SIPHON;
-        if lvl >= r::SPIRIT_SIPHON_DPS.len() || !self.alive(c) {
+        if lvl > r::SPIRIT_SIPHON_DPS.len() || !self.alive(c) {
             return None;
         }
         let range = Some(r::SPIRIT_SIPHON_RANGE);
@@ -138,7 +138,7 @@ impl World {
         if self.death_prophet.has_siphon(c, on) {
             return None;
         }
-        let mc = r::SPIRIT_SIPHON_CHARGES[lvl].max(1) as u8;
+        let mc = bota_core::ability_rank_value(&r::SPIRIT_SIPHON_CHARGES, lvl).max(1) as u8;
         let (left, rec) = self.dp_spend(c, ab, mc, (r::SPIRIT_SIPHON_RESTORE_VALUE, lvl))?;
         let slow = match self.is_real_hero(on) {
             true => self.dp_int(c, r::SPIRIT_SIPHON_ATTACK_SLOW_VALUE, lvl) as i16,
@@ -147,7 +147,10 @@ impl World {
         let pv = r::SPIRIT_SIPHON_MAX_HP_PCT_VALUE;
         let pct = self.dp_int(c, pv, lvl).min(100) as u8;
         let br = self.reach_of(c, r::SPIRIT_SIPHON_RANGE) + r::SPIRIT_SIPHON_BUFFER;
-        let (dur, dps) = (r::SPIRIT_SIPHON_DURATION_TICKS, r::SPIRIT_SIPHON_DPS[lvl]);
+        let (dur, dps) = (
+            r::SPIRIT_SIPHON_DURATION_TICKS,
+            bota_core::ability_rank_value(&r::SPIRIT_SIPHON_DPS, lvl),
+        );
         self.death_prophet
             .push_siphon(c, on, dps, pct, slow, br, self.tick, dur as u16);
         let k = Mk::SpiritSiphon { attack_slow: slow };
@@ -163,7 +166,7 @@ impl World {
         c: Entity,
         lvl: usize,
     ) -> Option<CooldownAdjust> {
-        let mc = (*r::SPIRIT_SIPHON_CHARGES.get(lvl)?).max(1) as u8;
+        let mc = bota_core::ability_rank_value(&r::SPIRIT_SIPHON_CHARGES, lvl).max(1) as u8;
         let ab = Ab::SPIRIT_SIPHON;
         let (left, rec) = self.dp_spend(c, ab, mc, (r::SPIRIT_SIPHON_RESTORE_VALUE, lvl))?;
         Some(CooldownAdjust::Set(if left == 0 { rec } else { 0 }))
@@ -265,7 +268,7 @@ impl World {
     }
 
     fn dp_int(&self, e: Entity, val: &AbilityValue, lvl: usize) -> i32 {
-        self.talented(e, val, lvl).int().max(0)
+        self.talented(e, val, lvl).trunc().max(0)
     }
 
     fn dp_clear(&mut self, e: Entity, pred: impl Fn(&Mk) -> bool) {
@@ -297,9 +300,9 @@ impl World {
         let Some(l) = self.carried_level(e, ab).checked_sub(1) else {
             return;
         };
-        let i = usize::from(l).min(3);
+        let i = usize::from(l);
         let mc = if sip {
-            r::SPIRIT_SIPHON_CHARGES[i] as u8
+            bota_core::ability_rank_value(&r::SPIRIT_SIPHON_CHARGES, i) as u8
         } else {
             self.dp_int(e, r::CRYPT_SWARM_CHARGES_VALUE, i) as u8
         };

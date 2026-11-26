@@ -71,7 +71,8 @@ pub const fn order_queues(order: Order) -> bool {
         | Order::Buyback
         | Order::Scan { .. }
         | Order::CraftNeutral { .. }
-        | Order::ToggleAuto { .. } => false,
+        | Order::ToggleAuto { .. }
+        | Order::ConsumeEdda { .. } => false,
     }
 }
 

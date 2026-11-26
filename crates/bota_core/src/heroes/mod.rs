@@ -73,6 +73,7 @@ pub mod muerta;
 pub mod necrophos;
 pub mod night_stalker;
 pub mod nyx_assassin;
+pub mod obsidian_destroyer;
 pub mod ogre_magi;
 pub mod omniknight;
 pub mod phantom_assassin;
@@ -106,6 +107,7 @@ pub mod venomancer;
 pub mod viper;
 pub mod warlock;
 pub mod windrunner;
+pub mod winter_wyvern;
 pub mod witch_doctor;
 pub mod wraith_king;
 pub mod zeus;
@@ -203,6 +205,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     enigma::HERO,
     shredder::HERO,
     silencer::HERO,
+    obsidian_destroyer::HERO,
+    winter_wyvern::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

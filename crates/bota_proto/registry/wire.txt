@@ -960,3 +960,5 @@ field EventKind::NeutralSlotState 3 mana_cost: i32
 variant Order 21 ToggleAuto {}
 field Order::ToggleAuto 0 slot: AbilitySlot
 field HeroUpgrades 2 moon_shard: bool
+variant Order 22 ConsumeEdda {}
+field Order::ConsumeEdda 0 slot: AbilitySlot

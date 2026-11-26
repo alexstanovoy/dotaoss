@@ -198,6 +198,9 @@ impl World {
             TrackingPayload::DeadInTheWater { .. } => self.dead_in_the_water_impact(missile, proj),
             TrackingPayload::ViperStrike { .. } => self.viper_strike_impact(missile, proj),
             TrackingPayload::RocketBarrage { .. } => self.rocket_barrage_impact(missile, proj),
+            TrackingPayload::SplinterBlast { .. } => {
+                self.splinter_blast_primary_impact(missile, proj)
+            }
             TrackingPayload::SpellHit { .. } => self.spell_hit_impact(missile, proj),
         }
     }

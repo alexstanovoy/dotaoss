@@ -439,6 +439,37 @@ pub fn ability_cooldown(id: AbilityId, level: u8) -> u32 {
     })
 }
 
+/// Edda's fifth rank adds half the step between ranks three and four.
+pub fn edda_value(level: usize, value: impl Fn(usize) -> i64) -> i64 {
+    if level == 4 {
+        let last = value(3);
+        last + (last - value(2)) / 2
+    } else {
+        value(level)
+    }
+}
+
+/// Read a numeric ability table at a zero-based rank, including Edda's extra rank.
+pub fn ability_rank_value<T>(values: &[T], level: usize) -> T
+where
+    T: Copy + Default + Into<i64> + TryFrom<i64>,
+{
+    let at = |rank| {
+        values
+            .get(rank)
+            .or_else(|| values.last())
+            .copied()
+            .unwrap_or_default()
+    };
+    T::try_from(edda_value(level, |rank| at(rank).into())).unwrap_or_else(|_| {
+        if at(3).into() < at(2).into() {
+            T::default()
+        } else {
+            at(3)
+        }
+    })
+}
+
 /// The entry of a per-level table for a level, the last one standing for
 /// everything past it.
 #[inline]

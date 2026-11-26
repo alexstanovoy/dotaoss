@@ -48,7 +48,7 @@ impl World {
 
     /// Casts Plasma Field: expanding/contracting ring (+ delayed L25 2nd ring at `-30%` damage).
     pub(crate) fn cast_plasma_field(&mut self, caster: Entity, lvl: usize) -> bool {
-        assert!(lvl < r::PLASMA_FIELD_DAMAGE_MIN.len());
+        assert!(lvl <= r::PLASMA_FIELD_DAMAGE_MIN.len());
         let (Some(at), Some(side)) = (
             self.alive(caster).then(|| self.pos(caster)).flatten(),
             self.team.get(caster).copied(),
@@ -76,7 +76,7 @@ impl World {
 
     /// Casts Static Link on an enemy hero (pierces debuff immunity, undispellable).
     pub(crate) fn cast_static_link(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        assert!(lvl < r::STATIC_LINK_DRAIN_DURATION_TICKS.len());
+        assert!(lvl <= r::STATIC_LINK_DRAIN_DURATION_TICKS.len());
         let ab = AbilityId::STATIC_LINK;
         let Some((on, false)) =
             self.resolve_ability_unit_target(caster, ab, target, Some(r::STATIC_LINK_RANGE), true)
@@ -99,7 +99,7 @@ impl World {
             drain,
             as_r,
             brk,
-            r::STATIC_LINK_DRAIN_DURATION_TICKS[lvl],
+            bota_core::ability_rank_value(&r::STATIC_LINK_DRAIN_DURATION_TICKS, lvl),
         );
         self.apply_static_link_mods(&link, None);
         self.razor.links.push(link);

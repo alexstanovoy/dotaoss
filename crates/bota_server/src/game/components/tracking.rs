@@ -128,6 +128,12 @@ pub enum TrackingPayload {
         damage_amp_bp: i32,
         shard_missile: bool,
     },
+    SplinterBlast {
+        level: u8,
+        source_team: Team,
+        blockable: bool,
+        reflected: bool,
+    },
     SpellHit {
         ability: bota_proto::AbilityId,
         damage: i32,
@@ -168,6 +174,7 @@ impl TrackingPayload {
             Self::DeadInTheWater { .. } => Inflictor::Ability(AbilityId::DEAD_IN_THE_WATER),
             Self::ViperStrike { .. } => Inflictor::Ability(AbilityId::VIPER_STRIKE),
             Self::RocketBarrage { .. } => Inflictor::Ability(AbilityId::ROCKET_BARRAGE),
+            Self::SplinterBlast { .. } => Inflictor::Ability(AbilityId::SPLINTER_BLAST),
             Self::SpellHit { ability, .. } => Inflictor::Ability(ability),
         }
     }
@@ -408,6 +415,18 @@ impl StateHash for TrackingPayload {
                 damage.state_hash(fnv);
                 damage_amp_bp.state_hash(fnv);
                 shard_missile.state_hash(fnv);
+            }
+            Self::SplinterBlast {
+                level,
+                source_team,
+                blockable,
+                reflected,
+            } => {
+                fnv.u8(0x6a);
+                level.state_hash(fnv);
+                source_team.state_hash(fnv);
+                blockable.state_hash(fnv);
+                reflected.state_hash(fnv);
             }
             Self::SpellHit {
                 ability,

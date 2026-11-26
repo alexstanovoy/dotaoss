@@ -38,7 +38,7 @@ impl World {
 
     /// Casts Storm Hammer at an enemy hero or basic unit.
     pub(crate) fn cast_storm_bolt(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        assert!(level < rules::STORM_BOLT_DAMAGE.len());
+        assert!(level <= rules::STORM_BOLT_DAMAGE.len());
         let Target::Unit(id) = target else {
             return false;
         };
@@ -76,7 +76,7 @@ impl World {
             return false;
         }
         let carrying_sven = scepter && !self.ability_auto_cast(caster, AbilityId::STORM_BOLT);
-        let damage = rules::STORM_BOLT_DAMAGE[level]
+        let damage = bota_core::ability_rank_value(&rules::STORM_BOLT_DAMAGE, level)
             + if carrying_sven {
                 rules::STORM_BOLT_SCEPTER_BONUS_DAMAGE
             } else {
@@ -100,7 +100,7 @@ impl World {
                 payload: TrackingPayload::StormBolt {
                     damage,
                     stun_ticks,
-                    aoe: rules::STORM_BOLT_AOE[level],
+                    aoe: bota_core::ability_rank_value(&rules::STORM_BOLT_AOE, level),
                     damage_amp_bp,
                     scepter,
                     carrying_sven,
@@ -298,7 +298,7 @@ impl World {
     /// Casts Warcry: immediate armor and movement speed buff to Sven and nearby allies.
     /// With Aghanim's Shard: +200 radius, +3% MS, undispellable, and 350 physical damage barrier.
     pub(crate) fn cast_warcry(&mut self, caster: Entity, level: usize) -> bool {
-        assert!(level < rules::WARCRY_ARMOR.len());
+        assert!(level <= rules::WARCRY_ARMOR.len());
         if !self.alive(caster) {
             return false;
         }
@@ -309,7 +309,7 @@ impl World {
         let reach = self.widened_of(
             caster,
             self.talented(caster, rules::WARCRY_RADIUS_VALUE, level)
-                .int(),
+                .trunc(),
         );
         let duration = self
             .talented(caster, rules::WARCRY_DURATION_VALUE, level)
@@ -317,10 +317,10 @@ impl World {
             .ticks();
         let armor = self
             .talented(caster, rules::WARCRY_ARMOR_VALUE, level)
-            .int();
+            .trunc();
         let move_pct = self
             .talented(caster, rules::WARCRY_MOVESPEED_VALUE, level)
-            .int();
+            .trunc();
         let with = Some(Inflictor::Ability(AbilityId::WARCRY));
 
         let allies: Vec<Entity> = self

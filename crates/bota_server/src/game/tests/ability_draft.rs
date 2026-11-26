@@ -1989,3 +1989,137 @@ fn unlearn_abilities_cheat_does_not_double_award_ad_talent_gold_and_requiem_deat
         "requiem_on_death in AD without Necromastery must release fallback death lines"
     );
 }
+
+fn draft_basic_on_wyvern(
+    hero: HeroId,
+    foreign_slot: usize,
+) -> (World, crate::game::Entity, crate::game::Entity) {
+    let mut wyvern_kit = draftable_kit(HeroId::WINTER_WYVERN).expect("wyvern draft kit");
+    let mut foreign_kit = draftable_kit(hero).expect("foreign draft kit");
+    std::mem::swap(
+        &mut wyvern_kit.basics[0],
+        &mut foreign_kit.basics[foreign_slot],
+    );
+    let picks = [(HeroId::WINTER_WYVERN, Team::Radiant), (hero, Team::Dire)]
+        .into_iter()
+        .enumerate()
+        .map(|(index, (hero, team))| Pick {
+            slot: SlotId(index as u8),
+            hero,
+            team,
+        })
+        .collect();
+    let kits = [
+        DraftedKit::from_picks(SlotId(0), wyvern_kit.basics, wyvern_kit.ultimate),
+        DraftedKit::from_picks(SlotId(1), foreign_kit.basics, foreign_kit.ultimate),
+    ];
+    let mut world = World::new_ability_draft(&ad_match_config(picks, false), &kits)
+        .expect("drafted basic on Wyvern");
+    let wyvern = world.seats[0].unit.expect("wyvern");
+    let foe = world.seats[1].unit.expect("enemy hero");
+    let pos = Vec2::from_ints(9000, 9000);
+    world
+        .transform
+        .get_mut(wyvern)
+        .expect("wyvern position")
+        .pos = pos;
+    world.transform.get_mut(foe).expect("enemy position").pos = pos + Vec2::from_ints(400, 0);
+    world.all_vision = true;
+    world.settle();
+    set_level_and_skills(&mut world, wyvern, 7, [4]);
+    world.clock_shift.game = world.schedule().horn + 420 * 30;
+    step_ticks(&mut world, 1);
+    order_for(
+        &mut world,
+        0,
+        Order::ConsumeEdda {
+            slot: AbilitySlot(0),
+        },
+    );
+
+    (world, wyvern, foe)
+}
+
+#[test]
+fn edda_upgrades_a_drafted_basic_and_scales_its_level_five_cast() {
+    use crate::game::TrackingPayload;
+
+    let (mut world, wyvern, foe) = draft_basic_on_wyvern(HeroId::SKYWRATH_MAGE, 0);
+    assert_eq!(world.carried_level(wyvern, AbilityId::ARCANE_BOLT), 5);
+    let projected = world.view(Team::Radiant);
+    assert_eq!(
+        projected.unit(wire_id(wyvern)).expect("wyvern").abilities[0].max_level,
+        5
+    );
+    world.fill_pools(wyvern);
+    let mana = world.mana.get(wyvern).expect("mana").mana;
+    assert!(world.begin_ability(wyvern, AbilitySlot(0), Target::Unit(wire_id(foe))));
+    let bolt = world
+        .entities
+        .iter()
+        .find_map(|unit| match world.tracking.get(unit)?.payload {
+            TrackingPayload::SpellHit {
+                ability: AbilityId::ARCANE_BOLT,
+                damage,
+                ..
+            } => Some(damage),
+            _ => None,
+        });
+    let intelligence = world
+        .stats
+        .get(wyvern)
+        .expect("stats")
+        .attributes
+        .intelligence
+        .to_int();
+    assert_eq!(bolt, Some(165 + intelligence * 3 / 2));
+    assert_eq!(
+        world.abilities.get(wyvern).expect("book").slots[0].cooldown,
+        45
+    );
+    assert_eq!(
+        world.mana.get(wyvern).expect("mana").mana,
+        mana - bota_proto::Fixed::from_int(70)
+    );
+}
+
+#[test]
+fn edda_scales_legacy_drafted_earth_spike_damage_and_stun() {
+    use crate::game::WavePayload;
+
+    let (mut world, wyvern, foe) = draft_basic_on_wyvern(HeroId::LION, 0);
+    assert_eq!(world.carried_level(wyvern, AbilityId::EARTH_SPIKE), 5);
+    world.fill_pools(wyvern);
+    assert!(world.begin_ability(wyvern, AbilitySlot(0), Target::Unit(wire_id(foe))));
+    let spike = world
+        .entities
+        .iter()
+        .find_map(|unit| match world.ground_wave.get(unit)?.payload {
+            WavePayload::EarthSpike {
+                damage, stun_ticks, ..
+            } => Some((damage, stun_ticks)),
+            _ => None,
+        });
+    let damage = bota_core::rules::EARTH_SPIKE_DAMAGE;
+    let stun = bota_core::rules::EARTH_SPIKE_STUN_TICKS;
+    assert_eq!(
+        spike,
+        Some((
+            damage[3] + (damage[3] - damage[2]) / 2,
+            stun[3] + (stun[3] - stun[2]) / 2
+        ))
+    );
+}
+
+#[test]
+fn edda_casts_a_drafted_basic_with_a_fractional_special() {
+    let (mut world, wyvern, _) = draft_basic_on_wyvern(HeroId::AXE, 0);
+    assert_eq!(world.carried_level(wyvern, AbilityId::BERSERKERS_CALL), 5);
+    let armor = world.stats.get(wyvern).expect("stats").armor;
+    world.fill_pools(wyvern);
+    assert!(world.begin_ability(wyvern, AbilitySlot(0), Target::None));
+    assert_eq!(
+        world.stats.get(wyvern).expect("buffed stats").armor - armor,
+        bota_proto::Fixed::from_int(15)
+    );
+}

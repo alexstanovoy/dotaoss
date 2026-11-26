@@ -47,6 +47,8 @@ pub struct StatsCx<'a> {
     pub illusion: &'a Table<Illusion>,
     /// Active Viper Scepter Nethertoxin boost state for Corrosive Skin magic resistance.
     pub viper: &'a crate::game::ViperState,
+    /// Active Outworld Destroyer Astral Imprisonment max-mana steals.
+    pub od_mana_steals: &'a [crate::game::AstralManaSteal],
     /// Whether it is night, which every unit sees by.
     pub night: bool,
     /// Heroes whose Divine Regalia broke on death (M4).
@@ -86,6 +88,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         mana,
         illusion: illusions,
         viper,
+        od_mana_steals,
         night,
         broken_regalia,
         out_of_lane_creeps,
@@ -596,14 +599,16 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .iter()
                 .find(|s| s.id == bota_proto::AbilityId::TAKE_AIM && s.level > 0)
         {
-            let idx = usize::from(slot.level - 1).min(3);
+            let idx = usize::from(slot.level - 1);
             now.attack_range += Fixed::from_int(
                 book.talented(rules::TAKE_AIM_PASSIVE_RANGE_VALUE, idx)
-                    .int(),
+                    .trunc(),
             );
         }
-        // Assassinate crosshair reveals invisible targets while marked.
-        if working().any(|h| h.kind.effect_id() == EffectId::ASSASSINATE_TARGET) {
+        // The crosshair reveals invisible targets while marked and in the world.
+        if !now.out_of_world
+            && working().any(|h| h.kind.effect_id() == EffectId::ASSASSINATE_TARGET)
+        {
             now.hides = false;
         }
         // Viper's Corrosive Skin passive Magic Resistance (+10/15/20/25%, ramped up to +50%
@@ -617,8 +622,8 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                     .map(|s| usize::from(s.level - 1))
             })
         {
-            let idx = cs_level.min(rules::CORROSIVE_SKIN_MAGIC_RESIST.len() - 1);
-            let base_pct = rules::CORROSIVE_SKIN_MAGIC_RESIST[idx];
+            let base_pct =
+                bota_core::ability_rank_value(&rules::CORROSIVE_SKIN_MAGIC_RESIST, cs_level);
             let ramp = u32::from(rules::NETHERTOXIN_MAX_DURATION_TICKS).max(1);
             let boost_ticks = u32::from(viper.boost_ticks(entity)).min(ramp);
             let resist_bp = (i64::from(base_pct)
@@ -1294,6 +1299,78 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             now.mana_cost_rate_bp = cut_rate(now.mana_cost_rate_bp, carried.mana_cost_cut_bp);
             now.cooldown_rate_bp = cut_rate(now.cooldown_rate_bp, carried.cooldown_cut_bp);
         }
+        // Outworld Destroyer: Objurgation passive bonus max mana (respects Break), Astral
+        // Imprisonment max-mana steals, and L15L Equilibrium `mana_as_ms` bonus move speed.
+        if !wearer.broken
+            && !wearer.illusion
+            && let Some(b) = book
+            && let Some(slot) = b
+                .slots
+                .iter()
+                .find(|s| s.id == bota_proto::AbilityId::OBJURGATION && s.level > 0)
+        {
+            let rank = usize::from(slot.level - 1);
+            let bonus_mana =
+                bota_core::heroes::obsidian_destroyer::data::OBSIDIAN_DESTROYER_OBJURGATION
+                    .value("bonus_mana")
+                    .talented_at_rank(rank, |_| false)
+                    .trunc();
+            now.max_mana += Fixed::from_int(bonus_mana);
+        }
+        if !od_mana_steals.is_empty() {
+            let mut delta_mp = 0i32;
+            for steal in od_mana_steals {
+                if steal.caster == entity {
+                    delta_mp = delta_mp.saturating_add(steal.amount);
+                }
+                if steal.victim == entity {
+                    delta_mp = delta_mp.saturating_sub(steal.amount);
+                }
+            }
+            if delta_mp != 0 {
+                now.max_mana = (now.max_mana + Fixed::from_int(delta_mp)).max(Fixed::ZERO);
+            }
+        }
+        if !wearer.broken
+            && !wearer.illusion
+            && let Some(b) = book
+            && b.slots
+                .iter()
+                .any(|s| s.id == bota_proto::AbilityId::EQUILIBRIUM && s.level > 0)
+        {
+            let ms_milli =
+                bota_core::heroes::obsidian_destroyer::data::OBSIDIAN_DESTROYER_EQUILIBRIUM
+                    .value("mana_as_ms")
+                    .talented(0, |k| {
+                        if b.has_tree() {
+                            b.has_talent_key(k)
+                        } else {
+                            seats
+                                .iter()
+                                .find(|s| s.unit == Some(entity))
+                                .is_some_and(|s| bota_core::has_talent_key_of(s.hero, b.talents, k))
+                        }
+                    })
+                    .0;
+            if ms_milli > 0 {
+                let cur_mp = mana
+                    .get(entity)
+                    .map_or(now.max_mana.to_int(), |m| m.mana.to_int());
+                let bonus_ms = (i64::from(cur_mp) * i64::from(ms_milli) / 100_000) as i32;
+                now.move_speed += Fixed::from_int(bonus_ms);
+            }
+        }
+        // Winter Wyvern: Arctic Burn flight bonus projectile speed (+500) and faster attack point.
+        if working().any(|h| h.kind.effect_id() == EffectId::ARCTIC_BURN_FLIGHT) {
+            let proj_bonus = bota_core::heroes::winter_wyvern::data::WINTER_WYVERN_ARCTIC_BURN
+                .value("projectile_speed_bonus")
+                .first()
+                .int();
+            if let Some(speed) = &mut now.projectile_speed {
+                *speed += Fixed::from_int(proj_bonus);
+            }
+            now.attack_point = 100;
+        }
         // An Arcane Rune shortens what is left once every other source has
         // had its say: its cut stacks multiplicatively [LIQ Runes].
         if working().any(|held| held.kind == ModifierKind::RuneArcane) {
@@ -1348,9 +1425,10 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                         .iter()
                         .find(|s| s.id == bota_proto::AbilityId::BRILLIANCE_AURA && s.level > 0)
                         .map(|s| {
-                            let idx = usize::from(s.level - 1)
-                                .min(rules::BRILLIANCE_AURA_MANA_REGEN_AMP_PCT.len() - 1);
-                            rules::BRILLIANCE_AURA_MANA_REGEN_AMP_PCT[idx]
+                            bota_core::ability_rank_value(
+                                &rules::BRILLIANCE_AURA_MANA_REGEN_AMP_PCT,
+                                usize::from(s.level - 1),
+                            )
                         })
                 })
                 .unwrap_or(0)
@@ -2958,6 +3036,15 @@ fn add_stat_delta(
     if flags.has(bota_core::ModFlags::FREE_PATHING) {
         now.unobstructed_movement = true;
         now.tree_walking = true;
+        now.phased = true;
+    }
+    if flags.has(bota_core::ModFlags::OUT_OF_WORLD) {
+        now.out_of_world = true;
+        now.invulnerable = true;
+        if !flags.has(bota_core::ModFlags::VISIBLE_OUT_OF_WORLD) {
+            now.hides = true;
+            now.true_sight_immune = true;
+        }
         now.phased = true;
     }
 }

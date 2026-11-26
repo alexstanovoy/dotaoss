@@ -586,6 +586,11 @@ pub enum Order {
         /// Which ability slot to toggle.
         slot: AbilitySlot,
     },
+    /// Consume Eldwurm's Edda to permanently enhance one basic ability.
+    ConsumeEdda {
+        /// Which basic ability slot to enhance.
+        slot: AbilitySlot,
+    },
 }
 
 impl Order {
@@ -667,7 +672,8 @@ impl Order {
             | Order::Glyph
             | Order::Buyback
             | Order::CraftNeutral { .. }
-            | Order::ToggleAuto { .. } => return,
+            | Order::ToggleAuto { .. }
+            | Order::ConsumeEdda { .. } => return,
         };
         if let Target::Pos(spot) = target {
             visit(spot);
@@ -745,7 +751,8 @@ impl Order {
             | Order::Buyback
             | Order::Scan { .. }
             | Order::CraftNeutral { .. }
-            | Order::ToggleAuto { .. } => return,
+            | Order::ToggleAuto { .. }
+            | Order::ConsumeEdda { .. } => return,
         };
         if let Target::Unit(id) = target {
             visit(id);

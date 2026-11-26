@@ -178,7 +178,7 @@ impl World {
         level: usize,
         target: Target,
     ) -> bool {
-        assert!(level < rules::PARALYZING_CASK_BASE_DAMAGE.len());
+        assert!(level <= rules::PARALYZING_CASK_BASE_DAMAGE.len());
         let ab = AbilityId::PARALYZING_CASK;
         let Some((on, false)) = self.resolve_ability_unit_target(
             caster,
@@ -198,7 +198,7 @@ impl World {
         };
         let bounces = self
             .talented(caster, rules::PARALYZING_CASK_BOUNCES_VALUE, level)
-            .int()
+            .trunc()
             .clamp(0, 255) as u8;
         let bounce_range = bota_core::widened(
             rules::PARALYZING_CASK_BOUNCE_RANGE,
@@ -213,7 +213,10 @@ impl World {
             payload: TrackingPayload::ParalyzingCask {
                 bounces_left: bounces,
                 bounce_index: 0,
-                base_damage: rules::PARALYZING_CASK_BASE_DAMAGE[level],
+                base_damage: bota_core::ability_rank_value(
+                    &rules::PARALYZING_CASK_BASE_DAMAGE,
+                    level,
+                ),
                 bounce_bonus_damage: rules::PARALYZING_CASK_BOUNCE_BONUS_DAMAGE,
                 stun_ticks: self.cask_stun_ticks(on),
                 bounce_range,
@@ -353,10 +356,14 @@ impl World {
             return;
         }
         let elapsed = self.tick.saturating_sub(since);
-        let idx = usize::from(level).min(rules::VOODOO_RESTORATION_HEAL_PER_SEC.len() - 1);
+        let idx = usize::from(level);
         if elapsed > 0 && elapsed.is_multiple_of(rules::VOODOO_RESTORATION_INTERVAL_TICKS) {
             let mps = self
-                .talented(caster, rules::VOODOO_RESTORATION_MANA_PER_SEC_VALUE, idx)
+                .talented(
+                    caster,
+                    rules::VOODOO_RESTORATION_MANA_PER_SEC_VALUE,
+                    idx.min(3),
+                )
                 .0;
             if !self.wtf {
                 let upkeep = Fixed::from_ratio(mps, 3000);
@@ -376,12 +383,13 @@ impl World {
         let (Some(at), Some(side)) = (self.pos(caster), self.team.get(caster).copied()) else {
             return;
         };
-        let idx = usize::from(level).min(rules::VOODOO_RESTORATION_HEAL_PER_SEC.len() - 1);
+        let idx = usize::from(level);
         let radius = self.widened_of(caster, rules::VOODOO_RESTORATION_RADIUS);
-        let heal_per_sec = rules::VOODOO_RESTORATION_HEAL_PER_SEC[idx];
+        let heal_per_sec =
+            bota_core::ability_rank_value(&rules::VOODOO_RESTORATION_HEAL_PER_SEC, idx);
         let bonus_pct = self
             .talented(caster, rules::VOODOO_RESTORATION_BONUS_HEAL_PCT_VALUE, idx)
-            .int()
+            .trunc()
             .clamp(0, 255) as u8;
         let allies: Vec<_> = self
             .entities
@@ -460,7 +468,7 @@ impl World {
 
     /// Casts Maledict in a `200`-radius AoE (widened by AoE), affecting enemy real heroes only.
     pub(crate) fn cast_maledict(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        assert!(level < rules::MALEDICT_DPS.len());
+        assert!(level <= rules::MALEDICT_DPS.len());
         let Target::Pos(center) = target else {
             return false;
         };
@@ -478,23 +486,24 @@ impl World {
             .ticks();
         let bursts = self
             .talented(caster, rules::MALEDICT_BURSTS_VALUE, level)
-            .int()
+            .trunc()
             .clamp(1, 255) as u8;
         let interval = (dur / u32::from(bursts)).max(1) as u16;
         let spread_pct = self
             .talented(caster, rules::MALEDICT_SPREAD_PCT_VALUE, level)
-            .int()
+            .trunc()
             .clamp(0, 100) as u8;
         let spread_radius = self
             .talented(caster, rules::MALEDICT_SPREAD_RADIUS_VALUE, level)
-            .int();
+            .trunc();
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        let dps = rules::MALEDICT_DPS[level];
+        let dps = bota_core::ability_rank_value(&rules::MALEDICT_DPS, level);
         for victim in self.area_enemies(center, side, radius, false) {
             if self.is_real_hero(victim) {
                 let kind = ModifierKind::Maledict {
                     dps,
-                    burst_pct: rules::MALEDICT_BURST_PCT[level] as u8,
+                    burst_pct: bota_core::ability_rank_value(&rules::MALEDICT_BURST_PCT, level)
+                        as u8,
                     start_hp: self.health.get(victim).map_or(0, |h| h.hp.to_int()),
                     burst_interval: interval,
                     bursts_done: 0,

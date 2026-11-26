@@ -873,6 +873,18 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::BRAIN_DRAIN_GAIN,
             EffectId::BRAIN_DRAIN_LOSS,
             EffectId::GLOBAL_SILENCE,
+            EffectId::ASTRAL_IMPRISONMENT_PRISON,
+            EffectId::ASTRAL_MANA_STEAL_DEBUFF,
+            EffectId::ASTRAL_MANA_STEAL_BUFF,
+            EffectId::OBJURGATION_BARRIER,
+            EffectId::ARCTIC_BURN_FLIGHT,
+            EffectId::ARCTIC_BURN_SLOW,
+            EffectId::SPLINTER_BLAST_SLOW,
+            EffectId::COLD_EMBRACE,
+            EffectId::COLD_EMBRACE_DAMAGE_BUFF,
+            EffectId::WINTERS_CURSE_AURA,
+            EffectId::WINTERS_CURSE_TAUNT,
+            EffectId::ELDWURMS_EDDA,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

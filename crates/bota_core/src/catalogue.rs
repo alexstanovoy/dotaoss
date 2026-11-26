@@ -685,6 +685,10 @@ mod digest_pin_tests {
             Catalogue::first(55).expect("55 items").prefix().digest,
             0x805f_795a_4156_4e0a,
         );
-        assert_eq!(Catalogue::FULL.prefix().digest, 0xd3f4_71a4_80a6_1971);
+        assert_eq!(
+            Catalogue::first(361).expect("361 items").prefix().digest,
+            0xd3f4_71a4_80a6_1971,
+        );
+        assert_eq!(Catalogue::FULL.prefix().digest, 0x63a8_16af_03d1_9727);
     }
 }

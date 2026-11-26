@@ -211,6 +211,14 @@ impl App {
     /// of what the unit is shown carrying, as the server lengthens every reach (a Blink Dagger's
     /// and a hook's travel too).
     pub fn reach_of(&self, slot: Slot) -> i32 {
+        if let Slot::Ability(at) = slot
+            && let Some(held) = self
+                .slot_unit()
+                .and_then(|unit| unit.abilities.get(usize::from(at)))
+            && held.id == bota_proto::AbilityId::ARCANE_ORB
+        {
+            return held.range;
+        }
         let bonus = self
             .slot_unit()
             .map_or(0, |unit| crate::lasthit::carried_of(unit).cast_range_bonus);
@@ -322,6 +330,32 @@ impl App {
 /// presses of its own key and no click at all. Enemy-only abilities (such as
 /// Dismember) never self-target on double-tap.
 pub fn press(app: &App, slot: Slot, ctrl: bool) -> Press {
+    let edda_in = |at| {
+        app.item_in(at)
+            .is_some_and(|item| item.id == bota_proto::ItemId::ELDWURMS_EDDA)
+    };
+    if let Slot::Item(at) = slot
+        && edda_in(at)
+    {
+        return Press::Aim(slot);
+    }
+    if !ctrl
+        && let Slot::Ability(at) = slot
+        && let Some(Slot::Item(item)) = app.aiming
+        && edda_in(item)
+    {
+        return if app
+            .slot_unit()
+            .and_then(|unit| unit.abilities.get(usize::from(at)))
+            .is_some_and(|ability| bota_core::heroes::winter_wyvern::edda_can_upgrade(ability.id))
+        {
+            Press::Send(Order::ConsumeEdda {
+                slot: AbilitySlot(at),
+            })
+        } else {
+            Press::Nothing
+        };
+    }
     if !ctrl
         && app.aiming == Some(slot)
         && let Slot::Ability(at) = slot

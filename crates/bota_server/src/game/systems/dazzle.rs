@@ -191,9 +191,8 @@ impl World {
         target: Target,
     ) -> bool {
         let ab = AbilityId::POISON_TOUCH;
-        let idx = level.min(3);
         let data = &DAZZLE_POISON_TOUCH;
-        let range = data.cast_range.get(idx).copied().unwrap_or(600);
+        let range = bota_core::ability_rank_value(data.cast_range, level);
         let Some((primary, false)) =
             self.resolve_ability_unit_target(caster, ab, target, Some(range), false)
         else {
@@ -206,15 +205,15 @@ impl World {
             return false;
         };
 
-        let start_radius = self.ab_int(caster, data, "start_radius", idx);
-        let end_radius = self.ab_int(caster, data, "end_radius", idx);
-        let end_distance = self.ab_int(caster, data, "end_distance", idx);
-        let max_targets = self.ab_int(caster, data, "targets", idx).max(1) as usize;
-        let dps = self.ab_int(caster, data, "damage", idx);
-        let slow = self.ab_int(caster, data, "slow", idx) as i16;
-        let speed = self.ab_int(caster, data, "projectile_speed", idx).max(1);
-        let dur = self.ab_ticks(caster, data, "duration", idx);
-        let undispellable = self.ab_int(caster, data, "undispellable", idx) > 0;
+        let start_radius = self.ab_int(caster, data, "start_radius", level);
+        let end_radius = self.ab_int(caster, data, "end_radius", level);
+        let end_distance = self.ab_int(caster, data, "end_distance", level);
+        let max_targets = self.ab_int(caster, data, "targets", level).max(1) as usize;
+        let dps = self.ab_int(caster, data, "damage", level);
+        let slow = self.ab_int(caster, data, "slow", level) as i16;
+        let speed = self.ab_int(caster, data, "projectile_speed", level).max(1);
+        let dur = self.ab_ticks(caster, data, "duration", level);
+        let undispellable = self.ab_int(caster, data, "undispellable", level) > 0;
         let dispel = if undispellable {
             CoreDispel::No
         } else {
@@ -318,7 +317,7 @@ impl World {
             return;
         }
         let lvl = self.carried_level(atk, AbilityId::POISON_TOUCH);
-        let idx = usize::from(lvl.max(1) - 1).min(3);
+        let idx = usize::from(lvl.max(1) - 1);
         let base_slow = self.ab_int(atk, &DAZZLE_POISON_TOUCH, "slow", idx) as i16;
         let bonus_slow_milli = self
             .ab_val(atk, &DAZZLE_POISON_TOUCH, "bonus_slow", idx)
@@ -375,7 +374,6 @@ impl World {
         {
             return false;
         }
-        let idx = level.min(3);
         let data = &DAZZLE_SHALLOW_GRAVE;
         let range = data.cast_range.first().copied().unwrap_or(900);
         if caster != raw_on
@@ -392,8 +390,8 @@ impl World {
             return false;
         }
 
-        let dur = self.ab_ticks(caster, data, "duration", idx);
-        let heal_amp_per_10 = self.ab_int(caster, data, "heal_amplify", idx);
+        let dur = self.ab_ticks(caster, data, "duration", level);
+        let heal_amp_per_10 = self.ab_int(caster, data, "heal_amplify", level);
         let missing_tens = self.missing_hp_tens(on);
         let init_heal_amp = (missing_tens * heal_amp_per_10) as i16;
         let projected_at_cast = i32::from(self.is_in_nothl_projection(caster));
@@ -490,9 +488,8 @@ impl World {
             return None;
         }
 
-        let idx = level.min(3);
         let data = &DAZZLE_SHADOW_WAVE;
-        let range = self.ab_int(caster, data, "AbilityCastRange", idx);
+        let range = self.ab_int(caster, data, "AbilityCastRange", level);
         if caster != on
             && !self.within_reach(
                 caster,
@@ -503,10 +500,10 @@ impl World {
             return None;
         }
 
-        let bounce_radius = self.ab_aoe(caster, data, "bounce_radius", idx);
-        let damage_radius = self.ab_int(caster, data, "damage_radius", idx);
-        let max_other_targets = self.ab_int(caster, data, "max_targets", idx).max(1) as usize;
-        let amount = self.ab_int(caster, data, "damage", idx);
+        let bounce_radius = self.ab_aoe(caster, data, "bounce_radius", level);
+        let damage_radius = self.ab_int(caster, data, "damage_radius", level);
+        let max_other_targets = self.ab_int(caster, data, "max_targets", level).max(1) as usize;
+        let amount = self.ab_int(caster, data, "damage", level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Physical);
         let caster_body = self.nothl_body_of(caster);
 
@@ -622,7 +619,7 @@ impl World {
             let cdr_pct = self
                 .ab_int(caster, &DAZZLE_NOTHL_PROJECTION, "shadow_wave_cdr", np_idx)
                 .clamp(0, 95);
-            let base_cd = self.ability_cooldown(caster, AbilityId::SHADOW_WAVE, (idx + 1) as u8);
+            let base_cd = self.ability_cooldown(caster, AbilityId::SHADOW_WAVE, (level + 1) as u8);
             let reduced_cd = base_cd * ((100 - cdr_pct) as u32) / 100;
             Some(CooldownAdjust::Set(reduced_cd))
         } else {
@@ -953,7 +950,7 @@ impl World {
 
         let heal_amp_per_10 = {
             let lvl = self.carried_level(caster, AbilityId::SHALLOW_GRAVE).max(1);
-            let idx = usize::from(lvl - 1).min(3);
+            let idx = usize::from(lvl - 1);
             self.ab_int(caster, &DAZZLE_SHALLOW_GRAVE, "heal_amplify", idx)
         };
         let new_amp = (self.missing_hp_tens(unit) * heal_amp_per_10) as i16;

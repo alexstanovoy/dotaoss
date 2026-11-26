@@ -8,18 +8,13 @@ use super::numbers::{
 
 /// Effective physical attack damage blocked by Kraken Shell at 0-based `level`,
 /// accounting for active boost (`200%`), creep penalty (`50%`), and Leviathan's Catch stacks.
-pub const fn kraken_shell_block(
+pub fn kraken_shell_block(
     level: usize,
     active_boost: bool,
     vs_creep: bool,
     catch_stacks: u32,
 ) -> i32 {
-    let idx = if level < KRAKEN_SHELL_BLOCK.len() {
-        level
-    } else {
-        KRAKEN_SHELL_BLOCK.len() - 1
-    };
-    let mut block = KRAKEN_SHELL_BLOCK[idx];
+    let mut block = crate::ability_rank_value(&KRAKEN_SHELL_BLOCK, level);
     if active_boost {
         block = block * KRAKEN_SHELL_ACTIVE_EFFECTIVENESS_PCT / 100;
     }

@@ -1146,6 +1146,7 @@ impl World {
                 self.on_attack_landed_overload(by, on, blow.dealt);
                 self.on_attack_landed_doom(by, on, blow.effect);
                 self.on_attack_landed_silencer(by, on, blow.effect);
+                self.on_attack_landed_obsidian_destroyer(by, on, blow.effect);
             }
             let force_behind = self.wears(by, ModifierKind::TricksOfTheTradePhase);
             self.apply_backstab_hit(by, on, force_behind);
@@ -1187,6 +1188,7 @@ impl World {
                 self.on_attack_landed_antimage(by, on);
                 self.on_attack_landed_greater_bash(by, on);
                 self.on_attack_landed_poison_touch(by, on);
+                self.on_attack_landed_winter_wyvern(by, on);
                 self.on_quiver_landed(by, on, blow.effect);
                 self.on_attack_landed_enigma(by, on);
                 self.on_attack_landed_undying(by, on);
@@ -1216,11 +1218,10 @@ impl World {
             if allow_cleave && !self.broken(by) && !self.wears_illusion(by) {
                 let cleave_level = self.carried_level(by, bota_proto::AbilityId::GREAT_CLEAVE);
                 if cleave_level > 0 {
-                    let at =
-                        usize::from(cleave_level - 1).min(rules::GREAT_CLEAVE_DAMAGE_PCT.len() - 1);
+                    let at = usize::from(cleave_level - 1);
                     let pct = self
                         .talented(by, rules::GREAT_CLEAVE_DAMAGE_VALUE, at)
-                        .int();
+                        .trunc();
                     self.cleave(
                         by,
                         Inflictor::Ability(bota_proto::AbilityId::GREAT_CLEAVE),
@@ -1229,8 +1230,14 @@ impl World {
                             hero_pct: pct,
                             creep_pct: pct,
                             start_radius: rules::GREAT_CLEAVE_START_WIDTH,
-                            end_radius: rules::GREAT_CLEAVE_END_WIDTH[at],
-                            distance: rules::GREAT_CLEAVE_DISTANCE[at],
+                            end_radius: bota_core::ability_rank_value(
+                                &rules::GREAT_CLEAVE_END_WIDTH,
+                                at,
+                            ),
+                            distance: bota_core::ability_rank_value(
+                                &rules::GREAT_CLEAVE_DISTANCE,
+                                at,
+                            ),
                         },
                     );
                 }

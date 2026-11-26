@@ -87,7 +87,7 @@ pub fn resisted_with_amp(
 
 /// What a rot of a level burns each [`rules::ROT_TICK_TICKS`].
 fn rot_beat(level: u8, scepter: bool) -> i32 {
-    let dps = rules::ROT_DAMAGE_PER_SECOND[usize::from(level)]
+    let dps = bota_core::ability_rank_value(&rules::ROT_DAMAGE_PER_SECOND, usize::from(level))
         + if scepter {
             rules::ROT_SCEPTER_DAMAGE_BONUS
         } else {
@@ -264,6 +264,7 @@ impl World {
                 );
             }
             ModifierKind::Periodic {
+                effect,
                 interval_ticks,
                 amount,
                 kind,
@@ -282,6 +283,9 @@ impl World {
                     lethal,
                     since,
                 );
+                if effect == bota_proto::EffectId::COLD_EMBRACE {
+                    self.on_cold_embrace_expired(unit, removed);
+                }
             }
             ModifierKind::BladeFury { .. } => {
                 self.dispel(
@@ -322,6 +326,18 @@ impl World {
                 if reason == RemovalReason::Expired {
                     self.trigger_last_word(unit, removed.source, level);
                 }
+            }
+            ModifierKind::StatMod {
+                effect: bota_proto::EffectId::ASTRAL_IMPRISONMENT_PRISON,
+                ..
+            } if reason == RemovalReason::Expired => {
+                self.on_astral_imprisonment_expired(unit);
+            }
+            ModifierKind::StatMod {
+                effect: bota_proto::EffectId::ARCTIC_BURN_FLIGHT,
+                ..
+            } if reason == RemovalReason::Expired => {
+                self.finish_arctic_burn(unit);
             }
             ModifierKind::WraithDelay { killer, .. } if reason == RemovalReason::Expired => {
                 self.bury_wraith_expired(unit, killer.and_then(|id| self.of_wire(id)));
@@ -377,6 +393,10 @@ impl World {
             }
             bota_proto::EffectId::LICH_FROST_SHIELD => {
                 self.pulse_frost_shield(entity, modifier.source, amount);
+                return;
+            }
+            bota_proto::EffectId::ARCTIC_BURN_SLOW => {
+                self.pulse_arctic_burn(entity, modifier.source, amount, interval_ticks);
                 return;
             }
             bota_proto::EffectId::LICH_ICE_SPIRE => {

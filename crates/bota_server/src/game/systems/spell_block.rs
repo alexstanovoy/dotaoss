@@ -97,6 +97,7 @@ impl World {
             || self.can_target_nether_ward(caster, ability, on)
             || (own && ability == AbilityId::DECREPIFY)
             || (ability == AbilityId::DOOM && on == caster && self.has_scepter(caster))
+            || (own && ability == AbilityId::ASTRAL_IMPRISONMENT)
             || (own
                 && matches!(
                     ability,

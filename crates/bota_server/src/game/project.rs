@@ -289,6 +289,7 @@ impl World {
                         if held.id == AbilityId::DEAD_SHOT {
                             view.range = self.ability_cast_range(hero, held.id, held.level, false);
                         }
+                        view.max_level = book.max_level(held.id);
                         view
                     })
                     .collect()
@@ -902,6 +903,10 @@ impl World {
                             mana_rate,
                             upgrades,
                         );
+                        view.max_level = book.max_level(ability.id);
+                        if ability.id == bota_proto::AbilityId::ARCANE_ORB {
+                            view.range = stats.attack_range.to_int();
+                        }
                         if own_side {
                             if let Some(def) = bota_core::ability_def(ability.id) {
                                 view.cooldown_left = self.cast_wait(entity, *ability, def);
@@ -909,6 +914,14 @@ impl World {
                             view.mana_cost =
                                 self.ability_mana_cost(entity, ability.id, ability.level);
                             if ability.id == AbilityId::DEAD_SHOT {
+                                view.range = self.ability_cast_range(
+                                    entity,
+                                    ability.id,
+                                    ability.level,
+                                    false,
+                                );
+                            }
+                            if ability.level == 5 && book.edda_level(ability.id) != 0 {
                                 view.range = self.ability_cast_range(
                                     entity,
                                     ability.id,
@@ -1619,6 +1632,17 @@ impl World {
                         ),
                     });
                 }
+                if ability == bota_proto::AbilityId::ARCANE_ORB {
+                    let stats = self.stats.get(entity)?;
+                    return Some(CastView {
+                        ability: Some(ability),
+                        goes_off_in: phase_ticks_left(
+                            stats.attack_point,
+                            progress,
+                            stats.attack_speed,
+                        ),
+                    });
+                }
                 let point = bota_core::ability_def(ability).map_or(0, |def| {
                     self.base_ability_cast_point(entity, ability, def.point)
                 });
@@ -1648,7 +1672,10 @@ impl World {
     /// Whether an entity has a toggle switched on right now: it wears a
     /// modifier it put on itself with that ability.
     fn ability_on(&self, entity: Entity, id: bota_proto::AbilityId) -> bool {
-        bota_core::ability_def(id).is_some_and(|def| def.toggle)
+        if id == bota_proto::AbilityId::ARCTIC_BURN {
+            return self.ability_is_toggle(entity, id) && self.is_arctic_burn_active(entity);
+        }
+        self.ability_is_toggle(entity, id)
             && self.modifiers.get(entity).is_some_and(|on_it| {
                 on_it.active().any(|held| {
                     held.source == Some(entity) && held.inflictor == Some(Inflictor::Ability(id))

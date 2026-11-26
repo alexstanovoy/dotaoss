@@ -190,6 +190,10 @@ impl HeroId {
     pub const SHREDDER: HeroId = HeroId(76);
     /// Silencer, Nortrom (`npc_dota_hero_silencer`).
     pub const SILENCER: HeroId = HeroId(77);
+    /// Outworld Destroyer, Harbinger.
+    pub const OBSIDIAN_DESTROYER: HeroId = HeroId(78);
+    /// Winter Wyvern, Auroth.
+    pub const WINTER_WYVERN: HeroId = HeroId(79);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1025,6 +1029,26 @@ impl AbilityId {
     pub const BRAIN_DRAIN: AbilityId = AbilityId(540);
     /// Silencer's Global Silence (`silencer_global_silence`).
     pub const GLOBAL_SILENCE: AbilityId = AbilityId(541);
+    /// Outworld Destroyer's Arcane Orb (`obsidian_destroyer_arcane_orb`).
+    pub const ARCANE_ORB: AbilityId = AbilityId(542);
+    /// Outworld Destroyer's Astral Imprisonment (`obsidian_destroyer_astral_imprisonment`).
+    pub const ASTRAL_IMPRISONMENT: AbilityId = AbilityId(543);
+    /// Outworld Destroyer's Objurgation (`obsidian_destroyer_objurgation`).
+    pub const OBJURGATION: AbilityId = AbilityId(544);
+    /// Outworld Destroyer's Essence Flux innate (`obsidian_destroyer_equilibrium`).
+    pub const EQUILIBRIUM: AbilityId = AbilityId(545);
+    /// Outworld Destroyer's Sanity's Eclipse (`obsidian_destroyer_sanity_eclipse`).
+    pub const SANITY_ECLIPSE: AbilityId = AbilityId(546);
+    /// Winter Wyvern's Arctic Burn (`winter_wyvern_arctic_burn`).
+    pub const ARCTIC_BURN: AbilityId = AbilityId(547);
+    /// Winter Wyvern's Splinter Blast (`winter_wyvern_splinter_blast`).
+    pub const SPLINTER_BLAST: AbilityId = AbilityId(548);
+    /// Winter Wyvern's Cold Embrace (`winter_wyvern_cold_embrace`).
+    pub const COLD_EMBRACE: AbilityId = AbilityId(549);
+    /// Winter Wyvern's Eldwurm's Edda innate (`winter_wyvern_eldwurms_edda`).
+    pub const ELDWURMS_EDDA: AbilityId = AbilityId(550);
+    /// Winter Wyvern's Winter's Curse (`winter_wyvern_winters_curse`).
+    pub const WINTERS_CURSE: AbilityId = AbilityId(551);
 }
 
 /// Selects one purchasable item.
@@ -1300,6 +1324,8 @@ impl ItemId {
     pub const MJOLLNIR: ItemId = ItemId(348);
     /// Dota's `item_rapier`: Divine Rapier.
     pub const RAPIER: ItemId = ItemId(349);
+    /// Eldwurm's Edda, granted by Winter Wyvern's innate.
+    pub const ELDWURMS_EDDA: ItemId = ItemId(361);
 }
 
 /// What did something: the ability or the item a unit used, as Dota's combat
@@ -2397,6 +2423,30 @@ impl EffectId {
     pub const BRAIN_DRAIN_LOSS: EffectId = EffectId(675);
     /// Silencer's Global Silence BKB-piercing silence (`modifier_silencer_global_silence`).
     pub const GLOBAL_SILENCE: EffectId = EffectId(676);
+    /// Outworld Destroyer's Astral Imprisonment banishment (`modifier_obsidian_destroyer_astral_imprisonment_prison`).
+    pub const ASTRAL_IMPRISONMENT_PRISON: EffectId = EffectId(677);
+    /// Outworld Destroyer's Astral Imprisonment stolen max-mana debuff (`modifier_obsidian_destroyer_equilibrium_debuff_counter`).
+    pub const ASTRAL_MANA_STEAL_DEBUFF: EffectId = EffectId(678);
+    /// Outworld Destroyer's Astral Imprisonment stolen max-mana buff (`modifier_obsidian_destroyer_equilibrium_buff_counter`).
+    pub const ASTRAL_MANA_STEAL_BUFF: EffectId = EffectId(679);
+    /// Outworld Destroyer's Objurgation all-damage barrier (`modifier_obsidian_destroyer_equilibrium_barrier`).
+    pub const OBJURGATION_BARRIER: EffectId = EffectId(680);
+    /// Winter Wyvern's Arctic Burn flight buff (`modifier_winter_wyvern_arctic_burn_flight`).
+    pub const ARCTIC_BURN_FLIGHT: EffectId = EffectId(681);
+    /// Winter Wyvern's Arctic Burn slow & current-HP% burn (`modifier_winter_wyvern_arctic_burn_slow`).
+    pub const ARCTIC_BURN_SLOW: EffectId = EffectId(682);
+    /// Winter Wyvern's Splinter Blast movement slow (`modifier_winter_wyvern_splinter_blast_slow`).
+    pub const SPLINTER_BLAST_SLOW: EffectId = EffectId(683);
+    /// Winter Wyvern's Cold Embrace ice cocoon (`modifier_winter_wyvern_cold_embrace`).
+    pub const COLD_EMBRACE: EffectId = EffectId(684);
+    /// Winter Wyvern's Cold Embrace Shard attack damage buff (`modifier_winter_wyvern_cold_embrace_damage_buff`).
+    pub const COLD_EMBRACE_DAMAGE_BUFF: EffectId = EffectId(685);
+    /// Winter Wyvern's Winter's Curse primary target aura (`modifier_winter_wyvern_winters_curse_aura`).
+    pub const WINTERS_CURSE_AURA: EffectId = EffectId(686);
+    /// Winter Wyvern's Winter's Curse forced-attack taunt (`modifier_winter_wyvern_winters_curse`).
+    pub const WINTERS_CURSE_TAUNT: EffectId = EffectId(687);
+    /// Winter Wyvern's Eldwurm's Edda innate intelligence bonus (`modifier_winter_wyvern_eldwurms_edda`).
+    pub const ELDWURMS_EDDA: EffectId = EffectId(688);
 }
 
 /// An index into a unit's ability slots, as listed in

@@ -86,6 +86,7 @@ pub(crate) mod neutral_items_rt;
 mod night_stalker;
 mod nyx_assassin;
 mod objective;
+mod obsidian_destroyer;
 mod ogre_magi;
 mod omniknight;
 mod phantom_assassin;
@@ -146,6 +147,7 @@ mod ward;
 mod warlock;
 mod wave;
 mod windrunner;
+mod winter_wyvern;
 mod witch_doctor;
 mod wraith_king;
 mod zeus;
@@ -180,6 +182,7 @@ pub use neutral_items_rt::{
     MAX_VILE_COUNTERS, NeutralItemsState,
 };
 pub use nyx_assassin::{CarapaceTrigger, NyxAssassinState};
+pub use obsidian_destroyer::*;
 pub use pugna::*;
 pub use regen::*;
 pub use sand_king::*;
@@ -196,6 +199,7 @@ pub use visibility::*;
 #[cfg(test)]
 pub(crate) use warlock::{MAX_WARLOCK_GOLEMS_PER_OWNER, MAX_WARLOCK_IMPS_PER_OWNER};
 pub use windrunner::WindrunnerState;
+pub use winter_wyvern::*;
 
 #[cfg(test)]
 mod tests;

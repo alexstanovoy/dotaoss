@@ -32,7 +32,7 @@ impl World {
         level: usize,
         reach: usize,
     ) -> Option<u32> {
-        assert!(level < rules::RAZE_DAMAGE.len());
+        assert!(level <= rules::RAZE_DAMAGE.len());
         assert!(reach < rules::RAZE_DISTANCE.len());
         if !self.alive(caster) {
             return None;

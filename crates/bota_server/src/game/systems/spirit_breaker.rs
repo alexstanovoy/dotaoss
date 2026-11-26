@@ -59,10 +59,9 @@ impl World {
         }
         self.end_charge_of_darkness(caster);
 
-        let idx = level.min(3);
         let data = &SPIRIT_BREAKER_CHARGE_OF_DARKNESS;
-        let max_bonus = self.ab_int(caster, data, "movement_speed", idx);
-        let min_pct = self.ab_int(caster, data, "min_movespeed_bonus_pct", idx);
+        let max_bonus = self.ab_int(caster, data, "movement_speed", level);
+        let min_pct = self.ab_int(caster, data, "min_movespeed_bonus_pct", level);
         let init_bonus = (max_bonus * min_pct / 100) as i16;
 
         // Pre-bump active Empowering Haste (`BULL_RUSH`) durations by +1 tick so `tick_modifiers`
@@ -119,8 +118,8 @@ impl World {
         if let Some(pos) = self.pos(on)
             && let Some(side) = self.team.get(caster).copied()
         {
-            let vis_rad = self.ab_aoe(caster, data, "vision_radius", idx);
-            let vis_ticks = self.ab_ticks(caster, data, "vision_duration", idx).max(2);
+            let vis_rad = self.ab_aoe(caster, data, "vision_radius", level);
+            let vis_ticks = self.ab_ticks(caster, data, "vision_duration", level).max(2);
             self.add_fow_viewer(side, pos, vis_rad, vis_ticks);
         }
         self.refresh_stats_of(caster);
@@ -164,7 +163,7 @@ impl World {
                 && let Some(pos) = self.pos(t)
                 && let Some(side) = self.team.get(caster).copied()
             {
-                let idx = usize::from(lvl.max(1) - 1).min(3);
+                let idx = usize::from(lvl.max(1) - 1);
                 let data = &SPIRIT_BREAKER_CHARGE_OF_DARKNESS;
                 let vis_rad = self.ab_aoe(caster, data, "vision_radius", idx);
                 let vis_ticks = self.ab_ticks(caster, data, "vision_duration", idx).max(1);
@@ -238,7 +237,7 @@ impl World {
                     && let Some(side) = self.team.get(sb).copied()
                 {
                     let lvl = self.carried_level(sb, AbilityId::CHARGE_OF_DARKNESS).max(1);
-                    let idx = usize::from(lvl - 1).min(3);
+                    let idx = usize::from(lvl - 1);
                     let data = &SPIRIT_BREAKER_CHARGE_OF_DARKNESS;
                     let vis_rad = self.ab_aoe(sb, data, "vision_radius", idx);
                     let vis_ticks = self.ab_ticks(sb, data, "vision_duration", idx).max(2);
@@ -287,12 +286,11 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        let idx = level.min(3);
         let data = &SPIRIT_BREAKER_BULLDOZE;
-        let ms_pct = self.ab_int(caster, data, "movement_speed", idx) as i16;
-        let sr_pct = self.ab_int(caster, data, "status_resistance", idx) as i16;
-        let dur = self.ab_ticks(caster, data, "duration", idx);
-        let barrier = self.ab_int(caster, data, "damage_barrier", idx);
+        let ms_pct = self.ab_int(caster, data, "movement_speed", level) as i16;
+        let sr_pct = self.ab_int(caster, data, "status_resistance", level) as i16;
+        let dur = self.ab_ticks(caster, data, "duration", level);
+        let barrier = self.ab_int(caster, data, "damage_barrier", level);
 
         self.apply_ability_mod(
             caster,
@@ -353,7 +351,7 @@ impl World {
         if !cooled {
             return;
         }
-        let idx = usize::from(lvl - 1).min(3);
+        let idx = usize::from(lvl - 1);
         let data = &SPIRIT_BREAKER_GREATER_BASH;
         let chance = self.ab_int(atk, data, "chance_pct", idx).clamp(0, 100) as u8;
         let odds = Odds::percent(chance);
@@ -390,7 +388,7 @@ impl World {
         if !self.alive(caster) || !self.alive(target) {
             return;
         }
-        let idx = usize::from(gb_lvl.saturating_sub(1)).min(3);
+        let idx = usize::from(gb_lvl.saturating_sub(1));
         let data = &SPIRIT_BREAKER_GREATER_BASH;
         let ms = self
             .stats
@@ -791,7 +789,7 @@ impl World {
         let lvl = self
             .carried_level(caster, AbilityId::CHARGE_OF_DARKNESS)
             .max(1);
-        let idx = usize::from(lvl - 1).min(3);
+        let idx = usize::from(lvl - 1);
         let data = &SPIRIT_BREAKER_CHARGE_OF_DARKNESS;
         let max_bonus = self.ab_int(caster, data, "movement_speed", idx);
         let min_pct = self.ab_int(caster, data, "min_movespeed_bonus_pct", idx);
@@ -984,7 +982,7 @@ impl World {
                 && let Some(side) = self.team.get(caster).copied()
             {
                 let gb_lvl = self.carried_level(caster, AbilityId::GREATER_BASH).max(1);
-                let idx = usize::from(gb_lvl - 1).min(3);
+                let idx = usize::from(gb_lvl - 1);
                 let data = &SPIRIT_BREAKER_GREATER_BASH;
                 let hero_hitbox = self.ab_int(caster, data, "cascading_bashes_hero_hitbox", idx);
                 let creep_hitbox = self.ab_int(caster, data, "cascading_bashes_creep_hitbox", idx);

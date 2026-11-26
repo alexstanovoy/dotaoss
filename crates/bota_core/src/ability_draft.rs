@@ -746,6 +746,26 @@ mod tests {
             ]
         );
         assert_eq!(silencer.ultimate, AbilityId::GLOBAL_SILENCE);
+        let od = draftable_kit(HeroId::OBSIDIAN_DESTROYER).expect("obsidian destroyer pool");
+        assert_eq!(
+            od.basics,
+            [
+                AbilityId::ARCANE_ORB,
+                AbilityId::ASTRAL_IMPRISONMENT,
+                AbilityId::OBJURGATION,
+            ]
+        );
+        assert_eq!(od.ultimate, AbilityId::SANITY_ECLIPSE);
+        let ww = draftable_kit(HeroId::WINTER_WYVERN).expect("winter wyvern pool");
+        assert_eq!(
+            ww.basics,
+            [
+                AbilityId::ARCTIC_BURN,
+                AbilityId::SPLINTER_BLAST,
+                AbilityId::COLD_EMBRACE,
+            ]
+        );
+        assert_eq!(ww.ultimate, AbilityId::WINTERS_CURSE);
     }
 
     #[test]

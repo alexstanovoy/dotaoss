@@ -423,6 +423,7 @@ impl World {
                 talents: bota_proto::Talents::default(),
                 attribute_bonus: 0,
                 free_levels: 0,
+                edda_skill: None,
             },
         );
         let intrinsics: Vec<_> = kind
@@ -572,6 +573,7 @@ impl World {
             talents: bota_proto::Talents::default(),
             attribute_bonus: 0,
             free_levels: 0,
+            edda_skill: None,
         };
         book.slots
             .extend(self.every_units_interactions().map(|id| AbilityState {

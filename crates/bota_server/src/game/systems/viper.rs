@@ -143,18 +143,18 @@ impl World {
         if !self.alive(on) || (bldg && !shard) || (!bldg && self.is_spell_blocked(on, false)) {
             return;
         }
-        let idx = lvl.min(r::POISON_ATTACK_MAGIC_RESIST.len() - 1);
-        let t = |v| self.talented(c, v, idx);
+        let t = |v| self.talented(c, v, lvl);
         let (prev, since) =
             ViperState::poison_state(self.modifiers.get(on)).unwrap_or((0, self.tick));
-        let cap = t(r::POISON_ATTACK_MAX_STACKS_VALUE).int().max(1) as u8;
+        let cap = t(r::POISON_ATTACK_MAX_STACKS_VALUE).trunc().max(1) as u8;
         let kind = Mk::ViperPoisonAttack {
             stacks: prev.saturating_add(1).min(cap),
             dps_milli: t(r::POISON_ATTACK_DAMAGE_VALUE).0,
             slow_milli: t(r::POISON_ATTACK_SLOW_VALUE).0,
-            magic_resist_pct: r::POISON_ATTACK_MAGIC_RESIST[idx] as u8,
-            armor_shred: t(r::POISON_ATTACK_SHARD_ARMOR_VALUE).int() as u8,
-            building_dmg_pct: t(r::POISON_ATTACK_SHARD_BUILDING_PCT_VALUE).int() as u8,
+            magic_resist_pct: bota_core::ability_rank_value(&r::POISON_ATTACK_MAGIC_RESIST, lvl)
+                as u8,
+            armor_shred: t(r::POISON_ATTACK_SHARD_ARMOR_VALUE).trunc() as u8,
+            building_dmg_pct: t(r::POISON_ATTACK_SHARD_BUILDING_PCT_VALUE).trunc() as u8,
             since,
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(c), DamageKind::Magical),
         };
@@ -181,20 +181,19 @@ impl World {
         pos: Vec2,
         lvl: usize,
     ) -> NethertoxinPool {
-        let idx = lvl.min(r::NETHERTOXIN_DURATION_TICKS.len() - 1);
-        let t = |v| self.talented(c, v, idx);
+        let t = |v| self.talented(c, v, lvl);
         NethertoxinPool {
             owner: c,
             team,
             pos,
             radius: bota_core::widened(r::NETHERTOXIN_RADIUS, self.aoe_bonus_of(c)),
-            expand_step: t(r::NETHERTOXIN_RADIUS_INCREASE_VALUE).int(),
+            expand_step: t(r::NETHERTOXIN_RADIUS_INCREASE_VALUE).trunc(),
             expand_interval: t(r::NETHERTOXIN_EXPAND_INTERVAL_VALUE).secs().ticks() as u16,
             expand_elapsed: 0,
-            ticks_left: r::NETHERTOXIN_DURATION_TICKS[idx] as u16,
-            min_dps: t(r::NETHERTOXIN_MIN_DAMAGE_VALUE).int(),
-            max_dps: t(r::NETHERTOXIN_MAX_DAMAGE_VALUE).int(),
-            attack_slow: r::NETHERTOXIN_ATTACK_SLOW[idx] as u8,
+            ticks_left: bota_core::ability_rank_value(&r::NETHERTOXIN_DURATION_TICKS, lvl) as u16,
+            min_dps: t(r::NETHERTOXIN_MIN_DAMAGE_VALUE).trunc(),
+            max_dps: t(r::NETHERTOXIN_MAX_DAMAGE_VALUE).trunc(),
+            attack_slow: bota_core::ability_rank_value(&r::NETHERTOXIN_ATTACK_SLOW, lvl) as u8,
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(c), DamageKind::Magical),
         }
     }
@@ -324,23 +323,22 @@ impl World {
         if !self.alive(on) || self.is_spell_blocked(on, false) {
             return;
         }
-        let idx = lvl.min(r::CORROSIVE_SKIN_ATTACK_SLOW.len() - 1);
-        let t = |v| self.talented(viper, v, idx);
+        let t = |v| self.talented(viper, v, lvl);
         let boost = if self.has_scepter(viper) {
-            let max_p = t(r::CORROSIVE_SKIN_NETHERTOXIN_BONUS_VALUE).int();
+            let max_p = t(r::CORROSIVE_SKIN_NETHERTOXIN_BONUS_VALUE).trunc();
             let ramp = t(r::CORROSIVE_SKIN_NETHERTOXIN_RAMP_VALUE).secs().ticks();
             self.viper.boost_pct(viper, max_p, ramp)
         } else {
             0
         };
-        let dps = t(r::CORROSIVE_SKIN_DAMAGE_VALUE).int() * (100 + boost) / 100;
-        let mut slow = r::CORROSIVE_SKIN_ATTACK_SLOW[idx];
-        let sr = t(r::CORROSIVE_SKIN_SCEPTER_RADIUS_VALUE).int();
+        let dps = t(r::CORROSIVE_SKIN_DAMAGE_VALUE).trunc() * (100 + boost) / 100;
+        let mut slow = bota_core::ability_rank_value(&r::CORROSIVE_SKIN_ATTACK_SLOW, lvl);
+        let sr = t(r::CORROSIVE_SKIN_SCEPTER_RADIUS_VALUE).trunc();
         if sr > 0
             && let (Some(vp), Some(ap)) = (self.pos(viper), self.pos(on))
             && vp.within(ap, self.widened_of(viper, sr))
         {
-            slow *= t(r::CORROSIVE_SKIN_SCEPTER_MULT_VALUE).int().max(1);
+            slow *= t(r::CORROSIVE_SKIN_SCEPTER_MULT_VALUE).trunc().max(1);
         }
         let since = ViperState::corrosive_since(self.modifiers.get(on)).unwrap_or(self.tick);
         let kind = Mk::CorrosiveSkinSlow {

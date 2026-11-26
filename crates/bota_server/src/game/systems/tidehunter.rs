@@ -71,11 +71,11 @@ impl World {
 
     /// Casts Gush: unit-target projectile without Scepter, or ground-targeted line wave with Scepter.
     pub(crate) fn cast_gush(&mut self, c: Entity, lvl: usize, target: Target) -> bool {
-        assert!(lvl < r::GUSH_DAMAGE.len());
+        assert!(lvl <= r::GUSH_DAMAGE.len());
         let gush = GushPayload {
-            damage: self.talented(c, r::GUSH_DAMAGE_VALUE, lvl).int(),
-            slow_pct: self.talented(c, r::GUSH_SLOW_VALUE, lvl).int(),
-            armor_reduction: self.talented(c, r::GUSH_ARMOR_VALUE, lvl).int(),
+            damage: self.talented(c, r::GUSH_DAMAGE_VALUE, lvl).trunc(),
+            slow_pct: self.talented(c, r::GUSH_SLOW_VALUE, lvl).trunc(),
+            armor_reduction: self.talented(c, r::GUSH_ARMOR_VALUE, lvl).trunc(),
             duration_ticks: r::GUSH_DURATION_TICKS,
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(c), Dmg::Magical),
         };
@@ -156,8 +156,11 @@ impl World {
             if !ok || !self.alive(t) || self.wears_illusion(t) || self.broken(t) {
                 continue;
             }
-            let idx = usize::from(lvl - 1).min(r::KRAKEN_SHELL_CLEANSE_THRESHOLD.len() - 1);
-            let (thr, tick) = (r::KRAKEN_SHELL_CLEANSE_THRESHOLD[idx], self.tick);
+            let idx = usize::from(lvl - 1);
+            let (thr, tick) = (
+                bota_core::ability_rank_value(&r::KRAKEN_SHELL_CLEANSE_THRESHOLD, idx),
+                self.tick,
+            );
             let hit = self
                 .modifiers
                 .get_mut(t)
@@ -167,7 +170,7 @@ impl World {
                 self.refresh_stats_of(t);
                 let pct = self
                     .talented(t, r::KRAKEN_SHELL_SMASH_ON_PURGE_VALUE, idx)
-                    .int();
+                    .trunc();
                 let slvl = self.carried_level(t, Ab::ANCHOR_SMASH);
                 if pct > 0 && slvl > 0 {
                     self.execute_anchor_smash(t, usize::from(slvl - 1), pct);
@@ -177,7 +180,7 @@ impl World {
     }
 
     pub(crate) fn cast_anchor_smash(&mut self, c: Entity, lvl: usize) -> bool {
-        assert!(lvl < r::ANCHOR_SMASH_BONUS_DAMAGE.len());
+        assert!(lvl <= r::ANCHOR_SMASH_BONUS_DAMAGE.len());
         self.execute_anchor_smash(c, lvl, 100)
     }
 
@@ -205,8 +208,10 @@ impl World {
             st.attack_range.to_int(),
             aoe,
         ));
-        let bonus = r::ANCHOR_SMASH_BONUS_DAMAGE[lvl];
-        let red = self.talented(c, r::ANCHOR_SMASH_REDUCTION_VALUE, lvl).int();
+        let bonus = bota_core::ability_rank_value(&r::ANCHOR_SMASH_BONUS_DAMAGE, lvl);
+        let red = self
+            .talented(c, r::ANCHOR_SMASH_REDUCTION_VALUE, lvl)
+            .trunc();
         let amp = self.outgoing_damage_amp_bp(Some(c), Dmg::Physical);
         let dur = Some(r::ANCHOR_SMASH_DURATION_TICKS);
         for v in self.area_enemies(at, side, rad, true) {
@@ -226,7 +231,7 @@ impl World {
         }
         let bp = self
             .talented(c, r::ANCHOR_SMASH_BUILDING_PCT_VALUE, lvl)
-            .int();
+            .trunc();
         if bp > 0 {
             let blds: Vec<Entity> = self
                 .entities

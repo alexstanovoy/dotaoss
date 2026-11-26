@@ -875,6 +875,7 @@ pub fn drafted_hero_kit(hero: HeroId, kit: &DraftedKit) -> AbilityBook {
         talents: bota_proto::Talents::default(),
         attribute_bonus: 0,
         free_levels: 0,
+        edda_skill: None,
     }
 }
 

@@ -19,13 +19,8 @@ pub const fn frostbite_tick_damage(non_ancient_creep: bool) -> i32 {
 
 /// Arcane Aura mana regeneration in hundredths/sec (`base` globally, `3x` within proximity radius).
 #[inline]
-pub const fn brilliance_aura_regen_hundredths(level: usize, in_proximity: bool) -> i32 {
-    let idx = if level < BRILLIANCE_AURA_BASE_REGEN_HUNDREDTHS.len() {
-        level
-    } else {
-        BRILLIANCE_AURA_BASE_REGEN_HUNDREDTHS.len() - 1
-    };
-    let base = BRILLIANCE_AURA_BASE_REGEN_HUNDREDTHS[idx];
+pub fn brilliance_aura_regen_hundredths(level: usize, in_proximity: bool) -> i32 {
+    let base = crate::ability_rank_value(&BRILLIANCE_AURA_BASE_REGEN_HUNDREDTHS, level);
     if in_proximity {
         base * BRILLIANCE_AURA_PROX_FACTOR
     } else {

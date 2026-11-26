@@ -1,0 +1,395 @@
+//! End-to-end simulation tests for Winter Wyvern (`npc_dota_hero_winter_wyvern`, Dota 7.42).
+
+use bota_core::ModifierKind;
+use bota_proto::{
+    AbilityId, AbilitySlot, Attribute, DamageKind, EffectId, Fixed, HeroId, TalentSlot, Target,
+    Team, Vec2,
+};
+
+use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, spawn_creep, stats_of};
+use crate::game::{Hit, Modifier, RemovalReason, TeardownReason, wire_id};
+
+#[test]
+fn winter_wyvern_l1_stats_match_742_vpk_and_replay() {
+    let f = HeroTestFixture::new(HeroId::WINTER_WYVERN, 400);
+    let st = stats_of(&f.world, f.hero);
+
+    // INT primary, STR 22, AGI 16, INT 26; HP 200 + 22*20 = 640; MP 75 + 26*12 = 387;
+    // MS 285, Range 450, Projectile speed 700, BAT 1700ms.
+    assert_eq!(st.primary, Some(Attribute::Intelligence));
+    assert_eq!(st.attributes.strength, Fixed::from_int(22));
+    assert_eq!(st.attributes.agility, Fixed::from_int(16));
+    assert_eq!(st.attributes.intelligence, Fixed::from_int(26));
+    assert_eq!(st.max_hp, Fixed::from_int(640));
+    assert_eq!(st.max_mana, Fixed::from_int(387));
+    assert_eq!(st.move_speed, Fixed::from_int(285));
+    assert_eq!(st.attack_range, Fixed::from_int(450));
+    assert_eq!(st.projectile_speed, Some(Fixed::from_int(700)));
+    assert_eq!(st.attack_time, 1700);
+    assert_eq!(f.world.carried_level(f.hero, AbilityId::ELDWURMS_EDDA), 1);
+}
+
+#[test]
+fn arctic_burn_grants_flying_range_current_hp_dot_and_scepter_toggle() {
+    let mut f = HeroTestFixture::new(HeroId::WINTER_WYVERN, 400);
+    f.set_level_and_skills(f.hero, 7, [4, 1, 1, 1, 1]);
+    let base_range = stats_of(&f.world, f.hero).attack_range.to_int();
+
+    // Cast L4 Arctic Burn (slot 0): +325 attack range, flying + unobstructed movement.
+    assert!(f.world.begin_ability(f.hero, AbilitySlot(0), Target::None));
+    assert!(f.has_effect(f.hero, EffectId::ARCTIC_BURN_FLIGHT));
+    let st = stats_of(&f.world, f.hero);
+    assert!(st.flies && st.unobstructed_movement);
+    assert_eq!(st.attack_point, 100);
+    assert_eq!(st.attack_range.to_int(), base_range + 325);
+
+    // Landing an attack applies ARCTIC_BURN_SLOW + periodic current-HP% Magical damage.
+    let foe_hp_before = f.hp(f.foe);
+    f.world.on_attack_landed_winter_wyvern(f.hero, f.foe);
+    assert!(f.has_effect(f.foe, EffectId::ARCTIC_BURN_SLOW));
+    f.step(20);
+    assert!(
+        f.hp(f.foe) < foe_hp_before,
+        "Arctic Burn DoT must deal periodic current-HP% Magical damage"
+    );
+
+    // Scepter turns Arctic Burn into a toggle draining 20 mana/s with +25% bonus MS.
+    f.world
+        .remove_modifiers_where(f.hero, RemovalReason::Replaced, |_| true);
+    grant_scepter(&mut f.world, f.hero);
+    if let Some(book) = f.world.abilities.get_mut(f.hero) {
+        book.slots[0].cooldown = 0;
+    }
+    f.world.refresh_stats();
+    f.world.fill_pools(f.hero);
+    let ms_before = stats_of(&f.world, f.hero).move_speed.to_int();
+    let mana_before = f.world.mana.get(f.hero).expect("mana").mana;
+    assert!(f.world.begin_ability(f.hero, AbilitySlot(0), Target::None));
+    assert_eq!(f.world.mana.get(f.hero).expect("mana").mana, mana_before);
+    let view = f.world.view(Team::Radiant);
+    let burn = &view.unit(wire_id(f.hero)).expect("wyvern").abilities[0];
+    assert!(burn.on);
+    assert_eq!(burn.mana_cost, 0);
+    assert!(f.has_effect(f.hero, EffectId::ARCTIC_BURN_FLIGHT));
+    assert!(stats_of(&f.world, f.hero).move_speed.to_int() > ms_before);
+
+    let mp_start = f.world.mana.get(f.hero).expect("mana").mana.to_int();
+    f.step(30);
+    let mp_after_1s = f.world.mana.get(f.hero).expect("mana").mana.to_int();
+    assert!(
+        mp_after_1s < mp_start,
+        "Scepter Arctic Burn toggle must drain mana per second"
+    );
+    // Toggle off cleanly with 0 cooldown.
+    assert!(f.world.begin_ability(f.hero, AbilitySlot(0), Target::None));
+    assert!(!f.has_effect(f.hero, EffectId::ARCTIC_BURN_FLIGHT));
+}
+
+#[test]
+fn splinter_blast_harmless_to_primary_shatters_onto_secondary_and_l25_stun() {
+    let mut f = HeroTestFixture::new(HeroId::WINTER_WYVERN, 450);
+    f.set_level_and_skills(f.hero, 25, [1, 4, 1, 1, 1]);
+    f.world.learn_talent(f.hero, TalentSlot(6)); // L25L: +1s Splinter Blast stun
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(300)),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(300)),
+    );
+
+    let foe_pos = f.world.pos(f.foe).expect("foe pos");
+    let secondary = spawn_creep(&mut f.world, Team::Dire, foe_pos + Vec2::from_ints(150, 0));
+    let primary_hp_before = f.hp(f.foe);
+    let sec_hp_before = f.hp(secondary);
+
+    // Cast Splinter Blast (slot 1) on `f.foe`.
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(1), Target::Unit(wire_id(f.foe)))
+    );
+    f.step(30);
+
+    assert_eq!(
+        f.hp(f.foe),
+        primary_hp_before,
+        "Splinter Blast must deal zero damage to its primary target"
+    );
+    assert!(!f.has_effect(f.foe, EffectId::SPLINTER_BLAST_SLOW));
+    assert!(
+        f.hp(secondary) < sec_hp_before - Fixed::from_int(150),
+        "Splinter Blast must shatter Magical damage onto nearby enemies"
+    );
+    assert!(f.has_effect(secondary, EffectId::SPLINTER_BLAST_SLOW));
+    assert!(
+        f.world.held(secondary),
+        "L25L talent must stun secondary Splinter Blast targets"
+    );
+}
+
+#[test]
+fn cold_embrace_allies_only_physical_immune_heals_and_shard_damage_buff() {
+    let mut f = HeroTestFixture::new(HeroId::WINTER_WYVERN, 400);
+    f.set_level_and_skills(f.hero, 7, [1, 1, 4, 1, 1]);
+
+    // Refuses enemy target.
+    assert!(
+        !f.world
+            .begin_ability(f.hero, AbilitySlot(2), Target::Unit(wire_id(f.foe))),
+        "Cold Embrace must be friendly-only"
+    );
+
+    // Shard reduces Cold Embrace cooldown by 4s (15s -> 11s = 330 ticks).
+    assert_eq!(
+        f.world.ability_cooldown(f.hero, AbilityId::COLD_EMBRACE, 4),
+        15 * 30
+    );
+    grant_shard(&mut f.world, f.hero);
+    assert_eq!(
+        f.world.ability_cooldown(f.hero, AbilityId::COLD_EMBRACE, 4),
+        11 * 30
+    );
+
+    // Self-cast Cold Embrace at half HP: stuns, grants 100% Physical immunity, heals, and grants
+    // Shard +60% attack damage buff upon expiry.
+    if let Some(h) = f.world.health.get_mut(f.hero) {
+        h.hp = Fixed::from_int(300);
+    }
+    let dmg_before = stats_of(&f.world, f.hero).damage;
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(2), Target::Unit(wire_id(f.hero)))
+    );
+    assert!(f.has_effect(f.hero, EffectId::COLD_EMBRACE));
+    assert!(f.world.held(f.hero));
+
+    // Physical damage is 100% blocked.
+    let hp_pre_phys = f.hp(f.hero);
+    f.world.hits.push_back(Hit::spell(
+        Some(f.foe),
+        None,
+        f.hero,
+        250,
+        DamageKind::Physical,
+        10_000,
+    ));
+    f.step(1);
+    assert!(
+        f.hp(f.hero) >= hp_pre_phys,
+        "Cold Embrace must grant 100% Physical damage immunity"
+    );
+
+    // Step past 4.0s duration (120 ticks): healed and gains Shard damage buff.
+    f.step(125);
+    assert!(!f.has_effect(f.hero, EffectId::COLD_EMBRACE));
+    assert!(f.hp(f.hero) > hp_pre_phys, "Cold Embrace must heal target");
+    assert!(
+        f.has_effect(f.hero, EffectId::COLD_EMBRACE_DAMAGE_BUFF),
+        "Shard Cold Embrace must grant +60% damage buff on expiry"
+    );
+    assert!(stats_of(&f.world, f.hero).damage > dmg_before);
+}
+
+#[test]
+fn winters_curse_pierces_primary_bkb_and_protects_taunted_units_from_other_enemies() {
+    let mut f = HeroTestFixture::new(HeroId::WINTER_WYVERN, 450);
+    f.set_level_and_skills(f.hero, 18, [1, 1, 1, 3, 1]);
+
+    // Give foe BKB (Debuff Immunity) and spawn an allied Dire creep right next to foe.
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(300)),
+    );
+    f.world.refresh_stats();
+    let foe_pos = f.world.pos(f.foe).expect("foe pos");
+    let foe_ally = spawn_creep(&mut f.world, Team::Dire, foe_pos + Vec2::from_ints(100, 0));
+
+    let immune_ally = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (450, 150));
+    f.world.put_modifier(
+        immune_ally,
+        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(300)),
+    );
+    f.world.refresh_stats();
+
+    // Cast Winter's Curse (slot 3) through BKB.
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(3), Target::Unit(wire_id(f.foe)))
+    );
+    assert!(f.has_effect(f.foe, EffectId::WINTERS_CURSE_AURA));
+    assert!(f.world.held(f.foe), "Winter's Curse must pierce BKB");
+    assert!(
+        f.has_effect(foe_ally, EffectId::WINTERS_CURSE_TAUNT),
+        "Nearby ally of cursed target must be taunted"
+    );
+    assert_eq!(f.world.taunted_by(foe_ally), Some(f.foe));
+    assert!(!f.has_effect(immune_ally, EffectId::WINTERS_CURSE_TAUNT));
+
+    let other_enemy = f.spawn_seated(3, Team::Radiant, HeroId::SVEN, (0, 300));
+    let primary_before = f.hp(f.foe);
+    let ally_before = f.hp(foe_ally);
+    for target in [f.foe, foe_ally] {
+        f.world
+            .push_hit(Some(other_enemy), target, 400, DamageKind::Magical, None);
+    }
+    f.step(1);
+    assert_eq!(f.hp(f.foe), primary_before);
+    assert_eq!(f.hp(foe_ally), ally_before);
+
+    f.world
+        .push_hit(Some(f.hero), f.foe, 100, DamageKind::Magical, None);
+    f.step(1);
+    assert!(
+        f.hp(f.foe) < primary_before,
+        "Wyvern can damage the cursed target"
+    );
+
+    // If foe's own taunted ally kills foe during Winter's Curse, kill credits Winter Wyvern!
+    assert_eq!(f.world.winters_curse_override(f.foe), Some(f.hero));
+}
+
+#[test]
+fn eldwurms_edda_is_consumed_after_seven_minutes_and_survives_respawn() {
+    let mut f = HeroTestFixture::new(HeroId::WINTER_WYVERN, 400);
+    f.set_level_and_skills(f.hero, 7, [4, 1, 1, 1, 1]);
+    let int_before = stats_of(&f.world, f.hero).attributes.intelligence;
+    let spent = f.world.abilities.get(f.hero).expect("book").points_spent();
+
+    f.world.clock_shift.game = f.world.schedule().horn + 420 * 30;
+    f.step(1);
+    assert!(!f.has_effect(f.hero, EffectId::ELDWURMS_EDDA));
+    assert!(f.world.check_consume_edda(f.hero, 3).is_err());
+    f.order(
+        0,
+        bota_proto::Order::ConsumeEdda {
+            slot: AbilitySlot(0),
+        },
+    );
+    assert!(f.has_effect(f.hero, EffectId::ELDWURMS_EDDA));
+    let intelligence = stats_of(&f.world, f.hero).attributes.intelligence;
+    assert_eq!(intelligence, int_before + Fixed::from_int(11));
+    assert_eq!(f.world.carried_level(f.hero, AbilityId::ARCTIC_BURN), 5);
+    let book = f.world.abilities.get(f.hero).expect("book");
+    assert_eq!(book.max_level(AbilityId::ARCTIC_BURN), 5);
+    assert_eq!(book.points_spent(), spent);
+    assert_eq!(
+        f.world.ability_cooldown(f.hero, AbilityId::ARCTIC_BURN, 5),
+        555,
+    );
+    assert!(f.world.check_consume_edda(f.hero, 1).is_err());
+
+    f.world
+        .push_hit(None, f.hero, 20_000, DamageKind::Pure, None);
+    f.step(1);
+    assert!(f.world.seats[0].dead());
+    f.world.seats[0].respawn_left = 1;
+    f.world.tick_respawns();
+    let hero = f.world.seats[0].unit.expect("wyvern respawned");
+    assert_eq!(f.world.carried_level(hero, AbilityId::ARCTIC_BURN), 5);
+    assert!(f.has_effect(hero, EffectId::ELDWURMS_EDDA));
+    assert_eq!(
+        stats_of(&f.world, hero).attributes.intelligence,
+        intelligence
+    );
+
+    f.world
+        .teardown_unit_combat_state(hero, TeardownReason::Reset);
+    assert!(f.world.winter_wyvern.edda_granted.is_empty());
+    assert!(f.world.winter_wyvern.arctic_burn_hits.is_empty());
+}
+
+#[test]
+fn arriving_hero_extends_winters_curse_without_restarting_high_resistance_taunt() {
+    let mut f = HeroTestFixture::new(HeroId::WINTER_WYVERN, 430);
+    f.set_level_and_skills(f.hero, 6, [1, 1, 1, 1, 1]);
+    let ally = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (510, 0));
+    let entrant = f.spawn_seated(3, Team::Dire, HeroId::SVEN, (1400, 0));
+    f.world.put_modifier(
+        ally,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::ELDWURMS_EDDA,
+                dispel: bota_core::Dispel::No,
+                stackable: false,
+                delta: bota_core::StatDelta {
+                    status_resist_pct: 75,
+                    ..bota_core::StatDelta::ZERO
+                },
+                flags: bota_core::ModFlags::NONE,
+            },
+            None,
+            None,
+            Some(180),
+        ),
+    );
+    f.world.refresh_stats();
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(3), Target::Unit(wire_id(f.foe)))
+    );
+    let start = f.hp(f.foe);
+    f.step(40);
+    assert!(f.hp(f.foe) < start);
+    f.world.transform.get_mut(entrant).expect("transform").pos = f.mid + Vec2::from_ints(510, 100);
+    f.step(71);
+    assert!(f.has_effect(f.foe, EffectId::WINTERS_CURSE_AURA));
+    assert_eq!(f.world.taunted_by(entrant), Some(f.foe));
+}
+
+#[test]
+fn splinter_blast_primary_survives_disjoint_and_reflection_keeps_level_four() {
+    let mut f = HeroTestFixture::new(HeroId::WINTER_WYVERN, 740);
+    f.set_level_and_skills(f.hero, 7, [1, 4, 1, 1, 1]);
+    let radiant_at = f.pos(f.hero) - Vec2::from_ints(100, 0);
+    let dire_at = f.pos(f.foe) + Vec2::from_ints(100, 0);
+    let radiant = spawn_creep(&mut f.world, Team::Radiant, radiant_at);
+    let dire = spawn_creep(&mut f.world, Team::Dire, dire_at);
+    for unit in [f.hero, f.foe, radiant, dire] {
+        f.world.put_modifier(
+            unit,
+            Modifier::new(ModifierKind::Disarmed, None, None, Some(200)),
+        );
+    }
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::EchoShell, None, None, Some(200)),
+    );
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(1), Target::Unit(wire_id(f.foe)))
+    );
+    f.world.disjoint(f.foe);
+    let hits: Vec<_> = (0..80)
+        .flat_map(|_| f.world.step())
+        .filter_map(|event| match event {
+            crate::game::Event::Fact {
+                kind:
+                    bota_proto::EventKind::Damaged {
+                        target,
+                        amount,
+                        inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::SPLINTER_BLAST)),
+                        ..
+                    },
+                ..
+            } => Some((target, amount)),
+            _ => None,
+        })
+        .collect();
+    assert!(hits.contains(&(wire_id(dire), 320)));
+    assert!(hits.contains(&(wire_id(radiant), 320)));
+}
+
+#[test]
+fn arctic_burn_fells_trees_and_restores_the_attack_point_on_natural_expiry() {
+    let mut f = HeroTestFixture::new(HeroId::WINTER_WYVERN, 1000);
+    f.set_level_and_skills(f.hero, 1, [1, 0, 0, 0, 1]);
+    assert!(f.world.begin_ability(f.hero, AbilitySlot(0), Target::None));
+    let pos = f.pos(f.hero);
+    f.world.trees.plant(pos, f.world.tick + 300);
+    f.world.lay_passability();
+    f.step(211);
+    assert!(f.world.trees.planted().is_empty());
+    assert!(f.world.landing_clear(f.hero, f.pos(f.hero)));
+    assert_eq!(stats_of(&f.world, f.hero).attack_point, 250);
+}

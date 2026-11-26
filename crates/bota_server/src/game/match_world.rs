@@ -282,6 +282,9 @@ impl World {
             return;
         }
         match order {
+            Order::ConsumeEdda { slot } => {
+                self.consume_edda(unit, usize::from(slot.0));
+            }
             Order::Learn { slot } => {
                 self.learn(unit, usize::from(slot.0));
             }
@@ -586,6 +589,7 @@ impl World {
             | Order::Sell { .. }
             | Order::SwitchWard { .. }
             | Order::ToggleAuto { .. }
+            | Order::ConsumeEdda { .. }
             | Order::Disassemble { .. }
             | Order::SetCombineLock { .. }
             | Order::Buy { .. }
@@ -814,6 +818,7 @@ impl World {
                 .swap_refusal(unit, seat, usize::from(from.0), usize::from(to.0))
                 .map_or(Ok(()), Err),
             Order::Use { slot, target } => self.check_use(unit, seat, usize::from(slot.0), target),
+            Order::ConsumeEdda { slot } => self.check_consume_edda(unit, usize::from(slot.0)),
             Order::LearnTalent { talent } => {
                 bota_core::learning_refusal(self.can_learn_talent(unit, *talent))
             }
@@ -1442,6 +1447,7 @@ fn inventory_transaction(order: Order) -> bool {
             | Order::Swap { .. }
             | Order::SwitchWard { .. }
             | Order::ToggleAuto { .. }
+            | Order::ConsumeEdda { .. }
             | Order::Disassemble { .. }
             | Order::SetCombineLock { .. }
             | Order::CraftNeutral { .. }

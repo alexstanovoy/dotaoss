@@ -18,7 +18,7 @@ pub fn raze_landing(from: Vec2, facing: Angle, reach: usize) -> Vec2 {
 /// counts) adding [`rules::RAZE_DAMAGE_PER_SOUL`].
 #[inline]
 pub fn raze_damage(level: usize, souls: u32) -> i32 {
-    rules::RAZE_DAMAGE[level]
+    crate::ability_rank_value(&rules::RAZE_DAMAGE, level)
         + rules::RAZE_DAMAGE_PER_SOUL * souls.min(rules::SOULS_HELD_MAX) as i32
 }
 
@@ -26,7 +26,7 @@ pub fn raze_damage(level: usize, souls: u32) -> i32 {
 /// included when `talented`.
 #[inline]
 pub fn raze_stack_damage(level: usize, talented: bool) -> i32 {
-    rules::RAZE_STACK_DAMAGE[level]
+    crate::ability_rank_value(&rules::RAZE_STACK_DAMAGE, level)
         + if talented {
             rules::TALENT_RAZE_STACK_DAMAGE
         } else {
@@ -68,7 +68,10 @@ pub fn soul_cap(talented: bool) -> u32 {
 /// included when `talented`.
 #[inline]
 pub fn presence_armor(level: u8, talented: bool) -> Fixed {
-    rules::PRESENCE_ARMOR[usize::from(level - 1)]
+    let armor = crate::edda_value(usize::from(level - 1), |rank| {
+        i64::from(rules::PRESENCE_ARMOR[rank].raw)
+    });
+    Fixed { raw: armor as i32 }
         + if talented {
             rules::TALENT_PRESENCE_ARMOR
         } else {
@@ -80,7 +83,7 @@ pub fn presence_armor(level: u8, talented: bool) -> Fixed {
 /// included when `talented` (7.42).
 #[inline]
 pub fn presence_magic_pct(level: u8, talented: bool) -> i32 {
-    rules::PRESENCE_MAGIC_PCT[usize::from(level - 1)]
+    crate::ability_rank_value(&rules::PRESENCE_MAGIC_PCT, usize::from(level - 1))
         + if talented {
             rules::TALENT_PRESENCE_MAGIC_PCT
         } else {

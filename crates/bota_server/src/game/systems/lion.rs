@@ -20,7 +20,7 @@ impl World {
         level: usize,
         target: Target,
     ) -> bool {
-        if level >= rules::EARTH_SPIKE_DAMAGE.len() || !self.alive(caster) {
+        if level > rules::EARTH_SPIKE_DAMAGE.len() || !self.alive(caster) {
             return false;
         }
         let (Some(from), Some(side)) = (self.pos(caster), self.team.get(caster).copied()) else {
@@ -54,7 +54,7 @@ impl World {
         let half_width = bota_core::widened(rules::EARTH_SPIKE_WIDTH, self.aoe_bonus_of(caster));
         let cone = self
             .talented(caster, rules::EARTH_SPIKE_CONE_VALUE, level)
-            .int()
+            .trunc()
             > 0;
         let shape = if cone {
             WaveShape::AngularCone {
@@ -76,9 +76,9 @@ impl World {
             pierces_immunity: false,
             struck: Vec::new(),
             payload: WavePayload::EarthSpike {
-                damage: rules::EARTH_SPIKE_DAMAGE[level],
+                damage: bota_core::ability_rank_value(&rules::EARTH_SPIKE_DAMAGE, level),
                 damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
-                stun_ticks: rules::EARTH_SPIKE_STUN_TICKS[level],
+                stun_ticks: bota_core::ability_rank_value(&rules::EARTH_SPIKE_STUN_TICKS, level),
             },
         };
         self.spawn_ground_wave(facing, side, wave);
@@ -148,10 +148,10 @@ impl World {
 
     /// Casts Hex (`lion_voodoo`), instantly transforming the target (and AoE enemies with L25 talent).
     pub(crate) fn cast_hex(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        if level >= rules::HEX_DURATION_TICKS.len() || !self.alive(caster) {
+        if level > rules::HEX_DURATION_TICKS.len() || !self.alive(caster) {
             return false;
         }
-        let range = Some(rules::HEX_RANGE[level]);
+        let range = Some(bota_core::ability_rank_value(&rules::HEX_RANGE, level));
         let Some((on, false)) =
             self.resolve_ability_unit_target(caster, AbilityId::HEX, target, range, false)
         else {
@@ -160,7 +160,9 @@ impl World {
         let (Some(side), Some(center)) = (self.team.get(caster).copied(), self.pos(on)) else {
             return false;
         };
-        let aoe = self.talented(caster, rules::HEX_RADIUS_VALUE, level).int();
+        let aoe = self
+            .talented(caster, rules::HEX_RADIUS_VALUE, level)
+            .trunc();
         let mut victims = if aoe > 0 {
             self.area_enemies(center, side, self.widened_of(caster, aoe), false)
         } else {
@@ -169,7 +171,7 @@ impl World {
         if !victims.contains(&on) {
             victims.push(on);
         }
-        let dur = rules::HEX_DURATION_TICKS[level];
+        let dur = bota_core::ability_rank_value(&rules::HEX_DURATION_TICKS, level);
         let with = Inflictor::Ability(AbilityId::HEX);
         for v in victims {
             self.apply_hex(
@@ -186,7 +188,7 @@ impl World {
 
     /// Starts channeling Mana Drain on an enemy or allied unit.
     pub(crate) fn cast_mana_drain(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        if level >= 4 || !self.alive(caster) {
+        if level > 4 || !self.alive(caster) {
             return false;
         }
         let range = Some(rules::MANA_DRAIN_RANGE);
@@ -203,7 +205,7 @@ impl World {
         };
 
         self.mana_drain_ends(caster, target);
-        let t_int = |v| self.talented(caster, v, level).int();
+        let t_int = |v| self.talented(caster, v, level).trunc();
         let mana_per_sec = t_int(rules::MANA_DRAIN_RATE_VALUE);
         let break_distance = t_int(rules::MANA_DRAIN_BREAK_VALUE);
         let slow_pct = t_int(rules::MANA_DRAIN_MOVESPEED_VALUE);

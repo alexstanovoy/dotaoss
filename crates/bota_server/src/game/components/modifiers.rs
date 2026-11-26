@@ -130,6 +130,10 @@ pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> b
             ..
         }
         | ModifierKind::FountainDamage { .. } => false,
+        ModifierKind::StatMod {
+            effect: bota_proto::EffectId::WINTERS_CURSE_TAUNT,
+            ..
+        } => true,
         ModifierKind::Taunted { effect } => !matches!(
             effect,
             bota_proto::EffectId::BERSERKERS_CALL | bota_proto::EffectId::HUSKAR_LIFE_BREAK_TAUNT

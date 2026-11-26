@@ -27,19 +27,9 @@ pub const fn plasma_field_radius_at(elapsed_ticks: u16, max_radius: i32) -> i32 
 
 /// Distance-scaled Plasma Field Magical damage for `level` (0-based) at `distance` out of
 /// `max_radius`, scaled by `scale_pct` (`100` for primary ring, `70` for L25 second ring).
-pub const fn plasma_field_damage(
-    level: usize,
-    distance: i32,
-    max_radius: i32,
-    scale_pct: u8,
-) -> i32 {
-    let idx = if level < PLASMA_FIELD_DAMAGE_MIN.len() {
-        level
-    } else {
-        PLASMA_FIELD_DAMAGE_MIN.len() - 1
-    };
-    let min = PLASMA_FIELD_DAMAGE_MIN[idx];
-    let max = PLASMA_FIELD_DAMAGE_MAX[idx];
+pub fn plasma_field_damage(level: usize, distance: i32, max_radius: i32, scale_pct: u8) -> i32 {
+    let min = crate::ability_rank_value(&PLASMA_FIELD_DAMAGE_MIN, level);
+    let max = crate::ability_rank_value(&PLASMA_FIELD_DAMAGE_MAX, level);
     let clamped = if distance < 0 {
         0
     } else if distance > max_radius {
@@ -57,14 +47,9 @@ pub const fn plasma_field_damage(
 
 /// Distance-scaled Plasma Field movement speed slow percent for `level` (0-based) at `distance`
 /// out of `max_radius`.
-pub const fn plasma_field_slow_pct(level: usize, distance: i32, max_radius: i32) -> i32 {
-    let idx = if level < PLASMA_FIELD_SLOW_MAX.len() {
-        level
-    } else {
-        PLASMA_FIELD_SLOW_MAX.len() - 1
-    };
+pub fn plasma_field_slow_pct(level: usize, distance: i32, max_radius: i32) -> i32 {
     let min = PLASMA_FIELD_SLOW_MIN;
-    let max = PLASMA_FIELD_SLOW_MAX[idx];
+    let max = crate::ability_rank_value(&PLASMA_FIELD_SLOW_MAX, level);
     let clamped = if distance < 0 {
         0
     } else if distance > max_radius {

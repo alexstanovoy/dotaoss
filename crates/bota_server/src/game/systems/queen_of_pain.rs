@@ -17,7 +17,7 @@ impl World {
         level: usize,
         target: Target,
     ) -> bool {
-        if level >= rules::SHADOW_STRIKE_INITIAL_DAMAGE.len() || !self.alive(caster) {
+        if level > rules::SHADOW_STRIKE_INITIAL_DAMAGE.len() || !self.alive(caster) {
             return false;
         }
         let ab = AbilityId::SHADOW_STRIKE;
@@ -36,15 +36,18 @@ impl World {
             return false;
         };
         let t_val = |v| self.talented(caster, v, level);
-        let initial_damage = rules::SHADOW_STRIKE_INITIAL_DAMAGE[level];
-        let dot_damage = rules::SHADOW_STRIKE_DOT_DAMAGE[level];
-        let slow_pct = rules::SHADOW_STRIKE_SLOW_PCT[level].unsigned_abs().min(100) as u8;
+        let initial_damage =
+            bota_core::ability_rank_value(&rules::SHADOW_STRIKE_INITIAL_DAMAGE, level);
+        let dot_damage = bota_core::ability_rank_value(&rules::SHADOW_STRIKE_DOT_DAMAGE, level);
+        let slow_pct = bota_core::ability_rank_value(&rules::SHADOW_STRIKE_SLOW_PCT, level)
+            .unsigned_abs()
+            .min(100) as u8;
         let interval_ticks = t_val(rules::SHADOW_STRIKE_INTERVAL_VALUE)
             .secs()
             .ticks()
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let scepter_scream = t_val(rules::SHADOW_STRIKE_GENERATE_SCREAM_VALUE).int() > 0;
-        let base_aoe = t_val(rules::SHADOW_STRIKE_AOE_VALUE).int();
+        let scepter_scream = t_val(rules::SHADOW_STRIKE_GENERATE_SCREAM_VALUE).trunc() > 0;
+        let base_aoe = t_val(rules::SHADOW_STRIKE_AOE_VALUE).trunc();
         let damage_amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         let reflected = self.item_wave_c.reflecting;
@@ -220,7 +223,7 @@ impl World {
     /// Casts Queen of Pain's Blink to `target`, disjointing projectiles and (with Shard)
     /// releasing sonic booms at both departure and arrival positions.
     pub(crate) fn cast_qop_blink(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        if level >= rules::QOP_BLINK_RANGE.len() || !self.alive(caster) || self.rooted(caster) {
+        if level > rules::QOP_BLINK_RANGE.len() || !self.alive(caster) || self.rooted(caster) {
             return false;
         }
         let Target::Pos(pos) = target else {
@@ -229,7 +232,10 @@ impl World {
         let Some(from) = self.pos(caster) else {
             return false;
         };
-        let max_r = rules::units(self.reach_of(caster, rules::QOP_BLINK_RANGE[level]));
+        let max_r = rules::units(self.reach_of(
+            caster,
+            bota_core::ability_rank_value(&rules::QOP_BLINK_RANGE, level),
+        ));
         let min_r = rules::units(rules::QOP_BLINK_MIN_RANGE);
         let aim = clamp_to_map(if from == pos {
             let f = self
@@ -249,9 +255,9 @@ impl World {
         };
 
         let t_val = |v| self.talented(caster, v, level);
-        let dmg = t_val(rules::QOP_BLINK_SHARD_DAMAGE_VALUE).int();
+        let dmg = t_val(rules::QOP_BLINK_SHARD_DAMAGE_VALUE).trunc();
         let sil = t_val(rules::QOP_BLINK_SHARD_DURATION_VALUE).secs().ticks();
-        let aoe = t_val(rules::QOP_BLINK_SHARD_AOE_VALUE).int();
+        let aoe = t_val(rules::QOP_BLINK_SHARD_AOE_VALUE).trunc();
         let boom = dmg > 0 && aoe > 0;
         if boom {
             self.emit_blink_shard_boom(caster, from, aoe, dmg, sil);

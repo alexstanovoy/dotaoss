@@ -33,7 +33,7 @@ impl World {
     }
 
     pub(crate) fn cast_smoke_screen(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        assert!(lvl < SMOKE_SCREEN_MISS_PCT.len());
+        assert!(lvl <= SMOKE_SCREEN_MISS_PCT.len());
         let Target::Pos(spot) = target else {
             return false;
         };
@@ -45,16 +45,16 @@ impl World {
         {
             return false;
         }
-        let val = |v| self.talented(caster, v, lvl).int();
+        let val = |v| self.talented(caster, v, lvl).trunc();
         let cloud = SmokeCloud {
             owner: caster,
             team,
             pos: clamp_to_map(spot),
             radius: self.widened_of(caster, val(SMOKE_SCREEN_RADIUS_VALUE)),
-            miss_pct: SMOKE_SCREEN_MISS_PCT[lvl] as u8,
+            miss_pct: bota_core::ability_rank_value(&SMOKE_SCREEN_MISS_PCT, lvl) as u8,
             armor_reduction: val(SMOKE_SCREEN_ARMOR_REDUCTION_VALUE).max(0) as u8,
             block_targeting: val(SMOKE_SCREEN_BLOCK_TARGETING_VALUE) > 0,
-            ticks_left: SMOKE_SCREEN_DURATION_TICKS[lvl] as u16,
+            ticks_left: bota_core::ability_rank_value(&SMOKE_SCREEN_DURATION_TICKS, lvl) as u16,
         };
         self.apply_smoke_cloud(cloud);
         if self.riki.smoke_clouds.len() >= crate::game::MAX_SMOKE_CLOUDS {
@@ -78,7 +78,7 @@ impl World {
     }
 
     pub(crate) fn cast_blink_strike(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        assert!(lvl < BLINK_STRIKE_BONUS_DAMAGE.len());
+        assert!(lvl <= BLINK_STRIKE_BONUS_DAMAGE.len());
         let ab = Ab::BLINK_STRIKE;
         let rng = self.ability_cast_range(caster, ab, (lvl + 1) as u8, false);
         let Some((on, ally)) =
@@ -117,7 +117,12 @@ impl World {
                 undispellable: false,
             };
             self.apply_ability_mod(on, slow, Some(caster), ab, Some(BLINK_STRIKE_SLOW_TICKS));
-            self.instant_riki_attack(caster, on, None, BLINK_STRIKE_BONUS_DAMAGE[lvl]);
+            self.instant_riki_attack(
+                caster,
+                on,
+                None,
+                bota_core::ability_rank_value(&BLINK_STRIKE_BONUS_DAMAGE, lvl),
+            );
             self.refresh_stats_of(on);
         }
         true
@@ -187,7 +192,7 @@ impl World {
         self.refresh_stats_of(caster);
         let pct = self
             .talented(caster, TRICKS_OF_THE_TRADE_BASE_DMG_PCT_VALUE, lvl)
-            .int();
+            .trunc();
         self.riki.tricks.retain(|c| c.caster != caster);
         self.riki.tricks.push(TricksChannel {
             caster,
@@ -198,7 +203,7 @@ impl World {
             attacks_left: attacks,
             interval_ticks: (dur / u32::from(attacks.saturating_sub(1).max(1))).max(1) as u16,
             next_attack_tick: self.tick,
-            fixed_damage: TRICKS_OF_THE_TRADE_DAMAGE[lvl],
+            fixed_damage: bota_core::ability_rank_value(&TRICKS_OF_THE_TRADE_DAMAGE, lvl),
             base_dmg_pct: pct,
         });
         self.fire_tricks_wave(caster);
