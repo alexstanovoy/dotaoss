@@ -56,7 +56,7 @@ pub use reservations::{
     order_mana_is_affordable_with_neutral,
 };
 
-use bota_core::{Catalogue, MapDef, aimed_right, item_def, kind_def};
+use bota_core::{Catalogue, MapDef, ability_aimed_right, item_def, kind_def};
 use bota_proto::*;
 
 /// A proof about admission at the state described by the view. An Illegal reason names
@@ -417,7 +417,7 @@ impl OrderContext<'_> {
         let Some(def) = bota_core::ability_def(ability.id) else {
             return ready;
         };
-        if !aimed_right(def.aim, &target) {
+        if !ability_aimed_right(def, &target) {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         }
         if let Target::Unit(id) = target {

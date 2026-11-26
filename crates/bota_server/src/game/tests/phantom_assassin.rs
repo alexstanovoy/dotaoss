@@ -67,7 +67,7 @@ fn phantom_assassin_stifling_dagger_slow_instant_attack_evasion_bkb_linkens_and_
     assert!(!fx.has_effect(fx.foe, EffectId::STIFLING_DAGGER_SLOW));
 
     // L10 -2.5s Stifling Dagger Cooldown (slot 0: 6s -> 3.5s = 105t)
-    // and L15 +20% Stifling Dagger Attack Damage (slot 2: 75% -> 95%).
+    // and L15 +20% Stifling Dagger Attack Damage (slot 2: 70% -> 90%).
     assert!(fx.world.learn_talent(fx.hero, TalentSlot(0)));
     assert!(fx.world.learn_talent(fx.hero, TalentSlot(2)));
     fx.step(180);
@@ -158,7 +158,7 @@ fn phantom_assassin_phantom_strike_charges_ally_no_buff_reflect_no_leak_dead_tic
     super::support::put_on(&mut fx.world, ally, ModifierKind::Rooted, 300);
 
     // L10 +0.5s Phantom Strike Duration (slot 1 -> 3.5s = 105t),
-    // L20 +60 Attack Speed (slot 4 -> +260 AS),
+    // L20 +60 Attack Speed (slot 4 -> +210 AS),
     // L20 +200 Cast Range (slot 5 -> 1150u reaches foe at 1050u).
     assert!(fx.world.learn_talent(fx.hero, TalentSlot(1)));
     assert!(fx.world.learn_talent(fx.hero, TalentSlot(4)));
@@ -185,7 +185,7 @@ fn phantom_assassin_phantom_strike_charges_ally_no_buff_reflect_no_leak_dead_tic
     );
     assert_eq!(
         stats_of(&fx.world, fx.hero).attack_speed,
-        base_as + Fixed::from_int(260)
+        base_as + Fixed::from_int(210)
     );
     // Still active at tick 95 (> 3.0s = 90t) thanks to +0.5s talent.
     fx.step(90);

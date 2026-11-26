@@ -4,7 +4,7 @@
 //! do not edit by hand; a correction belongs in the tool's override list
 //! (`tools/import_map/src/overrides.rs`).
 //! Map package SHA-256: 7fc24ff13fcbe6840e5b9d76beb23f681368ecd2aa8b32a1e31e3cda959bd304.
-//! Read from client 6989 (Nov 20 2026).
+//! Read from client 6997 (Nov 25 2026).
 
 /// Binary ground, forest and vision blocker data of the Dota map (BMAP v1).
 pub(crate) const DOTA_MAP_BYTES: &[u8] = include_bytes!("dota_map.bin");

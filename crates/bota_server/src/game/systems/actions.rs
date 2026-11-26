@@ -1285,7 +1285,7 @@ impl World {
         }
 
         self.expose(attacker, on);
-        let invis_strike = self.consume_invis_on_attack(attacker);
+        let invis_strike = self.consume_invis_on_attack(attacker, on);
         let wind_walk_stun_ticks = self.consume_wind_walk_on_attack(attacker);
         self.reveal_from_attack(attacker);
         self.consume_pike_attack(attacker, on);
@@ -1295,23 +1295,8 @@ impl World {
             visible_to: self.who_may_name(Some(attacker)),
             target_told_to: self.who_may_name(Some(on)),
         });
-        let backstab_bonus = invis_strike.map_or(0, |(dmg, _, _)| dmg);
-        if let Some((_, break_ticks, break_item)) = invis_strike
-            && break_ticks > 0
-            && self.living_unit(on)
-        {
-            let scaled = self.item_potency(attacker).scale(break_ticks as i32).max(1) as u32;
-            self.put_modifier(
-                on,
-                crate::game::Modifier::new(
-                    bota_core::ModifierKind::SilverEdgeBreak,
-                    Some(attacker),
-                    break_item.map(bota_proto::Inflictor::Item),
-                    Some(scaled),
-                ),
-            );
-            self.refresh_stats_of(on);
-        }
+        let potency = self.backstab_potency(attacker, on, self.item_potency(attacker));
+        let backstab_bonus = self.apply_item_backstab(attacker, on, invis_strike, potency);
         // What is carried against creeps is worth nothing against anything else.
         let damage = stats.damage
             + backstab_bonus
@@ -1329,7 +1314,6 @@ impl World {
             + self.keen_scope_bonus(attacker, on)
             + self.fury_swipes_bonus_damage(attacker, on);
         let class_pct = self.class_pct_of(attacker, on);
-        let potency = self.backstab_potency(attacker, on, self.item_potency(attacker));
         let boost = self.boost_of(attacker, on, stats);
         let mut riders = Riders::NONE;
         // A critical strike landed as magic deals its share of the swing on top, amplified as

@@ -1267,10 +1267,37 @@ impl World {
     }
 
     /// Consumes item invisibility (and Smoke of Deceit) on attack, returning optional
+    pub(super) fn apply_item_backstab(
+        &mut self,
+        attacker: Entity,
+        target: Entity,
+        backstab: Option<(i32, u32, Option<ItemId>)>,
+        potency: bota_core::ItemPotency,
+    ) -> i32 {
+        let Some((damage, break_ticks, item)) = backstab else {
+            return 0;
+        };
+        if break_ticks > 0 && self.living_unit(target) {
+            let duration = potency.scale(break_ticks as i32).max(1) as u32;
+            self.put_modifier(
+                target,
+                Modifier::new(
+                    ModifierKind::SilverEdgeBreak,
+                    Some(attacker),
+                    item.map(Inflictor::Item),
+                    Some(duration),
+                ),
+            );
+            self.refresh_stats_of(target);
+        }
+        damage
+    }
+
     /// `(backstab_damage, break_ticks, inflictor_item)` for Shadow Blade / Silver Edge.
     pub(crate) fn consume_invis_on_attack(
         &mut self,
         attacker: Entity,
+        target: Entity,
     ) -> Option<(i32, u32, Option<ItemId>)> {
         let mut result: Option<(i32, u32, Option<ItemId>)> = None;
         let mut changed = false;
@@ -1299,8 +1326,10 @@ impl World {
                 }
             }
         }
+        let breaks_smoke = self.kind.get(target) != Some(&bota_proto::UnitKind::CreepNeutral)
+            || self.team.get(target) != Some(&Team::Neutral);
         if self.remove_modifiers_where(attacker, crate::game::RemovalReason::Consumed, |m| {
-            matches!(m.kind, ModifierKind::SmokeOfDeceit { .. })
+            (breaks_smoke && matches!(m.kind, ModifierKind::SmokeOfDeceit { .. }))
                 || matches!(
                     m.kind,
                     ModifierKind::ItemInvis { effect, .. } if effect != EffectId::GLIMMER_CAPE_FADE

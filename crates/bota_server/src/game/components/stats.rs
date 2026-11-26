@@ -186,7 +186,7 @@ pub struct Stats {
     pub aoe_pct: i32,
     /// Passive reliable gold per minute (Greedy enchantment).
     pub bonus_gpm: i32,
-    /// Percent bonus item potency (Evolved enchantment, Dormant Curio).
+    /// Percent bonus attack Item Potency from Evolved.
     pub bonus_potency_pct: i32,
     /// Bonus magical damage riding on landed attacks against enemy units (Audacious enchantment).
     pub attack_magic_damage: i32,

@@ -13,6 +13,7 @@ impl World {
         for entity in entities.iter().copied() {
             if lapsed.contains(&entity) {
                 self.on_warlock_imp_lapsed(entity);
+                self.on_radigull_egg_lapsed(entity);
                 self.despawn(entity);
                 continue;
             }

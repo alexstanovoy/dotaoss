@@ -48,14 +48,14 @@ fn grant_talent(world: &mut World, hero: Entity, slot: u8) {
 }
 
 #[test]
-fn lina_l1_stats_match_742_replays() {
+fn lina_l1_stats_match_742a() {
     let f = lina_arena(400);
     let st = stats_of(&f.world, f.hero);
-    assert_eq!(st.attributes.strength.to_int(), 20);
+    assert_eq!(st.attributes.strength.to_int(), 21);
     assert_eq!(st.attributes.agility.to_int(), 21);
     assert_eq!(st.attributes.intelligence.to_int(), 28);
     assert_eq!(st.move_speed.to_int(), 290);
-    assert_eq!(st.max_hp.to_int(), 600);
+    assert_eq!(st.max_hp.to_int(), 620);
     assert_eq!(st.max_mana.to_int(), 411);
     assert_eq!(st.attack_range.to_int(), 670);
     assert_eq!(f.world.carried_level(f.hero, AbilityId::SLOW_BURN), 1);
@@ -231,10 +231,20 @@ fn flame_cloak_scepter_grants_unobstructed_mr_spell_amp_and_max_fiery_soul() {
         st.unobstructed_movement,
         "Flame Cloak must grant unobstructed movement"
     );
-    assert!(
-        st.magic_resist_bp > mr_before,
-        "Flame Cloak must grant +35% MR"
+    assert_eq!(
+        st.magic_resist_bp,
+        10_000 - (10_000 - mr_before) * 60 / 100,
+        "Flame Cloak grants +40% magic resistance"
     );
+    let cloak = f
+        .world
+        .modifiers
+        .get(f.hero)
+        .unwrap()
+        .active()
+        .find(|m| m.kind.effect_id() == EffectId::LINA_FLAME_CLOAK)
+        .unwrap();
+    assert_eq!(cloak.ticks_total, Some(240));
     assert_eq!(st.spell_amp_pct, amp_before + 30);
     assert!(
         f.world.has_effect(f.hero, EffectId::LINA_FIERY_SOUL),

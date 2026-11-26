@@ -543,11 +543,24 @@ pub enum Throe {
     },
 }
 
+/// Attackable eggs that damage and silence enemies when their fuse runs out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Eggs {
+    pub count: i32,
+    pub distance: i32,
+    pub spread_degrees: i32,
+    pub fuse_ms: i32,
+    pub damage: Lv,
+    pub radius: Lv,
+    pub silence_ms: i32,
+}
+
 /// What a cast does once it goes off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Act {
     Grab(&'static Grab),
     Roar(&'static Roar),
+    Eggs(Eggs),
     /// Every enemy within `radius` of the caster takes `damage` of `kind`
     /// and is stunned, or wears the spell's modifier, for `hero_ms` on a hero
     /// and `other_ms` on anything else.
@@ -1817,8 +1830,8 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
             radius: D.lv("radius"),
             damage: D.lv("AbilityDamage"),
             kind: DamageKind::Magical,
-            hero_ms: D.lv_ms("hero_duration"),
-            other_ms: D.lv_ms("non_hero_duration"),
+            hero_ms: D.lv_ms("duration"),
+            other_ms: D.lv_ms("duration"),
             then: Then::Wear {
                 buff: chill(D.lv("movespeed_slow"), D.lv("attack_slow_tooltip")),
                 effect: EffectId(45),
@@ -2270,14 +2283,34 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         },
         Spell::Idle,
     ),
-    // Dota 7.42's Radigull. Present in the data, not cast: Eggstremism lays eggs (units of one pip
-    // of health that a blow destroys) which explode after a fuse; bota has no such unit yet.
-    uncast_ab!(
+    ab!(
         90,
         script::RADIGULL_EGGSTREMISM,
         Eggstremism,
-        Aim::Unit,
-        true
+        cast_of!(D, Aim::Unit, true)
+            .with_aim(Aim::Point)
+            .with_point_or_unit(true),
+        Spell::Cast {
+            act: Act::Eggs(Eggs {
+                count: D.int("egg_count"),
+                distance: D.int("egg_distance"),
+                spread_degrees: D.int("egg_spread_angle"),
+                fuse_ms: D.ms("fuse_duration"),
+                damage: D.lv("damage"),
+                radius: D.lv("radius"),
+                silence_ms: D.ms("slow_duration"),
+            }),
+            when: When::Think(CastRule {
+                among: Among::Held,
+                needs: &[Need::HurtBelow {
+                    pct: D.int("health_threshold_pct")
+                }],
+                marks: &[Mark::InCastRange],
+                pick: Pick::First,
+            }),
+            shared: None,
+            chance: D.chance(),
+        }
     ),
     // Odobenus Blight: attacks reduce the target's armor for a while.
     ab!(

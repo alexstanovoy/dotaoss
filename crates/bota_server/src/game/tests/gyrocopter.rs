@@ -410,10 +410,10 @@ fn flak_cannon_split_attacks_charges_pierces_immunity_undispellable_and_talents(
         .expect("Flak Cannon must be undispellable");
     assert_eq!(charges, 10, "L4 (7) + L20R (+3) = 10 Flak Cannon charges");
 
-    // Verify L25R -6s cooldown (25s -> 19s = 570 ticks).
+    // Verify L25R -6s cooldown (24s -> 18s = 540 ticks).
     let cd =
         fx.world.abilities.get(fx.hero).expect("book").slots[usize::from(FLAK_CANNON)].cooldown;
-    assert_eq!(cd, 19 * rules::TICKS_PER_SECOND, "L25R talent -6s Flak CD");
+    assert_eq!(cd, 18 * rules::TICKS_PER_SECOND, "L25R talent -6s Flak CD");
 
     // Attack primary foe -> foe2 at 700 range takes Physical Flak Cannon projectile damage!
     let hp2_before = fx.hp(foe2);

@@ -378,6 +378,10 @@ fn cast_damage(
     schedule: rules::Schedule,
 ) -> Option<AbilityDamage> {
     match act {
+        Act::Eggs(eggs) => hit(
+            f64::from(at_level(&eggs.damage, level)),
+            DamageKind::Magical,
+        ),
         Act::Stomp {
             damage,
             growth,
@@ -632,8 +636,22 @@ fn neutral_value(ability: NeutralAbility, key: &str, level: u8) -> Option<Dec> {
     }
 }
 
+fn egg_value(eggs: bota_core::Eggs, key: &str, level: u8) -> Option<Dec> {
+    match key {
+        "egg_count" => Some(integer(eggs.count)),
+        "egg_distance" => Some(integer(eggs.distance)),
+        "egg_spread_angle" => Some(integer(eggs.spread_degrees)),
+        "fuse_duration" => Some(Dec(eggs.fuse_ms)),
+        "damage" => Some(integer(at_level(&eggs.damage, level))),
+        "radius" => Some(integer(at_level(&eggs.radius, level))),
+        "slow_duration" => Some(Dec(eggs.silence_ms)),
+        _ => None,
+    }
+}
+
 fn act_value(act: Act, key: &str, level: u8) -> Option<Dec> {
     match act {
+        Act::Eggs(eggs) => egg_value(eggs, key, level),
         Act::Stomp {
             radius,
             damage,

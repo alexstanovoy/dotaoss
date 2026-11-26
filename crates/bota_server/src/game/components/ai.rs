@@ -42,6 +42,8 @@ pub struct NeutralAi {
     pub going_home: bool,
     /// Who struck the camp last, until the mind takes it up.
     pub roused_by: Option<Entity>,
+    /// Destination and deadline of a retreat from a smoked attacker.
+    pub fleeing: Option<(Vec2, u32)>,
     /// Whether it is awake. Asleep it takes nothing on, however near.
     pub awake: bool,
 }
@@ -58,5 +60,6 @@ state_hash!(NeutralAi {
     reaggro_block,
     going_home,
     roused_by,
+    fleeing,
     awake
 });

@@ -840,3 +840,17 @@ fn dagon_and_purge_reject_couriers_and_disperser_applies_aoe_and_desolator_illus
         "Desolator illusion Corruption credits +1 Soul Stealer assist stack to real hero"
     );
 }
+
+#[test]
+fn skadi_grants_32_of_each_attribute() {
+    let (world, hero) = out_of_fountain_after_buying(&[]);
+    let before = world.stats.get(hero).unwrap().attributes;
+    let (world, hero) = out_of_fountain_after_buying(&[ItemId::SKADI]);
+    let after = world.stats.get(hero).unwrap().attributes;
+    assert_eq!(after.strength - before.strength, Fixed::from_int(32));
+    assert_eq!(after.agility - before.agility, Fixed::from_int(32));
+    assert_eq!(
+        after.intelligence - before.intelligence,
+        Fixed::from_int(32)
+    );
+}

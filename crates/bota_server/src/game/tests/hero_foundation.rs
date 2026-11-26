@@ -838,3 +838,20 @@ fn fresh_hero_book_and_grant_unlock_level_one_granted_abilities() {
         "objective interaction slots start at level 1"
     );
 }
+
+#[test]
+fn shared_fractional_health_regen_talent_applies_when_learned() {
+    let mut f = HeroTestFixture::new(HeroId::CRYSTAL_MAIDEN, 500);
+    f.set_level_and_skills(f.hero, 10, [0, 0, 0, 0]);
+    let book = f.world.abilities.get_mut(f.hero).expect("ability book");
+    book.tree = None;
+    book.talent_keys = Some(&["special_bonus_hp_regen_4_5", "", "", "", "", "", "", ""]);
+    let before = stats_of(&f.world, f.hero).hp_regen;
+
+    assert!(f.world.learn_talent(f.hero, TalentSlot(0)));
+    f.world.refresh_stats();
+    assert_eq!(
+        stats_of(&f.world, f.hero).hp_regen - before,
+        Fixed::from_ratio(45, 10 * rules::TICKS_PER_SECOND as i32),
+    );
+}

@@ -181,12 +181,12 @@ fn smoke_screen_silences_blinds_respects_debuff_immunity_talents_and_shard() {
         "ally cannot target enemy inside Shard Smoke Screen"
     );
 
-    // L15 talent reduces Smoke Screen cooldown by 3s (12s -> 9s).
+    // L15 talent reduces Smoke Screen cooldown by 3s (13s -> 10s).
     grant_talent(&mut fx.world, fx.hero, Talent::SmokeScreenCooldown);
     assert_eq!(
         fx.world
             .ability_cooldown(fx.hero, bota_proto::AbilityId::SMOKE_SCREEN, 4),
-        9 * rules::TICKS_PER_SECOND
+        10 * rules::TICKS_PER_SECOND
     );
 
     // L10 talent widens radius from 400 to 450.
@@ -447,7 +447,7 @@ fn tricks_of_the_trade_phases_out_strikes_from_behind_allows_smoke_and_scepter_p
 fn cloak_and_dagger_fades_invis_breaks_only_on_attack_talent_ms_break_and_bonus_xp() {
     let mut fx = riki_fixture(900);
     fx.world.all_vision = false;
-    fx.set_level_and_skills(fx.hero, 18, [1, 0, 0, 3]); // 2.0s fade = 60 ticks, +390 kill XP
+    fx.set_level_and_skills(fx.hero, 18, [1, 0, 0, 3]); // 2.0s fade = 60 ticks, +300 kill XP
     let base_ms = stats_of(&fx.world, fx.hero).move_speed;
 
     // Not yet invisible after 30 ticks.
@@ -507,15 +507,15 @@ fn cloak_and_dagger_fades_invis_breaks_only_on_attack_talent_ms_break_and_bonus_
         "attacking breaks Cloak and Dagger"
     );
 
-    // Bonus XP on hero kill (+390 at R level 3).
+    // Bonus XP on hero kill (+300 at R level 3).
     let xp_before = fx.world.seats[0].xp;
     let base_kill_xp = bota_core::hero_kill_xp(fx.world.seats[1].xp, 0, 1);
     let mut events = Vec::new();
     fx.world.pay_for(fx.foe, Some(fx.hero), &mut events);
     assert_eq!(
         fx.world.seats[0].xp - xp_before,
-        base_kill_xp + 390,
-        "Riki gains +390 bonus XP on hero kill at Cloak and Dagger L3"
+        base_kill_xp + 300,
+        "Riki gains +300 bonus XP on hero kill at Cloak and Dagger L3"
     );
 }
 
@@ -617,4 +617,15 @@ fn tricks_of_the_trade_and_blink_strike_trigger_on_hit_item_procs() {
         stats_of(&fx2.world, fx2.foe).armor < armor0,
         "Blink Strike must trigger Desolator armor corruption"
     );
+}
+
+#[test]
+fn cloak_and_dagger_grants_fifty_bonus_xp_for_an_assist() {
+    let mut fx = riki_fixture(300);
+    fx.set_level_and_skills(fx.hero, 6, [0, 0, 0, 1]);
+    fx.world.seats[1].note_hurt_by(SlotId(0), fx.world.tick);
+    let before = fx.world.seats[0].xp;
+    fx.world
+        .award_cloak_and_dagger_xp(1, Team::Radiant, None, &mut Vec::new());
+    assert_eq!(fx.world.seats[0].xp - before, 50);
 }

@@ -114,6 +114,7 @@ impl StateHash for PendingMulticast {
 pub struct Wave5aState {
     pub phantasm_splits: Vec<PhantasmSplit>,
     pub armageddon_speeds: Vec<ArmageddonSpeed>,
+    pub armageddon_ready: Vec<Entity>,
     pub armageddon_charges: Vec<ArmageddonCharge>,
     pub multicasts: Vec<PendingMulticast>,
 }
@@ -122,6 +123,7 @@ impl Wave5aState {
     pub fn clear_for(&mut self, unit: Entity) {
         self.phantasm_splits.retain(|s| s.caster != unit);
         self.armageddon_speeds.retain(|s| s.unit != unit);
+        self.armageddon_ready.retain(|&caster| caster != unit);
         self.armageddon_charges.retain(|c| c.caster != unit);
         self.multicasts.retain(|m| m.caster != unit);
     }
@@ -136,6 +138,10 @@ impl StateHash for Wave5aState {
         if !self.armageddon_speeds.is_empty() {
             fnv.u8(0xED);
             self.armageddon_speeds.state_hash(fnv);
+        }
+        if !self.armageddon_ready.is_empty() {
+            fnv.u8(0xF0);
+            self.armageddon_ready.state_hash(fnv);
         }
         if !self.armageddon_charges.is_empty() {
             fnv.u8(0xEE);
@@ -166,6 +172,7 @@ impl crate::engine::Specimen for Wave5aState {
                 last_pos: crate::engine::Specimen::high(),
                 bonus_milli: 20_000,
             }],
+            armageddon_ready: vec![crate::engine::Specimen::high()],
             armageddon_charges: vec![ArmageddonCharge {
                 caster: crate::engine::Specimen::high(),
                 dir: crate::engine::Specimen::high(),

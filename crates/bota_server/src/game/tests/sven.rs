@@ -25,15 +25,15 @@ fn sven_arena(enemy_offset: i32) -> (World, Entity, Entity) {
 #[test]
 fn sven_wrath_of_god_scaling_from_level_1_to_25() {
     let (mut world, sven, _) = sven_arena(400);
-    assert_eq!(stats_of(&world, sven).damage, 37 + 24 + 2);
+    assert_eq!(stats_of(&world, sven).damage, 37 + 24 + 3);
 
-    // Level 25: STR = 24 + 24*3.5 = 108, Wrath of God = floor(108 * 0.58) = 62.
+    // Level 25: STR = 24 + 24*3.5 = 108, Wrath of God = floor(108 * 0.40) = 43.
     set_sven_level_and_skills(&mut world, sven, 25, [0, 0, 0, 0]);
     let s25 = stats_of(&world, sven);
     assert_eq!(s25.attributes.strength, Fixed::from_int(108));
     let expected_white = 37 + 108;
     let expected_wrath = bota_core::wrath_of_god_damage(Fixed::from_int(108), 25);
-    assert_eq!(expected_wrath, 62);
+    assert_eq!(expected_wrath, 43);
     assert_eq!(s25.damage, expected_white + expected_wrath);
 
     // Break disables Wrath of God.
@@ -548,8 +548,8 @@ fn gods_strength_white_damage_multiplier_slow_resist_and_undispellable() {
     let after = stats_of(&world, sven);
     // Level 3 God's Strength = +190% white damage ONLY (not green).
     assert_eq!(after.damage, white + white * 190 / 100 + green);
-    // +40% Slow Resistance = 4000 bp.
-    assert_eq!(after.slow_resist_bp, 4000);
+    // +30% Slow Resistance = 3000 bp.
+    assert_eq!(after.slow_resist_bp, 3000);
 
     // Undispellable.
     world.dispel(sven, Dispel::Buffs, DispelPower::Strong);
@@ -558,13 +558,13 @@ fn gods_strength_white_damage_multiplier_slow_resist_and_undispellable() {
 }
 
 #[test]
-fn all_eight_sven_talents_apply_exact_742_bonuses() {
-    // 1. L10L: +20% God's Strength Slow Resistance (40% -> 60% = 6000 bp)
+fn all_eight_sven_talents_apply_exact_742a_bonuses() {
+    // 1. L10L: +20% God's Strength Slow Resistance (30% -> 50% = 5000 bp)
     let (mut world, sven, _) = sven_arena(400);
     set_sven_level_and_skills(&mut world, sven, 25, [4, 4, 4, 3]);
     learn_talent(&mut world, sven, Talent::GodsStrengthSlowResist);
     assert!(world.cast_gods_strength(sven, 2));
-    assert_eq!(stats_of(&world, sven).slow_resist_bp, 6000);
+    assert_eq!(stats_of(&world, sven).slow_resist_bp, 5000);
 
     // 2. L10R: +3.5s Warcry Duration (8s -> 11.5s = 345 ticks)
     let (mut world, sven, _) = sven_arena(400);

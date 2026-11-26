@@ -20,19 +20,36 @@ fn a_heros_view_shows_the_attributes_and_least_damage_the_core_computes_for_its_
         let hero = seated_hero(&mut world, Vec2::from_ints(5000, 5000), id);
         for level in 1..=rules::HERO_MAX_LEVEL {
             world.level.insert(hero, Level(level));
+            world.refresh_stats_of(hero);
+            world.fill_pools(hero);
             world.step();
+            if matches!(
+                id,
+                bota_proto::HeroId::LUNA | bota_proto::HeroId::DROW_RANGER
+            ) {
+                // The aura takes effect on the next stat refresh.
+                world.step();
+            }
             let shown = shown(&world, None, hero);
             let mut expected_attributes = attributes_at_level(hero_def.unit, level);
-            let mut innate_bonus = if id == bota_proto::HeroId::SVEN {
-                bota_core::wrath_of_god_damage(shown.attributes.strength, level)
-            } else {
-                0
+            let mut innate_bonus = match id {
+                bota_proto::HeroId::SVEN => {
+                    bota_core::wrath_of_god_damage(shown.attributes.strength, level)
+                }
+                bota_proto::HeroId::LUNA => 2 * i32::from(level),
+                bota_proto::HeroId::URSA => shown.hp * 175 / 10_000,
+                _ => 0,
             };
             if id == bota_proto::HeroId::AXE {
                 let bonus_str = bota_core::one_man_army_strength(shown.armor);
                 let old_str = expected_attributes.strength;
                 expected_attributes.strength += bonus_str;
                 innate_bonus += expected_attributes.strength.to_int() - old_str.to_int();
+            }
+            if id == bota_proto::HeroId::DROW_RANGER {
+                let bonus = expected_attributes.agility.to_int() * (10 + i32::from(level)) / 100;
+                expected_attributes.agility += Fixed::from_int(bonus);
+                innate_bonus += bonus;
             }
             assert_eq!(
                 shown.attributes, expected_attributes,
@@ -154,4 +171,68 @@ fn every_wave_has_the_number_upgrades_and_bodies_the_core_names() {
     }
     assert_eq!(waves, 16);
     assert!(last_upgrades >= 1, "the sixteenth wave carries an upgrade");
+}
+
+#[test]
+fn patch_742a_cooldowns_and_mana_costs_reach_the_server() {
+    use bota_proto::{AbilityId as Ab, HeroId as Hero};
+
+    let check = |hero, ability, ranks: &[(u8, u32)]| {
+        let mut world = World::new();
+        let unit = seated_hero(&mut world, Vec2::from_ints(5000, 5000), hero);
+        for &(rank, seconds) in ranks {
+            assert_eq!(
+                world.ability_cooldown(unit, ability, rank),
+                seconds * rules::TICKS_PER_SECOND,
+                "{ability:?} rank {rank}",
+            );
+        }
+    };
+    check(Hero::GYROCOPTER, Ab::FLAK_CANNON, &[(1, 24)]);
+    check(
+        Hero::RIKI,
+        Ab::SMOKE_SCREEN,
+        &[(1, 16), (2, 15), (3, 14), (4, 13)],
+    );
+    check(Hero::NECROPHOS, Ab::REAPERS_SCYTHE, &[(1, 95)]);
+    check(
+        Hero::SHADOW_SHAMAN,
+        Ab::SHACKLES,
+        &[(1, 15), (2, 14), (3, 13), (4, 12)],
+    );
+    check(
+        Hero::ABADDON,
+        Ab::APHOTIC_SHIELD,
+        &[(1, 13), (2, 11), (3, 9), (4, 7)],
+    );
+
+    let mut world = World::new();
+    let king = seated_hero(&mut world, Vec2::from_ints(5000, 5000), Hero::WRAITH_KING);
+    for (rank, cost) in [(1, 70), (2, 85), (3, 100), (4, 115)] {
+        assert_eq!(world.ability_mana_cost(king, Ab::BONE_GUARD, rank), cost);
+    }
+    let juggernaut = seated_hero(&mut world, Vec2::from_ints(5000, 5000), Hero::JUGGERNAUT);
+    assert_eq!(
+        world.ability_mana_cost(juggernaut, Ab::HEALING_WARD, 1),
+        110
+    );
+}
+
+#[test]
+fn patch_742a_wraith_king_and_omniknight_gain_one_and_a_half_agility() {
+    for id in [
+        bota_proto::HeroId::WRAITH_KING,
+        bota_proto::HeroId::OMNIKNIGHT,
+    ] {
+        let mut world = World::new();
+        let hero = seated_hero(&mut world, Vec2::from_ints(5000, 5000), id);
+        world.step();
+        let before = shown(&world, None, hero).attributes.agility;
+        world.level.insert(hero, Level(2));
+        world.step();
+        assert_eq!(
+            shown(&world, None, hero).attributes.agility - before,
+            Fixed::from_ratio(3, 2)
+        );
+    }
 }

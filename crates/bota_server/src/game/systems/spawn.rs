@@ -460,6 +460,7 @@ impl World {
                 reaggro_block: 0,
                 going_home: false,
                 roused_by: None,
+                fleeing: None,
                 awake: false,
             },
         );

@@ -524,15 +524,21 @@ pub enum StatTalent {
 /// `special_bonus_<stat>_<N>` talent to its [`StatTalent`], or `None` for hero-specific talents.
 pub fn stat_talent_of_data(data: &crate::AbilityData) -> Option<StatTalent> {
     let key = data.key;
-    let suffix_is_digits = |prefix: &str| {
-        key.strip_prefix(prefix)
-            .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    let suffix_is_digits = |prefix: &str| key.strip_prefix(prefix).is_some_and(digits);
+    let regen_suffix = |prefix: &str| {
+        key.strip_prefix(prefix).is_some_and(|suffix| {
+            suffix.split_once('_').map_or_else(
+                || digits(suffix),
+                |(whole, fraction)| digits(whole) && digits(fraction),
+            )
+        })
     };
     let val = data.find("value")?.first();
-    if suffix_is_digits("special_bonus_hp_regen_") {
+    if regen_suffix("special_bonus_hp_regen_") {
         return Some(StatTalent::HpRegen(val.0 / 100));
     }
-    if suffix_is_digits("special_bonus_mp_regen_") {
+    if regen_suffix("special_bonus_mp_regen_") {
         return Some(StatTalent::MpRegen(val.0 / 100));
     }
     let ctor: fn(i32) -> StatTalent = if suffix_is_digits("special_bonus_hp_") {
@@ -666,6 +672,14 @@ mod tests {
         assert_eq!(stat_talent(Talent::Hp175.key()), Some(StatTalent::Hp(175)));
         assert_eq!(stat_talent(Talent::WarcryArmor.key()), None);
         assert_eq!(stat_talent("special_bonus_hp_regen_6"), None);
+    }
+
+    #[test]
+    fn shared_fractional_health_regen_talent_resolves() {
+        assert_eq!(
+            stat_talent("special_bonus_hp_regen_4_5"),
+            Some(StatTalent::HpRegen(45))
+        );
     }
 
     #[test]

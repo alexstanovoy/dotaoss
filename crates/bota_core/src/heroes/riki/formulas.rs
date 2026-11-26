@@ -64,7 +64,7 @@ mod tests {
     use bota_proto::{Attribute, HeroId};
 
     #[test]
-    fn riki_body_stats_match_dota_742() {
+    fn riki_body_stats_match_dota_742a() {
         assert_eq!(HEROES[HeroId::RIKI.0 as usize].id, HeroId::RIKI);
         assert_eq!(RIKI.primary, Some(Attribute::Agility));
         assert_eq!(RIKI.attack_speed, 90);
@@ -79,7 +79,7 @@ mod tests {
         assert_eq!(RIKI.day_vision, 1800);
         assert_eq!(RIKI.night_vision, 800);
         assert_eq!(RIKI.attributes.strength, Fixed::from_int(18));
-        assert_eq!(RIKI.attributes.agility, Fixed::from_int(30));
+        assert_eq!(RIKI.attributes.agility, Fixed::from_int(26));
         assert_eq!(RIKI.attributes.intelligence, Fixed::from_int(14));
         assert_eq!(RIKI_TALENTS[0], Talent::CloakAndDaggerMoveSpeed);
         assert_eq!(RIKI_TALENTS[7], Talent::TricksOfTheTradeCooldown);

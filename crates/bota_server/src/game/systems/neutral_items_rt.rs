@@ -501,13 +501,27 @@ impl World {
             .retain(|&(s, _)| s != slot);
     }
 
+    fn curio_artifact_bonus_pct(&self, entity: Entity) -> i32 {
+        if self.wears_illusion(entity) {
+            return 0;
+        }
+        self.owner.get(entity).map_or(0, |slot| {
+            self.neutral_items_rt
+                .curio_boost
+                .iter()
+                .find_map(|(owner, bonus)| (owner == slot).then_some(*bonus))
+                .unwrap_or(0)
+        })
+    }
+
     /// Neutral artifact potency multiplier in percent (`100` = nominal, `120` with Evolved,
     /// `130` with Dormant Curio next-craft boost, additive).
     fn neutral_potency_mult(&self, entity: Entity) -> i32 {
-        100 + self
-            .stats
-            .get(entity)
-            .map_or(0, |s| s.bonus_potency_pct.max(0))
+        100 + self.curio_artifact_bonus_pct(entity)
+            + self
+                .stats
+                .get(entity)
+                .map_or(0, |s| s.bonus_potency_pct.max(0))
     }
 
     /// Completes a channelled neutral artifact active (`Forager's Kit`).
@@ -1114,7 +1128,14 @@ impl World {
         let carriers: Vec<Entity> = self
             .entities
             .iter()
-            .filter(|&e| self.alive(e) && self.equipped_neutral_artifact(e) == Some(SAFETY_BUBBLE))
+            .filter(|&e| {
+                self.alive(e)
+                    && self
+                        .inventory
+                        .get(e)
+                        .and_then(|bag| bag.neutral)
+                        .is_some_and(|slot| slot.artifact.id == SAFETY_BUBBLE)
+            })
             .collect();
         for e in &carriers {
             if let Some(entry) = self
@@ -1487,6 +1508,7 @@ impl World {
         attacker: Entity,
         victim: Entity,
         dealt: i32,
+        potency: bota_core::ItemPotency,
     ) {
         if !self.foes(attacker, victim) {
             return;
@@ -1500,7 +1522,7 @@ impl World {
                 GUNPOWDER_GAUNTLETS => self.proc_gunpowder_gauntlets(attacker, victim),
                 VILE_PHIAL => self.proc_vile_phial(attacker, victim),
                 SERRATED_SHIV => self.proc_serrated_shiv(attacker, victim),
-                MIND_BREAKER => self.proc_mind_breaker(attacker, victim),
+                MIND_BREAKER => self.proc_mind_breaker(attacker, victim, potency),
                 _ => {}
             }
         }
@@ -1714,7 +1736,12 @@ impl World {
         }
     }
 
-    fn proc_mind_breaker(&mut self, attacker: Entity, victim: Entity) {
+    fn proc_mind_breaker(
+        &mut self,
+        attacker: Entity,
+        victim: Entity,
+        potency: bota_core::ItemPotency,
+    ) {
         if self.stats.get(victim).is_some_and(|s| s.spell_immune) {
             return;
         }
@@ -1729,7 +1756,11 @@ impl World {
         let Some(def) = item_def(MIND_BREAKER) else {
             return;
         };
-        let dur = def.value_ticks("duration").max(1);
+        let Some(duration) = def.value("duration").and_then(|values| values.first()) else {
+            return;
+        };
+        let artifact_ms = duration.0 * (100 + self.curio_artifact_bonus_pct(attacker)) / 100;
+        let dur = bota_core::ticks_of_ms(potency.scale(artifact_ms)).max(1);
         let cd = self.item_cooldown(attacker, MIND_BREAKER);
         if let Some(n) = self
             .inventory
@@ -2090,7 +2121,7 @@ impl World {
         removal: bool,
         tick: u32,
     ) -> i32 {
-        if taken <= 0 || removal || illusion.get(target).is_some() {
+        if taken <= 0 || removal {
             return taken;
         }
         let art = inventory
@@ -2118,6 +2149,7 @@ impl World {
             taken -= soak;
         }
         if taken > 0
+            && illusion.get(target).is_none()
             && art == Some(PROPHETS_PENDULUM)
             && let Some(def) = item_def(PROPHETS_PENDULUM)
         {

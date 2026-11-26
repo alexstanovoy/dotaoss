@@ -49,8 +49,6 @@ pub struct StatsCx<'a> {
     pub night: bool,
     /// Heroes whose Divine Regalia broke on death (M4).
     pub broken_regalia: &'a [Entity],
-    /// Dormant Curio next-craft potency boosts per seat (`(slot, bonus_pct)`).
-    pub curio_boost: &'a [(bota_proto::SlotId, i32)],
     /// Lane creeps currently pulled outside their lane corridor (`modifier_lane_creep_out_of_lane_slow`).
     pub out_of_lane_creeps: &'a [Entity],
     /// The one entity to rewrite, for one whose stats change within a tick (an item used that
@@ -86,7 +84,6 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         viper,
         night,
         broken_regalia,
-        curio_boost,
         out_of_lane_creeps,
         only,
     } = cx;
@@ -239,12 +236,6 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 night,
                 kind.kind == bota_proto::UnitKind::Hero,
             );
-        }
-        if !illusion
-            && let Some(slot) = holder_slot
-            && let Some(&(_, boost)) = curio_boost.iter().find(|(s, _)| *s == slot)
-        {
-            now.bonus_potency_pct = now.bonus_potency_pct.saturating_add(boost);
         }
         if !illusion
             && seats

@@ -1046,7 +1046,7 @@ fn an_ogre_seal_pup_slows_the_enemies_near_it_by_fifteen_percent() {
 
 /// Every creep Dota 7.42 added to the server's table walks out of its data into a fight: it
 /// wakes, reaches a hero and hurts it, the golden ones and the ones whose abilities are present in
-/// the data but not cast (Eggstremism, Miner's Slam, Seal Flop, Snowball Shot) alike.
+/// the data but not cast (Miner's Slam, Seal Flop, Snowball Shot) alike.
 #[test]
 fn every_creep_dota_7_42_added_fights_a_hero_it_stands_beside() {
     for kind in [

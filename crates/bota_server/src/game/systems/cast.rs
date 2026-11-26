@@ -217,6 +217,9 @@ impl World {
         {
             return Some(RejectReason::NotLearned);
         }
+        if ability.id == AbilityId::ARMAGEDDON && !self.armageddon_available(entity) {
+            return Some(RejectReason::NotReady);
+        }
         let scepter_enrage = ability.id == AbilityId::URSA_ENRAGE && self.has_scepter(entity);
         let oo_in_duel = self.can_cast_overwhelming_odds_in_duel(entity, ability.id);
         bota_core::cast_refusal(

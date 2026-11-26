@@ -1625,7 +1625,7 @@ fn m2_smoke_of_deceit_cooldown_is_2s_and_spreads_within_300u_for_2s_once_per_cas
 
     // Break ally_initial's Smoke via attack; even though it stands 200u from user inside the 2.0s
     // window, it must NOT be re-smoked by the same cast.
-    let _ = world.consume_invis_on_attack(ally_initial);
+    let _ = world.consume_invis_on_attack(ally_initial, user);
     assert!(
         !world
             .stats
@@ -1655,4 +1655,57 @@ fn m2_smoke_of_deceit_cooldown_is_2s_and_spreads_within_300u_for_2s_once_per_cas
             .true_sight_immune,
         "Smoke must not spread after the 2.0s secondary window expires"
     );
+}
+
+fn silver_edge_break_ticks(
+    artifact: &str,
+    enchantment: &str,
+    crafted_with_curio: bool,
+) -> Option<u32> {
+    let (mut world, hero, foe) = two_heroes(HeroId::SVEN, Team::Dire, HeroId::PUDGE, 100);
+    hand_item(&mut world, hero, ItemId::SILVER_EDGE, 0);
+    let artifact = bota_core::item_by_key(artifact).unwrap();
+    let enchantment = bota_core::item_by_key(enchantment).unwrap();
+    world.inventory.get_mut(hero).unwrap().neutral = Some(crate::game::NeutralSlot {
+        artifact: crate::game::ItemStack::granted(artifact, SlotId(0), 0, 1),
+        enchantment: crate::game::ItemStack::granted(enchantment, SlotId(0), 0, 1),
+        tier: 4,
+    });
+    if crafted_with_curio {
+        world.neutral_items_rt.curio_boost.push((SlotId(0), 30));
+    }
+    give_mana(&mut world, hero, 500);
+    world.settle();
+    assert!(world.use_item(hero, 0, Target::None, &mut Vec::new()));
+    step_ticks(&mut world, 10);
+    order_attack(&mut world, hero, foe);
+    step_ticks(&mut world, 25);
+    world
+        .modifiers
+        .get(foe)
+        .unwrap()
+        .active()
+        .find(|m| m.kind == ModifierKind::SilverEdgeBreak)
+        .unwrap()
+        .ticks_total
+}
+
+#[test]
+fn silver_edge_break_duration_includes_evolved_item_potency() {
+    assert_eq!(
+        silver_edge_break_ticks("item_mind_breaker", "item_enhancement_evolved", false),
+        Some(180),
+    );
+}
+
+#[test]
+fn silver_edge_break_duration_ignores_held_and_crafted_curio() {
+    for (artifact, crafted_with_curio) in
+        [("item_dormant_curio", false), ("item_mind_breaker", true)]
+    {
+        assert_eq!(
+            silver_edge_break_ticks(artifact, "item_enhancement_brawny", crafted_with_curio),
+            Some(150),
+        );
+    }
 }

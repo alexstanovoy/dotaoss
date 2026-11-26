@@ -787,6 +787,7 @@ pub(crate) fn a_camp_at(world: &mut World, at: Vec2) -> Vec<Entity> {
                 reaggro_block: 0,
                 going_home: false,
                 roused_by: None,
+                fleeing: None,
                 awake: false,
             },
         );

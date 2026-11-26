@@ -97,6 +97,11 @@ fn chaos_knight_base_stats_and_armageddon_innate() {
         "Armageddon passive speed should drain back to base when stationary"
     );
 
+    let hero = fx.hero;
+    set_ck_skills(&mut fx, hero, 6, 0, 0, 0, 1);
+    assert!(cast_ck(&mut fx, hero, PHANTASM, Target::None));
+    fx.step(20);
+
     // Active Armageddon charges forward, deals instant attack to enemy in path, and can be cancelled.
     let foe_pos = fx.pos(fx.foe);
     let hp_before = fx.hp(fx.foe);
@@ -364,6 +369,11 @@ fn chaos_knight_p0_p1_order_cast_strong_illusions_and_bkb_linkens() {
     let (hero, foe) = (fx.hero, fx.foe);
     set_ck_skills(&mut fx, hero, 18, 4, 4, 4, 3);
 
+    assert!(cast_ck(&mut fx, hero, PHANTASM, Target::None));
+    assert!(stats_of(&fx.world, hero).out_of_world);
+    assert!(stats_of(&fx.world, hero).invulnerable);
+    fx.step(20);
+
     // P0 #1: ARMAGEDDON and ARMAGEDDON_END are castable through real Order::Cast (not hidden).
     let foe_pos = fx.pos(foe);
     fx.cast(0, ARMAGEDDON, Target::Pos(foe_pos));
@@ -374,11 +384,7 @@ fn chaos_knight_p0_p1_order_cast_strong_illusions_and_bkb_linkens() {
     assert!(!fx.has_effect(hero, EffectId::ARMAGEDDON_CHARGE));
     assert!(!stats_of(&fx.world, hero).phased);
 
-    // P1 #2 + P2 #3: Phantasm banishes CK during split and spawns Strong Illusions that survive kill_illusion.
-    assert!(cast_ck(&mut fx, hero, PHANTASM, Target::None));
-    assert!(stats_of(&fx.world, hero).out_of_world);
-    assert!(stats_of(&fx.world, hero).invulnerable);
-    fx.step(20);
+    // P1 #2 + P2 #3: Phantasm spawns Strong Illusions that survive kill_illusion.
     let ills = ck_illusions(&fx, hero);
     assert_eq!(ills.len(), 3);
     let ill0 = ills[0];
@@ -421,4 +427,32 @@ fn chaos_knight_p0_p1_order_cast_strong_illusions_and_bkb_linkens() {
         linkens_cd, 0,
         "Refused Reality Rift on BKB target must not pop Linken's Sphere"
     );
+}
+
+#[test]
+fn armageddon_is_refreshed_and_spent_once_per_phantasm() {
+    let mut fx = ck_fixture(350);
+    let hero = fx.hero;
+    let target = Target::Pos(fx.pos(fx.foe));
+    set_ck_skills(&mut fx, hero, 6, 0, 0, 0, 1);
+
+    assert!(!cast_ck(&mut fx, hero, ARMAGEDDON, target));
+    assert!(cast_ck(&mut fx, hero, PHANTASM, Target::None));
+    fx.step(20);
+    assert!(cast_ck(&mut fx, hero, ARMAGEDDON, target));
+    assert!(cast_ck(&mut fx, hero, ARMAGEDDON_END, Target::None));
+
+    fx.world.abilities.get_mut(hero).unwrap().slots[usize::from(ARMAGEDDON)].cooldown = 0;
+    assert!(!cast_ck(&mut fx, hero, ARMAGEDDON, target));
+
+    let book = fx.world.abilities.get_mut(hero).unwrap();
+    book.slots[usize::from(ARMAGEDDON)].cooldown = 900;
+    book.slots[usize::from(PHANTASM)].cooldown = 0;
+    assert!(cast_ck(&mut fx, hero, PHANTASM, Target::None));
+    assert_eq!(
+        fx.world.abilities.get(hero).unwrap().slots[usize::from(ARMAGEDDON)].cooldown,
+        0
+    );
+    fx.step(20);
+    assert!(cast_ck(&mut fx, hero, ARMAGEDDON, target));
 }

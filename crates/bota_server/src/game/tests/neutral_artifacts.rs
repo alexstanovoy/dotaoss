@@ -1262,3 +1262,107 @@ fn artifact09_weighted_dice_real_creep_last_hits_roll_bounty_twice_through_world
         "at least one real creep last hit must strictly beat the first bounty roll (would fail if roll_count were unwired)"
     );
 }
+
+#[test]
+fn safety_bubble_absorbs_amplified_damage_on_an_illusion() {
+    let mut world = duel_world(true, 19);
+    start_game(&mut world);
+    duel_at_river(&mut world);
+    let hero = hero_of(&world, RADIANT);
+    let enemy = hero_of(&world, DIRE);
+    let bubble = item_by_key("item_safety_bubble").unwrap();
+    world.inventory.get_mut(hero).unwrap().neutral = Some(crate::game::NeutralSlot {
+        artifact: ItemStack::granted(bubble, RADIANT, 0, 1),
+        enchantment: ItemStack::granted(bubble, RADIANT, 0, 1),
+        tier: 2,
+    });
+    world.make_rune_illusions(hero);
+    world.settle();
+    let illusion = world
+        .entities
+        .iter()
+        .find(|&unit| world.illusion.get(unit).is_some_and(|i| i.of == hero))
+        .unwrap();
+    let incoming = world.stats.get(illusion).unwrap().damage_taken_bp;
+    assert!(incoming > rules::NOMINAL_BP);
+
+    let damage = 5;
+    world.push_hit(Some(enemy), illusion, damage, DamageKind::Pure, None);
+    world.step();
+    let left = world
+        .neutral_items_rt
+        .safety_bubbles
+        .iter()
+        .find(|entry| entry.entity == illusion)
+        .unwrap()
+        .left;
+    assert_eq!(
+        left,
+        value(bubble, "shield") - damage * incoming / rules::NOMINAL_BP
+    );
+}
+
+fn mind_breaker_silence_ticks(
+    enchantment: &str,
+    curio: bool,
+    potency: Option<bota_core::ItemPotency>,
+) -> Option<u32> {
+    let mut world = duel_world(true, 19);
+    start_game(&mut world);
+    duel_at_river(&mut world);
+    let attacker = hero_of(&world, RADIANT);
+    let victim = hero_of(&world, DIRE);
+    let item = item_by_key("item_mind_breaker").unwrap();
+    let enchantment = item_by_key(enchantment).unwrap();
+    world.inventory.get_mut(attacker).unwrap().neutral = Some(crate::game::NeutralSlot {
+        artifact: ItemStack::granted(item, RADIANT, 0, 1),
+        enchantment: ItemStack::granted(enchantment, RADIANT, 0, 1),
+        tier: 4,
+    });
+    if curio {
+        world.neutral_items_rt.curio_boost.push((RADIANT, 30));
+    }
+    world.refresh_stats_of(attacker);
+    let mut attack = crate::game::InstantAttackSpec::with_procs(attacker, victim);
+    attack.can_miss = false;
+    attack.item_potency = potency;
+    world.perform_instant_attack(attack);
+    world.step();
+
+    world
+        .modifiers
+        .get(victim)
+        .unwrap()
+        .active()
+        .find(|m| m.inflictor == Some(Inflictor::Item(item)))
+        .unwrap()
+        .ticks_total
+}
+
+#[test]
+fn evolved_scales_mind_breaker_silence() {
+    assert_eq!(
+        mind_breaker_silence_ticks("item_enhancement_evolved", false, None),
+        Some(72),
+    );
+}
+
+#[test]
+fn curio_and_evolved_multiply_mind_breaker_silence() {
+    assert_eq!(
+        mind_breaker_silence_ticks("item_enhancement_evolved", true, None),
+        Some(94),
+    );
+}
+
+#[test]
+fn curio_and_explicit_attack_potency_multiply_mind_breaker_silence() {
+    assert_eq!(
+        mind_breaker_silence_ticks(
+            "item_enhancement_brawny",
+            true,
+            Some(bota_core::ItemPotency::from_percent(50)),
+        ),
+        Some(39),
+    );
+}

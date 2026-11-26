@@ -4,7 +4,7 @@
 //! do not edit by hand; a correction belongs in the tool's override list
 //! (`tools/import_map/src/overrides.rs`).
 //! Map package SHA-256: 7fc24ff13fcbe6840e5b9d76beb23f681368ecd2aa8b32a1e31e3cda959bd304/342c92bdfe0506d567822fc1e0c83dd2bdee1a675d9dd4c29b36eac209009179.
-//! Read from client 6989 (Nov 20 2026).
+//! Read from client 6997 (Nov 25 2026).
 
 use bota_proto::{Team, Vec2};
 
@@ -271,10 +271,10 @@ pub const DIRE_CREEP_SPAWNS: [Vec2; 3] = [
     Vec2::from_ints(15488, 12864),
 ];
 
-/// Where the top lane bends: live 7.42 side-lane corner apex (midpoint of Radiant `(3171, 14437)` and Dire `(3348, 14717)`).
+/// Where the top lane bends: a hand-chosen corner ([`LANE_BENDS`] of the tool's overrides), not an entity.
 pub const TOP_CORNER: Vec2 = Vec2::from_ints(3260, 14580);
 
-/// Where the bottom lane bends: live 7.42 side-lane corner apex (midpoint of Radiant `(14963, 3553)` and Dire `(14822, 3406)`).
+/// Where the bottom lane bends: a hand-chosen corner ([`LANE_BENDS`] of the tool's overrides), not an entity.
 pub const BOT_CORNER: Vec2 = Vec2::from_ints(14890, 3480);
 
 /// Every camp, in the order of its spawner's map editor id: its `npc_dota_neutral_spawner` (`origin`, `NeutralType`, `AggroType` 1 for pullable, `MinSpawnType` and `MaxSpawnType` the rosters drawn from, 7 for a flooded camp's amphibians, `MaxUpgradeCount` the evolutions) and the box of its spawn volume, the `trigger_multiple` the spawner names: the volume's hull corners about its origin, least and greatest.

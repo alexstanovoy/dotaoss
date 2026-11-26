@@ -65,6 +65,8 @@ pub struct Landed {
     pub critical: bool,
     /// True only when Chaos Knight's Chaos Strike was the winning critical strike on this blow.
     pub chaos_strike: bool,
+    /// Item potency at the attack point.
+    pub item_potency: ItemPotency,
     /// What the attack's item procs let loose where it landed: its own blow only.
     pub riders: Riders,
     /// What lifesteal heals a share of: the blow after armor and resistance,
@@ -731,6 +733,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             reflected: blow.reflected,
             critical: blow.category == Category::Critical,
             chaos_strike: blow.chaos_strike,
+            item_potency: blow.laid.potency,
             riders: blow.riders,
             stolen: if blow.no_lifesteal { 0 } else { stolen },
             dealt,

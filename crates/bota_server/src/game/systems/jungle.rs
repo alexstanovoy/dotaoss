@@ -6,7 +6,7 @@ use bota_core::{
 };
 use bota_proto::{Team, UnitKind, Vec2};
 
-use crate::game::{Entity, Landed, Purpose, Spots, UnitOrder, World};
+use crate::game::{Entity, Landed, NeutralAi, Purpose, Spots, UnitOrder, World};
 
 impl World {
     /// Fills every unblocked camp on the minute mark: a dry camp with a
@@ -100,7 +100,7 @@ impl World {
         let held = own.iter().any(|beast| {
             self.neutral_ai
                 .get(*beast)
-                .is_some_and(|ai| ai.awake || ai.going_home)
+                .is_some_and(|ai| ai.awake || ai.going_home || ai.fleeing.is_some())
         });
         let blocked = self.entities.iter().any(|other| {
             !own.contains(&other) && self.alive(other) && self.blocks_camp(other, spawn_box)
@@ -212,29 +212,10 @@ impl World {
                 .neutral
                 .get(entity)
                 .map_or(&bota_core::JUNGLE_HOME, |kind| kind.neutral().home);
-            let guard = rules::units(policy.guard);
-            let back = rules::units(policy.back);
-            ai.reaggro_block = ai.reaggro_block.saturating_sub(1);
-            if ai.going_home {
-                ai.awake = false;
-                if at.within(home.home, back) {
-                    ai.going_home = false;
-                    ai.leash_left = policy.window;
-                    self.set_order(entity, UnitOrder::Idle);
-                } else {
-                    self.set_order(entity, UnitOrder::Move { pos: home.home });
-                }
+            if let Some(order) = self.neutral_retreat_order(&mut ai, policy, at, home.home) {
+                self.set_order(entity, order);
                 self.neutral_ai.insert(entity, ai);
                 continue;
-            }
-            if at.within(home.home, guard) {
-                ai.leash_left = policy.window;
-            } else {
-                ai.leash_left = ai.leash_left.saturating_sub(1);
-                if ai.leash_left == 0 {
-                    ai.going_home = true;
-                    ai.reaggro_block = policy.reaggro_block;
-                }
             }
             // Asleep it wakes by day for what comes right up to it; from
             // further off, and at night from anywhere, nothing but a blow
@@ -260,6 +241,43 @@ impl World {
         wakers.clear();
         self.jungle_spots = wakers;
         self.recycle_entity_snapshot(entities);
+    }
+
+    fn neutral_retreat_order(
+        &self,
+        ai: &mut NeutralAi,
+        policy: &bota_core::HomeDef,
+        at: Vec2,
+        home: Vec2,
+    ) -> Option<UnitOrder> {
+        let back = rules::units(policy.back);
+        ai.reaggro_block = ai.reaggro_block.saturating_sub(1);
+        if ai.going_home {
+            ai.awake = false;
+            if at.within(home, back) {
+                ai.going_home = false;
+                ai.leash_left = policy.window;
+                return Some(UnitOrder::Idle);
+            }
+            return Some(UnitOrder::Move { pos: home });
+        }
+        if at.within(home, rules::units(policy.guard)) {
+            ai.leash_left = policy.window;
+        } else {
+            ai.leash_left = ai.leash_left.saturating_sub(1);
+            if ai.leash_left == 0 {
+                ai.going_home = true;
+                ai.reaggro_block = policy.reaggro_block;
+            }
+        }
+        let (destination, until) = ai.fleeing?;
+        if !ai.going_home && self.tick < until && !at.within(destination, back) {
+            return Some(UnitOrder::Move { pos: destination });
+        }
+        ai.fleeing = None;
+        ai.going_home = true;
+        ai.reaggro_block = policy.reaggro_block;
+        Some(UnitOrder::Move { pos: home })
     }
 
     /// Lays out every live, placed entity of a side other than the neutrals':
@@ -328,6 +346,15 @@ impl World {
                 .neutral
                 .get(blow.target)
                 .map_or(&bota_core::JUNGLE_HOME, |kind| kind.neutral().home);
+            if self.modifiers.get(by).is_some_and(|mods| {
+                mods.active()
+                    .any(|m| matches!(m.kind, bota_core::ModifierKind::SmokeOfDeceit { .. }))
+            }) {
+                if blow.amount > 0 && !blow.removal && self.foes(by, blow.target) {
+                    self.flee_smoked_attacker(blow.target, here, there, policy);
+                }
+                continue;
+            }
             if !here.within(there, rules::units(policy.damage_aggro_range)) {
                 continue;
             }
@@ -344,7 +371,7 @@ impl World {
                 let Some(mut ai) = self.neutral_ai.get(beast).copied() else {
                     continue;
                 };
-                if ai.reaggro_block > 0 || !self.alive(beast) {
+                if ai.reaggro_block > 0 || ai.fleeing.is_some() || !self.alive(beast) {
                     continue;
                 }
                 if ai.going_home {
@@ -360,5 +387,28 @@ impl World {
                 self.neutral_ai.insert(beast, ai);
             }
         }
+    }
+
+    fn flee_smoked_attacker(
+        &mut self,
+        creep: Entity,
+        at: Vec2,
+        attacker: Vec2,
+        policy: &bota_core::HomeDef,
+    ) {
+        let Some(mut ai) = self.neutral_ai.get(creep).copied() else {
+            return;
+        };
+        if ai.going_home || ai.fleeing.is_some() || !self.alive(creep) {
+            return;
+        }
+        let away = super::item_wave_c::direction_or_facing(attacker, at, self.facing_of(creep));
+        let destination = bota_core::clamp_to_map(at + away * rules::units(policy.guard));
+        ai.fleeing = Some((destination, self.tick.saturating_add(policy.short_window)));
+        ai.roused_by = None;
+        ai.awake = false;
+        self.neutral_ai.insert(creep, ai);
+        self.target.remove(creep);
+        self.set_order(creep, UnitOrder::Move { pos: destination });
     }
 }

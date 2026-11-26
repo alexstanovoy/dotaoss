@@ -359,7 +359,11 @@ impl World {
         demoted: Option<Entity>,
         candidates: &Candidates,
     ) -> Option<Entity> {
-        if self.neutral_ai.get(entity).is_some_and(|ai| ai.going_home) {
+        if self
+            .neutral_ai
+            .get(entity)
+            .is_some_and(|ai| ai.going_home || ai.fleeing.is_some())
+        {
             return None;
         }
         // A disarmed neutral cannot be aggroed.
@@ -369,13 +373,8 @@ impl World {
         if let Some(ward) = self.ward_before_chase(entity, candidates) {
             return Some(ward);
         }
-        if let Some(mut ai) = self.neutral_ai.get(entity).copied()
-            && let Some(by) = ai.roused_by.take()
-        {
-            self.neutral_ai.insert(entity, ai);
-            if self.alive(by) && self.team.get(by) != self.team.get(entity) {
-                return Some(by);
-            }
+        if let Some(rouser) = self.take_neutral_rouser(entity) {
+            return Some(rouser);
         }
         // Asleep, it takes nothing on however near it stands.
         if self.neutral_ai.get(entity).is_some_and(|ai| !ai.awake) {
@@ -422,6 +421,11 @@ impl World {
             }
         }
         self.select_target(entity, candidates)
+    }
+
+    fn take_neutral_rouser(&mut self, entity: Entity) -> Option<Entity> {
+        let by = self.neutral_ai.get_mut(entity)?.roused_by.take()?;
+        (self.alive(by) && self.team.get(by) != self.team.get(entity)).then_some(by)
     }
 
     /// Whether what a lane creep is set on stands further than

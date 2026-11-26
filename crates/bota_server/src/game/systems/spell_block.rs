@@ -75,12 +75,13 @@ impl World {
         if ability == AbilityId::VOID && self.has_shard(caster) {
             return Some(false);
         }
+        let def = ability_def(ability)?;
         let Target::Unit(id) = target else {
-            return (ability == AbilityId::SINISTER_GAZE && self.has_scepter(caster))
-                .then_some(false);
+            return ((matches!(target, Target::Pos(_)) && def.point_or_unit)
+                || (ability == AbilityId::SINISTER_GAZE && self.has_scepter(caster)))
+            .then_some(false);
         };
         let on = self.of_wire(id).filter(|on| self.alive(*on))?;
-        let def = ability_def(ability)?;
         let (Some(side), Some(kind)) = (self.team.get(caster).copied(), self.kind.get(on).copied())
         else {
             return None;

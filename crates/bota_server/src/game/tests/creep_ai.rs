@@ -737,6 +737,7 @@ fn the_jungle_pays_a_courier_no_mind_but_the_other_side_does_not() {
             reaggro_block: 0,
             going_home: false,
             roused_by: None,
+            fleeing: None,
             awake: true,
         },
     );
@@ -859,5 +860,64 @@ fn every_swing_from_high_ground_pulls_the_creeps_that_see_it() {
     assert!(
         pulled,
         "once its first strike shows it, the next swing pulls the creep"
+    );
+}
+
+#[test]
+fn a_neutral_damaged_by_a_smoked_attacker_flees_then_returns_home() {
+    let mut world = World::new();
+    world.tick = world.schedule().horn;
+    let home = Vec2::from_ints(5000, 5000);
+    let hero = hero_at(&mut world, home - Vec2::from_ints(90, 0));
+    let camp = a_camp_at(&mut world, home);
+    let creep = camp[0];
+    world.settle();
+    world.put_modifier(
+        hero,
+        crate::game::Modifier::new(
+            bota_core::ModifierKind::SmokeOfDeceit {
+                move_pct: 15,
+                break_radius: 1025,
+            },
+            Some(hero),
+            Some(bota_proto::Inflictor::Item(
+                bota_proto::ItemId::SMOKE_OF_DECEIT,
+            )),
+            Some(450),
+        ),
+    );
+    world.refresh_stats_of(hero);
+    world.set_order(
+        hero,
+        UnitOrder::Attack {
+            target: creep,
+            last_seen: home,
+        },
+    );
+    for _ in 0..60 {
+        world.step();
+        if world.neutral_ai.get(creep).unwrap().fleeing.is_some() {
+            break;
+        }
+    }
+    assert!(world.neutral_ai.get(creep).unwrap().fleeing.is_some());
+    assert!(world.has_effect(hero, bota_proto::EffectId::RUNE_DISGUISE));
+    assert!(world.neutral_ai.get(camp[1]).unwrap().fleeing.is_none());
+    assert_eq!(world.target_of(creep), None);
+    world.set_order(hero, UnitOrder::Stand);
+    run(&mut world, 12);
+    assert!(world.pos(creep).unwrap().x > home.x);
+    assert_eq!(world.target_of(creep), None);
+    run(
+        &mut world,
+        rules::NEUTRAL_SHORT_WINDOW + rules::NEUTRAL_AGGRO_WINDOW,
+    );
+    let ai = world.neutral_ai.get(creep).unwrap();
+    assert!(ai.fleeing.is_none());
+    assert!(
+        world
+            .pos(creep)
+            .unwrap()
+            .within(home, rules::units(rules::NEUTRAL_RETURN))
     );
 }

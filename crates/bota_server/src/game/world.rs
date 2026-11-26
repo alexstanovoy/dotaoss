@@ -1531,7 +1531,6 @@ impl World {
             mana: &mut self.mana,
             night,
             broken_regalia: &self.neutral_items_rt.broken_regalia,
-            curio_boost: &self.neutral_items_rt.curio_boost,
             out_of_lane_creeps: &out_of_lane_creeps,
             only,
         });

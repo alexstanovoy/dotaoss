@@ -1,4 +1,4 @@
-//! Balance constants.
+//! Balance constants for Dota 7.42a (build 6997).
 //!
 //! Time is in ticks unless a doc says milliseconds or seconds, distances in
 //! whole world units. Time constants assume [`TICKS_PER_SECOND`]; the

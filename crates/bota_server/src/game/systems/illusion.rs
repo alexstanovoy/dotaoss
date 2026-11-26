@@ -200,14 +200,22 @@ impl World {
 
     /// Item potency captured at the attack point.
     pub(super) fn item_potency(&self, unit: Entity) -> ItemPotency {
-        if let Some(illusion) = self.illusion.get(unit) {
-            return illusion.item_potency;
-        }
-        if self.wears_illusion(unit) {
-            ItemPotency::ILLUSION
-        } else {
-            ItemPotency::FULL
-        }
+        let base = self.illusion.get(unit).map_or_else(
+            || {
+                if self.wears_illusion(unit) {
+                    ItemPotency::ILLUSION
+                } else {
+                    ItemPotency::FULL
+                }
+            },
+            |illusion| illusion.item_potency,
+        );
+        let bonus = self
+            .stats
+            .get(unit)
+            .map_or(0, |stats| stats.bonus_potency_pct);
+        let total = i32::from(base.basis_points()) + bonus * 100;
+        ItemPotency::from_bp(total.clamp(0, i32::from(u16::MAX)) as u16)
     }
 
     /// An Illusion Rune: two illusions of the hero stand beside it, dealing a

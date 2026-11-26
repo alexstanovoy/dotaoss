@@ -20,21 +20,21 @@ fn reset_hero(world: &mut World, hero: Entity) {
 }
 
 #[test]
-fn dazzle_l1_stats_and_innate_weave_match_742_vpk_and_replay() {
+fn dazzle_l1_stats_and_innate_weave_match_742a_vpk_and_replay() {
     let mut f = HeroTestFixture::new(HeroId::DAZZLE, 500);
     let st = stats_of(&f.world, f.hero);
 
-    // Universal hero (`primary: None`), STR 19, AGI 20, INT 25;
-    // Base HP 162 + 19*22 = 580; Base Mana 75 + 25*12 = 375;
-    // Damage 19..25 + floor(0.45 * 64) = 19..25 + 28 = 47..53 (spread 6);
+    // Universal hero (`primary: None`), STR 19, AGI 20, INT 23;
+    // Base HP 162 + 19*22 = 580; Base Mana 75 + 23*12 = 351;
+    // Damage 19..25 + floor(0.45 * 62) = 19..25 + 27 = 46..52 (spread 6);
     // MS 305, Range 575, Projectile speed 1200, BAT 1700ms.
     assert_eq!(st.primary, None);
     assert_eq!(st.attributes.strength, Fixed::from_int(19));
     assert_eq!(st.attributes.agility, Fixed::from_int(20));
-    assert_eq!(st.attributes.intelligence, Fixed::from_int(25));
+    assert_eq!(st.attributes.intelligence, Fixed::from_int(23));
     assert_eq!(st.max_hp, Fixed::from_int(580));
-    assert_eq!(st.max_mana, Fixed::from_int(375));
-    assert_eq!(st.damage, 47);
+    assert_eq!(st.max_mana, Fixed::from_int(351));
+    assert_eq!(st.damage, 46);
     assert_eq!(st.damage_spread, 6);
     assert_eq!(st.move_speed, Fixed::from_int(305));
     assert_eq!(st.attack_range, Fixed::from_int(575));
@@ -412,5 +412,31 @@ fn nothl_projection_spawns_attackable_physical_body_with_shared_hp_and_supports_
     assert!(
         !f.world.alive(f.hero),
         "Killing the Nothl Projection physical body must kill Dazzle"
+    );
+}
+
+#[test]
+fn patch_742a_shadow_wave_talent_and_projection_shard_ranges() {
+    use bota_core::heroes::dazzle::data::DAZZLE_NOTHL_PROJECTION;
+
+    let mut f = HeroTestFixture::new(HeroId::DAZZLE, 500);
+    f.set_level_and_skills(f.hero, 10, [0; 7]);
+    assert!(f.world.learn_talent(f.hero, TalentSlot(0)));
+    assert_eq!(
+        f.world
+            .ability_cast_range(f.hero, AbilityId::SHADOW_WAVE, 1, true),
+        900
+    );
+
+    grant_shard(&mut f.world, f.hero);
+    assert_eq!(
+        f.world
+            .ability_cast_range(f.hero, AbilityId::NOTHL_PROJECTION, 1, false),
+        650
+    );
+    assert_eq!(
+        f.world
+            .ab_int(f.hero, &DAZZLE_NOTHL_PROJECTION, "leash_start", 0),
+        2050
     );
 }

@@ -325,7 +325,7 @@ fn bloodslinger_reusable_cooldown_and_decaying_slow() {
         world.step();
     }
 
-    // Reusable: still in slot 0 and on ~30s cooldown, paid 75 HP.
+    // Reusable: still in slot 0 and on ~30s cooldown.
     assert_eq!(
         world
             .inventory
@@ -341,7 +341,17 @@ fn bloodslinger_reusable_cooldown_and_decaying_slow() {
         .and_then(|b| b.slots[0])
         .map_or(0, |s| s.cooldown);
     assert!(cd > 25 * rules::TICKS_PER_SECOND, "30s cooldown active");
-    assert!(world.health.get(r).expect("r hp").hp.to_int() < r_hp_before - 50);
+    assert_eq!(
+        bota_core::item_def(ItemId::BLOODSLINGER)
+            .unwrap()
+            .health_cost,
+        100
+    );
+    let paid = r_hp_before - world.health.get(r).expect("r hp").hp.to_int();
+    assert!(
+        (95..=100).contains(&paid),
+        "100 HP cost less passive regeneration: {paid}"
+    );
 
     assert!(has_effect(&world, d, EffectId::BLOODSLINGER_DEBUFF));
     let ms_early = world.stats.get(d).expect("d stats").move_speed.to_int();

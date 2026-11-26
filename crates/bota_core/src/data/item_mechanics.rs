@@ -1952,13 +1952,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..NOTHING
         },
     ),
-    carried_neutral(
-        &ITEM_DORMANT_CURIO,
-        Carried {
-            bonus_potency_pct: int(&ITEM_DORMANT_CURIO, "item_potency"),
-            ..NOTHING
-        },
-    ),
+    neutral_from(&ITEM_DORMANT_CURIO),
     ItemDef {
         aim: Some(Aim::Own),
         immediate: true,

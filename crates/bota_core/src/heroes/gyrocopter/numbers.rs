@@ -1,4 +1,4 @@
-//! Gyrocopter's numbers, as of Dota 7.42: read from
+//! Gyrocopter's numbers, as of Dota 7.42a: read from
 //! `scripts/npc/heroes/npc_dota_hero_gyrocopter.txt` through the generated `data.rs`,
 //! by Dota's keys.
 
@@ -85,7 +85,7 @@ pub const HOMING_MISSILE_SHARD_RADIUS: i32 = GYROCOPTER_HOMING_MISSILE
 
 /// Mana Flak Cannon costs, by level (`50/60/70/80`).
 pub const FLAK_CANNON_MANA: [i32; 4] = ints_of(GYROCOPTER_FLAK_CANNON.mana);
-/// Base ticks between Flak Cannons (`25s`; `-6s` L25R talent).
+/// Base ticks between Flak Cannons (`24s`, reduced by `6s` with the L25R talent).
 pub const FLAK_CANNON_COOLDOWN: [u32; 1] = ticks_of(GYROCOPTER_FLAK_CANNON.cooldown);
 /// Base radius of Flak Cannon (`1050`, widened by AoE).
 pub const FLAK_CANNON_RADIUS: i32 = GYROCOPTER_FLAK_CANNON.value("radius").first().int();

@@ -372,6 +372,20 @@ impl World {
         }
     }
 
+    pub(crate) fn armageddon_available(&self, caster: Entity) -> bool {
+        self.wave5a.armageddon_ready.contains(&caster)
+            && self.entities.iter().any(|illusion| {
+                self.illusion.get(illusion).is_some_and(|i| i.of == caster)
+                    && self.alive(illusion)
+                    && self.modifiers.get(illusion).is_some_and(|mods| {
+                        mods.active().any(|m| {
+                            m.kind == Mk::Illusion
+                                && m.inflictor == Some(Inflictor::Ability(Ab::PHANTASM))
+                        })
+                    })
+            })
+    }
+
     /// Innate active — Armageddon: directional charge forward with nearby illusions, performing
     /// instant attacks against enemies within `hit_radius`.
     pub(crate) fn cast_armageddon(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
@@ -388,6 +402,12 @@ impl World {
         } else {
             to - from
         };
+        if !self.armageddon_available(caster)
+            || self.wave5a.armageddon_charges.len() >= MAX_ARMAGEDDON_UNITS
+        {
+            return false;
+        }
+        self.wave5a.armageddon_ready.retain(|&unit| unit != caster);
         let dur = self.ab_ticks(caster, D_ARMA, "max_charge_time", lvl).max(1);
         let ill_r = units(self.ab_int(caster, D_ARMA, "illusion_radius", lvl));
         let illusions: Vec<Entity> = self
@@ -414,15 +434,13 @@ impl World {
         self.wave5a
             .armageddon_charges
             .retain(|c| c.caster != caster);
-        if self.wave5a.armageddon_charges.len() < MAX_ARMAGEDDON_UNITS {
-            self.wave5a.armageddon_charges.push(ArmageddonCharge {
-                caster,
-                dir,
-                ticks_left: dur.min(u32::from(u16::MAX)) as u16,
-                illusions,
-                hit_targets: Vec::new(),
-            });
-        }
+        self.wave5a.armageddon_charges.push(ArmageddonCharge {
+            caster,
+            dir,
+            ticks_left: dur.min(u32::from(u16::MAX)) as u16,
+            illusions,
+            hit_targets: Vec::new(),
+        });
         true
     }
 
@@ -462,6 +480,19 @@ impl World {
     pub(crate) fn cast_phantasm(&mut self, caster: Entity, lvl: usize) -> bool {
         if !self.alive(caster) {
             return false;
+        }
+        self.cast_armageddon_end(caster);
+        if let Some(armageddon) = self
+            .abilities
+            .get_mut(caster)
+            .and_then(|book| book.slots.iter_mut().find(|slot| slot.id == Ab::ARMAGEDDON))
+        {
+            armageddon.cooldown = 0;
+            if !self.wave5a.armageddon_ready.contains(&caster)
+                && self.wave5a.armageddon_ready.len() < MAX_ARMAGEDDON_UNITS
+            {
+                self.wave5a.armageddon_ready.push(caster);
+            }
         }
         self.dispel(caster, WorldDispel::Debuffs, DispelPower::Basic);
         self.disjoint(caster);

@@ -1,4 +1,4 @@
-//! Juggernaut (`npc_dota_hero_juggernaut`) Dota 7.42 end-to-end tests.
+//! Juggernaut (`npc_dota_hero_juggernaut`) Dota 7.42a end-to-end tests.
 
 use bota_core::{Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, HeroId, TalentSlot, Target, Team, Vec2};
@@ -325,7 +325,7 @@ fn bladeform_innate_stack_gain_agi_and_ms_scaling_damage_linger_and_l10_talent()
     let agi_0 = stats_of(&f.world, f.hero).attributes.agility;
     let ms_0 = stats_of(&f.world, f.hero).move_speed;
 
-    // Every 2.0s (60 ticks) out of combat, Juggernaut gains 1 Bladeform stack (up to 10).
+    // Every 2.0s (60 ticks) out of combat, Juggernaut gains 1 Bladeform stack (up to 12).
     f.step(120); // 2 stacks
     assert!(f.has_effect(f.hero, EffectId::BLADEFORM));
     let st_2 = stats_of(&f.world, f.hero);
@@ -469,4 +469,25 @@ fn omnislash_invulnerability_dispel_jumps_early_end_linkens_and_l25_duration_tal
         ),
         135
     );
+}
+
+#[test]
+fn bladeform_stops_at_twelve_stacks() {
+    let mut f = jugg_arena(1500);
+    f.step(13 * 60);
+    let hold = f
+        .world
+        .modifiers
+        .get(f.hero)
+        .unwrap()
+        .active()
+        .find_map(|held| match held.kind {
+            ModifierKind::Stacks {
+                effect: EffectId::BLADEFORM,
+                stacks,
+                ..
+            } => Some(stacks),
+            _ => None,
+        });
+    assert_eq!(hold, Some(12));
 }

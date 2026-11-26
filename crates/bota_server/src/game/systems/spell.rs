@@ -8,11 +8,11 @@
 //! [`spell_call`](super::spell_call).
 
 use bota_core::{
-    Act, ModifierKind, NeutralAbility, Shared, Spell, Then, at_level, rules, ticks_of_ms,
+    Act, Eggs, ModifierKind, NeutralAbility, Shared, Spell, Then, at_level, rules, ticks_of_ms,
 };
-use bota_proto::{Inflictor, Target};
+use bota_proto::{Angle, DamageKind, EffectId, Inflictor, Target};
 
-use crate::game::{Entity, Modifier, World};
+use crate::game::{Entity, Level, Modifier, World};
 
 /// Who casts what, at which level.
 #[derive(Clone, Copy)]
@@ -50,6 +50,7 @@ impl World {
         let went = match act {
             Act::Grab(spec) => self.start_grab(cast, spec, target),
             Act::Roar(spec) => self.start_roar(cast, spec),
+            Act::Eggs(eggs) => self.lay_radigull_eggs(cast, eggs, target),
             Act::Stomp { .. } => self.stomp(cast, act),
             Act::Bolt { .. } => self.bolt(cast, act, target),
             Act::Chain { .. } => self.chain_lightning(cast, act, target),
@@ -74,6 +75,87 @@ impl World {
             self.hold_others(caster, shared);
         }
         went
+    }
+
+    fn lay_radigull_eggs(&mut self, cast: Cast, eggs: Eggs, target: Target) -> bool {
+        let Some((from, to, _)) =
+            self.validate_point_cast(cast.caster, cast.ability.id(), target, None)
+        else {
+            return false;
+        };
+        let facing = bota_core::facing_towards(from, to);
+        let count = eggs.count.clamp(1, 2);
+        for index in 0..count {
+            let offset = (2 * index + 1 - count) * eggs.spread_degrees * 65_536 / 720;
+            let direction = Angle {
+                brads: facing.brads.wrapping_add(offset as u16),
+            };
+            let pos = bota_core::clamp_to_map(bota_core::point_ahead(
+                from,
+                direction,
+                rules::units(eggs.distance),
+            ));
+            let egg = self.spawn_timed_summon(
+                cast.caster,
+                cast.ability.id(),
+                &bota_core::GROUND_ITEM,
+                pos,
+                ticks_of_ms(eggs.fuse_ms),
+                None,
+                4,
+            );
+            self.level.insert(egg, Level(cast.level));
+        }
+        true
+    }
+
+    pub(crate) fn on_radigull_egg_lapsed(&mut self, egg: Entity) {
+        let ability = NeutralAbility::Eggstremism;
+        let Some(owner) = self
+            .timed_summons
+            .iter()
+            .find(|s| s.entity == egg && s.ability == ability.id())
+            .map(|s| s.owner)
+        else {
+            return;
+        };
+        let (Some(at), Some(&Level(level))) = (self.pos(egg), self.level.get(egg)) else {
+            return;
+        };
+        let Spell::Cast {
+            act: Act::Eggs(eggs),
+            ..
+        } = *ability.spell()
+        else {
+            return;
+        };
+        let source = self.entities.contains(owner).then_some(owner);
+        let inflictor = Some(Inflictor::Ability(ability.id()));
+        let reach = self.widened_of(owner, at_level(&eggs.radius, level));
+        for foe in self.foes_within(egg, at, reach) {
+            if !self.spell_reaches(ability.id(), foe) {
+                continue;
+            }
+            self.push_hit(
+                source,
+                foe,
+                at_level(&eggs.damage, level),
+                DamageKind::Magical,
+                inflictor,
+            );
+            self.put_modifier(
+                foe,
+                Modifier::new(
+                    ModifierKind::Control {
+                        control: bota_core::Control::Silence,
+                        effect: EffectId::SILENCED,
+                    },
+                    source,
+                    inflictor,
+                    Some(ticks_of_ms(eggs.silence_ms)),
+                ),
+            );
+        }
     }
 
     /// Puts the spell's own modifier on an entity for `ms`, with `amount`

@@ -1436,3 +1436,142 @@ fn a_wild_satyr_tormenter_can_cast_shockwave_on_the_hero_it_fights() {
         60 * rules::TICKS_PER_SECOND
     ));
 }
+
+#[test]
+fn radigull_eggs_explode_after_75_ticks_and_only_while_intact() {
+    let mut world = day();
+    let ability = NeutralAbility::Eggstremism;
+    let radigull = world.spawn_neutral(NeutralKind::Radigull, CAMP, u8::MAX, 0);
+    let hero = seated_hero(&mut world, CAMP + Vec2::from_ints(310, 0), HeroId::PUDGE);
+    world.neutral_ai.remove(radigull);
+    world.set_order(radigull, UnitOrder::Stand);
+    world.settle();
+
+    assert!(world.cast_spell(radigull, ability, 1, Target::Unit(wire_id(hero))));
+    let fuse = world.tick + 75;
+    let eggs: Vec<_> = world
+        .timed_summons
+        .iter()
+        .map(|summon| summon.entity)
+        .collect();
+    assert_eq!(eggs.len(), 2);
+    attack_click(&mut world, eggs[0]);
+    for _ in 0..40 {
+        if !world.alive(eggs[0]) {
+            break;
+        }
+        world.step();
+    }
+    assert!(!world.alive(eggs[0]), "an attack destroys the egg");
+    world.set_order(hero, UnitOrder::Stand);
+    assert!(world.alive(eggs[1]));
+    let before = world.health.get(hero).unwrap().hp;
+    let ticks_before_fuse = fuse - world.tick - 1;
+    run(&mut world, ticks_before_fuse);
+    assert!(world.alive(eggs[1]));
+    assert_eq!(world.health.get(hero).unwrap().hp, before);
+
+    let damage = world
+        .step()
+        .into_iter()
+        .filter(|event| {
+            matches!(event.kind(), EventKind::Damaged {
+            target, inflictor: Some(Inflictor::Ability(id)), ..
+        } if target == wire_id(hero) && id == ability.id())
+        })
+        .count();
+    assert!(!world.alive(eggs[1]));
+    assert_eq!(damage, 1);
+    assert!(world.silenced(hero));
+}
+
+#[test]
+fn controlled_radigull_can_cast_eggstremism_at_a_point() {
+    let mut world = day();
+    seated_hero(&mut world, CAMP + Vec2::from_ints(-300, 0), HeroId::PUDGE);
+    let radigull = world.spawn_neutral(NeutralKind::Radigull, CAMP, u8::MAX, 0);
+    world.neutral_ai.remove(radigull);
+    world.set_team(radigull, Team::Radiant);
+    world.owner.insert(radigull, SlotId(0));
+    world.settle();
+
+    let point = CAMP + Vec2::from_ints(310, 0);
+    advance_validated(
+        &mut world,
+        Some(radigull),
+        bota_proto::Order::Cast {
+            slot: bota_proto::AbilitySlot(0),
+            target: Target::Pos(point),
+        },
+    );
+    assert!(until_cast(
+        &mut world,
+        radigull,
+        NeutralAbility::Eggstremism,
+        30
+    ));
+    assert_eq!(world.timed_summons.len(), 2);
+}
+
+#[test]
+fn radigull_egg_blasts_use_the_casters_area_bonus() {
+    for widened in [false, true] {
+        let mut world = day();
+        let radigull = world.spawn_neutral(NeutralKind::Radigull, CAMP, u8::MAX, 0);
+        world.neutral_ai.remove(radigull);
+        world.set_order(radigull, UnitOrder::Stand);
+        if widened {
+            world.inventory.insert(
+                radigull,
+                crate::game::Inventory::empty(rules::INVENTORY_SLOTS),
+            );
+            super::hero_harness::give_item(
+                &mut world,
+                radigull,
+                SlotId(0),
+                bota_proto::ItemId::CHASM_STONE,
+            );
+        }
+        world.settle();
+        let ability = NeutralAbility::Eggstremism;
+        assert!(world.cast_spell(
+            radigull,
+            ability,
+            1,
+            Target::Pos(CAMP + Vec2::from_ints(310, 0))
+        ));
+        let egg = world.timed_summons[0].entity;
+        let at = world.pos(egg).unwrap() + Vec2::from_ints(175, 0);
+        let hero = bystander(&mut world, at);
+        world.settle();
+        let before = health_of(&world, hero);
+        run(&mut world, 75);
+        assert_eq!(health_of(&world, hero) < before, widened);
+    }
+}
+
+#[test]
+fn thunderhide_slam_slows_heroes_and_creeps_for_sixty_ticks() {
+    let mut world = day();
+    let caster = world.spawn_neutral(NeutralKind::BigThunderLizard, CAMP, 1, 0);
+    let hero = bystander(&mut world, CAMP + Vec2::from_ints(80, 50));
+    let creep = world.spawn_unit(
+        &bota_core::MELEE_CREEP,
+        Team::Radiant,
+        CAMP + Vec2::from_ints(80, -50),
+    );
+    world.settle();
+    let slam = NeutralAbility::Slam;
+    assert!(world.cast_spell(caster, slam, 1, Target::None));
+
+    for unit in [hero, creep] {
+        let slow = world
+            .modifiers
+            .get(unit)
+            .unwrap()
+            .active()
+            .find(|m| m.inflictor == Some(Inflictor::Ability(slam.id())))
+            .unwrap();
+        assert_eq!(slow.ticks_left, Some(60));
+    }
+}

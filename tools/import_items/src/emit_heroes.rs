@@ -28,7 +28,7 @@ pub fn tables(source: &HeroSource) -> Result<HeroTables, String> {
     for hero in &heroes {
         hero_files.push((hero.key.clone(), hero_file(&source.build, hero)?));
     }
-    let shared_talents = shared_talents_file(&source.build, &heroes)?;
+    let shared_talents = shared_talents_file(source, &heroes)?;
     Ok(HeroTables {
         heroes: hero_files,
         shared_talents,
@@ -57,8 +57,8 @@ fn hero_file(build: &str, hero: &Hero) -> Result<String, String> {
     Ok(out)
 }
 
-fn shared_talents_file(build: &str, heroes: &[Hero]) -> Result<String, String> {
-    let mut out = shared_header(build);
+fn shared_talents_file(source: &HeroSource, heroes: &[Hero]) -> Result<String, String> {
+    let mut out = shared_header(&source.build);
     let mut written: Vec<&str> = Vec::new();
     for hero in heroes {
         for ability in &hero.shared_talents {
@@ -68,6 +68,14 @@ fn shared_talents_file(build: &str, heroes: &[Hero]) -> Result<String, String> {
             written.push(&ability.key);
             write_ability(&mut out, ability)?;
         }
+    }
+    // Centaur's new shared talent is available before Centaur joins the roster.
+    let centaur_regen = "special_bonus_hp_regen_4_5";
+    if !written.contains(&centaur_regen)
+        && let Some(block) = source.shared_ability(centaur_regen)
+    {
+        write_ability(&mut out, &crate::ability::read(centaur_regen, block, &[])?)?;
+        written.push(centaur_regen);
     }
     let rows: String = written
         .iter()

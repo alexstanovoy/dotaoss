@@ -75,18 +75,14 @@ mod tests {
         assert_eq!(storm_bolt_speed(false), 1000);
         assert_eq!(storm_bolt_speed(true), 1300);
 
-        // Level 1: (0.08 + 0.02 * 1) = 0.10/STR -> 0.10 * 24 = 2.4 -> 2
-        assert_eq!(wrath_of_god_per_strength_milli(1), 100);
-        assert_eq!(wrath_of_god_damage(Fixed::from_int(24), 1), 2);
-        // Level 2: 0.12/STR -> 0.12 * 27.5 = 3.3 -> 3
-        assert_eq!(wrath_of_god_per_strength_milli(2), 120);
-        assert_eq!(wrath_of_god_damage(Fixed::from_ratio(275, 10), 2), 3);
-        // Level 6: 0.20/STR -> 0.20 * 41.5 = 8.3 -> 8
-        assert_eq!(wrath_of_god_per_strength_milli(6), 200);
+        assert_eq!(wrath_of_god_per_strength_milli(1), 160);
+        assert_eq!(wrath_of_god_damage(Fixed::from_int(24), 1), 3);
+        assert_eq!(wrath_of_god_per_strength_milli(2), 170);
+        assert_eq!(wrath_of_god_damage(Fixed::from_ratio(275, 10), 2), 4);
+        assert_eq!(wrath_of_god_per_strength_milli(6), 210);
         assert_eq!(wrath_of_god_damage(Fixed::from_ratio(415, 10), 6), 8);
-        // Level 25: (0.08 + 0.02 * 25) = 0.58/STR -> 108 * 0.58 = 62.64 -> 62
-        assert_eq!(wrath_of_god_per_strength_milli(25), 580);
-        assert_eq!(wrath_of_god_damage(Fixed::from_int(108), 25), 62);
+        assert_eq!(wrath_of_god_per_strength_milli(25), 400);
+        assert_eq!(wrath_of_god_damage(Fixed::from_int(108), 25), 43);
 
         assert_eq!(SVEN_TALENTS[0], Talent::GodsStrengthSlowResist);
         assert_eq!(SVEN_TALENTS[7], Talent::GodsStrengthDamage);

@@ -177,7 +177,7 @@ pub struct Carried {
     pub primary_stat: i32,
     /// Bonus to all three attributes for Universal heroes (Evolved neutral enchantment).
     pub primary_stat_universal: i32,
-    /// Percent bonus item potency (Evolved neutral enchantment, Dormant Curio).
+    /// Percent bonus attack Item Potency from Evolved.
     pub bonus_potency_pct: i32,
     /// Percent added to outgoing debuff durations (Timeless neutral enchantment).
     pub debuff_amp_pct: i32,

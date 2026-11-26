@@ -7,7 +7,7 @@ use crate::dec;
 use crate::item::Item;
 
 /// The patch bota plays.
-pub const PATCH: &str = "7.42";
+pub const PATCH: &str = "7.42a";
 
 /// What an override sets.
 #[derive(Clone, Copy, Debug)]

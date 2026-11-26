@@ -1,4 +1,4 @@
-//! Necrophos's numbers, as of Dota 7.42: read from
+//! Necrophos's numbers, as of Dota 7.42a: read from
 //! `scripts/npc/heroes/npc_dota_hero_necrolyte.txt` through the generated `data.rs`,
 //! by Dota's keys.
 
@@ -69,7 +69,7 @@ pub const HEARTSTOPPER_TICK_TICKS: u32 = crate::rules::TICKS_PER_SECOND / 5;
 
 /// Mana Reaper's Scythe costs, by level (`250/375/500`).
 pub const REAPERS_SCYTHE_MANA: [i32; 3] = ints_of(NECROLYTE_REAPERS_SCYTHE.mana);
-/// Ticks between Reaper's Scythes (`100s`).
+/// Ticks between Reaper's Scythes (`95s`).
 pub const REAPERS_SCYTHE_COOLDOWN: [u32; 1] = ticks_of(NECROLYTE_REAPERS_SCYTHE.cooldown);
 /// Milliseconds of Reaper's Scythe's cast point (`450ms`).
 pub const REAPERS_SCYTHE_CAST_POINT_MS: u32 = NECROLYTE_REAPERS_SCYTHE.cast_point[0].0;

@@ -1,4 +1,4 @@
-//! Riki's numbers, as of Dota 7.42: read from `scripts/npc/heroes/npc_dota_hero_riki.txt`
+//! Riki's numbers, as of Dota 7.42a: read from `scripts/npc/heroes/npc_dota_hero_riki.txt`
 //! through the generated `heroes/riki/data.rs`, by Dota's keys.
 
 use super::data::{
@@ -110,9 +110,9 @@ pub const TRICKS_OF_THE_TRADE_SCEPTER_MS_PCT: i32 = RIKI_TRICKS_OF_THE_TRADE
 
 /// Cloak and Dagger fade delay, by level, in ticks (`4/3/2s`).
 pub const CLOAK_AND_DAGGER_FADE_TICKS: [u32; 3] = RIKI_BACKSTAB.value("fade_delay").ticks();
-/// Cloak and Dagger bonus XP on hero kills, by level (`130/260/390`).
+/// Cloak and Dagger bonus XP on hero kills, by level (`100/200/300`).
 pub const CLOAK_AND_DAGGER_XP_KILL: [i32; 3] = RIKI_BACKSTAB.value("bonus_xp_kill").ints();
-/// Cloak and Dagger bonus XP on hero assists (`100`).
+/// Cloak and Dagger bonus XP on hero assists (`50`).
 pub const CLOAK_AND_DAGGER_XP_ASSIST: i32 = RIKI_BACKSTAB.value("bonus_xp_assist").first().int();
 /// Imported Cloak and Dagger invisible movement speed percent (L10 `+10%`).
 pub const CLOAK_AND_DAGGER_INVIS_MS_VALUE: &AbilityValue =
