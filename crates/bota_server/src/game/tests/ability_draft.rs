@@ -3526,3 +3526,116 @@ fn drafted_sun_ray_without_active_toggle_movement_keeps_the_caster_in_place() {
         assert_eq!(world.pos(caster), Some(start));
     }
 }
+
+#[test]
+fn simultaneous_scepter_grants_fit_reserved_slots_or_reject_the_kit() {
+    let mut picks = vec![
+        Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::MARCI,
+        },
+        Pick {
+            slot: SlotId(1),
+            team: Team::Dire,
+            hero: HeroId::AXE,
+        },
+    ];
+    let kits = [
+        DraftedKit::from_picks(
+            SlotId(0),
+            [
+                AbilityId::RAZE_NEAR,
+                AbilityId::LIGHTNING_BOLT,
+                AbilityId::HEX,
+            ],
+            AbilityId::SOULBIND,
+        ),
+        DraftedKit::new(SlotId(1), vec![AbilityId::EARTH_SPIKE]),
+    ];
+    let cfg = ad_match_config(picks.clone(), false);
+    assert_eq!(
+        World::new_ability_draft(&cfg, &kits).err(),
+        Some(MatchConfigError::DraftedKit {
+            error: DraftKitError::AbilitySlotBudget {
+                slot: SlotId(0),
+                count: 9
+            }
+        })
+    );
+    picks[0].hero = HeroId::PUDGE;
+    let cfg = ad_match_config(picks, false);
+    let mut world = World::new_ability_draft(&cfg, &kits).unwrap();
+    let hero = world.seats[0].unit.unwrap();
+    let commands = || [AbilityId::NIMBUS, AbilityId::DARK_PORTRAIT];
+    let positions = |world: &World| {
+        commands().map(|id| {
+            world
+                .abilities
+                .get(hero)
+                .unwrap()
+                .slots
+                .iter()
+                .position(|slot| slot.id == id)
+                .unwrap()
+        })
+    };
+    let reserved = positions(&world);
+    assert_eq!(reserved, [6, 7]);
+    world.seats[0].upgrades.scepter_blessing = true;
+    world.sync_shard_abilities();
+    assert_eq!(positions(&world), reserved);
+    let view = world.view(Team::Radiant);
+    let view = view
+        .units
+        .iter()
+        .find(|unit| unit.id == wire_id(hero))
+        .unwrap();
+    assert_eq!(view.abilities.len(), 8);
+    for (slot, ability) in reserved.into_iter().zip(commands()) {
+        assert_eq!(view.abilities[slot].id, ability);
+        assert_eq!(view.abilities[slot].level, 1);
+    }
+}
+
+#[test]
+fn draft_projection_end_rank_follows_parent_and_cannot_spend_points() {
+    let picks = vec![
+        Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::AXE,
+        },
+        Pick {
+            slot: SlotId(1),
+            team: Team::Dire,
+            hero: HeroId::PUDGE,
+        },
+    ];
+    let cfg = ad_match_config(picks, false);
+    let kits = [
+        DraftedKit::new(SlotId(0), vec![AbilityId::NOTHL_PROJECTION]),
+        DraftedKit::new(SlotId(1), vec![AbilityId::EARTH_SPIKE]),
+    ];
+    let mut world = World::new_ability_draft(&cfg, &kits).unwrap();
+    let hero = world.seats[0].unit.unwrap();
+    world.level.insert(hero, Level(30));
+    let book = world.abilities.get(hero).unwrap();
+    let child = book
+        .slots
+        .iter()
+        .position(|slot| slot.id == AbilityId::NOTHL_PROJECTION_END)
+        .unwrap();
+    assert!(!book.can_raise(child, 30));
+    assert!(world.learn(hero, 0));
+    assert_eq!(
+        world.carried_level(hero, AbilityId::NOTHL_PROJECTION_END),
+        1
+    );
+    world.abilities.get_mut(hero).unwrap().slots[0].level = 0;
+    world.sync_shard_abilities();
+    assert_eq!(
+        world.carried_level(hero, AbilityId::NOTHL_PROJECTION_END),
+        0
+    );
+}

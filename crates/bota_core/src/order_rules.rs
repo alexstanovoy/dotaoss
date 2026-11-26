@@ -58,6 +58,9 @@ pub const fn ability_aimed_right(def: &AbilityDef, target: &Target) -> bool {
             || (matches!(def.id, bota_proto::AbilityId::SWASHBUCKLE)
                 && matches!(target, Target::Pos(_)));
     }
+    if matches!(def.id, bota_proto::AbilityId::MARCI_REBOUND) {
+        return matches!(target, Target::VectorUnit { .. } | Target::Unit(_));
+    }
     if matches!(def.id, bota_proto::AbilityId::DARK_PORTAL) {
         return matches!(target, Target::None | Target::Pos(_) | Target::Unit(_));
     }

@@ -705,6 +705,36 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             && let Some(slot) = book
                 .slots
                 .iter()
+                .find(|s| s.id == bota_proto::AbilityId::MARCI_BODYGUARD && s.level > 0)
+        {
+            let idx = usize::from(slot.level - 1).min(3);
+            let bd = &bota_core::heroes::marci::data::MARCI_BODYGUARD;
+            now.lifesteal_pct += book.talented(bd.value("lifesteal_pct"), idx).int();
+            sums.damage_pct += book.talented(bd.value("bonus_damage"), idx).int();
+        }
+        // Marci's Bodyguard allied lifesteal share (75% of Marci's passive lifesteal).
+        if let Some(marci) = working().find_map(|h| {
+            (h.kind.effect_id() == EffectId::MARCI_BODYGUARDED)
+                .then_some(h.source)
+                .flatten()
+        }) && let Some(m_book) = abilities.get(marci)
+            && let Some(slot) = m_book
+                .slots
+                .iter()
+                .find(|s| s.id == bota_proto::AbilityId::MARCI_BODYGUARD && s.level > 0)
+        {
+            let idx = usize::from(slot.level - 1).min(3);
+            let bd = &bota_core::heroes::marci::data::MARCI_BODYGUARD;
+            let ls = m_book.talented(bd.value("lifesteal_pct"), idx).int();
+            let share = bd.value("max_partner_penalty").at(0).int().max(0);
+            now.lifesteal_pct += (ls * share) / 100;
+        }
+        if !wearer.broken
+            && !wearer.illusion
+            && let Some(book) = book
+            && let Some(slot) = book
+                .slots
+                .iter()
                 .find(|s| s.id == bota_proto::AbilityId::COUNTERSPELL && s.level > 0)
         {
             let mr_pct = book

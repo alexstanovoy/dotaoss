@@ -1,5 +1,6 @@
 //! Couriers: standing them up, sending them on errands, bringing them back.
 
+use bota_core::heroes::marci::data::MARCI_SPECIAL_DELIVERY;
 use bota_core::{ModifierKind, courier_home_pos, rules};
 use bota_proto::{AbilityId, Inflictor};
 
@@ -30,22 +31,59 @@ impl World {
                 courier
             }
         };
-        if self.seats[seat].level >= rules::COURIER_FLYING_LEVEL {
+        if self.courier_effective_level(seat) >= rules::COURIER_FLYING_LEVEL {
             self.put_flight(courier);
         }
         self.level_courier(seat);
     }
 
-    /// Brings a seat's courier to its owner's level, as Dota's courier
-    /// levels with its owner: the pace and the bounty each level adds, the
-    /// abilities the level opens, and flight from
-    /// [`rules::COURIER_FLYING_LEVEL`] on.
+    fn special_delivery_team(&self, team: bota_proto::Team) -> bool {
+        self.seats.iter().any(|seat| {
+            seat.team == team
+                && seat.unit.is_some_and(|hero| {
+                    self.carried_level(hero, AbilityId::MARCI_SPECIAL_DELIVERY) > 0
+                })
+        })
+    }
+
+    fn courier_effective_level(&self, seat: usize) -> u8 {
+        let seat = &self.seats[seat];
+        if self.special_delivery_team(seat.team) {
+            let bonus = MARCI_SPECIAL_DELIVERY.value("bonus_levels").at(0).int() as u8;
+            let cap = MARCI_SPECIAL_DELIVERY
+                .value("courier_max_level")
+                .at(0)
+                .int() as u8;
+            seat.level.saturating_add(bonus).min(cap)
+        } else {
+            seat.level
+        }
+    }
+
+    /// Updates courier level, flight and team innate bonuses.
     pub(crate) fn level_courier(&mut self, seat: usize) {
         let Some(courier) = self.seats[seat].courier else {
             return;
         };
-        let level = self.seats[seat].level;
-        self.set_level(courier, level);
+        let level = self.courier_effective_level(seat);
+        if self.level.get(courier).is_none_or(|old| old.0 != level) {
+            self.set_level(courier, level);
+        }
+        let bonus_hp = if self.special_delivery_team(self.seats[seat].team) {
+            MARCI_SPECIAL_DELIVERY.value("bonus_hp").at(0).int()
+        } else {
+            0
+        };
+        let mut bonus = self.stat_bonus.get(courier).copied().unwrap_or_default();
+        if bonus.max_hp != bonus_hp {
+            bonus.max_hp = bonus_hp;
+            if bonus_hp == 0 && bonus.damage == 0 {
+                self.stat_bonus.remove(courier);
+            } else {
+                self.stat_bonus.insert(courier, bonus);
+            }
+            self.refresh_stats_of(courier);
+        }
         if level >= rules::COURIER_FLYING_LEVEL && !self.wears(courier, ModifierKind::Flying) {
             self.take_flight(courier);
         }
@@ -80,6 +118,7 @@ impl World {
     pub fn tick_couriers(&mut self) {
         self.run_errands();
         for seat in 0..self.seats.len() {
+            self.level_courier(seat);
             if self.seats[seat].courier_left == 0 {
                 continue;
             }
@@ -178,6 +217,7 @@ impl World {
                 Errand::ToStash => self.take_the_stash(seat, courier),
                 Errand::PutBack => self.put_the_stash_back(seat, courier),
                 Errand::ToOwner => self.deliver(seat, courier),
+                Errand::Whistled => self.deliver_whistled(seat, courier),
                 Errand::GoingHome => self.go_home(seat, courier),
             };
             if done {
@@ -211,6 +251,13 @@ impl World {
         if !self.at_the_stash(seat, courier) {
             return false;
         }
+        if self.transfer_courier_stash(seat, courier) {
+            self.errand.insert(courier, Errand::ToOwner);
+        }
+        false
+    }
+
+    pub(super) fn transfer_courier_stash(&mut self, seat: usize, courier: Entity) -> bool {
         let mut moved = false;
         for at in 0..self.seats[seat].stash.slots.len() {
             let Some(stack) = self.seats[seat].stash.slots[at] else {
@@ -225,10 +272,7 @@ impl World {
             self.seats[seat].stash.slots[at] = None;
             moved = true;
         }
-        if moved {
-            self.errand.insert(courier, Errand::ToOwner);
-        }
-        false
+        moved
     }
 
     /// Puts back what a courier holds, from the spot by the shop.
@@ -335,6 +379,37 @@ impl World {
         false
     }
 
+    fn deliver_whistled(&mut self, seat: usize, courier: Entity) -> bool {
+        let Some(owner) = self.seats[seat].unit.filter(|&hero| self.alive(hero)) else {
+            return true;
+        };
+        let Some(pos) = self.pos(owner) else {
+            return true;
+        };
+        if self
+            .inventory
+            .get(courier)
+            .is_none_or(|bag| bag.held().next().is_none())
+        {
+            return true;
+        }
+        if !self.walk_into_reach(courier, pos, rules::COURIER_HANDOFF_RANGE) {
+            return false;
+        }
+        let transferred = self.hand_over(courier, owner);
+        if transferred
+            && self
+                .inventory
+                .get(courier)
+                .is_none_or(|bag| bag.held().next().is_none())
+        {
+            self.errand.insert(courier, Errand::GoingHome);
+            return false;
+        }
+        self.set_order(courier, UnitOrder::Stand);
+        true
+    }
+
     fn holds_marked(&self, unit: Entity) -> bool {
         self.inventory
             .get(unit)
@@ -367,12 +442,18 @@ impl World {
     }
 
     /// Moves what a courier holds into whatever room its owner has.
-    fn hand_over(&mut self, courier: Entity, owner: Entity) {
+    fn hand_over(&mut self, courier: Entity, owner: Entity) -> bool {
+        let mut transferred = false;
         for at in 0..rules::INVENTORY_SLOTS {
-            if !self.pass_on(courier, at, owner) {
-                return;
+            if self.held_in_bag(courier, at).is_none() {
+                continue;
             }
+            if !self.pass_on(courier, at, owner) {
+                break;
+            }
+            transferred = true;
         }
+        transferred
     }
 
     /// Moves the stack in one of a unit's bag slots into the first free slot

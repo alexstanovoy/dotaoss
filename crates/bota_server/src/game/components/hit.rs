@@ -324,7 +324,10 @@ pub enum HitEffect {
     /// off.
     ///
     /// [`rules::RAZE_STACK_DAMAGE`]: bota_core::rules::RAZE_STACK_DAMAGE
-    Shadowraze { stack_damage: i32, slow_pct: u8 },
+    Shadowraze {
+        stack_damage: i32,
+        slow_pct: u8,
+    },
     /// Frightens, slows and tears the magic resistance (by `fear.tear_pct`, none since 7.42) of
     /// a target that takes damage and survives: `fear.first` ticks for the requiem's first
     /// line, `fear.line` more for each further one, up to `fear.most`. `level` is the
@@ -339,19 +342,32 @@ pub enum HitEffect {
     },
     /// Stuns a target that survives for `ticks`, whether or not the blow
     /// took any health: a neutral's bolt that does no damage still holds.
-    Stun { ticks: u32 },
+    Stun {
+        ticks: u32,
+    },
     /// Roots a target that survives for `ticks`, the same way.
-    Root { ticks: u32 },
+    Root {
+        ticks: u32,
+    },
     /// Heals the source by the blow's full damage, one bite of a dismember.
     Dismember,
+    InkSwellHeal {
+        ally: Entity,
+        heal_bp: i32,
+    },
     /// A shot of the fountain's Fountain Damage: before it deals anything it
     /// stacks one more [`ModifierKind::FountainDamage`] on a target it did not
     /// miss, and deals `stack_damage` more by every stack, the new one too.
     ///
     /// [`ModifierKind::FountainDamage`]: bota_core::ModifierKind::FountainDamage
-    FountainDamage { stack_damage: i32 },
+    FountainDamage {
+        stack_damage: i32,
+    },
     /// Viper's Poison Attack orb riding on an attack projectile.
-    PoisonAttack { level: u8, shard: bool },
+    PoisonAttack {
+        level: u8,
+        shard: bool,
+    },
     /// Bounty Hunter's Jinada and/or Shadow Walk invisibility-break stun riding on a swing.
     BountyHunterStrike {
         jinada_level: Option<u8>,
@@ -368,33 +384,63 @@ pub enum HitEffect {
     /// Abaddon Scepter Mist Coil instant attack (does not trigger Cleave).
     MistCoilAttack,
     /// Omniknight's Hammer of Purity attack modifier riding on a swing.
-    HammerOfPurity { level: u8 },
+    HammerOfPurity {
+        level: u8,
+    },
     /// Jakiro's Liquid Fire orb riding on an attack projectile.
-    LiquidFire { level: u8 },
+    LiquidFire {
+        level: u8,
+    },
     /// Jakiro's Liquid Ice orb riding on an attack projectile.
-    LiquidIce { level: u8 },
+    LiquidIce {
+        level: u8,
+    },
     /// Jakiro's Double Trouble second attack projectile (ignores Damage Block).
     DoubleTrouble,
     /// Tusk's Walrus PUNCH! autocast or L25 passive proc riding on an attack.
-    WalrusPunch { air_ticks: u32 },
+    WalrusPunch {
+        air_ticks: u32,
+    },
     /// Snapfire's Lil' Shredder armor-shredding shot riding on an attack projectile.
-    LilShredder { armor_tenths: i16, armor_ticks: u32 },
+    LilShredder {
+        armor_tenths: i16,
+        armor_ticks: u32,
+    },
     /// Huskar's Burning Spear orb riding on an attack projectile.
-    BurningSpear { level: u8 },
+    BurningSpear {
+        level: u8,
+    },
     /// Ancient Apparition's Chilling Touch orb riding on an attack projectile.
-    ChillingTouch { level: u8 },
+    ChillingTouch {
+        level: u8,
+    },
     /// Doom's Infernal Blade orb riding on a melee attack.
-    InfernalBlade { level: u8 },
+    InfernalBlade {
+        level: u8,
+    },
     /// The magical bonus carried by an empowered Celestial Quiver attack.
-    CelestialQuiver { damage: i32, amp_bp: i32 },
+    CelestialQuiver {
+        damage: i32,
+        amp_bp: i32,
+    },
     /// Silencer's Glaives of Wisdom orb riding on an attack projectile.
-    GlaivesOfWisdom { level: u8, bounce_left: u8 },
+    GlaivesOfWisdom {
+        level: u8,
+        bounce_left: u8,
+    },
     /// Outworld Destroyer's Arcane Orb bonus Pure damage riding on an attack projectile.
-    ArcaneOrb { bonus_damage: i32 },
+    ArcaneOrb {
+        bonus_damage: i32,
+    },
     /// Carries the Time Lock chain depth through delayed attack resolution.
-    TimeLockFollowUp { depth: u8 },
+    TimeLockFollowUp {
+        depth: u8,
+    },
     /// Clinkz's Searing Arrows orb riding on an attack projectile.
-    SearingArrows { bonus_damage: i32, multishot: bool },
+    SearingArrows {
+        bonus_damage: i32,
+        multishot: bool,
+    },
     /// Templar Assassin's Meld strike: reduces armor before attack damage, deals bonus Physical
     /// damage, and optionally bashes (L25R talent).
     Meld {
@@ -404,9 +450,14 @@ pub enum HitEffect {
         bash_ticks: u16,
     },
     /// The landed swing carries a Treant Leech Seed.
-    LeechSeed { level: u8 },
+    LeechSeed {
+        level: u8,
+    },
     /// Enchantress's Impetus orb riding on an attack projectile.
-    Impetus { level: u8, from: bota_proto::Vec2 },
+    Impetus {
+        level: u8,
+        from: bota_proto::Vec2,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -478,6 +529,11 @@ impl StateHash for HitEffect {
         match self {
             HitEffect::None => fnv.u8(0),
             HitEffect::FractionalDamage => fnv.u8(0x34),
+            HitEffect::InkSwellHeal { ally, heal_bp } => {
+                fnv.u8(0x37);
+                ally.state_hash(fnv);
+                heal_bp.state_hash(fnv);
+            }
             HitEffect::Shadowraze {
                 stack_damage,
                 slow_pct,

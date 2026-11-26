@@ -352,6 +352,7 @@ impl World {
         if let Some(k) = killer {
             self.clear_battle_hunger_on_kill(k);
             self.on_kill_slugger(k, entity);
+            self.on_kill_marci(k, entity);
         }
         self.on_death_necrophos(entity, killer, scythe);
         self.on_death_sniper(entity, killer);

@@ -229,7 +229,19 @@ impl World {
                 self.push.remove(on);
                 continue;
             }
+            if push.is_marci_motion()
+                && (self.is_out_of_world(on)
+                    || !self.entities.contains(push.source)
+                    || (self.foes(push.source, on) && self.is_debuff_immune(on)))
+            {
+                self.interrupt_marci_motion(on);
+                continue;
+            }
             match push.phase {
+                crate::game::PushPhase::ReboundDash { .. } => {
+                    self.tick_rebound_dash(on, at, push);
+                    continue;
+                }
                 crate::game::PushPhase::Grip { .. } => {
                     self.tick_grip(on, push);
                     continue;

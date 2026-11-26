@@ -179,7 +179,7 @@ impl World {
                     return false;
                 }
                 if mark != user
-                    && !self.item_wave_c.reflecting
+                    && !self.unrestricted_cast_target()
                     && !self.within_reach(user, mark, rules::units(reach))
                 {
                     return false;

@@ -144,7 +144,7 @@ impl World {
         self.finish_ability_cast(entity, at, ability, target, redirected.is_some(), blocked)
     }
 
-    fn block_aimed_ability(
+    pub(super) fn block_aimed_ability(
         &mut self,
         caster: Entity,
         ability: AbilityId,
@@ -204,21 +204,11 @@ impl World {
                 Some(crate::game::CooldownAdjust::None)
             }
         } else {
-            match NeutralAbility::of(ability.id) {
-                Some(spell) => self
-                    .cast_spell(entity, spell, ability.level, target)
-                    .then_some(crate::game::CooldownAdjust::None),
-                None => {
-                    let prev_reflecting = self.item_wave_c.reflecting;
-                    if redirected {
-                        self.item_wave_c.reflecting = true;
-                    }
-                    let res = ability_hooks(ability.id)
-                        .and_then(|hooks| (hooks.on_cast)(self, entity, target));
-                    self.item_wave_c.reflecting = prev_reflecting;
-                    res
-                }
-            }
+            let previous = self.item_wave_c.reflecting;
+            self.item_wave_c.reflecting |= redirected;
+            let result = self.apply_ability_cast(entity, ability.id, ability.level, target);
+            self.item_wave_c.reflecting = previous;
+            result
         };
         let Some(cooldown_adjust) = adjust else {
             return CastOutcome::Refused;
@@ -257,13 +247,8 @@ impl World {
         if !self.ability_is_toggle(entity, ability.id) {
             self.on_ability_cast_warpath(entity);
             self.trigger_spell_cast_proc(entity, ability.id, target);
-            if matches!(target, Target::Unit(_))
-                && ability.id != AbilityId::DEATH_SEEKER
-                && !(ability.id == AbilityId::VOID && self.has_shard(entity))
-                && matches!(def.block, bota_core::BlockTiming::Cast)
-            {
-                self.reflect_ability_if_echo_shell(entity, ability.id, ability.level, target);
-            }
+            self.reflect_cast_shield(entity, ability.id, ability.level, target);
+            self.maybe_duplicate_soulbind_ability(entity, ability.id, ability.level, target);
         }
         if !blocked && ability.id == AbilityId::REINCARNATION {
             self.finish_wk_reincarnation_cast(entity, usize::from(ability.level.saturating_sub(1)));
@@ -307,6 +292,37 @@ impl World {
         })
     }
 
+    pub(super) fn apply_ability_cast(
+        &mut self,
+        entity: Entity,
+        ability: AbilityId,
+        level: u8,
+        target: Target,
+    ) -> Option<crate::game::CooldownAdjust> {
+        if let Some(spell) = NeutralAbility::of(ability) {
+            return self
+                .cast_spell(entity, spell, level, target)
+                .then_some(crate::game::CooldownAdjust::None);
+        }
+        ability_hooks(ability).and_then(|hooks| (hooks.on_cast)(self, entity, target))
+    }
+
+    pub(super) fn reflect_cast_shield(
+        &mut self,
+        caster: Entity,
+        ability: AbilityId,
+        level: u8,
+        target: Target,
+    ) {
+        if matches!(target, Target::Unit(_))
+            && ability != AbilityId::DEATH_SEEKER
+            && !(ability == AbilityId::VOID && self.has_shard(caster))
+            && ability_def(ability).is_some_and(|def| def.block == bota_core::BlockTiming::Cast)
+        {
+            self.reflect_ability_if_echo_shell(caster, ability, level, target);
+        }
+    }
+
     fn pay_for_ability(
         &mut self,
         entity: Entity,
@@ -333,6 +349,7 @@ impl World {
             self.on_ability_cast_overload(entity, ability);
             self.extend_arcane_curse_on_cast(entity);
             self.on_spell_cast_equilibrium(entity, ability);
+            self.on_ability_cast_marci(entity, ability);
         }
         if !self.pay_blood_magic_cost(entity, cost) {
             if let Some(mana) = self.mana.get_mut(entity) {

@@ -145,6 +145,7 @@ pub struct HitCx<'a> {
     /// Active Requiem of Souls lines: returning Scepter lines accumulate heal for arrival.
     pub requiem_line: &'a mut Table<crate::game::RequiemLine>,
     /// Neutral artifact runtime defenses (Safety Bubble barrier, Prophet's Pendulum delay).
+    pub bodyguard_barriers: &'a mut [super::marci::BodyguardBarrier],
     pub neutral_items_rt: &'a mut super::neutral_items_rt::NeutralItemsState,
     /// Active Treant Protector Living Armor decaying damage blocks.
     pub living_armor_blocks: &'a mut Vec<super::treant::LivingArmorBlock>,
@@ -285,6 +286,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         requiem_line,
         neutral_items_rt,
         living_armor_blocks,
+        bodyguard_barriers,
         wtf,
     } = cx;
     let mut confirmed_attack = false;
@@ -726,7 +728,8 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             on_it.stack_fountain_damage(blow.source);
         }
         let precision = damage_precision(blow);
-        let stacked = stacked_damage(blow, modifiers.get(blow.target));
+        let ink_cut = ink_trail_damage_cut(blow, modifiers, level);
+        let stacked = cut_ink_trail(stacked_damage(blow, modifiers.get(blow.target)), ink_cut);
         // A blow that spares stops one short of the last point after every amplification and
         // cut, as an immortal unit does.
         let spared = blow.spares
@@ -918,6 +921,8 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                     retribution_pct,
                     stone_phys_amp_pct,
                     bristleback_red_pct,
+                    ink_cut,
+                    bodyguard_barriers,
                 );
                 // Carapace negates the mitigated hit before barriers or magic block spend charges.
                 if let Some(attacker) = carapace_source.filter(|_| taken > 0) {
@@ -1161,6 +1166,25 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         };
         pool.hp -= lost;
         let fatal = pool.hp <= Fixed::ZERO;
+        if blow.attack
+            && applied > 0
+            && !blow.removal
+            && kind.get(blow.target) == Some(&UnitKind::Hero)
+            && let Some(caster) = blow
+                .source
+                .filter(|&caster| team.get(caster) != Some(&side))
+            && modifiers.get(caster).is_some_and(|mods| {
+                mods.active().any(|modifier| {
+                    modifier.kind.effect_id() == bota_proto::EffectId::MARCI_BODYGUARD_BARRIER
+                        && modifier.source == Some(caster)
+                })
+            })
+            && let Some(pool) = bodyguard_barriers
+                .iter_mut()
+                .find(|pool| pool.caster == caster)
+        {
+            pool.replenish(applied);
+        }
         // Record damage taken for end-of-duration burn debuffs (Orchid / Bloodthorn).
         if applied > 0
             && !blow.removal
@@ -1418,6 +1442,34 @@ fn soak_mana_shield<const AMPLIFIED: bool>(
     }
 }
 
+fn ink_trail_damage_cut(
+    blow: Hit,
+    modifiers: &Table<Modifiers>,
+    level: &Table<crate::game::Level>,
+) -> i32 {
+    if blow.removal {
+        return 0;
+    }
+    let Some(mods) = blow.source.and_then(|source| modifiers.get(source)) else {
+        return 0;
+    };
+    let Some(trail) = mods.active().find(|held| {
+        held.kind.effect_id() == bota_proto::EffectId::INK_TRAIL_DEBUFF
+            && held.source == Some(blow.target)
+    }) else {
+        return 0;
+    };
+    if crate::game::modifier_suppressed_by_immunity(trail, crate::game::has_debuff_immunity(mods)) {
+        return 0;
+    }
+    let level = i32::from(level.get(blow.target).map_or(1, |level| level.0.max(1)));
+    50 + 5 * level
+}
+
+fn cut_ink_trail(damage: i32, cut: i32) -> i32 {
+    (i64::from(damage) * i64::from(1000 - cut) / 1000) as i32
+}
+
 /// The health a blow takes of a target whose health damage takes: the blow
 /// amplified, then armor or resistance, the Glyph or backdoor protection,
 /// the extra magic it takes and what soaks magic, and what blocks a share of
@@ -1436,10 +1488,12 @@ fn damage_taken<const AMPLIFIED: bool>(
     retribution_pct: i32,
     stone_phys_amp_pct: i32,
     bristleback_red_pct: u8,
+    ink_cut: i32,
+    bodyguard_barriers: &mut [super::marci::BodyguardBarrier],
 ) -> (i32, i32) {
     let precision = damage_precision(blow);
     let amount = subtract_whole_damage(
-        dealt::<AMPLIFIED>(blow, on_it.as_deref()),
+        cut_ink_trail(dealt::<AMPLIFIED>(blow, on_it.as_deref()), ink_cut),
         blocked_off,
         precision,
     );
@@ -1571,7 +1625,7 @@ fn damage_taken<const AMPLIFIED: bool>(
     let taken = match on_it {
         Some(on_it) if !blow.removal && !skip_barriers => {
             let rounded = (taken.max(0) as u32).div_ceil(precision as u32) as i32;
-            let left = absorb_barriers(on_it, rounded, blow.kind);
+            let left = absorb_barriers(on_it, rounded, blow, bodyguard_barriers);
             subtract_whole_damage(taken, rounded - left, precision)
         }
         _ => taken,
@@ -1741,7 +1795,13 @@ fn absorb_flame_guard(modifiers: &mut Modifiers, amount: i32) -> i32 {
 /// universal): Water Bubble (`Spell`), Pipe/Pavise/Solar Crest (`ItemBuff`), hero barriers
 /// (`Barrier`), Glimmer Cape (`ItemInvis.magic_barrier_left`), Shield Rune (`RuneShield`), and
 /// Consecrated Wraps (`ConsecratedBarrier`).
-fn absorb_barriers(on_it: &mut Modifiers, mut taken: i32, kind: DamageKind) -> i32 {
+fn absorb_barriers(
+    on_it: &mut Modifiers,
+    mut taken: i32,
+    blow: Hit,
+    bodyguard: &mut [super::marci::BodyguardBarrier],
+) -> i32 {
+    let kind = blow.kind;
     if taken <= 0 {
         return taken.max(0);
     }
@@ -1753,6 +1813,17 @@ fn absorb_barriers(on_it: &mut Modifiers, mut taken: i32, kind: DamageKind) -> i
             continue;
         }
         match &mut held.kind {
+            ModifierKind::StatMod {
+                effect: bota_proto::EffectId::MARCI_BODYGUARD_BARRIER,
+                ..
+            } => {
+                taken = super::marci::BodyguardBarrier::absorb(
+                    bodyguard,
+                    held.source,
+                    blow.target,
+                    taken,
+                );
+            }
             ModifierKind::Spell {
                 ability, amount, ..
             } if kind == DamageKind::Magical && super::bubble::is_bubble(*ability) => {
@@ -2147,6 +2218,7 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modif
         HitEffect::None
         | HitEffect::FractionalDamage
         | HitEffect::Dismember
+        | HitEffect::InkSwellHeal { .. }
         | HitEffect::FountainDamage { .. }
         | HitEffect::Meld { .. }
         | HitEffect::SearingArrows { .. }

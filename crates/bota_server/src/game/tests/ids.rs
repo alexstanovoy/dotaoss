@@ -1004,6 +1004,22 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::GYROSHELL_STUNNED,
             EffectId::ROLLUP,
             EffectId::FORTUNE_FAVORS_THE_BOLD,
+            EffectId::MARCI_DISPOSE_MOTION,
+            EffectId::MARCI_DISPOSE_SLOW,
+            EffectId::MARCI_REBOUND_SPEED,
+            EffectId::MARCI_BODYGUARDED,
+            EffectId::MARCI_BODYGUARD_BARRIER,
+            EffectId::MARCI_UNLEASH,
+            EffectId::MARCI_UNLEASH_FLURRY,
+            EffectId::MARCI_UNLEASH_FLURRY_CD,
+            EffectId::MARCI_UNLEASH_PULSE_DEBUFF,
+            EffectId::MARCI_UNLEASH_PULSE_SILENCE,
+            EffectId::STROKE_OF_FATE_SLOW,
+            EffectId::PHANTOMS_EMBRACE_DEBUFF,
+            EffectId::INK_SWELL_BUFF,
+            EffectId::DARK_PORTRAIT_BUFF,
+            EffectId::SOULBIND,
+            EffectId::INK_TRAIL_DEBUFF,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

@@ -1073,6 +1073,7 @@ impl World {
         {
             return;
         }
+        self.interrupt_marci_motion(victim);
         let Some(vpos) = self.pos(victim) else {
             return;
         };

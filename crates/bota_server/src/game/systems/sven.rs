@@ -50,7 +50,8 @@ impl World {
         let Some(on) = self.of_wire(id).filter(|on| self.alive(*on)) else {
             return false;
         };
-        if !self.alive(caster) || (!self.item_wave_c.reflecting && !self.can_see_of(caster, on)) {
+        if !self.alive(caster) || (!self.unrestricted_cast_target() && !self.can_see_of(caster, on))
+        {
             return false;
         }
         let (Some(from), Some(to), Some(side), Some(target_kind), Some(def)) = (
@@ -71,7 +72,7 @@ impl World {
             return false;
         }
         let range = bota_core::storm_bolt_range(scepter);
-        if !self.item_wave_c.reflecting
+        if !self.unrestricted_cast_target()
             && !self.within_reach(
                 caster,
                 on,

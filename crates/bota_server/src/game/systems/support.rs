@@ -216,7 +216,7 @@ impl World {
             bota_core::ItemTargetTeam::Ally => ally,
             bota_core::ItemTargetTeam::Both => true,
         };
-        if !team_ok || (!self.item_wave_c.reflecting && !self.can_see_of(user, on)) {
+        if !team_ok || (!self.unrestricted_cast_target() && !self.can_see_of(user, on)) {
             return false;
         }
         if bota_core::kind_def(kind).structure
@@ -238,7 +238,7 @@ impl World {
         }
         let reach =
             rules::units(self.reach_of(user, def.cast_range) + rules::CAST_RANGE_MOTION_BUFFER);
-        if !self.item_wave_c.reflecting && !self.within_reach(user, on, reach) {
+        if !self.unrestricted_cast_target() && !self.within_reach(user, on, reach) {
             return false;
         }
         if let Some(speed) = spec.projectile_speed {

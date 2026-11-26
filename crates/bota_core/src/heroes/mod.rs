@@ -60,6 +60,7 @@ pub mod enchantress;
 pub mod enigma;
 pub mod faceless_void;
 pub mod furion;
+pub mod grimstroke;
 pub mod gyrocopter;
 pub mod hoodwink;
 pub mod huskar;
@@ -74,6 +75,7 @@ pub mod lina;
 pub mod lion;
 pub mod luna;
 pub mod magnataur;
+pub mod marci;
 pub mod mars;
 pub mod medusa;
 pub mod mirana;
@@ -243,6 +245,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     void_spirit::HERO,
     phoenix::HERO,
     pangolier::HERO,
+    marci::HERO,
+    grimstroke::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

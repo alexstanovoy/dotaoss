@@ -123,11 +123,12 @@ impl World {
             return false;
         };
         if target_side == side
-            || (!self.item_wave_c.reflecting && !self.can_see_of(user, on))
+            || (!self.unrestricted_cast_target() && !self.can_see_of(user, on))
             || unit_kind == UnitKind::Courier
             || !kind_def(unit_kind).struck_by_area_spells
             || self.is_spell_blocked(on, false)
-            || (!self.item_wave_c.reflecting && !self.within_reach(user, on, rules::units(reach)))
+            || (!self.unrestricted_cast_target()
+                && !self.within_reach(user, on, rules::units(reach)))
         {
             return false;
         }

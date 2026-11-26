@@ -24,6 +24,13 @@ pub enum PushPhase {
         contacted: bool,
         combo: u8,
     },
+    ReboundDash {
+        anchor: Entity,
+        origin: Vec2,
+        offset: Vec2,
+        level: u8,
+        carry: bool,
+    },
     Arc {
         from: Vec2,
         started: u32,
@@ -62,6 +69,14 @@ state_hash!(Leaping {
 });
 
 impl Push {
+    pub fn is_marci_motion(self) -> bool {
+        use bota_proto::AbilityId;
+        matches!(
+            self.inflictor,
+            Inflictor::Ability(AbilityId::MARCI_DISPOSE | AbilityId::MARCI_REBOUND)
+        )
+    }
+
     pub fn carries(self) -> bool {
         !matches!(self.phase, PushPhase::Ground)
     }
@@ -115,6 +130,20 @@ impl StateHash for PushPhase {
     fn state_hash(&self, h: &mut Fnv) {
         match self {
             Self::Ground => h.u8(0),
+            Self::ReboundDash {
+                anchor,
+                origin,
+                offset,
+                level,
+                carry,
+            } => {
+                h.u8(0x38);
+                anchor.state_hash(h);
+                origin.state_hash(h);
+                offset.state_hash(h);
+                level.state_hash(h);
+                carry.state_hash(h);
+            }
             Self::Grip {
                 started,
                 level,

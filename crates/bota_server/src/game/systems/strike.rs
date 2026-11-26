@@ -1193,6 +1193,7 @@ impl World {
                     self.on_attack_landed_dragon_knight(by, on, blow);
                     self.on_attack_landed_batrider(by, on, blow);
                     self.on_attack_landed_treant(by, on, blow);
+                    self.on_attack_landed_marci(by, on, blow);
                 }
                 self.on_attack_landed_venomancer(by, on);
                 self.on_attack_landed_bounty_hunter(by, on, blow.effect);

@@ -1201,6 +1201,11 @@ impl World {
         if stack.rune.is_none() && !def.behavior.has(bota_core::Behavior::IGNORE_INVISIBLE) {
             self.break_vendetta(entity);
         }
+        if def.behavior.has(bota_core::Behavior::UNIT_TARGET) {
+            self.with_soulbind_copy(entity, target, |world, partner| {
+                world.use_effect(entity, slot, (stack.id, def), partner);
+            });
+        }
         true
     }
 

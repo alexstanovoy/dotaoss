@@ -1508,6 +1508,16 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_self!(no_level: AbilityId::ROLLUP_STOP, cast_rollup_stop),
     cast_adjust!(self: AbilityId::GYROSHELL, cast_gyroshell),
     cast_self!(no_level: AbilityId::GYROSHELL_STOP, cast_gyroshell_stop),
+    cast_targeted!(AbilityId::MARCI_DISPOSE, cast_marci_dispose),
+    cast_targeted!(AbilityId::MARCI_REBOUND, cast_marci_rebound),
+    cast_targeted!(AbilityId::MARCI_BODYGUARD, cast_marci_bodyguard),
+    cast_self!(no_level: AbilityId::MARCI_SPECIAL_DELIVERY, cast_marci_special_delivery),
+    cast_self!(AbilityId::MARCI_UNLEASH, cast_marci_unleash),
+    cast_targeted!(AbilityId::STROKE_OF_FATE, cast_stroke_of_fate),
+    cast_targeted!(AbilityId::PHANTOMS_EMBRACE, cast_phantoms_embrace),
+    cast_targeted!(AbilityId::INK_SWELL, cast_ink_swell),
+    cast_targeted!(AbilityId::DARK_PORTRAIT, cast_dark_portrait),
+    cast_targeted!(AbilityId::SOULBIND, cast_soulbind),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

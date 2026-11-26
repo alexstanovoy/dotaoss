@@ -81,6 +81,7 @@ impl World {
         if dist <= 0 || immune || self.held_by_hook(u) || (!arc && self.push.contains(u)) {
             return;
         }
+        self.interrupt_marci_motion(u);
         let Some(pos) = self.pos(u) else { return };
         let dir = if pos == orig {
             let b = self

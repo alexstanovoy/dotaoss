@@ -85,6 +85,16 @@ impl World {
             }
         };
         let on = self.of_wire(id).filter(|on| self.alive(*on))?;
+        if matches!(
+            ability,
+            AbilityId::MARCI_DISPOSE
+                | AbilityId::PHANTOMS_EMBRACE
+                | AbilityId::DARK_PORTRAIT
+                | AbilityId::SOULBIND
+        ) {
+            let cast = self.validate_unit_cast(caster, ability, target, None, false)?;
+            return Some(self.try_spell_block(cast.target, cast.side));
+        }
         let (Some(side), Some(kind)) = (self.team.get(caster).copied(), self.kind.get(on).copied())
         else {
             return None;

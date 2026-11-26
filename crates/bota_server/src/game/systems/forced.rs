@@ -201,10 +201,12 @@ impl World {
             push.clear = next;
         }
         if age == duration {
-            self.push.remove(on);
-            let to = self.resolve_landing_for(on, push.aim).at;
-            if let Some(at) = self.transform.get_mut(on) {
-                at.pos = to;
+            let to = self.finish_push_position(on, push.aim);
+            if push.is_marci_motion() {
+                if let Some(landing) = landing {
+                    self.land_marci_motion(on, push, to, landing);
+                }
+                return;
             }
             self.forget_walk(on);
             if push.effect == Some(bota_proto::EffectId::BUNNY_HOP)
@@ -225,13 +227,24 @@ impl World {
                 self.land_forced(on, push, landing);
             }
         } else {
-            if let Some(at) = self.transform.get_mut(on) {
-                at.pos = next;
-            }
+            self.move_pushed_unit(on, next);
             self.push.insert(on, push);
-            self.forget_walk(on);
         }
     }
+    pub(super) fn move_pushed_unit(&mut self, on: Entity, next: Vec2) {
+        if let Some(at) = self.transform.get_mut(on) {
+            at.pos = next;
+        }
+        self.forget_walk(on);
+    }
+
+    pub(super) fn finish_push_position(&mut self, on: Entity, aim: Vec2) -> Vec2 {
+        self.push.remove(on);
+        let to = self.resolve_landing_for(on, aim).at;
+        self.move_pushed_unit(on, to);
+        to
+    }
+
     /// Sends a caster leaping forward along its facing, as far as its spell reaches in the time the
     /// speed and acceleration give; it lands with the spell's slam and then leaps `leaps_left`
     /// times more.

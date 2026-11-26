@@ -1600,7 +1600,7 @@ impl World {
             && let Inflictor::Ability(ability) = push.inflictor
         {
             let phase = match push.phase {
-                crate::game::PushPhase::Ground => None,
+                crate::game::PushPhase::Ground | crate::game::PushPhase::ReboundDash { .. } => None,
                 crate::game::PushPhase::Grip { .. } => Some(bota_proto::ForcedPhase::Held),
                 crate::game::PushPhase::Arc { .. } => Some(bota_proto::ForcedPhase::Airborne),
             };

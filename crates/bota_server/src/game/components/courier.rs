@@ -17,6 +17,8 @@ pub enum Errand {
     PutBack,
     /// Going home and staying there.
     GoingHome,
+    /// Delivering after Special Delivery, with the courier staying on partial handoff.
+    Whistled,
 }
 
 state_hash!(Errand as u8: Errand::None, Errand::ToOwner);

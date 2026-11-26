@@ -1194,7 +1194,7 @@ impl World {
         );
         let ally = t_side == side;
         if (ally && on != caster && self.blocks_ally_targeting(on))
-            || (!self.item_wave_c.reflecting && !self.can_see_of(caster, on))
+            || (!self.unrestricted_cast_target() && !self.can_see_of(caster, on))
             || !def.targets.takes(kind, ally)
             || self.is_spell_blocked(on, pierces_immunity || ally)
         {

@@ -184,6 +184,7 @@ impl World {
             (!self.stats.get(caught).is_some_and(|s| s.forced_move_immune)).then_some(caught);
         if hook.caught.is_some() {
             if self.push.get(caught).is_some_and(|push| push.carries()) {
+                self.interrupt_marci_motion(caught);
                 self.push.remove(caught);
                 self.forget_walk(caught);
             }

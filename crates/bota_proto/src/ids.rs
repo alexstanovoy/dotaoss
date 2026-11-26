@@ -230,6 +230,10 @@ impl HeroId {
     pub const PHOENIX: HeroId = HeroId(96);
     /// Pangolier, Donté Panlin.
     pub const PANGOLIER: HeroId = HeroId(97);
+    /// Marci.
+    pub const MARCI: HeroId = HeroId(98);
+    /// Grimstroke.
+    pub const GRIMSTROKE: HeroId = HeroId(99);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1319,6 +1323,28 @@ impl AbilityId {
     pub const ROLLUP_STOP: AbilityId = AbilityId(667);
     /// Pangolier's Fortune Favors the Bold (`pangolier_fortune_favors_the_bold`): innate aura reducing enemy chance-based mechanics.
     pub const FORTUNE_FAVORS_THE_BOLD: AbilityId = AbilityId(668);
+    /// Marci's Dispose (`marci_grapple`): grabs an ally or enemy and throws them behind Marci, damaging and slowing enemies on landing.
+    pub const MARCI_DISPOSE: AbilityId = AbilityId(669);
+    /// Marci's Rebound (`marci_companion_run`): bounds to a unit and lunges forward, stunning and damaging enemies while granting ally MS.
+    pub const MARCI_REBOUND: AbilityId = AbilityId(670);
+    /// Marci's Bodyguard (`marci_bodyguard`): passive lifesteal & damage; active shares stats, barrier, and counter-attacks for an allied hero.
+    pub const MARCI_BODYGUARD: AbilityId = AbilityId(671);
+    /// Marci's Special Delivery (`marci_special_delivery`): innate courier bonus levels/HP and active courier summon.
+    pub const MARCI_SPECIAL_DELIVERY: AbilityId = AbilityId(672);
+    /// Marci's Unleash (`marci_unleash`): grants rapid Fury attack combos that release slowing AoE pulses on the final strike.
+    pub const MARCI_UNLEASH: AbilityId = AbilityId(673);
+    /// Grimstroke's Stroke of Fate (`grimstroke_dark_artistry`): linear ink stroke dealing escalating Magical damage and slow.
+    pub const STROKE_OF_FATE: AbilityId = AbilityId(674);
+    /// Grimstroke's Phantom's Embrace (`grimstroke_ink_creature`): launches a destroyable silencing phantom that rends and refreshes CD if unbroken.
+    pub const PHANTOMS_EMBRACE: AbilityId = AbilityId(675);
+    /// Grimstroke's Ink Swell (`grimstroke_spirit_walk`): allied MS and periodic AoE tendrils that explode for scaling damage and stun.
+    pub const INK_SWELL: AbilityId = AbilityId(676);
+    /// Grimstroke's Dark Portrait (`grimstroke_dark_portrait`): Scepter-granted debuff-immune illusion of target enemy hero.
+    pub const DARK_PORTRAIT: AbilityId = AbilityId(677);
+    /// Grimstroke's Soulbind (`grimstroke_soul_chain`): BKB-piercing leash tethering two enemy heroes so single-target spells hit both.
+    pub const SOULBIND: AbilityId = AbilityId(678);
+    /// Grimstroke's Ink Trail (`grimstroke_ink_trail`): innate revealing ink trail reducing affected enemy heroes' damage to Grimstroke.
+    pub const INK_TRAIL: AbilityId = AbilityId(679);
 }
 
 /// Selects one purchasable item.
@@ -2949,6 +2975,38 @@ impl EffectId {
     pub const ROLLUP: EffectId = EffectId(802);
     /// Pangolier's Fortune Favors the Bold enemy aura debuff (`modifier_pangolier_fortune_favors_the_bold_effect`).
     pub const FORTUNE_FAVORS_THE_BOLD: EffectId = EffectId(803);
+    /// Marci's Dispose airborne toss motion (`modifier_marci_grapple_victim_motion`).
+    pub const MARCI_DISPOSE_MOTION: EffectId = EffectId(804);
+    /// Marci's Dispose landing movement slow (`modifier_marci_dispose_debuff`).
+    pub const MARCI_DISPOSE_SLOW: EffectId = EffectId(805);
+    /// Marci's Rebound allied movement speed buff (`modifier_marci_companion_run_ally_movespeed`).
+    pub const MARCI_REBOUND_SPEED: EffectId = EffectId(806);
+    /// Marci's Bodyguard allied protection buff (`modifier_marci_bodyguarded`).
+    pub const MARCI_BODYGUARDED: EffectId = EffectId(807);
+    /// Marci's Bodyguard shared all-damage barrier (`modifier_marci_bodyguard_barrier`).
+    pub const MARCI_BODYGUARD_BARRIER: EffectId = EffectId(808);
+    /// Marci's Unleash active transformation (`modifier_marci_unleash`).
+    pub const MARCI_UNLEASH: EffectId = EffectId(809);
+    /// Marci's Unleash Fury attack speed burst (`modifier_marci_unleash_flurry`).
+    pub const MARCI_UNLEASH_FLURRY: EffectId = EffectId(810);
+    /// Marci's Unleash cooldown between Fury combos (`modifier_marci_unleash_flurry_cooldown`).
+    pub const MARCI_UNLEASH_FLURRY_CD: EffectId = EffectId(811);
+    /// Marci's Unleash pulse movement and attack slow (`modifier_marci_unleash_flurry_pulse_debuff`).
+    pub const MARCI_UNLEASH_PULSE_DEBUFF: EffectId = EffectId(812);
+    /// Marci's Scepter Unleash pulse silence (`modifier_marci_unleash_pulse_silence`).
+    pub const MARCI_UNLEASH_PULSE_SILENCE: EffectId = EffectId(813);
+    /// Grimstroke's Stroke of Fate movement slow (`modifier_grimstroke_dark_artistry_slow`).
+    pub const STROKE_OF_FATE_SLOW: EffectId = EffectId(814);
+    /// Grimstroke's Phantom's Embrace silence and DoT (`modifier_grimstroke_ink_creature_debuff`).
+    pub const PHANTOMS_EMBRACE_DEBUFF: EffectId = EffectId(815);
+    /// Grimstroke's Ink Swell allied speed and tendril buff (`modifier_grimstroke_spirit_walk_buff`).
+    pub const INK_SWELL_BUFF: EffectId = EffectId(816);
+    /// Grimstroke's Dark Portrait debuff-immune illusion buff (`modifier_grimstroke_dark_portrait_buff`).
+    pub const DARK_PORTRAIT_BUFF: EffectId = EffectId(817);
+    /// Grimstroke's Soulbind leash (`modifier_grimstroke_soul_chain`).
+    pub const SOULBIND: EffectId = EffectId(818);
+    /// Grimstroke's Ink Trail reveal and damage reduction debuff (`modifier_grimstroke_ink_trail_debuff`).
+    pub const INK_TRAIL_DEBUFF: EffectId = EffectId(819);
 }
 
 /// An index into a unit's ability slots, as listed in

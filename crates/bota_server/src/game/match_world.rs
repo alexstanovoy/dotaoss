@@ -1140,6 +1140,9 @@ impl World {
                 };
             }
             let mark = self.seen_by(seat, *target)?;
+            if !self.marci_unit_target_allowed(unit, ability.id, mark) {
+                return Err(RejectReason::WrongTargetKind);
+            }
             if ability.id == bota_proto::AbilityId::DOOM
                 && ((mark == unit && !self.has_scepter(unit))
                     || (mark != unit && self.team.get(mark) == self.team.get(unit)))

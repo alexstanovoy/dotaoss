@@ -217,6 +217,7 @@ pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::HOOKSHOT => Some(AbilityId::OVERCLOCKING),
         AbilityId::PSIONIC_TRAP => Some(AbilityId::PSIONIC_PROJECTION),
         AbilityId::ENCHANT => Some(AbilityId::LITTLE_FRIENDS),
+        AbilityId::SOULBIND => Some(AbilityId::DARK_PORTRAIT),
         _ => None,
     }
 }
@@ -1080,6 +1081,30 @@ mod tests {
         assert_eq!(
             shard_granted_ability(AbilityId::GYROSHELL),
             Some(AbilityId::ROLLUP)
+        );
+        let marci = draftable_kit(HeroId::MARCI).expect("marci pool");
+        assert_eq!(
+            marci.basics,
+            [
+                AbilityId::MARCI_DISPOSE,
+                AbilityId::MARCI_REBOUND,
+                AbilityId::MARCI_BODYGUARD,
+            ]
+        );
+        assert_eq!(marci.ultimate, AbilityId::MARCI_UNLEASH);
+        let grimstroke = draftable_kit(HeroId::GRIMSTROKE).expect("grimstroke pool");
+        assert_eq!(
+            grimstroke.basics,
+            [
+                AbilityId::STROKE_OF_FATE,
+                AbilityId::PHANTOMS_EMBRACE,
+                AbilityId::INK_SWELL,
+            ]
+        );
+        assert_eq!(grimstroke.ultimate, AbilityId::SOULBIND);
+        assert_eq!(
+            scepter_granted_ability(AbilityId::SOULBIND),
+            Some(AbilityId::DARK_PORTRAIT)
         );
     }
 

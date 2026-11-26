@@ -631,6 +631,30 @@ impl World {
                 bota_core::heroes::templar_assassin::data::TEMPLAR_ASSASSIN_PSIONIC_TRAP.cast_range;
             return ranges[idx.min(ranges.len() - 1)];
         }
+        if id == AbilityId::MARCI_REBOUND {
+            return self.ab_int(
+                entity,
+                &bota_core::heroes::marci::data::MARCI_COMPANION_RUN,
+                "AbilityCastRange",
+                idx,
+            );
+        }
+        if id == AbilityId::STROKE_OF_FATE {
+            return self.ab_int(
+                entity,
+                &bota_core::heroes::grimstroke::data::GRIMSTROKE_DARK_ARTISTRY,
+                "AbilityCastRange",
+                idx,
+            );
+        }
+        if matches!(id, AbilityId::INK_SWELL | AbilityId::SOULBIND) {
+            let ranges = if id == AbilityId::INK_SWELL {
+                bota_core::heroes::grimstroke::data::GRIMSTROKE_SPIRIT_WALK.cast_range
+            } else {
+                bota_core::heroes::grimstroke::data::GRIMSTROKE_SOUL_CHAIN.cast_range
+            };
+            return ranges[idx.min(ranges.len() - 1)];
+        }
         if let Some(range) = self.wave_ability_cast_range(entity, id, idx) {
             return range;
         }
@@ -763,6 +787,11 @@ impl World {
                 self.projectile.remove(entity);
                 self.discard(entity);
                 continue;
+            }
+            if self.push.get(entity).is_some_and(|push| {
+                matches!(push.phase, crate::game::PushPhase::ReboundDash { anchor, .. } if anchor == unit)
+            }) {
+                self.interrupt_marci_motion(entity);
             }
             if let Some(action) = self.action.get_mut(entity)
                 && matches!(
@@ -974,10 +1003,15 @@ impl World {
         let Some(stats) = self.stats.get(entity).copied() else {
             return;
         };
-        let target_opt = self.target.get(entity).map(|target| target.0);
-        let bonus_as = self.shadow_strike_attack_speed_bonus(entity, target_opt)
-            + target_opt.map_or(0, |t| self.open_wounds_attack_speed_bonus(entity, t));
-        let gain = attack_gain(stats.attack_speed + bota_proto::Fixed::from_int(bonus_as));
+        let target = self.target.get(entity).map(|target| target.0);
+        let bonus_as = self.shadow_strike_attack_speed_bonus(entity, target)
+            + target.map_or(0, |target| {
+                self.open_wounds_attack_speed_bonus(entity, target)
+            });
+        let gain = self.unit_attack_gain(
+            entity,
+            stats.attack_speed + bota_proto::Fixed::from_int(bonus_as),
+        );
         let carry = if 0 < action.attack_cooldown && action.attack_cooldown <= gain {
             gain - action.attack_cooldown
         } else {
@@ -1079,6 +1113,14 @@ impl World {
         }
     }
 
+    fn unit_attack_gain(&self, unit: Entity, speed: bota_proto::Fixed) -> u32 {
+        if self.has_effect(unit, bota_proto::EffectId::MARCI_UNLEASH_FLURRY) {
+            bota_core::attack_gain_uncapped(speed)
+        } else {
+            attack_gain(speed)
+        }
+    }
+
     /// Carries a swing one tick on, or breaks it off before it lands when
     /// the swinger is held, set on nobody, or no longer worth swinging at
     /// what it began on. A swing given up costs nothing. Answers whether it
@@ -1094,7 +1136,10 @@ impl World {
     ) -> bool {
         let bonus_as = self.shadow_strike_attack_speed_bonus(entity, Some(target))
             + self.open_wounds_attack_speed_bonus(entity, target);
-        let gain = attack_gain(stats.attack_speed + bota_proto::Fixed::from_int(bonus_as));
+        let gain = self.unit_attack_gain(
+            entity,
+            stats.attack_speed + bota_proto::Fixed::from_int(bonus_as),
+        );
         let phase = match phase {
             ActionPhase::Before { progress } => {
                 if held
@@ -1220,6 +1265,7 @@ impl World {
                             .pending_cast(entity)
                             .is_some_and(|pending| self.is_tidebringer_cast(entity, pending))
                         && !self.infernal_blade_pending(entity)
+                        && !self.unleash_recovering(entity)
                         && !self
                             .pending_cast(entity)
                             .is_some_and(|pending| self.is_arcane_orb_cast(entity, pending))

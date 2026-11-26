@@ -57,10 +57,15 @@ impl World {
     /// As [`World::outgoing_damage_amp_bp`], for damage a spell of the source deals: its spell
     /// amplification on top.
     pub fn outgoing_spell_amp_bp(&self, source: Option<Entity>, kind: DamageKind) -> i32 {
-        source
+        let base = source
             .filter(|source| self.entities.contains(*source))
             .and_then(|source| self.stats.get(source))
-            .map_or(rules::NOMINAL_BP, |stats| stats.spell_damage_amp_bp(kind))
+            .map_or(rules::NOMINAL_BP, |stats| stats.spell_damage_amp_bp(kind));
+        if self.grimstroke.duplicating_soulbind && !self.item_wave_c.reflecting {
+            base.saturating_add(self.grimstroke.soulbind_bonus_amp_bp)
+        } else {
+            base
+        }
     }
 
     /// Mana one cast of an ability costs an entity, after its mana cost rate.
@@ -225,6 +230,15 @@ impl World {
             None => edda_value(idx, |rank| i64::from(ability_cooldown(id, rank as u8 + 1))).max(0)
                 as u32,
         };
+        if id == AbilityId::MARCI_UNLEASH && self.has_scepter(entity) {
+            let idx = usize::from(level.max(1) - 1).min(2);
+            base = base.saturating_sub(self.ab_ticks(
+                entity,
+                &bota_core::heroes::marci::data::MARCI_UNLEASH,
+                "scepter_cooldown_reduction",
+                idx,
+            ));
+        }
         if id == AbilityId::SHADOW_WAVE && self.has_scepter(entity) {
             base = base.saturating_add(self.ab_ticks(
                 entity,
