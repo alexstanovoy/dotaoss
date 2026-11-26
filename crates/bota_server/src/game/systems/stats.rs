@@ -934,6 +934,20 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             sums.pace.slow_keep_bp = sums.pace.slow_keep_bp * keep / rules::NOMINAL_BP;
             now.slow_resist_bp = rules::NOMINAL_BP - sums.pace.slow_keep_bp;
         }
+        if kind.kind == bota_proto::UnitKind::Hero || bota_core::kind_def(kind.kind).creep {
+            let controller = holder_slot
+                .and_then(|slot| seats.iter().find(|seat| seat.slot == slot))
+                .and_then(|seat| seat.unit)
+                .and_then(|hero| abilities.get(hero));
+            beastmaster_talents(
+                &mut now,
+                &mut sums,
+                controller.or(book),
+                wearer,
+                kind.damage > 0,
+            );
+        }
+        super::broodmother::apply_broodmother_stats(&mut now, working(), book);
         // Night Stalker's Hunter in the Night innate: bonus MS%, AS, and L15 Status Resistance
         // during Night (breakable, AD-ready, scales with hero level and Aghanim's Scepter).
         if night
@@ -1523,6 +1537,16 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 sums.damage_pct += count.saturating_mul(per_thread);
             }
         }
+        if let Some(stacks) = working().find_map(|held| match held.kind {
+            ModifierKind::Stacks {
+                effect: EffectId::THUNDERHIDE_DRUM,
+                stacks,
+                ..
+            } => Some(stacks),
+            _ => None,
+        }) {
+            now.max_hp = scaled(now.max_hp, 100 + i32::from(stacks));
+        }
         attack_damage(&mut now, &sums);
         // Ursa's Maul innate: bonus attack damage equal to a percentage of current HP.
         if !broken
@@ -1890,6 +1914,25 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         now.out_of_world |= now.disrupted;
         now.invulnerable |= now.disrupted;
         stats.insert(entity, now);
+    }
+}
+
+fn beastmaster_talents(
+    now: &mut Stats,
+    sums: &mut Sums,
+    book: Option<&AbilityBook>,
+    wearer: Wearer,
+    can_attack: bool,
+) {
+    let Some(book) = book else { return };
+    if book.has_talent_key("special_bonus_unique_beastmaster_5") {
+        now.move_speed += Fixed::from_int(15);
+    }
+    if book.has_talent_key("special_bonus_unique_beastmaster_6") {
+        now.max_hp += Fixed::from_int(300);
+    }
+    if can_attack && !wearer.broken && book.has_talent_key("special_bonus_unique_beastmaster_2") {
+        sums.bonus_damage += kept(wearer.illusion, 30);
     }
 }
 

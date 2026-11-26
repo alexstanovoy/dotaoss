@@ -195,6 +195,17 @@ impl World {
         if removed.kind.controls(bota_core::Control::Stun) {
             self.on_stun_ended_starforge(unit, removed.source);
         }
+        if reason == RemovalReason::Expired
+            && let ModifierKind::Stacks {
+                effect: bota_proto::EffectId::THUNDERHIDE_DRUM,
+                stacks,
+                ..
+            } = removed.kind
+            && stacks > 1
+            && let Some(source) = removed.source
+        {
+            self.put_modifier(unit, super::beastmaster::drum_modifier(source, stacks - 1));
+        }
         match removed.kind {
             ModifierKind::StatMod {
                 effect: bota_proto::EffectId::CURSED_CROWN,

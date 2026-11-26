@@ -169,6 +169,10 @@ impl World {
                 "max_travel_distance",
             ),
             Ab::SWASHBUCKLE => (&pangolier::PANGOLIER_SWASHBUCKLE, "dash_range"),
+            Ab::PRIMAL_ROAR => (
+                &bota_core::heroes::beastmaster::data::BEASTMASTER_PRIMAL_ROAR,
+                "AbilityCastRange",
+            ),
             _ => return None,
         };
         Some(self.ab_int(caster, data, key, level))
@@ -740,6 +744,12 @@ impl World {
         match pending {
             PendingCast::Ability { slot, target } => {
                 let id = self.ability_in(entity, slot);
+                if id == bota_proto::AbilityId::SPIN_WEB
+                    && let bota_proto::Target::Pos(at) = target
+                    && self.touches_spin_web(entity, at)
+                {
+                    return 0;
+                }
                 let level = self.carried_level(entity, id);
                 let allied = self
                     .unit_aimed_at(target)
@@ -2203,7 +2213,8 @@ impl World {
                 0
             }
             + self.keen_scope_bonus(attacker, on)
-            + self.fury_swipes_bonus_damage(attacker, on);
+            + self.fury_swipes_bonus_damage(attacker, on)
+            + self.incapacitating_bite_damage(attacker, on);
         damage = if stats.projectile_speed.is_some()
             && let Some(dt_pct) = self.trigger_double_trouble(attacker, on)
         {
@@ -2725,6 +2736,11 @@ impl World {
     /// thrower's kind of unit, an illusion's its hero's. None for a unit that
     /// throws none.
     fn missile_model(&self, attacker: Entity) -> Option<ProjectileModel> {
+        if self.is_thunderhide(attacker) {
+            return Some(ProjectileModel::Neutral(
+                bota_core::NeutralKind::BigThunderLizard.id(),
+            ));
+        }
         let shows_as = self.shows_as(attacker);
         bota_core::projectile_model(
             *self.kind.get(attacker)?,

@@ -1583,6 +1583,19 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_self!(AbilityId::LYCAN_WOLF_HIGHTAIL, cast_wolf_hightail),
     (AbilityId::LYCAN_WOLF_INVISIBILITY, INERT),
     (AbilityId::LYCAN_WOLF_CRIPPLE, INERT),
+    cast_targeted!(AbilityId::WILD_AXES, cast_wild_axes),
+    cast_self!(AbilityId::SUMMON_RAZORBACK, cast_summon_razorback),
+    cast_self!(AbilityId::SUMMON_RAPTOR, cast_summon_raptor),
+    (AbilityId::INNER_BEAST, INERT),
+    cast_self!(AbilityId::SUMMON_THUNDERHIDE, cast_summon_thunderhide),
+    cast_targeted!(AbilityId::PRIMAL_ROAR, cast_primal_roar),
+    cast_self!(AbilityId::INSATIABLE_HUNGER, cast_insatiable_hunger),
+    cast_adjust!(AbilityId::SPIN_WEB, cast_spin_web),
+    cast_self!(AbilityId::DESTROY_SPIN_WEB, cast_destroy_spin_web),
+    (AbilityId::INCAPACITATING_BITE, INERT),
+    cast_adjust!(AbilityId::STICKY_SNARE, cast_sticky_snare),
+    (AbilityId::SPIDERS_MILK, INERT),
+    cast_targeted!(AbilityId::SPAWN_SPIDERLINGS, cast_spawn_spiderlings),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

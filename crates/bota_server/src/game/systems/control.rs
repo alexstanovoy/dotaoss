@@ -11,6 +11,21 @@ use bota_proto::{EntityId, Order, SlotId};
 use crate::game::{World, wire_id};
 
 impl World {
+    pub(super) fn controlling_hero(
+        &self,
+        unit: crate::game::Entity,
+    ) -> Option<crate::game::Entity> {
+        self.seat(*self.owner.get(unit)?)?.unit
+    }
+
+    pub(super) fn controls_unit(
+        &self,
+        hero: crate::game::Entity,
+        unit: crate::game::Entity,
+    ) -> bool {
+        hero == unit || self.controlling_hero(unit) == Some(hero)
+    }
+
     /// The seat of a hero a cheat created, or of a unit of that seat, when the seat at `slot` may
     /// order it through `named`: cheats are on, `slot` is a player's seat, and `named` is the
     /// created seat's, dead or alive.

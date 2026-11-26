@@ -244,6 +244,10 @@ impl HeroId {
     pub const TERRORBLADE: HeroId = HeroId(103);
     pub const NAGA_SIREN: HeroId = HeroId(104);
     pub const LYCAN: HeroId = HeroId(105);
+    /// Beastmaster, Karroch.
+    pub const BEASTMASTER: HeroId = HeroId(106);
+    /// Broodmother, Black Arachnia.
+    pub const BROODMOTHER: HeroId = HeroId(107);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1426,6 +1430,32 @@ impl AbilityId {
     pub const LYCAN_WOLF_CRIPPLE: AbilityId = AbilityId(721);
     pub const LYCAN_WOLF_INVISIBILITY: AbilityId = AbilityId(722);
     pub const REEL_IN_AD: AbilityId = AbilityId(723);
+    /// Beastmaster's Wild Axes (`beastmaster_wild_axes`): boomerang axes felling trees and amplifying damage.
+    pub const WILD_AXES: AbilityId = AbilityId(724);
+    /// Beastmaster's Call of the Wild: Razorback (`beastmaster_summon_razorback`): summons a slowing Boar.
+    pub const SUMMON_RAZORBACK: AbilityId = AbilityId(725);
+    /// Beastmaster's Call of the Wild: Raptor (`beastmaster_summon_raptor`): summons diving Raptors.
+    pub const SUMMON_RAPTOR: AbilityId = AbilityId(726);
+    /// Beastmaster's Inner Beast (`beastmaster_inner_beast`): innate attack speed aura.
+    pub const INNER_BEAST: AbilityId = AbilityId(727);
+    /// Beastmaster's Call of the Wild: Thunderhide (`beastmaster_summon_thunderhide`): Scepter ancient summon.
+    pub const SUMMON_THUNDERHIDE: AbilityId = AbilityId(728);
+    /// Beastmaster's Primal Roar (`beastmaster_primal_roar`): BKB-piercing stun, side knockback and speed boost.
+    pub const PRIMAL_ROAR: AbilityId = AbilityId(729);
+    /// Broodmother's Insatiable Hunger (`broodmother_insatiable_hunger`): bonus attack damage and lifesteal.
+    pub const INSATIABLE_HUNGER: AbilityId = AbilityId(730);
+    /// Broodmother's Spin Web (`broodmother_spin_web`): charge-based permanent web zones granting free pathing and speed.
+    pub const SPIN_WEB: AbilityId = AbilityId(731);
+    /// Broodmother's Incapacitating Bite (`broodmother_incapacitating_bite`): passive slow, blind, and bonus damage.
+    pub const INCAPACITATING_BITE: AbilityId = AbilityId(732);
+    /// Broodmother's Spinner's Snare (`broodmother_sticky_snare`): Scepter tripwire line root and magical DoT.
+    pub const STICKY_SNARE: AbilityId = AbilityId(733);
+    /// Broodmother's Spider's Milk (`broodmother_spiders_milk`): innate heal on nearby enemy deaths.
+    pub const SPIDERS_MILK: AbilityId = AbilityId(734);
+    /// Broodmother's Spawn Spiderlings (`broodmother_spawn_spiderlings`): nuke spawning Spiderlings on kill.
+    pub const SPAWN_SPIDERLINGS: AbilityId = AbilityId(735);
+    /// Destroys the selected Spin Web.
+    pub const DESTROY_SPIN_WEB: AbilityId = AbilityId(736);
 }
 
 /// Selects one purchasable item.
@@ -3164,6 +3194,40 @@ impl EffectId {
     pub const LYCAN_WOLF_CRIPPLE: EffectId = EffectId(865);
     pub const LYCAN_WOLF_FADE: EffectId = EffectId(866);
     pub const SHAPESHIFT_TRANSFORM: EffectId = EffectId(867);
+    /// Beastmaster's Wild Axes stacking damage amplification debuff (`modifier_beastmaster_axe_stack_counter`).
+    pub const WILD_AXES_AMP: EffectId = EffectId(868);
+    /// Beastmaster's Razorback Boar poison slow (`modifier_beastmaster_boar_poison_effect`).
+    pub const BOAR_POISON: EffectId = EffectId(869);
+    /// Beastmaster's Raptor dive root (`modifier_beastmaster_hawk_dive_root`).
+    pub const RAPTOR_ROOT: EffectId = EffectId(870);
+    /// Beastmaster's Inner Beast attack speed aura (`modifier_beastmaster_inner_beast`).
+    pub const INNER_BEAST: EffectId = EffectId(871);
+    /// Beastmaster's Thunderhide Drum stacking aura (`modifier_beastmaster_thunderhide_drum_aura`).
+    pub const THUNDERHIDE_DRUM: EffectId = EffectId(872);
+    /// Beastmaster's Thunderhide Slam slow (`modifier_beastmaster_thunderhide_slam`).
+    pub const THUNDERHIDE_SLAM: EffectId = EffectId(873);
+    /// Beastmaster's Primal Roar secondary target slow (`modifier_beastmaster_primal_roar_slow`).
+    pub const PRIMAL_ROAR_SLOW: EffectId = EffectId(874);
+    /// Beastmaster's Primal Roar caster and unit haste (`modifier_beastmaster_primal_roar_speed`).
+    pub const PRIMAL_ROAR_SPEED: EffectId = EffectId(875);
+    /// Broodmother's Insatiable Hunger damage and lifesteal buff (`modifier_broodmother_insatiable_hunger`).
+    pub const INSATIABLE_HUNGER: EffectId = EffectId(876);
+    /// Broodmother's Spin Web unobstructed movement and haste buff (`modifier_broodmother_spin_web`).
+    pub const SPIN_WEB: EffectId = EffectId(877);
+    /// Broodmother's Incapacitating Bite slow and miss debuff (`modifier_broodmother_incapacitating_bite_orb`).
+    pub const INCAPACITATING_BITE: EffectId = EffectId(878);
+    /// Broodmother's Spinner's Snare root and magical DoT (`modifier_broodmother_sticky_snare_root`).
+    pub const STICKY_SNARE_ROOT: EffectId = EffectId(879);
+    /// Broodmother's Spider's Milk heal-over-time buff (`modifier_broodmother_spiders_milk_heal`).
+    pub const SPIDERS_MILK_HEAL: EffectId = EffectId(880);
+    /// Broodmother's Spawn Spiderlings spawn-on-death debuff (`modifier_broodmother_spawn_spiderlings`).
+    pub const SPAWN_SPIDERLINGS: EffectId = EffectId(881);
+    /// Broodmother's Spawn Spiderlings movement slow (`modifier_broodmother_spawn_spiderlings_slow`).
+    pub const SPAWN_SPIDERLINGS_SLOW: EffectId = EffectId(882);
+    /// Broodmother's Spiderling Poison Sting slow (`modifier_broodmother_poison_sting_debuff`).
+    pub const SPIDERLING_POISON_STING: EffectId = EffectId(883);
+    /// Broodmother's Spiderling Spawn Spiderite debuff (`modifier_broodmother_spawn_spiderite_debuff`).
+    pub const SPAWN_SPIDERITE_DEBUFF: EffectId = EffectId(884);
 }
 
 /// An index into a unit's ability slots, as listed in

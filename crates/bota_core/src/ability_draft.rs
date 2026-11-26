@@ -93,6 +93,7 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::REEL_IN
             | AbilityId::REEL_IN_AD
             | AbilityId::SONG_OF_THE_SIREN_CANCEL
+            | AbilityId::DESTROY_SPIN_WEB
     )
 }
 
@@ -245,6 +246,8 @@ pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::SOULBIND => Some(AbilityId::DARK_PORTRAIT),
         AbilityId::METAMORPHOSIS => Some(AbilityId::TERROR_WAVE),
         AbilityId::SHAPESHIFT => Some(AbilityId::WOLF_BITE),
+        AbilityId::PRIMAL_ROAR => Some(AbilityId::SUMMON_THUNDERHIDE),
+        AbilityId::SPAWN_SPIDERLINGS => Some(AbilityId::STICKY_SNARE),
         _ => None,
     }
 }
@@ -313,6 +316,10 @@ fn ability_references_talent(ability: AbilityId, talent_key: &str) -> bool {
             | (AbilityId::TRACK, "special_bonus_unique_bounty_hunter_8")
             | (AbilityId::TINY_TOSS, "special_bonus_unique_tiny_5")
             | (BACKTRACK_ABILITY, BACKTRACK_TALENT)
+            | (
+                AbilityId::INNER_BEAST,
+                "special_bonus_unique_beastmaster_5" | "special_bonus_unique_beastmaster_6"
+            )
     ) {
         return true;
     }
@@ -1424,5 +1431,33 @@ mod tests {
             ]
         );
         assert_eq!(doom.ultimate, AbilityId::DOOM);
+        let bm = draftable_kit(HeroId::BEASTMASTER).expect("beastmaster pool");
+        assert_eq!(
+            bm.basics,
+            [
+                AbilityId::WILD_AXES,
+                AbilityId::SUMMON_RAZORBACK,
+                AbilityId::SUMMON_RAPTOR,
+            ]
+        );
+        assert_eq!(bm.ultimate, AbilityId::PRIMAL_ROAR);
+        assert_eq!(
+            scepter_granted_ability(AbilityId::PRIMAL_ROAR),
+            Some(AbilityId::SUMMON_THUNDERHIDE)
+        );
+        let brood = draftable_kit(HeroId::BROODMOTHER).expect("broodmother pool");
+        assert_eq!(
+            brood.basics,
+            [
+                AbilityId::INSATIABLE_HUNGER,
+                AbilityId::SPIN_WEB,
+                AbilityId::INCAPACITATING_BITE,
+            ]
+        );
+        assert_eq!(brood.ultimate, AbilityId::SPAWN_SPIDERLINGS);
+        assert_eq!(
+            scepter_granted_ability(AbilityId::SPAWN_SPIDERLINGS),
+            Some(AbilityId::STICKY_SNARE)
+        );
     }
 }

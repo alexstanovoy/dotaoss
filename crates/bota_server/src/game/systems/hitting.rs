@@ -126,6 +126,7 @@ pub struct HitCx<'a> {
     pub missed: &'a mut VecDeque<Missed>,
     /// The tick the blows are felt on.
     pub tick: u32,
+    pub broodmother: &'a crate::game::BroodmotherState,
     pub abilities: &'a mut Table<crate::game::AbilityBook>,
     pub blocks: &'a mut Vec<super::spell_block::BlockActivation>,
     pub aeon_triggers: &'a mut Vec<Entity>,
@@ -269,6 +270,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         orphans,
         missed,
         tick,
+        broodmother,
         abilities,
         blocks,
         aeon_triggers,
@@ -519,6 +521,13 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         if mana_burn_bonus > 0 {
             blow.amount = blow.amount.saturating_add(mana_burn_bonus);
         }
+        broodmother.mark_spiderling_victim(
+            blow,
+            &stat,
+            kind.get(blow.target).copied(),
+            struck.foe,
+            modifiers,
+        );
         let mut stat = stat;
         if fresh_cut != Fixed::ZERO {
             stat.armor -= fresh_cut;
@@ -915,6 +924,8 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                         })
                         .map_or(source, |summon| summon.owner)
                 });
+                let wild_axes_amp_tenths =
+                    super::beastmaster::wild_axes_amp(blow, owner, modifiers.get(blow.target));
                 let (taken, stolen) = damage_taken::<AMPLIFIED>(
                     (blow, shred_source),
                     &stat,
@@ -929,6 +940,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                     stone_phys_amp_pct,
                     bristleback_red_pct,
                     ink_cut,
+                    wild_axes_amp_tenths,
                     bodyguard_barriers,
                 );
                 // Carapace negates the mitigated hit before barriers or magic block spend charges.
@@ -1234,6 +1246,9 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                 None => heal_source(blow.source, healed, health, stats, modifiers),
             }
         }
+        if !fatal {
+            stack_wild_axes(blow, &stat, attacker_amp, modifiers);
+        }
         if !fatal && (applied > 0 || blow.effect.holds()) {
             apply_hit_effect(blow, stats, modifiers);
         }
@@ -1488,27 +1503,14 @@ fn damage_immune(modifiers: Option<&crate::game::Modifiers>) -> bool {
     })
 }
 
-/// The health a blow takes of a target whose health damage takes: the blow
-/// amplified, then armor or resistance, the Glyph or backdoor protection,
-/// the extra magic it takes and what soaks magic, and what blocks a share of
-/// every blow.
-/// Also what lifesteal takes its share of: the same before what the target
-/// alone takes off or adds.
-#[allow(clippy::too_many_arguments)]
-fn damage_taken<const AMPLIFIED: bool>(
+fn mitigated_damage<const AMPLIFIED: bool>(
     (blow, shred_source): (Hit, Option<Entity>),
     stat: &Stats,
-    mut on_it: Option<&mut Modifiers>,
-    guard: MagicGuard<'_>,
+    on_it: Option<&mut Modifiers>,
     blocked_off: i32,
-    bulwark_red_pct: u8,
     skip_barriers: bool,
-    retribution_pct: i32,
-    stone_phys_amp_pct: i32,
-    bristleback_red_pct: u8,
     ink_cut: i32,
-    bodyguard_barriers: &mut [super::marci::BodyguardBarrier],
-) -> (i32, i32) {
+) -> (i32, i32, bool) {
     let precision = damage_precision(blow);
     let amount = subtract_whole_damage(
         cut_ink_trail(dealt::<AMPLIFIED>(blow, on_it.as_deref()), ink_cut),
@@ -1520,7 +1522,7 @@ fn damage_taken<const AMPLIFIED: bool>(
             .active()
             .any(|held| held.kind == ModifierKind::BackdoorProtection)
     });
-    let effective_armor = if blow.kind == DamageKind::Physical
+    let mut armor = if blow.kind == DamageKind::Physical
         && matches!(
             blow.effect,
             HitEffect::Marksmanship
@@ -1533,7 +1535,6 @@ fn damage_taken<const AMPLIFIED: bool>(
     } else {
         stat.armor
     };
-    let mut armor = effective_armor;
     if blow.attack
         && blow.kind == DamageKind::Physical
         && armor > Fixed::ZERO
@@ -1564,22 +1565,91 @@ fn damage_taken<const AMPLIFIED: bool>(
         && !skip_barriers
         && !stat.glyph
         && blow.kind == DamageKind::Magical
-        && let Some(modifiers) = on_it.as_deref_mut()
+        && let Some(modifiers) = on_it
     {
         absorb_flame_guard(modifiers, amount)
     } else {
         amount
     };
-    let mut taken = mitigate(unshielded, blow.kind, armor, stat.magic_resist_bp);
+    (
+        amount,
+        mitigate(unshielded, blow.kind, armor, stat.magic_resist_bp),
+        protected,
+    )
+}
+
+fn apply_attack_shield_reductions(mut taken: i32, blow: Hit, on_it: Option<&Modifiers>) -> i32 {
+    if !blow.attack {
+        return taken;
+    }
+    let Some(mods) = on_it else {
+        return taken;
+    };
+    for held in mods.active() {
+        if let ModifierKind::Periodic {
+            effect: bota_proto::EffectId::LICH_FROST_SHIELD,
+            delta,
+            ..
+        } = held.kind
+            && delta.incoming_damage_pct != 0
+        {
+            taken = (i64::from(taken)
+                * i64::from((100 + i32::from(delta.incoming_damage_pct)).max(0))
+                / 100) as i32;
+        } else if let ModifierKind::Stacks {
+            effect: bota_proto::EffectId::FIRE_SHIELD,
+            stacks,
+            ..
+        } = held.kind
+            && stacks > 0
+        {
+            let absorb_pct = bota_core::heroes::ogre_magi::D_SHIELD
+                .value("damage_absorb_pct")
+                .at(0)
+                .int();
+            taken = (i64::from(taken) * i64::from((100 - absorb_pct).max(0)) / 100) as i32;
+        }
+    }
+    taken
+}
+
+/// The health a blow takes of a target whose health damage takes: the blow
+/// amplified, then armor or resistance, the Glyph or backdoor protection,
+/// the extra magic it takes and what soaks magic, and what blocks a share of
+/// every blow.
+/// Also what lifesteal takes its share of: the same before what the target
+/// alone takes off or adds.
+#[allow(clippy::too_many_arguments)]
+fn damage_taken<const AMPLIFIED: bool>(
+    (blow, shred_source): (Hit, Option<Entity>),
+    stat: &Stats,
+    mut on_it: Option<&mut Modifiers>,
+    guard: MagicGuard<'_>,
+    blocked_off: i32,
+    bulwark_red_pct: u8,
+    skip_barriers: bool,
+    retribution_pct: i32,
+    stone_phys_amp_pct: i32,
+    bristleback_red_pct: u8,
+    ink_cut: i32,
+    wild_axes_amp_tenths: i32,
+    bodyguard_barriers: &mut [super::marci::BodyguardBarrier],
+) -> (i32, i32) {
+    let precision = damage_precision(blow);
+    let (amount, mut taken, protected) = mitigated_damage::<AMPLIFIED>(
+        (blow, shred_source),
+        stat,
+        on_it.as_deref_mut(),
+        blocked_off,
+        skip_barriers,
+        ink_cut,
+    );
     if stat.glyph {
         taken = 0;
     } else if protected {
         taken = taken * rules::BACKDOOR_DAMAGE_PCT / 100;
     }
     if blow.kind == DamageKind::Magical {
-        // The block comes first of every negation and ignores what the target takes more of
-        // (Liquipedia, Infused Raindrops: "the highest priority in the group of damage negating
-        // abilities", "Ignores every form of incoming damage amplification").
         taken = guard.block(taken, amount, stat.cooldown_rate_bp, precision);
         taken = more_magic(taken, stat.magic_taken_pct);
     }
@@ -1592,11 +1662,10 @@ fn damage_taken<const AMPLIFIED: bool>(
         taken = (i64::from(taken) * i64::from(stat.illusion_attack_taken_bp)
             / i64::from(rules::NOMINAL_BP)) as i32;
     }
-    if bulwark_red_pct > 0 {
-        taken = (i64::from(taken) * i64::from(100 - i32::from(bulwark_red_pct)) / 100) as i32;
-    }
-    if bristleback_red_pct > 0 {
-        taken = (i64::from(taken) * i64::from(100 - i32::from(bristleback_red_pct)) / 100) as i32;
+    for red_pct in [bulwark_red_pct, bristleback_red_pct] {
+        if red_pct > 0 {
+            taken = (i64::from(taken) * i64::from(100 - i32::from(red_pct)) / 100) as i32;
+        }
     }
     if retribution_pct > 0 && !blow.removal {
         taken = (i64::from(taken) * i64::from(100 + retribution_pct) / 100) as i32;
@@ -1604,42 +1673,14 @@ fn damage_taken<const AMPLIFIED: bool>(
     if stone_phys_amp_pct > 0 {
         taken = (i64::from(taken) * i64::from(100 + stone_phys_amp_pct) / 100) as i32;
     }
-    if blow.attack
-        && let Some(mods) = on_it.as_deref()
-    {
-        for held in mods.active() {
-            if let ModifierKind::Periodic {
-                effect: bota_proto::EffectId::LICH_FROST_SHIELD,
-                delta,
-                ..
-            } = held.kind
-                && delta.incoming_damage_pct != 0
-            {
-                taken = (i64::from(taken)
-                    * i64::from((100 + i32::from(delta.incoming_damage_pct)).max(0))
-                    / 100) as i32;
-            } else if let ModifierKind::Stacks {
-                effect: bota_proto::EffectId::FIRE_SHIELD,
-                stacks,
-                ..
-            } = held.kind
-                && stacks > 0
-            {
-                let absorb_pct = bota_core::heroes::ogre_magi::D_SHIELD
-                    .value("damage_absorb_pct")
-                    .at(0)
-                    .int();
-                taken = (i64::from(taken) * i64::from((100 - absorb_pct).max(0)) / 100) as i32;
-            }
-        }
+    let taken = apply_attack_shield_reductions(taken, blow, on_it.as_deref());
+    let mut taken = (i64::from(taken) * i64::from(stat.damage_taken_bp)
+        / i64::from(rules::NOMINAL_BP))
+    .clamp(0, i64::from(i32::MAX)) as i32;
+    if wild_axes_amp_tenths > 0 {
+        taken = (i64::from(taken) * i64::from(1000 + wild_axes_amp_tenths) / 1000)
+            .clamp(0, i64::from(i32::MAX)) as i32;
     }
-    // What the target takes more or less of than lands on others, as an
-    // illusion takes more.
-    let taken = (i64::from(taken) * i64::from(stat.damage_taken_bp) / i64::from(rules::NOMINAL_BP))
-        .clamp(0, i64::from(i32::MAX)) as i32;
-    // Dota 7.42: single-stage post-mitigation, post-`damage_taken_bp` barrier absorption
-    // in deterministic FIFO application order across all active barrier types.
-    // HP-removal hits and active Borrowed Time bypass all barriers.
     let taken = match on_it {
         Some(on_it) if !blow.removal && !skip_barriers => {
             let rounded = (taken.max(0) as u32).div_ceil(precision as u32) as i32;
@@ -2229,6 +2270,22 @@ fn dealt<const AMPLIFIED: bool>(blow: Hit, on_it: Option<&Modifiers>) -> i32 {
     }
 }
 
+fn stack_wild_axes(blow: Hit, stat: &Stats, attacker_amp: i32, modifiers: &mut Table<Modifiers>) {
+    if let HitEffect::WildAxes { amp, duration } = blow.effect
+        && let Some(source) = blow.source
+        && let Some(mods) = modifiers.get_mut(blow.target)
+    {
+        let mut modifier = super::beastmaster::wild_axes_stack(mods, source, amp, duration);
+        modifier.ticks_left = Some(super::modifiers::resisted_with_amp(
+            Some(stat),
+            modifier.kind,
+            duration,
+            attacker_amp,
+        ));
+        mods.put(modifier);
+    }
+}
+
 /// Applies a damaging hit's modifier to a surviving target.
 fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modifiers>) {
     match blow.effect {
@@ -2239,6 +2296,7 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modif
         | HitEffect::InkSwellHeal { .. }
         | HitEffect::WukongSoldier { .. }
         | HitEffect::FervorShard
+        | HitEffect::WildAxes { .. }
         | HitEffect::FountainDamage { .. }
         | HitEffect::Meld { .. }
         | HitEffect::SearingArrows { .. }

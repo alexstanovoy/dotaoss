@@ -31,7 +31,13 @@ pub fn attack_class_pct(attacker: UnitKind, target: UnitKind) -> i32 {
 /// the Piercing ability attacks as [`AttackClass::Piercing`].
 #[inline]
 pub fn class_pct(attacker: AttackClass, target: UnitKind) -> i32 {
-    match (attacker, kind_def(target).attack_class) {
+    class_pct_between(attacker, kind_def(target).attack_class)
+}
+
+/// Percent of an attack's damage that reaches a target with an explicit armor class.
+#[inline]
+pub fn class_pct_between(attacker: AttackClass, target: AttackClass) -> i32 {
+    match (attacker, target) {
         (AttackClass::Runty, AttackClass::Hero) => 75,
         (AttackClass::Runty, AttackClass::Reinforced) => 70,
         (AttackClass::Piercing, AttackClass::Hero) => 50,

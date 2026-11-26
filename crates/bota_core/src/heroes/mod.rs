@@ -38,9 +38,11 @@ pub mod antimage;
 pub mod axe;
 pub mod bane;
 pub mod batrider;
+pub mod beastmaster;
 pub mod bloodseeker;
 pub mod bounty_hunter;
 pub mod bristleback;
+pub mod broodmother;
 pub mod centaur;
 pub mod chaos_knight;
 pub mod clinkz;
@@ -259,10 +261,14 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     terrorblade::HERO,
     naga_siren::HERO,
     lycan::HERO,
+    beastmaster::HERO,
+    broodmother::HERO,
 ];
 
 pub use antimage::ANTIMAGE;
 pub use axe::{AXE, AXE_TALENTS, culling_blade_armor_bonus, one_man_army_strength};
+pub use beastmaster::{BEASTMASTER, RAPTOR_UNITS, RAZORBACK_UNITS, THUNDERHIDE_UNIT};
+pub use broodmother::{BROODMOTHER, SPIDERITE_UNIT, SPIDERLING_UNITS};
 pub use chaos_knight::CHAOS_KNIGHT;
 pub use death_prophet::{
     DEATH_PROPHET, DEATH_PROPHET_TALENTS, exorcism_end_heal, spirit_siphon_beat_damage,

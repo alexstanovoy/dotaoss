@@ -150,6 +150,7 @@ pub enum TrackingPayload {
         blockable: bool,
         reflected: bool,
     },
+    Spiderlings(crate::game::SpiderlingPayload),
     SpellHit {
         ability: bota_proto::AbilityId,
         damage: i32,
@@ -192,6 +193,7 @@ impl TrackingPayload {
             Self::ViperStrike { .. } => Inflictor::Ability(AbilityId::VIPER_STRIKE),
             Self::RocketBarrage { .. } => Inflictor::Ability(AbilityId::ROCKET_BARRAGE),
             Self::SplinterBlast { .. } => Inflictor::Ability(AbilityId::SPLINTER_BLAST),
+            Self::Spiderlings(_) => Inflictor::Ability(AbilityId::SPAWN_SPIDERLINGS),
             Self::SpellHit { ability, .. } => Inflictor::Ability(ability),
         }
     }
@@ -477,6 +479,10 @@ impl StateHash for TrackingPayload {
                     fnv.u8(0x45);
                     summon.state_hash(fnv);
                 }
+            }
+            Self::Spiderlings(payload) => {
+                fnv.u8(0x49);
+                payload.state_hash(fnv);
             }
         }
     }

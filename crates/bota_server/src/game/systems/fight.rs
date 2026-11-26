@@ -364,6 +364,7 @@ impl World {
         self.on_unit_death_bloodseeker(entity, killer);
         self.on_death_underlord(entity);
         self.on_death_ember_spirit(entity, killer);
+        self.on_unit_death_broodmother(entity, killer);
         let kind = self.kind.get(entity).copied();
         let side = self.team.get(entity).copied();
         let denied = killer

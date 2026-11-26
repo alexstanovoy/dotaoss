@@ -112,6 +112,9 @@ pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> b
     if !bota_core::effect_def(held.kind.effect_id()).is_some_and(|d| d.harmful) {
         return false;
     }
+    if held.kind.effect_id() == bota_proto::EffectId::PRIMAL_ROAR_SLOW {
+        return true;
+    }
     if held.pierces_immunity {
         return false;
     }

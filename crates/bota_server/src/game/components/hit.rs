@@ -463,6 +463,10 @@ pub enum HitEffect {
         spawned_at: Option<u32>,
     },
     FervorShard,
+    WildAxes {
+        amp: i16,
+        duration: u32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -692,6 +696,11 @@ impl StateHash for HitEffect {
                 fnv.u8(0x29);
                 level.state_hash(fnv);
                 from.state_hash(fnv);
+            }
+            HitEffect::WildAxes { amp, duration } => {
+                fnv.u8(0x48);
+                amp.state_hash(fnv);
+                duration.state_hash(fnv);
             }
         }
     }

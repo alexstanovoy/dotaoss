@@ -52,7 +52,9 @@ pub const fn aimed_right(aim: Aim, target: &Target) -> bool {
 pub const fn ability_aimed_right(def: &AbilityDef, target: &Target) -> bool {
     if matches!(
         def.id,
-        bota_proto::AbilityId::SWASHBUCKLE | bota_proto::AbilityId::AETHER_REMNANT
+        bota_proto::AbilityId::SWASHBUCKLE
+            | bota_proto::AbilityId::AETHER_REMNANT
+            | bota_proto::AbilityId::STICKY_SNARE
     ) {
         return matches!(target, Target::Vector { .. })
             || (matches!(def.id, bota_proto::AbilityId::SWASHBUCKLE)

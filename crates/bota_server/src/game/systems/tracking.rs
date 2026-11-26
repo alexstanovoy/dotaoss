@@ -227,6 +227,9 @@ impl World {
             TrackingPayload::SplinterBlast { .. } => {
                 self.splinter_blast_primary_impact(missile, proj)
             }
+            TrackingPayload::Spiderlings(payload) => {
+                self.on_spawn_spiderlings_impact(proj.owner, proj.target, payload);
+            }
             TrackingPayload::SpellHit { .. } => self.spell_hit_impact(missile, proj),
         }
     }

@@ -272,6 +272,12 @@ world_tables! {
         /// Active Dazzle Nothl Projection soul-to-body links and return trajectories.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub dazzle: crate::game::DazzleState = crate::game::DazzleState::default();
+        /// Active Beastmaster Wild Axes flights, Raptor clocks, and Thunderhide clocks.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub beastmaster: crate::game::BeastmasterState = crate::game::BeastmasterState::default();
+        /// Active Broodmother Spin Web zones, Spinner's Snare wires, and ability charges.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub broodmother: crate::game::BroodmotherState = crate::game::BroodmotherState::default();
         /// Active Hero Wave 5A runtime state (Chaos Knight Phantasm/Armageddon, Ogre Magi Multicast).
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub wave5a: crate::game::Wave5aState = crate::game::Wave5aState::default();
@@ -1006,6 +1012,8 @@ impl World {
         self.upheaval_ends(entity, bota_proto::Target::None);
         self.clear_naga_siren_state(entity, full);
         self.clear_lycan_state(entity, full);
+        self.clear_beastmaster_state(entity, full);
+        self.clear_broodmother_state(entity, full);
         self.tricks_ends(entity, bota_proto::Target::None);
         self.break_meteor(entity);
         self.item_wave_e.manta_splits.retain(|s| s.hero != entity);
@@ -1765,6 +1773,8 @@ impl World {
         self.tick_terrorblade();
         self.tick_naga_siren();
         self.tick_lycan();
+        self.tick_beastmaster();
+        self.tick_broodmother();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -2065,6 +2075,7 @@ impl World {
         extra_true_sights.extend(self.bloodseeker_true_sights());
         extra_true_sights.extend(self.slardar_true_sights());
         extra_true_sights.extend(self.chronosphere_sights());
+        extra_true_sights.extend(self.sticky_snare_sights());
         visibility_system(SightCx {
             pits: self.map.boss_zones,
             entities: &self.entities,
@@ -2279,6 +2290,7 @@ impl World {
         self.owe_backdoor(&felt);
         self.credit_damage(&felt);
         self.record_exorcism_damage(&felt);
+        self.note_thunderhide_damage(&felt);
         self.on_damage_gyrocopter(&felt);
         self.on_damage_skywrath_mage(&felt);
         self.on_damage_wraith_king(&felt);
@@ -2366,6 +2378,7 @@ impl World {
         let mut objurgation_scepter_triggers = Vec::new();
         let cx = HitCx {
             timed_summons: &self.timed_summons,
+            broodmother: &self.broodmother,
             abilities: &mut self.abilities,
             blocks: &mut blocks,
             aeon_triggers: &mut aeon_triggers,

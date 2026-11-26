@@ -627,6 +627,33 @@ fn world_and_local_match_reject_invalid_drafted_kits() {
     local.step(&empty).expect("step AD local match");
 }
 
+fn fitting_cross_kit(
+    pick: &Pick,
+    pools: &[bota_core::HeroDraftPool],
+    offsets: [usize; 4],
+) -> DraftedKit {
+    for shift in 0..pools.len() {
+        let draft = |index| &pools[(index + shift) % pools.len()];
+        if offsets.iter().any(|&index| draft(index).hero == pick.hero) {
+            continue;
+        }
+        let kit = DraftedKit::from_picks(
+            pick.slot,
+            std::array::from_fn(|index| draft(offsets[index]).basics[index]),
+            draft(offsets[3]).ultimate,
+        );
+        if crate::game::validate_drafted_kits(
+            std::slice::from_ref(pick),
+            std::slice::from_ref(&kit),
+        )
+        .is_ok()
+        {
+            return kit;
+        }
+    }
+    panic!("no valid foreign kit for {:?}", pick.hero);
+}
+
 #[test]
 fn all_heroes_cross_kit_torture_matrix_and_determinism() {
     assert_eq!(HEROES.len(), HERO_COUNT);
@@ -645,25 +672,6 @@ fn all_heroes_cross_kit_torture_matrix_and_determinism() {
         let hero_a = HEROES[i].id;
         let hero_b = HEROES[(i + 7) % HEROES.len()].id;
 
-        let kit_a = DraftedKit::from_picks(
-            SlotId(0),
-            [
-                pools[(i + 1) % HEROES.len()].basics[0],
-                pools[(i + 5) % HEROES.len()].basics[1],
-                pools[(i + 11) % HEROES.len()].basics[2],
-            ],
-            pools[(i + 17) % HEROES.len()].ultimate,
-        );
-        let kit_b = DraftedKit::from_picks(
-            SlotId(1),
-            [
-                pools[(i + 2) % HEROES.len()].basics[0],
-                pools[(i + 8) % HEROES.len()].basics[1],
-                pools[(i + 14) % HEROES.len()].basics[2],
-            ],
-            pools[(i + 19) % HEROES.len()].ultimate,
-        );
-
         let picks = vec![
             Pick {
                 slot: SlotId(0),
@@ -677,6 +685,8 @@ fn all_heroes_cross_kit_torture_matrix_and_determinism() {
             },
         ];
         let cfg = ad_match_config(picks, true);
+        let kit_a = fitting_cross_kit(&cfg.picks[0], &pools, [i + 1, i + 5, i + 11, i + 17]);
+        let kit_b = fitting_cross_kit(&cfg.picks[1], &pools, [i + 2, i + 8, i + 14, i + 19]);
         let kits = [kit_a.clone(), kit_b.clone()];
 
         let mut world = World::new_ability_draft(&cfg, &kits).expect("AD world");

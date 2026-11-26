@@ -303,9 +303,13 @@ impl World {
         target: Target,
     ) -> Option<crate::game::CooldownAdjust> {
         if let Some(spell) = NeutralAbility::of(ability) {
-            return self
-                .cast_spell(entity, spell, level, target)
-                .then_some(crate::game::CooldownAdjust::None);
+            let cast = if spell == NeutralAbility::Slam {
+                self.cast_thunderhide_slam(entity, target)
+                    .unwrap_or_else(|| self.cast_spell(entity, spell, level, target))
+            } else {
+                self.cast_spell(entity, spell, level, target)
+            };
+            return cast.then_some(crate::game::CooldownAdjust::None);
         }
         ability_hooks(ability).and_then(|hooks| (hooks.on_cast)(self, entity, target))
     }

@@ -140,6 +140,32 @@ impl World {
         );
     }
 
+    pub(super) fn give_summon_spell(
+        &mut self,
+        unit: crate::game::Entity,
+        id: bota_proto::AbilityId,
+        cooldown: u32,
+    ) {
+        if !self.action.contains(unit) {
+            self.give_action(unit);
+        }
+        if !self.orders.contains(unit) {
+            self.give_orders(unit);
+        }
+        self.abilities.insert(
+            unit,
+            crate::game::AbilityBook {
+                slots: vec![crate::game::AbilityState {
+                    id,
+                    level: 1,
+                    cooldown,
+                    auto_cast: false,
+                }],
+                ..crate::game::AbilityBook::default()
+            },
+        );
+    }
+
     fn give_action(&mut self, entity: Entity) {
         self.action.insert(
             entity,

@@ -3,8 +3,8 @@
 
 use bota_core::{
     AttackClass, ItemPotency, MAX_ITEM_STRIKES, ModifierKind, NeutralAbility, Odds, ProcTargets,
-    Spell, Strike, ability_cooldown, at_level, carried_strikes, class_pct, item_def, rules,
-    ticks_of_ms,
+    Spell, Strike, ability_cooldown, at_level, carried_strikes, class_pct_between, item_def,
+    kind_def, rules, ticks_of_ms,
 };
 use bota_proto::{DamageKind, Fixed, Inflictor, ItemId, UnitKind, Vec2};
 
@@ -375,6 +375,7 @@ impl World {
         if spec.spell_inflictor.is_none() && !soldier {
             base_damage = base_damage
                 .saturating_add(self.fury_swipes_bonus_damage(spec.attacker, spec.target))
+                .saturating_add(self.incapacitating_bite_damage(spec.attacker, spec.target))
                 .saturating_add(self.feast_bonus_damage(spec.attacker, spec.target));
         }
         if i32::from(spec.damage_scale_bp) != rules::NOMINAL_BP {
@@ -557,11 +558,12 @@ impl World {
                 m.active()
                     .any(|h| h.kind.effect_id() == bota_proto::EffectId::SERPENT_WARD)
             });
-        let base_pct = if piercing {
-            class_pct(AttackClass::Piercing, to)
+        let attack_class = if piercing {
+            AttackClass::Piercing
         } else {
-            bota_core::attack_class_pct(from, to)
+            self.unit_attack_class(attacker, from)
         };
+        let base_pct = class_pct_between(attack_class, self.unit_attack_class(on, to));
         if let Some(hero_bonus_pct) = self.modifiers.get(attacker).and_then(|m| {
             m.active().find_map(|h| match h.kind {
                 ModifierKind::BoneGuardSummon {
@@ -577,6 +579,14 @@ impl World {
             }
         }
         base_pct
+    }
+
+    fn unit_attack_class(&self, unit: Entity, kind: UnitKind) -> AttackClass {
+        if kind == UnitKind::CreepNeutral && self.is_thunderhide(unit) {
+            AttackClass::Hero
+        } else {
+            kind_def(kind).attack_class
+        }
     }
 
     /// The strikes a unit holds, by place: its own passives (a neutral's, unless broken), then
@@ -1376,6 +1386,8 @@ impl World {
                 self.on_attack_landed_phantom_lancer(by, on);
                 self.on_attack_landed_naga_siren(by, on);
                 self.on_attack_landed_lycan(by, on, blow);
+                self.on_attack_landed_beastmaster(by, on);
+                self.on_attack_landed_broodmother(by, on);
             }
             if self.wears_fountain_passive(by) {
                 let splash = (rules::FOUNTAIN_SPLASH_RADIUS, rules::FOUNTAIN_SPLASH_PCT);

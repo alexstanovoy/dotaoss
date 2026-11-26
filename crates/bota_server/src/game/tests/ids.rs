@@ -1324,6 +1324,23 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::LYCAN_WOLF_CRIPPLE,
             EffectId::LYCAN_WOLF_FADE,
             EffectId::SHAPESHIFT_TRANSFORM,
+            EffectId::WILD_AXES_AMP,
+            EffectId::BOAR_POISON,
+            EffectId::RAPTOR_ROOT,
+            EffectId::INNER_BEAST,
+            EffectId::THUNDERHIDE_DRUM,
+            EffectId::THUNDERHIDE_SLAM,
+            EffectId::PRIMAL_ROAR_SLOW,
+            EffectId::PRIMAL_ROAR_SPEED,
+            EffectId::INSATIABLE_HUNGER,
+            EffectId::SPIN_WEB,
+            EffectId::INCAPACITATING_BITE,
+            EffectId::STICKY_SNARE_ROOT,
+            EffectId::SPIDERS_MILK_HEAL,
+            EffectId::SPAWN_SPIDERLINGS,
+            EffectId::SPAWN_SPIDERLINGS_SLOW,
+            EffectId::SPIDERLING_POISON_STING,
+            EffectId::SPAWN_SPIDERITE_DEBUFF,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {
