@@ -216,7 +216,7 @@ impl World {
         if !from.within(at, bota_core::rules::units(reach)) {
             return false;
         }
-        let (hp, mana) = self.refill_pools(on, restore.0, restore.1);
+        let (hp, mana) = self.refill_pools(user, on, restore.0, restore.1);
         self.tell_refilled(on, hp, mana, Some((user, with)));
         true
     }

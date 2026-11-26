@@ -932,7 +932,8 @@ impl World {
                 let hp_restore = Fixed {
                     raw: (i64::from(st.max_hp.raw) * i64::from(heal_pct) / 100) as i32,
                 };
-                let healed = super::restoration::heal(
+                let healed = super::restoration::heal_from(
+                    Some(owner),
                     ally,
                     hp_restore,
                     None,
@@ -952,7 +953,7 @@ impl World {
                     raw: (i64::from(st.max_mana.raw) * i64::from(heal_pct) / 100) as i32,
                 };
                 if let Some(pool) = self.mana.get_mut(ally) {
-                    pool.mana = (pool.mana + mana_restore).min(st.max_mana);
+                    pool.restore(mana_restore, st.max_mana);
                 }
             }
             self.apply_ability_mod(

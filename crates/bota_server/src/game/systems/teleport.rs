@@ -439,11 +439,27 @@ impl World {
     /// was aimed at stands and the caster is neither rooted nor leashed.
     pub fn teleport_holds(&self, user: Entity) -> bool {
         self.teleport_of(user).is_some_and(|teleport| {
-            teleport.live
-                && self.alive(teleport.building)
-                && !self.rooted(user)
-                && !self.leashed(user)
+            teleport.live && self.alive(teleport.building) && self.can_teleport(user)
         })
+    }
+
+    pub(crate) fn can_teleport(&self, user: Entity) -> bool {
+        self.alive(user) && !self.is_out_of_world(user) && !self.rooted(user) && !self.leashed(user)
+    }
+
+    pub(crate) fn teleport_landing(&self, user: Entity, aim: Vec2) -> Option<Vec2> {
+        if self.can_teleport(user) {
+            self.open_landing_for(user, aim)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn land_teleport(&mut self, user: Entity, landing: Vec2) {
+        if let Some(at) = self.transform.get_mut(user) {
+            at.pos = landing;
+        }
+        self.forget_walk(user);
     }
 
     /// Ends a channel without carrying: the sight where it would have landed
@@ -479,15 +495,12 @@ impl World {
     }
 
     pub(super) fn finish_teleport_at(&mut self, user: Entity, aim: Vec2) -> bool {
-        let landing = self.open_landing_for(user, aim);
+        let landing = self.teleport_landing(user, aim);
         self.end_teleport(user, landing.is_some());
         let Some(landing) = landing else {
             return false;
         };
-        if let Some(at) = self.transform.get_mut(user) {
-            at.pos = landing;
-        }
-        self.forget_walk(user);
+        self.land_teleport(user, landing);
         self.set_order(user, UnitOrder::Idle);
         true
     }

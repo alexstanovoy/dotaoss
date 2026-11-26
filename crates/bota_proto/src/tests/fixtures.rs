@@ -358,12 +358,18 @@ pub fn world_view(creeps: u32) -> WorldView {
             next_in: Some(1200),
         }],
         tethers: Vec::new(),
+        predicted_power_rune: Some(Vec2::from_ints(9000, 9000)),
+        relocate_warnings: vec![RelocateWarning {
+            destination: Vec2::from_ints(9000, 9000),
+            ticks_left: 10,
+        }],
         cheats: Some(CheatSwitches {
             all_vision: true,
             creeps: false,
             free_spells: true,
         }),
         lairs: vec![LairView {
+            predicted_respawn_at: Some(9000),
             lair: 0,
             fell_at: Some(1200),
             falls: 7,

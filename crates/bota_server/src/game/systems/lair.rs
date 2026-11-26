@@ -213,9 +213,14 @@ impl World {
             "enabled lairs match their definitions"
         );
         assert!(self.lairs.len() <= bota_proto::limits::MAX_LAIRS);
+        let prognosticate = self.knows_prognostications(viewer);
         definitions
             .zip(&self.lairs)
-            .map(|((index, _), lair)| bota_proto::LairView {
+            .map(|((index, def), lair)| bota_proto::LairView {
+                predicted_respawn_at: (prognosticate
+                    && def.objective == bota_proto::ObjectiveKind::Roshan
+                    && lair.fell_at.is_some())
+                .then_some(lair.respawn_at),
                 lair: u8::try_from(index).expect("bounded map lair index"),
                 fell_at: lair.fell_at,
                 alive_known_by: bota_proto::SeenBy {

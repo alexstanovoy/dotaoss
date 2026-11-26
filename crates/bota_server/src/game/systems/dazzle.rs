@@ -125,12 +125,13 @@ impl World {
         }
     }
 
-    fn heal_dazzle_target(&mut self, target: Entity, amount: i32) {
+    fn heal_dazzle_target(&mut self, caster: Entity, target: Entity, amount: i32) {
         if amount <= 0 {
             return;
         }
         let target = self.nothl_soul_of_body(target).unwrap_or(target);
-        super::restoration::heal(
+        super::restoration::heal_from(
+            Some(caster),
             target,
             Fixed::from_int(amount),
             None,
@@ -445,7 +446,7 @@ impl World {
             np_idx,
         );
         if end_heal > 0 {
-            self.heal_dazzle_target(unit, end_heal);
+            self.heal_dazzle_target(caster, unit, end_heal);
         }
     }
 
@@ -563,7 +564,7 @@ impl World {
                 let canonical = self.nothl_soul_of_body(unit).unwrap_or(unit);
                 if !healed_allies.contains(&canonical) {
                     healed_allies.push(canonical);
-                    self.heal_dazzle_target(canonical, amount);
+                    self.heal_dazzle_target(caster, canonical, amount);
                     self.apply_dazzle_weave(caster, canonical);
                 }
                 let enemies = self.enemies_in_radius(caster, unit_pos, damage_radius, true);
@@ -600,7 +601,7 @@ impl World {
                     let canonical = self.nothl_soul_of_body(ally).unwrap_or(ally);
                     if !chain.contains(&canonical) && !healed_allies.contains(&canonical) {
                         healed_allies.push(canonical);
-                        self.heal_dazzle_target(canonical, amount);
+                        self.heal_dazzle_target(caster, canonical, amount);
                         self.apply_dazzle_weave(caster, canonical);
                     }
                 }

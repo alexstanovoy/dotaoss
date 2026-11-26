@@ -22,7 +22,8 @@ impl World {
         if amount <= Fixed::ZERO || !self.alive(unit) {
             return;
         }
-        let healed = super::restoration::heal(
+        let healed = super::restoration::heal_from(
+            Some(unit),
             unit,
             amount,
             None,
@@ -216,7 +217,7 @@ impl World {
             if mana_add > Fixed::ZERO
                 && let Some(m) = self.mana.get_mut(caster)
             {
-                m.mana = (m.mana + mana_add).min(st.max_mana);
+                m.restore(mana_add, st.max_mana);
             }
         }
         true

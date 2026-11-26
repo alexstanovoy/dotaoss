@@ -385,7 +385,7 @@ fn a_sange_amplifies_a_heal_its_carrier_takes_by_sixteen_percent() {
     for items in [&[ItemId::SANGE][..], &[ItemId::SANGE, ItemId::SANGE]] {
         let (mut world, hero) = out_of_fountain_after_buying(items);
         world.health.get_mut(hero).expect("alive").hp = Fixed::from_int(100);
-        let (restored, _) = world.refill_pools(hero, 200, 0);
+        let (restored, _) = world.refill_pools(hero, hero, 200, 0);
         assert_eq!(restored, 232, "{items:?}");
     }
 }

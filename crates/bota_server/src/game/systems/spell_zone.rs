@@ -198,7 +198,8 @@ impl World {
 
             if zone.damage > 0 {
                 if zone.is_heal {
-                    let healed = super::restoration::heal(
+                    let healed = super::restoration::heal_from(
+                        Some(zone.owner),
                         unit,
                         Fixed::from_int(zone.damage),
                         None,

@@ -177,7 +177,7 @@ impl World {
             let heal = i32::try_from(taken)
                 .unwrap_or(i32::MAX)
                 .saturating_mul(rules::TALENT_FEAST_HEAL_PER_SOUL);
-            self.refill_pools(caster, heal, 0);
+            self.refill_pools(caster, caster, heal, 0);
         }
         self.show_feast_souls(caster, feast.souls());
         self.feast.insert(caster, feast);

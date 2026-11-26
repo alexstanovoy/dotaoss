@@ -168,8 +168,9 @@ fn an_empty_view_costs_almost_nothing() {
     };
     let len = encoded_len(&msg);
     // The clock shift's and the cheat switches' absence are one byte each, and the runes' list its
-    // length's, as are the pools', public lairs' and tether observations' lists.
-    assert!(len <= 26, "an empty snapshot cost {len} bytes");
+    // length's, as are the pools', lairs', tethers' and Relocate warnings' lists.
+    // The missing power rune prediction also takes one byte.
+    assert!(len <= 28, "an empty snapshot cost {len} bytes");
 }
 
 /// The prior active-field budget gains the absent action-phase tag.

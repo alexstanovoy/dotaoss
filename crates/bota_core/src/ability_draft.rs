@@ -109,6 +109,9 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::LARGO_SONG_FIGHT_SONG
             | AbilityId::LARGO_SONG_DOUBLE_TIME
             | AbilityId::LARGO_SONG_GOOD_VIBRATIONS
+            | AbilityId::WISP_TETHER_BREAK
+            | AbilityId::WISP_SPIRITS_IN
+            | AbilityId::WISP_SPIRITS_OUT
     )
 }
 
@@ -227,6 +230,8 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
             AbilityId::LARGO_SONG_DOUBLE_TIME,
             AbilityId::LARGO_SONG_GOOD_VIBRATIONS,
         ],
+        AbilityId::WISP_TETHER => &[AbilityId::WISP_TETHER_BREAK],
+        AbilityId::WISP_SPIRITS => &[AbilityId::WISP_SPIRITS_IN, AbilityId::WISP_SPIRITS_OUT],
         _ => &[],
     }
 }
@@ -277,6 +282,7 @@ pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::SPAWN_SPIDERLINGS => Some(AbilityId::STICKY_SNARE),
         AbilityId::PROXIMITY_MINES => Some(AbilityId::MINEFIELD_SIGN),
         AbilityId::SPIRIT_FORM => Some(AbilityId::WILL_O_WISP),
+        AbilityId::FALSE_PROMISE => Some(AbilityId::DIVINERS_DECK),
         _ => None,
     }
 }
@@ -329,6 +335,7 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::REARM => Some(AbilityId::WARP_GRENADE),
         AbilityId::MUTUALLY_ASSURED_DESTRUCTION => Some(AbilityId::FOCUSED_DETONATE),
         AbilityId::WHEEL_OF_WONDER => Some(AbilityId::SPOTLIGHT),
+        AbilityId::FALSE_PROMISE => Some(AbilityId::RAIN_OF_DESTINY),
         _ => None,
     }
 }
@@ -1526,6 +1533,42 @@ mod tests {
         assert_eq!(
             shard_granted_ability(AbilityId::REARM),
             Some(AbilityId::WARP_GRENADE)
+        );
+        let oracle = draftable_kit(HeroId::ORACLE).expect("oracle pool");
+        assert_eq!(
+            oracle.basics,
+            [
+                AbilityId::FORTUNES_END,
+                AbilityId::FATES_EDICT,
+                AbilityId::PURIFYING_FLAMES,
+            ]
+        );
+        assert_eq!(oracle.ultimate, AbilityId::FALSE_PROMISE);
+        assert_eq!(
+            shard_granted_ability(AbilityId::FALSE_PROMISE),
+            Some(AbilityId::RAIN_OF_DESTINY)
+        );
+        assert_eq!(
+            scepter_granted_ability(AbilityId::FALSE_PROMISE),
+            Some(AbilityId::DIVINERS_DECK)
+        );
+        let wisp = draftable_kit(HeroId::WISP).expect("wisp pool");
+        assert_eq!(
+            wisp.basics,
+            [
+                AbilityId::WISP_TETHER,
+                AbilityId::WISP_SPIRITS,
+                AbilityId::WISP_OVERCHARGE,
+            ]
+        );
+        assert_eq!(wisp.ultimate, AbilityId::WISP_RELOCATE);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::WISP_TETHER),
+            &[AbilityId::WISP_TETHER_BREAK]
+        );
+        assert_eq!(
+            linked_sub_abilities(AbilityId::WISP_SPIRITS),
+            &[AbilityId::WISP_SPIRITS_IN, AbilityId::WISP_SPIRITS_OUT]
         );
     }
 }

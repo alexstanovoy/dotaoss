@@ -86,7 +86,7 @@ impl World {
             let near =
                 ally == on || (radius > 0 && self.pos(ally).is_some_and(|p| p.within(at, reach)));
             if near && self.team.get(ally).copied() == Some(side) && self.living_unit(ally) {
-                self.mend(ally, heal);
+                self.mend(on, ally, heal);
             }
         }
     }
@@ -101,14 +101,15 @@ impl World {
     }
 
     /// Mends a unit by `amount`, up to its maximum.
-    pub(crate) fn mend(&mut self, entity: Entity, amount: i32) {
-        self.mend_part(entity, Fixed::from_int(amount));
+    pub(crate) fn mend(&mut self, source: Entity, entity: Entity, amount: i32) {
+        self.mend_part(source, entity, Fixed::from_int(amount));
     }
 
     /// Mends a unit by `amount`, a fraction of a point included, up to its
     /// maximum: the share its Health Restoration lets through.
-    pub(crate) fn mend_part(&mut self, entity: Entity, amount: Fixed) {
-        super::restoration::heal(
+    pub(crate) fn mend_part(&mut self, source: Entity, entity: Entity, amount: Fixed) {
+        super::restoration::heal_from(
+            Some(source),
             entity,
             amount,
             None,

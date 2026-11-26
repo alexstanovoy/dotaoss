@@ -177,7 +177,8 @@ impl World {
         if requested <= 0 {
             return;
         }
-        let healed = super::restoration::heal(
+        let healed = super::restoration::heal_from(
+            Some(by),
             by,
             Fixed::from_int(requested),
             Some(item),

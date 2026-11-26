@@ -296,7 +296,7 @@ impl World {
             && let Some(max_mp) = self.stats.get(to).map(|s| s.max_mana)
             && let Some(mp) = self.mana.get_mut(to)
         {
-            mp.mana = (mp.mana + taken).min(max_mp);
+            mp.restore(taken, max_mp);
         }
     }
 

@@ -154,6 +154,11 @@ impl World {
             pools: self.project_pools(viewer),
             lairs: self.project_lairs(viewer),
             tethers,
+            predicted_power_rune: self
+                .knows_prognostications(viewer)
+                .then(|| self.predicted_power_rune())
+                .flatten(),
+            relocate_warnings: self.relocate_warnings(),
             cheats: self.cheats.then_some(bota_proto::CheatSwitches {
                 all_vision: self.all_vision,
                 creeps: !self.creeps_halted,
@@ -1114,6 +1119,7 @@ fn within_limits(view: &WorldView) -> bool {
     view.units.len() <= MAX_VIEW_UNITS
         && view.projectiles.len() <= MAX_PROJECTILES
         && view.tethers.len() <= MAX_TETHERS
+        && view.relocate_warnings.len() <= MAX_RELOCATE_WARNINGS
         && view.players.len() <= MAX_SEATS
         && view.loot.len() <= MAX_SNAPSHOT_LOOT
         && view.runes.len() <= MAX_SNAPSHOT_RUNES
@@ -1305,6 +1311,7 @@ impl World {
                 | AbilityId::LARGO_SONG_FIGHT_SONG
                 | AbilityId::LARGO_SONG_DOUBLE_TIME
                 | AbilityId::LARGO_SONG_GOOD_VIBRATIONS
+                | AbilityId::WISP_TETHER_BREAK
         ) || !slot_shown(held)
         {
             return false;
@@ -1456,6 +1463,8 @@ impl World {
                         && crate::game::ability_draft::ad_cancelled_parent(a.id).is_none())
                     || (bota_core::is_hero_innate(a.id)
                         && bota_core::ability_def(a.id).is_none_or(|d| d.passive))
+                    || bota_core::ability_def(a.id)
+                        .is_some_and(|d| d.passive && (d.granted_by_shard || d.granted_by_scepter))
             }) {
                 shown.remove(pos);
             } else if let Some((cancel, parent)) =
@@ -1468,6 +1477,8 @@ impl World {
                 if let Some(parent) = shown.iter_mut().find(|(_, held)| held.id == parent) {
                     *parent = replacement;
                 }
+            } else if let Some(pos) = self.compact_spirits_slots(entity, &mut shown) {
+                shown.remove(pos);
             } else if self.drafted_kits.enabled
                 && let Some(pos) = shown.iter().rposition(|(_, a)| !is_unlocked_ad_extra(a))
             {
@@ -1489,6 +1500,25 @@ impl World {
             *chakram = recall;
         }
         shown
+    }
+
+    // A crowded draft has one radius control. It offers the opposite direction
+    // while moving and points inwards once the maximum radius is reached.
+    fn compact_spirits_slots(
+        &self,
+        entity: Entity,
+        shown: &mut [(usize, &crate::game::AbilityState)],
+    ) -> Option<usize> {
+        let inward = shown
+            .iter()
+            .position(|(_, a)| a.id == AbilityId::WISP_SPIRITS_IN)?;
+        let outward = shown
+            .iter()
+            .position(|(_, a)| a.id == AbilityId::WISP_SPIRITS_OUT)?;
+        if self.wisp_spirits_offer_outward(entity) {
+            shown[inward] = shown[outward];
+        }
+        Some(outward)
     }
 
     /// Orders for Tree Throw and Sharpshooter Release use the same numbering as the view.
@@ -1531,6 +1561,9 @@ impl World {
                         | AbilityId::LARGO_SONG_FIGHT_SONG
                         | AbilityId::LARGO_SONG_DOUBLE_TIME
                         | AbilityId::LARGO_SONG_GOOD_VIBRATIONS
+                        | AbilityId::WISP_TETHER_BREAK
+                        | AbilityId::WISP_SPIRITS_IN
+                        | AbilityId::WISP_SPIRITS_OUT
                 )
             })
         {
@@ -1579,6 +1612,18 @@ impl World {
                                                 AbilityId::TAME_THE_BEASTS,
                                                 AbilityId::TAME_THE_BEASTS_CRACK
                                             )
+                                            | (
+                                                AbilityId::WISP_TETHER,
+                                                AbilityId::WISP_TETHER_BREAK
+                                            )
+                                            | (
+                                                AbilityId::WISP_SPIRITS_IN,
+                                                AbilityId::WISP_SPIRITS_OUT
+                                            )
+                                            | (
+                                                AbilityId::WISP_SPIRITS_OUT,
+                                                AbilityId::WISP_SPIRITS_IN
+                                            )
                                     )
                             }))
                 })?
@@ -1603,6 +1648,7 @@ impl World {
             AbilityId::LARGO_SONG_FIGHT_SONG
             | AbilityId::LARGO_SONG_DOUBLE_TIME
             | AbilityId::LARGO_SONG_GOOD_VIBRATIONS => self.is_in_amphibian_rhapsody(entity),
+            AbilityId::WISP_TETHER_BREAK => self.is_wisp_tethered(entity),
             _ => true,
         }
     }
@@ -1623,6 +1669,7 @@ impl World {
             AbilityId::LARGO_SONG_FIGHT_SONG
             | AbilityId::LARGO_SONG_DOUBLE_TIME
             | AbilityId::LARGO_SONG_GOOD_VIBRATIONS => self.is_in_amphibian_rhapsody(entity),
+            AbilityId::WISP_TETHER_BREAK => self.is_wisp_tethered(entity),
             _ => true,
         }
     }
@@ -1719,6 +1766,7 @@ impl World {
             AbilityId::TAME_THE_BEASTS if self.is_channeling_tame_the_beasts(entity) => {
                 AbilityId::TAME_THE_BEASTS_CRACK
             }
+            AbilityId::WISP_TETHER if self.is_wisp_tethered(entity) => AbilityId::WISP_TETHER_BREAK,
             AbilityId::WHIRLING_AXES_RANGED
                 if self.is_troll_melee(entity)
                     || (original.auto_cast

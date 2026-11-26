@@ -157,7 +157,7 @@ fn antimage_mana_break_scepter_empowered_illusions_bkb_and_talent() {
     assert!(fx.has_effect(fx.foe, EffectId::EMPOWERED_MANA_BREAK_DEBUFF));
     assert_eq!(stats_of(&fx.world, fx.foe).mana_regen, Fixed::ZERO);
     let locked_mp = mp(&fx, fx.foe);
-    fx.world.refill_pools(fx.foe, 0, 100);
+    fx.world.refill_pools(fx.foe, fx.foe, 0, 100);
     assert_eq!(mp(&fx, fx.foe), locked_mp);
     super::support::put_from(
         &mut fx.world,
@@ -167,7 +167,7 @@ fn antimage_mana_break_scepter_empowered_illusions_bkb_and_talent() {
         10,
     );
     fx.world.refresh_stats();
-    fx.world.refill_pools(fx.foe, 0, 50);
+    fx.world.refill_pools(fx.foe, fx.foe, 0, 50);
     assert_eq!(mp(&fx, fx.foe), locked_mp + Fixed::from_int(50));
     fx.world
         .remove_modifiers_where(fx.foe, crate::game::RemovalReason::Expired, |m| {

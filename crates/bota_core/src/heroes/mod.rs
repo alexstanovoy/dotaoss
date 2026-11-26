@@ -94,6 +94,7 @@ pub mod nyx_assassin;
 pub mod obsidian_destroyer;
 pub mod ogre_magi;
 pub mod omniknight;
+pub mod oracle;
 pub mod pangolier;
 pub mod phantom_assassin;
 pub mod phantom_lancer;
@@ -142,6 +143,7 @@ pub mod warlock;
 pub mod weaver;
 pub mod windrunner;
 pub mod winter_wyvern;
+pub mod wisp;
 pub mod witch_doctor;
 pub mod wraith_king;
 pub mod zeus;
@@ -275,6 +277,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     elder_titan::HERO,
     ringmaster::HERO,
     largo::HERO,
+    oracle::HERO,
+    wisp::HERO,
 ];
 
 pub use antimage::ANTIMAGE;
@@ -298,6 +302,7 @@ pub use lion::{LION, LION_TALENTS, earth_spike_travel_distance, finger_of_death_
 pub use lycan::{LYCAN, LYCAN_WOLF_UNITS};
 pub use naga_siren::NAGA_SIREN;
 pub use ogre_magi::OGRE_MAGI;
+pub use oracle::ORACLE;
 pub use queen_of_pain::{
     QUEEN_OF_PAIN, QUEEN_OF_PAIN_TALENTS, shadow_strike_slow_pct, sonic_wave_tick_damage,
     succubus_lifesteal_bp,
@@ -350,6 +355,7 @@ pub use tidehunter::{
 pub use tusk::TUSK;
 pub use viper::{VIPER, VIPER_TALENTS, nethertoxin_dps, predator_damage, viper_strike_slow};
 pub use warlock::{WARLOCK, WARLOCK_GOLEM_SCEPTER_UNITS, WARLOCK_GOLEM_UNITS, WARLOCK_IMP_UNIT};
+pub use wisp::WISP;
 pub use witch_doctor::{
     WITCH_DOCTOR, WITCH_DOCTOR_TALENTS, death_ward_interval_third_ms, maledict_burst_damage,
     paralyzing_cask_damage,

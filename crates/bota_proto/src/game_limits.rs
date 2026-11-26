@@ -50,3 +50,6 @@ pub const MAX_LAIRS: usize = 8;
 /// recharge never come near it; only a cheat that refreshes the charges may, and a use past it
 /// is refused.
 pub const MAX_SCAN_RADARS: usize = 4;
+
+/// Maximum simultaneous Relocate warnings.
+pub const MAX_RELOCATE_WARNINGS: usize = 16;

@@ -192,7 +192,7 @@ impl World {
             if heal_pct > 0 {
                 let heal_raw = (i64::from(blow.amount) * i64::from(heal_pct) / 100) as i32;
                 if heal_raw > 0 {
-                    self.mend_part(attacker, Fixed::from_int(heal_raw));
+                    self.mend_part(attacker, attacker, Fixed::from_int(heal_raw));
                 }
             }
         }
@@ -273,7 +273,7 @@ impl World {
             i64::from(stats.max_hp.to_int()) * i64::from(leech_milli) * i64::from(heal_scale_pct)
                 / 10_000_000;
         if heal > 0 {
-            self.mend_part(attacker, Fixed::from_int(heal as i32));
+            self.mend_part(attacker, attacker, Fixed::from_int(heal as i32));
         }
     }
 
@@ -477,7 +477,7 @@ impl World {
         }
         let creep_hp = self.health.get(host).map_or(Fixed::ZERO, |h| h.hp);
         if creep_hp > Fixed::ZERO {
-            self.mend_part(caster, creep_hp);
+            self.mend_part(caster, caster, creep_hp);
         }
         let lethal_damage = self
             .stats
@@ -705,7 +705,7 @@ impl World {
         {
             let heal = (i64::from(stats.max_hp.to_int()) * i64::from(regen_pct) / 100) as i32;
             if heal > 0 {
-                self.mend_part(link.caster, Fixed::from_int(heal));
+                self.mend_part(link.caster, link.caster, Fixed::from_int(heal));
             }
         }
     }

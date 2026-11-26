@@ -329,7 +329,8 @@ impl World {
                 .map_or(100, |l| l.heal_pct);
             let heal_amt = (i64::from(blow.amount) * i64::from(heal_pct) / 100) as i32;
             if heal_amt > 0 {
-                let healed = super::restoration::heal(
+                let healed = super::restoration::heal_from(
+                    Some(caster),
                     caster,
                     Fixed::from_int(heal_amt),
                     None,

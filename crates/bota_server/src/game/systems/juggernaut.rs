@@ -117,7 +117,8 @@ impl World {
         }
         let heal_amt = (i64::from(blow.stolen) * i64::from(ls_pct) / 100) as i32;
         if heal_amt > 0 {
-            let healed = super::restoration::heal(
+            let healed = super::restoration::heal_from(
+                Some(jugg),
                 jugg,
                 Fixed::from_int(heal_amt),
                 None,

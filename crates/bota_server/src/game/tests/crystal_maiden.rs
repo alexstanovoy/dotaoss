@@ -156,6 +156,7 @@ fn frostbite_root_disarm_true_sight_dot_creep_4x_and_talents() {
             pierces_immunity: false,
             move_speed_bp: 0,
             echo_stomp_sleep: None,
+            runtime: None,
         },
     );
     f.world.refresh_stats();

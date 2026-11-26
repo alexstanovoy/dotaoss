@@ -120,12 +120,7 @@ fn a_later_order_calls_a_held_cast_off() {
 fn a_cast_walked_towards_a_target_that_fell_is_given_up_and_costs_nothing() {
     let (mut world, pudge, mark) = pudge_and_a_mark(4000);
     set_level(&mut world, pudge, 3, 1);
-    world.mana.insert(
-        pudge,
-        Mana {
-            mana: Fixed::from_int(110),
-        },
-    );
+    world.mana.insert(pudge, Mana::new(Fixed::from_int(110)));
     cast(&mut world, 3, Target::Unit(wire_id(mark)));
     assert!(
         world.pending_cast(pudge).is_some(),
@@ -210,7 +205,7 @@ fn a_cast_with_no_mana_is_named_and_refused() {
         Ok(()),
         "with the mana for it, it is allowed"
     );
-    world.mana.insert(pudge, Mana { mana: Fixed::ZERO });
+    world.mana.insert(pudge, Mana::new(Fixed::ZERO));
     assert_eq!(
         world.validate_order(SlotId(0), None, &aim),
         Err(RejectReason::NotEnoughMana),

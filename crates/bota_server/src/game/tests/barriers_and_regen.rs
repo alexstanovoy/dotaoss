@@ -71,7 +71,7 @@ fn restoration_amp_and_reduction_stack_multiplicatively() {
     // Verify an actual heal applies the exact 71.5% factor.
     world.stats.get_mut(hero).expect("stats").max_hp = Fixed::from_int(2000);
     world.health.get_mut(hero).expect("hp").hp = Fixed::from_int(100);
-    let (restored, _) = world.refill_pools(hero, 1000, 0);
+    let (restored, _) = world.refill_pools(hero, hero, 1000, 0);
     assert_eq!(restored, 715, "1000 heal at 71.5% must restore 715 HP");
 }
 

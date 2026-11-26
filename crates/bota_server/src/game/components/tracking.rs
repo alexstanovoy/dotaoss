@@ -152,6 +152,7 @@ pub enum TrackingPayload {
     },
     Spiderlings(crate::game::SpiderlingPayload),
     WarpFlare(crate::game::WarpFlare),
+    FortunesEnd(FortunesEndImpact),
     SpellHit {
         ability: bota_proto::AbilityId,
         damage: i32,
@@ -196,10 +197,32 @@ impl TrackingPayload {
             Self::SplinterBlast { .. } => Inflictor::Ability(AbilityId::SPLINTER_BLAST),
             Self::Spiderlings(_) => Inflictor::Ability(AbilityId::SPAWN_SPIDERLINGS),
             Self::WarpFlare(_) => Inflictor::Ability(AbilityId::WARP_GRENADE),
+            Self::FortunesEnd(_) => Inflictor::Ability(AbilityId::FORTUNES_END),
             Self::SpellHit { ability, .. } => Inflictor::Ability(ability),
         }
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FortunesEndImpact {
+    pub damage: i32,
+    pub damage_amp_bp: i32,
+    pub root_ticks: u32,
+    pub radius: i32,
+    pub purge_constantly: bool,
+    pub reflected: bool,
+    pub source_team: Team,
+}
+
+state_hash!(FortunesEndImpact {
+    damage,
+    damage_amp_bp,
+    root_ticks,
+    radius,
+    purge_constantly,
+    reflected,
+    source_team
+});
 
 state_hash!(TrackingProjectile {
     owner,
@@ -489,6 +512,10 @@ impl StateHash for TrackingPayload {
             Self::WarpFlare(warp) => {
                 fnv.u8(0x57);
                 warp.state_hash(fnv);
+            }
+            Self::FortunesEnd(impact) => {
+                fnv.u8(17);
+                impact.state_hash(fnv);
             }
         }
     }

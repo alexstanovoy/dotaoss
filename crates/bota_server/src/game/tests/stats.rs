@@ -44,12 +44,7 @@ fn a_pool_regenerates_in_whole_points_up_to_its_maximum_and_not_once_empty() {
                 world.health.insert(body, health(start));
             }
             Pool::Mana => {
-                world.mana.insert(
-                    body,
-                    Mana {
-                        mana: Fixed::from_int(start),
-                    },
-                );
+                world.mana.insert(body, Mana::new(Fixed::from_int(start)));
             }
         }
         if let Some(rate) = rate {
@@ -188,7 +183,7 @@ fn levels_raise_a_hero() {
     let hero = world.spawn();
     world.def.insert(hero, Def(&HERO));
     world.level.insert(hero, Level(1));
-    world.mana.insert(hero, Mana { mana: Fixed::ZERO });
+    world.mana.insert(hero, Mana::new(Fixed::ZERO));
     world.step();
     let first = world.stats.get(hero).expect("worked out this tick").max_hp;
     assert_eq!(first, body_at(0), "level one is plain");

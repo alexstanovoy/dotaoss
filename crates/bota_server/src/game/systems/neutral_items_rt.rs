@@ -666,7 +666,7 @@ impl World {
         let mult = self.neutral_potency_mult(user);
         let gold = def.value_int("gold_amount").max(0) * mult / 100;
         if gold > 0 {
-            self.seats[seat_idx].earn_gold(gold, GoldPool::Reliable);
+            self.award_gold(seat_idx, gold, GoldPool::Reliable);
         }
     }
 
@@ -1098,7 +1098,8 @@ impl World {
                 });
                 let heal = flat_per_tick + pct_per_tick;
                 if heal > Fixed::ZERO {
-                    super::restoration::heal(
+                    super::restoration::heal_from(
+                        Some(z.owner),
                         unit,
                         heal,
                         None,
@@ -1178,7 +1179,7 @@ impl World {
                 if let (Some(pool), Some(st)) =
                     (self.mana.get_mut(s.entity), self.stats.get(s.entity))
                 {
-                    pool.mana = (pool.mana + Fixed::from_int(s.mana_per_pulse)).min(st.max_mana);
+                    pool.restore(Fixed::from_int(s.mana_per_pulse), st.max_mana);
                 }
                 s.pulses_left = s.pulses_left.saturating_sub(1);
                 s.next_tick = now + s.interval;
@@ -2070,7 +2071,7 @@ impl World {
                     let killer_lvl = i32::from(self.level.get(killer).map_or(1, |l| l.0));
                     let bonus = base_gold + (fallen_lvl - killer_lvl).max(0) * per_lvl;
                     if bonus > 0 {
-                        self.seats[seat_idx].earn_gold(bonus, GoldPool::Reliable);
+                        self.award_gold(seat_idx, bonus, GoldPool::Reliable);
                     }
                     self.neutral_items_rt
                         .red_ledger_marks
@@ -2101,7 +2102,7 @@ impl World {
                     let full = base_gold + (fallen_lvl - hero_lvl).max(0) * per_lvl;
                     let share = full * assist_pct / 100;
                     if share > 0 {
-                        self.seats[seat_idx].earn_gold(share, GoldPool::Reliable);
+                        self.award_gold(seat_idx, share, GoldPool::Reliable);
                     }
                     self.neutral_items_rt
                         .red_ledger_marks

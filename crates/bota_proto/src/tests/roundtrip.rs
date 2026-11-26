@@ -339,6 +339,7 @@ fn death_credit_event_batches_keep_the_decoded_memory_limit() {
 fn a_snapshot_lair_list_is_bounded_before_it_is_folded() {
     let mut view = empty_world_view();
     let lair = LairView {
+        predicted_respawn_at: None,
         lair: 0,
         fell_at: None,
         falls: 0,

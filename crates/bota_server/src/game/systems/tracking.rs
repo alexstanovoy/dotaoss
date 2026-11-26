@@ -231,6 +231,9 @@ impl World {
                 self.on_spawn_spiderlings_impact(proj.owner, proj.target, payload);
             }
             TrackingPayload::WarpFlare(warp) => self.warp_flare_impact(missile, proj, warp),
+            TrackingPayload::FortunesEnd(impact) => {
+                self.impact_fortunes_end_projectile(missile, proj, impact)
+            }
             TrackingPayload::SpellHit {
                 ability: bota_proto::AbilityId::STRONGMAN_TONIC,
                 modifier: Some(buff),

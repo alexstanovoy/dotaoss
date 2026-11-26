@@ -393,7 +393,8 @@ impl World {
                         * i64::from(creep_pct)
                         / 10_000) as i32;
                     if heal_amt > 0 {
-                        let healed = super::restoration::heal(
+                        let healed = super::restoration::heal_from(
+                            Some(wk),
                             wk,
                             Fixed::from_int(heal_amt),
                             None,

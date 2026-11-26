@@ -62,7 +62,7 @@ impl World {
         let worn = innate.map(|&kind| Modifier::new(kind, Some(entity), None, None));
         self.modifiers.insert(entity, Modifiers(worn.collect()));
         if def.max_mana > 0 {
-            self.mana.insert(entity, Mana { mana: Fixed::ZERO });
+            self.mana.insert(entity, Mana::new(Fixed::ZERO));
         }
         if def.bounty_gold.max > 0 || def.bounty_xp > 0 || def.bounty_team > 0 {
             self.bounty.insert(

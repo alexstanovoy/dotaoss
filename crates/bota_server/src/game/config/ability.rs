@@ -1742,6 +1742,26 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             ..INERT
         },
     ),
+    cast_channeled!(
+        AbilityId::FORTUNES_END,
+        World::fortunes_end_begins,
+        World::fortunes_end_holds,
+        World::fortunes_end_release
+    ),
+    cast_targeted!(AbilityId::FATES_EDICT, cast_fates_edict),
+    cast_targeted!(AbilityId::PURIFYING_FLAMES, cast_purifying_flames),
+    cast_targeted!(no_level: AbilityId::RAIN_OF_DESTINY, cast_rain_of_destiny),
+    (AbilityId::DIVINERS_DECK, INERT),
+    cast_targeted!(AbilityId::FALSE_PROMISE, cast_false_promise),
+    (AbilityId::PROGNOSTICATE, INERT),
+    cast_targeted!(AbilityId::WISP_TETHER, cast_wisp_tether),
+    cast_self!(AbilityId::WISP_SPIRITS, cast_wisp_spirits),
+    cast_self!(AbilityId::WISP_OVERCHARGE, cast_wisp_overcharge),
+    cast_self!(no_level: AbilityId::WISP_SPIRITS_IN, toggle_wisp_spirits_in),
+    cast_self!(no_level: AbilityId::WISP_SPIRITS_OUT, toggle_wisp_spirits_out),
+    cast_targeted!(AbilityId::WISP_RELOCATE, cast_wisp_relocate),
+    cast_self!(no_level: AbilityId::WISP_TETHER_BREAK, cast_wisp_tether_break),
+    (AbilityId::WISP_EQUILIBRIUM, INERT),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

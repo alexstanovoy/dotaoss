@@ -54,9 +54,20 @@ impl World {
                 gain += now.saturating_sub(prev) as i32;
             }
             if gain > 0 {
-                self.seats[index].earn_gold(gain, GoldPool::Reliable);
+                self.award_gold(index, gain, GoldPool::Reliable);
             }
         }
+    }
+
+    pub(crate) fn award_gold(&mut self, index: usize, amount: i32, pool: GoldPool) -> i32 {
+        let bonus = self.seats[index]
+            .unit
+            .map_or(0, |unit| self.oracle_fool_gold_bonus_pct(unit));
+        let award = i64::from(amount) * (100 + i64::from(bonus)) / 100;
+        self.seats[index].earn_gold(
+            award.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
+            pool,
+        )
     }
 
     /// Pays experience to each hero seat, including seats awaiting respawn.
@@ -404,7 +415,7 @@ impl World {
         let mut to_killer = 0;
         for index in seats {
             let paid = self.bounty_after(self.seats[index].unit, amount);
-            let paid = self.seats[index].earn_gold(paid, GoldPool::Unreliable);
+            let paid = self.award_gold(index, paid, GoldPool::Unreliable);
             if killer_seat == Some(index) {
                 to_killer = paid;
             }

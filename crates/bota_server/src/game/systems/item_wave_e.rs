@@ -398,7 +398,7 @@ impl World {
         let extra_xp = creep_xp * MIDAS_BONUS_XP_PCT / 100;
         self.kill_by_hp_removal(user, on);
         if let Some(seat) = self.seat_of(user) {
-            self.seats[seat].earn_gold(bonus_gold, GoldPool::Reliable);
+            self.award_gold(seat, bonus_gold, GoldPool::Reliable);
             let mut xp_events = Vec::new();
             if extra_xp > 0 {
                 self.grant_xp(seat, extra_xp, &mut xp_events);

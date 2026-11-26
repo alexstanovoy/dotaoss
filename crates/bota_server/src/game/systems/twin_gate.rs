@@ -99,7 +99,7 @@ impl World {
             return;
         };
         if let (Some(mana), Some(stats)) = (self.mana.get_mut(caster), self.stats.get(caster)) {
-            mana.mana = (mana.mana + Fixed::from_int(warp.paid)).min(stats.max_mana);
+            mana.restore(Fixed::from_int(warp.paid), stats.max_mana);
         }
         self.light_gates(warp.gate);
     }

@@ -1010,3 +1010,8 @@ field TeamCall::TeamResource 0 kind: ResourceCall
 variant TeamCall 6 Reply {}
 field TeamCall::Reply 0 to_seat: SlotId
 field TeamCall::Reply 1 affirm: bool
+field WorldView 21 predicted_power_rune: Option<Vec2>
+field WorldView 22 relocate_warnings: Vec<RelocateWarning>
+field RelocateWarning 0 destination: Vec2
+field RelocateWarning 1 ticks_left: u32
+field LairView 4 predicted_respawn_at: Option<u32>

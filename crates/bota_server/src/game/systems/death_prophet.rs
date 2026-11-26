@@ -511,7 +511,7 @@ impl World {
     fn heal_dp_flat(&mut self, e: Entity, amt: i32) {
         if amt > 0 && self.alive(e) {
             let (s, h, m) = (&self.stats, &mut self.health, &mut self.modifiers);
-            super::restoration::heal(e, Fixed::from_int(amt), None, s, h, m);
+            super::restoration::heal_from(Some(e), e, Fixed::from_int(amt), None, s, h, m);
         }
     }
 }

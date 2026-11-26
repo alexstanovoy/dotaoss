@@ -312,7 +312,7 @@ fn phantom_assassin_fan_of_knives_degen_dot_and_coup_de_grace_deadly_focus_and_r
     );
     let hp_after_init = fx.hp(fx.foe);
     assert!(hp_after_init < hp0 - Fixed::from_int(100));
-    let (healed, _) = fx.world.refill_pools(fx.foe, 200, 0);
+    let (healed, _) = fx.world.refill_pools(fx.foe, fx.foe, 200, 0);
     assert_eq!(healed, 100, "200 HP heal reduced by 50% degen to 100 HP");
     // Disable natural HP regen on `fx.foe` to verify periodic 2%/s max-HP DoT tick at +30 ticks.
     fx.world.health.get_mut(fx.foe).unwrap().hp = Fixed::from_int(400);

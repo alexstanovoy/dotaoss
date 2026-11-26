@@ -109,6 +109,7 @@ mod objective;
 mod obsidian_destroyer;
 mod ogre_magi;
 mod omniknight;
+mod oracle;
 mod pangolier;
 mod phantom_assassin;
 mod phantom_lancer;
@@ -185,6 +186,7 @@ mod wave;
 mod weaver;
 mod windrunner;
 mod winter_wyvern;
+mod wisp;
 mod witch_doctor;
 mod wraith_king;
 mod zeus;
@@ -241,6 +243,7 @@ pub use neutral_items_rt::{
 };
 pub use nyx_assassin::{CarapaceTrigger, NyxAssassinState};
 pub use obsidian_destroyer::*;
+pub use oracle::*;
 pub use pangolier::*;
 pub use phantom_lancer::PhantomLancerState;
 pub use phoenix::*;
@@ -276,6 +279,7 @@ pub(crate) use warlock::{MAX_WARLOCK_GOLEMS_PER_OWNER, MAX_WARLOCK_IMPS_PER_OWNE
 pub use weaver::WeaverState;
 pub use windrunner::WindrunnerState;
 pub use winter_wyvern::*;
+pub use wisp::*;
 
 #[cfg(test)]
 mod tests;

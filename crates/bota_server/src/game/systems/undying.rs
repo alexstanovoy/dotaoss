@@ -174,7 +174,8 @@ impl World {
             }
         } else if is_ally {
             if total > 0 {
-                let healed = super::restoration::heal(
+                let healed = super::restoration::heal_from(
+                    Some(u),
                     uc.target,
                     Fixed::from_int(total),
                     None,

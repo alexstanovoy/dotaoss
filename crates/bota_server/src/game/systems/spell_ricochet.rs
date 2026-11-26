@@ -68,7 +68,7 @@ impl World {
                 cast.inflictor(),
             );
         } else {
-            self.mend_part(on, Fixed::from_int(amount));
+            self.mend_part(cast.caster, on, Fixed::from_int(amount));
         }
     }
 

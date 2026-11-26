@@ -1414,9 +1414,7 @@ impl World {
             .expect("validated mana capacity")
             .max_mana;
         let pool = self.mana.get_mut(on).expect("validated mana pool");
-        let before = pool.mana;
-        pool.mana += (maximum - before).min(Fixed::from_int(amount));
-        let restored = (pool.mana - before).to_int();
+        let restored = pool.restore(Fixed::from_int(amount), maximum).to_int();
         if restored > 0 {
             self.tell_healed((user, with), on, 0, restored);
         }
@@ -1477,7 +1475,7 @@ impl World {
         if hp <= 0 && mana <= 0 {
             return false;
         }
-        let (restored, refilled) = self.refill_pools(on, hp, mana);
+        let (restored, refilled) = self.refill_pools(on, on, hp, mana);
         if restored > 0 || refilled > 0 {
             self.tell_healed((on, with), on, restored, refilled);
         }
@@ -1486,9 +1484,16 @@ impl World {
 
     /// Adds up to `hp` health and `mana` mana to a unit's pools, never past
     /// their maxima. Answers what each pool took.
-    pub(crate) fn refill_pools(&mut self, on: Entity, hp: i32, mana: i32) -> (i32, i32) {
+    pub(crate) fn refill_pools(
+        &mut self,
+        source: Entity,
+        on: Entity,
+        hp: i32,
+        mana: i32,
+    ) -> (i32, i32) {
         let ceiling = self.stats.get(on).copied();
-        let restored = super::restoration::heal(
+        let restored = super::restoration::heal_from(
+            Some(source),
             on,
             Fixed::from_int(hp),
             None,
@@ -1503,9 +1508,7 @@ impl World {
             && let Some(pool) = self.mana.get_mut(on)
             && let Some(most) = ceiling.map(|stats| stats.max_mana)
         {
-            let before = pool.mana;
-            pool.mana = (pool.mana + Fixed::from_int(mana)).min(most);
-            refilled = (pool.mana - before).to_int();
+            refilled = pool.restore(Fixed::from_int(mana), most).to_int();
         }
         (restored, refilled)
     }

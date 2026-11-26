@@ -93,6 +93,20 @@ impl HeroTestFixture {
         );
     }
 
+    pub fn drafted(basics: [bota_proto::AbilityId; 3], ultimate: bota_proto::AbilityId) -> Self {
+        Self::draft(HeroId::AXE, basics, ultimate)
+    }
+
+    pub fn projected_slot(&self, id: bota_proto::AbilityId) -> AbilitySlot {
+        projected_slot(&self.world, self.hero, id)
+    }
+
+    #[track_caller]
+    pub fn cast_hero_projected(&mut self, id: bota_proto::AbilityId, target: Target) {
+        let slot = self.projected_slot(id);
+        self.draft_order(Order::Cast { slot, target });
+    }
+
     pub fn new(hero_id: HeroId, enemy_offset: i32) -> Self {
         let mut world = World::new();
         world.all_vision = true;

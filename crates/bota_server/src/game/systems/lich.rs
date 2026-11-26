@@ -348,7 +348,7 @@ impl World {
                     self.stats.get(caster).map(|st| st.max_mana),
                     self.mana.get_mut(caster),
                 ) {
-                    c_mp.mana = (c_mp.mana + take).min(max_mp);
+                    c_mp.restore(take, max_mp);
                 }
             }
         }
@@ -460,7 +460,7 @@ impl World {
         );
         let mana_gain = cur_hp * mana_pct / 100;
         if mana_gain > 0 {
-            let (_, refilled) = self.refill_pools(caster, 0, mana_gain);
+            let (_, refilled) = self.refill_pools(caster, caster, 0, mana_gain);
             if refilled > 0 {
                 self.tell_healed(
                     (caster, Inflictor::Ability(AbilityId::DEATH_CHARGE)),
@@ -722,7 +722,7 @@ impl World {
                     max_mp * 25 / 1000
                 };
                 if restore > 0 {
-                    let (_, refilled) = self.refill_pools(lich, 0, restore);
+                    let (_, refilled) = self.refill_pools(lich, lich, 0, restore);
                     if refilled > 0 {
                         self.tell_healed(
                             (lich, Inflictor::Ability(AbilityId::DEATH_CHARGE)),

@@ -18,7 +18,33 @@ pub struct Health {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Mana {
     pub mana: Fixed,
+    pub(crate) tether_restoration: Option<Fixed>,
+}
+
+impl Mana {
+    pub const fn new(mana: Fixed) -> Self {
+        Self {
+            mana,
+            tether_restoration: None,
+        }
+    }
+
+    /// Records the requested restoration for Tether, which shares even at full mana.
+    pub(crate) fn restore(&mut self, amount: Fixed, maximum: Fixed) -> Fixed {
+        if let Some(pending) = &mut self.tether_restoration
+            && amount > Fixed::ZERO
+        {
+            pending.raw = pending.raw.saturating_add(amount.raw);
+        }
+        self.restore_without_tether(amount, maximum)
+    }
+
+    pub(crate) fn restore_without_tether(&mut self, amount: Fixed, maximum: Fixed) -> Fixed {
+        let before = self.mana;
+        self.mana.raw = before.raw.saturating_add(amount.raw).min(maximum.raw);
+        self.mana - before
+    }
 }
 
 state_hash!(Health { hp });
-state_hash!(Mana { mana });
+state_hash!(Mana { mana }; 0x5F => { tether_restoration: None });

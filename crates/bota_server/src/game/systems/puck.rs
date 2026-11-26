@@ -189,7 +189,7 @@ impl World {
         let heal_hp = ((i64::from(max_hp) * total_pct) / 100).clamp(0, i64::from(i32::MAX)) as i32;
         let heal_mp = ((i64::from(max_mp) * total_pct) / 100).clamp(0, i64::from(i32::MAX)) as i32;
         if heal_hp > 0 || heal_mp > 0 {
-            self.refill_pools(unit, heal_hp, heal_mp);
+            self.refill_pools(unit, unit, heal_hp, heal_mp);
         }
     }
 

@@ -808,6 +808,13 @@ pub struct TeleportView {
     pub ticks_total: u32,
 }
 
+/// The public warning for an incoming Relocate.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct RelocateWarning {
+    pub destination: Vec2,
+    pub ticks_left: u32,
+}
+
 /// The talents of one seat's hero.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TalentView {
@@ -928,6 +935,13 @@ pub struct WorldView {
     /// state instead of guessing it. Present only in a match that allows cheats. Appended on the
     /// wire.
     pub cheats: Option<CheatSwitches>,
+    /// Location of the next power rune, for a team with Prognosticate.
+    pub predicted_power_rune: Option<Vec2>,
+    /// Incoming Relocate destinations are public, including through fog.
+    #[serde(
+        deserialize_with = "crate::bounded::seq::<_, _, { crate::game_limits::MAX_RELOCATE_WARNINGS }>"
+    )]
+    pub relocate_warnings: Vec<RelocateWarning>,
 }
 
 /// The cheat switches of a match, as the Hero Demo's panel turns them.
@@ -999,4 +1013,6 @@ pub struct LairView {
     pub alive_known_by: SeenBy,
     /// Number of public deaths, used to resolve the next respawn bounds.
     pub falls: u32,
+    /// Exact respawn on the game clock, for the team with Prognosticate.
+    pub predicted_respawn_at: Option<u32>,
 }

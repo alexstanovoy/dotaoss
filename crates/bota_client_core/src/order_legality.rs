@@ -461,6 +461,9 @@ impl OrderContext<'_> {
         let Some(def) = bota_core::ability_def(ability.id) else {
             return ready;
         };
+        if bota_core::relocate_fountain_target(ability.id, &target, body.id) {
+            return ready;
+        }
         if ability.id == bota_proto::AbilityId::KEEN_TELEPORT {
             return self.keen_conveyance(body, ability.level, target, ready);
         }

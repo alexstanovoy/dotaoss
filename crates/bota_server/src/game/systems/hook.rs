@@ -160,7 +160,7 @@ impl World {
             if let (Some(pool), Some(stats)) =
                 (self.mana.get_mut(hook.owner), self.stats.get(hook.owner))
             {
-                pool.mana = (pool.mana + Fixed::from_int(hook.mana)).min(stats.max_mana);
+                pool.restore(Fixed::from_int(hook.mana), stats.max_mana);
             }
             hook.caught = Some(caught);
             return;

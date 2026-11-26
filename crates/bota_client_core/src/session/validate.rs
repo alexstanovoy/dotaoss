@@ -289,6 +289,11 @@ fn snapshot_limits(view: &WorldView) -> Result<(), SessionError> {
     check_limit("WorldView.talents", view.talents.len(), MAX_SEATS)?;
     check_limit("WorldView.teleports", view.teleports.len(), MAX_SEATS)?;
     check_limit(
+        "WorldView.relocate_warnings",
+        view.relocate_warnings.len(),
+        bota_proto::game_limits::MAX_RELOCATE_WARNINGS,
+    )?;
+    check_limit(
         "WorldView.skipped_ticks",
         view.skipped_ticks.len(),
         MAX_SKIPPED_TICKS,
@@ -765,6 +770,16 @@ fn snapshot_positions(cells: u32, view: &WorldView) -> Result<(), SessionError> 
     validate_positions(
         "WorldView.teleports",
         view.teleports.iter().map(|t| t.destination),
+        map,
+    )?;
+    validate_positions(
+        "WorldView.predicted_power_rune",
+        view.predicted_power_rune,
+        map,
+    )?;
+    validate_positions(
+        "WorldView.relocate_warnings",
+        view.relocate_warnings.iter().map(|r| r.destination),
         map,
     )
 }

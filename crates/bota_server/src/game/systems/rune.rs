@@ -89,23 +89,34 @@ impl World {
     /// Puts a power rune of the next kind of the cycle at a river spot drawn
     /// at random, both from a stream of this spawn's own.
     fn put_power_rune(&mut self) {
-        let river: Vec<usize> = river_spots(self.map.rune_spots).collect();
-        if river.is_empty() || self.runes.and(POWER_ROTATION).is_empty() {
+        let Some((kind, at, cycle)) = self.next_power_rune() else {
             return;
+        };
+        self.rune_draws += 1;
+        self.rune_cycle = cycle;
+        self.put_rune(kind, at);
+    }
+
+    pub(crate) fn predicted_power_rune(&self) -> Option<Vec2> {
+        let (_, spot, _) = self.next_power_rune()?;
+        Some(self.map.rune_spots[spot].at)
+    }
+
+    fn next_power_rune(&self) -> Option<(RuneKind, usize, bota_core::PowerCycle)> {
+        let mut river = river_spots(self.map.rune_spots);
+        let count = river_spots(self.map.rune_spots).count();
+        if count == 0 || self.runes.and(POWER_ROTATION).is_empty() {
+            return None;
         }
         let key = EntityId {
             idx: self.rune_draws,
             generation: 0,
         };
-        self.rune_draws += 1;
         let mut stream = self.rng.for_unit(Purpose::Rune, key, 0);
         let mut cycle = self.rune_cycle;
-        let Some(kind) = cycle.draw(self.runes, |n| stream.below(n)) else {
-            return;
-        };
-        self.rune_cycle = cycle;
-        let at = river[stream.below(river.len() as u32) as usize];
-        self.put_rune(kind, at);
+        let kind = cycle.draw(self.runes, |n| stream.below(n))?;
+        let at = river.nth(stream.below(count as u32) as usize)?;
+        Some((kind, at, cycle))
     }
 
     /// Stands a rune on a spot, if its kind is in the match's rules and the
@@ -304,7 +315,7 @@ impl World {
         });
         match kind {
             RuneKind::Water => {
-                let (hp, mana) = self.refill_pools(hero, WATER_RUNE_HP, WATER_RUNE_MANA);
+                let (hp, mana) = self.refill_pools(hero, hero, WATER_RUNE_HP, WATER_RUNE_MANA);
                 if hp > 0 || mana > 0 {
                     self.tell_refilled(hero, hp, mana, None);
                 }
@@ -367,8 +378,10 @@ impl World {
         let Some(side) = self.team.get(hero).copied() else {
             return;
         };
-        for seat in self.seats.iter_mut().filter(|seat| seat.team == side) {
-            seat.earn_gold(gold, crate::game::GoldPool::Reliable);
+        for index in 0..self.seats.len() {
+            if self.seats[index].team == side {
+                self.award_gold(index, gold, crate::game::GoldPool::Reliable);
+            }
         }
         self.pay_goblins_greed_bounty_rune(side, gold);
     }

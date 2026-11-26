@@ -452,7 +452,7 @@ fn frostbitten_blocks_healing_and_regen_through_debuff_immunity() {
     assert_eq!(stats_of(&f.world, f.foe).hp_regen, Fixed::ZERO);
     let hp = f.hp(f.foe);
     assert!(hp > Fixed::ZERO && hp < f.max_hp(f.foe));
-    assert_eq!(f.world.refill_pools(f.foe, 100, 0).0, 0);
+    assert_eq!(f.world.refill_pools(f.foe, f.foe, 100, 0).0, 0);
     assert_eq!(f.hp(f.foe), hp);
 }
 

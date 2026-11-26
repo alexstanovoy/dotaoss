@@ -1036,9 +1036,12 @@ pub(crate) fn optional_ad_slot(id: AbilityId) -> bool {
             | AbilityId::TIME_WALK_REVERSE
             | AbilityId::CURSE_OF_THE_FOREST
             | AbilityId::BUNNY_HOP
+            | AbilityId::WISP_SPIRITS_OUT
     ) || situational_ad_button(id)
         || World::is_souvenir_slot(id)
         || (is_hero_innate(id) && ability_def(id).is_some_and(|def| def.passive))
+        || ability_def(id)
+            .is_some_and(|def| def.passive && (def.granted_by_shard || def.granted_by_scepter))
 }
 
 fn active_slot_count(hero: Option<HeroId>, abilities: &[AbilityId]) -> usize {
@@ -1281,5 +1284,6 @@ pub(crate) const fn is_conditional_linked_slot(id: AbilityId) -> bool {
             | AbilityId::LARGO_SONG_FIGHT_SONG
             | AbilityId::LARGO_SONG_DOUBLE_TIME
             | AbilityId::LARGO_SONG_GOOD_VIBRATIONS
+            | AbilityId::WISP_TETHER_BREAK
     )
 }

@@ -368,7 +368,7 @@ impl World {
             100,
         );
         if heal > Fixed::ZERO {
-            self.mend_part(by, heal);
+            self.mend_part(by, by, heal);
         }
     }
 

@@ -542,6 +542,14 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             now.attributes.intelligence = now.attributes.intelligence
                 * Fixed::from_ratio(100 + carried.intelligence_pct, 100);
         }
+        if !illusion && working().any(|h| h.kind.effect_id() == EffectId::ORACLE_DECK_THE_WORLD) {
+            let percent = bota_core::heroes::oracle::data::ORACLE_DIVINERS_DECK
+                .value("int_bonus_pct")
+                .at(0)
+                .int();
+            now.attributes.intelligence =
+                now.attributes.intelligence * Fixed::from_ratio(100 + percent, 100);
+        }
         // Ogre Magi's Dumb Luck innate (AD-ready: keyed on AbilityId::DUMB_LUCK):
         // locks Intelligence to 0 and grants max mana and mana regen from Strength.
         let mut dumb_luck_mp_regen_milli = 0;
@@ -1229,6 +1237,45 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .int();
             now.lifesteal_pct += ls;
         }
+        // Io's Equilibrium innate: outgoing damage amp at high HP, heal amp at low HP.
+        let mut equilibrium_heal_amp_bp: i32 = 0;
+        if !wearer.broken
+            && !wearer.illusion
+            && let Some(book) = book
+            && book
+                .slots
+                .iter()
+                .any(|s| s.id == bota_proto::AbilityId::WISP_EQUILIBRIUM && s.level > 0)
+        {
+            let eq = &bota_core::heroes::wisp::data::WISP_EQUILIBRIUM;
+            let eval_milli = |key: &str| -> i32 {
+                let val = eq.value(key);
+                let mut out = val.at(0).0;
+                for &(_, bonus) in val.bonuses {
+                    if let bota_core::Bonus::HeroLevels { add, every } = bonus
+                        && wearer.hero_level > 0
+                        && every > 0
+                    {
+                        out = out.saturating_add(
+                            add.0.saturating_mul(i32::from(wearer.hero_level / every)),
+                        );
+                    }
+                }
+                out
+            };
+            let max_dmg_milli = eval_milli("damage_amplification");
+            let max_heal_milli = eval_milli("heal_amplification");
+            let hp_raw = health.get(entity).map_or(now.max_hp.raw, |h| h.hp.raw);
+            let max_raw = now.max_hp.raw.max(1);
+            let hp_frac_bp =
+                ((i64::from(hp_raw) * 10_000) / i64::from(max_raw)).clamp(0, 10_000) as i32;
+            let dmg_amp_bp = ((i64::from(max_dmg_milli) * i64::from(hp_frac_bp)) / 100_000) as i32;
+            now.physical_amp_bp += dmg_amp_bp;
+            now.magic_amp_bp += dmg_amp_bp;
+            now.pure_amp_bp += dmg_amp_bp;
+            equilibrium_heal_amp_bp =
+                ((i64::from(max_heal_milli) * i64::from(10_000 - hp_frac_bp)) / 100_000) as i32;
+        }
         // Axe's One Man Army innate: +50% of final total armor as bonus Strength while solo
         // (or lingering for 3.0s). Strength does not grant armor, so there is no feedback loop.
         if !wearer.broken
@@ -1305,6 +1352,19 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         if sums.restoration_cut_bp > 0 {
             restoration_factor_bp =
                 scale_restoration(restoration_factor_bp, -sums.restoration_cut_bp);
+        }
+        if equilibrium_heal_amp_bp > 0 {
+            restoration_factor_bp =
+                scale_restoration(restoration_factor_bp, equilibrium_heal_amp_bp);
+        }
+        now.outgoing_heal_bp = rules::NOMINAL_BP + equilibrium_heal_amp_bp;
+        if working().any(|h| h.kind.effect_id() == EffectId::ORACLE_DECK_THE_LOVERS) {
+            let percent = bota_core::heroes::oracle::data::ORACLE_DIVINERS_DECK
+                .value("heal_amplification")
+                .at(0)
+                .int();
+            now.outgoing_heal_bp =
+                scale_restoration(now.outgoing_heal_bp, percent * rules::NOMINAL_BP / 100);
         }
         let before_redirect = restoration_factor_bp.clamp(0, 2 * rules::NOMINAL_BP);
         let redirect_pct = sums.restoration_redirect_pct.clamp(0, 100);
@@ -1954,6 +2014,17 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         }
         if pixie_hp_amp_pct != 0 && regen.hp > Fixed::ZERO {
             regen.hp = scaled(regen.hp, 100 + pixie_hp_amp_pct);
+        }
+        // Io's Overcharge adds milli-percent max HP regeneration per second.
+        for held in working() {
+            if held.kind.effect_id() == EffectId::WISP_OVERCHARGE
+                && let Some(crate::game::ModifierRuntime::OverchargeRegen(milli_pct)) = held.runtime
+            {
+                let per_tick_raw = (i64::from(now.max_hp.raw) * i64::from(milli_pct)
+                    / (100_000 * i64::from(rules::TICKS_PER_SECOND)))
+                .clamp(0, i64::from(i32::MAX)) as i32;
+                regen.hp += Fixed { raw: per_tick_raw };
+            }
         }
         // Health Restoration takes its share of what is regenerated, never of
         // a loss.
@@ -3839,6 +3910,7 @@ fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
         temp_mana: 0,
         damage_taken_bp: rules::NOMINAL_BP,
         restoration_bp: rules::NOMINAL_BP,
+        outgoing_heal_bp: rules::NOMINAL_BP,
         restoration_redirect_bp: 0,
         illusion_attack_taken_bp: rules::NOMINAL_BP,
         slow_resist_bp: 0,

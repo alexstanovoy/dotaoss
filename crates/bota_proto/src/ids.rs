@@ -260,6 +260,10 @@ impl HeroId {
     pub const RINGMASTER: HeroId = HeroId(112);
     /// Largo, the Bard.
     pub const LARGO: HeroId = HeroId(113);
+    /// Oracle, Nerif.
+    pub const ORACLE: HeroId = HeroId(114);
+    /// Io, the Guardian Wisp.
+    pub const WISP: HeroId = HeroId(115);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1570,6 +1574,36 @@ impl AbilityId {
     pub const LARGO_SONG_DOUBLE_TIME: AbilityId = AbilityId(786);
     /// Largo's Island Elixir rhythm song (`largo_song_good_vibrations`).
     pub const LARGO_SONG_GOOD_VIBRATIONS: AbilityId = AbilityId(787);
+    /// Oracle's Fortune's End (`oracle_fortunes_end`): channeled AoE purge, Magical nuke, and root.
+    pub const FORTUNES_END: AbilityId = AbilityId(788);
+    /// Oracle's Fate's Edict (`oracle_fates_edict`): disarms enemies or grants 100% magic resistance to allies.
+    pub const FATES_EDICT: AbilityId = AbilityId(789);
+    /// Oracle's Purifying Flames (`oracle_purifying_flames`): instant Magical burst (non-lethal on allies) followed by HP regeneration.
+    pub const PURIFYING_FLAMES: AbilityId = AbilityId(790);
+    /// Oracle's Rain of Destiny (`oracle_rain_of_destiny`): Shard ground zone healing allies and damaging enemies with heal amp shifts.
+    pub const RAIN_OF_DESTINY: AbilityId = AbilityId(791);
+    /// Oracle's Diviner's Deck (`oracle_diviners_deck`): Scepter passive drawing rotating Tarot Card buffs every 90s.
+    pub const DIVINERS_DECK: AbilityId = AbilityId(792);
+    /// Oracle's False Promise (`oracle_false_promise`): allied Strong Dispel delaying all incoming damage and doubling delayed heals.
+    pub const FALSE_PROMISE: AbilityId = AbilityId(793);
+    /// Oracle's Prognosticate (`oracle_prognosticate`): innate power rune and Roshan respawn foresight.
+    pub const PROGNOSTICATE: AbilityId = AbilityId(794);
+    /// Io's Tether (`wisp_tether`): links to an ally, matching movement speed and transferring HP/Mana restoration.
+    pub const WISP_TETHER: AbilityId = AbilityId(795);
+    /// Io's Spirits (`wisp_spirits`): summons 5 orbiting spirits that damage creeps and explode on enemy heroes.
+    pub const WISP_SPIRITS: AbilityId = AbilityId(796);
+    /// Io's Overcharge (`wisp_overcharge`): grants attack speed, spell amplification, and % max-HP regen to Io and tethered ally.
+    pub const WISP_OVERCHARGE: AbilityId = AbilityId(797);
+    /// Io's Spirits In (`wisp_spirits_in`): toggles orbiting spirits inward toward Io.
+    pub const WISP_SPIRITS_IN: AbilityId = AbilityId(798);
+    /// Io's Spirits Out (`wisp_spirits_out`): toggles orbiting spirits outward from Io.
+    pub const WISP_SPIRITS_OUT: AbilityId = AbilityId(799);
+    /// Io's Relocate (`wisp_relocate`): global delayed teleport for Io and tethered ally with automatic return.
+    pub const WISP_RELOCATE: AbilityId = AbilityId(800);
+    /// Io's Break Tether (`wisp_tether_break`): severs the active Tether link.
+    pub const WISP_TETHER_BREAK: AbilityId = AbilityId(801);
+    /// Io's Equilibrium (`wisp_equilibrium`): innate scaling outgoing damage amp at high HP and heal amp at low HP.
+    pub const WISP_EQUILIBRIUM: AbilityId = AbilityId(802);
 }
 
 /// Selects one purchasable item.
@@ -3432,6 +3466,44 @@ impl EffectId {
     pub const LARGO_DOUBLE_TIME_BUFF: EffectId = EffectId(928);
     /// Largo Hotfeet Hustle slow resistance buff (`modifier_largo_song_speed_burst_slowres`).
     pub const LARGO_DOUBLE_TIME_SLOWRES: EffectId = EffectId(929);
+    /// Oracle's Fortune's End root (`modifier_oracle_fortunes_end_purge`).
+    pub const ORACLE_FORTUNES_END: EffectId = EffectId(930);
+    /// Oracle's Fate's Edict disarm or 100% magic resistance (`modifier_oracle_fates_edict`).
+    pub const ORACLE_FATES_EDICT: EffectId = EffectId(931);
+    /// Oracle's Purifying Flames periodic heal (`modifier_oracle_purifying_flames`).
+    pub const ORACLE_PURIFYING_FLAMES: EffectId = EffectId(932);
+    /// Oracle's Rain of Destiny heal amplification shift (`modifier_oracle_rain_of_destiny`).
+    pub const ORACLE_RAIN_OF_DESTINY: EffectId = EffectId(933);
+    /// Oracle's False Promise damage and healing delay (`modifier_oracle_false_promise_timer`).
+    pub const ORACLE_FALSE_PROMISE: EffectId = EffectId(934);
+    /// Oracle's Prognosticate innate marker (`modifier_oracle_prognosticate`).
+    pub const ORACLE_PROGNOSTICATE: EffectId = EffectId(935);
+    /// Oracle's Diviner's Deck: Death (+40% spell amp) (`modifier_oracle_diviners_deck_death`).
+    pub const ORACLE_DECK_DEATH: EffectId = EffectId(936);
+    /// Oracle's Diviner's Deck: The Fool (+100% gold gain) (`modifier_oracle_diviners_deck_the_fool`).
+    pub const ORACLE_DECK_THE_FOOL: EffectId = EffectId(937);
+    /// Oracle's Diviner's Deck: The World (+150% intelligence) (`modifier_oracle_diviners_deck_the_world`).
+    pub const ORACLE_DECK_THE_WORLD: EffectId = EffectId(938);
+    /// Oracle's Diviner's Deck: The Lovers (+40% heal amp) (`modifier_oracle_diviners_deck_the_lovers`).
+    pub const ORACLE_DECK_THE_LOVERS: EffectId = EffectId(939);
+    /// Oracle's Diviner's Deck: The Tower (400 damage barrier) (`modifier_oracle_diviners_deck_the_tower`).
+    pub const ORACLE_DECK_THE_TOWER: EffectId = EffectId(940);
+    /// Io's Tether active link on Io (`modifier_wisp_tether`).
+    pub const WISP_TETHER: EffectId = EffectId(941);
+    /// Io's Tether bonus movement speed on tethered ally (`modifier_wisp_tether_haste`).
+    pub const WISP_TETHER_HASTE: EffectId = EffectId(942);
+    /// Io's Tether beam enemy move and attack slow (`modifier_wisp_tether_slow`).
+    pub const WISP_TETHER_SLOW: EffectId = EffectId(943);
+    /// Io's active Spirits orbit buff (`modifier_wisp_spirits`).
+    pub const WISP_SPIRITS: EffectId = EffectId(944);
+    /// Io's Scepter Spirits enemy hero slow (`modifier_wisp_spirits_slow`).
+    pub const WISP_SPIRITS_SLOW: EffectId = EffectId(945);
+    /// Io's Overcharge attack speed, spell amp, and % max-HP regen (`modifier_wisp_overcharge`).
+    pub const WISP_OVERCHARGE: EffectId = EffectId(946);
+    /// Io's Relocate return timer (`modifier_wisp_relocate_return`).
+    pub const WISP_RELOCATE_RETURN: EffectId = EffectId(947);
+    /// Fate's Edict's dispellable allied magic resistance.
+    pub const ORACLE_FATES_EDICT_RESISTANCE: EffectId = EffectId(948);
 }
 
 /// An index into a unit's ability slots, as listed in

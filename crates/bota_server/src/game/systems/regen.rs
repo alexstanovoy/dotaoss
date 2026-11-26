@@ -35,9 +35,9 @@ pub fn regenerate(
             modifiers,
         );
         if let Some(mp) = mana.get_mut(entity)
-            && mp.mana < stat.max_mana
+            && (mp.mana < stat.max_mana || mp.tether_restoration.is_some())
         {
-            mp.mana = (mp.mana + stat.mana_regen).min(stat.max_mana);
+            mp.restore(stat.mana_regen, stat.max_mana);
         }
     }
 }

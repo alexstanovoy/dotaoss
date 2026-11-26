@@ -332,7 +332,8 @@ impl World {
                 RequiemPhase::Returning { .. } => {
                     if arriving || timed_out {
                         if arriving && line.healed > 0 && self.alive(line.owner) {
-                            super::restoration::heal(
+                            super::restoration::heal_from(
+                                Some(line.owner),
                                 line.owner,
                                 Fixed::from_int(line.healed),
                                 None,

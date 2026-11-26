@@ -900,7 +900,7 @@ fn an_orb_of_frost_cuts_health_restoration_fifteen_percent() {
     world.step();
     world.health.get_mut(mark).expect("alive").hp = Fixed::from_int(100);
     let regen = world.stats.get(mark).expect("derived").hp_regen;
-    let (restored, _) = world.refill_pools(mark, 200, 0);
+    let (restored, _) = world.refill_pools(mark, mark, 200, 0);
     assert_eq!(restored, 170, "a heal of 200 comes through as 170");
     world.step();
     assert!(world.health.get(mark).expect("alive").hp >= Fixed::from_int(270) + regen);
@@ -989,7 +989,7 @@ fn frost_on_a_sange_carrier_leaves_the_difference_of_its_cut_and_amplification()
         9_860
     );
     world.health.get_mut(mark).expect("alive").hp = Fixed::from_int(100);
-    let (restored, _) = world.refill_pools(mark, 200, 0);
+    let (restored, _) = world.refill_pools(mark, mark, 200, 0);
     assert_eq!(restored, 197);
 }
 

@@ -32,6 +32,13 @@ impl ClientSession {
         let state = match known.fell_at {
             _ if proof => LairState::Alive,
             None => LairState::Alive,
+            Some(_) if let Some(at) = known.predicted_respawn_at => {
+                if let Some(remaining) = at.checked_sub(now).filter(|&ticks| ticks > 0) {
+                    LairState::Dead { remaining }
+                } else {
+                    LairState::Alive
+                }
+            }
             Some(fall) => {
                 let since = now.saturating_sub(fall);
                 let [early, late] = def

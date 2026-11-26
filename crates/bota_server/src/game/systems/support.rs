@@ -71,6 +71,7 @@ impl World {
     ) {
         let with = Inflictor::Item(item);
         let (health, mana) = self.refill_pools(
+            user,
             target,
             if locked { 0 } else { support.health },
             support.mana,

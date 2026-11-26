@@ -469,6 +469,12 @@ impl World {
         if ability.id == AbilityId::DISPERSION && !self.has_shard(entity) {
             return Some(RejectReason::NotLearned);
         }
+        if ability.id == AbilityId::WISP_RELOCATE && !self.can_teleport(entity) {
+            return Some(RejectReason::Disabled);
+        }
+        if ability.id == AbilityId::WISP_TETHER_BREAK && !self.is_wisp_tethered(entity) {
+            return Some(RejectReason::NotCastable);
+        }
         let scepter_enrage = (ability.id == AbilityId::URSA_ENRAGE && self.has_scepter(entity))
             || (ability.id == AbilityId::BATTLE_TRANCE
                 && self.can_cast_battle_trance_while_stunned(entity));

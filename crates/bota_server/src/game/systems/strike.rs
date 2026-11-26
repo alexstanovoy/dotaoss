@@ -1370,6 +1370,7 @@ impl World {
                 self.on_attack_landed_night_stalker(by, on);
                 self.on_attack_landed_warlock(by, on, blow.dealt);
                 self.on_attack_landed_largo(by, on, blow.dealt);
+                self.on_attack_landed_wisp(by, on);
                 self.on_attack_landed_ogre_magi(by, on);
                 self.on_attack_landed_monkey_king(by, on, blow.stolen);
                 if blow.effect != HitEffect::FervorShard {
@@ -1688,10 +1689,10 @@ impl World {
             } else {
                 rules::LIFESTEAL_CREEP_PCT
             };
-            self.mend_part(by, share_of(dealt, stats.lifesteal_pct, creep_pct));
+            self.mend_part(by, by, share_of(dealt, stats.lifesteal_pct, creep_pct));
         }
         if stats.attack_heal > 0 {
-            self.mend_part(by, Fixed::from_int(stats.attack_heal));
+            self.mend_part(by, by, Fixed::from_int(stats.attack_heal));
         }
     }
 
@@ -1834,7 +1835,7 @@ impl World {
             } else {
                 rules::SPELL_LIFESTEAL_CREEP_PCT
             };
-            self.mend_part(by, share_of_bp(blow.amount, total_bp, creep_pct));
+            self.mend_part(by, by, share_of_bp(blow.amount, total_bp, creep_pct));
         }
     }
 

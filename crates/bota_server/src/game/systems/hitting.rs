@@ -1003,6 +1003,13 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                 }
             }
         };
+        // Oracle False Promise: delay all non-removal incoming damage until expiry (unclamped
+        // by current HP so delayed heals are compared against full incoming damage).
+        let (lost, applied) = if delay_promise_damage(modifiers, blow, raw_taken) {
+            (Fixed::ZERO, 0)
+        } else {
+            (lost, applied)
+        };
         // Aeon Disk Combo Breaker: triggers ONLY on non-removal enemy player-controlled damage
         // (not neutrals, lane creeps, towers, or self/allied damage) that would drop a real hero
         // below 70% max HP while carrying an off-cooldown Aeon Disk.
@@ -2212,6 +2219,29 @@ fn blocked(taken: i32, on_it: Option<&Modifiers>, precision: i32) -> i32 {
     subtract_whole_damage(taken, block, precision)
 }
 
+fn delay_promise_damage(modifiers: &mut Table<Modifiers>, blow: Hit, amount: i32) -> bool {
+    if blow.removal || amount <= 0 {
+        return false;
+    }
+    let Some(ledger) = modifiers
+        .get_mut(blow.target)
+        .and_then(Modifiers::promise_ledger)
+    else {
+        return false;
+    };
+    let raw = i64::from(amount) << Fixed::FRAC_BITS;
+    if blow.spares {
+        ledger.nonlethal_damage = ledger.nonlethal_damage.saturating_add(raw);
+    } else {
+        ledger.lethal_damage = ledger.lethal_damage.saturating_add(raw);
+        if blow.source.is_some() {
+            ledger.attacker = blow.source;
+            ledger.inflictor = blow.inflictor;
+        }
+    }
+    true
+}
+
 /// Mends the source of a blow by the health it took, never past its maximum.
 fn heal_source(
     source: Option<Entity>,
@@ -2221,7 +2251,8 @@ fn heal_source(
     modifiers: &mut Table<Modifiers>,
 ) {
     if let Some(source) = source.filter(|_| amount > 0) {
-        super::restoration::heal(
+        super::restoration::heal_from(
+            Some(source),
             source,
             Fixed::from_int(amount),
             None,

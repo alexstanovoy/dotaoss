@@ -136,7 +136,15 @@ impl World {
                         | AbilityId::SUNDER
                 )
                 && on != caster)
-            || (own && matches!(ability, AbilityId::SHADOW_WORD | AbilityId::ION_SHELL))
+            || (own
+                && matches!(
+                    ability,
+                    AbilityId::SHADOW_WORD
+                        | AbilityId::ION_SHELL
+                        | AbilityId::FORTUNES_END
+                        | AbilityId::FATES_EDICT
+                        | AbilityId::PURIFYING_FLAMES
+                ))
         {
             return Some(false);
         }
@@ -161,7 +169,8 @@ impl World {
             || (!rift_pierces && !self.spell_reaches(ability, on))
             || rift_blocked_by_bkb
             || self.stats.get(on).is_none_or(|s| {
-                !self.can_target_disrupted(ability, on) && (s.invulnerable || s.out_of_world)
+                !self.can_target_disrupted(ability, on)
+                    && (s.out_of_world || (s.invulnerable && ability != AbilityId::FORTUNES_END))
             })
             || !self.within_reach(
                 caster,

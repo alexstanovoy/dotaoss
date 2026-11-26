@@ -65,9 +65,7 @@ fn a_fountain_hands_out_mending_to_its_own_side_standing_in_it() {
 fn the_fountain_fills_a_hero_in_twenty_seconds_not_one() {
     let (mut world, hero) = match_hero();
     world.health.insert(hero, health(1));
-    world
-        .mana
-        .insert(hero, crate::game::Mana { mana: Fixed::ZERO });
+    world.mana.insert(hero, crate::game::Mana::new(Fixed::ZERO));
     let full = |world: &World| {
         let stats = world.stats.get(hero).expect("derived");
         (

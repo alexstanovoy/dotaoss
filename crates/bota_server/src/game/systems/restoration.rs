@@ -1,9 +1,9 @@
 //! Every health gain uses the same restoration factors and post-cap redirection.
 
 use bota_core::ModifierKind;
-use bota_proto::{Fixed, Inflictor, ItemId};
+use bota_proto::{AbilityId, Fixed, Inflictor, ItemId};
 
-use crate::game::{Entity, Health, Modifier, Modifiers, Stats, Table, World};
+use crate::game::{Entity, Health, Modifier, ModifierRuntime, Modifiers, Stats, Table, World};
 
 /// A requested restoration after the two restoration channels, before the recipient's HP cap.
 pub(crate) struct Gain {
@@ -96,6 +96,29 @@ pub(crate) fn gain(requested: Fixed, stats: &Stats) -> Gain {
     }
 }
 
+pub(crate) fn outgoing_heal(source: Option<Entity>, amount: Fixed, stats: &Table<Stats>) -> Fixed {
+    if let Some(stat) = source.and_then(|source| stats.get(source))
+        && amount > Fixed::ZERO
+    {
+        super::bubble::restored(amount, stat.outgoing_heal_bp)
+    } else {
+        amount
+    }
+}
+
+pub(crate) fn heal_from(
+    source: Option<Entity>,
+    target: Entity,
+    amount: Fixed,
+    origin: Option<ItemId>,
+    stats: &Table<Stats>,
+    health: &mut Table<Health>,
+    modifiers: &mut Table<Modifiers>,
+) -> Fixed {
+    let amount = outgoing_heal(source, amount, stats);
+    heal(target, amount, origin, stats, health, modifiers)
+}
+
 pub(crate) fn heal(
     target: Entity,
     requested: Fixed,
@@ -117,6 +140,27 @@ pub(crate) fn heal(
     )
 }
 
+pub(crate) fn heal_no_tether(
+    target: Entity,
+    requested: Fixed,
+    stats: &Table<Stats>,
+    health: &mut Table<Health>,
+    modifiers: &mut Table<Modifiers>,
+) -> Fixed {
+    let Some(stat) = stats.get(target) else {
+        return Fixed::ZERO;
+    };
+    heal_scaled_inner(
+        target,
+        gain(requested, stat),
+        None,
+        false,
+        stats,
+        health,
+        modifiers,
+    )
+}
+
 /// Dota emits the diverted amount after applying the HP cap, proportioned by actual gain.
 pub(crate) fn heal_scaled(
     target: Entity,
@@ -126,11 +170,43 @@ pub(crate) fn heal_scaled(
     health: &mut Table<Health>,
     modifiers: &mut Table<Modifiers>,
 ) -> Fixed {
+    heal_scaled_inner(target, gain, origin, true, stats, health, modifiers)
+}
+
+fn heal_scaled_inner(
+    target: Entity,
+    gain: Gain,
+    origin: Option<ItemId>,
+    allow_tether_transfer: bool,
+    stats: &Table<Stats>,
+    health: &mut Table<Health>,
+    modifiers: &mut Table<Modifiers>,
+) -> Fixed {
     let (Some(stat), Some(pool)) = (stats.get(target), health.get_mut(target)) else {
         return Fixed::ZERO;
     };
     if pool.hp <= Fixed::ZERO {
         return Fixed::ZERO;
+    }
+    if gain.amount > Fixed::ZERO
+        && let Some(on_it) = modifiers.get_mut(target)
+    {
+        if allow_tether_transfer
+            && let Some(pending) = on_it
+                .0
+                .iter_mut()
+                .filter(|held| held.ticks_left != Some(0))
+                .find_map(|held| match &mut held.runtime {
+                    Some(ModifierRuntime::TetherRestoration(pending)) => Some(pending),
+                    _ => None,
+                })
+        {
+            pending.raw = pending.raw.saturating_add(gain.amount.raw);
+        }
+        if let Some(ledger) = on_it.promise_ledger() {
+            ledger.healing = ledger.healing.saturating_add(i64::from(gain.amount.raw));
+            return Fixed::ZERO;
+        }
     }
     let before = pool.hp;
     // Regeneration/restoration never kills and never leaves a living unit at or below zero HP
@@ -199,6 +275,35 @@ fn credit(
 }
 
 impl World {
+    pub(crate) fn heal_from_ability(
+        &mut self,
+        source: Entity,
+        target: Entity,
+        ability: AbilityId,
+        amount: Fixed,
+    ) {
+        if amount <= Fixed::ZERO {
+            return;
+        }
+        let healed = heal_from(
+            Some(source),
+            target,
+            amount,
+            None,
+            &self.stats,
+            &mut self.health,
+            &mut self.modifiers,
+        );
+        if healed > Fixed::ZERO {
+            self.tell_healed(
+                (source, Inflictor::Ability(ability)),
+                target,
+                healed.to_int(),
+                0,
+            );
+        }
+    }
+
     pub(crate) fn refresh_restoration(&mut self, changed: Entity, changes: Changes) {
         if changes.receiver && self.alive(changed) {
             self.refresh_stats_of(changed);

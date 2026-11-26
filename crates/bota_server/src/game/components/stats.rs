@@ -151,6 +151,8 @@ pub struct Stats {
     pub restoration_bp: i32,
     /// The before/after restoration-factor difference attributable to redirection.
     pub restoration_redirect_bp: i32,
+    /// Amplification of healing this unit produces.
+    pub outgoing_heal_bp: i32,
     pub illusion_attack_taken_bp: i32,
     pub slow_resist_bp: i32,
     /// Chance an attack of its goes through evasion: every source of it

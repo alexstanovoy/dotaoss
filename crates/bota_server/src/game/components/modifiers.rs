@@ -2,7 +2,7 @@
 //! what, how long it holds.
 
 use bota_core::{ModifierKind, NeutralAbility, rules, spell_effect};
-use bota_proto::{AbilityId, Inflictor};
+use bota_proto::{AbilityId, Fixed, Inflictor};
 
 use crate::engine::state_hash;
 use crate::engine::{Entity, Table};
@@ -45,6 +45,64 @@ state_hash!(EchoStompSleep {
     starts_at
 });
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PromiseLedger {
+    pub healing: i64,
+    pub lethal_damage: i64,
+    pub nonlethal_damage: i64,
+    pub healing_bonus_pct: i32,
+    pub attacker: Option<Entity>,
+    pub inflictor: Option<Inflictor>,
+}
+
+state_hash!(PromiseLedger {
+    healing,
+    lethal_damage,
+    nonlethal_damage,
+    healing_bonus_pct,
+    attacker,
+    inflictor
+});
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ModifierRuntime {
+    FalsePromise(PromiseLedger),
+    TetherRestoration(Fixed),
+    OverchargeRegen(i32),
+    FortunesEndPurge,
+}
+
+impl crate::engine::StateHash for ModifierRuntime {
+    fn state_hash(&self, fnv: &mut crate::engine::Fnv) {
+        match self {
+            Self::FalsePromise(ledger) => {
+                fnv.u8(0);
+                ledger.state_hash(fnv);
+            }
+            Self::TetherRestoration(amount) => {
+                fnv.u8(1);
+                amount.state_hash(fnv);
+            }
+            Self::OverchargeRegen(amount) => {
+                fnv.u8(2);
+                amount.state_hash(fnv);
+            }
+            Self::FortunesEndPurge => fnv.u8(3),
+        }
+    }
+}
+
+#[cfg(test)]
+impl crate::engine::Specimen for ModifierRuntime {
+    fn low() -> Self {
+        Self::TetherRestoration(Fixed::ZERO)
+    }
+
+    fn high() -> Self {
+        Self::FalsePromise(crate::engine::Specimen::high())
+    }
+}
+
 /// One modifier on an entity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Modifier {
@@ -68,6 +126,7 @@ pub struct Modifier {
     pub pierces_immunity: bool,
     pub move_speed_bp: i16,
     pub echo_stomp_sleep: Option<EchoStompSleep>,
+    pub(crate) runtime: Option<ModifierRuntime>,
 }
 
 impl Modifier {
@@ -87,6 +146,7 @@ impl Modifier {
             pierces_immunity: false,
             move_speed_bp: 0,
             echo_stomp_sleep: None,
+            runtime: None,
             cached_radius: bota_core::item_modifier(kind)
                 .and_then(|template| template.movement_steal.map(|steal| steal.radius)),
         }
@@ -127,7 +187,9 @@ pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> b
     if !bota_core::effect_def(held.kind.effect_id()).is_some_and(|d| d.harmful) {
         return false;
     }
-    if held.kind.effect_id() == bota_proto::EffectId::PRIMAL_ROAR_SLOW {
+    if held.kind.effect_id() == bota_proto::EffectId::PRIMAL_ROAR_SLOW
+        || held.kind.effect_id() == bota_proto::EffectId::WISP_TETHER_SLOW
+    {
         return true;
     }
     if held.pierces_immunity {
@@ -284,6 +346,11 @@ fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
         // Essence Shift and Saltwater Shiv stacks are independently timed.
         (ModifierKind::EssenceShiftBuff { .. }, ModifierKind::EssenceShiftBuff { .. })
         | (ModifierKind::EssenceShiftDebuff, ModifierKind::EssenceShiftDebuff) => false,
+        (ModifierKind::Periodic { effect: had, .. }, ModifierKind::Periodic { effect, .. })
+            if had == bota_proto::EffectId::ORACLE_PURIFYING_FLAMES && had == effect =>
+        {
+            false
+        }
         (ModifierKind::StatBuff { effect: had, .. }, ModifierKind::StatBuff { effect, .. })
             if matches!(
                 effect,
@@ -430,6 +497,16 @@ impl Modifiers {
         self.0.iter().filter(|held| held.ticks_left != Some(0))
     }
 
+    pub(crate) fn promise_ledger(&mut self) -> Option<&mut PromiseLedger> {
+        self.0
+            .iter_mut()
+            .filter(|held| held.ticks_left != Some(0))
+            .find_map(|held| match &mut held.runtime {
+                Some(ModifierRuntime::FalsePromise(ledger)) => Some(ledger),
+                _ => None,
+            })
+    }
+
     /// Removes every modifier matching `remove` (preserving relative order of kept modifiers)
     /// and pushes each removed record into `removed`. Returns the number removed.
     pub(crate) fn extract_where(
@@ -537,6 +614,7 @@ impl Modifiers {
                 .0
                 .iter()
                 .enumerate()
+                .filter(|(_, held)| !matches!(held.runtime, Some(ModifierRuntime::FalsePromise(_))))
                 .filter_map(|(at, held)| held.ticks_left.map(|left| (left, at)))
                 .min();
             let (_, at) = soonest?;
@@ -729,5 +807,5 @@ state_hash!(Modifier {
     ticks_left,
     ticks_total,
     breakable,
-}; 0xB5 => { cached_radius: None }; 0x42 => { pierces_immunity: false }; 0x5A => { move_speed_bp: 0, echo_stomp_sleep: None });
+}; 0xB5 => { cached_radius: None }; 0x42 => { pierces_immunity: false }; 0x5A => { move_speed_bp: 0, echo_stomp_sleep: None }; 0x5E => { runtime: None });
 state_hash!(Modifiers(0));

@@ -75,6 +75,16 @@ pub const fn ability_aimed_right(def: &AbilityDef, target: &Target) -> bool {
     aimed_right(def.aim, target) || (def.point_or_unit && matches!(target, Target::Unit(_)))
 }
 
+/// Relocate's self-cast and unpointed order both select the caster's fountain.
+pub fn relocate_fountain_target(
+    ability: bota_proto::AbilityId,
+    target: &Target,
+    caster: bota_proto::EntityId,
+) -> bool {
+    ability == bota_proto::AbilityId::WISP_RELOCATE
+        && (matches!(target, Target::None) || matches!(target, Target::Unit(id) if *id == caster))
+}
+
 /// Trap's alt-cast uses the cursor as a point target.
 pub const fn trap_cursor_cast(id: bota_proto::AbilityId, alt_cast: bool, target: &Target) -> bool {
     id.0 == bota_proto::AbilityId::PSIONIC_TRAP_SPRING.0

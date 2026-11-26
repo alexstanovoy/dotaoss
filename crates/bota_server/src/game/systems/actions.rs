@@ -320,6 +320,10 @@ impl World {
             let ranges = bota_core::heroes::vengefulspirit::NETHER_SWAP_DATA.cast_range;
             return ranges[idx.min(ranges.len() - 1)];
         }
+        if id == bota_proto::AbilityId::FALSE_PROMISE {
+            let ranges = bota_core::heroes::oracle::data::ORACLE_FALSE_PROMISE.cast_range;
+            return ranges[idx.min(ranges.len() - 1)];
+        }
         if id == bota_proto::AbilityId::ARCANE_BOLT {
             return self.ab_int(
                 entity,

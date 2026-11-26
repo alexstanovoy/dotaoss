@@ -348,6 +348,12 @@ impl World {
                 self.on_shallow_grave_expired(unit, removed);
             }
             ModifierKind::StatMod {
+                effect: bota_proto::EffectId::ORACLE_FALSE_PROMISE,
+                ..
+            } if reason == RemovalReason::Expired => {
+                self.on_false_promise_expired(unit, removed);
+            }
+            ModifierKind::StatMod {
                 effect: bota_proto::EffectId::GHOSTSHIP_RUM_ABSORB,
                 ..
             } if reason == RemovalReason::Expired => {
@@ -520,9 +526,16 @@ impl World {
     }
 
     fn heal_periodic_beat(&mut self, entity: Entity, modifier: &Modifier, amount: i32) {
-        let healed = super::restoration::heal(
+        let healing = if modifier.kind.effect_id() == bota_proto::EffectId::ORACLE_PURIFYING_FLAMES
+        {
+            Fixed { raw: amount }
+        } else {
+            Fixed::from_int(amount)
+        };
+        let healed = super::restoration::heal_from(
+            modifier.source,
             entity,
-            Fixed::from_int(amount),
+            healing,
             None,
             &self.stats,
             &mut self.health,
@@ -1555,7 +1568,13 @@ impl World {
                         bonus_pct,
                         since,
                     } => {
-                        self.tick_voodoo_restoration_heal(entity, heal_per_sec, bonus_pct, since);
+                        self.tick_voodoo_restoration_heal(
+                            entity,
+                            modifier.source,
+                            heal_per_sec,
+                            bonus_pct,
+                            since,
+                        );
                     }
                     ModifierKind::Maledict { .. } => {
                         self.tick_maledict(entity, modifier);
@@ -1776,7 +1795,8 @@ impl World {
                                     / (100 * i64::from(rules::TICKS_PER_SECOND)))
                                     as i32,
                             };
-                            super::restoration::heal(
+                            super::restoration::heal_from(
+                                Some(pudge),
                                 entity,
                                 per_tick,
                                 None,

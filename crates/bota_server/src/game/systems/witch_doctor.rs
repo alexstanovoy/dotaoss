@@ -53,6 +53,8 @@ fn is_passive_tail_slot(id: AbilityId) -> bool {
         || World::is_souvenir_slot(id)
         || bota_core::ABILITIES[usize::from(id.0)].every_unit
         || (bota_core::is_hero_innate(id) && ability_def(id).is_none_or(|def| def.passive))
+        || ability_def(id)
+            .is_some_and(|def| def.passive && (def.granted_by_shard || def.granted_by_scepter))
 }
 
 fn insert_drafted_extra(book: &mut AbilityBook, id: AbilityId) {
@@ -474,6 +476,7 @@ impl World {
     pub(crate) fn tick_voodoo_restoration_heal(
         &mut self,
         entity: Entity,
+        source: Option<Entity>,
         heal_per_sec: i32,
         bonus_pct: u8,
         since: u32,
@@ -495,7 +498,7 @@ impl World {
         } else {
             Fixed::ZERO
         };
-        self.heal_entity(entity, base + bonus);
+        self.heal_entity(source, entity, base + bonus);
     }
 
     /// Casts Maledict in a `200`-radius AoE (widened by AoE), affecting enemy real heroes only.
@@ -928,6 +931,7 @@ impl World {
         self.hits.push_back(blow);
         if scepter_lifesteal_pct > 0 && self.alive(proj.owner) {
             self.heal_entity(
+                Some(proj.owner),
                 proj.owner,
                 Fixed::from_ratio(damage * i32::from(scepter_lifesteal_pct), 100),
             );
@@ -1009,7 +1013,7 @@ impl World {
             matches!(h.kind, ModifierKind::GrisGrisCounter { .. })
         });
         if gold > 0 {
-            self.seats[seat_idx].earn_gold(gold as i32, GoldPool::Reliable);
+            self.award_gold(seat_idx, gold as i32, GoldPool::Reliable);
         }
         true
     }
@@ -1037,16 +1041,19 @@ impl World {
             .is_some_and(|bag| bag.slots.iter().flatten().any(|s| s.id == ItemId::GRISGRIS))
     }
 
-    fn heal_entity(&mut self, entity: Entity, amount: Fixed) {
+    fn heal_entity(&mut self, source: Option<Entity>, entity: Entity, amount: Fixed) {
         if amount <= Fixed::ZERO {
             return;
         }
-        let max_hp = self.stats.get(entity).map_or(Fixed::ZERO, |s| s.max_hp);
-        if let Some(health) = self.health.get_mut(entity)
-            && health.hp > Fixed::ZERO
-        {
-            health.hp = (health.hp + amount).min(max_hp);
-        }
+        super::restoration::heal_from(
+            source,
+            entity,
+            amount,
+            None,
+            &self.stats,
+            &mut self.health,
+            &mut self.modifiers,
+        );
     }
 
     /// Per-tick Witch Doctor maintenance: delayed Cask bounces, Death Ward attacks, and Gris-Gris.

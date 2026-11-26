@@ -597,12 +597,7 @@ fn treads_switched_round_the_wheel_mend_nothing() {
     world.settle();
     world.step();
     world.health.insert(hero, health(100));
-    world.mana.insert(
-        hero,
-        Mana {
-            mana: Fixed::from_int(30),
-        },
-    );
+    world.mana.insert(hero, Mana::new(Fixed::from_int(30)));
     let switches = 12;
     for _ in 0..switches {
         assert!(

@@ -104,6 +104,7 @@ pub(crate) fn stats() -> Stats {
         damage_taken_bp: rules::NOMINAL_BP,
         restoration_bp: rules::NOMINAL_BP,
         restoration_redirect_bp: 0,
+        outgoing_heal_bp: rules::NOMINAL_BP,
         illusion_attack_taken_bp: rules::NOMINAL_BP,
         slow_resist_bp: 0,
         accuracy: Odds::NEVER,

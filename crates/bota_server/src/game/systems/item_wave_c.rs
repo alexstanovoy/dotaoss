@@ -184,12 +184,12 @@ impl World {
         match land {
             BlinkLand::Restore { heal, mana } => {
                 if heal > 0 {
-                    self.mend(user, heal);
+                    self.mend(user, user, heal);
                 }
                 if mana > 0 {
                     let cap = self.stats.get(user).map_or(Fixed::ZERO, |s| s.max_mana);
                     if let Some(pool) = self.mana.get_mut(user) {
-                        pool.mana = (pool.mana + Fixed::from_int(mana)).min(cap);
+                        pool.restore(Fixed::from_int(mana), cap);
                     }
                 }
             }
@@ -364,7 +364,7 @@ impl World {
                         }
                     } else {
                         if spec.ally_heal > 0 {
-                            self.mend(on, spec.ally_heal);
+                            self.mend(user, on, spec.ally_heal);
                         }
                         if spec.ally_haste_pct > 0 && spec.ally_haste_ticks > 0 {
                             self.put_modifier(
@@ -813,7 +813,7 @@ impl World {
                 cooldown_after(spec.ally_cooldown, rate)
             };
             self.set_spell_proc_cd(caster, enemy_cd, new_cd);
-            self.mend(on, spec.ally_heal);
+            self.mend(caster, on, spec.ally_heal);
             if spec.ally_haste_pct > 0 && spec.ally_haste_ticks > 0 {
                 self.put_modifier(
                     on,
@@ -1139,26 +1139,40 @@ impl World {
         } else {
             0
         };
-        self.item_wave_c.reflecting = true;
-        self.item_wave_c.echo_cast = true;
-        self.item_wave_c.reflect_debuff_amp_pct = bonus_debuff_amp;
-        if ability_id == bota_proto::AbilityId::DARK_PORTRAIT {
-            self.grimstroke.reflected_dark_portrait = self.has_scepter(caster);
-            self.cast_reflected_hero_ability(on, ability_id, level, back);
-            self.grimstroke.reflected_dark_portrait = false;
-        } else if ability_id == bota_proto::AbilityId::SUNDER {
-            let minimum = self.sunder_minimum(caster, usize::from(level.saturating_sub(1)));
-            self.cast_sunder_with_minimum(on, back, minimum);
-        } else if let Some(neutral) = bota_core::NeutralAbility::of(ability_id) {
-            let _ = self.cast_spell(on, neutral, level, back);
-        } else if ability_id == bota_proto::AbilityId::NIGHTMARE {
-            self.reflect_nightmare(caster, on, level);
-        } else if ability_id == bota_proto::AbilityId::FIENDS_GRIP {
-            self.reflect_fiends_grip(caster, on, level);
-        } else if ability_id == bota_proto::AbilityId::SOLAR_BIND {
-            self.reflect_solar_bind(on, caster, level);
-        } else {
-            self.cast_reflected_hero_ability(on, ability_id, level, back);
+        let oracle_spell = matches!(
+            ability_id,
+            bota_proto::AbilityId::FORTUNES_END
+                | bota_proto::AbilityId::FATES_EDICT
+                | bota_proto::AbilityId::PURIFYING_FLAMES
+        );
+        let absorbed = oracle_spell
+            && self
+                .team
+                .get(on)
+                .copied()
+                .is_some_and(|side| self.try_spell_block(caster, side));
+        if !absorbed {
+            self.item_wave_c.reflecting = true;
+            self.item_wave_c.echo_cast = true;
+            self.item_wave_c.reflect_debuff_amp_pct = bonus_debuff_amp;
+            if ability_id == bota_proto::AbilityId::DARK_PORTRAIT {
+                self.grimstroke.reflected_dark_portrait = self.has_scepter(caster);
+                self.cast_reflected_hero_ability(on, ability_id, level, back);
+                self.grimstroke.reflected_dark_portrait = false;
+            } else if ability_id == bota_proto::AbilityId::SUNDER {
+                let minimum = self.sunder_minimum(caster, usize::from(level.saturating_sub(1)));
+                self.cast_sunder_with_minimum(on, back, minimum);
+            } else if let Some(neutral) = bota_core::NeutralAbility::of(ability_id) {
+                let _ = self.cast_spell(on, neutral, level, back);
+            } else if ability_id == bota_proto::AbilityId::NIGHTMARE {
+                self.reflect_nightmare(caster, on, level);
+            } else if ability_id == bota_proto::AbilityId::FIENDS_GRIP {
+                self.reflect_fiends_grip(caster, on, level);
+            } else if ability_id == bota_proto::AbilityId::SOLAR_BIND {
+                self.reflect_solar_bind(on, caster, level);
+            } else {
+                self.cast_reflected_hero_ability(on, ability_id, level, back);
+            }
         }
         self.item_wave_c.reflecting = false;
         self.item_wave_c.echo_cast = false;

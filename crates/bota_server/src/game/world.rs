@@ -296,6 +296,12 @@ world_tables! {
         /// Active Frogstomp pools, Rhapsody stances, and Catchy Lick charges and rune pulls.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub largo: crate::game::LargoState = crate::game::LargoState::default();
+        /// Active Oracle runtime state (Fortune's End channels/bolts, Rain of Destiny,
+        /// False Promise delay buffers, Diviner's Deck). Zero bytes in StateHash when empty.
+        pub oracle: crate::game::OracleState = crate::game::OracleState::default();
+        /// Active Io runtime state (Tether links, orbiting Spirits, Relocate anchors).
+        /// Zero bytes in StateHash when empty.
+        pub wisp: crate::game::WispState = crate::game::WispState::default();
         /// Active Hero Wave 5A runtime state (Chaos Knight Phantasm/Armageddon, Ogre Magi Multicast).
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub wave5a: crate::game::Wave5aState = crate::game::Wave5aState::default();
@@ -1041,6 +1047,8 @@ impl World {
         self.cleanup_elder_titan_entity(entity, full);
         self.teardown_ringmaster(entity, full);
         self.teardown_largo(entity, full);
+        self.teardown_oracle(entity, full);
+        self.teardown_wisp(entity, full);
         self.tricks_ends(entity, bota_proto::Target::None);
         self.break_meteor(entity);
         self.item_wave_e.manta_splits.retain(|s| s.hero != entity);
@@ -1808,6 +1816,8 @@ impl World {
         self.tick_elder_titan();
         self.tick_ringmaster();
         self.tick_largo();
+        self.tick_oracle();
+        self.tick_wisp();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1943,6 +1953,9 @@ impl World {
                     st.acquisition = range;
                 }
             }
+        }
+        if !self.wisp.tethers.is_empty() {
+            self.apply_wisp_tether_speed_match();
         }
     }
 
@@ -2258,6 +2271,7 @@ impl World {
     /// dead buried, and what their fall told of (a channel it broke off) put
     /// into the tick's events with the rest.
     fn step_damage(&mut self, events: &mut Vec<crate::game::Event>) {
+        self.settle_false_promises();
         let mut felt = self.feel_hits();
         self.react_to_nightmare_hits(&felt);
         // What the blows that landed set off (a splash, a poison's first
@@ -2317,6 +2331,8 @@ impl World {
         }
         self.on_damage_elder_titan(&felt);
         self.on_damage_largo(&felt);
+        self.on_damage_oracle(&felt);
+        self.on_damage_wisp(&felt);
         self.on_damage_corrosive_skin(&felt);
         self.steal_spell_life(&felt);
         self.burst_bubbles();
