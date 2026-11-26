@@ -3,7 +3,7 @@
 //! dropped, never fatal: chat is not the match.
 
 use bota_core::{TextFault, chat_text_fault, clean_name, ping_fault};
-use bota_proto::{Audience, Body, ClientMsg, Heard, Line, Ping, SlotId, Speaker, Team};
+use bota_proto::{Audience, Body, ClientMsg, Heard, Line, Ping, SlotId, Speaker, Team, TeamCall};
 
 /// The message that says `text` to `to`, trimmed, or why it may not be
 /// said: the server would refuse it as
@@ -24,6 +24,14 @@ pub fn ping(ping: Ping) -> ClientMsg {
     ClientMsg::Say(Line {
         to: Audience::Team,
         body: Body::Ping(ping),
+    })
+}
+
+/// The message that sends a structured call to one's own side.
+pub fn team_call(call: TeamCall) -> ClientMsg {
+    ClientMsg::Say(Line {
+        to: Audience::Team,
+        body: Body::Call(call),
     })
 }
 
@@ -49,6 +57,7 @@ pub fn heard_fits(heard: &Heard, hearer: Hearer<'_>) -> bool {
     let fits = match &heard.line.body {
         Body::Text(text) => chat_text_fault(text).is_none(),
         Body::Ping(ping) => heard.line.to == Audience::Team && !ping_fault(*ping),
+        Body::Call(call) => heard.line.to == Audience::Team && call.fits(),
     };
     if !fits {
         return false;

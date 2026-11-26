@@ -675,19 +675,18 @@
 //!   [`Team`](crate::Audience::Team): its side's seats and the spectators
 //!   that came with one of its side's seat keys. A spectator without a key
 //!   never hears a team line, and nothing tells the other side one was said.
-//! - A ping ([`Body::Ping`](crate::Body::Ping)) goes to the speaker's side
-//!   alone, at a spot on the map or at a unit named in the side's own names
-//!   that its view holds at that moment; a ping at a name the side does not
-//!   hold, or that its view does not hold now, is refused as
-//!   [`NotAllowed`](crate::SayRefusal::NotAllowed), exactly as one at a unit
-//!   that died, so a refusal says nothing of the fog. The replay keeps it in
-//!   the simulation's handles.
+//! - Pings and structured calls go to the speaker's side during a match.
+//!   A map spot is snapped down to a 128-unit grid on both axes. A unit
+//!   must be named in the side's own handles and visible to that side.
+//!   An unknown, hidden or expired handle is refused as
+//!   [`NotAllowed`](crate::SayRefusal::NotAllowed). The replay uses the
+//!   simulation's handles. Calls name game objects or use a fixed vocabulary.
+//!
 //! - A spectator speaks to [`Spectators`](crate::Audience::Spectators) only,
 //!   and no seat ever hears it. A referee says nothing.
-//! - A server may close chat to the seats, keep them to their own side, or
-//!   close it to spectators (a ladder of bots closes it: chat would be a
-//!   channel between opponents); what it closes is refused as
-//!   [`NotAllowed`](crate::SayRefusal::NotAllowed).
+//! - A server may close seat chat, restrict it to team pings and calls, or
+//!   allow team or all-chat text. It may also close spectator chat. Lines
+//!   outside the policy are refused as [`NotAllowed`](crate::SayRefusal::NotAllowed).
 //! - A line is stamped with the tick its speaker was watching, and each hearer
 //!   hears it once its own feed has reached that tick: a late spectator hears
 //!   a seat's line with the tick it was said on, never before.
@@ -699,15 +698,18 @@
 //!   marks (`bota_core::chat_text_fault`). A line that breaks this is
 //!   refused as [`Unfit`](crate::SayRefusal::Unfit), never cleaned. Names
 //!   follow the same character rules but are cleaned rather than refused.
-//! - A connection says five lines in a burst and one a second after that, and
-//!   all spectators together ten in a burst and two a second; a line over the
-//!   rate is refused as [`TooFast`](crate::SayRefusal::TooFast), and the
-//!   connection stays. Every line still counts towards the connection's
-//!   message allowance.
+//! - A seat may send three pings or calls in a burst, then one per 75
+//!   simulation ticks, up to 200 per match across reconnects. A burst overrun
+//!   returns [`TooFast`](crate::SayRefusal::TooFast). An exhausted match budget
+//!   returns [`NotAllowed`](crate::SayRefusal::NotAllowed).
+//! - Text has its own allowance of five per burst, then one per second:
+//!   simulation time per live seat and real time per lobby or spectator
+//!   connection. Spectators together get ten per burst and two per second.
+//!   Every line counts towards the connection's ingress message allowance.
 //! - The replay records every line a seat said, in the lobby and the match,
 //!   as [`ReplayRecord::Heard`](crate::ReplayRecord::Heard), where the server
-//!   took it in; team lines too unless the server was told not to. A
-//!   replay of the whole map thus shows both sides' team lines; a player
+//!   took it in. The server can omit team chat from a replay. In the
+//!   pings-only mode it records the structured lines. A replay of the whole map thus shows both sides' team lines; a player
 //!   showing it through one side's eyes shows everyone's lines and that
 //!   side's own. Spectators' lines are not recorded.
 //! - A client checks every line again and drops, without failing, one that

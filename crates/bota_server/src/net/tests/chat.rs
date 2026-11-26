@@ -39,6 +39,7 @@ fn texts(lines: &[Heard]) -> Vec<&str> {
         .map(|heard| match &heard.line.body {
             Body::Text(text) => text.as_str(),
             Body::Ping(_) => "(ping)",
+            Body::Call(_) => "(call)",
         })
         .collect()
 }
@@ -216,6 +217,7 @@ fn a_refused_line_reaches_nobody_and_the_speaker_stays() {
         (SeatChat::All, Audience::Spectators),
         (SeatChat::Team, Audience::All),
         (SeatChat::Off, Audience::Team),
+        (SeatChat::Pings, Audience::Team),
     ] {
         let mut opts = realtime(62);
         opts.chat = ChatOpts {
@@ -230,7 +232,7 @@ fn a_refused_line_reaches_nobody_and_the_speaker_stays() {
         let allowed = match seats {
             SeatChat::All => Some(Audience::All),
             SeatChat::Team => Some(Audience::Team),
-            SeatChat::Off => None,
+            SeatChat::Off | SeatChat::Pings => None,
         };
         speaker.send(&say(refused_to, "nobody hears this"));
         speaker.send(&say(Audience::Team, "two\nlines"));
@@ -395,7 +397,10 @@ fn ping(kind: PingKind, at: PingAt) -> ClientMsg {
 #[test]
 fn a_ping_reaches_the_speakers_side_at_what_it_sees_and_the_replay_names_it_truly() {
     let path = std::env::temp_dir().join(format!("bota-ping-{}.brp", std::process::id()));
-    let server = start_ending_server(chat_match(65, path.clone()));
+    let mut options = chat_match(65, path.clone());
+    options.chat.seats = SeatChat::Pings;
+    options.chat.replay_team = false;
+    let server = start_ending_server(options);
     let [mut radiant, mut dire, mut keyed, mut open] = everyone_in(server.addr);
     let view = radiant.recv_until(snapshot);
     let hero = view.players[0].unit.expect("its hero stands");
@@ -428,6 +433,13 @@ fn a_ping_reaches_the_speakers_side_at_what_it_sees_and_the_replay_names_it_trul
     let after = radiant.next_tick();
     let pings = heard(&told);
     assert_eq!(pings.len(), 2, "{told:?}");
+    assert_eq!(
+        pings[0].line.body,
+        Body::Ping(Ping {
+            kind: PingKind::Regular,
+            at: PingAt::Spot(bota_proto::Vec2::from_ints(8960, 8960)),
+        })
+    );
     assert_eq!(
         refusals(&told),
         [SayRefusal::NotAllowed, SayRefusal::NotAllowed]

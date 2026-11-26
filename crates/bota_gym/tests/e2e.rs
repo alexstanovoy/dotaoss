@@ -872,3 +872,142 @@ fn training_maps_stop_at_their_exact_default_cutoff() {
         assert_eq!(game.tick(), expected);
     }
 }
+
+#[test]
+fn lockstep_pings_and_calls_are_canonical_team_only_and_throttled_per_slot() {
+    use bota_proto::{
+        Audience, Body, CallObjective, HeroId, Line, MapId, Pick, Ping, PingAt, PingKind,
+        SayRefusal, SlotId, Speaker, TeamCall, Vec2,
+    };
+
+    let mut picks = support::picks();
+    picks.push(Pick {
+        slot: SlotId(4),
+        team: Team::Radiant,
+        hero: HeroId::LINA,
+    });
+    let spec = MatchSpec::new(MapId(0), picks, 17, None);
+    let (mut game, _) = Game::<Privileged>::new(&spec).expect("a match");
+    let call = Line {
+        to: Audience::Team,
+        body: Body::Call(TeamCall::Objective {
+            kind: CallObjective::Roshan,
+            lane: None,
+        }),
+    };
+    let point = Vec2::from_ints(9012, 9127);
+    let ping = Line {
+        to: Audience::Team,
+        body: Body::Ping(Ping {
+            kind: PingKind::Gather,
+            at: PingAt::Spot(point),
+        }),
+    };
+    let spot = Vec2::from_ints(8960, 9088);
+    let quantized = Body::Ping(Ping {
+        kind: PingKind::Gather,
+        at: PingAt::Spot(spot),
+    });
+    let text = Line {
+        to: Audience::Team,
+        body: Body::Text("look".into()),
+    };
+    let mut fork = game.clone();
+    let orders: [&[_]; 3] = [&[], &[], &[]];
+    let given: [&[_]; 3] = [
+        &[ping, call.clone(), call.clone(), call.clone(), text],
+        &[],
+        std::slice::from_ref(&call),
+    ];
+    let streams = game.step_with_lines(&orders, &given).unwrap();
+    assert_eq!(streams, fork.step_with_lines(&orders, &given).unwrap());
+    let heard = |stream: &[ServerMsg]| -> Vec<(Option<u32>, Speaker, Body)> {
+        stream
+            .iter()
+            .filter_map(|message| match message {
+                ServerMsg::Heard(heard) => {
+                    Some((heard.tick, heard.from.clone(), heard.line.body.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let own = (Some(1), Speaker::Seat(SlotId(0)));
+    assert_eq!(
+        heard(&streams[0]),
+        [
+            (own.0, own.1.clone(), quantized),
+            (own.0, own.1.clone(), call.body.clone()),
+            (own.0, own.1, call.body.clone()),
+            (Some(1), Speaker::Seat(SlotId(4)), call.body.clone()),
+        ],
+    );
+    assert_eq!(heard(&streams[2]), heard(&streams[0]));
+    assert!(heard(&streams[1]).is_empty());
+    assert!(streams[0].contains(&ServerMsg::SayRefused {
+        reason: SayRefusal::TooFast { retry_in_ms: 2500 },
+    }));
+    assert!(streams[0].contains(&ServerMsg::SayRefused {
+        reason: SayRefusal::NotAllowed
+    }));
+    assert!(
+        !streams[2]
+            .iter()
+            .any(|message| matches!(message, ServerMsg::SayRefused { .. }))
+    );
+
+    let again = [std::slice::from_ref(&call), &[], &[]];
+    game.arrange(|world| world.tick = 75);
+    let muted = game.step_with_lines(&orders, &again).unwrap();
+    assert!(heard(&muted[0]).is_empty());
+    assert!(muted[0].contains(&ServerMsg::SayRefused {
+        reason: SayRefusal::TooFast { retry_in_ms: 34 },
+    }));
+    let refilled = game.step_with_lines(&orders, &again).unwrap();
+    assert_eq!(
+        heard(&refilled[2]),
+        [(Some(76), Speaker::Seat(SlotId(0)), call.body)]
+    );
+}
+
+#[test]
+fn player_env_folds_only_each_seats_delivered_tactical_lines() {
+    use bota_gym::SeatActions;
+    use bota_proto::{Audience, Body, Line, ResourceCall, TeamCall};
+
+    struct Action(Line);
+    impl SeatActions for Action {
+        const PER_SEAT: usize = 1;
+
+        fn seat(&self, _: usize) -> &[Option<bota_client_core::IssuedOrder>] {
+            &[]
+        }
+
+        fn lines(&self, seat: usize) -> &[Line] {
+            if seat == 0 {
+                std::slice::from_ref(&self.0)
+            } else {
+                &[]
+            }
+        }
+    }
+
+    let cfg = config(10);
+    let mut env =
+        PlayerEnv::<(), bota_gym::Player, Action>::start(&cfg, GameId { slot: 0, game: 0 }, ())
+            .unwrap();
+    let line = Line {
+        to: Audience::Team,
+        body: Body::Call(TeamCall::TeamResource {
+            kind: ResourceCall::Glyph,
+        }),
+    };
+    assert!(env.step(&cfg, Action(line.clone())).unwrap().is_none());
+    let heard: Vec<_> = env
+        .seat(0)
+        .recent_team_lines()
+        .map(|heard| &heard.line)
+        .collect();
+    assert_eq!(heard, [&line]);
+    assert_eq!(env.seat(1).recent_team_lines().count(), 0);
+}

@@ -46,7 +46,9 @@
 
 use core::marker::PhantomData;
 
-use bota_proto::{MatchStats, OutgoingOrder, ReplayRecord, ServerMsg, Team, TickMode, WorldView};
+use bota_proto::{
+    Line, MatchStats, OutgoingOrder, ReplayRecord, ServerMsg, Team, TickMode, WorldView,
+};
 use bota_replay::meta::{Meta, Recorder};
 use bota_server::game::{Command, Entity, Event, MatchConfig, World};
 use bota_server::local::{LocalError, LocalMatch, LocalStep};
@@ -291,10 +293,24 @@ impl<A: Access> Game<A> {
         &mut self,
         orders: &[&[OutgoingOrder]],
     ) -> Result<Vec<Vec<ServerMsg>>, GymError> {
-        self.step_told(orders).map(|tick| tick.step.streams)
+        self.step_with_lines(orders, &[])
     }
 
-    fn step_told(&mut self, orders: &[&[OutgoingOrder]]) -> Result<CompletedTick, GymError> {
+    /// Advances one tick with orders and structured team chat, both in slot order.
+    /// Supply one line batch per seat, or an empty outer slice to send no lines.
+    pub fn step_with_lines(
+        &mut self,
+        orders: &[&[OutgoingOrder]],
+        lines: &[&[Line]],
+    ) -> Result<Vec<Vec<ServerMsg>>, GymError> {
+        self.step_told(orders, lines).map(|tick| tick.step.streams)
+    }
+
+    fn step_told(
+        &mut self,
+        orders: &[&[OutgoingOrder]],
+        lines: &[&[Line]],
+    ) -> Result<CompletedTick, GymError> {
         if self.result.is_some() {
             return Err(GymError::MatchOver);
         }
@@ -309,7 +325,10 @@ impl<A: Access> Game<A> {
                 len: batch.len(),
             });
         }
-        let step = self.local.step_with_facts(orders).map_err(local_error)?;
+        let step = self
+            .local
+            .step_with_lines(orders, lines)
+            .map_err(local_error)?;
         let streams = &step.streams;
         self.record();
         let views: [&[ServerMsg]; MAX_SEATS] =
@@ -344,14 +363,26 @@ impl<A: Access> Game<A> {
         &mut self,
         orders: &[&[OutgoingOrder]],
         ticks: u32,
+        each_tick: impl FnMut(Vec<Vec<ServerMsg>>) -> Result<(), E>,
+    ) -> Result<Advance, E> {
+        self.advance_with_lines(orders, &[], ticks, each_tick)
+    }
+
+    /// Like [`Self::advance_batches`], also sends each seat's lines on the first tick.
+    pub fn advance_with_lines<E: From<GymError>>(
+        &mut self,
+        orders: &[&[OutgoingOrder]],
+        lines: &[&[Line]],
+        ticks: u32,
         mut each_tick: impl FnMut(Vec<Vec<ServerMsg>>) -> Result<(), E>,
     ) -> Result<Advance, E> {
-        self.advance_ticks(orders, ticks, |step, _| each_tick(step.streams))
+        self.advance_ticks(orders, lines, ticks, |step, _| each_tick(step.streams))
     }
 
     fn advance_ticks<E: From<GymError>>(
         &mut self,
         orders: &[&[OutgoingOrder]],
+        lines: &[&[Line]],
         ticks: u32,
         mut each_tick: impl FnMut(LocalStep, &LocalMatch) -> Result<(), E>,
     ) -> Result<Advance, E> {
@@ -365,12 +396,12 @@ impl<A: Access> Game<A> {
             limited: false,
         };
         while advance.ticks < ticks {
-            let given = if advance.ticks == 0 {
-                orders
+            let (orders, lines) = if advance.ticks == 0 {
+                (orders, lines)
             } else {
-                &none[..orders.len().min(MAX_SEATS)]
+                (&none[..orders.len().min(MAX_SEATS)], &[][..])
             };
-            let CompletedTick { step, winner } = self.step_told(given)?;
+            let CompletedTick { step, winner } = self.step_told(orders, lines)?;
             advance.ticks += 1;
             advance.winner = winner;
             advance.limited = self.local.is_limited();
@@ -454,7 +485,7 @@ impl Game<Privileged> {
         ticks: u32,
         mut each_tick: impl FnMut(Vec<Vec<ServerMsg>>, Truth<'_>, &[Event], &[Command]) -> Result<(), E>,
     ) -> Result<Advance, E> {
-        self.advance_ticks(orders, ticks, |step, local| {
+        self.advance_ticks(orders, &[], ticks, |step, local| {
             each_tick(step.streams, Truth { local }, &step.events, &step.orders)
         })
     }
@@ -608,6 +639,7 @@ fn local_error(error: LocalError) -> GymError {
     match error {
         LocalError::Config { message } => GymError::Match(message),
         LocalError::OrderCount { expected, got } => GymError::OrderCount { expected, got },
+        LocalError::LineCount { expected, got } => GymError::LineCount { expected, got },
         LocalError::MatchOver => GymError::MatchOver,
         LocalError::TickLimit { tick, limit } => GymError::TickLimit { tick, limit },
     }
@@ -623,7 +655,14 @@ fn validate_tick(streams: &[&[ServerMsg]]) -> Result<Option<Team>, GymError> {
         let problem = |problem| GymError::Stream { seat, problem };
         let answered = messages
             .iter()
-            .take_while(|message| matches!(message, ServerMsg::OrderRejected { .. }))
+            .take_while(|message| {
+                matches!(
+                    message,
+                    ServerMsg::OrderRejected { .. }
+                        | ServerMsg::Heard(_)
+                        | ServerMsg::SayRefused { .. }
+                )
+            })
             .count();
         let (snapshot, rest) = match &messages[answered..] {
             [

@@ -7,8 +7,12 @@
 
 use core::fmt;
 
-use bota_proto::{EventKind, OutgoingOrder, ReplayRecord, ServerMsg, SlotId, Team, WorldView};
+use bota_proto::{
+    EventKind, Heard, Line, OutgoingOrder, ReplayRecord, ServerMsg, SlotId, Speaker, Team,
+    WorldView,
+};
 
+use crate::chat::{SeatChat, SeatRates};
 use crate::game::perspective::{side_events, side_view};
 use crate::game::{
     Command, DelayLine, Entity, Event, Handles, MatchConfig, OrderDelay, RefusedOrder, World,
@@ -21,6 +25,8 @@ pub enum LocalError {
     Config { message: String },
     /// The orders do not hold one slice per seat.
     OrderCount { expected: usize, got: usize },
+    /// The lines do not hold one slice per seat.
+    LineCount { expected: usize, got: usize },
     /// The match already sent `MatchOver`.
     MatchOver,
     /// A training match reached its simulation-tick limit.
@@ -34,6 +40,10 @@ impl fmt::Display for LocalError {
             Self::OrderCount { expected, got } => write!(
                 formatter,
                 "order count must equal seat count {expected}, got {got}"
+            ),
+            Self::LineCount { expected, got } => write!(
+                formatter,
+                "line batch count must equal seat count {expected}, got {got}"
             ),
             Self::TickLimit { tick, limit } => {
                 write!(
@@ -53,6 +63,7 @@ impl std::error::Error for LocalError {}
 pub struct LocalMatch {
     world: World,
     tick_limit: Option<u32>,
+    chat: SeatRates,
     seats: Vec<SlotId>,
     /// The side each seat sees as, in seat order.
     teams: Vec<Team>,
@@ -138,6 +149,7 @@ impl LocalMatch {
         let mut local = Self {
             world,
             tick_limit: None,
+            chat: SeatRates::default(),
             seats: cfg.picks.iter().map(|pick| pick.slot).collect(),
             teams: cfg.picks.iter().map(|pick| pick.team).collect(),
             line,
@@ -183,6 +195,17 @@ impl LocalMatch {
         &mut self,
         orders: &[&[OutgoingOrder]],
     ) -> Result<LocalStep, LocalError> {
+        self.step_with_lines(orders, &[])
+    }
+
+    /// Like [`Self::step_with_facts`], with team pings and calls in slot order.
+    /// Supply one batch per seat, or an empty outer slice to send no lines.
+    /// Lines are stamped with the tick the seats saw before this step.
+    pub fn step_with_lines(
+        &mut self,
+        orders: &[&[OutgoingOrder]],
+        lines: &[&[Line]],
+    ) -> Result<LocalStep, LocalError> {
         if self.world.victor().is_some() {
             return Err(LocalError::MatchOver);
         }
@@ -200,31 +223,16 @@ impl LocalMatch {
                 limit,
             });
         }
+        if !lines.is_empty() && lines.len() != self.seats.len() {
+            return Err(LocalError::LineCount {
+                expected: self.seats.len(),
+                got: lines.len(),
+            });
+        }
         let mut streams: Vec<Vec<ServerMsg>> =
             orders.iter().map(|_| Vec::with_capacity(4)).collect();
-        let seats = streams.iter_mut().zip(self.seats.iter().zip(&self.teams));
-        for ((stream, (&slot, &team)), given) in seats.zip(orders) {
-            for order in given.iter() {
-                let (unit, order_given) = self.handles.heard(team, order.unit, order.order);
-                debug_assert!(
-                    order.seen <= self.world.tick,
-                    "a seat cannot have seen the future"
-                );
-                let cmd = Command {
-                    slot,
-                    unit,
-                    order: order_given,
-                    queue: order.queue,
-                    seq: order.seq,
-                };
-                if let Err(reason) = self.line.give(&self.world, cmd, Some(order.seen)) {
-                    stream.push(ServerMsg::OrderRejected {
-                        seq: order.seq,
-                        reason,
-                    });
-                }
-            }
-        }
+        self.publish_lines(&mut streams, lines);
+        self.give_orders(&mut streams, orders);
         let before = self.world.tick;
         let (commands, events) = self.line.advance(&mut self.world, &mut self.refused);
         self.record_tick(before, &commands, &events);
@@ -249,6 +257,71 @@ impl LocalMatch {
             events,
             orders: commands,
         })
+    }
+
+    fn give_orders(&mut self, streams: &mut [Vec<ServerMsg>], orders: &[&[OutgoingOrder]]) {
+        let seats = streams.iter_mut().zip(self.seats.iter().zip(&self.teams));
+        for ((stream, (&slot, &team)), given) in seats.zip(orders) {
+            for order in given.iter() {
+                let (unit, order_given) = self.handles.heard(team, order.unit, order.order);
+                debug_assert!(
+                    order.seen <= self.world.tick,
+                    "a seat cannot have seen the future"
+                );
+                let cmd = Command {
+                    slot,
+                    unit,
+                    order: order_given,
+                    queue: order.queue,
+                    seq: order.seq,
+                };
+                if let Err(reason) = self.line.give(&self.world, cmd, Some(order.seen)) {
+                    stream.push(ServerMsg::OrderRejected {
+                        seq: order.seq,
+                        reason,
+                    });
+                }
+            }
+        }
+    }
+
+    fn publish_lines(&mut self, streams: &mut [Vec<ServerMsg>], lines: &[&[Line]]) {
+        let tick = Some(self.world.tick);
+        for (seat, batch) in lines.iter().enumerate() {
+            let (slot, team) = (self.seats[seat], self.teams[seat]);
+            for line in *batch {
+                match self.chat.tactical(
+                    SeatChat::Pings,
+                    slot,
+                    team,
+                    &self.world,
+                    &self.handles,
+                    line,
+                ) {
+                    Ok((line, recorded)) => {
+                        let from = Speaker::Seat(slot);
+                        let message = ServerMsg::Heard(Heard {
+                            tick,
+                            from: from.clone(),
+                            line,
+                        });
+                        for (stream, &side) in streams.iter_mut().zip(&self.teams) {
+                            if side == team {
+                                stream.push(message.clone());
+                            }
+                        }
+                        if let Some(tape) = &mut self.tape {
+                            tape.push(ReplayRecord::Heard(Heard {
+                                tick,
+                                from,
+                                line: recorded,
+                            }));
+                        }
+                    }
+                    Err(reason) => streams[seat].push(ServerMsg::SayRefused { reason }),
+                }
+            }
+        }
     }
 
     /// The replay records kept since the last call, in the order a server

@@ -238,6 +238,10 @@ fn trace_wire() -> Registry {
     trace::<Codec>(&mut tracer, &mut enums);
     trace::<PingKind>(&mut tracer, &mut enums);
     trace::<PingAt>(&mut tracer, &mut enums);
+    trace::<TeamCall>(&mut tracer, &mut enums);
+    trace::<LaneId>(&mut tracer, &mut enums);
+    trace::<CallObjective>(&mut tracer, &mut enums);
+    trace::<ResourceCall>(&mut tracer, &mut enums);
     trace::<CreepSide>(&mut tracer, &mut enums);
     trace::<RuneKind>(&mut tracer, &mut enums);
     trace::<ObjectiveKind>(&mut tracer, &mut enums);
@@ -760,5 +764,81 @@ fn every_named_id_constant_sits_on_its_registry_line() {
             .unwrap_or_else(|| panic!("{space:?} {id} is not in registry/ids.txt"));
         assert_eq!(entry.name, key, "{space:?} {id} names another thing");
         assert!(!entry.retired, "{space:?} {id} ({key}) is retired");
+    }
+}
+
+#[test]
+fn tactical_chat_keeps_wire_indices_and_round_trips() {
+    use PingKind::*;
+
+    let kinds = [
+        Regular,
+        Danger,
+        Attack,
+        OnMyWay,
+        EnemyVision,
+        NeedVision,
+        Defend,
+        Gather,
+    ];
+    for (index, kind) in kinds.into_iter().enumerate() {
+        let ping = Body::Ping(Ping {
+            kind,
+            at: PingAt::Spot(Vec2::ZERO),
+        });
+        let encoded = postcard::to_allocvec(&ping).expect("encode ping");
+        assert_eq!(&encoded[..2], &[1, index as u8]);
+        assert_eq!(postcard::from_bytes::<Body>(&encoded), Ok(ping));
+    }
+
+    let unit = EntityId {
+        idx: 27,
+        generation: 1,
+    };
+    let calls = [
+        TeamCall::AbilityStatus {
+            unit,
+            slot: AbilitySlot(7),
+        },
+        TeamCall::ItemStatus {
+            unit,
+            slot: ItemSlot::NEUTRAL,
+        },
+        TeamCall::WantPurchase {
+            item: ItemId::CIRCLET,
+        },
+        TeamCall::Missing {
+            lane: LaneId::Top,
+            hero: Some(HeroId::PUDGE),
+            returned: false,
+        },
+        TeamCall::Objective {
+            kind: CallObjective::Push,
+            lane: Some(LaneId::Mid),
+        },
+        TeamCall::TeamResource {
+            kind: ResourceCall::Glyph,
+        },
+        TeamCall::Reply {
+            to_seat: SlotId(9),
+            affirm: true,
+        },
+    ];
+    for (index, call) in calls.into_iter().enumerate() {
+        let line = Line {
+            to: Audience::Team,
+            body: Body::Call(call),
+        };
+        let given = ClientMsg::Say(line.clone());
+        let encoded = postcard::to_allocvec(&given).expect("encode call");
+        assert_eq!(&encoded[..4], &[7, 1, 2, index as u8]);
+        assert_eq!(postcard::from_bytes::<ClientMsg>(&encoded), Ok(given));
+        let heard = ServerMsg::Heard(Heard {
+            tick: Some(17),
+            from: Speaker::Seat(SlotId(0)),
+            line,
+        });
+        let frame = encode_frame_to_vec(&heard).expect("encode echo");
+        assert_eq!(decode_payload::<ServerMsg>(&frame[4..]).unwrap(), heard);
     }
 }

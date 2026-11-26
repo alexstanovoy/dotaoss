@@ -1,7 +1,7 @@
 //! A ready-made [`Episode`]: every seat's client session folded on the workers.
 
 use bota_client_core::{AckPolicy, ClientSession, IssuedOrder, MatchStatic, SessionOptions};
-use bota_proto::{MatchStats, OutgoingOrder, ServerMsg};
+use bota_proto::{Line, MatchStats, OutgoingOrder, ServerMsg};
 use bota_replay::meta::Meta;
 
 use crate::game::{Access, Advance, MAX_ORDERS_PER_TICK, MAX_SEATS, Player, Privileged, Truth};
@@ -18,6 +18,11 @@ pub trait SeatActions: Send {
 
     /// Seat `seat`'s orders; `None` entries are skipped.
     fn seat(&self, seat: usize) -> &[Option<IssuedOrder>];
+
+    /// The seat's pings and calls for the first tick of the turn.
+    fn lines(&self, _seat: usize) -> &[Line] {
+        &[]
+    }
 }
 
 impl SeatActions for SeatOrders {
@@ -233,16 +238,26 @@ impl<P: Clone + Send, A: Access, Act: SeatActions> Episode for PlayerEnv<P, A, A
         }
         let sessions = &mut self.sessions;
         let seats = sessions.len();
-        let end =
-            self.game
-                .advance_batches(&batches[..seats], shared.decision_ticks, |streams| {
-                    for (seat, (session, stream)) in sessions.iter_mut().zip(streams).enumerate() {
-                        for message in stream {
-                            ingest(session, seat, message)?;
-                        }
+        let lines: [&[Line]; MAX_SEATS] = core::array::from_fn(|seat| {
+            if seat < seats {
+                action.lines(seat)
+            } else {
+                &[]
+            }
+        });
+        let end = self.game.advance_with_lines(
+            &batches[..seats],
+            &lines[..seats],
+            shared.decision_ticks,
+            |streams| {
+                for (seat, (session, stream)) in sessions.iter_mut().zip(streams).enumerate() {
+                    for message in stream {
+                        ingest(session, seat, message)?;
                     }
-                    Ok::<(), GymError>(())
-                })?;
+                }
+                Ok::<(), GymError>(())
+            },
+        )?;
         if !end.done() {
             return Ok(None);
         }

@@ -4,13 +4,14 @@ use super::{
     globals::string,
 };
 use crate::BindingError;
-use bota_proto::{Audience, Body, Line};
+use bota_proto::{Audience, Body, Line, Ping, PingAt, PingKind};
 use luagee::{Args, Lua, LuaError, Value, Vm};
 const CHAT_INTERVAL_TICKS: u32 = 30;
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_global(lua, context, "InstallChatCallback", install_callback)?;
     register_unit(lua, context, "ActionImmediate_Chat", chat)?;
-    register_unit(lua, context, "Action_Chat", chat)
+    register_unit(lua, context, "Action_Chat", chat)?;
+    register_unit(lua, context, "ActionImmediate_Ping", ping)
 }
 fn install_callback(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;
@@ -112,10 +113,51 @@ fn chat(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError
     {
         return Ok(0);
     }
-    if !state.chat.is_empty() {
+    if state
+        .chat
+        .iter()
+        .any(|line| matches!(line.body, Body::Text(_)))
+    {
         return Ok(0);
     }
     state.chat.push(line);
     state.bots[index].last_chat = Some(tick);
+    Ok(0)
+}
+
+fn ping(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let id = context.receiver(vm, args)?;
+    vm.charge_fuel(super::CALL_FUEL)?;
+    let x = crate::vector::number(vm, args, 1)?;
+    let y = crate::vector::number(vm, args, 2)?;
+    let spot = crate::vector::world_position(vm, x, y)?;
+    let kind = match vm.arg(args, 3) {
+        Value::Boolean(true) => PingKind::Regular,
+        Value::Boolean(false) => PingKind::Danger,
+        _ => return Err(vm.arg_error(args, 3, "boolean expected")),
+    };
+    let ping = Ping {
+        kind,
+        at: PingAt::Spot(spot),
+    };
+    if bota_core::ping_fault(ping) {
+        return Err(vm.error("ping is outside the map"));
+    }
+    let mut state = context.state.borrow_mut();
+    if state.own_id() != Some(id) {
+        return Err(vm.error("ping requires the active bot"));
+    }
+    if state
+        .chat
+        .iter()
+        .filter(|line| matches!(line.body, Body::Ping(_)))
+        .count()
+        < 3
+    {
+        state.chat.push(Line {
+            to: Audience::Team,
+            body: Body::Ping(ping),
+        });
+    }
     Ok(0)
 }

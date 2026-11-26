@@ -1,23 +1,25 @@
 //! What the server lets be said, and how fast. Chat is beside the match: it
-//! reads no world state, never touches the order line or the
-//! acknowledgements, and a line is never part of a tick's hash.
+//! shares admission between the live server and local matches.
 
 use std::fmt;
 use std::str::FromStr;
-use std::time::{Duration, Instant};
 
-use bota_proto::{Audience, PlayerId, SayRefusal};
+use bota_core::{ping_fault, rules::TICKS_PER_SECOND};
+use bota_proto::{Audience, Body, Line, PingAt, SayRefusal, SlotId, Team, TeamCall, Vec2};
+
+use crate::game::{Handles, World};
 
 /// What the seats may say.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SeatChat {
-    /// Nothing: a ladder of bots, where chat would be a channel between
-    /// opponents.
+    /// Seat chat is closed.
     Off,
     /// To their own side only.
     Team,
     /// To their side and to everyone.
     All,
+    /// Team pings and structured calls.
+    Pings,
 }
 
 /// Who may talk, and whether the replay keeps the sides' team lines.
@@ -48,7 +50,8 @@ impl FromStr for SeatChat {
             "off" => Ok(SeatChat::Off),
             "team" => Ok(SeatChat::Team),
             "all" => Ok(SeatChat::All),
-            _ => Err(format!("'{value}' is none of off, team, all")),
+            "pings" => Ok(SeatChat::Pings),
+            _ => Err(format!("'{value}' is none of off, team, all, pings")),
         }
     }
 }
@@ -59,6 +62,7 @@ impl fmt::Display for SeatChat {
             SeatChat::Off => "off",
             SeatChat::Team => "team",
             SeatChat::All => "all",
+            SeatChat::Pings => "pings",
         })
     }
 }
@@ -73,94 +77,145 @@ pub enum Talker {
 }
 
 impl ChatOpts {
-    /// Whether `talker` may say a line to `to`.
+    /// Whether `talker` may send a text line to `to`.
     pub fn allows(self, talker: Talker, to: Audience) -> bool {
         match (talker, to) {
             (Talker::Seat, Audience::All) => self.seats == SeatChat::All,
-            (Talker::Seat, Audience::Team) => self.seats != SeatChat::Off,
+            (Talker::Seat, Audience::Team) => matches!(self.seats, SeatChat::Team | SeatChat::All),
             (Talker::Spectator, Audience::Spectators) => self.spectators,
             _ => false,
         }
     }
 }
 
-/// Lines one connection may say in a burst.
-pub const LINE_BURST: u32 = 5;
-/// Once its burst is spent, a connection may say one line this often.
-pub const LINE_SPACING: Duration = Duration::from_secs(1);
-/// Spectator lines the whole match may carry in a burst: however many
-/// spectators come, they cannot drown each other out faster than this.
-pub const SPECTATOR_BURST: u32 = 10;
-/// Once that burst is spent, one spectator line this often.
-pub const SPECTATOR_SPACING: Duration = Duration::from_millis(500);
+pub(crate) const PING_BURST: u16 = 3;
+const PING_REFILL_TICKS: u32 = 75;
+const PING_MATCH_LIMIT: u16 = 200;
+const PING_GRID: i32 = 128;
 
-/// A burst of lines, then one line every `spacing`. Kept as the time every
-/// line taken so far is paid for, as the connection allowance is.
-#[derive(Clone, Copy, Debug)]
-pub struct LineRate {
-    spacing: Duration,
-    burst: Duration,
-    paid_until: Instant,
+#[derive(Clone, Copy, Default)]
+struct TickRate {
+    paid_until: u64,
 }
 
-impl LineRate {
-    pub fn new(burst: u32, spacing: Duration, now: Instant) -> LineRate {
-        LineRate {
-            spacing,
-            burst: spacing.saturating_mul(burst.saturating_sub(1)),
-            paid_until: now,
+impl TickRate {
+    fn take(&mut self, tick: u32, burst: u16, spacing: u32) -> Result<(), SayRefusal> {
+        let tick = u64::from(tick);
+        let spacing = u64::from(spacing);
+        let paid = self.paid_until.max(tick);
+        let allowed = tick + spacing * u64::from(burst - 1);
+        if paid > allowed {
+            let wait = (paid - allowed) * 1000;
+            return Err(SayRefusal::TooFast {
+                retry_in_ms: wait.div_ceil(u64::from(TICKS_PER_SECOND)) as u32,
+            });
         }
-    }
-
-    /// Takes one line, or says when one would be taken.
-    pub fn take(&mut self, now: Instant) -> Result<(), SayRefusal> {
-        let paid = self.paid_until.max(now);
-        if paid > now + self.burst {
-            let wait = paid - (now + self.burst);
-            let retry_in_ms = u32::try_from(wait.as_millis()).unwrap_or(u32::MAX).max(1);
-            return Err(SayRefusal::TooFast { retry_in_ms });
-        }
-        self.paid_until = paid + self.spacing;
+        self.paid_until = paid + spacing;
         Ok(())
     }
 }
 
-/// The line allowances of every connection that spoke, and the one all
-/// spectators share.
-pub struct Rates {
-    each: Vec<(PlayerId, LineRate)>,
-    spectators: LineRate,
+#[derive(Clone, Copy, Default)]
+struct SeatRate {
+    text: TickRate,
+    tactical: TickRate,
+    emitted: u16,
 }
 
-impl Rates {
-    pub fn new(now: Instant) -> Rates {
-        Rates {
-            each: Vec::new(),
-            spectators: LineRate::new(SPECTATOR_BURST, SPECTATOR_SPACING, now),
-        }
+/// Admission state belongs to the match and survives socket replacement.
+#[derive(Clone, Default)]
+pub(crate) struct SeatRates([SeatRate; bota_proto::limits::MAX_SEATS]);
+
+impl SeatRates {
+    pub(crate) fn take_text(&mut self, slot: SlotId, tick: u32) -> Result<(), SayRefusal> {
+        self.0
+            .get_mut(usize::from(slot.0))
+            .ok_or(SayRefusal::NotAllowed)?
+            .text
+            .take(tick, 5, TICKS_PER_SECOND)
     }
 
-    /// Takes one line of `id`'s, and of the spectators' when it is one.
-    pub fn take(&mut self, id: PlayerId, talker: Talker, now: Instant) -> Result<(), SayRefusal> {
-        let at = match self.each.iter().position(|(owner, _)| *owner == id) {
-            Some(at) => at,
-            None => {
-                self.each
-                    .push((id, LineRate::new(LINE_BURST, LINE_SPACING, now)));
-                self.each.len() - 1
+    /// Returns the canonical line for the team and the translated line for replay.
+    pub(crate) fn tactical(
+        &mut self,
+        mode: SeatChat,
+        slot: SlotId,
+        team: Team,
+        world: &World,
+        handles: &Handles,
+        given: &Line,
+    ) -> Result<(Line, Line), SayRefusal> {
+        if mode == SeatChat::Off || given.to != Audience::Team {
+            return Err(SayRefusal::NotAllowed);
+        }
+        let body = match given.body {
+            Body::Text(_) => return Err(SayRefusal::NotAllowed),
+            Body::Ping(mut ping) => {
+                if ping_fault(ping) {
+                    return Err(SayRefusal::Unfit);
+                }
+                if let PingAt::Spot(spot) = &mut ping.at {
+                    let snap = |axis: bota_proto::Fixed| axis.to_int() / PING_GRID * PING_GRID;
+                    *spot = Vec2::from_ints(snap(spot.x), snap(spot.y));
+                }
+                Body::Ping(ping)
+            }
+            Body::Call(call) => {
+                check_call(call, slot, team, world)?;
+                Body::Call(call)
             }
         };
-        let mut own = self.each[at].1;
-        own.take(now)?;
-        if talker == Talker::Spectator {
-            self.spectators.take(now)?;
+        let line = Line {
+            to: Audience::Team,
+            body,
+        };
+        let mut recorded = line.clone();
+        handles.heard_line(team, &mut recorded);
+        let mut visible = true;
+        recorded.visit_ids(&mut |unit| {
+            visible &= world.of_wire(*unit).is_some_and(|entity| {
+                world.shows(team, entity) || world.team.get(entity) == Some(&team)
+            });
+        });
+        if !visible {
+            return Err(SayRefusal::NotAllowed);
         }
-        self.each[at].1 = own;
-        Ok(())
+        self.take_tactical(slot, world.tick)?;
+        Ok((line, recorded))
     }
 
-    /// Lets go of a connection that ended.
-    pub fn forget(&mut self, id: PlayerId) {
-        self.each.retain(|(owner, _)| *owner != id);
+    pub(crate) fn take_tactical(&mut self, slot: SlotId, tick: u32) -> Result<(), SayRefusal> {
+        let rate = self
+            .0
+            .get_mut(usize::from(slot.0))
+            .ok_or(SayRefusal::NotAllowed)?;
+        if rate.emitted == PING_MATCH_LIMIT {
+            return Err(SayRefusal::NotAllowed);
+        }
+        rate.tactical.take(tick, PING_BURST, PING_REFILL_TICKS)?;
+        rate.emitted += 1;
+        Ok(())
     }
+}
+
+fn check_call(call: TeamCall, slot: SlotId, team: Team, world: &World) -> Result<(), SayRefusal> {
+    let allowed = call.fits()
+        && match call {
+            TeamCall::WantPurchase { item } => world.catalogue.item(item).is_some(),
+            TeamCall::Missing {
+                hero: Some(hero), ..
+            } => world
+                .seats
+                .iter()
+                .any(|seat| !seat.created && seat.team != team && seat.hero == hero),
+            TeamCall::Reply { to_seat, .. } => {
+                to_seat != slot
+                    && world
+                        .seats
+                        .iter()
+                        .any(|seat| !seat.created && seat.slot == to_seat && seat.team == team)
+            }
+            _ => true,
+        };
+    allowed.then_some(()).ok_or(SayRefusal::NotAllowed)
 }

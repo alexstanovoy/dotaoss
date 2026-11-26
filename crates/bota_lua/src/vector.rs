@@ -56,6 +56,10 @@ impl Vectors {
 
 pub(crate) fn position(vm: &mut Vm, value: Value) -> Result<Vec2, LuaError> {
     let [x, y, _] = read(vm, value)?;
+    world_position(vm, x, y)
+}
+
+pub(crate) fn world_position(vm: &mut Vm, x: f64, y: f64) -> Result<Vec2, LuaError> {
     let convert = |number: f64| {
         let raw = ((number + 9216.0) * 65536.0).round_ties_even();
         (raw >= f64::from(i32::MIN) && raw <= f64::from(i32::MAX))

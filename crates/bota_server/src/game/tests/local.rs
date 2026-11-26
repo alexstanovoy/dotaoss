@@ -179,3 +179,51 @@ fn a_recorded_match_keeps_the_records_of_a_servers_replay() {
         "the records are handed out once"
     );
 }
+
+#[test]
+fn calls_use_team_handles_on_the_stream_and_world_handles_on_the_tape() {
+    use bota_proto::{
+        AbilitySlot, Audience, Body, EntityId, Heard, Line, ReplayRecord, SayRefusal, SlotId,
+        Speaker, TeamCall,
+    };
+    let cfg = crate::game::tests::support::config();
+    let (mut game, _) = LocalMatch::new_recorded(&cfg, &[]).expect("recorded match");
+    game.take_records();
+    let hero = game.hero_of(0).expect("hero");
+    let handle = game.handle_of(0, hero).expect("hero is named");
+    let call = |unit| Line {
+        to: Audience::Team,
+        body: Body::Call(TeamCall::AbilityStatus {
+            unit,
+            slot: AbilitySlot(0),
+        }),
+    };
+    let forged = call(EntityId {
+        idx: u32::MAX,
+        generation: 0,
+    });
+    let valid = call(handle);
+    let step = game
+        .step_with_lines(&[&[]], &[&[forged, valid.clone()]])
+        .unwrap();
+    assert_eq!(
+        step.streams[0][0],
+        ServerMsg::SayRefused {
+            reason: SayRefusal::NotAllowed
+        },
+    );
+    let expected = Heard {
+        tick: Some(1),
+        from: Speaker::Seat(SlotId(0)),
+        line: valid,
+    };
+    assert_eq!(step.streams[0][1], ServerMsg::Heard(expected.clone()));
+    let record = game.take_records().remove(0);
+    assert_eq!(
+        record,
+        ReplayRecord::Heard(Heard {
+            line: call(crate::game::wire_id(hero)),
+            ..expected
+        }),
+    );
+}

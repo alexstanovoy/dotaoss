@@ -79,3 +79,28 @@ fn hostile_text_is_rejected_and_a_callback_error_keeps_the_consumed_chat_slot() 
     assert_eq!(result.bots[0].chat.len(), 1);
     assert_eq!(result.bots[0].chat[0].to, Audience::Team);
 }
+
+#[test]
+fn immediate_ping_reaches_the_local_team_through_the_normal_chat_stream() {
+    use bota_proto::{Ping, PingAt, PingKind, ServerMsg, Vec2};
+
+    let (mut local, sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let mut lua = host("function Think() GetBot():ActionImmediate_Ping(17, 153, false) end");
+    let result = lua.think(&sessions[0]).unwrap();
+    assert!(result.failures.is_empty(), "{:?}", result.failures);
+    let step = local
+        .step_with_lines(&[&[], &[]], &[&result.bots[0].chat, &[]])
+        .unwrap();
+    let expected = Body::Ping(Ping {
+        kind: PingKind::Danger,
+        at: PingAt::Spot(Vec2::from_ints(9216, 9344)),
+    });
+    assert!(step.streams[0].iter().any(|message| matches!(
+        message, ServerMsg::Heard(heard) if heard.line.body == expected
+    )));
+    assert!(
+        !step.streams[1]
+            .iter()
+            .any(|message| matches!(message, ServerMsg::Heard(_)))
+    );
+}

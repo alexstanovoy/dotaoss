@@ -28,8 +28,9 @@ use std::sync::Arc;
 
 use bota_core::{MapDef, map_of};
 use bota_proto::{
-    AbortReason, EntityId, EventKind, Heard, HeroId, MatchInfo, MatchStats, Order, OutgoingOrder,
-    PlayerView, RejectReason, ServerMsg, SlotId, Talents, Team, TickMode, UnitView, WorldView,
+    AbortReason, Body, EntityId, EventKind, Heard, HeroId, MatchInfo, MatchStats, Order,
+    OutgoingOrder, PlayerView, RejectReason, ServerMsg, SlotId, Talents, Team, TickMode, UnitView,
+    WorldView,
 };
 
 pub use error::{IngestError, SessionError};
@@ -161,6 +162,7 @@ pub struct ClientSession {
     memory: BodyMemory,
     missiles: Missiles,
     recent_events: VecDeque<ObservedEvent>,
+    recent_team_lines: VecDeque<Heard>,
     last_event_tick: Option<u32>,
     skipped_ticks: u32,
     ledger: OrderLedger,
@@ -230,6 +232,7 @@ impl ClientSession {
             memory: BodyMemory::default(),
             missiles: Missiles::default(),
             recent_events: VecDeque::with_capacity(MAX_RECENT_EVENTS),
+            recent_team_lines: VecDeque::new(),
             last_event_tick: None,
             skipped_ticks: 0,
             ledger: OrderLedger::default(),
@@ -331,7 +334,12 @@ impl ClientSession {
 
     /// Passes a line of chat on when this stream's hearer could have been
     /// told it.
-    fn ingest_heard(&self, heard: Heard) -> Ingested {
+    /// Up to 32 pings and calls that this seat heard, oldest first.
+    pub fn recent_team_lines(&self) -> impl DoubleEndedIterator<Item = &Heard> {
+        self.recent_team_lines.iter()
+    }
+
+    fn ingest_heard(&mut self, heard: Heard) -> Ingested {
         let seats: Vec<(SlotId, Team)> = self
             .statics
             .roster()
@@ -344,10 +352,16 @@ impl ClientSession {
             seats: &seats,
             tick: Some(self.current.as_ref().map_or(0, |view| view.tick)),
         };
-        match heard_fits(&heard, hearer) {
-            true => Ingested::Passed(Box::new(ServerMsg::Heard(heard))),
-            false => Ingested::Unheard,
+        if !heard_fits(&heard, hearer) {
+            return Ingested::Unheard;
         }
+        if self.owner.is_some() && matches!(heard.line.body, Body::Ping(_) | Body::Call(_)) {
+            if self.recent_team_lines.len() == 32 {
+                self.recent_team_lines.pop_front();
+            }
+            self.recent_team_lines.push_back(heard.clone());
+        }
+        Ingested::Passed(Box::new(ServerMsg::Heard(heard)))
     }
 
     /// Picks the match up again on a fresh connection: the stream starts

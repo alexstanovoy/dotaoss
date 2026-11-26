@@ -22,6 +22,8 @@ pub enum GymError {
     SetupEnded,
     /// A step was given orders for a different number of seats than the match has.
     OrderCount { expected: usize, got: usize },
+    /// The line batches do not match the seats.
+    LineCount { expected: usize, got: usize },
     /// A seat's batch for one tick holds more orders than the server lets take effect for one
     /// seat on one tick ([`MAX_ORDERS_PER_TICK`](crate::MAX_ORDERS_PER_TICK)); nothing was given.
     OrderBatch { seat: usize, len: usize },
@@ -67,6 +69,10 @@ impl fmt::Display for GymError {
                 "setup cheat {index} of seat {seat} was rejected: {reason:?}"
             ),
             Self::SetupEnded => formatter.write_str("the match ended during its setup"),
+            Self::LineCount { expected, got } => write!(
+                formatter,
+                "line batch count must equal seat count {expected}, got {got}"
+            ),
             Self::OrderCount { expected, got } => write!(
                 formatter,
                 "orders for {got} seats given to a match of {expected} seats"

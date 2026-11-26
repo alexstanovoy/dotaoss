@@ -969,3 +969,44 @@ field Target::Vector 1 end: Vec2
 variant Target 4 VectorUnit {}
 field Target::VectorUnit 0 unit: EntityId
 field Target::VectorUnit 1 end: Vec2
+variant PingKind 2 Attack
+variant PingKind 3 OnMyWay
+variant PingKind 4 EnemyVision
+variant PingKind 5 NeedVision
+variant PingKind 6 Defend
+variant PingKind 7 Gather
+variant Body 2 Call(TeamCall)
+variant LaneId 0 Top
+variant LaneId 1 Mid
+variant LaneId 2 Bot
+variant CallObjective 0 Roshan
+variant CallObjective 1 Tormentor
+variant CallObjective 2 SmokeGank
+variant CallObjective 3 Push
+variant CallObjective 4 PullOrStack
+variant CallObjective 5 Rune
+variant CallObjective 6 ShrineOfWisdom
+variant CallObjective 7 LotusPool
+variant ResourceCall 0 Buyback
+variant ResourceCall 1 Glyph
+variant ResourceCall 2 Scan
+variant TeamCall 0 AbilityStatus {}
+field TeamCall::AbilityStatus 0 unit: EntityId
+field TeamCall::AbilityStatus 1 slot: AbilitySlot
+variant TeamCall 1 ItemStatus {}
+field TeamCall::ItemStatus 0 unit: EntityId
+field TeamCall::ItemStatus 1 slot: ItemSlot
+variant TeamCall 2 WantPurchase {}
+field TeamCall::WantPurchase 0 item: ItemId
+variant TeamCall 3 Missing {}
+field TeamCall::Missing 0 lane: LaneId
+field TeamCall::Missing 1 hero: Option<HeroId>
+field TeamCall::Missing 2 returned: bool
+variant TeamCall 4 Objective {}
+field TeamCall::Objective 0 kind: CallObjective
+field TeamCall::Objective 1 lane: Option<LaneId>
+variant TeamCall 5 TeamResource {}
+field TeamCall::TeamResource 0 kind: ResourceCall
+variant TeamCall 6 Reply {}
+field TeamCall::Reply 0 to_seat: SlotId
+field TeamCall::Reply 1 affirm: bool

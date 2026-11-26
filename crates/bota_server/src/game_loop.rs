@@ -16,7 +16,8 @@ use bota_proto::{
 };
 use rand_chacha::rand_core::Rng as _;
 
-use crate::chat::{ChatOpts, Rates};
+use self::chat::Rates;
+use crate::chat::ChatOpts;
 use crate::game::{
     Command, DelayLine, Event, Handles, MatchConfig, MatchSecrets, OrderDelay, RefusedOrder, World,
 };

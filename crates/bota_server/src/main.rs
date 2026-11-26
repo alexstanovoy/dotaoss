@@ -270,10 +270,10 @@ struct Args {
     /// seats, 1 to 10). Not with reserved seats or a dummy seat.
     #[arg(long)]
     seated_start: bool,
-    /// What the seats may say: off (a ladder of bots: chat would be a channel between
-    /// opponents), team (to their own side), all (to their side and to everyone).
-    #[arg(long, default_value_t = ChatOpts::DEFAULT.seats)]
-    chat: SeatChat,
+    /// What the seats may say: off, pings (team pings and calls), team (team chat),
+    /// or all (team and all-chat). Defaults to pings with a reserved bot, all otherwise.
+    #[arg(long)]
+    chat: Option<SeatChat>,
     /// Whether spectators may talk among themselves; a seat never hears them.
     #[arg(long, default_value_t = ChatOpts::DEFAULT.spectators, action = clap::ArgAction::Set)]
     spectator_chat: bool,
@@ -648,22 +648,9 @@ fn server_opts(args: &Args) -> std::io::Result<ServerOpts> {
         .map(|hex| SeatKey::from_hex(hex).ok_or("a key is 64 hex digits"))
         .transpose()
         .map_err(std::io::Error::other)?;
-    let players = match (args.players, reserved.len()) {
-        (Some(players), 0) => players,
-        (None, 0) => 2,
-        (Some(players), seats) if usize::from(players) != seats => {
-            return Err(std::io::Error::other(format!(
-                "--players {players} contradicts the {seats} reserved seats"
-            )));
-        }
-        (_, seats) if args.dummy_seat || seats > usize::from(u8::MAX) => {
-            return Err(std::io::Error::other(
-                "reserved seats take no dummy seat and at most 255 seats",
-            ));
-        }
-        (_, seats) => seats as u8,
-    };
+    let players = player_count(args, reserved.len())?;
     launch_profiles(args, players).map_err(std::io::Error::other)?;
+    let seat_chat = chat_mode(args.chat, &reserved);
     Ok(ServerOpts {
         mode: match args.mode {
             Mode::Realtime => bota_proto::TickMode::Realtime,
@@ -709,10 +696,42 @@ fn server_opts(args: &Args) -> std::io::Result<ServerOpts> {
         tactical_time: Duration::from_secs(args.tactical_secs),
         same_heroes: args.same_heroes_allowed,
         chat: ChatOpts {
-            seats: args.chat,
+            seats: seat_chat,
             spectators: args.spectator_chat,
             replay_team: args.replay_team_chat,
         },
+    })
+}
+
+fn player_count(args: &Args, reservations: usize) -> std::io::Result<u8> {
+    let players = match (args.players, reservations) {
+        (Some(players), 0) => players,
+        (None, 0) => 2,
+        (Some(players), seats) if usize::from(players) != seats => {
+            return Err(std::io::Error::other(format!(
+                "--players {players} contradicts the {seats} reserved seats"
+            )));
+        }
+        (_, seats) if args.dummy_seat || seats > usize::from(u8::MAX) => {
+            return Err(std::io::Error::other(
+                "reserved seats take no dummy seat and at most 255 seats",
+            ));
+        }
+        (_, seats) => seats as u8,
+    };
+    Ok(players)
+}
+
+fn chat_mode(explicit: Option<SeatChat>, seats: &[ReservedSeat]) -> SeatChat {
+    explicit.unwrap_or_else(|| {
+        if seats
+            .iter()
+            .any(|seat| seat.kind == Some(bota_proto::Role::Bot))
+        {
+            SeatChat::Pings
+        } else {
+            ChatOpts::DEFAULT.seats
+        }
     })
 }
 
