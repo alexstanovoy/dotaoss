@@ -1028,3 +1028,68 @@ fn a_neutral_upgrade_raises_the_greatest_and_the_least_bounty_in_turn() {
         );
     }
 }
+
+#[test]
+fn camps_spawn_with_banished_invulnerable_airborne_or_spell_ward_occupants() {
+    use crate::game::{Push, PushPhase};
+    use bota_core::ModifierKind;
+
+    let cases: [(&str, Blocker); 5] = [
+        ("banished", |world, at| {
+            let unit = hero_at(world, at);
+            put_on(world, unit, ModifierKind::MantaPhase, 60);
+        }),
+        ("invulnerable", |world, at| {
+            let unit = hero_at(world, at);
+            put_on(world, unit, ModifierKind::Shielded, 60);
+        }),
+        ("airborne", |world, at| {
+            let unit = hero_at(world, at);
+            world.push.insert(
+                unit,
+                Push {
+                    source: unit,
+                    inflictor: bota_proto::Inflictor::Ability(bota_proto::AbilityId::TINY_TOSS),
+                    team: Team::Radiant,
+                    aim: at,
+                    speed: Fixed::ZERO,
+                    clear: at,
+                    effect: None,
+                    phase: PushPhase::Arc {
+                        from: at,
+                        started: world.tick - 1,
+                        duration: 30,
+                        height: 150,
+                        tree_radius: 0,
+                        landing: None,
+                    },
+                },
+            );
+        }),
+        ("plague ward", |world, at| {
+            world.spawn_unit(
+                &bota_core::heroes::venomancer::PLAGUE_WARD_UNIT,
+                Team::Dire,
+                at,
+            );
+        }),
+        ("healing ward", |world, at| {
+            world.spawn_unit(
+                &bota_core::heroes::juggernaut::HEALING_WARD_UNIT,
+                Team::Radiant,
+                at,
+            );
+        }),
+    ];
+    for (kind, put) in cases {
+        let mut world = World::on_map(map_of(MapId(0)));
+        world.tick = world.schedule().first_neutral();
+        put(&mut world, inside());
+        world.settle();
+        world.fill_camps();
+        assert!(
+            beasts_of(&world, CAMP) > 0,
+            "{kind} leaves the camp free to spawn"
+        );
+    }
+}

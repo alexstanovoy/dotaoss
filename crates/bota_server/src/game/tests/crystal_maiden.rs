@@ -567,3 +567,50 @@ fn crystal_clone_statue_rejects_hand_of_midas_and_helm_of_the_dominator() {
     assert_eq!(f.world.team.get(clone), Some(&Team::Radiant));
     assert_eq!(f.world.seats[1].gold, foe_gold_before);
 }
+
+#[test]
+fn drafted_scepter_freezing_field_requires_learned_frostbite() {
+    for (first, rank) in [
+        (AbilityId::WARCRY, 0),
+        (AbilityId::FROSTBITE, 0),
+        (AbilityId::FROSTBITE, 4),
+    ] {
+        let mut f = HeroTestFixture::draft(
+            HeroId::SVEN,
+            [first, AbilityId::CRYSTAL_NOVA, AbilityId::BRILLIANCE_AURA],
+            AbilityId::FREEZING_FIELD,
+        );
+        f.world.transform.get_mut(f.foe).unwrap().pos = f.mid + Vec2::from_ints(350, 0);
+        f.set_level_and_skills(f.foe, 25, [0, 0, 0, 0]);
+        let skills: Vec<_> = f
+            .world
+            .abilities
+            .get(f.hero)
+            .unwrap()
+            .slots
+            .iter()
+            .map(|slot| match slot.id {
+                AbilityId::FREEZING_FIELD => 1,
+                AbilityId::FROSTBITE => rank,
+                _ => slot.level,
+            })
+            .collect();
+        f.set_level_and_skills(f.hero, 18, skills);
+        grant_scepter(&mut f.world, f.hero);
+        let field = f.draft_slot(AbilityId::FREEZING_FIELD);
+        f.draft_order(Order::Cast {
+            slot: bota_proto::AbilitySlot(field),
+            target: Target::None,
+        });
+        f.step(70);
+        assert!(f.world.has_freezing_field(f.hero));
+        assert!(f.has_effect(f.foe, EffectId::FREEZING_FIELD_SLOW));
+        assert_eq!(
+            f.has_modifier(f.foe, |held| matches!(
+                held.kind,
+                ModifierKind::Frostbite { .. }
+            )),
+            rank > 0
+        );
+    }
+}

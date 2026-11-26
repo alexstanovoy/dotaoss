@@ -3,8 +3,8 @@
 
 use bota_core::{ModifierKind as Mk, Stat, facing_towards, kind_def, point_ahead, rules as r};
 use bota_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
-    Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
+    UnitKind, Vec2,
 };
 
 use crate::engine::Entity;
@@ -281,29 +281,7 @@ impl World {
             return;
         };
         let idx = usize::from(level).min(2);
-        let enemies = self.area_enemies(
-            at,
-            side,
-            self.widened_of(cm, r::FREEZING_FIELD_RADIUS),
-            false,
-        );
-        let slow = [
-            (Stat::MovePct, r::FREEZING_FIELD_MOVE_SLOW_PCT),
-            (Stat::AttackSpeed, r::FREEZING_FIELD_ATTACK_SLOW[idx]),
-        ];
-        let debuff = cm_stat_buff(Ef::FREEZING_FIELD_SLOW, &slow, false);
-        let slow_dur = r::FREEZING_FIELD_SLOW_TICKS;
-        for &v in &enemies {
-            self.put_cm(v, debuff, cm, Ab::FREEZING_FIELD, slow_dur);
-        }
-        if scepter {
-            let fb = usize::from(self.carried_level(cm, Ab::FROSTBITE).max(1) - 1);
-            let d = self.talented(cm, r::FREEZING_FIELD_FROSTBITE_DELAY_VALUE, 0);
-            let lim = if d.0 > 0 { d.secs().ticks() as u16 } else { 0 };
-            for v in self.crystal_maiden.advance_dwell(cm, &enemies, lim) {
-                self.apply_frostbite(cm, v, fb);
-            }
-        }
+        self.apply_freezing_field_debuffs(cm, at, side, idx, scepter);
         if m.ticks_left == Some(1) {
             self.crystal_maiden
                 .freezing_field_dwell
@@ -341,6 +319,39 @@ impl World {
             } = &mut h.kind
         {
             *explosions_done = done;
+        }
+    }
+
+    fn apply_freezing_field_debuffs(
+        &mut self,
+        cm: Entity,
+        at: Vec2,
+        side: Team,
+        idx: usize,
+        scepter: bool,
+    ) {
+        let enemies = self.area_enemies(
+            at,
+            side,
+            self.widened_of(cm, r::FREEZING_FIELD_RADIUS),
+            false,
+        );
+        let slow = [
+            (Stat::MovePct, r::FREEZING_FIELD_MOVE_SLOW_PCT),
+            (Stat::AttackSpeed, r::FREEZING_FIELD_ATTACK_SLOW[idx]),
+        ];
+        let debuff = cm_stat_buff(Ef::FREEZING_FIELD_SLOW, &slow, false);
+        let slow_dur = r::FREEZING_FIELD_SLOW_TICKS;
+        for &v in &enemies {
+            self.put_cm(v, debuff, cm, Ab::FREEZING_FIELD, slow_dur);
+        }
+        if scepter && let Some(rank) = self.carried_level(cm, Ab::FROSTBITE).checked_sub(1) {
+            let fb = usize::from(rank);
+            let d = self.talented(cm, r::FREEZING_FIELD_FROSTBITE_DELAY_VALUE, 0);
+            let lim = if d.0 > 0 { d.secs().ticks() as u16 } else { 0 };
+            for v in self.crystal_maiden.advance_dwell(cm, &enemies, lim) {
+                self.apply_frostbite(cm, v, fb);
+            }
         }
     }
 
@@ -455,7 +466,7 @@ impl World {
             .filter_map(|s| {
                 let cm = s.unit?;
                 let lvl = self.carried_level(cm, Ab::BRILLIANCE_AURA);
-                if lvl == 0 || !self.alive(cm) || self.wears_illusion(cm) || self.is_swallowed(cm) {
+                if lvl == 0 || !self.can_emit_aura(cm) || self.wears_illusion(cm) {
                     return None;
                 }
                 let (at, side) = (self.pos(cm)?, self.team.get(cm).copied()?);

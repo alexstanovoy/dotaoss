@@ -805,7 +805,7 @@ impl World {
             .iter()
             .filter_map(|s| {
                 let u = s.unit?;
-                if !self.alive(u) || self.wears_illusion(u) || self.broken(u) {
+                if !self.can_emit_aura(u) || self.wears_illusion(u) || self.broken(u) {
                     return None;
                 }
                 let lvl = self.carried_level(u, Ab::ATROPHY_AURA);

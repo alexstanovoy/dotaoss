@@ -381,10 +381,9 @@ impl World {
 
         for e in self.entities.iter() {
             if self.carried_level(e, AbilityId::LUNAR_BLESSING) > 0
-                && self.alive(e)
+                && self.can_emit_aura(e)
                 && !self.broken(e)
                 && !self.wears_illusion(e)
-                && !self.is_swallowed(e)
                 && let (Some(&side), Some(pos)) = (self.team.get(e), self.pos(e))
             {
                 lunas.push((e, side, pos));
@@ -426,6 +425,16 @@ impl World {
             }
         }
 
+        self.apply_lunar_blessing(lunas);
+
+        for (caster, lvl) in orbits {
+            self.pulse_lunar_orbit(caster, lvl);
+        }
+
+        self.tick_eclipse_beams(eclipses);
+    }
+
+    fn apply_lunar_blessing(&mut self, lunas: Vec<(Entity, Team, Vec2)>) {
         for (luna, side, from) in lunas {
             let reach = rules::units(self.ab_aoe(luna, &LUNA_LUNAR_BLESSING, "radius", 0));
             let ally_dmg = self.ab_int(luna, &LUNA_LUNAR_BLESSING, "bonus_damage", 0);
@@ -464,11 +473,9 @@ impl World {
                 self.store_modifier(u, fresh);
             }
         }
+    }
 
-        for (caster, lvl) in orbits {
-            self.pulse_lunar_orbit(caster, lvl);
-        }
-
+    fn tick_eclipse_beams(&mut self, eclipses: Vec<(Entity, Entity, usize, u32)>) {
         let mut ground_eclipse_casters: Vec<Entity> = Vec::new();
         let mut ground_beams: Vec<(Entity, usize, Vec2, u32)> = Vec::new();
         for idx in 0..self.ground_zones.0.len() {

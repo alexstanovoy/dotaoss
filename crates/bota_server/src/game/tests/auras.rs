@@ -526,3 +526,160 @@ fn pipe_barrier_blocks_magic_until_a_dispel_of_buffs() {
         );
     }
 }
+
+#[test]
+fn radiance_and_presence_emit_while_banished_and_stop_on_death_or_swallow() {
+    use super::hero_harness::{HeroTestFixture, give_item_key, grant_shard};
+    use bota_proto::{AbilityId, Inflictor, Target};
+
+    #[derive(Debug)]
+    enum Carrier {
+        Banished,
+        Dead,
+        Swallowed,
+    }
+
+    for state in [Carrier::Banished, Carrier::Dead, Carrier::Swallowed] {
+        let mut f = HeroTestFixture::new(HeroId::SHADOW_FIEND, 1800);
+        let book = f.world.abilities.get_mut(f.hero).unwrap();
+        book.slots
+            .iter_mut()
+            .find(|slot| slot.id == AbilityId::PRESENCE)
+            .unwrap()
+            .level = 1;
+        let radiance = give_item_key(&mut f.world, f.hero, 0, "item_radiance");
+        f.world.inventory.get_mut(f.hero).unwrap().slots[0]
+            .as_mut()
+            .unwrap()
+            .active = true;
+        let target = Target::Unit(wire_id(f.hero));
+        match state {
+            Carrier::Banished => {
+                let caster = f.spawn_seated(2, Team::Radiant, HeroId::OBSIDIAN_DESTROYER, (0, 100));
+                f.world.refresh_sight();
+                assert!(f.world.cast_astral_imprisonment(caster, 3, target));
+                assert!(f.world.is_out_of_world(f.hero));
+            }
+            Carrier::Dead => f.world.bury(vec![(f.hero, None)], &mut Vec::new()),
+            Carrier::Swallowed => {
+                let pudge = f.spawn_seated(2, Team::Radiant, HeroId::PUDGE, (0, 100));
+                grant_shard(&mut f.world, pudge);
+                assert!(f.world.dismember_takes_hold(pudge, target).is_some());
+                assert!(f.world.is_swallowed(f.hero));
+            }
+        }
+        f.world.transform.get_mut(f.foe).unwrap().pos = f.mid + Vec2::from_ints(200, 0);
+        f.step(30);
+        let modifiers = f.world.modifiers.get(f.foe).unwrap();
+        for inflictor in [
+            Inflictor::Ability(AbilityId::PRESENCE),
+            Inflictor::Item(radiance),
+        ] {
+            assert_eq!(
+                modifiers.active().any(|held| {
+                    held.source == Some(f.hero) && held.inflictor == Some(inflictor)
+                }),
+                matches!(state, Carrier::Banished),
+                "{inflictor:?} from {state:?} carrier"
+            );
+        }
+    }
+}
+
+#[test]
+fn tower_protection_excludes_banished_heroes() {
+    let mut world = World::new();
+    let at = Vec2::from_ints(8000, 5000);
+    world.spawn_unit(tower_def(1), Team::Radiant, at);
+    let hero = hero_at(&mut world, at + Vec2::from_ints(400, 0));
+    put_on(&mut world, hero, ModifierKind::MantaPhase, 60);
+    world.settle();
+    assert!(world.is_out_of_world(hero));
+    world.step();
+    assert!(!carries(&world, hero, GUARDED_EFFECT));
+}
+
+#[test]
+fn harmful_aura_lingers_for_its_full_duration_with_status_resistance() {
+    use super::hero_harness::HeroTestFixture;
+    use bota_proto::{AbilityId, Inflictor};
+
+    let mut f = HeroTestFixture::new(HeroId::SHADOW_FIEND, 200);
+    let book = f.world.abilities.get_mut(f.hero).unwrap();
+    book.slots
+        .iter_mut()
+        .find(|slot| slot.id == AbilityId::PRESENCE)
+        .unwrap()
+        .level = 1;
+    put_on(
+        &mut f.world,
+        f.foe,
+        ModifierKind::StatMod {
+            effect: EffectId::WARCRY,
+            dispel: bota_core::Dispel::No,
+            stackable: false,
+            delta: bota_core::StatDelta {
+                status_resist_pct: 50,
+                ..bota_core::StatDelta::ZERO
+            },
+            flags: bota_core::ModFlags::NONE,
+        },
+        100,
+    );
+    f.world.refresh_stats();
+    f.step(1);
+    f.world.transform.get_mut(f.foe).unwrap().pos = f.mid + Vec2::from_ints(1600, 0);
+    f.step(10);
+    let foe = f.foe;
+    let has_presence = |world: &World| {
+        world
+            .modifiers
+            .get(foe)
+            .unwrap()
+            .active()
+            .any(|held| held.inflictor == Some(Inflictor::Ability(AbilityId::PRESENCE)))
+    };
+    assert!(
+        has_presence(&f.world),
+        "0.5-second linger is independent of status resistance"
+    );
+    f.step(6);
+    assert!(!has_presence(&f.world));
+}
+
+#[test]
+fn banished_heroes_emit_their_custom_passive_auras() {
+    use super::hero_harness::HeroTestFixture;
+    use bota_proto::{AbilityId, Inflictor};
+
+    for (hero, ability, allied) in [
+        (HeroId::NECROPHOS, AbilityId::HEARTSTOPPER_AURA, false),
+        (HeroId::ABYSSAL_UNDERLORD, AbilityId::ATROPHY_AURA, false),
+        (HeroId::VENGEFUL_SPIRIT, AbilityId::VENGEANCE_AURA, true),
+        (HeroId::CRYSTAL_MAIDEN, AbilityId::BRILLIANCE_AURA, true),
+        (HeroId::LUNA, AbilityId::LUNAR_BLESSING, true),
+    ] {
+        let mut f = HeroTestFixture::new(hero, 1800);
+        let target = if allied {
+            f.spawn_seated(2, Team::Radiant, HeroId::LION, (1800, 100))
+        } else {
+            f.foe
+        };
+        let book = f.world.abilities.get_mut(f.hero).unwrap();
+        book.slots
+            .iter_mut()
+            .find(|slot| slot.id == ability)
+            .unwrap()
+            .level = 1;
+        put_on(&mut f.world, f.hero, ModifierKind::MantaPhase, 100);
+        f.world.refresh_stats_of(f.hero);
+        f.world.transform.get_mut(target).unwrap().pos = f.mid + Vec2::from_ints(200, 0);
+        f.step(20);
+        assert!(
+            f.world.modifiers.get(target).unwrap().active().any(|held| {
+                held.source == Some(f.hero) && held.inflictor == Some(Inflictor::Ability(ability))
+            }),
+            "banished {hero:?} keeps emitting {ability:?}"
+        );
+    }
+}

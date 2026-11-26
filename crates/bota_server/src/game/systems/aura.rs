@@ -10,8 +10,6 @@ use bota_proto::{DamageKind, Inflictor, Team, UnitKind};
 
 use crate::game::{Def, Entity, Modifier, Spots, Upgrades, World, disabled_in};
 
-use super::modifiers::resisted_ticks;
-
 /// One aura a unit hands out this tick.
 #[derive(Clone, Copy)]
 struct Source {
@@ -75,10 +73,13 @@ impl World {
         self.aura_scratch = scratch;
     }
 
-    /// The auras one unit hands out this tick: its own, then those of the
-    /// abilities it has learned, by slot.
+    pub(crate) fn can_emit_aura(&self, carrier: Entity) -> bool {
+        self.alive(carrier) && !self.is_swallowed(carrier)
+    }
+
+    /// The auras one unit hands out this tick, in application order.
     fn gather_auras(&self, carrier: Entity, into: &mut Vec<Source>) {
-        if self.is_swallowed(carrier) {
+        if !self.can_emit_aura(carrier) {
             return;
         }
         let own: &'static [Aura] = self.def.get(carrier).map_or(&[], |Def(def)| def.auras);
@@ -90,6 +91,25 @@ impl World {
                 level: 1,
             });
         }
+        self.gather_modifier_auras(carrier, into);
+        self.gather_item_auras(carrier, into);
+        let Some(book) = self.abilities.get(carrier) else {
+            return;
+        };
+        for slot in book.slots.iter().filter(|slot| slot.level > 0) {
+            let Some(aura) = ability_def(slot.id).and_then(|def| def.aura.as_ref()) else {
+                continue;
+            };
+            into.push(Source {
+                carrier,
+                aura: *aura,
+                inflictor: Some(Inflictor::Ability(slot.id)),
+                level: slot.level,
+            });
+        }
+    }
+
+    fn gather_modifier_auras(&self, carrier: Entity, into: &mut Vec<Source>) {
         if let Some(mods) = self.modifiers.get(carrier) {
             for held in mods.active() {
                 if let bota_core::ModifierKind::ItemBuff { item, .. } = held.kind
@@ -124,25 +144,10 @@ impl World {
                 }
             }
         }
-        self.gather_item_auras(carrier, into);
-        let Some(book) = self.abilities.get(carrier) else {
-            return;
-        };
-        for slot in book.slots.iter().filter(|slot| slot.level > 0) {
-            let Some(aura) = ability_def(slot.id).and_then(|def| def.aura.as_ref()) else {
-                continue;
-            };
-            into.push(Source {
-                carrier,
-                aura: *aura,
-                inflictor: Some(Inflictor::Ability(slot.id)),
-                level: slot.level,
-            });
-        }
     }
 
     fn gather_item_auras(&self, carrier: Entity, into: &mut Vec<Source>) {
-        if !self.alive(carrier) || self.def.get(carrier).is_some_and(|Def(def)| def.porter) {
+        if self.def.get(carrier).is_some_and(|Def(def)| def.porter) {
             return;
         }
         let Some(bag) = self.inventory.get(carrier) else {
@@ -228,7 +233,6 @@ impl World {
         let kind = aura
             .modifier
             .modifier(level, |talent| self.has_talent(carrier, talent), steps);
-        let with = inflictor;
         let storm = storm_of(&aura).filter(|_| !(aura.breakable && self.broken(carrier)));
         // Live Dota 7.42 (N=24,698): Tower Protection Aura adds target bound radius (900 + 24 = 924u).
         let edge_inclusive = matches!(
@@ -256,17 +260,7 @@ impl World {
             if !self.reaches(&aura, side, carrier, target) {
                 continue;
             }
-            let ticks = resisted_ticks(&self.stats, target, kind, aura.linger);
-            let fresh = Modifier {
-                breakable: aura.breakable,
-                ..Modifier::new(kind, Some(carrier), with, Some(ticks))
-            };
-            let outranked = self.modifiers.get(target).is_some_and(|on_it| {
-                on_it.outranks(&fresh, |held| disabled_in(&self.modifiers, held))
-            });
-            if !outranked {
-                self.store_modifier(target, fresh);
-            }
+            self.apply_aura_modifier(source, target, kind);
             if let Some(storm) = storm {
                 self.rain_on(
                     carrier,
@@ -275,6 +269,30 @@ impl World {
                     isqrt64(from.distance_squared(there)),
                 );
             }
+        }
+    }
+
+    fn apply_aura_modifier(
+        &mut self,
+        source: Source,
+        target: Entity,
+        kind: bota_core::ModifierKind,
+    ) {
+        let fresh = Modifier {
+            breakable: source.aura.breakable,
+            ..Modifier::new(
+                kind,
+                Some(source.carrier),
+                source.inflictor,
+                Some(source.aura.linger),
+            )
+        };
+        let outranked = self
+            .modifiers
+            .get(target)
+            .is_some_and(|on_it| on_it.outranks(&fresh, |held| disabled_in(&self.modifiers, held)));
+        if !outranked {
+            self.store_modifier(target, fresh);
         }
     }
 
@@ -289,14 +307,12 @@ impl World {
             Whom::Allies => theirs == side,
             Whom::Enemies => theirs != side,
         };
-        let invulnerable = self
-            .stats
-            .get(target)
-            .is_some_and(|stats| stats.invulnerable);
         sided
             && (aura.reaches != Reach::Bearer || target == carrier)
             && self.reach_takes(aura.reaches, target)
-            && (aura.invulnerable || !invulnerable)
+            && self.stats.get(target).is_none_or(|stats| {
+                !stats.out_of_world && (aura.invulnerable || !stats.invulnerable)
+            })
     }
 
     /// Whether a unit is of those an aura's [`Reach`] takes.

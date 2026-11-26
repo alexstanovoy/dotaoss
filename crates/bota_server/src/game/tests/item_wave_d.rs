@@ -664,3 +664,25 @@ fn urn_soul_damage_pure_dot_not_shortened_by_status_resistance() {
         "SoulDamage duration is shortened by 50% status resistance"
     );
 }
+
+#[test]
+fn holy_locket_preserves_charges_on_illusions_and_banished_or_invulnerable_allies() {
+    let (mut world, user, ally, _) = three_heroes(200, 1800);
+    world.make_rune_illusions(ally);
+    let illusion = world
+        .entities
+        .iter()
+        .find(|&unit| world.wears_illusion(unit))
+        .unwrap();
+    let target = Target::Unit(wire_id(illusion));
+    give_item(&mut world, user, 0, ItemId::HOLY_LOCKET, 20);
+    assert!(!world.use_item(user, 0, target, &mut Vec::new()));
+    assert_eq!(charges_at(&world, user, 0), 20);
+
+    for modifier in [ModifierKind::Shielded, ModifierKind::MantaPhase] {
+        put_on(&mut world, ally, modifier, 60);
+        world.refresh_stats_of(ally);
+        assert!(!world.use_item(user, 0, Target::Unit(wire_id(ally)), &mut Vec::new()));
+        assert_eq!(charges_at(&world, user, 0), 20);
+    }
+}

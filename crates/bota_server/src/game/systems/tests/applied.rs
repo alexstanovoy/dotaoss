@@ -776,7 +776,7 @@ static SLOWING_CREEP: UnitDef = UnitDef {
 };
 
 #[test]
-fn an_aura_hands_out_a_slow_through_the_same_resistance() {
+fn aura_slow_linger_is_independent_of_status_resistance() {
     let (mut world, hero, _creep) = arena();
     world.spawn_unit(&SLOWING_CREEP, Team::Radiant, Vec2::from_ints(7100, 7000));
     let plain = world.spawn_unit(&MELEE_CREEP, Team::Radiant, Vec2::from_ints(7200, 7000));
@@ -784,13 +784,13 @@ fn an_aura_hands_out_a_slow_through_the_same_resistance() {
     world.tick_auras();
     assert_eq!(
         left_on(&world, hero, ModifierKind::Slowed { pct: 30 }),
-        Some(5),
-        "the resisting unit keeps half of it"
+        Some(10),
+        "the resisting unit keeps the full linger"
     );
     assert_eq!(
         left_on(&world, plain, ModifierKind::Slowed { pct: 30 }),
         Some(10),
-        "and the plain one keeps all of it"
+        "the plain unit keeps the same linger"
     );
 }
 

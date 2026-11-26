@@ -346,6 +346,7 @@ fn assault_emits_allied_and_enemy_auras_on_heroes_and_towers() {
     let mut a = Arena::new();
     let ally_t = a.spawn_tower(Team::Radiant, pt(9000, 9300));
     let enemy_t = a.spawn_tower(Team::Dire, pt(9000, 8700));
+    a.world.settle();
     a.step(1);
     let (ally_ar, ally_as, enemy_ar) =
         (a.stats(1).armor, a.stats(1).attack_speed, a.stats(2).armor);

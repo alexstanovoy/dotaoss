@@ -162,6 +162,7 @@ fn tower_and_mango_bonuses_survive_shadowraze_refresh() {
     world.spawn_unit(tower_def(1), Team::Dire, TARGET);
     world.inventory.get_mut(target).unwrap().slots[0] =
         ItemStack::bought(ItemId::MANGO, SlotId(1), 0);
+    world.settle();
     world.step();
     world
         .modifiers

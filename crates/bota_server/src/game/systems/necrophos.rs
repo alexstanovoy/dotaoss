@@ -354,7 +354,7 @@ impl World {
 
     pub(crate) fn tick_necrophos(&mut self) {
         for unit in self.entities.iter().collect::<Vec<_>>() {
-            if !self.alive(unit) || self.is_death_seeker_hidden(unit) {
+            if !self.can_emit_aura(unit) || self.is_death_seeker_hidden(unit) {
                 continue;
             }
             let (Some(at), Some(side)) = (self.pos(unit), self.team.get(unit).copied()) else {

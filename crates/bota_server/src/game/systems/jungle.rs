@@ -175,16 +175,31 @@ impl World {
             .any(|entity| self.blocks_camp(entity, spawn_box))
     }
 
-    /// Whether a unit keeps a camp from spawning: anything alive standing in
-    /// its box, whether it walks or not, wards included, however hidden or
-    /// invulnerable it is. Dota lets the courier through; what the map has
-    /// that no such unit stands for (items, trees, the dead) does not count.
+    /// A grounded unit or a placed vision ward can keep the camp's spawn box occupied.
     fn blocks_camp(&self, entity: Entity, spawn_box: SpawnBox) -> bool {
         self.alive(entity)
             && self.loot.get(entity).is_none()
-            && self.kind.get(entity) != Some(&UnitKind::Courier)
-            && !self.is_psionic_trap(entity)
             && self.pos(entity).is_some_and(|pos| spawn_box.contains(pos))
+            && match self.kind.get(entity) {
+                Some(UnitKind::Courier) => false,
+                // Observer and Sentry wards are also the wards neutral creeps try to clear.
+                Some(UnitKind::Ward) => self
+                    .def
+                    .get(entity)
+                    .is_some_and(|def| def.0.neutral_ward_target),
+                _ => true,
+            }
+            && self
+                .stats
+                .get(entity)
+                .is_none_or(|stats| !stats.out_of_world && !stats.invulnerable && !stats.cyclone)
+            && !self.is_psionic_trap(entity)
+            && !self.is_tossed(entity)
+            && !self.has_effect(entity, bota_proto::EffectId::TORRENT_STUN)
+            && self
+                .push
+                .get(entity)
+                .is_none_or(|push| push.height(self.tick).raw == 0)
     }
 
     /// Runs down every neutral's patience and sends home the ones led too far.
