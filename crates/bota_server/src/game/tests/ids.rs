@@ -1423,6 +1423,9 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::WISP_SPIRITS_SLOW,
             EffectId::WISP_OVERCHARGE,
             EffectId::WISP_RELOCATE_RETURN,
+            EffectId::MINIBOSS_REFLECT,
+            EffectId::MINIBOSS_ALLEVIATION_ACTIVE,
+            EffectId::MINIBOSS_RADIANCE,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {
@@ -1433,6 +1436,12 @@ fn every_modifier() -> Vec<ModifierKind> {
             flags: bota_core::ModFlags::NONE,
         }),
     );
+    every.push(ModifierKind::Barrier {
+        effect: EffectId::MINIBOSS_UNYIELDING_SHIELD,
+        dispel: bota_core::Dispel::No,
+        kind: bota_core::BarrierKind::All,
+        remaining: 4750,
+    });
     for kind in &every {
         match kind {
             ModifierKind::Recovery { .. }

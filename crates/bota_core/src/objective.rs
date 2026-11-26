@@ -23,6 +23,7 @@ pub const SIMULATED_OBJECTIVES: ObjectiveSet = ObjectiveSet::of(ObjectiveKind::W
     .with(ObjectiveKind::Shrines)
     .with(ObjectiveKind::LotusPools)
     .with(ObjectiveKind::Roshan)
+    .with(ObjectiveKind::Tormentor)
     .with(ObjectiveKind::TwinGates);
 
 /// The kind of unit an objective stands as, for those that stand as one.
@@ -33,7 +34,7 @@ pub const fn objective_unit(objective: ObjectiveKind) -> Option<UnitKind> {
         ObjectiveKind::Shrines => Some(UnitKind::Shrine),
         ObjectiveKind::LotusPools => Some(UnitKind::LotusPool),
         ObjectiveKind::Roshan => Some(UnitKind::Roshan),
-        ObjectiveKind::Tormentor => None,
+        ObjectiveKind::Tormentor => Some(UnitKind::Tormentor),
         ObjectiveKind::TwinGates => Some(UnitKind::TwinGate),
     }
 }
@@ -376,3 +377,201 @@ pub const TWIN_GATE_WARP: AbilityDef = AbilityDef {
     targets: TargetFilter::of(&[UnitKind::TwinGate], false),
     ..BARE_ABILITY
 };
+
+// Tormentor (`npc_dota_miniboss`) and its four 7.42a abilities:
+// `miniboss_unyielding_shield`, `miniboss_reflect`, `miniboss_radiance`, and `miniboss_alleviation`.
+
+const MB_UNIT: &crate::ScriptData = &crate::roshan_data::MINIBOSS_UNIT;
+const MB_SHIELD: &crate::ScriptData = &crate::roshan_data::MINIBOSS_UNYIELDING_SHIELD;
+const MB_REFLECT: &crate::ScriptData = &crate::roshan_data::MINIBOSS_REFLECT;
+const MB_RADIANCE: &crate::ScriptData = &crate::roshan_data::MINIBOSS_RADIANCE;
+const MB_ALLEVIATION: &crate::ScriptData = &crate::roshan_data::MINIBOSS_ALLEVIATION;
+
+/// Ticks after the horn when the Tormentor first spawns: 15:00 (`dota_tormentor_spawn_time` 900; PN 7.42).
+pub const TORMENTOR_SPAWN_AFTER_HORN: u32 = 15 * 60 * rules::TICKS_PER_SECOND;
+/// Deterministic respawn delay after each Tormentor death: 10:00 (`dota_tormentor_respawn_time_base` 600).
+pub const TORMENTOR_RESPAWN_TICKS: u32 = 10 * 60 * rules::TICKS_PER_SECOND;
+/// Ticks after a day/night transition before a living Tormentor relocates between chasms (3.4 s = 102 ticks).
+pub const TORMENTOR_RELOCATE_DELAY_TICKS: u32 = 102;
+/// Period of each Tormentor minute-scaling step from the horn: 60 s.
+pub const TORMENTOR_UPGRADE_PERIOD_TICKS: u32 = 60 * rules::TICKS_PER_SECOND;
+
+/// Base Unyielding Shield capacity (`damage_absorb` 4000).
+pub const TORMENTOR_SHIELD_BASE: i32 = MB_SHIELD.first("damage_absorb").int();
+/// Bonus Unyielding Shield capacity per minute interval (`absorb_bonus_per_interval` 50).
+pub const TORMENTOR_SHIELD_PER_INTERVAL: i32 = MB_SHIELD.first("absorb_bonus_per_interval").int();
+/// Base Unyielding Shield regeneration per second (`regen_per_second` 20).
+pub const TORMENTOR_SHIELD_REGEN_BASE: i32 = MB_SHIELD.first("regen_per_second").int();
+/// Bonus Unyielding Shield regeneration per second per minute interval (`regen_bonus_per_interval` 5).
+pub const TORMENTOR_SHIELD_REGEN_PER_INTERVAL: i32 =
+    MB_SHIELD.first("regen_bonus_per_interval").int();
+
+/// Base Reflect share in per-mille (`passive_reflection_pct` 15% = 150).
+pub const TORMENTOR_REFLECT_BASE_PERMILLE: i32 = MB_REFLECT.first("passive_reflection_pct").0 / 100;
+/// Bonus Reflect share per minute interval in per-mille (`passive_reflection_bonus_per_interval` 1.5% = 15).
+pub const TORMENTOR_REFLECT_PER_INTERVAL_PERMILLE: i32 =
+    MB_REFLECT.first("passive_reflection_bonus_per_interval").0 / 100;
+/// Bonus Reflect share per prior Tormentor death in per-mille (`passive_reflection_bonus_per_kill` 5% = 50).
+pub const TORMENTOR_REFLECT_PER_KILL_PERMILLE: i32 =
+    MB_REFLECT.first("passive_reflection_bonus_per_kill").0 / 100;
+/// Maximum kill-scaled Reflect bonus in per-mille (`passive_reflection_max_from_kills` 30% = 300).
+pub const TORMENTOR_REFLECT_MAX_KILL_PERMILLE: i32 =
+    MB_REFLECT.first("passive_reflection_max_from_kills").0 / 100;
+/// Nominal radius around the Tormentor within which heroes split reflected damage (`radius` 1200).
+pub const TORMENTOR_REFLECT_RADIUS: i32 = MB_REFLECT.first("radius").int();
+/// Multiplier applied to the per-hero reflected share dealt to nearby illusions (PN 7.33 / 7.33b: 200%).
+pub const TORMENTOR_REFLECT_ILLUSION_MULT: i32 = 2;
+
+/// Nominal radius of The Shining (`miniboss_radiance` `aura_radius` 1000).
+pub const TORMENTOR_SHINING_RADIUS: i32 = MB_RADIANCE.first("aura_radius").int();
+/// Base raw magical DPS of The Shining (`aura_damage` 20).
+pub const TORMENTOR_SHINING_BASE_DPS: i32 = MB_RADIANCE.first("aura_damage").int();
+/// Additional raw magical DPS of The Shining per elapsed minute (`aura_damage_per_upgrade` 2).
+pub const TORMENTOR_SHINING_DPS_PER_INTERVAL: i32 =
+    MB_RADIANCE.first("aura_damage_per_upgrade").int();
+/// Pulse cadence of The Shining (`aura_interval` 0.2 s = 6 ticks).
+pub const TORMENTOR_SHINING_INTERVAL_TICKS: u32 =
+    (MB_RADIANCE.first("aura_interval").0 as u32 * rules::TICKS_PER_SECOND) / 1000;
+/// Combat activity window of The Shining after taking damage (`attack_timer_duration` 10 s + 14-tick linger = 314 ticks, cleared at +315).
+pub const TORMENTOR_SHINING_ACTIVE_TICKS: u16 =
+    (MB_RADIANCE.first("attack_timer_duration").int() as u32 * rules::TICKS_PER_SECOND + 14) as u16;
+/// Initial Shining phase carrying the 2-tick aura attachment delay so the first pulse lands at `+8` ticks.
+pub const TORMENTOR_SHINING_PHASE_INIT: i16 = -102;
+/// Per-tick Shining phase step (`51 / 305` pulses per tick: 52 pulses across `+8..=+313`).
+pub const TORMENTOR_SHINING_PHASE_STEP: i16 = 51;
+/// Phase threshold per Shining pulse (`305 / 51 ≈ 5.98` ticks: 52 pulses, first `+8`, last `+313`, intermediate ticks within ±1 of live float jitter).
+pub const TORMENTOR_SHINING_PHASE_PERIOD: i16 = 305;
+
+/// Nominal radius of post-death Alleviation (`miniboss_alleviation` `radius` 900).
+pub const TORMENTOR_ALLEVIATION_RADIUS: i32 = MB_ALLEVIATION.first("radius").int();
+/// Duration of post-death Alleviation emitter (`aura_duration` 15 s = 450 ticks).
+pub const TORMENTOR_ALLEVIATION_DURATION_TICKS: u16 =
+    (MB_ALLEVIATION.first("aura_duration").int() as u32 * rules::TICKS_PER_SECOND) as u16;
+/// Standard 0.5 s (15-tick) aura linger on `modifier_miniboss_alleviation_active`.
+pub const TORMENTOR_ALLEVIATION_LINGER_TICKS: u32 = rules::TICKS_PER_SECOND / 2;
+/// Maximum-health regeneration per second granted by Alleviation in milli-percent (`hp_restoration_pct` 2.25% = 2250).
+pub const TORMENTOR_ALLEVIATION_REGEN_MILLI_PCT: i32 = MB_ALLEVIATION.first("hp_restoration_pct").0;
+
+/// Base unreliable gold per non-Shard player on Tormentor death (125 on 1st kill, +50 per later kill).
+pub const TORMENTOR_KILL_GOLD_BASE: i32 = 125;
+/// Additional unreliable gold per prior Tormentor kill paid to non-Shard recipients on 2nd+ kills.
+pub const TORMENTOR_KILL_GOLD_PER_PRIOR_FALL: i32 = 50;
+/// Unreliable gold per player on 2nd+ Tormentor kills when all teammates already hold Aghanim's Shard.
+pub const TORMENTOR_ALL_SHARDED_GOLD: i32 = 415;
+
+/// Dota's Tormentor chasms, southeast by day and northwest by night.
+pub use crate::map_data::{TORMENTOR_DAY_CHASM, TORMENTOR_NIGHT_CHASM};
+
+/// The Tormentor (`npc_dota_miniboss`): immobile ancient boss with 1 HP, 20 HP/s base regen,
+/// 20 armor (floored at 0), 55% magic resistance, 0% status resistance, and no attack.
+pub const TORMENTOR: UnitDef = UnitDef {
+    kind: UnitKind::Tormentor,
+    forced_move_immune: true,
+    base_level: 1,
+    max_hp: MB_UNIT.first("StatusHealth").int(),
+    hp_regen: Fixed::from_ratio(
+        MB_UNIT.first("StatusHealthRegen").int(),
+        rules::TICKS_PER_SECOND as i32,
+    ),
+    armor: MB_UNIT.first("ArmorPhysical").int(),
+    min_armor: Some(0),
+    magic_resist_pct: MB_UNIT.first("MagicalResistance").int(),
+    move_speed: MB_UNIT.first("MovementSpeed").int(),
+    day_vision: MB_UNIT.first("VisionDaytimeRange").int(),
+    night_vision: MB_UNIT.first("VisionNighttimeRange").int(),
+    collision: rules::HERO_COLLISION,
+    bound: rules::HERO_BOUND,
+    ancient: MB_UNIT.first("IsAncient").int() != 0,
+    ..BARE_UNIT
+};
+
+/// Tormentor's passive `miniboss_unyielding_shield`.
+pub const MINIBOSS_UNYIELDING_SHIELD_DEF: AbilityDef = AbilityDef {
+    id: AbilityId::MINIBOSS_UNYIELDING_SHIELD,
+    key: "miniboss_unyielding_shield",
+    max_level: 1,
+    passive: true,
+    granted_at: Some(1),
+    procs_magic_stick: false,
+    ..BARE_ABILITY
+};
+
+/// Tormentor's passive `miniboss_reflect`.
+pub const MINIBOSS_REFLECT_DEF: AbilityDef = AbilityDef {
+    id: AbilityId::MINIBOSS_REFLECT,
+    key: "miniboss_reflect",
+    max_level: 1,
+    passive: true,
+    granted_at: Some(1),
+    procs_magic_stick: false,
+    ..BARE_ABILITY
+};
+
+/// Tormentor's passive `miniboss_radiance` (The Shining).
+pub const MINIBOSS_RADIANCE_DEF: AbilityDef = AbilityDef {
+    id: AbilityId::MINIBOSS_RADIANCE,
+    key: "miniboss_radiance",
+    max_level: 1,
+    passive: true,
+    granted_at: Some(1),
+    procs_magic_stick: false,
+    ..BARE_ABILITY
+};
+
+/// Tormentor's passive `miniboss_alleviation` (Alleviation).
+pub const MINIBOSS_ALLEVIATION_DEF: AbilityDef = AbilityDef {
+    id: AbilityId::MINIBOSS_ALLEVIATION,
+    key: "miniboss_alleviation",
+    max_level: 1,
+    passive: true,
+    granted_at: Some(1),
+    procs_magic_stick: false,
+    ..BARE_ABILITY
+};
+
+/// Whole minute intervals elapsed since the horn for Tormentor recovery, Reflect, and Shining scaling.
+pub const fn tormentor_intervals(clock: u32, schedule: rules::Schedule) -> u32 {
+    clock.saturating_sub(schedule.horn) / TORMENTOR_UPGRADE_PERIOD_TICKS
+}
+
+/// Clock-continuous Unyielding Shield capacity `4000 + 50 * elapsed_ticks / (60 * 30)`.
+pub const fn tormentor_shield_cap_fixed(clock: u32, schedule: rules::Schedule) -> Fixed {
+    let elapsed = clock.saturating_sub(schedule.horn) as i64;
+    let bonus_raw = (elapsed * TORMENTOR_SHIELD_PER_INTERVAL as i64 * Fixed::ONE.raw as i64)
+        / TORMENTOR_UPGRADE_PERIOD_TICKS as i64;
+    Fixed {
+        raw: Fixed::from_int(TORMENTOR_SHIELD_BASE).raw + bonus_raw as i32,
+    }
+}
+
+/// Unyielding Shield regeneration per second after `intervals` completed minutes from the horn.
+pub const fn tormentor_shield_regen_per_sec(intervals: u32) -> i32 {
+    TORMENTOR_SHIELD_REGEN_BASE + TORMENTOR_SHIELD_REGEN_PER_INTERVAL * intervals as i32
+}
+
+/// Raw magical damage pool emitted per 0.2 s pulse of The Shining after `intervals` completed minutes.
+pub const fn tormentor_shining_pulse_pool(intervals: u32) -> Fixed {
+    let dps = TORMENTOR_SHINING_BASE_DPS + TORMENTOR_SHINING_DPS_PER_INTERVAL * intervals as i32;
+    Fixed::from_ratio(
+        dps * TORMENTOR_SHINING_INTERVAL_TICKS as i32,
+        rules::TICKS_PER_SECOND as i32,
+    )
+}
+
+/// Passive reflection share in per-mille (`1000` = `100%`) at `intervals` minutes and `prior_kills`.
+pub const fn tormentor_reflect_permille(intervals: u32, prior_kills: u32) -> i32 {
+    let raw_kill = TORMENTOR_REFLECT_PER_KILL_PERMILLE * prior_kills as i32;
+    let kill_bonus = if raw_kill > TORMENTOR_REFLECT_MAX_KILL_PERMILLE {
+        TORMENTOR_REFLECT_MAX_KILL_PERMILLE
+    } else {
+        raw_kill
+    };
+    TORMENTOR_REFLECT_BASE_PERMILLE
+        + TORMENTOR_REFLECT_PER_INTERVAL_PERMILLE * intervals as i32
+        + kill_bonus
+}
+
+/// Unreliable gold paid to each non-Shard recipient on the `falls`-th Tormentor kill (`falls >= 1`).
+pub const fn tormentor_kill_gold(falls: u32) -> i32 {
+    TORMENTOR_KILL_GOLD_BASE + TORMENTOR_KILL_GOLD_PER_PRIOR_FALL * falls.saturating_sub(1) as i32
+}

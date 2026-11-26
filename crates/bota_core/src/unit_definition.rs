@@ -49,6 +49,7 @@ pub fn unit_definition(map: &MapDef, unit: UnitIdentity) -> Option<&'static Unit
         UnitKind::Watcher => &crate::WATCHER,
         UnitKind::Shrine => &crate::SHRINE,
         UnitKind::TwinGate => &crate::TWIN_GATE,
+        UnitKind::Tormentor => &crate::TORMENTOR,
         _ => return None,
     })
 }

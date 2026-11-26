@@ -4261,6 +4261,16 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     from(&ITEM_RECIPE_METEOR_HAMMER),
     from(&ITEM_RECIPE_STARFORGE),
     from(&ITEM_RECIPE_MJOLLNIR),
+    ItemDef {
+        aim: Some(Aim::Own),
+        spends: Spends::One,
+        immediate: true,
+        limits: ITEM_HORN_OF_BATTLE_GREATER.limits,
+        effect: UseSpec::GreaterHorn {
+            mega_waves: byte(&ITEM_HORN_OF_BATTLE_GREATER, "mega_waves"),
+        },
+        ..from(&ITEM_HORN_OF_BATTLE_GREATER)
+    },
 ];
 
 const fn berserkers_sabatons(move_speed_key: &str) -> Carried {

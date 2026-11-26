@@ -316,6 +316,7 @@ impl World {
             } => self.begin_meteor(user, item, target, radius, impact_hp_pct, reach),
             UseSpec::StaticCharge => self.cast_static_charge(user, target, reach),
             UseSpec::RapierToggle => self.toggle_rapier(user, slot),
+            UseSpec::GreaterHorn { mega_waves } => self.spawn_greater_horn_waves(user, mega_waves),
             UseSpec::NeutralActive => self.use_neutral_active(user, item, target, reach),
         }
     }

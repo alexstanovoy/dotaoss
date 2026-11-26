@@ -663,7 +663,9 @@ impl OrderContext<'_> {
                     },
                 );
             }
-            if !kind_def(mark.kind).creep || mark.kind == UnitKind::Roshan {
+            if !kind_def(mark.kind).creep
+                || matches!(mark.kind, UnitKind::Roshan | UnitKind::Tormentor)
+            {
                 return Some(Verdict::Illegal(RejectReason::WrongTargetKind));
             }
         }

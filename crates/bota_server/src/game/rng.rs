@@ -67,6 +67,10 @@ pub enum Purpose {
     SoulAssumption = 26,
     /// Oracle draws a new Tarot Card.
     DivinersDeck = 27,
+    /// Which of the two lowest-net-worth unsharded allies receives a Tormentor's Shard.
+    Tormentor = 28,
+    /// Flagbearer slot selection for Greater Horn of Battle waves.
+    GreaterHorn = 29,
 }
 
 /// The purposes with a stream of the match as a whole, whose draws the
@@ -174,6 +178,26 @@ impl MatchRng {
         );
         let impact = (u128::from(tick) << 32) | u128::from(target.idx);
         stream.inner.set_word_pos(impact << 4);
+        stream
+    }
+
+    /// A fresh stream for selecting the Aghanim's Shard recipient on the `falls`-th Tormentor kill.
+    pub fn for_tormentor(&self, falls: u32) -> Stream {
+        open_stream(
+            self.seed,
+            ((Purpose::Tormentor as u64) << PURPOSE_SHIFT) | u64::from(falls),
+        )
+    }
+
+    /// A fresh stream for Greater Horn of Battle flagbearer placement, isolated from `Purpose::Wave`.
+    pub fn for_greater_horn(&self, user: EntityId, tick: u32, step: u8) -> Stream {
+        let mut stream = open_stream(
+            self.seed,
+            ((Purpose::GreaterHorn as u64) << PURPOSE_SHIFT)
+                | (u64::from(user.idx) << UNIT_SHIFT)
+                | u64::from(step),
+        );
+        stream.inner.set_word_pos(u128::from(tick) << 4);
         stream
     }
 

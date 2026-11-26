@@ -345,6 +345,7 @@ impl World {
         self.carry_fights_on(entity);
         self.death_throes(entity);
         self.bury_lair(entity, killer);
+        self.bury_tormentor(entity, killer);
         self.feed_flesh_heaps(entity, credited_hero);
         self.feed_death_charges(entity);
         // Necromastery follows the physical OnDeath attacker; Flesh Heap follows credit.

@@ -578,6 +578,8 @@ pub enum UseSpec {
     StaticCharge,
     /// Divine Rapier 7.42 toggle between attack damage and spell amp + base damage.
     RapierToggle,
+    /// Greater Horn of Battle: summons Mega Creep wave(s) across the user's active lanes.
+    GreaterHorn { mega_waves: u8 },
     /// Neutral artifact active dispatched by `ItemId` in the server neutral-item runtime.
     NeutralActive,
 }

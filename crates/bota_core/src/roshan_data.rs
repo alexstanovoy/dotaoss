@@ -61,6 +61,31 @@ pub const BANNER_UNIT: ScriptData = ScriptData {
         ("show_occluded_outline", &[Dec(1000)]),
     ],
 };
+pub const MINIBOSS_UNIT: ScriptData = ScriptData {
+    key: "npc_dota_miniboss",
+    values: &[
+        ("ModelScale", &[Dec(700)]),
+        ("Level", &[Dec(30000)]),
+        ("IsAncient", &[Dec(1000)]),
+        ("CanBeDominated", &[Dec(0)]),
+        ("NeutralIgnore", &[Dec(1000)]),
+        ("ArmorPhysical", &[Dec(20000)]),
+        ("MagicalResistance", &[Dec(55000)]),
+        ("BountyXP", &[Dec(0)]),
+        ("BountyGoldMin", &[Dec(0)]),
+        ("BountyGoldMax", &[Dec(0)]),
+        ("RingRadius", &[Dec(110000)]),
+        ("HealthBarOffset", &[Dec(400000)]),
+        ("MovementSpeed", &[Dec(0)]),
+        ("StatusHealth", &[Dec(1000)]),
+        ("StatusHealthRegen", &[Dec(20000)]),
+        ("StatusMana", &[Dec(0)]),
+        ("StatusManaRegen", &[Dec(0)]),
+        ("VisionDaytimeRange", &[Dec(1200000)]),
+        ("VisionNighttimeRange", &[Dec(1200000)]),
+        ("HasInventory", &[Dec(1000)]),
+    ],
+};
 pub const ROSHAN_DEVOTION: ScriptData = ScriptData {
     key: "roshan_devotion",
     values: &[("radius", &[Dec(5000)]), ("slow_resistance", &[Dec(25000)])],
@@ -144,5 +169,53 @@ pub const ROSHAN_GRAB: ScriptData = ScriptData {
         ("stun_duration", &[Dec(1000)]),
         ("max_interrupt_count", &[Dec(5000)]),
         ("AbilityCastBackswing", &[Dec(530)]),
+    ],
+};
+// Raw `status_resistance 25` below is unused in build 6997 (live SR is 0%).
+pub const MINIBOSS_UNYIELDING_SHIELD: ScriptData = ScriptData {
+    key: "miniboss_unyielding_shield",
+    values: &[
+        ("MaxLevel", &[Dec(1000)]),
+        ("damage_absorb", &[Dec(4000000)]),
+        ("absorb_bonus_per_interval", &[Dec(50000)]),
+        ("regen_per_second", &[Dec(20000)]),
+        ("regen_bonus_per_interval", &[Dec(5000)]),
+        ("status_resistance", &[Dec(25000)]),
+    ],
+};
+pub const MINIBOSS_REFLECT: ScriptData = ScriptData {
+    key: "miniboss_reflect",
+    values: &[
+        ("MaxLevel", &[Dec(1000)]),
+        ("passive_reflection_pct", &[Dec(15000)]),
+        ("passive_reflection_bonus_per_interval", &[Dec(1500)]),
+        ("passive_reflection_bonus_per_kill", &[Dec(5000)]),
+        ("passive_reflection_max_from_kills", &[Dec(30000)]),
+        ("passive_reflection_base", &[Dec(0)]),
+        ("passive_reflection_base_per_interval", &[Dec(0)]),
+        ("radius", &[Dec(1200000)]),
+        ("speed", &[Dec(700000)]),
+        ("wave_interval", &[Dec(1000)]),
+        ("preview_duration", &[Dec(800)]),
+    ],
+};
+pub const MINIBOSS_RADIANCE: ScriptData = ScriptData {
+    key: "miniboss_radiance",
+    values: &[
+        ("MaxLevel", &[Dec(1000)]),
+        ("aura_radius", &[Dec(1000000)]),
+        ("aura_damage", &[Dec(20000)]),
+        ("aura_damage_per_upgrade", &[Dec(2000)]),
+        ("aura_interval", &[Dec(200)]),
+        ("attack_timer_duration", &[Dec(10000)]),
+    ],
+};
+pub const MINIBOSS_ALLEVIATION: ScriptData = ScriptData {
+    key: "miniboss_alleviation",
+    values: &[
+        ("MaxLevel", &[Dec(1000)]),
+        ("aura_duration", &[Dec(15000)]),
+        ("hp_restoration_pct", &[Dec(2250)]),
+        ("radius", &[Dec(900000)]),
     ],
 };

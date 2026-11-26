@@ -507,6 +507,7 @@ impl World {
             is_friendly && !self.blocks_ally_targeting(on)
         } else {
             bota_core::kind_def(kind).creep
+                && !matches!(kind, UnitKind::Roshan | UnitKind::Tormentor)
         };
         if !valid {
             return false;

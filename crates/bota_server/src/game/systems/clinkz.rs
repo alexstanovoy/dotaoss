@@ -293,7 +293,7 @@ impl World {
         let cap = self.ab_int(caster, &CLINKZ_DEATH_PACT, "creep_level", level);
         self.def.get(target).is_some_and(|Def(unit)| {
             bota_core::kind_def(unit.kind).creep
-                && unit.kind != UnitKind::Roshan
+                && !matches!(unit.kind, UnitKind::Roshan | UnitKind::Tormentor)
                 && i32::from(
                     self.level
                         .get(target)

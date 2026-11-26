@@ -846,6 +846,7 @@ impl World {
 
     fn try_shatter_unit(&mut self, target: Entity) {
         if !self.alive(target)
+            || self.kind.get(target) == Some(&bota_proto::UnitKind::Tormentor)
             || self
                 .stats
                 .get(target)

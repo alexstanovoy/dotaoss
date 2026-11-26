@@ -375,6 +375,10 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     fleeting(233, "modifier_item_mjollnir_static"),
     fleeting(234, "modifier_item_consecrated_wraps_speed_buff"),
     dispellable_debuff(235, "modifier_item_starforge_frostfire_burn"),
+    buff(966, "modifier_miniboss_unyielding_shield"),
+    buff(967, "modifier_miniboss_reflect"),
+    buff(968, "modifier_miniboss_alleviation_active"),
+    buff(969, "modifier_miniboss_radiance"),
 ];
 
 const fn hero_effect_count() -> usize {

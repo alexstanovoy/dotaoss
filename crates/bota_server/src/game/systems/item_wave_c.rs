@@ -324,11 +324,11 @@ impl World {
                 push_ticks,
                 ..
             } => {
-                let pushed = self.start_linear_push(user, item, on, None, push_length, push_ticks);
+                let accepted = self.apply_force_staff_push(user, item, on, push_length, push_ticks);
                 // Dota 7.42: Caduceus active Force Push immediately applies enemy 175 magic damage
                 // + 2.0s slow OR self/ally 200 heal + 2.0s haste without touching the 8.0s passive
                 // spell_proc_cooldowns.
-                if pushed
+                if accepted
                     && item == ItemId::CADUCEUS
                     && let Some(spec) = item_def(item).and_then(|d| d.spell_cast_proc)
                 {
@@ -385,7 +385,7 @@ impl World {
                         }
                     }
                 }
-                pushed
+                accepted
             }
             ForceKind::Pike {
                 push_length,
@@ -469,6 +469,22 @@ impl World {
                 true
             }
         }
+    }
+
+    /// Applies Force Staff / Caduceus push; a forced-move-immune Tormentor still accepts the cast
+    /// (spending mana and starting cooldown) with zero displacement.
+    fn apply_force_staff_push(
+        &mut self,
+        user: Entity,
+        item: ItemId,
+        on: Entity,
+        push_length: i32,
+        push_ticks: u32,
+    ) -> bool {
+        if self.start_linear_push(user, item, on, None, push_length, push_ticks) {
+            return true;
+        }
+        self.kind.get(on) == Some(&bota_proto::UnitKind::Tormentor)
     }
 
     pub(crate) fn start_linear_push(

@@ -372,6 +372,10 @@ const SYSTEM_ABILITIES: &[AbilityDef] = &[
     objective::CAPTURE,
     objective::LAMP_USE,
     objective::TWIN_GATE_WARP,
+    objective::MINIBOSS_UNYIELDING_SHIELD_DEF,
+    objective::MINIBOSS_REFLECT_DEF,
+    objective::MINIBOSS_RADIANCE_DEF,
+    objective::MINIBOSS_ALLEVIATION_DEF,
     // Burst and Shield are Dota's DOTA_ABILITY_BEHAVIOR_IMMEDIATE
     // (`courier_burst`, `courier_shield`): they break off nothing.
     AbilityDef {

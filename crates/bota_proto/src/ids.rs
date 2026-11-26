@@ -1641,6 +1641,14 @@ impl AbilityId {
     pub const CLOAK_STONE_FORM: AbilityId = AbilityId(816);
     /// A Familiar's command to return to its owner after a delay.
     pub const SUMMON_FAMILIARS_RECALL: AbilityId = AbilityId(817);
+    /// Tormentor's Unyielding Shield (`miniboss_unyielding_shield`).
+    pub const MINIBOSS_UNYIELDING_SHIELD: AbilityId = AbilityId(818);
+    /// Tormentor's Reflect (`miniboss_reflect`).
+    pub const MINIBOSS_REFLECT: AbilityId = AbilityId(819);
+    /// Tormentor's The Shining (`miniboss_radiance`).
+    pub const MINIBOSS_RADIANCE: AbilityId = AbilityId(820);
+    /// Tormentor's Alleviation (`miniboss_alleviation`).
+    pub const MINIBOSS_ALLEVIATION: AbilityId = AbilityId(821);
 }
 
 /// Selects one purchasable item.
@@ -1918,6 +1926,8 @@ impl ItemId {
     pub const RAPIER: ItemId = ItemId(349);
     /// Eldwurm's Edda, granted by Winter Wyvern's innate.
     pub const ELDWURMS_EDDA: ItemId = ItemId(361);
+    /// Greater Horn of Battle (`item_horn_of_battle_greater`), dropped by Tormentors.
+    pub const HORN_OF_BATTLE_GREATER: ItemId = ItemId(362);
 }
 
 /// What did something: the ability or the item a unit used, as Dota's combat
@@ -3575,6 +3585,14 @@ impl EffectId {
     pub const VISAGE_ARMOR_REDUCTION: EffectId = EffectId(964);
     /// Enchant Remnant on an enemy hero.
     pub const EARTH_SPIRIT_PETRIFIED_ENEMY: EffectId = EffectId(965);
+    /// Tormentor's Unyielding Shield (`modifier_miniboss_unyielding_shield`).
+    pub const MINIBOSS_UNYIELDING_SHIELD: EffectId = EffectId(966);
+    /// Tormentor's Reflect (`modifier_miniboss_reflect`).
+    pub const MINIBOSS_REFLECT: EffectId = EffectId(967);
+    /// Tormentor's post-death Alleviation regen aura (`modifier_miniboss_alleviation_active`).
+    pub const MINIBOSS_ALLEVIATION_ACTIVE: EffectId = EffectId(968);
+    /// Tormentor's The Shining aura (`modifier_miniboss_radiance`).
+    pub const MINIBOSS_RADIANCE: EffectId = EffectId(969);
 }
 
 /// An index into a unit's ability slots, as listed in
@@ -3676,6 +3694,8 @@ pub enum UnitKind {
     /// A Twin Gate (`npc_dota_unit_twin_gate`): an invulnerable portal any
     /// unit channels at to be carried to the other gate.
     TwinGate,
+    /// A Tormentor (`npc_dota_miniboss`): an immobile ancient boss in the corner chasm.
+    Tormentor,
 }
 
 /// How strong a lane creep spawned: Dota's plain, super and mega creeps, each a unit of its own

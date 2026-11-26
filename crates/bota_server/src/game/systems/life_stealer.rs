@@ -180,7 +180,10 @@ impl World {
     }
 
     fn feast_attack_target(&self, attacker: Entity, target: Entity) -> bool {
-        self.kind.get(target) != Some(&UnitKind::Roshan) && self.proc_target(attacker, target)
+        !matches!(
+            self.kind.get(target),
+            Some(UnitKind::Roshan | UnitKind::Tormentor)
+        ) && self.proc_target(attacker, target)
     }
 
     /// E — Feast bonus physical attack damage (`hp_damage_percent`% of target's max HP).

@@ -589,6 +589,19 @@ fn objectives(out: &mut String, e: &[Value]) -> Result<(), String> {
         );
     }
     out.push_str("];\n");
+    runes_and_bosses(out, e)
+}
+
+fn named_target<'a>(e: &'a [Value], name: &str) -> Result<Entity<'a>, String> {
+    let mut found = e.iter().map(Entity).filter(|ent| ent.name() == name);
+    let first = found.next().ok_or(format!("no entity named {name}"))?;
+    match found.next() {
+        None => Ok(first),
+        Some(_) => Err(format!("two entities named {name}")),
+    }
+}
+
+fn runes_and_bosses(out: &mut String, e: &[Value]) -> Result<(), String> {
     out.push_str("\n/// Where runes appear: the river's power-up spots, then each side's jungle Bounty spot.\npub const DOTA_RUNE_SPOTS: [RuneSpot; 4] = [\n");
     let rivers: Vec<Entity> = of_class(e, "dota_item_rune_spawner_powerup").collect();
     let jungles: Vec<Entity> = of_class(e, "dota_item_rune_spawner_bounty").collect();
@@ -632,6 +645,30 @@ fn objectives(out: &mut String, e: &[Value]) -> Result<(), String> {
             point_of(spot)?
         );
     }
+    for (name, constant, what) in [
+        (
+            "miniboss_location_1",
+            "TORMENTOR_DAY_CHASM",
+            "Tormentor's chasm by day, bottom-right corner.",
+        ),
+        (
+            "miniboss_location_2",
+            "TORMENTOR_NIGHT_CHASM",
+            "Tormentor's chasm by night, top-left corner.",
+        ),
+    ] {
+        let spot = named_target(e, name)?;
+        let _ = write!(
+            out,
+            "\n/// {what}\n{}pub const {constant}: Vec2 = {};\n",
+            cite(spot),
+            point_of(spot)?
+        );
+    }
+    base_blockers(out, e)
+}
+
+fn base_blockers(out: &mut String, e: &[Value]) -> Result<(), String> {
     out.push_str("\n/// The permanent base exits that let their own side through.\npub const DOTA_BASE_BLOCKERS: [BaseBlockerDef; 4] = [\n");
     let blockers: Vec<Entity> = of_class(e, "npc_dota_base_blocker").collect();
     count(&blockers, 4, "base blockers")?;

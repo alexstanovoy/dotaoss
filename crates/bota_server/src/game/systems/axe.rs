@@ -325,7 +325,7 @@ impl World {
             .talented(caster, rules::CULLING_BLADE_DAMAGE_VALUE, level)
             .int();
         let hp = self.health.get(on).map_or(Fixed::ZERO, |h| h.hp);
-        if hp > Fixed::from_int(threshold) {
+        if hp > Fixed::from_int(threshold) || self.kind.get(on) == Some(&UnitKind::Tormentor) {
             let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure);
             self.push_piercing_spell_hit(
                 Some(caster),

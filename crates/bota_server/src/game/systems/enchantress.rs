@@ -100,7 +100,9 @@ pub(crate) fn rabblerouser_damage_amp(
     else {
         return 0;
     };
-    if attacker_team == target_team || attacker_kind == UnitKind::Roshan {
+    if attacker_team == target_team
+        || matches!(attacker_kind, UnitKind::Roshan | UnitKind::Tormentor)
+    {
         return 0;
     }
     let wild = attacker_kind == UnitKind::CreepNeutral && attacker_team == Team::Neutral;
@@ -261,7 +263,7 @@ impl World {
         if kind == UnitKind::Hero && !self.wears_illusion(on) {
             return true;
         }
-        if kind == UnitKind::Roshan
+        if matches!(kind, UnitKind::Roshan | UnitKind::Tormentor)
             || (!self.wears_illusion(on)
                 && (!kind_def(kind).creep || self.is_crystal_clone_entity(on)))
         {
@@ -615,10 +617,9 @@ impl World {
             .filter(|&u| {
                 u != uc.target
                     && self.alive(u)
-                    && self
-                        .kind
-                        .get(u)
-                        .is_some_and(|&k| kind_def(k).creep && k != UnitKind::Roshan)
+                    && self.kind.get(u).is_some_and(|&k| {
+                        kind_def(k).creep && !matches!(k, UnitKind::Roshan | UnitKind::Tormentor)
+                    })
                     && self.pos(u).is_some_and(|p| p.within(uc.to, radius))
             })
             .collect();

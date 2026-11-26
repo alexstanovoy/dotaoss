@@ -60,6 +60,8 @@ pub struct Stats {
     /// Base armor from hero base + agility (before item/aura/debuff bonus armor),
     /// pierced by effects like Drow Ranger's Marksmanship.
     pub base_armor: Fixed,
+    /// Minimum effective armor floor enforced on derived stats and physical mitigation.
+    pub min_armor: Option<Fixed>,
     /// Whether this unit stands on a Glacier hilltop (grants high-ground advantage).
     pub glacier_high_ground: bool,
     /// Magic resistance, in basis points where 10_000 keeps everything out,

@@ -627,6 +627,14 @@ pub const ROSHAN_DAY_PIT: Vec2 = Vec2::from_ints(6022, 11611);
 // roshan_location_1 [2699:28495]
 pub const ROSHAN_NIGHT_PIT: Vec2 = Vec2::from_ints(12076, 6451);
 
+/// Tormentor's chasm by day, bottom-right corner.
+// miniboss_location_1 [2699:29229]
+pub const TORMENTOR_DAY_CHASM: Vec2 = Vec2::from_ints(16960, 3008);
+
+/// Tormentor's chasm by night, top-left corner.
+// miniboss_location_2 [2699:29228]
+pub const TORMENTOR_NIGHT_CHASM: Vec2 = Vec2::from_ints(1536, 15552);
+
 /// The permanent base exits that let their own side through.
 pub const DOTA_BASE_BLOCKERS: [BaseBlockerDef; 4] = [
     // npc_dota_base_blocker [2699:28393]

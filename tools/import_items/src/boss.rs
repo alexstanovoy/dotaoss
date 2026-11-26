@@ -30,6 +30,11 @@ pub fn table(dota: Option<&Path>) -> Result<String, String> {
         "npc_dota_unit_roshans_banner",
         banner,
     )?;
+    let miniboss = units
+        .get("DOTAUnits")
+        .and_then(|u| u.get("npc_dota_miniboss"))
+        .ok_or("no miniboss unit")?;
+    crate::emit::script_row(&mut out, "MINIBOSS_UNIT", "npc_dota_miniboss", miniboss)?;
     let abilities = package.kv("scripts/npc/npc_abilities.txt")?;
     for (constant, key) in [
         ("ROSHAN_DEVOTION", "roshan_devotion"),
@@ -39,6 +44,10 @@ pub fn table(dota: Option<&Path>) -> Result<String, String> {
         ("ROSHAN_SLAM", "roshan_slam"),
         ("ROSHAN_REVENGEROAR", "roshan_revengeroar"),
         ("ROSHAN_GRAB", "roshan_grab_and_throw"),
+        ("MINIBOSS_UNYIELDING_SHIELD", "miniboss_unyielding_shield"),
+        ("MINIBOSS_REFLECT", "miniboss_reflect"),
+        ("MINIBOSS_RADIANCE", "miniboss_radiance"),
+        ("MINIBOSS_ALLEVIATION", "miniboss_alleviation"),
     ] {
         let ability = abilities
             .get("DOTAAbilities")
@@ -47,6 +56,13 @@ pub fn table(dota: Option<&Path>) -> Result<String, String> {
         let extra: Vec<(&str, &str)> = crate::neutral_overrides::ability_numbers(key)
             .map(|number| (number.name, number.levels))
             .collect();
+        // Note: `miniboss_unyielding_shield` carries a raw `status_resistance 25` key that
+        // build 6997 ignores at runtime (live Tormentor status resistance is 0%).
+        if constant == "MINIBOSS_UNYIELDING_SHIELD" {
+            out.push_str(
+                "// Raw `status_resistance 25` below is unused in build 6997 (live SR is 0%).\n",
+            );
+        }
         crate::emit::script_row_with(&mut out, constant, key, ability, &extra)?;
     }
     Ok(out)

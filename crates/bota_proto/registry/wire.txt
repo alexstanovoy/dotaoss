@@ -1015,3 +1015,4 @@ field WorldView 22 relocate_warnings: Vec<RelocateWarning>
 field RelocateWarning 0 destination: Vec2
 field RelocateWarning 1 ticks_left: u32
 field LairView 4 predicted_respawn_at: Option<u32>
+variant UnitKind 20 Tormentor

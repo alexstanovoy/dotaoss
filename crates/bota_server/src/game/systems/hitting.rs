@@ -533,12 +533,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             modifiers,
         );
         let mut stat = stat;
-        if fresh_cut != Fixed::ZERO {
-            stat.armor -= fresh_cut;
-            if let Some(current) = stats.get_mut(blow.target) {
-                current.armor = stat.armor;
-            }
-        }
+        apply_hit_armor_cut(&mut stat, stats, blow.target, fresh_cut);
         let tidebringer = if let Some(tide) = blow.tidebringer
             && let Some(source) = blow.source
             && abilities.get(source).is_some_and(|book| {
@@ -612,12 +607,12 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                 }
             }
             let delta_tenths = new_cut_tenths - prev_cut_tenths;
-            if delta_tenths != 0 {
-                stat.armor -= Fixed::from_ratio(delta_tenths, 10);
-                if let Some(current) = stats.get_mut(blow.target) {
-                    current.armor = stat.armor;
-                }
-            }
+            apply_hit_armor_cut(
+                &mut stat,
+                stats,
+                blow.target,
+                Fixed::from_ratio(delta_tenths, 10),
+            );
             if bonus_damage > 0 {
                 hits.push_back(Hit {
                     proc: None,
@@ -1514,25 +1509,24 @@ fn damage_immune(modifiers: Option<&crate::game::Modifiers>) -> bool {
     })
 }
 
-fn mitigated_damage<const AMPLIFIED: bool>(
-    (blow, shred_source): (Hit, Option<Entity>),
+fn apply_hit_armor_cut(stat: &mut Stats, stats: &mut Table<Stats>, target: Entity, cut: Fixed) {
+    if cut != Fixed::ZERO {
+        stat.armor -= cut;
+        if let Some(floor) = stat.min_armor {
+            stat.armor = stat.armor.max(floor);
+        }
+        if let Some(current) = stats.get_mut(target) {
+            current.armor = stat.armor;
+        }
+    }
+}
+
+fn converged_armor(
+    blow: Hit,
     stat: &Stats,
-    on_it: Option<&mut Modifiers>,
-    blocked_off: i32,
-    skip_barriers: bool,
-    ink_cut: i32,
-) -> (i32, i32, bool) {
-    let precision = damage_precision(blow);
-    let amount = subtract_whole_damage(
-        cut_ink_trail(dealt::<AMPLIFIED>(blow, on_it.as_deref()), ink_cut),
-        blocked_off,
-        precision,
-    );
-    let protected = on_it.as_deref().is_some_and(|on_it| {
-        on_it
-            .active()
-            .any(|held| held.kind == ModifierKind::BackdoorProtection)
-    });
+    shred_source: Option<Entity>,
+    on_it: Option<&Modifiers>,
+) -> Fixed {
     let mut armor = if blow.kind == DamageKind::Physical
         && matches!(
             blow.effect,
@@ -1550,7 +1544,7 @@ fn mitigated_damage<const AMPLIFIED: bool>(
         && blow.kind == DamageKind::Physical
         && armor > Fixed::ZERO
         && shred_source.is_some()
-        && let Some(mods) = on_it.as_deref()
+        && let Some(mods) = on_it
     {
         let shred_pct: u16 = mods
             .active()
@@ -1572,6 +1566,32 @@ fn mitigated_damage<const AMPLIFIED: bool>(
             };
         }
     }
+    if let Some(floor) = stat.min_armor {
+        armor = armor.max(floor);
+    }
+    armor
+}
+
+fn mitigated_damage<const AMPLIFIED: bool>(
+    (blow, shred_source): (Hit, Option<Entity>),
+    stat: &Stats,
+    on_it: Option<&mut Modifiers>,
+    blocked_off: i32,
+    skip_barriers: bool,
+    ink_cut: i32,
+) -> (i32, i32, bool) {
+    let precision = damage_precision(blow);
+    let amount = subtract_whole_damage(
+        cut_ink_trail(dealt::<AMPLIFIED>(blow, on_it.as_deref()), ink_cut),
+        blocked_off,
+        precision,
+    );
+    let protected = on_it.as_deref().is_some_and(|on_it| {
+        on_it
+            .active()
+            .any(|held| held.kind == ModifierKind::BackdoorProtection)
+    });
+    let armor = converged_armor(blow, stat, shred_source, on_it.as_deref());
     let unshielded = if !blow.removal
         && !skip_barriers
         && !stat.glyph

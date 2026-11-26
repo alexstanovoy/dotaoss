@@ -440,6 +440,9 @@ world_tables! {
         /// Active Terrorblade Terror Wave rings and Reflection illusion links.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub terrorblade: crate::game::TerrorbladeState = crate::game::TerrorbladeState::default();
+        /// Tormentor lifecycle, Unyielding Shield, The Shining, and post-death Alleviation state.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub tormentor: crate::game::TormentorState = crate::game::TormentorState::default();
     }
 
     body {
@@ -1145,6 +1148,7 @@ impl World {
         self.teardown_terrorblade(entity, full);
         self.teardown_earth_spirit(entity, full);
         self.teardown_visage(entity, full);
+        self.teardown_tormentor(entity, reason);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1670,6 +1674,7 @@ impl World {
         self.spawn_waves();
         self.fill_camps();
         self.tick_lairs();
+        self.tick_tormentor();
         self.tick_runes();
         self.tick_shrines();
         self.tick_pools();
@@ -2271,6 +2276,7 @@ impl World {
         self.on_damage_batrider(&felt);
         self.on_damage_treant(&felt);
         self.return_active_damage(&felt);
+        self.on_damage_tormentor(&felt);
         self.on_damage_item_wave_e(&felt);
         self.on_damage_kraken_shell(&felt);
         self.on_damage_bristleback(&felt);
@@ -2286,6 +2292,7 @@ impl World {
             let followups = self.feel_hits();
             self.record_lvl_pain_damage(&followups);
             self.on_damage_batrider(&followups);
+            self.on_damage_tormentor(&followups);
             felt.extend(followups);
         }
         self.on_damage_ancient_apparition(&felt);

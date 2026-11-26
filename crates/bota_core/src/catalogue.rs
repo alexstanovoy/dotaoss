@@ -605,6 +605,7 @@ impl Fnv {
                 opt projectile_speed |h, speed| h.int(speed as i64),
                 enemy_grants => |h| fnv_slice!(h, enemy_grants, |h, g| h.u64(*g as u64)),
             }),
+            GreaterHorn(69) { u64 mega_waves },
         })
     }
 }
@@ -689,6 +690,10 @@ mod digest_pin_tests {
             Catalogue::first(361).expect("361 items").prefix().digest,
             0x3ee0_7a32_f1b0_03b8,
         );
-        assert_eq!(Catalogue::FULL.prefix().digest, 0xc79a_e1b1_b0a0_316e);
+        assert_eq!(
+            Catalogue::first(362).expect("362 items").prefix().digest,
+            0xc79a_e1b1_b0a0_316e,
+        );
+        assert_eq!(Catalogue::FULL.prefix().digest, 0x90f9_4c01_2057_2c3b);
     }
 }

@@ -221,3 +221,4 @@ mod zeus;
 
 mod roshan;
 mod roshan_loot;
+mod tormentor;

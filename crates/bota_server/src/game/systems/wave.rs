@@ -28,37 +28,91 @@ impl World {
     /// Puts wave `wave` in each enabled lane now.
     pub(crate) fn spawn_wave(&mut self, wave: u32) {
         let plan = wave_plan(wave);
-        let map = self.map;
+        let lanes = self.map.wave_lanes;
         for team in [Team::Radiant, Team::Dire] {
-            for &lane in map.wave_lanes {
-                let at = creep_spawn_pos(map, team, lane);
-                let forward = {
-                    let route = &self.walked_lanes()[team_index(team)][usize::from(lane)];
-                    route
-                        .iter()
-                        .find(|w| !w.within(at, rules::units(rules::WAVE_FACING_LOOKAHEAD)))
-                        .map_or(Vec2::ZERO, |w| *w - at)
-                };
-                let offsets = spawn_offsets(&plan, forward);
+            for &lane in lanes {
                 let flag_slot = self.flag_slot(plan.melee);
                 let tiers = self.wave_creep_tiers(team, lane);
                 let early_speed = early_creep_speed_modifier(wave, team, lane);
-                for (index, def) in wave_tiers(&plan, flag_slot, tiers).into_iter().enumerate() {
-                    let desired = at + offsets.get(index).copied().unwrap_or(Vec2::ZERO);
-                    let Some(pos) = self.place_body(LandingBody::of_def(def, team), desired) else {
-                        continue;
-                    };
-                    let creep = self.spawn_creep(def, team, pos, lane, plan.upgrades);
-                    if let Some(kind) = early_speed {
-                        self.put_modifier(
-                            creep,
-                            Modifier::new(kind, None, None, Some(rules::EARLY_CREEP_SPEED_TICKS)),
-                        );
-                    }
-                }
+                self.spawn_lane_wave(team, lane, &plan, flag_slot, tiers, early_speed);
             }
         }
         self.settle();
+    }
+
+    /// Summons `mega_waves` wave(s) of lane creeps for `user`'s side across all enabled lanes,
+    /// always including at least one siege creep and one flagbearer (Greater Horn of Battle, 7.42a).
+    pub(crate) fn spawn_greater_horn_waves(&mut self, user: Entity, mega_waves: u8) -> bool {
+        let Some(team) = self
+            .team
+            .get(user)
+            .copied()
+            .filter(|&t| matches!(t, Team::Radiant | Team::Dire))
+        else {
+            return false;
+        };
+        if mega_waves == 0 {
+            return false;
+        }
+        let mut plan = wave_plan(latest_wave(self.clock(), self.schedule()).unwrap_or(1));
+        plan.flagbearer = true;
+        plan.siege = plan.siege.max(1);
+        let tier = if self.all_enemy_barracks_down(team) {
+            CreepTier::Mega
+        } else {
+            CreepTier::Super
+        };
+        let tiers = [tier; 3];
+        let user_wire = crate::game::wire_id(user);
+        let lanes = self.map.wave_lanes;
+        for wave_idx in 0..mega_waves {
+            for &lane in lanes {
+                let flag_slot = if plan.melee == 0 {
+                    0
+                } else {
+                    let step = wave_idx.saturating_mul(8).saturating_add(lane);
+                    self.rng
+                        .for_greater_horn(user_wire, self.tick, step)
+                        .below(plan.melee)
+                };
+                self.spawn_lane_wave(team, lane, &plan, flag_slot, tiers, None);
+            }
+        }
+        self.settle();
+        true
+    }
+
+    fn spawn_lane_wave(
+        &mut self,
+        team: Team,
+        lane: u8,
+        plan: &WavePlan,
+        flag_slot: u32,
+        tiers: [CreepTier; 3],
+        early_speed: Option<ModifierKind>,
+    ) {
+        let at = creep_spawn_pos(self.map, team, lane);
+        let forward = {
+            let route = &self.walked_lanes()[team_index(team)][usize::from(lane)];
+            route
+                .iter()
+                .find(|w| !w.within(at, rules::units(rules::WAVE_FACING_LOOKAHEAD)))
+                .map_or(Vec2::ZERO, |w| *w - at)
+        };
+        let offsets = spawn_offsets(plan, forward);
+        for (index, def) in wave_tiers(plan, flag_slot, tiers).into_iter().enumerate() {
+            let desired = at + offsets.get(index).copied().unwrap_or(Vec2::ZERO);
+            let Some(pos) = self.place_body(LandingBody::of_def(def, team), desired) else {
+                continue;
+            };
+            let creep = self.spawn_creep(def, team, pos, lane, plan.upgrades);
+            if let Some(kind) = early_speed {
+                self.put_modifier(
+                    creep,
+                    Modifier::new(kind, None, None, Some(rules::EARLY_CREEP_SPEED_TICKS)),
+                );
+            }
+        }
     }
 
     /// Puts a wave of a side's lane creeps, as strong as the wave due now,
@@ -110,6 +164,20 @@ impl World {
         self.rng.global(Purpose::Wave).below(melee)
     }
 
+    /// Returns true once every listed enemy barracks has fallen on a map that has barracks.
+    fn all_enemy_barracks_down(&self, team: Team) -> bool {
+        let their = match team {
+            Team::Radiant => Team::Dire,
+            Team::Dire => Team::Radiant,
+            Team::Neutral => return false,
+        };
+        let listed = self.map.barracks[team_index(their)];
+        !listed.is_empty()
+            && listed.iter().all(|&(lane, ranged, _)| {
+                self.all_down(their, StructureId::Barracks { lane, ranged })
+            })
+    }
+
     /// How strong a team's wave in a lane spawns, one tier per creep kind:
     /// melee, ranged, siege.
     ///
@@ -130,14 +198,10 @@ impl World {
             Team::Dire => Team::Radiant,
             Team::Neutral => return [CreepTier::Normal; 3],
         };
-        let listed = self.map.barracks[team_index(their)];
-        if listed.is_empty() {
+        if self.map.barracks[team_index(their)].is_empty() {
             return [CreepTier::Normal; 3];
         }
-        if listed
-            .iter()
-            .all(|&(lane, ranged, _)| self.all_down(their, StructureId::Barracks { lane, ranged }))
-        {
+        if self.all_enemy_barracks_down(team) {
             return [CreepTier::Mega; 3];
         }
         let melee_down = self.all_down(

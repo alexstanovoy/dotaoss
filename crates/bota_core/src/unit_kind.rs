@@ -161,7 +161,7 @@ const fn objective(kind: UnitKind, takes_scrolls: bool) -> KindDef {
 }
 
 /// Every kind of unit, indexed by its wire variant.
-pub const UNIT_KINDS: [KindDef; 20] = [
+pub const UNIT_KINDS: [KindDef; 21] = [
     KindDef {
         kind: UnitKind::Hero,
         attack_class: AttackClass::Hero,
@@ -274,6 +274,16 @@ pub const UNIT_KINDS: [KindDef; 20] = [
         npc: Some("npc_dota_unit_twin_gate"),
         ..objective(UnitKind::TwinGate, false)
     },
+    KindDef {
+        kind: UnitKind::Tormentor,
+        npc: Some("npc_dota_miniboss"),
+        neutral: true,
+        creep: true,
+        fixed: true,
+        leaves_a_death: false,
+        death_announced: true,
+        ..PLAIN
+    },
 ];
 
 const _: () = {
@@ -315,7 +325,8 @@ const fn row(kind: UnitKind) -> usize {
         | UnitKind::LotusPool
         | UnitKind::Roshan
         | UnitKind::Banner
-        | UnitKind::TwinGate => kind as usize,
+        | UnitKind::TwinGate
+        | UnitKind::Tormentor => kind as usize,
     }
 }
 

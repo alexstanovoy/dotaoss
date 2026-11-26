@@ -157,6 +157,8 @@ pub struct MapDef {
     pub base_blockers: &'static [crate::BaseBlockerDef],
     /// The Twin Gates: none, or two, each carrying to the other.
     pub twin_gates: &'static [TwinGateDef],
+    /// Tormentor's two corner chasms, `[day, night]`. Absent on maps without them.
+    pub tormentor_chasms: Option<[Vec2; 2]>,
     /// The objectives a match on this map stands up unless its host says
     /// otherwise.
     pub default_objectives: ObjectiveSet,
@@ -285,6 +287,10 @@ const DOTA: MapDef = MapDef {
     shrines: &objective::DOTA_SHRINES,
     lotus_pools: &crate::DOTA_LOTUS_POOLS,
     twin_gates: &objective::DOTA_TWIN_GATES,
+    tormentor_chasms: Some([
+        crate::map_data::TORMENTOR_DAY_CHASM,
+        crate::map_data::TORMENTOR_NIGHT_CHASM,
+    ]),
     base_blockers: &crate::DOTA_BASE_BLOCKERS,
     default_objectives: SIMULATED_OBJECTIVES,
     default_runes: SIMULATED_RUNES,
@@ -345,6 +351,7 @@ const DEMO: MapDef = MapDef {
     shrines: &[],
     lotus_pools: &[],
     twin_gates: &[],
+    tormentor_chasms: None,
     base_blockers: &[],
     default_objectives: ObjectiveSet::NONE,
     default_runes: RuneSet::NONE,
@@ -455,6 +462,9 @@ impl MapDef {
         }
         if !self.twin_gates.is_empty() {
             held = held.with(ObjectiveKind::TwinGates);
+        }
+        if self.tormentor_chasms.is_some() {
+            held = held.with(ObjectiveKind::Tormentor);
         }
         held
     }

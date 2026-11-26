@@ -314,10 +314,9 @@ impl World {
         !self.broken(a)
             && !self.wears_illusion(a)
             && self.wears(a, Mk::RikiInnateBackstab)
-            && self
-                .kind
-                .get(d)
-                .is_some_and(|&k| !kind_def(k).structure && k != UnitKind::Ward)
+            && self.kind.get(d).is_some_and(|&k| {
+                !kind_def(k).structure && !matches!(k, UnitKind::Ward | UnitKind::Tormentor)
+            })
     }
 
     pub(crate) fn backstab_potency(&self, a: Entity, d: Entity, base: ItemPotency) -> ItemPotency {

@@ -100,6 +100,8 @@ pub struct UnitDef {
     pub projectile_speed: Option<i32>,
     /// Armor, reducing physical damage, before agility.
     pub armor: i32,
+    /// Minimum effective armor floor enforced on derived stats and physical mitigation.
+    pub min_armor: Option<i32>,
     /// Magic resistance, percent.
     pub magic_resist_pct: i32,
     /// World units per second on the ground. Zero for whatever cannot walk.
@@ -271,6 +273,7 @@ pub(crate) const BARE_UNIT: UnitDef = UnitDef {
     attack_backswing: 0,
     projectile_speed: None,
     armor: 0,
+    min_armor: None,
     magic_resist_pct: 0,
     move_speed: 0,
     turn_rate: 0,

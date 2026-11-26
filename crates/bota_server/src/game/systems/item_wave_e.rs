@@ -384,7 +384,7 @@ impl World {
             return false;
         };
         if !kind_def(kind).creep
-            || kind == UnitKind::Roshan
+            || matches!(kind, UnitKind::Roshan | UnitKind::Tormentor)
             || self.is_ancient_neutral(on)
             || self.is_crystal_clone_entity(on)
         {
@@ -444,7 +444,10 @@ impl World {
             return false;
         };
         if !kind_def(kind).creep
-            || matches!(kind, UnitKind::CreepSiege | UnitKind::Roshan)
+            || matches!(
+                kind,
+                UnitKind::CreepSiege | UnitKind::Roshan | UnitKind::Tormentor
+            )
             || self.is_crystal_clone_entity(on)
         {
             return false;

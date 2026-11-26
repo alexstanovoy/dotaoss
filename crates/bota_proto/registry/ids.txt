@@ -2359,3 +2359,12 @@ effect 964 live modifier_visage_armor_reduction
 ability 816 live visage_gravekeepers_cloak_stone_form
 ability 817 live visage_summon_familiars_recall
 effect 965 live modifier_earth_spirit_petrify_enemy
+item 362 live item_horn_of_battle_greater
+ability 818 live miniboss_unyielding_shield
+ability 819 live miniboss_reflect
+ability 820 live miniboss_radiance
+ability 821 live miniboss_alleviation
+effect 966 live modifier_miniboss_unyielding_shield
+effect 967 live modifier_miniboss_reflect
+effect 968 live modifier_miniboss_alleviation_active
+effect 969 live modifier_miniboss_radiance

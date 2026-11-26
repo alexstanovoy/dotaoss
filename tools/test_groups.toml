@@ -1044,6 +1044,7 @@ paths = [
     "crates/bota_server/src/game/tests/roshan.rs",
     "crates/bota_server/src/game/tests/roshan_loot.rs",
     "crates/bota_server/src/game/systems/twin_gate.rs",
+    "crates/bota_server/src/game/systems/tormentor.rs",
     "crates/bota_server/src/game/systems/objective.rs",
     "crates/bota_server/src/game/systems/shrine.rs",
     "crates/bota_server/src/game/components/objective.rs",
@@ -1051,6 +1052,7 @@ paths = [
     "crates/bota_server/src/game/tests/lotus.rs",
     "crates/bota_server/src/game/tests/objectives.rs",
     "crates/bota_server/src/game/tests/twin_gates.rs",
+    "crates/bota_server/src/game/tests/tormentor.rs",
 ]
 tests = [{ crate = "bota_server", target = "lib", filters = [
     "game::tests::runes::",
@@ -1059,6 +1061,7 @@ tests = [{ crate = "bota_server", target = "lib", filters = [
     "game::tests::roshan_loot::",
     "game::tests::objectives::",
     "game::tests::twin_gates::",
+    "game::tests::tormentor::",
 ] }]
 
 also_paths = ["crates/bota_server/src/game/systems/forced.rs"]

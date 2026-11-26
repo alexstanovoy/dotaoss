@@ -149,7 +149,7 @@ impl World {
                             DamageKind::Pure,
                             rules::NOMINAL_BP,
                         )
-                        .with_removal(true);
+                        .with_removal(self.kind.get(other) != Some(&UnitKind::Tormentor));
                         hit.reflected = true;
                         hit.pierces_immunity = false;
                         shared_hits.push(hit);

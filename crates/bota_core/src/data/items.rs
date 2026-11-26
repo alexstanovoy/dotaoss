@@ -5728,3 +5728,19 @@ pub(crate) const ITEM_ELDWURMS_EDDA: ItemData = ItemData {
     values: &[("intellect_pct", &[D::of("25")])],
     ..ItemData::DEFAULT
 };
+
+pub(crate) const ITEM_HORN_OF_BATTLE_GREATER: ItemData = ItemData {
+    id: ItemId(362),
+    key: "item_horn_of_battle_greater",
+    behavior: B::NO_TARGET.and(B::IMMEDIATE),
+    cooldown: Ms::secs("30"),
+    charges: 1,
+    purchasable: false,
+    limits: ItemLimits {
+        sellable: false,
+        used_from_backpack: true,
+        ..ItemLimits::UNRESTRICTED
+    },
+    values: &[("mega_waves", &[D::of("1")])],
+    ..ItemData::DEFAULT
+};

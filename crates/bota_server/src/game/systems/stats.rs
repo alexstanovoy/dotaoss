@@ -2015,6 +2015,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             now.temp_mana = 0;
             regen.mana = Fixed::ZERO;
         }
+        if let Some(floor) = now.min_armor {
+            now.armor = now.armor.max(floor);
+        }
         follow_pools(
             stats.get(entity).copied(),
             &now,
@@ -2029,11 +2032,18 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         if pixie_hp_amp_pct != 0 && regen.hp > Fixed::ZERO {
             regen.hp = scaled(regen.hp, 100 + pixie_hp_amp_pct);
         }
-        // Io's Overcharge adds milli-percent max HP regeneration per second.
+        // Io's Overcharge and Tormentor's Alleviation add milli-percent max HP regeneration per second.
         for held in working() {
-            if held.kind.effect_id() == EffectId::WISP_OVERCHARGE
-                && let Some(crate::game::ModifierRuntime::OverchargeRegen(milli_pct)) = held.runtime
+            let milli_pct = if held.kind.effect_id() == EffectId::WISP_OVERCHARGE
+                && let Some(crate::game::ModifierRuntime::OverchargeRegen(mp)) = held.runtime
             {
+                Some(mp)
+            } else if held.kind.effect_id() == EffectId::MINIBOSS_ALLEVIATION_ACTIVE {
+                Some(bota_core::TORMENTOR_ALLEVIATION_REGEN_MILLI_PCT)
+            } else {
+                None
+            };
+            if let Some(milli_pct) = milli_pct {
                 let per_tick_raw = (i64::from(now.max_hp.raw) * i64::from(milli_pct)
                     / (100_000 * i64::from(rules::TICKS_PER_SECOND)))
                 .clamp(0, i64::from(i32::MAX)) as i32;
@@ -3970,6 +3980,7 @@ fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
         projectile_speed: kind.projectile_speed.map(Fixed::from_int),
         armor: Fixed::from_ratio(kind.armor * 2 + up.armor_halves, 2),
         base_armor: Fixed::from_ratio(kind.armor * 2 + up.armor_halves, 2),
+        min_armor: kind.min_armor.map(Fixed::from_int),
         glacier_high_ground: false,
         magic_resist_bp: kind.magic_resist_pct * 100,
         status_resist_bp: 0,
