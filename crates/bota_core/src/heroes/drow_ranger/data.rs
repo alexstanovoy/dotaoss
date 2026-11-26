@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_DROW_RANGER: HeroData = HeroData {
@@ -137,6 +137,60 @@ pub const DROW_RANGER_FROST_ARROWS: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DROW_RANGER_FROST_ARROWS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DrowRangerFrostArrowsValues {
+    /// `frost_arrows_movement_speed`.
+    pub frost_arrows_movement_speed: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `shard_regen_reduction_pct_per_stack`.
+    pub shard_regen_reduction_pct_per_stack: Lv,
+    /// `shard_bonus_damage_per_stack`.
+    pub shard_bonus_damage_per_stack: Lv,
+    /// `shard_stack_duration`.
+    pub shard_stack_duration: Lv,
+    /// `shard_burst_radius`.
+    pub shard_burst_radius: Lv,
+    /// `shard_burst_damage_per_stack`.
+    pub shard_burst_damage_per_stack: Lv,
+    /// `shard_burst_move_slow_pct`.
+    pub shard_burst_move_slow_pct: Lv,
+    /// `shard_burst_slow_duration`.
+    pub shard_burst_slow_duration: Lv,
+    /// `shard_max_stacks`.
+    pub shard_max_stacks: Lv,
+    /// `AbilityManaCost`.
+    pub ability_mana_cost: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`DROW_RANGER_FROST_ARROWS`].
+pub const DROW_RANGER_FROST_ARROWS_V: DrowRangerFrostArrowsValues = DrowRangerFrostArrowsValues {
+    frost_arrows_movement_speed: Lv::plain(&DROW_RANGER_FROST_ARROWS.values[0]),
+    damage: Lv::plain(&DROW_RANGER_FROST_ARROWS.values[1]),
+    shard_regen_reduction_pct_per_stack: Lv::new(
+        &DROW_RANGER_FROST_ARROWS.values[2],
+        &[R::Scepter],
+    ),
+    shard_bonus_damage_per_stack: Lv::new(&DROW_RANGER_FROST_ARROWS.values[3], &[R::Scepter]),
+    shard_stack_duration: Lv::new(&DROW_RANGER_FROST_ARROWS.values[4], &[R::Scepter]),
+    shard_burst_radius: Lv::new(&DROW_RANGER_FROST_ARROWS.values[5], &[R::Scepter]),
+    shard_burst_damage_per_stack: Lv::new(&DROW_RANGER_FROST_ARROWS.values[6], &[R::Scepter]),
+    shard_burst_move_slow_pct: Lv::new(&DROW_RANGER_FROST_ARROWS.values[7], &[R::Scepter]),
+    shard_burst_slow_duration: Lv::new(&DROW_RANGER_FROST_ARROWS.values[8], &[R::Scepter]),
+    shard_max_stacks: Lv::new(&DROW_RANGER_FROST_ARROWS.values[9], &[R::Scepter]),
+    ability_mana_cost: Lv::new(
+        &DROW_RANGER_FROST_ARROWS.values[10],
+        &[R::talent(1, "special_bonus_unique_drow_ranger_7")],
+    ),
+    ability_damage: Lv::plain(&DROW_RANGER_FROST_ARROWS.values[11]),
+    ability_duration: Lv::plain(&DROW_RANGER_FROST_ARROWS.values[12]),
+};
+
 pub const DROW_RANGER_WAVE_OF_SILENCE: AbilityData = AbilityData {
     key: "drow_ranger_wave_of_silence",
     behavior: B::POINT,
@@ -179,6 +233,55 @@ pub const DROW_RANGER_WAVE_OF_SILENCE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`DROW_RANGER_WAVE_OF_SILENCE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DrowRangerWaveOfSilenceValues {
+    /// `wave_speed`.
+    pub wave_speed: Lv,
+    /// `wave_width`.
+    pub wave_width: Lv,
+    /// `silence_duration`.
+    pub silence_duration: Lv,
+    /// `knockback_distance_max`.
+    pub knockback_distance_max: Lv,
+    /// `knockback_duration`.
+    pub knockback_duration: Lv,
+    /// `knockback_duration_min`.
+    pub knockback_duration_min: Lv,
+    /// `knockback_height`.
+    pub knockback_height: Lv,
+    /// `wave_length`.
+    pub wave_length: Lv,
+    /// `bonus_movespeed`.
+    pub bonus_movespeed: Lv,
+    /// `miss_chance`.
+    pub miss_chance: Lv,
+    /// `gust_reveals_invis`.
+    pub gust_reveals_invis: Lv,
+}
+
+/// The values of [`DROW_RANGER_WAVE_OF_SILENCE`].
+pub const DROW_RANGER_WAVE_OF_SILENCE_V: DrowRangerWaveOfSilenceValues =
+    DrowRangerWaveOfSilenceValues {
+        wave_speed: Lv::plain(&DROW_RANGER_WAVE_OF_SILENCE.values[0]),
+        wave_width: Lv::plain(&DROW_RANGER_WAVE_OF_SILENCE.values[1]),
+        silence_duration: Lv::plain(&DROW_RANGER_WAVE_OF_SILENCE.values[2]),
+        knockback_distance_max: Lv::plain(&DROW_RANGER_WAVE_OF_SILENCE.values[3]),
+        knockback_duration: Lv::plain(&DROW_RANGER_WAVE_OF_SILENCE.values[4]),
+        knockback_duration_min: Lv::plain(&DROW_RANGER_WAVE_OF_SILENCE.values[5]),
+        knockback_height: Lv::plain(&DROW_RANGER_WAVE_OF_SILENCE.values[6]),
+        wave_length: Lv::plain(&DROW_RANGER_WAVE_OF_SILENCE.values[7]),
+        bonus_movespeed: Lv::new(
+            &DROW_RANGER_WAVE_OF_SILENCE.values[8],
+            &[R::talent(
+                5,
+                "special_bonus_unique_drow_ranger_gust_selfmovespeed",
+            )],
+        ),
+        miss_chance: Lv::plain(&DROW_RANGER_WAVE_OF_SILENCE.values[9]),
+        gust_reveals_invis: Lv::plain(&DROW_RANGER_WAVE_OF_SILENCE.values[10]),
+    };
 
 pub const DROW_RANGER_MULTISHOT: AbilityData = AbilityData {
     key: "drow_ranger_multishot",
@@ -239,6 +342,60 @@ pub const DROW_RANGER_MULTISHOT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DROW_RANGER_MULTISHOT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DrowRangerMultishotValues {
+    /// `wave_count`.
+    pub wave_count: Lv,
+    /// `arrow_count_per_wave`.
+    pub arrow_count_per_wave: Lv,
+    /// `arrow_damage_pct`.
+    pub arrow_damage_pct: Lv,
+    /// `arrow_width`.
+    pub arrow_width: Lv,
+    /// `arrow_speed`.
+    pub arrow_speed: Lv,
+    /// `arrow_range_multiplier`.
+    pub arrow_range_multiplier: Lv,
+    /// `arrow_range_base`.
+    pub arrow_range_base: Lv,
+    /// `arrow_angle`.
+    pub arrow_angle: Lv,
+    /// `bypass_block`.
+    pub bypass_block: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `multishot_movespeed`.
+    pub multishot_movespeed: Lv,
+}
+
+/// The values of [`DROW_RANGER_MULTISHOT`].
+pub const DROW_RANGER_MULTISHOT_V: DrowRangerMultishotValues = DrowRangerMultishotValues {
+    wave_count: Lv::new(
+        &DROW_RANGER_MULTISHOT.values[0],
+        &[R::talent(6, "special_bonus_unique_drow_ranger_8")],
+    ),
+    arrow_count_per_wave: Lv::new(
+        &DROW_RANGER_MULTISHOT.values[1],
+        &[R::talent(0, "special_bonus_unique_drow_ranger_2")],
+    ),
+    arrow_damage_pct: Lv::new(
+        &DROW_RANGER_MULTISHOT.values[2],
+        &[R::talent(4, "special_bonus_unique_drow_ranger_1")],
+    ),
+    arrow_width: Lv::plain(&DROW_RANGER_MULTISHOT.values[3]),
+    arrow_speed: Lv::plain(&DROW_RANGER_MULTISHOT.values[4]),
+    arrow_range_multiplier: Lv::plain(&DROW_RANGER_MULTISHOT.values[5]),
+    arrow_range_base: Lv::plain(&DROW_RANGER_MULTISHOT.values[6]),
+    arrow_angle: Lv::plain(&DROW_RANGER_MULTISHOT.values[7]),
+    bypass_block: Lv::plain(&DROW_RANGER_MULTISHOT.values[8]),
+    ability_cooldown: Lv::new(
+        &DROW_RANGER_MULTISHOT.values[9],
+        &[R::talent(2, "special_bonus_unique_drow_ranger_6")],
+    ),
+    multishot_movespeed: Lv::plain(&DROW_RANGER_MULTISHOT.values[10]),
+};
+
 pub const DROW_RANGER_GLACIER: AbilityData = AbilityData {
     key: "drow_ranger_glacier",
     behavior: B::NO_TARGET,
@@ -278,6 +435,66 @@ pub const DROW_RANGER_GLACIER: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DROW_RANGER_GLACIER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DrowRangerGlacierValues {
+    /// `shard_width`.
+    pub shard_width: Lv,
+    /// `shard_count`.
+    pub shard_count: Lv,
+    /// `shard_speed`.
+    pub shard_speed: Lv,
+    /// `shard_duration`.
+    pub shard_duration: Lv,
+    /// `shard_angle_step`.
+    pub shard_angle_step: Lv,
+    /// `shard_distance`.
+    pub shard_distance: Lv,
+    /// `turn_rate_slow`.
+    pub turn_rate_slow: Lv,
+    /// `end_height`.
+    pub end_height: Lv,
+    /// `hilltop_offset`.
+    pub hilltop_offset: Lv,
+    /// `ramp_radius`.
+    pub ramp_radius: Lv,
+    /// `attack_range_bonus`.
+    pub attack_range_bonus: Lv,
+    /// `multishot_arrow_bonus`.
+    pub multishot_arrow_bonus: Lv,
+    /// `knockback_duration`.
+    pub knockback_duration: Lv,
+    /// `knockback_distance`.
+    pub knockback_distance: Lv,
+    /// `knockback_height`.
+    pub knockback_height: Lv,
+    /// `z_speed_override`.
+    pub z_speed_override: Lv,
+    /// `damage_bonus`.
+    pub damage_bonus: Lv,
+}
+
+/// The values of [`DROW_RANGER_GLACIER`].
+pub const DROW_RANGER_GLACIER_V: DrowRangerGlacierValues = DrowRangerGlacierValues {
+    shard_width: Lv::plain(&DROW_RANGER_GLACIER.values[0]),
+    shard_count: Lv::plain(&DROW_RANGER_GLACIER.values[1]),
+    shard_speed: Lv::plain(&DROW_RANGER_GLACIER.values[2]),
+    shard_duration: Lv::plain(&DROW_RANGER_GLACIER.values[3]),
+    shard_angle_step: Lv::plain(&DROW_RANGER_GLACIER.values[4]),
+    shard_distance: Lv::plain(&DROW_RANGER_GLACIER.values[5]),
+    turn_rate_slow: Lv::plain(&DROW_RANGER_GLACIER.values[6]),
+    end_height: Lv::plain(&DROW_RANGER_GLACIER.values[7]),
+    hilltop_offset: Lv::plain(&DROW_RANGER_GLACIER.values[8]),
+    ramp_radius: Lv::plain(&DROW_RANGER_GLACIER.values[9]),
+    attack_range_bonus: Lv::plain(&DROW_RANGER_GLACIER.values[10]),
+    multishot_arrow_bonus: Lv::plain(&DROW_RANGER_GLACIER.values[11]),
+    knockback_duration: Lv::plain(&DROW_RANGER_GLACIER.values[12]),
+    knockback_distance: Lv::plain(&DROW_RANGER_GLACIER.values[13]),
+    knockback_height: Lv::plain(&DROW_RANGER_GLACIER.values[14]),
+    z_speed_override: Lv::plain(&DROW_RANGER_GLACIER.values[15]),
+    damage_bonus: Lv::plain(&DROW_RANGER_GLACIER.values[16]),
+};
+
 pub const DROW_RANGER_TRUESHOT: AbilityData = AbilityData {
     key: "drow_ranger_trueshot",
     behavior: B::PASSIVE
@@ -306,6 +523,24 @@ pub const DROW_RANGER_TRUESHOT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DROW_RANGER_TRUESHOT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DrowRangerTrueshotValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `trueshot_agi_bonus`.
+    pub trueshot_agi_bonus: Lv,
+    /// `trueshot_agi_bonus_allies_pct`.
+    pub trueshot_agi_bonus_allies_pct: Lv,
+}
+
+/// The values of [`DROW_RANGER_TRUESHOT`].
+pub const DROW_RANGER_TRUESHOT_V: DrowRangerTrueshotValues = DrowRangerTrueshotValues {
+    radius: Lv::plain(&DROW_RANGER_TRUESHOT.values[0]),
+    trueshot_agi_bonus: Lv::new(&DROW_RANGER_TRUESHOT.values[1], &[R::HeroLevel]),
+    trueshot_agi_bonus_allies_pct: Lv::plain(&DROW_RANGER_TRUESHOT.values[2]),
+};
+
 pub const DROW_RANGER_MARKSMANSHIP: AbilityData = AbilityData {
     key: "drow_ranger_marksmanship",
     behavior: B::PASSIVE,
@@ -329,6 +564,27 @@ pub const DROW_RANGER_MARKSMANSHIP: AbilityData = AbilityData {
         V::plain("disable_range", &[D::of("300")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`DROW_RANGER_MARKSMANSHIP`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DrowRangerMarksmanshipValues {
+    /// `chance`.
+    pub chance: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `disable_range`.
+    pub disable_range: Lv,
+}
+
+/// The values of [`DROW_RANGER_MARKSMANSHIP`].
+pub const DROW_RANGER_MARKSMANSHIP_V: DrowRangerMarksmanshipValues = DrowRangerMarksmanshipValues {
+    chance: Lv::new(
+        &DROW_RANGER_MARKSMANSHIP.values[0],
+        &[R::talent(7, "special_bonus_unique_drow_ranger_3")],
+    ),
+    bonus_damage: Lv::plain(&DROW_RANGER_MARKSMANSHIP.values[1]),
+    disable_range: Lv::plain(&DROW_RANGER_MARKSMANSHIP.values[2]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_drow_ranger`.

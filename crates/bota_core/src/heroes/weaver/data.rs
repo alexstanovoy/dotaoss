@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_WEAVER: HeroData = HeroData {
@@ -124,6 +124,51 @@ pub const WEAVER_THE_SWARM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`WEAVER_THE_SWARM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WeaverTheSwarmValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `attack_rate`.
+    pub attack_rate: Lv,
+    /// `count`.
+    pub count: Lv,
+    /// `armor_reduction`.
+    pub armor_reduction: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `destroy_attacks`.
+    pub destroy_attacks: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `spawn_radius`.
+    pub spawn_radius: Lv,
+    /// `shard_cooldown_reduction`.
+    pub shard_cooldown_reduction: Lv,
+}
+
+/// The values of [`WEAVER_THE_SWARM`].
+pub const WEAVER_THE_SWARM_V: WeaverTheSwarmValues = WeaverTheSwarmValues {
+    damage: Lv::plain(&WEAVER_THE_SWARM.values[0]),
+    attack_rate: Lv::plain(&WEAVER_THE_SWARM.values[1]),
+    count: Lv::plain(&WEAVER_THE_SWARM.values[2]),
+    armor_reduction: Lv::new(
+        &WEAVER_THE_SWARM.values[3],
+        &[R::talent(4, "special_bonus_unique_weaver_3")],
+    ),
+    duration: Lv::plain(&WEAVER_THE_SWARM.values[4]),
+    destroy_attacks: Lv::new(
+        &WEAVER_THE_SWARM.values[5],
+        &[R::talent(2, "special_bonus_unique_weaver_4")],
+    ),
+    radius: Lv::plain(&WEAVER_THE_SWARM.values[6]),
+    speed: Lv::plain(&WEAVER_THE_SWARM.values[7]),
+    spawn_radius: Lv::plain(&WEAVER_THE_SWARM.values[8]),
+    shard_cooldown_reduction: Lv::new(&WEAVER_THE_SWARM.values[9], &[R::Shard]),
+};
+
 pub const WEAVER_SHUKUCHI: AbilityData = AbilityData {
     key: "weaver_shukuchi",
     behavior: B::NO_TARGET.and(B::IMMEDIATE).and(B::IGNORE_CHANNEL),
@@ -184,6 +229,57 @@ pub const WEAVER_SHUKUCHI: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`WEAVER_SHUKUCHI`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WeaverShukuchiValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `fade_time`.
+    pub fade_time: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `geminate_attack_mark_duration`.
+    pub geminate_attack_mark_duration: Lv,
+    /// `min_movespeed_override`.
+    pub min_movespeed_override: Lv,
+    /// `shukuchi_attack_mark_radius`.
+    pub shukuchi_attack_mark_radius: Lv,
+    /// `shukuchi_attack_delay`.
+    pub shukuchi_attack_delay: Lv,
+}
+
+/// The values of [`WEAVER_SHUKUCHI`].
+pub const WEAVER_SHUKUCHI_V: WeaverShukuchiValues = WeaverShukuchiValues {
+    damage: Lv::new(
+        &WEAVER_SHUKUCHI.values[0],
+        &[R::talent(3, "special_bonus_unique_weaver_1")],
+    ),
+    speed: Lv::plain(&WEAVER_SHUKUCHI.values[1]),
+    radius: Lv::plain(&WEAVER_SHUKUCHI.values[2]),
+    fade_time: Lv::plain(&WEAVER_SHUKUCHI.values[3]),
+    duration: Lv::plain(&WEAVER_SHUKUCHI.values[4]),
+    ability_cooldown: Lv::new(
+        &WEAVER_SHUKUCHI.values[5],
+        &[R::talent(7, "special_bonus_unique_weaver_6")],
+    ),
+    geminate_attack_mark_duration: Lv::new(&WEAVER_SHUKUCHI.values[6], &[R::Shard]),
+    min_movespeed_override: Lv::new(
+        &WEAVER_SHUKUCHI.values[7],
+        &[R::talent(
+            1,
+            "special_bonus_unique_weaver_shukuchi_movespeed",
+        )],
+    ),
+    shukuchi_attack_mark_radius: Lv::new(&WEAVER_SHUKUCHI.values[8], &[R::Shard]),
+    shukuchi_attack_delay: Lv::new(&WEAVER_SHUKUCHI.values[9], &[R::Shard]),
+};
+
 pub const WEAVER_GEMINATE_ATTACK: AbilityData = AbilityData {
     key: "weaver_geminate_attack",
     behavior: B::UNIT_TARGET.and(B::AUTOCAST).and(B::ATTACK),
@@ -215,6 +311,36 @@ pub const WEAVER_GEMINATE_ATTACK: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`WEAVER_GEMINATE_ATTACK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WeaverGeminateAttackValues {
+    /// `delay`.
+    pub delay: Lv,
+    /// `extra_attack`.
+    pub extra_attack: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `bonus_potency`.
+    pub bonus_potency: Lv,
+    /// `shard_beetle_search_range`.
+    pub shard_beetle_search_range: Lv,
+}
+
+/// The values of [`WEAVER_GEMINATE_ATTACK`].
+pub const WEAVER_GEMINATE_ATTACK_V: WeaverGeminateAttackValues = WeaverGeminateAttackValues {
+    delay: Lv::plain(&WEAVER_GEMINATE_ATTACK.values[0]),
+    extra_attack: Lv::new(
+        &WEAVER_GEMINATE_ATTACK.values[1],
+        &[R::talent(6, "special_bonus_unique_weaver_5")],
+    ),
+    bonus_damage: Lv::new(
+        &WEAVER_GEMINATE_ATTACK.values[2],
+        &[R::talent(5, "special_bonus_unique_weaver_2")],
+    ),
+    bonus_potency: Lv::plain(&WEAVER_GEMINATE_ATTACK.values[3]),
+    shard_beetle_search_range: Lv::new(&WEAVER_GEMINATE_ATTACK.values[4], &[R::Shard]),
 };
 
 pub const WEAVER_TIME_LAPSE_ALLY: AbilityData = AbilityData {
@@ -256,6 +382,18 @@ pub const WEAVER_TIME_LAPSE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`WEAVER_TIME_LAPSE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WeaverTimeLapseValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`WEAVER_TIME_LAPSE`].
+pub const WEAVER_TIME_LAPSE_V: WeaverTimeLapseValues = WeaverTimeLapseValues {
+    ability_cooldown: Lv::new(&WEAVER_TIME_LAPSE.values[0], &[R::Scepter]),
+};
+
 pub const WEAVER_THREADS_OF_FATE: AbilityData = AbilityData {
     key: "weaver_threads_of_fate",
     behavior: B::PASSIVE.and(B::HIDDEN).and(B::SKIP_FOR_KEYBINDS),
@@ -291,6 +429,48 @@ pub const WEAVER_THREADS_OF_FATE: AbilityData = AbilityData {
         V::plain("slow_percent", &[D::of("100")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`WEAVER_THREADS_OF_FATE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WeaverThreadsOfFateValues {
+    /// `thread_setup_distance`.
+    pub thread_setup_distance: Lv,
+    /// `thread_setup_time`.
+    pub thread_setup_time: Lv,
+    /// `established_thread_duration`.
+    pub established_thread_duration: Lv,
+    /// `established_thread_break_distance`.
+    pub established_thread_break_distance: Lv,
+    /// `damage_per_thread_hero`.
+    pub damage_per_thread_hero: Lv,
+    /// `damage_per_thread_creep`.
+    pub damage_per_thread_creep: Lv,
+    /// `death_linger_duration`.
+    pub death_linger_duration: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `slow_percent`.
+    pub slow_percent: Lv,
+}
+
+/// The values of [`WEAVER_THREADS_OF_FATE`].
+pub const WEAVER_THREADS_OF_FATE_V: WeaverThreadsOfFateValues = WeaverThreadsOfFateValues {
+    thread_setup_distance: Lv::plain(&WEAVER_THREADS_OF_FATE.values[0]),
+    thread_setup_time: Lv::plain(&WEAVER_THREADS_OF_FATE.values[1]),
+    established_thread_duration: Lv::plain(&WEAVER_THREADS_OF_FATE.values[2]),
+    established_thread_break_distance: Lv::new(&WEAVER_THREADS_OF_FATE.values[3], &[R::HeroLevel]),
+    damage_per_thread_hero: Lv::new(
+        &WEAVER_THREADS_OF_FATE.values[4],
+        &[R::talent(
+            0,
+            "special_bonus_unique_weaver_threads_of_fate_damage",
+        )],
+    ),
+    damage_per_thread_creep: Lv::plain(&WEAVER_THREADS_OF_FATE.values[5]),
+    death_linger_duration: Lv::plain(&WEAVER_THREADS_OF_FATE.values[6]),
+    slow_duration: Lv::plain(&WEAVER_THREADS_OF_FATE.values[7]),
+    slow_percent: Lv::plain(&WEAVER_THREADS_OF_FATE.values[8]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_weaver`.

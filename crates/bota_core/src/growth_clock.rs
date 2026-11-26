@@ -33,7 +33,7 @@ pub struct NeutralGrowth {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DamageGrowth {
     pub clock: GrowthClock,
-    pub per_step: crate::Lv,
+    pub per_step: crate::FourLevels,
 }
 impl DamageGrowth {
     pub fn amount(self, base: i32, level: u8, clock: u32, schedule: Schedule) -> i32 {

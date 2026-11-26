@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_DISRUPTOR: HeroData = HeroData {
@@ -119,6 +119,60 @@ pub const DISRUPTOR_THUNDER_STRIKE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DISRUPTOR_THUNDER_STRIKE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DisruptorThunderStrikeValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `strikes`.
+    pub strikes: Lv,
+    /// `strike_interval`.
+    pub strike_interval: Lv,
+    /// `strike_damage`.
+    pub strike_damage: Lv,
+    /// `strike_damage_bonus`.
+    pub strike_damage_bonus: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `slow_amount`.
+    pub slow_amount: Lv,
+    /// `shard_ground_delay`.
+    pub shard_ground_delay: Lv,
+    /// `hits_units_inside_kinetic`.
+    pub hits_units_inside_kinetic: Lv,
+}
+
+/// The values of [`DISRUPTOR_THUNDER_STRIKE`].
+pub const DISRUPTOR_THUNDER_STRIKE_V: DisruptorThunderStrikeValues = DisruptorThunderStrikeValues {
+    radius: Lv::plain(&DISRUPTOR_THUNDER_STRIKE.values[0]),
+    strikes: Lv::new(
+        &DISRUPTOR_THUNDER_STRIKE.values[1],
+        &[R::talent(
+            6,
+            "special_bonus_unique_disruptor_thunder_strike_strikes",
+        )],
+    ),
+    strike_interval: Lv::new(
+        &DISRUPTOR_THUNDER_STRIKE.values[2],
+        &[R::talent(
+            6,
+            "special_bonus_unique_disruptor_thunder_strike_strikes",
+        )],
+    ),
+    strike_damage: Lv::plain(&DISRUPTOR_THUNDER_STRIKE.values[3]),
+    strike_damage_bonus: Lv::new(
+        &DISRUPTOR_THUNDER_STRIKE.values[4],
+        &[R::talent(
+            0,
+            "special_bonus_unique_disruptor_consecutive_strike_damage",
+        )],
+    ),
+    slow_duration: Lv::plain(&DISRUPTOR_THUNDER_STRIKE.values[5]),
+    slow_amount: Lv::plain(&DISRUPTOR_THUNDER_STRIKE.values[6]),
+    shard_ground_delay: Lv::plain(&DISRUPTOR_THUNDER_STRIKE.values[7]),
+    hits_units_inside_kinetic: Lv::plain(&DISRUPTOR_THUNDER_STRIKE.values[8]),
+};
+
 pub const DISRUPTOR_GLIMPSE: AbilityData = AbilityData {
     key: "disruptor_glimpse",
     behavior: B::UNIT_TARGET,
@@ -175,6 +229,45 @@ pub const DISRUPTOR_GLIMPSE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`DISRUPTOR_GLIMPSE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DisruptorGlimpseValues {
+    /// `backtrack_time`.
+    pub backtrack_time: Lv,
+    /// `cast_range`.
+    pub cast_range: Lv,
+    /// `silence_duration`.
+    pub silence_duration: Lv,
+    /// `min_damage`.
+    pub min_damage: Lv,
+    /// `max_damage`.
+    pub max_damage: Lv,
+    /// `damage_to_distance_pct`.
+    pub damage_to_distance_pct: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+}
+
+/// The values of [`DISRUPTOR_GLIMPSE`].
+pub const DISRUPTOR_GLIMPSE_V: DisruptorGlimpseValues = DisruptorGlimpseValues {
+    backtrack_time: Lv::plain(&DISRUPTOR_GLIMPSE.values[0]),
+    cast_range: Lv::plain(&DISRUPTOR_GLIMPSE.values[1]),
+    silence_duration: Lv::plain(&DISRUPTOR_GLIMPSE.values[2]),
+    min_damage: Lv::plain(&DISRUPTOR_GLIMPSE.values[3]),
+    max_damage: Lv::new(
+        &DISRUPTOR_GLIMPSE.values[4],
+        &[R::talent(3, "special_bonus_unique_disruptor_9")],
+    ),
+    damage_to_distance_pct: Lv::new(
+        &DISRUPTOR_GLIMPSE.values[5],
+        &[R::talent(3, "special_bonus_unique_disruptor_9")],
+    ),
+    ability_charges: Lv::new(
+        &DISRUPTOR_GLIMPSE.values[6],
+        &[R::talent(7, "special_bonus_unique_disruptor_4")],
+    ),
 };
 
 pub const DISRUPTOR_KINETIC_FIELD: AbilityData = AbilityData {
@@ -238,6 +331,57 @@ pub const DISRUPTOR_KINETIC_FIELD: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DISRUPTOR_KINETIC_FIELD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DisruptorKineticFieldValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `formation_time`.
+    pub formation_time: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `wall_thickness`.
+    pub wall_thickness: Lv,
+    /// `tick_rate`.
+    pub tick_rate: Lv,
+    /// `cooldown_share`.
+    pub cooldown_share: Lv,
+    /// `strike_on_touch`.
+    pub strike_on_touch: Lv,
+    /// `strike_knockback_pct_tooltip_only`.
+    pub strike_knockback_pct_tooltip_only: Lv,
+}
+
+/// The values of [`DISRUPTOR_KINETIC_FIELD`].
+pub const DISRUPTOR_KINETIC_FIELD_V: DisruptorKineticFieldValues = DisruptorKineticFieldValues {
+    ability_cooldown: Lv::new(
+        &DISRUPTOR_KINETIC_FIELD.values[0],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_disruptor_2")],
+    ),
+    radius: Lv::plain(&DISRUPTOR_KINETIC_FIELD.values[1]),
+    formation_time: Lv::plain(&DISRUPTOR_KINETIC_FIELD.values[2]),
+    duration: Lv::new(
+        &DISRUPTOR_KINETIC_FIELD.values[3],
+        &[R::talent(5, "special_bonus_unique_disruptor_5")],
+    ),
+    damage_per_second: Lv::new(
+        &DISRUPTOR_KINETIC_FIELD.values[4],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_disruptor_kinetic_damage",
+        )],
+    ),
+    wall_thickness: Lv::plain(&DISRUPTOR_KINETIC_FIELD.values[5]),
+    tick_rate: Lv::plain(&DISRUPTOR_KINETIC_FIELD.values[6]),
+    cooldown_share: Lv::new(&DISRUPTOR_KINETIC_FIELD.values[7], &[R::Shard]),
+    strike_on_touch: Lv::new(&DISRUPTOR_KINETIC_FIELD.values[8], &[R::Shard]),
+    strike_knockback_pct_tooltip_only: Lv::new(&DISRUPTOR_KINETIC_FIELD.values[9], &[R::Shard]),
+};
+
 pub const DISRUPTOR_KINETIC_FENCE: AbilityData = AbilityData {
     key: "disruptor_kinetic_fence",
     behavior: B::POINT
@@ -299,6 +443,60 @@ pub const DISRUPTOR_KINETIC_FENCE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DISRUPTOR_KINETIC_FENCE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DisruptorKineticFenceValues {
+    /// `wall_width`.
+    pub wall_width: Lv,
+    /// `wall_thickness`.
+    pub wall_thickness: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `formation_time`.
+    pub formation_time: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `tick_rate`.
+    pub tick_rate: Lv,
+    /// `cooldown_share`.
+    pub cooldown_share: Lv,
+    /// `strike_on_touch`.
+    pub strike_on_touch: Lv,
+    /// `strike_knockback_pct_tooltip_only`.
+    pub strike_knockback_pct_tooltip_only: Lv,
+}
+
+/// The values of [`DISRUPTOR_KINETIC_FENCE`].
+pub const DISRUPTOR_KINETIC_FENCE_V: DisruptorKineticFenceValues = DisruptorKineticFenceValues {
+    wall_width: Lv::plain(&DISRUPTOR_KINETIC_FENCE.values[0]),
+    wall_thickness: Lv::plain(&DISRUPTOR_KINETIC_FENCE.values[1]),
+    ability_cooldown: Lv::new(
+        &DISRUPTOR_KINETIC_FENCE.values[2],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_disruptor_2")],
+    ),
+    radius: Lv::plain(&DISRUPTOR_KINETIC_FENCE.values[3]),
+    formation_time: Lv::plain(&DISRUPTOR_KINETIC_FENCE.values[4]),
+    duration: Lv::new(
+        &DISRUPTOR_KINETIC_FENCE.values[5],
+        &[R::talent(5, "special_bonus_unique_disruptor_5")],
+    ),
+    damage_per_second: Lv::new(
+        &DISRUPTOR_KINETIC_FENCE.values[6],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_disruptor_kinetic_damage",
+        )],
+    ),
+    tick_rate: Lv::plain(&DISRUPTOR_KINETIC_FENCE.values[7]),
+    cooldown_share: Lv::new(&DISRUPTOR_KINETIC_FENCE.values[8], &[R::Shard]),
+    strike_on_touch: Lv::new(&DISRUPTOR_KINETIC_FENCE.values[9], &[R::Shard]),
+    strike_knockback_pct_tooltip_only: Lv::new(&DISRUPTOR_KINETIC_FENCE.values[10], &[R::Shard]),
+};
+
 pub const DISRUPTOR_ELECTROMAGNETIC_REPULSION: AbilityData = AbilityData {
     key: "disruptor_electromagnetic_repulsion",
     behavior: B::PASSIVE.and(B::NOT_LEARNABLE),
@@ -319,6 +517,40 @@ pub const DISRUPTOR_ELECTROMAGNETIC_REPULSION: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`DISRUPTOR_ELECTROMAGNETIC_REPULSION`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DisruptorElectromagneticRepulsionValues {
+    /// `damage_threshold`.
+    pub damage_threshold: Lv,
+    /// `effect_radius`.
+    pub effect_radius: Lv,
+    /// `knockback_duration`.
+    pub knockback_duration: Lv,
+    /// `damage_reset_interval`.
+    pub damage_reset_interval: Lv,
+    /// `distance_per_int`.
+    pub distance_per_int: Lv,
+    /// `damage_per_int`.
+    pub damage_per_int: Lv,
+    /// `shard_touch_interval`.
+    pub shard_touch_interval: Lv,
+    /// `shard_touch_knockback_pct`.
+    pub shard_touch_knockback_pct: Lv,
+}
+
+/// The values of [`DISRUPTOR_ELECTROMAGNETIC_REPULSION`].
+pub const DISRUPTOR_ELECTROMAGNETIC_REPULSION_V: DisruptorElectromagneticRepulsionValues =
+    DisruptorElectromagneticRepulsionValues {
+        damage_threshold: Lv::plain(&DISRUPTOR_ELECTROMAGNETIC_REPULSION.values[0]),
+        effect_radius: Lv::plain(&DISRUPTOR_ELECTROMAGNETIC_REPULSION.values[1]),
+        knockback_duration: Lv::plain(&DISRUPTOR_ELECTROMAGNETIC_REPULSION.values[2]),
+        damage_reset_interval: Lv::plain(&DISRUPTOR_ELECTROMAGNETIC_REPULSION.values[3]),
+        distance_per_int: Lv::plain(&DISRUPTOR_ELECTROMAGNETIC_REPULSION.values[4]),
+        damage_per_int: Lv::plain(&DISRUPTOR_ELECTROMAGNETIC_REPULSION.values[5]),
+        shard_touch_interval: Lv::plain(&DISRUPTOR_ELECTROMAGNETIC_REPULSION.values[6]),
+        shard_touch_knockback_pct: Lv::plain(&DISRUPTOR_ELECTROMAGNETIC_REPULSION.values[7]),
+    };
 
 pub const DISRUPTOR_STATIC_STORM: AbilityData = AbilityData {
     key: "disruptor_static_storm",
@@ -350,6 +582,33 @@ pub const DISRUPTOR_STATIC_STORM: AbilityData = AbilityData {
         V::plain("duration", &[D::of("6")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`DISRUPTOR_STATIC_STORM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DisruptorStaticStormValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `pulses`.
+    pub pulses: Lv,
+    /// `damage_max`.
+    pub damage_max: Lv,
+    /// `duration`.
+    pub duration: Lv,
+}
+
+/// The values of [`DISRUPTOR_STATIC_STORM`].
+pub const DISRUPTOR_STATIC_STORM_V: DisruptorStaticStormValues = DisruptorStaticStormValues {
+    radius: Lv::new(
+        &DISRUPTOR_STATIC_STORM.values[0],
+        &[R::talent(4, "special_bonus_unique_disruptor_8")],
+    ),
+    pulses: Lv::plain(&DISRUPTOR_STATIC_STORM.values[1]),
+    damage_max: Lv::new(
+        &DISRUPTOR_STATIC_STORM.values[2],
+        &[R::talent(2, "special_bonus_unique_disruptor")],
+    ),
+    duration: Lv::plain(&DISRUPTOR_STATIC_STORM.values[3]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_disruptor`.

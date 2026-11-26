@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam,
 };
 
 pub const NPC_DOTA_HERO_ABYSSAL_UNDERLORD: HeroData = HeroData {
@@ -119,6 +119,61 @@ pub const ABYSSAL_UNDERLORD_FIRESTORM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ABYSSAL_UNDERLORD_FIRESTORM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AbyssalUnderlordFirestormValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `wave_duration`.
+    pub wave_duration: Lv,
+    /// `wave_count`.
+    pub wave_count: Lv,
+    /// `wave_damage`.
+    pub wave_damage: Lv,
+    /// `wave_interval`.
+    pub wave_interval: Lv,
+    /// `burn_damage`.
+    pub burn_damage: Lv,
+    /// `burn_interval`.
+    pub burn_interval: Lv,
+    /// `burn_duration`.
+    pub burn_duration: Lv,
+    /// `can_target_units`.
+    pub can_target_units: Lv,
+    /// `shard_wave_count_bonus`.
+    pub shard_wave_count_bonus: Lv,
+    /// `shard_wave_interval_reduction`.
+    pub shard_wave_interval_reduction: Lv,
+}
+
+/// The values of [`ABYSSAL_UNDERLORD_FIRESTORM`].
+pub const ABYSSAL_UNDERLORD_FIRESTORM_V: AbyssalUnderlordFirestormValues =
+    AbyssalUnderlordFirestormValues {
+        ability_cooldown: Lv::new(
+            &ABYSSAL_UNDERLORD_FIRESTORM.values[0],
+            &[R::talent(2, "special_bonus_unique_underlord_5")],
+        ),
+        radius: Lv::plain(&ABYSSAL_UNDERLORD_FIRESTORM.values[1]),
+        wave_duration: Lv::plain(&ABYSSAL_UNDERLORD_FIRESTORM.values[2]),
+        wave_count: Lv::plain(&ABYSSAL_UNDERLORD_FIRESTORM.values[3]),
+        wave_damage: Lv::plain(&ABYSSAL_UNDERLORD_FIRESTORM.values[4]),
+        wave_interval: Lv::plain(&ABYSSAL_UNDERLORD_FIRESTORM.values[5]),
+        burn_damage: Lv::new(
+            &ABYSSAL_UNDERLORD_FIRESTORM.values[6],
+            &[R::talent(5, "special_bonus_unique_underlord_4")],
+        ),
+        burn_interval: Lv::plain(&ABYSSAL_UNDERLORD_FIRESTORM.values[7]),
+        burn_duration: Lv::plain(&ABYSSAL_UNDERLORD_FIRESTORM.values[8]),
+        can_target_units: Lv::new(&ABYSSAL_UNDERLORD_FIRESTORM.values[9], &[R::Shard]),
+        shard_wave_count_bonus: Lv::new(&ABYSSAL_UNDERLORD_FIRESTORM.values[10], &[R::Shard]),
+        shard_wave_interval_reduction: Lv::new(
+            &ABYSSAL_UNDERLORD_FIRESTORM.values[11],
+            &[R::Shard],
+        ),
+    };
+
 pub const ABYSSAL_UNDERLORD_PIT_OF_MALICE: AbilityData = AbilityData {
     key: "abyssal_underlord_pit_of_malice",
     behavior: B::POINT.and(B::AOE),
@@ -161,6 +216,40 @@ pub const ABYSSAL_UNDERLORD_PIT_OF_MALICE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`ABYSSAL_UNDERLORD_PIT_OF_MALICE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AbyssalUnderlordPitOfMaliceValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `pit_duration`.
+    pub pit_duration: Lv,
+    /// `pit_interval`.
+    pub pit_interval: Lv,
+    /// `pit_damage`.
+    pub pit_damage: Lv,
+    /// `ensnare_duration`.
+    pub ensnare_duration: Lv,
+    /// `speed_bonus`.
+    pub speed_bonus: Lv,
+}
+
+/// The values of [`ABYSSAL_UNDERLORD_PIT_OF_MALICE`].
+pub const ABYSSAL_UNDERLORD_PIT_OF_MALICE_V: AbyssalUnderlordPitOfMaliceValues =
+    AbyssalUnderlordPitOfMaliceValues {
+        radius: Lv::plain(&ABYSSAL_UNDERLORD_PIT_OF_MALICE.values[0]),
+        pit_duration: Lv::plain(&ABYSSAL_UNDERLORD_PIT_OF_MALICE.values[1]),
+        pit_interval: Lv::plain(&ABYSSAL_UNDERLORD_PIT_OF_MALICE.values[2]),
+        pit_damage: Lv::plain(&ABYSSAL_UNDERLORD_PIT_OF_MALICE.values[3]),
+        ensnare_duration: Lv::new(
+            &ABYSSAL_UNDERLORD_PIT_OF_MALICE.values[4],
+            &[R::talent(7, "special_bonus_unique_underlord")],
+        ),
+        speed_bonus: Lv::new(
+            &ABYSSAL_UNDERLORD_PIT_OF_MALICE.values[5],
+            &[R::talent(3, "special_bonus_unique_underlord_6")],
+        ),
+    };
 
 pub const ABYSSAL_UNDERLORD_ATROPHY_AURA: AbilityData = AbilityData {
     key: "abyssal_underlord_atrophy_aura",
@@ -214,6 +303,61 @@ pub const ABYSSAL_UNDERLORD_ATROPHY_AURA: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ABYSSAL_UNDERLORD_ATROPHY_AURA`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AbyssalUnderlordAtrophyAuraValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `damage_reduction_pct`.
+    pub damage_reduction_pct: Lv,
+    /// `bonus_damage_from_creep`.
+    pub bonus_damage_from_creep: Lv,
+    /// `bonus_damage_from_hero`.
+    pub bonus_damage_from_hero: Lv,
+    /// `bonus_damage_duration`.
+    pub bonus_damage_duration: Lv,
+    /// `bonus_shared_by_allies_pct`.
+    pub bonus_shared_by_allies_pct: Lv,
+    /// `cleave_damage_pct`.
+    pub cleave_damage_pct: Lv,
+    /// `cleave_starting_width`.
+    pub cleave_starting_width: Lv,
+    /// `cleave_angle`.
+    pub cleave_angle: Lv,
+    /// `cleave_distance_base`.
+    pub cleave_distance_base: Lv,
+    /// `cleave_distance_per_stack`.
+    pub cleave_distance_per_stack: Lv,
+}
+
+/// The values of [`ABYSSAL_UNDERLORD_ATROPHY_AURA`].
+pub const ABYSSAL_UNDERLORD_ATROPHY_AURA_V: AbyssalUnderlordAtrophyAuraValues =
+    AbyssalUnderlordAtrophyAuraValues {
+        radius: Lv::plain(&ABYSSAL_UNDERLORD_ATROPHY_AURA.values[0]),
+        damage_reduction_pct: Lv::new(
+            &ABYSSAL_UNDERLORD_ATROPHY_AURA.values[1],
+            &[R::talent(4, "special_bonus_unique_underlord_3")],
+        ),
+        bonus_damage_from_creep: Lv::new(
+            &ABYSSAL_UNDERLORD_ATROPHY_AURA.values[2],
+            &[R::talent(4, "special_bonus_unique_underlord_3")],
+        ),
+        bonus_damage_from_hero: Lv::new(
+            &ABYSSAL_UNDERLORD_ATROPHY_AURA.values[3],
+            &[R::talent(4, "special_bonus_unique_underlord_3")],
+        ),
+        bonus_damage_duration: Lv::new(
+            &ABYSSAL_UNDERLORD_ATROPHY_AURA.values[4],
+            &[R::talent(0, "special_bonus_unique_underlord_8")],
+        ),
+        bonus_shared_by_allies_pct: Lv::plain(&ABYSSAL_UNDERLORD_ATROPHY_AURA.values[5]),
+        cleave_damage_pct: Lv::plain(&ABYSSAL_UNDERLORD_ATROPHY_AURA.values[6]),
+        cleave_starting_width: Lv::plain(&ABYSSAL_UNDERLORD_ATROPHY_AURA.values[7]),
+        cleave_angle: Lv::plain(&ABYSSAL_UNDERLORD_ATROPHY_AURA.values[8]),
+        cleave_distance_base: Lv::plain(&ABYSSAL_UNDERLORD_ATROPHY_AURA.values[9]),
+        cleave_distance_per_stack: Lv::plain(&ABYSSAL_UNDERLORD_ATROPHY_AURA.values[10]),
+    };
+
 pub const ABYSSAL_UNDERLORD_RAID_BOSS: AbilityData = AbilityData {
     key: "abyssal_underlord_raid_boss",
     behavior: B::PASSIVE
@@ -263,6 +407,40 @@ pub const ABYSSAL_UNDERLORD_RAID_BOSS: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`ABYSSAL_UNDERLORD_RAID_BOSS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AbyssalUnderlordRaidBossValues {
+    /// `barrier_max_health_pct`.
+    pub barrier_max_health_pct: Lv,
+    /// `bonus_ms`.
+    pub bonus_ms: Lv,
+    /// `dark_portal_multiplier`.
+    pub dark_portal_multiplier: Lv,
+    /// `buff_duration`.
+    pub buff_duration: Lv,
+}
+
+/// The values of [`ABYSSAL_UNDERLORD_RAID_BOSS`].
+pub const ABYSSAL_UNDERLORD_RAID_BOSS_V: AbyssalUnderlordRaidBossValues =
+    AbyssalUnderlordRaidBossValues {
+        barrier_max_health_pct: Lv::new(
+            &ABYSSAL_UNDERLORD_RAID_BOSS.values[0],
+            &[
+                R::HeroLevel,
+                R::talent(1, "special_bonus_unique_underlord_7"),
+            ],
+        ),
+        bonus_ms: Lv::new(
+            &ABYSSAL_UNDERLORD_RAID_BOSS.values[1],
+            &[
+                R::HeroLevel,
+                R::talent(1, "special_bonus_unique_underlord_7"),
+            ],
+        ),
+        dark_portal_multiplier: Lv::plain(&ABYSSAL_UNDERLORD_RAID_BOSS.values[2]),
+        buff_duration: Lv::plain(&ABYSSAL_UNDERLORD_RAID_BOSS.values[3]),
+    };
 
 pub const ABYSSAL_UNDERLORD_DARK_PORTAL: AbilityData = AbilityData {
     key: "abyssal_underlord_dark_portal",
@@ -360,6 +538,85 @@ pub const ABYSSAL_UNDERLORD_DARK_PORTAL: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`ABYSSAL_UNDERLORD_DARK_PORTAL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AbyssalUnderlordDarkPortalValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `minimum_distance`.
+    pub minimum_distance: Lv,
+    /// `spawn_pit_on_cast`.
+    pub spawn_pit_on_cast: Lv,
+    /// `warp_channel_duration`.
+    pub warp_channel_duration: Lv,
+    /// `distance_from_fountain`.
+    pub distance_from_fountain: Lv,
+    /// `dps`.
+    pub dps: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `cast_firestorm`.
+    pub cast_firestorm: Lv,
+    /// `hull_radius`.
+    pub hull_radius: Lv,
+    /// `gold_bounty`.
+    pub gold_bounty: Lv,
+    /// `xp_bounty`.
+    pub xp_bounty: Lv,
+    /// `aura_radius`.
+    pub aura_radius: Lv,
+    /// `shot_speed`.
+    pub shot_speed: Lv,
+    /// `shot_damage`.
+    pub shot_damage: Lv,
+    /// `shot_slow_duration`.
+    pub shot_slow_duration: Lv,
+    /// `shot_movement_speed_pct`.
+    pub shot_movement_speed_pct: Lv,
+    /// `shot_cooldown`.
+    pub shot_cooldown: Lv,
+    /// `shot_vision`.
+    pub shot_vision: Lv,
+    /// `shot_vision_duration`.
+    pub shot_vision_duration: Lv,
+}
+
+/// The values of [`ABYSSAL_UNDERLORD_DARK_PORTAL`].
+pub const ABYSSAL_UNDERLORD_DARK_PORTAL_V: AbyssalUnderlordDarkPortalValues =
+    AbyssalUnderlordDarkPortalValues {
+        ability_cooldown: Lv::new(&ABYSSAL_UNDERLORD_DARK_PORTAL.values[0], &[R::Scepter]),
+        duration: Lv::plain(&ABYSSAL_UNDERLORD_DARK_PORTAL.values[1]),
+        minimum_distance: Lv::plain(&ABYSSAL_UNDERLORD_DARK_PORTAL.values[2]),
+        spawn_pit_on_cast: Lv::new(&ABYSSAL_UNDERLORD_DARK_PORTAL.values[3], &[R::Scepter]),
+        warp_channel_duration: Lv::plain(&ABYSSAL_UNDERLORD_DARK_PORTAL.values[4]),
+        distance_from_fountain: Lv::plain(&ABYSSAL_UNDERLORD_DARK_PORTAL.values[5]),
+        dps: Lv::new(
+            &ABYSSAL_UNDERLORD_DARK_PORTAL.values[6],
+            &[R::talent(6, "special_bonus_unique_underlord_9")],
+        ),
+        radius: Lv::new(
+            &ABYSSAL_UNDERLORD_DARK_PORTAL.values[7],
+            &[R::talent(6, "special_bonus_unique_underlord_9")],
+        ),
+        cast_firestorm: Lv::new(
+            &ABYSSAL_UNDERLORD_DARK_PORTAL.values[8],
+            &[R::talent(6, "special_bonus_unique_underlord_9")],
+        ),
+        hull_radius: Lv::plain(&ABYSSAL_UNDERLORD_DARK_PORTAL.values[9]),
+        gold_bounty: Lv::plain(&ABYSSAL_UNDERLORD_DARK_PORTAL.values[10]),
+        xp_bounty: Lv::plain(&ABYSSAL_UNDERLORD_DARK_PORTAL.values[11]),
+        aura_radius: Lv::new(&ABYSSAL_UNDERLORD_DARK_PORTAL.values[12], &[R::Scepter]),
+        shot_speed: Lv::new(&ABYSSAL_UNDERLORD_DARK_PORTAL.values[13], &[R::Scepter]),
+        shot_damage: Lv::new(&ABYSSAL_UNDERLORD_DARK_PORTAL.values[14], &[R::Scepter]),
+        shot_slow_duration: Lv::new(&ABYSSAL_UNDERLORD_DARK_PORTAL.values[15], &[R::Scepter]),
+        shot_movement_speed_pct: Lv::new(&ABYSSAL_UNDERLORD_DARK_PORTAL.values[16], &[R::Scepter]),
+        shot_cooldown: Lv::new(&ABYSSAL_UNDERLORD_DARK_PORTAL.values[17], &[R::Scepter]),
+        shot_vision: Lv::new(&ABYSSAL_UNDERLORD_DARK_PORTAL.values[18], &[R::Scepter]),
+        shot_vision_duration: Lv::new(&ABYSSAL_UNDERLORD_DARK_PORTAL.values[19], &[R::Scepter]),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_abyssal_underlord`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

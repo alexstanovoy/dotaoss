@@ -1,6 +1,6 @@
 //! Phantom Assassin (`npc_dota_hero_phantom_assassin`), Dota 7.42.
 
-mod data;
+pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 

@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_RINGMASTER: HeroData = HeroData {
@@ -145,6 +145,76 @@ pub const RINGMASTER_TAME_THE_BEASTS: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`RINGMASTER_TAME_THE_BEASTS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RingmasterTameTheBeastsValues {
+    /// `start_width`.
+    pub start_width: Lv,
+    /// `end_width`.
+    pub end_width: Lv,
+    /// `damage_min`.
+    pub damage_min: Lv,
+    /// `damage_max`.
+    pub damage_max: Lv,
+    /// `crack_duration`.
+    pub crack_duration: Lv,
+    /// `max_multiplier`.
+    pub max_multiplier: Lv,
+    /// `whip_channel_reduction`.
+    pub whip_channel_reduction: Lv,
+    /// `whip_cooldown_reduction`.
+    pub whip_cooldown_reduction: Lv,
+    /// `magic_resist`.
+    pub magic_resist: Lv,
+    /// `has_debuff_immunity`.
+    pub has_debuff_immunity: Lv,
+    /// `fear_duration_min`.
+    pub fear_duration_min: Lv,
+    /// `fear_duration_max`.
+    pub fear_duration_max: Lv,
+}
+
+/// The values of [`RINGMASTER_TAME_THE_BEASTS`].
+pub const RINGMASTER_TAME_THE_BEASTS_V: RingmasterTameTheBeastsValues =
+    RingmasterTameTheBeastsValues {
+        start_width: Lv::new(
+            &RINGMASTER_TAME_THE_BEASTS.values[0],
+            &[R::talent(0, "special_bonus_unique_ringmaster_whip_radius")],
+        ),
+        end_width: Lv::new(
+            &RINGMASTER_TAME_THE_BEASTS.values[1],
+            &[R::talent(0, "special_bonus_unique_ringmaster_whip_radius")],
+        ),
+        damage_min: Lv::new(
+            &RINGMASTER_TAME_THE_BEASTS.values[2],
+            &[R::talent(4, "special_bonus_unique_ringmaster_whip_damage")],
+        ),
+        damage_max: Lv::new(
+            &RINGMASTER_TAME_THE_BEASTS.values[3],
+            &[R::talent(4, "special_bonus_unique_ringmaster_whip_damage")],
+        ),
+        crack_duration: Lv::plain(&RINGMASTER_TAME_THE_BEASTS.values[4]),
+        max_multiplier: Lv::plain(&RINGMASTER_TAME_THE_BEASTS.values[5]),
+        whip_channel_reduction: Lv::plain(&RINGMASTER_TAME_THE_BEASTS.values[6]),
+        whip_cooldown_reduction: Lv::plain(&RINGMASTER_TAME_THE_BEASTS.values[7]),
+        magic_resist: Lv::new(
+            &RINGMASTER_TAME_THE_BEASTS.values[8],
+            &[R::talent(
+                2,
+                "special_bonus_unique_ringmaster_whip_debuff_immunity",
+            )],
+        ),
+        has_debuff_immunity: Lv::new(
+            &RINGMASTER_TAME_THE_BEASTS.values[9],
+            &[R::talent(
+                2,
+                "special_bonus_unique_ringmaster_whip_debuff_immunity",
+            )],
+        ),
+        fear_duration_min: Lv::plain(&RINGMASTER_TAME_THE_BEASTS.values[10]),
+        fear_duration_max: Lv::plain(&RINGMASTER_TAME_THE_BEASTS.values[11]),
+    };
+
 pub const RINGMASTER_THE_BOX: AbilityData = AbilityData {
     key: "ringmaster_the_box",
     behavior: B::UNIT_TARGET.and(B::IGNORE_BACKSWING),
@@ -242,6 +312,93 @@ pub const RINGMASTER_THE_BOX: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`RINGMASTER_THE_BOX`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RingmasterTheBoxValues {
+    /// `leash_radius`.
+    pub leash_radius: Lv,
+    /// `invis_duration`.
+    pub invis_duration: Lv,
+    /// `move_speed`.
+    pub move_speed: Lv,
+    /// `magic_resist`.
+    pub magic_resist: Lv,
+    /// `slow_resist`.
+    pub slow_resist: Lv,
+    /// `transform_time`.
+    pub transform_time: Lv,
+    /// `model_scale_time`.
+    pub model_scale_time: Lv,
+    /// `heal_ally`.
+    pub heal_ally: Lv,
+    /// `leap_distance`.
+    pub leap_distance: Lv,
+    /// `leap_speed`.
+    pub leap_speed: Lv,
+    /// `leap_acceleration`.
+    pub leap_acceleration: Lv,
+    /// `unicycle_duration`.
+    pub unicycle_duration: Lv,
+    /// `grant_debuff_immunity`.
+    pub grant_debuff_immunity: Lv,
+    /// `strong_dispel`.
+    pub strong_dispel: Lv,
+    /// `grant_flying`.
+    pub grant_flying: Lv,
+    /// `max_charges`.
+    pub max_charges: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+    /// `launch_daggers_count`.
+    pub launch_daggers_count: Lv,
+    /// `launch_daggers_range`.
+    pub launch_daggers_range: Lv,
+    /// `explosion_radius`.
+    pub explosion_radius: Lv,
+    /// `explosion_damage`.
+    pub explosion_damage: Lv,
+}
+
+/// The values of [`RINGMASTER_THE_BOX`].
+pub const RINGMASTER_THE_BOX_V: RingmasterTheBoxValues = RingmasterTheBoxValues {
+    leash_radius: Lv::plain(&RINGMASTER_THE_BOX.values[0]),
+    invis_duration: Lv::plain(&RINGMASTER_THE_BOX.values[1]),
+    move_speed: Lv::plain(&RINGMASTER_THE_BOX.values[2]),
+    magic_resist: Lv::plain(&RINGMASTER_THE_BOX.values[3]),
+    slow_resist: Lv::plain(&RINGMASTER_THE_BOX.values[4]),
+    transform_time: Lv::plain(&RINGMASTER_THE_BOX.values[5]),
+    model_scale_time: Lv::plain(&RINGMASTER_THE_BOX.values[6]),
+    heal_ally: Lv::plain(&RINGMASTER_THE_BOX.values[7]),
+    leap_distance: Lv::plain(&RINGMASTER_THE_BOX.values[8]),
+    leap_speed: Lv::plain(&RINGMASTER_THE_BOX.values[9]),
+    leap_acceleration: Lv::plain(&RINGMASTER_THE_BOX.values[10]),
+    unicycle_duration: Lv::plain(&RINGMASTER_THE_BOX.values[11]),
+    grant_debuff_immunity: Lv::plain(&RINGMASTER_THE_BOX.values[12]),
+    strong_dispel: Lv::new(
+        &RINGMASTER_THE_BOX.values[13],
+        &[R::talent(
+            6,
+            "special_bonus_unique_ringmaster_the_box_strong_dispel_and_flying",
+        )],
+    ),
+    grant_flying: Lv::new(
+        &RINGMASTER_THE_BOX.values[14],
+        &[R::talent(
+            6,
+            "special_bonus_unique_ringmaster_the_box_strong_dispel_and_flying",
+        )],
+    ),
+    max_charges: Lv::new(&RINGMASTER_THE_BOX.values[15], &[R::Scepter]),
+    ability_cooldown: Lv::new(&RINGMASTER_THE_BOX.values[16], &[R::Scepter]),
+    ability_charge_restore_time: Lv::new(&RINGMASTER_THE_BOX.values[17], &[R::Scepter]),
+    launch_daggers_count: Lv::new(&RINGMASTER_THE_BOX.values[18], &[R::Scepter]),
+    launch_daggers_range: Lv::new(&RINGMASTER_THE_BOX.values[19], &[R::Scepter]),
+    explosion_radius: Lv::new(&RINGMASTER_THE_BOX.values[20], &[R::Scepter]),
+    explosion_damage: Lv::new(&RINGMASTER_THE_BOX.values[21], &[R::Scepter]),
+};
+
 pub const RINGMASTER_IMPALEMENT: AbilityData = AbilityData {
     key: "ringmaster_impalement",
     behavior: B::POINT,
@@ -311,6 +468,84 @@ pub const RINGMASTER_IMPALEMENT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`RINGMASTER_IMPALEMENT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RingmasterImpalementValues {
+    /// `damage_impact`.
+    pub damage_impact: Lv,
+    /// `bleed_health_pct`.
+    pub bleed_health_pct: Lv,
+    /// `bleed_creep_dps`.
+    pub bleed_creep_dps: Lv,
+    /// `bleed_duration`.
+    pub bleed_duration: Lv,
+    /// `slow_percent`.
+    pub slow_percent: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `dagger_speed`.
+    pub dagger_speed: Lv,
+    /// `dagger_width`.
+    pub dagger_width: Lv,
+    /// `dagger_vision`.
+    pub dagger_vision: Lv,
+    /// `tick_interval`.
+    pub tick_interval: Lv,
+    /// `dagger_pass_through`.
+    pub dagger_pass_through: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+}
+
+/// The values of [`RINGMASTER_IMPALEMENT`].
+pub const RINGMASTER_IMPALEMENT_V: RingmasterImpalementValues = RingmasterImpalementValues {
+    damage_impact: Lv::new(
+        &RINGMASTER_IMPALEMENT.values[0],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_ringmaster_dagger_impact_damage",
+        )],
+    ),
+    bleed_health_pct: Lv::plain(&RINGMASTER_IMPALEMENT.values[1]),
+    bleed_creep_dps: Lv::plain(&RINGMASTER_IMPALEMENT.values[2]),
+    bleed_duration: Lv::new(
+        &RINGMASTER_IMPALEMENT.values[3],
+        &[R::talent(
+            5,
+            "special_bonus_unique_ringmaster_dagger_bleed_and_slow_duration",
+        )],
+    ),
+    slow_percent: Lv::plain(&RINGMASTER_IMPALEMENT.values[4]),
+    slow_duration: Lv::new(
+        &RINGMASTER_IMPALEMENT.values[5],
+        &[R::talent(
+            5,
+            "special_bonus_unique_ringmaster_dagger_bleed_and_slow_duration",
+        )],
+    ),
+    dagger_speed: Lv::plain(&RINGMASTER_IMPALEMENT.values[6]),
+    dagger_width: Lv::plain(&RINGMASTER_IMPALEMENT.values[7]),
+    dagger_vision: Lv::plain(&RINGMASTER_IMPALEMENT.values[8]),
+    tick_interval: Lv::plain(&RINGMASTER_IMPALEMENT.values[9]),
+    dagger_pass_through: Lv::new(
+        &RINGMASTER_IMPALEMENT.values[10],
+        &[R::talent(
+            3,
+            "special_bonus_unique_ringmaster_dagger_penetrates",
+        )],
+    ),
+    ability_charges: Lv::new(
+        &RINGMASTER_IMPALEMENT.values[11],
+        &[R::talent(
+            1,
+            "special_bonus_unique_ringmaster_dagger_charge",
+        )],
+    ),
+    ability_charge_restore_time: Lv::plain(&RINGMASTER_IMPALEMENT.values[12]),
+};
+
 pub const RINGMASTER_EMPTY_SOUVENIR: AbilityData = AbilityData {
     key: "ringmaster_empty_souvenir",
     behavior: B::PASSIVE.and(B::NOT_LEARNABLE).and(B::IS_FAKE_ITEM),
@@ -344,6 +579,51 @@ pub const RINGMASTER_SPOTLIGHT: AbilityData = AbilityData {
         V::plain("AbilityDuration", &[D::of("8")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`RINGMASTER_SPOTLIGHT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RingmasterSpotlightValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `illusion_percent_damage`.
+    pub illusion_percent_damage: Lv,
+    /// `pulse_interval`.
+    pub pulse_interval: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `miss_chance`.
+    pub miss_chance: Lv,
+    /// `initial_speed`.
+    pub initial_speed: Lv,
+    /// `sweep_speed`.
+    pub sweep_speed: Lv,
+    /// `sweep_radius`.
+    pub sweep_radius: Lv,
+    /// `linger_duration`.
+    pub linger_duration: Lv,
+    /// `spotlight_count`.
+    pub spotlight_count: Lv,
+    /// `start_offset`.
+    pub start_offset: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`RINGMASTER_SPOTLIGHT`].
+pub const RINGMASTER_SPOTLIGHT_V: RingmasterSpotlightValues = RingmasterSpotlightValues {
+    radius: Lv::plain(&RINGMASTER_SPOTLIGHT.values[0]),
+    illusion_percent_damage: Lv::plain(&RINGMASTER_SPOTLIGHT.values[1]),
+    pulse_interval: Lv::plain(&RINGMASTER_SPOTLIGHT.values[2]),
+    duration: Lv::plain(&RINGMASTER_SPOTLIGHT.values[3]),
+    miss_chance: Lv::plain(&RINGMASTER_SPOTLIGHT.values[4]),
+    initial_speed: Lv::plain(&RINGMASTER_SPOTLIGHT.values[5]),
+    sweep_speed: Lv::plain(&RINGMASTER_SPOTLIGHT.values[6]),
+    sweep_radius: Lv::plain(&RINGMASTER_SPOTLIGHT.values[7]),
+    linger_duration: Lv::plain(&RINGMASTER_SPOTLIGHT.values[8]),
+    spotlight_count: Lv::plain(&RINGMASTER_SPOTLIGHT.values[9]),
+    start_offset: Lv::plain(&RINGMASTER_SPOTLIGHT.values[10]),
+    ability_duration: Lv::plain(&RINGMASTER_SPOTLIGHT.values[11]),
 };
 
 pub const RINGMASTER_WHEEL: AbilityData = AbilityData {
@@ -400,6 +680,78 @@ pub const RINGMASTER_WHEEL: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`RINGMASTER_WHEEL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RingmasterWheelValues {
+    /// `min_range`.
+    pub min_range: Lv,
+    /// `mesmerize_radius`.
+    pub mesmerize_radius: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `trap_duration`.
+    pub trap_duration: Lv,
+    /// `wheel_stun`.
+    pub wheel_stun: Lv,
+    /// `face_duration`.
+    pub face_duration: Lv,
+    /// `aura_tick_interval`.
+    pub aura_tick_interval: Lv,
+    /// `aura_damage`.
+    pub aura_damage: Lv,
+    /// `aura_slow`.
+    pub aura_slow: Lv,
+    /// `explosion_damage`.
+    pub explosion_damage: Lv,
+    /// `vision_radius`.
+    pub vision_radius: Lv,
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `tick_rate`.
+    pub tick_rate: Lv,
+    /// `vision_cone`.
+    pub vision_cone: Lv,
+    /// `knockback_radius`.
+    pub knockback_radius: Lv,
+    /// `knockback_duration`.
+    pub knockback_duration: Lv,
+    /// `knockback_distance`.
+    pub knockback_distance: Lv,
+    /// `knockback_height`.
+    pub knockback_height: Lv,
+}
+
+/// The values of [`RINGMASTER_WHEEL`].
+pub const RINGMASTER_WHEEL_V: RingmasterWheelValues = RingmasterWheelValues {
+    min_range: Lv::plain(&RINGMASTER_WHEEL.values[0]),
+    mesmerize_radius: Lv::new(
+        &RINGMASTER_WHEEL.values[1],
+        &[R::talent(7, "special_bonus_unique_ringmaster_wheel_radius")],
+    ),
+    projectile_speed: Lv::plain(&RINGMASTER_WHEEL.values[2]),
+    ability_cast_range: Lv::new(
+        &RINGMASTER_WHEEL.values[3],
+        &[R::talent(7, "special_bonus_unique_ringmaster_wheel_radius")],
+    ),
+    trap_duration: Lv::plain(&RINGMASTER_WHEEL.values[4]),
+    wheel_stun: Lv::plain(&RINGMASTER_WHEEL.values[5]),
+    face_duration: Lv::plain(&RINGMASTER_WHEEL.values[6]),
+    aura_tick_interval: Lv::plain(&RINGMASTER_WHEEL.values[7]),
+    aura_damage: Lv::plain(&RINGMASTER_WHEEL.values[8]),
+    aura_slow: Lv::plain(&RINGMASTER_WHEEL.values[9]),
+    explosion_damage: Lv::plain(&RINGMASTER_WHEEL.values[10]),
+    vision_radius: Lv::plain(&RINGMASTER_WHEEL.values[11]),
+    damage_per_second: Lv::plain(&RINGMASTER_WHEEL.values[12]),
+    tick_rate: Lv::plain(&RINGMASTER_WHEEL.values[13]),
+    vision_cone: Lv::plain(&RINGMASTER_WHEEL.values[14]),
+    knockback_radius: Lv::plain(&RINGMASTER_WHEEL.values[15]),
+    knockback_duration: Lv::plain(&RINGMASTER_WHEEL.values[16]),
+    knockback_distance: Lv::plain(&RINGMASTER_WHEEL.values[17]),
+    knockback_height: Lv::plain(&RINGMASTER_WHEEL.values[18]),
+};
+
 pub const RINGMASTER_TAME_THE_BEASTS_CRACK: AbilityData = AbilityData {
     key: "ringmaster_tame_the_beasts_crack",
     behavior: B::NO_TARGET
@@ -429,6 +781,25 @@ pub const RINGMASTER_DARK_CARNIVAL_SOUVENIRS: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`RINGMASTER_DARK_CARNIVAL_SOUVENIRS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RingmasterDarkCarnivalSouvenirsValues {
+    /// `souvenir_collection_range`.
+    pub souvenir_collection_range: Lv,
+    /// `use_souvenir_set_1`.
+    pub use_souvenir_set_1: Lv,
+    /// `use_souvenir_set_2`.
+    pub use_souvenir_set_2: Lv,
+}
+
+/// The values of [`RINGMASTER_DARK_CARNIVAL_SOUVENIRS`].
+pub const RINGMASTER_DARK_CARNIVAL_SOUVENIRS_V: RingmasterDarkCarnivalSouvenirsValues =
+    RingmasterDarkCarnivalSouvenirsValues {
+        souvenir_collection_range: Lv::plain(&RINGMASTER_DARK_CARNIVAL_SOUVENIRS.values[0]),
+        use_souvenir_set_1: Lv::plain(&RINGMASTER_DARK_CARNIVAL_SOUVENIRS.values[1]),
+        use_souvenir_set_2: Lv::plain(&RINGMASTER_DARK_CARNIVAL_SOUVENIRS.values[2]),
+    };
 
 pub const RINGMASTER_FUNHOUSE_MIRROR: AbilityData = AbilityData {
     key: "ringmaster_funhouse_mirror",
@@ -468,6 +839,79 @@ pub const RINGMASTER_FUNHOUSE_MIRROR: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`RINGMASTER_FUNHOUSE_MIRROR`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RingmasterFunhouseMirrorValues {
+    /// `images_count`.
+    pub images_count: Lv,
+    /// `illusion_effectiveness`.
+    pub illusion_effectiveness: Lv,
+    /// `illusion_duration`.
+    pub illusion_duration: Lv,
+    /// `images_do_damage_percent_melee`.
+    pub images_do_damage_percent_melee: Lv,
+    /// `tooltip_damage_outgoing_melee`.
+    pub tooltip_damage_outgoing_melee: Lv,
+    /// `images_take_damage_percent`.
+    pub images_take_damage_percent: Lv,
+    /// `tooltip_damage_incoming_total_pct`.
+    pub tooltip_damage_incoming_total_pct: Lv,
+    /// `images_do_damage_percent_ranged`.
+    pub images_do_damage_percent_ranged: Lv,
+    /// `tooltip_damage_outgoing_ranged`.
+    pub tooltip_damage_outgoing_ranged: Lv,
+    /// `invuln_duration`.
+    pub invuln_duration: Lv,
+    /// `vision_radius`.
+    pub vision_radius: Lv,
+    /// `num_scale_sets`.
+    pub num_scale_sets: Lv,
+    /// `model_scale_animate_time`.
+    pub model_scale_animate_time: Lv,
+    /// `illusion_model_scale_1`.
+    pub illusion_model_scale_1: Lv,
+    /// `illusion_model_scale_2`.
+    pub illusion_model_scale_2: Lv,
+    /// `illusion_model_scale_3`.
+    pub illusion_model_scale_3: Lv,
+    /// `health_bar_offset_1`.
+    pub health_bar_offset_1: Lv,
+    /// `health_bar_offset_2`.
+    pub health_bar_offset_2: Lv,
+    /// `health_bar_offset_3`.
+    pub health_bar_offset_3: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+}
+
+/// The values of [`RINGMASTER_FUNHOUSE_MIRROR`].
+pub const RINGMASTER_FUNHOUSE_MIRROR_V: RingmasterFunhouseMirrorValues =
+    RingmasterFunhouseMirrorValues {
+        images_count: Lv::plain(&RINGMASTER_FUNHOUSE_MIRROR.values[0]),
+        illusion_effectiveness: Lv::plain(&RINGMASTER_FUNHOUSE_MIRROR.values[1]),
+        illusion_duration: Lv::plain(&RINGMASTER_FUNHOUSE_MIRROR.values[2]),
+        images_do_damage_percent_melee: Lv::plain(&RINGMASTER_FUNHOUSE_MIRROR.values[3]),
+        tooltip_damage_outgoing_melee: Lv::plain(&RINGMASTER_FUNHOUSE_MIRROR.values[4]),
+        images_take_damage_percent: Lv::plain(&RINGMASTER_FUNHOUSE_MIRROR.values[5]),
+        tooltip_damage_incoming_total_pct: Lv::plain(&RINGMASTER_FUNHOUSE_MIRROR.values[6]),
+        images_do_damage_percent_ranged: Lv::plain(&RINGMASTER_FUNHOUSE_MIRROR.values[7]),
+        tooltip_damage_outgoing_ranged: Lv::plain(&RINGMASTER_FUNHOUSE_MIRROR.values[8]),
+        invuln_duration: Lv::plain(&RINGMASTER_FUNHOUSE_MIRROR.values[9]),
+        vision_radius: Lv::plain(&RINGMASTER_FUNHOUSE_MIRROR.values[10]),
+        num_scale_sets: Lv::plain(&RINGMASTER_FUNHOUSE_MIRROR.values[11]),
+        model_scale_animate_time: Lv::plain(&RINGMASTER_FUNHOUSE_MIRROR.values[12]),
+        illusion_model_scale_1: Lv::plain(&RINGMASTER_FUNHOUSE_MIRROR.values[13]),
+        illusion_model_scale_2: Lv::plain(&RINGMASTER_FUNHOUSE_MIRROR.values[14]),
+        illusion_model_scale_3: Lv::plain(&RINGMASTER_FUNHOUSE_MIRROR.values[15]),
+        health_bar_offset_1: Lv::plain(&RINGMASTER_FUNHOUSE_MIRROR.values[16]),
+        health_bar_offset_2: Lv::plain(&RINGMASTER_FUNHOUSE_MIRROR.values[17]),
+        health_bar_offset_3: Lv::plain(&RINGMASTER_FUNHOUSE_MIRROR.values[18]),
+        ability_charges: Lv::plain(&RINGMASTER_FUNHOUSE_MIRROR.values[19]),
+        ability_charge_restore_time: Lv::plain(&RINGMASTER_FUNHOUSE_MIRROR.values[20]),
+    };
+
 pub const RINGMASTER_STRONGMAN_TONIC: AbilityData = AbilityData {
     key: "ringmaster_strongman_tonic",
     behavior: B::UNIT_TARGET
@@ -497,6 +941,43 @@ pub const RINGMASTER_STRONGMAN_TONIC: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`RINGMASTER_STRONGMAN_TONIC`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RingmasterStrongmanTonicValues {
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `strength_bonus_base`.
+    pub strength_bonus_base: Lv,
+    /// `strength_bonus_per_level`.
+    pub strength_bonus_per_level: Lv,
+    /// `model_scale`.
+    pub model_scale: Lv,
+    /// `model_scale_animate_time`.
+    pub model_scale_animate_time: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `effect_strength_max_duration`.
+    pub effect_strength_max_duration: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+}
+
+/// The values of [`RINGMASTER_STRONGMAN_TONIC`].
+pub const RINGMASTER_STRONGMAN_TONIC_V: RingmasterStrongmanTonicValues =
+    RingmasterStrongmanTonicValues {
+        projectile_speed: Lv::plain(&RINGMASTER_STRONGMAN_TONIC.values[0]),
+        strength_bonus_base: Lv::plain(&RINGMASTER_STRONGMAN_TONIC.values[1]),
+        strength_bonus_per_level: Lv::plain(&RINGMASTER_STRONGMAN_TONIC.values[2]),
+        model_scale: Lv::plain(&RINGMASTER_STRONGMAN_TONIC.values[3]),
+        model_scale_animate_time: Lv::plain(&RINGMASTER_STRONGMAN_TONIC.values[4]),
+        duration: Lv::plain(&RINGMASTER_STRONGMAN_TONIC.values[5]),
+        effect_strength_max_duration: Lv::plain(&RINGMASTER_STRONGMAN_TONIC.values[6]),
+        ability_charges: Lv::plain(&RINGMASTER_STRONGMAN_TONIC.values[7]),
+        ability_charge_restore_time: Lv::plain(&RINGMASTER_STRONGMAN_TONIC.values[8]),
+    };
+
 pub const RINGMASTER_WHOOPEE_CUSHION: AbilityData = AbilityData {
     key: "ringmaster_whoopee_cushion",
     behavior: B::NO_TARGET
@@ -522,6 +1003,43 @@ pub const RINGMASTER_WHOOPEE_CUSHION: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`RINGMASTER_WHOOPEE_CUSHION`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RingmasterWhoopeeCushionValues {
+    /// `leap_distance`.
+    pub leap_distance: Lv,
+    /// `leap_speed`.
+    pub leap_speed: Lv,
+    /// `leap_acceleration`.
+    pub leap_acceleration: Lv,
+    /// `fart_cloud_duration`.
+    pub fart_cloud_duration: Lv,
+    /// `fart_cloud_slow`.
+    pub fart_cloud_slow: Lv,
+    /// `fart_cloud_aura_linger_duration`.
+    pub fart_cloud_aura_linger_duration: Lv,
+    /// `fart_cloud_radius`.
+    pub fart_cloud_radius: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+}
+
+/// The values of [`RINGMASTER_WHOOPEE_CUSHION`].
+pub const RINGMASTER_WHOOPEE_CUSHION_V: RingmasterWhoopeeCushionValues =
+    RingmasterWhoopeeCushionValues {
+        leap_distance: Lv::plain(&RINGMASTER_WHOOPEE_CUSHION.values[0]),
+        leap_speed: Lv::plain(&RINGMASTER_WHOOPEE_CUSHION.values[1]),
+        leap_acceleration: Lv::plain(&RINGMASTER_WHOOPEE_CUSHION.values[2]),
+        fart_cloud_duration: Lv::plain(&RINGMASTER_WHOOPEE_CUSHION.values[3]),
+        fart_cloud_slow: Lv::plain(&RINGMASTER_WHOOPEE_CUSHION.values[4]),
+        fart_cloud_aura_linger_duration: Lv::plain(&RINGMASTER_WHOOPEE_CUSHION.values[5]),
+        fart_cloud_radius: Lv::plain(&RINGMASTER_WHOOPEE_CUSHION.values[6]),
+        ability_charges: Lv::plain(&RINGMASTER_WHOOPEE_CUSHION.values[7]),
+        ability_charge_restore_time: Lv::plain(&RINGMASTER_WHOOPEE_CUSHION.values[8]),
+    };
 
 pub const RINGMASTER_SUMMON_UNICYCLE: AbilityData = AbilityData {
     key: "ringmaster_summon_unicycle",
@@ -553,6 +1071,55 @@ pub const RINGMASTER_SUMMON_UNICYCLE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`RINGMASTER_SUMMON_UNICYCLE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RingmasterSummonUnicycleValues {
+    /// `mount_cast_point`.
+    pub mount_cast_point: Lv,
+    /// `mount_duration`.
+    pub mount_duration: Lv,
+    /// `tree_impact_speed_divisor`.
+    pub tree_impact_speed_divisor: Lv,
+    /// `max_speed`.
+    pub max_speed: Lv,
+    /// `acceleration`.
+    pub acceleration: Lv,
+    /// `turn_rate_min`.
+    pub turn_rate_min: Lv,
+    /// `turn_rate_max`.
+    pub turn_rate_max: Lv,
+    /// `impact_radius`.
+    pub impact_radius: Lv,
+    /// `knockback_distance`.
+    pub knockback_distance: Lv,
+    /// `damage_grace_period`.
+    pub damage_grace_period: Lv,
+    /// `damage_threshold`.
+    pub damage_threshold: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+}
+
+/// The values of [`RINGMASTER_SUMMON_UNICYCLE`].
+pub const RINGMASTER_SUMMON_UNICYCLE_V: RingmasterSummonUnicycleValues =
+    RingmasterSummonUnicycleValues {
+        mount_cast_point: Lv::plain(&RINGMASTER_SUMMON_UNICYCLE.values[0]),
+        mount_duration: Lv::plain(&RINGMASTER_SUMMON_UNICYCLE.values[1]),
+        tree_impact_speed_divisor: Lv::plain(&RINGMASTER_SUMMON_UNICYCLE.values[2]),
+        max_speed: Lv::plain(&RINGMASTER_SUMMON_UNICYCLE.values[3]),
+        acceleration: Lv::plain(&RINGMASTER_SUMMON_UNICYCLE.values[4]),
+        turn_rate_min: Lv::plain(&RINGMASTER_SUMMON_UNICYCLE.values[5]),
+        turn_rate_max: Lv::plain(&RINGMASTER_SUMMON_UNICYCLE.values[6]),
+        impact_radius: Lv::plain(&RINGMASTER_SUMMON_UNICYCLE.values[7]),
+        knockback_distance: Lv::plain(&RINGMASTER_SUMMON_UNICYCLE.values[8]),
+        damage_grace_period: Lv::plain(&RINGMASTER_SUMMON_UNICYCLE.values[9]),
+        damage_threshold: Lv::plain(&RINGMASTER_SUMMON_UNICYCLE.values[10]),
+        ability_charges: Lv::plain(&RINGMASTER_SUMMON_UNICYCLE.values[11]),
+        ability_charge_restore_time: Lv::plain(&RINGMASTER_SUMMON_UNICYCLE.values[12]),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_ringmaster`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

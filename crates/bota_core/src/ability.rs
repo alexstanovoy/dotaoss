@@ -233,6 +233,12 @@ pub struct AbilityDef {
     pub max_charges: &'static [u8],
     /// Ticks to restore one charge per level for charge-based abilities, when configured.
     pub charge_restore_time: &'static [u32],
+    /// Whose units it is aimed at (`AbilityUnitTargetTeam`), when the script says.
+    pub target_team: Option<crate::TargetTeam>,
+    /// What kinds of unit it is aimed at (`AbilityUnitTargetType`).
+    pub target_types: crate::UnitTargets,
+    /// What else its aim allows or refuses (`AbilityUnitTargetFlags`).
+    pub target_flags: crate::TargetFlags,
 }
 
 /// Nothing at all, so an entry names only what sets it apart.
@@ -286,6 +292,9 @@ pub(crate) const BARE_ABILITY: AbilityDef = AbilityDef {
     granted_by_scepter: false,
     max_charges: &[],
     charge_restore_time: &[],
+    target_team: None,
+    target_types: crate::UnitTargets::NONE,
+    target_flags: crate::TargetFlags::NONE,
 };
 
 /// A courier's ability: one level, cast for no mana, held from its owner's

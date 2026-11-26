@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_CRYSTAL_MAIDEN: HeroData = HeroData {
@@ -108,6 +108,55 @@ pub const CRYSTAL_MAIDEN_CRYSTAL_NOVA: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`CRYSTAL_MAIDEN_CRYSTAL_NOVA`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct CrystalMaidenCrystalNovaValues {
+    /// `AbilityCastPoint`.
+    pub ability_cast_point: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `movespeed_slow`.
+    pub movespeed_slow: Lv,
+    /// `attackspeed_slow`.
+    pub attackspeed_slow: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `vision_duration`.
+    pub vision_duration: Lv,
+    /// `nova_damage`.
+    pub nova_damage: Lv,
+    /// `physical_barrier_amount`.
+    pub physical_barrier_amount: Lv,
+    /// `physical_barrier_self_amount`.
+    pub physical_barrier_self_amount: Lv,
+    /// `physical_barrier_duration`.
+    pub physical_barrier_duration: Lv,
+}
+
+/// The values of [`CRYSTAL_MAIDEN_CRYSTAL_NOVA`].
+pub const CRYSTAL_MAIDEN_CRYSTAL_NOVA_V: CrystalMaidenCrystalNovaValues =
+    CrystalMaidenCrystalNovaValues {
+        ability_cast_point: Lv::plain(&CRYSTAL_MAIDEN_CRYSTAL_NOVA.values[0]),
+        ability_cooldown: Lv::new(
+            &CRYSTAL_MAIDEN_CRYSTAL_NOVA.values[1],
+            &[R::talent(2, "special_bonus_unique_crystal_maiden_5")],
+        ),
+        radius: Lv::plain(&CRYSTAL_MAIDEN_CRYSTAL_NOVA.values[2]),
+        movespeed_slow: Lv::plain(&CRYSTAL_MAIDEN_CRYSTAL_NOVA.values[3]),
+        attackspeed_slow: Lv::plain(&CRYSTAL_MAIDEN_CRYSTAL_NOVA.values[4]),
+        duration: Lv::plain(&CRYSTAL_MAIDEN_CRYSTAL_NOVA.values[5]),
+        vision_duration: Lv::plain(&CRYSTAL_MAIDEN_CRYSTAL_NOVA.values[6]),
+        nova_damage: Lv::new(
+            &CRYSTAL_MAIDEN_CRYSTAL_NOVA.values[7],
+            &[R::talent(6, "special_bonus_unique_crystal_maiden_2")],
+        ),
+        physical_barrier_amount: Lv::plain(&CRYSTAL_MAIDEN_CRYSTAL_NOVA.values[8]),
+        physical_barrier_self_amount: Lv::plain(&CRYSTAL_MAIDEN_CRYSTAL_NOVA.values[9]),
+        physical_barrier_duration: Lv::plain(&CRYSTAL_MAIDEN_CRYSTAL_NOVA.values[10]),
+    };
+
 pub const CRYSTAL_MAIDEN_FROSTBITE: AbilityData = AbilityData {
     key: "crystal_maiden_frostbite",
     behavior: B::UNIT_TARGET,
@@ -147,6 +196,42 @@ pub const CRYSTAL_MAIDEN_FROSTBITE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`CRYSTAL_MAIDEN_FROSTBITE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct CrystalMaidenFrostbiteValues {
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `AbilityCastPoint`.
+    pub ability_cast_point: Lv,
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `creep_multiplier`.
+    pub creep_multiplier: Lv,
+    /// `tick_interval`.
+    pub tick_interval: Lv,
+}
+
+/// The values of [`CRYSTAL_MAIDEN_FROSTBITE`].
+pub const CRYSTAL_MAIDEN_FROSTBITE_V: CrystalMaidenFrostbiteValues = CrystalMaidenFrostbiteValues {
+    ability_cast_range: Lv::new(
+        &CRYSTAL_MAIDEN_FROSTBITE.values[0],
+        &[R::talent(
+            3,
+            "special_bonus_unique_crystal_maiden_frostbite_castrange",
+        )],
+    ),
+    ability_cast_point: Lv::plain(&CRYSTAL_MAIDEN_FROSTBITE.values[1]),
+    damage_per_second: Lv::plain(&CRYSTAL_MAIDEN_FROSTBITE.values[2]),
+    duration: Lv::new(
+        &CRYSTAL_MAIDEN_FROSTBITE.values[3],
+        &[R::talent(7, "special_bonus_unique_crystal_maiden_1")],
+    ),
+    creep_multiplier: Lv::plain(&CRYSTAL_MAIDEN_FROSTBITE.values[4]),
+    tick_interval: Lv::plain(&CRYSTAL_MAIDEN_FROSTBITE.values[5]),
+};
+
 pub const CRYSTAL_MAIDEN_BRILLIANCE_AURA: AbilityData = AbilityData {
     key: "crystal_maiden_brilliance_aura",
     behavior: B::PASSIVE,
@@ -171,6 +256,31 @@ pub const CRYSTAL_MAIDEN_BRILLIANCE_AURA: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`CRYSTAL_MAIDEN_BRILLIANCE_AURA`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct CrystalMaidenBrillianceAuraValues {
+    /// `base_mana_regen`.
+    pub base_mana_regen: Lv,
+    /// `proximity_mana_regen_tooltip`.
+    pub proximity_mana_regen_tooltip: Lv,
+    /// `mana_regen_amp`.
+    pub mana_regen_amp: Lv,
+    /// `proximity_bonus_factor`.
+    pub proximity_bonus_factor: Lv,
+    /// `proximity_bonus_radius`.
+    pub proximity_bonus_radius: Lv,
+}
+
+/// The values of [`CRYSTAL_MAIDEN_BRILLIANCE_AURA`].
+pub const CRYSTAL_MAIDEN_BRILLIANCE_AURA_V: CrystalMaidenBrillianceAuraValues =
+    CrystalMaidenBrillianceAuraValues {
+        base_mana_regen: Lv::plain(&CRYSTAL_MAIDEN_BRILLIANCE_AURA.values[0]),
+        proximity_mana_regen_tooltip: Lv::plain(&CRYSTAL_MAIDEN_BRILLIANCE_AURA.values[1]),
+        mana_regen_amp: Lv::plain(&CRYSTAL_MAIDEN_BRILLIANCE_AURA.values[2]),
+        proximity_bonus_factor: Lv::plain(&CRYSTAL_MAIDEN_BRILLIANCE_AURA.values[3]),
+        proximity_bonus_radius: Lv::plain(&CRYSTAL_MAIDEN_BRILLIANCE_AURA.values[4]),
+    };
 
 pub const CRYSTAL_MAIDEN_CRYSTAL_CLONE: AbilityData = AbilityData {
     key: "crystal_maiden_crystal_clone",
@@ -197,6 +307,34 @@ pub const CRYSTAL_MAIDEN_CRYSTAL_CLONE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`CRYSTAL_MAIDEN_CRYSTAL_CLONE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct CrystalMaidenCrystalCloneValues {
+    /// `hop_distance`.
+    pub hop_distance: Lv,
+    /// `hop_duration`.
+    pub hop_duration: Lv,
+    /// `clone_duration`.
+    pub clone_duration: Lv,
+    /// `frostbite_radius`.
+    pub frostbite_radius: Lv,
+    /// `anim_delay`.
+    pub anim_delay: Lv,
+    /// `clone_health`.
+    pub clone_health: Lv,
+}
+
+/// The values of [`CRYSTAL_MAIDEN_CRYSTAL_CLONE`].
+pub const CRYSTAL_MAIDEN_CRYSTAL_CLONE_V: CrystalMaidenCrystalCloneValues =
+    CrystalMaidenCrystalCloneValues {
+        hop_distance: Lv::plain(&CRYSTAL_MAIDEN_CRYSTAL_CLONE.values[0]),
+        hop_duration: Lv::plain(&CRYSTAL_MAIDEN_CRYSTAL_CLONE.values[1]),
+        clone_duration: Lv::plain(&CRYSTAL_MAIDEN_CRYSTAL_CLONE.values[2]),
+        frostbite_radius: Lv::plain(&CRYSTAL_MAIDEN_CRYSTAL_CLONE.values[3]),
+        anim_delay: Lv::plain(&CRYSTAL_MAIDEN_CRYSTAL_CLONE.values[4]),
+        clone_health: Lv::plain(&CRYSTAL_MAIDEN_CRYSTAL_CLONE.values[5]),
+    };
 
 pub const CRYSTAL_MAIDEN_GLACIAL_GUARD: AbilityData = AbilityData {
     key: "crystal_maiden_glacial_guard",
@@ -228,6 +366,31 @@ pub const CRYSTAL_MAIDEN_GLACIAL_GUARD: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`CRYSTAL_MAIDEN_GLACIAL_GUARD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct CrystalMaidenGlacialGuardValues {
+    /// `mana_multiplier`.
+    pub mana_multiplier: Lv,
+    /// `barrier_duration`.
+    pub barrier_duration: Lv,
+}
+
+/// The values of [`CRYSTAL_MAIDEN_GLACIAL_GUARD`].
+pub const CRYSTAL_MAIDEN_GLACIAL_GUARD_V: CrystalMaidenGlacialGuardValues =
+    CrystalMaidenGlacialGuardValues {
+        mana_multiplier: Lv::new(
+            &CRYSTAL_MAIDEN_GLACIAL_GUARD.values[0],
+            &[
+                R::HeroLevel,
+                R::talent(
+                    5,
+                    "special_bonus_unique_crystal_maiden_glacial_guard_mana_multiplier",
+                ),
+            ],
+        ),
+        barrier_duration: Lv::plain(&CRYSTAL_MAIDEN_GLACIAL_GUARD.values[1]),
+    };
 
 pub const CRYSTAL_MAIDEN_FREEZING_FIELD: AbilityData = AbilityData {
     key: "crystal_maiden_freezing_field",
@@ -284,6 +447,76 @@ pub const CRYSTAL_MAIDEN_FREEZING_FIELD: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`CRYSTAL_MAIDEN_FREEZING_FIELD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct CrystalMaidenFreezingFieldValues {
+    /// `AbilityCastPoint`.
+    pub ability_cast_point: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `explosion_radius`.
+    pub explosion_radius: Lv,
+    /// `explosion_interval_tooltip`.
+    pub explosion_interval_tooltip: Lv,
+    /// `num_explosions`.
+    pub num_explosions: Lv,
+    /// `movespeed_slow`.
+    pub movespeed_slow: Lv,
+    /// `attack_slow`.
+    pub attack_slow: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `explosion_min_dist`.
+    pub explosion_min_dist: Lv,
+    /// `explosion_max_dist`.
+    pub explosion_max_dist: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `frostbite_delay`.
+    pub frostbite_delay: Lv,
+    /// `shard_bonus_explosion`.
+    pub shard_bonus_explosion: Lv,
+    /// `shard_self_movement_speed_slow_pct`.
+    pub shard_self_movement_speed_slow_pct: Lv,
+    /// `can_move`.
+    pub can_move: Lv,
+    /// `self_cast_range_bonus`.
+    pub self_cast_range_bonus: Lv,
+    /// `aoe_bonus`.
+    pub aoe_bonus: Lv,
+}
+
+/// The values of [`CRYSTAL_MAIDEN_FREEZING_FIELD`].
+pub const CRYSTAL_MAIDEN_FREEZING_FIELD_V: CrystalMaidenFreezingFieldValues =
+    CrystalMaidenFreezingFieldValues {
+        ability_cast_point: Lv::plain(&CRYSTAL_MAIDEN_FREEZING_FIELD.values[0]),
+        ability_duration: Lv::plain(&CRYSTAL_MAIDEN_FREEZING_FIELD.values[1]),
+        radius: Lv::plain(&CRYSTAL_MAIDEN_FREEZING_FIELD.values[2]),
+        explosion_radius: Lv::plain(&CRYSTAL_MAIDEN_FREEZING_FIELD.values[3]),
+        explosion_interval_tooltip: Lv::plain(&CRYSTAL_MAIDEN_FREEZING_FIELD.values[4]),
+        num_explosions: Lv::plain(&CRYSTAL_MAIDEN_FREEZING_FIELD.values[5]),
+        movespeed_slow: Lv::plain(&CRYSTAL_MAIDEN_FREEZING_FIELD.values[6]),
+        attack_slow: Lv::plain(&CRYSTAL_MAIDEN_FREEZING_FIELD.values[7]),
+        slow_duration: Lv::plain(&CRYSTAL_MAIDEN_FREEZING_FIELD.values[8]),
+        explosion_min_dist: Lv::plain(&CRYSTAL_MAIDEN_FREEZING_FIELD.values[9]),
+        explosion_max_dist: Lv::plain(&CRYSTAL_MAIDEN_FREEZING_FIELD.values[10]),
+        damage: Lv::new(
+            &CRYSTAL_MAIDEN_FREEZING_FIELD.values[11],
+            &[R::talent(4, "special_bonus_unique_crystal_maiden_3")],
+        ),
+        frostbite_delay: Lv::new(&CRYSTAL_MAIDEN_FREEZING_FIELD.values[12], &[R::Scepter]),
+        shard_bonus_explosion: Lv::new(&CRYSTAL_MAIDEN_FREEZING_FIELD.values[13], &[R::Scepter]),
+        shard_self_movement_speed_slow_pct: Lv::new(
+            &CRYSTAL_MAIDEN_FREEZING_FIELD.values[14],
+            &[R::Scepter],
+        ),
+        can_move: Lv::new(&CRYSTAL_MAIDEN_FREEZING_FIELD.values[15], &[R::Scepter]),
+        self_cast_range_bonus: Lv::plain(&CRYSTAL_MAIDEN_FREEZING_FIELD.values[16]),
+        aoe_bonus: Lv::plain(&CRYSTAL_MAIDEN_FREEZING_FIELD.values[17]),
+    };
 
 pub const CRYSTAL_MAIDEN_FREEZING_FIELD_STOP: AbilityData = AbilityData {
     key: "crystal_maiden_freezing_field_stop",

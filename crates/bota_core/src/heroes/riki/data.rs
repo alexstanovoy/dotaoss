@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_RIKI: HeroData = HeroData {
@@ -105,6 +105,39 @@ pub const RIKI_SMOKE_SCREEN: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`RIKI_SMOKE_SCREEN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RikiSmokeScreenValues {
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `miss_rate`.
+    pub miss_rate: Lv,
+    /// `block_targeting`.
+    pub block_targeting: Lv,
+    /// `armor_reduction`.
+    pub armor_reduction: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`RIKI_SMOKE_SCREEN`].
+pub const RIKI_SMOKE_SCREEN_V: RikiSmokeScreenValues = RikiSmokeScreenValues {
+    ability_duration: Lv::plain(&RIKI_SMOKE_SCREEN.values[0]),
+    radius: Lv::new(
+        &RIKI_SMOKE_SCREEN.values[1],
+        &[R::talent(1, "special_bonus_unique_riki_7")],
+    ),
+    miss_rate: Lv::plain(&RIKI_SMOKE_SCREEN.values[2]),
+    block_targeting: Lv::new(&RIKI_SMOKE_SCREEN.values[3], &[R::Shard]),
+    armor_reduction: Lv::new(&RIKI_SMOKE_SCREEN.values[4], &[R::Shard]),
+    ability_cooldown: Lv::new(
+        &RIKI_SMOKE_SCREEN.values[5],
+        &[R::talent(2, "special_bonus_unique_riki_3")],
+    ),
+};
+
 pub const RIKI_BLINK_STRIKE: AbilityData = AbilityData {
     key: "riki_blink_strike",
     behavior: B::UNIT_TARGET
@@ -137,6 +170,36 @@ pub const RIKI_BLINK_STRIKE: AbilityData = AbilityData {
         V::plain("slow_pct_tooltip", &[D::of("100")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`RIKI_BLINK_STRIKE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RikiBlinkStrikeValues {
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `slow`.
+    pub slow: Lv,
+    /// `slow_pct_tooltip`.
+    pub slow_pct_tooltip: Lv,
+}
+
+/// The values of [`RIKI_BLINK_STRIKE`].
+pub const RIKI_BLINK_STRIKE_V: RikiBlinkStrikeValues = RikiBlinkStrikeValues {
+    ability_cast_range: Lv::new(
+        &RIKI_BLINK_STRIKE.values[0],
+        &[R::talent(6, "special_bonus_unique_riki_9")],
+    ),
+    bonus_damage: Lv::plain(&RIKI_BLINK_STRIKE.values[1]),
+    ability_cooldown: Lv::new(
+        &RIKI_BLINK_STRIKE.values[2],
+        &[R::talent(4, "special_bonus_unique_riki_5")],
+    ),
+    slow: Lv::plain(&RIKI_BLINK_STRIKE.values[3]),
+    slow_pct_tooltip: Lv::plain(&RIKI_BLINK_STRIKE.values[4]),
 };
 
 pub const RIKI_TRICKS_OF_THE_TRADE: AbilityData = AbilityData {
@@ -211,6 +274,69 @@ pub const RIKI_TRICKS_OF_THE_TRADE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`RIKI_TRICKS_OF_THE_TRADE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RikiTricksOfTheTradeValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `attack_count`.
+    pub attack_count: Lv,
+    /// `speed_per_attack`.
+    pub speed_per_attack: Lv,
+    /// `interval_targets`.
+    pub interval_targets: Lv,
+    /// `attack_damage`.
+    pub attack_damage: Lv,
+    /// `base_attack_damage_pct`.
+    pub base_attack_damage_pct: Lv,
+    /// `agility_pct`.
+    pub agility_pct: Lv,
+    /// `dispel`.
+    pub dispel: Lv,
+    /// `pocket_riki_enabled`.
+    pub pocket_riki_enabled: Lv,
+    /// `scepter_movespeed`.
+    pub scepter_movespeed: Lv,
+    /// `scepter_bonus_duration`.
+    pub scepter_bonus_duration: Lv,
+    /// `scepter_bonus_attacks`.
+    pub scepter_bonus_attacks: Lv,
+    /// `cd_per_kill`.
+    pub cd_per_kill: Lv,
+    /// `creep_agility_multiplier`.
+    pub creep_agility_multiplier: Lv,
+}
+
+/// The values of [`RIKI_TRICKS_OF_THE_TRADE`].
+pub const RIKI_TRICKS_OF_THE_TRADE_V: RikiTricksOfTheTradeValues = RikiTricksOfTheTradeValues {
+    ability_cooldown: Lv::new(
+        &RIKI_TRICKS_OF_THE_TRADE.values[0],
+        &[R::talent(7, "special_bonus_unique_riki_6")],
+    ),
+    ability_cast_range: Lv::new(&RIKI_TRICKS_OF_THE_TRADE.values[1], &[R::Scepter]),
+    radius: Lv::plain(&RIKI_TRICKS_OF_THE_TRADE.values[2]),
+    attack_count: Lv::plain(&RIKI_TRICKS_OF_THE_TRADE.values[3]),
+    speed_per_attack: Lv::plain(&RIKI_TRICKS_OF_THE_TRADE.values[4]),
+    interval_targets: Lv::plain(&RIKI_TRICKS_OF_THE_TRADE.values[5]),
+    attack_damage: Lv::plain(&RIKI_TRICKS_OF_THE_TRADE.values[6]),
+    base_attack_damage_pct: Lv::new(
+        &RIKI_TRICKS_OF_THE_TRADE.values[7],
+        &[R::talent(3, "special_bonus_unique_riki_tricks_dmg")],
+    ),
+    agility_pct: Lv::plain(&RIKI_TRICKS_OF_THE_TRADE.values[8]),
+    dispel: Lv::plain(&RIKI_TRICKS_OF_THE_TRADE.values[9]),
+    pocket_riki_enabled: Lv::new(&RIKI_TRICKS_OF_THE_TRADE.values[10], &[R::Scepter]),
+    scepter_movespeed: Lv::new(&RIKI_TRICKS_OF_THE_TRADE.values[11], &[R::Scepter]),
+    scepter_bonus_duration: Lv::new(&RIKI_TRICKS_OF_THE_TRADE.values[12], &[R::Scepter]),
+    scepter_bonus_attacks: Lv::new(&RIKI_TRICKS_OF_THE_TRADE.values[13], &[R::Scepter]),
+    cd_per_kill: Lv::plain(&RIKI_TRICKS_OF_THE_TRADE.values[14]),
+    creep_agility_multiplier: Lv::plain(&RIKI_TRICKS_OF_THE_TRADE.values[15]),
+};
+
 pub const RIKI_INNATE_BACKSTAB: AbilityData = AbilityData {
     key: "riki_innate_backstab",
     behavior: B::PASSIVE
@@ -256,6 +382,39 @@ pub const RIKI_INNATE_BACKSTAB: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`RIKI_INNATE_BACKSTAB`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RikiInnateBackstabValues {
+    /// `damage_multiplier`.
+    pub damage_multiplier: Lv,
+    /// `ally_multiplier`.
+    pub ally_multiplier: Lv,
+    /// `backstab_angle`.
+    pub backstab_angle: Lv,
+    /// `bonus_potency`.
+    pub bonus_potency: Lv,
+    /// `bonus_xp_kill`.
+    pub bonus_xp_kill: Lv,
+    /// `bonus_xp_assist`.
+    pub bonus_xp_assist: Lv,
+    /// `bonus_xp_assist_other`.
+    pub bonus_xp_assist_other: Lv,
+}
+
+/// The values of [`RIKI_INNATE_BACKSTAB`].
+pub const RIKI_INNATE_BACKSTAB_V: RikiInnateBackstabValues = RikiInnateBackstabValues {
+    damage_multiplier: Lv::new(
+        &RIKI_INNATE_BACKSTAB.values[0],
+        &[R::HeroLevel, R::talent(5, "special_bonus_unique_riki_1")],
+    ),
+    ally_multiplier: Lv::plain(&RIKI_INNATE_BACKSTAB.values[1]),
+    backstab_angle: Lv::plain(&RIKI_INNATE_BACKSTAB.values[2]),
+    bonus_potency: Lv::new(&RIKI_INNATE_BACKSTAB.values[3], &[R::HeroLevel]),
+    bonus_xp_kill: Lv::plain(&RIKI_INNATE_BACKSTAB.values[4]),
+    bonus_xp_assist: Lv::plain(&RIKI_INNATE_BACKSTAB.values[5]),
+    bonus_xp_assist_other: Lv::plain(&RIKI_INNATE_BACKSTAB.values[6]),
+};
+
 pub const RIKI_BACKSTAB: AbilityData = AbilityData {
     key: "riki_backstab",
     behavior: B::PASSIVE,
@@ -275,6 +434,30 @@ pub const RIKI_BACKSTAB: AbilityData = AbilityData {
         V::plain("bonus_xp_assist", &[D::of("50")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`RIKI_BACKSTAB`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RikiBackstabValues {
+    /// `fade_delay`.
+    pub fade_delay: Lv,
+    /// `invis_movespeed_bonus_percent`.
+    pub invis_movespeed_bonus_percent: Lv,
+    /// `bonus_xp_kill`.
+    pub bonus_xp_kill: Lv,
+    /// `bonus_xp_assist`.
+    pub bonus_xp_assist: Lv,
+}
+
+/// The values of [`RIKI_BACKSTAB`].
+pub const RIKI_BACKSTAB_V: RikiBackstabValues = RikiBackstabValues {
+    fade_delay: Lv::plain(&RIKI_BACKSTAB.values[0]),
+    invis_movespeed_bonus_percent: Lv::new(
+        &RIKI_BACKSTAB.values[1],
+        &[R::talent(0, "special_bonus_unique_riki_8")],
+    ),
+    bonus_xp_kill: Lv::plain(&RIKI_BACKSTAB.values[2]),
+    bonus_xp_assist: Lv::plain(&RIKI_BACKSTAB.values[3]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_riki`.

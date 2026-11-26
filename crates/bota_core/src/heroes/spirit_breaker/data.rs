@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_SPIRIT_BREAKER: HeroData = HeroData {
@@ -121,6 +121,67 @@ pub const SPIRIT_BREAKER_CHARGE_OF_DARKNESS: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPIRIT_BREAKER_CHARGE_OF_DARKNESS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpiritBreakerChargeOfDarknessValues {
+    /// `movement_speed`.
+    pub movement_speed: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `bash_radius`.
+    pub bash_radius: Lv,
+    /// `vision_radius`.
+    pub vision_radius: Lv,
+    /// `vision_duration`.
+    pub vision_duration: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `out_of_world_time`.
+    pub out_of_world_time: Lv,
+    /// `guaranteed_bash_time`.
+    pub guaranteed_bash_time: Lv,
+    /// `reveal_charge`.
+    pub reveal_charge: Lv,
+    /// `windup_time`.
+    pub windup_time: Lv,
+    /// `min_movespeed_bonus_pct`.
+    pub min_movespeed_bonus_pct: Lv,
+    /// `linger_time_min`.
+    pub linger_time_min: Lv,
+    /// `linger_time_max`.
+    pub linger_time_max: Lv,
+    /// `charge_for_max_linger`.
+    pub charge_for_max_linger: Lv,
+}
+
+/// The values of [`SPIRIT_BREAKER_CHARGE_OF_DARKNESS`].
+pub const SPIRIT_BREAKER_CHARGE_OF_DARKNESS_V: SpiritBreakerChargeOfDarknessValues =
+    SpiritBreakerChargeOfDarknessValues {
+        movement_speed: Lv::new(
+            &SPIRIT_BREAKER_CHARGE_OF_DARKNESS.values[0],
+            &[R::talent(
+                2,
+                "special_bonus_unique_spirit_breaker_increased_charge_speed",
+            )],
+        ),
+        stun_duration: Lv::plain(&SPIRIT_BREAKER_CHARGE_OF_DARKNESS.values[1]),
+        bash_radius: Lv::plain(&SPIRIT_BREAKER_CHARGE_OF_DARKNESS.values[2]),
+        vision_radius: Lv::plain(&SPIRIT_BREAKER_CHARGE_OF_DARKNESS.values[3]),
+        vision_duration: Lv::plain(&SPIRIT_BREAKER_CHARGE_OF_DARKNESS.values[4]),
+        ability_cooldown: Lv::new(
+            &SPIRIT_BREAKER_CHARGE_OF_DARKNESS.values[5],
+            &[R::talent(6, "special_bonus_unique_spirit_breaker_4")],
+        ),
+        out_of_world_time: Lv::plain(&SPIRIT_BREAKER_CHARGE_OF_DARKNESS.values[6]),
+        guaranteed_bash_time: Lv::plain(&SPIRIT_BREAKER_CHARGE_OF_DARKNESS.values[7]),
+        reveal_charge: Lv::plain(&SPIRIT_BREAKER_CHARGE_OF_DARKNESS.values[8]),
+        windup_time: Lv::plain(&SPIRIT_BREAKER_CHARGE_OF_DARKNESS.values[9]),
+        min_movespeed_bonus_pct: Lv::plain(&SPIRIT_BREAKER_CHARGE_OF_DARKNESS.values[10]),
+        linger_time_min: Lv::plain(&SPIRIT_BREAKER_CHARGE_OF_DARKNESS.values[11]),
+        linger_time_max: Lv::plain(&SPIRIT_BREAKER_CHARGE_OF_DARKNESS.values[12]),
+        charge_for_max_linger: Lv::plain(&SPIRIT_BREAKER_CHARGE_OF_DARKNESS.values[13]),
+    };
+
 pub const SPIRIT_BREAKER_BULLDOZE: AbilityData = AbilityData {
     key: "spirit_breaker_bulldoze",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
@@ -160,6 +221,36 @@ pub const SPIRIT_BREAKER_BULLDOZE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPIRIT_BREAKER_BULLDOZE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpiritBreakerBulldozeValues {
+    /// `movement_speed`.
+    pub movement_speed: Lv,
+    /// `status_resistance`.
+    pub status_resistance: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `damage_barrier`.
+    pub damage_barrier: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`SPIRIT_BREAKER_BULLDOZE`].
+pub const SPIRIT_BREAKER_BULLDOZE_V: SpiritBreakerBulldozeValues = SpiritBreakerBulldozeValues {
+    movement_speed: Lv::plain(&SPIRIT_BREAKER_BULLDOZE.values[0]),
+    status_resistance: Lv::plain(&SPIRIT_BREAKER_BULLDOZE.values[1]),
+    duration: Lv::plain(&SPIRIT_BREAKER_BULLDOZE.values[2]),
+    damage_barrier: Lv::new(
+        &SPIRIT_BREAKER_BULLDOZE.values[3],
+        &[R::talent(4, "special_bonus_unique_spirit_breaker_shield")],
+    ),
+    ability_cooldown: Lv::new(
+        &SPIRIT_BREAKER_BULLDOZE.values[4],
+        &[R::talent(3, "special_bonus_unique_spirit_breaker_2")],
+    ),
 };
 
 pub const SPIRIT_BREAKER_GREATER_BASH: AbilityData = AbilityData {
@@ -247,6 +338,97 @@ pub const SPIRIT_BREAKER_GREATER_BASH: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPIRIT_BREAKER_GREATER_BASH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpiritBreakerGreaterBashValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `chance_pct`.
+    pub chance_pct: Lv,
+    /// `bonus_chance_pct`.
+    pub bonus_chance_pct: Lv,
+    /// `bonus_chance_duration`.
+    pub bonus_chance_duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `knockback_duration`.
+    pub knockback_duration: Lv,
+    /// `cascading_bash_cooldown`.
+    pub cascading_bash_cooldown: Lv,
+    /// `cascading_bashes_damage_multiplier`.
+    pub cascading_bashes_damage_multiplier: Lv,
+    /// `cascading_bashes_creep_penalty`.
+    pub cascading_bashes_creep_penalty: Lv,
+    /// `cascading_bashes_nether_strike_additional_cooldown`.
+    pub cascading_bashes_nether_strike_additional_cooldown: Lv,
+    /// `cascading_bashes_hero_hitbox`.
+    pub cascading_bashes_hero_hitbox: Lv,
+    /// `cascading_bashes_creep_hitbox`.
+    pub cascading_bashes_creep_hitbox: Lv,
+    /// `knockback_distance`.
+    pub knockback_distance: Lv,
+    /// `knockback_height`.
+    pub knockback_height: Lv,
+    /// `bonus_knockback_multiplier`.
+    pub bonus_knockback_multiplier: Lv,
+    /// `bonus_movespeed_pct`.
+    pub bonus_movespeed_pct: Lv,
+    /// `movespeed_duration`.
+    pub movespeed_duration: Lv,
+    /// `creep_multiplier`.
+    pub creep_multiplier: Lv,
+}
+
+/// The values of [`SPIRIT_BREAKER_GREATER_BASH`].
+pub const SPIRIT_BREAKER_GREATER_BASH_V: SpiritBreakerGreaterBashValues =
+    SpiritBreakerGreaterBashValues {
+        ability_cooldown: Lv::new(
+            &SPIRIT_BREAKER_GREATER_BASH.values[0],
+            &[R::talent(
+                R::NO_SLOT,
+                "special_bonus_unique_spirit_breaker_1",
+            )],
+        ),
+        chance_pct: Lv::plain(&SPIRIT_BREAKER_GREATER_BASH.values[1]),
+        bonus_chance_pct: Lv::plain(&SPIRIT_BREAKER_GREATER_BASH.values[2]),
+        bonus_chance_duration: Lv::plain(&SPIRIT_BREAKER_GREATER_BASH.values[3]),
+        damage: Lv::new(
+            &SPIRIT_BREAKER_GREATER_BASH.values[4],
+            &[R::talent(7, "special_bonus_unique_spirit_breaker_3")],
+        ),
+        duration: Lv::plain(&SPIRIT_BREAKER_GREATER_BASH.values[5]),
+        knockback_duration: Lv::plain(&SPIRIT_BREAKER_GREATER_BASH.values[6]),
+        cascading_bash_cooldown: Lv::new(&SPIRIT_BREAKER_GREATER_BASH.values[7], &[R::Scepter]),
+        cascading_bashes_damage_multiplier: Lv::new(
+            &SPIRIT_BREAKER_GREATER_BASH.values[8],
+            &[R::Scepter],
+        ),
+        cascading_bashes_creep_penalty: Lv::new(
+            &SPIRIT_BREAKER_GREATER_BASH.values[9],
+            &[R::Scepter],
+        ),
+        cascading_bashes_nether_strike_additional_cooldown: Lv::new(
+            &SPIRIT_BREAKER_GREATER_BASH.values[10],
+            &[R::Scepter],
+        ),
+        cascading_bashes_hero_hitbox: Lv::new(
+            &SPIRIT_BREAKER_GREATER_BASH.values[11],
+            &[R::Scepter],
+        ),
+        cascading_bashes_creep_hitbox: Lv::new(
+            &SPIRIT_BREAKER_GREATER_BASH.values[12],
+            &[R::Scepter],
+        ),
+        knockback_distance: Lv::new(&SPIRIT_BREAKER_GREATER_BASH.values[13], &[R::Scepter]),
+        knockback_height: Lv::new(&SPIRIT_BREAKER_GREATER_BASH.values[14], &[R::Scepter]),
+        bonus_knockback_multiplier: Lv::new(&SPIRIT_BREAKER_GREATER_BASH.values[15], &[R::Scepter]),
+        bonus_movespeed_pct: Lv::plain(&SPIRIT_BREAKER_GREATER_BASH.values[16]),
+        movespeed_duration: Lv::plain(&SPIRIT_BREAKER_GREATER_BASH.values[17]),
+        creep_multiplier: Lv::plain(&SPIRIT_BREAKER_GREATER_BASH.values[18]),
+    };
+
 pub const SPIRIT_BREAKER_PLANAR_POCKET: AbilityData = AbilityData {
     key: "spirit_breaker_planar_pocket",
     behavior: B::UNIT_TARGET.and(B::IMMEDIATE),
@@ -267,6 +449,28 @@ pub const SPIRIT_BREAKER_PLANAR_POCKET: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`SPIRIT_BREAKER_PLANAR_POCKET`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpiritBreakerPlanarPocketValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `magic_resistance`.
+    pub magic_resistance: Lv,
+    /// `break_distance`.
+    pub break_distance: Lv,
+}
+
+/// The values of [`SPIRIT_BREAKER_PLANAR_POCKET`].
+pub const SPIRIT_BREAKER_PLANAR_POCKET_V: SpiritBreakerPlanarPocketValues =
+    SpiritBreakerPlanarPocketValues {
+        radius: Lv::plain(&SPIRIT_BREAKER_PLANAR_POCKET.values[0]),
+        duration: Lv::plain(&SPIRIT_BREAKER_PLANAR_POCKET.values[1]),
+        magic_resistance: Lv::plain(&SPIRIT_BREAKER_PLANAR_POCKET.values[2]),
+        break_distance: Lv::plain(&SPIRIT_BREAKER_PLANAR_POCKET.values[3]),
+    };
 
 pub const SPIRIT_BREAKER_BULL_RUSH: AbilityData = AbilityData {
     key: "spirit_breaker_bull_rush",
@@ -296,6 +500,39 @@ pub const SPIRIT_BREAKER_BULL_RUSH: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPIRIT_BREAKER_BULL_RUSH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpiritBreakerBullRushValues {
+    /// `hero_duration`.
+    pub hero_duration: Lv,
+    /// `creep_duration`.
+    pub creep_duration: Lv,
+    /// `hero_movespeed_percent`.
+    pub hero_movespeed_percent: Lv,
+    /// `creep_movespeed_percent`.
+    pub creep_movespeed_percent: Lv,
+}
+
+/// The values of [`SPIRIT_BREAKER_BULL_RUSH`].
+pub const SPIRIT_BREAKER_BULL_RUSH_V: SpiritBreakerBullRushValues = SpiritBreakerBullRushValues {
+    hero_duration: Lv::plain(&SPIRIT_BREAKER_BULL_RUSH.values[0]),
+    creep_duration: Lv::plain(&SPIRIT_BREAKER_BULL_RUSH.values[1]),
+    hero_movespeed_percent: Lv::new(
+        &SPIRIT_BREAKER_BULL_RUSH.values[2],
+        &[R::talent(
+            5,
+            "special_bonus_unique_bull_rush_movement_increase",
+        )],
+    ),
+    creep_movespeed_percent: Lv::new(
+        &SPIRIT_BREAKER_BULL_RUSH.values[3],
+        &[R::talent(
+            5,
+            "special_bonus_unique_bull_rush_movement_increase",
+        )],
+    ),
 };
 
 pub const SPIRIT_BREAKER_NETHER_STRIKE: AbilityData = AbilityData {
@@ -336,6 +573,31 @@ pub const SPIRIT_BREAKER_NETHER_STRIKE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`SPIRIT_BREAKER_NETHER_STRIKE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpiritBreakerNetherStrikeValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `fade_time`.
+    pub fade_time: Lv,
+    /// `shard_bonus_damage`.
+    pub shard_bonus_damage: Lv,
+    /// `shard_break_duration`.
+    pub shard_break_duration: Lv,
+    /// `shard_spell_immune_duration`.
+    pub shard_spell_immune_duration: Lv,
+}
+
+/// The values of [`SPIRIT_BREAKER_NETHER_STRIKE`].
+pub const SPIRIT_BREAKER_NETHER_STRIKE_V: SpiritBreakerNetherStrikeValues =
+    SpiritBreakerNetherStrikeValues {
+        damage: Lv::plain(&SPIRIT_BREAKER_NETHER_STRIKE.values[0]),
+        fade_time: Lv::plain(&SPIRIT_BREAKER_NETHER_STRIKE.values[1]),
+        shard_bonus_damage: Lv::new(&SPIRIT_BREAKER_NETHER_STRIKE.values[2], &[R::Shard]),
+        shard_break_duration: Lv::new(&SPIRIT_BREAKER_NETHER_STRIKE.values[3], &[R::Shard]),
+        shard_spell_immune_duration: Lv::new(&SPIRIT_BREAKER_NETHER_STRIKE.values[4], &[R::Shard]),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_spirit_breaker`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

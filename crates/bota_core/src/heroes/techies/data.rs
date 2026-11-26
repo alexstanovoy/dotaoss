@@ -7,8 +7,8 @@
 use bota_proto::DamageKind;
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_TECHIES: HeroData = HeroData {
@@ -119,6 +119,66 @@ pub const TECHIES_STICKY_BOMB: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TECHIES_STICKY_BOMB`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TechiesStickyBombValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `countdown`.
+    pub countdown: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `slow`.
+    pub slow: Lv,
+    /// `secondary_slow`.
+    pub secondary_slow: Lv,
+    /// `secondary_slow_duration`.
+    pub secondary_slow_duration: Lv,
+    /// `explosion_radius`.
+    pub explosion_radius: Lv,
+    /// `stun_on_explosion`.
+    pub stun_on_explosion: Lv,
+    /// `explosion_stun_duration`.
+    pub explosion_stun_duration: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `acceleration`.
+    pub acceleration: Lv,
+    /// `pre_chase_time`.
+    pub pre_chase_time: Lv,
+    /// `max_chase_time`.
+    pub max_chase_time: Lv,
+}
+
+/// The values of [`TECHIES_STICKY_BOMB`].
+pub const TECHIES_STICKY_BOMB_V: TechiesStickyBombValues = TechiesStickyBombValues {
+    duration: Lv::plain(&TECHIES_STICKY_BOMB.values[0]),
+    countdown: Lv::plain(&TECHIES_STICKY_BOMB.values[1]),
+    radius: Lv::plain(&TECHIES_STICKY_BOMB.values[2]),
+    damage: Lv::new(
+        &TECHIES_STICKY_BOMB.values[3],
+        &[R::talent(5, "special_bonus_unique_techies_2")],
+    ),
+    slow: Lv::plain(&TECHIES_STICKY_BOMB.values[4]),
+    secondary_slow: Lv::plain(&TECHIES_STICKY_BOMB.values[5]),
+    secondary_slow_duration: Lv::plain(&TECHIES_STICKY_BOMB.values[6]),
+    explosion_radius: Lv::plain(&TECHIES_STICKY_BOMB.values[7]),
+    stun_on_explosion: Lv::new(
+        &TECHIES_STICKY_BOMB.values[8],
+        &[R::talent(6, "special_bonus_unique_techies_4")],
+    ),
+    explosion_stun_duration: Lv::new(
+        &TECHIES_STICKY_BOMB.values[9],
+        &[R::talent(6, "special_bonus_unique_techies_4")],
+    ),
+    speed: Lv::plain(&TECHIES_STICKY_BOMB.values[10]),
+    acceleration: Lv::plain(&TECHIES_STICKY_BOMB.values[11]),
+    pre_chase_time: Lv::plain(&TECHIES_STICKY_BOMB.values[12]),
+    max_chase_time: Lv::plain(&TECHIES_STICKY_BOMB.values[13]),
+};
+
 pub const TECHIES_REACTIVE_TAZER: AbilityData = AbilityData {
     key: "techies_reactive_tazer",
     behavior: B::UNIT_TARGET,
@@ -167,6 +227,39 @@ pub const TECHIES_REACTIVE_TAZER: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TECHIES_REACTIVE_TAZER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TechiesReactiveTazerValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `disarm_duration`.
+    pub disarm_duration: Lv,
+    /// `bonus_ms`.
+    pub bonus_ms: Lv,
+    /// `explosion_radius`.
+    pub explosion_radius: Lv,
+    /// `damage`.
+    pub damage: Lv,
+}
+
+/// The values of [`TECHIES_REACTIVE_TAZER`].
+pub const TECHIES_REACTIVE_TAZER_V: TechiesReactiveTazerValues = TechiesReactiveTazerValues {
+    duration: Lv::new(
+        &TECHIES_REACTIVE_TAZER.values[0],
+        &[R::talent(2, "special_bonus_unique_techies_tazer_duration")],
+    ),
+    disarm_duration: Lv::new(
+        &TECHIES_REACTIVE_TAZER.values[1],
+        &[R::talent(2, "special_bonus_unique_techies_tazer_duration")],
+    ),
+    bonus_ms: Lv::plain(&TECHIES_REACTIVE_TAZER.values[2]),
+    explosion_radius: Lv::plain(&TECHIES_REACTIVE_TAZER.values[3]),
+    damage: Lv::new(
+        &TECHIES_REACTIVE_TAZER.values[4],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_techies_3")],
+    ),
+};
+
 pub const TECHIES_SUICIDE: AbilityData = AbilityData {
     key: "techies_suicide",
     behavior: B::POINT
@@ -210,6 +303,42 @@ pub const TECHIES_SUICIDE: AbilityData = AbilityData {
         V::plain("duration", &[D::of("0.75")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`TECHIES_SUICIDE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TechiesSuicideValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `hp_cost`.
+    pub hp_cost: Lv,
+    /// `hp_dmg`.
+    pub hp_dmg: Lv,
+    /// `duration`.
+    pub duration: Lv,
+}
+
+/// The values of [`TECHIES_SUICIDE`].
+pub const TECHIES_SUICIDE_V: TechiesSuicideValues = TechiesSuicideValues {
+    ability_cooldown: Lv::new(
+        &TECHIES_SUICIDE.values[0],
+        &[R::talent(4, "special_bonus_unique_techies_5")],
+    ),
+    radius: Lv::plain(&TECHIES_SUICIDE.values[1]),
+    damage: Lv::new(
+        &TECHIES_SUICIDE.values[2],
+        &[R::talent(3, "special_bonus_unique_techies")],
+    ),
+    stun_duration: Lv::plain(&TECHIES_SUICIDE.values[3]),
+    hp_cost: Lv::plain(&TECHIES_SUICIDE.values[4]),
+    hp_dmg: Lv::plain(&TECHIES_SUICIDE.values[5]),
+    duration: Lv::plain(&TECHIES_SUICIDE.values[6]),
 };
 
 pub const TECHIES_MUTUALLY_ASSURED_DESTRUCTION: AbilityData = AbilityData {
@@ -264,6 +393,46 @@ pub const TECHIES_MUTUALLY_ASSURED_DESTRUCTION: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TECHIES_MUTUALLY_ASSURED_DESTRUCTION`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TechiesMutuallyAssuredDestructionValues {
+    /// `bonus_mana_as_mana_regen`.
+    pub bonus_mana_as_mana_regen: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `base_damage`.
+    pub base_damage: Lv,
+    /// `max_mana_pct_as_damage`.
+    pub max_mana_pct_as_damage: Lv,
+    /// `explosion_delay`.
+    pub explosion_delay: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `tooltip_health_pips`.
+    pub tooltip_health_pips: Lv,
+}
+
+/// The values of [`TECHIES_MUTUALLY_ASSURED_DESTRUCTION`].
+pub const TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V: TechiesMutuallyAssuredDestructionValues =
+    TechiesMutuallyAssuredDestructionValues {
+        bonus_mana_as_mana_regen: Lv::new(
+            &TECHIES_MUTUALLY_ASSURED_DESTRUCTION.values[0],
+            &[R::HeroLevel],
+        ),
+        radius: Lv::plain(&TECHIES_MUTUALLY_ASSURED_DESTRUCTION.values[1]),
+        base_damage: Lv::plain(&TECHIES_MUTUALLY_ASSURED_DESTRUCTION.values[2]),
+        max_mana_pct_as_damage: Lv::new(
+            &TECHIES_MUTUALLY_ASSURED_DESTRUCTION.values[3],
+            &[R::Shard],
+        ),
+        explosion_delay: Lv::plain(&TECHIES_MUTUALLY_ASSURED_DESTRUCTION.values[4]),
+        ability_cooldown: Lv::new(&TECHIES_MUTUALLY_ASSURED_DESTRUCTION.values[5], &[R::Shard]),
+        ability_cast_range: Lv::new(&TECHIES_MUTUALLY_ASSURED_DESTRUCTION.values[6], &[R::Shard]),
+        tooltip_health_pips: Lv::new(&TECHIES_MUTUALLY_ASSURED_DESTRUCTION.values[7], &[R::Shard]),
+    };
+
 pub const TECHIES_MINEFIELD_SIGN: AbilityData = AbilityData {
     key: "techies_minefield_sign",
     behavior: B::POINT
@@ -285,6 +454,36 @@ pub const TECHIES_MINEFIELD_SIGN: AbilityData = AbilityData {
         V::plain("bonus_mine_damage_pct", &[D::of("15")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`TECHIES_MINEFIELD_SIGN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TechiesMinefieldSignValues {
+    /// `aura_radius`.
+    pub aura_radius: Lv,
+    /// `lifetime`.
+    pub lifetime: Lv,
+    /// `minefield_duration`.
+    pub minefield_duration: Lv,
+    /// `trigger_radius`.
+    pub trigger_radius: Lv,
+    /// `scepter_move_damage`.
+    pub scepter_move_damage: Lv,
+    /// `scepter_move_amt`.
+    pub scepter_move_amt: Lv,
+    /// `bonus_mine_damage_pct`.
+    pub bonus_mine_damage_pct: Lv,
+}
+
+/// The values of [`TECHIES_MINEFIELD_SIGN`].
+pub const TECHIES_MINEFIELD_SIGN_V: TechiesMinefieldSignValues = TechiesMinefieldSignValues {
+    aura_radius: Lv::plain(&TECHIES_MINEFIELD_SIGN.values[0]),
+    lifetime: Lv::plain(&TECHIES_MINEFIELD_SIGN.values[1]),
+    minefield_duration: Lv::plain(&TECHIES_MINEFIELD_SIGN.values[2]),
+    trigger_radius: Lv::plain(&TECHIES_MINEFIELD_SIGN.values[3]),
+    scepter_move_damage: Lv::plain(&TECHIES_MINEFIELD_SIGN.values[4]),
+    scepter_move_amt: Lv::plain(&TECHIES_MINEFIELD_SIGN.values[5]),
+    bonus_mine_damage_pct: Lv::plain(&TECHIES_MINEFIELD_SIGN.values[6]),
 };
 
 pub const TECHIES_LAND_MINES: AbilityData = AbilityData {
@@ -328,6 +527,60 @@ pub const TECHIES_LAND_MINES: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TECHIES_LAND_MINES`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TechiesLandMinesValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `proximity_threshold`.
+    pub proximity_threshold: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `building_damage_pct`.
+    pub building_damage_pct: Lv,
+    /// `activation_delay`.
+    pub activation_delay: Lv,
+    /// `cast_range_scepter_bonus`.
+    pub cast_range_scepter_bonus: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+    /// `outer_damage`.
+    pub outer_damage: Lv,
+    /// `min_distance`.
+    pub min_distance: Lv,
+    /// `placement_radius`.
+    pub placement_radius: Lv,
+    /// `mres_reduction`.
+    pub mres_reduction: Lv,
+    /// `burn_duration`.
+    pub burn_duration: Lv,
+    /// `tooltip_health_pips`.
+    pub tooltip_health_pips: Lv,
+}
+
+/// The values of [`TECHIES_LAND_MINES`].
+pub const TECHIES_LAND_MINES_V: TechiesLandMinesValues = TechiesLandMinesValues {
+    radius: Lv::plain(&TECHIES_LAND_MINES.values[0]),
+    proximity_threshold: Lv::plain(&TECHIES_LAND_MINES.values[1]),
+    damage: Lv::plain(&TECHIES_LAND_MINES.values[2]),
+    building_damage_pct: Lv::plain(&TECHIES_LAND_MINES.values[3]),
+    activation_delay: Lv::plain(&TECHIES_LAND_MINES.values[4]),
+    cast_range_scepter_bonus: Lv::new(&TECHIES_LAND_MINES.values[5], &[R::Scepter]),
+    ability_charges: Lv::new(
+        &TECHIES_LAND_MINES.values[6],
+        &[R::talent(1, "special_bonus_unique_techies_6")],
+    ),
+    ability_charge_restore_time: Lv::plain(&TECHIES_LAND_MINES.values[7]),
+    outer_damage: Lv::plain(&TECHIES_LAND_MINES.values[8]),
+    min_distance: Lv::plain(&TECHIES_LAND_MINES.values[9]),
+    placement_radius: Lv::plain(&TECHIES_LAND_MINES.values[10]),
+    mres_reduction: Lv::plain(&TECHIES_LAND_MINES.values[11]),
+    burn_duration: Lv::plain(&TECHIES_LAND_MINES.values[12]),
+    tooltip_health_pips: Lv::plain(&TECHIES_LAND_MINES.values[13]),
+};
+
 pub const TECHIES_REACTIVE_TAZER_STOP: AbilityData = AbilityData {
     key: "techies_reactive_tazer_stop",
     behavior: B::NO_TARGET
@@ -353,6 +606,18 @@ pub const TECHIES_FOCUSED_DETONATE: AbilityData = AbilityData {
     damage: Some(DamageKind::Magical),
     values: &[V::plain("radius", &[D::of("700")])],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`TECHIES_FOCUSED_DETONATE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TechiesFocusedDetonateValues {
+    /// `radius`.
+    pub radius: Lv,
+}
+
+/// The values of [`TECHIES_FOCUSED_DETONATE`].
+pub const TECHIES_FOCUSED_DETONATE_V: TechiesFocusedDetonateValues = TechiesFocusedDetonateValues {
+    radius: Lv::plain(&TECHIES_FOCUSED_DETONATE.values[0]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_techies`.

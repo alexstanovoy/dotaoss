@@ -1,6 +1,6 @@
 //! Witch Doctor (`npc_dota_hero_witch_doctor`) at Dota 7.42's numbers.
 
-pub(crate) mod data;
+pub mod data;
 pub mod formulas;
 pub mod kit;
 pub mod numbers;

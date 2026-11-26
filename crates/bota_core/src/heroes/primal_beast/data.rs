@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_PRIMAL_BEAST: HeroData = HeroData {
@@ -102,6 +102,57 @@ pub const PRIMAL_BEAST_ONSLAUGHT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`PRIMAL_BEAST_ONSLAUGHT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PrimalBeastOnslaughtValues {
+    /// `charge_speed`.
+    pub charge_speed: Lv,
+    /// `chargeup_time`.
+    pub chargeup_time: Lv,
+    /// `knockback_radius`.
+    pub knockback_radius: Lv,
+    /// `max_distance`.
+    pub max_distance: Lv,
+    /// `knockback_distance`.
+    pub knockback_distance: Lv,
+    /// `knockback_damage`.
+    pub knockback_damage: Lv,
+    /// `knockback_duration`.
+    pub knockback_duration: Lv,
+    /// `max_charge_time`.
+    pub max_charge_time: Lv,
+    /// `turn_rate`.
+    pub turn_rate: Lv,
+    /// `base_power`.
+    pub base_power: Lv,
+    /// `movement_turn_rate`.
+    pub movement_turn_rate: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+}
+
+/// The values of [`PRIMAL_BEAST_ONSLAUGHT`].
+pub const PRIMAL_BEAST_ONSLAUGHT_V: PrimalBeastOnslaughtValues = PrimalBeastOnslaughtValues {
+    charge_speed: Lv::plain(&PRIMAL_BEAST_ONSLAUGHT.values[0]),
+    chargeup_time: Lv::plain(&PRIMAL_BEAST_ONSLAUGHT.values[1]),
+    knockback_radius: Lv::plain(&PRIMAL_BEAST_ONSLAUGHT.values[2]),
+    max_distance: Lv::plain(&PRIMAL_BEAST_ONSLAUGHT.values[3]),
+    knockback_distance: Lv::plain(&PRIMAL_BEAST_ONSLAUGHT.values[4]),
+    knockback_damage: Lv::new(
+        &PRIMAL_BEAST_ONSLAUGHT.values[5],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_primal_beast_onslaught_damage",
+        )],
+    ),
+    knockback_duration: Lv::plain(&PRIMAL_BEAST_ONSLAUGHT.values[6]),
+    max_charge_time: Lv::plain(&PRIMAL_BEAST_ONSLAUGHT.values[7]),
+    turn_rate: Lv::plain(&PRIMAL_BEAST_ONSLAUGHT.values[8]),
+    base_power: Lv::plain(&PRIMAL_BEAST_ONSLAUGHT.values[9]),
+    movement_turn_rate: Lv::plain(&PRIMAL_BEAST_ONSLAUGHT.values[10]),
+    stun_duration: Lv::plain(&PRIMAL_BEAST_ONSLAUGHT.values[11]),
+};
+
 pub const PRIMAL_BEAST_TRAMPLE: AbilityData = AbilityData {
     key: "primal_beast_trample",
     behavior: B::NO_TARGET.and(B::IMMEDIATE).and(B::IGNORE_CHANNEL),
@@ -159,6 +210,66 @@ pub const PRIMAL_BEAST_TRAMPLE: AbilityData = AbilityData {
         V::plain("proc_attack_modifiers", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`PRIMAL_BEAST_TRAMPLE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PrimalBeastTrampleValues {
+    /// `effect_radius`.
+    pub effect_radius: Lv,
+    /// `step_distance`.
+    pub step_distance: Lv,
+    /// `base_damage`.
+    pub base_damage: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `attack_damage`.
+    pub attack_damage: Lv,
+    /// `bonus_magic_resistance`.
+    pub bonus_magic_resistance: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `unslowable`.
+    pub unslowable: Lv,
+    /// `proc_attack_modifiers`.
+    pub proc_attack_modifiers: Lv,
+}
+
+/// The values of [`PRIMAL_BEAST_TRAMPLE`].
+pub const PRIMAL_BEAST_TRAMPLE_V: PrimalBeastTrampleValues = PrimalBeastTrampleValues {
+    effect_radius: Lv::plain(&PRIMAL_BEAST_TRAMPLE.values[0]),
+    step_distance: Lv::plain(&PRIMAL_BEAST_TRAMPLE.values[1]),
+    base_damage: Lv::plain(&PRIMAL_BEAST_TRAMPLE.values[2]),
+    duration: Lv::plain(&PRIMAL_BEAST_TRAMPLE.values[3]),
+    attack_damage: Lv::new(
+        &PRIMAL_BEAST_TRAMPLE.values[4],
+        &[R::talent(
+            5,
+            "special_bonus_unique_primal_beast_trample_attack_damage",
+        )],
+    ),
+    bonus_magic_resistance: Lv::new(
+        &PRIMAL_BEAST_TRAMPLE.values[5],
+        &[R::talent(
+            0,
+            "special_bonus_unique_primal_beast_trample_magic_resist",
+        )],
+    ),
+    ability_cooldown: Lv::new(
+        &PRIMAL_BEAST_TRAMPLE.values[6],
+        &[R::talent(
+            3,
+            "special_bonus_unique_primal_beast_trample_cooldown",
+        )],
+    ),
+    unslowable: Lv::new(
+        &PRIMAL_BEAST_TRAMPLE.values[7],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_primal_beast_trample_unslowable",
+        )],
+    ),
+    proc_attack_modifiers: Lv::plain(&PRIMAL_BEAST_TRAMPLE.values[8]),
 };
 
 pub const PRIMAL_BEAST_UPROAR: AbilityData = AbilityData {
@@ -257,6 +368,96 @@ pub const PRIMAL_BEAST_UPROAR: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`PRIMAL_BEAST_UPROAR`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PrimalBeastUproarValues {
+    /// `bonus_damage_per_stack`.
+    pub bonus_damage_per_stack: Lv,
+    /// `stack_limit`.
+    pub stack_limit: Lv,
+    /// `damage_limit`.
+    pub damage_limit: Lv,
+    /// `stack_duration`.
+    pub stack_duration: Lv,
+    /// `move_slow_per_stack`.
+    pub move_slow_per_stack: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `damage_min`.
+    pub damage_min: Lv,
+    /// `damage_max`.
+    pub damage_max: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `roared_bonus_attack_speed`.
+    pub roared_bonus_attack_speed: Lv,
+    /// `roared_bonus_armor`.
+    pub roared_bonus_armor: Lv,
+    /// `roar_duration`.
+    pub roar_duration: Lv,
+    /// `should_dispell`.
+    pub should_dispell: Lv,
+    /// `projectiles_per_stack`.
+    pub projectiles_per_stack: Lv,
+    /// `projectile_distance`.
+    pub projectile_distance: Lv,
+    /// `projectile_width`.
+    pub projectile_width: Lv,
+    /// `projectile_damage`.
+    pub projectile_damage: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `splinter_angle`.
+    pub splinter_angle: Lv,
+    /// `max_split_amount`.
+    pub max_split_amount: Lv,
+    /// `split_delay`.
+    pub split_delay: Lv,
+    /// `projectile_break_duration`.
+    pub projectile_break_duration: Lv,
+    /// `projectile_waves`.
+    pub projectile_waves: Lv,
+}
+
+/// The values of [`PRIMAL_BEAST_UPROAR`].
+pub const PRIMAL_BEAST_UPROAR_V: PrimalBeastUproarValues = PrimalBeastUproarValues {
+    bonus_damage_per_stack: Lv::plain(&PRIMAL_BEAST_UPROAR.values[0]),
+    stack_limit: Lv::plain(&PRIMAL_BEAST_UPROAR.values[1]),
+    damage_limit: Lv::plain(&PRIMAL_BEAST_UPROAR.values[2]),
+    stack_duration: Lv::plain(&PRIMAL_BEAST_UPROAR.values[3]),
+    move_slow_per_stack: Lv::plain(&PRIMAL_BEAST_UPROAR.values[4]),
+    slow_duration: Lv::plain(&PRIMAL_BEAST_UPROAR.values[5]),
+    damage_min: Lv::plain(&PRIMAL_BEAST_UPROAR.values[6]),
+    damage_max: Lv::plain(&PRIMAL_BEAST_UPROAR.values[7]),
+    radius: Lv::plain(&PRIMAL_BEAST_UPROAR.values[8]),
+    roared_bonus_attack_speed: Lv::plain(&PRIMAL_BEAST_UPROAR.values[9]),
+    roared_bonus_armor: Lv::new(
+        &PRIMAL_BEAST_UPROAR.values[10],
+        &[R::talent(
+            2,
+            "special_bonus_unique_primal_beast_uproar_armor",
+        )],
+    ),
+    roar_duration: Lv::plain(&PRIMAL_BEAST_UPROAR.values[11]),
+    should_dispell: Lv::new(
+        &PRIMAL_BEAST_UPROAR.values[12],
+        &[R::talent(
+            4,
+            "special_bonus_unique_primal_beast_roar_dispells",
+        )],
+    ),
+    projectiles_per_stack: Lv::new(&PRIMAL_BEAST_UPROAR.values[13], &[R::Scepter]),
+    projectile_distance: Lv::new(&PRIMAL_BEAST_UPROAR.values[14], &[R::Scepter]),
+    projectile_width: Lv::new(&PRIMAL_BEAST_UPROAR.values[15], &[R::Scepter]),
+    projectile_damage: Lv::new(&PRIMAL_BEAST_UPROAR.values[16], &[R::Scepter]),
+    projectile_speed: Lv::new(&PRIMAL_BEAST_UPROAR.values[17], &[R::Scepter]),
+    splinter_angle: Lv::new(&PRIMAL_BEAST_UPROAR.values[18], &[R::Scepter]),
+    max_split_amount: Lv::new(&PRIMAL_BEAST_UPROAR.values[19], &[R::Scepter]),
+    split_delay: Lv::new(&PRIMAL_BEAST_UPROAR.values[20], &[R::Scepter]),
+    projectile_break_duration: Lv::new(&PRIMAL_BEAST_UPROAR.values[21], &[R::Scepter]),
+    projectile_waves: Lv::new(&PRIMAL_BEAST_UPROAR.values[22], &[R::Scepter]),
+};
+
 pub const PRIMAL_BEAST_ROCK_THROW: AbilityData = AbilityData {
     key: "primal_beast_rock_throw",
     behavior: B::POINT.and(B::AOE).and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
@@ -282,6 +483,45 @@ pub const PRIMAL_BEAST_ROCK_THROW: AbilityData = AbilityData {
         V::plain_aoe("fragment_impact_radius", &[D::of("185")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`PRIMAL_BEAST_ROCK_THROW`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PrimalBeastRockThrowValues {
+    /// `base_damage`.
+    pub base_damage: Lv,
+    /// `damage_str_pct`.
+    pub damage_str_pct: Lv,
+    /// `impact_radius`.
+    pub impact_radius: Lv,
+    /// `min_range`.
+    pub min_range: Lv,
+    /// `min_travel_time`.
+    pub min_travel_time: Lv,
+    /// `max_travel_time`.
+    pub max_travel_time: Lv,
+    /// `bounce_travel_time`.
+    pub bounce_travel_time: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `fragment_impact_distance`.
+    pub fragment_impact_distance: Lv,
+    /// `fragment_impact_radius`.
+    pub fragment_impact_radius: Lv,
+}
+
+/// The values of [`PRIMAL_BEAST_ROCK_THROW`].
+pub const PRIMAL_BEAST_ROCK_THROW_V: PrimalBeastRockThrowValues = PrimalBeastRockThrowValues {
+    base_damage: Lv::plain(&PRIMAL_BEAST_ROCK_THROW.values[0]),
+    damage_str_pct: Lv::plain(&PRIMAL_BEAST_ROCK_THROW.values[1]),
+    impact_radius: Lv::plain(&PRIMAL_BEAST_ROCK_THROW.values[2]),
+    min_range: Lv::plain(&PRIMAL_BEAST_ROCK_THROW.values[3]),
+    min_travel_time: Lv::plain(&PRIMAL_BEAST_ROCK_THROW.values[4]),
+    max_travel_time: Lv::plain(&PRIMAL_BEAST_ROCK_THROW.values[5]),
+    bounce_travel_time: Lv::plain(&PRIMAL_BEAST_ROCK_THROW.values[6]),
+    stun_duration: Lv::plain(&PRIMAL_BEAST_ROCK_THROW.values[7]),
+    fragment_impact_distance: Lv::plain(&PRIMAL_BEAST_ROCK_THROW.values[8]),
+    fragment_impact_radius: Lv::plain(&PRIMAL_BEAST_ROCK_THROW.values[9]),
 };
 
 pub const PRIMAL_BEAST_ONSLAUGHT_RELEASE: AbilityData = AbilityData {
@@ -336,6 +576,48 @@ pub const PRIMAL_BEAST_PULVERIZE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`PRIMAL_BEAST_PULVERIZE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PrimalBeastPulverizeValues {
+    /// `splash_radius`.
+    pub splash_radius: Lv,
+    /// `interval`.
+    pub interval: Lv,
+    /// `ministun`.
+    pub ministun: Lv,
+    /// `cast_range`.
+    pub cast_range: Lv,
+    /// `animation_rate`.
+    pub animation_rate: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `channel_time`.
+    pub channel_time: Lv,
+    /// `pierce_immunity`.
+    pub pierce_immunity: Lv,
+    /// `bonus_damage_per_hit`.
+    pub bonus_damage_per_hit: Lv,
+}
+
+/// The values of [`PRIMAL_BEAST_PULVERIZE`].
+pub const PRIMAL_BEAST_PULVERIZE_V: PrimalBeastPulverizeValues = PrimalBeastPulverizeValues {
+    splash_radius: Lv::plain(&PRIMAL_BEAST_PULVERIZE.values[0]),
+    interval: Lv::plain(&PRIMAL_BEAST_PULVERIZE.values[1]),
+    ministun: Lv::plain(&PRIMAL_BEAST_PULVERIZE.values[2]),
+    cast_range: Lv::plain(&PRIMAL_BEAST_PULVERIZE.values[3]),
+    animation_rate: Lv::plain(&PRIMAL_BEAST_PULVERIZE.values[4]),
+    damage: Lv::plain(&PRIMAL_BEAST_PULVERIZE.values[5]),
+    channel_time: Lv::new(
+        &PRIMAL_BEAST_PULVERIZE.values[6],
+        &[R::talent(
+            6,
+            "special_bonus_unique_primal_beast_pulverize_duration",
+        )],
+    ),
+    pierce_immunity: Lv::plain(&PRIMAL_BEAST_PULVERIZE.values[7]),
+    bonus_damage_per_hit: Lv::plain(&PRIMAL_BEAST_PULVERIZE.values[8]),
+};
+
 pub const PRIMAL_BEAST_COLOSSAL: AbilityData = AbilityData {
     key: "primal_beast_colossal",
     behavior: B::PASSIVE.and(B::INNATE_UI),
@@ -359,6 +641,42 @@ pub const PRIMAL_BEAST_COLOSSAL: AbilityData = AbilityData {
         V::plain("model_scale_per_stack", &[D::of("1.1")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`PRIMAL_BEAST_COLOSSAL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PrimalBeastColossalValues {
+    /// `hp_per_threshold`.
+    pub hp_per_threshold: Lv,
+    /// `base_slow_resist`.
+    pub base_slow_resist: Lv,
+    /// `base_aoe`.
+    pub base_aoe: Lv,
+    /// `slow_resistance_per_threshold`.
+    pub slow_resistance_per_threshold: Lv,
+    /// `aoe_per_threshold`.
+    pub aoe_per_threshold: Lv,
+    /// `trample_bonus`.
+    pub trample_bonus: Lv,
+    /// `model_scale_per_stack`.
+    pub model_scale_per_stack: Lv,
+}
+
+/// The values of [`PRIMAL_BEAST_COLOSSAL`].
+pub const PRIMAL_BEAST_COLOSSAL_V: PrimalBeastColossalValues = PrimalBeastColossalValues {
+    hp_per_threshold: Lv::plain(&PRIMAL_BEAST_COLOSSAL.values[0]),
+    base_slow_resist: Lv::plain(&PRIMAL_BEAST_COLOSSAL.values[1]),
+    base_aoe: Lv::plain(&PRIMAL_BEAST_COLOSSAL.values[2]),
+    slow_resistance_per_threshold: Lv::plain(&PRIMAL_BEAST_COLOSSAL.values[3]),
+    aoe_per_threshold: Lv::plain(&PRIMAL_BEAST_COLOSSAL.values[4]),
+    trample_bonus: Lv::new(
+        &PRIMAL_BEAST_COLOSSAL.values[5],
+        &[R::talent(
+            7,
+            "special_bonus_unique_primal_beast_colossal_trample",
+        )],
+    ),
+    model_scale_per_stack: Lv::plain(&PRIMAL_BEAST_COLOSSAL.values[6]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_primal_beast`.

@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_WITCH_DOCTOR: HeroData = HeroData {
@@ -111,6 +111,52 @@ pub const WITCH_DOCTOR_PARALYZING_CASK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`WITCH_DOCTOR_PARALYZING_CASK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WitchDoctorParalyzingCaskValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `hero_duration`.
+    pub hero_duration: Lv,
+    /// `creep_duration`.
+    pub creep_duration: Lv,
+    /// `base_damage`.
+    pub base_damage: Lv,
+    /// `bounce_range`.
+    pub bounce_range: Lv,
+    /// `bounces`.
+    pub bounces: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `bounce_delay`.
+    pub bounce_delay: Lv,
+    /// `bounce_bonus_damage`.
+    pub bounce_bonus_damage: Lv,
+    /// `creep_damage_pct`.
+    pub creep_damage_pct: Lv,
+}
+
+/// The values of [`WITCH_DOCTOR_PARALYZING_CASK`].
+pub const WITCH_DOCTOR_PARALYZING_CASK_V: WitchDoctorParalyzingCaskValues =
+    WitchDoctorParalyzingCaskValues {
+        ability_cooldown: Lv::new(
+            &WITCH_DOCTOR_PARALYZING_CASK.values[0],
+            &[R::talent(3, "special_bonus_unique_witch_doctor_6")],
+        ),
+        hero_duration: Lv::plain(&WITCH_DOCTOR_PARALYZING_CASK.values[1]),
+        creep_duration: Lv::plain(&WITCH_DOCTOR_PARALYZING_CASK.values[2]),
+        base_damage: Lv::plain(&WITCH_DOCTOR_PARALYZING_CASK.values[3]),
+        bounce_range: Lv::plain(&WITCH_DOCTOR_PARALYZING_CASK.values[4]),
+        bounces: Lv::new(
+            &WITCH_DOCTOR_PARALYZING_CASK.values[5],
+            &[R::talent(7, "special_bonus_unique_witch_doctor_3")],
+        ),
+        speed: Lv::plain(&WITCH_DOCTOR_PARALYZING_CASK.values[6]),
+        bounce_delay: Lv::plain(&WITCH_DOCTOR_PARALYZING_CASK.values[7]),
+        bounce_bonus_damage: Lv::plain(&WITCH_DOCTOR_PARALYZING_CASK.values[8]),
+        creep_damage_pct: Lv::plain(&WITCH_DOCTOR_PARALYZING_CASK.values[9]),
+    };
+
 pub const WITCH_DOCTOR_VOODOO_RESTORATION: AbilityData = AbilityData {
     key: "witch_doctor_voodoo_restoration",
     behavior: B::NO_TARGET.and(B::TOGGLE).and(B::IGNORE_CHANNEL),
@@ -162,6 +208,52 @@ pub const WITCH_DOCTOR_VOODOO_RESTORATION: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`WITCH_DOCTOR_VOODOO_RESTORATION`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WitchDoctorVoodooRestorationValues {
+    /// `mana_per_second`.
+    pub mana_per_second: Lv,
+    /// `tooltip_mana_per_second`.
+    pub tooltip_mana_per_second: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `heal`.
+    pub heal: Lv,
+    /// `heal_interval`.
+    pub heal_interval: Lv,
+    /// `does_heal_all_allies`.
+    pub does_heal_all_allies: Lv,
+    /// `does_damage`.
+    pub does_damage: Lv,
+    /// `self_only_heal_percentage`.
+    pub self_only_heal_percentage: Lv,
+    /// `bonus_heal_percent`.
+    pub bonus_heal_percent: Lv,
+}
+
+/// The values of [`WITCH_DOCTOR_VOODOO_RESTORATION`].
+pub const WITCH_DOCTOR_VOODOO_RESTORATION_V: WitchDoctorVoodooRestorationValues =
+    WitchDoctorVoodooRestorationValues {
+        mana_per_second: Lv::new(
+            &WITCH_DOCTOR_VOODOO_RESTORATION.values[0],
+            &[R::talent(1, "special_bonus_unique_witch_doctor_4")],
+        ),
+        tooltip_mana_per_second: Lv::new(
+            &WITCH_DOCTOR_VOODOO_RESTORATION.values[1],
+            &[R::talent(1, "special_bonus_unique_witch_doctor_4")],
+        ),
+        radius: Lv::plain(&WITCH_DOCTOR_VOODOO_RESTORATION.values[2]),
+        heal: Lv::plain(&WITCH_DOCTOR_VOODOO_RESTORATION.values[3]),
+        heal_interval: Lv::plain(&WITCH_DOCTOR_VOODOO_RESTORATION.values[4]),
+        does_heal_all_allies: Lv::plain(&WITCH_DOCTOR_VOODOO_RESTORATION.values[5]),
+        does_damage: Lv::plain(&WITCH_DOCTOR_VOODOO_RESTORATION.values[6]),
+        self_only_heal_percentage: Lv::plain(&WITCH_DOCTOR_VOODOO_RESTORATION.values[7]),
+        bonus_heal_percent: Lv::new(
+            &WITCH_DOCTOR_VOODOO_RESTORATION.values[8],
+            &[R::talent(4, "special_bonus_unique_witch_doctor_2")],
+        ),
+    };
 
 pub const WITCH_DOCTOR_MALEDICT: AbilityData = AbilityData {
     key: "witch_doctor_maledict",
@@ -232,6 +324,60 @@ pub const WITCH_DOCTOR_MALEDICT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`WITCH_DOCTOR_MALEDICT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WitchDoctorMaledictValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `bonus_damage_threshold`.
+    pub bonus_damage_threshold: Lv,
+    /// `ticks`.
+    pub ticks: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+    /// `spread_pct`.
+    pub spread_pct: Lv,
+    /// `spread_radius`.
+    pub spread_radius: Lv,
+    /// `spread_speed`.
+    pub spread_speed: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+}
+
+/// The values of [`WITCH_DOCTOR_MALEDICT`].
+pub const WITCH_DOCTOR_MALEDICT_V: WitchDoctorMaledictValues = WitchDoctorMaledictValues {
+    radius: Lv::plain(&WITCH_DOCTOR_MALEDICT.values[0]),
+    bonus_damage: Lv::plain(&WITCH_DOCTOR_MALEDICT.values[1]),
+    bonus_damage_threshold: Lv::plain(&WITCH_DOCTOR_MALEDICT.values[2]),
+    ticks: Lv::new(
+        &WITCH_DOCTOR_MALEDICT.values[3],
+        &[R::talent(2, "special_bonus_unique_witch_doctor_7")],
+    ),
+    ability_duration: Lv::new(
+        &WITCH_DOCTOR_MALEDICT.values[4],
+        &[R::talent(2, "special_bonus_unique_witch_doctor_7")],
+    ),
+    spread_pct: Lv::new(
+        &WITCH_DOCTOR_MALEDICT.values[5],
+        &[R::talent(
+            5,
+            "special_bonus_unique_witch_doctor_maledict_spread",
+        )],
+    ),
+    spread_radius: Lv::new(
+        &WITCH_DOCTOR_MALEDICT.values[6],
+        &[R::talent(
+            5,
+            "special_bonus_unique_witch_doctor_maledict_spread",
+        )],
+    ),
+    spread_speed: Lv::plain(&WITCH_DOCTOR_MALEDICT.values[7]),
+    ability_damage: Lv::plain(&WITCH_DOCTOR_MALEDICT.values[8]),
+};
+
 pub const WITCH_DOCTOR_VOODOO_SWITCHEROO: AbilityData = AbilityData {
     key: "witch_doctor_voodoo_switcheroo",
     behavior: B::NO_TARGET.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
@@ -247,6 +393,22 @@ pub const WITCH_DOCTOR_VOODOO_SWITCHEROO: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`WITCH_DOCTOR_VOODOO_SWITCHEROO`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WitchDoctorVoodooSwitcherooValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `attack_speed_reduction`.
+    pub attack_speed_reduction: Lv,
+}
+
+/// The values of [`WITCH_DOCTOR_VOODOO_SWITCHEROO`].
+pub const WITCH_DOCTOR_VOODOO_SWITCHEROO_V: WitchDoctorVoodooSwitcherooValues =
+    WitchDoctorVoodooSwitcherooValues {
+        duration: Lv::plain(&WITCH_DOCTOR_VOODOO_SWITCHEROO.values[0]),
+        attack_speed_reduction: Lv::plain(&WITCH_DOCTOR_VOODOO_SWITCHEROO.values[1]),
+    };
+
 pub const WITCH_DOCTOR_GRIS_GRIS: AbilityData = AbilityData {
     key: "witch_doctor_gris_gris",
     behavior: B::PASSIVE.and(B::INNATE_UI),
@@ -257,6 +419,21 @@ pub const WITCH_DOCTOR_GRIS_GRIS: AbilityData = AbilityData {
         V::plain("gold_tick_interval_tooltip", &[D::of("3")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`WITCH_DOCTOR_GRIS_GRIS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WitchDoctorGrisGrisValues {
+    /// `death_gold_lost_reduction_pct_tooltip`.
+    pub death_gold_lost_reduction_pct_tooltip: Lv,
+    /// `gold_tick_interval_tooltip`.
+    pub gold_tick_interval_tooltip: Lv,
+}
+
+/// The values of [`WITCH_DOCTOR_GRIS_GRIS`].
+pub const WITCH_DOCTOR_GRIS_GRIS_V: WitchDoctorGrisGrisValues = WitchDoctorGrisGrisValues {
+    death_gold_lost_reduction_pct_tooltip: Lv::plain(&WITCH_DOCTOR_GRIS_GRIS.values[0]),
+    gold_tick_interval_tooltip: Lv::plain(&WITCH_DOCTOR_GRIS_GRIS.values[1]),
 };
 
 pub const WITCH_DOCTOR_DEATH_WARD: AbilityData = AbilityData {
@@ -307,6 +484,39 @@ pub const WITCH_DOCTOR_DEATH_WARD: AbilityData = AbilityData {
         V::plain("initial_target_count", &[D::of("1")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`WITCH_DOCTOR_DEATH_WARD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WitchDoctorDeathWardValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `attack_range_tooltip`.
+    pub attack_range_tooltip: Lv,
+    /// `bonus_attack_range`.
+    pub bonus_attack_range: Lv,
+    /// `bounce_radius`.
+    pub bounce_radius: Lv,
+    /// `scepter_lifesteal`.
+    pub scepter_lifesteal: Lv,
+    /// `bonus_accuracy`.
+    pub bonus_accuracy: Lv,
+    /// `initial_target_count`.
+    pub initial_target_count: Lv,
+}
+
+/// The values of [`WITCH_DOCTOR_DEATH_WARD`].
+pub const WITCH_DOCTOR_DEATH_WARD_V: WitchDoctorDeathWardValues = WitchDoctorDeathWardValues {
+    damage: Lv::new(
+        &WITCH_DOCTOR_DEATH_WARD.values[0],
+        &[R::talent(6, "special_bonus_unique_witch_doctor_5")],
+    ),
+    attack_range_tooltip: Lv::plain(&WITCH_DOCTOR_DEATH_WARD.values[1]),
+    bonus_attack_range: Lv::plain(&WITCH_DOCTOR_DEATH_WARD.values[2]),
+    bounce_radius: Lv::new(&WITCH_DOCTOR_DEATH_WARD.values[3], &[R::Scepter]),
+    scepter_lifesteal: Lv::new(&WITCH_DOCTOR_DEATH_WARD.values[4], &[R::Scepter]),
+    bonus_accuracy: Lv::plain(&WITCH_DOCTOR_DEATH_WARD.values[5]),
+    initial_target_count: Lv::plain(&WITCH_DOCTOR_DEATH_WARD.values[6]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_witch_doctor`.

@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_LUNA: HeroData = HeroData {
@@ -112,6 +112,63 @@ pub const LUNA_LUCENT_BEAM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LUNA_LUCENT_BEAM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LunaLucentBeamValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `beam_damage`.
+    pub beam_damage: Lv,
+    /// `glaives_fired`.
+    pub glaives_fired: Lv,
+    /// `glaives_attack_radius`.
+    pub glaives_attack_radius: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `damage_buff_duration`.
+    pub damage_buff_duration: Lv,
+    /// `damage_buff_per_beam`.
+    pub damage_buff_per_beam: Lv,
+    /// `lucent_beam_bounce_range`.
+    pub lucent_beam_bounce_range: Lv,
+    /// `lucent_beam_additional_targets`.
+    pub lucent_beam_additional_targets: Lv,
+}
+
+/// The values of [`LUNA_LUCENT_BEAM`].
+pub const LUNA_LUCENT_BEAM_V: LunaLucentBeamValues = LunaLucentBeamValues {
+    ability_cooldown: Lv::new(
+        &LUNA_LUCENT_BEAM.values[0],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_luna_2")],
+    ),
+    beam_damage: Lv::new(
+        &LUNA_LUCENT_BEAM.values[1],
+        &[R::talent(2, "special_bonus_unique_luna_1")],
+    ),
+    glaives_fired: Lv::new(
+        &LUNA_LUCENT_BEAM.values[2],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_luna_8")],
+    ),
+    glaives_attack_radius: Lv::new(
+        &LUNA_LUCENT_BEAM.values[3],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_luna_8")],
+    ),
+    stun_duration: Lv::new(
+        &LUNA_LUCENT_BEAM.values[4],
+        &[R::talent(0, "special_bonus_unique_luna_4")],
+    ),
+    damage_buff_duration: Lv::plain(&LUNA_LUCENT_BEAM.values[5]),
+    damage_buff_per_beam: Lv::plain(&LUNA_LUCENT_BEAM.values[6]),
+    lucent_beam_bounce_range: Lv::new(
+        &LUNA_LUCENT_BEAM.values[7],
+        &[R::talent(6, "special_bonus_unique_luna_5")],
+    ),
+    lucent_beam_additional_targets: Lv::new(
+        &LUNA_LUCENT_BEAM.values[8],
+        &[R::talent(6, "special_bonus_unique_luna_5")],
+    ),
+};
+
 pub const LUNA_LUNAR_ORBIT: AbilityData = AbilityData {
     key: "luna_lunar_orbit",
     behavior: B::NO_TARGET.and(B::IMMEDIATE).and(B::DONT_CANCEL_MOVEMENT),
@@ -182,6 +239,69 @@ pub const LUNA_LUNAR_ORBIT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LUNA_LUNAR_ORBIT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LunaLunarOrbitValues {
+    /// `rotating_glaives_duration`.
+    pub rotating_glaives_duration: Lv,
+    /// `rotating_glaives`.
+    pub rotating_glaives: Lv,
+    /// `rotating_glaives_movement_radius`.
+    pub rotating_glaives_movement_radius: Lv,
+    /// `rotating_glaives_movement_radius_expand_speed_scale`.
+    pub rotating_glaives_movement_radius_expand_speed_scale: Lv,
+    /// `rotating_glaives_hit_radius`.
+    pub rotating_glaives_hit_radius: Lv,
+    /// `rotating_glaives_collision_damage`.
+    pub rotating_glaives_collision_damage: Lv,
+    /// `rotating_glaives_speed`.
+    pub rotating_glaives_speed: Lv,
+    /// `rotating_glaive_collision_speed_damage_tooltip`.
+    pub rotating_glaive_collision_speed_damage_tooltip: Lv,
+    /// `rotating_glaives_damage_reduction`.
+    pub rotating_glaives_damage_reduction: Lv,
+    /// `bonus_movement_speed`.
+    pub bonus_movement_speed: Lv,
+}
+
+/// The values of [`LUNA_LUNAR_ORBIT`].
+pub const LUNA_LUNAR_ORBIT_V: LunaLunarOrbitValues = LunaLunarOrbitValues {
+    rotating_glaives_duration: Lv::plain(&LUNA_LUNAR_ORBIT.values[0]),
+    rotating_glaives: Lv::new(
+        &LUNA_LUNAR_ORBIT.values[1],
+        &[R::talent(
+            3,
+            "special_bonus_unique_luna_lunar_orbit_glaive_count",
+        )],
+    ),
+    rotating_glaives_movement_radius: Lv::plain(&LUNA_LUNAR_ORBIT.values[2]),
+    rotating_glaives_movement_radius_expand_speed_scale: Lv::plain(&LUNA_LUNAR_ORBIT.values[3]),
+    rotating_glaives_hit_radius: Lv::plain(&LUNA_LUNAR_ORBIT.values[4]),
+    rotating_glaives_collision_damage: Lv::new(
+        &LUNA_LUNAR_ORBIT.values[5],
+        &[R::talent(
+            4,
+            "special_bonus_unique_luna_lunar_orbit_speed_damage",
+        )],
+    ),
+    rotating_glaives_speed: Lv::new(
+        &LUNA_LUNAR_ORBIT.values[6],
+        &[R::talent(
+            4,
+            "special_bonus_unique_luna_lunar_orbit_speed_damage",
+        )],
+    ),
+    rotating_glaive_collision_speed_damage_tooltip: Lv::new(
+        &LUNA_LUNAR_ORBIT.values[7],
+        &[R::talent(
+            4,
+            "special_bonus_unique_luna_lunar_orbit_speed_damage",
+        )],
+    ),
+    rotating_glaives_damage_reduction: Lv::new(&LUNA_LUNAR_ORBIT.values[8], &[R::Shard]),
+    bonus_movement_speed: Lv::new(&LUNA_LUNAR_ORBIT.values[9], &[R::Shard]),
+};
+
 pub const LUNA_MOON_GLAIVE: AbilityData = AbilityData {
     key: "luna_moon_glaive",
     behavior: B::PASSIVE,
@@ -198,6 +318,30 @@ pub const LUNA_MOON_GLAIVE: AbilityData = AbilityData {
         V::plain("effectiveness_reduction_percent", &[D::of("40")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`LUNA_MOON_GLAIVE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LunaMoonGlaiveValues {
+    /// `range`.
+    pub range: Lv,
+    /// `bounces`.
+    pub bounces: Lv,
+    /// `damage_reduction_percent`.
+    pub damage_reduction_percent: Lv,
+    /// `effectiveness_reduction_percent`.
+    pub effectiveness_reduction_percent: Lv,
+}
+
+/// The values of [`LUNA_MOON_GLAIVE`].
+pub const LUNA_MOON_GLAIVE_V: LunaMoonGlaiveValues = LunaMoonGlaiveValues {
+    range: Lv::plain(&LUNA_MOON_GLAIVE.values[0]),
+    bounces: Lv::plain(&LUNA_MOON_GLAIVE.values[1]),
+    damage_reduction_percent: Lv::new(
+        &LUNA_MOON_GLAIVE.values[2],
+        &[R::talent(1, "special_bonus_unique_luna_7")],
+    ),
+    effectiveness_reduction_percent: Lv::plain(&LUNA_MOON_GLAIVE.values[3]),
 };
 
 pub const LUNA_LUNAR_BLESSING: AbilityData = AbilityData {
@@ -257,6 +401,33 @@ pub const LUNA_LUNAR_BLESSING: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LUNA_LUNAR_BLESSING`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LunaLunarBlessingValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `self_bonus_damage`.
+    pub self_bonus_damage: Lv,
+    /// `bonus_night_vision`.
+    pub bonus_night_vision: Lv,
+}
+
+/// The values of [`LUNA_LUNAR_BLESSING`].
+pub const LUNA_LUNAR_BLESSING_V: LunaLunarBlessingValues = LunaLunarBlessingValues {
+    radius: Lv::plain(&LUNA_LUNAR_BLESSING.values[0]),
+    bonus_damage: Lv::new(
+        &LUNA_LUNAR_BLESSING.values[1],
+        &[R::HeroLevel, R::talent(7, "special_bonus_unique_luna_3")],
+    ),
+    self_bonus_damage: Lv::new(
+        &LUNA_LUNAR_BLESSING.values[2],
+        &[R::HeroLevel, R::talent(7, "special_bonus_unique_luna_3")],
+    ),
+    bonus_night_vision: Lv::new(&LUNA_LUNAR_BLESSING.values[3], &[R::HeroLevel]),
+};
+
 pub const LUNA_ECLIPSE: AbilityData = AbilityData {
     key: "luna_eclipse",
     behavior: B::NO_TARGET,
@@ -312,6 +483,45 @@ pub const LUNA_ECLIPSE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`LUNA_ECLIPSE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LunaEclipseValues {
+    /// `beams`.
+    pub beams: Lv,
+    /// `beam_interval`.
+    pub beam_interval: Lv,
+    /// `beam_interval_scepter`.
+    pub beam_interval_scepter: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `hit_count`.
+    pub hit_count: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+    /// `night_duration`.
+    pub night_duration: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`LUNA_ECLIPSE`].
+pub const LUNA_ECLIPSE_V: LunaEclipseValues = LunaEclipseValues {
+    beams: Lv::new(&LUNA_ECLIPSE.values[0], &[R::Scepter]),
+    beam_interval: Lv::new(&LUNA_ECLIPSE.values[1], &[R::Scepter]),
+    beam_interval_scepter: Lv::plain(&LUNA_ECLIPSE.values[2]),
+    radius: Lv::plain(&LUNA_ECLIPSE.values[3]),
+    hit_count: Lv::new(&LUNA_ECLIPSE.values[4], &[R::Scepter]),
+    ability_cast_range: Lv::new(&LUNA_ECLIPSE.values[5], &[R::Scepter]),
+    ability_duration: Lv::new(&LUNA_ECLIPSE.values[6], &[R::Scepter]),
+    night_duration: Lv::plain(&LUNA_ECLIPSE.values[7]),
+    ability_cooldown: Lv::new(
+        &LUNA_ECLIPSE.values[8],
+        &[R::talent(5, "special_bonus_unique_luna_6")],
+    ),
 };
 
 /// Every slotted ability row for `npc_dota_hero_luna`.

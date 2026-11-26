@@ -7,8 +7,8 @@
 use bota_proto::DamageKind;
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_BEASTMASTER: HeroData = HeroData {
@@ -110,6 +110,54 @@ pub const BEASTMASTER_WILD_AXES: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`BEASTMASTER_WILD_AXES`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BeastmasterWildAxesValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `spread`.
+    pub spread: Lv,
+    /// `range`.
+    pub range: Lv,
+    /// `axe_damage`.
+    pub axe_damage: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `damage_amp`.
+    pub damage_amp: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `min_throw_duration`.
+    pub min_throw_duration: Lv,
+    /// `max_throw_duration`.
+    pub max_throw_duration: Lv,
+    /// `apply_debuff_on_attack`.
+    pub apply_debuff_on_attack: Lv,
+}
+
+/// The values of [`BEASTMASTER_WILD_AXES`].
+pub const BEASTMASTER_WILD_AXES_V: BeastmasterWildAxesValues = BeastmasterWildAxesValues {
+    radius: Lv::plain(&BEASTMASTER_WILD_AXES.values[0]),
+    spread: Lv::plain(&BEASTMASTER_WILD_AXES.values[1]),
+    range: Lv::plain(&BEASTMASTER_WILD_AXES.values[2]),
+    axe_damage: Lv::plain(&BEASTMASTER_WILD_AXES.values[3]),
+    duration: Lv::plain(&BEASTMASTER_WILD_AXES.values[4]),
+    damage_amp: Lv::new(
+        &BEASTMASTER_WILD_AXES.values[5],
+        &[R::talent(0, "special_bonus_unique_beastmaster_9")],
+    ),
+    ability_cooldown: Lv::new(
+        &BEASTMASTER_WILD_AXES.values[6],
+        &[R::talent(
+            7,
+            "special_bonus_unique_beastmaster_wild_axe_cooldown",
+        )],
+    ),
+    min_throw_duration: Lv::plain(&BEASTMASTER_WILD_AXES.values[7]),
+    max_throw_duration: Lv::plain(&BEASTMASTER_WILD_AXES.values[8]),
+    apply_debuff_on_attack: Lv::new(&BEASTMASTER_WILD_AXES.values[9], &[R::Shard]),
+};
+
 pub const BEASTMASTER_SUMMON_RAZORBACK: AbilityData = AbilityData {
     key: "beastmaster_summon_razorback",
     behavior: B::NO_TARGET,
@@ -159,6 +207,49 @@ pub const BEASTMASTER_SUMMON_RAZORBACK: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`BEASTMASTER_SUMMON_RAZORBACK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BeastmasterSummonRazorbackValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `boar_base_max_health`.
+    pub boar_base_max_health: Lv,
+    /// `boar_base_damage`.
+    pub boar_base_damage: Lv,
+    /// `boar_total_damage_tooltip`.
+    pub boar_total_damage_tooltip: Lv,
+    /// `boar_bonus_damage`.
+    pub boar_bonus_damage: Lv,
+    /// `boar_base_xp_bounty`.
+    pub boar_base_xp_bounty: Lv,
+    /// `boar_base_movespeed`.
+    pub boar_base_movespeed: Lv,
+    /// `boar_moveslow_tooltip`.
+    pub boar_moveslow_tooltip: Lv,
+    /// `boar_poison_duration_tooltip`.
+    pub boar_poison_duration_tooltip: Lv,
+}
+
+/// The values of [`BEASTMASTER_SUMMON_RAZORBACK`].
+pub const BEASTMASTER_SUMMON_RAZORBACK_V: BeastmasterSummonRazorbackValues =
+    BeastmasterSummonRazorbackValues {
+        duration: Lv::plain(&BEASTMASTER_SUMMON_RAZORBACK.values[0]),
+        boar_base_max_health: Lv::plain(&BEASTMASTER_SUMMON_RAZORBACK.values[1]),
+        boar_base_damage: Lv::plain(&BEASTMASTER_SUMMON_RAZORBACK.values[2]),
+        boar_total_damage_tooltip: Lv::new(
+            &BEASTMASTER_SUMMON_RAZORBACK.values[3],
+            &[R::talent(5, "special_bonus_unique_beastmaster_2")],
+        ),
+        boar_bonus_damage: Lv::new(
+            &BEASTMASTER_SUMMON_RAZORBACK.values[4],
+            &[R::talent(5, "special_bonus_unique_beastmaster_2")],
+        ),
+        boar_base_xp_bounty: Lv::plain(&BEASTMASTER_SUMMON_RAZORBACK.values[5]),
+        boar_base_movespeed: Lv::plain(&BEASTMASTER_SUMMON_RAZORBACK.values[6]),
+        boar_moveslow_tooltip: Lv::plain(&BEASTMASTER_SUMMON_RAZORBACK.values[7]),
+        boar_poison_duration_tooltip: Lv::plain(&BEASTMASTER_SUMMON_RAZORBACK.values[8]),
+    };
 
 pub const BEASTMASTER_SUMMON_RAPTOR: AbilityData = AbilityData {
     key: "beastmaster_summon_raptor",
@@ -215,6 +306,67 @@ pub const BEASTMASTER_SUMMON_RAPTOR: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`BEASTMASTER_SUMMON_RAPTOR`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BeastmasterSummonRaptorValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `hawk_spawn_interval`.
+    pub hawk_spawn_interval: Lv,
+    /// `hawk_base_max_health`.
+    pub hawk_base_max_health: Lv,
+    /// `hawk_base_gold_bounty`.
+    pub hawk_base_gold_bounty: Lv,
+    /// `hawk_base_vision_range`.
+    pub hawk_base_vision_range: Lv,
+    /// `hawk_base_xp_bounty`.
+    pub hawk_base_xp_bounty: Lv,
+    /// `hawk_base_magic_resist`.
+    pub hawk_base_magic_resist: Lv,
+    /// `attack_radius`.
+    pub attack_radius: Lv,
+    /// `hawk_count`.
+    pub hawk_count: Lv,
+    /// `dive_damage`.
+    pub dive_damage: Lv,
+    /// `dive_root_duration`.
+    pub dive_root_duration: Lv,
+    /// `roaming_radius`.
+    pub roaming_radius: Lv,
+    /// `roaming_seconds_per_rotation`.
+    pub roaming_seconds_per_rotation: Lv,
+    /// `hawk_base_attack_interval`.
+    pub hawk_base_attack_interval: Lv,
+    /// `min_move_speed`.
+    pub min_move_speed: Lv,
+    /// `max_move_speed`.
+    pub max_move_speed: Lv,
+}
+
+/// The values of [`BEASTMASTER_SUMMON_RAPTOR`].
+pub const BEASTMASTER_SUMMON_RAPTOR_V: BeastmasterSummonRaptorValues =
+    BeastmasterSummonRaptorValues {
+        duration: Lv::plain(&BEASTMASTER_SUMMON_RAPTOR.values[0]),
+        hawk_spawn_interval: Lv::plain(&BEASTMASTER_SUMMON_RAPTOR.values[1]),
+        hawk_base_max_health: Lv::plain(&BEASTMASTER_SUMMON_RAPTOR.values[2]),
+        hawk_base_gold_bounty: Lv::plain(&BEASTMASTER_SUMMON_RAPTOR.values[3]),
+        hawk_base_vision_range: Lv::plain(&BEASTMASTER_SUMMON_RAPTOR.values[4]),
+        hawk_base_xp_bounty: Lv::plain(&BEASTMASTER_SUMMON_RAPTOR.values[5]),
+        hawk_base_magic_resist: Lv::plain(&BEASTMASTER_SUMMON_RAPTOR.values[6]),
+        attack_radius: Lv::plain(&BEASTMASTER_SUMMON_RAPTOR.values[7]),
+        hawk_count: Lv::plain(&BEASTMASTER_SUMMON_RAPTOR.values[8]),
+        dive_damage: Lv::new(
+            &BEASTMASTER_SUMMON_RAPTOR.values[9],
+            &[R::talent(5, "special_bonus_unique_beastmaster_2")],
+        ),
+        dive_root_duration: Lv::plain(&BEASTMASTER_SUMMON_RAPTOR.values[10]),
+        roaming_radius: Lv::plain(&BEASTMASTER_SUMMON_RAPTOR.values[11]),
+        roaming_seconds_per_rotation: Lv::plain(&BEASTMASTER_SUMMON_RAPTOR.values[12]),
+        hawk_base_attack_interval: Lv::plain(&BEASTMASTER_SUMMON_RAPTOR.values[13]),
+        min_move_speed: Lv::plain(&BEASTMASTER_SUMMON_RAPTOR.values[14]),
+        max_move_speed: Lv::plain(&BEASTMASTER_SUMMON_RAPTOR.values[15]),
+    };
+
 pub const BEASTMASTER_INNER_BEAST: AbilityData = AbilityData {
     key: "beastmaster_inner_beast",
     behavior: B::PASSIVE.and(B::FORCE_NO_INNATE_UI).and(B::HIDDEN),
@@ -250,6 +402,30 @@ pub const BEASTMASTER_INNER_BEAST: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`BEASTMASTER_INNER_BEAST`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BeastmasterInnerBeastValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `bonus_attack_speed`.
+    pub bonus_attack_speed: Lv,
+    /// `attack_speed_per_unit`.
+    pub attack_speed_per_unit: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+}
+
+/// The values of [`BEASTMASTER_INNER_BEAST`].
+pub const BEASTMASTER_INNER_BEAST_V: BeastmasterInnerBeastValues = BeastmasterInnerBeastValues {
+    radius: Lv::plain(&BEASTMASTER_INNER_BEAST.values[0]),
+    bonus_attack_speed: Lv::new(&BEASTMASTER_INNER_BEAST.values[1], &[R::HeroLevel]),
+    attack_speed_per_unit: Lv::plain(&BEASTMASTER_INNER_BEAST.values[2]),
+    bonus_damage: Lv::new(
+        &BEASTMASTER_INNER_BEAST.values[3],
+        &[R::talent(5, "special_bonus_unique_beastmaster_2")],
+    ),
+};
+
 pub const BEASTMASTER_SUMMON_THUNDERHIDE: AbilityData = AbilityData {
     key: "beastmaster_summon_thunderhide",
     behavior: B::NO_TARGET,
@@ -283,6 +459,46 @@ pub const BEASTMASTER_SUMMON_THUNDERHIDE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`BEASTMASTER_SUMMON_THUNDERHIDE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BeastmasterSummonThunderhideValues {
+    /// `thunderhide_base_max_health`.
+    pub thunderhide_base_max_health: Lv,
+    /// `thunderhide_base_damage`.
+    pub thunderhide_base_damage: Lv,
+    /// `thunderhide_total_damage_tooltip`.
+    pub thunderhide_total_damage_tooltip: Lv,
+    /// `thunderhide_bonus_damage`.
+    pub thunderhide_bonus_damage: Lv,
+    /// `thunderhide_base_xp_bounty`.
+    pub thunderhide_base_xp_bounty: Lv,
+    /// `thunderhide_base_movespeed`.
+    pub thunderhide_base_movespeed: Lv,
+    /// `thunderhide_slam_spawn_cooldown`.
+    pub thunderhide_slam_spawn_cooldown: Lv,
+    /// `thunderhide_slam_duration`.
+    pub thunderhide_slam_duration: Lv,
+}
+
+/// The values of [`BEASTMASTER_SUMMON_THUNDERHIDE`].
+pub const BEASTMASTER_SUMMON_THUNDERHIDE_V: BeastmasterSummonThunderhideValues =
+    BeastmasterSummonThunderhideValues {
+        thunderhide_base_max_health: Lv::plain(&BEASTMASTER_SUMMON_THUNDERHIDE.values[0]),
+        thunderhide_base_damage: Lv::plain(&BEASTMASTER_SUMMON_THUNDERHIDE.values[1]),
+        thunderhide_total_damage_tooltip: Lv::new(
+            &BEASTMASTER_SUMMON_THUNDERHIDE.values[2],
+            &[R::talent(5, "special_bonus_unique_beastmaster_2")],
+        ),
+        thunderhide_bonus_damage: Lv::new(
+            &BEASTMASTER_SUMMON_THUNDERHIDE.values[3],
+            &[R::talent(5, "special_bonus_unique_beastmaster_2")],
+        ),
+        thunderhide_base_xp_bounty: Lv::plain(&BEASTMASTER_SUMMON_THUNDERHIDE.values[4]),
+        thunderhide_base_movespeed: Lv::plain(&BEASTMASTER_SUMMON_THUNDERHIDE.values[5]),
+        thunderhide_slam_spawn_cooldown: Lv::plain(&BEASTMASTER_SUMMON_THUNDERHIDE.values[6]),
+        thunderhide_slam_duration: Lv::plain(&BEASTMASTER_SUMMON_THUNDERHIDE.values[7]),
+    };
 
 pub const BEASTMASTER_PRIMAL_ROAR: AbilityData = AbilityData {
     key: "beastmaster_primal_roar",
@@ -329,6 +545,60 @@ pub const BEASTMASTER_PRIMAL_ROAR: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`BEASTMASTER_PRIMAL_ROAR`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BeastmasterPrimalRoarValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `side_damage`.
+    pub side_damage: Lv,
+    /// `damage_radius`.
+    pub damage_radius: Lv,
+    /// `slow_movement_speed_pct`.
+    pub slow_movement_speed_pct: Lv,
+    /// `slow_attack_speed_pct`.
+    pub slow_attack_speed_pct: Lv,
+    /// `push_distance`.
+    pub push_distance: Lv,
+    /// `push_duration`.
+    pub push_duration: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `movement_speed`.
+    pub movement_speed: Lv,
+    /// `movement_speed_duration`.
+    pub movement_speed_duration: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`BEASTMASTER_PRIMAL_ROAR`].
+pub const BEASTMASTER_PRIMAL_ROAR_V: BeastmasterPrimalRoarValues = BeastmasterPrimalRoarValues {
+    duration: Lv::plain(&BEASTMASTER_PRIMAL_ROAR.values[0]),
+    damage: Lv::plain(&BEASTMASTER_PRIMAL_ROAR.values[1]),
+    side_damage: Lv::plain(&BEASTMASTER_PRIMAL_ROAR.values[2]),
+    damage_radius: Lv::plain(&BEASTMASTER_PRIMAL_ROAR.values[3]),
+    slow_movement_speed_pct: Lv::plain(&BEASTMASTER_PRIMAL_ROAR.values[4]),
+    slow_attack_speed_pct: Lv::plain(&BEASTMASTER_PRIMAL_ROAR.values[5]),
+    push_distance: Lv::plain(&BEASTMASTER_PRIMAL_ROAR.values[6]),
+    push_duration: Lv::plain(&BEASTMASTER_PRIMAL_ROAR.values[7]),
+    slow_duration: Lv::plain(&BEASTMASTER_PRIMAL_ROAR.values[8]),
+    movement_speed: Lv::plain(&BEASTMASTER_PRIMAL_ROAR.values[9]),
+    movement_speed_duration: Lv::plain(&BEASTMASTER_PRIMAL_ROAR.values[10]),
+    ability_cast_range: Lv::new(
+        &BEASTMASTER_PRIMAL_ROAR.values[11],
+        &[R::talent(2, "special_bonus_unique_beastmaster_4")],
+    ),
+    ability_cooldown: Lv::new(
+        &BEASTMASTER_PRIMAL_ROAR.values[12],
+        &[R::talent(6, "special_bonus_unique_beastmaster_7")],
+    ),
 };
 
 /// Every slotted ability row for `npc_dota_hero_beastmaster`.

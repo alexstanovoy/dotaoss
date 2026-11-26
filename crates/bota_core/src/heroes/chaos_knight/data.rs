@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_CHAOS_KNIGHT: HeroData = HeroData {
@@ -141,6 +141,60 @@ pub const CHAOS_KNIGHT_CHAOS_BOLT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`CHAOS_KNIGHT_CHAOS_BOLT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ChaosKnightChaosBoltValues {
+    /// `chaos_bolt_speed`.
+    pub chaos_bolt_speed: Lv,
+    /// `stun_min`.
+    pub stun_min: Lv,
+    /// `stun_max`.
+    pub stun_max: Lv,
+    /// `damage_min`.
+    pub damage_min: Lv,
+    /// `damage_max`.
+    pub damage_max: Lv,
+    /// `fake_bolt_distance`.
+    pub fake_bolt_distance: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `illusion_duration`.
+    pub illusion_duration: Lv,
+    /// `illusion_effectiveness`.
+    pub illusion_effectiveness: Lv,
+    /// `illusion_damage_reduction_pct`.
+    pub illusion_damage_reduction_pct: Lv,
+    /// `bounce_range_pct`.
+    pub bounce_range_pct: Lv,
+}
+
+/// The values of [`CHAOS_KNIGHT_CHAOS_BOLT`].
+pub const CHAOS_KNIGHT_CHAOS_BOLT_V: ChaosKnightChaosBoltValues = ChaosKnightChaosBoltValues {
+    chaos_bolt_speed: Lv::plain(&CHAOS_KNIGHT_CHAOS_BOLT.values[0]),
+    stun_min: Lv::new(
+        &CHAOS_KNIGHT_CHAOS_BOLT.values[1],
+        &[R::talent(5, "special_bonus_unique_chaos_knight_3")],
+    ),
+    stun_max: Lv::new(
+        &CHAOS_KNIGHT_CHAOS_BOLT.values[2],
+        &[R::talent(5, "special_bonus_unique_chaos_knight_3")],
+    ),
+    damage_min: Lv::plain(&CHAOS_KNIGHT_CHAOS_BOLT.values[3]),
+    damage_max: Lv::plain(&CHAOS_KNIGHT_CHAOS_BOLT.values[4]),
+    fake_bolt_distance: Lv::plain(&CHAOS_KNIGHT_CHAOS_BOLT.values[5]),
+    ability_cast_range: Lv::new(&CHAOS_KNIGHT_CHAOS_BOLT.values[6], &[R::Shard]),
+    ability_cooldown: Lv::new(
+        &CHAOS_KNIGHT_CHAOS_BOLT.values[7],
+        &[R::talent(3, "special_bonus_unique_chaos_knight_8")],
+    ),
+    illusion_duration: Lv::new(&CHAOS_KNIGHT_CHAOS_BOLT.values[8], &[R::Shard]),
+    illusion_effectiveness: Lv::new(&CHAOS_KNIGHT_CHAOS_BOLT.values[9], &[R::Shard]),
+    illusion_damage_reduction_pct: Lv::new(&CHAOS_KNIGHT_CHAOS_BOLT.values[10], &[R::Shard]),
+    bounce_range_pct: Lv::plain(&CHAOS_KNIGHT_CHAOS_BOLT.values[11]),
+};
+
 pub const CHAOS_KNIGHT_REALITY_RIFT: AbilityData = AbilityData {
     key: "chaos_knight_reality_rift",
     behavior: B::UNIT_TARGET.and(B::ROOT_DISABLES),
@@ -180,6 +234,40 @@ pub const CHAOS_KNIGHT_REALITY_RIFT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`CHAOS_KNIGHT_REALITY_RIFT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ChaosKnightRealityRiftValues {
+    /// `pull_distance`.
+    pub pull_distance: Lv,
+    /// `armor_reduction`.
+    pub armor_reduction: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `pierces_immunity`.
+    pub pierces_immunity: Lv,
+    /// `additional_debuff_duration_percent`.
+    pub additional_debuff_duration_percent: Lv,
+    /// `additional_debuff_duration_tooltip`.
+    pub additional_debuff_duration_tooltip: Lv,
+}
+
+/// The values of [`CHAOS_KNIGHT_REALITY_RIFT`].
+pub const CHAOS_KNIGHT_REALITY_RIFT_V: ChaosKnightRealityRiftValues =
+    ChaosKnightRealityRiftValues {
+        pull_distance: Lv::new(
+            &CHAOS_KNIGHT_REALITY_RIFT.values[0],
+            &[R::talent(0, "special_bonus_unique_chaos_knight_2")],
+        ),
+        armor_reduction: Lv::plain(&CHAOS_KNIGHT_REALITY_RIFT.values[1]),
+        duration: Lv::plain(&CHAOS_KNIGHT_REALITY_RIFT.values[2]),
+        pierces_immunity: Lv::new(
+            &CHAOS_KNIGHT_REALITY_RIFT.values[3],
+            &[R::talent(4, "special_bonus_unique_chaos_knight")],
+        ),
+        additional_debuff_duration_percent: Lv::plain(&CHAOS_KNIGHT_REALITY_RIFT.values[4]),
+        additional_debuff_duration_tooltip: Lv::plain(&CHAOS_KNIGHT_REALITY_RIFT.values[5]),
+    };
+
 pub const CHAOS_KNIGHT_CHAOS_STRIKE: AbilityData = AbilityData {
     key: "chaos_knight_chaos_strike",
     behavior: B::PASSIVE,
@@ -211,6 +299,37 @@ pub const CHAOS_KNIGHT_CHAOS_STRIKE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`CHAOS_KNIGHT_CHAOS_STRIKE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ChaosKnightChaosStrikeValues {
+    /// `chance`.
+    pub chance: Lv,
+    /// `crit_min`.
+    pub crit_min: Lv,
+    /// `crit_max`.
+    pub crit_max: Lv,
+    /// `lifesteal`.
+    pub lifesteal: Lv,
+    /// `creep_multiplier`.
+    pub creep_multiplier: Lv,
+}
+
+/// The values of [`CHAOS_KNIGHT_CHAOS_STRIKE`].
+pub const CHAOS_KNIGHT_CHAOS_STRIKE_V: ChaosKnightChaosStrikeValues =
+    ChaosKnightChaosStrikeValues {
+        chance: Lv::new(
+            &CHAOS_KNIGHT_CHAOS_STRIKE.values[0],
+            &[R::talent(7, "special_bonus_unique_chaos_knight_5")],
+        ),
+        crit_min: Lv::plain(&CHAOS_KNIGHT_CHAOS_STRIKE.values[1]),
+        crit_max: Lv::plain(&CHAOS_KNIGHT_CHAOS_STRIKE.values[2]),
+        lifesteal: Lv::new(
+            &CHAOS_KNIGHT_CHAOS_STRIKE.values[3],
+            &[R::talent(1, "special_bonus_unique_chaos_knight_6")],
+        ),
+        creep_multiplier: Lv::plain(&CHAOS_KNIGHT_CHAOS_STRIKE.values[4]),
+    };
 
 pub const CHAOS_KNIGHT_ARMAGEDDON: AbilityData = AbilityData {
     key: "chaos_knight_armageddon",
@@ -256,6 +375,75 @@ pub const CHAOS_KNIGHT_ARMAGEDDON: AbilityData = AbilityData {
         V::plain("jump_height", &[D::of("160")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`CHAOS_KNIGHT_ARMAGEDDON`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ChaosKnightArmageddonValues {
+    /// `speed_per_second`.
+    pub speed_per_second: Lv,
+    /// `drain_rate_multiplier`.
+    pub drain_rate_multiplier: Lv,
+    /// `think_interval`.
+    pub think_interval: Lv,
+    /// `max_bonus_speed`.
+    pub max_bonus_speed: Lv,
+    /// `charge_speed_multiplier`.
+    pub charge_speed_multiplier: Lv,
+    /// `current_max_charge_speed`.
+    pub current_max_charge_speed: Lv,
+    /// `charge_accel_time`.
+    pub charge_accel_time: Lv,
+    /// `charge_decel_time`.
+    pub charge_decel_time: Lv,
+    /// `illusion_radius`.
+    pub illusion_radius: Lv,
+    /// `turn_rate`.
+    pub turn_rate: Lv,
+    /// `hit_radius`.
+    pub hit_radius: Lv,
+    /// `formation_spacing`.
+    pub formation_spacing: Lv,
+    /// `formation_jitter`.
+    pub formation_jitter: Lv,
+    /// `formation_width`.
+    pub formation_width: Lv,
+    /// `run_animation_rate`.
+    pub run_animation_rate: Lv,
+    /// `max_charge_time`.
+    pub max_charge_time: Lv,
+    /// `windup_turn_rate`.
+    pub windup_turn_rate: Lv,
+    /// `attack_while_charging`.
+    pub attack_while_charging: Lv,
+    /// `jump_distance`.
+    pub jump_distance: Lv,
+    /// `jump_height`.
+    pub jump_height: Lv,
+}
+
+/// The values of [`CHAOS_KNIGHT_ARMAGEDDON`].
+pub const CHAOS_KNIGHT_ARMAGEDDON_V: ChaosKnightArmageddonValues = ChaosKnightArmageddonValues {
+    speed_per_second: Lv::plain(&CHAOS_KNIGHT_ARMAGEDDON.values[0]),
+    drain_rate_multiplier: Lv::plain(&CHAOS_KNIGHT_ARMAGEDDON.values[1]),
+    think_interval: Lv::plain(&CHAOS_KNIGHT_ARMAGEDDON.values[2]),
+    max_bonus_speed: Lv::new(&CHAOS_KNIGHT_ARMAGEDDON.values[3], &[R::HeroLevel]),
+    charge_speed_multiplier: Lv::plain(&CHAOS_KNIGHT_ARMAGEDDON.values[4]),
+    current_max_charge_speed: Lv::plain(&CHAOS_KNIGHT_ARMAGEDDON.values[5]),
+    charge_accel_time: Lv::plain(&CHAOS_KNIGHT_ARMAGEDDON.values[6]),
+    charge_decel_time: Lv::plain(&CHAOS_KNIGHT_ARMAGEDDON.values[7]),
+    illusion_radius: Lv::plain(&CHAOS_KNIGHT_ARMAGEDDON.values[8]),
+    turn_rate: Lv::plain(&CHAOS_KNIGHT_ARMAGEDDON.values[9]),
+    hit_radius: Lv::plain(&CHAOS_KNIGHT_ARMAGEDDON.values[10]),
+    formation_spacing: Lv::plain(&CHAOS_KNIGHT_ARMAGEDDON.values[11]),
+    formation_jitter: Lv::plain(&CHAOS_KNIGHT_ARMAGEDDON.values[12]),
+    formation_width: Lv::plain(&CHAOS_KNIGHT_ARMAGEDDON.values[13]),
+    run_animation_rate: Lv::plain(&CHAOS_KNIGHT_ARMAGEDDON.values[14]),
+    max_charge_time: Lv::plain(&CHAOS_KNIGHT_ARMAGEDDON.values[15]),
+    windup_turn_rate: Lv::plain(&CHAOS_KNIGHT_ARMAGEDDON.values[16]),
+    attack_while_charging: Lv::plain(&CHAOS_KNIGHT_ARMAGEDDON.values[17]),
+    jump_distance: Lv::plain(&CHAOS_KNIGHT_ARMAGEDDON.values[18]),
+    jump_height: Lv::plain(&CHAOS_KNIGHT_ARMAGEDDON.values[19]),
 };
 
 pub const CHAOS_KNIGHT_PHANTASM: AbilityData = AbilityData {
@@ -309,6 +497,57 @@ pub const CHAOS_KNIGHT_PHANTASM: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`CHAOS_KNIGHT_PHANTASM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ChaosKnightPhantasmValues {
+    /// `images_count`.
+    pub images_count: Lv,
+    /// `illusion_effectiveness`.
+    pub illusion_effectiveness: Lv,
+    /// `illusion_duration`.
+    pub illusion_duration: Lv,
+    /// `outgoing_damage`.
+    pub outgoing_damage: Lv,
+    /// `outgoing_damage_tooltip`.
+    pub outgoing_damage_tooltip: Lv,
+    /// `incoming_damage`.
+    pub incoming_damage: Lv,
+    /// `incoming_damage_tooltip`.
+    pub incoming_damage_tooltip: Lv,
+    /// `invuln_duration`.
+    pub invuln_duration: Lv,
+    /// `vision_radius`.
+    pub vision_radius: Lv,
+    /// `magic_resistance`.
+    pub magic_resistance: Lv,
+    /// `bonus_illusion_chance`.
+    pub bonus_illusion_chance: Lv,
+    /// `bonus_illusion_count`.
+    pub bonus_illusion_count: Lv,
+}
+
+/// The values of [`CHAOS_KNIGHT_PHANTASM`].
+pub const CHAOS_KNIGHT_PHANTASM_V: ChaosKnightPhantasmValues = ChaosKnightPhantasmValues {
+    images_count: Lv::plain(&CHAOS_KNIGHT_PHANTASM.values[0]),
+    illusion_effectiveness: Lv::plain(&CHAOS_KNIGHT_PHANTASM.values[1]),
+    illusion_duration: Lv::plain(&CHAOS_KNIGHT_PHANTASM.values[2]),
+    outgoing_damage: Lv::plain(&CHAOS_KNIGHT_PHANTASM.values[3]),
+    outgoing_damage_tooltip: Lv::plain(&CHAOS_KNIGHT_PHANTASM.values[4]),
+    incoming_damage: Lv::new(
+        &CHAOS_KNIGHT_PHANTASM.values[5],
+        &[R::talent(6, "special_bonus_unique_chaos_knight_7")],
+    ),
+    incoming_damage_tooltip: Lv::new(
+        &CHAOS_KNIGHT_PHANTASM.values[6],
+        &[R::talent(6, "special_bonus_unique_chaos_knight_7")],
+    ),
+    invuln_duration: Lv::plain(&CHAOS_KNIGHT_PHANTASM.values[7]),
+    vision_radius: Lv::plain(&CHAOS_KNIGHT_PHANTASM.values[8]),
+    magic_resistance: Lv::plain(&CHAOS_KNIGHT_PHANTASM.values[9]),
+    bonus_illusion_chance: Lv::new(&CHAOS_KNIGHT_PHANTASM.values[10], &[R::Scepter]),
+    bonus_illusion_count: Lv::new(&CHAOS_KNIGHT_PHANTASM.values[11], &[R::Scepter]),
 };
 
 pub const CHAOS_KNIGHT_ARMAGEDDONS_FLANK_END: AbilityData = AbilityData {

@@ -7,8 +7,8 @@
 use bota_proto::DamageKind;
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_MAGNATAUR: HeroData = HeroData {
@@ -120,6 +120,60 @@ pub const MAGNATAUR_SHOCKWAVE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MAGNATAUR_SHOCKWAVE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MagnataurShockwaveValues {
+    /// `shock_speed`.
+    pub shock_speed: Lv,
+    /// `shock_width`.
+    pub shock_width: Lv,
+    /// `shock_damage`.
+    pub shock_damage: Lv,
+    /// `movement_slow`.
+    pub movement_slow: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `pull_duration`.
+    pub pull_duration: Lv,
+    /// `pull_distance`.
+    pub pull_distance: Lv,
+    /// `max_level`.
+    pub max_level: Lv,
+    /// `basic_slow_duration`.
+    pub basic_slow_duration: Lv,
+    /// `return_damage_pct`.
+    pub return_damage_pct: Lv,
+    /// `return_shockwave_bonus_distance`.
+    pub return_shockwave_bonus_distance: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`MAGNATAUR_SHOCKWAVE`].
+pub const MAGNATAUR_SHOCKWAVE_V: MagnataurShockwaveValues = MagnataurShockwaveValues {
+    shock_speed: Lv::plain(&MAGNATAUR_SHOCKWAVE.values[0]),
+    shock_width: Lv::plain(&MAGNATAUR_SHOCKWAVE.values[1]),
+    shock_damage: Lv::new(
+        &MAGNATAUR_SHOCKWAVE.values[2],
+        &[R::talent(5, "special_bonus_unique_magnus")],
+    ),
+    movement_slow: Lv::plain(&MAGNATAUR_SHOCKWAVE.values[3]),
+    slow_duration: Lv::plain(&MAGNATAUR_SHOCKWAVE.values[4]),
+    pull_duration: Lv::plain(&MAGNATAUR_SHOCKWAVE.values[5]),
+    pull_distance: Lv::plain(&MAGNATAUR_SHOCKWAVE.values[6]),
+    max_level: Lv::plain(&MAGNATAUR_SHOCKWAVE.values[7]),
+    basic_slow_duration: Lv::plain(&MAGNATAUR_SHOCKWAVE.values[8]),
+    return_damage_pct: Lv::new(
+        &MAGNATAUR_SHOCKWAVE.values[9],
+        &[R::talent(7, "special_bonus_unique_magnus_2")],
+    ),
+    return_shockwave_bonus_distance: Lv::new(
+        &MAGNATAUR_SHOCKWAVE.values[10],
+        &[R::talent(7, "special_bonus_unique_magnus_2")],
+    ),
+    ability_duration: Lv::plain(&MAGNATAUR_SHOCKWAVE.values[11]),
+};
+
 pub const MAGNATAUR_EMPOWER: AbilityData = AbilityData {
     key: "magnataur_empower",
     behavior: B::UNIT_TARGET.and(B::DONT_RESUME_ATTACK),
@@ -168,6 +222,57 @@ pub const MAGNATAUR_EMPOWER: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`MAGNATAUR_EMPOWER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MagnataurEmpowerValues {
+    /// `should_self_cast`.
+    pub should_self_cast: Lv,
+    /// `empower_duration`.
+    pub empower_duration: Lv,
+    /// `bonus_damage_pct`.
+    pub bonus_damage_pct: Lv,
+    /// `cleave_damage_pct`.
+    pub cleave_damage_pct: Lv,
+    /// `cleave_starting_width`.
+    pub cleave_starting_width: Lv,
+    /// `cleave_ending_width`.
+    pub cleave_ending_width: Lv,
+    /// `cleave_distance`.
+    pub cleave_distance: Lv,
+    /// `secondary_cleave_distance`.
+    pub secondary_cleave_distance: Lv,
+    /// `self_multiplier`.
+    pub self_multiplier: Lv,
+    /// `always_on`.
+    pub always_on: Lv,
+    /// `self_multiplier_bonus_stack_duration`.
+    pub self_multiplier_bonus_stack_duration: Lv,
+    /// `self_multiplier_bonus_max_stacks`.
+    pub self_multiplier_bonus_max_stacks: Lv,
+    /// `self_multiplier_bonus_per_stack`.
+    pub self_multiplier_bonus_per_stack: Lv,
+}
+
+/// The values of [`MAGNATAUR_EMPOWER`].
+pub const MAGNATAUR_EMPOWER_V: MagnataurEmpowerValues = MagnataurEmpowerValues {
+    should_self_cast: Lv::plain(&MAGNATAUR_EMPOWER.values[0]),
+    empower_duration: Lv::new(
+        &MAGNATAUR_EMPOWER.values[1],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_magnus_4")],
+    ),
+    bonus_damage_pct: Lv::plain(&MAGNATAUR_EMPOWER.values[2]),
+    cleave_damage_pct: Lv::plain(&MAGNATAUR_EMPOWER.values[3]),
+    cleave_starting_width: Lv::plain(&MAGNATAUR_EMPOWER.values[4]),
+    cleave_ending_width: Lv::plain(&MAGNATAUR_EMPOWER.values[5]),
+    cleave_distance: Lv::plain(&MAGNATAUR_EMPOWER.values[6]),
+    secondary_cleave_distance: Lv::plain(&MAGNATAUR_EMPOWER.values[7]),
+    self_multiplier: Lv::plain(&MAGNATAUR_EMPOWER.values[8]),
+    always_on: Lv::plain(&MAGNATAUR_EMPOWER.values[9]),
+    self_multiplier_bonus_stack_duration: Lv::plain(&MAGNATAUR_EMPOWER.values[10]),
+    self_multiplier_bonus_max_stacks: Lv::plain(&MAGNATAUR_EMPOWER.values[11]),
+    self_multiplier_bonus_per_stack: Lv::plain(&MAGNATAUR_EMPOWER.values[12]),
 };
 
 pub const MAGNATAUR_SKEWER: AbilityData = AbilityData {
@@ -243,6 +348,63 @@ pub const MAGNATAUR_SKEWER: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MAGNATAUR_SKEWER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MagnataurSkewerValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `skewer_speed`.
+    pub skewer_speed: Lv,
+    /// `range`.
+    pub range: Lv,
+    /// `slow_pct`.
+    pub slow_pct: Lv,
+    /// `skewer_radius`.
+    pub skewer_radius: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `skewer_damage`.
+    pub skewer_damage: Lv,
+    /// `damage_distance_pct`.
+    pub damage_distance_pct: Lv,
+    /// `tree_radius`.
+    pub tree_radius: Lv,
+    /// `tree_hit_damage`.
+    pub tree_hit_damage: Lv,
+    /// `cliff_hit_damage`.
+    pub cliff_hit_damage: Lv,
+    /// `terrain_hit_cooldown`.
+    pub terrain_hit_cooldown: Lv,
+}
+
+/// The values of [`MAGNATAUR_SKEWER`].
+pub const MAGNATAUR_SKEWER_V: MagnataurSkewerValues = MagnataurSkewerValues {
+    ability_cooldown: Lv::new(
+        &MAGNATAUR_SKEWER.values[0],
+        &[R::talent(2, "special_bonus_unique_magnus_7")],
+    ),
+    skewer_speed: Lv::plain(&MAGNATAUR_SKEWER.values[1]),
+    range: Lv::new(&MAGNATAUR_SKEWER.values[2], &[R::Shard]),
+    slow_pct: Lv::plain(&MAGNATAUR_SKEWER.values[3]),
+    skewer_radius: Lv::plain(&MAGNATAUR_SKEWER.values[4]),
+    slow_duration: Lv::new(
+        &MAGNATAUR_SKEWER.values[5],
+        &[R::talent(0, "special_bonus_unique_magnus_6")],
+    ),
+    skewer_damage: Lv::plain(&MAGNATAUR_SKEWER.values[6]),
+    damage_distance_pct: Lv::new(
+        &MAGNATAUR_SKEWER.values[7],
+        &[R::talent(
+            4,
+            "special_bonus_unique_magnus_skewer_damage_distance",
+        )],
+    ),
+    tree_radius: Lv::plain(&MAGNATAUR_SKEWER.values[8]),
+    tree_hit_damage: Lv::new(&MAGNATAUR_SKEWER.values[9], &[R::Shard]),
+    cliff_hit_damage: Lv::new(&MAGNATAUR_SKEWER.values[10], &[R::Shard]),
+    terrain_hit_cooldown: Lv::plain(&MAGNATAUR_SKEWER.values[11]),
+};
+
 pub const MAGNATAUR_HORN_TOSS: AbilityData = AbilityData {
     key: "magnataur_horn_toss",
     behavior: B::NO_TARGET.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
@@ -270,6 +432,45 @@ pub const MAGNATAUR_HORN_TOSS: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MAGNATAUR_HORN_TOSS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MagnataurHornTossValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `air_duration`.
+    pub air_duration: Lv,
+    /// `air_height`.
+    pub air_height: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `pull_offset`.
+    pub pull_offset: Lv,
+    /// `destination_offset`.
+    pub destination_offset: Lv,
+    /// `pull_angle`.
+    pub pull_angle: Lv,
+    /// `horn_toss_slow_pct`.
+    pub horn_toss_slow_pct: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+}
+
+/// The values of [`MAGNATAUR_HORN_TOSS`].
+pub const MAGNATAUR_HORN_TOSS_V: MagnataurHornTossValues = MagnataurHornTossValues {
+    damage: Lv::plain(&MAGNATAUR_HORN_TOSS.values[0]),
+    radius: Lv::plain(&MAGNATAUR_HORN_TOSS.values[1]),
+    air_duration: Lv::plain(&MAGNATAUR_HORN_TOSS.values[2]),
+    air_height: Lv::plain(&MAGNATAUR_HORN_TOSS.values[3]),
+    slow_duration: Lv::plain(&MAGNATAUR_HORN_TOSS.values[4]),
+    pull_offset: Lv::plain(&MAGNATAUR_HORN_TOSS.values[5]),
+    destination_offset: Lv::plain(&MAGNATAUR_HORN_TOSS.values[6]),
+    pull_angle: Lv::plain(&MAGNATAUR_HORN_TOSS.values[7]),
+    horn_toss_slow_pct: Lv::plain(&MAGNATAUR_HORN_TOSS.values[8]),
+    stun_duration: Lv::plain(&MAGNATAUR_HORN_TOSS.values[9]),
+};
+
 pub const MAGNATAUR_SOLID_CORE: AbilityData = AbilityData {
     key: "magnataur_solid_core",
     behavior: B::PASSIVE.and(B::FORCE_NO_INNATE_UI).and(B::HIDDEN),
@@ -291,6 +492,21 @@ pub const MAGNATAUR_SOLID_CORE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`MAGNATAUR_SOLID_CORE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MagnataurSolidCoreValues {
+    /// `knockback_reduction`.
+    pub knockback_reduction: Lv,
+    /// `slow_resistance`.
+    pub slow_resistance: Lv,
+}
+
+/// The values of [`MAGNATAUR_SOLID_CORE`].
+pub const MAGNATAUR_SOLID_CORE_V: MagnataurSolidCoreValues = MagnataurSolidCoreValues {
+    knockback_reduction: Lv::plain(&MAGNATAUR_SOLID_CORE.values[0]),
+    slow_resistance: Lv::new(&MAGNATAUR_SOLID_CORE.values[1], &[R::HeroLevel]),
 };
 
 pub const MAGNATAUR_REVERSE_POLARITY: AbilityData = AbilityData {
@@ -339,6 +555,58 @@ pub const MAGNATAUR_REVERSE_POLARITY: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`MAGNATAUR_REVERSE_POLARITY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MagnataurReversePolarityValues {
+    /// `pull_radius`.
+    pub pull_radius: Lv,
+    /// `push_radius`.
+    pub push_radius: Lv,
+    /// `max_knockback_distance`.
+    pub max_knockback_distance: Lv,
+    /// `knockback_height`.
+    pub knockback_height: Lv,
+    /// `polarity_damage`.
+    pub polarity_damage: Lv,
+    /// `hero_stun_duration`.
+    pub hero_stun_duration: Lv,
+    /// `pull_duration`.
+    pub pull_duration: Lv,
+    /// `stat_buff_duration`.
+    pub stat_buff_duration: Lv,
+    /// `stats_per_stack`.
+    pub stats_per_stack: Lv,
+}
+
+/// The values of [`MAGNATAUR_REVERSE_POLARITY`].
+pub const MAGNATAUR_REVERSE_POLARITY_V: MagnataurReversePolarityValues =
+    MagnataurReversePolarityValues {
+        pull_radius: Lv::plain(&MAGNATAUR_REVERSE_POLARITY.values[0]),
+        push_radius: Lv::plain(&MAGNATAUR_REVERSE_POLARITY.values[1]),
+        max_knockback_distance: Lv::plain(&MAGNATAUR_REVERSE_POLARITY.values[2]),
+        knockback_height: Lv::plain(&MAGNATAUR_REVERSE_POLARITY.values[3]),
+        polarity_damage: Lv::plain(&MAGNATAUR_REVERSE_POLARITY.values[4]),
+        hero_stun_duration: Lv::new(
+            &MAGNATAUR_REVERSE_POLARITY.values[5],
+            &[R::talent(6, "special_bonus_unique_magnus_5")],
+        ),
+        pull_duration: Lv::plain(&MAGNATAUR_REVERSE_POLARITY.values[6]),
+        stat_buff_duration: Lv::new(
+            &MAGNATAUR_REVERSE_POLARITY.values[7],
+            &[R::talent(
+                3,
+                "special_bonus_unique_magnus_reverse_polarity_stats",
+            )],
+        ),
+        stats_per_stack: Lv::new(
+            &MAGNATAUR_REVERSE_POLARITY.values[8],
+            &[R::talent(
+                3,
+                "special_bonus_unique_magnus_reverse_polarity_stats",
+            )],
+        ),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_magnataur`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

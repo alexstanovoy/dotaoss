@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_ENCHANTRESS: HeroData = HeroData {
@@ -88,6 +88,30 @@ pub const ENCHANTRESS_IMPETUS: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`ENCHANTRESS_IMPETUS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EnchantressImpetusValues {
+    /// `distance_damage_pct`.
+    pub distance_damage_pct: Lv,
+    /// `distance_cap`.
+    pub distance_cap: Lv,
+    /// `illusion_damage_multiplier`.
+    pub illusion_damage_multiplier: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`ENCHANTRESS_IMPETUS`].
+pub const ENCHANTRESS_IMPETUS_V: EnchantressImpetusValues = EnchantressImpetusValues {
+    distance_damage_pct: Lv::new(
+        &ENCHANTRESS_IMPETUS.values[0],
+        &[R::talent(7, "special_bonus_unique_enchantress_4")],
+    ),
+    distance_cap: Lv::plain(&ENCHANTRESS_IMPETUS.values[1]),
+    illusion_damage_multiplier: Lv::plain(&ENCHANTRESS_IMPETUS.values[2]),
+    ability_duration: Lv::plain(&ENCHANTRESS_IMPETUS.values[3]),
 };
 
 pub const ENCHANTRESS_ENCHANT: AbilityData = AbilityData {
@@ -183,6 +207,81 @@ pub const ENCHANTRESS_ENCHANT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ENCHANTRESS_ENCHANT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EnchantressEnchantValues {
+    /// `slow_movement_speed`.
+    pub slow_movement_speed: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `attack_range_bonus`.
+    pub attack_range_bonus: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `dominate_duration`.
+    pub dominate_duration: Lv,
+    /// `enchant_health`.
+    pub enchant_health: Lv,
+    /// `enchant_damage`.
+    pub enchant_damage: Lv,
+    /// `xp_gain_pct`.
+    pub xp_gain_pct: Lv,
+    /// `level_req`.
+    pub level_req: Lv,
+    /// `max_creeps`.
+    pub max_creeps: Lv,
+    /// `bonus_armor`.
+    pub bonus_armor: Lv,
+    /// `bonus_health`.
+    pub bonus_health: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `bonus_attackspeed`.
+    pub bonus_attackspeed: Lv,
+}
+
+/// The values of [`ENCHANTRESS_ENCHANT`].
+pub const ENCHANTRESS_ENCHANT_V: EnchantressEnchantValues = EnchantressEnchantValues {
+    slow_movement_speed: Lv::plain(&ENCHANTRESS_ENCHANT.values[0]),
+    slow_duration: Lv::plain(&ENCHANTRESS_ENCHANT.values[1]),
+    attack_range_bonus: Lv::plain(&ENCHANTRESS_ENCHANT.values[2]),
+    radius: Lv::plain(&ENCHANTRESS_ENCHANT.values[3]),
+    dominate_duration: Lv::plain(&ENCHANTRESS_ENCHANT.values[4]),
+    enchant_health: Lv::plain(&ENCHANTRESS_ENCHANT.values[5]),
+    enchant_damage: Lv::plain(&ENCHANTRESS_ENCHANT.values[6]),
+    xp_gain_pct: Lv::plain(&ENCHANTRESS_ENCHANT.values[7]),
+    level_req: Lv::plain(&ENCHANTRESS_ENCHANT.values[8]),
+    max_creeps: Lv::new(&ENCHANTRESS_ENCHANT.values[9], &[R::Scepter]),
+    bonus_armor: Lv::new(
+        &ENCHANTRESS_ENCHANT.values[10],
+        &[R::talent(
+            1,
+            "special_bonus_unique_enchantress_enchant_armor",
+        )],
+    ),
+    bonus_health: Lv::new(
+        &ENCHANTRESS_ENCHANT.values[11],
+        &[R::talent(
+            4,
+            "special_bonus_unique_enchantress_enchant_health_damage",
+        )],
+    ),
+    bonus_damage: Lv::new(
+        &ENCHANTRESS_ENCHANT.values[12],
+        &[R::talent(
+            4,
+            "special_bonus_unique_enchantress_enchant_health_damage",
+        )],
+    ),
+    bonus_attackspeed: Lv::new(
+        &ENCHANTRESS_ENCHANT.values[13],
+        &[R::talent(
+            3,
+            "special_bonus_unique_enchantress_enchant_attackspeed",
+        )],
+    ),
+};
+
 pub const ENCHANTRESS_NATURES_ATTENDANTS: AbilityData = AbilityData {
     key: "enchantress_natures_attendants",
     behavior: B::NO_TARGET,
@@ -240,6 +339,58 @@ pub const ENCHANTRESS_NATURES_ATTENDANTS: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ENCHANTRESS_NATURES_ATTENDANTS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EnchantressNaturesAttendantsValues {
+    /// `heal_duration`.
+    pub heal_duration: Lv,
+    /// `heal_interval`.
+    pub heal_interval: Lv,
+    /// `heal`.
+    pub heal: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `wisp_count`.
+    pub wisp_count: Lv,
+    /// `movespeed`.
+    pub movespeed: Lv,
+    /// `overprotective_damage_threshold`.
+    pub overprotective_damage_threshold: Lv,
+    /// `overprotective_damage_reset_interval`.
+    pub overprotective_damage_reset_interval: Lv,
+    /// `overprotective_wisp_duration`.
+    pub overprotective_wisp_duration: Lv,
+    /// `overprotective_wisp_count`.
+    pub overprotective_wisp_count: Lv,
+    /// `overprotective_max_wisps`.
+    pub overprotective_max_wisps: Lv,
+}
+
+/// The values of [`ENCHANTRESS_NATURES_ATTENDANTS`].
+pub const ENCHANTRESS_NATURES_ATTENDANTS_V: EnchantressNaturesAttendantsValues =
+    EnchantressNaturesAttendantsValues {
+        heal_duration: Lv::plain(&ENCHANTRESS_NATURES_ATTENDANTS.values[0]),
+        heal_interval: Lv::plain(&ENCHANTRESS_NATURES_ATTENDANTS.values[1]),
+        heal: Lv::new(
+            &ENCHANTRESS_NATURES_ATTENDANTS.values[2],
+            &[R::talent(2, "special_bonus_unique_enchantress_5")],
+        ),
+        radius: Lv::plain(&ENCHANTRESS_NATURES_ATTENDANTS.values[3]),
+        wisp_count: Lv::new(
+            &ENCHANTRESS_NATURES_ATTENDANTS.values[4],
+            &[R::talent(5, "special_bonus_unique_enchantress_2")],
+        ),
+        movespeed: Lv::new(
+            &ENCHANTRESS_NATURES_ATTENDANTS.values[5],
+            &[R::talent(0, "special_bonus_unique_enchantress_6")],
+        ),
+        overprotective_damage_threshold: Lv::plain(&ENCHANTRESS_NATURES_ATTENDANTS.values[6]),
+        overprotective_damage_reset_interval: Lv::plain(&ENCHANTRESS_NATURES_ATTENDANTS.values[7]),
+        overprotective_wisp_duration: Lv::plain(&ENCHANTRESS_NATURES_ATTENDANTS.values[8]),
+        overprotective_wisp_count: Lv::plain(&ENCHANTRESS_NATURES_ATTENDANTS.values[9]),
+        overprotective_max_wisps: Lv::plain(&ENCHANTRESS_NATURES_ATTENDANTS.values[10]),
+    };
+
 pub const ENCHANTRESS_BUNNY_HOP: AbilityData = AbilityData {
     key: "enchantress_bunny_hop",
     behavior: B::NO_TARGET
@@ -258,6 +409,30 @@ pub const ENCHANTRESS_BUNNY_HOP: AbilityData = AbilityData {
         V::plain("bonus_attack_range", &[D::of("100")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`ENCHANTRESS_BUNNY_HOP`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EnchantressBunnyHopValues {
+    /// `hop_distance`.
+    pub hop_distance: Lv,
+    /// `hop_duration`.
+    pub hop_duration: Lv,
+    /// `hop_height`.
+    pub hop_height: Lv,
+    /// `attack_targets`.
+    pub attack_targets: Lv,
+    /// `bonus_attack_range`.
+    pub bonus_attack_range: Lv,
+}
+
+/// The values of [`ENCHANTRESS_BUNNY_HOP`].
+pub const ENCHANTRESS_BUNNY_HOP_V: EnchantressBunnyHopValues = EnchantressBunnyHopValues {
+    hop_distance: Lv::plain(&ENCHANTRESS_BUNNY_HOP.values[0]),
+    hop_duration: Lv::plain(&ENCHANTRESS_BUNNY_HOP.values[1]),
+    hop_height: Lv::plain(&ENCHANTRESS_BUNNY_HOP.values[2]),
+    attack_targets: Lv::plain(&ENCHANTRESS_BUNNY_HOP.values[3]),
+    bonus_attack_range: Lv::plain(&ENCHANTRESS_BUNNY_HOP.values[4]),
 };
 
 pub const ENCHANTRESS_LITTLE_FRIENDS: AbilityData = AbilityData {
@@ -283,6 +458,37 @@ pub const ENCHANTRESS_LITTLE_FRIENDS: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ENCHANTRESS_LITTLE_FRIENDS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EnchantressLittleFriendsValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `bonus_attack_speed`.
+    pub bonus_attack_speed: Lv,
+    /// `bonus_move_speed`.
+    pub bonus_move_speed: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `root_base_duration`.
+    pub root_base_duration: Lv,
+    /// `root_per_target`.
+    pub root_per_target: Lv,
+    /// `max_root`.
+    pub max_root: Lv,
+}
+
+/// The values of [`ENCHANTRESS_LITTLE_FRIENDS`].
+pub const ENCHANTRESS_LITTLE_FRIENDS_V: EnchantressLittleFriendsValues =
+    EnchantressLittleFriendsValues {
+        duration: Lv::plain(&ENCHANTRESS_LITTLE_FRIENDS.values[0]),
+        bonus_attack_speed: Lv::plain(&ENCHANTRESS_LITTLE_FRIENDS.values[1]),
+        bonus_move_speed: Lv::plain(&ENCHANTRESS_LITTLE_FRIENDS.values[2]),
+        radius: Lv::plain(&ENCHANTRESS_LITTLE_FRIENDS.values[3]),
+        root_base_duration: Lv::plain(&ENCHANTRESS_LITTLE_FRIENDS.values[4]),
+        root_per_target: Lv::plain(&ENCHANTRESS_LITTLE_FRIENDS.values[5]),
+        max_root: Lv::plain(&ENCHANTRESS_LITTLE_FRIENDS.values[6]),
+    };
+
 pub const ENCHANTRESS_UNTOUCHABLE: AbilityData = AbilityData {
     key: "enchantress_untouchable",
     behavior: B::PASSIVE,
@@ -303,6 +509,24 @@ pub const ENCHANTRESS_UNTOUCHABLE: AbilityData = AbilityData {
         V::plain("slow_duration", &[D::of("4")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`ENCHANTRESS_UNTOUCHABLE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EnchantressUntouchableValues {
+    /// `slow_attack_speed`.
+    pub slow_attack_speed: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+}
+
+/// The values of [`ENCHANTRESS_UNTOUCHABLE`].
+pub const ENCHANTRESS_UNTOUCHABLE_V: EnchantressUntouchableValues = EnchantressUntouchableValues {
+    slow_attack_speed: Lv::new(
+        &ENCHANTRESS_UNTOUCHABLE.values[0],
+        &[R::talent(6, "special_bonus_unique_enchantress_3")],
+    ),
+    slow_duration: Lv::plain(&ENCHANTRESS_UNTOUCHABLE.values[1]),
 };
 
 pub const ENCHANTRESS_RABBLEROUSER: AbilityData = AbilityData {
@@ -329,6 +553,19 @@ pub const ENCHANTRESS_RABBLEROUSER: AbilityData = AbilityData {
     )],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`ENCHANTRESS_RABBLEROUSER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EnchantressRabblerouserValues {
+    /// `damage_amp`.
+    pub damage_amp: Lv,
+}
+
+/// The values of [`ENCHANTRESS_RABBLEROUSER`].
+pub const ENCHANTRESS_RABBLEROUSER_V: EnchantressRabblerouserValues =
+    EnchantressRabblerouserValues {
+        damage_amp: Lv::new(&ENCHANTRESS_RABBLEROUSER.values[0], &[R::HeroLevel]),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_enchantress`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

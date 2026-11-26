@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_GRIMSTROKE: HeroData = HeroData {
@@ -135,6 +135,90 @@ pub const GRIMSTROKE_DARK_ARTISTRY: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`GRIMSTROKE_DARK_ARTISTRY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct GrimstrokeDarkArtistryValues {
+    /// `reflected_stroke`.
+    pub reflected_stroke: Lv,
+    /// `start_radius`.
+    pub start_radius: Lv,
+    /// `end_radius`.
+    pub end_radius: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `bonus_damage_per_hero`.
+    pub bonus_damage_per_hero: Lv,
+    /// `bonus_damage_per_creep`.
+    pub bonus_damage_per_creep: Lv,
+    /// `movement_slow_pct`.
+    pub movement_slow_pct: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `vision_duration`.
+    pub vision_duration: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `vector_min_cos_facing_angle`.
+    pub vector_min_cos_facing_angle: Lv,
+    /// `vector_strength`.
+    pub vector_strength: Lv,
+    /// `vector_max_travel_time_multiplier`.
+    pub vector_max_travel_time_multiplier: Lv,
+    /// `vector_acceptable_radian_to_snap_velocity`.
+    pub vector_acceptable_radian_to_snap_velocity: Lv,
+    /// `vector_distance_to_start_force_turning`.
+    pub vector_distance_to_start_force_turning: Lv,
+    /// `vector_deg_turn_divisor`.
+    pub vector_deg_turn_divisor: Lv,
+    /// `vector_deg_turn_max`.
+    pub vector_deg_turn_max: Lv,
+    /// `vector_reticle_distance`.
+    pub vector_reticle_distance: Lv,
+    /// `vector_reticle_radius`.
+    pub vector_reticle_radius: Lv,
+}
+
+/// The values of [`GRIMSTROKE_DARK_ARTISTRY`].
+pub const GRIMSTROKE_DARK_ARTISTRY_V: GrimstrokeDarkArtistryValues = GrimstrokeDarkArtistryValues {
+    reflected_stroke: Lv::plain(&GRIMSTROKE_DARK_ARTISTRY.values[0]),
+    start_radius: Lv::plain(&GRIMSTROKE_DARK_ARTISTRY.values[1]),
+    end_radius: Lv::plain(&GRIMSTROKE_DARK_ARTISTRY.values[2]),
+    damage: Lv::new(
+        &GRIMSTROKE_DARK_ARTISTRY.values[3],
+        &[R::talent(5, "special_bonus_unique_grimstroke_2")],
+    ),
+    bonus_damage_per_hero: Lv::new(
+        &GRIMSTROKE_DARK_ARTISTRY.values[4],
+        &[R::talent(5, "special_bonus_unique_grimstroke_2")],
+    ),
+    bonus_damage_per_creep: Lv::new(
+        &GRIMSTROKE_DARK_ARTISTRY.values[5],
+        &[R::talent(5, "special_bonus_unique_grimstroke_2")],
+    ),
+    movement_slow_pct: Lv::plain(&GRIMSTROKE_DARK_ARTISTRY.values[6]),
+    slow_duration: Lv::plain(&GRIMSTROKE_DARK_ARTISTRY.values[7]),
+    vision_duration: Lv::plain(&GRIMSTROKE_DARK_ARTISTRY.values[8]),
+    ability_cast_range: Lv::new(
+        &GRIMSTROKE_DARK_ARTISTRY.values[9],
+        &[R::talent(6, "special_bonus_unique_grimstroke_3")],
+    ),
+    projectile_speed: Lv::new(
+        &GRIMSTROKE_DARK_ARTISTRY.values[10],
+        &[R::talent(6, "special_bonus_unique_grimstroke_3")],
+    ),
+    vector_min_cos_facing_angle: Lv::plain(&GRIMSTROKE_DARK_ARTISTRY.values[11]),
+    vector_strength: Lv::plain(&GRIMSTROKE_DARK_ARTISTRY.values[12]),
+    vector_max_travel_time_multiplier: Lv::plain(&GRIMSTROKE_DARK_ARTISTRY.values[13]),
+    vector_acceptable_radian_to_snap_velocity: Lv::plain(&GRIMSTROKE_DARK_ARTISTRY.values[14]),
+    vector_distance_to_start_force_turning: Lv::plain(&GRIMSTROKE_DARK_ARTISTRY.values[15]),
+    vector_deg_turn_divisor: Lv::plain(&GRIMSTROKE_DARK_ARTISTRY.values[16]),
+    vector_deg_turn_max: Lv::plain(&GRIMSTROKE_DARK_ARTISTRY.values[17]),
+    vector_reticle_distance: Lv::plain(&GRIMSTROKE_DARK_ARTISTRY.values[18]),
+    vector_reticle_radius: Lv::plain(&GRIMSTROKE_DARK_ARTISTRY.values[19]),
+};
+
 pub const GRIMSTROKE_INK_CREATURE: AbilityData = AbilityData {
     key: "grimstroke_ink_creature",
     behavior: B::UNIT_TARGET.and(B::IGNORE_BACKSWING),
@@ -183,6 +267,57 @@ pub const GRIMSTROKE_INK_CREATURE: AbilityData = AbilityData {
         V::plain("latched_unit_offset_short", &[D::of("95")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`GRIMSTROKE_INK_CREATURE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct GrimstrokeInkCreatureValues {
+    /// `spawn_time`.
+    pub spawn_time: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `latch_duration`.
+    pub latch_duration: Lv,
+    /// `destroy_attacks`.
+    pub destroy_attacks: Lv,
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `enemy_vision_time`.
+    pub enemy_vision_time: Lv,
+    /// `tick_interval`.
+    pub tick_interval: Lv,
+    /// `infection_search_radius`.
+    pub infection_search_radius: Lv,
+    /// `pop_damage`.
+    pub pop_damage: Lv,
+    /// `return_projectile_speed`.
+    pub return_projectile_speed: Lv,
+    /// `latched_unit_offset`.
+    pub latched_unit_offset: Lv,
+    /// `latched_unit_offset_short`.
+    pub latched_unit_offset_short: Lv,
+}
+
+/// The values of [`GRIMSTROKE_INK_CREATURE`].
+pub const GRIMSTROKE_INK_CREATURE_V: GrimstrokeInkCreatureValues = GrimstrokeInkCreatureValues {
+    spawn_time: Lv::plain(&GRIMSTROKE_INK_CREATURE.values[0]),
+    speed: Lv::plain(&GRIMSTROKE_INK_CREATURE.values[1]),
+    latch_duration: Lv::plain(&GRIMSTROKE_INK_CREATURE.values[2]),
+    destroy_attacks: Lv::new(
+        &GRIMSTROKE_INK_CREATURE.values[3],
+        &[R::talent(4, "special_bonus_unique_grimstroke_4")],
+    ),
+    damage_per_second: Lv::new(
+        &GRIMSTROKE_INK_CREATURE.values[4],
+        &[R::talent(1, "special_bonus_unique_grimstroke_8")],
+    ),
+    enemy_vision_time: Lv::plain(&GRIMSTROKE_INK_CREATURE.values[5]),
+    tick_interval: Lv::plain(&GRIMSTROKE_INK_CREATURE.values[6]),
+    infection_search_radius: Lv::plain(&GRIMSTROKE_INK_CREATURE.values[7]),
+    pop_damage: Lv::plain(&GRIMSTROKE_INK_CREATURE.values[8]),
+    return_projectile_speed: Lv::plain(&GRIMSTROKE_INK_CREATURE.values[9]),
+    latched_unit_offset: Lv::plain(&GRIMSTROKE_INK_CREATURE.values[10]),
+    latched_unit_offset_short: Lv::plain(&GRIMSTROKE_INK_CREATURE.values[11]),
 };
 
 pub const GRIMSTROKE_SPIRIT_WALK: AbilityData = AbilityData {
@@ -266,6 +401,66 @@ pub const GRIMSTROKE_SPIRIT_WALK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`GRIMSTROKE_SPIRIT_WALK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct GrimstrokeSpiritWalkValues {
+    /// `buff_duration`.
+    pub buff_duration: Lv,
+    /// `movespeed_bonus_pct`.
+    pub movespeed_bonus_pct: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `max_damage`.
+    pub max_damage: Lv,
+    /// `max_stun`.
+    pub max_stun: Lv,
+    /// `damage_per_tick`.
+    pub damage_per_tick: Lv,
+    /// `tick_rate`.
+    pub tick_rate: Lv,
+    /// `tick_dps_tooltip`.
+    pub tick_dps_tooltip: Lv,
+    /// `max_threshold_duration`.
+    pub max_threshold_duration: Lv,
+    /// `can_end_early`.
+    pub can_end_early: Lv,
+    /// `shard_bonus_damage_pct`.
+    pub shard_bonus_damage_pct: Lv,
+    /// `shard_heal_pct`.
+    pub shard_heal_pct: Lv,
+    /// `shard_creep_penalty`.
+    pub shard_creep_penalty: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`GRIMSTROKE_SPIRIT_WALK`].
+pub const GRIMSTROKE_SPIRIT_WALK_V: GrimstrokeSpiritWalkValues = GrimstrokeSpiritWalkValues {
+    buff_duration: Lv::plain(&GRIMSTROKE_SPIRIT_WALK.values[0]),
+    movespeed_bonus_pct: Lv::new(
+        &GRIMSTROKE_SPIRIT_WALK.values[1],
+        &[R::talent(2, "special_bonus_unique_grimstroke_6")],
+    ),
+    radius: Lv::new(
+        &GRIMSTROKE_SPIRIT_WALK.values[2],
+        &[R::talent(7, "special_bonus_unique_grimstroke_1")],
+    ),
+    max_damage: Lv::plain(&GRIMSTROKE_SPIRIT_WALK.values[3]),
+    max_stun: Lv::plain(&GRIMSTROKE_SPIRIT_WALK.values[4]),
+    damage_per_tick: Lv::plain(&GRIMSTROKE_SPIRIT_WALK.values[5]),
+    tick_rate: Lv::plain(&GRIMSTROKE_SPIRIT_WALK.values[6]),
+    tick_dps_tooltip: Lv::plain(&GRIMSTROKE_SPIRIT_WALK.values[7]),
+    max_threshold_duration: Lv::plain(&GRIMSTROKE_SPIRIT_WALK.values[8]),
+    can_end_early: Lv::plain(&GRIMSTROKE_SPIRIT_WALK.values[9]),
+    shard_bonus_damage_pct: Lv::new(&GRIMSTROKE_SPIRIT_WALK.values[10], &[R::Shard]),
+    shard_heal_pct: Lv::new(&GRIMSTROKE_SPIRIT_WALK.values[11], &[R::Shard]),
+    shard_creep_penalty: Lv::new(&GRIMSTROKE_SPIRIT_WALK.values[12], &[R::Shard]),
+    ability_cooldown: Lv::new(
+        &GRIMSTROKE_SPIRIT_WALK.values[13],
+        &[R::talent(0, "special_bonus_unique_grimstroke_7")],
+    ),
+};
+
 pub const GRIMSTROKE_DARK_PORTRAIT: AbilityData = AbilityData {
     key: "grimstroke_dark_portrait",
     behavior: B::UNIT_TARGET.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
@@ -288,6 +483,39 @@ pub const GRIMSTROKE_DARK_PORTRAIT: AbilityData = AbilityData {
         V::plain("immunity_resist", &[D::of("90")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`GRIMSTROKE_DARK_PORTRAIT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct GrimstrokeDarkPortraitValues {
+    /// `illusion_duration`.
+    pub illusion_duration: Lv,
+    /// `images_do_damage_percent`.
+    pub images_do_damage_percent: Lv,
+    /// `illusion_effectiveness`.
+    pub illusion_effectiveness: Lv,
+    /// `images_do_damage_percent_tooltip`.
+    pub images_do_damage_percent_tooltip: Lv,
+    /// `images_take_damage_percent`.
+    pub images_take_damage_percent: Lv,
+    /// `images_take_damage_percent_tooltip`.
+    pub images_take_damage_percent_tooltip: Lv,
+    /// `images_movespeed_bonus`.
+    pub images_movespeed_bonus: Lv,
+    /// `immunity_resist`.
+    pub immunity_resist: Lv,
+}
+
+/// The values of [`GRIMSTROKE_DARK_PORTRAIT`].
+pub const GRIMSTROKE_DARK_PORTRAIT_V: GrimstrokeDarkPortraitValues = GrimstrokeDarkPortraitValues {
+    illusion_duration: Lv::plain(&GRIMSTROKE_DARK_PORTRAIT.values[0]),
+    images_do_damage_percent: Lv::plain(&GRIMSTROKE_DARK_PORTRAIT.values[1]),
+    illusion_effectiveness: Lv::plain(&GRIMSTROKE_DARK_PORTRAIT.values[2]),
+    images_do_damage_percent_tooltip: Lv::plain(&GRIMSTROKE_DARK_PORTRAIT.values[3]),
+    images_take_damage_percent: Lv::plain(&GRIMSTROKE_DARK_PORTRAIT.values[4]),
+    images_take_damage_percent_tooltip: Lv::plain(&GRIMSTROKE_DARK_PORTRAIT.values[5]),
+    images_movespeed_bonus: Lv::plain(&GRIMSTROKE_DARK_PORTRAIT.values[6]),
+    immunity_resist: Lv::plain(&GRIMSTROKE_DARK_PORTRAIT.values[7]),
 };
 
 pub const GRIMSTROKE_SOUL_CHAIN: AbilityData = AbilityData {
@@ -323,6 +551,42 @@ pub const GRIMSTROKE_SOUL_CHAIN: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`GRIMSTROKE_SOUL_CHAIN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct GrimstrokeSoulChainValues {
+    /// `chain_duration`.
+    pub chain_duration: Lv,
+    /// `chain_latch_radius`.
+    pub chain_latch_radius: Lv,
+    /// `chain_break_distance`.
+    pub chain_break_distance: Lv,
+    /// `leash_limit_multiplier`.
+    pub leash_limit_multiplier: Lv,
+    /// `leash_radius_buffer`.
+    pub leash_radius_buffer: Lv,
+    /// `creep_duration_pct`.
+    pub creep_duration_pct: Lv,
+    /// `bonus_reflected_spell_damage`.
+    pub bonus_reflected_spell_damage: Lv,
+}
+
+/// The values of [`GRIMSTROKE_SOUL_CHAIN`].
+pub const GRIMSTROKE_SOUL_CHAIN_V: GrimstrokeSoulChainValues = GrimstrokeSoulChainValues {
+    chain_duration: Lv::plain(&GRIMSTROKE_SOUL_CHAIN.values[0]),
+    chain_latch_radius: Lv::plain(&GRIMSTROKE_SOUL_CHAIN.values[1]),
+    chain_break_distance: Lv::plain(&GRIMSTROKE_SOUL_CHAIN.values[2]),
+    leash_limit_multiplier: Lv::plain(&GRIMSTROKE_SOUL_CHAIN.values[3]),
+    leash_radius_buffer: Lv::plain(&GRIMSTROKE_SOUL_CHAIN.values[4]),
+    creep_duration_pct: Lv::plain(&GRIMSTROKE_SOUL_CHAIN.values[5]),
+    bonus_reflected_spell_damage: Lv::new(
+        &GRIMSTROKE_SOUL_CHAIN.values[6],
+        &[R::talent(
+            3,
+            "special_bonus_unique_grimstroke_soul_chain_reflect_damage",
+        )],
+    ),
+};
+
 pub const GRIMSTROKE_INK_TRAIL: AbilityData = AbilityData {
     key: "grimstroke_ink_trail",
     behavior: B::PASSIVE
@@ -348,6 +612,21 @@ pub const GRIMSTROKE_INK_TRAIL: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`GRIMSTROKE_INK_TRAIL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct GrimstrokeInkTrailValues {
+    /// `debuff_duration`.
+    pub debuff_duration: Lv,
+    /// `damage_reduction`.
+    pub damage_reduction: Lv,
+}
+
+/// The values of [`GRIMSTROKE_INK_TRAIL`].
+pub const GRIMSTROKE_INK_TRAIL_V: GrimstrokeInkTrailValues = GrimstrokeInkTrailValues {
+    debuff_duration: Lv::plain(&GRIMSTROKE_INK_TRAIL.values[0]),
+    damage_reduction: Lv::new(&GRIMSTROKE_INK_TRAIL.values[1], &[R::HeroLevel]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_grimstroke`.

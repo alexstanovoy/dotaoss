@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_LARGO: HeroData = HeroData {
@@ -109,6 +109,57 @@ pub const LARGO_CATCHY_LICK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LARGO_CATCHY_LICK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LargoCatchyLickValues {
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `pull_distance`.
+    pub pull_distance: Lv,
+    /// `pull_distance_ally`.
+    pub pull_distance_ally: Lv,
+    /// `pull_duration`.
+    pub pull_duration: Lv,
+    /// `strong_dispel`.
+    pub strong_dispel: Lv,
+    /// `dispel_hp_regen`.
+    pub dispel_hp_regen: Lv,
+    /// `buff_duration`.
+    pub buff_duration: Lv,
+}
+
+/// The values of [`LARGO_CATCHY_LICK`].
+pub const LARGO_CATCHY_LICK_V: LargoCatchyLickValues = LargoCatchyLickValues {
+    ability_cast_range: Lv::new(
+        &LARGO_CATCHY_LICK.values[0],
+        &[R::talent(2, "special_bonus_unique_largo_4")],
+    ),
+    ability_charges: Lv::new(
+        &LARGO_CATCHY_LICK.values[1],
+        &[R::talent(5, "special_bonus_unique_largo_8")],
+    ),
+    damage: Lv::plain(&LARGO_CATCHY_LICK.values[2]),
+    pull_distance: Lv::new(
+        &LARGO_CATCHY_LICK.values[3],
+        &[R::talent(2, "special_bonus_unique_largo_4")],
+    ),
+    pull_distance_ally: Lv::new(
+        &LARGO_CATCHY_LICK.values[4],
+        &[R::talent(2, "special_bonus_unique_largo_4")],
+    ),
+    pull_duration: Lv::plain(&LARGO_CATCHY_LICK.values[5]),
+    strong_dispel: Lv::plain(&LARGO_CATCHY_LICK.values[6]),
+    dispel_hp_regen: Lv::new(
+        &LARGO_CATCHY_LICK.values[7],
+        &[R::talent(0, "special_bonus_unique_largo_2")],
+    ),
+    buff_duration: Lv::plain(&LARGO_CATCHY_LICK.values[8]),
+};
+
 pub const LARGO_FROGSTOMP: AbilityData = AbilityData {
     key: "largo_frogstomp",
     behavior: B::POINT.and(B::AOE),
@@ -150,6 +201,45 @@ pub const LARGO_FROGSTOMP: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LARGO_FROGSTOMP`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LargoFrogstompValues {
+    /// `damage_per_stomp`.
+    pub damage_per_stomp: Lv,
+    /// `total_ticks`.
+    pub total_ticks: Lv,
+    /// `slow`.
+    pub slow: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `stomp_interval`.
+    pub stomp_interval: Lv,
+    /// `delay`.
+    pub delay: Lv,
+}
+
+/// The values of [`LARGO_FROGSTOMP`].
+pub const LARGO_FROGSTOMP_V: LargoFrogstompValues = LargoFrogstompValues {
+    damage_per_stomp: Lv::new(
+        &LARGO_FROGSTOMP.values[0],
+        &[R::talent(1, "special_bonus_unique_largo_1")],
+    ),
+    total_ticks: Lv::new(
+        &LARGO_FROGSTOMP.values[1],
+        &[R::talent(6, "special_bonus_unique_largo_5")],
+    ),
+    slow: Lv::plain(&LARGO_FROGSTOMP.values[2]),
+    radius: Lv::plain(&LARGO_FROGSTOMP.values[3]),
+    stun_duration: Lv::plain(&LARGO_FROGSTOMP.values[4]),
+    stomp_interval: Lv::new(
+        &LARGO_FROGSTOMP.values[5],
+        &[R::talent(6, "special_bonus_unique_largo_5")],
+    ),
+    delay: Lv::plain(&LARGO_FROGSTOMP.values[6]),
+};
+
 pub const LARGO_CROAK_OF_GENIUS: AbilityData = AbilityData {
     key: "largo_croak_of_genius",
     behavior: B::UNIT_TARGET.and(B::DONT_PROC_OTHER_ABILITIES),
@@ -188,6 +278,54 @@ pub const LARGO_CROAK_OF_GENIUS: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LARGO_CROAK_OF_GENIUS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LargoCroakOfGeniusValues {
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `damage_portion_pct`.
+    pub damage_portion_pct: Lv,
+    /// `damage_duration`.
+    pub damage_duration: Lv,
+    /// `damage_hp_pct`.
+    pub damage_hp_pct: Lv,
+    /// `mana_cost_reduction`.
+    pub mana_cost_reduction: Lv,
+    /// `slow`.
+    pub slow: Lv,
+    /// `damage_threshold`.
+    pub damage_threshold: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `duration_reduction`.
+    pub duration_reduction: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `max_distance`.
+    pub max_distance: Lv,
+    /// `damage_aoe`.
+    pub damage_aoe: Lv,
+}
+
+/// The values of [`LARGO_CROAK_OF_GENIUS`].
+pub const LARGO_CROAK_OF_GENIUS_V: LargoCroakOfGeniusValues = LargoCroakOfGeniusValues {
+    damage_per_second: Lv::plain(&LARGO_CROAK_OF_GENIUS.values[0]),
+    damage_portion_pct: Lv::plain(&LARGO_CROAK_OF_GENIUS.values[1]),
+    damage_duration: Lv::plain(&LARGO_CROAK_OF_GENIUS.values[2]),
+    damage_hp_pct: Lv::new(
+        &LARGO_CROAK_OF_GENIUS.values[3],
+        &[R::talent(3, "special_bonus_unique_largo_3")],
+    ),
+    mana_cost_reduction: Lv::plain(&LARGO_CROAK_OF_GENIUS.values[4]),
+    slow: Lv::plain(&LARGO_CROAK_OF_GENIUS.values[5]),
+    damage_threshold: Lv::plain(&LARGO_CROAK_OF_GENIUS.values[6]),
+    duration: Lv::plain(&LARGO_CROAK_OF_GENIUS.values[7]),
+    duration_reduction: Lv::plain(&LARGO_CROAK_OF_GENIUS.values[8]),
+    ability_charges: Lv::plain(&LARGO_CROAK_OF_GENIUS.values[9]),
+    max_distance: Lv::plain(&LARGO_CROAK_OF_GENIUS.values[10]),
+    damage_aoe: Lv::plain(&LARGO_CROAK_OF_GENIUS.values[11]),
+};
+
 pub const LARGO_ENCORE: AbilityData = AbilityData {
     key: "largo_encore",
     behavior: B::PASSIVE.and(B::HIDDEN),
@@ -213,6 +351,21 @@ pub const LARGO_ENCORE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`LARGO_ENCORE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LargoEncoreValues {
+    /// `buff_amplification`.
+    pub buff_amplification: Lv,
+    /// `repeat_buff`.
+    pub repeat_buff: Lv,
+}
+
+/// The values of [`LARGO_ENCORE`].
+pub const LARGO_ENCORE_V: LargoEncoreValues = LargoEncoreValues {
+    buff_amplification: Lv::new(&LARGO_ENCORE.values[0], &[R::HeroLevel]),
+    repeat_buff: Lv::new(&LARGO_ENCORE.values[1], &[R::Shard]),
 };
 
 pub const LARGO_AMPHIBIAN_RHAPSODY: AbilityData = AbilityData {
@@ -252,6 +405,48 @@ pub const LARGO_AMPHIBIAN_RHAPSODY: AbilityData = AbilityData {
         V::plain("stack_decrement_on_exit", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`LARGO_AMPHIBIAN_RHAPSODY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LargoAmphibianRhapsodyValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `rhythm_interval`.
+    pub rhythm_interval: Lv,
+    /// `rhythm_grace_period`.
+    pub rhythm_grace_period: Lv,
+    /// `max_stacks`.
+    pub max_stacks: Lv,
+    /// `armor_per_stack`.
+    pub armor_per_stack: Lv,
+    /// `song_cost_reduction_per_stack_tooltip`.
+    pub song_cost_reduction_per_stack_tooltip: Lv,
+    /// `stack_duration`.
+    pub stack_duration: Lv,
+    /// `double_song`.
+    pub double_song: Lv,
+    /// `armor_ally_pct`.
+    pub armor_ally_pct: Lv,
+    /// `stack_decrement_on_exit`.
+    pub stack_decrement_on_exit: Lv,
+}
+
+/// The values of [`LARGO_AMPHIBIAN_RHAPSODY`].
+pub const LARGO_AMPHIBIAN_RHAPSODY_V: LargoAmphibianRhapsodyValues = LargoAmphibianRhapsodyValues {
+    radius: Lv::plain(&LARGO_AMPHIBIAN_RHAPSODY.values[0]),
+    rhythm_interval: Lv::plain(&LARGO_AMPHIBIAN_RHAPSODY.values[1]),
+    rhythm_grace_period: Lv::plain(&LARGO_AMPHIBIAN_RHAPSODY.values[2]),
+    max_stacks: Lv::plain(&LARGO_AMPHIBIAN_RHAPSODY.values[3]),
+    armor_per_stack: Lv::plain(&LARGO_AMPHIBIAN_RHAPSODY.values[4]),
+    song_cost_reduction_per_stack_tooltip: Lv::plain(&LARGO_AMPHIBIAN_RHAPSODY.values[5]),
+    stack_duration: Lv::plain(&LARGO_AMPHIBIAN_RHAPSODY.values[6]),
+    double_song: Lv::new(&LARGO_AMPHIBIAN_RHAPSODY.values[7], &[R::Scepter]),
+    armor_ally_pct: Lv::new(
+        &LARGO_AMPHIBIAN_RHAPSODY.values[8],
+        &[R::talent(4, "special_bonus_unique_largo_6")],
+    ),
+    stack_decrement_on_exit: Lv::plain(&LARGO_AMPHIBIAN_RHAPSODY.values[9]),
 };
 
 pub const LARGO_SONG_FIGHT_SONG: AbilityData = AbilityData {
@@ -307,6 +502,51 @@ pub const LARGO_SONG_FIGHT_SONG: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LARGO_SONG_FIGHT_SONG`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LargoSongFightSongValues {
+    /// `double_song`.
+    pub double_song: Lv,
+    /// `song_cost_reduction_per_stack`.
+    pub song_cost_reduction_per_stack: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `burst_damage`.
+    pub burst_damage: Lv,
+    /// `damage_per_stack`.
+    pub damage_per_stack: Lv,
+    /// `magic_damage_bonus`.
+    pub magic_damage_bonus: Lv,
+    /// `spell_amp_bonus`.
+    pub spell_amp_bonus: Lv,
+    /// `battle_burst_duration`.
+    pub battle_burst_duration: Lv,
+}
+
+/// The values of [`LARGO_SONG_FIGHT_SONG`].
+pub const LARGO_SONG_FIGHT_SONG_V: LargoSongFightSongValues = LargoSongFightSongValues {
+    double_song: Lv::new(&LARGO_SONG_FIGHT_SONG.values[0], &[R::Scepter]),
+    song_cost_reduction_per_stack: Lv::plain(&LARGO_SONG_FIGHT_SONG.values[1]),
+    radius: Lv::plain(&LARGO_SONG_FIGHT_SONG.values[2]),
+    burst_damage: Lv::new(
+        &LARGO_SONG_FIGHT_SONG.values[3],
+        &[R::talent(7, "special_bonus_unique_largo_7")],
+    ),
+    damage_per_stack: Lv::new(
+        &LARGO_SONG_FIGHT_SONG.values[4],
+        &[R::Scepter, R::talent(7, "special_bonus_unique_largo_7")],
+    ),
+    magic_damage_bonus: Lv::new(
+        &LARGO_SONG_FIGHT_SONG.values[5],
+        &[R::talent(7, "special_bonus_unique_largo_7")],
+    ),
+    spell_amp_bonus: Lv::new(
+        &LARGO_SONG_FIGHT_SONG.values[6],
+        &[R::talent(7, "special_bonus_unique_largo_7")],
+    ),
+    battle_burst_duration: Lv::plain(&LARGO_SONG_FIGHT_SONG.values[7]),
+};
+
 pub const LARGO_SONG_DOUBLE_TIME: AbilityData = AbilityData {
     key: "largo_song_double_time",
     behavior: B::NO_TARGET
@@ -340,6 +580,39 @@ pub const LARGO_SONG_DOUBLE_TIME: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LARGO_SONG_DOUBLE_TIME`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LargoSongDoubleTimeValues {
+    /// `double_song`.
+    pub double_song: Lv,
+    /// `song_cost_reduction_per_stack`.
+    pub song_cost_reduction_per_stack: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `movespeed_bonus_burst`.
+    pub movespeed_bonus_burst: Lv,
+    /// `slow_resistance`.
+    pub slow_resistance: Lv,
+    /// `movement_burst_duration`.
+    pub movement_burst_duration: Lv,
+    /// `slow_resistance_burst_duration`.
+    pub slow_resistance_burst_duration: Lv,
+}
+
+/// The values of [`LARGO_SONG_DOUBLE_TIME`].
+pub const LARGO_SONG_DOUBLE_TIME_V: LargoSongDoubleTimeValues = LargoSongDoubleTimeValues {
+    double_song: Lv::new(&LARGO_SONG_DOUBLE_TIME.values[0], &[R::Scepter]),
+    song_cost_reduction_per_stack: Lv::plain(&LARGO_SONG_DOUBLE_TIME.values[1]),
+    radius: Lv::plain(&LARGO_SONG_DOUBLE_TIME.values[2]),
+    movespeed_bonus_burst: Lv::new(
+        &LARGO_SONG_DOUBLE_TIME.values[3],
+        &[R::talent(7, "special_bonus_unique_largo_7")],
+    ),
+    slow_resistance: Lv::plain(&LARGO_SONG_DOUBLE_TIME.values[4]),
+    movement_burst_duration: Lv::plain(&LARGO_SONG_DOUBLE_TIME.values[5]),
+    slow_resistance_burst_duration: Lv::plain(&LARGO_SONG_DOUBLE_TIME.values[6]),
+};
+
 pub const LARGO_SONG_GOOD_VIBRATIONS: AbilityData = AbilityData {
     key: "largo_song_good_vibrations",
     behavior: B::NO_TARGET
@@ -369,6 +642,31 @@ pub const LARGO_SONG_GOOD_VIBRATIONS: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`LARGO_SONG_GOOD_VIBRATIONS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LargoSongGoodVibrationsValues {
+    /// `double_song`.
+    pub double_song: Lv,
+    /// `song_cost_reduction_per_stack`.
+    pub song_cost_reduction_per_stack: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `heal_burst`.
+    pub heal_burst: Lv,
+}
+
+/// The values of [`LARGO_SONG_GOOD_VIBRATIONS`].
+pub const LARGO_SONG_GOOD_VIBRATIONS_V: LargoSongGoodVibrationsValues =
+    LargoSongGoodVibrationsValues {
+        double_song: Lv::new(&LARGO_SONG_GOOD_VIBRATIONS.values[0], &[R::Scepter]),
+        song_cost_reduction_per_stack: Lv::plain(&LARGO_SONG_GOOD_VIBRATIONS.values[1]),
+        radius: Lv::plain(&LARGO_SONG_GOOD_VIBRATIONS.values[2]),
+        heal_burst: Lv::new(
+            &LARGO_SONG_GOOD_VIBRATIONS.values[3],
+            &[R::talent(7, "special_bonus_unique_largo_7")],
+        ),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_largo`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_TROLL_WARLORD: HeroData = HeroData {
@@ -78,6 +78,28 @@ pub const TROLL_WARLORD_SWITCH_STANCE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TROLL_WARLORD_SWITCH_STANCE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TrollWarlordSwitchStanceValues {
+    /// `bonus_range`.
+    pub bonus_range: Lv,
+    /// `base_attack_time`.
+    pub base_attack_time: Lv,
+    /// `armor_per_interval`.
+    pub armor_per_interval: Lv,
+    /// `attack_speed_interval`.
+    pub attack_speed_interval: Lv,
+}
+
+/// The values of [`TROLL_WARLORD_SWITCH_STANCE`].
+pub const TROLL_WARLORD_SWITCH_STANCE_V: TrollWarlordSwitchStanceValues =
+    TrollWarlordSwitchStanceValues {
+        bonus_range: Lv::plain(&TROLL_WARLORD_SWITCH_STANCE.values[0]),
+        base_attack_time: Lv::plain(&TROLL_WARLORD_SWITCH_STANCE.values[1]),
+        armor_per_interval: Lv::plain(&TROLL_WARLORD_SWITCH_STANCE.values[2]),
+        attack_speed_interval: Lv::plain(&TROLL_WARLORD_SWITCH_STANCE.values[3]),
+    };
+
 pub const TROLL_WARLORD_WHIRLING_AXES_RANGED: AbilityData = AbilityData {
     key: "troll_warlord_whirling_axes_ranged",
     behavior: B::UNIT_TARGET.and(B::POINT).and(B::IGNORE_BACKSWING),
@@ -140,6 +162,61 @@ pub const TROLL_WARLORD_WHIRLING_AXES_RANGED: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TROLL_WARLORD_WHIRLING_AXES_RANGED`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TrollWarlordWhirlingAxesRangedValues {
+    /// `axe_width`.
+    pub axe_width: Lv,
+    /// `axe_speed`.
+    pub axe_speed: Lv,
+    /// `axe_range`.
+    pub axe_range: Lv,
+    /// `axe_damage`.
+    pub axe_damage: Lv,
+    /// `axe_slow_duration`.
+    pub axe_slow_duration: Lv,
+    /// `movement_speed`.
+    pub movement_speed: Lv,
+    /// `axe_spread`.
+    pub axe_spread: Lv,
+    /// `axe_count`.
+    pub axe_count: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityManacost`.
+    pub ability_manacost: Lv,
+    /// `pierces_magic_immunity`.
+    pub pierces_magic_immunity: Lv,
+}
+
+/// The values of [`TROLL_WARLORD_WHIRLING_AXES_RANGED`].
+pub const TROLL_WARLORD_WHIRLING_AXES_RANGED_V: TrollWarlordWhirlingAxesRangedValues =
+    TrollWarlordWhirlingAxesRangedValues {
+        axe_width: Lv::plain(&TROLL_WARLORD_WHIRLING_AXES_RANGED.values[0]),
+        axe_speed: Lv::plain(&TROLL_WARLORD_WHIRLING_AXES_RANGED.values[1]),
+        axe_range: Lv::plain(&TROLL_WARLORD_WHIRLING_AXES_RANGED.values[2]),
+        axe_damage: Lv::new(
+            &TROLL_WARLORD_WHIRLING_AXES_RANGED.values[3],
+            &[R::talent(4, "special_bonus_unique_troll_warlord_3")],
+        ),
+        axe_slow_duration: Lv::new(
+            &TROLL_WARLORD_WHIRLING_AXES_RANGED.values[4],
+            &[R::talent(
+                1,
+                "special_bonus_unique_troll_warlord_whirling_axes_debuff_duration",
+            )],
+        ),
+        movement_speed: Lv::plain(&TROLL_WARLORD_WHIRLING_AXES_RANGED.values[5]),
+        axe_spread: Lv::plain(&TROLL_WARLORD_WHIRLING_AXES_RANGED.values[6]),
+        axe_count: Lv::plain(&TROLL_WARLORD_WHIRLING_AXES_RANGED.values[7]),
+        ability_cooldown: Lv::new(&TROLL_WARLORD_WHIRLING_AXES_RANGED.values[8], &[R::Scepter]),
+        ability_manacost: Lv::new(&TROLL_WARLORD_WHIRLING_AXES_RANGED.values[9], &[R::Scepter]),
+        pierces_magic_immunity: Lv::new(
+            &TROLL_WARLORD_WHIRLING_AXES_RANGED.values[10],
+            &[R::talent(7, "special_bonus_unique_troll_warlord_6")],
+        ),
+    };
+
 pub const TROLL_WARLORD_WHIRLING_AXES_MELEE: AbilityData = AbilityData {
     key: "troll_warlord_whirling_axes_melee",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
@@ -192,6 +269,58 @@ pub const TROLL_WARLORD_WHIRLING_AXES_MELEE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TROLL_WARLORD_WHIRLING_AXES_MELEE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TrollWarlordWhirlingAxesMeleeValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `hit_radius`.
+    pub hit_radius: Lv,
+    /// `max_range`.
+    pub max_range: Lv,
+    /// `axe_movement_speed`.
+    pub axe_movement_speed: Lv,
+    /// `blind_duration`.
+    pub blind_duration: Lv,
+    /// `blind_pct`.
+    pub blind_pct: Lv,
+    /// `whirl_duration`.
+    pub whirl_duration: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityManacost`.
+    pub ability_manacost: Lv,
+    /// `pierces_magic_immunity`.
+    pub pierces_magic_immunity: Lv,
+}
+
+/// The values of [`TROLL_WARLORD_WHIRLING_AXES_MELEE`].
+pub const TROLL_WARLORD_WHIRLING_AXES_MELEE_V: TrollWarlordWhirlingAxesMeleeValues =
+    TrollWarlordWhirlingAxesMeleeValues {
+        damage: Lv::new(
+            &TROLL_WARLORD_WHIRLING_AXES_MELEE.values[0],
+            &[R::talent(4, "special_bonus_unique_troll_warlord_3")],
+        ),
+        hit_radius: Lv::plain(&TROLL_WARLORD_WHIRLING_AXES_MELEE.values[1]),
+        max_range: Lv::plain(&TROLL_WARLORD_WHIRLING_AXES_MELEE.values[2]),
+        axe_movement_speed: Lv::plain(&TROLL_WARLORD_WHIRLING_AXES_MELEE.values[3]),
+        blind_duration: Lv::new(
+            &TROLL_WARLORD_WHIRLING_AXES_MELEE.values[4],
+            &[R::talent(
+                1,
+                "special_bonus_unique_troll_warlord_whirling_axes_debuff_duration",
+            )],
+        ),
+        blind_pct: Lv::plain(&TROLL_WARLORD_WHIRLING_AXES_MELEE.values[5]),
+        whirl_duration: Lv::plain(&TROLL_WARLORD_WHIRLING_AXES_MELEE.values[6]),
+        ability_cooldown: Lv::new(&TROLL_WARLORD_WHIRLING_AXES_MELEE.values[7], &[R::Scepter]),
+        ability_manacost: Lv::new(&TROLL_WARLORD_WHIRLING_AXES_MELEE.values[8], &[R::Scepter]),
+        pierces_magic_immunity: Lv::new(
+            &TROLL_WARLORD_WHIRLING_AXES_MELEE.values[9],
+            &[R::talent(7, "special_bonus_unique_troll_warlord_6")],
+        ),
+    };
+
 pub const TROLL_WARLORD_FERVOR: AbilityData = AbilityData {
     key: "troll_warlord_fervor",
     behavior: B::PASSIVE,
@@ -225,6 +354,36 @@ pub const TROLL_WARLORD_FERVOR: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`TROLL_WARLORD_FERVOR`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TrollWarlordFervorValues {
+    /// `attack_speed`.
+    pub attack_speed: Lv,
+    /// `max_stacks`.
+    pub max_stacks: Lv,
+    /// `stack_limit_during_battle_trance`.
+    pub stack_limit_during_battle_trance: Lv,
+    /// `extra_attack_chance_per_stack`.
+    pub extra_attack_chance_per_stack: Lv,
+    /// `base_chance`.
+    pub base_chance: Lv,
+    /// `range_buffer`.
+    pub range_buffer: Lv,
+}
+
+/// The values of [`TROLL_WARLORD_FERVOR`].
+pub const TROLL_WARLORD_FERVOR_V: TrollWarlordFervorValues = TrollWarlordFervorValues {
+    attack_speed: Lv::new(
+        &TROLL_WARLORD_FERVOR.values[0],
+        &[R::talent(3, "special_bonus_unique_troll_warlord_5")],
+    ),
+    max_stacks: Lv::plain(&TROLL_WARLORD_FERVOR.values[1]),
+    stack_limit_during_battle_trance: Lv::plain(&TROLL_WARLORD_FERVOR.values[2]),
+    extra_attack_chance_per_stack: Lv::new(&TROLL_WARLORD_FERVOR.values[3], &[R::Shard]),
+    base_chance: Lv::new(&TROLL_WARLORD_FERVOR.values[4], &[R::Shard]),
+    range_buffer: Lv::new(&TROLL_WARLORD_FERVOR.values[5], &[R::Shard]),
 };
 
 pub const TROLL_WARLORD_BERSERKERS_RAGE: AbilityData = AbilityData {
@@ -270,6 +429,52 @@ pub const TROLL_WARLORD_BERSERKERS_RAGE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`TROLL_WARLORD_BERSERKERS_RAGE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TrollWarlordBerserkersRageValues {
+    /// `bonus_move_speed`.
+    pub bonus_move_speed: Lv,
+    /// `bonus_armor`.
+    pub bonus_armor: Lv,
+    /// `bonus_range`.
+    pub bonus_range: Lv,
+    /// `base_attack_time`.
+    pub base_attack_time: Lv,
+    /// `ensnare_chance`.
+    pub ensnare_chance: Lv,
+    /// `ensnare_duration`.
+    pub ensnare_duration: Lv,
+    /// `maim_chance`.
+    pub maim_chance: Lv,
+    /// `maim_duration`.
+    pub maim_duration: Lv,
+    /// `maim_slow`.
+    pub maim_slow: Lv,
+    /// `maim_attack_slow`.
+    pub maim_attack_slow: Lv,
+    /// `maim_damage`.
+    pub maim_damage: Lv,
+}
+
+/// The values of [`TROLL_WARLORD_BERSERKERS_RAGE`].
+pub const TROLL_WARLORD_BERSERKERS_RAGE_V: TrollWarlordBerserkersRageValues =
+    TrollWarlordBerserkersRageValues {
+        bonus_move_speed: Lv::new(
+            &TROLL_WARLORD_BERSERKERS_RAGE.values[0],
+            &[R::talent(0, "special_bonus_unique_troll_warlord_2")],
+        ),
+        bonus_armor: Lv::plain(&TROLL_WARLORD_BERSERKERS_RAGE.values[1]),
+        bonus_range: Lv::plain(&TROLL_WARLORD_BERSERKERS_RAGE.values[2]),
+        base_attack_time: Lv::plain(&TROLL_WARLORD_BERSERKERS_RAGE.values[3]),
+        ensnare_chance: Lv::plain(&TROLL_WARLORD_BERSERKERS_RAGE.values[4]),
+        ensnare_duration: Lv::plain(&TROLL_WARLORD_BERSERKERS_RAGE.values[5]),
+        maim_chance: Lv::plain(&TROLL_WARLORD_BERSERKERS_RAGE.values[6]),
+        maim_duration: Lv::plain(&TROLL_WARLORD_BERSERKERS_RAGE.values[7]),
+        maim_slow: Lv::plain(&TROLL_WARLORD_BERSERKERS_RAGE.values[8]),
+        maim_attack_slow: Lv::plain(&TROLL_WARLORD_BERSERKERS_RAGE.values[9]),
+        maim_damage: Lv::plain(&TROLL_WARLORD_BERSERKERS_RAGE.values[10]),
+    };
 
 pub const TROLL_WARLORD_BATTLE_TRANCE: AbilityData = AbilityData {
     key: "troll_warlord_battle_trance",
@@ -320,6 +525,58 @@ pub const TROLL_WARLORD_BATTLE_TRANCE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`TROLL_WARLORD_BATTLE_TRANCE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TrollWarlordBattleTranceValues {
+    /// `trance_duration`.
+    pub trance_duration: Lv,
+    /// `lifesteal`.
+    pub lifesteal: Lv,
+    /// `attack_speed`.
+    pub attack_speed: Lv,
+    /// `attack_speed_share_percent`.
+    pub attack_speed_share_percent: Lv,
+    /// `movement_speed`.
+    pub movement_speed: Lv,
+    /// `status_resistance`.
+    pub status_resistance: Lv,
+    /// `range`.
+    pub range: Lv,
+    /// `stack_limit_tooltip`.
+    pub stack_limit_tooltip: Lv,
+    /// `ignore_attack_speed_limit`.
+    pub ignore_attack_speed_limit: Lv,
+    /// `strong_dispel`.
+    pub strong_dispel: Lv,
+}
+
+/// The values of [`TROLL_WARLORD_BATTLE_TRANCE`].
+pub const TROLL_WARLORD_BATTLE_TRANCE_V: TrollWarlordBattleTranceValues =
+    TrollWarlordBattleTranceValues {
+        trance_duration: Lv::new(
+            &TROLL_WARLORD_BATTLE_TRANCE.values[0],
+            &[R::talent(2, "special_bonus_unique_troll_warlord")],
+        ),
+        lifesteal: Lv::plain(&TROLL_WARLORD_BATTLE_TRANCE.values[1]),
+        attack_speed: Lv::plain(&TROLL_WARLORD_BATTLE_TRANCE.values[2]),
+        attack_speed_share_percent: Lv::new(
+            &TROLL_WARLORD_BATTLE_TRANCE.values[3],
+            &[R::talent(
+                5,
+                "special_bonus_unique_troll_warlord_battle_trance_movespeed",
+            )],
+        ),
+        movement_speed: Lv::plain(&TROLL_WARLORD_BATTLE_TRANCE.values[4]),
+        status_resistance: Lv::plain(&TROLL_WARLORD_BATTLE_TRANCE.values[5]),
+        range: Lv::plain(&TROLL_WARLORD_BATTLE_TRANCE.values[6]),
+        stack_limit_tooltip: Lv::plain(&TROLL_WARLORD_BATTLE_TRANCE.values[7]),
+        ignore_attack_speed_limit: Lv::plain(&TROLL_WARLORD_BATTLE_TRANCE.values[8]),
+        strong_dispel: Lv::new(
+            &TROLL_WARLORD_BATTLE_TRANCE.values[9],
+            &[R::talent(6, "special_bonus_unique_troll_warlord_4")],
+        ),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_troll_warlord`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

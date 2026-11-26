@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_CENTAUR: HeroData = HeroData {
@@ -89,6 +89,30 @@ pub const CENTAUR_HOOF_STOMP: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`CENTAUR_HOOF_STOMP`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct CentaurHoofStompValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `stomp_damage`.
+    pub stomp_damage: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `windup_time`.
+    pub windup_time: Lv,
+}
+
+/// The values of [`CENTAUR_HOOF_STOMP`].
+pub const CENTAUR_HOOF_STOMP_V: CentaurHoofStompValues = CentaurHoofStompValues {
+    radius: Lv::plain(&CENTAUR_HOOF_STOMP.values[0]),
+    stomp_damage: Lv::plain(&CENTAUR_HOOF_STOMP.values[1]),
+    stun_duration: Lv::new(
+        &CENTAUR_HOOF_STOMP.values[2],
+        &[R::talent(6, "special_bonus_unique_centaur_2")],
+    ),
+    windup_time: Lv::plain(&CENTAUR_HOOF_STOMP.values[3]),
+};
+
 pub const CENTAUR_DOUBLE_EDGE: AbilityData = AbilityData {
     key: "centaur_double_edge",
     behavior: B::UNIT_TARGET.and(B::AOE),
@@ -140,6 +164,42 @@ pub const CENTAUR_DOUBLE_EDGE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`CENTAUR_DOUBLE_EDGE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct CentaurDoubleEdgeValues {
+    /// `edge_damage`.
+    pub edge_damage: Lv,
+    /// `strength_damage`.
+    pub strength_damage: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `shard_str_pct`.
+    pub shard_str_pct: Lv,
+    /// `shard_str_duration`.
+    pub shard_str_duration: Lv,
+    /// `shard_max_stacks`.
+    pub shard_max_stacks: Lv,
+    /// `shard_movement_slow`.
+    pub shard_movement_slow: Lv,
+    /// `shard_movement_slow_duration`.
+    pub shard_movement_slow_duration: Lv,
+}
+
+/// The values of [`CENTAUR_DOUBLE_EDGE`].
+pub const CENTAUR_DOUBLE_EDGE_V: CentaurDoubleEdgeValues = CentaurDoubleEdgeValues {
+    edge_damage: Lv::plain(&CENTAUR_DOUBLE_EDGE.values[0]),
+    strength_damage: Lv::new(
+        &CENTAUR_DOUBLE_EDGE.values[1],
+        &[R::talent(2, "special_bonus_unique_centaur_4")],
+    ),
+    radius: Lv::plain(&CENTAUR_DOUBLE_EDGE.values[2]),
+    shard_str_pct: Lv::new(&CENTAUR_DOUBLE_EDGE.values[3], &[R::Shard]),
+    shard_str_duration: Lv::new(&CENTAUR_DOUBLE_EDGE.values[4], &[R::Shard]),
+    shard_max_stacks: Lv::new(&CENTAUR_DOUBLE_EDGE.values[5], &[R::Shard]),
+    shard_movement_slow: Lv::new(&CENTAUR_DOUBLE_EDGE.values[6], &[R::Shard]),
+    shard_movement_slow_duration: Lv::new(&CENTAUR_DOUBLE_EDGE.values[7], &[R::Shard]),
+};
+
 pub const CENTAUR_RETURN: AbilityData = AbilityData {
     key: "centaur_return",
     behavior: B::PASSIVE,
@@ -167,6 +227,33 @@ pub const CENTAUR_RETURN: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`CENTAUR_RETURN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct CentaurReturnValues {
+    /// `return_damage`.
+    pub return_damage: Lv,
+    /// `return_damage_str`.
+    pub return_damage_str: Lv,
+    /// `aura_radius`.
+    pub aura_radius: Lv,
+    /// `aura_enabled`.
+    pub aura_enabled: Lv,
+}
+
+/// The values of [`CENTAUR_RETURN`].
+pub const CENTAUR_RETURN_V: CentaurReturnValues = CentaurReturnValues {
+    return_damage: Lv::new(
+        &CENTAUR_RETURN.values[0],
+        &[R::talent(5, "special_bonus_unique_centaur_3")],
+    ),
+    return_damage_str: Lv::plain(&CENTAUR_RETURN.values[1]),
+    aura_radius: Lv::plain(&CENTAUR_RETURN.values[2]),
+    aura_enabled: Lv::new(
+        &CENTAUR_RETURN.values[3],
+        &[R::talent(7, "special_bonus_unique_centaur_1")],
+    ),
+};
+
 pub const CENTAUR_WORK_HORSE: AbilityData = AbilityData {
     key: "centaur_work_horse",
     behavior: B::NO_TARGET.and(B::IGNORE_BACKSWING),
@@ -185,6 +272,30 @@ pub const CENTAUR_WORK_HORSE: AbilityData = AbilityData {
         V::plain("break_distance", &[D::of("600")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`CENTAUR_WORK_HORSE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct CentaurWorkHorseValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `melee_attack_range`.
+    pub melee_attack_range: Lv,
+    /// `air_duration`.
+    pub air_duration: Lv,
+    /// `air_height`.
+    pub air_height: Lv,
+    /// `break_distance`.
+    pub break_distance: Lv,
+}
+
+/// The values of [`CENTAUR_WORK_HORSE`].
+pub const CENTAUR_WORK_HORSE_V: CentaurWorkHorseValues = CentaurWorkHorseValues {
+    duration: Lv::plain(&CENTAUR_WORK_HORSE.values[0]),
+    melee_attack_range: Lv::plain(&CENTAUR_WORK_HORSE.values[1]),
+    air_duration: Lv::plain(&CENTAUR_WORK_HORSE.values[2]),
+    air_height: Lv::plain(&CENTAUR_WORK_HORSE.values[3]),
+    break_distance: Lv::plain(&CENTAUR_WORK_HORSE.values[4]),
 };
 
 pub const CENTAUR_MOUNT: AbilityData = AbilityData {
@@ -206,6 +317,30 @@ pub const CENTAUR_MOUNT: AbilityData = AbilityData {
         V::plain("break_distance", &[D::of("600")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`CENTAUR_MOUNT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct CentaurMountValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `melee_attack_range`.
+    pub melee_attack_range: Lv,
+    /// `air_duration`.
+    pub air_duration: Lv,
+    /// `air_height`.
+    pub air_height: Lv,
+    /// `break_distance`.
+    pub break_distance: Lv,
+}
+
+/// The values of [`CENTAUR_MOUNT`].
+pub const CENTAUR_MOUNT_V: CentaurMountValues = CentaurMountValues {
+    duration: Lv::plain(&CENTAUR_MOUNT.values[0]),
+    melee_attack_range: Lv::plain(&CENTAUR_MOUNT.values[1]),
+    air_duration: Lv::plain(&CENTAUR_MOUNT.values[2]),
+    air_height: Lv::plain(&CENTAUR_MOUNT.values[3]),
+    break_distance: Lv::plain(&CENTAUR_MOUNT.values[4]),
 };
 
 pub const CENTAUR_STAMPEDE: AbilityData = AbilityData {
@@ -247,6 +382,48 @@ pub const CENTAUR_STAMPEDE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`CENTAUR_STAMPEDE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct CentaurStampedeValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `scepter_bonus_duration`.
+    pub scepter_bonus_duration: Lv,
+    /// `base_damage`.
+    pub base_damage: Lv,
+    /// `strength_damage`.
+    pub strength_damage: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `slow_movement_speed`.
+    pub slow_movement_speed: Lv,
+    /// `damage_reduction`.
+    pub damage_reduction: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `has_flying_movement`.
+    pub has_flying_movement: Lv,
+}
+
+/// The values of [`CENTAUR_STAMPEDE`].
+pub const CENTAUR_STAMPEDE_V: CentaurStampedeValues = CentaurStampedeValues {
+    duration: Lv::plain(&CENTAUR_STAMPEDE.values[0]),
+    scepter_bonus_duration: Lv::new(&CENTAUR_STAMPEDE.values[1], &[R::Scepter]),
+    base_damage: Lv::plain(&CENTAUR_STAMPEDE.values[2]),
+    strength_damage: Lv::plain(&CENTAUR_STAMPEDE.values[3]),
+    slow_duration: Lv::plain(&CENTAUR_STAMPEDE.values[4]),
+    radius: Lv::plain(&CENTAUR_STAMPEDE.values[5]),
+    slow_movement_speed: Lv::plain(&CENTAUR_STAMPEDE.values[6]),
+    damage_reduction: Lv::plain(&CENTAUR_STAMPEDE.values[7]),
+    ability_cooldown: Lv::new(
+        &CENTAUR_STAMPEDE.values[8],
+        &[R::talent(4, "special_bonus_unique_centaur_5")],
+    ),
+    has_flying_movement: Lv::plain(&CENTAUR_STAMPEDE.values[9]),
+};
+
 pub const CENTAUR_HORSEPOWER: AbilityData = AbilityData {
     key: "centaur_horsepower",
     behavior: B::PASSIVE.and(B::INNATE_UI),
@@ -255,6 +432,18 @@ pub const CENTAUR_HORSEPOWER: AbilityData = AbilityData {
     breakable: Some(true),
     values: &[V::plain("strength_to_movement_pct", &[D::of("40")])],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`CENTAUR_HORSEPOWER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct CentaurHorsepowerValues {
+    /// `strength_to_movement_pct`.
+    pub strength_to_movement_pct: Lv,
+}
+
+/// The values of [`CENTAUR_HORSEPOWER`].
+pub const CENTAUR_HORSEPOWER_V: CentaurHorsepowerValues = CentaurHorsepowerValues {
+    strength_to_movement_pct: Lv::plain(&CENTAUR_HORSEPOWER.values[0]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_centaur`.

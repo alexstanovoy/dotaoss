@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_DARK_SEER: HeroData = HeroData {
@@ -100,6 +100,33 @@ pub const DARK_SEER_VACUUM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DARK_SEER_VACUUM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DarkSeerVacuumValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `radius_tree`.
+    pub radius_tree: Lv,
+}
+
+/// The values of [`DARK_SEER_VACUUM`].
+pub const DARK_SEER_VACUUM_V: DarkSeerVacuumValues = DarkSeerVacuumValues {
+    ability_cooldown: Lv::new(
+        &DARK_SEER_VACUUM.values[0],
+        &[R::talent(3, "special_bonus_unique_dark_seer_2")],
+    ),
+    radius: Lv::plain(&DARK_SEER_VACUUM.values[1]),
+    duration: Lv::plain(&DARK_SEER_VACUUM.values[2]),
+    damage: Lv::plain(&DARK_SEER_VACUUM.values[3]),
+    radius_tree: Lv::plain(&DARK_SEER_VACUUM.values[4]),
+};
+
 pub const DARK_SEER_ION_SHELL: AbilityData = AbilityData {
     key: "dark_seer_ion_shell",
     behavior: B::UNIT_TARGET.and(B::DONT_RESUME_ATTACK),
@@ -135,6 +162,39 @@ pub const DARK_SEER_ION_SHELL: AbilityData = AbilityData {
         V::plain("bonus_health", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`DARK_SEER_ION_SHELL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DarkSeerIonShellValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `tick_interval`.
+    pub tick_interval: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `bonus_health`.
+    pub bonus_health: Lv,
+}
+
+/// The values of [`DARK_SEER_ION_SHELL`].
+pub const DARK_SEER_ION_SHELL_V: DarkSeerIonShellValues = DarkSeerIonShellValues {
+    radius: Lv::plain(&DARK_SEER_ION_SHELL.values[0]),
+    damage_per_second: Lv::new(
+        &DARK_SEER_ION_SHELL.values[1],
+        &[R::talent(4, "special_bonus_unique_dark_seer")],
+    ),
+    duration: Lv::plain(&DARK_SEER_ION_SHELL.values[2]),
+    tick_interval: Lv::plain(&DARK_SEER_ION_SHELL.values[3]),
+    ability_charges: Lv::new(
+        &DARK_SEER_ION_SHELL.values[4],
+        &[R::talent(7, "special_bonus_unique_dark_seer_14")],
+    ),
+    bonus_health: Lv::plain(&DARK_SEER_ION_SHELL.values[5]),
 };
 
 pub const DARK_SEER_SURGE: AbilityData = AbilityData {
@@ -204,6 +264,48 @@ pub const DARK_SEER_SURGE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DARK_SEER_SURGE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DarkSeerSurgeValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `speed_boost`.
+    pub speed_boost: Lv,
+    /// `trail_radius`.
+    pub trail_radius: Lv,
+    /// `trail_duration`.
+    pub trail_duration: Lv,
+    /// `trail_move_slow`.
+    pub trail_move_slow: Lv,
+    /// `trail_damage`.
+    pub trail_damage: Lv,
+    /// `trail_damage_interval`.
+    pub trail_damage_interval: Lv,
+    /// `aoe_radius`.
+    pub aoe_radius: Lv,
+}
+
+/// The values of [`DARK_SEER_SURGE`].
+pub const DARK_SEER_SURGE_V: DarkSeerSurgeValues = DarkSeerSurgeValues {
+    ability_cooldown: Lv::new(
+        &DARK_SEER_SURGE.values[0],
+        &[R::talent(2, "special_bonus_unique_dark_seer_6")],
+    ),
+    duration: Lv::plain(&DARK_SEER_SURGE.values[1]),
+    speed_boost: Lv::plain(&DARK_SEER_SURGE.values[2]),
+    trail_radius: Lv::new(&DARK_SEER_SURGE.values[3], &[R::Shard]),
+    trail_duration: Lv::new(&DARK_SEER_SURGE.values[4], &[R::Shard]),
+    trail_move_slow: Lv::new(&DARK_SEER_SURGE.values[5], &[R::Shard]),
+    trail_damage: Lv::new(&DARK_SEER_SURGE.values[6], &[R::Shard]),
+    trail_damage_interval: Lv::new(&DARK_SEER_SURGE.values[7], &[R::Shard]),
+    aoe_radius: Lv::new(
+        &DARK_SEER_SURGE.values[8],
+        &[R::talent(6, "special_bonus_unique_dark_seer_3")],
+    ),
+};
+
 pub const DARK_SEER_NORMAL_PUNCH: AbilityData = AbilityData {
     key: "dark_seer_normal_punch",
     behavior: B::PASSIVE.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
@@ -223,6 +325,39 @@ pub const DARK_SEER_NORMAL_PUNCH: AbilityData = AbilityData {
         V::plain("normal_punch_illusion_delay", &[D::of("0.25")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`DARK_SEER_NORMAL_PUNCH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DarkSeerNormalPunchValues {
+    /// `max_stun`.
+    pub max_stun: Lv,
+    /// `recent_duration`.
+    pub recent_duration: Lv,
+    /// `max_distance`.
+    pub max_distance: Lv,
+    /// `knockback_distance`.
+    pub knockback_distance: Lv,
+    /// `illusion_duration`.
+    pub illusion_duration: Lv,
+    /// `max_damage`.
+    pub max_damage: Lv,
+    /// `replica_effectiveness`.
+    pub replica_effectiveness: Lv,
+    /// `normal_punch_illusion_delay`.
+    pub normal_punch_illusion_delay: Lv,
+}
+
+/// The values of [`DARK_SEER_NORMAL_PUNCH`].
+pub const DARK_SEER_NORMAL_PUNCH_V: DarkSeerNormalPunchValues = DarkSeerNormalPunchValues {
+    max_stun: Lv::plain(&DARK_SEER_NORMAL_PUNCH.values[0]),
+    recent_duration: Lv::plain(&DARK_SEER_NORMAL_PUNCH.values[1]),
+    max_distance: Lv::plain(&DARK_SEER_NORMAL_PUNCH.values[2]),
+    knockback_distance: Lv::plain(&DARK_SEER_NORMAL_PUNCH.values[3]),
+    illusion_duration: Lv::plain(&DARK_SEER_NORMAL_PUNCH.values[4]),
+    max_damage: Lv::plain(&DARK_SEER_NORMAL_PUNCH.values[5]),
+    replica_effectiveness: Lv::plain(&DARK_SEER_NORMAL_PUNCH.values[6]),
+    normal_punch_illusion_delay: Lv::plain(&DARK_SEER_NORMAL_PUNCH.values[7]),
 };
 
 pub const DARK_SEER_AGGRANDIZE: AbilityData = AbilityData {
@@ -250,6 +385,21 @@ pub const DARK_SEER_AGGRANDIZE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`DARK_SEER_AGGRANDIZE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DarkSeerAggrandizeValues {
+    /// `int_to_atkspd`.
+    pub int_to_atkspd: Lv,
+    /// `heal_pct`.
+    pub heal_pct: Lv,
+}
+
+/// The values of [`DARK_SEER_AGGRANDIZE`].
+pub const DARK_SEER_AGGRANDIZE_V: DarkSeerAggrandizeValues = DarkSeerAggrandizeValues {
+    int_to_atkspd: Lv::plain(&DARK_SEER_AGGRANDIZE.values[0]),
+    heal_pct: Lv::new(&DARK_SEER_AGGRANDIZE.values[1], &[R::HeroLevel]),
 };
 
 pub const DARK_SEER_WALL_OF_REPLICA: AbilityData = AbilityData {
@@ -303,6 +453,63 @@ pub const DARK_SEER_WALL_OF_REPLICA: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`DARK_SEER_WALL_OF_REPLICA`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DarkSeerWallOfReplicaValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `replica_damage_outgoing`.
+    pub replica_damage_outgoing: Lv,
+    /// `replica_effectiveness`.
+    pub replica_effectiveness: Lv,
+    /// `tooltip_outgoing`.
+    pub tooltip_outgoing: Lv,
+    /// `replica_damage_incoming`.
+    pub replica_damage_incoming: Lv,
+    /// `tooltip_replica_total_damage_incoming`.
+    pub tooltip_replica_total_damage_incoming: Lv,
+    /// `width`.
+    pub width: Lv,
+    /// `replica_scale`.
+    pub replica_scale: Lv,
+    /// `movement_slow`.
+    pub movement_slow: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `scepter_length_multiplier`.
+    pub scepter_length_multiplier: Lv,
+    /// `wall_damage`.
+    pub wall_damage: Lv,
+    /// `cooldown_reduction`.
+    pub cooldown_reduction: Lv,
+}
+
+/// The values of [`DARK_SEER_WALL_OF_REPLICA`].
+pub const DARK_SEER_WALL_OF_REPLICA_V: DarkSeerWallOfReplicaValues = DarkSeerWallOfReplicaValues {
+    duration: Lv::plain(&DARK_SEER_WALL_OF_REPLICA.values[0]),
+    replica_damage_outgoing: Lv::new(
+        &DARK_SEER_WALL_OF_REPLICA.values[1],
+        &[R::talent(1, "special_bonus_unique_dark_seer_7")],
+    ),
+    replica_effectiveness: Lv::plain(&DARK_SEER_WALL_OF_REPLICA.values[2]),
+    tooltip_outgoing: Lv::new(
+        &DARK_SEER_WALL_OF_REPLICA.values[3],
+        &[R::talent(1, "special_bonus_unique_dark_seer_7")],
+    ),
+    replica_damage_incoming: Lv::plain(&DARK_SEER_WALL_OF_REPLICA.values[4]),
+    tooltip_replica_total_damage_incoming: Lv::plain(&DARK_SEER_WALL_OF_REPLICA.values[5]),
+    width: Lv::plain(&DARK_SEER_WALL_OF_REPLICA.values[6]),
+    replica_scale: Lv::plain(&DARK_SEER_WALL_OF_REPLICA.values[7]),
+    movement_slow: Lv::plain(&DARK_SEER_WALL_OF_REPLICA.values[8]),
+    slow_duration: Lv::plain(&DARK_SEER_WALL_OF_REPLICA.values[9]),
+    scepter_length_multiplier: Lv::new(&DARK_SEER_WALL_OF_REPLICA.values[10], &[R::Scepter]),
+    wall_damage: Lv::plain(&DARK_SEER_WALL_OF_REPLICA.values[11]),
+    cooldown_reduction: Lv::new(
+        &DARK_SEER_WALL_OF_REPLICA.values[12],
+        &[R::talent(5, "special_bonus_unique_dark_seer_13")],
+    ),
 };
 
 /// Every slotted ability row for `npc_dota_hero_dark_seer`.

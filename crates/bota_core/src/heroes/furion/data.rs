@@ -7,8 +7,8 @@
 use bota_proto::DamageKind;
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_FURION: HeroData = HeroData {
@@ -90,6 +90,27 @@ pub const FURION_SPROUT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`FURION_SPROUT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct FurionSproutValues {
+    /// `vision_range`.
+    pub vision_range: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `sprout_damage`.
+    pub sprout_damage: Lv,
+    /// `sprout_damage_radius`.
+    pub sprout_damage_radius: Lv,
+}
+
+/// The values of [`FURION_SPROUT`].
+pub const FURION_SPROUT_V: FurionSproutValues = FurionSproutValues {
+    vision_range: Lv::plain(&FURION_SPROUT.values[0]),
+    duration: Lv::plain(&FURION_SPROUT.values[1]),
+    sprout_damage: Lv::plain(&FURION_SPROUT.values[2]),
+    sprout_damage_radius: Lv::plain(&FURION_SPROUT.values[3]),
+};
+
 pub const FURION_TELEPORTATION: AbilityData = AbilityData {
     key: "furion_teleportation",
     behavior: B::POINT
@@ -128,6 +149,33 @@ pub const FURION_TELEPORTATION: AbilityData = AbilityData {
         V::plain("buff_duration", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`FURION_TELEPORTATION`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct FurionTeleportationValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `barrier`.
+    pub barrier: Lv,
+    /// `buff_duration`.
+    pub buff_duration: Lv,
+}
+
+/// The values of [`FURION_TELEPORTATION`].
+pub const FURION_TELEPORTATION_V: FurionTeleportationValues = FurionTeleportationValues {
+    ability_cooldown: Lv::new(
+        &FURION_TELEPORTATION.values[0],
+        &[R::talent(7, "special_bonus_unique_furion_3")],
+    ),
+    barrier: Lv::new(
+        &FURION_TELEPORTATION.values[1],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_furion_teleportation_barrier",
+        )],
+    ),
+    buff_duration: Lv::plain(&FURION_TELEPORTATION.values[2]),
 };
 
 pub const FURION_FORCE_OF_NATURE: AbilityData = AbilityData {
@@ -204,6 +252,87 @@ pub const FURION_FORCE_OF_NATURE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`FURION_FORCE_OF_NATURE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct FurionForceOfNatureValues {
+    /// `area_of_effect`.
+    pub area_of_effect: Lv,
+    /// `max_treants`.
+    pub max_treants: Lv,
+    /// `treant_duration`.
+    pub treant_duration: Lv,
+    /// `treant_health`.
+    pub treant_health: Lv,
+    /// `treant_damage`.
+    pub treant_damage: Lv,
+    /// `treant_bonus_hero_damage`.
+    pub treant_bonus_hero_damage: Lv,
+    /// `treant_armor`.
+    pub treant_armor: Lv,
+    /// `treant_movespeed`.
+    pub treant_movespeed: Lv,
+    /// `treant_vision_day`.
+    pub treant_vision_day: Lv,
+    /// `treant_vision_night`.
+    pub treant_vision_night: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `treant_gold_bounty_min`.
+    pub treant_gold_bounty_min: Lv,
+    /// `treant_gold_bounty_max`.
+    pub treant_gold_bounty_max: Lv,
+    /// `treant_xp_bounty`.
+    pub treant_xp_bounty: Lv,
+    /// `treewalking`.
+    pub treewalking: Lv,
+}
+
+/// The values of [`FURION_FORCE_OF_NATURE`].
+pub const FURION_FORCE_OF_NATURE_V: FurionForceOfNatureValues = FurionForceOfNatureValues {
+    area_of_effect: Lv::new(
+        &FURION_FORCE_OF_NATURE.values[0],
+        &[R::talent(
+            4,
+            "special_bonus_unique_furion_force_of_nature_treants",
+        )],
+    ),
+    max_treants: Lv::new(
+        &FURION_FORCE_OF_NATURE.values[1],
+        &[R::talent(
+            4,
+            "special_bonus_unique_furion_force_of_nature_treants",
+        )],
+    ),
+    treant_duration: Lv::plain(&FURION_FORCE_OF_NATURE.values[2]),
+    treant_health: Lv::new(
+        &FURION_FORCE_OF_NATURE.values[3],
+        &[R::talent(6, "special_bonus_unique_furion")],
+    ),
+    treant_damage: Lv::new(
+        &FURION_FORCE_OF_NATURE.values[4],
+        &[R::talent(6, "special_bonus_unique_furion")],
+    ),
+    treant_bonus_hero_damage: Lv::new(
+        &FURION_FORCE_OF_NATURE.values[5],
+        &[R::talent(6, "special_bonus_unique_furion")],
+    ),
+    treant_armor: Lv::plain(&FURION_FORCE_OF_NATURE.values[6]),
+    treant_movespeed: Lv::new(
+        &FURION_FORCE_OF_NATURE.values[7],
+        &[R::talent(3, "special_bonus_unique_furion_2")],
+    ),
+    treant_vision_day: Lv::plain(&FURION_FORCE_OF_NATURE.values[8]),
+    treant_vision_night: Lv::plain(&FURION_FORCE_OF_NATURE.values[9]),
+    ability_cooldown: Lv::new(
+        &FURION_FORCE_OF_NATURE.values[10],
+        &[R::talent(1, "special_bonus_unique_furion_6")],
+    ),
+    treant_gold_bounty_min: Lv::plain(&FURION_FORCE_OF_NATURE.values[11]),
+    treant_gold_bounty_max: Lv::plain(&FURION_FORCE_OF_NATURE.values[12]),
+    treant_xp_bounty: Lv::plain(&FURION_FORCE_OF_NATURE.values[13]),
+    treewalking: Lv::plain(&FURION_FORCE_OF_NATURE.values[14]),
+};
+
 pub const FURION_CURSE_OF_THE_FOREST: AbilityData = AbilityData {
     key: "furion_curse_of_the_forest",
     behavior: B::PASSIVE,
@@ -222,6 +351,31 @@ pub const FURION_CURSE_OF_THE_FOREST: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`FURION_CURSE_OF_THE_FOREST`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct FurionCurseOfTheForestValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `slow`.
+    pub slow: Lv,
+    /// `treant_damage_per_second`.
+    pub treant_damage_per_second: Lv,
+    /// `treant_slow`.
+    pub treant_slow: Lv,
+}
+
+/// The values of [`FURION_CURSE_OF_THE_FOREST`].
+pub const FURION_CURSE_OF_THE_FOREST_V: FurionCurseOfTheForestValues =
+    FurionCurseOfTheForestValues {
+        duration: Lv::plain(&FURION_CURSE_OF_THE_FOREST.values[0]),
+        damage_per_second: Lv::plain(&FURION_CURSE_OF_THE_FOREST.values[1]),
+        slow: Lv::plain(&FURION_CURSE_OF_THE_FOREST.values[2]),
+        treant_damage_per_second: Lv::plain(&FURION_CURSE_OF_THE_FOREST.values[3]),
+        treant_slow: Lv::plain(&FURION_CURSE_OF_THE_FOREST.values[4]),
+    };
 
 pub const FURION_SPIRIT_OF_THE_FOREST: AbilityData = AbilityData {
     key: "furion_spirit_of_the_forest",
@@ -250,6 +404,25 @@ pub const FURION_SPIRIT_OF_THE_FOREST: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`FURION_SPIRIT_OF_THE_FOREST`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct FurionSpiritOfTheForestValues {
+    /// `damage_per_tree_pct`.
+    pub damage_per_tree_pct: Lv,
+    /// `radius_base`.
+    pub radius_base: Lv,
+    /// `multiplier`.
+    pub multiplier: Lv,
+}
+
+/// The values of [`FURION_SPIRIT_OF_THE_FOREST`].
+pub const FURION_SPIRIT_OF_THE_FOREST_V: FurionSpiritOfTheForestValues =
+    FurionSpiritOfTheForestValues {
+        damage_per_tree_pct: Lv::plain(&FURION_SPIRIT_OF_THE_FOREST.values[0]),
+        radius_base: Lv::new(&FURION_SPIRIT_OF_THE_FOREST.values[1], &[R::HeroLevel]),
+        multiplier: Lv::plain(&FURION_SPIRIT_OF_THE_FOREST.values[2]),
+    };
 
 pub const FURION_WRATH_OF_NATURE: AbilityData = AbilityData {
     key: "furion_wrath_of_nature",
@@ -292,6 +465,48 @@ pub const FURION_WRATH_OF_NATURE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`FURION_WRATH_OF_NATURE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct FurionWrathOfNatureValues {
+    /// `max_targets`.
+    pub max_targets: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `damage_percent_add`.
+    pub damage_percent_add: Lv,
+    /// `jump_delay`.
+    pub jump_delay: Lv,
+    /// `kill_damage`.
+    pub kill_damage: Lv,
+    /// `kill_damage_duration`.
+    pub kill_damage_duration: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `scepter_min_entangle_duration`.
+    pub scepter_min_entangle_duration: Lv,
+    /// `scepter_max_entangle_duration`.
+    pub scepter_max_entangle_duration: Lv,
+}
+
+/// The values of [`FURION_WRATH_OF_NATURE`].
+pub const FURION_WRATH_OF_NATURE_V: FurionWrathOfNatureValues = FurionWrathOfNatureValues {
+    max_targets: Lv::plain(&FURION_WRATH_OF_NATURE.values[0]),
+    damage: Lv::new(
+        &FURION_WRATH_OF_NATURE.values[1],
+        &[R::talent(0, "special_bonus_unique_furion_5")],
+    ),
+    damage_percent_add: Lv::plain(&FURION_WRATH_OF_NATURE.values[2]),
+    jump_delay: Lv::plain(&FURION_WRATH_OF_NATURE.values[3]),
+    kill_damage: Lv::plain(&FURION_WRATH_OF_NATURE.values[4]),
+    kill_damage_duration: Lv::plain(&FURION_WRATH_OF_NATURE.values[5]),
+    ability_cooldown: Lv::new(
+        &FURION_WRATH_OF_NATURE.values[6],
+        &[R::talent(5, "special_bonus_unique_furion_7")],
+    ),
+    scepter_min_entangle_duration: Lv::new(&FURION_WRATH_OF_NATURE.values[7], &[R::Scepter]),
+    scepter_max_entangle_duration: Lv::new(&FURION_WRATH_OF_NATURE.values[8], &[R::Scepter]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_furion`.

@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_VENGEFULSPIRIT: HeroData = HeroData {
@@ -116,6 +116,49 @@ pub const VENGEFULSPIRIT_MAGIC_MISSILE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`VENGEFULSPIRIT_MAGIC_MISSILE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct VengefulspiritMagicMissileValues {
+    /// `magic_missile_speed`.
+    pub magic_missile_speed: Lv,
+    /// `magic_missile_stun`.
+    pub magic_missile_stun: Lv,
+    /// `magic_missile_damage`.
+    pub magic_missile_damage: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `bounce_range_pct`.
+    pub bounce_range_pct: Lv,
+    /// `damage_per_lasthit`.
+    pub damage_per_lasthit: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`VENGEFULSPIRIT_MAGIC_MISSILE`].
+pub const VENGEFULSPIRIT_MAGIC_MISSILE_V: VengefulspiritMagicMissileValues =
+    VengefulspiritMagicMissileValues {
+        magic_missile_speed: Lv::plain(&VENGEFULSPIRIT_MAGIC_MISSILE.values[0]),
+        magic_missile_stun: Lv::new(
+            &VENGEFULSPIRIT_MAGIC_MISSILE.values[1],
+            &[R::talent(2, "special_bonus_unique_vengeful_spirit_1")],
+        ),
+        magic_missile_damage: Lv::plain(&VENGEFULSPIRIT_MAGIC_MISSILE.values[2]),
+        ability_cast_range: Lv::new(
+            &VENGEFULSPIRIT_MAGIC_MISSILE.values[3],
+            &[R::talent(
+                0,
+                "special_bonus_unique_vengeful_spirit_missile_castrange",
+            )],
+        ),
+        bounce_range_pct: Lv::plain(&VENGEFULSPIRIT_MAGIC_MISSILE.values[4]),
+        damage_per_lasthit: Lv::plain(&VENGEFULSPIRIT_MAGIC_MISSILE.values[5]),
+        ability_cooldown: Lv::new(
+            &VENGEFULSPIRIT_MAGIC_MISSILE.values[6],
+            &[R::talent(4, "special_bonus_unique_vengeful_spirit_5")],
+        ),
+    };
+
 pub const VENGEFULSPIRIT_WAVE_OF_TERROR: AbilityData = AbilityData {
     key: "vengefulspirit_wave_of_terror",
     behavior: B::POINT,
@@ -170,6 +213,52 @@ pub const VENGEFULSPIRIT_WAVE_OF_TERROR: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`VENGEFULSPIRIT_WAVE_OF_TERROR`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct VengefulspiritWaveOfTerrorValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `wave_speed`.
+    pub wave_speed: Lv,
+    /// `wave_width`.
+    pub wave_width: Lv,
+    /// `armor_reduction`.
+    pub armor_reduction: Lv,
+    /// `attack_reduction`.
+    pub attack_reduction: Lv,
+    /// `vision_aoe`.
+    pub vision_aoe: Lv,
+    /// `vision_duration`.
+    pub vision_duration: Lv,
+    /// `steal_pct`.
+    pub steal_pct: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`VENGEFULSPIRIT_WAVE_OF_TERROR`].
+pub const VENGEFULSPIRIT_WAVE_OF_TERROR_V: VengefulspiritWaveOfTerrorValues =
+    VengefulspiritWaveOfTerrorValues {
+        damage: Lv::plain(&VENGEFULSPIRIT_WAVE_OF_TERROR.values[0]),
+        wave_speed: Lv::plain(&VENGEFULSPIRIT_WAVE_OF_TERROR.values[1]),
+        wave_width: Lv::plain(&VENGEFULSPIRIT_WAVE_OF_TERROR.values[2]),
+        armor_reduction: Lv::new(
+            &VENGEFULSPIRIT_WAVE_OF_TERROR.values[3],
+            &[R::talent(3, "special_bonus_unique_vengeful_spirit_4")],
+        ),
+        attack_reduction: Lv::plain(&VENGEFULSPIRIT_WAVE_OF_TERROR.values[4]),
+        vision_aoe: Lv::plain(&VENGEFULSPIRIT_WAVE_OF_TERROR.values[5]),
+        vision_duration: Lv::plain(&VENGEFULSPIRIT_WAVE_OF_TERROR.values[6]),
+        steal_pct: Lv::new(
+            &VENGEFULSPIRIT_WAVE_OF_TERROR.values[7],
+            &[R::talent(
+                5,
+                "special_bonus_unique_vengeful_spirit_wave_of_terror_steal",
+            )],
+        ),
+        ability_duration: Lv::plain(&VENGEFULSPIRIT_WAVE_OF_TERROR.values[8]),
+    };
+
 pub const VENGEFULSPIRIT_COMMAND_AURA: AbilityData = AbilityData {
     key: "vengefulspirit_command_aura",
     behavior: B::PASSIVE.and(B::AURA),
@@ -218,6 +307,58 @@ pub const VENGEFULSPIRIT_COMMAND_AURA: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`VENGEFULSPIRIT_COMMAND_AURA`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct VengefulspiritCommandAuraValues {
+    /// `bonus_base_damage`.
+    pub bonus_base_damage: Lv,
+    /// `self_multiplier`.
+    pub self_multiplier: Lv,
+    /// `aura_radius`.
+    pub aura_radius: Lv,
+    /// `scepter_illusion_damage_out_pct`.
+    pub scepter_illusion_damage_out_pct: Lv,
+    /// `scepter_illusion_effectiveness`.
+    pub scepter_illusion_effectiveness: Lv,
+    /// `scepter_illusion_damage_in_pct`.
+    pub scepter_illusion_damage_in_pct: Lv,
+    /// `scepter_illusion_ms_bonus_pct`.
+    pub scepter_illusion_ms_bonus_pct: Lv,
+    /// `revival_time`.
+    pub revival_time: Lv,
+    /// `restitution_time`.
+    pub restitution_time: Lv,
+}
+
+/// The values of [`VENGEFULSPIRIT_COMMAND_AURA`].
+pub const VENGEFULSPIRIT_COMMAND_AURA_V: VengefulspiritCommandAuraValues =
+    VengefulspiritCommandAuraValues {
+        bonus_base_damage: Lv::new(
+            &VENGEFULSPIRIT_COMMAND_AURA.values[0],
+            &[R::talent(7, "special_bonus_unique_vengeful_spirit_2")],
+        ),
+        self_multiplier: Lv::new(&VENGEFULSPIRIT_COMMAND_AURA.values[1], &[R::Scepter]),
+        aura_radius: Lv::plain(&VENGEFULSPIRIT_COMMAND_AURA.values[2]),
+        scepter_illusion_damage_out_pct: Lv::new(
+            &VENGEFULSPIRIT_COMMAND_AURA.values[3],
+            &[R::Scepter],
+        ),
+        scepter_illusion_effectiveness: Lv::new(
+            &VENGEFULSPIRIT_COMMAND_AURA.values[4],
+            &[R::Scepter],
+        ),
+        scepter_illusion_damage_in_pct: Lv::new(
+            &VENGEFULSPIRIT_COMMAND_AURA.values[5],
+            &[R::Scepter],
+        ),
+        scepter_illusion_ms_bonus_pct: Lv::new(
+            &VENGEFULSPIRIT_COMMAND_AURA.values[6],
+            &[R::Scepter],
+        ),
+        revival_time: Lv::plain(&VENGEFULSPIRIT_COMMAND_AURA.values[7]),
+        restitution_time: Lv::plain(&VENGEFULSPIRIT_COMMAND_AURA.values[8]),
+    };
+
 pub const VENGEFULSPIRIT_RETRIBUTION: AbilityData = AbilityData {
     key: "vengefulspirit_retribution",
     behavior: B::PASSIVE
@@ -230,6 +371,19 @@ pub const VENGEFULSPIRIT_RETRIBUTION: AbilityData = AbilityData {
     values: &[V::plain("bonus_damage", &[D::of("20")])],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`VENGEFULSPIRIT_RETRIBUTION`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct VengefulspiritRetributionValues {
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+}
+
+/// The values of [`VENGEFULSPIRIT_RETRIBUTION`].
+pub const VENGEFULSPIRIT_RETRIBUTION_V: VengefulspiritRetributionValues =
+    VengefulspiritRetributionValues {
+        bonus_damage: Lv::plain(&VENGEFULSPIRIT_RETRIBUTION.values[0]),
+    };
 
 pub const VENGEFULSPIRIT_NETHER_SWAP: AbilityData = AbilityData {
     key: "vengefulspirit_nether_swap",
@@ -267,6 +421,37 @@ pub const VENGEFULSPIRIT_NETHER_SWAP: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`VENGEFULSPIRIT_NETHER_SWAP`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct VengefulspiritNetherSwapValues {
+    /// `damage_reduction`.
+    pub damage_reduction: Lv,
+    /// `damage_reduction_duration`.
+    pub damage_reduction_duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`VENGEFULSPIRIT_NETHER_SWAP`].
+pub const VENGEFULSPIRIT_NETHER_SWAP_V: VengefulspiritNetherSwapValues =
+    VengefulspiritNetherSwapValues {
+        damage_reduction: Lv::plain(&VENGEFULSPIRIT_NETHER_SWAP.values[0]),
+        damage_reduction_duration: Lv::plain(&VENGEFULSPIRIT_NETHER_SWAP.values[1]),
+        damage: Lv::new(
+            &VENGEFULSPIRIT_NETHER_SWAP.values[2],
+            &[R::talent(
+                1,
+                "special_bonus_unique_vengeful_spirit_swap_damage",
+            )],
+        ),
+        ability_cooldown: Lv::new(
+            &VENGEFULSPIRIT_NETHER_SWAP.values[3],
+            &[R::talent(6, "special_bonus_unique_vengeful_spirit_9")],
+        ),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_vengefulspirit`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

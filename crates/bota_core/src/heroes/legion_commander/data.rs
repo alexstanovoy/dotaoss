@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_LEGION_COMMANDER: HeroData = HeroData {
@@ -123,6 +123,67 @@ pub const LEGION_COMMANDER_OVERWHELMING_ODDS: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LEGION_COMMANDER_OVERWHELMING_ODDS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LegionCommanderOverwhelmingOddsValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `damage_per_hero`.
+    pub damage_per_hero: Lv,
+    /// `damage_per_unit`.
+    pub damage_per_unit: Lv,
+    /// `bonus_armor_heroes`.
+    pub bonus_armor_heroes: Lv,
+    /// `bonus_armor_creeps`.
+    pub bonus_armor_creeps: Lv,
+    /// `bonus_attack_speed_creeps`.
+    pub bonus_attack_speed_creeps: Lv,
+    /// `bonus_attack_speed`.
+    pub bonus_attack_speed: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `movement_slow`.
+    pub movement_slow: Lv,
+    /// `shield_counts_non_hero_damage`.
+    pub shield_counts_non_hero_damage: Lv,
+    /// `shield_per_damage_pct`.
+    pub shield_per_damage_pct: Lv,
+    /// `shield_duration`.
+    pub shield_duration: Lv,
+}
+
+/// The values of [`LEGION_COMMANDER_OVERWHELMING_ODDS`].
+pub const LEGION_COMMANDER_OVERWHELMING_ODDS_V: LegionCommanderOverwhelmingOddsValues =
+    LegionCommanderOverwhelmingOddsValues {
+        radius: Lv::new(&LEGION_COMMANDER_OVERWHELMING_ODDS.values[0], &[R::Shard]),
+        damage: Lv::plain(&LEGION_COMMANDER_OVERWHELMING_ODDS.values[1]),
+        damage_per_hero: Lv::new(
+            &LEGION_COMMANDER_OVERWHELMING_ODDS.values[2],
+            &[R::talent(2, "special_bonus_unique_legion_commander_4")],
+        ),
+        damage_per_unit: Lv::plain(&LEGION_COMMANDER_OVERWHELMING_ODDS.values[3]),
+        bonus_armor_heroes: Lv::plain(&LEGION_COMMANDER_OVERWHELMING_ODDS.values[4]),
+        bonus_armor_creeps: Lv::plain(&LEGION_COMMANDER_OVERWHELMING_ODDS.values[5]),
+        bonus_attack_speed_creeps: Lv::plain(&LEGION_COMMANDER_OVERWHELMING_ODDS.values[6]),
+        bonus_attack_speed: Lv::new(
+            &LEGION_COMMANDER_OVERWHELMING_ODDS.values[7],
+            &[R::talent(
+                1,
+                "special_bonus_unique_legion_commander_overwhelming_odds_attack_speed",
+            )],
+        ),
+        duration: Lv::plain(&LEGION_COMMANDER_OVERWHELMING_ODDS.values[8]),
+        slow_duration: Lv::plain(&LEGION_COMMANDER_OVERWHELMING_ODDS.values[9]),
+        movement_slow: Lv::plain(&LEGION_COMMANDER_OVERWHELMING_ODDS.values[10]),
+        shield_counts_non_hero_damage: Lv::plain(&LEGION_COMMANDER_OVERWHELMING_ODDS.values[11]),
+        shield_per_damage_pct: Lv::new(&LEGION_COMMANDER_OVERWHELMING_ODDS.values[12], &[R::Shard]),
+        shield_duration: Lv::new(&LEGION_COMMANDER_OVERWHELMING_ODDS.values[13], &[R::Shard]),
+    };
+
 pub const LEGION_COMMANDER_PRESS_THE_ATTACK: AbilityData = AbilityData {
     key: "legion_commander_press_the_attack",
     behavior: B::UNIT_TARGET,
@@ -180,6 +241,49 @@ pub const LEGION_COMMANDER_PRESS_THE_ATTACK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LEGION_COMMANDER_PRESS_THE_ATTACK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LegionCommanderPressTheAttackValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `move_speed`.
+    pub move_speed: Lv,
+    /// `hp_regen`.
+    pub hp_regen: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `immunity_duration`.
+    pub immunity_duration: Lv,
+    /// `immunity_resist`.
+    pub immunity_resist: Lv,
+}
+
+/// The values of [`LEGION_COMMANDER_PRESS_THE_ATTACK`].
+pub const LEGION_COMMANDER_PRESS_THE_ATTACK_V: LegionCommanderPressTheAttackValues =
+    LegionCommanderPressTheAttackValues {
+        duration: Lv::plain(&LEGION_COMMANDER_PRESS_THE_ATTACK.values[0]),
+        move_speed: Lv::new(&LEGION_COMMANDER_PRESS_THE_ATTACK.values[1], &[R::Scepter]),
+        hp_regen: Lv::new(
+            &LEGION_COMMANDER_PRESS_THE_ATTACK.values[2],
+            &[R::talent(3, "special_bonus_unique_legion_commander_6")],
+        ),
+        radius: Lv::new(&LEGION_COMMANDER_PRESS_THE_ATTACK.values[3], &[R::Scepter]),
+        immunity_duration: Lv::new(
+            &LEGION_COMMANDER_PRESS_THE_ATTACK.values[4],
+            &[R::talent(
+                R::NO_SLOT,
+                "special_bonus_unique_legion_commander_8",
+            )],
+        ),
+        immunity_resist: Lv::new(
+            &LEGION_COMMANDER_PRESS_THE_ATTACK.values[5],
+            &[R::talent(
+                R::NO_SLOT,
+                "special_bonus_unique_legion_commander_8",
+            )],
+        ),
+    };
+
 pub const LEGION_COMMANDER_MOMENT_OF_COURAGE: AbilityData = AbilityData {
     key: "legion_commander_moment_of_courage",
     behavior: B::PASSIVE,
@@ -211,6 +315,40 @@ pub const LEGION_COMMANDER_MOMENT_OF_COURAGE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`LEGION_COMMANDER_MOMENT_OF_COURAGE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LegionCommanderMomentOfCourageValues {
+    /// `trigger_attacks`.
+    pub trigger_attacks: Lv,
+    /// `buff_duration`.
+    pub buff_duration: Lv,
+    /// `secondary_attack_damage`.
+    pub secondary_attack_damage: Lv,
+    /// `hp_leech_percent`.
+    pub hp_leech_percent: Lv,
+    /// `crit_mult`.
+    pub crit_mult: Lv,
+}
+
+/// The values of [`LEGION_COMMANDER_MOMENT_OF_COURAGE`].
+pub const LEGION_COMMANDER_MOMENT_OF_COURAGE_V: LegionCommanderMomentOfCourageValues =
+    LegionCommanderMomentOfCourageValues {
+        trigger_attacks: Lv::new(
+            &LEGION_COMMANDER_MOMENT_OF_COURAGE.values[0],
+            &[R::talent(4, "special_bonus_unique_legion_commander_3")],
+        ),
+        buff_duration: Lv::plain(&LEGION_COMMANDER_MOMENT_OF_COURAGE.values[1]),
+        secondary_attack_damage: Lv::plain(&LEGION_COMMANDER_MOMENT_OF_COURAGE.values[2]),
+        hp_leech_percent: Lv::plain(&LEGION_COMMANDER_MOMENT_OF_COURAGE.values[3]),
+        crit_mult: Lv::new(
+            &LEGION_COMMANDER_MOMENT_OF_COURAGE.values[4],
+            &[R::talent(
+                7,
+                "special_bonus_unique_legion_commander_moment_of_courage_crit",
+            )],
+        ),
+    };
 
 pub const LEGION_COMMANDER_OUTFIGHT_THEM: AbilityData = AbilityData {
     key: "legion_commander_outfight_them",
@@ -245,6 +383,37 @@ pub const LEGION_COMMANDER_OUTFIGHT_THEM: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`LEGION_COMMANDER_OUTFIGHT_THEM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LegionCommanderOutfightThemValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `armor`.
+    pub armor: Lv,
+    /// `ally_factor`.
+    pub ally_factor: Lv,
+}
+
+/// The values of [`LEGION_COMMANDER_OUTFIGHT_THEM`].
+pub const LEGION_COMMANDER_OUTFIGHT_THEM_V: LegionCommanderOutfightThemValues =
+    LegionCommanderOutfightThemValues {
+        radius: Lv::plain(&LEGION_COMMANDER_OUTFIGHT_THEM.values[0]),
+        duration: Lv::plain(&LEGION_COMMANDER_OUTFIGHT_THEM.values[1]),
+        armor: Lv::new(
+            &LEGION_COMMANDER_OUTFIGHT_THEM.values[2],
+            &[
+                R::HeroLevel,
+                R::talent(
+                    0,
+                    "special_bonus_unique_legion_commander_outfight_them_armor",
+                ),
+            ],
+        ),
+        ally_factor: Lv::plain(&LEGION_COMMANDER_OUTFIGHT_THEM.values[3]),
+    };
 
 pub const LEGION_COMMANDER_DUEL: AbilityData = AbilityData {
     key: "legion_commander_duel",
@@ -306,6 +475,51 @@ pub const LEGION_COMMANDER_DUEL: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`LEGION_COMMANDER_DUEL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LegionCommanderDuelValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `reward_damage`.
+    pub reward_damage: Lv,
+    /// `trigger_pta_on_victory`.
+    pub trigger_pta_on_victory: Lv,
+    /// `duel_refresh_on_victory`.
+    pub duel_refresh_on_victory: Lv,
+    /// `damage_reduction_pct`.
+    pub damage_reduction_pct: Lv,
+    /// `team_duel`.
+    pub team_duel: Lv,
+    /// `team_duel_damage_pct`.
+    pub team_duel_damage_pct: Lv,
+    /// `team_duel_radius`.
+    pub team_duel_radius: Lv,
+}
+
+/// The values of [`LEGION_COMMANDER_DUEL`].
+pub const LEGION_COMMANDER_DUEL_V: LegionCommanderDuelValues = LegionCommanderDuelValues {
+    duration: Lv::new(
+        &LEGION_COMMANDER_DUEL.values[0],
+        &[R::talent(
+            5,
+            "special_bonus_unique_legion_commander_duel_duration",
+        )],
+    ),
+    reward_damage: Lv::plain(&LEGION_COMMANDER_DUEL.values[1]),
+    trigger_pta_on_victory: Lv::new(&LEGION_COMMANDER_DUEL.values[2], &[R::Scepter]),
+    duel_refresh_on_victory: Lv::new(
+        &LEGION_COMMANDER_DUEL.values[3],
+        &[R::talent(
+            6,
+            "special_bonus_unique_legion_commander_duel_refresh_on_victory",
+        )],
+    ),
+    damage_reduction_pct: Lv::plain(&LEGION_COMMANDER_DUEL.values[4]),
+    team_duel: Lv::new(&LEGION_COMMANDER_DUEL.values[5], &[R::Scepter]),
+    team_duel_damage_pct: Lv::new(&LEGION_COMMANDER_DUEL.values[6], &[R::Scepter]),
+    team_duel_radius: Lv::new(&LEGION_COMMANDER_DUEL.values[7], &[R::Scepter]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_legion_commander`.

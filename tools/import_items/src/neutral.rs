@@ -15,6 +15,7 @@ use std::path::Path;
 
 use heatel::keyvalues::{Kv, parse_kv_repeats};
 
+use crate::coverage::{self, Fate, Policy, Reason};
 use crate::dec;
 use crate::emit::decimal;
 use crate::name;
@@ -62,24 +63,55 @@ const DEFAULTED: [&str; 4] = [
     "MovementTurnRate",
 ];
 
-/// Unit keys known and left out, including asset and presentation fields.
-const LEFT_OUT: [&str; 15] = [
-    "AttackDamageType",
-    "BaseClass",
-    "HealthBarOffset",
-    "IsNeutralUnitType",
-    "IsSummoned",
-    "MaterialGroup",
-    "Model",
-    "ModelScale",
-    "ProjectileModel",
-    "RingRadius",
-    "SoundSet",
-    "TeamName",
-    "UnitRelationshipClass",
-    "precache",
-    "show_occluded_outline",
-];
+/// Every key of a neutral unit's block but its ability slots: read, or left out and why.
+pub const POLICY: Policy = Policy {
+    table: "neutral",
+    keys: &[
+        ("ArmorPhysical", Fate::Read),
+        ("BountyGoldMax", Fate::Read),
+        ("BountyGoldMin", Fate::Read),
+        ("BountyXP", Fate::Read),
+        ("MovementSpeed", Fate::Read),
+        ("StatusHealth", Fate::Read),
+        ("StatusHealthRegen", Fate::Read),
+        ("StatusMana", Fate::Read),
+        ("StatusManaRegen", Fate::Read),
+        ("VisionDaytimeRange", Fate::Read),
+        ("VisionNighttimeRange", Fate::Read),
+        ("AttackAcquisitionRange", Fate::Read),
+        ("AttackAnimationPoint", Fate::Read),
+        ("AttackDamageMax", Fate::Read),
+        ("AttackDamageMin", Fate::Read),
+        ("AttackRange", Fate::Read),
+        ("AttackRate", Fate::Read),
+        ("BaseAttackSpeed", Fate::Read),
+        ("IsAncient", Fate::Read),
+        ("MagicalResistance", Fate::Read),
+        ("MovementTurnRate", Fate::Read),
+        ("ProjectileSpeed", Fate::Read),
+        ("Level", Fate::Read),
+        ("AttackCapabilities", Fate::Read),
+        ("MovementCapabilities", Fate::Read),
+        ("BoundsHullName", Fate::Read),
+        ("AttackDamageType", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("BaseClass", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("HealthBarOffset", Fate::LeftOut(Reason::Presentation)),
+        (
+            "IsNeutralUnitType",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        ("IsSummoned", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("MaterialGroup", Fate::LeftOut(Reason::Presentation)),
+        ("Model", Fate::LeftOut(Reason::Presentation)),
+        ("ModelScale", Fate::LeftOut(Reason::Presentation)),
+        ("ProjectileModel", Fate::LeftOut(Reason::Presentation)),
+        ("RingRadius", Fate::LeftOut(Reason::Presentation)),
+        ("SoundSet", Fate::LeftOut(Reason::Presentation)),
+        ("TeamName", Fate::LeftOut(Reason::Presentation)),
+        ("UnitRelationshipClass", Fate::LeftOut(Reason::Presentation)),
+        ("show_occluded_outline", Fate::LeftOut(Reason::Presentation)),
+    ],
+};
 
 const LEVEL: &str = "Level";
 
@@ -404,21 +436,8 @@ fn write_unit(out: &mut String, key: &str, block: &Kv, live: bool) -> Result<(),
         return Err(fail(format!("{repeat} is written twice")));
     }
     for (name, _) in items {
-        let known = REQUIRED.contains(&name.as_str())
-            || ATTACKERS.contains(&name.as_str())
-            || DEFAULTED.contains(&name.as_str())
-            || name == MISSILE_SPEED
-            || LEFT_OUT.contains(&name.as_str())
-            || name == LEVEL
-            || is_slot(name)
-            || [
-                "AttackCapabilities",
-                "MovementCapabilities",
-                "BoundsHullName",
-            ]
-            .contains(&name.as_str());
-        if !known {
-            return Err(fail(format!("unknown key {name:?}")));
+        if !is_slot(name) {
+            coverage::admit(&POLICY, key, name)?;
         }
     }
     let text = |name: &str| match block.get(name) {
@@ -681,38 +700,56 @@ fn write_unit(out: &mut String, key: &str, block: &Kv, live: bool) -> Result<(),
     Ok(())
 }
 
-/// Ability keys read as numbers.
-const ABILITY_NUMBERS: [&str; 8] = [
-    "AbilityCastPoint",
-    "AbilityCastRange",
-    "AbilityChannelTime",
-    "AbilityCooldown",
-    "AbilityDamage",
-    "AbilityManaCost",
-    "IsBreakable",
-    "MaxLevel",
-];
-
-/// Ability keys known and left out: how it is aimed, what it counts as, how it looks and
-/// sounds; bota's neutral abilities hold their own structure and read the numbers.
-const ABILITY_LEFT_OUT: [&str; 16] = [
-    "AbilityBehavior",
-    "AbilityCastGestureSlot",
-    "AbilityChannelAnimation",
-    "AbilityTextureName",
-    "AbilitySound",
-    "AbilityType",
-    "AbilityUnitDamageType",
-    "AbilityUnitTargetFlags",
-    "AbilityUnitTargetTeam",
-    "AbilityUnitTargetType",
-    "AbilityValues",
-    "AnimationIgnoresModelScale",
-    "FightRecapLevel",
-    "Modelscale",
-    "SpellDispellableType",
-    "SpellImmunityType",
-];
+/// Every key of a neutral ability's block: read as numbers, as its cast animation or its values, or left out and why.
+pub const ABILITY_POLICY: Policy = Policy {
+    table: "neutral_ability",
+    keys: &[
+        ("AbilityCastPoint", Fate::Read),
+        ("AbilityCastRange", Fate::Read),
+        ("AbilityChannelTime", Fate::Read),
+        ("AbilityCooldown", Fate::Read),
+        ("AbilityDamage", Fate::Read),
+        ("AbilityManaCost", Fate::Read),
+        ("IsBreakable", Fate::Read),
+        ("MaxLevel", Fate::Read),
+        ("AbilityCastAnimation", Fate::Read),
+        ("AbilityBehavior", Fate::LeftOut(Reason::ModelledElsewhere)),
+        (
+            "AbilityCastGestureSlot",
+            Fate::LeftOut(Reason::Presentation),
+        ),
+        ("AbilityTextureName", Fate::LeftOut(Reason::Presentation)),
+        ("AbilitySound", Fate::LeftOut(Reason::Presentation)),
+        ("AbilityType", Fate::LeftOut(Reason::ModelledElsewhere)),
+        (
+            "AbilityUnitDamageType",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        (
+            "AbilityUnitTargetFlags",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        (
+            "AbilityUnitTargetTeam",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        (
+            "AbilityUnitTargetType",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        ("AbilityValues", Fate::Read),
+        ("FightRecapLevel", Fate::LeftOut(Reason::Presentation)),
+        ("Modelscale", Fate::LeftOut(Reason::Presentation)),
+        (
+            "SpellDispellableType",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        (
+            "SpellImmunityType",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+    ],
+};
 
 /// Keys of a value's own block beside its `value`: how the client shows it, or what an area
 /// increase does to it.
@@ -764,6 +801,7 @@ fn ability_numbers(key: &str, block: &Kv) -> Result<Vec<(String, Vec<i64>)>, Str
     let mut numbers: Vec<(String, Vec<i64>)> = Vec::new();
     for (name, value) in items {
         if name == "AbilityCastAnimation" {
+            coverage::admit(&ABILITY_POLICY, key, name)?;
             let Kv::Text(activity) = value else {
                 return Err(fail(format!("{name} is a block")));
             };
@@ -782,11 +820,8 @@ fn ability_numbers(key: &str, block: &Kv) -> Result<Vec<(String, Vec<i64>)>, Str
             ));
             continue;
         }
-        if ABILITY_LEFT_OUT.contains(&name.as_str()) {
+        if coverage::admit(&ABILITY_POLICY, key, name)? != Fate::Read || name == "AbilityValues" {
             continue;
-        }
-        if !ABILITY_NUMBERS.contains(&name.as_str()) {
-            return Err(fail(format!("unknown key {name:?}")));
         }
         let Kv::Text(text) = value else {
             return Err(fail(format!("{name} is a block")));

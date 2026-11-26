@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_RAZOR: HeroData = HeroData {
@@ -117,6 +117,63 @@ pub const RAZOR_PLASMA_FIELD: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`RAZOR_PLASMA_FIELD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RazorPlasmaFieldValues {
+    /// `damage_min`.
+    pub damage_min: Lv,
+    /// `damage_max`.
+    pub damage_max: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `total_ability_time`.
+    pub total_ability_time: Lv,
+    /// `slow_min`.
+    pub slow_min: Lv,
+    /// `slow_max`.
+    pub slow_max: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `second_ring_delay`.
+    pub second_ring_delay: Lv,
+    /// `second_ring_reduction`.
+    pub second_ring_reduction: Lv,
+}
+
+/// The values of [`RAZOR_PLASMA_FIELD`].
+pub const RAZOR_PLASMA_FIELD_V: RazorPlasmaFieldValues = RazorPlasmaFieldValues {
+    damage_min: Lv::plain(&RAZOR_PLASMA_FIELD.values[0]),
+    damage_max: Lv::plain(&RAZOR_PLASMA_FIELD.values[1]),
+    radius: Lv::plain(&RAZOR_PLASMA_FIELD.values[2]),
+    total_ability_time: Lv::plain(&RAZOR_PLASMA_FIELD.values[3]),
+    slow_min: Lv::plain(&RAZOR_PLASMA_FIELD.values[4]),
+    slow_max: Lv::new(
+        &RAZOR_PLASMA_FIELD.values[5],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_razor_plasmafield_max_slow",
+        )],
+    ),
+    slow_duration: Lv::new(
+        &RAZOR_PLASMA_FIELD.values[6],
+        &[R::talent(1, "special_bonus_unique_razor_4")],
+    ),
+    second_ring_delay: Lv::new(
+        &RAZOR_PLASMA_FIELD.values[7],
+        &[R::talent(
+            7,
+            "special_bonus_unique_razor_plasmafield_second_ring",
+        )],
+    ),
+    second_ring_reduction: Lv::new(
+        &RAZOR_PLASMA_FIELD.values[8],
+        &[R::talent(
+            7,
+            "special_bonus_unique_razor_plasmafield_second_ring",
+        )],
+    ),
+};
+
 pub const RAZOR_STATIC_LINK: AbilityData = AbilityData {
     key: "razor_static_link",
     behavior: B::UNIT_TARGET.and(B::IGNORE_BACKSWING),
@@ -178,6 +235,54 @@ pub const RAZOR_STATIC_LINK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`RAZOR_STATIC_LINK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RazorStaticLinkValues {
+    /// `drain_length`.
+    pub drain_length: Lv,
+    /// `drain_duration`.
+    pub drain_duration: Lv,
+    /// `drain_rate`.
+    pub drain_rate: Lv,
+    /// `drain_range_buffer`.
+    pub drain_range_buffer: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `vision_duration`.
+    pub vision_duration: Lv,
+    /// `attack_speed_factor`.
+    pub attack_speed_factor: Lv,
+    /// `move_speed_factor`.
+    pub move_speed_factor: Lv,
+    /// `pull_speed`.
+    pub pull_speed: Lv,
+    /// `min_pull_range`.
+    pub min_pull_range: Lv,
+}
+
+/// The values of [`RAZOR_STATIC_LINK`].
+pub const RAZOR_STATIC_LINK_V: RazorStaticLinkValues = RazorStaticLinkValues {
+    drain_length: Lv::plain(&RAZOR_STATIC_LINK.values[0]),
+    drain_duration: Lv::plain(&RAZOR_STATIC_LINK.values[1]),
+    drain_rate: Lv::new(
+        &RAZOR_STATIC_LINK.values[2],
+        &[R::talent(3, "special_bonus_unique_razor")],
+    ),
+    drain_range_buffer: Lv::plain(&RAZOR_STATIC_LINK.values[3]),
+    radius: Lv::plain(&RAZOR_STATIC_LINK.values[4]),
+    speed: Lv::plain(&RAZOR_STATIC_LINK.values[5]),
+    vision_duration: Lv::plain(&RAZOR_STATIC_LINK.values[6]),
+    attack_speed_factor: Lv::new(
+        &RAZOR_STATIC_LINK.values[7],
+        &[R::talent(6, "special_bonus_unique_razor_static_link_aspd")],
+    ),
+    move_speed_factor: Lv::plain(&RAZOR_STATIC_LINK.values[8]),
+    pull_speed: Lv::plain(&RAZOR_STATIC_LINK.values[9]),
+    min_pull_range: Lv::plain(&RAZOR_STATIC_LINK.values[10]),
+};
+
 pub const RAZOR_STORM_SURGE: AbilityData = AbilityData {
     key: "razor_storm_surge",
     behavior: B::PASSIVE,
@@ -224,6 +329,57 @@ pub const RAZOR_STORM_SURGE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`RAZOR_STORM_SURGE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RazorStormSurgeValues {
+    /// `strike_pct_chance`.
+    pub strike_pct_chance: Lv,
+    /// `strike_target_count`.
+    pub strike_target_count: Lv,
+    /// `strike_damage`.
+    pub strike_damage: Lv,
+    /// `strike_move_slow_pct`.
+    pub strike_move_slow_pct: Lv,
+    /// `strike_slow_duration`.
+    pub strike_slow_duration: Lv,
+    /// `strike_search_radius`.
+    pub strike_search_radius: Lv,
+    /// `strike_internal_cd`.
+    pub strike_internal_cd: Lv,
+    /// `strike_cd_reduction_during_storm`.
+    pub strike_cd_reduction_during_storm: Lv,
+    /// `hit_targets_inside_eye_of_the_storm`.
+    pub hit_targets_inside_eye_of_the_storm: Lv,
+    /// `eye_of_the_storm_chance_multiplier`.
+    pub eye_of_the_storm_chance_multiplier: Lv,
+}
+
+/// The values of [`RAZOR_STORM_SURGE`].
+pub const RAZOR_STORM_SURGE_V: RazorStormSurgeValues = RazorStormSurgeValues {
+    strike_pct_chance: Lv::plain(&RAZOR_STORM_SURGE.values[0]),
+    strike_target_count: Lv::plain(&RAZOR_STORM_SURGE.values[1]),
+    strike_damage: Lv::new(
+        &RAZOR_STORM_SURGE.values[2],
+        &[R::talent(
+            5,
+            "special_bonus_unique_razor_storm_surge_damage_and_slow",
+        )],
+    ),
+    strike_move_slow_pct: Lv::new(
+        &RAZOR_STORM_SURGE.values[3],
+        &[R::talent(
+            5,
+            "special_bonus_unique_razor_storm_surge_damage_and_slow",
+        )],
+    ),
+    strike_slow_duration: Lv::plain(&RAZOR_STORM_SURGE.values[4]),
+    strike_search_radius: Lv::plain(&RAZOR_STORM_SURGE.values[5]),
+    strike_internal_cd: Lv::plain(&RAZOR_STORM_SURGE.values[6]),
+    strike_cd_reduction_during_storm: Lv::new(&RAZOR_STORM_SURGE.values[7], &[R::Shard]),
+    hit_targets_inside_eye_of_the_storm: Lv::new(&RAZOR_STORM_SURGE.values[8], &[R::Shard]),
+    eye_of_the_storm_chance_multiplier: Lv::new(&RAZOR_STORM_SURGE.values[9], &[R::Shard]),
+};
+
 pub const RAZOR_UNSTABLE_CURRENT: AbilityData = AbilityData {
     key: "razor_unstable_current",
     behavior: B::PASSIVE.and(B::INNATE_UI),
@@ -242,6 +398,18 @@ pub const RAZOR_UNSTABLE_CURRENT: AbilityData = AbilityData {
         )],
     )],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`RAZOR_UNSTABLE_CURRENT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RazorUnstableCurrentValues {
+    /// `movespeed_pct`.
+    pub movespeed_pct: Lv,
+}
+
+/// The values of [`RAZOR_UNSTABLE_CURRENT`].
+pub const RAZOR_UNSTABLE_CURRENT_V: RazorUnstableCurrentValues = RazorUnstableCurrentValues {
+    movespeed_pct: Lv::new(&RAZOR_UNSTABLE_CURRENT.values[0], &[R::HeroLevel]),
 };
 
 pub const RAZOR_EYE_OF_THE_STORM: AbilityData = AbilityData {
@@ -266,6 +434,33 @@ pub const RAZOR_EYE_OF_THE_STORM: AbilityData = AbilityData {
         V::plain("damage", &[D::of("60"), D::of("75"), D::of("90")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`RAZOR_EYE_OF_THE_STORM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RazorEyeOfTheStormValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `strike_interval`.
+    pub strike_interval: Lv,
+    /// `armor_reduction`.
+    pub armor_reduction: Lv,
+    /// `damage`.
+    pub damage: Lv,
+}
+
+/// The values of [`RAZOR_EYE_OF_THE_STORM`].
+pub const RAZOR_EYE_OF_THE_STORM_V: RazorEyeOfTheStormValues = RazorEyeOfTheStormValues {
+    radius: Lv::plain(&RAZOR_EYE_OF_THE_STORM.values[0]),
+    duration: Lv::plain(&RAZOR_EYE_OF_THE_STORM.values[1]),
+    strike_interval: Lv::new(
+        &RAZOR_EYE_OF_THE_STORM.values[2],
+        &[R::talent(4, "special_bonus_unique_razor_2")],
+    ),
+    armor_reduction: Lv::plain(&RAZOR_EYE_OF_THE_STORM.values[3]),
+    damage: Lv::plain(&RAZOR_EYE_OF_THE_STORM.values[4]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_razor`.

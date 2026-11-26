@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_ELDER_TITAN: HeroData = HeroData {
@@ -115,6 +115,48 @@ pub const ELDER_TITAN_ECHO_STOMP: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ELDER_TITAN_ECHO_STOMP`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ElderTitanEchoStompValues {
+    /// `cast_time`.
+    pub cast_time: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `sleep_duration`.
+    pub sleep_duration: Lv,
+    /// `stomp_damage`.
+    pub stomp_damage: Lv,
+    /// `initial_stun_duration`.
+    pub initial_stun_duration: Lv,
+    /// `animation_rate`.
+    pub animation_rate: Lv,
+    /// `wake_damage_limit`.
+    pub wake_damage_limit: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `can_swap_places`.
+    pub can_swap_places: Lv,
+}
+
+/// The values of [`ELDER_TITAN_ECHO_STOMP`].
+pub const ELDER_TITAN_ECHO_STOMP_V: ElderTitanEchoStompValues = ElderTitanEchoStompValues {
+    cast_time: Lv::plain(&ELDER_TITAN_ECHO_STOMP.values[0]),
+    radius: Lv::plain(&ELDER_TITAN_ECHO_STOMP.values[1]),
+    sleep_duration: Lv::plain(&ELDER_TITAN_ECHO_STOMP.values[2]),
+    stomp_damage: Lv::new(
+        &ELDER_TITAN_ECHO_STOMP.values[3],
+        &[R::talent(0, "special_bonus_unique_elder_titan_2")],
+    ),
+    initial_stun_duration: Lv::plain(&ELDER_TITAN_ECHO_STOMP.values[4]),
+    animation_rate: Lv::plain(&ELDER_TITAN_ECHO_STOMP.values[5]),
+    wake_damage_limit: Lv::new(
+        &ELDER_TITAN_ECHO_STOMP.values[6],
+        &[R::talent(2, "special_bonus_unique_elder_titan_4")],
+    ),
+    ability_cooldown: Lv::new(&ELDER_TITAN_ECHO_STOMP.values[7], &[R::Shard]),
+    can_swap_places: Lv::new(&ELDER_TITAN_ECHO_STOMP.values[8], &[R::Shard]),
+};
+
 pub const ELDER_TITAN_ANCESTRAL_SPIRIT: AbilityData = AbilityData {
     key: "elder_titan_ancestral_spirit",
     behavior: B::POINT.and(B::AOE).and(B::IGNORE_BACKSWING),
@@ -176,6 +218,73 @@ pub const ELDER_TITAN_ANCESTRAL_SPIRIT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ELDER_TITAN_ANCESTRAL_SPIRIT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ElderTitanAncestralSpiritValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `pass_damage`.
+    pub pass_damage: Lv,
+    /// `spirit_duration`.
+    pub spirit_duration: Lv,
+    /// `buff_duration`.
+    pub buff_duration: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `controllable`.
+    pub controllable: Lv,
+    /// `move_pct_creeps`.
+    pub move_pct_creeps: Lv,
+    /// `move_pct_heroes`.
+    pub move_pct_heroes: Lv,
+    /// `damage_creeps`.
+    pub damage_creeps: Lv,
+    /// `damage_heroes`.
+    pub damage_heroes: Lv,
+    /// `armor_creeps`.
+    pub armor_creeps: Lv,
+    /// `armor_heroes`.
+    pub armor_heroes: Lv,
+    /// `move_pct_cap`.
+    pub move_pct_cap: Lv,
+    /// `scepter_magic_immune_per_hero`.
+    pub scepter_magic_immune_per_hero: Lv,
+    /// `immunity_resist`.
+    pub immunity_resist: Lv,
+}
+
+/// The values of [`ELDER_TITAN_ANCESTRAL_SPIRIT`].
+pub const ELDER_TITAN_ANCESTRAL_SPIRIT_V: ElderTitanAncestralSpiritValues =
+    ElderTitanAncestralSpiritValues {
+        radius: Lv::plain(&ELDER_TITAN_ANCESTRAL_SPIRIT.values[0]),
+        pass_damage: Lv::plain(&ELDER_TITAN_ANCESTRAL_SPIRIT.values[1]),
+        spirit_duration: Lv::plain(&ELDER_TITAN_ANCESTRAL_SPIRIT.values[2]),
+        buff_duration: Lv::plain(&ELDER_TITAN_ANCESTRAL_SPIRIT.values[3]),
+        speed: Lv::plain(&ELDER_TITAN_ANCESTRAL_SPIRIT.values[4]),
+        controllable: Lv::plain(&ELDER_TITAN_ANCESTRAL_SPIRIT.values[5]),
+        move_pct_creeps: Lv::plain(&ELDER_TITAN_ANCESTRAL_SPIRIT.values[6]),
+        move_pct_heroes: Lv::new(
+            &ELDER_TITAN_ANCESTRAL_SPIRIT.values[7],
+            &[R::talent(
+                3,
+                "special_bonus_unique_elder_titan_bonus_spirit_speed",
+            )],
+        ),
+        damage_creeps: Lv::plain(&ELDER_TITAN_ANCESTRAL_SPIRIT.values[8]),
+        damage_heroes: Lv::new(
+            &ELDER_TITAN_ANCESTRAL_SPIRIT.values[9],
+            &[R::talent(5, "special_bonus_unique_elder_titan")],
+        ),
+        armor_creeps: Lv::plain(&ELDER_TITAN_ANCESTRAL_SPIRIT.values[10]),
+        armor_heroes: Lv::plain(&ELDER_TITAN_ANCESTRAL_SPIRIT.values[11]),
+        move_pct_cap: Lv::plain(&ELDER_TITAN_ANCESTRAL_SPIRIT.values[12]),
+        scepter_magic_immune_per_hero: Lv::new(
+            &ELDER_TITAN_ANCESTRAL_SPIRIT.values[13],
+            &[R::Scepter],
+        ),
+        immunity_resist: Lv::plain(&ELDER_TITAN_ANCESTRAL_SPIRIT.values[14]),
+    };
+
 pub const ELDER_TITAN_NATURAL_ORDER: AbilityData = AbilityData {
     key: "elder_titan_natural_order",
     behavior: B::PASSIVE.and(B::AURA),
@@ -203,6 +312,28 @@ pub const ELDER_TITAN_NATURAL_ORDER: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`ELDER_TITAN_NATURAL_ORDER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ElderTitanNaturalOrderValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `armor_reduction_pct`.
+    pub armor_reduction_pct: Lv,
+    /// `magic_resistance_pct`.
+    pub magic_resistance_pct: Lv,
+}
+
+/// The values of [`ELDER_TITAN_NATURAL_ORDER`].
+pub const ELDER_TITAN_NATURAL_ORDER_V: ElderTitanNaturalOrderValues =
+    ElderTitanNaturalOrderValues {
+        radius: Lv::new(
+            &ELDER_TITAN_NATURAL_ORDER.values[0],
+            &[R::talent(4, "special_bonus_unique_elder_titan_5")],
+        ),
+        armor_reduction_pct: Lv::plain(&ELDER_TITAN_NATURAL_ORDER.values[1]),
+        magic_resistance_pct: Lv::plain(&ELDER_TITAN_NATURAL_ORDER.values[2]),
+    };
 
 pub const ELDER_TITAN_MOVE_SPIRIT: AbilityData = AbilityData {
     key: "elder_titan_move_spirit",
@@ -255,6 +386,27 @@ pub const ELDER_TITAN_MOMENTUM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ELDER_TITAN_MOMENTUM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ElderTitanMomentumValues {
+    /// `armor_from_movespeed`.
+    pub armor_from_movespeed: Lv,
+    /// `attack_speed_from_movespeed`.
+    pub attack_speed_from_movespeed: Lv,
+}
+
+/// The values of [`ELDER_TITAN_MOMENTUM`].
+pub const ELDER_TITAN_MOMENTUM_V: ElderTitanMomentumValues = ElderTitanMomentumValues {
+    armor_from_movespeed: Lv::new(&ELDER_TITAN_MOMENTUM.values[0], &[R::HeroLevel]),
+    attack_speed_from_movespeed: Lv::new(
+        &ELDER_TITAN_MOMENTUM.values[1],
+        &[R::talent(
+            6,
+            "special_bonus_unique_elder_titan_momentum_attack_speed",
+        )],
+    ),
+};
+
 pub const ELDER_TITAN_EARTH_SPLITTER: AbilityData = AbilityData {
     key: "elder_titan_earth_splitter",
     behavior: B::POINT,
@@ -293,6 +445,58 @@ pub const ELDER_TITAN_EARTH_SPLITTER: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`ELDER_TITAN_EARTH_SPLITTER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ElderTitanEarthSplitterValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `crack_time`.
+    pub crack_time: Lv,
+    /// `crack_width`.
+    pub crack_width: Lv,
+    /// `crack_distance`.
+    pub crack_distance: Lv,
+    /// `slow_pct`.
+    pub slow_pct: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `damage_pct`.
+    pub damage_pct: Lv,
+    /// `vision_width`.
+    pub vision_width: Lv,
+    /// `vision_interval`.
+    pub vision_interval: Lv,
+    /// `vision_duration`.
+    pub vision_duration: Lv,
+    /// `vision_step`.
+    pub vision_step: Lv,
+    /// `total_steps`.
+    pub total_steps: Lv,
+}
+
+/// The values of [`ELDER_TITAN_EARTH_SPLITTER`].
+pub const ELDER_TITAN_EARTH_SPLITTER_V: ElderTitanEarthSplitterValues =
+    ElderTitanEarthSplitterValues {
+        ability_cooldown: Lv::new(
+            &ELDER_TITAN_EARTH_SPLITTER.values[0],
+            &[R::talent(7, "special_bonus_unique_elder_titan_3")],
+        ),
+        crack_time: Lv::plain(&ELDER_TITAN_EARTH_SPLITTER.values[1]),
+        crack_width: Lv::plain(&ELDER_TITAN_EARTH_SPLITTER.values[2]),
+        crack_distance: Lv::plain(&ELDER_TITAN_EARTH_SPLITTER.values[3]),
+        slow_pct: Lv::plain(&ELDER_TITAN_EARTH_SPLITTER.values[4]),
+        slow_duration: Lv::plain(&ELDER_TITAN_EARTH_SPLITTER.values[5]),
+        speed: Lv::plain(&ELDER_TITAN_EARTH_SPLITTER.values[6]),
+        damage_pct: Lv::plain(&ELDER_TITAN_EARTH_SPLITTER.values[7]),
+        vision_width: Lv::plain(&ELDER_TITAN_EARTH_SPLITTER.values[8]),
+        vision_interval: Lv::plain(&ELDER_TITAN_EARTH_SPLITTER.values[9]),
+        vision_duration: Lv::plain(&ELDER_TITAN_EARTH_SPLITTER.values[10]),
+        vision_step: Lv::plain(&ELDER_TITAN_EARTH_SPLITTER.values[11]),
+        total_steps: Lv::plain(&ELDER_TITAN_EARTH_SPLITTER.values[12]),
+    };
 
 pub const ELDER_TITAN_RETURN_SPIRIT: AbilityData = AbilityData {
     key: "elder_titan_return_spirit",

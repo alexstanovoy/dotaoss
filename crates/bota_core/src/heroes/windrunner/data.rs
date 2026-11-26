@@ -7,8 +7,8 @@
 use bota_proto::DamageKind;
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_WINDRUNNER: HeroData = HeroData {
@@ -98,6 +98,39 @@ pub const WINDRUNNER_SHACKLESHOT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`WINDRUNNER_SHACKLESHOT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WindrunnerShackleshotValues {
+    /// `fail_stun_duration`.
+    pub fail_stun_duration: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `shackle_distance`.
+    pub shackle_distance: Lv,
+    /// `arrow_speed`.
+    pub arrow_speed: Lv,
+    /// `shackle_count`.
+    pub shackle_count: Lv,
+    /// `shackle_angle`.
+    pub shackle_angle: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+}
+
+/// The values of [`WINDRUNNER_SHACKLESHOT`].
+pub const WINDRUNNER_SHACKLESHOT_V: WindrunnerShackleshotValues = WindrunnerShackleshotValues {
+    fail_stun_duration: Lv::plain(&WINDRUNNER_SHACKLESHOT.values[0]),
+    stun_duration: Lv::new(
+        &WINDRUNNER_SHACKLESHOT.values[1],
+        &[R::talent(5, "special_bonus_unique_windranger_6")],
+    ),
+    shackle_distance: Lv::plain(&WINDRUNNER_SHACKLESHOT.values[2]),
+    arrow_speed: Lv::plain(&WINDRUNNER_SHACKLESHOT.values[3]),
+    shackle_count: Lv::plain(&WINDRUNNER_SHACKLESHOT.values[4]),
+    shackle_angle: Lv::plain(&WINDRUNNER_SHACKLESHOT.values[5]),
+    ability_damage: Lv::plain(&WINDRUNNER_SHACKLESHOT.values[6]),
+};
+
 pub const WINDRUNNER_POWERSHOT: AbilityData = AbilityData {
     key: "windrunner_powershot",
     behavior: B::POINT.and(B::CHANNELLED),
@@ -169,6 +202,66 @@ pub const WINDRUNNER_POWERSHOT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`WINDRUNNER_POWERSHOT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WindrunnerPowershotValues {
+    /// `powershot_damage`.
+    pub powershot_damage: Lv,
+    /// `slow`.
+    pub slow: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `damage_reduction`.
+    pub damage_reduction: Lv,
+    /// `arrow_width`.
+    pub arrow_width: Lv,
+    /// `arrow_range`.
+    pub arrow_range: Lv,
+    /// `arrow_speed`.
+    pub arrow_speed: Lv,
+    /// `tree_width`.
+    pub tree_width: Lv,
+    /// `vision_radius`.
+    pub vision_radius: Lv,
+    /// `vision_duration`.
+    pub vision_duration: Lv,
+    /// `min_execute_threshold`.
+    pub min_execute_threshold: Lv,
+    /// `max_execute_threshold`.
+    pub max_execute_threshold: Lv,
+}
+
+/// The values of [`WINDRUNNER_POWERSHOT`].
+pub const WINDRUNNER_POWERSHOT_V: WindrunnerPowershotValues = WindrunnerPowershotValues {
+    powershot_damage: Lv::plain(&WINDRUNNER_POWERSHOT.values[0]),
+    slow: Lv::plain(&WINDRUNNER_POWERSHOT.values[1]),
+    slow_duration: Lv::new(
+        &WINDRUNNER_POWERSHOT.values[2],
+        &[R::talent(
+            1,
+            "special_bonus_unique_windranger_powershot_slow",
+        )],
+    ),
+    damage_reduction: Lv::new(
+        &WINDRUNNER_POWERSHOT.values[3],
+        &[R::talent(2, "special_bonus_unique_windranger_3")],
+    ),
+    arrow_width: Lv::plain(&WINDRUNNER_POWERSHOT.values[4]),
+    arrow_range: Lv::plain(&WINDRUNNER_POWERSHOT.values[5]),
+    arrow_speed: Lv::plain(&WINDRUNNER_POWERSHOT.values[6]),
+    tree_width: Lv::plain(&WINDRUNNER_POWERSHOT.values[7]),
+    vision_radius: Lv::plain(&WINDRUNNER_POWERSHOT.values[8]),
+    vision_duration: Lv::plain(&WINDRUNNER_POWERSHOT.values[9]),
+    min_execute_threshold: Lv::new(
+        &WINDRUNNER_POWERSHOT.values[10],
+        &[R::talent(7, "special_bonus_unique_windranger_7")],
+    ),
+    max_execute_threshold: Lv::new(
+        &WINDRUNNER_POWERSHOT.values[11],
+        &[R::talent(7, "special_bonus_unique_windranger_7")],
+    ),
+};
+
 pub const WINDRUNNER_WINDRUN: AbilityData = AbilityData {
     key: "windrunner_windrun",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
@@ -203,6 +296,30 @@ pub const WINDRUNNER_WINDRUN: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`WINDRUNNER_WINDRUN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WindrunnerWindrunValues {
+    /// `movespeed_bonus_pct`.
+    pub movespeed_bonus_pct: Lv,
+    /// `evasion_pct_tooltip`.
+    pub evasion_pct_tooltip: Lv,
+    /// `cannot_be_dispelled`.
+    pub cannot_be_dispelled: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`WINDRUNNER_WINDRUN`].
+pub const WINDRUNNER_WINDRUN_V: WindrunnerWindrunValues = WindrunnerWindrunValues {
+    movespeed_bonus_pct: Lv::plain(&WINDRUNNER_WINDRUN.values[0]),
+    evasion_pct_tooltip: Lv::plain(&WINDRUNNER_WINDRUN.values[1]),
+    cannot_be_dispelled: Lv::plain(&WINDRUNNER_WINDRUN.values[2]),
+    ability_duration: Lv::new(
+        &WINDRUNNER_WINDRUN.values[3],
+        &[R::talent(0, "special_bonus_unique_windranger_4")],
+    ),
+};
+
 pub const WINDRUNNER_GALE_FORCE: AbilityData = AbilityData {
     key: "windrunner_gale_force",
     behavior: B::POINT
@@ -221,6 +338,24 @@ pub const WINDRUNNER_GALE_FORCE: AbilityData = AbilityData {
         V::plain_aoe("radius", &[D::of("900")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`WINDRUNNER_GALE_FORCE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WindrunnerGaleForceValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `wind_strength`.
+    pub wind_strength: Lv,
+    /// `radius`.
+    pub radius: Lv,
+}
+
+/// The values of [`WINDRUNNER_GALE_FORCE`].
+pub const WINDRUNNER_GALE_FORCE_V: WindrunnerGaleForceValues = WindrunnerGaleForceValues {
+    duration: Lv::plain(&WINDRUNNER_GALE_FORCE.values[0]),
+    wind_strength: Lv::plain(&WINDRUNNER_GALE_FORCE.values[1]),
+    radius: Lv::plain(&WINDRUNNER_GALE_FORCE.values[2]),
 };
 
 pub const WINDRUNNER_FOCUSFIRE_CANCEL: AbilityData = AbilityData {
@@ -279,6 +414,51 @@ pub const WINDRUNNER_FOCUSFIRE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`WINDRUNNER_FOCUSFIRE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WindrunnerFocusfireValues {
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+    /// `bonus_attack_speed`.
+    pub bonus_attack_speed: Lv,
+    /// `focusfire_damage_reduction`.
+    pub focusfire_damage_reduction: Lv,
+    /// `focusfire_fire_on_the_move`.
+    pub focusfire_fire_on_the_move: Lv,
+    /// `focusfire_attack_effectiveness`.
+    pub focusfire_attack_effectiveness: Lv,
+    /// `process_procs`.
+    pub process_procs: Lv,
+    /// `is_unfocused`.
+    pub is_unfocused: Lv,
+    /// `cooldown_reduction_per_kill`.
+    pub cooldown_reduction_per_kill: Lv,
+    /// `bonus_range`.
+    pub bonus_range: Lv,
+    /// `unfocused_cancel_initial_cooldown`.
+    pub unfocused_cancel_initial_cooldown: Lv,
+}
+
+/// The values of [`WINDRUNNER_FOCUSFIRE`].
+pub const WINDRUNNER_FOCUSFIRE_V: WindrunnerFocusfireValues = WindrunnerFocusfireValues {
+    ability_duration: Lv::plain(&WINDRUNNER_FOCUSFIRE.values[0]),
+    bonus_attack_speed: Lv::plain(&WINDRUNNER_FOCUSFIRE.values[1]),
+    focusfire_damage_reduction: Lv::new(
+        &WINDRUNNER_FOCUSFIRE.values[2],
+        &[R::talent(4, "special_bonus_unique_windranger_8")],
+    ),
+    focusfire_fire_on_the_move: Lv::plain(&WINDRUNNER_FOCUSFIRE.values[3]),
+    focusfire_attack_effectiveness: Lv::plain(&WINDRUNNER_FOCUSFIRE.values[4]),
+    process_procs: Lv::plain(&WINDRUNNER_FOCUSFIRE.values[5]),
+    is_unfocused: Lv::plain(&WINDRUNNER_FOCUSFIRE.values[6]),
+    cooldown_reduction_per_kill: Lv::new(
+        &WINDRUNNER_FOCUSFIRE.values[7],
+        &[R::talent(6, "special_bonus_unique_windranger_2")],
+    ),
+    bonus_range: Lv::plain(&WINDRUNNER_FOCUSFIRE.values[8]),
+    unfocused_cancel_initial_cooldown: Lv::plain(&WINDRUNNER_FOCUSFIRE.values[9]),
+};
+
 pub const WINDRUNNER_TAILWIND: AbilityData = AbilityData {
     key: "windrunner_tailwind",
     behavior: B::PASSIVE.and(B::FORCE_NO_INNATE_UI).and(B::HIDDEN),
@@ -313,6 +493,33 @@ pub const WINDRUNNER_TAILWIND: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`WINDRUNNER_TAILWIND`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WindrunnerTailwindValues {
+    /// `movespeed_bonus`.
+    pub movespeed_bonus: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `max_movespeed`.
+    pub max_movespeed: Lv,
+    /// `applies_on_attack`.
+    pub applies_on_attack: Lv,
+    /// `undispellable`.
+    pub undispellable: Lv,
+}
+
+/// The values of [`WINDRUNNER_TAILWIND`].
+pub const WINDRUNNER_TAILWIND_V: WindrunnerTailwindValues = WindrunnerTailwindValues {
+    movespeed_bonus: Lv::plain(&WINDRUNNER_TAILWIND.values[0]),
+    duration: Lv::new(&WINDRUNNER_TAILWIND.values[1], &[R::Scepter]),
+    max_movespeed: Lv::new(
+        &WINDRUNNER_TAILWIND.values[2],
+        &[R::talent(3, "special_bonus_unique_windranger_5")],
+    ),
+    applies_on_attack: Lv::new(&WINDRUNNER_TAILWIND.values[3], &[R::Scepter]),
+    undispellable: Lv::new(&WINDRUNNER_TAILWIND.values[4], &[R::Scepter]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_windrunner`.

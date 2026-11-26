@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_LICH: HeroData = HeroData {
@@ -101,6 +101,45 @@ pub const LICH_FROST_NOVA: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LICH_FROST_NOVA`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LichFrostNovaValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `slow_movement_speed`.
+    pub slow_movement_speed: Lv,
+    /// `slow_attack_speed_primary`.
+    pub slow_attack_speed_primary: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `aoe_damage`.
+    pub aoe_damage: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`LICH_FROST_NOVA`].
+pub const LICH_FROST_NOVA_V: LichFrostNovaValues = LichFrostNovaValues {
+    ability_cooldown: Lv::new(
+        &LICH_FROST_NOVA.values[0],
+        &[R::talent(2, "special_bonus_unique_lich_3")],
+    ),
+    radius: Lv::new(
+        &LICH_FROST_NOVA.values[1],
+        &[R::talent(0, "special_bonus_unique_lich_6")],
+    ),
+    slow_movement_speed: Lv::plain(&LICH_FROST_NOVA.values[2]),
+    slow_attack_speed_primary: Lv::plain(&LICH_FROST_NOVA.values[3]),
+    damage: Lv::plain(&LICH_FROST_NOVA.values[4]),
+    aoe_damage: Lv::new(
+        &LICH_FROST_NOVA.values[5],
+        &[R::talent(0, "special_bonus_unique_lich_6")],
+    ),
+    ability_duration: Lv::plain(&LICH_FROST_NOVA.values[6]),
+};
+
 pub const LICH_FROST_SHIELD: AbilityData = AbilityData {
     key: "lich_frost_shield",
     behavior: B::UNIT_TARGET.and(B::DONT_RESUME_ATTACK),
@@ -160,6 +199,60 @@ pub const LICH_FROST_SHIELD: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LICH_FROST_SHIELD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LichFrostShieldValues {
+    /// `damage_reduction`.
+    pub damage_reduction: Lv,
+    /// `movement_slow`.
+    pub movement_slow: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `interval`.
+    pub interval: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `health_regen`.
+    pub health_regen: Lv,
+    /// `bonus_duration_per_hero_killed`.
+    pub bonus_duration_per_hero_killed: Lv,
+    /// `bonus_duration_per_creep_killed`.
+    pub bonus_duration_per_creep_killed: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+}
+
+/// The values of [`LICH_FROST_SHIELD`].
+pub const LICH_FROST_SHIELD_V: LichFrostShieldValues = LichFrostShieldValues {
+    damage_reduction: Lv::new(
+        &LICH_FROST_SHIELD.values[0],
+        &[R::talent(1, "special_bonus_unique_lich_8")],
+    ),
+    movement_slow: Lv::plain(&LICH_FROST_SHIELD.values[1]),
+    slow_duration: Lv::plain(&LICH_FROST_SHIELD.values[2]),
+    damage: Lv::plain(&LICH_FROST_SHIELD.values[3]),
+    interval: Lv::plain(&LICH_FROST_SHIELD.values[4]),
+    radius: Lv::plain(&LICH_FROST_SHIELD.values[5]),
+    duration: Lv::plain(&LICH_FROST_SHIELD.values[6]),
+    health_regen: Lv::new(
+        &LICH_FROST_SHIELD.values[7],
+        &[R::talent(7, "special_bonus_unique_lich_1")],
+    ),
+    bonus_duration_per_hero_killed: Lv::plain(&LICH_FROST_SHIELD.values[8]),
+    bonus_duration_per_creep_killed: Lv::plain(&LICH_FROST_SHIELD.values[9]),
+    ability_charges: Lv::new(
+        &LICH_FROST_SHIELD.values[10],
+        &[R::talent(5, "special_bonus_unique_lich_4")],
+    ),
+    ability_charge_restore_time: Lv::plain(&LICH_FROST_SHIELD.values[11]),
+};
+
 pub const LICH_SINISTER_GAZE: AbilityData = AbilityData {
     key: "lich_sinister_gaze",
     behavior: B::UNIT_TARGET.and(B::CHANNELLED),
@@ -209,6 +302,45 @@ pub const LICH_SINISTER_GAZE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LICH_SINISTER_GAZE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LichSinisterGazeValues {
+    /// `AbilityChannelTime`.
+    pub ability_channel_time: Lv,
+    /// `channel_duration`.
+    pub channel_duration: Lv,
+    /// `destination`.
+    pub destination: Lv,
+    /// `mana_drain`.
+    pub mana_drain: Lv,
+    /// `aoe_scepter`.
+    pub aoe_scepter: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `slow_resistance`.
+    pub slow_resistance: Lv,
+    /// `post_gaze_debuff_duration_multiplier`.
+    pub post_gaze_debuff_duration_multiplier: Lv,
+}
+
+/// The values of [`LICH_SINISTER_GAZE`].
+pub const LICH_SINISTER_GAZE_V: LichSinisterGazeValues = LichSinisterGazeValues {
+    ability_channel_time: Lv::new(
+        &LICH_SINISTER_GAZE.values[0],
+        &[R::talent(3, "special_bonus_unique_lich_2")],
+    ),
+    channel_duration: Lv::new(
+        &LICH_SINISTER_GAZE.values[1],
+        &[R::talent(3, "special_bonus_unique_lich_2")],
+    ),
+    destination: Lv::plain(&LICH_SINISTER_GAZE.values[2]),
+    mana_drain: Lv::plain(&LICH_SINISTER_GAZE.values[3]),
+    aoe_scepter: Lv::new(&LICH_SINISTER_GAZE.values[4], &[R::Scepter]),
+    damage: Lv::plain(&LICH_SINISTER_GAZE.values[5]),
+    slow_resistance: Lv::plain(&LICH_SINISTER_GAZE.values[6]),
+    post_gaze_debuff_duration_multiplier: Lv::plain(&LICH_SINISTER_GAZE.values[7]),
+};
+
 pub const LICH_ICE_SPIRE: AbilityData = AbilityData {
     key: "lich_ice_spire",
     behavior: B::POINT
@@ -232,6 +364,33 @@ pub const LICH_ICE_SPIRE: AbilityData = AbilityData {
         V::plain("slow_duration", &[D::of("0.5")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`LICH_ICE_SPIRE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LichIceSpireValues {
+    /// `bonus_movespeed`.
+    pub bonus_movespeed: Lv,
+    /// `aura_radius`.
+    pub aura_radius: Lv,
+    /// `max_hero_attacks`.
+    pub max_hero_attacks: Lv,
+    /// `max_creep_attacks`.
+    pub max_creep_attacks: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+}
+
+/// The values of [`LICH_ICE_SPIRE`].
+pub const LICH_ICE_SPIRE_V: LichIceSpireValues = LichIceSpireValues {
+    bonus_movespeed: Lv::plain(&LICH_ICE_SPIRE.values[0]),
+    aura_radius: Lv::plain(&LICH_ICE_SPIRE.values[1]),
+    max_hero_attacks: Lv::plain(&LICH_ICE_SPIRE.values[2]),
+    max_creep_attacks: Lv::plain(&LICH_ICE_SPIRE.values[3]),
+    duration: Lv::plain(&LICH_ICE_SPIRE.values[4]),
+    slow_duration: Lv::plain(&LICH_ICE_SPIRE.values[5]),
 };
 
 pub const LICH_DEATH_CHARGE: AbilityData = AbilityData {
@@ -271,6 +430,27 @@ pub const LICH_DEATH_CHARGE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`LICH_DEATH_CHARGE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LichDeathChargeValues {
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+    /// `active_mana_restore_pct_of_health`.
+    pub active_mana_restore_pct_of_health: Lv,
+    /// `xp_pct`.
+    pub xp_pct: Lv,
+}
+
+/// The values of [`LICH_DEATH_CHARGE`].
+pub const LICH_DEATH_CHARGE_V: LichDeathChargeValues = LichDeathChargeValues {
+    ability_charges: Lv::plain(&LICH_DEATH_CHARGE.values[0]),
+    ability_charge_restore_time: Lv::plain(&LICH_DEATH_CHARGE.values[1]),
+    active_mana_restore_pct_of_health: Lv::new(&LICH_DEATH_CHARGE.values[2], &[R::HeroLevel]),
+    xp_pct: Lv::new(&LICH_DEATH_CHARGE.values[3], &[R::HeroLevel]),
 };
 
 pub const LICH_CHAIN_FROST: AbilityData = AbilityData {
@@ -313,6 +493,66 @@ pub const LICH_CHAIN_FROST: AbilityData = AbilityData {
         V::plain("frostbound_duration", &[D::of("2")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`LICH_CHAIN_FROST`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LichChainFrostValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `bonus_jump_damage`.
+    pub bonus_jump_damage: Lv,
+    /// `jumps`.
+    pub jumps: Lv,
+    /// `jump_range`.
+    pub jump_range: Lv,
+    /// `slow_movement_speed`.
+    pub slow_movement_speed: Lv,
+    /// `slow_attack_speed`.
+    pub slow_attack_speed: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `initial_projectile_speed`.
+    pub initial_projectile_speed: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `vision_radius`.
+    pub vision_radius: Lv,
+    /// `has_unlimited_jumps`.
+    pub has_unlimited_jumps: Lv,
+    /// `should_fire_chain_frost_on_death`.
+    pub should_fire_chain_frost_on_death: Lv,
+    /// `bonus_jumps_per_hero_killed`.
+    pub bonus_jumps_per_hero_killed: Lv,
+    /// `bonus_jumps_per_creep_killed`.
+    pub bonus_jumps_per_creep_killed: Lv,
+    /// `frostbound_duration`.
+    pub frostbound_duration: Lv,
+}
+
+/// The values of [`LICH_CHAIN_FROST`].
+pub const LICH_CHAIN_FROST_V: LichChainFrostValues = LichChainFrostValues {
+    damage: Lv::plain(&LICH_CHAIN_FROST.values[0]),
+    bonus_jump_damage: Lv::plain(&LICH_CHAIN_FROST.values[1]),
+    jumps: Lv::plain(&LICH_CHAIN_FROST.values[2]),
+    jump_range: Lv::plain(&LICH_CHAIN_FROST.values[3]),
+    slow_movement_speed: Lv::plain(&LICH_CHAIN_FROST.values[4]),
+    slow_attack_speed: Lv::plain(&LICH_CHAIN_FROST.values[5]),
+    slow_duration: Lv::plain(&LICH_CHAIN_FROST.values[6]),
+    initial_projectile_speed: Lv::plain(&LICH_CHAIN_FROST.values[7]),
+    projectile_speed: Lv::plain(&LICH_CHAIN_FROST.values[8]),
+    vision_radius: Lv::plain(&LICH_CHAIN_FROST.values[9]),
+    has_unlimited_jumps: Lv::new(
+        &LICH_CHAIN_FROST.values[10],
+        &[R::talent(6, "special_bonus_unique_lich_5")],
+    ),
+    should_fire_chain_frost_on_death: Lv::new(
+        &LICH_CHAIN_FROST.values[11],
+        &[R::talent(4, "special_bonus_unique_lich_7")],
+    ),
+    bonus_jumps_per_hero_killed: Lv::plain(&LICH_CHAIN_FROST.values[12]),
+    bonus_jumps_per_creep_killed: Lv::plain(&LICH_CHAIN_FROST.values[13]),
+    frostbound_duration: Lv::plain(&LICH_CHAIN_FROST.values[14]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_lich`.

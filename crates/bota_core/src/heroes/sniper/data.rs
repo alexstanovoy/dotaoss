@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_SNIPER: HeroData = HeroData {
@@ -103,6 +103,45 @@ pub const SNIPER_SHRAPNEL: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SNIPER_SHRAPNEL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SniperShrapnelValues {
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+    /// `slow_movement_speed`.
+    pub slow_movement_speed: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `shrapnel_damage`.
+    pub shrapnel_damage: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `damage_delay`.
+    pub damage_delay: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+}
+
+/// The values of [`SNIPER_SHRAPNEL`].
+pub const SNIPER_SHRAPNEL_V: SniperShrapnelValues = SniperShrapnelValues {
+    ability_charge_restore_time: Lv::new(
+        &SNIPER_SHRAPNEL.values[0],
+        &[R::talent(7, "special_bonus_unique_sniper_2")],
+    ),
+    slow_movement_speed: Lv::plain(&SNIPER_SHRAPNEL.values[1]),
+    radius: Lv::plain(&SNIPER_SHRAPNEL.values[2]),
+    shrapnel_damage: Lv::new(
+        &SNIPER_SHRAPNEL.values[3],
+        &[R::talent(4, "special_bonus_unique_sniper_shrapnel_damage")],
+    ),
+    duration: Lv::plain(&SNIPER_SHRAPNEL.values[4]),
+    damage_delay: Lv::plain(&SNIPER_SHRAPNEL.values[5]),
+    slow_duration: Lv::plain(&SNIPER_SHRAPNEL.values[6]),
+    ability_charges: Lv::plain(&SNIPER_SHRAPNEL.values[7]),
+};
+
 pub const SNIPER_HEADSHOT: AbilityData = AbilityData {
     key: "sniper_headshot",
     behavior: B::PASSIVE,
@@ -132,6 +171,39 @@ pub const SNIPER_HEADSHOT: AbilityData = AbilityData {
         V::plain("attack_effectiveness", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SNIPER_HEADSHOT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SniperHeadshotValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `proc_chance`.
+    pub proc_chance: Lv,
+    /// `knockback_distance`.
+    pub knockback_distance: Lv,
+    /// `slow`.
+    pub slow: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `attack_effectiveness`.
+    pub attack_effectiveness: Lv,
+}
+
+/// The values of [`SNIPER_HEADSHOT`].
+pub const SNIPER_HEADSHOT_V: SniperHeadshotValues = SniperHeadshotValues {
+    damage: Lv::new(
+        &SNIPER_HEADSHOT.values[0],
+        &[R::talent(0, "special_bonus_unique_sniper_headshot_damage")],
+    ),
+    proc_chance: Lv::plain(&SNIPER_HEADSHOT.values[1]),
+    knockback_distance: Lv::new(
+        &SNIPER_HEADSHOT.values[2],
+        &[R::talent(6, "special_bonus_unique_sniper_3")],
+    ),
+    slow: Lv::plain(&SNIPER_HEADSHOT.values[3]),
+    slow_duration: Lv::plain(&SNIPER_HEADSHOT.values[4]),
+    attack_effectiveness: Lv::plain(&SNIPER_HEADSHOT.values[5]),
 };
 
 pub const SNIPER_TAKE_AIM: AbilityData = AbilityData {
@@ -181,6 +253,54 @@ pub const SNIPER_TAKE_AIM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SNIPER_TAKE_AIM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SniperTakeAimValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `slow`.
+    pub slow: Lv,
+    /// `headshot_chance`.
+    pub headshot_chance: Lv,
+    /// `active_attack_range_bonus`.
+    pub active_attack_range_bonus: Lv,
+    /// `passive_attack_range_bonus`.
+    pub passive_attack_range_bonus: Lv,
+    /// `bonus_vision`.
+    pub bonus_vision: Lv,
+    /// `view_restrict`.
+    pub view_restrict: Lv,
+    /// `does_root`.
+    pub does_root: Lv,
+    /// `require_target`.
+    pub require_target: Lv,
+    /// `attack_speed`.
+    pub attack_speed: Lv,
+}
+
+/// The values of [`SNIPER_TAKE_AIM`].
+pub const SNIPER_TAKE_AIM_V: SniperTakeAimValues = SniperTakeAimValues {
+    duration: Lv::new(
+        &SNIPER_TAKE_AIM.values[0],
+        &[R::talent(5, "special_bonus_unique_sniper_4")],
+    ),
+    slow: Lv::plain(&SNIPER_TAKE_AIM.values[1]),
+    headshot_chance: Lv::plain(&SNIPER_TAKE_AIM.values[2]),
+    active_attack_range_bonus: Lv::plain(&SNIPER_TAKE_AIM.values[3]),
+    passive_attack_range_bonus: Lv::new(
+        &SNIPER_TAKE_AIM.values[4],
+        &[R::talent(1, "special_bonus_unique_sniper_5")],
+    ),
+    bonus_vision: Lv::plain(&SNIPER_TAKE_AIM.values[5]),
+    view_restrict: Lv::plain(&SNIPER_TAKE_AIM.values[6]),
+    does_root: Lv::plain(&SNIPER_TAKE_AIM.values[7]),
+    require_target: Lv::plain(&SNIPER_TAKE_AIM.values[8]),
+    attack_speed: Lv::new(
+        &SNIPER_TAKE_AIM.values[9],
+        &[R::talent(3, "special_bonus_unique_sniper_6")],
+    ),
+};
+
 pub const SNIPER_CONCUSSIVE_GRENADE: AbilityData = AbilityData {
     key: "sniper_concussive_grenade",
     behavior: B::POINT.and(B::AOE),
@@ -207,6 +327,40 @@ pub const SNIPER_CONCUSSIVE_GRENADE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SNIPER_CONCUSSIVE_GRENADE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SniperConcussiveGrenadeValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `slow`.
+    pub slow: Lv,
+    /// `debuff_duration`.
+    pub debuff_duration: Lv,
+    /// `knockback_height`.
+    pub knockback_height: Lv,
+    /// `knockback_distance`.
+    pub knockback_distance: Lv,
+    /// `knockback_duration`.
+    pub knockback_duration: Lv,
+    /// `self_push`.
+    pub self_push: Lv,
+}
+
+/// The values of [`SNIPER_CONCUSSIVE_GRENADE`].
+pub const SNIPER_CONCUSSIVE_GRENADE_V: SniperConcussiveGrenadeValues =
+    SniperConcussiveGrenadeValues {
+        damage: Lv::plain(&SNIPER_CONCUSSIVE_GRENADE.values[0]),
+        radius: Lv::plain(&SNIPER_CONCUSSIVE_GRENADE.values[1]),
+        slow: Lv::plain(&SNIPER_CONCUSSIVE_GRENADE.values[2]),
+        debuff_duration: Lv::plain(&SNIPER_CONCUSSIVE_GRENADE.values[3]),
+        knockback_height: Lv::plain(&SNIPER_CONCUSSIVE_GRENADE.values[4]),
+        knockback_distance: Lv::plain(&SNIPER_CONCUSSIVE_GRENADE.values[5]),
+        knockback_duration: Lv::plain(&SNIPER_CONCUSSIVE_GRENADE.values[6]),
+        self_push: Lv::plain(&SNIPER_CONCUSSIVE_GRENADE.values[7]),
+    };
+
 pub const SNIPER_KEEN_SCOPE: AbilityData = AbilityData {
     key: "sniper_keen_scope",
     behavior: B::PASSIVE
@@ -231,6 +385,21 @@ pub const SNIPER_KEEN_SCOPE: AbilityData = AbilityData {
         V::plain("bonus_damage_distance", &[D::of("100")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SNIPER_KEEN_SCOPE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SniperKeenScopeValues {
+    /// `bonus_damage_for_range`.
+    pub bonus_damage_for_range: Lv,
+    /// `bonus_damage_distance`.
+    pub bonus_damage_distance: Lv,
+}
+
+/// The values of [`SNIPER_KEEN_SCOPE`].
+pub const SNIPER_KEEN_SCOPE_V: SniperKeenScopeValues = SniperKeenScopeValues {
+    bonus_damage_for_range: Lv::new(&SNIPER_KEEN_SCOPE.values[0], &[R::HeroLevel]),
+    bonus_damage_distance: Lv::plain(&SNIPER_KEEN_SCOPE.values[1]),
 };
 
 pub const SNIPER_ASSASSINATE: AbilityData = AbilityData {
@@ -302,6 +471,54 @@ pub const SNIPER_ASSASSINATE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SNIPER_ASSASSINATE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SniperAssassinateValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `scepter_stun_duration`.
+    pub scepter_stun_duration: Lv,
+    /// `scepter_crit`.
+    pub scepter_crit: Lv,
+    /// `scepter_cast_point`.
+    pub scepter_cast_point: Lv,
+    /// `scatter_range`.
+    pub scatter_range: Lv,
+    /// `scatter_width`.
+    pub scatter_width: Lv,
+    /// `scatter_damage_pct`.
+    pub scatter_damage_pct: Lv,
+    /// `bonus_potency`.
+    pub bonus_potency: Lv,
+    /// `cooldown_reduction_on_kill`.
+    pub cooldown_reduction_on_kill: Lv,
+    /// `attack_factor`.
+    pub attack_factor: Lv,
+    /// `attack_factor_tooltip`.
+    pub attack_factor_tooltip: Lv,
+}
+
+/// The values of [`SNIPER_ASSASSINATE`].
+pub const SNIPER_ASSASSINATE_V: SniperAssassinateValues = SniperAssassinateValues {
+    damage: Lv::new(
+        &SNIPER_ASSASSINATE.values[0],
+        &[R::talent(2, "special_bonus_unique_sniper_1")],
+    ),
+    projectile_speed: Lv::plain(&SNIPER_ASSASSINATE.values[1]),
+    scepter_stun_duration: Lv::new(&SNIPER_ASSASSINATE.values[2], &[R::Scepter]),
+    scepter_crit: Lv::new(&SNIPER_ASSASSINATE.values[3], &[R::Scepter]),
+    scepter_cast_point: Lv::new(&SNIPER_ASSASSINATE.values[4], &[R::Scepter]),
+    scatter_range: Lv::new(&SNIPER_ASSASSINATE.values[5], &[R::Shard]),
+    scatter_width: Lv::new(&SNIPER_ASSASSINATE.values[6], &[R::Shard]),
+    scatter_damage_pct: Lv::new(&SNIPER_ASSASSINATE.values[7], &[R::Shard]),
+    bonus_potency: Lv::plain(&SNIPER_ASSASSINATE.values[8]),
+    cooldown_reduction_on_kill: Lv::plain(&SNIPER_ASSASSINATE.values[9]),
+    attack_factor: Lv::plain(&SNIPER_ASSASSINATE.values[10]),
+    attack_factor_tooltip: Lv::plain(&SNIPER_ASSASSINATE.values[11]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_sniper`.

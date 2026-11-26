@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_DOOM_BRINGER: HeroData = HeroData {
@@ -124,6 +124,48 @@ pub const DOOM_BRINGER_DEVOUR: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DOOM_BRINGER_DEVOUR`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DoomBringerDevourValues {
+    /// `bonus_gold`.
+    pub bonus_gold: Lv,
+    /// `creep_level`.
+    pub creep_level: Lv,
+    /// `ability_bonus_level`.
+    pub ability_bonus_level: Lv,
+    /// `hero_ability_steal_time`.
+    pub hero_ability_steal_time: Lv,
+    /// `magic_resist`.
+    pub magic_resist: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `can_target_ancient`.
+    pub can_target_ancient: Lv,
+    /// `bonus_aoe_pct`.
+    pub bonus_aoe_pct: Lv,
+    /// `bonus_spell_amp_pct`.
+    pub bonus_spell_amp_pct: Lv,
+}
+
+/// The values of [`DOOM_BRINGER_DEVOUR`].
+pub const DOOM_BRINGER_DEVOUR_V: DoomBringerDevourValues = DoomBringerDevourValues {
+    bonus_gold: Lv::plain(&DOOM_BRINGER_DEVOUR.values[0]),
+    creep_level: Lv::plain(&DOOM_BRINGER_DEVOUR.values[1]),
+    ability_bonus_level: Lv::plain(&DOOM_BRINGER_DEVOUR.values[2]),
+    hero_ability_steal_time: Lv::plain(&DOOM_BRINGER_DEVOUR.values[3]),
+    magic_resist: Lv::plain(&DOOM_BRINGER_DEVOUR.values[4]),
+    ability_charges: Lv::new(&DOOM_BRINGER_DEVOUR.values[5], &[R::Shard]),
+    ability_charge_restore_time: Lv::new(&DOOM_BRINGER_DEVOUR.values[6], &[R::Shard]),
+    ability_cooldown: Lv::new(&DOOM_BRINGER_DEVOUR.values[7], &[R::Shard]),
+    can_target_ancient: Lv::new(&DOOM_BRINGER_DEVOUR.values[8], &[R::Shard]),
+    bonus_aoe_pct: Lv::new(&DOOM_BRINGER_DEVOUR.values[9], &[R::Shard]),
+    bonus_spell_amp_pct: Lv::new(&DOOM_BRINGER_DEVOUR.values[10], &[R::Shard]),
+};
+
 pub const DOOM_BRINGER_SCORCHED_EARTH: AbilityData = AbilityData {
     key: "doom_bringer_scorched_earth",
     behavior: B::NO_TARGET,
@@ -186,6 +228,61 @@ pub const DOOM_BRINGER_SCORCHED_EARTH: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DOOM_BRINGER_SCORCHED_EARTH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DoomBringerScorchedEarthValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityManaCost`.
+    pub ability_mana_cost: Lv,
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `damage_per_second_talent_tooltip`.
+    pub damage_per_second_talent_tooltip: Lv,
+    /// `bonus_health_regen`.
+    pub bonus_health_regen: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `bonus_movement_speed_pct`.
+    pub bonus_movement_speed_pct: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `is_permanent`.
+    pub is_permanent: Lv,
+}
+
+/// The values of [`DOOM_BRINGER_SCORCHED_EARTH`].
+pub const DOOM_BRINGER_SCORCHED_EARTH_V: DoomBringerScorchedEarthValues =
+    DoomBringerScorchedEarthValues {
+        ability_cooldown: Lv::new(
+            &DOOM_BRINGER_SCORCHED_EARTH.values[0],
+            &[R::talent(6, "special_bonus_unique_doom_11")],
+        ),
+        ability_mana_cost: Lv::new(
+            &DOOM_BRINGER_SCORCHED_EARTH.values[1],
+            &[R::talent(6, "special_bonus_unique_doom_11")],
+        ),
+        damage_per_second: Lv::new(
+            &DOOM_BRINGER_SCORCHED_EARTH.values[2],
+            &[R::talent(6, "special_bonus_unique_doom_11")],
+        ),
+        damage_per_second_talent_tooltip: Lv::new(
+            &DOOM_BRINGER_SCORCHED_EARTH.values[3],
+            &[R::talent(6, "special_bonus_unique_doom_11")],
+        ),
+        bonus_health_regen: Lv::plain(&DOOM_BRINGER_SCORCHED_EARTH.values[4]),
+        radius: Lv::plain(&DOOM_BRINGER_SCORCHED_EARTH.values[5]),
+        bonus_movement_speed_pct: Lv::new(
+            &DOOM_BRINGER_SCORCHED_EARTH.values[6],
+            &[R::talent(3, "special_bonus_unique_doom_6")],
+        ),
+        duration: Lv::plain(&DOOM_BRINGER_SCORCHED_EARTH.values[7]),
+        is_permanent: Lv::new(
+            &DOOM_BRINGER_SCORCHED_EARTH.values[8],
+            &[R::talent(6, "special_bonus_unique_doom_11")],
+        ),
+    };
+
 pub const DOOM_BRINGER_INFERNAL_BLADE: AbilityData = AbilityData {
     key: "doom_bringer_infernal_blade",
     behavior: B::UNIT_TARGET.and(B::AUTOCAST).and(B::ATTACK),
@@ -217,6 +314,34 @@ pub const DOOM_BRINGER_INFERNAL_BLADE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`DOOM_BRINGER_INFERNAL_BLADE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DoomBringerInfernalBladeValues {
+    /// `burn_damage`.
+    pub burn_damage: Lv,
+    /// `burn_damage_pct`.
+    pub burn_damage_pct: Lv,
+    /// `burn_duration`.
+    pub burn_duration: Lv,
+    /// `ministun_duration`.
+    pub ministun_duration: Lv,
+}
+
+/// The values of [`DOOM_BRINGER_INFERNAL_BLADE`].
+pub const DOOM_BRINGER_INFERNAL_BLADE_V: DoomBringerInfernalBladeValues =
+    DoomBringerInfernalBladeValues {
+        burn_damage: Lv::plain(&DOOM_BRINGER_INFERNAL_BLADE.values[0]),
+        burn_damage_pct: Lv::new(
+            &DOOM_BRINGER_INFERNAL_BLADE.values[1],
+            &[R::talent(2, "special_bonus_unique_doom_1")],
+        ),
+        burn_duration: Lv::plain(&DOOM_BRINGER_INFERNAL_BLADE.values[2]),
+        ministun_duration: Lv::new(
+            &DOOM_BRINGER_INFERNAL_BLADE.values[3],
+            &[R::talent(0, "special_bonus_unique_doom_4")],
+        ),
+    };
 
 pub const DOOM_BRINGER_EMPTY1: AbilityData = AbilityData {
     key: "doom_bringer_empty1",
@@ -286,6 +411,54 @@ pub const DOOM_BRINGER_DOOM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DOOM_BRINGER_DOOM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DoomBringerDoomValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `deniable_pct`.
+    pub deniable_pct: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `does_break`.
+    pub does_break: Lv,
+    /// `does_mute`.
+    pub does_mute: Lv,
+    /// `scepter_aura_radius`.
+    pub scepter_aura_radius: Lv,
+    /// `applies_dispel_to_self`.
+    pub applies_dispel_to_self: Lv,
+    /// `upgrade_interval`.
+    pub upgrade_interval: Lv,
+    /// `upgrade_amount`.
+    pub upgrade_amount: Lv,
+}
+
+/// The values of [`DOOM_BRINGER_DOOM`].
+pub const DOOM_BRINGER_DOOM_V: DoomBringerDoomValues = DoomBringerDoomValues {
+    duration: Lv::new(
+        &DOOM_BRINGER_DOOM.values[0],
+        &[R::talent(6, "special_bonus_unique_doom_11")],
+    ),
+    damage: Lv::plain(&DOOM_BRINGER_DOOM.values[1]),
+    deniable_pct: Lv::plain(&DOOM_BRINGER_DOOM.values[2]),
+    ability_cooldown: Lv::new(
+        &DOOM_BRINGER_DOOM.values[3],
+        &[R::talent(5, "special_bonus_unique_doom_9")],
+    ),
+    does_break: Lv::new(&DOOM_BRINGER_DOOM.values[4], &[R::Scepter]),
+    does_mute: Lv::new(
+        &DOOM_BRINGER_DOOM.values[5],
+        &[R::talent(7, "special_bonus_unique_doom_10")],
+    ),
+    scepter_aura_radius: Lv::new(&DOOM_BRINGER_DOOM.values[6], &[R::Scepter]),
+    applies_dispel_to_self: Lv::new(&DOOM_BRINGER_DOOM.values[7], &[R::Scepter]),
+    upgrade_interval: Lv::plain(&DOOM_BRINGER_DOOM.values[8]),
+    upgrade_amount: Lv::plain(&DOOM_BRINGER_DOOM.values[9]),
+};
+
 pub const DOOM_BRINGER_LVL_PAIN: AbilityData = AbilityData {
     key: "doom_bringer_lvl_pain",
     behavior: B::PASSIVE
@@ -304,6 +477,30 @@ pub const DOOM_BRINGER_LVL_PAIN: AbilityData = AbilityData {
         V::plain("bonus_at_level_pct", &[D::of("66")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`DOOM_BRINGER_LVL_PAIN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DoomBringerLvlPainValues {
+    /// `bonus_damage_pct_base`.
+    pub bonus_damage_pct_base: Lv,
+    /// `damage_debuff_duration`.
+    pub damage_debuff_duration: Lv,
+    /// `spread_radius`.
+    pub spread_radius: Lv,
+    /// `level_multiplier`.
+    pub level_multiplier: Lv,
+    /// `bonus_at_level_pct`.
+    pub bonus_at_level_pct: Lv,
+}
+
+/// The values of [`DOOM_BRINGER_LVL_PAIN`].
+pub const DOOM_BRINGER_LVL_PAIN_V: DoomBringerLvlPainValues = DoomBringerLvlPainValues {
+    bonus_damage_pct_base: Lv::plain(&DOOM_BRINGER_LVL_PAIN.values[0]),
+    damage_debuff_duration: Lv::plain(&DOOM_BRINGER_LVL_PAIN.values[1]),
+    spread_radius: Lv::plain(&DOOM_BRINGER_LVL_PAIN.values[2]),
+    level_multiplier: Lv::plain(&DOOM_BRINGER_LVL_PAIN.values[3]),
+    bonus_at_level_pct: Lv::plain(&DOOM_BRINGER_LVL_PAIN.values[4]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_doom_bringer`.

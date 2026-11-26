@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_SKYWRATH_MAGE: HeroData = HeroData {
@@ -114,6 +114,55 @@ pub const SKYWRATH_MAGE_ARCANE_BOLT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SKYWRATH_MAGE_ARCANE_BOLT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SkywrathMageArcaneBoltValues {
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `pierce_spell_immunity`.
+    pub pierce_spell_immunity: Lv,
+    /// `bolt_speed`.
+    pub bolt_speed: Lv,
+    /// `bolt_vision`.
+    pub bolt_vision: Lv,
+    /// `bolt_damage`.
+    pub bolt_damage: Lv,
+    /// `int_multiplier`.
+    pub int_multiplier: Lv,
+    /// `vision_duration`.
+    pub vision_duration: Lv,
+    /// `extra_bolt_search_radius`.
+    pub extra_bolt_search_radius: Lv,
+    /// `secondary_bolt_interval`.
+    pub secondary_bolt_interval: Lv,
+    /// `total_bolt_count`.
+    pub total_bolt_count: Lv,
+}
+
+/// The values of [`SKYWRATH_MAGE_ARCANE_BOLT`].
+pub const SKYWRATH_MAGE_ARCANE_BOLT_V: SkywrathMageArcaneBoltValues =
+    SkywrathMageArcaneBoltValues {
+        ability_cast_range: Lv::new(
+            &SKYWRATH_MAGE_ARCANE_BOLT.values[0],
+            &[R::talent(0, "special_bonus_unique_skywrath_6")],
+        ),
+        pierce_spell_immunity: Lv::new(
+            &SKYWRATH_MAGE_ARCANE_BOLT.values[1],
+            &[R::talent(0, "special_bonus_unique_skywrath_6")],
+        ),
+        bolt_speed: Lv::plain(&SKYWRATH_MAGE_ARCANE_BOLT.values[2]),
+        bolt_vision: Lv::plain(&SKYWRATH_MAGE_ARCANE_BOLT.values[3]),
+        bolt_damage: Lv::plain(&SKYWRATH_MAGE_ARCANE_BOLT.values[4]),
+        int_multiplier: Lv::new(
+            &SKYWRATH_MAGE_ARCANE_BOLT.values[5],
+            &[R::talent(7, "special_bonus_unique_skywrath_2")],
+        ),
+        vision_duration: Lv::plain(&SKYWRATH_MAGE_ARCANE_BOLT.values[6]),
+        extra_bolt_search_radius: Lv::plain(&SKYWRATH_MAGE_ARCANE_BOLT.values[7]),
+        secondary_bolt_interval: Lv::plain(&SKYWRATH_MAGE_ARCANE_BOLT.values[8]),
+        total_bolt_count: Lv::new(&SKYWRATH_MAGE_ARCANE_BOLT.values[9], &[R::Shard]),
+    };
+
 pub const SKYWRATH_MAGE_CONCUSSIVE_SHOT: AbilityData = AbilityData {
     key: "skywrath_mage_concussive_shot",
     behavior: B::NO_TARGET,
@@ -165,6 +214,55 @@ pub const SKYWRATH_MAGE_CONCUSSIVE_SHOT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SKYWRATH_MAGE_CONCUSSIVE_SHOT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SkywrathMageConcussiveShotValues {
+    /// `launch_radius`.
+    pub launch_radius: Lv,
+    /// `launch_global`.
+    pub launch_global: Lv,
+    /// `slow_radius`.
+    pub slow_radius: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `movement_speed_pct`.
+    pub movement_speed_pct: Lv,
+    /// `shot_vision`.
+    pub shot_vision: Lv,
+    /// `vision_duration`.
+    pub vision_duration: Lv,
+    /// `scepter_radius`.
+    pub scepter_radius: Lv,
+}
+
+/// The values of [`SKYWRATH_MAGE_CONCUSSIVE_SHOT`].
+pub const SKYWRATH_MAGE_CONCUSSIVE_SHOT_V: SkywrathMageConcussiveShotValues =
+    SkywrathMageConcussiveShotValues {
+        launch_radius: Lv::plain(&SKYWRATH_MAGE_CONCUSSIVE_SHOT.values[0]),
+        launch_global: Lv::new(
+            &SKYWRATH_MAGE_CONCUSSIVE_SHOT.values[1],
+            &[R::talent(5, "special_bonus_unique_skywrath_4")],
+        ),
+        slow_radius: Lv::plain(&SKYWRATH_MAGE_CONCUSSIVE_SHOT.values[2]),
+        speed: Lv::plain(&SKYWRATH_MAGE_CONCUSSIVE_SHOT.values[3]),
+        damage: Lv::plain(&SKYWRATH_MAGE_CONCUSSIVE_SHOT.values[4]),
+        slow_duration: Lv::plain(&SKYWRATH_MAGE_CONCUSSIVE_SHOT.values[5]),
+        movement_speed_pct: Lv::new(
+            &SKYWRATH_MAGE_CONCUSSIVE_SHOT.values[6],
+            &[R::talent(
+                2,
+                "special_bonus_unique_skywrath_concussive_shot_slow",
+            )],
+        ),
+        shot_vision: Lv::plain(&SKYWRATH_MAGE_CONCUSSIVE_SHOT.values[7]),
+        vision_duration: Lv::plain(&SKYWRATH_MAGE_CONCUSSIVE_SHOT.values[8]),
+        scepter_radius: Lv::new(&SKYWRATH_MAGE_CONCUSSIVE_SHOT.values[9], &[R::Scepter]),
+    };
+
 pub const SKYWRATH_MAGE_ANCIENT_SEAL: AbilityData = AbilityData {
     key: "skywrath_mage_ancient_seal",
     behavior: B::UNIT_TARGET,
@@ -208,6 +306,34 @@ pub const SKYWRATH_MAGE_ANCIENT_SEAL: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SKYWRATH_MAGE_ANCIENT_SEAL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SkywrathMageAncientSealValues {
+    /// `resist_debuff`.
+    pub resist_debuff: Lv,
+    /// `seal_duration`.
+    pub seal_duration: Lv,
+    /// `scepter_radius`.
+    pub scepter_radius: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`SKYWRATH_MAGE_ANCIENT_SEAL`].
+pub const SKYWRATH_MAGE_ANCIENT_SEAL_V: SkywrathMageAncientSealValues =
+    SkywrathMageAncientSealValues {
+        resist_debuff: Lv::new(
+            &SKYWRATH_MAGE_ANCIENT_SEAL.values[0],
+            &[R::talent(4, "special_bonus_unique_skywrath_3")],
+        ),
+        seal_duration: Lv::plain(&SKYWRATH_MAGE_ANCIENT_SEAL.values[1]),
+        scepter_radius: Lv::new(&SKYWRATH_MAGE_ANCIENT_SEAL.values[2], &[R::Scepter]),
+        ability_cooldown: Lv::new(
+            &SKYWRATH_MAGE_ANCIENT_SEAL.values[3],
+            &[R::talent(3, "special_bonus_unique_skywrath")],
+        ),
+    };
+
 pub const SKYWRATH_MAGE_SHIELD_OF_THE_SCION: AbilityData = AbilityData {
     key: "skywrath_mage_shield_of_the_scion",
     behavior: B::HIDDEN.and(B::PASSIVE).and(B::FORCE_NO_INNATE_UI),
@@ -238,6 +364,34 @@ pub const SKYWRATH_MAGE_SHIELD_OF_THE_SCION: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`SKYWRATH_MAGE_SHIELD_OF_THE_SCION`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SkywrathMageShieldOfTheScionValues {
+    /// `stack_duration`.
+    pub stack_duration: Lv,
+    /// `bonus_intelligence`.
+    pub bonus_intelligence: Lv,
+    /// `damage_barrier`.
+    pub damage_barrier: Lv,
+    /// `barrier_duration`.
+    pub barrier_duration: Lv,
+}
+
+/// The values of [`SKYWRATH_MAGE_SHIELD_OF_THE_SCION`].
+pub const SKYWRATH_MAGE_SHIELD_OF_THE_SCION_V: SkywrathMageShieldOfTheScionValues =
+    SkywrathMageShieldOfTheScionValues {
+        stack_duration: Lv::plain(&SKYWRATH_MAGE_SHIELD_OF_THE_SCION.values[0]),
+        bonus_intelligence: Lv::plain(&SKYWRATH_MAGE_SHIELD_OF_THE_SCION.values[1]),
+        damage_barrier: Lv::new(
+            &SKYWRATH_MAGE_SHIELD_OF_THE_SCION.values[2],
+            &[
+                R::HeroLevel,
+                R::talent(1, "special_bonus_unique_skywrath_scion_shield_barrier"),
+            ],
+        ),
+        barrier_duration: Lv::plain(&SKYWRATH_MAGE_SHIELD_OF_THE_SCION.values[3]),
+    };
 
 pub const SKYWRATH_MAGE_MYSTIC_FLARE: AbilityData = AbilityData {
     key: "skywrath_mage_mystic_flare",
@@ -276,6 +430,34 @@ pub const SKYWRATH_MAGE_MYSTIC_FLARE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`SKYWRATH_MAGE_MYSTIC_FLARE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SkywrathMageMysticFlareValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `damage_interval`.
+    pub damage_interval: Lv,
+    /// `scepter_radius`.
+    pub scepter_radius: Lv,
+}
+
+/// The values of [`SKYWRATH_MAGE_MYSTIC_FLARE`].
+pub const SKYWRATH_MAGE_MYSTIC_FLARE_V: SkywrathMageMysticFlareValues =
+    SkywrathMageMysticFlareValues {
+        radius: Lv::plain(&SKYWRATH_MAGE_MYSTIC_FLARE.values[0]),
+        duration: Lv::plain(&SKYWRATH_MAGE_MYSTIC_FLARE.values[1]),
+        damage: Lv::new(
+            &SKYWRATH_MAGE_MYSTIC_FLARE.values[2],
+            &[R::talent(6, "special_bonus_unique_skywrath_5")],
+        ),
+        damage_interval: Lv::plain(&SKYWRATH_MAGE_MYSTIC_FLARE.values[3]),
+        scepter_radius: Lv::new(&SKYWRATH_MAGE_MYSTIC_FLARE.values[4], &[R::Scepter]),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_skywrath_mage`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

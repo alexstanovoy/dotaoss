@@ -1,6 +1,6 @@
 //! Tidehunter (`npc_dota_hero_tidehunter`), Dota 7.42.
 
-pub(crate) mod data;
+pub mod data;
 pub mod formulas;
 pub mod kit;
 pub mod numbers;

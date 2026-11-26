@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_EARTH_SPIRIT: HeroData = HeroData {
@@ -113,6 +113,58 @@ pub const EARTH_SPIRIT_BOULDER_SMASH: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`EARTH_SPIRIT_BOULDER_SMASH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EarthSpiritBoulderSmashValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `rock_search_aoe`.
+    pub rock_search_aoe: Lv,
+    /// `rock_damage`.
+    pub rock_damage: Lv,
+    /// `move_slow`.
+    pub move_slow: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `unit_distance`.
+    pub unit_distance: Lv,
+    /// `rock_distance`.
+    pub rock_distance: Lv,
+    /// `remnant_smash_radius_tooltip`.
+    pub remnant_smash_radius_tooltip: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `creep_multiplier`.
+    pub creep_multiplier: Lv,
+}
+
+/// The values of [`EARTH_SPIRIT_BOULDER_SMASH`].
+pub const EARTH_SPIRIT_BOULDER_SMASH_V: EarthSpiritBoulderSmashValues =
+    EarthSpiritBoulderSmashValues {
+        ability_cooldown: Lv::new(
+            &EARTH_SPIRIT_BOULDER_SMASH.values[0],
+            &[R::talent(1, "special_bonus_unique_earth_spirit_7")],
+        ),
+        radius: Lv::plain(&EARTH_SPIRIT_BOULDER_SMASH.values[1]),
+        rock_search_aoe: Lv::plain(&EARTH_SPIRIT_BOULDER_SMASH.values[2]),
+        rock_damage: Lv::new(
+            &EARTH_SPIRIT_BOULDER_SMASH.values[3],
+            &[R::talent(2, "special_bonus_unique_earth_spirit_6")],
+        ),
+        move_slow: Lv::plain(&EARTH_SPIRIT_BOULDER_SMASH.values[4]),
+        duration: Lv::plain(&EARTH_SPIRIT_BOULDER_SMASH.values[5]),
+        speed: Lv::plain(&EARTH_SPIRIT_BOULDER_SMASH.values[6]),
+        unit_distance: Lv::plain(&EARTH_SPIRIT_BOULDER_SMASH.values[7]),
+        rock_distance: Lv::plain(&EARTH_SPIRIT_BOULDER_SMASH.values[8]),
+        remnant_smash_radius_tooltip: Lv::plain(&EARTH_SPIRIT_BOULDER_SMASH.values[9]),
+        stun_duration: Lv::plain(&EARTH_SPIRIT_BOULDER_SMASH.values[10]),
+        creep_multiplier: Lv::plain(&EARTH_SPIRIT_BOULDER_SMASH.values[11]),
+    };
+
 pub const EARTH_SPIRIT_ROLLING_BOULDER: AbilityData = AbilityData {
     key: "earth_spirit_rolling_boulder",
     behavior: B::POINT.and(B::IGNORE_BACKSWING).and(B::ROOT_DISABLES),
@@ -166,6 +218,64 @@ pub const EARTH_SPIRIT_ROLLING_BOULDER: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`EARTH_SPIRIT_ROLLING_BOULDER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EarthSpiritRollingBoulderValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `rock_speed`.
+    pub rock_speed: Lv,
+    /// `distance`.
+    pub distance: Lv,
+    /// `rock_distance_multiplier`.
+    pub rock_distance_multiplier: Lv,
+    /// `delay`.
+    pub delay: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `rock_bonus_duration`.
+    pub rock_bonus_duration: Lv,
+    /// `damage_str`.
+    pub damage_str: Lv,
+    /// `destroy_stone`.
+    pub destroy_stone: Lv,
+    /// `can_roll_over_allied_heroes`.
+    pub can_roll_over_allied_heroes: Lv,
+}
+
+/// The values of [`EARTH_SPIRIT_ROLLING_BOULDER`].
+pub const EARTH_SPIRIT_ROLLING_BOULDER_V: EarthSpiritRollingBoulderValues =
+    EarthSpiritRollingBoulderValues {
+        radius: Lv::plain(&EARTH_SPIRIT_ROLLING_BOULDER.values[0]),
+        speed: Lv::plain(&EARTH_SPIRIT_ROLLING_BOULDER.values[1]),
+        rock_speed: Lv::plain(&EARTH_SPIRIT_ROLLING_BOULDER.values[2]),
+        distance: Lv::new(
+            &EARTH_SPIRIT_ROLLING_BOULDER.values[3],
+            &[R::talent(0, "special_bonus_unique_earth_spirit_4")],
+        ),
+        rock_distance_multiplier: Lv::plain(&EARTH_SPIRIT_ROLLING_BOULDER.values[4]),
+        delay: Lv::plain(&EARTH_SPIRIT_ROLLING_BOULDER.values[5]),
+        damage: Lv::plain(&EARTH_SPIRIT_ROLLING_BOULDER.values[6]),
+        stun_duration: Lv::new(
+            &EARTH_SPIRIT_ROLLING_BOULDER.values[7],
+            &[R::talent(
+                3,
+                "special_bonus_unique_earth_spirit_rolling_boulder_stun",
+            )],
+        ),
+        rock_bonus_duration: Lv::plain(&EARTH_SPIRIT_ROLLING_BOULDER.values[8]),
+        damage_str: Lv::new(
+            &EARTH_SPIRIT_ROLLING_BOULDER.values[9],
+            &[R::talent(6, "special_bonus_unique_earth_spirit")],
+        ),
+        destroy_stone: Lv::plain(&EARTH_SPIRIT_ROLLING_BOULDER.values[10]),
+        can_roll_over_allied_heroes: Lv::plain(&EARTH_SPIRIT_ROLLING_BOULDER.values[11]),
+    };
+
 pub const EARTH_SPIRIT_GEOMAGNETIC_GRIP: AbilityData = AbilityData {
     key: "earth_spirit_geomagnetic_grip",
     behavior: B::POINT.and(B::UNIT_TARGET).and(B::IGNORE_BACKSWING),
@@ -215,6 +325,49 @@ pub const EARTH_SPIRIT_GEOMAGNETIC_GRIP: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`EARTH_SPIRIT_GEOMAGNETIC_GRIP`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EarthSpiritGeomagneticGripValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `rock_damage`.
+    pub rock_damage: Lv,
+    /// `pull_units_per_second`.
+    pub pull_units_per_second: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `pull_units_per_second_heroes`.
+    pub pull_units_per_second_heroes: Lv,
+    /// `cast_range_heroes`.
+    pub cast_range_heroes: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `total_pull_distance`.
+    pub total_pull_distance: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`EARTH_SPIRIT_GEOMAGNETIC_GRIP`].
+pub const EARTH_SPIRIT_GEOMAGNETIC_GRIP_V: EarthSpiritGeomagneticGripValues =
+    EarthSpiritGeomagneticGripValues {
+        radius: Lv::plain(&EARTH_SPIRIT_GEOMAGNETIC_GRIP.values[0]),
+        rock_damage: Lv::new(
+            &EARTH_SPIRIT_GEOMAGNETIC_GRIP.values[1],
+            &[R::talent(4, "special_bonus_unique_earth_spirit_5")],
+        ),
+        pull_units_per_second: Lv::plain(&EARTH_SPIRIT_GEOMAGNETIC_GRIP.values[2]),
+        duration: Lv::plain(&EARTH_SPIRIT_GEOMAGNETIC_GRIP.values[3]),
+        pull_units_per_second_heroes: Lv::new(
+            &EARTH_SPIRIT_GEOMAGNETIC_GRIP.values[4],
+            &[R::Shard],
+        ),
+        cast_range_heroes: Lv::new(&EARTH_SPIRIT_GEOMAGNETIC_GRIP.values[5], &[R::Shard]),
+        speed: Lv::plain(&EARTH_SPIRIT_GEOMAGNETIC_GRIP.values[6]),
+        total_pull_distance: Lv::plain(&EARTH_SPIRIT_GEOMAGNETIC_GRIP.values[7]),
+        ability_cooldown: Lv::new(&EARTH_SPIRIT_GEOMAGNETIC_GRIP.values[8], &[R::Shard]),
+    };
+
 pub const EARTH_SPIRIT_STONE_CALLER: AbilityData = AbilityData {
     key: "earth_spirit_stone_caller",
     behavior: B::POINT
@@ -250,6 +403,46 @@ pub const EARTH_SPIRIT_STONE_CALLER: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`EARTH_SPIRIT_STONE_CALLER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EarthSpiritStoneCallerValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `polarization_distance`.
+    pub polarization_distance: Lv,
+    /// `vision_radius`.
+    pub vision_radius: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `rolling_offset_distance`.
+    pub rolling_offset_distance: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+    /// `is_stepping_stone`.
+    pub is_stepping_stone: Lv,
+    /// `attack_damage_per_stone`.
+    pub attack_damage_per_stone: Lv,
+    /// `attack_damage_per_stone_used`.
+    pub attack_damage_per_stone_used: Lv,
+    /// `buff_duration`.
+    pub buff_duration: Lv,
+}
+
+/// The values of [`EARTH_SPIRIT_STONE_CALLER`].
+pub const EARTH_SPIRIT_STONE_CALLER_V: EarthSpiritStoneCallerValues =
+    EarthSpiritStoneCallerValues {
+        duration: Lv::plain(&EARTH_SPIRIT_STONE_CALLER.values[0]),
+        polarization_distance: Lv::plain(&EARTH_SPIRIT_STONE_CALLER.values[1]),
+        vision_radius: Lv::plain(&EARTH_SPIRIT_STONE_CALLER.values[2]),
+        ability_charges: Lv::new(&EARTH_SPIRIT_STONE_CALLER.values[3], &[R::HeroLevel]),
+        rolling_offset_distance: Lv::plain(&EARTH_SPIRIT_STONE_CALLER.values[4]),
+        ability_charge_restore_time: Lv::plain(&EARTH_SPIRIT_STONE_CALLER.values[5]),
+        is_stepping_stone: Lv::plain(&EARTH_SPIRIT_STONE_CALLER.values[6]),
+        attack_damage_per_stone: Lv::plain(&EARTH_SPIRIT_STONE_CALLER.values[7]),
+        attack_damage_per_stone_used: Lv::plain(&EARTH_SPIRIT_STONE_CALLER.values[8]),
+        buff_duration: Lv::plain(&EARTH_SPIRIT_STONE_CALLER.values[9]),
+    };
+
 pub const EARTH_SPIRIT_PETRIFY: AbilityData = AbilityData {
     key: "earth_spirit_petrify",
     behavior: B::UNIT_TARGET.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
@@ -271,6 +464,27 @@ pub const EARTH_SPIRIT_PETRIFY: AbilityData = AbilityData {
         V::plain("ally_cast_range", &[D::of("500")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`EARTH_SPIRIT_PETRIFY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EarthSpiritPetrifyValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `aoe`.
+    pub aoe: Lv,
+    /// `ally_cast_range`.
+    pub ally_cast_range: Lv,
+}
+
+/// The values of [`EARTH_SPIRIT_PETRIFY`].
+pub const EARTH_SPIRIT_PETRIFY_V: EarthSpiritPetrifyValues = EarthSpiritPetrifyValues {
+    duration: Lv::plain(&EARTH_SPIRIT_PETRIFY.values[0]),
+    damage: Lv::plain(&EARTH_SPIRIT_PETRIFY.values[1]),
+    aoe: Lv::plain(&EARTH_SPIRIT_PETRIFY.values[2]),
+    ally_cast_range: Lv::plain(&EARTH_SPIRIT_PETRIFY.values[3]),
 };
 
 pub const EARTH_SPIRIT_MAGNETIZE: AbilityData = AbilityData {
@@ -315,6 +529,60 @@ pub const EARTH_SPIRIT_MAGNETIZE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`EARTH_SPIRIT_MAGNETIZE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EarthSpiritMagnetizeValues {
+    /// `cast_radius`.
+    pub cast_radius: Lv,
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `damage_duration`.
+    pub damage_duration: Lv,
+    /// `rock_search_radius`.
+    pub rock_search_radius: Lv,
+    /// `rock_explosion_radius`.
+    pub rock_explosion_radius: Lv,
+    /// `damage_interval`.
+    pub damage_interval: Lv,
+    /// `rock_explosion_delay`.
+    pub rock_explosion_delay: Lv,
+    /// `silence_duration`.
+    pub silence_duration: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `magnetized_rocks_buff_self`.
+    pub magnetized_rocks_buff_self: Lv,
+    /// `magnetized_rocks_buff_self_duration`.
+    pub magnetized_rocks_buff_self_duration: Lv,
+    /// `magnetized_rocks_bonus_self_damage`.
+    pub magnetized_rocks_bonus_self_damage: Lv,
+    /// `magnetize_self`.
+    pub magnetize_self: Lv,
+}
+
+/// The values of [`EARTH_SPIRIT_MAGNETIZE`].
+pub const EARTH_SPIRIT_MAGNETIZE_V: EarthSpiritMagnetizeValues = EarthSpiritMagnetizeValues {
+    cast_radius: Lv::plain(&EARTH_SPIRIT_MAGNETIZE.values[0]),
+    damage_per_second: Lv::new(
+        &EARTH_SPIRIT_MAGNETIZE.values[1],
+        &[R::talent(5, "special_bonus_unique_earth_spirit_8")],
+    ),
+    damage_duration: Lv::plain(&EARTH_SPIRIT_MAGNETIZE.values[2]),
+    rock_search_radius: Lv::plain(&EARTH_SPIRIT_MAGNETIZE.values[3]),
+    rock_explosion_radius: Lv::plain(&EARTH_SPIRIT_MAGNETIZE.values[4]),
+    damage_interval: Lv::plain(&EARTH_SPIRIT_MAGNETIZE.values[5]),
+    rock_explosion_delay: Lv::plain(&EARTH_SPIRIT_MAGNETIZE.values[6]),
+    silence_duration: Lv::plain(&EARTH_SPIRIT_MAGNETIZE.values[7]),
+    slow_duration: Lv::plain(&EARTH_SPIRIT_MAGNETIZE.values[8]),
+    magnetized_rocks_buff_self: Lv::plain(&EARTH_SPIRIT_MAGNETIZE.values[9]),
+    magnetized_rocks_buff_self_duration: Lv::plain(&EARTH_SPIRIT_MAGNETIZE.values[10]),
+    magnetized_rocks_bonus_self_damage: Lv::plain(&EARTH_SPIRIT_MAGNETIZE.values[11]),
+    magnetize_self: Lv::new(
+        &EARTH_SPIRIT_MAGNETIZE.values[12],
+        &[R::talent(7, "special_bonus_unique_earth_spirit_2")],
+    ),
 };
 
 /// Every slotted ability row for `npc_dota_hero_earth_spirit`.

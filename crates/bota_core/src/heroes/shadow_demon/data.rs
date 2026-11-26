@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_SHADOW_DEMON: HeroData = HeroData {
@@ -124,6 +124,60 @@ pub const SHADOW_DEMON_DISRUPTION: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SHADOW_DEMON_DISRUPTION`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ShadowDemonDisruptionValues {
+    /// `disruption_duration`.
+    pub disruption_duration: Lv,
+    /// `illusion_duration`.
+    pub illusion_duration: Lv,
+    /// `illusion_outgoing_damage`.
+    pub illusion_outgoing_damage: Lv,
+    /// `illusion_outgoing_tooltip`.
+    pub illusion_outgoing_tooltip: Lv,
+    /// `illusion_flat_damage`.
+    pub illusion_flat_damage: Lv,
+    /// `illusion_incoming_damage`.
+    pub illusion_incoming_damage: Lv,
+    /// `tooltip_total_illusion_incoming_damage`.
+    pub tooltip_total_illusion_incoming_damage: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+    /// `illusion_bounty_base`.
+    pub illusion_bounty_base: Lv,
+    /// `illusion_bounty_growth`.
+    pub illusion_bounty_growth: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`SHADOW_DEMON_DISRUPTION`].
+pub const SHADOW_DEMON_DISRUPTION_V: ShadowDemonDisruptionValues = ShadowDemonDisruptionValues {
+    disruption_duration: Lv::plain(&SHADOW_DEMON_DISRUPTION.values[0]),
+    illusion_duration: Lv::plain(&SHADOW_DEMON_DISRUPTION.values[1]),
+    illusion_outgoing_damage: Lv::plain(&SHADOW_DEMON_DISRUPTION.values[2]),
+    illusion_outgoing_tooltip: Lv::plain(&SHADOW_DEMON_DISRUPTION.values[3]),
+    illusion_flat_damage: Lv::plain(&SHADOW_DEMON_DISRUPTION.values[4]),
+    illusion_incoming_damage: Lv::plain(&SHADOW_DEMON_DISRUPTION.values[5]),
+    tooltip_total_illusion_incoming_damage: Lv::plain(&SHADOW_DEMON_DISRUPTION.values[6]),
+    ability_cooldown: Lv::new(
+        &SHADOW_DEMON_DISRUPTION.values[7],
+        &[R::talent(6, "special_bonus_unique_shadow_demon_7")],
+    ),
+    ability_charges: Lv::new(
+        &SHADOW_DEMON_DISRUPTION.values[8],
+        &[R::talent(6, "special_bonus_unique_shadow_demon_7")],
+    ),
+    ability_charge_restore_time: Lv::plain(&SHADOW_DEMON_DISRUPTION.values[9]),
+    illusion_bounty_base: Lv::plain(&SHADOW_DEMON_DISRUPTION.values[10]),
+    illusion_bounty_growth: Lv::plain(&SHADOW_DEMON_DISRUPTION.values[11]),
+    ability_duration: Lv::plain(&SHADOW_DEMON_DISRUPTION.values[12]),
+};
+
 pub const SHADOW_DEMON_DISSEMINATE: AbilityData = AbilityData {
     key: "shadow_demon_disseminate",
     behavior: B::UNIT_TARGET.and(B::AOE),
@@ -161,6 +215,33 @@ pub const SHADOW_DEMON_DISSEMINATE: AbilityData = AbilityData {
         V::plain_aoe("radius", &[D::of("675")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SHADOW_DEMON_DISSEMINATE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ShadowDemonDisseminateValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `health_lost`.
+    pub health_lost: Lv,
+    /// `damage_reflection_pct`.
+    pub damage_reflection_pct: Lv,
+    /// `radius`.
+    pub radius: Lv,
+}
+
+/// The values of [`SHADOW_DEMON_DISSEMINATE`].
+pub const SHADOW_DEMON_DISSEMINATE_V: ShadowDemonDisseminateValues = ShadowDemonDisseminateValues {
+    duration: Lv::plain(&SHADOW_DEMON_DISSEMINATE.values[0]),
+    health_lost: Lv::plain(&SHADOW_DEMON_DISSEMINATE.values[1]),
+    damage_reflection_pct: Lv::new(
+        &SHADOW_DEMON_DISSEMINATE.values[2],
+        &[R::talent(
+            5,
+            "special_bonus_unique_shadow_demon_disseminate_damage",
+        )],
+    ),
+    radius: Lv::plain(&SHADOW_DEMON_DISSEMINATE.values[3]),
 };
 
 pub const SHADOW_DEMON_SHADOW_POISON: AbilityData = AbilityData {
@@ -215,6 +296,55 @@ pub const SHADOW_DEMON_SHADOW_POISON: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SHADOW_DEMON_SHADOW_POISON`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ShadowDemonShadowPoisonValues {
+    /// `stack_damage`.
+    pub stack_damage: Lv,
+    /// `max_multiply_stacks`.
+    pub max_multiply_stacks: Lv,
+    /// `bonus_stack_damage`.
+    pub bonus_stack_damage: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `vision_radius`.
+    pub vision_radius: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `hit_damage`.
+    pub hit_damage: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`SHADOW_DEMON_SHADOW_POISON`].
+pub const SHADOW_DEMON_SHADOW_POISON_V: ShadowDemonShadowPoisonValues =
+    ShadowDemonShadowPoisonValues {
+        stack_damage: Lv::new(
+            &SHADOW_DEMON_SHADOW_POISON.values[0],
+            &[R::talent(1, "special_bonus_unique_shadow_demon_4")],
+        ),
+        max_multiply_stacks: Lv::plain(&SHADOW_DEMON_SHADOW_POISON.values[1]),
+        bonus_stack_damage: Lv::new(
+            &SHADOW_DEMON_SHADOW_POISON.values[2],
+            &[R::talent(1, "special_bonus_unique_shadow_demon_4")],
+        ),
+        radius: Lv::plain(&SHADOW_DEMON_SHADOW_POISON.values[3]),
+        vision_radius: Lv::plain(&SHADOW_DEMON_SHADOW_POISON.values[4]),
+        speed: Lv::plain(&SHADOW_DEMON_SHADOW_POISON.values[5]),
+        hit_damage: Lv::new(
+            &SHADOW_DEMON_SHADOW_POISON.values[6],
+            &[R::talent(1, "special_bonus_unique_shadow_demon_4")],
+        ),
+        ability_cooldown: Lv::new(
+            &SHADOW_DEMON_SHADOW_POISON.values[7],
+            &[R::talent(2, "special_bonus_unique_shadow_demon_3")],
+        ),
+        ability_duration: Lv::plain(&SHADOW_DEMON_SHADOW_POISON.values[8]),
+    };
+
 pub const SHADOW_DEMON_SHADOW_POISON_RELEASE: AbilityData = AbilityData {
     key: "shadow_demon_shadow_poison_release",
     behavior: B::NO_TARGET.and(B::NOT_LEARNABLE).and(B::IGNORE_BACKSWING),
@@ -243,6 +373,22 @@ pub const SHADOW_DEMON_DEMONIC_CLEANSE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`SHADOW_DEMON_DEMONIC_CLEANSE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ShadowDemonDemonicCleanseValues {
+    /// `purge_damage`.
+    pub purge_damage: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`SHADOW_DEMON_DEMONIC_CLEANSE`].
+pub const SHADOW_DEMON_DEMONIC_CLEANSE_V: ShadowDemonDemonicCleanseValues =
+    ShadowDemonDemonicCleanseValues {
+        purge_damage: Lv::plain(&SHADOW_DEMON_DEMONIC_CLEANSE.values[0]),
+        ability_duration: Lv::plain(&SHADOW_DEMON_DEMONIC_CLEANSE.values[1]),
+    };
 
 pub const SHADOW_DEMON_DEMONIC_PURGE: AbilityData = AbilityData {
     key: "shadow_demon_demonic_purge",
@@ -303,6 +449,55 @@ pub const SHADOW_DEMON_DEMONIC_PURGE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SHADOW_DEMON_DEMONIC_PURGE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ShadowDemonDemonicPurgeValues {
+    /// `purge_damage`.
+    pub purge_damage: Lv,
+    /// `max_charges`.
+    pub max_charges: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `charge_restore_time`.
+    pub charge_restore_time: Lv,
+    /// `max_slow`.
+    pub max_slow: Lv,
+    /// `min_slow`.
+    pub min_slow: Lv,
+    /// `apply_poison_stacks`.
+    pub apply_poison_stacks: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`SHADOW_DEMON_DEMONIC_PURGE`].
+pub const SHADOW_DEMON_DEMONIC_PURGE_V: ShadowDemonDemonicPurgeValues =
+    ShadowDemonDemonicPurgeValues {
+        purge_damage: Lv::plain(&SHADOW_DEMON_DEMONIC_PURGE.values[0]),
+        max_charges: Lv::new(&SHADOW_DEMON_DEMONIC_PURGE.values[1], &[R::Scepter]),
+        ability_cooldown: Lv::new(
+            &SHADOW_DEMON_DEMONIC_PURGE.values[2],
+            &[R::talent(4, "special_bonus_unique_shadow_demon_9")],
+        ),
+        charge_restore_time: Lv::new(
+            &SHADOW_DEMON_DEMONIC_PURGE.values[3],
+            &[
+                R::Scepter,
+                R::talent(4, "special_bonus_unique_shadow_demon_9"),
+            ],
+        ),
+        max_slow: Lv::plain(&SHADOW_DEMON_DEMONIC_PURGE.values[4]),
+        min_slow: Lv::plain(&SHADOW_DEMON_DEMONIC_PURGE.values[5]),
+        apply_poison_stacks: Lv::new(
+            &SHADOW_DEMON_DEMONIC_PURGE.values[6],
+            &[R::talent(
+                7,
+                "special_bonus_unique_shadow_demon_purge_poison",
+            )],
+        ),
+        ability_duration: Lv::plain(&SHADOW_DEMON_DEMONIC_PURGE.values[7]),
+    };
+
 pub const SHADOW_DEMON_MENACE: AbilityData = AbilityData {
     key: "shadow_demon_menace",
     behavior: B::HIDDEN.and(B::PASSIVE).and(B::FORCE_NO_INNATE_UI),
@@ -325,6 +520,21 @@ pub const SHADOW_DEMON_MENACE: AbilityData = AbilityData {
         V::plain("duration", &[D::of("8")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SHADOW_DEMON_MENACE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ShadowDemonMenaceValues {
+    /// `stack`.
+    pub stack: Lv,
+    /// `duration`.
+    pub duration: Lv,
+}
+
+/// The values of [`SHADOW_DEMON_MENACE`].
+pub const SHADOW_DEMON_MENACE_V: ShadowDemonMenaceValues = ShadowDemonMenaceValues {
+    stack: Lv::new(&SHADOW_DEMON_MENACE.values[0], &[R::HeroLevel]),
+    duration: Lv::plain(&SHADOW_DEMON_MENACE.values[1]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_shadow_demon`.

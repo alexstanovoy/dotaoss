@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_LIFE_STEALER: HeroData = HeroData {
@@ -95,6 +95,42 @@ pub const LIFE_STEALER_RAGE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LIFE_STEALER_RAGE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LifeStealerRageValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `magic_resist`.
+    pub magic_resist: Lv,
+    /// `status_resist`.
+    pub status_resist: Lv,
+    /// `debuff_immunity`.
+    pub debuff_immunity: Lv,
+    /// `movespeed_bonus`.
+    pub movespeed_bonus: Lv,
+    /// `bonus_armor`.
+    pub bonus_armor: Lv,
+}
+
+/// The values of [`LIFE_STEALER_RAGE`].
+pub const LIFE_STEALER_RAGE_V: LifeStealerRageValues = LifeStealerRageValues {
+    duration: Lv::new(
+        &LIFE_STEALER_RAGE.values[0],
+        &[R::talent(6, "special_bonus_unique_lifestealer")],
+    ),
+    magic_resist: Lv::plain(&LIFE_STEALER_RAGE.values[1]),
+    status_resist: Lv::plain(&LIFE_STEALER_RAGE.values[2]),
+    debuff_immunity: Lv::plain(&LIFE_STEALER_RAGE.values[3]),
+    movespeed_bonus: Lv::new(
+        &LIFE_STEALER_RAGE.values[4],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_lifestealer_rage_movespeed",
+        )],
+    ),
+    bonus_armor: Lv::plain(&LIFE_STEALER_RAGE.values[5]),
+};
+
 pub const LIFE_STEALER_OPEN_WOUNDS: AbilityData = AbilityData {
     key: "life_stealer_open_wounds",
     behavior: B::UNIT_TARGET,
@@ -151,6 +187,48 @@ pub const LIFE_STEALER_OPEN_WOUNDS: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LIFE_STEALER_OPEN_WOUNDS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LifeStealerOpenWoundsValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `slow_steps`.
+    pub slow_steps: Lv,
+    /// `heal_percent`.
+    pub heal_percent: Lv,
+    /// `max_health_as_damage_pct`.
+    pub max_health_as_damage_pct: Lv,
+    /// `spread_radius`.
+    pub spread_radius: Lv,
+    /// `slow_step_pct_of_max`.
+    pub slow_step_pct_of_max: Lv,
+    /// `slow_tooltip`.
+    pub slow_tooltip: Lv,
+    /// `reset_cooldown_on_kill`.
+    pub reset_cooldown_on_kill: Lv,
+    /// `attack_speed_on_target`.
+    pub attack_speed_on_target: Lv,
+}
+
+/// The values of [`LIFE_STEALER_OPEN_WOUNDS`].
+pub const LIFE_STEALER_OPEN_WOUNDS_V: LifeStealerOpenWoundsValues = LifeStealerOpenWoundsValues {
+    duration: Lv::plain(&LIFE_STEALER_OPEN_WOUNDS.values[0]),
+    slow_steps: Lv::plain(&LIFE_STEALER_OPEN_WOUNDS.values[1]),
+    heal_percent: Lv::new(
+        &LIFE_STEALER_OPEN_WOUNDS.values[2],
+        &[R::talent(4, "special_bonus_unique_lifestealer_6")],
+    ),
+    max_health_as_damage_pct: Lv::plain(&LIFE_STEALER_OPEN_WOUNDS.values[3]),
+    spread_radius: Lv::plain(&LIFE_STEALER_OPEN_WOUNDS.values[4]),
+    slow_step_pct_of_max: Lv::plain(&LIFE_STEALER_OPEN_WOUNDS.values[5]),
+    slow_tooltip: Lv::plain(&LIFE_STEALER_OPEN_WOUNDS.values[6]),
+    reset_cooldown_on_kill: Lv::plain(&LIFE_STEALER_OPEN_WOUNDS.values[7]),
+    attack_speed_on_target: Lv::new(
+        &LIFE_STEALER_OPEN_WOUNDS.values[8],
+        &[R::talent(2, "special_bonus_unique_lifestealer_4")],
+    ),
+};
+
 pub const LIFE_STEALER_FEAST: AbilityData = AbilityData {
     key: "life_stealer_feast",
     behavior: B::PASSIVE,
@@ -181,6 +259,39 @@ pub const LIFE_STEALER_FEAST: AbilityData = AbilityData {
         V::plain("bonus_hp_per_creep_num_required", &[D::of("1")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`LIFE_STEALER_FEAST`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LifeStealerFeastValues {
+    /// `hp_leech_percent`.
+    pub hp_leech_percent: Lv,
+    /// `hp_damage_percent`.
+    pub hp_damage_percent: Lv,
+    /// `creep_deny_percent`.
+    pub creep_deny_percent: Lv,
+    /// `bonus_hp_per_hero`.
+    pub bonus_hp_per_hero: Lv,
+    /// `bonus_hp_per_creep`.
+    pub bonus_hp_per_creep: Lv,
+    /// `bonus_hp_per_creep_num_required`.
+    pub bonus_hp_per_creep_num_required: Lv,
+}
+
+/// The values of [`LIFE_STEALER_FEAST`].
+pub const LIFE_STEALER_FEAST_V: LifeStealerFeastValues = LifeStealerFeastValues {
+    hp_leech_percent: Lv::new(
+        &LIFE_STEALER_FEAST.values[0],
+        &[R::talent(7, "special_bonus_unique_lifestealer_3")],
+    ),
+    hp_damage_percent: Lv::new(
+        &LIFE_STEALER_FEAST.values[1],
+        &[R::talent(7, "special_bonus_unique_lifestealer_3")],
+    ),
+    creep_deny_percent: Lv::plain(&LIFE_STEALER_FEAST.values[2]),
+    bonus_hp_per_hero: Lv::plain(&LIFE_STEALER_FEAST.values[3]),
+    bonus_hp_per_creep: Lv::plain(&LIFE_STEALER_FEAST.values[4]),
+    bonus_hp_per_creep_num_required: Lv::plain(&LIFE_STEALER_FEAST.values[5]),
 };
 
 pub const LIFE_STEALER_GHOUL_FRENZY: AbilityData = AbilityData {
@@ -222,6 +333,22 @@ pub const LIFE_STEALER_GHOUL_FRENZY: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`LIFE_STEALER_GHOUL_FRENZY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LifeStealerGhoulFrenzyValues {
+    /// `movement_speed_bonus`.
+    pub movement_speed_bonus: Lv,
+    /// `attack_speed_bonus`.
+    pub attack_speed_bonus: Lv,
+}
+
+/// The values of [`LIFE_STEALER_GHOUL_FRENZY`].
+pub const LIFE_STEALER_GHOUL_FRENZY_V: LifeStealerGhoulFrenzyValues =
+    LifeStealerGhoulFrenzyValues {
+        movement_speed_bonus: Lv::new(&LIFE_STEALER_GHOUL_FRENZY.values[0], &[R::HeroLevel]),
+        attack_speed_bonus: Lv::new(&LIFE_STEALER_GHOUL_FRENZY.values[1], &[R::HeroLevel]),
+    };
 
 pub const LIFE_STEALER_INFEST: AbilityData = AbilityData {
     key: "life_stealer_infest",
@@ -311,6 +438,75 @@ pub const LIFE_STEALER_INFEST: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`LIFE_STEALER_INFEST`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LifeStealerInfestValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `bonus_movement_speed`.
+    pub bonus_movement_speed: Lv,
+    /// `bonus_health`.
+    pub bonus_health: Lv,
+    /// `self_regen`.
+    pub self_regen: Lv,
+    /// `infest_duration_enemy`.
+    pub infest_duration_enemy: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `attack_rate_enemy`.
+    pub attack_rate_enemy: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `creep_max_hp_drain_pct_per_second`.
+    pub creep_max_hp_drain_pct_per_second: Lv,
+    /// `can_target_ancients`.
+    pub can_target_ancients: Lv,
+    /// `dot_damage_as_pct_of_damage_dealt`.
+    pub dot_damage_as_pct_of_damage_dealt: Lv,
+    /// `dot_duration`.
+    pub dot_duration: Lv,
+    /// `dot_tick_interval`.
+    pub dot_tick_interval: Lv,
+}
+
+/// The values of [`LIFE_STEALER_INFEST`].
+pub const LIFE_STEALER_INFEST_V: LifeStealerInfestValues = LifeStealerInfestValues {
+    radius: Lv::plain(&LIFE_STEALER_INFEST.values[0]),
+    damage: Lv::new(
+        &LIFE_STEALER_INFEST.values[1],
+        &[R::talent(
+            3,
+            "special_bonus_unique_lifestealer_infest_damage",
+        )],
+    ),
+    bonus_movement_speed: Lv::new(
+        &LIFE_STEALER_INFEST.values[2],
+        &[R::talent(
+            5,
+            "special_bonus_unique_lifestealer_infest_target_bonus",
+        )],
+    ),
+    bonus_health: Lv::new(
+        &LIFE_STEALER_INFEST.values[3],
+        &[R::talent(
+            5,
+            "special_bonus_unique_lifestealer_infest_target_bonus",
+        )],
+    ),
+    self_regen: Lv::new(&LIFE_STEALER_INFEST.values[4], &[R::Scepter]),
+    infest_duration_enemy: Lv::new(&LIFE_STEALER_INFEST.values[5], &[R::Scepter]),
+    ability_cast_range: Lv::new(&LIFE_STEALER_INFEST.values[6], &[R::Scepter]),
+    attack_rate_enemy: Lv::new(&LIFE_STEALER_INFEST.values[7], &[R::Scepter]),
+    ability_cooldown: Lv::new(&LIFE_STEALER_INFEST.values[8], &[R::Scepter]),
+    creep_max_hp_drain_pct_per_second: Lv::plain(&LIFE_STEALER_INFEST.values[9]),
+    can_target_ancients: Lv::plain(&LIFE_STEALER_INFEST.values[10]),
+    dot_damage_as_pct_of_damage_dealt: Lv::new(&LIFE_STEALER_INFEST.values[11], &[R::Shard]),
+    dot_duration: Lv::new(&LIFE_STEALER_INFEST.values[12], &[R::Shard]),
+    dot_tick_interval: Lv::new(&LIFE_STEALER_INFEST.values[13], &[R::Shard]),
 };
 
 pub const LIFE_STEALER_CONSUME: AbilityData = AbilityData {

@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_SHADOW_SHAMAN: HeroData = HeroData {
@@ -103,6 +103,34 @@ pub const SHADOW_SHAMAN_ETHER_SHOCK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SHADOW_SHAMAN_ETHER_SHOCK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ShadowShamanEtherShockValues {
+    /// `start_radius`.
+    pub start_radius: Lv,
+    /// `end_radius`.
+    pub end_radius: Lv,
+    /// `end_distance`.
+    pub end_distance: Lv,
+    /// `targets`.
+    pub targets: Lv,
+    /// `damage`.
+    pub damage: Lv,
+}
+
+/// The values of [`SHADOW_SHAMAN_ETHER_SHOCK`].
+pub const SHADOW_SHAMAN_ETHER_SHOCK_V: ShadowShamanEtherShockValues =
+    ShadowShamanEtherShockValues {
+        start_radius: Lv::plain(&SHADOW_SHAMAN_ETHER_SHOCK.values[0]),
+        end_radius: Lv::plain(&SHADOW_SHAMAN_ETHER_SHOCK.values[1]),
+        end_distance: Lv::plain(&SHADOW_SHAMAN_ETHER_SHOCK.values[2]),
+        targets: Lv::plain(&SHADOW_SHAMAN_ETHER_SHOCK.values[3]),
+        damage: Lv::new(
+            &SHADOW_SHAMAN_ETHER_SHOCK.values[4],
+            &[R::talent(7, "special_bonus_unique_shadow_shaman_3")],
+        ),
+    };
+
 pub const SHADOW_SHAMAN_VOODOO: AbilityData = AbilityData {
     key: "shadow_shaman_voodoo",
     behavior: B::UNIT_TARGET,
@@ -135,6 +163,30 @@ pub const SHADOW_SHAMAN_VOODOO: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SHADOW_SHAMAN_VOODOO`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ShadowShamanVoodooValues {
+    /// `movespeed`.
+    pub movespeed: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `damage_amp`.
+    pub damage_amp: Lv,
+}
+
+/// The values of [`SHADOW_SHAMAN_VOODOO`].
+pub const SHADOW_SHAMAN_VOODOO_V: ShadowShamanVoodooValues = ShadowShamanVoodooValues {
+    movespeed: Lv::plain(&SHADOW_SHAMAN_VOODOO.values[0]),
+    duration: Lv::plain(&SHADOW_SHAMAN_VOODOO.values[1]),
+    damage_amp: Lv::new(
+        &SHADOW_SHAMAN_VOODOO.values[2],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_shadow_shaman_hex_damage_amp",
+        )],
+    ),
 };
 
 pub const SHADOW_SHAMAN_SHACKLES: AbilityData = AbilityData {
@@ -229,6 +281,63 @@ pub const SHADOW_SHAMAN_SHACKLES: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SHADOW_SHAMAN_SHACKLES`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ShadowShamanShacklesValues {
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `tick_interval`.
+    pub tick_interval: Lv,
+    /// `total_damage`.
+    pub total_damage: Lv,
+    /// `channel_time`.
+    pub channel_time: Lv,
+    /// `ward_linger_duration`.
+    pub ward_linger_duration: Lv,
+    /// `bonus_targets`.
+    pub bonus_targets: Lv,
+    /// `bonus_targets_search_range`.
+    pub bonus_targets_search_range: Lv,
+    /// `bonus_target_channel_time_pct`.
+    pub bonus_target_channel_time_pct: Lv,
+    /// `heal_percentage`.
+    pub heal_percentage: Lv,
+    /// `scepter_shock_pct`.
+    pub scepter_shock_pct: Lv,
+    /// `scepter_shock_radius`.
+    pub scepter_shock_radius: Lv,
+    /// `scepter_shock_interval`.
+    pub scepter_shock_interval: Lv,
+    /// `alt_cast_on_allies`.
+    pub alt_cast_on_allies: Lv,
+    /// `ally_break_range`.
+    pub ally_break_range: Lv,
+}
+
+/// The values of [`SHADOW_SHAMAN_SHACKLES`].
+pub const SHADOW_SHAMAN_SHACKLES_V: ShadowShamanShacklesValues = ShadowShamanShacklesValues {
+    ability_cast_range: Lv::new(&SHADOW_SHAMAN_SHACKLES.values[0], &[R::Scepter]),
+    tick_interval: Lv::plain(&SHADOW_SHAMAN_SHACKLES.values[1]),
+    total_damage: Lv::new(
+        &SHADOW_SHAMAN_SHACKLES.values[2],
+        &[R::talent(1, "special_bonus_unique_shadow_shaman_6")],
+    ),
+    channel_time: Lv::new(
+        &SHADOW_SHAMAN_SHACKLES.values[3],
+        &[R::talent(5, "special_bonus_unique_shadow_shaman_2")],
+    ),
+    ward_linger_duration: Lv::new(&SHADOW_SHAMAN_SHACKLES.values[4], &[R::Scepter]),
+    bonus_targets: Lv::plain(&SHADOW_SHAMAN_SHACKLES.values[5]),
+    bonus_targets_search_range: Lv::plain(&SHADOW_SHAMAN_SHACKLES.values[6]),
+    bonus_target_channel_time_pct: Lv::plain(&SHADOW_SHAMAN_SHACKLES.values[7]),
+    heal_percentage: Lv::plain(&SHADOW_SHAMAN_SHACKLES.values[8]),
+    scepter_shock_pct: Lv::new(&SHADOW_SHAMAN_SHACKLES.values[9], &[R::Scepter]),
+    scepter_shock_radius: Lv::new(&SHADOW_SHAMAN_SHACKLES.values[10], &[R::Scepter]),
+    scepter_shock_interval: Lv::new(&SHADOW_SHAMAN_SHACKLES.values[11], &[R::Scepter]),
+    alt_cast_on_allies: Lv::new(&SHADOW_SHAMAN_SHACKLES.values[12], &[R::Scepter]),
+    ally_break_range: Lv::new(&SHADOW_SHAMAN_SHACKLES.values[13], &[R::Scepter]),
+};
+
 pub const SHADOW_SHAMAN_FOWL_PLAY: AbilityData = AbilityData {
     key: "shadow_shaman_fowl_play",
     behavior: B::PASSIVE,
@@ -259,6 +368,39 @@ pub const SHADOW_SHAMAN_FOWL_PLAY: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SHADOW_SHAMAN_FOWL_PLAY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ShadowShamanFowlPlayValues {
+    /// `hex_duration`.
+    pub hex_duration: Lv,
+    /// `movespeed_bonus_pct`.
+    pub movespeed_bonus_pct: Lv,
+    /// `total_chickens`.
+    pub total_chickens: Lv,
+    /// `damage_reduction_duration`.
+    pub damage_reduction_duration: Lv,
+    /// `damage_reduction_pct`.
+    pub damage_reduction_pct: Lv,
+    /// `levels_per_chicken`.
+    pub levels_per_chicken: Lv,
+    /// `invuln_duration`.
+    pub invuln_duration: Lv,
+    /// `ally_chicken_images_take_damage_percent`.
+    pub ally_chicken_images_take_damage_percent: Lv,
+}
+
+/// The values of [`SHADOW_SHAMAN_FOWL_PLAY`].
+pub const SHADOW_SHAMAN_FOWL_PLAY_V: ShadowShamanFowlPlayValues = ShadowShamanFowlPlayValues {
+    hex_duration: Lv::plain(&SHADOW_SHAMAN_FOWL_PLAY.values[0]),
+    movespeed_bonus_pct: Lv::new(&SHADOW_SHAMAN_FOWL_PLAY.values[1], &[R::HeroLevel]),
+    total_chickens: Lv::plain(&SHADOW_SHAMAN_FOWL_PLAY.values[2]),
+    damage_reduction_duration: Lv::plain(&SHADOW_SHAMAN_FOWL_PLAY.values[3]),
+    damage_reduction_pct: Lv::plain(&SHADOW_SHAMAN_FOWL_PLAY.values[4]),
+    levels_per_chicken: Lv::plain(&SHADOW_SHAMAN_FOWL_PLAY.values[5]),
+    invuln_duration: Lv::plain(&SHADOW_SHAMAN_FOWL_PLAY.values[6]),
+    ally_chicken_images_take_damage_percent: Lv::plain(&SHADOW_SHAMAN_FOWL_PLAY.values[7]),
+};
+
 pub const SHADOW_SHAMAN_URNACONDA: AbilityData = AbilityData {
     key: "shadow_shaman_urnaconda",
     behavior: B::POINT.and(B::AOE).and(B::NOT_LEARNABLE),
@@ -278,6 +420,30 @@ pub const SHADOW_SHAMAN_URNACONDA: AbilityData = AbilityData {
         V::plain("megaward_multiplier_tooltip", &[D::of("4")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SHADOW_SHAMAN_URNACONDA`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ShadowShamanUrnacondaValues {
+    /// `ward_duration`.
+    pub ward_duration: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `impact_radius`.
+    pub impact_radius: Lv,
+    /// `impact_damage`.
+    pub impact_damage: Lv,
+    /// `megaward_multiplier_tooltip`.
+    pub megaward_multiplier_tooltip: Lv,
+}
+
+/// The values of [`SHADOW_SHAMAN_URNACONDA`].
+pub const SHADOW_SHAMAN_URNACONDA_V: ShadowShamanUrnacondaValues = ShadowShamanUrnacondaValues {
+    ward_duration: Lv::plain(&SHADOW_SHAMAN_URNACONDA.values[0]),
+    speed: Lv::plain(&SHADOW_SHAMAN_URNACONDA.values[1]),
+    impact_radius: Lv::plain(&SHADOW_SHAMAN_URNACONDA.values[2]),
+    impact_damage: Lv::plain(&SHADOW_SHAMAN_URNACONDA.values[3]),
+    megaward_multiplier_tooltip: Lv::plain(&SHADOW_SHAMAN_URNACONDA.values[4]),
 };
 
 pub const SHADOW_SHAMAN_MASS_SERPENT_WARD: AbilityData = AbilityData {
@@ -350,6 +516,73 @@ pub const SHADOW_SHAMAN_MASS_SERPENT_WARD: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`SHADOW_SHAMAN_MASS_SERPENT_WARD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ShadowShamanMassSerpentWardValues {
+    /// `ward_count`.
+    pub ward_count: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `bonus_attack_range`.
+    pub bonus_attack_range: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `spawn_radius`.
+    pub spawn_radius: Lv,
+    /// `hits_to_destroy_tooltip`.
+    pub hits_to_destroy_tooltip: Lv,
+    /// `ward_health`.
+    pub ward_health: Lv,
+    /// `bonus_attack_targets`.
+    pub bonus_attack_targets: Lv,
+    /// `ward_damage_tooltip`.
+    pub ward_damage_tooltip: Lv,
+    /// `mega_ward_multiplier_damage`.
+    pub mega_ward_multiplier_damage: Lv,
+    /// `mega_ward_multiplier_health`.
+    pub mega_ward_multiplier_health: Lv,
+    /// `mega_ward_health_tooltip`.
+    pub mega_ward_health_tooltip: Lv,
+    /// `mega_ward_damage_tooltip`.
+    pub mega_ward_damage_tooltip: Lv,
+    /// `mega_ward_model_scale_multiplier`.
+    pub mega_ward_model_scale_multiplier: Lv,
+}
+
+/// The values of [`SHADOW_SHAMAN_MASS_SERPENT_WARD`].
+pub const SHADOW_SHAMAN_MASS_SERPENT_WARD_V: ShadowShamanMassSerpentWardValues =
+    ShadowShamanMassSerpentWardValues {
+        ward_count: Lv::plain(&SHADOW_SHAMAN_MASS_SERPENT_WARD.values[0]),
+        bonus_damage: Lv::plain(&SHADOW_SHAMAN_MASS_SERPENT_WARD.values[1]),
+        bonus_attack_range: Lv::new(
+            &SHADOW_SHAMAN_MASS_SERPENT_WARD.values[2],
+            &[R::talent(3, "special_bonus_unique_shadow_shaman_8")],
+        ),
+        duration: Lv::plain(&SHADOW_SHAMAN_MASS_SERPENT_WARD.values[3]),
+        spawn_radius: Lv::plain(&SHADOW_SHAMAN_MASS_SERPENT_WARD.values[4]),
+        hits_to_destroy_tooltip: Lv::new(
+            &SHADOW_SHAMAN_MASS_SERPENT_WARD.values[5],
+            &[R::talent(4, "special_bonus_unique_shadow_shaman_1")],
+        ),
+        ward_health: Lv::new(
+            &SHADOW_SHAMAN_MASS_SERPENT_WARD.values[6],
+            &[R::talent(4, "special_bonus_unique_shadow_shaman_1")],
+        ),
+        bonus_attack_targets: Lv::new(
+            &SHADOW_SHAMAN_MASS_SERPENT_WARD.values[7],
+            &[R::talent(6, "special_bonus_unique_shadow_shaman_4")],
+        ),
+        ward_damage_tooltip: Lv::plain(&SHADOW_SHAMAN_MASS_SERPENT_WARD.values[8]),
+        mega_ward_multiplier_damage: Lv::plain(&SHADOW_SHAMAN_MASS_SERPENT_WARD.values[9]),
+        mega_ward_multiplier_health: Lv::plain(&SHADOW_SHAMAN_MASS_SERPENT_WARD.values[10]),
+        mega_ward_health_tooltip: Lv::new(
+            &SHADOW_SHAMAN_MASS_SERPENT_WARD.values[11],
+            &[R::talent(4, "special_bonus_unique_shadow_shaman_1")],
+        ),
+        mega_ward_damage_tooltip: Lv::plain(&SHADOW_SHAMAN_MASS_SERPENT_WARD.values[12]),
+        mega_ward_model_scale_multiplier: Lv::plain(&SHADOW_SHAMAN_MASS_SERPENT_WARD.values[13]),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_shadow_shaman`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

@@ -84,7 +84,7 @@ fn header(build: &str) -> String {
         }
     }
     out.push_str(
-        "\nuse bota_proto::ItemId;\n\nuse crate::{Behavior as B, Dec as D, Dispel, Immunity, ItemData, ItemLimits, Ms, StockData};\n",
+        "\nuse bota_proto::ItemId;\n\nuse crate::{Behavior as B, Dec as D, Dispel, Immunity, ItemData, ItemLimits, Ms, StockData, TargetFlags as F, TargetTeam, UnitTargets as T};\n",
     );
     out
 }
@@ -299,6 +299,7 @@ fn write_row(out: &mut String, entry: &Registered, row: &Item, builds: &[Vec<u16
     if let Some(name) = &row.shared_cooldown {
         let _ = writeln!(out, "    shared_cooldown: Some(\"{name}\"),");
     }
+    write_targeting(out, row);
     if !row.values.is_empty() {
         out.push_str("    values: &[\n");
         for (name, levels) in &row.values {
@@ -311,6 +312,32 @@ fn write_row(out: &mut String, entry: &Registered, row: &Item, builds: &[Vec<u16
         out.push_str("    ],\n");
     }
     out.push_str("    ..ItemData::DEFAULT\n};\n");
+}
+
+/// The rows' `target_team`, `target_types` and `target_flags`, each only where the item has one.
+fn write_targeting(out: &mut String, row: &Item) {
+    let flags = |names: &[&str], prefix: &str| -> String {
+        let rest: String = names[1..]
+            .iter()
+            .map(|f| format!(".and({prefix}::{f})"))
+            .collect();
+        format!("{prefix}::{}{rest}", names[0])
+    };
+    if let Some(team) = row.target_team {
+        let team = match team {
+            "ENEMY" => "Enemy",
+            "FRIENDLY" => "Friendly",
+            "CUSTOM" => "Custom",
+            _ => "Both",
+        };
+        let _ = writeln!(out, "    target_team: Some(TargetTeam::{team}),");
+    }
+    if !row.target_types.is_empty() {
+        let _ = writeln!(out, "    target_types: {},", flags(&row.target_types, "T"));
+    }
+    if !row.target_flags.is_empty() {
+        let _ = writeln!(out, "    target_flags: {},", flags(&row.target_flags, "F"));
+    }
 }
 
 /// Seconds as a script writes them.

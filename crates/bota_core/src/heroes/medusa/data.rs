@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_MEDUSA: HeroData = HeroData {
@@ -101,6 +101,36 @@ pub const MEDUSA_SPLIT_SHOT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MEDUSA_SPLIT_SHOT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MedusaSplitShotValues {
+    /// `damage_modifier`.
+    pub damage_modifier: Lv,
+    /// `damage_modifier_tooltip`.
+    pub damage_modifier_tooltip: Lv,
+    /// `arrow_count`.
+    pub arrow_count: Lv,
+    /// `process_procs`.
+    pub process_procs: Lv,
+    /// `split_shot_bonus_range`.
+    pub split_shot_bonus_range: Lv,
+}
+
+/// The values of [`MEDUSA_SPLIT_SHOT`].
+pub const MEDUSA_SPLIT_SHOT_V: MedusaSplitShotValues = MedusaSplitShotValues {
+    damage_modifier: Lv::new(
+        &MEDUSA_SPLIT_SHOT.values[0],
+        &[R::talent(4, "special_bonus_unique_medusa_2")],
+    ),
+    damage_modifier_tooltip: Lv::new(
+        &MEDUSA_SPLIT_SHOT.values[1],
+        &[R::talent(4, "special_bonus_unique_medusa_2")],
+    ),
+    arrow_count: Lv::new(&MEDUSA_SPLIT_SHOT.values[2], &[R::Scepter]),
+    process_procs: Lv::new(&MEDUSA_SPLIT_SHOT.values[3], &[R::Scepter]),
+    split_shot_bonus_range: Lv::plain(&MEDUSA_SPLIT_SHOT.values[4]),
+};
+
 pub const MEDUSA_MYSTIC_SNAKE: AbilityData = AbilityData {
     key: "medusa_mystic_snake",
     behavior: B::UNIT_TARGET,
@@ -169,6 +199,72 @@ pub const MEDUSA_MYSTIC_SNAKE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MEDUSA_MYSTIC_SNAKE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MedusaMysticSnakeValues {
+    /// `AbilityCastPoint`.
+    pub ability_cast_point: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `snake_jumps`.
+    pub snake_jumps: Lv,
+    /// `jump_delay`.
+    pub jump_delay: Lv,
+    /// `snake_damage`.
+    pub snake_damage: Lv,
+    /// `snake_damage_pct`.
+    pub snake_damage_pct: Lv,
+    /// `snake_mana_steal`.
+    pub snake_mana_steal: Lv,
+    /// `snake_scale`.
+    pub snake_scale: Lv,
+    /// `initial_speed`.
+    pub initial_speed: Lv,
+    /// `return_speed`.
+    pub return_speed: Lv,
+    /// `stone_form_scepter_base`.
+    pub stone_form_scepter_base: Lv,
+    /// `stone_form_scepter_increment`.
+    pub stone_form_scepter_increment: Lv,
+    /// `movement_slow`.
+    pub movement_slow: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+}
+
+/// The values of [`MEDUSA_MYSTIC_SNAKE`].
+pub const MEDUSA_MYSTIC_SNAKE_V: MedusaMysticSnakeValues = MedusaMysticSnakeValues {
+    ability_cast_point: Lv::plain(&MEDUSA_MYSTIC_SNAKE.values[0]),
+    ability_cooldown: Lv::new(
+        &MEDUSA_MYSTIC_SNAKE.values[1],
+        &[R::talent(2, "special_bonus_unique_medusa_5")],
+    ),
+    radius: Lv::plain(&MEDUSA_MYSTIC_SNAKE.values[2]),
+    snake_jumps: Lv::new(
+        &MEDUSA_MYSTIC_SNAKE.values[3],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_medusa_3")],
+    ),
+    jump_delay: Lv::plain(&MEDUSA_MYSTIC_SNAKE.values[4]),
+    snake_damage: Lv::new(
+        &MEDUSA_MYSTIC_SNAKE.values[5],
+        &[R::talent(5, "special_bonus_unique_medusa_snake_damage")],
+    ),
+    snake_damage_pct: Lv::plain(&MEDUSA_MYSTIC_SNAKE.values[6]),
+    snake_mana_steal: Lv::new(
+        &MEDUSA_MYSTIC_SNAKE.values[7],
+        &[R::talent(5, "special_bonus_unique_medusa_snake_damage")],
+    ),
+    snake_scale: Lv::plain(&MEDUSA_MYSTIC_SNAKE.values[8]),
+    initial_speed: Lv::plain(&MEDUSA_MYSTIC_SNAKE.values[9]),
+    return_speed: Lv::plain(&MEDUSA_MYSTIC_SNAKE.values[10]),
+    stone_form_scepter_base: Lv::new(&MEDUSA_MYSTIC_SNAKE.values[11], &[R::Shard]),
+    stone_form_scepter_increment: Lv::new(&MEDUSA_MYSTIC_SNAKE.values[12], &[R::Scepter]),
+    movement_slow: Lv::plain(&MEDUSA_MYSTIC_SNAKE.values[13]),
+    slow_duration: Lv::plain(&MEDUSA_MYSTIC_SNAKE.values[14]),
+};
+
 pub const MEDUSA_GORGON_GRASP: AbilityData = AbilityData {
     key: "medusa_gorgon_grasp",
     behavior: B::AOE.and(B::POINT),
@@ -219,6 +315,57 @@ pub const MEDUSA_GORGON_GRASP: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MEDUSA_GORGON_GRASP`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MedusaGorgonGraspValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `radius_grow`.
+    pub radius_grow: Lv,
+    /// `delay`.
+    pub delay: Lv,
+    /// `volley_interval`.
+    pub volley_interval: Lv,
+    /// `volley_spread_pct`.
+    pub volley_spread_pct: Lv,
+    /// `volley_count`.
+    pub volley_count: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `damage_pers`.
+    pub damage_pers: Lv,
+    /// `damage_interval`.
+    pub damage_interval: Lv,
+}
+
+/// The values of [`MEDUSA_GORGON_GRASP`].
+pub const MEDUSA_GORGON_GRASP_V: MedusaGorgonGraspValues = MedusaGorgonGraspValues {
+    radius: Lv::new(
+        &MEDUSA_GORGON_GRASP.values[0],
+        &[R::talent(
+            3,
+            "special_bonus_unique_medusa_gorgons_grasp_radius",
+        )],
+    ),
+    radius_grow: Lv::plain(&MEDUSA_GORGON_GRASP.values[1]),
+    delay: Lv::plain(&MEDUSA_GORGON_GRASP.values[2]),
+    volley_interval: Lv::plain(&MEDUSA_GORGON_GRASP.values[3]),
+    volley_spread_pct: Lv::plain(&MEDUSA_GORGON_GRASP.values[4]),
+    volley_count: Lv::plain(&MEDUSA_GORGON_GRASP.values[5]),
+    duration: Lv::new(
+        &MEDUSA_GORGON_GRASP.values[6],
+        &[R::talent(
+            1,
+            "special_bonus_unique_medusa_gorgons_grasp_duration",
+        )],
+    ),
+    damage: Lv::plain(&MEDUSA_GORGON_GRASP.values[7]),
+    damage_pers: Lv::plain(&MEDUSA_GORGON_GRASP.values[8]),
+    damage_interval: Lv::plain(&MEDUSA_GORGON_GRASP.values[9]),
+};
+
 pub const MEDUSA_COLD_BLOODED: AbilityData = AbilityData {
     key: "medusa_cold_blooded",
     behavior: B::PASSIVE.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
@@ -234,6 +381,21 @@ pub const MEDUSA_COLD_BLOODED: AbilityData = AbilityData {
         V::plain("stone_form_scepter_base_tooltip", &[D::of("1")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`MEDUSA_COLD_BLOODED`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MedusaColdBloodedValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `stone_form_scepter_base_tooltip`.
+    pub stone_form_scepter_base_tooltip: Lv,
+}
+
+/// The values of [`MEDUSA_COLD_BLOODED`].
+pub const MEDUSA_COLD_BLOODED_V: MedusaColdBloodedValues = MedusaColdBloodedValues {
+    damage: Lv::plain(&MEDUSA_COLD_BLOODED.values[0]),
+    stone_form_scepter_base_tooltip: Lv::plain(&MEDUSA_COLD_BLOODED.values[1]),
 };
 
 pub const MEDUSA_MANA_SHIELD: AbilityData = AbilityData {
@@ -266,6 +428,48 @@ pub const MEDUSA_MANA_SHIELD: AbilityData = AbilityData {
         V::plain("min_duration", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`MEDUSA_MANA_SHIELD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MedusaManaShieldValues {
+    /// `damage_per_mana`.
+    pub damage_per_mana: Lv,
+    /// `illusion_percentage`.
+    pub illusion_percentage: Lv,
+    /// `absorption_pct`.
+    pub absorption_pct: Lv,
+    /// `aspd_increase_smoothness`.
+    pub aspd_increase_smoothness: Lv,
+    /// `aspd_increase_rate_pct`.
+    pub aspd_increase_rate_pct: Lv,
+    /// `aspd_increase_max_tooltip`.
+    pub aspd_increase_max_tooltip: Lv,
+    /// `aspd_increase_buff_duration`.
+    pub aspd_increase_buff_duration: Lv,
+    /// `aspd_increase_mana_cost_pct`.
+    pub aspd_increase_mana_cost_pct: Lv,
+    /// `aspd_increase_max_aspd_time`.
+    pub aspd_increase_max_aspd_time: Lv,
+    /// `attack_buff_cooldown`.
+    pub attack_buff_cooldown: Lv,
+    /// `min_duration`.
+    pub min_duration: Lv,
+}
+
+/// The values of [`MEDUSA_MANA_SHIELD`].
+pub const MEDUSA_MANA_SHIELD_V: MedusaManaShieldValues = MedusaManaShieldValues {
+    damage_per_mana: Lv::new(&MEDUSA_MANA_SHIELD.values[0], &[R::HeroLevel]),
+    illusion_percentage: Lv::plain(&MEDUSA_MANA_SHIELD.values[1]),
+    absorption_pct: Lv::plain(&MEDUSA_MANA_SHIELD.values[2]),
+    aspd_increase_smoothness: Lv::plain(&MEDUSA_MANA_SHIELD.values[3]),
+    aspd_increase_rate_pct: Lv::plain(&MEDUSA_MANA_SHIELD.values[4]),
+    aspd_increase_max_tooltip: Lv::plain(&MEDUSA_MANA_SHIELD.values[5]),
+    aspd_increase_buff_duration: Lv::plain(&MEDUSA_MANA_SHIELD.values[6]),
+    aspd_increase_mana_cost_pct: Lv::plain(&MEDUSA_MANA_SHIELD.values[7]),
+    aspd_increase_max_aspd_time: Lv::plain(&MEDUSA_MANA_SHIELD.values[8]),
+    attack_buff_cooldown: Lv::plain(&MEDUSA_MANA_SHIELD.values[9]),
+    min_duration: Lv::plain(&MEDUSA_MANA_SHIELD.values[10]),
 };
 
 pub const MEDUSA_STONE_GAZE: AbilityData = AbilityData {
@@ -314,6 +518,63 @@ pub const MEDUSA_STONE_GAZE: AbilityData = AbilityData {
         V::plain("speed_boost", &[D::of("50")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`MEDUSA_STONE_GAZE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MedusaStoneGazeValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityManaCost`.
+    pub ability_mana_cost: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `slow`.
+    pub slow: Lv,
+    /// `stone_duration`.
+    pub stone_duration: Lv,
+    /// `face_duration`.
+    pub face_duration: Lv,
+    /// `vision_cone`.
+    pub vision_cone: Lv,
+    /// `bonus_physical_damage`.
+    pub bonus_physical_damage: Lv,
+    /// `speed_boost`.
+    pub speed_boost: Lv,
+}
+
+/// The values of [`MEDUSA_STONE_GAZE`].
+pub const MEDUSA_STONE_GAZE_V: MedusaStoneGazeValues = MedusaStoneGazeValues {
+    ability_cooldown: Lv::new(
+        &MEDUSA_STONE_GAZE.values[0],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_medusa_stone_gaze_cooldown",
+        )],
+    ),
+    ability_mana_cost: Lv::new(
+        &MEDUSA_STONE_GAZE.values[1],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_medusa_stone_gaze_cooldown",
+        )],
+    ),
+    radius: Lv::plain(&MEDUSA_STONE_GAZE.values[2]),
+    duration: Lv::new(
+        &MEDUSA_STONE_GAZE.values[3],
+        &[R::talent(7, "special_bonus_unique_medusa")],
+    ),
+    slow: Lv::plain(&MEDUSA_STONE_GAZE.values[4]),
+    stone_duration: Lv::plain(&MEDUSA_STONE_GAZE.values[5]),
+    face_duration: Lv::plain(&MEDUSA_STONE_GAZE.values[6]),
+    vision_cone: Lv::plain(&MEDUSA_STONE_GAZE.values[7]),
+    bonus_physical_damage: Lv::new(
+        &MEDUSA_STONE_GAZE.values[8],
+        &[R::talent(0, "special_bonus_unique_medusa_8")],
+    ),
+    speed_boost: Lv::plain(&MEDUSA_STONE_GAZE.values[9]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_medusa`.

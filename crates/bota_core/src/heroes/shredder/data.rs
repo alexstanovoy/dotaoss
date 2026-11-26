@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_SHREDDER: HeroData = HeroData {
@@ -110,6 +110,45 @@ pub const SHREDDER_WHIRLING_DEATH: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SHREDDER_WHIRLING_DEATH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ShredderWhirlingDeathValues {
+    /// `whirling_radius`.
+    pub whirling_radius: Lv,
+    /// `whirling_damage`.
+    pub whirling_damage: Lv,
+    /// `tree_damage_scale`.
+    pub tree_damage_scale: Lv,
+    /// `whirling_tick`.
+    pub whirling_tick: Lv,
+    /// `stat_loss_pct`.
+    pub stat_loss_pct: Lv,
+    /// `stat_loss_univ`.
+    pub stat_loss_univ: Lv,
+    /// `duration`.
+    pub duration: Lv,
+}
+
+/// The values of [`SHREDDER_WHIRLING_DEATH`].
+pub const SHREDDER_WHIRLING_DEATH_V: ShredderWhirlingDeathValues = ShredderWhirlingDeathValues {
+    whirling_radius: Lv::plain(&SHREDDER_WHIRLING_DEATH.values[0]),
+    whirling_damage: Lv::plain(&SHREDDER_WHIRLING_DEATH.values[1]),
+    tree_damage_scale: Lv::new(
+        &SHREDDER_WHIRLING_DEATH.values[2],
+        &[R::talent(7, "special_bonus_unique_timbersaw")],
+    ),
+    whirling_tick: Lv::plain(&SHREDDER_WHIRLING_DEATH.values[3]),
+    stat_loss_pct: Lv::new(
+        &SHREDDER_WHIRLING_DEATH.values[4],
+        &[R::talent(3, "special_bonus_unique_timbersaw_5")],
+    ),
+    stat_loss_univ: Lv::new(
+        &SHREDDER_WHIRLING_DEATH.values[5],
+        &[R::talent(3, "special_bonus_unique_timbersaw_5")],
+    ),
+    duration: Lv::plain(&SHREDDER_WHIRLING_DEATH.values[6]),
+};
+
 pub const SHREDDER_TIMBER_CHAIN: AbilityData = AbilityData {
     key: "shredder_timber_chain",
     behavior: B::POINT.and(B::IGNORE_BACKSWING).and(B::ROOT_DISABLES),
@@ -155,6 +194,36 @@ pub const SHREDDER_TIMBER_CHAIN: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SHREDDER_TIMBER_CHAIN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ShredderTimberChainValues {
+    /// `chain_radius`.
+    pub chain_radius: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `damage`.
+    pub damage: Lv,
+}
+
+/// The values of [`SHREDDER_TIMBER_CHAIN`].
+pub const SHREDDER_TIMBER_CHAIN_V: ShredderTimberChainValues = ShredderTimberChainValues {
+    chain_radius: Lv::plain(&SHREDDER_TIMBER_CHAIN.values[0]),
+    ability_cast_range: Lv::new(
+        &SHREDDER_TIMBER_CHAIN.values[1],
+        &[R::talent(6, "special_bonus_unique_timbersaw_3")],
+    ),
+    radius: Lv::plain(&SHREDDER_TIMBER_CHAIN.values[2]),
+    speed: Lv::new(
+        &SHREDDER_TIMBER_CHAIN.values[3],
+        &[R::talent(6, "special_bonus_unique_timbersaw_3")],
+    ),
+    damage: Lv::plain(&SHREDDER_TIMBER_CHAIN.values[4]),
 };
 
 pub const SHREDDER_REACTIVE_ARMOR: AbilityData = AbilityData {
@@ -250,6 +319,72 @@ pub const SHREDDER_REACTIVE_ARMOR: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SHREDDER_REACTIVE_ARMOR`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ShredderReactiveArmorValues {
+    /// `bonus_armor`.
+    pub bonus_armor: Lv,
+    /// `bonus_hp_regen`.
+    pub bonus_hp_regen: Lv,
+    /// `stack_limit`.
+    pub stack_limit: Lv,
+    /// `stack_duration`.
+    pub stack_duration: Lv,
+    /// `stacks_per_hero_attack`.
+    pub stacks_per_hero_attack: Lv,
+    /// `AbilityManaCost`.
+    pub ability_mana_cost: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `initial_shield`.
+    pub initial_shield: Lv,
+    /// `shield_per_sec`.
+    pub shield_per_sec: Lv,
+    /// `shield_per_sec_per_enemy`.
+    pub shield_per_sec_per_enemy: Lv,
+    /// `max_shield`.
+    pub max_shield: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `explosion_radius`.
+    pub explosion_radius: Lv,
+    /// `base_explosion`.
+    pub base_explosion: Lv,
+}
+
+/// The values of [`SHREDDER_REACTIVE_ARMOR`].
+pub const SHREDDER_REACTIVE_ARMOR_V: ShredderReactiveArmorValues = ShredderReactiveArmorValues {
+    bonus_armor: Lv::plain(&SHREDDER_REACTIVE_ARMOR.values[0]),
+    bonus_hp_regen: Lv::new(
+        &SHREDDER_REACTIVE_ARMOR.values[1],
+        &[R::talent(
+            1,
+            "special_bonus_unique_timbersaw_reactive_armor_regen_per_stack",
+        )],
+    ),
+    stack_limit: Lv::new(
+        &SHREDDER_REACTIVE_ARMOR.values[2],
+        &[R::talent(2, "special_bonus_unique_timbersaw_2")],
+    ),
+    stack_duration: Lv::plain(&SHREDDER_REACTIVE_ARMOR.values[3]),
+    stacks_per_hero_attack: Lv::new(
+        &SHREDDER_REACTIVE_ARMOR.values[4],
+        &[R::talent(2, "special_bonus_unique_timbersaw_2")],
+    ),
+    ability_mana_cost: Lv::new(&SHREDDER_REACTIVE_ARMOR.values[5], &[R::Scepter]),
+    ability_cooldown: Lv::new(&SHREDDER_REACTIVE_ARMOR.values[6], &[R::Scepter]),
+    initial_shield: Lv::new(&SHREDDER_REACTIVE_ARMOR.values[7], &[R::Scepter]),
+    shield_per_sec: Lv::new(&SHREDDER_REACTIVE_ARMOR.values[8], &[R::Scepter]),
+    shield_per_sec_per_enemy: Lv::new(&SHREDDER_REACTIVE_ARMOR.values[9], &[R::Scepter]),
+    max_shield: Lv::new(&SHREDDER_REACTIVE_ARMOR.values[10], &[R::Scepter]),
+    duration: Lv::new(&SHREDDER_REACTIVE_ARMOR.values[11], &[R::Scepter]),
+    radius: Lv::new(&SHREDDER_REACTIVE_ARMOR.values[12], &[R::Scepter]),
+    explosion_radius: Lv::new(&SHREDDER_REACTIVE_ARMOR.values[13], &[R::Scepter]),
+    base_explosion: Lv::new(&SHREDDER_REACTIVE_ARMOR.values[14], &[R::Scepter]),
+};
+
 pub const SHREDDER_FLAMETHROWER: AbilityData = AbilityData {
     key: "shredder_flamethrower",
     behavior: B::NO_TARGET
@@ -274,6 +409,36 @@ pub const SHREDDER_FLAMETHROWER: AbilityData = AbilityData {
         V::plain("debuff_linger_duration", &[D::of("2")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SHREDDER_FLAMETHROWER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ShredderFlamethrowerValues {
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `width`.
+    pub width: Lv,
+    /// `length`.
+    pub length: Lv,
+    /// `move_slow_pct`.
+    pub move_slow_pct: Lv,
+    /// `building_dmg_pct`.
+    pub building_dmg_pct: Lv,
+    /// `debuff_linger_duration`.
+    pub debuff_linger_duration: Lv,
+}
+
+/// The values of [`SHREDDER_FLAMETHROWER`].
+pub const SHREDDER_FLAMETHROWER_V: ShredderFlamethrowerValues = ShredderFlamethrowerValues {
+    damage_per_second: Lv::plain(&SHREDDER_FLAMETHROWER.values[0]),
+    duration: Lv::plain(&SHREDDER_FLAMETHROWER.values[1]),
+    width: Lv::plain(&SHREDDER_FLAMETHROWER.values[2]),
+    length: Lv::plain(&SHREDDER_FLAMETHROWER.values[3]),
+    move_slow_pct: Lv::plain(&SHREDDER_FLAMETHROWER.values[4]),
+    building_dmg_pct: Lv::plain(&SHREDDER_FLAMETHROWER.values[5]),
+    debuff_linger_duration: Lv::plain(&SHREDDER_FLAMETHROWER.values[6]),
 };
 
 pub const SHREDDER_CHAKRAM: AbilityData = AbilityData {
@@ -318,6 +483,54 @@ pub const SHREDDER_CHAKRAM: AbilityData = AbilityData {
         V::plain("second_chakram", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SHREDDER_CHAKRAM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ShredderChakramValues {
+    /// `speed`.
+    pub speed: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `pass_damage`.
+    pub pass_damage: Lv,
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `slow`.
+    pub slow: Lv,
+    /// `damage_interval`.
+    pub damage_interval: Lv,
+    /// `break_distance`.
+    pub break_distance: Lv,
+    /// `mana_per_second`.
+    pub mana_per_second: Lv,
+    /// `pass_slow_duration`.
+    pub pass_slow_duration: Lv,
+    /// `slow_health_percentage`.
+    pub slow_health_percentage: Lv,
+    /// `castpoint_scepter`.
+    pub castpoint_scepter: Lv,
+    /// `second_chakram`.
+    pub second_chakram: Lv,
+}
+
+/// The values of [`SHREDDER_CHAKRAM`].
+pub const SHREDDER_CHAKRAM_V: ShredderChakramValues = ShredderChakramValues {
+    speed: Lv::plain(&SHREDDER_CHAKRAM.values[0]),
+    radius: Lv::plain(&SHREDDER_CHAKRAM.values[1]),
+    pass_damage: Lv::plain(&SHREDDER_CHAKRAM.values[2]),
+    damage_per_second: Lv::plain(&SHREDDER_CHAKRAM.values[3]),
+    slow: Lv::new(
+        &SHREDDER_CHAKRAM.values[4],
+        &[R::talent(4, "special_bonus_unique_timbersaw_4")],
+    ),
+    damage_interval: Lv::plain(&SHREDDER_CHAKRAM.values[5]),
+    break_distance: Lv::plain(&SHREDDER_CHAKRAM.values[6]),
+    mana_per_second: Lv::plain(&SHREDDER_CHAKRAM.values[7]),
+    pass_slow_duration: Lv::plain(&SHREDDER_CHAKRAM.values[8]),
+    slow_health_percentage: Lv::plain(&SHREDDER_CHAKRAM.values[9]),
+    castpoint_scepter: Lv::new(&SHREDDER_CHAKRAM.values[10], &[R::Scepter]),
+    second_chakram: Lv::plain(&SHREDDER_CHAKRAM.values[11]),
 };
 
 pub const SHREDDER_RETURN_CHAKRAM: AbilityData = AbilityData {
@@ -368,6 +581,28 @@ pub const SHREDDER_EXPOSURE_THERAPY: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`SHREDDER_EXPOSURE_THERAPY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ShredderExposureTherapyValues {
+    /// `mana_restore`.
+    pub mana_restore: Lv,
+    /// `health_restore`.
+    pub health_restore: Lv,
+}
+
+/// The values of [`SHREDDER_EXPOSURE_THERAPY`].
+pub const SHREDDER_EXPOSURE_THERAPY_V: ShredderExposureTherapyValues =
+    ShredderExposureTherapyValues {
+        mana_restore: Lv::new(&SHREDDER_EXPOSURE_THERAPY.values[0], &[R::HeroLevel]),
+        health_restore: Lv::new(
+            &SHREDDER_EXPOSURE_THERAPY.values[1],
+            &[R::talent(
+                5,
+                "special_bonus_unique_timbersaw_exposure_therapy_health",
+            )],
+        ),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_shredder`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

@@ -19,10 +19,12 @@
 
 mod ability;
 mod boss;
+mod coverage;
 mod creeps;
 mod dec;
 mod emit;
 mod emit_heroes;
+mod emit_values;
 mod hero;
 mod install;
 mod item;
@@ -35,6 +37,8 @@ mod potency;
 mod registry;
 mod units;
 mod wave_rules;
+#[cfg(test)]
+mod wiring;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -53,6 +57,20 @@ fn table_path() -> PathBuf {
 fn hero_data_path(dir: &str) -> PathBuf {
     repo().join(format!("crates/bota_core/src/heroes/{dir}/data.rs"))
 }
+
+/// The manifest of what becomes of every key of the scripts the tool reads.
+fn coverage_path() -> PathBuf {
+    repo().join("tools/import_items/coverage.tsv")
+}
+
+/// The policies of every table the tool reads, in the manifest's order.
+const POLICIES: [&coverage::Policy; 5] = [
+    &ability::POLICY,
+    &item::POLICY,
+    &hero::POLICY,
+    &neutral::POLICY,
+    &neutral::ABILITY_POLICY,
+];
 
 /// Shared generic talents table (`crates/bota_core/src/heroes/shared_talents_data.rs`).
 fn shared_talents_path() -> PathBuf {
@@ -391,6 +409,8 @@ fn run() -> Result<(), String> {
     for (path, made) in outputs {
         check_or_write(&path, &made, args.check, &build)?;
     }
+    let manifest = coverage::manifest(&format!("{}{build}.", emit::BUILD_LINE), &POLICIES);
+    check_or_write(&coverage_path(), &manifest, args.check, &build)?;
     Ok(())
 }
 
@@ -440,6 +460,7 @@ mod tests {
             "crates/bota_core/src/map_data.rs",
             "crates/bota_server/src/game/config/dota_map.rs",
             "crates/bota_server/src/game/config/demo_map.rs",
+            "tools/import_items/coverage.tsv",
         ]
         .into_iter()
         .map(str::to_owned)
@@ -490,8 +511,8 @@ mod tests {
     }
 
     /// The hero values bota widens by an AoE bonus are those the install's scripts of its heroes
-    /// mark `affected_by_aoe_increase`, no more and no fewer: a new client build that marks or
-    /// unmarks one fails here until bota re-imports and reads it through `widened` (or stops).
+    /// mark `affected_by_aoe_increase` on imported values. Values defined only by retired
+    /// facets are absent from the tables.
     #[test]
     #[ignore = "needs a Dota 2 install"]
     fn the_hero_values_an_aoe_bonus_widens_are_the_installs() {
@@ -535,7 +556,16 @@ mod tests {
                     continue;
                 };
                 for (key, value) in values {
-                    if matches!(value.get("affected_by_aoe_increase"), Some(Kv::Text(flag)) if flag.trim() == "1")
+                    let has_base = matches!(value.get("value"), Some(Kv::Text(base)) if !base.trim().is_empty());
+                    let has_bonus = value.block().is_some_and(|entries| {
+                        entries.iter().any(|(key, _)| {
+                            key == "hero_levelup"
+                                || (key.starts_with("special_bonus_")
+                                    && !key.starts_with("special_bonus_facet_"))
+                        })
+                    });
+                    if (has_base || has_bonus)
+                        && matches!(value.get("affected_by_aoe_increase"), Some(Kv::Text(flag)) if flag.trim() == "1")
                     {
                         marked.insert((ability.clone(), key.clone()));
                     }

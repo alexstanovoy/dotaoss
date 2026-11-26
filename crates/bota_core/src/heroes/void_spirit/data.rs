@@ -7,8 +7,8 @@
 use bota_proto::DamageKind;
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_VOID_SPIRIT: HeroData = HeroData {
@@ -134,6 +134,79 @@ pub const VOID_SPIRIT_AETHER_REMNANT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`VOID_SPIRIT_AETHER_REMNANT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct VoidSpiritAetherRemnantValues {
+    /// `start_radius`.
+    pub start_radius: Lv,
+    /// `end_radius`.
+    pub end_radius: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `remnant_watch_distance`.
+    pub remnant_watch_distance: Lv,
+    /// `remnant_watch_radius`.
+    pub remnant_watch_radius: Lv,
+    /// `watch_path_vision_radius`.
+    pub watch_path_vision_radius: Lv,
+    /// `activation_delay`.
+    pub activation_delay: Lv,
+    /// `impact_damage`.
+    pub impact_damage: Lv,
+    /// `pull_duration`.
+    pub pull_duration: Lv,
+    /// `pull_destination`.
+    pub pull_destination: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `think_interval`.
+    pub think_interval: Lv,
+    /// `pierces_creeps`.
+    pub pierces_creeps: Lv,
+    /// `damage_tick_rate`.
+    pub damage_tick_rate: Lv,
+    /// `creep_damage_pct`.
+    pub creep_damage_pct: Lv,
+    /// `artifice_duration_override`.
+    pub artifice_duration_override: Lv,
+    /// `artifice_pct_effectiveness`.
+    pub artifice_pct_effectiveness: Lv,
+    /// `truesight_range`.
+    pub truesight_range: Lv,
+    /// `rotation_speed`.
+    pub rotation_speed: Lv,
+}
+
+/// The values of [`VOID_SPIRIT_AETHER_REMNANT`].
+pub const VOID_SPIRIT_AETHER_REMNANT_V: VoidSpiritAetherRemnantValues =
+    VoidSpiritAetherRemnantValues {
+        start_radius: Lv::plain(&VOID_SPIRIT_AETHER_REMNANT.values[0]),
+        end_radius: Lv::plain(&VOID_SPIRIT_AETHER_REMNANT.values[1]),
+        radius: Lv::plain(&VOID_SPIRIT_AETHER_REMNANT.values[2]),
+        projectile_speed: Lv::plain(&VOID_SPIRIT_AETHER_REMNANT.values[3]),
+        remnant_watch_distance: Lv::plain(&VOID_SPIRIT_AETHER_REMNANT.values[4]),
+        remnant_watch_radius: Lv::plain(&VOID_SPIRIT_AETHER_REMNANT.values[5]),
+        watch_path_vision_radius: Lv::plain(&VOID_SPIRIT_AETHER_REMNANT.values[6]),
+        activation_delay: Lv::plain(&VOID_SPIRIT_AETHER_REMNANT.values[7]),
+        impact_damage: Lv::new(
+            &VOID_SPIRIT_AETHER_REMNANT.values[8],
+            &[R::talent(2, "special_bonus_unique_void_spirit_2")],
+        ),
+        pull_duration: Lv::plain(&VOID_SPIRIT_AETHER_REMNANT.values[9]),
+        pull_destination: Lv::plain(&VOID_SPIRIT_AETHER_REMNANT.values[10]),
+        duration: Lv::plain(&VOID_SPIRIT_AETHER_REMNANT.values[11]),
+        think_interval: Lv::plain(&VOID_SPIRIT_AETHER_REMNANT.values[12]),
+        pierces_creeps: Lv::new(&VOID_SPIRIT_AETHER_REMNANT.values[13], &[R::Shard]),
+        damage_tick_rate: Lv::new(&VOID_SPIRIT_AETHER_REMNANT.values[14], &[R::Shard]),
+        creep_damage_pct: Lv::new(&VOID_SPIRIT_AETHER_REMNANT.values[15], &[R::Shard]),
+        artifice_duration_override: Lv::plain(&VOID_SPIRIT_AETHER_REMNANT.values[16]),
+        artifice_pct_effectiveness: Lv::plain(&VOID_SPIRIT_AETHER_REMNANT.values[17]),
+        truesight_range: Lv::new(&VOID_SPIRIT_AETHER_REMNANT.values[18], &[R::Shard]),
+        rotation_speed: Lv::new(&VOID_SPIRIT_AETHER_REMNANT.values[19], &[R::Shard]),
+    };
+
 pub const VOID_SPIRIT_DISSIMILATE: AbilityData = AbilityData {
     key: "void_spirit_dissimilate",
     behavior: B::NO_TARGET.and(B::ROOT_DISABLES),
@@ -182,6 +255,63 @@ pub const VOID_SPIRIT_DISSIMILATE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`VOID_SPIRIT_DISSIMILATE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct VoidSpiritDissimilateValues {
+    /// `phase_duration`.
+    pub phase_duration: Lv,
+    /// `destination_fx_radius`.
+    pub destination_fx_radius: Lv,
+    /// `portals_per_ring`.
+    pub portals_per_ring: Lv,
+    /// `angle_per_ring_portal`.
+    pub angle_per_ring_portal: Lv,
+    /// `first_ring_distance_offset`.
+    pub first_ring_distance_offset: Lv,
+    /// `damage_radius`.
+    pub damage_radius: Lv,
+    /// `has_outer_ring`.
+    pub has_outer_ring: Lv,
+    /// `aether_remnant_count`.
+    pub aether_remnant_count: Lv,
+    /// `artifice_duration_override_tooltip`.
+    pub artifice_duration_override_tooltip: Lv,
+    /// `artifice_pct_effectiveness_tooltip`.
+    pub artifice_pct_effectiveness_tooltip: Lv,
+    /// `artifice_extra_offset`.
+    pub artifice_extra_offset: Lv,
+    /// `root_duration`.
+    pub root_duration: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+}
+
+/// The values of [`VOID_SPIRIT_DISSIMILATE`].
+pub const VOID_SPIRIT_DISSIMILATE_V: VoidSpiritDissimilateValues = VoidSpiritDissimilateValues {
+    phase_duration: Lv::plain(&VOID_SPIRIT_DISSIMILATE.values[0]),
+    destination_fx_radius: Lv::plain(&VOID_SPIRIT_DISSIMILATE.values[1]),
+    portals_per_ring: Lv::plain(&VOID_SPIRIT_DISSIMILATE.values[2]),
+    angle_per_ring_portal: Lv::plain(&VOID_SPIRIT_DISSIMILATE.values[3]),
+    first_ring_distance_offset: Lv::plain(&VOID_SPIRIT_DISSIMILATE.values[4]),
+    damage_radius: Lv::plain(&VOID_SPIRIT_DISSIMILATE.values[5]),
+    has_outer_ring: Lv::new(
+        &VOID_SPIRIT_DISSIMILATE.values[6],
+        &[R::talent(
+            5,
+            "special_bonus_unique_void_spirit_dissimilate_outerring",
+        )],
+    ),
+    aether_remnant_count: Lv::plain(&VOID_SPIRIT_DISSIMILATE.values[7]),
+    artifice_duration_override_tooltip: Lv::plain(&VOID_SPIRIT_DISSIMILATE.values[8]),
+    artifice_pct_effectiveness_tooltip: Lv::plain(&VOID_SPIRIT_DISSIMILATE.values[9]),
+    artifice_extra_offset: Lv::plain(&VOID_SPIRIT_DISSIMILATE.values[10]),
+    root_duration: Lv::new(
+        &VOID_SPIRIT_DISSIMILATE.values[11],
+        &[R::talent(6, "special_bonus_unique_void_spirit_3")],
+    ),
+    ability_damage: Lv::plain(&VOID_SPIRIT_DISSIMILATE.values[12]),
 };
 
 pub const VOID_SPIRIT_RESONANT_PULSE: AbilityData = AbilityData {
@@ -241,6 +371,64 @@ pub const VOID_SPIRIT_RESONANT_PULSE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`VOID_SPIRIT_RESONANT_PULSE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct VoidSpiritResonantPulseValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `buff_duration`.
+    pub buff_duration: Lv,
+    /// `base_absorb_amount`.
+    pub base_absorb_amount: Lv,
+    /// `absorb_per_hero_hit`.
+    pub absorb_per_hero_hit: Lv,
+    /// `is_all_barrier`.
+    pub is_all_barrier: Lv,
+    /// `return_projectile_speed`.
+    pub return_projectile_speed: Lv,
+    /// `max_charges`.
+    pub max_charges: Lv,
+    /// `charge_restore_time`.
+    pub charge_restore_time: Lv,
+    /// `silence_duration_scepter`.
+    pub silence_duration_scepter: Lv,
+}
+
+/// The values of [`VOID_SPIRIT_RESONANT_PULSE`].
+pub const VOID_SPIRIT_RESONANT_PULSE_V: VoidSpiritResonantPulseValues =
+    VoidSpiritResonantPulseValues {
+        radius: Lv::plain(&VOID_SPIRIT_RESONANT_PULSE.values[0]),
+        speed: Lv::plain(&VOID_SPIRIT_RESONANT_PULSE.values[1]),
+        damage: Lv::new(
+            &VOID_SPIRIT_RESONANT_PULSE.values[2],
+            &[R::talent(0, "special_bonus_unique_void_spirit_4")],
+        ),
+        buff_duration: Lv::plain(&VOID_SPIRIT_RESONANT_PULSE.values[3]),
+        base_absorb_amount: Lv::new(
+            &VOID_SPIRIT_RESONANT_PULSE.values[4],
+            &[R::talent(
+                3,
+                "special_bonus_unique_void_spirit_resonant_pulse_barrier",
+            )],
+        ),
+        absorb_per_hero_hit: Lv::new(
+            &VOID_SPIRIT_RESONANT_PULSE.values[5],
+            &[R::talent(
+                3,
+                "special_bonus_unique_void_spirit_resonant_pulse_barrier",
+            )],
+        ),
+        is_all_barrier: Lv::plain(&VOID_SPIRIT_RESONANT_PULSE.values[6]),
+        return_projectile_speed: Lv::plain(&VOID_SPIRIT_RESONANT_PULSE.values[7]),
+        max_charges: Lv::new(&VOID_SPIRIT_RESONANT_PULSE.values[8], &[R::Scepter]),
+        charge_restore_time: Lv::new(&VOID_SPIRIT_RESONANT_PULSE.values[9], &[R::Scepter]),
+        silence_duration_scepter: Lv::new(&VOID_SPIRIT_RESONANT_PULSE.values[10], &[R::Scepter]),
+    };
+
 pub const VOID_SPIRIT_INTRINSIC_EDGE: AbilityData = AbilityData {
     key: "void_spirit_intrinsic_edge",
     behavior: B::PASSIVE
@@ -257,6 +445,22 @@ pub const VOID_SPIRIT_INTRINSIC_EDGE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`VOID_SPIRIT_INTRINSIC_EDGE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct VoidSpiritIntrinsicEdgeValues {
+    /// `secondary_stat_bonus_pct`.
+    pub secondary_stat_bonus_pct: Lv,
+    /// `damage_stat_bonus_pct`.
+    pub damage_stat_bonus_pct: Lv,
+}
+
+/// The values of [`VOID_SPIRIT_INTRINSIC_EDGE`].
+pub const VOID_SPIRIT_INTRINSIC_EDGE_V: VoidSpiritIntrinsicEdgeValues =
+    VoidSpiritIntrinsicEdgeValues {
+        secondary_stat_bonus_pct: Lv::plain(&VOID_SPIRIT_INTRINSIC_EDGE.values[0]),
+        damage_stat_bonus_pct: Lv::plain(&VOID_SPIRIT_INTRINSIC_EDGE.values[1]),
+    };
 
 pub const VOID_SPIRIT_ASTRAL_STEP: AbilityData = AbilityData {
     key: "void_spirit_astral_step",
@@ -304,6 +508,57 @@ pub const VOID_SPIRIT_ASTRAL_STEP: AbilityData = AbilityData {
         V::plain("AbilityCharges", &[D::of("2")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`VOID_SPIRIT_ASTRAL_STEP`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct VoidSpiritAstralStepValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+    /// `min_travel_distance`.
+    pub min_travel_distance: Lv,
+    /// `max_travel_distance`.
+    pub max_travel_distance: Lv,
+    /// `pop_damage_delay`.
+    pub pop_damage_delay: Lv,
+    /// `pop_damage`.
+    pub pop_damage: Lv,
+    /// `movement_slow_pct`.
+    pub movement_slow_pct: Lv,
+    /// `ability_chance_pct`.
+    pub ability_chance_pct: Lv,
+    /// `attack_chance_pct`.
+    pub attack_chance_pct: Lv,
+    /// `crit_damage`.
+    pub crit_damage: Lv,
+    /// `bonus_potency`.
+    pub bonus_potency: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+}
+
+/// The values of [`VOID_SPIRIT_ASTRAL_STEP`].
+pub const VOID_SPIRIT_ASTRAL_STEP_V: VoidSpiritAstralStepValues = VoidSpiritAstralStepValues {
+    radius: Lv::plain(&VOID_SPIRIT_ASTRAL_STEP.values[0]),
+    ability_charge_restore_time: Lv::new(
+        &VOID_SPIRIT_ASTRAL_STEP.values[1],
+        &[R::talent(4, "special_bonus_unique_void_spirit_1")],
+    ),
+    min_travel_distance: Lv::plain(&VOID_SPIRIT_ASTRAL_STEP.values[2]),
+    max_travel_distance: Lv::plain(&VOID_SPIRIT_ASTRAL_STEP.values[3]),
+    pop_damage_delay: Lv::plain(&VOID_SPIRIT_ASTRAL_STEP.values[4]),
+    pop_damage: Lv::plain(&VOID_SPIRIT_ASTRAL_STEP.values[5]),
+    movement_slow_pct: Lv::plain(&VOID_SPIRIT_ASTRAL_STEP.values[6]),
+    ability_chance_pct: Lv::plain(&VOID_SPIRIT_ASTRAL_STEP.values[7]),
+    attack_chance_pct: Lv::plain(&VOID_SPIRIT_ASTRAL_STEP.values[8]),
+    crit_damage: Lv::new(
+        &VOID_SPIRIT_ASTRAL_STEP.values[9],
+        &[R::talent(7, "special_bonus_unique_void_spirit_8")],
+    ),
+    bonus_potency: Lv::plain(&VOID_SPIRIT_ASTRAL_STEP.values[10]),
+    ability_charges: Lv::plain(&VOID_SPIRIT_ASTRAL_STEP.values[11]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_void_spirit`.

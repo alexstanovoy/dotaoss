@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_PHANTOM_LANCER: HeroData = HeroData {
@@ -150,6 +150,88 @@ pub const PHANTOM_LANCER_SPIRIT_LANCE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`PHANTOM_LANCER_SPIRIT_LANCE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PhantomLancerSpiritLanceValues {
+    /// `lance_damage`.
+    pub lance_damage: Lv,
+    /// `lance_speed`.
+    pub lance_speed: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `movement_speed_pct`.
+    pub movement_speed_pct: Lv,
+    /// `illusion_duration`.
+    pub illusion_duration: Lv,
+    /// `illusion_damage_out_pct`.
+    pub illusion_damage_out_pct: Lv,
+    /// `tooltip_illusion_damage`.
+    pub tooltip_illusion_damage: Lv,
+    /// `illusion_damage_in_pct`.
+    pub illusion_damage_in_pct: Lv,
+    /// `tooltip_illusion_total_damage_in_pct`.
+    pub tooltip_illusion_total_damage_in_pct: Lv,
+    /// `fake_lance_distance`.
+    pub fake_lance_distance: Lv,
+    /// `scepter_bounce_radius`.
+    pub scepter_bounce_radius: Lv,
+    /// `scepter_bonus_illusion_damage`.
+    pub scepter_bonus_illusion_damage: Lv,
+    /// `scepter_total_hits`.
+    pub scepter_total_hits: Lv,
+    /// `illusion_lance_damage_pct`.
+    pub illusion_lance_damage_pct: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`PHANTOM_LANCER_SPIRIT_LANCE`].
+pub const PHANTOM_LANCER_SPIRIT_LANCE_V: PhantomLancerSpiritLanceValues =
+    PhantomLancerSpiritLanceValues {
+        lance_damage: Lv::new(
+            &PHANTOM_LANCER_SPIRIT_LANCE.values[0],
+            &[R::talent(
+                3,
+                "special_bonus_unique_phantom_lancer_lance_damage",
+            )],
+        ),
+        lance_speed: Lv::plain(&PHANTOM_LANCER_SPIRIT_LANCE.values[1]),
+        duration: Lv::new(
+            &PHANTOM_LANCER_SPIRIT_LANCE.values[2],
+            &[R::talent(
+                1,
+                "special_bonus_unique_phantom_lancer_lance_slow_duration",
+            )],
+        ),
+        movement_speed_pct: Lv::plain(&PHANTOM_LANCER_SPIRIT_LANCE.values[3]),
+        illusion_duration: Lv::plain(&PHANTOM_LANCER_SPIRIT_LANCE.values[4]),
+        illusion_damage_out_pct: Lv::plain(&PHANTOM_LANCER_SPIRIT_LANCE.values[5]),
+        tooltip_illusion_damage: Lv::plain(&PHANTOM_LANCER_SPIRIT_LANCE.values[6]),
+        illusion_damage_in_pct: Lv::plain(&PHANTOM_LANCER_SPIRIT_LANCE.values[7]),
+        tooltip_illusion_total_damage_in_pct: Lv::plain(&PHANTOM_LANCER_SPIRIT_LANCE.values[8]),
+        fake_lance_distance: Lv::plain(&PHANTOM_LANCER_SPIRIT_LANCE.values[9]),
+        scepter_bounce_radius: Lv::new(&PHANTOM_LANCER_SPIRIT_LANCE.values[10], &[R::Scepter]),
+        scepter_bonus_illusion_damage: Lv::new(
+            &PHANTOM_LANCER_SPIRIT_LANCE.values[11],
+            &[R::Scepter],
+        ),
+        scepter_total_hits: Lv::new(&PHANTOM_LANCER_SPIRIT_LANCE.values[12], &[R::Scepter]),
+        illusion_lance_damage_pct: Lv::new(
+            &PHANTOM_LANCER_SPIRIT_LANCE.values[13],
+            &[R::talent(
+                5,
+                "special_bonus_unique_phantom_lancer_illusion_lances",
+            )],
+        ),
+        ability_cooldown: Lv::new(
+            &PHANTOM_LANCER_SPIRIT_LANCE.values[14],
+            &[R::talent(
+                R::NO_SLOT,
+                "special_bonus_unique_phantom_lancer_5",
+            )],
+        ),
+    };
+
 pub const PHANTOM_LANCER_DOPPELWALK: AbilityData = AbilityData {
     key: "phantom_lancer_doppelwalk",
     behavior: B::POINT.and(B::AOE).and(B::ROOT_DISABLES),
@@ -193,6 +275,64 @@ pub const PHANTOM_LANCER_DOPPELWALK: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`PHANTOM_LANCER_DOPPELWALK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PhantomLancerDoppelwalkValues {
+    /// `illusion_1_damage_out_pct`.
+    pub illusion_1_damage_out_pct: Lv,
+    /// `illusion_1_damage_in_pct`.
+    pub illusion_1_damage_in_pct: Lv,
+    /// `illusion_2_damage_out_pct`.
+    pub illusion_2_damage_out_pct: Lv,
+    /// `illusion_2_damage_in_pct`.
+    pub illusion_2_damage_in_pct: Lv,
+    /// `target_aoe`.
+    pub target_aoe: Lv,
+    /// `search_radius`.
+    pub search_radius: Lv,
+    /// `delay`.
+    pub delay: Lv,
+    /// `illusion_duration`.
+    pub illusion_duration: Lv,
+    /// `illusion_extended_duration`.
+    pub illusion_extended_duration: Lv,
+    /// `illusion_2_amount`.
+    pub illusion_2_amount: Lv,
+    /// `hp_missing_per_extra_illusion_pct`.
+    pub hp_missing_per_extra_illusion_pct: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+}
+
+/// The values of [`PHANTOM_LANCER_DOPPELWALK`].
+pub const PHANTOM_LANCER_DOPPELWALK_V: PhantomLancerDoppelwalkValues =
+    PhantomLancerDoppelwalkValues {
+        illusion_1_damage_out_pct: Lv::plain(&PHANTOM_LANCER_DOPPELWALK.values[0]),
+        illusion_1_damage_in_pct: Lv::plain(&PHANTOM_LANCER_DOPPELWALK.values[1]),
+        illusion_2_damage_out_pct: Lv::plain(&PHANTOM_LANCER_DOPPELWALK.values[2]),
+        illusion_2_damage_in_pct: Lv::plain(&PHANTOM_LANCER_DOPPELWALK.values[3]),
+        target_aoe: Lv::plain(&PHANTOM_LANCER_DOPPELWALK.values[4]),
+        search_radius: Lv::plain(&PHANTOM_LANCER_DOPPELWALK.values[5]),
+        delay: Lv::plain(&PHANTOM_LANCER_DOPPELWALK.values[6]),
+        illusion_duration: Lv::plain(&PHANTOM_LANCER_DOPPELWALK.values[7]),
+        illusion_extended_duration: Lv::plain(&PHANTOM_LANCER_DOPPELWALK.values[8]),
+        illusion_2_amount: Lv::plain(&PHANTOM_LANCER_DOPPELWALK.values[9]),
+        hp_missing_per_extra_illusion_pct: Lv::plain(&PHANTOM_LANCER_DOPPELWALK.values[10]),
+        ability_cooldown: Lv::new(
+            &PHANTOM_LANCER_DOPPELWALK.values[11],
+            &[R::talent(7, "special_bonus_unique_phantom_lancer_4")],
+        ),
+        ability_cast_range: Lv::new(
+            &PHANTOM_LANCER_DOPPELWALK.values[12],
+            &[R::talent(
+                0,
+                "special_bonus_unique_phantom_lancer_doppelwalk_cast_range",
+            )],
+        ),
+    };
 
 pub const PHANTOM_LANCER_PHANTOM_EDGE: AbilityData = AbilityData {
     key: "phantom_lancer_phantom_edge",
@@ -240,6 +380,52 @@ pub const PHANTOM_LANCER_PHANTOM_EDGE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`PHANTOM_LANCER_PHANTOM_EDGE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PhantomLancerPhantomEdgeValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `min_distance`.
+    pub min_distance: Lv,
+    /// `max_distance`.
+    pub max_distance: Lv,
+    /// `bonus_speed`.
+    pub bonus_speed: Lv,
+    /// `bonus_agility`.
+    pub bonus_agility: Lv,
+    /// `agility_duration`.
+    pub agility_duration: Lv,
+    /// `illusion_spawn_radius`.
+    pub illusion_spawn_radius: Lv,
+    /// `illusion_spawn_travel_distance`.
+    pub illusion_spawn_travel_distance: Lv,
+    /// `evasion`.
+    pub evasion: Lv,
+}
+
+/// The values of [`PHANTOM_LANCER_PHANTOM_EDGE`].
+pub const PHANTOM_LANCER_PHANTOM_EDGE_V: PhantomLancerPhantomEdgeValues =
+    PhantomLancerPhantomEdgeValues {
+        ability_cooldown: Lv::new(
+            &PHANTOM_LANCER_PHANTOM_EDGE.values[0],
+            &[R::talent(
+                R::NO_SLOT,
+                "special_bonus_unique_phantom_lancer_phantom_rush_cooldown",
+            )],
+        ),
+        min_distance: Lv::plain(&PHANTOM_LANCER_PHANTOM_EDGE.values[1]),
+        max_distance: Lv::new(&PHANTOM_LANCER_PHANTOM_EDGE.values[2], &[R::Scepter]),
+        bonus_speed: Lv::plain(&PHANTOM_LANCER_PHANTOM_EDGE.values[3]),
+        bonus_agility: Lv::plain(&PHANTOM_LANCER_PHANTOM_EDGE.values[4]),
+        agility_duration: Lv::plain(&PHANTOM_LANCER_PHANTOM_EDGE.values[5]),
+        illusion_spawn_radius: Lv::new(&PHANTOM_LANCER_PHANTOM_EDGE.values[6], &[R::Scepter]),
+        illusion_spawn_travel_distance: Lv::new(
+            &PHANTOM_LANCER_PHANTOM_EDGE.values[7],
+            &[R::Scepter],
+        ),
+        evasion: Lv::plain(&PHANTOM_LANCER_PHANTOM_EDGE.values[8]),
+    };
+
 pub const PHANTOM_LANCER_ILLUSORY_ARMAMENTS: AbilityData = AbilityData {
     key: "phantom_lancer_illusory_armaments",
     behavior: B::HIDDEN.and(B::PASSIVE).and(B::FORCE_NO_INNATE_UI),
@@ -268,6 +454,31 @@ pub const PHANTOM_LANCER_ILLUSORY_ARMAMENTS: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`PHANTOM_LANCER_ILLUSORY_ARMAMENTS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PhantomLancerIllusoryArmamentsValues {
+    /// `outgoing_floor`.
+    pub outgoing_floor: Lv,
+    /// `duration`.
+    pub duration: Lv,
+}
+
+/// The values of [`PHANTOM_LANCER_ILLUSORY_ARMAMENTS`].
+pub const PHANTOM_LANCER_ILLUSORY_ARMAMENTS_V: PhantomLancerIllusoryArmamentsValues =
+    PhantomLancerIllusoryArmamentsValues {
+        outgoing_floor: Lv::new(
+            &PHANTOM_LANCER_ILLUSORY_ARMAMENTS.values[0],
+            &[R::HeroLevel],
+        ),
+        duration: Lv::new(
+            &PHANTOM_LANCER_ILLUSORY_ARMAMENTS.values[1],
+            &[R::talent(
+                6,
+                "special_bonus_unique_phantom_lancer_illusory_armaments_duration",
+            )],
+        ),
+    };
 
 pub const PHANTOM_LANCER_JUXTAPOSE: AbilityData = AbilityData {
     key: "phantom_lancer_juxtapose",
@@ -333,6 +544,75 @@ pub const PHANTOM_LANCER_JUXTAPOSE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`PHANTOM_LANCER_JUXTAPOSE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PhantomLancerJuxtaposeValues {
+    /// `max_illusions`.
+    pub max_illusions: Lv,
+    /// `proc_chance_pct`.
+    pub proc_chance_pct: Lv,
+    /// `illusion_proc_chance_pct`.
+    pub illusion_proc_chance_pct: Lv,
+    /// `illusion_duration`.
+    pub illusion_duration: Lv,
+    /// `illusion_from_illusion_duration`.
+    pub illusion_from_illusion_duration: Lv,
+    /// `illusion_damage_out_pct`.
+    pub illusion_damage_out_pct: Lv,
+    /// `tooltip_illusion_damage`.
+    pub tooltip_illusion_damage: Lv,
+    /// `illusion_damage_in_pct`.
+    pub illusion_damage_in_pct: Lv,
+    /// `tooltip_total_illusion_damage_in_pct`.
+    pub tooltip_total_illusion_damage_in_pct: Lv,
+    /// `shard_bonus_illusions`.
+    pub shard_bonus_illusions: Lv,
+    /// `invis_duration`.
+    pub invis_duration: Lv,
+    /// `invis_movespeed`.
+    pub invis_movespeed: Lv,
+    /// `AbilityManaCost`.
+    pub ability_mana_cost: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`PHANTOM_LANCER_JUXTAPOSE`].
+pub const PHANTOM_LANCER_JUXTAPOSE_V: PhantomLancerJuxtaposeValues = PhantomLancerJuxtaposeValues {
+    max_illusions: Lv::plain(&PHANTOM_LANCER_JUXTAPOSE.values[0]),
+    proc_chance_pct: Lv::plain(&PHANTOM_LANCER_JUXTAPOSE.values[1]),
+    illusion_proc_chance_pct: Lv::new(
+        &PHANTOM_LANCER_JUXTAPOSE.values[2],
+        &[R::talent(
+            2,
+            "special_bonus_unique_phantom_lancer_juxtapose_illusio_proc_chance",
+        )],
+    ),
+    illusion_duration: Lv::plain(&PHANTOM_LANCER_JUXTAPOSE.values[3]),
+    illusion_from_illusion_duration: Lv::plain(&PHANTOM_LANCER_JUXTAPOSE.values[4]),
+    illusion_damage_out_pct: Lv::plain(&PHANTOM_LANCER_JUXTAPOSE.values[5]),
+    tooltip_illusion_damage: Lv::plain(&PHANTOM_LANCER_JUXTAPOSE.values[6]),
+    illusion_damage_in_pct: Lv::new(
+        &PHANTOM_LANCER_JUXTAPOSE.values[7],
+        &[R::talent(
+            4,
+            "special_bonus_unique_phantom_lancer_juxtapose_damage_in",
+        )],
+    ),
+    tooltip_total_illusion_damage_in_pct: Lv::new(
+        &PHANTOM_LANCER_JUXTAPOSE.values[8],
+        &[R::talent(
+            4,
+            "special_bonus_unique_phantom_lancer_juxtapose_damage_in",
+        )],
+    ),
+    shard_bonus_illusions: Lv::new(&PHANTOM_LANCER_JUXTAPOSE.values[9], &[R::Shard]),
+    invis_duration: Lv::new(&PHANTOM_LANCER_JUXTAPOSE.values[10], &[R::Shard]),
+    invis_movespeed: Lv::new(&PHANTOM_LANCER_JUXTAPOSE.values[11], &[R::Shard]),
+    ability_mana_cost: Lv::new(&PHANTOM_LANCER_JUXTAPOSE.values[12], &[R::Shard]),
+    ability_cooldown: Lv::new(&PHANTOM_LANCER_JUXTAPOSE.values[13], &[R::Shard]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_phantom_lancer`.

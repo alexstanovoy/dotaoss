@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_LESHRAC: HeroData = HeroData {
@@ -107,6 +107,39 @@ pub const LESHRAC_SPLIT_EARTH: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LESHRAC_SPLIT_EARTH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LeshracSplitEarthValues {
+    /// `delay`.
+    pub delay: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `shard_radius_increase`.
+    pub shard_radius_increase: Lv,
+    /// `shard_max_count`.
+    pub shard_max_count: Lv,
+    /// `shard_secondary_delay`.
+    pub shard_secondary_delay: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`LESHRAC_SPLIT_EARTH`].
+pub const LESHRAC_SPLIT_EARTH_V: LeshracSplitEarthValues = LeshracSplitEarthValues {
+    delay: Lv::plain(&LESHRAC_SPLIT_EARTH.values[0]),
+    radius: Lv::plain(&LESHRAC_SPLIT_EARTH.values[1]),
+    duration: Lv::plain(&LESHRAC_SPLIT_EARTH.values[2]),
+    shard_radius_increase: Lv::new(&LESHRAC_SPLIT_EARTH.values[3], &[R::Shard]),
+    shard_max_count: Lv::new(&LESHRAC_SPLIT_EARTH.values[4], &[R::Shard]),
+    shard_secondary_delay: Lv::new(&LESHRAC_SPLIT_EARTH.values[5], &[R::Shard]),
+    ability_damage: Lv::plain(&LESHRAC_SPLIT_EARTH.values[6]),
+    ability_duration: Lv::plain(&LESHRAC_SPLIT_EARTH.values[7]),
+};
+
 pub const LESHRAC_DIABOLIC_EDICT: AbilityData = AbilityData {
     key: "leshrac_diabolic_edict",
     behavior: B::NO_TARGET,
@@ -144,6 +177,42 @@ pub const LESHRAC_DIABOLIC_EDICT: AbilityData = AbilityData {
         V::plain("AbilityDuration", &[D::of("8")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`LESHRAC_DIABOLIC_EDICT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LeshracDiabolicEdictValues {
+    /// `num_explosions`.
+    pub num_explosions: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `tower_bonus`.
+    pub tower_bonus: Lv,
+    /// `affects_buildings`.
+    pub affects_buildings: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `targets`.
+    pub targets: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`LESHRAC_DIABOLIC_EDICT`].
+pub const LESHRAC_DIABOLIC_EDICT_V: LeshracDiabolicEdictValues = LeshracDiabolicEdictValues {
+    num_explosions: Lv::new(
+        &LESHRAC_DIABOLIC_EDICT.values[0],
+        &[R::talent(5, "special_bonus_unique_leshrac_1")],
+    ),
+    radius: Lv::plain(&LESHRAC_DIABOLIC_EDICT.values[1]),
+    tower_bonus: Lv::plain(&LESHRAC_DIABOLIC_EDICT.values[2]),
+    affects_buildings: Lv::plain(&LESHRAC_DIABOLIC_EDICT.values[3]),
+    damage: Lv::plain(&LESHRAC_DIABOLIC_EDICT.values[4]),
+    targets: Lv::new(
+        &LESHRAC_DIABOLIC_EDICT.values[5],
+        &[R::talent(7, "special_bonus_unique_leshrac_7")],
+    ),
+    ability_duration: Lv::plain(&LESHRAC_DIABOLIC_EDICT.values[6]),
 };
 
 pub const LESHRAC_LIGHTNING_STORM: AbilityData = AbilityData {
@@ -191,6 +260,48 @@ pub const LESHRAC_LIGHTNING_STORM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LESHRAC_LIGHTNING_STORM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LeshracLightningStormValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `jump_count`.
+    pub jump_count: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `jump_delay`.
+    pub jump_delay: Lv,
+    /// `movespeed_slow`.
+    pub movespeed_slow: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `bounce_twice`.
+    pub bounce_twice: Lv,
+    /// `pulse_nova_lightning_interval`.
+    pub pulse_nova_lightning_interval: Lv,
+}
+
+/// The values of [`LESHRAC_LIGHTNING_STORM`].
+pub const LESHRAC_LIGHTNING_STORM_V: LeshracLightningStormValues = LeshracLightningStormValues {
+    damage: Lv::new(
+        &LESHRAC_LIGHTNING_STORM.values[0],
+        &[R::talent(3, "special_bonus_unique_leshrac_6")],
+    ),
+    jump_count: Lv::plain(&LESHRAC_LIGHTNING_STORM.values[1]),
+    radius: Lv::plain(&LESHRAC_LIGHTNING_STORM.values[2]),
+    jump_delay: Lv::plain(&LESHRAC_LIGHTNING_STORM.values[3]),
+    movespeed_slow: Lv::plain(&LESHRAC_LIGHTNING_STORM.values[4]),
+    slow_duration: Lv::plain(&LESHRAC_LIGHTNING_STORM.values[5]),
+    bounce_twice: Lv::plain(&LESHRAC_LIGHTNING_STORM.values[6]),
+    pulse_nova_lightning_interval: Lv::new(
+        &LESHRAC_LIGHTNING_STORM.values[7],
+        &[R::talent(
+            6,
+            "special_bonus_unique_leshrac_pulse_nova_lightning",
+        )],
+    ),
+};
+
 pub const LESHRAC_GREATER_LIGHTNING_STORM: AbilityData = AbilityData {
     key: "leshrac_greater_lightning_storm",
     behavior: B::NO_TARGET
@@ -212,6 +323,25 @@ pub const LESHRAC_GREATER_LIGHTNING_STORM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LESHRAC_GREATER_LIGHTNING_STORM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LeshracGreaterLightningStormValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `self_movement_speed_bonus_pct`.
+    pub self_movement_speed_bonus_pct: Lv,
+}
+
+/// The values of [`LESHRAC_GREATER_LIGHTNING_STORM`].
+pub const LESHRAC_GREATER_LIGHTNING_STORM_V: LeshracGreaterLightningStormValues =
+    LeshracGreaterLightningStormValues {
+        duration: Lv::plain(&LESHRAC_GREATER_LIGHTNING_STORM.values[0]),
+        radius: Lv::plain(&LESHRAC_GREATER_LIGHTNING_STORM.values[1]),
+        self_movement_speed_bonus_pct: Lv::plain(&LESHRAC_GREATER_LIGHTNING_STORM.values[2]),
+    };
+
 pub const LESHRAC_DEFILEMENT: AbilityData = AbilityData {
     key: "leshrac_defilement",
     behavior: B::PASSIVE,
@@ -220,6 +350,18 @@ pub const LESHRAC_DEFILEMENT: AbilityData = AbilityData {
     breakable: Some(true),
     values: &[V::plain("aoe_per_int", &[D::of("0.6")])],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`LESHRAC_DEFILEMENT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LeshracDefilementValues {
+    /// `aoe_per_int`.
+    pub aoe_per_int: Lv,
+}
+
+/// The values of [`LESHRAC_DEFILEMENT`].
+pub const LESHRAC_DEFILEMENT_V: LeshracDefilementValues = LeshracDefilementValues {
+    aoe_per_int: Lv::plain(&LESHRAC_DEFILEMENT.values[0]),
 };
 
 pub const LESHRAC_PULSE_NOVA: AbilityData = AbilityData {
@@ -253,6 +395,33 @@ pub const LESHRAC_PULSE_NOVA: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`LESHRAC_PULSE_NOVA`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LeshracPulseNovaValues {
+    /// `mana_cost_per_second`.
+    pub mana_cost_per_second: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `damage_resistance`.
+    pub damage_resistance: Lv,
+}
+
+/// The values of [`LESHRAC_PULSE_NOVA`].
+pub const LESHRAC_PULSE_NOVA_V: LeshracPulseNovaValues = LeshracPulseNovaValues {
+    mana_cost_per_second: Lv::plain(&LESHRAC_PULSE_NOVA.values[0]),
+    radius: Lv::plain(&LESHRAC_PULSE_NOVA.values[1]),
+    damage: Lv::new(
+        &LESHRAC_PULSE_NOVA.values[2],
+        &[R::talent(4, "special_bonus_unique_leshrac_3")],
+    ),
+    damage_resistance: Lv::new(
+        &LESHRAC_PULSE_NOVA.values[3],
+        &[R::talent(2, "special_bonus_unique_leshrac_4")],
+    ),
 };
 
 /// Every slotted ability row for `npc_dota_hero_leshrac`.

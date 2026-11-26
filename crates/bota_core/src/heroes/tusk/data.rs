@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_TUSK: HeroData = HeroData {
@@ -118,6 +118,54 @@ pub const TUSK_ICE_SHARDS: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TUSK_ICE_SHARDS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TuskIceShardsValues {
+    /// `shard_width`.
+    pub shard_width: Lv,
+    /// `shard_damage`.
+    pub shard_damage: Lv,
+    /// `shard_count`.
+    pub shard_count: Lv,
+    /// `shard_speed`.
+    pub shard_speed: Lv,
+    /// `shard_duration`.
+    pub shard_duration: Lv,
+    /// `shard_angle_step`.
+    pub shard_angle_step: Lv,
+    /// `shard_distance`.
+    pub shard_distance: Lv,
+    /// `turn_rate_slow`.
+    pub turn_rate_slow: Lv,
+    /// `aghs_shard_move_slow`.
+    pub aghs_shard_move_slow: Lv,
+    /// `aghs_shard_damage`.
+    pub aghs_shard_damage: Lv,
+    /// `aghs_shard_depth`.
+    pub aghs_shard_depth: Lv,
+}
+
+/// The values of [`TUSK_ICE_SHARDS`].
+pub const TUSK_ICE_SHARDS_V: TuskIceShardsValues = TuskIceShardsValues {
+    shard_width: Lv::plain(&TUSK_ICE_SHARDS.values[0]),
+    shard_damage: Lv::plain(&TUSK_ICE_SHARDS.values[1]),
+    shard_count: Lv::plain(&TUSK_ICE_SHARDS.values[2]),
+    shard_speed: Lv::plain(&TUSK_ICE_SHARDS.values[3]),
+    shard_duration: Lv::plain(&TUSK_ICE_SHARDS.values[4]),
+    shard_angle_step: Lv::plain(&TUSK_ICE_SHARDS.values[5]),
+    shard_distance: Lv::plain(&TUSK_ICE_SHARDS.values[6]),
+    turn_rate_slow: Lv::plain(&TUSK_ICE_SHARDS.values[7]),
+    aghs_shard_move_slow: Lv::new(
+        &TUSK_ICE_SHARDS.values[8],
+        &[R::talent(7, "special_bonus_unique_tusk_shard_dps")],
+    ),
+    aghs_shard_damage: Lv::new(
+        &TUSK_ICE_SHARDS.values[9],
+        &[R::talent(7, "special_bonus_unique_tusk_shard_dps")],
+    ),
+    aghs_shard_depth: Lv::plain(&TUSK_ICE_SHARDS.values[10]),
+};
+
 pub const TUSK_SNOWBALL: AbilityData = AbilityData {
     key: "tusk_snowball",
     behavior: B::UNIT_TARGET.and(B::ROOT_DISABLES),
@@ -175,6 +223,60 @@ pub const TUSK_SNOWBALL: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TUSK_SNOWBALL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TuskSnowballValues {
+    /// `snowball_damage`.
+    pub snowball_damage: Lv,
+    /// `snowball_speed`.
+    pub snowball_speed: Lv,
+    /// `snowball_damage_bonus`.
+    pub snowball_damage_bonus: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `stun_duration_bonus`.
+    pub stun_duration_bonus: Lv,
+    /// `snowball_windup_radius`.
+    pub snowball_windup_radius: Lv,
+    /// `snowball_duration`.
+    pub snowball_duration: Lv,
+    /// `snowball_radius`.
+    pub snowball_radius: Lv,
+    /// `snowball_grow_rate`.
+    pub snowball_grow_rate: Lv,
+    /// `snowball_windup`.
+    pub snowball_windup: Lv,
+    /// `snowball_grab_radius`.
+    pub snowball_grab_radius: Lv,
+    /// `snowball_speed_bonus`.
+    pub snowball_speed_bonus: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`TUSK_SNOWBALL`].
+pub const TUSK_SNOWBALL_V: TuskSnowballValues = TuskSnowballValues {
+    snowball_damage: Lv::new(
+        &TUSK_SNOWBALL.values[0],
+        &[R::talent(2, "special_bonus_unique_tusk_2")],
+    ),
+    snowball_speed: Lv::plain(&TUSK_SNOWBALL.values[1]),
+    snowball_damage_bonus: Lv::plain(&TUSK_SNOWBALL.values[2]),
+    stun_duration: Lv::plain(&TUSK_SNOWBALL.values[3]),
+    stun_duration_bonus: Lv::plain(&TUSK_SNOWBALL.values[4]),
+    snowball_windup_radius: Lv::plain(&TUSK_SNOWBALL.values[5]),
+    snowball_duration: Lv::plain(&TUSK_SNOWBALL.values[6]),
+    snowball_radius: Lv::plain(&TUSK_SNOWBALL.values[7]),
+    snowball_grow_rate: Lv::plain(&TUSK_SNOWBALL.values[8]),
+    snowball_windup: Lv::plain(&TUSK_SNOWBALL.values[9]),
+    snowball_grab_radius: Lv::plain(&TUSK_SNOWBALL.values[10]),
+    snowball_speed_bonus: Lv::plain(&TUSK_SNOWBALL.values[11]),
+    ability_cooldown: Lv::new(
+        &TUSK_SNOWBALL.values[12],
+        &[R::talent(5, "special_bonus_unique_tusk_6")],
+    ),
+};
+
 pub const TUSK_TAG_TEAM: AbilityData = AbilityData {
     key: "tusk_tag_team",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
@@ -207,6 +309,33 @@ pub const TUSK_TAG_TEAM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TUSK_TAG_TEAM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TuskTagTeamValues {
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `movement_slow`.
+    pub movement_slow: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `debuff_duration`.
+    pub debuff_duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+}
+
+/// The values of [`TUSK_TAG_TEAM`].
+pub const TUSK_TAG_TEAM_V: TuskTagTeamValues = TuskTagTeamValues {
+    bonus_damage: Lv::plain(&TUSK_TAG_TEAM.values[0]),
+    movement_slow: Lv::plain(&TUSK_TAG_TEAM.values[1]),
+    slow_duration: Lv::plain(&TUSK_TAG_TEAM.values[2]),
+    debuff_duration: Lv::new(
+        &TUSK_TAG_TEAM.values[3],
+        &[R::talent(1, "special_bonus_unique_tusk_3")],
+    ),
+    radius: Lv::plain(&TUSK_TAG_TEAM.values[4]),
+};
+
 pub const TUSK_DRINKING_BUDDIES: AbilityData = AbilityData {
     key: "tusk_drinking_buddies",
     behavior: B::UNIT_TARGET.and(B::ROOT_DISABLES),
@@ -228,6 +357,36 @@ pub const TUSK_DRINKING_BUDDIES: AbilityData = AbilityData {
         V::plain("armor_bonus", &[D::of("7")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`TUSK_DRINKING_BUDDIES`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TuskDrinkingBuddiesValues {
+    /// `alt_cast_castrange_pct`.
+    pub alt_cast_castrange_pct: Lv,
+    /// `buff_duration`.
+    pub buff_duration: Lv,
+    /// `pull_duration`.
+    pub pull_duration: Lv,
+    /// `min_distance`.
+    pub min_distance: Lv,
+    /// `max_distance`.
+    pub max_distance: Lv,
+    /// `movespeed_bonus`.
+    pub movespeed_bonus: Lv,
+    /// `armor_bonus`.
+    pub armor_bonus: Lv,
+}
+
+/// The values of [`TUSK_DRINKING_BUDDIES`].
+pub const TUSK_DRINKING_BUDDIES_V: TuskDrinkingBuddiesValues = TuskDrinkingBuddiesValues {
+    alt_cast_castrange_pct: Lv::plain(&TUSK_DRINKING_BUDDIES.values[0]),
+    buff_duration: Lv::plain(&TUSK_DRINKING_BUDDIES.values[1]),
+    pull_duration: Lv::plain(&TUSK_DRINKING_BUDDIES.values[2]),
+    min_distance: Lv::plain(&TUSK_DRINKING_BUDDIES.values[3]),
+    max_distance: Lv::plain(&TUSK_DRINKING_BUDDIES.values[4]),
+    movespeed_bonus: Lv::plain(&TUSK_DRINKING_BUDDIES.values[5]),
+    armor_bonus: Lv::plain(&TUSK_DRINKING_BUDDIES.values[6]),
 };
 
 pub const TUSK_WALRUS_KICK: AbilityData = AbilityData {
@@ -257,6 +416,36 @@ pub const TUSK_WALRUS_KICK: AbilityData = AbilityData {
         V::plain("creep_cooldown_reduction_pct", &[D::of("50")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`TUSK_WALRUS_KICK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TuskWalrusKickValues {
+    /// `air_time`.
+    pub air_time: Lv,
+    /// `push_length`.
+    pub push_length: Lv,
+    /// `move_slow`.
+    pub move_slow: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `search_radius`.
+    pub search_radius: Lv,
+    /// `creep_cooldown_reduction_pct`.
+    pub creep_cooldown_reduction_pct: Lv,
+}
+
+/// The values of [`TUSK_WALRUS_KICK`].
+pub const TUSK_WALRUS_KICK_V: TuskWalrusKickValues = TuskWalrusKickValues {
+    air_time: Lv::plain(&TUSK_WALRUS_KICK.values[0]),
+    push_length: Lv::plain(&TUSK_WALRUS_KICK.values[1]),
+    move_slow: Lv::plain(&TUSK_WALRUS_KICK.values[2]),
+    slow_duration: Lv::plain(&TUSK_WALRUS_KICK.values[3]),
+    damage: Lv::plain(&TUSK_WALRUS_KICK.values[4]),
+    search_radius: Lv::plain(&TUSK_WALRUS_KICK.values[5]),
+    creep_cooldown_reduction_pct: Lv::plain(&TUSK_WALRUS_KICK.values[6]),
 };
 
 pub const TUSK_WALRUS_PUNCH: AbilityData = AbilityData {
@@ -292,6 +481,39 @@ pub const TUSK_WALRUS_PUNCH: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`TUSK_WALRUS_PUNCH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TuskWalrusPunchValues {
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `crit_multiplier`.
+    pub crit_multiplier: Lv,
+    /// `air_time`.
+    pub air_time: Lv,
+    /// `push_length`.
+    pub push_length: Lv,
+    /// `proc_chance`.
+    pub proc_chance: Lv,
+}
+
+/// The values of [`TUSK_WALRUS_PUNCH`].
+pub const TUSK_WALRUS_PUNCH_V: TuskWalrusPunchValues = TuskWalrusPunchValues {
+    bonus_damage: Lv::plain(&TUSK_WALRUS_PUNCH.values[0]),
+    crit_multiplier: Lv::new(
+        &TUSK_WALRUS_PUNCH.values[1],
+        &[R::talent(4, "special_bonus_unique_tusk")],
+    ),
+    air_time: Lv::new(
+        &TUSK_WALRUS_PUNCH.values[2],
+        &[R::talent(0, "special_bonus_unique_tusk_7")],
+    ),
+    push_length: Lv::plain(&TUSK_WALRUS_PUNCH.values[3]),
+    proc_chance: Lv::new(
+        &TUSK_WALRUS_PUNCH.values[4],
+        &[R::talent(6, "special_bonus_unique_tusk_4")],
+    ),
 };
 
 pub const TUSK_LAUNCH_SNOWBALL: AbilityData = AbilityData {
@@ -330,6 +552,21 @@ pub const TUSK_BITTER_CHILL: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`TUSK_BITTER_CHILL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TuskBitterChillValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `attack_speed_slow`.
+    pub attack_speed_slow: Lv,
+}
+
+/// The values of [`TUSK_BITTER_CHILL`].
+pub const TUSK_BITTER_CHILL_V: TuskBitterChillValues = TuskBitterChillValues {
+    radius: Lv::plain(&TUSK_BITTER_CHILL.values[0]),
+    attack_speed_slow: Lv::new(&TUSK_BITTER_CHILL.values[1], &[R::HeroLevel]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_tusk`.

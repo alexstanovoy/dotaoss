@@ -4,6 +4,7 @@
 use heatel::keyvalues::Kv;
 
 use crate::ability::{self, Ability};
+use crate::coverage::{self, Fate, Policy, Reason};
 use crate::dec::{self, Milli};
 use crate::install::HeroSource;
 use crate::name;
@@ -62,102 +63,164 @@ const PRIMARIES: [&str; 4] = ["AGILITY", "ALL", "INTELLECT", "STRENGTH"];
 pub(super) const DEFAULT_TALENT_START: u32 = 10;
 pub(super) const MAX_SLOT: u32 = 24;
 
+/// The hero whose keys every hero falls back on.
+const BASE_HERO: &str = "npc_dota_hero_base";
+
 /// What fills a slot Dota keeps empty.
 const EMPTY_SLOT: &str = "generic_hidden";
 
-/// Keys of a hero's block read here or by [`NUMBERS`].
-const READ: [&str; 7] = [
-    "AbilityDefinitions",
-    "AbilityTalentStart",
-    "AttackCapabilities",
-    "AttributePrimary",
-    "BaseAttackSpeed",
-    "Facets",
-    "HeroID",
-];
+/// Every key of a hero's block but its ability slots: read here or by [`NUMBERS`], or left out and why.
+pub const POLICY: Policy = Policy {
+    table: "hero",
+    keys: &[
+        ("AbilityDefinitions", Fate::Read),
+        ("AbilityTalentStart", Fate::Read),
+        ("AttackCapabilities", Fate::Read),
+        ("AttributePrimary", Fate::Read),
+        ("BaseAttackSpeed", Fate::Read),
+        ("Facets", Fate::Read),
+        ("HeroID", Fate::Read),
+        ("AttributeBaseStrength", Fate::Read),
+        ("AttributeStrengthGain", Fate::Read),
+        ("AttributeBaseAgility", Fate::Read),
+        ("AttributeAgilityGain", Fate::Read),
+        ("AttributeBaseIntelligence", Fate::Read),
+        ("AttributeIntelligenceGain", Fate::Read),
+        ("ArmorPhysical", Fate::Read),
+        ("MagicalResistance", Fate::Read),
+        ("AttackDamageMin", Fate::Read),
+        ("AttackDamageMax", Fate::Read),
+        ("AttackRate", Fate::Read),
+        ("AttackAnimationPoint", Fate::Read),
+        ("AttackRange", Fate::Read),
+        ("AttackAcquisitionRange", Fate::Read),
+        ("ProjectileSpeed", Fate::Read),
+        ("StatusHealth", Fate::Read),
+        ("StatusHealthRegen", Fate::Read),
+        ("StatusMana", Fate::Read),
+        ("StatusManaRegen", Fate::Read),
+        ("MovementSpeed", Fate::Read),
+        ("MovementTurnRate", Fate::Read),
+        ("VisionDaytimeRange", Fate::Read),
+        ("VisionNighttimeRange", Fate::Read),
+        (
+            "AbilityDraftAbilities",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        ("AbilityLayout", Fate::LeftOut(Reason::Presentation)),
+        ("AbilityPreview", Fate::LeftOut(Reason::Presentation)),
+        ("Adjectives", Fate::LeftOut(Reason::Presentation)),
+        ("AlternateLoadoutScale", Fate::LeftOut(Reason::Presentation)),
+        ("AttackDamageType", Fate::LeftOut(Reason::ModelledElsewhere)),
+        (
+            "AttackRangeActivityModifiers",
+            Fate::LeftOut(Reason::Presentation),
+        ),
+        ("AttackRangeBuffer", Fate::LeftOut(Reason::Unmodelled)),
+        (
+            "AttackSpeedActivityModifiers",
+            Fate::LeftOut(Reason::Presentation),
+        ),
+        ("BanSound", Fate::LeftOut(Reason::Presentation)),
+        ("Bot", Fate::LeftOut(Reason::Presentation)),
+        ("BotForceSelection", Fate::LeftOut(Reason::Presentation)),
+        ("BotImplemented", Fate::LeftOut(Reason::Presentation)),
+        ("BoundsHullName", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("CMEnabled", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("CombatClassAttack", Fate::LeftOut(Reason::Presentation)),
+        ("CombatClassDefend", Fate::LeftOut(Reason::Presentation)),
+        ("Complexity", Fate::LeftOut(Reason::Presentation)),
+        (
+            "DirectKeybindAbilities",
+            Fate::LeftOut(Reason::Presentation),
+        ),
+        ("Enabled", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("GameSoundsFile", Fate::LeftOut(Reason::Presentation)),
+        ("GibTintColor", Fate::LeftOut(Reason::Presentation)),
+        ("GibType", Fate::LeftOut(Reason::Presentation)),
+        ("HasAggressiveStance", Fate::LeftOut(Reason::Presentation)),
+        ("HealthBarOffset", Fate::LeftOut(Reason::Presentation)),
+        ("HeroGlowColor", Fate::LeftOut(Reason::Presentation)),
+        ("HeroOrderID", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("HeroPool1", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("HeroPool2", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("HeroSelectSoundEffect", Fate::LeftOut(Reason::Presentation)),
+        ("HeroUnlockOrder", Fate::LeftOut(Reason::Presentation)),
+        ("IdleExpression", Fate::LeftOut(Reason::Presentation)),
+        ("IdleSoundLoop", Fate::LeftOut(Reason::Presentation)),
+        ("ItemSlots", Fate::LeftOut(Reason::Presentation)),
+        ("LastHitChallengeRival", Fate::LeftOut(Reason::Presentation)),
+        ("Legs", Fate::LeftOut(Reason::Presentation)),
+        ("LoadoutScale", Fate::LeftOut(Reason::Presentation)),
+        (
+            "MaxModelScaleMultiplier",
+            Fate::LeftOut(Reason::Presentation),
+        ),
+        ("Model", Fate::LeftOut(Reason::Presentation)),
+        ("Model1", Fate::LeftOut(Reason::Presentation)),
+        ("Model2", Fate::LeftOut(Reason::Presentation)),
+        ("Model3", Fate::LeftOut(Reason::Presentation)),
+        ("ModelScale", Fate::LeftOut(Reason::Presentation)),
+        (
+            "MovementCapabilities",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        (
+            "MovementSpeedActivityModifiers",
+            Fate::LeftOut(Reason::Presentation),
+        ),
+        ("NameAliases", Fate::LeftOut(Reason::Presentation)),
+        ("NewHero", Fate::LeftOut(Reason::Presentation)),
+        ("NoCombine", Fate::LeftOut(Reason::Presentation)),
+        ("Persona", Fate::LeftOut(Reason::Presentation)),
+        ("PickSound", Fate::LeftOut(Reason::Presentation)),
+        ("Press", Fate::LeftOut(Reason::Presentation)),
+        ("ProjectileModel", Fate::LeftOut(Reason::Presentation)),
+        ("RandomEnabled", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("RareIdleExpression", Fate::LeftOut(Reason::Presentation)),
+        ("ReleaseTimestamp", Fate::LeftOut(Reason::Presentation)),
+        ("RenderablePortrait", Fate::LeftOut(Reason::Presentation)),
+        ("RingRadius", Fate::LeftOut(Reason::Presentation)),
+        ("Role", Fate::LeftOut(Reason::Presentation)),
+        ("Rolelevels", Fate::LeftOut(Reason::Presentation)),
+        (
+            "ShowcasePlayIdleExpression",
+            Fate::LeftOut(Reason::Presentation),
+        ),
+        ("SimilarHeroes", Fate::LeftOut(Reason::Presentation)),
+        ("SoundSet", Fate::LeftOut(Reason::Presentation)),
+        ("SpectatorLoadoutScale", Fate::LeftOut(Reason::Presentation)),
+        ("Team", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("TeamName", Fate::LeftOut(Reason::Presentation)),
+        (
+            "TransformedLoadoutScale",
+            Fate::LeftOut(Reason::Presentation),
+        ),
+        ("TurnRate", Fate::LeftOut(Reason::Presentation)),
+        ("UnitRelationshipClass", Fate::LeftOut(Reason::Presentation)),
+        ("VersusScale", Fate::LeftOut(Reason::Presentation)),
+        ("VoiceFile", Fate::LeftOut(Reason::Presentation)),
+        ("animation_transitions", Fate::LeftOut(Reason::Presentation)),
+        (
+            "new_player_enable",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        ("particle_folder", Fate::LeftOut(Reason::Presentation)),
+        ("party_hat_effects", Fate::LeftOut(Reason::Presentation)),
+        ("precache", Fate::LeftOut(Reason::Presentation)),
+        ("showcase_attachments", Fate::LeftOut(Reason::Presentation)),
+        ("workshop_guide_name", Fate::LeftOut(Reason::Presentation)),
+    ],
+};
 
-/// Keys known and left out: presentation, cosmetics, the bot's script and the draft modes.
-const LEFT_OUT: [&str; 79] = [
-    "ARDMDisabled",
-    "AbilityDraftAbilities",
-    "AbilityLayout",
-    "AbilityPreview",
-    "Adjectives",
-    "AlternateLoadoutScale",
-    "AttackDamageType",
-    "AttackRangeActivityModifiers",
-    "AttackRangeBuffer",
-    "AttackSpeedActivityModifiers",
-    "BanSound",
-    "Bot",
-    "BotForceSelection",
-    "BotImplemented",
-    "BoundsHullName",
-    "CMEnabled",
-    "CombatClassAttack",
-    "CombatClassDefend",
-    "Complexity",
-    "DirectKeybindAbilities",
-    "Enabled",
-    "GameSoundsFile",
-    "GibTintColor",
-    "GibType",
-    "HUD",
-    "HasAggressiveStance",
-    "HealthBarOffset",
-    "HeroGlowColor",
-    "HeroOrderID",
-    "HeroPool1",
-    "HeroPool2",
-    "HeroSelectSoundEffect",
-    "HeroUnlockOrder",
-    "IdleExpression",
-    "IdleSoundLoop",
-    "ItemSlots",
-    "LastHitChallengeRival",
-    "Legs",
-    "LoadoutScale",
-    "MaxModelScaleMultiplier",
-    "Model",
-    "Model1",
-    "Model2",
-    "Model3",
-    "ModelScale",
-    "MovementCapabilities",
-    "MovementSpeedActivityModifiers",
-    "NameAliases",
-    "NewHero",
-    "NoCombine",
-    "Persona",
-    "PickSound",
-    "Press",
-    "ProjectileModel",
-    "RandomEnabled",
-    "RareIdleExpression",
-    "ReleaseTimestamp",
-    "RenderablePortrait",
-    "RingRadius",
-    "Role",
-    "Rolelevels",
-    "ShowcasePlayIdleExpression",
-    "SimilarHeroes",
-    "SoundSet",
-    "SpectatorLoadoutScale",
-    "Team",
-    "TeamName",
-    "TransformedLoadoutScale",
-    "TurnRate",
-    "UnitRelationshipClass",
-    "VersusScale",
-    "VoiceFile",
-    "animation_transitions",
-    "new_player_enable",
-    "particle_folder",
-    "party_hat_effects",
-    "precache",
-    "showcase_attachments",
-    "workshop_guide_name",
-];
+/// The key `name` of the base hero, admitted as the base hero's when it stands there.
+fn from_base<'a>(base: &'a Kv, name: &str) -> Result<Option<&'a Kv>, String> {
+    let found = base.get(name);
+    if found.is_some() {
+        coverage::admit(&POLICY, BASE_HERO, name)?;
+    }
+    Ok(found)
+}
 
 /// Reads the hero `key` of `source`.
 pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
@@ -168,12 +231,8 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
         let slot = name
             .strip_prefix("Ability")
             .and_then(|n| n.parse::<u32>().ok());
-        let known = READ.contains(&name.as_str())
-            || LEFT_OUT.contains(&name.as_str())
-            || NUMBERS.contains(&name.as_str())
-            || slot.is_some_and(|n| (1..=MAX_SLOT).contains(&n));
-        if !known {
-            return Err(fail(format!("unknown key {name:?}")));
+        if !slot.is_some_and(|n| (1..=MAX_SLOT).contains(&n)) {
+            coverage::admit(&POLICY, key, name)?;
         }
     }
     let talent_start = match hero.get("AbilityTalentStart") {
@@ -190,7 +249,10 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
     };
     let talent_slots = talent_start..=(talent_start + 7);
     let text = |name: &str| -> Result<&str, String> {
-        match hero.get(name).or_else(|| base.get(name)) {
+        match hero
+            .get(name)
+            .map_or_else(|| from_base(base, name), |own| Ok(Some(own)))?
+        {
             Some(Kv::Text(text)) => Ok(text.trim()),
             Some(Kv::Block(_)) => Err(fail(format!("{name} is a block"))),
             None => Err(fail(format!("no {name}, nor in the base hero"))),
@@ -205,7 +267,7 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
         .collect::<Result<_, String>>()?;
     let base_attack_speed = match hero
         .get("BaseAttackSpeed")
-        .or_else(|| base.get("BaseAttackSpeed"))
+        .map_or_else(|| from_base(base, "BaseAttackSpeed"), |own| Ok(Some(own)))?
     {
         Some(Kv::Text(raw)) => {
             dec::milli(raw.trim()).map_err(|e| fail(format!("BaseAttackSpeed: {e}")))?
@@ -251,7 +313,8 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
             "lycan_summon_wolves_critical_strike",
             "lycan_summon_wolves_invisibility",
         ] {
-            let block = definitions.and_then(|defs| defs.get(name))
+            let block = definitions
+                .and_then(|defs| defs.get(name))
                 .or_else(|| source.shared_ability(name))
                 .ok_or_else(|| fail(format!("{name} has no ability definition")))?;
             abilities.push(ability::read(name, block, &dropped)?);

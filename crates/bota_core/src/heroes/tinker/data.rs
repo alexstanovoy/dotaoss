@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_TINKER: HeroData = HeroData {
@@ -109,6 +109,45 @@ pub const TINKER_LASER: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TINKER_LASER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TinkerLaserValues {
+    /// `miss_rate`.
+    pub miss_rate: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `laser_damage`.
+    pub laser_damage: Lv,
+    /// `radius_explosion`.
+    pub radius_explosion: Lv,
+    /// `splash_pct`.
+    pub splash_pct: Lv,
+    /// `scepter_bonus_cast_range`.
+    pub scepter_bonus_cast_range: Lv,
+    /// `scepter_reduction_pct`.
+    pub scepter_reduction_pct: Lv,
+    /// `scepter_reduction_pierces_debuff_immunity`.
+    pub scepter_reduction_pierces_debuff_immunity: Lv,
+}
+
+/// The values of [`TINKER_LASER`].
+pub const TINKER_LASER_V: TinkerLaserValues = TinkerLaserValues {
+    miss_rate: Lv::plain(&TINKER_LASER.values[0]),
+    duration: Lv::plain(&TINKER_LASER.values[1]),
+    laser_damage: Lv::new(
+        &TINKER_LASER.values[2],
+        &[R::talent(2, "special_bonus_unique_tinker")],
+    ),
+    radius_explosion: Lv::new(
+        &TINKER_LASER.values[3],
+        &[R::talent(7, "special_bonus_unique_tinker_4")],
+    ),
+    splash_pct: Lv::plain(&TINKER_LASER.values[4]),
+    scepter_bonus_cast_range: Lv::new(&TINKER_LASER.values[5], &[R::Scepter]),
+    scepter_reduction_pct: Lv::new(&TINKER_LASER.values[6], &[R::Scepter]),
+    scepter_reduction_pierces_debuff_immunity: Lv::plain(&TINKER_LASER.values[7]),
+};
+
 pub const TINKER_MARCH_OF_THE_MACHINES: AbilityData = AbilityData {
     key: "tinker_march_of_the_machines",
     behavior: B::AOE.and(B::POINT),
@@ -156,6 +195,52 @@ pub const TINKER_MARCH_OF_THE_MACHINES: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`TINKER_MARCH_OF_THE_MACHINES`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TinkerMarchOfTheMachinesValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `collision_radius`.
+    pub collision_radius: Lv,
+    /// `splash_radius`.
+    pub splash_radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `machines_per_sec`.
+    pub machines_per_sec: Lv,
+    /// `distance`.
+    pub distance: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `heal_per_second`.
+    pub heal_per_second: Lv,
+    /// `heal_duration`.
+    pub heal_duration: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+}
+
+/// The values of [`TINKER_MARCH_OF_THE_MACHINES`].
+pub const TINKER_MARCH_OF_THE_MACHINES_V: TinkerMarchOfTheMachinesValues =
+    TinkerMarchOfTheMachinesValues {
+        radius: Lv::plain(&TINKER_MARCH_OF_THE_MACHINES.values[0]),
+        collision_radius: Lv::plain(&TINKER_MARCH_OF_THE_MACHINES.values[1]),
+        splash_radius: Lv::plain(&TINKER_MARCH_OF_THE_MACHINES.values[2]),
+        duration: Lv::new(
+            &TINKER_MARCH_OF_THE_MACHINES.values[3],
+            &[R::talent(1, "special_bonus_unique_tinker_march_duration")],
+        ),
+        speed: Lv::plain(&TINKER_MARCH_OF_THE_MACHINES.values[4]),
+        machines_per_sec: Lv::plain(&TINKER_MARCH_OF_THE_MACHINES.values[5]),
+        distance: Lv::plain(&TINKER_MARCH_OF_THE_MACHINES.values[6]),
+        damage: Lv::plain(&TINKER_MARCH_OF_THE_MACHINES.values[7]),
+        heal_per_second: Lv::new(&TINKER_MARCH_OF_THE_MACHINES.values[8], &[R::Scepter]),
+        heal_duration: Lv::new(&TINKER_MARCH_OF_THE_MACHINES.values[9], &[R::Scepter]),
+        ability_damage: Lv::plain(&TINKER_MARCH_OF_THE_MACHINES.values[10]),
+    };
 
 pub const TINKER_DEPLOY_TURRETS: AbilityData = AbilityData {
     key: "tinker_deploy_turrets",
@@ -245,6 +330,105 @@ pub const TINKER_DEPLOY_TURRETS: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TINKER_DEPLOY_TURRETS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TinkerDeployTurretsValues {
+    /// `drop_aoe_radius`.
+    pub drop_aoe_radius: Lv,
+    /// `turret_placement_radius`.
+    pub turret_placement_radius: Lv,
+    /// `drop_delay`.
+    pub drop_delay: Lv,
+    /// `drop_knockback_duration`.
+    pub drop_knockback_duration: Lv,
+    /// `drop_knockback_duration_tinker`.
+    pub drop_knockback_duration_tinker: Lv,
+    /// `drop_knockback_distance`.
+    pub drop_knockback_distance: Lv,
+    /// `drop_knockback_distance_tinker`.
+    pub drop_knockback_distance_tinker: Lv,
+    /// `drop_count`.
+    pub drop_count: Lv,
+    /// `drop_interval`.
+    pub drop_interval: Lv,
+    /// `drop_spread_pct`.
+    pub drop_spread_pct: Lv,
+    /// `turrets_per_drop`.
+    pub turrets_per_drop: Lv,
+    /// `extra_turrets_per_drop`.
+    pub extra_turrets_per_drop: Lv,
+    /// `drop_damage`.
+    pub drop_damage: Lv,
+    /// `missile_damage`.
+    pub missile_damage: Lv,
+    /// `missile_speed`.
+    pub missile_speed: Lv,
+    /// `turret_hp`.
+    pub turret_hp: Lv,
+    /// `missile_target_range`.
+    pub missile_target_range: Lv,
+    /// `missile_range`.
+    pub missile_range: Lv,
+    /// `missile_width`.
+    pub missile_width: Lv,
+    /// `turret_duration`.
+    pub turret_duration: Lv,
+    /// `missile_spawn_interval`.
+    pub missile_spawn_interval: Lv,
+    /// `radius_explosion`.
+    pub radius_explosion: Lv,
+    /// `splash_pct`.
+    pub splash_pct: Lv,
+    /// `activation_time`.
+    pub activation_time: Lv,
+}
+
+/// The values of [`TINKER_DEPLOY_TURRETS`].
+pub const TINKER_DEPLOY_TURRETS_V: TinkerDeployTurretsValues = TinkerDeployTurretsValues {
+    drop_aoe_radius: Lv::plain(&TINKER_DEPLOY_TURRETS.values[0]),
+    turret_placement_radius: Lv::plain(&TINKER_DEPLOY_TURRETS.values[1]),
+    drop_delay: Lv::plain(&TINKER_DEPLOY_TURRETS.values[2]),
+    drop_knockback_duration: Lv::plain(&TINKER_DEPLOY_TURRETS.values[3]),
+    drop_knockback_duration_tinker: Lv::plain(&TINKER_DEPLOY_TURRETS.values[4]),
+    drop_knockback_distance: Lv::plain(&TINKER_DEPLOY_TURRETS.values[5]),
+    drop_knockback_distance_tinker: Lv::new(
+        &TINKER_DEPLOY_TURRETS.values[6],
+        &[R::talent(
+            3,
+            "special_bonus_unique_tinker_deploy_turrets_knockback",
+        )],
+    ),
+    drop_count: Lv::plain(&TINKER_DEPLOY_TURRETS.values[7]),
+    drop_interval: Lv::plain(&TINKER_DEPLOY_TURRETS.values[8]),
+    drop_spread_pct: Lv::plain(&TINKER_DEPLOY_TURRETS.values[9]),
+    turrets_per_drop: Lv::plain(&TINKER_DEPLOY_TURRETS.values[10]),
+    extra_turrets_per_drop: Lv::plain(&TINKER_DEPLOY_TURRETS.values[11]),
+    drop_damage: Lv::plain(&TINKER_DEPLOY_TURRETS.values[12]),
+    missile_damage: Lv::new(
+        &TINKER_DEPLOY_TURRETS.values[13],
+        &[R::talent(
+            5,
+            "special_bonus_unique_tinker_deploy_turrets_missile_damage",
+        )],
+    ),
+    missile_speed: Lv::new(&TINKER_DEPLOY_TURRETS.values[14], &[R::Scepter]),
+    turret_hp: Lv::plain(&TINKER_DEPLOY_TURRETS.values[15]),
+    missile_target_range: Lv::new(&TINKER_DEPLOY_TURRETS.values[16], &[R::Scepter]),
+    missile_range: Lv::new(&TINKER_DEPLOY_TURRETS.values[17], &[R::Scepter]),
+    missile_width: Lv::plain(&TINKER_DEPLOY_TURRETS.values[18]),
+    turret_duration: Lv::new(
+        &TINKER_DEPLOY_TURRETS.values[19],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_tinker_deploy_turrets_turret_duration",
+        )],
+    ),
+    missile_spawn_interval: Lv::new(&TINKER_DEPLOY_TURRETS.values[20], &[R::Scepter]),
+    radius_explosion: Lv::plain(&TINKER_DEPLOY_TURRETS.values[21]),
+    splash_pct: Lv::plain(&TINKER_DEPLOY_TURRETS.values[22]),
+    activation_time: Lv::plain(&TINKER_DEPLOY_TURRETS.values[23]),
+};
+
 pub const TINKER_WARP_GRENADE: AbilityData = AbilityData {
     key: "tinker_warp_grenade",
     behavior: B::UNIT_TARGET
@@ -271,6 +455,36 @@ pub const TINKER_WARP_GRENADE: AbilityData = AbilityData {
         V::plain("movement_slow_pct", &[D::of("100")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`TINKER_WARP_GRENADE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TinkerWarpGrenadeValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `max_distance`.
+    pub max_distance: Lv,
+    /// `warp_distance_factor`.
+    pub warp_distance_factor: Lv,
+    /// `warp_distance_pct_tooltip`.
+    pub warp_distance_pct_tooltip: Lv,
+    /// `range_reduction`.
+    pub range_reduction: Lv,
+    /// `debuff_duration`.
+    pub debuff_duration: Lv,
+    /// `movement_slow_pct`.
+    pub movement_slow_pct: Lv,
+}
+
+/// The values of [`TINKER_WARP_GRENADE`].
+pub const TINKER_WARP_GRENADE_V: TinkerWarpGrenadeValues = TinkerWarpGrenadeValues {
+    damage: Lv::plain(&TINKER_WARP_GRENADE.values[0]),
+    max_distance: Lv::plain(&TINKER_WARP_GRENADE.values[1]),
+    warp_distance_factor: Lv::plain(&TINKER_WARP_GRENADE.values[2]),
+    warp_distance_pct_tooltip: Lv::plain(&TINKER_WARP_GRENADE.values[3]),
+    range_reduction: Lv::plain(&TINKER_WARP_GRENADE.values[4]),
+    debuff_duration: Lv::plain(&TINKER_WARP_GRENADE.values[5]),
+    movement_slow_pct: Lv::plain(&TINKER_WARP_GRENADE.values[6]),
 };
 
 pub const TINKER_KEEN_TELEPORT: AbilityData = AbilityData {
@@ -331,6 +545,57 @@ pub const TINKER_KEEN_TELEPORT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TINKER_KEEN_TELEPORT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TinkerKeenTeleportValues {
+    /// `minimun_distance`.
+    pub minimun_distance: Lv,
+    /// `maximum_distance`.
+    pub maximum_distance: Lv,
+    /// `vision_radius`.
+    pub vision_radius: Lv,
+    /// `AbilityChannelTime`.
+    pub ability_channel_time: Lv,
+    /// `channel_time_tooltip`.
+    pub channel_time_tooltip: Lv,
+    /// `additional_starting_cooldown`.
+    pub additional_starting_cooldown: Lv,
+    /// `creep_teleport_level`.
+    pub creep_teleport_level: Lv,
+    /// `hero_teleport_level`.
+    pub hero_teleport_level: Lv,
+    /// `outpost_channel_time`.
+    pub outpost_channel_time: Lv,
+    /// `jungle_outpost_channel_time`.
+    pub jungle_outpost_channel_time: Lv,
+}
+
+/// The values of [`TINKER_KEEN_TELEPORT`].
+pub const TINKER_KEEN_TELEPORT_V: TinkerKeenTeleportValues = TinkerKeenTeleportValues {
+    minimun_distance: Lv::plain(&TINKER_KEEN_TELEPORT.values[0]),
+    maximum_distance: Lv::plain(&TINKER_KEEN_TELEPORT.values[1]),
+    vision_radius: Lv::plain(&TINKER_KEEN_TELEPORT.values[2]),
+    ability_channel_time: Lv::new(
+        &TINKER_KEEN_TELEPORT.values[3],
+        &[R::talent(4, "special_bonus_unique_tinker_5")],
+    ),
+    channel_time_tooltip: Lv::new(
+        &TINKER_KEEN_TELEPORT.values[4],
+        &[R::talent(4, "special_bonus_unique_tinker_5")],
+    ),
+    additional_starting_cooldown: Lv::plain(&TINKER_KEEN_TELEPORT.values[5]),
+    creep_teleport_level: Lv::plain(&TINKER_KEEN_TELEPORT.values[6]),
+    hero_teleport_level: Lv::plain(&TINKER_KEEN_TELEPORT.values[7]),
+    outpost_channel_time: Lv::new(
+        &TINKER_KEEN_TELEPORT.values[8],
+        &[R::talent(4, "special_bonus_unique_tinker_5")],
+    ),
+    jungle_outpost_channel_time: Lv::new(
+        &TINKER_KEEN_TELEPORT.values[9],
+        &[R::talent(4, "special_bonus_unique_tinker_5")],
+    ),
+};
+
 pub const TINKER_REARM: AbilityData = AbilityData {
     key: "tinker_rearm",
     behavior: B::NO_TARGET.and(B::CHANNELLED),
@@ -355,6 +620,33 @@ pub const TINKER_REARM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TINKER_REARM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TinkerRearmValues {
+    /// `AbilityChannelTime`.
+    pub ability_channel_time: Lv,
+    /// `magic_resistance`.
+    pub magic_resistance: Lv,
+    /// `armor_duration`.
+    pub armor_duration: Lv,
+    /// `affects_items`.
+    pub affects_items: Lv,
+}
+
+/// The values of [`TINKER_REARM`].
+pub const TINKER_REARM_V: TinkerRearmValues = TinkerRearmValues {
+    ability_channel_time: Lv::new(
+        &TINKER_REARM.values[0],
+        &[R::talent(
+            6,
+            "special_bonus_unique_tinker_rearm_channel_time",
+        )],
+    ),
+    magic_resistance: Lv::plain(&TINKER_REARM.values[1]),
+    armor_duration: Lv::plain(&TINKER_REARM.values[2]),
+    affects_items: Lv::plain(&TINKER_REARM.values[3]),
+};
+
 pub const TINKER_EUREKA: AbilityData = AbilityData {
     key: "tinker_eureka",
     behavior: B::PASSIVE,
@@ -367,6 +659,24 @@ pub const TINKER_EUREKA: AbilityData = AbilityData {
         V::plain("max_cdr", &[D::of("60")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`TINKER_EUREKA`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TinkerEurekaValues {
+    /// `int_per_one_cdr`.
+    pub int_per_one_cdr: Lv,
+    /// `one_percent_tooltip`.
+    pub one_percent_tooltip: Lv,
+    /// `max_cdr`.
+    pub max_cdr: Lv,
+}
+
+/// The values of [`TINKER_EUREKA`].
+pub const TINKER_EUREKA_V: TinkerEurekaValues = TinkerEurekaValues {
+    int_per_one_cdr: Lv::plain(&TINKER_EUREKA.values[0]),
+    one_percent_tooltip: Lv::plain(&TINKER_EUREKA.values[1]),
+    max_cdr: Lv::plain(&TINKER_EUREKA.values[2]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_tinker`.

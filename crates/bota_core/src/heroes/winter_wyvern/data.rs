@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_WINTER_WYVERN: HeroData = HeroData {
@@ -120,6 +120,58 @@ pub const WINTER_WYVERN_ARCTIC_BURN: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`WINTER_WYVERN_ARCTIC_BURN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WinterWyvernArcticBurnValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `attack_range_bonus`.
+    pub attack_range_bonus: Lv,
+    /// `percent_damage`.
+    pub percent_damage: Lv,
+    /// `tick_rate`.
+    pub tick_rate: Lv,
+    /// `damage_duration`.
+    pub damage_duration: Lv,
+    /// `move_slow`.
+    pub move_slow: Lv,
+    /// `projectile_speed_bonus`.
+    pub projectile_speed_bonus: Lv,
+    /// `tree_destruction_radius`.
+    pub tree_destruction_radius: Lv,
+    /// `attack_point`.
+    pub attack_point: Lv,
+    /// `max_attacks`.
+    pub max_attacks: Lv,
+    /// `mana_cost_scepter`.
+    pub mana_cost_scepter: Lv,
+    /// `movement_scepter`.
+    pub movement_scepter: Lv,
+}
+
+/// The values of [`WINTER_WYVERN_ARCTIC_BURN`].
+pub const WINTER_WYVERN_ARCTIC_BURN_V: WinterWyvernArcticBurnValues =
+    WinterWyvernArcticBurnValues {
+        duration: Lv::plain(&WINTER_WYVERN_ARCTIC_BURN.values[0]),
+        attack_range_bonus: Lv::plain(&WINTER_WYVERN_ARCTIC_BURN.values[1]),
+        percent_damage: Lv::plain(&WINTER_WYVERN_ARCTIC_BURN.values[2]),
+        tick_rate: Lv::plain(&WINTER_WYVERN_ARCTIC_BURN.values[3]),
+        damage_duration: Lv::new(
+            &WINTER_WYVERN_ARCTIC_BURN.values[4],
+            &[R::talent(3, "special_bonus_unique_winter_wyvern_6")],
+        ),
+        move_slow: Lv::new(
+            &WINTER_WYVERN_ARCTIC_BURN.values[5],
+            &[R::talent(5, "special_bonus_unique_winter_wyvern_1")],
+        ),
+        projectile_speed_bonus: Lv::plain(&WINTER_WYVERN_ARCTIC_BURN.values[6]),
+        tree_destruction_radius: Lv::plain(&WINTER_WYVERN_ARCTIC_BURN.values[7]),
+        attack_point: Lv::plain(&WINTER_WYVERN_ARCTIC_BURN.values[8]),
+        max_attacks: Lv::plain(&WINTER_WYVERN_ARCTIC_BURN.values[9]),
+        mana_cost_scepter: Lv::new(&WINTER_WYVERN_ARCTIC_BURN.values[10], &[R::Scepter]),
+        movement_scepter: Lv::new(&WINTER_WYVERN_ARCTIC_BURN.values[11], &[R::Scepter]),
+    };
+
 pub const WINTER_WYVERN_SPLINTER_BLAST: AbilityData = AbilityData {
     key: "winter_wyvern_splinter_blast",
     behavior: B::UNIT_TARGET.and(B::AOE),
@@ -178,6 +230,52 @@ pub const WINTER_WYVERN_SPLINTER_BLAST: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`WINTER_WYVERN_SPLINTER_BLAST`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WinterWyvernSplinterBlastValues {
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `projectile_max_time`.
+    pub projectile_max_time: Lv,
+    /// `split_radius`.
+    pub split_radius: Lv,
+    /// `bonus_movespeed`.
+    pub bonus_movespeed: Lv,
+    /// `movespeed_slow_tooltip`.
+    pub movespeed_slow_tooltip: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `secondary_projectile_speed`.
+    pub secondary_projectile_speed: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+}
+
+/// The values of [`WINTER_WYVERN_SPLINTER_BLAST`].
+pub const WINTER_WYVERN_SPLINTER_BLAST_V: WinterWyvernSplinterBlastValues =
+    WinterWyvernSplinterBlastValues {
+        projectile_speed: Lv::plain(&WINTER_WYVERN_SPLINTER_BLAST.values[0]),
+        projectile_max_time: Lv::plain(&WINTER_WYVERN_SPLINTER_BLAST.values[1]),
+        split_radius: Lv::new(
+            &WINTER_WYVERN_SPLINTER_BLAST.values[2],
+            &[R::talent(2, "special_bonus_unique_winter_wyvern_2")],
+        ),
+        bonus_movespeed: Lv::plain(&WINTER_WYVERN_SPLINTER_BLAST.values[3]),
+        movespeed_slow_tooltip: Lv::plain(&WINTER_WYVERN_SPLINTER_BLAST.values[4]),
+        slow_duration: Lv::plain(&WINTER_WYVERN_SPLINTER_BLAST.values[5]),
+        secondary_projectile_speed: Lv::plain(&WINTER_WYVERN_SPLINTER_BLAST.values[6]),
+        damage: Lv::new(
+            &WINTER_WYVERN_SPLINTER_BLAST.values[7],
+            &[R::talent(4, "special_bonus_unique_winter_wyvern_7")],
+        ),
+        stun_duration: Lv::new(
+            &WINTER_WYVERN_SPLINTER_BLAST.values[8],
+            &[R::talent(6, "special_bonus_unique_winter_wyvern_4")],
+        ),
+    };
+
 pub const WINTER_WYVERN_COLD_EMBRACE: AbilityData = AbilityData {
     key: "winter_wyvern_cold_embrace",
     behavior: B::UNIT_TARGET,
@@ -234,6 +332,43 @@ pub const WINTER_WYVERN_COLD_EMBRACE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`WINTER_WYVERN_COLD_EMBRACE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WinterWyvernColdEmbraceValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `heal_additive`.
+    pub heal_additive: Lv,
+    /// `heal_percentage`.
+    pub heal_percentage: Lv,
+    /// `shard_cooldown_reduction`.
+    pub shard_cooldown_reduction: Lv,
+    /// `shard_splinter_range`.
+    pub shard_splinter_range: Lv,
+    /// `tick_interval`.
+    pub tick_interval: Lv,
+    /// `damage_buff_pct`.
+    pub damage_buff_pct: Lv,
+    /// `damage_buff_duration`.
+    pub damage_buff_duration: Lv,
+}
+
+/// The values of [`WINTER_WYVERN_COLD_EMBRACE`].
+pub const WINTER_WYVERN_COLD_EMBRACE_V: WinterWyvernColdEmbraceValues =
+    WinterWyvernColdEmbraceValues {
+        duration: Lv::plain(&WINTER_WYVERN_COLD_EMBRACE.values[0]),
+        heal_additive: Lv::new(
+            &WINTER_WYVERN_COLD_EMBRACE.values[1],
+            &[R::talent(1, "special_bonus_unique_winter_wyvern_5")],
+        ),
+        heal_percentage: Lv::plain(&WINTER_WYVERN_COLD_EMBRACE.values[2]),
+        shard_cooldown_reduction: Lv::new(&WINTER_WYVERN_COLD_EMBRACE.values[3], &[R::Shard]),
+        shard_splinter_range: Lv::plain(&WINTER_WYVERN_COLD_EMBRACE.values[4]),
+        tick_interval: Lv::plain(&WINTER_WYVERN_COLD_EMBRACE.values[5]),
+        damage_buff_pct: Lv::new(&WINTER_WYVERN_COLD_EMBRACE.values[6], &[R::Shard]),
+        damage_buff_duration: Lv::new(&WINTER_WYVERN_COLD_EMBRACE.values[7], &[R::Shard]),
+    };
+
 pub const WINTER_WYVERN_ELDWURMS_EDDA: AbilityData = AbilityData {
     key: "winter_wyvern_eldwurms_edda",
     behavior: B::PASSIVE.and(B::FORCE_NO_INNATE_UI).and(B::HIDDEN),
@@ -245,6 +380,22 @@ pub const WINTER_WYVERN_ELDWURMS_EDDA: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`WINTER_WYVERN_ELDWURMS_EDDA`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WinterWyvernEldwurmsEddaValues {
+    /// `tooltip_seconds`.
+    pub tooltip_seconds: Lv,
+    /// `tooltip_int_pct`.
+    pub tooltip_int_pct: Lv,
+}
+
+/// The values of [`WINTER_WYVERN_ELDWURMS_EDDA`].
+pub const WINTER_WYVERN_ELDWURMS_EDDA_V: WinterWyvernEldwurmsEddaValues =
+    WinterWyvernEldwurmsEddaValues {
+        tooltip_seconds: Lv::plain(&WINTER_WYVERN_ELDWURMS_EDDA.values[0]),
+        tooltip_int_pct: Lv::plain(&WINTER_WYVERN_ELDWURMS_EDDA.values[1]),
+    };
 
 pub const WINTER_WYVERN_WINTERS_CURSE: AbilityData = AbilityData {
     key: "winter_wyvern_winters_curse",
@@ -284,6 +435,46 @@ pub const WINTER_WYVERN_WINTERS_CURSE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`WINTER_WYVERN_WINTERS_CURSE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WinterWyvernWintersCurseValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `damage_reduction`.
+    pub damage_reduction: Lv,
+    /// `bonus_attack_speed`.
+    pub bonus_attack_speed: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `max_duration`.
+    pub max_duration: Lv,
+    /// `bonus_duration_per_hero`.
+    pub bonus_duration_per_hero: Lv,
+    /// `bonus_duration_per_creep`.
+    pub bonus_duration_per_creep: Lv,
+    /// `transfer_on_death`.
+    pub transfer_on_death: Lv,
+    /// `transfer_duration_pct`.
+    pub transfer_duration_pct: Lv,
+}
+
+/// The values of [`WINTER_WYVERN_WINTERS_CURSE`].
+pub const WINTER_WYVERN_WINTERS_CURSE_V: WinterWyvernWintersCurseValues =
+    WinterWyvernWintersCurseValues {
+        radius: Lv::plain(&WINTER_WYVERN_WINTERS_CURSE.values[0]),
+        damage_reduction: Lv::plain(&WINTER_WYVERN_WINTERS_CURSE.values[1]),
+        bonus_attack_speed: Lv::new(
+            &WINTER_WYVERN_WINTERS_CURSE.values[2],
+            &[R::talent(7, "special_bonus_unique_winter_wyvern_3")],
+        ),
+        duration: Lv::plain(&WINTER_WYVERN_WINTERS_CURSE.values[3]),
+        max_duration: Lv::plain(&WINTER_WYVERN_WINTERS_CURSE.values[4]),
+        bonus_duration_per_hero: Lv::plain(&WINTER_WYVERN_WINTERS_CURSE.values[5]),
+        bonus_duration_per_creep: Lv::plain(&WINTER_WYVERN_WINTERS_CURSE.values[6]),
+        transfer_on_death: Lv::plain(&WINTER_WYVERN_WINTERS_CURSE.values[7]),
+        transfer_duration_pct: Lv::plain(&WINTER_WYVERN_WINTERS_CURSE.values[8]),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_winter_wyvern`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_OBSIDIAN_DESTROYER: HeroData = HeroData {
@@ -86,6 +86,25 @@ pub const OBSIDIAN_DESTROYER_ARCANE_ORB: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`OBSIDIAN_DESTROYER_ARCANE_ORB`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ObsidianDestroyerArcaneOrbValues {
+    /// `mana_pool_damage_pct`.
+    pub mana_pool_damage_pct: Lv,
+    /// `mana_cost_percentage`.
+    pub mana_cost_percentage: Lv,
+}
+
+/// The values of [`OBSIDIAN_DESTROYER_ARCANE_ORB`].
+pub const OBSIDIAN_DESTROYER_ARCANE_ORB_V: ObsidianDestroyerArcaneOrbValues =
+    ObsidianDestroyerArcaneOrbValues {
+        mana_pool_damage_pct: Lv::new(
+            &OBSIDIAN_DESTROYER_ARCANE_ORB.values[0],
+            &[R::talent(7, "special_bonus_unique_outworld_devourer")],
+        ),
+        mana_cost_percentage: Lv::plain(&OBSIDIAN_DESTROYER_ARCANE_ORB.values[1]),
+    };
+
 pub const OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT: AbilityData = AbilityData {
     key: "obsidian_destroyer_astral_imprisonment",
     behavior: B::UNIT_TARGET.and(B::AOE).and(B::DONT_RESUME_ATTACK),
@@ -148,6 +167,55 @@ pub const OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ObsidianDestroyerAstralImprisonmentValues {
+    /// `prison_duration`.
+    pub prison_duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `has_mana_steal`.
+    pub has_mana_steal: Lv,
+    /// `mana_capacity_steal`.
+    pub mana_capacity_steal: Lv,
+    /// `mana_capacity_duration`.
+    pub mana_capacity_duration: Lv,
+    /// `allied_movement_speed_pct`.
+    pub allied_movement_speed_pct: Lv,
+    /// `damage_radius`.
+    pub damage_radius: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+}
+
+/// The values of [`OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT`].
+pub const OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT_V: ObsidianDestroyerAstralImprisonmentValues =
+    ObsidianDestroyerAstralImprisonmentValues {
+        prison_duration: Lv::plain(&OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT.values[0]),
+        damage: Lv::plain(&OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT.values[1]),
+        has_mana_steal: Lv::plain(&OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT.values[2]),
+        mana_capacity_steal: Lv::new(
+            &OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT.values[3],
+            &[R::talent(4, "special_bonus_unique_outworld_devourer_4")],
+        ),
+        mana_capacity_duration: Lv::plain(&OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT.values[4]),
+        allied_movement_speed_pct: Lv::new(
+            &OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT.values[5],
+            &[R::Shard],
+        ),
+        damage_radius: Lv::new(
+            &OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT.values[6],
+            &[R::Shard],
+        ),
+        ability_cast_range: Lv::new(
+            &OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT.values[7],
+            &[R::talent(
+                1,
+                "special_bonus_unique_outworld_devourer_astral_castrange",
+            )],
+        ),
+    };
+
 pub const OBSIDIAN_DESTROYER_OBJURGATION: AbilityData = AbilityData {
     key: "obsidian_destroyer_objurgation",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
@@ -199,6 +267,49 @@ pub const OBSIDIAN_DESTROYER_OBJURGATION: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`OBSIDIAN_DESTROYER_OBJURGATION`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ObsidianDestroyerObjurgationValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `barrier_flat`.
+    pub barrier_flat: Lv,
+    /// `mana_to_barrier`.
+    pub mana_to_barrier: Lv,
+    /// `bonus_mana`.
+    pub bonus_mana: Lv,
+    /// `barrier_duration`.
+    pub barrier_duration: Lv,
+    /// `all_damage`.
+    pub all_damage: Lv,
+    /// `automatic_trigger_threshold`.
+    pub automatic_trigger_threshold: Lv,
+    /// `automatic_trigger_cd`.
+    pub automatic_trigger_cd: Lv,
+}
+
+/// The values of [`OBSIDIAN_DESTROYER_OBJURGATION`].
+pub const OBSIDIAN_DESTROYER_OBJURGATION_V: ObsidianDestroyerObjurgationValues =
+    ObsidianDestroyerObjurgationValues {
+        ability_cooldown: Lv::new(
+            &OBSIDIAN_DESTROYER_OBJURGATION.values[0],
+            &[R::talent(
+                5,
+                "special_bonus_unique_outworld_devourer_barrier",
+            )],
+        ),
+        barrier_flat: Lv::plain(&OBSIDIAN_DESTROYER_OBJURGATION.values[1]),
+        mana_to_barrier: Lv::new(&OBSIDIAN_DESTROYER_OBJURGATION.values[2], &[R::Scepter]),
+        bonus_mana: Lv::plain(&OBSIDIAN_DESTROYER_OBJURGATION.values[3]),
+        barrier_duration: Lv::plain(&OBSIDIAN_DESTROYER_OBJURGATION.values[4]),
+        all_damage: Lv::plain(&OBSIDIAN_DESTROYER_OBJURGATION.values[5]),
+        automatic_trigger_threshold: Lv::new(
+            &OBSIDIAN_DESTROYER_OBJURGATION.values[6],
+            &[R::Scepter],
+        ),
+        automatic_trigger_cd: Lv::new(&OBSIDIAN_DESTROYER_OBJURGATION.values[7], &[R::Scepter]),
+    };
 
 pub const OBSIDIAN_DESTROYER_EQUILIBRIUM: AbilityData = AbilityData {
     key: "obsidian_destroyer_equilibrium",
@@ -255,6 +366,43 @@ pub const OBSIDIAN_DESTROYER_EQUILIBRIUM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`OBSIDIAN_DESTROYER_EQUILIBRIUM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ObsidianDestroyerEquilibriumValues {
+    /// `proc_chance`.
+    pub proc_chance: Lv,
+    /// `mana_restore`.
+    pub mana_restore: Lv,
+    /// `mana_restore_attack`.
+    pub mana_restore_attack: Lv,
+    /// `mana_as_ms`.
+    pub mana_as_ms: Lv,
+}
+
+/// The values of [`OBSIDIAN_DESTROYER_EQUILIBRIUM`].
+pub const OBSIDIAN_DESTROYER_EQUILIBRIUM_V: ObsidianDestroyerEquilibriumValues =
+    ObsidianDestroyerEquilibriumValues {
+        proc_chance: Lv::plain(&OBSIDIAN_DESTROYER_EQUILIBRIUM.values[0]),
+        mana_restore: Lv::new(
+            &OBSIDIAN_DESTROYER_EQUILIBRIUM.values[1],
+            &[
+                R::HeroLevel,
+                R::talent(3, "special_bonus_unique_outworld_devourer_flux_restore"),
+            ],
+        ),
+        mana_restore_attack: Lv::new(
+            &OBSIDIAN_DESTROYER_EQUILIBRIUM.values[2],
+            &[
+                R::HeroLevel,
+                R::talent(3, "special_bonus_unique_outworld_devourer_flux_restore"),
+            ],
+        ),
+        mana_as_ms: Lv::new(
+            &OBSIDIAN_DESTROYER_EQUILIBRIUM.values[3],
+            &[R::talent(2, "special_bonus_unique_outworld_devourer_3")],
+        ),
+    };
+
 pub const OBSIDIAN_DESTROYER_SANITY_ECLIPSE: AbilityData = AbilityData {
     key: "obsidian_destroyer_sanity_eclipse",
     behavior: B::POINT.and(B::AOE),
@@ -286,6 +434,46 @@ pub const OBSIDIAN_DESTROYER_SANITY_ECLIPSE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`OBSIDIAN_DESTROYER_SANITY_ECLIPSE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ObsidianDestroyerSanityEclipseValues {
+    /// `base_damage`.
+    pub base_damage: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `cast_range`.
+    pub cast_range: Lv,
+    /// `damage_multiplier`.
+    pub damage_multiplier: Lv,
+    /// `illusion_bonus_damage`.
+    pub illusion_bonus_damage: Lv,
+    /// `debuff_duration`.
+    pub debuff_duration: Lv,
+    /// `percentage_damage`.
+    pub percentage_damage: Lv,
+    /// `percentage_heal`.
+    pub percentage_heal: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`OBSIDIAN_DESTROYER_SANITY_ECLIPSE`].
+pub const OBSIDIAN_DESTROYER_SANITY_ECLIPSE_V: ObsidianDestroyerSanityEclipseValues =
+    ObsidianDestroyerSanityEclipseValues {
+        base_damage: Lv::plain(&OBSIDIAN_DESTROYER_SANITY_ECLIPSE.values[0]),
+        radius: Lv::plain(&OBSIDIAN_DESTROYER_SANITY_ECLIPSE.values[1]),
+        cast_range: Lv::plain(&OBSIDIAN_DESTROYER_SANITY_ECLIPSE.values[2]),
+        damage_multiplier: Lv::plain(&OBSIDIAN_DESTROYER_SANITY_ECLIPSE.values[3]),
+        illusion_bonus_damage: Lv::plain(&OBSIDIAN_DESTROYER_SANITY_ECLIPSE.values[4]),
+        debuff_duration: Lv::plain(&OBSIDIAN_DESTROYER_SANITY_ECLIPSE.values[5]),
+        percentage_damage: Lv::plain(&OBSIDIAN_DESTROYER_SANITY_ECLIPSE.values[6]),
+        percentage_heal: Lv::plain(&OBSIDIAN_DESTROYER_SANITY_ECLIPSE.values[7]),
+        ability_cooldown: Lv::new(
+            &OBSIDIAN_DESTROYER_SANITY_ECLIPSE.values[8],
+            &[R::talent(6, "special_bonus_unique_outworld_devourer_5")],
+        ),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_obsidian_destroyer`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

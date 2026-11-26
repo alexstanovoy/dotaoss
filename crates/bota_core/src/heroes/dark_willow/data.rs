@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_DARK_WILLOW: HeroData = HeroData {
@@ -106,6 +106,54 @@ pub const DARK_WILLOW_BRAMBLE_MAZE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DARK_WILLOW_BRAMBLE_MAZE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DarkWillowBrambleMazeValues {
+    /// `placement_range`.
+    pub placement_range: Lv,
+    /// `placement_count`.
+    pub placement_count: Lv,
+    /// `placement_duration`.
+    pub placement_duration: Lv,
+    /// `extra_brambles_placement_duration`.
+    pub extra_brambles_placement_duration: Lv,
+    /// `latch_duration`.
+    pub latch_duration: Lv,
+    /// `latch_range`.
+    pub latch_range: Lv,
+    /// `damage_per_tick`.
+    pub damage_per_tick: Lv,
+    /// `spell_amp`.
+    pub spell_amp: Lv,
+    /// `latch_creation_interval`.
+    pub latch_creation_interval: Lv,
+    /// `latch_creation_delay`.
+    pub latch_creation_delay: Lv,
+    /// `initial_creation_delay`.
+    pub initial_creation_delay: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`DARK_WILLOW_BRAMBLE_MAZE`].
+pub const DARK_WILLOW_BRAMBLE_MAZE_V: DarkWillowBrambleMazeValues = DarkWillowBrambleMazeValues {
+    placement_range: Lv::plain(&DARK_WILLOW_BRAMBLE_MAZE.values[0]),
+    placement_count: Lv::plain(&DARK_WILLOW_BRAMBLE_MAZE.values[1]),
+    placement_duration: Lv::plain(&DARK_WILLOW_BRAMBLE_MAZE.values[2]),
+    extra_brambles_placement_duration: Lv::plain(&DARK_WILLOW_BRAMBLE_MAZE.values[3]),
+    latch_duration: Lv::plain(&DARK_WILLOW_BRAMBLE_MAZE.values[4]),
+    latch_range: Lv::plain(&DARK_WILLOW_BRAMBLE_MAZE.values[5]),
+    damage_per_tick: Lv::plain(&DARK_WILLOW_BRAMBLE_MAZE.values[6]),
+    spell_amp: Lv::plain(&DARK_WILLOW_BRAMBLE_MAZE.values[7]),
+    latch_creation_interval: Lv::plain(&DARK_WILLOW_BRAMBLE_MAZE.values[8]),
+    latch_creation_delay: Lv::plain(&DARK_WILLOW_BRAMBLE_MAZE.values[9]),
+    initial_creation_delay: Lv::plain(&DARK_WILLOW_BRAMBLE_MAZE.values[10]),
+    ability_cooldown: Lv::new(
+        &DARK_WILLOW_BRAMBLE_MAZE.values[11],
+        &[R::talent(4, "special_bonus_unique_dark_willow_3")],
+    ),
+};
+
 pub const DARK_WILLOW_SHADOW_REALM: AbilityData = AbilityData {
     key: "dark_willow_shadow_realm",
     behavior: B::NO_TARGET.and(B::IMMEDIATE).and(B::IGNORE_CHANNEL),
@@ -148,6 +196,48 @@ pub const DARK_WILLOW_SHADOW_REALM: AbilityData = AbilityData {
         V::plain("aura_damage_pct", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`DARK_WILLOW_SHADOW_REALM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DarkWillowShadowRealmValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `fade_time`.
+    pub fade_time: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `attack_range_bonus`.
+    pub attack_range_bonus: Lv,
+    /// `max_damage_duration`.
+    pub max_damage_duration: Lv,
+    /// `aura_radius`.
+    pub aura_radius: Lv,
+    /// `aura_linger`.
+    pub aura_linger: Lv,
+    /// `aura_damage_pct`.
+    pub aura_damage_pct: Lv,
+}
+
+/// The values of [`DARK_WILLOW_SHADOW_REALM`].
+pub const DARK_WILLOW_SHADOW_REALM_V: DarkWillowShadowRealmValues = DarkWillowShadowRealmValues {
+    ability_cooldown: Lv::new(
+        &DARK_WILLOW_SHADOW_REALM.values[0],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_dark_willow_5")],
+    ),
+    duration: Lv::new(
+        &DARK_WILLOW_SHADOW_REALM.values[1],
+        &[R::talent(5, "special_bonus_unique_dark_willow_1")],
+    ),
+    fade_time: Lv::plain(&DARK_WILLOW_SHADOW_REALM.values[2]),
+    damage: Lv::plain(&DARK_WILLOW_SHADOW_REALM.values[3]),
+    attack_range_bonus: Lv::plain(&DARK_WILLOW_SHADOW_REALM.values[4]),
+    max_damage_duration: Lv::plain(&DARK_WILLOW_SHADOW_REALM.values[5]),
+    aura_radius: Lv::plain(&DARK_WILLOW_SHADOW_REALM.values[6]),
+    aura_linger: Lv::plain(&DARK_WILLOW_SHADOW_REALM.values[7]),
+    aura_damage_pct: Lv::plain(&DARK_WILLOW_SHADOW_REALM.values[8]),
 };
 
 pub const DARK_WILLOW_CURSED_CROWN: AbilityData = AbilityData {
@@ -197,6 +287,42 @@ pub const DARK_WILLOW_CURSED_CROWN: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`DARK_WILLOW_CURSED_CROWN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DarkWillowCursedCrownValues {
+    /// `delay`.
+    pub delay: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `stun_radius`.
+    pub stun_radius: Lv,
+    /// `shard_delay_reduction`.
+    pub shard_delay_reduction: Lv,
+    /// `shard_bramble_amount`.
+    pub shard_bramble_amount: Lv,
+    /// `shard_spawn_radius`.
+    pub shard_spawn_radius: Lv,
+    /// `accumulated_damage_pct`.
+    pub accumulated_damage_pct: Lv,
+    /// `accumulated_damage_pct_ally`.
+    pub accumulated_damage_pct_ally: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`DARK_WILLOW_CURSED_CROWN`].
+pub const DARK_WILLOW_CURSED_CROWN_V: DarkWillowCursedCrownValues = DarkWillowCursedCrownValues {
+    delay: Lv::plain(&DARK_WILLOW_CURSED_CROWN.values[0]),
+    stun_duration: Lv::plain(&DARK_WILLOW_CURSED_CROWN.values[1]),
+    stun_radius: Lv::plain(&DARK_WILLOW_CURSED_CROWN.values[2]),
+    shard_delay_reduction: Lv::new(&DARK_WILLOW_CURSED_CROWN.values[3], &[R::Shard]),
+    shard_bramble_amount: Lv::new(&DARK_WILLOW_CURSED_CROWN.values[4], &[R::Shard]),
+    shard_spawn_radius: Lv::new(&DARK_WILLOW_CURSED_CROWN.values[5], &[R::Shard]),
+    accumulated_damage_pct: Lv::plain(&DARK_WILLOW_CURSED_CROWN.values[6]),
+    accumulated_damage_pct_ally: Lv::plain(&DARK_WILLOW_CURSED_CROWN.values[7]),
+    ability_cooldown: Lv::new(&DARK_WILLOW_CURSED_CROWN.values[8], &[R::Shard]),
 };
 
 pub const DARK_WILLOW_BEDLAM: AbilityData = AbilityData {
@@ -249,6 +375,60 @@ pub const DARK_WILLOW_BEDLAM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DARK_WILLOW_BEDLAM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DarkWillowBedlamValues {
+    /// `attack_damage`.
+    pub attack_damage: Lv,
+    /// `attack_interval`.
+    pub attack_interval: Lv,
+    /// `attack_radius`.
+    pub attack_radius: Lv,
+    /// `attack_targets`.
+    pub attack_targets: Lv,
+    /// `roaming_radius`.
+    pub roaming_radius: Lv,
+    /// `roaming_seconds_per_rotation`.
+    pub roaming_seconds_per_rotation: Lv,
+    /// `roaming_duration`.
+    pub roaming_duration: Lv,
+    /// `target_count`.
+    pub target_count: Lv,
+    /// `travel_speed`.
+    pub travel_speed: Lv,
+    /// `unit_targetable`.
+    pub unit_targetable: Lv,
+    /// `damage_reduction_pct`.
+    pub damage_reduction_pct: Lv,
+}
+
+/// The values of [`DARK_WILLOW_BEDLAM`].
+pub const DARK_WILLOW_BEDLAM_V: DarkWillowBedlamValues = DarkWillowBedlamValues {
+    attack_damage: Lv::new(
+        &DARK_WILLOW_BEDLAM.values[0],
+        &[R::talent(3, "special_bonus_unique_dark_willow_4")],
+    ),
+    attack_interval: Lv::plain(&DARK_WILLOW_BEDLAM.values[1]),
+    attack_radius: Lv::plain(&DARK_WILLOW_BEDLAM.values[2]),
+    attack_targets: Lv::plain(&DARK_WILLOW_BEDLAM.values[3]),
+    roaming_radius: Lv::plain(&DARK_WILLOW_BEDLAM.values[4]),
+    roaming_seconds_per_rotation: Lv::plain(&DARK_WILLOW_BEDLAM.values[5]),
+    roaming_duration: Lv::new(
+        &DARK_WILLOW_BEDLAM.values[6],
+        &[R::talent(1, "special_bonus_unique_dark_willow_6")],
+    ),
+    target_count: Lv::new(
+        &DARK_WILLOW_BEDLAM.values[7],
+        &[R::talent(
+            7,
+            "special_bonus_unique_dark_willow_bedlam_targets",
+        )],
+    ),
+    travel_speed: Lv::plain(&DARK_WILLOW_BEDLAM.values[8]),
+    unit_targetable: Lv::plain(&DARK_WILLOW_BEDLAM.values[9]),
+    damage_reduction_pct: Lv::plain(&DARK_WILLOW_BEDLAM.values[10]),
+};
+
 pub const DARK_WILLOW_PIXIE_DUST: AbilityData = AbilityData {
     key: "dark_willow_pixie_dust",
     behavior: B::PASSIVE.and(B::SHOW_IN_GUIDES).and(B::SKIP_FOR_KEYBINDS),
@@ -262,6 +442,27 @@ pub const DARK_WILLOW_PIXIE_DUST: AbilityData = AbilityData {
         V::plain("mana_regen_amp_out_of_world", &[D::of("100")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`DARK_WILLOW_PIXIE_DUST`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DarkWillowPixieDustValues {
+    /// `hp_regen_amp`.
+    pub hp_regen_amp: Lv,
+    /// `mana_regen_amp`.
+    pub mana_regen_amp: Lv,
+    /// `hp_regen_amp_out_of_world`.
+    pub hp_regen_amp_out_of_world: Lv,
+    /// `mana_regen_amp_out_of_world`.
+    pub mana_regen_amp_out_of_world: Lv,
+}
+
+/// The values of [`DARK_WILLOW_PIXIE_DUST`].
+pub const DARK_WILLOW_PIXIE_DUST_V: DarkWillowPixieDustValues = DarkWillowPixieDustValues {
+    hp_regen_amp: Lv::plain(&DARK_WILLOW_PIXIE_DUST.values[0]),
+    mana_regen_amp: Lv::plain(&DARK_WILLOW_PIXIE_DUST.values[1]),
+    hp_regen_amp_out_of_world: Lv::plain(&DARK_WILLOW_PIXIE_DUST.values[2]),
+    mana_regen_amp_out_of_world: Lv::plain(&DARK_WILLOW_PIXIE_DUST.values[3]),
 };
 
 pub const DARK_WILLOW_TERRORIZE: AbilityData = AbilityData {
@@ -309,6 +510,45 @@ pub const DARK_WILLOW_TERRORIZE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`DARK_WILLOW_TERRORIZE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DarkWillowTerrorizeValues {
+    /// `destination_travel_speed`.
+    pub destination_travel_speed: Lv,
+    /// `destination_radius`.
+    pub destination_radius: Lv,
+    /// `destination_status_duration`.
+    pub destination_status_duration: Lv,
+    /// `return_travel_speed`.
+    pub return_travel_speed: Lv,
+    /// `starting_height`.
+    pub starting_height: Lv,
+    /// `telegraph_to_enemies`.
+    pub telegraph_to_enemies: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `impact_damage`.
+    pub impact_damage: Lv,
+}
+
+/// The values of [`DARK_WILLOW_TERRORIZE`].
+pub const DARK_WILLOW_TERRORIZE_V: DarkWillowTerrorizeValues = DarkWillowTerrorizeValues {
+    destination_travel_speed: Lv::plain(&DARK_WILLOW_TERRORIZE.values[0]),
+    destination_radius: Lv::plain(&DARK_WILLOW_TERRORIZE.values[1]),
+    destination_status_duration: Lv::plain(&DARK_WILLOW_TERRORIZE.values[2]),
+    return_travel_speed: Lv::plain(&DARK_WILLOW_TERRORIZE.values[3]),
+    starting_height: Lv::plain(&DARK_WILLOW_TERRORIZE.values[4]),
+    telegraph_to_enemies: Lv::plain(&DARK_WILLOW_TERRORIZE.values[5]),
+    ability_cooldown: Lv::new(
+        &DARK_WILLOW_TERRORIZE.values[6],
+        &[R::talent(2, "special_bonus_unique_dark_willow_7")],
+    ),
+    impact_damage: Lv::new(
+        &DARK_WILLOW_TERRORIZE.values[7],
+        &[R::talent(6, "special_bonus_unique_dark_willow_2")],
+    ),
 };
 
 /// Every slotted ability row for `npc_dota_hero_dark_willow`.

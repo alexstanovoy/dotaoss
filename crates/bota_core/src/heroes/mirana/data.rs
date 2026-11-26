@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_MIRANA: HeroData = HeroData {
@@ -96,6 +96,48 @@ pub const MIRANA_STARFALL: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MIRANA_STARFALL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MiranaStarfallValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `secondary_starfall_damage_percent`.
+    pub secondary_starfall_damage_percent: Lv,
+    /// `starfall_radius`.
+    pub starfall_radius: Lv,
+    /// `starfall_secondary_radius`.
+    pub starfall_secondary_radius: Lv,
+    /// `secondary_targets`.
+    pub secondary_targets: Lv,
+    /// `starstruck_blind_pct`.
+    pub starstruck_blind_pct: Lv,
+    /// `starstruck_duration`.
+    pub starstruck_duration: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`MIRANA_STARFALL`].
+pub const MIRANA_STARFALL_V: MiranaStarfallValues = MiranaStarfallValues {
+    ability_cooldown: Lv::new(
+        &MIRANA_STARFALL.values[0],
+        &[R::talent(1, "special_bonus_unique_mirana_3")],
+    ),
+    damage: Lv::new(
+        &MIRANA_STARFALL.values[1],
+        &[R::talent(5, "special_bonus_unique_mirana_7")],
+    ),
+    secondary_starfall_damage_percent: Lv::plain(&MIRANA_STARFALL.values[2]),
+    starfall_radius: Lv::plain(&MIRANA_STARFALL.values[3]),
+    starfall_secondary_radius: Lv::plain(&MIRANA_STARFALL.values[4]),
+    secondary_targets: Lv::plain(&MIRANA_STARFALL.values[5]),
+    starstruck_blind_pct: Lv::plain(&MIRANA_STARFALL.values[6]),
+    starstruck_duration: Lv::plain(&MIRANA_STARFALL.values[7]),
+    ability_duration: Lv::plain(&MIRANA_STARFALL.values[8]),
+};
+
 pub const MIRANA_ARROW: AbilityData = AbilityData {
     key: "mirana_arrow",
     behavior: B::DIRECTIONAL.and(B::POINT).and(B::IGNORE_BACKSWING),
@@ -161,6 +203,66 @@ pub const MIRANA_ARROW: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MIRANA_ARROW`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MiranaArrowValues {
+    /// `arrow_speed`.
+    pub arrow_speed: Lv,
+    /// `arrow_width`.
+    pub arrow_width: Lv,
+    /// `arrow_range`.
+    pub arrow_range: Lv,
+    /// `arrow_max_stunrange`.
+    pub arrow_max_stunrange: Lv,
+    /// `arrow_min_stun`.
+    pub arrow_min_stun: Lv,
+    /// `arrow_max_stun`.
+    pub arrow_max_stun: Lv,
+    /// `arrow_bonus_damage`.
+    pub arrow_bonus_damage: Lv,
+    /// `arrow_vision`.
+    pub arrow_vision: Lv,
+    /// `scepter_radius`.
+    pub scepter_radius: Lv,
+    /// `scepter_starstorm_target_pct`.
+    pub scepter_starstorm_target_pct: Lv,
+    /// `extra_arrows`.
+    pub extra_arrows: Lv,
+    /// `extra_arrows_angle`.
+    pub extra_arrows_angle: Lv,
+    /// `pierce_units`.
+    pub pierce_units: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`MIRANA_ARROW`].
+pub const MIRANA_ARROW_V: MiranaArrowValues = MiranaArrowValues {
+    arrow_speed: Lv::plain(&MIRANA_ARROW.values[0]),
+    arrow_width: Lv::plain(&MIRANA_ARROW.values[1]),
+    arrow_range: Lv::plain(&MIRANA_ARROW.values[2]),
+    arrow_max_stunrange: Lv::plain(&MIRANA_ARROW.values[3]),
+    arrow_min_stun: Lv::plain(&MIRANA_ARROW.values[4]),
+    arrow_max_stun: Lv::plain(&MIRANA_ARROW.values[5]),
+    arrow_bonus_damage: Lv::plain(&MIRANA_ARROW.values[6]),
+    arrow_vision: Lv::plain(&MIRANA_ARROW.values[7]),
+    scepter_radius: Lv::new(&MIRANA_ARROW.values[8], &[R::Scepter]),
+    scepter_starstorm_target_pct: Lv::new(&MIRANA_ARROW.values[9], &[R::Scepter]),
+    extra_arrows: Lv::new(
+        &MIRANA_ARROW.values[10],
+        &[R::talent(7, "special_bonus_unique_mirana_2")],
+    ),
+    extra_arrows_angle: Lv::new(
+        &MIRANA_ARROW.values[11],
+        &[R::talent(7, "special_bonus_unique_mirana_2")],
+    ),
+    pierce_units: Lv::plain(&MIRANA_ARROW.values[12]),
+    ability_damage: Lv::plain(&MIRANA_ARROW.values[13]),
+    ability_duration: Lv::plain(&MIRANA_ARROW.values[14]),
+};
+
 pub const MIRANA_LEAP: AbilityData = AbilityData {
     key: "mirana_leap",
     behavior: B::IGNORE_BACKSWING.and(B::ROOT_DISABLES).and(B::NO_TARGET),
@@ -196,6 +298,48 @@ pub const MIRANA_LEAP: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`MIRANA_LEAP`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MiranaLeapValues {
+    /// `leap_distance`.
+    pub leap_distance: Lv,
+    /// `leap_speed`.
+    pub leap_speed: Lv,
+    /// `leap_acceleration`.
+    pub leap_acceleration: Lv,
+    /// `leap_speedbonus`.
+    pub leap_speedbonus: Lv,
+    /// `leap_speedbonus_as`.
+    pub leap_speedbonus_as: Lv,
+    /// `leap_bonus_duration`.
+    pub leap_bonus_duration: Lv,
+    /// `additional_charges`.
+    pub additional_charges: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+}
+
+/// The values of [`MIRANA_LEAP`].
+pub const MIRANA_LEAP_V: MiranaLeapValues = MiranaLeapValues {
+    leap_distance: Lv::new(
+        &MIRANA_LEAP.values[0],
+        &[R::talent(0, "special_bonus_unique_mirana_6")],
+    ),
+    leap_speed: Lv::plain(&MIRANA_LEAP.values[1]),
+    leap_acceleration: Lv::plain(&MIRANA_LEAP.values[2]),
+    leap_speedbonus: Lv::plain(&MIRANA_LEAP.values[3]),
+    leap_speedbonus_as: Lv::new(
+        &MIRANA_LEAP.values[4],
+        &[R::talent(2, "special_bonus_unique_mirana_1")],
+    ),
+    leap_bonus_duration: Lv::plain(&MIRANA_LEAP.values[5]),
+    additional_charges: Lv::new(&MIRANA_LEAP.values[6], &[R::Shard]),
+    ability_charges: Lv::plain(&MIRANA_LEAP.values[7]),
+    ability_charge_restore_time: Lv::plain(&MIRANA_LEAP.values[8]),
 };
 
 pub const MIRANA_CELESTIAL_QUIVER: AbilityData = AbilityData {
@@ -251,6 +395,36 @@ pub const MIRANA_CELESTIAL_QUIVER: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MIRANA_CELESTIAL_QUIVER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MiranaCelestialQuiverValues {
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `bonus_potency`.
+    pub bonus_potency: Lv,
+    /// `quiver_restore`.
+    pub quiver_restore: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+}
+
+/// The values of [`MIRANA_CELESTIAL_QUIVER`].
+pub const MIRANA_CELESTIAL_QUIVER_V: MiranaCelestialQuiverValues = MiranaCelestialQuiverValues {
+    ability_charges: Lv::new(&MIRANA_CELESTIAL_QUIVER.values[0], &[R::HeroLevel]),
+    bonus_damage: Lv::new(
+        &MIRANA_CELESTIAL_QUIVER.values[1],
+        &[
+            R::HeroLevel,
+            R::talent(4, "special_bonus_unique_mirana_quiver_damage"),
+        ],
+    ),
+    bonus_potency: Lv::plain(&MIRANA_CELESTIAL_QUIVER.values[2]),
+    quiver_restore: Lv::new(&MIRANA_CELESTIAL_QUIVER.values[3], &[R::Shard]),
+    ability_charge_restore_time: Lv::plain(&MIRANA_CELESTIAL_QUIVER.values[4]),
+};
+
 pub const MIRANA_INVIS: AbilityData = AbilityData {
     key: "mirana_invis",
     behavior: B::NO_TARGET
@@ -286,6 +460,39 @@ pub const MIRANA_INVIS: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`MIRANA_INVIS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MiranaInvisValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `fade_delay`.
+    pub fade_delay: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `bonus_movement_speed`.
+    pub bonus_movement_speed: Lv,
+    /// `evasion`.
+    pub evasion: Lv,
+    /// `bonus_outgoing_damage_pct`.
+    pub bonus_outgoing_damage_pct: Lv,
+}
+
+/// The values of [`MIRANA_INVIS`].
+pub const MIRANA_INVIS_V: MiranaInvisValues = MiranaInvisValues {
+    ability_cooldown: Lv::new(
+        &MIRANA_INVIS.values[0],
+        &[R::talent(6, "special_bonus_unique_mirana_4")],
+    ),
+    fade_delay: Lv::plain(&MIRANA_INVIS.values[1]),
+    duration: Lv::plain(&MIRANA_INVIS.values[2]),
+    bonus_movement_speed: Lv::plain(&MIRANA_INVIS.values[3]),
+    evasion: Lv::new(
+        &MIRANA_INVIS.values[4],
+        &[R::talent(3, "special_bonus_unique_mirana_5")],
+    ),
+    bonus_outgoing_damage_pct: Lv::plain(&MIRANA_INVIS.values[5]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_mirana`.

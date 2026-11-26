@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_HOODWINK: HeroData = HeroData {
@@ -114,6 +114,63 @@ pub const HOODWINK_ACORN_SHOT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`HOODWINK_ACORN_SHOT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct HoodwinkAcornShotValues {
+    /// `bonus_range`.
+    pub bonus_range: Lv,
+    /// `acorn_shot_damage`.
+    pub acorn_shot_damage: Lv,
+    /// `base_damage_pct`.
+    pub base_damage_pct: Lv,
+    /// `bounce_count`.
+    pub bounce_count: Lv,
+    /// `bounce_range`.
+    pub bounce_range: Lv,
+    /// `debuff_duration`.
+    pub debuff_duration: Lv,
+    /// `slow`.
+    pub slow: Lv,
+    /// `bounce_delay`.
+    pub bounce_delay: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `can_bounce_off_of_trees`.
+    pub can_bounce_off_of_trees: Lv,
+    /// `bounces_after_tree_bounce`.
+    pub bounces_after_tree_bounce: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+}
+
+/// The values of [`HOODWINK_ACORN_SHOT`].
+pub const HOODWINK_ACORN_SHOT_V: HoodwinkAcornShotValues = HoodwinkAcornShotValues {
+    bonus_range: Lv::plain(&HOODWINK_ACORN_SHOT.values[0]),
+    acorn_shot_damage: Lv::plain(&HOODWINK_ACORN_SHOT.values[1]),
+    base_damage_pct: Lv::plain(&HOODWINK_ACORN_SHOT.values[2]),
+    bounce_count: Lv::new(
+        &HOODWINK_ACORN_SHOT.values[3],
+        &[R::talent(
+            4,
+            "special_bonus_unique_hoodwink_acorn_shot_bounces",
+        )],
+    ),
+    bounce_range: Lv::plain(&HOODWINK_ACORN_SHOT.values[4]),
+    debuff_duration: Lv::plain(&HOODWINK_ACORN_SHOT.values[5]),
+    slow: Lv::plain(&HOODWINK_ACORN_SHOT.values[6]),
+    bounce_delay: Lv::plain(&HOODWINK_ACORN_SHOT.values[7]),
+    projectile_speed: Lv::plain(&HOODWINK_ACORN_SHOT.values[8]),
+    can_bounce_off_of_trees: Lv::plain(&HOODWINK_ACORN_SHOT.values[9]),
+    bounces_after_tree_bounce: Lv::plain(&HOODWINK_ACORN_SHOT.values[10]),
+    ability_charges: Lv::new(
+        &HOODWINK_ACORN_SHOT.values[11],
+        &[R::talent(
+            6,
+            "special_bonus_unique_hoodwink_acorn_shot_charges",
+        )],
+    ),
+};
+
 pub const HOODWINK_BUSHWHACK: AbilityData = AbilityData {
     key: "hoodwink_bushwhack",
     behavior: B::POINT.and(B::AOE),
@@ -158,6 +215,48 @@ pub const HOODWINK_BUSHWHACK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`HOODWINK_BUSHWHACK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct HoodwinkBushwhackValues {
+    /// `trap_radius`.
+    pub trap_radius: Lv,
+    /// `debuff_duration`.
+    pub debuff_duration: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `total_damage`.
+    pub total_damage: Lv,
+    /// `animation_rate`.
+    pub animation_rate: Lv,
+    /// `visual_height`.
+    pub visual_height: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`HOODWINK_BUSHWHACK`].
+pub const HOODWINK_BUSHWHACK_V: HoodwinkBushwhackValues = HoodwinkBushwhackValues {
+    trap_radius: Lv::plain(&HOODWINK_BUSHWHACK.values[0]),
+    debuff_duration: Lv::plain(&HOODWINK_BUSHWHACK.values[1]),
+    projectile_speed: Lv::plain(&HOODWINK_BUSHWHACK.values[2]),
+    total_damage: Lv::new(
+        &HOODWINK_BUSHWHACK.values[3],
+        &[R::talent(
+            1,
+            "special_bonus_unique_hoodwink_bushwhack_damage",
+        )],
+    ),
+    animation_rate: Lv::plain(&HOODWINK_BUSHWHACK.values[4]),
+    visual_height: Lv::plain(&HOODWINK_BUSHWHACK.values[5]),
+    ability_cooldown: Lv::new(
+        &HOODWINK_BUSHWHACK.values[6],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_hoodwink_bushwhack_cooldown",
+        )],
+    ),
+};
+
 pub const HOODWINK_SCURRY: AbilityData = AbilityData {
     key: "hoodwink_scurry",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
@@ -195,6 +294,45 @@ pub const HOODWINK_SCURRY: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`HOODWINK_SCURRY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct HoodwinkScurryValues {
+    /// `redirect_chance`.
+    pub redirect_chance: Lv,
+    /// `movement_speed_pct`.
+    pub movement_speed_pct: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `evasion_multiplier`.
+    pub evasion_multiplier: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+}
+
+/// The values of [`HOODWINK_SCURRY`].
+pub const HOODWINK_SCURRY_V: HoodwinkScurryValues = HoodwinkScurryValues {
+    redirect_chance: Lv::plain(&HOODWINK_SCURRY.values[0]),
+    movement_speed_pct: Lv::plain(&HOODWINK_SCURRY.values[1]),
+    duration: Lv::new(
+        &HOODWINK_SCURRY.values[2],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_hoodwink_scurry_duration",
+        )],
+    ),
+    ability_charges: Lv::new(
+        &HOODWINK_SCURRY.values[3],
+        &[R::talent(3, "special_bonus_unique_hoodwink_scurry_charges")],
+    ),
+    radius: Lv::plain(&HOODWINK_SCURRY.values[4]),
+    evasion_multiplier: Lv::plain(&HOODWINK_SCURRY.values[5]),
+    ability_charge_restore_time: Lv::plain(&HOODWINK_SCURRY.values[6]),
+};
+
 pub const HOODWINK_DECOY: AbilityData = AbilityData {
     key: "hoodwink_decoy",
     behavior: B::NO_TARGET
@@ -216,6 +354,39 @@ pub const HOODWINK_DECOY: AbilityData = AbilityData {
         V::plain("sharpshooter_damage_pct", &[D::of("60")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`HOODWINK_DECOY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct HoodwinkDecoyValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `decoy_detonate_radius`.
+    pub decoy_detonate_radius: Lv,
+    /// `decoy_stun_duration`.
+    pub decoy_stun_duration: Lv,
+    /// `images_do_damage_percent`.
+    pub images_do_damage_percent: Lv,
+    /// `images_take_damage_percent`.
+    pub images_take_damage_percent: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `movement_speed`.
+    pub movement_speed: Lv,
+    /// `sharpshooter_damage_pct`.
+    pub sharpshooter_damage_pct: Lv,
+}
+
+/// The values of [`HOODWINK_DECOY`].
+pub const HOODWINK_DECOY_V: HoodwinkDecoyValues = HoodwinkDecoyValues {
+    duration: Lv::plain(&HOODWINK_DECOY.values[0]),
+    decoy_detonate_radius: Lv::plain(&HOODWINK_DECOY.values[1]),
+    decoy_stun_duration: Lv::plain(&HOODWINK_DECOY.values[2]),
+    images_do_damage_percent: Lv::plain(&HOODWINK_DECOY.values[3]),
+    images_take_damage_percent: Lv::plain(&HOODWINK_DECOY.values[4]),
+    projectile_speed: Lv::plain(&HOODWINK_DECOY.values[5]),
+    movement_speed: Lv::plain(&HOODWINK_DECOY.values[6]),
+    sharpshooter_damage_pct: Lv::plain(&HOODWINK_DECOY.values[7]),
 };
 
 pub const HOODWINK_HUNTERS_BOOMERANG: AbilityData = AbilityData {
@@ -248,6 +419,46 @@ pub const HOODWINK_HUNTERS_BOOMERANG: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`HOODWINK_HUNTERS_BOOMERANG`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct HoodwinkHuntersBoomerangValues {
+    /// `speed`.
+    pub speed: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `mark_duration`.
+    pub mark_duration: Lv,
+    /// `slow_pct`.
+    pub slow_pct: Lv,
+    /// `spell_amp`.
+    pub spell_amp: Lv,
+    /// `status_resistance`.
+    pub status_resistance: Lv,
+    /// `spread`.
+    pub spread: Lv,
+    /// `min_throw_duration`.
+    pub min_throw_duration: Lv,
+    /// `max_throw_duration`.
+    pub max_throw_duration: Lv,
+}
+
+/// The values of [`HOODWINK_HUNTERS_BOOMERANG`].
+pub const HOODWINK_HUNTERS_BOOMERANG_V: HoodwinkHuntersBoomerangValues =
+    HoodwinkHuntersBoomerangValues {
+        speed: Lv::plain(&HOODWINK_HUNTERS_BOOMERANG.values[0]),
+        radius: Lv::plain(&HOODWINK_HUNTERS_BOOMERANG.values[1]),
+        damage: Lv::plain(&HOODWINK_HUNTERS_BOOMERANG.values[2]),
+        mark_duration: Lv::plain(&HOODWINK_HUNTERS_BOOMERANG.values[3]),
+        slow_pct: Lv::plain(&HOODWINK_HUNTERS_BOOMERANG.values[4]),
+        spell_amp: Lv::plain(&HOODWINK_HUNTERS_BOOMERANG.values[5]),
+        status_resistance: Lv::plain(&HOODWINK_HUNTERS_BOOMERANG.values[6]),
+        spread: Lv::plain(&HOODWINK_HUNTERS_BOOMERANG.values[7]),
+        min_throw_duration: Lv::plain(&HOODWINK_HUNTERS_BOOMERANG.values[8]),
+        max_throw_duration: Lv::plain(&HOODWINK_HUNTERS_BOOMERANG.values[9]),
+    };
 
 pub const HOODWINK_SHARPSHOOTER: AbilityData = AbilityData {
     key: "hoodwink_sharpshooter",
@@ -322,6 +533,102 @@ pub const HOODWINK_SHARPSHOOTER: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`HOODWINK_SHARPSHOOTER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct HoodwinkSharpshooterValues {
+    /// `arrow_speed`.
+    pub arrow_speed: Lv,
+    /// `arrow_width`.
+    pub arrow_width: Lv,
+    /// `arrow_range`.
+    pub arrow_range: Lv,
+    /// `arrow_vision`.
+    pub arrow_vision: Lv,
+    /// `max_charge_time`.
+    pub max_charge_time: Lv,
+    /// `max_damage`.
+    pub max_damage: Lv,
+    /// `recoil_distance`.
+    pub recoil_distance: Lv,
+    /// `recoil_height`.
+    pub recoil_height: Lv,
+    /// `recoil_duration`.
+    pub recoil_duration: Lv,
+    /// `max_slow_debuff_duration`.
+    pub max_slow_debuff_duration: Lv,
+    /// `misfire_time`.
+    pub misfire_time: Lv,
+    /// `slow_move_pct`.
+    pub slow_move_pct: Lv,
+    /// `turn_rate`.
+    pub turn_rate: Lv,
+    /// `vision_along_indicator`.
+    pub vision_along_indicator: Lv,
+    /// `vision_radius_buffer`.
+    pub vision_radius_buffer: Lv,
+    /// `base_power`.
+    pub base_power: Lv,
+    /// `quick_draw_tooltip_pct_cooldown_reduction`.
+    pub quick_draw_tooltip_pct_cooldown_reduction: Lv,
+    /// `quick_draw_tooltip_efficacy_pct`.
+    pub quick_draw_tooltip_efficacy_pct: Lv,
+    /// `pierce_debuff_immunity`.
+    pub pierce_debuff_immunity: Lv,
+    /// `pierce_units`.
+    pub pierce_units: Lv,
+    /// `pierce_hero_damage_reduction_pct`.
+    pub pierce_hero_damage_reduction_pct: Lv,
+}
+
+/// The values of [`HOODWINK_SHARPSHOOTER`].
+pub const HOODWINK_SHARPSHOOTER_V: HoodwinkSharpshooterValues = HoodwinkSharpshooterValues {
+    arrow_speed: Lv::new(&HOODWINK_SHARPSHOOTER.values[0], &[R::Scepter]),
+    arrow_width: Lv::plain(&HOODWINK_SHARPSHOOTER.values[1]),
+    arrow_range: Lv::plain(&HOODWINK_SHARPSHOOTER.values[2]),
+    arrow_vision: Lv::plain(&HOODWINK_SHARPSHOOTER.values[3]),
+    max_charge_time: Lv::plain(&HOODWINK_SHARPSHOOTER.values[4]),
+    max_damage: Lv::new(
+        &HOODWINK_SHARPSHOOTER.values[5],
+        &[R::talent(
+            7,
+            "special_bonus_unique_hoodwink_sharpshooter_damage",
+        )],
+    ),
+    recoil_distance: Lv::plain(&HOODWINK_SHARPSHOOTER.values[6]),
+    recoil_height: Lv::plain(&HOODWINK_SHARPSHOOTER.values[7]),
+    recoil_duration: Lv::plain(&HOODWINK_SHARPSHOOTER.values[8]),
+    max_slow_debuff_duration: Lv::plain(&HOODWINK_SHARPSHOOTER.values[9]),
+    misfire_time: Lv::plain(&HOODWINK_SHARPSHOOTER.values[10]),
+    slow_move_pct: Lv::new(&HOODWINK_SHARPSHOOTER.values[11], &[R::Scepter]),
+    turn_rate: Lv::plain(&HOODWINK_SHARPSHOOTER.values[12]),
+    vision_along_indicator: Lv::new(
+        &HOODWINK_SHARPSHOOTER.values[13],
+        &[R::talent(
+            5,
+            "special_bonus_unique_hoodwink_sharpshooter_vision",
+        )],
+    ),
+    vision_radius_buffer: Lv::new(
+        &HOODWINK_SHARPSHOOTER.values[14],
+        &[R::talent(
+            5,
+            "special_bonus_unique_hoodwink_sharpshooter_vision",
+        )],
+    ),
+    base_power: Lv::plain(&HOODWINK_SHARPSHOOTER.values[15]),
+    quick_draw_tooltip_pct_cooldown_reduction: Lv::plain(&HOODWINK_SHARPSHOOTER.values[16]),
+    quick_draw_tooltip_efficacy_pct: Lv::plain(&HOODWINK_SHARPSHOOTER.values[17]),
+    pierce_debuff_immunity: Lv::new(
+        &HOODWINK_SHARPSHOOTER.values[18],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_hoodwink_sharpshooter_pure_damage",
+        )],
+    ),
+    pierce_units: Lv::plain(&HOODWINK_SHARPSHOOTER.values[19]),
+    pierce_hero_damage_reduction_pct: Lv::plain(&HOODWINK_SHARPSHOOTER.values[20]),
+};
+
 pub const HOODWINK_SHARPSHOOTER_RELEASE: AbilityData = AbilityData {
     key: "hoodwink_sharpshooter_release",
     behavior: B::IMMEDIATE
@@ -362,6 +669,22 @@ pub const HOODWINK_MISTWOODS_WAYFARER: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`HOODWINK_MISTWOODS_WAYFARER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct HoodwinkMistwoodsWayfarerValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `redirect_chance`.
+    pub redirect_chance: Lv,
+}
+
+/// The values of [`HOODWINK_MISTWOODS_WAYFARER`].
+pub const HOODWINK_MISTWOODS_WAYFARER_V: HoodwinkMistwoodsWayfarerValues =
+    HoodwinkMistwoodsWayfarerValues {
+        radius: Lv::plain(&HOODWINK_MISTWOODS_WAYFARER.values[0]),
+        redirect_chance: Lv::new(&HOODWINK_MISTWOODS_WAYFARER.values[1], &[R::HeroLevel]),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_hoodwink`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

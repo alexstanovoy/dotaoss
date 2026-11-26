@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_AXE: HeroData = HeroData {
@@ -100,6 +100,39 @@ pub const AXE_BERSERKERS_CALL: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`AXE_BERSERKERS_CALL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AxeBerserkersCallValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `bonus_armor`.
+    pub bonus_armor: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `applies_battle_hunger`.
+    pub applies_battle_hunger: Lv,
+    /// `bonus_attack_speed`.
+    pub bonus_attack_speed: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+}
+
+/// The values of [`AXE_BERSERKERS_CALL`].
+pub const AXE_BERSERKERS_CALL_V: AxeBerserkersCallValues = AxeBerserkersCallValues {
+    radius: Lv::new(
+        &AXE_BERSERKERS_CALL.values[0],
+        &[R::talent(7, "special_bonus_unique_axe_2")],
+    ),
+    bonus_armor: Lv::new(
+        &AXE_BERSERKERS_CALL.values[1],
+        &[R::talent(2, "special_bonus_unique_axe_7")],
+    ),
+    duration: Lv::plain(&AXE_BERSERKERS_CALL.values[2]),
+    applies_battle_hunger: Lv::new(&AXE_BERSERKERS_CALL.values[3], &[R::Shard]),
+    bonus_attack_speed: Lv::plain(&AXE_BERSERKERS_CALL.values[4]),
+    ability_damage: Lv::plain(&AXE_BERSERKERS_CALL.values[5]),
+};
+
 pub const AXE_BATTLE_HUNGER: AbilityData = AbilityData {
     key: "axe_battle_hunger",
     behavior: B::UNIT_TARGET,
@@ -145,6 +178,36 @@ pub const AXE_BATTLE_HUNGER: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`AXE_BATTLE_HUNGER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AxeBattleHungerValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `slow`.
+    pub slow: Lv,
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `speed_bonus`.
+    pub speed_bonus: Lv,
+    /// `should_stack`.
+    pub should_stack: Lv,
+}
+
+/// The values of [`AXE_BATTLE_HUNGER`].
+pub const AXE_BATTLE_HUNGER_V: AxeBattleHungerValues = AxeBattleHungerValues {
+    duration: Lv::plain(&AXE_BATTLE_HUNGER.values[0]),
+    slow: Lv::plain(&AXE_BATTLE_HUNGER.values[1]),
+    damage_per_second: Lv::new(
+        &AXE_BATTLE_HUNGER.values[2],
+        &[R::talent(3, "special_bonus_unique_axe")],
+    ),
+    speed_bonus: Lv::new(
+        &AXE_BATTLE_HUNGER.values[3],
+        &[R::talent(0, "special_bonus_unique_axe_8")],
+    ),
+    should_stack: Lv::new(&AXE_BATTLE_HUNGER.values[4], &[R::Shard]),
 };
 
 pub const AXE_COUNTER_HELIX: AbilityData = AbilityData {
@@ -202,6 +265,51 @@ pub const AXE_COUNTER_HELIX: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`AXE_COUNTER_HELIX`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AxeCounterHelixValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `trigger_attacks`.
+    pub trigger_attacks: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `debuff_duration`.
+    pub debuff_duration: Lv,
+    /// `damage_reduction`.
+    pub damage_reduction: Lv,
+    /// `max_stacks`.
+    pub max_stacks: Lv,
+    /// `attacks_increase_counter`.
+    pub attacks_increase_counter: Lv,
+    /// `helix_lifesteal`.
+    pub helix_lifesteal: Lv,
+}
+
+/// The values of [`AXE_COUNTER_HELIX`].
+pub const AXE_COUNTER_HELIX_V: AxeCounterHelixValues = AxeCounterHelixValues {
+    damage: Lv::new(
+        &AXE_COUNTER_HELIX.values[0],
+        &[R::talent(4, "special_bonus_unique_axe_4")],
+    ),
+    radius: Lv::plain(&AXE_COUNTER_HELIX.values[1]),
+    trigger_attacks: Lv::plain(&AXE_COUNTER_HELIX.values[2]),
+    ability_cooldown: Lv::new(&AXE_COUNTER_HELIX.values[3], &[R::Scepter]),
+    debuff_duration: Lv::new(&AXE_COUNTER_HELIX.values[4], &[R::Scepter]),
+    damage_reduction: Lv::new(&AXE_COUNTER_HELIX.values[5], &[R::Scepter]),
+    max_stacks: Lv::new(&AXE_COUNTER_HELIX.values[6], &[R::Scepter]),
+    attacks_increase_counter: Lv::new(&AXE_COUNTER_HELIX.values[7], &[R::Scepter]),
+    helix_lifesteal: Lv::new(
+        &AXE_COUNTER_HELIX.values[8],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_axe_helix_lifesteal",
+        )],
+    ),
+};
+
 pub const AXE_CULLING_BLADE: AbilityData = AbilityData {
     key: "axe_culling_blade",
     behavior: B::UNIT_TARGET,
@@ -240,6 +348,45 @@ pub const AXE_CULLING_BLADE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`AXE_CULLING_BLADE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AxeCullingBladeValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `speed_bonus`.
+    pub speed_bonus: Lv,
+    /// `armor_bonus`.
+    pub armor_bonus: Lv,
+    /// `speed_duration`.
+    pub speed_duration: Lv,
+    /// `speed_aoe`.
+    pub speed_aoe: Lv,
+    /// `charge_speed`.
+    pub charge_speed: Lv,
+    /// `armor_per_stack`.
+    pub armor_per_stack: Lv,
+}
+
+/// The values of [`AXE_CULLING_BLADE`].
+pub const AXE_CULLING_BLADE_V: AxeCullingBladeValues = AxeCullingBladeValues {
+    damage: Lv::new(
+        &AXE_CULLING_BLADE.values[0],
+        &[R::talent(6, "special_bonus_unique_axe_5")],
+    ),
+    speed_bonus: Lv::plain(&AXE_CULLING_BLADE.values[1]),
+    armor_bonus: Lv::plain(&AXE_CULLING_BLADE.values[2]),
+    speed_duration: Lv::new(
+        &AXE_CULLING_BLADE.values[3],
+        &[R::talent(
+            1,
+            "special_bonus_unique_axe_culling_blade_speed_duration",
+        )],
+    ),
+    speed_aoe: Lv::plain(&AXE_CULLING_BLADE.values[4]),
+    charge_speed: Lv::plain(&AXE_CULLING_BLADE.values[5]),
+    armor_per_stack: Lv::plain(&AXE_CULLING_BLADE.values[6]),
+};
+
 pub const AXE_ONE_MAN_ARMY: AbilityData = AbilityData {
     key: "axe_one_man_army",
     behavior: B::PASSIVE.and(B::HIDDEN),
@@ -253,6 +400,24 @@ pub const AXE_ONE_MAN_ARMY: AbilityData = AbilityData {
         V::plain("bonus_linger_duration", &[D::of("3")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`AXE_ONE_MAN_ARMY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AxeOneManArmyValues {
+    /// `armor_pct_as_strength`.
+    pub armor_pct_as_strength: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `bonus_linger_duration`.
+    pub bonus_linger_duration: Lv,
+}
+
+/// The values of [`AXE_ONE_MAN_ARMY`].
+pub const AXE_ONE_MAN_ARMY_V: AxeOneManArmyValues = AxeOneManArmyValues {
+    armor_pct_as_strength: Lv::plain(&AXE_ONE_MAN_ARMY.values[0]),
+    radius: Lv::plain(&AXE_ONE_MAN_ARMY.values[1]),
+    bonus_linger_duration: Lv::plain(&AXE_ONE_MAN_ARMY.values[2]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_axe`.

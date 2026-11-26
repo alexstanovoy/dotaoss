@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_BOUNTY_HUNTER: HeroData = HeroData {
@@ -118,6 +118,52 @@ pub const BOUNTY_HUNTER_SHURIKEN_TOSS: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`BOUNTY_HUNTER_SHURIKEN_TOSS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BountyHunterShurikenTossValues {
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `bounce_aoe`.
+    pub bounce_aoe: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `scepter_cooldown`.
+    pub scepter_cooldown: Lv,
+    /// `passthrough_damage`.
+    pub passthrough_damage: Lv,
+    /// `passthrough_width`.
+    pub passthrough_width: Lv,
+    /// `cast_range`.
+    pub cast_range: Lv,
+    /// `slow`.
+    pub slow: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+}
+
+/// The values of [`BOUNTY_HUNTER_SHURIKEN_TOSS`].
+pub const BOUNTY_HUNTER_SHURIKEN_TOSS_V: BountyHunterShurikenTossValues =
+    BountyHunterShurikenTossValues {
+        bonus_damage: Lv::new(
+            &BOUNTY_HUNTER_SHURIKEN_TOSS.values[0],
+            &[R::talent(5, "special_bonus_unique_bounty_hunter_2")],
+        ),
+        speed: Lv::plain(&BOUNTY_HUNTER_SHURIKEN_TOSS.values[1]),
+        bounce_aoe: Lv::plain(&BOUNTY_HUNTER_SHURIKEN_TOSS.values[2]),
+        slow_duration: Lv::new(
+            &BOUNTY_HUNTER_SHURIKEN_TOSS.values[3],
+            &[R::talent(1, "special_bonus_unique_bounty_hunter_5")],
+        ),
+        scepter_cooldown: Lv::new(&BOUNTY_HUNTER_SHURIKEN_TOSS.values[4], &[R::Scepter]),
+        passthrough_damage: Lv::plain(&BOUNTY_HUNTER_SHURIKEN_TOSS.values[5]),
+        passthrough_width: Lv::plain(&BOUNTY_HUNTER_SHURIKEN_TOSS.values[6]),
+        cast_range: Lv::plain(&BOUNTY_HUNTER_SHURIKEN_TOSS.values[7]),
+        slow: Lv::plain(&BOUNTY_HUNTER_SHURIKEN_TOSS.values[8]),
+        ability_cast_range: Lv::new(&BOUNTY_HUNTER_SHURIKEN_TOSS.values[9], &[R::Scepter]),
+    };
+
 pub const BOUNTY_HUNTER_JINADA: AbilityData = AbilityData {
     key: "bounty_hunter_jinada",
     behavior: B::UNIT_TARGET.and(B::AUTOCAST).and(B::ATTACK),
@@ -153,6 +199,33 @@ pub const BOUNTY_HUNTER_JINADA: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`BOUNTY_HUNTER_JINADA`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BountyHunterJinadaValues {
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `gold_steal`.
+    pub gold_steal: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`BOUNTY_HUNTER_JINADA`].
+pub const BOUNTY_HUNTER_JINADA_V: BountyHunterJinadaValues = BountyHunterJinadaValues {
+    bonus_damage: Lv::plain(&BOUNTY_HUNTER_JINADA.values[0]),
+    gold_steal: Lv::new(
+        &BOUNTY_HUNTER_JINADA.values[1],
+        &[R::talent(4, "special_bonus_unique_bounty_hunter")],
+    ),
+    ability_cooldown: Lv::new(
+        &BOUNTY_HUNTER_JINADA.values[2],
+        &[R::talent(
+            6,
+            "special_bonus_unique_bounty_hunter_jinada_no_cooldown",
+        )],
+    ),
 };
 
 pub const BOUNTY_HUNTER_WIND_WALK: AbilityData = AbilityData {
@@ -214,6 +287,42 @@ pub const BOUNTY_HUNTER_WIND_WALK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`BOUNTY_HUNTER_WIND_WALK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BountyHunterWindWalkValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `fade_time`.
+    pub fade_time: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+    /// `ally_fade_time`.
+    pub ally_fade_time: Lv,
+    /// `damage_reduction_pct`.
+    pub damage_reduction_pct: Lv,
+    /// `bonus_move_speed_pct`.
+    pub bonus_move_speed_pct: Lv,
+}
+
+/// The values of [`BOUNTY_HUNTER_WIND_WALK`].
+pub const BOUNTY_HUNTER_WIND_WALK_V: BountyHunterWindWalkValues = BountyHunterWindWalkValues {
+    duration: Lv::plain(&BOUNTY_HUNTER_WIND_WALK.values[0]),
+    fade_time: Lv::plain(&BOUNTY_HUNTER_WIND_WALK.values[1]),
+    stun_duration: Lv::plain(&BOUNTY_HUNTER_WIND_WALK.values[2]),
+    ability_cooldown: Lv::new(&BOUNTY_HUNTER_WIND_WALK.values[3], &[R::Shard]),
+    ability_charge_restore_time: Lv::new(&BOUNTY_HUNTER_WIND_WALK.values[4], &[R::Shard]),
+    ally_fade_time: Lv::new(&BOUNTY_HUNTER_WIND_WALK.values[5], &[R::Shard]),
+    damage_reduction_pct: Lv::new(
+        &BOUNTY_HUNTER_WIND_WALK.values[6],
+        &[R::talent(3, "special_bonus_unique_bounty_hunter_9")],
+    ),
+    bonus_move_speed_pct: Lv::plain(&BOUNTY_HUNTER_WIND_WALK.values[7]),
+};
+
 pub const BOUNTY_HUNTER_WIND_WALK_ALLY: AbilityData = AbilityData {
     key: "bounty_hunter_wind_walk_ally",
     behavior: B::UNIT_TARGET
@@ -233,6 +342,19 @@ pub const BOUNTY_HUNTER_WIND_WALK_ALLY: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`BOUNTY_HUNTER_WIND_WALK_ALLY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BountyHunterWindWalkAllyValues {
+    /// `fade_time`.
+    pub fade_time: Lv,
+}
+
+/// The values of [`BOUNTY_HUNTER_WIND_WALK_ALLY`].
+pub const BOUNTY_HUNTER_WIND_WALK_ALLY_V: BountyHunterWindWalkAllyValues =
+    BountyHunterWindWalkAllyValues {
+        fade_time: Lv::plain(&BOUNTY_HUNTER_WIND_WALK_ALLY.values[0]),
+    };
+
 pub const BOUNTY_HUNTER_BIG_GAME_HUNTER: AbilityData = AbilityData {
     key: "bounty_hunter_big_game_hunter",
     behavior: B::PASSIVE.and(B::INNATE_UI).and(B::HAS_DETAILS_UI),
@@ -241,6 +363,19 @@ pub const BOUNTY_HUNTER_BIG_GAME_HUNTER: AbilityData = AbilityData {
     values: &[V::plain("kill_assist_gold_bonus_percent", &[D::of("20")])],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`BOUNTY_HUNTER_BIG_GAME_HUNTER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BountyHunterBigGameHunterValues {
+    /// `kill_assist_gold_bonus_percent`.
+    pub kill_assist_gold_bonus_percent: Lv,
+}
+
+/// The values of [`BOUNTY_HUNTER_BIG_GAME_HUNTER`].
+pub const BOUNTY_HUNTER_BIG_GAME_HUNTER_V: BountyHunterBigGameHunterValues =
+    BountyHunterBigGameHunterValues {
+        kill_assist_gold_bonus_percent: Lv::plain(&BOUNTY_HUNTER_BIG_GAME_HUNTER.values[0]),
+    };
 
 pub const BOUNTY_HUNTER_TRACK: AbilityData = AbilityData {
     key: "bounty_hunter_track",
@@ -279,6 +414,39 @@ pub const BOUNTY_HUNTER_TRACK: AbilityData = AbilityData {
         V::plain("gold_steal", &[D::of("0.3"), D::of("0.4"), D::of("0.5")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`BOUNTY_HUNTER_TRACK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BountyHunterTrackValues {
+    /// `target_damage_amp`.
+    pub target_damage_amp: Lv,
+    /// `bonus_gold_radius`.
+    pub bonus_gold_radius: Lv,
+    /// `bonus_gold_self`.
+    pub bonus_gold_self: Lv,
+    /// `bonus_gold`.
+    pub bonus_gold: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `gold_steal`.
+    pub gold_steal: Lv,
+}
+
+/// The values of [`BOUNTY_HUNTER_TRACK`].
+pub const BOUNTY_HUNTER_TRACK_V: BountyHunterTrackValues = BountyHunterTrackValues {
+    target_damage_amp: Lv::plain(&BOUNTY_HUNTER_TRACK.values[0]),
+    bonus_gold_radius: Lv::plain(&BOUNTY_HUNTER_TRACK.values[1]),
+    bonus_gold_self: Lv::new(
+        &BOUNTY_HUNTER_TRACK.values[2],
+        &[R::talent(2, "special_bonus_unique_bounty_hunter_3")],
+    ),
+    bonus_gold: Lv::new(
+        &BOUNTY_HUNTER_TRACK.values[3],
+        &[R::talent(2, "special_bonus_unique_bounty_hunter_3")],
+    ),
+    duration: Lv::plain(&BOUNTY_HUNTER_TRACK.values[4]),
+    gold_steal: Lv::plain(&BOUNTY_HUNTER_TRACK.values[5]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_bounty_hunter`.

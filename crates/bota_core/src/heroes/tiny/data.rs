@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_TINY: HeroData = HeroData {
@@ -108,6 +108,54 @@ pub const TINY_AVALANCHE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TINY_AVALANCHE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TinyAvalancheValues {
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `tick_interval`.
+    pub tick_interval: Lv,
+    /// `total_duration`.
+    pub total_duration: Lv,
+    /// `tick_count`.
+    pub tick_count: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `avalanche_damage`.
+    pub avalanche_damage: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`TINY_AVALANCHE`].
+pub const TINY_AVALANCHE_V: TinyAvalancheValues = TinyAvalancheValues {
+    ability_cast_range: Lv::new(
+        &TINY_AVALANCHE.values[0],
+        &[R::talent(1, "special_bonus_unique_tiny_4")],
+    ),
+    radius: Lv::plain(&TINY_AVALANCHE.values[1]),
+    tick_interval: Lv::plain(&TINY_AVALANCHE.values[2]),
+    total_duration: Lv::plain(&TINY_AVALANCHE.values[3]),
+    tick_count: Lv::plain(&TINY_AVALANCHE.values[4]),
+    stun_duration: Lv::plain(&TINY_AVALANCHE.values[5]),
+    projectile_speed: Lv::new(
+        &TINY_AVALANCHE.values[6],
+        &[R::talent(1, "special_bonus_unique_tiny_4")],
+    ),
+    avalanche_damage: Lv::new(
+        &TINY_AVALANCHE.values[7],
+        &[R::talent(2, "special_bonus_unique_tiny")],
+    ),
+    ability_cooldown: Lv::new(
+        &TINY_AVALANCHE.values[8],
+        &[R::talent(7, "special_bonus_unique_tiny_3")],
+    ),
+};
+
 pub const TINY_TOSS: AbilityData = AbilityData {
     key: "tiny_toss",
     behavior: B::UNIT_TARGET.and(B::AOE).and(B::RUNE_TARGET),
@@ -147,6 +195,36 @@ pub const TINY_TOSS: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`TINY_TOSS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TinyTossValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `grab_radius`.
+    pub grab_radius: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `toss_damage`.
+    pub toss_damage: Lv,
+    /// `toss_land_damage_pct`.
+    pub toss_land_damage_pct: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+}
+
+/// The values of [`TINY_TOSS`].
+pub const TINY_TOSS_V: TinyTossValues = TinyTossValues {
+    duration: Lv::plain(&TINY_TOSS.values[0]),
+    grab_radius: Lv::plain(&TINY_TOSS.values[1]),
+    radius: Lv::new(&TINY_TOSS.values[2], &[R::Shard]),
+    toss_damage: Lv::plain(&TINY_TOSS.values[3]),
+    toss_land_damage_pct: Lv::new(&TINY_TOSS.values[4], &[R::Shard]),
+    ability_charges: Lv::new(
+        &TINY_TOSS.values[5],
+        &[R::talent(6, "special_bonus_unique_tiny_2")],
+    ),
 };
 
 pub const TINY_TREE_GRAB: AbilityData = AbilityData {
@@ -195,6 +273,48 @@ pub const TINY_TREE_GRAB: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TINY_TREE_GRAB`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TinyTreeGrabValues {
+    /// `attack_count`.
+    pub attack_count: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `bonus_damage_buildings`.
+    pub bonus_damage_buildings: Lv,
+    /// `attack_range`.
+    pub attack_range: Lv,
+    /// `splash_width`.
+    pub splash_width: Lv,
+    /// `splash_range`.
+    pub splash_range: Lv,
+    /// `splash_pct`.
+    pub splash_pct: Lv,
+    /// `bat_increase`.
+    pub bat_increase: Lv,
+    /// `speed_reduction`.
+    pub speed_reduction: Lv,
+}
+
+/// The values of [`TINY_TREE_GRAB`].
+pub const TINY_TREE_GRAB_V: TinyTreeGrabValues = TinyTreeGrabValues {
+    attack_count: Lv::new(
+        &TINY_TREE_GRAB.values[0],
+        &[R::talent(0, "special_bonus_unique_tiny_6")],
+    ),
+    bonus_damage: Lv::new(
+        &TINY_TREE_GRAB.values[1],
+        &[R::talent(5, "special_bonus_unique_tiny_7")],
+    ),
+    bonus_damage_buildings: Lv::plain(&TINY_TREE_GRAB.values[2]),
+    attack_range: Lv::plain(&TINY_TREE_GRAB.values[3]),
+    splash_width: Lv::plain(&TINY_TREE_GRAB.values[4]),
+    splash_range: Lv::plain(&TINY_TREE_GRAB.values[5]),
+    splash_pct: Lv::plain(&TINY_TREE_GRAB.values[6]),
+    bat_increase: Lv::plain(&TINY_TREE_GRAB.values[7]),
+    speed_reduction: Lv::plain(&TINY_TREE_GRAB.values[8]),
+};
+
 pub const TINY_TREE_CHANNEL: AbilityData = AbilityData {
     key: "tiny_tree_channel",
     behavior: B::CHANNELLED
@@ -220,6 +340,30 @@ pub const TINY_TREE_CHANNEL: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TINY_TREE_CHANNEL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TinyTreeChannelValues {
+    /// `speed`.
+    pub speed: Lv,
+    /// `range`.
+    pub range: Lv,
+    /// `splash_radius`.
+    pub splash_radius: Lv,
+    /// `tree_grab_radius`.
+    pub tree_grab_radius: Lv,
+    /// `interval`.
+    pub interval: Lv,
+}
+
+/// The values of [`TINY_TREE_CHANNEL`].
+pub const TINY_TREE_CHANNEL_V: TinyTreeChannelValues = TinyTreeChannelValues {
+    speed: Lv::plain(&TINY_TREE_CHANNEL.values[0]),
+    range: Lv::plain(&TINY_TREE_CHANNEL.values[1]),
+    splash_radius: Lv::plain(&TINY_TREE_CHANNEL.values[2]),
+    tree_grab_radius: Lv::plain(&TINY_TREE_CHANNEL.values[3]),
+    interval: Lv::plain(&TINY_TREE_CHANNEL.values[4]),
+};
+
 pub const TINY_INSURMOUNTABLE: AbilityData = AbilityData {
     key: "tiny_insurmountable",
     behavior: B::PASSIVE.and(B::HIDDEN).and(B::FORCE_NO_INNATE_UI),
@@ -232,6 +376,21 @@ pub const TINY_INSURMOUNTABLE: AbilityData = AbilityData {
         V::plain("str_to_status_resist_pct", &[D::of("10")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`TINY_INSURMOUNTABLE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TinyInsurmountableValues {
+    /// `str_to_slow_resist_pct`.
+    pub str_to_slow_resist_pct: Lv,
+    /// `str_to_status_resist_pct`.
+    pub str_to_status_resist_pct: Lv,
+}
+
+/// The values of [`TINY_INSURMOUNTABLE`].
+pub const TINY_INSURMOUNTABLE_V: TinyInsurmountableValues = TinyInsurmountableValues {
+    str_to_slow_resist_pct: Lv::plain(&TINY_INSURMOUNTABLE.values[0]),
+    str_to_status_resist_pct: Lv::plain(&TINY_INSURMOUNTABLE.values[1]),
 };
 
 pub const TINY_GROW: AbilityData = AbilityData {
@@ -283,6 +442,48 @@ pub const TINY_GROW: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TINY_GROW`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TinyGrowValues {
+    /// `bonus_armor`.
+    pub bonus_armor: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `attack_speed_reduction`.
+    pub attack_speed_reduction: Lv,
+    /// `toss_bonus_damage`.
+    pub toss_bonus_damage: Lv,
+    /// `move_speed`.
+    pub move_speed: Lv,
+    /// `land_movement_slow`.
+    pub land_movement_slow: Lv,
+    /// `land_attack_slow`.
+    pub land_attack_slow: Lv,
+    /// `land_debuff_duration`.
+    pub land_debuff_duration: Lv,
+    /// `land_radius_tooltip`.
+    pub land_radius_tooltip: Lv,
+    /// `land_toss_damage_tooltip`.
+    pub land_toss_damage_tooltip: Lv,
+    /// `land_tree_damage_tooltip`.
+    pub land_tree_damage_tooltip: Lv,
+}
+
+/// The values of [`TINY_GROW`].
+pub const TINY_GROW_V: TinyGrowValues = TinyGrowValues {
+    bonus_armor: Lv::plain(&TINY_GROW.values[0]),
+    bonus_damage: Lv::plain(&TINY_GROW.values[1]),
+    attack_speed_reduction: Lv::plain(&TINY_GROW.values[2]),
+    toss_bonus_damage: Lv::plain(&TINY_GROW.values[3]),
+    move_speed: Lv::plain(&TINY_GROW.values[4]),
+    land_movement_slow: Lv::new(&TINY_GROW.values[5], &[R::Shard]),
+    land_attack_slow: Lv::new(&TINY_GROW.values[6], &[R::Shard]),
+    land_debuff_duration: Lv::new(&TINY_GROW.values[7], &[R::Shard]),
+    land_radius_tooltip: Lv::new(&TINY_GROW.values[8], &[R::Shard]),
+    land_toss_damage_tooltip: Lv::new(&TINY_GROW.values[9], &[R::Shard]),
+    land_tree_damage_tooltip: Lv::new(&TINY_GROW.values[10], &[R::Shard]),
+};
+
 pub const TINY_TOSS_TREE: AbilityData = AbilityData {
     key: "tiny_toss_tree",
     behavior: B::UNIT_TARGET
@@ -316,6 +517,36 @@ pub const TINY_TOSS_TREE: AbilityData = AbilityData {
         V::plain("slow_duration", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`TINY_TOSS_TREE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TinyTossTreeValues {
+    /// `speed`.
+    pub speed: Lv,
+    /// `range`.
+    pub range: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `splash_radius`.
+    pub splash_radius: Lv,
+    /// `movement_slow`.
+    pub movement_slow: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+}
+
+/// The values of [`TINY_TOSS_TREE`].
+pub const TINY_TOSS_TREE_V: TinyTossTreeValues = TinyTossTreeValues {
+    speed: Lv::plain(&TINY_TOSS_TREE.values[0]),
+    range: Lv::plain(&TINY_TOSS_TREE.values[1]),
+    bonus_damage: Lv::new(
+        &TINY_TOSS_TREE.values[2],
+        &[R::talent(5, "special_bonus_unique_tiny_7"), R::Shard],
+    ),
+    splash_radius: Lv::new(&TINY_TOSS_TREE.values[3], &[R::Shard]),
+    movement_slow: Lv::plain(&TINY_TOSS_TREE.values[4]),
+    slow_duration: Lv::plain(&TINY_TOSS_TREE.values[5]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_tiny`.

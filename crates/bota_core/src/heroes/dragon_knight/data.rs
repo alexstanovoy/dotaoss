@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_DRAGON_KNIGHT: HeroData = HeroData {
@@ -116,6 +116,49 @@ pub const DRAGON_KNIGHT_BREATHE_FIRE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DRAGON_KNIGHT_BREATHE_FIRE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DragonKnightBreatheFireValues {
+    /// `start_radius`.
+    pub start_radius: Lv,
+    /// `end_radius`.
+    pub end_radius: Lv,
+    /// `range`.
+    pub range: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `reduction`.
+    pub reduction: Lv,
+    /// `dragon_form_bonus_pct`.
+    pub dragon_form_bonus_pct: Lv,
+    /// `duration`.
+    pub duration: Lv,
+}
+
+/// The values of [`DRAGON_KNIGHT_BREATHE_FIRE`].
+pub const DRAGON_KNIGHT_BREATHE_FIRE_V: DragonKnightBreatheFireValues =
+    DragonKnightBreatheFireValues {
+        start_radius: Lv::plain(&DRAGON_KNIGHT_BREATHE_FIRE.values[0]),
+        end_radius: Lv::plain(&DRAGON_KNIGHT_BREATHE_FIRE.values[1]),
+        range: Lv::plain(&DRAGON_KNIGHT_BREATHE_FIRE.values[2]),
+        ability_cooldown: Lv::new(
+            &DRAGON_KNIGHT_BREATHE_FIRE.values[3],
+            &[R::talent(0, "special_bonus_unique_dragon_knight_3")],
+        ),
+        speed: Lv::plain(&DRAGON_KNIGHT_BREATHE_FIRE.values[4]),
+        damage: Lv::new(
+            &DRAGON_KNIGHT_BREATHE_FIRE.values[5],
+            &[R::talent(4, "special_bonus_unique_dragon_knight_9")],
+        ),
+        reduction: Lv::plain(&DRAGON_KNIGHT_BREATHE_FIRE.values[6]),
+        dragon_form_bonus_pct: Lv::plain(&DRAGON_KNIGHT_BREATHE_FIRE.values[7]),
+        duration: Lv::plain(&DRAGON_KNIGHT_BREATHE_FIRE.values[8]),
+    };
+
 pub const DRAGON_KNIGHT_DRAGON_TAIL: AbilityData = AbilityData {
     key: "dragon_knight_dragon_tail",
     behavior: B::UNIT_TARGET,
@@ -154,6 +197,37 @@ pub const DRAGON_KNIGHT_DRAGON_TAIL: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DRAGON_KNIGHT_DRAGON_TAIL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DragonKnightDragonTailValues {
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `damage_pct`.
+    pub damage_pct: Lv,
+    /// `dragon_cast_range`.
+    pub dragon_cast_range: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `aoe`.
+    pub aoe: Lv,
+}
+
+/// The values of [`DRAGON_KNIGHT_DRAGON_TAIL`].
+pub const DRAGON_KNIGHT_DRAGON_TAIL_V: DragonKnightDragonTailValues =
+    DragonKnightDragonTailValues {
+        stun_duration: Lv::new(
+            &DRAGON_KNIGHT_DRAGON_TAIL.values[0],
+            &[R::talent(3, "special_bonus_unique_dragon_knight_2")],
+        ),
+        damage: Lv::plain(&DRAGON_KNIGHT_DRAGON_TAIL.values[1]),
+        damage_pct: Lv::plain(&DRAGON_KNIGHT_DRAGON_TAIL.values[2]),
+        dragon_cast_range: Lv::plain(&DRAGON_KNIGHT_DRAGON_TAIL.values[3]),
+        projectile_speed: Lv::plain(&DRAGON_KNIGHT_DRAGON_TAIL.values[4]),
+        aoe: Lv::plain(&DRAGON_KNIGHT_DRAGON_TAIL.values[5]),
+    };
+
 pub const DRAGON_KNIGHT_WYRMS_WRATH: AbilityData = AbilityData {
     key: "dragon_knight_wyrms_wrath",
     behavior: B::PASSIVE,
@@ -180,6 +254,34 @@ pub const DRAGON_KNIGHT_WYRMS_WRATH: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DRAGON_KNIGHT_WYRMS_WRATH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DragonKnightWyrmsWrathValues {
+    /// `magic_damage`.
+    pub magic_damage: Lv,
+    /// `bonus_aoe`.
+    pub bonus_aoe: Lv,
+}
+
+/// The values of [`DRAGON_KNIGHT_WYRMS_WRATH`].
+pub const DRAGON_KNIGHT_WYRMS_WRATH_V: DragonKnightWyrmsWrathValues =
+    DragonKnightWyrmsWrathValues {
+        magic_damage: Lv::new(
+            &DRAGON_KNIGHT_WYRMS_WRATH.values[0],
+            &[R::talent(
+                6,
+                "special_bonus_unique_dragon_knight_wyrms_wrath_damage",
+            )],
+        ),
+        bonus_aoe: Lv::new(
+            &DRAGON_KNIGHT_WYRMS_WRATH.values[1],
+            &[R::talent(
+                6,
+                "special_bonus_unique_dragon_knight_wyrms_wrath_damage",
+            )],
+        ),
+    };
+
 pub const DRAGON_KNIGHT_FIREBALL: AbilityData = AbilityData {
     key: "dragon_knight_fireball",
     behavior: B::POINT.and(B::AOE).and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
@@ -198,6 +300,30 @@ pub const DRAGON_KNIGHT_FIREBALL: AbilityData = AbilityData {
         V::plain("linger_duration", &[D::of("2")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`DRAGON_KNIGHT_FIREBALL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DragonKnightFireballValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `burn_interval`.
+    pub burn_interval: Lv,
+    /// `linger_duration`.
+    pub linger_duration: Lv,
+}
+
+/// The values of [`DRAGON_KNIGHT_FIREBALL`].
+pub const DRAGON_KNIGHT_FIREBALL_V: DragonKnightFireballValues = DragonKnightFireballValues {
+    radius: Lv::plain(&DRAGON_KNIGHT_FIREBALL.values[0]),
+    damage: Lv::plain(&DRAGON_KNIGHT_FIREBALL.values[1]),
+    duration: Lv::plain(&DRAGON_KNIGHT_FIREBALL.values[2]),
+    burn_interval: Lv::plain(&DRAGON_KNIGHT_FIREBALL.values[3]),
+    linger_duration: Lv::plain(&DRAGON_KNIGHT_FIREBALL.values[4]),
 };
 
 pub const DRAGON_KNIGHT_DRAGON_BLOOD: AbilityData = AbilityData {
@@ -247,6 +373,39 @@ pub const DRAGON_KNIGHT_DRAGON_BLOOD: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`DRAGON_KNIGHT_DRAGON_BLOOD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DragonKnightDragonBloodValues {
+    /// `health_regen`.
+    pub health_regen: Lv,
+    /// `armor`.
+    pub armor: Lv,
+    /// `regen_and_armor_multiplier_during_dragon_form`.
+    pub regen_and_armor_multiplier_during_dragon_form: Lv,
+}
+
+/// The values of [`DRAGON_KNIGHT_DRAGON_BLOOD`].
+pub const DRAGON_KNIGHT_DRAGON_BLOOD_V: DragonKnightDragonBloodValues =
+    DragonKnightDragonBloodValues {
+        health_regen: Lv::new(
+            &DRAGON_KNIGHT_DRAGON_BLOOD.values[0],
+            &[
+                R::HeroLevel,
+                R::talent(7, "special_bonus_unique_dragon_knight"),
+            ],
+        ),
+        armor: Lv::new(
+            &DRAGON_KNIGHT_DRAGON_BLOOD.values[1],
+            &[
+                R::HeroLevel,
+                R::talent(7, "special_bonus_unique_dragon_knight"),
+            ],
+        ),
+        regen_and_armor_multiplier_during_dragon_form: Lv::plain(
+            &DRAGON_KNIGHT_DRAGON_BLOOD.values[2],
+        ),
+    };
 
 pub const DRAGON_KNIGHT_ELDER_DRAGON_FORM: AbilityData = AbilityData {
     key: "dragon_knight_elder_dragon_form",
@@ -320,6 +479,73 @@ pub const DRAGON_KNIGHT_ELDER_DRAGON_FORM: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`DRAGON_KNIGHT_ELDER_DRAGON_FORM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DragonKnightElderDragonFormValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `bonus_movement_speed`.
+    pub bonus_movement_speed: Lv,
+    /// `bonus_attack_range`.
+    pub bonus_attack_range: Lv,
+    /// `bonus_ability_cast_range`.
+    pub bonus_ability_cast_range: Lv,
+    /// `bonus_attack_damage`.
+    pub bonus_attack_damage: Lv,
+    /// `model_scale`.
+    pub model_scale: Lv,
+    /// `corrosive_duration`.
+    pub corrosive_duration: Lv,
+    /// `corrosive_damage_per_second`.
+    pub corrosive_damage_per_second: Lv,
+    /// `ranged_splash_damage_pct`.
+    pub ranged_splash_damage_pct: Lv,
+    /// `ranged_splash_radius`.
+    pub ranged_splash_radius: Lv,
+    /// `health_bar_offset`.
+    pub health_bar_offset: Lv,
+    /// `magic_resistance`.
+    pub magic_resistance: Lv,
+    /// `flying_movement`.
+    pub flying_movement: Lv,
+    /// `frost_duration`.
+    pub frost_duration: Lv,
+    /// `frost_bonus_movement_speed`.
+    pub frost_bonus_movement_speed: Lv,
+    /// `frost_bonus_attack_speed`.
+    pub frost_bonus_attack_speed: Lv,
+    /// `frost_healing_reduction`.
+    pub frost_healing_reduction: Lv,
+    /// `scepter_bonus_levels`.
+    pub scepter_bonus_levels: Lv,
+}
+
+/// The values of [`DRAGON_KNIGHT_ELDER_DRAGON_FORM`].
+pub const DRAGON_KNIGHT_ELDER_DRAGON_FORM_V: DragonKnightElderDragonFormValues =
+    DragonKnightElderDragonFormValues {
+        duration: Lv::plain(&DRAGON_KNIGHT_ELDER_DRAGON_FORM.values[0]),
+        bonus_movement_speed: Lv::plain(&DRAGON_KNIGHT_ELDER_DRAGON_FORM.values[1]),
+        bonus_attack_range: Lv::new(
+            &DRAGON_KNIGHT_ELDER_DRAGON_FORM.values[2],
+            &[R::talent(5, "special_bonus_unique_dragon_knight_7")],
+        ),
+        bonus_ability_cast_range: Lv::plain(&DRAGON_KNIGHT_ELDER_DRAGON_FORM.values[3]),
+        bonus_attack_damage: Lv::plain(&DRAGON_KNIGHT_ELDER_DRAGON_FORM.values[4]),
+        model_scale: Lv::plain(&DRAGON_KNIGHT_ELDER_DRAGON_FORM.values[5]),
+        corrosive_duration: Lv::plain(&DRAGON_KNIGHT_ELDER_DRAGON_FORM.values[6]),
+        corrosive_damage_per_second: Lv::plain(&DRAGON_KNIGHT_ELDER_DRAGON_FORM.values[7]),
+        ranged_splash_damage_pct: Lv::plain(&DRAGON_KNIGHT_ELDER_DRAGON_FORM.values[8]),
+        ranged_splash_radius: Lv::plain(&DRAGON_KNIGHT_ELDER_DRAGON_FORM.values[9]),
+        health_bar_offset: Lv::plain(&DRAGON_KNIGHT_ELDER_DRAGON_FORM.values[10]),
+        magic_resistance: Lv::plain(&DRAGON_KNIGHT_ELDER_DRAGON_FORM.values[11]),
+        flying_movement: Lv::plain(&DRAGON_KNIGHT_ELDER_DRAGON_FORM.values[12]),
+        frost_duration: Lv::plain(&DRAGON_KNIGHT_ELDER_DRAGON_FORM.values[13]),
+        frost_bonus_movement_speed: Lv::plain(&DRAGON_KNIGHT_ELDER_DRAGON_FORM.values[14]),
+        frost_bonus_attack_speed: Lv::plain(&DRAGON_KNIGHT_ELDER_DRAGON_FORM.values[15]),
+        frost_healing_reduction: Lv::plain(&DRAGON_KNIGHT_ELDER_DRAGON_FORM.values[16]),
+        scepter_bonus_levels: Lv::plain(&DRAGON_KNIGHT_ELDER_DRAGON_FORM.values[17]),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_dragon_knight`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

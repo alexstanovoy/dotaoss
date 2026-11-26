@@ -1,6 +1,6 @@
 //! Shadow Fiend: the razes, the souls, the presence and the requiem.
 
-pub(crate) mod data;
+pub mod data;
 mod formulas;
 mod kit;
 pub(crate) mod numbers;

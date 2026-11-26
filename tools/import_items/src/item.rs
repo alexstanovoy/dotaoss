@@ -4,6 +4,8 @@
 
 use heatel::keyvalues::Kv;
 
+use crate::ability;
+use crate::coverage::{self, Fate, Policy, Reason};
 use crate::dec::{self, Milli};
 
 /// What bota keeps of one item.
@@ -59,6 +61,12 @@ pub struct Item {
     /// `AbilitySharedCooldown`: the name of the cooldown it shares with every item that names
     /// the same one; none where it names none.
     pub shared_cooldown: Option<String>,
+    /// `AbilityUnitTargetTeam` without its `DOTA_UNIT_TARGET_TEAM_` prefix.
+    pub target_team: Option<&'static str>,
+    /// `AbilityUnitTargetType` flags without their `DOTA_UNIT_TARGET_` prefix.
+    pub target_types: Vec<&'static str>,
+    /// `AbilityUnitTargetFlags` flags without their `DOTA_UNIT_TARGET_FLAG_` prefix.
+    pub target_flags: Vec<&'static str>,
 }
 
 /// The `AbilityBehavior` flags an item may carry.
@@ -87,102 +95,142 @@ pub const BEHAVIORS: [&str; 22] = [
     "IGNORE_INVISIBLE",
 ];
 
-/// Keys read into [`Item`].
-const READ: &[&str] = &[
-    "AbilityBehavior",
-    "AbilityCastPoint",
-    "AbilityCastRange",
-    "AbilityChannelTime",
-    "AbilityChargeRestoreTime",
-    "AbilityCharges",
-    "AbilityCooldown",
-    "AbilityHealthCost",
-    "AbilityManaCost",
-    "AbilitySharedCooldown",
-    "AbilityValues",
-    "ItemBaseLevel",
-    "ItemCost",
-    "ItemInitialCharges",
-    "ItemInitialStockTime",
-    "ItemPurchasable",
-    "ItemDroppable",
-    "ItemSellable",
-    "ItemKillable",
-    "AllowedInBackpack",
-    "ItemCanBeUsedWithoutInventory",
-    "IsObsolete",
-    "CooldownPausedOutOfInventory",
-    "ItemRequirements",
-    "ItemResult",
-    "ItemStackable",
-    "ItemStackableMax",
-    "ItemStockInitial",
-    "ItemStockMax",
-    "ItemStockTime",
-    "SecretShop",
-    "SpellDispellableType",
-    "SpellImmunityType",
-];
-
-/// Keys known and left out: presentation, the shop's suggestions, and rules bota models
-/// elsewhere or not yet (targets, sharing, dispels, Turbo's stock).
-const LEFT_OUT: &[&str] = &[
-    // Audio and UI presentation metadata on neutral and ordinary items.
-    "AbilitySound",
-    "ActiveDescriptionLine",
-    // The kind of a passive's damage: Skull Basher's bash damage rides with the attack, physical.
-    "AbilityUnitDamageType",
-    "AbilityUnitTargetFlags",
-    "AbilityUnitTargetTeam",
-    "AbilityUnitTargetType",
-    "AutoPickup",
-    "DisplayOverheadAlertOnReceived",
-    "Effect",
-    "EnableChargeDisplayOverride",
-    "FightRecapLevel",
-    "HasSubAbility",
-    "IsTempestDoubleClonable",
-    "ItemAllowCombineFromGround",
-    // Alt-click notification metadata; it changes no simulation rule.
-    "ItemAlertable",
-    "ItemCanBeConsumed",
-    "ItemCastOnPickup",
-    "ItemContributesToNetWorthWhenDropped",
-    "ItemDeclarations",
-    "ItemDisassembleRule",
-    "ItemDisplayCharges",
-    "ItemHideCharges",
-    "ItemInitialStockTimeTurbo",
-    "ItemInitiallySellable",
-    // Neutral item pool/tier membership comes from neutral_items.txt.
-    "ItemIsNeutralActiveDrop",
-    "ItemIsNeutralPassiveDrop",
-    "ItemPermanent",
-    "ItemQuality",
-    "ItemRecipe",
-    "ItemRecipeConsumesCharges",
-    "ItemRequiresCharges",
-    "ItemShareability",
-    "ItemShopTags",
-    "ItemSupport",
-    "MaxLevel",
-    "MaxUpgradeLevel",
-    "Model",
-    "ModelAlternate",
-    "ShouldNotSuggestMainGame",
-    "ShowGiveIndicatorOnTargetCast",
-    "SpeciallyAllowedInNeutralSlot",
-    "SpeciallyBannedFromNeutralSlot",
-    "SubAbilityNames",
-    "SuggestEarlygame",
-    "SuggestLategame",
-    "SuggestPregame",
-    "UIDropSound",
-    "UIPickupSound",
-    "UpgradeRecipe",
-    "UpgradesItems",
-    "WorldDropSound",
-];
+/// Every key of an item's block: read into [`Item`], or left out and why.
+pub const POLICY: Policy = Policy {
+    table: "item",
+    keys: &[
+        ("AbilityBehavior", Fate::Read),
+        ("AbilityCastPoint", Fate::Read),
+        ("AbilityCastRange", Fate::Read),
+        ("AbilityChannelTime", Fate::Read),
+        ("AbilityChargeRestoreTime", Fate::Read),
+        ("AbilityCharges", Fate::Read),
+        ("AbilityCooldown", Fate::Read),
+        ("AbilityHealthCost", Fate::Read),
+        ("AbilityManaCost", Fate::Read),
+        ("AbilitySharedCooldown", Fate::Read),
+        ("AbilityUnitTargetFlags", Fate::Read),
+        ("AbilityUnitTargetTeam", Fate::Read),
+        ("AbilityUnitTargetType", Fate::Read),
+        ("AbilityValues", Fate::Read),
+        ("ItemBaseLevel", Fate::Read),
+        ("ItemCost", Fate::Read),
+        ("ItemInitialCharges", Fate::Read),
+        ("ItemInitialStockTime", Fate::Read),
+        ("ItemPurchasable", Fate::Read),
+        ("ItemDroppable", Fate::Read),
+        ("ItemSellable", Fate::Read),
+        ("ItemKillable", Fate::Read),
+        ("AllowedInBackpack", Fate::Read),
+        ("ItemCanBeUsedWithoutInventory", Fate::Read),
+        ("IsObsolete", Fate::Read),
+        ("CooldownPausedOutOfInventory", Fate::Read),
+        ("ItemRequirements", Fate::Read),
+        ("ItemResult", Fate::Read),
+        ("ItemStackable", Fate::Read),
+        ("ItemStackableMax", Fate::Read),
+        ("ItemStockInitial", Fate::Read),
+        ("ItemStockMax", Fate::Read),
+        ("ItemStockTime", Fate::Read),
+        ("SecretShop", Fate::Read),
+        ("SpellDispellableType", Fate::Read),
+        ("SpellImmunityType", Fate::Read),
+        ("AbilitySound", Fate::LeftOut(Reason::Presentation)),
+        ("ActiveDescriptionLine", Fate::LeftOut(Reason::Presentation)),
+        (
+            "AbilityUnitDamageType",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        (
+            "DisplayOverheadAlertOnReceived",
+            Fate::LeftOut(Reason::Presentation),
+        ),
+        ("Effect", Fate::LeftOut(Reason::Presentation)),
+        (
+            "EnableChargeDisplayOverride",
+            Fate::LeftOut(Reason::Presentation),
+        ),
+        ("FightRecapLevel", Fate::LeftOut(Reason::Presentation)),
+        ("HasSubAbility", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("IsTempestDoubleClonable", Fate::LeftOut(Reason::Unmodelled)),
+        (
+            "ItemAllowCombineFromGround",
+            Fate::LeftOut(Reason::Unmodelled),
+        ),
+        ("ItemAlertable", Fate::LeftOut(Reason::Presentation)),
+        (
+            "ItemCanBeConsumed",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        (
+            "ItemContributesToNetWorthWhenDropped",
+            Fate::LeftOut(Reason::Presentation),
+        ),
+        ("ItemDeclarations", Fate::LeftOut(Reason::Presentation)),
+        ("ItemDisassembleRule", Fate::LeftOut(Reason::Unmodelled)),
+        ("ItemDisplayCharges", Fate::LeftOut(Reason::Presentation)),
+        ("ItemHideCharges", Fate::LeftOut(Reason::Presentation)),
+        (
+            "ItemInitialStockTimeTurbo",
+            Fate::LeftOut(Reason::Unmodelled),
+        ),
+        (
+            "ItemInitiallySellable",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        (
+            "ItemIsNeutralActiveDrop",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        (
+            "ItemIsNeutralPassiveDrop",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        ("ItemPermanent", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("ItemQuality", Fate::LeftOut(Reason::Presentation)),
+        ("ItemRecipe", Fate::LeftOut(Reason::ModelledElsewhere)),
+        (
+            "ItemRecipeConsumesCharges",
+            Fate::LeftOut(Reason::Unmodelled),
+        ),
+        (
+            "ItemRequiresCharges",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        ("ItemShareability", Fate::LeftOut(Reason::Unmodelled)),
+        ("ItemShopTags", Fate::LeftOut(Reason::Presentation)),
+        ("ItemSupport", Fate::LeftOut(Reason::Unmodelled)),
+        ("MaxLevel", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("MaxUpgradeLevel", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("Model", Fate::LeftOut(Reason::Presentation)),
+        ("ModelAlternate", Fate::LeftOut(Reason::Presentation)),
+        (
+            "ShouldNotSuggestMainGame",
+            Fate::LeftOut(Reason::Presentation),
+        ),
+        (
+            "ShowGiveIndicatorOnTargetCast",
+            Fate::LeftOut(Reason::Presentation),
+        ),
+        (
+            "SpeciallyAllowedInNeutralSlot",
+            Fate::LeftOut(Reason::Unmodelled),
+        ),
+        (
+            "SpeciallyBannedFromNeutralSlot",
+            Fate::LeftOut(Reason::Unmodelled),
+        ),
+        ("SubAbilityNames", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("SuggestEarlygame", Fate::LeftOut(Reason::Presentation)),
+        ("SuggestLategame", Fate::LeftOut(Reason::Presentation)),
+        ("SuggestPregame", Fate::LeftOut(Reason::Presentation)),
+        ("UIDropSound", Fate::LeftOut(Reason::Presentation)),
+        ("UIPickupSound", Fate::LeftOut(Reason::Presentation)),
+        ("UpgradeRecipe", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("UpgradesItems", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("WorldDropSound", Fate::LeftOut(Reason::Presentation)),
+    ],
+};
 
 /// The flag of a value's block that says an AoE bonus widens it.
 const AOE_FLAG: &str = "affected_by_aoe_increase";
@@ -218,9 +266,7 @@ pub fn read(key: &str, block: &Kv) -> Result<Item, String> {
     let fail = |why: String| format!("{key}: {why}");
     let items = block.block().ok_or_else(|| fail("no block".into()))?;
     for (name, _) in items {
-        if !READ.contains(&name.as_str()) && !LEFT_OUT.contains(&name.as_str()) {
-            return Err(fail(format!("unknown key {name:?}")));
-        }
+        coverage::admit(&POLICY, key, name)?;
     }
     let text = |name: &str| match block.get(name) {
         None => Ok(None),
@@ -340,6 +386,22 @@ pub fn read(key: &str, block: &Kv) -> Result<Item, String> {
         aoe: marked(block, AOE_FLAG).map_err(fail)?,
         potency: marked(block, POTENCY_FLAG).map_err(fail)?,
         shared_cooldown: text("AbilitySharedCooldown")?.map(str::to_owned),
+        target_team: text("AbilityUnitTargetTeam")?
+            .map(ability::team)
+            .transpose()
+            .map_err(|e| fail(format!("AbilityUnitTargetTeam: {e}")))?,
+        target_types: ability::flags(
+            text("AbilityUnitTargetType")?.unwrap_or(""),
+            "DOTA_UNIT_TARGET_",
+            &ability::TARGET_TYPES,
+        )
+        .map_err(|e| fail(format!("AbilityUnitTargetType: {e}")))?,
+        target_flags: ability::flags(
+            text("AbilityUnitTargetFlags")?.unwrap_or(""),
+            "DOTA_UNIT_TARGET_FLAG_",
+            &ability::TARGET_FLAGS,
+        )
+        .map_err(|e| fail(format!("AbilityUnitTargetFlags: {e}")))?,
     })
 }
 

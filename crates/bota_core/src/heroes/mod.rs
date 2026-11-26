@@ -113,7 +113,7 @@ pub mod sand_king;
 pub mod shadow_demon;
 pub mod shadow_fiend;
 pub mod shadow_shaman;
-pub(crate) mod shared_talents_data;
+pub mod shared_talents_data;
 pub mod shredder;
 pub mod silencer;
 pub mod skywrath_mage;

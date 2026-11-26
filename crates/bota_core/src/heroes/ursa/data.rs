@@ -6,7 +6,10 @@
 
 use bota_proto::{Attribute, DamageKind};
 
-use crate::{AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms};
+use crate::{
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms,
+};
 
 pub const NPC_DOTA_HERO_URSA: HeroData = HeroData {
     key: "npc_dota_hero_ursa",
@@ -109,6 +112,57 @@ pub const URSA_EARTHSHOCK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`URSA_EARTHSHOCK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct UrsaEarthshockValues {
+    /// `shock_radius`.
+    pub shock_radius: Lv,
+    /// `movement_slow`.
+    pub movement_slow: Lv,
+    /// `hop_distance`.
+    pub hop_distance: Lv,
+    /// `hop_duration`.
+    pub hop_duration: Lv,
+    /// `hop_height`.
+    pub hop_height: Lv,
+    /// `fury_swipe_stacks_on_hit`.
+    pub fury_swipe_stacks_on_hit: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`URSA_EARTHSHOCK`].
+pub const URSA_EARTHSHOCK_V: UrsaEarthshockValues = UrsaEarthshockValues {
+    shock_radius: Lv::new(
+        &URSA_EARTHSHOCK.values[0],
+        &[R::talent(5, "special_bonus_unique_ursa_2")],
+    ),
+    movement_slow: Lv::plain(&URSA_EARTHSHOCK.values[1]),
+    hop_distance: Lv::plain(&URSA_EARTHSHOCK.values[2]),
+    hop_duration: Lv::plain(&URSA_EARTHSHOCK.values[3]),
+    hop_height: Lv::plain(&URSA_EARTHSHOCK.values[4]),
+    fury_swipe_stacks_on_hit: Lv::new(&URSA_EARTHSHOCK.values[5], &[R::Shard]),
+    ability_cooldown: Lv::new(
+        &URSA_EARTHSHOCK.values[6],
+        &[R::talent(7, "special_bonus_unique_ursa_3")],
+    ),
+    ability_charges: Lv::new(
+        &URSA_EARTHSHOCK.values[7],
+        &[R::talent(7, "special_bonus_unique_ursa_3")],
+    ),
+    ability_charge_restore_time: Lv::plain(&URSA_EARTHSHOCK.values[8]),
+    ability_damage: Lv::plain(&URSA_EARTHSHOCK.values[9]),
+    ability_duration: Lv::plain(&URSA_EARTHSHOCK.values[10]),
+};
+
 pub const URSA_OVERPOWER: AbilityData = AbilityData {
     key: "ursa_overpower",
     behavior: B::NO_TARGET.and(B::IGNORE_BACKSWING),
@@ -137,6 +191,30 @@ pub const URSA_OVERPOWER: AbilityData = AbilityData {
         V::plain("AbilityDuration", &[D::of("20")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`URSA_OVERPOWER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct UrsaOverpowerValues {
+    /// `max_attacks`.
+    pub max_attacks: Lv,
+    /// `attack_speed_bonus_pct`.
+    pub attack_speed_bonus_pct: Lv,
+    /// `slow_resist`.
+    pub slow_resist: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`URSA_OVERPOWER`].
+pub const URSA_OVERPOWER_V: UrsaOverpowerValues = UrsaOverpowerValues {
+    max_attacks: Lv::new(
+        &URSA_OVERPOWER.values[0],
+        &[R::talent(6, "special_bonus_unique_ursa_7")],
+    ),
+    attack_speed_bonus_pct: Lv::plain(&URSA_OVERPOWER.values[1]),
+    slow_resist: Lv::plain(&URSA_OVERPOWER.values[2]),
+    ability_duration: Lv::plain(&URSA_OVERPOWER.values[3]),
 };
 
 pub const URSA_FURY_SWIPES: AbilityData = AbilityData {
@@ -178,6 +256,48 @@ pub const URSA_FURY_SWIPES: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`URSA_FURY_SWIPES`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct UrsaFurySwipesValues {
+    /// `bonus_reset_time`.
+    pub bonus_reset_time: Lv,
+    /// `bonus_reset_time_roshan`.
+    pub bonus_reset_time_roshan: Lv,
+    /// `damage_per_stack`.
+    pub damage_per_stack: Lv,
+    /// `stun_stack_count`.
+    pub stun_stack_count: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+}
+
+/// The values of [`URSA_FURY_SWIPES`].
+pub const URSA_FURY_SWIPES_V: UrsaFurySwipesValues = UrsaFurySwipesValues {
+    bonus_reset_time: Lv::new(
+        &URSA_FURY_SWIPES.values[0],
+        &[R::talent(1, "special_bonus_unique_ursa_4")],
+    ),
+    bonus_reset_time_roshan: Lv::plain(&URSA_FURY_SWIPES.values[1]),
+    damage_per_stack: Lv::new(
+        &URSA_FURY_SWIPES.values[2],
+        &[R::talent(4, "special_bonus_unique_ursa")],
+    ),
+    stun_stack_count: Lv::new(
+        &URSA_FURY_SWIPES.values[3],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_ursa_furyswipes_stun",
+        )],
+    ),
+    stun_duration: Lv::new(
+        &URSA_FURY_SWIPES.values[4],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_ursa_furyswipes_stun",
+        )],
+    ),
+};
+
 pub const URSA_MAUL: AbilityData = AbilityData {
     key: "ursa_maul",
     behavior: B::PASSIVE.and(B::NOT_LEARNABLE),
@@ -193,6 +313,21 @@ pub const URSA_MAUL: AbilityData = AbilityData {
         )],
     )],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`URSA_MAUL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct UrsaMaulValues {
+    /// `health_as_damage_pct`.
+    pub health_as_damage_pct: Lv,
+}
+
+/// The values of [`URSA_MAUL`].
+pub const URSA_MAUL_V: UrsaMaulValues = UrsaMaulValues {
+    health_as_damage_pct: Lv::new(
+        &URSA_MAUL.values[0],
+        &[R::talent(3, "special_bonus_unique_ursa_maul_health")],
+    ),
 };
 
 pub const URSA_ENRAGE: AbilityData = AbilityData {
@@ -225,6 +360,39 @@ pub const URSA_ENRAGE: AbilityData = AbilityData {
         V::plain("damage_increase_duration", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`URSA_ENRAGE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct UrsaEnrageValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `damage_reduction`.
+    pub damage_reduction: Lv,
+    /// `status_resistance`.
+    pub status_resistance: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `aoe_radius`.
+    pub aoe_radius: Lv,
+    /// `damage_increase`.
+    pub damage_increase: Lv,
+    /// `damage_increase_duration`.
+    pub damage_increase_duration: Lv,
+}
+
+/// The values of [`URSA_ENRAGE`].
+pub const URSA_ENRAGE_V: UrsaEnrageValues = UrsaEnrageValues {
+    ability_cooldown: Lv::new(&URSA_ENRAGE.values[0], &[R::Scepter]),
+    damage_reduction: Lv::plain(&URSA_ENRAGE.values[1]),
+    status_resistance: Lv::new(
+        &URSA_ENRAGE.values[2],
+        &[R::talent(2, "special_bonus_unique_ursa_8")],
+    ),
+    duration: Lv::plain(&URSA_ENRAGE.values[3]),
+    aoe_radius: Lv::plain(&URSA_ENRAGE.values[4]),
+    damage_increase: Lv::plain(&URSA_ENRAGE.values[5]),
+    damage_increase_duration: Lv::plain(&URSA_ENRAGE.values[6]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_ursa`.

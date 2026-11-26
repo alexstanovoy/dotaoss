@@ -1,10 +1,10 @@
 //! Applied stat changes: their countdown and the rates they leave.
 
 use bota_core::{
-    AbilityValue, Dec, ability_cooldown, ability_data, ability_def, ability_mana_cost, edda_value,
-    item_def, rules,
+    AbilityValue, BonusRef, BonusSet, Dec, Lv, ability_cooldown, ability_data, ability_def,
+    ability_mana_cost, edda_value, item_def, rules,
 };
-use bota_proto::{AbilityId, DamageKind, Fixed, ItemId};
+use bota_proto::{AbilityId, DamageKind, Fixed, ItemId, TalentSlot};
 
 use crate::game::{Entity, MAX_COMBINED_MODIFIER_SCALE, Stats, World};
 
@@ -438,6 +438,110 @@ impl World {
                     .0,
             )
         }) as i32)
+    }
+
+    /// Which of `grantors` `unit` holds, as bits: the talent slots it learned, and its Scepter's
+    /// and Shard's effects, each looked up only when one of `grantors` asks for it. A value only
+    /// talents change so never looks up an upgrade; its talents are read off the ability book,
+    /// though resolving a learned talent's key for a book without a tree
+    /// (`learned_talent`) still finds the unit's seat.
+    pub fn bonus_set(&self, unit: Entity, grantors: &[BonusRef]) -> BonusSet {
+        let wants = |wanted: fn(&BonusRef) -> bool| grantors.iter().any(wanted);
+        let talents = if wants(|grantor| matches!(grantor, BonusRef::Talent { .. })) {
+            self.abilities
+                .get(unit)
+                .map_or_else(bota_proto::Talents::default, |book| book.talents)
+        } else {
+            bota_proto::Talents::default()
+        };
+        let scepter = wants(|grantor| *grantor == BonusRef::Scepter) && self.has_scepter(unit);
+        let shard = wants(|grantor| *grantor == BonusRef::Shard) && self.has_shard(unit);
+        BonusSet::new(talents, scepter, shard)
+    }
+
+    /// Whether `unit`, holding `set`, holds the grantor `bonus`: what [`World::has_bonus_key`]
+    /// says of the bonus's key, read from bits.
+    fn holds(&self, unit: Entity, set: BonusSet, bonus: BonusRef) -> bool {
+        match bonus {
+            BonusRef::Scepter => set.scepter(),
+            BonusRef::Shard => set.shard(),
+            BonusRef::HeroLevel => false,
+            BonusRef::Talent { slot, key } => {
+                set.any_talent() && self.learned_talent(unit, slot, key)
+            }
+        }
+    }
+
+    /// Whether `unit` learned the talent `key`, which its ability's hero holds at `slot`: that
+    /// slot first, then the other learned slots of the unit's own tree, so a tree holding the
+    /// talent elsewhere (a drafted or a stolen ability's) reads as its keys say.
+    fn learned_talent(&self, unit: Entity, slot: u8, key: &str) -> bool {
+        let Some(book) = self.abilities.get(unit) else {
+            return false;
+        };
+        let seat_keys = if book.has_tree() {
+            None
+        } else {
+            let Some(seat) = self.seats.iter().find(|seat| seat.unit == Some(unit)) else {
+                return false;
+            };
+            bota_core::hero_talent_keys(seat.hero)
+        };
+        let key_at = |at: u8| match seat_keys {
+            Some(keys) => keys.get(usize::from(at)).copied(),
+            None => book.talent_key(TalentSlot(at)),
+        };
+        let learned_here = |at: u8| book.talents.has(TalentSlot(at)) && key_at(at) == Some(key);
+        learned_here(slot) || (0..TalentSlot::COUNT).any(|at| at != slot && learned_here(at))
+    }
+
+    /// A typed value at 0-indexed `level` with every bonus `unit` holds: its learned talents,
+    /// Scepter and Shard, and what its hero level adds ([`bota_core::Bonus::HeroLevels`]).
+    pub fn lv(&self, unit: Entity, value: &Lv, level: usize) -> Dec {
+        let hero_level = self.level.get(unit).map_or(1, |held| held.0);
+        let set = self.bonus_set(unit, value.bonus);
+        Dec(edda_value(level, |rank| {
+            i64::from(
+                value
+                    .held_at_hero_level(rank, hero_level, |bonus| self.holds(unit, set, bonus))
+                    .0,
+            )
+        }) as i32)
+    }
+
+    /// A typed value at 0-indexed `level` with the talents, Scepter and Shard `unit` holds, its
+    /// hero level aside: [`World::talented`] without keys.
+    pub fn lv_talented(&self, unit: Entity, value: &Lv, level: usize) -> Dec {
+        let set = self.bonus_set(unit, value.bonus);
+        Dec(edda_value(level, |rank| {
+            i64::from(value.held(rank, |bonus| self.holds(unit, set, bonus)).0)
+        }) as i32)
+    }
+
+    /// [`World::lv`] as a truncated integer.
+    pub fn lv_int(&self, unit: Entity, value: &Lv, level: usize) -> i32 {
+        self.lv(unit, value, level).trunc()
+    }
+
+    /// [`World::lv`], a number of seconds, in server ticks.
+    pub fn lv_ticks(&self, unit: Entity, value: &Lv, level: usize) -> u32 {
+        self.lv(unit, value, level).secs().ticks()
+    }
+
+    /// [`World::lv`] as a [`Fixed`] number.
+    pub fn lv_fixed(&self, unit: Entity, value: &Lv, level: usize) -> Fixed {
+        bota_core::fixed(self.lv(unit, value, level))
+    }
+
+    /// [`World::lv`] as an integer radius in world units, widened by `unit`'s AoE bonuses when
+    /// the script marks the value `affected_by_aoe_increase`.
+    pub fn lv_aoe(&self, unit: Entity, value: &Lv, level: usize) -> i32 {
+        let base = self.lv_int(unit, value, level);
+        if value.aoe() {
+            self.widened_of(unit, base).to_int()
+        } else {
+            base
+        }
     }
 
     /// Looks up `data.value(key)` and evaluates it at 0-indexed `level` with all learned

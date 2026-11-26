@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_ALCHEMIST: HeroData = HeroData {
@@ -100,6 +100,39 @@ pub const ALCHEMIST_ACID_SPRAY: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ALCHEMIST_ACID_SPRAY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AlchemistAcidSprayValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `armor_reduction`.
+    pub armor_reduction: Lv,
+    /// `armor_allies`.
+    pub armor_allies: Lv,
+    /// `tick_rate`.
+    pub tick_rate: Lv,
+}
+
+/// The values of [`ALCHEMIST_ACID_SPRAY`].
+pub const ALCHEMIST_ACID_SPRAY_V: AlchemistAcidSprayValues = AlchemistAcidSprayValues {
+    radius: Lv::plain(&ALCHEMIST_ACID_SPRAY.values[0]),
+    duration: Lv::plain(&ALCHEMIST_ACID_SPRAY.values[1]),
+    damage: Lv::plain(&ALCHEMIST_ACID_SPRAY.values[2]),
+    armor_reduction: Lv::new(
+        &ALCHEMIST_ACID_SPRAY.values[3],
+        &[R::talent(3, "special_bonus_unique_alchemist_5")],
+    ),
+    armor_allies: Lv::new(
+        &ALCHEMIST_ACID_SPRAY.values[4],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_alchemist_3")],
+    ),
+    tick_rate: Lv::plain(&ALCHEMIST_ACID_SPRAY.values[5]),
+};
+
 pub const ALCHEMIST_UNSTABLE_CONCOCTION: AbilityData = AbilityData {
     key: "alchemist_unstable_concoction",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
@@ -143,6 +176,49 @@ pub const ALCHEMIST_UNSTABLE_CONCOCTION: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ALCHEMIST_UNSTABLE_CONCOCTION`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AlchemistUnstableConcoctionValues {
+    /// `brew_time`.
+    pub brew_time: Lv,
+    /// `brew_explosion`.
+    pub brew_explosion: Lv,
+    /// `min_stun`.
+    pub min_stun: Lv,
+    /// `max_stun`.
+    pub max_stun: Lv,
+    /// `min_damage`.
+    pub min_damage: Lv,
+    /// `max_damage`.
+    pub max_damage: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `move_speed`.
+    pub move_speed: Lv,
+    /// `chemical_rage_cooldown_reduction_pct`.
+    pub chemical_rage_cooldown_reduction_pct: Lv,
+}
+
+/// The values of [`ALCHEMIST_UNSTABLE_CONCOCTION`].
+pub const ALCHEMIST_UNSTABLE_CONCOCTION_V: AlchemistUnstableConcoctionValues =
+    AlchemistUnstableConcoctionValues {
+        brew_time: Lv::plain(&ALCHEMIST_UNSTABLE_CONCOCTION.values[0]),
+        brew_explosion: Lv::plain(&ALCHEMIST_UNSTABLE_CONCOCTION.values[1]),
+        min_stun: Lv::plain(&ALCHEMIST_UNSTABLE_CONCOCTION.values[2]),
+        max_stun: Lv::plain(&ALCHEMIST_UNSTABLE_CONCOCTION.values[3]),
+        min_damage: Lv::plain(&ALCHEMIST_UNSTABLE_CONCOCTION.values[4]),
+        max_damage: Lv::new(
+            &ALCHEMIST_UNSTABLE_CONCOCTION.values[5],
+            &[R::talent(4, "special_bonus_unique_alchemist_2")],
+        ),
+        radius: Lv::new(
+            &ALCHEMIST_UNSTABLE_CONCOCTION.values[6],
+            &[R::talent(0, "special_bonus_unique_alchemist")],
+        ),
+        move_speed: Lv::plain(&ALCHEMIST_UNSTABLE_CONCOCTION.values[7]),
+        chemical_rage_cooldown_reduction_pct: Lv::plain(&ALCHEMIST_UNSTABLE_CONCOCTION.values[8]),
+    };
+
 pub const ALCHEMIST_CORROSIVE_WEAPONRY: AbilityData = AbilityData {
     key: "alchemist_corrosive_weaponry",
     behavior: B::PASSIVE,
@@ -176,6 +252,46 @@ pub const ALCHEMIST_CORROSIVE_WEAPONRY: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ALCHEMIST_CORROSIVE_WEAPONRY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AlchemistCorrosiveWeaponryValues {
+    /// `max_stacks`.
+    pub max_stacks: Lv,
+    /// `debuff_duration`.
+    pub debuff_duration: Lv,
+    /// `slow_per_stack`.
+    pub slow_per_stack: Lv,
+    /// `attack_dmg_per_stack`.
+    pub attack_dmg_per_stack: Lv,
+    /// `stacks_per_attack`.
+    pub stacks_per_attack: Lv,
+    /// `one_tooltip`.
+    pub one_tooltip: Lv,
+}
+
+/// The values of [`ALCHEMIST_CORROSIVE_WEAPONRY`].
+pub const ALCHEMIST_CORROSIVE_WEAPONRY_V: AlchemistCorrosiveWeaponryValues =
+    AlchemistCorrosiveWeaponryValues {
+        max_stacks: Lv::plain(&ALCHEMIST_CORROSIVE_WEAPONRY.values[0]),
+        debuff_duration: Lv::plain(&ALCHEMIST_CORROSIVE_WEAPONRY.values[1]),
+        slow_per_stack: Lv::new(
+            &ALCHEMIST_CORROSIVE_WEAPONRY.values[2],
+            &[R::talent(
+                1,
+                "special_bonus_unique_alchemist_weaponry_power",
+            )],
+        ),
+        attack_dmg_per_stack: Lv::new(
+            &ALCHEMIST_CORROSIVE_WEAPONRY.values[3],
+            &[R::talent(
+                1,
+                "special_bonus_unique_alchemist_weaponry_power",
+            )],
+        ),
+        stacks_per_attack: Lv::plain(&ALCHEMIST_CORROSIVE_WEAPONRY.values[4]),
+        one_tooltip: Lv::plain(&ALCHEMIST_CORROSIVE_WEAPONRY.values[5]),
+    };
+
 pub const ALCHEMIST_BERSERK_POTION: AbilityData = AbilityData {
     key: "alchemist_berserk_potion",
     behavior: B::UNIT_TARGET.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
@@ -197,6 +313,33 @@ pub const ALCHEMIST_BERSERK_POTION: AbilityData = AbilityData {
         V::plain("chemical_rage_cooldown_reduction_pct", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`ALCHEMIST_BERSERK_POTION`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AlchemistBerserkPotionValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `attack_speed`.
+    pub attack_speed: Lv,
+    /// `hp_regen`.
+    pub hp_regen: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `move_speed`.
+    pub move_speed: Lv,
+    /// `chemical_rage_cooldown_reduction_pct`.
+    pub chemical_rage_cooldown_reduction_pct: Lv,
+}
+
+/// The values of [`ALCHEMIST_BERSERK_POTION`].
+pub const ALCHEMIST_BERSERK_POTION_V: AlchemistBerserkPotionValues = AlchemistBerserkPotionValues {
+    duration: Lv::plain(&ALCHEMIST_BERSERK_POTION.values[0]),
+    attack_speed: Lv::plain(&ALCHEMIST_BERSERK_POTION.values[1]),
+    hp_regen: Lv::plain(&ALCHEMIST_BERSERK_POTION.values[2]),
+    projectile_speed: Lv::plain(&ALCHEMIST_BERSERK_POTION.values[3]),
+    move_speed: Lv::plain(&ALCHEMIST_BERSERK_POTION.values[4]),
+    chemical_rage_cooldown_reduction_pct: Lv::plain(&ALCHEMIST_BERSERK_POTION.values[5]),
 };
 
 pub const ALCHEMIST_GOBLINS_GREED: AbilityData = AbilityData {
@@ -243,6 +386,51 @@ pub const ALCHEMIST_GOBLINS_GREED: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ALCHEMIST_GOBLINS_GREED`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AlchemistGoblinsGreedValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `bonus_gold`.
+    pub bonus_gold: Lv,
+    /// `bonus_gold_tooltip`.
+    pub bonus_gold_tooltip: Lv,
+    /// `bonus_bonus_gold`.
+    pub bonus_bonus_gold: Lv,
+    /// `bonus_gold_per_scepter`.
+    pub bonus_gold_per_scepter: Lv,
+    /// `bounty_multiplier`.
+    pub bounty_multiplier: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `bonus_gold_cap`.
+    pub bonus_gold_cap: Lv,
+    /// `bonus_gold_cap_tooltip`.
+    pub bonus_gold_cap_tooltip: Lv,
+    /// `scepter_bonus_damage`.
+    pub scepter_bonus_damage: Lv,
+    /// `scepter_spell_amp`.
+    pub scepter_spell_amp: Lv,
+}
+
+/// The values of [`ALCHEMIST_GOBLINS_GREED`].
+pub const ALCHEMIST_GOBLINS_GREED_V: AlchemistGoblinsGreedValues = AlchemistGoblinsGreedValues {
+    duration: Lv::plain(&ALCHEMIST_GOBLINS_GREED.values[0]),
+    bonus_gold: Lv::plain(&ALCHEMIST_GOBLINS_GREED.values[1]),
+    bonus_gold_tooltip: Lv::new(&ALCHEMIST_GOBLINS_GREED.values[2], &[R::Scepter]),
+    bonus_bonus_gold: Lv::plain(&ALCHEMIST_GOBLINS_GREED.values[3]),
+    bonus_gold_per_scepter: Lv::plain(&ALCHEMIST_GOBLINS_GREED.values[4]),
+    bounty_multiplier: Lv::plain(&ALCHEMIST_GOBLINS_GREED.values[5]),
+    damage: Lv::new(
+        &ALCHEMIST_GOBLINS_GREED.values[6],
+        &[R::talent(2, "special_bonus_unique_alchemist_7")],
+    ),
+    bonus_gold_cap: Lv::plain(&ALCHEMIST_GOBLINS_GREED.values[7]),
+    bonus_gold_cap_tooltip: Lv::new(&ALCHEMIST_GOBLINS_GREED.values[8], &[R::Scepter]),
+    scepter_bonus_damage: Lv::plain(&ALCHEMIST_GOBLINS_GREED.values[9]),
+    scepter_spell_amp: Lv::new(&ALCHEMIST_GOBLINS_GREED.values[10], &[R::Scepter]),
+};
+
 pub const ALCHEMIST_CHEMICAL_RAGE: AbilityData = AbilityData {
     key: "alchemist_chemical_rage",
     behavior: B::NO_TARGET,
@@ -284,6 +472,45 @@ pub const ALCHEMIST_CHEMICAL_RAGE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ALCHEMIST_CHEMICAL_RAGE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AlchemistChemicalRageValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `transformation_time`.
+    pub transformation_time: Lv,
+    /// `base_attack_time`.
+    pub base_attack_time: Lv,
+    /// `bonus_health`.
+    pub bonus_health: Lv,
+    /// `bonus_health_regen`.
+    pub bonus_health_regen: Lv,
+    /// `bonus_mana_regen`.
+    pub bonus_mana_regen: Lv,
+    /// `bonus_movespeed`.
+    pub bonus_movespeed: Lv,
+}
+
+/// The values of [`ALCHEMIST_CHEMICAL_RAGE`].
+pub const ALCHEMIST_CHEMICAL_RAGE_V: AlchemistChemicalRageValues = AlchemistChemicalRageValues {
+    duration: Lv::plain(&ALCHEMIST_CHEMICAL_RAGE.values[0]),
+    transformation_time: Lv::plain(&ALCHEMIST_CHEMICAL_RAGE.values[1]),
+    base_attack_time: Lv::new(
+        &ALCHEMIST_CHEMICAL_RAGE.values[2],
+        &[R::talent(5, "special_bonus_unique_alchemist_8")],
+    ),
+    bonus_health: Lv::plain(&ALCHEMIST_CHEMICAL_RAGE.values[3]),
+    bonus_health_regen: Lv::new(
+        &ALCHEMIST_CHEMICAL_RAGE.values[4],
+        &[R::talent(6, "special_bonus_unique_alchemist_4")],
+    ),
+    bonus_mana_regen: Lv::plain(&ALCHEMIST_CHEMICAL_RAGE.values[5]),
+    bonus_movespeed: Lv::new(
+        &ALCHEMIST_CHEMICAL_RAGE.values[6],
+        &[R::talent(7, "special_bonus_unique_alchemist_6")],
+    ),
+};
+
 pub const ALCHEMIST_UNSTABLE_CONCOCTION_THROW: AbilityData = AbilityData {
     key: "alchemist_unstable_concoction_throw",
     behavior: B::UNIT_TARGET.and(B::AOE).and(B::HIDDEN),
@@ -322,6 +549,46 @@ pub const ALCHEMIST_UNSTABLE_CONCOCTION_THROW: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`ALCHEMIST_UNSTABLE_CONCOCTION_THROW`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AlchemistUnstableConcoctionThrowValues {
+    /// `brew_time`.
+    pub brew_time: Lv,
+    /// `min_stun`.
+    pub min_stun: Lv,
+    /// `max_stun`.
+    pub max_stun: Lv,
+    /// `min_damage`.
+    pub min_damage: Lv,
+    /// `max_damage`.
+    pub max_damage: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `midair_explosion_radius`.
+    pub midair_explosion_radius: Lv,
+    /// `brew_explosion`.
+    pub brew_explosion: Lv,
+}
+
+/// The values of [`ALCHEMIST_UNSTABLE_CONCOCTION_THROW`].
+pub const ALCHEMIST_UNSTABLE_CONCOCTION_THROW_V: AlchemistUnstableConcoctionThrowValues =
+    AlchemistUnstableConcoctionThrowValues {
+        brew_time: Lv::plain(&ALCHEMIST_UNSTABLE_CONCOCTION_THROW.values[0]),
+        min_stun: Lv::plain(&ALCHEMIST_UNSTABLE_CONCOCTION_THROW.values[1]),
+        max_stun: Lv::plain(&ALCHEMIST_UNSTABLE_CONCOCTION_THROW.values[2]),
+        min_damage: Lv::plain(&ALCHEMIST_UNSTABLE_CONCOCTION_THROW.values[3]),
+        max_damage: Lv::new(
+            &ALCHEMIST_UNSTABLE_CONCOCTION_THROW.values[4],
+            &[R::talent(4, "special_bonus_unique_alchemist_2")],
+        ),
+        projectile_speed: Lv::plain(&ALCHEMIST_UNSTABLE_CONCOCTION_THROW.values[5]),
+        midair_explosion_radius: Lv::new(
+            &ALCHEMIST_UNSTABLE_CONCOCTION_THROW.values[6],
+            &[R::talent(0, "special_bonus_unique_alchemist")],
+        ),
+        brew_explosion: Lv::plain(&ALCHEMIST_UNSTABLE_CONCOCTION_THROW.values[7]),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_alchemist`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

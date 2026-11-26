@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_JUGGERNAUT: HeroData = HeroData {
@@ -109,6 +109,60 @@ pub const JUGGERNAUT_BLADE_FURY: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`JUGGERNAUT_BLADE_FURY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct JuggernautBladeFuryValues {
+    /// `blade_fury_damage`.
+    pub blade_fury_damage: Lv,
+    /// `blade_fury_damage_tick`.
+    pub blade_fury_damage_tick: Lv,
+    /// `blade_fury_radius`.
+    pub blade_fury_radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `bonus_movespeed`.
+    pub bonus_movespeed: Lv,
+    /// `movement_slow`.
+    pub movement_slow: Lv,
+    /// `can_crit`.
+    pub can_crit: Lv,
+    /// `blade_fury_outer_radius`.
+    pub blade_fury_outer_radius: Lv,
+    /// `scepter_attack_damage_pct`.
+    pub scepter_attack_damage_pct: Lv,
+    /// `immunity_resist`.
+    pub immunity_resist: Lv,
+}
+
+/// The values of [`JUGGERNAUT_BLADE_FURY`].
+pub const JUGGERNAUT_BLADE_FURY_V: JuggernautBladeFuryValues = JuggernautBladeFuryValues {
+    blade_fury_damage: Lv::plain(&JUGGERNAUT_BLADE_FURY.values[0]),
+    blade_fury_damage_tick: Lv::plain(&JUGGERNAUT_BLADE_FURY.values[1]),
+    blade_fury_radius: Lv::plain(&JUGGERNAUT_BLADE_FURY.values[2]),
+    duration: Lv::plain(&JUGGERNAUT_BLADE_FURY.values[3]),
+    ability_cooldown: Lv::new(
+        &JUGGERNAUT_BLADE_FURY.values[4],
+        &[R::talent(
+            4,
+            "special_bonus_unique_juggernaut_blade_fury_cooldown",
+        )],
+    ),
+    bonus_movespeed: Lv::new(
+        &JUGGERNAUT_BLADE_FURY.values[5],
+        &[R::talent(
+            2,
+            "special_bonus_unique_juggernaut_blade_fury_movespeed",
+        )],
+    ),
+    movement_slow: Lv::plain(&JUGGERNAUT_BLADE_FURY.values[6]),
+    can_crit: Lv::plain(&JUGGERNAUT_BLADE_FURY.values[7]),
+    blade_fury_outer_radius: Lv::plain(&JUGGERNAUT_BLADE_FURY.values[8]),
+    scepter_attack_damage_pct: Lv::new(&JUGGERNAUT_BLADE_FURY.values[9], &[R::Scepter]),
+    immunity_resist: Lv::plain(&JUGGERNAUT_BLADE_FURY.values[10]),
+};
+
 pub const JUGGERNAUT_HEALING_WARD: AbilityData = AbilityData {
     key: "juggernaut_healing_ward",
     behavior: B::AOE.and(B::POINT),
@@ -156,6 +210,39 @@ pub const JUGGERNAUT_HEALING_WARD: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`JUGGERNAUT_HEALING_WARD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct JuggernautHealingWardValues {
+    /// `healing_ward_heal_amount`.
+    pub healing_ward_heal_amount: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `healing_ward_aura_radius`.
+    pub healing_ward_aura_radius: Lv,
+    /// `healing_ward_movespeed_tooltip`.
+    pub healing_ward_movespeed_tooltip: Lv,
+    /// `healing_ward_bonus_health`.
+    pub healing_ward_bonus_health: Lv,
+    /// `healing_ward_hits_to_kill_tooltip`.
+    pub healing_ward_hits_to_kill_tooltip: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`JUGGERNAUT_HEALING_WARD`].
+pub const JUGGERNAUT_HEALING_WARD_V: JuggernautHealingWardValues = JuggernautHealingWardValues {
+    healing_ward_heal_amount: Lv::new(&JUGGERNAUT_HEALING_WARD.values[0], &[R::Shard]),
+    ability_cooldown: Lv::new(
+        &JUGGERNAUT_HEALING_WARD.values[1],
+        &[R::talent(1, "special_bonus_unique_juggernaut_5")],
+    ),
+    healing_ward_aura_radius: Lv::plain(&JUGGERNAUT_HEALING_WARD.values[2]),
+    healing_ward_movespeed_tooltip: Lv::plain(&JUGGERNAUT_HEALING_WARD.values[3]),
+    healing_ward_bonus_health: Lv::new(&JUGGERNAUT_HEALING_WARD.values[4], &[R::Shard]),
+    healing_ward_hits_to_kill_tooltip: Lv::new(&JUGGERNAUT_HEALING_WARD.values[5], &[R::Shard]),
+    ability_duration: Lv::plain(&JUGGERNAUT_HEALING_WARD.values[6]),
+};
+
 pub const JUGGERNAUT_BLADE_DANCE: AbilityData = AbilityData {
     key: "juggernaut_blade_dance",
     behavior: B::PASSIVE,
@@ -180,6 +267,33 @@ pub const JUGGERNAUT_BLADE_DANCE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`JUGGERNAUT_BLADE_DANCE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct JuggernautBladeDanceValues {
+    /// `blade_dance_crit_chance`.
+    pub blade_dance_crit_chance: Lv,
+    /// `blade_dance_crit_mult`.
+    pub blade_dance_crit_mult: Lv,
+    /// `blade_dance_lifesteal`.
+    pub blade_dance_lifesteal: Lv,
+}
+
+/// The values of [`JUGGERNAUT_BLADE_DANCE`].
+pub const JUGGERNAUT_BLADE_DANCE_V: JuggernautBladeDanceValues = JuggernautBladeDanceValues {
+    blade_dance_crit_chance: Lv::plain(&JUGGERNAUT_BLADE_DANCE.values[0]),
+    blade_dance_crit_mult: Lv::new(
+        &JUGGERNAUT_BLADE_DANCE.values[1],
+        &[R::talent(5, "special_bonus_unique_juggernaut_4")],
+    ),
+    blade_dance_lifesteal: Lv::new(
+        &JUGGERNAUT_BLADE_DANCE.values[2],
+        &[R::talent(
+            6,
+            "special_bonus_unique_juggernaut_blade_dance_lifesteal",
+        )],
+    ),
 };
 
 pub const JUGGERNAUT_BLADEFORM: AbilityData = AbilityData {
@@ -213,6 +327,33 @@ pub const JUGGERNAUT_BLADEFORM: AbilityData = AbilityData {
         V::plain("linger_duration", &[D::of("2")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`JUGGERNAUT_BLADEFORM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct JuggernautBladeformValues {
+    /// `max_stacks`.
+    pub max_stacks: Lv,
+    /// `stack_gain_time`.
+    pub stack_gain_time: Lv,
+    /// `agi_bonus_pct_per_stack`.
+    pub agi_bonus_pct_per_stack: Lv,
+    /// `movement_speed_pct_per_stack`.
+    pub movement_speed_pct_per_stack: Lv,
+    /// `linger_duration`.
+    pub linger_duration: Lv,
+}
+
+/// The values of [`JUGGERNAUT_BLADEFORM`].
+pub const JUGGERNAUT_BLADEFORM_V: JuggernautBladeformValues = JuggernautBladeformValues {
+    max_stacks: Lv::plain(&JUGGERNAUT_BLADEFORM.values[0]),
+    stack_gain_time: Lv::new(
+        &JUGGERNAUT_BLADEFORM.values[1],
+        &[R::talent(0, "special_bonus_unique_juggernaut_3")],
+    ),
+    agi_bonus_pct_per_stack: Lv::new(&JUGGERNAUT_BLADEFORM.values[2], &[R::HeroLevel]),
+    movement_speed_pct_per_stack: Lv::plain(&JUGGERNAUT_BLADEFORM.values[3]),
+    linger_duration: Lv::plain(&JUGGERNAUT_BLADEFORM.values[4]),
 };
 
 pub const JUGGERNAUT_OMNI_SLASH: AbilityData = AbilityData {
@@ -254,6 +395,48 @@ pub const JUGGERNAUT_OMNI_SLASH: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`JUGGERNAUT_OMNI_SLASH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct JuggernautOmniSlashValues {
+    /// `attack_rate_multiplier`.
+    pub attack_rate_multiplier: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `bonus_attack_speed`.
+    pub bonus_attack_speed: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `omni_slash_radius`.
+    pub omni_slash_radius: Lv,
+    /// `dispel`.
+    pub dispel: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`JUGGERNAUT_OMNI_SLASH`].
+pub const JUGGERNAUT_OMNI_SLASH_V: JuggernautOmniSlashValues = JuggernautOmniSlashValues {
+    attack_rate_multiplier: Lv::plain(&JUGGERNAUT_OMNI_SLASH.values[0]),
+    bonus_damage: Lv::plain(&JUGGERNAUT_OMNI_SLASH.values[1]),
+    bonus_attack_speed: Lv::plain(&JUGGERNAUT_OMNI_SLASH.values[2]),
+    duration: Lv::new(
+        &JUGGERNAUT_OMNI_SLASH.values[3],
+        &[R::talent(
+            7,
+            "special_bonus_unique_juggernaut_omnislash_duration",
+        )],
+    ),
+    omni_slash_radius: Lv::plain(&JUGGERNAUT_OMNI_SLASH.values[4]),
+    dispel: Lv::plain(&JUGGERNAUT_OMNI_SLASH.values[5]),
+    ability_cooldown: Lv::new(
+        &JUGGERNAUT_OMNI_SLASH.values[6],
+        &[R::talent(
+            3,
+            "special_bonus_unique_juggernaut_omnislash_cooldown",
+        )],
+    ),
 };
 
 /// Every slotted ability row for `npc_dota_hero_juggernaut`.

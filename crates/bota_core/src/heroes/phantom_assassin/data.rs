@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_PHANTOM_ASSASSIN: HeroData = HeroData {
@@ -132,6 +132,58 @@ pub const PHANTOM_ASSASSIN_STIFLING_DAGGER: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`PHANTOM_ASSASSIN_STIFLING_DAGGER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PhantomAssassinStiflingDaggerValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `move_slow`.
+    pub move_slow: Lv,
+    /// `dagger_speed`.
+    pub dagger_speed: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `base_damage`.
+    pub base_damage: Lv,
+    /// `attack_factor`.
+    pub attack_factor: Lv,
+    /// `attack_factor_tooltip`.
+    pub attack_factor_tooltip: Lv,
+    /// `dagger_recast_time`.
+    pub dagger_recast_time: Lv,
+    /// `dagger_secondary_reduce`.
+    pub dagger_secondary_reduce: Lv,
+    /// `extra_daggers`.
+    pub extra_daggers: Lv,
+}
+
+/// The values of [`PHANTOM_ASSASSIN_STIFLING_DAGGER`].
+pub const PHANTOM_ASSASSIN_STIFLING_DAGGER_V: PhantomAssassinStiflingDaggerValues =
+    PhantomAssassinStiflingDaggerValues {
+        ability_cooldown: Lv::new(
+            &PHANTOM_ASSASSIN_STIFLING_DAGGER.values[0],
+            &[R::talent(0, "special_bonus_unique_phantom_assassin_7")],
+        ),
+        move_slow: Lv::plain(&PHANTOM_ASSASSIN_STIFLING_DAGGER.values[1]),
+        dagger_speed: Lv::plain(&PHANTOM_ASSASSIN_STIFLING_DAGGER.values[2]),
+        duration: Lv::plain(&PHANTOM_ASSASSIN_STIFLING_DAGGER.values[3]),
+        base_damage: Lv::plain(&PHANTOM_ASSASSIN_STIFLING_DAGGER.values[4]),
+        attack_factor: Lv::new(
+            &PHANTOM_ASSASSIN_STIFLING_DAGGER.values[5],
+            &[R::talent(2, "special_bonus_unique_phantom_assassin_5")],
+        ),
+        attack_factor_tooltip: Lv::new(
+            &PHANTOM_ASSASSIN_STIFLING_DAGGER.values[6],
+            &[R::talent(2, "special_bonus_unique_phantom_assassin_5")],
+        ),
+        dagger_recast_time: Lv::new(&PHANTOM_ASSASSIN_STIFLING_DAGGER.values[7], &[R::Shard]),
+        dagger_secondary_reduce: Lv::new(&PHANTOM_ASSASSIN_STIFLING_DAGGER.values[8], &[R::Shard]),
+        extra_daggers: Lv::new(
+            &PHANTOM_ASSASSIN_STIFLING_DAGGER.values[9],
+            &[R::talent(6, "special_bonus_unique_phantom_assassin")],
+        ),
+    };
+
 pub const PHANTOM_ASSASSIN_PHANTOM_STRIKE: AbilityData = AbilityData {
     key: "phantom_assassin_phantom_strike",
     behavior: B::UNIT_TARGET.and(B::ROOT_DISABLES),
@@ -177,6 +229,46 @@ pub const PHANTOM_ASSASSIN_PHANTOM_STRIKE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`PHANTOM_ASSASSIN_PHANTOM_STRIKE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PhantomAssassinPhantomStrikeValues {
+    /// `bonus_attack_speed`.
+    pub bonus_attack_speed: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `creep_lifesteal_penalty`.
+    pub creep_lifesteal_penalty: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+}
+
+/// The values of [`PHANTOM_ASSASSIN_PHANTOM_STRIKE`].
+pub const PHANTOM_ASSASSIN_PHANTOM_STRIKE_V: PhantomAssassinPhantomStrikeValues =
+    PhantomAssassinPhantomStrikeValues {
+        bonus_attack_speed: Lv::new(
+            &PHANTOM_ASSASSIN_PHANTOM_STRIKE.values[0],
+            &[R::talent(
+                4,
+                "special_bonus_unique_phantom_assassin_strike_aspd",
+            )],
+        ),
+        duration: Lv::new(
+            &PHANTOM_ASSASSIN_PHANTOM_STRIKE.values[1],
+            &[R::talent(1, "special_bonus_unique_phantom_assassin_4")],
+        ),
+        ability_cast_range: Lv::new(
+            &PHANTOM_ASSASSIN_PHANTOM_STRIKE.values[2],
+            &[R::talent(5, "special_bonus_unique_phantom_assassin_6")],
+        ),
+        creep_lifesteal_penalty: Lv::plain(&PHANTOM_ASSASSIN_PHANTOM_STRIKE.values[3]),
+        ability_charges: Lv::plain(&PHANTOM_ASSASSIN_PHANTOM_STRIKE.values[4]),
+        ability_charge_restore_time: Lv::plain(&PHANTOM_ASSASSIN_PHANTOM_STRIKE.values[5]),
+    };
 
 pub const PHANTOM_ASSASSIN_BLUR: AbilityData = AbilityData {
     key: "phantom_assassin_blur",
@@ -233,6 +325,51 @@ pub const PHANTOM_ASSASSIN_BLUR: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`PHANTOM_ASSASSIN_BLUR`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PhantomAssassinBlurValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `fade_duration`.
+    pub fade_duration: Lv,
+    /// `break_on_attack`.
+    pub break_on_attack: Lv,
+    /// `manacost_reduction_during_blur_pct`.
+    pub manacost_reduction_during_blur_pct: Lv,
+    /// `buff_duration_after_break`.
+    pub buff_duration_after_break: Lv,
+    /// `manacost_reduction_after_blur_pct`.
+    pub manacost_reduction_after_blur_pct: Lv,
+    /// `active_movespeed_bonus`.
+    pub active_movespeed_bonus: Lv,
+    /// `immediate_cast`.
+    pub immediate_cast: Lv,
+    /// `purge_on_cast`.
+    pub purge_on_cast: Lv,
+    /// `cooldown_refund_pct`.
+    pub cooldown_refund_pct: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`PHANTOM_ASSASSIN_BLUR`].
+pub const PHANTOM_ASSASSIN_BLUR_V: PhantomAssassinBlurValues = PhantomAssassinBlurValues {
+    duration: Lv::plain(&PHANTOM_ASSASSIN_BLUR.values[0]),
+    radius: Lv::plain(&PHANTOM_ASSASSIN_BLUR.values[1]),
+    fade_duration: Lv::plain(&PHANTOM_ASSASSIN_BLUR.values[2]),
+    break_on_attack: Lv::plain(&PHANTOM_ASSASSIN_BLUR.values[3]),
+    manacost_reduction_during_blur_pct: Lv::plain(&PHANTOM_ASSASSIN_BLUR.values[4]),
+    buff_duration_after_break: Lv::plain(&PHANTOM_ASSASSIN_BLUR.values[5]),
+    manacost_reduction_after_blur_pct: Lv::plain(&PHANTOM_ASSASSIN_BLUR.values[6]),
+    active_movespeed_bonus: Lv::new(&PHANTOM_ASSASSIN_BLUR.values[7], &[R::HeroLevel]),
+    immediate_cast: Lv::new(&PHANTOM_ASSASSIN_BLUR.values[8], &[R::Shard]),
+    purge_on_cast: Lv::new(&PHANTOM_ASSASSIN_BLUR.values[9], &[R::Shard]),
+    cooldown_refund_pct: Lv::new(&PHANTOM_ASSASSIN_BLUR.values[10], &[R::Shard]),
+    ability_cooldown: Lv::new(&PHANTOM_ASSASSIN_BLUR.values[11], &[R::Shard]),
+};
+
 pub const PHANTOM_ASSASSIN_FAN_OF_KNIVES: AbilityData = AbilityData {
     key: "phantom_assassin_fan_of_knives",
     behavior: B::NO_TARGET.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
@@ -255,6 +392,37 @@ pub const PHANTOM_ASSASSIN_FAN_OF_KNIVES: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`PHANTOM_ASSASSIN_FAN_OF_KNIVES`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PhantomAssassinFanOfKnivesValues {
+    /// `pct_health_damage_initial`.
+    pub pct_health_damage_initial: Lv,
+    /// `pct_health_damage`.
+    pub pct_health_damage: Lv,
+    /// `degen`.
+    pub degen: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `max_damage_initial`.
+    pub max_damage_initial: Lv,
+}
+
+/// The values of [`PHANTOM_ASSASSIN_FAN_OF_KNIVES`].
+pub const PHANTOM_ASSASSIN_FAN_OF_KNIVES_V: PhantomAssassinFanOfKnivesValues =
+    PhantomAssassinFanOfKnivesValues {
+        pct_health_damage_initial: Lv::plain(&PHANTOM_ASSASSIN_FAN_OF_KNIVES.values[0]),
+        pct_health_damage: Lv::plain(&PHANTOM_ASSASSIN_FAN_OF_KNIVES.values[1]),
+        degen: Lv::plain(&PHANTOM_ASSASSIN_FAN_OF_KNIVES.values[2]),
+        duration: Lv::plain(&PHANTOM_ASSASSIN_FAN_OF_KNIVES.values[3]),
+        radius: Lv::plain(&PHANTOM_ASSASSIN_FAN_OF_KNIVES.values[4]),
+        projectile_speed: Lv::plain(&PHANTOM_ASSASSIN_FAN_OF_KNIVES.values[5]),
+        max_damage_initial: Lv::plain(&PHANTOM_ASSASSIN_FAN_OF_KNIVES.values[6]),
+    };
+
 pub const PHANTOM_ASSASSIN_IMMATERIAL: AbilityData = AbilityData {
     key: "phantom_assassin_immaterial",
     behavior: B::PASSIVE,
@@ -269,6 +437,22 @@ pub const PHANTOM_ASSASSIN_IMMATERIAL: AbilityData = AbilityData {
     )],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`PHANTOM_ASSASSIN_IMMATERIAL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PhantomAssassinImmaterialValues {
+    /// `evasion`.
+    pub evasion: Lv,
+}
+
+/// The values of [`PHANTOM_ASSASSIN_IMMATERIAL`].
+pub const PHANTOM_ASSASSIN_IMMATERIAL_V: PhantomAssassinImmaterialValues =
+    PhantomAssassinImmaterialValues {
+        evasion: Lv::new(
+            &PHANTOM_ASSASSIN_IMMATERIAL.values[0],
+            &[R::talent(3, "special_bonus_unique_phantom_assassin_3")],
+        ),
+    };
 
 pub const PHANTOM_ASSASSIN_COUP_DE_GRACE: AbilityData = AbilityData {
     key: "phantom_assassin_coup_de_grace",
@@ -299,6 +483,34 @@ pub const PHANTOM_ASSASSIN_COUP_DE_GRACE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`PHANTOM_ASSASSIN_COUP_DE_GRACE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PhantomAssassinCoupDeGraceValues {
+    /// `crit_chance`.
+    pub crit_chance: Lv,
+    /// `dagger_crit_chance`.
+    pub dagger_crit_chance: Lv,
+    /// `crit_bonus`.
+    pub crit_bonus: Lv,
+    /// `duration`.
+    pub duration: Lv,
+}
+
+/// The values of [`PHANTOM_ASSASSIN_COUP_DE_GRACE`].
+pub const PHANTOM_ASSASSIN_COUP_DE_GRACE_V: PhantomAssassinCoupDeGraceValues =
+    PhantomAssassinCoupDeGraceValues {
+        crit_chance: Lv::new(
+            &PHANTOM_ASSASSIN_COUP_DE_GRACE.values[0],
+            &[R::talent(7, "special_bonus_unique_phantom_assassin_2")],
+        ),
+        dagger_crit_chance: Lv::new(
+            &PHANTOM_ASSASSIN_COUP_DE_GRACE.values[1],
+            &[R::talent(7, "special_bonus_unique_phantom_assassin_2")],
+        ),
+        crit_bonus: Lv::plain(&PHANTOM_ASSASSIN_COUP_DE_GRACE.values[2]),
+        duration: Lv::plain(&PHANTOM_ASSASSIN_COUP_DE_GRACE.values[3]),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_phantom_assassin`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

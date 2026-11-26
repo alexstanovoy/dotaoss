@@ -7,8 +7,8 @@
 use bota_proto::DamageKind;
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_ABADDON: HeroData = HeroData {
@@ -113,6 +113,48 @@ pub const ABADDON_DEATH_COIL: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ABADDON_DEATH_COIL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AbaddonDeathCoilValues {
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `self_damage_pct`.
+    pub self_damage_pct: Lv,
+    /// `missile_speed`.
+    pub missile_speed: Lv,
+    /// `damage_heal`.
+    pub damage_heal: Lv,
+    /// `effect_radius`.
+    pub effect_radius: Lv,
+    /// `perform_attack`.
+    pub perform_attack: Lv,
+    /// `potency`.
+    pub potency: Lv,
+    /// `damage_percentage_on_perform_attack`.
+    pub damage_percentage_on_perform_attack: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `movement_speed_pct`.
+    pub movement_speed_pct: Lv,
+}
+
+/// The values of [`ABADDON_DEATH_COIL`].
+pub const ABADDON_DEATH_COIL_V: AbaddonDeathCoilValues = AbaddonDeathCoilValues {
+    ability_cast_range: Lv::new(
+        &ABADDON_DEATH_COIL.values[0],
+        &[R::talent(0, "special_bonus_unique_abaddon_7")],
+    ),
+    self_damage_pct: Lv::plain(&ABADDON_DEATH_COIL.values[1]),
+    missile_speed: Lv::plain(&ABADDON_DEATH_COIL.values[2]),
+    damage_heal: Lv::plain(&ABADDON_DEATH_COIL.values[3]),
+    effect_radius: Lv::new(&ABADDON_DEATH_COIL.values[4], &[R::Scepter]),
+    perform_attack: Lv::new(&ABADDON_DEATH_COIL.values[5], &[R::Scepter]),
+    potency: Lv::new(&ABADDON_DEATH_COIL.values[6], &[R::Scepter]),
+    damage_percentage_on_perform_attack: Lv::new(&ABADDON_DEATH_COIL.values[7], &[R::Scepter]),
+    duration: Lv::plain(&ABADDON_DEATH_COIL.values[8]),
+    movement_speed_pct: Lv::plain(&ABADDON_DEATH_COIL.values[9]),
+};
+
 pub const ABADDON_APHOTIC_SHIELD: AbilityData = AbilityData {
     key: "abaddon_aphotic_shield",
     behavior: B::UNIT_TARGET,
@@ -157,6 +199,42 @@ pub const ABADDON_APHOTIC_SHIELD: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ABADDON_APHOTIC_SHIELD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AbaddonAphoticShieldValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `damage_absorb`.
+    pub damage_absorb: Lv,
+    /// `absorb_to_damage`.
+    pub absorb_to_damage: Lv,
+    /// `absorb_damage_aoe`.
+    pub absorb_damage_aoe: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+}
+
+/// The values of [`ABADDON_APHOTIC_SHIELD`].
+pub const ABADDON_APHOTIC_SHIELD_V: AbaddonAphoticShieldValues = AbaddonAphoticShieldValues {
+    duration: Lv::plain(&ABADDON_APHOTIC_SHIELD.values[0]),
+    radius: Lv::plain(&ABADDON_APHOTIC_SHIELD.values[1]),
+    damage_absorb: Lv::new(
+        &ABADDON_APHOTIC_SHIELD.values[2],
+        &[R::talent(5, "special_bonus_unique_abaddon")],
+    ),
+    absorb_to_damage: Lv::new(&ABADDON_APHOTIC_SHIELD.values[3], &[R::Shard]),
+    absorb_damage_aoe: Lv::new(&ABADDON_APHOTIC_SHIELD.values[4], &[R::Shard]),
+    ability_charges: Lv::new(
+        &ABADDON_APHOTIC_SHIELD.values[5],
+        &[R::talent(6, "special_bonus_unique_abaddon_2")],
+    ),
+    ability_charge_restore_time: Lv::plain(&ABADDON_APHOTIC_SHIELD.values[6]),
+};
+
 pub const ABADDON_FROSTMOURNE: AbilityData = AbilityData {
     key: "abaddon_frostmourne",
     behavior: B::PASSIVE,
@@ -195,6 +273,48 @@ pub const ABADDON_FROSTMOURNE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ABADDON_FROSTMOURNE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AbaddonFrostmourneValues {
+    /// `curse_duration`.
+    pub curse_duration: Lv,
+    /// `curse_slow`.
+    pub curse_slow: Lv,
+    /// `curse_attack_speed`.
+    pub curse_attack_speed: Lv,
+    /// `curse_self_attack_speed`.
+    pub curse_self_attack_speed: Lv,
+    /// `curse_self_attack_speed_multiplier_tooltip_only`.
+    pub curse_self_attack_speed_multiplier_tooltip_only: Lv,
+    /// `curse_dps`.
+    pub curse_dps: Lv,
+    /// `tower_dps_penalty_pct`.
+    pub tower_dps_penalty_pct: Lv,
+    /// `curse_interval`.
+    pub curse_interval: Lv,
+}
+
+/// The values of [`ABADDON_FROSTMOURNE`].
+pub const ABADDON_FROSTMOURNE_V: AbaddonFrostmourneValues = AbaddonFrostmourneValues {
+    curse_duration: Lv::plain(&ABADDON_FROSTMOURNE.values[0]),
+    curse_slow: Lv::plain(&ABADDON_FROSTMOURNE.values[1]),
+    curse_attack_speed: Lv::new(
+        &ABADDON_FROSTMOURNE.values[2],
+        &[R::talent(7, "special_bonus_unique_abaddon_3")],
+    ),
+    curse_self_attack_speed: Lv::new(
+        &ABADDON_FROSTMOURNE.values[3],
+        &[R::talent(7, "special_bonus_unique_abaddon_3")],
+    ),
+    curse_self_attack_speed_multiplier_tooltip_only: Lv::plain(&ABADDON_FROSTMOURNE.values[4]),
+    curse_dps: Lv::new(
+        &ABADDON_FROSTMOURNE.values[5],
+        &[R::talent(1, "special_bonus_unique_abaddon_5")],
+    ),
+    tower_dps_penalty_pct: Lv::plain(&ABADDON_FROSTMOURNE.values[6]),
+    curse_interval: Lv::plain(&ABADDON_FROSTMOURNE.values[7]),
+};
+
 pub const ABADDON_WITHERING_MIST: AbilityData = AbilityData {
     key: "abaddon_withering_mist",
     behavior: B::PASSIVE
@@ -227,6 +347,30 @@ pub const ABADDON_WITHERING_MIST: AbilityData = AbilityData {
         V::plain("duration", &[D::of("5")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`ABADDON_WITHERING_MIST`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AbaddonWitheringMistValues {
+    /// `min_heal_reduction_pct`.
+    pub min_heal_reduction_pct: Lv,
+    /// `max_heal_reduction_pct`.
+    pub max_heal_reduction_pct: Lv,
+    /// `duration`.
+    pub duration: Lv,
+}
+
+/// The values of [`ABADDON_WITHERING_MIST`].
+pub const ABADDON_WITHERING_MIST_V: AbaddonWitheringMistValues = AbaddonWitheringMistValues {
+    min_heal_reduction_pct: Lv::new(
+        &ABADDON_WITHERING_MIST.values[0],
+        &[R::talent(3, "special_bonus_unique_abaddon_6")],
+    ),
+    max_heal_reduction_pct: Lv::new(
+        &ABADDON_WITHERING_MIST.values[1],
+        &[R::HeroLevel, R::talent(3, "special_bonus_unique_abaddon_6")],
+    ),
+    duration: Lv::plain(&ABADDON_WITHERING_MIST.values[2]),
 };
 
 pub const ABADDON_BORROWED_TIME: AbilityData = AbilityData {
@@ -272,6 +416,54 @@ pub const ABADDON_BORROWED_TIME: AbilityData = AbilityData {
         V::plain("immolate_tick", &[D::of("0.25")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`ABADDON_BORROWED_TIME`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AbaddonBorrowedTimeValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `hp_threshold`.
+    pub hp_threshold: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `immolate_damage`.
+    pub immolate_damage: Lv,
+    /// `immolate_aoe`.
+    pub immolate_aoe: Lv,
+    /// `immolate_tick`.
+    pub immolate_tick: Lv,
+}
+
+/// The values of [`ABADDON_BORROWED_TIME`].
+pub const ABADDON_BORROWED_TIME_V: AbaddonBorrowedTimeValues = AbaddonBorrowedTimeValues {
+    ability_cooldown: Lv::new(
+        &ABADDON_BORROWED_TIME.values[0],
+        &[R::talent(
+            2,
+            "special_bonus_unique_abaddon_borrowed_time_cd",
+        )],
+    ),
+    hp_threshold: Lv::plain(&ABADDON_BORROWED_TIME.values[1]),
+    duration: Lv::new(
+        &ABADDON_BORROWED_TIME.values[2],
+        &[R::talent(4, "special_bonus_unique_abaddon_4")],
+    ),
+    immolate_damage: Lv::new(
+        &ABADDON_BORROWED_TIME.values[3],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_abaddon_immolation",
+        )],
+    ),
+    immolate_aoe: Lv::new(
+        &ABADDON_BORROWED_TIME.values[4],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_abaddon_immolation",
+        )],
+    ),
+    immolate_tick: Lv::plain(&ABADDON_BORROWED_TIME.values[5]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_abaddon`.

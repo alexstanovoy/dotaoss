@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_VIPER: HeroData = HeroData {
@@ -111,6 +111,54 @@ pub const VIPER_POISON_ATTACK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`VIPER_POISON_ATTACK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ViperPoisonAttackValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `movement_speed`.
+    pub movement_speed: Lv,
+    /// `magic_resistance`.
+    pub magic_resistance: Lv,
+    /// `max_stacks`.
+    pub max_stacks: Lv,
+    /// `bonus_range`.
+    pub bonus_range: Lv,
+    /// `shard_armor_reduction`.
+    pub shard_armor_reduction: Lv,
+    /// `shard_building_dmg_pct`.
+    pub shard_building_dmg_pct: Lv,
+    /// `expiration_damage_radius`.
+    pub expiration_damage_radius: Lv,
+    /// `accumulated_damage_explosion_pct`.
+    pub accumulated_damage_explosion_pct: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+}
+
+/// The values of [`VIPER_POISON_ATTACK`].
+pub const VIPER_POISON_ATTACK_V: ViperPoisonAttackValues = ViperPoisonAttackValues {
+    duration: Lv::plain(&VIPER_POISON_ATTACK.values[0]),
+    damage: Lv::new(
+        &VIPER_POISON_ATTACK.values[1],
+        &[R::talent(2, "special_bonus_unique_viper_7")],
+    ),
+    movement_speed: Lv::new(
+        &VIPER_POISON_ATTACK.values[2],
+        &[R::talent(2, "special_bonus_unique_viper_7")],
+    ),
+    magic_resistance: Lv::plain(&VIPER_POISON_ATTACK.values[3]),
+    max_stacks: Lv::new(&VIPER_POISON_ATTACK.values[4], &[R::Shard]),
+    bonus_range: Lv::plain(&VIPER_POISON_ATTACK.values[5]),
+    shard_armor_reduction: Lv::new(&VIPER_POISON_ATTACK.values[6], &[R::Shard]),
+    shard_building_dmg_pct: Lv::new(&VIPER_POISON_ATTACK.values[7], &[R::Shard]),
+    expiration_damage_radius: Lv::plain(&VIPER_POISON_ATTACK.values[8]),
+    accumulated_damage_explosion_pct: Lv::plain(&VIPER_POISON_ATTACK.values[9]),
+    ability_damage: Lv::plain(&VIPER_POISON_ATTACK.values[10]),
+};
+
 pub const VIPER_NETHERTOXIN: AbilityData = AbilityData {
     key: "viper_nethertoxin",
     behavior: B::POINT.and(B::AOE),
@@ -162,6 +210,60 @@ pub const VIPER_NETHERTOXIN: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`VIPER_NETHERTOXIN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ViperNethertoxinValues {
+    /// `min_damage`.
+    pub min_damage: Lv,
+    /// `max_damage`.
+    pub max_damage: Lv,
+    /// `max_duration`.
+    pub max_duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `attack_slow`.
+    pub attack_slow: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `radius_increase`.
+    pub radius_increase: Lv,
+    /// `expand_interval`.
+    pub expand_interval: Lv,
+}
+
+/// The values of [`VIPER_NETHERTOXIN`].
+pub const VIPER_NETHERTOXIN_V: ViperNethertoxinValues = ViperNethertoxinValues {
+    min_damage: Lv::new(
+        &VIPER_NETHERTOXIN.values[0],
+        &[R::talent(3, "special_bonus_unique_viper_3")],
+    ),
+    max_damage: Lv::new(
+        &VIPER_NETHERTOXIN.values[1],
+        &[R::talent(3, "special_bonus_unique_viper_3")],
+    ),
+    max_duration: Lv::plain(&VIPER_NETHERTOXIN.values[2]),
+    radius: Lv::plain(&VIPER_NETHERTOXIN.values[3]),
+    attack_slow: Lv::plain(&VIPER_NETHERTOXIN.values[4]),
+    duration: Lv::plain(&VIPER_NETHERTOXIN.values[5]),
+    projectile_speed: Lv::plain(&VIPER_NETHERTOXIN.values[6]),
+    radius_increase: Lv::new(
+        &VIPER_NETHERTOXIN.values[7],
+        &[R::talent(
+            7,
+            "special_bonus_unique_viper_nethertoxin_radius",
+        )],
+    ),
+    expand_interval: Lv::new(
+        &VIPER_NETHERTOXIN.values[8],
+        &[R::talent(
+            7,
+            "special_bonus_unique_viper_nethertoxin_radius",
+        )],
+    ),
+};
+
 pub const VIPER_CORROSIVE_SKIN: AbilityData = AbilityData {
     key: "viper_corrosive_skin",
     behavior: B::PASSIVE,
@@ -209,6 +311,48 @@ pub const VIPER_CORROSIVE_SKIN: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`VIPER_CORROSIVE_SKIN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ViperCorrosiveSkinValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `bonus_attack_speed`.
+    pub bonus_attack_speed: Lv,
+    /// `bonus_magic_resistance`.
+    pub bonus_magic_resistance: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `max_range`.
+    pub max_range: Lv,
+    /// `effect_multiplier_distance`.
+    pub effect_multiplier_distance: Lv,
+    /// `effect_multiplier`.
+    pub effect_multiplier: Lv,
+    /// `nethertoxin_bonus_pct`.
+    pub nethertoxin_bonus_pct: Lv,
+    /// `nethertoxin_bonus_pct_max_duration_tooltip`.
+    pub nethertoxin_bonus_pct_max_duration_tooltip: Lv,
+}
+
+/// The values of [`VIPER_CORROSIVE_SKIN`].
+pub const VIPER_CORROSIVE_SKIN_V: ViperCorrosiveSkinValues = ViperCorrosiveSkinValues {
+    duration: Lv::plain(&VIPER_CORROSIVE_SKIN.values[0]),
+    bonus_attack_speed: Lv::plain(&VIPER_CORROSIVE_SKIN.values[1]),
+    bonus_magic_resistance: Lv::plain(&VIPER_CORROSIVE_SKIN.values[2]),
+    damage: Lv::new(
+        &VIPER_CORROSIVE_SKIN.values[3],
+        &[R::talent(0, "special_bonus_unique_viper_1")],
+    ),
+    max_range: Lv::plain(&VIPER_CORROSIVE_SKIN.values[4]),
+    effect_multiplier_distance: Lv::new(&VIPER_CORROSIVE_SKIN.values[5], &[R::Scepter]),
+    effect_multiplier: Lv::new(&VIPER_CORROSIVE_SKIN.values[6], &[R::Scepter]),
+    nethertoxin_bonus_pct: Lv::new(&VIPER_CORROSIVE_SKIN.values[7], &[R::Scepter]),
+    nethertoxin_bonus_pct_max_duration_tooltip: Lv::new(
+        &VIPER_CORROSIVE_SKIN.values[8],
+        &[R::Scepter],
+    ),
+};
+
 pub const VIPER_NOSE_DIVE: AbilityData = AbilityData {
     key: "viper_nose_dive",
     behavior: B::POINT.and(B::AOE).and(B::ROOT_DISABLES),
@@ -229,6 +373,33 @@ pub const VIPER_NOSE_DIVE: AbilityData = AbilityData {
         V::plain("movespeed_slow", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`VIPER_NOSE_DIVE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ViperNoseDiveValues {
+    /// `corrosive_radius`.
+    pub corrosive_radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `effect_duration`.
+    pub effect_duration: Lv,
+    /// `dive_speed`.
+    pub dive_speed: Lv,
+    /// `start_height`.
+    pub start_height: Lv,
+    /// `movespeed_slow`.
+    pub movespeed_slow: Lv,
+}
+
+/// The values of [`VIPER_NOSE_DIVE`].
+pub const VIPER_NOSE_DIVE_V: ViperNoseDiveValues = ViperNoseDiveValues {
+    corrosive_radius: Lv::plain(&VIPER_NOSE_DIVE.values[0]),
+    duration: Lv::plain(&VIPER_NOSE_DIVE.values[1]),
+    effect_duration: Lv::plain(&VIPER_NOSE_DIVE.values[2]),
+    dive_speed: Lv::plain(&VIPER_NOSE_DIVE.values[3]),
+    start_height: Lv::plain(&VIPER_NOSE_DIVE.values[4]),
+    movespeed_slow: Lv::plain(&VIPER_NOSE_DIVE.values[5]),
 };
 
 pub const VIPER_PREDATOR: AbilityData = AbilityData {
@@ -258,6 +429,24 @@ pub const VIPER_PREDATOR: AbilityData = AbilityData {
         ],
     )],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`VIPER_PREDATOR`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ViperPredatorValues {
+    /// `damage`.
+    pub damage: Lv,
+}
+
+/// The values of [`VIPER_PREDATOR`].
+pub const VIPER_PREDATOR_V: ViperPredatorValues = ViperPredatorValues {
+    damage: Lv::new(
+        &VIPER_PREDATOR.values[0],
+        &[
+            R::HeroLevel,
+            R::talent(4, "special_bonus_unique_viper_predator_damage"),
+        ],
+    ),
 };
 
 pub const VIPER_VIPER_STRIKE: AbilityData = AbilityData {
@@ -310,6 +499,57 @@ pub const VIPER_VIPER_STRIKE: AbilityData = AbilityData {
         V::plain("does_break", &[D::of("1")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`VIPER_VIPER_STRIKE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ViperViperStrikeValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `bonus_movement_speed`.
+    pub bonus_movement_speed: Lv,
+    /// `bonus_attack_speed`.
+    pub bonus_attack_speed: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityManaCost`.
+    pub ability_mana_cost: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `max_charges`.
+    pub max_charges: Lv,
+    /// `charge_restore_time`.
+    pub charge_restore_time: Lv,
+    /// `does_break`.
+    pub does_break: Lv,
+}
+
+/// The values of [`VIPER_VIPER_STRIKE`].
+pub const VIPER_VIPER_STRIKE_V: ViperViperStrikeValues = ViperViperStrikeValues {
+    duration: Lv::new(
+        &VIPER_VIPER_STRIKE.values[0],
+        &[R::talent(1, "special_bonus_unique_viper_4")],
+    ),
+    damage: Lv::new(
+        &VIPER_VIPER_STRIKE.values[1],
+        &[R::talent(5, "special_bonus_unique_viper_2")],
+    ),
+    bonus_movement_speed: Lv::plain(&VIPER_VIPER_STRIKE.values[2]),
+    bonus_attack_speed: Lv::plain(&VIPER_VIPER_STRIKE.values[3]),
+    ability_cooldown: Lv::new(
+        &VIPER_VIPER_STRIKE.values[4],
+        &[R::talent(6, "special_bonus_unique_viper_8")],
+    ),
+    ability_mana_cost: Lv::new(
+        &VIPER_VIPER_STRIKE.values[5],
+        &[R::talent(6, "special_bonus_unique_viper_8")],
+    ),
+    projectile_speed: Lv::plain(&VIPER_VIPER_STRIKE.values[6]),
+    max_charges: Lv::plain(&VIPER_VIPER_STRIKE.values[7]),
+    charge_restore_time: Lv::plain(&VIPER_VIPER_STRIKE.values[8]),
+    does_break: Lv::plain(&VIPER_VIPER_STRIKE.values[9]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_viper`.

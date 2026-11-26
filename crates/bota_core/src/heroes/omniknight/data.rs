@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_OMNIKNIGHT: HeroData = HeroData {
@@ -106,6 +106,36 @@ pub const OMNIKNIGHT_PURIFICATION: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`OMNIKNIGHT_PURIFICATION`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct OmniknightPurificationValues {
+    /// `heal`.
+    pub heal: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `recast_delay`.
+    pub recast_delay: Lv,
+    /// `recast_effectiveness_pct`.
+    pub recast_effectiveness_pct: Lv,
+}
+
+/// The values of [`OMNIKNIGHT_PURIFICATION`].
+pub const OMNIKNIGHT_PURIFICATION_V: OmniknightPurificationValues = OmniknightPurificationValues {
+    heal: Lv::new(
+        &OMNIKNIGHT_PURIFICATION.values[0],
+        &[R::talent(7, "special_bonus_unique_omniknight_1")],
+    ),
+    ability_cooldown: Lv::new(
+        &OMNIKNIGHT_PURIFICATION.values[1],
+        &[R::talent(4, "special_bonus_unique_omniknight_6")],
+    ),
+    radius: Lv::plain(&OMNIKNIGHT_PURIFICATION.values[2]),
+    recast_delay: Lv::new(&OMNIKNIGHT_PURIFICATION.values[3], &[R::Shard]),
+    recast_effectiveness_pct: Lv::new(&OMNIKNIGHT_PURIFICATION.values[4], &[R::Shard]),
+};
+
 pub const OMNIKNIGHT_MARTYR: AbilityData = AbilityData {
     key: "omniknight_martyr",
     behavior: B::UNIT_TARGET,
@@ -146,6 +176,33 @@ pub const OMNIKNIGHT_MARTYR: AbilityData = AbilityData {
         V::plain("magic_resist", &[D::of("60")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`OMNIKNIGHT_MARTYR`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct OmniknightMartyrValues {
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `base_hpregen`.
+    pub base_hpregen: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `magic_resist`.
+    pub magic_resist: Lv,
+}
+
+/// The values of [`OMNIKNIGHT_MARTYR`].
+pub const OMNIKNIGHT_MARTYR_V: OmniknightMartyrValues = OmniknightMartyrValues {
+    ability_cast_range: Lv::new(
+        &OMNIKNIGHT_MARTYR.values[0],
+        &[R::talent(1, "special_bonus_unique_omniknight_2")],
+    ),
+    base_hpregen: Lv::plain(&OMNIKNIGHT_MARTYR.values[1]),
+    duration: Lv::new(
+        &OMNIKNIGHT_MARTYR.values[2],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_omniknight_5")],
+    ),
+    magic_resist: Lv::plain(&OMNIKNIGHT_MARTYR.values[3]),
 };
 
 pub const OMNIKNIGHT_HAMMER_OF_PURITY: AbilityData = AbilityData {
@@ -199,6 +256,55 @@ pub const OMNIKNIGHT_HAMMER_OF_PURITY: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`OMNIKNIGHT_HAMMER_OF_PURITY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct OmniknightHammerOfPurityValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `base_damage`.
+    pub base_damage: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `heal_pct`.
+    pub heal_pct: Lv,
+    /// `heal_duration`.
+    pub heal_duration: Lv,
+    /// `total_ticks`.
+    pub total_ticks: Lv,
+    /// `attack_cooldown`.
+    pub attack_cooldown: Lv,
+    /// `attack_range_bonus`.
+    pub attack_range_bonus: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `movement_slow`.
+    pub movement_slow: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+}
+
+/// The values of [`OMNIKNIGHT_HAMMER_OF_PURITY`].
+pub const OMNIKNIGHT_HAMMER_OF_PURITY_V: OmniknightHammerOfPurityValues =
+    OmniknightHammerOfPurityValues {
+        ability_cooldown: Lv::new(
+            &OMNIKNIGHT_HAMMER_OF_PURITY.values[0],
+            &[R::talent(3, "special_bonus_unique_omniknight_3")],
+        ),
+        base_damage: Lv::new(
+            &OMNIKNIGHT_HAMMER_OF_PURITY.values[1],
+            &[R::talent(6, "special_bonus_unique_omniknight_4")],
+        ),
+        bonus_damage: Lv::plain(&OMNIKNIGHT_HAMMER_OF_PURITY.values[2]),
+        heal_pct: Lv::plain(&OMNIKNIGHT_HAMMER_OF_PURITY.values[3]),
+        heal_duration: Lv::plain(&OMNIKNIGHT_HAMMER_OF_PURITY.values[4]),
+        total_ticks: Lv::plain(&OMNIKNIGHT_HAMMER_OF_PURITY.values[5]),
+        attack_cooldown: Lv::plain(&OMNIKNIGHT_HAMMER_OF_PURITY.values[6]),
+        attack_range_bonus: Lv::plain(&OMNIKNIGHT_HAMMER_OF_PURITY.values[7]),
+        duration: Lv::plain(&OMNIKNIGHT_HAMMER_OF_PURITY.values[8]),
+        movement_slow: Lv::plain(&OMNIKNIGHT_HAMMER_OF_PURITY.values[9]),
+        ability_damage: Lv::plain(&OMNIKNIGHT_HAMMER_OF_PURITY.values[10]),
+    };
+
 pub const OMNIKNIGHT_DEGEN_AURA: AbilityData = AbilityData {
     key: "omniknight_degen_aura",
     behavior: B::PASSIVE
@@ -236,6 +342,39 @@ pub const OMNIKNIGHT_DEGEN_AURA: AbilityData = AbilityData {
         V::plain("linger_duration", &[D::of("1")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`OMNIKNIGHT_DEGEN_AURA`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct OmniknightDegenAuraValues {
+    /// `speed_bonus`.
+    pub speed_bonus: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `bonus_damage_per_stack`.
+    pub bonus_damage_per_stack: Lv,
+    /// `stack_interval`.
+    pub stack_interval: Lv,
+    /// `max_stacks`.
+    pub max_stacks: Lv,
+    /// `linger_duration`.
+    pub linger_duration: Lv,
+}
+
+/// The values of [`OMNIKNIGHT_DEGEN_AURA`].
+pub const OMNIKNIGHT_DEGEN_AURA_V: OmniknightDegenAuraValues = OmniknightDegenAuraValues {
+    speed_bonus: Lv::new(&OMNIKNIGHT_DEGEN_AURA.values[0], &[R::HeroLevel]),
+    radius: Lv::new(
+        &OMNIKNIGHT_DEGEN_AURA.values[1],
+        &[R::talent(
+            5,
+            "special_bonus_unique_omniknight_degen_aura_radius",
+        )],
+    ),
+    bonus_damage_per_stack: Lv::plain(&OMNIKNIGHT_DEGEN_AURA.values[2]),
+    stack_interval: Lv::plain(&OMNIKNIGHT_DEGEN_AURA.values[3]),
+    max_stacks: Lv::plain(&OMNIKNIGHT_DEGEN_AURA.values[4]),
+    linger_duration: Lv::plain(&OMNIKNIGHT_DEGEN_AURA.values[5]),
 };
 
 pub const OMNIKNIGHT_GUARDIAN_ANGEL: AbilityData = AbilityData {
@@ -281,6 +420,43 @@ pub const OMNIKNIGHT_GUARDIAN_ANGEL: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`OMNIKNIGHT_GUARDIAN_ANGEL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct OmniknightGuardianAngelValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `is_global`.
+    pub is_global: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `affects_buildings`.
+    pub affects_buildings: Lv,
+    /// `heal_and_regen_amp`.
+    pub heal_and_regen_amp: Lv,
+    /// `model_scale`.
+    pub model_scale: Lv,
+    /// `flying`.
+    pub flying: Lv,
+}
+
+/// The values of [`OMNIKNIGHT_GUARDIAN_ANGEL`].
+pub const OMNIKNIGHT_GUARDIAN_ANGEL_V: OmniknightGuardianAngelValues =
+    OmniknightGuardianAngelValues {
+        duration: Lv::plain(&OMNIKNIGHT_GUARDIAN_ANGEL.values[0]),
+        radius: Lv::plain(&OMNIKNIGHT_GUARDIAN_ANGEL.values[1]),
+        is_global: Lv::new(&OMNIKNIGHT_GUARDIAN_ANGEL.values[2], &[R::Scepter]),
+        ability_cooldown: Lv::new(
+            &OMNIKNIGHT_GUARDIAN_ANGEL.values[3],
+            &[R::talent(2, "special_bonus_unique_omniknight_7")],
+        ),
+        affects_buildings: Lv::new(&OMNIKNIGHT_GUARDIAN_ANGEL.values[4], &[R::Scepter]),
+        heal_and_regen_amp: Lv::new(&OMNIKNIGHT_GUARDIAN_ANGEL.values[5], &[R::Scepter]),
+        model_scale: Lv::plain(&OMNIKNIGHT_GUARDIAN_ANGEL.values[6]),
+        flying: Lv::plain(&OMNIKNIGHT_GUARDIAN_ANGEL.values[7]),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_omniknight`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

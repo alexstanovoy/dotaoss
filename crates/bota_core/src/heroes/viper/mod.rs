@@ -1,6 +1,6 @@
 //! Viper (`npc_dota_hero_viper`) at Dota 7.42's numbers.
 
-pub(crate) mod data;
+pub mod data;
 pub mod formulas;
 pub mod kit;
 pub mod numbers;

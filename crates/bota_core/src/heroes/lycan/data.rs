@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_LYCAN: HeroData = HeroData {
@@ -151,6 +151,69 @@ pub const LYCAN_SUMMON_WOLVES: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LYCAN_SUMMON_WOLVES`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LycanSummonWolvesValues {
+    /// `wolf_index`.
+    pub wolf_index: Lv,
+    /// `wolf_duration`.
+    pub wolf_duration: Lv,
+    /// `wolf_bat`.
+    pub wolf_bat: Lv,
+    /// `wolf_damage`.
+    pub wolf_damage: Lv,
+    /// `wolf_hp`.
+    pub wolf_hp: Lv,
+    /// `bonus_health`.
+    pub bonus_health: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `bonus_armor`.
+    pub bonus_armor: Lv,
+    /// `bash_chance`.
+    pub bash_chance: Lv,
+    /// `bash_duration`.
+    pub bash_duration: Lv,
+    /// `wolf_count`.
+    pub wolf_count: Lv,
+    /// `bonus_levels`.
+    pub bonus_levels: Lv,
+    /// `give_wolves_hightail`.
+    pub give_wolves_hightail: Lv,
+}
+
+/// The values of [`LYCAN_SUMMON_WOLVES`].
+pub const LYCAN_SUMMON_WOLVES_V: LycanSummonWolvesValues = LycanSummonWolvesValues {
+    wolf_index: Lv::plain(&LYCAN_SUMMON_WOLVES.values[0]),
+    wolf_duration: Lv::plain(&LYCAN_SUMMON_WOLVES.values[1]),
+    wolf_bat: Lv::new(
+        &LYCAN_SUMMON_WOLVES.values[2],
+        &[R::talent(6, "special_bonus_unique_lycan_2")],
+    ),
+    wolf_damage: Lv::new(
+        &LYCAN_SUMMON_WOLVES.values[3],
+        &[R::talent(0, "special_bonus_unique_lycan_3")],
+    ),
+    wolf_hp: Lv::new(
+        &LYCAN_SUMMON_WOLVES.values[4],
+        &[R::talent(3, "special_bonus_unique_lycan_7")],
+    ),
+    bonus_health: Lv::new(
+        &LYCAN_SUMMON_WOLVES.values[5],
+        &[R::talent(3, "special_bonus_unique_lycan_7")],
+    ),
+    bonus_damage: Lv::new(
+        &LYCAN_SUMMON_WOLVES.values[6],
+        &[R::talent(0, "special_bonus_unique_lycan_3")],
+    ),
+    bonus_armor: Lv::plain(&LYCAN_SUMMON_WOLVES.values[7]),
+    bash_chance: Lv::plain(&LYCAN_SUMMON_WOLVES.values[8]),
+    bash_duration: Lv::plain(&LYCAN_SUMMON_WOLVES.values[9]),
+    wolf_count: Lv::new(&LYCAN_SUMMON_WOLVES.values[10], &[R::Shard]),
+    bonus_levels: Lv::plain(&LYCAN_SUMMON_WOLVES.values[11]),
+    give_wolves_hightail: Lv::new(&LYCAN_SUMMON_WOLVES.values[12], &[R::Shard]),
+};
+
 pub const LYCAN_HOWL: AbilityData = AbilityData {
     key: "lycan_howl",
     behavior: B::NO_TARGET.and(B::IGNORE_BACKSWING),
@@ -195,6 +258,42 @@ pub const LYCAN_HOWL: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LYCAN_HOWL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LycanHowlValues {
+    /// `howl_duration`.
+    pub howl_duration: Lv,
+    /// `attack_damage_reduction`.
+    pub attack_damage_reduction: Lv,
+    /// `total_attack_damage_reduction`.
+    pub total_attack_damage_reduction: Lv,
+    /// `armor`.
+    pub armor: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `fear_duration`.
+    pub fear_duration: Lv,
+    /// `max_level`.
+    pub max_level: Lv,
+}
+
+/// The values of [`LYCAN_HOWL`].
+pub const LYCAN_HOWL_V: LycanHowlValues = LycanHowlValues {
+    howl_duration: Lv::plain(&LYCAN_HOWL.values[0]),
+    attack_damage_reduction: Lv::plain(&LYCAN_HOWL.values[1]),
+    total_attack_damage_reduction: Lv::new(
+        &LYCAN_HOWL.values[2],
+        &[R::talent(7, "special_bonus_unique_lycan_5")],
+    ),
+    armor: Lv::new(
+        &LYCAN_HOWL.values[3],
+        &[R::talent(1, "special_bonus_unique_lycan_howl_armor")],
+    ),
+    radius: Lv::plain(&LYCAN_HOWL.values[4]),
+    fear_duration: Lv::plain(&LYCAN_HOWL.values[5]),
+    max_level: Lv::plain(&LYCAN_HOWL.values[6]),
+};
+
 pub const LYCAN_FERAL_IMPULSE: AbilityData = AbilityData {
     key: "lycan_feral_impulse",
     behavior: B::PASSIVE,
@@ -211,6 +310,24 @@ pub const LYCAN_FERAL_IMPULSE: AbilityData = AbilityData {
         V::plain("max_level", &[D::of("4")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`LYCAN_FERAL_IMPULSE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LycanFeralImpulseValues {
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `bonus_hp_regen`.
+    pub bonus_hp_regen: Lv,
+    /// `max_level`.
+    pub max_level: Lv,
+}
+
+/// The values of [`LYCAN_FERAL_IMPULSE`].
+pub const LYCAN_FERAL_IMPULSE_V: LycanFeralImpulseValues = LycanFeralImpulseValues {
+    bonus_damage: Lv::plain(&LYCAN_FERAL_IMPULSE.values[0]),
+    bonus_hp_regen: Lv::plain(&LYCAN_FERAL_IMPULSE.values[1]),
+    max_level: Lv::plain(&LYCAN_FERAL_IMPULSE.values[2]),
 };
 
 pub const LYCAN_WOLF_BITE: AbilityData = AbilityData {
@@ -244,6 +361,24 @@ pub const LYCAN_WOLF_BITE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LYCAN_WOLF_BITE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LycanWolfBiteValues {
+    /// `attack_range`.
+    pub attack_range: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`LYCAN_WOLF_BITE`].
+pub const LYCAN_WOLF_BITE_V: LycanWolfBiteValues = LycanWolfBiteValues {
+    attack_range: Lv::plain(&LYCAN_WOLF_BITE.values[0]),
+    ability_cooldown: Lv::new(
+        &LYCAN_WOLF_BITE.values[1],
+        &[R::talent(2, "special_bonus_unique_lycan_8")],
+    ),
+};
+
 pub const LYCAN_PACK_HUNTER: AbilityData = AbilityData {
     key: "lycan_pack_hunter",
     behavior: B::PASSIVE.and(B::SKIP_FOR_KEYBINDS),
@@ -274,6 +409,30 @@ pub const LYCAN_PACK_HUNTER: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`LYCAN_PACK_HUNTER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LycanPackHunterValues {
+    /// `mark_duration`.
+    pub mark_duration: Lv,
+    /// `mark_range`.
+    pub mark_range: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `lifesteal`.
+    pub lifesteal: Lv,
+}
+
+/// The values of [`LYCAN_PACK_HUNTER`].
+pub const LYCAN_PACK_HUNTER_V: LycanPackHunterValues = LycanPackHunterValues {
+    mark_duration: Lv::plain(&LYCAN_PACK_HUNTER.values[0]),
+    mark_range: Lv::plain(&LYCAN_PACK_HUNTER.values[1]),
+    bonus_damage: Lv::new(
+        &LYCAN_PACK_HUNTER.values[2],
+        &[R::talent(4, "special_bonus_unique_lycan_4")],
+    ),
+    lifesteal: Lv::new(&LYCAN_PACK_HUNTER.values[3], &[R::HeroLevel]),
 };
 
 pub const LYCAN_SHAPESHIFT: AbilityData = AbilityData {
@@ -310,6 +469,51 @@ pub const LYCAN_SHAPESHIFT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LYCAN_SHAPESHIFT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LycanShapeshiftValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `bonus_night_vision`.
+    pub bonus_night_vision: Lv,
+    /// `transformation_time`.
+    pub transformation_time: Lv,
+    /// `crit_chance`.
+    pub crit_chance: Lv,
+    /// `crit_multiplier`.
+    pub crit_multiplier: Lv,
+    /// `health_bonus`.
+    pub health_bonus: Lv,
+    /// `is_wolfpack`.
+    pub is_wolfpack: Lv,
+    /// `kill_duration_extension`.
+    pub kill_duration_extension: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`LYCAN_SHAPESHIFT`].
+pub const LYCAN_SHAPESHIFT_V: LycanShapeshiftValues = LycanShapeshiftValues {
+    duration: Lv::new(
+        &LYCAN_SHAPESHIFT.values[0],
+        &[R::talent(5, "special_bonus_unique_lycan_1")],
+    ),
+    speed: Lv::plain(&LYCAN_SHAPESHIFT.values[1]),
+    bonus_night_vision: Lv::plain(&LYCAN_SHAPESHIFT.values[2]),
+    transformation_time: Lv::plain(&LYCAN_SHAPESHIFT.values[3]),
+    crit_chance: Lv::plain(&LYCAN_SHAPESHIFT.values[4]),
+    crit_multiplier: Lv::plain(&LYCAN_SHAPESHIFT.values[5]),
+    health_bonus: Lv::plain(&LYCAN_SHAPESHIFT.values[6]),
+    is_wolfpack: Lv::plain(&LYCAN_SHAPESHIFT.values[7]),
+    kill_duration_extension: Lv::plain(&LYCAN_SHAPESHIFT.values[8]),
+    ability_cooldown: Lv::new(
+        &LYCAN_SHAPESHIFT.values[9],
+        &[R::talent(2, "special_bonus_unique_lycan_8")],
+    ),
+};
+
 pub const LYCAN_SUMMON_WOLVES_HIGHTAIL: AbilityData = AbilityData {
     key: "lycan_summon_wolves_hightail",
     behavior: B::NO_TARGET
@@ -325,6 +529,28 @@ pub const LYCAN_SUMMON_WOLVES_HIGHTAIL: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`LYCAN_SUMMON_WOLVES_HIGHTAIL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LycanSummonWolvesHightailValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `evasion`.
+    pub evasion: Lv,
+    /// `min_movespeed`.
+    pub min_movespeed: Lv,
+    /// `bonus_attack_speed`.
+    pub bonus_attack_speed: Lv,
+}
+
+/// The values of [`LYCAN_SUMMON_WOLVES_HIGHTAIL`].
+pub const LYCAN_SUMMON_WOLVES_HIGHTAIL_V: LycanSummonWolvesHightailValues =
+    LycanSummonWolvesHightailValues {
+        duration: Lv::plain(&LYCAN_SUMMON_WOLVES_HIGHTAIL.values[0]),
+        evasion: Lv::plain(&LYCAN_SUMMON_WOLVES_HIGHTAIL.values[1]),
+        min_movespeed: Lv::plain(&LYCAN_SUMMON_WOLVES_HIGHTAIL.values[2]),
+        bonus_attack_speed: Lv::plain(&LYCAN_SUMMON_WOLVES_HIGHTAIL.values[3]),
+    };
 
 pub const LYCAN_SUMMON_WOLVES_CRITICAL_STRIKE: AbilityData = AbilityData {
     key: "lycan_summon_wolves_critical_strike",
@@ -347,6 +573,34 @@ pub const LYCAN_SUMMON_WOLVES_CRITICAL_STRIKE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LYCAN_SUMMON_WOLVES_CRITICAL_STRIKE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LycanSummonWolvesCriticalStrikeValues {
+    /// `maim_chance`.
+    pub maim_chance: Lv,
+    /// `maim_duration`.
+    pub maim_duration: Lv,
+    /// `maim_movement_speed`.
+    pub maim_movement_speed: Lv,
+    /// `maim_attack_speed`.
+    pub maim_attack_speed: Lv,
+    /// `maim_damage`.
+    pub maim_damage: Lv,
+}
+
+/// The values of [`LYCAN_SUMMON_WOLVES_CRITICAL_STRIKE`].
+pub const LYCAN_SUMMON_WOLVES_CRITICAL_STRIKE_V: LycanSummonWolvesCriticalStrikeValues =
+    LycanSummonWolvesCriticalStrikeValues {
+        maim_chance: Lv::plain(&LYCAN_SUMMON_WOLVES_CRITICAL_STRIKE.values[0]),
+        maim_duration: Lv::plain(&LYCAN_SUMMON_WOLVES_CRITICAL_STRIKE.values[1]),
+        maim_movement_speed: Lv::new(
+            &LYCAN_SUMMON_WOLVES_CRITICAL_STRIKE.values[2],
+            &[R::talent(0, "special_bonus_unique_lycan_3")],
+        ),
+        maim_attack_speed: Lv::plain(&LYCAN_SUMMON_WOLVES_CRITICAL_STRIKE.values[3]),
+        maim_damage: Lv::plain(&LYCAN_SUMMON_WOLVES_CRITICAL_STRIKE.values[4]),
+    };
+
 pub const LYCAN_SUMMON_WOLVES_INVISIBILITY: AbilityData = AbilityData {
     key: "lycan_summon_wolves_invisibility",
     behavior: B::PASSIVE,
@@ -357,6 +611,22 @@ pub const LYCAN_SUMMON_WOLVES_INVISIBILITY: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`LYCAN_SUMMON_WOLVES_INVISIBILITY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LycanSummonWolvesInvisibilityValues {
+    /// `fade_time`.
+    pub fade_time: Lv,
+    /// `fade_delay`.
+    pub fade_delay: Lv,
+}
+
+/// The values of [`LYCAN_SUMMON_WOLVES_INVISIBILITY`].
+pub const LYCAN_SUMMON_WOLVES_INVISIBILITY_V: LycanSummonWolvesInvisibilityValues =
+    LycanSummonWolvesInvisibilityValues {
+        fade_time: Lv::plain(&LYCAN_SUMMON_WOLVES_INVISIBILITY.values[0]),
+        fade_delay: Lv::plain(&LYCAN_SUMMON_WOLVES_INVISIBILITY.values[1]),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_lycan`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

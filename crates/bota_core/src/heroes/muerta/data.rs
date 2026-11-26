@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_MUERTA: HeroData = HeroData {
@@ -125,6 +125,69 @@ pub const MUERTA_DEAD_SHOT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MUERTA_DEAD_SHOT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MuertaDeadShotValues {
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `ricochet_radius_start`.
+    pub ricochet_radius_start: Lv,
+    /// `ricochet_radius_end`.
+    pub ricochet_radius_end: Lv,
+    /// `ricochet_radius_expansion_per_second`.
+    pub ricochet_radius_expansion_per_second: Lv,
+    /// `ricochet_distance_multiplier`.
+    pub ricochet_distance_multiplier: Lv,
+    /// `ricochet_fear_duration`.
+    pub ricochet_fear_duration: Lv,
+    /// `impact_slow_percent`.
+    pub impact_slow_percent: Lv,
+    /// `impact_slow_duration`.
+    pub impact_slow_duration: Lv,
+    /// `scepter_pierces`.
+    pub scepter_pierces: Lv,
+    /// `gunslinger_buffed_chance_duration`.
+    pub gunslinger_buffed_chance_duration: Lv,
+    /// `gunslinger_buffed_chance_multiplier`.
+    pub gunslinger_buffed_chance_multiplier: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+}
+
+/// The values of [`MUERTA_DEAD_SHOT`].
+pub const MUERTA_DEAD_SHOT_V: MuertaDeadShotValues = MuertaDeadShotValues {
+    ability_cast_range: Lv::new(
+        &MUERTA_DEAD_SHOT.values[0],
+        &[R::talent(1, "special_bonus_unique_muerta_dead_shot_range")],
+    ),
+    damage: Lv::new(&MUERTA_DEAD_SHOT.values[1], &[R::Scepter]),
+    speed: Lv::plain(&MUERTA_DEAD_SHOT.values[2]),
+    radius: Lv::plain(&MUERTA_DEAD_SHOT.values[3]),
+    ricochet_radius_start: Lv::plain(&MUERTA_DEAD_SHOT.values[4]),
+    ricochet_radius_end: Lv::plain(&MUERTA_DEAD_SHOT.values[5]),
+    ricochet_radius_expansion_per_second: Lv::new(&MUERTA_DEAD_SHOT.values[6], &[R::Scepter]),
+    ricochet_distance_multiplier: Lv::plain(&MUERTA_DEAD_SHOT.values[7]),
+    ricochet_fear_duration: Lv::plain(&MUERTA_DEAD_SHOT.values[8]),
+    impact_slow_percent: Lv::plain(&MUERTA_DEAD_SHOT.values[9]),
+    impact_slow_duration: Lv::plain(&MUERTA_DEAD_SHOT.values[10]),
+    scepter_pierces: Lv::new(&MUERTA_DEAD_SHOT.values[11], &[R::Scepter]),
+    gunslinger_buffed_chance_duration: Lv::plain(&MUERTA_DEAD_SHOT.values[12]),
+    gunslinger_buffed_chance_multiplier: Lv::plain(&MUERTA_DEAD_SHOT.values[13]),
+    ability_charges: Lv::new(
+        &MUERTA_DEAD_SHOT.values[14],
+        &[R::talent(
+            6,
+            "special_bonus_unique_muerta_dead_shot_charges",
+        )],
+    ),
+};
+
 pub const MUERTA_THE_CALLING: AbilityData = AbilityData {
     key: "muerta_the_calling",
     behavior: B::POINT.and(B::AOE).and(B::CAN_SELF_CAST),
@@ -192,6 +255,81 @@ pub const MUERTA_THE_CALLING: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MUERTA_THE_CALLING`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MuertaTheCallingValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `hit_radius`.
+    pub hit_radius: Lv,
+    /// `dead_zone_distance`.
+    pub dead_zone_distance: Lv,
+    /// `num_revenants`.
+    pub num_revenants: Lv,
+    /// `speed_initial`.
+    pub speed_initial: Lv,
+    /// `speed_max`.
+    pub speed_max: Lv,
+    /// `acceleration`.
+    pub acceleration: Lv,
+    /// `rotation_initial`.
+    pub rotation_initial: Lv,
+    /// `debug_draw`.
+    pub debug_draw: Lv,
+    /// `aura_movespeed_slow`.
+    pub aura_movespeed_slow: Lv,
+    /// `silence_duration`.
+    pub silence_duration: Lv,
+    /// `rotation_direction`.
+    pub rotation_direction: Lv,
+    /// `kill_check_radius`.
+    pub kill_check_radius: Lv,
+    /// `kill_radius_expansion`.
+    pub kill_radius_expansion: Lv,
+    /// `kill_radius_expansion_speed`.
+    pub kill_radius_expansion_speed: Lv,
+    /// `hp_regen_pct`.
+    pub hp_regen_pct: Lv,
+}
+
+/// The values of [`MUERTA_THE_CALLING`].
+pub const MUERTA_THE_CALLING_V: MuertaTheCallingValues = MuertaTheCallingValues {
+    damage: Lv::plain(&MUERTA_THE_CALLING.values[0]),
+    duration: Lv::plain(&MUERTA_THE_CALLING.values[1]),
+    hit_radius: Lv::plain(&MUERTA_THE_CALLING.values[2]),
+    dead_zone_distance: Lv::plain(&MUERTA_THE_CALLING.values[3]),
+    num_revenants: Lv::new(
+        &MUERTA_THE_CALLING.values[4],
+        &[R::talent(
+            3,
+            "special_bonus_unique_muerta_the_calling_num_revenants",
+        )],
+    ),
+    speed_initial: Lv::plain(&MUERTA_THE_CALLING.values[5]),
+    speed_max: Lv::plain(&MUERTA_THE_CALLING.values[6]),
+    acceleration: Lv::plain(&MUERTA_THE_CALLING.values[7]),
+    rotation_initial: Lv::plain(&MUERTA_THE_CALLING.values[8]),
+    debug_draw: Lv::plain(&MUERTA_THE_CALLING.values[9]),
+    aura_movespeed_slow: Lv::new(
+        &MUERTA_THE_CALLING.values[10],
+        &[R::talent(4, "special_bonus_unique_muerta_the_calling_slow")],
+    ),
+    silence_duration: Lv::plain(&MUERTA_THE_CALLING.values[11]),
+    rotation_direction: Lv::plain(&MUERTA_THE_CALLING.values[12]),
+    kill_check_radius: Lv::plain(&MUERTA_THE_CALLING.values[13]),
+    kill_radius_expansion: Lv::plain(&MUERTA_THE_CALLING.values[14]),
+    kill_radius_expansion_speed: Lv::plain(&MUERTA_THE_CALLING.values[15]),
+    hp_regen_pct: Lv::new(
+        &MUERTA_THE_CALLING.values[16],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_muerta_calling_hp_regen",
+        )],
+    ),
+};
+
 pub const MUERTA_GUNSLINGER: AbilityData = AbilityData {
     key: "muerta_gunslinger",
     behavior: B::NO_TARGET
@@ -223,6 +361,39 @@ pub const MUERTA_GUNSLINGER: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MUERTA_GUNSLINGER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MuertaGunslingerValues {
+    /// `double_shot_chance`.
+    pub double_shot_chance: Lv,
+    /// `target_search_bonus_range`.
+    pub target_search_bonus_range: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `dead_shot_cooldown_reduction_on_proc`.
+    pub dead_shot_cooldown_reduction_on_proc: Lv,
+}
+
+/// The values of [`MUERTA_GUNSLINGER`].
+pub const MUERTA_GUNSLINGER_V: MuertaGunslingerValues = MuertaGunslingerValues {
+    double_shot_chance: Lv::new(
+        &MUERTA_GUNSLINGER.values[0],
+        &[R::talent(
+            7,
+            "special_bonus_unique_muerta_gunslinger_double_shot_chance",
+        )],
+    ),
+    target_search_bonus_range: Lv::plain(&MUERTA_GUNSLINGER.values[1]),
+    bonus_damage: Lv::new(
+        &MUERTA_GUNSLINGER.values[2],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_muerta_gunslinger_bonus_damage",
+        )],
+    ),
+    dead_shot_cooldown_reduction_on_proc: Lv::plain(&MUERTA_GUNSLINGER.values[3]),
+};
+
 pub const MUERTA_SPECTRAL_SLUG: AbilityData = AbilityData {
     key: "muerta_spectral_slug",
     behavior: B::UNIT_TARGET,
@@ -247,6 +418,42 @@ pub const MUERTA_SPECTRAL_SLUG: AbilityData = AbilityData {
         V::plain("bonus_spell_damage_pct", &[D::of("-20")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`MUERTA_SPECTRAL_SLUG`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MuertaSpectralSlugValues {
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `knockback_distance`.
+    pub knockback_distance: Lv,
+    /// `knockback_duration`.
+    pub knockback_duration: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `slow_pct`.
+    pub slow_pct: Lv,
+    /// `bonus_spell_damage_pct`.
+    pub bonus_spell_damage_pct: Lv,
+}
+
+/// The values of [`MUERTA_SPECTRAL_SLUG`].
+pub const MUERTA_SPECTRAL_SLUG_V: MuertaSpectralSlugValues = MuertaSpectralSlugValues {
+    ability_charges: Lv::plain(&MUERTA_SPECTRAL_SLUG.values[0]),
+    ability_charge_restore_time: Lv::plain(&MUERTA_SPECTRAL_SLUG.values[1]),
+    projectile_speed: Lv::plain(&MUERTA_SPECTRAL_SLUG.values[2]),
+    damage: Lv::plain(&MUERTA_SPECTRAL_SLUG.values[3]),
+    knockback_distance: Lv::plain(&MUERTA_SPECTRAL_SLUG.values[4]),
+    knockback_duration: Lv::plain(&MUERTA_SPECTRAL_SLUG.values[5]),
+    duration: Lv::plain(&MUERTA_SPECTRAL_SLUG.values[6]),
+    slow_pct: Lv::plain(&MUERTA_SPECTRAL_SLUG.values[7]),
+    bonus_spell_damage_pct: Lv::plain(&MUERTA_SPECTRAL_SLUG.values[8]),
 };
 
 pub const MUERTA_PIERCE_THE_VEIL: AbilityData = AbilityData {
@@ -277,6 +484,33 @@ pub const MUERTA_PIERCE_THE_VEIL: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MUERTA_PIERCE_THE_VEIL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MuertaPierceTheVeilValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `transform_duration`.
+    pub transform_duration: Lv,
+    /// `base_damage_percent`.
+    pub base_damage_percent: Lv,
+    /// `modelscale`.
+    pub modelscale: Lv,
+}
+
+/// The values of [`MUERTA_PIERCE_THE_VEIL`].
+pub const MUERTA_PIERCE_THE_VEIL_V: MuertaPierceTheVeilValues = MuertaPierceTheVeilValues {
+    duration: Lv::new(
+        &MUERTA_PIERCE_THE_VEIL.values[0],
+        &[R::talent(
+            5,
+            "special_bonus_unique_muerta_pierce_the_veil_duration",
+        )],
+    ),
+    transform_duration: Lv::plain(&MUERTA_PIERCE_THE_VEIL.values[1]),
+    base_damage_percent: Lv::plain(&MUERTA_PIERCE_THE_VEIL.values[2]),
+    modelscale: Lv::plain(&MUERTA_PIERCE_THE_VEIL.values[3]),
+};
+
 pub const MUERTA_SUPERNATURAL: AbilityData = AbilityData {
     key: "muerta_supernatural",
     behavior: B::PASSIVE.and(B::FORCE_NO_INNATE_UI).and(B::HIDDEN),
@@ -298,6 +532,24 @@ pub const MUERTA_SUPERNATURAL: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`MUERTA_SUPERNATURAL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MuertaSupernaturalValues {
+    /// `stack_collection_range`.
+    pub stack_collection_range: Lv,
+    /// `spell_amp_per_stack`.
+    pub spell_amp_per_stack: Lv,
+    /// `max_stacks`.
+    pub max_stacks: Lv,
+}
+
+/// The values of [`MUERTA_SUPERNATURAL`].
+pub const MUERTA_SUPERNATURAL_V: MuertaSupernaturalValues = MuertaSupernaturalValues {
+    stack_collection_range: Lv::plain(&MUERTA_SUPERNATURAL.values[0]),
+    spell_amp_per_stack: Lv::plain(&MUERTA_SUPERNATURAL.values[1]),
+    max_stacks: Lv::new(&MUERTA_SUPERNATURAL.values[2], &[R::HeroLevel]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_muerta`.

@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_PUDGE: HeroData = HeroData {
@@ -125,6 +125,60 @@ pub const PUDGE_MEAT_HOOK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`PUDGE_MEAT_HOOK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PudgeMeatHookValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `hook_speed`.
+    pub hook_speed: Lv,
+    /// `hook_width`.
+    pub hook_width: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `vision_radius`.
+    pub vision_radius: Lv,
+    /// `vision_duration`.
+    pub vision_duration: Lv,
+    /// `reveal_duration`.
+    pub reveal_duration: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `vector_target_distance`.
+    pub vector_target_distance: Lv,
+    /// `distance_to_damage`.
+    pub distance_to_damage: Lv,
+    /// `min_distance_damage`.
+    pub min_distance_damage: Lv,
+    /// `cooldown_reduction_pct_allied_hook`.
+    pub cooldown_reduction_pct_allied_hook: Lv,
+    /// `self_stun_duration_percent`.
+    pub self_stun_duration_percent: Lv,
+}
+
+/// The values of [`PUDGE_MEAT_HOOK`].
+pub const PUDGE_MEAT_HOOK_V: PudgeMeatHookValues = PudgeMeatHookValues {
+    damage: Lv::new(
+        &PUDGE_MEAT_HOOK.values[0],
+        &[R::talent(2, "special_bonus_unique_pudge_7")],
+    ),
+    hook_speed: Lv::plain(&PUDGE_MEAT_HOOK.values[1]),
+    hook_width: Lv::plain(&PUDGE_MEAT_HOOK.values[2]),
+    ability_cast_range: Lv::new(&PUDGE_MEAT_HOOK.values[3], &[R::Shard]),
+    vision_radius: Lv::plain(&PUDGE_MEAT_HOOK.values[4]),
+    vision_duration: Lv::plain(&PUDGE_MEAT_HOOK.values[5]),
+    reveal_duration: Lv::plain(&PUDGE_MEAT_HOOK.values[6]),
+    ability_cooldown: Lv::new(
+        &PUDGE_MEAT_HOOK.values[7],
+        &[R::talent(4, "special_bonus_unique_pudge_5")],
+    ),
+    vector_target_distance: Lv::plain(&PUDGE_MEAT_HOOK.values[8]),
+    distance_to_damage: Lv::new(&PUDGE_MEAT_HOOK.values[9], &[R::Shard]),
+    min_distance_damage: Lv::new(&PUDGE_MEAT_HOOK.values[10], &[R::Shard]),
+    cooldown_reduction_pct_allied_hook: Lv::new(&PUDGE_MEAT_HOOK.values[11], &[R::Shard]),
+    self_stun_duration_percent: Lv::plain(&PUDGE_MEAT_HOOK.values[12]),
+};
+
 pub const PUDGE_ROT: AbilityData = AbilityData {
     key: "pudge_rot",
     behavior: B::NO_TARGET
@@ -160,6 +214,33 @@ pub const PUDGE_ROT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`PUDGE_ROT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PudgeRotValues {
+    /// `rot_radius`.
+    pub rot_radius: Lv,
+    /// `rot_tick`.
+    pub rot_tick: Lv,
+    /// `rot_slow`.
+    pub rot_slow: Lv,
+    /// `rot_damage`.
+    pub rot_damage: Lv,
+    /// `scepter_rot_regen_reduction_pct`.
+    pub scepter_rot_regen_reduction_pct: Lv,
+}
+
+/// The values of [`PUDGE_ROT`].
+pub const PUDGE_ROT_V: PudgeRotValues = PudgeRotValues {
+    rot_radius: Lv::new(&PUDGE_ROT.values[0], &[R::Scepter]),
+    rot_tick: Lv::plain(&PUDGE_ROT.values[1]),
+    rot_slow: Lv::new(
+        &PUDGE_ROT.values[2],
+        &[R::talent(0, "special_bonus_unique_pudge_4")],
+    ),
+    rot_damage: Lv::new(&PUDGE_ROT.values[3], &[R::Scepter]),
+    scepter_rot_regen_reduction_pct: Lv::new(&PUDGE_ROT.values[4], &[R::Scepter]),
+};
+
 pub const PUDGE_FLESH_HEAP: AbilityData = AbilityData {
     key: "pudge_flesh_heap",
     behavior: B::NO_TARGET
@@ -188,6 +269,24 @@ pub const PUDGE_FLESH_HEAP: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`PUDGE_FLESH_HEAP`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PudgeFleshHeapValues {
+    /// `damage_block`.
+    pub damage_block: Lv,
+    /// `duration`.
+    pub duration: Lv,
+}
+
+/// The values of [`PUDGE_FLESH_HEAP`].
+pub const PUDGE_FLESH_HEAP_V: PudgeFleshHeapValues = PudgeFleshHeapValues {
+    damage_block: Lv::new(
+        &PUDGE_FLESH_HEAP.values[0],
+        &[R::talent(6, "special_bonus_unique_pudge_1")],
+    ),
+    duration: Lv::plain(&PUDGE_FLESH_HEAP.values[1]),
+};
+
 pub const PUDGE_INNATE_GRAFT_FLESH: AbilityData = AbilityData {
     key: "pudge_innate_graft_flesh",
     behavior: B::HIDDEN.and(B::PASSIVE).and(B::FORCE_NO_INNATE_UI),
@@ -202,6 +301,24 @@ pub const PUDGE_INNATE_GRAFT_FLESH: AbilityData = AbilityData {
         V::plain_aoe("flesh_heap_range", &[D::of("450")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`PUDGE_INNATE_GRAFT_FLESH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PudgeInnateGraftFleshValues {
+    /// `flesh_heap_strength_buff_amount`.
+    pub flesh_heap_strength_buff_amount: Lv,
+    /// `flesh_heap_range`.
+    pub flesh_heap_range: Lv,
+}
+
+/// The values of [`PUDGE_INNATE_GRAFT_FLESH`].
+pub const PUDGE_INNATE_GRAFT_FLESH_V: PudgeInnateGraftFleshValues = PudgeInnateGraftFleshValues {
+    flesh_heap_strength_buff_amount: Lv::new(
+        &PUDGE_INNATE_GRAFT_FLESH.values[0],
+        &[R::talent(6, "special_bonus_unique_pudge_1")],
+    ),
+    flesh_heap_range: Lv::plain(&PUDGE_INNATE_GRAFT_FLESH.values[1]),
 };
 
 pub const PUDGE_DISMEMBER: AbilityData = AbilityData {
@@ -263,6 +380,63 @@ pub const PUDGE_DISMEMBER: AbilityData = AbilityData {
         V::plain("glutton_strength_stack_duration", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`PUDGE_DISMEMBER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PudgeDismemberValues {
+    /// `dismember_damage`.
+    pub dismember_damage: Lv,
+    /// `strength_damage`.
+    pub strength_damage: Lv,
+    /// `ticks`.
+    pub ticks: Lv,
+    /// `pull_units_per_second`.
+    pub pull_units_per_second: Lv,
+    /// `pull_distance_limit`.
+    pub pull_distance_limit: Lv,
+    /// `animation_rate`.
+    pub animation_rate: Lv,
+    /// `AbilityChannelTime`.
+    pub ability_channel_time: Lv,
+    /// `shard_regen_pct`.
+    pub shard_regen_pct: Lv,
+    /// `order_lock_duration`.
+    pub order_lock_duration: Lv,
+    /// `shard_cast_range`.
+    pub shard_cast_range: Lv,
+    /// `gluttony_strength_bonus`.
+    pub gluttony_strength_bonus: Lv,
+    /// `glutton_strength_stack_duration`.
+    pub glutton_strength_stack_duration: Lv,
+}
+
+/// The values of [`PUDGE_DISMEMBER`].
+pub const PUDGE_DISMEMBER_V: PudgeDismemberValues = PudgeDismemberValues {
+    dismember_damage: Lv::new(
+        &PUDGE_DISMEMBER.values[0],
+        &[R::talent(7, "special_bonus_unique_pudge_3")],
+    ),
+    strength_damage: Lv::new(
+        &PUDGE_DISMEMBER.values[1],
+        &[R::talent(7, "special_bonus_unique_pudge_3")],
+    ),
+    ticks: Lv::new(
+        &PUDGE_DISMEMBER.values[2],
+        &[R::talent(5, "special_bonus_unique_pudge_6")],
+    ),
+    pull_units_per_second: Lv::plain(&PUDGE_DISMEMBER.values[3]),
+    pull_distance_limit: Lv::plain(&PUDGE_DISMEMBER.values[4]),
+    animation_rate: Lv::plain(&PUDGE_DISMEMBER.values[5]),
+    ability_channel_time: Lv::new(
+        &PUDGE_DISMEMBER.values[6],
+        &[R::talent(5, "special_bonus_unique_pudge_6")],
+    ),
+    shard_regen_pct: Lv::new(&PUDGE_DISMEMBER.values[7], &[R::Shard]),
+    order_lock_duration: Lv::new(&PUDGE_DISMEMBER.values[8], &[R::Shard]),
+    shard_cast_range: Lv::new(&PUDGE_DISMEMBER.values[9], &[R::Shard]),
+    gluttony_strength_bonus: Lv::plain(&PUDGE_DISMEMBER.values[10]),
+    glutton_strength_stack_duration: Lv::plain(&PUDGE_DISMEMBER.values[11]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_pudge`.

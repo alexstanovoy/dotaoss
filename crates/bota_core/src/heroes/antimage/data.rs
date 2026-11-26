@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_ANTIMAGE: HeroData = HeroData {
@@ -97,6 +97,39 @@ pub const ANTIMAGE_MANA_BREAK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ANTIMAGE_MANA_BREAK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AntimageManaBreakValues {
+    /// `percent_damage_per_burn`.
+    pub percent_damage_per_burn: Lv,
+    /// `mana_per_hit`.
+    pub mana_per_hit: Lv,
+    /// `mana_per_hit_pct`.
+    pub mana_per_hit_pct: Lv,
+    /// `illusion_percentage`.
+    pub illusion_percentage: Lv,
+    /// `empowered_max_burn_pct`.
+    pub empowered_max_burn_pct: Lv,
+    /// `empowered_mana_break_debuff_duration`.
+    pub empowered_mana_break_debuff_duration: Lv,
+}
+
+/// The values of [`ANTIMAGE_MANA_BREAK`].
+pub const ANTIMAGE_MANA_BREAK_V: AntimageManaBreakValues = AntimageManaBreakValues {
+    percent_damage_per_burn: Lv::new(
+        &ANTIMAGE_MANA_BREAK.values[0],
+        &[R::talent(
+            0,
+            "special_bonus_unique_antimage_mana_break_damage",
+        )],
+    ),
+    mana_per_hit: Lv::plain(&ANTIMAGE_MANA_BREAK.values[1]),
+    mana_per_hit_pct: Lv::new(&ANTIMAGE_MANA_BREAK.values[2], &[R::Scepter]),
+    illusion_percentage: Lv::plain(&ANTIMAGE_MANA_BREAK.values[3]),
+    empowered_max_burn_pct: Lv::new(&ANTIMAGE_MANA_BREAK.values[4], &[R::Scepter]),
+    empowered_mana_break_debuff_duration: Lv::new(&ANTIMAGE_MANA_BREAK.values[5], &[R::Scepter]),
+};
+
 pub const ANTIMAGE_BLINK: AbilityData = AbilityData {
     key: "antimage_blink",
     behavior: B::POINT.and(B::ROOT_DISABLES).and(B::OVERSHOOT),
@@ -148,6 +181,39 @@ pub const ANTIMAGE_BLINK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ANTIMAGE_BLINK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AntimageBlinkValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `min_blink_range`.
+    pub min_blink_range: Lv,
+    /// `empowered_mana_break_duration`.
+    pub empowered_mana_break_duration: Lv,
+    /// `empowered_max_burn_pct_tooltip`.
+    pub empowered_max_burn_pct_tooltip: Lv,
+    /// `empowered_mana_break_debuff_duration_tooltip`.
+    pub empowered_mana_break_debuff_duration_tooltip: Lv,
+}
+
+/// The values of [`ANTIMAGE_BLINK`].
+pub const ANTIMAGE_BLINK_V: AntimageBlinkValues = AntimageBlinkValues {
+    ability_cooldown: Lv::new(
+        &ANTIMAGE_BLINK.values[0],
+        &[R::talent(7, "special_bonus_unique_antimage")],
+    ),
+    ability_cast_range: Lv::new(
+        &ANTIMAGE_BLINK.values[1],
+        &[R::talent(5, "special_bonus_unique_antimage_3")],
+    ),
+    min_blink_range: Lv::plain(&ANTIMAGE_BLINK.values[2]),
+    empowered_mana_break_duration: Lv::new(&ANTIMAGE_BLINK.values[3], &[R::Scepter]),
+    empowered_max_burn_pct_tooltip: Lv::new(&ANTIMAGE_BLINK.values[4], &[R::Scepter]),
+    empowered_mana_break_debuff_duration_tooltip: Lv::new(&ANTIMAGE_BLINK.values[5], &[R::Scepter]),
+};
+
 pub const ANTIMAGE_COUNTERSPELL: AbilityData = AbilityData {
     key: "antimage_counterspell",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
@@ -182,6 +248,51 @@ pub const ANTIMAGE_COUNTERSPELL: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`ANTIMAGE_COUNTERSPELL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AntimageCounterspellValues {
+    /// `magic_resistance`.
+    pub magic_resistance: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `duration_illusion`.
+    pub duration_illusion: Lv,
+    /// `outgoing_damage`.
+    pub outgoing_damage: Lv,
+    /// `incoming_damage`.
+    pub incoming_damage: Lv,
+    /// `does_reflect`.
+    pub does_reflect: Lv,
+    /// `reflected_spell_amp`.
+    pub reflected_spell_amp: Lv,
+    /// `heal_pct`.
+    pub heal_pct: Lv,
+    /// `reflected_debuff_duration_pct`.
+    pub reflected_debuff_duration_pct: Lv,
+}
+
+/// The values of [`ANTIMAGE_COUNTERSPELL`].
+pub const ANTIMAGE_COUNTERSPELL_V: AntimageCounterspellValues = AntimageCounterspellValues {
+    magic_resistance: Lv::new(
+        &ANTIMAGE_COUNTERSPELL.values[0],
+        &[R::talent(2, "special_bonus_unique_antimage_4")],
+    ),
+    duration: Lv::plain(&ANTIMAGE_COUNTERSPELL.values[1]),
+    duration_illusion: Lv::plain(&ANTIMAGE_COUNTERSPELL.values[2]),
+    outgoing_damage: Lv::plain(&ANTIMAGE_COUNTERSPELL.values[3]),
+    incoming_damage: Lv::plain(&ANTIMAGE_COUNTERSPELL.values[4]),
+    does_reflect: Lv::plain(&ANTIMAGE_COUNTERSPELL.values[5]),
+    reflected_spell_amp: Lv::plain(&ANTIMAGE_COUNTERSPELL.values[6]),
+    heal_pct: Lv::plain(&ANTIMAGE_COUNTERSPELL.values[7]),
+    reflected_debuff_duration_pct: Lv::new(
+        &ANTIMAGE_COUNTERSPELL.values[8],
+        &[R::talent(
+            1,
+            "special_bonus_unique_antimage_counterspell_reflect_duration",
+        )],
+    ),
 };
 
 pub const ANTIMAGE_PERSECTUR: AbilityData = AbilityData {
@@ -228,6 +339,42 @@ pub const ANTIMAGE_PERSECTUR: AbilityData = AbilityData {
         V::plain("zero_tooltip", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`ANTIMAGE_PERSECTUR`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AntimagePersecturValues {
+    /// `move_slow_min`.
+    pub move_slow_min: Lv,
+    /// `move_slow_max`.
+    pub move_slow_max: Lv,
+    /// `mana_threshold`.
+    pub mana_threshold: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `zero_tooltip`.
+    pub zero_tooltip: Lv,
+}
+
+/// The values of [`ANTIMAGE_PERSECTUR`].
+pub const ANTIMAGE_PERSECTUR_V: AntimagePersecturValues = AntimagePersecturValues {
+    move_slow_min: Lv::new(
+        &ANTIMAGE_PERSECTUR.values[0],
+        &[
+            R::HeroLevel,
+            R::talent(3, "special_bonus_unique_antimage_5"),
+        ],
+    ),
+    move_slow_max: Lv::new(
+        &ANTIMAGE_PERSECTUR.values[1],
+        &[
+            R::HeroLevel,
+            R::talent(3, "special_bonus_unique_antimage_5"),
+        ],
+    ),
+    mana_threshold: Lv::plain(&ANTIMAGE_PERSECTUR.values[2]),
+    slow_duration: Lv::plain(&ANTIMAGE_PERSECTUR.values[3]),
+    zero_tooltip: Lv::plain(&ANTIMAGE_PERSECTUR.values[4]),
 };
 
 pub const ANTIMAGE_MANA_VOID: AbilityData = AbilityData {
@@ -280,6 +427,54 @@ pub const ANTIMAGE_MANA_VOID: AbilityData = AbilityData {
         V::plain("linger_duration", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`ANTIMAGE_MANA_VOID`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AntimageManaVoidValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `mana_void_damage_per_mana`.
+    pub mana_void_damage_per_mana: Lv,
+    /// `mana_void_ministun`.
+    pub mana_void_ministun: Lv,
+    /// `mana_void_aoe_radius`.
+    pub mana_void_aoe_radius: Lv,
+    /// `thirst_enabled`.
+    pub thirst_enabled: Lv,
+    /// `thirst_range`.
+    pub thirst_range: Lv,
+    /// `threshold_pct`.
+    pub threshold_pct: Lv,
+    /// `min_bonus_pct`.
+    pub min_bonus_pct: Lv,
+    /// `max_bonus_pct`.
+    pub max_bonus_pct: Lv,
+    /// `bonus_attack_damage`.
+    pub bonus_attack_damage: Lv,
+    /// `linger_duration`.
+    pub linger_duration: Lv,
+}
+
+/// The values of [`ANTIMAGE_MANA_VOID`].
+pub const ANTIMAGE_MANA_VOID_V: AntimageManaVoidValues = AntimageManaVoidValues {
+    ability_cooldown: Lv::new(
+        &ANTIMAGE_MANA_VOID.values[0],
+        &[R::talent(6, "special_bonus_unique_antimage_2")],
+    ),
+    mana_void_damage_per_mana: Lv::plain(&ANTIMAGE_MANA_VOID.values[1]),
+    mana_void_ministun: Lv::new(
+        &ANTIMAGE_MANA_VOID.values[2],
+        &[R::talent(4, "special_bonus_unique_antimage_8")],
+    ),
+    mana_void_aoe_radius: Lv::plain(&ANTIMAGE_MANA_VOID.values[3]),
+    thirst_enabled: Lv::plain(&ANTIMAGE_MANA_VOID.values[4]),
+    thirst_range: Lv::plain(&ANTIMAGE_MANA_VOID.values[5]),
+    threshold_pct: Lv::plain(&ANTIMAGE_MANA_VOID.values[6]),
+    min_bonus_pct: Lv::plain(&ANTIMAGE_MANA_VOID.values[7]),
+    max_bonus_pct: Lv::plain(&ANTIMAGE_MANA_VOID.values[8]),
+    bonus_attack_damage: Lv::plain(&ANTIMAGE_MANA_VOID.values[9]),
+    linger_duration: Lv::plain(&ANTIMAGE_MANA_VOID.values[10]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_antimage`.

@@ -1,6 +1,6 @@
 //! Riki: his numbers, his body, his abilities, his talents and his formulas.
 
-pub(crate) mod data;
+pub mod data;
 pub mod formulas;
 pub mod kit;
 pub mod numbers;

@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_SPECTRE: HeroData = HeroData {
@@ -104,6 +104,60 @@ pub const SPECTRE_SPECTRAL_DAGGER: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECTRE_SPECTRAL_DAGGER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpectreSpectralDaggerValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `bonus_movespeed`.
+    pub bonus_movespeed: Lv,
+    /// `dagger_path_duration`.
+    pub dagger_path_duration: Lv,
+    /// `hero_path_duration`.
+    pub hero_path_duration: Lv,
+    /// `buff_persistence`.
+    pub buff_persistence: Lv,
+    /// `dagger_radius`.
+    pub dagger_radius: Lv,
+    /// `path_radius`.
+    pub path_radius: Lv,
+    /// `vision_radius`.
+    pub vision_radius: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `dagger_grace_period`.
+    pub dagger_grace_period: Lv,
+    /// `applies_desolate`.
+    pub applies_desolate: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`SPECTRE_SPECTRAL_DAGGER`].
+pub const SPECTRE_SPECTRAL_DAGGER_V: SpectreSpectralDaggerValues = SpectreSpectralDaggerValues {
+    damage: Lv::new(
+        &SPECTRE_SPECTRAL_DAGGER.values[0],
+        &[R::talent(2, "special_bonus_unique_spectre_6")],
+    ),
+    bonus_movespeed: Lv::new(
+        &SPECTRE_SPECTRAL_DAGGER.values[1],
+        &[R::talent(4, "special_bonus_unique_spectre_3")],
+    ),
+    dagger_path_duration: Lv::plain(&SPECTRE_SPECTRAL_DAGGER.values[2]),
+    hero_path_duration: Lv::plain(&SPECTRE_SPECTRAL_DAGGER.values[3]),
+    buff_persistence: Lv::plain(&SPECTRE_SPECTRAL_DAGGER.values[4]),
+    dagger_radius: Lv::plain(&SPECTRE_SPECTRAL_DAGGER.values[5]),
+    path_radius: Lv::plain(&SPECTRE_SPECTRAL_DAGGER.values[6]),
+    vision_radius: Lv::plain(&SPECTRE_SPECTRAL_DAGGER.values[7]),
+    speed: Lv::plain(&SPECTRE_SPECTRAL_DAGGER.values[8]),
+    dagger_grace_period: Lv::plain(&SPECTRE_SPECTRAL_DAGGER.values[9]),
+    applies_desolate: Lv::plain(&SPECTRE_SPECTRAL_DAGGER.values[10]),
+    ability_cooldown: Lv::new(
+        &SPECTRE_SPECTRAL_DAGGER.values[11],
+        &[R::talent(1, "special_bonus_unique_spectre")],
+    ),
+};
+
 pub const SPECTRE_SHADOW_STEP: AbilityData = AbilityData {
     key: "spectre_shadow_step",
     behavior: B::UNIT_TARGET.and(B::AOE),
@@ -143,6 +197,42 @@ pub const SPECTRE_SHADOW_STEP: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECTRE_SHADOW_STEP`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpectreShadowStepValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `illusion_damage_incoming`.
+    pub illusion_damage_incoming: Lv,
+    /// `tooltip_illusion_total_damage_incoming`.
+    pub tooltip_illusion_total_damage_incoming: Lv,
+    /// `illusion_outgoing_damage`.
+    pub illusion_outgoing_damage: Lv,
+    /// `illusion_effectiveness`.
+    pub illusion_effectiveness: Lv,
+    /// `move_speed`.
+    pub move_speed: Lv,
+    /// `bonus_move_speed_illusion_pct`.
+    pub bonus_move_speed_illusion_pct: Lv,
+}
+
+/// The values of [`SPECTRE_SHADOW_STEP`].
+pub const SPECTRE_SHADOW_STEP_V: SpectreShadowStepValues = SpectreShadowStepValues {
+    duration: Lv::new(
+        &SPECTRE_SHADOW_STEP.values[0],
+        &[R::talent(
+            3,
+            "special_bonus_unique_spectre_shadow_step_duration",
+        )],
+    ),
+    illusion_damage_incoming: Lv::plain(&SPECTRE_SHADOW_STEP.values[1]),
+    tooltip_illusion_total_damage_incoming: Lv::plain(&SPECTRE_SHADOW_STEP.values[2]),
+    illusion_outgoing_damage: Lv::plain(&SPECTRE_SHADOW_STEP.values[3]),
+    illusion_effectiveness: Lv::plain(&SPECTRE_SHADOW_STEP.values[4]),
+    move_speed: Lv::plain(&SPECTRE_SHADOW_STEP.values[5]),
+    bonus_move_speed_illusion_pct: Lv::plain(&SPECTRE_SHADOW_STEP.values[6]),
+};
+
 pub const SPECTRE_DISPERSION: AbilityData = AbilityData {
     key: "spectre_dispersion",
     behavior: B::PASSIVE,
@@ -180,6 +270,39 @@ pub const SPECTRE_DISPERSION: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECTRE_DISPERSION`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpectreDispersionValues {
+    /// `damage_reflection_pct`.
+    pub damage_reflection_pct: Lv,
+    /// `min_radius`.
+    pub min_radius: Lv,
+    /// `max_radius`.
+    pub max_radius: Lv,
+    /// `activation_cooldown`.
+    pub activation_cooldown: Lv,
+    /// `activation_manacost`.
+    pub activation_manacost: Lv,
+    /// `activation_bonus_pct`.
+    pub activation_bonus_pct: Lv,
+    /// `activation_duration`.
+    pub activation_duration: Lv,
+}
+
+/// The values of [`SPECTRE_DISPERSION`].
+pub const SPECTRE_DISPERSION_V: SpectreDispersionValues = SpectreDispersionValues {
+    damage_reflection_pct: Lv::new(
+        &SPECTRE_DISPERSION.values[0],
+        &[R::talent(6, "special_bonus_unique_spectre_5")],
+    ),
+    min_radius: Lv::plain(&SPECTRE_DISPERSION.values[1]),
+    max_radius: Lv::plain(&SPECTRE_DISPERSION.values[2]),
+    activation_cooldown: Lv::new(&SPECTRE_DISPERSION.values[3], &[R::Shard]),
+    activation_manacost: Lv::new(&SPECTRE_DISPERSION.values[4], &[R::Shard]),
+    activation_bonus_pct: Lv::new(&SPECTRE_DISPERSION.values[5], &[R::Shard]),
+    activation_duration: Lv::new(&SPECTRE_DISPERSION.values[6], &[R::Shard]),
+};
+
 pub const SPECTRE_REALITY: AbilityData = AbilityData {
     key: "spectre_reality",
     behavior: B::NOT_LEARNABLE.and(B::POINT).and(B::ROOT_DISABLES),
@@ -197,6 +320,27 @@ pub const SPECTRE_REALITY: AbilityData = AbilityData {
         V::plain("min_speed", &[D::of("1500")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPECTRE_REALITY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpectreRealityValues {
+    /// `cast_dagger_on_target`.
+    pub cast_dagger_on_target: Lv,
+    /// `may_target_shadow_step`.
+    pub may_target_shadow_step: Lv,
+    /// `travel_time`.
+    pub travel_time: Lv,
+    /// `min_speed`.
+    pub min_speed: Lv,
+}
+
+/// The values of [`SPECTRE_REALITY`].
+pub const SPECTRE_REALITY_V: SpectreRealityValues = SpectreRealityValues {
+    cast_dagger_on_target: Lv::new(&SPECTRE_REALITY.values[0], &[R::Shard]),
+    may_target_shadow_step: Lv::plain(&SPECTRE_REALITY.values[1]),
+    travel_time: Lv::plain(&SPECTRE_REALITY.values[2]),
+    min_speed: Lv::plain(&SPECTRE_REALITY.values[3]),
 };
 
 pub const SPECTRE_DESOLATE: AbilityData = AbilityData {
@@ -230,6 +374,30 @@ pub const SPECTRE_DESOLATE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPECTRE_DESOLATE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpectreDesolateValues {
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `illusion_damage_outgoing`.
+    pub illusion_damage_outgoing: Lv,
+}
+
+/// The values of [`SPECTRE_DESOLATE`].
+pub const SPECTRE_DESOLATE_V: SpectreDesolateValues = SpectreDesolateValues {
+    bonus_damage: Lv::new(
+        &SPECTRE_DESOLATE.values[0],
+        &[R::HeroLevel, R::talent(0, "special_bonus_unique_spectre_2")],
+    ),
+    radius: Lv::plain(&SPECTRE_DESOLATE.values[1]),
+    illusion_damage_outgoing: Lv::new(
+        &SPECTRE_DESOLATE.values[2],
+        &[R::talent(7, "special_bonus_unique_spectre_4")],
+    ),
 };
 
 pub const SPECTRE_HAUNT: AbilityData = AbilityData {
@@ -282,6 +450,54 @@ pub const SPECTRE_HAUNT: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPECTRE_HAUNT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpectreHauntValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `scepter_cooldown_reduction_tooltip`.
+    pub scepter_cooldown_reduction_tooltip: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `illusion_damage_outgoing`.
+    pub illusion_damage_outgoing: Lv,
+    /// `illusion_effectiveness`.
+    pub illusion_effectiveness: Lv,
+    /// `tooltip_outgoing`.
+    pub tooltip_outgoing: Lv,
+    /// `illusion_damage_incoming`.
+    pub illusion_damage_incoming: Lv,
+    /// `tooltip_illusion_total_damage_incoming`.
+    pub tooltip_illusion_total_damage_incoming: Lv,
+    /// `attack_delay`.
+    pub attack_delay: Lv,
+    /// `destroy_if_target_is_dead`.
+    pub destroy_if_target_is_dead: Lv,
+    /// `fear_duration`.
+    pub fear_duration: Lv,
+    /// `fear_aoe`.
+    pub fear_aoe: Lv,
+    /// `fear_movespeed_slow`.
+    pub fear_movespeed_slow: Lv,
+}
+
+/// The values of [`SPECTRE_HAUNT`].
+pub const SPECTRE_HAUNT_V: SpectreHauntValues = SpectreHauntValues {
+    ability_cooldown: Lv::new(&SPECTRE_HAUNT.values[0], &[R::Scepter]),
+    scepter_cooldown_reduction_tooltip: Lv::plain(&SPECTRE_HAUNT.values[1]),
+    duration: Lv::plain(&SPECTRE_HAUNT.values[2]),
+    illusion_damage_outgoing: Lv::plain(&SPECTRE_HAUNT.values[3]),
+    illusion_effectiveness: Lv::plain(&SPECTRE_HAUNT.values[4]),
+    tooltip_outgoing: Lv::plain(&SPECTRE_HAUNT.values[5]),
+    illusion_damage_incoming: Lv::plain(&SPECTRE_HAUNT.values[6]),
+    tooltip_illusion_total_damage_incoming: Lv::plain(&SPECTRE_HAUNT.values[7]),
+    attack_delay: Lv::plain(&SPECTRE_HAUNT.values[8]),
+    destroy_if_target_is_dead: Lv::plain(&SPECTRE_HAUNT.values[9]),
+    fear_duration: Lv::new(&SPECTRE_HAUNT.values[10], &[R::Scepter]),
+    fear_aoe: Lv::new(&SPECTRE_HAUNT.values[11], &[R::Scepter]),
+    fear_movespeed_slow: Lv::new(&SPECTRE_HAUNT.values[12], &[R::Scepter]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_spectre`.

@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_TREANT: HeroData = HeroData {
@@ -98,6 +98,45 @@ pub const TREANT_NATURES_GRASP: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TREANT_NATURES_GRASP`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TreantNaturesGraspValues {
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `creep_penalty`.
+    pub creep_penalty: Lv,
+    /// `movement_slow`.
+    pub movement_slow: Lv,
+    /// `vines_duration`.
+    pub vines_duration: Lv,
+    /// `creation_interval`.
+    pub creation_interval: Lv,
+    /// `initial_latch_delay`.
+    pub initial_latch_delay: Lv,
+    /// `vine_spawn_interval`.
+    pub vine_spawn_interval: Lv,
+    /// `latch_range`.
+    pub latch_range: Lv,
+    /// `latch_vision`.
+    pub latch_vision: Lv,
+}
+
+/// The values of [`TREANT_NATURES_GRASP`].
+pub const TREANT_NATURES_GRASP_V: TreantNaturesGraspValues = TreantNaturesGraspValues {
+    damage_per_second: Lv::new(
+        &TREANT_NATURES_GRASP.values[0],
+        &[R::talent(2, "special_bonus_unique_treant_9")],
+    ),
+    creep_penalty: Lv::plain(&TREANT_NATURES_GRASP.values[1]),
+    movement_slow: Lv::plain(&TREANT_NATURES_GRASP.values[2]),
+    vines_duration: Lv::plain(&TREANT_NATURES_GRASP.values[3]),
+    creation_interval: Lv::plain(&TREANT_NATURES_GRASP.values[4]),
+    initial_latch_delay: Lv::plain(&TREANT_NATURES_GRASP.values[5]),
+    vine_spawn_interval: Lv::plain(&TREANT_NATURES_GRASP.values[6]),
+    latch_range: Lv::plain(&TREANT_NATURES_GRASP.values[7]),
+    latch_vision: Lv::plain(&TREANT_NATURES_GRASP.values[8]),
+};
+
 pub const TREANT_LEECH_SEED: AbilityData = AbilityData {
     key: "treant_leech_seed",
     behavior: B::UNIT_TARGET.and(B::AUTOCAST).and(B::ATTACK),
@@ -141,6 +180,54 @@ pub const TREANT_LEECH_SEED: AbilityData = AbilityData {
         V::plain("projectile_speed", &[D::of("450")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`TREANT_LEECH_SEED`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TreantLeechSeedValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `movement_slow`.
+    pub movement_slow: Lv,
+    /// `flat_heal`.
+    pub flat_heal: Lv,
+    /// `leech_heal`.
+    pub leech_heal: Lv,
+    /// `leech_damage`.
+    pub leech_damage: Lv,
+    /// `max_heal_units`.
+    pub max_heal_units: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `healing_pulse_count`.
+    pub healing_pulse_count: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+}
+
+/// The values of [`TREANT_LEECH_SEED`].
+pub const TREANT_LEECH_SEED_V: TreantLeechSeedValues = TreantLeechSeedValues {
+    duration: Lv::plain(&TREANT_LEECH_SEED.values[0]),
+    movement_slow: Lv::plain(&TREANT_LEECH_SEED.values[1]),
+    flat_heal: Lv::plain(&TREANT_LEECH_SEED.values[2]),
+    leech_heal: Lv::new(
+        &TREANT_LEECH_SEED.values[3],
+        &[R::talent(3, "special_bonus_unique_treant_3")],
+    ),
+    leech_damage: Lv::new(
+        &TREANT_LEECH_SEED.values[4],
+        &[R::talent(4, "special_bonus_unique_treant_2")],
+    ),
+    max_heal_units: Lv::plain(&TREANT_LEECH_SEED.values[5]),
+    radius: Lv::plain(&TREANT_LEECH_SEED.values[6]),
+    ability_cooldown: Lv::new(
+        &TREANT_LEECH_SEED.values[7],
+        &[R::talent(7, "special_bonus_unique_treant_14")],
+    ),
+    healing_pulse_count: Lv::plain(&TREANT_LEECH_SEED.values[8]),
+    projectile_speed: Lv::plain(&TREANT_LEECH_SEED.values[9]),
 };
 
 pub const TREANT_LIVING_ARMOR: AbilityData = AbilityData {
@@ -189,6 +276,45 @@ pub const TREANT_LIVING_ARMOR: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TREANT_LIVING_ARMOR`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TreantLivingArmorValues {
+    /// `heal_per_second`.
+    pub heal_per_second: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `aoe_radius`.
+    pub aoe_radius: Lv,
+    /// `damage_block_base`.
+    pub damage_block_base: Lv,
+    /// `passive_reset_cd`.
+    pub passive_reset_cd: Lv,
+    /// `damage_block_loss`.
+    pub damage_block_loss: Lv,
+    /// `damage_block_threshold`.
+    pub damage_block_threshold: Lv,
+}
+
+/// The values of [`TREANT_LIVING_ARMOR`].
+pub const TREANT_LIVING_ARMOR_V: TreantLivingArmorValues = TreantLivingArmorValues {
+    heal_per_second: Lv::plain(&TREANT_LIVING_ARMOR.values[0]),
+    duration: Lv::new(
+        &TREANT_LIVING_ARMOR.values[1],
+        &[R::talent(1, "special_bonus_unique_treant_8")],
+    ),
+    aoe_radius: Lv::new(
+        &TREANT_LIVING_ARMOR.values[2],
+        &[R::talent(6, "special_bonus_unique_treant_7")],
+    ),
+    damage_block_base: Lv::new(
+        &TREANT_LIVING_ARMOR.values[3],
+        &[R::talent(5, "special_bonus_unique_treant_13")],
+    ),
+    passive_reset_cd: Lv::new(&TREANT_LIVING_ARMOR.values[4], &[R::Shard]),
+    damage_block_loss: Lv::plain(&TREANT_LIVING_ARMOR.values[5]),
+    damage_block_threshold: Lv::plain(&TREANT_LIVING_ARMOR.values[6]),
+};
+
 pub const TREANT_EYES_IN_THE_FOREST: AbilityData = AbilityData {
     key: "treant_eyes_in_the_forest",
     behavior: B::UNIT_TARGET
@@ -209,6 +335,33 @@ pub const TREANT_EYES_IN_THE_FOREST: AbilityData = AbilityData {
         V::plain("AbilityChargeRestoreTime", &[D::of("135")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`TREANT_EYES_IN_THE_FOREST`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TreantEyesInTheForestValues {
+    /// `vision_aoe`.
+    pub vision_aoe: Lv,
+    /// `hits_to_kill`.
+    pub hits_to_kill: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `max_eyes`.
+    pub max_eyes: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+}
+
+/// The values of [`TREANT_EYES_IN_THE_FOREST`].
+pub const TREANT_EYES_IN_THE_FOREST_V: TreantEyesInTheForestValues = TreantEyesInTheForestValues {
+    vision_aoe: Lv::plain(&TREANT_EYES_IN_THE_FOREST.values[0]),
+    hits_to_kill: Lv::plain(&TREANT_EYES_IN_THE_FOREST.values[1]),
+    duration: Lv::plain(&TREANT_EYES_IN_THE_FOREST.values[2]),
+    max_eyes: Lv::plain(&TREANT_EYES_IN_THE_FOREST.values[3]),
+    ability_charges: Lv::plain(&TREANT_EYES_IN_THE_FOREST.values[4]),
+    ability_charge_restore_time: Lv::plain(&TREANT_EYES_IN_THE_FOREST.values[5]),
 };
 
 pub const TREANT_NATURES_GUISE: AbilityData = AbilityData {
@@ -251,6 +404,48 @@ pub const TREANT_NATURES_GUISE: AbilityData = AbilityData {
         V::plain("shard_cooldown", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`TREANT_NATURES_GUISE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TreantNaturesGuiseValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `grace_time`.
+    pub grace_time: Lv,
+    /// `cooldown_time`.
+    pub cooldown_time: Lv,
+    /// `movement_bonus`.
+    pub movement_bonus: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `shard_root_time`.
+    pub shard_root_time: Lv,
+    /// `shard_by_tree_root_time`.
+    pub shard_by_tree_root_time: Lv,
+    /// `shard_damage`.
+    pub shard_damage: Lv,
+    /// `attack_damage_pct`.
+    pub attack_damage_pct: Lv,
+    /// `shard_cooldown`.
+    pub shard_cooldown: Lv,
+}
+
+/// The values of [`TREANT_NATURES_GUISE`].
+pub const TREANT_NATURES_GUISE_V: TreantNaturesGuiseValues = TreantNaturesGuiseValues {
+    radius: Lv::plain(&TREANT_NATURES_GUISE.values[0]),
+    grace_time: Lv::plain(&TREANT_NATURES_GUISE.values[1]),
+    cooldown_time: Lv::plain(&TREANT_NATURES_GUISE.values[2]),
+    movement_bonus: Lv::new(
+        &TREANT_NATURES_GUISE.values[3],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_treant_12")],
+    ),
+    ability_cooldown: Lv::new(&TREANT_NATURES_GUISE.values[4], &[R::HeroLevel]),
+    shard_root_time: Lv::plain(&TREANT_NATURES_GUISE.values[5]),
+    shard_by_tree_root_time: Lv::plain(&TREANT_NATURES_GUISE.values[6]),
+    shard_damage: Lv::plain(&TREANT_NATURES_GUISE.values[7]),
+    attack_damage_pct: Lv::plain(&TREANT_NATURES_GUISE.values[8]),
+    shard_cooldown: Lv::plain(&TREANT_NATURES_GUISE.values[9]),
 };
 
 pub const TREANT_OVERGROWTH: AbilityData = AbilityData {
@@ -306,6 +501,45 @@ pub const TREANT_OVERGROWTH: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`TREANT_OVERGROWTH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TreantOvergrowthValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `undispellable`.
+    pub undispellable: Lv,
+    /// `bloom_duration`.
+    pub bloom_duration: Lv,
+    /// `strength_bonus`.
+    pub strength_bonus: Lv,
+    /// `splash_pct`.
+    pub splash_pct: Lv,
+    /// `splash_radius`.
+    pub splash_radius: Lv,
+    /// `movement_speed`.
+    pub movement_speed: Lv,
+}
+
+/// The values of [`TREANT_OVERGROWTH`].
+pub const TREANT_OVERGROWTH_V: TreantOvergrowthValues = TreantOvergrowthValues {
+    duration: Lv::plain(&TREANT_OVERGROWTH.values[0]),
+    radius: Lv::plain(&TREANT_OVERGROWTH.values[1]),
+    damage: Lv::plain(&TREANT_OVERGROWTH.values[2]),
+    ability_cooldown: Lv::new(&TREANT_OVERGROWTH.values[3], &[R::Scepter]),
+    undispellable: Lv::plain(&TREANT_OVERGROWTH.values[4]),
+    bloom_duration: Lv::new(&TREANT_OVERGROWTH.values[5], &[R::Scepter]),
+    strength_bonus: Lv::new(&TREANT_OVERGROWTH.values[6], &[R::Scepter]),
+    splash_pct: Lv::new(&TREANT_OVERGROWTH.values[7], &[R::Scepter]),
+    splash_radius: Lv::new(&TREANT_OVERGROWTH.values[8], &[R::Scepter]),
+    movement_speed: Lv::new(&TREANT_OVERGROWTH.values[9], &[R::Scepter]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_treant`.

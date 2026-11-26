@@ -752,6 +752,9 @@ pub const fn ability_from_data(id: AbilityId, data: &'static AbilityData) -> Abi
         root_disables,
         alt_cast,
         point_or_unit,
+        target_team: data.target_team,
+        target_types: data.target_types,
+        target_flags: data.target_flags,
         ..BARE_ABILITY
     }
 }

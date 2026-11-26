@@ -4,6 +4,7 @@
 use bota_proto::ItemId;
 
 use crate::rules;
+use crate::{TargetFlags, TargetTeam, UnitTargets};
 
 /// A number as Dota's scripts write it, in thousandths: `Dec::of("0.25")` is 250.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -253,6 +254,12 @@ pub struct ItemData {
     pub potency: &'static [&'static str],
     /// `AbilitySharedCooldown`: the cooldown it shares with every item naming the same one.
     pub shared_cooldown: Option<&'static str>,
+    /// `AbilityUnitTargetTeam`: whose units the item is aimed at.
+    pub target_team: Option<TargetTeam>,
+    /// `AbilityUnitTargetType`: which kinds of unit the item is aimed at.
+    pub target_types: UnitTargets,
+    /// `AbilityUnitTargetFlags`: the extra conditions a unit must meet to be aimed at.
+    pub target_flags: TargetFlags,
     /// `AbilityValues`: each a number a level, by Dota's key.
     pub values: &'static [(&'static str, &'static [Dec])],
 }
@@ -313,6 +320,9 @@ impl ItemData {
         aoe: &[],
         potency: &[],
         shared_cooldown: None,
+        target_team: None,
+        target_types: UnitTargets::NONE,
+        target_flags: TargetFlags::NONE,
         values: &[],
     };
 

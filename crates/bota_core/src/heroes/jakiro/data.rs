@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_JAKIRO: HeroData = HeroData {
@@ -120,6 +120,63 @@ pub const JAKIRO_DUAL_BREATH: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`JAKIRO_DUAL_BREATH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct JakiroDualBreathValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `start_radius`.
+    pub start_radius: Lv,
+    /// `end_radius`.
+    pub end_radius: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `fire_delay`.
+    pub fire_delay: Lv,
+    /// `burn_damage`.
+    pub burn_damage: Lv,
+    /// `slow_movement_speed_pct`.
+    pub slow_movement_speed_pct: Lv,
+    /// `slow_attack_speed_pct`.
+    pub slow_attack_speed_pct: Lv,
+    /// `speed_fire`.
+    pub speed_fire: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`JAKIRO_DUAL_BREATH`].
+pub const JAKIRO_DUAL_BREATH_V: JakiroDualBreathValues = JakiroDualBreathValues {
+    ability_cooldown: Lv::new(
+        &JAKIRO_DUAL_BREATH.values[0],
+        &[R::talent(
+            2,
+            "special_bonus_unique_jakiro_dualbreath_cooldown",
+        )],
+    ),
+    start_radius: Lv::plain(&JAKIRO_DUAL_BREATH.values[1]),
+    end_radius: Lv::plain(&JAKIRO_DUAL_BREATH.values[2]),
+    ability_cast_range: Lv::new(
+        &JAKIRO_DUAL_BREATH.values[3],
+        &[R::talent(7, "special_bonus_unique_jakiro_2")],
+    ),
+    speed: Lv::plain(&JAKIRO_DUAL_BREATH.values[4]),
+    fire_delay: Lv::plain(&JAKIRO_DUAL_BREATH.values[5]),
+    burn_damage: Lv::new(
+        &JAKIRO_DUAL_BREATH.values[6],
+        &[R::talent(7, "special_bonus_unique_jakiro_2")],
+    ),
+    slow_movement_speed_pct: Lv::plain(&JAKIRO_DUAL_BREATH.values[7]),
+    slow_attack_speed_pct: Lv::plain(&JAKIRO_DUAL_BREATH.values[8]),
+    speed_fire: Lv::plain(&JAKIRO_DUAL_BREATH.values[9]),
+    ability_damage: Lv::plain(&JAKIRO_DUAL_BREATH.values[10]),
+    ability_duration: Lv::plain(&JAKIRO_DUAL_BREATH.values[11]),
+};
+
 pub const JAKIRO_ICE_PATH: AbilityData = AbilityData {
     key: "jakiro_ice_path",
     behavior: B::POINT,
@@ -161,6 +218,51 @@ pub const JAKIRO_ICE_PATH: AbilityData = AbilityData {
         V::plain("AbilityDamage", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`JAKIRO_ICE_PATH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct JakiroIcePathValues {
+    /// `path_delay`.
+    pub path_delay: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `path_duration`.
+    pub path_duration: Lv,
+    /// `path_radius`.
+    pub path_radius: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `detonate_damage`.
+    pub detonate_damage: Lv,
+    /// `detonate_stun_duration`.
+    pub detonate_stun_duration: Lv,
+    /// `detonate_projectile_speed`.
+    pub detonate_projectile_speed: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+}
+
+/// The values of [`JAKIRO_ICE_PATH`].
+pub const JAKIRO_ICE_PATH_V: JakiroIcePathValues = JakiroIcePathValues {
+    path_delay: Lv::plain(&JAKIRO_ICE_PATH.values[0]),
+    stun_duration: Lv::new(
+        &JAKIRO_ICE_PATH.values[1],
+        &[R::talent(5, "special_bonus_unique_jakiro")],
+    ),
+    path_duration: Lv::new(
+        &JAKIRO_ICE_PATH.values[2],
+        &[R::talent(5, "special_bonus_unique_jakiro")],
+    ),
+    path_radius: Lv::plain(&JAKIRO_ICE_PATH.values[3]),
+    damage: Lv::new(
+        &JAKIRO_ICE_PATH.values[4],
+        &[R::talent(0, "special_bonus_unique_jakiro_6")],
+    ),
+    detonate_damage: Lv::plain(&JAKIRO_ICE_PATH.values[5]),
+    detonate_stun_duration: Lv::plain(&JAKIRO_ICE_PATH.values[6]),
+    detonate_projectile_speed: Lv::plain(&JAKIRO_ICE_PATH.values[7]),
+    ability_damage: Lv::plain(&JAKIRO_ICE_PATH.values[8]),
 };
 
 pub const JAKIRO_LIQUID_FIRE: AbilityData = AbilityData {
@@ -208,6 +310,48 @@ pub const JAKIRO_LIQUID_FIRE: AbilityData = AbilityData {
         V::plain("AbilityDuration", &[D::of("5")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`JAKIRO_LIQUID_FIRE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct JakiroLiquidFireValues {
+    /// `AbilityManaCost`.
+    pub ability_mana_cost: Lv,
+    /// `slow_attack_speed_pct`.
+    pub slow_attack_speed_pct: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `pct_health_damage`.
+    pub pct_health_damage: Lv,
+    /// `tick_rate`.
+    pub tick_rate: Lv,
+    /// `building_dmg_pct`.
+    pub building_dmg_pct: Lv,
+    /// `shares_cooldown`.
+    pub shares_cooldown: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`JAKIRO_LIQUID_FIRE`].
+pub const JAKIRO_LIQUID_FIRE_V: JakiroLiquidFireValues = JakiroLiquidFireValues {
+    ability_mana_cost: Lv::new(&JAKIRO_LIQUID_FIRE.values[0], &[R::Shard]),
+    slow_attack_speed_pct: Lv::new(
+        &JAKIRO_LIQUID_FIRE.values[1],
+        &[R::talent(1, "special_bonus_unique_jakiro_4")],
+    ),
+    radius: Lv::plain(&JAKIRO_LIQUID_FIRE.values[2]),
+    damage: Lv::plain(&JAKIRO_LIQUID_FIRE.values[3]),
+    pct_health_damage: Lv::new(
+        &JAKIRO_LIQUID_FIRE.values[4],
+        &[R::talent(6, "special_bonus_unique_jakiro_3")],
+    ),
+    tick_rate: Lv::plain(&JAKIRO_LIQUID_FIRE.values[5]),
+    building_dmg_pct: Lv::plain(&JAKIRO_LIQUID_FIRE.values[6]),
+    shares_cooldown: Lv::new(&JAKIRO_LIQUID_FIRE.values[7], &[R::Shard]),
+    ability_duration: Lv::plain(&JAKIRO_LIQUID_FIRE.values[8]),
 };
 
 pub const JAKIRO_LIQUID_ICE: AbilityData = AbilityData {
@@ -262,6 +406,45 @@ pub const JAKIRO_LIQUID_ICE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`JAKIRO_LIQUID_ICE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct JakiroLiquidIceValues {
+    /// `AbilityManaCost`.
+    pub ability_mana_cost: Lv,
+    /// `movement_slow`.
+    pub movement_slow: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `bonus_instance_damage_from_other_abilities`.
+    pub bonus_instance_damage_from_other_abilities: Lv,
+    /// `pct_health_damage`.
+    pub pct_health_damage: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `tick_rate`.
+    pub tick_rate: Lv,
+    /// `shares_cooldown`.
+    pub shares_cooldown: Lv,
+}
+
+/// The values of [`JAKIRO_LIQUID_ICE`].
+pub const JAKIRO_LIQUID_ICE_V: JakiroLiquidIceValues = JakiroLiquidIceValues {
+    ability_mana_cost: Lv::new(&JAKIRO_LIQUID_ICE.values[0], &[R::Shard]),
+    movement_slow: Lv::plain(&JAKIRO_LIQUID_ICE.values[1]),
+    damage: Lv::plain(&JAKIRO_LIQUID_ICE.values[2]),
+    bonus_instance_damage_from_other_abilities: Lv::plain(&JAKIRO_LIQUID_ICE.values[3]),
+    pct_health_damage: Lv::new(
+        &JAKIRO_LIQUID_ICE.values[4],
+        &[R::talent(6, "special_bonus_unique_jakiro_3")],
+    ),
+    duration: Lv::plain(&JAKIRO_LIQUID_ICE.values[5]),
+    radius: Lv::plain(&JAKIRO_LIQUID_ICE.values[6]),
+    tick_rate: Lv::plain(&JAKIRO_LIQUID_ICE.values[7]),
+    shares_cooldown: Lv::new(&JAKIRO_LIQUID_ICE.values[8], &[R::Shard]),
+};
+
 pub const JAKIRO_DOUBLE_TROUBLE: AbilityData = AbilityData {
     key: "jakiro_double_trouble",
     behavior: B::PASSIVE.and(B::NOT_LEARNABLE),
@@ -283,6 +466,21 @@ pub const JAKIRO_DOUBLE_TROUBLE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`JAKIRO_DOUBLE_TROUBLE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct JakiroDoubleTroubleValues {
+    /// `second_attack_delay`.
+    pub second_attack_delay: Lv,
+    /// `attack_damage_reduction`.
+    pub attack_damage_reduction: Lv,
+}
+
+/// The values of [`JAKIRO_DOUBLE_TROUBLE`].
+pub const JAKIRO_DOUBLE_TROUBLE_V: JakiroDoubleTroubleValues = JakiroDoubleTroubleValues {
+    second_attack_delay: Lv::plain(&JAKIRO_DOUBLE_TROUBLE.values[0]),
+    attack_damage_reduction: Lv::new(&JAKIRO_DOUBLE_TROUBLE.values[1], &[R::HeroLevel]),
 };
 
 pub const JAKIRO_MACROPYRE: AbilityData = AbilityData {
@@ -345,6 +543,51 @@ pub const JAKIRO_MACROPYRE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`JAKIRO_MACROPYRE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct JakiroMacropyreValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `path_width`.
+    pub path_width: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `burn_interval`.
+    pub burn_interval: Lv,
+    /// `linger_duration`.
+    pub linger_duration: Lv,
+    /// `pure_damage_type`.
+    pub pure_damage_type: Lv,
+    /// `pierces_magic_immunity`.
+    pub pierces_magic_immunity: Lv,
+    /// `ice_edge_path_radius`.
+    pub ice_edge_path_radius: Lv,
+    /// `ice_edge_path_offset`.
+    pub ice_edge_path_offset: Lv,
+    /// `ice_edge_linger_duration`.
+    pub ice_edge_linger_duration: Lv,
+    /// `ice_edge_movement_slow`.
+    pub ice_edge_movement_slow: Lv,
+}
+
+/// The values of [`JAKIRO_MACROPYRE`].
+pub const JAKIRO_MACROPYRE_V: JakiroMacropyreValues = JakiroMacropyreValues {
+    damage: Lv::new(
+        &JAKIRO_MACROPYRE.values[0],
+        &[R::talent(4, "special_bonus_unique_jakiro_7")],
+    ),
+    path_width: Lv::plain(&JAKIRO_MACROPYRE.values[1]),
+    duration: Lv::new(&JAKIRO_MACROPYRE.values[2], &[R::Scepter]),
+    burn_interval: Lv::plain(&JAKIRO_MACROPYRE.values[3]),
+    linger_duration: Lv::plain(&JAKIRO_MACROPYRE.values[4]),
+    pure_damage_type: Lv::new(&JAKIRO_MACROPYRE.values[5], &[R::Scepter]),
+    pierces_magic_immunity: Lv::new(&JAKIRO_MACROPYRE.values[6], &[R::Scepter]),
+    ice_edge_path_radius: Lv::new(&JAKIRO_MACROPYRE.values[7], &[R::Scepter]),
+    ice_edge_path_offset: Lv::new(&JAKIRO_MACROPYRE.values[8], &[R::Scepter]),
+    ice_edge_linger_duration: Lv::new(&JAKIRO_MACROPYRE.values[9], &[R::Scepter]),
+    ice_edge_movement_slow: Lv::new(&JAKIRO_MACROPYRE.values[10], &[R::Scepter]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_jakiro`.

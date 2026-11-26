@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_SLARK: HeroData = HeroData {
@@ -96,6 +96,45 @@ pub const SLARK_DARK_PACT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SLARK_DARK_PACT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SlarkDarkPactValues {
+    /// `delay`.
+    pub delay: Lv,
+    /// `pulse_duration`.
+    pub pulse_duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `total_damage`.
+    pub total_damage: Lv,
+    /// `total_pulses`.
+    pub total_pulses: Lv,
+    /// `pulse_interval`.
+    pub pulse_interval: Lv,
+    /// `self_damage_pct`.
+    pub self_damage_pct: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`SLARK_DARK_PACT`].
+pub const SLARK_DARK_PACT_V: SlarkDarkPactValues = SlarkDarkPactValues {
+    delay: Lv::plain(&SLARK_DARK_PACT.values[0]),
+    pulse_duration: Lv::plain(&SLARK_DARK_PACT.values[1]),
+    radius: Lv::plain(&SLARK_DARK_PACT.values[2]),
+    total_damage: Lv::new(
+        &SLARK_DARK_PACT.values[3],
+        &[R::talent(3, "special_bonus_unique_slark_2")],
+    ),
+    total_pulses: Lv::plain(&SLARK_DARK_PACT.values[4]),
+    pulse_interval: Lv::plain(&SLARK_DARK_PACT.values[5]),
+    self_damage_pct: Lv::plain(&SLARK_DARK_PACT.values[6]),
+    ability_cooldown: Lv::new(
+        &SLARK_DARK_PACT.values[7],
+        &[R::talent(1, "special_bonus_unique_slark_6")],
+    ),
+};
+
 pub const SLARK_POUNCE: AbilityData = AbilityData {
     key: "slark_pounce",
     behavior: B::NO_TARGET.and(B::ROOT_DISABLES),
@@ -144,6 +183,51 @@ pub const SLARK_POUNCE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SLARK_POUNCE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SlarkPounceValues {
+    /// `pounce_damage`.
+    pub pounce_damage: Lv,
+    /// `pounce_distance`.
+    pub pounce_distance: Lv,
+    /// `pounce_speed`.
+    pub pounce_speed: Lv,
+    /// `pounce_acceleration`.
+    pub pounce_acceleration: Lv,
+    /// `pounce_radius`.
+    pub pounce_radius: Lv,
+    /// `leash_duration`.
+    pub leash_duration: Lv,
+    /// `leash_radius`.
+    pub leash_radius: Lv,
+    /// `max_charges`.
+    pub max_charges: Lv,
+    /// `charge_restore_time`.
+    pub charge_restore_time: Lv,
+    /// `pounce_distance_scepter`.
+    pub pounce_distance_scepter: Lv,
+    /// `essence_stacks`.
+    pub essence_stacks: Lv,
+}
+
+/// The values of [`SLARK_POUNCE`].
+pub const SLARK_POUNCE_V: SlarkPounceValues = SlarkPounceValues {
+    pounce_damage: Lv::plain(&SLARK_POUNCE.values[0]),
+    pounce_distance: Lv::plain(&SLARK_POUNCE.values[1]),
+    pounce_speed: Lv::plain(&SLARK_POUNCE.values[2]),
+    pounce_acceleration: Lv::plain(&SLARK_POUNCE.values[3]),
+    pounce_radius: Lv::plain(&SLARK_POUNCE.values[4]),
+    leash_duration: Lv::new(
+        &SLARK_POUNCE.values[5],
+        &[R::talent(0, "special_bonus_unique_slark")],
+    ),
+    leash_radius: Lv::plain(&SLARK_POUNCE.values[6]),
+    max_charges: Lv::new(&SLARK_POUNCE.values[7], &[R::Scepter]),
+    charge_restore_time: Lv::new(&SLARK_POUNCE.values[8], &[R::Scepter]),
+    pounce_distance_scepter: Lv::new(&SLARK_POUNCE.values[9], &[R::Scepter]),
+    essence_stacks: Lv::plain(&SLARK_POUNCE.values[10]),
+};
+
 pub const SLARK_SALTWATER_SHIV: AbilityData = AbilityData {
     key: "slark_saltwater_shiv",
     behavior: B::UNIT_TARGET
@@ -184,6 +268,36 @@ pub const SLARK_SALTWATER_SHIV: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SLARK_SALTWATER_SHIV`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SlarkSaltwaterShivValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `agi_bonus_damage_factor`.
+    pub agi_bonus_damage_factor: Lv,
+    /// `base_health_rest_steal`.
+    pub base_health_rest_steal: Lv,
+    /// `health_rest_steal`.
+    pub health_rest_steal: Lv,
+    /// `regen_steal`.
+    pub regen_steal: Lv,
+    /// `ms_steal`.
+    pub ms_steal: Lv,
+    /// `melee_range_buffer`.
+    pub melee_range_buffer: Lv,
+}
+
+/// The values of [`SLARK_SALTWATER_SHIV`].
+pub const SLARK_SALTWATER_SHIV_V: SlarkSaltwaterShivValues = SlarkSaltwaterShivValues {
+    duration: Lv::plain(&SLARK_SALTWATER_SHIV.values[0]),
+    agi_bonus_damage_factor: Lv::plain(&SLARK_SALTWATER_SHIV.values[1]),
+    base_health_rest_steal: Lv::plain(&SLARK_SALTWATER_SHIV.values[2]),
+    health_rest_steal: Lv::plain(&SLARK_SALTWATER_SHIV.values[3]),
+    regen_steal: Lv::plain(&SLARK_SALTWATER_SHIV.values[4]),
+    ms_steal: Lv::plain(&SLARK_SALTWATER_SHIV.values[5]),
+    melee_range_buffer: Lv::plain(&SLARK_SALTWATER_SHIV.values[6]),
+};
+
 pub const SLARK_DEPTH_SHROUD: AbilityData = AbilityData {
     key: "slark_depth_shroud",
     behavior: B::POINT.and(B::AOE).and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
@@ -197,6 +311,21 @@ pub const SLARK_DEPTH_SHROUD: AbilityData = AbilityData {
         V::plain_aoe("radius", &[D::of("225")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SLARK_DEPTH_SHROUD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SlarkDepthShroudValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+}
+
+/// The values of [`SLARK_DEPTH_SHROUD`].
+pub const SLARK_DEPTH_SHROUD_V: SlarkDepthShroudValues = SlarkDepthShroudValues {
+    duration: Lv::plain(&SLARK_DEPTH_SHROUD.values[0]),
+    radius: Lv::plain(&SLARK_DEPTH_SHROUD.values[1]),
 };
 
 pub const SLARK_ESSENCE_SHIFT: AbilityData = AbilityData {
@@ -238,6 +367,36 @@ pub const SLARK_ESSENCE_SHIFT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SLARK_ESSENCE_SHIFT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SlarkEssenceShiftValues {
+    /// `agi_gain`.
+    pub agi_gain: Lv,
+    /// `stat_loss`.
+    pub stat_loss: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `steal_radius`.
+    pub steal_radius: Lv,
+    /// `max_stacks_per_hero`.
+    pub max_stacks_per_hero: Lv,
+}
+
+/// The values of [`SLARK_ESSENCE_SHIFT`].
+pub const SLARK_ESSENCE_SHIFT_V: SlarkEssenceShiftValues = SlarkEssenceShiftValues {
+    agi_gain: Lv::new(
+        &SLARK_ESSENCE_SHIFT.values[0],
+        &[R::talent(6, "special_bonus_unique_slark_5")],
+    ),
+    stat_loss: Lv::plain(&SLARK_ESSENCE_SHIFT.values[1]),
+    duration: Lv::new(
+        &SLARK_ESSENCE_SHIFT.values[2],
+        &[R::HeroLevel, R::talent(5, "special_bonus_unique_slark_4")],
+    ),
+    steal_radius: Lv::plain(&SLARK_ESSENCE_SHIFT.values[3]),
+    max_stacks_per_hero: Lv::plain(&SLARK_ESSENCE_SHIFT.values[4]),
+};
+
 pub const SLARK_SHADOW_DANCE: AbilityData = AbilityData {
     key: "slark_shadow_dance",
     behavior: B::IMMEDIATE.and(B::NO_TARGET),
@@ -271,6 +430,45 @@ pub const SLARK_SHADOW_DANCE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SLARK_SHADOW_DANCE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SlarkShadowDanceValues {
+    /// `bonus_movement_speed`.
+    pub bonus_movement_speed: Lv,
+    /// `bonus_regen`.
+    pub bonus_regen: Lv,
+    /// `activation_delay`.
+    pub activation_delay: Lv,
+    /// `neutral_disable`.
+    pub neutral_disable: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `fade_time`.
+    pub fade_time: Lv,
+    /// `attack_speed`.
+    pub attack_speed: Lv,
+}
+
+/// The values of [`SLARK_SHADOW_DANCE`].
+pub const SLARK_SHADOW_DANCE_V: SlarkShadowDanceValues = SlarkShadowDanceValues {
+    bonus_movement_speed: Lv::plain(&SLARK_SHADOW_DANCE.values[0]),
+    bonus_regen: Lv::new(
+        &SLARK_SHADOW_DANCE.values[1],
+        &[R::talent(2, "special_bonus_unique_slark_8")],
+    ),
+    activation_delay: Lv::plain(&SLARK_SHADOW_DANCE.values[2]),
+    neutral_disable: Lv::plain(&SLARK_SHADOW_DANCE.values[3]),
+    duration: Lv::new(
+        &SLARK_SHADOW_DANCE.values[4],
+        &[R::talent(7, "special_bonus_unique_slark_3")],
+    ),
+    fade_time: Lv::plain(&SLARK_SHADOW_DANCE.values[5]),
+    attack_speed: Lv::new(
+        &SLARK_SHADOW_DANCE.values[6],
+        &[R::talent(4, "special_bonus_unique_slark_7")],
+    ),
 };
 
 /// Every slotted ability row for `npc_dota_hero_slark`.

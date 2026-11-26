@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_NECROLYTE: HeroData = HeroData {
@@ -94,6 +94,36 @@ pub const NECROLYTE_DEATH_PULSE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`NECROLYTE_DEATH_PULSE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NecrolyteDeathPulseValues {
+    /// `area_of_effect`.
+    pub area_of_effect: Lv,
+    /// `heal`.
+    pub heal: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+}
+
+/// The values of [`NECROLYTE_DEATH_PULSE`].
+pub const NECROLYTE_DEATH_PULSE_V: NecrolyteDeathPulseValues = NecrolyteDeathPulseValues {
+    area_of_effect: Lv::plain(&NECROLYTE_DEATH_PULSE.values[0]),
+    heal: Lv::new(
+        &NECROLYTE_DEATH_PULSE.values[1],
+        &[R::talent(2, "special_bonus_unique_necrophos_4")],
+    ),
+    projectile_speed: Lv::plain(&NECROLYTE_DEATH_PULSE.values[2]),
+    ability_cooldown: Lv::new(
+        &NECROLYTE_DEATH_PULSE.values[3],
+        &[R::talent(6, "special_bonus_unique_necrophos")],
+    ),
+    ability_damage: Lv::plain(&NECROLYTE_DEATH_PULSE.values[4]),
+};
+
 pub const NECROLYTE_GHOST_SHROUD: AbilityData = AbilityData {
     key: "necrolyte_ghost_shroud",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
@@ -139,6 +169,45 @@ pub const NECROLYTE_GHOST_SHROUD: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`NECROLYTE_GHOST_SHROUD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NecrolyteGhostShroudValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `heal_bonus`.
+    pub heal_bonus: Lv,
+    /// `enemies_negative_heal_bonus_as_pct_of_self`.
+    pub enemies_negative_heal_bonus_as_pct_of_self: Lv,
+    /// `movement_speed`.
+    pub movement_speed: Lv,
+    /// `movement_transfer`.
+    pub movement_transfer: Lv,
+    /// `slow_aoe`.
+    pub slow_aoe: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`NECROLYTE_GHOST_SHROUD`].
+pub const NECROLYTE_GHOST_SHROUD_V: NecrolyteGhostShroudValues = NecrolyteGhostShroudValues {
+    duration: Lv::plain(&NECROLYTE_GHOST_SHROUD.values[0]),
+    heal_bonus: Lv::plain(&NECROLYTE_GHOST_SHROUD.values[1]),
+    enemies_negative_heal_bonus_as_pct_of_self: Lv::plain(&NECROLYTE_GHOST_SHROUD.values[2]),
+    movement_speed: Lv::new(
+        &NECROLYTE_GHOST_SHROUD.values[3],
+        &[R::talent(3, "special_bonus_unique_necrophos_3")],
+    ),
+    movement_transfer: Lv::plain(&NECROLYTE_GHOST_SHROUD.values[4]),
+    slow_aoe: Lv::plain(&NECROLYTE_GHOST_SHROUD.values[5]),
+    bonus_damage: Lv::plain(&NECROLYTE_GHOST_SHROUD.values[6]),
+    ability_cooldown: Lv::new(
+        &NECROLYTE_GHOST_SHROUD.values[7],
+        &[R::talent(1, "special_bonus_unique_necrophos_6")],
+    ),
+};
+
 pub const NECROLYTE_HEARTSTOPPER_AURA: AbilityData = AbilityData {
     key: "necrolyte_heartstopper_aura",
     behavior: B::PASSIVE.and(B::AURA),
@@ -174,6 +243,34 @@ pub const NECROLYTE_HEARTSTOPPER_AURA: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`NECROLYTE_HEARTSTOPPER_AURA`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NecrolyteHeartstopperAuraValues {
+    /// `aura_radius`.
+    pub aura_radius: Lv,
+    /// `aura_damage`.
+    pub aura_damage: Lv,
+    /// `heal_reduction_pct`.
+    pub heal_reduction_pct: Lv,
+    /// `heal_regen_to_damage`.
+    pub heal_regen_to_damage: Lv,
+}
+
+/// The values of [`NECROLYTE_HEARTSTOPPER_AURA`].
+pub const NECROLYTE_HEARTSTOPPER_AURA_V: NecrolyteHeartstopperAuraValues =
+    NecrolyteHeartstopperAuraValues {
+        aura_radius: Lv::plain(&NECROLYTE_HEARTSTOPPER_AURA.values[0]),
+        aura_damage: Lv::new(
+            &NECROLYTE_HEARTSTOPPER_AURA.values[1],
+            &[R::talent(R::NO_SLOT, "special_bonus_unique_necrophos_2")],
+        ),
+        heal_reduction_pct: Lv::new(
+            &NECROLYTE_HEARTSTOPPER_AURA.values[2],
+            &[R::talent(4, "special_bonus_unique_necrophos_5")],
+        ),
+        heal_regen_to_damage: Lv::new(&NECROLYTE_HEARTSTOPPER_AURA.values[3], &[R::Scepter]),
+    };
+
 pub const NECROLYTE_DEATH_SEEKER: AbilityData = AbilityData {
     key: "necrolyte_death_seeker",
     behavior: B::UNIT_TARGET
@@ -196,6 +293,24 @@ pub const NECROLYTE_DEATH_SEEKER: AbilityData = AbilityData {
         V::plain("magic_resistance_reduction", &[D::of("25")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`NECROLYTE_DEATH_SEEKER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NecrolyteDeathSeekerValues {
+    /// `projectile_multiplier`.
+    pub projectile_multiplier: Lv,
+    /// `ethereal_duration`.
+    pub ethereal_duration: Lv,
+    /// `magic_resistance_reduction`.
+    pub magic_resistance_reduction: Lv,
+}
+
+/// The values of [`NECROLYTE_DEATH_SEEKER`].
+pub const NECROLYTE_DEATH_SEEKER_V: NecrolyteDeathSeekerValues = NecrolyteDeathSeekerValues {
+    projectile_multiplier: Lv::plain(&NECROLYTE_DEATH_SEEKER.values[0]),
+    ethereal_duration: Lv::plain(&NECROLYTE_DEATH_SEEKER.values[1]),
+    magic_resistance_reduction: Lv::plain(&NECROLYTE_DEATH_SEEKER.values[2]),
 };
 
 pub const NECROLYTE_SADIST: AbilityData = AbilityData {
@@ -233,6 +348,36 @@ pub const NECROLYTE_SADIST: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`NECROLYTE_SADIST`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NecrolyteSadistValues {
+    /// `regen`.
+    pub regen: Lv,
+    /// `bonus_aoe`.
+    pub bonus_aoe: Lv,
+    /// `bonus_spell_amp`.
+    pub bonus_spell_amp: Lv,
+    /// `hero_multiplier`.
+    pub hero_multiplier: Lv,
+    /// `regen_duration`.
+    pub regen_duration: Lv,
+}
+
+/// The values of [`NECROLYTE_SADIST`].
+pub const NECROLYTE_SADIST_V: NecrolyteSadistValues = NecrolyteSadistValues {
+    regen: Lv::new(&NECROLYTE_SADIST.values[0], &[R::HeroLevel]),
+    bonus_aoe: Lv::plain(&NECROLYTE_SADIST.values[1]),
+    bonus_spell_amp: Lv::plain(&NECROLYTE_SADIST.values[2]),
+    hero_multiplier: Lv::plain(&NECROLYTE_SADIST.values[3]),
+    regen_duration: Lv::new(
+        &NECROLYTE_SADIST.values[4],
+        &[R::talent(
+            0,
+            "special_bonus_unique_necrophos_heartstopper_regen_duration",
+        )],
+    ),
+};
+
 pub const NECROLYTE_REAPERS_SCYTHE: AbilityData = AbilityData {
     key: "necrolyte_reapers_scythe",
     behavior: B::UNIT_TARGET,
@@ -261,6 +406,33 @@ pub const NECROLYTE_REAPERS_SCYTHE: AbilityData = AbilityData {
         V::plain("mana_per_kill", &[D::of("1"), D::of("2"), D::of("3")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`NECROLYTE_REAPERS_SCYTHE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NecrolyteReapersScytheValues {
+    /// `damage_per_health`.
+    pub damage_per_health: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `hp_per_kill`.
+    pub hp_per_kill: Lv,
+    /// `mana_per_kill`.
+    pub mana_per_kill: Lv,
+}
+
+/// The values of [`NECROLYTE_REAPERS_SCYTHE`].
+pub const NECROLYTE_REAPERS_SCYTHE_V: NecrolyteReapersScytheValues = NecrolyteReapersScytheValues {
+    damage_per_health: Lv::new(
+        &NECROLYTE_REAPERS_SCYTHE.values[0],
+        &[R::talent(
+            7,
+            "special_bonus_unique_necrophos_reaper_scythe_damage_per_health",
+        )],
+    ),
+    stun_duration: Lv::plain(&NECROLYTE_REAPERS_SCYTHE.values[1]),
+    hp_per_kill: Lv::plain(&NECROLYTE_REAPERS_SCYTHE.values[2]),
+    mana_per_kill: Lv::plain(&NECROLYTE_REAPERS_SCYTHE.values[3]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_necrolyte`.

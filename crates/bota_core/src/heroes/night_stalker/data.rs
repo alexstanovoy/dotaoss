@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_NIGHT_STALKER: HeroData = HeroData {
@@ -108,6 +108,51 @@ pub const NIGHT_STALKER_VOID: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`NIGHT_STALKER_VOID`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NightStalkerVoidValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `duration_day`.
+    pub duration_day: Lv,
+    /// `duration_night`.
+    pub duration_night: Lv,
+    /// `movespeed_slow`.
+    pub movespeed_slow: Lv,
+    /// `attackspeed_slow`.
+    pub attackspeed_slow: Lv,
+    /// `invisible_damage_pers`.
+    pub invisible_damage_pers: Lv,
+    /// `invisible_damage_tickrate`.
+    pub invisible_damage_tickrate: Lv,
+    /// `max_level`.
+    pub max_level: Lv,
+    /// `cast_radius`.
+    pub cast_radius: Lv,
+    /// `cast_radius_tooltip`.
+    pub cast_radius_tooltip: Lv,
+}
+
+/// The values of [`NIGHT_STALKER_VOID`].
+pub const NIGHT_STALKER_VOID_V: NightStalkerVoidValues = NightStalkerVoidValues {
+    ability_cooldown: Lv::new(
+        &NIGHT_STALKER_VOID.values[0],
+        &[R::talent(1, "special_bonus_unique_night_stalker_4")],
+    ),
+    damage: Lv::plain(&NIGHT_STALKER_VOID.values[1]),
+    duration_day: Lv::plain(&NIGHT_STALKER_VOID.values[2]),
+    duration_night: Lv::plain(&NIGHT_STALKER_VOID.values[3]),
+    movespeed_slow: Lv::plain(&NIGHT_STALKER_VOID.values[4]),
+    attackspeed_slow: Lv::plain(&NIGHT_STALKER_VOID.values[5]),
+    invisible_damage_pers: Lv::plain(&NIGHT_STALKER_VOID.values[6]),
+    invisible_damage_tickrate: Lv::plain(&NIGHT_STALKER_VOID.values[7]),
+    max_level: Lv::plain(&NIGHT_STALKER_VOID.values[8]),
+    cast_radius: Lv::new(&NIGHT_STALKER_VOID.values[9], &[R::Shard]),
+    cast_radius_tooltip: Lv::plain(&NIGHT_STALKER_VOID.values[10]),
+};
+
 pub const NIGHT_STALKER_CRIPPLING_FEAR: AbilityData = AbilityData {
     key: "night_stalker_crippling_fear",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
@@ -152,6 +197,55 @@ pub const NIGHT_STALKER_CRIPPLING_FEAR: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`NIGHT_STALKER_CRIPPLING_FEAR`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NightStalkerCripplingFearValues {
+    /// `duration_day`.
+    pub duration_day: Lv,
+    /// `duration_night`.
+    pub duration_night: Lv,
+    /// `mana_pct_cost`.
+    pub mana_pct_cost: Lv,
+    /// `mana_interval`.
+    pub mana_interval: Lv,
+    /// `toggled`.
+    pub toggled: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `dps`.
+    pub dps: Lv,
+    /// `tick_rate`.
+    pub tick_rate: Lv,
+    /// `death_refresh`.
+    pub death_refresh: Lv,
+}
+
+/// The values of [`NIGHT_STALKER_CRIPPLING_FEAR`].
+pub const NIGHT_STALKER_CRIPPLING_FEAR_V: NightStalkerCripplingFearValues =
+    NightStalkerCripplingFearValues {
+        duration_day: Lv::plain(&NIGHT_STALKER_CRIPPLING_FEAR.values[0]),
+        duration_night: Lv::plain(&NIGHT_STALKER_CRIPPLING_FEAR.values[1]),
+        mana_pct_cost: Lv::plain(&NIGHT_STALKER_CRIPPLING_FEAR.values[2]),
+        mana_interval: Lv::plain(&NIGHT_STALKER_CRIPPLING_FEAR.values[3]),
+        toggled: Lv::plain(&NIGHT_STALKER_CRIPPLING_FEAR.values[4]),
+        radius: Lv::new(
+            &NIGHT_STALKER_CRIPPLING_FEAR.values[5],
+            &[R::talent(
+                5,
+                "special_bonus_unique_night_stalker_crippling_fear_radius",
+            )],
+        ),
+        dps: Lv::new(
+            &NIGHT_STALKER_CRIPPLING_FEAR.values[6],
+            &[R::talent(
+                0,
+                "special_bonus_unique_night_stalker_crippling_fear_damage",
+            )],
+        ),
+        tick_rate: Lv::plain(&NIGHT_STALKER_CRIPPLING_FEAR.values[7]),
+        death_refresh: Lv::plain(&NIGHT_STALKER_CRIPPLING_FEAR.values[8]),
+    };
+
 pub const NIGHT_STALKER_MIDNIGHT_FEAST: AbilityData = AbilityData {
     key: "night_stalker_midnight_feast",
     behavior: B::PASSIVE,
@@ -185,6 +279,28 @@ pub const NIGHT_STALKER_MIDNIGHT_FEAST: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`NIGHT_STALKER_MIDNIGHT_FEAST`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NightStalkerMidnightFeastValues {
+    /// `attack_heal`.
+    pub attack_heal: Lv,
+    /// `hp_restore`.
+    pub hp_restore: Lv,
+    /// `mp_restore`.
+    pub mp_restore: Lv,
+}
+
+/// The values of [`NIGHT_STALKER_MIDNIGHT_FEAST`].
+pub const NIGHT_STALKER_MIDNIGHT_FEAST_V: NightStalkerMidnightFeastValues =
+    NightStalkerMidnightFeastValues {
+        attack_heal: Lv::new(
+            &NIGHT_STALKER_MIDNIGHT_FEAST.values[0],
+            &[R::talent(7, "special_bonus_unique_night_stalker_2")],
+        ),
+        hp_restore: Lv::plain(&NIGHT_STALKER_MIDNIGHT_FEAST.values[1]),
+        mp_restore: Lv::plain(&NIGHT_STALKER_MIDNIGHT_FEAST.values[2]),
+    };
 
 pub const NIGHT_STALKER_HUNTER_IN_THE_NIGHT: AbilityData = AbilityData {
     key: "night_stalker_hunter_in_the_night",
@@ -238,6 +354,40 @@ pub const NIGHT_STALKER_HUNTER_IN_THE_NIGHT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`NIGHT_STALKER_HUNTER_IN_THE_NIGHT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NightStalkerHunterInTheNightValues {
+    /// `bonus_movement_speed_pct_night`.
+    pub bonus_movement_speed_pct_night: Lv,
+    /// `bonus_attack_speed_night`.
+    pub bonus_attack_speed_night: Lv,
+    /// `reset_cooldowns`.
+    pub reset_cooldowns: Lv,
+    /// `bonus_status_resist_night`.
+    pub bonus_status_resist_night: Lv,
+}
+
+/// The values of [`NIGHT_STALKER_HUNTER_IN_THE_NIGHT`].
+pub const NIGHT_STALKER_HUNTER_IN_THE_NIGHT_V: NightStalkerHunterInTheNightValues =
+    NightStalkerHunterInTheNightValues {
+        bonus_movement_speed_pct_night: Lv::new(
+            &NIGHT_STALKER_HUNTER_IN_THE_NIGHT.values[0],
+            &[R::Scepter, R::HeroLevel],
+        ),
+        bonus_attack_speed_night: Lv::new(
+            &NIGHT_STALKER_HUNTER_IN_THE_NIGHT.values[1],
+            &[R::Scepter, R::HeroLevel],
+        ),
+        reset_cooldowns: Lv::new(&NIGHT_STALKER_HUNTER_IN_THE_NIGHT.values[2], &[R::Scepter]),
+        bonus_status_resist_night: Lv::new(
+            &NIGHT_STALKER_HUNTER_IN_THE_NIGHT.values[3],
+            &[R::talent(
+                2,
+                "special_bonus_unique_night_stalker_hunter_status_resist",
+            )],
+        ),
+    };
+
 pub const NIGHT_STALKER_DARKNESS: AbilityData = AbilityData {
     key: "night_stalker_darkness",
     behavior: B::NO_TARGET,
@@ -268,6 +418,30 @@ pub const NIGHT_STALKER_DARKNESS: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`NIGHT_STALKER_DARKNESS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NightStalkerDarknessValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`NIGHT_STALKER_DARKNESS`].
+pub const NIGHT_STALKER_DARKNESS_V: NightStalkerDarknessValues = NightStalkerDarknessValues {
+    duration: Lv::plain(&NIGHT_STALKER_DARKNESS.values[0]),
+    bonus_damage: Lv::new(
+        &NIGHT_STALKER_DARKNESS.values[1],
+        &[R::talent(3, "special_bonus_unique_night_stalker_3")],
+    ),
+    ability_cooldown: Lv::new(
+        &NIGHT_STALKER_DARKNESS.values[2],
+        &[R::talent(6, "special_bonus_unique_night_stalker")],
+    ),
 };
 
 /// Every slotted ability row for `npc_dota_hero_night_stalker`.

@@ -7,8 +7,8 @@
 use bota_proto::DamageKind;
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_DEATH_PROPHET: HeroData = HeroData {
@@ -122,6 +122,55 @@ pub const DEATH_PROPHET_CARRION_SWARM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DEATH_PROPHET_CARRION_SWARM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DeathProphetCarrionSwarmValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `start_radius`.
+    pub start_radius: Lv,
+    /// `end_radius`.
+    pub end_radius: Lv,
+    /// `range`.
+    pub range: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `apply_debuff`.
+    pub apply_debuff: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `slow_movement_pct`.
+    pub slow_movement_pct: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`DEATH_PROPHET_CARRION_SWARM`].
+pub const DEATH_PROPHET_CARRION_SWARM_V: DeathProphetCarrionSwarmValues =
+    DeathProphetCarrionSwarmValues {
+        damage: Lv::new(
+            &DEATH_PROPHET_CARRION_SWARM.values[0],
+            &[R::talent(
+                4,
+                "special_bonus_unique_death_prophet_crypt_swarm_damage",
+            )],
+        ),
+        start_radius: Lv::plain(&DEATH_PROPHET_CARRION_SWARM.values[1]),
+        end_radius: Lv::plain(&DEATH_PROPHET_CARRION_SWARM.values[2]),
+        range: Lv::plain(&DEATH_PROPHET_CARRION_SWARM.values[3]),
+        speed: Lv::plain(&DEATH_PROPHET_CARRION_SWARM.values[4]),
+        apply_debuff: Lv::new(&DEATH_PROPHET_CARRION_SWARM.values[5], &[R::Shard]),
+        slow_duration: Lv::new(&DEATH_PROPHET_CARRION_SWARM.values[6], &[R::Shard]),
+        slow_movement_pct: Lv::new(&DEATH_PROPHET_CARRION_SWARM.values[7], &[R::Shard]),
+        ability_charges: Lv::new(&DEATH_PROPHET_CARRION_SWARM.values[8], &[R::Shard]),
+        ability_charge_restore_time: Lv::new(&DEATH_PROPHET_CARRION_SWARM.values[9], &[R::Shard]),
+        ability_cooldown: Lv::new(&DEATH_PROPHET_CARRION_SWARM.values[10], &[R::Shard]),
+    };
+
 pub const DEATH_PROPHET_SILENCE: AbilityData = AbilityData {
     key: "death_prophet_silence",
     behavior: B::AOE.and(B::POINT),
@@ -155,6 +204,39 @@ pub const DEATH_PROPHET_SILENCE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`DEATH_PROPHET_SILENCE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DeathProphetSilenceValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `movement_slow`.
+    pub movement_slow: Lv,
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `tick_interval`.
+    pub tick_interval: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`DEATH_PROPHET_SILENCE`].
+pub const DEATH_PROPHET_SILENCE_V: DeathProphetSilenceValues = DeathProphetSilenceValues {
+    radius: Lv::new(
+        &DEATH_PROPHET_SILENCE.values[0],
+        &[R::talent(
+            3,
+            "special_bonus_unique_death_prophet_silence_aoe",
+        )],
+    ),
+    projectile_speed: Lv::plain(&DEATH_PROPHET_SILENCE.values[1]),
+    movement_slow: Lv::plain(&DEATH_PROPHET_SILENCE.values[2]),
+    damage_per_second: Lv::plain(&DEATH_PROPHET_SILENCE.values[3]),
+    tick_interval: Lv::plain(&DEATH_PROPHET_SILENCE.values[4]),
+    ability_duration: Lv::plain(&DEATH_PROPHET_SILENCE.values[5]),
 };
 
 pub const DEATH_PROPHET_SPIRIT_SIPHON: AbilityData = AbilityData {
@@ -207,6 +289,46 @@ pub const DEATH_PROPHET_SPIRIT_SIPHON: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DEATH_PROPHET_SPIRIT_SIPHON`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DeathProphetSpiritSiphonValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `haunt_duration`.
+    pub haunt_duration: Lv,
+    /// `siphon_buffer`.
+    pub siphon_buffer: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+    /// `bonus_charges`.
+    pub bonus_charges: Lv,
+    /// `max_health_damage_pct`.
+    pub max_health_damage_pct: Lv,
+    /// `attack_slow`.
+    pub attack_slow: Lv,
+    /// `movement_slow`.
+    pub movement_slow: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+}
+
+/// The values of [`DEATH_PROPHET_SPIRIT_SIPHON`].
+pub const DEATH_PROPHET_SPIRIT_SIPHON_V: DeathProphetSpiritSiphonValues =
+    DeathProphetSpiritSiphonValues {
+        damage: Lv::plain(&DEATH_PROPHET_SPIRIT_SIPHON.values[0]),
+        haunt_duration: Lv::plain(&DEATH_PROPHET_SPIRIT_SIPHON.values[1]),
+        siphon_buffer: Lv::plain(&DEATH_PROPHET_SPIRIT_SIPHON.values[2]),
+        ability_charge_restore_time: Lv::new(
+            &DEATH_PROPHET_SPIRIT_SIPHON.values[3],
+            &[R::talent(2, "special_bonus_unique_death_prophet_5")],
+        ),
+        bonus_charges: Lv::plain(&DEATH_PROPHET_SPIRIT_SIPHON.values[4]),
+        max_health_damage_pct: Lv::new(&DEATH_PROPHET_SPIRIT_SIPHON.values[5], &[R::Scepter]),
+        attack_slow: Lv::new(&DEATH_PROPHET_SPIRIT_SIPHON.values[6], &[R::Scepter]),
+        movement_slow: Lv::new(&DEATH_PROPHET_SPIRIT_SIPHON.values[7], &[R::Scepter]),
+        ability_charges: Lv::plain(&DEATH_PROPHET_SPIRIT_SIPHON.values[8]),
+    };
+
 pub const DEATH_PROPHET_WITCHCRAFT: AbilityData = AbilityData {
     key: "death_prophet_witchcraft",
     behavior: B::PASSIVE
@@ -258,6 +380,48 @@ pub const DEATH_PROPHET_WITCHCRAFT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DEATH_PROPHET_WITCHCRAFT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DeathProphetWitchcraftValues {
+    /// `spirits`.
+    pub spirits: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `spirit_speed`.
+    pub spirit_speed: Lv,
+    /// `max_distance`.
+    pub max_distance: Lv,
+    /// `give_up_distance`.
+    pub give_up_distance: Lv,
+    /// `attack_damage_pct`.
+    pub attack_damage_pct: Lv,
+    /// `building_damage_pct`.
+    pub building_damage_pct: Lv,
+    /// `spirit_duration`.
+    pub spirit_duration: Lv,
+    /// `heal_percent`.
+    pub heal_percent: Lv,
+    /// `movement_speed_pct`.
+    pub movement_speed_pct: Lv,
+}
+
+/// The values of [`DEATH_PROPHET_WITCHCRAFT`].
+pub const DEATH_PROPHET_WITCHCRAFT_V: DeathProphetWitchcraftValues = DeathProphetWitchcraftValues {
+    spirits: Lv::new(
+        &DEATH_PROPHET_WITCHCRAFT.values[0],
+        &[R::talent(6, "special_bonus_unique_death_prophet_2")],
+    ),
+    radius: Lv::plain(&DEATH_PROPHET_WITCHCRAFT.values[1]),
+    spirit_speed: Lv::plain(&DEATH_PROPHET_WITCHCRAFT.values[2]),
+    max_distance: Lv::plain(&DEATH_PROPHET_WITCHCRAFT.values[3]),
+    give_up_distance: Lv::plain(&DEATH_PROPHET_WITCHCRAFT.values[4]),
+    attack_damage_pct: Lv::new(&DEATH_PROPHET_WITCHCRAFT.values[5], &[R::HeroLevel]),
+    building_damage_pct: Lv::plain(&DEATH_PROPHET_WITCHCRAFT.values[6]),
+    spirit_duration: Lv::plain(&DEATH_PROPHET_WITCHCRAFT.values[7]),
+    heal_percent: Lv::plain(&DEATH_PROPHET_WITCHCRAFT.values[8]),
+    movement_speed_pct: Lv::new(&DEATH_PROPHET_WITCHCRAFT.values[9], &[R::HeroLevel]),
+};
+
 pub const DEATH_PROPHET_EXORCISM: AbilityData = AbilityData {
     key: "death_prophet_exorcism",
     behavior: B::NO_TARGET,
@@ -299,6 +463,60 @@ pub const DEATH_PROPHET_EXORCISM: AbilityData = AbilityData {
         V::plain("AbilityDuration", &[D::of("40")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`DEATH_PROPHET_EXORCISM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DeathProphetExorcismValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `spirits`.
+    pub spirits: Lv,
+    /// `spirit_speed`.
+    pub spirit_speed: Lv,
+    /// `max_distance`.
+    pub max_distance: Lv,
+    /// `give_up_distance`.
+    pub give_up_distance: Lv,
+    /// `min_damage`.
+    pub min_damage: Lv,
+    /// `max_damage`.
+    pub max_damage: Lv,
+    /// `heal_percent`.
+    pub heal_percent: Lv,
+    /// `average_damage`.
+    pub average_damage: Lv,
+    /// `ghost_spawn_rate`.
+    pub ghost_spawn_rate: Lv,
+    /// `duration_increase_per_kill`.
+    pub duration_increase_per_kill: Lv,
+    /// `unslowable`.
+    pub unslowable: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`DEATH_PROPHET_EXORCISM`].
+pub const DEATH_PROPHET_EXORCISM_V: DeathProphetExorcismValues = DeathProphetExorcismValues {
+    radius: Lv::plain(&DEATH_PROPHET_EXORCISM.values[0]),
+    spirits: Lv::new(
+        &DEATH_PROPHET_EXORCISM.values[1],
+        &[R::talent(5, "special_bonus_unique_death_prophet")],
+    ),
+    spirit_speed: Lv::plain(&DEATH_PROPHET_EXORCISM.values[2]),
+    max_distance: Lv::plain(&DEATH_PROPHET_EXORCISM.values[3]),
+    give_up_distance: Lv::plain(&DEATH_PROPHET_EXORCISM.values[4]),
+    min_damage: Lv::plain(&DEATH_PROPHET_EXORCISM.values[5]),
+    max_damage: Lv::plain(&DEATH_PROPHET_EXORCISM.values[6]),
+    heal_percent: Lv::plain(&DEATH_PROPHET_EXORCISM.values[7]),
+    average_damage: Lv::plain(&DEATH_PROPHET_EXORCISM.values[8]),
+    ghost_spawn_rate: Lv::plain(&DEATH_PROPHET_EXORCISM.values[9]),
+    duration_increase_per_kill: Lv::plain(&DEATH_PROPHET_EXORCISM.values[10]),
+    unslowable: Lv::new(
+        &DEATH_PROPHET_EXORCISM.values[11],
+        &[R::talent(7, "special_bonus_unique_death_prophet_4")],
+    ),
+    ability_duration: Lv::plain(&DEATH_PROPHET_EXORCISM.values[12]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_death_prophet`.

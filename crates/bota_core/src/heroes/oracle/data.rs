@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_ORACLE: HeroData = HeroData {
@@ -112,6 +112,54 @@ pub const ORACLE_FORTUNES_END: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ORACLE_FORTUNES_END`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct OracleFortunesEndValues {
+    /// `channel_time`.
+    pub channel_time: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `bolt_speed`.
+    pub bolt_speed: Lv,
+    /// `minimum_purge_duration`.
+    pub minimum_purge_duration: Lv,
+    /// `maximum_purge_duration`.
+    pub maximum_purge_duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `damage_per_buff`.
+    pub damage_per_buff: Lv,
+    /// `heal_per_debuff`.
+    pub heal_per_debuff: Lv,
+    /// `purge_constantly`.
+    pub purge_constantly: Lv,
+}
+
+/// The values of [`ORACLE_FORTUNES_END`].
+pub const ORACLE_FORTUNES_END_V: OracleFortunesEndValues = OracleFortunesEndValues {
+    channel_time: Lv::plain(&ORACLE_FORTUNES_END.values[0]),
+    damage: Lv::plain(&ORACLE_FORTUNES_END.values[1]),
+    bolt_speed: Lv::plain(&ORACLE_FORTUNES_END.values[2]),
+    minimum_purge_duration: Lv::new(
+        &ORACLE_FORTUNES_END.values[3],
+        &[R::talent(1, "special_bonus_unique_oracle_2")],
+    ),
+    maximum_purge_duration: Lv::new(
+        &ORACLE_FORTUNES_END.values[4],
+        &[R::talent(1, "special_bonus_unique_oracle_2")],
+    ),
+    radius: Lv::new(
+        &ORACLE_FORTUNES_END.values[5],
+        &[R::talent(3, "special_bonus_unique_oracle_3")],
+    ),
+    damage_per_buff: Lv::plain(&ORACLE_FORTUNES_END.values[6]),
+    heal_per_debuff: Lv::plain(&ORACLE_FORTUNES_END.values[7]),
+    purge_constantly: Lv::new(
+        &ORACLE_FORTUNES_END.values[8],
+        &[R::talent(7, "special_bonus_unique_oracle_7")],
+    ),
+};
+
 pub const ORACLE_FATES_EDICT: AbilityData = AbilityData {
     key: "oracle_fates_edict",
     behavior: B::UNIT_TARGET,
@@ -137,6 +185,21 @@ pub const ORACLE_FATES_EDICT: AbilityData = AbilityData {
         V::plain("magic_damage_resistance_pct_tooltip", &[D::of("100")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`ORACLE_FATES_EDICT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct OracleFatesEdictValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `magic_damage_resistance_pct_tooltip`.
+    pub magic_damage_resistance_pct_tooltip: Lv,
+}
+
+/// The values of [`ORACLE_FATES_EDICT`].
+pub const ORACLE_FATES_EDICT_V: OracleFatesEdictValues = OracleFatesEdictValues {
+    duration: Lv::plain(&ORACLE_FATES_EDICT.values[0]),
+    magic_damage_resistance_pct_tooltip: Lv::plain(&ORACLE_FATES_EDICT.values[1]),
 };
 
 pub const ORACLE_PURIFYING_FLAMES: AbilityData = AbilityData {
@@ -181,6 +244,42 @@ pub const ORACLE_PURIFYING_FLAMES: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ORACLE_PURIFYING_FLAMES`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct OraclePurifyingFlamesValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `heal_per_second`.
+    pub heal_per_second: Lv,
+    /// `total_heal_tooltip`.
+    pub total_heal_tooltip: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `tick_rate`.
+    pub tick_rate: Lv,
+    /// `damage_modifier`.
+    pub damage_modifier: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`ORACLE_PURIFYING_FLAMES`].
+pub const ORACLE_PURIFYING_FLAMES_V: OraclePurifyingFlamesValues = OraclePurifyingFlamesValues {
+    damage: Lv::plain(&ORACLE_PURIFYING_FLAMES.values[0]),
+    heal_per_second: Lv::plain(&ORACLE_PURIFYING_FLAMES.values[1]),
+    total_heal_tooltip: Lv::plain(&ORACLE_PURIFYING_FLAMES.values[2]),
+    duration: Lv::plain(&ORACLE_PURIFYING_FLAMES.values[3]),
+    tick_rate: Lv::plain(&ORACLE_PURIFYING_FLAMES.values[4]),
+    damage_modifier: Lv::new(
+        &ORACLE_PURIFYING_FLAMES.values[5],
+        &[R::talent(2, "special_bonus_unique_oracle_8")],
+    ),
+    ability_cooldown: Lv::new(
+        &ORACLE_PURIFYING_FLAMES.values[6],
+        &[R::talent(4, "special_bonus_unique_oracle_5")],
+    ),
+};
+
 pub const ORACLE_RAIN_OF_DESTINY: AbilityData = AbilityData {
     key: "oracle_rain_of_destiny",
     behavior: B::POINT.and(B::AOE),
@@ -199,6 +298,30 @@ pub const ORACLE_RAIN_OF_DESTINY: AbilityData = AbilityData {
         V::plain("heal_amp", &[D::of("15")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`ORACLE_RAIN_OF_DESTINY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct OracleRainOfDestinyValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `tick_rate`.
+    pub tick_rate: Lv,
+    /// `heal_amp`.
+    pub heal_amp: Lv,
+}
+
+/// The values of [`ORACLE_RAIN_OF_DESTINY`].
+pub const ORACLE_RAIN_OF_DESTINY_V: OracleRainOfDestinyValues = OracleRainOfDestinyValues {
+    radius: Lv::plain(&ORACLE_RAIN_OF_DESTINY.values[0]),
+    duration: Lv::plain(&ORACLE_RAIN_OF_DESTINY.values[1]),
+    damage: Lv::plain(&ORACLE_RAIN_OF_DESTINY.values[2]),
+    tick_rate: Lv::plain(&ORACLE_RAIN_OF_DESTINY.values[3]),
+    heal_amp: Lv::plain(&ORACLE_RAIN_OF_DESTINY.values[4]),
 };
 
 pub const ORACLE_DIVINERS_DECK: AbilityData = AbilityData {
@@ -221,6 +344,39 @@ pub const ORACLE_DIVINERS_DECK: AbilityData = AbilityData {
         V::plain("barrier_restore_time", &[D::of("7")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`ORACLE_DIVINERS_DECK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct OracleDivinersDeckValues {
+    /// `enabled`.
+    pub enabled: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `spell_amplification`.
+    pub spell_amplification: Lv,
+    /// `gold_bonus_pct`.
+    pub gold_bonus_pct: Lv,
+    /// `int_bonus_pct`.
+    pub int_bonus_pct: Lv,
+    /// `heal_amplification`.
+    pub heal_amplification: Lv,
+    /// `barrier_amount`.
+    pub barrier_amount: Lv,
+    /// `barrier_restore_time`.
+    pub barrier_restore_time: Lv,
+}
+
+/// The values of [`ORACLE_DIVINERS_DECK`].
+pub const ORACLE_DIVINERS_DECK_V: OracleDivinersDeckValues = OracleDivinersDeckValues {
+    enabled: Lv::new(&ORACLE_DIVINERS_DECK.values[0], &[R::Scepter]),
+    duration: Lv::plain(&ORACLE_DIVINERS_DECK.values[1]),
+    spell_amplification: Lv::plain(&ORACLE_DIVINERS_DECK.values[2]),
+    gold_bonus_pct: Lv::plain(&ORACLE_DIVINERS_DECK.values[3]),
+    int_bonus_pct: Lv::plain(&ORACLE_DIVINERS_DECK.values[4]),
+    heal_amplification: Lv::plain(&ORACLE_DIVINERS_DECK.values[5]),
+    barrier_amount: Lv::plain(&ORACLE_DIVINERS_DECK.values[6]),
+    barrier_restore_time: Lv::plain(&ORACLE_DIVINERS_DECK.values[7]),
 };
 
 pub const ORACLE_FALSE_PROMISE: AbilityData = AbilityData {
@@ -256,6 +412,39 @@ pub const ORACLE_FALSE_PROMISE: AbilityData = AbilityData {
         V::plain("heal_amp_pct", &[D::of("100")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`ORACLE_FALSE_PROMISE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct OracleFalsePromiseValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `bonus_armor`.
+    pub bonus_armor: Lv,
+    /// `heal_amp_pct`.
+    pub heal_amp_pct: Lv,
+}
+
+/// The values of [`ORACLE_FALSE_PROMISE`].
+pub const ORACLE_FALSE_PROMISE_V: OracleFalsePromiseValues = OracleFalsePromiseValues {
+    duration: Lv::new(
+        &ORACLE_FALSE_PROMISE.values[0],
+        &[R::talent(6, "special_bonus_unique_oracle")],
+    ),
+    radius: Lv::plain(&ORACLE_FALSE_PROMISE.values[1]),
+    ability_cooldown: Lv::new(
+        &ORACLE_FALSE_PROMISE.values[2],
+        &[R::talent(5, "special_bonus_unique_oracle_6")],
+    ),
+    bonus_armor: Lv::new(
+        &ORACLE_FALSE_PROMISE.values[3],
+        &[R::talent(0, "special_bonus_unique_oracle_9")],
+    ),
+    heal_amp_pct: Lv::plain(&ORACLE_FALSE_PROMISE.values[4]),
 };
 
 pub const ORACLE_PROGNOSTICATE: AbilityData = AbilityData {

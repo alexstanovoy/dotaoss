@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_HUSKAR: HeroData = HeroData {
@@ -101,6 +101,51 @@ pub const HUSKAR_INNER_FIRE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`HUSKAR_INNER_FIRE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct HuskarInnerFireValues {
+    /// `health_cost`.
+    pub health_cost: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `disarm_duration`.
+    pub disarm_duration: Lv,
+    /// `knockback_distance`.
+    pub knockback_distance: Lv,
+    /// `min_knockback_distance`.
+    pub min_knockback_distance: Lv,
+    /// `knockback_duration`.
+    pub knockback_duration: Lv,
+    /// `min_knockback_duration`.
+    pub min_knockback_duration: Lv,
+    /// `movement_slow_pct`.
+    pub movement_slow_pct: Lv,
+    /// `hero_damage_heal_pct`.
+    pub hero_damage_heal_pct: Lv,
+    /// `creep_damage_heal_pct`.
+    pub creep_damage_heal_pct: Lv,
+}
+
+/// The values of [`HUSKAR_INNER_FIRE`].
+pub const HUSKAR_INNER_FIRE_V: HuskarInnerFireValues = HuskarInnerFireValues {
+    health_cost: Lv::plain(&HUSKAR_INNER_FIRE.values[0]),
+    damage: Lv::plain(&HUSKAR_INNER_FIRE.values[1]),
+    radius: Lv::plain(&HUSKAR_INNER_FIRE.values[2]),
+    disarm_duration: Lv::new(
+        &HUSKAR_INNER_FIRE.values[3],
+        &[R::talent(1, "special_bonus_unique_huskar_3")],
+    ),
+    knockback_distance: Lv::plain(&HUSKAR_INNER_FIRE.values[4]),
+    min_knockback_distance: Lv::plain(&HUSKAR_INNER_FIRE.values[5]),
+    knockback_duration: Lv::plain(&HUSKAR_INNER_FIRE.values[6]),
+    min_knockback_duration: Lv::plain(&HUSKAR_INNER_FIRE.values[7]),
+    movement_slow_pct: Lv::plain(&HUSKAR_INNER_FIRE.values[8]),
+    hero_damage_heal_pct: Lv::plain(&HUSKAR_INNER_FIRE.values[9]),
+    creep_damage_heal_pct: Lv::plain(&HUSKAR_INNER_FIRE.values[10]),
+};
+
 pub const HUSKAR_BURNING_SPEAR: AbilityData = AbilityData {
     key: "huskar_burning_spear",
     behavior: B::UNIT_TARGET.and(B::AUTOCAST).and(B::ATTACK),
@@ -128,6 +173,33 @@ pub const HUSKAR_BURNING_SPEAR: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`HUSKAR_BURNING_SPEAR`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct HuskarBurningSpearValues {
+    /// `max_health_cost`.
+    pub max_health_cost: Lv,
+    /// `burn_damage`.
+    pub burn_damage: Lv,
+    /// `burn_damage_max_pct`.
+    pub burn_damage_max_pct: Lv,
+    /// `duration`.
+    pub duration: Lv,
+}
+
+/// The values of [`HUSKAR_BURNING_SPEAR`].
+pub const HUSKAR_BURNING_SPEAR_V: HuskarBurningSpearValues = HuskarBurningSpearValues {
+    max_health_cost: Lv::plain(&HUSKAR_BURNING_SPEAR.values[0]),
+    burn_damage: Lv::new(
+        &HUSKAR_BURNING_SPEAR.values[1],
+        &[R::talent(3, "special_bonus_unique_huskar_2")],
+    ),
+    burn_damage_max_pct: Lv::plain(&HUSKAR_BURNING_SPEAR.values[2]),
+    duration: Lv::new(
+        &HUSKAR_BURNING_SPEAR.values[3],
+        &[R::talent(7, "special_bonus_unique_huskar_5")],
+    ),
 };
 
 pub const HUSKAR_BERSERKERS_BLOOD: AbilityData = AbilityData {
@@ -180,6 +252,51 @@ pub const HUSKAR_BERSERKERS_BLOOD: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`HUSKAR_BERSERKERS_BLOOD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct HuskarBerserkersBloodValues {
+    /// `maximum_attack_speed`.
+    pub maximum_attack_speed: Lv,
+    /// `maximum_health_regen`.
+    pub maximum_health_regen: Lv,
+    /// `aura_radius`.
+    pub aura_radius: Lv,
+    /// `aura_effectiveness`.
+    pub aura_effectiveness: Lv,
+    /// `maximum_magic_resist`.
+    pub maximum_magic_resist: Lv,
+    /// `hp_threshold_max`.
+    pub hp_threshold_max: Lv,
+    /// `activatable`.
+    pub activatable: Lv,
+    /// `activation_healthcost_pct`.
+    pub activation_healthcost_pct: Lv,
+    /// `activation_cooldown`.
+    pub activation_cooldown: Lv,
+    /// `activation_delay`.
+    pub activation_delay: Lv,
+    /// `activation_heal_pct_per_debuff`.
+    pub activation_heal_pct_per_debuff: Lv,
+}
+
+/// The values of [`HUSKAR_BERSERKERS_BLOOD`].
+pub const HUSKAR_BERSERKERS_BLOOD_V: HuskarBerserkersBloodValues = HuskarBerserkersBloodValues {
+    maximum_attack_speed: Lv::plain(&HUSKAR_BERSERKERS_BLOOD.values[0]),
+    maximum_health_regen: Lv::new(
+        &HUSKAR_BERSERKERS_BLOOD.values[1],
+        &[R::talent(5, "special_bonus_unique_huskar_6")],
+    ),
+    aura_radius: Lv::plain(&HUSKAR_BERSERKERS_BLOOD.values[2]),
+    aura_effectiveness: Lv::plain(&HUSKAR_BERSERKERS_BLOOD.values[3]),
+    maximum_magic_resist: Lv::plain(&HUSKAR_BERSERKERS_BLOOD.values[4]),
+    hp_threshold_max: Lv::plain(&HUSKAR_BERSERKERS_BLOOD.values[5]),
+    activatable: Lv::new(&HUSKAR_BERSERKERS_BLOOD.values[6], &[R::Shard]),
+    activation_healthcost_pct: Lv::new(&HUSKAR_BERSERKERS_BLOOD.values[7], &[R::Shard]),
+    activation_cooldown: Lv::new(&HUSKAR_BERSERKERS_BLOOD.values[8], &[R::Shard]),
+    activation_delay: Lv::new(&HUSKAR_BERSERKERS_BLOOD.values[9], &[R::Shard]),
+    activation_heal_pct_per_debuff: Lv::new(&HUSKAR_BERSERKERS_BLOOD.values[10], &[R::Shard]),
 };
 
 pub const HUSKAR_BLOOD_MAGIC: AbilityData = AbilityData {
@@ -258,6 +375,78 @@ pub const HUSKAR_LIFE_BREAK: AbilityData = AbilityData {
         V::plain("immunity_resist", &[D::of("80")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`HUSKAR_LIFE_BREAK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct HuskarLifeBreakValues {
+    /// `health_cost_percent`.
+    pub health_cost_percent: Lv,
+    /// `health_damage`.
+    pub health_damage: Lv,
+    /// `charge_speed`.
+    pub charge_speed: Lv,
+    /// `tooltip_health_damage`.
+    pub tooltip_health_damage: Lv,
+    /// `tooltip_health_cost_percent`.
+    pub tooltip_health_cost_percent: Lv,
+    /// `movespeed`.
+    pub movespeed: Lv,
+    /// `attack_speed`.
+    pub attack_speed: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+    /// `slow_duration_tooltip`.
+    pub slow_duration_tooltip: Lv,
+    /// `taunt_duration`.
+    pub taunt_duration: Lv,
+    /// `cast_range_bonus`.
+    pub cast_range_bonus: Lv,
+    /// `splash_radius`.
+    pub splash_radius: Lv,
+    /// `life_break_heal_radius`.
+    pub life_break_heal_radius: Lv,
+    /// `life_break_heal_pct`.
+    pub life_break_heal_pct: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `immunity_resist`.
+    pub immunity_resist: Lv,
+}
+
+/// The values of [`HUSKAR_LIFE_BREAK`].
+pub const HUSKAR_LIFE_BREAK_V: HuskarLifeBreakValues = HuskarLifeBreakValues {
+    health_cost_percent: Lv::plain(&HUSKAR_LIFE_BREAK.values[0]),
+    health_damage: Lv::new(
+        &HUSKAR_LIFE_BREAK.values[1],
+        &[R::talent(6, "special_bonus_unique_huskar")],
+    ),
+    charge_speed: Lv::plain(&HUSKAR_LIFE_BREAK.values[2]),
+    tooltip_health_damage: Lv::new(
+        &HUSKAR_LIFE_BREAK.values[3],
+        &[R::talent(6, "special_bonus_unique_huskar")],
+    ),
+    tooltip_health_cost_percent: Lv::plain(&HUSKAR_LIFE_BREAK.values[4]),
+    movespeed: Lv::plain(&HUSKAR_LIFE_BREAK.values[5]),
+    attack_speed: Lv::plain(&HUSKAR_LIFE_BREAK.values[6]),
+    ability_duration: Lv::new(
+        &HUSKAR_LIFE_BREAK.values[7],
+        &[R::talent(0, "special_bonus_unique_huskar_4")],
+    ),
+    slow_duration_tooltip: Lv::new(
+        &HUSKAR_LIFE_BREAK.values[8],
+        &[R::talent(0, "special_bonus_unique_huskar_4")],
+    ),
+    taunt_duration: Lv::new(&HUSKAR_LIFE_BREAK.values[9], &[R::Scepter]),
+    cast_range_bonus: Lv::new(&HUSKAR_LIFE_BREAK.values[10], &[R::Scepter]),
+    splash_radius: Lv::plain(&HUSKAR_LIFE_BREAK.values[11]),
+    life_break_heal_radius: Lv::plain(&HUSKAR_LIFE_BREAK.values[12]),
+    life_break_heal_pct: Lv::plain(&HUSKAR_LIFE_BREAK.values[13]),
+    ability_cooldown: Lv::new(
+        &HUSKAR_LIFE_BREAK.values[14],
+        &[R::talent(4, "special_bonus_unique_huskar_7")],
+    ),
+    immunity_resist: Lv::plain(&HUSKAR_LIFE_BREAK.values[15]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_huskar`.

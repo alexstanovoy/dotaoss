@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_QUEENOFPAIN: HeroData = HeroData {
@@ -116,6 +116,52 @@ pub const QUEENOFPAIN_SHADOW_STRIKE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`QUEENOFPAIN_SHADOW_STRIKE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct QueenofpainShadowStrikeValues {
+    /// `strike_damage`.
+    pub strike_damage: Lv,
+    /// `duration_damage`.
+    pub duration_damage: Lv,
+    /// `movement_slow`.
+    pub movement_slow: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `attack_speed`.
+    pub attack_speed: Lv,
+    /// `damage_interval`.
+    pub damage_interval: Lv,
+    /// `duration_heal`.
+    pub duration_heal: Lv,
+    /// `generate_scream`.
+    pub generate_scream: Lv,
+    /// `aoe_radius`.
+    pub aoe_radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+}
+
+/// The values of [`QUEENOFPAIN_SHADOW_STRIKE`].
+pub const QUEENOFPAIN_SHADOW_STRIKE_V: QueenofpainShadowStrikeValues =
+    QueenofpainShadowStrikeValues {
+        strike_damage: Lv::plain(&QUEENOFPAIN_SHADOW_STRIKE.values[0]),
+        duration_damage: Lv::plain(&QUEENOFPAIN_SHADOW_STRIKE.values[1]),
+        movement_slow: Lv::plain(&QUEENOFPAIN_SHADOW_STRIKE.values[2]),
+        projectile_speed: Lv::plain(&QUEENOFPAIN_SHADOW_STRIKE.values[3]),
+        attack_speed: Lv::new(
+            &QUEENOFPAIN_SHADOW_STRIKE.values[4],
+            &[R::talent(1, "special_bonus_unique_queen_of_pain_1")],
+        ),
+        damage_interval: Lv::new(
+            &QUEENOFPAIN_SHADOW_STRIKE.values[5],
+            &[R::talent(3, "special_bonus_unique_queen_of_pain_4")],
+        ),
+        duration_heal: Lv::plain(&QUEENOFPAIN_SHADOW_STRIKE.values[6]),
+        generate_scream: Lv::new(&QUEENOFPAIN_SHADOW_STRIKE.values[7], &[R::Scepter]),
+        aoe_radius: Lv::new(&QUEENOFPAIN_SHADOW_STRIKE.values[8], &[R::Scepter]),
+        duration: Lv::plain(&QUEENOFPAIN_SHADOW_STRIKE.values[9]),
+    };
+
 pub const QUEENOFPAIN_BLINK: AbilityData = AbilityData {
     key: "queenofpain_blink",
     behavior: B::POINT.and(B::ROOT_DISABLES).and(B::OVERSHOOT),
@@ -157,6 +203,33 @@ pub const QUEENOFPAIN_BLINK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`QUEENOFPAIN_BLINK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct QueenofpainBlinkValues {
+    /// `min_blink_range`.
+    pub min_blink_range: Lv,
+    /// `shard_damage`.
+    pub shard_damage: Lv,
+    /// `shard_duration`.
+    pub shard_duration: Lv,
+    /// `shard_aoe`.
+    pub shard_aoe: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`QUEENOFPAIN_BLINK`].
+pub const QUEENOFPAIN_BLINK_V: QueenofpainBlinkValues = QueenofpainBlinkValues {
+    min_blink_range: Lv::plain(&QUEENOFPAIN_BLINK.values[0]),
+    shard_damage: Lv::new(&QUEENOFPAIN_BLINK.values[1], &[R::Shard]),
+    shard_duration: Lv::new(&QUEENOFPAIN_BLINK.values[2], &[R::Shard]),
+    shard_aoe: Lv::new(&QUEENOFPAIN_BLINK.values[3], &[R::Shard]),
+    ability_cooldown: Lv::new(
+        &QUEENOFPAIN_BLINK.values[4],
+        &[R::talent(7, "special_bonus_unique_queen_of_pain_6")],
+    ),
+};
+
 pub const QUEENOFPAIN_SCREAM_OF_PAIN: AbilityData = AbilityData {
     key: "queenofpain_scream_of_pain",
     behavior: B::NO_TARGET,
@@ -186,6 +259,31 @@ pub const QUEENOFPAIN_SCREAM_OF_PAIN: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`QUEENOFPAIN_SCREAM_OF_PAIN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct QueenofpainScreamOfPainValues {
+    /// `area_of_effect`.
+    pub area_of_effect: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `damage_reflected_to_self`.
+    pub damage_reflected_to_self: Lv,
+}
+
+/// The values of [`QUEENOFPAIN_SCREAM_OF_PAIN`].
+pub const QUEENOFPAIN_SCREAM_OF_PAIN_V: QueenofpainScreamOfPainValues =
+    QueenofpainScreamOfPainValues {
+        area_of_effect: Lv::plain(&QUEENOFPAIN_SCREAM_OF_PAIN.values[0]),
+        projectile_speed: Lv::plain(&QUEENOFPAIN_SCREAM_OF_PAIN.values[1]),
+        damage: Lv::new(
+            &QUEENOFPAIN_SCREAM_OF_PAIN.values[2],
+            &[R::talent(5, "special_bonus_unique_queen_of_pain_2")],
+        ),
+        damage_reflected_to_self: Lv::plain(&QUEENOFPAIN_SCREAM_OF_PAIN.values[3]),
+    };
+
 pub const QUEENOFPAIN_SUCCUBUS: AbilityData = AbilityData {
     key: "queenofpain_succubus",
     behavior: B::PASSIVE.and(B::INNATE_UI),
@@ -200,6 +298,30 @@ pub const QUEENOFPAIN_SUCCUBUS: AbilityData = AbilityData {
         V::plain("lifesteal_reflected", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`QUEENOFPAIN_SUCCUBUS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct QueenofpainSuccubusValues {
+    /// `spell_lifesteal`.
+    pub spell_lifesteal: Lv,
+    /// `close_radius`.
+    pub close_radius: Lv,
+    /// `max_radius`.
+    pub max_radius: Lv,
+    /// `spell_lifesteal_close`.
+    pub spell_lifesteal_close: Lv,
+    /// `lifesteal_reflected`.
+    pub lifesteal_reflected: Lv,
+}
+
+/// The values of [`QUEENOFPAIN_SUCCUBUS`].
+pub const QUEENOFPAIN_SUCCUBUS_V: QueenofpainSuccubusValues = QueenofpainSuccubusValues {
+    spell_lifesteal: Lv::plain(&QUEENOFPAIN_SUCCUBUS.values[0]),
+    close_radius: Lv::plain(&QUEENOFPAIN_SUCCUBUS.values[1]),
+    max_radius: Lv::plain(&QUEENOFPAIN_SUCCUBUS.values[2]),
+    spell_lifesteal_close: Lv::plain(&QUEENOFPAIN_SUCCUBUS.values[3]),
+    lifesteal_reflected: Lv::plain(&QUEENOFPAIN_SUCCUBUS.values[4]),
 };
 
 pub const QUEENOFPAIN_SONIC_WAVE: AbilityData = AbilityData {
@@ -239,6 +361,48 @@ pub const QUEENOFPAIN_SONIC_WAVE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`QUEENOFPAIN_SONIC_WAVE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct QueenofpainSonicWaveValues {
+    /// `starting_aoe`.
+    pub starting_aoe: Lv,
+    /// `distance`.
+    pub distance: Lv,
+    /// `final_aoe`.
+    pub final_aoe: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `tick_rate`.
+    pub tick_rate: Lv,
+    /// `knockback_distance`.
+    pub knockback_distance: Lv,
+    /// `knockback_duration`.
+    pub knockback_duration: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`QUEENOFPAIN_SONIC_WAVE`].
+pub const QUEENOFPAIN_SONIC_WAVE_V: QueenofpainSonicWaveValues = QueenofpainSonicWaveValues {
+    starting_aoe: Lv::plain(&QUEENOFPAIN_SONIC_WAVE.values[0]),
+    distance: Lv::plain(&QUEENOFPAIN_SONIC_WAVE.values[1]),
+    final_aoe: Lv::plain(&QUEENOFPAIN_SONIC_WAVE.values[2]),
+    speed: Lv::plain(&QUEENOFPAIN_SONIC_WAVE.values[3]),
+    damage: Lv::new(
+        &QUEENOFPAIN_SONIC_WAVE.values[4],
+        &[R::talent(6, "special_bonus_unique_queen_of_pain_7")],
+    ),
+    tick_rate: Lv::plain(&QUEENOFPAIN_SONIC_WAVE.values[5]),
+    knockback_distance: Lv::plain(&QUEENOFPAIN_SONIC_WAVE.values[6]),
+    knockback_duration: Lv::plain(&QUEENOFPAIN_SONIC_WAVE.values[7]),
+    ability_cooldown: Lv::new(
+        &QUEENOFPAIN_SONIC_WAVE.values[8],
+        &[R::talent(4, "special_bonus_unique_queen_of_pain_3")],
+    ),
 };
 
 /// Every slotted ability row for `npc_dota_hero_queenofpain`.

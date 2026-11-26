@@ -7,8 +7,8 @@
 use bota_proto::DamageKind;
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_SNAPFIRE: HeroData = HeroData {
@@ -135,6 +135,78 @@ pub const SNAPFIRE_SCATTERBLAST: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SNAPFIRE_SCATTERBLAST`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SnapfireScatterblastValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `blast_speed`.
+    pub blast_speed: Lv,
+    /// `blast_width_initial`.
+    pub blast_width_initial: Lv,
+    /// `blast_width_end`.
+    pub blast_width_end: Lv,
+    /// `debuff_duration`.
+    pub debuff_duration: Lv,
+    /// `movement_slow_pct`.
+    pub movement_slow_pct: Lv,
+    /// `attack_slow_pct`.
+    pub attack_slow_pct: Lv,
+    /// `point_blank_range`.
+    pub point_blank_range: Lv,
+    /// `point_blank_dmg_bonus_pct`.
+    pub point_blank_dmg_bonus_pct: Lv,
+    /// `point_blank_debuff_duration_pct`.
+    pub point_blank_debuff_duration_pct: Lv,
+    /// `bonus_applies_at_long_range`.
+    pub bonus_applies_at_long_range: Lv,
+    /// `shard_knockback_distance`.
+    pub shard_knockback_distance: Lv,
+    /// `shard_knockback_duration`.
+    pub shard_knockback_duration: Lv,
+    /// `shard_stun_duration`.
+    pub shard_stun_duration: Lv,
+    /// `shard_bonus_point_blank_dmg_pct`.
+    pub shard_bonus_point_blank_dmg_pct: Lv,
+    /// `knockback_duration`.
+    pub knockback_duration: Lv,
+}
+
+/// The values of [`SNAPFIRE_SCATTERBLAST`].
+pub const SNAPFIRE_SCATTERBLAST_V: SnapfireScatterblastValues = SnapfireScatterblastValues {
+    damage: Lv::new(
+        &SNAPFIRE_SCATTERBLAST.values[0],
+        &[R::talent(1, "special_bonus_unique_snapfire_7")],
+    ),
+    blast_speed: Lv::plain(&SNAPFIRE_SCATTERBLAST.values[1]),
+    blast_width_initial: Lv::plain(&SNAPFIRE_SCATTERBLAST.values[2]),
+    blast_width_end: Lv::plain(&SNAPFIRE_SCATTERBLAST.values[3]),
+    debuff_duration: Lv::new(
+        &SNAPFIRE_SCATTERBLAST.values[4],
+        &[R::talent(
+            4,
+            "special_bonus_unique_snapfire_scatterblast_knockback",
+        )],
+    ),
+    movement_slow_pct: Lv::plain(&SNAPFIRE_SCATTERBLAST.values[5]),
+    attack_slow_pct: Lv::plain(&SNAPFIRE_SCATTERBLAST.values[6]),
+    point_blank_range: Lv::plain(&SNAPFIRE_SCATTERBLAST.values[7]),
+    point_blank_dmg_bonus_pct: Lv::plain(&SNAPFIRE_SCATTERBLAST.values[8]),
+    point_blank_debuff_duration_pct: Lv::plain(&SNAPFIRE_SCATTERBLAST.values[9]),
+    bonus_applies_at_long_range: Lv::plain(&SNAPFIRE_SCATTERBLAST.values[10]),
+    shard_knockback_distance: Lv::new(&SNAPFIRE_SCATTERBLAST.values[11], &[R::Shard]),
+    shard_knockback_duration: Lv::new(&SNAPFIRE_SCATTERBLAST.values[12], &[R::Shard]),
+    shard_stun_duration: Lv::new(&SNAPFIRE_SCATTERBLAST.values[13], &[R::Shard]),
+    shard_bonus_point_blank_dmg_pct: Lv::new(&SNAPFIRE_SCATTERBLAST.values[14], &[R::Shard]),
+    knockback_duration: Lv::new(
+        &SNAPFIRE_SCATTERBLAST.values[15],
+        &[R::talent(
+            4,
+            "special_bonus_unique_snapfire_scatterblast_knockback",
+        )],
+    ),
+};
+
 pub const SNAPFIRE_FIRESNAP_COOKIE: AbilityData = AbilityData {
     key: "snapfire_firesnap_cookie",
     behavior: B::UNIT_TARGET,
@@ -191,6 +263,66 @@ pub const SNAPFIRE_FIRESNAP_COOKIE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SNAPFIRE_FIRESNAP_COOKIE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SnapfireFiresnapCookieValues {
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `pre_hop_duration`.
+    pub pre_hop_duration: Lv,
+    /// `jump_duration`.
+    pub jump_duration: Lv,
+    /// `jump_height`.
+    pub jump_height: Lv,
+    /// `jump_horizontal_distance`.
+    pub jump_horizontal_distance: Lv,
+    /// `pre_land_anim_time`.
+    pub pre_land_anim_time: Lv,
+    /// `landing_gesture_duration`.
+    pub landing_gesture_duration: Lv,
+    /// `impact_radius`.
+    pub impact_radius: Lv,
+    /// `impact_damage`.
+    pub impact_damage: Lv,
+    /// `impact_stun_duration`.
+    pub impact_stun_duration: Lv,
+    /// `self_cast_delay`.
+    pub self_cast_delay: Lv,
+    /// `target_heal`.
+    pub target_heal: Lv,
+    /// `shard_damage_multiplier_tooltip`.
+    pub shard_damage_multiplier_tooltip: Lv,
+}
+
+/// The values of [`SNAPFIRE_FIRESNAP_COOKIE`].
+pub const SNAPFIRE_FIRESNAP_COOKIE_V: SnapfireFiresnapCookieValues = SnapfireFiresnapCookieValues {
+    ability_charges: Lv::new(
+        &SNAPFIRE_FIRESNAP_COOKIE.values[0],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_snapfire_firesnap_cookie_additional_charge",
+        )],
+    ),
+    ability_charge_restore_time: Lv::plain(&SNAPFIRE_FIRESNAP_COOKIE.values[1]),
+    projectile_speed: Lv::plain(&SNAPFIRE_FIRESNAP_COOKIE.values[2]),
+    pre_hop_duration: Lv::plain(&SNAPFIRE_FIRESNAP_COOKIE.values[3]),
+    jump_duration: Lv::plain(&SNAPFIRE_FIRESNAP_COOKIE.values[4]),
+    jump_height: Lv::plain(&SNAPFIRE_FIRESNAP_COOKIE.values[5]),
+    jump_horizontal_distance: Lv::plain(&SNAPFIRE_FIRESNAP_COOKIE.values[6]),
+    pre_land_anim_time: Lv::plain(&SNAPFIRE_FIRESNAP_COOKIE.values[7]),
+    landing_gesture_duration: Lv::plain(&SNAPFIRE_FIRESNAP_COOKIE.values[8]),
+    impact_radius: Lv::plain(&SNAPFIRE_FIRESNAP_COOKIE.values[9]),
+    impact_damage: Lv::plain(&SNAPFIRE_FIRESNAP_COOKIE.values[10]),
+    impact_stun_duration: Lv::plain(&SNAPFIRE_FIRESNAP_COOKIE.values[11]),
+    self_cast_delay: Lv::plain(&SNAPFIRE_FIRESNAP_COOKIE.values[12]),
+    target_heal: Lv::new(&SNAPFIRE_FIRESNAP_COOKIE.values[13], &[R::Shard]),
+    shard_damage_multiplier_tooltip: Lv::plain(&SNAPFIRE_FIRESNAP_COOKIE.values[14]),
+};
+
 pub const SNAPFIRE_LIL_SHREDDER: AbilityData = AbilityData {
     key: "snapfire_lil_shredder",
     behavior: B::NO_TARGET.and(B::IGNORE_BACKSWING),
@@ -240,6 +372,57 @@ pub const SNAPFIRE_LIL_SHREDDER: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SNAPFIRE_LIL_SHREDDER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SnapfireLilShredderValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `buffed_attacks`.
+    pub buffed_attacks: Lv,
+    /// `damage_pct`.
+    pub damage_pct: Lv,
+    /// `attack_speed_bonus`.
+    pub attack_speed_bonus: Lv,
+    /// `attack_range_bonus`.
+    pub attack_range_bonus: Lv,
+    /// `buff_duration_tooltip`.
+    pub buff_duration_tooltip: Lv,
+    /// `base_attack_time`.
+    pub base_attack_time: Lv,
+    /// `armor_reduction_per_attack`.
+    pub armor_reduction_per_attack: Lv,
+    /// `armor_duration`.
+    pub armor_duration: Lv,
+    /// `extra_targets`.
+    pub extra_targets: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`SNAPFIRE_LIL_SHREDDER`].
+pub const SNAPFIRE_LIL_SHREDDER_V: SnapfireLilShredderValues = SnapfireLilShredderValues {
+    damage: Lv::plain(&SNAPFIRE_LIL_SHREDDER.values[0]),
+    buffed_attacks: Lv::new(
+        &SNAPFIRE_LIL_SHREDDER.values[1],
+        &[R::talent(3, "special_bonus_unique_snapfire_2")],
+    ),
+    damage_pct: Lv::new(
+        &SNAPFIRE_LIL_SHREDDER.values[2],
+        &[R::talent(7, "special_bonus_unique_snapfire_6")],
+    ),
+    attack_speed_bonus: Lv::plain(&SNAPFIRE_LIL_SHREDDER.values[3]),
+    attack_range_bonus: Lv::plain(&SNAPFIRE_LIL_SHREDDER.values[4]),
+    buff_duration_tooltip: Lv::plain(&SNAPFIRE_LIL_SHREDDER.values[5]),
+    base_attack_time: Lv::plain(&SNAPFIRE_LIL_SHREDDER.values[6]),
+    armor_reduction_per_attack: Lv::plain(&SNAPFIRE_LIL_SHREDDER.values[7]),
+    armor_duration: Lv::plain(&SNAPFIRE_LIL_SHREDDER.values[8]),
+    extra_targets: Lv::new(
+        &SNAPFIRE_LIL_SHREDDER.values[9],
+        &[R::talent(5, "special_bonus_unique_snapfire_8")],
+    ),
+    ability_duration: Lv::plain(&SNAPFIRE_LIL_SHREDDER.values[10]),
+};
+
 pub const SNAPFIRE_GOBBLE_UP: AbilityData = AbilityData {
     key: "snapfire_gobble_up",
     behavior: B::UNIT_TARGET
@@ -259,6 +442,18 @@ pub const SNAPFIRE_GOBBLE_UP: AbilityData = AbilityData {
         &[("special_bonus_scepter", Bonus::Add(&[D::of("3")]))],
     )],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SNAPFIRE_GOBBLE_UP`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SnapfireGobbleUpValues {
+    /// `max_time_in_belly`.
+    pub max_time_in_belly: Lv,
+}
+
+/// The values of [`SNAPFIRE_GOBBLE_UP`].
+pub const SNAPFIRE_GOBBLE_UP_V: SnapfireGobbleUpValues = SnapfireGobbleUpValues {
+    max_time_in_belly: Lv::new(&SNAPFIRE_GOBBLE_UP.values[0], &[R::Scepter]),
 };
 
 pub const SNAPFIRE_SPIT_CREEP: AbilityData = AbilityData {
@@ -294,6 +489,63 @@ pub const SNAPFIRE_SPIT_CREEP: AbilityData = AbilityData {
         V::plain("max_acceleration", &[D::of("2000")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SNAPFIRE_SPIT_CREEP`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SnapfireSpitCreepValues {
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `projectile_width`.
+    pub projectile_width: Lv,
+    /// `impact_radius`.
+    pub impact_radius: Lv,
+    /// `projectile_vision`.
+    pub projectile_vision: Lv,
+    /// `burn_interval`.
+    pub burn_interval: Lv,
+    /// `burn_damage`.
+    pub burn_damage: Lv,
+    /// `move_slow_pct`.
+    pub move_slow_pct: Lv,
+    /// `burn_ground_duration`.
+    pub burn_ground_duration: Lv,
+    /// `min_lob_travel_time`.
+    pub min_lob_travel_time: Lv,
+    /// `max_lob_travel_time`.
+    pub max_lob_travel_time: Lv,
+    /// `burn_linger_duration`.
+    pub burn_linger_duration: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `min_height_above_lowest`.
+    pub min_height_above_lowest: Lv,
+    /// `min_height_above_highest`.
+    pub min_height_above_highest: Lv,
+    /// `min_acceleration`.
+    pub min_acceleration: Lv,
+    /// `max_acceleration`.
+    pub max_acceleration: Lv,
+}
+
+/// The values of [`SNAPFIRE_SPIT_CREEP`].
+pub const SNAPFIRE_SPIT_CREEP_V: SnapfireSpitCreepValues = SnapfireSpitCreepValues {
+    projectile_speed: Lv::plain(&SNAPFIRE_SPIT_CREEP.values[0]),
+    projectile_width: Lv::plain(&SNAPFIRE_SPIT_CREEP.values[1]),
+    impact_radius: Lv::plain(&SNAPFIRE_SPIT_CREEP.values[2]),
+    projectile_vision: Lv::plain(&SNAPFIRE_SPIT_CREEP.values[3]),
+    burn_interval: Lv::plain(&SNAPFIRE_SPIT_CREEP.values[4]),
+    burn_damage: Lv::plain(&SNAPFIRE_SPIT_CREEP.values[5]),
+    move_slow_pct: Lv::plain(&SNAPFIRE_SPIT_CREEP.values[6]),
+    burn_ground_duration: Lv::plain(&SNAPFIRE_SPIT_CREEP.values[7]),
+    min_lob_travel_time: Lv::plain(&SNAPFIRE_SPIT_CREEP.values[8]),
+    max_lob_travel_time: Lv::plain(&SNAPFIRE_SPIT_CREEP.values[9]),
+    burn_linger_duration: Lv::plain(&SNAPFIRE_SPIT_CREEP.values[10]),
+    stun_duration: Lv::plain(&SNAPFIRE_SPIT_CREEP.values[11]),
+    min_height_above_lowest: Lv::plain(&SNAPFIRE_SPIT_CREEP.values[12]),
+    min_height_above_highest: Lv::plain(&SNAPFIRE_SPIT_CREEP.values[13]),
+    min_acceleration: Lv::plain(&SNAPFIRE_SPIT_CREEP.values[14]),
+    max_acceleration: Lv::plain(&SNAPFIRE_SPIT_CREEP.values[15]),
 };
 
 pub const SNAPFIRE_MORTIMER_KISSES: AbilityData = AbilityData {
@@ -356,6 +608,84 @@ pub const SNAPFIRE_MORTIMER_KISSES: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SNAPFIRE_MORTIMER_KISSES`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SnapfireMortimerKissesValues {
+    /// `projectile_count`.
+    pub projectile_count: Lv,
+    /// `has_bonus_projectile`.
+    pub has_bonus_projectile: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `projectile_width`.
+    pub projectile_width: Lv,
+    /// `impact_radius`.
+    pub impact_radius: Lv,
+    /// `damage_per_impact`.
+    pub damage_per_impact: Lv,
+    /// `duration_tooltip`.
+    pub duration_tooltip: Lv,
+    /// `projectile_vision`.
+    pub projectile_vision: Lv,
+    /// `turn_rate`.
+    pub turn_rate: Lv,
+    /// `burn_interval`.
+    pub burn_interval: Lv,
+    /// `burn_damage`.
+    pub burn_damage: Lv,
+    /// `move_slow_pct`.
+    pub move_slow_pct: Lv,
+    /// `burn_ground_duration`.
+    pub burn_ground_duration: Lv,
+    /// `dist_change_speed`.
+    pub dist_change_speed: Lv,
+    /// `min_range`.
+    pub min_range: Lv,
+    /// `min_lob_travel_time`.
+    pub min_lob_travel_time: Lv,
+    /// `max_lob_travel_time`.
+    pub max_lob_travel_time: Lv,
+    /// `delay_after_last_projectile`.
+    pub delay_after_last_projectile: Lv,
+    /// `burn_linger_duration`.
+    pub burn_linger_duration: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`SNAPFIRE_MORTIMER_KISSES`].
+pub const SNAPFIRE_MORTIMER_KISSES_V: SnapfireMortimerKissesValues = SnapfireMortimerKissesValues {
+    projectile_count: Lv::new(
+        &SNAPFIRE_MORTIMER_KISSES.values[0],
+        &[R::talent(6, "special_bonus_unique_snapfire_1")],
+    ),
+    has_bonus_projectile: Lv::new(
+        &SNAPFIRE_MORTIMER_KISSES.values[1],
+        &[R::talent(6, "special_bonus_unique_snapfire_1")],
+    ),
+    projectile_speed: Lv::plain(&SNAPFIRE_MORTIMER_KISSES.values[2]),
+    projectile_width: Lv::plain(&SNAPFIRE_MORTIMER_KISSES.values[3]),
+    impact_radius: Lv::plain(&SNAPFIRE_MORTIMER_KISSES.values[4]),
+    damage_per_impact: Lv::plain(&SNAPFIRE_MORTIMER_KISSES.values[5]),
+    duration_tooltip: Lv::plain(&SNAPFIRE_MORTIMER_KISSES.values[6]),
+    projectile_vision: Lv::plain(&SNAPFIRE_MORTIMER_KISSES.values[7]),
+    turn_rate: Lv::plain(&SNAPFIRE_MORTIMER_KISSES.values[8]),
+    burn_interval: Lv::plain(&SNAPFIRE_MORTIMER_KISSES.values[9]),
+    burn_damage: Lv::new(
+        &SNAPFIRE_MORTIMER_KISSES.values[10],
+        &[R::talent(0, "special_bonus_unique_snapfire_5")],
+    ),
+    move_slow_pct: Lv::plain(&SNAPFIRE_MORTIMER_KISSES.values[11]),
+    burn_ground_duration: Lv::plain(&SNAPFIRE_MORTIMER_KISSES.values[12]),
+    dist_change_speed: Lv::plain(&SNAPFIRE_MORTIMER_KISSES.values[13]),
+    min_range: Lv::plain(&SNAPFIRE_MORTIMER_KISSES.values[14]),
+    min_lob_travel_time: Lv::plain(&SNAPFIRE_MORTIMER_KISSES.values[15]),
+    max_lob_travel_time: Lv::plain(&SNAPFIRE_MORTIMER_KISSES.values[16]),
+    delay_after_last_projectile: Lv::plain(&SNAPFIRE_MORTIMER_KISSES.values[17]),
+    burn_linger_duration: Lv::plain(&SNAPFIRE_MORTIMER_KISSES.values[18]),
+    ability_duration: Lv::plain(&SNAPFIRE_MORTIMER_KISSES.values[19]),
+};
+
 pub const SNAPFIRE_BOOMSTICK: AbilityData = AbilityData {
     key: "snapfire_boomstick",
     behavior: B::PASSIVE
@@ -392,6 +722,27 @@ pub const SNAPFIRE_BOOMSTICK: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SNAPFIRE_BOOMSTICK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SnapfireBoomstickValues {
+    /// `damage_amp_min`.
+    pub damage_amp_min: Lv,
+    /// `damage_amp_max`.
+    pub damage_amp_max: Lv,
+    /// `distance_threshold_max`.
+    pub distance_threshold_max: Lv,
+    /// `distance_threshold_min`.
+    pub distance_threshold_min: Lv,
+}
+
+/// The values of [`SNAPFIRE_BOOMSTICK`].
+pub const SNAPFIRE_BOOMSTICK_V: SnapfireBoomstickValues = SnapfireBoomstickValues {
+    damage_amp_min: Lv::plain(&SNAPFIRE_BOOMSTICK.values[0]),
+    damage_amp_max: Lv::plain(&SNAPFIRE_BOOMSTICK.values[1]),
+    distance_threshold_max: Lv::new(&SNAPFIRE_BOOMSTICK.values[2], &[R::HeroLevel]),
+    distance_threshold_min: Lv::new(&SNAPFIRE_BOOMSTICK.values[3], &[R::HeroLevel]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_snapfire`.

@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_BLOODSEEKER: HeroData = HeroData {
@@ -103,6 +103,42 @@ pub const BLOODSEEKER_BLOODRAGE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`BLOODSEEKER_BLOODRAGE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BloodseekerBloodrageValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `attack_speed`.
+    pub attack_speed: Lv,
+    /// `spell_amp`.
+    pub spell_amp: Lv,
+    /// `damage_pct`.
+    pub damage_pct: Lv,
+    /// `max_health_dmg_pct`.
+    pub max_health_dmg_pct: Lv,
+    /// `thirst_threshold_bonus`.
+    pub thirst_threshold_bonus: Lv,
+    /// `base_damage_amp`.
+    pub base_damage_amp: Lv,
+}
+
+/// The values of [`BLOODSEEKER_BLOODRAGE`].
+pub const BLOODSEEKER_BLOODRAGE_V: BloodseekerBloodrageValues = BloodseekerBloodrageValues {
+    duration: Lv::plain(&BLOODSEEKER_BLOODRAGE.values[0]),
+    attack_speed: Lv::new(
+        &BLOODSEEKER_BLOODRAGE.values[1],
+        &[R::talent(0, "special_bonus_unique_bloodseeker_5")],
+    ),
+    spell_amp: Lv::plain(&BLOODSEEKER_BLOODRAGE.values[2]),
+    damage_pct: Lv::new(
+        &BLOODSEEKER_BLOODRAGE.values[3],
+        &[R::talent(3, "special_bonus_unique_bloodseeker")],
+    ),
+    max_health_dmg_pct: Lv::new(&BLOODSEEKER_BLOODRAGE.values[4], &[R::Shard]),
+    thirst_threshold_bonus: Lv::plain(&BLOODSEEKER_BLOODRAGE.values[5]),
+    base_damage_amp: Lv::plain(&BLOODSEEKER_BLOODRAGE.values[6]),
+};
+
 pub const BLOODSEEKER_BLOOD_BATH: AbilityData = AbilityData {
     key: "bloodseeker_blood_bath",
     behavior: B::AOE.and(B::POINT),
@@ -144,6 +180,42 @@ pub const BLOODSEEKER_BLOOD_BATH: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`BLOODSEEKER_BLOOD_BATH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BloodseekerBloodBathValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `silence_duration`.
+    pub silence_duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `heal`.
+    pub heal: Lv,
+    /// `strong_dispel_count`.
+    pub strong_dispel_count: Lv,
+    /// `delay`.
+    pub delay: Lv,
+    /// `delay_plus_castpoint_tooltip`.
+    pub delay_plus_castpoint_tooltip: Lv,
+}
+
+/// The values of [`BLOODSEEKER_BLOOD_BATH`].
+pub const BLOODSEEKER_BLOOD_BATH_V: BloodseekerBloodBathValues = BloodseekerBloodBathValues {
+    radius: Lv::plain(&BLOODSEEKER_BLOOD_BATH.values[0]),
+    silence_duration: Lv::new(
+        &BLOODSEEKER_BLOOD_BATH.values[1],
+        &[R::talent(7, "special_bonus_unique_bloodseeker_7")],
+    ),
+    damage: Lv::new(
+        &BLOODSEEKER_BLOOD_BATH.values[2],
+        &[R::talent(2, "special_bonus_unique_bloodseeker_2")],
+    ),
+    heal: Lv::plain(&BLOODSEEKER_BLOOD_BATH.values[3]),
+    strong_dispel_count: Lv::plain(&BLOODSEEKER_BLOOD_BATH.values[4]),
+    delay: Lv::plain(&BLOODSEEKER_BLOOD_BATH.values[5]),
+    delay_plus_castpoint_tooltip: Lv::plain(&BLOODSEEKER_BLOOD_BATH.values[6]),
+};
+
 pub const BLOODSEEKER_THIRST: AbilityData = AbilityData {
     key: "bloodseeker_thirst",
     behavior: B::PASSIVE,
@@ -170,6 +242,48 @@ pub const BLOODSEEKER_THIRST: AbilityData = AbilityData {
         V::plain("linger_duration", &[D::of("4")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`BLOODSEEKER_THIRST`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BloodseekerThirstValues {
+    /// `min_bonus_pct`.
+    pub min_bonus_pct: Lv,
+    /// `bonus_movement_speed`.
+    pub bonus_movement_speed: Lv,
+    /// `active_movement_speed`.
+    pub active_movement_speed: Lv,
+    /// `active_duration`.
+    pub active_duration: Lv,
+    /// `inactive_penalty_pct`.
+    pub inactive_penalty_pct: Lv,
+    /// `sanguivore_multiplier`.
+    pub sanguivore_multiplier: Lv,
+    /// `max_bonus_pct`.
+    pub max_bonus_pct: Lv,
+    /// `visibility_threshold_pct`.
+    pub visibility_threshold_pct: Lv,
+    /// `invis_threshold_pct`.
+    pub invis_threshold_pct: Lv,
+    /// `linger_duration`.
+    pub linger_duration: Lv,
+}
+
+/// The values of [`BLOODSEEKER_THIRST`].
+pub const BLOODSEEKER_THIRST_V: BloodseekerThirstValues = BloodseekerThirstValues {
+    min_bonus_pct: Lv::plain(&BLOODSEEKER_THIRST.values[0]),
+    bonus_movement_speed: Lv::new(
+        &BLOODSEEKER_THIRST.values[1],
+        &[R::talent(6, "special_bonus_unique_bloodseeker_4")],
+    ),
+    active_movement_speed: Lv::plain(&BLOODSEEKER_THIRST.values[2]),
+    active_duration: Lv::plain(&BLOODSEEKER_THIRST.values[3]),
+    inactive_penalty_pct: Lv::plain(&BLOODSEEKER_THIRST.values[4]),
+    sanguivore_multiplier: Lv::plain(&BLOODSEEKER_THIRST.values[5]),
+    max_bonus_pct: Lv::plain(&BLOODSEEKER_THIRST.values[6]),
+    visibility_threshold_pct: Lv::plain(&BLOODSEEKER_THIRST.values[7]),
+    invis_threshold_pct: Lv::plain(&BLOODSEEKER_THIRST.values[8]),
+    linger_duration: Lv::plain(&BLOODSEEKER_THIRST.values[9]),
 };
 
 pub const BLOODSEEKER_SANGUIVORE: AbilityData = AbilityData {
@@ -227,6 +341,57 @@ pub const BLOODSEEKER_SANGUIVORE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`BLOODSEEKER_SANGUIVORE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BloodseekerSanguivoreValues {
+    /// `base_heal`.
+    pub base_heal: Lv,
+    /// `heal_hp_pct`.
+    pub heal_hp_pct: Lv,
+    /// `creep_lifesteal_reduction_pct`.
+    pub creep_lifesteal_reduction_pct: Lv,
+    /// `deny_lifesteal_reduction_pct`.
+    pub deny_lifesteal_reduction_pct: Lv,
+    /// `half_bonus_aoe`.
+    pub half_bonus_aoe: Lv,
+    /// `barrier_decay_pct`.
+    pub barrier_decay_pct: Lv,
+    /// `max_shield_pct`.
+    pub max_shield_pct: Lv,
+    /// `pure_damage_lifesteal_pct`.
+    pub pure_damage_lifesteal_pct: Lv,
+}
+
+/// The values of [`BLOODSEEKER_SANGUIVORE`].
+pub const BLOODSEEKER_SANGUIVORE_V: BloodseekerSanguivoreValues = BloodseekerSanguivoreValues {
+    base_heal: Lv::plain(&BLOODSEEKER_SANGUIVORE.values[0]),
+    heal_hp_pct: Lv::new(&BLOODSEEKER_SANGUIVORE.values[1], &[R::HeroLevel]),
+    creep_lifesteal_reduction_pct: Lv::plain(&BLOODSEEKER_SANGUIVORE.values[2]),
+    deny_lifesteal_reduction_pct: Lv::plain(&BLOODSEEKER_SANGUIVORE.values[3]),
+    half_bonus_aoe: Lv::plain(&BLOODSEEKER_SANGUIVORE.values[4]),
+    barrier_decay_pct: Lv::new(
+        &BLOODSEEKER_SANGUIVORE.values[5],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_bloodseeker_overheal_barrier",
+        )],
+    ),
+    max_shield_pct: Lv::new(
+        &BLOODSEEKER_SANGUIVORE.values[6],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_bloodseeker_overheal_barrier",
+        )],
+    ),
+    pure_damage_lifesteal_pct: Lv::new(
+        &BLOODSEEKER_SANGUIVORE.values[7],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_bloodseeker_pure_damage_lifesteal",
+        )],
+    ),
+};
+
 pub const BLOODSEEKER_RUPTURE: AbilityData = AbilityData {
     key: "bloodseeker_rupture",
     behavior: B::UNIT_TARGET,
@@ -276,6 +441,45 @@ pub const BLOODSEEKER_RUPTURE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`BLOODSEEKER_RUPTURE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BloodseekerRuptureValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `movement_damage_pct`.
+    pub movement_damage_pct: Lv,
+    /// `hp_pct`.
+    pub hp_pct: Lv,
+    /// `damage_cap_amount`.
+    pub damage_cap_amount: Lv,
+    /// `knockback`.
+    pub knockback: Lv,
+    /// `knockback_duration`.
+    pub knockback_duration: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`BLOODSEEKER_RUPTURE`].
+pub const BLOODSEEKER_RUPTURE_V: BloodseekerRuptureValues = BloodseekerRuptureValues {
+    duration: Lv::plain(&BLOODSEEKER_RUPTURE.values[0]),
+    movement_damage_pct: Lv::plain(&BLOODSEEKER_RUPTURE.values[1]),
+    hp_pct: Lv::new(&BLOODSEEKER_RUPTURE.values[2], &[R::Scepter]),
+    damage_cap_amount: Lv::plain(&BLOODSEEKER_RUPTURE.values[3]),
+    knockback: Lv::plain(&BLOODSEEKER_RUPTURE.values[4]),
+    knockback_duration: Lv::plain(&BLOODSEEKER_RUPTURE.values[5]),
+    ability_cast_range: Lv::new(
+        &BLOODSEEKER_RUPTURE.values[6],
+        &[R::talent(5, "special_bonus_unique_bloodseeker_3")],
+    ),
+    ability_charges: Lv::new(&BLOODSEEKER_RUPTURE.values[7], &[R::Scepter]),
+    ability_cooldown: Lv::new(&BLOODSEEKER_RUPTURE.values[8], &[R::Scepter]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_bloodseeker`.

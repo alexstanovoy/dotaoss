@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_STORM_SPIRIT: HeroData = HeroData {
@@ -96,6 +96,52 @@ pub const STORM_SPIRIT_STATIC_REMNANT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`STORM_SPIRIT_STATIC_REMNANT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct StormSpiritStaticRemnantValues {
+    /// `static_remnant_radius`.
+    pub static_remnant_radius: Lv,
+    /// `static_remnant_damage_radius`.
+    pub static_remnant_damage_radius: Lv,
+    /// `static_remnant_delay`.
+    pub static_remnant_delay: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `static_remnant_damage`.
+    pub static_remnant_damage: Lv,
+    /// `is_point_targeted`.
+    pub is_point_targeted: Lv,
+    /// `static_remnant_travel_speed`.
+    pub static_remnant_travel_speed: Lv,
+    /// `static_remnant_vision_radius_day`.
+    pub static_remnant_vision_radius_day: Lv,
+    /// `static_remnant_vision_radius_night`.
+    pub static_remnant_vision_radius_night: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`STORM_SPIRIT_STATIC_REMNANT`].
+pub const STORM_SPIRIT_STATIC_REMNANT_V: StormSpiritStaticRemnantValues =
+    StormSpiritStaticRemnantValues {
+        static_remnant_radius: Lv::plain(&STORM_SPIRIT_STATIC_REMNANT.values[0]),
+        static_remnant_damage_radius: Lv::plain(&STORM_SPIRIT_STATIC_REMNANT.values[1]),
+        static_remnant_delay: Lv::plain(&STORM_SPIRIT_STATIC_REMNANT.values[2]),
+        ability_cooldown: Lv::new(
+            &STORM_SPIRIT_STATIC_REMNANT.values[3],
+            &[R::talent(4, "special_bonus_unique_storm_spirit_8")],
+        ),
+        static_remnant_damage: Lv::new(
+            &STORM_SPIRIT_STATIC_REMNANT.values[4],
+            &[R::talent(2, "special_bonus_unique_storm_spirit_5")],
+        ),
+        is_point_targeted: Lv::plain(&STORM_SPIRIT_STATIC_REMNANT.values[5]),
+        static_remnant_travel_speed: Lv::plain(&STORM_SPIRIT_STATIC_REMNANT.values[6]),
+        static_remnant_vision_radius_day: Lv::plain(&STORM_SPIRIT_STATIC_REMNANT.values[7]),
+        static_remnant_vision_radius_night: Lv::plain(&STORM_SPIRIT_STATIC_REMNANT.values[8]),
+        ability_duration: Lv::plain(&STORM_SPIRIT_STATIC_REMNANT.values[9]),
+    };
+
 pub const STORM_SPIRIT_ELECTRIC_VORTEX: AbilityData = AbilityData {
     key: "storm_spirit_electric_vortex",
     behavior: B::UNIT_TARGET,
@@ -142,6 +188,40 @@ pub const STORM_SPIRIT_ELECTRIC_VORTEX: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`STORM_SPIRIT_ELECTRIC_VORTEX`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct StormSpiritElectricVortexValues {
+    /// `electric_vortex_pull_distance`.
+    pub electric_vortex_pull_distance: Lv,
+    /// `electric_vortex_pull_tether_range`.
+    pub electric_vortex_pull_tether_range: Lv,
+    /// `electric_vortex_self_slow`.
+    pub electric_vortex_self_slow: Lv,
+    /// `electric_vortex_self_slow_duration`.
+    pub electric_vortex_self_slow_duration: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+    /// `radius_scepter`.
+    pub radius_scepter: Lv,
+    /// `enemy_overload_duration`.
+    pub enemy_overload_duration: Lv,
+}
+
+/// The values of [`STORM_SPIRIT_ELECTRIC_VORTEX`].
+pub const STORM_SPIRIT_ELECTRIC_VORTEX_V: StormSpiritElectricVortexValues =
+    StormSpiritElectricVortexValues {
+        electric_vortex_pull_distance: Lv::plain(&STORM_SPIRIT_ELECTRIC_VORTEX.values[0]),
+        electric_vortex_pull_tether_range: Lv::plain(&STORM_SPIRIT_ELECTRIC_VORTEX.values[1]),
+        electric_vortex_self_slow: Lv::plain(&STORM_SPIRIT_ELECTRIC_VORTEX.values[2]),
+        electric_vortex_self_slow_duration: Lv::plain(&STORM_SPIRIT_ELECTRIC_VORTEX.values[3]),
+        ability_duration: Lv::new(
+            &STORM_SPIRIT_ELECTRIC_VORTEX.values[4],
+            &[R::talent(5, "special_bonus_unique_storm_spirit")],
+        ),
+        radius_scepter: Lv::new(&STORM_SPIRIT_ELECTRIC_VORTEX.values[5], &[R::Scepter]),
+        enemy_overload_duration: Lv::plain(&STORM_SPIRIT_ELECTRIC_VORTEX.values[6]),
+    };
 
 pub const STORM_SPIRIT_OVERLOAD: AbilityData = AbilityData {
     key: "storm_spirit_overload",
@@ -224,6 +304,75 @@ pub const STORM_SPIRIT_OVERLOAD: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`STORM_SPIRIT_OVERLOAD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct StormSpiritOverloadValues {
+    /// `overload_aoe`.
+    pub overload_aoe: Lv,
+    /// `overload_move_slow`.
+    pub overload_move_slow: Lv,
+    /// `overload_attack_slow`.
+    pub overload_attack_slow: Lv,
+    /// `overload_damage`.
+    pub overload_damage: Lv,
+    /// `shard_activation_radius`.
+    pub shard_activation_radius: Lv,
+    /// `shard_activation_charges`.
+    pub shard_activation_charges: Lv,
+    /// `shard_activation_duration`.
+    pub shard_activation_duration: Lv,
+    /// `shard_manacost`.
+    pub shard_manacost: Lv,
+    /// `shard_cooldown`.
+    pub shard_cooldown: Lv,
+    /// `shard_attack_speed_bonus`.
+    pub shard_attack_speed_bonus: Lv,
+    /// `overload_cast_range`.
+    pub overload_cast_range: Lv,
+    /// `overload_bounces`.
+    pub overload_bounces: Lv,
+    /// `overload_damage_pct`.
+    pub overload_damage_pct: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`STORM_SPIRIT_OVERLOAD`].
+pub const STORM_SPIRIT_OVERLOAD_V: StormSpiritOverloadValues = StormSpiritOverloadValues {
+    overload_aoe: Lv::plain(&STORM_SPIRIT_OVERLOAD.values[0]),
+    overload_move_slow: Lv::new(
+        &STORM_SPIRIT_OVERLOAD.values[1],
+        &[R::talent(
+            3,
+            "special_bonus_unique_storm_spirit_overload_aspd",
+        )],
+    ),
+    overload_attack_slow: Lv::new(
+        &STORM_SPIRIT_OVERLOAD.values[2],
+        &[R::talent(
+            3,
+            "special_bonus_unique_storm_spirit_overload_aspd",
+        )],
+    ),
+    overload_damage: Lv::plain(&STORM_SPIRIT_OVERLOAD.values[3]),
+    shard_activation_radius: Lv::new(&STORM_SPIRIT_OVERLOAD.values[4], &[R::Shard]),
+    shard_activation_charges: Lv::new(&STORM_SPIRIT_OVERLOAD.values[5], &[R::Shard]),
+    shard_activation_duration: Lv::new(&STORM_SPIRIT_OVERLOAD.values[6], &[R::Shard]),
+    shard_manacost: Lv::new(&STORM_SPIRIT_OVERLOAD.values[7], &[R::Shard]),
+    shard_cooldown: Lv::new(&STORM_SPIRIT_OVERLOAD.values[8], &[R::Shard]),
+    shard_attack_speed_bonus: Lv::new(&STORM_SPIRIT_OVERLOAD.values[9], &[R::Shard]),
+    overload_cast_range: Lv::plain(&STORM_SPIRIT_OVERLOAD.values[10]),
+    overload_bounces: Lv::new(
+        &STORM_SPIRIT_OVERLOAD.values[11],
+        &[R::talent(7, "special_bonus_unique_storm_spirit_7")],
+    ),
+    overload_damage_pct: Lv::new(
+        &STORM_SPIRIT_OVERLOAD.values[12],
+        &[R::talent(7, "special_bonus_unique_storm_spirit_7")],
+    ),
+    ability_duration: Lv::plain(&STORM_SPIRIT_OVERLOAD.values[13]),
+};
+
 pub const STORM_SPIRIT_BALL_LIGHTNING: AbilityData = AbilityData {
     key: "storm_spirit_ball_lightning",
     behavior: B::POINT
@@ -262,6 +411,52 @@ pub const STORM_SPIRIT_BALL_LIGHTNING: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`STORM_SPIRIT_BALL_LIGHTNING`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct StormSpiritBallLightningValues {
+    /// `ball_lightning_initial_mana_percentage`.
+    pub ball_lightning_initial_mana_percentage: Lv,
+    /// `ball_lightning_initial_mana_base`.
+    pub ball_lightning_initial_mana_base: Lv,
+    /// `ball_lightning_move_speed`.
+    pub ball_lightning_move_speed: Lv,
+    /// `ball_lightning_aoe`.
+    pub ball_lightning_aoe: Lv,
+    /// `ball_lightning_travel_cost_base`.
+    pub ball_lightning_travel_cost_base: Lv,
+    /// `ball_lightning_travel_cost_percent`.
+    pub ball_lightning_travel_cost_percent: Lv,
+    /// `ball_lightning_vision_radius`.
+    pub ball_lightning_vision_radius: Lv,
+    /// `blocker_duration`.
+    pub blocker_duration: Lv,
+    /// `scepter_remnant_interval`.
+    pub scepter_remnant_interval: Lv,
+    /// `auto_remnant_interval`.
+    pub auto_remnant_interval: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+}
+
+/// The values of [`STORM_SPIRIT_BALL_LIGHTNING`].
+pub const STORM_SPIRIT_BALL_LIGHTNING_V: StormSpiritBallLightningValues =
+    StormSpiritBallLightningValues {
+        ball_lightning_initial_mana_percentage: Lv::plain(&STORM_SPIRIT_BALL_LIGHTNING.values[0]),
+        ball_lightning_initial_mana_base: Lv::plain(&STORM_SPIRIT_BALL_LIGHTNING.values[1]),
+        ball_lightning_move_speed: Lv::plain(&STORM_SPIRIT_BALL_LIGHTNING.values[2]),
+        ball_lightning_aoe: Lv::plain(&STORM_SPIRIT_BALL_LIGHTNING.values[3]),
+        ball_lightning_travel_cost_base: Lv::plain(&STORM_SPIRIT_BALL_LIGHTNING.values[4]),
+        ball_lightning_travel_cost_percent: Lv::plain(&STORM_SPIRIT_BALL_LIGHTNING.values[5]),
+        ball_lightning_vision_radius: Lv::plain(&STORM_SPIRIT_BALL_LIGHTNING.values[6]),
+        blocker_duration: Lv::plain(&STORM_SPIRIT_BALL_LIGHTNING.values[7]),
+        scepter_remnant_interval: Lv::plain(&STORM_SPIRIT_BALL_LIGHTNING.values[8]),
+        auto_remnant_interval: Lv::new(
+            &STORM_SPIRIT_BALL_LIGHTNING.values[9],
+            &[R::talent(6, "special_bonus_unique_storm_spirit_4")],
+        ),
+        ability_damage: Lv::plain(&STORM_SPIRIT_BALL_LIGHTNING.values[10]),
+    };
+
 pub const STORM_SPIRIT_GALVANIZED: AbilityData = AbilityData {
     key: "storm_spirit_galvanized",
     behavior: B::PASSIVE.and(B::SKIP_FOR_KEYBINDS),
@@ -277,6 +472,30 @@ pub const STORM_SPIRIT_GALVANIZED: AbilityData = AbilityData {
         V::plain("level_divisor", &[D::of("3")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`STORM_SPIRIT_GALVANIZED`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct StormSpiritGalvanizedValues {
+    /// `perma_mp_per_kill`.
+    pub perma_mp_per_kill: Lv,
+    /// `mp_per_kill`.
+    pub mp_per_kill: Lv,
+    /// `aoe`.
+    pub aoe: Lv,
+    /// `charges_per_death`.
+    pub charges_per_death: Lv,
+    /// `level_divisor`.
+    pub level_divisor: Lv,
+}
+
+/// The values of [`STORM_SPIRIT_GALVANIZED`].
+pub const STORM_SPIRIT_GALVANIZED_V: StormSpiritGalvanizedValues = StormSpiritGalvanizedValues {
+    perma_mp_per_kill: Lv::plain(&STORM_SPIRIT_GALVANIZED.values[0]),
+    mp_per_kill: Lv::plain(&STORM_SPIRIT_GALVANIZED.values[1]),
+    aoe: Lv::plain(&STORM_SPIRIT_GALVANIZED.values[2]),
+    charges_per_death: Lv::plain(&STORM_SPIRIT_GALVANIZED.values[3]),
+    level_divisor: Lv::plain(&STORM_SPIRIT_GALVANIZED.values[4]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_storm_spirit`.

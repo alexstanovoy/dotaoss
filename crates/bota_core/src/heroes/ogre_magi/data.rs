@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_OGRE_MAGI: HeroData = HeroData {
@@ -110,6 +110,39 @@ pub const OGRE_MAGI_FIREBLAST: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`OGRE_MAGI_FIREBLAST`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct OgreMagiFireblastValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `multicast_delay`.
+    pub multicast_delay: Lv,
+    /// `fireblast_damage`.
+    pub fireblast_damage: Lv,
+    /// `fireblast_proc`.
+    pub fireblast_proc: Lv,
+    /// `bonus_cast_speed`.
+    pub bonus_cast_speed: Lv,
+}
+
+/// The values of [`OGRE_MAGI_FIREBLAST`].
+pub const OGRE_MAGI_FIREBLAST_V: OgreMagiFireblastValues = OgreMagiFireblastValues {
+    ability_cooldown: Lv::new(&OGRE_MAGI_FIREBLAST.values[0], &[R::Scepter]),
+    stun_duration: Lv::plain(&OGRE_MAGI_FIREBLAST.values[1]),
+    multicast_delay: Lv::plain(&OGRE_MAGI_FIREBLAST.values[2]),
+    fireblast_damage: Lv::new(
+        &OGRE_MAGI_FIREBLAST.values[3],
+        &[R::talent(4, "special_bonus_unique_ogre_magi_2")],
+    ),
+    fireblast_proc: Lv::new(
+        &OGRE_MAGI_FIREBLAST.values[4],
+        &[R::talent(7, "special_bonus_unique_ogre_magi_3")],
+    ),
+    bonus_cast_speed: Lv::new(&OGRE_MAGI_FIREBLAST.values[5], &[R::Scepter]),
+};
+
 pub const OGRE_MAGI_IGNITE: AbilityData = AbilityData {
     key: "ogre_magi_ignite",
     behavior: B::UNIT_TARGET.and(B::AOE),
@@ -138,6 +171,36 @@ pub const OGRE_MAGI_IGNITE: AbilityData = AbilityData {
         V::plain_aoe("ignite_multicast_aoe", &[D::of("1400")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`OGRE_MAGI_IGNITE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct OgreMagiIgniteValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `burn_damage`.
+    pub burn_damage: Lv,
+    /// `slow_movement_speed_pct`.
+    pub slow_movement_speed_pct: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `multicast_delay`.
+    pub multicast_delay: Lv,
+    /// `ignite_multicast_aoe`.
+    pub ignite_multicast_aoe: Lv,
+}
+
+/// The values of [`OGRE_MAGI_IGNITE`].
+pub const OGRE_MAGI_IGNITE_V: OgreMagiIgniteValues = OgreMagiIgniteValues {
+    duration: Lv::plain(&OGRE_MAGI_IGNITE.values[0]),
+    burn_damage: Lv::new(
+        &OGRE_MAGI_IGNITE.values[1],
+        &[R::talent(1, "special_bonus_unique_ogre_magi_4")],
+    ),
+    slow_movement_speed_pct: Lv::plain(&OGRE_MAGI_IGNITE.values[2]),
+    projectile_speed: Lv::plain(&OGRE_MAGI_IGNITE.values[3]),
+    multicast_delay: Lv::plain(&OGRE_MAGI_IGNITE.values[4]),
+    ignite_multicast_aoe: Lv::plain(&OGRE_MAGI_IGNITE.values[5]),
 };
 
 pub const OGRE_MAGI_BLOODLUST: AbilityData = AbilityData {
@@ -179,6 +242,39 @@ pub const OGRE_MAGI_BLOODLUST: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`OGRE_MAGI_BLOODLUST`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct OgreMagiBloodlustValues {
+    /// `modelscale`.
+    pub modelscale: Lv,
+    /// `bonus_movement_speed`.
+    pub bonus_movement_speed: Lv,
+    /// `bonus_attack_speed`.
+    pub bonus_attack_speed: Lv,
+    /// `self_bonus`.
+    pub self_bonus: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `multicast_bloodlust_aoe`.
+    pub multicast_bloodlust_aoe: Lv,
+}
+
+/// The values of [`OGRE_MAGI_BLOODLUST`].
+pub const OGRE_MAGI_BLOODLUST_V: OgreMagiBloodlustValues = OgreMagiBloodlustValues {
+    modelscale: Lv::plain(&OGRE_MAGI_BLOODLUST.values[0]),
+    bonus_movement_speed: Lv::plain(&OGRE_MAGI_BLOODLUST.values[1]),
+    bonus_attack_speed: Lv::new(
+        &OGRE_MAGI_BLOODLUST.values[2],
+        &[R::talent(2, "special_bonus_unique_ogre_magi")],
+    ),
+    self_bonus: Lv::new(
+        &OGRE_MAGI_BLOODLUST.values[3],
+        &[R::talent(2, "special_bonus_unique_ogre_magi")],
+    ),
+    duration: Lv::plain(&OGRE_MAGI_BLOODLUST.values[4]),
+    multicast_bloodlust_aoe: Lv::plain(&OGRE_MAGI_BLOODLUST.values[5]),
+};
+
 pub const OGRE_MAGI_UNREFINED_FIREBLAST: AbilityData = AbilityData {
     key: "ogre_magi_unrefined_fireblast",
     behavior: B::UNIT_TARGET.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
@@ -202,6 +298,31 @@ pub const OGRE_MAGI_UNREFINED_FIREBLAST: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`OGRE_MAGI_UNREFINED_FIREBLAST`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct OgreMagiUnrefinedFireblastValues {
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `multicast_delay`.
+    pub multicast_delay: Lv,
+    /// `scepter_mana`.
+    pub scepter_mana: Lv,
+    /// `base_damage`.
+    pub base_damage: Lv,
+    /// `str_multiplier`.
+    pub str_multiplier: Lv,
+}
+
+/// The values of [`OGRE_MAGI_UNREFINED_FIREBLAST`].
+pub const OGRE_MAGI_UNREFINED_FIREBLAST_V: OgreMagiUnrefinedFireblastValues =
+    OgreMagiUnrefinedFireblastValues {
+        stun_duration: Lv::plain(&OGRE_MAGI_UNREFINED_FIREBLAST.values[0]),
+        multicast_delay: Lv::plain(&OGRE_MAGI_UNREFINED_FIREBLAST.values[1]),
+        scepter_mana: Lv::plain(&OGRE_MAGI_UNREFINED_FIREBLAST.values[2]),
+        base_damage: Lv::plain(&OGRE_MAGI_UNREFINED_FIREBLAST.values[3]),
+        str_multiplier: Lv::plain(&OGRE_MAGI_UNREFINED_FIREBLAST.values[4]),
+    };
+
 pub const OGRE_MAGI_SMASH: AbilityData = AbilityData {
     key: "ogre_magi_smash",
     behavior: B::UNIT_TARGET.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
@@ -224,6 +345,33 @@ pub const OGRE_MAGI_SMASH: AbilityData = AbilityData {
         V::plain("damage_absorb_pct", &[D::of("85")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`OGRE_MAGI_SMASH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct OgreMagiSmashValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `attacks`.
+    pub attacks: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `multicast_fireshield_aoe`.
+    pub multicast_fireshield_aoe: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `damage_absorb_pct`.
+    pub damage_absorb_pct: Lv,
+}
+
+/// The values of [`OGRE_MAGI_SMASH`].
+pub const OGRE_MAGI_SMASH_V: OgreMagiSmashValues = OgreMagiSmashValues {
+    damage: Lv::plain(&OGRE_MAGI_SMASH.values[0]),
+    attacks: Lv::plain(&OGRE_MAGI_SMASH.values[1]),
+    duration: Lv::plain(&OGRE_MAGI_SMASH.values[2]),
+    multicast_fireshield_aoe: Lv::plain(&OGRE_MAGI_SMASH.values[3]),
+    projectile_speed: Lv::plain(&OGRE_MAGI_SMASH.values[4]),
+    damage_absorb_pct: Lv::plain(&OGRE_MAGI_SMASH.values[5]),
 };
 
 pub const OGRE_MAGI_DUMB_LUCK: AbilityData = AbilityData {
@@ -256,6 +404,39 @@ pub const OGRE_MAGI_DUMB_LUCK: AbilityData = AbilityData {
         V::plain("level_two_ability_points", &[D::of("1")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`OGRE_MAGI_DUMB_LUCK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct OgreMagiDumbLuckValues {
+    /// `mana_per_str`.
+    pub mana_per_str: Lv,
+    /// `mana_regen_per_str`.
+    pub mana_regen_per_str: Lv,
+    /// `level_one_ability_points`.
+    pub level_one_ability_points: Lv,
+    /// `level_two_ability_points`.
+    pub level_two_ability_points: Lv,
+}
+
+/// The values of [`OGRE_MAGI_DUMB_LUCK`].
+pub const OGRE_MAGI_DUMB_LUCK_V: OgreMagiDumbLuckValues = OgreMagiDumbLuckValues {
+    mana_per_str: Lv::new(
+        &OGRE_MAGI_DUMB_LUCK.values[0],
+        &[R::talent(
+            0,
+            "special_bonus_unique_ogre_magi_dumb_luck_mana",
+        )],
+    ),
+    mana_regen_per_str: Lv::new(
+        &OGRE_MAGI_DUMB_LUCK.values[1],
+        &[R::talent(
+            0,
+            "special_bonus_unique_ogre_magi_dumb_luck_mana",
+        )],
+    ),
+    level_one_ability_points: Lv::plain(&OGRE_MAGI_DUMB_LUCK.values[2]),
+    level_two_ability_points: Lv::plain(&OGRE_MAGI_DUMB_LUCK.values[3]),
 };
 
 pub const OGRE_MAGI_MULTICAST: AbilityData = AbilityData {
@@ -293,6 +474,48 @@ pub const OGRE_MAGI_MULTICAST: AbilityData = AbilityData {
         V::plain("one_tooltip", &[D::of("1")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`OGRE_MAGI_MULTICAST`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct OgreMagiMulticastValues {
+    /// `multicast_2_times`.
+    pub multicast_2_times: Lv,
+    /// `multicast_3_times`.
+    pub multicast_3_times: Lv,
+    /// `multicast_4_times`.
+    pub multicast_4_times: Lv,
+    /// `strength_for_one_pct`.
+    pub strength_for_one_pct: Lv,
+    /// `one_tooltip`.
+    pub one_tooltip: Lv,
+}
+
+/// The values of [`OGRE_MAGI_MULTICAST`].
+pub const OGRE_MAGI_MULTICAST_V: OgreMagiMulticastValues = OgreMagiMulticastValues {
+    multicast_2_times: Lv::new(
+        &OGRE_MAGI_MULTICAST.values[0],
+        &[R::talent(
+            6,
+            "special_bonus_unique_ogre_magi_multicast_chance",
+        )],
+    ),
+    multicast_3_times: Lv::new(
+        &OGRE_MAGI_MULTICAST.values[1],
+        &[R::talent(
+            6,
+            "special_bonus_unique_ogre_magi_multicast_chance",
+        )],
+    ),
+    multicast_4_times: Lv::new(
+        &OGRE_MAGI_MULTICAST.values[2],
+        &[R::talent(
+            6,
+            "special_bonus_unique_ogre_magi_multicast_chance",
+        )],
+    ),
+    strength_for_one_pct: Lv::plain(&OGRE_MAGI_MULTICAST.values[3]),
+    one_tooltip: Lv::plain(&OGRE_MAGI_MULTICAST.values[4]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_ogre_magi`.

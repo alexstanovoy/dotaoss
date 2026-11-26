@@ -6,7 +6,10 @@
 
 use bota_proto::{Attribute, DamageKind};
 
-use crate::{AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms};
+use crate::{
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms,
+};
 
 pub const NPC_DOTA_HERO_TEMPLAR_ASSASSIN: HeroData = HeroData {
     key: "npc_dota_hero_templar_assassin",
@@ -99,6 +102,40 @@ pub const TEMPLAR_ASSASSIN_REFRACTION: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TEMPLAR_ASSASSIN_REFRACTION`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TemplarAssassinRefractionValues {
+    /// `instances`.
+    pub instances: Lv,
+    /// `shield_per_instance`.
+    pub shield_per_instance: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `cast_while_disabled`.
+    pub cast_while_disabled: Lv,
+    /// `dispels`.
+    pub dispels: Lv,
+}
+
+/// The values of [`TEMPLAR_ASSASSIN_REFRACTION`].
+pub const TEMPLAR_ASSASSIN_REFRACTION_V: TemplarAssassinRefractionValues =
+    TemplarAssassinRefractionValues {
+        instances: Lv::new(
+            &TEMPLAR_ASSASSIN_REFRACTION.values[0],
+            &[R::talent(6, "special_bonus_unique_templar_assassin")],
+        ),
+        shield_per_instance: Lv::plain(&TEMPLAR_ASSASSIN_REFRACTION.values[1]),
+        bonus_damage: Lv::new(&TEMPLAR_ASSASSIN_REFRACTION.values[2], &[R::Shard]),
+        duration: Lv::plain(&TEMPLAR_ASSASSIN_REFRACTION.values[3]),
+        cast_while_disabled: Lv::new(&TEMPLAR_ASSASSIN_REFRACTION.values[4], &[R::Shard]),
+        dispels: Lv::new(
+            &TEMPLAR_ASSASSIN_REFRACTION.values[5],
+            &[R::talent(5, "special_bonus_unique_templar_assassin_4")],
+        ),
+    };
+
 pub const TEMPLAR_ASSASSIN_MELD: AbilityData = AbilityData {
     key: "templar_assassin_meld",
     behavior: B::NO_TARGET
@@ -151,6 +188,48 @@ pub const TEMPLAR_ASSASSIN_MELD: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TEMPLAR_ASSASSIN_MELD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TemplarAssassinMeldValues {
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `bonus_armor`.
+    pub bonus_armor: Lv,
+    /// `bash_duration`.
+    pub bash_duration: Lv,
+    /// `attack_range_bonus`.
+    pub attack_range_bonus: Lv,
+    /// `debuff_duration`.
+    pub debuff_duration: Lv,
+}
+
+/// The values of [`TEMPLAR_ASSASSIN_MELD`].
+pub const TEMPLAR_ASSASSIN_MELD_V: TemplarAssassinMeldValues = TemplarAssassinMeldValues {
+    bonus_damage: Lv::plain(&TEMPLAR_ASSASSIN_MELD.values[0]),
+    bonus_armor: Lv::new(
+        &TEMPLAR_ASSASSIN_MELD.values[1],
+        &[R::talent(4, "special_bonus_unique_templar_assassin_8")],
+    ),
+    bash_duration: Lv::new(
+        &TEMPLAR_ASSASSIN_MELD.values[2],
+        &[R::talent(7, "special_bonus_unique_templar_assassin_7")],
+    ),
+    attack_range_bonus: Lv::new(
+        &TEMPLAR_ASSASSIN_MELD.values[3],
+        &[R::talent(
+            3,
+            "special_bonus_unique_templar_assassin_meld_attack_range_bonus",
+        )],
+    ),
+    debuff_duration: Lv::new(
+        &TEMPLAR_ASSASSIN_MELD.values[4],
+        &[R::talent(
+            1,
+            "special_bonus_unique_templar_assassin_meld_duration",
+        )],
+    ),
+};
+
 pub const TEMPLAR_ASSASSIN_PSI_BLADES: AbilityData = AbilityData {
     key: "templar_assassin_psi_blades",
     behavior: B::PASSIVE,
@@ -176,6 +255,34 @@ pub const TEMPLAR_ASSASSIN_PSI_BLADES: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`TEMPLAR_ASSASSIN_PSI_BLADES`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TemplarAssassinPsiBladesValues {
+    /// `bonus_attack_range`.
+    pub bonus_attack_range: Lv,
+    /// `attack_spill_range`.
+    pub attack_spill_range: Lv,
+    /// `attack_spill_width`.
+    pub attack_spill_width: Lv,
+    /// `attack_spill_pct`.
+    pub attack_spill_pct: Lv,
+    /// `meld_strike_spills`.
+    pub meld_strike_spills: Lv,
+    /// `spill_slow_duration`.
+    pub spill_slow_duration: Lv,
+}
+
+/// The values of [`TEMPLAR_ASSASSIN_PSI_BLADES`].
+pub const TEMPLAR_ASSASSIN_PSI_BLADES_V: TemplarAssassinPsiBladesValues =
+    TemplarAssassinPsiBladesValues {
+        bonus_attack_range: Lv::plain(&TEMPLAR_ASSASSIN_PSI_BLADES.values[0]),
+        attack_spill_range: Lv::plain(&TEMPLAR_ASSASSIN_PSI_BLADES.values[1]),
+        attack_spill_width: Lv::plain(&TEMPLAR_ASSASSIN_PSI_BLADES.values[2]),
+        attack_spill_pct: Lv::plain(&TEMPLAR_ASSASSIN_PSI_BLADES.values[3]),
+        meld_strike_spills: Lv::plain(&TEMPLAR_ASSASSIN_PSI_BLADES.values[4]),
+        spill_slow_duration: Lv::plain(&TEMPLAR_ASSASSIN_PSI_BLADES.values[5]),
+    };
 
 pub const TEMPLAR_ASSASSIN_TRAP: AbilityData = AbilityData {
     key: "templar_assassin_trap",
@@ -206,6 +313,19 @@ pub const TEMPLAR_ASSASSIN_TRAP_TELEPORT: AbilityData = AbilityData {
     values: &[V::plain("extra_damage", &[D::of("400")])],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`TEMPLAR_ASSASSIN_TRAP_TELEPORT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TemplarAssassinTrapTeleportValues {
+    /// `extra_damage`.
+    pub extra_damage: Lv,
+}
+
+/// The values of [`TEMPLAR_ASSASSIN_TRAP_TELEPORT`].
+pub const TEMPLAR_ASSASSIN_TRAP_TELEPORT_V: TemplarAssassinTrapTeleportValues =
+    TemplarAssassinTrapTeleportValues {
+        extra_damage: Lv::plain(&TEMPLAR_ASSASSIN_TRAP_TELEPORT.values[0]),
+    };
 
 pub const TEMPLAR_ASSASSIN_PSIONIC_TRAP: AbilityData = AbilityData {
     key: "templar_assassin_psionic_trap",
@@ -280,6 +400,70 @@ pub const TEMPLAR_ASSASSIN_PSIONIC_TRAP: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TEMPLAR_ASSASSIN_PSIONIC_TRAP`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TemplarAssassinPsionicTrapValues {
+    /// `trap_radius`.
+    pub trap_radius: Lv,
+    /// `trap_duration`.
+    pub trap_duration: Lv,
+    /// `max_traps`.
+    pub max_traps: Lv,
+    /// `trap_fade_time`.
+    pub trap_fade_time: Lv,
+    /// `movement_speed_min`.
+    pub movement_speed_min: Lv,
+    /// `movement_speed_max`.
+    pub movement_speed_max: Lv,
+    /// `trap_bonus_damage`.
+    pub trap_bonus_damage: Lv,
+    /// `instant_trap_damage`.
+    pub instant_trap_damage: Lv,
+    /// `extra_damage`.
+    pub extra_damage: Lv,
+    /// `damage_tick_rate`.
+    pub damage_tick_rate: Lv,
+    /// `trap_max_charge_duration`.
+    pub trap_max_charge_duration: Lv,
+    /// `min_silence_duration`.
+    pub min_silence_duration: Lv,
+    /// `max_silence_duration`.
+    pub max_silence_duration: Lv,
+    /// `bonus_vision`.
+    pub bonus_vision: Lv,
+    /// `trap_health`.
+    pub trap_health: Lv,
+}
+
+/// The values of [`TEMPLAR_ASSASSIN_PSIONIC_TRAP`].
+pub const TEMPLAR_ASSASSIN_PSIONIC_TRAP_V: TemplarAssassinPsionicTrapValues =
+    TemplarAssassinPsionicTrapValues {
+        trap_radius: Lv::plain(&TEMPLAR_ASSASSIN_PSIONIC_TRAP.values[0]),
+        trap_duration: Lv::plain(&TEMPLAR_ASSASSIN_PSIONIC_TRAP.values[1]),
+        max_traps: Lv::new(
+            &TEMPLAR_ASSASSIN_PSIONIC_TRAP.values[2],
+            &[R::talent(2, "special_bonus_unique_templar_assassin_6")],
+        ),
+        trap_fade_time: Lv::plain(&TEMPLAR_ASSASSIN_PSIONIC_TRAP.values[3]),
+        movement_speed_min: Lv::new(
+            &TEMPLAR_ASSASSIN_PSIONIC_TRAP.values[4],
+            &[R::talent(0, "special_bonus_unique_templar_assassin_3")],
+        ),
+        movement_speed_max: Lv::new(
+            &TEMPLAR_ASSASSIN_PSIONIC_TRAP.values[5],
+            &[R::talent(0, "special_bonus_unique_templar_assassin_3")],
+        ),
+        trap_bonus_damage: Lv::plain(&TEMPLAR_ASSASSIN_PSIONIC_TRAP.values[6]),
+        instant_trap_damage: Lv::plain(&TEMPLAR_ASSASSIN_PSIONIC_TRAP.values[7]),
+        extra_damage: Lv::plain(&TEMPLAR_ASSASSIN_PSIONIC_TRAP.values[8]),
+        damage_tick_rate: Lv::plain(&TEMPLAR_ASSASSIN_PSIONIC_TRAP.values[9]),
+        trap_max_charge_duration: Lv::plain(&TEMPLAR_ASSASSIN_PSIONIC_TRAP.values[10]),
+        min_silence_duration: Lv::new(&TEMPLAR_ASSASSIN_PSIONIC_TRAP.values[11], &[R::Scepter]),
+        max_silence_duration: Lv::new(&TEMPLAR_ASSASSIN_PSIONIC_TRAP.values[12], &[R::Scepter]),
+        bonus_vision: Lv::new(&TEMPLAR_ASSASSIN_PSIONIC_TRAP.values[13], &[R::Scepter]),
+        trap_health: Lv::plain(&TEMPLAR_ASSASSIN_PSIONIC_TRAP.values[14]),
+    };
+
 pub const TEMPLAR_ASSASSIN_INNER_PEACE: AbilityData = AbilityData {
     key: "templar_assassin_inner_peace",
     behavior: B::PASSIVE.and(B::NOT_LEARNABLE).and(B::INNATE_UI),
@@ -324,6 +508,31 @@ pub const TEMPLAR_ASSASSIN_INNER_PEACE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`TEMPLAR_ASSASSIN_INNER_PEACE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TemplarAssassinInnerPeaceValues {
+    /// `max_attack_range`.
+    pub max_attack_range: Lv,
+    /// `max_hp_regen`.
+    pub max_hp_regen: Lv,
+    /// `max_mana_regen`.
+    pub max_mana_regen: Lv,
+    /// `time_until_meditation`.
+    pub time_until_meditation: Lv,
+    /// `time_until_max_bonus`.
+    pub time_until_max_bonus: Lv,
+}
+
+/// The values of [`TEMPLAR_ASSASSIN_INNER_PEACE`].
+pub const TEMPLAR_ASSASSIN_INNER_PEACE_V: TemplarAssassinInnerPeaceValues =
+    TemplarAssassinInnerPeaceValues {
+        max_attack_range: Lv::plain(&TEMPLAR_ASSASSIN_INNER_PEACE.values[0]),
+        max_hp_regen: Lv::new(&TEMPLAR_ASSASSIN_INNER_PEACE.values[1], &[R::HeroLevel]),
+        max_mana_regen: Lv::new(&TEMPLAR_ASSASSIN_INNER_PEACE.values[2], &[R::HeroLevel]),
+        time_until_meditation: Lv::plain(&TEMPLAR_ASSASSIN_INNER_PEACE.values[3]),
+        time_until_max_bonus: Lv::new(&TEMPLAR_ASSASSIN_INNER_PEACE.values[4], &[R::HeroLevel]),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_templar_assassin`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

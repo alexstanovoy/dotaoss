@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam,
 };
 
 pub const NPC_DOTA_HERO_NEVERMORE: HeroData = HeroData {
@@ -111,6 +111,57 @@ pub const NEVERMORE_SHADOWRAZE1: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`NEVERMORE_SHADOWRAZE1`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NevermoreShadowraze1Values {
+    /// `shadowraze_damage`.
+    pub shadowraze_damage: Lv,
+    /// `shadowraze_radius`.
+    pub shadowraze_radius: Lv,
+    /// `shadowraze_range`.
+    pub shadowraze_range: Lv,
+    /// `shadowraze_cooldown`.
+    pub shadowraze_cooldown: Lv,
+    /// `stack_bonus_damage`.
+    pub stack_bonus_damage: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `procs_attack`.
+    pub procs_attack: Lv,
+    /// `movement_speed_debuff`.
+    pub movement_speed_debuff: Lv,
+    /// `turn_rate_pct`.
+    pub turn_rate_pct: Lv,
+    /// `cooldown_reduction_on_hero_hit`.
+    pub cooldown_reduction_on_hero_hit: Lv,
+    /// `damage_per_soul`.
+    pub damage_per_soul: Lv,
+}
+
+/// The values of [`NEVERMORE_SHADOWRAZE1`].
+pub const NEVERMORE_SHADOWRAZE1_V: NevermoreShadowraze1Values = NevermoreShadowraze1Values {
+    shadowraze_damage: Lv::plain(&NEVERMORE_SHADOWRAZE1.values[0]),
+    shadowraze_radius: Lv::plain(&NEVERMORE_SHADOWRAZE1.values[1]),
+    shadowraze_range: Lv::plain(&NEVERMORE_SHADOWRAZE1.values[2]),
+    shadowraze_cooldown: Lv::plain(&NEVERMORE_SHADOWRAZE1.values[3]),
+    stack_bonus_damage: Lv::new(
+        &NEVERMORE_SHADOWRAZE1.values[4],
+        &[R::talent(1, "special_bonus_unique_nevermore_7")],
+    ),
+    duration: Lv::plain(&NEVERMORE_SHADOWRAZE1.values[5]),
+    procs_attack: Lv::new(
+        &NEVERMORE_SHADOWRAZE1.values[6],
+        &[R::talent(
+            6,
+            "special_bonus_unique_nevermore_raze_procsattacks",
+        )],
+    ),
+    movement_speed_debuff: Lv::new(&NEVERMORE_SHADOWRAZE1.values[7], &[R::Shard]),
+    turn_rate_pct: Lv::plain(&NEVERMORE_SHADOWRAZE1.values[8]),
+    cooldown_reduction_on_hero_hit: Lv::new(&NEVERMORE_SHADOWRAZE1.values[9], &[R::Shard]),
+    damage_per_soul: Lv::plain(&NEVERMORE_SHADOWRAZE1.values[10]),
+};
+
 pub const NEVERMORE_SHADOWRAZE2: AbilityData = AbilityData {
     key: "nevermore_shadowraze2",
     behavior: B::NO_TARGET.and(B::IGNORE_BACKSWING),
@@ -162,6 +213,57 @@ pub const NEVERMORE_SHADOWRAZE2: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`NEVERMORE_SHADOWRAZE2`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NevermoreShadowraze2Values {
+    /// `shadowraze_damage`.
+    pub shadowraze_damage: Lv,
+    /// `shadowraze_radius`.
+    pub shadowraze_radius: Lv,
+    /// `shadowraze_range`.
+    pub shadowraze_range: Lv,
+    /// `shadowraze_cooldown`.
+    pub shadowraze_cooldown: Lv,
+    /// `stack_bonus_damage`.
+    pub stack_bonus_damage: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `procs_attack`.
+    pub procs_attack: Lv,
+    /// `movement_speed_debuff`.
+    pub movement_speed_debuff: Lv,
+    /// `turn_rate_pct`.
+    pub turn_rate_pct: Lv,
+    /// `cooldown_reduction_on_hero_hit`.
+    pub cooldown_reduction_on_hero_hit: Lv,
+    /// `damage_per_soul`.
+    pub damage_per_soul: Lv,
+}
+
+/// The values of [`NEVERMORE_SHADOWRAZE2`].
+pub const NEVERMORE_SHADOWRAZE2_V: NevermoreShadowraze2Values = NevermoreShadowraze2Values {
+    shadowraze_damage: Lv::plain(&NEVERMORE_SHADOWRAZE2.values[0]),
+    shadowraze_radius: Lv::plain(&NEVERMORE_SHADOWRAZE2.values[1]),
+    shadowraze_range: Lv::plain(&NEVERMORE_SHADOWRAZE2.values[2]),
+    shadowraze_cooldown: Lv::plain(&NEVERMORE_SHADOWRAZE2.values[3]),
+    stack_bonus_damage: Lv::new(
+        &NEVERMORE_SHADOWRAZE2.values[4],
+        &[R::talent(1, "special_bonus_unique_nevermore_7")],
+    ),
+    duration: Lv::plain(&NEVERMORE_SHADOWRAZE2.values[5]),
+    procs_attack: Lv::new(
+        &NEVERMORE_SHADOWRAZE2.values[6],
+        &[R::talent(
+            6,
+            "special_bonus_unique_nevermore_raze_procsattacks",
+        )],
+    ),
+    movement_speed_debuff: Lv::new(&NEVERMORE_SHADOWRAZE2.values[7], &[R::Shard]),
+    turn_rate_pct: Lv::plain(&NEVERMORE_SHADOWRAZE2.values[8]),
+    cooldown_reduction_on_hero_hit: Lv::new(&NEVERMORE_SHADOWRAZE2.values[9], &[R::Shard]),
+    damage_per_soul: Lv::plain(&NEVERMORE_SHADOWRAZE2.values[10]),
+};
+
 pub const NEVERMORE_SHADOWRAZE3: AbilityData = AbilityData {
     key: "nevermore_shadowraze3",
     behavior: B::NO_TARGET.and(B::IGNORE_BACKSWING),
@@ -211,6 +313,57 @@ pub const NEVERMORE_SHADOWRAZE3: AbilityData = AbilityData {
         V::plain("damage_per_soul", &[D::of("2")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`NEVERMORE_SHADOWRAZE3`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NevermoreShadowraze3Values {
+    /// `shadowraze_damage`.
+    pub shadowraze_damage: Lv,
+    /// `shadowraze_radius`.
+    pub shadowraze_radius: Lv,
+    /// `shadowraze_range`.
+    pub shadowraze_range: Lv,
+    /// `shadowraze_cooldown`.
+    pub shadowraze_cooldown: Lv,
+    /// `stack_bonus_damage`.
+    pub stack_bonus_damage: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `procs_attack`.
+    pub procs_attack: Lv,
+    /// `movement_speed_debuff`.
+    pub movement_speed_debuff: Lv,
+    /// `turn_rate_pct`.
+    pub turn_rate_pct: Lv,
+    /// `cooldown_reduction_on_hero_hit`.
+    pub cooldown_reduction_on_hero_hit: Lv,
+    /// `damage_per_soul`.
+    pub damage_per_soul: Lv,
+}
+
+/// The values of [`NEVERMORE_SHADOWRAZE3`].
+pub const NEVERMORE_SHADOWRAZE3_V: NevermoreShadowraze3Values = NevermoreShadowraze3Values {
+    shadowraze_damage: Lv::plain(&NEVERMORE_SHADOWRAZE3.values[0]),
+    shadowraze_radius: Lv::plain(&NEVERMORE_SHADOWRAZE3.values[1]),
+    shadowraze_range: Lv::plain(&NEVERMORE_SHADOWRAZE3.values[2]),
+    shadowraze_cooldown: Lv::plain(&NEVERMORE_SHADOWRAZE3.values[3]),
+    stack_bonus_damage: Lv::new(
+        &NEVERMORE_SHADOWRAZE3.values[4],
+        &[R::talent(1, "special_bonus_unique_nevermore_7")],
+    ),
+    duration: Lv::plain(&NEVERMORE_SHADOWRAZE3.values[5]),
+    procs_attack: Lv::new(
+        &NEVERMORE_SHADOWRAZE3.values[6],
+        &[R::talent(
+            6,
+            "special_bonus_unique_nevermore_raze_procsattacks",
+        )],
+    ),
+    movement_speed_debuff: Lv::new(&NEVERMORE_SHADOWRAZE3.values[7], &[R::Shard]),
+    turn_rate_pct: Lv::plain(&NEVERMORE_SHADOWRAZE3.values[8]),
+    cooldown_reduction_on_hero_hit: Lv::new(&NEVERMORE_SHADOWRAZE3.values[9], &[R::Shard]),
+    damage_per_soul: Lv::plain(&NEVERMORE_SHADOWRAZE3.values[10]),
 };
 
 pub const NEVERMORE_FRENZY: AbilityData = AbilityData {
@@ -274,6 +427,78 @@ pub const NEVERMORE_FRENZY: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`NEVERMORE_FRENZY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NevermoreFrenzyValues {
+    /// `bonus_attack_speed`.
+    pub bonus_attack_speed: Lv,
+    /// `bonus_move_speed`.
+    pub bonus_move_speed: Lv,
+    /// `cast_speed_pct`.
+    pub cast_speed_pct: Lv,
+    /// `cast_speed_pct_tooltip`.
+    pub cast_speed_pct_tooltip: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `max_collection_count`.
+    pub max_collection_count: Lv,
+    /// `soul_collection_per_interval`.
+    pub soul_collection_per_interval: Lv,
+    /// `soul_collection_radius`.
+    pub soul_collection_radius: Lv,
+    /// `soul_collection_interval`.
+    pub soul_collection_interval: Lv,
+    /// `soul_collection_per_hero`.
+    pub soul_collection_per_hero: Lv,
+    /// `soul_collection_per_creep`.
+    pub soul_collection_per_creep: Lv,
+    /// `heal_per_soul`.
+    pub heal_per_soul: Lv,
+    /// `linger_duration`.
+    pub linger_duration: Lv,
+}
+
+/// The values of [`NEVERMORE_FRENZY`].
+pub const NEVERMORE_FRENZY_V: NevermoreFrenzyValues = NevermoreFrenzyValues {
+    bonus_attack_speed: Lv::plain(&NEVERMORE_FRENZY.values[0]),
+    bonus_move_speed: Lv::plain(&NEVERMORE_FRENZY.values[1]),
+    cast_speed_pct: Lv::new(
+        &NEVERMORE_FRENZY.values[2],
+        &[R::talent(
+            7,
+            "special_bonus_unique_nevermore_frenzy_castspeed",
+        )],
+    ),
+    cast_speed_pct_tooltip: Lv::new(
+        &NEVERMORE_FRENZY.values[3],
+        &[R::talent(
+            7,
+            "special_bonus_unique_nevermore_frenzy_castspeed",
+        )],
+    ),
+    duration: Lv::plain(&NEVERMORE_FRENZY.values[4]),
+    max_collection_count: Lv::plain(&NEVERMORE_FRENZY.values[5]),
+    soul_collection_per_interval: Lv::plain(&NEVERMORE_FRENZY.values[6]),
+    soul_collection_radius: Lv::plain(&NEVERMORE_FRENZY.values[7]),
+    soul_collection_interval: Lv::plain(&NEVERMORE_FRENZY.values[8]),
+    soul_collection_per_hero: Lv::new(
+        &NEVERMORE_FRENZY.values[9],
+        &[R::talent(
+            0,
+            "special_bonus_unique_nevermore_frenzy_max_collection_count",
+        )],
+    ),
+    soul_collection_per_creep: Lv::plain(&NEVERMORE_FRENZY.values[10]),
+    heal_per_soul: Lv::new(
+        &NEVERMORE_FRENZY.values[11],
+        &[R::talent(
+            2,
+            "special_bonus_unique_nevermore_frenzy_heal_per_soul",
+        )],
+    ),
+    linger_duration: Lv::plain(&NEVERMORE_FRENZY.values[12]),
+};
+
 pub const NEVERMORE_DARK_LORD: AbilityData = AbilityData {
     key: "nevermore_dark_lord",
     behavior: B::PASSIVE.and(B::AURA),
@@ -303,6 +528,36 @@ pub const NEVERMORE_DARK_LORD: AbilityData = AbilityData {
         V::plain("kill_buff_duration", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`NEVERMORE_DARK_LORD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NevermoreDarkLordValues {
+    /// `presence_armor_reduction`.
+    pub presence_armor_reduction: Lv,
+    /// `presence_magic_resistance_reduction`.
+    pub presence_magic_resistance_reduction: Lv,
+    /// `presence_radius`.
+    pub presence_radius: Lv,
+    /// `bonus_armor_per_stack`.
+    pub bonus_armor_per_stack: Lv,
+    /// `kill_buff_duration`.
+    pub kill_buff_duration: Lv,
+}
+
+/// The values of [`NEVERMORE_DARK_LORD`].
+pub const NEVERMORE_DARK_LORD_V: NevermoreDarkLordValues = NevermoreDarkLordValues {
+    presence_armor_reduction: Lv::new(
+        &NEVERMORE_DARK_LORD.values[0],
+        &[R::talent(3, "special_bonus_unique_nevermore_3")],
+    ),
+    presence_magic_resistance_reduction: Lv::new(
+        &NEVERMORE_DARK_LORD.values[1],
+        &[R::talent(3, "special_bonus_unique_nevermore_3")],
+    ),
+    presence_radius: Lv::plain(&NEVERMORE_DARK_LORD.values[2]),
+    bonus_armor_per_stack: Lv::plain(&NEVERMORE_DARK_LORD.values[3]),
+    kill_buff_duration: Lv::plain(&NEVERMORE_DARK_LORD.values[4]),
 };
 
 pub const NEVERMORE_REQUIEM: AbilityData = AbilityData {
@@ -369,6 +624,66 @@ pub const NEVERMORE_REQUIEM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`NEVERMORE_REQUIEM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NevermoreRequiemValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `requiem_radius`.
+    pub requiem_radius: Lv,
+    /// `requiem_reduction_ms`.
+    pub requiem_reduction_ms: Lv,
+    /// `requiem_fear_duration`.
+    pub requiem_fear_duration: Lv,
+    /// `requiem_slow_duration`.
+    pub requiem_slow_duration: Lv,
+    /// `requiem_duration_per_soul`.
+    pub requiem_duration_per_soul: Lv,
+    /// `requiem_soul_conversion`.
+    pub requiem_soul_conversion: Lv,
+    /// `requiem_line_width_start`.
+    pub requiem_line_width_start: Lv,
+    /// `requiem_line_width_end`.
+    pub requiem_line_width_end: Lv,
+    /// `requiem_line_speed`.
+    pub requiem_line_speed: Lv,
+    /// `soul_death_release`.
+    pub soul_death_release: Lv,
+    /// `requiem_heal_pct_scepter`.
+    pub requiem_heal_pct_scepter: Lv,
+    /// `requiem_damage_pct_scepter`.
+    pub requiem_damage_pct_scepter: Lv,
+    /// `max_soul_release`.
+    pub max_soul_release: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+}
+
+/// The values of [`NEVERMORE_REQUIEM`].
+pub const NEVERMORE_REQUIEM_V: NevermoreRequiemValues = NevermoreRequiemValues {
+    ability_cooldown: Lv::new(&NEVERMORE_REQUIEM.values[0], &[R::Scepter]),
+    requiem_radius: Lv::plain(&NEVERMORE_REQUIEM.values[1]),
+    requiem_reduction_ms: Lv::plain(&NEVERMORE_REQUIEM.values[2]),
+    requiem_fear_duration: Lv::new(
+        &NEVERMORE_REQUIEM.values[3],
+        &[R::talent(4, "special_bonus_unique_nevermore_6")],
+    ),
+    requiem_slow_duration: Lv::new(
+        &NEVERMORE_REQUIEM.values[4],
+        &[R::talent(4, "special_bonus_unique_nevermore_6")],
+    ),
+    requiem_duration_per_soul: Lv::plain(&NEVERMORE_REQUIEM.values[5]),
+    requiem_soul_conversion: Lv::plain(&NEVERMORE_REQUIEM.values[6]),
+    requiem_line_width_start: Lv::plain(&NEVERMORE_REQUIEM.values[7]),
+    requiem_line_width_end: Lv::plain(&NEVERMORE_REQUIEM.values[8]),
+    requiem_line_speed: Lv::new(&NEVERMORE_REQUIEM.values[9], &[R::Scepter]),
+    soul_death_release: Lv::plain(&NEVERMORE_REQUIEM.values[10]),
+    requiem_heal_pct_scepter: Lv::new(&NEVERMORE_REQUIEM.values[11], &[R::Scepter]),
+    requiem_damage_pct_scepter: Lv::new(&NEVERMORE_REQUIEM.values[12], &[R::Scepter]),
+    max_soul_release: Lv::plain(&NEVERMORE_REQUIEM.values[13]),
+    ability_damage: Lv::plain(&NEVERMORE_REQUIEM.values[14]),
+};
+
 pub const NEVERMORE_NECROMASTERY: AbilityData = AbilityData {
     key: "nevermore_necromastery",
     behavior: B::PASSIVE
@@ -421,6 +736,51 @@ pub const NEVERMORE_NECROMASTERY: AbilityData = AbilityData {
         V::plain("max_soul_increase_on_hero_kill", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`NEVERMORE_NECROMASTERY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NevermoreNecromasteryValues {
+    /// `necromastery_damage_per_soul`.
+    pub necromastery_damage_per_soul: Lv,
+    /// `necromastery_max_souls`.
+    pub necromastery_max_souls: Lv,
+    /// `souls_per_kill`.
+    pub souls_per_kill: Lv,
+    /// `souls_per_hero_kill`.
+    pub souls_per_hero_kill: Lv,
+    /// `necromastery_soul_release`.
+    pub necromastery_soul_release: Lv,
+    /// `attack_range_bonus`.
+    pub attack_range_bonus: Lv,
+    /// `shard_souls_per_kill`.
+    pub shard_souls_per_kill: Lv,
+    /// `shard_crit_pct`.
+    pub shard_crit_pct: Lv,
+    /// `shard_fear_duration`.
+    pub shard_fear_duration: Lv,
+    /// `soul_release_tooltip`.
+    pub soul_release_tooltip: Lv,
+    /// `max_soul_increase_on_hero_kill`.
+    pub max_soul_increase_on_hero_kill: Lv,
+}
+
+/// The values of [`NEVERMORE_NECROMASTERY`].
+pub const NEVERMORE_NECROMASTERY_V: NevermoreNecromasteryValues = NevermoreNecromasteryValues {
+    necromastery_damage_per_soul: Lv::new(&NEVERMORE_NECROMASTERY.values[0], &[R::HeroLevel]),
+    necromastery_max_souls: Lv::new(
+        &NEVERMORE_NECROMASTERY.values[1],
+        &[R::talent(5, "special_bonus_unique_nevermore_1")],
+    ),
+    souls_per_kill: Lv::plain(&NEVERMORE_NECROMASTERY.values[2]),
+    souls_per_hero_kill: Lv::plain(&NEVERMORE_NECROMASTERY.values[3]),
+    necromastery_soul_release: Lv::plain(&NEVERMORE_NECROMASTERY.values[4]),
+    attack_range_bonus: Lv::plain(&NEVERMORE_NECROMASTERY.values[5]),
+    shard_souls_per_kill: Lv::new(&NEVERMORE_NECROMASTERY.values[6], &[R::Shard]),
+    shard_crit_pct: Lv::new(&NEVERMORE_NECROMASTERY.values[7], &[R::Shard]),
+    shard_fear_duration: Lv::new(&NEVERMORE_NECROMASTERY.values[8], &[R::Shard]),
+    soul_release_tooltip: Lv::plain(&NEVERMORE_NECROMASTERY.values[9]),
+    max_soul_increase_on_hero_kill: Lv::plain(&NEVERMORE_NECROMASTERY.values[10]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_nevermore`.

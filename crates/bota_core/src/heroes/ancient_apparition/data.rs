@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_ANCIENT_APPARITION: HeroData = HeroData {
@@ -126,6 +126,49 @@ pub const ANCIENT_APPARITION_COLD_FEET: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ANCIENT_APPARITION_COLD_FEET`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AncientApparitionColdFeetValues {
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `movement_slow`.
+    pub movement_slow: Lv,
+    /// `break_distance`.
+    pub break_distance: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `leash`.
+    pub leash: Lv,
+    /// `area_of_effect`.
+    pub area_of_effect: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`ANCIENT_APPARITION_COLD_FEET`].
+pub const ANCIENT_APPARITION_COLD_FEET_V: AncientApparitionColdFeetValues =
+    AncientApparitionColdFeetValues {
+        damage_per_second: Lv::plain(&ANCIENT_APPARITION_COLD_FEET.values[0]),
+        movement_slow: Lv::plain(&ANCIENT_APPARITION_COLD_FEET.values[1]),
+        break_distance: Lv::new(
+            &ANCIENT_APPARITION_COLD_FEET.values[2],
+            &[R::talent(
+                0,
+                "special_bonus_unique_ancient_apparition_cold_feet_distance",
+            )],
+        ),
+        stun_duration: Lv::plain(&ANCIENT_APPARITION_COLD_FEET.values[3]),
+        leash: Lv::new(
+            &ANCIENT_APPARITION_COLD_FEET.values[4],
+            &[R::talent(4, "special_bonus_unique_ancient_apparition_3")],
+        ),
+        area_of_effect: Lv::new(
+            &ANCIENT_APPARITION_COLD_FEET.values[5],
+            &[R::talent(7, "special_bonus_unique_ancient_apparition_1")],
+        ),
+        ability_duration: Lv::plain(&ANCIENT_APPARITION_COLD_FEET.values[6]),
+    };
+
 pub const ANCIENT_APPARITION_ICE_VORTEX: AbilityData = AbilityData {
     key: "ancient_apparition_ice_vortex",
     behavior: B::AOE.and(B::POINT).and(B::IGNORE_BACKSWING),
@@ -179,6 +222,46 @@ pub const ANCIENT_APPARITION_ICE_VORTEX: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ANCIENT_APPARITION_ICE_VORTEX`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AncientApparitionIceVortexValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `drag_speed`.
+    pub drag_speed: Lv,
+    /// `movement_speed_pct`.
+    pub movement_speed_pct: Lv,
+    /// `spell_resist_pct`.
+    pub spell_resist_pct: Lv,
+    /// `vision_aoe`.
+    pub vision_aoe: Lv,
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `vortex_duration`.
+    pub vortex_duration: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`ANCIENT_APPARITION_ICE_VORTEX`].
+pub const ANCIENT_APPARITION_ICE_VORTEX_V: AncientApparitionIceVortexValues =
+    AncientApparitionIceVortexValues {
+        radius: Lv::plain(&ANCIENT_APPARITION_ICE_VORTEX.values[0]),
+        drag_speed: Lv::plain(&ANCIENT_APPARITION_ICE_VORTEX.values[1]),
+        movement_speed_pct: Lv::new(
+            &ANCIENT_APPARITION_ICE_VORTEX.values[2],
+            &[R::talent(
+                R::NO_SLOT,
+                "special_bonus_unique_ancient_apparition_vortex_slow",
+            )],
+        ),
+        spell_resist_pct: Lv::plain(&ANCIENT_APPARITION_ICE_VORTEX.values[3]),
+        vision_aoe: Lv::plain(&ANCIENT_APPARITION_ICE_VORTEX.values[4]),
+        damage_per_second: Lv::plain(&ANCIENT_APPARITION_ICE_VORTEX.values[5]),
+        vortex_duration: Lv::plain(&ANCIENT_APPARITION_ICE_VORTEX.values[6]),
+        ability_duration: Lv::plain(&ANCIENT_APPARITION_ICE_VORTEX.values[7]),
+    };
+
 pub const ANCIENT_APPARITION_CHILLING_TOUCH: AbilityData = AbilityData {
     key: "ancient_apparition_chilling_touch",
     behavior: B::UNIT_TARGET.and(B::AUTOCAST).and(B::ATTACK),
@@ -231,6 +314,43 @@ pub const ANCIENT_APPARITION_CHILLING_TOUCH: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ANCIENT_APPARITION_CHILLING_TOUCH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AncientApparitionChillingTouchValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `slow`.
+    pub slow: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `attack_range_bonus`.
+    pub attack_range_bonus: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `attacks_as_magic`.
+    pub attacks_as_magic: Lv,
+}
+
+/// The values of [`ANCIENT_APPARITION_CHILLING_TOUCH`].
+pub const ANCIENT_APPARITION_CHILLING_TOUCH_V: AncientApparitionChillingTouchValues =
+    AncientApparitionChillingTouchValues {
+        damage: Lv::new(
+            &ANCIENT_APPARITION_CHILLING_TOUCH.values[0],
+            &[R::talent(2, "special_bonus_unique_ancient_apparition_2")],
+        ),
+        duration: Lv::plain(&ANCIENT_APPARITION_CHILLING_TOUCH.values[1]),
+        slow: Lv::plain(&ANCIENT_APPARITION_CHILLING_TOUCH.values[2]),
+        slow_duration: Lv::plain(&ANCIENT_APPARITION_CHILLING_TOUCH.values[3]),
+        attack_range_bonus: Lv::new(
+            &ANCIENT_APPARITION_CHILLING_TOUCH.values[4],
+            &[R::talent(1, "special_bonus_unique_ancient_apparition_7")],
+        ),
+        ability_cooldown: Lv::new(&ANCIENT_APPARITION_CHILLING_TOUCH.values[5], &[R::Scepter]),
+        attacks_as_magic: Lv::new(&ANCIENT_APPARITION_CHILLING_TOUCH.values[6], &[R::Scepter]),
+    };
+
 pub const ANCIENT_APPARITION_BONE_CHILL: AbilityData = AbilityData {
     key: "ancient_apparition_bone_chill",
     behavior: B::PASSIVE.and(B::HIDDEN).and(B::FORCE_NO_INNATE_UI),
@@ -266,6 +386,37 @@ pub const ANCIENT_APPARITION_BONE_CHILL: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`ANCIENT_APPARITION_BONE_CHILL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AncientApparitionBoneChillValues {
+    /// `str_reduction`.
+    pub str_reduction: Lv,
+    /// `tooltip_scepter_bonus`.
+    pub tooltip_scepter_bonus: Lv,
+    /// `str_reduction_duration`.
+    pub str_reduction_duration: Lv,
+    /// `movement_slow_pct`.
+    pub movement_slow_pct: Lv,
+}
+
+/// The values of [`ANCIENT_APPARITION_BONE_CHILL`].
+pub const ANCIENT_APPARITION_BONE_CHILL_V: AncientApparitionBoneChillValues =
+    AncientApparitionBoneChillValues {
+        str_reduction: Lv::new(
+            &ANCIENT_APPARITION_BONE_CHILL.values[0],
+            &[R::HeroLevel, R::Scepter],
+        ),
+        tooltip_scepter_bonus: Lv::plain(&ANCIENT_APPARITION_BONE_CHILL.values[1]),
+        str_reduction_duration: Lv::plain(&ANCIENT_APPARITION_BONE_CHILL.values[2]),
+        movement_slow_pct: Lv::new(
+            &ANCIENT_APPARITION_BONE_CHILL.values[3],
+            &[R::talent(
+                3,
+                "special_bonus_unique_ancient_apparition_bone_chill",
+            )],
+        ),
+    };
 
 pub const ANCIENT_APPARITION_ICE_BLAST: AbilityData = AbilityData {
     key: "ancient_apparition_ice_blast",
@@ -314,6 +465,58 @@ pub const ANCIENT_APPARITION_ICE_BLAST: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`ANCIENT_APPARITION_ICE_BLAST`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct AncientApparitionIceBlastValues {
+    /// `radius_min`.
+    pub radius_min: Lv,
+    /// `radius_grow`.
+    pub radius_grow: Lv,
+    /// `radius_max`.
+    pub radius_max: Lv,
+    /// `path_radius`.
+    pub path_radius: Lv,
+    /// `frostbite_duration`.
+    pub frostbite_duration: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `kill_pct`.
+    pub kill_pct: Lv,
+    /// `cold_feet_stun_duration_pct`.
+    pub cold_feet_stun_duration_pct: Lv,
+    /// `target_sight_radius`.
+    pub target_sight_radius: Lv,
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+}
+
+/// The values of [`ANCIENT_APPARITION_ICE_BLAST`].
+pub const ANCIENT_APPARITION_ICE_BLAST_V: AncientApparitionIceBlastValues =
+    AncientApparitionIceBlastValues {
+        radius_min: Lv::plain(&ANCIENT_APPARITION_ICE_BLAST.values[0]),
+        radius_grow: Lv::plain(&ANCIENT_APPARITION_ICE_BLAST.values[1]),
+        radius_max: Lv::plain(&ANCIENT_APPARITION_ICE_BLAST.values[2]),
+        path_radius: Lv::plain(&ANCIENT_APPARITION_ICE_BLAST.values[3]),
+        frostbite_duration: Lv::new(
+            &ANCIENT_APPARITION_ICE_BLAST.values[4],
+            &[R::talent(
+                5,
+                "special_bonus_unique_ancient_apparition_ice_vortex_duration",
+            )],
+        ),
+        speed: Lv::plain(&ANCIENT_APPARITION_ICE_BLAST.values[5]),
+        kill_pct: Lv::new(
+            &ANCIENT_APPARITION_ICE_BLAST.values[6],
+            &[R::talent(6, "special_bonus_unique_ancient_apparition_5")],
+        ),
+        cold_feet_stun_duration_pct: Lv::new(&ANCIENT_APPARITION_ICE_BLAST.values[7], &[R::Shard]),
+        target_sight_radius: Lv::plain(&ANCIENT_APPARITION_ICE_BLAST.values[8]),
+        damage_per_second: Lv::plain(&ANCIENT_APPARITION_ICE_BLAST.values[9]),
+        ability_damage: Lv::plain(&ANCIENT_APPARITION_ICE_BLAST.values[10]),
+    };
 
 pub const ANCIENT_APPARITION_ICE_BLAST_RELEASE: AbilityData = AbilityData {
     key: "ancient_apparition_ice_blast_release",

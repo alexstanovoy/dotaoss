@@ -153,18 +153,18 @@ impl NeutralAbility {
 }
 
 /// A value by ability level, one to four.
-pub type Lv = [i32; 4];
+pub type FourLevels = [i32; 4];
 
-const fn lv(one: i32, two: i32, three: i32, four: i32) -> Lv {
+const fn lv(one: i32, two: i32, three: i32, four: i32) -> FourLevels {
     [one, two, three, four]
 }
 
-const fn all(value: i32) -> Lv {
+const fn all(value: i32) -> FourLevels {
     [value; 4]
 }
 
 /// The value of a level, counted from one.
-pub const fn at_level(values: &Lv, level: u8) -> i32 {
+pub const fn at_level(values: &FourLevels, level: u8) -> i32 {
     let at = if level == 0 { 0 } else { level as usize - 1 };
     values[if at > 3 { 3 } else { at }]
 }
@@ -264,7 +264,7 @@ pub enum Stat {
 /// Ability values are selected by level; item values repeat across levels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Buff {
-    pub stats: [(Stat, Lv); 8],
+    pub stats: [(Stat, FourLevels); 8],
 }
 
 impl Buff {
@@ -272,12 +272,12 @@ impl Buff {
     pub const EMPTY: Buff = Buff::many(&[]);
 
     /// One stat changed.
-    pub const fn of(stat: Stat, values: Lv) -> Buff {
+    pub const fn of(stat: Stat, values: FourLevels) -> Buff {
         Self::many(&[(stat, values)])
     }
 
     /// Two stats changed.
-    pub const fn two(first: Stat, firsts: Lv, second: Stat, seconds: Lv) -> Buff {
+    pub const fn two(first: Stat, firsts: FourLevels, second: Stat, seconds: FourLevels) -> Buff {
         Self::many(&[(first, firsts), (second, seconds)])
     }
 
@@ -294,7 +294,7 @@ impl Buff {
     }
 
     /// A bounded set of stat changes, shared by ability and item effects.
-    pub const fn many(stats: &[(Stat, Lv)]) -> Buff {
+    pub const fn many(stats: &[(Stat, FourLevels)]) -> Buff {
         let mut buff = Buff {
             stats: [(Stat::MovePct, all(0)); 8],
         };
@@ -336,7 +336,7 @@ impl Buff {
 }
 
 /// A slow of both move and attack speed.
-const fn chill(move_pct: Lv, attack_speed: Lv) -> Buff {
+const fn chill(move_pct: FourLevels, attack_speed: FourLevels) -> Buff {
     Buff::two(Stat::MovePct, move_pct, Stat::AttackSpeed, attack_speed)
 }
 
@@ -368,7 +368,11 @@ pub struct AuraSpell {
 pub enum Strike {
     /// Counts the blows landed on each enemy; the `hits`th, off cooldown,
     /// disarms it for `ms`.
-    Disarm { hits: u8, ms: Lv, counter: EffectId },
+    Disarm {
+        hits: u8,
+        ms: FourLevels,
+        counter: EffectId,
+    },
     /// A blow off cooldown breaks the target's passives for `ms`.
     Break { ms: i32 },
     /// Every blow lays the spell's modifier: for `hero_ms` on a hero,
@@ -378,7 +382,7 @@ pub enum Strike {
         effect: EffectId,
         hero_ms: i32,
         other_ms: i32,
-        dps: Lv,
+        dps: FourLevels,
     },
     /// A `chance_pct` chance, held over every run of swings, to deal
     /// `mult_pct` percent damage. Of several critical strikes the strongest rolls first and the
@@ -386,7 +390,7 @@ pub enum Strike {
     /// from strongest to weakest and will stop rolling once a proc occurs").
     Crit {
         chance_pct: i32,
-        mult_pct: Lv,
+        mult_pct: FourLevels,
         /// Whether it leaves the swing as it is and lands `mult_pct` percent of its damage on
         /// top as magical damage (Revenant's Brooch's Phantom Critical, "considered a Critical
         /// Strike for other sources of Critical Strikes").
@@ -403,7 +407,7 @@ pub enum Strike {
     /// the struck for `ms` and deals physical `dps` a second for as long.
     Petrify {
         below_pct: i32,
-        ms: Lv,
+        ms: FourLevels,
         dps: i32,
         effect: EffectId,
     },
@@ -412,8 +416,8 @@ pub enum Strike {
     /// the one that deals most, then the first.
     Bash {
         chance_pct: i32,
-        damage: Lv,
-        stun_ms: Lv,
+        damage: FourLevels,
+        stun_ms: FourLevels,
         effect: EffectId,
         /// What it rolls on: an item's on every swing, whatever it is aimed at (Dota's native
         /// Skull Basher rolls before it looks at the target).
@@ -532,9 +536,9 @@ pub enum Throe {
     /// every enemy within `radius` is slowed by `slow_pct` for `slow_ms`.
     Split {
         kind: NeutralKind,
-        count: Lv,
-        hp: Lv,
-        damage: Lv,
+        count: FourLevels,
+        hp: FourLevels,
+        damage: FourLevels,
         life_ms: i32,
         radius: i32,
         slow_pct: i32,
@@ -550,8 +554,8 @@ pub struct Eggs {
     pub distance: i32,
     pub spread_degrees: i32,
     pub fuse_ms: i32,
-    pub damage: Lv,
-    pub radius: Lv,
+    pub damage: FourLevels,
+    pub radius: FourLevels,
     pub silence_ms: i32,
 }
 
@@ -567,11 +571,11 @@ pub enum Act {
     Stomp {
         growth: Option<crate::DamageGrowth>,
         other_pct: i32,
-        radius: Lv,
-        damage: Lv,
+        radius: FourLevels,
+        damage: FourLevels,
         kind: DamageKind,
-        hero_ms: Lv,
-        other_ms: Lv,
+        hero_ms: FourLevels,
+        other_ms: FourLevels,
         then: Then,
     },
     /// A missile at the target at `speed`: `hero_damage` magical to a hero,
@@ -587,19 +591,19 @@ pub enum Act {
     /// enemies, each the nearest unstruck within `radius` of the last,
     /// `delay_ms` apart, each keeping `keep_pct` percent of the last.
     Chain {
-        damage: Lv,
+        damage: FourLevels,
         targets: u8,
         radius: i32,
         delay_ms: i32,
-        keep_pct: Lv,
+        keep_pct: FourLevels,
     },
     /// Raises `count` of `kind` beside the caster, with `hp` health and
     /// `damage` attack damage, for `life_ms`.
     Summon {
         kind: NeutralKind,
         count: u8,
-        hp: Lv,
-        damage: Lv,
+        hp: FourLevels,
+        damage: FourLevels,
         life_ms: i32,
     },
     /// The caster wears the spell's modifier for `ms`.
@@ -613,8 +617,8 @@ pub enum Act {
     /// magical, and is stunned for `ms`.
     Smash {
         reach: i32,
-        radius: Lv,
-        damage: Lv,
+        radius: FourLevels,
+        damage: FourLevels,
         current_pct: i32,
         ms: i32,
     },
@@ -627,9 +631,9 @@ pub enum Act {
         spread_deg: i32,
         length: i32,
         width: i32,
-        damage: Lv,
+        damage: FourLevels,
         afflicts: Afflicts,
-        ms: Lv,
+        ms: FourLevels,
     },
     /// A widening wave that damages each enemy once as it travels.
     Shockwave {
@@ -637,7 +641,7 @@ pub enum Act {
         speed: i32,
         start_radius: i32,
         end_radius: i32,
-        damage: Lv,
+        damage: FourLevels,
     },
     /// A big boulder that lands at the spot aimed at: every enemy within `radius` of it takes
     /// `damage` of `kind` and is stunned for `ms`. Flight time increases up to maximum range.
@@ -645,15 +649,15 @@ pub enum Act {
         min_ms: i32,
         max_ms: i32,
         radius: i32,
-        damage: Lv,
+        damage: FourLevels,
         kind: DamageKind,
-        ms: Lv,
+        ms: FourLevels,
     },
     /// A barrier on an ally soaking `absorb` magical damage for `ms`; as it
     /// goes, it mends `heal_pct` percent of `absorb` on the ally and on every
     /// ally within `radius` of it.
     Bubble {
-        absorb: Lv,
+        absorb: FourLevels,
         ms: i32,
         heal_pct: i32,
         radius: i32,
@@ -683,7 +687,7 @@ pub enum Act {
     Pulses {
         reach: i32,
         radius: i32,
-        damage: Lv,
+        damage: FourLevels,
         count: u8,
         interval_ms: i32,
         slow: Buff,
@@ -694,8 +698,8 @@ pub enum Act {
     /// to an ally; then, `delay_ms` after each hit, on to a unit of either side picked at random
     /// within `range` of the last, never the one just hit, until it has bounced `bounces` times.
     Ricochet {
-        damage: Lv,
-        bounces: Lv,
+        damage: FourLevels,
+        bounces: FourLevels,
         range: i32,
         delay_ms: i32,
         slow: Buff,
@@ -1083,18 +1087,18 @@ impl ScriptData {
     }
 
     /// Whole numbers, a level.
-    const fn lv(&self, key: &str) -> Lv {
+    const fn lv(&self, key: &str) -> FourLevels {
         self.lv_per(key, 1)
     }
 
     /// Seconds as milliseconds, a level.
-    const fn lv_ms(&self, key: &str) -> Lv {
+    const fn lv_ms(&self, key: &str) -> FourLevels {
         self.lv_per(key, 1000)
     }
 
     /// `per_unit` of the result for each unit of the script's number, a level: a tenth of a
     /// point a second is `10`. Fails the build for a number that does not come out whole.
-    const fn lv_per(&self, key: &str, per_unit: i32) -> Lv {
+    const fn lv_per(&self, key: &str, per_unit: i32) -> FourLevels {
         let levels = self.value(key);
         let mut out = [0; 4];
         let mut level = 0;
@@ -1155,7 +1159,7 @@ const fn positive(value: i32) -> i32 {
 }
 
 /// `100` less each level's number.
-const fn complement(values: Lv) -> Lv {
+const fn complement(values: FourLevels) -> FourLevels {
     lv(
         100 - values[0],
         100 - values[1],
@@ -1165,7 +1169,7 @@ const fn complement(values: Lv) -> Lv {
 }
 
 /// Each level's number, its sign reversed.
-const fn negated(values: Lv) -> Lv {
+const fn negated(values: FourLevels) -> FourLevels {
     lv(-values[0], -values[1], -values[2], -values[3])
 }
 

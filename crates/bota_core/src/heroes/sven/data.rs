@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_SVEN: HeroData = HeroData {
@@ -131,6 +131,63 @@ pub const SVEN_STORM_BOLT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SVEN_STORM_BOLT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SvenStormBoltValues {
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityManaCost`.
+    pub ability_mana_cost: Lv,
+    /// `bolt_speed`.
+    pub bolt_speed: Lv,
+    /// `bolt_stun_duration`.
+    pub bolt_stun_duration: Lv,
+    /// `bolt_aoe`.
+    pub bolt_aoe: Lv,
+    /// `vision_radius`.
+    pub vision_radius: Lv,
+    /// `scepter_bonus_damage`.
+    pub scepter_bonus_damage: Lv,
+    /// `bonus_damage_pct`.
+    pub bonus_damage_pct: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+}
+
+/// The values of [`SVEN_STORM_BOLT`].
+pub const SVEN_STORM_BOLT_V: SvenStormBoltValues = SvenStormBoltValues {
+    ability_cast_range: Lv::new(&SVEN_STORM_BOLT.values[0], &[R::Scepter]),
+    ability_cooldown: Lv::new(
+        &SVEN_STORM_BOLT.values[1],
+        &[R::talent(
+            5,
+            "special_bonus_unique_sven_stormhammer_cooldown",
+        )],
+    ),
+    ability_mana_cost: Lv::new(
+        &SVEN_STORM_BOLT.values[2],
+        &[R::talent(
+            5,
+            "special_bonus_unique_sven_stormhammer_cooldown",
+        )],
+    ),
+    bolt_speed: Lv::new(&SVEN_STORM_BOLT.values[3], &[R::Scepter]),
+    bolt_stun_duration: Lv::new(
+        &SVEN_STORM_BOLT.values[4],
+        &[R::talent(6, "special_bonus_unique_sven_4")],
+    ),
+    bolt_aoe: Lv::plain(&SVEN_STORM_BOLT.values[5]),
+    vision_radius: Lv::plain(&SVEN_STORM_BOLT.values[6]),
+    scepter_bonus_damage: Lv::plain(&SVEN_STORM_BOLT.values[7]),
+    bonus_damage_pct: Lv::new(
+        &SVEN_STORM_BOLT.values[8],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_sven")],
+    ),
+    ability_damage: Lv::plain(&SVEN_STORM_BOLT.values[9]),
+};
+
 pub const SVEN_GREAT_CLEAVE: AbilityData = AbilityData {
     key: "sven_great_cleave",
     behavior: B::PASSIVE,
@@ -154,6 +211,33 @@ pub const SVEN_GREAT_CLEAVE: AbilityData = AbilityData {
         V::plain("strength_bonus", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SVEN_GREAT_CLEAVE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SvenGreatCleaveValues {
+    /// `cleave_starting_width`.
+    pub cleave_starting_width: Lv,
+    /// `cleave_ending_width`.
+    pub cleave_ending_width: Lv,
+    /// `cleave_distance`.
+    pub cleave_distance: Lv,
+    /// `great_cleave_damage`.
+    pub great_cleave_damage: Lv,
+    /// `strength_bonus`.
+    pub strength_bonus: Lv,
+}
+
+/// The values of [`SVEN_GREAT_CLEAVE`].
+pub const SVEN_GREAT_CLEAVE_V: SvenGreatCleaveValues = SvenGreatCleaveValues {
+    cleave_starting_width: Lv::plain(&SVEN_GREAT_CLEAVE.values[0]),
+    cleave_ending_width: Lv::plain(&SVEN_GREAT_CLEAVE.values[1]),
+    cleave_distance: Lv::plain(&SVEN_GREAT_CLEAVE.values[2]),
+    great_cleave_damage: Lv::new(
+        &SVEN_GREAT_CLEAVE.values[3],
+        &[R::talent(2, "special_bonus_unique_sven_8")],
+    ),
+    strength_bonus: Lv::plain(&SVEN_GREAT_CLEAVE.values[4]),
 };
 
 pub const SVEN_WARCRY: AbilityData = AbilityData {
@@ -224,6 +308,51 @@ pub const SVEN_WARCRY: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SVEN_WARCRY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SvenWarcryValues {
+    /// `movespeed`.
+    pub movespeed: Lv,
+    /// `bonus_armor`.
+    pub bonus_armor: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `shard_passive_armor`.
+    pub shard_passive_armor: Lv,
+    /// `shard_passive_movespeed`.
+    pub shard_passive_movespeed: Lv,
+    /// `undispellable`.
+    pub undispellable: Lv,
+    /// `shard_radius`.
+    pub shard_radius: Lv,
+    /// `base_barrier_amount`.
+    pub base_barrier_amount: Lv,
+    /// `barrier_per_strength`.
+    pub barrier_per_strength: Lv,
+}
+
+/// The values of [`SVEN_WARCRY`].
+pub const SVEN_WARCRY_V: SvenWarcryValues = SvenWarcryValues {
+    movespeed: Lv::new(&SVEN_WARCRY.values[0], &[R::Shard]),
+    bonus_armor: Lv::new(
+        &SVEN_WARCRY.values[1],
+        &[R::talent(4, "special_bonus_unique_sven_7")],
+    ),
+    radius: Lv::new(&SVEN_WARCRY.values[2], &[R::Shard]),
+    duration: Lv::new(
+        &SVEN_WARCRY.values[3],
+        &[R::talent(1, "special_bonus_unique_sven_5")],
+    ),
+    shard_passive_armor: Lv::new(&SVEN_WARCRY.values[4], &[R::Shard]),
+    shard_passive_movespeed: Lv::new(&SVEN_WARCRY.values[5], &[R::Shard]),
+    undispellable: Lv::new(&SVEN_WARCRY.values[6], &[R::Shard]),
+    shard_radius: Lv::new(&SVEN_WARCRY.values[7], &[R::Shard]),
+    base_barrier_amount: Lv::new(&SVEN_WARCRY.values[8], &[R::Shard]),
+    barrier_per_strength: Lv::new(&SVEN_WARCRY.values[9], &[R::Shard]),
+};
+
 pub const SVEN_GODS_STRENGTH: AbilityData = AbilityData {
     key: "sven_gods_strength",
     behavior: B::NO_TARGET.and(B::IGNORE_BACKSWING),
@@ -257,6 +386,39 @@ pub const SVEN_GODS_STRENGTH: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SVEN_GODS_STRENGTH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SvenGodsStrengthValues {
+    /// `gods_strength_damage`.
+    pub gods_strength_damage: Lv,
+    /// `bonus_slow_resistance`.
+    pub bonus_slow_resistance: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`SVEN_GODS_STRENGTH`].
+pub const SVEN_GODS_STRENGTH_V: SvenGodsStrengthValues = SvenGodsStrengthValues {
+    gods_strength_damage: Lv::new(
+        &SVEN_GODS_STRENGTH.values[0],
+        &[R::talent(7, "special_bonus_unique_sven_2")],
+    ),
+    bonus_slow_resistance: Lv::new(
+        &SVEN_GODS_STRENGTH.values[1],
+        &[R::talent(
+            0,
+            "special_bonus_unique_sven_gods_strength_slow_resist",
+        )],
+    ),
+    ability_cooldown: Lv::new(
+        &SVEN_GODS_STRENGTH.values[2],
+        &[R::talent(3, "special_bonus_unique_sven_3")],
+    ),
+    ability_duration: Lv::plain(&SVEN_GODS_STRENGTH.values[3]),
+};
+
 pub const SVEN_WRATH_OF_GOD: AbilityData = AbilityData {
     key: "sven_wrath_of_god",
     behavior: B::PASSIVE.and(B::FORCE_NO_INNATE_UI).and(B::HIDDEN),
@@ -275,6 +437,18 @@ pub const SVEN_WRATH_OF_GOD: AbilityData = AbilityData {
         )],
     )],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SVEN_WRATH_OF_GOD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SvenWrathOfGodValues {
+    /// `bonus_damage_per_str`.
+    pub bonus_damage_per_str: Lv,
+}
+
+/// The values of [`SVEN_WRATH_OF_GOD`].
+pub const SVEN_WRATH_OF_GOD_V: SvenWrathOfGodValues = SvenWrathOfGodValues {
+    bonus_damage_per_str: Lv::new(&SVEN_WRATH_OF_GOD.values[0], &[R::HeroLevel]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_sven`.

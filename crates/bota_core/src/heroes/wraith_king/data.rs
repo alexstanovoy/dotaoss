@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_SKELETON_KING: HeroData = HeroData {
@@ -111,6 +111,40 @@ pub const SKELETON_KING_HELLFIRE_BLAST: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SKELETON_KING_HELLFIRE_BLAST`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SkeletonKingHellfireBlastValues {
+    /// `blast_speed`.
+    pub blast_speed: Lv,
+    /// `blast_stun_duration`.
+    pub blast_stun_duration: Lv,
+    /// `blast_dot_duration`.
+    pub blast_dot_duration: Lv,
+    /// `blast_slow`.
+    pub blast_slow: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `blast_dot_damage`.
+    pub blast_dot_damage: Lv,
+}
+
+/// The values of [`SKELETON_KING_HELLFIRE_BLAST`].
+pub const SKELETON_KING_HELLFIRE_BLAST_V: SkeletonKingHellfireBlastValues =
+    SkeletonKingHellfireBlastValues {
+        blast_speed: Lv::plain(&SKELETON_KING_HELLFIRE_BLAST.values[0]),
+        blast_stun_duration: Lv::new(
+            &SKELETON_KING_HELLFIRE_BLAST.values[1],
+            &[R::talent(3, "special_bonus_unique_wraith_king_11")],
+        ),
+        blast_dot_duration: Lv::new(
+            &SKELETON_KING_HELLFIRE_BLAST.values[2],
+            &[R::talent(0, "special_bonus_unique_wraith_king_facet_1")],
+        ),
+        blast_slow: Lv::plain(&SKELETON_KING_HELLFIRE_BLAST.values[3]),
+        damage: Lv::plain(&SKELETON_KING_HELLFIRE_BLAST.values[4]),
+        blast_dot_damage: Lv::plain(&SKELETON_KING_HELLFIRE_BLAST.values[5]),
+    };
+
 pub const SKELETON_KING_BONE_GUARD: AbilityData = AbilityData {
     key: "skeleton_king_bone_guard",
     behavior: B::NO_TARGET.and(B::SHOW_IN_GUIDES),
@@ -157,6 +191,54 @@ pub const SKELETON_KING_BONE_GUARD: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SKELETON_KING_BONE_GUARD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SkeletonKingBoneGuardValues {
+    /// `skeleton_duration`.
+    pub skeleton_duration: Lv,
+    /// `max_skeleton_charges`.
+    pub max_skeleton_charges: Lv,
+    /// `min_skeleton_spawn`.
+    pub min_skeleton_spawn: Lv,
+    /// `spawn_interval`.
+    pub spawn_interval: Lv,
+    /// `reincarnate_time`.
+    pub reincarnate_time: Lv,
+    /// `gold_bounty`.
+    pub gold_bounty: Lv,
+    /// `xp_bounty`.
+    pub xp_bounty: Lv,
+    /// `skeleton_damage_tooltip`.
+    pub skeleton_damage_tooltip: Lv,
+    /// `talent_skeleton_damage`.
+    pub talent_skeleton_damage: Lv,
+    /// `skeleton_building_damage_reduction`.
+    pub skeleton_building_damage_reduction: Lv,
+    /// `skeleton_bonus_hero_damage`.
+    pub skeleton_bonus_hero_damage: Lv,
+    /// `skeleton_charges_per_hero_multiplier`.
+    pub skeleton_charges_per_hero_multiplier: Lv,
+}
+
+/// The values of [`SKELETON_KING_BONE_GUARD`].
+pub const SKELETON_KING_BONE_GUARD_V: SkeletonKingBoneGuardValues = SkeletonKingBoneGuardValues {
+    skeleton_duration: Lv::plain(&SKELETON_KING_BONE_GUARD.values[0]),
+    max_skeleton_charges: Lv::plain(&SKELETON_KING_BONE_GUARD.values[1]),
+    min_skeleton_spawn: Lv::new(
+        &SKELETON_KING_BONE_GUARD.values[2],
+        &[R::talent(4, "special_bonus_unique_wraith_king_facet_3")],
+    ),
+    spawn_interval: Lv::plain(&SKELETON_KING_BONE_GUARD.values[3]),
+    reincarnate_time: Lv::plain(&SKELETON_KING_BONE_GUARD.values[4]),
+    gold_bounty: Lv::plain(&SKELETON_KING_BONE_GUARD.values[5]),
+    xp_bounty: Lv::plain(&SKELETON_KING_BONE_GUARD.values[6]),
+    skeleton_damage_tooltip: Lv::plain(&SKELETON_KING_BONE_GUARD.values[7]),
+    talent_skeleton_damage: Lv::plain(&SKELETON_KING_BONE_GUARD.values[8]),
+    skeleton_building_damage_reduction: Lv::plain(&SKELETON_KING_BONE_GUARD.values[9]),
+    skeleton_bonus_hero_damage: Lv::plain(&SKELETON_KING_BONE_GUARD.values[10]),
+    skeleton_charges_per_hero_multiplier: Lv::plain(&SKELETON_KING_BONE_GUARD.values[11]),
+};
+
 pub const SKELETON_KING_MORTAL_STRIKE: AbilityData = AbilityData {
     key: "skeleton_king_mortal_strike",
     behavior: B::PASSIVE,
@@ -197,6 +279,37 @@ pub const SKELETON_KING_MORTAL_STRIKE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`SKELETON_KING_MORTAL_STRIKE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SkeletonKingMortalStrikeValues {
+    /// `crit_mult`.
+    pub crit_mult: Lv,
+    /// `wraith_cd_mult`.
+    pub wraith_cd_mult: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `curse_damage_pct`.
+    pub curse_damage_pct: Lv,
+    /// `curse_delay`.
+    pub curse_delay: Lv,
+    /// `curse_cooldown`.
+    pub curse_cooldown: Lv,
+}
+
+/// The values of [`SKELETON_KING_MORTAL_STRIKE`].
+pub const SKELETON_KING_MORTAL_STRIKE_V: SkeletonKingMortalStrikeValues =
+    SkeletonKingMortalStrikeValues {
+        crit_mult: Lv::plain(&SKELETON_KING_MORTAL_STRIKE.values[0]),
+        wraith_cd_mult: Lv::plain(&SKELETON_KING_MORTAL_STRIKE.values[1]),
+        ability_cooldown: Lv::new(
+            &SKELETON_KING_MORTAL_STRIKE.values[2],
+            &[R::talent(7, "special_bonus_unique_wraith_king_10")],
+        ),
+        curse_damage_pct: Lv::new(&SKELETON_KING_MORTAL_STRIKE.values[3], &[R::Shard]),
+        curse_delay: Lv::new(&SKELETON_KING_MORTAL_STRIKE.values[4], &[R::Shard]),
+        curse_cooldown: Lv::new(&SKELETON_KING_MORTAL_STRIKE.values[5], &[R::Shard]),
+    };
 
 pub const SKELETON_KING_VAMPIRIC_SPIRIT: AbilityData = AbilityData {
     key: "skeleton_king_vampiric_spirit",
@@ -247,6 +360,40 @@ pub const SKELETON_KING_VAMPIRIC_SPIRIT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SKELETON_KING_VAMPIRIC_SPIRIT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SkeletonKingVampiricSpiritValues {
+    /// `vampiric_aura`.
+    pub vampiric_aura: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `scepter_attack_speed`.
+    pub scepter_attack_speed: Lv,
+    /// `scepter_move_speed_pct`.
+    pub scepter_move_speed_pct: Lv,
+    /// `scepter_aura_radius`.
+    pub scepter_aura_radius: Lv,
+}
+
+/// The values of [`SKELETON_KING_VAMPIRIC_SPIRIT`].
+pub const SKELETON_KING_VAMPIRIC_SPIRIT_V: SkeletonKingVampiricSpiritValues =
+    SkeletonKingVampiricSpiritValues {
+        vampiric_aura: Lv::new(
+            &SKELETON_KING_VAMPIRIC_SPIRIT.values[0],
+            &[
+                R::HeroLevel,
+                R::talent(1, "special_bonus_unique_wraith_king_2"),
+            ],
+        ),
+        duration: Lv::new(
+            &SKELETON_KING_VAMPIRIC_SPIRIT.values[1],
+            &[R::HeroLevel, R::Scepter],
+        ),
+        scepter_attack_speed: Lv::plain(&SKELETON_KING_VAMPIRIC_SPIRIT.values[2]),
+        scepter_move_speed_pct: Lv::plain(&SKELETON_KING_VAMPIRIC_SPIRIT.values[3]),
+        scepter_aura_radius: Lv::new(&SKELETON_KING_VAMPIRIC_SPIRIT.values[4], &[R::Scepter]),
+    };
+
 pub const SKELETON_KING_REINCARNATION: AbilityData = AbilityData {
     key: "skeleton_king_reincarnation",
     behavior: B::UNIT_TARGET.and(B::CAN_SELF_CAST),
@@ -285,6 +432,46 @@ pub const SKELETON_KING_REINCARNATION: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`SKELETON_KING_REINCARNATION`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SkeletonKingReincarnationValues {
+    /// `reincarnate_time`.
+    pub reincarnate_time: Lv,
+    /// `slow_radius`.
+    pub slow_radius: Lv,
+    /// `movespeed`.
+    pub movespeed: Lv,
+    /// `attackslow`.
+    pub attackslow: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `clear_curse`.
+    pub clear_curse: Lv,
+    /// `shard_skeleton_count`.
+    pub shard_skeleton_count: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `trigger_wraithfire_blast`.
+    pub trigger_wraithfire_blast: Lv,
+}
+
+/// The values of [`SKELETON_KING_REINCARNATION`].
+pub const SKELETON_KING_REINCARNATION_V: SkeletonKingReincarnationValues =
+    SkeletonKingReincarnationValues {
+        reincarnate_time: Lv::plain(&SKELETON_KING_REINCARNATION.values[0]),
+        slow_radius: Lv::plain(&SKELETON_KING_REINCARNATION.values[1]),
+        movespeed: Lv::plain(&SKELETON_KING_REINCARNATION.values[2]),
+        attackslow: Lv::plain(&SKELETON_KING_REINCARNATION.values[3]),
+        slow_duration: Lv::plain(&SKELETON_KING_REINCARNATION.values[4]),
+        clear_curse: Lv::plain(&SKELETON_KING_REINCARNATION.values[5]),
+        shard_skeleton_count: Lv::plain(&SKELETON_KING_REINCARNATION.values[6]),
+        ability_cooldown: Lv::new(&SKELETON_KING_REINCARNATION.values[7], &[R::Scepter]),
+        trigger_wraithfire_blast: Lv::new(
+            &SKELETON_KING_REINCARNATION.values[8],
+            &[R::talent(6, "special_bonus_unique_wraith_king_4")],
+        ),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_skeleton_king`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

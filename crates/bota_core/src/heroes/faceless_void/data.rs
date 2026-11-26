@@ -6,7 +6,10 @@
 
 use bota_proto::{Attribute, DamageKind};
 
-use crate::{AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms};
+use crate::{
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms,
+};
 
 pub const NPC_DOTA_HERO_FACELESS_VOID: HeroData = HeroData {
     key: "npc_dota_hero_faceless_void",
@@ -105,6 +108,45 @@ pub const FACELESS_VOID_TIME_WALK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`FACELESS_VOID_TIME_WALK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct FacelessVoidTimeWalkValues {
+    /// `speed`.
+    pub speed: Lv,
+    /// `range`.
+    pub range: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `backtrack_duration`.
+    pub backtrack_duration: Lv,
+    /// `backtrack_time_walk_duration`.
+    pub backtrack_time_walk_duration: Lv,
+    /// `dodge_chance_pct`.
+    pub dodge_chance_pct: Lv,
+    /// `radius`.
+    pub radius: Lv,
+}
+
+/// The values of [`FACELESS_VOID_TIME_WALK`].
+pub const FACELESS_VOID_TIME_WALK_V: FacelessVoidTimeWalkValues = FacelessVoidTimeWalkValues {
+    speed: Lv::plain(&FACELESS_VOID_TIME_WALK.values[0]),
+    range: Lv::new(
+        &FACELESS_VOID_TIME_WALK.values[1],
+        &[R::talent(2, "special_bonus_unique_faceless_void_8")],
+    ),
+    ability_cooldown: Lv::new(
+        &FACELESS_VOID_TIME_WALK.values[2],
+        &[R::talent(4, "special_bonus_unique_faceless_void_5")],
+    ),
+    backtrack_duration: Lv::new(
+        &FACELESS_VOID_TIME_WALK.values[3],
+        &[R::talent(0, "special_bonus_unique_faceless_void_7")],
+    ),
+    backtrack_time_walk_duration: Lv::plain(&FACELESS_VOID_TIME_WALK.values[4]),
+    dodge_chance_pct: Lv::plain(&FACELESS_VOID_TIME_WALK.values[5]),
+    radius: Lv::new(&FACELESS_VOID_TIME_WALK.values[6], &[R::Scepter]),
+};
+
 pub const FACELESS_VOID_TIME_DILATION: AbilityData = AbilityData {
     key: "faceless_void_time_dilation",
     behavior: B::NO_TARGET,
@@ -173,6 +215,49 @@ pub const FACELESS_VOID_TIME_DILATION: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`FACELESS_VOID_TIME_DILATION`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct FacelessVoidTimeDilationValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `slow`.
+    pub slow: Lv,
+    /// `attack_slow`.
+    pub attack_slow: Lv,
+    /// `cooldown_percentage`.
+    pub cooldown_percentage: Lv,
+    /// `base_damage`.
+    pub base_damage: Lv,
+    /// `damage_per_stack`.
+    pub damage_per_stack: Lv,
+    /// `self_movespeed_tooltip`.
+    pub self_movespeed_tooltip: Lv,
+    /// `self_attackspeed_tooltip`.
+    pub self_attackspeed_tooltip: Lv,
+    /// `self_buff`.
+    pub self_buff: Lv,
+}
+
+/// The values of [`FACELESS_VOID_TIME_DILATION`].
+pub const FACELESS_VOID_TIME_DILATION_V: FacelessVoidTimeDilationValues =
+    FacelessVoidTimeDilationValues {
+        radius: Lv::plain(&FACELESS_VOID_TIME_DILATION.values[0]),
+        duration: Lv::plain(&FACELESS_VOID_TIME_DILATION.values[1]),
+        slow: Lv::new(&FACELESS_VOID_TIME_DILATION.values[2], &[R::Shard]),
+        attack_slow: Lv::new(&FACELESS_VOID_TIME_DILATION.values[3], &[R::Shard]),
+        cooldown_percentage: Lv::plain(&FACELESS_VOID_TIME_DILATION.values[4]),
+        base_damage: Lv::plain(&FACELESS_VOID_TIME_DILATION.values[5]),
+        damage_per_stack: Lv::new(
+            &FACELESS_VOID_TIME_DILATION.values[6],
+            &[R::talent(1, "special_bonus_unique_faceless_void_6")],
+        ),
+        self_movespeed_tooltip: Lv::new(&FACELESS_VOID_TIME_DILATION.values[7], &[R::Shard]),
+        self_attackspeed_tooltip: Lv::new(&FACELESS_VOID_TIME_DILATION.values[8], &[R::Shard]),
+        self_buff: Lv::new(&FACELESS_VOID_TIME_DILATION.values[9], &[R::Shard]),
+    };
+
 pub const FACELESS_VOID_TIME_LOCK: AbilityData = AbilityData {
     key: "faceless_void_time_lock",
     behavior: B::PASSIVE,
@@ -200,6 +285,33 @@ pub const FACELESS_VOID_TIME_LOCK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`FACELESS_VOID_TIME_LOCK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct FacelessVoidTimeLockValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `duration_creep`.
+    pub duration_creep: Lv,
+    /// `chance_pct`.
+    pub chance_pct: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `delay`.
+    pub delay: Lv,
+}
+
+/// The values of [`FACELESS_VOID_TIME_LOCK`].
+pub const FACELESS_VOID_TIME_LOCK_V: FacelessVoidTimeLockValues = FacelessVoidTimeLockValues {
+    duration: Lv::plain(&FACELESS_VOID_TIME_LOCK.values[0]),
+    duration_creep: Lv::plain(&FACELESS_VOID_TIME_LOCK.values[1]),
+    chance_pct: Lv::plain(&FACELESS_VOID_TIME_LOCK.values[2]),
+    bonus_damage: Lv::new(
+        &FACELESS_VOID_TIME_LOCK.values[3],
+        &[R::talent(3, "special_bonus_unique_faceless_void_3")],
+    ),
+    delay: Lv::plain(&FACELESS_VOID_TIME_LOCK.values[4]),
+};
+
 pub const FACELESS_VOID_TIME_WALK_REVERSE: AbilityData = AbilityData {
     key: "faceless_void_time_walk_reverse",
     behavior: B::NO_TARGET
@@ -216,6 +328,22 @@ pub const FACELESS_VOID_TIME_WALK_REVERSE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`FACELESS_VOID_TIME_WALK_REVERSE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct FacelessVoidTimeWalkReverseValues {
+    /// `buff_duration`.
+    pub buff_duration: Lv,
+    /// `speed`.
+    pub speed: Lv,
+}
+
+/// The values of [`FACELESS_VOID_TIME_WALK_REVERSE`].
+pub const FACELESS_VOID_TIME_WALK_REVERSE_V: FacelessVoidTimeWalkReverseValues =
+    FacelessVoidTimeWalkReverseValues {
+        buff_duration: Lv::plain(&FACELESS_VOID_TIME_WALK_REVERSE.values[0]),
+        speed: Lv::plain(&FACELESS_VOID_TIME_WALK_REVERSE.values[1]),
+    };
+
 pub const FACELESS_VOID_DISTORTION_FIELD: AbilityData = AbilityData {
     key: "faceless_void_distortion_field",
     behavior: B::PASSIVE.and(B::NOT_LEARNABLE),
@@ -229,6 +357,25 @@ pub const FACELESS_VOID_DISTORTION_FIELD: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`FACELESS_VOID_DISTORTION_FIELD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct FacelessVoidDistortionFieldValues {
+    /// `attack_projectile_slow`.
+    pub attack_projectile_slow: Lv,
+    /// `slow_distance_max`.
+    pub slow_distance_max: Lv,
+    /// `friendly_hero_distance`.
+    pub friendly_hero_distance: Lv,
+}
+
+/// The values of [`FACELESS_VOID_DISTORTION_FIELD`].
+pub const FACELESS_VOID_DISTORTION_FIELD_V: FacelessVoidDistortionFieldValues =
+    FacelessVoidDistortionFieldValues {
+        attack_projectile_slow: Lv::plain(&FACELESS_VOID_DISTORTION_FIELD.values[0]),
+        slow_distance_max: Lv::plain(&FACELESS_VOID_DISTORTION_FIELD.values[1]),
+        friendly_hero_distance: Lv::plain(&FACELESS_VOID_DISTORTION_FIELD.values[2]),
+    };
 
 pub const FACELESS_VOID_CHRONOSPHERE: AbilityData = AbilityData {
     key: "faceless_void_chronosphere",
@@ -263,6 +410,34 @@ pub const FACELESS_VOID_CHRONOSPHERE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`FACELESS_VOID_CHRONOSPHERE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct FacelessVoidChronosphereValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `vision_radius`.
+    pub vision_radius: Lv,
+    /// `bonus_attack_speed`.
+    pub bonus_attack_speed: Lv,
+}
+
+/// The values of [`FACELESS_VOID_CHRONOSPHERE`].
+pub const FACELESS_VOID_CHRONOSPHERE_V: FacelessVoidChronosphereValues =
+    FacelessVoidChronosphereValues {
+        radius: Lv::new(
+            &FACELESS_VOID_CHRONOSPHERE.values[0],
+            &[R::talent(6, "special_bonus_unique_faceless_void_2")],
+        ),
+        duration: Lv::plain(&FACELESS_VOID_CHRONOSPHERE.values[1]),
+        vision_radius: Lv::plain(&FACELESS_VOID_CHRONOSPHERE.values[2]),
+        bonus_attack_speed: Lv::new(
+            &FACELESS_VOID_CHRONOSPHERE.values[3],
+            &[R::talent(5, "special_bonus_unique_faceless_void")],
+        ),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_faceless_void`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

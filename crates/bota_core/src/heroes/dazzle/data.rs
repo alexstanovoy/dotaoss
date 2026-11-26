@@ -7,8 +7,8 @@
 use bota_proto::DamageKind;
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_DAZZLE: HeroData = HeroData {
@@ -132,6 +132,72 @@ pub const DAZZLE_POISON_TOUCH: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DAZZLE_POISON_TOUCH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DazzlePoisonTouchValues {
+    /// `start_radius`.
+    pub start_radius: Lv,
+    /// `end_radius`.
+    pub end_radius: Lv,
+    /// `end_distance`.
+    pub end_distance: Lv,
+    /// `targets`.
+    pub targets: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `slow`.
+    pub slow: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `bonus_slow`.
+    pub bonus_slow: Lv,
+    /// `attack_range_bonus`.
+    pub attack_range_bonus: Lv,
+    /// `undispellable`.
+    pub undispellable: Lv,
+    /// `split_radius`.
+    pub split_radius: Lv,
+    /// `split_damage`.
+    pub split_damage: Lv,
+    /// `attacks_to_split`.
+    pub attacks_to_split: Lv,
+}
+
+/// The values of [`DAZZLE_POISON_TOUCH`].
+pub const DAZZLE_POISON_TOUCH_V: DazzlePoisonTouchValues = DazzlePoisonTouchValues {
+    start_radius: Lv::plain(&DAZZLE_POISON_TOUCH.values[0]),
+    end_radius: Lv::plain(&DAZZLE_POISON_TOUCH.values[1]),
+    end_distance: Lv::plain(&DAZZLE_POISON_TOUCH.values[2]),
+    targets: Lv::plain(&DAZZLE_POISON_TOUCH.values[3]),
+    damage: Lv::new(
+        &DAZZLE_POISON_TOUCH.values[4],
+        &[R::talent(3, "special_bonus_unique_dazzle_3")],
+    ),
+    slow: Lv::new(
+        &DAZZLE_POISON_TOUCH.values[5],
+        &[R::talent(1, "special_bonus_unique_dazzle_1")],
+    ),
+    projectile_speed: Lv::plain(&DAZZLE_POISON_TOUCH.values[6]),
+    duration: Lv::plain(&DAZZLE_POISON_TOUCH.values[7]),
+    bonus_damage: Lv::plain(&DAZZLE_POISON_TOUCH.values[8]),
+    bonus_slow: Lv::plain(&DAZZLE_POISON_TOUCH.values[9]),
+    attack_range_bonus: Lv::plain(&DAZZLE_POISON_TOUCH.values[10]),
+    undispellable: Lv::new(
+        &DAZZLE_POISON_TOUCH.values[11],
+        &[R::talent(
+            7,
+            "special_bonus_unique_dazzle_poison_touch_undispellable",
+        )],
+    ),
+    split_radius: Lv::plain(&DAZZLE_POISON_TOUCH.values[12]),
+    split_damage: Lv::plain(&DAZZLE_POISON_TOUCH.values[13]),
+    attacks_to_split: Lv::plain(&DAZZLE_POISON_TOUCH.values[14]),
+};
+
 pub const DAZZLE_SHALLOW_GRAVE: AbilityData = AbilityData {
     key: "dazzle_shallow_grave",
     behavior: B::UNIT_TARGET
@@ -180,6 +246,42 @@ pub const DAZZLE_SHALLOW_GRAVE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DAZZLE_SHALLOW_GRAVE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DazzleShallowGraveValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `fx_halo_height`.
+    pub fx_halo_height: Lv,
+    /// `heal_amplify`.
+    pub heal_amplify: Lv,
+    /// `attack_speed_per_missing_health`.
+    pub attack_speed_per_missing_health: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`DAZZLE_SHALLOW_GRAVE`].
+pub const DAZZLE_SHALLOW_GRAVE_V: DazzleShallowGraveValues = DazzleShallowGraveValues {
+    duration: Lv::new(
+        &DAZZLE_SHALLOW_GRAVE.values[0],
+        &[R::talent(
+            6,
+            "special_bonus_unique_dazzle_shallow_grave_duration",
+        )],
+    ),
+    fx_halo_height: Lv::plain(&DAZZLE_SHALLOW_GRAVE.values[1]),
+    heal_amplify: Lv::plain(&DAZZLE_SHALLOW_GRAVE.values[2]),
+    attack_speed_per_missing_health: Lv::plain(&DAZZLE_SHALLOW_GRAVE.values[3]),
+    ability_cooldown: Lv::new(
+        &DAZZLE_SHALLOW_GRAVE.values[4],
+        &[R::talent(
+            5,
+            "special_bonus_unique_dazzle_shallow_grave_cooldown",
+        )],
+    ),
+};
+
 pub const DAZZLE_SHADOW_WAVE: AbilityData = AbilityData {
     key: "dazzle_shadow_wave",
     behavior: B::UNIT_TARGET.and(B::DONT_RESUME_ATTACK),
@@ -224,6 +326,48 @@ pub const DAZZLE_SHADOW_WAVE: AbilityData = AbilityData {
         V::plain("scepter_cd_increase", &[D::of("2")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`DAZZLE_SHADOW_WAVE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DazzleShadowWaveValues {
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `bounce_radius`.
+    pub bounce_radius: Lv,
+    /// `damage_radius`.
+    pub damage_radius: Lv,
+    /// `max_targets`.
+    pub max_targets: Lv,
+    /// `tooltip_max_targets_inc_dazzle`.
+    pub tooltip_max_targets_inc_dazzle: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `scepter_heal_pct`.
+    pub scepter_heal_pct: Lv,
+    /// `scepter_cd_increase`.
+    pub scepter_cd_increase: Lv,
+}
+
+/// The values of [`DAZZLE_SHADOW_WAVE`].
+pub const DAZZLE_SHADOW_WAVE_V: DazzleShadowWaveValues = DazzleShadowWaveValues {
+    ability_cast_range: Lv::new(
+        &DAZZLE_SHADOW_WAVE.values[0],
+        &[R::talent(
+            0,
+            "special_bonus_unique_dazzle_shadow_wave_cast_range",
+        )],
+    ),
+    bounce_radius: Lv::plain(&DAZZLE_SHADOW_WAVE.values[1]),
+    damage_radius: Lv::plain(&DAZZLE_SHADOW_WAVE.values[2]),
+    max_targets: Lv::plain(&DAZZLE_SHADOW_WAVE.values[3]),
+    tooltip_max_targets_inc_dazzle: Lv::plain(&DAZZLE_SHADOW_WAVE.values[4]),
+    damage: Lv::new(
+        &DAZZLE_SHADOW_WAVE.values[5],
+        &[R::talent(2, "special_bonus_unique_dazzle_2")],
+    ),
+    scepter_heal_pct: Lv::plain(&DAZZLE_SHADOW_WAVE.values[6]),
+    scepter_cd_increase: Lv::plain(&DAZZLE_SHADOW_WAVE.values[7]),
 };
 
 pub const DAZZLE_THROUGH_THE_REALM: AbilityData = AbilityData {
@@ -275,6 +419,39 @@ pub const DAZZLE_INNATE_WEAVE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DAZZLE_INNATE_WEAVE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DazzleInnateWeaveValues {
+    /// `armor_change`.
+    pub armor_change: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `affects_allies`.
+    pub affects_allies: Lv,
+    /// `affects_enemies`.
+    pub affects_enemies: Lv,
+    /// `heal_amplification_pct`.
+    pub heal_amplification_pct: Lv,
+    /// `ultimate_always_applies`.
+    pub ultimate_always_applies: Lv,
+    /// `ally_multiplier`.
+    pub ally_multiplier: Lv,
+    /// `enemy_multiplier`.
+    pub enemy_multiplier: Lv,
+}
+
+/// The values of [`DAZZLE_INNATE_WEAVE`].
+pub const DAZZLE_INNATE_WEAVE_V: DazzleInnateWeaveValues = DazzleInnateWeaveValues {
+    armor_change: Lv::new(&DAZZLE_INNATE_WEAVE.values[0], &[R::HeroLevel]),
+    duration: Lv::new(&DAZZLE_INNATE_WEAVE.values[1], &[R::HeroLevel]),
+    affects_allies: Lv::plain(&DAZZLE_INNATE_WEAVE.values[2]),
+    affects_enemies: Lv::plain(&DAZZLE_INNATE_WEAVE.values[3]),
+    heal_amplification_pct: Lv::plain(&DAZZLE_INNATE_WEAVE.values[4]),
+    ultimate_always_applies: Lv::plain(&DAZZLE_INNATE_WEAVE.values[5]),
+    ally_multiplier: Lv::plain(&DAZZLE_INNATE_WEAVE.values[6]),
+    enemy_multiplier: Lv::plain(&DAZZLE_INNATE_WEAVE.values[7]),
+};
+
 pub const DAZZLE_NOTHL_PROJECTION: AbilityData = AbilityData {
     key: "dazzle_nothl_projection",
     behavior: B::POINT,
@@ -324,6 +501,66 @@ pub const DAZZLE_NOTHL_PROJECTION: AbilityData = AbilityData {
         V::plain("shard_leash_range_bonus", &[D::of("450")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`DAZZLE_NOTHL_PROJECTION`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DazzleNothlProjectionValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `min_duration`.
+    pub min_duration: Lv,
+    /// `max_duration`.
+    pub max_duration: Lv,
+    /// `initial_travel_speed`.
+    pub initial_travel_speed: Lv,
+    /// `soul_return_time`.
+    pub soul_return_time: Lv,
+    /// `soul_return_min_speed`.
+    pub soul_return_min_speed: Lv,
+    /// `leash_start`.
+    pub leash_start: Lv,
+    /// `base_leash_pull`.
+    pub base_leash_pull: Lv,
+    /// `leash_increase`.
+    pub leash_increase: Lv,
+    /// `poison_touch_hex`.
+    pub poison_touch_hex: Lv,
+    /// `shallow_grave_heal`.
+    pub shallow_grave_heal: Lv,
+    /// `shadow_wave_cdr`.
+    pub shadow_wave_cdr: Lv,
+    /// `shard_cast_range_bonus`.
+    pub shard_cast_range_bonus: Lv,
+    /// `shard_leash_range_bonus`.
+    pub shard_leash_range_bonus: Lv,
+}
+
+/// The values of [`DAZZLE_NOTHL_PROJECTION`].
+pub const DAZZLE_NOTHL_PROJECTION_V: DazzleNothlProjectionValues = DazzleNothlProjectionValues {
+    ability_cooldown: Lv::new(
+        &DAZZLE_NOTHL_PROJECTION.values[0],
+        &[R::talent(
+            4,
+            "special_bonus_unique_dazzle_nothl_projection_cooldown",
+        )],
+    ),
+    ability_cast_range: Lv::new(&DAZZLE_NOTHL_PROJECTION.values[1], &[R::Shard]),
+    min_duration: Lv::plain(&DAZZLE_NOTHL_PROJECTION.values[2]),
+    max_duration: Lv::plain(&DAZZLE_NOTHL_PROJECTION.values[3]),
+    initial_travel_speed: Lv::plain(&DAZZLE_NOTHL_PROJECTION.values[4]),
+    soul_return_time: Lv::plain(&DAZZLE_NOTHL_PROJECTION.values[5]),
+    soul_return_min_speed: Lv::plain(&DAZZLE_NOTHL_PROJECTION.values[6]),
+    leash_start: Lv::new(&DAZZLE_NOTHL_PROJECTION.values[7], &[R::Shard]),
+    base_leash_pull: Lv::plain(&DAZZLE_NOTHL_PROJECTION.values[8]),
+    leash_increase: Lv::plain(&DAZZLE_NOTHL_PROJECTION.values[9]),
+    poison_touch_hex: Lv::plain(&DAZZLE_NOTHL_PROJECTION.values[10]),
+    shallow_grave_heal: Lv::plain(&DAZZLE_NOTHL_PROJECTION.values[11]),
+    shadow_wave_cdr: Lv::plain(&DAZZLE_NOTHL_PROJECTION.values[12]),
+    shard_cast_range_bonus: Lv::plain(&DAZZLE_NOTHL_PROJECTION.values[13]),
+    shard_leash_range_bonus: Lv::plain(&DAZZLE_NOTHL_PROJECTION.values[14]),
 };
 
 pub const DAZZLE_NOTHL_PROJECTION_END: AbilityData = AbilityData {

@@ -7,8 +7,8 @@
 use bota_proto::DamageKind;
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_MARCI: HeroData = HeroData {
@@ -106,6 +106,48 @@ pub const MARCI_GRAPPLE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MARCI_GRAPPLE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MarciGrappleValues {
+    /// `landing_radius`.
+    pub landing_radius: Lv,
+    /// `air_duration`.
+    pub air_duration: Lv,
+    /// `air_height`.
+    pub air_height: Lv,
+    /// `pull_offset`.
+    pub pull_offset: Lv,
+    /// `throw_distance_behind`.
+    pub throw_distance_behind: Lv,
+    /// `pull_angle`.
+    pub pull_angle: Lv,
+    /// `debuff_duration`.
+    pub debuff_duration: Lv,
+    /// `impact_damage`.
+    pub impact_damage: Lv,
+    /// `movement_slow_pct`.
+    pub movement_slow_pct: Lv,
+}
+
+/// The values of [`MARCI_GRAPPLE`].
+pub const MARCI_GRAPPLE_V: MarciGrappleValues = MarciGrappleValues {
+    landing_radius: Lv::plain(&MARCI_GRAPPLE.values[0]),
+    air_duration: Lv::plain(&MARCI_GRAPPLE.values[1]),
+    air_height: Lv::plain(&MARCI_GRAPPLE.values[2]),
+    pull_offset: Lv::plain(&MARCI_GRAPPLE.values[3]),
+    throw_distance_behind: Lv::plain(&MARCI_GRAPPLE.values[4]),
+    pull_angle: Lv::plain(&MARCI_GRAPPLE.values[5]),
+    debuff_duration: Lv::new(
+        &MARCI_GRAPPLE.values[6],
+        &[R::talent(1, "special_bonus_unique_marci_dispose_slow")],
+    ),
+    impact_damage: Lv::new(
+        &MARCI_GRAPPLE.values[7],
+        &[R::talent(3, "special_bonus_unique_marci_grapple_damage")],
+    ),
+    movement_slow_pct: Lv::plain(&MARCI_GRAPPLE.values[8]),
+};
+
 pub const MARCI_COMPANION_RUN: AbilityData = AbilityData {
     key: "marci_companion_run",
     behavior: B::UNIT_TARGET
@@ -201,6 +243,114 @@ pub const MARCI_COMPANION_RUN: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MARCI_COMPANION_RUN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MarciCompanionRunValues {
+    /// `move_speed`.
+    pub move_speed: Lv,
+    /// `min_jump_distance`.
+    pub min_jump_distance: Lv,
+    /// `max_jump_distance`.
+    pub max_jump_distance: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `landing_radius`.
+    pub landing_radius: Lv,
+    /// `impact_damage`.
+    pub impact_damage: Lv,
+    /// `debuff_duration`.
+    pub debuff_duration: Lv,
+    /// `min_lob_travel_time`.
+    pub min_lob_travel_time: Lv,
+    /// `max_lob_travel_time`.
+    pub max_lob_travel_time: Lv,
+    /// `min_height_above_lowest`.
+    pub min_height_above_lowest: Lv,
+    /// `min_height_above_highest`.
+    pub min_height_above_highest: Lv,
+    /// `min_acceleration`.
+    pub min_acceleration: Lv,
+    /// `max_acceleration`.
+    pub max_acceleration: Lv,
+    /// `vector_preview_radius`.
+    pub vector_preview_radius: Lv,
+    /// `ally_buff_duration`.
+    pub ally_buff_duration: Lv,
+    /// `ally_movespeed_pct`.
+    pub ally_movespeed_pct: Lv,
+    /// `impact_position_offset`.
+    pub impact_position_offset: Lv,
+    /// `target_abort_distance`.
+    pub target_abort_distance: Lv,
+    /// `scepter_heal`.
+    pub scepter_heal: Lv,
+    /// `scepter_armor`.
+    pub scepter_armor: Lv,
+    /// `ally_arc_offset`.
+    pub ally_arc_offset: Lv,
+    /// `ally_impact_damage_pct`.
+    pub ally_impact_damage_pct: Lv,
+    /// `max_level`.
+    pub max_level: Lv,
+    /// `postjump_unleash_duration`.
+    pub postjump_unleash_duration: Lv,
+    /// `postjump_flurry_charges`.
+    pub postjump_flurry_charges: Lv,
+    /// `can_jump_off_allies`.
+    pub can_jump_off_allies: Lv,
+}
+
+/// The values of [`MARCI_COMPANION_RUN`].
+pub const MARCI_COMPANION_RUN_V: MarciCompanionRunValues = MarciCompanionRunValues {
+    move_speed: Lv::plain(&MARCI_COMPANION_RUN.values[0]),
+    min_jump_distance: Lv::plain(&MARCI_COMPANION_RUN.values[1]),
+    max_jump_distance: Lv::new(
+        &MARCI_COMPANION_RUN.values[2],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_marci_lunge_range",
+        )],
+    ),
+    ability_cast_range: Lv::new(
+        &MARCI_COMPANION_RUN.values[3],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_marci_lunge_range",
+        )],
+    ),
+    landing_radius: Lv::new(
+        &MARCI_COMPANION_RUN.values[4],
+        &[R::talent(0, "special_bonus_unique_marci_rebound_radius")],
+    ),
+    impact_damage: Lv::new(&MARCI_COMPANION_RUN.values[5], &[R::Shard]),
+    debuff_duration: Lv::new(
+        &MARCI_COMPANION_RUN.values[6],
+        &[R::talent(
+            5,
+            "special_bonus_unique_marci_grapple_stun_duration",
+        )],
+    ),
+    min_lob_travel_time: Lv::plain(&MARCI_COMPANION_RUN.values[7]),
+    max_lob_travel_time: Lv::plain(&MARCI_COMPANION_RUN.values[8]),
+    min_height_above_lowest: Lv::plain(&MARCI_COMPANION_RUN.values[9]),
+    min_height_above_highest: Lv::plain(&MARCI_COMPANION_RUN.values[10]),
+    min_acceleration: Lv::plain(&MARCI_COMPANION_RUN.values[11]),
+    max_acceleration: Lv::plain(&MARCI_COMPANION_RUN.values[12]),
+    vector_preview_radius: Lv::plain(&MARCI_COMPANION_RUN.values[13]),
+    ally_buff_duration: Lv::plain(&MARCI_COMPANION_RUN.values[14]),
+    ally_movespeed_pct: Lv::plain(&MARCI_COMPANION_RUN.values[15]),
+    impact_position_offset: Lv::plain(&MARCI_COMPANION_RUN.values[16]),
+    target_abort_distance: Lv::plain(&MARCI_COMPANION_RUN.values[17]),
+    scepter_heal: Lv::new(&MARCI_COMPANION_RUN.values[18], &[R::Scepter]),
+    scepter_armor: Lv::new(&MARCI_COMPANION_RUN.values[19], &[R::Scepter]),
+    ally_arc_offset: Lv::plain(&MARCI_COMPANION_RUN.values[20]),
+    ally_impact_damage_pct: Lv::plain(&MARCI_COMPANION_RUN.values[21]),
+    max_level: Lv::plain(&MARCI_COMPANION_RUN.values[22]),
+    postjump_unleash_duration: Lv::plain(&MARCI_COMPANION_RUN.values[23]),
+    postjump_flurry_charges: Lv::plain(&MARCI_COMPANION_RUN.values[24]),
+    can_jump_off_allies: Lv::new(&MARCI_COMPANION_RUN.values[25], &[R::Shard]),
+};
+
 pub const MARCI_BODYGUARD: AbilityData = AbilityData {
     key: "marci_bodyguard",
     behavior: B::UNIT_TARGET,
@@ -258,6 +408,63 @@ pub const MARCI_BODYGUARD: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MARCI_BODYGUARD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MarciBodyguardValues {
+    /// `bodyguard_duration`.
+    pub bodyguard_duration: Lv,
+    /// `lifesteal_pct`.
+    pub lifesteal_pct: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `creep_lifesteal_reduction_pct`.
+    pub creep_lifesteal_reduction_pct: Lv,
+    /// `bodyguard_attack_range_buffer`.
+    pub bodyguard_attack_range_buffer: Lv,
+    /// `max_partner_penalty`.
+    pub max_partner_penalty: Lv,
+    /// `counter_cooldown`.
+    pub counter_cooldown: Lv,
+    /// `shared_healing_percent`.
+    pub shared_healing_percent: Lv,
+    /// `shared_barrier`.
+    pub shared_barrier: Lv,
+    /// `strong_dispel`.
+    pub strong_dispel: Lv,
+    /// `shared_barrier_replenish_amount`.
+    pub shared_barrier_replenish_amount: Lv,
+}
+
+/// The values of [`MARCI_BODYGUARD`].
+pub const MARCI_BODYGUARD_V: MarciBodyguardValues = MarciBodyguardValues {
+    bodyguard_duration: Lv::plain(&MARCI_BODYGUARD.values[0]),
+    lifesteal_pct: Lv::new(
+        &MARCI_BODYGUARD.values[1],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_marci_guardian_lifesteal",
+        )],
+    ),
+    bonus_damage: Lv::new(
+        &MARCI_BODYGUARD.values[2],
+        &[R::talent(2, "special_bonus_unique_marci_guardian_damage")],
+    ),
+    creep_lifesteal_reduction_pct: Lv::plain(&MARCI_BODYGUARD.values[3]),
+    bodyguard_attack_range_buffer: Lv::plain(&MARCI_BODYGUARD.values[4]),
+    max_partner_penalty: Lv::plain(&MARCI_BODYGUARD.values[5]),
+    counter_cooldown: Lv::plain(&MARCI_BODYGUARD.values[6]),
+    shared_healing_percent: Lv::plain(&MARCI_BODYGUARD.values[7]),
+    shared_barrier: Lv::plain(&MARCI_BODYGUARD.values[8]),
+    strong_dispel: Lv::new(
+        &MARCI_BODYGUARD.values[9],
+        &[R::talent(
+            6,
+            "special_bonus_unique_marci_guardian_strong_dispel",
+        )],
+    ),
+    shared_barrier_replenish_amount: Lv::plain(&MARCI_BODYGUARD.values[10]),
+};
+
 pub const MARCI_SPECIAL_DELIVERY: AbilityData = AbilityData {
     key: "marci_special_delivery",
     behavior: B::NO_TARGET.and(B::SHOW_IN_GUIDES).and(B::NOT_LEARNABLE),
@@ -283,6 +490,30 @@ pub const MARCI_SPECIAL_DELIVERY: AbilityData = AbilityData {
         V::plain("bonus_hp_tooltip", &[D::of("1")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`MARCI_SPECIAL_DELIVERY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MarciSpecialDeliveryValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `bonus_levels`.
+    pub bonus_levels: Lv,
+    /// `courier_max_level`.
+    pub courier_max_level: Lv,
+    /// `bonus_hp`.
+    pub bonus_hp: Lv,
+    /// `bonus_hp_tooltip`.
+    pub bonus_hp_tooltip: Lv,
+}
+
+/// The values of [`MARCI_SPECIAL_DELIVERY`].
+pub const MARCI_SPECIAL_DELIVERY_V: MarciSpecialDeliveryValues = MarciSpecialDeliveryValues {
+    ability_cooldown: Lv::new(&MARCI_SPECIAL_DELIVERY.values[0], &[R::HeroLevel]),
+    bonus_levels: Lv::plain(&MARCI_SPECIAL_DELIVERY.values[1]),
+    courier_max_level: Lv::plain(&MARCI_SPECIAL_DELIVERY.values[2]),
+    bonus_hp: Lv::plain(&MARCI_SPECIAL_DELIVERY.values[3]),
+    bonus_hp_tooltip: Lv::plain(&MARCI_SPECIAL_DELIVERY.values[4]),
 };
 
 pub const MARCI_UNLEASH: AbilityData = AbilityData {
@@ -347,6 +578,75 @@ pub const MARCI_UNLEASH: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`MARCI_UNLEASH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MarciUnleashValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `charges_per_flurry`.
+    pub charges_per_flurry: Lv,
+    /// `flurry_bonus_attack_speed`.
+    pub flurry_bonus_attack_speed: Lv,
+    /// `time_between_flurries`.
+    pub time_between_flurries: Lv,
+    /// `pulse_radius`.
+    pub pulse_radius: Lv,
+    /// `pulse_debuff_duration`.
+    pub pulse_debuff_duration: Lv,
+    /// `pulse_damage`.
+    pub pulse_damage: Lv,
+    /// `pulse_move_slow_pct`.
+    pub pulse_move_slow_pct: Lv,
+    /// `pulse_attack_slow_pct`.
+    pub pulse_attack_slow_pct: Lv,
+    /// `max_time_window_per_hit`.
+    pub max_time_window_per_hit: Lv,
+    /// `bonus_movespeed`.
+    pub bonus_movespeed: Lv,
+    /// `recovery_fixed_attack_rate`.
+    pub recovery_fixed_attack_rate: Lv,
+    /// `shard_push_length`.
+    pub shard_push_length: Lv,
+    /// `scepter_cooldown_reduction`.
+    pub scepter_cooldown_reduction: Lv,
+    /// `dispel`.
+    pub dispel: Lv,
+    /// `pulse_silence_duration`.
+    pub pulse_silence_duration: Lv,
+    /// `extend_duration`.
+    pub extend_duration: Lv,
+}
+
+/// The values of [`MARCI_UNLEASH`].
+pub const MARCI_UNLEASH_V: MarciUnleashValues = MarciUnleashValues {
+    duration: Lv::plain(&MARCI_UNLEASH.values[0]),
+    charges_per_flurry: Lv::plain(&MARCI_UNLEASH.values[1]),
+    flurry_bonus_attack_speed: Lv::plain(&MARCI_UNLEASH.values[2]),
+    time_between_flurries: Lv::plain(&MARCI_UNLEASH.values[3]),
+    pulse_radius: Lv::plain(&MARCI_UNLEASH.values[4]),
+    pulse_debuff_duration: Lv::plain(&MARCI_UNLEASH.values[5]),
+    pulse_damage: Lv::plain(&MARCI_UNLEASH.values[6]),
+    pulse_move_slow_pct: Lv::plain(&MARCI_UNLEASH.values[7]),
+    pulse_attack_slow_pct: Lv::plain(&MARCI_UNLEASH.values[8]),
+    max_time_window_per_hit: Lv::plain(&MARCI_UNLEASH.values[9]),
+    bonus_movespeed: Lv::new(
+        &MARCI_UNLEASH.values[10],
+        &[R::talent(4, "special_bonus_unique_marci_unleash_speed")],
+    ),
+    recovery_fixed_attack_rate: Lv::plain(&MARCI_UNLEASH.values[11]),
+    shard_push_length: Lv::plain(&MARCI_UNLEASH.values[12]),
+    scepter_cooldown_reduction: Lv::new(&MARCI_UNLEASH.values[13], &[R::Scepter]),
+    dispel: Lv::new(&MARCI_UNLEASH.values[14], &[R::Scepter]),
+    pulse_silence_duration: Lv::new(&MARCI_UNLEASH.values[15], &[R::Scepter]),
+    extend_duration: Lv::new(
+        &MARCI_UNLEASH.values[16],
+        &[R::talent(
+            7,
+            "special_bonus_unique_marci_unleash_extend_duration",
+        )],
+    ),
 };
 
 /// Every slotted ability row for `npc_dota_hero_marci`.

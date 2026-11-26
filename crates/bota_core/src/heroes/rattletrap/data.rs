@@ -6,7 +6,10 @@
 
 use bota_proto::{Attribute, DamageKind};
 
-use crate::{AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms};
+use crate::{
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms,
+};
 
 pub const NPC_DOTA_HERO_RATTLETRAP: HeroData = HeroData {
     key: "npc_dota_hero_rattletrap",
@@ -109,6 +112,46 @@ pub const RATTLETRAP_BATTERY_ASSAULT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`RATTLETRAP_BATTERY_ASSAULT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RattletrapBatteryAssaultValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `overclocking_radius`.
+    pub overclocking_radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `interval`.
+    pub interval: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `creep_damage_multiplier`.
+    pub creep_damage_multiplier: Lv,
+}
+
+/// The values of [`RATTLETRAP_BATTERY_ASSAULT`].
+pub const RATTLETRAP_BATTERY_ASSAULT_V: RattletrapBatteryAssaultValues =
+    RattletrapBatteryAssaultValues {
+        radius: Lv::plain(&RATTLETRAP_BATTERY_ASSAULT.values[0]),
+        overclocking_radius: Lv::plain(&RATTLETRAP_BATTERY_ASSAULT.values[1]),
+        duration: Lv::new(
+            &RATTLETRAP_BATTERY_ASSAULT.values[2],
+            &[R::talent(
+                1,
+                "special_bonus_unique_clockwerk_battery_assault_duration",
+            )],
+        ),
+        interval: Lv::new(
+            &RATTLETRAP_BATTERY_ASSAULT.values[3],
+            &[R::talent(6, "special_bonus_unique_clockwerk")],
+        ),
+        damage: Lv::new(
+            &RATTLETRAP_BATTERY_ASSAULT.values[4],
+            &[R::talent(2, "special_bonus_unique_clockwerk_3")],
+        ),
+        creep_damage_multiplier: Lv::plain(&RATTLETRAP_BATTERY_ASSAULT.values[5]),
+    };
+
 pub const RATTLETRAP_POWER_COGS: AbilityData = AbilityData {
     key: "rattletrap_power_cogs",
     behavior: B::NO_TARGET,
@@ -177,6 +220,84 @@ pub const RATTLETRAP_POWER_COGS: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`RATTLETRAP_POWER_COGS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RattletrapPowerCogsValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `mana_burn`.
+    pub mana_burn: Lv,
+    /// `mana_burn_as_damage_pct`.
+    pub mana_burn_as_damage_pct: Lv,
+    /// `magic_barrier`.
+    pub magic_barrier: Lv,
+    /// `attacks_to_destroy`.
+    pub attacks_to_destroy: Lv,
+    /// `push_length`.
+    pub push_length: Lv,
+    /// `push_duration`.
+    pub push_duration: Lv,
+    /// `cogs_radius`.
+    pub cogs_radius: Lv,
+    /// `trigger_distance`.
+    pub trigger_distance: Lv,
+    /// `inside_cogs_distance_reduction`.
+    pub inside_cogs_distance_reduction: Lv,
+    /// `extra_pull_buffer`.
+    pub extra_pull_buffer: Lv,
+    /// `bonus_armor`.
+    pub bonus_armor: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `projectile_distance`.
+    pub projectile_distance: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `debuff_immune_inside_cogs`.
+    pub debuff_immune_inside_cogs: Lv,
+    /// `push_duration_overclock`.
+    pub push_duration_overclock: Lv,
+    /// `cogs_radius_overclock`.
+    pub cogs_radius_overclock: Lv,
+    /// `trigger_distance_overclock`.
+    pub trigger_distance_overclock: Lv,
+}
+
+/// The values of [`RATTLETRAP_POWER_COGS`].
+pub const RATTLETRAP_POWER_COGS_V: RattletrapPowerCogsValues = RattletrapPowerCogsValues {
+    duration: Lv::plain(&RATTLETRAP_POWER_COGS.values[0]),
+    damage: Lv::plain(&RATTLETRAP_POWER_COGS.values[1]),
+    mana_burn: Lv::new(
+        &RATTLETRAP_POWER_COGS.values[2],
+        &[R::talent(4, "special_bonus_unique_clockwerk_2")],
+    ),
+    mana_burn_as_damage_pct: Lv::plain(&RATTLETRAP_POWER_COGS.values[3]),
+    magic_barrier: Lv::plain(&RATTLETRAP_POWER_COGS.values[4]),
+    attacks_to_destroy: Lv::plain(&RATTLETRAP_POWER_COGS.values[5]),
+    push_length: Lv::plain(&RATTLETRAP_POWER_COGS.values[6]),
+    push_duration: Lv::plain(&RATTLETRAP_POWER_COGS.values[7]),
+    cogs_radius: Lv::plain(&RATTLETRAP_POWER_COGS.values[8]),
+    trigger_distance: Lv::plain(&RATTLETRAP_POWER_COGS.values[9]),
+    inside_cogs_distance_reduction: Lv::plain(&RATTLETRAP_POWER_COGS.values[10]),
+    extra_pull_buffer: Lv::plain(&RATTLETRAP_POWER_COGS.values[11]),
+    bonus_armor: Lv::plain(&RATTLETRAP_POWER_COGS.values[12]),
+    ability_cooldown: Lv::new(
+        &RATTLETRAP_POWER_COGS.values[13],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_clockwerk_9")],
+    ),
+    projectile_distance: Lv::plain(&RATTLETRAP_POWER_COGS.values[14]),
+    projectile_speed: Lv::plain(&RATTLETRAP_POWER_COGS.values[15]),
+    debuff_immune_inside_cogs: Lv::new(
+        &RATTLETRAP_POWER_COGS.values[16],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_clockwerk_6")],
+    ),
+    push_duration_overclock: Lv::plain(&RATTLETRAP_POWER_COGS.values[17]),
+    cogs_radius_overclock: Lv::plain(&RATTLETRAP_POWER_COGS.values[18]),
+    trigger_distance_overclock: Lv::plain(&RATTLETRAP_POWER_COGS.values[19]),
+};
+
 pub const RATTLETRAP_ROCKET_FLARE: AbilityData = AbilityData {
     key: "rattletrap_rocket_flare",
     behavior: B::POINT.and(B::AOE).and(B::IGNORE_BACKSWING),
@@ -239,6 +360,63 @@ pub const RATTLETRAP_ROCKET_FLARE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`RATTLETRAP_ROCKET_FLARE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RattletrapRocketFlareValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `slow_pct`.
+    pub slow_pct: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `projectile_vision_radius`.
+    pub projectile_vision_radius: Lv,
+    /// `projectile_vision_duration`.
+    pub projectile_vision_duration: Lv,
+    /// `projectile_vision_tick_rate`.
+    pub projectile_vision_tick_rate: Lv,
+    /// `true_sight`.
+    pub true_sight: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+}
+
+/// The values of [`RATTLETRAP_ROCKET_FLARE`].
+pub const RATTLETRAP_ROCKET_FLARE_V: RattletrapRocketFlareValues = RattletrapRocketFlareValues {
+    radius: Lv::plain(&RATTLETRAP_ROCKET_FLARE.values[0]),
+    duration: Lv::plain(&RATTLETRAP_ROCKET_FLARE.values[1]),
+    speed: Lv::plain(&RATTLETRAP_ROCKET_FLARE.values[2]),
+    damage: Lv::plain(&RATTLETRAP_ROCKET_FLARE.values[3]),
+    slow_pct: Lv::plain(&RATTLETRAP_ROCKET_FLARE.values[4]),
+    slow_duration: Lv::new(
+        &RATTLETRAP_ROCKET_FLARE.values[5],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_clockwerk_7")],
+    ),
+    projectile_vision_radius: Lv::plain(&RATTLETRAP_ROCKET_FLARE.values[6]),
+    projectile_vision_duration: Lv::plain(&RATTLETRAP_ROCKET_FLARE.values[7]),
+    projectile_vision_tick_rate: Lv::plain(&RATTLETRAP_ROCKET_FLARE.values[8]),
+    true_sight: Lv::new(
+        &RATTLETRAP_ROCKET_FLARE.values[9],
+        &[R::talent(5, "special_bonus_unique_clockwerk_4")],
+    ),
+    ability_charges: Lv::new(
+        &RATTLETRAP_ROCKET_FLARE.values[10],
+        &[R::talent(
+            7,
+            "special_bonus_unique_clockwerk_rocket_flare_charges",
+        )],
+    ),
+    ability_charge_restore_time: Lv::plain(&RATTLETRAP_ROCKET_FLARE.values[11]),
+};
+
 pub const RATTLETRAP_OVERCLOCKING: AbilityData = AbilityData {
     key: "rattletrap_overclocking",
     behavior: B::NO_TARGET
@@ -271,6 +449,66 @@ pub const RATTLETRAP_OVERCLOCKING: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`RATTLETRAP_OVERCLOCKING`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RattletrapOverclockingValues {
+    /// `buff_duration`.
+    pub buff_duration: Lv,
+    /// `bonus_movement_speed`.
+    pub bonus_movement_speed: Lv,
+    /// `bonus_attack_speed`.
+    pub bonus_attack_speed: Lv,
+    /// `debuff_duration`.
+    pub debuff_duration: Lv,
+    /// `bonus_armor_pct`.
+    pub bonus_armor_pct: Lv,
+    /// `battery_assault_radius`.
+    pub battery_assault_radius: Lv,
+    /// `cogs_radius`.
+    pub cogs_radius: Lv,
+    /// `hookshot_damage_bonus_pct`.
+    pub hookshot_damage_bonus_pct: Lv,
+    /// `hookshot_radius_bonus_pct`.
+    pub hookshot_radius_bonus_pct: Lv,
+    /// `hookshot_duration_bonus_pct`.
+    pub hookshot_duration_bonus_pct: Lv,
+    /// `rocket_flare_interval`.
+    pub rocket_flare_interval: Lv,
+    /// `rocket_flare_offset_pct`.
+    pub rocket_flare_offset_pct: Lv,
+    /// `rocket_flare_rockets`.
+    pub rocket_flare_rockets: Lv,
+    /// `rocket_flare_duration_pct`.
+    pub rocket_flare_duration_pct: Lv,
+    /// `rocket_flare_damage_pct`.
+    pub rocket_flare_damage_pct: Lv,
+    /// `jetpack_bonus_speed`.
+    pub jetpack_bonus_speed: Lv,
+    /// `jetpack_turn_rate`.
+    pub jetpack_turn_rate: Lv,
+}
+
+/// The values of [`RATTLETRAP_OVERCLOCKING`].
+pub const RATTLETRAP_OVERCLOCKING_V: RattletrapOverclockingValues = RattletrapOverclockingValues {
+    buff_duration: Lv::plain(&RATTLETRAP_OVERCLOCKING.values[0]),
+    bonus_movement_speed: Lv::plain(&RATTLETRAP_OVERCLOCKING.values[1]),
+    bonus_attack_speed: Lv::plain(&RATTLETRAP_OVERCLOCKING.values[2]),
+    debuff_duration: Lv::plain(&RATTLETRAP_OVERCLOCKING.values[3]),
+    bonus_armor_pct: Lv::plain(&RATTLETRAP_OVERCLOCKING.values[4]),
+    battery_assault_radius: Lv::plain(&RATTLETRAP_OVERCLOCKING.values[5]),
+    cogs_radius: Lv::plain(&RATTLETRAP_OVERCLOCKING.values[6]),
+    hookshot_damage_bonus_pct: Lv::plain(&RATTLETRAP_OVERCLOCKING.values[7]),
+    hookshot_radius_bonus_pct: Lv::plain(&RATTLETRAP_OVERCLOCKING.values[8]),
+    hookshot_duration_bonus_pct: Lv::plain(&RATTLETRAP_OVERCLOCKING.values[9]),
+    rocket_flare_interval: Lv::plain(&RATTLETRAP_OVERCLOCKING.values[10]),
+    rocket_flare_offset_pct: Lv::plain(&RATTLETRAP_OVERCLOCKING.values[11]),
+    rocket_flare_rockets: Lv::plain(&RATTLETRAP_OVERCLOCKING.values[12]),
+    rocket_flare_duration_pct: Lv::plain(&RATTLETRAP_OVERCLOCKING.values[13]),
+    rocket_flare_damage_pct: Lv::plain(&RATTLETRAP_OVERCLOCKING.values[14]),
+    jetpack_bonus_speed: Lv::plain(&RATTLETRAP_OVERCLOCKING.values[15]),
+    jetpack_turn_rate: Lv::plain(&RATTLETRAP_OVERCLOCKING.values[16]),
+};
+
 pub const RATTLETRAP_JETPACK: AbilityData = AbilityData {
     key: "rattletrap_jetpack",
     behavior: B::NO_TARGET.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
@@ -285,6 +523,27 @@ pub const RATTLETRAP_JETPACK: AbilityData = AbilityData {
         V::plain("duration", &[D::of("6")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`RATTLETRAP_JETPACK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RattletrapJetpackValues {
+    /// `bonus_speed`.
+    pub bonus_speed: Lv,
+    /// `turn_rate`.
+    pub turn_rate: Lv,
+    /// `height`.
+    pub height: Lv,
+    /// `duration`.
+    pub duration: Lv,
+}
+
+/// The values of [`RATTLETRAP_JETPACK`].
+pub const RATTLETRAP_JETPACK_V: RattletrapJetpackValues = RattletrapJetpackValues {
+    bonus_speed: Lv::plain(&RATTLETRAP_JETPACK.values[0]),
+    turn_rate: Lv::plain(&RATTLETRAP_JETPACK.values[1]),
+    height: Lv::plain(&RATTLETRAP_JETPACK.values[2]),
+    duration: Lv::plain(&RATTLETRAP_JETPACK.values[3]),
 };
 
 pub const RATTLETRAP_HOOKSHOT: AbilityData = AbilityData {
@@ -333,6 +592,54 @@ pub const RATTLETRAP_HOOKSHOT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`RATTLETRAP_HOOKSHOT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RattletrapHookshotValues {
+    /// `latch_radius`.
+    pub latch_radius: Lv,
+    /// `stun_radius`.
+    pub stun_radius: Lv,
+    /// `radius_ally`.
+    pub radius_ally: Lv,
+    /// `cooldown_refund_ally`.
+    pub cooldown_refund_ally: Lv,
+    /// `ally_shield_duration`.
+    pub ally_shield_duration: Lv,
+    /// `allied_armor_bonus`.
+    pub allied_armor_bonus: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`RATTLETRAP_HOOKSHOT`].
+pub const RATTLETRAP_HOOKSHOT_V: RattletrapHookshotValues = RattletrapHookshotValues {
+    latch_radius: Lv::plain(&RATTLETRAP_HOOKSHOT.values[0]),
+    stun_radius: Lv::plain(&RATTLETRAP_HOOKSHOT.values[1]),
+    radius_ally: Lv::plain(&RATTLETRAP_HOOKSHOT.values[2]),
+    cooldown_refund_ally: Lv::plain(&RATTLETRAP_HOOKSHOT.values[3]),
+    ally_shield_duration: Lv::plain(&RATTLETRAP_HOOKSHOT.values[4]),
+    allied_armor_bonus: Lv::plain(&RATTLETRAP_HOOKSHOT.values[5]),
+    duration: Lv::plain(&RATTLETRAP_HOOKSHOT.values[6]),
+    speed: Lv::plain(&RATTLETRAP_HOOKSHOT.values[7]),
+    damage: Lv::new(
+        &RATTLETRAP_HOOKSHOT.values[8],
+        &[R::talent(
+            0,
+            "special_bonus_unique_clockwerk_hookshot_damage",
+        )],
+    ),
+    ability_cooldown: Lv::new(
+        &RATTLETRAP_HOOKSHOT.values[9],
+        &[R::talent(3, "special_bonus_unique_clockwerk_5")],
+    ),
+};
+
 pub const RATTLETRAP_ARMOR_POWER: AbilityData = AbilityData {
     key: "rattletrap_armor_power",
     behavior: B::PASSIVE,
@@ -348,6 +655,33 @@ pub const RATTLETRAP_ARMOR_POWER: AbilityData = AbilityData {
         V::plain("health_bar_offset_per_stack", &[D::of("6")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`RATTLETRAP_ARMOR_POWER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct RattletrapArmorPowerValues {
+    /// `damage_per_armor`.
+    pub damage_per_armor: Lv,
+    /// `can_consume_chainmail`.
+    pub can_consume_chainmail: Lv,
+    /// `armor_per_chainmail`.
+    pub armor_per_chainmail: Lv,
+    /// `model_scale_per_chainmail`.
+    pub model_scale_per_chainmail: Lv,
+    /// `model_scale_maximum`.
+    pub model_scale_maximum: Lv,
+    /// `health_bar_offset_per_stack`.
+    pub health_bar_offset_per_stack: Lv,
+}
+
+/// The values of [`RATTLETRAP_ARMOR_POWER`].
+pub const RATTLETRAP_ARMOR_POWER_V: RattletrapArmorPowerValues = RattletrapArmorPowerValues {
+    damage_per_armor: Lv::plain(&RATTLETRAP_ARMOR_POWER.values[0]),
+    can_consume_chainmail: Lv::plain(&RATTLETRAP_ARMOR_POWER.values[1]),
+    armor_per_chainmail: Lv::plain(&RATTLETRAP_ARMOR_POWER.values[2]),
+    model_scale_per_chainmail: Lv::plain(&RATTLETRAP_ARMOR_POWER.values[3]),
+    model_scale_maximum: Lv::plain(&RATTLETRAP_ARMOR_POWER.values[4]),
+    health_bar_offset_per_stack: Lv::plain(&RATTLETRAP_ARMOR_POWER.values[5]),
 };
 
 pub const RATTLETRAP_JETPACK_TOGGLE: AbilityData = AbilityData {

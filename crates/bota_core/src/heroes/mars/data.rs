@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_MARS: HeroData = HeroData {
@@ -140,6 +140,72 @@ pub const MARS_SPEAR: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MARS_SPEAR`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MarsSpearValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `spear_speed`.
+    pub spear_speed: Lv,
+    /// `spear_width`.
+    pub spear_width: Lv,
+    /// `spear_vision`.
+    pub spear_vision: Lv,
+    /// `max_impale_targets`.
+    pub max_impale_targets: Lv,
+    /// `spear_range`.
+    pub spear_range: Lv,
+    /// `activity_duration`.
+    pub activity_duration: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `knockback_duration`.
+    pub knockback_duration: Lv,
+    /// `knockback_distance`.
+    pub knockback_distance: Lv,
+    /// `shard_trail_duration`.
+    pub shard_trail_duration: Lv,
+    /// `shard_trail_radius`.
+    pub shard_trail_radius: Lv,
+    /// `shard_dps`.
+    pub shard_dps: Lv,
+    /// `shard_move_slow_pct`.
+    pub shard_move_slow_pct: Lv,
+    /// `shard_debuff_linger_duration`.
+    pub shard_debuff_linger_duration: Lv,
+    /// `shard_interval`.
+    pub shard_interval: Lv,
+}
+
+/// The values of [`MARS_SPEAR`].
+pub const MARS_SPEAR_V: MarsSpearValues = MarsSpearValues {
+    damage: Lv::new(
+        &MARS_SPEAR.values[0],
+        &[R::talent(2, "special_bonus_unique_mars_spear_bonus_damage")],
+    ),
+    spear_speed: Lv::plain(&MARS_SPEAR.values[1]),
+    spear_width: Lv::plain(&MARS_SPEAR.values[2]),
+    spear_vision: Lv::plain(&MARS_SPEAR.values[3]),
+    max_impale_targets: Lv::new(&MARS_SPEAR.values[4], &[R::Shard]),
+    spear_range: Lv::plain(&MARS_SPEAR.values[5]),
+    activity_duration: Lv::plain(&MARS_SPEAR.values[6]),
+    stun_duration: Lv::new(
+        &MARS_SPEAR.values[7],
+        &[R::talent(
+            4,
+            "special_bonus_unique_mars_spear_stun_duration",
+        )],
+    ),
+    knockback_duration: Lv::plain(&MARS_SPEAR.values[8]),
+    knockback_distance: Lv::plain(&MARS_SPEAR.values[9]),
+    shard_trail_duration: Lv::new(&MARS_SPEAR.values[10], &[R::Shard]),
+    shard_trail_radius: Lv::new(&MARS_SPEAR.values[11], &[R::Shard]),
+    shard_dps: Lv::new(&MARS_SPEAR.values[12], &[R::Shard]),
+    shard_move_slow_pct: Lv::new(&MARS_SPEAR.values[13], &[R::Shard]),
+    shard_debuff_linger_duration: Lv::new(&MARS_SPEAR.values[14], &[R::Shard]),
+    shard_interval: Lv::new(&MARS_SPEAR.values[15], &[R::Shard]),
+};
+
 pub const MARS_GODS_REBUKE: AbilityData = AbilityData {
     key: "mars_gods_rebuke",
     behavior: B::POINT.and(B::NORMAL_WHEN_STOLEN),
@@ -189,6 +255,54 @@ pub const MARS_GODS_REBUKE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MARS_GODS_REBUKE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MarsGodsRebukeValues {
+    /// `crit_mult`.
+    pub crit_mult: Lv,
+    /// `angle`.
+    pub angle: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `knockback_duration`.
+    pub knockback_duration: Lv,
+    /// `knockback_distance`.
+    pub knockback_distance: Lv,
+    /// `knockback_slow`.
+    pub knockback_slow: Lv,
+    /// `knockback_slow_duration`.
+    pub knockback_slow_duration: Lv,
+    /// `activity_duration`.
+    pub activity_duration: Lv,
+    /// `bonus_damage_vs_heroes`.
+    pub bonus_damage_vs_heroes: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`MARS_GODS_REBUKE`].
+pub const MARS_GODS_REBUKE_V: MarsGodsRebukeValues = MarsGodsRebukeValues {
+    crit_mult: Lv::new(
+        &MARS_GODS_REBUKE.values[0],
+        &[R::talent(
+            7,
+            "special_bonus_unique_mars_gods_rebuke_extra_crit",
+        )],
+    ),
+    angle: Lv::plain(&MARS_GODS_REBUKE.values[1]),
+    radius: Lv::plain(&MARS_GODS_REBUKE.values[2]),
+    knockback_duration: Lv::plain(&MARS_GODS_REBUKE.values[3]),
+    knockback_distance: Lv::plain(&MARS_GODS_REBUKE.values[4]),
+    knockback_slow: Lv::plain(&MARS_GODS_REBUKE.values[5]),
+    knockback_slow_duration: Lv::plain(&MARS_GODS_REBUKE.values[6]),
+    activity_duration: Lv::plain(&MARS_GODS_REBUKE.values[7]),
+    bonus_damage_vs_heroes: Lv::plain(&MARS_GODS_REBUKE.values[8]),
+    ability_cooldown: Lv::new(
+        &MARS_GODS_REBUKE.values[9],
+        &[R::talent(3, "special_bonus_unique_mars_rebuke_cooldown")],
+    ),
+};
+
 pub const MARS_BULWARK: AbilityData = AbilityData {
     key: "mars_bulwark",
     behavior: B::POINT.and(B::IGNORE_BACKSWING).and(B::IMMEDIATE),
@@ -236,6 +350,69 @@ pub const MARS_BULWARK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MARS_BULWARK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MarsBulwarkValues {
+    /// `physical_damage_reduction`.
+    pub physical_damage_reduction: Lv,
+    /// `forward_angle`.
+    pub forward_angle: Lv,
+    /// `physical_damage_reduction_side`.
+    pub physical_damage_reduction_side: Lv,
+    /// `side_angle`.
+    pub side_angle: Lv,
+    /// `redirect_chance`.
+    pub redirect_chance: Lv,
+    /// `redirect_range`.
+    pub redirect_range: Lv,
+    /// `redirect_speed_penatly`.
+    pub redirect_speed_penatly: Lv,
+    /// `redirect_close_range`.
+    pub redirect_close_range: Lv,
+    /// `attack_redirection_grace_distance`.
+    pub attack_redirection_grace_distance: Lv,
+    /// `forced_movement_immunity`.
+    pub forced_movement_immunity: Lv,
+}
+
+/// The values of [`MARS_BULWARK`].
+pub const MARS_BULWARK_V: MarsBulwarkValues = MarsBulwarkValues {
+    physical_damage_reduction: Lv::new(
+        &MARS_BULWARK.values[0],
+        &[R::talent(
+            1,
+            "special_bonus_unique_mars_bulwark_damage_reduction",
+        )],
+    ),
+    forward_angle: Lv::plain(&MARS_BULWARK.values[1]),
+    physical_damage_reduction_side: Lv::new(
+        &MARS_BULWARK.values[2],
+        &[R::talent(
+            1,
+            "special_bonus_unique_mars_bulwark_damage_reduction",
+        )],
+    ),
+    side_angle: Lv::plain(&MARS_BULWARK.values[3]),
+    redirect_chance: Lv::new(
+        &MARS_BULWARK.values[4],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_mars_bulwark_redirect_chance",
+        )],
+    ),
+    redirect_range: Lv::plain(&MARS_BULWARK.values[5]),
+    redirect_speed_penatly: Lv::plain(&MARS_BULWARK.values[6]),
+    redirect_close_range: Lv::plain(&MARS_BULWARK.values[7]),
+    attack_redirection_grace_distance: Lv::plain(&MARS_BULWARK.values[8]),
+    forced_movement_immunity: Lv::new(
+        &MARS_BULWARK.values[9],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_mars_bulwark_forced_movement_immunity",
+        )],
+    ),
+};
+
 pub const MARS_DAUNTLESS: AbilityData = AbilityData {
     key: "mars_dauntless",
     behavior: B::PASSIVE.and(B::NOT_LEARNABLE),
@@ -254,6 +431,27 @@ pub const MARS_DAUNTLESS: AbilityData = AbilityData {
         V::plain_aoe("radius", &[D::of("900")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`MARS_DAUNTLESS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MarsDauntlessValues {
+    /// `health_regen_per_enemy`.
+    pub health_regen_per_enemy: Lv,
+    /// `radius`.
+    pub radius: Lv,
+}
+
+/// The values of [`MARS_DAUNTLESS`].
+pub const MARS_DAUNTLESS_V: MarsDauntlessValues = MarsDauntlessValues {
+    health_regen_per_enemy: Lv::new(
+        &MARS_DAUNTLESS.values[0],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_mars_dauntless_hpregen",
+        )],
+    ),
+    radius: Lv::plain(&MARS_DAUNTLESS.values[1]),
 };
 
 pub const MARS_ARENA_OF_BLOOD: AbilityData = AbilityData {
@@ -330,6 +528,87 @@ pub const MARS_ARENA_OF_BLOOD: AbilityData = AbilityData {
         V::plain("pierces_debuff_immunity", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`MARS_ARENA_OF_BLOOD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MarsArenaOfBloodValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `width`.
+    pub width: Lv,
+    /// `spear_damage`.
+    pub spear_damage: Lv,
+    /// `formation_time`.
+    pub formation_time: Lv,
+    /// `spear_distance_from_wall`.
+    pub spear_distance_from_wall: Lv,
+    /// `spear_attack_interval`.
+    pub spear_attack_interval: Lv,
+    /// `warrior_count`.
+    pub warrior_count: Lv,
+    /// `first_warrior_angle`.
+    pub first_warrior_angle: Lv,
+    /// `warrior_fade_min_dist`.
+    pub warrior_fade_min_dist: Lv,
+    /// `warrior_fade_max_dist`.
+    pub warrior_fade_max_dist: Lv,
+    /// `cast_around_self_and_leash`.
+    pub cast_around_self_and_leash: Lv,
+    /// `obscure_vision`.
+    pub obscure_vision: Lv,
+    /// `arena_kill_buff_duration`.
+    pub arena_kill_buff_duration: Lv,
+    /// `arena_kill_buff_damage_pct`.
+    pub arena_kill_buff_damage_pct: Lv,
+    /// `arena_kill_buff_heal_pct`.
+    pub arena_kill_buff_heal_pct: Lv,
+    /// `allied_reduction_pct`.
+    pub allied_reduction_pct: Lv,
+    /// `health_regen`.
+    pub health_regen: Lv,
+    /// `pierces_debuff_immunity`.
+    pub pierces_debuff_immunity: Lv,
+}
+
+/// The values of [`MARS_ARENA_OF_BLOOD`].
+pub const MARS_ARENA_OF_BLOOD_V: MarsArenaOfBloodValues = MarsArenaOfBloodValues {
+    ability_cooldown: Lv::new(&MARS_ARENA_OF_BLOOD.values[0], &[R::Scepter]),
+    duration: Lv::new(&MARS_ARENA_OF_BLOOD.values[1], &[R::Scepter]),
+    radius: Lv::plain(&MARS_ARENA_OF_BLOOD.values[2]),
+    width: Lv::plain(&MARS_ARENA_OF_BLOOD.values[3]),
+    spear_damage: Lv::new(
+        &MARS_ARENA_OF_BLOOD.values[4],
+        &[R::talent(
+            5,
+            "special_bonus_unique_mars_arena_of_blood_damage",
+        )],
+    ),
+    formation_time: Lv::plain(&MARS_ARENA_OF_BLOOD.values[5]),
+    spear_distance_from_wall: Lv::plain(&MARS_ARENA_OF_BLOOD.values[6]),
+    spear_attack_interval: Lv::plain(&MARS_ARENA_OF_BLOOD.values[7]),
+    warrior_count: Lv::plain(&MARS_ARENA_OF_BLOOD.values[8]),
+    first_warrior_angle: Lv::plain(&MARS_ARENA_OF_BLOOD.values[9]),
+    warrior_fade_min_dist: Lv::plain(&MARS_ARENA_OF_BLOOD.values[10]),
+    warrior_fade_max_dist: Lv::plain(&MARS_ARENA_OF_BLOOD.values[11]),
+    cast_around_self_and_leash: Lv::plain(&MARS_ARENA_OF_BLOOD.values[12]),
+    obscure_vision: Lv::plain(&MARS_ARENA_OF_BLOOD.values[13]),
+    arena_kill_buff_duration: Lv::new(&MARS_ARENA_OF_BLOOD.values[14], &[R::Scepter]),
+    arena_kill_buff_damage_pct: Lv::new(&MARS_ARENA_OF_BLOOD.values[15], &[R::Scepter]),
+    arena_kill_buff_heal_pct: Lv::new(&MARS_ARENA_OF_BLOOD.values[16], &[R::Scepter]),
+    allied_reduction_pct: Lv::new(&MARS_ARENA_OF_BLOOD.values[17], &[R::Scepter]),
+    health_regen: Lv::new(
+        &MARS_ARENA_OF_BLOOD.values[18],
+        &[R::talent(
+            6,
+            "special_bonus_unique_mars_arena_of_blood_hp_regen",
+        )],
+    ),
+    pierces_debuff_immunity: Lv::plain(&MARS_ARENA_OF_BLOOD.values[19]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_mars`.

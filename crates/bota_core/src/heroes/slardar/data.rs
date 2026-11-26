@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_SLARDAR: HeroData = HeroData {
@@ -86,6 +86,30 @@ pub const SLARDAR_SPRINT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SLARDAR_SPRINT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SlardarSprintValues {
+    /// `bonus_speed`.
+    pub bonus_speed: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `speed_burst_max_duration`.
+    pub speed_burst_max_duration: Lv,
+    /// `slow_resistance_tooltip`.
+    pub slow_resistance_tooltip: Lv,
+}
+
+/// The values of [`SLARDAR_SPRINT`].
+pub const SLARDAR_SPRINT_V: SlardarSprintValues = SlardarSprintValues {
+    bonus_speed: Lv::plain(&SLARDAR_SPRINT.values[0]),
+    duration: Lv::new(
+        &SLARDAR_SPRINT.values[1],
+        &[R::talent(1, "special_bonus_unique_slardar_7")],
+    ),
+    speed_burst_max_duration: Lv::plain(&SLARDAR_SPRINT.values[2]),
+    slow_resistance_tooltip: Lv::plain(&SLARDAR_SPRINT.values[3]),
+};
+
 pub const SLARDAR_SLITHEREEN_CRUSH: AbilityData = AbilityData {
     key: "slardar_slithereen_crush",
     behavior: B::NO_TARGET,
@@ -152,6 +176,54 @@ pub const SLARDAR_SLITHEREEN_CRUSH: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SLARDAR_SLITHEREEN_CRUSH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SlardarSlithereenCrushValues {
+    /// `crush_radius`.
+    pub crush_radius: Lv,
+    /// `crush_extra_slow`.
+    pub crush_extra_slow: Lv,
+    /// `crush_attack_slow_tooltip`.
+    pub crush_attack_slow_tooltip: Lv,
+    /// `crush_extra_slow_duration`.
+    pub crush_extra_slow_duration: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `puddle_duration`.
+    pub puddle_duration: Lv,
+    /// `puddle_radius`.
+    pub puddle_radius: Lv,
+    /// `crush_damage`.
+    pub crush_damage: Lv,
+    /// `shard_amp_duration`.
+    pub shard_amp_duration: Lv,
+    /// `shard_bonus_radius`.
+    pub shard_bonus_radius: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`SLARDAR_SLITHEREEN_CRUSH`].
+pub const SLARDAR_SLITHEREEN_CRUSH_V: SlardarSlithereenCrushValues = SlardarSlithereenCrushValues {
+    crush_radius: Lv::plain(&SLARDAR_SLITHEREEN_CRUSH.values[0]),
+    crush_extra_slow: Lv::plain(&SLARDAR_SLITHEREEN_CRUSH.values[1]),
+    crush_attack_slow_tooltip: Lv::plain(&SLARDAR_SLITHEREEN_CRUSH.values[2]),
+    crush_extra_slow_duration: Lv::plain(&SLARDAR_SLITHEREEN_CRUSH.values[3]),
+    stun_duration: Lv::plain(&SLARDAR_SLITHEREEN_CRUSH.values[4]),
+    puddle_duration: Lv::new(&SLARDAR_SLITHEREEN_CRUSH.values[5], &[R::Scepter]),
+    puddle_radius: Lv::new(&SLARDAR_SLITHEREEN_CRUSH.values[6], &[R::Scepter]),
+    crush_damage: Lv::new(
+        &SLARDAR_SLITHEREEN_CRUSH.values[7],
+        &[R::talent(5, "special_bonus_unique_slardar")],
+    ),
+    shard_amp_duration: Lv::new(&SLARDAR_SLITHEREEN_CRUSH.values[8], &[R::Shard]),
+    shard_bonus_radius: Lv::new(&SLARDAR_SLITHEREEN_CRUSH.values[9], &[R::Shard]),
+    ability_cooldown: Lv::new(
+        &SLARDAR_SLITHEREEN_CRUSH.values[10],
+        &[R::talent(3, "special_bonus_unique_slardar_4")],
+    ),
+};
+
 pub const SLARDAR_BASH: AbilityData = AbilityData {
     key: "slardar_bash",
     behavior: B::PASSIVE,
@@ -172,6 +244,27 @@ pub const SLARDAR_BASH: AbilityData = AbilityData {
         V::plain("attack_count", &[D::of("3")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SLARDAR_BASH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SlardarBashValues {
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `attack_count`.
+    pub attack_count: Lv,
+}
+
+/// The values of [`SLARDAR_BASH`].
+pub const SLARDAR_BASH_V: SlardarBashValues = SlardarBashValues {
+    bonus_damage: Lv::new(
+        &SLARDAR_BASH.values[0],
+        &[R::talent(7, "special_bonus_unique_slardar_2")],
+    ),
+    duration: Lv::plain(&SLARDAR_BASH.values[1]),
+    attack_count: Lv::plain(&SLARDAR_BASH.values[2]),
 };
 
 pub const SLARDAR_SEABORN_SENTINEL: AbilityData = AbilityData {
@@ -235,6 +328,45 @@ pub const SLARDAR_SEABORN_SENTINEL: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SLARDAR_SEABORN_SENTINEL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SlardarSeabornSentinelValues {
+    /// `river_speed`.
+    pub river_speed: Lv,
+    /// `puddle_regen`.
+    pub puddle_regen: Lv,
+    /// `puddle_armor`.
+    pub puddle_armor: Lv,
+    /// `puddle_status_resistance`.
+    pub puddle_status_resistance: Lv,
+    /// `river_damage_pct`.
+    pub river_damage_pct: Lv,
+    /// `scepter_puddle_radius_tooltip`.
+    pub scepter_puddle_radius_tooltip: Lv,
+    /// `scepter_puddle_duration_increase_tooltip`.
+    pub scepter_puddle_duration_increase_tooltip: Lv,
+}
+
+/// The values of [`SLARDAR_SEABORN_SENTINEL`].
+pub const SLARDAR_SEABORN_SENTINEL_V: SlardarSeabornSentinelValues = SlardarSeabornSentinelValues {
+    river_speed: Lv::plain(&SLARDAR_SEABORN_SENTINEL.values[0]),
+    puddle_regen: Lv::new(
+        &SLARDAR_SEABORN_SENTINEL.values[1],
+        &[R::HeroLevel, R::Scepter],
+    ),
+    puddle_armor: Lv::new(
+        &SLARDAR_SEABORN_SENTINEL.values[2],
+        &[R::HeroLevel, R::Scepter],
+    ),
+    puddle_status_resistance: Lv::new(&SLARDAR_SEABORN_SENTINEL.values[3], &[R::Scepter]),
+    river_damage_pct: Lv::new(
+        &SLARDAR_SEABORN_SENTINEL.values[4],
+        &[R::HeroLevel, R::talent(4, "special_bonus_unique_slardar_6")],
+    ),
+    scepter_puddle_radius_tooltip: Lv::plain(&SLARDAR_SEABORN_SENTINEL.values[5]),
+    scepter_puddle_duration_increase_tooltip: Lv::plain(&SLARDAR_SEABORN_SENTINEL.values[6]),
+};
+
 pub const SLARDAR_AMPLIFY_DAMAGE: AbilityData = AbilityData {
     key: "slardar_amplify_damage",
     behavior: B::UNIT_TARGET,
@@ -275,6 +407,42 @@ pub const SLARDAR_AMPLIFY_DAMAGE: AbilityData = AbilityData {
         V::plain("armor_pct", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SLARDAR_AMPLIFY_DAMAGE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SlardarAmplifyDamageValues {
+    /// `armor_reduction`.
+    pub armor_reduction: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `undispellable`.
+    pub undispellable: Lv,
+    /// `puddle_radius`.
+    pub puddle_radius: Lv,
+    /// `puddle_duration`.
+    pub puddle_duration: Lv,
+    /// `has_self_buff`.
+    pub has_self_buff: Lv,
+    /// `armor_pct`.
+    pub armor_pct: Lv,
+}
+
+/// The values of [`SLARDAR_AMPLIFY_DAMAGE`].
+pub const SLARDAR_AMPLIFY_DAMAGE_V: SlardarAmplifyDamageValues = SlardarAmplifyDamageValues {
+    armor_reduction: Lv::new(
+        &SLARDAR_AMPLIFY_DAMAGE.values[0],
+        &[R::talent(2, "special_bonus_unique_slardar_5")],
+    ),
+    duration: Lv::plain(&SLARDAR_AMPLIFY_DAMAGE.values[1]),
+    undispellable: Lv::new(
+        &SLARDAR_AMPLIFY_DAMAGE.values[2],
+        &[R::talent(6, "special_bonus_unique_slardar_3")],
+    ),
+    puddle_radius: Lv::new(&SLARDAR_AMPLIFY_DAMAGE.values[3], &[R::Scepter]),
+    puddle_duration: Lv::new(&SLARDAR_AMPLIFY_DAMAGE.values[4], &[R::Scepter]),
+    has_self_buff: Lv::plain(&SLARDAR_AMPLIFY_DAMAGE.values[5]),
+    armor_pct: Lv::plain(&SLARDAR_AMPLIFY_DAMAGE.values[6]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_slardar`.

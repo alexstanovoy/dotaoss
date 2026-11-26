@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_NAGA_SIREN: HeroData = HeroData {
@@ -109,6 +109,51 @@ pub const NAGA_SIREN_MIRROR_IMAGE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`NAGA_SIREN_MIRROR_IMAGE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NagaSirenMirrorImageValues {
+    /// `illusion_duration`.
+    pub illusion_duration: Lv,
+    /// `outgoing_damage`.
+    pub outgoing_damage: Lv,
+    /// `outgoing_damage_tooltip`.
+    pub outgoing_damage_tooltip: Lv,
+    /// `incoming_damage`.
+    pub incoming_damage: Lv,
+    /// `tooltip_incoming_damage_total_pct`.
+    pub tooltip_incoming_damage_total_pct: Lv,
+    /// `images_count`.
+    pub images_count: Lv,
+    /// `invuln_duration`.
+    pub invuln_duration: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`NAGA_SIREN_MIRROR_IMAGE`].
+pub const NAGA_SIREN_MIRROR_IMAGE_V: NagaSirenMirrorImageValues = NagaSirenMirrorImageValues {
+    illusion_duration: Lv::plain(&NAGA_SIREN_MIRROR_IMAGE.values[0]),
+    outgoing_damage: Lv::new(
+        &NAGA_SIREN_MIRROR_IMAGE.values[1],
+        &[R::talent(3, "special_bonus_unique_naga_siren_4")],
+    ),
+    outgoing_damage_tooltip: Lv::new(
+        &NAGA_SIREN_MIRROR_IMAGE.values[2],
+        &[R::talent(3, "special_bonus_unique_naga_siren_4")],
+    ),
+    incoming_damage: Lv::plain(&NAGA_SIREN_MIRROR_IMAGE.values[3]),
+    tooltip_incoming_damage_total_pct: Lv::plain(&NAGA_SIREN_MIRROR_IMAGE.values[4]),
+    images_count: Lv::new(
+        &NAGA_SIREN_MIRROR_IMAGE.values[5],
+        &[R::talent(7, "special_bonus_unique_naga_siren")],
+    ),
+    invuln_duration: Lv::plain(&NAGA_SIREN_MIRROR_IMAGE.values[6]),
+    ability_cooldown: Lv::new(
+        &NAGA_SIREN_MIRROR_IMAGE.values[7],
+        &[R::talent(4, "special_bonus_unique_naga_siren_6")],
+    ),
+};
+
 pub const NAGA_SIREN_ENSNARE: AbilityData = AbilityData {
     key: "naga_siren_ensnare",
     behavior: B::UNIT_TARGET,
@@ -167,6 +212,42 @@ pub const NAGA_SIREN_ENSNARE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`NAGA_SIREN_ENSNARE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NagaSirenEnsnareValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `net_speed`.
+    pub net_speed: Lv,
+    /// `fake_ensnare_distance`.
+    pub fake_ensnare_distance: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `can_target_magic_immune`.
+    pub can_target_magic_immune: Lv,
+    /// `does_break`.
+    pub does_break: Lv,
+}
+
+/// The values of [`NAGA_SIREN_ENSNARE`].
+pub const NAGA_SIREN_ENSNARE_V: NagaSirenEnsnareValues = NagaSirenEnsnareValues {
+    duration: Lv::plain(&NAGA_SIREN_ENSNARE.values[0]),
+    net_speed: Lv::new(&NAGA_SIREN_ENSNARE.values[1], &[R::Scepter]),
+    fake_ensnare_distance: Lv::plain(&NAGA_SIREN_ENSNARE.values[2]),
+    ability_cooldown: Lv::new(
+        &NAGA_SIREN_ENSNARE.values[3],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_naga_siren_net_cooldown",
+        )],
+    ),
+    ability_cast_range: Lv::new(&NAGA_SIREN_ENSNARE.values[4], &[R::Scepter]),
+    can_target_magic_immune: Lv::new(&NAGA_SIREN_ENSNARE.values[5], &[R::Scepter]),
+    does_break: Lv::new(&NAGA_SIREN_ENSNARE.values[6], &[R::Scepter]),
+};
+
 pub const NAGA_SIREN_RIP_TIDE: AbilityData = AbilityData {
     key: "naga_siren_rip_tide",
     behavior: B::PASSIVE,
@@ -193,6 +274,33 @@ pub const NAGA_SIREN_RIP_TIDE: AbilityData = AbilityData {
         V::plain("duration", &[D::of("4")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`NAGA_SIREN_RIP_TIDE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NagaSirenRipTideValues {
+    /// `hits`.
+    pub hits: Lv,
+    /// `armor_reduction`.
+    pub armor_reduction: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+}
+
+/// The values of [`NAGA_SIREN_RIP_TIDE`].
+pub const NAGA_SIREN_RIP_TIDE_V: NagaSirenRipTideValues = NagaSirenRipTideValues {
+    hits: Lv::plain(&NAGA_SIREN_RIP_TIDE.values[0]),
+    armor_reduction: Lv::plain(&NAGA_SIREN_RIP_TIDE.values[1]),
+    damage: Lv::new(
+        &NAGA_SIREN_RIP_TIDE.values[2],
+        &[R::talent(0, "special_bonus_unique_naga_siren_2")],
+    ),
+    radius: Lv::plain(&NAGA_SIREN_RIP_TIDE.values[3]),
+    duration: Lv::plain(&NAGA_SIREN_RIP_TIDE.values[4]),
 };
 
 pub const NAGA_SIREN_REEL_IN: AbilityData = AbilityData {
@@ -225,6 +333,33 @@ pub const NAGA_SIREN_REEL_IN: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`NAGA_SIREN_REEL_IN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NagaSirenReelInValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `pull_strength`.
+    pub pull_strength: Lv,
+    /// `min_pull_distance`.
+    pub min_pull_distance: Lv,
+    /// `can_target_magic_immune`.
+    pub can_target_magic_immune: Lv,
+}
+
+/// The values of [`NAGA_SIREN_REEL_IN`].
+pub const NAGA_SIREN_REEL_IN_V: NagaSirenReelInValues = NagaSirenReelInValues {
+    radius: Lv::plain(&NAGA_SIREN_REEL_IN.values[0]),
+    pull_strength: Lv::new(
+        &NAGA_SIREN_REEL_IN.values[1],
+        &[R::talent(
+            1,
+            "special_bonus_unique_naga_siren_reel_in_speed",
+        )],
+    ),
+    min_pull_distance: Lv::plain(&NAGA_SIREN_REEL_IN.values[2]),
+    can_target_magic_immune: Lv::new(&NAGA_SIREN_REEL_IN.values[3], &[R::Scepter]),
+};
+
 pub const NAGA_SIREN_EELSKIN: AbilityData = AbilityData {
     key: "naga_siren_eelskin",
     behavior: B::PASSIVE.and(B::SHOW_IN_GUIDES).and(B::SKIP_FOR_KEYBINDS),
@@ -252,6 +387,27 @@ pub const NAGA_SIREN_EELSKIN: AbilityData = AbilityData {
         V::plain_aoe("radius", &[D::of("1200")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`NAGA_SIREN_EELSKIN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NagaSirenEelskinValues {
+    /// `evasion_per_naga`.
+    pub evasion_per_naga: Lv,
+    /// `radius`.
+    pub radius: Lv,
+}
+
+/// The values of [`NAGA_SIREN_EELSKIN`].
+pub const NAGA_SIREN_EELSKIN_V: NagaSirenEelskinValues = NagaSirenEelskinValues {
+    evasion_per_naga: Lv::new(
+        &NAGA_SIREN_EELSKIN.values[0],
+        &[
+            R::HeroLevel,
+            R::talent(2, "special_bonus_unique_naga_siren_eelskin_evasion"),
+        ],
+    ),
+    radius: Lv::plain(&NAGA_SIREN_EELSKIN.values[1]),
 };
 
 pub const NAGA_SIREN_SONG_OF_THE_SIREN: AbilityData = AbilityData {
@@ -293,6 +449,37 @@ pub const NAGA_SIREN_SONG_OF_THE_SIREN: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`NAGA_SIREN_SONG_OF_THE_SIREN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NagaSirenSongOfTheSirenValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `animation_rate`.
+    pub animation_rate: Lv,
+    /// `heal_pct`.
+    pub heal_pct: Lv,
+    /// `mana_pct`.
+    pub mana_pct: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`NAGA_SIREN_SONG_OF_THE_SIREN`].
+pub const NAGA_SIREN_SONG_OF_THE_SIREN_V: NagaSirenSongOfTheSirenValues =
+    NagaSirenSongOfTheSirenValues {
+        radius: Lv::plain(&NAGA_SIREN_SONG_OF_THE_SIREN.values[0]),
+        duration: Lv::plain(&NAGA_SIREN_SONG_OF_THE_SIREN.values[1]),
+        animation_rate: Lv::plain(&NAGA_SIREN_SONG_OF_THE_SIREN.values[2]),
+        heal_pct: Lv::new(&NAGA_SIREN_SONG_OF_THE_SIREN.values[3], &[R::Shard]),
+        mana_pct: Lv::new(&NAGA_SIREN_SONG_OF_THE_SIREN.values[4], &[R::Shard]),
+        ability_cooldown: Lv::new(
+            &NAGA_SIREN_SONG_OF_THE_SIREN.values[5],
+            &[R::talent(5, "special_bonus_unique_naga_siren_5")],
+        ),
+    };
 
 pub const NAGA_SIREN_SONG_OF_THE_SIREN_CANCEL: AbilityData = AbilityData {
     key: "naga_siren_song_of_the_siren_cancel",

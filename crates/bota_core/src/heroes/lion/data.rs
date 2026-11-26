@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_LION: HeroData = HeroData {
@@ -107,6 +107,45 @@ pub const LION_IMPALE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LION_IMPALE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LionImpaleValues {
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `width`.
+    pub width: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `length_buffer`.
+    pub length_buffer: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `pierces_immunity`.
+    pub pierces_immunity: Lv,
+    /// `cone_shaped`.
+    pub cone_shaped: Lv,
+}
+
+/// The values of [`LION_IMPALE`].
+pub const LION_IMPALE_V: LionImpaleValues = LionImpaleValues {
+    ability_cast_range: Lv::new(
+        &LION_IMPALE.values[0],
+        &[R::talent(6, "special_bonus_unique_lion_2")],
+    ),
+    damage: Lv::plain(&LION_IMPALE.values[1]),
+    width: Lv::plain(&LION_IMPALE.values[2]),
+    duration: Lv::plain(&LION_IMPALE.values[3]),
+    length_buffer: Lv::plain(&LION_IMPALE.values[4]),
+    speed: Lv::plain(&LION_IMPALE.values[5]),
+    pierces_immunity: Lv::plain(&LION_IMPALE.values[6]),
+    cone_shaped: Lv::new(
+        &LION_IMPALE.values[7],
+        &[R::talent(4, "special_bonus_unique_lion_10")],
+    ),
+};
+
 pub const LION_VOODOO: AbilityData = AbilityData {
     key: "lion_voodoo",
     behavior: B::UNIT_TARGET,
@@ -141,6 +180,33 @@ pub const LION_VOODOO: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`LION_VOODOO`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LionVoodooValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `movespeed`.
+    pub movespeed: Lv,
+    /// `radius`.
+    pub radius: Lv,
+}
+
+/// The values of [`LION_VOODOO`].
+pub const LION_VOODOO_V: LionVoodooValues = LionVoodooValues {
+    ability_cooldown: Lv::new(
+        &LION_VOODOO.values[0],
+        &[R::talent(3, "special_bonus_unique_lion_5")],
+    ),
+    duration: Lv::plain(&LION_VOODOO.values[1]),
+    movespeed: Lv::plain(&LION_VOODOO.values[2]),
+    radius: Lv::new(
+        &LION_VOODOO.values[3],
+        &[R::talent(7, "special_bonus_unique_lion_4")],
+    ),
 };
 
 pub const LION_MANA_DRAIN: AbilityData = AbilityData {
@@ -195,6 +261,51 @@ pub const LION_MANA_DRAIN: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LION_MANA_DRAIN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LionManaDrainValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `mana_per_second`.
+    pub mana_per_second: Lv,
+    /// `break_distance`.
+    pub break_distance: Lv,
+    /// `tick_interval`.
+    pub tick_interval: Lv,
+    /// `movespeed`.
+    pub movespeed: Lv,
+    /// `movespeed_bonus_when_empty_pct`.
+    pub movespeed_bonus_when_empty_pct: Lv,
+    /// `shard_bonus_targets`.
+    pub shard_bonus_targets: Lv,
+    /// `damage_pct`.
+    pub damage_pct: Lv,
+    /// `magic_resist`.
+    pub magic_resist: Lv,
+    /// `ally_pct`.
+    pub ally_pct: Lv,
+}
+
+/// The values of [`LION_MANA_DRAIN`].
+pub const LION_MANA_DRAIN_V: LionManaDrainValues = LionManaDrainValues {
+    duration: Lv::plain(&LION_MANA_DRAIN.values[0]),
+    mana_per_second: Lv::new(
+        &LION_MANA_DRAIN.values[1],
+        &[R::talent(2, "special_bonus_unique_lion_11")],
+    ),
+    break_distance: Lv::new(&LION_MANA_DRAIN.values[2], &[R::Shard]),
+    tick_interval: Lv::plain(&LION_MANA_DRAIN.values[3]),
+    movespeed: Lv::new(
+        &LION_MANA_DRAIN.values[4],
+        &[R::talent(1, "special_bonus_unique_lion_6")],
+    ),
+    movespeed_bonus_when_empty_pct: Lv::plain(&LION_MANA_DRAIN.values[5]),
+    shard_bonus_targets: Lv::new(&LION_MANA_DRAIN.values[6], &[R::Shard]),
+    damage_pct: Lv::plain(&LION_MANA_DRAIN.values[7]),
+    magic_resist: Lv::new(&LION_MANA_DRAIN.values[8], &[R::Shard]),
+    ally_pct: Lv::plain(&LION_MANA_DRAIN.values[9]),
+};
+
 pub const LION_TO_HELL_AND_BACK: AbilityData = AbilityData {
     key: "lion_to_hell_and_back",
     behavior: B::PASSIVE.and(B::SKIP_FOR_KEYBINDS),
@@ -208,6 +319,27 @@ pub const LION_TO_HELL_AND_BACK: AbilityData = AbilityData {
         V::plain("debuff_amp", &[D::of("20")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`LION_TO_HELL_AND_BACK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LionToHellAndBackValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `damage_window`.
+    pub damage_window: Lv,
+    /// `spell_amp`.
+    pub spell_amp: Lv,
+    /// `debuff_amp`.
+    pub debuff_amp: Lv,
+}
+
+/// The values of [`LION_TO_HELL_AND_BACK`].
+pub const LION_TO_HELL_AND_BACK_V: LionToHellAndBackValues = LionToHellAndBackValues {
+    duration: Lv::plain(&LION_TO_HELL_AND_BACK.values[0]),
+    damage_window: Lv::plain(&LION_TO_HELL_AND_BACK.values[1]),
+    spell_amp: Lv::plain(&LION_TO_HELL_AND_BACK.values[2]),
+    debuff_amp: Lv::plain(&LION_TO_HELL_AND_BACK.values[3]),
 };
 
 pub const LION_FINGER_OF_DEATH: AbilityData = AbilityData {
@@ -262,6 +394,57 @@ pub const LION_FINGER_OF_DEATH: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`LION_FINGER_OF_DEATH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LionFingerOfDeathValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `damage_per_kill`.
+    pub damage_per_kill: Lv,
+    /// `grace_period`.
+    pub grace_period: Lv,
+    /// `damage_delay`.
+    pub damage_delay: Lv,
+    /// `punch_duration`.
+    pub punch_duration: Lv,
+    /// `punch_bonus_movespeed`.
+    pub punch_bonus_movespeed: Lv,
+    /// `punch_attack_range`.
+    pub punch_attack_range: Lv,
+    /// `punch_bonus_damage_base`.
+    pub punch_bonus_damage_base: Lv,
+    /// `cleave_damage`.
+    pub cleave_damage: Lv,
+    /// `cleave_starting_width`.
+    pub cleave_starting_width: Lv,
+    /// `cleave_ending_width`.
+    pub cleave_ending_width: Lv,
+    /// `cleave_distance`.
+    pub cleave_distance: Lv,
+    /// `splash_radius`.
+    pub splash_radius: Lv,
+}
+
+/// The values of [`LION_FINGER_OF_DEATH`].
+pub const LION_FINGER_OF_DEATH_V: LionFingerOfDeathValues = LionFingerOfDeathValues {
+    damage: Lv::new(&LION_FINGER_OF_DEATH.values[0], &[R::Scepter]),
+    damage_per_kill: Lv::new(
+        &LION_FINGER_OF_DEATH.values[1],
+        &[R::talent(5, "special_bonus_unique_lion_8")],
+    ),
+    grace_period: Lv::plain(&LION_FINGER_OF_DEATH.values[2]),
+    damage_delay: Lv::plain(&LION_FINGER_OF_DEATH.values[3]),
+    punch_duration: Lv::new(&LION_FINGER_OF_DEATH.values[4], &[R::Scepter]),
+    punch_bonus_movespeed: Lv::plain(&LION_FINGER_OF_DEATH.values[5]),
+    punch_attack_range: Lv::plain(&LION_FINGER_OF_DEATH.values[6]),
+    punch_bonus_damage_base: Lv::plain(&LION_FINGER_OF_DEATH.values[7]),
+    cleave_damage: Lv::new(&LION_FINGER_OF_DEATH.values[8], &[R::Scepter]),
+    cleave_starting_width: Lv::plain(&LION_FINGER_OF_DEATH.values[9]),
+    cleave_ending_width: Lv::plain(&LION_FINGER_OF_DEATH.values[10]),
+    cleave_distance: Lv::plain(&LION_FINGER_OF_DEATH.values[11]),
+    splash_radius: Lv::new(&LION_FINGER_OF_DEATH.values[12], &[R::Scepter]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_lion`.

@@ -7,8 +7,8 @@
 use bota_proto::DamageKind;
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_VENOMANCER: HeroData = HeroData {
@@ -136,6 +136,63 @@ pub const VENOMANCER_VENOMOUS_GALE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`VENOMANCER_VENOMOUS_GALE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct VenomancerVenomousGaleValues {
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `strike_damage`.
+    pub strike_damage: Lv,
+    /// `tick_damage`.
+    pub tick_damage: Lv,
+    /// `tick_interval`.
+    pub tick_interval: Lv,
+    /// `movement_slow`.
+    pub movement_slow: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `create_wards`.
+    pub create_wards: Lv,
+    /// `shard_travel_tooltip`.
+    pub shard_travel_tooltip: Lv,
+    /// `num_created_wards_tooltip`.
+    pub num_created_wards_tooltip: Lv,
+    /// `ward_hp_dmg_pct`.
+    pub ward_hp_dmg_pct: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `explosion_damage`.
+    pub explosion_damage: Lv,
+    /// `explosion_stun_duration`.
+    pub explosion_stun_duration: Lv,
+}
+
+/// The values of [`VENOMANCER_VENOMOUS_GALE`].
+pub const VENOMANCER_VENOMOUS_GALE_V: VenomancerVenomousGaleValues = VenomancerVenomousGaleValues {
+    ability_cast_range: Lv::new(&VENOMANCER_VENOMOUS_GALE.values[0], &[R::Shard]),
+    duration: Lv::plain(&VENOMANCER_VENOMOUS_GALE.values[1]),
+    strike_damage: Lv::plain(&VENOMANCER_VENOMOUS_GALE.values[2]),
+    tick_damage: Lv::plain(&VENOMANCER_VENOMOUS_GALE.values[3]),
+    tick_interval: Lv::plain(&VENOMANCER_VENOMOUS_GALE.values[4]),
+    movement_slow: Lv::plain(&VENOMANCER_VENOMOUS_GALE.values[5]),
+    radius: Lv::plain(&VENOMANCER_VENOMOUS_GALE.values[6]),
+    speed: Lv::new(&VENOMANCER_VENOMOUS_GALE.values[7], &[R::Shard]),
+    create_wards: Lv::new(&VENOMANCER_VENOMOUS_GALE.values[8], &[R::Shard]),
+    shard_travel_tooltip: Lv::new(&VENOMANCER_VENOMOUS_GALE.values[9], &[R::Shard]),
+    num_created_wards_tooltip: Lv::new(&VENOMANCER_VENOMOUS_GALE.values[10], &[R::Shard]),
+    ward_hp_dmg_pct: Lv::new(&VENOMANCER_VENOMOUS_GALE.values[11], &[R::Shard]),
+    ability_cooldown: Lv::new(
+        &VENOMANCER_VENOMOUS_GALE.values[12],
+        &[R::talent(1, "special_bonus_unique_venomancer_3")],
+    ),
+    explosion_damage: Lv::plain(&VENOMANCER_VENOMOUS_GALE.values[13]),
+    explosion_stun_duration: Lv::plain(&VENOMANCER_VENOMOUS_GALE.values[14]),
+};
+
 pub const VENOMANCER_SNAKEBITE: AbilityData = AbilityData {
     key: "venomancer_snakebite",
     behavior: B::UNIT_TARGET,
@@ -173,6 +230,33 @@ pub const VENOMANCER_SNAKEBITE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`VENOMANCER_SNAKEBITE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct VenomancerSnakebiteValues {
+    /// `base_damage`.
+    pub base_damage: Lv,
+    /// `tick_damage`.
+    pub tick_damage: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `damage_interval`.
+    pub damage_interval: Lv,
+    /// `undispellable`.
+    pub undispellable: Lv,
+}
+
+/// The values of [`VENOMANCER_SNAKEBITE`].
+pub const VENOMANCER_SNAKEBITE_V: VenomancerSnakebiteValues = VenomancerSnakebiteValues {
+    base_damage: Lv::plain(&VENOMANCER_SNAKEBITE.values[0]),
+    tick_damage: Lv::plain(&VENOMANCER_SNAKEBITE.values[1]),
+    duration: Lv::plain(&VENOMANCER_SNAKEBITE.values[2]),
+    damage_interval: Lv::plain(&VENOMANCER_SNAKEBITE.values[3]),
+    undispellable: Lv::new(
+        &VENOMANCER_SNAKEBITE.values[4],
+        &[R::talent(5, "special_bonus_unique_venomancer_5")],
+    ),
 };
 
 pub const VENOMANCER_PLAGUE_WARD: AbilityData = AbilityData {
@@ -236,6 +320,66 @@ pub const VENOMANCER_PLAGUE_WARD: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`VENOMANCER_PLAGUE_WARD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct VenomancerPlagueWardValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `can_target`.
+    pub can_target: Lv,
+    /// `gold_bounty_pct`.
+    pub gold_bounty_pct: Lv,
+    /// `max_charges`.
+    pub max_charges: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `poison_sting_potency`.
+    pub poison_sting_potency: Lv,
+    /// `ward_model_scale`.
+    pub ward_model_scale: Lv,
+    /// `ward_base_damage`.
+    pub ward_base_damage: Lv,
+    /// `ward_damage_spread`.
+    pub ward_damage_spread: Lv,
+    /// `ward_max_health`.
+    pub ward_max_health: Lv,
+    /// `ward_gold_bounty_min`.
+    pub ward_gold_bounty_min: Lv,
+    /// `ward_gold_bounty_max`.
+    pub ward_gold_bounty_max: Lv,
+    /// `magic_immune`.
+    pub magic_immune: Lv,
+}
+
+/// The values of [`VENOMANCER_PLAGUE_WARD`].
+pub const VENOMANCER_PLAGUE_WARD_V: VenomancerPlagueWardValues = VenomancerPlagueWardValues {
+    ability_cooldown: Lv::new(
+        &VENOMANCER_PLAGUE_WARD.values[0],
+        &[R::talent(4, "special_bonus_unique_venomancer_8")],
+    ),
+    can_target: Lv::plain(&VENOMANCER_PLAGUE_WARD.values[1]),
+    gold_bounty_pct: Lv::plain(&VENOMANCER_PLAGUE_WARD.values[2]),
+    max_charges: Lv::plain(&VENOMANCER_PLAGUE_WARD.values[3]),
+    duration: Lv::plain(&VENOMANCER_PLAGUE_WARD.values[4]),
+    poison_sting_potency: Lv::plain(&VENOMANCER_PLAGUE_WARD.values[5]),
+    ward_model_scale: Lv::new(
+        &VENOMANCER_PLAGUE_WARD.values[6],
+        &[R::talent(6, "special_bonus_unique_venomancer")],
+    ),
+    ward_base_damage: Lv::new(
+        &VENOMANCER_PLAGUE_WARD.values[7],
+        &[R::talent(6, "special_bonus_unique_venomancer")],
+    ),
+    ward_damage_spread: Lv::plain(&VENOMANCER_PLAGUE_WARD.values[8]),
+    ward_max_health: Lv::new(
+        &VENOMANCER_PLAGUE_WARD.values[9],
+        &[R::talent(6, "special_bonus_unique_venomancer")],
+    ),
+    ward_gold_bounty_min: Lv::plain(&VENOMANCER_PLAGUE_WARD.values[10]),
+    ward_gold_bounty_max: Lv::plain(&VENOMANCER_PLAGUE_WARD.values[11]),
+    magic_immune: Lv::plain(&VENOMANCER_PLAGUE_WARD.values[12]),
+};
+
 pub const VENOMANCER_POISON_STING: AbilityData = AbilityData {
     key: "venomancer_poison_sting",
     behavior: B::PASSIVE.and(B::FORCE_NO_INNATE_UI).and(B::HIDDEN),
@@ -287,6 +431,39 @@ pub const VENOMANCER_POISON_STING: AbilityData = AbilityData {
         V::plain("debuff_dmg", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`VENOMANCER_POISON_STING`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct VenomancerPoisonStingValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `movement_speed`.
+    pub movement_speed: Lv,
+    /// `hp_regen_reduction`.
+    pub hp_regen_reduction: Lv,
+    /// `debuff_dmg`.
+    pub debuff_dmg: Lv,
+}
+
+/// The values of [`VENOMANCER_POISON_STING`].
+pub const VENOMANCER_POISON_STING_V: VenomancerPoisonStingValues = VenomancerPoisonStingValues {
+    duration: Lv::new(&VENOMANCER_POISON_STING.values[0], &[R::HeroLevel]),
+    damage: Lv::new(&VENOMANCER_POISON_STING.values[1], &[R::HeroLevel]),
+    movement_speed: Lv::new(
+        &VENOMANCER_POISON_STING.values[2],
+        &[R::talent(2, "special_bonus_unique_venomancer_2")],
+    ),
+    hp_regen_reduction: Lv::new(
+        &VENOMANCER_POISON_STING.values[3],
+        &[R::talent(
+            0,
+            "special_bonus_unique_venomancer_poisonsting_regen_reduction",
+        )],
+    ),
+    debuff_dmg: Lv::plain(&VENOMANCER_POISON_STING.values[4]),
 };
 
 pub const VENOMANCER_NOXIOUS_PLAGUE: AbilityData = AbilityData {
@@ -344,6 +521,64 @@ pub const VENOMANCER_NOXIOUS_PLAGUE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`VENOMANCER_NOXIOUS_PLAGUE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct VenomancerNoxiousPlagueValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `debuff_duration`.
+    pub debuff_duration: Lv,
+    /// `impact_damage`.
+    pub impact_damage: Lv,
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `damage_tick_rate`.
+    pub damage_tick_rate: Lv,
+    /// `debuff_time_transfer`.
+    pub debuff_time_transfer: Lv,
+    /// `movement_slow`.
+    pub movement_slow: Lv,
+    /// `debuff_radius`.
+    pub debuff_radius: Lv,
+    /// `spread_count`.
+    pub spread_count: Lv,
+    /// `mres_reduce`.
+    pub mres_reduce: Lv,
+    /// `impact_damage_reduce`.
+    pub impact_damage_reduce: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+}
+
+/// The values of [`VENOMANCER_NOXIOUS_PLAGUE`].
+pub const VENOMANCER_NOXIOUS_PLAGUE_V: VenomancerNoxiousPlagueValues =
+    VenomancerNoxiousPlagueValues {
+        ability_cooldown: Lv::new(&VENOMANCER_NOXIOUS_PLAGUE.values[0], &[R::Scepter]),
+        debuff_duration: Lv::plain(&VENOMANCER_NOXIOUS_PLAGUE.values[1]),
+        impact_damage: Lv::plain(&VENOMANCER_NOXIOUS_PLAGUE.values[2]),
+        damage_per_second: Lv::new(
+            &VENOMANCER_NOXIOUS_PLAGUE.values[3],
+            &[R::talent(
+                7,
+                "special_bonus_unique_venomancer_plague_damage",
+            )],
+        ),
+        damage_tick_rate: Lv::plain(&VENOMANCER_NOXIOUS_PLAGUE.values[4]),
+        debuff_time_transfer: Lv::plain(&VENOMANCER_NOXIOUS_PLAGUE.values[5]),
+        movement_slow: Lv::plain(&VENOMANCER_NOXIOUS_PLAGUE.values[6]),
+        debuff_radius: Lv::new(
+            &VENOMANCER_NOXIOUS_PLAGUE.values[7],
+            &[R::talent(
+                3,
+                "special_bonus_unique_venomancer_plague_spread",
+            )],
+        ),
+        spread_count: Lv::plain(&VENOMANCER_NOXIOUS_PLAGUE.values[8]),
+        mres_reduce: Lv::new(&VENOMANCER_NOXIOUS_PLAGUE.values[9], &[R::Scepter]),
+        impact_damage_reduce: Lv::new(&VENOMANCER_NOXIOUS_PLAGUE.values[10], &[R::Scepter]),
+        projectile_speed: Lv::plain(&VENOMANCER_NOXIOUS_PLAGUE.values[11]),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_venomancer`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

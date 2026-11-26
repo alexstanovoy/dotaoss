@@ -7,8 +7,8 @@
 use bota_proto::DamageKind;
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_NYX_ASSASSIN: HeroData = HeroData {
@@ -95,6 +95,36 @@ pub const NYX_ASSASSIN_IMPALE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`NYX_ASSASSIN_IMPALE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NyxAssassinImpaleValues {
+    /// `width`.
+    pub width: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `length`.
+    pub length: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `impale_damage`.
+    pub impale_damage: Lv,
+}
+
+/// The values of [`NYX_ASSASSIN_IMPALE`].
+pub const NYX_ASSASSIN_IMPALE_V: NyxAssassinImpaleValues = NyxAssassinImpaleValues {
+    width: Lv::plain(&NYX_ASSASSIN_IMPALE.values[0]),
+    duration: Lv::new(
+        &NYX_ASSASSIN_IMPALE.values[1],
+        &[R::talent(0, "special_bonus_unique_nyx_3")],
+    ),
+    length: Lv::plain(&NYX_ASSASSIN_IMPALE.values[2]),
+    speed: Lv::plain(&NYX_ASSASSIN_IMPALE.values[3]),
+    impale_damage: Lv::new(
+        &NYX_ASSASSIN_IMPALE.values[4],
+        &[R::talent(4, "special_bonus_unique_nyx_2")],
+    ),
+};
+
 pub const NYX_ASSASSIN_JOLT: AbilityData = AbilityData {
     key: "nyx_assassin_jolt",
     behavior: B::UNIT_TARGET.and(B::AOE).and(B::IGNORE_BACKSWING),
@@ -144,6 +174,39 @@ pub const NYX_ASSASSIN_JOLT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`NYX_ASSASSIN_JOLT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NyxAssassinJoltValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `max_mana_as_damage_pct`.
+    pub max_mana_as_damage_pct: Lv,
+    /// `mana_burn_pct`.
+    pub mana_burn_pct: Lv,
+    /// `aoe`.
+    pub aoe: Lv,
+    /// `damage_echo_duration`.
+    pub damage_echo_duration: Lv,
+    /// `damage_echo_pct`.
+    pub damage_echo_pct: Lv,
+}
+
+/// The values of [`NYX_ASSASSIN_JOLT`].
+pub const NYX_ASSASSIN_JOLT_V: NyxAssassinJoltValues = NyxAssassinJoltValues {
+    ability_cooldown: Lv::new(
+        &NYX_ASSASSIN_JOLT.values[0],
+        &[R::talent(2, "special_bonus_unique_nyx_jolt_cooldown")],
+    ),
+    max_mana_as_damage_pct: Lv::plain(&NYX_ASSASSIN_JOLT.values[1]),
+    mana_burn_pct: Lv::plain(&NYX_ASSASSIN_JOLT.values[2]),
+    aoe: Lv::new(
+        &NYX_ASSASSIN_JOLT.values[3],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_nyx")],
+    ),
+    damage_echo_duration: Lv::plain(&NYX_ASSASSIN_JOLT.values[4]),
+    damage_echo_pct: Lv::plain(&NYX_ASSASSIN_JOLT.values[5]),
+};
+
 pub const NYX_ASSASSIN_SPIKED_CARAPACE: AbilityData = AbilityData {
     key: "nyx_assassin_spiked_carapace",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
@@ -173,6 +236,31 @@ pub const NYX_ASSASSIN_SPIKED_CARAPACE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`NYX_ASSASSIN_SPIKED_CARAPACE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NyxAssassinSpikedCarapaceValues {
+    /// `reflect_duration`.
+    pub reflect_duration: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `damage_reflect_pct`.
+    pub damage_reflect_pct: Lv,
+}
+
+/// The values of [`NYX_ASSASSIN_SPIKED_CARAPACE`].
+pub const NYX_ASSASSIN_SPIKED_CARAPACE_V: NyxAssassinSpikedCarapaceValues =
+    NyxAssassinSpikedCarapaceValues {
+        reflect_duration: Lv::plain(&NYX_ASSASSIN_SPIKED_CARAPACE.values[0]),
+        stun_duration: Lv::new(
+            &NYX_ASSASSIN_SPIKED_CARAPACE.values[1],
+            &[R::talent(5, "special_bonus_unique_nyx_6")],
+        ),
+        damage_reflect_pct: Lv::new(
+            &NYX_ASSASSIN_SPIKED_CARAPACE.values[2],
+            &[R::talent(1, "special_bonus_unique_nyx_4")],
+        ),
+    };
+
 pub const NYX_ASSASSIN_BURROW: AbilityData = AbilityData {
     key: "nyx_assassin_burrow",
     behavior: B::NO_TARGET.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
@@ -188,6 +276,30 @@ pub const NYX_ASSASSIN_BURROW: AbilityData = AbilityData {
         V::plain_aoe("carapace_radius", &[D::of("350")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`NYX_ASSASSIN_BURROW`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NyxAssassinBurrowValues {
+    /// `scarab_metabolism_multiplier`.
+    pub scarab_metabolism_multiplier: Lv,
+    /// `damage_reduction`.
+    pub damage_reduction: Lv,
+    /// `cast_range`.
+    pub cast_range: Lv,
+    /// `cooldown_reduction`.
+    pub cooldown_reduction: Lv,
+    /// `carapace_radius`.
+    pub carapace_radius: Lv,
+}
+
+/// The values of [`NYX_ASSASSIN_BURROW`].
+pub const NYX_ASSASSIN_BURROW_V: NyxAssassinBurrowValues = NyxAssassinBurrowValues {
+    scarab_metabolism_multiplier: Lv::plain(&NYX_ASSASSIN_BURROW.values[0]),
+    damage_reduction: Lv::plain(&NYX_ASSASSIN_BURROW.values[1]),
+    cast_range: Lv::plain(&NYX_ASSASSIN_BURROW.values[2]),
+    cooldown_reduction: Lv::plain(&NYX_ASSASSIN_BURROW.values[3]),
+    carapace_radius: Lv::plain(&NYX_ASSASSIN_BURROW.values[4]),
 };
 
 pub const NYX_ASSASSIN_SCARAB_METABOLISM: AbilityData = AbilityData {
@@ -231,6 +343,46 @@ pub const NYX_ASSASSIN_SCARAB_METABOLISM: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`NYX_ASSASSIN_SCARAB_METABOLISM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NyxAssassinScarabMetabolismValues {
+    /// `out_of_combat_time`.
+    pub out_of_combat_time: Lv,
+    /// `health_regen_pct`.
+    pub health_regen_pct: Lv,
+    /// `mana_regen_pct`.
+    pub mana_regen_pct: Lv,
+    /// `bonus_movement_speed`.
+    pub bonus_movement_speed: Lv,
+    /// `breaks_on_damage`.
+    pub breaks_on_damage: Lv,
+    /// `multiplier`.
+    pub multiplier: Lv,
+}
+
+/// The values of [`NYX_ASSASSIN_SCARAB_METABOLISM`].
+pub const NYX_ASSASSIN_SCARAB_METABOLISM_V: NyxAssassinScarabMetabolismValues =
+    NyxAssassinScarabMetabolismValues {
+        out_of_combat_time: Lv::plain(&NYX_ASSASSIN_SCARAB_METABOLISM.values[0]),
+        health_regen_pct: Lv::plain(&NYX_ASSASSIN_SCARAB_METABOLISM.values[1]),
+        mana_regen_pct: Lv::plain(&NYX_ASSASSIN_SCARAB_METABOLISM.values[2]),
+        bonus_movement_speed: Lv::new(&NYX_ASSASSIN_SCARAB_METABOLISM.values[3], &[R::HeroLevel]),
+        breaks_on_damage: Lv::new(
+            &NYX_ASSASSIN_SCARAB_METABOLISM.values[4],
+            &[R::talent(
+                7,
+                "special_bonus_unique_nyx_assassin_scarab_metabolism",
+            )],
+        ),
+        multiplier: Lv::new(
+            &NYX_ASSASSIN_SCARAB_METABOLISM.values[5],
+            &[R::talent(
+                7,
+                "special_bonus_unique_nyx_assassin_scarab_metabolism",
+            )],
+        ),
+    };
 
 pub const NYX_ASSASSIN_VENDETTA: AbilityData = AbilityData {
     key: "nyx_assassin_vendetta",
@@ -276,6 +428,54 @@ pub const NYX_ASSASSIN_VENDETTA: AbilityData = AbilityData {
         V::plain("attack_range_bonus", &[D::of("75")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`NYX_ASSASSIN_VENDETTA`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct NyxAssassinVendettaValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `fade_time`.
+    pub fade_time: Lv,
+    /// `movement_speed`.
+    pub movement_speed: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `health_regen_rate_scepter`.
+    pub health_regen_rate_scepter: Lv,
+    /// `mana_regen_rate_scepter`.
+    pub mana_regen_rate_scepter: Lv,
+    /// `break_duration`.
+    pub break_duration: Lv,
+    /// `free_pathing_duration`.
+    pub free_pathing_duration: Lv,
+    /// `free_pathing_movement_speed_bonus`.
+    pub free_pathing_movement_speed_bonus: Lv,
+    /// `attack_animation_bonus`.
+    pub attack_animation_bonus: Lv,
+    /// `attack_range_bonus`.
+    pub attack_range_bonus: Lv,
+}
+
+/// The values of [`NYX_ASSASSIN_VENDETTA`].
+pub const NYX_ASSASSIN_VENDETTA_V: NyxAssassinVendettaValues = NyxAssassinVendettaValues {
+    ability_cooldown: Lv::new(&NYX_ASSASSIN_VENDETTA.values[0], &[R::Shard]),
+    duration: Lv::plain(&NYX_ASSASSIN_VENDETTA.values[1]),
+    fade_time: Lv::plain(&NYX_ASSASSIN_VENDETTA.values[2]),
+    movement_speed: Lv::plain(&NYX_ASSASSIN_VENDETTA.values[3]),
+    bonus_damage: Lv::new(
+        &NYX_ASSASSIN_VENDETTA.values[4],
+        &[R::talent(3, "special_bonus_unique_nyx_vendetta_damage")],
+    ),
+    health_regen_rate_scepter: Lv::plain(&NYX_ASSASSIN_VENDETTA.values[5]),
+    mana_regen_rate_scepter: Lv::plain(&NYX_ASSASSIN_VENDETTA.values[6]),
+    break_duration: Lv::plain(&NYX_ASSASSIN_VENDETTA.values[7]),
+    free_pathing_duration: Lv::new(&NYX_ASSASSIN_VENDETTA.values[8], &[R::Shard]),
+    free_pathing_movement_speed_bonus: Lv::new(&NYX_ASSASSIN_VENDETTA.values[9], &[R::Shard]),
+    attack_animation_bonus: Lv::plain(&NYX_ASSASSIN_VENDETTA.values[10]),
+    attack_range_bonus: Lv::plain(&NYX_ASSASSIN_VENDETTA.values[11]),
 };
 
 pub const NYX_ASSASSIN_UNBURROW: AbilityData = AbilityData {

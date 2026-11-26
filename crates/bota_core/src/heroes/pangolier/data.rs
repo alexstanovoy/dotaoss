@@ -6,7 +6,10 @@
 
 use bota_proto::DamageKind;
 
-use crate::{AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms};
+use crate::{
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms,
+};
 
 pub const NPC_DOTA_HERO_PANGOLIER: HeroData = HeroData {
     key: "npc_dota_hero_pangolier",
@@ -125,6 +128,69 @@ pub const PANGOLIER_SWASHBUCKLE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`PANGOLIER_SWASHBUCKLE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PangolierSwashbuckleValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `dash_range`.
+    pub dash_range: Lv,
+    /// `range`.
+    pub range: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `potency`.
+    pub potency: Lv,
+    /// `attack_damage`.
+    pub attack_damage: Lv,
+    /// `dash_speed`.
+    pub dash_speed: Lv,
+    /// `attack_interval`.
+    pub attack_interval: Lv,
+    /// `start_radius`.
+    pub start_radius: Lv,
+    /// `end_radius`.
+    pub end_radius: Lv,
+    /// `strikes`.
+    pub strikes: Lv,
+    /// `procs_onhit_effects`.
+    pub procs_onhit_effects: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `slow_percent`.
+    pub slow_percent: Lv,
+    /// `damage_penalty`.
+    pub damage_penalty: Lv,
+}
+
+/// The values of [`PANGOLIER_SWASHBUCKLE`].
+pub const PANGOLIER_SWASHBUCKLE_V: PangolierSwashbuckleValues = PangolierSwashbuckleValues {
+    ability_cooldown: Lv::new(
+        &PANGOLIER_SWASHBUCKLE.values[0],
+        &[R::talent(3, "special_bonus_unique_pangolier_4")],
+    ),
+    dash_range: Lv::plain(&PANGOLIER_SWASHBUCKLE.values[1]),
+    range: Lv::new(
+        &PANGOLIER_SWASHBUCKLE.values[2],
+        &[R::talent(0, "special_bonus_unique_pangolier")],
+    ),
+    damage: Lv::plain(&PANGOLIER_SWASHBUCKLE.values[3]),
+    potency: Lv::plain(&PANGOLIER_SWASHBUCKLE.values[4]),
+    attack_damage: Lv::new(
+        &PANGOLIER_SWASHBUCKLE.values[5],
+        &[R::talent(7, "special_bonus_unique_pangolier_3")],
+    ),
+    dash_speed: Lv::plain(&PANGOLIER_SWASHBUCKLE.values[6]),
+    attack_interval: Lv::plain(&PANGOLIER_SWASHBUCKLE.values[7]),
+    start_radius: Lv::plain(&PANGOLIER_SWASHBUCKLE.values[8]),
+    end_radius: Lv::plain(&PANGOLIER_SWASHBUCKLE.values[9]),
+    strikes: Lv::plain(&PANGOLIER_SWASHBUCKLE.values[10]),
+    procs_onhit_effects: Lv::plain(&PANGOLIER_SWASHBUCKLE.values[11]),
+    slow_duration: Lv::plain(&PANGOLIER_SWASHBUCKLE.values[12]),
+    slow_percent: Lv::plain(&PANGOLIER_SWASHBUCKLE.values[13]),
+    damage_penalty: Lv::plain(&PANGOLIER_SWASHBUCKLE.values[14]),
+};
+
 pub const PANGOLIER_SHIELD_CRASH: AbilityData = AbilityData {
     key: "pangolier_shield_crash",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
@@ -172,6 +238,75 @@ pub const PANGOLIER_SHIELD_CRASH: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`PANGOLIER_SHIELD_CRASH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PangolierShieldCrashValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `base_shield`.
+    pub base_shield: Lv,
+    /// `hero_shield`.
+    pub hero_shield: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `can_double_jump`.
+    pub can_double_jump: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `min_damage_increase_pct`.
+    pub min_damage_increase_pct: Lv,
+    /// `max_damage_increase_pct`.
+    pub max_damage_increase_pct: Lv,
+    /// `max_barrier_increase_pct_tooltip`.
+    pub max_barrier_increase_pct_tooltip: Lv,
+    /// `jump_duration`.
+    pub jump_duration: Lv,
+    /// `jump_duration_gyroshell`.
+    pub jump_duration_gyroshell: Lv,
+    /// `jump_height`.
+    pub jump_height: Lv,
+    /// `jump_height_gyroshell`.
+    pub jump_height_gyroshell: Lv,
+    /// `jump_horizontal_distance`.
+    pub jump_horizontal_distance: Lv,
+    /// `scepter_damage_outgoing_tooltip`.
+    pub scepter_damage_outgoing_tooltip: Lv,
+}
+
+/// The values of [`PANGOLIER_SHIELD_CRASH`].
+pub const PANGOLIER_SHIELD_CRASH_V: PangolierShieldCrashValues = PangolierShieldCrashValues {
+    damage: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[0]),
+    base_shield: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[1]),
+    hero_shield: Lv::new(
+        &PANGOLIER_SHIELD_CRASH.values[2],
+        &[R::talent(
+            2,
+            "special_bonus_unique_pangolier_shield_crash_herostacks",
+        )],
+    ),
+    duration: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[3]),
+    radius: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[4]),
+    can_double_jump: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[5]),
+    ability_cooldown: Lv::new(
+        &PANGOLIER_SHIELD_CRASH.values[6],
+        &[R::talent(
+            4,
+            "special_bonus_unique_pangolier_shield_crash_cooldown",
+        )],
+    ),
+    min_damage_increase_pct: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[7]),
+    max_damage_increase_pct: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[8]),
+    max_barrier_increase_pct_tooltip: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[9]),
+    jump_duration: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[10]),
+    jump_duration_gyroshell: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[11]),
+    jump_height: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[12]),
+    jump_height_gyroshell: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[13]),
+    jump_horizontal_distance: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[14]),
+    scepter_damage_outgoing_tooltip: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[15]),
+};
+
 pub const PANGOLIER_LUCKY_SHOT: AbilityData = AbilityData {
     key: "pangolier_lucky_shot",
     behavior: B::PASSIVE,
@@ -198,6 +333,33 @@ pub const PANGOLIER_LUCKY_SHOT: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`PANGOLIER_LUCKY_SHOT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PangolierLuckyShotValues {
+    /// `chance_pct`.
+    pub chance_pct: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `attack_slow`.
+    pub attack_slow: Lv,
+    /// `armor`.
+    pub armor: Lv,
+}
+
+/// The values of [`PANGOLIER_LUCKY_SHOT`].
+pub const PANGOLIER_LUCKY_SHOT_V: PangolierLuckyShotValues = PangolierLuckyShotValues {
+    chance_pct: Lv::plain(&PANGOLIER_LUCKY_SHOT.values[0]),
+    duration: Lv::plain(&PANGOLIER_LUCKY_SHOT.values[1]),
+    attack_slow: Lv::plain(&PANGOLIER_LUCKY_SHOT.values[2]),
+    armor: Lv::new(
+        &PANGOLIER_LUCKY_SHOT.values[3],
+        &[R::talent(
+            1,
+            "special_bonus_unique_pangolier_luckyshot_armor",
+        )],
+    ),
 };
 
 pub const PANGOLIER_ROLLUP: AbilityData = AbilityData {
@@ -227,6 +389,57 @@ pub const PANGOLIER_ROLLUP: AbilityData = AbilityData {
         V::plain("magic_resistance", &[D::of("80")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`PANGOLIER_ROLLUP`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PangolierRollupValues {
+    /// `cast_time_tooltip`.
+    pub cast_time_tooltip: Lv,
+    /// `tick_interval`.
+    pub tick_interval: Lv,
+    /// `forward_move_speed`.
+    pub forward_move_speed: Lv,
+    /// `turn_rate_boosted`.
+    pub turn_rate_boosted: Lv,
+    /// `turn_rate`.
+    pub turn_rate: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `hit_radius`.
+    pub hit_radius: Lv,
+    /// `bounce_duration`.
+    pub bounce_duration: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `knockback_radius`.
+    pub knockback_radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `jump_recover_time`.
+    pub jump_recover_time: Lv,
+    /// `rollup_bounce_duration`.
+    pub rollup_bounce_duration: Lv,
+    /// `magic_resistance`.
+    pub magic_resistance: Lv,
+}
+
+/// The values of [`PANGOLIER_ROLLUP`].
+pub const PANGOLIER_ROLLUP_V: PangolierRollupValues = PangolierRollupValues {
+    cast_time_tooltip: Lv::plain(&PANGOLIER_ROLLUP.values[0]),
+    tick_interval: Lv::plain(&PANGOLIER_ROLLUP.values[1]),
+    forward_move_speed: Lv::plain(&PANGOLIER_ROLLUP.values[2]),
+    turn_rate_boosted: Lv::plain(&PANGOLIER_ROLLUP.values[3]),
+    turn_rate: Lv::plain(&PANGOLIER_ROLLUP.values[4]),
+    radius: Lv::plain(&PANGOLIER_ROLLUP.values[5]),
+    hit_radius: Lv::plain(&PANGOLIER_ROLLUP.values[6]),
+    bounce_duration: Lv::plain(&PANGOLIER_ROLLUP.values[7]),
+    stun_duration: Lv::plain(&PANGOLIER_ROLLUP.values[8]),
+    knockback_radius: Lv::plain(&PANGOLIER_ROLLUP.values[9]),
+    duration: Lv::plain(&PANGOLIER_ROLLUP.values[10]),
+    jump_recover_time: Lv::plain(&PANGOLIER_ROLLUP.values[11]),
+    rollup_bounce_duration: Lv::plain(&PANGOLIER_ROLLUP.values[12]),
+    magic_resistance: Lv::plain(&PANGOLIER_ROLLUP.values[13]),
 };
 
 pub const PANGOLIER_GYROSHELL: AbilityData = AbilityData {
@@ -276,6 +489,72 @@ pub const PANGOLIER_GYROSHELL: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`PANGOLIER_GYROSHELL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PangolierGyroshellValues {
+    /// `damage_pct`.
+    pub damage_pct: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `cast_time_tooltip`.
+    pub cast_time_tooltip: Lv,
+    /// `tick_interval`.
+    pub tick_interval: Lv,
+    /// `forward_move_speed`.
+    pub forward_move_speed: Lv,
+    /// `move_speed_ramp_up_time`.
+    pub move_speed_ramp_up_time: Lv,
+    /// `turn_rate_boosted`.
+    pub turn_rate_boosted: Lv,
+    /// `turn_rate`.
+    pub turn_rate: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `hit_radius`.
+    pub hit_radius: Lv,
+    /// `bounce_duration`.
+    pub bounce_duration: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `knockback_radius`.
+    pub knockback_radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `jump_recover_time`.
+    pub jump_recover_time: Lv,
+    /// `magic_resistance`.
+    pub magic_resistance: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+}
+
+/// The values of [`PANGOLIER_GYROSHELL`].
+pub const PANGOLIER_GYROSHELL_V: PangolierGyroshellValues = PangolierGyroshellValues {
+    damage_pct: Lv::plain(&PANGOLIER_GYROSHELL.values[0]),
+    ability_cooldown: Lv::new(
+        &PANGOLIER_GYROSHELL.values[1],
+        &[R::talent(6, "special_bonus_unique_pangolier_5")],
+    ),
+    cast_time_tooltip: Lv::plain(&PANGOLIER_GYROSHELL.values[2]),
+    tick_interval: Lv::plain(&PANGOLIER_GYROSHELL.values[3]),
+    forward_move_speed: Lv::plain(&PANGOLIER_GYROSHELL.values[4]),
+    move_speed_ramp_up_time: Lv::plain(&PANGOLIER_GYROSHELL.values[5]),
+    turn_rate_boosted: Lv::plain(&PANGOLIER_GYROSHELL.values[6]),
+    turn_rate: Lv::plain(&PANGOLIER_GYROSHELL.values[7]),
+    radius: Lv::plain(&PANGOLIER_GYROSHELL.values[8]),
+    hit_radius: Lv::plain(&PANGOLIER_GYROSHELL.values[9]),
+    bounce_duration: Lv::plain(&PANGOLIER_GYROSHELL.values[10]),
+    stun_duration: Lv::plain(&PANGOLIER_GYROSHELL.values[11]),
+    knockback_radius: Lv::plain(&PANGOLIER_GYROSHELL.values[12]),
+    duration: Lv::new(
+        &PANGOLIER_GYROSHELL.values[13],
+        &[R::talent(5, "special_bonus_unique_pangolier_6")],
+    ),
+    jump_recover_time: Lv::plain(&PANGOLIER_GYROSHELL.values[14]),
+    magic_resistance: Lv::plain(&PANGOLIER_GYROSHELL.values[15]),
+    ability_damage: Lv::plain(&PANGOLIER_GYROSHELL.values[16]),
+};
+
 pub const PANGOLIER_GYROSHELL_STOP: AbilityData = AbilityData {
     key: "pangolier_gyroshell_stop",
     behavior: B::NO_TARGET
@@ -315,6 +594,22 @@ pub const PANGOLIER_FORTUNE_FAVORS_THE_BOLD: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`PANGOLIER_FORTUNE_FAVORS_THE_BOLD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PangolierFortuneFavorsTheBoldValues {
+    /// `aura_radius`.
+    pub aura_radius: Lv,
+    /// `chance_reduce`.
+    pub chance_reduce: Lv,
+}
+
+/// The values of [`PANGOLIER_FORTUNE_FAVORS_THE_BOLD`].
+pub const PANGOLIER_FORTUNE_FAVORS_THE_BOLD_V: PangolierFortuneFavorsTheBoldValues =
+    PangolierFortuneFavorsTheBoldValues {
+        aura_radius: Lv::plain(&PANGOLIER_FORTUNE_FAVORS_THE_BOLD.values[0]),
+        chance_reduce: Lv::plain(&PANGOLIER_FORTUNE_FAVORS_THE_BOLD.values[1]),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_pangolier`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

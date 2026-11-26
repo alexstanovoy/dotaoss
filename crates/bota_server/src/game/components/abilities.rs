@@ -1,8 +1,8 @@
 //! What an entity can cast.
 
 use bota_core::{
-    AbilityValue, Dec, Talent, TalentTree, ability_def, attribute_bonus_floor, has_talent_key,
-    learn_group, level_floor, rules,
+    AbilityValue, BonusRef, Dec, Lv, Talent, TalentTree, ability_def, attribute_bonus_floor,
+    has_talent_key, learn_group, level_floor, rules,
 };
 use bota_proto::{AbilityId, Talents};
 
@@ -86,6 +86,24 @@ impl AbilityBook {
     /// fails the build.
     pub fn talented(&self, value: &AbilityValue, level: usize) -> Dec {
         value.talented_at_rank(level, |bonus| self.has_talent_key(bonus))
+    }
+
+    /// A typed value at `level` (from zero), with the bonus of every talent learned here:
+    /// [`Self::talented`] without keys. Scepter and Shard are no talents, so add nothing.
+    pub fn lv_talented(&self, value: &Lv, level: usize) -> Dec {
+        if self.talents == Talents::default() {
+            return Dec(bota_core::edda_value(level, |at| i64::from(value.at(at).0)) as i32);
+        }
+        Dec(bota_core::edda_value(level, |at| {
+            i64::from(
+                value
+                    .held(at, |bonus| match bonus {
+                        BonusRef::Talent { key, .. } => self.has_talent_key(key),
+                        BonusRef::Scepter | BonusRef::Shard | BonusRef::HeroLevel => false,
+                    })
+                    .0,
+            )
+        }) as i32)
     }
 
     /// Skill points spent: on abilities and the Attribute Bonus. Talents

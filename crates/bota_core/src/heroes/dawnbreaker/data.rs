@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_DAWNBREAKER: HeroData = HeroData {
@@ -130,6 +130,93 @@ pub const DAWNBREAKER_FIRE_WREATH: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DAWNBREAKER_FIRE_WREATH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DawnbreakerFireWreathValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `swipe_radius`.
+    pub swipe_radius: Lv,
+    /// `swipe_damage`.
+    pub swipe_damage: Lv,
+    /// `smash_radius`.
+    pub smash_radius: Lv,
+    /// `smash_damage`.
+    pub smash_damage: Lv,
+    /// `movement_speed`.
+    pub movement_speed: Lv,
+    /// `total_attacks`.
+    pub total_attacks: Lv,
+    /// `smash_stun_duration`.
+    pub smash_stun_duration: Lv,
+    /// `sweep_stun_duration`.
+    pub sweep_stun_duration: Lv,
+    /// `self_stun_duration`.
+    pub self_stun_duration: Lv,
+    /// `swipe_slow`.
+    pub swipe_slow: Lv,
+    /// `smash_distance_from_hero`.
+    pub smash_distance_from_hero: Lv,
+    /// `animation_rate`.
+    pub animation_rate: Lv,
+    /// `turn_rate`.
+    pub turn_rate: Lv,
+    /// `shard_cast_point`.
+    pub shard_cast_point: Lv,
+    /// `shard_movement_penalty`.
+    pub shard_movement_penalty: Lv,
+    /// `movespeed_bonus_radius`.
+    pub movespeed_bonus_radius: Lv,
+    /// `movespeed_bonus_self_max`.
+    pub movespeed_bonus_self_max: Lv,
+    /// `movespeed_bonus_ally_max`.
+    pub movespeed_bonus_ally_max: Lv,
+    /// `movespeed_bonus_duration`.
+    pub movespeed_bonus_duration: Lv,
+    /// `immunity_resist`.
+    pub immunity_resist: Lv,
+}
+
+/// The values of [`DAWNBREAKER_FIRE_WREATH`].
+pub const DAWNBREAKER_FIRE_WREATH_V: DawnbreakerFireWreathValues = DawnbreakerFireWreathValues {
+    ability_cooldown: Lv::new(
+        &DAWNBREAKER_FIRE_WREATH.values[0],
+        &[R::talent(
+            7,
+            "special_bonus_unique_dawnbreaker_fire_wreath_cooldown",
+        )],
+    ),
+    duration: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[1]),
+    swipe_radius: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[2]),
+    swipe_damage: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[3]),
+    smash_radius: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[4]),
+    smash_damage: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[5]),
+    movement_speed: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[6]),
+    total_attacks: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[7]),
+    smash_stun_duration: Lv::new(
+        &DAWNBREAKER_FIRE_WREATH.values[8],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_dawnbreaker_fire_wreath_stun_duration",
+        )],
+    ),
+    sweep_stun_duration: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[9]),
+    self_stun_duration: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[10]),
+    swipe_slow: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[11]),
+    smash_distance_from_hero: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[12]),
+    animation_rate: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[13]),
+    turn_rate: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[14]),
+    shard_cast_point: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[15]),
+    shard_movement_penalty: Lv::new(&DAWNBREAKER_FIRE_WREATH.values[16], &[R::Shard]),
+    movespeed_bonus_radius: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[17]),
+    movespeed_bonus_self_max: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[18]),
+    movespeed_bonus_ally_max: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[19]),
+    movespeed_bonus_duration: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[20]),
+    immunity_resist: Lv::new(&DAWNBREAKER_FIRE_WREATH.values[21], &[R::Shard]),
+};
+
 pub const DAWNBREAKER_CELESTIAL_HAMMER: AbilityData = AbilityData {
     key: "dawnbreaker_celestial_hammer",
     behavior: B::POINT,
@@ -227,6 +314,112 @@ pub const DAWNBREAKER_CELESTIAL_HAMMER: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`DAWNBREAKER_CELESTIAL_HAMMER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DawnbreakerCelestialHammerValues {
+    /// `hammer_damage`.
+    pub hammer_damage: Lv,
+    /// `projectile_radius`.
+    pub projectile_radius: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `flare_debuff_duration`.
+    pub flare_debuff_duration: Lv,
+    /// `flare_radius`.
+    pub flare_radius: Lv,
+    /// `move_slow`.
+    pub move_slow: Lv,
+    /// `targets_allies`.
+    pub targets_allies: Lv,
+    /// `burn_damage`.
+    pub burn_damage: Lv,
+    /// `burn_interval`.
+    pub burn_interval: Lv,
+    /// `pause_duration`.
+    pub pause_duration: Lv,
+    /// `hammer_aoe_radius`.
+    pub hammer_aoe_radius: Lv,
+    /// `travel_speed_pct`.
+    pub travel_speed_pct: Lv,
+    /// `return_anim_distance_threshold`.
+    pub return_anim_distance_threshold: Lv,
+    /// `range`.
+    pub range: Lv,
+    /// `hammer_solar_guardian_radius`.
+    pub hammer_solar_guardian_radius: Lv,
+    /// `hammer_solar_guardian_effectiveness_pct`.
+    pub hammer_solar_guardian_effectiveness_pct: Lv,
+}
+
+/// The values of [`DAWNBREAKER_CELESTIAL_HAMMER`].
+pub const DAWNBREAKER_CELESTIAL_HAMMER_V: DawnbreakerCelestialHammerValues =
+    DawnbreakerCelestialHammerValues {
+        hammer_damage: Lv::new(
+            &DAWNBREAKER_CELESTIAL_HAMMER.values[0],
+            &[R::talent(
+                3,
+                "special_bonus_unique_dawnbreaker_celestial_hammer_damage",
+            )],
+        ),
+        projectile_radius: Lv::plain(&DAWNBREAKER_CELESTIAL_HAMMER.values[1]),
+        projectile_speed: Lv::new(
+            &DAWNBREAKER_CELESTIAL_HAMMER.values[2],
+            &[R::talent(
+                6,
+                "special_bonus_unique_dawnbreaker_celestial_hammer_cast_range",
+            )],
+        ),
+        flare_debuff_duration: Lv::plain(&DAWNBREAKER_CELESTIAL_HAMMER.values[3]),
+        flare_radius: Lv::plain(&DAWNBREAKER_CELESTIAL_HAMMER.values[4]),
+        move_slow: Lv::plain(&DAWNBREAKER_CELESTIAL_HAMMER.values[5]),
+        targets_allies: Lv::new(
+            &DAWNBREAKER_CELESTIAL_HAMMER.values[6],
+            &[R::talent(
+                0,
+                "special_bonus_unique_dawnbreaker_celestial_hammer_targets_allies",
+            )],
+        ),
+        burn_damage: Lv::new(
+            &DAWNBREAKER_CELESTIAL_HAMMER.values[7],
+            &[R::talent(
+                3,
+                "special_bonus_unique_dawnbreaker_celestial_hammer_damage",
+            )],
+        ),
+        burn_interval: Lv::plain(&DAWNBREAKER_CELESTIAL_HAMMER.values[8]),
+        pause_duration: Lv::new(
+            &DAWNBREAKER_CELESTIAL_HAMMER.values[9],
+            &[R::talent(
+                R::NO_SLOT,
+                "special_bonus_unique_dawnbreaker_gleaming_hammer",
+            )],
+        ),
+        hammer_aoe_radius: Lv::plain(&DAWNBREAKER_CELESTIAL_HAMMER.values[10]),
+        travel_speed_pct: Lv::plain(&DAWNBREAKER_CELESTIAL_HAMMER.values[11]),
+        return_anim_distance_threshold: Lv::plain(&DAWNBREAKER_CELESTIAL_HAMMER.values[12]),
+        range: Lv::new(
+            &DAWNBREAKER_CELESTIAL_HAMMER.values[13],
+            &[R::talent(
+                6,
+                "special_bonus_unique_dawnbreaker_celestial_hammer_cast_range",
+            )],
+        ),
+        hammer_solar_guardian_radius: Lv::new(
+            &DAWNBREAKER_CELESTIAL_HAMMER.values[14],
+            &[R::talent(
+                R::NO_SLOT,
+                "special_bonus_unique_dawnbreaker_gleaming_hammer",
+            )],
+        ),
+        hammer_solar_guardian_effectiveness_pct: Lv::new(
+            &DAWNBREAKER_CELESTIAL_HAMMER.values[15],
+            &[R::talent(
+                R::NO_SLOT,
+                "special_bonus_unique_dawnbreaker_gleaming_hammer",
+            )],
+        ),
+    };
+
 pub const DAWNBREAKER_LUMINOSITY: AbilityData = AbilityData {
     key: "dawnbreaker_luminosity",
     behavior: B::PASSIVE,
@@ -263,6 +456,54 @@ pub const DAWNBREAKER_LUMINOSITY: AbilityData = AbilityData {
         V::plain("triggered_by_celestial_hammer", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`DAWNBREAKER_LUMINOSITY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DawnbreakerLuminosityValues {
+    /// `attack_count`.
+    pub attack_count: Lv,
+    /// `heal_radius`.
+    pub heal_radius: Lv,
+    /// `heal_pct`.
+    pub heal_pct: Lv,
+    /// `heal_from_creeps`.
+    pub heal_from_creeps: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `proc_cooldown`.
+    pub proc_cooldown: Lv,
+    /// `allied_healing_pct`.
+    pub allied_healing_pct: Lv,
+    /// `cooldown_reduction`.
+    pub cooldown_reduction: Lv,
+    /// `triggered_by_celestial_hammer`.
+    pub triggered_by_celestial_hammer: Lv,
+}
+
+/// The values of [`DAWNBREAKER_LUMINOSITY`].
+pub const DAWNBREAKER_LUMINOSITY_V: DawnbreakerLuminosityValues = DawnbreakerLuminosityValues {
+    attack_count: Lv::new(
+        &DAWNBREAKER_LUMINOSITY.values[0],
+        &[R::talent(
+            4,
+            "special_bonus_unique_dawnbreaker_luminosity_attack_count",
+        )],
+    ),
+    heal_radius: Lv::plain(&DAWNBREAKER_LUMINOSITY.values[1]),
+    heal_pct: Lv::plain(&DAWNBREAKER_LUMINOSITY.values[2]),
+    heal_from_creeps: Lv::plain(&DAWNBREAKER_LUMINOSITY.values[3]),
+    bonus_damage: Lv::new(
+        &DAWNBREAKER_LUMINOSITY.values[4],
+        &[R::talent(
+            1,
+            "special_bonus_unique_dawnbreaker_luminosity_crit",
+        )],
+    ),
+    proc_cooldown: Lv::plain(&DAWNBREAKER_LUMINOSITY.values[5]),
+    allied_healing_pct: Lv::plain(&DAWNBREAKER_LUMINOSITY.values[6]),
+    cooldown_reduction: Lv::plain(&DAWNBREAKER_LUMINOSITY.values[7]),
+    triggered_by_celestial_hammer: Lv::plain(&DAWNBREAKER_LUMINOSITY.values[8]),
 };
 
 pub const DAWNBREAKER_CONVERGE: AbilityData = AbilityData {
@@ -308,6 +549,28 @@ pub const DAWNBREAKER_BREAK_OF_DAWN: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`DAWNBREAKER_BREAK_OF_DAWN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DawnbreakerBreakOfDawnValues {
+    /// `day_threshold`.
+    pub day_threshold: Lv,
+    /// `max_dmg_pct`.
+    pub max_dmg_pct: Lv,
+    /// `max_vision_pct`.
+    pub max_vision_pct: Lv,
+    /// `heal_amp`.
+    pub heal_amp: Lv,
+}
+
+/// The values of [`DAWNBREAKER_BREAK_OF_DAWN`].
+pub const DAWNBREAKER_BREAK_OF_DAWN_V: DawnbreakerBreakOfDawnValues =
+    DawnbreakerBreakOfDawnValues {
+        day_threshold: Lv::plain(&DAWNBREAKER_BREAK_OF_DAWN.values[0]),
+        max_dmg_pct: Lv::new(&DAWNBREAKER_BREAK_OF_DAWN.values[1], &[R::HeroLevel]),
+        max_vision_pct: Lv::plain(&DAWNBREAKER_BREAK_OF_DAWN.values[2]),
+        heal_amp: Lv::new(&DAWNBREAKER_BREAK_OF_DAWN.values[3], &[R::Scepter]),
+    };
 
 pub const DAWNBREAKER_SOLAR_GUARDIAN: AbilityData = AbilityData {
     key: "dawnbreaker_solar_guardian",
@@ -380,6 +643,73 @@ pub const DAWNBREAKER_SOLAR_GUARDIAN: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`DAWNBREAKER_SOLAR_GUARDIAN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct DawnbreakerSolarGuardianValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `scepter_aura_duration`.
+    pub scepter_aura_duration: Lv,
+    /// `miss_rate`.
+    pub miss_rate: Lv,
+    /// `base_heal`.
+    pub base_heal: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `base_damage`.
+    pub base_damage: Lv,
+    /// `pulse_interval`.
+    pub pulse_interval: Lv,
+    /// `land_damage`.
+    pub land_damage: Lv,
+    /// `land_stun_duration`.
+    pub land_stun_duration: Lv,
+    /// `max_offset_distance`.
+    pub max_offset_distance: Lv,
+    /// `scepter_channel_time`.
+    pub scepter_channel_time: Lv,
+    /// `airtime_scepter_bonus`.
+    pub airtime_scepter_bonus: Lv,
+    /// `airtime_scepter_movement_speed`.
+    pub airtime_scepter_movement_speed: Lv,
+    /// `airtime_duration`.
+    pub airtime_duration: Lv,
+    /// `daytime_duration`.
+    pub daytime_duration: Lv,
+}
+
+/// The values of [`DAWNBREAKER_SOLAR_GUARDIAN`].
+pub const DAWNBREAKER_SOLAR_GUARDIAN_V: DawnbreakerSolarGuardianValues =
+    DawnbreakerSolarGuardianValues {
+        ability_cooldown: Lv::new(
+            &DAWNBREAKER_SOLAR_GUARDIAN.values[0],
+            &[R::talent(
+                2,
+                "special_bonus_unique_dawnbreaker_solar_guardian_cooldown",
+            )],
+        ),
+        scepter_aura_duration: Lv::new(&DAWNBREAKER_SOLAR_GUARDIAN.values[1], &[R::Scepter]),
+        miss_rate: Lv::new(&DAWNBREAKER_SOLAR_GUARDIAN.values[2], &[R::Scepter]),
+        base_heal: Lv::plain(&DAWNBREAKER_SOLAR_GUARDIAN.values[3]),
+        radius: Lv::new(
+            &DAWNBREAKER_SOLAR_GUARDIAN.values[4],
+            &[R::talent(
+                5,
+                "special_bonus_unique_dawnbreaker_solar_guardian_radius",
+            )],
+        ),
+        base_damage: Lv::plain(&DAWNBREAKER_SOLAR_GUARDIAN.values[5]),
+        pulse_interval: Lv::plain(&DAWNBREAKER_SOLAR_GUARDIAN.values[6]),
+        land_damage: Lv::plain(&DAWNBREAKER_SOLAR_GUARDIAN.values[7]),
+        land_stun_duration: Lv::plain(&DAWNBREAKER_SOLAR_GUARDIAN.values[8]),
+        max_offset_distance: Lv::plain(&DAWNBREAKER_SOLAR_GUARDIAN.values[9]),
+        scepter_channel_time: Lv::new(&DAWNBREAKER_SOLAR_GUARDIAN.values[10], &[R::Scepter]),
+        airtime_scepter_bonus: Lv::new(&DAWNBREAKER_SOLAR_GUARDIAN.values[11], &[R::Scepter]),
+        airtime_scepter_movement_speed: Lv::plain(&DAWNBREAKER_SOLAR_GUARDIAN.values[12]),
+        airtime_duration: Lv::plain(&DAWNBREAKER_SOLAR_GUARDIAN.values[13]),
+        daytime_duration: Lv::plain(&DAWNBREAKER_SOLAR_GUARDIAN.values[14]),
+    };
 
 pub const DAWNBREAKER_LAND: AbilityData = AbilityData {
     key: "dawnbreaker_land",

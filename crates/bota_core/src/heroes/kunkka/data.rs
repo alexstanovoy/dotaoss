@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_KUNKKA: HeroData = HeroData {
@@ -110,6 +110,51 @@ pub const KUNKKA_TORRENT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`KUNKKA_TORRENT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct KunkkaTorrentValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `movespeed_bonus`.
+    pub movespeed_bonus: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `delay`.
+    pub delay: Lv,
+    /// `torrent_damage`.
+    pub torrent_damage: Lv,
+    /// `percent_instant`.
+    pub percent_instant: Lv,
+    /// `damage_tick_interval`.
+    pub damage_tick_interval: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`KUNKKA_TORRENT`].
+pub const KUNKKA_TORRENT_V: KunkkaTorrentValues = KunkkaTorrentValues {
+    radius: Lv::plain(&KUNKKA_TORRENT.values[0]),
+    movespeed_bonus: Lv::plain(&KUNKKA_TORRENT.values[1]),
+    slow_duration: Lv::plain(&KUNKKA_TORRENT.values[2]),
+    stun_duration: Lv::new(
+        &KUNKKA_TORRENT.values[3],
+        &[R::talent(3, "special_bonus_unique_kunkka_7")],
+    ),
+    delay: Lv::plain(&KUNKKA_TORRENT.values[4]),
+    torrent_damage: Lv::new(
+        &KUNKKA_TORRENT.values[5],
+        &[R::talent(3, "special_bonus_unique_kunkka_7")],
+    ),
+    percent_instant: Lv::plain(&KUNKKA_TORRENT.values[6]),
+    damage_tick_interval: Lv::plain(&KUNKKA_TORRENT.values[7]),
+    ability_cooldown: Lv::new(
+        &KUNKKA_TORRENT.values[8],
+        &[R::talent(5, "special_bonus_unique_kunkka_torrent_cooldown")],
+    ),
+};
+
 pub const KUNKKA_TIDEBRINGER: AbilityData = AbilityData {
     key: "kunkka_tidebringer",
     behavior: B::UNIT_TARGET.and(B::AUTOCAST).and(B::ATTACK),
@@ -193,6 +238,87 @@ pub const KUNKKA_TIDEBRINGER: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`KUNKKA_TIDEBRINGER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct KunkkaTidebringerValues {
+    /// `cleave_starting_width`.
+    pub cleave_starting_width: Lv,
+    /// `cleave_ending_width`.
+    pub cleave_ending_width: Lv,
+    /// `cleave_distance`.
+    pub cleave_distance: Lv,
+    /// `damage_bonus`.
+    pub damage_bonus: Lv,
+    /// `cleave_damage`.
+    pub cleave_damage: Lv,
+    /// `movespeed_slow`.
+    pub movespeed_slow: Lv,
+    /// `movespeed_slow_duration`.
+    pub movespeed_slow_duration: Lv,
+    /// `cooldown_reduction_per_hero_hit`.
+    pub cooldown_reduction_per_hero_hit: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+    /// `pierces_armor`.
+    pub pierces_armor: Lv,
+}
+
+/// The values of [`KUNKKA_TIDEBRINGER`].
+pub const KUNKKA_TIDEBRINGER_V: KunkkaTidebringerValues = KunkkaTidebringerValues {
+    cleave_starting_width: Lv::plain(&KUNKKA_TIDEBRINGER.values[0]),
+    cleave_ending_width: Lv::plain(&KUNKKA_TIDEBRINGER.values[1]),
+    cleave_distance: Lv::plain(&KUNKKA_TIDEBRINGER.values[2]),
+    damage_bonus: Lv::new(
+        &KUNKKA_TIDEBRINGER.values[3],
+        &[R::talent(2, "special_bonus_unique_kunkka_2")],
+    ),
+    cleave_damage: Lv::new(
+        &KUNKKA_TIDEBRINGER.values[4],
+        &[R::talent(4, "special_bonus_unique_kunkka_4")],
+    ),
+    movespeed_slow: Lv::new(
+        &KUNKKA_TIDEBRINGER.values[5],
+        &[R::talent(0, "special_bonus_unique_kunkka_tidebringer_slow")],
+    ),
+    movespeed_slow_duration: Lv::new(
+        &KUNKKA_TIDEBRINGER.values[6],
+        &[R::talent(0, "special_bonus_unique_kunkka_tidebringer_slow")],
+    ),
+    cooldown_reduction_per_hero_hit: Lv::plain(&KUNKKA_TIDEBRINGER.values[7]),
+    ability_cooldown: Lv::new(
+        &KUNKKA_TIDEBRINGER.values[8],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_kunkka_tidebringer_charges",
+        )],
+    ),
+    ability_charges: Lv::new(
+        &KUNKKA_TIDEBRINGER.values[9],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_kunkka_tidebringer_charges",
+        )],
+    ),
+    ability_charge_restore_time: Lv::new(
+        &KUNKKA_TIDEBRINGER.values[10],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_kunkka_tidebringer_charges",
+        )],
+    ),
+    pierces_armor: Lv::new(
+        &KUNKKA_TIDEBRINGER.values[11],
+        &[R::talent(
+            6,
+            "special_bonus_unique_kunkka_tidebringer_armor_pierce",
+        )],
+    ),
+};
+
 pub const KUNKKA_X_MARKS_THE_SPOT: AbilityData = AbilityData {
     key: "kunkka_x_marks_the_spot",
     behavior: B::UNIT_TARGET.and(B::IGNORE_BACKSWING),
@@ -234,6 +360,48 @@ pub const KUNKKA_X_MARKS_THE_SPOT: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`KUNKKA_X_MARKS_THE_SPOT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct KunkkaXMarksTheSpotValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `allied_duration`.
+    pub allied_duration: Lv,
+    /// `fow_range`.
+    pub fow_range: Lv,
+    /// `fow_duration`.
+    pub fow_duration: Lv,
+    /// `ally_ms`.
+    pub ally_ms: Lv,
+    /// `ally_armor`.
+    pub ally_armor: Lv,
+    /// `rum_allies_radius`.
+    pub rum_allies_radius: Lv,
+    /// `buff_duration`.
+    pub buff_duration: Lv,
+    /// `movespeed_bonus`.
+    pub movespeed_bonus: Lv,
+    /// `ghostship_absorb`.
+    pub ghostship_absorb: Lv,
+}
+
+/// The values of [`KUNKKA_X_MARKS_THE_SPOT`].
+pub const KUNKKA_X_MARKS_THE_SPOT_V: KunkkaXMarksTheSpotValues = KunkkaXMarksTheSpotValues {
+    duration: Lv::plain(&KUNKKA_X_MARKS_THE_SPOT.values[0]),
+    allied_duration: Lv::plain(&KUNKKA_X_MARKS_THE_SPOT.values[1]),
+    fow_range: Lv::plain(&KUNKKA_X_MARKS_THE_SPOT.values[2]),
+    fow_duration: Lv::plain(&KUNKKA_X_MARKS_THE_SPOT.values[3]),
+    ally_ms: Lv::plain(&KUNKKA_X_MARKS_THE_SPOT.values[4]),
+    ally_armor: Lv::plain(&KUNKKA_X_MARKS_THE_SPOT.values[5]),
+    rum_allies_radius: Lv::plain(&KUNKKA_X_MARKS_THE_SPOT.values[6]),
+    buff_duration: Lv::plain(&KUNKKA_X_MARKS_THE_SPOT.values[7]),
+    movespeed_bonus: Lv::plain(&KUNKKA_X_MARKS_THE_SPOT.values[8]),
+    ghostship_absorb: Lv::new(
+        &KUNKKA_X_MARKS_THE_SPOT.values[9],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_kunkka_rum")],
+    ),
 };
 
 pub const KUNKKA_ADMIRALS_RUM: AbilityData = AbilityData {
@@ -284,6 +452,36 @@ pub const KUNKKA_ADMIRALS_RUM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`KUNKKA_ADMIRALS_RUM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct KunkkaAdmiralsRumValues {
+    /// `damage_threshold`.
+    pub damage_threshold: Lv,
+    /// `ghostship_absorb`.
+    pub ghostship_absorb: Lv,
+    /// `buff_duration`.
+    pub buff_duration: Lv,
+    /// `movespeed_bonus`.
+    pub movespeed_bonus: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`KUNKKA_ADMIRALS_RUM`].
+pub const KUNKKA_ADMIRALS_RUM_V: KunkkaAdmiralsRumValues = KunkkaAdmiralsRumValues {
+    damage_threshold: Lv::plain(&KUNKKA_ADMIRALS_RUM.values[0]),
+    ghostship_absorb: Lv::new(
+        &KUNKKA_ADMIRALS_RUM.values[1],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_kunkka_rum")],
+    ),
+    buff_duration: Lv::new(
+        &KUNKKA_ADMIRALS_RUM.values[2],
+        &[R::talent(1, "special_bonus_unique_kunkka_rum_duration")],
+    ),
+    movespeed_bonus: Lv::new(&KUNKKA_ADMIRALS_RUM.values[3], &[R::HeroLevel]),
+    ability_cooldown: Lv::new(&KUNKKA_ADMIRALS_RUM.values[4], &[R::HeroLevel]),
+};
+
 pub const KUNKKA_TIDAL_WAVE: AbilityData = AbilityData {
     key: "kunkka_tidal_wave",
     behavior: B::POINT.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
@@ -306,6 +504,33 @@ pub const KUNKKA_TIDAL_WAVE: AbilityData = AbilityData {
         V::plain("knockback_distance", &[D::of("600")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`KUNKKA_TIDAL_WAVE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct KunkkaTidalWaveValues {
+    /// `speed`.
+    pub speed: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `wave_distance_tooltip`.
+    pub wave_distance_tooltip: Lv,
+    /// `knockback_distance`.
+    pub knockback_distance: Lv,
+}
+
+/// The values of [`KUNKKA_TIDAL_WAVE`].
+pub const KUNKKA_TIDAL_WAVE_V: KunkkaTidalWaveValues = KunkkaTidalWaveValues {
+    speed: Lv::plain(&KUNKKA_TIDAL_WAVE.values[0]),
+    radius: Lv::plain(&KUNKKA_TIDAL_WAVE.values[1]),
+    damage: Lv::plain(&KUNKKA_TIDAL_WAVE.values[2]),
+    duration: Lv::plain(&KUNKKA_TIDAL_WAVE.values[3]),
+    wave_distance_tooltip: Lv::plain(&KUNKKA_TIDAL_WAVE.values[4]),
+    knockback_distance: Lv::plain(&KUNKKA_TIDAL_WAVE.values[5]),
 };
 
 pub const KUNKKA_GHOSTSHIP: AbilityData = AbilityData {
@@ -385,6 +610,81 @@ pub const KUNKKA_GHOSTSHIP: AbilityData = AbilityData {
         V::plain("AbilityDamage", &[D::of("350"), D::of("450"), D::of("550")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`KUNKKA_GHOSTSHIP`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct KunkkaGhostshipValues {
+    /// `tooltip_delay`.
+    pub tooltip_delay: Lv,
+    /// `ghostship_distance`.
+    pub ghostship_distance: Lv,
+    /// `ghostship_width`.
+    pub ghostship_width: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `ghostship_speed`.
+    pub ghostship_speed: Lv,
+    /// `rum_factor`.
+    pub rum_factor: Lv,
+    /// `fleet_interval`.
+    pub fleet_interval: Lv,
+    /// `fleet_count`.
+    pub fleet_count: Lv,
+    /// `fire_cannons`.
+    pub fire_cannons: Lv,
+    /// `cannon_ball_damage_pct`.
+    pub cannon_ball_damage_pct: Lv,
+    /// `cannon_ball_distance`.
+    pub cannon_ball_distance: Lv,
+    /// `cannon_ball_speed`.
+    pub cannon_ball_speed: Lv,
+    /// `cannon_count`.
+    pub cannon_count: Lv,
+    /// `cannon_ball_radius`.
+    pub cannon_ball_radius: Lv,
+    /// `num_cannon_volleys`.
+    pub num_cannon_volleys: Lv,
+    /// `cannon_fire_interval`.
+    pub cannon_fire_interval: Lv,
+    /// `forward_cannon_count`.
+    pub forward_cannon_count: Lv,
+    /// `base_cannon_rotation`.
+    pub base_cannon_rotation: Lv,
+    /// `rotation_per_cannon`.
+    pub rotation_per_cannon: Lv,
+    /// `initial_cannon_offset`.
+    pub initial_cannon_offset: Lv,
+    /// `distance_between_cannons`.
+    pub distance_between_cannons: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+}
+
+/// The values of [`KUNKKA_GHOSTSHIP`].
+pub const KUNKKA_GHOSTSHIP_V: KunkkaGhostshipValues = KunkkaGhostshipValues {
+    tooltip_delay: Lv::plain(&KUNKKA_GHOSTSHIP.values[0]),
+    ghostship_distance: Lv::plain(&KUNKKA_GHOSTSHIP.values[1]),
+    ghostship_width: Lv::plain(&KUNKKA_GHOSTSHIP.values[2]),
+    stun_duration: Lv::plain(&KUNKKA_GHOSTSHIP.values[3]),
+    ghostship_speed: Lv::plain(&KUNKKA_GHOSTSHIP.values[4]),
+    rum_factor: Lv::plain(&KUNKKA_GHOSTSHIP.values[5]),
+    fleet_interval: Lv::new(&KUNKKA_GHOSTSHIP.values[6], &[R::Scepter]),
+    fleet_count: Lv::new(&KUNKKA_GHOSTSHIP.values[7], &[R::Scepter]),
+    fire_cannons: Lv::new(&KUNKKA_GHOSTSHIP.values[8], &[R::Scepter]),
+    cannon_ball_damage_pct: Lv::new(&KUNKKA_GHOSTSHIP.values[9], &[R::Scepter]),
+    cannon_ball_distance: Lv::new(&KUNKKA_GHOSTSHIP.values[10], &[R::Scepter]),
+    cannon_ball_speed: Lv::new(&KUNKKA_GHOSTSHIP.values[11], &[R::Scepter]),
+    cannon_count: Lv::new(&KUNKKA_GHOSTSHIP.values[12], &[R::Scepter]),
+    cannon_ball_radius: Lv::new(&KUNKKA_GHOSTSHIP.values[13], &[R::Scepter]),
+    num_cannon_volleys: Lv::plain(&KUNKKA_GHOSTSHIP.values[14]),
+    cannon_fire_interval: Lv::new(&KUNKKA_GHOSTSHIP.values[15], &[R::Scepter]),
+    forward_cannon_count: Lv::new(&KUNKKA_GHOSTSHIP.values[16], &[R::Scepter]),
+    base_cannon_rotation: Lv::plain(&KUNKKA_GHOSTSHIP.values[17]),
+    rotation_per_cannon: Lv::plain(&KUNKKA_GHOSTSHIP.values[18]),
+    initial_cannon_offset: Lv::plain(&KUNKKA_GHOSTSHIP.values[19]),
+    distance_between_cannons: Lv::plain(&KUNKKA_GHOSTSHIP.values[20]),
+    ability_damage: Lv::plain(&KUNKKA_GHOSTSHIP.values[21]),
 };
 
 pub const KUNKKA_RETURN: AbilityData = AbilityData {

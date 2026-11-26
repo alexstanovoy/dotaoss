@@ -7,8 +7,8 @@
 use bota_proto::DamageKind;
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_SAND_KING: HeroData = HeroData {
@@ -123,6 +123,48 @@ pub const SANDKING_BURROWSTRIKE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SANDKING_BURROWSTRIKE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SandkingBurrowstrikeValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `burrow_width`.
+    pub burrow_width: Lv,
+    /// `burrow_duration`.
+    pub burrow_duration: Lv,
+    /// `burrow_speed`.
+    pub burrow_speed: Lv,
+    /// `burrow_anim_time`.
+    pub burrow_anim_time: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `spine_radius`.
+    pub spine_radius: Lv,
+    /// `spine_duration`.
+    pub spine_duration: Lv,
+    /// `spine_damage_pct`.
+    pub spine_damage_pct: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+}
+
+/// The values of [`SANDKING_BURROWSTRIKE`].
+pub const SANDKING_BURROWSTRIKE_V: SandkingBurrowstrikeValues = SandkingBurrowstrikeValues {
+    ability_cooldown: Lv::new(
+        &SANDKING_BURROWSTRIKE.values[0],
+        &[R::talent(5, "special_bonus_unique_sand_king_7")],
+    ),
+    burrow_width: Lv::plain(&SANDKING_BURROWSTRIKE.values[1]),
+    burrow_duration: Lv::plain(&SANDKING_BURROWSTRIKE.values[2]),
+    burrow_speed: Lv::new(&SANDKING_BURROWSTRIKE.values[3], &[R::Scepter]),
+    burrow_anim_time: Lv::plain(&SANDKING_BURROWSTRIKE.values[4]),
+    ability_cast_range: Lv::new(&SANDKING_BURROWSTRIKE.values[5], &[R::Scepter]),
+    spine_radius: Lv::new(&SANDKING_BURROWSTRIKE.values[6], &[R::Scepter]),
+    spine_duration: Lv::new(&SANDKING_BURROWSTRIKE.values[7], &[R::Scepter]),
+    spine_damage_pct: Lv::new(&SANDKING_BURROWSTRIKE.values[8], &[R::Scepter]),
+    ability_damage: Lv::plain(&SANDKING_BURROWSTRIKE.values[9]),
+};
+
 pub const SANDKING_SAND_STORM: AbilityData = AbilityData {
     key: "sandking_sand_storm",
     behavior: B::NO_TARGET.and(B::DONT_RESUME_ATTACK),
@@ -176,6 +218,45 @@ pub const SANDKING_SAND_STORM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SANDKING_SAND_STORM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SandkingSandStormValues {
+    /// `damage_tick_rate`.
+    pub damage_tick_rate: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+    /// `sand_storm_radius`.
+    pub sand_storm_radius: Lv,
+    /// `sand_storm_damage`.
+    pub sand_storm_damage: Lv,
+    /// `fade_delay`.
+    pub fade_delay: Lv,
+    /// `blind_pct`.
+    pub blind_pct: Lv,
+    /// `sand_storm_slow`.
+    pub sand_storm_slow: Lv,
+}
+
+/// The values of [`SANDKING_SAND_STORM`].
+pub const SANDKING_SAND_STORM_V: SandkingSandStormValues = SandkingSandStormValues {
+    damage_tick_rate: Lv::plain(&SANDKING_SAND_STORM.values[0]),
+    ability_duration: Lv::plain(&SANDKING_SAND_STORM.values[1]),
+    sand_storm_radius: Lv::plain(&SANDKING_SAND_STORM.values[2]),
+    sand_storm_damage: Lv::new(
+        &SANDKING_SAND_STORM.values[3],
+        &[R::talent(3, "special_bonus_unique_sand_king_2")],
+    ),
+    fade_delay: Lv::plain(&SANDKING_SAND_STORM.values[4]),
+    blind_pct: Lv::new(
+        &SANDKING_SAND_STORM.values[5],
+        &[R::talent(6, "special_bonus_unique_sand_king_4")],
+    ),
+    sand_storm_slow: Lv::new(
+        &SANDKING_SAND_STORM.values[6],
+        &[R::talent(6, "special_bonus_unique_sand_king_4")],
+    ),
+};
+
 pub const SANDKING_SCORPION_STRIKE: AbilityData = AbilityData {
     key: "sandking_scorpion_strike",
     behavior: B::POINT.and(B::IGNORE_BACKSWING).and(B::AOE),
@@ -218,6 +299,51 @@ pub const SANDKING_SCORPION_STRIKE: AbilityData = AbilityData {
         V::plain("potency", &[D::of("60")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SANDKING_SCORPION_STRIKE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SandkingScorpionStrikeValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `inner_radius`.
+    pub inner_radius: Lv,
+    /// `inner_radius_bonus_damage_pct`.
+    pub inner_radius_bonus_damage_pct: Lv,
+    /// `inner_radius_procs_caustic`.
+    pub inner_radius_procs_caustic: Lv,
+    /// `attack_damage`.
+    pub attack_damage: Lv,
+    /// `debuff_duration`.
+    pub debuff_duration: Lv,
+    /// `strike_slow`.
+    pub strike_slow: Lv,
+    /// `caustic_damage_pct`.
+    pub caustic_damage_pct: Lv,
+    /// `potency`.
+    pub potency: Lv,
+}
+
+/// The values of [`SANDKING_SCORPION_STRIKE`].
+pub const SANDKING_SCORPION_STRIKE_V: SandkingScorpionStrikeValues = SandkingScorpionStrikeValues {
+    radius: Lv::plain(&SANDKING_SCORPION_STRIKE.values[0]),
+    inner_radius: Lv::plain(&SANDKING_SCORPION_STRIKE.values[1]),
+    inner_radius_bonus_damage_pct: Lv::plain(&SANDKING_SCORPION_STRIKE.values[2]),
+    inner_radius_procs_caustic: Lv::plain(&SANDKING_SCORPION_STRIKE.values[3]),
+    attack_damage: Lv::new(
+        &SANDKING_SCORPION_STRIKE.values[4],
+        &[R::talent(
+            7,
+            "special_bonus_unique_sand_king_scorpion_strike_damage",
+        )],
+    ),
+    debuff_duration: Lv::plain(&SANDKING_SCORPION_STRIKE.values[5]),
+    strike_slow: Lv::new(
+        &SANDKING_SCORPION_STRIKE.values[6],
+        &[R::talent(1, "special_bonus_unique_sand_king_3")],
+    ),
+    caustic_damage_pct: Lv::plain(&SANDKING_SCORPION_STRIKE.values[7]),
+    potency: Lv::plain(&SANDKING_SCORPION_STRIKE.values[8]),
 };
 
 pub const SANDKING_CAUSTIC_FINALE: AbilityData = AbilityData {
@@ -267,6 +393,33 @@ pub const SANDKING_CAUSTIC_FINALE: AbilityData = AbilityData {
         V::plain("caustic_finale_duration", &[D::of("4.5")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SANDKING_CAUSTIC_FINALE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SandkingCausticFinaleValues {
+    /// `caustic_finale_radius`.
+    pub caustic_finale_radius: Lv,
+    /// `caustic_finale_damage_flat`.
+    pub caustic_finale_damage_flat: Lv,
+    /// `caustic_finale_damage_pct`.
+    pub caustic_finale_damage_pct: Lv,
+    /// `caustic_finale_duration`.
+    pub caustic_finale_duration: Lv,
+}
+
+/// The values of [`SANDKING_CAUSTIC_FINALE`].
+pub const SANDKING_CAUSTIC_FINALE_V: SandkingCausticFinaleValues = SandkingCausticFinaleValues {
+    caustic_finale_radius: Lv::new(
+        &SANDKING_CAUSTIC_FINALE.values[0],
+        &[R::talent(
+            0,
+            "special_bonus_unique_sand_king_caustic_finale_radius",
+        )],
+    ),
+    caustic_finale_damage_flat: Lv::new(&SANDKING_CAUSTIC_FINALE.values[1], &[R::HeroLevel]),
+    caustic_finale_damage_pct: Lv::new(&SANDKING_CAUSTIC_FINALE.values[2], &[R::HeroLevel]),
+    caustic_finale_duration: Lv::plain(&SANDKING_CAUSTIC_FINALE.values[3]),
 };
 
 pub const SANDKING_EPICENTER: AbilityData = AbilityData {
@@ -320,6 +473,57 @@ pub const SANDKING_EPICENTER: AbilityData = AbilityData {
         V::plain("AbilityDuration", &[D::of("6")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SANDKING_EPICENTER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SandkingEpicenterValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `epicenter_pulses`.
+    pub epicenter_pulses: Lv,
+    /// `epicenter_damage`.
+    pub epicenter_damage: Lv,
+    /// `epicenter_radius_base`.
+    pub epicenter_radius_base: Lv,
+    /// `epicenter_radius_increment`.
+    pub epicenter_radius_increment: Lv,
+    /// `epicenter_slow`.
+    pub epicenter_slow: Lv,
+    /// `epicenter_slow_as`.
+    pub epicenter_slow_as: Lv,
+    /// `proc_passively`.
+    pub proc_passively: Lv,
+    /// `shard_radius`.
+    pub shard_radius: Lv,
+    /// `shard_interval`.
+    pub shard_interval: Lv,
+    /// `linger_duration`.
+    pub linger_duration: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`SANDKING_EPICENTER`].
+pub const SANDKING_EPICENTER_V: SandkingEpicenterValues = SandkingEpicenterValues {
+    ability_cooldown: Lv::new(
+        &SANDKING_EPICENTER.values[0],
+        &[R::talent(2, "special_bonus_unique_sand_king_8")],
+    ),
+    epicenter_pulses: Lv::new(
+        &SANDKING_EPICENTER.values[1],
+        &[R::talent(4, "special_bonus_unique_sand_king")],
+    ),
+    epicenter_damage: Lv::plain(&SANDKING_EPICENTER.values[2]),
+    epicenter_radius_base: Lv::plain(&SANDKING_EPICENTER.values[3]),
+    epicenter_radius_increment: Lv::plain(&SANDKING_EPICENTER.values[4]),
+    epicenter_slow: Lv::plain(&SANDKING_EPICENTER.values[5]),
+    epicenter_slow_as: Lv::plain(&SANDKING_EPICENTER.values[6]),
+    proc_passively: Lv::new(&SANDKING_EPICENTER.values[7], &[R::Shard]),
+    shard_radius: Lv::new(&SANDKING_EPICENTER.values[8], &[R::Shard]),
+    shard_interval: Lv::plain(&SANDKING_EPICENTER.values[9]),
+    linger_duration: Lv::plain(&SANDKING_EPICENTER.values[10]),
+    ability_duration: Lv::plain(&SANDKING_EPICENTER.values[11]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_sand_king`.

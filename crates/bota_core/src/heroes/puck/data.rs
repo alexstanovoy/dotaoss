@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_PUCK: HeroData = HeroData {
@@ -109,6 +109,72 @@ pub const PUCK_ILLUSORY_ORB: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`PUCK_ILLUSORY_ORB`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PuckIllusoryOrbValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `max_distance`.
+    pub max_distance: Lv,
+    /// `orb_speed`.
+    pub orb_speed: Lv,
+    /// `orb_vision`.
+    pub orb_vision: Lv,
+    /// `vision_duration`.
+    pub vision_duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `warning_sound_time`.
+    pub warning_sound_time: Lv,
+    /// `curve_orb`.
+    pub curve_orb: Lv,
+    /// `curve_orb_duration_multiplier`.
+    pub curve_orb_duration_multiplier: Lv,
+    /// `curve_orb_max_acceleration`.
+    pub curve_orb_max_acceleration: Lv,
+    /// `curve_orb_pullback_bonus_launch_speed`.
+    pub curve_orb_pullback_bonus_launch_speed: Lv,
+    /// `curve_strength`.
+    pub curve_strength: Lv,
+    /// `vector_reticle_distance`.
+    pub vector_reticle_distance: Lv,
+    /// `vector_reticle_radius`.
+    pub vector_reticle_radius: Lv,
+    /// `increase_per_sec`.
+    pub increase_per_sec: Lv,
+    /// `damage_over_time_pct`.
+    pub damage_over_time_pct: Lv,
+    /// `damage_interval`.
+    pub damage_interval: Lv,
+    /// `max_orb_duration_tooltip`.
+    pub max_orb_duration_tooltip: Lv,
+}
+
+/// The values of [`PUCK_ILLUSORY_ORB`].
+pub const PUCK_ILLUSORY_ORB_V: PuckIllusoryOrbValues = PuckIllusoryOrbValues {
+    radius: Lv::plain(&PUCK_ILLUSORY_ORB.values[0]),
+    max_distance: Lv::plain(&PUCK_ILLUSORY_ORB.values[1]),
+    orb_speed: Lv::plain(&PUCK_ILLUSORY_ORB.values[2]),
+    orb_vision: Lv::plain(&PUCK_ILLUSORY_ORB.values[3]),
+    vision_duration: Lv::plain(&PUCK_ILLUSORY_ORB.values[4]),
+    damage: Lv::new(
+        &PUCK_ILLUSORY_ORB.values[5],
+        &[R::talent(1, "special_bonus_unique_puck_orb_damage")],
+    ),
+    warning_sound_time: Lv::plain(&PUCK_ILLUSORY_ORB.values[6]),
+    curve_orb: Lv::plain(&PUCK_ILLUSORY_ORB.values[7]),
+    curve_orb_duration_multiplier: Lv::plain(&PUCK_ILLUSORY_ORB.values[8]),
+    curve_orb_max_acceleration: Lv::plain(&PUCK_ILLUSORY_ORB.values[9]),
+    curve_orb_pullback_bonus_launch_speed: Lv::plain(&PUCK_ILLUSORY_ORB.values[10]),
+    curve_strength: Lv::plain(&PUCK_ILLUSORY_ORB.values[11]),
+    vector_reticle_distance: Lv::plain(&PUCK_ILLUSORY_ORB.values[12]),
+    vector_reticle_radius: Lv::plain(&PUCK_ILLUSORY_ORB.values[13]),
+    increase_per_sec: Lv::plain(&PUCK_ILLUSORY_ORB.values[14]),
+    damage_over_time_pct: Lv::plain(&PUCK_ILLUSORY_ORB.values[15]),
+    damage_interval: Lv::plain(&PUCK_ILLUSORY_ORB.values[16]),
+    max_orb_duration_tooltip: Lv::plain(&PUCK_ILLUSORY_ORB.values[17]),
+};
+
 pub const PUCK_WANING_RIFT: AbilityData = AbilityData {
     key: "puck_waning_rift",
     behavior: B::POINT.and(B::AOE),
@@ -160,6 +226,48 @@ pub const PUCK_WANING_RIFT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`PUCK_WANING_RIFT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PuckWaningRiftValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `silence_duration`.
+    pub silence_duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `max_distance`.
+    pub max_distance: Lv,
+    /// `push_pull_enabled`.
+    pub push_pull_enabled: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`PUCK_WANING_RIFT`].
+pub const PUCK_WANING_RIFT_V: PuckWaningRiftValues = PuckWaningRiftValues {
+    radius: Lv::new(
+        &PUCK_WANING_RIFT.values[0],
+        &[R::talent(6, "special_bonus_unique_puck_rift_radius")],
+    ),
+    silence_duration: Lv::new(
+        &PUCK_WANING_RIFT.values[1],
+        &[R::talent(0, "special_bonus_unique_puck_7")],
+    ),
+    damage: Lv::new(
+        &PUCK_WANING_RIFT.values[2],
+        &[R::talent(2, "special_bonus_unique_puck_6")],
+    ),
+    max_distance: Lv::new(
+        &PUCK_WANING_RIFT.values[3],
+        &[R::talent(6, "special_bonus_unique_puck_rift_radius")],
+    ),
+    push_pull_enabled: Lv::plain(&PUCK_WANING_RIFT.values[4]),
+    ability_cooldown: Lv::new(
+        &PUCK_WANING_RIFT.values[5],
+        &[R::talent(5, "special_bonus_unique_puck_2")],
+    ),
+};
+
 pub const PUCK_PHASE_SHIFT: AbilityData = AbilityData {
     key: "puck_phase_shift",
     behavior: B::NO_TARGET
@@ -199,6 +307,24 @@ pub const PUCK_PHASE_SHIFT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`PUCK_PHASE_SHIFT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PuckPhaseShiftValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `shard_attack_range_bonus`.
+    pub shard_attack_range_bonus: Lv,
+    /// `shard_bonus_damage`.
+    pub shard_bonus_damage: Lv,
+}
+
+/// The values of [`PUCK_PHASE_SHIFT`].
+pub const PUCK_PHASE_SHIFT_V: PuckPhaseShiftValues = PuckPhaseShiftValues {
+    duration: Lv::plain(&PUCK_PHASE_SHIFT.values[0]),
+    shard_attack_range_bonus: Lv::new(&PUCK_PHASE_SHIFT.values[1], &[R::Shard]),
+    shard_bonus_damage: Lv::new(&PUCK_PHASE_SHIFT.values[2], &[R::Shard]),
+};
+
 pub const PUCK_ETHEREAL_JAUNT: AbilityData = AbilityData {
     key: "puck_ethereal_jaunt",
     behavior: B::NO_TARGET
@@ -224,6 +350,24 @@ pub const PUCK_PUCKISH: AbilityData = AbilityData {
         V::plain("dodged_spell_multiplier", &[D::of("3")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`PUCK_PUCKISH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PuckPuckishValues {
+    /// `mana_and_health_restore_pct`.
+    pub mana_and_health_restore_pct: Lv,
+    /// `dodged_spell_multiplier`.
+    pub dodged_spell_multiplier: Lv,
+}
+
+/// The values of [`PUCK_PUCKISH`].
+pub const PUCK_PUCKISH_V: PuckPuckishValues = PuckPuckishValues {
+    mana_and_health_restore_pct: Lv::new(
+        &PUCK_PUCKISH.values[0],
+        &[R::talent(3, "special_bonus_unique_puck_5")],
+    ),
+    dodged_spell_multiplier: Lv::plain(&PUCK_PUCKISH.values[1]),
 };
 
 pub const PUCK_DREAM_COIL: AbilityData = AbilityData {
@@ -286,6 +430,57 @@ pub const PUCK_DREAM_COIL: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`PUCK_DREAM_COIL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PuckDreamCoilValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `coil_duration`.
+    pub coil_duration: Lv,
+    /// `coil_break_radius`.
+    pub coil_break_radius: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `coil_initial_damage`.
+    pub coil_initial_damage: Lv,
+    /// `coil_stun_duration`.
+    pub coil_stun_duration: Lv,
+    /// `coil_break_damage`.
+    pub coil_break_damage: Lv,
+    /// `coil_radius`.
+    pub coil_radius: Lv,
+    /// `coil_rapid_fire_rate`.
+    pub coil_rapid_fire_rate: Lv,
+    /// `coil_rapid_fire_z_offset`.
+    pub coil_rapid_fire_z_offset: Lv,
+    /// `attack_rate_pct`.
+    pub attack_rate_pct: Lv,
+}
+
+/// The values of [`PUCK_DREAM_COIL`].
+pub const PUCK_DREAM_COIL_V: PuckDreamCoilValues = PuckDreamCoilValues {
+    ability_cooldown: Lv::new(
+        &PUCK_DREAM_COIL.values[0],
+        &[R::talent(7, "special_bonus_unique_puck")],
+    ),
+    coil_duration: Lv::plain(&PUCK_DREAM_COIL.values[1]),
+    coil_break_radius: Lv::plain(&PUCK_DREAM_COIL.values[2]),
+    stun_duration: Lv::plain(&PUCK_DREAM_COIL.values[3]),
+    coil_initial_damage: Lv::new(
+        &PUCK_DREAM_COIL.values[4],
+        &[R::talent(4, "special_bonus_unique_puck_coil_damage")],
+    ),
+    coil_stun_duration: Lv::plain(&PUCK_DREAM_COIL.values[5]),
+    coil_break_damage: Lv::new(
+        &PUCK_DREAM_COIL.values[6],
+        &[R::talent(4, "special_bonus_unique_puck_coil_damage")],
+    ),
+    coil_radius: Lv::plain(&PUCK_DREAM_COIL.values[7]),
+    coil_rapid_fire_rate: Lv::new(&PUCK_DREAM_COIL.values[8], &[R::Scepter]),
+    coil_rapid_fire_z_offset: Lv::new(&PUCK_DREAM_COIL.values[9], &[R::Scepter]),
+    attack_rate_pct: Lv::new(&PUCK_DREAM_COIL.values[10], &[R::Scepter]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_puck`.

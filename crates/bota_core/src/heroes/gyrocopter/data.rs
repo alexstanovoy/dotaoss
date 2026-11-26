@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_GYROCOPTER: HeroData = HeroData {
@@ -89,6 +89,34 @@ pub const GYROCOPTER_ROCKET_BARRAGE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`GYROCOPTER_ROCKET_BARRAGE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct GyrocopterRocketBarrageValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `rockets_per_second`.
+    pub rockets_per_second: Lv,
+    /// `rocket_interval`.
+    pub rocket_interval: Lv,
+    /// `barrage_duration`.
+    pub barrage_duration: Lv,
+    /// `rocket_damage`.
+    pub rocket_damage: Lv,
+}
+
+/// The values of [`GYROCOPTER_ROCKET_BARRAGE`].
+pub const GYROCOPTER_ROCKET_BARRAGE_V: GyrocopterRocketBarrageValues =
+    GyrocopterRocketBarrageValues {
+        radius: Lv::plain(&GYROCOPTER_ROCKET_BARRAGE.values[0]),
+        rockets_per_second: Lv::plain(&GYROCOPTER_ROCKET_BARRAGE.values[1]),
+        rocket_interval: Lv::plain(&GYROCOPTER_ROCKET_BARRAGE.values[2]),
+        barrage_duration: Lv::plain(&GYROCOPTER_ROCKET_BARRAGE.values[3]),
+        rocket_damage: Lv::new(
+            &GYROCOPTER_ROCKET_BARRAGE.values[4],
+            &[R::talent(4, "special_bonus_unique_gyrocopter_3")],
+        ),
+    };
+
 pub const GYROCOPTER_HOMING_MISSILE: AbilityData = AbilityData {
     key: "gyrocopter_homing_missile",
     behavior: B::UNIT_TARGET.and(B::IGNORE_BACKSWING),
@@ -147,6 +175,61 @@ pub const GYROCOPTER_HOMING_MISSILE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`GYROCOPTER_HOMING_MISSILE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct GyrocopterHomingMissileValues {
+    /// `hits_to_kill_tooltip`.
+    pub hits_to_kill_tooltip: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `attack_speed_bonus_pct`.
+    pub attack_speed_bonus_pct: Lv,
+    /// `hit_damage`.
+    pub hit_damage: Lv,
+    /// `max_distance`.
+    pub max_distance: Lv,
+    /// `pre_flight_time`.
+    pub pre_flight_time: Lv,
+    /// `hits_to_kill`.
+    pub hits_to_kill: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `acceleration`.
+    pub acceleration: Lv,
+    /// `enemy_vision_time`.
+    pub enemy_vision_time: Lv,
+    /// `shard_delay`.
+    pub shard_delay: Lv,
+    /// `shard_radius`.
+    pub shard_radius: Lv,
+}
+
+/// The values of [`GYROCOPTER_HOMING_MISSILE`].
+pub const GYROCOPTER_HOMING_MISSILE_V: GyrocopterHomingMissileValues =
+    GyrocopterHomingMissileValues {
+        hits_to_kill_tooltip: Lv::plain(&GYROCOPTER_HOMING_MISSILE.values[0]),
+        stun_duration: Lv::new(
+            &GYROCOPTER_HOMING_MISSILE.values[1],
+            &[R::talent(3, "special_bonus_unique_gyrocopter_6")],
+        ),
+        attack_speed_bonus_pct: Lv::plain(&GYROCOPTER_HOMING_MISSILE.values[2]),
+        hit_damage: Lv::new(
+            &GYROCOPTER_HOMING_MISSILE.values[3],
+            &[R::talent(
+                1,
+                "special_bonus_unique_gyrocopter_homing_missile_damage",
+            )],
+        ),
+        max_distance: Lv::plain(&GYROCOPTER_HOMING_MISSILE.values[4]),
+        pre_flight_time: Lv::plain(&GYROCOPTER_HOMING_MISSILE.values[5]),
+        hits_to_kill: Lv::plain(&GYROCOPTER_HOMING_MISSILE.values[6]),
+        speed: Lv::plain(&GYROCOPTER_HOMING_MISSILE.values[7]),
+        acceleration: Lv::plain(&GYROCOPTER_HOMING_MISSILE.values[8]),
+        enemy_vision_time: Lv::plain(&GYROCOPTER_HOMING_MISSILE.values[9]),
+        shard_delay: Lv::new(&GYROCOPTER_HOMING_MISSILE.values[10], &[R::Shard]),
+        shard_radius: Lv::new(&GYROCOPTER_HOMING_MISSILE.values[11], &[R::Shard]),
+    };
+
 pub const GYROCOPTER_FLAK_CANNON: AbilityData = AbilityData {
     key: "gyrocopter_flak_cannon",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
@@ -183,6 +266,51 @@ pub const GYROCOPTER_FLAK_CANNON: AbilityData = AbilityData {
         V::plain("AbilityDuration", &[D::of("12")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`GYROCOPTER_FLAK_CANNON`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct GyrocopterFlakCannonValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `max_attacks`.
+    pub max_attacks: Lv,
+    /// `attack_effectiveness`.
+    pub attack_effectiveness: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `bonus_night_vision`.
+    pub bonus_night_vision: Lv,
+    /// `additional_targets`.
+    pub additional_targets: Lv,
+    /// `proc_attack_modifiers`.
+    pub proc_attack_modifiers: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`GYROCOPTER_FLAK_CANNON`].
+pub const GYROCOPTER_FLAK_CANNON_V: GyrocopterFlakCannonValues = GyrocopterFlakCannonValues {
+    ability_cooldown: Lv::new(
+        &GYROCOPTER_FLAK_CANNON.values[0],
+        &[R::talent(7, "special_bonus_unique_gyrocopter_1")],
+    ),
+    radius: Lv::plain(&GYROCOPTER_FLAK_CANNON.values[1]),
+    max_attacks: Lv::new(
+        &GYROCOPTER_FLAK_CANNON.values[2],
+        &[R::talent(5, "special_bonus_unique_gyrocopter_2")],
+    ),
+    attack_effectiveness: Lv::plain(&GYROCOPTER_FLAK_CANNON.values[3]),
+    projectile_speed: Lv::plain(&GYROCOPTER_FLAK_CANNON.values[4]),
+    bonus_damage: Lv::plain(&GYROCOPTER_FLAK_CANNON.values[5]),
+    bonus_night_vision: Lv::plain(&GYROCOPTER_FLAK_CANNON.values[6]),
+    additional_targets: Lv::plain(&GYROCOPTER_FLAK_CANNON.values[7]),
+    proc_attack_modifiers: Lv::plain(&GYROCOPTER_FLAK_CANNON.values[8]),
+    ability_duration: Lv::plain(&GYROCOPTER_FLAK_CANNON.values[9]),
 };
 
 pub const GYROCOPTER_AFTERBURNER: AbilityData = AbilityData {
@@ -226,6 +354,30 @@ pub const GYROCOPTER_AFTERBURNER: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`GYROCOPTER_AFTERBURNER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct GyrocopterAfterburnerValues {
+    /// `bonus_movespeed_duration`.
+    pub bonus_movespeed_duration: Lv,
+    /// `bonus_movement_speed_per_hit`.
+    pub bonus_movement_speed_per_hit: Lv,
+    /// `bonus_movement_speed_per_hit_creep`.
+    pub bonus_movement_speed_per_hit_creep: Lv,
+}
+
+/// The values of [`GYROCOPTER_AFTERBURNER`].
+pub const GYROCOPTER_AFTERBURNER_V: GyrocopterAfterburnerValues = GyrocopterAfterburnerValues {
+    bonus_movespeed_duration: Lv::new(&GYROCOPTER_AFTERBURNER.values[0], &[R::HeroLevel]),
+    bonus_movement_speed_per_hit: Lv::new(
+        &GYROCOPTER_AFTERBURNER.values[1],
+        &[R::talent(6, "special_bonus_unique_gyrocopter_4")],
+    ),
+    bonus_movement_speed_per_hit_creep: Lv::new(
+        &GYROCOPTER_AFTERBURNER.values[2],
+        &[R::talent(6, "special_bonus_unique_gyrocopter_4")],
+    ),
+};
+
 pub const GYROCOPTER_SIDE_GUNNER_SPAWN_ABILITY: AbilityData = AbilityData {
     key: "gyrocopter_side_gunner_spawn_ability",
     behavior: B::PASSIVE,
@@ -242,6 +394,25 @@ pub const GYROCOPTER_SIDE_GUNNER_SPAWN_ABILITY: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`GYROCOPTER_SIDE_GUNNER_SPAWN_ABILITY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct GyrocopterSideGunnerSpawnAbilityValues {
+    /// `double_target`.
+    pub double_target: Lv,
+    /// `sidegunner_fire_rate`.
+    pub sidegunner_fire_rate: Lv,
+    /// `attack_effectiveness`.
+    pub attack_effectiveness: Lv,
+}
+
+/// The values of [`GYROCOPTER_SIDE_GUNNER_SPAWN_ABILITY`].
+pub const GYROCOPTER_SIDE_GUNNER_SPAWN_ABILITY_V: GyrocopterSideGunnerSpawnAbilityValues =
+    GyrocopterSideGunnerSpawnAbilityValues {
+        double_target: Lv::plain(&GYROCOPTER_SIDE_GUNNER_SPAWN_ABILITY.values[0]),
+        sidegunner_fire_rate: Lv::plain(&GYROCOPTER_SIDE_GUNNER_SPAWN_ABILITY.values[1]),
+        attack_effectiveness: Lv::plain(&GYROCOPTER_SIDE_GUNNER_SPAWN_ABILITY.values[2]),
+    };
 
 pub const GYROCOPTER_CALL_DOWN: AbilityData = AbilityData {
     key: "gyrocopter_call_down",
@@ -277,6 +448,54 @@ pub const GYROCOPTER_CALL_DOWN: AbilityData = AbilityData {
         V::plain("tracking_missile_damage", &[D::of("50")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`GYROCOPTER_CALL_DOWN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct GyrocopterCallDownValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `slow`.
+    pub slow: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `tracking_strike_radius`.
+    pub tracking_strike_radius: Lv,
+    /// `missile_delay_tooltip`.
+    pub missile_delay_tooltip: Lv,
+    /// `strike_delay`.
+    pub strike_delay: Lv,
+    /// `total_strikes`.
+    pub total_strikes: Lv,
+    /// `strike_separation`.
+    pub strike_separation: Lv,
+    /// `tracking_strike_delay`.
+    pub tracking_strike_delay: Lv,
+    /// `tracking_missile_damage`.
+    pub tracking_missile_damage: Lv,
+}
+
+/// The values of [`GYROCOPTER_CALL_DOWN`].
+pub const GYROCOPTER_CALL_DOWN_V: GyrocopterCallDownValues = GyrocopterCallDownValues {
+    ability_cooldown: Lv::new(
+        &GYROCOPTER_CALL_DOWN.values[0],
+        &[R::talent(2, "special_bonus_unique_gyrocopter_5")],
+    ),
+    slow_duration: Lv::plain(&GYROCOPTER_CALL_DOWN.values[1]),
+    slow: Lv::plain(&GYROCOPTER_CALL_DOWN.values[2]),
+    damage: Lv::plain(&GYROCOPTER_CALL_DOWN.values[3]),
+    radius: Lv::plain(&GYROCOPTER_CALL_DOWN.values[4]),
+    tracking_strike_radius: Lv::plain(&GYROCOPTER_CALL_DOWN.values[5]),
+    missile_delay_tooltip: Lv::plain(&GYROCOPTER_CALL_DOWN.values[6]),
+    strike_delay: Lv::plain(&GYROCOPTER_CALL_DOWN.values[7]),
+    total_strikes: Lv::plain(&GYROCOPTER_CALL_DOWN.values[8]),
+    strike_separation: Lv::plain(&GYROCOPTER_CALL_DOWN.values[9]),
+    tracking_strike_delay: Lv::plain(&GYROCOPTER_CALL_DOWN.values[10]),
+    tracking_missile_damage: Lv::plain(&GYROCOPTER_CALL_DOWN.values[11]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_gyrocopter`.

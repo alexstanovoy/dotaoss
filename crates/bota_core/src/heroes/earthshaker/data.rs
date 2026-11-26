@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_EARTHSHAKER: HeroData = HeroData {
@@ -130,6 +130,60 @@ pub const EARTHSHAKER_FISSURE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`EARTHSHAKER_FISSURE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EarthshakerFissureValues {
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `fissure_duration`.
+    pub fissure_duration: Lv,
+    /// `fissure_radius`.
+    pub fissure_radius: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `fissure_damage`.
+    pub fissure_damage: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `shard_aftershock_stun_duration_pct`.
+    pub shard_aftershock_stun_duration_pct: Lv,
+    /// `free_pathing_linger_duration`.
+    pub free_pathing_linger_duration: Lv,
+    /// `free_pathing_application_radius`.
+    pub free_pathing_application_radius: Lv,
+    /// `fissure_max_distance_moved`.
+    pub fissure_max_distance_moved: Lv,
+    /// `free_pathing_all_allies`.
+    pub free_pathing_all_allies: Lv,
+    /// `echoes_radius`.
+    pub echoes_radius: Lv,
+    /// `echoes_damage_multiplier`.
+    pub echoes_damage_multiplier: Lv,
+}
+
+/// The values of [`EARTHSHAKER_FISSURE`].
+pub const EARTHSHAKER_FISSURE_V: EarthshakerFissureValues = EarthshakerFissureValues {
+    ability_cast_range: Lv::new(
+        &EARTHSHAKER_FISSURE.values[0],
+        &[R::talent(3, "special_bonus_unique_earthshaker_3")],
+    ),
+    fissure_duration: Lv::plain(&EARTHSHAKER_FISSURE.values[1]),
+    fissure_radius: Lv::plain(&EARTHSHAKER_FISSURE.values[2]),
+    stun_duration: Lv::plain(&EARTHSHAKER_FISSURE.values[3]),
+    fissure_damage: Lv::new(
+        &EARTHSHAKER_FISSURE.values[4],
+        &[R::talent(0, "special_bonus_unique_earthshaker_4")],
+    ),
+    ability_cooldown: Lv::new(&EARTHSHAKER_FISSURE.values[5], &[R::Shard]),
+    shard_aftershock_stun_duration_pct: Lv::new(&EARTHSHAKER_FISSURE.values[6], &[R::Shard]),
+    free_pathing_linger_duration: Lv::new(&EARTHSHAKER_FISSURE.values[7], &[R::Shard]),
+    free_pathing_application_radius: Lv::plain(&EARTHSHAKER_FISSURE.values[8]),
+    fissure_max_distance_moved: Lv::plain(&EARTHSHAKER_FISSURE.values[9]),
+    free_pathing_all_allies: Lv::plain(&EARTHSHAKER_FISSURE.values[10]),
+    echoes_radius: Lv::plain(&EARTHSHAKER_FISSURE.values[11]),
+    echoes_damage_multiplier: Lv::plain(&EARTHSHAKER_FISSURE.values[12]),
+};
+
 pub const EARTHSHAKER_ENCHANT_TOTEM: AbilityData = AbilityData {
     key: "earthshaker_enchant_totem",
     behavior: B::NO_TARGET,
@@ -196,6 +250,70 @@ pub const EARTHSHAKER_ENCHANT_TOTEM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`EARTHSHAKER_ENCHANT_TOTEM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EarthshakerEnchantTotemValues {
+    /// `totem_damage_percentage`.
+    pub totem_damage_percentage: Lv,
+    /// `distance_scepter`.
+    pub distance_scepter: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `scepter_height`.
+    pub scepter_height: Lv,
+    /// `scepter_height_arcbuffer`.
+    pub scepter_height_arcbuffer: Lv,
+    /// `scepter_acceleration_z`.
+    pub scepter_acceleration_z: Lv,
+    /// `scepter_acceleration_horizontal`.
+    pub scepter_acceleration_horizontal: Lv,
+    /// `scepter_leap_duration`.
+    pub scepter_leap_duration: Lv,
+    /// `scepter_cleave_pct`.
+    pub scepter_cleave_pct: Lv,
+    /// `scepter_cleave_starting_width`.
+    pub scepter_cleave_starting_width: Lv,
+    /// `scepter_cleave_ending_width`.
+    pub scepter_cleave_ending_width: Lv,
+    /// `scepter_cleave_distance`.
+    pub scepter_cleave_distance: Lv,
+    /// `bonus_attack_range`.
+    pub bonus_attack_range: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`EARTHSHAKER_ENCHANT_TOTEM`].
+pub const EARTHSHAKER_ENCHANT_TOTEM_V: EarthshakerEnchantTotemValues =
+    EarthshakerEnchantTotemValues {
+        totem_damage_percentage: Lv::new(
+            &EARTHSHAKER_ENCHANT_TOTEM.values[0],
+            &[R::talent(
+                4,
+                "special_bonus_unique_earthshaker_totem_damage",
+            )],
+        ),
+        distance_scepter: Lv::new(&EARTHSHAKER_ENCHANT_TOTEM.values[1], &[R::Scepter]),
+        ability_cooldown: Lv::new(
+            &EARTHSHAKER_ENCHANT_TOTEM.values[2],
+            &[R::talent(6, "special_bonus_unique_earthshaker")],
+        ),
+        scepter_height: Lv::plain(&EARTHSHAKER_ENCHANT_TOTEM.values[3]),
+        scepter_height_arcbuffer: Lv::plain(&EARTHSHAKER_ENCHANT_TOTEM.values[4]),
+        scepter_acceleration_z: Lv::plain(&EARTHSHAKER_ENCHANT_TOTEM.values[5]),
+        scepter_acceleration_horizontal: Lv::plain(&EARTHSHAKER_ENCHANT_TOTEM.values[6]),
+        scepter_leap_duration: Lv::plain(&EARTHSHAKER_ENCHANT_TOTEM.values[7]),
+        scepter_cleave_pct: Lv::new(&EARTHSHAKER_ENCHANT_TOTEM.values[8], &[R::Scepter]),
+        scepter_cleave_starting_width: Lv::new(&EARTHSHAKER_ENCHANT_TOTEM.values[9], &[R::Scepter]),
+        scepter_cleave_ending_width: Lv::new(&EARTHSHAKER_ENCHANT_TOTEM.values[10], &[R::Scepter]),
+        scepter_cleave_distance: Lv::new(&EARTHSHAKER_ENCHANT_TOTEM.values[11], &[R::Scepter]),
+        bonus_attack_range: Lv::plain(&EARTHSHAKER_ENCHANT_TOTEM.values[12]),
+        ability_damage: Lv::plain(&EARTHSHAKER_ENCHANT_TOTEM.values[13]),
+        ability_duration: Lv::plain(&EARTHSHAKER_ENCHANT_TOTEM.values[14]),
+    };
+
 pub const EARTHSHAKER_AFTERSHOCK: AbilityData = AbilityData {
     key: "earthshaker_aftershock",
     behavior: B::PASSIVE,
@@ -219,6 +337,27 @@ pub const EARTHSHAKER_AFTERSHOCK: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`EARTHSHAKER_AFTERSHOCK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EarthshakerAftershockValues {
+    /// `aftershock_range`.
+    pub aftershock_range: Lv,
+    /// `aftershock_damage`.
+    pub aftershock_damage: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`EARTHSHAKER_AFTERSHOCK`].
+pub const EARTHSHAKER_AFTERSHOCK_V: EarthshakerAftershockValues = EarthshakerAftershockValues {
+    aftershock_range: Lv::plain(&EARTHSHAKER_AFTERSHOCK.values[0]),
+    aftershock_damage: Lv::new(
+        &EARTHSHAKER_AFTERSHOCK.values[1],
+        &[R::talent(2, "special_bonus_unique_earthshaker_6")],
+    ),
+    ability_duration: Lv::plain(&EARTHSHAKER_AFTERSHOCK.values[2]),
 };
 
 pub const EARTHSHAKER_ECHO_SLAM: AbilityData = AbilityData {
@@ -257,6 +396,39 @@ pub const EARTHSHAKER_ECHO_SLAM: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`EARTHSHAKER_ECHO_SLAM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EarthshakerEchoSlamValues {
+    /// `echo_slam_damage_range`.
+    pub echo_slam_damage_range: Lv,
+    /// `echo_slam_echo_search_range`.
+    pub echo_slam_echo_search_range: Lv,
+    /// `echo_slam_echo_range`.
+    pub echo_slam_echo_range: Lv,
+    /// `echo_slam_echo_damage`.
+    pub echo_slam_echo_damage: Lv,
+    /// `echo_slam_initial_damage`.
+    pub echo_slam_initial_damage: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`EARTHSHAKER_ECHO_SLAM`].
+pub const EARTHSHAKER_ECHO_SLAM_V: EarthshakerEchoSlamValues = EarthshakerEchoSlamValues {
+    echo_slam_damage_range: Lv::plain(&EARTHSHAKER_ECHO_SLAM.values[0]),
+    echo_slam_echo_search_range: Lv::plain(&EARTHSHAKER_ECHO_SLAM.values[1]),
+    echo_slam_echo_range: Lv::plain(&EARTHSHAKER_ECHO_SLAM.values[2]),
+    echo_slam_echo_damage: Lv::new(
+        &EARTHSHAKER_ECHO_SLAM.values[3],
+        &[R::talent(5, "special_bonus_unique_earthshaker_2")],
+    ),
+    echo_slam_initial_damage: Lv::plain(&EARTHSHAKER_ECHO_SLAM.values[4]),
+    ability_cooldown: Lv::new(
+        &EARTHSHAKER_ECHO_SLAM.values[5],
+        &[R::talent(7, "special_bonus_unique_earthshaker_echo_cd")],
+    ),
 };
 
 pub const EARTHSHAKER_SLUGGER: AbilityData = AbilityData {
@@ -302,6 +474,45 @@ pub const EARTHSHAKER_SLUGGER: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`EARTHSHAKER_SLUGGER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EarthshakerSluggerValues {
+    /// `projectile_body_on_kill`.
+    pub projectile_body_on_kill: Lv,
+    /// `projectile_body_initial_impact_radius`.
+    pub projectile_body_initial_impact_radius: Lv,
+    /// `projectile_body_speed`.
+    pub projectile_body_speed: Lv,
+    /// `projectile_body_distance`.
+    pub projectile_body_distance: Lv,
+    /// `projectile_body_width_creep`.
+    pub projectile_body_width_creep: Lv,
+    /// `projectile_body_width_hero`.
+    pub projectile_body_width_hero: Lv,
+    /// `projectile_body_vision`.
+    pub projectile_body_vision: Lv,
+    /// `projectile_body_damage_creep`.
+    pub projectile_body_damage_creep: Lv,
+    /// `projectile_body_damage_hero`.
+    pub projectile_body_damage_hero: Lv,
+    /// `projectile_body_damage_additional_percent_health`.
+    pub projectile_body_damage_additional_percent_health: Lv,
+}
+
+/// The values of [`EARTHSHAKER_SLUGGER`].
+pub const EARTHSHAKER_SLUGGER_V: EarthshakerSluggerValues = EarthshakerSluggerValues {
+    projectile_body_on_kill: Lv::plain(&EARTHSHAKER_SLUGGER.values[0]),
+    projectile_body_initial_impact_radius: Lv::plain(&EARTHSHAKER_SLUGGER.values[1]),
+    projectile_body_speed: Lv::plain(&EARTHSHAKER_SLUGGER.values[2]),
+    projectile_body_distance: Lv::plain(&EARTHSHAKER_SLUGGER.values[3]),
+    projectile_body_width_creep: Lv::plain(&EARTHSHAKER_SLUGGER.values[4]),
+    projectile_body_width_hero: Lv::plain(&EARTHSHAKER_SLUGGER.values[5]),
+    projectile_body_vision: Lv::plain(&EARTHSHAKER_SLUGGER.values[6]),
+    projectile_body_damage_creep: Lv::new(&EARTHSHAKER_SLUGGER.values[7], &[R::HeroLevel]),
+    projectile_body_damage_hero: Lv::new(&EARTHSHAKER_SLUGGER.values[8], &[R::HeroLevel]),
+    projectile_body_damage_additional_percent_health: Lv::plain(&EARTHSHAKER_SLUGGER.values[9]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_earthshaker`.

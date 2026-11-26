@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_TERRORBLADE: HeroData = HeroData {
@@ -123,6 +123,57 @@ pub const TERRORBLADE_REFLECTION: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TERRORBLADE_REFLECTION`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TerrorbladeReflectionValues {
+    /// `illusion_duration`.
+    pub illusion_duration: Lv,
+    /// `illusion_outgoing_damage`.
+    pub illusion_outgoing_damage: Lv,
+    /// `illusion_effectiveness`.
+    pub illusion_effectiveness: Lv,
+    /// `illusion_outgoing_tooltip`.
+    pub illusion_outgoing_tooltip: Lv,
+    /// `move_slow`.
+    pub move_slow: Lv,
+    /// `attack_slow`.
+    pub attack_slow: Lv,
+    /// `range`.
+    pub range: Lv,
+    /// `is_global`.
+    pub is_global: Lv,
+    /// `requires_vision`.
+    pub requires_vision: Lv,
+}
+
+/// The values of [`TERRORBLADE_REFLECTION`].
+pub const TERRORBLADE_REFLECTION_V: TerrorbladeReflectionValues = TerrorbladeReflectionValues {
+    illusion_duration: Lv::new(
+        &TERRORBLADE_REFLECTION.values[0],
+        &[R::talent(1, "special_bonus_unique_terrorblade_2")],
+    ),
+    illusion_outgoing_damage: Lv::new(
+        &TERRORBLADE_REFLECTION.values[1],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_terrorblade_6")],
+    ),
+    illusion_effectiveness: Lv::plain(&TERRORBLADE_REFLECTION.values[2]),
+    illusion_outgoing_tooltip: Lv::new(
+        &TERRORBLADE_REFLECTION.values[3],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_terrorblade_6")],
+    ),
+    move_slow: Lv::new(
+        &TERRORBLADE_REFLECTION.values[4],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_terrorblade_6")],
+    ),
+    attack_slow: Lv::new(
+        &TERRORBLADE_REFLECTION.values[5],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_terrorblade_6")],
+    ),
+    range: Lv::plain(&TERRORBLADE_REFLECTION.values[6]),
+    is_global: Lv::plain(&TERRORBLADE_REFLECTION.values[7]),
+    requires_vision: Lv::plain(&TERRORBLADE_REFLECTION.values[8]),
+};
+
 pub const TERRORBLADE_CONJURE_IMAGE: AbilityData = AbilityData {
     key: "terrorblade_conjure_image",
     behavior: B::NO_TARGET,
@@ -162,6 +213,49 @@ pub const TERRORBLADE_CONJURE_IMAGE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`TERRORBLADE_CONJURE_IMAGE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TerrorbladeConjureImageValues {
+    /// `illusion_duration`.
+    pub illusion_duration: Lv,
+    /// `illusion_outgoing_damage`.
+    pub illusion_outgoing_damage: Lv,
+    /// `illusion_outgoing_tooltip`.
+    pub illusion_outgoing_tooltip: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `illusion_incoming_damage`.
+    pub illusion_incoming_damage: Lv,
+    /// `illusion_incoming_damage_total_tooltip`.
+    pub illusion_incoming_damage_total_tooltip: Lv,
+    /// `strong_illusion`.
+    pub strong_illusion: Lv,
+    /// `show_particle_effect`.
+    pub show_particle_effect: Lv,
+    /// `appear_as_illusion`.
+    pub appear_as_illusion: Lv,
+}
+
+/// The values of [`TERRORBLADE_CONJURE_IMAGE`].
+pub const TERRORBLADE_CONJURE_IMAGE_V: TerrorbladeConjureImageValues =
+    TerrorbladeConjureImageValues {
+        illusion_duration: Lv::new(
+            &TERRORBLADE_CONJURE_IMAGE.values[0],
+            &[R::talent(4, "special_bonus_unique_terrorblade_5")],
+        ),
+        illusion_outgoing_damage: Lv::plain(&TERRORBLADE_CONJURE_IMAGE.values[1]),
+        illusion_outgoing_tooltip: Lv::plain(&TERRORBLADE_CONJURE_IMAGE.values[2]),
+        ability_cooldown: Lv::new(
+            &TERRORBLADE_CONJURE_IMAGE.values[3],
+            &[R::talent(0, "special_bonus_unique_terrorblade_4")],
+        ),
+        illusion_incoming_damage: Lv::plain(&TERRORBLADE_CONJURE_IMAGE.values[4]),
+        illusion_incoming_damage_total_tooltip: Lv::plain(&TERRORBLADE_CONJURE_IMAGE.values[5]),
+        strong_illusion: Lv::plain(&TERRORBLADE_CONJURE_IMAGE.values[6]),
+        show_particle_effect: Lv::plain(&TERRORBLADE_CONJURE_IMAGE.values[7]),
+        appear_as_illusion: Lv::plain(&TERRORBLADE_CONJURE_IMAGE.values[8]),
+    };
 
 pub const TERRORBLADE_METAMORPHOSIS: AbilityData = AbilityData {
     key: "terrorblade_metamorphosis",
@@ -212,6 +306,52 @@ pub const TERRORBLADE_METAMORPHOSIS: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TERRORBLADE_METAMORPHOSIS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TerrorbladeMetamorphosisValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `transformation_time`.
+    pub transformation_time: Lv,
+    /// `base_attack_time`.
+    pub base_attack_time: Lv,
+    /// `bonus_range`.
+    pub bonus_range: Lv,
+    /// `tooltip_attack_range`.
+    pub tooltip_attack_range: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `speed_loss`.
+    pub speed_loss: Lv,
+    /// `metamorph_aura_tooltip`.
+    pub metamorph_aura_tooltip: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`TERRORBLADE_METAMORPHOSIS`].
+pub const TERRORBLADE_METAMORPHOSIS_V: TerrorbladeMetamorphosisValues =
+    TerrorbladeMetamorphosisValues {
+        duration: Lv::new(
+            &TERRORBLADE_METAMORPHOSIS.values[0],
+            &[R::talent(6, "special_bonus_unique_terrorblade_3")],
+        ),
+        transformation_time: Lv::plain(&TERRORBLADE_METAMORPHOSIS.values[1]),
+        base_attack_time: Lv::plain(&TERRORBLADE_METAMORPHOSIS.values[2]),
+        bonus_range: Lv::plain(&TERRORBLADE_METAMORPHOSIS.values[3]),
+        tooltip_attack_range: Lv::plain(&TERRORBLADE_METAMORPHOSIS.values[4]),
+        bonus_damage: Lv::plain(&TERRORBLADE_METAMORPHOSIS.values[5]),
+        speed_loss: Lv::plain(&TERRORBLADE_METAMORPHOSIS.values[6]),
+        metamorph_aura_tooltip: Lv::plain(&TERRORBLADE_METAMORPHOSIS.values[7]),
+        ability_cooldown: Lv::new(
+            &TERRORBLADE_METAMORPHOSIS.values[8],
+            &[R::talent(
+                3,
+                "special_bonus_unique_terrorblade_metamorphosis_cooldown",
+            )],
+        ),
+    };
+
 pub const TERRORBLADE_DEMON_ZEAL: AbilityData = AbilityData {
     key: "terrorblade_demon_zeal",
     behavior: B::NO_TARGET.and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
@@ -232,6 +372,36 @@ pub const TERRORBLADE_DEMON_ZEAL: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TERRORBLADE_DEMON_ZEAL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TerrorbladeDemonZealValues {
+    /// `berserk_bonus_attack_speed`.
+    pub berserk_bonus_attack_speed: Lv,
+    /// `berserk_bonus_movement_speed`.
+    pub berserk_bonus_movement_speed: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `hp_regen`.
+    pub hp_regen: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `health_cost_pct`.
+    pub health_cost_pct: Lv,
+    /// `reflection_pct`.
+    pub reflection_pct: Lv,
+}
+
+/// The values of [`TERRORBLADE_DEMON_ZEAL`].
+pub const TERRORBLADE_DEMON_ZEAL_V: TerrorbladeDemonZealValues = TerrorbladeDemonZealValues {
+    berserk_bonus_attack_speed: Lv::plain(&TERRORBLADE_DEMON_ZEAL.values[0]),
+    berserk_bonus_movement_speed: Lv::plain(&TERRORBLADE_DEMON_ZEAL.values[1]),
+    duration: Lv::plain(&TERRORBLADE_DEMON_ZEAL.values[2]),
+    hp_regen: Lv::plain(&TERRORBLADE_DEMON_ZEAL.values[3]),
+    radius: Lv::plain(&TERRORBLADE_DEMON_ZEAL.values[4]),
+    health_cost_pct: Lv::plain(&TERRORBLADE_DEMON_ZEAL.values[5]),
+    reflection_pct: Lv::plain(&TERRORBLADE_DEMON_ZEAL.values[6]),
+};
+
 pub const TERRORBLADE_TERROR_WAVE: AbilityData = AbilityData {
     key: "terrorblade_terror_wave",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
@@ -250,6 +420,33 @@ pub const TERRORBLADE_TERROR_WAVE: AbilityData = AbilityData {
         V::plain("scepter_meta_duration", &[D::of("15")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`TERRORBLADE_TERROR_WAVE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TerrorbladeTerrorWaveValues {
+    /// `fear_duration`.
+    pub fear_duration: Lv,
+    /// `scepter_radius`.
+    pub scepter_radius: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `scepter_speed`.
+    pub scepter_speed: Lv,
+    /// `scepter_spawn_delay`.
+    pub scepter_spawn_delay: Lv,
+    /// `scepter_meta_duration`.
+    pub scepter_meta_duration: Lv,
+}
+
+/// The values of [`TERRORBLADE_TERROR_WAVE`].
+pub const TERRORBLADE_TERROR_WAVE_V: TerrorbladeTerrorWaveValues = TerrorbladeTerrorWaveValues {
+    fear_duration: Lv::plain(&TERRORBLADE_TERROR_WAVE.values[0]),
+    scepter_radius: Lv::plain(&TERRORBLADE_TERROR_WAVE.values[1]),
+    damage: Lv::plain(&TERRORBLADE_TERROR_WAVE.values[2]),
+    scepter_speed: Lv::plain(&TERRORBLADE_TERROR_WAVE.values[3]),
+    scepter_spawn_delay: Lv::plain(&TERRORBLADE_TERROR_WAVE.values[4]),
+    scepter_meta_duration: Lv::plain(&TERRORBLADE_TERROR_WAVE.values[5]),
 };
 
 pub const TERRORBLADE_SUNDER: AbilityData = AbilityData {
@@ -288,6 +485,36 @@ pub const TERRORBLADE_SUNDER: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TERRORBLADE_SUNDER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TerrorbladeSunderValues {
+    /// `hit_point_minimum_pct`.
+    pub hit_point_minimum_pct: Lv,
+    /// `ignore_minimum_pct_for_enemies`.
+    pub ignore_minimum_pct_for_enemies: Lv,
+    /// `ignore_minimum_pct_for_enemies_tooltip`.
+    pub ignore_minimum_pct_for_enemies_tooltip: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`TERRORBLADE_SUNDER`].
+pub const TERRORBLADE_SUNDER_V: TerrorbladeSunderValues = TerrorbladeSunderValues {
+    hit_point_minimum_pct: Lv::new(
+        &TERRORBLADE_SUNDER.values[0],
+        &[R::talent(
+            2,
+            "special_bonus_unique_terrorblade_sunder_hp_threshold",
+        )],
+    ),
+    ignore_minimum_pct_for_enemies: Lv::plain(&TERRORBLADE_SUNDER.values[1]),
+    ignore_minimum_pct_for_enemies_tooltip: Lv::plain(&TERRORBLADE_SUNDER.values[2]),
+    ability_cooldown: Lv::new(
+        &TERRORBLADE_SUNDER.values[3],
+        &[R::talent(7, "special_bonus_unique_terrorblade")],
+    ),
+};
+
 pub const TERRORBLADE_DARK_UNITY: AbilityData = AbilityData {
     key: "terrorblade_dark_unity",
     behavior: B::PASSIVE.and(B::SKIP_FOR_KEYBINDS),
@@ -300,6 +527,24 @@ pub const TERRORBLADE_DARK_UNITY: AbilityData = AbilityData {
         V::plain("outside_radius_bonus_damage_pct", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`TERRORBLADE_DARK_UNITY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TerrorbladeDarkUnityValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `inside_radius_bonus_damage_pct`.
+    pub inside_radius_bonus_damage_pct: Lv,
+    /// `outside_radius_bonus_damage_pct`.
+    pub outside_radius_bonus_damage_pct: Lv,
+}
+
+/// The values of [`TERRORBLADE_DARK_UNITY`].
+pub const TERRORBLADE_DARK_UNITY_V: TerrorbladeDarkUnityValues = TerrorbladeDarkUnityValues {
+    radius: Lv::plain(&TERRORBLADE_DARK_UNITY.values[0]),
+    inside_radius_bonus_damage_pct: Lv::plain(&TERRORBLADE_DARK_UNITY.values[1]),
+    outside_radius_bonus_damage_pct: Lv::plain(&TERRORBLADE_DARK_UNITY.values[2]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_terrorblade`.

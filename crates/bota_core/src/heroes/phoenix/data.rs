@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_PHOENIX: HeroData = HeroData {
@@ -103,6 +103,48 @@ pub const PHOENIX_ICARUS_DIVE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`PHOENIX_ICARUS_DIVE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PhoenixIcarusDiveValues {
+    /// `hp_cost_perc`.
+    pub hp_cost_perc: Lv,
+    /// `dash_length`.
+    pub dash_length: Lv,
+    /// `dash_width`.
+    pub dash_width: Lv,
+    /// `hit_radius`.
+    pub hit_radius: Lv,
+    /// `burn_duration`.
+    pub burn_duration: Lv,
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `burn_tick_interval`.
+    pub burn_tick_interval: Lv,
+    /// `slow_movement_speed_pct`.
+    pub slow_movement_speed_pct: Lv,
+    /// `dive_duration`.
+    pub dive_duration: Lv,
+}
+
+/// The values of [`PHOENIX_ICARUS_DIVE`].
+pub const PHOENIX_ICARUS_DIVE_V: PhoenixIcarusDiveValues = PhoenixIcarusDiveValues {
+    hp_cost_perc: Lv::plain(&PHOENIX_ICARUS_DIVE.values[0]),
+    dash_length: Lv::new(
+        &PHOENIX_ICARUS_DIVE.values[1],
+        &[R::talent(6, "special_bonus_unique_phoenix_4")],
+    ),
+    dash_width: Lv::plain(&PHOENIX_ICARUS_DIVE.values[2]),
+    hit_radius: Lv::plain(&PHOENIX_ICARUS_DIVE.values[3]),
+    burn_duration: Lv::plain(&PHOENIX_ICARUS_DIVE.values[4]),
+    damage_per_second: Lv::plain(&PHOENIX_ICARUS_DIVE.values[5]),
+    burn_tick_interval: Lv::plain(&PHOENIX_ICARUS_DIVE.values[6]),
+    slow_movement_speed_pct: Lv::new(
+        &PHOENIX_ICARUS_DIVE.values[7],
+        &[R::talent(1, "special_bonus_unique_phoenix_6")],
+    ),
+    dive_duration: Lv::plain(&PHOENIX_ICARUS_DIVE.values[8]),
+};
+
 pub const PHOENIX_FIRE_SPIRITS: AbilityData = AbilityData {
     key: "phoenix_fire_spirits",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
@@ -136,6 +178,45 @@ pub const PHOENIX_FIRE_SPIRITS: AbilityData = AbilityData {
         V::plain("tick_interval", &[D::of("0.2")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`PHOENIX_FIRE_SPIRITS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PhoenixFireSpiritsValues {
+    /// `hp_cost_perc`.
+    pub hp_cost_perc: Lv,
+    /// `spirit_duration`.
+    pub spirit_duration: Lv,
+    /// `spirit_speed`.
+    pub spirit_speed: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `attackspeed_slow`.
+    pub attackspeed_slow: Lv,
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `spirit_count`.
+    pub spirit_count: Lv,
+    /// `tick_interval`.
+    pub tick_interval: Lv,
+}
+
+/// The values of [`PHOENIX_FIRE_SPIRITS`].
+pub const PHOENIX_FIRE_SPIRITS_V: PhoenixFireSpiritsValues = PhoenixFireSpiritsValues {
+    hp_cost_perc: Lv::plain(&PHOENIX_FIRE_SPIRITS.values[0]),
+    spirit_duration: Lv::plain(&PHOENIX_FIRE_SPIRITS.values[1]),
+    spirit_speed: Lv::plain(&PHOENIX_FIRE_SPIRITS.values[2]),
+    radius: Lv::plain(&PHOENIX_FIRE_SPIRITS.values[3]),
+    duration: Lv::plain(&PHOENIX_FIRE_SPIRITS.values[4]),
+    attackspeed_slow: Lv::plain(&PHOENIX_FIRE_SPIRITS.values[5]),
+    damage_per_second: Lv::new(
+        &PHOENIX_FIRE_SPIRITS.values[6],
+        &[R::talent(3, "special_bonus_unique_phoenix_3")],
+    ),
+    spirit_count: Lv::plain(&PHOENIX_FIRE_SPIRITS.values[7]),
+    tick_interval: Lv::plain(&PHOENIX_FIRE_SPIRITS.values[8]),
 };
 
 pub const PHOENIX_SUN_RAY: AbilityData = AbilityData {
@@ -184,6 +265,63 @@ pub const PHOENIX_SUN_RAY: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`PHOENIX_SUN_RAY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PhoenixSunRayValues {
+    /// `hp_cost_perc_per_second`.
+    pub hp_cost_perc_per_second: Lv,
+    /// `base_damage`.
+    pub base_damage: Lv,
+    /// `hp_perc_damage`.
+    pub hp_perc_damage: Lv,
+    /// `base_heal`.
+    pub base_heal: Lv,
+    /// `hp_perc_heal`.
+    pub hp_perc_heal: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `tick_interval`.
+    pub tick_interval: Lv,
+    /// `forward_move_speed`.
+    pub forward_move_speed: Lv,
+    /// `turn_rate_initial`.
+    pub turn_rate_initial: Lv,
+    /// `turn_rate`.
+    pub turn_rate: Lv,
+    /// `shard_move_slow_pct`.
+    pub shard_move_slow_pct: Lv,
+    /// `focal_point_max_multiplier`.
+    pub focal_point_max_multiplier: Lv,
+    /// `focal_point_start_length_pct`.
+    pub focal_point_start_length_pct: Lv,
+    /// `focal_point_full_length_tooltip_only`.
+    pub focal_point_full_length_tooltip_only: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`PHOENIX_SUN_RAY`].
+pub const PHOENIX_SUN_RAY_V: PhoenixSunRayValues = PhoenixSunRayValues {
+    hp_cost_perc_per_second: Lv::plain(&PHOENIX_SUN_RAY.values[0]),
+    base_damage: Lv::plain(&PHOENIX_SUN_RAY.values[1]),
+    hp_perc_damage: Lv::new(
+        &PHOENIX_SUN_RAY.values[2],
+        &[R::talent(5, "special_bonus_unique_phoenix_5")],
+    ),
+    base_heal: Lv::plain(&PHOENIX_SUN_RAY.values[3]),
+    hp_perc_heal: Lv::plain(&PHOENIX_SUN_RAY.values[4]),
+    radius: Lv::plain(&PHOENIX_SUN_RAY.values[5]),
+    tick_interval: Lv::plain(&PHOENIX_SUN_RAY.values[6]),
+    forward_move_speed: Lv::plain(&PHOENIX_SUN_RAY.values[7]),
+    turn_rate_initial: Lv::plain(&PHOENIX_SUN_RAY.values[8]),
+    turn_rate: Lv::plain(&PHOENIX_SUN_RAY.values[9]),
+    shard_move_slow_pct: Lv::plain(&PHOENIX_SUN_RAY.values[10]),
+    focal_point_max_multiplier: Lv::plain(&PHOENIX_SUN_RAY.values[11]),
+    focal_point_start_length_pct: Lv::plain(&PHOENIX_SUN_RAY.values[12]),
+    focal_point_full_length_tooltip_only: Lv::plain(&PHOENIX_SUN_RAY.values[13]),
+    ability_duration: Lv::plain(&PHOENIX_SUN_RAY.values[14]),
+};
+
 pub const PHOENIX_SUN_RAY_TOGGLE_MOVE: AbilityData = AbilityData {
     key: "phoenix_sun_ray_toggle_move",
     behavior: B::NO_TARGET
@@ -219,6 +357,30 @@ pub const PHOENIX_DYING_LIGHT: AbilityData = AbilityData {
         V::plain("tick_interval", &[D::of("0.2")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`PHOENIX_DYING_LIGHT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PhoenixDyingLightValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `damage_pct`.
+    pub damage_pct: Lv,
+    /// `tick_interval`.
+    pub tick_interval: Lv,
+}
+
+/// The values of [`PHOENIX_DYING_LIGHT`].
+pub const PHOENIX_DYING_LIGHT_V: PhoenixDyingLightValues = PhoenixDyingLightValues {
+    radius: Lv::plain(&PHOENIX_DYING_LIGHT.values[0]),
+    damage_pct: Lv::new(
+        &PHOENIX_DYING_LIGHT.values[1],
+        &[R::talent(
+            0,
+            "special_bonus_unique_phoenix_dying_light_damage",
+        )],
+    ),
+    tick_interval: Lv::plain(&PHOENIX_DYING_LIGHT.values[2]),
 };
 
 pub const PHOENIX_SUPERNOVA: AbilityData = AbilityData {
@@ -274,6 +436,48 @@ pub const PHOENIX_SUPERNOVA: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`PHOENIX_SUPERNOVA`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PhoenixSupernovaValues {
+    /// `aura_radius`.
+    pub aura_radius: Lv,
+    /// `damage_per_sec`.
+    pub damage_per_sec: Lv,
+    /// `tick_interval`.
+    pub tick_interval: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `max_hero_attacks`.
+    pub max_hero_attacks: Lv,
+    /// `max_hero_attacks_scepter`.
+    pub max_hero_attacks_scepter: Lv,
+    /// `cast_range_tooltip_scepter`.
+    pub cast_range_tooltip_scepter: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`PHOENIX_SUPERNOVA`].
+pub const PHOENIX_SUPERNOVA_V: PhoenixSupernovaValues = PhoenixSupernovaValues {
+    aura_radius: Lv::plain(&PHOENIX_SUPERNOVA.values[0]),
+    damage_per_sec: Lv::plain(&PHOENIX_SUPERNOVA.values[1]),
+    tick_interval: Lv::plain(&PHOENIX_SUPERNOVA.values[2]),
+    stun_duration: Lv::new(
+        &PHOENIX_SUPERNOVA.values[3],
+        &[R::talent(4, "special_bonus_unique_phoenix_2")],
+    ),
+    max_hero_attacks: Lv::new(
+        &PHOENIX_SUPERNOVA.values[4],
+        &[R::talent(7, "special_bonus_unique_phoenix_1")],
+    ),
+    max_hero_attacks_scepter: Lv::new(
+        &PHOENIX_SUPERNOVA.values[5],
+        &[R::Scepter, R::talent(7, "special_bonus_unique_phoenix_1")],
+    ),
+    cast_range_tooltip_scepter: Lv::new(&PHOENIX_SUPERNOVA.values[6], &[R::Scepter]),
+    ability_duration: Lv::plain(&PHOENIX_SUPERNOVA.values[7]),
+};
+
 pub const PHOENIX_LAUNCH_FIRE_SPIRIT: AbilityData = AbilityData {
     key: "phoenix_launch_fire_spirit",
     behavior: B::POINT.and(B::AOE).and(B::IGNORE_BACKSWING).and(B::HIDDEN),
@@ -308,6 +512,46 @@ pub const PHOENIX_LAUNCH_FIRE_SPIRIT: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`PHOENIX_LAUNCH_FIRE_SPIRIT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PhoenixLaunchFireSpiritValues {
+    /// `hp_cost_perc`.
+    pub hp_cost_perc: Lv,
+    /// `spirit_duration`.
+    pub spirit_duration: Lv,
+    /// `spirit_speed`.
+    pub spirit_speed: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `attackspeed_slow`.
+    pub attackspeed_slow: Lv,
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `spirit_count`.
+    pub spirit_count: Lv,
+    /// `tick_interval`.
+    pub tick_interval: Lv,
+}
+
+/// The values of [`PHOENIX_LAUNCH_FIRE_SPIRIT`].
+pub const PHOENIX_LAUNCH_FIRE_SPIRIT_V: PhoenixLaunchFireSpiritValues =
+    PhoenixLaunchFireSpiritValues {
+        hp_cost_perc: Lv::plain(&PHOENIX_LAUNCH_FIRE_SPIRIT.values[0]),
+        spirit_duration: Lv::plain(&PHOENIX_LAUNCH_FIRE_SPIRIT.values[1]),
+        spirit_speed: Lv::plain(&PHOENIX_LAUNCH_FIRE_SPIRIT.values[2]),
+        radius: Lv::plain(&PHOENIX_LAUNCH_FIRE_SPIRIT.values[3]),
+        duration: Lv::plain(&PHOENIX_LAUNCH_FIRE_SPIRIT.values[4]),
+        attackspeed_slow: Lv::plain(&PHOENIX_LAUNCH_FIRE_SPIRIT.values[5]),
+        damage_per_second: Lv::new(
+            &PHOENIX_LAUNCH_FIRE_SPIRIT.values[6],
+            &[R::talent(3, "special_bonus_unique_phoenix_3")],
+        ),
+        spirit_count: Lv::plain(&PHOENIX_LAUNCH_FIRE_SPIRIT.values[7]),
+        tick_interval: Lv::plain(&PHOENIX_LAUNCH_FIRE_SPIRIT.values[8]),
+    };
 
 pub const PHOENIX_ICARUS_DIVE_STOP: AbilityData = AbilityData {
     key: "phoenix_icarus_dive_stop",

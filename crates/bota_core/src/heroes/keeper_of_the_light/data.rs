@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_KEEPER_OF_THE_LIGHT: HeroData = HeroData {
@@ -110,6 +110,61 @@ pub const KEEPER_OF_THE_LIGHT_ILLUMINATE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`KEEPER_OF_THE_LIGHT_ILLUMINATE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct KeeperOfTheLightIlluminateValues {
+    /// `total_damage`.
+    pub total_damage: Lv,
+    /// `max_channel_time`.
+    pub max_channel_time: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `range`.
+    pub range: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `vision_radius`.
+    pub vision_radius: Lv,
+    /// `vision_duration`.
+    pub vision_duration: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `channel_vision_radius`.
+    pub channel_vision_radius: Lv,
+    /// `channel_vision_interval`.
+    pub channel_vision_interval: Lv,
+    /// `channel_vision_duration`.
+    pub channel_vision_duration: Lv,
+    /// `channel_vision_step`.
+    pub channel_vision_step: Lv,
+}
+
+/// The values of [`KEEPER_OF_THE_LIGHT_ILLUMINATE`].
+pub const KEEPER_OF_THE_LIGHT_ILLUMINATE_V: KeeperOfTheLightIlluminateValues =
+    KeeperOfTheLightIlluminateValues {
+        total_damage: Lv::new(
+            &KEEPER_OF_THE_LIGHT_ILLUMINATE.values[0],
+            &[R::talent(6, "special_bonus_unique_keeper_of_the_light")],
+        ),
+        max_channel_time: Lv::plain(&KEEPER_OF_THE_LIGHT_ILLUMINATE.values[1]),
+        radius: Lv::plain(&KEEPER_OF_THE_LIGHT_ILLUMINATE.values[2]),
+        range: Lv::plain(&KEEPER_OF_THE_LIGHT_ILLUMINATE.values[3]),
+        speed: Lv::plain(&KEEPER_OF_THE_LIGHT_ILLUMINATE.values[4]),
+        vision_radius: Lv::plain(&KEEPER_OF_THE_LIGHT_ILLUMINATE.values[5]),
+        vision_duration: Lv::plain(&KEEPER_OF_THE_LIGHT_ILLUMINATE.values[6]),
+        ability_cooldown: Lv::new(
+            &KEEPER_OF_THE_LIGHT_ILLUMINATE.values[7],
+            &[R::talent(
+                0,
+                "special_bonus_unique_keeper_of_the_light_illuminate_cooldown",
+            )],
+        ),
+        channel_vision_radius: Lv::plain(&KEEPER_OF_THE_LIGHT_ILLUMINATE.values[8]),
+        channel_vision_interval: Lv::plain(&KEEPER_OF_THE_LIGHT_ILLUMINATE.values[9]),
+        channel_vision_duration: Lv::plain(&KEEPER_OF_THE_LIGHT_ILLUMINATE.values[10]),
+        channel_vision_step: Lv::plain(&KEEPER_OF_THE_LIGHT_ILLUMINATE.values[11]),
+    };
+
 pub const KEEPER_OF_THE_LIGHT_BLINDING_LIGHT: AbilityData = AbilityData {
     key: "keeper_of_the_light_blinding_light",
     behavior: B::AOE.and(B::POINT),
@@ -158,6 +213,40 @@ pub const KEEPER_OF_THE_LIGHT_BLINDING_LIGHT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`KEEPER_OF_THE_LIGHT_BLINDING_LIGHT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct KeeperOfTheLightBlindingLightValues {
+    /// `miss_rate`.
+    pub miss_rate: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `knockback_duration`.
+    pub knockback_duration: Lv,
+    /// `knockback_distance`.
+    pub knockback_distance: Lv,
+    /// `damage`.
+    pub damage: Lv,
+}
+
+/// The values of [`KEEPER_OF_THE_LIGHT_BLINDING_LIGHT`].
+pub const KEEPER_OF_THE_LIGHT_BLINDING_LIGHT_V: KeeperOfTheLightBlindingLightValues =
+    KeeperOfTheLightBlindingLightValues {
+        miss_rate: Lv::new(
+            &KEEPER_OF_THE_LIGHT_BLINDING_LIGHT.values[0],
+            &[R::talent(1, "special_bonus_unique_keeper_of_the_light_8")],
+        ),
+        duration: Lv::plain(&KEEPER_OF_THE_LIGHT_BLINDING_LIGHT.values[1]),
+        radius: Lv::plain(&KEEPER_OF_THE_LIGHT_BLINDING_LIGHT.values[2]),
+        knockback_duration: Lv::plain(&KEEPER_OF_THE_LIGHT_BLINDING_LIGHT.values[3]),
+        knockback_distance: Lv::plain(&KEEPER_OF_THE_LIGHT_BLINDING_LIGHT.values[4]),
+        damage: Lv::new(
+            &KEEPER_OF_THE_LIGHT_BLINDING_LIGHT.values[5],
+            &[R::talent(2, "special_bonus_unique_keeper_of_the_light_5")],
+        ),
+    };
+
 pub const KEEPER_OF_THE_LIGHT_CHAKRA_MAGIC: AbilityData = AbilityData {
     key: "keeper_of_the_light_chakra_magic",
     behavior: B::UNIT_TARGET,
@@ -203,6 +292,37 @@ pub const KEEPER_OF_THE_LIGHT_CHAKRA_MAGIC: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`KEEPER_OF_THE_LIGHT_CHAKRA_MAGIC`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct KeeperOfTheLightChakraMagicValues {
+    /// `mana_restore`.
+    pub mana_restore: Lv,
+    /// `cooldown_reduction`.
+    pub cooldown_reduction: Lv,
+    /// `mana_leak_pct`.
+    pub mana_leak_pct: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `self_bonus`.
+    pub self_bonus: Lv,
+    /// `strong_dispel`.
+    pub strong_dispel: Lv,
+}
+
+/// The values of [`KEEPER_OF_THE_LIGHT_CHAKRA_MAGIC`].
+pub const KEEPER_OF_THE_LIGHT_CHAKRA_MAGIC_V: KeeperOfTheLightChakraMagicValues =
+    KeeperOfTheLightChakraMagicValues {
+        mana_restore: Lv::plain(&KEEPER_OF_THE_LIGHT_CHAKRA_MAGIC.values[0]),
+        cooldown_reduction: Lv::plain(&KEEPER_OF_THE_LIGHT_CHAKRA_MAGIC.values[1]),
+        mana_leak_pct: Lv::plain(&KEEPER_OF_THE_LIGHT_CHAKRA_MAGIC.values[2]),
+        duration: Lv::plain(&KEEPER_OF_THE_LIGHT_CHAKRA_MAGIC.values[3]),
+        self_bonus: Lv::plain(&KEEPER_OF_THE_LIGHT_CHAKRA_MAGIC.values[4]),
+        strong_dispel: Lv::new(
+            &KEEPER_OF_THE_LIGHT_CHAKRA_MAGIC.values[5],
+            &[R::talent(7, "special_bonus_unique_keeper_of_the_light_14")],
+        ),
+    };
 
 pub const KEEPER_OF_THE_LIGHT_RADIANT_BIND: AbilityData = AbilityData {
     key: "keeper_of_the_light_radiant_bind",
@@ -250,6 +370,43 @@ pub const KEEPER_OF_THE_LIGHT_RADIANT_BIND: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`KEEPER_OF_THE_LIGHT_RADIANT_BIND`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct KeeperOfTheLightRadiantBindValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `slow`.
+    pub slow: Lv,
+    /// `magic_resistance`.
+    pub magic_resistance: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+}
+
+/// The values of [`KEEPER_OF_THE_LIGHT_RADIANT_BIND`].
+pub const KEEPER_OF_THE_LIGHT_RADIANT_BIND_V: KeeperOfTheLightRadiantBindValues =
+    KeeperOfTheLightRadiantBindValues {
+        duration: Lv::plain(&KEEPER_OF_THE_LIGHT_RADIANT_BIND.values[0]),
+        slow: Lv::plain(&KEEPER_OF_THE_LIGHT_RADIANT_BIND.values[1]),
+        magic_resistance: Lv::new(
+            &KEEPER_OF_THE_LIGHT_RADIANT_BIND.values[2],
+            &[R::talent(4, "special_bonus_unique_keeper_of_the_light_3")],
+        ),
+        stun_duration: Lv::plain(&KEEPER_OF_THE_LIGHT_RADIANT_BIND.values[3]),
+        ability_cooldown: Lv::new(&KEEPER_OF_THE_LIGHT_RADIANT_BIND.values[4], &[R::Shard]),
+        ability_charge_restore_time: Lv::new(
+            &KEEPER_OF_THE_LIGHT_RADIANT_BIND.values[5],
+            &[R::Shard],
+        ),
+        ability_charges: Lv::new(&KEEPER_OF_THE_LIGHT_RADIANT_BIND.values[6], &[R::Shard]),
+    };
+
 pub const KEEPER_OF_THE_LIGHT_WILL_O_WISP: AbilityData = AbilityData {
     key: "keeper_of_the_light_will_o_wisp",
     behavior: B::POINT.and(B::AOE).and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
@@ -277,6 +434,46 @@ pub const KEEPER_OF_THE_LIGHT_WILL_O_WISP: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`KEEPER_OF_THE_LIGHT_WILL_O_WISP`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct KeeperOfTheLightWillOWispValues {
+    /// `on_count`.
+    pub on_count: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `hit_count`.
+    pub hit_count: Lv,
+    /// `wisp_damage`.
+    pub wisp_damage: Lv,
+    /// `off_duration`.
+    pub off_duration: Lv,
+    /// `on_duration`.
+    pub on_duration: Lv,
+    /// `off_duration_initial`.
+    pub off_duration_initial: Lv,
+    /// `fixed_movement_speed`.
+    pub fixed_movement_speed: Lv,
+    /// `wisp_duration_tooltip`.
+    pub wisp_duration_tooltip: Lv,
+    /// `bounty`.
+    pub bounty: Lv,
+}
+
+/// The values of [`KEEPER_OF_THE_LIGHT_WILL_O_WISP`].
+pub const KEEPER_OF_THE_LIGHT_WILL_O_WISP_V: KeeperOfTheLightWillOWispValues =
+    KeeperOfTheLightWillOWispValues {
+        on_count: Lv::plain(&KEEPER_OF_THE_LIGHT_WILL_O_WISP.values[0]),
+        radius: Lv::plain(&KEEPER_OF_THE_LIGHT_WILL_O_WISP.values[1]),
+        hit_count: Lv::plain(&KEEPER_OF_THE_LIGHT_WILL_O_WISP.values[2]),
+        wisp_damage: Lv::plain(&KEEPER_OF_THE_LIGHT_WILL_O_WISP.values[3]),
+        off_duration: Lv::plain(&KEEPER_OF_THE_LIGHT_WILL_O_WISP.values[4]),
+        on_duration: Lv::plain(&KEEPER_OF_THE_LIGHT_WILL_O_WISP.values[5]),
+        off_duration_initial: Lv::plain(&KEEPER_OF_THE_LIGHT_WILL_O_WISP.values[6]),
+        fixed_movement_speed: Lv::plain(&KEEPER_OF_THE_LIGHT_WILL_O_WISP.values[7]),
+        wisp_duration_tooltip: Lv::plain(&KEEPER_OF_THE_LIGHT_WILL_O_WISP.values[8]),
+        bounty: Lv::plain(&KEEPER_OF_THE_LIGHT_WILL_O_WISP.values[9]),
+    };
 
 pub const KEEPER_OF_THE_LIGHT_SPIRIT_FORM: AbilityData = AbilityData {
     key: "keeper_of_the_light_spirit_form",
@@ -313,6 +510,34 @@ pub const KEEPER_OF_THE_LIGHT_SPIRIT_FORM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`KEEPER_OF_THE_LIGHT_SPIRIT_FORM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct KeeperOfTheLightSpiritFormValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `movement_speed`.
+    pub movement_speed: Lv,
+    /// `cast_range`.
+    pub cast_range: Lv,
+    /// `illuminate_heal`.
+    pub illuminate_heal: Lv,
+}
+
+/// The values of [`KEEPER_OF_THE_LIGHT_SPIRIT_FORM`].
+pub const KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V: KeeperOfTheLightSpiritFormValues =
+    KeeperOfTheLightSpiritFormValues {
+        duration: Lv::new(
+            &KEEPER_OF_THE_LIGHT_SPIRIT_FORM.values[0],
+            &[R::talent(5, "special_bonus_unique_keeper_of_the_light_2")],
+        ),
+        movement_speed: Lv::new(
+            &KEEPER_OF_THE_LIGHT_SPIRIT_FORM.values[1],
+            &[R::talent(3, "special_bonus_unique_keeper_of_the_light_11")],
+        ),
+        cast_range: Lv::plain(&KEEPER_OF_THE_LIGHT_SPIRIT_FORM.values[2]),
+        illuminate_heal: Lv::new(&KEEPER_OF_THE_LIGHT_SPIRIT_FORM.values[3], &[R::Shard]),
+    };
+
 pub const KEEPER_OF_THE_LIGHT_ILLUMINATE_END: AbilityData = AbilityData {
     key: "keeper_of_the_light_illuminate_end",
     behavior: B::NO_TARGET
@@ -337,6 +562,28 @@ pub const KEEPER_OF_THE_LIGHT_BRIGHT_SPEED: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`KEEPER_OF_THE_LIGHT_BRIGHT_SPEED`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct KeeperOfTheLightBrightSpeedValues {
+    /// `intelligence_per_speed`.
+    pub intelligence_per_speed: Lv,
+    /// `movement_per_vision`.
+    pub movement_per_vision: Lv,
+    /// `vision_radius`.
+    pub vision_radius: Lv,
+    /// `vision_duration`.
+    pub vision_duration: Lv,
+}
+
+/// The values of [`KEEPER_OF_THE_LIGHT_BRIGHT_SPEED`].
+pub const KEEPER_OF_THE_LIGHT_BRIGHT_SPEED_V: KeeperOfTheLightBrightSpeedValues =
+    KeeperOfTheLightBrightSpeedValues {
+        intelligence_per_speed: Lv::plain(&KEEPER_OF_THE_LIGHT_BRIGHT_SPEED.values[0]),
+        movement_per_vision: Lv::plain(&KEEPER_OF_THE_LIGHT_BRIGHT_SPEED.values[1]),
+        vision_radius: Lv::plain(&KEEPER_OF_THE_LIGHT_BRIGHT_SPEED.values[2]),
+        vision_duration: Lv::plain(&KEEPER_OF_THE_LIGHT_BRIGHT_SPEED.values[3]),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_keeper_of_the_light`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

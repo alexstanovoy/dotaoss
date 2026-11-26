@@ -7,8 +7,8 @@
 use bota_proto::DamageKind;
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_VISAGE: HeroData = HeroData {
@@ -105,6 +105,39 @@ pub const VISAGE_GRAVE_CHILL: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`VISAGE_GRAVE_CHILL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct VisageGraveChillValues {
+    /// `chill_duration`.
+    pub chill_duration: Lv,
+    /// `movespeed_bonus`.
+    pub movespeed_bonus: Lv,
+    /// `attackspeed_bonus`.
+    pub attackspeed_bonus: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `target_radius`.
+    pub target_radius: Lv,
+    /// `penalty`.
+    pub penalty: Lv,
+}
+
+/// The values of [`VISAGE_GRAVE_CHILL`].
+pub const VISAGE_GRAVE_CHILL_V: VisageGraveChillValues = VisageGraveChillValues {
+    chill_duration: Lv::new(
+        &VISAGE_GRAVE_CHILL.values[0],
+        &[R::talent(
+            3,
+            "special_bonus_unique_visage_grave_chill_duration",
+        )],
+    ),
+    movespeed_bonus: Lv::plain(&VISAGE_GRAVE_CHILL.values[1]),
+    attackspeed_bonus: Lv::plain(&VISAGE_GRAVE_CHILL.values[2]),
+    radius: Lv::plain(&VISAGE_GRAVE_CHILL.values[3]),
+    target_radius: Lv::plain(&VISAGE_GRAVE_CHILL.values[4]),
+    penalty: Lv::plain(&VISAGE_GRAVE_CHILL.values[5]),
+};
+
 pub const VISAGE_SOUL_ASSUMPTION: AbilityData = AbilityData {
     key: "visage_soul_assumption",
     behavior: B::UNIT_TARGET,
@@ -154,6 +187,72 @@ pub const VISAGE_SOUL_ASSUMPTION: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`VISAGE_SOUL_ASSUMPTION`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct VisageSoulAssumptionValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `bolt_speed`.
+    pub bolt_speed: Lv,
+    /// `soul_base_damage`.
+    pub soul_base_damage: Lv,
+    /// `soul_charge_damage`.
+    pub soul_charge_damage: Lv,
+    /// `soul_charge_gold`.
+    pub soul_charge_gold: Lv,
+    /// `gold_creep_pct`.
+    pub gold_creep_pct: Lv,
+    /// `gold_grace_period_hero`.
+    pub gold_grace_period_hero: Lv,
+    /// `gold_max_tooltip`.
+    pub gold_max_tooltip: Lv,
+    /// `stack_limit`.
+    pub stack_limit: Lv,
+    /// `stack_duration`.
+    pub stack_duration: Lv,
+    /// `damage_limit`.
+    pub damage_limit: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `damage_min`.
+    pub damage_min: Lv,
+    /// `damage_max`.
+    pub damage_max: Lv,
+    /// `target_count`.
+    pub target_count: Lv,
+}
+
+/// The values of [`VISAGE_SOUL_ASSUMPTION`].
+pub const VISAGE_SOUL_ASSUMPTION_V: VisageSoulAssumptionValues = VisageSoulAssumptionValues {
+    ability_cooldown: Lv::new(
+        &VISAGE_SOUL_ASSUMPTION.values[0],
+        &[R::talent(
+            1,
+            "special_bonus_unique_visage_soul_assumption_cooldown",
+        )],
+    ),
+    bolt_speed: Lv::plain(&VISAGE_SOUL_ASSUMPTION.values[1]),
+    soul_base_damage: Lv::plain(&VISAGE_SOUL_ASSUMPTION.values[2]),
+    soul_charge_damage: Lv::new(
+        &VISAGE_SOUL_ASSUMPTION.values[3],
+        &[R::talent(5, "special_bonus_unique_visage_4")],
+    ),
+    soul_charge_gold: Lv::plain(&VISAGE_SOUL_ASSUMPTION.values[4]),
+    gold_creep_pct: Lv::plain(&VISAGE_SOUL_ASSUMPTION.values[5]),
+    gold_grace_period_hero: Lv::plain(&VISAGE_SOUL_ASSUMPTION.values[6]),
+    gold_max_tooltip: Lv::plain(&VISAGE_SOUL_ASSUMPTION.values[7]),
+    stack_limit: Lv::plain(&VISAGE_SOUL_ASSUMPTION.values[8]),
+    stack_duration: Lv::plain(&VISAGE_SOUL_ASSUMPTION.values[9]),
+    damage_limit: Lv::plain(&VISAGE_SOUL_ASSUMPTION.values[10]),
+    radius: Lv::plain(&VISAGE_SOUL_ASSUMPTION.values[11]),
+    damage_min: Lv::plain(&VISAGE_SOUL_ASSUMPTION.values[12]),
+    damage_max: Lv::plain(&VISAGE_SOUL_ASSUMPTION.values[13]),
+    target_count: Lv::new(
+        &VISAGE_SOUL_ASSUMPTION.values[14],
+        &[R::talent(2, "special_bonus_unique_visage_3")],
+    ),
+};
+
 pub const VISAGE_GRAVEKEEPERS_CLOAK: AbilityData = AbilityData {
     key: "visage_gravekeepers_cloak",
     behavior: B::PASSIVE,
@@ -198,6 +297,52 @@ pub const VISAGE_GRAVEKEEPERS_CLOAK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`VISAGE_GRAVEKEEPERS_CLOAK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct VisageGravekeepersCloakValues {
+    /// `max_layers`.
+    pub max_layers: Lv,
+    /// `damage_reduction`.
+    pub damage_reduction: Lv,
+    /// `recovery_time`.
+    pub recovery_time: Lv,
+    /// `minimum_damage`.
+    pub minimum_damage: Lv,
+    /// `minimum_damage_familiars`.
+    pub minimum_damage_familiars: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `max_damage_reduction`.
+    pub max_damage_reduction: Lv,
+    /// `shard_hp_restoration_pct`.
+    pub shard_hp_restoration_pct: Lv,
+    /// `shard_cooldown`.
+    pub shard_cooldown: Lv,
+    /// `shard_manacost`.
+    pub shard_manacost: Lv,
+}
+
+/// The values of [`VISAGE_GRAVEKEEPERS_CLOAK`].
+pub const VISAGE_GRAVEKEEPERS_CLOAK_V: VisageGravekeepersCloakValues =
+    VisageGravekeepersCloakValues {
+        max_layers: Lv::plain(&VISAGE_GRAVEKEEPERS_CLOAK.values[0]),
+        damage_reduction: Lv::plain(&VISAGE_GRAVEKEEPERS_CLOAK.values[1]),
+        recovery_time: Lv::new(
+            &VISAGE_GRAVEKEEPERS_CLOAK.values[2],
+            &[R::talent(
+                7,
+                "special_bonus_unique_visage_cloak_recovery_time",
+            )],
+        ),
+        minimum_damage: Lv::plain(&VISAGE_GRAVEKEEPERS_CLOAK.values[3]),
+        minimum_damage_familiars: Lv::plain(&VISAGE_GRAVEKEEPERS_CLOAK.values[4]),
+        radius: Lv::plain(&VISAGE_GRAVEKEEPERS_CLOAK.values[5]),
+        max_damage_reduction: Lv::plain(&VISAGE_GRAVEKEEPERS_CLOAK.values[6]),
+        shard_hp_restoration_pct: Lv::new(&VISAGE_GRAVEKEEPERS_CLOAK.values[7], &[R::Shard]),
+        shard_cooldown: Lv::new(&VISAGE_GRAVEKEEPERS_CLOAK.values[8], &[R::Shard]),
+        shard_manacost: Lv::new(&VISAGE_GRAVEKEEPERS_CLOAK.values[9], &[R::Shard]),
+    };
+
 pub const VISAGE_STONE_FORM_SELF_CAST: AbilityData = AbilityData {
     key: "visage_stone_form_self_cast",
     behavior: B::NOT_LEARNABLE
@@ -221,6 +366,34 @@ pub const VISAGE_STONE_FORM_SELF_CAST: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`VISAGE_STONE_FORM_SELF_CAST`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct VisageStoneFormSelfCastValues {
+    /// `stun_radius`.
+    pub stun_radius: Lv,
+    /// `stun_delay`.
+    pub stun_delay: Lv,
+    /// `stun_damage`.
+    pub stun_damage: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `stone_duration`.
+    pub stone_duration: Lv,
+    /// `hp_regen`.
+    pub hp_regen: Lv,
+}
+
+/// The values of [`VISAGE_STONE_FORM_SELF_CAST`].
+pub const VISAGE_STONE_FORM_SELF_CAST_V: VisageStoneFormSelfCastValues =
+    VisageStoneFormSelfCastValues {
+        stun_radius: Lv::plain(&VISAGE_STONE_FORM_SELF_CAST.values[0]),
+        stun_delay: Lv::plain(&VISAGE_STONE_FORM_SELF_CAST.values[1]),
+        stun_damage: Lv::plain(&VISAGE_STONE_FORM_SELF_CAST.values[2]),
+        stun_duration: Lv::plain(&VISAGE_STONE_FORM_SELF_CAST.values[3]),
+        stone_duration: Lv::plain(&VISAGE_STONE_FORM_SELF_CAST.values[4]),
+        hp_regen: Lv::plain(&VISAGE_STONE_FORM_SELF_CAST.values[5]),
+    };
 
 pub const VISAGE_SILENT_AS_THE_GRAVE: AbilityData = AbilityData {
     key: "visage_silent_as_the_grave",
@@ -276,6 +449,37 @@ pub const VISAGE_SILENT_AS_THE_GRAVE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`VISAGE_SILENT_AS_THE_GRAVE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct VisageSilentAsTheGraveValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `flight_duration`.
+    pub flight_duration: Lv,
+    /// `movespeed_bonus`.
+    pub movespeed_bonus: Lv,
+    /// `bonus_duration`.
+    pub bonus_duration: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `invis`.
+    pub invis: Lv,
+    /// `fly_timer`.
+    pub fly_timer: Lv,
+}
+
+/// The values of [`VISAGE_SILENT_AS_THE_GRAVE`].
+pub const VISAGE_SILENT_AS_THE_GRAVE_V: VisageSilentAsTheGraveValues =
+    VisageSilentAsTheGraveValues {
+        ability_cooldown: Lv::new(&VISAGE_SILENT_AS_THE_GRAVE.values[0], &[R::HeroLevel]),
+        flight_duration: Lv::new(&VISAGE_SILENT_AS_THE_GRAVE.values[1], &[R::Scepter]),
+        movespeed_bonus: Lv::new(&VISAGE_SILENT_AS_THE_GRAVE.values[2], &[R::Scepter]),
+        bonus_duration: Lv::new(&VISAGE_SILENT_AS_THE_GRAVE.values[3], &[R::Scepter]),
+        bonus_damage: Lv::new(&VISAGE_SILENT_AS_THE_GRAVE.values[4], &[R::Scepter]),
+        invis: Lv::new(&VISAGE_SILENT_AS_THE_GRAVE.values[5], &[R::Scepter]),
+        fly_timer: Lv::new(&VISAGE_SILENT_AS_THE_GRAVE.values[6], &[R::Scepter]),
+    };
 
 pub const VISAGE_SUMMON_FAMILIARS: AbilityData = AbilityData {
     key: "visage_summon_familiars",
@@ -349,6 +553,105 @@ pub const VISAGE_SUMMON_FAMILIARS: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`VISAGE_SUMMON_FAMILIARS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct VisageSummonFamiliarsValues {
+    /// `familiar_hp`.
+    pub familiar_hp: Lv,
+    /// `familiar_armor`.
+    pub familiar_armor: Lv,
+    /// `familiar_attack_range`.
+    pub familiar_attack_range: Lv,
+    /// `familiar_base_movespeed`.
+    pub familiar_base_movespeed: Lv,
+    /// `familiar_bounty`.
+    pub familiar_bounty: Lv,
+    /// `bonus_movement_speed`.
+    pub bonus_movement_speed: Lv,
+    /// `familiar_attack_damage`.
+    pub familiar_attack_damage: Lv,
+    /// `visage_base_damage`.
+    pub visage_base_damage: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `familiar_count`.
+    pub familiar_count: Lv,
+    /// `armor_reduction_per_hit`.
+    pub armor_reduction_per_hit: Lv,
+    /// `armor_reduction_duration`.
+    pub armor_reduction_duration: Lv,
+    /// `in_formation`.
+    pub in_formation: Lv,
+    /// `back_distance`.
+    pub back_distance: Lv,
+    /// `side_distance`.
+    pub side_distance: Lv,
+    /// `return_distance`.
+    pub return_distance: Lv,
+    /// `recall_duration`.
+    pub recall_duration: Lv,
+    /// `max_distance`.
+    pub max_distance: Lv,
+    /// `attack_range_buffer`.
+    pub attack_range_buffer: Lv,
+    /// `additional_target_search_radius`.
+    pub additional_target_search_radius: Lv,
+}
+
+/// The values of [`VISAGE_SUMMON_FAMILIARS`].
+pub const VISAGE_SUMMON_FAMILIARS_V: VisageSummonFamiliarsValues = VisageSummonFamiliarsValues {
+    familiar_hp: Lv::new(
+        &VISAGE_SUMMON_FAMILIARS.values[0],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_visage_familiar_armor_hp",
+        )],
+    ),
+    familiar_armor: Lv::new(
+        &VISAGE_SUMMON_FAMILIARS.values[1],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_visage_familiar_armor_hp",
+        )],
+    ),
+    familiar_attack_range: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[2]),
+    familiar_base_movespeed: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[3]),
+    familiar_bounty: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[4]),
+    bonus_movement_speed: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[5]),
+    familiar_attack_damage: Lv::new(
+        &VISAGE_SUMMON_FAMILIARS.values[6],
+        &[R::talent(0, "special_bonus_unique_visage_7")],
+    ),
+    visage_base_damage: Lv::new(
+        &VISAGE_SUMMON_FAMILIARS.values[7],
+        &[R::talent(0, "special_bonus_unique_visage_7")],
+    ),
+    bonus_damage: Lv::new(
+        &VISAGE_SUMMON_FAMILIARS.values[8],
+        &[R::talent(0, "special_bonus_unique_visage_7")],
+    ),
+    familiar_count: Lv::new(
+        &VISAGE_SUMMON_FAMILIARS.values[9],
+        &[R::talent(6, "special_bonus_unique_visage_6")],
+    ),
+    armor_reduction_per_hit: Lv::new(
+        &VISAGE_SUMMON_FAMILIARS.values[10],
+        &[R::talent(4, "special_bonus_unique_visage_1")],
+    ),
+    armor_reduction_duration: Lv::new(
+        &VISAGE_SUMMON_FAMILIARS.values[11],
+        &[R::talent(4, "special_bonus_unique_visage_1")],
+    ),
+    in_formation: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[12]),
+    back_distance: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[13]),
+    side_distance: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[14]),
+    return_distance: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[15]),
+    recall_duration: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[16]),
+    max_distance: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[17]),
+    attack_range_buffer: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[18]),
+    additional_target_search_radius: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[19]),
+};
+
 pub const VISAGE_SUMMON_FAMILIARS_STONE_FORM: AbilityData = AbilityData {
     key: "visage_summon_familiars_stone_form",
     behavior: B::NOT_LEARNABLE
@@ -373,6 +676,34 @@ pub const VISAGE_SUMMON_FAMILIARS_STONE_FORM: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`VISAGE_SUMMON_FAMILIARS_STONE_FORM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct VisageSummonFamiliarsStoneFormValues {
+    /// `stun_radius`.
+    pub stun_radius: Lv,
+    /// `stun_delay`.
+    pub stun_delay: Lv,
+    /// `stun_damage`.
+    pub stun_damage: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `stone_duration`.
+    pub stone_duration: Lv,
+    /// `hp_regen`.
+    pub hp_regen: Lv,
+}
+
+/// The values of [`VISAGE_SUMMON_FAMILIARS_STONE_FORM`].
+pub const VISAGE_SUMMON_FAMILIARS_STONE_FORM_V: VisageSummonFamiliarsStoneFormValues =
+    VisageSummonFamiliarsStoneFormValues {
+        stun_radius: Lv::plain(&VISAGE_SUMMON_FAMILIARS_STONE_FORM.values[0]),
+        stun_delay: Lv::plain(&VISAGE_SUMMON_FAMILIARS_STONE_FORM.values[1]),
+        stun_damage: Lv::plain(&VISAGE_SUMMON_FAMILIARS_STONE_FORM.values[2]),
+        stun_duration: Lv::plain(&VISAGE_SUMMON_FAMILIARS_STONE_FORM.values[3]),
+        stone_duration: Lv::plain(&VISAGE_SUMMON_FAMILIARS_STONE_FORM.values[4]),
+        hp_regen: Lv::plain(&VISAGE_SUMMON_FAMILIARS_STONE_FORM.values[5]),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_visage`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

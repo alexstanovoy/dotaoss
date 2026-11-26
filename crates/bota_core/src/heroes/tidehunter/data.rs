@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_TIDEHUNTER: HeroData = HeroData {
@@ -124,6 +124,51 @@ pub const TIDEHUNTER_GUSH: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TIDEHUNTER_GUSH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TidehunterGushValues {
+    /// `gush_damage`.
+    pub gush_damage: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `movement_speed`.
+    pub movement_speed: Lv,
+    /// `negative_armor`.
+    pub negative_armor: Lv,
+    /// `speed_scepter`.
+    pub speed_scepter: Lv,
+    /// `aoe_scepter`.
+    pub aoe_scepter: Lv,
+    /// `cooldown_scepter`.
+    pub cooldown_scepter: Lv,
+    /// `cast_range_scepter`.
+    pub cast_range_scepter: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`TIDEHUNTER_GUSH`].
+pub const TIDEHUNTER_GUSH_V: TidehunterGushValues = TidehunterGushValues {
+    gush_damage: Lv::new(
+        &TIDEHUNTER_GUSH.values[0],
+        &[R::talent(3, "special_bonus_unique_tidehunter_2")],
+    ),
+    projectile_speed: Lv::plain(&TIDEHUNTER_GUSH.values[1]),
+    movement_speed: Lv::new(
+        &TIDEHUNTER_GUSH.values[2],
+        &[R::talent(0, "special_bonus_unique_tidehunter_5")],
+    ),
+    negative_armor: Lv::new(
+        &TIDEHUNTER_GUSH.values[3],
+        &[R::talent(4, "special_bonus_unique_tidehunter")],
+    ),
+    speed_scepter: Lv::new(&TIDEHUNTER_GUSH.values[4], &[R::Scepter]),
+    aoe_scepter: Lv::new(&TIDEHUNTER_GUSH.values[5], &[R::Scepter]),
+    cooldown_scepter: Lv::new(&TIDEHUNTER_GUSH.values[6], &[R::Scepter]),
+    cast_range_scepter: Lv::new(&TIDEHUNTER_GUSH.values[7], &[R::Scepter]),
+    ability_duration: Lv::plain(&TIDEHUNTER_GUSH.values[8]),
+};
+
 pub const TIDEHUNTER_KRAKEN_SHELL: AbilityData = AbilityData {
     key: "tidehunter_kraken_shell",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
@@ -157,6 +202,48 @@ pub const TIDEHUNTER_KRAKEN_SHELL: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`TIDEHUNTER_KRAKEN_SHELL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TidehunterKrakenShellValues {
+    /// `damage_reduction`.
+    pub damage_reduction: Lv,
+    /// `bonus_reduction_per_kill`.
+    pub bonus_reduction_per_kill: Lv,
+    /// `creep_reduction_penalty_pct`.
+    pub creep_reduction_penalty_pct: Lv,
+    /// `active_pct_effectiveness`.
+    pub active_pct_effectiveness: Lv,
+    /// `active_move_speed_penalty_pct`.
+    pub active_move_speed_penalty_pct: Lv,
+    /// `active_duration`.
+    pub active_duration: Lv,
+    /// `damage_cleanse`.
+    pub damage_cleanse: Lv,
+    /// `damage_reset_interval`.
+    pub damage_reset_interval: Lv,
+    /// `smash_on_purge`.
+    pub smash_on_purge: Lv,
+}
+
+/// The values of [`TIDEHUNTER_KRAKEN_SHELL`].
+pub const TIDEHUNTER_KRAKEN_SHELL_V: TidehunterKrakenShellValues = TidehunterKrakenShellValues {
+    damage_reduction: Lv::plain(&TIDEHUNTER_KRAKEN_SHELL.values[0]),
+    bonus_reduction_per_kill: Lv::plain(&TIDEHUNTER_KRAKEN_SHELL.values[1]),
+    creep_reduction_penalty_pct: Lv::plain(&TIDEHUNTER_KRAKEN_SHELL.values[2]),
+    active_pct_effectiveness: Lv::plain(&TIDEHUNTER_KRAKEN_SHELL.values[3]),
+    active_move_speed_penalty_pct: Lv::plain(&TIDEHUNTER_KRAKEN_SHELL.values[4]),
+    active_duration: Lv::plain(&TIDEHUNTER_KRAKEN_SHELL.values[5]),
+    damage_cleanse: Lv::plain(&TIDEHUNTER_KRAKEN_SHELL.values[6]),
+    damage_reset_interval: Lv::plain(&TIDEHUNTER_KRAKEN_SHELL.values[7]),
+    smash_on_purge: Lv::new(
+        &TIDEHUNTER_KRAKEN_SHELL.values[8],
+        &[R::talent(
+            5,
+            "special_bonus_unique_tidehunter_smash_on_blubber",
+        )],
+    ),
 };
 
 pub const TIDEHUNTER_ANCHOR_SMASH: AbilityData = AbilityData {
@@ -214,6 +301,48 @@ pub const TIDEHUNTER_ANCHOR_SMASH: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TIDEHUNTER_ANCHOR_SMASH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TidehunterAnchorSmashValues {
+    /// `attack_damage`.
+    pub attack_damage: Lv,
+    /// `damage_reduction`.
+    pub damage_reduction: Lv,
+    /// `reduction_duration`.
+    pub reduction_duration: Lv,
+    /// `targets_buildings`.
+    pub targets_buildings: Lv,
+    /// `building_pct_damage`.
+    pub building_pct_damage: Lv,
+    /// `smash_on_attack`.
+    pub smash_on_attack: Lv,
+    /// `additional_range`.
+    pub additional_range: Lv,
+}
+
+/// The values of [`TIDEHUNTER_ANCHOR_SMASH`].
+pub const TIDEHUNTER_ANCHOR_SMASH_V: TidehunterAnchorSmashValues = TidehunterAnchorSmashValues {
+    attack_damage: Lv::plain(&TIDEHUNTER_ANCHOR_SMASH.values[0]),
+    damage_reduction: Lv::new(
+        &TIDEHUNTER_ANCHOR_SMASH.values[1],
+        &[R::talent(1, "special_bonus_unique_tidehunter_3")],
+    ),
+    reduction_duration: Lv::plain(&TIDEHUNTER_ANCHOR_SMASH.values[2]),
+    targets_buildings: Lv::new(
+        &TIDEHUNTER_ANCHOR_SMASH.values[3],
+        &[R::talent(6, "special_bonus_unique_tidehunter_10")],
+    ),
+    building_pct_damage: Lv::new(
+        &TIDEHUNTER_ANCHOR_SMASH.values[4],
+        &[R::talent(6, "special_bonus_unique_tidehunter_10")],
+    ),
+    smash_on_attack: Lv::new(
+        &TIDEHUNTER_ANCHOR_SMASH.values[5],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_tidehunter_8")],
+    ),
+    additional_range: Lv::plain(&TIDEHUNTER_ANCHOR_SMASH.values[6]),
+};
+
 pub const TIDEHUNTER_DEAD_IN_THE_WATER: AbilityData = AbilityData {
     key: "tidehunter_dead_in_the_water",
     behavior: B::UNIT_TARGET,
@@ -237,6 +366,34 @@ pub const TIDEHUNTER_DEAD_IN_THE_WATER: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`TIDEHUNTER_DEAD_IN_THE_WATER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TidehunterDeadInTheWaterValues {
+    /// `attacks_to_destroy`.
+    pub attacks_to_destroy: Lv,
+    /// `max_movement_speed`.
+    pub max_movement_speed: Lv,
+    /// `chain_length`.
+    pub chain_length: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+}
+
+/// The values of [`TIDEHUNTER_DEAD_IN_THE_WATER`].
+pub const TIDEHUNTER_DEAD_IN_THE_WATER_V: TidehunterDeadInTheWaterValues =
+    TidehunterDeadInTheWaterValues {
+        attacks_to_destroy: Lv::plain(&TIDEHUNTER_DEAD_IN_THE_WATER.values[0]),
+        max_movement_speed: Lv::plain(&TIDEHUNTER_DEAD_IN_THE_WATER.values[1]),
+        chain_length: Lv::plain(&TIDEHUNTER_DEAD_IN_THE_WATER.values[2]),
+        duration: Lv::plain(&TIDEHUNTER_DEAD_IN_THE_WATER.values[3]),
+        projectile_speed: Lv::plain(&TIDEHUNTER_DEAD_IN_THE_WATER.values[4]),
+        ability_damage: Lv::plain(&TIDEHUNTER_DEAD_IN_THE_WATER.values[5]),
+    };
 
 pub const TIDEHUNTER_RAVAGE: AbilityData = AbilityData {
     key: "tidehunter_ravage",
@@ -273,6 +430,39 @@ pub const TIDEHUNTER_RAVAGE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`TIDEHUNTER_RAVAGE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TidehunterRavageValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+}
+
+/// The values of [`TIDEHUNTER_RAVAGE`].
+pub const TIDEHUNTER_RAVAGE_V: TidehunterRavageValues = TidehunterRavageValues {
+    ability_cooldown: Lv::new(
+        &TIDEHUNTER_RAVAGE.values[0],
+        &[R::talent(
+            2,
+            "special_bonus_unique_tidehunter_ravage_cooldown",
+        )],
+    ),
+    radius: Lv::plain(&TIDEHUNTER_RAVAGE.values[1]),
+    speed: Lv::plain(&TIDEHUNTER_RAVAGE.values[2]),
+    duration: Lv::new(
+        &TIDEHUNTER_RAVAGE.values[3],
+        &[R::talent(7, "special_bonus_unique_tidehunter_7")],
+    ),
+    ability_damage: Lv::plain(&TIDEHUNTER_RAVAGE.values[4]),
+};
+
 pub const TIDEHUNTER_LEVIATHANS_CATCH: AbilityData = AbilityData {
     key: "tidehunter_leviathans_catch",
     behavior: B::PASSIVE.and(B::FORCE_NO_INNATE_UI).and(B::HIDDEN),
@@ -295,6 +485,52 @@ pub const TIDEHUNTER_LEVIATHANS_CATCH: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`TIDEHUNTER_LEVIATHANS_CATCH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct TidehunterLeviathansCatchValues {
+    /// `model_scale`.
+    pub model_scale: Lv,
+    /// `attack_range`.
+    pub attack_range: Lv,
+    /// `anchor_smash_radius`.
+    pub anchor_smash_radius: Lv,
+    /// `fish_duration`.
+    pub fish_duration: Lv,
+    /// `fish_strength_gain`.
+    pub fish_strength_gain: Lv,
+    /// `fish_attack_range`.
+    pub fish_attack_range: Lv,
+    /// `fish_damage_block`.
+    pub fish_damage_block: Lv,
+    /// `fish_health_bonus`.
+    pub fish_health_bonus: Lv,
+    /// `fish_model_scale`.
+    pub fish_model_scale: Lv,
+    /// `max_fish_spawn_distance`.
+    pub max_fish_spawn_distance: Lv,
+    /// `health_bar_offset_base`.
+    pub health_bar_offset_base: Lv,
+    /// `health_bar_offset_per_level`.
+    pub health_bar_offset_per_level: Lv,
+}
+
+/// The values of [`TIDEHUNTER_LEVIATHANS_CATCH`].
+pub const TIDEHUNTER_LEVIATHANS_CATCH_V: TidehunterLeviathansCatchValues =
+    TidehunterLeviathansCatchValues {
+        model_scale: Lv::plain(&TIDEHUNTER_LEVIATHANS_CATCH.values[0]),
+        attack_range: Lv::plain(&TIDEHUNTER_LEVIATHANS_CATCH.values[1]),
+        anchor_smash_radius: Lv::plain(&TIDEHUNTER_LEVIATHANS_CATCH.values[2]),
+        fish_duration: Lv::plain(&TIDEHUNTER_LEVIATHANS_CATCH.values[3]),
+        fish_strength_gain: Lv::plain(&TIDEHUNTER_LEVIATHANS_CATCH.values[4]),
+        fish_attack_range: Lv::plain(&TIDEHUNTER_LEVIATHANS_CATCH.values[5]),
+        fish_damage_block: Lv::plain(&TIDEHUNTER_LEVIATHANS_CATCH.values[6]),
+        fish_health_bonus: Lv::plain(&TIDEHUNTER_LEVIATHANS_CATCH.values[7]),
+        fish_model_scale: Lv::plain(&TIDEHUNTER_LEVIATHANS_CATCH.values[8]),
+        max_fish_spawn_distance: Lv::plain(&TIDEHUNTER_LEVIATHANS_CATCH.values[9]),
+        health_bar_offset_base: Lv::plain(&TIDEHUNTER_LEVIATHANS_CATCH.values[10]),
+        health_bar_offset_per_level: Lv::plain(&TIDEHUNTER_LEVIATHANS_CATCH.values[11]),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_tidehunter`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

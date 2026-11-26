@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_SILENCER: HeroData = HeroData {
@@ -132,6 +132,67 @@ pub const SILENCER_CURSE_OF_THE_SILENT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SILENCER_CURSE_OF_THE_SILENT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SilencerCurseOfTheSilentValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `application_damage`.
+    pub application_damage: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `movespeed`.
+    pub movespeed: Lv,
+    /// `undispellable`.
+    pub undispellable: Lv,
+    /// `penalty_duration`.
+    pub penalty_duration: Lv,
+    /// `penalty_multiplier`.
+    pub penalty_multiplier: Lv,
+}
+
+/// The values of [`SILENCER_CURSE_OF_THE_SILENT`].
+pub const SILENCER_CURSE_OF_THE_SILENT_V: SilencerCurseOfTheSilentValues =
+    SilencerCurseOfTheSilentValues {
+        damage: Lv::plain(&SILENCER_CURSE_OF_THE_SILENT.values[0]),
+        application_damage: Lv::plain(&SILENCER_CURSE_OF_THE_SILENT.values[1]),
+        ability_charges: Lv::plain(&SILENCER_CURSE_OF_THE_SILENT.values[2]),
+        radius: Lv::new(
+            &SILENCER_CURSE_OF_THE_SILENT.values[3],
+            &[R::talent(
+                R::NO_SLOT,
+                "special_bonus_unique_silencer_arcane_curse_radius",
+            )],
+        ),
+        duration: Lv::new(
+            &SILENCER_CURSE_OF_THE_SILENT.values[4],
+            &[R::talent(
+                2,
+                "special_bonus_unique_silencer_arcane_curse_duration",
+            )],
+        ),
+        movespeed: Lv::plain(&SILENCER_CURSE_OF_THE_SILENT.values[5]),
+        undispellable: Lv::new(
+            &SILENCER_CURSE_OF_THE_SILENT.values[6],
+            &[R::talent(
+                R::NO_SLOT,
+                "special_bonus_unique_silencer_arcane_curse_undispellable",
+            )],
+        ),
+        penalty_duration: Lv::new(
+            &SILENCER_CURSE_OF_THE_SILENT.values[7],
+            &[R::talent(
+                2,
+                "special_bonus_unique_silencer_arcane_curse_duration",
+            )],
+        ),
+        penalty_multiplier: Lv::plain(&SILENCER_CURSE_OF_THE_SILENT.values[8]),
+    };
+
 pub const SILENCER_GLAIVES_OF_WISDOM: AbilityData = AbilityData {
     key: "silencer_glaives_of_wisdom",
     behavior: B::UNIT_TARGET.and(B::AUTOCAST).and(B::ATTACK),
@@ -196,6 +257,58 @@ pub const SILENCER_GLAIVES_OF_WISDOM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SILENCER_GLAIVES_OF_WISDOM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SilencerGlaivesOfWisdomValues {
+    /// `intellect_damage_pct`.
+    pub intellect_damage_pct: Lv,
+    /// `int_steal`.
+    pub int_steal: Lv,
+    /// `int_steal_duration`.
+    pub int_steal_duration: Lv,
+    /// `bounce_range`.
+    pub bounce_range: Lv,
+    /// `bounce_count`.
+    pub bounce_count: Lv,
+    /// `stacks_for_silence`.
+    pub stacks_for_silence: Lv,
+    /// `silence_duration`.
+    pub silence_duration: Lv,
+    /// `debuff_linger_duration`.
+    pub debuff_linger_duration: Lv,
+    /// `pure_pierce_debuff`.
+    pub pure_pierce_debuff: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`SILENCER_GLAIVES_OF_WISDOM`].
+pub const SILENCER_GLAIVES_OF_WISDOM_V: SilencerGlaivesOfWisdomValues =
+    SilencerGlaivesOfWisdomValues {
+        intellect_damage_pct: Lv::new(
+            &SILENCER_GLAIVES_OF_WISDOM.values[0],
+            &[R::talent(7, "special_bonus_unique_silencer_3")],
+        ),
+        int_steal: Lv::new(&SILENCER_GLAIVES_OF_WISDOM.values[1], &[R::Shard]),
+        int_steal_duration: Lv::new(
+            &SILENCER_GLAIVES_OF_WISDOM.values[2],
+            &[R::talent(5, "special_bonus_unique_silencer_5")],
+        ),
+        bounce_range: Lv::new(&SILENCER_GLAIVES_OF_WISDOM.values[3], &[R::Shard]),
+        bounce_count: Lv::new(&SILENCER_GLAIVES_OF_WISDOM.values[4], &[R::Shard]),
+        stacks_for_silence: Lv::plain(&SILENCER_GLAIVES_OF_WISDOM.values[5]),
+        silence_duration: Lv::plain(&SILENCER_GLAIVES_OF_WISDOM.values[6]),
+        debuff_linger_duration: Lv::plain(&SILENCER_GLAIVES_OF_WISDOM.values[7]),
+        pure_pierce_debuff: Lv::new(
+            &SILENCER_GLAIVES_OF_WISDOM.values[8],
+            &[R::talent(
+                R::NO_SLOT,
+                "special_bonus_unique_silencer_glaives_pierce",
+            )],
+        ),
+        ability_duration: Lv::plain(&SILENCER_GLAIVES_OF_WISDOM.values[9]),
+    };
+
 pub const SILENCER_LAST_WORD: AbilityData = AbilityData {
     key: "silencer_last_word",
     behavior: B::UNIT_TARGET,
@@ -239,6 +352,33 @@ pub const SILENCER_LAST_WORD: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SILENCER_LAST_WORD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SilencerLastWordValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `int_multiplier`.
+    pub int_multiplier: Lv,
+    /// `debuff_duration`.
+    pub debuff_duration: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+}
+
+/// The values of [`SILENCER_LAST_WORD`].
+pub const SILENCER_LAST_WORD_V: SilencerLastWordValues = SilencerLastWordValues {
+    damage: Lv::plain(&SILENCER_LAST_WORD.values[0]),
+    int_multiplier: Lv::plain(&SILENCER_LAST_WORD.values[1]),
+    debuff_duration: Lv::plain(&SILENCER_LAST_WORD.values[2]),
+    duration: Lv::plain(&SILENCER_LAST_WORD.values[3]),
+    radius: Lv::new(
+        &SILENCER_LAST_WORD.values[4],
+        &[R::talent(4, "special_bonus_unique_silencer_4")],
+    ),
+};
+
 pub const SILENCER_BRAIN_DRAIN: AbilityData = AbilityData {
     key: "silencer_brain_drain",
     behavior: B::PASSIVE.and(B::NOT_LEARNABLE),
@@ -268,6 +408,33 @@ pub const SILENCER_BRAIN_DRAIN: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SILENCER_BRAIN_DRAIN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SilencerBrainDrainValues {
+    /// `permanent_int_steal_range`.
+    pub permanent_int_steal_range: Lv,
+    /// `permanent_int_steal_amount`.
+    pub permanent_int_steal_amount: Lv,
+    /// `silenced_bonus_int_steal_amount`.
+    pub silenced_bonus_int_steal_amount: Lv,
+    /// `damage_pct`.
+    pub damage_pct: Lv,
+}
+
+/// The values of [`SILENCER_BRAIN_DRAIN`].
+pub const SILENCER_BRAIN_DRAIN_V: SilencerBrainDrainValues = SilencerBrainDrainValues {
+    permanent_int_steal_range: Lv::plain(&SILENCER_BRAIN_DRAIN.values[0]),
+    permanent_int_steal_amount: Lv::plain(&SILENCER_BRAIN_DRAIN.values[1]),
+    silenced_bonus_int_steal_amount: Lv::plain(&SILENCER_BRAIN_DRAIN.values[2]),
+    damage_pct: Lv::new(
+        &SILENCER_BRAIN_DRAIN.values[3],
+        &[
+            R::HeroLevel,
+            R::talent(0, "special_bonus_unique_silencer_brain_drain_damage"),
+        ],
+    ),
 };
 
 pub const SILENCER_GLOBAL_SILENCE: AbilityData = AbilityData {
@@ -304,6 +471,33 @@ pub const SILENCER_GLOBAL_SILENCE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SILENCER_GLOBAL_SILENCE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SilencerGlobalSilenceValues {
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+    /// `applies_curse`.
+    pub applies_curse: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`SILENCER_GLOBAL_SILENCE`].
+pub const SILENCER_GLOBAL_SILENCE_V: SilencerGlobalSilenceValues = SilencerGlobalSilenceValues {
+    ability_duration: Lv::new(
+        &SILENCER_GLOBAL_SILENCE.values[0],
+        &[R::talent(
+            6,
+            "special_bonus_unique_silencer_global_duration",
+        )],
+    ),
+    applies_curse: Lv::new(&SILENCER_GLOBAL_SILENCE.values[1], &[R::Scepter]),
+    ability_cooldown: Lv::new(
+        &SILENCER_GLOBAL_SILENCE.values[2],
+        &[R::talent(3, "special_bonus_unique_silencer_7")],
+    ),
 };
 
 /// Every slotted ability row for `npc_dota_hero_silencer`.

@@ -5,13 +5,13 @@
 //! `ModifierKind::Spell` of the bubble's ability on the ally, the damage it
 //! can still soak as its `amount` and its life as its time.
 
-use bota_core::{Act, Lv, ModifierKind, NeutralAbility, Spell, at_level, kind_def, rules};
+use bota_core::{Act, FourLevels, ModifierKind, NeutralAbility, Spell, at_level, kind_def, rules};
 use bota_proto::{Fixed, UnitKind};
 
 use crate::game::{Entity, World};
 
 /// The bubble an ability puts up, if it puts one up.
-fn bubble_of(ability: NeutralAbility) -> Option<(Lv, i32, i32)> {
+fn bubble_of(ability: NeutralAbility) -> Option<(FourLevels, i32, i32)> {
     match *ability.spell() {
         Spell::Cast {
             act:

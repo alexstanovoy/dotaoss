@@ -7,8 +7,8 @@
 use bota_proto::DamageKind;
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_BATRIDER: HeroData = HeroData {
@@ -116,6 +116,60 @@ pub const BATRIDER_STICKY_NAPALM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`BATRIDER_STICKY_NAPALM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BatriderStickyNapalmValues {
+    /// `max_level`.
+    pub max_level: Lv,
+    /// `stacks_per_cast`.
+    pub stacks_per_cast: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `movement_speed_pct`.
+    pub movement_speed_pct: Lv,
+    /// `turn_rate_pct`.
+    pub turn_rate_pct: Lv,
+    /// `max_stacks`.
+    pub max_stacks: Lv,
+    /// `unlimited_stacks`.
+    pub unlimited_stacks: Lv,
+    /// `creep_damage_pct`.
+    pub creep_damage_pct: Lv,
+    /// `application_damage`.
+    pub application_damage: Lv,
+    /// `building_damage_pct`.
+    pub building_damage_pct: Lv,
+    /// `napalm_stacks_on_attack`.
+    pub napalm_stacks_on_attack: Lv,
+}
+
+/// The values of [`BATRIDER_STICKY_NAPALM`].
+pub const BATRIDER_STICKY_NAPALM_V: BatriderStickyNapalmValues = BatriderStickyNapalmValues {
+    max_level: Lv::plain(&BATRIDER_STICKY_NAPALM.values[0]),
+    stacks_per_cast: Lv::plain(&BATRIDER_STICKY_NAPALM.values[1]),
+    damage: Lv::plain(&BATRIDER_STICKY_NAPALM.values[2]),
+    radius: Lv::plain(&BATRIDER_STICKY_NAPALM.values[3]),
+    duration: Lv::plain(&BATRIDER_STICKY_NAPALM.values[4]),
+    movement_speed_pct: Lv::new(
+        &BATRIDER_STICKY_NAPALM.values[5],
+        &[R::talent(2, "special_bonus_unique_batrider_7")],
+    ),
+    turn_rate_pct: Lv::plain(&BATRIDER_STICKY_NAPALM.values[6]),
+    max_stacks: Lv::plain(&BATRIDER_STICKY_NAPALM.values[7]),
+    unlimited_stacks: Lv::new(&BATRIDER_STICKY_NAPALM.values[8], &[R::Shard]),
+    creep_damage_pct: Lv::plain(&BATRIDER_STICKY_NAPALM.values[9]),
+    application_damage: Lv::plain(&BATRIDER_STICKY_NAPALM.values[10]),
+    building_damage_pct: Lv::new(&BATRIDER_STICKY_NAPALM.values[11], &[R::Shard]),
+    napalm_stacks_on_attack: Lv::new(
+        &BATRIDER_STICKY_NAPALM.values[12],
+        &[R::talent(5, "special_bonus_unique_batrider_6")],
+    ),
+};
+
 pub const BATRIDER_FLAMEBREAK: AbilityData = AbilityData {
     key: "batrider_flamebreak",
     behavior: B::AOE.and(B::POINT),
@@ -183,6 +237,60 @@ pub const BATRIDER_FLAMEBREAK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`BATRIDER_FLAMEBREAK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BatriderFlamebreakValues {
+    /// `damage_impact`.
+    pub damage_impact: Lv,
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `damage_duration`.
+    pub damage_duration: Lv,
+    /// `explosion_radius`.
+    pub explosion_radius: Lv,
+    /// `collision_radius`.
+    pub collision_radius: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `knockback_distance`.
+    pub knockback_distance: Lv,
+    /// `knockback_height`.
+    pub knockback_height: Lv,
+    /// `knockback_duration`.
+    pub knockback_duration: Lv,
+    /// `napalm_stacks`.
+    pub napalm_stacks: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `slow`.
+    pub slow: Lv,
+}
+
+/// The values of [`BATRIDER_FLAMEBREAK`].
+pub const BATRIDER_FLAMEBREAK_V: BatriderFlamebreakValues = BatriderFlamebreakValues {
+    damage_impact: Lv::plain(&BATRIDER_FLAMEBREAK.values[0]),
+    damage_per_second: Lv::plain(&BATRIDER_FLAMEBREAK.values[1]),
+    damage_duration: Lv::plain(&BATRIDER_FLAMEBREAK.values[2]),
+    explosion_radius: Lv::plain(&BATRIDER_FLAMEBREAK.values[3]),
+    collision_radius: Lv::plain(&BATRIDER_FLAMEBREAK.values[4]),
+    stun_duration: Lv::plain(&BATRIDER_FLAMEBREAK.values[5]),
+    speed: Lv::plain(&BATRIDER_FLAMEBREAK.values[6]),
+    knockback_distance: Lv::plain(&BATRIDER_FLAMEBREAK.values[7]),
+    knockback_height: Lv::plain(&BATRIDER_FLAMEBREAK.values[8]),
+    knockback_duration: Lv::plain(&BATRIDER_FLAMEBREAK.values[9]),
+    napalm_stacks: Lv::new(
+        &BATRIDER_FLAMEBREAK.values[10],
+        &[R::talent(6, "special_bonus_unique_batrider_2")],
+    ),
+    ability_cooldown: Lv::new(
+        &BATRIDER_FLAMEBREAK.values[11],
+        &[R::talent(4, "special_bonus_unique_batrider_5")],
+    ),
+    slow: Lv::plain(&BATRIDER_FLAMEBREAK.values[12]),
+};
+
 pub const BATRIDER_FIREFLY: AbilityData = AbilityData {
     key: "batrider_firefly",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
@@ -219,6 +327,39 @@ pub const BATRIDER_FIREFLY: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`BATRIDER_FIREFLY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BatriderFireflyValues {
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `tick_interval`.
+    pub tick_interval: Lv,
+    /// `tree_radius`.
+    pub tree_radius: Lv,
+    /// `movement_speed_pct_total`.
+    pub movement_speed_pct_total: Lv,
+}
+
+/// The values of [`BATRIDER_FIREFLY`].
+pub const BATRIDER_FIREFLY_V: BatriderFireflyValues = BatriderFireflyValues {
+    damage_per_second: Lv::new(
+        &BATRIDER_FIREFLY.values[0],
+        &[R::talent(3, "special_bonus_unique_batrider_4")],
+    ),
+    radius: Lv::plain(&BATRIDER_FIREFLY.values[1]),
+    duration: Lv::plain(&BATRIDER_FIREFLY.values[2]),
+    tick_interval: Lv::plain(&BATRIDER_FIREFLY.values[3]),
+    tree_radius: Lv::plain(&BATRIDER_FIREFLY.values[4]),
+    movement_speed_pct_total: Lv::new(
+        &BATRIDER_FIREFLY.values[5],
+        &[R::talent(1, "special_bonus_unique_batrider_3")],
+    ),
+};
+
 pub const BATRIDER_STICKY_NAPALM_APPLICATION_DAMAGE: AbilityData = AbilityData {
     key: "batrider_sticky_napalm_application_damage",
     behavior: B::HIDDEN.and(B::NOT_LEARNABLE),
@@ -248,6 +389,31 @@ pub const BATRIDER_SMOLDERING_RESIN: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`BATRIDER_SMOLDERING_RESIN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BatriderSmolderingResinValues {
+    /// `total_ticks`.
+    pub total_ticks: Lv,
+    /// `tick_rate`.
+    pub tick_rate: Lv,
+    /// `tick_attack_damage_pct`.
+    pub tick_attack_damage_pct: Lv,
+}
+
+/// The values of [`BATRIDER_SMOLDERING_RESIN`].
+pub const BATRIDER_SMOLDERING_RESIN_V: BatriderSmolderingResinValues =
+    BatriderSmolderingResinValues {
+        total_ticks: Lv::new(
+            &BATRIDER_SMOLDERING_RESIN.values[0],
+            &[R::talent(
+                0,
+                "special_bonus_unique_batrider_smoldering_resin_ticks",
+            )],
+        ),
+        tick_rate: Lv::plain(&BATRIDER_SMOLDERING_RESIN.values[1]),
+        tick_attack_damage_pct: Lv::plain(&BATRIDER_SMOLDERING_RESIN.values[2]),
+    };
 
 pub const BATRIDER_FLAMING_LASSO: AbilityData = AbilityData {
     key: "batrider_flaming_lasso",
@@ -284,6 +450,36 @@ pub const BATRIDER_FLAMING_LASSO: AbilityData = AbilityData {
         V::plain("tick_rate", &[D::of("0.5")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`BATRIDER_FLAMING_LASSO`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BatriderFlamingLassoValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `drag_distance`.
+    pub drag_distance: Lv,
+    /// `break_distance`.
+    pub break_distance: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `grab_radius_scepter`.
+    pub grab_radius_scepter: Lv,
+    /// `tick_rate`.
+    pub tick_rate: Lv,
+}
+
+/// The values of [`BATRIDER_FLAMING_LASSO`].
+pub const BATRIDER_FLAMING_LASSO_V: BatriderFlamingLassoValues = BatriderFlamingLassoValues {
+    duration: Lv::new(
+        &BATRIDER_FLAMING_LASSO.values[0],
+        &[R::talent(7, "special_bonus_unique_batrider_1")],
+    ),
+    drag_distance: Lv::plain(&BATRIDER_FLAMING_LASSO.values[1]),
+    break_distance: Lv::plain(&BATRIDER_FLAMING_LASSO.values[2]),
+    damage: Lv::plain(&BATRIDER_FLAMING_LASSO.values[3]),
+    grab_radius_scepter: Lv::new(&BATRIDER_FLAMING_LASSO.values[4], &[R::Scepter]),
+    tick_rate: Lv::plain(&BATRIDER_FLAMING_LASSO.values[5]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_batrider`.

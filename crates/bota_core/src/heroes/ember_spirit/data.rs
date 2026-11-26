@@ -6,7 +6,10 @@
 
 use bota_proto::{Attribute, DamageKind};
 
-use crate::{AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms};
+use crate::{
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms,
+};
 
 pub const NPC_DOTA_HERO_EMBER_SPIRIT: HeroData = HeroData {
     key: "npc_dota_hero_ember_spirit",
@@ -95,6 +98,40 @@ pub const EMBER_SPIRIT_SEARING_CHAINS: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`EMBER_SPIRIT_SEARING_CHAINS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EmberSpiritSearingChainsValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `tick_interval`.
+    pub tick_interval: Lv,
+    /// `unit_count`.
+    pub unit_count: Lv,
+    /// `remnant_chains`.
+    pub remnant_chains: Lv,
+}
+
+/// The values of [`EMBER_SPIRIT_SEARING_CHAINS`].
+pub const EMBER_SPIRIT_SEARING_CHAINS_V: EmberSpiritSearingChainsValues =
+    EmberSpiritSearingChainsValues {
+        duration: Lv::new(
+            &EMBER_SPIRIT_SEARING_CHAINS.values[0],
+            &[R::talent(2, "special_bonus_unique_ember_spirit_2")],
+        ),
+        radius: Lv::plain(&EMBER_SPIRIT_SEARING_CHAINS.values[1]),
+        damage_per_second: Lv::new(
+            &EMBER_SPIRIT_SEARING_CHAINS.values[2],
+            &[R::talent(4, "special_bonus_unique_ember_spirit_chains_dps")],
+        ),
+        tick_interval: Lv::plain(&EMBER_SPIRIT_SEARING_CHAINS.values[3]),
+        unit_count: Lv::plain(&EMBER_SPIRIT_SEARING_CHAINS.values[4]),
+        remnant_chains: Lv::plain(&EMBER_SPIRIT_SEARING_CHAINS.values[5]),
+    };
+
 pub const EMBER_SPIRIT_SLEIGHT_OF_FIST: AbilityData = AbilityData {
     key: "ember_spirit_sleight_of_fist",
     behavior: B::POINT.and(B::AOE).and(B::ROOT_DISABLES),
@@ -145,6 +182,55 @@ pub const EMBER_SPIRIT_SLEIGHT_OF_FIST: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`EMBER_SPIRIT_SLEIGHT_OF_FIST`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EmberSpiritSleightOfFistValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `attack_effectiveness`.
+    pub attack_effectiveness: Lv,
+    /// `bonus_hero_damage`.
+    pub bonus_hero_damage: Lv,
+    /// `attack_interval`.
+    pub attack_interval: Lv,
+    /// `creep_damage_penalty`.
+    pub creep_damage_penalty: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+    /// `min_enemies_for_double_sleight`.
+    pub min_enemies_for_double_sleight: Lv,
+    /// `second_attack_damage_penalty`.
+    pub second_attack_damage_penalty: Lv,
+}
+
+/// The values of [`EMBER_SPIRIT_SLEIGHT_OF_FIST`].
+pub const EMBER_SPIRIT_SLEIGHT_OF_FIST_V: EmberSpiritSleightOfFistValues =
+    EmberSpiritSleightOfFistValues {
+        radius: Lv::plain(&EMBER_SPIRIT_SLEIGHT_OF_FIST.values[0]),
+        attack_effectiveness: Lv::plain(&EMBER_SPIRIT_SLEIGHT_OF_FIST.values[1]),
+        bonus_hero_damage: Lv::new(
+            &EMBER_SPIRIT_SLEIGHT_OF_FIST.values[2],
+            &[R::talent(5, "special_bonus_unique_ember_spirit_6")],
+        ),
+        attack_interval: Lv::plain(&EMBER_SPIRIT_SLEIGHT_OF_FIST.values[3]),
+        creep_damage_penalty: Lv::plain(&EMBER_SPIRIT_SLEIGHT_OF_FIST.values[4]),
+        ability_charges: Lv::new(
+            &EMBER_SPIRIT_SLEIGHT_OF_FIST.values[5],
+            &[R::talent(7, "special_bonus_unique_ember_spirit_4")],
+        ),
+        ability_cooldown: Lv::new(
+            &EMBER_SPIRIT_SLEIGHT_OF_FIST.values[6],
+            &[R::talent(7, "special_bonus_unique_ember_spirit_4")],
+        ),
+        ability_charge_restore_time: Lv::plain(&EMBER_SPIRIT_SLEIGHT_OF_FIST.values[7]),
+        min_enemies_for_double_sleight: Lv::plain(&EMBER_SPIRIT_SLEIGHT_OF_FIST.values[8]),
+        second_attack_damage_penalty: Lv::plain(&EMBER_SPIRIT_SLEIGHT_OF_FIST.values[9]),
+    };
+
 pub const EMBER_SPIRIT_FLAME_GUARD: AbilityData = AbilityData {
     key: "ember_spirit_flame_guard",
     behavior: B::NO_TARGET,
@@ -184,6 +270,45 @@ pub const EMBER_SPIRIT_FLAME_GUARD: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`EMBER_SPIRIT_FLAME_GUARD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EmberSpiritFlameGuardValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `passive_radius`.
+    pub passive_radius: Lv,
+    /// `tick_interval`.
+    pub tick_interval: Lv,
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `linger_duration`.
+    pub linger_duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `shield_pct_absorb`.
+    pub shield_pct_absorb: Lv,
+    /// `absorb_amount`.
+    pub absorb_amount: Lv,
+}
+
+/// The values of [`EMBER_SPIRIT_FLAME_GUARD`].
+pub const EMBER_SPIRIT_FLAME_GUARD_V: EmberSpiritFlameGuardValues = EmberSpiritFlameGuardValues {
+    duration: Lv::plain(&EMBER_SPIRIT_FLAME_GUARD.values[0]),
+    passive_radius: Lv::plain(&EMBER_SPIRIT_FLAME_GUARD.values[1]),
+    tick_interval: Lv::plain(&EMBER_SPIRIT_FLAME_GUARD.values[2]),
+    damage_per_second: Lv::new(
+        &EMBER_SPIRIT_FLAME_GUARD.values[3],
+        &[R::talent(3, "special_bonus_unique_ember_spirit_3")],
+    ),
+    linger_duration: Lv::plain(&EMBER_SPIRIT_FLAME_GUARD.values[4]),
+    radius: Lv::plain(&EMBER_SPIRIT_FLAME_GUARD.values[5]),
+    shield_pct_absorb: Lv::plain(&EMBER_SPIRIT_FLAME_GUARD.values[6]),
+    absorb_amount: Lv::new(
+        &EMBER_SPIRIT_FLAME_GUARD.values[7],
+        &[R::talent(0, "special_bonus_unique_ember_spirit_1")],
+    ),
+};
+
 pub const EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT: AbilityData = AbilityData {
     key: "ember_spirit_activate_fire_remnant",
     behavior: B::POINT
@@ -211,6 +336,37 @@ pub const EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EmberSpiritActivateFireRemnantValues {
+    /// `speed_multiplier`.
+    pub speed_multiplier: Lv,
+    /// `max_charges`.
+    pub max_charges: Lv,
+    /// `charge_restore_time`.
+    pub charge_restore_time: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `speed`.
+    pub speed: Lv,
+    /// `scepter_mana_cost`.
+    pub scepter_mana_cost: Lv,
+}
+
+/// The values of [`EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT`].
+pub const EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT_V: EmberSpiritActivateFireRemnantValues =
+    EmberSpiritActivateFireRemnantValues {
+        speed_multiplier: Lv::plain(&EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT.values[0]),
+        max_charges: Lv::plain(&EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT.values[1]),
+        charge_restore_time: Lv::plain(&EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT.values[2]),
+        damage: Lv::plain(&EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT.values[3]),
+        radius: Lv::plain(&EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT.values[4]),
+        speed: Lv::plain(&EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT.values[5]),
+        scepter_mana_cost: Lv::new(&EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT.values[6], &[R::Scepter]),
+    };
 
 pub const EMBER_SPIRIT_IMMOLATION: AbilityData = AbilityData {
     key: "ember_spirit_immolation",
@@ -244,6 +400,27 @@ pub const EMBER_SPIRIT_IMMOLATION: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`EMBER_SPIRIT_IMMOLATION`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EmberSpiritImmolationValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `tick_interval`.
+    pub tick_interval: Lv,
+    /// `damage`.
+    pub damage: Lv,
+}
+
+/// The values of [`EMBER_SPIRIT_IMMOLATION`].
+pub const EMBER_SPIRIT_IMMOLATION_V: EmberSpiritImmolationValues = EmberSpiritImmolationValues {
+    radius: Lv::new(&EMBER_SPIRIT_IMMOLATION.values[0], &[R::Shard]),
+    tick_interval: Lv::plain(&EMBER_SPIRIT_IMMOLATION.values[1]),
+    damage: Lv::new(
+        &EMBER_SPIRIT_IMMOLATION.values[2],
+        &[R::HeroLevel, R::Shard],
+    ),
 };
 
 pub const EMBER_SPIRIT_FIRE_REMNANT: AbilityData = AbilityData {
@@ -297,6 +474,52 @@ pub const EMBER_SPIRIT_FIRE_REMNANT: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`EMBER_SPIRIT_FIRE_REMNANT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EmberSpiritFireRemnantValues {
+    /// `speed_multiplier`.
+    pub speed_multiplier: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `scepter_range`.
+    pub scepter_range: Lv,
+    /// `scepter_speed_multiplier`.
+    pub scepter_speed_multiplier: Lv,
+    /// `scepter_max_charges`.
+    pub scepter_max_charges: Lv,
+    /// `shard_charge_radius`.
+    pub shard_charge_radius: Lv,
+    /// `apply_immolation_to_remnant`.
+    pub apply_immolation_to_remnant: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+}
+
+/// The values of [`EMBER_SPIRIT_FIRE_REMNANT`].
+pub const EMBER_SPIRIT_FIRE_REMNANT_V: EmberSpiritFireRemnantValues =
+    EmberSpiritFireRemnantValues {
+        speed_multiplier: Lv::plain(&EMBER_SPIRIT_FIRE_REMNANT.values[0]),
+        ability_charge_restore_time: Lv::new(
+            &EMBER_SPIRIT_FIRE_REMNANT.values[1],
+            &[R::talent(6, "special_bonus_unique_ember_spirit_5")],
+        ),
+        damage: Lv::plain(&EMBER_SPIRIT_FIRE_REMNANT.values[2]),
+        radius: Lv::plain(&EMBER_SPIRIT_FIRE_REMNANT.values[3]),
+        duration: Lv::plain(&EMBER_SPIRIT_FIRE_REMNANT.values[4]),
+        scepter_range: Lv::new(&EMBER_SPIRIT_FIRE_REMNANT.values[5], &[R::Scepter]),
+        scepter_speed_multiplier: Lv::new(&EMBER_SPIRIT_FIRE_REMNANT.values[6], &[R::Scepter]),
+        scepter_max_charges: Lv::new(&EMBER_SPIRIT_FIRE_REMNANT.values[7], &[R::Scepter]),
+        shard_charge_radius: Lv::new(&EMBER_SPIRIT_FIRE_REMNANT.values[8], &[R::Shard]),
+        apply_immolation_to_remnant: Lv::new(&EMBER_SPIRIT_FIRE_REMNANT.values[9], &[R::Shard]),
+        ability_charges: Lv::plain(&EMBER_SPIRIT_FIRE_REMNANT.values[10]),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_ember_spirit`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

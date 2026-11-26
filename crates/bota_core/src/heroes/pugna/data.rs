@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_PUGNA: HeroData = HeroData {
@@ -90,6 +90,36 @@ pub const PUGNA_NETHER_BLAST: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`PUGNA_NETHER_BLAST`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PugnaNetherBlastValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `structure_damage_mod`.
+    pub structure_damage_mod: Lv,
+    /// `delay`.
+    pub delay: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `blast_damage`.
+    pub blast_damage: Lv,
+}
+
+/// The values of [`PUGNA_NETHER_BLAST`].
+pub const PUGNA_NETHER_BLAST_V: PugnaNetherBlastValues = PugnaNetherBlastValues {
+    ability_cooldown: Lv::new(
+        &PUGNA_NETHER_BLAST.values[0],
+        &[R::talent(1, "special_bonus_unique_pugna_4")],
+    ),
+    structure_damage_mod: Lv::plain(&PUGNA_NETHER_BLAST.values[1]),
+    delay: Lv::plain(&PUGNA_NETHER_BLAST.values[2]),
+    radius: Lv::plain(&PUGNA_NETHER_BLAST.values[3]),
+    blast_damage: Lv::new(
+        &PUGNA_NETHER_BLAST.values[4],
+        &[R::talent(7, "special_bonus_unique_pugna_2")],
+    ),
+};
+
 pub const PUGNA_DECREPIFY: AbilityData = AbilityData {
     key: "pugna_decrepify",
     behavior: B::UNIT_TARGET.and(B::DONT_RESUME_ATTACK),
@@ -139,6 +169,39 @@ pub const PUGNA_DECREPIFY: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`PUGNA_DECREPIFY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PugnaDecrepifyValues {
+    /// `bonus_heal_amp_pct_allies`.
+    pub bonus_heal_amp_pct_allies: Lv,
+    /// `bonus_movement_speed_allies`.
+    pub bonus_movement_speed_allies: Lv,
+    /// `bonus_spell_damage_pct`.
+    pub bonus_spell_damage_pct: Lv,
+    /// `bonus_movement_speed`.
+    pub bonus_movement_speed: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`PUGNA_DECREPIFY`].
+pub const PUGNA_DECREPIFY_V: PugnaDecrepifyValues = PugnaDecrepifyValues {
+    bonus_heal_amp_pct_allies: Lv::plain(&PUGNA_DECREPIFY.values[0]),
+    bonus_movement_speed_allies: Lv::new(
+        &PUGNA_DECREPIFY.values[1],
+        &[R::talent(
+            3,
+            "special_bonus_unique_pugna_decrepify_ally_movespeed",
+        )],
+    ),
+    bonus_spell_damage_pct: Lv::plain(&PUGNA_DECREPIFY.values[2]),
+    bonus_movement_speed: Lv::plain(&PUGNA_DECREPIFY.values[3]),
+    ability_duration: Lv::new(
+        &PUGNA_DECREPIFY.values[4],
+        &[R::talent(4, "special_bonus_unique_pugna_5")],
+    ),
 };
 
 pub const PUGNA_NETHER_WARD: AbilityData = AbilityData {
@@ -192,6 +255,54 @@ pub const PUGNA_NETHER_WARD: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`PUGNA_NETHER_WARD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PugnaNetherWardValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `base_damage`.
+    pub base_damage: Lv,
+    /// `mana_multiplier`.
+    pub mana_multiplier: Lv,
+    /// `mana_regen`.
+    pub mana_regen: Lv,
+    /// `health_restore_pct`.
+    pub health_restore_pct: Lv,
+    /// `mana_restore_pct`.
+    pub mana_restore_pct: Lv,
+    /// `attacks_to_destroy`.
+    pub attacks_to_destroy: Lv,
+    /// `spell_damage_reduction`.
+    pub spell_damage_reduction: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `nether_ward_gold_bounty`.
+    pub nether_ward_gold_bounty: Lv,
+    /// `self_restoration_range`.
+    pub self_restoration_range: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`PUGNA_NETHER_WARD`].
+pub const PUGNA_NETHER_WARD_V: PugnaNetherWardValues = PugnaNetherWardValues {
+    radius: Lv::plain(&PUGNA_NETHER_WARD.values[0]),
+    base_damage: Lv::plain(&PUGNA_NETHER_WARD.values[1]),
+    mana_multiplier: Lv::new(
+        &PUGNA_NETHER_WARD.values[2],
+        &[R::talent(6, "special_bonus_unique_pugna_3")],
+    ),
+    mana_regen: Lv::plain(&PUGNA_NETHER_WARD.values[3]),
+    health_restore_pct: Lv::plain(&PUGNA_NETHER_WARD.values[4]),
+    mana_restore_pct: Lv::plain(&PUGNA_NETHER_WARD.values[5]),
+    attacks_to_destroy: Lv::plain(&PUGNA_NETHER_WARD.values[6]),
+    spell_damage_reduction: Lv::plain(&PUGNA_NETHER_WARD.values[7]),
+    ability_cast_range: Lv::new(&PUGNA_NETHER_WARD.values[8], &[R::Shard]),
+    nether_ward_gold_bounty: Lv::plain(&PUGNA_NETHER_WARD.values[9]),
+    self_restoration_range: Lv::plain(&PUGNA_NETHER_WARD.values[10]),
+    ability_duration: Lv::plain(&PUGNA_NETHER_WARD.values[11]),
+};
+
 pub const PUGNA_OBLIVION_SAVANT: AbilityData = AbilityData {
     key: "pugna_oblivion_savant",
     behavior: B::PASSIVE
@@ -219,6 +330,27 @@ pub const PUGNA_OBLIVION_SAVANT: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`PUGNA_OBLIVION_SAVANT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PugnaOblivionSavantValues {
+    /// `tower_scale`.
+    pub tower_scale: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+    /// `recast_min_cooldown`.
+    pub recast_min_cooldown: Lv,
+}
+
+/// The values of [`PUGNA_OBLIVION_SAVANT`].
+pub const PUGNA_OBLIVION_SAVANT_V: PugnaOblivionSavantValues = PugnaOblivionSavantValues {
+    tower_scale: Lv::plain(&PUGNA_OBLIVION_SAVANT.values[0]),
+    ability_charges: Lv::new(&PUGNA_OBLIVION_SAVANT.values[1], &[R::Scepter]),
+    ability_charge_restore_time: Lv::new(&PUGNA_OBLIVION_SAVANT.values[2], &[R::Scepter]),
+    recast_min_cooldown: Lv::new(&PUGNA_OBLIVION_SAVANT.values[3], &[R::Scepter]),
 };
 
 pub const PUGNA_LIFE_DRAIN: AbilityData = AbilityData {
@@ -264,6 +396,60 @@ pub const PUGNA_LIFE_DRAIN: AbilityData = AbilityData {
         V::plain("AbilityDuration", &[D::of("10")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`PUGNA_LIFE_DRAIN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct PugnaLifeDrainValues {
+    /// `life_drain`.
+    pub life_drain: Lv,
+    /// `health_drain_death_boost`.
+    pub health_drain_death_boost: Lv,
+    /// `health_to_mana_rate`.
+    pub health_to_mana_rate: Lv,
+    /// `tick_rate`.
+    pub tick_rate: Lv,
+    /// `drain_buffer`.
+    pub drain_buffer: Lv,
+    /// `shard_damage_pct_from_ward`.
+    pub shard_damage_pct_from_ward: Lv,
+    /// `spell_amp_drain_rate`.
+    pub spell_amp_drain_rate: Lv,
+    /// `spell_amp_drain_max`.
+    pub spell_amp_drain_max: Lv,
+    /// `spell_amp_drain_rate_ward`.
+    pub spell_amp_drain_rate_ward: Lv,
+    /// `spell_amp_drain_duration`.
+    pub spell_amp_drain_duration: Lv,
+    /// `max_spell_amp_drain_pct`.
+    pub max_spell_amp_drain_pct: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`PUGNA_LIFE_DRAIN`].
+pub const PUGNA_LIFE_DRAIN_V: PugnaLifeDrainValues = PugnaLifeDrainValues {
+    life_drain: Lv::new(
+        &PUGNA_LIFE_DRAIN.values[0],
+        &[R::talent(5, "special_bonus_unique_pugna_1")],
+    ),
+    health_drain_death_boost: Lv::plain(&PUGNA_LIFE_DRAIN.values[1]),
+    health_to_mana_rate: Lv::plain(&PUGNA_LIFE_DRAIN.values[2]),
+    tick_rate: Lv::plain(&PUGNA_LIFE_DRAIN.values[3]),
+    drain_buffer: Lv::plain(&PUGNA_LIFE_DRAIN.values[4]),
+    shard_damage_pct_from_ward: Lv::new(&PUGNA_LIFE_DRAIN.values[5], &[R::Shard]),
+    spell_amp_drain_rate: Lv::plain(&PUGNA_LIFE_DRAIN.values[6]),
+    spell_amp_drain_max: Lv::plain(&PUGNA_LIFE_DRAIN.values[7]),
+    spell_amp_drain_rate_ward: Lv::plain(&PUGNA_LIFE_DRAIN.values[8]),
+    spell_amp_drain_duration: Lv::plain(&PUGNA_LIFE_DRAIN.values[9]),
+    max_spell_amp_drain_pct: Lv::plain(&PUGNA_LIFE_DRAIN.values[10]),
+    ability_cooldown: Lv::new(
+        &PUGNA_LIFE_DRAIN.values[11],
+        &[R::talent(2, "special_bonus_unique_pugna_6")],
+    ),
+    ability_duration: Lv::plain(&PUGNA_LIFE_DRAIN.values[12]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_pugna`.

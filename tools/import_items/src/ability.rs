@@ -4,6 +4,7 @@
 
 use heatel::keyvalues::Kv;
 
+use crate::coverage::{self, Fate, Policy, Reason};
 use crate::dec::{self, Milli};
 use crate::name;
 
@@ -167,73 +168,117 @@ pub const TARGET_FLAGS: [&str; 13] = [
     "OUT_OF_WORLD",
 ];
 
-/// Keys read into [`Ability`].
-const READ: [&str; 23] = [
-    "AbilityBehavior",
-    "AbilityCastPoint",
-    "AbilityCastRange",
-    "AbilityChannelTime",
-    "AbilityChargeRestoreTime",
-    "AbilityCharges",
-    "AbilityCooldown",
-    "AbilityDamage",
-    "AbilityDuration",
-    "AbilityManaCost",
-    "AbilityType",
-    "AbilityUnitDamageType",
-    "AbilityUnitTargetFlag",
-    "AbilityUnitTargetFlags",
-    "AbilityUnitTargetTeam",
-    "AbilityUnitTargetType",
-    "AbilityValues",
-    "Innate",
-    "IsBreakable",
-    "LinkedAbility",
-    "MaxLevel",
-    "SpellDispellableType",
-    "SpellImmunityType",
-];
-
-/// Keys known and left out: presentation (animations, sounds, the bars the interface draws on
-/// learning and casting), the flags that only say an upgrade exists (its values carry what it
-/// does), and `AbilityModifierSupportValue`, a weight of the ability's modifiers no rule bota
-/// models reads.
-const LEFT_OUT: [&str; 34] = [
-    "AbilityCastAnimation",
-    "AbilityCastGestureSlot",
-    "AbilityCastRangeBuffer",
-    "AbilityChannelAnimation",
-    "AbilityDraftExtraAbilities",
-    "AbilityDraftUltShardAbility",
-    "AbilityHealthCost",
-    "AbilityModifierSupportBonus",
-    "AbilityModifierSupportValue",
-    "AbilitySharedCooldown",
-    "AbilitySound",
-    "AbilityTextureName",
-    "AnimationIgnoresModelScale",
-    "AnimationPlaybackRate",
-    "BaseClass",
-    "DependentOnAbility",
-    "EnableChargeDisplayOverride",
-    "FakeSubAbilityNames",
-    "FightRecapLevel",
-    "HasScepterUpgrade",
-    "HasShardUpgrade",
-    "InitialAbilityCharges",
-    "IsGrantedByScepter",
-    "IsGrantedByShard",
-    "IsShardUpgrade",
-    "OnCastbar",
-    "OnLearnbar",
-    "RequiredLevel",
-    "RestrictValuesToMaxLevel",
-    "ShowCooldownInTooltips",
-    "SpecialBonusIntrinsicModifier",
-    "SubAbilityNames",
-    "TooltipSummaryProperties",
-    "precache",
-];
+/// Every key of an ability's block: read into [`Ability`], or left out and why.
+pub const POLICY: Policy = Policy {
+    table: "ability",
+    keys: &[
+        ("AbilityBehavior", Fate::Read),
+        ("AbilityCastPoint", Fate::Read),
+        ("AbilityCastRange", Fate::Read),
+        ("AbilityChannelTime", Fate::Read),
+        ("AbilityChargeRestoreTime", Fate::Read),
+        ("AbilityCharges", Fate::Read),
+        ("AbilityCooldown", Fate::Read),
+        ("AbilityDamage", Fate::Read),
+        ("AbilityDuration", Fate::Read),
+        ("AbilityManaCost", Fate::Read),
+        ("AbilityType", Fate::Read),
+        ("AbilityUnitDamageType", Fate::Read),
+        ("AbilityUnitTargetFlag", Fate::Read),
+        ("AbilityUnitTargetFlags", Fate::Read),
+        ("AbilityUnitTargetTeam", Fate::Read),
+        ("AbilityUnitTargetType", Fate::Read),
+        ("AbilityValues", Fate::Read),
+        ("Innate", Fate::Read),
+        ("IsBreakable", Fate::Read),
+        ("LinkedAbility", Fate::Read),
+        ("MaxLevel", Fate::Read),
+        ("SpellDispellableType", Fate::Read),
+        ("SpellImmunityType", Fate::Read),
+        ("AbilityCastAnimation", Fate::LeftOut(Reason::Presentation)),
+        (
+            "AbilityCastGestureSlot",
+            Fate::LeftOut(Reason::Presentation),
+        ),
+        ("AbilityCastRangeBuffer", Fate::LeftOut(Reason::Unmodelled)),
+        (
+            "AbilityChannelAnimation",
+            Fate::LeftOut(Reason::Presentation),
+        ),
+        (
+            "AbilityDraftExtraAbilities",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        (
+            "AbilityDraftUltShardAbility",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        ("AbilityHealthCost", Fate::LeftOut(Reason::Unmodelled)),
+        (
+            "AbilityModifierSupportBonus",
+            Fate::LeftOut(Reason::Unmodelled),
+        ),
+        (
+            "AbilityModifierSupportValue",
+            Fate::LeftOut(Reason::Unmodelled),
+        ),
+        ("AbilitySharedCooldown", Fate::LeftOut(Reason::Unmodelled)),
+        ("AbilitySound", Fate::LeftOut(Reason::Presentation)),
+        ("AbilityTextureName", Fate::LeftOut(Reason::Presentation)),
+        (
+            "AnimationIgnoresModelScale",
+            Fate::LeftOut(Reason::Presentation),
+        ),
+        ("AnimationPlaybackRate", Fate::LeftOut(Reason::Presentation)),
+        ("BaseClass", Fate::LeftOut(Reason::ModelledElsewhere)),
+        (
+            "DependentOnAbility",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        (
+            "EnableChargeDisplayOverride",
+            Fate::LeftOut(Reason::Presentation),
+        ),
+        ("FakeSubAbilityNames", Fate::LeftOut(Reason::Presentation)),
+        ("FightRecapLevel", Fate::LeftOut(Reason::Presentation)),
+        (
+            "HasScepterUpgrade",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        ("HasShardUpgrade", Fate::LeftOut(Reason::ModelledElsewhere)),
+        (
+            "InitialAbilityCharges",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        (
+            "IsGrantedByScepter",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        ("IsGrantedByShard", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("IsShardUpgrade", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("OnCastbar", Fate::LeftOut(Reason::Presentation)),
+        ("OnLearnbar", Fate::LeftOut(Reason::Presentation)),
+        ("RequiredLevel", Fate::LeftOut(Reason::ModelledElsewhere)),
+        (
+            "RestrictValuesToMaxLevel",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        (
+            "ShowCooldownInTooltips",
+            Fate::LeftOut(Reason::Presentation),
+        ),
+        (
+            "SpecialBonusIntrinsicModifier",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        ("SubAbilityNames", Fate::LeftOut(Reason::ModelledElsewhere)),
+        (
+            "TooltipSummaryProperties",
+            Fate::LeftOut(Reason::Presentation),
+        ),
+        ("precache", Fate::LeftOut(Reason::Presentation)),
+    ],
+};
 
 /// The level-list keys that may stand among the values instead of beside them.
 const LEVEL_KEYS: [&str; 4] = [
@@ -266,9 +311,7 @@ pub fn read(key: &str, block: &Kv, dropped_facets: &[String]) -> Result<Ability,
     let fail = |why: String| format!("{key}: {why}");
     let items = block.block().ok_or_else(|| fail("no block".into()))?;
     for (name, _) in items {
-        if !READ.contains(&name.as_str()) && !LEFT_OUT.contains(&name.as_str()) {
-            return Err(fail(format!("unknown key {name:?}")));
-        }
+        coverage::admit(&POLICY, key, name)?;
     }
     let text = |name: &str| match block.get(name) {
         None => Ok(None),
@@ -373,20 +416,10 @@ pub fn read(key: &str, block: &Kv, dropped_facets: &[String]) -> Result<Ability,
             Some(other) => return Err(fail(format!("unknown SpellImmunityType {other:?}"))),
         },
         dispel: one_of("SpellDispellableType", "SPELL_DISPELLABLE_", &DISPELS)?,
-        target_team: match text("AbilityUnitTargetTeam")? {
-            None => None,
-            Some(t) => {
-                let parts = flags(t, "DOTA_UNIT_TARGET_TEAM_", &TEAMS)
-                    .map_err(|e| fail(format!("AbilityUnitTargetTeam: {e}")))?;
-                match parts.as_slice() {
-                    [one] => Some(*one),
-                    parts if parts.contains(&"ENEMY") && parts.contains(&"FRIENDLY") => {
-                        Some("BOTH")
-                    }
-                    _ => return Err(fail(format!("AbilityUnitTargetTeam: unknown {t:?}"))),
-                }
-            }
-        },
+        target_team: text("AbilityUnitTargetTeam")?
+            .map(team)
+            .transpose()
+            .map_err(|e| fail(format!("AbilityUnitTargetTeam: {e}")))?,
         target_types: flags(
             text("AbilityUnitTargetType")?.unwrap_or(""),
             "DOTA_UNIT_TARGET_",
@@ -412,6 +445,21 @@ pub fn read(key: &str, block: &Kv, dropped_facets: &[String]) -> Result<Ability,
     })
 }
 
+/// The `AbilityUnitTargetTeam` `text` names: one team, or both where it lists friendly and enemy.
+/// `CUSTOM` beside a real team (Force Staff's `BOTH | CUSTOM`) only asks the script to narrow
+/// that team further, so the team it narrows is the one kept.
+pub(crate) fn team(text: &str) -> Result<&'static str, String> {
+    let mut parts = flags(text, "DOTA_UNIT_TARGET_TEAM_", &TEAMS)?;
+    if parts.len() > 1 {
+        parts.retain(|part| *part != "CUSTOM");
+    }
+    match parts.as_slice() {
+        [one] => Ok(one),
+        parts if parts.contains(&"ENEMY") && parts.contains(&"FRIENDLY") => Ok("BOTH"),
+        _ => Err(format!("unknown {text:?}")),
+    }
+}
+
 /// The one known flag `text` names, its `prefix` dropped.
 fn flag(text: &str, prefix: &str, known: &[&'static str]) -> Result<&'static str, String> {
     let name = text.trim().strip_prefix(prefix).unwrap_or(text.trim());
@@ -423,7 +471,11 @@ fn flag(text: &str, prefix: &str, known: &[&'static str]) -> Result<&'static str
 }
 
 /// The flags of a `|`- or whitespace-joined list, each one known, in file order.
-fn flags(text: &str, prefix: &str, known: &[&'static str]) -> Result<Vec<&'static str>, String> {
+pub(crate) fn flags(
+    text: &str,
+    prefix: &str,
+    known: &[&'static str],
+) -> Result<Vec<&'static str>, String> {
     text.split(|c: char| c == '|' || c.is_ascii_whitespace())
         .filter(|f| !f.is_empty())
         .map(|f| flag(f, prefix, known))

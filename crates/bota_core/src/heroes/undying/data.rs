@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_UNDYING: HeroData = HeroData {
@@ -99,6 +99,48 @@ pub const UNDYING_DECAY: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`UNDYING_DECAY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct UndyingDecayValues {
+    /// `decay_damage`.
+    pub decay_damage: Lv,
+    /// `str_steal`.
+    pub str_steal: Lv,
+    /// `decay_duration`.
+    pub decay_duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `str_scale_up`.
+    pub str_scale_up: Lv,
+    /// `creep_damage_multiplier`.
+    pub creep_damage_multiplier: Lv,
+    /// `shard_buff_duration`.
+    pub shard_buff_duration: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`UNDYING_DECAY`].
+pub const UNDYING_DECAY_V: UndyingDecayValues = UndyingDecayValues {
+    decay_damage: Lv::new(
+        &UNDYING_DECAY.values[0],
+        &[R::talent(1, "special_bonus_unique_undying_8")],
+    ),
+    str_steal: Lv::new(&UNDYING_DECAY.values[1], &[R::Scepter]),
+    decay_duration: Lv::plain(&UNDYING_DECAY.values[2]),
+    radius: Lv::plain(&UNDYING_DECAY.values[3]),
+    str_scale_up: Lv::plain(&UNDYING_DECAY.values[4]),
+    creep_damage_multiplier: Lv::plain(&UNDYING_DECAY.values[5]),
+    shard_buff_duration: Lv::plain(&UNDYING_DECAY.values[6]),
+    ability_cooldown: Lv::new(
+        &UNDYING_DECAY.values[7],
+        &[R::talent(5, "special_bonus_unique_undying_2")],
+    ),
+    ability_duration: Lv::plain(&UNDYING_DECAY.values[8]),
+};
+
 pub const UNDYING_SOUL_RIP: AbilityData = AbilityData {
     key: "undying_soul_rip",
     behavior: B::UNIT_TARGET.and(B::IGNORE_BACKSWING),
@@ -124,6 +166,30 @@ pub const UNDYING_SOUL_RIP: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`UNDYING_SOUL_RIP`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct UndyingSoulRipValues {
+    /// `damage_per_unit`.
+    pub damage_per_unit: Lv,
+    /// `max_units`.
+    pub max_units: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `tombstone_heal`.
+    pub tombstone_heal: Lv,
+}
+
+/// The values of [`UNDYING_SOUL_RIP`].
+pub const UNDYING_SOUL_RIP_V: UndyingSoulRipValues = UndyingSoulRipValues {
+    damage_per_unit: Lv::new(
+        &UNDYING_SOUL_RIP.values[0],
+        &[R::talent(3, "special_bonus_unique_undying_6")],
+    ),
+    max_units: Lv::plain(&UNDYING_SOUL_RIP.values[1]),
+    radius: Lv::plain(&UNDYING_SOUL_RIP.values[2]),
+    tombstone_heal: Lv::plain(&UNDYING_SOUL_RIP.values[3]),
 };
 
 pub const UNDYING_TOMBSTONE: AbilityData = AbilityData {
@@ -184,6 +250,78 @@ pub const UNDYING_TOMBSTONE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`UNDYING_TOMBSTONE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct UndyingTombstoneValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `tombstone_health`.
+    pub tombstone_health: Lv,
+    /// `hits_to_destroy_tooltip`.
+    pub hits_to_destroy_tooltip: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `health_threshold_pct_tooltip`.
+    pub health_threshold_pct_tooltip: Lv,
+    /// `zombie_interval`.
+    pub zombie_interval: Lv,
+    /// `zombie_damage_tooltip`.
+    pub zombie_damage_tooltip: Lv,
+    /// `zombie_bonus_damage`.
+    pub zombie_bonus_damage: Lv,
+    /// `zombie_health`.
+    pub zombie_health: Lv,
+    /// `bunker_units`.
+    pub bunker_units: Lv,
+    /// `bunker_heal_pct`.
+    pub bunker_heal_pct: Lv,
+    /// `tombstone_grab_radius`.
+    pub tombstone_grab_radius: Lv,
+    /// `tombstone_bunker_cd`.
+    pub tombstone_bunker_cd: Lv,
+    /// `tombstone_stun_penalty`.
+    pub tombstone_stun_penalty: Lv,
+    /// `zombie_damage_interval`.
+    pub zombie_damage_interval: Lv,
+}
+
+/// The values of [`UNDYING_TOMBSTONE`].
+pub const UNDYING_TOMBSTONE_V: UndyingTombstoneValues = UndyingTombstoneValues {
+    ability_cooldown: Lv::new(
+        &UNDYING_TOMBSTONE.values[0],
+        &[R::talent(0, "special_bonus_unique_undying_7")],
+    ),
+    tombstone_health: Lv::new(
+        &UNDYING_TOMBSTONE.values[1],
+        &[R::talent(4, "special_bonus_unique_undying_5")],
+    ),
+    hits_to_destroy_tooltip: Lv::new(
+        &UNDYING_TOMBSTONE.values[2],
+        &[R::talent(4, "special_bonus_unique_undying_5")],
+    ),
+    duration: Lv::plain(&UNDYING_TOMBSTONE.values[3]),
+    radius: Lv::plain(&UNDYING_TOMBSTONE.values[4]),
+    health_threshold_pct_tooltip: Lv::plain(&UNDYING_TOMBSTONE.values[5]),
+    zombie_interval: Lv::plain(&UNDYING_TOMBSTONE.values[6]),
+    zombie_damage_tooltip: Lv::new(
+        &UNDYING_TOMBSTONE.values[7],
+        &[R::talent(2, "special_bonus_unique_undying")],
+    ),
+    zombie_bonus_damage: Lv::new(
+        &UNDYING_TOMBSTONE.values[8],
+        &[R::talent(2, "special_bonus_unique_undying")],
+    ),
+    zombie_health: Lv::plain(&UNDYING_TOMBSTONE.values[9]),
+    bunker_units: Lv::plain(&UNDYING_TOMBSTONE.values[10]),
+    bunker_heal_pct: Lv::plain(&UNDYING_TOMBSTONE.values[11]),
+    tombstone_grab_radius: Lv::plain(&UNDYING_TOMBSTONE.values[12]),
+    tombstone_bunker_cd: Lv::plain(&UNDYING_TOMBSTONE.values[13]),
+    tombstone_stun_penalty: Lv::plain(&UNDYING_TOMBSTONE.values[14]),
+    zombie_damage_interval: Lv::plain(&UNDYING_TOMBSTONE.values[15]),
+};
+
 pub const UNDYING_BITE: AbilityData = AbilityData {
     key: "undying_bite",
     behavior: B::UNIT_TARGET.and(B::ATTACK),
@@ -217,6 +355,51 @@ pub const UNDYING_BITE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`UNDYING_BITE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct UndyingBiteValues {
+    /// `bonus_attack_range`.
+    pub bonus_attack_range: Lv,
+    /// `miss_distance`.
+    pub miss_distance: Lv,
+    /// `lunge_distance`.
+    pub lunge_distance: Lv,
+    /// `lunge_duration`.
+    pub lunge_duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `zombie_duration`.
+    pub zombie_duration: Lv,
+    /// `zombie_damage_reduction`.
+    pub zombie_damage_reduction: Lv,
+    /// `zombie_slow`.
+    pub zombie_slow: Lv,
+    /// `creep_zombie_duration`.
+    pub creep_zombie_duration: Lv,
+    /// `zombie_health`.
+    pub zombie_health: Lv,
+    /// `zombie_bonus_damage`.
+    pub zombie_bonus_damage: Lv,
+}
+
+/// The values of [`UNDYING_BITE`].
+pub const UNDYING_BITE_V: UndyingBiteValues = UndyingBiteValues {
+    bonus_attack_range: Lv::plain(&UNDYING_BITE.values[0]),
+    miss_distance: Lv::plain(&UNDYING_BITE.values[1]),
+    lunge_distance: Lv::plain(&UNDYING_BITE.values[2]),
+    lunge_duration: Lv::plain(&UNDYING_BITE.values[3]),
+    damage: Lv::plain(&UNDYING_BITE.values[4]),
+    zombie_duration: Lv::plain(&UNDYING_BITE.values[5]),
+    zombie_damage_reduction: Lv::plain(&UNDYING_BITE.values[6]),
+    zombie_slow: Lv::plain(&UNDYING_BITE.values[7]),
+    creep_zombie_duration: Lv::plain(&UNDYING_BITE.values[8]),
+    zombie_health: Lv::plain(&UNDYING_BITE.values[9]),
+    zombie_bonus_damage: Lv::new(
+        &UNDYING_BITE.values[10],
+        &[R::talent(2, "special_bonus_unique_undying")],
+    ),
+};
+
 pub const UNDYING_CEASELESS_DIRGE: AbilityData = AbilityData {
     key: "undying_ceaseless_dirge",
     behavior: B::PASSIVE.and(B::SKIP_FOR_KEYBINDS),
@@ -226,6 +409,18 @@ pub const UNDYING_CEASELESS_DIRGE: AbilityData = AbilityData {
     dispel: Dispel::No,
     values: &[V::plain("respawn_delay", &[D::of("2")])],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`UNDYING_CEASELESS_DIRGE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct UndyingCeaselessDirgeValues {
+    /// `respawn_delay`.
+    pub respawn_delay: Lv,
+}
+
+/// The values of [`UNDYING_CEASELESS_DIRGE`].
+pub const UNDYING_CEASELESS_DIRGE_V: UndyingCeaselessDirgeValues = UndyingCeaselessDirgeValues {
+    respawn_delay: Lv::plain(&UNDYING_CEASELESS_DIRGE.values[0]),
 };
 
 pub const UNDYING_FLESH_GOLEM: AbilityData = AbilityData {
@@ -254,6 +449,45 @@ pub const UNDYING_FLESH_GOLEM: AbilityData = AbilityData {
         V::plain("zombie_spawn_padding", &[D::of("36")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`UNDYING_FLESH_GOLEM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct UndyingFleshGolemValues {
+    /// `slow`.
+    pub slow: Lv,
+    /// `damage_amp`.
+    pub damage_amp: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `str_percentage`.
+    pub str_percentage: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `movement_bonus`.
+    pub movement_bonus: Lv,
+    /// `spawn_zombie_on_attack`.
+    pub spawn_zombie_on_attack: Lv,
+    /// `zombie_duration`.
+    pub zombie_duration: Lv,
+    /// `zombie_spawn_padding`.
+    pub zombie_spawn_padding: Lv,
+}
+
+/// The values of [`UNDYING_FLESH_GOLEM`].
+pub const UNDYING_FLESH_GOLEM_V: UndyingFleshGolemValues = UndyingFleshGolemValues {
+    slow: Lv::plain(&UNDYING_FLESH_GOLEM.values[0]),
+    damage_amp: Lv::plain(&UNDYING_FLESH_GOLEM.values[1]),
+    slow_duration: Lv::plain(&UNDYING_FLESH_GOLEM.values[2]),
+    str_percentage: Lv::new(
+        &UNDYING_FLESH_GOLEM.values[3],
+        &[R::talent(7, "special_bonus_unique_undying_4")],
+    ),
+    duration: Lv::plain(&UNDYING_FLESH_GOLEM.values[4]),
+    movement_bonus: Lv::plain(&UNDYING_FLESH_GOLEM.values[5]),
+    spawn_zombie_on_attack: Lv::plain(&UNDYING_FLESH_GOLEM.values[6]),
+    zombie_duration: Lv::plain(&UNDYING_FLESH_GOLEM.values[7]),
+    zombie_spawn_padding: Lv::plain(&UNDYING_FLESH_GOLEM.values[8]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_undying`.

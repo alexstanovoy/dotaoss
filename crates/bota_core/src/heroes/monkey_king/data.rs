@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_MONKEY_KING: HeroData = HeroData {
@@ -113,6 +113,58 @@ pub const MONKEY_KING_BOUNDLESS_STRIKE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MONKEY_KING_BOUNDLESS_STRIKE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MonkeyKingBoundlessStrikeValues {
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `strike_crit_mult`.
+    pub strike_crit_mult: Lv,
+    /// `strike_flat_damage`.
+    pub strike_flat_damage: Lv,
+    /// `strike_radius`.
+    pub strike_radius: Lv,
+    /// `strike_cast_range`.
+    pub strike_cast_range: Lv,
+    /// `soldier_spawn_duration`.
+    pub soldier_spawn_duration: Lv,
+    /// `acceleration_z`.
+    pub acceleration_z: Lv,
+    /// `min_height_above_lowest`.
+    pub min_height_above_lowest: Lv,
+    /// `min_height_above_highest`.
+    pub min_height_above_highest: Lv,
+    /// `max_horizontal_acceleration`.
+    pub max_horizontal_acceleration: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `spring_channel_pct`.
+    pub spring_channel_pct: Lv,
+}
+
+/// The values of [`MONKEY_KING_BOUNDLESS_STRIKE`].
+pub const MONKEY_KING_BOUNDLESS_STRIKE_V: MonkeyKingBoundlessStrikeValues =
+    MonkeyKingBoundlessStrikeValues {
+        stun_duration: Lv::new(
+            &MONKEY_KING_BOUNDLESS_STRIKE.values[0],
+            &[R::talent(0, "special_bonus_unique_monkey_king_9")],
+        ),
+        strike_crit_mult: Lv::new(
+            &MONKEY_KING_BOUNDLESS_STRIKE.values[1],
+            &[R::talent(4, "special_bonus_unique_monkey_king_10")],
+        ),
+        strike_flat_damage: Lv::plain(&MONKEY_KING_BOUNDLESS_STRIKE.values[2]),
+        strike_radius: Lv::plain(&MONKEY_KING_BOUNDLESS_STRIKE.values[3]),
+        strike_cast_range: Lv::plain(&MONKEY_KING_BOUNDLESS_STRIKE.values[4]),
+        soldier_spawn_duration: Lv::plain(&MONKEY_KING_BOUNDLESS_STRIKE.values[5]),
+        acceleration_z: Lv::plain(&MONKEY_KING_BOUNDLESS_STRIKE.values[6]),
+        min_height_above_lowest: Lv::plain(&MONKEY_KING_BOUNDLESS_STRIKE.values[7]),
+        min_height_above_highest: Lv::plain(&MONKEY_KING_BOUNDLESS_STRIKE.values[8]),
+        max_horizontal_acceleration: Lv::plain(&MONKEY_KING_BOUNDLESS_STRIKE.values[9]),
+        duration: Lv::plain(&MONKEY_KING_BOUNDLESS_STRIKE.values[10]),
+        spring_channel_pct: Lv::plain(&MONKEY_KING_BOUNDLESS_STRIKE.values[11]),
+    };
+
 pub const MONKEY_KING_TREE_DANCE: AbilityData = AbilityData {
     key: "monkey_king_tree_dance",
     behavior: B::UNIT_TARGET.and(B::ROOT_DISABLES),
@@ -166,6 +218,66 @@ pub const MONKEY_KING_TREE_DANCE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MONKEY_KING_TREE_DANCE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MonkeyKingTreeDanceValues {
+    /// `leap_speed`.
+    pub leap_speed: Lv,
+    /// `spring_leap_speed`.
+    pub spring_leap_speed: Lv,
+    /// `give_up_distance`.
+    pub give_up_distance: Lv,
+    /// `ground_jump_distance`.
+    pub ground_jump_distance: Lv,
+    /// `perched_jump_distance`.
+    pub perched_jump_distance: Lv,
+    /// `jump_damage_cooldown`.
+    pub jump_damage_cooldown: Lv,
+    /// `perched_day_vision`.
+    pub perched_day_vision: Lv,
+    /// `perched_night_vision`.
+    pub perched_night_vision: Lv,
+    /// `perched_spot_height`.
+    pub perched_spot_height: Lv,
+    /// `unperched_stunned_duration`.
+    pub unperched_stunned_duration: Lv,
+    /// `top_level_height`.
+    pub top_level_height: Lv,
+    /// `impact_damage_tooltip`.
+    pub impact_damage_tooltip: Lv,
+    /// `impact_movement_slow_tooltip`.
+    pub impact_movement_slow_tooltip: Lv,
+    /// `range`.
+    pub range: Lv,
+    /// `max_level`.
+    pub max_level: Lv,
+}
+
+/// The values of [`MONKEY_KING_TREE_DANCE`].
+pub const MONKEY_KING_TREE_DANCE_V: MonkeyKingTreeDanceValues = MonkeyKingTreeDanceValues {
+    leap_speed: Lv::plain(&MONKEY_KING_TREE_DANCE.values[0]),
+    spring_leap_speed: Lv::plain(&MONKEY_KING_TREE_DANCE.values[1]),
+    give_up_distance: Lv::plain(&MONKEY_KING_TREE_DANCE.values[2]),
+    ground_jump_distance: Lv::new(
+        &MONKEY_KING_TREE_DANCE.values[3],
+        &[R::talent(1, "special_bonus_unique_monkey_king_7")],
+    ),
+    perched_jump_distance: Lv::new(
+        &MONKEY_KING_TREE_DANCE.values[4],
+        &[R::talent(1, "special_bonus_unique_monkey_king_7")],
+    ),
+    jump_damage_cooldown: Lv::plain(&MONKEY_KING_TREE_DANCE.values[5]),
+    perched_day_vision: Lv::plain(&MONKEY_KING_TREE_DANCE.values[6]),
+    perched_night_vision: Lv::plain(&MONKEY_KING_TREE_DANCE.values[7]),
+    perched_spot_height: Lv::plain(&MONKEY_KING_TREE_DANCE.values[8]),
+    unperched_stunned_duration: Lv::plain(&MONKEY_KING_TREE_DANCE.values[9]),
+    top_level_height: Lv::plain(&MONKEY_KING_TREE_DANCE.values[10]),
+    impact_damage_tooltip: Lv::plain(&MONKEY_KING_TREE_DANCE.values[11]),
+    impact_movement_slow_tooltip: Lv::plain(&MONKEY_KING_TREE_DANCE.values[12]),
+    range: Lv::plain(&MONKEY_KING_TREE_DANCE.values[13]),
+    max_level: Lv::plain(&MONKEY_KING_TREE_DANCE.values[14]),
+};
+
 pub const MONKEY_KING_PRIMAL_SPRING: AbilityData = AbilityData {
     key: "monkey_king_primal_spring",
     behavior: B::POINT
@@ -208,6 +320,34 @@ pub const MONKEY_KING_PRIMAL_SPRING: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`MONKEY_KING_PRIMAL_SPRING`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MonkeyKingPrimalSpringValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `impact_damage`.
+    pub impact_damage: Lv,
+    /// `impact_movement_slow`.
+    pub impact_movement_slow: Lv,
+    /// `impact_slow_duration`.
+    pub impact_slow_duration: Lv,
+    /// `impact_radius`.
+    pub impact_radius: Lv,
+}
+
+/// The values of [`MONKEY_KING_PRIMAL_SPRING`].
+pub const MONKEY_KING_PRIMAL_SPRING_V: MonkeyKingPrimalSpringValues =
+    MonkeyKingPrimalSpringValues {
+        ability_cooldown: Lv::new(
+            &MONKEY_KING_PRIMAL_SPRING.values[0],
+            &[R::talent(3, "special_bonus_unique_monkey_king_8")],
+        ),
+        impact_damage: Lv::plain(&MONKEY_KING_PRIMAL_SPRING.values[1]),
+        impact_movement_slow: Lv::plain(&MONKEY_KING_PRIMAL_SPRING.values[2]),
+        impact_slow_duration: Lv::plain(&MONKEY_KING_PRIMAL_SPRING.values[3]),
+        impact_radius: Lv::plain(&MONKEY_KING_PRIMAL_SPRING.values[4]),
+    };
 
 pub const MONKEY_KING_JINGU_MASTERY: AbilityData = AbilityData {
     key: "monkey_king_jingu_mastery",
@@ -255,6 +395,46 @@ pub const MONKEY_KING_JINGU_MASTERY: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MONKEY_KING_JINGU_MASTERY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MonkeyKingJinguMasteryValues {
+    /// `required_hits`.
+    pub required_hits: Lv,
+    /// `counter_duration`.
+    pub counter_duration: Lv,
+    /// `charges`.
+    pub charges: Lv,
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `lifesteal`.
+    pub lifesteal: Lv,
+    /// `max_duration`.
+    pub max_duration: Lv,
+    /// `buff_is_undispellable`.
+    pub buff_is_undispellable: Lv,
+}
+
+/// The values of [`MONKEY_KING_JINGU_MASTERY`].
+pub const MONKEY_KING_JINGU_MASTERY_V: MonkeyKingJinguMasteryValues =
+    MonkeyKingJinguMasteryValues {
+        required_hits: Lv::new(
+            &MONKEY_KING_JINGU_MASTERY.values[0],
+            &[R::talent(7, "special_bonus_unique_monkey_king_11")],
+        ),
+        counter_duration: Lv::plain(&MONKEY_KING_JINGU_MASTERY.values[1]),
+        charges: Lv::plain(&MONKEY_KING_JINGU_MASTERY.values[2]),
+        bonus_damage: Lv::new(
+            &MONKEY_KING_JINGU_MASTERY.values[3],
+            &[R::talent(2, "special_bonus_unique_monkey_king_2")],
+        ),
+        lifesteal: Lv::plain(&MONKEY_KING_JINGU_MASTERY.values[4]),
+        max_duration: Lv::plain(&MONKEY_KING_JINGU_MASTERY.values[5]),
+        buff_is_undispellable: Lv::new(
+            &MONKEY_KING_JINGU_MASTERY.values[6],
+            &[R::talent(5, "special_bonus_unique_monkey_king_3")],
+        ),
+    };
+
 pub const MONKEY_KING_MISCHIEF: AbilityData = AbilityData {
     key: "monkey_king_mischief",
     behavior: B::NO_TARGET
@@ -282,6 +462,27 @@ pub const MONKEY_KING_MISCHIEF: AbilityData = AbilityData {
         V::plain("invul_duration", &[D::of("0.1")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`MONKEY_KING_MISCHIEF`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MonkeyKingMischiefValues {
+    /// `movespeed`.
+    pub movespeed: Lv,
+    /// `reveal_radius`.
+    pub reveal_radius: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `invul_duration`.
+    pub invul_duration: Lv,
+}
+
+/// The values of [`MONKEY_KING_MISCHIEF`].
+pub const MONKEY_KING_MISCHIEF_V: MonkeyKingMischiefValues = MonkeyKingMischiefValues {
+    movespeed: Lv::plain(&MONKEY_KING_MISCHIEF.values[0]),
+    reveal_radius: Lv::plain(&MONKEY_KING_MISCHIEF.values[1]),
+    ability_cooldown: Lv::new(&MONKEY_KING_MISCHIEF.values[2], &[R::HeroLevel]),
+    invul_duration: Lv::plain(&MONKEY_KING_MISCHIEF.values[3]),
 };
 
 pub const MONKEY_KING_WUKONGS_COMMAND: AbilityData = AbilityData {
@@ -358,6 +559,82 @@ pub const MONKEY_KING_WUKONGS_COMMAND: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MONKEY_KING_WUKONGS_COMMAND`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MonkeyKingWukongsCommandValues {
+    /// `first_radius`.
+    pub first_radius: Lv,
+    /// `second_radius`.
+    pub second_radius: Lv,
+    /// `third_radius`.
+    pub third_radius: Lv,
+    /// `num_first_soldiers`.
+    pub num_first_soldiers: Lv,
+    /// `num_second_soldiers`.
+    pub num_second_soldiers: Lv,
+    /// `num_third_soldiers`.
+    pub num_third_soldiers: Lv,
+    /// `move_speed`.
+    pub move_speed: Lv,
+    /// `bonus_armor`.
+    pub bonus_armor: Lv,
+    /// `attack_speed`.
+    pub attack_speed: Lv,
+    /// `attack_speed_pct`.
+    pub attack_speed_pct: Lv,
+    /// `damage_pct`.
+    pub damage_pct: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `leadership_time_buffer`.
+    pub leadership_time_buffer: Lv,
+    /// `cast_range`.
+    pub cast_range: Lv,
+    /// `cast_range_scepter`.
+    pub cast_range_scepter: Lv,
+    /// `outer_attack_buffer`.
+    pub outer_attack_buffer: Lv,
+    /// `cooldown_scepter`.
+    pub cooldown_scepter: Lv,
+    /// `scepter_spawn_interval`.
+    pub scepter_spawn_interval: Lv,
+    /// `scepter_spawn_duration`.
+    pub scepter_spawn_duration: Lv,
+}
+
+/// The values of [`MONKEY_KING_WUKONGS_COMMAND`].
+pub const MONKEY_KING_WUKONGS_COMMAND_V: MonkeyKingWukongsCommandValues =
+    MonkeyKingWukongsCommandValues {
+        first_radius: Lv::plain(&MONKEY_KING_WUKONGS_COMMAND.values[0]),
+        second_radius: Lv::plain(&MONKEY_KING_WUKONGS_COMMAND.values[1]),
+        third_radius: Lv::new(
+            &MONKEY_KING_WUKONGS_COMMAND.values[2],
+            &[R::talent(6, "special_bonus_unique_monkey_king_6")],
+        ),
+        num_first_soldiers: Lv::plain(&MONKEY_KING_WUKONGS_COMMAND.values[3]),
+        num_second_soldiers: Lv::plain(&MONKEY_KING_WUKONGS_COMMAND.values[4]),
+        num_third_soldiers: Lv::new(
+            &MONKEY_KING_WUKONGS_COMMAND.values[5],
+            &[R::talent(6, "special_bonus_unique_monkey_king_6")],
+        ),
+        move_speed: Lv::plain(&MONKEY_KING_WUKONGS_COMMAND.values[6]),
+        bonus_armor: Lv::plain(&MONKEY_KING_WUKONGS_COMMAND.values[7]),
+        attack_speed: Lv::plain(&MONKEY_KING_WUKONGS_COMMAND.values[8]),
+        attack_speed_pct: Lv::plain(&MONKEY_KING_WUKONGS_COMMAND.values[9]),
+        damage_pct: Lv::plain(&MONKEY_KING_WUKONGS_COMMAND.values[10]),
+        duration: Lv::plain(&MONKEY_KING_WUKONGS_COMMAND.values[11]),
+        leadership_time_buffer: Lv::plain(&MONKEY_KING_WUKONGS_COMMAND.values[12]),
+        cast_range: Lv::new(
+            &MONKEY_KING_WUKONGS_COMMAND.values[13],
+            &[R::talent(6, "special_bonus_unique_monkey_king_6")],
+        ),
+        cast_range_scepter: Lv::new(&MONKEY_KING_WUKONGS_COMMAND.values[14], &[R::Scepter]),
+        outer_attack_buffer: Lv::plain(&MONKEY_KING_WUKONGS_COMMAND.values[15]),
+        cooldown_scepter: Lv::new(&MONKEY_KING_WUKONGS_COMMAND.values[16], &[R::Scepter]),
+        scepter_spawn_interval: Lv::new(&MONKEY_KING_WUKONGS_COMMAND.values[17], &[R::Scepter]),
+        scepter_spawn_duration: Lv::new(&MONKEY_KING_WUKONGS_COMMAND.values[18], &[R::Scepter]),
+    };
+
 pub const MONKEY_KING_PRIMAL_SPRING_EARLY: AbilityData = AbilityData {
     key: "monkey_king_primal_spring_early",
     behavior: B::HIDDEN
@@ -387,6 +664,18 @@ pub const MONKEY_KING_UNTRANSFORM: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MONKEY_KING_UNTRANSFORM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MonkeyKingUntransformValues {
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`MONKEY_KING_UNTRANSFORM`].
+pub const MONKEY_KING_UNTRANSFORM_V: MonkeyKingUntransformValues = MonkeyKingUntransformValues {
+    ability_duration: Lv::plain(&MONKEY_KING_UNTRANSFORM.values[0]),
+};
+
 pub const MONKEY_KING_TRANSFIGURATION: AbilityData = AbilityData {
     key: "monkey_king_transfiguration",
     behavior: B::HIDDEN
@@ -403,6 +692,22 @@ pub const MONKEY_KING_TRANSFIGURATION: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`MONKEY_KING_TRANSFIGURATION`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MonkeyKingTransfigurationValues {
+    /// `transfiguration_duration`.
+    pub transfiguration_duration: Lv,
+    /// `initial_cooldown`.
+    pub initial_cooldown: Lv,
+}
+
+/// The values of [`MONKEY_KING_TRANSFIGURATION`].
+pub const MONKEY_KING_TRANSFIGURATION_V: MonkeyKingTransfigurationValues =
+    MonkeyKingTransfigurationValues {
+        transfiguration_duration: Lv::plain(&MONKEY_KING_TRANSFIGURATION.values[0]),
+        initial_cooldown: Lv::plain(&MONKEY_KING_TRANSFIGURATION.values[1]),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_monkey_king`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

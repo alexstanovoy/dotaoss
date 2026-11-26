@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_BRISTLEBACK: HeroData = HeroData {
@@ -99,6 +99,43 @@ pub const BRISTLEBACK_VISCOUS_NASAL_GOO: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`BRISTLEBACK_VISCOUS_NASAL_GOO`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BristlebackViscousNasalGooValues {
+    /// `goo_speed`.
+    pub goo_speed: Lv,
+    /// `goo_duration`.
+    pub goo_duration: Lv,
+    /// `base_armor`.
+    pub base_armor: Lv,
+    /// `armor_per_stack`.
+    pub armor_per_stack: Lv,
+    /// `base_move_slow`.
+    pub base_move_slow: Lv,
+    /// `move_slow_per_stack`.
+    pub move_slow_per_stack: Lv,
+    /// `stack_limit`.
+    pub stack_limit: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+}
+
+/// The values of [`BRISTLEBACK_VISCOUS_NASAL_GOO`].
+pub const BRISTLEBACK_VISCOUS_NASAL_GOO_V: BristlebackViscousNasalGooValues =
+    BristlebackViscousNasalGooValues {
+        goo_speed: Lv::plain(&BRISTLEBACK_VISCOUS_NASAL_GOO.values[0]),
+        goo_duration: Lv::plain(&BRISTLEBACK_VISCOUS_NASAL_GOO.values[1]),
+        base_armor: Lv::plain(&BRISTLEBACK_VISCOUS_NASAL_GOO.values[2]),
+        armor_per_stack: Lv::plain(&BRISTLEBACK_VISCOUS_NASAL_GOO.values[3]),
+        base_move_slow: Lv::plain(&BRISTLEBACK_VISCOUS_NASAL_GOO.values[4]),
+        move_slow_per_stack: Lv::plain(&BRISTLEBACK_VISCOUS_NASAL_GOO.values[5]),
+        stack_limit: Lv::plain(&BRISTLEBACK_VISCOUS_NASAL_GOO.values[6]),
+        ability_cast_range: Lv::new(
+            &BRISTLEBACK_VISCOUS_NASAL_GOO.values[7],
+            &[R::talent(3, "special_bonus_unique_bristleback_5")],
+        ),
+    };
+
 pub const BRISTLEBACK_QUILL_SPRAY: AbilityData = AbilityData {
     key: "bristleback_quill_spray",
     behavior: B::NO_TARGET.and(B::IMMEDIATE).and(B::AUTOCAST),
@@ -127,6 +164,36 @@ pub const BRISTLEBACK_QUILL_SPRAY: AbilityData = AbilityData {
         V::plain("projectile_speed", &[D::of("2400")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`BRISTLEBACK_QUILL_SPRAY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BristlebackQuillSprayValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `quill_base_damage`.
+    pub quill_base_damage: Lv,
+    /// `quill_stack_damage`.
+    pub quill_stack_damage: Lv,
+    /// `quill_stack_duration`.
+    pub quill_stack_duration: Lv,
+    /// `max_damage`.
+    pub max_damage: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+}
+
+/// The values of [`BRISTLEBACK_QUILL_SPRAY`].
+pub const BRISTLEBACK_QUILL_SPRAY_V: BristlebackQuillSprayValues = BristlebackQuillSprayValues {
+    radius: Lv::plain(&BRISTLEBACK_QUILL_SPRAY.values[0]),
+    quill_base_damage: Lv::plain(&BRISTLEBACK_QUILL_SPRAY.values[1]),
+    quill_stack_damage: Lv::new(
+        &BRISTLEBACK_QUILL_SPRAY.values[2],
+        &[R::talent(4, "special_bonus_unique_bristleback_2")],
+    ),
+    quill_stack_duration: Lv::plain(&BRISTLEBACK_QUILL_SPRAY.values[3]),
+    max_damage: Lv::plain(&BRISTLEBACK_QUILL_SPRAY.values[4]),
+    projectile_speed: Lv::plain(&BRISTLEBACK_QUILL_SPRAY.values[5]),
 };
 
 pub const BRISTLEBACK_BRISTLEBACK: AbilityData = AbilityData {
@@ -178,6 +245,81 @@ pub const BRISTLEBACK_BRISTLEBACK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`BRISTLEBACK_BRISTLEBACK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BristlebackBristlebackValues {
+    /// `side_damage_reduction`.
+    pub side_damage_reduction: Lv,
+    /// `back_damage_reduction`.
+    pub back_damage_reduction: Lv,
+    /// `side_angle`.
+    pub side_angle: Lv,
+    /// `back_angle`.
+    pub back_angle: Lv,
+    /// `quill_release_threshold`.
+    pub quill_release_threshold: Lv,
+    /// `quill_release_interval`.
+    pub quill_release_interval: Lv,
+    /// `goo_radius`.
+    pub goo_radius: Lv,
+    /// `activation_cooldown`.
+    pub activation_cooldown: Lv,
+    /// `activation_manacost`.
+    pub activation_manacost: Lv,
+    /// `activation_delay`.
+    pub activation_delay: Lv,
+    /// `activation_num_quill_sprays`.
+    pub activation_num_quill_sprays: Lv,
+    /// `activation_spray_interval`.
+    pub activation_spray_interval: Lv,
+    /// `activation_angle`.
+    pub activation_angle: Lv,
+    /// `cast_range_bonus`.
+    pub cast_range_bonus: Lv,
+    /// `activation_movement_speed_pct`.
+    pub activation_movement_speed_pct: Lv,
+    /// `activation_turn_rate_pct`.
+    pub activation_turn_rate_pct: Lv,
+    /// `activation_disable_turning`.
+    pub activation_disable_turning: Lv,
+    /// `activation_ignore_cast_angle`.
+    pub activation_ignore_cast_angle: Lv,
+    /// `activation_turn_rate`.
+    pub activation_turn_rate: Lv,
+}
+
+/// The values of [`BRISTLEBACK_BRISTLEBACK`].
+pub const BRISTLEBACK_BRISTLEBACK_V: BristlebackBristlebackValues = BristlebackBristlebackValues {
+    side_damage_reduction: Lv::new(
+        &BRISTLEBACK_BRISTLEBACK.values[0],
+        &[R::talent(2, "special_bonus_unique_bristleback_6")],
+    ),
+    back_damage_reduction: Lv::new(
+        &BRISTLEBACK_BRISTLEBACK.values[1],
+        &[R::talent(2, "special_bonus_unique_bristleback_6")],
+    ),
+    side_angle: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[2]),
+    back_angle: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[3]),
+    quill_release_threshold: Lv::new(
+        &BRISTLEBACK_BRISTLEBACK.values[4],
+        &[R::talent(7, "special_bonus_unique_bristleback")],
+    ),
+    quill_release_interval: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[5]),
+    goo_radius: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[6]),
+    activation_cooldown: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[7]),
+    activation_manacost: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[8]),
+    activation_delay: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[9]),
+    activation_num_quill_sprays: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[10]),
+    activation_spray_interval: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[11]),
+    activation_angle: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[12]),
+    cast_range_bonus: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[13]),
+    activation_movement_speed_pct: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[14]),
+    activation_turn_rate_pct: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[15]),
+    activation_disable_turning: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[16]),
+    activation_ignore_cast_angle: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[17]),
+    activation_turn_rate: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[18]),
+};
+
 pub const BRISTLEBACK_HAIRBALL: AbilityData = AbilityData {
     key: "bristleback_hairball",
     behavior: B::POINT.and(B::AOE).and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
@@ -197,6 +339,27 @@ pub const BRISTLEBACK_HAIRBALL: AbilityData = AbilityData {
         V::plain("goo_stacks", &[D::of("2")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`BRISTLEBACK_HAIRBALL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BristlebackHairballValues {
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `quill_stacks`.
+    pub quill_stacks: Lv,
+    /// `goo_stacks`.
+    pub goo_stacks: Lv,
+}
+
+/// The values of [`BRISTLEBACK_HAIRBALL`].
+pub const BRISTLEBACK_HAIRBALL_V: BristlebackHairballValues = BristlebackHairballValues {
+    projectile_speed: Lv::plain(&BRISTLEBACK_HAIRBALL.values[0]),
+    radius: Lv::plain(&BRISTLEBACK_HAIRBALL.values[1]),
+    quill_stacks: Lv::plain(&BRISTLEBACK_HAIRBALL.values[2]),
+    goo_stacks: Lv::plain(&BRISTLEBACK_HAIRBALL.values[3]),
 };
 
 pub const BRISTLEBACK_WARPATH: AbilityData = AbilityData {
@@ -226,6 +389,33 @@ pub const BRISTLEBACK_WARPATH: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`BRISTLEBACK_WARPATH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BristlebackWarpathValues {
+    /// `damage_per_stack`.
+    pub damage_per_stack: Lv,
+    /// `aspd_per_stack`.
+    pub aspd_per_stack: Lv,
+    /// `move_speed_per_stack`.
+    pub move_speed_per_stack: Lv,
+    /// `stack_duration`.
+    pub stack_duration: Lv,
+    /// `max_stacks`.
+    pub max_stacks: Lv,
+}
+
+/// The values of [`BRISTLEBACK_WARPATH`].
+pub const BRISTLEBACK_WARPATH_V: BristlebackWarpathValues = BristlebackWarpathValues {
+    damage_per_stack: Lv::new(
+        &BRISTLEBACK_WARPATH.values[0],
+        &[R::talent(6, "special_bonus_unique_bristleback_3")],
+    ),
+    aspd_per_stack: Lv::plain(&BRISTLEBACK_WARPATH.values[1]),
+    move_speed_per_stack: Lv::plain(&BRISTLEBACK_WARPATH.values[2]),
+    stack_duration: Lv::plain(&BRISTLEBACK_WARPATH.values[3]),
+    max_stacks: Lv::plain(&BRISTLEBACK_WARPATH.values[4]),
+};
+
 pub const BRISTLEBACK_PRICKLY: AbilityData = AbilityData {
     key: "bristleback_prickly",
     behavior: B::PASSIVE.and(B::INNATE_UI),
@@ -250,6 +440,21 @@ pub const BRISTLEBACK_PRICKLY: AbilityData = AbilityData {
         V::plain("angle", &[D::of("110")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`BRISTLEBACK_PRICKLY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BristlebackPricklyValues {
+    /// `amp_pct`.
+    pub amp_pct: Lv,
+    /// `angle`.
+    pub angle: Lv,
+}
+
+/// The values of [`BRISTLEBACK_PRICKLY`].
+pub const BRISTLEBACK_PRICKLY_V: BristlebackPricklyValues = BristlebackPricklyValues {
+    amp_pct: Lv::new(&BRISTLEBACK_PRICKLY.values[0], &[R::HeroLevel]),
+    angle: Lv::plain(&BRISTLEBACK_PRICKLY.values[1]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_bristleback`.

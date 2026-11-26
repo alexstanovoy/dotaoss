@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_LINA: HeroData = HeroData {
@@ -97,6 +97,39 @@ pub const LINA_DRAGON_SLAVE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LINA_DRAGON_SLAVE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LinaDragonSlaveValues {
+    /// `dragon_slave_damage`.
+    pub dragon_slave_damage: Lv,
+    /// `dragon_slave_speed`.
+    pub dragon_slave_speed: Lv,
+    /// `dragon_slave_width_initial`.
+    pub dragon_slave_width_initial: Lv,
+    /// `dragon_slave_width_end`.
+    pub dragon_slave_width_end: Lv,
+    /// `dragon_slave_distance`.
+    pub dragon_slave_distance: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`LINA_DRAGON_SLAVE`].
+pub const LINA_DRAGON_SLAVE_V: LinaDragonSlaveValues = LinaDragonSlaveValues {
+    dragon_slave_damage: Lv::plain(&LINA_DRAGON_SLAVE.values[0]),
+    dragon_slave_speed: Lv::plain(&LINA_DRAGON_SLAVE.values[1]),
+    dragon_slave_width_initial: Lv::plain(&LINA_DRAGON_SLAVE.values[2]),
+    dragon_slave_width_end: Lv::plain(&LINA_DRAGON_SLAVE.values[3]),
+    dragon_slave_distance: Lv::plain(&LINA_DRAGON_SLAVE.values[4]),
+    ability_cooldown: Lv::new(
+        &LINA_DRAGON_SLAVE.values[5],
+        &[R::talent(0, "special_bonus_unique_lina_1")],
+    ),
+    ability_duration: Lv::plain(&LINA_DRAGON_SLAVE.values[6]),
+};
+
 pub const LINA_LIGHT_STRIKE_ARRAY: AbilityData = AbilityData {
     key: "lina_light_strike_array",
     behavior: B::POINT.and(B::AOE),
@@ -133,6 +166,36 @@ pub const LINA_LIGHT_STRIKE_ARRAY: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LINA_LIGHT_STRIKE_ARRAY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LinaLightStrikeArrayValues {
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+    /// `light_strike_array_aoe`.
+    pub light_strike_array_aoe: Lv,
+    /// `light_strike_array_delay_time`.
+    pub light_strike_array_delay_time: Lv,
+    /// `light_strike_array_stun_duration`.
+    pub light_strike_array_stun_duration: Lv,
+    /// `light_strike_array_damage`.
+    pub light_strike_array_damage: Lv,
+}
+
+/// The values of [`LINA_LIGHT_STRIKE_ARRAY`].
+pub const LINA_LIGHT_STRIKE_ARRAY_V: LinaLightStrikeArrayValues = LinaLightStrikeArrayValues {
+    ability_cast_range: Lv::new(
+        &LINA_LIGHT_STRIKE_ARRAY.values[0],
+        &[R::talent(1, "special_bonus_unique_lina_4")],
+    ),
+    light_strike_array_aoe: Lv::plain(&LINA_LIGHT_STRIKE_ARRAY.values[1]),
+    light_strike_array_delay_time: Lv::plain(&LINA_LIGHT_STRIKE_ARRAY.values[2]),
+    light_strike_array_stun_duration: Lv::plain(&LINA_LIGHT_STRIKE_ARRAY.values[3]),
+    light_strike_array_damage: Lv::new(
+        &LINA_LIGHT_STRIKE_ARRAY.values[4],
+        &[R::talent(2, "special_bonus_unique_lina_3")],
+    ),
+};
+
 pub const LINA_FIERY_SOUL: AbilityData = AbilityData {
     key: "lina_fiery_soul",
     behavior: B::PASSIVE,
@@ -156,6 +219,36 @@ pub const LINA_FIERY_SOUL: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LINA_FIERY_SOUL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LinaFierySoulValues {
+    /// `fiery_soul_attack_speed_bonus`.
+    pub fiery_soul_attack_speed_bonus: Lv,
+    /// `fiery_soul_move_speed_bonus`.
+    pub fiery_soul_move_speed_bonus: Lv,
+    /// `fiery_soul_max_stacks`.
+    pub fiery_soul_max_stacks: Lv,
+    /// `fiery_soul_stack_duration`.
+    pub fiery_soul_stack_duration: Lv,
+    /// `bonus_spell_damage`.
+    pub bonus_spell_damage: Lv,
+}
+
+/// The values of [`LINA_FIERY_SOUL`].
+pub const LINA_FIERY_SOUL_V: LinaFierySoulValues = LinaFierySoulValues {
+    fiery_soul_attack_speed_bonus: Lv::new(
+        &LINA_FIERY_SOUL.values[0],
+        &[R::talent(4, "special_bonus_unique_lina_2")],
+    ),
+    fiery_soul_move_speed_bonus: Lv::new(
+        &LINA_FIERY_SOUL.values[1],
+        &[R::talent(4, "special_bonus_unique_lina_2")],
+    ),
+    fiery_soul_max_stacks: Lv::plain(&LINA_FIERY_SOUL.values[2]),
+    fiery_soul_stack_duration: Lv::plain(&LINA_FIERY_SOUL.values[3]),
+    bonus_spell_damage: Lv::plain(&LINA_FIERY_SOUL.values[4]),
+};
+
 pub const LINA_FLAME_CLOAK: AbilityData = AbilityData {
     key: "lina_flame_cloak",
     behavior: B::IMMEDIATE.and(B::NO_TARGET),
@@ -171,6 +264,30 @@ pub const LINA_FLAME_CLOAK: AbilityData = AbilityData {
         V::plain("zchangespeed", &[D::of("350")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`LINA_FLAME_CLOAK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LinaFlameCloakValues {
+    /// `flame_cloak_duration`.
+    pub flame_cloak_duration: Lv,
+    /// `magic_resistance`.
+    pub magic_resistance: Lv,
+    /// `spell_amp`.
+    pub spell_amp: Lv,
+    /// `visualzdelta`.
+    pub visualzdelta: Lv,
+    /// `zchangespeed`.
+    pub zchangespeed: Lv,
+}
+
+/// The values of [`LINA_FLAME_CLOAK`].
+pub const LINA_FLAME_CLOAK_V: LinaFlameCloakValues = LinaFlameCloakValues {
+    flame_cloak_duration: Lv::plain(&LINA_FLAME_CLOAK.values[0]),
+    magic_resistance: Lv::plain(&LINA_FLAME_CLOAK.values[1]),
+    spell_amp: Lv::plain(&LINA_FLAME_CLOAK.values[2]),
+    visualzdelta: Lv::plain(&LINA_FLAME_CLOAK.values[3]),
+    zchangespeed: Lv::plain(&LINA_FLAME_CLOAK.values[4]),
 };
 
 pub const LINA_SLOW_BURN: AbilityData = AbilityData {
@@ -212,6 +329,42 @@ pub const LINA_SLOW_BURN: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`LINA_SLOW_BURN`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LinaSlowBurnValues {
+    /// `impact_damage_pct`.
+    pub impact_damage_pct: Lv,
+    /// `burn_damage_pct`.
+    pub burn_damage_pct: Lv,
+    /// `burn_duration`.
+    pub burn_duration: Lv,
+    /// `additional_tick_total_damage_tooltip`.
+    pub additional_tick_total_damage_tooltip: Lv,
+    /// `target_crit_multiplier`.
+    pub target_crit_multiplier: Lv,
+}
+
+/// The values of [`LINA_SLOW_BURN`].
+pub const LINA_SLOW_BURN_V: LinaSlowBurnValues = LinaSlowBurnValues {
+    impact_damage_pct: Lv::plain(&LINA_SLOW_BURN.values[0]),
+    burn_damage_pct: Lv::new(
+        &LINA_SLOW_BURN.values[1],
+        &[R::talent(7, "special_bonus_unique_lina_7")],
+    ),
+    burn_duration: Lv::new(
+        &LINA_SLOW_BURN.values[2],
+        &[R::talent(7, "special_bonus_unique_lina_7")],
+    ),
+    additional_tick_total_damage_tooltip: Lv::new(
+        &LINA_SLOW_BURN.values[3],
+        &[R::talent(7, "special_bonus_unique_lina_7")],
+    ),
+    target_crit_multiplier: Lv::new(
+        &LINA_SLOW_BURN.values[4],
+        &[R::talent(6, "special_bonus_unique_lina_crit_debuff")],
+    ),
+};
+
 pub const LINA_LAGUNA_BLADE: AbilityData = AbilityData {
     key: "lina_laguna_blade",
     behavior: B::UNIT_TARGET,
@@ -248,6 +401,42 @@ pub const LINA_LAGUNA_BLADE: AbilityData = AbilityData {
         V::plain("barrier_duration", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`LINA_LAGUNA_BLADE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LinaLagunaBladeValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `damage_delay`.
+    pub damage_delay: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `pierce_immunity`.
+    pub pierce_immunity: Lv,
+    /// `supercharge_duration`.
+    pub supercharge_duration: Lv,
+    /// `supercharge_stacks`.
+    pub supercharge_stacks: Lv,
+    /// `barrier_pct`.
+    pub barrier_pct: Lv,
+    /// `barrier_duration`.
+    pub barrier_duration: Lv,
+}
+
+/// The values of [`LINA_LAGUNA_BLADE`].
+pub const LINA_LAGUNA_BLADE_V: LinaLagunaBladeValues = LinaLagunaBladeValues {
+    damage: Lv::plain(&LINA_LAGUNA_BLADE.values[0]),
+    damage_delay: Lv::plain(&LINA_LAGUNA_BLADE.values[1]),
+    ability_cooldown: Lv::new(
+        &LINA_LAGUNA_BLADE.values[2],
+        &[R::talent(5, "special_bonus_unique_lina_6")],
+    ),
+    pierce_immunity: Lv::plain(&LINA_LAGUNA_BLADE.values[3]),
+    supercharge_duration: Lv::new(&LINA_LAGUNA_BLADE.values[4], &[R::Shard]),
+    supercharge_stacks: Lv::new(&LINA_LAGUNA_BLADE.values[5], &[R::Shard]),
+    barrier_pct: Lv::plain(&LINA_LAGUNA_BLADE.values[6]),
+    barrier_duration: Lv::plain(&LINA_LAGUNA_BLADE.values[7]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_lina`.

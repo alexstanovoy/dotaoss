@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_BROODMOTHER: HeroData = HeroData {
@@ -112,6 +112,43 @@ pub const BROODMOTHER_INSATIABLE_HUNGER: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`BROODMOTHER_INSATIABLE_HUNGER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BroodmotherInsatiableHungerValues {
+    /// `bonus_damage`.
+    pub bonus_damage: Lv,
+    /// `lifesteal_pct`.
+    pub lifesteal_pct: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `bat_bonus`.
+    pub bat_bonus: Lv,
+    /// `shard_damage_per_tick`.
+    pub shard_damage_per_tick: Lv,
+    /// `shard_damage_tick_interval`.
+    pub shard_damage_tick_interval: Lv,
+    /// `aura_radius`.
+    pub aura_radius: Lv,
+}
+
+/// The values of [`BROODMOTHER_INSATIABLE_HUNGER`].
+pub const BROODMOTHER_INSATIABLE_HUNGER_V: BroodmotherInsatiableHungerValues =
+    BroodmotherInsatiableHungerValues {
+        bonus_damage: Lv::plain(&BROODMOTHER_INSATIABLE_HUNGER.values[0]),
+        lifesteal_pct: Lv::new(
+            &BROODMOTHER_INSATIABLE_HUNGER.values[1],
+            &[R::talent(0, "special_bonus_unique_broodmother_6")],
+        ),
+        duration: Lv::plain(&BROODMOTHER_INSATIABLE_HUNGER.values[2]),
+        bat_bonus: Lv::new(
+            &BROODMOTHER_INSATIABLE_HUNGER.values[3],
+            &[R::talent(7, "special_bonus_unique_broodmother_1")],
+        ),
+        shard_damage_per_tick: Lv::new(&BROODMOTHER_INSATIABLE_HUNGER.values[4], &[R::Shard]),
+        shard_damage_tick_interval: Lv::new(&BROODMOTHER_INSATIABLE_HUNGER.values[5], &[R::Shard]),
+        aura_radius: Lv::plain(&BROODMOTHER_INSATIABLE_HUNGER.values[6]),
+    };
+
 pub const BROODMOTHER_SPIN_WEB: AbilityData = AbilityData {
     key: "broodmother_spin_web",
     behavior: B::POINT.and(B::AOE),
@@ -157,6 +194,51 @@ pub const BROODMOTHER_SPIN_WEB: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`BROODMOTHER_SPIN_WEB`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BroodmotherSpinWebValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `count`.
+    pub count: Lv,
+    /// `health_regen`.
+    pub health_regen: Lv,
+    /// `bonus_movespeed`.
+    pub bonus_movespeed: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+    /// `bonus_turn_rate`.
+    pub bonus_turn_rate: Lv,
+    /// `degen`.
+    pub degen: Lv,
+    /// `break_move_cap`.
+    pub break_move_cap: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+}
+
+/// The values of [`BROODMOTHER_SPIN_WEB`].
+pub const BROODMOTHER_SPIN_WEB_V: BroodmotherSpinWebValues = BroodmotherSpinWebValues {
+    radius: Lv::plain(&BROODMOTHER_SPIN_WEB.values[0]),
+    count: Lv::plain(&BROODMOTHER_SPIN_WEB.values[1]),
+    health_regen: Lv::plain(&BROODMOTHER_SPIN_WEB.values[2]),
+    bonus_movespeed: Lv::new(
+        &BROODMOTHER_SPIN_WEB.values[3],
+        &[R::talent(6, "special_bonus_unique_broodmother_web_speed")],
+    ),
+    ability_charge_restore_time: Lv::new(
+        &BROODMOTHER_SPIN_WEB.values[4],
+        &[R::talent(5, "special_bonus_unique_broodmother_5")],
+    ),
+    bonus_turn_rate: Lv::plain(&BROODMOTHER_SPIN_WEB.values[5]),
+    degen: Lv::plain(&BROODMOTHER_SPIN_WEB.values[6]),
+    break_move_cap: Lv::new(
+        &BROODMOTHER_SPIN_WEB.values[7],
+        &[R::talent(6, "special_bonus_unique_broodmother_web_speed")],
+    ),
+    ability_charges: Lv::plain(&BROODMOTHER_SPIN_WEB.values[8]),
+};
+
 pub const BROODMOTHER_INCAPACITATING_BITE: AbilityData = AbilityData {
     key: "broodmother_incapacitating_bite",
     behavior: B::PASSIVE,
@@ -196,6 +278,37 @@ pub const BROODMOTHER_INCAPACITATING_BITE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`BROODMOTHER_INCAPACITATING_BITE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BroodmotherIncapacitatingBiteValues {
+    /// `miss_chance`.
+    pub miss_chance: Lv,
+    /// `bonus_movespeed`.
+    pub bonus_movespeed: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `attack_damage`.
+    pub attack_damage: Lv,
+}
+
+/// The values of [`BROODMOTHER_INCAPACITATING_BITE`].
+pub const BROODMOTHER_INCAPACITATING_BITE_V: BroodmotherIncapacitatingBiteValues =
+    BroodmotherIncapacitatingBiteValues {
+        miss_chance: Lv::new(
+            &BROODMOTHER_INCAPACITATING_BITE.values[0],
+            &[R::talent(2, "special_bonus_unique_broodmother_4")],
+        ),
+        bonus_movespeed: Lv::new(
+            &BROODMOTHER_INCAPACITATING_BITE.values[1],
+            &[R::talent(2, "special_bonus_unique_broodmother_4")],
+        ),
+        duration: Lv::plain(&BROODMOTHER_INCAPACITATING_BITE.values[2]),
+        attack_damage: Lv::new(
+            &BROODMOTHER_INCAPACITATING_BITE.values[3],
+            &[R::talent(3, "special_bonus_unique_broodmother_2")],
+        ),
+    };
+
 pub const BROODMOTHER_STICKY_SNARE: AbilityData = AbilityData {
     key: "broodmother_sticky_snare",
     behavior: B::POINT
@@ -224,6 +337,36 @@ pub const BROODMOTHER_STICKY_SNARE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`BROODMOTHER_STICKY_SNARE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BroodmotherStickySnareValues {
+    /// `formation_delay`.
+    pub formation_delay: Lv,
+    /// `root_duration`.
+    pub root_duration: Lv,
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `count`.
+    pub count: Lv,
+    /// `width`.
+    pub width: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+}
+
+/// The values of [`BROODMOTHER_STICKY_SNARE`].
+pub const BROODMOTHER_STICKY_SNARE_V: BroodmotherStickySnareValues = BroodmotherStickySnareValues {
+    formation_delay: Lv::plain(&BROODMOTHER_STICKY_SNARE.values[0]),
+    root_duration: Lv::plain(&BROODMOTHER_STICKY_SNARE.values[1]),
+    damage_per_second: Lv::plain(&BROODMOTHER_STICKY_SNARE.values[2]),
+    count: Lv::plain(&BROODMOTHER_STICKY_SNARE.values[3]),
+    width: Lv::plain(&BROODMOTHER_STICKY_SNARE.values[4]),
+    ability_charges: Lv::plain(&BROODMOTHER_STICKY_SNARE.values[5]),
+    ability_charge_restore_time: Lv::plain(&BROODMOTHER_STICKY_SNARE.values[6]),
+};
+
 pub const BROODMOTHER_SPIDERS_MILK: AbilityData = AbilityData {
     key: "broodmother_spiders_milk",
     behavior: B::PASSIVE.and(B::FORCE_NO_INNATE_UI).and(B::HIDDEN),
@@ -249,6 +392,30 @@ pub const BROODMOTHER_SPIDERS_MILK: AbilityData = AbilityData {
         V::plain("tick_rate", &[D::of("0.5")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`BROODMOTHER_SPIDERS_MILK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BroodmotherSpidersMilkValues {
+    /// `kill_heal_heroes`.
+    pub kill_heal_heroes: Lv,
+    /// `kill_creeps_penalty`.
+    pub kill_creeps_penalty: Lv,
+    /// `kill_heal_aoe`.
+    pub kill_heal_aoe: Lv,
+    /// `kill_heal_duration`.
+    pub kill_heal_duration: Lv,
+    /// `tick_rate`.
+    pub tick_rate: Lv,
+}
+
+/// The values of [`BROODMOTHER_SPIDERS_MILK`].
+pub const BROODMOTHER_SPIDERS_MILK_V: BroodmotherSpidersMilkValues = BroodmotherSpidersMilkValues {
+    kill_heal_heroes: Lv::new(&BROODMOTHER_SPIDERS_MILK.values[0], &[R::HeroLevel]),
+    kill_creeps_penalty: Lv::plain(&BROODMOTHER_SPIDERS_MILK.values[1]),
+    kill_heal_aoe: Lv::plain(&BROODMOTHER_SPIDERS_MILK.values[2]),
+    kill_heal_duration: Lv::plain(&BROODMOTHER_SPIDERS_MILK.values[3]),
+    tick_rate: Lv::plain(&BROODMOTHER_SPIDERS_MILK.values[4]),
 };
 
 pub const BROODMOTHER_SPAWN_SPIDERLINGS: AbilityData = AbilityData {
@@ -309,6 +476,58 @@ pub const BROODMOTHER_SPAWN_SPIDERLINGS: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`BROODMOTHER_SPAWN_SPIDERLINGS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BroodmotherSpawnSpiderlingsValues {
+    /// `buff_duration`.
+    pub buff_duration: Lv,
+    /// `spiderling_duration`.
+    pub spiderling_duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `damage_bonus`.
+    pub damage_bonus: Lv,
+    /// `hp_bonus`.
+    pub hp_bonus: Lv,
+    /// `count`.
+    pub count: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
+    /// `tooltip_spiderling_hp`.
+    pub tooltip_spiderling_hp: Lv,
+    /// `tooltip_spiderling_damage`.
+    pub tooltip_spiderling_damage: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `movement_speed`.
+    pub movement_speed: Lv,
+}
+
+/// The values of [`BROODMOTHER_SPAWN_SPIDERLINGS`].
+pub const BROODMOTHER_SPAWN_SPIDERLINGS_V: BroodmotherSpawnSpiderlingsValues =
+    BroodmotherSpawnSpiderlingsValues {
+        buff_duration: Lv::plain(&BROODMOTHER_SPAWN_SPIDERLINGS.values[0]),
+        spiderling_duration: Lv::plain(&BROODMOTHER_SPAWN_SPIDERLINGS.values[1]),
+        damage: Lv::new(
+            &BROODMOTHER_SPAWN_SPIDERLINGS.values[2],
+            &[R::talent(1, "special_bonus_unique_broodmother_3")],
+        ),
+        damage_bonus: Lv::plain(&BROODMOTHER_SPAWN_SPIDERLINGS.values[3]),
+        hp_bonus: Lv::new(
+            &BROODMOTHER_SPAWN_SPIDERLINGS.values[4],
+            &[R::talent(4, "special_bonus_unique_broodmother_7")],
+        ),
+        count: Lv::plain(&BROODMOTHER_SPAWN_SPIDERLINGS.values[5]),
+        projectile_speed: Lv::plain(&BROODMOTHER_SPAWN_SPIDERLINGS.values[6]),
+        tooltip_spiderling_hp: Lv::new(
+            &BROODMOTHER_SPAWN_SPIDERLINGS.values[7],
+            &[R::talent(4, "special_bonus_unique_broodmother_7")],
+        ),
+        tooltip_spiderling_damage: Lv::plain(&BROODMOTHER_SPAWN_SPIDERLINGS.values[8]),
+        slow_duration: Lv::plain(&BROODMOTHER_SPAWN_SPIDERLINGS.values[9]),
+        movement_speed: Lv::plain(&BROODMOTHER_SPAWN_SPIDERLINGS.values[10]),
+    };
 
 /// Every slotted ability row for `npc_dota_hero_broodmother`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

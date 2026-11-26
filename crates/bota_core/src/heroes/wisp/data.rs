@@ -7,8 +7,8 @@
 use bota_proto::DamageKind;
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_WISP: HeroData = HeroData {
@@ -116,6 +116,63 @@ pub const WISP_TETHER: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`WISP_TETHER`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WispTetherValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `movespeed`.
+    pub movespeed: Lv,
+    /// `latch_distance`.
+    pub latch_distance: Lv,
+    /// `latch_speed`.
+    pub latch_speed: Lv,
+    /// `tether_heal_amp`.
+    pub tether_heal_amp: Lv,
+    /// `tether_mana_amp`.
+    pub tether_mana_amp: Lv,
+    /// `self_bonus`.
+    pub self_bonus: Lv,
+    /// `slow`.
+    pub slow: Lv,
+    /// `slow_duration`.
+    pub slow_duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `damage_to_heal`.
+    pub damage_to_heal: Lv,
+    /// `tick_rate`.
+    pub tick_rate: Lv,
+    /// `tether_attack_damage_pct`.
+    pub tether_attack_damage_pct: Lv,
+    /// `tethered_unit_damage`.
+    pub tethered_unit_damage: Lv,
+}
+
+/// The values of [`WISP_TETHER`].
+pub const WISP_TETHER_V: WispTetherValues = WispTetherValues {
+    radius: Lv::plain(&WISP_TETHER.values[0]),
+    movespeed: Lv::new(
+        &WISP_TETHER.values[1],
+        &[R::talent(3, "special_bonus_unique_wisp_3")],
+    ),
+    latch_distance: Lv::plain(&WISP_TETHER.values[2]),
+    latch_speed: Lv::plain(&WISP_TETHER.values[3]),
+    tether_heal_amp: Lv::plain(&WISP_TETHER.values[4]),
+    tether_mana_amp: Lv::plain(&WISP_TETHER.values[5]),
+    self_bonus: Lv::plain(&WISP_TETHER.values[6]),
+    slow: Lv::plain(&WISP_TETHER.values[7]),
+    slow_duration: Lv::plain(&WISP_TETHER.values[8]),
+    damage: Lv::new(&WISP_TETHER.values[9], &[R::Shard]),
+    damage_to_heal: Lv::new(&WISP_TETHER.values[10], &[R::Shard]),
+    tick_rate: Lv::plain(&WISP_TETHER.values[11]),
+    tether_attack_damage_pct: Lv::new(
+        &WISP_TETHER.values[12],
+        &[R::talent(6, "special_bonus_unique_wisp_4")],
+    ),
+    tethered_unit_damage: Lv::plain(&WISP_TETHER.values[13]),
+};
+
 pub const WISP_SPIRITS: AbilityData = AbilityData {
     key: "wisp_spirits",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
@@ -169,6 +226,72 @@ pub const WISP_SPIRITS: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`WISP_SPIRITS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WispSpiritsValues {
+    /// `creep_damage`.
+    pub creep_damage: Lv,
+    /// `hero_damage`.
+    pub hero_damage: Lv,
+    /// `revolution_time`.
+    pub revolution_time: Lv,
+    /// `min_range`.
+    pub min_range: Lv,
+    /// `default_radius`.
+    pub default_radius: Lv,
+    /// `max_range`.
+    pub max_range: Lv,
+    /// `hero_hit_radius`.
+    pub hero_hit_radius: Lv,
+    /// `explode_radius`.
+    pub explode_radius: Lv,
+    /// `hit_radius`.
+    pub hit_radius: Lv,
+    /// `spirit_movement_rate`.
+    pub spirit_movement_rate: Lv,
+    /// `spirit_duration`.
+    pub spirit_duration: Lv,
+    /// `spirit_amount`.
+    pub spirit_amount: Lv,
+    /// `scepter_slow_pct`.
+    pub scepter_slow_pct: Lv,
+    /// `scepter_slow_duration`.
+    pub scepter_slow_duration: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `spirit_spawn_time`.
+    pub spirit_spawn_time: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`WISP_SPIRITS`].
+pub const WISP_SPIRITS_V: WispSpiritsValues = WispSpiritsValues {
+    creep_damage: Lv::new(
+        &WISP_SPIRITS.values[0],
+        &[R::talent(2, "special_bonus_unique_wisp")],
+    ),
+    hero_damage: Lv::new(
+        &WISP_SPIRITS.values[1],
+        &[R::talent(2, "special_bonus_unique_wisp")],
+    ),
+    revolution_time: Lv::plain(&WISP_SPIRITS.values[2]),
+    min_range: Lv::plain(&WISP_SPIRITS.values[3]),
+    default_radius: Lv::plain(&WISP_SPIRITS.values[4]),
+    max_range: Lv::plain(&WISP_SPIRITS.values[5]),
+    hero_hit_radius: Lv::plain(&WISP_SPIRITS.values[6]),
+    explode_radius: Lv::plain(&WISP_SPIRITS.values[7]),
+    hit_radius: Lv::plain(&WISP_SPIRITS.values[8]),
+    spirit_movement_rate: Lv::plain(&WISP_SPIRITS.values[9]),
+    spirit_duration: Lv::plain(&WISP_SPIRITS.values[10]),
+    spirit_amount: Lv::plain(&WISP_SPIRITS.values[11]),
+    scepter_slow_pct: Lv::new(&WISP_SPIRITS.values[12], &[R::Scepter]),
+    scepter_slow_duration: Lv::new(&WISP_SPIRITS.values[13], &[R::Scepter]),
+    ability_cooldown: Lv::new(&WISP_SPIRITS.values[14], &[R::Scepter]),
+    spirit_spawn_time: Lv::plain(&WISP_SPIRITS.values[15]),
+    ability_duration: Lv::plain(&WISP_SPIRITS.values[16]),
+};
+
 pub const WISP_OVERCHARGE: AbilityData = AbilityData {
     key: "wisp_overcharge",
     behavior: B::NO_TARGET.and(B::IMMEDIATE),
@@ -214,6 +337,54 @@ pub const WISP_OVERCHARGE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`WISP_OVERCHARGE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WispOverchargeValues {
+    /// `bonus_attack_speed`.
+    pub bonus_attack_speed: Lv,
+    /// `bonus_spell_amp`.
+    pub bonus_spell_amp: Lv,
+    /// `bonus_armor`.
+    pub bonus_armor: Lv,
+    /// `bonus_mres`.
+    pub bonus_mres: Lv,
+    /// `hp_regen`.
+    pub hp_regen: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `spell_lifesteal`.
+    pub spell_lifesteal: Lv,
+    /// `unslowable`.
+    pub unslowable: Lv,
+}
+
+/// The values of [`WISP_OVERCHARGE`].
+pub const WISP_OVERCHARGE_V: WispOverchargeValues = WispOverchargeValues {
+    bonus_attack_speed: Lv::new(
+        &WISP_OVERCHARGE.values[0],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_wisp_8")],
+    ),
+    bonus_spell_amp: Lv::plain(&WISP_OVERCHARGE.values[1]),
+    bonus_armor: Lv::plain(&WISP_OVERCHARGE.values[2]),
+    bonus_mres: Lv::plain(&WISP_OVERCHARGE.values[3]),
+    hp_regen: Lv::new(
+        &WISP_OVERCHARGE.values[4],
+        &[R::talent(5, "special_bonus_unique_wisp_10")],
+    ),
+    duration: Lv::new(
+        &WISP_OVERCHARGE.values[5],
+        &[R::talent(
+            1,
+            "special_bonus_unique_wisp_overcharge_duration",
+        )],
+    ),
+    spell_lifesteal: Lv::plain(&WISP_OVERCHARGE.values[6]),
+    unslowable: Lv::new(
+        &WISP_OVERCHARGE.values[7],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_wisp_9")],
+    ),
 };
 
 pub const WISP_SPIRITS_IN: AbilityData = AbilityData {
@@ -269,6 +440,30 @@ pub const WISP_RELOCATE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`WISP_RELOCATE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WispRelocateValues {
+    /// `cast_delay`.
+    pub cast_delay: Lv,
+    /// `return_time`.
+    pub return_time: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+}
+
+/// The values of [`WISP_RELOCATE`].
+pub const WISP_RELOCATE_V: WispRelocateValues = WispRelocateValues {
+    cast_delay: Lv::new(
+        &WISP_RELOCATE.values[0],
+        &[R::talent(7, "special_bonus_unique_wisp_relocate_delay")],
+    ),
+    return_time: Lv::plain(&WISP_RELOCATE.values[1]),
+    ability_cooldown: Lv::new(
+        &WISP_RELOCATE.values[2],
+        &[R::talent(4, "special_bonus_unique_wisp_6")],
+    ),
+};
+
 pub const WISP_TETHER_BREAK: AbilityData = AbilityData {
     key: "wisp_tether_break",
     behavior: B::HIDDEN.and(B::NO_TARGET),
@@ -322,6 +517,21 @@ pub const WISP_EQUILIBRIUM: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`WISP_EQUILIBRIUM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WispEquilibriumValues {
+    /// `damage_amplification`.
+    pub damage_amplification: Lv,
+    /// `heal_amplification`.
+    pub heal_amplification: Lv,
+}
+
+/// The values of [`WISP_EQUILIBRIUM`].
+pub const WISP_EQUILIBRIUM_V: WispEquilibriumValues = WispEquilibriumValues {
+    damage_amplification: Lv::new(&WISP_EQUILIBRIUM.values[0], &[R::HeroLevel]),
+    heal_amplification: Lv::new(&WISP_EQUILIBRIUM.values[1], &[R::HeroLevel]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_wisp`.

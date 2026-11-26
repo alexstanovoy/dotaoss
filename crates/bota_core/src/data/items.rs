@@ -17,7 +17,10 @@
 
 use bota_proto::ItemId;
 
-use crate::{Behavior as B, Dec as D, Dispel, Immunity, ItemData, ItemLimits, Ms, StockData};
+use crate::{
+    Behavior as B, Dec as D, Dispel, Immunity, ItemData, ItemLimits, Ms, StockData,
+    TargetFlags as F, TargetTeam, UnitTargets as T,
+};
 
 pub(crate) const ITEM_BOOTS: ItemData = ItemData {
     id: ItemId(0),
@@ -45,6 +48,8 @@ pub(crate) const ITEM_CLARITY: ItemData = ItemData {
         opens: Ms::secs("0"),
     }),
     dispel: Dispel::Basic,
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO,
     values: &[
         ("mana_regen", &[D::of("6")]),
         ("buff_duration", &[D::of("25")]),
@@ -70,6 +75,8 @@ pub(crate) const ITEM_FLASK: ItemData = ItemData {
         opens: Ms::secs("0"),
     }),
     dispel: Dispel::Basic,
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO,
     values: &[
         ("buff_duration", &[D::of("13")]),
         ("health_regen", &[D::of("30")]),
@@ -108,6 +115,9 @@ pub(crate) const ITEM_WARD_OBSERVER: ItemData = ItemData {
         every: Ms::secs("135"),
         opens: Ms::secs("0"),
     }),
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO,
+    target_flags: F::NOT_CREEP_HERO,
     values: &[
         ("lifetime", &[D::of("360")]),
         ("vision_range_tooltip", &[D::of("1600")]),
@@ -124,6 +134,8 @@ pub(crate) const ITEM_QUELLING_BLADE: ItemData = ItemData {
     behavior: B::UNIT_TARGET,
     cast_range: 350,
     cooldown: Ms::secs("4"),
+    target_team: Some(TargetTeam::Custom),
+    target_types: T::TREE.and(T::CUSTOM),
     values: &[
         ("damage_bonus", &[D::of("8")]),
         ("damage_bonus_ranged", &[D::of("4")]),
@@ -150,6 +162,9 @@ pub(crate) const ITEM_WARD_SENTRY: ItemData = ItemData {
         every: Ms::secs("70"),
         opens: Ms::secs("0"),
     }),
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO,
+    target_flags: F::NOT_CREEP_HERO,
     values: &[
         ("lifetime", &[D::of("420")]),
         ("vision_range", &[D::of("0")]),
@@ -174,6 +189,8 @@ pub(crate) const ITEM_TANGO: ItemData = ItemData {
         every: Ms::secs("120"),
         opens: Ms::secs("0"),
     }),
+    target_team: Some(TargetTeam::Custom),
+    target_types: T::TREE.and(T::CUSTOM),
     values: &[
         ("health_regen", &[D::of("7")]),
         ("buff_duration", &[D::of("16")]),
@@ -197,6 +214,9 @@ pub(crate) const ITEM_TPSCROLL: ItemData = ItemData {
     charges: 1,
     stack: u8::MAX,
     shared_cooldown: Some("teleport"),
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::BUILDING,
+    target_flags: F::INVULNERABLE,
     values: &[
         ("minimum_distance", &[D::of("70")]),
         ("maximum_distance", &[D::of("800")]),
@@ -333,6 +353,9 @@ pub(crate) const ITEM_CHAINMAIL: ItemData = ItemData {
     id: ItemId(24),
     key: "item_chainmail",
     cost: 500,
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO,
+    target_flags: F::INVULNERABLE.and(F::OUT_OF_WORLD),
     values: &[("bonus_armor", &[D::of("4")])],
     ..ItemData::DEFAULT
 };
@@ -568,6 +591,8 @@ pub(crate) const ITEM_ENCHANTED_MANGO: ItemData = ItemData {
         every: Ms::secs("120"),
         opens: Ms::secs("0"),
     }),
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO,
     values: &[
         ("hp_regen", &[D::of("0.4")]),
         ("replenish_amount", &[D::of("100")]),
@@ -699,6 +724,8 @@ pub(crate) const ITEM_BLOOD_GRENADE: ItemData = ItemData {
     }),
     aoe: &["radius"],
     shared_cooldown: Some("blood_grenade"),
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         ("speed", &[D::of("1100")]),
         ("radius", &[D::of("300")]),
@@ -729,6 +756,9 @@ pub(crate) const ITEM_WARD_DISPENSER: ItemData = ItemData {
         &[ItemId(54), ItemId(4)],
         &[ItemId(54), ItemId(54)],
     ],
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO,
+    target_flags: F::NOT_CREEP_HERO,
     values: &[
         ("observer_cost", &[D::of("0")]),
         ("sentry_cost", &[D::of("50")]),
@@ -753,6 +783,8 @@ pub(crate) const ITEM_TANGO_SINGLE: ItemData = ItemData {
     charges: 1,
     purchasable: false,
     limits: ItemLimits::UNSELLABLE,
+    target_team: Some(TargetTeam::Custom),
+    target_types: T::TREE.and(T::CUSTOM),
     values: &[
         ("health_regen", &[D::of("3.5")]),
         ("buff_duration", &[D::of("16")]),
@@ -772,6 +804,8 @@ pub(crate) const ITEM_BOTTLE: ItemData = ItemData {
     cast_range: 350,
     cooldown: Ms::secs("0.5"),
     charges: 3,
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO,
     values: &[
         ("health_restore", &[D::of("110")]),
         ("mana_restore", &[D::of("60")]),
@@ -799,6 +833,8 @@ pub(crate) const ITEM_FAMANGO: ItemData = ItemData {
     stack: 3,
     purchasable: false,
     shared_cooldown: Some("famango"),
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO,
     values: &[("replenish_amount", &[D::of("125")])],
     ..ItemData::DEFAULT
 };
@@ -818,6 +854,8 @@ pub(crate) const ITEM_GREAT_FAMANGO: ItemData = ItemData {
     purchasable: false,
     builds: &[&[ItemId(57), ItemId(57), ItemId(57)]],
     shared_cooldown: Some("famango"),
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO,
     values: &[("replenish_amount", &[D::of("400")])],
     ..ItemData::DEFAULT
 };
@@ -837,6 +875,8 @@ pub(crate) const ITEM_GREATER_FAMANGO: ItemData = ItemData {
     purchasable: false,
     builds: &[&[ItemId(58), ItemId(58)]],
     shared_cooldown: Some("famango"),
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO,
     values: &[("replenish_amount", &[D::of("900")])],
     ..ItemData::DEFAULT
 };
@@ -867,6 +907,8 @@ pub(crate) const ITEM_ROYALE_WITH_CHEESE: ItemData = ItemData {
     stack: u8::MAX,
     purchasable: false,
     dispel: Dispel::No,
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO,
     values: &[
         ("shield", &[D::of("500")]),
         ("regen", &[D::of("100")]),
@@ -1084,6 +1126,8 @@ pub(crate) const ITEM_FAERIE_FIRE: ItemData = ItemData {
     behavior: B::IMMEDIATE.and(B::NO_TARGET),
     cooldown: Ms::secs("5"),
     charges: 1,
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO,
     values: &[
         ("bonus_damage", &[D::of("2")]),
         ("hp_restore", &[D::of("85")]),
@@ -1112,6 +1156,7 @@ pub(crate) const ITEM_ORB_OF_VENOM: ItemData = ItemData {
     behavior: B::PASSIVE.and(B::DONT_PROC_OTHER_ABILITIES),
     cooldown: Ms::secs("9"),
     dispel: Dispel::Basic,
+    target_types: T::HERO,
     values: &[
         ("damage", &[D::of("12")]),
         ("tick_interval", &[D::of("1")]),
@@ -1125,6 +1170,7 @@ pub(crate) const ITEM_ORB_OF_FROST: ItemData = ItemData {
     key: "item_orb_of_frost",
     cost: 300,
     potency: &["slow_melee", "slow_ranged", "heal_reduction"],
+    target_flags: F::MAGIC_IMMUNE_ENEMIES,
     values: &[
         ("slow_melee", &[D::of("-6")]),
         ("slow_ranged", &[D::of("-13")]),
@@ -1615,6 +1661,8 @@ pub(crate) const ITEM_BFURY: ItemData = ItemData {
     cooldown: Ms::secs("3"),
     builds: &[&[ItemId(95), ItemId(21), ItemId(21), ItemId(5), ItemId(124)]],
     aoe: &["cleave_starting_width", "cleave_ending_width"],
+    target_team: Some(TargetTeam::Custom),
+    target_types: T::TREE.and(T::CUSTOM),
     values: &[
         ("bonus_damage", &[D::of("50")]),
         ("bonus_health_regen", &[D::of("7.5")]),
@@ -2150,6 +2198,8 @@ pub(crate) const ITEM_ULTIMATE_SCEPTER: ItemData = ItemData {
     key: "item_ultimate_scepter",
     cost: 4200,
     builds: &[&[ItemId(75), ItemId(18), ItemId(16), ItemId(17)]],
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO,
     values: &[
         ("bonus_all_stats", &[D::of("10")]),
         ("bonus_health", &[D::of("175")]),
@@ -2272,6 +2322,8 @@ pub(crate) const ITEM_POLLIWOG_CHARM: ItemData = ItemData {
     cooldown: Ms::secs("35"),
     purchasable: false,
     limits: ItemLimits::UNSELLABLE,
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         ("regen_boost", &[D::of("8")]),
         ("water_movespeed", &[D::of("10")]),
@@ -2460,6 +2512,8 @@ pub(crate) const ITEM_PSYCHIC_HEADBAND: ItemData = ItemData {
     cooldown: Ms::secs("14"),
     purchasable: false,
     limits: ItemLimits::UNSELLABLE,
+    target_team: Some(TargetTeam::Both),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         ("intelligence_pct", &[D::of("0")]),
         ("cast_range", &[D::of("0")]),
@@ -2525,6 +2579,8 @@ pub(crate) const ITEM_BRICK: ItemData = ItemData {
     cooldown: Ms::secs("30"),
     purchasable: false,
     limits: ItemLimits::UNSELLABLE,
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         ("barrier_damage", &[D::of("200")]),
         ("damage", &[D::of("150")]),
@@ -2542,6 +2598,8 @@ pub(crate) const ITEM_CRIPPLING_CROSSBOW: ItemData = ItemData {
     mana: 50,
     purchasable: false,
     limits: ItemLimits::UNSELLABLE,
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         ("slow_pct", &[D::of("65")]),
         ("heal_reduce", &[D::of("40")]),
@@ -2623,6 +2681,8 @@ pub(crate) const ITEM_MANA_DRAUGHT: ItemData = ItemData {
     cooldown: Ms::secs("60"),
     purchasable: false,
     limits: ItemLimits::UNSELLABLE,
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO,
     values: &[
         ("mana_restore", &[D::of("90")]),
         ("mana_restore_pct", &[D::of("3")]),
@@ -2960,6 +3020,8 @@ pub(crate) const ITEM_HEAVY_BLADE: ItemData = ItemData {
     immunity: Immunity::Blocks,
     limits: ItemLimits::UNSELLABLE,
     aoe: &["radius"],
+    target_team: Some(TargetTeam::Both),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         ("radius", &[D::of("300")]),
         ("damage", &[D::of("4")]),
@@ -3014,6 +3076,8 @@ pub(crate) const ITEM_GIANTS_RING: ItemData = ItemData {
     purchasable: false,
     limits: ItemLimits::UNSELLABLE,
     aoe: &["damage_radius"],
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         ("bonus_strength", &[D::of("0")]),
         ("movement_speed", &[D::of("0")]),
@@ -3197,6 +3261,7 @@ pub(crate) const ITEM_ORB_OF_CORROSION: ItemData = ItemData {
         "slow_ranged",
         "heal_reduction",
     ],
+    target_flags: F::MAGIC_IMMUNE_ENEMIES,
     values: &[
         ("corruption_armor", &[D::of("-2")]),
         ("slow_melee", &[D::of("-8")]),
@@ -3472,6 +3537,8 @@ pub(crate) const ITEM_PAVISE: ItemData = ItemData {
     immunity: Immunity::Blocks,
     builds: &[&[ItemId(68), ItemId(67), ItemId(23), ItemId(247)]],
     shared_cooldown: Some("pavise"),
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         ("bonus_armor", &[D::of("3")]),
         ("bonus_mana", &[D::of("175")]),
@@ -3502,6 +3569,8 @@ pub(crate) const ITEM_SOLAR_CREST: ItemData = ItemData {
     immunity: Immunity::Blocks,
     builds: &[&[ItemId(248), ItemId(24), ItemId(52), ItemId(249)]],
     shared_cooldown: Some("pavise"),
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         ("bonus_armor", &[D::of("7")]),
         ("bonus_all_stats", &[D::of("0")]),
@@ -3537,6 +3606,8 @@ pub(crate) const ITEM_HEAVENS_HALBERD: ItemData = ItemData {
     dispel: Dispel::Strong,
     builds: &[&[ItemId(16), ItemId(65), ItemId(251)]],
     shared_cooldown: Some("halberd"),
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         ("bonus_strength", &[D::of("12")]),
         ("bonus_armor", &[D::of("4.5")]),
@@ -3566,6 +3637,8 @@ pub(crate) const ITEM_SKYPIERCER: ItemData = ItemData {
     dispel: Dispel::Strong,
     builds: &[&[ItemId(252), ItemId(101), ItemId(45), ItemId(253)]],
     shared_cooldown: Some("halberd"),
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         ("bonus_strength", &[D::of("35")]),
         ("bonus_armor", &[D::of("5")]),
@@ -3599,6 +3672,8 @@ pub(crate) const ITEM_ROD_OF_ATOS: ItemData = ItemData {
     dispel: Dispel::Basic,
     builds: &[&[ItemId(18), ItemId(27), ItemId(255)]],
     shared_cooldown: Some("atos"),
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         ("bonus_intellect", &[D::of("15")]),
         ("bonus_hp", &[D::of("275")]),
@@ -3627,6 +3702,8 @@ pub(crate) const ITEM_GUNGIR: ItemData = ItemData {
     builds: &[&[ItemId(256), ItemId(75), ItemId(93), ItemId(257)]],
     aoe: &["radius", "radius_tooltip"],
     shared_cooldown: Some("atos"),
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         ("bonus_hp", &[D::of("450")]),
         ("bonus_mana", &[D::of("200")]),
@@ -3657,6 +3734,8 @@ pub(crate) const ITEM_SHEEPSTICK: ItemData = ItemData {
     mana: 250,
     dispel: Dispel::Strong,
     builds: &[&[ItemId(78), ItemId(73), ItemId(259)]],
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         ("bonus_intellect", &[D::of("30")]),
         ("bonus_mana_regen", &[D::of("8.5")]),
@@ -3686,6 +3765,9 @@ pub(crate) const ITEM_ABYSSAL_BLADE: ItemData = ItemData {
     dispel: Dispel::Strong,
     builds: &[&[ItemId(123), ItemId(112), ItemId(261)]],
     potency: &["bash_chance_melee", "bash_chance_ranged"],
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::HERO.and(T::BASIC),
+    target_flags: F::MAGIC_IMMUNE_ENEMIES,
     values: &[
         ("bonus_damage", &[D::of("35")]),
         ("bonus_strength", &[D::of("30")]),
@@ -3720,6 +3802,8 @@ pub(crate) const ITEM_ORCHID: ItemData = ItemData {
     dispel: Dispel::Basic,
     builds: &[&[ItemId(94), ItemId(44), ItemId(263)]],
     shared_cooldown: Some("orchid"),
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         ("bonus_attack_speed", &[D::of("35")]),
         ("bonus_damage", &[D::of("20")]),
@@ -3750,6 +3834,8 @@ pub(crate) const ITEM_BLOODTHORN: ItemData = ItemData {
     dispel: Dispel::Basic,
     builds: &[&[ItemId(264), ItemId(94), ItemId(265)]],
     shared_cooldown: Some("orchid"),
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         ("bonus_intellect", &[D::of("25")]),
         ("bonus_attack_speed", &[D::of("70")]),
@@ -3784,6 +3870,8 @@ pub(crate) const ITEM_ETHEREAL_BLADE: ItemData = ItemData {
     dispel: Dispel::Basic,
     builds: &[&[ItemId(79), ItemId(92), ItemId(267)]],
     shared_cooldown: Some("ethereal"),
+    target_team: Some(TargetTeam::Both),
+    target_types: T::HERO.and(T::CREEP),
     values: &[
         ("bonus_agility", &[D::of("25")]),
         ("bonus_strength", &[D::of("25")]),
@@ -3807,6 +3895,9 @@ pub(crate) const ITEM_NULLIFIER: ItemData = ItemData {
     cast_range: 900,
     cooldown: Ms::secs("10"),
     builds: &[&[ItemId(76), ItemId(64)]],
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::HERO.and(T::BASIC),
+    target_flags: F::MAGIC_IMMUNE_ENEMIES,
     values: &[
         ("bonus_damage", &[D::of("75")]),
         ("bonus_armor", &[D::of("10")]),
@@ -3850,6 +3941,9 @@ pub(crate) const ITEM_MOON_SHARD: ItemData = ItemData {
     cost: 4000,
     behavior: B::UNIT_TARGET.and(B::IMMEDIATE),
     builds: &[&[ItemId(74), ItemId(74)]],
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO.and(T::CUSTOM),
+    target_flags: F::INVULNERABLE.and(F::OUT_OF_WORLD),
     values: &[
         ("bonus_attack_speed", &[D::of("140")]),
         ("bonus_night_vision", &[D::of("400")]),
@@ -3884,6 +3978,8 @@ pub(crate) const ITEM_DAGON: ItemData = ItemData {
     mana: 120,
     builds: &[&[ItemId(75), ItemId(62), ItemId(68), ItemId(273)]],
     shared_cooldown: Some("dagon"),
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         (
             "bonus_all_stats",
@@ -3961,6 +4057,8 @@ pub(crate) const ITEM_DAGON_2: ItemData = ItemData {
     mana: 140,
     builds: &[&[ItemId(274), ItemId(273)]],
     shared_cooldown: Some("dagon"),
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         (
             "bonus_all_stats",
@@ -4038,6 +4136,8 @@ pub(crate) const ITEM_DAGON_3: ItemData = ItemData {
     mana: 160,
     builds: &[&[ItemId(275), ItemId(273)]],
     shared_cooldown: Some("dagon"),
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         (
             "bonus_all_stats",
@@ -4115,6 +4215,8 @@ pub(crate) const ITEM_DAGON_4: ItemData = ItemData {
     mana: 180,
     builds: &[&[ItemId(276), ItemId(273)]],
     shared_cooldown: Some("dagon"),
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         (
             "bonus_all_stats",
@@ -4192,6 +4294,8 @@ pub(crate) const ITEM_DAGON_5: ItemData = ItemData {
     mana: 200,
     builds: &[&[ItemId(277), ItemId(273)]],
     shared_cooldown: Some("dagon"),
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         (
             "bonus_all_stats",
@@ -4264,6 +4368,7 @@ pub(crate) const ITEM_SKADI: ItemData = ItemData {
         "cold_attack_slow_ranged",
         "restoration_reduction",
     ],
+    target_flags: F::MAGIC_IMMUNE_ENEMIES,
     values: &[
         ("bonus_all_stats", &[D::of("32")]),
         ("bonus_health", &[D::of("0")]),
@@ -4305,6 +4410,8 @@ pub(crate) const ITEM_MAGE_SLAYER: ItemData = ItemData {
     dispel: Dispel::Basic,
     builds: &[&[ItemId(95), ItemId(81), ItemId(20), ItemId(86)]],
     potency: &["spell_amp_debuff"],
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         ("bonus_magical_armor", &[D::of("18")]),
         ("spell_amp_debuff", &[D::of("40")]),
@@ -4431,6 +4538,8 @@ pub(crate) const ITEM_DIFFUSAL_BLADE: ItemData = ItemData {
     builds: &[&[ItemId(17), ItemId(15), ItemId(288)]],
     potency: &["feedback_mana_burn"],
     shared_cooldown: Some("diffusal"),
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         ("bonus_agility", &[D::of("15")]),
         ("bonus_intellect", &[D::of("10")]),
@@ -4463,6 +4572,8 @@ pub(crate) const ITEM_DISPERSER: ItemData = ItemData {
     builds: &[&[ItemId(289), ItemId(43), ItemId(290)]],
     potency: &["feedback_mana_burn"],
     shared_cooldown: Some("diffusal"),
+    target_team: Some(TargetTeam::Both),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         ("bonus_agility", &[D::of("40")]),
         ("bonus_intellect", &[D::of("10")]),
@@ -4585,6 +4696,8 @@ pub(crate) const ITEM_FORCE_STAFF: ItemData = ItemData {
     mana: 150,
     builds: &[&[ItemId(18), ItemId(67), ItemId(314)]],
     shared_cooldown: Some("force"),
+    target_team: Some(TargetTeam::Both),
+    target_types: T::HERO.and(T::BASIC).and(T::CUSTOM),
     values: &[
         ("bonus_intellect", &[D::of("10")]),
         ("bonus_health", &[D::of("175")]),
@@ -4605,6 +4718,8 @@ pub(crate) const ITEM_HURRICANE_PIKE: ItemData = ItemData {
     mana: 150,
     builds: &[&[ItemId(296), ItemId(112), ItemId(315)]],
     shared_cooldown: Some("force"),
+    target_team: Some(TargetTeam::Both),
+    target_types: T::HERO.and(T::BASIC).and(T::CUSTOM),
     values: &[
         ("bonus_intellect", &[D::of("15")]),
         ("bonus_health", &[D::of("200")]),
@@ -4633,6 +4748,8 @@ pub(crate) const ITEM_HARPOON: ItemData = ItemData {
     cooldown: Ms::secs("19"),
     mana: 50,
     builds: &[&[ItemId(292), ItemId(112)]],
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::HERO.and(T::BASIC).and(T::CUSTOM).and(T::TREE),
     values: &[
         ("bonus_damage", &[D::of("25")]),
         ("bonus_strength", &[D::of("30")]),
@@ -4663,6 +4780,8 @@ pub(crate) const ITEM_CADUCEUS: ItemData = ItemData {
     mana: 150,
     builds: &[&[ItemId(296), ItemId(322), ItemId(316)]],
     shared_cooldown: Some("force"),
+    target_team: Some(TargetTeam::Both),
+    target_types: T::HERO.and(T::BASIC).and(T::CUSTOM),
     values: &[
         ("bonus_strength", &[D::of("8")]),
         ("bonus_agility", &[D::of("8")]),
@@ -4696,6 +4815,8 @@ pub(crate) const ITEM_CYCLONE: ItemData = ItemData {
     dispel: Dispel::Basic,
     builds: &[&[ItemId(18), ItemId(70), ItemId(52), ItemId(317)]],
     shared_cooldown: Some("cyclone"),
+    target_team: Some(TargetTeam::Custom),
+    target_types: T::CUSTOM,
     values: &[
         ("bonus_intellect", &[D::of("10")]),
         ("bonus_mana_regen", &[D::of("2.5")]),
@@ -4717,6 +4838,8 @@ pub(crate) const ITEM_WIND_WAKER: ItemData = ItemData {
     dispel: Dispel::Basic,
     builds: &[&[ItemId(300), ItemId(78), ItemId(318)]],
     shared_cooldown: Some("cyclone"),
+    target_team: Some(TargetTeam::Custom),
+    target_types: T::CUSTOM,
     values: &[
         ("bonus_movement_speed", &[D::of("25")]),
         ("bonus_mana_regen", &[D::of("3")]),
@@ -4736,6 +4859,8 @@ pub(crate) const ITEM_SPHERE: ItemData = ItemData {
     cast_range: 700,
     cooldown: Ms::secs("14"),
     builds: &[&[ItemId(95), ItemId(79), ItemId(319)]],
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO,
     values: &[
         ("bonus_all_stats", &[D::of("17")]),
         ("bonus_health_regen", &[D::of("6.5")]),
@@ -4756,6 +4881,8 @@ pub(crate) const ITEM_LOTUS_ORB: ItemData = ItemData {
     cooldown: Ms::secs("15"),
     mana: 175,
     builds: &[&[ItemId(95), ItemId(71), ItemId(28), ItemId(324)]],
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO,
     values: &[
         ("bonus_armor", &[D::of("10")]),
         ("bonus_health_regen", &[D::of("6.5")]),
@@ -4777,6 +4904,8 @@ pub(crate) const ITEM_SHADOW_AMULET: ItemData = ItemData {
     cast_range: 600,
     cooldown: Ms::secs("18"),
     dispel: Dispel::Basic,
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO,
     values: &[
         ("fade_time", &[D::of("1.25")]),
         ("movement_speed_reduction", &[D::of("35")]),
@@ -4798,6 +4927,8 @@ pub(crate) const ITEM_GLIMMER_CAPE: ItemData = ItemData {
     mana: 125,
     dispel: Dispel::Basic,
     builds: &[&[ItemId(304), ItemId(80), ItemId(320)]],
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         ("initial_fade_delay", &[D::of("0.5")]),
         ("secondary_fade_delay", &[D::of("0.5")]),
@@ -5075,6 +5206,8 @@ pub(crate) const ITEM_URN_OF_SHADOWS: ItemData = ItemData {
     builds: &[&[ItemId(26), ItemId(23), ItemId(9), ItemId(326)]],
     aoe: &["soul_radius"],
     shared_cooldown: Some("urn"),
+    target_team: Some(TargetTeam::Both),
+    target_types: T::HERO,
     values: &[
         ("mana_regen", &[D::of("1")]),
         ("bonus_all_stats", &[D::of("2")]),
@@ -5107,6 +5240,8 @@ pub(crate) const ITEM_SPIRIT_VESSEL: ItemData = ItemData {
     builds: &[&[ItemId(325), ItemId(63), ItemId(328)]],
     aoe: &["soul_radius"],
     shared_cooldown: Some("urn"),
+    target_team: Some(TargetTeam::Both),
+    target_types: T::HERO,
     values: &[
         ("bonus_mana_regen", &[D::of("1.75")]),
         ("bonus_all_stats", &[D::of("10")]),
@@ -5145,6 +5280,8 @@ pub(crate) const ITEM_HOLY_LOCKET: ItemData = ItemData {
     builds: &[&[ItemId(36), ItemId(62), ItemId(330)]],
     aoe: &["charge_radius"],
     shared_cooldown: Some("magicwand"),
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO,
     values: &[
         ("bonus_health", &[D::of("0")]),
         ("bonus_mana", &[D::of("0")]),
@@ -5185,6 +5322,8 @@ pub(crate) const ITEM_BLOODSLINGER: ItemData = ItemData {
     builds: &[&[ItemId(26), ItemId(12), ItemId(12), ItemId(53), ItemId(332)]],
     aoe: &["radius"],
     shared_cooldown: Some("blood_grenade"),
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         ("speed", &[D::of("1400")]),
         ("radius", &[D::of("300")]),
@@ -5222,6 +5361,8 @@ pub(crate) const ITEM_ESSENCE_DISTILLER: ItemData = ItemData {
     builds: &[&[ItemId(325), ItemId(24), ItemId(68), ItemId(334)]],
     aoe: &["soul_radius"],
     shared_cooldown: Some("urn"),
+    target_team: Some(TargetTeam::Both),
+    target_types: T::HERO,
     values: &[
         ("mana_regen", &[D::of("1.5")]),
         ("bonus_all_stats", &[D::of("3")]),
@@ -5401,6 +5542,9 @@ pub(crate) const ITEM_HAND_OF_MIDAS: ItemData = ItemData {
     max_charges: 2,
     charge_restore_time: Ms::secs("90"),
     builds: &[&[ItemId(19), ItemId(354)]],
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::CREEP,
+    target_flags: F::NOT_ANCIENTS.and(F::MAGIC_IMMUNE_ENEMIES),
     values: &[
         ("bonus_attack_speed", &[D::of("40")]),
         ("bonus_gold", &[D::of("160")]),
@@ -5417,6 +5561,9 @@ pub(crate) const ITEM_HELM_OF_THE_DOMINATOR: ItemData = ItemData {
     cooldown: Ms::secs("45"),
     mana: 50,
     builds: &[&[ItemId(65), ItemId(62), ItemId(355)]],
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::CREEP,
+    target_flags: F::NOT_ANCIENTS.and(F::MAGIC_IMMUNE_ENEMIES),
     values: &[
         ("bonus_stats", &[D::of("6")]),
         ("bonus_armor", &[D::of("6")]),
@@ -5446,6 +5593,9 @@ pub(crate) const ITEM_HELM_OF_THE_OVERLORD: ItemData = ItemData {
     cooldown: Ms::secs("40"),
     mana: 50,
     purchasable: false,
+    target_team: Some(TargetTeam::Enemy),
+    target_types: T::CREEP,
+    target_flags: F::MAGIC_IMMUNE_ENEMIES,
     values: &[
         ("bonus_stats", &[D::of("21")]),
         ("bonus_armor", &[D::of("7")]),
@@ -5472,6 +5622,9 @@ pub(crate) const ITEM_TRAVEL_BOOTS: ItemData = ItemData {
     key: "item_travel_boots",
     cost: 2500,
     builds: &[&[ItemId(0), ItemId(357)]],
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO.and(T::CREEP),
+    target_flags: F::INVULNERABLE,
     values: &[
         ("bonus_movement_speed", &[D::of("90")]),
         ("maximum_distance", &[D::of("800")]),
@@ -5486,6 +5639,9 @@ pub(crate) const ITEM_TRAVEL_BOOTS_2: ItemData = ItemData {
     key: "item_travel_boots_2",
     cost: 4500,
     builds: &[&[ItemId(344), ItemId(357)]],
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO.and(T::CREEP),
+    target_flags: F::INVULNERABLE,
     values: &[
         ("bonus_movement_speed", &[D::of("110")]),
         ("maximum_distance", &[D::of("800")]),
@@ -5580,6 +5736,8 @@ pub(crate) const ITEM_MJOLLNIR: ItemData = ItemData {
     dispel: Dispel::Basic,
     builds: &[&[ItemId(126), ItemId(74), ItemId(360)]],
     potency: &["chain_chance"],
+    target_team: Some(TargetTeam::Friendly),
+    target_types: T::HERO.and(T::BASIC),
     values: &[
         ("bonus_damage", &[D::of("25")]),
         ("bonus_attack_speed", &[D::of("90")]),

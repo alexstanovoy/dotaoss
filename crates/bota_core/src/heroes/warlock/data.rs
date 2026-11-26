@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_WARLOCK: HeroData = HeroData {
@@ -100,6 +100,39 @@ pub const WARLOCK_FATAL_BONDS: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`WARLOCK_FATAL_BONDS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WarlockFatalBondsValues {
+    /// `count`.
+    pub count: Lv,
+    /// `damage_share_percentage`.
+    pub damage_share_percentage: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `search_aoe`.
+    pub search_aoe: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+}
+
+/// The values of [`WARLOCK_FATAL_BONDS`].
+pub const WARLOCK_FATAL_BONDS_V: WarlockFatalBondsValues = WarlockFatalBondsValues {
+    count: Lv::new(
+        &WARLOCK_FATAL_BONDS.values[0],
+        &[R::talent(
+            6,
+            "special_bonus_unique_warlock_fatal_bonds_count",
+        )],
+    ),
+    damage_share_percentage: Lv::new(
+        &WARLOCK_FATAL_BONDS.values[1],
+        &[R::talent(1, "special_bonus_unique_warlock_5")],
+    ),
+    duration: Lv::plain(&WARLOCK_FATAL_BONDS.values[2]),
+    search_aoe: Lv::plain(&WARLOCK_FATAL_BONDS.values[3]),
+    ability_damage: Lv::plain(&WARLOCK_FATAL_BONDS.values[4]),
+};
+
 pub const WARLOCK_SHADOW_WORD: AbilityData = AbilityData {
     key: "warlock_shadow_word",
     behavior: B::UNIT_TARGET,
@@ -136,6 +169,39 @@ pub const WARLOCK_SHADOW_WORD: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`WARLOCK_SHADOW_WORD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WarlockShadowWordValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `tick_interval`.
+    pub tick_interval: Lv,
+    /// `spell_aoe`.
+    pub spell_aoe: Lv,
+    /// `shard_movement_speed_pct`.
+    pub shard_movement_speed_pct: Lv,
+}
+
+/// The values of [`WARLOCK_SHADOW_WORD`].
+pub const WARLOCK_SHADOW_WORD_V: WarlockShadowWordValues = WarlockShadowWordValues {
+    damage: Lv::new(
+        &WARLOCK_SHADOW_WORD.values[0],
+        &[R::talent(
+            2,
+            "special_bonus_unique_warlock_shadow_word_damage",
+        )],
+    ),
+    duration: Lv::plain(&WARLOCK_SHADOW_WORD.values[1]),
+    tick_interval: Lv::plain(&WARLOCK_SHADOW_WORD.values[2]),
+    spell_aoe: Lv::plain(&WARLOCK_SHADOW_WORD.values[3]),
+    shard_movement_speed_pct: Lv::new(
+        &WARLOCK_SHADOW_WORD.values[4],
+        &[R::talent(0, "special_bonus_unique_warlock_7")],
+    ),
 };
 
 pub const WARLOCK_UPHEAVAL: AbilityData = AbilityData {
@@ -200,6 +266,60 @@ pub const WARLOCK_UPHEAVAL: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`WARLOCK_UPHEAVAL`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WarlockUpheavalValues {
+    /// `aoe`.
+    pub aoe: Lv,
+    /// `slow_per_second`.
+    pub slow_per_second: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `max_slow`.
+    pub max_slow: Lv,
+    /// `aspd_per_second`.
+    pub aspd_per_second: Lv,
+    /// `base_damage`.
+    pub base_damage: Lv,
+    /// `damage_per_second`.
+    pub damage_per_second: Lv,
+    /// `max_damage`.
+    pub max_damage: Lv,
+    /// `damage_tick_interval`.
+    pub damage_tick_interval: Lv,
+    /// `imps_interval`.
+    pub imps_interval: Lv,
+    /// `minor_imp_duration`.
+    pub minor_imp_duration: Lv,
+    /// `AbilityDamage`.
+    pub ability_damage: Lv,
+}
+
+/// The values of [`WARLOCK_UPHEAVAL`].
+pub const WARLOCK_UPHEAVAL_V: WarlockUpheavalValues = WarlockUpheavalValues {
+    aoe: Lv::plain(&WARLOCK_UPHEAVAL.values[0]),
+    slow_per_second: Lv::plain(&WARLOCK_UPHEAVAL.values[1]),
+    duration: Lv::plain(&WARLOCK_UPHEAVAL.values[2]),
+    max_slow: Lv::plain(&WARLOCK_UPHEAVAL.values[3]),
+    aspd_per_second: Lv::new(
+        &WARLOCK_UPHEAVAL.values[4],
+        &[R::talent(3, "special_bonus_unique_warlock_10")],
+    ),
+    base_damage: Lv::new(
+        &WARLOCK_UPHEAVAL.values[5],
+        &[R::talent(4, "special_bonus_unique_warlock_3")],
+    ),
+    damage_per_second: Lv::plain(&WARLOCK_UPHEAVAL.values[6]),
+    max_damage: Lv::new(
+        &WARLOCK_UPHEAVAL.values[7],
+        &[R::talent(4, "special_bonus_unique_warlock_3")],
+    ),
+    damage_tick_interval: Lv::plain(&WARLOCK_UPHEAVAL.values[8]),
+    imps_interval: Lv::plain(&WARLOCK_UPHEAVAL.values[9]),
+    minor_imp_duration: Lv::plain(&WARLOCK_UPHEAVAL.values[10]),
+    ability_damage: Lv::plain(&WARLOCK_UPHEAVAL.values[11]),
+};
+
 pub const WARLOCK_ELDRITCH_SUMMONING: AbilityData = AbilityData {
     key: "warlock_eldritch_summoning",
     behavior: B::PASSIVE.and(B::NOT_LEARNABLE),
@@ -254,6 +374,40 @@ pub const WARLOCK_ELDRITCH_SUMMONING: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`WARLOCK_ELDRITCH_SUMMONING`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WarlockEldritchSummoningValues {
+    /// `minor_imp_duration`.
+    pub minor_imp_duration: Lv,
+    /// `imp_health`.
+    pub imp_health: Lv,
+    /// `imp_explode`.
+    pub imp_explode: Lv,
+    /// `imp_speed`.
+    pub imp_speed: Lv,
+    /// `golem_can_summon`.
+    pub golem_can_summon: Lv,
+    /// `tooltip_imp_explode_radius`.
+    pub tooltip_imp_explode_radius: Lv,
+}
+
+/// The values of [`WARLOCK_ELDRITCH_SUMMONING`].
+pub const WARLOCK_ELDRITCH_SUMMONING_V: WarlockEldritchSummoningValues =
+    WarlockEldritchSummoningValues {
+        minor_imp_duration: Lv::plain(&WARLOCK_ELDRITCH_SUMMONING.values[0]),
+        imp_health: Lv::new(
+            &WARLOCK_ELDRITCH_SUMMONING.values[1],
+            &[R::HeroLevel, R::Shard],
+        ),
+        imp_explode: Lv::new(
+            &WARLOCK_ELDRITCH_SUMMONING.values[2],
+            &[R::HeroLevel, R::Shard],
+        ),
+        imp_speed: Lv::new(&WARLOCK_ELDRITCH_SUMMONING.values[3], &[R::HeroLevel]),
+        golem_can_summon: Lv::plain(&WARLOCK_ELDRITCH_SUMMONING.values[4]),
+        tooltip_imp_explode_radius: Lv::plain(&WARLOCK_ELDRITCH_SUMMONING.values[5]),
+    };
 
 pub const WARLOCK_RAIN_OF_CHAOS: AbilityData = AbilityData {
     key: "warlock_rain_of_chaos",
@@ -339,6 +493,87 @@ pub const WARLOCK_RAIN_OF_CHAOS: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`WARLOCK_RAIN_OF_CHAOS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WarlockRainOfChaosValues {
+    /// `golem_duration`.
+    pub golem_duration: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `aoe`.
+    pub aoe: Lv,
+    /// `golem_hp`.
+    pub golem_hp: Lv,
+    /// `golem_dmg`.
+    pub golem_dmg: Lv,
+    /// `golem_armor`.
+    pub golem_armor: Lv,
+    /// `golem_movement_speed`.
+    pub golem_movement_speed: Lv,
+    /// `golem_health_regen`.
+    pub golem_health_regen: Lv,
+    /// `golem_gold_bounty`.
+    pub golem_gold_bounty: Lv,
+    /// `stun_delay`.
+    pub stun_delay: Lv,
+    /// `number_of_golems_scepter`.
+    pub number_of_golems_scepter: Lv,
+    /// `golem_hp_scepter`.
+    pub golem_hp_scepter: Lv,
+    /// `golem_dmg_scepter`.
+    pub golem_dmg_scepter: Lv,
+    /// `golem_gold_bounty_scepter`.
+    pub golem_gold_bounty_scepter: Lv,
+    /// `bonus_armor`.
+    pub bonus_armor: Lv,
+    /// `bonus_damage_resist`.
+    pub bonus_damage_resist: Lv,
+    /// `tooltip_golem_armor`.
+    pub tooltip_golem_armor: Lv,
+    /// `bonus_slow_resistance`.
+    pub bonus_slow_resistance: Lv,
+    /// `tooltip_manahealthboost`.
+    pub tooltip_manahealthboost: Lv,
+    /// `golem_on_death`.
+    pub golem_on_death: Lv,
+}
+
+/// The values of [`WARLOCK_RAIN_OF_CHAOS`].
+pub const WARLOCK_RAIN_OF_CHAOS_V: WarlockRainOfChaosValues = WarlockRainOfChaosValues {
+    golem_duration: Lv::plain(&WARLOCK_RAIN_OF_CHAOS.values[0]),
+    stun_duration: Lv::plain(&WARLOCK_RAIN_OF_CHAOS.values[1]),
+    aoe: Lv::plain(&WARLOCK_RAIN_OF_CHAOS.values[2]),
+    golem_hp: Lv::plain(&WARLOCK_RAIN_OF_CHAOS.values[3]),
+    golem_dmg: Lv::plain(&WARLOCK_RAIN_OF_CHAOS.values[4]),
+    golem_armor: Lv::plain(&WARLOCK_RAIN_OF_CHAOS.values[5]),
+    golem_movement_speed: Lv::plain(&WARLOCK_RAIN_OF_CHAOS.values[6]),
+    golem_health_regen: Lv::plain(&WARLOCK_RAIN_OF_CHAOS.values[7]),
+    golem_gold_bounty: Lv::plain(&WARLOCK_RAIN_OF_CHAOS.values[8]),
+    stun_delay: Lv::plain(&WARLOCK_RAIN_OF_CHAOS.values[9]),
+    number_of_golems_scepter: Lv::new(&WARLOCK_RAIN_OF_CHAOS.values[10], &[R::Scepter]),
+    golem_hp_scepter: Lv::new(&WARLOCK_RAIN_OF_CHAOS.values[11], &[R::Scepter]),
+    golem_dmg_scepter: Lv::new(&WARLOCK_RAIN_OF_CHAOS.values[12], &[R::Scepter]),
+    golem_gold_bounty_scepter: Lv::new(&WARLOCK_RAIN_OF_CHAOS.values[13], &[R::Scepter]),
+    bonus_armor: Lv::new(
+        &WARLOCK_RAIN_OF_CHAOS.values[14],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_warlock_2")],
+    ),
+    bonus_damage_resist: Lv::new(
+        &WARLOCK_RAIN_OF_CHAOS.values[15],
+        &[R::talent(5, "special_bonus_unique_warlock_1")],
+    ),
+    tooltip_golem_armor: Lv::new(
+        &WARLOCK_RAIN_OF_CHAOS.values[16],
+        &[R::talent(R::NO_SLOT, "special_bonus_unique_warlock_2")],
+    ),
+    bonus_slow_resistance: Lv::plain(&WARLOCK_RAIN_OF_CHAOS.values[17]),
+    tooltip_manahealthboost: Lv::plain(&WARLOCK_RAIN_OF_CHAOS.values[18]),
+    golem_on_death: Lv::new(
+        &WARLOCK_RAIN_OF_CHAOS.values[19],
+        &[R::talent(7, "special_bonus_unique_warlock_4")],
+    ),
 };
 
 /// Every slotted ability row for `npc_dota_hero_warlock`.

@@ -4,7 +4,7 @@
 //!
 //! Read from client 6997 (Nov 25 2026).
 
-use crate::{AbilityData, AbilityValue as V, Behavior as B, Dec as D};
+use crate::{AbilityData, AbilityValue as V, Behavior as B, Dec as D, Lv};
 
 pub const SPECIAL_BONUS_ARMOR_5: AbilityData = AbilityData {
     key: "special_bonus_armor_5",
@@ -12,6 +12,18 @@ pub const SPECIAL_BONUS_ARMOR_5: AbilityData = AbilityData {
     max_level: 1,
     values: &[V::plain("value", &[D::of("5")])],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPECIAL_BONUS_ARMOR_5`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusArmor5Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_ARMOR_5`].
+pub const SPECIAL_BONUS_ARMOR_5_V: SpecialBonusArmor5Values = SpecialBonusArmor5Values {
+    value: Lv::plain(&SPECIAL_BONUS_ARMOR_5.values[0]),
 };
 
 pub const SPECIAL_BONUS_SPELL_LIFESTEAL_8: AbilityData = AbilityData {
@@ -22,6 +34,19 @@ pub const SPECIAL_BONUS_SPELL_LIFESTEAL_8: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_SPELL_LIFESTEAL_8`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusSpellLifesteal8Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_SPELL_LIFESTEAL_8`].
+pub const SPECIAL_BONUS_SPELL_LIFESTEAL_8_V: SpecialBonusSpellLifesteal8Values =
+    SpecialBonusSpellLifesteal8Values {
+        value: Lv::plain(&SPECIAL_BONUS_SPELL_LIFESTEAL_8.values[0]),
+    };
+
 pub const SPECIAL_BONUS_MOVEMENT_SPEED_20: AbilityData = AbilityData {
     key: "special_bonus_movement_speed_20",
     behavior: B::PASSIVE,
@@ -30,12 +55,37 @@ pub const SPECIAL_BONUS_MOVEMENT_SPEED_20: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_MOVEMENT_SPEED_20`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusMovementSpeed20Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_MOVEMENT_SPEED_20`].
+pub const SPECIAL_BONUS_MOVEMENT_SPEED_20_V: SpecialBonusMovementSpeed20Values =
+    SpecialBonusMovementSpeed20Values {
+        value: Lv::plain(&SPECIAL_BONUS_MOVEMENT_SPEED_20.values[0]),
+    };
+
 pub const SPECIAL_BONUS_STRENGTH_7: AbilityData = AbilityData {
     key: "special_bonus_strength_7",
     behavior: B::PASSIVE,
     max_level: 1,
     values: &[V::plain("value", &[D::of("7")])],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPECIAL_BONUS_STRENGTH_7`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusStrength7Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_STRENGTH_7`].
+pub const SPECIAL_BONUS_STRENGTH_7_V: SpecialBonusStrength7Values = SpecialBonusStrength7Values {
+    value: Lv::plain(&SPECIAL_BONUS_STRENGTH_7.values[0]),
 };
 
 pub const SPECIAL_BONUS_ATTACK_DAMAGE_35: AbilityData = AbilityData {
@@ -46,6 +96,19 @@ pub const SPECIAL_BONUS_ATTACK_DAMAGE_35: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_ATTACK_DAMAGE_35`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusAttackDamage35Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_ATTACK_DAMAGE_35`].
+pub const SPECIAL_BONUS_ATTACK_DAMAGE_35_V: SpecialBonusAttackDamage35Values =
+    SpecialBonusAttackDamage35Values {
+        value: Lv::plain(&SPECIAL_BONUS_ATTACK_DAMAGE_35.values[0]),
+    };
+
 pub const SPECIAL_BONUS_STRENGTH_15: AbilityData = AbilityData {
     key: "special_bonus_strength_15",
     behavior: B::PASSIVE,
@@ -54,12 +117,37 @@ pub const SPECIAL_BONUS_STRENGTH_15: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_STRENGTH_15`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusStrength15Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_STRENGTH_15`].
+pub const SPECIAL_BONUS_STRENGTH_15_V: SpecialBonusStrength15Values =
+    SpecialBonusStrength15Values {
+        value: Lv::plain(&SPECIAL_BONUS_STRENGTH_15.values[0]),
+    };
+
 pub const SPECIAL_BONUS_HP_175: AbilityData = AbilityData {
     key: "special_bonus_hp_175",
     behavior: B::PASSIVE,
     max_level: 1,
     values: &[V::plain("value", &[D::of("175")])],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPECIAL_BONUS_HP_175`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusHp175Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_HP_175`].
+pub const SPECIAL_BONUS_HP_175_V: SpecialBonusHp175Values = SpecialBonusHp175Values {
+    value: Lv::plain(&SPECIAL_BONUS_HP_175.values[0]),
 };
 
 pub const SPECIAL_BONUS_ATTACK_BASE_DAMAGE_25: AbilityData = AbilityData {
@@ -70,6 +158,19 @@ pub const SPECIAL_BONUS_ATTACK_BASE_DAMAGE_25: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_ATTACK_BASE_DAMAGE_25`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusAttackBaseDamage25Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_ATTACK_BASE_DAMAGE_25`].
+pub const SPECIAL_BONUS_ATTACK_BASE_DAMAGE_25_V: SpecialBonusAttackBaseDamage25Values =
+    SpecialBonusAttackBaseDamage25Values {
+        value: Lv::plain(&SPECIAL_BONUS_ATTACK_BASE_DAMAGE_25.values[0]),
+    };
+
 pub const SPECIAL_BONUS_SPELL_AOE_50: AbilityData = AbilityData {
     key: "special_bonus_spell_aoe_50",
     behavior: B::PASSIVE,
@@ -78,12 +179,37 @@ pub const SPECIAL_BONUS_SPELL_AOE_50: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_SPELL_AOE_50`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusSpellAoe50Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_SPELL_AOE_50`].
+pub const SPECIAL_BONUS_SPELL_AOE_50_V: SpecialBonusSpellAoe50Values =
+    SpecialBonusSpellAoe50Values {
+        value: Lv::plain(&SPECIAL_BONUS_SPELL_AOE_50.values[0]),
+    };
+
 pub const SPECIAL_BONUS_HP_200: AbilityData = AbilityData {
     key: "special_bonus_hp_200",
     behavior: B::PASSIVE,
     max_level: 1,
     values: &[V::plain("value", &[D::of("200")])],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPECIAL_BONUS_HP_200`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusHp200Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_HP_200`].
+pub const SPECIAL_BONUS_HP_200_V: SpecialBonusHp200Values = SpecialBonusHp200Values {
+    value: Lv::plain(&SPECIAL_BONUS_HP_200.values[0]),
 };
 
 pub const SPECIAL_BONUS_ATTACK_DAMAGE_20: AbilityData = AbilityData {
@@ -94,12 +220,37 @@ pub const SPECIAL_BONUS_ATTACK_DAMAGE_20: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_ATTACK_DAMAGE_20`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusAttackDamage20Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_ATTACK_DAMAGE_20`].
+pub const SPECIAL_BONUS_ATTACK_DAMAGE_20_V: SpecialBonusAttackDamage20Values =
+    SpecialBonusAttackDamage20Values {
+        value: Lv::plain(&SPECIAL_BONUS_ATTACK_DAMAGE_20.values[0]),
+    };
+
 pub const SPECIAL_BONUS_ARMOR_4: AbilityData = AbilityData {
     key: "special_bonus_armor_4",
     behavior: B::PASSIVE,
     max_level: 1,
     values: &[V::plain("value", &[D::of("4")])],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPECIAL_BONUS_ARMOR_4`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusArmor4Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_ARMOR_4`].
+pub const SPECIAL_BONUS_ARMOR_4_V: SpecialBonusArmor4Values = SpecialBonusArmor4Values {
+    value: Lv::plain(&SPECIAL_BONUS_ARMOR_4.values[0]),
 };
 
 pub const SPECIAL_BONUS_STRENGTH_12: AbilityData = AbilityData {
@@ -110,6 +261,19 @@ pub const SPECIAL_BONUS_STRENGTH_12: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_STRENGTH_12`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusStrength12Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_STRENGTH_12`].
+pub const SPECIAL_BONUS_STRENGTH_12_V: SpecialBonusStrength12Values =
+    SpecialBonusStrength12Values {
+        value: Lv::plain(&SPECIAL_BONUS_STRENGTH_12.values[0]),
+    };
+
 pub const SPECIAL_BONUS_INTELLIGENCE_12: AbilityData = AbilityData {
     key: "special_bonus_intelligence_12",
     behavior: B::PASSIVE,
@@ -118,12 +282,37 @@ pub const SPECIAL_BONUS_INTELLIGENCE_12: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_INTELLIGENCE_12`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusIntelligence12Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_INTELLIGENCE_12`].
+pub const SPECIAL_BONUS_INTELLIGENCE_12_V: SpecialBonusIntelligence12Values =
+    SpecialBonusIntelligence12Values {
+        value: Lv::plain(&SPECIAL_BONUS_INTELLIGENCE_12.values[0]),
+    };
+
 pub const SPECIAL_BONUS_HP_300: AbilityData = AbilityData {
     key: "special_bonus_hp_300",
     behavior: B::PASSIVE,
     max_level: 1,
     values: &[V::plain("value", &[D::of("300")])],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPECIAL_BONUS_HP_300`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusHp300Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_HP_300`].
+pub const SPECIAL_BONUS_HP_300_V: SpecialBonusHp300Values = SpecialBonusHp300Values {
+    value: Lv::plain(&SPECIAL_BONUS_HP_300.values[0]),
 };
 
 pub const SPECIAL_BONUS_ATTACK_SPEED_40: AbilityData = AbilityData {
@@ -134,6 +323,19 @@ pub const SPECIAL_BONUS_ATTACK_SPEED_40: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_ATTACK_SPEED_40`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusAttackSpeed40Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_ATTACK_SPEED_40`].
+pub const SPECIAL_BONUS_ATTACK_SPEED_40_V: SpecialBonusAttackSpeed40Values =
+    SpecialBonusAttackSpeed40Values {
+        value: Lv::plain(&SPECIAL_BONUS_ATTACK_SPEED_40.values[0]),
+    };
+
 pub const SPECIAL_BONUS_MP_REGEN_175: AbilityData = AbilityData {
     key: "special_bonus_mp_regen_175",
     behavior: B::PASSIVE,
@@ -141,6 +343,19 @@ pub const SPECIAL_BONUS_MP_REGEN_175: AbilityData = AbilityData {
     values: &[V::plain("value", &[D::of("1.75")])],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`SPECIAL_BONUS_MP_REGEN_175`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusMpRegen175Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_MP_REGEN_175`].
+pub const SPECIAL_BONUS_MP_REGEN_175_V: SpecialBonusMpRegen175Values =
+    SpecialBonusMpRegen175Values {
+        value: Lv::plain(&SPECIAL_BONUS_MP_REGEN_175.values[0]),
+    };
 
 pub const SPECIAL_BONUS_MP_REGEN_150: AbilityData = AbilityData {
     key: "special_bonus_mp_regen_150",
@@ -150,6 +365,19 @@ pub const SPECIAL_BONUS_MP_REGEN_150: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_MP_REGEN_150`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusMpRegen150Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_MP_REGEN_150`].
+pub const SPECIAL_BONUS_MP_REGEN_150_V: SpecialBonusMpRegen150Values =
+    SpecialBonusMpRegen150Values {
+        value: Lv::plain(&SPECIAL_BONUS_MP_REGEN_150.values[0]),
+    };
+
 pub const SPECIAL_BONUS_NIGHT_VISION_500: AbilityData = AbilityData {
     key: "special_bonus_night_vision_500",
     behavior: B::PASSIVE,
@@ -157,6 +385,19 @@ pub const SPECIAL_BONUS_NIGHT_VISION_500: AbilityData = AbilityData {
     values: &[V::plain("value", &[D::of("500")])],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`SPECIAL_BONUS_NIGHT_VISION_500`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusNightVision500Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_NIGHT_VISION_500`].
+pub const SPECIAL_BONUS_NIGHT_VISION_500_V: SpecialBonusNightVision500Values =
+    SpecialBonusNightVision500Values {
+        value: Lv::plain(&SPECIAL_BONUS_NIGHT_VISION_500.values[0]),
+    };
 
 pub const SPECIAL_BONUS_ATTACK_DAMAGE_12: AbilityData = AbilityData {
     key: "special_bonus_attack_damage_12",
@@ -166,6 +407,19 @@ pub const SPECIAL_BONUS_ATTACK_DAMAGE_12: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_ATTACK_DAMAGE_12`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusAttackDamage12Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_ATTACK_DAMAGE_12`].
+pub const SPECIAL_BONUS_ATTACK_DAMAGE_12_V: SpecialBonusAttackDamage12Values =
+    SpecialBonusAttackDamage12Values {
+        value: Lv::plain(&SPECIAL_BONUS_ATTACK_DAMAGE_12.values[0]),
+    };
+
 pub const SPECIAL_BONUS_STRENGTH_10: AbilityData = AbilityData {
     key: "special_bonus_strength_10",
     behavior: B::PASSIVE,
@@ -173,6 +427,19 @@ pub const SPECIAL_BONUS_STRENGTH_10: AbilityData = AbilityData {
     values: &[V::plain("value", &[D::of("10")])],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`SPECIAL_BONUS_STRENGTH_10`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusStrength10Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_STRENGTH_10`].
+pub const SPECIAL_BONUS_STRENGTH_10_V: SpecialBonusStrength10Values =
+    SpecialBonusStrength10Values {
+        value: Lv::plain(&SPECIAL_BONUS_STRENGTH_10.values[0]),
+    };
 
 pub const SPECIAL_BONUS_ATTACK_DAMAGE_80: AbilityData = AbilityData {
     key: "special_bonus_attack_damage_80",
@@ -182,6 +449,19 @@ pub const SPECIAL_BONUS_ATTACK_DAMAGE_80: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_ATTACK_DAMAGE_80`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusAttackDamage80Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_ATTACK_DAMAGE_80`].
+pub const SPECIAL_BONUS_ATTACK_DAMAGE_80_V: SpecialBonusAttackDamage80Values =
+    SpecialBonusAttackDamage80Values {
+        value: Lv::plain(&SPECIAL_BONUS_ATTACK_DAMAGE_80.values[0]),
+    };
+
 pub const SPECIAL_BONUS_STRENGTH_25: AbilityData = AbilityData {
     key: "special_bonus_strength_25",
     behavior: B::PASSIVE,
@@ -189,6 +469,19 @@ pub const SPECIAL_BONUS_STRENGTH_25: AbilityData = AbilityData {
     values: &[V::plain("value", &[D::of("25")])],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`SPECIAL_BONUS_STRENGTH_25`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusStrength25Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_STRENGTH_25`].
+pub const SPECIAL_BONUS_STRENGTH_25_V: SpecialBonusStrength25Values =
+    SpecialBonusStrength25Values {
+        value: Lv::plain(&SPECIAL_BONUS_STRENGTH_25.values[0]),
+    };
 
 pub const SPECIAL_BONUS_ATTACK_DAMAGE_30: AbilityData = AbilityData {
     key: "special_bonus_attack_damage_30",
@@ -198,6 +491,19 @@ pub const SPECIAL_BONUS_ATTACK_DAMAGE_30: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_ATTACK_DAMAGE_30`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusAttackDamage30Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_ATTACK_DAMAGE_30`].
+pub const SPECIAL_BONUS_ATTACK_DAMAGE_30_V: SpecialBonusAttackDamage30Values =
+    SpecialBonusAttackDamage30Values {
+        value: Lv::plain(&SPECIAL_BONUS_ATTACK_DAMAGE_30.values[0]),
+    };
+
 pub const SPECIAL_BONUS_ATTACK_RANGE_75: AbilityData = AbilityData {
     key: "special_bonus_attack_range_75",
     behavior: B::PASSIVE,
@@ -205,6 +511,19 @@ pub const SPECIAL_BONUS_ATTACK_RANGE_75: AbilityData = AbilityData {
     values: &[V::plain("value", &[D::of("75")])],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`SPECIAL_BONUS_ATTACK_RANGE_75`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusAttackRange75Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_ATTACK_RANGE_75`].
+pub const SPECIAL_BONUS_ATTACK_RANGE_75_V: SpecialBonusAttackRange75Values =
+    SpecialBonusAttackRange75Values {
+        value: Lv::plain(&SPECIAL_BONUS_ATTACK_RANGE_75.values[0]),
+    };
 
 pub const SPECIAL_BONUS_ATTACK_BASE_DAMAGE_30: AbilityData = AbilityData {
     key: "special_bonus_attack_base_damage_30",
@@ -214,6 +533,19 @@ pub const SPECIAL_BONUS_ATTACK_BASE_DAMAGE_30: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_ATTACK_BASE_DAMAGE_30`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusAttackBaseDamage30Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_ATTACK_BASE_DAMAGE_30`].
+pub const SPECIAL_BONUS_ATTACK_BASE_DAMAGE_30_V: SpecialBonusAttackBaseDamage30Values =
+    SpecialBonusAttackBaseDamage30Values {
+        value: Lv::plain(&SPECIAL_BONUS_ATTACK_BASE_DAMAGE_30.values[0]),
+    };
+
 pub const SPECIAL_BONUS_ATTACK_RANGE_175: AbilityData = AbilityData {
     key: "special_bonus_attack_range_175",
     behavior: B::PASSIVE,
@@ -222,12 +554,37 @@ pub const SPECIAL_BONUS_ATTACK_RANGE_175: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_ATTACK_RANGE_175`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusAttackRange175Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_ATTACK_RANGE_175`].
+pub const SPECIAL_BONUS_ATTACK_RANGE_175_V: SpecialBonusAttackRange175Values =
+    SpecialBonusAttackRange175Values {
+        value: Lv::plain(&SPECIAL_BONUS_ATTACK_RANGE_175.values[0]),
+    };
+
 pub const SPECIAL_BONUS_HP_325: AbilityData = AbilityData {
     key: "special_bonus_hp_325",
     behavior: B::PASSIVE,
     max_level: 1,
     values: &[V::plain("value", &[D::of("325")])],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPECIAL_BONUS_HP_325`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusHp325Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_HP_325`].
+pub const SPECIAL_BONUS_HP_325_V: SpecialBonusHp325Values = SpecialBonusHp325Values {
+    value: Lv::plain(&SPECIAL_BONUS_HP_325.values[0]),
 };
 
 pub const SPECIAL_BONUS_CAST_RANGE_125: AbilityData = AbilityData {
@@ -238,6 +595,19 @@ pub const SPECIAL_BONUS_CAST_RANGE_125: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_CAST_RANGE_125`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusCastRange125Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_CAST_RANGE_125`].
+pub const SPECIAL_BONUS_CAST_RANGE_125_V: SpecialBonusCastRange125Values =
+    SpecialBonusCastRange125Values {
+        value: Lv::plain(&SPECIAL_BONUS_CAST_RANGE_125.values[0]),
+    };
+
 pub const SPECIAL_BONUS_ATTACK_DAMAGE_25: AbilityData = AbilityData {
     key: "special_bonus_attack_damage_25",
     behavior: B::PASSIVE,
@@ -245,6 +615,19 @@ pub const SPECIAL_BONUS_ATTACK_DAMAGE_25: AbilityData = AbilityData {
     values: &[V::plain("value", &[D::of("25")])],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`SPECIAL_BONUS_ATTACK_DAMAGE_25`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusAttackDamage25Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_ATTACK_DAMAGE_25`].
+pub const SPECIAL_BONUS_ATTACK_DAMAGE_25_V: SpecialBonusAttackDamage25Values =
+    SpecialBonusAttackDamage25Values {
+        value: Lv::plain(&SPECIAL_BONUS_ATTACK_DAMAGE_25.values[0]),
+    };
 
 pub const SPECIAL_BONUS_LIFESTEAL_12: AbilityData = AbilityData {
     key: "special_bonus_lifesteal_12",
@@ -254,6 +637,19 @@ pub const SPECIAL_BONUS_LIFESTEAL_12: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_LIFESTEAL_12`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusLifesteal12Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_LIFESTEAL_12`].
+pub const SPECIAL_BONUS_LIFESTEAL_12_V: SpecialBonusLifesteal12Values =
+    SpecialBonusLifesteal12Values {
+        value: Lv::plain(&SPECIAL_BONUS_LIFESTEAL_12.values[0]),
+    };
+
 pub const SPECIAL_BONUS_INTELLIGENCE_40: AbilityData = AbilityData {
     key: "special_bonus_intelligence_40",
     behavior: B::PASSIVE,
@@ -261,6 +657,19 @@ pub const SPECIAL_BONUS_INTELLIGENCE_40: AbilityData = AbilityData {
     values: &[V::plain("value", &[D::of("40")])],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`SPECIAL_BONUS_INTELLIGENCE_40`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusIntelligence40Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_INTELLIGENCE_40`].
+pub const SPECIAL_BONUS_INTELLIGENCE_40_V: SpecialBonusIntelligence40Values =
+    SpecialBonusIntelligence40Values {
+        value: Lv::plain(&SPECIAL_BONUS_INTELLIGENCE_40.values[0]),
+    };
 
 pub const SPECIAL_BONUS_MOVEMENT_SPEED_15: AbilityData = AbilityData {
     key: "special_bonus_movement_speed_15",
@@ -270,12 +679,37 @@ pub const SPECIAL_BONUS_MOVEMENT_SPEED_15: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_MOVEMENT_SPEED_15`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusMovementSpeed15Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_MOVEMENT_SPEED_15`].
+pub const SPECIAL_BONUS_MOVEMENT_SPEED_15_V: SpecialBonusMovementSpeed15Values =
+    SpecialBonusMovementSpeed15Values {
+        value: Lv::plain(&SPECIAL_BONUS_MOVEMENT_SPEED_15.values[0]),
+    };
+
 pub const SPECIAL_BONUS_HP_REGEN_4_5: AbilityData = AbilityData {
     key: "special_bonus_hp_regen_4_5",
     behavior: B::PASSIVE,
     max_level: 1,
     values: &[V::plain("value", &[D::of("4.5")])],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPECIAL_BONUS_HP_REGEN_4_5`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusHpRegen45Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_HP_REGEN_4_5`].
+pub const SPECIAL_BONUS_HP_REGEN_4_5_V: SpecialBonusHpRegen45Values = SpecialBonusHpRegen45Values {
+    value: Lv::plain(&SPECIAL_BONUS_HP_REGEN_4_5.values[0]),
 };
 
 pub const SPECIAL_BONUS_AGILITY_15: AbilityData = AbilityData {
@@ -286,6 +720,18 @@ pub const SPECIAL_BONUS_AGILITY_15: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_AGILITY_15`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusAgility15Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_AGILITY_15`].
+pub const SPECIAL_BONUS_AGILITY_15_V: SpecialBonusAgility15Values = SpecialBonusAgility15Values {
+    value: Lv::plain(&SPECIAL_BONUS_AGILITY_15.values[0]),
+};
+
 pub const SPECIAL_BONUS_ATTACK_SPEED_25: AbilityData = AbilityData {
     key: "special_bonus_attack_speed_25",
     behavior: B::PASSIVE,
@@ -294,12 +740,37 @@ pub const SPECIAL_BONUS_ATTACK_SPEED_25: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_ATTACK_SPEED_25`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusAttackSpeed25Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_ATTACK_SPEED_25`].
+pub const SPECIAL_BONUS_ATTACK_SPEED_25_V: SpecialBonusAttackSpeed25Values =
+    SpecialBonusAttackSpeed25Values {
+        value: Lv::plain(&SPECIAL_BONUS_ATTACK_SPEED_25.values[0]),
+    };
+
 pub const SPECIAL_BONUS_HP_REGEN_25: AbilityData = AbilityData {
     key: "special_bonus_hp_regen_25",
     behavior: B::PASSIVE,
     max_level: 1,
     values: &[V::plain("value", &[D::of("25")])],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPECIAL_BONUS_HP_REGEN_25`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusHpRegen25Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_HP_REGEN_25`].
+pub const SPECIAL_BONUS_HP_REGEN_25_V: SpecialBonusHpRegen25Values = SpecialBonusHpRegen25Values {
+    value: Lv::plain(&SPECIAL_BONUS_HP_REGEN_25.values[0]),
 };
 
 pub const SPECIAL_BONUS_ATTACK_SPEED_20: AbilityData = AbilityData {
@@ -310,6 +781,19 @@ pub const SPECIAL_BONUS_ATTACK_SPEED_20: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_ATTACK_SPEED_20`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusAttackSpeed20Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_ATTACK_SPEED_20`].
+pub const SPECIAL_BONUS_ATTACK_SPEED_20_V: SpecialBonusAttackSpeed20Values =
+    SpecialBonusAttackSpeed20Values {
+        value: Lv::plain(&SPECIAL_BONUS_ATTACK_SPEED_20.values[0]),
+    };
+
 pub const SPECIAL_BONUS_INTELLIGENCE_15: AbilityData = AbilityData {
     key: "special_bonus_intelligence_15",
     behavior: B::PASSIVE,
@@ -318,12 +802,37 @@ pub const SPECIAL_BONUS_INTELLIGENCE_15: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_INTELLIGENCE_15`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusIntelligence15Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_INTELLIGENCE_15`].
+pub const SPECIAL_BONUS_INTELLIGENCE_15_V: SpecialBonusIntelligence15Values =
+    SpecialBonusIntelligence15Values {
+        value: Lv::plain(&SPECIAL_BONUS_INTELLIGENCE_15.values[0]),
+    };
+
 pub const SPECIAL_BONUS_ALL_STATS_4: AbilityData = AbilityData {
     key: "special_bonus_all_stats_4",
     behavior: B::PASSIVE,
     max_level: 1,
     values: &[V::plain("value", &[D::of("4")])],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPECIAL_BONUS_ALL_STATS_4`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusAllStats4Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_ALL_STATS_4`].
+pub const SPECIAL_BONUS_ALL_STATS_4_V: SpecialBonusAllStats4Values = SpecialBonusAllStats4Values {
+    value: Lv::plain(&SPECIAL_BONUS_ALL_STATS_4.values[0]),
 };
 
 pub const SPECIAL_BONUS_AGILITY_80: AbilityData = AbilityData {
@@ -334,6 +843,18 @@ pub const SPECIAL_BONUS_AGILITY_80: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_AGILITY_80`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusAgility80Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_AGILITY_80`].
+pub const SPECIAL_BONUS_AGILITY_80_V: SpecialBonusAgility80Values = SpecialBonusAgility80Values {
+    value: Lv::plain(&SPECIAL_BONUS_AGILITY_80.values[0]),
+};
+
 pub const SPECIAL_BONUS_SPELL_AOE_75: AbilityData = AbilityData {
     key: "special_bonus_spell_aoe_75",
     behavior: B::PASSIVE,
@@ -341,6 +862,19 @@ pub const SPECIAL_BONUS_SPELL_AOE_75: AbilityData = AbilityData {
     values: &[V::plain("value", &[D::of("75")])],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`SPECIAL_BONUS_SPELL_AOE_75`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusSpellAoe75Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_SPELL_AOE_75`].
+pub const SPECIAL_BONUS_SPELL_AOE_75_V: SpecialBonusSpellAoe75Values =
+    SpecialBonusSpellAoe75Values {
+        value: Lv::plain(&SPECIAL_BONUS_SPELL_AOE_75.values[0]),
+    };
 
 pub const SPECIAL_BONUS_MAGIC_RESISTANCE_10: AbilityData = AbilityData {
     key: "special_bonus_magic_resistance_10",
@@ -350,6 +884,19 @@ pub const SPECIAL_BONUS_MAGIC_RESISTANCE_10: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_MAGIC_RESISTANCE_10`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusMagicResistance10Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_MAGIC_RESISTANCE_10`].
+pub const SPECIAL_BONUS_MAGIC_RESISTANCE_10_V: SpecialBonusMagicResistance10Values =
+    SpecialBonusMagicResistance10Values {
+        value: Lv::plain(&SPECIAL_BONUS_MAGIC_RESISTANCE_10.values[0]),
+    };
+
 pub const SPECIAL_BONUS_ATTACK_DAMAGE_66: AbilityData = AbilityData {
     key: "special_bonus_attack_damage_66",
     behavior: B::PASSIVE,
@@ -358,12 +905,37 @@ pub const SPECIAL_BONUS_ATTACK_DAMAGE_66: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_ATTACK_DAMAGE_66`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusAttackDamage66Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_ATTACK_DAMAGE_66`].
+pub const SPECIAL_BONUS_ATTACK_DAMAGE_66_V: SpecialBonusAttackDamage66Values =
+    SpecialBonusAttackDamage66Values {
+        value: Lv::plain(&SPECIAL_BONUS_ATTACK_DAMAGE_66.values[0]),
+    };
+
 pub const SPECIAL_BONUS_HP_250: AbilityData = AbilityData {
     key: "special_bonus_hp_250",
     behavior: B::PASSIVE,
     max_level: 1,
     values: &[V::plain("value", &[D::of("250")])],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPECIAL_BONUS_HP_250`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusHp250Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_HP_250`].
+pub const SPECIAL_BONUS_HP_250_V: SpecialBonusHp250Values = SpecialBonusHp250Values {
+    value: Lv::plain(&SPECIAL_BONUS_HP_250.values[0]),
 };
 
 pub const SPECIAL_BONUS_MP_200: AbilityData = AbilityData {
@@ -374,12 +946,36 @@ pub const SPECIAL_BONUS_MP_200: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_MP_200`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusMp200Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_MP_200`].
+pub const SPECIAL_BONUS_MP_200_V: SpecialBonusMp200Values = SpecialBonusMp200Values {
+    value: Lv::plain(&SPECIAL_BONUS_MP_200.values[0]),
+};
+
 pub const SPECIAL_BONUS_STRENGTH_8: AbilityData = AbilityData {
     key: "special_bonus_strength_8",
     behavior: B::PASSIVE,
     max_level: 1,
     values: &[V::plain("value", &[D::of("8")])],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPECIAL_BONUS_STRENGTH_8`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusStrength8Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_STRENGTH_8`].
+pub const SPECIAL_BONUS_STRENGTH_8_V: SpecialBonusStrength8Values = SpecialBonusStrength8Values {
+    value: Lv::plain(&SPECIAL_BONUS_STRENGTH_8.values[0]),
 };
 
 pub const SPECIAL_BONUS_ATTACK_RANGE_50: AbilityData = AbilityData {
@@ -390,6 +986,19 @@ pub const SPECIAL_BONUS_ATTACK_RANGE_50: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_ATTACK_RANGE_50`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusAttackRange50Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_ATTACK_RANGE_50`].
+pub const SPECIAL_BONUS_ATTACK_RANGE_50_V: SpecialBonusAttackRange50Values =
+    SpecialBonusAttackRange50Values {
+        value: Lv::plain(&SPECIAL_BONUS_ATTACK_RANGE_50.values[0]),
+    };
+
 pub const SPECIAL_BONUS_MOVEMENT_SPEED_30: AbilityData = AbilityData {
     key: "special_bonus_movement_speed_30",
     behavior: B::PASSIVE,
@@ -397,6 +1006,19 @@ pub const SPECIAL_BONUS_MOVEMENT_SPEED_30: AbilityData = AbilityData {
     values: &[V::plain("value", &[D::of("30")])],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`SPECIAL_BONUS_MOVEMENT_SPEED_30`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusMovementSpeed30Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_MOVEMENT_SPEED_30`].
+pub const SPECIAL_BONUS_MOVEMENT_SPEED_30_V: SpecialBonusMovementSpeed30Values =
+    SpecialBonusMovementSpeed30Values {
+        value: Lv::plain(&SPECIAL_BONUS_MOVEMENT_SPEED_30.values[0]),
+    };
 
 pub const SPECIAL_BONUS_ATTACK_BASE_DAMAGE_50: AbilityData = AbilityData {
     key: "special_bonus_attack_base_damage_50",
@@ -406,6 +1028,19 @@ pub const SPECIAL_BONUS_ATTACK_BASE_DAMAGE_50: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_ATTACK_BASE_DAMAGE_50`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusAttackBaseDamage50Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_ATTACK_BASE_DAMAGE_50`].
+pub const SPECIAL_BONUS_ATTACK_BASE_DAMAGE_50_V: SpecialBonusAttackBaseDamage50Values =
+    SpecialBonusAttackBaseDamage50Values {
+        value: Lv::plain(&SPECIAL_BONUS_ATTACK_BASE_DAMAGE_50.values[0]),
+    };
+
 pub const SPECIAL_BONUS_ALL_STATS_10: AbilityData = AbilityData {
     key: "special_bonus_all_stats_10",
     behavior: B::PASSIVE,
@@ -414,12 +1049,37 @@ pub const SPECIAL_BONUS_ALL_STATS_10: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_ALL_STATS_10`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusAllStats10Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_ALL_STATS_10`].
+pub const SPECIAL_BONUS_ALL_STATS_10_V: SpecialBonusAllStats10Values =
+    SpecialBonusAllStats10Values {
+        value: Lv::plain(&SPECIAL_BONUS_ALL_STATS_10.values[0]),
+    };
+
 pub const SPECIAL_BONUS_AGILITY_25: AbilityData = AbilityData {
     key: "special_bonus_agility_25",
     behavior: B::PASSIVE,
     max_level: 1,
     values: &[V::plain("value", &[D::of("25")])],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPECIAL_BONUS_AGILITY_25`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusAgility25Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_AGILITY_25`].
+pub const SPECIAL_BONUS_AGILITY_25_V: SpecialBonusAgility25Values = SpecialBonusAgility25Values {
+    value: Lv::plain(&SPECIAL_BONUS_AGILITY_25.values[0]),
 };
 
 pub const SPECIAL_BONUS_MP_150: AbilityData = AbilityData {
@@ -430,6 +1090,18 @@ pub const SPECIAL_BONUS_MP_150: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_MP_150`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusMp150Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_MP_150`].
+pub const SPECIAL_BONUS_MP_150_V: SpecialBonusMp150Values = SpecialBonusMp150Values {
+    value: Lv::plain(&SPECIAL_BONUS_MP_150.values[0]),
+};
+
 pub const SPECIAL_BONUS_ATTACK_DAMAGE_253: AbilityData = AbilityData {
     key: "special_bonus_attack_damage_253",
     behavior: B::PASSIVE,
@@ -437,6 +1109,19 @@ pub const SPECIAL_BONUS_ATTACK_DAMAGE_253: AbilityData = AbilityData {
     values: &[V::plain("value", &[D::of("253")])],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`SPECIAL_BONUS_ATTACK_DAMAGE_253`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusAttackDamage253Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_ATTACK_DAMAGE_253`].
+pub const SPECIAL_BONUS_ATTACK_DAMAGE_253_V: SpecialBonusAttackDamage253Values =
+    SpecialBonusAttackDamage253Values {
+        value: Lv::plain(&SPECIAL_BONUS_ATTACK_DAMAGE_253.values[0]),
+    };
 
 pub const SPECIAL_BONUS_MANA_REDUCTION_10: AbilityData = AbilityData {
     key: "special_bonus_mana_reduction_10",
@@ -446,12 +1131,37 @@ pub const SPECIAL_BONUS_MANA_REDUCTION_10: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`SPECIAL_BONUS_MANA_REDUCTION_10`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusManaReduction10Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_MANA_REDUCTION_10`].
+pub const SPECIAL_BONUS_MANA_REDUCTION_10_V: SpecialBonusManaReduction10Values =
+    SpecialBonusManaReduction10Values {
+        value: Lv::plain(&SPECIAL_BONUS_MANA_REDUCTION_10.values[0]),
+    };
+
 pub const SPECIAL_BONUS_CLEAVE_40: AbilityData = AbilityData {
     key: "special_bonus_cleave_40",
     behavior: B::PASSIVE,
     max_level: 1,
     values: &[V::plain("value", &[D::of("40")])],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPECIAL_BONUS_CLEAVE_40`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusCleave40Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_CLEAVE_40`].
+pub const SPECIAL_BONUS_CLEAVE_40_V: SpecialBonusCleave40Values = SpecialBonusCleave40Values {
+    value: Lv::plain(&SPECIAL_BONUS_CLEAVE_40.values[0]),
 };
 
 /// Every shared generic talent row above.

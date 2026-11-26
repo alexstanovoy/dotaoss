@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_ZUUS: HeroData = HeroData {
@@ -101,6 +101,45 @@ pub const ZUUS_ARC_LIGHTNING: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ZUUS_ARC_LIGHTNING`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ZuusArcLightningValues {
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `AbilityManaCost`.
+    pub ability_mana_cost: Lv,
+    /// `arc_damage`.
+    pub arc_damage: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `jump_count`.
+    pub jump_count: Lv,
+    /// `has_unlimited_jumps`.
+    pub has_unlimited_jumps: Lv,
+    /// `jump_delay`.
+    pub jump_delay: Lv,
+}
+
+/// The values of [`ZUUS_ARC_LIGHTNING`].
+pub const ZUUS_ARC_LIGHTNING_V: ZuusArcLightningValues = ZuusArcLightningValues {
+    ability_cooldown: Lv::new(
+        &ZUUS_ARC_LIGHTNING.values[0],
+        &[R::talent(2, "special_bonus_unique_zeus_6")],
+    ),
+    ability_mana_cost: Lv::new(
+        &ZUUS_ARC_LIGHTNING.values[1],
+        &[R::talent(2, "special_bonus_unique_zeus_6")],
+    ),
+    arc_damage: Lv::new(
+        &ZUUS_ARC_LIGHTNING.values[2],
+        &[R::talent(5, "special_bonus_unique_zeus_2")],
+    ),
+    radius: Lv::plain(&ZUUS_ARC_LIGHTNING.values[3]),
+    jump_count: Lv::plain(&ZUUS_ARC_LIGHTNING.values[4]),
+    has_unlimited_jumps: Lv::plain(&ZUUS_ARC_LIGHTNING.values[5]),
+    jump_delay: Lv::plain(&ZUUS_ARC_LIGHTNING.values[6]),
+};
+
 pub const ZUUS_LIGHTNING_BOLT: AbilityData = AbilityData {
     key: "zuus_lightning_bolt",
     behavior: B::UNIT_TARGET.and(B::POINT),
@@ -135,6 +174,48 @@ pub const ZUUS_LIGHTNING_BOLT: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`ZUUS_LIGHTNING_BOLT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ZuusLightningBoltValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `true_sight_radius`.
+    pub true_sight_radius: Lv,
+    /// `sight_radius_day`.
+    pub sight_radius_day: Lv,
+    /// `sight_radius_night`.
+    pub sight_radius_night: Lv,
+    /// `sight_duration`.
+    pub sight_duration: Lv,
+    /// `spread_aoe`.
+    pub spread_aoe: Lv,
+    /// `ministun_duration`.
+    pub ministun_duration: Lv,
+    /// `creep_damage_bonus_pct`.
+    pub creep_damage_bonus_pct: Lv,
+    /// `aoe_radius`.
+    pub aoe_radius: Lv,
+}
+
+/// The values of [`ZUUS_LIGHTNING_BOLT`].
+pub const ZUUS_LIGHTNING_BOLT_V: ZuusLightningBoltValues = ZuusLightningBoltValues {
+    damage: Lv::plain(&ZUUS_LIGHTNING_BOLT.values[0]),
+    true_sight_radius: Lv::plain(&ZUUS_LIGHTNING_BOLT.values[1]),
+    sight_radius_day: Lv::plain(&ZUUS_LIGHTNING_BOLT.values[2]),
+    sight_radius_night: Lv::plain(&ZUUS_LIGHTNING_BOLT.values[3]),
+    sight_duration: Lv::plain(&ZUUS_LIGHTNING_BOLT.values[4]),
+    spread_aoe: Lv::plain(&ZUUS_LIGHTNING_BOLT.values[5]),
+    ministun_duration: Lv::new(
+        &ZUUS_LIGHTNING_BOLT.values[6],
+        &[R::talent(4, "special_bonus_unique_zeus_3")],
+    ),
+    creep_damage_bonus_pct: Lv::plain(&ZUUS_LIGHTNING_BOLT.values[7]),
+    aoe_radius: Lv::new(
+        &ZUUS_LIGHTNING_BOLT.values[8],
+        &[R::talent(7, "special_bonus_unique_zeus_5")],
+    ),
 };
 
 pub const ZUUS_HEAVENLY_JUMP: AbilityData = AbilityData {
@@ -191,6 +272,60 @@ pub const ZUUS_HEAVENLY_JUMP: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ZUUS_HEAVENLY_JUMP`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ZuusHeavenlyJumpValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `hop_distance`.
+    pub hop_distance: Lv,
+    /// `hop_duration`.
+    pub hop_duration: Lv,
+    /// `hop_height`.
+    pub hop_height: Lv,
+    /// `range`.
+    pub range: Lv,
+    /// `vision_radius`.
+    pub vision_radius: Lv,
+    /// `vision_duration`.
+    pub vision_duration: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `move_slow`.
+    pub move_slow: Lv,
+    /// `aspd_slow`.
+    pub aspd_slow: Lv,
+    /// `targets`.
+    pub targets: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+}
+
+/// The values of [`ZUUS_HEAVENLY_JUMP`].
+pub const ZUUS_HEAVENLY_JUMP_V: ZuusHeavenlyJumpValues = ZuusHeavenlyJumpValues {
+    damage: Lv::plain(&ZUUS_HEAVENLY_JUMP.values[0]),
+    hop_distance: Lv::plain(&ZUUS_HEAVENLY_JUMP.values[1]),
+    hop_duration: Lv::plain(&ZUUS_HEAVENLY_JUMP.values[2]),
+    hop_height: Lv::plain(&ZUUS_HEAVENLY_JUMP.values[3]),
+    range: Lv::plain(&ZUUS_HEAVENLY_JUMP.values[4]),
+    vision_radius: Lv::plain(&ZUUS_HEAVENLY_JUMP.values[5]),
+    vision_duration: Lv::plain(&ZUUS_HEAVENLY_JUMP.values[6]),
+    duration: Lv::plain(&ZUUS_HEAVENLY_JUMP.values[7]),
+    move_slow: Lv::plain(&ZUUS_HEAVENLY_JUMP.values[8]),
+    aspd_slow: Lv::plain(&ZUUS_HEAVENLY_JUMP.values[9]),
+    targets: Lv::new(
+        &ZUUS_HEAVENLY_JUMP.values[10],
+        &[R::talent(1, "special_bonus_unique_zeus")],
+    ),
+    ability_charges: Lv::new(
+        &ZUUS_HEAVENLY_JUMP.values[11],
+        &[R::talent(6, "special_bonus_unique_zeus_jump_charges")],
+    ),
+    ability_charge_restore_time: Lv::plain(&ZUUS_HEAVENLY_JUMP.values[12]),
+};
+
 pub const ZUUS_CLOUD: AbilityData = AbilityData {
     key: "zuus_cloud",
     behavior: B::POINT.and(B::AOE).and(B::HIDDEN).and(B::SHOW_IN_GUIDES),
@@ -208,6 +343,30 @@ pub const ZUUS_CLOUD: AbilityData = AbilityData {
         V::plain("tooltip_fragile_pips", &[D::of("8")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`ZUUS_CLOUD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ZuusCloudValues {
+    /// `cloud_duration`.
+    pub cloud_duration: Lv,
+    /// `cloud_bolt_interval`.
+    pub cloud_bolt_interval: Lv,
+    /// `cloud_radius`.
+    pub cloud_radius: Lv,
+    /// `cloud_bounty_tooltip`.
+    pub cloud_bounty_tooltip: Lv,
+    /// `tooltip_fragile_pips`.
+    pub tooltip_fragile_pips: Lv,
+}
+
+/// The values of [`ZUUS_CLOUD`].
+pub const ZUUS_CLOUD_V: ZuusCloudValues = ZuusCloudValues {
+    cloud_duration: Lv::plain(&ZUUS_CLOUD.values[0]),
+    cloud_bolt_interval: Lv::plain(&ZUUS_CLOUD.values[1]),
+    cloud_radius: Lv::plain(&ZUUS_CLOUD.values[2]),
+    cloud_bounty_tooltip: Lv::plain(&ZUUS_CLOUD.values[3]),
+    tooltip_fragile_pips: Lv::plain(&ZUUS_CLOUD.values[4]),
 };
 
 pub const ZUUS_LIGHTNING_HANDS: AbilityData = AbilityData {
@@ -228,6 +387,21 @@ pub const ZUUS_LIGHTNING_HANDS: AbilityData = AbilityData {
         V::plain("arc_lightning_damage_pct", &[D::of("50")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`ZUUS_LIGHTNING_HANDS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ZuusLightningHandsValues {
+    /// `attack_speed_bonus`.
+    pub attack_speed_bonus: Lv,
+    /// `arc_lightning_damage_pct`.
+    pub arc_lightning_damage_pct: Lv,
+}
+
+/// The values of [`ZUUS_LIGHTNING_HANDS`].
+pub const ZUUS_LIGHTNING_HANDS_V: ZuusLightningHandsValues = ZuusLightningHandsValues {
+    attack_speed_bonus: Lv::plain(&ZUUS_LIGHTNING_HANDS.values[0]),
+    arc_lightning_damage_pct: Lv::plain(&ZUUS_LIGHTNING_HANDS.values[1]),
 };
 
 pub const ZUUS_THUNDERGODS_WRATH: AbilityData = AbilityData {
@@ -261,6 +435,30 @@ pub const ZUUS_THUNDERGODS_WRATH: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ZUUS_THUNDERGODS_WRATH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ZuusThundergodsWrathValues {
+    /// `sight_radius_day`.
+    pub sight_radius_day: Lv,
+    /// `sight_radius_night`.
+    pub sight_radius_night: Lv,
+    /// `sight_duration`.
+    pub sight_duration: Lv,
+    /// `damage`.
+    pub damage: Lv,
+}
+
+/// The values of [`ZUUS_THUNDERGODS_WRATH`].
+pub const ZUUS_THUNDERGODS_WRATH_V: ZuusThundergodsWrathValues = ZuusThundergodsWrathValues {
+    sight_radius_day: Lv::plain(&ZUUS_THUNDERGODS_WRATH.values[0]),
+    sight_radius_night: Lv::plain(&ZUUS_THUNDERGODS_WRATH.values[1]),
+    sight_duration: Lv::plain(&ZUUS_THUNDERGODS_WRATH.values[2]),
+    damage: Lv::new(
+        &ZUUS_THUNDERGODS_WRATH.values[3],
+        &[R::talent(3, "special_bonus_unique_zeus_4")],
+    ),
+};
+
 pub const ZUUS_STATIC_FIELD: AbilityData = AbilityData {
     key: "zuus_static_field",
     behavior: B::PASSIVE
@@ -290,6 +488,24 @@ pub const ZUUS_STATIC_FIELD: AbilityData = AbilityData {
         ],
     )],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`ZUUS_STATIC_FIELD`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ZuusStaticFieldValues {
+    /// `damage_health_pct`.
+    pub damage_health_pct: Lv,
+}
+
+/// The values of [`ZUUS_STATIC_FIELD`].
+pub const ZUUS_STATIC_FIELD_V: ZuusStaticFieldValues = ZuusStaticFieldValues {
+    damage_health_pct: Lv::new(
+        &ZUUS_STATIC_FIELD.values[0],
+        &[
+            R::HeroLevel,
+            R::talent(R::NO_SLOT, "special_bonus_unique_zeus_static_field_dmg"),
+        ],
+    ),
 };
 
 /// Every slotted ability row for `npc_dota_hero_zuus`.

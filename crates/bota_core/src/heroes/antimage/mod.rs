@@ -1,6 +1,6 @@
 //! Anti-Mage (`npc_dota_hero_antimage`), Dota 7.42.
 
-mod data;
+pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 

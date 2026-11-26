@@ -1,7 +1,7 @@
 //! Pudge: the hook, the rot, the meat shield, the flesh heap and the
 //! dismember.
 
-pub(crate) mod data;
+pub mod data;
 mod formulas;
 mod kit;
 pub(crate) mod numbers;

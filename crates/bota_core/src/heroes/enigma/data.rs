@@ -7,8 +7,8 @@
 use bota_proto::DamageKind;
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_ENIGMA: HeroData = HeroData {
@@ -109,6 +109,36 @@ pub const ENIGMA_MALEFICE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ENIGMA_MALEFICE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EnigmaMaleficeValues {
+    /// `tick_rate`.
+    pub tick_rate: Lv,
+    /// `stun_duration`.
+    pub stun_duration: Lv,
+    /// `shard_bonus_stun_duration_tooltip`.
+    pub shard_bonus_stun_duration_tooltip: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `stun_instances`.
+    pub stun_instances: Lv,
+    /// `eidolon_spawns_per_tick`.
+    pub eidolon_spawns_per_tick: Lv,
+}
+
+/// The values of [`ENIGMA_MALEFICE`].
+pub const ENIGMA_MALEFICE_V: EnigmaMaleficeValues = EnigmaMaleficeValues {
+    tick_rate: Lv::plain(&ENIGMA_MALEFICE.values[0]),
+    stun_duration: Lv::new(&ENIGMA_MALEFICE.values[1], &[R::Shard]),
+    shard_bonus_stun_duration_tooltip: Lv::plain(&ENIGMA_MALEFICE.values[2]),
+    damage: Lv::plain(&ENIGMA_MALEFICE.values[3]),
+    stun_instances: Lv::new(
+        &ENIGMA_MALEFICE.values[4],
+        &[R::talent(7, "special_bonus_unique_enigma_2")],
+    ),
+    eidolon_spawns_per_tick: Lv::new(&ENIGMA_MALEFICE.values[5], &[R::Shard]),
+};
+
 pub const ENIGMA_DEMONIC_CONVERSION: AbilityData = AbilityData {
     key: "enigma_demonic_conversion",
     behavior: B::POINT.and(B::DONT_RESUME_ATTACK),
@@ -189,6 +219,97 @@ pub const ENIGMA_DEMONIC_CONVERSION: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ENIGMA_DEMONIC_CONVERSION`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EnigmaDemonicConversionValues {
+    /// `spawn_count`.
+    pub spawn_count: Lv,
+    /// `split_attack_count`.
+    pub split_attack_count: Lv,
+    /// `eidelon_max_health`.
+    pub eidelon_max_health: Lv,
+    /// `life_extension`.
+    pub life_extension: Lv,
+    /// `eidelon_base_damage`.
+    pub eidelon_base_damage: Lv,
+    /// `eidolon_damage_spread`.
+    pub eidolon_damage_spread: Lv,
+    /// `eidolon_bonus_damage`.
+    pub eidolon_bonus_damage: Lv,
+    /// `eidolon_bonus_attack_speed`.
+    pub eidolon_bonus_attack_speed: Lv,
+    /// `eidelon_base_movespeed`.
+    pub eidelon_base_movespeed: Lv,
+    /// `creep_max_level`.
+    pub creep_max_level: Lv,
+    /// `eidolon_magic_resist`.
+    pub eidolon_magic_resist: Lv,
+    /// `eidolon_attack_range`.
+    pub eidolon_attack_range: Lv,
+    /// `allied_damage_pct`.
+    pub allied_damage_pct: Lv,
+    /// `self_modelscale`.
+    pub self_modelscale: Lv,
+    /// `spawn_offset`.
+    pub spawn_offset: Lv,
+    /// `current_health_pct`.
+    pub current_health_pct: Lv,
+    /// `eidolon_xp_bounty`.
+    pub eidolon_xp_bounty: Lv,
+    /// `eidolon_gold_bounty_min`.
+    pub eidolon_gold_bounty_min: Lv,
+    /// `eidolon_gold_bounty_max`.
+    pub eidolon_gold_bounty_max: Lv,
+    /// `non_splitting_bounty_reduction`.
+    pub non_splitting_bounty_reduction: Lv,
+    /// `damage_threshold`.
+    pub damage_threshold: Lv,
+    /// `damage_reset_interval`.
+    pub damage_reset_interval: Lv,
+    /// `eidolon_spawns`.
+    pub eidolon_spawns: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`ENIGMA_DEMONIC_CONVERSION`].
+pub const ENIGMA_DEMONIC_CONVERSION_V: EnigmaDemonicConversionValues =
+    EnigmaDemonicConversionValues {
+        spawn_count: Lv::new(
+            &ENIGMA_DEMONIC_CONVERSION.values[0],
+            &[R::talent(6, "special_bonus_unique_enigma")],
+        ),
+        split_attack_count: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[1]),
+        eidelon_max_health: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[2]),
+        life_extension: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[3]),
+        eidelon_base_damage: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[4]),
+        eidolon_damage_spread: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[5]),
+        eidolon_bonus_damage: Lv::new(
+            &ENIGMA_DEMONIC_CONVERSION.values[6],
+            &[R::talent(4, "special_bonus_unique_enigma_3")],
+        ),
+        eidolon_bonus_attack_speed: Lv::new(
+            &ENIGMA_DEMONIC_CONVERSION.values[7],
+            &[R::talent(1, "special_bonus_unique_enigma_4")],
+        ),
+        eidelon_base_movespeed: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[8]),
+        creep_max_level: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[9]),
+        eidolon_magic_resist: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[10]),
+        eidolon_attack_range: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[11]),
+        allied_damage_pct: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[12]),
+        self_modelscale: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[13]),
+        spawn_offset: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[14]),
+        current_health_pct: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[15]),
+        eidolon_xp_bounty: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[16]),
+        eidolon_gold_bounty_min: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[17]),
+        eidolon_gold_bounty_max: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[18]),
+        non_splitting_bounty_reduction: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[19]),
+        damage_threshold: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[20]),
+        damage_reset_interval: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[21]),
+        eidolon_spawns: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[22]),
+        ability_duration: Lv::plain(&ENIGMA_DEMONIC_CONVERSION.values[23]),
+    };
+
 pub const ENIGMA_MIDNIGHT_PULSE: AbilityData = AbilityData {
     key: "enigma_midnight_pulse",
     behavior: B::AOE.and(B::POINT).and(B::IGNORE_BACKSWING),
@@ -226,6 +347,33 @@ pub const ENIGMA_MIDNIGHT_PULSE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`ENIGMA_MIDNIGHT_PULSE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EnigmaMidnightPulseValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `base_damage`.
+    pub base_damage: Lv,
+    /// `damage_percent`.
+    pub damage_percent: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `tick_rate`.
+    pub tick_rate: Lv,
+}
+
+/// The values of [`ENIGMA_MIDNIGHT_PULSE`].
+pub const ENIGMA_MIDNIGHT_PULSE_V: EnigmaMidnightPulseValues = EnigmaMidnightPulseValues {
+    radius: Lv::new(
+        &ENIGMA_MIDNIGHT_PULSE.values[0],
+        &[R::talent(5, "special_bonus_unique_enigma_9")],
+    ),
+    base_damage: Lv::plain(&ENIGMA_MIDNIGHT_PULSE.values[1]),
+    damage_percent: Lv::plain(&ENIGMA_MIDNIGHT_PULSE.values[2]),
+    duration: Lv::plain(&ENIGMA_MIDNIGHT_PULSE.values[3]),
+    tick_rate: Lv::plain(&ENIGMA_MIDNIGHT_PULSE.values[4]),
+};
+
 pub const ENIGMA_EVENT_HORIZON: AbilityData = AbilityData {
     key: "enigma_event_horizon",
     behavior: B::PASSIVE
@@ -257,6 +405,27 @@ pub const ENIGMA_EVENT_HORIZON: AbilityData = AbilityData {
         V::plain("vision_cone", &[D::of("0.087")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`ENIGMA_EVENT_HORIZON`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EnigmaEventHorizonValues {
+    /// `radius`.
+    pub radius: Lv,
+    /// `speed_bonus`.
+    pub speed_bonus: Lv,
+    /// `vision_cone`.
+    pub vision_cone: Lv,
+}
+
+/// The values of [`ENIGMA_EVENT_HORIZON`].
+pub const ENIGMA_EVENT_HORIZON_V: EnigmaEventHorizonValues = EnigmaEventHorizonValues {
+    radius: Lv::new(
+        &ENIGMA_EVENT_HORIZON.values[0],
+        &[R::talent(2, "special_bonus_unique_enigma_5")],
+    ),
+    speed_bonus: Lv::new(&ENIGMA_EVENT_HORIZON.values[1], &[R::HeroLevel]),
+    vision_cone: Lv::plain(&ENIGMA_EVENT_HORIZON.values[2]),
 };
 
 pub const ENIGMA_BLACK_HOLE: AbilityData = AbilityData {
@@ -306,6 +475,54 @@ pub const ENIGMA_BLACK_HOLE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`ENIGMA_BLACK_HOLE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct EnigmaBlackHoleValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `radius`.
+    pub radius: Lv,
+    /// `pull_speed`.
+    pub pull_speed: Lv,
+    /// `tick_rate`.
+    pub tick_rate: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `vision_radius`.
+    pub vision_radius: Lv,
+    /// `pull_rotate_speed`.
+    pub pull_rotate_speed: Lv,
+    /// `animation_rate`.
+    pub animation_rate: Lv,
+    /// `scepter_pct_damage`.
+    pub scepter_pct_damage: Lv,
+    /// `scepter_radius`.
+    pub scepter_radius: Lv,
+    /// `scepter_drag_speed`.
+    pub scepter_drag_speed: Lv,
+    /// `scepter_pull_rotate_speed`.
+    pub scepter_pull_rotate_speed: Lv,
+}
+
+/// The values of [`ENIGMA_BLACK_HOLE`].
+pub const ENIGMA_BLACK_HOLE_V: EnigmaBlackHoleValues = EnigmaBlackHoleValues {
+    damage: Lv::new(
+        &ENIGMA_BLACK_HOLE.values[0],
+        &[R::talent(0, "special_bonus_unique_enigma_6")],
+    ),
+    radius: Lv::plain(&ENIGMA_BLACK_HOLE.values[1]),
+    pull_speed: Lv::plain(&ENIGMA_BLACK_HOLE.values[2]),
+    tick_rate: Lv::plain(&ENIGMA_BLACK_HOLE.values[3]),
+    duration: Lv::plain(&ENIGMA_BLACK_HOLE.values[4]),
+    vision_radius: Lv::plain(&ENIGMA_BLACK_HOLE.values[5]),
+    pull_rotate_speed: Lv::plain(&ENIGMA_BLACK_HOLE.values[6]),
+    animation_rate: Lv::plain(&ENIGMA_BLACK_HOLE.values[7]),
+    scepter_pct_damage: Lv::new(&ENIGMA_BLACK_HOLE.values[8], &[R::Scepter]),
+    scepter_radius: Lv::new(&ENIGMA_BLACK_HOLE.values[9], &[R::Scepter]),
+    scepter_drag_speed: Lv::new(&ENIGMA_BLACK_HOLE.values[10], &[R::Scepter]),
+    scepter_pull_rotate_speed: Lv::new(&ENIGMA_BLACK_HOLE.values[11], &[R::Scepter]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_enigma`.

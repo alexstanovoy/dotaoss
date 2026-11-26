@@ -7,8 +7,8 @@
 use bota_proto::{Attribute, DamageKind};
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_CLINKZ: HeroData = HeroData {
@@ -101,6 +101,48 @@ pub const CLINKZ_STRAFE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`CLINKZ_STRAFE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ClinkzStrafeValues {
+    /// `attack_speed_bonus`.
+    pub attack_speed_bonus: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `attack_range_bonus`.
+    pub attack_range_bonus: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `strafe_skeleton_radius`.
+    pub strafe_skeleton_radius: Lv,
+    /// `archer_attack_speed_pct`.
+    pub archer_attack_speed_pct: Lv,
+    /// `debuff_duration`.
+    pub debuff_duration: Lv,
+    /// `blind_pct`.
+    pub blind_pct: Lv,
+}
+
+/// The values of [`CLINKZ_STRAFE`].
+pub const CLINKZ_STRAFE_V: ClinkzStrafeValues = ClinkzStrafeValues {
+    attack_speed_bonus: Lv::new(
+        &CLINKZ_STRAFE.values[0],
+        &[R::talent(5, "special_bonus_unique_clinkz_7")],
+    ),
+    duration: Lv::new(
+        &CLINKZ_STRAFE.values[1],
+        &[R::talent(1, "special_bonus_unique_clinkz_1")],
+    ),
+    attack_range_bonus: Lv::plain(&CLINKZ_STRAFE.values[2]),
+    ability_cooldown: Lv::new(
+        &CLINKZ_STRAFE.values[3],
+        &[R::talent(7, "special_bonus_unique_clinkz_4")],
+    ),
+    strafe_skeleton_radius: Lv::plain(&CLINKZ_STRAFE.values[4]),
+    archer_attack_speed_pct: Lv::plain(&CLINKZ_STRAFE.values[5]),
+    debuff_duration: Lv::plain(&CLINKZ_STRAFE.values[6]),
+    blind_pct: Lv::plain(&CLINKZ_STRAFE.values[7]),
+};
+
 pub const CLINKZ_SEARING_ARROWS: AbilityData = AbilityData {
     key: "clinkz_searing_arrows",
     behavior: B::UNIT_TARGET.and(B::AUTOCAST).and(B::ATTACK),
@@ -131,6 +173,33 @@ pub const CLINKZ_SEARING_ARROWS: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`CLINKZ_SEARING_ARROWS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ClinkzSearingArrowsValues {
+    /// `damage_bonus`.
+    pub damage_bonus: Lv,
+    /// `has_multishot`.
+    pub has_multishot: Lv,
+    /// `skeleton_damage_pct`.
+    pub skeleton_damage_pct: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+}
+
+/// The values of [`CLINKZ_SEARING_ARROWS`].
+pub const CLINKZ_SEARING_ARROWS_V: ClinkzSearingArrowsValues = ClinkzSearingArrowsValues {
+    damage_bonus: Lv::plain(&CLINKZ_SEARING_ARROWS.values[0]),
+    has_multishot: Lv::new(
+        &CLINKZ_SEARING_ARROWS.values[1],
+        &[R::talent(6, "special_bonus_unique_clinkz_3")],
+    ),
+    skeleton_damage_pct: Lv::plain(&CLINKZ_SEARING_ARROWS.values[2]),
+    ability_cast_range: Lv::new(
+        &CLINKZ_SEARING_ARROWS.values[3],
+        &[R::talent(3, "special_bonus_attack_range_50")],
+    ),
 };
 
 pub const CLINKZ_DEATH_PACT: AbilityData = AbilityData {
@@ -176,6 +245,51 @@ pub const CLINKZ_DEATH_PACT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`CLINKZ_DEATH_PACT`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ClinkzDeathPactValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `AbilityCharges`.
+    pub ability_charges: Lv,
+    /// `AbilityChargeRestoreTime`.
+    pub ability_charge_restore_time: Lv,
+    /// `health_gain`.
+    pub health_gain: Lv,
+    /// `skeletons_spawned`.
+    pub skeletons_spawned: Lv,
+    /// `spawn_skeleton_on_origin`.
+    pub spawn_skeleton_on_origin: Lv,
+    /// `creep_level`.
+    pub creep_level: Lv,
+}
+
+/// The values of [`CLINKZ_DEATH_PACT`].
+pub const CLINKZ_DEATH_PACT_V: ClinkzDeathPactValues = ClinkzDeathPactValues {
+    duration: Lv::plain(&CLINKZ_DEATH_PACT.values[0]),
+    ability_charges: Lv::plain(&CLINKZ_DEATH_PACT.values[1]),
+    ability_charge_restore_time: Lv::plain(&CLINKZ_DEATH_PACT.values[2]),
+    health_gain: Lv::new(
+        &CLINKZ_DEATH_PACT.values[3],
+        &[R::talent(2, "special_bonus_unique_clinkz_8")],
+    ),
+    skeletons_spawned: Lv::new(
+        &CLINKZ_DEATH_PACT.values[4],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_clinkz_engulfing_step",
+        )],
+    ),
+    spawn_skeleton_on_origin: Lv::new(
+        &CLINKZ_DEATH_PACT.values[5],
+        &[R::talent(
+            R::NO_SLOT,
+            "special_bonus_unique_clinkz_engulfing_step",
+        )],
+    ),
+    creep_level: Lv::plain(&CLINKZ_DEATH_PACT.values[6]),
+};
+
 pub const CLINKZ_BURNING_BARRAGE: AbilityData = AbilityData {
     key: "clinkz_burning_barrage",
     behavior: B::POINT
@@ -201,6 +315,30 @@ pub const CLINKZ_BURNING_BARRAGE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`CLINKZ_BURNING_BARRAGE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ClinkzBurningBarrageValues {
+    /// `wave_count`.
+    pub wave_count: Lv,
+    /// `range`.
+    pub range: Lv,
+    /// `damage_pct`.
+    pub damage_pct: Lv,
+    /// `projectile_width`.
+    pub projectile_width: Lv,
+    /// `archers_use_barrage`.
+    pub archers_use_barrage: Lv,
+}
+
+/// The values of [`CLINKZ_BURNING_BARRAGE`].
+pub const CLINKZ_BURNING_BARRAGE_V: ClinkzBurningBarrageValues = ClinkzBurningBarrageValues {
+    wave_count: Lv::plain(&CLINKZ_BURNING_BARRAGE.values[0]),
+    range: Lv::plain(&CLINKZ_BURNING_BARRAGE.values[1]),
+    damage_pct: Lv::plain(&CLINKZ_BURNING_BARRAGE.values[2]),
+    projectile_width: Lv::plain(&CLINKZ_BURNING_BARRAGE.values[3]),
+    archers_use_barrage: Lv::plain(&CLINKZ_BURNING_BARRAGE.values[4]),
+};
+
 pub const CLINKZ_BURNING_ARMY: AbilityData = AbilityData {
     key: "clinkz_burning_army",
     behavior: B::POINT.and(B::VECTOR_TARGETING).and(B::SHOW_IN_GUIDES),
@@ -215,6 +353,24 @@ pub const CLINKZ_BURNING_ARMY: AbilityData = AbilityData {
         V::plain("spawn_interval", &[D::of("0.1")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`CLINKZ_BURNING_ARMY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ClinkzBurningArmyValues {
+    /// `range`.
+    pub range: Lv,
+    /// `count`.
+    pub count: Lv,
+    /// `spawn_interval`.
+    pub spawn_interval: Lv,
+}
+
+/// The values of [`CLINKZ_BURNING_ARMY`].
+pub const CLINKZ_BURNING_ARMY_V: ClinkzBurningArmyValues = ClinkzBurningArmyValues {
+    range: Lv::plain(&CLINKZ_BURNING_ARMY.values[0]),
+    count: Lv::plain(&CLINKZ_BURNING_ARMY.values[1]),
+    spawn_interval: Lv::plain(&CLINKZ_BURNING_ARMY.values[2]),
 };
 
 pub const CLINKZ_WIND_WALK: AbilityData = AbilityData {
@@ -261,6 +417,60 @@ pub const CLINKZ_WIND_WALK: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`CLINKZ_WIND_WALK`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ClinkzWindWalkValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `fade_time`.
+    pub fade_time: Lv,
+    /// `move_speed_bonus_pct`.
+    pub move_speed_bonus_pct: Lv,
+    /// `skeleton_count`.
+    pub skeleton_count: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `skeleton_offset`.
+    pub skeleton_offset: Lv,
+    /// `skeleton_offset_min`.
+    pub skeleton_offset_min: Lv,
+    /// `skeleton_duration`.
+    pub skeleton_duration: Lv,
+    /// `skeleton_health`.
+    pub skeleton_health: Lv,
+    /// `skeleton_health_tooltip`.
+    pub skeleton_health_tooltip: Lv,
+    /// `skeleton_building_damage_reduction`.
+    pub skeleton_building_damage_reduction: Lv,
+    /// `attack_rate`.
+    pub attack_rate: Lv,
+    /// `damage_percent`.
+    pub damage_percent: Lv,
+}
+
+/// The values of [`CLINKZ_WIND_WALK`].
+pub const CLINKZ_WIND_WALK_V: ClinkzWindWalkValues = ClinkzWindWalkValues {
+    duration: Lv::plain(&CLINKZ_WIND_WALK.values[0]),
+    fade_time: Lv::plain(&CLINKZ_WIND_WALK.values[1]),
+    move_speed_bonus_pct: Lv::plain(&CLINKZ_WIND_WALK.values[2]),
+    skeleton_count: Lv::new(
+        &CLINKZ_WIND_WALK.values[3],
+        &[R::talent(4, "special_bonus_unique_clinkz_skeletons")],
+    ),
+    ability_cooldown: Lv::new(
+        &CLINKZ_WIND_WALK.values[4],
+        &[R::talent(0, "special_bonus_unique_clinkz_10")],
+    ),
+    skeleton_offset: Lv::plain(&CLINKZ_WIND_WALK.values[5]),
+    skeleton_offset_min: Lv::plain(&CLINKZ_WIND_WALK.values[6]),
+    skeleton_duration: Lv::plain(&CLINKZ_WIND_WALK.values[7]),
+    skeleton_health: Lv::plain(&CLINKZ_WIND_WALK.values[8]),
+    skeleton_health_tooltip: Lv::plain(&CLINKZ_WIND_WALK.values[9]),
+    skeleton_building_damage_reduction: Lv::plain(&CLINKZ_WIND_WALK.values[10]),
+    attack_rate: Lv::plain(&CLINKZ_WIND_WALK.values[11]),
+    damage_percent: Lv::plain(&CLINKZ_WIND_WALK.values[12]),
+};
+
 pub const CLINKZ_INFERNAL_SHRED: AbilityData = AbilityData {
     key: "clinkz_infernal_shred",
     behavior: B::PASSIVE.and(B::SKIP_FOR_KEYBINDS).and(B::NOT_LEARNABLE),
@@ -275,6 +485,27 @@ pub const CLINKZ_INFERNAL_SHRED: AbilityData = AbilityData {
         V::plain("max_armor_piercing_pct", &[D::of("20")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`CLINKZ_INFERNAL_SHRED`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ClinkzInfernalShredValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `hero_stacks`.
+    pub hero_stacks: Lv,
+    /// `skeleton_stacks`.
+    pub skeleton_stacks: Lv,
+    /// `max_armor_piercing_pct`.
+    pub max_armor_piercing_pct: Lv,
+}
+
+/// The values of [`CLINKZ_INFERNAL_SHRED`].
+pub const CLINKZ_INFERNAL_SHRED_V: ClinkzInfernalShredValues = ClinkzInfernalShredValues {
+    duration: Lv::plain(&CLINKZ_INFERNAL_SHRED.values[0]),
+    hero_stacks: Lv::plain(&CLINKZ_INFERNAL_SHRED.values[1]),
+    skeleton_stacks: Lv::plain(&CLINKZ_INFERNAL_SHRED.values[2]),
+    max_armor_piercing_pct: Lv::plain(&CLINKZ_INFERNAL_SHRED.values[3]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_clinkz`.

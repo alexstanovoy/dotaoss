@@ -7,8 +7,8 @@
 use bota_proto::DamageKind;
 
 use crate::{
-    AbilityData, AbilityValue as V, Behavior as B, Bonus, Dec as D, Dispel, HeroData, Ms,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub const NPC_DOTA_HERO_BANE: HeroData = HeroData {
@@ -99,6 +99,42 @@ pub const BANE_ENFEEBLE: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`BANE_ENFEEBLE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BaneEnfeebleValues {
+    /// `damage_reduction`.
+    pub damage_reduction: Lv,
+    /// `heal_reduction`.
+    pub heal_reduction: Lv,
+    /// `cast_reduction`.
+    pub cast_reduction: Lv,
+    /// `duration`.
+    pub duration: Lv,
+    /// `enfeeble_tick_damage`.
+    pub enfeeble_tick_damage: Lv,
+    /// `enfeeble_heal_pct`.
+    pub enfeeble_heal_pct: Lv,
+    /// `damage_tick_rate`.
+    pub damage_tick_rate: Lv,
+}
+
+/// The values of [`BANE_ENFEEBLE`].
+pub const BANE_ENFEEBLE_V: BaneEnfeebleValues = BaneEnfeebleValues {
+    damage_reduction: Lv::plain(&BANE_ENFEEBLE.values[0]),
+    heal_reduction: Lv::plain(&BANE_ENFEEBLE.values[1]),
+    cast_reduction: Lv::new(
+        &BANE_ENFEEBLE.values[2],
+        &[R::talent(0, "special_bonus_unique_bane_11")],
+    ),
+    duration: Lv::plain(&BANE_ENFEEBLE.values[3]),
+    enfeeble_tick_damage: Lv::new(
+        &BANE_ENFEEBLE.values[4],
+        &[R::talent(3, "special_bonus_unique_bane_10")],
+    ),
+    enfeeble_heal_pct: Lv::plain(&BANE_ENFEEBLE.values[5]),
+    damage_tick_rate: Lv::plain(&BANE_ENFEEBLE.values[6]),
+};
+
 pub const BANE_BRAIN_SAP: AbilityData = AbilityData {
     key: "bane_brain_sap",
     behavior: B::UNIT_TARGET,
@@ -145,6 +181,36 @@ pub const BANE_BRAIN_SAP: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`BANE_BRAIN_SAP`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BaneBrainSapValues {
+    /// `brain_sap_damage`.
+    pub brain_sap_damage: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `shard_radius`.
+    pub shard_radius: Lv,
+    /// `shard_secondary_target_heal_pct`.
+    pub shard_secondary_target_heal_pct: Lv,
+    /// `AbilityCastRange`.
+    pub ability_cast_range: Lv,
+}
+
+/// The values of [`BANE_BRAIN_SAP`].
+pub const BANE_BRAIN_SAP_V: BaneBrainSapValues = BaneBrainSapValues {
+    brain_sap_damage: Lv::new(
+        &BANE_BRAIN_SAP.values[0],
+        &[R::talent(7, "special_bonus_unique_bane_2")],
+    ),
+    ability_cooldown: Lv::new(&BANE_BRAIN_SAP.values[1], &[R::Shard]),
+    shard_radius: Lv::new(&BANE_BRAIN_SAP.values[2], &[R::Shard]),
+    shard_secondary_target_heal_pct: Lv::new(&BANE_BRAIN_SAP.values[3], &[R::Shard]),
+    ability_cast_range: Lv::new(
+        &BANE_BRAIN_SAP.values[4],
+        &[R::talent(1, "special_bonus_unique_bane_8")],
+    ),
+};
+
 pub const BANE_NIGHTMARE: AbilityData = AbilityData {
     key: "bane_nightmare",
     behavior: B::UNIT_TARGET
@@ -185,6 +251,42 @@ pub const BANE_NIGHTMARE: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`BANE_NIGHTMARE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BaneNightmareValues {
+    /// `nightmare_invuln_time`.
+    pub nightmare_invuln_time: Lv,
+    /// `animation_rate`.
+    pub animation_rate: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `bonus_attack_speed`.
+    pub bonus_attack_speed: Lv,
+    /// `vector_render_radius`.
+    pub vector_render_radius: Lv,
+    /// `walk_speed`.
+    pub walk_speed: Lv,
+    /// `turn_rate`.
+    pub turn_rate: Lv,
+    /// `AbilityDuration`.
+    pub ability_duration: Lv,
+}
+
+/// The values of [`BANE_NIGHTMARE`].
+pub const BANE_NIGHTMARE_V: BaneNightmareValues = BaneNightmareValues {
+    nightmare_invuln_time: Lv::plain(&BANE_NIGHTMARE.values[0]),
+    animation_rate: Lv::plain(&BANE_NIGHTMARE.values[1]),
+    ability_cooldown: Lv::new(
+        &BANE_NIGHTMARE.values[2],
+        &[R::talent(5, "special_bonus_unique_bane_5")],
+    ),
+    bonus_attack_speed: Lv::plain(&BANE_NIGHTMARE.values[3]),
+    vector_render_radius: Lv::plain(&BANE_NIGHTMARE.values[4]),
+    walk_speed: Lv::plain(&BANE_NIGHTMARE.values[5]),
+    turn_rate: Lv::plain(&BANE_NIGHTMARE.values[6]),
+    ability_duration: Lv::plain(&BANE_NIGHTMARE.values[7]),
 };
 
 pub const BANE_FIENDS_GRIP: AbilityData = AbilityData {
@@ -238,6 +340,42 @@ pub const BANE_FIENDS_GRIP: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`BANE_FIENDS_GRIP`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BaneFiendsGripValues {
+    /// `fiend_grip_tick_interval`.
+    pub fiend_grip_tick_interval: Lv,
+    /// `fiend_grip_mana_drain`.
+    pub fiend_grip_mana_drain: Lv,
+    /// `AbilityChannelTime`.
+    pub ability_channel_time: Lv,
+    /// `fiend_grip_damage`.
+    pub fiend_grip_damage: Lv,
+    /// `AbilityCooldown`.
+    pub ability_cooldown: Lv,
+    /// `illusion_count`.
+    pub illusion_count: Lv,
+    /// `scepter_incoming_illusion_damage`.
+    pub scepter_incoming_illusion_damage: Lv,
+}
+
+/// The values of [`BANE_FIENDS_GRIP`].
+pub const BANE_FIENDS_GRIP_V: BaneFiendsGripValues = BaneFiendsGripValues {
+    fiend_grip_tick_interval: Lv::plain(&BANE_FIENDS_GRIP.values[0]),
+    fiend_grip_mana_drain: Lv::new(
+        &BANE_FIENDS_GRIP.values[1],
+        &[R::talent(2, "special_bonus_unique_bane_9")],
+    ),
+    ability_channel_time: Lv::new(
+        &BANE_FIENDS_GRIP.values[2],
+        &[R::talent(6, "special_bonus_unique_bane_3")],
+    ),
+    fiend_grip_damage: Lv::plain(&BANE_FIENDS_GRIP.values[3]),
+    ability_cooldown: Lv::new(&BANE_FIENDS_GRIP.values[4], &[R::Scepter]),
+    illusion_count: Lv::new(&BANE_FIENDS_GRIP.values[5], &[R::Scepter]),
+    scepter_incoming_illusion_damage: Lv::new(&BANE_FIENDS_GRIP.values[6], &[R::Scepter]),
+};
+
 pub const BANE_NIGHTMARE_END: AbilityData = AbilityData {
     key: "bane_nightmare_end",
     behavior: B::HIDDEN
@@ -264,6 +402,27 @@ pub const BANE_ICHOR_OF_NYCTASHA: AbilityData = AbilityData {
         V::plain("status_resistance", &[D::of("4")]),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`BANE_ICHOR_OF_NYCTASHA`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BaneIchorOfNyctashaValues {
+    /// `damage_tick_rate`.
+    pub damage_tick_rate: Lv,
+    /// `damage_per_terror`.
+    pub damage_per_terror: Lv,
+    /// `max_terrors`.
+    pub max_terrors: Lv,
+    /// `status_resistance`.
+    pub status_resistance: Lv,
+}
+
+/// The values of [`BANE_ICHOR_OF_NYCTASHA`].
+pub const BANE_ICHOR_OF_NYCTASHA_V: BaneIchorOfNyctashaValues = BaneIchorOfNyctashaValues {
+    damage_tick_rate: Lv::plain(&BANE_ICHOR_OF_NYCTASHA.values[0]),
+    damage_per_terror: Lv::plain(&BANE_ICHOR_OF_NYCTASHA.values[1]),
+    max_terrors: Lv::plain(&BANE_ICHOR_OF_NYCTASHA.values[2]),
+    status_resistance: Lv::plain(&BANE_ICHOR_OF_NYCTASHA.values[3]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_bane`.
