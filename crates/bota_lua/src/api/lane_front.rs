@@ -8,12 +8,30 @@ use super::{
     globals::bounded_integer,
 };
 use crate::BindingError;
-use bota_proto::{Team, UnitKind, Vec2};
+use bota_proto::{MapId, Team, UnitKind, Vec2};
 use luagee::{Args, Lua, LuaError, Value, Vm};
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    register_global(lua, context, "GetLaneFrontAmount", front)
+    register_global(lua, context, "GetLaneFrontAmount", front_amount)?;
+    register_global(lua, context, "GetLaneFrontLocation", front_location)
 }
-fn front(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+fn front_amount(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let ignore_towers = match vm.arg(args, 2) {
+        Value::Boolean(value) => value,
+        _ => return Err(vm.arg_error(args, 2, "boolean expected")),
+    };
+    front(context, vm, args, ignore_towers, None)
+}
+fn front_location(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let offset = crate::vector::number(vm, args, 2)?;
+    front(context, vm, args, false, Some(offset))
+}
+fn front(
+    context: &ApiContext,
+    vm: &mut Vm,
+    args: Args,
+    ignore_towers: bool,
+    offset: Option<f64>,
+) -> Result<usize, LuaError> {
     let team = if bounded_integer(vm, args, 0, 2, 3)? == 2 {
         Team::Radiant
     } else {
@@ -21,10 +39,6 @@ fn front(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaErro
     };
     let lane = super::queries::lane_id(i64::from(bounded_integer(vm, args, 1, 1, 3)?))
         .expect("checked lane");
-    let ignore_towers = match vm.arg(args, 2) {
-        Value::Boolean(value) => value,
-        _ => return Err(vm.arg_error(args, 2, "boolean expected")),
-    };
     let state = context.state.borrow();
     let snapshot = state
         .snapshot
@@ -33,17 +47,28 @@ fn front(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaErro
     if lane >= snapshot.map.lanes {
         return Err(vm.error("lane is not on this map"));
     }
-    if snapshot.map.wave_lanes.len() != 1 {
-        return Err(vm.error("lane fronts require a single wave lane on this host"));
-    }
+    let other_lanes = snapshot
+        .map
+        .wave_lanes
+        .iter()
+        .copied()
+        .filter(|&other| snapshot.map.id == MapId(0) && other != lane);
+    vm.charge_fuel(128 * (1 + other_lanes.clone().count() as u64))?;
     let line = bota_core::lane_polyline(snapshot.map, lane);
+    let other_lines: Vec<_> = other_lanes
+        .map(|other| (other, bota_core::lane_polyline(snapshot.map, other)))
+        .collect();
     let towers = if team == Team::Radiant {
         snapshot.map.radiant_towers
     } else {
         snapshot.map.dire_towers
     };
     let work = work(
-        line.len().saturating_sub(1),
+        line.len().saturating_sub(1)
+            + other_lines
+                .iter()
+                .map(|(_, line)| line.len().saturating_sub(1))
+                .sum::<usize>(),
         snapshot.units.len(),
         towers.len(),
     );
@@ -54,19 +79,38 @@ fn front(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaErro
         team,
         lane,
         ignore_towers,
-        &line,
+        (&line, &other_lines),
         towers,
     );
 
-    vm.results(&[Value::Number(f64::from(value.clamp(0.0, 1.0) as f32))])
+    let result = if let Some(offset) = offset {
+        context
+            .vectors
+            .location(vm, offset_position(&line, value, offset, state.team, team))?
+    } else {
+        Value::Number(f64::from(value.clamp(0.0, 1.0) as f32))
+    };
+    vm.results(&[result])
 }
+
+fn offset_position(line: &[Vec2], front: f64, offset: f64, viewer: Team, team: Team) -> Vec2 {
+    let amount = if viewer == Team::Dire {
+        1.0 - front
+    } else {
+        front
+    };
+    let delta = if team == Team::Dire { -offset } else { offset };
+    let length = super::queries::lane_length(line);
+    super::queries::lane_position(line, (amount * length + delta).clamp(0.0, length))
+}
+
 fn extreme(
     snapshot: &crate::state::Snapshot,
     viewer: Team,
     team: Team,
     lane: u8,
     ignore_towers: bool,
-    line: &[Vec2],
+    (line, other_lines): (&[Vec2], &[(u8, Vec<Vec2>)]),
     towers: &[(u8, u8, Vec2)],
 ) -> f64 {
     let allied = team == viewer;
@@ -76,7 +120,8 @@ fn extreme(
         if !known.visible || unit.hp <= 0 || unit.team != team {
             continue;
         }
-        let creep = bota_core::kind_def(unit.kind).lane_creep && snapshot.map.wave_lanes[0] == lane;
+        let creep =
+            bota_core::kind_def(unit.kind).lane_creep && snapshot.map.wave_lanes.contains(&lane);
         let tower = !ignore_towers
             && unit.kind == UnitKind::Tower
             && towers
@@ -86,7 +131,7 @@ fn extreme(
             continue;
         }
         let (amount, distance) = along(line, unit.pos);
-        if creep && distance >= 1000.0 * 1000.0 {
+        if creep && !belongs_to_lane(lane, unit.pos, distance, other_lines) {
             continue;
         }
         let amount = if viewer == Team::Dire {
@@ -101,6 +146,19 @@ fn extreme(
         };
     }
     value
+}
+
+fn belongs_to_lane(
+    lane: u8,
+    position: Vec2,
+    distance: f64,
+    other_lines: &[(u8, Vec<Vec2>)],
+) -> bool {
+    distance < 1000.0 * 1000.0
+        && other_lines.iter().all(|(other, line)| {
+            let (_, other_distance) = along(line, position);
+            (distance.total_cmp(&other_distance).then(lane.cmp(other))).is_lt()
+        })
 }
 fn work(segments: usize, units: usize, towers: usize) -> u64 {
     32 + 8 * segments as u64 + units as u64 * (4 + 8 * segments as u64 + towers as u64)
@@ -136,4 +194,70 @@ fn along(line: &[Vec2], position: Vec2) -> (f64, f64) {
         total += length;
     }
     (if total > 0.0 { nearest.1 / total } else { 0.0 }, nearest.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_creep_in_range_of_two_full_map_lanes_only_advances_the_closest() {
+        let map = bota_core::map_of(MapId(0));
+        let top = bota_core::rules::LANE_TOP;
+        let mid = bota_core::rules::LANE_MID;
+        let bot = bota_core::rules::LANE_BOT;
+        let top_line = bota_core::lane_polyline(map, top);
+        let mid_line = bota_core::lane_polyline(map, mid);
+        let bot_line = bota_core::lane_polyline(map, bot);
+        let position = top_line
+            .windows(2)
+            .flat_map(|pair| {
+                [64, 128, 256, 512, 768, 1024].map(|distance| {
+                    bota_core::point_along(pair[0], pair[1], bota_proto::Fixed::from_int(distance))
+                })
+            })
+            .find(|&point| {
+                let mid_distance = along(&mid_line, point).1;
+                (1.0..1_000_000.0).contains(&mid_distance) && along(&bot_line, point).1 > 1.0
+            })
+            .expect("full-map lanes approach each other in base");
+        assert!(belongs_to_lane(
+            top,
+            position,
+            along(&top_line, position).1,
+            &[(mid, mid_line.clone()), (bot, bot_line.clone())]
+        ));
+        assert!(!belongs_to_lane(
+            mid,
+            position,
+            along(&mid_line, position).1,
+            &[(top, top_line), (bot, bot_line)]
+        ));
+    }
+
+    #[test]
+    fn an_observed_lane_with_no_wave_uses_only_its_furthest_living_tower() {
+        use crate::api::guard_tests::Rig;
+        let mut rig = Rig::new(|snapshot, _| {
+            let outer = snapshot
+                .map
+                .radiant_towers
+                .iter()
+                .find(|&&(lane, tier, _)| lane == bota_core::rules::LANE_MID && tier == 1)
+                .unwrap()
+                .2;
+            snapshot
+                .units
+                .iter_mut()
+                .find(|unit| {
+                    unit.unit.kind == UnitKind::Tower
+                        && unit.unit.team == Team::Radiant
+                        && unit.unit.pos == outer
+                })
+                .unwrap()
+                .unit
+                .hp = 0;
+        });
+        rig.run("local t=GetTower(GetTeam(), TOWER_MID_2); assert(t and GetUnitToLocationDistance(t, GetLaneFrontLocation(GetTeam(), LANE_MID, 0)) < 1)").unwrap();
+    }
 }

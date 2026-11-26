@@ -178,7 +178,8 @@ pub(super) fn add_body(
 }
 
 /// Every key `declined_api_calls` can hold, sorted; API.md lists the same ones.
-pub(super) const DECLINED_KEYS: [&str; 12] = [
+pub(super) const DECLINED_KEYS: [&str; 15] = [
+    "ActionImmediate_Courier_action_unavailable",
     "GetActualIncomingDamage_target_not_seen",
     "GetAttackTarget_target_not_seen",
     "GetNearbyLaneCreeps_not_a_bot",
@@ -189,8 +190,10 @@ pub(super) const DECLINED_KEYS: [&str; 12] = [
     "GetPowerTreadsStat_mode_not_received",
     "GetStashValue_not_a_bot_teammate",
     "GetStashValue_stash_not_received",
+    "WasRecentlyDamagedByAnyHero_not_a_bot_teammate",
     "WasRecentlyDamagedByCreep_not_a_bot_teammate",
     "WasRecentlyDamagedByHero_not_a_bot_teammate",
+    "WasRecentlyDamagedByTower_not_a_bot_teammate",
 ];
 
 pub(super) const LANE: UnitKind = UnitKind::CreepMelee;
@@ -661,4 +664,164 @@ fn an_allied_body_out_of_view_may_still_be_asked_about_but_an_enemy_may_not() {
             .contains(&("GetNearbyLaneCreeps_not_a_bot".to_owned(), 1)),
         "an allied creep out of view is seen by the gate and refused as a non-bot"
     );
+}
+
+#[test]
+fn facing_returns_false_for_fogged_and_dead_bodies() {
+    let mut rig = Rig::new(|snapshot, own| {
+        add_body(snapshot, own, 80_001, UnitKind::Hero, Team::Dire, 100);
+    });
+    rig.run("enemy = GetUnitList(UNIT_LIST_ENEMY_HEROES)[1]; point = enemy:GetLocation(); assert(enemy:IsFacingLocation(point, 180))").unwrap();
+    rig.hide(80_001);
+    assert_eq!(
+        rig.run("return enemy:IsFacingLocation(point, 180)")
+            .unwrap(),
+        Value::Boolean(false)
+    );
+    let mut state = rig.state.borrow_mut();
+    let own = state.own_id().unwrap();
+    state
+        .snapshot
+        .as_mut()
+        .unwrap()
+        .units
+        .iter_mut()
+        .find(|known| known.unit.id == own)
+        .unwrap()
+        .unit
+        .hp = 0;
+    drop(state);
+    assert_eq!(
+        rig.run("return GetBot():IsFacingLocation(point, 180)")
+            .unwrap(),
+        Value::Boolean(false)
+    );
+}
+
+#[test]
+fn negative_workshop_roster_and_ability_indices_return_sentinels() {
+    let mut rig = Rig::new(|_, _| {});
+    rig.run("assert(IsTeamPlayer(-1) == false and GetBot():GetAbilityInSlot(-1) == nil)")
+        .unwrap();
+}
+
+#[test]
+fn random_float_and_vector_are_bounded_and_follow_the_seeded_stream() {
+    let source = r#"
+        assert(RandomFloat(-2,-2) == -2)
+        local v = RandomVector(55)
+        assert(v.z == 0 and math.abs(v.x*v.x + v.y*v.y - 55*55) < 1e-8)
+        local r = RandomFloat(-3, 4)
+        assert(r >= -3 and r < 4)
+        assert(not pcall(RandomFloat, 2, 1) and not pcall(RandomVector, math.huge))
+        return r + v.x
+    "#;
+    let first = Rig::new(|_, _| {}).run(source).unwrap();
+    let second = Rig::new(|_, _| {}).run(source).unwrap();
+    assert_eq!(first, second);
+}
+
+fn courier_command(rig: &mut Rig, action: u8) -> Option<bota_client_core::IssuedOrder> {
+    let accepted = rig
+        .run(&format!(
+            "return bot:ActionImmediate_Courier(courier, {action}, nil, nil)"
+        ))
+        .unwrap();
+    let mut state = rig.state.borrow_mut();
+    let order = state.orders.pop();
+    assert!(state.orders.is_empty());
+    assert_eq!(accepted, Value::Boolean(order.is_some()));
+    order
+}
+
+#[test]
+fn courier_commands_use_the_observed_slots_and_decline_unsupported_actions() {
+    use bota_proto::{AbilityId, AbilitySlot, Order, Target};
+    let mut rig = Rig::new(|_, _| {});
+    rig.run("bot=GetBot(); courier=GetCourier(0)").unwrap();
+    let movement = courier_command(&mut rig, 0).expect("return move");
+    let courier = movement.unit.expect("courier receiving the order");
+    let state = rig.state.borrow();
+    let view = state.snapshot.as_ref().unwrap();
+    assert_eq!(
+        movement,
+        bota_client_core::IssuedOrder::courier(
+            courier,
+            Order::Move {
+                target: Target::Pos(bota_core::fountain_pos(view.map, state.team)),
+            }
+        )
+    );
+    drop(state);
+    for (action, ability) in [(2, AbilityId::RETURN_ITEMS), (4, AbilityId::DELIVER)] {
+        let slot = rig
+            .state
+            .borrow()
+            .ability_book(courier)
+            .unwrap()
+            .iter()
+            .position(|entry| entry.id == ability)
+            .unwrap() as u8;
+        assert_eq!(
+            courier_command(&mut rig, action),
+            Some(bota_client_core::IssuedOrder::courier(
+                courier,
+                Order::Cast {
+                    slot: AbilitySlot(slot),
+                    target: Target::None
+                },
+            ))
+        );
+    }
+    assert_eq!(courier_command(&mut rig, 1), None);
+    assert!(
+        rig.declined()
+            .iter()
+            .any(|(key, _)| key == "ActionImmediate_Courier_action_unavailable")
+    );
+    assert!(
+        rig.error("return bot:ActionImmediate_Courier(courier, 4, false)")
+            .contains("expects a courier")
+    );
+}
+
+#[test]
+fn courier_burst_requires_a_learned_ready_ability() {
+    use bota_proto::{AbilityId, AbilitySlot, Order, Target};
+    let mut rig = Rig::new(|_, _| {});
+    rig.run("bot = GetBot(); courier = GetCourier(0)").unwrap();
+    for (level, cooldown) in [(0, 0), (1, 3), (1, 0)] {
+        let mut state = rig.state.borrow_mut();
+        let unit = &mut state
+            .snapshot
+            .as_mut()
+            .unwrap()
+            .units
+            .iter_mut()
+            .find(|known| {
+                known.unit.kind == UnitKind::Courier && known.unit.owner == Some(SlotId(0))
+            })
+            .unwrap()
+            .unit;
+        let (slot, burst) = unit
+            .abilities
+            .iter_mut()
+            .enumerate()
+            .find(|(_, entry)| entry.id == AbilityId::BURST)
+            .unwrap();
+        burst.level = level;
+        burst.cooldown_left = cooldown;
+        let order = bota_client_core::IssuedOrder::courier(
+            unit.id,
+            Order::Cast {
+                slot: AbilitySlot(slot as u8),
+                target: Target::None,
+            },
+        );
+        drop(state);
+        assert_eq!(
+            courier_command(&mut rig, 5),
+            (level > 0 && cooldown == 0).then_some(order)
+        );
+    }
 }

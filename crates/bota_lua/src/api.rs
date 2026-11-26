@@ -37,7 +37,7 @@ mod glyph;
 mod item_queries;
 mod lane_desires;
 mod lane_front;
-mod match_metadata;
+pub(crate) mod match_metadata;
 mod math_queries;
 mod modifiers;
 mod patterns;

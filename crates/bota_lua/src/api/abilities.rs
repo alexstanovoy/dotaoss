@@ -352,6 +352,7 @@ pub(super) fn install(lua: &mut Lua, units: TableId, state: Shared) -> Result<()
 fn install_lookup(lua: &mut Lua, units: TableId, state: Shared) -> Result<(), BindingError> {
     for name in [
         "GetAbilityByName",
+        "GetAbilityInSlot",
         "GetItemInSlot",
         "GetCurrentActiveAbility",
     ] {
@@ -367,18 +368,40 @@ fn install_lookup(lua: &mut Lua, units: TableId, state: Shared) -> Result<(), Bi
                     let value = current_active(vm, &mut state, id)?;
                     return vm.results(&[value]);
                 }
-                let identity = if name == "GetAbilityByName" {
-                    let key = string(vm, args, 1)?;
-                    lookup_ability(&state, id, key)
-                } else {
-                    let index = integer(vm, args, 1)?;
-                    u8::try_from(index).ok().and_then(|index| {
-                        state.item(id, ItemSlot(index)).map(|item| Identity::Item {
-                            unit: id,
-                            slot: ItemSlot(index),
-                            id: item.id,
+                let identity = match name {
+                    "GetAbilityByName" => {
+                        let key = string(vm, args, 1)?;
+                        lookup_ability(&state, id, key)
+                    }
+                    "GetAbilityInSlot" => {
+                        let index =
+                            super::globals::bounded_integer(vm, args, 1, i32::MIN, i32::MAX)?;
+                        vm.charge_fuel(
+                            8 + state
+                                .snapshot
+                                .as_ref()
+                                .map_or(0, |view| view.players.len() + view.units.len())
+                                as u64,
+                        )?;
+                        state
+                            .ability_book(id)
+                            .and_then(|abilities| abilities.get(index as usize))
+                            .map(|ability| Identity::Ability {
+                                unit: id,
+                                slot: AbilitySlot(index as u8),
+                                id: ability.id,
+                            })
+                    }
+                    _ => {
+                        let index = integer(vm, args, 1)?;
+                        u8::try_from(index).ok().and_then(|index| {
+                            state.item(id, ItemSlot(index)).map(|item| Identity::Item {
+                                unit: id,
+                                slot: ItemSlot(index),
+                                id: item.id,
+                            })
                         })
-                    })
+                    }
                 };
                 let value = handle(vm, &mut state, identity)?;
                 vm.results(&[value])

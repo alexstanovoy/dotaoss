@@ -1,6 +1,6 @@
 //! Planar distance queries over the same received positions as GetLocation.
 
-use super::context::{ApiContext, register_global};
+use super::context::{ApiContext, register_global, register_unit};
 use crate::{BindingError, vector};
 use bota_proto::{EntityId, Vec2};
 use luagee::{Args, Lua, LuaError, Value, Vm};
@@ -24,7 +24,41 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
         "GetUnitToLocationDistanceSqr",
         location_squared,
     )?;
-    register_global(lua, context, "GetUnitToUnitDistanceSqr", units_squared)
+    register_global(lua, context, "GetUnitToUnitDistanceSqr", units_squared)?;
+    register_unit(lua, context, "IsFacingLocation", facing_location)
+}
+
+#[expect(
+    clippy::float_arithmetic,
+    reason = "convert a Lua angle in degrees to engine angle units"
+)]
+fn facing_location(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let id = context.receiver(vm, args)?;
+    let target = vector::position(vm, vm.arg(args, 1))?;
+    let degrees = vector::number(vm, args, 2)?;
+    if !(0.0..=180.0).contains(&degrees) {
+        return Err(vm.arg_error(args, 2, "angle must be in 0..180 degrees"));
+    }
+    let state = context.state.borrow();
+    let snapshot = state
+        .snapshot
+        .as_ref()
+        .ok_or_else(|| vm.error("a current view is required"))?;
+    vm.charge_fuel(32 + snapshot.units.len() as u64)?;
+    let Some(known) = snapshot
+        .units
+        .iter()
+        .find(|known| known.visible && known.unit.id == id && known.unit.hp > 0)
+    else {
+        return vm.results(&[Value::Boolean(false)]);
+    };
+    let unit = &known.unit;
+    let faces = unit.pos == target || {
+        let angle = bota_core::facing_towards(unit.pos, target);
+        let gap = f64::from(bota_core::facing_gap(unit.facing, angle));
+        gap <= degrees * (65536.0 / 360.0)
+    };
+    vm.results(&[Value::Boolean(faces)])
 }
 fn location(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     query(context, vm, args, Query::Location)

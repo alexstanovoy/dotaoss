@@ -418,6 +418,24 @@ impl Shared {
 }
 
 impl Net {
+    /// Receives one message, or returns None if the wait expired. A closed connection is an error.
+    pub fn recv_timeout(&mut self, wait: Duration) -> std::io::Result<Option<ServerMsg>> {
+        if let Some(error) = self.failure.take() {
+            return Err(error);
+        }
+        match self.inbox.recv_timeout(wait) {
+            Ok((message, bytes)) => {
+                self.shared.release(bytes);
+                message.map(Some)
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Ok(None),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err(std::io::Error::new(
+                ErrorKind::UnexpectedEof,
+                "server closed during the lobby",
+            )),
+        }
+    }
+
     /// Connects and starts reading; a break is dialed again by
     /// [`Redial::DEFAULT`].
     pub fn connect(addr: &str) -> std::io::Result<Net> {

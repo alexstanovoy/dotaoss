@@ -1,7 +1,11 @@
-use crate::{BotSeat, Keys, Limits, LuaTeam, ModuleBank, SCRIPT_LIMITS, TeamTurn, state::Snapshot};
+use crate::{
+    BotSeat, Keys, Limits, LuaTeam, ModuleBank, SCRIPT_LIMITS, TeamTurn, modules::Sources,
+    state::Snapshot,
+};
 use bota_client_core::ClientSession;
-use bota_proto::{SlotId, Team};
+use bota_proto::{MapId, SlotId, Team};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::thread::{self, JoinHandle};
@@ -23,6 +27,8 @@ pub struct NativeConfig {
     pub think_timeout: Duration,
     pub startup_timeout: Duration,
     pub hero_selection: HeroSelection,
+    /// Map and public roster captured before the host runs the pack's selection callbacks.
+    pub selection_lobby: Option<(MapId, bota_client_core::Lobby)>,
     /// Trusted wire-seat declarations. Undeclared foreign seats are treated as human.
     pub declared_bot_slots: Vec<SlotId>,
     pub statistics: bool,
@@ -34,7 +40,7 @@ pub struct NativeConfig {
 pub enum HeroSelection {
     /// Run the pack's selection hook, retaining configured heroes as fallbacks.
     Pack,
-    /// Use the configured seats without loading or executing selection hooks.
+    /// Use the configured heroes and run only the gameplay hooks.
     Fixed,
 }
 impl NativeConfig {
@@ -47,6 +53,7 @@ impl NativeConfig {
             think_timeout: Duration::from_millis(33),
             startup_timeout: Duration::from_secs(30),
             hero_selection: HeroSelection::Pack,
+            selection_lobby: None,
             declared_bot_slots: Vec::new(),
             statistics: false,
             deterministic: false,
@@ -117,21 +124,16 @@ impl NativeTeam {
         modules: ModuleBank,
         before_start: impl FnOnce() + Send + 'static,
     ) -> Result<Self, NativeError> {
-        crate::api::players::validate_team_size(config.seats.len()).map_err(setup)?;
-        crate::api::players::bot_declarations(&config.declared_bot_slots).map_err(setup)?;
-        if config.startup_timeout.is_zero()
-            || config.startup_timeout > Duration::from_secs(120)
-            || config.think_timeout > Duration::from_secs(10)
-        {
-            return Err(NativeError::Setup(
-                "native time budgets are outside their bounds".to_owned(),
-            ));
-        }
-        if !bounded_limits(config.limits) {
-            return Err(NativeError::Setup(
-                "native limits may only reduce the script host limits".to_owned(),
-            ));
-        }
+        let sources = modules.freeze(config.limits).map_err(setup)?;
+        Self::start_sources(config, sources, before_start)
+    }
+
+    pub(super) fn start_sources(
+        config: NativeConfig,
+        sources: Arc<Sources>,
+        before_start: impl FnOnce() + Send + 'static,
+    ) -> Result<Self, NativeError> {
+        validate_config(&config)?;
         let measured = config.statistics;
         let deterministic = config.deterministic;
         let permit = WorkerPermit::acquire()?;
@@ -147,7 +149,7 @@ impl NativeTeam {
                 let _permit = permit;
                 match catch_unwind(AssertUnwindSafe(|| {
                     before_start();
-                    build(config, modules, Some(&input))
+                    build_from_sources(config, sources, Some(&input))
                 })) {
                     Ok(Ok((mut lua, seats))) => {
                         if ready.send(Ok(seats)).is_ok() {
@@ -391,38 +393,102 @@ pub(super) fn build(
     modules: ModuleBank,
     input: Option<&Receiver<Request>>,
 ) -> Result<(LuaTeam, Vec<BotSeat>), NativeError> {
-    let mut lua = LuaTeam::new_measured(
-        config.team,
-        &config.seats,
-        config.limits,
-        config.keys,
-        config.statistics,
-    )
-    .map_err(setup)?;
-    lua.set_bot_declarations(&config.declared_bot_slots)
-        .map_err(setup)?;
-    lua.set_modules(modules).map_err(setup)?;
-    if config.hero_selection == HeroSelection::Pack {
-        lua.prepare_selection().map_err(setup)?;
-        for tick in 0..900 {
-            if input.is_some_and(|input| {
-                matches!(input.try_recv(), Err(mpsc::TryRecvError::Disconnected))
-            }) {
-                return Err(NativeError::Closed);
-            }
-            let turn = lua.select_heroes(tick).map_err(setup)?;
-            if let Some(failure) = turn.failures.first() {
-                return Err(NativeError::Setup(failure.error.to_string()));
-            }
-            if turn.complete {
-                break;
-            }
-        }
-    }
-    let seats = lua.finish_selection();
+    let sources = modules.freeze(config.limits).map_err(setup)?;
+    build_from_sources(config, sources, input)
+}
+
+fn build_from_sources(
+    config: NativeConfig,
+    sources: Arc<Sources>,
+    input: Option<&Receiver<Request>>,
+) -> Result<(LuaTeam, Vec<BotSeat>), NativeError> {
+    validate_config(&config)?;
+    let seats = match config.hero_selection {
+        HeroSelection::Pack => offline_picks(&config, sources.clone(), input)?,
+        HeroSelection::Fixed => config.seats.clone(),
+    };
+    let mut lua = make_team(&config, &seats, sources, config.statistics)?;
     lua.load_pack().map_err(setup)?;
     Ok((lua, seats))
 }
+
+fn offline_picks(
+    config: &NativeConfig,
+    sources: Arc<Sources>,
+    input: Option<&Receiver<Request>>,
+) -> Result<Vec<BotSeat>, NativeError> {
+    let mut lua = prepare_draft(config, sources)?;
+    let mut selection_step = 1;
+    if let Some((map, lobby)) = &config.selection_lobby {
+        lua.set_selection_lobby(*map, lobby).map_err(setup)?;
+        selection_step = 2;
+    }
+    for frame in 0..crate::api::match_metadata::SELECTION_TICKS / 2 {
+        if input
+            .is_some_and(|input| matches!(input.try_recv(), Err(mpsc::TryRecvError::Disconnected)))
+        {
+            return Err(NativeError::Closed);
+        }
+        if draft_frame(&mut lua, frame * selection_step)? {
+            break;
+        }
+    }
+    lua.finish_selection().map_err(setup)
+}
+
+pub(super) fn prepare_draft(
+    config: &NativeConfig,
+    sources: Arc<Sources>,
+) -> Result<LuaTeam, NativeError> {
+    let mut lua = make_team(config, &config.seats, sources, false)?;
+    lua.prepare_selection().map_err(setup)?;
+    Ok(lua)
+}
+
+pub(super) fn draft_frame(lua: &mut LuaTeam, tick: u32) -> Result<bool, NativeError> {
+    let turn = lua.select_heroes(tick).map_err(setup)?;
+    if let Some(failure) = turn.failures.first() {
+        return Err(NativeError::Setup(format!(
+            "hero selection at tick {tick}: {}",
+            failure.error
+        )));
+    }
+    Ok(turn.complete)
+}
+
+fn make_team(
+    config: &NativeConfig,
+    seats: &[BotSeat],
+    sources: Arc<Sources>,
+    measured: bool,
+) -> Result<LuaTeam, NativeError> {
+    let mut lua = LuaTeam::new_measured(config.team, seats, config.limits, config.keys, measured)
+        .map_err(setup)?;
+    lua.set_bot_declarations(&config.declared_bot_slots)
+        .map_err(setup)?;
+    lua.set_sources(sources).map_err(setup)?;
+    Ok(lua)
+}
+
+pub(super) fn validate_config(config: &NativeConfig) -> Result<(), NativeError> {
+    crate::api::players::validate_team_size(config.seats.len()).map_err(setup)?;
+    crate::api::players::bot_declarations(&config.declared_bot_slots).map_err(setup)?;
+    if config.startup_timeout.is_zero()
+        || config.startup_timeout > Duration::from_secs(120)
+        || config.think_timeout > Duration::from_secs(10)
+    {
+        return Err(NativeError::Setup(
+            "native time budgets are outside their bounds".to_owned(),
+        ));
+    }
+    if !bounded_limits(config.limits) {
+        return Err(NativeError::Setup(
+            "native limits may only reduce the script host limits".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
 fn run(lua: &mut LuaTeam, input: Receiver<Request>, output: SyncSender<Reply>) {
     run_with_reply_hook(lua, input, output, |_| {});
 }
@@ -458,7 +524,7 @@ fn account_request_capture(turn: &mut TeamTurn, request_ns: u64) {
     }
 }
 
-fn setup(error: crate::BindingError) -> NativeError {
+pub(super) fn setup(error: crate::BindingError) -> NativeError {
     let mut message = error.to_string();
     if message.len() > 4096 {
         let mut end = 4096;
@@ -471,9 +537,9 @@ fn setup(error: crate::BindingError) -> NativeError {
 }
 
 static LIVE_WORKERS: AtomicUsize = AtomicUsize::new(0);
-struct WorkerPermit;
+pub(super) struct WorkerPermit;
 impl WorkerPermit {
-    fn acquire() -> Result<Self, NativeError> {
+    pub(super) fn acquire() -> Result<Self, NativeError> {
         LIVE_WORKERS
             .try_update(Ordering::AcqRel, Ordering::Acquire, |live| {
                 if live < 32 { Some(live + 1) } else { None }

@@ -1,11 +1,13 @@
 //! Native execution and source loading. The core binding uses neither threads nor filesystem access.
 
 use std::path::Path;
+mod lobby;
+pub use lobby::{LobbyLink, prepare_team_lobby};
 mod output;
 pub use output::AtomicOutput;
 mod play;
 mod refeed;
-pub use refeed::{RefeedOutcome, refeed};
+pub use refeed::{RefeedOutcome, refeed, refeed_fixed_team, refeed_team};
 mod worker;
 pub use play::{TeamOutcome, play_team, play_team_recorded};
 pub use worker::{HeroSelection, NativeConfig, NativeError, NativeTeam};

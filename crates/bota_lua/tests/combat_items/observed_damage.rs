@@ -197,3 +197,57 @@ fn damage_only_the_other_seat_observes_cannot_change_shared_damage_memory() {
         );
     }
 }
+
+#[test]
+fn observed_tower_hits_update_the_tower_damage_query_only() {
+    let (mut local, mut sessions) =
+        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+    let own = sessions[0].own_hero().unwrap().id;
+    let tower = sessions[0]
+        .map()
+        .dire_towers
+        .iter()
+        .find(|&&(lane, tier, _)| lane == bota_core::rules::LANE_MID && tier == 1)
+        .unwrap()
+        .2;
+    let at = bota_core::move_towards(
+        tower,
+        Vec2::from_ints(9216, 9216),
+        bota_proto::Fixed::from_int(250),
+    );
+    let commands = [
+        Cheat::StartGame,
+        Cheat::Teleport { at },
+        Cheat::ClearModifiers {
+            target: Target::None,
+        },
+    ]
+    .map(|cheat| {
+        sessions[0]
+            .issue(IssuedOrder::hero(Order::Cheat { cheat }))
+            .unwrap()
+    })
+    .to_vec();
+    advance(&mut local, &mut sessions, &[commands, vec![]]);
+    for _ in 0..150 {
+        if sessions[0]
+            .entity(own)
+            .unwrap()
+            .recent_damage
+            .last(DamageSource::Tower)
+            .is_some()
+        {
+            break;
+        }
+        advance(&mut local, &mut sessions, &[vec![], vec![]]);
+    }
+    assert!(
+        sessions[0]
+            .entity(own)
+            .unwrap()
+            .recent_damage
+            .last(DamageSource::Tower)
+            .is_some()
+    );
+    check_own(&sessions[0], b"function Think() local bot=GetBot(); assert(bot:WasRecentlyDamagedByTower(10)); assert(not bot:WasRecentlyDamagedByTower(0)); assert(not bot:WasRecentlyDamagedByAnyHero(10)) end");
+}

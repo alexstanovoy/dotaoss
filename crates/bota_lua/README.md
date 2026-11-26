@@ -105,13 +105,15 @@ written to the summary); a reproduction may use any hash key.
 A bot match is reproducible only when the script's orders are: the orders of a script bot are an input to the match,
 and the match itself stays deterministic given them.
 
-`--record-views PATH` records the first joined seat's filtered observations. `--replay-in PATH --seat N --hash-keys A,B
---rng-seed N` re-feeds them to a fresh host synchronously, with no server, network or deadline, and recomputes the orders
-the script gives for each recorded turn: the same orders as the live run that recorded them when that run was
-reproducible and every item above is equal. The re-feed does not play the match (the recorded observations already
-contain the effect of the orders given back then), it refuses fogless recordings and recordings of another wire
-fingerprint. Not covered: a default-mode run, whose recording holds what that run saw but whose draws and discarded turns
-cannot be repeated, and any change of pack, binary or interpreter version.
+`--record-views PATH` records the first joined seat's filtered observations. A
+lockstep team uses that seat when the observations arrive at the same tick.
+`--replay-in PATH --seat N --hash-keys A,B --rng-seed N` re-feeds those views
+synchronously without a server. Add `--replay-scope team --selection fixed` to
+run every teammate on its recorded hero. Live gameplay and fixed re-feed
+create a fresh gameplay VM and run the same lane-assignment callback each
+full-map tick. Draft callbacks run in a separate VM. Team re-feed has the
+deciding seat's observations and request ledger. The re-feed rejects fogless
+recordings and requires the current wire fingerprint.
 
 ## Building and testing
 
@@ -129,8 +131,11 @@ cargo clippy -p bota_lua --all-targets --all-features -- -D warnings
 
 Run `bota_botscript` (`target/release/bota_botscript`) with `--scripts DIR --team radiant`.
 Options include `--runtime-scripts DIR`, `--address HOST:PORT`, `--hero KEY` and
-`--think-ms N`. `--selection fixed` uses the configured hero without loading draft hooks;
-the default `--selection pack` lets draft hooks choose and uses `--hero` as a fallback.
+`--think-ms N`. Use `--map full` for the full-map selection rules. The host
+assumes the full map for larger lobbies and Solo Mid for two-seat lobbies.
+`--selection fixed` skips draft `Think`. The default `--selection pack`
+runs it against the live lobby. Both use `--hero` as a fallback and load
+gameplay scripts after the server confirms the final picks.
 It connects directly using `bota_client_core`. `BOTA_SEATS` accepts
 server-style `key_hex:team:name[:kind]` reservations; only the selected team's bot
 seats are used. Without credentials it joins one unreserved seat. Keys never belong

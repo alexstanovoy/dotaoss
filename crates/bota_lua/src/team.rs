@@ -3,7 +3,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use bota_client_core::{ClientSession, IssuedOrder};
-use bota_proto::{HeroId, SlotId, Team};
+use bota_proto::{HeroId, MapId, SlotId, Team};
 use luagee::{Args, Error, Keys, Limit, Limits, Lua, LuaError, TableId, Value, Vm};
 
 use crate::{
@@ -169,6 +169,54 @@ pub struct LuaTeam {
 }
 
 impl LuaTeam {
+    /// Supplies the public lobby roster for pack selection before any callbacks run.
+    pub fn set_selection_lobby(
+        &mut self,
+        map: MapId,
+        lobby: &bota_client_core::Lobby,
+    ) -> Result<(), BindingError> {
+        if self.last_tick.is_some() || self.last_selection_tick.is_some() {
+            return Err(BindingError::Configuration(
+                "the selection lobby must be set before execution",
+            ));
+        }
+        let mut state = self.state.borrow_mut();
+        state.selection_lobby = Some(crate::api::players::SelectionLobby::new(
+            map, lobby, &state,
+        )?);
+        Ok(())
+    }
+
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    pub(crate) fn refresh_selection_lobby(
+        &mut self,
+        map: MapId,
+        lobby: &bota_client_core::Lobby,
+    ) -> Result<(), BindingError> {
+        let mut state = self.state.borrow_mut();
+        state.selection_lobby = Some(crate::api::players::SelectionLobby::new(
+            map, lobby, &state,
+        )?);
+        state.picks.fill(None);
+        Ok(())
+    }
+
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    pub(crate) fn selection_proposals(&self) -> Vec<BotSeat> {
+        let state = self.state.borrow();
+        state
+            .seats
+            .iter()
+            .zip(&state.picks)
+            .filter_map(|(seat, &hero)| {
+                Some(BotSeat {
+                    slot: seat.slot,
+                    hero: hero?,
+                })
+            })
+            .collect()
+    }
+
     /// Declares bot-controlled wire seats supplied by the trusted host, before execution.
     /// Scripted seats are always bots; every other undeclared seat is treated as human.
     pub fn set_bot_declarations(&mut self, slots: &[SlotId]) -> Result<(), BindingError> {
@@ -279,8 +327,7 @@ impl LuaTeam {
         let get_environment = lua.global("getfenv")?;
         lua.pin(set_environment)?;
         lua.pin(get_environment)?;
-        // The install ran no instruction, so no collection started and the threshold is still its first megabyte: the
-        // first Think would start a whole collection and be billed for tracing the host's catalogue. End setup here.
+        // Trace the installed catalogue at setup so its first collection is outside the first Think.
         lua.collect()?;
         Ok(Self {
             lua,
@@ -313,12 +360,18 @@ impl LuaTeam {
 
     /// Installs immutable sources and charges retained storage, including bounded nested loader copies.
     pub fn set_modules(&mut self, modules: crate::ModuleBank) -> Result<(), BindingError> {
+        self.set_sources(modules.freeze(self.limits)?)
+    }
+
+    pub(crate) fn set_sources(
+        &mut self,
+        modules: Arc<crate::modules::Sources>,
+    ) -> Result<(), BindingError> {
         if self.module_root.is_some() || self.last_tick.is_some() {
             return Err(BindingError::Configuration(
                 "modules must be installed once before thinking",
             ));
         }
-        let modules = modules.freeze(self.limits)?;
         let root = self
             .lua
             .vm()
@@ -513,6 +566,7 @@ impl LuaTeam {
     }
     fn think_snapshot_inner(&mut self, snapshot: Snapshot) -> Result<TeamTurn, BindingError> {
         let tick = snapshot.tick;
+        let assign_lanes = snapshot.map.id == MapId(0);
         let activity_before = self.hook_activity;
         self.last_tick = Some(tick);
         self.state.borrow_mut().snapshot = Some(snapshot);
@@ -531,6 +585,9 @@ impl LuaTeam {
         self.callback_errors.clear();
         self.failed_initializations.fill(false);
         self.collect_callback_errors = true;
+        if assign_lanes && let Err(error) = self.assign_lanes() {
+            self.record_callback_error(error);
+        }
         if let Err(error) = self.run_team() {
             self.record_callback_error(error);
         }
@@ -626,7 +683,12 @@ impl LuaTeam {
             .scripts
             .iter()
             .position(|script| script.kind == ScriptKind::HeroSelection);
-        self.state.borrow_mut().selecting = true;
+        {
+            let mut state = self.state.borrow_mut();
+            state.selecting = true;
+            state.selection_tick = tick;
+        }
+        let previous_calls = self.hook_activity.scripted;
         let ended = index.map_or(Ok(Vec::new()), |index| self.call_hook(index, "Think", &[]));
         self.state.borrow_mut().selecting = false;
         let mut failures = Vec::new();
@@ -635,7 +697,8 @@ impl LuaTeam {
             failures.push(self.failure(0, slot, tick, error));
         }
         let state = self.state.borrow();
-        let complete = index.is_none() || state.picks.iter().all(Option::is_some);
+        let complete = self.hook_activity.scripted == previous_calls
+            || state.picks.iter().all(Option::is_some);
         let seats = state
             .seats
             .iter()
@@ -653,27 +716,31 @@ impl LuaTeam {
     }
 
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-    pub(crate) fn finish_selection(&mut self) -> Vec<BotSeat> {
+    pub(crate) fn finish_selection(&mut self) -> Result<Vec<BotSeat>, BindingError> {
         let mut state = self.state.borrow_mut();
+        crate::api::players::complete_selection(&mut state)?;
         state.selection_finished = true;
-        for index in 0..state.seats.len() {
-            state.seats[index].hero = state.picks[index].unwrap_or(state.seats[index].hero);
-        }
         for schedule in &mut self.schedules {
             schedule.last_warning = None;
         }
-        state.seats.clone()
+        Ok(state.seats.clone())
     }
 
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     pub(crate) fn prepare_selection(&mut self) -> Result<(), BindingError> {
-        let slot = self.state.borrow().seats[0].slot;
-        self.add_pack_file(slot, ScriptKind::HeroSelection, "hero_selection")?;
+        if !self
+            .scripts
+            .iter()
+            .any(|script| script.kind == ScriptKind::HeroSelection)
+        {
+            let slot = self.state.borrow().seats[0].slot;
+            self.add_pack_file(slot, ScriptKind::HeroSelection, "hero_selection")?;
+        }
         Ok(())
     }
 
     /// Loads each hero override, falling back to its generic override.
     pub fn load_pack(&mut self) -> Result<(), BindingError> {
+        self.prepare_selection()?;
         let seats = self.state.borrow().seats.clone();
         self.add_pack_file(seats[0].slot, ScriptKind::TeamDesires, "team_desires")?;
         for seat in seats {
@@ -816,6 +883,7 @@ impl LuaTeam {
                     hook,
                     "GetDesire"
                         | "TeamThink"
+                        | "UpdateLaneAssignments"
                         | "UpdatePushLaneDesires"
                         | "UpdateDefendLaneDesires"
                         | "UpdateFarmLaneDesires"
@@ -884,6 +952,47 @@ impl LuaTeam {
             }
         }
         first_error.map_or(Ok(()), Err)
+    }
+
+    fn assign_lanes(&mut self) -> Result<(), Error> {
+        let Some(index) = self
+            .scripts
+            .iter()
+            .position(|script| script.kind == ScriptKind::HeroSelection)
+        else {
+            return Ok(());
+        };
+        let values = self.call_hook(index, "UpdateLaneAssignments", &[])?;
+        let table = match values.first() {
+            None | Some(Value::Nil) => return Ok(()),
+            Some(Value::Table(table)) => *table,
+            _ => {
+                return Err(runtime_error(
+                    "UpdateLaneAssignments must return a lane table",
+                ));
+            }
+        };
+        let vm = self.lua.vm();
+        vm.charge_fuel(32).map_err(callback_error)?;
+        let mut lanes = [0; 5];
+        for (index, lane) in lanes.iter_mut().enumerate() {
+            *lane = match vm
+                .raw_get(table, Value::Number((index + 1) as f64))
+                .map_err(callback_error)?
+            {
+                Value::Nil | Value::Number(0.0) => 0,
+                Value::Number(1.0) => 1,
+                Value::Number(2.0) => 2,
+                Value::Number(3.0) => 3,
+                _ => {
+                    return Err(runtime_error(
+                        "UpdateLaneAssignments lanes must be integers in 0..3",
+                    ));
+                }
+            };
+        }
+        self.state.borrow_mut().assigned_lanes = lanes;
+        Ok(())
     }
 
     fn record_team_error(&mut self, first: &mut Option<Error>, error: Error) {

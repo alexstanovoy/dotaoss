@@ -25,7 +25,11 @@ pub fn opening(teams: &[Team]) -> (LocalMatch, Vec<Vec<ServerMsg>>) {
     )
 }
 
-fn opening_heroes(
+#[allow(
+    dead_code,
+    reason = "shared fixture also used by the full-map draft smoke test"
+)]
+pub fn opening_heroes(
     heroes: &[(Team, HeroId)],
     spawn_modifiers: Vec<bota_server::game::SpawnModifier>,
     map_id: MapId,

@@ -13,21 +13,49 @@ use bota_client_core::DamageSource;
 use bota_proto::UnitKind;
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_unit(lua, context, "WasRecentlyDamagedByCreep", creep)?;
+    register_unit(lua, context, "WasRecentlyDamagedByAnyHero", any_hero)?;
+    register_unit(lua, context, "WasRecentlyDamagedByTower", tower)?;
     register_unit(lua, context, "WasRecentlyDamagedByHero", hero)
 }
 fn creep(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    recent(
+        context,
+        vm,
+        args,
+        DamageSource::Creep,
+        "WasRecentlyDamagedByCreep_not_a_bot_teammate",
+    )
+}
+fn any_hero(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    recent(
+        context,
+        vm,
+        args,
+        DamageSource::Hero(None),
+        "WasRecentlyDamagedByAnyHero_not_a_bot_teammate",
+    )
+}
+fn tower(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    recent(
+        context,
+        vm,
+        args,
+        DamageSource::Tower,
+        "WasRecentlyDamagedByTower_not_a_bot_teammate",
+    )
+}
+fn recent(
+    context: &ApiContext,
+    vm: &mut Vm,
+    args: Args,
+    source: DamageSource,
+    declined: &'static str,
+) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let seconds = vector::number(vm, args, 1)?;
     let state = context.state.borrow();
     let snapshot = scanned(&state, vm)?;
-    let answer = answer(
-        &state,
-        snapshot,
-        id,
-        seconds,
-        DamageSource::Creep,
-        "WasRecentlyDamagedByCreep_not_a_bot_teammate",
-    );
+    let answer = answer(&state, snapshot, id, seconds, source, declined);
     vm.results(&[Value::Boolean(answer)])
 }
 fn hero(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {

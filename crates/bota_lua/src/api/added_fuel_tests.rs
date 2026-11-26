@@ -96,6 +96,7 @@ fn scalar_observation_queries_charge_their_nonempty_view_work_before_results() {
 
 mod pins {
     use super::*;
+    use crate::api::fuel_tests::assert_exact;
     use crate::api::guard_tests::Rig;
 
     /// The fuel a call takes above the interpreter's own price for calling a native.
@@ -104,43 +105,6 @@ mod pins {
         let before = rig.lua.tick_fuel_left();
         rig.lua.call(function, args).expect("call");
         before - rig.lua.tick_fuel_left() - support::bare_native_call_fuel()
-    }
-
-    /// Fuel a call needs: the exact minimum passes and one less fails with the per-tick limit.
-    fn assert_exact(rig: &mut Rig, label: &str, function: Value, args: &[Value], work: u64) {
-        let minimum = support::bare_native_call_fuel() + work;
-        for (fuel, passes) in [(minimum - 1, false), (minimum, true)] {
-            rig.lua.begin_tick();
-            let spend = rig
-                .lua
-                .tick_fuel_left()
-                .checked_sub(fuel + support::bare_native_call_fuel())
-                .expect("tick budget");
-            let drain = rig
-                .lua
-                .function(
-                    "budget",
-                    Rc::new(move |vm, _| {
-                        vm.charge_fuel(spend)?;
-                        Ok(0)
-                    }),
-                )
-                .expect("drain");
-            rig.lua.call(drain, &[]).expect("drain call");
-            assert_eq!(rig.lua.tick_fuel_left(), fuel);
-            let result = rig.lua.call(function, args);
-            if passes {
-                assert!(result.is_ok(), "{label} needs {work}: {result:?}");
-            } else {
-                assert!(
-                    matches!(
-                        result,
-                        Err(luagee::Error::Limit(luagee::Limit::FuelPerTick))
-                    ),
-                    "{label} must fail with {fuel}: {result:?}"
-                );
-            }
-        }
     }
 
     fn global(rig: &mut Rig, name: &str) -> Value {
@@ -556,7 +520,7 @@ mod pins {
                 .stash = None;
         });
         rig.run(
-            "me = GetBot(); foe = GetUnitList(UNIT_LIST_ENEMY_CREEPS)[1]; ally = GetUnitList(UNIT_LIST_ALLIED_CREEPS)[1]; enemy = GetUnitList(UNIT_LIST_ENEMY_HEROES)[1]; own_treads = me:GetItemInSlot(0); their_treads = enemy:GetItemInSlot(0)",
+            "me = GetBot(); courier = GetCourier(0); foe = GetUnitList(UNIT_LIST_ENEMY_CREEPS)[1]; ally = GetUnitList(UNIT_LIST_ALLIED_CREEPS)[1]; enemy = GetUnitList(UNIT_LIST_ENEMY_HEROES)[1]; own_treads = me:GetItemInSlot(0); their_treads = enemy:GetItemInSlot(0)",
         )
         .expect("setup");
         for index in [70_001, 70_002] {
@@ -598,6 +562,7 @@ mod pins {
             value(&mut rig, "own_treads"),
             value(&mut rig, "their_treads"),
         );
+        let courier = value(&mut rig, "courier");
         let scan = 16 + n + p;
         let ability_work = 16 + bota_core::ABILITIES.len() as u64 + ability_count + n + p;
         let shared = receiver + 16 + n + p + t + 64;
@@ -605,6 +570,12 @@ mod pins {
         let five = Value::Number(5.0);
         let radius = Value::Number(500.0);
         let cases: Vec<(&str, Value, Vec<Value>, u64)> = vec![
+            (
+                "ActionImmediate_Courier_action_unavailable",
+                method(&mut rig, false, "ActionImmediate_Courier"),
+                vec![me, courier, Value::Number(1.0)],
+                2 * receiver + 32 + 5 * (n + p),
+            ),
             (
                 "GetActualIncomingDamage_target_not_seen",
                 method(&mut rig, false, "GetActualIncomingDamage"),
@@ -632,6 +603,18 @@ mod pins {
             (
                 "WasRecentlyDamagedByCreep_not_a_bot_teammate",
                 method(&mut rig, false, "WasRecentlyDamagedByCreep"),
+                vec![foe, five],
+                receiver + scan,
+            ),
+            (
+                "WasRecentlyDamagedByAnyHero_not_a_bot_teammate",
+                method(&mut rig, false, "WasRecentlyDamagedByAnyHero"),
+                vec![foe, five],
+                receiver + scan,
+            ),
+            (
+                "WasRecentlyDamagedByTower_not_a_bot_teammate",
+                method(&mut rig, false, "WasRecentlyDamagedByTower"),
                 vec![foe, five],
                 receiver + scan,
             ),

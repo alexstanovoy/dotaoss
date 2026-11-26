@@ -9,10 +9,14 @@ mod embedding_statistics;
 #[cfg(all(feature = "native", target_os = "linux"))]
 mod fixed_hero;
 mod fixed_script_fuel;
+#[cfg(feature = "native")]
+mod full_team;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 mod function_upvalues;
 mod handle_retention;
 mod hostile;
+#[cfg(feature = "native")]
+mod live_draft;
 #[cfg(all(feature = "native", target_os = "linux"))]
 mod local_scripts;
 mod modules;

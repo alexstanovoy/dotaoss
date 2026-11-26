@@ -195,6 +195,7 @@ fn structured(data: &[u8]) -> Vec<u8> {
         "Vector(0,0,0)",
         "ability",
         "item",
+        "courier",
     ];
     let methods = [
         "GetHealth",
@@ -232,6 +233,11 @@ fn structured(data: &[u8]) -> Vec<u8> {
         "Action_ClearActions",
         "ActionImmediate_LevelAbility",
         "Action_AttackMove",
+        "GetAbilityInSlot",
+        "WasRecentlyDamagedByAnyHero",
+        "WasRecentlyDamagedByTower",
+        "IsFacingLocation",
+        "ActionImmediate_Courier",
     ];
     let value = |index: usize| values[usize::from(data[index]) % values.len()];
     let method = methods[usize::from(data[3]) % methods.len()];
@@ -245,7 +251,43 @@ fn structured(data: &[u8]) -> Vec<u8> {
         "CanAbilityBeUpgraded",
     ];
     let ability_method = ability_methods[usize::from(data[7]) % ability_methods.len()];
-    format!("function Think() local bot=GetBot() local ability=bot:GetAbilityByName('nevermore_shadowraze1') local item=bot:GetItemInSlot(0) local a,b,c={},{},{} pcall(function() bot:{}(a,b,c,a,b,c,a) end) pcall(function() ability:{}(a,b,c) end) pcall(function() item:{}(a,b,c) end) pcall(function() return Vector(1,2,3)*a end) collectgarbage() assert(require('bots/module').number==17) end", value(4), value(5), value(6), method, ability_method, ability_method).into_bytes()
+    let globals = [
+        "GetHeroPickState",
+        "IsTeamPlayer",
+        "IsPlayerInHeroSelectionControl",
+        "GetItemComponents",
+        "GetLaneFrontLocation",
+        "RandomInt",
+        "RandomFloat",
+        "RandomVector",
+    ];
+    let global = globals[usize::from(data[8]) % globals.len()];
+    format!(
+        r#"function Think()
+        local bot=GetBot()
+        local ability=bot:GetAbilityByName('nevermore_shadowraze1')
+        local item=bot:GetItemInSlot(0)
+        local courier=GetCourier(0)
+        local a,b,c={},{},{}
+        pcall(function() bot:{}(a,b,c,a,b,c,a) end)
+        pcall(function() ability:{}(a,b,c) end)
+        pcall(function() item:{}(a,b,c) end)
+        pcall(function() {}(a,b,c) end)
+        pcall(function() bot:ActionImmediate_Courier(courier, {}, nil, nil) end)
+        pcall(function() return Vector(1,2,3)*a end)
+        collectgarbage()
+        assert(require('bots/module').number==17)
+    end"#,
+        value(4),
+        value(5),
+        value(6),
+        method,
+        ability_method,
+        ability_method,
+        global,
+        data[9] % 8
+    )
+    .into_bytes()
 }
 
 fn structured_team(data: &[u8]) -> Vec<u8> {

@@ -1,3 +1,4 @@
+use super::guard_tests::Rig;
 use super::*;
 use crate::{Keys, Limits, state::Snapshot};
 use bota_proto::{EffectId, EffectView, HeroId, SlotId};
@@ -434,7 +435,8 @@ fn environment_queries_pay_exact_native_and_host_prices() {
     let segments =
         bota_core::lane_polyline(sessions[0].map(), bota_core::rules::LANE_MID).len() - 1;
     let towers = sessions[0].map().radiant_towers.len();
-    let front_price = 32 + 8 * segments as u64 + units * (4 + 8 * segments as u64 + towers as u64);
+    let front_price =
+        128 + 32 + 8 * segments as u64 + units * (4 + 8 * segments as u64 + towers as u64);
     for (name, work) in [
         ("GetShopLocation", 12),
         ("GetGameState", 8),
@@ -805,4 +807,145 @@ fn undefined_api_lookup_charges_the_same_bounded_work_with_or_without_collection
             }
         }
     }
+}
+
+/// Fuel a call needs: the exact minimum passes and one less fails with the per-tick limit.
+pub(super) fn assert_exact(rig: &mut Rig, label: &str, function: Value, args: &[Value], work: u64) {
+    let minimum = support::bare_native_call_fuel() + work;
+    for (fuel, passes) in [(minimum - 1, false), (minimum, true)] {
+        rig.lua.begin_tick();
+        let spend = rig
+            .lua
+            .tick_fuel_left()
+            .checked_sub(fuel + support::bare_native_call_fuel())
+            .expect("tick budget");
+        let drain = rig
+            .lua
+            .function(
+                "budget",
+                Rc::new(move |vm, _| {
+                    vm.charge_fuel(spend)?;
+                    Ok(0)
+                }),
+            )
+            .expect("drain");
+        rig.lua.call(drain, &[]).expect("drain call");
+        assert_eq!(rig.lua.tick_fuel_left(), fuel);
+        let result = rig.lua.call(function, args);
+        if passes {
+            assert!(result.is_ok(), "{label} needs {work}: {result:?}");
+        } else {
+            assert!(
+                matches!(
+                    result,
+                    Err(luagee::Error::Limit(luagee::Limit::FuelPerTick))
+                ),
+                "{label} must fail with {fuel}: {result:?}"
+            );
+        }
+    }
+}
+
+fn pin_workshop_calls(rig: &mut Rig, methods: bool, cases: &[(&str, &[Value], u64)]) {
+    for &(name, args, work) in cases {
+        let function = if methods {
+            let key = rig.lua.string(name.as_bytes()).unwrap();
+            rig.lua
+                .vm()
+                .raw_get(rig.state.borrow().unit_methods.unwrap(), key)
+                .unwrap()
+        } else {
+            rig.lua.global(name).unwrap()
+        };
+        assert_exact(rig, name, function, args, work);
+        rig.state.borrow_mut().orders.clear();
+    }
+}
+
+#[test]
+fn workshop_global_queries_and_random_draws_pay_their_full_price() {
+    let mut rig = Rig::new(|_, _| {});
+    let (units, players, segments, towers) = {
+        let state = rig.state.borrow();
+        let view = state.snapshot.as_ref().unwrap();
+        (
+            view.units.len() as u64,
+            view.players.len() as u64,
+            bota_core::lane_polyline(view.map, bota_core::rules::LANE_MID).len() as u64 - 1,
+            view.map.radiant_towers.len() as u64,
+        )
+    };
+    let key = rig.lua.string(b"item_branches").unwrap();
+    let zero = Value::Number(0.0);
+    let two = Value::Number(2.0);
+    let front = 128 + 32 + 8 * segments + units * (4 + 8 * segments + towers);
+    let item = 8 + 13 + bota_core::ITEM_COUNT as u64 + 1 + 4;
+    // Vm::call charges the nested call and one dispatch unit.
+    let nested = support::bare_native_call_fuel() + 1;
+    pin_workshop_calls(
+        &mut rig,
+        false,
+        &[
+            ("GetHeroPickState", &[], 8),
+            ("IsTeamPlayer", &[zero], 16 + 3 * players * players),
+            ("IsPlayerInHeroSelectionControl", &[zero], 384),
+            ("GetItemComponents", &[key], item),
+            ("GetLaneFrontLocation", &[two, two, zero], front + 4),
+            ("RandomInt", &[zero, two], 8 + nested),
+            ("RandomFloat", &[zero, two], 8 + nested),
+            ("RandomVector", &[two], 8 + nested + 4),
+        ],
+    );
+}
+
+#[test]
+fn workshop_unit_queries_and_the_courier_command_pay_before_access() {
+    let mut rig = Rig::new(|_, _| {});
+    rig.run("bot = GetBot(); courier = GetCourier(0); position = bot:GetLocation()")
+        .unwrap();
+    let bot = rig.lua.global("bot").unwrap();
+    let courier = rig.lua.global("courier").unwrap();
+    let position = rig.lua.global("position").unwrap();
+    let (units, players, handles) = {
+        let state = rig.state.borrow();
+        let view = state.snapshot.as_ref().unwrap();
+        (
+            view.units.len() as u64,
+            view.players.len() as u64,
+            state.units.len() as u64,
+        )
+    };
+    let receiver = 1 + handles / 8 + units / 8;
+    let two = Value::Number(2.0);
+    pin_workshop_calls(
+        &mut rig,
+        true,
+        &[
+            (
+                "GetAbilityInSlot",
+                &[bot, Value::Number(-1.0)],
+                receiver + 8 + players + units,
+            ),
+            (
+                "WasRecentlyDamagedByAnyHero",
+                &[bot, two],
+                receiver + 16 + units + players,
+            ),
+            (
+                "WasRecentlyDamagedByTower",
+                &[bot, two],
+                receiver + 16 + units + players,
+            ),
+            (
+                "IsFacingLocation",
+                &[bot, position, two],
+                receiver + 32 + units,
+            ),
+            (
+                "ActionImmediate_Courier",
+                &[bot, courier, Value::Number(0.0), Value::Nil],
+                2 * receiver + 33 + 5 * (units + players),
+            ),
+        ],
+    );
 }

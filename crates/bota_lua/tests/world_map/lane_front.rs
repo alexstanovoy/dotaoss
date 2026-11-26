@@ -72,3 +72,31 @@ fn observed_creeps_advance_the_front_without_waiting_for_waves() {
         assert!(turn.failures.is_empty(), "{:?}", turn.failures);
     }
 }
+
+#[test]
+fn full_map_pregame_fronts_start_at_each_sides_living_lane_towers() {
+    let (_, sessions) = support::local_on_map(&[Team::Radiant, Team::Dire], bota_proto::MapId(0));
+    for (slot, session) in sessions.iter().enumerate() {
+        let slot = SlotId(slot as u8);
+        let mut lua = support::default_team(session.team(), slot, HeroId::SHADOW_FIEND);
+        lua.add_script(
+            slot,
+            ScriptKind::Takeover,
+            "full_map_fronts",
+            br#"
+            function Think()
+                assert(DotaTime() < 0)
+                for lane,tierOne in ipairs({TOWER_TOP_1, TOWER_MID_1, TOWER_BOT_1}) do
+                    local tower = GetTower(GetTeam(), tierOne)
+                    assert(tower)
+                    local front = GetLaneFrontLocation(GetTeam(), lane, 0)
+                    assert(GetUnitToLocationDistance(tower, front) < 1)
+                end
+            end
+        "#,
+        )
+        .unwrap();
+        let turn = lua.think(session).unwrap();
+        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    }
+}

@@ -2,16 +2,18 @@ use super::NativeTeam;
 use crate::{HookActivity, TeamTurn};
 use bota_client_core::IssuedOrder;
 use bota_client_core::{ClientSession, Ingested, Outcome, Seat, Seated, SessionOptions, Transport};
-use bota_proto::{ClientMsg, Order, ServerMsg, Target};
+use bota_proto::{AbortReason, ClientMsg, Order, ServerMsg, Target};
 use std::io;
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct TeamOutcome {
     pub hook_activity: HookActivity,
     pub outcomes: Vec<Outcome>,
     pub orders_sent: u64,
     pub script_failures: u64,
     pub retired: bool,
+    pub aborted: Option<AbortReason>,
+    pub last_tick: Option<u32>,
 }
 struct Connection<T> {
     transport: T,
@@ -43,22 +45,21 @@ pub fn play_team_recorded<T: Transport>(
         ))?;
     }
     let mut connections = prepare_connections(connections, worker)?;
-    let mut result = TeamOutcome {
-        hook_activity: HookActivity::default(),
-        outcomes: Vec::new(),
-        orders_sent: 0,
-        script_failures: 0,
-        retired: false,
-    };
+    let mut result = TeamOutcome::default();
     let mut last = None;
     let mut warned = false;
     for _ in 0..u32::MAX {
         for (index, connection) in connections.iter_mut().enumerate() {
             if connection.outcome.is_none() {
-                if index == 0 {
-                    collect_tick(connection, &mut recording)?;
+                let aborted = if index == 0 {
+                    collect_tick(connection, &mut recording)?
                 } else {
-                    collect_tick(connection, &mut None)?;
+                    collect_tick(connection, &mut None)?
+                };
+                if let Some(reason) = aborted {
+                    result.aborted = Some(reason);
+                    result.retired = worker.retired();
+                    return Ok(result);
                 }
             }
         }
@@ -81,6 +82,7 @@ pub fn play_team_recorded<T: Transport>(
         }
         let newest = newest_session(&connections)?;
         let tick = newest.current().expect("a complete tick").tick;
+        result.last_tick = Some(tick);
         let turn = if last.is_none_or(|last| tick > last) {
             last = Some(tick);
             decide(worker, newest, &mut result, &mut warned)
@@ -133,6 +135,7 @@ fn newest_session<T>(connections: &[Connection<T>]) -> io::Result<&ClientSession
     connections
         .iter()
         .filter_map(|connection| connection.seat.session())
+        .rev()
         .max_by_key(|session| session.current().map_or(0, |view| view.tick))
         .ok_or_else(|| io::Error::other("tick without a session"))
 }
@@ -216,7 +219,7 @@ fn send_turn<T: Transport>(
 fn collect_tick<T: Transport>(
     connection: &mut Connection<T>,
     recording: &mut Option<Recording<'_>>,
-) -> io::Result<()> {
+) -> io::Result<Option<AbortReason>> {
     for _ in 0..65536 {
         let message = connection
             .transport
@@ -232,7 +235,8 @@ fn collect_tick<T: Transport>(
             .ingest(message, &mut ())
             .map_err(|error| io::Error::other(error.to_string()))?
         {
-            Ingested::TickComplete { .. } => return Ok(()),
+            Ingested::TickComplete { .. } => return Ok(None),
+            Ingested::Aborted { reason, .. } => return Ok(Some(reason)),
             Ingested::Rejected { .. } => {
                 connection.rejections = connection.rejections.saturating_add(1)
             }
@@ -254,7 +258,7 @@ fn collect_tick<T: Transport>(
                     rejections: connection.rejections,
                     unsent_while_dead: connection.unsent,
                 });
-                return Ok(());
+                return Ok(None);
             }
             _ => {}
         }
@@ -391,13 +395,7 @@ mod tests {
                 report: false,
             });
         }
-        let mut result = TeamOutcome {
-            hook_activity: HookActivity::default(),
-            outcomes: Vec::new(),
-            orders_sent: 0,
-            script_failures: 0,
-            retired: false,
-        };
+        let mut result = TeamOutcome::default();
         accumulate_turn(&mut result, &turn);
         let mut summary = crate::statistics::RunStatistics::default();
         crate::native::worker::record_turn(&mut summary, &turn);

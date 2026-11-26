@@ -78,11 +78,15 @@ This changes the pre-existing `GetLocation` zero-vector fallback as well as
 `GetOrigin`, preventing forgotten targets from being mapped to the world origin.
 It introduces no additional facts.
 
-`GetGameMode` maps the configured Solo Mid map to engine mode 21; a map without
-an explicit engine-mode mapping raises an ordinary Lua error. `GetAssignedLane`
-returns engine MID (2) for roster heroes in Solo Mid. Other units, and maps with
-no host lane assignment, return NONE (0). Assignment does not depend on a unit's
-current position or on hidden facts. These queries require a received view.
+`GetGameMode` reports the host's default pick rule for the map, All Pick (1)
+on the full map and Solo Mid (21) on the mid-only map. The match stream carries
+no separate draft-mode field. On every full-map gameplay tick, including
+fixed-pick and replay runs, the pack's `UpdateLaneAssignments` can return a
+table keyed by one-based team roster rank.
+The host reads ranks 1–5 raw, accepts integer lanes 0–3, and publishes the
+whole assignment only after validation. Callback errors preserve the previous
+assignment and appear in the turn's failure count. `GetAssignedLane` reads that assignment
+for allied roster heroes, reports MID in Solo Mid and otherwise returns NONE.
 
 `GetBarracks` and `GetAncient` resolve building positions from the public map,
 then return an authenticated handle only for a living building in the received
@@ -104,14 +108,15 @@ each side's rank from its public roster's wire seat order; wire seat 1 can there
 be engine player 5. The host continues to use wire seats internally. Team arrays
 contain occupied roster entries only. Out-of-range or fractional player/team ids
 raise ordinary Lua errors; an unoccupied player id supplies no fabricated row.
-Before a roster is received, a selected hero name is supplied only when the
-configured seats prove its rank without assuming any missing lower seat's side.
-Other names remain empty, and unproven ids do not select a seat. `SelectHero`
-and `GetSelectedHeroName` use the same engine-id resolver. This does not
-reconstruct a selection-phase roster.
-Roster queries require a received view; this host's fixed selection mode skips
-pack selection scripts. In an active view, an unoccupied hero-name lookup returns
-an empty string; queries requiring a player row report its absence as an error.
+With a selection lobby, player queries use its public rows until the first
+view. `IsPlayerBot` uses the same trusted declarations throughout. An unused
+player ID such as `-1` makes `IsTeamPlayer` return false. Unpicked names are
+empty. `SelectHero` proposes a registry key from the advertised pool for an
+eligible seat. In a live lobby the host refreshes public picks before each
+selection frame and readies a seat after the lobby confirms its pick.
+`MatchStart` determines the final hero scripts. Without a selection lobby,
+the host can resolve only the configured contiguous wire-slot prefix during
+selection. Fixed selection skips the draft `Think` callback.
 `GetHeroLastSeenInfo` returns an array with the last received `location` and
 `time_since_seen`, or an empty array when no corresponding observation remains. It uses the
 session's remembered body even after short-lived entity tracking expires.
@@ -461,13 +466,30 @@ replace or interrupt the bot's body order. Cost: receiver, 8, checked string, an
 for bounded UTF-8/text-policy work. No raw text is inserted into protocol diagnostics.
 
 
-`GetLaneFrontAmount(team, lane, ignoreTowers)` returns progress in the viewer's orientation:
-allied fronts advance upward from 0, enemy fronts downward from 1. It considers observed living
-lane creeps within 1000 units of their lane and, unless ignored, observed towers of that team.
-This host supports the single-wave-lane maps: their creep lane is public from the
-configured wave lanes. Other maps error rather than infer a creep's unobserved assigned lane.
-Canonical configured lane geometry supplies the projection. Cost: 32 + 8 per lane segment, plus
-per received body 4 + 8 per segment + the team's map tower rows. Hidden units never supply a front.
+`GetLaneFrontAmount(team, lane, ignoreTowers)` returns progress in the viewer's
+orientation. Allied fronts advance from 0 and enemy fronts from 1. On the
+full map each observed living creep can advance only its closest wave lane
+within 1000 units. Equal distances resolve in core lane order.
+`GetLaneFrontLocation(team, lane, delta)` includes the observed living
+lane towers and offsets the front toward the enemy end of the requested
+team's lane. Both queries prepay the observed-unit and segment work.
+
+`GetAbilityInSlot(index)` returns an authenticated handle for a received
+zero-based ability slot. Missing and negative slots return nil.
+`GetItemComponents(name)` returns arrays of component names for recipes in the
+match catalogue, or an empty table for a whole item or unknown key.
+`IsFacingLocation` reads the position and facing of a currently observed
+living body. An authenticated handle to a body no longer in sight or dead
+returns false.
+`WasRecentlyDamagedByAnyHero` and `WasRecentlyDamagedByTower` use the same allied
+bot eligibility and received timestamps as the existing damage-history queries.
+
+`bot:ActionImmediate_Courier(courier, action)` accepts the active bot's
+visible, living courier. Return moves it toward the fountain. The host also
+maps return-stash, transfer, burst and take-and-transfer to ordinary orders.
+Trailing nil arguments are accepted. Burst requires a learned ability with
+zero remaining cooldown. It returns false for foreign couriers and unsupported
+actions. Acceptance means the host issued the order. The server checks cast legality.
 `NumQueuedActions()` counts the active bot's waiting queue, excluding its running action;
 foreign/non-active receivers return -1. A publicly dead owned hero has no queued actions.
 Cost: checked receiver plus 8 and the bounded actor lookup; no scan over the returned queue length.
@@ -510,8 +532,8 @@ the host's setup. Minimum fuel per tick is identical with measurement enabled or
 | --- | ---: | ---: |
 | Empty `Think` | 16 | 13 |
 | 100 additions | 221 | 207 |
-| 100 undefined global reads, then a controller move request | 724 | 674 |
-| 100 defined global reads, then a controller move request | 724 | 674 |
+| 100 undefined global reads, then a controller move request | 727 | 674 |
+| 100 defined global reads, then a controller move request | 727 | 674 |
 
 The move requests include the bounded controller price. `tests/fixed_script_fuel.rs` pins each minimum and its
 one-less failure, with measurement enabled and disabled. A collector schedule or price change requires updating
@@ -575,6 +597,7 @@ sentinel) or that the seat could not answer from what it was told. The keys the 
 
 | Key | Answer |
 |---|---|
+| `ActionImmediate_Courier_action_unavailable` | `false` |
 | `GetActualIncomingDamage_target_not_seen` | `-1` |
 | `GetAttackTarget_target_not_seen` | `nil` |
 | `GetNearbyLaneCreeps_not_seen`, `GetNearbyNeutralCreeps_not_seen` | empty table |
@@ -584,6 +607,7 @@ sentinel) or that the seat could not answer from what it was told. The keys the 
 | `GetStashValue_not_a_bot_teammate` | `-1` |
 | `GetStashValue_stash_not_received` | `nil` |
 | `WasRecentlyDamagedByCreep_not_a_bot_teammate`, `WasRecentlyDamagedByHero_not_a_bot_teammate` | `false` |
+| `WasRecentlyDamagedByAnyHero_not_a_bot_teammate`, `WasRecentlyDamagedByTower_not_a_bot_teammate` | `false` |
 
 Each declined branch pays the same up-front charge as the answering branch of its call (the answering branch may pay more afterwards, for example to build result handles).
 

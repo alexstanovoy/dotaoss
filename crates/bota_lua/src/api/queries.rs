@@ -188,20 +188,7 @@ fn install_positions(
                 .ok_or_else(|| vm.error("lane is not on this map"))?;
             vm.charge_fuel(128)?;
             let line = bota_core::lane_polyline(snapshot.map, lane);
-            let total: f64 = line
-                .windows(2)
-                .map(|points| distance(points[0], points[1]))
-                .sum();
-            let mut remaining = total * amount;
-            let mut result = *line.last().expect("a lane has endpoints");
-            for points in line.windows(2) {
-                let length = distance(points[0], points[1]);
-                if remaining <= length && length > 0.0 {
-                    result = interpolate(points[0], points[1], remaining / length);
-                    break;
-                }
-                remaining -= length;
-            }
+            let result = lane_position(&line, lane_length(&line) * amount);
             let value = vectors.location(vm, result)?;
             vm.results(&[value])
         }),
@@ -236,6 +223,23 @@ fn tower_position(towers: &[(u8, u8, Vec2)], tower: i64) -> Option<Vec2> {
             .map(|&(_, _, position)| position),
         _ => None,
     }
+}
+
+pub(super) fn lane_length(line: &[Vec2]) -> f64 {
+    line.windows(2)
+        .map(|points| distance(points[0], points[1]))
+        .sum()
+}
+
+pub(super) fn lane_position(line: &[Vec2], mut remaining: f64) -> Vec2 {
+    for points in line.windows(2) {
+        let length = distance(points[0], points[1]);
+        if remaining <= length && length > 0.0 {
+            return interpolate(points[0], points[1], remaining.max(0.0) / length);
+        }
+        remaining -= length;
+    }
+    *line.last().expect("a lane has endpoints")
 }
 
 fn interpolate(a: Vec2, b: Vec2, fraction: f64) -> Vec2 {

@@ -4,7 +4,8 @@ use super::{
     globals::{bounded_integer, integer, string},
 };
 use crate::BindingError;
-use bota_proto::UnitKind;
+use bota_client_core::IssuedOrder;
+use bota_proto::{AbilityId, AbilitySlot, Order, Target, UnitKind};
 use luagee::{Args, Lua, LuaError, Value, Vm};
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     for (name, value) in [
@@ -24,8 +25,59 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
     register_unit(lua, context, "DistanceFromSideShop", side_distance)?;
     register_global(lua, context, "GetNumCouriers", courier_count)?;
     register_global(lua, context, "GetCourier", courier)?;
+    register_unit(lua, context, "ActionImmediate_Courier", courier_action)?;
     register_global(lua, context, "GetGameState", game_state)?;
     register_global(lua, context, "IsItemPurchasedFromSideShop", side_item)
+}
+fn courier_action(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    vm.charge_fuel(args.len().saturating_sub(3) as u64)?;
+    if args.len() < 3 || (3..args.len()).any(|index| vm.arg(args, index) != Value::Nil) {
+        return Err(vm.error("ActionImmediate_Courier expects a courier and an action"));
+    }
+    let hero = context.receiver(vm, args)?;
+    let courier = context.unit_id(vm, args, 1)?;
+    let action = bounded_integer(vm, args, 2, 0, i32::MAX)?;
+    let mut state = context.state.borrow_mut();
+    let Some(snapshot) = &state.snapshot else {
+        return vm.results(&[Value::Boolean(false)]);
+    };
+    vm.charge_fuel(32 + 5 * (snapshot.units.len() + snapshot.players.len()) as u64)?;
+    if state.own_id() != Some(hero) || state.controller_body(courier) != Some(1) {
+        return vm.results(&[Value::Boolean(false)]);
+    }
+    let order = if action == 0 {
+        Order::Move {
+            target: Target::Pos(bota_core::fountain_pos(snapshot.map, state.team)),
+        }
+    } else {
+        // These commands have equivalent errands in the simulation's current courier kit.
+        let ability = match action {
+            2 => AbilityId::RETURN_ITEMS,
+            4 => AbilityId::DELIVER,
+            5 => AbilityId::BURST,
+            6 => AbilityId::TAKE_STASH,
+            _ => {
+                state.decline("ActionImmediate_Courier_action_unavailable");
+                return vm.results(&[Value::Boolean(false)]);
+            }
+        };
+        let slot = state.ability_book(courier).and_then(|book| {
+            book.iter().position(|entry| {
+                entry.id == ability
+                    && (ability != AbilityId::BURST
+                        || (entry.level > 0 && entry.cooldown_left == 0))
+            })
+        });
+        let Some(slot) = slot else {
+            return vm.results(&[Value::Boolean(false)]);
+        };
+        Order::Cast {
+            slot: AbilitySlot(slot as u8),
+            target: Target::None,
+        }
+    };
+    state.order(vm, IssuedOrder::courier(courier, order))?;
+    vm.results(&[Value::Boolean(true)])
 }
 fn shop_location(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;

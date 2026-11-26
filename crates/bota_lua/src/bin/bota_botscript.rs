@@ -1,11 +1,12 @@
-use bota_client_core::{Link, Transport, greet};
+use bota_client_core::{Net, Seated, greet};
 use bota_lua::{
     BotSeat, SCRIPT_LIMITS,
     native::{
-        HeroSelection, NativeConfig, NativeTeam, load_modules, play_team_recorded, random_keys,
+        HeroSelection, NativeConfig, NativeTeam, TeamOutcome, load_modules, play_team_recorded,
+        prepare_team_lobby, random_keys,
     },
 };
-use bota_proto::{ClientMsg, HeroId, Role, SeatKey, Team};
+use bota_proto::{HeroId, MapId, Role, SeatKey, Team};
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
 struct Credential {
@@ -17,6 +18,7 @@ struct Options {
     runtime: Option<PathBuf>,
     address: String,
     team: Team,
+    map: Option<MapId>,
     hero: HeroId,
     think_ms: u64,
     hero_selection: HeroSelection,
@@ -24,6 +26,7 @@ struct Options {
     rng_seed: Option<u64>,
     summary: Option<PathBuf>,
     replay: Option<PathBuf>,
+    replay_team: bool,
     recording: Option<PathBuf>,
     seat: u8,
 }
@@ -46,7 +49,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .eq([std::ffi::OsString::from("--help")])
     {
         println!(
-            "bota_botscript --scripts DIR [--hash-keys A,B --rng-seed N] [--summary-json PATH] [--record-views PATH | --replay-in PATH --seat N] [--selection pack|fixed] [--team radiant|dire] [--address HOST:PORT] [--think-ms N] [--runtime-scripts DIR] [--hero KEY]\nDefault: hash keys and random seed come from OS entropy (printed at startup) and each turn is bounded by fuel and a wall deadline (--think-ms), so two runs of a match can differ.\nSupply both --hash-keys and --rng-seed for a reproducible fuel-only run without wall deadlines: the same pack, binary, keys, seed and game give the same orders. One of them alone changes nothing about the deadline.\nSummary measurement costs about 0.5 microseconds per API call and may change live discard timing; measured and unmeasured strength results are not comparable."
+            "bota_botscript --scripts DIR [--hash-keys A,B --rng-seed N] [--summary-json PATH] [--record-views PATH | --replay-in PATH --seat N --replay-scope seat|team] [--selection pack|fixed] [--map full|solo-mid] [--team radiant|dire] [--address HOST:PORT] [--think-ms N] [--runtime-scripts DIR] [--hero KEY]\nDefault: hash keys and random seed come from OS entropy (printed at startup) and each turn is bounded by fuel and a wall deadline (--think-ms), so two runs of a match can differ.\nSupply both --hash-keys and --rng-seed for a reproducible fuel-only run without wall deadlines: the same pack, binary, keys, seed and game give the same orders. One of them alone changes nothing about the deadline.\nSummary measurement costs about 0.5 microseconds per API call and may change live discard timing; measured and unmeasured strength results are not comparable."
         );
         return Ok(());
     }
@@ -93,26 +96,39 @@ fn run_match(options: &Options, keys: bota_lua::Keys) -> Result<(), Box<dyn std:
 fn run_recorded(options: &Options, keys: bota_lua::Keys) -> Result<(), Box<dyn std::error::Error>> {
     let path = options.replay.as_ref().expect("recorded input");
     let modules = load_modules(&options.scripts, options.runtime.as_deref(), SCRIPT_LIMITS)?;
-    let result = bota_lua::native::refeed(
-        bota_client_core::ReplayPlayer::load(path)?,
-        bota_proto::SlotId(options.seat),
-        modules,
-        keys,
-        options.hero_selection,
-        |_, _| {},
-    )?;
+    let player = bota_client_core::ReplayPlayer::load(path)?;
+    let slot = bota_proto::SlotId(options.seat);
+    let result = if options.replay_team {
+        bota_lua::native::refeed_fixed_team(player, slot, modules, keys, |_, _| {})?
+    } else {
+        bota_lua::native::refeed(
+            player,
+            slot,
+            modules,
+            keys,
+            options.hero_selection,
+            |_, _| {},
+        )?
+    };
     if let Some(path) = &options.summary {
-        result.statistics.write_atomic(path,keys,serde_json::json!({"winner":format!("{:?}",result.winner),"ticks":result.ticks,"orders":result.orders,"offline":true}))?;
+        result.statistics.write_atomic(
+            path,
+            keys,
+            serde_json::json!({
+                "winner":format!("{:?}",result.winner),"ticks":result.ticks,"orders":result.orders,"seats":result.seats,
+                "aborted":result.aborted.map(|reason| format!("{reason:?}")),"offline":true
+            }),
+        )?;
     }
     println!(
-        "refeed_result ticks={} orders={} script_failures={}",
-        result.ticks, result.orders, result.statistics.script_failures
+        "refeed_result seats={} ticks={} orders={} script_failures={}",
+        result.seats, result.ticks, result.orders, result.statistics.script_failures
     );
     Ok(())
 }
 fn run_live(options: &Options, keys: bota_lua::Keys) -> Result<(), Box<dyn std::error::Error>> {
     let modules = load_modules(&options.scripts, options.runtime.as_deref(), SCRIPT_LIMITS)?;
-    let mut joined = join(options)?;
+    let joined = join(options)?;
     let seats = joined
         .iter()
         .map(|(_, seated)| BotSeat {
@@ -125,18 +141,7 @@ fn run_live(options: &Options, keys: bota_lua::Keys) -> Result<(), Box<dyn std::
     config.statistics = options.summary.is_some();
     config.deterministic = options.hash_keys.is_some() && options.rng_seed.is_some();
     config.think_timeout = Duration::from_millis(options.think_ms);
-    let mut worker = NativeTeam::new(config, modules)?;
-    for (link, seated) in &mut joined {
-        let hero = worker
-            .seats()
-            .iter()
-            .find(|seat| seat.slot == seated.slot)
-            .ok_or("missing selected hero")?
-            .hero;
-        link.send(&ClientMsg::PickHero { hero })?;
-        link.send(&ClientMsg::SetReady(true))?;
-        seated.hero = Some(hero);
-    }
+    let (joined, mut worker) = prepare_team_lobby(config, modules, joined, options.map)?;
     let mut recording = options
         .recording
         .as_ref()
@@ -149,15 +154,38 @@ fn run_live(options: &Options, keys: bota_lua::Keys) -> Result<(), Box<dyn std::
             .as_mut()
             .map(|writer| writer as &mut dyn std::io::Write),
     )?;
-    if let Some(writer) = recording {
+    if let Some(writer) = recording
+        && result.last_tick.is_some()
+    {
         writer.commit()?;
     }
+    report_live(options, keys, &worker, result)
+}
+
+fn report_live(
+    options: &Options,
+    keys: bota_lua::Keys,
+    worker: &NativeTeam,
+    result: TeamOutcome,
+) -> Result<(), Box<dyn std::error::Error>> {
     if let (Some(path), Some(stats)) = (&options.summary, worker.statistics()) {
-        stats.write_atomic(path,keys,serde_json::json!({"retired":result.retired,"orders":result.orders_sent,"seats":result.outcomes.iter().map(|outcome| serde_json::json!({"slot":outcome.slot.0,"winner":format!("{:?}",outcome.winner),"ticks":outcome.ticks})).collect::<Vec<_>>()}))?;
+        let selected: Vec<_> = worker.seats().iter().map(|seat| {
+            serde_json::json!({"slot": seat.slot.0, "hero": bota_core::hero_def(seat.hero).expect("registered hero").key})
+        }).collect();
+        stats.write_atomic(path,keys,serde_json::json!({
+            "retired":result.retired,
+            "orders":result.orders_sent,
+            "last_tick":result.last_tick,
+            "aborted":result.aborted.map(|reason| format!("{reason:?}")),
+            "selected": selected,
+            "seats":result.outcomes.iter().map(|outcome| serde_json::json!({"slot":outcome.slot.0,"winner":format!("{:?}",outcome.winner),"ticks":outcome.ticks})).collect::<Vec<_>>()
+        }))?;
     }
     println!(
-        "match_result seats={} orders={} script_failures={} retired={} script_initializations={} script_hooks={} native_hooks={} suppressed_team_errors={} deadline_ticks={}",
-        result.outcomes.len(),
+        "match_result seats={} last_tick={:?} aborted={:?} orders={} script_failures={} retired={} script_initializations={} script_hooks={} native_hooks={} suppressed_team_errors={} deadline_ticks={}",
+        worker.seats().len(),
+        result.last_tick,
+        result.aborted,
         result.orders_sent,
         result.script_failures,
         result.retired,
@@ -169,18 +197,18 @@ fn run_live(options: &Options, keys: bota_lua::Keys) -> Result<(), Box<dyn std::
     );
     Ok(())
 }
-fn join(
-    options: &Options,
-) -> Result<Vec<(Link, bota_client_core::Seated)>, Box<dyn std::error::Error>> {
-    let credentials = credentials(options.team)?;
-    let mut joined = Vec::new();
-    for credential in credentials {
-        let mut link = Link::connect(&options.address, Duration::from_secs(30))?;
-        let lobby = greet(&mut link, Role::Bot, &credential.name, credential.key)?;
-        joined.push((link, lobby.seated().ok_or("server assigned no seat")?));
-    }
-    Ok(joined)
+
+fn join(options: &Options) -> Result<Vec<(Net, Seated)>, Box<dyn std::error::Error>> {
+    credentials(options.team)?
+        .into_iter()
+        .map(|credential| {
+            let mut link = Net::connect(&options.address)?;
+            let lobby = greet(&mut link, Role::Bot, &credential.name, credential.key)?;
+            Ok((link, lobby.seated().ok_or("server assigned no seat")?))
+        })
+        .collect()
 }
+
 fn options() -> Result<Options, Box<dyn std::error::Error>> {
     options_from(std::env::args_os().skip(1).take(33).collect())
 }
@@ -211,6 +239,13 @@ fn options_from(args: Vec<std::ffi::OsString>) -> Result<Options, Box<dyn std::e
                     _ => return Err("invalid team".into()),
                 }
             }
+            "--map" => {
+                options.map = Some(match pair[1].to_str() {
+                    Some("full") => MapId(0),
+                    Some("solo-mid") => bota_core::MAP2_ID,
+                    _ => return Err("invalid map".into()),
+                })
+            }
             "--hero" => {
                 options.hero = pair[1]
                     .to_str()
@@ -230,6 +265,11 @@ fn options_from(args: Vec<std::ffi::OsString>) -> Result<Options, Box<dyn std::e
     if options.replay.is_some() && options.summary.is_none() {
         return Err("--replay-in requires --summary-json".into());
     }
+    if options.replay_team
+        && (options.replay.is_none() || options.hero_selection != HeroSelection::Fixed)
+    {
+        return Err("--replay-scope team requires --replay-in and --selection fixed".into());
+    }
     if options.scripts.as_os_str().is_empty() {
         return Err("--scripts is required".into());
     }
@@ -241,6 +281,7 @@ fn defaults() -> Options {
         runtime: None,
         address: "127.0.0.1:4455".to_owned(),
         team: Team::Radiant,
+        map: None,
         hero: HeroId::SHADOW_FIEND,
         think_ms: 33,
         hero_selection: HeroSelection::Pack,
@@ -248,6 +289,7 @@ fn defaults() -> Options {
         rng_seed: None,
         summary: None,
         replay: None,
+        replay_team: false,
         recording: None,
         seat: 0,
     }
@@ -270,6 +312,13 @@ fn observation_option(
         "--summary-json" => options.summary = Some(PathBuf::from(&pair[1])),
         "--record-views" => options.recording = Some(PathBuf::from(&pair[1])),
         "--replay-in" => options.replay = Some(PathBuf::from(&pair[1])),
+        "--replay-scope" => {
+            options.replay_team = match pair[1].to_str() {
+                Some("seat") => false,
+                Some("team") => true,
+                _ => return Err("invalid replay scope".into()),
+            }
+        }
         "--seat" => {
             options.seat = pair[1].to_str().ok_or("invalid seat")?.parse()?;
             if options.seat >= 10 {

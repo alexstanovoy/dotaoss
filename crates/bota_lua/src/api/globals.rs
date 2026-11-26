@@ -68,19 +68,15 @@ pub(super) fn install(lua: &mut Lua, state: Shared, _vectors: Vectors) -> Result
                 let value = match name {
                     "DotaTime" | "GameTime" | "RealTime" => {
                         vm.charge_fuel(super::CALL_FUEL)?;
-                        let snapshot = state
-                            .snapshot
-                            .as_ref()
-                            .ok_or_else(|| vm.error("a current view is required"))?;
-                        Value::Number(
-                            (f64::from(snapshot.tick)
-                                - if name == "DotaTime" {
-                                    f64::from(snapshot.horn)
-                                } else {
-                                    0.0
-                                })
-                                / 30.0,
-                        )
+                        let (tick, horn) = if let Some(snapshot) = &state.snapshot {
+                            (snapshot.tick, snapshot.horn)
+                        } else if state.selecting && state.selection_lobby.is_some() {
+                            (state.selection_tick, super::match_metadata::SELECTION_TICKS)
+                        } else {
+                            return Err(vm.error("a current view is required"));
+                        };
+                        let offset = if name == "DotaTime" { horn } else { 0 };
+                        Value::Number((f64::from(tick) - f64::from(offset)) / 30.0)
                     }
                     "GetSelectedHeroName" => {
                         let player = bounded_integer(vm, args, 0, 0, 9)?;
@@ -94,20 +90,24 @@ pub(super) fn install(lua: &mut Lua, state: Shared, _vectors: Vectors) -> Result
                     }
                     "SelectHero" => {
                         let player = bounded_integer(vm, args, 0, 0, 9)?;
+                        vm.charge_fuel(384 + 2 * bota_core::HERO_COUNT as u64)?;
                         let name = string(vm, args, 1)?;
                         let hero = std::str::from_utf8(name)
                             .ok()
                             .and_then(bota_core::hero_by_key);
-                        if state.selecting
-                            && let Some(index) = super::players::selection_index(&state, player)
-                            && state.picks[index].is_none()
-                        {
-                            state.picks[index] = Some(hero.unwrap_or(state.seats[index].hero));
-                        }
+                        super::players::select_hero(&mut state, player, hero);
                         return Ok(0);
                     }
                     "GetTeamMember" => {
                         let index = integer(vm, args, 0)?;
+                        vm.charge_fuel(
+                            super::CALL_FUEL
+                                + state
+                                    .snapshot
+                                    .as_ref()
+                                    .map_or(0, |snapshot| snapshot.players.len())
+                                    as u64,
+                        )?;
                         let id = index
                             .checked_sub(1)
                             .and_then(|index| usize::try_from(index).ok())

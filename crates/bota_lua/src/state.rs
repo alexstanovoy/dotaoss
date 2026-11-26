@@ -496,7 +496,10 @@ pub(crate) struct State {
     pub ability_identities: crate::handles::Identities<super::api::abilities::Identity>,
     pub bots: Vec<BotState>,
     pub selecting: bool,
+    pub selection_tick: u32,
+    pub selection_lobby: Option<crate::api::players::SelectionLobby>,
     pub selection_finished: bool,
+    pub assigned_lanes: [u8; 5],
     pub picks: Vec<Option<HeroId>>,
     pub purchases: Option<super::api::shop::Projection>,
 }
@@ -525,7 +528,10 @@ impl State {
             ability_identities: crate::handles::Identities::new(),
             bots: (0..seats.len()).map(|_| BotState::default()).collect(),
             selecting: false,
+            selection_tick: 0,
+            selection_lobby: None,
             selection_finished: false,
+            assigned_lanes: [0; 5],
             picks: vec![None; seats.len()],
             purchases: None,
         }
@@ -730,22 +736,17 @@ impl State {
         if self.orders.len() + self.pending_action_orders() >= MAX_ORDERS {
             return Err(vm.error("order limit exceeded"));
         }
-        if order.unit.is_none() && !order.queue && self.breaks_once(order.order) {
-            let index = self.bot_index();
-            self.bots[index].pending_once = None;
-            self.bots[index].native_laning = None;
-        }
+        let source = order.unit.or_else(|| self.own_id());
+        let replaces_action = !order.queue && self.breaks_once(source, order.order);
         let index = self.bot_index();
-        if order.unit.is_some_and(|unit| {
-            self.bots[index]
-                .native_courier
-                .is_some_and(|command| command.unit == unit)
-        }) {
-            self.bots[index].native_courier = None;
-        }
-        if !order.queue && self.breaks_once(order.order) {
+        if replaces_action {
+            if order.unit.is_none() {
+                self.bots[index].pending_once = None;
+                self.bots[index].native_laning = None;
+            } else {
+                self.bots[index].native_courier = None;
+            }
             let body = usize::from(order.unit.is_some());
-            let source = order.unit.or_else(|| self.own_id());
             let action = source
                 .and_then(|source| self.unit(source))
                 .and_then(|unit| {
@@ -764,17 +765,15 @@ impl State {
         Ok(())
     }
 
-    fn breaks_once(&self, order: bota_proto::Order) -> bool {
+    fn breaks_once(&self, source: Option<EntityId>, order: bota_proto::Order) -> bool {
         use bota_proto::Order;
         match order {
             Order::Move { .. } | Order::MoveDirection { .. } | Order::Attack { .. } => true,
-            Order::Cast { slot, .. } => self
-                .own_id()
+            Order::Cast { slot, .. } => source
                 .and_then(|id| self.ability_book(id)?.get(usize::from(slot.0)))
                 .and_then(|ability| bota_core::ability_def(ability.id))
                 .is_none_or(|ability| !ability.immediate),
-            Order::Use { slot, .. } => self
-                .own_id()
+            Order::Use { slot, .. } => source
                 .and_then(|id| self.item(id, slot))
                 .and_then(|item| bota_core::item_def(item.id))
                 .is_none_or(|item| !item.immediate),

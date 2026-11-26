@@ -1,12 +1,14 @@
 //! Re-executes recorded seat views without sockets, deadlines or a game simulation.
 use crate::{BotSeat, Keys, LuaTeam, ModuleBank, TeamTurn};
 use bota_client_core::{ClientSession, Ingested, MatchStatic, ReplayPlayer, SessionOptions};
-use bota_proto::{MatchInfo, ServerMsg, SlotId, Team};
+use bota_proto::{AbortReason, MatchInfo, ServerMsg, SlotId, Team};
 use std::io;
 #[derive(Default)]
 pub struct RefeedOutcome {
     pub statistics: crate::statistics::RunStatistics,
     pub winner: Option<Team>,
+    pub aborted: Option<AbortReason>,
+    pub seats: usize,
     pub ticks: u32,
     pub orders: u64,
 }
@@ -15,19 +17,102 @@ struct Refeed {
     host: Option<LuaTeam>,
     modules: Option<ModuleBank>,
     slot: SlotId,
-    keys: Keys,
-    selection: super::HeroSelection,
+    startup: Option<Startup>,
     last: Option<u32>,
     outcome: RefeedOutcome,
 }
+enum Startup {
+    Seat(Keys, super::HeroSelection),
+    FixedTeam(Keys),
+    Team(Box<super::NativeConfig>),
+}
+impl Startup {
+    fn config(self, info: &MatchInfo, pick: &bota_proto::Pick) -> super::NativeConfig {
+        match self {
+            Startup::Seat(keys, selection) => {
+                let mut config = super::NativeConfig::new(
+                    pick.team,
+                    vec![BotSeat {
+                        slot: pick.slot,
+                        hero: pick.hero,
+                    }],
+                    keys,
+                );
+                config.hero_selection = selection;
+                config
+            }
+            Startup::FixedTeam(keys) => {
+                let seats = info
+                    .picks
+                    .iter()
+                    .filter(|row| row.team == pick.team)
+                    .map(|row| BotSeat {
+                        slot: row.slot,
+                        hero: row.hero,
+                    })
+                    .collect();
+                let mut config = super::NativeConfig::new(pick.team, seats, keys);
+                config.hero_selection = super::HeroSelection::Fixed;
+                config
+            }
+            Startup::Team(config) => *config,
+        }
+    }
+}
+
 /// Reads this build's recorded filtered seat views through the existing bounded replay reader.
 /// Fogless recordings cannot reconstruct the facts a seat originally knew and are refused.
 pub fn refeed(
-    mut player: ReplayPlayer,
+    player: ReplayPlayer,
     slot: SlotId,
     modules: ModuleBank,
     keys: Keys,
     selection: super::HeroSelection,
+    orders: impl FnMut(u32, &TeamTurn),
+) -> io::Result<RefeedOutcome> {
+    run(
+        player,
+        slot,
+        modules,
+        Startup::Seat(keys, selection),
+        orders,
+    )
+}
+
+/// Re-executes a team using the recorded view of its deciding seat and the original startup config.
+/// The recording supplies the seat's observations and its local request ledger only.
+pub fn refeed_team(
+    player: ReplayPlayer,
+    slot: SlotId,
+    modules: ModuleBank,
+    config: super::NativeConfig,
+    orders: impl FnMut(u32, &TeamTurn),
+) -> io::Result<RefeedOutcome> {
+    run(
+        player,
+        slot,
+        modules,
+        Startup::Team(Box::new(config)),
+        orders,
+    )
+}
+
+/// Starts all the recorded seat's teammates on the heroes in the public match start.
+pub fn refeed_fixed_team(
+    player: ReplayPlayer,
+    slot: SlotId,
+    modules: ModuleBank,
+    keys: Keys,
+    orders: impl FnMut(u32, &TeamTurn),
+) -> io::Result<RefeedOutcome> {
+    run(player, slot, modules, Startup::FixedTeam(keys), orders)
+}
+
+fn run(
+    mut player: ReplayPlayer,
+    slot: SlotId,
+    modules: ModuleBank,
+    startup: Startup,
     mut orders: impl FnMut(u32, &TeamTurn),
 ) -> io::Result<RefeedOutcome> {
     player.require_current_wire()?;
@@ -36,8 +121,7 @@ pub fn refeed(
         host: None,
         modules: Some(modules),
         slot,
-        keys,
-        selection,
+        startup: Some(startup),
         last: None,
         outcome: Default::default(),
     };
@@ -76,24 +160,28 @@ impl Refeed {
             )
             .map_err(failed)?,
         );
-        let mut config = super::NativeConfig::new(
-            pick.team,
-            vec![BotSeat {
-                slot: self.slot,
-                hero: pick.hero,
-            }],
-            self.keys,
-        );
+        let mut config = self.startup.take().expect("first start").config(info, pick);
+        if config.team != pick.team || !config.seats.iter().any(|seat| seat.slot == self.slot) {
+            return Err(io::Error::other(
+                "the recorded seat does not belong to the Lua team",
+            ));
+        }
         config.statistics = true;
-        config.hero_selection = self.selection;
         let (host, seats) =
             super::worker::build(config, self.modules.take().expect("first start"), None)
                 .map_err(failed)?;
-        if seats[0].hero != pick.hero {
+        if seats.iter().any(|seat| {
+            !info.picks.iter().any(|recorded| {
+                recorded.slot == seat.slot
+                    && recorded.team == pick.team
+                    && recorded.hero == seat.hero
+            })
+        }) {
             return Err(io::Error::other(
                 "script selection differs from recorded seat",
             ));
         }
+        self.outcome.seats = seats.len();
         self.host = Some(host);
         Ok(())
     }
@@ -121,6 +209,7 @@ impl Refeed {
                 self.think(tick, orders)?
             }
             Ingested::Over { winner, .. } => self.outcome.winner = Some(winner),
+            Ingested::Aborted { reason, .. } => self.outcome.aborted = Some(reason),
             _ => {}
         }
         Ok(())
@@ -146,8 +235,18 @@ impl Refeed {
                 .sum::<u64>(),
         );
         // Keep the same local request ledger and predictions as the live sender.
-        for issued in turn.bots.iter().flat_map(|bot| &bot.orders) {
-            session.issue(*issued).map_err(failed)?;
+        for issued in turn
+            .bots
+            .iter()
+            .filter(|bot| bot.slot == self.slot)
+            .flat_map(|bot| &bot.orders)
+        {
+            let missing_body = session.own_hero().is_none()
+                && issued.unit.is_none()
+                && bota_core::order_needs_body(issued.order);
+            if !missing_body && !session.ledger().repeats(*issued) {
+                session.issue(*issued).map_err(failed)?;
+            }
         }
         orders(tick, &turn);
         session.end_turn();

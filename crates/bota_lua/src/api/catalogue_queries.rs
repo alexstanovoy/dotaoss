@@ -11,7 +11,45 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
     register_global(lua, context, "GetHeightLevel", height)?;
     register_global(lua, context, "GetTimeOfDay", time_of_day)?;
     register_unit(lua, context, "GetItemSlotType", slot_type)?;
+    register_global(lua, context, "GetItemComponents", components)?;
     register_global(lua, context, "GetItemStockCount", stock)
+}
+
+fn components(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let length = vm.bytes(vm.arg(args, 0)).map_or(0, |key| key.len());
+    vm.charge_fuel(8 + length as u64 + bota_core::ITEM_COUNT as u64)?;
+    let key = string(vm, args, 0)?;
+    let catalogue = context
+        .state
+        .borrow()
+        .snapshot
+        .as_ref()
+        .map_or(bota_core::Catalogue::FULL, |snapshot| snapshot.catalogue);
+    let item = std::str::from_utf8(key)
+        .ok()
+        .and_then(bota_core::item_by_key)
+        .and_then(|id| catalogue.item(id));
+    let result = vm.new_table()?;
+    let mut index = 0;
+    for recipe in item.into_iter().flat_map(bota_core::ItemDef::recipes) {
+        vm.charge_fuel(16 + 8 * recipe.parts.len() as u64)?;
+        if !recipe
+            .parts
+            .iter()
+            .all(|&part| catalogue.item(part).is_some())
+        {
+            continue;
+        }
+        let parts = vm.new_table()?;
+        for (part_index, &part) in recipe.parts.iter().enumerate() {
+            let name = catalogue.item(part).expect("catalogue component").key;
+            let value = vm.new_string(name.as_bytes())?;
+            vm.raw_set(parts, Value::Number((part_index + 1) as f64), value)?;
+        }
+        index += 1;
+        vm.raw_set(result, Value::Number(f64::from(index)), Value::Table(parts))?;
+    }
+    vm.results(&[Value::Table(result)])
 }
 fn height(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(8)?;
