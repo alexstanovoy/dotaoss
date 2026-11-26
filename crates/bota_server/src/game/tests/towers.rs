@@ -91,7 +91,7 @@ fn every_tier_stands_and_shoots_as_in_seven_forty_one() {
 fn a_fallen_tower_pays_its_side_and_its_striker_and_a_deny_pays_both_sides_half() {
     // Dota 7.42, Tier 1: a fixed last hit of 100 ("Buildings no longer have variable last hit
     // bounties") on top of a 75 team bounty to every hero of the side; a deny pays half of it,
-    // 37, to every seat of both sides (live 6997 Oracle NEON-1037).
+    // 37, to every seat of both sides (Dota 7.42a (build 6997) measurement).
     let range = rules::TOWER_TIER_BOUNTY[0];
     let team = rules::TOWER_TIER_TEAM_BOUNTY[0];
     let (mut world, _) = a_tower_and_three_seats();

@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use bota_core::{facing_towards, kind_def, move_towards, per_tick};
+use bota_core::{facing_towards, move_towards, per_tick};
 use bota_proto::{DamageKind, Fixed, Inflictor, Team, UnitKind, Vec2};
 
 use crate::game::{
@@ -123,7 +123,7 @@ pub fn missile_system(cx: MissileCx<'_>) {
         if next != to {
             continue;
         }
-        let uphill = !shot.pierces && thrown_uphill(&shot, to, stats, kind, ground);
+        let uphill = !shot.pierces && thrown_uphill(&shot, to, stats, ground);
         land(&shot, uphill, team.get(missile).copied(), hits);
         give_up(missile, entities, projectile, transform, team, visibility);
     }
@@ -198,7 +198,6 @@ fn thrown_uphill(
     shot: &Projectile,
     target_pos: Vec2,
     stats: &Table<Stats>,
-    kind: &Table<UnitKind>,
     ground: &Ground,
 ) -> bool {
     let target_tier = ground.tier(target_pos).saturating_add(u8::from(
@@ -206,17 +205,7 @@ fn thrown_uphill(
             .get(shot.target)
             .is_some_and(|s| s.glacier_high_ground),
     ));
-    shot.can_miss_uphill
-        && shot.source.is_some()
-        && !kind.get(shot.target).copied().is_some_and(|target_kind| {
-            kind_def(target_kind).surely_struck
-                || (kind_def(target_kind).structure
-                    && shot
-                        .source
-                        .and_then(|s| kind.get(s).copied())
-                        .is_some_and(|source_kind| kind_def(source_kind).lane_creep))
-        })
-        && target_tier > shot.launch_tier
+    shot.can_miss_uphill && shot.source.is_some() && target_tier > shot.launch_tier
 }
 
 /// Takes a missile out of the air and out of the world.

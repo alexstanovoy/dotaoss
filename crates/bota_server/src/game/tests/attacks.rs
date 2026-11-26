@@ -602,10 +602,10 @@ fn pudge_recovers_from_a_swing_for_1_17_seconds() {
 }
 
 mod siege_tower_integer_loss {
-    //! Valve 6997, Batch 05 stock Tier-1 tower matrix, 12 armor, no Glyph or Backdoor.
-    use crate::game::{Place, UnitOrder, World};
-    use bota_core::{SIEGE_CREEP, TOWERS, UnitDef};
-    use bota_proto::{Fixed, Team, Vec2};
+    //! Dota 7.42a (build 6997) measurement: stock Tier-1 (12 armor) and Tier-2 (16 armor) tower matrix.
+    use crate::game::{Hit, HitEffect, Place, UnitOrder, World};
+    use bota_core::{SIEGE_CREEP, TOWERS, UnitDef, rules};
+    use bota_proto::{DamageKind, Fixed, Team, Vec2};
 
     const fn fixed_siege_roll(damage: i32) -> UnitDef {
         UnitDef {
@@ -701,10 +701,121 @@ mod siege_tower_integer_loss {
             [11, 11, 6]
         );
     }
+
+    #[test]
+    fn tier_two_sixteen_armor_backdoor_and_open_siege_rolls() {
+        let rolls = [35, 36, 40, 46];
+        let open_losses = rolls.map(|roll| {
+            let mut world = World::new();
+            let at = Vec2::from_ints(5000, 5000);
+            let tower = world.spawn_building(
+                &TOWERS[1],
+                Team::Dire,
+                at + Vec2::from_ints(120, 0),
+                Place::Tower { lane: 0, tier: 2 },
+            );
+            let def = match roll {
+                35 => &STOCK_ROLLS[0],
+                36 => &STOCK_ROLLS[1],
+                40 => &STOCK_ROLLS[5],
+                46 => &STOCK_ROLLS[11],
+                _ => unreachable!(),
+            };
+            let creep = world.spawn_creep(def, Team::Radiant, at, 0, 0);
+            world.settle();
+            assert_eq!(world.stats.get(tower).unwrap().armor, Fixed::from_int(16));
+            world.set_target(creep, tower);
+            world.set_order(
+                creep,
+                UnitOrder::Attack {
+                    target: tower,
+                    last_seen: world.transform.get(tower).unwrap().pos,
+                },
+            );
+            let full = world.health.get(tower).unwrap().hp;
+            for _ in 0..90 {
+                world.step();
+                let hp = world.health.get(tower).unwrap().hp;
+                if hp < full {
+                    assert!(
+                        !world.backdoor_on(tower),
+                        "nearby lane creep must clear Tier-2 Backdoor"
+                    );
+                    return (full - hp).to_int();
+                }
+            }
+            panic!("the siege creep never hit Tier-2 tower");
+        });
+        assert_eq!(open_losses, [45, 46, 52, 59]);
+
+        let backdoor_losses = rolls.map(|roll| {
+            let mut world = World::new();
+            let at = Vec2::from_ints(5000, 5000);
+            let tower = world.spawn_building(
+                &TOWERS[1],
+                Team::Dire,
+                at + Vec2::from_ints(120, 0),
+                Place::Tower { lane: 0, tier: 2 },
+            );
+            let siege = world.spawn_creep(
+                &SIEGE_CREEP,
+                Team::Radiant,
+                Vec2::from_ints(12000, 12000),
+                0,
+                0,
+            );
+            world.settle();
+            world.step();
+            assert!(
+                world.backdoor_on(tower),
+                "Tier-2 tower without nearby enemy lane creeps must hold Backdoor"
+            );
+            let full = world.health.get(tower).unwrap().hp;
+            world.hits.push_back(Hit {
+                proc: None,
+                blockable_source_team: None,
+                inflictor: None,
+                source: Some(siege),
+                target: tower,
+                amount: roll,
+                kind: DamageKind::Physical,
+                damage_amp_bp: rules::NOMINAL_BP,
+                attack: true,
+                spell: false,
+                striker: Some(bota_core::Striker::Other),
+                pierces: false,
+                pierces_immunity: false,
+                uphill: false,
+                effect: HitEffect::CreepBuildingAttack { class_pct: 250 },
+                laid: crate::game::Laid::NONE,
+                removal: false,
+                spares: false,
+                reflected: false,
+                riders: crate::game::Riders::NONE,
+                category: crate::game::Category::Plain,
+                no_lifesteal: false,
+                chaos_strike: false,
+                vendetta: None,
+                tidebringer: None,
+            });
+            world.step();
+            let loss = (full - world.health.get(tower).unwrap().hp).to_int();
+            for _ in 0..21 {
+                world.step();
+            }
+            assert_eq!(
+                world.health.get(tower).unwrap().hp,
+                full,
+                "Backdoor-protected Tier-2 tower must mend roll {roll} loss within 0.7s"
+            );
+            loss
+        });
+        assert_eq!(backdoor_losses, [23, 23, 26, 30]);
+    }
 }
 
 mod uphill_release_vs_impact_elevation {
-    //! Live 6997 Oracle Batch 10 VERIF-UPHILL-RELEASE-IMPACT:
+    //! Dota 7.42a (build 6997) measurement:
     //! ranged uphill accuracy compares shooter elevation at release against target elevation at impact.
     use crate::game::{Entity, MatchRng, Modifier, UnitOrder, World, wire_id};
     use bota_core::{ModifierKind, map_of};

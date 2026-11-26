@@ -1051,3 +1051,63 @@ fn travel_boots_two_rejects_an_out_of_world_ally() {
         &mut Vec::new()
     ));
 }
+
+#[test]
+fn travel_boots_two_can_target_ally_under_guardian_angel_and_ally_is_not_hidden() {
+    let mut fixture = HeroTestFixture::new(HeroId::SVEN, 2000);
+    let hero = fixture.hero;
+    let omni = fixture.spawn_seated(2, Team::Radiant, HeroId::OMNIKNIGHT, (1200, 0));
+    fixture.set_level_and_skills(omni, 6, [0, 0, 0, 1]);
+    give_item(&mut fixture.world, hero, ItemId::TRAVEL_BOOTS_2);
+    fixture.world.settle();
+
+    let ult_slot = fixture
+        .world
+        .abilities
+        .get(omni)
+        .and_then(|b| {
+            b.slots
+                .iter()
+                .position(|s| s.id == bota_proto::AbilityId::GUARDIAN_ANGEL)
+        })
+        .expect("Guardian Angel slot") as u8;
+    order_for(
+        &mut fixture.world,
+        2,
+        Order::Cast {
+            slot: bota_proto::AbilitySlot(ult_slot),
+            target: Target::None,
+        },
+    );
+    fixture.step(15);
+
+    assert!(
+        fixture
+            .world
+            .has_effect(omni, bota_proto::EffectId::GUARDIAN_ANGEL),
+        "Guardian Angel must be active on ally"
+    );
+    let stats = fixture.world.stats.get(omni).expect("ally stats");
+    assert!(
+        !fixture.world.is_out_of_world(omni),
+        "Guardian Angel must not mark ally out-of-world"
+    );
+    assert!(!stats.hides, "Guardian Angel must not hide ally");
+    assert!(
+        !stats.invulnerable,
+        "Guardian Angel grants physical immunity, not invulnerability"
+    );
+    assert!(
+        !stats.true_sight_immune,
+        "Guardian Angel must not grant true-sight immunity"
+    );
+    assert!(
+        fixture.world.use_item(
+            hero,
+            bota_proto::TOWN_PORTAL_SLOT,
+            Target::Unit(wire_id(omni)),
+            &mut Vec::new(),
+        ),
+        "Boots of Travel 2 must be able to target an ally under Guardian Angel"
+    );
+}

@@ -1185,18 +1185,13 @@ fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
 }
 
 /// Takes off a unit what only its own side is told: whether a skill point
-/// could go into an ability, its ability cooldowns, levels and costs, which items are marked
+/// could go into an ability, its ability cooldowns, which items are marked
 /// for sale, how long its items wait, and (for opposing-side units) its
 /// exact cast-point ability and countdown.
 fn keep_to_its_side(unit: &mut UnitView) {
     for ability in &mut unit.abilities {
         ability.cooldown_left = 0;
         ability.learnable = None;
-        if unit.team != Team::Neutral {
-            ability.level = 0;
-            ability.mana_cost = 0;
-            ability.range = bota_core::ability_range(ability.id, Default::default());
-        }
     }
     for item in unit.items.iter_mut().flatten().chain(&mut unit.town_portal) {
         item.cooldown_left = 0;

@@ -1435,7 +1435,6 @@ impl World {
         if zone.damage > 0
             && stats.hides
             && !stats.true_sight_immune
-            && !self.shows(zone.team, foe)
             && !self.has_effect(foe, EffectId::DUST_OF_APPEARANCE)
         {
             let amp = self.outgoing_spell_amp_bp(Some(zone.source), DamageKind::Magical);
@@ -1487,7 +1486,7 @@ impl World {
     fn can_receive_smoke(&self, unit: Entity, team: Team) -> bool {
         self.team.get(unit) == Some(&team)
             && self.alive(unit)
-            && (self.is_real_hero(unit)
+            && (self.is_hero(unit)
                 || (self.owner.contains(unit)
                     && self
                         .kind

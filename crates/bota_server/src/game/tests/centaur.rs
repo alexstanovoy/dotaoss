@@ -407,13 +407,15 @@ fn centaur_work_horse_and_hitch_a_ride_cart_and_teardown() {
         "Scepter must grant Hitch a Ride (centaur_mount)"
     );
 
-    // Spawn an allied hero right next to Centaur, plus Dire Lion (Hex) and Tidehunter (Ravage).
+    // Spawn an allied hero right next to Centaur, an unmounted allied positive control,
+    // plus Dire Lion (Hex) and Tidehunter (Ravage).
     let cpos = f.pos(f.hero);
     let ally = f.spawn_seated(2, Team::Radiant, HeroId::LION, (100, 0));
     let dire_lion = f.spawn_seated(3, Team::Dire, HeroId::LION, (250, 0));
     f.set_level_and_skills(dire_lion, 6, [0, 1, 0, 0]);
     let dire_tide = f.spawn_seated(4, Team::Dire, HeroId::TIDEHUNTER, (250, 100));
-    f.set_level_and_skills(dire_tide, 6, [0, 0, 0, 1]);
+    f.set_level_and_skills(dire_tide, 6, [0, 0, 0, 0, 1]);
+    let unmounted = f.spawn_seated(5, Team::Radiant, HeroId::SVEN, (100, 30));
     let foe_pos = f.pos(f.foe);
     let _creep = spawn_creep(&mut f.world, Team::Dire, foe_pos);
 
@@ -437,7 +439,7 @@ fn centaur_work_horse_and_hitch_a_ride_cart_and_teardown() {
     );
     assert!(
         stats_of(&f.world, ally).invulnerable,
-        "Hitch a Ride must grant true invulnerability (NEON-1262)"
+        "Hitch a Ride must grant true invulnerability"
     );
     assert!(
         !f.world.is_out_of_world(ally),
@@ -460,21 +462,12 @@ fn centaur_work_horse_and_hitch_a_ride_cart_and_teardown() {
         "invulnerable cart passenger rejects Hex without starting cooldown"
     );
 
-    // Area damage/disables (Ravage + direct hit) deal 0 damage and do not stun the passenger.
-    let before = f.hp(ally);
-    let ravage_slot = slot_of(&f.world, dire_tide, AbilityId::RAVAGE);
-    f.cast(4, ravage_slot, Target::None);
-    f.world
-        .push_hit(Some(f.foe), ally, 100, bota_proto::DamageKind::Pure, None);
-    f.step(15);
-    assert_eq!(
-        f.hp(ally),
-        before,
-        "invulnerable cart passenger takes 0 damage from Ravage and AoE hits"
-    );
+    // Positive control for Hex: the same Dire Lion lands Hex on the unmounted ally right beside it.
+    f.cast(3, hex_slot, Target::Unit(wire_id(unmounted)));
+    f.step(3);
     assert!(
-        !f.has_effect(ally, EffectId::TIDEHUNTER_RAVAGE),
-        "invulnerable cart passenger is not stunned by Ravage"
+        f.has_effect(unmounted, EffectId::LION_VOODOO),
+        "positive control: Dire Lion Hex must land on unmounted ally"
     );
 
     let dest = Vec2 {
@@ -498,10 +491,37 @@ fn centaur_work_horse_and_hitch_a_ride_cart_and_teardown() {
         },
     );
     f.step(20);
+    assert!(
+        f.pos(f.hero).x < cpos.x,
+        "Centaur must actually move toward destination"
+    );
     let dist_sq = f.pos(ally).distance_squared(f.pos(f.hero));
     assert!(
         dist_sq <= Fixed::from_int(120).squared_raw(),
         "Cart passenger must ignore Move orders and follow Centaur's movement"
+    );
+
+    // Area damage/disables (Ravage + direct hit) deal 0 damage and do not stun the passenger,
+    // while Ravage still damages and stuns Centaur right next to the passenger.
+    let before = f.hp(ally);
+    let hero_before = f.hp(f.hero);
+    let ravage_slot = slot_of(&f.world, dire_tide, AbilityId::RAVAGE);
+    f.cast(4, ravage_slot, Target::None);
+    f.world
+        .push_hit(Some(f.foe), ally, 100, bota_proto::DamageKind::Pure, None);
+    f.step(55);
+    assert_eq!(
+        f.hp(ally),
+        before,
+        "invulnerable cart passenger takes 0 damage from Ravage and AoE hits"
+    );
+    assert!(
+        !f.has_effect(ally, EffectId::TIDEHUNTER_RAVAGE),
+        "invulnerable cart passenger is not stunned by Ravage"
+    );
+    assert!(
+        f.hp(f.hero) < hero_before && f.has_effect(f.hero, EffectId::TIDEHUNTER_RAVAGE),
+        "positive control: Ravage must damage and stun Centaur at the same location"
     );
 
     // Full reset teardown releases cart passenger and clears all Centaur state cleanly.

@@ -540,58 +540,8 @@ impl OrderContext<'_> {
         if familiar_alt {
             return ready;
         }
-        if def.id == bota_proto::AbilityId::GEOMAGNETIC_GRIP
-            && (mark
-                .effects
-                .iter()
-                .any(|effect| effect.id == bota_proto::EffectId::DUEL)
-                || (!allied
-                    && !mark.effects.iter().any(|effect| {
-                        matches!(
-                            effect.id,
-                            bota_proto::EffectId::EARTH_SPIRIT_PETRIFIED
-                                | bota_proto::EffectId::EARTH_SPIRIT_PETRIFIED_ENEMY
-                        )
-                    })))
-        {
-            return Verdict::Illegal(RejectReason::WrongTargetKind);
-        }
-        if def.id == bota_proto::AbilityId::DEATH_PACT {
-            if allied {
-                return if mark
-                    .effects
-                    .iter()
-                    .any(|effect| effect.id == EffectId::CLINKZ_BURNING_ARMY)
-                {
-                    ready
-                } else {
-                    Verdict::Illegal(RejectReason::WrongTargetKind)
-                };
-            }
-            if !kind_def(mark.kind).creep || mark.kind == UnitKind::Roshan {
-                return Verdict::Illegal(RejectReason::WrongTargetKind);
-            }
-        }
-        if def.id == bota_proto::AbilityId::DISMEMBER && allied {
-            let illusion = readiness::illusion(mark);
-            let Some(upgrades) = self.player.upgrades else {
-                return ready.and(Verdict::Unknown(UnknownReason::HiddenState));
-            };
-            if bota_core::shard_ally_dismember(
-                def.id,
-                upgrades.shard,
-                bota_core::AllySwallowTarget {
-                    allied,
-                    self_target: mark.id == body.id,
-                    kind: mark.kind,
-                    alive: mark.hp > 0,
-                    illusion,
-                    invulnerable: mark.statuses.bits & StatusFlags::INVULNERABLE != 0,
-                },
-            ) {
-                return ready;
-            }
-            return Verdict::Illegal(RejectReason::WrongTargetKind);
+        if let Some(verdict) = self.cast_special_unit_target(body, mark, def, allied, ready) {
+            return verdict;
         }
         if (def.at_an_enemy
             && !bota_core::hostile_body(
@@ -643,6 +593,75 @@ impl OrderContext<'_> {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         }
         ready.and(Verdict::Unknown(UnknownReason::HiddenState))
+    }
+
+    fn cast_special_unit_target(
+        &self,
+        body: &UnitView,
+        mark: &UnitView,
+        def: &bota_core::AbilityDef,
+        allied: bool,
+        ready: Verdict,
+    ) -> Option<Verdict> {
+        if def.id == bota_proto::AbilityId::GEOMAGNETIC_GRIP
+            && (mark
+                .effects
+                .iter()
+                .any(|effect| effect.id == bota_proto::EffectId::DUEL)
+                || (!allied
+                    && !mark.effects.iter().any(|effect| {
+                        matches!(
+                            effect.id,
+                            bota_proto::EffectId::EARTH_SPIRIT_PETRIFIED
+                                | bota_proto::EffectId::EARTH_SPIRIT_PETRIFIED_ENEMY
+                        )
+                    })))
+        {
+            return Some(Verdict::Illegal(RejectReason::WrongTargetKind));
+        }
+        if def.id == bota_proto::AbilityId::DEATH_PACT {
+            if allied {
+                return Some(
+                    if mark
+                        .effects
+                        .iter()
+                        .any(|effect| effect.id == EffectId::CLINKZ_BURNING_ARMY)
+                    {
+                        ready
+                    } else {
+                        Verdict::Illegal(RejectReason::WrongTargetKind)
+                    },
+                );
+            }
+            if !kind_def(mark.kind).creep || mark.kind == UnitKind::Roshan {
+                return Some(Verdict::Illegal(RejectReason::WrongTargetKind));
+            }
+        }
+        if def.id == bota_proto::AbilityId::DISMEMBER && allied {
+            let illusion = readiness::illusion(mark);
+            let Some(upgrades) = self.player.upgrades else {
+                return Some(ready.and(Verdict::Unknown(UnknownReason::HiddenState)));
+            };
+            return Some(
+                if bota_core::shard_ally_dismember(
+                    def.id,
+                    upgrades.shard,
+                    bota_core::AllySwallowTarget {
+                        allied,
+                        self_target: mark.id == body.id,
+                        kind: mark.kind,
+                        alive: mark.hp > 0,
+                        illusion,
+                        invulnerable: mark.statuses.bits & StatusFlags::INVULNERABLE != 0,
+                    },
+                ) {
+                    ready
+                } else {
+                    Verdict::Illegal(RejectReason::WrongTargetKind)
+                },
+            );
+        }
+        None
     }
 
     /// Checks admission of [`Order::Use`] for [`ItemSlot::NEUTRAL`] given whether neutral items

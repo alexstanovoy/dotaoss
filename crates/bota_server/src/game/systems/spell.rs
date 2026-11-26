@@ -96,7 +96,7 @@ impl World {
                 direction,
                 rules::units(eggs.distance),
             ));
-            let egg = self.spawn_timed_summon(
+            let egg = self.spawn_timed_summon_with_radius(
                 cast.caster,
                 cast.ability.id(),
                 &bota_core::GROUND_ITEM,
@@ -104,10 +104,8 @@ impl World {
                 ticks_of_ms(eggs.fuse_ms),
                 None,
                 4,
+                Some(radius),
             );
-            let summon = self.timed_summons.last_mut().expect("just spawned egg");
-            debug_assert_eq!(summon.entity, egg);
-            summon.explosion_radius = Some(radius);
             self.level.insert(egg, Level(cast.level));
         }
         true

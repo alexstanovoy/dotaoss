@@ -1,6 +1,6 @@
 //! The hero demo game (Dota's Hero Demo on its own small map) as its one player meets it: an
 //! in-process match of one seat with cheats on, driven by orders and cheats through the order
-//! path. Private enemy ability levels are checked against the full view.
+//! path, every check read from what the seat was sent.
 
 use bota_core::{DEMO_ID, HERO_DEMO_ID, attackable_from, map_of, rules};
 use bota_proto::{
@@ -124,11 +124,6 @@ impl Demo {
 
     fn unit(&self, id: EntityId) -> &UnitView {
         self.view().unit(id).expect("the unit is seen")
-    }
-
-    fn full_unit(&self, id: EntityId) -> UnitView {
-        let entity = self.local.entity_named(0, id).expect("known unit");
-        super::support::shown(self.local.world(), None, entity)
     }
 
     fn run(&mut self, ticks: u32) {
@@ -444,11 +439,10 @@ fn a_player_levels_an_enemy_hero_and_learns_unlearns_and_maxes_its_abilities() {
         },
     );
     assert_eq!(
-        learned(&demo.full_unit(pudge))[0],
+        learned(demo.unit(pudge))[0],
         1,
         "a point learned its first ability"
     );
-    assert!(learned(demo.unit(pudge)).iter().all(|&level| level == 0));
     demo.cheat_at(
         pudge,
         Cheat::Levels {
@@ -464,17 +458,15 @@ fn a_player_levels_an_enemy_hero_and_learns_unlearns_and_maxes_its_abilities() {
         .map(|ability| ability.max_level)
         .collect();
     assert_eq!(
-        learned(&demo.full_unit(pudge)),
+        learned(demo.unit(pudge)),
         maxed,
         "LEVEL MAX learned everything"
     );
     demo.cheat_at(pudge, Cheat::UnlearnAbilities);
     assert!(
-        learned(&demo.full_unit(pudge))
-            .iter()
-            .all(|level| *level == 0),
+        learned(demo.unit(pudge)).iter().all(|level| *level == 0),
         "every point came back: {:?}",
-        learned(&demo.full_unit(pudge))
+        learned(demo.unit(pudge))
     );
     assert_eq!(
         demo.row_of(pudge).level,
@@ -488,7 +480,7 @@ fn a_player_levels_an_enemy_hero_and_learns_unlearns_and_maxes_its_abilities() {
         },
     );
     assert_eq!(
-        learned(&demo.full_unit(pudge))[3],
+        learned(demo.unit(pudge))[3],
         1,
         "the points are there to spend again"
     );
@@ -2625,7 +2617,7 @@ fn level_max_takes_the_attribute_bonus_to_its_last_level_for_pudge_and_shadow_fi
 fn a_learn_ability_cheat_raises_one_ability_of_the_selected_enemy_without_a_point() {
     let mut demo = Demo::on(HERO_DEMO_ID);
     let enemy = demo.spawn_enemy(HeroId::PUDGE);
-    let level_of = |demo: &Demo, slot: usize| demo.full_unit(enemy).abilities[slot].level;
+    let level_of = |demo: &Demo, slot: usize| demo.unit(enemy).abilities[slot].level;
     assert_eq!(demo.unit(enemy).level, 1, "a hero of the first level");
     assert_eq!(level_of(&demo, 0), 0);
     let max = demo.unit(enemy).abilities[0].max_level;

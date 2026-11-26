@@ -176,11 +176,11 @@ impl ModFlags {
     pub const UNBOUNDED_SPEED: Self = Self(1 << 20);
     pub const PHYSICAL_IMMUNE: Self = Self(1 << 21);
     pub const VISIBLE_OUT_OF_WORLD: Self = Self(1 << 22);
-    pub const OUT_OF_WORLD: Self = Self(1 << 21);
-    pub const UNTARGETABLE: Self = Self(1 << 26);
     pub const TREE_WALKING: Self = Self(1 << 23);
     pub const DAMAGE_IMMUNE: Self = Self(1 << 24);
     pub const TRUE_SIGHT_IMMUNE: Self = Self(1 << 25);
+    pub const OUT_OF_WORLD: Self = Self(1 << 26);
+    pub const UNTARGETABLE: Self = Self(1 << 27);
 
     #[must_use]
     pub const fn and(self, other: Self) -> Self {

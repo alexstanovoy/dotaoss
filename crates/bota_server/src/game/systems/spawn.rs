@@ -737,6 +737,31 @@ impl World {
         fixed_hits: Option<u16>,
         owner_cap: usize,
     ) -> Entity {
+        self.spawn_timed_summon_with_radius(
+            owner,
+            ability,
+            def,
+            pos,
+            duration_ticks,
+            fixed_hits,
+            owner_cap,
+            None,
+        )
+    }
+
+    /// Variant of [`Self::spawn_timed_summon`] that captures an explosion radius on creation.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn spawn_timed_summon_with_radius(
+        &mut self,
+        owner: Entity,
+        ability: AbilityId,
+        def: &'static UnitDef,
+        pos: Vec2,
+        duration_ticks: u32,
+        fixed_hits: Option<u16>,
+        owner_cap: usize,
+        explosion_radius: Option<Fixed>,
+    ) -> Entity {
         let mut existing = std::mem::take(&mut self.timed_summons.0);
         existing.retain(|s| self.alive(s.entity));
         self.timed_summons.0 = existing;
@@ -805,7 +830,7 @@ impl World {
             owner,
             ability,
             fixed_hits: fixed_hits.filter(|&h| h > 0),
-            explosion_radius: None,
+            explosion_radius,
         });
         self.refresh_stats_of(entity);
         self.fill_pools(entity);

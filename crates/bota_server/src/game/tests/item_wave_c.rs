@@ -1712,7 +1712,7 @@ fn silver_edge_break_duration_ignores_held_and_crafted_curio() {
 }
 
 #[test]
-fn smoke_reaches_player_controlled_creeps_in_the_initial_cast_and_spread() {
+fn smoke_reaches_player_controlled_creeps_and_hero_illusions_in_the_initial_cast_and_spread() {
     let (mut world, user, _) = two_heroes(HeroId::LION, Team::Radiant, HeroId::SVEN, 200);
     let mut summon = |x, player_owned| {
         let creep = world.spawn_unit(
@@ -1728,15 +1728,30 @@ fn smoke_reaches_player_controlled_creeps_in_the_initial_cast_and_spread() {
     let near = summon(5300, true);
     let far = summon(6600, true);
     let lane = summon(5400, false);
+    world.make_rune_illusions(user);
+    let illusions: Vec<Entity> = world
+        .entities
+        .iter()
+        .filter(|&e| world.illusion.get(e).is_some_and(|i| i.of == user))
+        .collect();
+    assert_eq!(illusions.len(), 2);
+    let near_ill = illusions[0];
+    let far_ill = illusions[1];
+    world.transform.get_mut(near_ill).expect("ill").pos = Vec2::from_ints(5250, 5000);
+    world.transform.get_mut(far_ill).expect("ill").pos = Vec2::from_ints(6650, 5000);
     hand_item(&mut world, user, ItemId::SMOKE_OF_DECEIT, 1);
     world.settle();
     assert!(world.use_item(user, 0, Target::None, &mut Vec::new()));
     assert!(world.has_effect(near, EffectId::RUNE_DISGUISE));
+    assert!(world.has_effect(near_ill, EffectId::RUNE_DISGUISE));
     assert!(!world.has_effect(far, EffectId::RUNE_DISGUISE));
+    assert!(!world.has_effect(far_ill, EffectId::RUNE_DISGUISE));
     assert!(!world.has_effect(lane, EffectId::RUNE_DISGUISE));
     world.transform.get_mut(far).expect("creep").pos = Vec2::from_ints(5490, 5000);
+    world.transform.get_mut(far_ill).expect("ill").pos = Vec2::from_ints(5500, 5000);
     world.step();
     assert!(world.has_effect(far, EffectId::RUNE_DISGUISE));
+    assert!(world.has_effect(far_ill, EffectId::RUNE_DISGUISE));
 }
 
 #[test]
@@ -1871,5 +1886,42 @@ fn dust_applies_reveal_modifier_to_visible_enemy_without_damage_or_breaking_salv
             .and_then(|b| b.slots[1])
             .is_some_and(|s| s.cooldown > 0),
         "invisible enemy Blink Dagger is put on 3.0s damage lock"
+    );
+}
+
+#[test]
+fn dust_damages_invisible_enemy_already_revealed_by_sentry_ward() {
+    let (mut world, seeker, stealth) = two_heroes(HeroId::SVEN, Team::Dire, HeroId::LION, 400);
+    let seeker_team = *world.team.get(seeker).expect("seeker team");
+    let stealth_pos = world.pos(stealth).expect("stealth pos");
+    world.spawn_ward(
+        &bota_core::SENTRY_WARD,
+        (seeker_team, stealth_pos + Vec2::from_ints(100, 0)),
+        10_000,
+        (Some(seeker), None),
+    );
+    hand_item(&mut world, seeker, ItemId::DUST_OF_APPEARANCE, 1);
+    hand_item(&mut world, stealth, ItemId::SHADOW_BLADE, 0);
+    give_mana(&mut world, stealth, 500);
+    world.settle();
+
+    assert!(world.use_item(stealth, 0, Target::None, &mut Vec::new()));
+    step_ticks(&mut world, 12);
+    assert!(
+        world.stats.get(stealth).expect("stats").hides,
+        "enemy must be in invisible state"
+    );
+    assert!(
+        world.shows(seeker_team, stealth),
+        "enemy must already be seen by seeker's Sentry Ward"
+    );
+
+    let hp_before = world.health.get(stealth).expect("hp").hp.to_int();
+    assert!(world.use_item(seeker, 0, Target::None, &mut Vec::new()));
+    world.step();
+    assert!(world.has_effect(stealth, EffectId::DUST_OF_APPEARANCE));
+    assert!(
+        world.health.get(stealth).expect("hp").hp.to_int() < hp_before,
+        "invisible enemy already revealed by Sentry Ward must still take Dust damage"
     );
 }

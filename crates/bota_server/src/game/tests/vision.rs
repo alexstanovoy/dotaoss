@@ -1675,7 +1675,7 @@ fn the_fall_of_an_ancient_lifts_the_fog_for_both_sides_on_the_full_map_and_in_so
 }
 
 #[test]
-fn enemy_ability_level_cooldown_and_mana_cost_stay_with_its_side() {
+fn enemy_ability_cooldown_and_cheat_mana_cost_rate_stay_with_its_side() {
     let mut world = World::new();
     world.cheats = true;
     seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(1000, 1000));
@@ -1724,11 +1724,17 @@ fn enemy_ability_level_cooldown_and_mana_cost_stay_with_its_side() {
         );
     }
     assert_eq!(
+        foe.abilities[0].level, 1,
+        "enemy ability level must remain public"
+    );
+    assert_eq!(
         foe.abilities[0].cooldown_left, 0,
         "enemy ability cooldown_left must be zeroed"
     );
-    assert_eq!(foe.abilities[0].level, 0);
-    assert_eq!(foe.abilities[0].mana_cost, 0);
+    assert_eq!(
+        foe.abilities[0].mana_cost, base_cost,
+        "enemy ability mana_cost must not leak hidden cheat mana_cost_rate_bp"
+    );
 }
 
 #[test]

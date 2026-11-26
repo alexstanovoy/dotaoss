@@ -1577,7 +1577,7 @@ fn thunderhide_slam_slows_heroes_and_creeps_for_sixty_ticks() {
 }
 
 mod doom_egg_radius_snapshots_at_lay {
-    //! Valve 6997 Batch 07 ASTRA-317: the +40 Chasm Stone radius is captured when eggs are laid.
+    //! Dota 7.42a (build 6997) measurement: the +40 Chasm Stone radius is captured when eggs are laid.
     use crate::game::{Entity, ItemStack, World};
     use bota_core::{MELEE_CREEP, NeutralAbility, UnitDef};
     use bota_proto::{Fixed, HeroId, ItemId, SlotId, Target, Team, Vec2};
