@@ -47,9 +47,9 @@ fn modules_share_one_team_cache_while_dofile_is_uncached_and_scopes_survive_gc()
                 ScriptKind::Takeover,
                 "module_scope",
                 br#"
-                local shared = require(GetScriptDirectory()..'/shared')
+                local shared = require('team/shared')
                 function Think()
-                    assert(shared == require('bots/shared'))
+                    assert(shared == require('team/shared'))
                     local count = shared.next()
                     local loaded = dofile('bots/uncached')
                     collectgarbage()
@@ -120,4 +120,149 @@ fn module_bank_rejects_traversal_and_source_resource_overflows() {
             .to_string()
             .contains("total module source limit")
     );
+}
+
+#[test]
+fn importing_a_bot_transitively_binds_the_module_to_the_active_seat() {
+    let (_, sessions) = support::local(&[Team::Radiant, Team::Dire, Team::Radiant]);
+    let seats = [0, 2].map(|slot| BotSeat {
+        slot: SlotId(slot),
+        hero: HeroId::SHADOW_FIEND,
+    });
+    let mut lua = LuaTeam::new(
+        Team::Radiant,
+        &seats,
+        Limits::DEFAULT,
+        Keys {
+            hash: [17, 19],
+            random: 23,
+        },
+    )
+    .unwrap();
+    let mut bank = ModuleBank::new(Limits::DEFAULT);
+    bank.insert("capture", b"return GetBot()").unwrap();
+    bank.insert("nested", b"return {bot=require('capture')}")
+        .unwrap();
+    lua.set_modules(bank).unwrap();
+    for seat in seats {
+        lua.add_script(
+            seat.slot,
+            ScriptKind::Takeover,
+            "scoped",
+            br#"
+            local nested = require('bots/nested')
+            local builtins = require('game/botsinit')
+            local exports = builtins.CreateGeneric()
+            function Think()
+                assert(nested.bot == GetBot() and nested == require('nested'))
+                assert(io == nil and os == nil)
+                assert(builtins.InitGenericMode({}, {marker=17}).marker == 17)
+                assert(builtins.InitGenericAbilityItemUsage({}, {marker=29}).marker == 29)
+            end
+            return exports
+        "#,
+        )
+        .unwrap();
+    }
+    lua.set_gc_stress(GcStress::Incremental);
+    let turn = lua.think(&sessions[0]).unwrap();
+    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+}
+
+#[test]
+fn module_scope_rejects_traversal_before_resolving_dotted_names() {
+    let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let mut lua = support::seat_team(
+        Team::Radiant,
+        SlotId(0),
+        HeroId::SHADOW_FIEND,
+        Limits::DEFAULT,
+        Keys {
+            hash: [17, 19],
+            random: 23,
+        },
+    );
+    let mut bank = ModuleBank::new(Limits::DEFAULT);
+    bank.insert("sub/value", b"return 17").unwrap();
+    lua.set_modules(bank).unwrap();
+    lua.add_script(SlotId(0), ScriptKind::Takeover, "names", br#"
+        function Think()
+            assert(require('bots.sub.value') == 17)
+            assert(dofile('bots/sub/value.lua') == 17)
+            for _,name in ipairs({'../sub/value', '/bots/sub/value','bots/sub/../../sub/value','bots\\sub\\value'}) do
+                assert(not pcall(require,name) and not pcall(dofile,name))
+            end
+        end
+    "#).unwrap();
+    let turn = lua.think(&sessions[0]).unwrap();
+    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+}
+
+#[test]
+fn chat_delivery_replaces_a_seat_callback_and_bounds_its_filtered_input() {
+    use bota_client_core::Lobby;
+    use bota_proto::{Audience, Body, Heard, Line, LobbySlot, MapId, Speaker};
+    let mut lua = support::seat_team(
+        Team::Radiant,
+        SlotId(0),
+        HeroId::SHADOW_FIEND,
+        Limits::DEFAULT,
+        Keys {
+            hash: [17, 19],
+            random: 23,
+        },
+    );
+    let keys = [HeroId::SHADOW_FIEND, HeroId::AXE];
+    let lobby = Lobby {
+        slots: [Team::Radiant, Team::Dire]
+            .into_iter()
+            .enumerate()
+            .map(|(i, team)| LobbySlot {
+                slot: SlotId(i as u8),
+                team,
+                name: String::new(),
+                role: None,
+                hero: None,
+                ready: false,
+            })
+            .collect(),
+        heroes: keys.to_vec(),
+        same_heroes: false,
+        ..Lobby::default()
+    };
+    lua.set_selection_lobby(MapId(0), &lobby).unwrap();
+    lua.add_script(SlotId(0), ScriptKind::HeroSelection, "chat", br#"
+        local count = 0
+        function Think()
+            if count == 0 then
+                InstallChatCallback(function() error('replacement failed') end)
+                InstallChatCallback(function(line)
+                    count = count+1
+                    assert(line.player_id == 0 and line.team_only and line.string == tostring(count))
+                end)
+            else
+                assert(count == 7)
+                SelectHero(0, 'npc_dota_hero_axe')
+            end
+        end
+    "#).unwrap();
+    let line = |slot, text: String| Heard {
+        tick: None,
+        from: Speaker::Seat(SlotId(slot)),
+        line: Line {
+            to: Audience::Team,
+            body: Body::Text(text),
+        },
+    };
+    assert!(!lua.queue_chat(&line(0, "disabled".to_owned())));
+    lua.enable_chat_callbacks().unwrap();
+    assert!(lua.select_heroes(0).unwrap().failures.is_empty());
+    for number in 1..=7 {
+        assert!(lua.queue_chat(&line(0, number.to_string())));
+    }
+    assert!(lua.queue_chat(&line(1, "wrong side".to_owned())));
+    assert!(!lua.queue_chat(&line(0, "overflow".to_owned())));
+    let turn = lua.select_heroes(1).unwrap();
+    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    assert_eq!(turn.seats[0].hero, HeroId::AXE);
 }

@@ -63,6 +63,7 @@ fn a_discarded_courier_turn_retries_its_unpublished_request() {
         deadline_ticks: 0,
         discard_previous: false,
         statistics: None,
+        draft: None,
     };
     assert!(matches!(
         native.think(&sessions[0]),
@@ -128,6 +129,7 @@ fn lifecycle_drop_returns_before_an_inflight_worker_is_released() {
         deadline_ticks: 0,
         discard_previous: false,
         statistics: None,
+        draft: None,
     };
     let (returned, dropped) = mpsc::channel();
     let caller = thread::spawn(move || {
@@ -239,6 +241,7 @@ fn one_late_reply_is_discarded_without_retiring_the_worker() {
         deadline_ticks: 0,
         discard_previous: false,
         statistics: None,
+        draft: None,
     };
     let first = native.think(&sessions[0]);
     let active = !native.retired();
@@ -326,6 +329,7 @@ fn consecutive_late_ticks_retire_a_still_busy_worker_without_queueing_more_work(
         deadline_ticks: 0,
         discard_previous: false,
         statistics: None,
+        draft: None,
     };
     let mut retired = Vec::new();
     for _ in 0..3 {
@@ -425,6 +429,7 @@ fn a_discarded_completion_turn_requeues_stop_until_a_turn_is_accepted() {
         deadline_ticks: 0,
         discard_previous: false,
         statistics: None,
+        draft: None,
     };
     let mut waiting = Some(waiting);
     let mut late_completion = false;

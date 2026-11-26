@@ -1,9 +1,13 @@
 //! Bounded source storage. Scripts see logical module names; loading performs no I/O.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
-use luagee::{Limits, Loader, ModuleName};
+use luagee::{Args, Limits, Loader, Lua, LuaError, ModuleName, Value, Vm};
+
+mod prepared;
 
 use crate::BindingError;
 
@@ -20,6 +24,7 @@ pub struct ModuleBank {
     source_bytes: usize,
     max_source: usize,
     retained_bytes: usize,
+    prepare: bool,
 }
 
 impl ModuleBank {
@@ -31,7 +36,13 @@ impl ModuleBank {
             source_bytes: 0,
             max_source: 0,
             retained_bytes: BANK_OVERHEAD,
+            prepare: false,
         }
+    }
+
+    #[cfg(feature = "native")]
+    pub(crate) fn prepare_sources(&mut self) {
+        self.prepare = true;
     }
 
     /// Supplies trusted local model timing before scripts start. No script can change it.
@@ -173,6 +184,7 @@ impl ModuleBank {
             sources: self.sources,
             activity_profiles: Arc::new(self.activity_profiles),
             retained_bytes,
+            prepare: self.prepare,
         }))
     }
 }
@@ -182,11 +194,15 @@ pub(crate) struct Sources {
     sources: BTreeMap<String, Vec<u8>>,
     pub activity_profiles: Arc<BTreeMap<String, bota_client_core::ActivityProfile>>,
     pub retained_bytes: usize,
+    pub prepare: bool,
 }
 
 impl Sources {
     pub fn get(&self, name: &str) -> Option<&[u8]> {
-        self.sources.get(name).map(Vec::as_slice)
+        self.sources
+            .get(name)
+            .map(Vec::as_slice)
+            .or_else(|| (name == "game/botsinit").then_some(include_bytes!("runtime/botsinit.lua")))
     }
 }
 
@@ -194,15 +210,122 @@ pub(crate) struct MemoryLoader(pub Arc<Sources>);
 
 impl Loader for MemoryLoader {
     fn load(&mut self, module: &ModuleName) -> Option<Vec<u8>> {
-        self.0.get(&key(module)).map(<[u8]>::to_vec)
+        let path = module.to_string();
+        self.0.get(unscoped(&path)).map(<[u8]>::to_vec)
+    }
+}
+
+fn unscoped(path: &str) -> &str {
+    match path.split_once('/') {
+        Some((scope, name)) if scope.starts_with("_seat") => name,
+        _ => path,
     }
 }
 
 fn key(module: &ModuleName) -> String {
-    let name = module.to_string();
+    key_str(&module.to_string())
+}
+
+fn key_str(name: &str) -> String {
     if name.starts_with("bots/") || name.starts_with("game/") {
-        name
+        name.to_owned()
     } else {
         format!("bots/{name}")
+    }
+}
+
+// Scope sent to Luagee as part of its memoization key. The interpreter continues
+// to meter actual loads, compile work, executed instructions and cache memory.
+#[derive(Default, Clone)]
+pub(crate) struct ModuleScope(Rc<Cell<Option<u8>>>);
+
+impl ModuleScope {
+    pub(crate) fn set(&self, slot: Option<bota_proto::SlotId>) {
+        self.0.set(slot.map(|slot| slot.0));
+    }
+
+    pub(crate) fn install(&self, lua: &mut Lua, sources: Arc<Sources>) -> Result<(), BindingError> {
+        let prepared = if sources.prepare {
+            Some(prepared::Prepared::new(lua, &sources)?)
+        } else {
+            lua.set_loader(MemoryLoader(sources));
+            None
+        };
+        for name in ["require", "dofile"] {
+            let raw = lua.global(name)?;
+            lua.pin(raw)?;
+            let scope = self.clone();
+            let prepared = prepared.clone();
+            let scoped = lua.function(
+                name,
+                Rc::new(move |vm, args| {
+                    scope.load(vm, args, raw, name == "require", prepared.as_ref())
+                }),
+            )?;
+            lua.set_global(name, scoped)?;
+        }
+        Ok(())
+    }
+
+    fn load(
+        &self,
+        vm: &mut Vm,
+        args: Args,
+        raw: Value,
+        cached: bool,
+        prepared: Option<&prepared::Prepared>,
+    ) -> Result<usize, LuaError> {
+        let original = vm.arg(args, 0);
+        let Some(length) = vm.bytes(original).map(<[u8]>::len) else {
+            return Err(vm.arg_error(args, 0, "module name expected"));
+        };
+        if length > ModuleName::MAX_LENGTH {
+            return Err(vm.arg_error(args, 0, "module name is too long"));
+        }
+        vm.charge_fuel(1 + length as u64 / 8)?;
+        let bytes = vm.bytes(original).expect("same script string");
+        let Ok(text) = std::str::from_utf8(bytes) else {
+            return Err(vm.arg_error(args, 0, "invalid module name"));
+        };
+        let text = text.strip_suffix(".lua").unwrap_or(text);
+        let name = match text.parse::<ModuleName>() {
+            Ok(name) => name,
+            Err(error) => return Err(vm.error(format!("bad module name: {error}"))),
+        };
+        if cached && matches!(text, "_G" | "package") {
+            let result = vm.call(raw, &[original])?;
+            return vm.results(&result);
+        }
+        let normalized = if cached {
+            name.to_string().replace('.', "/")
+        } else {
+            name.to_string()
+        };
+        let normalized = normalized
+            .parse::<ModuleName>()
+            .map_err(|error| vm.error(format!("bad module name: {error}")))?;
+        let normalized = normalized.to_string();
+        let shared = normalized.starts_with("team/") || normalized.starts_with("game/");
+        let canonical = normalized
+            .strip_prefix("team/")
+            .map_or_else(|| key_str(&normalized), |name| format!("bots/{name}"));
+        let old = self.0.get();
+        let path = if let Some(slot) = old.filter(|_| !shared && cached) {
+            format!("_seat{slot}/{canonical}")
+        } else {
+            canonical
+        };
+        let canonical = vm.new_string(unscoped(&path).as_bytes())?;
+        let path = vm.new_string(path.as_bytes())?;
+        if shared {
+            self.0.set(None);
+        }
+        let result = if let Some(prepared) = prepared {
+            prepared.load(vm, raw, cached, canonical, path)
+        } else {
+            vm.call(raw, &[path])
+        };
+        self.0.set(old);
+        vm.results(&result?)
     }
 }

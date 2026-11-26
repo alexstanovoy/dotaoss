@@ -6,6 +6,7 @@ mod courier;
 mod economy;
 mod items;
 mod laning;
+mod workshop;
 const COMMAND_RETRY_TICKS: u32 = bota_core::rules::TICKS_PER_SECOND;
 pub(crate) use auxiliary::{AuxiliaryHook, install as install_auxiliary};
 pub(crate) use laning::Movement as LaningMovement;
@@ -58,6 +59,17 @@ fn context(state: &State) -> Option<(&Snapshot, &UnitView)> {
         .then_some((snapshot, own))
 }
 
+fn busy(state: &State, own: &UnitView) -> bool {
+    !state.orders.is_empty()
+        || !own.queue.is_empty()
+        || own.statuses.bits
+            & (StatusFlags::STUNNED
+                | StatusFlags::FEARED
+                | StatusFlags::CASTING
+                | StatusFlags::CHANNELLING)
+            != 0
+}
+
 fn supported(snapshot: &Snapshot) -> bool {
     snapshot.map.id == bota_core::MAP2_ID
         && snapshot.players.len() == 2
@@ -84,6 +96,14 @@ fn callback(vm: &mut Vm, shared: &Shared, mode: &str, thinking: bool) -> Result<
         return vm.results(&[Value::Number(0.0)]);
     }
     let mut state = shared.borrow_mut();
+    if state.workshop_layout
+        && state
+            .snapshot
+            .as_ref()
+            .is_some_and(|view| view.map.id == bota_proto::MapId(0))
+    {
+        return workshop::lane(vm, &mut state, mode, thinking);
+    }
     let Some((snapshot, own)) = context(&state) else {
         return vm.results(&[Value::Number(0.0)]);
     };
@@ -92,15 +112,7 @@ fn callback(vm: &mut Vm, shared: &Shared, mode: &str, thinking: bool) -> Result<
     if !thinking {
         return vm.results(&[Value::Number(desire(&state, snapshot, own, mode))]);
     }
-    if !state.orders.is_empty()
-        || !own.queue.is_empty()
-        || own.statuses.bits
-            & (StatusFlags::STUNNED
-                | StatusFlags::FEARED
-                | StatusFlags::CASTING
-                | StatusFlags::CHANNELLING)
-            != 0
-    {
+    if busy(&state, own) {
         return Ok(0);
     }
     if pregame && let Some(target) = laning::pregame_target(vm, snapshot, own)? {

@@ -18,12 +18,13 @@ mod guard_tests;
 
 pub(crate) mod abilities;
 mod ability_extras;
+mod ability_metadata;
 mod activities;
 mod additional_actions;
 mod bot_controller;
 mod buyback;
 mod catalogue_queries;
-mod chat;
+pub(crate) mod chat;
 mod constants;
 pub(crate) mod context;
 mod damage_history;
@@ -44,6 +45,7 @@ mod patterns;
 pub(crate) mod players;
 mod projectiles;
 mod queries;
+pub(crate) mod runes;
 pub(crate) mod shop;
 mod structures;
 mod trees;
@@ -54,6 +56,10 @@ mod unit_names;
 mod unit_queries;
 mod unit_state;
 mod unit_statistics;
+mod workshop_compat;
+mod workshop_queries;
+#[cfg(test)]
+mod workshop_tests;
 
 pub(crate) type Shared = Rc<RefCell<State>>;
 
@@ -123,43 +129,55 @@ pub(crate) fn install(lua: &mut Lua, state: Shared, vectors: Vectors) -> Result<
         state: state.clone(),
         vectors,
     };
-    patterns::install(lua, &context)?;
-    environment::install(lua, &context)?;
-    bot_controller::install(lua, &context)?;
-    direction_stability::install(lua, &context)?;
-    catalogue_queries::install(lua, &context)?;
-    chat::install(lua, &context)?;
-    additional_actions::install(lua, &context)?;
-    trees::install(lua, &context)?;
-    distances::install(lua, &context)?;
-    damage_history::install(lua, &context)?;
-    estimates::install(lua, &context)?;
-    activities::install(lua, &context)?;
-    projectiles::install(lua, &context)?;
-    globals::install(lua, state.clone(), vectors)?;
-    lane_desires::install(lua, &context)?;
-    lane_front::install(lua, &context)?;
-    match_metadata::install(lua, &context)?;
-    math_queries::install(lua, &context)?;
-    structures::install(lua, &context)?;
-    players::install(lua, &context)?;
-    unit_lists::install(lua, &context)?;
-    unit_statistics::install(lua, &context)?;
-    unit_state::install(lua, &context)?;
-    unit_queries::install(lua, &context)?;
-    modifiers::install(lua, &context)?;
-    queries::install(lua, methods, state.clone(), vectors)?;
+    install_queries(lua, &context, methods)?;
     abilities::install(lua, methods, state.clone())?;
     ability_extras::install(lua, &context)?;
+    ability_metadata::install(lua, &context)?;
+    workshop_queries::install(lua, &context)?;
+    workshop_compat::install(lua, &context)?;
+    runes::install(lua, &context)?;
     shop::install(lua, &context)?;
     item_queries::install(lua, &context)?;
     glyph::install(lua, &context)?;
     buyback::install(lua, &context)?;
     install_unit_reads(lua, methods, state.clone())?;
     install_bot_state(lua, methods, state.clone())?;
-    install_actions(lua, methods, state, vectors)?;
+    install_actions(lua, methods, state)?;
     constants::install(lua)?;
     Ok(())
+}
+
+fn install_queries(
+    lua: &mut Lua,
+    context: &context::ApiContext,
+    methods: TableId,
+) -> Result<(), BindingError> {
+    patterns::install(lua, context)?;
+    environment::install(lua, context)?;
+    bot_controller::install(lua, context)?;
+    direction_stability::install(lua, context)?;
+    catalogue_queries::install(lua, context)?;
+    chat::install(lua, context)?;
+    additional_actions::install(lua, context)?;
+    trees::install(lua, context)?;
+    distances::install(lua, context)?;
+    damage_history::install(lua, context)?;
+    estimates::install(lua, context)?;
+    activities::install(lua, context)?;
+    projectiles::install(lua, context)?;
+    globals::install(lua, context.state.clone(), context.vectors)?;
+    lane_desires::install(lua, context)?;
+    lane_front::install(lua, context)?;
+    match_metadata::install(lua, context)?;
+    math_queries::install(lua, context)?;
+    structures::install(lua, context)?;
+    players::install(lua, context)?;
+    unit_lists::install(lua, context)?;
+    unit_statistics::install(lua, context)?;
+    unit_state::install(lua, context)?;
+    unit_queries::install(lua, context)?;
+    modifiers::install(lua, context)?;
+    queries::install(lua, methods, context.state.clone(), context.vectors)
 }
 
 fn team_number(team: Team) -> f64 {
@@ -253,12 +271,8 @@ fn install_unit_reads(lua: &mut Lua, methods: TableId, state: Shared) -> Result<
     Ok(())
 }
 
-fn install_actions(
-    lua: &mut Lua,
-    methods: TableId,
-    state: Shared,
-    _vectors: Vectors,
-) -> Result<(), BindingError> {
+fn install_actions(lua: &mut Lua, methods: TableId, state: Shared) -> Result<(), BindingError> {
+    use bota_client_core::bot_actions::BotActionMode;
     for name in [
         "Action_AttackMove",
         "Action_AttackUnit",
@@ -267,90 +281,101 @@ fn install_actions(
         "Action_UseAbilityOnEntity",
         "Action_UseAbilityOnLocation",
         "Action_UseAbilityOnTree",
+        "ActionQueue_UseAbility",
+        "ActionQueue_UseAbilityOnEntity",
+        "ActionQueue_UseAbilityOnLocation",
+        "ActionQueue_UseAbilityOnTree",
     ] {
+        let (prefix, action) = name.split_once('_').expect("action prefix");
+        let mode = if prefix == "ActionQueue" {
+            BotActionMode::Queue
+        } else {
+            BotActionMode::Replace
+        };
         let capture = state.clone();
         method(
             lua,
             methods,
             name,
-            Rc::new(move |vm, args| {
-                let mut state = capture.borrow_mut();
-                let id = identity(vm, &state, args)?;
-                if Some(id) != state.own_id() {
-                    return Err(vm.error("action requires the active bot"));
-                }
-                if name == "Action_ClearActions" {
-                    let stop = match vm.arg(args, 1) {
-                        Value::Nil => false,
-                        Value::Boolean(stop) => stop,
-                        _ => return Err(vm.arg_error(args, 1, "boolean expected")),
-                    };
-                    state.clear_actions(vm, id, stop)?;
-                    return Ok(0);
-                }
-                let once = if name == "Action_AttackUnit" {
-                    match vm.arg(args, 2) {
-                        Value::Nil => false,
-                        Value::Boolean(once) => once,
-                        _ => return Err(vm.arg_error(args, 2, "boolean expected")),
-                    }
-                } else {
-                    false
-                };
-                let order = match name {
-                    "Action_UseAbility"
-                    | "Action_UseAbilityOnEntity"
-                    | "Action_UseAbilityOnLocation"
-                    | "Action_UseAbilityOnTree" => {
-                        vm.charge_fuel(1 + state.abilities.len() as u64 / 8)?;
-                        let ability = abilities::identity(&state, vm.arg(args, 1))
-                            .ok_or_else(|| vm.error("ability handle expected"))?;
-                        if !abilities::valid(&state, ability) {
-                            return Err(vm.error("stale ability handle"));
-                        }
-                        if ability.owner() != id {
-                            return Err(vm.error("ability belongs to another unit"));
-                        }
-                        let target = ability_action_target(vm, &state, args, name, ability)?;
-                        ability
-                            .order(target)
-                            .ok_or_else(|| vm.error("ability has no cast slot"))?
-                    }
-                    "Action_AttackMove" => Order::Attack {
-                        target: Target::Pos(vector::position(vm, vm.arg(args, 1))?),
-                    },
-                    "Action_AttackUnit" => {
-                        let target = state
-                            .id(vm.arg(args, 1))
-                            .ok_or_else(|| vm.arg_error(args, 1, "unit handle expected"))?;
-                        Order::Attack {
-                            target: Target::Unit(target),
-                        }
-                    }
-                    "Action_ClearActions" => Order::Move {
-                        target: Target::None,
-                    },
-                    _ => unreachable!("registered action"),
-                };
-                let mut action = bota_client_core::bot_actions::BotAction::ordinary(
-                    order,
-                    state
-                        .unit(id)
-                        .ok_or_else(|| vm.error("unit is no longer known"))?,
-                )
-                .ok_or_else(|| vm.error("unsupported controller order"))?;
-                action.once = once;
-                state.request_action(
-                    vm,
-                    id,
-                    action,
-                    bota_client_core::bot_actions::BotActionMode::Replace,
-                )?;
-                Ok(0)
-            }),
+            Rc::new(move |vm, args| run_action(vm, args, &mut capture.borrow_mut(), action, mode)),
         )?;
     }
     Ok(())
+}
+
+fn run_action(
+    vm: &mut Vm,
+    args: Args,
+    state: &mut State,
+    name: &str,
+    mode: bota_client_core::bot_actions::BotActionMode,
+) -> Result<usize, LuaError> {
+    let id = identity(vm, state, args)?;
+    if Some(id) != state.own_id() {
+        return Err(vm.error("action requires the active bot"));
+    }
+    if name == "ClearActions" {
+        let stop = action_boolean(vm, args, 1)?;
+        state.clear_actions(vm, id, stop)?;
+        return Ok(0);
+    }
+    let once = name == "AttackUnit" && action_boolean(vm, args, 2)?;
+    let order = match name {
+        "AttackMove" => Order::Attack {
+            target: Target::Pos(vector::position(vm, vm.arg(args, 1))?),
+        },
+        "AttackUnit" => {
+            let target = state
+                .id(vm.arg(args, 1))
+                .ok_or_else(|| vm.arg_error(args, 1, "unit handle expected"))?;
+            Order::Attack {
+                target: Target::Unit(target),
+            }
+        }
+        _ => cast_order(vm, args, state, id, name)?,
+    };
+    let unit = state
+        .unit(id)
+        .ok_or_else(|| vm.error("unit is no longer known"))?;
+    let mut action = bota_client_core::bot_actions::BotAction::ordinary(order, unit)
+        .ok_or_else(|| vm.error("unsupported controller order"))?;
+    action.once = once;
+    state.request_action(vm, id, action, mode)?;
+    Ok(0)
+}
+
+fn action_boolean(vm: &mut Vm, args: Args, index: usize) -> Result<bool, LuaError> {
+    match vm.arg(args, index) {
+        Value::Nil => Ok(false),
+        Value::Boolean(value) => Ok(value),
+        _ => Err(vm.arg_error(args, index, "boolean expected")),
+    }
+}
+
+fn cast_order(
+    vm: &mut Vm,
+    args: Args,
+    state: &State,
+    id: bota_proto::EntityId,
+    name: &str,
+) -> Result<Order, LuaError> {
+    let scans = state
+        .snapshot
+        .as_ref()
+        .map_or(0, |snapshot| snapshot.units.len() + snapshot.players.len());
+    vm.charge_fuel(1 + state.abilities.len() as u64 / 8 + scans as u64)?;
+    let ability = abilities::identity(state, vm.arg(args, 1))
+        .ok_or_else(|| vm.error("ability handle expected"))?;
+    if !abilities::valid(state, ability) {
+        return Err(vm.error("stale ability handle"));
+    }
+    if ability.owner() != id {
+        return Err(vm.error("ability belongs to another unit"));
+    }
+    let target = ability_action_target(vm, state, args, name, ability)?;
+    ability
+        .order(target)
+        .ok_or_else(|| vm.error("ability has no cast slot"))
 }
 
 fn ability_action_target(
@@ -361,12 +386,12 @@ fn ability_action_target(
     ability: abilities::Identity,
 ) -> Result<Target, LuaError> {
     let target = match name {
-        "Action_UseAbilityOnEntity" => Target::Unit(
+        "UseAbilityOnEntity" => Target::Unit(
             state
                 .id(vm.arg(args, 2))
                 .ok_or_else(|| vm.error("unit handle expected"))?,
         ),
-        "Action_UseAbilityOnTree" => {
+        "UseAbilityOnTree" => {
             let tree = globals::exact_integer(vm, args, 2)?;
             let point = usize::try_from(tree)
                 .ok()
@@ -374,7 +399,7 @@ fn ability_action_target(
                 .ok_or_else(|| vm.error("unknown tree identity"))?;
             Target::Pos(point)
         }
-        "Action_UseAbilityOnLocation" => Target::Pos(vector::position(vm, vm.arg(args, 2))?),
+        "UseAbilityOnLocation" => Target::Pos(vector::position(vm, vm.arg(args, 2))?),
         _ => Target::None,
     };
     let endpoint = vm.arg(args, 3);
@@ -385,7 +410,7 @@ fn ability_action_target(
         return Ok(target);
     }
     match target {
-        Target::Pos(start) if name == "Action_UseAbilityOnLocation" => Ok(Target::Vector {
+        Target::Pos(start) if name == "UseAbilityOnLocation" => Ok(Target::Vector {
             start,
             end: vector::position(vm, endpoint)?,
         }),

@@ -214,7 +214,9 @@ pub(super) fn handle(
     vm.raw_set(
         meta,
         key,
-        state.ability_methods.map_or(Value::Nil, Value::Table),
+        state
+            .ability_index
+            .unwrap_or_else(|| state.ability_methods.map_or(Value::Nil, Value::Table)),
     )?;
     let key = vm.new_string(b"__metatable")?;
     vm.raw_set(meta, key, Value::Boolean(false))?;
@@ -225,6 +227,21 @@ pub(super) fn handle(
     vm.pin(Value::Table(table))?;
     state.abilities.push((identity, table));
     Ok(Value::Table(table))
+}
+
+pub(crate) fn install_workshop_index(lua: &mut Lua, state: &Shared) -> Result<(), BindingError> {
+    let methods = state
+        .borrow()
+        .ability_methods
+        .expect("requirements registered");
+    let compiler = lua.load(
+        "ability_index",
+        include_bytes!("../runtime/ability_index.lua"),
+    )?;
+    let index = lua.call(compiler, &[Value::Table(methods)])?[0];
+    lua.pin(index)?;
+    state.borrow_mut().ability_index = Some(index);
+    Ok(())
 }
 
 pub(super) fn install(lua: &mut Lua, units: TableId, state: Shared) -> Result<(), BindingError> {
@@ -254,99 +271,146 @@ pub(super) fn install(lua: &mut Lua, units: TableId, state: Shared) -> Result<()
             lua,
             methods,
             name,
-            Rc::new(move |vm, args| {
-                if matches!(name, "IsTrained" | "IsTalent" | "IsUltimate") {
-                    vm.charge_fuel(super::CALL_FUEL)?;
-                }
-                let state = capture.borrow();
-                vm.charge_fuel(
-                    1 + state.abilities.len() as u64 / 8
-                        + state
-                            .snapshot
-                            .as_ref()
-                            .map_or(0, |snapshot| snapshot.units.len())
-                            as u64
-                            / 8,
-                )?;
-                let identity = identity(&state, vm.arg(args, 0))
-                    .ok_or_else(|| vm.error("ability handle expected"))?;
-                let view = view(&state, identity);
-                let value = match name {
-                    "IsTrained" | "IsTalent" | "IsUltimate" => {
-                        let view = view.ok_or_else(|| vm.error("ability is no longer known"))?;
-                        Value::Boolean(match name {
-                            "IsTrained" => view.level > 0,
-                            "IsTalent" => matches!(identity, Identity::Talent { .. }),
-                            _ => match identity {
-                                Identity::Ability { id, .. } | Identity::Innate { id, .. } => {
-                                    bota_core::ability_def(id)
-                                        .is_some_and(|definition| definition.ultimate)
-                                }
-                                Identity::Talent { .. } | Identity::Item { .. } => false,
-                            },
-                        })
-                    }
-                    "GetManaCost"
-                    | "GetCooldownTimeRemaining"
-                    | "IsCooldownReady"
-                    | "GetCurrentCharges" => {
-                        let view = view.ok_or_else(|| vm.error("ability is no longer known"))?;
-                        match name {
-                            "GetManaCost" => Value::Number(f64::from(view.mana_cost)),
-                            "GetCurrentCharges" => Value::Number(f64::from(view.charges)),
-                            _ => {
-                                let cooldown = view
-                                    .cooldown_left
-                                    .ok_or_else(|| vm.error("cooldown is not observed"))?;
-                                if name == "IsCooldownReady" {
-                                    Value::Boolean(cooldown == 0)
-                                } else {
-                                    Value::Number(seconds(cooldown))
-                                }
-                            }
-                        }
-                    }
-                    "GetSpecialValueInt" | "GetAbilityDamage" => {
-                        let key = if name == "GetSpecialValueInt" {
-                            string(vm, args, 1)?
-                        } else {
-                            b"damage"
-                        };
-                        let level = view.as_ref().map_or(0, |view| view.level);
-                        let value = if name == "GetAbilityDamage" {
-                            ability_damage(identity, level)
-                        } else {
-                            special(identity, level, key)
-                        };
-                        Value::Number(f64::from(value))
-                    }
-                    "IsNull" => Value::Boolean(view.is_none()),
-                    "GetName" => {
-                        vm.new_string(view.as_ref().map_or("", |view| view.key).as_bytes())?
-                    }
-                    "GetLevel" => {
-                        Value::Number(view.as_ref().map_or(0.0, |view| f64::from(view.level)))
-                    }
-                    "GetCastRange" => {
-                        Value::Number(view.as_ref().map_or(0.0, |view| f64::from(view.range)))
-                    }
-                    "IsFullyCastable" => Value::Boolean(match view {
-                        Some(view) => view
-                            .castable
-                            .ok_or_else(|| vm.error("cooldown is not observed"))?,
-                        None => false,
-                    }),
-                    "CanAbilityBeUpgraded" => {
-                        Value::Boolean(view.is_some_and(|view| view.learnable))
-                    }
-                    _ => unreachable!("registered ability read"),
-                };
-                vm.results(&[value])
-            }),
+            Rc::new(move |vm, args| read_ability(vm, args, &capture.borrow(), name)),
         )?;
     }
     install_lookup(lua, units, state.clone())?;
     install_immediate(lua, units, state)
+}
+
+fn read_ability(vm: &mut Vm, args: Args, state: &State, name: &str) -> Result<usize, LuaError> {
+    if matches!(name, "IsTrained" | "IsTalent" | "IsUltimate") {
+        vm.charge_fuel(super::CALL_FUEL)?;
+    }
+    vm.charge_fuel(
+        1 + state.abilities.len() as u64 / 8
+            + state
+                .snapshot
+                .as_ref()
+                .map_or(0, |snapshot| snapshot.units.len()) as u64
+                / 8,
+    )?;
+    let identity =
+        identity(state, vm.arg(args, 0)).ok_or_else(|| vm.error("ability handle expected"))?;
+    let view = view(state, identity);
+    let value = match name {
+        "IsTrained" | "IsTalent" | "IsUltimate" => training(vm, identity, view, name)?,
+        "GetManaCost" | "GetCooldownTimeRemaining" | "IsCooldownReady" | "GetCurrentCharges" => {
+            read_timing(vm, view, name)?
+        }
+        "GetSpecialValueInt" | "GetAbilityDamage" => {
+            let key = if name == "GetSpecialValueInt" {
+                string(vm, args, 1)?
+            } else {
+                b"damage"
+            };
+            let level = view.as_ref().map_or(0, |view| view.level);
+            let value = if name == "GetAbilityDamage" {
+                ability_damage(identity, level)
+            } else {
+                special(identity, level, key) / 1000
+            };
+            Value::Number(f64::from(value))
+        }
+        "IsNull" => Value::Boolean(view.is_none()),
+        "GetName" => vm.new_string(view.as_ref().map_or("", |view| view.key).as_bytes())?,
+        "GetLevel" => Value::Number(view.as_ref().map_or(0.0, |view| f64::from(view.level))),
+        "GetCastRange" => Value::Number(view.as_ref().map_or(0.0, |view| f64::from(view.range))),
+        "IsFullyCastable" => Value::Boolean(match view {
+            Some(view) => view
+                .castable
+                .ok_or_else(|| vm.error("cooldown is not observed"))?,
+            None => false,
+        }),
+        "CanAbilityBeUpgraded" => Value::Boolean(view.is_some_and(|view| view.learnable)),
+        _ => unreachable!("registered ability read"),
+    };
+    vm.results(&[value])
+}
+
+fn training(
+    vm: &mut Vm,
+    identity: Identity,
+    view: Option<View>,
+    name: &str,
+) -> Result<Value, LuaError> {
+    let view = view.ok_or_else(|| vm.error("ability is no longer known"))?;
+    Ok(Value::Boolean(match name {
+        "IsTrained" => view.level > 0,
+        "IsTalent" => matches!(identity, Identity::Talent { .. }),
+        _ => match identity {
+            Identity::Ability { id, .. } | Identity::Innate { id, .. } => {
+                bota_core::ability_def(id).is_some_and(|definition| definition.ultimate)
+            }
+            Identity::Talent { .. } | Identity::Item { .. } => false,
+        },
+    }))
+}
+
+fn read_timing(vm: &mut Vm, view: Option<View>, name: &str) -> Result<Value, LuaError> {
+    let view = view.ok_or_else(|| vm.error("ability is no longer known"))?;
+    Ok(match name {
+        "GetManaCost" => Value::Number(f64::from(view.mana_cost)),
+        "GetCurrentCharges" => Value::Number(f64::from(view.charges)),
+        _ => {
+            let cooldown = view
+                .cooldown_left
+                .ok_or_else(|| vm.error("cooldown is not observed"))?;
+            if name == "IsCooldownReady" {
+                Value::Boolean(cooldown == 0)
+            } else {
+                Value::Number(seconds(cooldown))
+            }
+        }
+    })
+}
+
+fn in_slot(
+    vm: &mut Vm,
+    state: &State,
+    unit: EntityId,
+    index: i32,
+) -> Result<Option<Identity>, LuaError> {
+    let identity = |index: usize, id| Identity::Ability {
+        unit,
+        slot: AbilitySlot(index as u8),
+        id,
+    };
+    let Some(book) = state.ability_book(unit) else {
+        return Ok(None);
+    };
+    if state.workshop_layout && state.player(unit).is_some() {
+        vm.charge_fuel(4 * book.len() as u64)?;
+        if let Some(slot) = (10..18)
+            .contains(&index)
+            .then(|| TalentSlot((index - 10) as u8))
+        {
+            let talent = Identity::Talent { unit, slot };
+            return Ok(valid(state, talent).then_some(talent));
+        }
+        if index == 5
+            && let Some((index, ultimate)) = book.iter().enumerate().find(|(_, ability)| {
+                bota_core::ability_def(ability.id).is_some_and(|def| def.ultimate)
+            })
+        {
+            return Ok(Some(identity(index, ultimate.id)));
+        }
+        if (3..5).contains(&index)
+            && let Some((index, ability)) = book
+                .iter()
+                .enumerate()
+                .skip(3)
+                .filter(|(_, ability)| {
+                    bota_core::ability_def(ability.id).is_some_and(|def| !def.ultimate)
+                })
+                .nth((index - 3) as usize)
+        {
+            return Ok(Some(identity(index, ability.id)));
+        }
+    }
+    Ok(book
+        .get(index as usize)
+        .map(|ability| identity(index as usize, ability.id)))
 }
 
 fn install_lookup(lua: &mut Lua, units: TableId, state: Shared) -> Result<(), BindingError> {
@@ -383,14 +447,7 @@ fn install_lookup(lua: &mut Lua, units: TableId, state: Shared) -> Result<(), Bi
                                 .map_or(0, |view| view.players.len() + view.units.len())
                                 as u64,
                         )?;
-                        state
-                            .ability_book(id)
-                            .and_then(|abilities| abilities.get(index as usize))
-                            .map(|ability| Identity::Ability {
-                                unit: id,
-                                slot: AbilitySlot(index as u8),
-                                id: ability.id,
-                            })
+                        in_slot(vm, &state, id, index)?
                     }
                     _ => {
                         let index = integer(vm, args, 1)?;
@@ -549,7 +606,7 @@ fn ability_damage(identity: Identity, level: u8) -> i32 {
     }
 }
 
-fn special(identity: Identity, level: u8, key: &[u8]) -> i32 {
+pub(super) fn special(identity: Identity, level: u8, key: &[u8]) -> i32 {
     let Ok(key) = std::str::from_utf8(key) else {
         return 0;
     };
@@ -567,5 +624,5 @@ fn special(identity: Identity, level: u8, key: &[u8]) -> i32 {
             bota_client_core::ability_value(id, level, key)
         }
     };
-    value.map_or(0, |value| value.0 / 1000)
+    value.map_or(0, |value| value.0)
 }

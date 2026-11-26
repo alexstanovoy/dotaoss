@@ -11,8 +11,38 @@ use crate::BindingError;
 use bota_proto::{MapId, Team, UnitKind, Vec2};
 use luagee::{Args, Lua, LuaError, Value, Vm};
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
+    register_global(lua, context, "GetAmountAlongLane", amount_along_lane)?;
     register_global(lua, context, "GetLaneFrontAmount", front_amount)?;
     register_global(lua, context, "GetLaneFrontLocation", front_location)
+}
+fn amount_along_lane(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let lane = super::queries::lane_id(i64::from(bounded_integer(vm, args, 0, 1, 3)?))
+        .expect("checked lane");
+    let position = crate::vector::position(vm, vm.arg(args, 1))?;
+    let state = context.state.borrow();
+    let map = state
+        .snapshot
+        .as_ref()
+        .ok_or_else(|| vm.error("a current view is required"))?
+        .map;
+    if lane >= map.lanes {
+        return Err(vm.error("lane is not on this map"));
+    }
+    vm.charge_fuel(128)?;
+    let line = bota_core::lane_polyline(map, lane);
+    vm.charge_fuel(8 * line.len() as u64)?;
+    let (amount, distance) = along(&line, position);
+    let amount = if state.team == Team::Dire {
+        1.0 - amount
+    } else {
+        amount
+    };
+    let result = vm.new_table()?;
+    let amount_key = vm.new_string(b"amount")?;
+    vm.raw_set(result, amount_key, Value::Number(amount))?;
+    let distance_key = vm.new_string(b"distance")?;
+    vm.raw_set(result, distance_key, Value::Number(distance.sqrt()))?;
+    vm.results(&[Value::Table(result)])
 }
 fn front_amount(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let ignore_towers = match vm.arg(args, 2) {
@@ -47,6 +77,62 @@ fn front(
     if lane >= snapshot.map.lanes {
         return Err(vm.error("lane is not on this map"));
     }
+    let front = cached_front(
+        vm,
+        snapshot,
+        state.team,
+        team,
+        lane,
+        ignore_towers,
+        offset.is_some(),
+    )?;
+    let value = front.amount;
+    let result = if let Some(offset) = offset {
+        context.vectors.location(
+            vm,
+            offset_position(&front.line, value, offset, state.team, team),
+        )?
+    } else {
+        Value::Number(f64::from(value.clamp(0.0, 1.0) as f32))
+    };
+    if let Some(index) = front.uncached {
+        let mut fronts = snapshot.lane_fronts.get();
+        fronts[index] = Some(value);
+        snapshot.lane_fronts.set(fronts);
+    }
+    vm.results(&[result])
+}
+
+struct Front {
+    amount: f64,
+    line: Vec<Vec2>,
+    uncached: Option<usize>,
+}
+
+fn cached_front(
+    vm: &mut Vm,
+    snapshot: &crate::state::Snapshot,
+    viewer: Team,
+    team: Team,
+    lane: u8,
+    ignore_towers: bool,
+    position: bool,
+) -> Result<Front, LuaError> {
+    let index =
+        6 * usize::from(team == Team::Dire) + 2 * usize::from(lane) + usize::from(ignore_towers);
+    if let Some(value) = snapshot.lane_fronts.get()[index] {
+        vm.charge_fuel(if position { 128 } else { super::CALL_FUEL })?;
+        let line = if position {
+            bota_core::lane_polyline(snapshot.map, lane)
+        } else {
+            Vec::new()
+        };
+        return Ok(Front {
+            amount: value,
+            line,
+            uncached: None,
+        });
+    }
     let other_lanes = snapshot
         .map
         .wave_lanes
@@ -75,7 +161,7 @@ fn front(
     vm.charge_fuel(work)?;
     let value = extreme(
         snapshot,
-        state.team,
+        viewer,
         team,
         lane,
         ignore_towers,
@@ -83,14 +169,11 @@ fn front(
         towers,
     );
 
-    let result = if let Some(offset) = offset {
-        context
-            .vectors
-            .location(vm, offset_position(&line, value, offset, state.team, team))?
-    } else {
-        Value::Number(f64::from(value.clamp(0.0, 1.0) as f32))
-    };
-    vm.results(&[result])
+    Ok(Front {
+        amount: value,
+        line,
+        uncached: Some(index),
+    })
 }
 
 fn offset_position(line: &[Vec2], front: f64, offset: f64, viewer: Team, team: Team) -> Vec2 {

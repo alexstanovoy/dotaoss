@@ -1,6 +1,6 @@
 //! Script chat uses the same checked transport lines as every other client.
 use super::{
-    context::{ApiContext, register_unit},
+    context::{ApiContext, register_global, register_unit},
     globals::string,
 };
 use crate::BindingError;
@@ -8,9 +8,68 @@ use bota_proto::{Audience, Body, Line};
 use luagee::{Args, Lua, LuaError, Value, Vm};
 const CHAT_INTERVAL_TICKS: u32 = 30;
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
+    register_global(lua, context, "InstallChatCallback", install_callback)?;
     register_unit(lua, context, "ActionImmediate_Chat", chat)?;
     register_unit(lua, context, "Action_Chat", chat)
 }
+fn install_callback(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    vm.charge_fuel(super::CALL_FUEL)?;
+    if !matches!(vm.arg(args, 0), Value::Function(_)) {
+        return Err(vm.arg_error(args, 0, "function expected"));
+    }
+    let state = context.state.borrow();
+    if let Some(callbacks) = state.chat_callbacks {
+        vm.raw_set(
+            callbacks,
+            Value::Number(f64::from(state.current_slot.0)),
+            vm.arg(args, 0),
+        )?;
+    }
+    Ok(0)
+}
+
+pub(crate) fn enable(lua: &mut Lua, state: super::Shared) -> Result<Value, BindingError> {
+    let callbacks = lua.vm().new_table()?;
+    lua.pin(Value::Table(callbacks))?;
+    let arguments = lua.load(
+        "chat_arguments",
+        b"local f,id,text,team=...; f({player_id=id,string=text,team_only=team})",
+    )?;
+    lua.pin(arguments)?;
+    state.borrow_mut().chat_callbacks = Some(callbacks);
+    let dispatch = lua.function(
+        "chat_dispatch",
+        std::rc::Rc::new(move |vm, args| {
+            let state = state.borrow();
+            let callback = vm.raw_get(callbacks, Value::Number(f64::from(state.current_slot.0)))?;
+            if callback == Value::Nil {
+                return Ok(0);
+            }
+            let speaker = super::globals::bounded_integer(vm, args, 0, 0, 9)?;
+            let team_only = vm.arg(args, 2) == Value::Boolean(true);
+            vm.charge_fuel(40)?;
+            let Some(id) =
+                super::players::chat_player(&state, bota_proto::SlotId(speaker as u8), team_only)
+            else {
+                return Ok(0);
+            };
+            drop(state);
+            vm.call(
+                arguments,
+                &[
+                    callback,
+                    Value::Number(f64::from(id)),
+                    vm.arg(args, 1),
+                    vm.arg(args, 2),
+                ],
+            )?;
+            Ok(0)
+        }),
+    )?;
+    lua.pin(dispatch)?;
+    Ok(dispatch)
+}
+
 fn chat(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     vm.charge_fuel(super::CALL_FUEL)?;

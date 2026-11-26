@@ -12,6 +12,8 @@ use crate::{
     vector,
 };
 
+mod chat;
+
 const MAX_SCRIPTS: usize = 128;
 const MAX_DIAGNOSTICS: usize = 64;
 // Keep bounded diagnostics, including with a hostile received minion roster.
@@ -159,6 +161,8 @@ pub struct LuaTeam {
     get_environment: Value,
     modules: Option<Arc<crate::modules::Sources>>,
     module_root: Option<Value>,
+    module_scope: crate::modules::ModuleScope,
+    incoming_chat: Option<chat::Inbox>,
     default_mode: Value,
     default_auxiliary: Value,
     lane_desire_reader: Value,
@@ -310,18 +314,7 @@ impl LuaTeam {
             crate::default_bot::install_auxiliary(&mut lua, state.clone())
         })?;
         lua.pin(default_auxiliary)?;
-        let raw_next = lua.global("next")?;
-        lua.pin(raw_next)?;
-        let lane_desire_reader = crate::statistics::registering(statistics, || {
-            lua.function(
-                "team_lane_desires",
-                crate::statistics::instrument(
-                    "other",
-                    Rc::new(move |vm, args| lane_desire_values(vm, args, raw_next)),
-                ),
-            )
-        })?;
-        lua.pin(lane_desire_reader)?;
+        let lane_desire_reader = install_lane_desire_reader(&mut lua, statistics)?;
         api::undefined_reads::install(&mut lua, state.clone())?;
         let set_environment = lua.global("setfenv")?;
         let get_environment = lua.global("getfenv")?;
@@ -343,6 +336,8 @@ impl LuaTeam {
             get_environment,
             modules: None,
             module_root: None,
+            module_scope: crate::modules::ModuleScope::default(),
+            incoming_chat: None,
             default_mode,
             default_auxiliary,
             lane_desire_reader,
@@ -377,9 +372,14 @@ impl LuaTeam {
             .vm()
             .userdata(modules.clone(), None, modules.retained_bytes)?;
         self.lua.pin(root)?;
-        self.lua
-            .set_loader(crate::modules::MemoryLoader(modules.clone()));
-        self.state.borrow_mut().activity_profiles = modules.activity_profiles.clone();
+        self.module_scope.install(&mut self.lua, modules.clone())?;
+        if modules.prepare {
+            self.lua.begin_tick();
+            api::abilities::install_workshop_index(&mut self.lua, &self.state)?;
+        }
+        let mut state = self.state.borrow_mut();
+        state.activity_profiles = modules.activity_profiles.clone();
+        state.workshop_layout = modules.prepare;
         self.modules = Some(modules);
         self.module_root = Some(root);
         Ok(())
@@ -569,15 +569,11 @@ impl LuaTeam {
         let assign_lanes = snapshot.map.id == MapId(0);
         let activity_before = self.hook_activity;
         self.last_tick = Some(tick);
-        self.state.borrow_mut().snapshot = Some(snapshot);
-        let retired = self.state.borrow_mut().retire_handles();
-        for table in retired {
-            self.lua.unpin(Value::Table(table))?;
-        }
-        self.state.borrow_mut().purchases = None;
+        self.replace_snapshot(snapshot)?;
         self.lua.begin_tick();
         let seats = self.state.borrow().seats.clone();
         self.state.borrow_mut().current_slot = seats[0].slot;
+        self.module_scope.set(None);
         self.state.borrow_mut().orders.clear();
         self.state.borrow_mut().chat.clear();
         let _ = self.complete_once(0);
@@ -592,13 +588,18 @@ impl LuaTeam {
             self.record_callback_error(error);
         }
         let mut result = TeamTurn::default();
+        let chat = self.take_chat();
         for (index, seat) in seats.iter().enumerate() {
             self.state.borrow_mut().current_slot = seat.slot;
+            self.module_scope.set(Some(seat.slot));
             if index != 0 {
                 self.state.borrow_mut().orders.clear();
                 self.state.borrow_mut().chat.clear();
                 let _ = self.complete_once(index);
                 self.state.borrow_mut().flush_actions(index, true);
+            }
+            for error in self.deliver_chat(&chat) {
+                self.record_callback_error(error);
             }
             if let Err(error) = self.run_seat(index, seat.slot, tick) {
                 self.record_callback_error(error);
@@ -616,6 +617,7 @@ impl LuaTeam {
                 orders: std::mem::take(&mut state.orders),
             });
         }
+        self.module_scope.set(None);
         self.collect_callback_errors = false;
         let mut errors = std::mem::take(&mut self.callback_errors);
         for (slot, error) in errors.drain(..) {
@@ -628,6 +630,20 @@ impl LuaTeam {
         self.callback_errors = errors;
         result.hook_activity = self.hook_activity.since(activity_before);
         Ok(result)
+    }
+
+    fn replace_snapshot(&mut self, snapshot: Snapshot) -> Result<(), BindingError> {
+        let retired = {
+            let mut state = self.state.borrow_mut();
+            api::runes::observe(&mut state, &snapshot);
+            state.snapshot = Some(snapshot);
+            state.purchases = None;
+            state.retire_handles()
+        };
+        for table in retired {
+            self.lua.unpin(Value::Table(table))?;
+        }
+        Ok(())
     }
 
     fn complete_once(&mut self, index: usize) -> Option<crate::state::PendingOnce> {
@@ -688,14 +704,17 @@ impl LuaTeam {
             state.selecting = true;
             state.selection_tick = tick;
         }
+        let chat = self.take_chat();
+        let errors = self.deliver_chat(&chat);
         let previous_calls = self.hook_activity.scripted;
         let ended = index.map_or(Ok(Vec::new()), |index| self.call_hook(index, "Think", &[]));
         self.state.borrow_mut().selecting = false;
-        let mut failures = Vec::new();
-        if let Err(error) = ended {
-            let slot = self.state.borrow().seats[0].slot;
-            failures.push(self.failure(0, slot, tick, error));
-        }
+        let slot = self.state.borrow().seats[0].slot;
+        let failures = errors
+            .into_iter()
+            .chain(ended.err())
+            .map(|error| self.failure(0, slot, tick, error))
+            .collect();
         let state = self.state.borrow();
         let complete = self.hook_activity.scripted == previous_calls
             || state.picks.iter().all(Option::is_some);
@@ -724,6 +743,18 @@ impl LuaTeam {
             schedule.last_warning = None;
         }
         Ok(state.seats.clone())
+    }
+
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    pub(crate) fn mark_selection_finished(&mut self) {
+        self.state.borrow_mut().selection_finished = true;
+    }
+
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    pub(crate) fn selection_initialized(&self) -> bool {
+        self.scripts
+            .iter()
+            .any(|script| script.kind == ScriptKind::HeroSelection && script.initialized)
     }
 
     pub(crate) fn prepare_selection(&mut self) -> Result<(), BindingError> {
@@ -934,7 +965,9 @@ impl LuaTeam {
         let defend = self.lane_desires(index, "UpdateDefendLaneDesires");
         match (push, defend) {
             (Ok(push), Ok(defend)) => {
-                self.state.borrow_mut().team_desires = crate::state::TeamDesires { push, defend };
+                let mut state = self.state.borrow_mut();
+                state.team_desires.push = push;
+                state.team_desires.defend = defend;
             }
             (push, defend) => {
                 for error in [push.err(), defend.err()].into_iter().flatten() {
@@ -942,14 +975,20 @@ impl LuaTeam {
                 }
             }
         }
-        for hook in [
-            "UpdateFarmLaneDesires",
-            "UpdateRoamDesire",
-            "UpdateRoshanDesire",
-        ] {
+        for hook in ["UpdateFarmLaneDesires", "UpdateRoamDesire"] {
             if let Err(error) = self.call_hook(index, hook, &[]) {
                 self.record_team_error(&mut first_error, error);
             }
+        }
+        match self.call_hook(index, "UpdateRoshanDesire", &[]) {
+            Ok(values) => {
+                let desire = match values.first() {
+                    Some(Value::Number(value)) if value.is_finite() => value.clamp(0.0, 1.0),
+                    _ => 0.0,
+                };
+                self.state.borrow_mut().team_desires.roshan = desire;
+            }
+            Err(error) => self.record_team_error(&mut first_error, error),
         }
         first_error.map_or(Ok(()), Err)
     }
@@ -1315,6 +1354,25 @@ impl LuaTeam {
             report,
         }
     }
+}
+
+fn install_lane_desire_reader(
+    lua: &mut Lua,
+    statistics: Option<crate::statistics::SharedStatistics>,
+) -> Result<Value, BindingError> {
+    let raw_next = lua.global("next")?;
+    lua.pin(raw_next)?;
+    let reader = crate::statistics::registering(statistics, || {
+        lua.function(
+            "team_lane_desires",
+            crate::statistics::instrument(
+                "other",
+                Rc::new(move |vm, args| lane_desire_values(vm, args, raw_next)),
+            ),
+        )
+    })?;
+    lua.pin(reader)?;
+    Ok(reader)
 }
 
 fn validate_seats(team: Team, seats: &[BotSeat]) -> Result<(), BindingError> {

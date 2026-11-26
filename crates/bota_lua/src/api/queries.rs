@@ -38,73 +38,77 @@ fn capture_state(state: &Shared) -> std::cell::Ref<'_, State> {
 }
 
 fn install_nearby(lua: &mut Lua, methods: TableId, state: Shared) -> Result<(), BindingError> {
-    for name in ["GetNearbyHeroes", "GetNearbyCreeps", "GetNearbyTowers"] {
+    for name in [
+        "GetNearbyHeroes",
+        "GetNearbyCreeps",
+        "GetNearbyTowers",
+        "GetNearbyBarracks",
+    ] {
         let capture = state.clone();
         method(
             lua,
             methods,
             name,
-            Rc::new(move |vm, args| {
-                let mut state = capture.borrow_mut();
-                let own = identity(vm, &state, args)?;
-                let radius = vector::number(vm, args, 1)?.clamp(0.0, 1600.0);
-                let enemies = boolean(vm, args, 2)?;
-                let mode = if name == "GetNearbyHeroes" {
-                    integer(vm, args, 3)?
-                } else {
-                    0
-                };
-                let unit = state
-                    .unit(own)
-                    .ok_or_else(|| vm.error("unit is no longer known"))?;
-                let snapshot = state
-                    .snapshot
-                    .as_ref()
-                    .ok_or_else(|| vm.error("a current view is required"))?;
-                let length = snapshot.units.len() as u64;
-                vm.charge_fuel(1 + length * (1 + u64::from(length.max(1).ilog2())) / 4)?;
-                let mut found: Vec<_> = snapshot
-                    .units
-                    .iter()
-                    .filter(|known| {
-                        let other = &known.unit;
-                        let kind = match name {
-                            "GetNearbyHeroes" => other.kind == UnitKind::Hero,
-                            "GetNearbyCreeps" => bota_core::UNIT_KINDS[other.kind as usize].creep,
-                            _ => other.kind == UnitKind::Tower,
-                        };
-                        let matches_mode = enemies
-                            || mode == 0
-                            || other
-                                .owner
-                                .and_then(|slot| {
-                                    state.seats.iter().position(|seat| seat.slot == slot)
-                                })
-                                .is_some_and(|index| {
-                                    i64::from(crate::team::engine_mode(state.bots[index].mode))
-                                        == mode
-                                });
-                        known.visible
-                            && other.id != own
-                            && other.hp > 0
-                            && kind
-                            && matches_mode
-                            && (other.team != unit.team) == enemies
-                            && distance(other.pos, unit.pos) <= radius
-                    })
-                    .map(|known| (known.unit.pos.distance_squared(unit.pos), known.unit.id))
-                    .collect();
-                found.sort_unstable();
-                let table = vm.new_table()?;
-                for (index, (_, id)) in found.into_iter().enumerate() {
-                    let value = state.handle(vm, Some(id))?;
-                    vm.raw_set(table, Value::Number((index + 1) as f64), value)?;
-                }
-                vm.results(&[Value::Table(table)])
-            }),
+            Rc::new(move |vm, args| nearby(vm, args, &mut capture.borrow_mut(), name)),
         )?;
     }
     Ok(())
+}
+
+fn nearby(vm: &mut Vm, args: Args, state: &mut State, name: &str) -> Result<usize, LuaError> {
+    let own = identity(vm, state, args)?;
+    let radius = vector::number(vm, args, 1)?.clamp(0.0, 1600.0);
+    let enemies = boolean(vm, args, 2)?;
+    let mode = if name == "GetNearbyHeroes" {
+        integer(vm, args, 3)?
+    } else {
+        0
+    };
+    let unit = state
+        .unit(own)
+        .ok_or_else(|| vm.error("unit is no longer known"))?;
+    let snapshot = state
+        .snapshot
+        .as_ref()
+        .ok_or_else(|| vm.error("a current view is required"))?;
+    let length = snapshot.units.len() as u64;
+    vm.charge_fuel(1 + length * (1 + u64::from(length.max(1).ilog2())) / 4)?;
+    let mut found: Vec<_> = snapshot
+        .units
+        .iter()
+        .filter(|known| {
+            let other = &known.unit;
+            let kind = match name {
+                "GetNearbyHeroes" => other.kind == UnitKind::Hero,
+                "GetNearbyCreeps" => bota_core::UNIT_KINDS[other.kind as usize].creep,
+                "GetNearbyBarracks" => other.kind == UnitKind::Barracks,
+                _ => other.kind == UnitKind::Tower,
+            };
+            let matches_mode = enemies
+                || mode == 0
+                || other
+                    .owner
+                    .and_then(|slot| state.seats.iter().position(|seat| seat.slot == slot))
+                    .is_some_and(|index| {
+                        i64::from(crate::team::engine_mode(state.bots[index].mode)) == mode
+                    });
+            known.visible
+                && other.id != own
+                && other.hp > 0
+                && kind
+                && matches_mode
+                && (other.team != unit.team) == enemies
+                && distance(other.pos, unit.pos) <= radius
+        })
+        .map(|known| (known.unit.pos.distance_squared(unit.pos), known.unit.id))
+        .collect();
+    found.sort_unstable();
+    let table = vm.new_table()?;
+    for (index, (_, id)) in found.into_iter().enumerate() {
+        let value = state.handle(vm, Some(id))?;
+        vm.raw_set(table, Value::Number((index + 1) as f64), value)?;
+    }
+    vm.results(&[Value::Table(table)])
 }
 
 fn install_positions(

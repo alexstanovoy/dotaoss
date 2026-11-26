@@ -511,6 +511,7 @@ fn lane_getters_require_exactly_the_bare_call_and_a_two_fuel_read_charge() {
             lua.state.borrow_mut().team_desires = crate::state::TeamDesires {
                 push: desires,
                 defend: desires,
+                roshan: 0.0,
             };
             let function = lua.lua.global(name).expect("getter");
             lua.lua.begin_tick();

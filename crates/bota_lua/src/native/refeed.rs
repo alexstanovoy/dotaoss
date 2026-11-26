@@ -20,6 +20,7 @@ struct Refeed {
     startup: Option<Startup>,
     last: Option<u32>,
     outcome: RefeedOutcome,
+    draft_frames: Vec<ServerMsg>,
 }
 enum Startup {
     Seat(Keys, super::HeroSelection),
@@ -124,6 +125,7 @@ fn run(
         startup: Some(startup),
         last: None,
         outcome: Default::default(),
+        draft_frames: Vec::new(),
     };
     while !player.finished() {
         player.advance_ticks(f64::from(u32::MAX));
@@ -167,9 +169,32 @@ impl Refeed {
             ));
         }
         config.statistics = true;
-        let (host, seats) =
-            super::worker::build(config, self.modules.take().expect("first start"), None)
-                .map_err(failed)?;
+        let draft = if self.draft_frames.is_empty() {
+            None
+        } else {
+            for seat in &mut config.seats {
+                seat.hero = info
+                    .picks
+                    .iter()
+                    .find(|row| row.slot == seat.slot && row.team == pick.team)
+                    .ok_or_else(|| {
+                        io::Error::other("recorded draft seat is absent from match start")
+                    })?
+                    .hero;
+            }
+            config.seats.sort_unstable_by_key(|seat| seat.slot.0);
+            Some(super::worker::DraftReplay::new(
+                info.map,
+                std::mem::take(&mut self.draft_frames),
+            ))
+        };
+        let modules = self.modules.take().expect("first start");
+        let (host, seats) = if let Some(draft) = draft {
+            super::worker::build_recorded(config, modules, &draft)
+        } else {
+            super::worker::build(config, modules, None)
+        }
+        .map_err(failed)?;
         if seats.iter().any(|seat| {
             !info.picks.iter().any(|recorded| {
                 recorded.slot == seat.slot
@@ -190,6 +215,15 @@ impl Refeed {
         message: ServerMsg,
         orders: &mut impl FnMut(u32, &TeamTurn),
     ) -> io::Result<()> {
+        if self.session.is_none() && matches!(message, ServerMsg::LobbyState { .. }) {
+            if self.draft_frames.len() >= super::lobby::MAX_FRAMES as usize {
+                return Err(io::Error::other(
+                    "recording exceeds the Lua draft frame limit",
+                ));
+            }
+            self.draft_frames.push(message);
+            return Ok(());
+        }
         if let ServerMsg::MatchStart { info } = &message {
             return self.start(info);
         }

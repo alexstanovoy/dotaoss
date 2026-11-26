@@ -547,3 +547,68 @@ fn lane_callback_failure_preserves_the_previous_assignment_and_is_reported_once(
         super::support::step_accepted(&mut game, &mut sessions, &[&[], &[]]);
     }
 }
+
+#[test]
+fn recorded_public_draft_frames_restore_team_module_state_before_five_seat_refeed() {
+    let roster = roster();
+    let (_, opening) = super::support::opening_heroes(&roster, vec![], MAP);
+    let start = opening[0][0].clone();
+    let lobby = config(&roster, Team::Radiant).selection_lobby.unwrap().1;
+    let frame = ServerMsg::LobbyState {
+        slots: lobby.slots,
+        same_heroes: lobby.same_heroes,
+        heroes: lobby.heroes,
+        pick: lobby.pick,
+        catalogue: bota_core::Catalogue::FULL.prefix(),
+    };
+    let mut tape = Vec::new();
+    record(
+        &mut tape,
+        &ReplayRecord::Header(ReplayHeader::new(bota_core::WIRE_FINGERPRINT)),
+    );
+    for _ in 0..2 {
+        record(&mut tape, &ReplayRecord::Msg(frame.clone()));
+    }
+    record(&mut tape, &ReplayRecord::Msg(start));
+    for message in &opening[0][1..] {
+        record(&mut tape, &ReplayRecord::Msg(message.clone()));
+    }
+    let bank = || {
+        let mut modules = ModuleBank::new(SCRIPT_LIMITS);
+        put(&mut modules, "shared", "return {frames=0}");
+        put(
+            &mut modules,
+            "hero_selection",
+            r#"
+            local shared = require('team/shared')
+            function Think() shared.frames = shared.frames + 1 end
+        "#,
+        );
+        put(
+            &mut modules,
+            "bot_generic",
+            r#"
+            local shared = require('team/shared')
+            function Think()
+                assert(shared.frames == 2)
+                GetBot():Action_MoveToLocation(Vector(GetBot():GetPlayerID() * 50,0))
+            end
+        "#,
+        );
+        modules
+    };
+    let run = || {
+        let mut observed = Vec::new();
+        let result = bota_lua::native::refeed_fixed_team(
+            ReplayPlayer::from_reader(Cursor::new(tape.clone())),
+            SlotId(0),
+            bank(),
+            KEYS,
+            |tick, turn| observed.push((tick, orders(turn))),
+        )
+        .unwrap();
+        assert_eq!(result.orders, 5);
+        observed
+    };
+    assert_eq!(run(), run());
+}

@@ -43,6 +43,9 @@ pub fn play_team_recorded<T: Transport>(
         writer.record(&bota_proto::ReplayRecord::Header(
             bota_proto::ReplayHeader::new(bota_core::WIRE_FINGERPRINT),
         ))?;
+        for frame in worker.draft_frames() {
+            writer.record(&bota_proto::ReplayRecord::Msg(frame.clone()))?;
+        }
     }
     let mut connections = prepare_connections(connections, worker)?;
     let mut result = TeamOutcome::default();

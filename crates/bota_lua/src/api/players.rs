@@ -207,6 +207,24 @@ pub(super) fn engine_id(snapshot: &Snapshot, slot: SlotId) -> Option<i32> {
     (rank < 5).then_some(base + rank as i32)
 }
 
+pub(super) fn chat_player(state: &State, slot: SlotId, team_only: bool) -> Option<i32> {
+    let allowed = |team| !team_only || team == state.team;
+    if let Some(snapshot) = &state.snapshot {
+        let player = snapshot
+            .players
+            .iter()
+            .find(|player| player.slot == slot && allowed(player.team))?;
+        return engine_id(snapshot, player.slot);
+    }
+    let lobby = state.selection_lobby.as_ref()?;
+    let index = lobby
+        .players
+        .iter()
+        .position(|entry| entry.is_some_and(|row| row.slot == slot))?;
+    let team = if index < 5 { Team::Radiant } else { Team::Dire };
+    allowed(team).then_some(index as i32)
+}
+
 fn player(snapshot: &Snapshot, id: i32) -> Option<&Player> {
     snapshot
         .players
@@ -278,6 +296,7 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
         "IsPlayerBot",
         "GetHeroLevel",
         "GetHeroDeaths",
+        "GetHeroKills",
         "IsHeroAlive",
     ] {
         let context = context.clone();
@@ -405,6 +424,7 @@ fn player_read(
         "GetTeamForPlayer" => Value::Number(team_number(player.team)),
         "GetHeroLevel" => Value::Number(f64::from(player.level)),
         "GetHeroDeaths" => Value::Number(f64::from(player.deaths)),
+        "GetHeroKills" => Value::Number(f64::from(player.kills)),
         "IsHeroAlive" => Value::Boolean(player.respawn_left == 0),
         "IsPlayerBot" => Value::Boolean(declared_bot(&state, player.slot)),
         _ => return Err(vm.error("unknown player query")),

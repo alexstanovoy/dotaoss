@@ -17,7 +17,7 @@ fn install_random(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingErro
     let key = lua.string(b"random")?;
     let random = lua.vm().raw_get(math, key)?;
     lua.pin(random)?;
-    for name in ["RandomInt", "RandomFloat", "RandomVector"] {
+    for name in ["RandomInt", "RandomFloat", "RandomVector", "RollPercentage"] {
         let vectors = context.vectors;
         super::global(
             lua,
@@ -40,6 +40,11 @@ fn random_value(
     vectors: vector::Vectors,
 ) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;
+    if name == "RollPercentage" {
+        let probability = vector::number(vm, args, 0)?.clamp(0.0, 100.0);
+        let yes = draw(vm, random, &[])? * 100.0 < probability;
+        return vm.results(&[Value::Boolean(yes)]);
+    }
     if name == "RandomVector" {
         let length = operand(vm, args, 0)?;
         let angle = draw(vm, random, &[])? * std::f64::consts::TAU;

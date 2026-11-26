@@ -29,7 +29,7 @@ remembered unit data; `KnownUnit.visible` distinguishes current sight. Nearby
 queries must filter visible records. Do not infer an enemy's hidden fields.
 
 Borrow state briefly, copy needed facts, and release the borrow before any Lua
-reentry. No binding callback presently reenters Lua. Charge work with
+reentry. Charge work with
 `vm.charge_fuel` before scans, sorting, allocation or quadratic/cubic geometry.
 Propagate `LuaError::Limit` unchanged. Required numeric arguments must be finite;
 use `vector::number` and `api/globals::integer/string`, which validate/charge input.
@@ -475,7 +475,8 @@ lane towers and offsets the front toward the enemy end of the requested
 team's lane. Both queries prepay the observed-unit and segment work.
 
 `GetAbilityInSlot(index)` returns an authenticated handle for a received
-zero-based ability slot. Missing and negative slots return nil.
+zero-based ability slot. Missing and negative slots return nil. Native Workshop
+packs also use the layout described under Workshop modules and draft state.
 `GetItemComponents(name)` returns arrays of component names for recipes in the
 match catalogue, or an empty table for a whole item or unknown key.
 `IsFacingLocation` reads the position and facing of a currently observed
@@ -717,3 +718,61 @@ History and the query live in `bota_client_core::DirectionHistory`, fed by the s
 entity tracker. Storage is fixed, updates O(1), query O(window). Lua charges the receiver,
 8 plus the observation lookup and 32 per window position before either answering or
 reporting unavailable. No server state, view field, model input or wire id is added.
+
+## Workshop modules and draft state
+
+Native pack loading compiles each admitted source once during setup, within the
+module, aggregate source, syntax and VM memory limits. Regular auxiliary files
+with a trailing space or dot in their stem or with a reserved device name are
+skipped with a relative diagnostic. Other unsafe paths, links and special files
+are rejected. A syntax error in an admitted auxiliary chunk is reported when
+the chunk is loaded. Executing any module still uses the active callback and
+team tick budgets. `dofile` executes a fresh chunk on each call.
+
+`require` caches ordinary dependencies per active seat. `require("team/name")`
+explicitly addresses the team's copy of `bots/name`. A native module first
+loaded by a team hook is also available to seats if it and its dependencies
+finished loading without reading `GetBot()`. `game/` addresses runtime modules.
+The built-in `game/botsinit` provides `CreateGeneric`, `CreateGenericMode`,
+`InitGenericMode`, and `InitGenericAbilityItemUsage`. The creation functions
+install a new caller environment inheriting the caller's old environment.
+The initialization functions set one table's lookup fallback to another.
+
+Native Workshop drafts carry their initialized team state into gameplay. A live
+recording prefixes its filtered gameplay views with the public lobby input for
+each executed draft frame. Refeed uses the same keys and frame order and adopts
+the confirmed picks from the match start. Programmatic team refeed also accepts
+the original offline selection settings.
+
+Native Workshop packs can query talent slots 10–17 and use slot 5 for a hero's
+observed ultimate. Orders still use the ability's actual received slot.
+An unpriced or unavailable stock entry reads as zero in native packs.
+An ability class extension on `CDOTABaseAbility_BotScript` receives the
+instance when its `__index` function handles an unknown ability field.
+
+## Additional Workshop queries and orders
+
+| API | Result |
+| --- | --- |
+| `InstallChatCallback(f)` | Replaces the current seat's callback. The embedding can enable delivery before execution and enqueue up to eight received seat text lines per turn. Callbacks run in input order against the filtered roster, receive `{player_id, string, team_only}`, and spend the ordinary fuel budget. Disabled delivery validates the function and retains no closure. |
+| `GetAmountAlongLane(lane, position)` | `{amount, distance}`, with normalized progress from the viewing side's end and perpendicular distance in world units. |
+| `GetLaneFrontAmount`, `GetLaneFrontLocation` | Memoize paid observed front computations for the current snapshot, including separate entries for team, lane, and tower policy. |
+| `PointToLineDistance(start, finish, point)` | `{within, distance, point}`. Uses the closest point on the finite horizontal segment. |
+| `IsLocationPassable(position)`, `GetWorldBounds()` | Received static terrain walkability and map bounds `{minX, minY, maxX, maxY}`. |
+| `GetRoshanDesire()` | Most recent finite team `UpdateRoshanDesire`, clamped to 0–1. Defaults to zero. |
+| `GetRuneSpawnLocation`, `GetRuneStatus`, `GetRuneType`, `GetRuneTimeSinceSeen` | Public spawn coordinates, current visible availability and type, and seconds since a rune was last observed on the spot. An unseen type is `RUNE_INVALID`. A never-observed age is −1. A known empty spot is missing and an existing spot outside sight is unknown. Uninstalled spawn IDs return a zero vector and missing status. |
+| `Action_PickUpRune(index)` | Issues an ordinary take order for a currently observed rune. |
+| `GetDifficulty()`, `GetLastAttackTime()` | Fixed Unfair scripting difficulty and the last observed attack launch in GameTime seconds (−1 when unavailable). |
+| `GetNetWorth()`, `GetCourierValue()` | Exact received allied net worth. A currently visible enemy hero exposes the catalogue value of its observed items only, with hidden enemy value zero. Courier value totals currently observed cargo for the courier handle or the allied hero's courier. |
+| `IsHexed()`, `IsMuted()`, `IsNightmared()`, `IsAncientCreep()` | Current observed effect or neutral kind checks. Mute recognizes exposed hex and Nullifier mute modifiers. |
+| `GetCastPoint()`, `GetBehavior()`, `GetToggleState()` | Catalogue cast point in seconds, Workshop behavior bitmask, and the current observed toggle bit. |
+| `ActionQueue_UseAbility*`, `ActionQueue_MoveToLocation` | Queue operations through the same checked controller as ordinary casts, item uses and moves, including entity, location and tree targeting. |
+| `GetMaxLevel`, `GetSpecialValueFloat`, `IsPassive`, `IsHidden`, `GetAutoCastState`, `IsChanneling`, `GetDamageType` | Catalogue ability metadata and currently observed cast state. |
+| `GetHeroKills`, `GetNearbyBarracks`, `IsCourier`, `IsBuilding` | Public score and currently observed unit queries. |
+| `GetCourierState`, `GetRawOffensivePower` | Observed courier dead, at base, moving or idle state and visible attack damage per second. |
+| `IsItemPurchasedFromSecretShop`, `GetShrine`, `IsCMBannedHero`, `RollPercentage` | Catalogue shop requirement, absent retired shrine, no bans in All Pick, and a percentage roll on the seeded Lua random stream. |
+
+When a file-backed full-map pack delegates the laning action hook, the host
+takes its assigned lane, advances to its outer tower before the horn and moves
+to the lane center after it. It attacks currently visible enemy heroes and
+lane creeps in reach. A scripted laning action hook retains control.

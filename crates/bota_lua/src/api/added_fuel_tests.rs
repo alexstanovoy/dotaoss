@@ -449,7 +449,7 @@ mod pins {
                 "Action_UseAbilityOnTree",
                 method(&mut rig, false, "Action_UseAbilityOnTree"),
                 vec![me, ab, Value::Number(0.0)],
-                receiver + 1 + ability_count / 8 + 16 + n + 2 * 32 + 1,
+                receiver + 1 + ability_count / 8 + n + p + 16 + n + 2 * 32 + 1,
             ),
         ];
         for (label, function, args, work) in cases {

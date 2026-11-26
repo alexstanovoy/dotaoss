@@ -3,7 +3,7 @@ use crate::{
     state::Snapshot,
 };
 use bota_client_core::ClientSession;
-use bota_proto::{MapId, SlotId, Team};
+use bota_proto::{MapId, ServerMsg, SlotId, Team};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -92,6 +92,22 @@ pub(super) struct Request {
 #[cfg(test)]
 type AfterSendDeadline = Box<dyn FnOnce(&mut Duration) + Send>;
 
+/// Public roster facts presented at each executed live draft frame.
+#[derive(Clone)]
+pub(super) struct DraftReplay {
+    map: MapId,
+    frames: Arc<[ServerMsg]>,
+}
+
+impl DraftReplay {
+    pub(super) fn new(map: MapId, frames: Vec<ServerMsg>) -> Self {
+        Self {
+            map,
+            frames: frames.into(),
+        }
+    }
+}
+
 /// One request at a time on a dedicated stack. Late outputs are discarded; three consecutive
 /// missed ticks retire the worker. A successful timely reply resets that streak.
 /// Cleanup never waits on the caller. Retired workers finish bounded fuel asynchronously; a process-wide
@@ -114,6 +130,7 @@ pub struct NativeTeam {
     deadline_ticks: u64,
     discard_previous: bool,
     statistics: Option<crate::statistics::RunStatistics>,
+    draft: Option<DraftReplay>,
 }
 impl NativeTeam {
     pub fn new(config: NativeConfig, modules: ModuleBank) -> Result<Self, NativeError> {
@@ -125,13 +142,14 @@ impl NativeTeam {
         before_start: impl FnOnce() + Send + 'static,
     ) -> Result<Self, NativeError> {
         let sources = modules.freeze(config.limits).map_err(setup)?;
-        Self::start_sources(config, sources, before_start)
+        Self::start_sources(config, sources, before_start, None)
     }
 
     pub(super) fn start_sources(
         config: NativeConfig,
         sources: Arc<Sources>,
         before_start: impl FnOnce() + Send + 'static,
+        draft: Option<DraftReplay>,
     ) -> Result<Self, NativeError> {
         validate_config(&config)?;
         let measured = config.statistics;
@@ -142,6 +160,7 @@ impl NativeTeam {
         let (ready, startup) = mpsc::sync_channel(1);
         let (team, timeout, startup_timeout) =
             (config.team, config.think_timeout, config.startup_timeout);
+        let replay = draft.clone();
         let worker = thread::Builder::new()
             .name("lua_team".to_owned())
             .stack_size(16 << 20)
@@ -149,7 +168,7 @@ impl NativeTeam {
                 let _permit = permit;
                 match catch_unwind(AssertUnwindSafe(|| {
                     before_start();
-                    build_from_sources(config, sources, Some(&input))
+                    build_from_sources(config, sources, Some(&input), replay.as_ref())
                 })) {
                     Ok(Ok((mut lua, seats))) => {
                         if ready.send(Ok(seats)).is_ok() {
@@ -183,6 +202,7 @@ impl NativeTeam {
                 after_send: None,
                 discard_previous: false,
                 statistics: measured.then(Default::default),
+                draft,
             }),
             result => {
                 drop(requests);
@@ -195,6 +215,10 @@ impl NativeTeam {
             }
         }
     }
+    pub(super) fn draft_frames(&self) -> &[ServerMsg] {
+        self.draft.as_ref().map_or(&[], |draft| &draft.frames)
+    }
+
     pub fn seats(&self) -> &[BotSeat] {
         &self.seats
     }
@@ -394,30 +418,75 @@ pub(super) fn build(
     input: Option<&Receiver<Request>>,
 ) -> Result<(LuaTeam, Vec<BotSeat>), NativeError> {
     let sources = modules.freeze(config.limits).map_err(setup)?;
-    build_from_sources(config, sources, input)
+    build_from_sources(config, sources, input, None)
+}
+
+pub(super) fn build_recorded(
+    config: NativeConfig,
+    modules: ModuleBank,
+    draft: &DraftReplay,
+) -> Result<(LuaTeam, Vec<BotSeat>), NativeError> {
+    let sources = modules.freeze(config.limits).map_err(setup)?;
+    build_from_sources(config, sources, None, Some(draft))
 }
 
 fn build_from_sources(
     config: NativeConfig,
     sources: Arc<Sources>,
     input: Option<&Receiver<Request>>,
+    draft: Option<&DraftReplay>,
 ) -> Result<(LuaTeam, Vec<BotSeat>), NativeError> {
     validate_config(&config)?;
-    let seats = match config.hero_selection {
-        HeroSelection::Pack => offline_picks(&config, sources.clone(), input)?,
-        HeroSelection::Fixed => config.seats.clone(),
+    if let Some(draft) = draft {
+        return replay_live_draft(&config, sources, draft);
+    }
+    let (mut lua, seats) = match config.hero_selection {
+        HeroSelection::Pack => {
+            let (draft, seats) = offline_picks(&config, sources.clone(), input)?;
+            let lua = if sources.prepare {
+                draft
+            } else {
+                make_team(&config, &seats, sources, config.statistics)?
+            };
+            (lua, seats)
+        }
+        HeroSelection::Fixed => {
+            let seats = config.seats.clone();
+            let lua = make_team(&config, &seats, sources, config.statistics)?;
+            (lua, seats)
+        }
     };
-    let mut lua = make_team(&config, &seats, sources, config.statistics)?;
     lua.load_pack().map_err(setup)?;
     Ok((lua, seats))
+}
+
+fn replay_live_draft(
+    config: &NativeConfig,
+    sources: Arc<Sources>,
+    draft: &DraftReplay,
+) -> Result<(LuaTeam, Vec<BotSeat>), NativeError> {
+    let mut lua = make_team(config, &config.seats, sources, config.statistics)?;
+    lua.prepare_selection().map_err(setup)?;
+    let mut lobby = bota_client_core::Lobby::default();
+    for (index, frame) in draft.frames.iter().enumerate() {
+        lobby.observe(frame);
+        lua.refresh_selection_lobby(draft.map, &lobby)
+            .map_err(setup)?;
+        draft_frame(&mut lua, index as u32 * 2)?;
+    }
+    lua.mark_selection_finished();
+    lua.load_pack().map_err(setup)?;
+    Ok((lua, config.seats.clone()))
 }
 
 fn offline_picks(
     config: &NativeConfig,
     sources: Arc<Sources>,
     input: Option<&Receiver<Request>>,
-) -> Result<Vec<BotSeat>, NativeError> {
-    let mut lua = prepare_draft(config, sources)?;
+) -> Result<(LuaTeam, Vec<BotSeat>), NativeError> {
+    let measured = sources.prepare && config.statistics;
+    let mut lua = make_team(config, &config.seats, sources, measured)?;
+    lua.prepare_selection().map_err(setup)?;
     let mut selection_step = 1;
     if let Some((map, lobby)) = &config.selection_lobby {
         lua.set_selection_lobby(*map, lobby).map_err(setup)?;
@@ -433,7 +502,8 @@ fn offline_picks(
             break;
         }
     }
-    lua.finish_selection().map_err(setup)
+    let seats = lua.finish_selection().map_err(setup)?;
+    Ok((lua, seats))
 }
 
 pub(super) fn prepare_draft(
@@ -448,8 +518,13 @@ pub(super) fn prepare_draft(
 pub(super) fn draft_frame(lua: &mut LuaTeam, tick: u32) -> Result<bool, NativeError> {
     let turn = lua.select_heroes(tick).map_err(setup)?;
     if let Some(failure) = turn.failures.first() {
+        let phase = if lua.selection_initialized() {
+            "Think"
+        } else {
+            "initialization"
+        };
         return Err(NativeError::Setup(format!(
-            "hero selection at tick {tick}: {}",
+            "hero selection at tick {tick} ({phase}): {}",
             failure.error
         )));
     }

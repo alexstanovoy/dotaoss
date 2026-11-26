@@ -19,10 +19,12 @@ pub(crate) struct Player {
     pub hero: HeroId,
     pub level: u8,
     pub deaths: u16,
+    pub kills: u16,
     pub last_seen: Option<(u32, bota_proto::Vec2)>,
     pub statistics: Option<UnitStatistics>,
     pub unit: Option<EntityId>,
     pub gold: Option<i32>,
+    pub net_worth: Option<i32>,
     pub kit: Option<Kit>,
     pub stash: Option<Vec<Option<ItemView>>>,
     pub respawn_left: u32,
@@ -81,6 +83,7 @@ pub(crate) struct KnownUnit {
     pub activity: bota_client_core::ActivityClock,
     pub recent_damage: bota_client_core::RecentDamage,
     pub attack_target: Option<EntityId>,
+    pub last_attack_at: Option<u32>,
     pub damage_dealt_at: Option<u32>,
     pub direction_history: bota_client_core::DirectionHistory,
 }
@@ -123,6 +126,8 @@ pub(crate) struct Snapshot {
     pub item_uses: [Option<bota_client_core::ItemUseObservation>; 2],
     pub item_refusals: [Option<bota_client_core::ItemUseRefusal>; 2],
     pub projectiles: Vec<bota_proto::ProjectileView>,
+    pub runes: Vec<bota_proto::RuneView>,
+    pub lane_fronts: std::cell::Cell<[Option<f64>; 12]>,
 }
 
 impl Snapshot {
@@ -130,134 +135,7 @@ impl Snapshot {
         let view = session
             .current()
             .ok_or(BindingError::Configuration("a current view is required"))?;
-        for side in [Team::Radiant, Team::Dire] {
-            crate::api::players::validate_team_size(
-                view.players
-                    .iter()
-                    .filter(|player| player.team == side)
-                    .count(),
-            )?;
-        }
-        let players = view.players.iter().try_fold(0usize, |bytes, player| {
-            bytes
-                .checked_add(std::mem::size_of::<Player>())?
-                .checked_add(
-                    player
-                        .stash
-                        .as_ref()
-                        .map_or(0, |slots| slots.len())
-                        .checked_mul(std::mem::size_of::<Option<ItemView>>())?,
-                )?
-                .checked_add(
-                    player
-                        .kit
-                        .as_ref()
-                        .map_or(0, |kit| kit.abilities.len())
-                        .checked_mul(std::mem::size_of::<AbilityView>())?,
-                )?
-                .checked_add(
-                    player
-                        .kit
-                        .as_ref()
-                        .map_or(0, |kit| kit.items.len())
-                        .checked_mul(std::mem::size_of::<Option<ItemView>>())?,
-                )
-        });
-        let players = players.and_then(|bytes| {
-            bytes
-                .checked_add(
-                    view.talents
-                        .len()
-                        .checked_mul(std::mem::size_of::<TalentView>())?,
-                )?
-                .checked_add(
-                    view.stock
-                        .len()
-                        .checked_mul(std::mem::size_of::<StockView>())?,
-                )?
-                .checked_add(
-                    session
-                        .recent_events()
-                        .len()
-                        .checked_mul(std::mem::size_of::<(u32, EntityId, EntityId)>())?,
-                )?
-                .checked_add(
-                    session
-                        .entities()
-                        .len()
-                        .checked_mul(std::mem::size_of::<AttackFact>())?,
-                )
-        });
-        let players =
-            players.and_then(|bytes| {
-                bytes.checked_add(session.recent_events().len().checked_mul(
-                    std::mem::size_of::<bota_client_core::bot_actions::BotActionImpact>(),
-                )?)
-            });
-        let players = players.and_then(|bytes| {
-            bytes.checked_add(std::mem::size_of::<(
-                [Option<bota_client_core::ItemUseObservation>; 2],
-                [Option<bota_client_core::ItemUseRefusal>; 2],
-            )>())
-        });
-        let players = players.and_then(|bytes| {
-            bytes.checked_add(
-                view.projectiles
-                    .len()
-                    .checked_mul(std::mem::size_of::<bota_proto::ProjectileView>())?,
-            )
-        });
-        let bytes =
-            session
-                .entities()
-                .iter()
-                .try_fold(players.unwrap_or(usize::MAX), |bytes, track| {
-                    let unit = &track.unit;
-                    bytes
-                        .checked_add(std::mem::size_of::<KnownUnit>())?
-                        .checked_add(
-                            unit.abilities
-                                .len()
-                                .checked_mul(std::mem::size_of::<bota_proto::AbilityView>())?,
-                        )?
-                        .checked_add(
-                            unit.items
-                                .len()
-                                .checked_mul(std::mem::size_of::<Option<bota_proto::ItemView>>())?,
-                        )?
-                        .checked_add(
-                            unit.effects
-                                .len()
-                                .checked_mul(std::mem::size_of::<bota_proto::EffectView>())?,
-                        )?
-                        .checked_add(
-                            unit.queue
-                                .len()
-                                .checked_mul(std::mem::size_of::<bota_proto::Order>())?,
-                        )
-                });
-        let bytes = bytes.and_then(|bytes| {
-            bytes
-                .checked_add(
-                    view.felled_trees
-                        .len()
-                        .checked_mul(std::mem::size_of::<u32>())?,
-                )?
-                .checked_add(
-                    view.planted_trees
-                        .len()
-                        .checked_mul(std::mem::size_of::<bota_proto::Vec2>())?,
-                )
-        });
-        if session.recent_events().len() > 16384
-            || session.entities().len() > MAX_HANDLES
-            || view.players.len() > 10
-            || bytes.is_none_or(|bytes| bytes > MAX_SNAPSHOT_BYTES)
-        {
-            return Err(BindingError::Configuration(
-                "Lua snapshot storage limit exceeded",
-            ));
-        }
+        validate_capture(session, view)?;
         Ok(Self {
             ended: session.ended(),
             statics: session.statics().clone(),
@@ -272,30 +150,7 @@ impl Snapshot {
             players: view
                 .players
                 .iter()
-                .map(|player| {
-                    let own = player.team == session.team();
-                    let known = player.unit.and_then(|id| session.known(id));
-                    Player {
-                        slot: player.slot,
-                        team: player.team,
-                        hero: player.hero,
-                        level: player.level,
-                        deaths: player.deaths,
-                        last_seen: known
-                            .map(|(unit, age)| (view.tick.saturating_sub(age), unit.pos)),
-                        statistics: if own {
-                            known.map(|(unit, _)| UnitStatistics::from(unit))
-                        } else {
-                            None
-                        },
-                        unit: player.unit,
-                        gold: own.then_some(player.gold).flatten(),
-                        kit: own.then(|| player.kit.clone()).flatten(),
-                        stash: own.then(|| player.stash.clone()).flatten(),
-                        respawn_left: player.respawn_left,
-                        buyback: own.then_some(player.buyback).flatten(),
-                    }
-                })
+                .map(|player| capture_player(session, view.tick, player))
                 .collect(),
             talents: view
                 .talents
@@ -328,26 +183,130 @@ impl Snapshot {
                 })
                 .collect(),
             projectiles: view.projectiles.clone(),
+            lane_fronts: std::cell::Cell::new([None; 12]),
+            runes: view
+                .runes
+                .iter()
+                .copied()
+                .filter(|rune| rune.seen_by.is_none_or(|seen| seen.by(session.team())))
+                .collect(),
             units: session
                 .entities()
                 .iter()
-                .map(|track| KnownUnit {
-                    unit: track.unit.clone(),
-                    visible: view
-                        .units
-                        .binary_search_by_key(&track.unit.id, |unit| unit.id)
-                        .is_ok(),
-                    last_visible: (track.last_seen_tick, track.unit.pos),
-                    velocity: track.velocity,
-                    activity: track.activity,
-                    recent_damage: track.recent_damage,
-                    attack_target: track.attack_target(),
-                    damage_dealt_at: track.last_damage_dealt.map(|damage| damage.tick),
-                    direction_history: track.direction_history,
-                })
+                .map(|track| capture_unit(view, track))
                 .collect(),
         })
     }
+}
+
+fn validate_capture(
+    session: &ClientSession,
+    view: &bota_proto::WorldView,
+) -> Result<(), BindingError> {
+    for side in [Team::Radiant, Team::Dire] {
+        crate::api::players::validate_team_size(
+            view.players
+                .iter()
+                .filter(|player| player.team == side)
+                .count(),
+        )?;
+    }
+    if session.recent_events().len() > 16384
+        || session.entities().len() > MAX_HANDLES
+        || view.players.len() > 10
+        || snapshot_bytes(session, view).is_none_or(|bytes| bytes > MAX_SNAPSHOT_BYTES)
+    {
+        return Err(BindingError::Configuration(
+            "Lua snapshot storage limit exceeded",
+        ));
+    }
+    Ok(())
+}
+
+fn capture_player(session: &ClientSession, tick: u32, player: &bota_proto::PlayerView) -> Player {
+    let own = player.team == session.team();
+    let known = player.unit.and_then(|id| session.known(id));
+    Player {
+        slot: player.slot,
+        team: player.team,
+        hero: player.hero,
+        level: player.level,
+        deaths: player.deaths,
+        kills: player.kills,
+        last_seen: known.map(|(unit, age)| (tick.saturating_sub(age), unit.pos)),
+        statistics: if own {
+            known.map(|(unit, _)| UnitStatistics::from(unit))
+        } else {
+            None
+        },
+        unit: player.unit,
+        gold: own.then_some(player.gold).flatten(),
+        net_worth: own.then_some(player.current_net_worth).flatten(),
+        kit: own.then(|| player.kit.clone()).flatten(),
+        stash: own.then(|| player.stash.clone()).flatten(),
+        respawn_left: player.respawn_left,
+        buyback: own.then_some(player.buyback).flatten(),
+    }
+}
+
+fn capture_unit(view: &bota_proto::WorldView, track: &bota_client_core::EntityTrack) -> KnownUnit {
+    KnownUnit {
+        unit: track.unit.clone(),
+        visible: view
+            .units
+            .binary_search_by_key(&track.unit.id, |unit| unit.id)
+            .is_ok(),
+        last_visible: (track.last_seen_tick, track.unit.pos),
+        velocity: track.velocity,
+        activity: track.activity,
+        recent_damage: track.recent_damage,
+        attack_target: track.attack_target(),
+        last_attack_at: track.last_attack_launched.map(|attack| attack.tick),
+        damage_dealt_at: track.last_damage_dealt.map(|damage| damage.tick),
+        direction_history: track.direction_history,
+    }
+}
+
+fn snapshot_bytes(session: &ClientSession, view: &bota_proto::WorldView) -> Option<usize> {
+    fn rows<T>(rows: usize) -> Option<usize> {
+        rows.checked_mul(std::mem::size_of::<T>())
+    }
+    let bytes = std::mem::size_of::<Snapshot>()
+        .checked_add(rows::<TalentView>(view.talents.len())?)?
+        .checked_add(rows::<StockView>(view.stock.len())?)?
+        .checked_add(rows::<AttackFact>(session.entities().len())?)?
+        .checked_add(rows::<(u32, EntityId, EntityId)>(
+            session.recent_events().len(),
+        )?)?
+        .checked_add(rows::<bota_client_core::bot_actions::BotActionImpact>(
+            session.recent_events().len(),
+        )?)?
+        .checked_add(rows::<bota_proto::RuneView>(view.runes.len())?)?
+        .checked_add(rows::<bota_proto::ProjectileView>(view.projectiles.len())?)?
+        .checked_add(rows::<u32>(view.felled_trees.len())?)?
+        .checked_add(rows::<bota_proto::Vec2>(view.planted_trees.len())?)?;
+    let bytes = view.players.iter().try_fold(bytes, |bytes, player| {
+        bytes
+            .checked_add(std::mem::size_of::<Player>())?
+            .checked_add(rows::<Option<ItemView>>(
+                player.stash.as_ref().map_or(0, Vec::len),
+            )?)?
+            .checked_add(rows::<AbilityView>(
+                player.kit.as_ref().map_or(0, |kit| kit.abilities.len()),
+            )?)?
+            .checked_add(rows::<Option<ItemView>>(
+                player.kit.as_ref().map_or(0, |kit| kit.items.len()),
+            )?)
+    })?;
+    session.entities().iter().try_fold(bytes, |bytes, track| {
+        let unit = &track.unit;
+        bytes
+            .checked_add(std::mem::size_of::<KnownUnit>())?
+            .checked_add(rows::<AbilityView>(unit.abilities.len())?)?
+            .checked_add(rows::<Option<ItemView>>(unit.items.len())?)?
+            .checked_add(rows::<bota_proto::EffectView>(unit.effects.len())?)?
+            .checked_add(rows::<bota_proto::Order>(unit.queue.len())?)
+    })
 }
 
 fn attack_facts(session: &ClientSession, view: &bota_proto::WorldView) -> Vec<AttackFact> {
@@ -469,12 +428,15 @@ impl LaneDesires {
 pub(crate) struct TeamDesires {
     pub push: Option<LaneDesires>,
     pub defend: Option<LaneDesires>,
+    pub roshan: f64,
 }
 
 pub(crate) struct State {
     pub activity_profiles:
         std::sync::Arc<std::collections::BTreeMap<String, bota_client_core::ActivityProfile>>,
     pub planted_tree_ids: Vec<bota_proto::Vec2>,
+    pub workshop_layout: bool,
+    pub rune_seen: [Option<u32>; 6],
 
     pub statistics: Option<crate::statistics::SharedStatistics>,
 
@@ -487,11 +449,13 @@ pub(crate) struct State {
     pub sight: Option<bota_client_core::SightGround>,
     pub orders: Vec<IssuedOrder>,
     pub chat: Vec<bota_proto::Line>,
+    pub chat_callbacks: Option<TableId>,
     pub units: Vec<(EntityId, TableId)>,
     unit_identities: crate::handles::Identities<EntityId>,
     pub unit_methods: Option<TableId>,
     pub host_purchase: Option<Value>,
     pub ability_methods: Option<TableId>,
+    pub ability_index: Option<Value>,
     pub abilities: Vec<(super::api::abilities::Identity, TableId)>,
     pub ability_identities: crate::handles::Identities<super::api::abilities::Identity>,
     pub bots: Vec<BotState>,
@@ -511,6 +475,8 @@ impl State {
             team,
             statistics: None,
             planted_tree_ids: Vec::new(),
+            workshop_layout: false,
+            rune_seen: [None; 6],
             seats: seats.to_vec(),
             declared_bots: [false; 10],
             team_desires: TeamDesires::default(),
@@ -519,11 +485,13 @@ impl State {
             sight: None,
             orders: Vec::with_capacity(MAX_ORDERS),
             chat: Vec::new(),
+            chat_callbacks: None,
             units: Vec::new(),
             unit_identities: crate::handles::Identities::new(),
             unit_methods: None,
             host_purchase: None,
             ability_methods: None,
+            ability_index: None,
             abilities: Vec::new(),
             ability_identities: crate::handles::Identities::new(),
             bots: (0..seats.len()).map(|_| BotState::default()).collect(),

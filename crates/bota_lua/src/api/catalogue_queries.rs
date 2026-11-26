@@ -117,9 +117,16 @@ fn stock(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaErro
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
     vm.charge_fuel(snapshot.stock.len() as u64)?;
-    let value = item
-        .and_then(|item| bota_client_core::item_stock(&snapshot.stock, state.team, item))
-        .map_or(Value::Nil, |count| Value::Number(f64::from(count)));
+    let count =
+        item.and_then(|item| bota_client_core::item_stock(&snapshot.stock, state.team, item));
+    let value = count.map_or(
+        if state.workshop_layout {
+            Value::Number(0.0)
+        } else {
+            Value::Nil
+        },
+        |count| Value::Number(f64::from(count)),
+    );
     vm.results(&[value])
 }
 
@@ -130,14 +137,23 @@ fn visible(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaEr
         .snapshot
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
+    let result = location_visible(vm, &state, snapshot, at)?;
+    vm.results(&[Value::Boolean(result)])
+}
+
+pub(super) fn location_visible(
+    vm: &mut Vm,
+    state: &crate::state::State,
+    snapshot: &crate::state::Snapshot,
+    at: bota_proto::Vec2,
+) -> Result<bool, LuaError> {
     let grid = bota_core::rules::GRID_CELLS as u64;
     vm.charge_fuel(
         16 + snapshot.felled_trees.len() as u64
             + snapshot.planted_trees.len() as u64
             + (snapshot.units.len() + snapshot.map.base_blockers.len()) as u64 * (grid + 1),
     )?;
-    let snapshot = state.snapshot.as_ref().expect("current view");
-    let result = state
+    Ok(state
         .sight
         .as_ref()
         .ok_or_else(|| vm.error("visibility grid is unavailable"))?
@@ -149,6 +165,5 @@ fn visible(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaEr
                 .map(|known| &known.unit),
             state.team,
             at,
-        );
-    vm.results(&[Value::Boolean(result)])
+        ))
 }

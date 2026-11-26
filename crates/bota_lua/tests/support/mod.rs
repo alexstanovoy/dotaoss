@@ -163,7 +163,7 @@ pub fn pregame_laning_goal_on_line(
     *line.last().expect("lane endpoint")
 }
 
-fn sessions(opening: Vec<Vec<ServerMsg>>, heroes: &[HeroId]) -> Vec<ClientSession> {
+pub fn sessions(opening: Vec<Vec<ServerMsg>>, heroes: &[HeroId]) -> Vec<ClientSession> {
     opening
         .into_iter()
         .enumerate()

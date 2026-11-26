@@ -8,7 +8,7 @@ use std::io;
 use std::time::{Duration, Instant};
 
 const FRAME: Duration = Duration::from_millis(67);
-const MAX_FRAMES: u32 = crate::api::match_metadata::SELECTION_TICKS / 2;
+pub(super) const MAX_FRAMES: u32 = crate::api::match_metadata::SELECTION_TICKS / 2;
 const LOBBY_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Continues a seated connection with the match-start message already read by the draft.
@@ -54,7 +54,9 @@ pub fn prepare_team_lobby(
         .freeze(config.limits)
         .map_err(setup)
         .map_err(io::Error::other)?;
-    let info = std::thread::scope(|scope| {
+    config.seats.sort_unstable_by_key(|seat| seat.slot.0);
+    let carry_draft = sources.prepare && config.hero_selection == HeroSelection::Pack;
+    let (info, drafts) = std::thread::scope(|scope| {
         let draft_sources = sources.clone();
         let config = &config;
         let connections = &mut connections;
@@ -67,7 +69,10 @@ pub fn prepare_team_lobby(
                     .then(|| prepare_draft(config, draft_sources))
                     .transpose()
                     .map_err(io::Error::other)?;
-                LiveDraft::new(lua).run(connections, config, map)
+                let mut draft = LiveDraft::new(lua);
+                draft.recorded = carry_draft.then(Vec::new);
+                let info = draft.run(connections, config, map)?;
+                Ok::<_, io::Error>((info, draft.recorded.unwrap_or_default()))
             })?
             .join()
             .map_err(|_| io::Error::other(NativeError::Panicked))?
@@ -75,7 +80,10 @@ pub fn prepare_team_lobby(
     config.seats = confirmed_seats(&mut connections, &info, config.team)?;
     config.seats.sort_unstable_by_key(|seat| seat.slot.0);
     config.hero_selection = HeroSelection::Fixed;
-    let worker = NativeTeam::start_sources(config, sources, || {}).map_err(io::Error::other)?;
+    let draft = (carry_draft && !drafts.is_empty())
+        .then(|| super::worker::DraftReplay::new(info.map, drafts));
+    let worker =
+        NativeTeam::start_sources(config, sources, || {}, draft).map_err(io::Error::other)?;
     let mut start = Some(ServerMsg::MatchStart { info });
     let connections = connections
         .into_iter()
@@ -123,6 +131,7 @@ struct LiveDraft {
     began: Instant,
     next_frame: Instant,
     frames: u32,
+    recorded: Option<Vec<ServerMsg>>,
 }
 
 impl LiveDraft {
@@ -137,6 +146,7 @@ impl LiveDraft {
             began: now,
             next_frame: now,
             frames: 0,
+            recorded: None,
         }
     }
 
@@ -288,6 +298,19 @@ impl LiveDraft {
                 .map_err(setup)
                 .map_err(io::Error::other)?;
             fallback |= draft_frame(lua, self.frames * 2).map_err(io::Error::other)?;
+            if let Some(recorded) = &mut self.recorded {
+                recorded.push(ServerMsg::LobbyState {
+                    slots: self.lobby.slots.clone(),
+                    heroes: self.lobby.heroes.clone(),
+                    same_heroes: self.lobby.same_heroes,
+                    pick: self.lobby.pick,
+                    catalogue: self
+                        .lobby
+                        .catalogue
+                        .unwrap_or(bota_core::Catalogue::FULL)
+                        .prefix(),
+                });
+            }
             self.frames += 1;
             proposals = lua.selection_proposals();
         }

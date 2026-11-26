@@ -189,17 +189,33 @@ impl Reader {
                 EntryKind::Directory => self.walk(&pinned, &path, depth + 1, bank, entries)?,
                 EntryKind::File => {
                     if let Some(module) = path.strip_suffix(".lua") {
-                        let _: ModuleName = module
-                            .parse()
-                            .map_err(|_| self.error(&path, "invalid module name"))?;
-                        let source = self.read_regular(&path, &pinned, &stat)?;
-                        bank.insert_file(self.namespace, module, &source)
-                            .map_err(|error| self.error(&path, error.to_string()))?;
+                        self.admit_file(bank, &path, module, &pinned, &stat)?;
                     }
                 }
             }
         }
         Ok(())
+    }
+
+    fn admit_file(
+        &self,
+        bank: &mut ModuleBank,
+        path: &str,
+        module: &str,
+        pinned: &OwnedFd,
+        stat: &Stat,
+    ) -> Result<(), BindingError> {
+        match module.parse::<ModuleName>() {
+            Ok(_) => {}
+            Err(luagee::ModuleNameError::Device) => {
+                eprintln!("WARN {} (skipped)", self.error(path, "invalid module name"));
+                return Ok(());
+            }
+            Err(_) => return Err(self.error(path, "invalid module name")),
+        }
+        let source = self.read_regular(path, pinned, stat)?;
+        bank.insert_file(self.namespace, module, &source)
+            .map_err(|error| self.error(path, error.to_string()))
     }
 
     fn read_regular(
@@ -301,7 +317,12 @@ mod tests {
     fn a_device_is_named_and_rejected_using_only_pinned_metadata() {
         let reader = Reader::new(Path::new("/dev"), "bots", Limits::DEFAULT)
             .expect("device directory metadata");
-        let pinned = reader.pin("null").expect("O_PATH device metadata");
+        let pinned = fs::open(
+            "/dev/null",
+            OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .expect("O_PATH device metadata");
         let stat = fs::fstat(&pinned).expect("device metadata");
         let error = reader
             .entry_kind("null", &stat)

@@ -169,3 +169,82 @@ fn missing_runtime_root_is_identified_without_its_absolute_path() {
         r#"module source "game/": module root cannot be resolved"#
     );
 }
+
+#[test]
+fn invalid_auxiliary_lua_filename_is_skipped_without_opening_its_source() {
+    let pack = Directory::new();
+    std::fs::write(pack.path().join("scratch .lua"), vec![0; 4097]).unwrap();
+    std::fs::write(
+        pack.path().join("bot_generic.lua"),
+        b"function Think() assert(not pcall(require,'scratch ')) end",
+    )
+    .unwrap();
+    let limits = Limits::DEFAULT.with_module_size(4096);
+    let modules = bota_lua::native::load_modules(pack.path(), None, limits).unwrap();
+    let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let mut lua = support::seat_team(
+        Team::Radiant,
+        SlotId(0),
+        HeroId::SHADOW_FIEND,
+        limits,
+        Keys {
+            hash: [17, 19],
+            random: 23,
+        },
+    );
+    lua.set_modules(modules).unwrap();
+    lua.load_pack().unwrap();
+    let turn = lua.think(&sessions[0]).unwrap();
+    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+}
+
+#[test]
+fn file_pack_runs_metered_chunk_factories_and_delegates_missing_full_map_laning() {
+    let pack = Directory::new();
+    std::fs::write(
+        pack.path().join("batched.lua"),
+        [vec![b' '; 16_384], b"return {...}".to_vec()].concat(),
+    )
+    .unwrap();
+    std::fs::write(
+        pack.path().join("mode_laning_generic.lua"),
+        br#"
+        local loaded = require('batched')
+        assert(loaded == require('bots.batched'))
+        assert(dofile('batched') ~= dofile('batched'))
+        function GetDesire() return 0.5 end
+    "#,
+    )
+    .unwrap();
+    let (_, opening) = support::opening_heroes(
+        &[
+            (Team::Radiant, HeroId::SHADOW_FIEND),
+            (Team::Dire, HeroId::AXE),
+        ],
+        vec![],
+        bota_proto::MapId(0),
+    );
+    let sessions = support::sessions(opening, &[HeroId::SHADOW_FIEND, HeroId::AXE]);
+    let limits = Limits::DEFAULT.with_fuel_per_call(2000);
+    let modules = bota_lua::native::load_modules(pack.path(), None, limits).unwrap();
+    let mut lua = support::seat_team(
+        Team::Radiant,
+        SlotId(0),
+        HeroId::SHADOW_FIEND,
+        limits,
+        Keys {
+            hash: [17, 19],
+            random: 23,
+        },
+    );
+    lua.set_modules(modules).unwrap();
+    lua.load_pack().unwrap();
+    let turn = lua.think(&sessions[0]).unwrap();
+    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    assert!(
+        turn.bots[0]
+            .orders
+            .iter()
+            .any(|issued| matches!(issued.order, bota_proto::Order::Move { .. }))
+    );
+}
