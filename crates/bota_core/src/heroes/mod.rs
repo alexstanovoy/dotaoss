@@ -36,6 +36,7 @@ pub mod ancient_apparition;
 pub mod antimage;
 pub mod axe;
 pub mod bane;
+pub mod batrider;
 pub mod bloodseeker;
 pub mod bounty_hunter;
 pub mod bristleback;
@@ -108,6 +109,7 @@ pub mod sven;
 pub mod templar_assassin;
 pub mod tidehunter;
 pub mod tiny;
+pub mod treant;
 pub mod tusk;
 pub mod undying;
 pub mod ursa;
@@ -227,6 +229,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     spectre::HERO,
     templar_assassin::HERO,
     puck::HERO,
+    batrider::HERO,
+    treant::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

@@ -183,6 +183,11 @@ impl World {
                 return self.cooldown_after_rate(entity, scd);
             }
         }
+        if id == AbilityId::NATURES_GUISE {
+            let data = &bota_core::heroes::treant::data::TREANT_NATURES_GUISE;
+            let duration = self.ab_ticks(entity, data, "AbilityCooldown", 0);
+            return self.cooldown_after_rate(entity, duration);
+        }
         if id == AbilityId::BRISTLEBACK {
             let at = usize::from(level.max(1) - 1);
             let base = self.ab_ticks(

@@ -145,6 +145,8 @@ pub struct HitCx<'a> {
     pub requiem_line: &'a mut Table<crate::game::RequiemLine>,
     /// Neutral artifact runtime defenses (Safety Bubble barrier, Prophet's Pendulum delay).
     pub neutral_items_rt: &'a mut super::neutral_items_rt::NeutralItemsState,
+    /// Active Treant Protector Living Armor decaying damage blocks.
+    pub living_armor_blocks: &'a mut Vec<super::treant::LivingArmorBlock>,
     /// Whether every cooldown comes to nothing (`-wtf`).
     pub wtf: bool,
 }
@@ -280,6 +282,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         illusion,
         requiem_line,
         neutral_items_rt,
+        living_armor_blocks,
         wtf,
     } = cx;
     let mut confirmed_attack = false;
@@ -921,6 +924,17 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                         tick,
                     )
                 };
+                let taken =
+                    if !blow.removal && blow.source.is_some_and(|source| owner.contains(source)) {
+                        crate::game::World::soak_living_armor(
+                            living_armor_blocks,
+                            modifiers.get_mut(blow.target),
+                            blow.target,
+                            taken,
+                        )
+                    } else {
+                        taken
+                    };
                 let applied = bite(hp, taken, spared);
                 (Fixed::from_int(applied), applied, stolen, taken)
             }
@@ -2062,7 +2076,8 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modif
         | HitEffect::DoubleTrouble
         | HitEffect::WalrusPunch { .. }
         | HitEffect::LilShredder { .. }
-        | HitEffect::BurningSpear { .. } => {}
+        | HitEffect::BurningSpear { .. }
+        | HitEffect::LeechSeed { .. } => {}
         HitEffect::Shadowraze { slow_pct, .. } => {
             assert_eq!(blow.kind, DamageKind::Magical);
             assert!(blow.amount > 0);

@@ -140,7 +140,8 @@ impl AbilityBook {
         let Some(def) = ability_def(ability.id) else {
             return false;
         };
-        def.granted_at.is_none()
+        !def.hidden
+            && def.granted_at.is_none()
             && !def.granted_by_shard
             && !def.granted_by_scepter
             && ability.level < self.max_level(ability.id)

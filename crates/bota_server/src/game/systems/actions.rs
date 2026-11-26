@@ -120,6 +120,13 @@ impl World {
         self.orders.get(entity).and_then(|orders| orders.pending)
     }
 
+    pub(crate) fn ignores_cast_angle(&self, entity: Entity, pending: PendingCast) -> bool {
+        let PendingCast::Ability { slot, .. } = pending else {
+            return false;
+        };
+        ability_def(self.ability_in(entity, slot)).is_some_and(|def| def.ignores_cast_angle)
+    }
+
     /// Where a cast is aimed, if it is aimed anywhere at all.
     ///
     /// A cast at a unit is aimed where the unit stands while it stands;
@@ -1336,7 +1343,10 @@ impl World {
             PendingCast::Ability { slot, .. }
                 if self.ability_in(entity, slot) == bota_proto::AbilityId::BRISTLEBACK
         );
-        if !ignore_cast_angle && !self.faces(entity, spot) {
+        if !ignore_cast_angle
+            && !self.ignores_cast_angle(entity, pending)
+            && !self.faces(entity, spot)
+        {
             return false;
         }
         if timing.attack
@@ -1894,6 +1904,7 @@ impl World {
         let wind_walk_stun_ticks = self.consume_wind_walk_on_attack(attacker);
         let vendetta_strike = self.consume_vendetta_on_attack(attacker);
         let shadow_realm = self.take_shadow_realm_damage(attacker);
+        self.break_guise_on_attack(attacker);
         self.reveal_from_attack(attacker);
         self.on_attack_launched_weaver(attacker, on);
         self.consume_pike_attack(attacker, on);
@@ -2242,6 +2253,7 @@ impl World {
             }
         } else {
             for consume in [
+                Self::maybe_consume_leech_seed,
                 Self::maybe_consume_poison_attack,
                 Self::maybe_consume_jinada,
                 Self::maybe_consume_frost_arrows,

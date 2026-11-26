@@ -252,6 +252,7 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::WRATH_OF_NATURE => Some(AbilityId::CURSE_OF_THE_FOREST),
         AbilityId::SKELETON_WALK => Some(AbilityId::BURNING_BARRAGE),
         AbilityId::HOOKSHOT => Some(AbilityId::JETPACK),
+        AbilityId::OVERGROWTH => Some(AbilityId::EYES_IN_THE_FOREST),
         _ => None,
     }
 }
@@ -963,6 +964,30 @@ mod tests {
         assert_eq!(
             linked_sub_abilities(AbilityId::ILLUSORY_ORB),
             &[AbilityId::ETHEREAL_JAUNT]
+        );
+        let batrider = draftable_kit(HeroId::BATRIDER).expect("batrider pool");
+        assert_eq!(
+            batrider.basics,
+            [
+                AbilityId::STICKY_NAPALM,
+                AbilityId::FLAMEBREAK,
+                AbilityId::FIREFLY,
+            ]
+        );
+        assert_eq!(batrider.ultimate, AbilityId::FLAMING_LASSO);
+        let treant = draftable_kit(HeroId::TREANT).expect("treant pool");
+        assert_eq!(
+            treant.basics,
+            [
+                AbilityId::NATURES_GRASP,
+                AbilityId::LEECH_SEED,
+                AbilityId::LIVING_ARMOR,
+            ]
+        );
+        assert_eq!(treant.ultimate, AbilityId::OVERGROWTH);
+        assert_eq!(
+            shard_granted_ability(AbilityId::OVERGROWTH),
+            Some(AbilityId::EYES_IN_THE_FOREST)
         );
     }
 

@@ -177,6 +177,7 @@ impl ModFlags {
     pub const PHYSICAL_IMMUNE: Self = Self(1 << 21);
     pub const VISIBLE_OUT_OF_WORLD: Self = Self(1 << 22);
     pub const OUT_OF_WORLD: Self = Self(1 << 21);
+    pub const TREE_WALKING: Self = Self(1 << 23);
 
     #[must_use]
     pub const fn and(self, other: Self) -> Self {

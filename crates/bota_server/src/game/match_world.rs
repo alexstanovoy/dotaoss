@@ -862,6 +862,14 @@ impl World {
                 .map_or(Ok(()), Err),
             Order::Use { slot, target } => self.check_use(unit, seat, usize::from(slot.0), target),
             Order::ConsumeEdda { slot } => self.check_consume_edda(unit, usize::from(slot.0)),
+            Order::Learn { slot } if self.drafted_kits.enabled => {
+                let level = self.level.get(unit).map_or(1, |level| level.0);
+                bota_core::learning_refusal(
+                    self.abilities
+                        .get(unit)
+                        .is_some_and(|book| book.can_raise(usize::from(slot.0), level)),
+                )
+            }
             Order::LearnTalent { talent } => {
                 bota_core::learning_refusal(self.can_learn_talent(unit, *talent))
             }

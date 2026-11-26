@@ -106,10 +106,12 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         only,
         wtf,
     } = cx;
-    for entity in entities
-        .iter()
-        .filter(|&entity| only.is_none_or(|one| one == entity))
-    {
+    let all = only
+        .is_none()
+        .then(|| entities.iter())
+        .into_iter()
+        .flatten();
+    for entity in only.into_iter().chain(all) {
         let Some(Def(kind)) = def.get(entity) else {
             continue;
         };
@@ -524,6 +526,18 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             now.max_mana += Fixed::from_ratio(str_pts * mana_per_str, 1000);
             dumb_luck_mp_regen_milli = str_pts * regen_per_str;
         }
+        if working().any(|held| held.kind.effect_id() == EffectId::SUPER_BLOOM) {
+            let percent = super_bloom_value("strength_bonus");
+            now.attributes.strength =
+                now.attributes.strength * Fixed::from_ratio(100 + percent, 100);
+        }
+        let turn_slow = working()
+            .filter(|held| held.kind.effect_id() == EffectId::STICKY_NAPALM)
+            .map(|held| napalm_turn_slow(held, abilities))
+            .max()
+            .unwrap_or(0);
+        now.turn_rate = (i32::from(now.turn_rate) * (100 - turn_slow) / 100)
+            .max(i32::from(now.turn_rate > 0)) as u16;
         from_attributes(&mut now);
         if talent_magic_resist_pct != 0 {
             let resist_bp = (talent_magic_resist_pct * rules::NOMINAL_BP / 100)
@@ -1349,6 +1363,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             now.move_speed = now
                 .move_speed
                 .max(scaled_bp(Fixed::from_int(floor), pace_scale_bp));
+        }
+        if working().any(|held| held.kind.effect_id() == EffectId::SUPER_BLOOM) {
+            now.move_speed = Fixed::from_int(super_bloom_value("movement_speed"));
         }
         // Dead in the Water clamps movement speed when dragging the anchor past chain length.
         for held in working() {
@@ -2806,6 +2823,13 @@ fn add_modifiers<'a>(
                     delta.move_speed_pct = (i32::from(delta.move_speed_pct) * left / total) as i16;
                     delta.attack_speed = (i32::from(delta.attack_speed) * left / total) as i16;
                 }
+                if effect == EffectId::FIREFLY
+                    && let (Some(left), Some(total)) = (held.ticks_left, held.ticks_total)
+                {
+                    delta.move_speed_pct = (i32::from(delta.move_speed_pct)
+                        * total.saturating_sub(left) as i32
+                        / total.max(1) as i32) as i16;
+                }
                 if effect == EffectId::TOMBSTONE_BUNKER || effect == EffectId::PHASE_SHIFT {
                     now.out_of_world = true;
                     now.invulnerable = true;
@@ -3221,6 +3245,9 @@ fn add_stat_delta(
             i32::from(delta.heal_amp_pct) * rules::NOMINAL_BP / 100,
         );
     }
+    if flags.has(bota_core::ModFlags::TREE_WALKING) {
+        now.tree_walking = true;
+    }
     if flags.has(bota_core::ModFlags::PHASED) {
         now.phased = true;
     }
@@ -3612,5 +3639,28 @@ fn tailwind_speed_cap<'a>(
                 })
             })
         })
+        .int()
+}
+
+fn super_bloom_value(key: &str) -> i32 {
+    bota_core::heroes::treant::data::TREANT_OVERGROWTH
+        .value(key)
+        .talented(0, |bonus| bonus == "special_bonus_scepter")
+        .int()
+}
+
+fn napalm_turn_slow(held: &Modifier, abilities: &Table<AbilityBook>) -> i32 {
+    let level = held
+        .source
+        .and_then(|unit| abilities.get(unit))
+        .and_then(|book| {
+            book.slots
+                .iter()
+                .find(|slot| slot.id == bota_proto::AbilityId::STICKY_NAPALM)
+        })
+        .map_or(0, |slot| usize::from(slot.level.saturating_sub(1)));
+    bota_core::heroes::batrider::data::BATRIDER_STICKY_NAPALM
+        .value("turn_rate_pct")
+        .talented(level, |_| false)
         .int()
 }

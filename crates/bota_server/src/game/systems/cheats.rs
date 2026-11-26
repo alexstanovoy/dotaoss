@@ -703,7 +703,7 @@ impl World {
     }
 
     /// Moves a unit to a spot at once, its walk and its orders let go.
-    fn move_unit_to(&mut self, unit: Entity, at: Vec2) {
+    pub(crate) fn move_unit_to(&mut self, unit: Entity, at: Vec2) {
         if let Some(place) = self.transform.get_mut(unit) {
             place.pos = at;
         }

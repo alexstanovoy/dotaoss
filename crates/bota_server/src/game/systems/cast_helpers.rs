@@ -286,6 +286,22 @@ impl World {
             .collect()
     }
 
+    /// Area-spell victims from the movement index using their current positions.
+    pub(crate) fn enemies_near_point(&self, side: Team, center: Vec2, reach: Fixed) -> Vec<Entity> {
+        let mut enemies = Vec::new();
+        self.bodies.near(center, reach, |body| {
+            if self.valid_area_enemy(side, body.entity, true)
+                && self
+                    .pos(body.entity)
+                    .is_some_and(|at| at.within(center, reach + body.bound))
+            {
+                enemies.push(body.entity);
+            }
+        });
+        enemies.sort_unstable();
+        enemies
+    }
+
     /// Deterministic entity-order spatial query returning all living, non-invulnerable allied
     /// units (heroes and basic units, excluding couriers/structures/wards) within `radius`
     /// (widened by `caster`'s AoE bonuses + ally hull bound) of `center`.

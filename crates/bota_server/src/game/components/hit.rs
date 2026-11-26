@@ -401,6 +401,8 @@ pub enum HitEffect {
         debuff_ticks: u16,
         bash_ticks: u16,
     },
+    /// The landed swing carries a Treant Leech Seed.
+    LeechSeed { level: u8 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -509,6 +511,10 @@ impl StateHash for HitEffect {
             HitEffect::FountainDamage { stack_damage } => {
                 fnv.u8(6);
                 stack_damage.state_hash(fnv);
+            }
+            HitEffect::LeechSeed { level } => {
+                fnv.u8(0x30);
+                level.state_hash(fnv);
             }
             HitEffect::PoisonAttack { level, shard } => {
                 fnv.u8(7);

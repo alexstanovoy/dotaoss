@@ -145,6 +145,8 @@ pub struct AbilityDef {
     /// Dota's `DOTA_ABILITY_BEHAVIOR_IGNORE_CHANNEL`. Only an ability with
     /// no cast point, backswing or duration may.
     pub ignores_channel: bool,
+    /// Whether the cast accepts any facing (`IGNORE_CAST_ANGLE`).
+    pub ignores_cast_angle: bool,
     /// Mana each level costs.
     pub mana: &'static [i32],
     /// Ticks between casts, by level.
@@ -245,6 +247,7 @@ pub(crate) const BARE_ABILITY: AbilityDef = AbilityDef {
     caster_modifiers: &[],
     cast_while_silenced: false,
     ignores_channel: false,
+    ignores_cast_angle: false,
     mana: &[],
     cooldown: &[],
     cooldown_ms: &[],

@@ -1461,6 +1461,22 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     ),
     cast_self!(no_level: AbilityId::ETHEREAL_JAUNT, cast_ethereal_jaunt),
     cast_targeted!(AbilityId::DREAM_COIL, cast_dream_coil),
+    cast_targeted!(AbilityId::STICKY_NAPALM, cast_sticky_napalm),
+    cast_targeted!(AbilityId::FLAMEBREAK, cast_flamebreak),
+    cast_self!(AbilityId::FIREFLY, cast_firefly),
+    cast_targeted!(AbilityId::FLAMING_LASSO, cast_flaming_lasso),
+    cast_targeted!(AbilityId::NATURES_GRASP, cast_natures_grasp),
+    cast_targeted!(AbilityId::LEECH_SEED, cast_leech_seed),
+    cast_targeted!(AbilityId::LIVING_ARMOR, cast_living_armor),
+    cast_adjust!(AbilityId::EYES_IN_THE_FOREST, cast_eyes_in_the_forest),
+    (
+        AbilityId::NATURES_GUISE,
+        AbilityHooks {
+            on_cast: |world, unit, _| world.cast_natures_guise(unit),
+            ..INERT
+        },
+    ),
+    cast_self!(AbilityId::OVERGROWTH, cast_overgrowth),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

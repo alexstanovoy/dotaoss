@@ -944,6 +944,19 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::PHASE_SHIFT,
             EffectId::DREAM_COIL,
             EffectId::DREAM_COIL_BREAK_STUN,
+            EffectId::STICKY_NAPALM,
+            EffectId::SMOLDERING_RESIN,
+            EffectId::FLAMEBREAK_BURN,
+            EffectId::FIREFLY,
+            EffectId::FLAMING_LASSO,
+            EffectId::FLAMING_LASSO_SELF,
+            EffectId::NATURES_GUISE,
+            EffectId::NATURES_GUISE_CD,
+            EffectId::NATURES_GRASP,
+            EffectId::LEECH_SEED,
+            EffectId::LIVING_ARMOR,
+            EffectId::OVERGROWTH,
+            EffectId::SUPER_BLOOM,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

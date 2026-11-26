@@ -2912,3 +2912,127 @@ fn snake_draft_reserves_a_legal_ultimate_for_the_other_seats() {
     let (picks, kits) = session.finish().unwrap();
     assert!(crate::game::validate_drafted_kits(&picks, &kits).is_ok());
 }
+
+#[test]
+fn eyes_in_the_forest_casts_from_a_standard_slot_when_the_draft_bar_is_full() {
+    let picks = vec![Pick {
+        slot: SlotId(0),
+        team: Team::Radiant,
+        hero: HeroId::AXE,
+    }];
+    let kits = [DraftedKit::from_picks(
+        SlotId(0),
+        [
+            AbilityId::RAZE_NEAR,
+            AbilityId::DEATH_PULSE,
+            AbilityId::BERSERKERS_CALL,
+        ],
+        AbilityId::OVERGROWTH,
+    )];
+    let cfg = ad_match_config(picks, true);
+    let mut world = World::new_ability_draft(&cfg, &kits).expect("draft world");
+    let hero = world.seats[0].unit.unwrap();
+    let before = world.view(Team::Radiant);
+    let before = before.unit(wire_id(hero)).unwrap();
+    world.seats[0].upgrades.shard = true;
+    world.sync_shard_abilities();
+    let frame = bota_proto::encode_frame_to_vec(&world.view(Team::Radiant)).unwrap();
+    let after: bota_proto::WorldView =
+        bota_proto::decode_payload(&frame[bota_proto::LEN_PREFIX..]).unwrap();
+    let bar = after.unit(wire_id(hero)).unwrap();
+    assert_eq!(
+        bar.abilities.len(),
+        bota_proto::game_limits::MAX_ABILITY_SLOTS
+    );
+    for (shown, old) in bar.abilities.iter().zip(&before.abilities).take(6) {
+        assert_eq!(shown.id, old.id);
+    }
+    assert!(
+        bar.abilities
+            .iter()
+            .any(|held| held.id == AbilityId::OVERGROWTH)
+    );
+    let eyes = bar
+        .abilities
+        .iter()
+        .position(|held| held.id == AbilityId::EYES_IN_THE_FOREST)
+        .expect("Eyes is visible in the standard bar");
+    let at = world.pos(hero).unwrap() + Vec2::from_ints(90, 0);
+    world.trees.plant(at, world.tick + 500);
+    order_for(
+        &mut world,
+        0,
+        Order::Cast {
+            slot: AbilitySlot(eyes as u8),
+            target: Target::Pos(at),
+        },
+    );
+    step_ticks(&mut world, 25);
+    assert_eq!(world.treant.eyes[0].at, at);
+}
+
+#[test]
+fn learn_orders_refuse_projection_end_and_shard_children_but_raise_all_three_razes() {
+    let picks = vec![Pick {
+        slot: SlotId(0),
+        team: Team::Radiant,
+        hero: HeroId::AXE,
+    }];
+    let kits = [DraftedKit::from_picks(
+        SlotId(0),
+        [
+            AbilityId::RAZE_NEAR,
+            AbilityId::DEATH_PULSE,
+            AbilityId::FROST_SHIELD,
+        ],
+        AbilityId::NOTHL_PROJECTION,
+    )];
+    let mut world = World::new_ability_draft(&ad_match_config(picks, true), &kits).unwrap();
+    let hero = world.seats[0].unit.unwrap();
+    world.level.insert(hero, Level(20));
+    world.seats[0].upgrades.shard = true;
+    world.sync_shard_abilities();
+    let index = |world: &World, id| {
+        let view = world.view(Team::Radiant);
+        let bar = &view.unit(wire_id(hero)).unwrap().abilities;
+        AbilitySlot(bar.iter().position(|held| held.id == id).unwrap() as u8)
+    };
+    let book = world.abilities.get(hero).unwrap();
+    let end = book
+        .slots
+        .iter()
+        .position(|held| held.id == AbilityId::NOTHL_PROJECTION_END)
+        .unwrap();
+    assert!(!book.can_raise(end, 20));
+    for id in [AbilityId::DEATH_SEEKER, AbilityId::ICE_SPIRE] {
+        let slot = index(&world, id);
+        let before = world.carried_level(hero, id);
+        world.advance_checked(&[Command {
+            slot: SlotId(0),
+            unit: None,
+            order: Order::Learn { slot },
+            queue: false,
+            seq: 0,
+        }]);
+        assert_eq!(
+            world.refused[0].reason,
+            bota_proto::RejectReason::CannotLearn
+        );
+        assert_eq!(world.carried_level(hero, id), before);
+    }
+    let slot = index(&world, AbilityId::RAZE_FAR);
+    order_for(&mut world, 0, Order::Learn { slot });
+    for id in [
+        AbilityId::RAZE_NEAR,
+        AbilityId::RAZE_MID,
+        AbilityId::RAZE_FAR,
+    ] {
+        assert_eq!(world.carried_level(hero, id), 1);
+    }
+    let slot = index(&world, AbilityId::NOTHL_PROJECTION);
+    order_for(&mut world, 0, Order::Learn { slot });
+    assert_eq!(
+        world.carried_level(hero, AbilityId::NOTHL_PROJECTION_END),
+        1
+    );
+}

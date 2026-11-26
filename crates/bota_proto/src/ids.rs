@@ -214,6 +214,10 @@ impl HeroId {
     pub const TEMPLAR_ASSASSIN: HeroId = HeroId(88);
     /// Puck, the Faerie Dragon.
     pub const PUCK: HeroId = HeroId(89);
+    /// Batrider.
+    pub const BATRIDER: HeroId = HeroId(90);
+    /// Treant Protector, Rooftrellen.
+    pub const TREANT: HeroId = HeroId(91);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1199,6 +1203,30 @@ impl AbilityId {
     pub const PUCKISH: AbilityId = AbilityId(615);
     /// Puck's Dream Coil (`puck_dream_coil`): AoE Magical ministun and leash that damages and stuns on break.
     pub const DREAM_COIL: AbilityId = AbilityId(616);
+    /// Batrider's Sticky Napalm (`batrider_sticky_napalm`): stacking AoE slow and damage amplification.
+    pub const STICKY_NAPALM: AbilityId = AbilityId(617);
+    /// Batrider's Flamebreak (`batrider_flamebreak`): explosive knockback projectile with Magical DoT and slow.
+    pub const FLAMEBREAK: AbilityId = AbilityId(618);
+    /// Batrider's Firefly (`batrider_firefly`): flying movement, tree destruction, and burning ground trail.
+    pub const FIREFLY: AbilityId = AbilityId(619);
+    /// Batrider's Smoldering Resin (`batrider_smoldering_resin`): innate burning resin Magical DoT on attacks.
+    pub const SMOLDERING_RESIN: AbilityId = AbilityId(620);
+    /// Batrider's Flaming Lasso (`batrider_flaming_lasso`): BKB-piercing stun dragging an enemy (and a second hero with Scepter).
+    pub const FLAMING_LASSO: AbilityId = AbilityId(621);
+    /// Treant Protector's Nature's Grasp (`treant_natures_grasp`): line of bramble vine patches dealing Magical DoT and slow.
+    pub const NATURES_GRASP: AbilityId = AbilityId(622);
+    /// Treant Protector's Leech Seed (`treant_leech_seed`): attack modifier dealing Magical damage, rooting, and pulsing AoE ally heal.
+    pub const LEECH_SEED: AbilityId = AbilityId(623);
+    /// Treant Protector's Living Armor (`treant_living_armor`): global friendly buff granting HP regen and decaying damage block.
+    pub const LIVING_ARMOR: AbilityId = AbilityId(624);
+    /// Treant Protector's Eyes in the Forest (`treant_eyes_in_the_forest`): Shard ability enchanting a tree for unobstructed vision.
+    pub const EYES_IN_THE_FOREST: AbilityId = AbilityId(625);
+    /// Treant Protector's Nature's Guise (`treant_natures_guise`): innate tree-walking, bonus MS, and invisibility near trees.
+    pub const NATURES_GUISE: AbilityId = AbilityId(626);
+    /// Treant Protector's Overgrowth (`treant_overgrowth`): BKB-piercing AoE root, disarm, and Magical DoT around the caster.
+    pub const OVERGROWTH: AbilityId = AbilityId(627);
+    /// The application hit from casting Sticky Napalm.
+    pub const STICKY_NAPALM_APPLICATION_DAMAGE: AbilityId = AbilityId(628);
 }
 
 /// Selects one purchasable item.
@@ -2717,6 +2745,32 @@ impl EffectId {
     pub const DREAM_COIL: EffectId = EffectId(746);
     /// Puck's Dream Coil break stun (`modifier_puck_coil_break_stun`).
     pub const DREAM_COIL_BREAK_STUN: EffectId = EffectId(747);
+    /// Batrider's Sticky Napalm stacking debuff (`modifier_batrider_sticky_napalm`).
+    pub const STICKY_NAPALM: EffectId = EffectId(748);
+    /// Batrider's Smoldering Resin innate burn debuff (`modifier_batrider_smoldering_resin_debuff`).
+    pub const SMOLDERING_RESIN: EffectId = EffectId(749);
+    /// Batrider's Flamebreak burn and slow debuff (`modifier_flamebreak_damage`).
+    pub const FLAMEBREAK_BURN: EffectId = EffectId(750);
+    /// Batrider's Firefly flying and MS buff (`modifier_batrider_firefly`).
+    pub const FIREFLY: EffectId = EffectId(751);
+    /// Batrider's Flaming Lasso victim stun (`modifier_batrider_flaming_lasso`).
+    pub const FLAMING_LASSO: EffectId = EffectId(752);
+    /// Batrider's Flaming Lasso self disarm (`modifier_batrider_flaming_lasso_self`).
+    pub const FLAMING_LASSO_SELF: EffectId = EffectId(753);
+    /// Treant Protector's Nature's Guise tree-walking and invisibility buff (`modifier_treant_natures_guise_invis`).
+    pub const NATURES_GUISE: EffectId = EffectId(754);
+    /// Treant Protector's Nature's Guise damage cooldown (`modifier_treant_natures_guise_damage_cooldown`).
+    pub const NATURES_GUISE_CD: EffectId = EffectId(755);
+    /// Treant Protector's Nature's Grasp vine slow debuff (`modifier_treant_natures_grasp_damage`).
+    pub const NATURES_GRASP: EffectId = EffectId(756);
+    /// Treant Protector's Leech Seed root debuff (`modifier_treant_leech_seed_slow`).
+    pub const LEECH_SEED: EffectId = EffectId(757);
+    /// Treant Protector's Living Armor buff (`modifier_treant_living_armor`).
+    pub const LIVING_ARMOR: EffectId = EffectId(758);
+    /// Treant Protector's Overgrowth root, disarm, and Magical DoT debuff (`modifier_treant_overgrowth`).
+    pub const OVERGROWTH: EffectId = EffectId(759);
+    /// Treant Protector's Scepter Overgrowth Super Bloom buff (`modifier_treant_super_bloom`).
+    pub const SUPER_BLOOM: EffectId = EffectId(760);
 }
 
 /// An index into a unit's ability slots, as listed in

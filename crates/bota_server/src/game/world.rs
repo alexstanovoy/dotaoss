@@ -382,6 +382,12 @@ world_tables! {
         /// Active Puck Illusory Orbs and Dream Coil tethers.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub puck: crate::game::PuckState = crate::game::PuckState::default();
+        /// Active Batrider Flamebreak flights, Firefly trails, and Flaming Lasso drags.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub batrider: crate::game::BatriderState = crate::game::BatriderState::default();
+        /// Active Treant Protector vines, enchanted trees, Living Armor blocks, and Leech Seed pulses.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub treant: crate::game::TreantState = crate::game::TreantState::default();
     }
 
     body {
@@ -1039,6 +1045,8 @@ impl World {
         self.teardown_spectre(entity, full);
         self.teardown_templar_assassin(entity, full);
         self.teardown_puck(entity, full);
+        self.teardown_batrider(entity, full);
+        self.teardown_treant(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1667,6 +1675,8 @@ impl World {
         self.tick_bane();
         self.tick_templar_assassin();
         self.tick_puck();
+        self.tick_batrider();
+        self.tick_treant();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1914,6 +1924,12 @@ impl World {
                 scroll_sights.push((zone.team, zone.center, zone.vision_radius, false));
             }
         }
+        scroll_sights.extend(self.vine_sights());
+        for eye in &self.treant.eyes {
+            if self.alive(eye.unit) && self.trees.spot(eye.tree).is_some() {
+                scroll_sights.push((eye.team, eye.at, eye.vision_radius, true));
+            }
+        }
         for entity in self.entities.iter() {
             if self.alive(entity)
                 && let Some(at) = self.pos(entity)
@@ -2115,6 +2131,8 @@ impl World {
         self.record_lvl_pain_damage(&felt);
         self.land_strikes(&felt);
         self.finish_depleted_reactive_bombs();
+        self.on_damage_batrider(&felt);
+        self.on_damage_treant(&felt);
         self.return_active_damage(&felt);
         self.on_damage_item_wave_e(&felt);
         self.on_damage_kraken_shell(&felt);
@@ -2143,9 +2161,15 @@ impl World {
         self.finish_depleted_reactive_bombs();
         self.on_damage_shadow_demon(&felt);
         if !self.hits.is_empty() {
-            felt.extend(self.feel_hits());
+            let followup = self.feel_hits();
+            self.on_damage_batrider(&followup);
+            felt.extend(followup);
+            if !self.hits.is_empty() {
+                felt.extend(self.feel_hits());
+            }
         }
         self.on_damage_weaver(&felt);
+        self.remove_exhausted_living_armor();
         self.on_damage_corrosive_skin(&felt);
         self.steal_spell_life(&felt);
         self.burst_bubbles();
@@ -2276,6 +2300,7 @@ impl World {
             illusion: &self.illusion,
             requiem_line: &mut self.requiem_line,
             neutral_items_rt: &mut self.neutral_items_rt,
+            living_armor_blocks: &mut self.treant.living_armor_blocks,
             wtf: self.wtf,
         };
         if amplified {

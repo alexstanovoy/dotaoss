@@ -155,7 +155,9 @@ impl World {
             // make comes first between actions, as it would unrooted.
             let aim = self
                 .pending_cast(entity)
-                .filter(|_| self.acting_on(entity).is_none())
+                .filter(|&cast| {
+                    self.acting_on(entity).is_none() && !self.ignores_cast_angle(entity, cast)
+                })
                 .and_then(|pending| self.cast_spot(pending));
             return aim.or_else(set_on).map_or(Goal::Stand, Goal::Face);
         }
@@ -168,6 +170,9 @@ impl World {
             && let Some(aim) = self.cast_spot(pending)
         {
             let reach = self.cast_reach(entity, pending);
+            if self.ignores_cast_angle(entity, pending) && !self.cast_out_of_reach(entity) {
+                return Goal::Stand;
+            }
             // An aim in reach is faced before the cast begins, so a cast
             // with no reach of its own comes round to it as well.
             return if reach > 0 {

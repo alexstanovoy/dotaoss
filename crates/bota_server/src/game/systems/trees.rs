@@ -18,6 +18,9 @@ impl World {
         self.trees.fell(tree, self.tick);
         self.lay_sight_block();
         self.lay_passability();
+        if self.remove_eye_hosts() {
+            self.refresh_sight();
+        }
         let side = self.team.get(by).copied().unwrap_or(Team::Neutral);
         self.events.push(Event::Fact {
             kind: EventKind::TreeFelled {
@@ -90,6 +93,9 @@ impl World {
         }
         self.lay_sight_block();
         self.lay_passability();
+        if self.remove_eye_hosts() {
+            self.refresh_sight();
+        }
         self.on_trees_felled_shredder(by, count);
         count
     }
@@ -107,6 +113,9 @@ impl World {
         }
         self.lay_sight_block();
         self.lay_passability();
+        if self.remove_eye_hosts() {
+            self.refresh_sight();
+        }
         let spots = self.trees.spots();
         let told = change
             .grown
