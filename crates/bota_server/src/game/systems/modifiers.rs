@@ -325,6 +325,14 @@ impl World {
             return;
         }
         match modifier.kind.effect_id() {
+            bota_proto::EffectId::INFEST_DOT
+                if crate::game::modifier_suppressed_by_immunity(
+                    modifier,
+                    self.is_debuff_immune(entity),
+                ) =>
+            {
+                return;
+            }
             bota_proto::EffectId::ZEUS_CLOUD => {
                 self.pulse_nimbus(entity, modifier.source, amount);
                 return;

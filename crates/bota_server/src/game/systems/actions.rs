@@ -265,6 +265,18 @@ impl World {
             let ranges = bota_core::heroes::phantom_assassin::D_DAGGER.cast_range;
             return ranges[idx.min(ranges.len() - 1)];
         }
+        if id == bota_proto::AbilityId::OPEN_WOUNDS {
+            let ranges = bota_core::heroes::life_stealer::data::LIFE_STEALER_OPEN_WOUNDS.cast_range;
+            return ranges[idx.min(ranges.len() - 1)];
+        }
+        if id == bota_proto::AbilityId::INFEST {
+            return self.ab_int(
+                entity,
+                &bota_core::heroes::life_stealer::data::LIFE_STEALER_INFEST,
+                "AbilityCastRange",
+                idx,
+            );
+        }
         if id == bota_proto::AbilityId::PHANTOM_STRIKE {
             return self.ab_int(
                 entity,
@@ -596,6 +608,16 @@ impl World {
             }
             return;
         }
+        if self.is_infesting(entity) {
+            if matches!(
+                self.orders.get(entity).and_then(|orders| orders.immediate),
+                Some(PendingCast::Ability { slot, .. })
+                    if self.ability_in(entity, slot) == bota_proto::AbilityId::CONSUME
+            ) {
+                self.try_immediate(entity);
+            }
+            return;
+        }
         if (self.is_out_of_world(entity)
             && !self.wears(entity, ModifierKind::TricksOfTheTradePhase))
             || self.is_cycloned(entity)
@@ -610,10 +632,9 @@ impl World {
         let Some(stats) = self.stats.get(entity).copied() else {
             return;
         };
-        let bonus_as = self.shadow_strike_attack_speed_bonus(
-            entity,
-            self.target.get(entity).map(|target| target.0),
-        );
+        let target_opt = self.target.get(entity).map(|target| target.0);
+        let bonus_as = self.shadow_strike_attack_speed_bonus(entity, target_opt)
+            + target_opt.map_or(0, |t| self.open_wounds_attack_speed_bonus(entity, t));
         let gain = attack_gain(stats.attack_speed + bota_proto::Fixed::from_int(bonus_as));
         let carry = if 0 < action.attack_cooldown && action.attack_cooldown <= gain {
             gain - action.attack_cooldown
@@ -714,7 +735,8 @@ impl World {
         stats: &Stats,
         held: bool,
     ) -> bool {
-        let bonus_as = self.shadow_strike_attack_speed_bonus(entity, Some(target));
+        let bonus_as = self.shadow_strike_attack_speed_bonus(entity, Some(target))
+            + self.open_wounds_attack_speed_bonus(entity, target);
         let gain = attack_gain(stats.attack_speed + bota_proto::Fixed::from_int(bonus_as));
         let phase = match phase {
             ActionPhase::Before { progress } => {
@@ -897,6 +919,10 @@ impl World {
                     return false;
                 };
                 action.state = match self.begin(entity, what) {
+                    super::cast::CastOutcome::Applied if self.is_infesting(entity) => {
+                        action.state = ActionState::Ready;
+                        return false;
+                    }
                     super::cast::CastOutcome::Applied => {
                         cast_state(what, ActionPhase::During { progress: over })
                     }
@@ -1989,6 +2015,7 @@ impl World {
             && self.can_see_of(attacker, on)
             && (!self.attack_immune(on) || self.can_attack_ethereal(attacker))
             && self.open_to_attack_from(attacker, on)
+            && !self.focus_fire_replaces_swing(attacker, on)
             && (self.within_reach(attacker, on, reach)
                 || self.has_pike_unlimited_range(attacker, on))
     }

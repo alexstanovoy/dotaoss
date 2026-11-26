@@ -1148,6 +1148,14 @@ macro_rules! with_modifier_kinds {
                 step_done: u8,
                 level: u8,
             },
+            264 =>
+            /// Lifestealer's Infest host modifier (`modifier_life_stealer_infest_effect`):
+            /// grants allied hosts bonus max HP and move speed, or disarms Scepter enemy hosts.
+            InfestHost {
+                bonus_hp: u16,
+                bonus_ms_pct: u8,
+                disarmed: bool,
+            },
         }
     };
 }
@@ -1399,6 +1407,7 @@ impl ModifierKind {
             ModifierKind::BladeFury { .. } => EffectId::BLADE_FURY,
             ModifierKind::Omnislash { .. } => EffectId::OMNISLASH,
             ModifierKind::EarthshockHop { .. } => EffectId::EARTHSHOCK_MOVE,
+            ModifierKind::InfestHost { .. } => EffectId::INFEST_EFFECT,
         }
     }
 
@@ -1596,6 +1605,7 @@ impl ModifierKind {
             ModifierKind::Omnislash { .. } => matches!(kind, Control::Root | Control::Disarm),
             ModifierKind::Rooted => kind == Control::Root,
             ModifierKind::Disarmed => kind == Control::Disarm,
+            ModifierKind::InfestHost { disarmed: true, .. } => kind == Control::Disarm,
             ModifierKind::ItemBuff { .. } => {
                 crate::item_modifier(self).is_some_and(|template| template.control == Some(kind))
             }

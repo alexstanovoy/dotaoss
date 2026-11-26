@@ -1234,6 +1234,27 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(no_level: AbilityId::UNSTABLE_CONCOCTION_THROW, cast_unstable_concoction_throw),
     cast_targeted!(no_level: AbilityId::BERSERK_POTION, cast_berserk_potion),
     cast_self!(AbilityId::CHEMICAL_RAGE, cast_chemical_rage),
+    cast_targeted!(AbilityId::SHACKLESHOT, cast_shackleshot),
+    cast_channeled!(
+        AbilityId::POWERSHOT,
+        |world, caster, target| {
+            plain(world.powershot_begins(
+                caster,
+                level_of(world, caster, AbilityId::POWERSHOT),
+                target,
+            ))
+        },
+        World::powershot_during,
+        World::powershot_fires
+    ),
+    cast_self!(AbilityId::WINDRUN, cast_windrun),
+    cast_targeted!(AbilityId::GALE_FORCE, cast_gale_force),
+    cast_self!(no_level: AbilityId::FOCUSFIRE_CANCEL, cast_focusfire_cancel),
+    cast_targeted!(AbilityId::FOCUSFIRE, cast_focusfire),
+    cast_self!(AbilityId::RAGE, cast_rage),
+    cast_targeted!(AbilityId::OPEN_WOUNDS, cast_open_wounds),
+    cast_targeted!(AbilityId::INFEST, cast_infest),
+    cast_self!(no_level: AbilityId::CONSUME, cast_consume),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

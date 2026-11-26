@@ -529,9 +529,24 @@ fn every_modifier() -> Vec<ModifierKind> {
             step_done: 0,
             level: 0,
         },
+        ModifierKind::InfestHost {
+            bonus_hp: 400,
+            bonus_ms_pct: 15,
+            disarmed: false,
+        },
     ];
     every.extend(
         [
+            EffectId::SHACKLESHOT,
+            EffectId::POWERSHOT_SLOW,
+            EffectId::WINDRUN,
+            EffectId::FOCUSFIRE,
+            EffectId::TAILWIND,
+            EffectId::RAGE,
+            EffectId::OPEN_WOUNDS,
+            EffectId::FEAST,
+            EffectId::INFEST,
+            EffectId::INFEST_DOT,
             EffectId::WRAITHFIRE_BLAST_DOT,
             EffectId::BONE_GUARD,
             EffectId::WRAITHFIRE_BLAST_SKELETON_BUFF,
@@ -1147,6 +1162,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::BladeFury { .. }
             | ModifierKind::Omnislash { .. }
             | ModifierKind::EarthshockHop { .. }
+            | ModifierKind::InfestHost { .. }
             | ModifierKind::SilverEdgeBreak
             | ModifierKind::StatMod { .. }
             | ModifierKind::Periodic { .. }
@@ -1414,6 +1430,7 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ("BladeFury", "modifier_juggernaut_blade_fury"),
     ("Omnislash", "modifier_juggernaut_omnislash"),
     ("EarthshockHop", "modifier_ursa_earthshock_move"),
+    ("InfestHost", "modifier_life_stealer_infest_effect"),
 ];
 
 /// A value's variant name, as its `Debug` spells it.

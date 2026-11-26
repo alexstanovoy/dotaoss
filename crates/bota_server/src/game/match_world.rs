@@ -688,6 +688,12 @@ impl World {
             Order::Cast { slot, .. }
                 if self.can_cast_overwhelming_odds_in_duel(unit, self.ability_in(unit, *slot))
         );
+        let consume_in_infest = matches!(
+            order,
+            Order::Cast { slot, .. }
+                if self.ability_in(unit, *slot) == bota_proto::AbilityId::CONSUME
+                    && self.is_infesting(unit)
+        );
         if matches!(
             order,
             Order::Move { .. }
@@ -698,7 +704,8 @@ impl World {
                 | Order::Put { .. }
                 | Order::Take { .. }
         ) && ((self.taunted(unit) && !oo_in_duel)
-            || (self.is_swallowed(unit) && !self.swallowed_can_exit(unit)))
+            || (self.is_swallowed(unit) && !self.swallowed_can_exit(unit))
+            || (self.is_infesting(unit) && !consume_in_infest))
         {
             return Err(RejectReason::Disabled);
         }

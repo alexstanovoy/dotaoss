@@ -311,7 +311,8 @@ impl World {
         let mut base_damage = raw_base.saturating_add(spec.bonus_flat_damage);
         if spec.spell_inflictor.is_none() {
             base_damage = base_damage
-                .saturating_add(self.fury_swipes_bonus_damage(spec.attacker, spec.target));
+                .saturating_add(self.fury_swipes_bonus_damage(spec.attacker, spec.target))
+                .saturating_add(self.feast_bonus_damage(spec.attacker, spec.target));
         }
         if i32::from(spec.damage_scale_bp) != rules::NOMINAL_BP {
             base_damage = (i64::from(base_damage) * i64::from(spec.damage_scale_bp)
@@ -1114,6 +1115,7 @@ impl World {
             }
             let force_behind = self.wears(by, ModifierKind::TricksOfTheTradePhase);
             self.apply_backstab_hit(by, on, force_behind);
+            self.on_attack_landed_life_stealer(by, on, blow.target_hp_before);
             if !self.foes(by, on) {
                 continue;
             }
@@ -1126,6 +1128,7 @@ impl World {
             self.on_attack_landed_ursa(by, on);
             self.on_chaos_strike_landed(by, on, blow);
             self.on_attack_landed_alchemist(by, on);
+            self.on_attack_landed_windrunner(by);
             if blow.inflictor != Some(Inflictor::Ability(bota_proto::AbilityId::HEADSHOT)) {
                 self.return_attack(by, on, blow.dealt);
                 self.on_attack_landed_counter_helix(by, on);
@@ -1497,6 +1500,7 @@ impl World {
     /// left out (Liquipedia, *Spell Lifesteal*: "it does not heal for
     /// overkill damage dealt to a unit").
     pub fn steal_spell_life(&mut self, felt: &[Landed]) {
+        self.on_damage_landed_open_wounds(felt);
         for blow in felt {
             self.heal_target_nuke(blow);
             let Some(by) = blow.source.filter(|by| self.entities.contains(*by)) else {

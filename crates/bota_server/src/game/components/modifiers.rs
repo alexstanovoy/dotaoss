@@ -135,6 +135,11 @@ pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> b
         ),
         ModifierKind::Spell { ability, .. } => !bota_core::ability_def(ability.id())
             .is_some_and(|d| d.pierces != bota_core::Pierces::No),
+        // Infest itself pierces Debuff Immunity, but its Shard debuff does not.
+        ModifierKind::Periodic {
+            effect: bota_proto::EffectId::INFEST_DOT,
+            ..
+        } => true,
         ModifierKind::Stunned
         | ModifierKind::Rooted
         | ModifierKind::Disarmed

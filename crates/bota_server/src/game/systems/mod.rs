@@ -59,6 +59,7 @@ mod lane_ai;
 mod legion_commander;
 mod leshrac;
 mod lich;
+mod life_stealer;
 mod lina;
 mod lion;
 mod lotus;
@@ -128,6 +129,7 @@ mod walk;
 mod ward;
 mod warlock;
 mod wave;
+mod windrunner;
 mod witch_doctor;
 mod wraith_king;
 mod zeus;
@@ -145,6 +147,7 @@ pub use hitting::*;
 pub(crate) use illusion::{IllusionLifetime, IllusionSpec};
 pub use item_wave_c::*;
 pub use item_wave_d::*;
+pub use life_stealer::LifeStealerState;
 pub use missile::*;
 pub use muerta::MuertaState;
 pub use neutral_items_rt::{
@@ -161,6 +164,7 @@ pub use ursa::EarthshockChargeTable;
 pub use visibility::*;
 #[cfg(test)]
 pub(crate) use warlock::{MAX_WARLOCK_GOLEMS_PER_OWNER, MAX_WARLOCK_IMPS_PER_OWNER};
+pub use windrunner::WindrunnerState;
 
 #[cfg(test)]
 mod tests;

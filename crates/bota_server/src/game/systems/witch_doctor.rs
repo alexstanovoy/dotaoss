@@ -1,13 +1,13 @@
 //! Witch Doctor's abilities: Paralyzing Cask, Voodoo Restoration, Maledict,
 //! Death Ward, Shard Voodoo Switcheroo, and innate Gris-Gris.
 
-use bota_core::{ModifierKind, ability_def, kind_def, rules};
+use bota_core::{ModifierKind, ability_def, is_linked_sub_ability, kind_def, rules};
 use bota_proto::{AbilityId, DamageKind, Fixed, Inflictor, ItemId, Target, Team, UnitKind, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{
-    CaskBounce, CooldownAdjust, DeathWard, GoldPool, Hit, Missed, Modifier, Purpose,
-    TrackingPayload, TrackingProjectile, World,
+    AbilityBook, AbilityState, CaskBounce, CooldownAdjust, DeathWard, GoldPool, Hit, Missed,
+    Modifier, Purpose, TrackingPayload, TrackingProjectile, World,
 };
 
 const THIRD_MS_PER_TICK: u16 = 100;
@@ -19,6 +19,62 @@ fn dist_sq(a: Vec2, b: Vec2) -> i64 {
         i64::from(a.y.raw) - i64::from(b.y.raw),
     );
     dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy))
+}
+
+fn sync_drafted_extras(book: &mut AbilityBook, has_shard: bool, has_scepter: bool) {
+    let existing: Vec<_> = book.slots.iter().map(|slot| slot.id).collect();
+    for id in existing {
+        for &sub in bota_core::linked_sub_abilities(id) {
+            insert_drafted_extra(book, sub);
+        }
+        if has_scepter && let Some(sub) = bota_core::scepter_granted_ability(id) {
+            insert_drafted_upgrade(book, sub);
+        }
+        if has_shard && let Some(sub) = bota_core::shard_granted_ability(id) {
+            insert_drafted_upgrade(book, sub);
+        }
+    }
+}
+
+fn insert_drafted_upgrade(book: &mut AbilityBook, id: AbilityId) {
+    insert_drafted_extra(book, id);
+    for &sub in bota_core::linked_sub_abilities(id) {
+        insert_drafted_extra(book, sub);
+    }
+}
+
+fn is_linked_tail_slot(id: AbilityId) -> bool {
+    // The razes share a skill point and sit with the drafted attacks.
+    is_linked_sub_ability(id) && !matches!(id, AbilityId::RAZE_MID | AbilityId::RAZE_FAR)
+}
+
+fn is_passive_tail_slot(id: AbilityId) -> bool {
+    id == AbilityId::SIDE_GUNNER
+        || bota_core::ABILITIES[usize::from(id.0)].every_unit
+        || (bota_core::is_hero_innate(id) && ability_def(id).is_none_or(|def| def.passive))
+}
+
+fn insert_drafted_extra(book: &mut AbilityBook, id: AbilityId) {
+    if book.slots.iter().any(|slot| slot.id == id) {
+        return;
+    }
+    let follows_upgrades = id == AbilityId::SIDE_GUNNER || is_linked_tail_slot(id);
+    let position = book
+        .slots
+        .iter()
+        .position(|slot| {
+            is_passive_tail_slot(slot.id) || (!follows_upgrades && is_linked_tail_slot(slot.id))
+        })
+        .unwrap_or(book.slots.len());
+    book.slots.insert(
+        position,
+        AbilityState {
+            id,
+            level: 0,
+            cooldown: 0,
+            auto_cast: false,
+        },
+    );
 }
 
 impl World {
@@ -33,8 +89,7 @@ impl World {
         })
     }
 
-    /// Synchronizes Shard- and Scepter-granted ability slots (`granted_by_shard`,
-    /// `granted_by_scepter`) with each hero's upgrade state.
+    /// Synchronizes upgrade-granted and linked ability slots with each hero's kit.
     pub(crate) fn sync_shard_abilities(&mut self) {
         let ad = self.drafted_kits.enabled;
         let seats: Vec<_> = self
@@ -46,103 +101,7 @@ impl World {
             let mut enable_lh = false;
             if let Some(book) = self.abilities.get_mut(hero) {
                 if ad {
-                    let existing: Vec<AbilityId> = book.slots.iter().map(|s| s.id).collect();
-                    let is_tail_slot = |id: AbilityId| {
-                        id == AbilityId::FREEZING_FIELD_STOP
-                            || id == AbilityId::NOTHL_PROJECTION_END
-                            || id == AbilityId::SIDE_GUNNER
-                            || bota_core::ABILITIES[usize::from(id.0)].every_unit
-                            || (bota_core::is_hero_innate(id)
-                                && ability_def(id).is_none_or(|d| d.passive))
-                    };
-                    let is_passive_tail_slot = |id: AbilityId| {
-                        id == AbilityId::SIDE_GUNNER
-                            || bota_core::ABILITIES[usize::from(id.0)].every_unit
-                            || (bota_core::is_hero_innate(id)
-                                && ability_def(id).is_none_or(|d| d.passive))
-                    };
-                    for &id in &existing {
-                        for &sub in bota_core::linked_sub_abilities(id) {
-                            if !book.slots.iter().any(|s| s.id == sub) {
-                                let pos = if matches!(
-                                    sub,
-                                    AbilityId::FREEZING_FIELD_STOP
-                                        | AbilityId::NOTHL_PROJECTION_END
-                                ) {
-                                    book.slots
-                                        .iter()
-                                        .position(|s| is_passive_tail_slot(s.id))
-                                        .unwrap_or(book.slots.len())
-                                } else {
-                                    book.slots
-                                        .iter()
-                                        .position(|s| is_tail_slot(s.id))
-                                        .unwrap_or(book.slots.len())
-                                };
-                                book.slots.insert(
-                                    pos,
-                                    crate::game::AbilityState {
-                                        id: sub,
-                                        level: 0,
-                                        cooldown: 0,
-                                        auto_cast: false,
-                                    },
-                                );
-                            }
-                        }
-                        if has_scepter
-                            && let Some(scepter_sub) = bota_core::scepter_granted_ability(id)
-                        {
-                            for sub in std::iter::once(scepter_sub)
-                                .chain(bota_core::linked_sub_abilities(scepter_sub).iter().copied())
-                            {
-                                if !book.slots.iter().any(|s| s.id == sub) {
-                                    let pos = if sub == AbilityId::SIDE_GUNNER {
-                                        book.slots
-                                            .iter()
-                                            .position(|s| is_passive_tail_slot(s.id))
-                                            .unwrap_or(book.slots.len())
-                                    } else {
-                                        book.slots
-                                            .iter()
-                                            .position(|s| is_tail_slot(s.id))
-                                            .unwrap_or(book.slots.len())
-                                    };
-                                    book.slots.insert(
-                                        pos,
-                                        crate::game::AbilityState {
-                                            id: sub,
-                                            level: 0,
-                                            cooldown: 0,
-                                            auto_cast: false,
-                                        },
-                                    );
-                                }
-                            }
-                        }
-                        if has_shard && let Some(shard_sub) = bota_core::shard_granted_ability(id) {
-                            for sub in std::iter::once(shard_sub)
-                                .chain(bota_core::linked_sub_abilities(shard_sub).iter().copied())
-                            {
-                                if !book.slots.iter().any(|s| s.id == sub) {
-                                    let pos = book
-                                        .slots
-                                        .iter()
-                                        .position(|s| is_tail_slot(s.id))
-                                        .unwrap_or(book.slots.len());
-                                    book.slots.insert(
-                                        pos,
-                                        crate::game::AbilityState {
-                                            id: sub,
-                                            level: 0,
-                                            cooldown: 0,
-                                            auto_cast: false,
-                                        },
-                                    );
-                                }
-                            }
-                        }
-                    }
+                    sync_drafted_extras(book, has_shard, has_scepter);
                 }
                 let np_lvl = book
                     .slots

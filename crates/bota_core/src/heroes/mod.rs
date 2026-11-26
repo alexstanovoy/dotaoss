@@ -54,6 +54,7 @@ pub mod juggernaut;
 pub mod legion_commander;
 pub mod leshrac;
 pub mod lich;
+pub mod life_stealer;
 pub mod lina;
 pub mod lion;
 pub mod luna;
@@ -88,6 +89,7 @@ pub mod vengefulspirit;
 pub mod venomancer;
 pub mod viper;
 pub mod warlock;
+pub mod windrunner;
 pub mod witch_doctor;
 pub mod wraith_king;
 pub mod zeus;
@@ -167,6 +169,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     bristleback::HERO,
     muerta::HERO,
     alchemist::HERO,
+    windrunner::HERO,
+    life_stealer::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

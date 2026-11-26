@@ -154,6 +154,10 @@ impl HeroId {
     pub const MUERTA: HeroId = HeroId(58);
     /// Alchemist, Razzil Darkbrew.
     pub const ALCHEMIST: HeroId = HeroId(59);
+    /// Windranger, Lyralei.
+    pub const WINDRUNNER: HeroId = HeroId(60);
+    /// Lifestealer, N'aix.
+    pub const LIFE_STEALER: HeroId = HeroId(61);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -773,6 +777,32 @@ impl AbilityId {
     pub const UNSTABLE_CONCOCTION_THROW: AbilityId = AbilityId(432);
     /// Alchemist's Greevil's Greed (`alchemist_goblins_greed`): innate stacking kill gold, Bounty Rune multiplier, and Scepter synth bonuses.
     pub const GOBLINS_GREED: AbilityId = AbilityId(433);
+    /// Windranger's Shackleshot (`windrunner_shackleshot`): latching projectile stun.
+    pub const SHACKLESHOT: AbilityId = AbilityId(434);
+    /// Windranger's Powershot (`windrunner_powershot`): channeled linear arrow destroying trees and dealing decaying Magical damage.
+    pub const POWERSHOT: AbilityId = AbilityId(435);
+    /// Windranger's Windrun (`windrunner_windrun`): 100% evasion and bonus movement speed.
+    pub const WINDRUN: AbilityId = AbilityId(436);
+    /// Windranger's Gale Force (`windrunner_gale_force`): Shard directional wind zone pushing enemies.
+    pub const GALE_FORCE: AbilityId = AbilityId(437);
+    /// Windranger's Cancel Focus Fire (`windrunner_focusfire_cancel`): cancels active Focus Fire.
+    pub const FOCUSFIRE_CANCEL: AbilityId = AbilityId(438);
+    /// Windranger's Focus Fire (`windrunner_focusfire`): rapid attacks on target while moving.
+    pub const FOCUSFIRE: AbilityId = AbilityId(439);
+    /// Windranger's Tailwind (`windrunner_tailwind`): innate bonus movement speed on cast (and attack with Scepter).
+    pub const TAILWIND: AbilityId = AbilityId(440);
+    /// Lifestealer's Rage (`life_stealer_rage`): Basic Dispel, Debuff Immunity, +80% MR, and bonus MS.
+    pub const RAGE: AbilityId = AbilityId(441);
+    /// Lifestealer's Open Wounds (`life_stealer_open_wounds`): decaying slow and allied lifesteal on target.
+    pub const OPEN_WOUNDS: AbilityId = AbilityId(442);
+    /// Lifestealer's Feast (`life_stealer_feast`): max-HP% physical damage, lifesteal, and permanent max HP on kills.
+    pub const FEAST: AbilityId = AbilityId(443);
+    /// Lifestealer's Ghoul Frenzy (`life_stealer_ghoul_frenzy`): innate level-scaling MS% and attack speed.
+    pub const GHOUL_FRENZY: AbilityId = AbilityId(444);
+    /// Lifestealer's Infest (`life_stealer_infest`): hides inside a unit and explodes on Consume.
+    pub const INFEST: AbilityId = AbilityId(445);
+    /// Lifestealer's Consume (`life_stealer_consume`): emerges from Infest host with AoE Magical damage.
+    pub const CONSUME: AbilityId = AbilityId(446);
 }
 
 /// Selects one purchasable item.
@@ -1921,6 +1951,28 @@ impl EffectId {
     pub const CHEMICAL_RAGE: EffectId = EffectId(563);
     /// Alchemist's Scepter Synth gifted Scepter counter (`modifier_alchemist_scepter_synth`).
     pub const ALCHEMIST_SCEPTER_SYNTH: EffectId = EffectId(564);
+    /// Windranger's Shackleshot latched stun (`modifier_windrunner_shackle_shot`).
+    pub const SHACKLESHOT: EffectId = EffectId(565);
+    /// Windranger's Powershot movement slow (`modifier_windrunner_powershot_slow`).
+    pub const POWERSHOT_SLOW: EffectId = EffectId(566);
+    /// Windranger's Windrun evasion and haste buff (`modifier_windrunner_windrun`).
+    pub const WINDRUN: EffectId = EffectId(567);
+    /// Windranger's Focus Fire active buff (`modifier_windrunner_focusfire`).
+    pub const FOCUSFIRE: EffectId = EffectId(568);
+    /// Windranger's Tailwind movement speed stack counter (`modifier_windrunner_tailwind_counter`).
+    pub const TAILWIND: EffectId = EffectId(569);
+    /// Lifestealer's Rage debuff immunity and magic resistance buff (`modifier_life_stealer_rage`).
+    pub const RAGE: EffectId = EffectId(570);
+    /// Lifestealer's Open Wounds decaying slow and lifesteal debuff (`modifier_life_stealer_open_wounds`).
+    pub const OPEN_WOUNDS: EffectId = EffectId(571);
+    /// Lifestealer's Feast permanent bonus max HP counter (`modifier_life_stealer_feast`).
+    pub const FEAST: EffectId = EffectId(572);
+    /// Lifestealer's Infest hidden/invulnerable passenger state (`modifier_life_stealer_infest`).
+    pub const INFEST: EffectId = EffectId(573);
+    /// Lifestealer's Infest host buff or Scepter enemy disarm (`modifier_life_stealer_infest_effect`).
+    pub const INFEST_EFFECT: EffectId = EffectId(574);
+    /// Lifestealer's Infest Aghanim's Shard periodic burn (`modifier_life_stealer_infest_dot`).
+    pub const INFEST_DOT: EffectId = EffectId(575);
 }
 
 /// An index into a unit's ability slots, as listed in

@@ -41,6 +41,8 @@ pub struct Landed {
     /// The ability or item that dealt it. Absent for an attack's own blow.
     pub inflictor: Option<Inflictor>,
     pub target: Entity,
+    /// The target’s health immediately before this blow.
+    pub target_hp_before: Fixed,
     /// Health taken, after armor and resistance, at most one past what the
     /// target had left. A hit-count pool only reports the health it actually lost.
     pub amount: i32,
@@ -765,6 +767,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             source: blow.source,
             inflictor: blow.inflictor,
             target: blow.target,
+            target_hp_before: hp,
             amount: applied,
             kind: blow.kind,
             at,

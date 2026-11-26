@@ -185,6 +185,7 @@ impl World {
             self.on_targeted_by_spell_storm_surge(entity, target);
             self.on_ability_cast_legion_commander(entity, ability);
             self.on_targeted_by_spell_cold_blooded(entity, target);
+            self.on_ability_cast_windrunner(entity);
         }
         if !self.pay_blood_magic_cost(entity, cost) {
             if let Some(mana) = self.mana.get_mut(entity) {

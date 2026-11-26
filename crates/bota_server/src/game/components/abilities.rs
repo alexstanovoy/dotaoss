@@ -99,9 +99,7 @@ impl AbilityBook {
                 .iter()
                 .enumerate()
                 .filter(|(_, held)| {
-                    !crate::game::is_non_learnable_extra_ability(held.id)
-                        && !(bota_core::is_linked_sub_ability(held.id)
-                            && !matches!(held.id, AbilityId::RAZE_MID | AbilityId::RAZE_FAR))
+                    !is_automatic_slot(held.id)
                         && ability_def(held.id).is_none_or(|def| {
                             def.granted_at.is_none()
                                 && !def.granted_by_shard
@@ -112,7 +110,7 @@ impl AbilityBook {
                     let group = learn_group(held.id);
                     !self.slots[..*at]
                         .iter()
-                        .any(|other| learn_group(other.id) == group)
+                        .any(|other| !is_automatic_slot(other.id) && learn_group(other.id) == group)
                 })
                 .map(|(_, held)| held.level)
                 .sum::<u8>())
@@ -126,11 +124,7 @@ impl AbilityBook {
         let Some(ability) = self.slot(slot) else {
             return false;
         };
-        if (bota_core::is_linked_sub_ability(ability.id)
-            && !matches!(ability.id, AbilityId::RAZE_MID | AbilityId::RAZE_FAR))
-            || ability.id == AbilityId::SIDE_GUNNER
-            || bota_core::is_hero_innate(ability.id)
-        {
+        if is_automatic_slot(ability.id) {
             return false;
         }
         let Some(def) = ability_def(ability.id) else {
@@ -269,4 +263,9 @@ impl crate::engine::Specimen for AbilityBook {
             free_levels: 1,
         }
     }
+}
+
+fn is_automatic_slot(id: AbilityId) -> bool {
+    crate::game::is_non_learnable_extra_ability(id)
+        && !matches!(id, AbilityId::RAZE_MID | AbilityId::RAZE_FAR)
 }

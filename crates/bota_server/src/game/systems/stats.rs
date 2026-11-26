@@ -893,6 +893,51 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         if !now.true_sight_immune && working().any(|held| held.kind.reveals()) {
             now.hides = false;
         }
+        // Lifestealer's Ghoul Frenzy innate: level-scaling move speed % and attack speed.
+        if !broken
+            && !illusion
+            && let Some(book) = abilities.get(entity)
+            && book
+                .slots
+                .iter()
+                .any(|s| s.id == bota_proto::AbilityId::GHOUL_FRENZY && s.level > 0)
+        {
+            let hero_lvl = i32::from(level.get(entity).map_or(1, |l| l.0));
+            let eval_hero_levelup = |val: &bota_core::AbilityValue| -> i32 {
+                let mut total = val.at(0).0;
+                for &(key, bonus) in val.bonuses {
+                    if key == bota_core::HERO_LEVELUP
+                        && let bota_core::Bonus::HeroLevels { add, every } = bonus
+                    {
+                        let steps = hero_lvl / i32::from(every.max(1));
+                        total = total.saturating_add(add.0.saturating_mul(steps));
+                    }
+                }
+                total
+            };
+            let ms_milli = eval_hero_levelup(
+                bota_core::heroes::life_stealer::data::LIFE_STEALER_GHOUL_FRENZY
+                    .value("movement_speed_bonus"),
+            );
+            let as_milli = eval_hero_levelup(
+                bota_core::heroes::life_stealer::data::LIFE_STEALER_GHOUL_FRENZY
+                    .value("attack_speed_bonus"),
+            );
+            sums.pace.pct_bp += ms_milli / 10;
+            now.attack_speed += Fixed::from_int(as_milli / 1000);
+        }
+        // Lifestealer's Feast permanent bonus max HP counter.
+        if let Some(on_it) = modifiers.get(entity) {
+            for held in on_it.active() {
+                if let ModifierKind::Counter {
+                    effect: EffectId::FEAST,
+                    count,
+                } = held.kind
+                {
+                    now.max_hp += Fixed::from_int(i32::try_from(count).unwrap_or(i32::MAX));
+                }
+            }
+        }
         if let Some(on_it) = modifiers.get(entity) {
             add_feast(&mut now, &mut sums.pace, on_it, abilities.get(entity));
         }
@@ -961,6 +1006,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 sums.outgoing_attack_pct -= dmg_cut;
             }
         }
+        let tailwind_cap = tailwind_speed_cap(working(), book);
         let max_ms = if horsepower_cap {
             600
         } else {
@@ -989,7 +1035,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                                 .any(|s| s.id == bota_proto::AbilityId::THIRST && s.level > 0)
                         })),
                 now.slow_resist_bp,
-                max_ms,
+                max_ms.max(tailwind_cap),
             ),
         };
         // A Haste Rune or Centaur Stampede moves its wearer at max haste speed at least, and
@@ -1725,7 +1771,7 @@ fn add_modifiers<'a>(
             | ModifierKind::MantaPhase
             | ModifierKind::TricksOfTheTradePhase
             | ModifierKind::StatMod {
-                effect: EffectId::PHANTASM_INVULN,
+                effect: EffectId::PHANTASM_INVULN | EffectId::INFEST,
                 ..
             } => {
                 now.out_of_world = true;
@@ -2422,6 +2468,18 @@ fn add_modifiers<'a>(
             | ModifierKind::Exorcism { .. }
             | ModifierKind::RikiInnateBackstab
             | ModifierKind::EarthshockHop { .. } => {}
+            ModifierKind::InfestHost {
+                bonus_hp,
+                bonus_ms_pct,
+                ..
+            } => {
+                if bonus_hp > 0 {
+                    now.max_hp += Fixed::from_int(i32::from(bonus_hp));
+                }
+                if bonus_ms_pct > 0 {
+                    sums.pace.pct_bp += i32::from(bonus_ms_pct) * 100;
+                }
+            }
         }
     }
 }
@@ -2970,4 +3028,24 @@ fn resistance_keep<'a>(working: impl Iterator<Item = &'a Modifier>, stat: Stat) 
         keep * u128::from((100i32 - i32::from(pct)).max(0) as u32) / 100
     });
     ((keep * rules::NOMINAL_BP as u128 + scale / 2) / scale) as i32
+}
+
+fn tailwind_speed_cap<'a>(
+    mut modifiers: impl Iterator<Item = &'a Modifier>,
+    book: Option<&AbilityBook>,
+) -> i32 {
+    if !modifiers.any(|m| m.kind.effect_id() == EffectId::TAILWIND) {
+        return rules::MAX_MOVE_SPEED;
+    }
+    bota_core::heroes::windrunner::data::WINDRUNNER_TAILWIND
+        .value("max_movespeed")
+        .talented(0, |key| {
+            book.is_some_and(|book| {
+                (0..TalentSlot::COUNT).any(|idx| {
+                    let slot = TalentSlot(idx);
+                    book.talents.has(slot) && book.talent_key(slot) == Some(key)
+                })
+            })
+        })
+        .int()
 }

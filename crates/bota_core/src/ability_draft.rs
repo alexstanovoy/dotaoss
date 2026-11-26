@@ -63,6 +63,8 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::ONSLAUGHT_RELEASE
             | AbilityId::CENTAUR_MOUNT
             | AbilityId::UNSTABLE_CONCOCTION_THROW
+            | AbilityId::FOCUSFIRE_CANCEL
+            | AbilityId::CONSUME
     )
 }
 
@@ -137,6 +139,8 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::ONSLAUGHT => &[AbilityId::ONSLAUGHT_RELEASE],
         AbilityId::WORK_HORSE => &[AbilityId::CENTAUR_MOUNT],
         AbilityId::UNSTABLE_CONCOCTION => &[AbilityId::UNSTABLE_CONCOCTION_THROW],
+        AbilityId::FOCUSFIRE => &[AbilityId::FOCUSFIRE_CANCEL],
+        AbilityId::INFEST => &[AbilityId::CONSUME],
         _ => &[],
     }
 }
@@ -195,6 +199,7 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::CHEMICAL_RAGE | AbilityId::UNSTABLE_CONCOCTION => {
             Some(AbilityId::BERSERK_POTION)
         }
+        AbilityId::FOCUSFIRE | AbilityId::WINDRUN => Some(AbilityId::GALE_FORCE),
         _ => None,
     }
 }

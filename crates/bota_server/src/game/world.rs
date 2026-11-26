@@ -296,6 +296,11 @@ world_tables! {
         pub muerta: crate::game::MuertaState = crate::game::MuertaState::default();
         /// Active Alchemist runtime state (Unstable Concoction brews). Empty by default.
         pub alchemist: crate::game::AlchemistState = crate::game::AlchemistState::default();
+        /// Active Windranger Shackleshot origins, Powershot channels/arrows, Gale Force zones, and Focus Fire targets.
+        /// Empty by default (zero bytes in StateHash).
+        pub windrunner: crate::game::WindrunnerState = crate::game::WindrunnerState::default();
+        /// Active Lifestealer Infest host links. Empty by default (zero bytes in StateHash).
+        pub life_stealer: crate::game::LifeStealerState = crate::game::LifeStealerState::default();
     }
 
     body {
@@ -928,6 +933,8 @@ impl World {
         self.teardown_bristleback(entity, full);
         self.teardown_muerta(entity, full, reset);
         self.teardown_alchemist(entity, full, reset);
+        self.teardown_windrunner(entity, full);
+        self.teardown_life_stealer(entity, reset);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1526,6 +1533,8 @@ impl World {
         self.tick_bristleback();
         self.tick_muerta();
         self.tick_alchemist();
+        self.tick_windrunner();
+        self.tick_life_stealer();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();

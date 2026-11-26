@@ -306,6 +306,14 @@ impl World {
                 .get(on)
                 .is_some_and(|s| s.out_of_world || s.invulnerable);
         }
+        if let Some(&kind) = self.kind.get(on)
+            && kind_def(kind).lane_creep
+            && let Some(percent) = self.feast_creep_deny_percent(attacker)
+            && let (Some(health), Some(stats)) = (self.health.get(on), self.stats.get(on))
+        {
+            return i64::from(health.hp.raw) * 100
+                < i64::from(stats.max_hp.raw) * i64::from(percent);
+        }
         self.deniable(on)
     }
 
