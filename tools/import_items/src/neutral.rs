@@ -62,16 +62,13 @@ const DEFAULTED: [&str; 4] = [
     "MovementTurnRate",
 ];
 
-/// Unit keys known and left out: how it looks and sounds, whose side it is, or what bota's
-/// neutral kinds have no use for (whether it is a summon, whether it is a neutral at all, its
-/// `Level`, which bota does not model: a neutral's `base_level` stays 1).
-const LEFT_OUT: [&str; 16] = [
+/// Unit keys known and left out, including asset and presentation fields.
+const LEFT_OUT: [&str; 15] = [
     "AttackDamageType",
     "BaseClass",
     "HealthBarOffset",
     "IsNeutralUnitType",
     "IsSummoned",
-    "Level",
     "MaterialGroup",
     "Model",
     "ModelScale",
@@ -83,6 +80,8 @@ const LEFT_OUT: [&str; 16] = [
     "precache",
     "show_occluded_outline",
 ];
+
+const LEVEL: &str = "Level";
 
 /// What a unit's `AttackCapabilities` may be.
 const ATTACKS: [(&str, &str); 3] = [
@@ -410,6 +409,7 @@ fn write_unit(out: &mut String, key: &str, block: &Kv, live: bool) -> Result<(),
             || DEFAULTED.contains(&name.as_str())
             || name == MISSILE_SPEED
             || LEFT_OUT.contains(&name.as_str())
+            || name == LEVEL
             || is_slot(name)
             || [
                 "AttackCapabilities",
@@ -456,6 +456,14 @@ fn write_unit(out: &mut String, key: &str, block: &Kv, live: bool) -> Result<(),
     );
     if !live {
         out.push_str("    offered: false,\n");
+    }
+    if let Some(level) = text(LEVEL)? {
+        let level = level
+            .parse::<u8>()
+            .map_err(|error| fail(format!("Level: {error}")))?;
+        if level != 1 {
+            let _ = writeln!(out, "    creep_level: {level},");
+        }
     }
     if attack != "Melee" {
         let _ = writeln!(out, "    attack: UnitAttack::{attack},");

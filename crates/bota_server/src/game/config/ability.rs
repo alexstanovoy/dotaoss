@@ -1477,6 +1477,14 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
         },
     ),
     cast_self!(AbilityId::OVERGROWTH, cast_overgrowth),
+    (AbilityId::IMPETUS, INERT),
+    cast_targeted!(AbilityId::ENCHANT, cast_enchant),
+    cast_self!(AbilityId::NATURES_ATTENDANTS, cast_natures_attendants),
+    cast_self!(no_level: AbilityId::BUNNY_HOP, cast_bunny_hop),
+    cast_targeted!(no_level: AbilityId::LITTLE_FRIENDS, cast_little_friends),
+    cast_targeted!(AbilityId::FIRESTORM, cast_firestorm),
+    cast_targeted!(AbilityId::PIT_OF_MALICE, cast_pit_of_malice),
+    cast_targeted!(AbilityId::DARK_PORTAL, cast_dark_portal),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

@@ -957,6 +957,21 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::LIVING_ARMOR,
             EffectId::OVERGROWTH,
             EffectId::SUPER_BLOOM,
+            EffectId::ENCHANT_DOMINATE,
+            EffectId::ENCHANT_SLOW,
+            EffectId::NATURES_ATTENDANTS,
+            EffectId::BUNNY_HOP,
+            EffectId::LITTLE_FRIENDS,
+            EffectId::LITTLE_FRIENDS_ROOT,
+            EffectId::UNTOUCHABLE_SLOW,
+            EffectId::RABBLEROUSER,
+            EffectId::FIRESTORM_BURN,
+            EffectId::PIT_OF_MALICE_ROOT,
+            EffectId::PIT_OF_MALICE_SLOW,
+            EffectId::ATROPHY_AURA_DEBUFF,
+            EffectId::ATROPHY_AURA_DAMAGE,
+            EffectId::RAID_BOSS_BUFF,
+            EffectId::RAID_BOSS_BARRIER,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

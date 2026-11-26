@@ -27,7 +27,7 @@ impl World {
         self.tick_journey_contacts();
         let entities = self.take_entity_snapshot();
         for caster in entities.iter().copied() {
-            if self.neutral.get(caster).is_none() {
+            if self.neutral.get(caster).is_none() || self.little_friend(caster).is_some() {
                 continue;
             }
             if self

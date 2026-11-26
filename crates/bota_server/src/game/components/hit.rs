@@ -403,6 +403,8 @@ pub enum HitEffect {
     },
     /// The landed swing carries a Treant Leech Seed.
     LeechSeed { level: u8 },
+    /// Enchantress's Impetus orb riding on an attack projectile.
+    Impetus { level: u8, from: bota_proto::Vec2 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -615,6 +617,11 @@ impl StateHash for HitEffect {
                 armor_reduction.state_hash(fnv);
                 debuff_ticks.state_hash(fnv);
                 bash_ticks.state_hash(fnv);
+            }
+            HitEffect::Impetus { level, from } => {
+                fnv.u8(0x29);
+                level.state_hash(fnv);
+                from.state_hash(fnv);
             }
         }
     }

@@ -87,17 +87,22 @@ impl World {
         target: Target,
     ) -> CastOutcome {
         let at = usize::from(slot.0);
-        let Some(ability) = self
-            .abilities
-            .get(entity)
-            .and_then(|book| book.slots.get(at))
-            .copied()
-        else {
+        let Some(ability) = self.ability_state(entity, slot) else {
             return CastOutcome::Refused;
         };
         let Some(def) = ability_def(ability.id) else {
             return CastOutcome::Refused;
         };
+        if slot == super::objective::FIENDS_GATE_SLOT {
+            return if self.cast_blocked(entity, ability, def).is_none()
+                && self.warp_begins(entity, target)
+            {
+                self.tell_ability_triggered(entity, ability.id);
+                CastOutcome::Applied
+            } else {
+                CastOutcome::Refused
+            };
+        }
         if self.cast_blocked(entity, ability, def).is_some()
             || self.short_of_mana_for_cast(entity, ability)
         {
@@ -109,37 +114,78 @@ impl World {
         {
             return CastOutcome::Refused;
         }
-        let cost = self.ability_mana_cost(entity, ability.id, ability.level);
-        let cooldown = self.ability_cooldown(entity, ability.id, ability.level);
+        if ability.id == AbilityId::IMPETUS {
+            return if self.start_impetus_attack(entity, slot, target) {
+                CastOutcome::Applied
+            } else {
+                CastOutcome::Refused
+            };
+        }
+        if ability.id == AbilityId::LITTLE_FRIENDS && !self.has_scepter(entity) {
+            return CastOutcome::Refused;
+        }
+        if ability.id == AbilityId::ENCHANT {
+            let level = usize::from(ability.level.saturating_sub(1));
+            if !self
+                .unit_aimed_at(target)
+                .is_some_and(|on| self.enchant_target_eligible(entity, on, level))
+            {
+                return CastOutcome::Refused;
+            }
+        }
         let target = self.ability_cast_target(entity, ability.id, target);
         let redirected = self.redirect_planar_pocket(entity, ability.id, target);
         let target = redirected.unwrap_or(target);
-        let blocked = if matches!(def.block, bota_core::BlockTiming::Cast) {
-            if redirected.is_some() {
-                let Target::Unit(id) = target else {
-                    return CastOutcome::Refused;
-                };
-                let Some(sb) = self.of_wire(id).filter(|&u| self.alive(u)) else {
-                    return CastOutcome::Refused;
-                };
-                let side = self
-                    .team
-                    .get(entity)
-                    .copied()
-                    .unwrap_or(bota_proto::Team::Neutral);
-                if self.is_untargetable(sb) {
-                    return CastOutcome::Refused;
-                }
-                self.try_spell_block(sb, side)
-            } else {
-                let Some(blocked) = self.block_cast_target(entity, ability.id, target) else {
-                    return CastOutcome::Refused;
-                };
-                blocked
-            }
-        } else {
-            false
+        let Some(blocked) =
+            self.block_aimed_ability(entity, ability.id, def, target, redirected.is_some())
+        else {
+            return CastOutcome::Refused;
         };
+        self.finish_ability_cast(entity, at, ability, target, redirected.is_some(), blocked)
+    }
+
+    fn block_aimed_ability(
+        &mut self,
+        caster: Entity,
+        ability: AbilityId,
+        def: &bota_core::AbilityDef,
+        target: Target,
+        redirected: bool,
+    ) -> Option<bool> {
+        if def.block != bota_core::BlockTiming::Cast {
+            return Some(false);
+        }
+        if !redirected {
+            return self.block_cast_target(caster, ability, target);
+        }
+        let Target::Unit(id) = target else {
+            return None;
+        };
+        let on = self
+            .of_wire(id)
+            .filter(|&unit| self.alive(unit) && !self.is_untargetable(unit))?;
+        let side = self
+            .team
+            .get(caster)
+            .copied()
+            .unwrap_or(bota_proto::Team::Neutral);
+        Some(self.try_spell_block(on, side))
+    }
+
+    fn finish_ability_cast(
+        &mut self,
+        entity: Entity,
+        at: usize,
+        ability: crate::game::AbilityState,
+        target: Target,
+        redirected: bool,
+        blocked: bool,
+    ) -> CastOutcome {
+        let Some(def) = ability_def(ability.id) else {
+            return CastOutcome::Refused;
+        };
+        let cost = self.ability_mana_cost(entity, ability.id, ability.level);
+        let cooldown = self.ability_cooldown(entity, ability.id, ability.level);
         let adjust = if blocked {
             if ability.id == AbilityId::SPIRIT_SIPHON {
                 self.spend_blocked_spirit_siphon(
@@ -164,7 +210,7 @@ impl World {
                     .then_some(crate::game::CooldownAdjust::None),
                 None => {
                     let prev_reflecting = self.item_wave_c.reflecting;
-                    if redirected.is_some() {
+                    if redirected {
                         self.item_wave_c.reflecting = true;
                     }
                     let res = ability_hooks(ability.id)
@@ -225,6 +271,38 @@ impl World {
         } else {
             CastOutcome::Applied
         }
+    }
+
+    pub(super) fn release_impetus_attack(
+        &mut self,
+        caster: Entity,
+        slot: AbilitySlot,
+        victim: Entity,
+    ) -> Option<crate::game::HitEffect> {
+        let at = usize::from(slot.0);
+        let held = *self.abilities.get(caster)?.slot(at)?;
+        if held.id != AbilityId::IMPETUS
+            || held.level == 0
+            || held.cooldown > 0
+            || self.silenced(caster)
+            || self.short_of_mana_for_cast(caster, held)
+        {
+            return None;
+        }
+        let cost = self.ability_mana_cost(caster, held.id, held.level);
+        let cooldown = self.ability_cooldown(caster, held.id, held.level);
+        self.pay_for_ability(
+            caster,
+            at,
+            held.id,
+            cost,
+            Some(cooldown),
+            Target::Unit(crate::game::wire_id(victim)),
+        );
+        Some(crate::game::HitEffect::Impetus {
+            level: held.level - 1,
+            from: self.pos(caster)?,
+        })
     }
 
     fn pay_for_ability(
@@ -420,9 +498,28 @@ impl World {
     /// Which ability sits in one of an entity's slots; `AbilityId(u16::MAX)`
     /// when there is none.
     pub fn ability_in(&self, entity: Entity, slot: AbilitySlot) -> AbilityId {
-        self.abilities
-            .get(entity)
-            .and_then(|book| book.slots.get(usize::from(slot.0)))
+        self.ability_state(entity, slot)
             .map_or(AbilityId(u16::MAX), |held| held.id)
+    }
+
+    pub(crate) fn ability_state(
+        &self,
+        entity: Entity,
+        slot: AbilitySlot,
+    ) -> Option<crate::game::AbilityState> {
+        if slot == super::objective::FIENDS_GATE_SLOT
+            && self.kind.get(entity) == Some(&UnitKind::Hero)
+        {
+            return Some(crate::game::AbilityState {
+                id: AbilityId::TWIN_GATE_WARP,
+                level: 1,
+                cooldown: 0,
+                auto_cast: false,
+            });
+        }
+        self.abilities
+            .get(entity)?
+            .slot(usize::from(slot.0))
+            .copied()
     }
 }

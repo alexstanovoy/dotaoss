@@ -1078,6 +1078,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .int();
             now.damage += bonus_dmg;
         }
+        if !wearer.illusion {
+            apply_enchant_talents(&mut now, book);
+        }
         // Axe's One Man Army innate: +50% of final total armor as bonus Strength while solo
         // (or lingering for 3.0s). Strength does not grant armor, so there is no feedback loop.
         if !wearer.broken
@@ -1769,6 +1772,22 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         now.invulnerable |= now.disrupted;
         stats.insert(entity, now);
     }
+}
+
+/// Enchant talents also grant their bonuses to the caster.
+fn apply_enchant_talents(now: &mut Stats, book: Option<&AbilityBook>) {
+    let Some(book) = book.filter(|b| {
+        b.slots
+            .iter()
+            .any(|s| s.id == bota_proto::AbilityId::ENCHANT)
+    }) else {
+        return;
+    };
+    let enchant = &bota_core::heroes::enchantress::data::ENCHANTRESS_ENCHANT;
+    now.armor += Fixed::from_int(book.talented(enchant.value("bonus_armor"), 0).int());
+    now.attack_speed += Fixed::from_int(book.talented(enchant.value("bonus_attackspeed"), 0).int());
+    now.max_hp += Fixed::from_int(book.talented(enchant.value("bonus_health"), 0).int());
+    now.damage += book.talented(enchant.value("bonus_damage"), 0).int();
 }
 
 /// The percent changes of a unit's pace, summed as Dota sums them. A unit

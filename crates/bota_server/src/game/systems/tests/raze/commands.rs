@@ -19,6 +19,7 @@ fn raze_from(world: &mut World, caster: Entity, slot: u8) -> Vec<Event> {
             Action {
                 state: ActionState::Ready,
                 attack_cooldown: 0,
+                orb: None,
             },
         );
     }

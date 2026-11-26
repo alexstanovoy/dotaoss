@@ -221,6 +221,10 @@ impl World {
                 self.push.remove(on);
                 continue;
             };
+            if push.effect == Some(bota_proto::EffectId::BUNNY_HOP) && self.is_out_of_world(on) {
+                self.push.remove(on);
+                continue;
+            }
             match push.phase {
                 crate::game::PushPhase::Grip { .. } => {
                     self.tick_grip(on, push);

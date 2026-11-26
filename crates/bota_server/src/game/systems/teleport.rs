@@ -468,6 +468,7 @@ impl World {
         if self.travel_boots_tier(user) == 0 {
             self.spend_charge(user, slot);
         }
+        self.on_ally_teleport_raid_boss(user, false);
     }
 
     /// Ends a channel under way, telling both sides on this tick whether the

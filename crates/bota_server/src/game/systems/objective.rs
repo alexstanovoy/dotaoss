@@ -18,6 +18,8 @@ use crate::game::{
     Outpost, World, Zone, wire_id,
 };
 
+pub(crate) const FIENDS_GATE_SLOT: AbilitySlot = AbilitySlot(u8::MAX);
+
 impl World {
     /// Stands up the objectives the match's rules ask for, at the places
     /// the map holds: each Outpost with its home side, each Watcher and each
@@ -111,6 +113,11 @@ impl World {
     /// ordered and aimable at it. Nothing for any other unit.
     pub(crate) fn interaction_at(&self, unit: Entity, target: EntityId) -> Option<AbilitySlot> {
         let mark = self.of_wire(target)?;
+        if let Some(pair) = self.fiends_gate_at(mark) {
+            return self
+                .can_use_fiends_gate(unit, pair)
+                .then_some(FIENDS_GATE_SLOT);
+        }
         let id = kind_def(*self.kind.get(mark)?).interact?;
         let at = self
             .abilities

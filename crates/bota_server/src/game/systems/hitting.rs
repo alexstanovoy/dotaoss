@@ -111,6 +111,7 @@ pub struct HitCx<'a> {
     /// What is on each entity, read and added to by successful blows.
     pub modifiers: &'a mut Table<Modifiers>,
     pub kind: &'a Table<UnitKind>,
+    pub(crate) rabblerousers: &'a [super::enchantress::RabbleRouser],
     /// Whether a blow never takes a structure below 1 hp.
     pub immortal_structures: bool,
     /// Whether a blow never takes a hero below 1 hp.
@@ -259,6 +260,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         level,
         modifiers,
         kind,
+        rabblerousers,
         immortal_structures,
         immortal_heroes,
         rng,
@@ -428,6 +430,22 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         if stat.hit_count.is_some() && blow.striker.is_none() {
             // Health counted in hits takes nothing from what no attack dealt.
             continue;
+        }
+        if AMPLIFIED
+            && !blow.removal
+            && !blow.reflected
+            && let Some(source) = blow.source
+        {
+            blow.damage_amp_bp =
+                blow.damage_amp_bp
+                    .saturating_add(super::enchantress::rabblerouser_damage_amp(
+                        rabblerousers,
+                        source,
+                        blow.target,
+                        kind,
+                        team,
+                        owner,
+                    ));
         }
         let attacker_blind = blow
             .source
@@ -2077,7 +2095,8 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modif
         | HitEffect::WalrusPunch { .. }
         | HitEffect::LilShredder { .. }
         | HitEffect::BurningSpear { .. }
-        | HitEffect::LeechSeed { .. } => {}
+        | HitEffect::LeechSeed { .. }
+        | HitEffect::Impetus { .. } => {}
         HitEffect::Shadowraze { slow_pct, .. } => {
             assert_eq!(blow.kind, DamageKind::Magical);
             assert!(blow.amount > 0);

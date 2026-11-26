@@ -388,6 +388,11 @@ world_tables! {
         /// Active Treant Protector vines, enchanted trees, Living Armor blocks, and Leech Seed pulses.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub treant: crate::game::TreantState = crate::game::TreantState::default();
+        /// Active Enchantress dominated creeps, Nature's Attendants clouds, and Little Friends orders. Emits zero bytes to `StateHash` when empty.
+        pub enchantress: crate::game::EnchantressState = crate::game::EnchantressState::default();
+        /// Active Underlord Firestorms, Pits of Malice, Atrophy Aura stacks, and Fiend's Gate portals.
+        /// Emits zero bytes to `StateHash` when empty.
+        pub underlord: crate::game::UnderlordState = crate::game::UnderlordState::default();
     }
 
     body {
@@ -1047,6 +1052,16 @@ impl World {
         self.teardown_puck(entity, full);
         self.teardown_batrider(entity, full);
         self.teardown_treant(entity, full);
+        self.teardown_enchantress(entity, full);
+        self.teardown_underlord(entity);
+        self.clear_wave_hero_modifiers(entity);
+        if self
+            .push
+            .get(entity)
+            .is_some_and(|push| push.effect == Some(bota_proto::EffectId::BUNNY_HOP))
+        {
+            self.push.remove(entity);
+        }
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1201,7 +1216,9 @@ impl World {
                     .entities
                     .iter()
                     .filter(|&e| {
-                        e != entity && self.illusion.get(e).is_some_and(|i| i.of == entity)
+                        e != entity
+                            && self.illusion.get(e).is_some_and(|i| i.of == entity)
+                            && !self.enchantress.enchanted.iter().any(|c| c.creep == e)
                     })
                     .collect();
                 for ill in owned_illusions {
@@ -1677,6 +1694,8 @@ impl World {
         self.tick_puck();
         self.tick_batrider();
         self.tick_treant();
+        self.tick_enchantress();
+        self.tick_underlord();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -2251,10 +2270,15 @@ impl World {
             self.hits[i].amount = amt;
         }
         self.shuffle_hits();
-        let amplified = self
-            .hits
-            .iter()
-            .any(|hit| hit.damage_amp_bp != bota_core::rules::NOMINAL_BP || hit.riders.amplified());
+        let rabblerousers = if self.hits.is_empty() {
+            Vec::new()
+        } else {
+            self.rabblerousers()
+        };
+        let amplified = !rabblerousers.is_empty()
+            || self.hits.iter().any(|hit| {
+                hit.damage_amp_bp != bota_core::rules::NOMINAL_BP || hit.riders.amplified()
+            });
         let mut blocks = Vec::new();
         let mut orphans = Vec::new();
         let mut aeon_triggers = Vec::new();
@@ -2289,6 +2313,7 @@ impl World {
             modifiers: &mut self.modifiers,
             kind: &self.kind,
             bodies: &self.bodies,
+            rabblerousers: &rabblerousers,
             immortal_structures: self.immortal_structures,
             immortal_heroes: self.immortal_heroes,
             rng: &self.rng,

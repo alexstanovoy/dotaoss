@@ -31,6 +31,7 @@
 //!    the keys and the numbers.
 
 pub mod abaddon;
+pub mod abyssal_underlord;
 pub mod alchemist;
 pub mod ancient_apparition;
 pub mod antimage;
@@ -54,6 +55,7 @@ pub mod doom_bringer;
 pub mod dragon_knight;
 pub mod drow_ranger;
 pub mod earthshaker;
+pub mod enchantress;
 pub mod enigma;
 pub mod faceless_void;
 pub mod furion;
@@ -231,6 +233,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     puck::HERO,
     batrider::HERO,
     treant::HERO,
+    enchantress::HERO,
+    abyssal_underlord::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

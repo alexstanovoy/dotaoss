@@ -108,6 +108,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_KOBOLD_TUNNELER: NeutralUnitData = NeutralUnit
 
 pub(crate) const NPC_DOTA_NEUTRAL_KOBOLD_TASKMASTER: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_kobold_taskmaster",
+    creep_level: 2,
     abilities: &["kobold_taskmaster_speed_aura", "neutral_upgrade"],
     armor: 2,
     bounty_gold: (19, 21),
@@ -124,6 +125,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_KOBOLD_TASKMASTER: NeutralUnitData = NeutralUn
 
 pub(crate) const NPC_DOTA_NEUTRAL_FOREST_TROLL_BERSERKER: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_forest_troll_berserker",
+    creep_level: 2,
     attack: UnitAttack::Ranged,
     abilities: &["creep_piercing", "neutral_upgrade"],
     armor: 1,
@@ -141,6 +143,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_FOREST_TROLL_BERSERKER: NeutralUnitData = Neut
 
 pub(crate) const NPC_DOTA_NEUTRAL_FOREST_TROLL_HIGH_PRIEST: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_forest_troll_high_priest",
+    creep_level: 2,
     attack: UnitAttack::Ranged,
     abilities: &[
         "forest_troll_high_priest_heal",
@@ -164,6 +167,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_FOREST_TROLL_HIGH_PRIEST: NeutralUnitData = Ne
 
 pub(crate) const NPC_DOTA_NEUTRAL_GNOLL_ASSASSIN: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_gnoll_assassin",
+    creep_level: 2,
     attack: UnitAttack::Ranged,
     abilities: &[
         "gnoll_assassin_envenomed_weapon",
@@ -188,6 +192,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_GNOLL_ASSASSIN: NeutralUnitData = NeutralUnitD
 
 pub(crate) const NPC_DOTA_NEUTRAL_FEL_BEAST: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_fel_beast",
+    creep_level: 2,
     abilities: &["fel_beast_haunt", "neutral_upgrade"],
     armor: 1,
     bounty_gold: (16, 18),
@@ -203,6 +208,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_FEL_BEAST: NeutralUnitData = NeutralUnitData {
 
 pub(crate) const NPC_DOTA_NEUTRAL_GHOST: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_ghost",
+    creep_level: 3,
     attack: UnitAttack::Ranged,
     abilities: &["ghost_frost_attack", "creep_piercing", "neutral_upgrade"],
     armor: 2,
@@ -221,6 +227,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_GHOST: NeutralUnitData = NeutralUnitData {
 
 pub(crate) const NPC_DOTA_NEUTRAL_HARPY_SCOUT: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_harpy_scout",
+    creep_level: 2,
     attack: UnitAttack::Ranged,
     abilities: &["harpy_scout_take_off", "creep_piercing", "neutral_upgrade"],
     armor: 1,
@@ -240,6 +247,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_HARPY_SCOUT: NeutralUnitData = NeutralUnitData
 
 pub(crate) const NPC_DOTA_NEUTRAL_HARPY_STORM: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_harpy_storm",
+    creep_level: 3,
     attack: UnitAttack::Ranged,
     abilities: &[
         "harpy_storm_chain_lightning",
@@ -265,6 +273,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_HARPY_STORM: NeutralUnitData = NeutralUnitData
 
 pub(crate) const NPC_DOTA_NEUTRAL_CENTAUR_OUTRUNNER: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_centaur_outrunner",
+    creep_level: 2,
     abilities: &["mudgolem_cloak_aura", "neutral_upgrade"],
     armor: 1,
     bounty_gold: (16, 18),
@@ -278,6 +287,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_CENTAUR_OUTRUNNER: NeutralUnitData = NeutralUn
 
 pub(crate) const NPC_DOTA_NEUTRAL_CENTAUR_KHAN: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_centaur_khan",
+    creep_level: 5,
     abilities: &["centaur_khan_war_stomp", "neutral_upgrade"],
     armor: 4,
     bounty_gold: (49, 54),
@@ -293,6 +303,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_CENTAUR_KHAN: NeutralUnitData = NeutralUnitDat
 
 pub(crate) const NPC_DOTA_NEUTRAL_GIANT_WOLF: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_giant_wolf",
+    creep_level: 3,
     abilities: &["giant_wolf_intimidate", "neutral_upgrade"],
     armor: 1,
     bounty_gold: (18, 22),
@@ -310,6 +321,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_GIANT_WOLF: NeutralUnitData = NeutralUnitData 
 
 pub(crate) const NPC_DOTA_NEUTRAL_ALPHA_WOLF: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_alpha_wolf",
+    creep_level: 5,
     abilities: &[
         "alpha_wolf_critical_strike",
         "alpha_wolf_command_aura",
@@ -330,6 +342,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_ALPHA_WOLF: NeutralUnitData = NeutralUnitData 
 
 pub(crate) const NPC_DOTA_NEUTRAL_SATYR_TRICKSTER: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_satyr_trickster",
+    creep_level: 2,
     attack: UnitAttack::Ranged,
     abilities: &["satyr_trickster_purge", "neutral_upgrade"],
     bounty_gold: (15, 17),
@@ -347,6 +360,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_SATYR_TRICKSTER: NeutralUnitData = NeutralUnit
 
 pub(crate) const NPC_DOTA_NEUTRAL_SATYR_SOULSTEALER: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_satyr_soulstealer",
+    creep_level: 4,
     abilities: &[
         "satyr_soulstealer_mana_burn",
         "forest_troll_high_priest_mana_aura",
@@ -366,6 +380,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_SATYR_SOULSTEALER: NeutralUnitData = NeutralUn
 
 pub(crate) const NPC_DOTA_NEUTRAL_SATYR_HELLCALLER: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_satyr_hellcaller",
+    creep_level: 6,
     abilities: &[
         "satyr_hellcaller_shockwave",
         "satyr_hellcaller_unholy_aura",
@@ -386,6 +401,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_SATYR_HELLCALLER: NeutralUnitData = NeutralUni
 
 pub(crate) const NPC_DOTA_NEUTRAL_OGRE_MAULER: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_ogre_mauler",
+    creep_level: 2,
     abilities: &["ogre_bruiser_ogre_smash", "neutral_upgrade"],
     armor: 1,
     bounty_gold: (22, 26),
@@ -399,6 +415,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_OGRE_MAULER: NeutralUnitData = NeutralUnitData
 
 pub(crate) const NPC_DOTA_NEUTRAL_OGRE_MAGI: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_ogre_magi",
+    creep_level: 3,
     abilities: &["ogre_magi_frost_armor", "neutral_upgrade"],
     bounty_gold: (28, 32),
     bounty_xp: 48,
@@ -412,6 +429,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_OGRE_MAGI: NeutralUnitData = NeutralUnitData {
 
 pub(crate) const NPC_DOTA_NEUTRAL_MUD_GOLEM: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_mud_golem",
+    creep_level: 4,
     abilities: &[
         "mud_golem_hurl_big_boulder",
         "mud_golem_rock_destroy",
@@ -431,6 +449,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_MUD_GOLEM: NeutralUnitData = NeutralUnitData {
 
 pub(crate) const NPC_DOTA_NEUTRAL_MUD_GOLEM_SPLIT: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_mud_golem_split",
+    creep_level: 4,
     abilities: &["mud_golem_hurl_boulder", "neutral_upgrade"],
     bounty_gold: (6, 10),
     bounty_xp: 18,
@@ -446,6 +465,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_MUD_GOLEM_SPLIT: NeutralUnitData = NeutralUnit
 
 pub(crate) const NPC_DOTA_NEUTRAL_POLAR_FURBOLG_CHAMPION: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_polar_furbolg_champion",
+    creep_level: 4,
     abilities: &[
         "centaur_khan_endurance_aura",
         "furbolg_enrage_attack_speed",
@@ -463,6 +483,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_POLAR_FURBOLG_CHAMPION: NeutralUnitData = Neut
 
 pub(crate) const NPC_DOTA_NEUTRAL_POLAR_FURBOLG_URSA_WARRIOR: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_polar_furbolg_ursa_warrior",
+    creep_level: 5,
     abilities: &[
         "polar_furbolg_ursa_warrior_thunder_clap",
         "furbolg_enrage_damage",
@@ -497,6 +518,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_WILDKIN: NeutralUnitData = NeutralUnitData {
 
 pub(crate) const NPC_DOTA_NEUTRAL_ENRAGED_WILDKIN: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_enraged_wildkin",
+    creep_level: 5,
     abilities: &[
         "enraged_wildkin_hurricane",
         "enraged_wildkin_toughness_aura",
@@ -516,6 +538,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_ENRAGED_WILDKIN: NeutralUnitData = NeutralUnit
 
 pub(crate) const NPC_DOTA_NEUTRAL_DARK_TROLL: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_dark_troll",
+    creep_level: 3,
     attack: UnitAttack::Ranged,
     abilities: &[
         "dark_troll_warlord_ensnare",
@@ -537,6 +560,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_DARK_TROLL: NeutralUnitData = NeutralUnitData 
 
 pub(crate) const NPC_DOTA_NEUTRAL_DARK_TROLL_WARLORD: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_dark_troll_warlord",
+    creep_level: 6,
     attack: UnitAttack::Ranged,
     abilities: &["dark_troll_warlord_raise_dead", "neutral_upgrade"],
     armor: 4,
@@ -555,6 +579,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_DARK_TROLL_WARLORD: NeutralUnitData = NeutralU
 
 pub(crate) const NPC_DOTA_NEUTRAL_WARPINE_RAIDER: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_warpine_raider",
+    creep_level: 5,
     abilities: &["bota_odobenus_snowball_shot", "neutral_upgrade"],
     armor: 6,
     bounty_gold: (43, 45),
@@ -572,6 +597,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_WARPINE_RAIDER: NeutralUnitData = NeutralUnitD
 
 pub(crate) const NPC_DOTA_NEUTRAL_BLACK_DRAKE: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_black_drake",
+    creep_level: 3,
     attack: UnitAttack::Ranged,
     abilities: &["black_drake_magic_amplification_aura", "neutral_upgrade"],
     armor: 2,
@@ -593,6 +619,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_BLACK_DRAKE: NeutralUnitData = NeutralUnitData
 
 pub(crate) const NPC_DOTA_NEUTRAL_BLACK_DRAGON: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_black_dragon",
+    creep_level: 6,
     attack: UnitAttack::Ranged,
     abilities: &[
         "bota_black_dragon_searing_swoop",
@@ -621,6 +648,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_BLACK_DRAGON: NeutralUnitData = NeutralUnitDat
 
 pub(crate) const NPC_DOTA_NEUTRAL_ROCK_GOLEM: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_rock_golem",
+    creep_level: 5,
     abilities: &["ancient_rock_golem_weakening_aura", "neutral_upgrade"],
     armor: 4,
     bounty_gold: (33, 39),
@@ -638,6 +666,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_ROCK_GOLEM: NeutralUnitData = NeutralUnitData 
 
 pub(crate) const NPC_DOTA_NEUTRAL_GRANITE_GOLEM: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_granite_golem",
+    creep_level: 6,
     abilities: &["granite_golem_hp_aura", "neutral_upgrade"],
     armor: 8,
     bounty_gold: (68, 72),
@@ -659,6 +688,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_GRANITE_GOLEM: NeutralUnitData = NeutralUnitDa
 
 pub(crate) const NPC_DOTA_NEUTRAL_SMALL_THUNDER_LIZARD: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_small_thunder_lizard",
+    creep_level: 5,
     attack: UnitAttack::Ranged,
     abilities: &["big_thunder_lizard_wardrums_aura", "neutral_upgrade"],
     armor: 3,
@@ -683,6 +713,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_SMALL_THUNDER_LIZARD: NeutralUnitData = Neutra
 
 pub(crate) const NPC_DOTA_NEUTRAL_BIG_THUNDER_LIZARD: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_big_thunder_lizard",
+    creep_level: 6,
     attack: UnitAttack::Ranged,
     abilities: &[
         "big_thunder_lizard_slam",
@@ -709,6 +740,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_BIG_THUNDER_LIZARD: NeutralUnitData = NeutralU
 
 pub(crate) const NPC_DOTA_NEUTRAL_FROSTBITTEN_GOLEM: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_frostbitten_golem",
+    creep_level: 5,
     abilities: &["frostbitten_golem_time_warp_aura", "neutral_upgrade"],
     armor: 7,
     bounty_gold: (37, 43),
@@ -726,6 +758,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_FROSTBITTEN_GOLEM: NeutralUnitData = NeutralUn
 
 pub(crate) const NPC_DOTA_NEUTRAL_ICE_SHAMAN: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_ice_shaman",
+    creep_level: 6,
     attack: UnitAttack::Ranged,
     abilities: &["ice_shaman_incendiary_bomb", "neutral_upgrade"],
     armor: 3,
@@ -747,6 +780,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_ICE_SHAMAN: NeutralUnitData = NeutralUnitData 
 
 pub(crate) const NPC_DOTA_NEUTRAL_PROWLER_ACOLYTE: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_prowler_acolyte",
+    creep_level: 3,
     abilities: &["spawnlord_aura", "neutral_upgrade"],
     armor: 11,
     bounty_gold: (37, 43),
@@ -762,6 +796,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_PROWLER_ACOLYTE: NeutralUnitData = NeutralUnit
 
 pub(crate) const NPC_DOTA_NEUTRAL_PROWLER_SHAMAN: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_prowler_shaman",
+    creep_level: 6,
     abilities: &[
         "spawnlord_master_stomp",
         "spawnlord_master_freeze",
@@ -781,6 +816,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_PROWLER_SHAMAN: NeutralUnitData = NeutralUnitD
 
 pub(crate) const NPC_DOTA_NEUTRAL_TADPOLE: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_tadpole",
+    creep_level: 2,
     abilities: &["frogmen_riverborn_aura", "neutral_upgrade"],
     armor: 1,
     bounty_gold: (17, 19),
@@ -799,6 +835,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_TADPOLE: NeutralUnitData = NeutralUnitData {
 
 pub(crate) const NPC_DOTA_NEUTRAL_FROGLET: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_froglet",
+    creep_level: 4,
     abilities: &[
         "frogmen_arm_of_the_deep",
         "frogmen_riverborn_aura",
@@ -818,6 +855,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_FROGLET: NeutralUnitData = NeutralUnitData {
 
 pub(crate) const NPC_DOTA_NEUTRAL_GROWN_FROG: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_grown_frog",
+    creep_level: 4,
     abilities: &[
         "frogmen_tendrils_of_the_deep",
         "frogmen_riverborn_aura",
@@ -836,6 +874,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_GROWN_FROG: NeutralUnitData = NeutralUnitData 
 
 pub(crate) const NPC_DOTA_NEUTRAL_ANCIENT_FROG: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_ancient_frog",
+    creep_level: 5,
     abilities: &[
         "frogmen_congregation_of_the_deep",
         "frogmen_riverborn_aura",
@@ -858,6 +897,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_ANCIENT_FROG: NeutralUnitData = NeutralUnitDat
 
 pub(crate) const NPC_DOTA_NEUTRAL_FROGLET_MAGE: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_froglet_mage",
+    creep_level: 4,
     attack: UnitAttack::Ranged,
     abilities: &[
         "frogmen_water_bubble_small",
@@ -881,6 +921,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_FROGLET_MAGE: NeutralUnitData = NeutralUnitDat
 
 pub(crate) const NPC_DOTA_NEUTRAL_GROWN_FROG_MAGE: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_grown_frog_mage",
+    creep_level: 4,
     attack: UnitAttack::Ranged,
     abilities: &[
         "frogmen_water_bubble_medium",
@@ -903,6 +944,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_GROWN_FROG_MAGE: NeutralUnitData = NeutralUnit
 
 pub(crate) const NPC_DOTA_NEUTRAL_ANCIENT_FROG_MAGE: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_ancient_frog_mage",
+    creep_level: 5,
     attack: UnitAttack::Ranged,
     abilities: &[
         "frogmen_water_bubble_large",
@@ -950,6 +992,7 @@ pub(crate) const NPC_DOTA_DARK_TROLL_WARLORD_SKELETON_WARRIOR: NeutralUnitData =
 
 pub(crate) const NPC_DOTA_ENRAGED_WILDKIN_TORNADO: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_enraged_wildkin_tornado",
+    creep_level: 4,
     attack: UnitAttack::None,
     movement: UnitMovement::Fly,
     hull: Some(UnitHull::Regular),
@@ -965,6 +1008,7 @@ pub(crate) const NPC_DOTA_ENRAGED_WILDKIN_TORNADO: NeutralUnitData = NeutralUnit
 
 pub(crate) const NPC_DOTA_NEUTRAL_RADIGULL: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_radigull",
+    creep_level: 4,
     attack: UnitAttack::Ranged,
     abilities: &["radigull_eggstremism", "neutral_upgrade"],
     bounty_gold: (34, 36),
@@ -983,6 +1027,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_RADIGULL: NeutralUnitData = NeutralUnitData {
 
 pub(crate) const NPC_DOTA_NEUTRAL_ODOBENUS_FOOTMAN: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_odobenus_footman",
+    creep_level: 3,
     abilities: &["odobenus_blight", "neutral_upgrade"],
     armor: 1,
     bounty_gold: (18, 22),
@@ -997,6 +1042,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_ODOBENUS_FOOTMAN: NeutralUnitData = NeutralUni
 
 pub(crate) const NPC_DOTA_NEUTRAL_ODOBENUS_FROSTMAGE: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_odobenus_frostmage",
+    creep_level: 5,
     abilities: &["bota_odobenus_snowball_shot", "neutral_upgrade"],
     armor: 3,
     bounty_gold: (32, 34),
@@ -1011,6 +1057,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_ODOBENUS_FROSTMAGE: NeutralUnitData = NeutralU
 
 pub(crate) const NPC_DOTA_NEUTRAL_EIMERMOLE: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_eimermole",
+    creep_level: 4,
     abilities: &["eimermole_miners_aura", "neutral_upgrade"],
     armor: 3,
     bounty_gold: (30, 38),
@@ -1024,6 +1071,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_EIMERMOLE: NeutralUnitData = NeutralUnitData {
 
 pub(crate) const NPC_DOTA_NEUTRAL_EIMERMOLE_FOREMAN: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_eimermole_foreman",
+    creep_level: 5,
     abilities: &["eimermole_miners_slam", "neutral_upgrade"],
     armor: 4,
     bounty_gold: (62, 66),
@@ -1039,6 +1087,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_EIMERMOLE_FOREMAN: NeutralUnitData = NeutralUn
 
 pub(crate) const NPC_DOTA_NEUTRAL_OGRE_SEAL: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_ogre_seal",
+    creep_level: 6,
     abilities: &["ogre_seal_flop", "neutral_upgrade"],
     armor: 3,
     bounty_gold: (68, 72),
@@ -1059,6 +1108,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_OGRE_SEAL: NeutralUnitData = NeutralUnitData {
 
 pub(crate) const NPC_DOTA_NEUTRAL_OGRE_SEAL_PUP: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_ogre_seal_pup",
+    creep_level: 5,
     abilities: &["ogre_seal_pup_disapproval_aura", "neutral_upgrade"],
     armor: 3,
     bounty_gold: (38, 44),
@@ -1100,6 +1150,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_KOBOLD_TUNNELER_GOLD: NeutralUnitData = Neutra
 pub(crate) const NPC_DOTA_NEUTRAL_GNOLL_ASSASSIN_GOLD: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_gnoll_assassin_gold",
     offered: false,
+    creep_level: 2,
     attack: UnitAttack::Ranged,
     abilities: &[
         "gnoll_assassin_envenomed_weapon",
@@ -1126,6 +1177,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_GNOLL_ASSASSIN_GOLD: NeutralUnitData = Neutral
 pub(crate) const NPC_DOTA_NEUTRAL_ALPHA_WOLF_GOLD: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_alpha_wolf_gold",
     offered: false,
+    creep_level: 5,
     abilities: &[
         "alpha_wolf_critical_strike",
         "alpha_wolf_command_aura",
@@ -1147,6 +1199,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_ALPHA_WOLF_GOLD: NeutralUnitData = NeutralUnit
 pub(crate) const NPC_DOTA_NEUTRAL_MUD_GOLEM_GOLD: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_mud_golem_gold",
     offered: false,
+    creep_level: 4,
     abilities: &[
         "mud_golem_hurl_big_boulder",
         "mud_golem_rock_destroy",
@@ -1168,6 +1221,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_MUD_GOLEM_GOLD: NeutralUnitData = NeutralUnitD
 pub(crate) const NPC_DOTA_NEUTRAL_ENRAGED_WILDKIN_GOLD: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_enraged_wildkin_gold",
     offered: false,
+    creep_level: 5,
     abilities: &[
         "enraged_wildkin_hurricane",
         "enraged_wildkin_toughness_aura",
@@ -1189,6 +1243,7 @@ pub(crate) const NPC_DOTA_NEUTRAL_ENRAGED_WILDKIN_GOLD: NeutralUnitData = Neutra
 pub(crate) const NPC_DOTA_NEUTRAL_POLAR_FURBOLG_CHAMPION_GOLD: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_polar_furbolg_champion_gold",
     offered: false,
+    creep_level: 4,
     abilities: &[
         "centaur_khan_endurance_aura",
         "furbolg_enrage_attack_speed",

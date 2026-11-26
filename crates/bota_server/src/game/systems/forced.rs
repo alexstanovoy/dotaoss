@@ -207,6 +207,11 @@ impl World {
                 at.pos = to;
             }
             self.forget_walk(on);
+            if push.effect == Some(bota_proto::EffectId::BUNNY_HOP)
+                && let Err(at) = self.landing_hold.binary_search(&on)
+            {
+                self.landing_hold.insert(at, on);
+            }
             if let Some(Landing {
                 leap: Some(leap), ..
             }) = landing

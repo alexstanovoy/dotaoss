@@ -1,4 +1,5 @@
 mod abaddon;
+mod abyssal_underlord;
 mod actions;
 mod alchemist;
 mod ancient_apparition;
@@ -38,6 +39,7 @@ mod dragon_knight;
 mod drow_ranger;
 mod earthshaker;
 mod econ;
+mod enchantress;
 mod enigma;
 mod faceless_void;
 mod feast;
@@ -94,6 +96,7 @@ mod objective;
 mod obsidian_destroyer;
 mod ogre_magi;
 mod omniknight;
+pub(crate) use objective::FIENDS_GATE_SLOT;
 mod phantom_assassin;
 mod primal_beast;
 mod puck;
@@ -164,6 +167,7 @@ mod witch_doctor;
 mod wraith_king;
 mod zeus;
 
+pub use abyssal_underlord::*;
 pub use alchemist::AlchemistState;
 pub use ancient_apparition::AncientApparitionState;
 pub use applied::*;
@@ -178,6 +182,7 @@ pub use disruptor::DisruptorState;
 pub use doom_bringer::*;
 #[cfg(test)]
 pub(crate) use econ::fountain_reach;
+pub use enchantress::*;
 pub use enigma::EnigmaState;
 pub use faceless_void::*;
 pub use furion::*;

@@ -166,6 +166,9 @@ impl World {
                 .and_then(|on| self.pos(on))
                 .map_or(Goal::Stand, Goal::Face);
         }
+        if let Some(forced) = self.little_friend(entity) {
+            return self.little_friend_goal(entity, forced);
+        }
         if let Some(pending) = self.pending_cast(entity)
             && let Some(aim) = self.cast_spot(pending)
         {
@@ -199,6 +202,18 @@ impl World {
                 }
                 None => Goal::Stand,
             },
+        }
+    }
+
+    fn little_friend_goal(&self, creep: Entity, forced: crate::game::LittleFriendOrder) -> Goal {
+        if self.may_attack_on_order(creep, forced.target) {
+            self.pos(forced.target).map_or(Goal::Stand, |at| {
+                Goal::Walk(at, self.attack_reach(creep, forced.target))
+            })
+        } else {
+            forced
+                .last_seen
+                .map_or(Goal::Stand, |at| Goal::Walk(at, Fixed::ZERO))
         }
     }
 
@@ -262,7 +277,10 @@ impl World {
             Some(ActionState::Attack {
                 target,
                 phase: ActionPhase::Before { .. },
-            }) => Some(Some(target)),
+            }) => Some(
+                (self.little_friend(entity).is_none() || self.can_see_of(entity, target))
+                    .then_some(target),
+            ),
             Some(ActionState::Attack { .. }) => Some(self.target_of(entity)),
             Some(ActionState::CastAbility { target, .. } | ActionState::UseItem { target, .. }) => {
                 Some(match target {

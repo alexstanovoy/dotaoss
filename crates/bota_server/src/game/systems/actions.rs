@@ -376,6 +376,10 @@ impl World {
                 idx,
             );
         }
+        if id == bota_proto::AbilityId::ENCHANT {
+            let ranges = bota_core::heroes::enchantress::data::ENCHANTRESS_ENCHANT.cast_range;
+            return ranges[idx.min(ranges.len() - 1)];
+        }
         if id == bota_proto::AbilityId::DRAGON_TAIL {
             let base = bota_core::heroes::dragon_knight::data::DRAGON_KNIGHT_DRAGON_TAIL
                 .cast_range
@@ -613,6 +617,17 @@ impl World {
 
     /// How far a pending cast reaches, including range bonuses. Zero for casts that never walk.
     pub fn cast_reach(&self, entity: Entity, pending: PendingCast) -> i32 {
+        if let PendingCast::Ability { slot, target } = pending
+            && let Some(on) = self.unit_aimed_at(target)
+        {
+            match self.ability_in(entity, slot) {
+                AbilityId::IMPETUS => return self.attack_range_against(entity, on).to_int(),
+                AbilityId::TWIN_GATE_WARP if self.fiends_gate_at(on).is_some() => {
+                    return super::abyssal_underlord::PORTAL_USE_RADIUS;
+                }
+                _ => {}
+            }
+        }
         match pending {
             PendingCast::Ability { slot, target } => {
                 let id = self.ability_in(entity, slot);
@@ -723,6 +738,9 @@ impl World {
                 )
             {
                 action.state = ActionState::Ready;
+                if action.orb.take().is_some() {
+                    action.attack_cooldown = 0;
+                }
             }
         }
         self.recycle_entity_snapshot(entities);
@@ -739,15 +757,12 @@ impl World {
             return;
         };
         match action.state {
-            ActionState::Ready
-            | ActionState::Attack {
+            ActionState::Ready => return,
+            ActionState::Attack {
                 phase: ActionPhase::Before { .. } | ActionPhase::During { .. },
                 ..
-            } => return,
-            ActionState::Attack {
-                phase: ActionPhase::After { .. },
-                ..
-            } => {}
+            } if action.orb.is_none() => return,
+            ActionState::Attack { .. } => {}
             ActionState::CastAbility { phase, .. } | ActionState::UseItem { phase, .. } => {
                 if let ActionPhase::During { .. } = phase
                     && let Some(what) = what_of(action.state)
@@ -767,6 +782,9 @@ impl World {
         }
         if let Some(action) = self.action.get_mut(entity) {
             action.state = ActionState::Ready;
+            if action.orb.take().is_some() {
+                action.attack_cooldown = 0;
+            }
         }
     }
 
@@ -784,6 +802,7 @@ impl World {
             action.attack_cooldown = 0;
         }
         action.state = state;
+        action.orb = None;
     }
 
     /// Runs every action one tick on.
@@ -851,6 +870,13 @@ impl World {
             || self.is_cycloned(entity)
             || self.is_skewering(entity)
         {
+            if self
+                .warp
+                .get(entity)
+                .is_some_and(|warp| self.fiends_gate_at(warp.gate).is_some())
+            {
+                self.cancel_action(entity);
+            }
             return;
         }
         self.try_immediate(entity);
@@ -985,9 +1011,11 @@ impl World {
         let phase = match phase {
             ActionPhase::Before { progress } => {
                 if held
-                    || (self.jetpack_flying(entity) && self.disarmed(entity))
-                    || (self.target.get(entity).is_none()
+                    || (action.orb.is_none()
+                        && self.target.get(entity).is_none()
                         && self.static_link_target(entity) != Some(target))
+                    || ((action.orb.is_some() || self.jetpack_flying(entity))
+                        && self.disarmed(entity))
                     || !self.still_worth_swinging_at(
                         entity,
                         target,
@@ -996,6 +1024,7 @@ impl World {
                 {
                     action.state = ActionState::Ready;
                     action.attack_cooldown = 0;
+                    action.orb = None;
                     return true;
                 }
                 ActionPhase::Before {
@@ -1109,7 +1138,8 @@ impl World {
                             target: on,
                             phase: ActionPhase::Before { progress: carry },
                         };
-                        self.rouse_by_swing(entity, on);
+                        action.orb = None;
+                        self.begin_attack_hooks(entity, on);
                         action.attack_cooldown = len.saturating_sub(carry);
                         carry = carry.saturating_sub(len);
                         continue;
@@ -1146,7 +1176,15 @@ impl World {
                 let Some(over) = cross(progress, beats(point)) else {
                     return false;
                 };
-                self.strike(entity, target, stats);
+                let effect = action
+                    .orb
+                    .take()
+                    .and_then(|slot| self.release_impetus_attack(entity, slot, target));
+                if let Some(effect) = effect {
+                    self.strike_with_effect(entity, target, stats, Some(effect), None);
+                } else {
+                    self.strike(entity, target, stats);
+                }
                 action.state = ActionState::Attack {
                     target,
                     phase: ActionPhase::During { progress: over },
@@ -1285,6 +1323,9 @@ impl World {
         let Some(pending) = self.pending_cast(entity) else {
             return false;
         };
+        if self.little_friend(entity).is_some() {
+            return false;
+        }
         // A caster with no health left casts nothing. The live tick never
         // gets here with one: the damage step buries the dead and their
         // orders go with them. This keeps any other path that leaves a dead
@@ -1327,6 +1368,15 @@ impl World {
             || self.feared(entity)
             || (self.taunted(entity) && !oo_in_duel)
         {
+            return false;
+        }
+        if matches!(pending, PendingCast::Ability { slot, .. }
+            if self.ability_in(entity, slot) == AbilityId::IMPETUS)
+        {
+            if self.faces(entity, spot) && self.impetus_attack_ready(entity) {
+                self.order_cast_off(entity);
+                return self.begin(entity, pending).went();
+            }
             return false;
         }
         let Some(timing) = self.timing_of(entity, pending) else {
@@ -1497,7 +1547,9 @@ impl World {
                 }
             }
         };
-        if went.went() && !lets_out && !self.is_searing_order(entity, what) {
+        let manual_orb = matches!(what, PendingCast::Ability { slot, .. }
+            if self.ability_in(entity, slot) == AbilityId::IMPETUS);
+        if went.went() && !lets_out && !manual_orb && !self.is_searing_order(entity, what) {
             match what {
                 PendingCast::Ability { slot, .. } => match self.ability_in(entity, slot) {
                     AbilityId::MELD => {}
@@ -1610,7 +1662,9 @@ impl World {
                     .get(entity)
                     .and_then(|book| book.slot(usize::from(slot.0)))
                     .map_or(0, |held| held.level);
-                let base = self.ability_duration(entity, id, level);
+                let base = self
+                    .fiends_gate_channel_ticks(entity, id, target)
+                    .unwrap_or_else(|| self.ability_duration(entity, id, level));
                 let duration = if def.resisted_channel {
                     self.channel_duration(entity, target, def, base)
                 } else {
@@ -2255,6 +2309,7 @@ impl World {
             for consume in [
                 Self::maybe_consume_leech_seed,
                 Self::maybe_consume_poison_attack,
+                Self::maybe_consume_impetus,
                 Self::maybe_consume_jinada,
                 Self::maybe_consume_frost_arrows,
                 Self::maybe_consume_hammer_of_purity,
@@ -2531,7 +2586,7 @@ impl World {
 
     /// Whether a swing may begin: the target is standing, seen, in reach, and
     /// looked at by an attacker that turns.
-    fn may_swing(&self, attacker: Entity, on: Entity, stats: &Stats) -> bool {
+    pub(super) fn may_swing(&self, attacker: Entity, on: Entity, stats: &Stats) -> bool {
         if !self.worth_swinging_at(attacker, on, self.swing_range(attacker, on, stats)) {
             return false;
         }
@@ -2548,7 +2603,7 @@ impl World {
         if self.owns_power_cog(attacker, target) {
             self.attack_range_against(attacker, target)
         } else {
-            stats.attack_range
+            stats.attack_range + self.enchant_bonus_attack_range(attacker, target)
         }
     }
 
@@ -2563,6 +2618,21 @@ impl World {
             on,
             reach + rules::units(rules::ATTACK_RANGE_LEEWAY),
         )
+    }
+
+    pub(super) fn begin_attack_hooks(&mut self, attacker: Entity, target: Entity) {
+        self.rouse_by_swing(attacker, target);
+        self.on_attack_start_enchantress(attacker, target);
+    }
+
+    fn impetus_attack_ready(&self, entity: Entity) -> bool {
+        self.action.get(entity).is_some_and(|a| {
+            a.attack_cooldown == 0
+                && !matches!(
+                    a.state,
+                    ActionState::CastAbility { .. } | ActionState::UseItem { .. }
+                )
+        }) && !self.disarmed(entity)
     }
 
     /// Whether the target is standing, seen by the attacker's side, open to

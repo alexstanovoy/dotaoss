@@ -1,5 +1,6 @@
 mod abaddon;
 mod ability_draft;
+mod abyssal_underlord;
 mod aggro_view;
 mod alchemist;
 mod ally_use;
@@ -52,6 +53,7 @@ mod dragon_knight;
 mod drow_ranger;
 mod earthshaker;
 mod economy_events;
+mod enchantress;
 mod enemy_base_shop;
 mod enigma;
 mod event_envelope;

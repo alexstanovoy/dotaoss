@@ -257,13 +257,24 @@ impl World {
             }
             // Channelling or feared, it takes on nothing at all; neither does
             // a body still walking in to make a cast.
-            if self.is_channelling(entity) || self.feared(entity) || self.cast_out_of_reach(entity)
+            let forced = self.little_friend(entity);
+            if self.is_channelling(entity)
+                || self.feared(entity)
+                || (forced.is_none() && self.cast_out_of_reach(entity))
             {
                 self.target.remove(entity);
                 continue;
             }
             if let Some(taunter) = self.taunted_by(entity) {
                 self.set_target(entity, taunter);
+                continue;
+            }
+            if let Some(forced) = forced {
+                if self.may_attack_on_order(entity, forced.target) {
+                    self.set_target(entity, forced.target);
+                } else {
+                    self.target.remove(entity);
+                }
                 continue;
             }
             match self.orders.get(entity).map(|o| o.current) {

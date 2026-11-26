@@ -172,6 +172,9 @@ impl World {
         self.walked_lanes();
         let entities = self.take_entity_snapshot();
         for entity in entities.iter().copied() {
+            if self.little_friend(entity).is_some() {
+                continue;
+            }
             let Some(mut march) = self.march.get(entity).copied() else {
                 continue;
             };

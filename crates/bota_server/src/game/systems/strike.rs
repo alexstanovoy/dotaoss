@@ -1145,6 +1145,7 @@ impl World {
             if self.team.get(by) != self.team.get(on) {
                 self.on_attack_landed_viper(by, on, blow.effect);
                 self.on_attack_landed_clinkz(by, on);
+                self.on_attack_landed_enchantress(by, on, blow.effect);
                 if self.team.get(on).is_some()
                     && blow.inflictor != Some(Inflictor::Ability(bota_proto::AbilityId::HEADSHOT))
                 {

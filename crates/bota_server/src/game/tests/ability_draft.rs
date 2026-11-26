@@ -1544,6 +1544,31 @@ fn maximal_expanded_ad_kit_projection_stays_within_max_ability_slots_and_decodes
         assert_eq!(book.slots[usize::from(slot.0)].id, view_ab.id);
     }
 
+    order_for(
+        &mut world,
+        0,
+        Order::Cast {
+            slot: AbilitySlot(3),
+            target: Target::None,
+        },
+    );
+    step_ticks(&mut world, 16);
+    assert!(world.has_freezing_field(pudge));
+    let view = world.view(Team::Radiant);
+    assert_eq!(
+        view.unit(wire_id(pudge)).unwrap().abilities[3].id,
+        AbilityId::FREEZING_FIELD_STOP
+    );
+    order_for(
+        &mut world,
+        0,
+        Order::Cast {
+            slot: AbilitySlot(3),
+            target: Target::None,
+        },
+    );
+    assert!(!world.has_freezing_field(pudge));
+
     // Also verify LocalMatch::step with the maximal kit encodes/decodes cleanly.
     let (mut local, _) =
         LocalMatch::new_ability_draft(&cfg, &kits, &[OrderDelay::NONE; 2]).expect("local match");
@@ -3035,4 +3060,137 @@ fn learn_orders_refuse_projection_end_and_shard_children_but_raise_all_three_raz
         world.carried_level(hero, AbilityId::NOTHL_PROJECTION_END),
         1
     );
+}
+#[test]
+fn drafted_enchantress_kit_uses_stable_projected_slots_with_both_upgrades() {
+    use AbilityId as Ab;
+    use bota_proto::game_limits::MAX_ABILITY_SLOTS;
+
+    let mut cfg = ad_match_config(
+        vec![
+            Pick {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                hero: HeroId::PUDGE,
+            },
+            Pick {
+                slot: SlotId(1),
+                team: Team::Dire,
+                hero: HeroId::AXE,
+            },
+        ],
+        true,
+    );
+    cfg.objectives = bota_proto::ObjectiveSet::NONE;
+    let kits = [
+        DraftedKit::from_picks(
+            SlotId(0),
+            [Ab::RAZE_NEAR, Ab::ENCHANT, Ab::ARC_LIGHTNING],
+            Ab::UNTOUCHABLE,
+        ),
+        DraftedKit::from_picks(
+            SlotId(1),
+            [Ab::FIRESTORM, Ab::PIT_OF_MALICE, Ab::ATROPHY_AURA],
+            Ab::DARK_PORTAL,
+        ),
+    ];
+    let mut over_budget = kits.clone();
+    over_budget[0].abilities[2] = Ab::LIGHTNING_BOLT;
+    over_budget[0].abilities[3] = Ab::THUNDERGODS_WRATH;
+    assert_eq!(
+        crate::game::validate_drafted_kits(&cfg.picks, &over_budget),
+        Err(DraftKitError::AbilitySlotBudget {
+            slot: SlotId(0),
+            count: 9
+        })
+    );
+    let mut world = World::new_ability_draft(&cfg, &kits).unwrap();
+    world.all_vision = true;
+    let hero = world.seats[0].unit.unwrap();
+    let enemy = world.seats[1].unit.unwrap();
+    let mid = Vec2::from_ints(9000, 9000);
+    world.transform.get_mut(hero).unwrap().pos = mid;
+    world.transform.get_mut(hero).unwrap().facing = bota_proto::Angle::default();
+    world.transform.get_mut(enemy).unwrap().pos = mid + Vec2::from_ints(280, 0);
+    world.set_order(enemy, crate::game::UnitOrder::Stand);
+    set_level_and_skills(&mut world, hero, 30, [4, 4, 4, 2, 4, 4]);
+    set_level_and_skills(&mut world, enemy, 30, [4, 4, 4, 3]);
+    world.settle();
+    let slots = |world: &World| {
+        world
+            .view(Team::Radiant)
+            .unit(wire_id(hero))
+            .unwrap()
+            .abilities
+            .iter()
+            .enumerate()
+            .map(|(index, held)| (held.id, AbilitySlot(index as u8)))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let initial = slots(&world);
+    let parent_slot = initial[&Ab::UNTOUCHABLE];
+    let reserved = world.abilities.get(hero).unwrap().slots.len();
+    world.grant_upgrade_on(hero, bota_core::HeroUpgrade::Shard);
+    world.sync_shard_abilities();
+    let shard = slots(&world);
+    assert_eq!(shard[&Ab::BUNNY_HOP], parent_slot);
+    assert!(!shard.contains_key(&Ab::LITTLE_FRIENDS));
+    world.grant_upgrade_on(hero, bota_core::HeroUpgrade::Scepter);
+    world.sync_shard_abilities();
+    let both = slots(&world);
+    assert_eq!(both.len(), MAX_ABILITY_SLOTS);
+    assert_eq!(world.abilities.get(hero).unwrap().slots.len(), reserved);
+    for (id, slot) in initial
+        .into_iter()
+        .chain(shard)
+        .filter(|(id, _)| !matches!(*id, Ab::UNTOUCHABLE | AbilityId(u16::MAX)))
+    {
+        assert_eq!(both[&id], slot);
+    }
+    let view = world.view(Team::Radiant);
+    assert_eq!(
+        view.unit(wire_id(hero)).unwrap().abilities[usize::from(parent_slot.0)].learnable,
+        Some(true)
+    );
+    order_for(&mut world, 0, Order::Learn { slot: parent_slot });
+    assert_eq!(world.carried_level(hero, Ab::UNTOUCHABLE), 3);
+
+    let foe = Target::Unit(wire_id(enemy));
+    for (id, target) in [
+        (Ab::RAZE_NEAR, Target::None),
+        (Ab::RAZE_MID, Target::None),
+        (Ab::RAZE_FAR, Target::None),
+        (Ab::ENCHANT, foe),
+        (Ab::ARC_LIGHTNING, foe),
+        (Ab::LITTLE_FRIENDS, foe),
+        (Ab::LIGHTNING_HANDS, Target::None),
+        (Ab::BUNNY_HOP, Target::None),
+    ] {
+        order_for(
+            &mut world,
+            0,
+            Order::Cast {
+                slot: both[&id],
+                target,
+            },
+        );
+        step_ticks(&mut world, 33);
+        if id == Ab::LIGHTNING_HANDS {
+            assert!(!world.ability_auto_cast(hero, id));
+        } else {
+            assert!(
+                world
+                    .abilities
+                    .get(hero)
+                    .unwrap()
+                    .slots
+                    .iter()
+                    .find(|held| held.id == id)
+                    .unwrap()
+                    .cooldown
+                    > 0,
+                "{id:?} cast"
+            );
+        }
+    }
 }

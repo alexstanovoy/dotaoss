@@ -55,6 +55,15 @@ impl World {
     /// pair stands, both gates glow, and what it cost is kept to be given
     /// back. A rooted caster never gets here (`ROOT_DISABLES`).
     pub(crate) fn warp_begins(&mut self, caster: Entity, target: Target) -> bool {
+        if let Some(gate) = self.unit_aimed_at(target)
+            && self.fiends_gate_at(gate).is_some()
+        {
+            if !self.alive(caster) || !self.fiends_gate_in_reach(caster, gate) {
+                return false;
+            }
+            self.warp.insert(caster, Warp { gate, paid: 0 });
+            return true;
+        }
         let Some((gate, _)) = self.warp_gates(target) else {
             return false;
         };
@@ -72,7 +81,13 @@ impl World {
     /// the caster is not rooted (Dota 7.41e: "Channeling the Twin Gate can
     /// now be interrupted by root").
     pub(crate) fn warp_goes_on(&mut self, caster: Entity, target: Target) -> bool {
-        self.warp.get(caster).is_some() && self.warp_gates(target).is_some() && !self.rooted(caster)
+        let Some(warp) = self.warp.get(caster) else {
+            return false;
+        };
+        if self.fiends_gate_at(warp.gate).is_some() {
+            return self.fiends_gate_in_reach(caster, warp.gate);
+        }
+        self.warp_gates(target).is_some() && !self.rooted(caster)
     }
 
     /// A warp's channel was broken off: it does nothing but give its mana
@@ -98,6 +113,12 @@ impl World {
     /// match stood there), nothing carries it: the warp ends as one broken
     /// off, its mana given back, and nobody is told of a landing.
     pub(crate) fn warp_completes(&mut self, caster: Entity, target: Target) {
+        if let Some(warp) = self.warp.get(caster).copied()
+            && let Some(pair) = self.fiends_gate_at(warp.gate)
+        {
+            self.complete_fiends_gate(caster, warp.gate, pair);
+            return;
+        }
         let landed = self.warp_gates(target).and_then(|(gate, partner)| {
             let exit = self.gate.get(partner)?.exit;
             Some((
@@ -121,6 +142,32 @@ impl World {
         }
         self.forget_walk(caster);
         self.tell_warp(caster, gate, partner);
+        self.on_ally_teleport_raid_boss(caster, false);
+    }
+
+    fn complete_fiends_gate(
+        &mut self,
+        caster: Entity,
+        gate: Entity,
+        pair: crate::game::DarkPortalPair,
+    ) {
+        self.warp.remove(caster);
+        if !self.fiends_gate_in_reach(caster, gate) {
+            return;
+        }
+        let index = usize::from(gate == pair.endpoints[0]);
+        let partner = pair.endpoints[index];
+        let to = if index == 1 { pair.exit } else { pair.entry };
+        let Some(landing) = self.open_landing_for(caster, to) else {
+            return;
+        };
+        if let Some(at) = self.transform.get_mut(caster) {
+            at.pos = landing;
+            at.facing = facing_towards(to, landing);
+        }
+        self.forget_walk(caster);
+        self.tell_warp(caster, gate, partner);
+        self.on_ally_teleport_raid_boss(caster, true);
     }
 
     /// Tells the sides a warp landed: a side that sees either gate hears it,

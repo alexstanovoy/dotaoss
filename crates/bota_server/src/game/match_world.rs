@@ -1011,6 +1011,9 @@ impl World {
     ) -> Result<(), RejectReason> {
         let ability = self.slot_ability(unit, slot)?;
         let def = bota_core::ability_def(ability.id).ok_or(RejectReason::EmptySlot)?;
+        if slot == crate::game::FIENDS_GATE_SLOT {
+            return self.cast_blocked(unit, ability, def).map_or(Ok(()), Err);
+        }
         self.cast_refusal(unit, seat, ability, def, target)
     }
 
@@ -1020,10 +1023,7 @@ impl World {
         unit: Entity,
         slot: bota_proto::AbilitySlot,
     ) -> Result<crate::game::AbilityState, RejectReason> {
-        self.abilities
-            .get(unit)
-            .and_then(|book| book.slots.get(usize::from(slot.0)))
-            .copied()
+        self.ability_state(unit, slot)
             .ok_or(RejectReason::EmptySlot)
     }
 
@@ -1048,6 +1048,15 @@ impl World {
             {
                 return Err(RejectReason::WrongTargetKind);
             }
+            return if self.short_of_mana_for_cast(unit, ability) {
+                Err(RejectReason::NotEnoughMana)
+            } else {
+                Ok(())
+            };
+        }
+        if ability.id == bota_proto::AbilityId::DARK_PORTAL
+            && matches!(target, Target::Unit(id) if *id == wire_id(unit))
+        {
             return if self.short_of_mana_for_cast(unit, ability) {
                 Err(RejectReason::NotEnoughMana)
             } else {

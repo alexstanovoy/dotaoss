@@ -146,6 +146,7 @@ impl World {
             Action {
                 state: ActionState::Ready,
                 attack_cooldown: 0,
+                orb: None,
             },
         );
     }

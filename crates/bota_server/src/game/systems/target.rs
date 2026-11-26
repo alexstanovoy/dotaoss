@@ -302,7 +302,11 @@ impl World {
         else {
             return false;
         };
-        if mine != theirs {
+        if mine != theirs
+            || self
+                .little_friend(attacker)
+                .is_some_and(|order| order.target == on)
+        {
             return !self.is_untargetable(on)
                 && !self
                     .stats

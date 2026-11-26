@@ -144,6 +144,7 @@ fn raze_failed_casts_leave_existing_stacks_unmodified() {
             Action {
                 state: ActionState::Ready,
                 attack_cooldown: 0,
+                orb: None,
             },
         );
         world.order_cast(

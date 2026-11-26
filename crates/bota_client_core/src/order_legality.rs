@@ -435,6 +435,9 @@ impl OrderContext<'_> {
             return Verdict::Illegal(RejectReason::EmptySlot);
         };
         let ready = ability_readiness(body, ability);
+        if ability.id == bota_proto::AbilityId::DARK_PORTAL && target == Target::Unit(body.id) {
+            return ready;
+        }
         let Some(def) = bota_core::ability_def(ability.id) else {
             return ready;
         };

@@ -221,6 +221,7 @@ fn phase_observations_ignore_hidden_target_properties_for_every_stage() {
                 Action {
                     state,
                     attack_cooldown: 0,
+                    orb: None,
                 },
             );
             assert!(world.shows(Team::Dire, actor));
@@ -297,6 +298,7 @@ fn phase_observations_ignore_hidden_target_properties_for_every_stage() {
                         phase,
                     },
                     attack_cooldown: 0,
+                    orb: None,
                 },
             );
             let view = world.view(Team::Dire);

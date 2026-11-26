@@ -207,6 +207,7 @@ pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::SKELETON_WALK => Some(AbilityId::BURNING_ARMY),
         AbilityId::HOOKSHOT => Some(AbilityId::OVERCLOCKING),
         AbilityId::PSIONIC_TRAP => Some(AbilityId::PSIONIC_PROJECTION),
+        AbilityId::ENCHANT => Some(AbilityId::LITTLE_FRIENDS),
         _ => None,
     }
 }
@@ -253,6 +254,7 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::SKELETON_WALK => Some(AbilityId::BURNING_BARRAGE),
         AbilityId::HOOKSHOT => Some(AbilityId::JETPACK),
         AbilityId::OVERGROWTH => Some(AbilityId::EYES_IN_THE_FOREST),
+        AbilityId::UNTOUCHABLE => Some(AbilityId::BUNNY_HOP),
         _ => None,
     }
 }
@@ -989,6 +991,34 @@ mod tests {
             shard_granted_ability(AbilityId::OVERGROWTH),
             Some(AbilityId::EYES_IN_THE_FOREST)
         );
+        let ench = draftable_kit(HeroId::ENCHANTRESS).expect("enchantress pool");
+        assert_eq!(
+            ench.basics,
+            [
+                AbilityId::IMPETUS,
+                AbilityId::ENCHANT,
+                AbilityId::NATURES_ATTENDANTS,
+            ]
+        );
+        assert_eq!(ench.ultimate, AbilityId::UNTOUCHABLE);
+        assert_eq!(
+            shard_granted_ability(AbilityId::UNTOUCHABLE),
+            Some(AbilityId::BUNNY_HOP)
+        );
+        assert_eq!(
+            scepter_granted_ability(AbilityId::ENCHANT),
+            Some(AbilityId::LITTLE_FRIENDS)
+        );
+        let ul = draftable_kit(HeroId::ABYSSAL_UNDERLORD).expect("underlord pool");
+        assert_eq!(
+            ul.basics,
+            [
+                AbilityId::FIRESTORM,
+                AbilityId::PIT_OF_MALICE,
+                AbilityId::ATROPHY_AURA,
+            ]
+        );
+        assert_eq!(ul.ultimate, AbilityId::DARK_PORTAL);
     }
 
     #[test]

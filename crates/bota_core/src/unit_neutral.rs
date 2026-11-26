@@ -186,6 +186,8 @@ pub struct NeutralDef {
     /// Dota's internal name of the unit, its line of the id registry: what
     /// its model, its art and every data file know it by.
     pub unit: &'static str,
+    /// The unit's Dota level, used by ability target limits.
+    pub creep_level: u8,
     /// What it can do, in slot order.
     pub abilities: &'static [NeutralAbility],
     /// Its permanent self growth: the source ability and the clock that raises
@@ -377,6 +379,7 @@ pub struct NeutralUnitData {
     /// Whether the patch the table was read from gives the unit to camps: false for a unit the
     /// registry retired, kept to be attached again.
     pub offered: bool,
+    pub creep_level: u8,
     pub attack: UnitAttack,
     pub movement: UnitMovement,
     /// `BoundsHullName`, if the unit names one.
@@ -411,6 +414,7 @@ impl NeutralUnitData {
     pub const DEFAULT: Self = Self {
         key: "",
         offered: true,
+        creep_level: 1,
         attack: UnitAttack::Melee,
         movement: UnitMovement::Ground,
         hull: None,
@@ -521,6 +525,7 @@ const fn neutral(
         kind,
 
         unit,
+        creep_level: data.creep_level,
         abilities,
         growth: Some(crate::NeutralGrowth {
             ability: NeutralAbility::NeutralUpgrade,
@@ -780,6 +785,7 @@ const NEUTRAL_ROWS: &[NeutralDef] = &[
         kind: NeutralKind::Roshan,
 
         unit: "npc_dota_roshan",
+        creep_level: 30,
         abilities: &[
             A::RevengeRoar,
             A::RoshanSlam,

@@ -218,6 +218,10 @@ impl HeroId {
     pub const BATRIDER: HeroId = HeroId(90);
     /// Treant Protector, Rooftrellen.
     pub const TREANT: HeroId = HeroId(91);
+    /// Enchantress, Aiushtha.
+    pub const ENCHANTRESS: HeroId = HeroId(92);
+    /// Underlord, Vrogros.
+    pub const ABYSSAL_UNDERLORD: HeroId = HeroId(93);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1227,6 +1231,30 @@ impl AbilityId {
     pub const OVERGROWTH: AbilityId = AbilityId(627);
     /// The application hit from casting Sticky Napalm.
     pub const STICKY_NAPALM_APPLICATION_DAMAGE: AbilityId = AbilityId(628);
+    /// Enchantress's Impetus (`enchantress_impetus`): distance-scaled Pure damage orb attack.
+    pub const IMPETUS: AbilityId = AbilityId(629);
+    /// Enchantress's Enchant (`enchantress_enchant`): enemy hero dispel/slow or creep domination.
+    pub const ENCHANT: AbilityId = AbilityId(630);
+    /// Enchantress's Nature's Attendants (`enchantress_natures_attendants`): orbiting healing wisps.
+    pub const NATURES_ATTENDANTS: AbilityId = AbilityId(631);
+    /// Enchantress's Sproink (`enchantress_bunny_hop`): Shard backwards leap firing Impetus spears.
+    pub const BUNNY_HOP: AbilityId = AbilityId(632);
+    /// Enchantress's Little Friends (`enchantress_little_friends`): Scepter root and creep frenzy.
+    pub const LITTLE_FRIENDS: AbilityId = AbilityId(633);
+    /// Enchantress's Untouchable (`enchantress_untouchable`): BKB-piercing attack speed slow passive.
+    pub const UNTOUCHABLE: AbilityId = AbilityId(634);
+    /// Enchantress's Rabble-Rouser (`enchantress_rabblerouser`): innate neutral/controlled creep damage amp.
+    pub const RABBLEROUSER: AbilityId = AbilityId(635);
+    /// Underlord's Firestorm (`abyssal_underlord_firestorm`): multi-wave Magical AoE and max-HP burn.
+    pub const FIRESTORM: AbilityId = AbilityId(636);
+    /// Underlord's Pit of Malice (`abyssal_underlord_pit_of_malice`): ground zone repeatedly rooting enemies.
+    pub const PIT_OF_MALICE: AbilityId = AbilityId(637);
+    /// Underlord's Atrophy Aura (`abyssal_underlord_atrophy_aura`): enemy base damage reduction and death damage stacks.
+    pub const ATROPHY_AURA: AbilityId = AbilityId(638);
+    /// Underlord's Invading Force (`abyssal_underlord_raid_boss`): innate post-teleport barrier and movement speed.
+    pub const RAID_BOSS: AbilityId = AbilityId(639);
+    /// Underlord's Fiend's Gate (`abyssal_underlord_dark_portal`): two-way global allied portal pair.
+    pub const DARK_PORTAL: AbilityId = AbilityId(640);
 }
 
 /// Selects one purchasable item.
@@ -2771,6 +2799,36 @@ impl EffectId {
     pub const OVERGROWTH: EffectId = EffectId(759);
     /// Treant Protector's Scepter Overgrowth Super Bloom buff (`modifier_treant_super_bloom`).
     pub const SUPER_BLOOM: EffectId = EffectId(760);
+    /// Enchantress's Enchant dominated creep buff (`modifier_enchantress_enchant`).
+    pub const ENCHANT_DOMINATE: EffectId = EffectId(761);
+    /// Enchantress's Enchant enemy hero slow and bonus attack range (`modifier_enchantress_enchant_slow`).
+    pub const ENCHANT_SLOW: EffectId = EffectId(762);
+    /// Enchantress's Nature's Attendants active wisp cloud (`modifier_enchantress_natures_attendants`).
+    pub const NATURES_ATTENDANTS: EffectId = EffectId(763);
+    /// Enchantress's Sproink backwards leap (`modifier_enchantress_bunny_hop`).
+    pub const BUNNY_HOP: EffectId = EffectId(764);
+    /// Enchantress's Little Friends creep frenzy (`modifier_enchantress_little_friends`).
+    pub const LITTLE_FRIENDS: EffectId = EffectId(765);
+    /// Enchantress's Little Friends undispellable root (`modifier_enchantress_little_friends_aura`).
+    pub const LITTLE_FRIENDS_ROOT: EffectId = EffectId(766);
+    /// Enchantress's Untouchable attack speed slow (`modifier_enchantress_untouchable_slow`).
+    pub const UNTOUCHABLE_SLOW: EffectId = EffectId(767);
+    /// Enchantress's Rabble-Rouser neutral/controlled creep damage amp (`modifier_enchantress_rabblerouser`).
+    pub const RABBLEROUSER: EffectId = EffectId(768);
+    /// Underlord's Firestorm max-HP Magical burn (`modifier_abyssal_underlord_firestorm_burn`).
+    pub const FIRESTORM_BURN: EffectId = EffectId(769);
+    /// Underlord's Pit of Malice root (`modifier_abyssal_underlord_pit_of_malice_ensare`).
+    pub const PIT_OF_MALICE_ROOT: EffectId = EffectId(770);
+    /// Underlord's Pit of Malice talent slow (`modifier_abyssal_underlord_pit_of_malice_slow`).
+    pub const PIT_OF_MALICE_SLOW: EffectId = EffectId(771);
+    /// Underlord's Atrophy Aura enemy base damage reduction (`modifier_abyssal_underlord_atrophy_aura_effect`).
+    pub const ATROPHY_AURA_DEBUFF: EffectId = EffectId(772);
+    /// Underlord's Atrophy Aura temporary bonus damage (`modifier_abyssal_underlord_atrophy_aura_dmg_buff_counter`).
+    pub const ATROPHY_AURA_DAMAGE: EffectId = EffectId(773);
+    /// Underlord's Invading Force movement speed buff (`modifier_underlord_portal_buff`).
+    pub const RAID_BOSS_BUFF: EffectId = EffectId(774);
+    /// Underlord's Invading Force physical damage barrier (`modifier_underlord_portal_barrier`).
+    pub const RAID_BOSS_BARRIER: EffectId = EffectId(775);
 }
 
 /// An index into a unit's ability slots, as listed in

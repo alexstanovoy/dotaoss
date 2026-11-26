@@ -359,13 +359,16 @@ pub fn press(app: &App, slot: Slot, ctrl: bool) -> Press {
     if !ctrl
         && app.aiming == Some(slot)
         && let Slot::Ability(at) = slot
-        && app
+        && let Some(ability) = app
             .slot_unit()
-            .and_then(|u| u.abilities.get(usize::from(at)))
-            .and_then(|held| bota_core::ability_def(held.id))
-            .is_some_and(|def| def.at_an_enemy)
+            .and_then(|unit| unit.abilities.get(usize::from(at)))
     {
-        return Press::Nothing;
+        if ability.id == bota_proto::AbilityId::DARK_PORTAL {
+            return Press::Send(order_for(slot, Target::None));
+        }
+        if bota_core::ability_def(ability.id).is_some_and(|def| def.at_an_enemy) {
+            return Press::Nothing;
+        }
     }
     decide(slot, ctrl, filled(app, slot), app.aiming, app.commanded())
 }

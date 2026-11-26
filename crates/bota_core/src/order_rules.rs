@@ -50,6 +50,9 @@ pub const fn aimed_right(aim: Aim, target: &Target) -> bool {
 /// Whether an order has the target shape an ability definition takes.
 #[must_use]
 pub const fn ability_aimed_right(def: &AbilityDef, target: &Target) -> bool {
+    if matches!(def.id, bota_proto::AbilityId::DARK_PORTAL) {
+        return matches!(target, Target::None | Target::Pos(_) | Target::Unit(_));
+    }
     if matches!(
         def.id,
         bota_proto::AbilityId::BURNING_ARMY | bota_proto::AbilityId::ILLUSORY_ORB

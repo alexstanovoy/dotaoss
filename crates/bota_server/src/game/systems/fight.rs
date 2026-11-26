@@ -52,7 +52,14 @@ impl World {
         } else {
             Fixed::ZERO
         };
-        stats.attack_range + bonus
+        self.swing_range_against(attacker, target) + bonus
+    }
+
+    pub(super) fn swing_range_against(&self, attacker: Entity, target: Entity) -> Fixed {
+        self.stats
+            .get(attacker)
+            .map_or(Fixed::ZERO, |stats| stats.attack_range)
+            + self.enchant_bonus_attack_range(attacker, target)
     }
 
     /// Whether an attacker reaches its target, edge to edge. A melee
@@ -349,6 +356,7 @@ impl World {
         self.on_death_undying(entity);
         self.on_unit_death_warlock(entity);
         self.on_unit_death_bloodseeker(entity, killer);
+        self.on_death_underlord(entity);
         let kind = self.kind.get(entity).copied();
         let side = self.team.get(entity).copied();
         let denied = killer
