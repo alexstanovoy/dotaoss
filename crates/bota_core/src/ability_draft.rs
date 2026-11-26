@@ -183,6 +183,7 @@ pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::TINY_TREE_GRAB => Some(AbilityId::TINY_TREE_CHANNEL),
         AbilityId::HOODWINK_SHARPSHOOTER => Some(AbilityId::HOODWINK_DECOY),
         AbilityId::TIME_LAPSE => Some(AbilityId::TIME_LAPSE_ALLY),
+        AbilityId::TIME_WALK => Some(AbilityId::TIME_WALK_REVERSE),
         _ => None,
     }
 }
@@ -225,12 +226,17 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::GHOSTSHIP => Some(AbilityId::TIDAL_WAVE),
         AbilityId::CHAKRAM => Some(AbilityId::FLAMETHROWER),
         AbilityId::DEMONIC_PURGE => Some(AbilityId::DEMONIC_CLEANSE),
+        AbilityId::WRATH_OF_NATURE => Some(AbilityId::CURSE_OF_THE_FOREST),
         _ => None,
     }
 }
 
 fn ability_references_talent(ability: AbilityId, talent_key: &str) -> bool {
-    // VPK 6989 defines these ad_linked_abilities on the talent blocks.
+    use crate::heroes::faceless_void::{BACKTRACK_ABILITY, BACKTRACK_TALENT};
+
+    // The VPK defines `special_bonus_unique_shadow_shaman_7`, `special_bonus_unique_undying_3`,
+    // and `special_bonus_unique_faceless_void_4` on the talent block rather than inside an
+    // ability's `AbilityValues`.
     if matches!(
         (ability, talent_key),
         (
@@ -239,6 +245,7 @@ fn ability_references_talent(ability: AbilityId, talent_key: &str) -> bool {
         ) | (AbilityId::TOMBSTONE, "special_bonus_unique_undying_3")
             | (AbilityId::TRACK, "special_bonus_unique_bounty_hunter_8")
             | (AbilityId::TINY_TOSS, "special_bonus_unique_tiny_5")
+            | (BACKTRACK_ABILITY, BACKTRACK_TALENT)
     ) {
         return true;
     }
@@ -797,6 +804,34 @@ mod tests {
         assert_eq!(
             shard_granted_ability(AbilityId::DEMONIC_PURGE),
             Some(AbilityId::DEMONIC_CLEANSE)
+        );
+        let fv = draftable_kit(HeroId::FACELESS_VOID).expect("faceless void pool");
+        assert_eq!(
+            fv.basics,
+            [
+                AbilityId::TIME_WALK,
+                AbilityId::TIME_DILATION,
+                AbilityId::TIME_LOCK,
+            ]
+        );
+        assert_eq!(fv.ultimate, AbilityId::CHRONOSPHERE);
+        assert_eq!(
+            scepter_granted_ability(AbilityId::TIME_WALK),
+            Some(AbilityId::TIME_WALK_REVERSE)
+        );
+        let furion = draftable_kit(HeroId::FURION).expect("furion pool");
+        assert_eq!(
+            furion.basics,
+            [
+                AbilityId::SPROUT,
+                AbilityId::TELEPORTATION,
+                AbilityId::FORCE_OF_NATURE,
+            ]
+        );
+        assert_eq!(furion.ultimate, AbilityId::WRATH_OF_NATURE);
+        assert_eq!(
+            shard_granted_ability(AbilityId::WRATH_OF_NATURE),
+            Some(AbilityId::CURSE_OF_THE_FOREST)
         );
     }
 

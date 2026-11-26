@@ -28,6 +28,9 @@ pub struct Stats {
     /// How much more one attack may deal, drawn evenly from `0..=` this on
     /// every swing.
     pub damage_spread: i32,
+    /// Base attack damage and spread after outgoing damage reductions.
+    pub base_attack_damage: i32,
+    pub base_attack_spread: i32,
     /// Attack damage added against a creep and nothing else.
     pub damage_to_creeps: i32,
     /// How far it reaches, edge to edge.

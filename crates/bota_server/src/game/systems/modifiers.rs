@@ -651,12 +651,9 @@ impl World {
     /// before.
     /// Whether `entity` is broken (passives disabled).
     pub fn broken(&self, entity: Entity) -> bool {
-        let immune = self.is_debuff_immune(entity);
-        self.modifiers.get(entity).is_some_and(|on_it| {
-            on_it.active().any(|held| {
-                !crate::game::modifier_suppressed_by_immunity(held, immune) && held.kind.is_break()
-            })
-        })
+        self.modifiers
+            .get(entity)
+            .is_some_and(crate::game::has_break)
     }
 
     /// Whether a modifier on a unit is disabled: [`disabled_in`].

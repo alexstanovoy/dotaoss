@@ -99,6 +99,9 @@ impl World {
             .collect();
         for (hero, has_shard, has_scepter) in seats {
             let can_unburrow = has_scepter || self.is_burrowed(hero);
+            if !has_scepter {
+                self.drop_reverse_time_walk(hero);
+            }
             let mut enable_lh = false;
             if let Some(book) = self.abilities.get_mut(hero) {
                 if ad {

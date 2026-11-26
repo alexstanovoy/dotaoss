@@ -1390,6 +1390,14 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
         },
     ),
     cast_adjust!(AbilityId::DEMONIC_PURGE, cast_demonic_purge),
+    cast_targeted!(AbilityId::TIME_WALK, cast_time_walk),
+    cast_self!(AbilityId::TIME_DILATION, cast_time_dilation),
+    cast_self!(no_level: AbilityId::TIME_WALK_REVERSE, cast_time_walk_reverse),
+    cast_targeted!(AbilityId::CHRONOSPHERE, cast_chronosphere),
+    cast_targeted!(AbilityId::SPROUT, cast_sprout),
+    cast_targeted!(AbilityId::TELEPORTATION, cast_teleportation),
+    cast_targeted!(AbilityId::FORCE_OF_NATURE, cast_force_of_nature),
+    cast_targeted!(AbilityId::WRATH_OF_NATURE, cast_wrath_of_nature),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

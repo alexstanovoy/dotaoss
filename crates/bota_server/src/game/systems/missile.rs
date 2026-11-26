@@ -10,6 +10,15 @@ use crate::game::{
     Visibility,
 };
 
+/// An aura protecting allied heroes from nearby enemy attack projectiles.
+pub struct DistortionField {
+    pub center: Vec2,
+    pub team: Team,
+    pub ally_radius: Fixed,
+    pub target_radius: Fixed,
+    pub speed_pct: i32,
+}
+
 /// What flight reads and writes.
 pub struct MissileCx<'a> {
     /// Which entities exist; a missile given up is freed here.
@@ -33,6 +42,7 @@ pub struct MissileCx<'a> {
     /// Where an attack's missile whose target fell before it arrived leaves the procs it
     /// carried.
     pub orphans: &'a mut Vec<crate::game::Orphan>,
+    pub distortion_fields: &'a [DistortionField],
 }
 
 /// Moves every missile along and turns the ones that arrive into blows.
@@ -53,6 +63,7 @@ pub fn missile_system(cx: MissileCx<'_>) {
         ground,
         hits,
         orphans,
+        distortion_fields,
     } = cx;
     for missile in entities.iter().collect::<Vec<_>>() {
         let Some(shot) = projectile.get(missile).cloned() else {
@@ -91,7 +102,21 @@ pub fn missile_system(cx: MissileCx<'_>) {
         let Some(at) = transform.get_mut(missile) else {
             continue;
         };
-        let next = move_towards(at.pos, to, per_tick(shot.speed));
+        let mut speed = shot.speed;
+        if shot.striker.is_some()
+            && kind.get(shot.target) == Some(&UnitKind::Hero)
+            && let Some(field) = distortion_fields.iter().find(|field| {
+                team.get(shot.target) == Some(&field.team)
+                    && team.get(missile).is_some_and(|side| *side != field.team)
+                    && to.within(field.center, field.ally_radius)
+                    && at.pos.within(to, field.target_radius)
+            })
+        {
+            speed = Fixed {
+                raw: (i64::from(speed.raw) * i64::from(field.speed_pct) / 100) as i32,
+            };
+        }
+        let next = move_towards(at.pos, to, per_tick(speed));
         at.pos = next;
         at.facing = facing_towards(next, to);
         if next != to {

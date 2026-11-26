@@ -893,7 +893,8 @@ impl World {
                 };
                 self.visible_ability_slots(entity, book)
                     .into_iter()
-                    .map(|(slot, ability)| {
+                    .map(|(slot, _)| {
+                        let ability = self.contextual_ability(entity, book, slot).1;
                         let on =
                             self.ability_on(entity, ability.id) || (own_side && ability.auto_cast);
                         let mut view = ability_view(
@@ -1266,6 +1267,12 @@ impl World {
         if !self.drafted_kits.enabled {
             return true;
         }
+        if matches!(
+            held.id,
+            AbilityId::TIME_WALK_REVERSE | AbilityId::CURSE_OF_THE_FOREST
+        ) {
+            return false;
+        }
         if held.id == AbilityId::UNBURROW
             || (held.id == AbilityId::FREEZING_FIELD_STOP && !self.has_freezing_field(entity))
             || (held.id == AbilityId::NOTHL_PROJECTION_END && !self.is_in_nothl_projection(entity))
@@ -1287,7 +1294,7 @@ impl World {
         true
     }
 
-    fn visible_ability_slots<'a>(
+    pub(crate) fn visible_ability_slots<'a>(
         &self,
         entity: Entity,
         book: &'a crate::game::AbilityBook,
@@ -1352,8 +1359,12 @@ impl World {
         mut order: Order,
         to_book: bool,
     ) -> Option<Order> {
+        let casting = matches!(order, Order::Cast { .. });
         let slot = match &mut order {
-            Order::Cast { slot, .. } | Order::Learn { slot } | Order::ToggleAuto { slot } => slot,
+            Order::Cast { slot, .. }
+            | Order::Learn { slot }
+            | Order::ToggleAuto { slot }
+            | Order::ConsumeEdda { slot } => slot,
             _ => return Some(order),
         };
         let Some(book) = self.abilities.get(entity) else {
@@ -1374,12 +1385,45 @@ impl World {
         let shown = self.visible_ability_slots(entity, book);
         let index = usize::from(slot.0);
         let mapped = if to_book {
-            shown.get(index)?.0
+            let index = shown.get(index)?.0;
+            if casting {
+                self.contextual_ability(entity, book, index).0
+            } else {
+                index
+            }
         } else {
-            shown.iter().position(|(at, _)| *at == index)?
+            shown.iter().position(|&(at, held)| {
+                at == index
+                    || (casting
+                        && held.id == AbilityId::TIME_WALK
+                        && book.slots[index].id == AbilityId::TIME_WALK_REVERSE)
+            })?
         };
         *slot = AbilitySlot(u8::try_from(mapped).ok()?);
         Some(order)
+    }
+
+    /// The casting ability in a shared slot. Its original ability still owns the learn index.
+    pub(crate) fn contextual_ability<'a>(
+        &self,
+        entity: Entity,
+        book: &'a crate::game::AbilityBook,
+        index: usize,
+    ) -> (usize, &'a crate::game::AbilityState) {
+        let original = &book.slots[index];
+        if self.drafted_kits.enabled
+            && original.id == AbilityId::TIME_WALK
+            && self.has_scepter(entity)
+            && self.has_effect(entity, bota_proto::EffectId::TIME_WALK_REVERSE_READY)
+            && let Some(reverse) = book
+                .slots
+                .iter()
+                .enumerate()
+                .find(|(_, slot)| slot.id == AbilityId::TIME_WALK_REVERSE && slot.level > 0)
+        {
+            return reverse;
+        }
+        (index, original)
     }
 
     /// Everything showing on one entity: its active modifiers but those Dota

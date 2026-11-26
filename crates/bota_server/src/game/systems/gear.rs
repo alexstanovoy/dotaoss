@@ -627,7 +627,8 @@ impl World {
         for entity in entities.iter().copied() {
             self.tick_expiring_item_intervals(entity);
             let at_shop = self.at_any_shop(entity);
-            if let Some(book) = self.abilities.get_mut(entity) {
+            let allow_cd_tick = self.time_dilation_allows_cd_tick(entity);
+            if allow_cd_tick && let Some(book) = self.abilities.get_mut(entity) {
                 for slot in book.slots.iter_mut() {
                     slot.cooldown = slot.cooldown.saturating_sub(1);
                 }
@@ -758,8 +759,15 @@ impl World {
                 bag.lapse_with(|stack| expired.push((entity, stack)));
             }
             let mut lapsed = false;
+            let pause_dilation =
+                !self.faceless_void.chronospheres.is_empty() && self.time_dilation_paused(entity);
             if let Some(on_it) = self.modifiers.get_mut(entity) {
                 for held in &mut on_it.0 {
+                    if pause_dilation
+                        && held.kind.effect_id() == bota_proto::EffectId::TIME_DILATION_SLOW
+                    {
+                        continue;
+                    }
                     held.ticks_left = held.ticks_left.map(|left| left.saturating_sub(1));
                     let over = held.ticks_left == Some(0);
                     if over

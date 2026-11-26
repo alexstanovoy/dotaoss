@@ -449,17 +449,6 @@ impl World {
             id,
             bota_proto::AbilityId::NYX_IMPALE | bota_proto::AbilityId::MIND_FLARE
         ) {
-            if id == bota_proto::AbilityId::GEMINATE_ATTACK {
-                return self
-                    .stats
-                    .get(entity)
-                    .map_or(0, |stats| stats.attack_range.to_int());
-            }
-            if id == bota_proto::AbilityId::DISSEMINATE {
-                let ranges =
-                    bota_core::heroes::shadow_demon::data::SHADOW_DEMON_DISSEMINATE.cast_range;
-                return ranges[idx.min(ranges.len() - 1)];
-            }
             let base = bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied);
             return base + self.burrow_cast_range_bonus(entity, id);
         }
@@ -556,6 +545,10 @@ impl World {
         }
         if id == bota_proto::AbilityId::DISSEMINATE {
             let ranges = bota_core::heroes::shadow_demon::data::SHADOW_DEMON_DISSEMINATE.cast_range;
+            return ranges[idx.min(ranges.len() - 1)];
+        }
+        if id == bota_proto::AbilityId::SPROUT {
+            let ranges = bota_core::heroes::furion::data::FURION_SPROUT.cast_range;
             return ranges[idx.min(ranges.len() - 1)];
         }
         let base = bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied);
@@ -1800,9 +1793,14 @@ impl World {
         let potency = self.backstab_potency(attacker, on, self.item_potency(attacker));
         let backstab_bonus = self.apply_item_backstab(attacker, on, invis_strike, potency);
         // What is carried against creeps is worth nothing against anything else.
+        let forest_pct = self.spirit_of_the_forest_pct(attacker, on);
         let mut damage = stats.damage
+            + stats.base_attack_damage * forest_pct / 100
             + backstab_bonus
-            + self.roll_damage(stats.damage_spread, stats.roll_count)
+            + self.roll_damage(
+                stats.damage_spread + stats.base_attack_spread * forest_pct / 100,
+                stats.roll_count,
+            )
             + if self
                 .kind
                 .get(on)

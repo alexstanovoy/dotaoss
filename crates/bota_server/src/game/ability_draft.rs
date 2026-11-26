@@ -875,10 +875,6 @@ pub fn drafted_hero_kit(hero: HeroId, kit: &DraftedKit) -> AbilityBook {
     if upgrades.any(|id| id == AbilityId::SIDE_GUNNER) {
         push_unique(&mut slots, AbilityId::SIDE_GUNNER, 0);
     }
-    if let Some(innate) = body_innate {
-        push_unique(&mut slots, innate, 1);
-    }
-
     AbilityBook {
         slots,
         tree,

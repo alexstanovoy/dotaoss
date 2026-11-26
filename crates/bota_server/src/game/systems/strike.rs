@@ -301,10 +301,19 @@ impl World {
                 } else {
                     0
                 };
+                let forest_pct = if spec.spell_inflictor.is_none() {
+                    self.spirit_of_the_forest_pct(spec.attacker, spec.target)
+                } else {
+                    0
+                };
                 stats.damage
+                    + stats.base_attack_damage * forest_pct / 100
                     + creep_bonus
                     + if spec.roll_damage {
-                        self.roll_damage(stats.damage_spread, stats.roll_count)
+                        self.roll_damage(
+                            stats.damage_spread + stats.base_attack_spread * forest_pct / 100,
+                            stats.roll_count,
+                        )
                     } else {
                         0
                     }
@@ -526,6 +535,8 @@ impl World {
             .get(entity)
             .is_some_and(|stats| stats.projectile_speed.is_some());
         let illusion = self.wears_illusion(entity);
+        let excludes_item_bash = !self.drafted_kits.enabled
+            && self.has_ability_slot(entity, bota_proto::AbilityId::TIME_LOCK);
         let mut index = (usize::MAX, 0);
         for (slot, item, strike) in carried_strikes(self.carried_slots(entity), ranged) {
             index = if index.0 == slot {
@@ -534,7 +545,9 @@ impl World {
                 (slot, 0)
             };
             // The strike keeps its item's index whether or not an illusion goes through it.
-            if illusion && !strike.by_illusions() {
+            if (illusion && !strike.by_illusions())
+                || (excludes_item_bash && matches!(strike, Strike::Bash { .. }))
+            {
                 continue;
             }
             sources.push(Source {
@@ -1193,6 +1206,12 @@ impl World {
                 self.on_quiver_landed(by, on, blow.effect);
                 self.on_attack_landed_enigma(by, on);
                 self.on_attack_landed_undying(by, on);
+                let time_lock_depth = match blow.effect {
+                    HitEffect::TimeLockFollowUp { depth } => depth,
+                    _ => 0,
+                };
+                self.on_attack_landed_faceless_void(by, on, time_lock_depth);
+                self.on_attack_landed_furion(by, on);
                 self.on_attack_landed_night_stalker(by, on);
                 self.on_attack_landed_warlock(by, on, blow.dealt);
                 self.on_attack_landed_ogre_magi(by, on);

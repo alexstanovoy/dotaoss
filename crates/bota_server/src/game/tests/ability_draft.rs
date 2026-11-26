@@ -27,6 +27,28 @@ use crate::game::{
 };
 use crate::local::LocalMatch;
 
+fn projected_abilities(world: &World, unit: crate::game::Entity) -> Vec<AbilityId> {
+    world
+        .view_full()
+        .units
+        .into_iter()
+        .find(|view| view.id == wire_id(unit))
+        .expect("visible unit")
+        .abilities
+        .into_iter()
+        .map(|ability| ability.id)
+        .collect()
+}
+
+fn projected_slot(world: &World, unit: crate::game::Entity, id: AbilityId) -> AbilitySlot {
+    AbilitySlot(
+        projected_abilities(world, unit)
+            .iter()
+            .position(|&shown| shown == id)
+            .expect("projected ability") as u8,
+    )
+}
+
 fn seats_5v5() -> Vec<(SlotId, Team)> {
     (0..10u8)
         .map(|i| (SlotId(i), if i < 5 { Team::Radiant } else { Team::Dire }))
@@ -758,25 +780,14 @@ fn all_heroes_cross_kit_torture_matrix_and_determinism() {
         };
 
         let run_barrage = |w: &mut World| {
-            let slot_count = w.abilities.get(unit_a).map_or(0, |b| b.slots.len());
-            for slot_idx in 0..slot_count {
-                let Some(ab_state) = w
-                    .abilities
-                    .get(unit_a)
-                    .and_then(|b| b.slot(slot_idx))
-                    .copied()
-                else {
+            for id in projected_abilities(w, unit_a) {
+                let Some(def) = ability_def(id) else {
                     continue;
                 };
-                if bota_core::ABILITIES[usize::from(ab_state.id.0)].every_unit {
+                if def.passive || def.innate || w.carried_level(unit_a, id) == 0 {
                     continue;
                 }
-                let Some(def) = ability_def(ab_state.id) else {
-                    continue;
-                };
-                if def.passive || def.innate || ab_state.level == 0 {
-                    continue;
-                }
+                let slot = projected_slot(w, unit_a, id);
 
                 issue(
                     w,
@@ -790,14 +801,7 @@ fn all_heroes_cross_kit_torture_matrix_and_determinism() {
                     Aim::Point | Aim::Tree => Target::Pos(foe_pos),
                     Aim::Unit => Target::Unit(wire_id(unit_b)),
                 };
-                issue(
-                    w,
-                    0,
-                    Order::Cast {
-                        slot: AbilitySlot(slot_idx as u8),
-                        target,
-                    },
-                );
+                issue(w, 0, Order::Cast { slot, target });
                 step_ticks(w, 6);
 
                 // Also try ally-targeted or point-targeted cast for flexible spells
@@ -813,7 +817,7 @@ fn all_heroes_cross_kit_torture_matrix_and_determinism() {
                         w,
                         0,
                         Order::Cast {
-                            slot: AbilitySlot(slot_idx as u8),
+                            slot,
                             target: Target::Unit(wire_id(ally_a)),
                         },
                     );
@@ -1522,10 +1526,17 @@ fn maximal_expanded_ad_kit_projection_stays_within_max_ability_slots_and_decodes
         ],
         "8-slot cap must keep all 8 active castable abilities and drop passive SIDE_GUNNER / FLESH_HEAP"
     );
-    // Every shown active ability's index in `pudge_unit_view.abilities` matches `book.slots[idx]`.
+    // Every shown index maps to the corresponding ability even after hidden book slots.
     let book = world.abilities.get(pudge).unwrap();
     for (idx, view_ab) in pudge_unit_view.abilities.iter().enumerate() {
-        assert_eq!(book.slots[idx].id, view_ab.id);
+        let order = Order::Cast {
+            slot: AbilitySlot(idx as u8),
+            target: Target::None,
+        };
+        let Order::Cast { slot, .. } = world.map_ability_order(pudge, order, true).unwrap() else {
+            panic!("mapped cast");
+        };
+        assert_eq!(book.slots[usize::from(slot.0)].id, view_ab.id);
     }
 
     // Also verify LocalMatch::step with the maximal kit encodes/decodes cleanly.
@@ -2319,4 +2330,177 @@ fn drafted_shadow_poison_releases_into_disruption_when_autocast_turns_off() {
     ));
     assert!(world.is_out_of_world(target));
     assert!(world.health.get(target).unwrap().hp < hp);
+}
+
+#[test]
+fn wave_17a_upgrades_keep_ad_cast_and_learn_slots_stable_through_loss() {
+    use AbilityId as Ab;
+
+    let picks = vec![
+        Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::FACELESS_VOID,
+        },
+        Pick {
+            slot: SlotId(1),
+            team: Team::Dire,
+            hero: HeroId::AXE,
+        },
+    ];
+    let base = [Ab::RAZE_NEAR, Ab::TIME_WALK, Ab::LIGHTNING_BOLT];
+    let kits = [
+        DraftedKit::from_picks(SlotId(0), base, Ab::WRATH_OF_NATURE),
+        DraftedKit::from_picks(
+            SlotId(1),
+            [Ab::EARTH_SPIKE, Ab::HEX, Ab::MANA_DRAIN],
+            Ab::FINGER_OF_DEATH,
+        ),
+    ];
+    let mut world = World::new_ability_draft(&ad_match_config(picks, true), &kits).unwrap();
+    let hero = world.seats[0].unit.unwrap();
+    set_level_and_skills(&mut world, hero, 30, [1, 1, 1, 1]);
+    world.cheats = true;
+    world.wtf = true;
+    world.transform.get_mut(hero).unwrap().pos = Vec2::from_ints(9000, 9000);
+    world.settle();
+    let origin = world.pos(hero).unwrap();
+    let initial = projected_abilities(&world, hero);
+    let time_walk_slot = projected_slot(&world, hero, Ab::TIME_WALK);
+    let wrath_slot = projected_slot(&world, hero, Ab::WRATH_OF_NATURE);
+
+    world.seats[0].upgrades.shard = true;
+    world.seats[0].upgrades.scepter_blessing = true;
+    world.sync_shard_abilities();
+    assert_eq!(world.carried_level(hero, Ab::CURSE_OF_THE_FOREST), 1);
+    let upgraded = projected_abilities(&world, hero);
+    assert_eq!(&upgraded[..initial.len()], &initial);
+    assert!(upgraded.len() <= bota_proto::game_limits::MAX_ABILITY_SLOTS);
+    let nimbus = Order::Cast {
+        slot: projected_slot(&world, hero, Ab::NIMBUS),
+        target: Target::Pos(origin + Vec2::from_ints(0, 400)),
+    };
+    assert_eq!(world.validate_order(SlotId(0), None, &nimbus), Ok(()));
+    order_for(&mut world, 0, nimbus);
+    step_ticks(&mut world, 20);
+    assert!(
+        world
+            .timed_summons
+            .iter()
+            .any(|s| s.owner == hero && s.ability == Ab::NIMBUS)
+    );
+
+    let time_walk = Order::Cast {
+        slot: time_walk_slot,
+        target: Target::Pos(origin + Vec2::from_ints(400, 0)),
+    };
+    assert_eq!(world.validate_order(SlotId(0), None, &time_walk), Ok(()));
+    order_for(&mut world, 0, time_walk);
+    step_ticks(&mut world, 16);
+    assert_eq!(
+        projected_slot(&world, hero, Ab::TIME_WALK_REVERSE),
+        time_walk_slot
+    );
+    assert_eq!(
+        projected_slot(&world, hero, Ab::WRATH_OF_NATURE),
+        wrath_slot
+    );
+    order_for(
+        &mut world,
+        0,
+        Order::Learn {
+            slot: time_walk_slot,
+        },
+    );
+    assert_eq!(world.carried_level(hero, Ab::TIME_WALK), 2);
+
+    let reverse = Order::Cast {
+        slot: time_walk_slot,
+        target: Target::None,
+    };
+    assert_eq!(world.validate_order(SlotId(0), None, &reverse), Ok(()));
+    order_for(&mut world, 0, reverse);
+    step_ticks(&mut world, 8);
+    assert!(
+        world
+            .pos(hero)
+            .unwrap()
+            .within(origin, bota_proto::Fixed::from_int(50))
+    );
+    assert_eq!(projected_slot(&world, hero, Ab::TIME_WALK), time_walk_slot);
+
+    order_for(&mut world, 0, time_walk);
+    step_ticks(&mut world, 16);
+    assert_eq!(
+        projected_slot(&world, hero, Ab::TIME_WALK_REVERSE),
+        time_walk_slot
+    );
+    world.seats[0].upgrades.shard = false;
+    world.seats[0].upgrades.scepter_blessing = false;
+    world.sync_shard_abilities();
+    assert_eq!(world.carried_level(hero, Ab::CURSE_OF_THE_FOREST), 0);
+    assert_eq!(world.carried_level(hero, Ab::TIME_WALK_REVERSE), 0);
+    assert_eq!(projected_abilities(&world, hero), initial);
+    assert!(world.validate_order(SlotId(0), None, &reverse).is_err());
+    order_for(&mut world, 0, Order::Learn { slot: wrath_slot });
+    assert_eq!(world.carried_level(hero, Ab::WRATH_OF_NATURE), 2);
+}
+
+#[test]
+fn ad_backtrack_talent_pays_gold_only_without_time_walk() {
+    use AbilityId as Ab;
+
+    let picks = vec![
+        Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::FACELESS_VOID,
+        },
+        Pick {
+            slot: SlotId(1),
+            team: Team::Dire,
+            hero: HeroId::FACELESS_VOID,
+        },
+    ];
+    let kits = [
+        DraftedKit::from_picks(
+            SlotId(0),
+            [Ab::TIME_WALK, Ab::TIME_DILATION, Ab::TIME_LOCK],
+            Ab::CHRONOSPHERE,
+        ),
+        DraftedKit::from_picks(
+            SlotId(1),
+            [Ab::EARTH_SPIKE, Ab::HEX, Ab::MANA_DRAIN],
+            Ab::FINGER_OF_DEATH,
+        ),
+    ];
+    let mut world = World::new_ability_draft(&ad_match_config(picks, true), &kits).unwrap();
+    for (index, expected_gold) in [0, AD_TALENT_GOLD[3]].into_iter().enumerate() {
+        let hero = world.seats[index].unit.unwrap();
+        let foe = world.seats[1 - index].unit.unwrap();
+        world.level.insert(hero, Level(25));
+        let before_gold = world.seats[index].gold;
+        assert!(world.learn_talent(hero, TalentSlot(7)));
+        assert_eq!(world.seats[index].gold - before_gold, expected_gold);
+        let mut negated = 0;
+        for _ in 0..30 {
+            world.fill_pools(hero);
+            let hp = world.health.get(hero).unwrap().hp;
+            world.push_piercing_spell_hit(
+                Some(foe),
+                Ab::TIME_DILATION,
+                hero,
+                100,
+                bota_proto::DamageKind::Pure,
+                bota_core::rules::NOMINAL_BP,
+            );
+            world.step();
+            negated += usize::from(world.health.get(hero).unwrap().hp == hp);
+        }
+        if expected_gold == 0 {
+            assert!((1..30).contains(&negated));
+        } else {
+            assert_eq!(negated, 0);
+        }
+    }
 }

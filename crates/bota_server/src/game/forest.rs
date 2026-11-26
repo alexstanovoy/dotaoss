@@ -32,6 +32,7 @@ pub struct Planted {
     pub at: Vec2,
     /// The tick it goes on its own.
     pub until: u32,
+    pub owner: Option<crate::game::Entity>,
 }
 
 /// Every tree of a match and what has become of it.
@@ -216,9 +217,24 @@ impl Forest {
     }
 
     pub fn plant(&mut self, at: Vec2, until: u32) {
+        self.plant_owned(at, until, None);
+    }
+
+    pub(crate) fn plant_owned(&mut self, at: Vec2, until: u32, owner: Option<crate::game::Entity>) {
         let id = self.next_planted_id;
         self.next_planted_id = id.checked_add(1).expect("planted tree IDs exhausted");
-        self.planted.push(Planted { id, at, until });
+        self.planted.push(Planted {
+            id,
+            at,
+            until,
+            owner,
+        });
+    }
+
+    pub(crate) fn remove_plantings_of(&mut self, owner: crate::game::Entity) -> bool {
+        let before = self.planted.len();
+        self.planted.retain(|tree| tree.owner != Some(owner));
+        self.planted.len() != before
     }
 
     /// Brings back what has waited out its time with nobody standing by its
@@ -297,6 +313,10 @@ impl StateHash for Planted {
     fn state_hash(&self, fnv: &mut Fnv) {
         self.at.state_hash(fnv);
         self.until.state_hash(fnv);
+        if let Some(owner) = self.owner {
+            fnv.u8(0x70);
+            owner.state_hash(fnv);
+        }
     }
 }
 #[cfg(test)]
@@ -306,6 +326,7 @@ impl crate::engine::Specimen for Planted {
             id: 0,
             at: Vec2::ZERO,
             until: 0,
+            owner: None,
         }
     }
 
@@ -314,6 +335,7 @@ impl crate::engine::Specimen for Planted {
             id: 1,
             at: Vec2::from_ints(1, 2),
             until: 3,
+            owner: Some(crate::engine::Specimen::high()),
         }
     }
 }

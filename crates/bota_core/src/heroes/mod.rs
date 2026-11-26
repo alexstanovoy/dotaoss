@@ -52,6 +52,8 @@ pub mod dragon_knight;
 pub mod drow_ranger;
 pub mod earthshaker;
 pub mod enigma;
+pub mod faceless_void;
+pub mod furion;
 pub mod gyrocopter;
 pub mod hoodwink;
 pub mod huskar;
@@ -211,6 +213,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     winter_wyvern::HERO,
     weaver::HERO,
     shadow_demon::HERO,
+    faceless_void::HERO,
+    furion::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

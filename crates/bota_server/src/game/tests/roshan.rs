@@ -847,6 +847,7 @@ fn a_spell_bolt_arrives_as_a_spell_instead_of_an_attack() {
             ground: &world.ground,
             hits: &mut world.hits,
             orphans: &mut Vec::new(),
+            distortion_fields: &[],
         });
         if let Some(hit) = world.hits.front() {
             assert!(!hit.attack);

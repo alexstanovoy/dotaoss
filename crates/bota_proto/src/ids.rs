@@ -198,6 +198,10 @@ impl HeroId {
     pub const WEAVER: HeroId = HeroId(80);
     /// Shadow Demon, Eredar.
     pub const SHADOW_DEMON: HeroId = HeroId(81);
+    /// Faceless Void, Darkterror.
+    pub const FACELESS_VOID: HeroId = HeroId(82);
+    /// Nature's Prophet, Furion.
+    pub const FURION: HeroId = HeroId(83);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1079,6 +1083,30 @@ impl AbilityId {
     pub const DEMONIC_PURGE: AbilityId = AbilityId(563);
     /// Shadow Demon's Menace innate (`shadow_demon_menace`).
     pub const SHADOW_DEMON_MENACE: AbilityId = AbilityId(564);
+    /// Faceless Void's Time Walk (`faceless_void_time_walk`): invulnerable dash backtracking recent damage (Scepter Time Lock AoE + Reverse Time Walk).
+    pub const TIME_WALK: AbilityId = AbilityId(565);
+    /// Faceless Void's Time Dilation (`faceless_void_time_dilation`): AoE cooldown slowdown, slow, and Magical DoT per frozen cooldown.
+    pub const TIME_DILATION: AbilityId = AbilityId(566);
+    /// Faceless Void's Time Lock (`faceless_void_time_lock`): PRNG BKB-piercing bash with bonus Magical damage and follow-up instant attack.
+    pub const TIME_LOCK: AbilityId = AbilityId(567);
+    /// Faceless Void's Reverse Time Walk (`faceless_void_time_walk_reverse`): Scepter sub-ability returning to the previous Time Walk origin.
+    pub const TIME_WALK_REVERSE: AbilityId = AbilityId(568);
+    /// Faceless Void's Distortion Field (`faceless_void_distortion_field`): innate slowing nearby enemy attack projectiles.
+    pub const DISTORTION_FIELD: AbilityId = AbilityId(569);
+    /// Faceless Void's Chronosphere (`faceless_void_chronosphere`): BKB-piercing dome freezing all units except caster-owned units.
+    pub const CHRONOSPHERE: AbilityId = AbilityId(570);
+    /// Nature's Prophet's Sprout (`furion_sprout`): ring of temporary trees with AoE Magical damage and vision.
+    pub const SPROUT: AbilityId = AbilityId(571);
+    /// Nature's Prophet's Teleportation (`furion_teleportation`): global teleport after a 3s cast point.
+    pub const TELEPORTATION: AbilityId = AbilityId(572);
+    /// Nature's Prophet's Nature's Call (`furion_force_of_nature`): converts nearby trees into controllable Treants.
+    pub const FORCE_OF_NATURE: AbilityId = AbilityId(573);
+    /// Nature's Prophet's Curse of the Oldgrowth (`furion_curse_of_the_forest`): Shard passive applying Magical DoT, slow, and reveal on attack.
+    pub const CURSE_OF_THE_FOREST: AbilityId = AbilityId(574);
+    /// Nature's Prophet's Spirit of the Forest (`furion_spirit_of_the_forest`): innate bonus base attack damage % per nearby tree and Treant.
+    pub const SPIRIT_OF_THE_FOREST: AbilityId = AbilityId(575);
+    /// Nature's Prophet's Wrath of Nature (`furion_wrath_of_nature`): global bouncing Magical strike with ramping damage and Scepter root.
+    pub const WRATH_OF_NATURE: AbilityId = AbilityId(576);
 }
 
 /// Selects one purchasable item.
@@ -2499,6 +2527,30 @@ impl EffectId {
     pub const SHADOW_DEMON_PURGE_SLOW: EffectId = EffectId(698);
     /// Shadow Demon's Menace incoming damage amplification (`modifier_shadow_demon_menace_crushed`).
     pub const SHADOW_DEMON_MENACE: EffectId = EffectId(699);
+    /// Faceless Void's Time Walk invulnerable dash (`modifier_faceless_void_time_walk`).
+    pub const TIME_WALK: EffectId = EffectId(700);
+    /// Faceless Void's Scepter Reverse Time Walk return window (`modifier_faceless_void_time_walk_shardbuff`).
+    pub const TIME_WALK_REVERSE_READY: EffectId = EffectId(701);
+    /// Faceless Void's Time Dilation cooldown freeze, slow, and DoT (`modifier_faceless_void_time_dilation_slow`).
+    pub const TIME_DILATION_SLOW: EffectId = EffectId(702);
+    /// Faceless Void's Shard Time Dilation self speed buff (`modifier_faceless_void_time_dilation_selfbuff`).
+    pub const TIME_DILATION_SELFBUFF: EffectId = EffectId(703);
+    /// Faceless Void's Time Lock BKB-piercing bash stun (`modifier_faceless_void_timelock_freeze`).
+    pub const TIME_LOCK_FREEZE: EffectId = EffectId(704);
+    /// Faceless Void's Chronosphere BKB-piercing freeze and True Sight (`modifier_faceless_void_chronosphere_freeze`).
+    pub const CHRONOSPHERE_FREEZE: EffectId = EffectId(705);
+    /// Faceless Void's Chronosphere self speed and attack speed buff (`modifier_faceless_void_chronosphere_selfbuff`).
+    pub const CHRONOSPHERE_SELFBUFF: EffectId = EffectId(706);
+    /// Nature's Prophet's Teleportation post-arrival barrier (`modifier_furion_teleport_shield`).
+    pub const TELEPORTATION_SHIELD: EffectId = EffectId(707);
+    /// Nature's Prophet's Curse of the Oldgrowth DoT, slow, and reveal (`modifier_furion_curse_of_the_forest`).
+    pub const CURSE_OF_THE_FOREST: EffectId = EffectId(708);
+    /// Nature's Prophet's Scepter Wrath of Nature root (`modifier_furion_sprout_entangle`).
+    pub const WRATH_OF_NATURE_ENTANGLE: EffectId = EffectId(709);
+    /// Nature's Prophet's Wrath of Nature bonus damage counter (`modifier_furion_wrathofnature_buff_counter`).
+    pub const WRATH_OF_NATURE_BUFF: EffectId = EffectId(710);
+    /// Nature's Prophet's Spirit of the Forest nearby-tree bonus damage (`modifier_furion_spirit_of_the_forest`).
+    pub const SPIRIT_OF_THE_FOREST: EffectId = EffectId(711);
 }
 
 /// An index into a unit's ability slots, as listed in

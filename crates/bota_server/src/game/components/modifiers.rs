@@ -92,6 +92,14 @@ pub fn has_debuff_immunity(on_it: &Modifiers) -> bool {
     })
 }
 
+/// Whether a working modifier disables the unit's passives.
+pub(crate) fn has_break(on_it: &Modifiers) -> bool {
+    let immune = has_debuff_immunity(on_it);
+    on_it
+        .active()
+        .any(|held| !modifier_suppressed_by_immunity(held, immune) && held.kind.is_break())
+}
+
 /// Whether `held` is a non-piercing harmful debuff currently suppressed (dormant) by
 /// Dota 7.33+ Debuff Immunity. Its timer and Magical DoT ticks still run, and any
 /// remaining duration takes effect immediately when Debuff Immunity expires.

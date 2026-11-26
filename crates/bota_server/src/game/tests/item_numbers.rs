@@ -794,7 +794,9 @@ fn add_worth_of_attributes(stats: &mut Stats, more: Attributes) {
     stats.armor += armor;
     stats.base_armor += armor;
     stats.attack_speed += agility_attack_speed(now) - agility_attack_speed(was);
-    stats.damage += primary_damage(now, stats.primary) - primary_damage(was, stats.primary);
+    let damage = primary_damage(now, stats.primary) - primary_damage(was, stats.primary);
+    stats.damage += damage;
+    stats.base_attack_damage += damage;
     stats.magic_resist_bp += intelligence_magic_resist_bp(now) - intelligence_magic_resist_bp(was);
 }
 

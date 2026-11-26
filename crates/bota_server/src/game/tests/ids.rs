@@ -896,6 +896,18 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::SHADOW_DEMON_DEMONIC_CLEANSE,
             EffectId::SHADOW_DEMON_PURGE_SLOW,
             EffectId::SHADOW_DEMON_MENACE,
+            EffectId::TIME_WALK,
+            EffectId::TIME_WALK_REVERSE_READY,
+            EffectId::TIME_DILATION_SLOW,
+            EffectId::TIME_DILATION_SELFBUFF,
+            EffectId::TIME_LOCK_FREEZE,
+            EffectId::CHRONOSPHERE_FREEZE,
+            EffectId::CHRONOSPHERE_SELFBUFF,
+            EffectId::TELEPORTATION_SHIELD,
+            EffectId::CURSE_OF_THE_FOREST,
+            EffectId::WRATH_OF_NATURE_ENTANGLE,
+            EffectId::WRATH_OF_NATURE_BUFF,
+            EffectId::SPIRIT_OF_THE_FOREST,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

@@ -357,6 +357,12 @@ world_tables! {
         /// Active Shadow Demon Disruptions, Disseminates, Shadow Poison waves/tracks, and Demonic Purges/Cleanses.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub shadow_demon: crate::game::ShadowDemonState = crate::game::ShadowDemonState::default();
+        /// Active Faceless Void dashes, backtrack damage history, dilations, and Chronospheres.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub faceless_void: crate::game::FacelessVoidState = crate::game::FacelessVoidState::default();
+        /// Active Nature's Prophet Wrath of Nature bounce chains.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub furion: crate::game::FurionState = crate::game::FurionState::default();
     }
 
     body {
@@ -1006,6 +1012,8 @@ impl World {
         self.teardown_winter_wyvern(entity, full);
         self.teardown_weaver(entity, full);
         self.teardown_shadow_demon(entity, full);
+        self.teardown_faceless_void(entity, full);
+        self.teardown_furion(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1551,6 +1559,7 @@ impl World {
     /// protection, auras and Scan.
     fn step_effects(&mut self) {
         self.tick_item_wave_c();
+        self.update_time_dilation();
         self.tick_modifiers();
         self.tick_axe();
         self.tick_earthshaker();
@@ -1626,6 +1635,8 @@ impl World {
         self.tick_winter_wyvern();
         self.tick_weaver();
         self.tick_shadow_demon();
+        self.tick_faceless_void();
+        self.tick_furion();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1908,6 +1919,7 @@ impl World {
         extra_true_sights.extend(self.item_wave_d_true_sights());
         extra_true_sights.extend(self.bloodseeker_true_sights());
         extra_true_sights.extend(self.slardar_true_sights());
+        extra_true_sights.extend(self.chronosphere_sights());
         visibility_system(SightCx {
             pits: self.map.boss_zones,
             entities: &self.entities,
@@ -2014,6 +2026,7 @@ impl World {
         );
         self.run_actions();
         self.block_arena_projectiles();
+        let distortion_fields = self.active_distortion_fields();
         let mut orphans = Vec::new();
         missile_system(MissileCx {
             entities: &mut self.entities,
@@ -2027,6 +2040,7 @@ impl World {
             ground: &self.ground,
             hits: &mut self.hits,
             orphans: &mut orphans,
+            distortion_fields: &distortion_fields,
         });
         self.let_loose_orphans(orphans);
         events.append(&mut self.events);
@@ -2105,6 +2119,7 @@ impl World {
         self.on_damage_hoodwink(&felt);
         self.on_damage_kunkka(&felt);
         self.on_damage_pugna(&felt);
+        self.on_damage_faceless_void(&felt);
         self.note_hurt(&felt);
         self.tell_of(&felt, events);
         let missed: Vec<Missed> = self.missed.drain(..).collect();

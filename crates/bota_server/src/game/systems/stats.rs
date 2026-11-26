@@ -1886,12 +1886,16 @@ impl Sums {
 /// every flat bonus comes after.
 fn attack_damage(now: &mut Stats, sums: &Sums) {
     let main = now.damage;
+    now.base_attack_damage = main;
+    now.base_attack_spread = now.damage_spread;
     now.damage = main + main * sums.damage_pct / 100 + sums.bonus_damage;
     now.damage_spread += now.damage_spread * sums.damage_pct / 100 + sums.bonus_spread;
     if sums.outgoing_attack_pct != 0 {
         let keep = (100 + sums.outgoing_attack_pct).max(0);
         now.damage = now.damage * keep / 100;
         now.damage_spread = now.damage_spread * keep / 100;
+        now.base_attack_damage = now.base_attack_damage * keep / 100;
+        now.base_attack_spread = now.base_attack_spread * keep / 100;
     }
 }
 
@@ -2654,6 +2658,12 @@ fn add_modifiers<'a>(
                 } else if effect == EffectId::PUGNA_DECREPIFY_ALLY {
                     sums.ethereal_pct = Some(sums.ethereal_pct.unwrap_or(0));
                 }
+                if effect == EffectId::TIME_DILATION_SELFBUFF {
+                    let left = held.ticks_left.unwrap_or(0) as i32;
+                    let total = held.ticks_total.unwrap_or(1).max(1) as i32;
+                    delta.move_speed_pct = (i32::from(delta.move_speed_pct) * left / total) as i16;
+                    delta.attack_speed = (i32::from(delta.attack_speed) * left / total) as i16;
+                }
                 if effect == EffectId::TOMBSTONE_BUNKER {
                     now.out_of_world = true;
                     now.invulnerable = true;
@@ -3241,6 +3251,8 @@ fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
         mana_regen: Fixed::ZERO,
         damage: kind.damage + up.damage,
         damage_spread: kind.damage_spread,
+        base_attack_damage: 0,
+        base_attack_spread: 0,
         damage_to_creeps: 0,
         attack_range: Fixed::from_int(kind.attack_range),
         chilling_touch_range: Fixed::ZERO,

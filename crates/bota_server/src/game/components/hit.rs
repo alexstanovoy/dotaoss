@@ -385,6 +385,8 @@ pub enum HitEffect {
     GlaivesOfWisdom { level: u8, bounce_left: u8 },
     /// Outworld Destroyer's Arcane Orb bonus Pure damage riding on an attack projectile.
     ArcaneOrb { bonus_damage: i32 },
+    /// Carries the Time Lock chain depth through delayed attack resolution.
+    TimeLockFollowUp { depth: u8 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -569,6 +571,10 @@ impl StateHash for HitEffect {
             HitEffect::ArcaneOrb { bonus_damage } => {
                 fnv.u8(0x69);
                 bonus_damage.state_hash(fnv);
+            }
+            HitEffect::TimeLockFollowUp { depth } => {
+                fnv.u8(0x73);
+                depth.state_hash(fnv);
             }
         }
     }

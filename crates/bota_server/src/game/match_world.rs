@@ -1044,6 +1044,11 @@ impl World {
             if !self.valid_disruption_target(unit, ability.id, mark) {
                 return Err(RejectReason::WrongTargetKind);
             }
+            if ability.id == bota_proto::AbilityId::SPROUT
+                && self.def.get(mark).is_some_and(|def| def.0.ancient)
+            {
+                return Err(RejectReason::WrongTargetKind);
+            }
             if (ability.id == bota_proto::AbilityId::MANA_DRAIN
                 || ability.id == bota_proto::AbilityId::BLINK_STRIKE
                 || ability.id == bota_proto::AbilityId::PHANTOM_STRIKE

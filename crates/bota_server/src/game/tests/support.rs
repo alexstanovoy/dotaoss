@@ -49,6 +49,8 @@ pub(crate) fn stats() -> Stats {
         move_speed: Fixed::ZERO,
         turn_rate: 0,
         damage_spread: 0,
+        base_attack_damage: 0,
+        base_attack_spread: 0,
         damage_to_creeps: 0,
         vision: Fixed::ZERO,
         true_sight: Fixed::ZERO,
