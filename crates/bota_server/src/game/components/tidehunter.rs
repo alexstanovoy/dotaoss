@@ -2,11 +2,11 @@
 //! Leviathan's Catch fish, and even-level innate tracking. Contributes zero bytes
 //! to `World`'s state hash when empty.
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::Entity;
 
 /// Shared Gush impact parameters carried by both unit-target projectile and Scepter ground wave.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct GushPayload {
     pub damage: i32,
     pub slow_pct: i32,
@@ -15,16 +15,8 @@ pub struct GushPayload {
     pub damage_amp_bp: i32,
 }
 
-state_hash!(GushPayload {
-    damage,
-    slow_pct,
-    armor_reduction,
-    duration_ticks,
-    damage_amp_bp
-});
-
 /// An active Dead in the Water leash linking a victim hero to its destructible anchor unit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DeadInTheWaterLink {
     pub caster: Entity,
     pub victim: Entity,
@@ -32,42 +24,24 @@ pub struct DeadInTheWaterLink {
     pub chain_length: i32,
 }
 
-state_hash!(DeadInTheWaterLink {
-    caster,
-    victim,
-    anchor,
-    chain_length
-});
-
 /// A spawned Leviathan's Catch fish waiting to be eaten by Tidehunter or destroyed by enemies.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct LeviathanFish {
     pub owner: Entity,
     pub entity: Entity,
     pub expires_at: u32,
 }
 
-state_hash!(LeviathanFish {
-    owner,
-    entity,
-    expires_at
-});
-
 /// Tracks the highest even hero level already awarded to a Tidehunter entity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct EvenLevelMark {
     pub hero: Entity,
     pub awarded_pairs: u8,
 }
 
-state_hash!(EvenLevelMark {
-    hero,
-    awarded_pairs
-});
-
 /// Match-scoped Tidehunter runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Tidehunter preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct TidehunterState {
     pub anchors: Vec<DeadInTheWaterLink>,
     pub fish: Vec<LeviathanFish>,
@@ -181,33 +155,6 @@ impl StateHash for TidehunterState {
         if !self.even_levels.is_empty() {
             fnv.u8(0xce);
             self.even_levels.state_hash(fnv);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for TidehunterState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            anchors: vec![DeadInTheWaterLink {
-                caster: crate::engine::Specimen::high(),
-                victim: crate::engine::Specimen::low(),
-                anchor: crate::engine::Specimen::high(),
-                chain_length: 350,
-            }],
-            fish: vec![LeviathanFish {
-                owner: crate::engine::Specimen::high(),
-                entity: crate::engine::Specimen::low(),
-                expires_at: 900,
-            }],
-            even_levels: vec![EvenLevelMark {
-                hero: crate::engine::Specimen::high(),
-                awarded_pairs: 1,
-            }],
         }
     }
 }

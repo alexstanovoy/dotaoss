@@ -2,17 +2,15 @@
 
 use bota_core::ItemPotency;
 
-use crate::engine::state_hash;
+use crate::engine::{Specimen, StateHash};
 use crate::game::Entity;
 
 /// What makes an entity an illusion: the hero it is an illusion of, and when
 /// it was made.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Illusion {
     /// The hero it shows as.
     pub of: Entity,
-    /// Caster controlling a replica of another hero.
-    pub controller: Option<Entity>,
     /// The tick it was made on.
     pub made: u32,
     /// The share of its hero's damage it deals, in basis points where
@@ -22,9 +20,14 @@ pub struct Illusion {
     /// where 10_000 is all of it.
     pub taken_bp: i32,
     /// Potency specified by the illusion's creator, independently of its attack damage.
+    #[state_hash(ext = 0xDA, default = ItemPotency::ILLUSION_RUNE)]
     pub item_potency: ItemPotency,
     /// Strong illusions (e.g. Phantasm) cannot be instantly destroyed by Hex, Mana Drain, or Dagon.
+    #[state_hash(ext = 0xDB)]
     pub strong: bool,
+    /// Caster controlling a replica of another hero.
+    #[state_hash(ext = 0xDC)]
+    pub controller: Option<Entity>,
 }
 
 impl Illusion {
@@ -32,10 +35,3 @@ impl Illusion {
         self.controller.unwrap_or(self.of)
     }
 }
-
-state_hash!(Illusion {
-    of,
-    made,
-    dealt_bp,
-    taken_bp
-}; 0xDA => { item_potency: ItemPotency::ILLUSION_RUNE }; 0xDB => { strong: false }; 0xDC => { controller: None });

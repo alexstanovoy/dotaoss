@@ -4,7 +4,7 @@
 
 use bota_proto::{Team, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::Entity;
 
 /// Maximum in-flight Nethertoxin projectiles across a match (bounded DoS cap).
@@ -13,7 +13,7 @@ pub const MAX_NETHERTOXIN_SHOTS: usize = 64;
 pub const MAX_NETHERTOXIN_POOLS: usize = 64;
 
 /// An active Nethertoxin ground pool.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct NethertoxinPool {
     pub owner: Entity,
     pub team: Team,
@@ -29,32 +29,15 @@ pub struct NethertoxinPool {
     pub damage_amp_bp: i32,
 }
 
-state_hash!(NethertoxinPool {
-    owner,
-    team,
-    pos,
-    radius,
-    expand_step,
-    expand_interval,
-    expand_elapsed,
-    ticks_left,
-    min_dps,
-    max_dps,
-    attack_slow,
-    damage_amp_bp
-});
-
 /// An in-flight Nethertoxin projectile travelling to `pool.pos`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct NethertoxinShot {
     pub pos: Vec2,
     pub pool: NethertoxinPool,
 }
 
-state_hash!(NethertoxinShot { pos, pool });
-
 /// An active Aghanim's Scepter Nose Dive flight.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct NoseDiveFlight {
     pub owner: Entity,
     pub team: Team,
@@ -62,25 +45,16 @@ pub struct NoseDiveFlight {
     pub radius: i32,
 }
 
-state_hash!(NoseDiveFlight {
-    owner,
-    team,
-    target,
-    radius
-});
-
 /// Per-Viper Scepter Corrosive Skin ramp while standing in his own Nethertoxin.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct CorrosiveBoost {
     pub viper: Entity,
     pub ticks: u16,
 }
 
-state_hash!(CorrosiveBoost { viper, ticks });
-
 /// Match-scoped Viper runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Viper preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct ViperState {
     pub shots: Vec<NethertoxinShot>,
     pub pools: Vec<NethertoxinPool>,
@@ -280,47 +254,6 @@ impl StateHash for ViperState {
         if !self.corrosive_boosts.is_empty() {
             fnv.u8(0xaa);
             self.corrosive_boosts.state_hash(fnv);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for ViperState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        let pool = NethertoxinPool {
-            owner: crate::engine::Specimen::high(),
-            team: Team::Radiant,
-            pos: Vec2::from_ints(500, 0),
-            radius: 400,
-            expand_step: 25,
-            expand_interval: 15,
-            expand_elapsed: 5,
-            ticks_left: 180,
-            min_dps: 45,
-            max_dps: 125,
-            attack_slow: 60,
-            damage_amp_bp: 10_000,
-        };
-        Self {
-            shots: vec![NethertoxinShot {
-                pos: Vec2::ZERO,
-                pool,
-            }],
-            pools: vec![pool],
-            dives: vec![NoseDiveFlight {
-                owner: crate::engine::Specimen::high(),
-                team: Team::Radiant,
-                target: Vec2::from_ints(600, 0),
-                radius: 500,
-            }],
-            corrosive_boosts: vec![CorrosiveBoost {
-                viper: crate::engine::Specimen::high(),
-                ticks: 60,
-            }],
         }
     }
 }

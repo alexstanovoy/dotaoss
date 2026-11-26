@@ -11,7 +11,7 @@ use bota_proto::{ItemId, SlotId};
 
 use std::collections::VecDeque;
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 
 /// The most events one match setup may carry.
 pub const MAX_ECONOMY_EVENTS: usize = 64;
@@ -24,7 +24,7 @@ pub const MAX_ECONOMY_EVENT_GOLD: i32 = 99_999;
 pub const MAX_ECONOMY_EVENT_TICK: u32 = 2 * 60 * 60 * bota_core::rules::TICKS_PER_SECOND;
 
 /// One seat's change of fortune at one tick.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct EconomyEvent {
     /// Whose.
     pub slot: SlotId,
@@ -108,7 +108,7 @@ pub fn check_economy_event(
 }
 
 /// The economic events of a match still to come, in tick order.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct EconomySchedule(pub VecDeque<EconomyEvent>);
 
 /// An empty schedule adds nothing to the fingerprint, so a match without
@@ -120,23 +120,3 @@ impl StateHash for EconomySchedule {
         }
     }
 }
-
-#[cfg(test)]
-impl crate::engine::Specimen for EconomySchedule {
-    fn low() -> Self {
-        EconomySchedule::default()
-    }
-
-    fn high() -> Self {
-        EconomySchedule(VecDeque::from([
-            <EconomyEvent as crate::engine::Specimen>::high(),
-        ]))
-    }
-}
-
-state_hash!(EconomyEvent {
-    slot,
-    tick,
-    gold,
-    items
-});

@@ -11,7 +11,7 @@ use bota_core::{
 };
 use bota_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Target, Team, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, RemovalReason, World};
 
 /// Bounded cap on concurrent Bramble Maze bushes across the match.
@@ -24,7 +24,7 @@ pub const MAX_BEDLAMS: usize = 16;
 pub const MAX_TERRORIZES: usize = 16;
 
 /// Single Bramble Maze bush waiting to latch onto an enemy unit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BrambleBush {
     pub caster: Entity,
     pub side: Team,
@@ -36,19 +36,8 @@ pub struct BrambleBush {
     pub ticks_left: u16,
 }
 
-state_hash!(BrambleBush {
-    caster,
-    side,
-    pos,
-    latch_radius,
-    latch_ticks,
-    damage_per_tick,
-    arm_left,
-    ticks_left
-});
-
 /// Active Shadow Realm buff state for ramping bonus Magical attack damage.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ShadowRealmState {
     pub caster: Entity,
     pub started_tick: u32,
@@ -57,16 +46,8 @@ pub struct ShadowRealmState {
     pub damage_amp_bp: i32,
 }
 
-state_hash!(ShadowRealmState {
-    caster,
-    started_tick,
-    max_damage,
-    max_damage_ticks,
-    damage_amp_bp
-});
-
 /// Active Cursed Crown countdown on a target unit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct CursedCrownPending {
     pub caster: Entity,
     pub target: Entity,
@@ -77,18 +58,8 @@ pub struct CursedCrownPending {
     pub stun_on_removal: Option<bool>,
 }
 
-state_hash!(CursedCrownPending {
-    caster,
-    target,
-    stun_ticks,
-    stun_radius,
-    shard_brambles,
-    shard_radius,
-    stun_on_removal
-});
-
 /// Active Bedlam orbiting wisp.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BedlamActive {
     pub caster: Entity,
     pub angle_brads: i32,
@@ -103,22 +74,8 @@ pub struct BedlamActive {
     pub damage_amp_bp: i32,
 }
 
-state_hash!(BedlamActive {
-    caster,
-    angle_brads,
-    brads_per_tick,
-    roaming_radius,
-    attack_radius,
-    damage,
-    target_count,
-    interval,
-    next_attack_in,
-    ticks_left,
-    damage_amp_bp
-});
-
 /// Active Terrorize wisp flight (outbound to destination, then returning to caster).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TerrorizeFlight {
     pub caster: Entity,
     pub pos: Vec2,
@@ -132,110 +89,15 @@ pub struct TerrorizeFlight {
     pub damage_amp_bp: i32,
 }
 
-state_hash!(TerrorizeFlight {
-    caster,
-    pos,
-    dest,
-    radius,
-    fear_ticks,
-    impact_damage,
-    out_speed,
-    return_speed,
-    returning,
-    damage_amp_bp
-});
-
 /// Match-scoped Dark Willow runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x95)]
 pub struct DarkWillowState {
     pub brambles: Vec<BrambleBush>,
     pub shadow_realms: Vec<ShadowRealmState>,
     pub cursed_crowns: Vec<CursedCrownPending>,
     pub bedlams: Vec<BedlamActive>,
     pub terrorizes: Vec<TerrorizeFlight>,
-}
-
-impl StateHash for DarkWillowState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.brambles.is_empty()
-            && self.shadow_realms.is_empty()
-            && self.cursed_crowns.is_empty()
-            && self.bedlams.is_empty()
-            && self.terrorizes.is_empty()
-        {
-            return;
-        }
-        fnv.u8(0x95);
-        self.brambles.state_hash(fnv);
-        self.shadow_realms.state_hash(fnv);
-        self.cursed_crowns.state_hash(fnv);
-        self.bedlams.state_hash(fnv);
-        self.terrorizes.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for DarkWillowState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        let caster = crate::engine::Specimen::high();
-        Self {
-            brambles: vec![BrambleBush {
-                caster,
-                side: Team::Dire,
-                pos: Vec2::from_ints(400, 200),
-                latch_radius: 90,
-                latch_ticks: 75,
-                damage_per_tick: 65,
-                arm_left: 5,
-                ticks_left: 300,
-            }],
-            shadow_realms: vec![ShadowRealmState {
-                caster,
-                started_tick: 40,
-                max_damage: 360,
-                max_damage_ticks: 90,
-                damage_amp_bp: rules::NOMINAL_BP,
-            }],
-            cursed_crowns: vec![CursedCrownPending {
-                caster,
-                target: crate::engine::Specimen::low(),
-                stun_ticks: 72,
-                stun_radius: 360,
-                shard_brambles: 4,
-                shard_radius: 175,
-                stun_on_removal: Some(true),
-            }],
-            bedlams: vec![BedlamActive {
-                caster,
-                angle_brads: 8192,
-                brads_per_tick: 1456,
-                roaming_radius: 200,
-                attack_radius: 300,
-                damage: 150,
-                target_count: 3,
-                interval: 8,
-                next_attack_in: 4,
-                ticks_left: 120,
-                damage_amp_bp: rules::NOMINAL_BP,
-            }],
-            terrorizes: vec![TerrorizeFlight {
-                caster,
-                pos: Vec2::from_ints(500, 200),
-                dest: Vec2::from_ints(650, 400),
-                radius: 550,
-                fear_ticks: 96,
-                impact_damage: 500,
-                out_speed: 2000,
-                return_speed: 800,
-                returning: true,
-                damage_amp_bp: rules::NOMINAL_BP,
-            }],
-        }
-    }
 }
 
 impl World {

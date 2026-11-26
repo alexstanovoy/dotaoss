@@ -17,7 +17,7 @@ use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Target, Team, UnitKind, Vec2,
 };
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, RemovalReason, World};
 
 /// Bounded caps for Underlord runtime state.
@@ -40,7 +40,7 @@ static FIENDS_GATE_ENDPOINT: bota_core::UnitDef = bota_core::UnitDef {
 };
 
 /// Active Firestorm multi-wave cast (ground-anchored or Shard allied-hero-following).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ActiveFirestorm {
     pub owner: Entity,
     pub team: Team,
@@ -52,19 +52,8 @@ pub struct ActiveFirestorm {
     pub next_wave_in: u16,
 }
 
-state_hash!(ActiveFirestorm {
-    owner,
-    team,
-    level,
-    center,
-    follow,
-    waves_left,
-    interval_ticks,
-    next_wave_in
-});
-
 /// Active Pit of Malice ground zone with per-target root cooldowns.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ActivePit {
     pub owner: Entity,
     pub team: Team,
@@ -75,32 +64,16 @@ pub struct ActivePit {
     pub root_ready: Vec<(Entity, u32)>,
 }
 
-state_hash!(ActivePit {
-    owner,
-    team,
-    level,
-    center,
-    radius,
-    remaining_ticks,
-    root_ready
-});
-
 /// One temporary Atrophy Aura bonus attack damage stack.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct AtrophyStack {
     pub owner: Entity,
     pub damage: i16,
     pub expires_tick: u32,
 }
 
-state_hash!(AtrophyStack {
-    owner,
-    damage,
-    expires_tick
-});
-
 /// Active Fiend's Gate two-way portal pair.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DarkPortalPair {
     pub owner: Entity,
     pub team: Team,
@@ -112,19 +85,9 @@ pub struct DarkPortalPair {
     pub dps_tick: u16,
 }
 
-state_hash!(DarkPortalPair {
-    owner,
-    team,
-    level,
-    entry,
-    exit,
-    endpoints,
-    remaining_ticks,
-    dps_tick
-});
-
 /// Match-scoped Underlord runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x2b)]
 pub struct UnderlordState {
     pub firestorms: Vec<ActiveFirestorm>,
     pub pits: Vec<ActivePit>,
@@ -138,68 +101,6 @@ impl UnderlordState {
             && self.pits.is_empty()
             && self.atrophy_stacks.is_empty()
             && self.portals.is_empty()
-    }
-}
-
-impl StateHash for UnderlordState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.is_empty() {
-            return;
-        }
-        fnv.u8(0x2b);
-        self.firestorms.state_hash(fnv);
-        self.pits.state_hash(fnv);
-        self.atrophy_stacks.state_hash(fnv);
-        self.portals.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for UnderlordState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            firestorms: vec![ActiveFirestorm {
-                owner: crate::engine::Specimen::high(),
-                team: Team::Dire,
-                level: 3,
-                center: Vec2::from_ints(200, 100),
-                follow: Some(crate::engine::Specimen::low()),
-                waves_left: 7,
-                interval_ticks: 22,
-                next_wave_in: 20,
-            }],
-            pits: vec![ActivePit {
-                owner: crate::engine::Specimen::high(),
-                team: Team::Dire,
-                level: 3,
-                center: Vec2::from_ints(300, 100),
-                radius: 400,
-                remaining_ticks: 340,
-                root_ready: vec![(crate::engine::Specimen::low(), 108)],
-            }],
-            atrophy_stacks: vec![AtrophyStack {
-                owner: crate::engine::Specimen::low(),
-                damage: 30,
-                expires_tick: 1800,
-            }],
-            portals: vec![DarkPortalPair {
-                owner: crate::engine::Specimen::high(),
-                team: Team::Dire,
-                level: 2,
-                entry: Vec2::from_ints(500, 100),
-                exit: Vec2::from_ints(2500, 100),
-                endpoints: [
-                    crate::engine::Specimen::low(),
-                    crate::engine::Specimen::high(),
-                ],
-                remaining_ticks: 460,
-                dps_tick: 12,
-            }],
-        }
     }
 }
 

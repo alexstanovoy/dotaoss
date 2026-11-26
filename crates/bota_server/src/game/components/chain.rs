@@ -1,7 +1,7 @@
 use bota_proto::{DamageKind, Fixed, Inflictor, Vec2};
 
 use crate::engine::Entity;
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 
 /// A chain of damage leaping from one enemy to the next, a beat apart.
 ///
@@ -9,7 +9,7 @@ use crate::engine::{Fnv, StateHash, state_hash};
 /// its own; whoever cast it may be gone by the time it has run out.
 ///
 /// [`Transform`]: crate::game::Transform
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Chain {
     /// Who cast it. The handle may outlive the body.
     pub source: Entity,
@@ -34,13 +34,15 @@ pub struct Chain {
     /// Whether it leaps on once its source is dead.
     pub life: ChainLife,
     /// Damage kind dealt by each leap (defaults to `DamageKind::Magical`).
+    #[state_hash(ext = 0xC8, default = DamageKind::Magical)]
     pub damage_kind: DamageKind,
     /// Optional pre-captured spell amplification in basis points.
+    #[state_hash(ext = 0xC8)]
     pub damage_amp_bp: Option<i32>,
 }
 
 /// How long a chain leaps with regard to its source.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Specimen)]
 pub enum ChainLife {
     /// It leaps on whatever becomes of its source: a neutral's Chain Lightning.
     #[default]
@@ -48,17 +50,6 @@ pub enum ChainLife {
     /// It stops as its source dies: an item's ("If the wielder dies, all their currently ongoing
     /// Chain Lightning instances stop immediately", Liquipedia, Maelstrom).
     EndsWithSource,
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for ChainLife {
-    fn low() -> Self {
-        ChainLife::Outlives
-    }
-
-    fn high() -> Self {
-        ChainLife::EndsWithSource
-    }
 }
 
 /// A chain that outlives its source hashes as one before the field was.
@@ -70,17 +61,3 @@ impl StateHash for ChainLife {
         }
     }
 }
-
-state_hash!(Chain {
-    source,
-    inflictor,
-    at,
-    struck,
-    leaps_left,
-    damage,
-    keep_pct,
-    radius,
-    delay,
-    wait,
-    life
-}; 0xC8 => { damage_kind: DamageKind::Magical, damage_amp_bp: None });

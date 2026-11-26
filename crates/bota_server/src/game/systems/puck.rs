@@ -18,7 +18,7 @@ use bota_proto::{
     UnitKind, Vec2,
 };
 
-use crate::engine::{Entity, Fnv, StateHash};
+use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{CooldownAdjust, InstantAttackSpec, RemovalReason, World};
 
 /// Hard cap on active Illusory Orbs globally.
@@ -27,7 +27,7 @@ pub(crate) const MAX_ILLUSORY_ORBS: usize = 32;
 pub(crate) const MAX_DREAM_COILS: usize = 64;
 
 /// Active Illusory Orb linear projectile.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Specimen)]
 pub struct IllusoryOrb {
     pub owner: Entity,
     pub team: Team,
@@ -49,7 +49,7 @@ pub struct IllusoryOrb {
 }
 
 /// Active Dream Coil leash tether on one enemy hero.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct DreamCoilTether {
     pub owner: Entity,
     pub target: Entity,
@@ -64,7 +64,7 @@ pub struct DreamCoilTether {
 }
 
 /// Runtime state for Puck abilities. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct PuckState {
     pub orbs: Vec<IllusoryOrb>,
     pub coils: Vec<DreamCoilTether>,
@@ -111,50 +111,6 @@ impl StateHash for PuckState {
             c.snapped.state_hash(fnv);
             c.attack_rate_pct.state_hash(fnv);
             c.attack_progress.state_hash(fnv);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for PuckState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        let e = crate::engine::Specimen::high();
-        Self {
-            orbs: vec![IllusoryOrb {
-                owner: e,
-                team: Team::Radiant,
-                pos: Vec2::ZERO,
-                heading: Angle::default(),
-                end_heading: Angle { brads: 1000 },
-                turn_rate: 20,
-                speed_per_tick: Fixed::from_int(25),
-                distance_left: Fixed::from_int(1000),
-                radius: 225,
-                damage: 70,
-                damage_amp_bp: r::NOMINAL_BP,
-                vision_radius: 450,
-                vision_ticks: 75,
-                pulse_damage: 2,
-                pulse_interval: 15,
-                next_pulse: 15,
-                hit: vec![e],
-            }],
-            coils: vec![DreamCoilTether {
-                owner: e,
-                target: e,
-                center: Vec2::ZERO,
-                break_radius: 600,
-                break_damage: 200,
-                break_stun_ticks: 45,
-                damage_amp_bp: r::NOMINAL_BP,
-                snapped: true,
-                attack_rate_pct: 90,
-                attack_progress: 1800,
-            }],
         }
     }
 }

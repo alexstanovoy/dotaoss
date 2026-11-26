@@ -2,36 +2,36 @@
 
 use bota_core::GoldRange;
 
-use crate::engine::state_hash;
+use crate::engine::{Specimen, StateHash};
 
 /// A hero's level, from one up, and a courier's, its owner's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, StateHash, Specimen)]
 pub struct Level(pub u8);
 
 /// How many upgrade intervals a creep spawned after. Zero for the first wave
 /// and for a jungle camp before the first upgrade.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, StateHash, Specimen)]
 pub struct Upgrades(pub u32);
 
 /// Health and attack damage a creep was raised with at its spawn, on top of
 /// its kind's own: a summon whose strength is its spell's level, not its
 /// kind's.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
 pub struct StatBonus {
     pub max_hp: i32,
     pub damage: i32,
 }
 
 /// Which tier a building is, from one up.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, StateHash, Specimen)]
 pub struct Tier(pub u8);
 
 /// Which lane an entity belongs to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, StateHash, Specimen)]
 pub struct Lane(pub u8);
 
 /// Which of a lane's two barracks a building is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, StateHash, Specimen)]
 pub struct Rax {
     /// Whether it is the one feeding the ranged creeps.
     pub ranged: bool,
@@ -39,7 +39,7 @@ pub struct Rax {
 
 /// A structure's backdoor protection: the quiet that lets it hold, and the
 /// health enemy blows took from it under protection that it still mends.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Backdoor {
     /// Ticks since an enemy lane creep last came within reach. Kept only by
     /// the structures that watch for creeps, a tier two tower and the Ancient;
@@ -50,7 +50,7 @@ pub struct Backdoor {
 }
 
 /// What killing an entity pays.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Bounty {
     /// Gold to the killer, drawn from the range each time it is paid.
     pub gold: GoldRange,
@@ -64,17 +64,3 @@ pub struct Bounty {
     /// Experience shared among those near the kill.
     pub xp: i32,
 }
-
-state_hash!(Level(0));
-state_hash!(Upgrades(0));
-state_hash!(StatBonus { max_hp, damage });
-state_hash!(Tier(0));
-state_hash!(Lane(0));
-state_hash!(Rax { ranged });
-state_hash!(Backdoor { quiet_ticks, owed });
-state_hash!(Bounty {
-    gold,
-    bonus,
-    team,
-    xp
-});

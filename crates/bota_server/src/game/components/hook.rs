@@ -2,13 +2,13 @@ use bota_core::rules;
 use bota_proto::{Fixed, Vec2};
 
 use crate::engine::Entity;
-use crate::engine::state_hash;
+use crate::engine::{Specimen, StateHash};
 
 /// A hook thrown out and on its way somewhere.
 ///
 /// It flies out until it catches something or runs out of reach, then comes
 /// back to where it was thrown from, dragging what it caught.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Hook {
     pub owner: Entity,
     /// Where it was thrown from, which it comes back to.
@@ -35,18 +35,3 @@ pub struct Hook {
     /// the hook.
     pub links: [Entity; rules::HOOK_LINKS],
 }
-
-state_hash!(Hook {
-    owner,
-    from,
-    aim,
-    speed,
-    reach_left,
-    radius,
-    damage,
-    damage_amp_bp,
-    mana,
-    caught,
-    returning,
-    links
-});

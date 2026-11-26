@@ -3,7 +3,7 @@
 
 use bota_proto::{Angle, Fixed, Team, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::Entity;
 
 /// Maximum concurrent Gust linear waves (bounded DoS cap).
@@ -22,7 +22,7 @@ pub const MAX_DROW_GLACIERS: usize = 16;
 pub const MAX_DROW_GLACIERS_PER_OWNER: usize = 2;
 
 /// In-flight Gust (`drow_ranger_wave_of_silence`) linear wave.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DrowGustWave {
     pub owner: Entity,
     pub team: Team,
@@ -41,26 +41,8 @@ pub struct DrowGustWave {
     pub hit: Vec<Entity>,
 }
 
-state_hash!(DrowGustWave {
-    owner,
-    team,
-    origin,
-    pos,
-    dir,
-    distance_left,
-    speed_per_tick,
-    width,
-    silence_ticks,
-    kb_dist_max,
-    kb_ticks_min,
-    kb_ticks_max,
-    wave_length,
-    reveals_invis,
-    hit
-});
-
 /// Active channeled Multishot volley firing waves of Frost-Arrow-enhanced arrows in a cone.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct MultishotChannel {
     pub caster: Entity,
     pub team: Team,
@@ -80,27 +62,8 @@ pub struct MultishotChannel {
     pub next_wave_seq: u32,
 }
 
-state_hash!(MultishotChannel {
-    caster,
-    team,
-    aim_facing,
-    level,
-    waves_left,
-    wave_interval,
-    next_wave_in,
-    arrows_per_wave,
-    arrow_angle_deg,
-    arrow_speed,
-    arrow_width,
-    arrow_range,
-    arrow_damage_pct,
-    frost_level,
-    scepter,
-    next_wave_seq
-});
-
 /// One linear arrow fired by a Multishot wave; stops at the first enemy hit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct MultishotArrow {
     pub owner: Entity,
     pub team: Team,
@@ -116,38 +79,17 @@ pub struct MultishotArrow {
     pub scepter: bool,
 }
 
-state_hash!(MultishotArrow {
-    owner,
-    team,
-    wave_id,
-    pos,
-    dir,
-    distance_left,
-    speed_per_tick,
-    width,
-    damage,
-    damage_amp_bp,
-    frost_level,
-    scepter
-});
-
 /// Per-wave hit deduplication record so overlapping arrows in one Multishot wave cannot hit
 /// the same enemy twice.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct MultishotWaveHits {
     pub owner: Entity,
     pub wave_id: u32,
     pub victims: Vec<Entity>,
 }
 
-state_hash!(MultishotWaveHits {
-    owner,
-    wave_id,
-    victims
-});
-
 /// Temporary Glacier ice hill created by Aghanim's Shard (`drow_ranger_glacier`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DrowGlacier {
     pub owner: Entity,
     pub team: Team,
@@ -160,20 +102,8 @@ pub struct DrowGlacier {
     pub remaining_ticks: u32,
 }
 
-state_hash!(DrowGlacier {
-    owner,
-    team,
-    center,
-    wall_center,
-    wall_radius,
-    ramp_radius,
-    attack_range_bonus,
-    damage_bonus,
-    remaining_ticks
-});
-
 /// World-level Drow Ranger runtime state. Hashes zero bytes when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct DrowRangerState {
     pub gusts: Vec<DrowGustWave>,
     pub multishots: Vec<MultishotChannel>,
@@ -198,37 +128,6 @@ impl StateHash for DrowRangerState {
             self.wave_hits.state_hash(fnv);
             self.glaciers.state_hash(fnv);
             self.wave_seq.state_hash(fnv);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for DrowRangerState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            gusts: Vec::new(),
-            multishots: Vec::new(),
-            arrows: Vec::new(),
-            wave_hits: Vec::new(),
-            glaciers: vec![DrowGlacier {
-                owner: Entity::low(),
-                team: Team::Radiant,
-                center: Vec2::ZERO,
-                wall_center: Vec2 {
-                    x: Fixed::from_int(-155),
-                    y: Fixed::ZERO,
-                },
-                wall_radius: Fixed::from_int(90),
-                ramp_radius: Fixed::from_int(150),
-                attack_range_bonus: 200,
-                damage_bonus: 25,
-                remaining_ticks: 240,
-            }],
-            wave_seq: 1,
         }
     }
 }

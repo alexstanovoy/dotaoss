@@ -17,7 +17,7 @@ use bota_proto::{
     UnitKind, Vec2,
 };
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::{
     Dispel, DispelPower, Entity, Errand, InstantAttackSpec, Landed, Landing, Push, PushPhase,
     RemovalReason, World,
@@ -26,7 +26,7 @@ use crate::game::{
 const MAX_MARCI_RECORDS: usize = 16;
 
 /// Active Unleash Fury combo tracker.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct UnleashState {
     pub unit: Entity,
     pub level: u8,
@@ -35,25 +35,15 @@ pub struct UnleashState {
     pub cd_until: u32,
 }
 
-state_hash!(UnleashState {
-    unit,
-    level,
-    charges_left,
-    last_hit_tick,
-    cd_until
-});
-
 /// Per-unit Bodyguard counter-attack cooldown tracker.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BodyguardCounterCd {
     pub unit: Entity,
     pub ready_tick: u32,
 }
 
-state_hash!(BodyguardCounterCd { unit, ready_tick });
-
 /// A single barrier shared by the caster and the guarded ally.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BodyguardBarrier {
     pub caster: Entity,
     pub ally: Entity,
@@ -61,14 +51,6 @@ pub struct BodyguardBarrier {
     pub capacity: i32,
     pub replenish_pct: i32,
 }
-
-state_hash!(BodyguardBarrier {
-    caster,
-    ally,
-    remaining,
-    capacity,
-    replenish_pct
-});
 
 impl BodyguardBarrier {
     pub(super) fn absorb(
@@ -96,53 +78,12 @@ impl BodyguardBarrier {
 }
 
 /// Match-scoped Marci runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x35)]
 pub struct MarciState {
     pub unleashes: Vec<UnleashState>,
     pub bodyguard_cds: Vec<BodyguardCounterCd>,
     pub barriers: Vec<BodyguardBarrier>,
-}
-
-impl StateHash for MarciState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.unleashes.is_empty() && self.bodyguard_cds.is_empty() && self.barriers.is_empty() {
-            return;
-        }
-        fnv.u8(0x35);
-        self.unleashes.state_hash(fnv);
-        self.bodyguard_cds.state_hash(fnv);
-        self.barriers.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for MarciState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            unleashes: vec![UnleashState {
-                unit: crate::engine::Specimen::high(),
-                level: 2,
-                charges_left: 3,
-                last_hit_tick: 22,
-                cd_until: 42,
-            }],
-            bodyguard_cds: vec![BodyguardCounterCd {
-                unit: crate::engine::Specimen::high(),
-                ready_tick: 25,
-            }],
-            barriers: vec![BodyguardBarrier {
-                caster: crate::engine::Specimen::high(),
-                ally: crate::engine::Specimen::low(),
-                remaining: 19000,
-                capacity: 24000,
-                replenish_pct: 30,
-            }],
-        }
-    }
 }
 
 impl World {

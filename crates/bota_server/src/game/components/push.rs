@@ -1,9 +1,9 @@
 //! Forced movement owned by the victim, including a channel's grip and an independent flight.
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash, state_hash};
 use crate::game::Entity;
 use bota_proto::{DamageKind, EffectId, Fixed, Inflictor, Team, Vec2};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Push {
     pub source: Entity,
     pub inflictor: Inflictor,
@@ -13,10 +13,11 @@ pub struct Push {
     pub clear: Vec2,
     pub effect: Option<EffectId>,
     pub phase: PushPhase,
+    #[state_hash(ext = 1, default = true)]
     pub stuns: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub enum PushPhase {
     Ground,
     Grip {
@@ -43,7 +44,7 @@ pub enum PushPhase {
 }
 
 /// Values captured at launch. Health-based growth reads the game clock on landing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Landing {
     pub damage: i32,
     pub health_growth: Option<bota_core::DamageGrowth>,
@@ -53,22 +54,17 @@ pub struct Landing {
     pub damage_amp_bp: i32,
     /// Set when the one that lands is the caster of a leaping spell: it lands on the foes round
     /// it, not on itself.
+    #[state_hash(ext = 1)]
     pub leap: Option<Leaping>,
 }
 
 /// A leap of the caster, with those it has yet to make.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Leaping {
     pub ability: bota_proto::AbilityId,
     pub level: u8,
     pub leaps_left: u8,
 }
-state_hash!(Leaping {
-    ability,
-    level,
-    leaps_left
-});
-
 impl Push {
     pub fn is_marci_motion(self) -> bool {
         use bota_proto::AbilityId;
@@ -100,25 +96,7 @@ impl Push {
         }
     }
 }
-state_hash!(Push {
-    source,
-    inflictor,
-    team,
-    aim,
-    speed,
-    clear,
-    effect,
-    phase
-}; 1 => { stuns: true });
 // A landing that is not a leap's hashes as one before the field was.
-state_hash!(Landing {
-    damage,
-    health_growth,
-    level,
-    kind,
-    stun,
-    damage_amp_bp
-}; 1 => { leap: None });
 impl StateHash for bota_core::DamageGrowth {
     fn state_hash(&self, h: &mut Fnv) {
         self.clock.first_after_horn.state_hash(h);
@@ -198,22 +176,6 @@ impl crate::engine::Specimen for bota_core::DamageGrowth {
                 cap: 2,
             },
             per_step: [1; 4],
-        }
-    }
-}
-#[cfg(test)]
-impl crate::engine::Specimen for PushPhase {
-    fn low() -> Self {
-        Self::Ground
-    }
-    fn high() -> Self {
-        Self::Arc {
-            from: crate::engine::Specimen::high(),
-            started: 1,
-            duration: 2,
-            height: 1,
-            tree_radius: 1,
-            landing: crate::engine::Specimen::high(),
         }
     }
 }

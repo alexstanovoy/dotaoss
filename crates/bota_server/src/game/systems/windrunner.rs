@@ -14,7 +14,7 @@ use bota_proto::{
 };
 
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{InstantAttackSpec, RemovalReason, TrackingPayload, TrackingProjectile, World};
 
 const MAX_SHACKLE_ORIGINS: usize = 64;
@@ -25,7 +25,7 @@ const MAX_TAILWIND_STACKS: u16 = 10;
 /// `cos(23°) * 1000` for Shackleshot's 23-degree half-angle latch cone.
 const SHACKLE_COS_MILLI: i64 = 920;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ShackleOrigin {
     pub missile: Entity,
     pub caster: Entity,
@@ -33,14 +33,7 @@ pub struct ShackleOrigin {
     pub level: u8,
 }
 
-state_hash!(ShackleOrigin {
-    missile,
-    caster,
-    origin,
-    level
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct PowershotChannel {
     pub caster: Entity,
     pub target_pos: Vec2,
@@ -49,15 +42,7 @@ pub struct PowershotChannel {
     pub max_ticks: u16,
 }
 
-state_hash!(PowershotChannel {
-    caster,
-    target_pos,
-    level,
-    elapsed_ticks,
-    max_ticks
-});
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct PowershotArrow {
     pub caster: Entity,
     pub team: Team,
@@ -81,30 +66,7 @@ pub struct PowershotArrow {
     pub struck: Vec<Entity>,
 }
 
-state_hash!(PowershotArrow {
-    caster,
-    team,
-    origin,
-    dir_x_milli,
-    dir_y_milli,
-    traveled,
-    max_range,
-    speed,
-    width,
-    tree_width,
-    vision_radius,
-    vision_ticks,
-    base_damage,
-    damage_reduction_pct,
-    slow_pct,
-    slow_ticks,
-    execute_pct,
-    amp_bp,
-    hits,
-    struck
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct GaleZone {
     pub caster: Entity,
     pub team: Team,
@@ -116,18 +78,7 @@ pub struct GaleZone {
     pub ticks_left: u16,
 }
 
-state_hash!(GaleZone {
-    caster,
-    team,
-    center,
-    dir_x_milli,
-    dir_y_milli,
-    radius,
-    push_per_tick,
-    ticks_left
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct FocusFireState {
     pub caster: Entity,
     pub target: Entity,
@@ -135,15 +86,8 @@ pub struct FocusFireState {
     pub next_attack_tick: u32,
 }
 
-state_hash!(FocusFireState {
-    caster,
-    target,
-    level,
-    next_attack_tick
-});
-
 /// Match-scoped Windranger runtime state; contributes zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct WindrunnerState {
     pub shackles: Vec<ShackleOrigin>,
     pub powershot_channels: Vec<PowershotChannel>,
@@ -173,43 +117,6 @@ impl StateHash for WindrunnerState {
         if !self.focus_fires.is_empty() {
             h.u8(0x86);
             self.focus_fires.state_hash(h);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for WindrunnerState {
-    fn low() -> Self {
-        Self::default()
-    }
-    fn high() -> Self {
-        Self {
-            shackles: vec![crate::engine::Specimen::high()],
-            powershot_channels: vec![crate::engine::Specimen::high()],
-            powershot_arrows: vec![PowershotArrow {
-                caster: crate::engine::Specimen::high(),
-                team: Team::Dire,
-                origin: Vec2::ZERO,
-                dir_x_milli: 1000,
-                dir_y_milli: 0,
-                traveled: 100,
-                max_range: 3000,
-                speed: 3000,
-                width: 125,
-                tree_width: 50,
-                vision_radius: 400,
-                vision_ticks: 100,
-                base_damage: 470,
-                damage_reduction_pct: 15,
-                slow_pct: 40,
-                slow_ticks: 90,
-                execute_pct: 16,
-                amp_bp: 10_000,
-                hits: 1,
-                struck: vec![crate::engine::Specimen::high()],
-            }],
-            gale_zones: vec![crate::engine::Specimen::high()],
-            focus_fires: vec![crate::engine::Specimen::high()],
         }
     }
 }

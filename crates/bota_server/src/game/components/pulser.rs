@@ -1,6 +1,6 @@
 use bota_proto::AbilityId;
 
-use crate::engine::{Entity, state_hash};
+use crate::engine::{Entity, Specimen, StateHash};
 
 /// A spell striking in pulses at a spot, a beat apart (Miner's Slam).
 ///
@@ -8,7 +8,7 @@ use crate::engine::{Entity, state_hash};
 /// the time it has run out.
 ///
 /// [`Transform`]: crate::game::Transform
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Pulser {
     /// Who cast it. The handle may outlive the body.
     pub source: Entity,
@@ -23,12 +23,3 @@ pub struct Pulser {
     /// The tick the next pulse strikes on.
     pub due: u32,
 }
-
-state_hash!(Pulser {
-    source,
-    ability,
-    level,
-    left,
-    interval,
-    due
-});

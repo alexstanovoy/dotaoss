@@ -15,7 +15,7 @@ use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
 };
 
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{CooldownAdjust, Dispel, DispelPower, Hit, Modifier, RemovalReason, World};
 
 /// Hard per-owner cap on active Sticky Bombs in flight/countdown.
@@ -25,7 +25,7 @@ pub(crate) const MAX_PROXIMITY_MINES_PER_OWNER: usize = 20;
 /// Hard per-owner cap on active M.A.D. death barrels.
 const MAX_MAD_DEATH_BARRELS_PER_OWNER: usize = 2;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct StickyBombFlight {
     pub owner: Entity,
     pub pos: Vec2,
@@ -38,20 +38,7 @@ pub struct StickyBombFlight {
     pub countdown_ticks: u16,
     pub level: u8,
 }
-state_hash!(StickyBombFlight {
-    owner,
-    pos,
-    destination,
-    victim,
-    flight_ticks,
-    pre_chase_ticks,
-    chase_ticks,
-    latched,
-    countdown_ticks,
-    level
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BlastOffLeap {
     pub caster: Entity,
     pub start: Vec2,
@@ -60,16 +47,7 @@ pub struct BlastOffLeap {
     pub done_ticks: u16,
     pub level: u8,
 }
-state_hash!(BlastOffLeap {
-    caster,
-    start,
-    dest,
-    total_ticks,
-    done_ticks,
-    level
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ProximityMine {
     pub unit: Entity,
     pub owner: Entity,
@@ -77,39 +55,19 @@ pub struct ProximityMine {
     pub arm_ticks: u16,
     pub priming_ticks: u16,
 }
-state_hash!(ProximityMine {
-    unit,
-    owner,
-    level,
-    arm_ticks,
-    priming_ticks
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ProximityMineCharges {
     pub unit: Entity,
     pub charges: u8,
     pub restore_ticks: u16,
 }
-state_hash!(ProximityMineCharges {
-    unit,
-    charges,
-    restore_ticks
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SignMoveTrack {
     pub unit: Entity,
     pub last_pos: Vec2,
     pub accum_dist: i32,
 }
-state_hash!(SignMoveTrack {
-    unit,
-    last_pos,
-    accum_dist
-});
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct MinefieldSign {
     pub owner: Entity,
     pub pos: Vec2,
@@ -117,15 +75,7 @@ pub struct MinefieldSign {
     pub active_ticks: Option<u32>,
     pub tracked: Vec<SignMoveTrack>,
 }
-state_hash!(MinefieldSign {
-    owner,
-    pos,
-    lifetime_ticks,
-    active_ticks,
-    tracked
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct MadBarrel {
     pub owner: Entity,
     pub unit: Option<Entity>,
@@ -134,29 +84,14 @@ pub struct MadBarrel {
     pub max_mana_snapshot: i32,
     pub shard: bool,
 }
-state_hash!(MadBarrel {
-    owner,
-    unit,
-    pos,
-    delay_ticks,
-    max_mana_snapshot,
-    shard
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TazerTracker {
     pub bearer: Entity,
     pub caster: Entity,
     pub level: u8,
 }
-state_hash!(TazerTracker {
-    bearer,
-    caster,
-    level
-});
-
 /// Match-scoped deterministic runtime state for Techies; emits 0 bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct TechiesState {
     pub sticky_bombs: Vec<StickyBombFlight>,
     pub blast_offs: Vec<BlastOffLeap>,
@@ -196,24 +131,6 @@ impl StateHash for TechiesState {
         if !self.tazer_trackers.is_empty() {
             fnv.u8(0x50);
             self.tazer_trackers.state_hash(fnv);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for TechiesState {
-    fn low() -> Self {
-        Self::default()
-    }
-    fn high() -> Self {
-        Self {
-            sticky_bombs: vec![crate::engine::Specimen::high()],
-            blast_offs: vec![crate::engine::Specimen::high()],
-            proximity_mines: vec![crate::engine::Specimen::high()],
-            mine_charges: vec![crate::engine::Specimen::high()],
-            minefield_signs: vec![crate::engine::Specimen::high()],
-            mad_barrels: vec![crate::engine::Specimen::high()],
-            tazer_trackers: vec![crate::engine::Specimen::high()],
         }
     }
 }

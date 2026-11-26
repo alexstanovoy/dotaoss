@@ -1,6 +1,6 @@
 use bota_proto::AbilityId;
 
-use crate::engine::{Entity, state_hash};
+use crate::engine::{Entity, Specimen, StateHash};
 
 /// A Snowball Shot on its way from one unit to the next.
 ///
@@ -8,7 +8,7 @@ use crate::engine::{Entity, state_hash};
 /// cast it may be gone by the time it has run out.
 ///
 /// [`Transform`]: crate::game::Transform
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Bouncer {
     /// Who cast it. The handle may outlive the body.
     pub source: Entity,
@@ -23,12 +23,3 @@ pub struct Bouncer {
     /// The tick of its next bounce.
     pub due: u32,
 }
-
-state_hash!(Bouncer {
-    source,
-    ability,
-    level,
-    last,
-    left,
-    due
-});

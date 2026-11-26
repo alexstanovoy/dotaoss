@@ -3,11 +3,12 @@
 //! while it runs and `ModifierKind::FeastLinger` once it is over.
 
 use crate::engine::Entity;
-use crate::engine::state_hash;
+use crate::engine::{Specimen, StateHash};
 
 /// Which of its two modifiers a feast is on, so that its end is acted on
 /// when that modifier lifts, however it lifts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+#[state_hash(as_u8)]
 pub enum FeastPhase {
     /// Hastening its caster and taking souls from the enemies near him.
     Feasting,
@@ -17,7 +18,7 @@ pub enum FeastPhase {
 }
 
 /// One enemy a feast has taken souls from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Fed {
     /// Whom they were taken from. The handle may outlive the body.
     pub from: Entity,
@@ -25,7 +26,7 @@ pub struct Fed {
 }
 
 /// A feast of souls on the one who cast it. Gone once it has run out.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Feast {
     pub phase: FeastPhase,
     /// Every enemy fed on, each once, at most
@@ -40,7 +41,3 @@ impl Feast {
         self.fed.iter().map(|fed| fed.souls).sum()
     }
 }
-
-state_hash!(FeastPhase as u8: FeastPhase::Feasting, FeastPhase::Lingering);
-state_hash!(Fed { from, souls });
-state_hash!(Feast { phase, fed });

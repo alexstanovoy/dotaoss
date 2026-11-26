@@ -5,11 +5,12 @@ use std::collections::VecDeque;
 use bota_core::rules::MAX_QUEUED_ORDERS;
 use bota_proto::{EntityId, Order, SlotId, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{Entity, PendingCast};
 
 /// The standing order an entity is following.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
+#[specimen(low = Idle, high = Attack)]
 pub enum UnitOrder {
     /// Stand still. Takes on enemies that come near of its own accord.
     Idle,
@@ -54,7 +55,7 @@ pub enum UnitOrder {
 
 /// The order in hand, a cast waiting on it, and how soon an enemy hero's
 /// attack order may draw it again.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Orders {
     pub current: UnitOrder,
     /// For a hero: ticks before its attack order at an enemy hero may draw
@@ -77,7 +78,7 @@ pub struct Orders {
 }
 
 /// One order waiting its turn in a unit's queue.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct Queued {
     /// The order, in the simulation's handles.
     pub order: Order,
@@ -93,7 +94,7 @@ pub struct Queued {
 /// The orders a unit takes up one after another once it is done with the one
 /// in hand: Dota's Shift-queue. Holds at most
 /// [`MAX_QUEUED_ORDERS`](bota_core::rules::MAX_QUEUED_ORDERS).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
 pub struct OrderQueue {
     /// The next to be taken up first.
     waiting: VecDeque<Queued>,
@@ -171,15 +172,6 @@ impl StateHash for UnitOrder {
         }
     }
 }
-
-state_hash!(Orders {
-    current,
-    cooldown,
-    release_cooldown,
-    demoted,
-    pending,
-    immediate
-});
 /// Tag for hashing an explicit giver on a queued order.
 const QUEUED_GIVER_HASH_TAG: u8 = 0xB9;
 
@@ -190,40 +182,6 @@ impl StateHash for Queued {
         if let Some(giver) = self.giver {
             fnv.u8(QUEUED_GIVER_HASH_TAG);
             giver.state_hash(fnv);
-        }
-    }
-}
-state_hash!(OrderQueue { waiting });
-
-#[cfg(test)]
-impl crate::engine::Specimen for Queued {
-    fn low() -> Self {
-        Queued {
-            order: crate::engine::Specimen::low(),
-            seq: crate::engine::Specimen::low(),
-            giver: None,
-        }
-    }
-
-    fn high() -> Self {
-        Queued {
-            order: crate::engine::Specimen::high(),
-            seq: crate::engine::Specimen::high(),
-            giver: Some(crate::engine::Specimen::high()),
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for UnitOrder {
-    fn low() -> Self {
-        UnitOrder::Idle
-    }
-
-    fn high() -> Self {
-        UnitOrder::Attack {
-            target: crate::engine::Specimen::high(),
-            last_seen: crate::engine::Specimen::high(),
         }
     }
 }

@@ -3,7 +3,7 @@
 
 use bota_core::NeutralOffer;
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::ItemStack;
 
 /// Tag under which enabled neutral crafting state enters the world fingerprint.
@@ -11,18 +11,12 @@ const NEUTRAL_CRAFTING_HASH_TAG: u8 = 0xEB;
 
 /// The crafted neutral item sitting in a hero's dedicated neutral slot: its artifact, its
 /// enchantment, and the 1-based tier at which it was crafted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct NeutralSlot {
     pub artifact: ItemStack,
     pub enchantment: ItemStack,
     pub tier: u8,
 }
-
-state_hash!(NeutralSlot {
-    artifact,
-    enchantment,
-    tier
-});
 
 /// Compact copy of the last [`bota_proto::NeutralCraftingView`] emitted for one seat, used to
 /// emit updates on change rather than every tick.
@@ -105,21 +99,11 @@ impl StateHash for NeutralCraftingSeat {
 ///
 /// When disabled (`enabled == false` and `seats` empty), contributes zero bytes to
 /// [`World::state_hash`](crate::game::World::hash) so knob-OFF match fingerprints are unchanged.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash)]
+#[state_hash(ext = NEUTRAL_CRAFTING_HASH_TAG)]
 pub struct NeutralCraftingWorld {
     pub enabled: bool,
     pub seats: Vec<NeutralCraftingSeat>,
-}
-
-impl StateHash for NeutralCraftingWorld {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if !self.enabled && self.seats.is_empty() {
-            return;
-        }
-        fnv.u8(NEUTRAL_CRAFTING_HASH_TAG);
-        self.enabled.state_hash(fnv);
-        self.seats.state_hash(fnv);
-    }
 }
 
 #[cfg(test)]

@@ -11,7 +11,7 @@ use bota_core::{
 };
 use bota_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, Team, UnitKind, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, Entity, Hit, Modifier, Modifiers, StatBonus, Stats, Table, TrackingPayload,
     TrackingProjectile, World,
@@ -37,7 +37,7 @@ const SPIDERITE_DEBUFF_TICKS: u32 = 2 * rules::TICKS_PER_SECOND;
 const SPIDERITE_DURATION_TICKS: u32 = 40 * rules::TICKS_PER_SECOND;
 
 /// A permanent Spin Web zone placed by Broodmother.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SpinWebZone {
     pub entity: Entity,
     destroyed: bool,
@@ -47,17 +47,8 @@ pub struct SpinWebZone {
     pub radius: i32,
 }
 
-state_hash!(SpinWebZone {
-    entity,
-    destroyed,
-    owner,
-    team,
-    center,
-    radius
-});
-
 /// A Spinner's Snare tripwire line placed by Broodmother (Scepter).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct StickySnareWire {
     pub owner: Entity,
     pub team: Team,
@@ -70,20 +61,8 @@ pub struct StickySnareWire {
     caught: Vec<Entity>,
 }
 
-state_hash!(StickySnareWire {
-    owner,
-    team,
-    a,
-    b,
-    arm_ticks,
-    root_ticks,
-    dps,
-    closing_at,
-    caught
-});
-
 /// Per-unit charge tracker for Spin Web and Spinner's Snare.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BroodChargeSlot {
     pub unit: Entity,
     pub ability: AbilityId,
@@ -91,14 +70,7 @@ pub struct BroodChargeSlot {
     pub restore_ticks: u16,
 }
 
-state_hash!(BroodChargeSlot {
-    unit,
-    ability,
-    charges,
-    restore_ticks
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SpiderlingPayload {
     pub level: u8,
     damage: i32,
@@ -112,54 +84,28 @@ pub struct SpiderlingPayload {
     slow_pct: i16,
 }
 
-state_hash!(SpiderlingPayload {
-    level,
-    damage,
-    reflected,
-    amp,
-    count,
-    summon_ticks,
-    health_bonus,
-    mark_ticks,
-    slow_ticks,
-    slow_pct
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SpiderlingMark {
     victim: Entity,
     owner: Entity,
     payload: SpiderlingPayload,
 }
 
-state_hash!(SpiderlingMark {
-    victim,
-    owner,
-    payload
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct HungerClock {
     pub caster: Entity,
     level: u8,
     started: u32,
 }
 
-state_hash!(HungerClock {
-    caster,
-    level,
-    started
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Spiderling {
     unit: Entity,
     owner: Entity,
     level: u8,
 }
-state_hash!(Spiderling { unit, owner, level });
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x47)]
 pub struct BroodmotherState {
     pub webs: Vec<SpinWebZone>,
     pub snares: Vec<StickySnareWire>,
@@ -167,87 +113,6 @@ pub struct BroodmotherState {
     pub active_hungers: Vec<HungerClock>,
     pub spiderling_marks: Vec<SpiderlingMark>,
     pub spiderlings: Vec<Spiderling>,
-}
-
-impl StateHash for BroodmotherState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self == &Self::default() {
-            return;
-        }
-        fnv.u8(0x47);
-        self.webs.state_hash(fnv);
-        self.snares.state_hash(fnv);
-        self.charges.state_hash(fnv);
-        self.active_hungers.state_hash(fnv);
-        self.spiderling_marks.state_hash(fnv);
-        self.spiderlings.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for BroodmotherState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        let owner = Entity::low();
-        let entity = Entity::high();
-        let payload = SpiderlingPayload {
-            level: 2,
-            damage: 420,
-            reflected: true,
-            amp: 11000,
-            count: 6,
-            summon_ticks: 1200,
-            health_bonus: 350,
-            mark_ticks: 600,
-            slow_ticks: 120,
-            slow_pct: 30,
-        };
-        Self {
-            webs: vec![SpinWebZone {
-                entity,
-                owner,
-                team: Team::Radiant,
-                center: Vec2::ZERO,
-                radius: 1200,
-                destroyed: true,
-            }],
-            snares: vec![StickySnareWire {
-                owner,
-                team: Team::Radiant,
-                a: Vec2::ZERO,
-                b: Vec2::high(),
-                arm_ticks: 4,
-                root_ticks: 90,
-                dps: 100,
-                closing_at: Some(20),
-                caught: vec![entity],
-            }],
-            charges: vec![BroodChargeSlot {
-                unit: owner,
-                ability: AbilityId::SPIN_WEB,
-                charges: 1,
-                restore_ticks: 80,
-            }],
-            active_hungers: vec![HungerClock {
-                caster: owner,
-                level: 1,
-                started: 4,
-            }],
-            spiderling_marks: vec![SpiderlingMark {
-                victim: entity,
-                owner,
-                payload,
-            }],
-            spiderlings: vec![Spiderling {
-                unit: entity,
-                owner,
-                level: 2,
-            }],
-        }
-    }
 }
 
 impl World {

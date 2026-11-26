@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use bota_core::rules::{MAX_ORDER_DELAY_TICKS, MAX_ORDERS_PER_TICK};
 use bota_proto::{EntityId, Order, OrderDelayView, RejectReason, SlotId, Team};
 
-use crate::engine::state_hash;
+use crate::engine::{Specimen, StateHash};
 use crate::game::{Command, Event, MatchConfig, Stream, World};
 
 /// How late one seat's orders take effect, in ticks past the earliest tick
@@ -72,7 +72,7 @@ pub fn check_order_delays(delays: &[OrderDelay], seats: usize) -> Result<(), Ord
 }
 
 /// An order that did not take effect when its tick came.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct RefusedOrder {
     pub slot: SlotId,
     pub seq: u32,
@@ -319,5 +319,3 @@ impl SeatLine {
             .map_or(earliest, |last| earliest.max(last.due))
     }
 }
-
-state_hash!(RefusedOrder { slot, seq, reason });

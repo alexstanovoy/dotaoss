@@ -11,7 +11,7 @@ use bota_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, ItemId, RejectReason, Target, Team, UnitKind,
 };
 
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, ItemStack, Modifier, RemovalReason, TrackingPayload, TrackingProjectile, World,
 };
@@ -21,64 +21,22 @@ pub const MAX_EDDA_GRANTED: usize = 16;
 const MAX_WINTERS_CURSES: usize = 32;
 const MAX_CURSE_ENTRANTS: usize = 8;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 struct CurseDuration {
     target: Entity,
     entrants: Vec<Entity>,
     duration_ms: i32,
 }
 
-state_hash!(CurseDuration {
-    target,
-    entrants,
-    duration_ms
-});
-
 /// Match-scoped Winter Wyvern runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x67)]
 pub struct WinterWyvernState {
     /// `(caster, victim)` pairs already burned during the current non-Scepter Arctic Burn flight.
     pub arctic_burn_hits: Vec<(Entity, Entity)>,
     /// Heroes that have already received their 7:00 Eldwurm's Edda.
     pub edda_granted: Vec<Entity>,
     curse_durations: Vec<CurseDuration>,
-}
-
-impl StateHash for WinterWyvernState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.arctic_burn_hits.is_empty()
-            && self.edda_granted.is_empty()
-            && self.curse_durations.is_empty()
-        {
-            return;
-        }
-        fnv.u8(0x67);
-        self.arctic_burn_hits.state_hash(fnv);
-        self.edda_granted.state_hash(fnv);
-        self.curse_durations.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for WinterWyvernState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            arctic_burn_hits: vec![(
-                crate::engine::Specimen::low(),
-                crate::engine::Specimen::high(),
-            )],
-            edda_granted: vec![crate::engine::Specimen::high()],
-            curse_durations: vec![CurseDuration {
-                target: crate::engine::Specimen::high(),
-                entrants: vec![crate::engine::Specimen::low()],
-                duration_ms: 3500,
-            }],
-        }
-    }
 }
 
 impl World {

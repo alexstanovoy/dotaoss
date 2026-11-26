@@ -14,7 +14,7 @@ use bota_proto::{
     UnitKind, Vec2,
 };
 
-use crate::engine::{Entity, Fnv, StateHash, Table};
+use crate::engine::{Entity, Specimen, StateHash, Table};
 use crate::game::{AbilityBook, Hit, Landed, Modifiers, UnitOrder, World};
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
@@ -27,7 +27,7 @@ const MAX_DAGGER_FLIGHT_TICKS: u32 = 10 * rules::TICKS_PER_SECOND;
 const MAX_DAGGER_HITS: usize = 128;
 const SPECTRE_ILLUSION_VISION: i32 = 400;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub(crate) struct SpectralDaggerFlight {
     pub caster: Entity,
     pub team: Team,
@@ -62,7 +62,7 @@ impl SpectralDaggerFlight {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub(crate) struct SpectralPathNode {
     pub caster: Entity,
     pub team: Team,
@@ -73,7 +73,7 @@ pub(crate) struct SpectralPathNode {
     pub ticks_left: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub(crate) struct SpectreIllusionEntry {
     pub owner: Entity,
     pub illusion: Entity,
@@ -81,93 +81,21 @@ pub(crate) struct SpectreIllusionEntry {
     pub haunt: Option<HauntCast>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub(crate) struct HauntCast {
     serial: u32,
     used_reality: bool,
 }
-
-crate::engine::state_hash!(SpectralDaggerFlight {
-    caster,
-    team,
-    ticks_left,
-    pos,
-    last_node,
-    target_unit,
-    dest,
-    speed_per_tick,
-    damage,
-    damage_amp_bp,
-    dagger_radius,
-    path_radius,
-    path_duration,
-    vision_radius,
-    hero_path_duration,
-    bonus_ms_pct,
-    hit,
-});
-crate::engine::state_hash!(SpectralPathNode {
-    caster,
-    team,
-    pos,
-    radius,
-    vision_radius,
-    bonus_ms_pct,
-    ticks_left
-});
-crate::engine::state_hash!(SpectreIllusionEntry {
-    owner,
-    illusion,
-    target,
-    haunt
-});
-crate::engine::state_hash!(HauntCast {
-    serial,
-    used_reality
-});
-
 /// Active Spectre runtime state (Spectral Dagger flights, tracked trail targets,
 /// dark path nodes, and Shadow Step / Haunt illusions).
 /// Empty by default, contributing zero bytes to `StateHash` when unused.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x76)]
 pub struct SpectreState {
     pub(crate) daggers: Vec<SpectralDaggerFlight>,
     pub(crate) tracked: Vec<(Entity, Entity)>,
     pub(crate) paths: Vec<SpectralPathNode>,
     pub(crate) illusions: Vec<SpectreIllusionEntry>,
-}
-
-impl StateHash for SpectreState {
-    fn state_hash(&self, h: &mut Fnv) {
-        if self.daggers.is_empty()
-            && self.tracked.is_empty()
-            && self.paths.is_empty()
-            && self.illusions.is_empty()
-        {
-            return;
-        }
-        h.u8(0x76);
-        self.daggers.state_hash(h);
-        self.tracked.state_hash(h);
-        self.paths.state_hash(h);
-        self.illusions.state_hash(h);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for SpectreState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            daggers: vec![SpectralDaggerFlight::high()],
-            tracked: vec![(Entity::low(), Entity::high())],
-            paths: vec![SpectralPathNode::high()],
-            illusions: vec![SpectreIllusionEntry::high()],
-        }
-    }
 }
 
 /// Computes Spectre's active Dispersion reflection/reduction percentage (`0` when unlearned,

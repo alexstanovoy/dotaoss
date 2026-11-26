@@ -19,7 +19,7 @@ use bota_proto::{
     Vec2,
 };
 
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{Category, CooldownAdjust, Landed, RemovalReason, Tree, World};
 
 const MAX_VINE_CASTS: usize = 512;
@@ -36,7 +36,7 @@ const FOREST_EYE: bota_core::UnitDef = bota_core::UnitDef {
 };
 
 /// One cast's vine positions and snapshot of the spell values.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct VineCast {
     owner: Entity,
     team: Team,
@@ -53,22 +53,6 @@ pub struct VineCast {
     amp_bp: i32,
 }
 
-state_hash!(VineCast {
-    owner,
-    team,
-    centers,
-    next_hits,
-    radius,
-    vision,
-    damage,
-    slow_pct,
-    started,
-    creation,
-    latch,
-    duration,
-    amp_bp
-});
-
 impl VineCast {
     fn alive_at(&self, age: u32, index: usize) -> bool {
         let created = index as u32 * self.creation;
@@ -77,7 +61,7 @@ impl VineCast {
 }
 
 /// One tree enchanted by Eyes in the Forest.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct EnchantedTree {
     pub owner: Entity,
     pub team: Team,
@@ -108,21 +92,15 @@ impl StateHash for EnchantedTree {
 }
 
 /// Per-unit charge tracker for Eyes in the Forest (`AbilityCharges = 2`, `135s` restore).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct EyeCharges {
     pub unit: Entity,
     pub charges: u8,
     pub restore_ticks: u16,
 }
 
-state_hash!(EyeCharges {
-    unit,
-    charges,
-    restore_ticks
-});
-
 /// Active decaying damage block from Living Armor.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct LivingArmorBlock {
     pub source: Entity,
     pub unit: Entity,
@@ -131,16 +109,8 @@ pub struct LivingArmorBlock {
     pub threshold: i32,
 }
 
-state_hash!(LivingArmorBlock {
-    source,
-    unit,
-    block_left,
-    block_loss,
-    threshold
-});
-
 /// Scheduled AoE healing pulses from Leech Seed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct LeechPulse {
     pub owner: Entity,
     pub target: Entity,
@@ -153,20 +123,8 @@ pub struct LeechPulse {
     pub next_pulse_in: u16,
 }
 
-state_hash!(LeechPulse {
-    owner,
-    target,
-    pos,
-    radius,
-    heal_per_pulse,
-    max_units,
-    pulses_left,
-    interval_ticks,
-    next_pulse_in
-});
-
 /// Grace-time tracker for Nature's Guise after leaving tree proximity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct GuiseGrace {
     pub unit: Entity,
     pub ticks_left: u16,
@@ -174,15 +132,8 @@ pub struct GuiseGrace {
     pub walking: bool,
 }
 
-state_hash!(GuiseGrace {
-    unit,
-    ticks_left,
-    invisible,
-    walking
-});
-
 /// Match-scoped runtime state for Treant Protector; emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct TreantState {
     pub vine_casts: Vec<VineCast>,
     pub eyes: Vec<EnchantedTree>,
@@ -217,69 +168,6 @@ impl StateHash for TreantState {
         if !self.guise_grace.is_empty() {
             h.u8(0x28);
             self.guise_grace.state_hash(h);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for TreantState {
-    fn low() -> Self {
-        Self::default()
-    }
-    fn high() -> Self {
-        Self {
-            vine_casts: vec![VineCast {
-                owner: crate::engine::Specimen::high(),
-                team: Team::Radiant,
-                centers: vec![Vec2::ZERO],
-                next_hits: vec![(crate::engine::Specimen::high(), 16)],
-                radius: r::units(135),
-                vision: 150,
-                damage: 40,
-                slow_pct: 40,
-                started: 1,
-                creation: 3,
-                latch: 9,
-                duration: 360,
-                amp_bp: r::NOMINAL_BP,
-            }],
-            eyes: vec![EnchantedTree {
-                owner: crate::engine::Specimen::high(),
-                team: Team::Radiant,
-                tree: Tree::Rooted(1),
-                at: Vec2::ZERO,
-                vision_radius: 800,
-                unit: crate::engine::Specimen::high(),
-            }],
-            eye_charges: vec![EyeCharges {
-                unit: crate::engine::Specimen::high(),
-                charges: 1,
-                restore_ticks: 4050,
-            }],
-            living_armor_blocks: vec![LivingArmorBlock {
-                source: crate::engine::Specimen::high(),
-                unit: crate::engine::Specimen::high(),
-                block_left: 120,
-                block_loss: 20,
-                threshold: 10,
-            }],
-            leech_pulses: vec![LeechPulse {
-                owner: crate::engine::Specimen::high(),
-                target: crate::engine::Specimen::low(),
-                pos: Vec2::ZERO,
-                radius: 650,
-                heal_per_pulse: 25,
-                max_units: 5,
-                pulses_left: 2,
-                interval_ticks: 22,
-                next_pulse_in: 22,
-            }],
-            guise_grace: vec![GuiseGrace {
-                unit: crate::engine::Specimen::high(),
-                ticks_left: 30,
-                invisible: true,
-                walking: true,
-            }],
         }
     }
 }

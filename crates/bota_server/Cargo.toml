@@ -23,6 +23,7 @@ websocket = [
 
 [dependencies]
 bota_core = { workspace = true }
+bota_derive = { workspace = true }
 bota_proto = { workspace = true }
 bota_replay = { workspace = true }
 rand_chacha = "0.10"

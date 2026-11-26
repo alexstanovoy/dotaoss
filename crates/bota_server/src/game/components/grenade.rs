@@ -4,7 +4,7 @@
 use bota_proto::{ItemId, Team, Vec2};
 
 use crate::engine::Entity;
-use crate::engine::state_hash;
+use crate::engine::{Specimen, StateHash};
 
 /// A Blood Grenade on its way to the spot it was thrown at.
 ///
@@ -12,7 +12,7 @@ use crate::engine::state_hash;
 /// threw it may be gone by the time it lands.
 ///
 /// [`Transform`]: crate::game::Transform
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Grenade {
     pub owner: Entity,
     /// The item it was thrown with.
@@ -24,7 +24,7 @@ pub struct Grenade {
 }
 
 /// What one side's shop has left of one item sold from a limited stock.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ShopStock {
     pub team: Team,
     pub item: ItemId,
@@ -33,16 +33,3 @@ pub struct ShopStock {
     /// Ticks until it gains one more. Zero while it holds its most.
     pub restock_left: u32,
 }
-
-state_hash!(Grenade {
-    owner,
-    item,
-    aim,
-    damage_amp_bp
-});
-state_hash!(ShopStock {
-    team,
-    item,
-    left,
-    restock_left
-});

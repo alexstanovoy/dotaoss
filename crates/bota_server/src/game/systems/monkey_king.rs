@@ -15,7 +15,7 @@ use bota_proto::{
     AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
 };
 
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
     Candidates, CooldownAdjust, HitEffect, InstantAttackSpec, Landed, Modifier, Push, PushPhase,
     RemovalReason, World,
@@ -36,20 +36,14 @@ pub const MAX_SCEPTER_TIMERS: usize = 16;
 const TREE_DANCE_TREE_SNAP: i32 = 160;
 const MAX_SOLDIER_JINGU_TARGETS: usize = bota_proto::game_limits::MAX_SEATS;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TreePerch {
     pub unit: Entity,
     pub tree_at: Vec2,
     pub rooted_index: Option<u32>,
 }
 
-state_hash!(TreePerch {
-    unit,
-    tree_at,
-    rooted_index
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub enum MkLeapKind {
     TreeDance {
         tree_at: Vec2,
@@ -84,38 +78,14 @@ impl StateHash for MkLeapKind {
     }
 }
 
-#[cfg(test)]
-impl crate::engine::Specimen for MkLeapKind {
-    fn low() -> Self {
-        Self::TreeDance {
-            tree_at: Vec2::ZERO,
-            rooted_index: None,
-            level: 1,
-        }
-    }
-
-    fn high() -> Self {
-        Self::PrimalSpring {
-            level: 4,
-            channel_bp: 10_000,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct MonkeyKingLeap {
     pub unit: Entity,
     pub ability: AbilityId,
     pub kind: MkLeapKind,
 }
 
-state_hash!(MonkeyKingLeap {
-    unit,
-    ability,
-    kind
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct PrimalSpringChannel {
     pub unit: Entity,
     pub target_pos: Vec2,
@@ -124,23 +94,13 @@ pub struct PrimalSpringChannel {
     pub max_ticks: u32,
 }
 
-state_hash!(PrimalSpringChannel {
-    unit,
-    target_pos,
-    level,
-    started_tick,
-    max_ticks
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct WukongSoldier {
     pub pos: Vec2,
     pub attack_cd: u16,
 }
 
-state_hash!(WukongSoldier { pos, attack_cd });
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct WukongArena {
     pub owner: Entity,
     pub team: Team,
@@ -151,17 +111,7 @@ pub struct WukongArena {
     pub soldiers: Vec<WukongSoldier>,
 }
 
-state_hash!(WukongArena {
-    owner,
-    team,
-    center,
-    outer_radius,
-    level,
-    ticks_left,
-    soldiers
-});
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ScepterSoldier {
     pub owner: Entity,
     pub team: Team,
@@ -174,30 +124,12 @@ pub struct ScepterSoldier {
     charged_until: u32,
 }
 
-state_hash!(ScepterSoldier {
-    owner,
-    team,
-    pos,
-    ticks_left,
-    attack_cd,
-    spawned_at,
-    jingu,
-    charges,
-    charged_until
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 struct SoldierJinguMark {
     target: Entity,
     hits: u16,
     until: u32,
 }
-
-state_hash!(SoldierJinguMark {
-    target,
-    hits,
-    until
-});
 
 #[derive(Clone, Copy)]
 struct SoldierAttack {
@@ -209,16 +141,15 @@ struct SoldierAttack {
     jingu_bonus: i32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ScepterTimer {
     pub owner: Entity,
     pub ticks_left: u16,
 }
 
-state_hash!(ScepterTimer { owner, ticks_left });
-
 /// Match-scoped Monkey King runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x3c)]
 pub struct MonkeyKingState {
     pub perches: Vec<TreePerch>,
     pub leaps: Vec<MonkeyKingLeap>,
@@ -226,49 +157,6 @@ pub struct MonkeyKingState {
     pub arenas: Vec<WukongArena>,
     pub scepter_soldiers: Vec<ScepterSoldier>,
     pub scepter_timers: Vec<ScepterTimer>,
-}
-
-impl StateHash for MonkeyKingState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.perches.is_empty()
-            && self.leaps.is_empty()
-            && self.channels.is_empty()
-            && self.arenas.is_empty()
-            && self.scepter_soldiers.is_empty()
-            && self.scepter_timers.is_empty()
-        {
-            return;
-        }
-        fnv.u8(0x3c);
-        self.perches.state_hash(fnv);
-        self.leaps.state_hash(fnv);
-        self.channels.state_hash(fnv);
-        self.arenas.state_hash(fnv);
-        self.scepter_soldiers.state_hash(fnv);
-        self.scepter_timers.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for MonkeyKingState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            perches: vec![TreePerch {
-                unit: crate::engine::Specimen::high(),
-                tree_at: Vec2::ZERO,
-                rooted_index: Some(1),
-            }],
-            leaps: vec![crate::engine::Specimen::high()],
-            channels: vec![crate::engine::Specimen::high()],
-            arenas: vec![crate::engine::Specimen::high()],
-            scepter_soldiers: vec![crate::engine::Specimen::high()],
-            scepter_timers: vec![crate::engine::Specimen::high()],
-        }
-    }
 }
 
 fn spawn_ring_soldiers(center: Vec2, radius: i32, count: usize, out: &mut Vec<WukongSoldier>) {

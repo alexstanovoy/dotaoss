@@ -11,7 +11,7 @@ use bota_core::{
 };
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, Hit, HitEffect, Landed, Modifier, Push, PushPhase, UnitCast, World};
 
 /// Hard per-owner cap on active Razorback Boars.
@@ -34,7 +34,7 @@ const DRUM_RADIUS: i32 = 1200;
 const RESUMMON_LOCK: u32 = 3 * rules::TICKS_PER_SECOND;
 
 /// One in-flight boomerang axe from Wild Axes.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct WildAxeFlight {
     pub owner: Entity,
     pub team: Team,
@@ -53,25 +53,7 @@ pub struct WildAxeFlight {
     pub hit: Vec<Entity>,
 }
 
-state_hash!(WildAxeFlight {
-    owner,
-    team,
-    start,
-    target,
-    prev_pos,
-    side,
-    tick_age,
-    half_ticks,
-    radius,
-    spread,
-    damage,
-    amp_tenths,
-    debuff_ticks,
-    amp_bp,
-    hit
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct RaptorEgg {
     owner: Entity,
     level: u8,
@@ -79,14 +61,7 @@ pub struct RaptorEgg {
     phase: u16,
 }
 
-state_hash!(RaptorEgg {
-    owner,
-    level,
-    spawn_at,
-    phase
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct RaptorClock {
     entity: Entity,
     owner: Entity,
@@ -96,16 +71,7 @@ pub struct RaptorClock {
     diving: Option<Entity>,
 }
 
-state_hash!(RaptorClock {
-    entity,
-    owner,
-    level,
-    angle_step,
-    dive_cd,
-    diving
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ThunderhideClock {
     pub entity: Entity,
     pub owner: Entity,
@@ -116,94 +82,14 @@ pub struct ThunderhideClock {
     next_wave: u8,
 }
 
-state_hash!(ThunderhideClock {
-    entity,
-    owner,
-    stacks,
-    decay_at,
-    last_damaged,
-    slam_at,
-    next_wave
-});
-
 /// Match-scoped Beastmaster runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x7e)]
 pub struct BeastmasterState {
     pub axes: Vec<WildAxeFlight>,
     pub eggs: Vec<RaptorEgg>,
     pub raptors: Vec<RaptorClock>,
     pub thunderhides: Vec<ThunderhideClock>,
-}
-
-impl StateHash for BeastmasterState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.axes.is_empty()
-            && self.eggs.is_empty()
-            && self.raptors.is_empty()
-            && self.thunderhides.is_empty()
-        {
-            return;
-        }
-        fnv.u8(0x7e);
-        self.axes.state_hash(fnv);
-        self.eggs.state_hash(fnv);
-        self.raptors.state_hash(fnv);
-        self.thunderhides.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for BeastmasterState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        let entity = Entity::high();
-        let owner = Entity::low();
-        Self {
-            axes: vec![WildAxeFlight {
-                owner,
-                team: Team::Radiant,
-                start: Vec2::ZERO,
-                target: Vec2::ZERO,
-                prev_pos: Vec2::ZERO,
-                side: -1,
-                tick_age: 3,
-                half_ticks: 12,
-                radius: 175,
-                spread: 450,
-                damage: 45,
-                amp_tenths: 40,
-                debuff_ticks: 300,
-                amp_bp: rules::NOMINAL_BP,
-                hit: vec![entity],
-            }],
-            eggs: vec![RaptorEgg {
-                owner,
-                level: 1,
-                spawn_at: 30,
-                phase: 60,
-            }],
-            raptors: vec![RaptorClock {
-                entity,
-                owner,
-                level: 1,
-                angle_step: 10,
-                dive_cd: 30,
-                diving: Some(owner),
-            }],
-            thunderhides: vec![ThunderhideClock {
-                entity,
-                owner,
-                stacks: 2,
-                decay_at: 50,
-                last_damaged: Some(20),
-                slam_at: 24,
-                next_wave: 1,
-            }],
-        }
-    }
 }
 
 /// Evaluates a quadratic Bezier curve `B(t)` at `t = num / den` in fixed-point world coords.

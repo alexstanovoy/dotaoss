@@ -17,7 +17,7 @@ use bota_proto::{
 };
 
 use super::ground_wave::unit_dir_milli;
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{RemovalReason, StatBonus, TrackingPayload, TrackingProjectile, World, wire_id};
 
 /// Hard per-owner cap on active March of the Machines spawner zones.
@@ -47,7 +47,7 @@ const SHRINK_RAY_DURATION_TICKS: u32 = 15 * rules::TICKS_PER_SECOND;
 /// Max stacks for Scepter Shrink Ray.
 const SHRINK_RAY_MAX_STACKS: u16 = 10;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct MarchZone {
     pub owner: Entity,
     pub origin: Vec2,
@@ -58,18 +58,7 @@ pub struct MarchZone {
     pub level: u8,
     pub scepter: bool,
 }
-state_hash!(MarchZone {
-    owner,
-    origin,
-    dir_x_milli,
-    dir_y_milli,
-    ticks_left,
-    spawn_accum,
-    level,
-    scepter
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct MarchBot {
     pub owner: Entity,
     pub pos: Vec2,
@@ -82,20 +71,7 @@ pub struct MarchBot {
     pub heal_per_sec: i32,
     pub heal_ticks: u16,
 }
-state_hash!(MarchBot {
-    owner,
-    pos,
-    dir_x_milli,
-    dir_y_milli,
-    dist_left,
-    damage,
-    collision_r,
-    splash_r,
-    heal_per_sec,
-    heal_ticks
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TurretDrop {
     pub owner: Entity,
     pub pos: Vec2,
@@ -103,15 +79,7 @@ pub struct TurretDrop {
     pub level: u8,
     pub scepter: bool,
 }
-state_hash!(TurretDrop {
-    owner,
-    pos,
-    delay_ticks,
-    level,
-    scepter
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DeployedTurret {
     pub unit: Entity,
     pub owner: Entity,
@@ -119,15 +87,7 @@ pub struct DeployedTurret {
     pub scepter: bool,
     pub fire_cd: u16,
 }
-state_hash!(DeployedTurret {
-    unit,
-    owner,
-    level,
-    scepter,
-    fire_cd
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TurretMissile {
     pub owner: Entity,
     pub pos: Vec2,
@@ -140,20 +100,7 @@ pub struct TurretMissile {
     pub splash_r: i32,
     pub width: i32,
 }
-state_hash!(TurretMissile {
-    owner,
-    pos,
-    dir_x_milli,
-    dir_y_milli,
-    speed_per_tick,
-    dist_left,
-    damage,
-    splash_pct,
-    splash_r,
-    width
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct WarpFlare {
     origin: Vec2,
     range: i32,
@@ -163,30 +110,14 @@ pub struct WarpFlare {
     duration: u32,
     reflected: bool,
 }
-state_hash!(WarpFlare {
-    origin,
-    range,
-    level,
-    damage,
-    amp,
-    duration,
-    reflected
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct KeenTeleportChannel {
     pub caster: Entity,
     pub target_unit: Entity,
     pub offset: Option<Vec2>,
 }
-state_hash!(KeenTeleportChannel {
-    caster,
-    target_unit,
-    offset
-});
-
 /// Match-scoped deterministic runtime state for Tinker; emits 0 bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct TinkerState {
     pub march_zones: Vec<MarchZone>,
     pub march_bots: Vec<MarchBot>,
@@ -221,23 +152,6 @@ impl StateHash for TinkerState {
         if !self.keen_teleports.is_empty() {
             fnv.u8(0x56);
             self.keen_teleports.state_hash(fnv);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for TinkerState {
-    fn low() -> Self {
-        Self::default()
-    }
-    fn high() -> Self {
-        Self {
-            march_zones: vec![crate::engine::Specimen::high()],
-            march_bots: vec![crate::engine::Specimen::high()],
-            turret_drops: vec![crate::engine::Specimen::high()],
-            turrets: vec![crate::engine::Specimen::high()],
-            turret_missiles: vec![crate::engine::Specimen::high()],
-            keen_teleports: vec![crate::engine::Specimen::high()],
         }
     }
 }

@@ -12,40 +12,28 @@ use bota_core::{
 use bota_proto::game_limits::MAX_ABILITY_SLOTS;
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
 
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
     AbilityState, CooldownAdjust, HitEffect, Landed, Modifier, RemovalReason, World,
 };
 
 const MAX_DEVOUR_STOLEN_SLOTS: usize = 2;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DevourCharges {
     pub unit: Entity,
     pub charges: u8,
     pub restore_ticks: u16,
 }
 
-state_hash!(DevourCharges {
-    unit,
-    charges,
-    restore_ticks
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DevourPayout {
     pub unit: Entity,
     pub bonus_gold: i32,
     pub ticks_left: u16,
 }
 
-state_hash!(DevourPayout {
-    unit,
-    bonus_gold,
-    ticks_left
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DoomScepterAura {
     pub caster: Entity,
     pub carrier: Entity,
@@ -56,31 +44,15 @@ pub struct DoomScepterAura {
     pub ticks_left: u16,
 }
 
-state_hash!(DoomScepterAura {
-    caster,
-    carrier,
-    level,
-    radius,
-    does_mute,
-    does_break,
-    ticks_left
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct LvlPainCurse {
     pub caster: Entity,
     pub target: Entity,
     pub damage: i32,
 }
 
-state_hash!(LvlPainCurse {
-    caster,
-    target,
-    damage
-});
-
 /// Active Doom runtime state. Empty by default (contributes zero bytes to `StateHash`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct DoomBringerState {
     pub devour_charges: Vec<DevourCharges>,
     pub devour_payouts: Vec<DevourPayout>,
@@ -105,21 +77,6 @@ impl StateHash for DoomBringerState {
         if !self.lvl_pain_curses.is_empty() {
             fnv.u8(0x9d);
             self.lvl_pain_curses.state_hash(fnv);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for DoomBringerState {
-    fn low() -> Self {
-        Self::default()
-    }
-    fn high() -> Self {
-        Self {
-            devour_charges: vec![crate::engine::Specimen::high()],
-            devour_payouts: vec![crate::engine::Specimen::high()],
-            doom_auras: vec![crate::engine::Specimen::high()],
-            lvl_pain_curses: vec![crate::engine::Specimen::high()],
         }
     }
 }

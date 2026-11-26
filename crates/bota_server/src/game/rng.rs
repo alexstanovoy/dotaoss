@@ -5,7 +5,7 @@ use bota_proto::{EntityId, SlotId, Team};
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::{Rng as _, SeedableRng};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 
 /// What a stream feeds. Each purpose draws from a stream of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -299,7 +299,7 @@ impl PseudoRandom {
 
 /// One entity's sources of one kind of chance, by the place each is given
 /// at: an item's slot, an ability's.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, StateHash, Specimen)]
 pub struct Rolls(Vec<Option<PseudoRandom>>);
 
 impl Rolls {
@@ -357,8 +357,6 @@ impl StateHash for PseudoRandom {
         }
     }
 }
-
-state_hash!(Rolls(0));
 
 /// All pseudo-random sequences owned by one entity, stored in a generational
 /// [`Table`](crate::engine::Table) so despawned entities never leak PRD state across slot reuse.

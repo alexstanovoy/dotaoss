@@ -3,10 +3,10 @@
 use bota_core::{item_def, rules};
 use bota_proto::{Attribute, ItemId, SlotId};
 
-use crate::engine::state_hash;
+use crate::engine::{Specimen, StateHash};
 
 /// Per-item, per-hero first-entry grace (7.38, extended to five seconds in 7.38b).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
 pub struct BackpackHistory {
     seen: [u64; 4],
     holder: Option<SlotId>,
@@ -61,14 +61,8 @@ impl BackpackHistory {
     }
 }
 
-state_hash!(BackpackHistory {
-    seen,
-    holder,
-    until
-});
-
 /// One item in a slot.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ItemStack {
     pub id: ItemId,
     /// Level of this physical item, preserved by moves.
@@ -115,10 +109,13 @@ pub struct ItemStack {
     pub rune: Option<crate::game::HeldRune>,
     pub backpack: BackpackHistory,
     /// Whether the physical item's toggled effects are enabled.
+    #[state_hash(ext = 0xB4, default = true)]
     pub active: bool,
     /// Physical recovery of a breakable passive; cooldown refresh does not repair it.
+    #[state_hash(ext = 0xB4)]
     pub passive_wait: u32,
     /// Ticks remaining until the next charge restores (Hand of Midas, Holy Locket, Consecrated Wraps).
+    #[state_hash(ext = 0xB5)]
     pub recharge_left: u16,
 }
 
@@ -423,7 +420,7 @@ impl bota_core::HeldItem for ItemStack {
 ///
 /// A slot holding nothing is `None`, so slots keep their numbers as items come
 /// and go.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
 pub struct Inventory {
     /// Every slot, in the order they are shown.
     pub slots: Vec<Option<ItemStack>>,
@@ -437,6 +434,7 @@ pub struct Inventory {
     pub stash: bool,
     /// A hero's dedicated neutral item slot, separate from `slots` and `town_portal`.
     /// Non-droppable, non-sellable, non-backpackable; hashes to zero bytes when `None`.
+    #[state_hash(ext = 0xBA)]
     pub neutral: Option<crate::game::NeutralSlot>,
 }
 
@@ -711,29 +709,3 @@ impl From<ItemStack> for bota_core::OrderItemFacts {
         }
     }
 }
-
-state_hash!(ItemStack {
-    id,
-    level,
-    charges,
-    cooldown,
-    mute,
-    mode,
-    bought_tick,
-    touched,
-    owner,
-    for_sale,
-    free_charges,
-    sentries,
-    sentry_active,
-    locked,
-    disassemble_until,
-    life,
-    rune,
-    backpack,
-}; 0xB4 => { active: true, passive_wait: 0 }; 0xB5 => { recharge_left: 0 });
-state_hash!(Inventory {
-    slots,
-    town_portal,
-    stash
-}; 0xBA => { neutral: None });

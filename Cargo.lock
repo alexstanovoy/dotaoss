@@ -328,6 +328,7 @@ version = "0.1.0"
 dependencies = [
  "bota_client_core",
  "bota_core",
+ "bota_derive",
  "bota_dev_features",
  "bota_proto",
  "bota_replay",

@@ -2,7 +2,7 @@
 
 use bota_proto::{HeroId, ItemId, SlotId, Team, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{Buyback, Entity, Inventory};
 
 /// Hard cap on tracked recent teleport entries to bound memory and state-hash work.
@@ -10,7 +10,7 @@ pub const MAX_RECENT_TELEPORTS: usize = 32;
 
 /// A recent allied teleport start tracked for the multi-TP channel penalty
 /// (`1100u` radius, `25s` window).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct RecentTeleport {
     pub seat: SlotId,
     pub team: Team,
@@ -23,7 +23,7 @@ const RECENT_TELEPORTS_HASH_TAG: u8 = 0xD4;
 
 /// World-level log of recent non-fountain teleports for the multi-TP penalty.
 /// Contributes zero bytes to [`StateHash`] when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct RecentTeleports(pub Vec<RecentTeleport>);
 
 impl StateHash for RecentTeleports {
@@ -42,25 +42,9 @@ impl StateHash for RecentTeleports {
     }
 }
 
-#[cfg(test)]
-impl crate::engine::Specimen for RecentTeleports {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self(vec![RecentTeleport {
-            seat: SlotId(0),
-            team: Team::Radiant,
-            at: Vec2::from_ints(100, 200),
-            started: 30,
-        }])
-    }
-}
-
 /// A Town Portal Scroll being read by a seat's hero, and the sight it
 /// leaves where it lands for a moment after.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Teleport {
     /// The allied building it carries to.
     pub building: Entity,
@@ -83,7 +67,7 @@ pub struct Teleport {
 
 /// What a side's scoreboard shows of a seat's hero: as it stood the last
 /// time that side saw it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Sighting {
     pub level: u8,
     pub xp: i32,
@@ -101,7 +85,7 @@ impl Sighting {
 }
 
 /// One enemy seat's participation in this hero's current life.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, StateHash, Specimen)]
 pub struct HeroContribution {
     pub by: SlotId,
     /// Last damage or debuff, for assists and their gold.
@@ -117,7 +101,7 @@ const RESPAWN_SPOT_HASH_TAG: u8 = 0xB8;
 /// fell: the spot it fell on, until it rises, and the ticks it has waited past
 /// its time for clear ground there. Empty on every other map, and the
 /// fingerprint of a match on one carries nothing of it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct RespawnSpot {
     pub at: Option<Vec2>,
     pub waited: u32,
@@ -134,22 +118,8 @@ impl StateHash for RespawnSpot {
     }
 }
 
-#[cfg(test)]
-impl crate::engine::Specimen for RespawnSpot {
-    fn low() -> Self {
-        RespawnSpot::default()
-    }
-
-    fn high() -> Self {
-        RespawnSpot {
-            at: Some(Vec2::from_ints(1, 2)),
-            waited: 3,
-        }
-    }
-}
-
 /// One player's place at the match. Everything here outlives the body.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, StateHash, Specimen)]
 pub struct Seat {
     /// Which place this is.
     pub slot: SlotId,
@@ -164,14 +134,10 @@ pub struct Seat {
     pub unit: Option<Entity>,
     /// Total gold in hand.
     pub gold: i32,
-    /// Consumed item upgrades are permanent across death and buyback.
-    pub upgrades: bota_proto::HeroUpgrades,
-    /// Number of Black King Bar Avatar activations used by this hero (tracks 9/8/7s decay).
-    pub bkb_uses: u8,
-    /// The part protected from the death penalty.
-    reliable_gold: i32,
     /// Gold earned over the match, spent or not, less what deaths cost.
     pub net_worth: i32,
+    /// Consumed item upgrades are permanent across death and buyback.
+    pub upgrades: bota_proto::HeroUpgrades,
     /// Experience gathered.
     pub xp: i32,
     /// Level reached.
@@ -228,6 +194,12 @@ pub struct Seat {
     pub buyback: Buyback,
     /// Where its fallen hero rises, when the map raises it where it fell.
     pub respawn_spot: RespawnSpot,
+    /// The part protected from the death penalty.
+    #[state_hash(ext = 0xDB)]
+    reliable_gold: i32,
+    /// Number of Black King Bar Avatar activations used by this hero (tracks 9/8/7s decay).
+    #[state_hash(ext = 0xDB)]
+    pub bkb_uses: u8,
 }
 
 /// Damage within twenty seconds can credit a creep or tower finish to its sole
@@ -377,58 +349,12 @@ impl Seat {
         self.respawn_left > 0
     }
 }
-
-state_hash!(HeroContribution { by, at, damage_at });
-state_hash!(Teleport {
-    building,
-    landing,
-    started,
-    lands,
-    live,
-    sight_until,
-    sight_radius
-});
-state_hash!(Sighting { level, xp, at });
 /// Which part of a purse can be lost on death.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GoldPool {
     Unreliable,
     Reliable,
 }
-
-state_hash!(Seat {
-    slot,
-    team,
-    hero,
-    unit,
-    gold,
-    net_worth,
-    upgrades,
-    xp,
-    level,
-    respawn_left,
-    reincarnating_at,
-    fell,
-    stash,
-    courier,
-    courier_left,
-    item_clocks,
-    kills,
-    streak,
-    deaths,
-    assists,
-    last_hits,
-    denies,
-    hero_damage,
-    structure_damage,
-    teleport,
-    sighted,
-    created,
-    invulnerable,
-    hurt_by,
-    buyback,
-    respawn_spot
-}; 0xDB => { reliable_gold: 0, bkb_uses: 0 });
 
 impl crate::engine::StateHash for bota_proto::HeroUpgrades {
     fn state_hash(&self, fnv: &mut crate::engine::Fnv) {

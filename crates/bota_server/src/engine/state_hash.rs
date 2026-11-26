@@ -1,11 +1,12 @@
 //! What the world fingerprint is made of: a type that holds simulation state says field by field
 //! what of it goes in.
 //!
-//! A type implements [`StateHash`] next to where it is defined, with [`state_hash!`] for a plain
-//! struct (it names every field, so a field added later is a compile error until it is placed) or by
-//! hand for an enum or a type with something to leave out. What an implementation eats must tell any
-//! two values apart that the simulation tells apart; it eats a count before a collection and a flag
-//! before an optional value, so that no two values share a byte stream.
+//! A type of this crate derives [`StateHash`] and [`Specimen`] where it is defined (see `bota_derive`:
+//! every field goes in unless it says why not, so a field added later is never forgotten), or
+//! implements them by hand where its bytes are more than its fields. A type of another crate gets
+//! them from [`state_hash!`] in `game/hash.rs`. What an implementation eats must tell any two values
+//! apart that the simulation tells apart; it eats a count before a collection and a flag before an
+//! optional value, so that no two values share a byte stream.
 
 use std::collections::VecDeque;
 
@@ -29,9 +30,10 @@ pub trait Specimen: Sized {
     fn high() -> Self;
 }
 
-/// Implements [`StateHash`] (and, in tests, [`Specimen`]) for a struct, naming every field it holds,
-/// for a tuple struct of one field as `Name(0)`, or for an enum of unit variants as `Name as u8:`
-/// followed by two of its variants.
+/// Implements [`StateHash`] (and, in tests, [`Specimen`]) for a type of another crate, which cannot
+/// take this crate's derives: for a struct, naming every field it holds, for a tuple struct of one
+/// field as `Name(0)`, or for an enum of unit variants as `Name as u8:` followed by two of its
+/// variants. It eats the bytes the derives eat for the same shape.
 macro_rules! state_hash {
     ($ty:ident { $($field:ident),+ $(,)? }; $($tag:expr => { $($extra:ident: $default:expr),+ $(,)? });+ $(;)?) => {
         impl $crate::engine::StateHash for $ty {

@@ -19,7 +19,7 @@ use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind, Vec2,
 };
 
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, Dispel, DispelPower, InstantAttackSpec, Landed, PseudoRandom, Purpose,
     RemovalReason, UnitOrder, World, wire_id,
@@ -30,7 +30,7 @@ const MAX_PANGOLIER_HOPS: usize = 16;
 const MAX_PANGOLIER_ROLLS: usize = 16;
 const MAX_PANGOLIER_ROLLUPS: usize = 16;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct SwashbuckleState {
     pub caster: Entity,
     pub lvl: usize,
@@ -53,7 +53,7 @@ impl StateHash for SwashbuckleState {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct ShieldCrashHop {
     pub caster: Entity,
     pub lvl: usize,
@@ -74,7 +74,7 @@ impl StateHash for ShieldCrashHop {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Specimen)]
 pub struct GyroshellState {
     pub caster: Entity,
     pub lvl: usize,
@@ -95,7 +95,7 @@ impl StateHash for GyroshellState {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen, StateHash)]
 pub struct RollUpState {
     pub caster: Entity,
     pub ticks_left: u16,
@@ -105,18 +105,7 @@ pub struct RollUpState {
     pub roll_ticks: u16,
 }
 
-impl StateHash for RollUpState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        self.caster.state_hash(fnv);
-        self.ticks_left.state_hash(fnv);
-        self.swapped.state_hash(fnv);
-        self.cd_end_tick.state_hash(fnv);
-        self.rolling.state_hash(fnv);
-        self.roll_ticks.state_hash(fnv);
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct RollMotion {
     pub facing: Angle,
     pub bounce: Option<Angle>,
@@ -135,15 +124,9 @@ impl RollMotion {
     }
 }
 
-state_hash!(RollMotion {
-    facing,
-    bounce,
-    bounce_ticks,
-    ramp_ticks
-});
-
 /// Match-scoped Pangolier runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x32)]
 pub struct PangolierState {
     pub swashbuckles: Vec<SwashbuckleState>,
     pub hops: Vec<ShieldCrashHop>,
@@ -157,74 +140,6 @@ impl PangolierState {
             && self.hops.is_empty()
             && self.rolls.is_empty()
             && self.rollups.is_empty()
-    }
-}
-
-impl StateHash for PangolierState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.is_empty() {
-            return;
-        }
-        fnv.u8(0x32);
-        self.swashbuckles.state_hash(fnv);
-        self.hops.state_hash(fnv);
-        self.rolls.state_hash(fnv);
-        self.rollups.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for PangolierState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        let caster = Entity::high();
-        let start = Vec2::from_ints(512, 768);
-        let dest = Vec2::from_ints(712, 768);
-        let facing = Angle { brads: 1000 };
-        let motion = RollMotion {
-            facing,
-            bounce: Some(Angle { brads: 20_000 }),
-            bounce_ticks: 6,
-            ramp_ticks: 15,
-        };
-        Self {
-            swashbuckles: vec![SwashbuckleState {
-                caster,
-                lvl: 2,
-                dash_target: dest,
-                slash_dir: facing,
-                dashing: true,
-                strikes_left: 3,
-                next_strike_ticks: 2,
-            }],
-            hops: vec![ShieldCrashHop {
-                caster,
-                lvl: 2,
-                start,
-                dest,
-                elapsed: 3,
-                total: 10,
-            }],
-            rolls: vec![GyroshellState {
-                caster,
-                lvl: 1,
-                motion,
-                ticks_left: 200,
-                swapped: true,
-                cd_end_tick: 900,
-            }],
-            rollups: vec![RollUpState {
-                caster,
-                ticks_left: 30,
-                swapped: true,
-                cd_end_tick: 20,
-                rolling: Some(motion),
-                roll_ticks: 10,
-            }],
-        }
     }
 }
 

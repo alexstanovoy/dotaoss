@@ -14,10 +14,10 @@ use std::sync::Arc;
 use bota_core::rules;
 use bota_proto::{Team, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 
 /// One tree, whichever kind it is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub enum Tree {
     /// One of the map's own, by its place in the map's list.
     Rooted(usize),
@@ -54,7 +54,7 @@ pub struct Forest {
 }
 
 /// The forest as one side last saw it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
 pub struct KnownForest {
     /// The map's trees it saw down and has not seen stand again, by index,
     /// ascending.
@@ -368,8 +368,6 @@ impl crate::engine::Specimen for Planted {
         }
     }
 }
-
-state_hash!(KnownForest { down, planted });
 
 /// The map's own trees stand where the map has them, whatever happens, so their places are left out.
 impl StateHash for Forest {

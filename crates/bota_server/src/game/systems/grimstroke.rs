@@ -21,7 +21,7 @@ use bota_proto::{
 };
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{
     Dispel, DispelPower, Entity, Landed, RemovalReason, UnitCast, UnitOrder, World, wire_id,
 };
@@ -31,7 +31,7 @@ const MAX_PHANTOMS_PER_OWNER: usize = 4;
 const MAX_PORTRAITS_PER_OWNER: usize = 2;
 
 /// Active Stroke of Fate linear wave with per-unit escalating Magical damage.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct StrokeWave {
     pub owner: Entity,
     pub team: Team,
@@ -56,32 +56,8 @@ pub struct StrokeWave {
     pub hit: Vec<Entity>,
 }
 
-state_hash!(StrokeWave {
-    owner,
-    team,
-    pos,
-    origin,
-    curve,
-    vision_ticks,
-    dir,
-    speed_per_tick,
-    distance_left,
-    total_distance,
-    start_radius,
-    end_radius,
-    base_damage,
-    bonus_hero,
-    bonus_creep,
-    slow_pct,
-    slow_ticks,
-    damage_amp_bp,
-    heroes_hit,
-    creeps_hit,
-    hit
-});
-
 /// Active Phantom's Embrace flying or latched phantom.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct EmbracePhantom {
     pub owner: Entity,
     pub phantom: Entity,
@@ -93,18 +69,7 @@ pub struct EmbracePhantom {
     pub damage_amp_bp: i32,
 }
 
-state_hash!(EmbracePhantom {
-    owner,
-    phantom,
-    target,
-    level,
-    phase,
-    ticks_left,
-    next_tick_in,
-    damage_amp_bp
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub enum PhantomPhase {
     Outbound,
     Latched,
@@ -124,19 +89,8 @@ impl StateHash for PhantomPhase {
     }
 }
 
-#[cfg(test)]
-impl crate::engine::Specimen for PhantomPhase {
-    fn low() -> Self {
-        Self::Outbound
-    }
-
-    fn high() -> Self {
-        Self::Returning { refresh: true }
-    }
-}
-
 /// Active Ink Swell buff ticking periodic tendrils and charging its expiry burst.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct InkSwellState {
     pub caster: Entity,
     pub target: Entity,
@@ -147,18 +101,8 @@ pub struct InkSwellState {
     pub damage_amp_bp: i32,
 }
 
-state_hash!(InkSwellState {
-    caster,
-    target,
-    level,
-    remaining_ticks,
-    next_tick_in,
-    charge_ticks,
-    damage_amp_bp
-});
-
 /// Active Soulbind tether linking two enemy heroes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SoulbindPair {
     pub caster: Entity,
     pub primary: Entity,
@@ -168,23 +112,12 @@ pub struct SoulbindPair {
     pub bonus_reflect_pct: i32,
 }
 
-state_hash!(SoulbindPair {
-    caster,
-    primary,
-    secondary,
-    level,
-    remaining_ticks,
-    bonus_reflect_pct
-});
-
 /// Active Dark Portrait illusion record for per-owner cap enforcement and teardown.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DarkPortraitRecord {
     pub owner: Entity,
     pub illusion: Entity,
 }
-
-state_hash!(DarkPortraitRecord { owner, illusion });
 
 /// Match-scoped Grimstroke runtime state. Emits zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -222,77 +155,6 @@ impl StateHash for GrimstrokeState {
         self.swells.state_hash(fnv);
         self.soulbinds.state_hash(fnv);
         self.portraits.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for GrimstrokeState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        let caster = Entity::high();
-        let target = Entity::low();
-        Self {
-            strokes: vec![StrokeWave {
-                owner: caster,
-                team: Team::Dire,
-                pos: Vec2::from_ints(11, 22),
-                origin: Vec2::ZERO,
-                curve: Fixed::ONE,
-                vision_ticks: 60,
-                dir: Vec2::from_ints(1, 0),
-                speed_per_tick: Fixed::from_int(60),
-                distance_left: Fixed::from_int(900),
-                total_distance: Fixed::from_int(1400),
-                start_radius: 120,
-                end_radius: 160,
-                base_damage: 260,
-                bonus_hero: 80,
-                bonus_creep: 40,
-                slow_pct: 80,
-                slow_ticks: 52,
-                damage_amp_bp: 12500,
-                heroes_hit: 1,
-                creeps_hit: 1,
-                hit: vec![target],
-            }],
-            phantoms: vec![EmbracePhantom {
-                owner: caster,
-                phantom: target,
-                target: caster,
-                level: 2,
-                phase: PhantomPhase::Returning { refresh: true },
-                ticks_left: 5,
-                next_tick_in: 1,
-                damage_amp_bp: 12500,
-            }],
-            swells: vec![InkSwellState {
-                caster,
-                target,
-                level: 3,
-                remaining_ticks: 25,
-                next_tick_in: 4,
-                charge_ticks: 24,
-                damage_amp_bp: 10000,
-            }],
-            soulbinds: vec![SoulbindPair {
-                caster,
-                primary: target,
-                secondary: Some(caster),
-                level: 2,
-                remaining_ticks: 180,
-                bonus_reflect_pct: 25,
-            }],
-            portraits: vec![DarkPortraitRecord {
-                owner: caster,
-                illusion: target,
-            }],
-            duplicating_soulbind: false,
-            soulbind_bonus_amp_bp: 0,
-            reflected_dark_portrait: false,
-        }
     }
 }
 
@@ -1302,6 +1164,77 @@ impl World {
                 self.grimstroke.soulbinds[index].secondary = None;
                 self.clear_soulbind(pair);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+impl crate::engine::Specimen for GrimstrokeState {
+    fn low() -> Self {
+        Self::default()
+    }
+
+    fn high() -> Self {
+        let caster = Entity::high();
+        let target = Entity::low();
+        Self {
+            strokes: vec![StrokeWave {
+                owner: caster,
+                team: Team::Dire,
+                pos: Vec2::from_ints(11, 22),
+                origin: Vec2::ZERO,
+                curve: Fixed::ONE,
+                vision_ticks: 60,
+                dir: Vec2::from_ints(1, 0),
+                speed_per_tick: Fixed::from_int(60),
+                distance_left: Fixed::from_int(900),
+                total_distance: Fixed::from_int(1400),
+                start_radius: 120,
+                end_radius: 160,
+                base_damage: 260,
+                bonus_hero: 80,
+                bonus_creep: 40,
+                slow_pct: 80,
+                slow_ticks: 52,
+                damage_amp_bp: 12500,
+                heroes_hit: 1,
+                creeps_hit: 1,
+                hit: vec![target],
+            }],
+            phantoms: vec![EmbracePhantom {
+                owner: caster,
+                phantom: target,
+                target: caster,
+                level: 2,
+                phase: PhantomPhase::Returning { refresh: true },
+                ticks_left: 5,
+                next_tick_in: 1,
+                damage_amp_bp: 12500,
+            }],
+            swells: vec![InkSwellState {
+                caster,
+                target,
+                level: 3,
+                remaining_ticks: 25,
+                next_tick_in: 4,
+                charge_ticks: 24,
+                damage_amp_bp: 10000,
+            }],
+            soulbinds: vec![SoulbindPair {
+                caster,
+                primary: target,
+                secondary: Some(caster),
+                level: 2,
+                remaining_ticks: 180,
+                bonus_reflect_pct: 25,
+            }],
+            portraits: vec![DarkPortraitRecord {
+                owner: caster,
+                illusion: target,
+            }],
+            duplicating_soulbind: false,
+            soulbind_bonus_amp_bp: 0,
+            reflected_dark_portrait: false,
         }
     }
 }

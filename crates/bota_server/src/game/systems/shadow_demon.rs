@@ -14,7 +14,7 @@ use bota_proto::{
 };
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, Dispel, DispelPower, Landed, LinearWave, Modifier, RemovalReason, World,
 };
@@ -29,21 +29,15 @@ pub const MAX_POISON_TRACKS: usize = 64;
 pub const MAX_DEMONIC_PURGES: usize = 32;
 
 /// Per-unit ability charge tracker (used for L25L Disruption and Scepter Demonic Purge/Cleanse).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ShadowDemonCharges {
     pub unit: Entity,
     pub charges: u8,
     pub restore_ticks: u16,
 }
 
-state_hash!(ShadowDemonCharges {
-    unit,
-    charges,
-    restore_ticks
-});
-
 /// Active Disruption banishment waiting to spawn 2 illusions on expiry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DisruptionEntry {
     pub caster: Entity,
     pub target: Entity,
@@ -51,15 +45,8 @@ pub struct DisruptionEntry {
     pub active: bool,
 }
 
-state_hash!(DisruptionEntry {
-    caster,
-    target,
-    level,
-    active
-});
-
 /// Active Disseminate damage-sharing link on a unit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DisseminateLink {
     pub caster: Entity,
     pub target: Entity,
@@ -67,15 +54,8 @@ pub struct DisseminateLink {
     pub radius: i32,
 }
 
-state_hash!(DisseminateLink {
-    caster,
-    target,
-    reflect_pct,
-    radius
-});
-
 /// Active Shadow Poison stack state on a victim for exponential burst detonation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ShadowPoisonTrack {
     pub caster: Entity,
     pub victim: Entity,
@@ -85,17 +65,8 @@ pub struct ShadowPoisonTrack {
     pub max_multiply_stacks: u8,
 }
 
-state_hash!(ShadowPoisonTrack {
-    caster,
-    victim,
-    stacks,
-    stack_damage,
-    bonus_stack_damage,
-    max_multiply_stacks
-});
-
 /// Active Demonic Purge (enemy) or Demonic Cleanse (ally) instance.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DemonicPurgeEntry {
     pub caster: Entity,
     pub target: Entity,
@@ -108,19 +79,6 @@ pub struct DemonicPurgeEntry {
     pub applies_break: bool,
     pub apply_poison: bool,
 }
-
-state_hash!(DemonicPurgeEntry {
-    caster,
-    target,
-    is_cleanse,
-    total_ticks,
-    ticks_left,
-    end_amount,
-    max_slow,
-    min_slow,
-    applies_break,
-    apply_poison
-});
 
 impl DemonicPurgeEntry {
     fn effect(self) -> Ef {
@@ -166,7 +124,8 @@ impl DemonicPurgeEntry {
 }
 
 /// Match-scoped Shadow Demon runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x6c)]
 pub struct ShadowDemonState {
     pub disruptions: Vec<DisruptionEntry>,
     pub disruption_charges: Vec<ShadowDemonCharges>,
@@ -174,50 +133,6 @@ pub struct ShadowDemonState {
     pub poison_tracks: Vec<ShadowPoisonTrack>,
     pub purges: Vec<DemonicPurgeEntry>,
     pub purge_charges: Vec<ShadowDemonCharges>,
-}
-
-impl StateHash for ShadowDemonState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.disruptions.is_empty()
-            && self.disruption_charges.is_empty()
-            && self.disseminates.is_empty()
-            && self.poison_tracks.is_empty()
-            && self.purges.is_empty()
-            && self.purge_charges.is_empty()
-        {
-            return;
-        }
-        fnv.u8(0x6c);
-        self.disruptions.state_hash(fnv);
-        self.disruption_charges.state_hash(fnv);
-        self.disseminates.state_hash(fnv);
-        self.poison_tracks.state_hash(fnv);
-        self.purges.state_hash(fnv);
-        self.purge_charges.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for ShadowDemonState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            disruptions: vec![DisruptionEntry {
-                caster: crate::engine::Specimen::low(),
-                target: crate::engine::Specimen::high(),
-                level: 2,
-                active: true,
-            }],
-            disruption_charges: Vec::new(),
-            disseminates: Vec::new(),
-            poison_tracks: Vec::new(),
-            purges: Vec::new(),
-            purge_charges: Vec::new(),
-        }
-    }
 }
 
 fn spend_charge(

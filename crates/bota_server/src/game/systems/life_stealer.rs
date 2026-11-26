@@ -9,7 +9,7 @@ use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind, Vec2,
 };
 
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     ActionState, Dispel, DispelPower, Errand, InstantAttackSpec, Landed, RemovalReason, UnitOrder,
     World,
@@ -28,7 +28,7 @@ fn is_creep_unit(kind: UnitKind) -> bool {
     )
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct InfestLink {
     pub caster: Entity,
     pub host: Entity,
@@ -41,43 +41,11 @@ pub struct InfestLink {
     pub drain_timer: u8,
 }
 
-state_hash!(InfestLink {
-    caster,
-    host,
-    entry_pos,
-    level,
-    is_enemy_hero,
-    remaining_ticks,
-    attack_timer,
-    regen_timer,
-    drain_timer
-});
-
 /// Match-scoped Lifestealer runtime state; contributes zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x87)]
 pub struct LifeStealerState {
     pub infests: Vec<InfestLink>,
-}
-
-impl StateHash for LifeStealerState {
-    fn state_hash(&self, h: &mut Fnv) {
-        if !self.infests.is_empty() {
-            h.u8(0x87);
-            self.infests.state_hash(h);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for LifeStealerState {
-    fn low() -> Self {
-        Self::default()
-    }
-    fn high() -> Self {
-        Self {
-            infests: vec![crate::engine::Specimen::high()],
-        }
-    }
 }
 
 impl World {

@@ -15,7 +15,7 @@ use bota_proto::{
 
 use super::ground_wave::unit_dir_milli;
 use super::strike::InstantAttackSpec;
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, Dispel, DispelPower, Purpose, RemovalReason, TrackingProjectile, World, wire_id,
 };
@@ -27,7 +27,7 @@ const MAX_REVENANT_COOLDOWNS: usize = 32;
 const REVENANT_HIT_COOLDOWN_TICKS: u16 = 45; // 1.5s per revenant per target
 
 /// Per-unit ability charge tracker (used for Muerta L25L Dead Shot and Shard Spectral Slug).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct MuertaCharge {
     pub unit: Entity,
     pub ability: Ab,
@@ -35,15 +35,8 @@ pub struct MuertaCharge {
     pub restore_ticks: u16,
 }
 
-state_hash!(MuertaCharge {
-    unit,
-    ability,
-    charges,
-    restore_ticks
-});
-
 /// Active Dead Shot ricochet wave travelling after primary impact.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DeadShotRicochet {
     pub owner: Entity,
     pub team: Team,
@@ -63,37 +56,16 @@ pub struct DeadShotRicochet {
     pub hit: Vec<Entity>,
 }
 
-state_hash!(DeadShotRicochet {
-    owner,
-    team,
-    primary,
-    pos,
-    dir_x_milli,
-    dir_y_milli,
-    speed_per_tick,
-    distance_left,
-    total_distance,
-    start_radius,
-    end_radius,
-    damage,
-    damage_amp_bp,
-    fear_ticks,
-    pierces_heroes,
-    hit
-});
-
 /// Per-(revenant_idx, target) remaining hit immunity ticks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct RevenantHitCd {
     pub rev: u8,
     pub unit: Entity,
     pub ticks: u16,
 }
 
-state_hash!(RevenantHitCd { rev, unit, ticks });
-
 /// Active The Calling zone with orbiting silencing revenants.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct CallingZone {
     pub owner: Entity,
     pub team: Team,
@@ -118,36 +90,15 @@ pub struct CallingZone {
     pub hit_cd: Vec<RevenantHitCd>,
 }
 
-state_hash!(CallingZone {
-    owner,
-    team,
-    center,
-    orbit_radius,
-    hit_radius,
-    num_revenants,
-    damage,
-    damage_amp_bp,
-    slow_pct,
-    silence_ticks,
-    remaining_ticks,
-    angle_brads,
-    omega_milli_brads,
-    omega_max_milli_brads,
-    accel_milli_brads,
-    hit_cd
-});
-
 /// Recorded cast level for an in-flight Dead Shot projectile (preserved across Lotus Orb reflection).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DeadShotCastLevel {
     pub missile: Entity,
     pub level: u8,
 }
 
-state_hash!(DeadShotCastLevel { missile, level });
-
 /// Match-scoped Muerta runtime state; emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct MuertaState {
     pub charges: Vec<MuertaCharge>,
     pub ricochets: Vec<DeadShotRicochet>,
@@ -172,28 +123,6 @@ impl StateHash for MuertaState {
         self.calling_zones.state_hash(h);
         self.dead_shot_levels.state_hash(h);
         self.in_gunslinger.state_hash(h);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for MuertaState {
-    fn low() -> Self {
-        Self {
-            charges: vec![crate::engine::Specimen::low()],
-            ricochets: Vec::new(),
-            calling_zones: Vec::new(),
-            dead_shot_levels: Vec::new(),
-            in_gunslinger: false,
-        }
-    }
-    fn high() -> Self {
-        Self {
-            charges: vec![crate::engine::Specimen::high()],
-            ricochets: Vec::new(),
-            calling_zones: Vec::new(),
-            dead_shot_levels: Vec::new(),
-            in_gunslinger: false,
-        }
     }
 }
 

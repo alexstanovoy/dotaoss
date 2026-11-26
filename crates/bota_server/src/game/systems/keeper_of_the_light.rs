@@ -18,7 +18,7 @@ use bota_proto::{
 };
 
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{CooldownAdjust, MAX_WAVE_STRUCK, World};
 
 const MAX_KOTL_RECORDS: usize = 32;
@@ -36,7 +36,7 @@ const WISP_HYPNOSIS: ModifierKind = ModifierKind::StatMod {
     stackable: false,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct IlluminateCharge {
     pub caster: Entity,
     pub side: Team,
@@ -50,20 +50,7 @@ pub struct IlluminateCharge {
     pub heal_pct: u16,
 }
 
-state_hash!(IlluminateCharge {
-    caster,
-    side,
-    origin,
-    dir_x_milli,
-    dir_y_milli,
-    level,
-    elapsed_ticks,
-    max_ticks,
-    is_ghost,
-    heal_pct
-});
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct IlluminateWave {
     pub caster: Entity,
     pub side: Team,
@@ -82,25 +69,7 @@ pub struct IlluminateWave {
     pub struck: Vec<Entity>,
 }
 
-state_hash!(IlluminateWave {
-    caster,
-    side,
-    origin,
-    dir_x_milli,
-    dir_y_milli,
-    traveled,
-    max_distance,
-    speed_per_tick,
-    radius,
-    damage,
-    heal,
-    amp_bp,
-    vision_radius,
-    vision_ticks,
-    struck
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BlindingKnockback {
     pub caster: Entity,
     pub victim: Entity,
@@ -108,14 +77,7 @@ pub struct BlindingKnockback {
     pub ticks_left: u16,
 }
 
-state_hash!(BlindingKnockback {
-    caster,
-    victim,
-    remaining,
-    ticks_left
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SolarBindTrack {
     pub victim: Entity,
     pub caster: Entity,
@@ -124,15 +86,7 @@ pub struct SolarBindTrack {
     pub slow_per_100: i16,
 }
 
-state_hash!(SolarBindTrack {
-    victim,
-    caster,
-    last_pos,
-    moved,
-    slow_per_100
-});
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct WillOWispBeacon {
     pub caster: Entity,
     pub beacon: Entity,
@@ -149,37 +103,16 @@ pub struct WillOWispBeacon {
     pub targets: Vec<Entity>,
 }
 
-state_hash!(WillOWispBeacon {
-    caster,
-    beacon,
-    pos,
-    side,
-    pulses_left,
-    on,
-    phase_ticks,
-    on_ticks,
-    off_ticks,
-    radius,
-    damage,
-    pull_step,
-    targets
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BrightSpeedTrack {
     pub unit: Entity,
     pub last_pos: Vec2,
     pub moved_accum: Fixed,
 }
 
-state_hash!(BrightSpeedTrack {
-    unit,
-    last_pos,
-    moved_accum
-});
-
 /// Match-scoped Keeper of the Light runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x58)]
 pub struct KotlState {
     pub charges: Vec<IlluminateCharge>,
     pub waves: Vec<IlluminateWave>,
@@ -187,45 +120,6 @@ pub struct KotlState {
     pub solar_binds: Vec<SolarBindTrack>,
     pub wisps: Vec<WillOWispBeacon>,
     pub bright_tracks: Vec<BrightSpeedTrack>,
-}
-
-impl StateHash for KotlState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.charges.is_empty()
-            && self.waves.is_empty()
-            && self.knockbacks.is_empty()
-            && self.solar_binds.is_empty()
-            && self.wisps.is_empty()
-            && self.bright_tracks.is_empty()
-        {
-            return;
-        }
-        fnv.u8(0x58);
-        self.charges.state_hash(fnv);
-        self.waves.state_hash(fnv);
-        self.knockbacks.state_hash(fnv);
-        self.solar_binds.state_hash(fnv);
-        self.wisps.state_hash(fnv);
-        self.bright_tracks.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for KotlState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            charges: vec![crate::engine::Specimen::high()],
-            waves: vec![crate::engine::Specimen::high()],
-            knockbacks: vec![crate::engine::Specimen::high()],
-            solar_binds: vec![crate::engine::Specimen::high()],
-            wisps: vec![crate::engine::Specimen::high()],
-            bright_tracks: vec![crate::engine::Specimen::high()],
-        }
-    }
 }
 
 #[inline]

@@ -21,7 +21,7 @@ use bota_proto::{
     Team, UnitKind, Vec2,
 };
 
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{CooldownAdjust, Def, Modifier, Purpose, RemovalReason, World};
 
 const COG_COUNT: usize = 8;
@@ -29,19 +29,13 @@ const MAX_COGS_PER_OWNER: usize = 16;
 pub(crate) const MAX_ROCKET_FLARES: usize = 128;
 const OVERCLOCKED_ROCKET_OFFSETS: [u16; 2] = [16_384, 49_152];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BatteryAssaultState {
     pub unit: Entity,
     pub level: u8,
     pub next_pulse_in: u16,
 }
-state_hash!(BatteryAssaultState {
-    unit,
-    level,
-    next_pulse_in
-});
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct CogRing {
     pub owner: Entity,
     pub center: Vec2,
@@ -56,34 +50,13 @@ pub struct CogRing {
     pub cogs: Vec<Cog>,
     pub level: u8,
 }
-state_hash!(CogRing {
-    owner,
-    center,
-    radius,
-    trigger_dist,
-    damage,
-    mana_burn,
-    mana_burn_dmg_pct,
-    push_len,
-    push_ticks,
-    damage_amp_bp,
-    cogs,
-    level
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Cog {
     pub unit: Entity,
     pub armed: bool,
     pub destination: Option<Vec2>,
 }
-state_hash!(Cog {
-    unit,
-    armed,
-    destination
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct RocketProjectile {
     pub owner: Entity,
     pub team: Team,
@@ -103,27 +76,7 @@ pub struct RocketProjectile {
     pub vision_at: u32,
     pub damage_amp_bp: i32,
 }
-state_hash!(RocketProjectile {
-    owner,
-    team,
-    pos,
-    target,
-    speed_per_tick,
-    radius,
-    damage,
-    slow_pct,
-    slow_ticks,
-    vision_ticks,
-    flight_vision_radius,
-    flight_vision_ticks,
-    flight_vision_interval,
-    true_sight,
-    launch_at,
-    vision_at,
-    damage_amp_bp
-});
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct HookshotState {
     pub caster: Entity,
     pub team: Team,
@@ -140,61 +93,14 @@ pub struct HookshotState {
     pub hit: Vec<Entity>,
     pub pull_until: u32,
 }
-state_hash!(HookshotState {
-    caster,
-    team,
-    pos,
-    dir,
-    speed_per_tick,
-    dist_left,
-    latch_radius,
-    stun_radius,
-    stun_ticks,
-    damage,
-    damage_amp_bp,
-    latched,
-    hit,
-    pull_until
-});
-
 /// Runtime state for Clockwerk; emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x7d)]
 pub struct RattletrapState {
     pub battery: Vec<BatteryAssaultState>,
     pub cog_rings: Vec<CogRing>,
     pub rockets: Vec<RocketProjectile>,
     pub hooks: Vec<HookshotState>,
-}
-
-impl StateHash for RattletrapState {
-    fn state_hash(&self, h: &mut Fnv) {
-        if !self.battery.is_empty()
-            || !self.cog_rings.is_empty()
-            || !self.rockets.is_empty()
-            || !self.hooks.is_empty()
-        {
-            h.u8(0x7d);
-            self.battery.state_hash(h);
-            self.cog_rings.state_hash(h);
-            self.rockets.state_hash(h);
-            self.hooks.state_hash(h);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for RattletrapState {
-    fn low() -> Self {
-        Self::default()
-    }
-    fn high() -> Self {
-        Self {
-            battery: vec![crate::engine::Specimen::high()],
-            cog_rings: vec![crate::engine::Specimen::high()],
-            rockets: vec![crate::engine::Specimen::high()],
-            hooks: vec![crate::engine::Specimen::high()],
-        }
-    }
 }
 
 impl World {

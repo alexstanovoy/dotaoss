@@ -18,7 +18,7 @@ use bota_proto::{
     Team, UnitKind, Vec2,
 };
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::{
     Entity, InstantAttackSpec, Landed, PseudoRandom, Purpose, RemovalReason, World, wire_id,
 };
@@ -43,17 +43,15 @@ const MAX_TIME_LOCK_CHAIN_DEPTH: u8 = 4;
 const MAX_CHRONOSPHERES: usize = 8;
 
 /// One damage instance recorded for Time Walk backtracking.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TimeWalkDamage {
     pub unit: Entity,
     pub tick: u32,
     pub amount: i32,
 }
 
-state_hash!(TimeWalkDamage { unit, tick, amount });
-
 /// An in-flight Time Walk or Reverse Time Walk invulnerable dash.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TimeWalkDash {
     pub unit: Entity,
     pub origin: Vec2,
@@ -64,46 +62,24 @@ pub struct TimeWalkDash {
     pub reverse: bool,
 }
 
-state_hash!(TimeWalkDash {
-    unit,
-    origin,
-    dest,
-    speed_per_tick,
-    scepter_aoe,
-    grant_reverse,
-    reverse
-});
-
 /// Stored origin for casting Scepter Reverse Time Walk within the return window.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ReverseTimeWalkAnchor {
     pub unit: Entity,
     pub origin: Vec2,
     pub expires_tick: u32,
 }
 
-state_hash!(ReverseTimeWalkAnchor {
-    unit,
-    origin,
-    expires_tick
-});
-
 /// Per-unit cooldown recovery slowdown tracker for Time Dilation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TimeDilationTracker {
     unit: Entity,
     params: TimeDilationParams,
     accum: u16,
 }
 
-state_hash!(TimeDilationTracker {
-    unit,
-    params,
-    accum
-});
-
 /// Pending delayed instant attack triggered by a Time Lock bash.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DelayedTimeLock {
     pub attacker: Entity,
     pub target: Entity,
@@ -111,15 +87,8 @@ pub struct DelayedTimeLock {
     pub depth: u8,
 }
 
-state_hash!(DelayedTimeLock {
-    attacker,
-    target,
-    trigger_tick,
-    depth
-});
-
 /// Active Chronosphere dome freezing all non-exempt units and hastening the caster.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ChronosphereDome {
     pub caster: Entity,
     pub owner_slot: Option<SlotId>,
@@ -131,19 +100,9 @@ pub struct ChronosphereDome {
     pub expires_tick: u32,
 }
 
-state_hash!(ChronosphereDome {
-    caster,
-    owner_slot,
-    team,
-    center,
-    radius,
-    vision_radius,
-    bonus_as,
-    expires_tick
-});
-
 /// Match-scoped Faceless Void runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x71)]
 pub struct FacelessVoidState {
     pub damage_history: Vec<TimeWalkDamage>,
     pub dashes: Vec<TimeWalkDash>,
@@ -164,80 +123,7 @@ impl FacelessVoidState {
     }
 }
 
-impl StateHash for FacelessVoidState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.is_empty() {
-            return;
-        }
-        fnv.u8(0x71);
-        self.damage_history.state_hash(fnv);
-        self.dashes.state_hash(fnv);
-        self.reverse_anchors.state_hash(fnv);
-        self.dilations.state_hash(fnv);
-        self.delayed_locks.state_hash(fnv);
-        self.chronospheres.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for FacelessVoidState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            damage_history: vec![TimeWalkDamage {
-                unit: crate::engine::Specimen::high(),
-                tick: 10,
-                amount: 120,
-            }],
-            dashes: vec![TimeWalkDash {
-                unit: crate::engine::Specimen::high(),
-                origin: Vec2::from_ints(100, 100),
-                dest: Vec2::from_ints(700, 100),
-                speed_per_tick: Fixed::from_int(100),
-                scepter_aoe: 325,
-                grant_reverse: true,
-                reverse: false,
-            }],
-            reverse_anchors: vec![ReverseTimeWalkAnchor {
-                unit: crate::engine::Specimen::high(),
-                origin: Vec2::from_ints(100, 100),
-                expires_tick: 60,
-            }],
-            dilations: vec![TimeDilationTracker {
-                unit: crate::engine::Specimen::low(),
-                params: TimeDilationParams {
-                    dur: 180,
-                    ms_slow_per: 7,
-                    as_slow_per: 7,
-                    cd_slow_pct: 60,
-                    dps_per: 12,
-                },
-                accum: 40,
-            }],
-            delayed_locks: vec![DelayedTimeLock {
-                attacker: crate::engine::Specimen::high(),
-                target: crate::engine::Specimen::low(),
-                trigger_tick: 22,
-                depth: 1,
-            }],
-            chronospheres: vec![ChronosphereDome {
-                caster: crate::engine::Specimen::high(),
-                owner_slot: Some(SlotId(0)),
-                team: Team::Radiant,
-                center: Vec2::from_ints(500, 500),
-                radius: 500,
-                vision_radius: 475,
-                bonus_as: 80,
-                expires_tick: 150,
-            }],
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 struct TimeDilationParams {
     dur: u32,
     ms_slow_per: i32,
@@ -245,14 +131,6 @@ struct TimeDilationParams {
     cd_slow_pct: u8,
     dps_per: i32,
 }
-
-state_hash!(TimeDilationParams {
-    dur,
-    ms_slow_per,
-    as_slow_per,
-    cd_slow_pct,
-    dps_per
-});
 
 impl TimeDilationParams {
     fn delta(self, stacks: i32) -> StatDelta {

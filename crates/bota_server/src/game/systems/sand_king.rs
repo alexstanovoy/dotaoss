@@ -11,7 +11,7 @@ use bota_core::{
 };
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, Hit, InstantAttackSpec, RemovalReason, World};
 
 const MAX_SAND_STORMS: usize = 16;
@@ -20,7 +20,7 @@ const MAX_SHARD_TIMERS: usize = 16;
 const MAX_BURROWSTRIKE_TRAILS: usize = 16;
 const STINGER_ITEM_POTENCY: ItemPotency = ItemPotency::from_percent(60);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 struct BurrowstrikeTrail {
     caster: Entity,
     team: Team,
@@ -32,18 +32,7 @@ struct BurrowstrikeTrail {
     pulse_tick: u32,
 }
 
-state_hash!(BurrowstrikeTrail {
-    caster,
-    team,
-    from,
-    to,
-    radius,
-    damage_pct,
-    stinger_level,
-    pulse_tick
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ActiveSandStorm {
     pub owner: Entity,
     pub team: Team,
@@ -61,24 +50,7 @@ pub struct ActiveSandStorm {
     pub blind_pct: i16,
 }
 
-state_hash!(ActiveSandStorm {
-    owner,
-    team,
-    center,
-    radius,
-    dps,
-    damage_amp_bp,
-    tick_rate,
-    next_beat_in,
-    remaining_ticks,
-    fade_delay,
-    fade_left,
-    invisible,
-    slow_pct,
-    blind_pct
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ActiveEpicenter {
     pub owner: Entity,
     pub team: Team,
@@ -96,74 +68,20 @@ pub struct ActiveEpicenter {
     pub slow_ticks: u32,
 }
 
-state_hash!(ActiveEpicenter {
-    owner,
-    team,
-    level_idx,
-    pulses_total,
-    pulses_done,
-    total_ticks,
-    elapsed_ticks,
-    damage,
-    damage_amp_bp,
-    base_radius,
-    radius_inc,
-    slow_ms,
-    slow_as,
-    slow_ticks
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct EpicenterShardTimer {
     pub owner: Entity,
     pub next_in: u16,
 }
 
-state_hash!(EpicenterShardTimer { owner, next_in });
-
 /// Match-scoped Sand King runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x93)]
 pub struct SandKingState {
     pub storms: Vec<ActiveSandStorm>,
     pub epicenters: Vec<ActiveEpicenter>,
     pub shard_timers: Vec<EpicenterShardTimer>,
     trails: Vec<BurrowstrikeTrail>,
-}
-
-impl StateHash for SandKingState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.storms.is_empty()
-            && self.epicenters.is_empty()
-            && self.shard_timers.is_empty()
-            && self.trails.is_empty()
-        {
-            return;
-        }
-        fnv.u8(0x93);
-        self.storms.state_hash(fnv);
-        self.epicenters.state_hash(fnv);
-        self.shard_timers.state_hash(fnv);
-        self.trails.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for SandKingState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            storms: Vec::new(),
-            epicenters: Vec::new(),
-            trails: Vec::new(),
-            shard_timers: vec![EpicenterShardTimer {
-                owner: crate::engine::Specimen::high(),
-                next_in: 90,
-            }],
-        }
-    }
 }
 
 impl World {

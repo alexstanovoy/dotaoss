@@ -18,7 +18,7 @@ use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind, Vec2,
 };
 
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{Dispel, DispelPower, RemovalReason, UnitOrder, World};
 
 const MAX_DIVE_HITS: usize = 256;
@@ -29,7 +29,7 @@ const MAX_PHOENIX_SPIRIT_PROJS: usize = 64;
 const MAX_PHOENIX_RAYS: usize = 16;
 const MAX_PHOENIX_NOVAS: usize = 16;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Specimen)]
 pub struct IcarusDiveState {
     pub caster: Entity,
     pub lvl: usize,
@@ -58,7 +58,7 @@ impl StateHash for IcarusDiveState {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct FireSpiritBuff {
     pub caster: Entity,
     pub lvl: usize,
@@ -79,7 +79,7 @@ impl StateHash for FireSpiritBuff {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct FireSpiritProjectile {
     pub caster: Entity,
     pub lvl: usize,
@@ -98,7 +98,7 @@ impl StateHash for FireSpiritProjectile {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct SunRayState {
     pub caster: Entity,
     pub lvl: usize,
@@ -127,7 +127,7 @@ impl StateHash for SunRayState {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct SupernovaState {
     pub caster: Entity,
     pub ally: Option<Entity>,
@@ -140,18 +140,12 @@ pub struct SupernovaState {
     pub killer: Option<Entity>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DyingLightSnapshot {
     pub missing_hp: Fixed,
     pub regen_per_tick: Fixed,
     pub since: u32,
 }
-
-state_hash!(DyingLightSnapshot {
-    missing_hp,
-    regen_per_tick,
-    since
-});
 
 impl StateHash for SupernovaState {
     fn state_hash(&self, fnv: &mut Fnv) {
@@ -168,7 +162,8 @@ impl StateHash for SupernovaState {
 }
 
 /// Match-scoped Phoenix runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x31)]
 pub struct PhoenixState {
     pub dives: Vec<IcarusDiveState>,
     pub spirits: Vec<FireSpiritBuff>,
@@ -184,88 +179,6 @@ impl PhoenixState {
             && self.projectiles.is_empty()
             && self.rays.is_empty()
             && self.novas.is_empty()
-    }
-}
-
-impl StateHash for PhoenixState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.is_empty() {
-            return;
-        }
-        fnv.u8(0x31);
-        self.dives.state_hash(fnv);
-        self.spirits.state_hash(fnv);
-        self.projectiles.state_hash(fnv);
-        self.rays.state_hash(fnv);
-        self.novas.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for PhoenixState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        let caster = Entity::high();
-        let pos = Vec2::from_ints(500, 700);
-        Self {
-            dives: vec![IcarusDiveState {
-                caster,
-                lvl: 1,
-                origin: pos,
-                axis: Vec2::from_ints(100, 0),
-                perp: Vec2::from_ints(0, 50),
-                elapsed: 3,
-                total: 60,
-                swapped: true,
-                cd_end_tick: 300,
-                hit: vec![Entity::low()],
-            }],
-            spirits: vec![FireSpiritBuff {
-                caster,
-                lvl: 1,
-                charges: 2,
-                ticks_left: 40,
-                swapped: true,
-                cd_end_tick: 500,
-            }],
-            projectiles: vec![FireSpiritProjectile {
-                caster,
-                lvl: 1,
-                pos,
-                target: Vec2::from_ints(510, 700),
-                speed_per_tick: Fixed::ONE,
-            }],
-            rays: vec![SunRayState {
-                caster,
-                lvl: 2,
-                facing: Angle { brads: 1200 },
-                moving: true,
-                moved: true,
-                elapsed: 12,
-                total: 180,
-                tick_acc: 2,
-                swapped: true,
-                cd_end_tick: 900,
-            }],
-            novas: vec![SupernovaState {
-                caster,
-                ally: Some(Entity::low()),
-                sun: Entity::low(),
-                lvl: 1,
-                ticks_left: 12,
-                pulse_acc: 3,
-                pos,
-                dying_light: Some(DyingLightSnapshot {
-                    missing_hp: Fixed::from_int(250),
-                    regen_per_tick: Fixed::from_ratio(1, 3),
-                    since: 15,
-                }),
-                killer: Some(Entity::high()),
-            }],
-        }
     }
 }
 

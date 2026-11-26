@@ -16,7 +16,7 @@ use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
 };
 
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{CooldownAdjust, GroundZone, Hit, RemovalReason, StatBonus, World};
 
 const MAX_MALEFICES: usize = 24;
@@ -25,7 +25,7 @@ const MAX_EIDOLONS_GLOBAL: usize = 64;
 const MAX_BLACK_HOLES: usize = 10;
 
 /// Active Malefice repeating stun/damage instance tracker.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct MaleficeTrack {
     pub caster: Entity,
     pub target: Entity,
@@ -38,20 +38,8 @@ pub struct MaleficeTrack {
     pub eidolon_spawns: u8,
 }
 
-state_hash!(MaleficeTrack {
-    caster,
-    target,
-    instances_left,
-    tick_rate,
-    next_tick_in,
-    stun_ticks,
-    damage,
-    damage_amp_bp,
-    eidolon_spawns
-});
-
 /// Tracked Eidolon summon for split-after-6-attacks mechanic.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct EidolonTrack {
     pub entity: Entity,
     pub owner: Entity,
@@ -62,18 +50,8 @@ pub struct EidolonTrack {
     pub life_extension_ticks: u32,
 }
 
-state_hash!(EidolonTrack {
-    entity,
-    owner,
-    level,
-    attacks_done,
-    split_at,
-    can_split,
-    life_extension_ticks
-});
-
 /// Active Black Hole channel state.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BlackHoleChannel {
     pub caster: Entity,
     pub team: Team,
@@ -92,57 +70,13 @@ pub struct BlackHoleChannel {
     pub pulled: Vec<(Entity, Vec2)>,
 }
 
-state_hash!(BlackHoleChannel {
-    caster,
-    team,
-    center,
-    radius,
-    pull_per_tick,
-    tick_interval,
-    next_dmg_in,
-    pulses,
-    dps,
-    damage_amp_bp,
-    vision_radius,
-    scepter_pct_damage,
-    scepter_radius,
-    scepter_drag_per_tick,
-    pulled
-});
-
 /// Match-scoped Enigma runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x61)]
 pub struct EnigmaState {
     pub malefices: Vec<MaleficeTrack>,
     pub eidolons: Vec<EidolonTrack>,
     pub black_holes: Vec<BlackHoleChannel>,
-}
-
-impl StateHash for EnigmaState {
-    fn state_hash(&self, h: &mut Fnv) {
-        if self.malefices.is_empty() && self.eidolons.is_empty() && self.black_holes.is_empty() {
-            return;
-        }
-        h.u8(0x61);
-        self.malefices.state_hash(h);
-        self.eidolons.state_hash(h);
-        self.black_holes.state_hash(h);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for EnigmaState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            malefices: vec![crate::engine::Specimen::high()],
-            eidolons: vec![crate::engine::Specimen::high()],
-            black_holes: vec![crate::engine::Specimen::high()],
-        }
-    }
 }
 
 impl World {

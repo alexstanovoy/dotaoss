@@ -12,7 +12,7 @@ use bota_core::{
 };
 use bota_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Target, Team, Vec2};
 
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{CooldownAdjust, Landed, World, segment_segment_distance_squared};
 
 use super::cast_helpers::unit_dir_or_facing;
@@ -66,7 +66,7 @@ fn tick_barrier(formation_left: &mut u16, remaining_ticks: &mut u32) -> bool {
 }
 
 /// Fixed-size 4-second hero position ring buffer for Glimpse (sampled every 5 ticks).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct HeroPosHistory {
     pub unit: Entity,
     pub samples: [Vec2; GLIMPSE_HISTORY_LEN],
@@ -86,7 +86,7 @@ impl StateHash for HeroPosHistory {
 }
 
 /// In-flight Glimpse teleport + distance-scaled Magical damage.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct GlimpseTravel {
     pub caster: Entity,
     pub target: Entity,
@@ -98,42 +98,23 @@ pub struct GlimpseTravel {
     pub damage_amp_bp: i32,
 }
 
-state_hash!(GlimpseTravel {
-    caster,
-    target,
-    dest,
-    remaining_ticks,
-    min_damage,
-    max_damage,
-    dmg_pct,
-    damage_amp_bp
-});
-
 /// Per-unit Glimpse charge tracker (active when L25R `+2 Glimpse Charges` is learned).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct GlimpseCharges {
     pub unit: Entity,
     pub charges: u8,
     pub restore_ticks: u16,
 }
 
-state_hash!(GlimpseCharges {
-    unit,
-    charges,
-    restore_ticks
-});
-
 /// Per-victim cooldown for Shard `strike_on_touch` on Kinetic Field / Kinetic Fence.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BarrierTouchCooldown {
     pub victim: Entity,
     pub ready_tick: u32,
 }
 
-state_hash!(BarrierTouchCooldown { victim, ready_tick });
-
 /// Active Kinetic Field circular energy barrier.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct KineticField {
     pub owner: Entity,
     pub team: Team,
@@ -146,20 +127,8 @@ pub struct KineticField {
     pub touch_cooldowns: Vec<BarrierTouchCooldown>,
 }
 
-state_hash!(KineticField {
-    owner,
-    team,
-    center,
-    radius,
-    formation_left,
-    remaining_ticks,
-    strike_on_touch,
-    trapped,
-    touch_cooldowns
-});
-
 /// Active Kinetic Fence straight energy wall (Shard-granted).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct KineticFence {
     pub owner: Entity,
     pub team: Team,
@@ -173,21 +142,8 @@ pub struct KineticFence {
     pub touch_cooldowns: Vec<BarrierTouchCooldown>,
 }
 
-state_hash!(KineticFence {
-    owner,
-    team,
-    a,
-    b,
-    normal,
-    half_thickness,
-    formation_left,
-    remaining_ticks,
-    strike_on_touch,
-    touch_cooldowns
-});
-
 /// Active Static Storm ground zone dealing ramping Magical damage and silencing (Scepter: +Muting).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct StaticStormZone {
     pub owner: Entity,
     pub team: Team,
@@ -203,37 +159,17 @@ pub struct StaticStormZone {
     pub damage_amp_bp: i32,
 }
 
-state_hash!(StaticStormZone {
-    owner,
-    team,
-    center,
-    radius,
-    total_pulses,
-    pulses_done,
-    interval_ticks,
-    next_pulse_in,
-    damage_max,
-    remaining_ticks,
-    scepter,
-    damage_amp_bp
-});
-
 /// Damage accumulator for Disruptor's Electromagnetic Repulsion innate.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct RepulsionAccum {
     pub unit: Entity,
     pub damage: i32,
     pub last_tick: u32,
 }
 
-state_hash!(RepulsionAccum {
-    unit,
-    damage,
-    last_tick
-});
-
 /// Match-scoped Disruptor runtime state; emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x8d)]
 pub struct DisruptorState {
     pub pos_history: Vec<HeroPosHistory>,
     pub glimpses: Vec<GlimpseTravel>,
@@ -242,110 +178,6 @@ pub struct DisruptorState {
     pub fences: Vec<KineticFence>,
     pub storms: Vec<StaticStormZone>,
     pub repulsion: Vec<RepulsionAccum>,
-}
-
-impl StateHash for DisruptorState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if !self.pos_history.is_empty()
-            || !self.glimpses.is_empty()
-            || !self.glimpse_charges.is_empty()
-            || !self.fields.is_empty()
-            || !self.fences.is_empty()
-            || !self.storms.is_empty()
-            || !self.repulsion.is_empty()
-        {
-            fnv.u8(0x8d);
-            self.pos_history.state_hash(fnv);
-            self.glimpses.state_hash(fnv);
-            self.glimpse_charges.state_hash(fnv);
-            self.fields.state_hash(fnv);
-            self.fences.state_hash(fnv);
-            self.storms.state_hash(fnv);
-            self.repulsion.state_hash(fnv);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for DisruptorState {
-    fn low() -> Self {
-        Self::default()
-    }
-    fn high() -> Self {
-        let owner = Entity::high();
-        let victim = Entity::low();
-        let team = Team::high();
-        let center = Vec2::high();
-        let touch = BarrierTouchCooldown {
-            victim,
-            ready_tick: 30,
-        };
-        Self {
-            pos_history: vec![HeroPosHistory {
-                unit: victim,
-                samples: [center; GLIMPSE_HISTORY_LEN],
-                cursor: 1,
-                count: 1,
-            }],
-            glimpses: vec![GlimpseTravel {
-                caster: owner,
-                target: victim,
-                dest: center,
-                remaining_ticks: 12,
-                min_damage: 25,
-                max_damage: 280,
-                dmg_pct: 20,
-                damage_amp_bp: rules::NOMINAL_BP,
-            }],
-            glimpse_charges: vec![GlimpseCharges {
-                unit: owner,
-                charges: 1,
-                restore_ticks: 10,
-            }],
-            fields: vec![KineticField {
-                owner,
-                team,
-                center,
-                radius: rules::units(350),
-                formation_left: 0,
-                remaining_ticks: 30,
-                strike_on_touch: true,
-                trapped: vec![victim],
-                touch_cooldowns: vec![touch],
-            }],
-            fences: vec![KineticFence {
-                owner,
-                team,
-                a: center,
-                b: center + Vec2::from_ints(0, 600),
-                normal: Vec2::from_ints(1, 0),
-                half_thickness: rules::units(50),
-                formation_left: 0,
-                remaining_ticks: 30,
-                strike_on_touch: true,
-                touch_cooldowns: vec![touch],
-            }],
-            storms: vec![StaticStormZone {
-                owner,
-                team,
-                center,
-                radius: 550,
-                total_pulses: 20,
-                pulses_done: 1,
-                interval_ticks: 9,
-                next_pulse_in: 9,
-                damage_max: 200,
-                remaining_ticks: 180,
-                scepter: false,
-                damage_amp_bp: rules::NOMINAL_BP,
-            }],
-            repulsion: vec![RepulsionAccum {
-                unit: owner,
-                damage: 150,
-                last_tick: 20,
-            }],
-        }
-    }
 }
 
 #[derive(Clone, Copy)]

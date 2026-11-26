@@ -2,7 +2,7 @@
 
 use bota_core::{Charges, rules};
 
-use crate::engine::state_hash;
+use crate::engine::{Specimen, StateHash};
 
 /// The first tier one tower of the side has fallen and refreshed the Glyph.
 pub const GLYPH_TIER_ONE: u8 = 1;
@@ -13,7 +13,7 @@ pub const GLYPH_MELEE_RAX: u8 = 4;
 
 /// One side's Glyph of Fortification: its charges and their wait (Dota 7.42: two, six minutes
 /// each), the wait between two uses, its protection, and the refreshes it has had.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Glyph {
     /// Charges held as the side last touched them; [`Glyph::held`] catches them up to a tick.
     pub charges: u8,
@@ -71,11 +71,3 @@ impl Glyph {
         }
     }
 }
-
-state_hash!(Glyph {
-    charges,
-    next_charge,
-    usable_at,
-    structures_until,
-    refreshed
-});

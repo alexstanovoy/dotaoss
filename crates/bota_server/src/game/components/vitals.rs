@@ -2,22 +2,23 @@
 
 use bota_proto::Fixed;
 
-use crate::engine::state_hash;
+use crate::engine::{Specimen, StateHash};
 
 /// Health an entity has left, held finer than a whole point. The maximum
 /// is in [`Stats`].
 ///
 /// [`Stats`]: crate::game::Stats
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Health {
     /// Health now. At or below zero the entity is dead.
     pub hp: Fixed,
 }
 
 /// Mana an entity has left, held the same way as [`Health`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Mana {
     pub mana: Fixed,
+    #[state_hash(ext = 0x5F)]
     pub(crate) tether_restoration: Option<Fixed>,
 }
 
@@ -45,6 +46,3 @@ impl Mana {
         self.mana - before
     }
 }
-
-state_hash!(Health { hp });
-state_hash!(Mana { mana }; 0x5F => { tether_restoration: None });

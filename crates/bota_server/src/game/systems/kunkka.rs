@@ -11,7 +11,7 @@ use bota_core::{
 };
 use bota_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, Entity, Hit, Landed, Modifier, Push, PushPhase, RemovalReason,
     TidebringerStrike, World,
@@ -24,7 +24,7 @@ const MAX_GHOSTSHIPS: usize = 32;
 const MAX_CANNONBALLS: usize = 128;
 const MAX_RUM_POOLS: usize = 64;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct PendingTorrent {
     pub owner: Entity,
     pub team: Team,
@@ -45,27 +45,7 @@ pub struct PendingTorrent {
     pub victims: Vec<Entity>,
 }
 
-state_hash!(PendingTorrent {
-    owner,
-    team,
-    center,
-    radius,
-    delay_left,
-    total_damage,
-    damage_amp_bp,
-    stun_ticks,
-    slow_ticks,
-    slow_pct,
-    tick_interval,
-    erupted,
-    active_ticks_left,
-    next_beat_in,
-    total_beats,
-    beats_done,
-    victims
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct XMarkRecord {
     pub caster: Entity,
     pub target: Entity,
@@ -73,14 +53,7 @@ pub struct XMarkRecord {
     pub is_ally: bool,
 }
 
-state_hash!(XMarkRecord {
-    caster,
-    target,
-    mark_pos,
-    is_ally
-});
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ActiveTidalWave {
     pub owner: Entity,
     pub team: Team,
@@ -96,22 +69,7 @@ pub struct ActiveTidalWave {
     pub hit: Vec<Entity>,
 }
 
-state_hash!(ActiveTidalWave {
-    owner,
-    team,
-    pos,
-    dir,
-    distance_left,
-    speed_per_tick,
-    radius,
-    damage,
-    damage_amp_bp,
-    knockback_dist,
-    knockback_ticks,
-    hit
-});
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ActiveGhostship {
     pub owner: Entity,
     pub team: Team,
@@ -144,39 +102,7 @@ pub struct ActiveGhostship {
     pub distance_between_cannons: i32,
 }
 
-state_hash!(ActiveGhostship {
-    owner,
-    team,
-    pos,
-    crash_pos,
-    dir,
-    delay_left,
-    distance_left,
-    speed_per_tick,
-    width,
-    damage,
-    damage_amp_bp,
-    stun_ticks,
-    rum_duration,
-    rum_absorb_pct,
-    rum_ms_pct,
-    rum_granted,
-    fire_cannons,
-    cannon_volleys_left,
-    cannon_next_in,
-    cannon_interval,
-    cannon_damage,
-    cannon_speed_per_tick,
-    cannon_distance,
-    cannon_radius,
-    cannon_count,
-    base_cannon_rotation,
-    rotation_per_cannon,
-    initial_cannon_offset,
-    distance_between_cannons
-});
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct GhostshipCannonball {
     pub owner: Entity,
     pub team: Team,
@@ -190,20 +116,7 @@ pub struct GhostshipCannonball {
     pub hit: Vec<Entity>,
 }
 
-state_hash!(GhostshipCannonball {
-    owner,
-    team,
-    pos,
-    dir,
-    distance_left,
-    speed_per_tick,
-    radius,
-    damage,
-    damage_amp_bp,
-    hit
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct RumPool {
     pub target: Entity,
     pub source: Entity,
@@ -217,21 +130,9 @@ pub struct RumPool {
     pub delay_total_damage: i32,
 }
 
-state_hash!(RumPool {
-    target,
-    source,
-    absorb_pct,
-    stored_damage,
-    delay_active,
-    delay_ticks_left,
-    next_beat_in,
-    total_beats,
-    beats_done,
-    delay_total_damage
-});
-
 /// Match-scoped Kunkka runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x92)]
 pub struct KunkkaState {
     pub torrents: Vec<PendingTorrent>,
     pub x_marks: Vec<XMarkRecord>,
@@ -239,50 +140,6 @@ pub struct KunkkaState {
     pub ghostships: Vec<ActiveGhostship>,
     pub cannonballs: Vec<GhostshipCannonball>,
     pub rum_pools: Vec<RumPool>,
-}
-
-impl StateHash for KunkkaState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.torrents.is_empty()
-            && self.x_marks.is_empty()
-            && self.tidal_waves.is_empty()
-            && self.ghostships.is_empty()
-            && self.cannonballs.is_empty()
-            && self.rum_pools.is_empty()
-        {
-            return;
-        }
-        fnv.u8(0x92);
-        self.torrents.state_hash(fnv);
-        self.x_marks.state_hash(fnv);
-        self.tidal_waves.state_hash(fnv);
-        self.ghostships.state_hash(fnv);
-        self.cannonballs.state_hash(fnv);
-        self.rum_pools.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for KunkkaState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            torrents: Vec::new(),
-            x_marks: vec![XMarkRecord {
-                caster: crate::engine::Specimen::low(),
-                target: crate::engine::Specimen::high(),
-                mark_pos: Vec2::ZERO,
-                is_ally: false,
-            }],
-            tidal_waves: Vec::new(),
-            ghostships: Vec::new(),
-            cannonballs: Vec::new(),
-            rum_pools: Vec::new(),
-        }
-    }
 }
 
 fn unit_dir(from: Vec2, to: Vec2, fallback: Angle) -> Vec2 {

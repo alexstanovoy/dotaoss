@@ -11,7 +11,7 @@ use bota_core::{
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{CooldownAdjust, Modifier, RemovalReason, UnitOrder, World};
 
 /// Hard per-owner cap on Mirror Image illusions.
@@ -21,82 +21,29 @@ pub(crate) const MAX_MIRROR_IMAGE_ILLUSIONS_PER_OWNER: usize = 6;
 const SONG_LINGER_TICKS: u32 = 12;
 
 /// Pending Mirror Image split resolving after `invuln_duration`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct MirrorImageSplit {
     pub caster: Entity,
     pub level: u8,
     pub land_tick: u32,
 }
 
-state_hash!(MirrorImageSplit {
-    caster,
-    level,
-    land_tick
-});
-
 /// Active Mirror Image illusion ownership entry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct MirrorImageIllusion {
     pub owner: Entity,
     pub illusion: Entity,
 }
 
-state_hash!(MirrorImageIllusion { owner, illusion });
-
 /// Match-scoped runtime state for Naga Siren; emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x46)]
 pub struct NagaSirenState {
     pub splits: Vec<MirrorImageSplit>,
     pub illusions: Vec<MirrorImageIllusion>,
     pub rip_tide_hits: Vec<(Entity, u8)>,
     pub song_casters: Vec<Entity>,
     pub nets: Vec<(Entity, Entity)>,
-}
-
-impl StateHash for NagaSirenState {
-    fn state_hash(&self, h: &mut Fnv) {
-        if !self.splits.is_empty()
-            || !self.illusions.is_empty()
-            || !self.rip_tide_hits.is_empty()
-            || !self.song_casters.is_empty()
-            || !self.nets.is_empty()
-        {
-            h.u8(0x46);
-            self.splits.state_hash(h);
-            self.illusions.state_hash(h);
-            self.rip_tide_hits.state_hash(h);
-            self.song_casters.state_hash(h);
-            self.nets.state_hash(h);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for NagaSirenState {
-    fn low() -> Self {
-        Self {
-            splits: vec![crate::engine::Specimen::low()],
-            illusions: vec![crate::engine::Specimen::low()],
-            rip_tide_hits: vec![(crate::engine::Specimen::low(), 1)],
-            song_casters: vec![crate::engine::Specimen::low()],
-            nets: vec![(
-                crate::engine::Specimen::low(),
-                crate::engine::Specimen::low(),
-            )],
-        }
-    }
-    fn high() -> Self {
-        Self {
-            splits: vec![crate::engine::Specimen::high()],
-            illusions: vec![crate::engine::Specimen::high()],
-            rip_tide_hits: vec![(crate::engine::Specimen::high(), 5)],
-            song_casters: vec![crate::engine::Specimen::high()],
-            nets: vec![(
-                crate::engine::Specimen::high(),
-                crate::engine::Specimen::high(),
-            )],
-        }
-    }
 }
 
 impl World {

@@ -9,14 +9,14 @@ use bota_core::heroes::largo::data::{
 use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{CooldownAdjust, Dispel as DispelTarget, DispelPower, Modifier, World};
 
 pub const MAX_LARGO_FROGSTOMPS: usize = 32;
 pub const MAX_LARGO_RHAPSODIES: usize = 16;
 pub const MAX_LARGO_LICK_CHARGES: usize = 16;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct FrogstompZone {
     pub caster: Entity,
     pub center: Vec2,
@@ -28,7 +28,7 @@ pub struct FrogstompZone {
     pub next_stomp_ticks: u16,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct RhapsodyStance {
     pub caster: Entity,
     pub level: u8,
@@ -39,7 +39,7 @@ pub struct RhapsodyStance {
     pub first_song_this_beat: Option<AbilityId>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct LickRunePull {
     pub caster: Entity,
     pub rune: Entity,
@@ -49,7 +49,7 @@ pub struct LickRunePull {
     pub duration: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct LickCharge {
     pub unit: Entity,
     pub charges: u8,
@@ -57,44 +57,9 @@ pub struct LickCharge {
     pub restore_ticks: u32,
     pub restore_total: u32,
 }
-
-state_hash!(FrogstompZone {
-    caster,
-    center,
-    level,
-    active,
-    radius,
-    stomps_left,
-    interval_ticks,
-    next_stomp_ticks
-});
-state_hash!(RhapsodyStance {
-    caster,
-    level,
-    beat_timer,
-    beat_interval,
-    grace_ticks,
-    strummed_this_beat,
-    first_song_this_beat
-});
-state_hash!(LickRunePull {
-    caster,
-    rune,
-    start,
-    end,
-    start_tick,
-    duration
-});
-state_hash!(LickCharge {
-    unit,
-    charges,
-    max_charges,
-    restore_ticks,
-    restore_total
-});
-
 /// Runtime state for Largo abilities. Contributes zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x5C)]
 pub struct LargoState {
     pub frogstomps: Vec<FrogstompZone>,
     pub rhapsodies: Vec<RhapsodyStance>,
@@ -108,66 +73,6 @@ impl LargoState {
             && self.rhapsodies.is_empty()
             && self.rune_pulls.is_empty()
             && self.lick_charges.is_empty()
-    }
-}
-
-impl StateHash for LargoState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.is_empty() {
-            return;
-        }
-        fnv.u8(0x5C);
-        self.frogstomps.state_hash(fnv);
-        self.rhapsodies.state_hash(fnv);
-        self.rune_pulls.state_hash(fnv);
-        self.lick_charges.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for LargoState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        let e: Entity = crate::engine::Specimen::high();
-        Self {
-            rhapsodies: vec![RhapsodyStance {
-                caster: e,
-                level: 0,
-                beat_timer: 3,
-                beat_interval: 30,
-                grace_ticks: 12,
-                strummed_this_beat: 1,
-                first_song_this_beat: Some(AbilityId::LARGO_SONG_FIGHT_SONG),
-            }],
-            frogstomps: vec![FrogstompZone {
-                caster: e,
-                center: Vec2::ZERO,
-                level: 1,
-                active: true,
-                radius: 350,
-                stomps_left: 5,
-                interval_ticks: 30,
-                next_stomp_ticks: 10,
-            }],
-            rune_pulls: vec![LickRunePull {
-                caster: e,
-                rune: e,
-                start: Vec2::ZERO,
-                end: Vec2::from_ints(100, 0),
-                start_tick: 2,
-                duration: 9,
-            }],
-            lick_charges: vec![LickCharge {
-                unit: e,
-                charges: 1,
-                max_charges: 2,
-                restore_ticks: 17,
-                restore_total: 30,
-            }],
-        }
     }
 }
 

@@ -3,7 +3,7 @@
 
 use bota_proto::{Fixed, Team, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::Entity;
 
 /// Maximum concurrent Shackles channels across a match (bounded DoS cap).
@@ -16,7 +16,7 @@ pub const MAX_URNACONDAS: usize = 16;
 pub const MAX_SERPENT_WARDS_PER_OWNER: usize = 24;
 
 /// Active channeled Shackles tether between `caster` and `victim`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ShacklesLink {
     pub caster: Entity,
     pub victim: Entity,
@@ -32,23 +32,8 @@ pub struct ShacklesLink {
     pub damage_amp_bp: i32,
 }
 
-state_hash!(ShacklesLink {
-    caster,
-    victim,
-    level,
-    tick_interval,
-    next_tick_in,
-    tick_damage,
-    heal_pct,
-    scepter_shock_interval,
-    next_shock_in,
-    scepter_shock_radius,
-    scepter_shock_pct,
-    damage_amp_bp
-});
-
 /// In-flight Aghanim's Shard Urnaconda projectile travelling toward `target_pos`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct UrnacondaFlight {
     pub owner: Entity,
     pub team: Team,
@@ -62,74 +47,10 @@ pub struct UrnacondaFlight {
     pub ward_level: u8,
 }
 
-state_hash!(UrnacondaFlight {
-    owner,
-    team,
-    pos,
-    target_pos,
-    speed_per_tick,
-    impact_radius,
-    impact_damage,
-    ward_duration,
-    damage_amp_bp,
-    ward_level
-});
-
 /// Match-scoped Shadow Shaman runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0xc4)]
 pub struct ShadowShamanState {
     pub shackles: Vec<ShacklesLink>,
     pub urnacondas: Vec<UrnacondaFlight>,
-}
-
-impl StateHash for ShadowShamanState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.shackles.is_empty() && self.urnacondas.is_empty() {
-            return;
-        }
-        fnv.u8(0xc4);
-        self.shackles.state_hash(fnv);
-        self.urnacondas.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for ShadowShamanState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            shackles: vec![ShacklesLink {
-                caster: Entity::low(),
-                victim: Entity::high(),
-                level: 3,
-                tick_interval: 3,
-                next_tick_in: 3,
-                tick_damage: 10,
-                heal_pct: 100,
-                scepter_shock_interval: 27,
-                next_shock_in: 27,
-                scepter_shock_radius: 600,
-                scepter_shock_pct: 100,
-                damage_amp_bp: 10_000,
-            }],
-            urnacondas: vec![UrnacondaFlight {
-                owner: Entity::low(),
-                team: Team::Radiant,
-                pos: Vec2::ZERO,
-                target_pos: Vec2 {
-                    x: Fixed::from_int(300),
-                    y: Fixed::ZERO,
-                },
-                speed_per_tick: Fixed::from_int(33),
-                impact_radius: 225,
-                impact_damage: 275,
-                ward_duration: 450,
-                damage_amp_bp: 10_000,
-                ward_level: 1,
-            }],
-        }
-    }
 }

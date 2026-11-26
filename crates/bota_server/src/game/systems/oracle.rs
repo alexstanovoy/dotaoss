@@ -9,7 +9,7 @@ use bota_core::heroes::oracle::data::{
 use bota_core::{BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::{
     Dispel, DispelPower, Entity, FortunesEndImpact, Hit, Landed, Modifier, Purpose, RemovalReason,
     Stream, TrackingPayload, TrackingProjectile, World, wire_id,
@@ -39,7 +39,7 @@ fn roll_next_tarot_card(cards: &mut Stream, exclude: u8) -> u8 {
 }
 
 /// Active Fortune's End channel tracking the target and start tick.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct FortunesEndChannel {
     pub caster: Entity,
     pub target: Entity,
@@ -47,15 +47,8 @@ pub struct FortunesEndChannel {
     pub started_tick: u32,
 }
 
-state_hash!(FortunesEndChannel {
-    caster,
-    target,
-    level,
-    started_tick
-});
-
 /// Active Rain of Destiny ground zone (Shard).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct RainOfDestinyZone {
     pub caster: Entity,
     pub team: Team,
@@ -68,34 +61,16 @@ pub struct RainOfDestinyZone {
     pub heal_amp: i16,
 }
 
-state_hash!(RainOfDestinyZone {
-    caster,
-    team,
-    center,
-    radius,
-    remaining_ticks,
-    tick_rate,
-    elapsed_ticks,
-    dmg_per_sec,
-    heal_amp
-});
-
 /// A finished Promise waiting for a target to become vulnerable.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct PromiseSettlement {
     pub target: Entity,
     pub caster: Option<Entity>,
     ledger: PromiseLedger,
 }
 
-state_hash!(PromiseSettlement {
-    target,
-    caster,
-    ledger
-});
-
 /// Active Diviner's Deck Tarot Card rotation on a Scepter-holding unit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DivinersDeckState {
     pub unit: Entity,
     pub current_card: u8,
@@ -104,59 +79,15 @@ pub struct DivinersDeckState {
     pub tower_cd_ticks: u32,
 }
 
-state_hash!(DivinersDeckState {
-    unit,
-    current_card,
-    next_card,
-    ticks_left,
-    tower_cd_ticks
-});
-
 /// Match-scoped Oracle runtime state. Contributes zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x7f)]
 pub struct OracleState {
     pub channels: Vec<FortunesEndChannel>,
     pub rain_zones: Vec<RainOfDestinyZone>,
     pub false_promises: Vec<PromiseSettlement>,
     pub decks: Vec<DivinersDeckState>,
     pub constant_purge_targets: Vec<Entity>,
-}
-
-impl StateHash for OracleState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.channels.is_empty()
-            && self.rain_zones.is_empty()
-            && self.false_promises.is_empty()
-            && self.decks.is_empty()
-            && self.constant_purge_targets.is_empty()
-        {
-            return;
-        }
-        fnv.u8(0x7f);
-        self.channels.state_hash(fnv);
-        self.rain_zones.state_hash(fnv);
-        self.false_promises.state_hash(fnv);
-        self.decks.state_hash(fnv);
-        self.constant_purge_targets.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for OracleState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        use crate::engine::Specimen;
-        Self {
-            channels: Specimen::high(),
-            rain_zones: Specimen::high(),
-            false_promises: Specimen::high(),
-            decks: Specimen::high(),
-            constant_purge_targets: Specimen::high(),
-        }
-    }
 }
 
 /// Maps a Diviner's Deck card index (`0..5`) to its registered `EffectId`.

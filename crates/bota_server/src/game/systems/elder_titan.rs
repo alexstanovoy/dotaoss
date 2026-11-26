@@ -13,14 +13,14 @@ use bota_proto::{
 };
 
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{EchoStompSleep, Landed, Modifier, UnitOrder, World};
 
 const MAX_ET_RECORDS: usize = 32;
 const MAX_SPIRIT_TOUCHED: usize = 64;
 const NATURAL_ORDER_LINGER_TICKS: u32 = 15;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct AstralSpirit {
     pub caster: Entity,
     pub unit: Entity,
@@ -37,23 +37,7 @@ pub struct AstralSpirit {
     pub touched: Vec<Entity>,
 }
 
-state_hash!(AstralSpirit {
-    caster,
-    unit,
-    level,
-    ticks_left,
-    returning,
-    stomping,
-    return_step,
-    return_ticks,
-    radius,
-    pass_damage,
-    creeps_hit,
-    heroes_hit,
-    touched
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct EarthSplitterCrack {
     pub caster: Entity,
     pub side: Team,
@@ -73,55 +57,12 @@ pub struct EarthSplitterCrack {
     pub slow_ticks: u32,
 }
 
-state_hash!(EarthSplitterCrack {
-    caster,
-    side,
-    vision_step,
-    start,
-    end,
-    elapsed,
-    ticks_left,
-    vision_steps,
-    vision_total_steps,
-    vision_interval,
-    vision_ticks,
-    vision_radius,
-    width,
-    damage_pct,
-    slow_pct,
-    slow_ticks
-});
-
 /// Match-scoped Elder Titan runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x59)]
 pub struct ElderTitanState {
     pub spirits: Vec<AstralSpirit>,
     pub splitters: Vec<EarthSplitterCrack>,
-}
-
-impl StateHash for ElderTitanState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.spirits.is_empty() && self.splitters.is_empty() {
-            return;
-        }
-        fnv.u8(0x59);
-        self.spirits.state_hash(fnv);
-        self.splitters.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for ElderTitanState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            spirits: vec![crate::engine::Specimen::high()],
-            splitters: vec![crate::engine::Specimen::high()],
-        }
-    }
 }
 
 /// Projects onto a finite segment in fixed-point coordinates.

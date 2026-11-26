@@ -1,9 +1,9 @@
 use bota_proto::{AbilitySlot, ItemSlot, Target};
 
-use crate::engine::{Fnv, StateHash};
+use crate::engine::{Fnv, Specimen, StateHash};
 
 /// A cast ordered and not yet begun.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub enum PendingCast {
     /// One of the entity's abilities.
     Ability { slot: AbilitySlot, target: Target },
@@ -32,23 +32,6 @@ impl StateHash for PendingCast {
                 slot.state_hash(fnv);
                 target.state_hash(fnv);
             }
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for PendingCast {
-    fn low() -> Self {
-        PendingCast::Ability {
-            slot: crate::engine::Specimen::low(),
-            target: crate::engine::Specimen::low(),
-        }
-    }
-
-    fn high() -> Self {
-        PendingCast::Item {
-            slot: crate::engine::Specimen::high(),
-            target: crate::engine::Specimen::high(),
         }
     }
 }

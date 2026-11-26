@@ -14,7 +14,7 @@ use bota_proto::{
     AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
 };
 
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     Candidates, Hit, HitEffect, InstantAttackSpec, Modifier, Purpose, RemovalReason, UnitOrder,
     World,
@@ -26,15 +26,13 @@ const MAX_AXE_CASTS: usize = 32;
 const MAX_AXE_HITS: usize = bota_proto::game_limits::MAX_VIEW_UNITS;
 pub const MAX_TRANCE_UNITS: usize = 16;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct FervorTarget {
     pub owner: Entity,
     pub target: Entity,
 }
 
-state_hash!(FervorTarget { owner, target });
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct WhirlingAxes {
     owner: Entity,
     team: Team,
@@ -54,69 +52,19 @@ pub struct WhirlingAxes {
     hit: Vec<Entity>,
 }
 
-state_hash!(WhirlingAxes {
-    owner,
-    team,
-    ability,
-    origin,
-    heading,
-    age,
-    duration,
-    distance,
-    spread,
-    width,
-    speed,
-    damage,
-    damage_amp_bp,
-    debuff,
-    dispel_enemy,
-    hit
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BattleTranceLock {
     pub unit: Entity,
     pub target: Option<Entity>,
 }
 
-state_hash!(BattleTranceLock { unit, target });
-
 /// Match-scoped Troll Warlord runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x3d)]
 pub struct TrollWarlordState {
     pub fervor_targets: Vec<FervorTarget>,
     pub axes: Vec<WhirlingAxes>,
     pub trance_units: Vec<BattleTranceLock>,
-}
-
-impl StateHash for TrollWarlordState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.fervor_targets.is_empty() && self.axes.is_empty() && self.trance_units.is_empty() {
-            return;
-        }
-        fnv.u8(0x3d);
-        self.fervor_targets.state_hash(fnv);
-        self.axes.state_hash(fnv);
-        self.trance_units.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for TrollWarlordState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            fervor_targets: vec![FervorTarget {
-                owner: crate::engine::Specimen::low(),
-                target: crate::engine::Specimen::high(),
-            }],
-            axes: vec![crate::engine::Specimen::high()],
-            trance_units: vec![crate::engine::Specimen::high()],
-        }
-    }
 }
 
 impl World {

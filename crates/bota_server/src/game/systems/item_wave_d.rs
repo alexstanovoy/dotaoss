@@ -9,14 +9,14 @@ use bota_proto::{
     DamageKind, EffectId, EventKind, Inflictor, ItemId, Target, Team, UnitKind, Vec2,
 };
 
-use crate::engine::{Fnv, StateHash};
+use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{Entity, Event, Landed, Modifier, World, wire_id};
 
 const MAX_GROUND_DISTILLERS: usize = 32;
 const MAX_BLOODSLINGERS: usize = 32;
 
 /// Dormant or vision-lingering ground soul bottle dropped by Essence Distiller.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct GroundDistiller {
     pub owner: Entity,
     pub team: Team,
@@ -34,7 +34,7 @@ pub struct GroundDistiller {
 }
 
 /// In-flight Bloodslinger projectile.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen, StateHash)]
 pub struct BloodslingerShot {
     pub owner: Entity,
     pub team: Team,
@@ -53,7 +53,7 @@ pub struct BloodslingerShot {
 
 /// World-level state for Item Wave D mechanics. Contributes zero bytes to the
 /// world fingerprint when empty so existing match digests stay unchanged.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct ItemWaveDState {
     pub ground_distillers: Vec<GroundDistiller>,
     pub bloodslingers: Vec<BloodslingerShot>,
@@ -77,24 +77,6 @@ impl StateHash for GroundDistiller {
     }
 }
 
-impl StateHash for BloodslingerShot {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        self.owner.state_hash(fnv);
-        self.team.state_hash(fnv);
-        self.item.state_hash(fnv);
-        self.pos.state_hash(fnv);
-        self.aim.state_hash(fnv);
-        self.speed.state_hash(fnv);
-        self.radius.state_hash(fnv);
-        self.impact_damage.state_hash(fnv);
-        self.dps.state_hash(fnv);
-        self.slow_min_pct.state_hash(fnv);
-        self.slow_max_pct.state_hash(fnv);
-        self.debuff_ticks.state_hash(fnv);
-        self.damage_amp_bp.state_hash(fnv);
-    }
-}
-
 impl StateHash for ItemWaveDState {
     fn state_hash(&self, fnv: &mut Fnv) {
         if !self.ground_distillers.is_empty() {
@@ -104,48 +86,6 @@ impl StateHash for ItemWaveDState {
         if !self.bloodslingers.is_empty() {
             fnv.u8(0xa1);
             self.bloodslingers.state_hash(fnv);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for ItemWaveDState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            ground_distillers: vec![GroundDistiller {
-                owner: crate::engine::Specimen::high(),
-                team: Team::Radiant,
-                item: ItemId::ESSENCE_DISTILLER,
-                at: Vec2::ZERO,
-                ticks_left: 150,
-                latched: false,
-                latch_range: 450,
-                latch_vision: 450,
-                linger_ticks: 15,
-                damage_per_second: 25,
-                duration_ticks: 240,
-                damage_effect: EffectId::ESSENCE_DISTILLER_DAMAGE,
-                damage_amp_bp: rules::NOMINAL_BP,
-            }],
-            bloodslingers: vec![BloodslingerShot {
-                owner: crate::engine::Specimen::high(),
-                team: Team::Dire,
-                item: ItemId::BLOODSLINGER,
-                pos: Vec2::ZERO,
-                aim: Vec2::from_ints(500, 0),
-                speed: 1400,
-                radius: 300,
-                impact_damage: 50,
-                dps: 15,
-                slow_min_pct: 15,
-                slow_max_pct: 30,
-                debuff_ticks: 151,
-                damage_amp_bp: rules::NOMINAL_BP,
-            }],
         }
     }
 }

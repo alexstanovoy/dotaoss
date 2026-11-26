@@ -4,7 +4,7 @@
 use bota_core::{Buff, ModifierKind, Stat};
 use bota_proto::EffectId;
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::Entity;
 
 /// Maximum concurrent Crystal Clone hops across a match (bounded DoS cap).
@@ -58,21 +58,15 @@ pub fn freezing_field_mod(
 }
 
 /// Tracks how many consecutive ticks an enemy has stood inside a Scepter Freezing Field.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct FreezingFieldDwell {
     pub caster: Entity,
     pub target: Entity,
     pub ticks_inside: u16,
 }
 
-state_hash!(FreezingFieldDwell {
-    caster,
-    target,
-    ticks_inside
-});
-
 /// Active Crystal Clone slide on Crystal Maiden (`275` units over `0.3s` = `9` ticks).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct CrystalCloneHop {
     pub unit: Entity,
     pub dir_brads: u16,
@@ -80,14 +74,6 @@ pub struct CrystalCloneHop {
     pub total_ticks: u16,
     pub step_done: u16,
 }
-
-state_hash!(CrystalCloneHop {
-    unit,
-    dir_brads,
-    distance,
-    total_ticks,
-    step_done
-});
 
 impl CrystalCloneHop {
     pub fn new(unit: Entity, dir_brads: u16, distance: i32, total_ticks: u16) -> Self {
@@ -117,7 +103,7 @@ impl CrystalCloneHop {
 
 /// Match-scoped Crystal Maiden runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Crystal Maiden preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct CrystalMaidenState {
     pub freezing_field_dwell: Vec<FreezingFieldDwell>,
     pub clone_hops: Vec<CrystalCloneHop>,
@@ -164,30 +150,6 @@ impl StateHash for CrystalMaidenState {
         if !self.clone_hops.is_empty() {
             fnv.u8(0xe9);
             self.clone_hops.state_hash(fnv);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for CrystalMaidenState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            freezing_field_dwell: vec![FreezingFieldDwell {
-                caster: crate::engine::Specimen::high(),
-                target: crate::engine::Specimen::high(),
-                ticks_inside: 45,
-            }],
-            clone_hops: vec![CrystalCloneHop {
-                unit: crate::engine::Specimen::high(),
-                dir_brads: 8192,
-                distance: 275,
-                total_ticks: 9,
-                step_done: 3,
-            }],
         }
     }
 }

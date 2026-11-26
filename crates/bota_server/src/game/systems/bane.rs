@@ -12,7 +12,7 @@ use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target,
 };
 
-use crate::engine::{Entity, Fnv, StateHash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{CooldownAdjust, Hit, Landed, Modifier, RemovalReason, UnitOrder, World};
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
@@ -21,7 +21,7 @@ pub(crate) const MAX_NIGHTMARES: usize = 16;
 pub(crate) const MAX_FIENDS_GRIPS: usize = 16;
 pub(crate) const MAX_FIENDS_GRIP_ILLUSIONS: usize = 8;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub(crate) struct NightmareEntry {
     pub caster: Entity,
     pub victim: Entity,
@@ -29,7 +29,7 @@ pub(crate) struct NightmareEntry {
     pub speed: Fixed,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub(crate) struct FiendsGripEntry {
     pub caster: Entity,
     pub victim: Entity,
@@ -47,63 +47,13 @@ pub(crate) struct FiendsGripEntry {
 /// Active Bane runtime state (Nightmares, Fiend's Grip channels + Scepter illusions,
 /// and transient Brain Sap primary-target tracking).
 /// Empty by default, contributing zero bytes to `StateHash` when unused.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x75)]
 pub struct BaneState {
     pub(crate) nightmares: Vec<NightmareEntry>,
     pub(crate) grips: Vec<FiendsGripEntry>,
     pub(crate) brain_sap_primaries: Vec<(Entity, Entity)>,
 }
-
-crate::engine::state_hash!(NightmareEntry {
-    caster,
-    victim,
-    direction,
-    speed
-});
-crate::engine::state_hash!(FiendsGripEntry {
-    caster,
-    victim,
-    expires,
-    reflected,
-    tick_interval,
-    next_tick_in,
-    tick_damage,
-    mana_drain_milli_per_tick,
-    damage_amp_bp,
-    caster_channeling,
-    illusions
-});
-
-impl StateHash for BaneState {
-    fn state_hash(&self, h: &mut Fnv) {
-        if self.nightmares.is_empty()
-            && self.grips.is_empty()
-            && self.brain_sap_primaries.is_empty()
-        {
-            return;
-        }
-        h.u8(0x75);
-        self.nightmares.state_hash(h);
-        self.grips.state_hash(h);
-        self.brain_sap_primaries.state_hash(h);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for BaneState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            nightmares: vec![NightmareEntry::high()],
-            grips: vec![FiendsGripEntry::high()],
-            brain_sap_primaries: vec![(Entity::low(), Entity::high())],
-        }
-    }
-}
-
 impl World {
     pub(crate) fn award_terrors(&mut self, victim: Entity, killer: Option<Entity>) {
         if !self.is_real_hero(victim) {

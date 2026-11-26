@@ -3,11 +3,11 @@
 use bota_proto::{Fixed, Vec2};
 
 use crate::engine::Entity;
-use crate::engine::state_hash;
+use crate::engine::{Specimen, StateHash};
 
 /// The route an entity walks: the corners of a way found round what stands
 /// still, to the goal it was laid for.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Route {
     /// Corners still ahead, the next one first, the end last. Empty for a
     /// straight walk at the end, or with no route laid.
@@ -40,14 +40,14 @@ impl Route {
 }
 
 /// What a creep keeps while marching its lane.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct March {
     /// The waypoint of its lane route it aims at next.
     pub next: u16,
 }
 
 /// How an entity has been moving.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
 pub struct Motion {
     /// How far it moved last tick.
     pub delta: Vec2,
@@ -65,7 +65,7 @@ pub struct Motion {
 /// A walker tracing round what shuts it in, the short pather's
 /// wall-tracing: it keeps the obstacle on one hand until it stands nearer
 /// its goal than where it met it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Trace {
     /// The way it turns off its aim to find a free step: 1 to its left, -1
     /// to its right.
@@ -79,7 +79,7 @@ pub struct Trace {
 }
 
 /// A walker's wait on the body that blocks it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Blocked {
     /// The body in its way.
     pub by: Entity,
@@ -90,7 +90,7 @@ pub struct Blocked {
 }
 
 /// The next stretch of an entity's walk, tick by tick.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Plan {
     /// Where it stands after each tick of the plan, in order, the first of
     /// them after the tick the plan was laid on.
@@ -139,35 +139,3 @@ impl Plan {
         self.at = 0;
     }
 }
-
-state_hash!(Route {
-    corners,
-    goal,
-    end,
-    done,
-    round
-});
-state_hash!(March { next });
-state_hash!(Motion {
-    delta,
-    stalled,
-    still,
-    blocked,
-    trace
-});
-state_hash!(Trace {
-    side,
-    goal,
-    hit,
-    left_hit
-});
-state_hash!(Blocked { by, until, tier });
-state_hash!(Plan {
-    steps,
-    from,
-    at,
-    goal,
-    step,
-    laid,
-    last
-});

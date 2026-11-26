@@ -7,7 +7,7 @@ use bota_core::{
 };
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::{
     Candidates, Entity, InstantAttackSpec, Landed, Modifier, ModifierRuntime, RemovalReason, World,
 };
@@ -78,7 +78,7 @@ fn point_to_segment_dist_sq(p: Vec2, a: Vec2, b: Vec2) -> i64 {
 }
 
 /// Active Tether link between `caster` (Io) and `ally`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TetherLink {
     pub caster: Entity,
     pub ally: Entity,
@@ -87,36 +87,21 @@ pub struct TetherLink {
     pub last_beam_dmg_tick: u32,
 }
 
-state_hash!(TetherLink {
-    caster,
-    ally,
-    level,
-    latching,
-    last_beam_dmg_tick
-});
-
 /// Single orbiting Spirit particle.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SpiritParticle {
     pub offset_mdeg: i32,
     pub creep_touches: Vec<SpiritTouch>,
 }
 
-state_hash!(SpiritParticle {
-    offset_mdeg,
-    creep_touches
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SpiritTouch {
     pub victim: Entity,
     pub ready_at: u32,
 }
 
-state_hash!(SpiritTouch { victim, ready_at });
-
 /// Active Spirits orbit group around `caster`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SpiritOrbit {
     pub caster: Entity,
     pub level: u8,
@@ -130,21 +115,8 @@ pub struct SpiritOrbit {
     pub wisps: [Option<SpiritParticle>; 5],
 }
 
-state_hash!(SpiritOrbit {
-    caster,
-    level,
-    radius,
-    direction,
-    angle_mdeg,
-    remaining_ticks,
-    scepter_passive,
-    spawn_accum,
-    pending_spawns,
-    wisps
-});
-
 /// Active Relocate state (`phase = 0`: cast delay, `phase = 1`: awaiting automatic return).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct RelocateState {
     pub caster: Entity,
     pub level: u8,
@@ -154,56 +126,14 @@ pub struct RelocateState {
     pub ticks_left: u32,
 }
 
-state_hash!(RelocateState {
-    caster,
-    level,
-    origin,
-    dest,
-    phase,
-    ticks_left
-});
-
 /// Match-scoped Io runtime state. Contributes zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x9e)]
 pub struct WispState {
     pub tethers: Vec<TetherLink>,
     pub spirits: Vec<SpiritOrbit>,
     pub relocates: Vec<RelocateState>,
     pub tether_attacking: bool,
-}
-
-impl StateHash for WispState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.tethers.is_empty()
-            && self.spirits.is_empty()
-            && self.relocates.is_empty()
-            && !self.tether_attacking
-        {
-            return;
-        }
-        fnv.u8(0x9e);
-        self.tethers.state_hash(fnv);
-        self.spirits.state_hash(fnv);
-        self.relocates.state_hash(fnv);
-        self.tether_attacking.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for WispState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        use crate::engine::Specimen;
-        Self {
-            tethers: Specimen::high(),
-            spirits: Specimen::high(),
-            relocates: Specimen::high(),
-            tether_attacking: true,
-        }
-    }
 }
 
 fn tether_share(amount: Fixed, percent: i32) -> Fixed {

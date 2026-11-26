@@ -19,7 +19,7 @@ use bota_proto::{
     MAX_PLANTED_TREES, Target, Team, UnitKind, Vec2,
 };
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::{Category, Entity, Event, GroundZone, StatBonus, Tree, World, wire_id};
 
 /// Radius of Sprout's 8-tree ring in world units.
@@ -42,7 +42,7 @@ const SPROUT_RING_OFFSETS: [(i32, i32); 8] = [
 ];
 
 /// Active global Wrath of Nature bounce chain.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct WrathOfNatureChain {
     pub caster: Entity,
     pub team: Team,
@@ -59,63 +59,11 @@ pub struct WrathOfNatureChain {
     pub hit: Vec<Entity>,
 }
 
-state_hash!(WrathOfNatureChain {
-    caster,
-    team,
-    pos,
-    current_damage,
-    pct_add,
-    bounces_done,
-    max_targets,
-    jump_delay,
-    next_bounce_tick,
-    amp_bp,
-    scepter_min_ticks,
-    scepter_max_ticks,
-    hit
-});
-
 /// Match-scoped Nature's Prophet runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x72)]
 pub struct FurionState {
     pub wrath_chains: Vec<WrathOfNatureChain>,
-}
-
-impl StateHash for FurionState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.wrath_chains.is_empty() {
-            return;
-        }
-        fnv.u8(0x72);
-        self.wrath_chains.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for FurionState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            wrath_chains: vec![WrathOfNatureChain {
-                caster: crate::engine::Specimen::high(),
-                team: Team::Radiant,
-                pos: Vec2::from_ints(500, 500),
-                current_damage: 180,
-                pct_add: 10,
-                bounces_done: 1,
-                max_targets: 16,
-                jump_delay: 5,
-                next_bounce_tick: 15,
-                amp_bp: 0,
-                scepter_min_ticks: 45,
-                scepter_max_ticks: 90,
-                hit: vec![crate::engine::Specimen::low()],
-            }],
-        }
-    }
 }
 
 struct TreantSpawnSpec {

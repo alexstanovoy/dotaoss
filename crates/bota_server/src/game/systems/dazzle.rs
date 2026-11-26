@@ -13,7 +13,7 @@ use bota_core::{
 };
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, Entity, Hit, InstantAttackSpec, Landed, Modifier, RemovalReason, World,
 };
@@ -24,7 +24,7 @@ pub const MAX_NOTHL_PROJECTIONS: usize = 16;
 
 /// Active Nothl Projection link between Dazzle's invulnerable soul (`soul`) and his attackable
 /// physical body (`body`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct NothlProjectionLink {
     pub soul: Entity,
     pub body: Entity,
@@ -34,45 +34,11 @@ pub struct NothlProjectionLink {
     pub phase_code: i32,
 }
 
-state_hash!(NothlProjectionLink {
-    soul,
-    body,
-    started_tick,
-    phase_code
-});
-
 /// Match-scoped Dazzle runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0xa4)]
 pub struct DazzleState {
     pub projections: Vec<NothlProjectionLink>,
-}
-
-impl StateHash for DazzleState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.projections.is_empty() {
-            return;
-        }
-        fnv.u8(0xa4);
-        self.projections.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for DazzleState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            projections: vec![NothlProjectionLink {
-                soul: crate::engine::Specimen::low(),
-                body: crate::engine::Specimen::high(),
-                started_tick: 30,
-                phase_code: 0,
-            }],
-        }
-    }
 }
 
 #[inline]

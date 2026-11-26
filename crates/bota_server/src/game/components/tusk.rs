@@ -3,7 +3,7 @@
 
 use bota_proto::{Fixed, Team, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::Entity;
 
 /// Bounded cap on concurrent Ice Shards projectiles in flight.
@@ -19,7 +19,7 @@ pub const MAX_SNOWBALL_PASSENGERS: usize = 8;
 pub const MAX_TAG_TEAMS: usize = 10;
 
 /// In-flight Ice Shards projectile that forms a semicircular ice wall at `target_pos`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct IceShardsFlight {
     pub owner: Entity,
     pub team: Team,
@@ -39,27 +39,8 @@ pub struct IceShardsFlight {
     pub hit: Vec<Entity>,
 }
 
-state_hash!(IceShardsFlight {
-    owner,
-    team,
-    pos,
-    target_pos,
-    dir,
-    speed_per_tick,
-    width,
-    damage,
-    damage_amp_bp,
-    wall_duration,
-    shard_count,
-    shard_distance,
-    shard_angle_step,
-    dps_damage,
-    dps_slow_pct,
-    hit
-});
-
 /// Active Snowball (windup or rolling) carrying Tusk and allied hero passengers.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SnowballFlight {
     pub owner: Entity,
     pub team: Team,
@@ -84,32 +65,8 @@ pub struct SnowballFlight {
     pub hit: Vec<Entity>,
 }
 
-state_hash!(SnowballFlight {
-    owner,
-    team,
-    target,
-    last_target_pos,
-    pos,
-    windup_left,
-    roll_left,
-    launched,
-    base_speed,
-    speed_bonus,
-    base_damage,
-    damage_bonus,
-    damage_amp_bp,
-    base_stun_ticks,
-    stun_bonus_ticks,
-    radius,
-    grow_rate_per_sec,
-    grab_radius,
-    rolled_ticks,
-    passengers,
-    hit
-});
-
 /// Active Tag Team aura on a caster.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TagTeamAura {
     pub owner: Entity,
     pub team: Team,
@@ -120,97 +77,11 @@ pub struct TagTeamAura {
     pub slow_ticks: u32,
 }
 
-state_hash!(TagTeamAura {
-    owner,
-    team,
-    remaining_ticks,
-    radius,
-    bonus_damage,
-    slow_pct,
-    slow_ticks
-});
-
 /// Match-scoped Tusk runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0xf2)]
 pub struct TuskState {
     pub ice_shards: Vec<IceShardsFlight>,
     pub snowballs: Vec<SnowballFlight>,
     pub tag_teams: Vec<TagTeamAura>,
-}
-
-impl StateHash for TuskState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.ice_shards.is_empty() && self.snowballs.is_empty() && self.tag_teams.is_empty() {
-            return;
-        }
-        fnv.u8(0xf2);
-        self.ice_shards.state_hash(fnv);
-        self.snowballs.state_hash(fnv);
-        self.tag_teams.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for TuskState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            ice_shards: vec![IceShardsFlight {
-                owner: Entity::low(),
-                team: Team::Radiant,
-                pos: Vec2::ZERO,
-                target_pos: Vec2::from_ints(600, 0),
-                dir: Vec2 {
-                    x: Fixed::ONE,
-                    y: Fixed::ZERO,
-                },
-                speed_per_tick: Fixed::from_int(40),
-                width: 200,
-                damage: 300,
-                damage_amp_bp: 10_000,
-                wall_duration: 210,
-                shard_count: 7,
-                shard_distance: 200,
-                shard_angle_step: 40,
-                dps_damage: 110,
-                dps_slow_pct: 50,
-                hit: vec![Entity::high()],
-            }],
-            snowballs: vec![SnowballFlight {
-                owner: Entity::low(),
-                team: Team::Radiant,
-                target: Entity::high(),
-                last_target_pos: Vec2::from_ints(400, 0),
-                pos: Vec2::ZERO,
-                windup_left: 90,
-                roll_left: 90,
-                launched: false,
-                base_speed: 650,
-                speed_bonus: 50,
-                base_damage: 260,
-                damage_bonus: 115,
-                damage_amp_bp: 10_000,
-                base_stun_ticks: 36,
-                stun_bonus_ticks: 6,
-                radius: 200,
-                grow_rate_per_sec: 40,
-                grab_radius: 325,
-                rolled_ticks: 0,
-                passengers: vec![Entity::low()],
-                hit: vec![Entity::high()],
-            }],
-            tag_teams: vec![TagTeamAura {
-                owner: Entity::low(),
-                team: Team::Radiant,
-                remaining_ticks: 180,
-                radius: 350,
-                bonus_damage: 100,
-                slow_pct: 75,
-                slow_ticks: 15,
-            }],
-        }
-    }
 }

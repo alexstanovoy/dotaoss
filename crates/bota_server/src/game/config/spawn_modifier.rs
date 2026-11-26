@@ -3,7 +3,7 @@
 use bota_core::{kind_def, rules};
 use bota_proto::{ModifierSpec, Team, UnitKind, modifier_ticks_bounded};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 
 /// The most rules one match setup may carry.
 pub const MAX_SPAWN_MODIFIERS: usize = 64;
@@ -16,7 +16,7 @@ pub const MAX_COMBINED_MODIFIER_SCALE: i32 = rules::NOMINAL_BP
     + MAX_APPLIED_MODIFIERS_PER_UNIT as i32 * (ModifierSpec::MAX_SCALE - rules::NOMINAL_BP);
 
 /// One rule: what to put on which spawns, and for how long.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SpawnModifier {
     /// Which spawns it lands on.
     pub select: SpawnSelector,
@@ -30,7 +30,7 @@ pub struct SpawnModifier {
 ///
 /// An absent field takes everything that field could name; the fields narrow
 /// one another.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
 pub struct SpawnSelector {
     /// Which side it takes. `None` takes either side.
     pub team: Option<Team>,
@@ -75,7 +75,9 @@ impl SpawnTarget {
 }
 
 /// A group of unit kinds a spawn modifier can name at once.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+#[state_hash(as_u8)]
+#[specimen(low = Hero, high = LaneCreep)]
 pub enum SpawnCategory {
     /// Every hero.
     Hero,
@@ -162,15 +164,6 @@ pub fn check_spawn_modifier(rule: &SpawnModifier) -> Result<(), SpawnModifierErr
     }
     Ok(())
 }
-
-state_hash!(SpawnModifier {
-    select,
-    spec,
-    duration
-});
-state_hash!(SpawnSelector { team, targets });
-state_hash!(SpawnCategory as u8: SpawnCategory::Hero, SpawnCategory::LaneCreep);
-
 impl StateHash for SpawnTarget {
     fn state_hash(&self, fnv: &mut Fnv) {
         match self {

@@ -1,10 +1,12 @@
-use crate::engine::state_hash;
+use crate::engine::{Specimen, StateHash};
 
 /// The errand a courier is on.
 ///
 /// An errand outlives the tick it was given in: the courier keeps at it until
 /// it is done or it is told something else.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+#[state_hash(as_u8)]
+#[specimen(low = None, high = ToOwner)]
 pub enum Errand {
     /// Nothing in particular. It stands or walks as it was last told.
     #[default]
@@ -20,5 +22,3 @@ pub enum Errand {
     /// Delivering after Special Delivery, with the courier staying on partial handoff.
     Whistled,
 }
-
-state_hash!(Errand as u8: Errand::None, Errand::ToOwner);

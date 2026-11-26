@@ -21,21 +21,19 @@ use bota_proto::{
 };
 
 use super::strike::InstantAttackSpec;
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{CooldownAdjust, Def, HitEffect, Purpose, RemovalReason, StatBonus, World};
 
 const MAX_SKELETON_ARCHERS: usize = 12;
 pub(crate) const MAX_BARRAGE_WAVES: usize = 128;
 pub(crate) const MAX_BURNING_ARMIES: usize = 32;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DeathPactHp {
     pub unit: Entity,
     pub bonus_hp: i32,
 }
-state_hash!(DeathPactHp { unit, bonus_hp });
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BarrageChannel {
     pub caster: Entity,
     pub dir: Vec2,
@@ -47,19 +45,7 @@ pub struct BarrageChannel {
     pub damage_pct: u16,
     pub searing_bonus: i32,
 }
-state_hash!(BarrageChannel {
-    caster,
-    dir,
-    waves_left,
-    next_wave_in,
-    interval,
-    range,
-    width,
-    damage_pct,
-    searing_bonus
-});
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BarrageWave {
     channel: BarrageChannel,
     origin: Vec2,
@@ -67,15 +53,7 @@ pub struct BarrageWave {
     end: Vec2,
     hit: Vec<Entity>,
 }
-state_hash!(BarrageWave {
-    channel,
-    origin,
-    position,
-    end,
-    hit
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BurningArmySpawn {
     pub owner: Entity,
     pub origin: Vec2,
@@ -88,21 +66,8 @@ pub struct BurningArmySpawn {
     pub duration: u32,
     pub hits: u16,
 }
-state_hash!(BurningArmySpawn {
-    owner,
-    origin,
-    dir,
-    spawned,
-    total,
-    range,
-    next_in,
-    interval,
-    duration,
-    hits
-});
-
 /// Runtime state for Clinkz; emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct ClinkzState {
     pub death_pact_hp: Vec<DeathPactHp>,
     pub walk_fades: Vec<(Entity, u32)>,
@@ -125,22 +90,6 @@ impl StateHash for ClinkzState {
             self.death_pact_hp.state_hash(h);
             self.barrages.state_hash(h);
             self.armies.state_hash(h);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for ClinkzState {
-    fn low() -> Self {
-        Self::default()
-    }
-    fn high() -> Self {
-        Self {
-            walk_fades: vec![crate::engine::Specimen::high()],
-            waves: vec![crate::engine::Specimen::high()],
-            death_pact_hp: vec![crate::engine::Specimen::high()],
-            barrages: vec![crate::engine::Specimen::high()],
-            armies: vec![crate::engine::Specimen::high()],
         }
     }
 }

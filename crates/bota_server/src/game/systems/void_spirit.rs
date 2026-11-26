@@ -13,7 +13,7 @@ use bota_proto::{
     AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2,
 };
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::{CooldownAdjust, Entity, Hit, InstantAttackSpec, Modifier, RemovalReason, World};
 
 /// Global bounded cap on active Aether Remnants.
@@ -24,7 +24,7 @@ pub const MAX_AETHER_REMNANTS_PER_HERO: usize = 6;
 pub const MAX_RESONANT_PULSES: usize = 16;
 
 /// An active Aether Remnant traveling to `target_pos` or watching along `gaze`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct AetherRemnant {
     pub owner: Entity,
     pub level: u8,
@@ -41,24 +41,8 @@ pub struct AetherRemnant {
     pub watch_ticks: u16,
 }
 
-state_hash!(AetherRemnant {
-    owner,
-    level,
-    pos,
-    target_pos,
-    gaze,
-    speed_per_tick,
-    arrived,
-    activate_ticks,
-    ticks_left,
-    think_acc,
-    creep_tick_acc,
-    shard,
-    watch_ticks
-});
-
 /// Active forced pull of an enemy toward an Aether Remnant.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct AetherPull {
     pub victim: Entity,
     pub caster: Entity,
@@ -66,15 +50,8 @@ pub struct AetherPull {
     pub safe: Vec2,
 }
 
-state_hash!(AetherPull {
-    victim,
-    caster,
-    dest,
-    safe
-});
-
 /// Active Dissimilate banish state with steerable ground portals.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DissimilateState {
     pub caster: Entity,
     pub level: u8,
@@ -83,16 +60,8 @@ pub struct DissimilateState {
     pub ticks_left: u16,
 }
 
-state_hash!(DissimilateState {
-    caster,
-    level,
-    portals,
-    chosen_idx,
-    ticks_left
-});
-
 /// Expanding Resonant Pulse and its returning shield charges.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ResonantPulseWave {
     pub caster: Entity,
     pub origin: Vec2,
@@ -105,109 +74,22 @@ pub struct ResonantPulseWave {
     returns: Vec<Vec2>,
 }
 
-state_hash!(ResonantPulseWave {
-    caster,
-    origin,
-    level,
-    cur_radius,
-    max_radius,
-    speed_per_tick,
-    hit,
-    barrier_open,
-    returns
-});
-
 /// Indexes targets for full caster teardown. The mark itself is a modifier on the target.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct AstralMarkTarget {
     pub victim: Entity,
     pub caster: Entity,
 }
 
-state_hash!(AstralMarkTarget { victim, caster });
-
 /// Match-scoped Void Spirit runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x2f)]
 pub struct VoidSpiritState {
     pub remnants: Vec<AetherRemnant>,
     pub pulls: Vec<AetherPull>,
     pub dissimilates: Vec<DissimilateState>,
     pub pulses: Vec<ResonantPulseWave>,
     pub astral_marks: Vec<AstralMarkTarget>,
-}
-
-impl StateHash for VoidSpiritState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.remnants.is_empty()
-            && self.pulls.is_empty()
-            && self.dissimilates.is_empty()
-            && self.pulses.is_empty()
-            && self.astral_marks.is_empty()
-        {
-            return;
-        }
-        fnv.u8(0x2f);
-        self.remnants.state_hash(fnv);
-        self.pulls.state_hash(fnv);
-        self.dissimilates.state_hash(fnv);
-        self.pulses.state_hash(fnv);
-        self.astral_marks.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for VoidSpiritState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            remnants: vec![AetherRemnant {
-                owner: crate::engine::Specimen::low(),
-                level: 3,
-                pos: Vec2::ZERO,
-                target_pos: Vec2::from_ints(300, 0),
-                gaze: Angle { brads: 1000 },
-                speed_per_tick: Fixed::from_int(30),
-                arrived: true,
-                activate_ticks: 0,
-                ticks_left: 400,
-                think_acc: 0,
-                creep_tick_acc: 0,
-                shard: true,
-                watch_ticks: 18,
-            }],
-            pulls: vec![AetherPull {
-                victim: crate::engine::Specimen::high(),
-                caster: crate::engine::Specimen::low(),
-                dest: Vec2::ZERO,
-                safe: Vec2::from_ints(15, 20),
-            }],
-            dissimilates: vec![DissimilateState {
-                caster: crate::engine::Specimen::low(),
-                level: 3,
-                portals: vec![Vec2::ZERO],
-                chosen_idx: 0,
-                ticks_left: 33,
-            }],
-            pulses: vec![ResonantPulseWave {
-                caster: crate::engine::Specimen::low(),
-                level: 3,
-                origin: Vec2::from_ints(40, 50),
-                cur_radius: 100,
-                max_radius: 500,
-                speed_per_tick: 40,
-                hit: vec![crate::engine::Specimen::high()],
-                barrier_open: true,
-                returns: vec![Vec2::from_ints(120, 150)],
-            }],
-            astral_marks: vec![AstralMarkTarget {
-                victim: crate::engine::Specimen::high(),
-                caster: crate::engine::Specimen::low(),
-            }],
-        }
-    }
 }
 
 fn dissimilate_portals(origin: Vec2, facing: Angle, radius: i32, outer: bool) -> Vec<Vec2> {

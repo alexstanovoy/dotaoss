@@ -1,12 +1,13 @@
 use bota_proto::Vec2;
 
-use crate::engine::{Fnv, StateHash};
+use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::Entity;
 
 /// An item errand a unit carries out once it is close enough.
 ///
 /// It outlives the tick it was given in, and any later order calls it off.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
+#[specimen(low = Take, high = PutTo)]
 pub enum Handling {
     /// Laying what sits in a bag slot on the ground.
     PutAt {
@@ -56,22 +57,6 @@ impl StateHash for Handling {
                 fnv.u8(3);
                 rune.state_hash(fnv);
             }
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for Handling {
-    fn low() -> Self {
-        Handling::Take {
-            loot: crate::engine::Specimen::low(),
-        }
-    }
-
-    fn high() -> Self {
-        Handling::PutTo {
-            slot: crate::engine::Specimen::high(),
-            to: crate::engine::Specimen::high(),
         }
     }
 }

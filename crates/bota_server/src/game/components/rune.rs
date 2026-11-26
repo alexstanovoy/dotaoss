@@ -2,11 +2,11 @@
 
 use bota_proto::RuneKind;
 
-use crate::engine::state_hash;
+use crate::engine::{Specimen, StateHash, state_hash};
 
 /// A rune lying on the ground. The entity has a place and a row of sight,
 /// as a ground item has, and no team, no health and no hull.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Rune {
     /// Which rune it is.
     pub kind: RuneKind,
@@ -22,7 +22,7 @@ pub struct Rune {
 }
 
 /// The rune a Bottle keeps (Dota's Store Rune).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct HeldRune {
     /// Which rune it is.
     pub kind: RuneKind,
@@ -37,15 +37,3 @@ pub struct HeldRune {
 }
 
 state_hash!(RuneKind as u8: RuneKind::Water, RuneKind::Bounty);
-state_hash!(Rune {
-    kind,
-    spot,
-    gold,
-    away
-});
-state_hash!(HeldRune {
-    kind,
-    ticks_left,
-    gold,
-    was_full
-});

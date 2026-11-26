@@ -4,8 +4,8 @@
 use bota_core::{ModifierKind, NeutralAbility, rules, spell_effect};
 use bota_proto::{AbilityId, Fixed, Inflictor};
 
-use crate::engine::state_hash;
 use crate::engine::{Entity, Table};
+use crate::engine::{Specimen, StateHash};
 
 /// Which side of a unit's effects a dispel removes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,18 +36,13 @@ pub enum RemovalReason {
     Teardown,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct EchoStompSleep {
     pub wake_damage_left: i32,
     pub starts_at: u32,
 }
 
-state_hash!(EchoStompSleep {
-    wake_damage_left,
-    starts_at
-});
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
 pub(crate) struct PromiseLedger {
     pub healing: i64,
     pub lethal_damage: i64,
@@ -57,16 +52,8 @@ pub(crate) struct PromiseLedger {
     pub inflictor: Option<Inflictor>,
 }
 
-state_hash!(PromiseLedger {
-    healing,
-    lethal_damage,
-    nonlethal_damage,
-    healing_bonus_pct,
-    attacker,
-    inflictor
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
+#[specimen(low = TetherRestoration, high = FalsePromise)]
 pub(crate) enum ModifierRuntime {
     FalsePromise(PromiseLedger),
     TetherRestoration(Fixed),
@@ -94,19 +81,8 @@ impl crate::engine::StateHash for ModifierRuntime {
     }
 }
 
-#[cfg(test)]
-impl crate::engine::Specimen for ModifierRuntime {
-    fn low() -> Self {
-        Self::TetherRestoration(Fixed::ZERO)
-    }
-
-    fn high() -> Self {
-        Self::FalsePromise(crate::engine::Specimen::high())
-    }
-}
-
 /// One modifier on an entity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Modifier {
     /// What it does, and how much of it there is.
     pub kind: ModifierKind,
@@ -124,10 +100,15 @@ pub struct Modifier {
     /// a breakable aura put on ([`disabled_in`]).
     pub breakable: bool,
     /// Resolved radius of a timed item callback, captured on creation or refresh.
+    #[state_hash(ext = 0xB5)]
     pub cached_radius: Option<i32>,
+    #[state_hash(ext = 0x42)]
     pub pierces_immunity: bool,
+    #[state_hash(ext = 0x5A)]
     pub move_speed_bp: i16,
+    #[state_hash(ext = 0x5A)]
     pub echo_stomp_sleep: Option<EchoStompSleep>,
+    #[state_hash(ext = 0x5E)]
     pub(crate) runtime: Option<ModifierRuntime>,
 }
 
@@ -506,7 +487,7 @@ fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
 /// Invariant: callers in `systems/` must remove modifiers through
 /// [`crate::game::World::remove_modifiers_where`] rather than mutating `.0` directly so
 /// cleanup hooks (`temp_mana`, restoration sync, health-pool floor, expiry triggers) always run.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
 pub struct Modifiers(pub Vec<Modifier>);
 
 impl Modifiers {
@@ -817,13 +798,3 @@ impl Modifiers {
         ));
     }
 }
-
-state_hash!(Modifier {
-    kind,
-    source,
-    inflictor,
-    ticks_left,
-    ticks_total,
-    breakable,
-}; 0xB5 => { cached_radius: None }; 0x42 => { pierces_immunity: false }; 0x5A => { move_speed_bp: 0, echo_stomp_sleep: None }; 0x5E => { runtime: None });
-state_hash!(Modifiers(0));

@@ -20,7 +20,7 @@ use bota_proto::{
     Vec2,
 };
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::{
     ActionPhase, ActionState, Dispel, DispelPower, Entity, HitEffect, Purpose, RemovalReason,
     TimedSummon, UnitOrder, World,
@@ -32,35 +32,23 @@ pub const MAX_ATTENDANTS_CLOUDS: usize = 16;
 pub const MAX_LITTLE_FRIENDS: usize = 64;
 
 /// One creep currently dominated by Enchant.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct EnchantedCreep {
     pub owner: Entity,
     pub creep: Entity,
     pub bonus_hp: i32,
 }
 
-state_hash!(EnchantedCreep {
-    owner,
-    creep,
-    bonus_hp
-});
-
 /// Active Nature's Attendants wisp cloud orbiting its caster.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct AttendantsCloud {
     pub owner: Entity,
     pub level: u8,
     pub next_tick: u32,
 }
 
-state_hash!(AttendantsCloud {
-    owner,
-    level,
-    next_tick
-});
-
 /// Active Little Friends forced-attack creep order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct LittleFriendOrder {
     pub owner: Entity,
     pub creep: Entity,
@@ -69,16 +57,9 @@ pub struct LittleFriendOrder {
     pub last_seen: Option<Vec2>,
 }
 
-state_hash!(LittleFriendOrder {
-    owner,
-    creep,
-    target,
-    until_tick,
-    last_seen
-});
-
 /// Match-scoped Enchantress runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x2a)]
 pub struct EnchantressState {
     pub enchanted: Vec<EnchantedCreep>,
     pub attendants: Vec<AttendantsCloud>,
@@ -88,47 +69,6 @@ pub struct EnchantressState {
 impl EnchantressState {
     pub fn is_empty(&self) -> bool {
         self.enchanted.is_empty() && self.attendants.is_empty() && self.little_friends.is_empty()
-    }
-}
-
-impl StateHash for EnchantressState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.is_empty() {
-            return;
-        }
-        fnv.u8(0x2a);
-        self.enchanted.state_hash(fnv);
-        self.attendants.state_hash(fnv);
-        self.little_friends.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for EnchantressState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            enchanted: vec![EnchantedCreep {
-                owner: crate::engine::Specimen::low(),
-                creep: crate::engine::Specimen::high(),
-                bonus_hp: 250,
-            }],
-            attendants: vec![AttendantsCloud {
-                owner: crate::engine::Specimen::high(),
-                level: 3,
-                next_tick: 15,
-            }],
-            little_friends: vec![LittleFriendOrder {
-                owner: crate::engine::Specimen::low(),
-                creep: crate::engine::Specimen::high(),
-                target: crate::engine::Specimen::low(),
-                until_tick: 180,
-                last_seen: Some(Vec2::from_ints(1, 2)),
-            }],
-        }
     }
 }
 

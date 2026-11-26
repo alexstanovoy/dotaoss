@@ -3,12 +3,12 @@
 use bota_core::{ItemPotency, rules};
 use bota_proto::{DamageKind, Inflictor, ItemId};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::Entity;
 
 /// Damage that has been dealt and not yet taken off anybody, queued on
 /// [`World::hits`](crate::game::World::hits) and felt within the tick.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Hit {
     /// Who dealt it. The handle may outlive the body.
     pub source: Option<Entity>,
@@ -39,18 +39,9 @@ pub struct Hit {
     pub uphill: bool,
     /// What else the blow does.
     pub effect: HitEffect,
-    /// Vendetta travels with the breaking attack independently of its attack modifier.
-    pub vendetta: Option<VendettaStrike>,
     /// The items whose passive the blow lays on the struck before its damage
     /// lands: an attack's, its own blow only.
     pub laid: Laid,
-    pub proc: Option<AttackProc>,
-    /// What the attack's item procs let loose once it lands: its own blow only.
-    pub riders: Riders,
-    /// What the blow is besides an attack's own, where a rule answers to it.
-    pub category: Category,
-    /// Allegiance captured by a blockable spell projectile.
-    pub blockable_source_team: Option<bota_proto::Team>,
     /// Whether it removes health rather than dealing damage (Dota's HP
     /// Removal): it sets off nothing that answers to damage.
     pub removal: bool,
@@ -64,10 +55,23 @@ pub struct Hit {
     pub reflected: bool,
     /// Whether this spell damage pierces Debuff Immunity (relevant for Pure spell damage).
     pub pierces_immunity: bool,
+    /// Allegiance captured by a blockable spell projectile.
+    pub blockable_source_team: Option<bota_proto::Team>,
+    pub proc: Option<AttackProc>,
+    /// What the attack's item procs let loose once it lands: its own blow only.
+    pub riders: Riders,
+    /// What the blow is besides an attack's own, where a rule answers to it.
+    pub category: Category,
     /// Suppresses attack lifesteal on this blow (e.g. Flak Cannon secondary projectiles).
+    #[state_hash(ext = 0xB9)]
     pub no_lifesteal: bool,
     /// True only when Chaos Knight's Chaos Strike was the winning critical strike on this blow.
+    #[state_hash(ext = 0xBC)]
     pub chaos_strike: bool,
+    /// Vendetta travels with the breaking attack independently of its attack modifier.
+    #[state_hash(ext = 0x88)]
+    pub vendetta: Option<VendettaStrike>,
+    #[state_hash(ext = 0x90)]
     pub tidebringer: Option<TidebringerStrike>,
 }
 
@@ -133,7 +137,7 @@ impl Hit {
 
 /// The items whose passive an attack's blow lays on the struck (Dota's
 /// attack modifiers), each item once.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct Laid {
     items: [Option<ItemId>; rules::INVENTORY_SLOTS],
     pub potency: ItemPotency,
@@ -195,7 +199,8 @@ impl StateHash for Laid {
 /// What a blow is, where a rule answers to it: a damage block takes its share off an attack's own
 /// blow and off a cleave of one (Damage Block applies to cleave), off no other blow; the match
 /// tells which of its blows struck critically.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Specimen)]
+#[specimen(low = Plain, high = Cleave)]
 pub enum Category {
     /// Anything but a cleave or a critical strike: a spell's, what rides with an attack, a splash.
     #[default]
@@ -217,29 +222,18 @@ impl StateHash for Category {
     }
 }
 
-#[cfg(test)]
-impl crate::engine::Specimen for Category {
-    fn low() -> Self {
-        Category::Plain
-    }
-
-    fn high() -> Self {
-        Category::Cleave
-    }
-}
-
 /// An attack can carry a magical critical strike, chain lightning, and an ability damage bonus.
 pub const MAX_RIDERS: usize = 3;
 
 /// What an attack's procs let loose if it lands.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct Riders {
     items: [Option<Rider>; MAX_RIDERS],
     pub shadow_realm: Option<(i32, i32)>,
 }
 
 /// A proc an attack carries to impact.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct Rider {
     /// The item or ability that added this proc.
     pub inflictor: Inflictor,
@@ -247,7 +241,7 @@ pub struct Rider {
 }
 
 /// What a proc lets loose where its attack lands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub enum RiderKind {
     /// `damage` magical damage on the struck, amplified by `amp_bp` as captured at the swing: a
     /// critical strike landed as magic (Revenant's Brooch's Phantom Critical).
@@ -311,7 +305,8 @@ impl StateHash for Riders {
 }
 
 /// What a blow does besides its damage.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
+#[specimen(low = None, high = Requiem)]
 pub enum HitEffect {
     /// Nothing.
     None,
@@ -476,16 +471,11 @@ pub enum HitEffect {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct VendettaStrike {
     pub bonus_damage: i32,
     pub break_ticks: u32,
 }
-
-state_hash!(VendettaStrike {
-    bonus_damage,
-    break_ticks
-});
 
 impl HitEffect {
     /// Whether it lands on a target that survives a blow taking nothing off
@@ -497,7 +487,7 @@ impl HitEffect {
 
 /// How long a requiem line holds what it burns, and how much magic resistance it tears. Set as
 /// the requiem is let go, talents included.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Fear {
     /// Ticks the first line holds a unit.
     pub first: u32,
@@ -509,37 +499,6 @@ pub struct Fear {
     /// torn resistance, none since 7.42 and kept to be offered again.
     pub tear_pct: i32,
 }
-
-state_hash!(Hit {
-    source,
-    inflictor,
-    target,
-    amount,
-    kind,
-    damage_amp_bp,
-    attack,
-    spell,
-    striker,
-    pierces,
-    uphill,
-    effect,
-    laid,
-    removal,
-    spares,
-    reflected,
-    pierces_immunity,
-    blockable_source_team,
-    proc,
-    riders,
-    category
-}; 0xB9 => { no_lifesteal: false }; 0xBC => { chaos_strike: false }; 0x88 => { vendetta: None }; 0x90 => { tidebringer: None });
-state_hash!(Fear {
-    first,
-    line,
-    most,
-    tear_pct
-});
-
 impl StateHash for HitEffect {
     fn state_hash(&self, fnv: &mut Fnv) {
         match self {
@@ -721,53 +680,8 @@ impl StateHash for HitEffect {
     }
 }
 
-#[cfg(test)]
-impl crate::engine::Specimen for Laid {
-    fn low() -> Self {
-        Laid::NONE
-    }
-
-    fn high() -> Self {
-        let mut laid = Laid::new(ItemPotency::ILLUSION);
-        laid.add(ItemId(1));
-        laid
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for Riders {
-    fn low() -> Self {
-        Riders::NONE
-    }
-
-    fn high() -> Self {
-        let mut riders = Riders::NONE;
-        riders.add(Rider {
-            inflictor: Inflictor::Item(ItemId(1)),
-            kind: RiderKind::Chain,
-        });
-        riders
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for HitEffect {
-    fn low() -> Self {
-        HitEffect::None
-    }
-
-    fn high() -> Self {
-        HitEffect::Requiem {
-            level: crate::engine::Specimen::high(),
-            fear: crate::engine::Specimen::high(),
-            heal_pct: crate::engine::Specimen::high(),
-            line: crate::engine::Specimen::high(),
-        }
-    }
-}
-
 /// A conditional attack bonus captured at the attack point, independent of spell effects.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct AttackProc {
     pub inflictor: Inflictor,
     pub bonus_damage: i32,
@@ -776,16 +690,8 @@ pub struct AttackProc {
     /// Modifier immunity policy; unrelated to an attack's cannot-miss flag.
     pub pierces: bota_core::Pierces,
 }
-state_hash!(AttackProc {
-    inflictor,
-    bonus_damage,
-    modifier,
-    ticks,
-    pierces
-});
-
 /// Tidebringer's attack bonus, applied only to a connected swing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TidebringerStrike {
     pub bonus_damage: i32,
     pub armor_pierce_pct: i32,
@@ -800,8 +706,3 @@ impl TidebringerStrike {
         }
     }
 }
-
-state_hash!(TidebringerStrike {
-    bonus_damage,
-    armor_pierce_pct
-});

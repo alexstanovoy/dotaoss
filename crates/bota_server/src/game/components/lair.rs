@@ -1,7 +1,10 @@
 //! A map boss's life, held across the entities each respawn stands up.
-use crate::{engine::state_hash, game::Entity};
+use crate::{
+    engine::{Specimen, StateHash},
+    game::Entity,
+};
 use bota_proto::Vec2;
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Lair {
     pub unit: Option<Entity>,
     pub falls: u32,
@@ -14,18 +17,6 @@ pub struct Lair {
     pub fell_at: Option<u32>,
     pub known_alive: [bool; 2],
 }
-state_hash!(Lair {
-    unit,
-    falls,
-    last_killer,
-    respawn_at,
-    home,
-    travelling,
-    journey,
-    fell_at,
-    known_alive
-});
-
 /// Authoritative movement state is independent of the bounded effect store.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Journey {

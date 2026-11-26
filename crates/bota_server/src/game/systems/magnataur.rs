@@ -15,7 +15,7 @@ use bota_proto::{
 };
 
 use super::cast_helpers::{step_in_direction, unit_direction};
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{Landed, RemovalReason, World};
 
 const MAX_SHOCKWAVES: usize = 32;
@@ -27,7 +27,7 @@ const RP_PULL_FRONT_OFFSET: i32 = 150;
 /// Distance in front of Magnus where Skewer drags enemy heroes.
 const SKEWER_DRAG_OFFSET: i32 = 100;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Shockwave {
     pub owner: Entity,
     pub team: Team,
@@ -48,27 +48,7 @@ pub struct Shockwave {
     pub hit: Vec<Entity>,
 }
 
-state_hash!(Shockwave {
-    owner,
-    team,
-    pos,
-    origin,
-    dir,
-    distance_left,
-    speed_per_tick,
-    width,
-    damage,
-    damage_amp_bp,
-    slow_pct,
-    slow_ticks,
-    pull_distance,
-    pull_ticks,
-    return_damage_pct,
-    returning,
-    hit
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ShockwavePull {
     pub target: Entity,
     pub aim: Vec2,
@@ -76,22 +56,13 @@ pub struct ShockwavePull {
     pub ticks_left: u16,
 }
 
-state_hash!(ShockwavePull {
-    target,
-    aim,
-    speed_per_tick,
-    ticks_left
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SkewerPassenger {
     pub unit: Entity,
     pub dragged: Fixed,
 }
 
-state_hash!(SkewerPassenger { unit, dragged });
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Skewer {
     pub owner: Entity,
     pub team: Team,
@@ -113,28 +84,7 @@ pub struct Skewer {
     pub passengers: Vec<SkewerPassenger>,
 }
 
-state_hash!(Skewer {
-    owner,
-    team,
-    dir,
-    distance_left,
-    speed_per_tick,
-    radius,
-    tree_radius,
-    base_damage,
-    damage_distance_pct,
-    damage_amp_bp,
-    slow_pct,
-    slow_ticks,
-    tree_hit_damage,
-    cliff_hit_damage,
-    terrain_cd_ticks,
-    terrain_cd_left,
-    last_tier,
-    passengers
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct HornToss {
     pub target: Entity,
     pub owner: Entity,
@@ -150,24 +100,10 @@ pub struct HornToss {
     pub elapsed: u16,
 }
 
-state_hash!(HornToss {
-    target,
-    owner,
-    team,
-    from,
-    to,
-    damage,
-    damage_amp_bp,
-    stun_ticks,
-    slow_pct,
-    slow_ticks,
-    total_ticks,
-    elapsed
-});
-
 /// Runtime state for Magnus's projectiles, pulls, Skewers, and Horn Tosses.
 /// Emits zero bytes to `StateHash` when empty so existing determinism pins stay unchanged.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x8a)]
 pub struct MagnataurState {
     pub waves: Vec<Shockwave>,
     pub pulls: Vec<ShockwavePull>,
@@ -181,38 +117,6 @@ impl MagnataurState {
             && self.pulls.is_empty()
             && self.skewers.is_empty()
             && self.horn_tosses.is_empty()
-    }
-}
-
-impl StateHash for MagnataurState {
-    fn state_hash(&self, h: &mut Fnv) {
-        if !self.is_empty() {
-            h.u8(0x8a);
-            self.waves.state_hash(h);
-            self.pulls.state_hash(h);
-            self.skewers.state_hash(h);
-            self.horn_tosses.state_hash(h);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for MagnataurState {
-    fn low() -> Self {
-        Self::default()
-    }
-    fn high() -> Self {
-        Self {
-            waves: Vec::new(),
-            pulls: vec![ShockwavePull {
-                target: crate::engine::Specimen::high(),
-                aim: crate::engine::Specimen::high(),
-                speed_per_tick: crate::engine::Specimen::high(),
-                ticks_left: 1,
-            }],
-            skewers: Vec::new(),
-            horn_tosses: Vec::new(),
-        }
     }
 }
 

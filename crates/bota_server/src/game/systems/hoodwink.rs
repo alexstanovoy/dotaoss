@@ -17,7 +17,7 @@ use bota_proto::{
 
 use super::ground_wave::unit_dir_milli;
 use super::illusion::{IllusionLifetime, IllusionSpec};
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, Hit, InstantAttackSpec, Landed, Missed, Purpose, RemovalReason, World, wire_id,
 };
@@ -34,7 +34,7 @@ const MAX_HW_CHARGES: usize = 32;
 const ACORN_TREE_DURATION_TICKS: u32 = 20 * rules::TICKS_PER_SECOND;
 
 /// Active Acorn Shot projectile or pending bounce.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct AcornProj {
     pub caster: Entity,
     pub target_unit: Option<Entity>,
@@ -49,22 +49,8 @@ pub struct AcornProj {
     pub ticks_left: u16,
 }
 
-state_hash!(AcornProj {
-    caster,
-    target_unit,
-    pos,
-    dest,
-    speed,
-    bounces_left,
-    level,
-    delay_ticks,
-    plant_tree,
-    last_hit,
-    ticks_left
-});
-
 /// Active Bushwhack net projectile in flight.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BushwhackNet {
     pub caster: Entity,
     pub pos: Vec2,
@@ -75,27 +61,15 @@ pub struct BushwhackNet {
     pub ticks_left: u16,
 }
 
-state_hash!(BushwhackNet {
-    caster,
-    pos,
-    dest,
-    speed,
-    radius,
-    level,
-    ticks_left
-});
-
 /// Active Bushwhack trap binding a victim to a standing tree spot.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BushwhackTrap {
     pub victim: Entity,
     pub tree_pos: Vec2,
 }
 
-state_hash!(BushwhackTrap { victim, tree_pos });
-
 /// Active Decoy illusion waiting to counter-Bushwhack attackers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DecoyEntry {
     pub owner: Entity,
     pub illusion: Entity,
@@ -103,15 +77,8 @@ pub struct DecoyEntry {
     pub stun_ticks: u16,
 }
 
-state_hash!(DecoyEntry {
-    owner,
-    illusion,
-    detonate_radius,
-    stun_ticks
-});
-
 /// Active Hunter's Boomerang curved projectile.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BoomerangProj {
     pub caster: Entity,
     pub start: Vec2,
@@ -128,24 +95,8 @@ pub struct BoomerangProj {
     pub hit: Vec<Entity>,
 }
 
-state_hash!(BoomerangProj {
-    caster,
-    start,
-    apex,
-    control,
-    returning,
-    elapsed,
-    leg_ticks,
-    radius,
-    damage,
-    slow_pct,
-    spell_amp,
-    mark_ticks,
-    hit
-});
-
 /// Active Sharpshooter windup state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SharpshooterCharge {
     pub caster: Entity,
     pub dir_x_milli: i16,
@@ -156,18 +107,8 @@ pub struct SharpshooterCharge {
     pub level: u8,
 }
 
-state_hash!(SharpshooterCharge {
-    caster,
-    dir_x_milli,
-    dir_y_milli,
-    started_tick,
-    max_charge_ticks,
-    misfire_ticks,
-    level
-});
-
 /// Active Sharpshooter high-speed bolt.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SharpshooterBolt {
     pub caster: Entity,
     pub team: Team,
@@ -184,24 +125,8 @@ pub struct SharpshooterBolt {
     pub hit_creeps: Vec<Entity>,
 }
 
-state_hash!(SharpshooterBolt {
-    caster,
-    team,
-    pos,
-    dir_x_milli,
-    dir_y_milli,
-    speed,
-    width,
-    vision,
-    remaining_dist,
-    damage,
-    slow_pct,
-    debuff_ticks,
-    hit_creeps
-});
-
 /// Active Sharpshooter backward recoil movement.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SharpshooterRecoil {
     pub caster: Entity,
     pub from: Vec2,
@@ -210,30 +135,17 @@ pub struct SharpshooterRecoil {
     pub total_ticks: u16,
 }
 
-state_hash!(SharpshooterRecoil {
-    caster,
-    from,
-    dest,
-    elapsed,
-    total_ticks
-});
-
 /// Per-unit charge tracker for Scurry and L25L Acorn Shot.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct HwCharges {
     pub unit: Entity,
     pub charges: u8,
     pub restore_ticks: u16,
 }
 
-state_hash!(HwCharges {
-    unit,
-    charges,
-    restore_ticks
-});
-
 /// Match-scoped Hoodwink runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x8f)]
 pub struct HoodwinkState {
     pub acorns: Vec<AcornProj>,
     pub nets: Vec<BushwhackNet>,
@@ -245,52 +157,6 @@ pub struct HoodwinkState {
     pub recoils: Vec<SharpshooterRecoil>,
     pub scurry_charges: Vec<HwCharges>,
     pub acorn_charges: Vec<HwCharges>,
-}
-
-impl StateHash for HoodwinkState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.acorns.is_empty()
-            && self.nets.is_empty()
-            && self.traps.is_empty()
-            && self.decoys.is_empty()
-            && self.boomerangs.is_empty()
-            && self.sharpshooters.is_empty()
-            && self.bolts.is_empty()
-            && self.recoils.is_empty()
-            && self.scurry_charges.is_empty()
-            && self.acorn_charges.is_empty()
-        {
-            return;
-        }
-        fnv.u8(0x8f);
-        self.acorns.state_hash(fnv);
-        self.nets.state_hash(fnv);
-        self.traps.state_hash(fnv);
-        self.decoys.state_hash(fnv);
-        self.boomerangs.state_hash(fnv);
-        self.sharpshooters.state_hash(fnv);
-        self.bolts.state_hash(fnv);
-        self.recoils.state_hash(fnv);
-        self.scurry_charges.state_hash(fnv);
-        self.acorn_charges.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for HoodwinkState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            traps: vec![BushwhackTrap {
-                victim: crate::engine::Specimen::low(),
-                tree_pos: Vec2::from_ints(50, 60),
-            }],
-            ..Self::default()
-        }
-    }
 }
 
 #[inline]

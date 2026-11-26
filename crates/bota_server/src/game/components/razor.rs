@@ -4,14 +4,14 @@
 
 use bota_proto::{Team, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::Entity;
 
 /// Maximum concurrent Plasma Field rings (active or delayed) across a match (bounded DoS cap).
 pub const MAX_PLASMA_RINGS: usize = 64;
 
 /// An active expanding and contracting Plasma Field ring.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct PlasmaFieldRing {
     pub owner: Entity,
     pub team: Team,
@@ -26,22 +26,8 @@ pub struct PlasmaFieldRing {
     pub hit_inward: Vec<Entity>,
 }
 
-state_hash!(PlasmaFieldRing {
-    owner,
-    team,
-    last_pos,
-    level,
-    max_radius,
-    elapsed_ticks,
-    damage_scale_pct,
-    slow_ticks,
-    damage_amp_bp,
-    hit_outward,
-    hit_inward
-});
-
 /// A delayed second Plasma Field ring queued by Razor's L25 talent.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DelayedPlasmaField {
     pub owner: Entity,
     pub team: Team,
@@ -54,20 +40,8 @@ pub struct DelayedPlasmaField {
     pub wait_ticks: u16,
 }
 
-state_hash!(DelayedPlasmaField {
-    owner,
-    team,
-    last_pos,
-    level,
-    max_radius,
-    damage_scale_pct,
-    slow_ticks,
-    damage_amp_bp,
-    wait_ticks
-});
-
 /// An active Static Link leash draining attack damage (and L25 attack speed) every second.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct StaticLink {
     pub owner: Entity,
     pub target: Entity,
@@ -80,30 +54,16 @@ pub struct StaticLink {
     pub stolen_as: i32,
 }
 
-state_hash!(StaticLink {
-    owner,
-    target,
-    drain_rate,
-    as_rate,
-    break_range,
-    drain_duration_ticks,
-    elapsed_ticks,
-    stolen_damage,
-    stolen_as
-});
-
 /// Storm Surge internal cooldown tracker per Razor instance.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct StormSurgeCooldown {
     pub owner: Entity,
     pub ready_tick: u32,
 }
 
-state_hash!(StormSurgeCooldown { owner, ready_tick });
-
 /// Match-scoped Razor runtime state. Emits zero bytes to `StateHash` when empty so matches
 /// without Razor preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct RazorState {
     pub rings: Vec<PlasmaFieldRing>,
     pub delayed_rings: Vec<DelayedPlasmaField>,
@@ -282,57 +242,6 @@ impl StateHash for RazorState {
         if !self.storm_surge_cds.is_empty() {
             fnv.u8(0xe7);
             self.storm_surge_cds.state_hash(fnv);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for RazorState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            rings: vec![PlasmaFieldRing {
-                owner: crate::engine::Specimen::high(),
-                team: Team::Radiant,
-                last_pos: Vec2::ZERO,
-                level: 3,
-                max_radius: 700,
-                elapsed_ticks: 15,
-                damage_scale_pct: 100,
-                slow_ticks: 45,
-                damage_amp_bp: 10_000,
-                hit_outward: vec![crate::engine::Specimen::low()],
-                hit_inward: Vec::new(),
-            }],
-            delayed_rings: vec![DelayedPlasmaField {
-                owner: crate::engine::Specimen::high(),
-                team: Team::Radiant,
-                last_pos: Vec2::ZERO,
-                level: 3,
-                max_radius: 700,
-                damage_scale_pct: 70,
-                slow_ticks: 45,
-                damage_amp_bp: 10_000,
-                wait_ticks: 24,
-            }],
-            links: vec![StaticLink {
-                owner: crate::engine::Specimen::high(),
-                target: crate::engine::Specimen::low(),
-                drain_rate: 24,
-                as_rate: 24,
-                break_range: 800,
-                drain_duration_ticks: 540,
-                elapsed_ticks: 60,
-                stolen_damage: 48,
-                stolen_as: 48,
-            }],
-            storm_surge_cds: vec![StormSurgeCooldown {
-                owner: crate::engine::Specimen::high(),
-                ready_tick: 75,
-            }],
         }
     }
 }

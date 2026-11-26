@@ -13,7 +13,7 @@ use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
 };
 
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{AbilityBook, Hit, HitEffect, Landed, Modifier, RemovalReason, World};
 
 use super::cast_helpers::unit_dir_or_facing;
@@ -27,7 +27,7 @@ const ICE_BLAST_DOT_INTERVAL: u32 = 30; // 1.0s
 const BONE_CHILL_MAX_STACKS: u16 = 200;
 
 /// Active Ice Blast tracer travelling globally until released or hitting the map edge.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct IceBlastTracer {
     pub owner: Entity,
     pub team: Team,
@@ -49,29 +49,8 @@ pub struct IceBlastTracer {
     pub damage_amp_bp: i32,
 }
 
-state_hash!(IceBlastTracer {
-    owner,
-    team,
-    origin,
-    pos,
-    dir,
-    speed_per_tick,
-    ticks_traveled,
-    radius_min,
-    radius_grow,
-    radius_max,
-    path_radius,
-    frostbite_ticks,
-    kill_pct,
-    dps,
-    impact_dmg,
-    shard_stun_ticks,
-    sight_radius,
-    damage_amp_bp
-});
-
 /// Released Ice Blast hail projectile flying from launch origin to the tracer's release position.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct IceBlastHail {
     pub owner: Entity,
     pub team: Team,
@@ -90,26 +69,8 @@ pub struct IceBlastHail {
     pub path_hit: Vec<Entity>,
 }
 
-state_hash!(IceBlastHail {
-    owner,
-    team,
-    pos,
-    target_pos,
-    speed_per_tick,
-    explosion_radius,
-    path_radius,
-    frostbite_ticks,
-    kill_pct,
-    dps,
-    impact_dmg,
-    shard_stun_ticks,
-    sight_radius,
-    damage_amp_bp,
-    path_hit
-});
-
 /// Active Ice Vortex ground zone slowing, dragging, damaging, and reducing enemy Magic Resistance.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct IceVortexZone {
     pub owner: Entity,
     pub team: Team,
@@ -125,104 +86,13 @@ pub struct IceVortexZone {
     pub damage_amp_bp: i32,
 }
 
-state_hash!(IceVortexZone {
-    owner,
-    team,
-    center,
-    radius,
-    drag_speed_per_tick,
-    slow_pct,
-    mr_pct,
-    vision_radius,
-    dps,
-    remaining_ticks,
-    next_dmg_in,
-    damage_amp_bp
-});
-
 /// Match-scoped Ancient Apparition runtime state; emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x8c)]
 pub struct AncientApparitionState {
     pub tracers: Vec<IceBlastTracer>,
     pub hails: Vec<IceBlastHail>,
     pub vortices: Vec<IceVortexZone>,
-}
-
-impl StateHash for AncientApparitionState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if !self.tracers.is_empty() || !self.hails.is_empty() || !self.vortices.is_empty() {
-            fnv.u8(0x8c);
-            self.tracers.state_hash(fnv);
-            self.hails.state_hash(fnv);
-            self.vortices.state_hash(fnv);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for AncientApparitionState {
-    fn low() -> Self {
-        Self::default()
-    }
-    fn high() -> Self {
-        let owner = Entity::high();
-        let team = Team::high();
-        let origin = Vec2::high();
-        let pos = origin + Vec2::from_ints(50, 0);
-        Self {
-            tracers: vec![IceBlastTracer {
-                owner,
-                team,
-                origin,
-                pos,
-                dir: Vec2::from_ints(1, 0),
-                speed_per_tick: Fixed::from_int(50),
-                ticks_traveled: 1,
-                radius_min: 300,
-                radius_grow: 50,
-                radius_max: 1000,
-                path_radius: 300,
-                frostbite_ticks: 300,
-                kill_pct: 12,
-                dps: 12,
-                impact_dmg: 200,
-                shard_stun_ticks: 27,
-                sight_radius: 500,
-                damage_amp_bp: rules::NOMINAL_BP,
-            }],
-            hails: vec![IceBlastHail {
-                owner,
-                team,
-                pos: origin,
-                target_pos: pos,
-                speed_per_tick: Fixed::from_int(50),
-                explosion_radius: 302,
-                path_radius: 300,
-                frostbite_ticks: 300,
-                kill_pct: 12,
-                dps: 12,
-                impact_dmg: 200,
-                shard_stun_ticks: 27,
-                sight_radius: 500,
-                damage_amp_bp: rules::NOMINAL_BP,
-                path_hit: vec![Entity::low()],
-            }],
-            vortices: vec![IceVortexZone {
-                owner,
-                team,
-                center: pos,
-                radius: 275,
-                drag_speed_per_tick: Fixed::ONE,
-                slow_pct: -25,
-                mr_pct: -20,
-                vision_radius: 260,
-                dps: 40,
-                remaining_ticks: 180,
-                next_dmg_in: 15,
-                damage_amp_bp: rules::NOMINAL_BP,
-            }],
-        }
-    }
 }
 
 pub(super) fn chilling_touch_bonus_range(book: Option<&AbilityBook>, level: u8) -> i32 {

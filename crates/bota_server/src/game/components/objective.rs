@@ -4,11 +4,11 @@
 
 use bota_proto::{Fixed, LotusTier, Team, Vec2};
 
-use crate::engine::state_hash;
+use crate::engine::{Specimen, StateHash, state_hash};
 use crate::game::Entity;
 
 /// An Outpost of the map.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Outpost {
     /// The side on whose half it stands: the other side may capture it
     /// only once [`bota_core::OUTPOST_OPENS`] holds for this one.
@@ -17,7 +17,7 @@ pub struct Outpost {
 
 /// A capture under way at an Outpost: present while a side's heroes
 /// channel at it, gone when the last of them stops.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Capture {
     /// The side channelling.
     pub team: Team,
@@ -27,7 +27,7 @@ pub struct Capture {
 }
 
 /// What a Lotus Pool holds and how its row of plucks goes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct LotusPool {
     /// Which lotus it holds: one kind at a time.
     pub tier: LotusTier,
@@ -35,6 +35,7 @@ pub struct LotusPool {
     pub lotuses: u8,
     /// What each side (`[Radiant, Dire]`) last saw it hold when an enemy
     /// plucked a lotus out of that side's sight; `None` while synchronized.
+    #[state_hash(ext = 0xED, default = [None, None])]
     pub known_lotuses: [Option<u8>; 2],
     /// Lotuses plucked in a row by heroes that have not left it since: the
     /// next takes less time for each.
@@ -47,7 +48,7 @@ pub struct LotusPool {
 /// keeper, and back down while it is contested, empty or the other side's
 /// alone (Dota 7.41's Shrines of Wisdom and Lotus Pools: "an enemy hero
 /// inside the radius makes the countdown run backwards").
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Zone {
     /// How near a hero must stand to count.
     pub radius: Fixed,
@@ -61,7 +62,7 @@ pub struct Zone {
 
 /// A Twin Gate of the map: the gate it carries to and where a unit carried
 /// to it comes out.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TwinGate {
     /// The other gate of the pair.
     pub partner: Entity,
@@ -71,7 +72,7 @@ pub struct TwinGate {
 }
 
 /// A warp under way: present on a unit while it channels at a Twin Gate.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Warp {
     /// The gate it channels at.
     pub gate: Entity,
@@ -80,19 +81,3 @@ pub struct Warp {
 }
 
 state_hash!(LotusTier as u8: LotusTier::Healing, LotusTier::Great);
-state_hash!(LotusPool {
-    tier,
-    lotuses,
-    streak,
-    plucked
-}; 0xED => { known_lotuses: [None, None] });
-state_hash!(Outpost { home });
-state_hash!(Capture { team, progress });
-state_hash!(TwinGate { partner, exit });
-state_hash!(Warp { gate, paid });
-state_hash!(Zone {
-    radius,
-    ticks,
-    side,
-    progress
-});

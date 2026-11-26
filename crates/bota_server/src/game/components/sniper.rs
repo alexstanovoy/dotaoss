@@ -3,7 +3,7 @@
 
 use bota_proto::{AbilityId, Fixed, Inflictor, Team, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{Entity, Push, PushPhase};
 
 /// Constructs a Sniper forced-movement `Push` (ground slide or airborne arc).
@@ -52,7 +52,7 @@ pub fn sniper_push(
 pub const MAX_SHRAPNEL_ZONES: usize = 32;
 
 /// An active or incoming Shrapnel zone on the ground.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ShrapnelZone {
     pub owner: Entity,
     pub team: Team,
@@ -94,36 +94,17 @@ impl ShrapnelZone {
     }
 }
 
-state_hash!(ShrapnelZone {
-    owner,
-    team,
-    center,
-    radius,
-    dps,
-    slow_pct,
-    damage_amp_bp,
-    active_at,
-    expires_at,
-    next_tick_at
-});
-
 /// Per-Sniper Shrapnel charge pool and restore timer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ShrapnelCharges {
     pub owner: Entity,
     pub charges: u8,
     pub restore_left: u32,
 }
 
-state_hash!(ShrapnelCharges {
-    owner,
-    charges,
-    restore_left
-});
-
 /// Match-scoped Sniper runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Sniper preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct SniperState {
     pub shrapnel_zones: Vec<ShrapnelZone>,
     pub shrapnel_charges: Vec<ShrapnelCharges>,
@@ -233,40 +214,6 @@ impl StateHash for SniperState {
         if !self.assassinate_pending.is_empty() {
             fnv.u8(0xcb);
             self.assassinate_pending.state_hash(fnv);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for SniperState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            shrapnel_zones: vec![ShrapnelZone {
-                owner: crate::engine::Specimen::high(),
-                team: Team::Radiant,
-                center: Vec2::from_ints(100, 200),
-                radius: 400,
-                dps: 30,
-                slow_pct: 10,
-                damage_amp_bp: 10_000,
-                active_at: 36,
-                expires_at: 336,
-                next_tick_at: 36,
-            }],
-            shrapnel_charges: vec![ShrapnelCharges {
-                owner: crate::engine::Specimen::high(),
-                charges: 2,
-                restore_left: 500,
-            }],
-            shrapnel_last_hit: vec![(crate::engine::Specimen::low(), 36)],
-            assassinate_pending: vec![(
-                crate::engine::Specimen::low(),
-                crate::engine::Specimen::high(),
-            )],
         }
     }
 }

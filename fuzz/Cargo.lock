@@ -104,6 +104,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bota_derive"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "bota_fuzz"
 version = "0.0.0"
 dependencies = [
@@ -141,6 +150,7 @@ name = "bota_server"
 version = "0.1.0"
 dependencies = [
  "bota_core",
+ "bota_derive",
  "bota_proto",
  "bota_replay",
  "clap",

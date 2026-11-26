@@ -4,7 +4,7 @@
 
 use bota_proto::{Fixed, Team, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::Entity;
 
 /// Maximum concurrent Vacuum pulls across a match.
@@ -32,7 +32,7 @@ pub const MAX_WALLS_PER_OWNER: usize = 2;
 pub const MAX_DARK_SEER_ILLUSIONS_PER_OWNER: usize = 8;
 
 /// Active Vacuum pull moving `victim` toward `center`, dealing damage on completion.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct VacuumPull {
     pub owner: Entity,
     pub victim: Entity,
@@ -42,17 +42,8 @@ pub struct VacuumPull {
     pub damage_amp_bp: i32,
 }
 
-state_hash!(VacuumPull {
-    owner,
-    victim,
-    center,
-    remaining_ticks,
-    damage,
-    damage_amp_bp
-});
-
 /// Active Aghanim's Shard Surge trail emitter following `unit`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SurgeTrail {
     pub owner: Entity,
     pub team: Team,
@@ -68,46 +59,23 @@ pub struct SurgeTrail {
     pub remaining_ticks: u16,
 }
 
-state_hash!(SurgeTrail {
-    owner,
-    team,
-    unit,
-    last_pos,
-    dist_accum,
-    trail_radius,
-    trail_duration,
-    trail_slow_pct,
-    trail_pulse_dmg,
-    trail_interval,
-    damage_amp_bp,
-    remaining_ticks
-});
-
 /// One per-tick movement sample for Normal Punch distance charging (sub-unit `Fixed` precision).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct PunchSample {
     pub tick: u32,
     pub dist: Fixed,
 }
 
-state_hash!(PunchSample { tick, dist });
-
 /// Recent travel distance tracker for a unit holding Normal Punch.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct PunchTrail {
     pub unit: Entity,
     pub last_pos: Vec2,
     pub samples: Vec<PunchSample>,
 }
 
-state_hash!(PunchTrail {
-    unit,
-    last_pos,
-    samples
-});
-
 /// Delayed illusion spawn triggered by Normal Punch (`normal_punch_illusion_delay = 0.25s`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct PendingPunchIllusion {
     pub owner: Entity,
     pub victim: Entity,
@@ -118,18 +86,8 @@ pub struct PendingPunchIllusion {
     pub taken_bp: i32,
 }
 
-state_hash!(PendingPunchIllusion {
-    owner,
-    victim,
-    spawn_pos,
-    delay_ticks,
-    illusion_duration,
-    dealt_bp,
-    taken_bp
-});
-
 /// Active Wall of Replica segment spawning illusions of crossing enemy heroes.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ReplicaWall {
     pub owner: Entity,
     pub team: Team,
@@ -145,23 +103,9 @@ pub struct ReplicaWall {
     pub replicas: Vec<(Entity, Entity)>,
 }
 
-state_hash!(ReplicaWall {
-    owner,
-    team,
-    start,
-    end,
-    remaining_ticks,
-    dealt_bp,
-    taken_bp,
-    slow_pct,
-    slow_ticks,
-    wall_damage,
-    damage_amp_bp,
-    replicas
-});
-
 /// Match-scoped Dark Seer runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0xf6)]
 pub struct DarkSeerState {
     pub pulls: Vec<VacuumPull>,
     pub surge_trails: Vec<SurgeTrail>,
@@ -169,52 +113,4 @@ pub struct DarkSeerState {
     pub pending_illusions: Vec<PendingPunchIllusion>,
     pub walls: Vec<ReplicaWall>,
     pub owned_illusions: Vec<(Entity, Entity)>,
-}
-
-impl StateHash for DarkSeerState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.pulls.is_empty()
-            && self.surge_trails.is_empty()
-            && self.punch_trails.is_empty()
-            && self.pending_illusions.is_empty()
-            && self.walls.is_empty()
-            && self.owned_illusions.is_empty()
-        {
-            return;
-        }
-        fnv.u8(0xf6);
-        self.pulls.state_hash(fnv);
-        self.surge_trails.state_hash(fnv);
-        self.punch_trails.state_hash(fnv);
-        self.pending_illusions.state_hash(fnv);
-        self.walls.state_hash(fnv);
-        self.owned_illusions.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for DarkSeerState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        let e = Entity::low();
-        let f = Entity::high();
-        Self {
-            pulls: vec![VacuumPull {
-                owner: e,
-                victim: f,
-                center: Vec2::ZERO,
-                remaining_ticks: 9,
-                damage: 250,
-                damage_amp_bp: 10_000,
-            }],
-            surge_trails: Vec::new(),
-            punch_trails: Vec::new(),
-            pending_illusions: Vec::new(),
-            walls: Vec::new(),
-            owned_illusions: vec![(e, f)],
-        }
-    }
 }

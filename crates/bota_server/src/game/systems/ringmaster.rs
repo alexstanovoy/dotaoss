@@ -17,7 +17,7 @@ use bota_proto::{
 
 use super::ground_wave::unit_dir_milli;
 use super::illusion::{IllusionLifetime, IllusionSpec};
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, Dispel as DispelTarget, DispelPower, GroundZone, Purpose, World, wire_id,
 };
@@ -50,7 +50,7 @@ const RADIAL_8_MILLI: [(i32, i32); 8] = [
     (707, -707),
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct WhipChannel {
     pub caster: Entity,
     pub center: Vec2,
@@ -60,7 +60,7 @@ pub struct WhipChannel {
     pub cracked: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct EscapeBox {
     pub caster: Entity,
     pub target: Entity,
@@ -71,7 +71,7 @@ pub struct EscapeBox {
     pub flying: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ImpalementDagger {
     pub caster: Entity,
     pub pos: Vec2,
@@ -85,7 +85,7 @@ pub struct ImpalementDagger {
     pub hit: Vec<Entity>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SpotlightZone {
     pub caster: Entity,
     pub origin: Vec2,
@@ -96,7 +96,7 @@ pub struct SpotlightZone {
     pub contacts: Vec<(Entity, u32)>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct WheelBeacon {
     pub token: i32,
     pub caster: Entity,
@@ -115,7 +115,7 @@ pub struct WheelBeacon {
     pub knocked: Vec<Entity>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ChargeEntry {
     pub unit: Entity,
     pub ability: AbilityId,
@@ -125,14 +125,14 @@ pub struct ChargeEntry {
     pub restore_total: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SouvenirTracker {
     pub unit: Entity,
     pub charges: u8,
     pub current: Option<AbilityId>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct StrongmanDose {
     pub source: Entity,
     pub target: Entity,
@@ -140,22 +140,13 @@ pub struct StrongmanDose {
     pub decay_ticks: u32,
 }
 
-state_hash!(StrongmanDose {
-    source,
-    target,
-    strength,
-    decay_ticks
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct MirrorSplit {
     pub caster: Entity,
     pub land_tick: u32,
 }
 
-state_hash!(MirrorSplit { caster, land_tick });
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct UnicycleRide {
     pub unit: Entity,
     pub grace_ticks_left: u16,
@@ -163,85 +154,9 @@ pub struct UnicycleRide {
     pub base_speed: i32,
     pub mounted_tick: u32,
 }
-
-state_hash!(WhipChannel {
-    caster,
-    center,
-    level,
-    elapsed_ticks,
-    max_ticks,
-    cracked
-});
-state_hash!(EscapeBox {
-    caster,
-    target,
-    origin,
-    leash_radius,
-    level,
-    scepter,
-    flying
-});
-state_hash!(ImpalementDagger {
-    caster,
-    pos,
-    dir_x_milli,
-    dir_y_milli,
-    speed_per_tick,
-    width,
-    remaining_dist,
-    level,
-    remaining_hits,
-    hit
-});
-state_hash!(SpotlightZone {
-    caster,
-    origin,
-    center,
-    side,
-    ticks_left,
-    age,
-    contacts
-});
-state_hash!(WheelBeacon {
-    token,
-    caster,
-    pos,
-    target,
-    speed_per_tick,
-    rolling,
-    level,
-    radius,
-    trap_ticks_left,
-    detonate_ticks_left,
-    aura_timer,
-    face_progress,
-    mesmerized,
-    aura_targets,
-    knocked
-});
-state_hash!(ChargeEntry {
-    unit,
-    ability,
-    charges,
-    max_charges,
-    restore_ticks,
-    restore_total
-});
-state_hash!(SouvenirTracker {
-    unit,
-    charges,
-    current
-});
-state_hash!(UnicycleRide {
-    unit,
-    grace_ticks_left,
-    damage_threshold,
-    base_speed,
-    mounted_tick
-});
-
 /// Runtime state for Ringmaster abilities. Contributes zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x5B)]
 pub struct RingmasterState {
     pub channels: Vec<WhipChannel>,
     pub boxes: Vec<EscapeBox>,
@@ -267,123 +182,6 @@ impl RingmasterState {
             && self.unicycles.is_empty()
             && self.mirror_splits.is_empty()
             && self.tonics.is_empty()
-    }
-}
-
-impl StateHash for RingmasterState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.is_empty() {
-            return;
-        }
-        fnv.u8(0x5B);
-        self.channels.state_hash(fnv);
-        self.boxes.state_hash(fnv);
-        self.daggers.state_hash(fnv);
-        self.spotlights.state_hash(fnv);
-        self.wheels.state_hash(fnv);
-        self.charges.state_hash(fnv);
-        self.souvenirs.state_hash(fnv);
-        self.unicycles.state_hash(fnv);
-        self.mirror_splits.state_hash(fnv);
-        self.tonics.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for RingmasterState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        let e: Entity = crate::engine::Specimen::high();
-        Self {
-            channels: vec![WhipChannel {
-                caster: e,
-                center: Vec2::from_ints(100, 100),
-                level: 0,
-                elapsed_ticks: 5,
-                max_ticks: 30,
-                cracked: false,
-            }],
-            boxes: vec![EscapeBox {
-                caster: e,
-                target: e,
-                origin: Vec2::ZERO,
-                leash_radius: 500,
-                level: 2,
-                scepter: true,
-                flying: true,
-            }],
-            daggers: vec![ImpalementDagger {
-                caster: e,
-                pos: Vec2::ZERO,
-                dir_x_milli: 1000,
-                dir_y_milli: 500,
-                speed_per_tick: Fixed::ONE,
-                width: 85,
-                remaining_dist: Fixed::from_int(500),
-                level: 3,
-                remaining_hits: 2,
-                hit: vec![e],
-            }],
-            spotlights: vec![SpotlightZone {
-                caster: e,
-                origin: Vec2::ZERO,
-                center: Vec2::from_ints(500, 0),
-                side: bota_proto::Team::Dire,
-                ticks_left: 222,
-                age: 18,
-                contacts: vec![(e, 27)],
-            }],
-            wheels: vec![WheelBeacon {
-                token: 3,
-                caster: e,
-                pos: Vec2::ZERO,
-                target: Vec2::from_ints(700, 0),
-                speed_per_tick: Fixed::ONE,
-                rolling: true,
-                level: 2,
-                radius: 500,
-                trap_ticks_left: 120,
-                detonate_ticks_left: Some(30),
-                aura_timer: 7,
-                face_progress: vec![(e, 8)],
-                mesmerized: vec![e],
-                aura_targets: vec![e],
-                knocked: vec![e],
-            }],
-            charges: vec![ChargeEntry {
-                unit: e,
-                ability: AbilityId::IMPALEMENT_ARTS,
-                charges: 1,
-                max_charges: 3,
-                restore_ticks: 100,
-                restore_total: 150,
-            }],
-            souvenirs: vec![SouvenirTracker {
-                unit: e,
-                charges: 4,
-                current: Some(AbilityId::STRONGMAN_TONIC),
-            }],
-            unicycles: vec![UnicycleRide {
-                unit: e,
-                grace_ticks_left: 20,
-                damage_threshold: 20,
-                base_speed: 310,
-                mounted_tick: 5,
-            }],
-            mirror_splits: vec![MirrorSplit {
-                caster: e,
-                land_tick: 15,
-            }],
-            tonics: vec![StrongmanDose {
-                source: e,
-                target: e,
-                strength: 25,
-                decay_ticks: 120,
-            }],
-        }
     }
 }
 

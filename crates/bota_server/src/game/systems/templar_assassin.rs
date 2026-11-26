@@ -19,7 +19,7 @@ use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind, Vec2,
 };
 
-use crate::engine::{Entity, Fnv, StateHash};
+use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
     AbilityBook, AbilityState, Dispel, DispelPower, HitEffect, Landed, RemovalReason, World,
 };
@@ -28,7 +28,7 @@ use crate::game::{
 pub(crate) const MAX_PSIONIC_TRAPS: usize = 64;
 
 /// Active Psionic Trap ward tracked by [`TemplarAssassinState`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct PsionicTrapEntry {
     pub unit: Entity,
     pub owner: Entity,
@@ -39,14 +39,14 @@ pub struct PsionicTrapEntry {
 }
 
 /// Stationary anchor for an active Meld buff.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct MeldAnchor {
     pub unit: Entity,
     pub pos: Vec2,
 }
 
 /// Per-unit stationary timer for the Inner Peace innate.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct MeditationState {
     pub unit: Entity,
     pub pos: Vec2,
@@ -54,14 +54,14 @@ pub struct MeditationState {
 }
 
 /// Active Psionic Projection channel target.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct ProjectionChannel {
     pub caster: Entity,
     pub trap: Entity,
 }
 
 /// Runtime state for Templar Assassin abilities. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct TemplarAssassinState {
     pub traps: Vec<PsionicTrapEntry>,
     pub meld_anchors: Vec<MeldAnchor>,
@@ -103,37 +103,6 @@ impl StateHash for TemplarAssassinState {
         for p in &self.projections {
             p.caster.state_hash(fnv);
             p.trap.state_hash(fnv);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for TemplarAssassinState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        let e = crate::engine::Specimen::high();
-        Self {
-            traps: vec![PsionicTrapEntry {
-                unit: e,
-                owner: e,
-                pos: Vec2::ZERO,
-                level: 1,
-                age_ticks: 30,
-                faded: true,
-            }],
-            meld_anchors: vec![MeldAnchor {
-                unit: e,
-                pos: Vec2::ZERO,
-            }],
-            meditations: vec![MeditationState {
-                unit: e,
-                pos: Vec2::ZERO,
-                still_ticks: 10,
-            }],
-            projections: vec![ProjectionChannel { caster: e, trap: e }],
         }
     }
 }

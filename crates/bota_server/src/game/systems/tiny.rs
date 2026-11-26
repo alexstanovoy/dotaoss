@@ -14,7 +14,7 @@ use bota_proto::{
 };
 
 use super::ground_wave::unit_dir_milli;
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{CooldownAdjust, Hit, Modifier, RemovalReason, World};
 
 const MAX_AVALANCHES: usize = 32;
@@ -24,7 +24,7 @@ const MAX_TREE_CHANNELS: usize = 16;
 const MAX_TOSS_CHARGES: usize = 32;
 
 /// Active Avalanche zone delivering multi-wave Magical damage and micro-stuns.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct AvalancheWave {
     pub caster: Entity,
     pub team: Team,
@@ -37,20 +37,8 @@ pub struct AvalancheWave {
     pub next_tick: u32,
 }
 
-state_hash!(AvalancheWave {
-    caster,
-    team,
-    center,
-    radius,
-    wave_damage,
-    stun_ticks,
-    interval_ticks,
-    waves_left,
-    next_tick
-});
-
 /// Active Toss airborne trajectory carrying a grabbed unit to a target unit or point.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TossFlight {
     pub caster: Entity,
     pub grabbed: Entity,
@@ -62,19 +50,8 @@ pub struct TossFlight {
     pub level: u8,
 }
 
-state_hash!(TossFlight {
-    caster,
-    grabbed,
-    target_unit,
-    from,
-    dest,
-    started_tick,
-    duration_ticks,
-    level
-});
-
 /// Active Tree Throw or Tree Volley projectile.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TreeThrowProj {
     pub caster: Entity,
     pub target_unit: Option<Entity>,
@@ -88,101 +65,31 @@ pub struct TreeThrowProj {
     pub ticks_left: u16,
 }
 
-state_hash!(TreeThrowProj {
-    caster,
-    target_unit,
-    pos,
-    dest,
-    speed,
-    splash_radius,
-    bonus_damage,
-    ability,
-    apply_shard_slow,
-    ticks_left
-});
-
 /// Active Tree Volley channel state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TreeChannelEntry {
     pub caster: Entity,
     pub target_pos: Vec2,
     pub next_throw_tick: u32,
 }
 
-state_hash!(TreeChannelEntry {
-    caster,
-    target_pos,
-    next_throw_tick
-});
-
 /// Per-unit Toss charge tracker (active when L25L `+2 Toss Charges` is learned).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TossCharges {
     pub unit: Entity,
     pub charges: u8,
     pub restore_ticks: u16,
 }
 
-state_hash!(TossCharges {
-    unit,
-    charges,
-    restore_ticks
-});
-
 /// Match-scoped Tiny runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x8e)]
 pub struct TinyState {
     pub avalanches: Vec<AvalancheWave>,
     pub tosses: Vec<TossFlight>,
     pub tree_throws: Vec<TreeThrowProj>,
     pub channels: Vec<TreeChannelEntry>,
     pub toss_charges: Vec<TossCharges>,
-}
-
-impl StateHash for TinyState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.avalanches.is_empty()
-            && self.tosses.is_empty()
-            && self.tree_throws.is_empty()
-            && self.channels.is_empty()
-            && self.toss_charges.is_empty()
-        {
-            return;
-        }
-        fnv.u8(0x8e);
-        self.avalanches.state_hash(fnv);
-        self.tosses.state_hash(fnv);
-        self.tree_throws.state_hash(fnv);
-        self.channels.state_hash(fnv);
-        self.toss_charges.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for TinyState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            avalanches: vec![AvalancheWave {
-                caster: crate::engine::Specimen::low(),
-                team: Team::Radiant,
-                center: Vec2::from_ints(100, 200),
-                radius: 325,
-                wave_damage: 18,
-                stun_ticks: 9,
-                interval_ticks: 9,
-                waves_left: 5,
-                next_tick: 10,
-            }],
-            tosses: Vec::new(),
-            tree_throws: Vec::new(),
-            channels: Vec::new(),
-            toss_charges: Vec::new(),
-        }
-    }
 }
 
 #[inline]

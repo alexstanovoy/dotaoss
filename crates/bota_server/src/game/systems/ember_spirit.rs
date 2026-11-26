@@ -11,7 +11,7 @@ use bota_core::{
 };
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, Entity, Hit, InstantAttackSpec, Modifier, Purpose, RemovalReason, World,
 };
@@ -22,7 +22,7 @@ pub const MAX_FIRE_REMNANTS: usize = 32;
 pub const MAX_FIRE_REMNANTS_PER_HERO: usize = 10;
 
 /// An active Fire Remnant rushing to or standing at `target_pos`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct FireRemnant {
     pub id: Entity,
     pub owner: Entity,
@@ -33,18 +33,8 @@ pub struct FireRemnant {
     pub ticks_left: u16,
 }
 
-state_hash!(FireRemnant {
-    id,
-    owner,
-    pos,
-    target_pos,
-    speed_per_tick,
-    arrived,
-    ticks_left
-});
-
 /// Active Sleight of Fist slash sequence for one caster.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SleightOfFistState {
     pub caster: Entity,
     pub start_pos: Vec2,
@@ -54,17 +44,8 @@ pub struct SleightOfFistState {
     pub next_slash_tick: u32,
 }
 
-state_hash!(SleightOfFistState {
-    caster,
-    start_pos,
-    level,
-    targets,
-    next_index,
-    next_slash_tick
-});
-
 /// Active Activate Fire Remnant dash visiting remnants in order.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct FireRemnantDash {
     pub caster: Entity,
     pub level: u8,
@@ -73,96 +54,22 @@ pub struct FireRemnantDash {
     pub speed_per_tick: Fixed,
 }
 
-state_hash!(FireRemnantDash {
-    caster,
-    level,
-    waypoints,
-    next_idx,
-    speed_per_tick
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 struct FlameBurn {
     caster: Entity,
     victim: Entity,
     until: u32,
 }
 
-state_hash!(FlameBurn {
-    caster,
-    victim,
-    until
-});
-
 /// Match-scoped Ember Spirit runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x2e)]
 pub struct EmberSpiritState {
     pub remnants: Vec<FireRemnant>,
     pub sleights: Vec<SleightOfFistState>,
     pub dashes: Vec<FireRemnantDash>,
     guards: Vec<Entity>,
     burns: Vec<FlameBurn>,
-}
-
-impl StateHash for EmberSpiritState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.remnants.is_empty()
-            && self.sleights.is_empty()
-            && self.dashes.is_empty()
-            && self.guards.is_empty()
-            && self.burns.is_empty()
-        {
-            return;
-        }
-        fnv.u8(0x2e);
-        self.remnants.state_hash(fnv);
-        self.sleights.state_hash(fnv);
-        self.dashes.state_hash(fnv);
-        self.guards.state_hash(fnv);
-        self.burns.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for EmberSpiritState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            remnants: vec![FireRemnant {
-                id: crate::engine::Specimen::high(),
-                owner: crate::engine::Specimen::low(),
-                pos: Vec2::from_ints(100, 200),
-                target_pos: Vec2::from_ints(400, 200),
-                speed_per_tick: Fixed::from_int(25),
-                arrived: false,
-                ticks_left: 900,
-            }],
-            sleights: vec![SleightOfFistState {
-                caster: crate::engine::Specimen::low(),
-                start_pos: Vec2::ZERO,
-                level: 3,
-                targets: vec![crate::engine::Specimen::high()],
-                next_index: 0,
-                next_slash_tick: 18,
-            }],
-            dashes: vec![FireRemnantDash {
-                caster: crate::engine::Specimen::low(),
-                level: 2,
-                waypoints: vec![Vec2::from_ints(400, 200)],
-                next_idx: 0,
-                speed_per_tick: Fixed::from_int(43),
-            }],
-            guards: vec![crate::engine::Specimen::low()],
-            burns: vec![FlameBurn {
-                caster: crate::engine::Specimen::low(),
-                victim: crate::engine::Specimen::high(),
-                until: 30,
-            }],
-        }
-    }
 }
 
 impl World {

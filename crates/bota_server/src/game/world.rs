@@ -1,5 +1,6 @@
 //! The world: one table per component, and the order a tick runs in.
 
+use crate::engine::Specimen;
 use std::collections::VecDeque;
 
 use bota_proto::{CreepTier, HeroId, Inflictor, SlotId, Team, UnitKind, Vec2};
@@ -16,7 +17,7 @@ use crate::game::{
 };
 use crate::profile::{Phase, ScopeGuard};
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Specimen)]
 pub(super) struct HeroStartCursor(pub(super) [u8; 2]);
 
 impl crate::engine::StateHash for HeroStartCursor {
@@ -29,20 +30,9 @@ impl crate::engine::StateHash for HeroStartCursor {
     }
 }
 
-#[cfg(test)]
-impl crate::engine::Specimen for HeroStartCursor {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self([1, 2])
-    }
-}
-
 /// Optional per-match rule overrides. Contributes zero bytes to the world fingerprint
 /// when both overrides are absent so default matches keep identical digests.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct RuleOverrides {
     pub death_limit: Option<u16>,
     pub fixed_respawn: Option<u32>,
@@ -57,20 +47,6 @@ impl crate::engine::StateHash for RuleOverrides {
         if let Some(ticks) = self.fixed_respawn {
             fnv.u8(0xbb);
             ticks.state_hash(fnv);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for RuleOverrides {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            death_limit: Some(4),
-            fixed_respawn: Some(150),
         }
     }
 }

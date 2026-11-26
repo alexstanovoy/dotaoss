@@ -2,11 +2,11 @@
 
 use bota_proto::{AbilitySlot, ItemSlot, Target};
 
-use crate::engine::{Fnv, StateHash};
+use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::Entity;
 
 /// What a body is doing. One thing at a time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct Action {
     pub state: ActionState,
     /// Beats until a swing may begin. Zero: it may.
@@ -55,25 +55,6 @@ impl StateHash for Action {
         if let Some(slot) = self.orb {
             fnv.u8(0x2c);
             slot.state_hash(fnv);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for Action {
-    fn low() -> Self {
-        Self {
-            state: ActionState::Ready,
-            attack_cooldown: 0,
-            orb: None,
-        }
-    }
-
-    fn high() -> Self {
-        Self {
-            state: ActionState::high(),
-            attack_cooldown: u32::high(),
-            orb: Some(AbilitySlot::high()),
         }
     }
 }

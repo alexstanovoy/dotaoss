@@ -21,7 +21,7 @@ use bota_proto::{
 };
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{Modifier, RemovalReason, UnitOrder, World};
 
 /// Bounded caps for Terrorblade illusions and rings.
@@ -31,7 +31,7 @@ const MAX_TERROR_WAVES_PER_OWNER: usize = 8;
 /// Aura linger ticks (0.5s = 15 ticks) for Metamorphosis and Dark Unity illusion auras.
 const TB_AURA_LINGER_TICKS: u32 = 15;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Specimen, StateHash)]
 pub(crate) struct TerrorWaveRing {
     pub owner: Entity,
     pub team: Team,
@@ -46,23 +46,7 @@ pub(crate) struct TerrorWaveRing {
     pub hit: Vec<Entity>,
 }
 
-impl StateHash for TerrorWaveRing {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        self.owner.state_hash(fnv);
-        self.team.state_hash(fnv);
-        self.center.state_hash(fnv);
-        self.delay_ticks.state_hash(fnv);
-        self.elapsed_ticks.state_hash(fnv);
-        self.max_radius.state_hash(fnv);
-        self.speed.state_hash(fnv);
-        self.damage.state_hash(fnv);
-        self.damage_amp_bp.state_hash(fnv);
-        self.fear_ticks.state_hash(fnv);
-        self.hit.state_hash(fnv);
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub(crate) struct ReflectionLink {
     pub owner: Entity,
     pub illusion: Option<Entity>,
@@ -71,15 +55,7 @@ pub(crate) struct ReflectionLink {
     pub potency_pct: u8,
 }
 
-state_hash!(ReflectionLink {
-    owner,
-    illusion,
-    victim,
-    dealt_bp,
-    potency_pct
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub(crate) struct MetamorphosisTransition {
     pub owner: Entity,
     pub level: u8,
@@ -87,71 +63,12 @@ pub(crate) struct MetamorphosisTransition {
     pub duration: u32,
 }
 
-state_hash!(MetamorphosisTransition {
-    owner,
-    level,
-    ready_at,
-    duration
-});
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x44)]
 pub struct TerrorbladeState {
     pub(crate) terror_waves: Vec<TerrorWaveRing>,
     pub(crate) reflections: Vec<ReflectionLink>,
     pub(crate) transformations: Vec<MetamorphosisTransition>,
-}
-
-impl StateHash for TerrorbladeState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.terror_waves.is_empty()
-            && self.reflections.is_empty()
-            && self.transformations.is_empty()
-        {
-            return;
-        }
-        fnv.u8(0x44);
-        self.terror_waves.state_hash(fnv);
-        self.reflections.state_hash(fnv);
-        self.transformations.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for TerrorbladeState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            terror_waves: vec![TerrorWaveRing {
-                owner: crate::engine::Specimen::low(),
-                team: Team::Radiant,
-                center: Vec2::from_ints(10, 20),
-                delay_ticks: 6,
-                elapsed_ticks: 3,
-                max_radius: 1600,
-                speed: 1000,
-                damage: 250,
-                damage_amp_bp: 10_000,
-                fear_ticks: 60,
-                hit: vec![crate::engine::Specimen::high()],
-            }],
-            reflections: vec![ReflectionLink {
-                owner: crate::engine::Specimen::low(),
-                illusion: Some(crate::engine::Specimen::high()),
-                victim: crate::engine::Specimen::high(),
-                dealt_bp: 7500,
-                potency_pct: 25,
-            }],
-            transformations: vec![MetamorphosisTransition {
-                owner: crate::engine::Specimen::high(),
-                level: 3,
-                ready_at: 10,
-                duration: 1500,
-            }],
-        }
-    }
 }
 
 impl World {

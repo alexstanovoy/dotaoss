@@ -10,25 +10,19 @@ use bota_core::{
 use bota_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, UnitKind, Vec2};
 
 use super::ground_wave::unit_dir_milli;
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{CooldownAdjust, Dispel, DispelPower, Missed, RemovalReason, World};
 
 /// Per-unit Earthshock charge tracker (active only when L25R `+2 Earthshock Charges` is learned).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct EarthshockCharges {
     pub unit: Entity,
     pub charges: u8,
     pub restore_ticks: u16,
 }
 
-state_hash!(EarthshockCharges {
-    unit,
-    charges,
-    restore_ticks
-});
-
 /// Match-scoped Earthshock charge table; emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct EarthshockChargeTable(pub Vec<EarthshockCharges>);
 
 impl StateHash for EarthshockChargeTable {
@@ -36,16 +30,6 @@ impl StateHash for EarthshockChargeTable {
         if !self.0.is_empty() {
             self.0.state_hash(h);
         }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for EarthshockChargeTable {
-    fn low() -> Self {
-        Self(vec![crate::engine::Specimen::low()])
-    }
-    fn high() -> Self {
-        Self(vec![crate::engine::Specimen::high()])
     }
 }
 

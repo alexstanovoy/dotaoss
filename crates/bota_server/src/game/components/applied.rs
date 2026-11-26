@@ -2,7 +2,7 @@
 
 use bota_proto::ModifierSpec;
 
-use crate::engine::state_hash;
+use crate::engine::{Specimen, StateHash};
 use crate::game::MAX_APPLIED_MODIFIERS_PER_UNIT;
 
 /// One applied stat change and how long it has left.
@@ -10,7 +10,7 @@ use crate::game::MAX_APPLIED_MODIFIERS_PER_UNIT;
 /// Nothing an ability, an item or a dispel does can reach it: only whatever
 /// applied it replaces it, and only the tick countdown or the fall of the
 /// body takes it away.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct AppliedModifier {
     pub spec: ModifierSpec,
     /// Ticks before it lifts. Absent for one that runs until the body falls.
@@ -30,7 +30,8 @@ impl AppliedModifier {
 }
 
 /// Where one applied change came from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+#[state_hash(as_u8)]
 pub enum AppliedOrigin {
     /// Trusted match setup, put on as the unit was stood up.
     Setup,
@@ -40,7 +41,7 @@ pub enum AppliedOrigin {
 
 /// Everything applied to one unit, one entry per source, so each keeps its
 /// own countdown.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
 pub struct AppliedModifiers(Vec<AppliedModifier>);
 
 impl AppliedModifiers {
@@ -66,11 +67,3 @@ impl AppliedModifiers {
         self.0.is_empty()
     }
 }
-
-state_hash!(AppliedModifier {
-    spec,
-    ticks_left,
-    origin
-});
-state_hash!(AppliedOrigin as u8: AppliedOrigin::Setup, AppliedOrigin::Cheat);
-state_hash!(AppliedModifiers(0));

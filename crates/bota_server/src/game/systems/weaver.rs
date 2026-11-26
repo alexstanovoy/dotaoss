@@ -16,7 +16,7 @@ use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
 };
 
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, Dispel, DispelPower, HitEffect, InstantAttackSpec, Landed, RemovalReason, World,
 };
@@ -34,17 +34,15 @@ pub const MAX_GEMINATE_QUEUE: usize = 64;
 pub const MAX_WEAVER_THREADS: usize = 32;
 
 /// One tick of a hero's position, HP, and mana for Time Lapse.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TimeLapseSample {
     pub pos: Vec2,
     pub hp: Fixed,
     pub mana: Fixed,
 }
 
-state_hash!(TimeLapseSample { pos, hp, mana });
-
 /// Per-hero 5-second bounded ring buffer for Time Lapse.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Specimen)]
 pub struct HeroTimeHistory {
     pub hero: Entity,
     pub samples: VecDeque<TimeLapseSample>,
@@ -61,7 +59,7 @@ impl StateHash for HeroTimeHistory {
 }
 
 /// Active Swarm beetle (either flying toward a point or latched onto an enemy).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SwarmBeetle {
     pub caster: Entity,
     pub level: u8,
@@ -80,26 +78,8 @@ pub struct SwarmBeetle {
     pub duration_ticks: u16,
 }
 
-state_hash!(SwarmBeetle {
-    caster,
-    level,
-    pos,
-    dest,
-    speed_per_tick,
-    radius,
-    host,
-    summon,
-    ticks_left,
-    attack_cd,
-    attack_interval,
-    damage,
-    armor_tenths,
-    destroy_attacks,
-    duration_ticks
-});
-
 /// Active Shukuchi cast tracking fade delay and per-cast hit deduplication.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ShukuchiCast {
     pub caster: Entity,
     pub level: u8,
@@ -107,15 +87,8 @@ pub struct ShukuchiCast {
     pub hit: Vec<Entity>,
 }
 
-state_hash!(ShukuchiCast {
-    caster,
-    level,
-    fade_left,
-    hit
-});
-
 /// Queued delayed Geminate Attack strike.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct GeminateStrike {
     pub caster: Entity,
     pub target: Entity,
@@ -124,16 +97,8 @@ pub struct GeminateStrike {
     pub bonus_potency_bp: u16,
 }
 
-state_hash!(GeminateStrike {
-    caster,
-    target,
-    fire_tick,
-    bonus_damage,
-    bonus_potency_bp
-});
-
 /// Active Threads of Fate innate silk link between a caster and an enemy hero.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct FateThread {
     pub caster: Entity,
     pub target: Entity,
@@ -145,77 +110,15 @@ pub struct FateThread {
     pub lingering: bool,
 }
 
-state_hash!(FateThread {
-    caster,
-    target,
-    setup_left,
-    ticks_left,
-    lingering
-});
-
 /// Match-scoped Weaver runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x6b)]
 pub struct WeaverState {
     pub history: Vec<HeroTimeHistory>,
     pub beetles: Vec<SwarmBeetle>,
     pub shukuchi: Vec<ShukuchiCast>,
     pub geminate_queue: Vec<GeminateStrike>,
     pub threads: Vec<FateThread>,
-}
-
-impl StateHash for WeaverState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.history.is_empty()
-            && self.beetles.is_empty()
-            && self.shukuchi.is_empty()
-            && self.geminate_queue.is_empty()
-            && self.threads.is_empty()
-        {
-            return;
-        }
-        fnv.u8(0x6b);
-        self.history.state_hash(fnv);
-        self.beetles.state_hash(fnv);
-        self.shukuchi.state_hash(fnv);
-        self.geminate_queue.state_hash(fnv);
-        self.threads.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for WeaverState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            history: vec![HeroTimeHistory {
-                hero: crate::engine::Specimen::high(),
-                samples: VecDeque::from([TimeLapseSample {
-                    pos: Vec2::from_ints(100, 200),
-                    hp: Fixed::from_int(500),
-                    mana: Fixed::from_int(250),
-                }]),
-            }],
-            beetles: Vec::new(),
-            shukuchi: Vec::new(),
-            geminate_queue: vec![GeminateStrike {
-                caster: crate::engine::Specimen::low(),
-                target: crate::engine::Specimen::high(),
-                fire_tick: 15,
-                bonus_damage: 35,
-                bonus_potency_bp: 1500,
-            }],
-            threads: vec![FateThread {
-                caster: crate::engine::Specimen::low(),
-                target: crate::engine::Specimen::high(),
-                setup_left: 0,
-                ticks_left: 90,
-                lingering: false,
-            }],
-        }
-    }
 }
 
 impl World {

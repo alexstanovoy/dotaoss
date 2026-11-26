@@ -1,6 +1,6 @@
 use bota_proto::{DamageKind, Inflictor, ItemId, ProjectileModel};
 
-use crate::engine::state_hash;
+use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, HitEffect, VendettaStrike};
 
 /// A missile on its way to somebody.
@@ -9,7 +9,7 @@ use crate::game::{Entity, HitEffect, VendettaStrike};
 /// threw it may be gone by the time it lands.
 ///
 /// [`Transform`]: crate::game::Transform
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Projectile {
     /// World units per second.
     pub speed: bota_proto::Fixed,
@@ -39,7 +39,6 @@ pub struct Projectile {
     pub pierce_amp_bp: i32,
     /// What its blow does besides its damage.
     pub effect: HitEffect,
-    pub vendetta: Option<VendettaStrike>,
     /// Who threw it, for health counted in hits: set on an attack's missile,
     /// absent for a spell's.
     pub striker: Option<bota_core::Striker>,
@@ -51,30 +50,13 @@ pub struct Projectile {
     /// What its blow is: a critical strike's where the attack struck critically.
     pub category: crate::game::Category,
     /// Suppresses attack lifesteal on impact (e.g. Flak Cannon secondary projectiles).
+    #[state_hash(ext = 0xBA)]
     pub no_lifesteal: bool,
     /// True only when Chaos Knight's Chaos Strike was the winning critical strike on this shot.
+    #[state_hash(ext = 0xBD)]
     pub chaos_strike: bool,
+    #[state_hash(ext = 0x89)]
+    pub vendetta: Option<VendettaStrike>,
+    #[state_hash(ext = 0x91)]
     pub tidebringer: Option<crate::game::TidebringerStrike>,
 }
-
-state_hash!(Projectile {
-    speed,
-    source,
-    inflictor,
-    model,
-    target,
-    damage,
-    kind,
-    damage_amp_bp,
-    launch_tier,
-    can_miss_uphill,
-    pierces,
-    pierced,
-    pierce_amp_bp,
-    effect,
-    striker,
-    laid,
-    proc,
-    riders,
-    category
-}; 0xBA => { no_lifesteal: false }; 0xBD => { chaos_strike: false }; 0x89 => { vendetta: None }; 0x91 => { tidebringer: None });

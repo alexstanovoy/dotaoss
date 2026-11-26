@@ -6,6 +6,7 @@ mod table;
 #[cfg(test)]
 mod tests;
 
+pub use bota_derive::{Specimen, StateHash};
 pub use entity::*;
 pub use fnv::*;
 pub use state_hash::*;

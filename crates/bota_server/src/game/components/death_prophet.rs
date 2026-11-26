@@ -4,7 +4,7 @@
 
 use bota_proto::{AbilityId, Team, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::Entity;
 
 /// Maximum active spirits across a match (bounded safety cap).
@@ -13,7 +13,7 @@ pub const MAX_DP_SPIRITS: usize = 256;
 pub const MAX_SILENCE_ORBS: usize = 64;
 
 /// A Death Prophet spirit (either Exorcism or Witchcraft innate).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DpSpirit {
     pub owner: Entity,
     pub team: Team,
@@ -32,23 +32,8 @@ pub struct DpSpirit {
     pub ticks_left: u16,
 }
 
-state_hash!(DpSpirit {
-    owner,
-    team,
-    pos,
-    target,
-    returning,
-    exorcism,
-    finishing,
-    speed,
-    min_damage,
-    max_damage,
-    pending_heal,
-    ticks_left
-});
-
 /// A point-targeted Silence projectile traveling to `target_pos`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SilenceOrb {
     pub owner: Entity,
     pub team: Team,
@@ -58,17 +43,8 @@ pub struct SilenceOrb {
     pub duration_ticks: u32,
 }
 
-state_hash!(SilenceOrb {
-    owner,
-    team,
-    pos,
-    target_pos,
-    radius,
-    duration_ticks
-});
-
 /// Charge tracker for a hero ability (Spirit Siphon or Shard Crypt Swarm).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct AbilityChargeSlot {
     pub owner: Entity,
     pub ability: AbilityId,
@@ -77,16 +53,8 @@ pub struct AbilityChargeSlot {
     pub recharge_left: u32,
 }
 
-state_hash!(AbilityChargeSlot {
-    owner,
-    ability,
-    charges,
-    max_charges,
-    recharge_left
-});
-
 /// Active Spirit Siphon tether between `caster` and `victim`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SiphonLink {
     pub caster: Entity,
     pub victim: Entity,
@@ -99,20 +67,8 @@ pub struct SiphonLink {
     pub ticks_left: u16,
 }
 
-state_hash!(SiphonLink {
-    caster,
-    victim,
-    dps,
-    max_hp_pct,
-    attack_slow,
-    break_range,
-    since,
-    beats_done,
-    ticks_left
-});
-
 /// Active Exorcism spirit swarm state on `owner`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ExorcismState {
     pub owner: Entity,
     pub level: u8,
@@ -122,18 +78,9 @@ pub struct ExorcismState {
     pub ticks_left: u16,
 }
 
-state_hash!(ExorcismState {
-    owner,
-    level,
-    spirits_left,
-    spawn_accum,
-    damage_dealt,
-    ticks_left
-});
-
 /// Match-scoped Death Prophet runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Death Prophet preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct DeathProphetState {
     pub spirits: Vec<DpSpirit>,
     pub silence_orbs: Vec<SilenceOrb>,
@@ -706,66 +653,6 @@ impl StateHash for DeathProphetState {
         if !self.exorcisms.is_empty() {
             fnv.u8(0xd8);
             self.exorcisms.state_hash(fnv);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for DeathProphetState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            spirits: vec![DpSpirit {
-                owner: crate::engine::Specimen::high(),
-                team: Team::Radiant,
-                pos: Vec2::ZERO,
-                target: Some(crate::engine::Specimen::low()),
-                returning: false,
-                exorcism: true,
-                finishing: false,
-                speed: 525,
-                min_damage: 62,
-                max_damage: 68,
-                pending_heal: 0,
-                ticks_left: 0,
-            }],
-            silence_orbs: vec![SilenceOrb {
-                owner: crate::engine::Specimen::high(),
-                team: Team::Radiant,
-                pos: Vec2::ZERO,
-                target_pos: Vec2::from_ints(500, 0),
-                radius: 450,
-                duration_ticks: 105,
-            }],
-            charges: vec![AbilityChargeSlot {
-                owner: crate::engine::Specimen::high(),
-                ability: AbilityId::SPIRIT_SIPHON,
-                charges: 2,
-                max_charges: 4,
-                recharge_left: 300,
-            }],
-            siphons: vec![SiphonLink {
-                caster: crate::engine::Specimen::high(),
-                victim: crate::engine::Specimen::low(),
-                dps: 50,
-                max_hp_pct: 2,
-                attack_slow: 120,
-                break_range: 750,
-                since: 1,
-                beats_done: 0,
-                ticks_left: 180,
-            }],
-            exorcisms: vec![ExorcismState {
-                owner: crate::engine::Specimen::high(),
-                level: 0,
-                spirits_left: 10,
-                spawn_accum: 0,
-                damage_dealt: 0,
-                ticks_left: 1200,
-            }],
         }
     }
 }

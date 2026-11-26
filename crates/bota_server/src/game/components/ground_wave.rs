@@ -1,13 +1,14 @@
 use bota_proto::Vec2;
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::Entity;
 
 /// Maximum units one ground wave can record as struck (bounded safety cap).
 pub const MAX_WAVE_STRUCK: usize = 128;
 
 /// Collision geometry for a [`GroundWave`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
+#[specimen(low = Line, high = ExpandingCone)]
 pub enum WaveShape {
     /// Constant half-width line along `(dir_x_milli, dir_y_milli)` from `0..=traveled`.
     Line { half_width: i32 },
@@ -20,7 +21,8 @@ pub enum WaveShape {
 }
 
 /// Ability-specific payload carried by a [`GroundWave`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
+#[specimen(low = EarthSpike, high = SonicWave)]
 pub enum WavePayload {
     EarthSpike {
         damage: i32,
@@ -57,7 +59,7 @@ pub enum WavePayload {
 }
 
 /// A directional ground wave or expanding cone travelling along the map.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct GroundWave {
     pub owner: Entity,
     pub origin: Vec2,
@@ -98,20 +100,6 @@ impl GroundWave {
         }
     }
 }
-
-state_hash!(GroundWave {
-    owner,
-    origin,
-    dir_x_milli,
-    dir_y_milli,
-    traveled,
-    max_distance,
-    speed,
-    shape,
-    pierces_immunity,
-    struck,
-    payload
-});
 
 impl StateHash for WaveShape {
     fn state_hash(&self, fnv: &mut Fnv) {
@@ -210,41 +198,6 @@ impl StateHash for WavePayload {
                 slow_pct.state_hash(fnv);
                 slow_ticks.state_hash(fnv);
             }
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for WaveShape {
-    fn low() -> Self {
-        Self::Line { half_width: 0 }
-    }
-
-    fn high() -> Self {
-        Self::ExpandingCone {
-            start_radius: 1,
-            end_radius: 2,
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for WavePayload {
-    fn low() -> Self {
-        Self::EarthSpike {
-            damage: 0,
-            damage_amp_bp: 0,
-            stun_ticks: 0,
-        }
-    }
-
-    fn high() -> Self {
-        Self::SonicWave {
-            total_damage: 1,
-            damage_amp_bp: 1,
-            knockback_distance: 1,
-            knockback_ticks: 1,
-            tick_rate_ticks: 1,
         }
     }
 }

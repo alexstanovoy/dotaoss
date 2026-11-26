@@ -1,10 +1,10 @@
 use bota_proto::{Fixed, Vec2};
 
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::Fear;
 
 /// Flight phase of a Requiem of Souls line.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub enum RequiemPhase {
     /// Flying outward from its caster; turns back at max distance when `returns` is true.
     Outward { returns: bool },
@@ -27,17 +27,6 @@ impl StateHash for RequiemPhase {
     }
 }
 
-#[cfg(test)]
-impl crate::engine::Specimen for RequiemPhase {
-    fn low() -> Self {
-        Self::Outward { returns: false }
-    }
-
-    fn high() -> Self {
-        Self::Returning { heal_pct: 100 }
-    }
-}
-
 /// A soul let go by a requiem, flying straight out of its caster (and back with
 /// Aghanim's Scepter) and burning everything hostile it crosses, once per leg.
 ///
@@ -45,10 +34,11 @@ impl crate::engine::Specimen for RequiemPhase {
 /// let it go may be gone by the time it has flown out.
 ///
 /// [`Transform`]: crate::game::Transform
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct RequiemLine {
     pub owner: Entity,
     /// Where the line was released from, used as fallback return target if the owner is gone.
+    #[state_hash(ext = 0xB6, default = Vec2::ZERO)]
     pub origin: Vec2,
     /// The spot it flies out to (or returns to).
     pub aim: Vec2,
@@ -72,29 +62,12 @@ pub struct RequiemLine {
     /// The caster's AoE bonus as the line set out, widening how wide it catches.
     pub aoe_bonus: i32,
     /// Outward or Scepter-returning leg.
+    #[state_hash(ext = 0xB6, default = RequiemPhase::Outward { returns: false })]
     pub phase: RequiemPhase,
     /// Accumulated heal from non-illusion hits on the returning leg, paid on arrival at owner.
+    #[state_hash(ext = 0xB6)]
     pub healed: i32,
     /// Ticks spent on the returning leg (bounded by map-wide travel ceiling).
+    #[state_hash(ext = 0xB6)]
     pub return_ticks: u32,
 }
-
-state_hash!(RequiemLine {
-    owner,
-    aim,
-    speed,
-    travelled,
-    distance,
-    damage,
-    damage_amp_bp,
-    level,
-    frightens,
-    fear,
-    struck,
-    aoe_bonus
-}; 0xB6 => {
-    origin: Vec2::ZERO,
-    phase: RequiemPhase::Outward { returns: false },
-    healed: 0,
-    return_ticks: 0
-});

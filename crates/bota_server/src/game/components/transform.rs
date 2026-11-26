@@ -2,10 +2,10 @@
 
 use bota_proto::{Angle, Fixed, Vec2};
 
-use crate::engine::state_hash;
+use crate::engine::{Specimen, StateHash};
 
 /// Where an entity is and which way it looks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Transform {
     /// Position on the map, in world units.
     pub pos: Vec2,
@@ -17,7 +17,7 @@ pub struct Transform {
 /// The two circles an entity's body is: the one nothing walks into, and
 /// the one its reach and everything reaching it are measured to. Absent for
 /// whatever has no body.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Hull {
     /// Collision size: how near another body's centre may come, less that
     /// body's own, in world units.
@@ -26,6 +26,3 @@ pub struct Hull {
     /// areas, in world units.
     pub bound: Fixed,
 }
-
-state_hash!(Transform { pos, facing });
-state_hash!(Hull { collision, bound });

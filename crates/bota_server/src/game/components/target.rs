@@ -1,8 +1,6 @@
-use crate::engine::state_hash;
+use crate::engine::{Specimen, StateHash};
 use crate::game::Entity;
 
 /// Who an entity is set on. Absent when it is set on nobody.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Target(pub Entity);
-
-state_hash!(Target(0));

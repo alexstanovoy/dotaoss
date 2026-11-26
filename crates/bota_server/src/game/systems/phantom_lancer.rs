@@ -19,7 +19,7 @@ use bota_proto::{
 };
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
-use crate::engine::{Entity, Fnv, StateHash};
+use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{Dispel, DispelPower, Modifier, Purpose, RemovalReason, UnitOrder, World};
 
 /// Maximum duration of Phantom Rush speed/evasion boost (5.0s = 150 ticks, per 7.42 replays).
@@ -31,7 +31,7 @@ const MAX_DOPPEL_BANISHES: usize = 32;
 /// Maximum concurrent Phantom Rush trackers.
 const MAX_RUSH_TRACKERS: usize = 64;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Specimen)]
 pub(crate) struct DoppelBanish {
     pub caster: Entity,
     pub center: Vec2,
@@ -52,7 +52,7 @@ impl StateHash for DoppelBanish {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Specimen)]
 pub(crate) struct PhantomRushTracker {
     pub unit: Entity,
     pub owner: Entity,
@@ -75,50 +75,11 @@ impl StateHash for PhantomRushTracker {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x43)]
 pub struct PhantomLancerState {
     pub(crate) doppel_banishes: Vec<DoppelBanish>,
     pub(crate) rush_trackers: Vec<PhantomRushTracker>,
-}
-
-impl StateHash for PhantomLancerState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.doppel_banishes.is_empty() && self.rush_trackers.is_empty() {
-            return;
-        }
-        fnv.u8(0x43);
-        self.doppel_banishes.state_hash(fnv);
-        self.rush_trackers.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for PhantomLancerState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            doppel_banishes: vec![DoppelBanish {
-                caster: crate::engine::Specimen::low(),
-                center: Vec2::from_ints(100, 200),
-                target_aoe: Fixed::from_int(325),
-                remaining_ticks: 15,
-                level: 2,
-                gathered: vec![crate::engine::Specimen::high()],
-            }],
-            rush_trackers: vec![PhantomRushTracker {
-                unit: crate::engine::Specimen::low(),
-                owner: crate::engine::Specimen::low(),
-                target: crate::engine::Specimen::high(),
-                last_pos: Vec2::from_ints(50, 60),
-                travel_accum_raw: 1024,
-                passed: vec![crate::engine::Specimen::high()],
-                level: 3,
-            }],
-        }
-    }
 }
 
 impl World {

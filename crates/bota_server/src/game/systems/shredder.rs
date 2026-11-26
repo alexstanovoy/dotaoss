@@ -12,7 +12,7 @@ use bota_core::{
 };
 use bota_proto::{AbilityId, Attribute, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, RemovalReason, Tree, World};
 
 /// Bounded DoS caps on concurrent Timbersaw runtime objects.
@@ -22,7 +22,7 @@ pub const MAX_FLAMETHROWERS: usize = 16;
 pub const MAX_CHAKRAMS: usize = 16;
 
 /// Active Timber Chain flight (extending or pulling Timbersaw to a latched tree).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TimberChainFlight {
     pub caster: Entity,
     pub tip: Vec2,
@@ -39,23 +39,8 @@ pub struct TimberChainFlight {
     pub hit: Vec<Entity>,
 }
 
-state_hash!(TimberChainFlight {
-    caster,
-    tip,
-    end,
-    speed,
-    chain_radius,
-    damage_radius,
-    damage,
-    damage_amp_bp,
-    latched_kind,
-    latched_idx,
-    latched_at,
-    hit
-});
-
 /// Active Reactive Armor Scepter barrier-and-explosion bomb.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ReactiveArmorBomb {
     pub caster: Entity,
     pub tick_accum: u16,
@@ -68,20 +53,8 @@ pub struct ReactiveArmorBomb {
     pub damage_amp_bp: i32,
 }
 
-state_hash!(ReactiveArmorBomb {
-    caster,
-    tick_accum,
-    max_shield,
-    shield_per_sec,
-    shield_per_sec_per_enemy,
-    radius,
-    explosion_radius,
-    base_explosion,
-    damage_amp_bp
-});
-
 /// Active Flamethrower directional cone following the caster's facing.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct FlamethrowerCone {
     pub caster: Entity,
     pub ticks_left: u32,
@@ -96,22 +69,8 @@ pub struct FlamethrowerCone {
     pub damage_amp_bp: i32,
 }
 
-state_hash!(FlamethrowerCone {
-    caster,
-    ticks_left,
-    tick_accum,
-    dps,
-    width,
-    length,
-    slow_pct,
-    building_dmg_pct,
-    building_damage_remainders,
-    linger_ticks,
-    damage_amp_bp
-});
-
 /// Active Chakram saw blade (outbound, spinning in place, or returning).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ChakramSaw {
     pub caster: Entity,
     pub pos: Vec2,
@@ -133,79 +92,14 @@ pub struct ChakramSaw {
     pub hit: Vec<Entity>,
 }
 
-state_hash!(ChakramSaw {
-    caster,
-    pos,
-    target,
-    phase,
-    speed,
-    radius,
-    pass_damage,
-    dps,
-    slow_per_step,
-    slow_hp_step,
-    interval_ticks,
-    tick_accum,
-    break_distance,
-    mana_per_sec,
-    pass_slow_ticks,
-    damage_amp_bp,
-    hit
-});
-
 /// Match-scoped Timbersaw runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x63)]
 pub struct ShredderState {
     pub chains: Vec<TimberChainFlight>,
     pub bombs: Vec<ReactiveArmorBomb>,
     pub flamethrowers: Vec<FlamethrowerCone>,
     pub chakrams: Vec<ChakramSaw>,
-}
-
-impl StateHash for ShredderState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.chains.is_empty()
-            && self.bombs.is_empty()
-            && self.flamethrowers.is_empty()
-            && self.chakrams.is_empty()
-        {
-            return;
-        }
-        fnv.u8(0x63);
-        self.chains.state_hash(fnv);
-        self.bombs.state_hash(fnv);
-        self.flamethrowers.state_hash(fnv);
-        self.chakrams.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for ShredderState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            chains: vec![TimberChainFlight {
-                caster: crate::engine::Specimen::high(),
-                tip: Vec2::ZERO,
-                end: Vec2::ZERO,
-                speed: 2200,
-                chain_radius: 90,
-                damage_radius: 225,
-                damage: 100,
-                damage_amp_bp: rules::NOMINAL_BP,
-                latched_kind: 1,
-                latched_idx: 3,
-                latched_at: Vec2::ZERO,
-                hit: vec![crate::engine::Specimen::low()],
-            }],
-            bombs: vec![ReactiveArmorBomb::high()],
-            flamethrowers: vec![FlamethrowerCone::high()],
-            chakrams: vec![ChakramSaw::high()],
-        }
-    }
 }
 
 #[inline]

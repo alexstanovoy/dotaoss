@@ -4,14 +4,14 @@
 
 use bota_proto::{Team, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::Entity;
 
 /// Maximum concurrent Depth Shroud clouds across a match (bounded DoS cap).
 pub const MAX_DEPTH_SHROUDS: usize = 64;
 
 /// An active Depth Shroud ground cloud granting Shadow Dance to allies inside.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DepthShroudCloud {
     pub owner: Entity,
     pub team: Team,
@@ -21,46 +21,25 @@ pub struct DepthShroudCloud {
     pub bonus_as: u16,
 }
 
-state_hash!(DepthShroudCloud {
-    owner,
-    team,
-    pos,
-    radius,
-    ticks_left,
-    bonus_as
-});
-
 /// Per-Slark Barracuda passive visibility and neutral-damage disable timers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BarracudaTracker {
     pub unit: Entity,
     pub unseen_ticks: u8,
     pub neutral_disable_ticks: u8,
 }
 
-state_hash!(BarracudaTracker {
-    unit,
-    unseen_ticks,
-    neutral_disable_ticks
-});
-
 /// Per-Slark Aghanim's Scepter Pounce charge state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct PounceCharges {
     pub unit: Entity,
     pub charges: u8,
     pub restore_ticks: u16,
 }
 
-state_hash!(PounceCharges {
-    unit,
-    charges,
-    restore_ticks
-});
-
 /// Match-scoped Slark runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Slark preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct SlarkState {
     pub shrouds: Vec<DepthShroudCloud>,
     pub barracudas: Vec<BarracudaTracker>,
@@ -366,36 +345,6 @@ impl StateHash for SlarkState {
         if !self.pounce_charges.is_empty() {
             fnv.u8(0xdd);
             self.pounce_charges.state_hash(fnv);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for SlarkState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            shrouds: vec![DepthShroudCloud {
-                owner: crate::engine::Specimen::high(),
-                team: Team::Radiant,
-                pos: Vec2::ZERO,
-                radius: 225,
-                ticks_left: 60,
-                bonus_as: 100,
-            }],
-            barracudas: vec![BarracudaTracker {
-                unit: crate::engine::Specimen::high(),
-                unseen_ticks: 15,
-                neutral_disable_ticks: 60,
-            }],
-            pounce_charges: vec![PounceCharges {
-                unit: crate::engine::Specimen::high(),
-                charges: 1,
-                restore_ticks: 360,
-            }],
         }
     }
 }

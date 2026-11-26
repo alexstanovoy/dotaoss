@@ -11,7 +11,7 @@ use bota_proto::{
     Angle, DamageKind, EffectId, Fixed, Inflictor, ItemId, SlotId, Target, Team, UnitKind, Vec2,
 };
 
-use crate::engine::{Fnv, StateHash};
+use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{
     Dispel, DispelPower, Entity, GoldPool, Illusion, Landed, Modifier, PseudoRandom, Purpose, Push,
     PushPhase, World, wire_id,
@@ -65,7 +65,7 @@ pub const MAX_SPELLSLINGERS: usize = 64;
 pub const MAX_PENDULUMS: usize = 64;
 
 /// Ground healing aura zone created by Seeds of Serenity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct SeedsZone {
     pub owner: Entity,
     pub team: Team,
@@ -77,7 +77,7 @@ pub struct SeedsZone {
 }
 
 /// Passive recharging barrier for Safety Bubble.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct SafetyBubbleState {
     pub entity: Entity,
     pub left: i32,
@@ -85,7 +85,7 @@ pub struct SafetyBubbleState {
 }
 
 /// Periodic mana restore tick for Spellslinger.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct SpellslingerBuff {
     pub entity: Entity,
     pub mana_per_pulse: i32,
@@ -95,7 +95,7 @@ pub struct SpellslingerBuff {
 }
 
 /// Delayed damage pool for Prophet's Pendulum.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct PendulumPool {
     pub entity: Entity,
     pub remaining: i32,
@@ -106,7 +106,7 @@ pub struct PendulumPool {
 }
 
 /// Attack hit counter for Vile Phial (4 hits within 10s -> 5s poison).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct VilePhialCounter {
     pub attacker: Entity,
     pub target: Entity,
@@ -115,7 +115,7 @@ pub struct VilePhialCounter {
 }
 
 /// Active periodic damage debuff for Vile Phial or Jidi Pollen Bag.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct NeutralDot {
     pub source: Entity,
     pub target: Entity,
@@ -128,7 +128,7 @@ pub struct NeutralDot {
 }
 
 /// Damage accumulator for Rattlecage or Conjurer's Catalyst.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct DamageAccum {
     pub entity: Entity,
     pub accum: i32,
@@ -137,7 +137,7 @@ pub struct DamageAccum {
 }
 
 /// Delayed meteor landing for Fallen Sky.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct FallenSkyDrop {
     pub caster: Entity,
     pub team: Team,
@@ -148,7 +148,7 @@ pub struct FallenSkyDrop {
 
 /// World-level runtime state for Wave F4b neutral artifacts.
 /// Empty by default, contributing zero bytes to `StateHash` when unused.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct NeutralItemsState {
     pub seeds_zones: Vec<SeedsZone>,
     pub safety_bubbles: Vec<SafetyBubbleState>,
@@ -279,87 +279,6 @@ impl StateHash for NeutralItemsState {
         for &(e, t) in &self.trample_next {
             e.state_hash(fnv);
             fnv.u32(t);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for NeutralItemsState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        let e = crate::engine::Specimen::high();
-        Self {
-            seeds_zones: vec![SeedsZone {
-                owner: e,
-                team: Team::Radiant,
-                at: Vec2::from_ints(10, 20),
-                radius: 400,
-                regen_flat: 3,
-                regen_pct: 25,
-                ticks_left: 240,
-            }],
-            safety_bubbles: vec![SafetyBubbleState {
-                entity: e,
-                left: 125,
-                restore_at: 240,
-            }],
-            spellslingers: vec![SpellslingerBuff {
-                entity: e,
-                mana_per_pulse: 10,
-                interval: 60,
-                next_tick: 60,
-                pulses_left: 4,
-            }],
-            pendulums: vec![PendulumPool {
-                entity: e,
-                remaining: 80,
-                per_pulse: 10,
-                interval: 30,
-                next_tick: 30,
-                pulses_left: 8,
-            }],
-            vile_counters: vec![VilePhialCounter {
-                attacker: e,
-                target: e,
-                hits: 2,
-                expires_at: 300,
-            }],
-            dots: vec![NeutralDot {
-                source: e,
-                target: e,
-                item: VILE_PHIAL,
-                damage: 40,
-                interval: 30,
-                next_tick: 30,
-                pulses_left: 5,
-                damage_amp_bp: rules::NOMINAL_BP,
-            }],
-            rattlecages: vec![DamageAccum {
-                entity: e,
-                accum: 100,
-                reset_at: 210,
-                ready_at: 0,
-            }],
-            catalysts: vec![DamageAccum {
-                entity: e,
-                accum: 50,
-                reset_at: 180,
-                ready_at: 3,
-            }],
-            fallen_skies: vec![FallenSkyDrop {
-                caster: e,
-                team: Team::Dire,
-                at: Vec2::from_ints(100, 200),
-                land_tick: 30,
-                amp_bp: rules::NOMINAL_BP,
-            }],
-            broken_regalia: vec![e],
-            curio_boost: vec![(SlotId(0), 30)],
-            red_ledger_marks: vec![(SlotId(0), e)],
-            trample_next: vec![(e, 15)],
         }
     }
 }

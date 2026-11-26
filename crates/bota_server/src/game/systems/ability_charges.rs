@@ -2,10 +2,10 @@ use bota_core::AbilityData;
 use bota_core::heroes::{ember_spirit::data::*, void_spirit::data::*};
 use bota_proto::AbilityId;
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{AbilityState, CooldownAdjust, Entity, World};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 struct Recharge {
     unit: Entity,
     ability: AbilityId,
@@ -13,14 +13,7 @@ struct Recharge {
     left: u32,
 }
 
-state_hash!(Recharge {
-    unit,
-    ability,
-    spent,
-    left
-});
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct AbilityCharges(Vec<Recharge>);
 
 impl StateHash for AbilityCharges {
@@ -29,22 +22,6 @@ impl StateHash for AbilityCharges {
             fnv.u8(0x2d);
             self.0.state_hash(fnv);
         }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for AbilityCharges {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self(vec![Recharge {
-            unit: Entity::high(),
-            ability: AbilityId::FIRE_REMNANT,
-            spent: 2,
-            left: 100,
-        }])
     }
 }
 

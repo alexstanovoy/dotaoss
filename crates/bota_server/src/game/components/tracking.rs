@@ -1,10 +1,10 @@
 use bota_proto::{Team, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::Entity;
 
 /// A homing spell projectile flying towards a target unit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TrackingProjectile {
     pub owner: Entity,
     pub target: Entity,
@@ -15,7 +15,7 @@ pub struct TrackingProjectile {
 }
 
 /// Summon values fixed when the original Spirit Lance leaves the caster.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SpiritLanceSummon {
     pub level: u8,
     pub duration: u32,
@@ -23,15 +23,9 @@ pub struct SpiritLanceSummon {
     pub taken_bp: i32,
 }
 
-state_hash!(SpiritLanceSummon {
-    level,
-    duration,
-    dealt_bp,
-    taken_bp
-});
-
 /// Ability-specific payload carried by a [`TrackingProjectile`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
+#[specimen(low = ScreamBolt, high = SpellHit)]
 pub enum TrackingPayload {
     StormBolt {
         damage: i32,
@@ -234,7 +228,7 @@ impl TrackingPayload {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct FortunesEndImpact {
     pub damage: i32,
     pub damage_amp_bp: i32,
@@ -244,25 +238,6 @@ pub struct FortunesEndImpact {
     pub reflected: bool,
     pub source_team: Team,
 }
-
-state_hash!(FortunesEndImpact {
-    damage,
-    damage_amp_bp,
-    root_ticks,
-    radius,
-    purge_constantly,
-    reflected,
-    source_team
-});
-
-state_hash!(TrackingProjectile {
-    owner,
-    target,
-    last_pos,
-    speed,
-    disjointable,
-    payload
-});
 
 impl StateHash for TrackingPayload {
     fn state_hash(&self, fnv: &mut Fnv) {
@@ -548,40 +523,6 @@ impl StateHash for TrackingPayload {
                 fnv.u8(17);
                 impact.state_hash(fnv);
             }
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for TrackingPayload {
-    fn low() -> Self {
-        Self::ScreamBolt {
-            damage: 0,
-            damage_amp_bp: 0,
-            reflect_to_self: false,
-        }
-    }
-
-    fn high() -> Self {
-        Self::SpellHit {
-            ability: bota_proto::AbilityId::SPIRIT_LANCE,
-            damage: 280,
-            damage_kind: bota_proto::DamageKind::Magical,
-            damage_amp_bp: 10_000,
-            stun_ticks: 1,
-            modifier: Some(bota_core::ModifierKind::Broken),
-            modifier_ticks: 90,
-            aoe_radius: 500,
-            pierces_bkb: true,
-            blockable: true,
-            reflected: true,
-            source_team: Team::Radiant,
-            lance_summon: Some(SpiritLanceSummon {
-                level: 4,
-                duration: 240,
-                dealt_bp: 1500,
-                taken_bp: 40_000,
-            }),
         }
     }
 }

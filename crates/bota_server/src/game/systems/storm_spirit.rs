@@ -11,12 +11,12 @@ use bota_core::{
 };
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{Modifier, RemovalReason, UnitOrder, World};
 
 const MAX_STATIC_REMNANTS_PER_OWNER: usize = 16;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct StaticRemnant {
     pub owner: Entity,
     pub pos: Vec2,
@@ -30,20 +30,7 @@ pub struct StaticRemnant {
     pub amp_bp: i32,
 }
 
-state_hash!(StaticRemnant {
-    owner,
-    pos,
-    destination,
-    speed_per_tick,
-    arm_ticks_left,
-    ticks_left,
-    trigger_radius,
-    damage_radius,
-    damage,
-    amp_bp
-});
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BallLightningZip {
     pub caster: Entity,
     pub target: Vec2,
@@ -60,23 +47,7 @@ pub struct BallLightningZip {
     pub hit_targets: Vec<Entity>,
 }
 
-state_hash!(BallLightningZip {
-    caster,
-    target,
-    level,
-    speed_per_tick,
-    aoe,
-    distance_traveled,
-    next_remnant_dist,
-    auto_remnant_interval,
-    mana_per_100_base,
-    mana_per_100_pct_milli,
-    damage_per_100,
-    mana_dist_accum,
-    hit_targets
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ElectricVortexPull {
     pub caster: Entity,
     pub target: Entity,
@@ -87,31 +58,15 @@ pub struct ElectricVortexPull {
     pub tether_range: i32,
 }
 
-state_hash!(ElectricVortexPull {
-    caster,
-    target,
-    anchor,
-    step_per_tick,
-    remaining_dist,
-    moved,
-    tether_range
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct GalvanizedRecord {
     pub unit: Entity,
     pub permanent: u16,
     pub temp: u16,
 }
 
-state_hash!(GalvanizedRecord {
-    unit,
-    permanent,
-    temp
-});
-
 /// Active Storm Spirit runtime state. Empty by default (contributes zero bytes to `StateHash`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct StormSpiritState {
     pub remnants: Vec<StaticRemnant>,
     pub zips: Vec<BallLightningZip>,
@@ -136,21 +91,6 @@ impl StateHash for StormSpiritState {
         if !self.galvanized.is_empty() {
             fnv.u8(0x99);
             self.galvanized.state_hash(fnv);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for StormSpiritState {
-    fn low() -> Self {
-        Self::default()
-    }
-    fn high() -> Self {
-        Self {
-            remnants: vec![crate::engine::Specimen::high()],
-            zips: vec![crate::engine::Specimen::high()],
-            pulls: vec![crate::engine::Specimen::high()],
-            galvanized: vec![crate::engine::Specimen::high()],
         }
     }
 }

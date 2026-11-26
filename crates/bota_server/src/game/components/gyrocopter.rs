@@ -4,7 +4,7 @@
 
 use bota_proto::{Team, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::Entity;
 
 /// Maximum concurrent Homing Missiles across a match (bounded DoS cap).
@@ -13,7 +13,7 @@ pub const MAX_HOMING_MISSILES: usize = 64;
 pub const MAX_CALL_DOWNS: usize = 64;
 
 /// An active Homing Missile unit tracking a target enemy.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct HomingMissile {
     /// The destroyable ward entity representing this missile on the map.
     pub entity: Entity,
@@ -36,22 +36,6 @@ pub struct HomingMissile {
     /// Tick when the missile was launched (used for 0.1s Shard rocket cadence).
     pub since: u32,
 }
-
-state_hash!(HomingMissile {
-    entity,
-    owner,
-    team,
-    target,
-    damage,
-    stun_ticks,
-    damage_amp_bp,
-    pre_flight_ticks,
-    speed_milli,
-    shard,
-    shard_delay_ticks,
-    shard_radius,
-    since
-});
 
 impl HomingMissile {
     #[allow(clippy::too_many_arguments)]
@@ -86,7 +70,7 @@ impl HomingMissile {
 }
 
 /// One pending Call Down aerial missile strike.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct CallDownStrike {
     pub owner: Entity,
     pub team: Team,
@@ -97,45 +81,24 @@ pub struct CallDownStrike {
     pub wait_ticks: u16,
 }
 
-state_hash!(CallDownStrike {
-    owner,
-    team,
-    pos,
-    radius,
-    damage,
-    damage_amp_bp,
-    wait_ticks
-});
-
 /// One independent Afterburner bonus movement speed stack (stored in half-MS units).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct AfterburnerStack {
     pub owner: Entity,
     pub half_ms: u16,
     pub ticks_left: u16,
 }
 
-state_hash!(AfterburnerStack {
-    owner,
-    half_ms,
-    ticks_left
-});
-
 /// Per-hero Side Gunner (Aghanim's Scepter) periodic attack timer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SideGunnerClock {
     pub owner: Entity,
     pub cooldown_ticks: u16,
 }
 
-state_hash!(SideGunnerClock {
-    owner,
-    cooldown_ticks
-});
-
 /// Match-scoped Gyrocopter runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Gyrocopter preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct GyrocopterState {
     pub missiles: Vec<HomingMissile>,
     pub call_downs: Vec<CallDownStrike>,
@@ -258,55 +221,6 @@ impl StateHash for GyrocopterState {
         if !self.shard_rocket_skips.is_empty() {
             fnv.u8(0xe3);
             self.shard_rocket_skips.state_hash(fnv);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for GyrocopterState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            missiles: vec![HomingMissile {
-                entity: crate::engine::Specimen::high(),
-                owner: crate::engine::Specimen::high(),
-                team: Team::Radiant,
-                target: crate::engine::Specimen::low(),
-                damage: 360,
-                stun_ticks: 75,
-                damage_amp_bp: 10_000,
-                pre_flight_ticks: 75,
-                speed_milli: 500_000,
-                shard: true,
-                shard_delay_ticks: 30,
-                shard_radius: 700,
-                since: 10,
-            }],
-            call_downs: vec![CallDownStrike {
-                owner: crate::engine::Specimen::high(),
-                team: Team::Radiant,
-                pos: Vec2::ZERO,
-                radius: 425,
-                damage: 500,
-                damage_amp_bp: 10_000,
-                wait_ticks: 60,
-            }],
-            afterburner: vec![AfterburnerStack {
-                owner: crate::engine::Specimen::high(),
-                half_ms: 2,
-                ticks_left: 150,
-            }],
-            side_gunners: vec![SideGunnerClock {
-                owner: crate::engine::Specimen::high(),
-                cooldown_ticks: 39,
-            }],
-            shard_rocket_skips: vec![(
-                crate::engine::Specimen::high(),
-                crate::engine::Specimen::low(),
-            )],
         }
     }
 }

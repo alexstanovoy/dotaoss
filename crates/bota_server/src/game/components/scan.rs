@@ -3,7 +3,7 @@
 use bota_core::ScanLedger;
 use bota_proto::{MAX_SCAN_RADARS, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 
 /// The tag a side's Scan records go into the world fingerprint under.
 const SCAN_BOOK_HASH_TAG: u8 = 0xB6;
@@ -11,7 +11,7 @@ const SCAN_BOOK_HASH_TAG: u8 = 0xB6;
 /// A scan that is looking: Dota's radar thinker. It is a side's own record of a point and a clock
 /// and nothing a unit meets, so it is no entity of the world: it takes no handle from the
 /// allocator, and nothing a scan does can move what the other side is told.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Radar {
     /// The centre of the area it looks in.
     pub at: Vec2,
@@ -22,13 +22,6 @@ pub struct Radar {
     /// What the latest look found: whether an enemy hero stood in the area.
     pub found: bool,
 }
-
-state_hash!(Radar {
-    at,
-    ticks_left,
-    next_look,
-    found
-});
 
 /// What a side holds of its Scan once it has used it or a cheat touched it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -9,7 +9,7 @@ use bota_core::heroes::alchemist::data::{
 use bota_core::{Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, kind_def};
 use bota_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Target, UnitKind};
 
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     Dispel, DispelPower, GoldPool, GroundZone, RemovalReason, TrackingProjectile, World,
 };
@@ -17,7 +17,7 @@ use crate::game::{
 const MAX_BREWS: usize = 16;
 
 /// Active Unstable Concoction brew state for one caster.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ConcoctionBrew {
     pub caster: Entity,
     pub level: u8,
@@ -26,41 +26,11 @@ pub struct ConcoctionBrew {
     pub explosion_ticks: u16,
 }
 
-state_hash!(ConcoctionBrew {
-    caster,
-    level,
-    elapsed_ticks,
-    brew_time_ticks,
-    explosion_ticks
-});
-
 /// Match-scoped Alchemist runtime state; emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x81)]
 pub struct AlchemistState {
     pub brews: Vec<ConcoctionBrew>,
-}
-
-impl StateHash for AlchemistState {
-    fn state_hash(&self, h: &mut Fnv) {
-        if !self.brews.is_empty() {
-            h.u8(0x81);
-            self.brews.state_hash(h);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for AlchemistState {
-    fn low() -> Self {
-        Self {
-            brews: vec![crate::engine::Specimen::low()],
-        }
-    }
-    fn high() -> Self {
-        Self {
-            brews: vec![crate::engine::Specimen::high()],
-        }
-    }
 }
 
 impl World {

@@ -1,10 +1,10 @@
 use bota_proto::SlotId;
 
-use crate::engine::state_hash;
+use crate::engine::{Specimen, StateHash};
 use crate::game::Entity;
 
 /// Active Mana Drain channel state on Lion.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ManaDrainState {
     pub targets: Vec<Entity>,
     pub ally: bool,
@@ -16,21 +16,8 @@ pub struct ManaDrainState {
     pub max_ticks: u32,
 }
 
-state_hash!(ManaDrainState {
-    targets,
-    ally,
-    level,
-    break_distance,
-    mana_per_sec,
-    slow_pct,
-    ticks_elapsed,
-    max_ticks
-});
-
 /// Enemy hero seats killed or assisted by Lion that are currently dead (for To Hell).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
 pub struct ToHellVictims {
     pub dead_seats: Vec<SlotId>,
 }
-
-state_hash!(ToHellVictims { dead_seats });

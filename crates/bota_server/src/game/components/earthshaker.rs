@@ -1,13 +1,13 @@
 use bota_proto::{Team, Vec2};
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::Entity;
 
 /// Bounded safety cap on simultaneous active Fissure walls in the world.
 pub const MAX_ACTIVE_FISSURES: usize = 32;
 
 /// An active Earthshaker Fissure wall blocking unit movement/pathing until `expires_at`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Fissure {
     pub caster: Entity,
     pub team: Team,
@@ -148,19 +148,9 @@ impl Fissure {
     }
 }
 
-state_hash!(Fissure {
-    caster,
-    team,
-    start,
-    end,
-    wall_radius,
-    expires_at,
-    shard
-});
-
 /// Active Earthshaker Fissure walls. Emits zero bytes to `StateHash` when empty so
 /// matches without Fissure preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct Fissures(pub Vec<Fissure>);
 
 impl std::ops::Deref for Fissures {
@@ -183,24 +173,5 @@ impl StateHash for Fissures {
             fnv.u8(0xcf);
             self.0.state_hash(fnv);
         }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for Fissures {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self(vec![Fissure {
-            caster: crate::engine::Specimen::high(),
-            team: Team::Radiant,
-            start: Vec2::ZERO,
-            end: Vec2::from_ints(500, 0),
-            wall_radius: 24,
-            expires_at: 240,
-            shard: true,
-        }])
     }
 }

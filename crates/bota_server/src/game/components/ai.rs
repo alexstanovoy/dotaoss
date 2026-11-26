@@ -2,11 +2,11 @@
 
 use bota_proto::Vec2;
 
-use crate::engine::state_hash;
+use crate::engine::{Specimen, StateHash};
 use crate::game::Entity;
 
 /// What a lane creep keeps while it is chasing or coming back.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct LaneAi {
     /// Where what it is set on stood when it last saw it: kept up while it
     /// holds a target, and walked to after losing one. Absent once reached,
@@ -24,7 +24,7 @@ pub struct LaneAi {
 }
 
 /// Which camp a neutral belongs to and where in it it stands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct CampHome {
     pub camp: Option<u8>,
     /// The spot it walks back to.
@@ -32,7 +32,7 @@ pub struct CampHome {
 }
 
 /// What a neutral keeps about being drawn away from its camp.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct NeutralAi {
     /// Ticks it may still be led before it turns for home.
     pub leash_left: u32,
@@ -47,19 +47,3 @@ pub struct NeutralAi {
     /// Whether it is awake. Asleep it takes nothing on, however near.
     pub awake: bool,
 }
-
-state_hash!(LaneAi {
-    last_seen,
-    keep_until,
-    roused_by,
-    roused_at_own
-});
-state_hash!(CampHome { camp, home });
-state_hash!(NeutralAi {
-    leash_left,
-    reaggro_block,
-    going_home,
-    roused_by,
-    fleeing,
-    awake
-});

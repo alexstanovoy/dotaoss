@@ -14,7 +14,7 @@ use bota_proto::{
 };
 
 use super::cast_helpers::{step_in_direction, unit_direction};
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     Category, Hit, HitEffect, Laid, Landed, RemovalReason, Riders, VendettaStrike, World,
 };
@@ -23,7 +23,7 @@ const MAX_NYX_IMPALES: usize = 32;
 const MAX_CARAPACE_TRACKS: usize = 16;
 const MAX_SCARAB_TRACKS: usize = 32;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct NyxImpale {
     pub owner: Entity,
     pub team: Team,
@@ -38,38 +38,17 @@ pub struct NyxImpale {
     pub hit: Vec<Entity>,
 }
 
-state_hash!(NyxImpale {
-    owner,
-    team,
-    pos,
-    dir,
-    distance_left,
-    speed_per_tick,
-    width,
-    damage,
-    damage_amp_bp,
-    stun_ticks,
-    hit
-});
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct CarapaceTrack {
     pub wearer: Entity,
     pub reflected_sources: Vec<Entity>,
 }
 
-state_hash!(CarapaceTrack {
-    wearer,
-    reflected_sources
-});
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ScarabHurt {
     pub unit: Entity,
     pub last_tick: u32,
 }
-
-state_hash!(ScarabHurt { unit, last_tick });
 
 /// Deferred Spiked Carapace reflection emitted by `hitting_system` and resolved in `World`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,7 +62,8 @@ pub struct CarapaceTrigger {
 /// Runtime state for Nyx Assassin's Impale waves, Spiked Carapace reflection memory,
 /// and Scarab Metabolism out-of-combat damage timestamps.
 /// Emits zero bytes to `StateHash` when empty so existing determinism pins stay unchanged.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x8b)]
 pub struct NyxAssassinState {
     pub impales: Vec<NyxImpale>,
     pub carapace: Vec<CarapaceTrack>,
@@ -117,34 +97,6 @@ impl NyxAssassinState {
             wearer,
             reflected_sources: vec![attacker],
         });
-    }
-}
-
-impl StateHash for NyxAssassinState {
-    fn state_hash(&self, h: &mut Fnv) {
-        if !self.is_empty() {
-            h.u8(0x8b);
-            self.impales.state_hash(h);
-            self.carapace.state_hash(h);
-            self.scarab_hurt.state_hash(h);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for NyxAssassinState {
-    fn low() -> Self {
-        Self::default()
-    }
-    fn high() -> Self {
-        Self {
-            impales: Vec::new(),
-            carapace: Vec::new(),
-            scarab_hurt: vec![ScarabHurt {
-                unit: crate::engine::Specimen::high(),
-                last_tick: 1,
-            }],
-        }
     }
 }
 

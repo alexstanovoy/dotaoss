@@ -18,7 +18,7 @@ use bota_proto::{
     UnitKind, Vec2,
 };
 
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{Landed, RemovalReason, World};
 
 const MAX_FLAMEBREAKS: usize = 32;
@@ -27,7 +27,7 @@ const MAX_FIREFLY_PATH: usize = 15 * r::TICKS_PER_SECOND as usize + 1;
 const MAX_LASSOS: usize = 16;
 
 /// One Flamebreak projectile in flight toward its explosion point.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct FlamebreakShot {
     pub owner: Entity,
     pub team: Team,
@@ -38,18 +38,8 @@ pub struct FlamebreakShot {
     pub amp_bp: i32,
 }
 
-state_hash!(FlamebreakShot {
-    owner,
-    team,
-    level,
-    pos,
-    target,
-    speed_per_tick,
-    amp_bp
-});
-
 /// The burning path and values of one Firefly cast.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct FireflyTrail {
     pub owner: Entity,
     pub team: Team,
@@ -64,22 +54,8 @@ pub struct FireflyTrail {
     pub drawing: bool,
 }
 
-state_hash!(FireflyTrail {
-    owner,
-    team,
-    path,
-    radius,
-    tree_radius,
-    damage,
-    interval,
-    started,
-    duration,
-    amp_bp,
-    drawing
-});
-
 /// One active Flaming Lasso drag (plus optional Scepter secondary tether).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct FlamingLasso {
     pub caster: Entity,
     pub primary: Entity,
@@ -95,23 +71,8 @@ pub struct FlamingLasso {
     pub amp_bp: i32,
 }
 
-state_hash!(FlamingLasso {
-    caster,
-    primary,
-    secondary,
-    caster_prev,
-    drag_distance,
-    break_distance,
-    damage_left,
-    pulses_left,
-    tick_interval,
-    next_tick_in,
-    remaining_ticks,
-    amp_bp
-});
-
 /// Match-scoped runtime state for Batrider's abilities; emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct BatriderState {
     pub flamebreaks: Vec<FlamebreakShot>,
     pub firefly_trails: Vec<FireflyTrail>,
@@ -131,53 +92,6 @@ impl StateHash for BatriderState {
         if !self.lassos.is_empty() {
             h.u8(0x22);
             self.lassos.state_hash(h);
-        }
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for BatriderState {
-    fn low() -> Self {
-        Self::default()
-    }
-    fn high() -> Self {
-        Self {
-            flamebreaks: vec![FlamebreakShot {
-                owner: crate::engine::Specimen::high(),
-                team: Team::Radiant,
-                level: 3,
-                pos: Vec2::ZERO,
-                target: Vec2::ZERO,
-                speed_per_tick: Fixed::ONE,
-                amp_bp: r::NOMINAL_BP,
-            }],
-            firefly_trails: vec![FireflyTrail {
-                owner: crate::engine::Specimen::high(),
-                team: Team::Radiant,
-                path: vec![Vec2::ZERO],
-                radius: r::units(250),
-                tree_radius: 100,
-                damage: 40,
-                interval: 15,
-                started: 1,
-                duration: 450,
-                drawing: true,
-                amp_bp: r::NOMINAL_BP,
-            }],
-            lassos: vec![FlamingLasso {
-                caster: crate::engine::Specimen::high(),
-                primary: crate::engine::Specimen::low(),
-                secondary: Some(crate::engine::Specimen::high()),
-                caster_prev: Vec2::ZERO,
-                drag_distance: 300,
-                break_distance: 425,
-                damage_left: 125,
-                pulses_left: 6,
-                tick_interval: 15,
-                next_tick_in: 15,
-                remaining_ticks: 90,
-                amp_bp: r::NOMINAL_BP,
-            }],
         }
     }
 }

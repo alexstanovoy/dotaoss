@@ -3,9 +3,9 @@
 use bota_proto::{ItemId, Team, Vec2};
 use std::collections::BTreeSet;
 
-use crate::engine::{Entity, state_hash};
+use crate::engine::{Entity, Specimen, StateHash};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct AreaWave {
     pub owner: Entity,
     pub item: ItemId,
@@ -16,14 +16,3 @@ pub struct AreaWave {
     pub damage_amp_bp: i32,
     pub struck: BTreeSet<Entity>,
 }
-
-state_hash!(AreaWave {
-    owner,
-    item,
-    side,
-    at,
-    elapsed,
-    aoe_bonus,
-    damage_amp_bp,
-    struck
-});

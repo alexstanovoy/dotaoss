@@ -10,7 +10,7 @@ use bota_core::heroes::obsidian_destroyer::data::{
 use bota_core::{BarrierKind, Dispel, ModFlags, ModifierKind, StatDelta, kind_def, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
 
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{Hit, HitEffect, Modifier, Purpose, RemovalReason, World, wire_id};
 
 pub const MAX_OD_SCEPTER_CDS: usize = 32;
@@ -18,7 +18,7 @@ pub const MAX_ASTRAL_STEALS: usize = 64;
 pub const MAX_ASTRAL_PRISONS: usize = 32;
 
 /// Active max-mana capacity steal from Astral Imprisonment.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct AstralManaSteal {
     pub caster: Entity,
     pub victim: Entity,
@@ -26,15 +26,8 @@ pub struct AstralManaSteal {
     pub expires_tick: u32,
 }
 
-state_hash!(AstralManaSteal {
-    caster,
-    victim,
-    amount,
-    expires_tick
-});
-
 /// Snapshot of an active Astral Imprisonment banishment so expiry deals exact damage.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct AstralPrison {
     pub victim: Entity,
     pub caster: Entity,
@@ -43,16 +36,9 @@ pub struct AstralPrison {
     pub is_enemy: bool,
 }
 
-state_hash!(AstralPrison {
-    victim,
-    caster,
-    damage,
-    damage_radius,
-    is_enemy
-});
-
 /// Match-scoped Outworld Destroyer runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x66)]
 pub struct ObsidianDestroyerState {
     /// `(unit, ready_tick)` for Objurgation Scepter automatic barrier cooldown.
     pub scepter_cd: Vec<(Entity, u32)>,
@@ -60,44 +46,6 @@ pub struct ObsidianDestroyerState {
     pub mana_steals: Vec<AstralManaSteal>,
     /// Active Astral Imprisonment banishment snapshots.
     pub prisons: Vec<AstralPrison>,
-}
-
-impl StateHash for ObsidianDestroyerState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.scepter_cd.is_empty() && self.mana_steals.is_empty() && self.prisons.is_empty() {
-            return;
-        }
-        fnv.u8(0x66);
-        self.scepter_cd.state_hash(fnv);
-        self.mana_steals.state_hash(fnv);
-        self.prisons.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for ObsidianDestroyerState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            scepter_cd: vec![(crate::engine::Specimen::high(), 120)],
-            mana_steals: vec![AstralManaSteal {
-                caster: crate::engine::Specimen::low(),
-                victim: crate::engine::Specimen::high(),
-                amount: 100,
-                expires_tick: 900,
-            }],
-            prisons: vec![AstralPrison {
-                victim: crate::engine::Specimen::high(),
-                caster: crate::engine::Specimen::low(),
-                damage: 270,
-                damage_radius: 0,
-                is_enemy: true,
-            }],
-        }
-    }
 }
 
 impl World {

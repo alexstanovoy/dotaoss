@@ -15,7 +15,7 @@ use bota_proto::{
 };
 
 use super::ground_wave::unit_dir_milli;
-use crate::engine::{Entity, Fnv, StateHash, state_hash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{CooldownAdjust, Hit, HitEffect, RemovalReason, World};
 
 const MAX_SACRED_ARROWS: usize = 24;
@@ -25,7 +25,7 @@ const MAX_MIRANA_SLOTS: usize = 20;
 const MAX_MOONLIGHT_BUFFS: usize = 20;
 
 /// Active Sacred Arrow linear skillshot projectile.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SacredArrow {
     pub caster: Entity,
     pub team: Team,
@@ -50,32 +50,8 @@ pub struct SacredArrow {
     pub scepter_hit: Vec<Entity>,
 }
 
-state_hash!(SacredArrow {
-    caster,
-    team,
-    pos,
-    dir_x_milli,
-    dir_y_milli,
-    speed_per_tick,
-    width,
-    max_range,
-    traveled,
-    max_stun_range,
-    min_stun_ticks,
-    max_stun_ticks,
-    base_damage,
-    bonus_damage,
-    damage_amp_bp,
-    vision_radius,
-    impact_vision_ticks,
-    scepter_radius,
-    scepter_starstorm_pct,
-    starstorm_dmg,
-    scepter_hit
-});
-
 /// Active Mirana Leap forward jump.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct MiranaLeap {
     pub unit: Entity,
     pub dir_x_milli: i16,
@@ -84,16 +60,8 @@ pub struct MiranaLeap {
     pub distance_left: Fixed,
 }
 
-state_hash!(MiranaLeap {
-    unit,
-    dir_x_milli,
-    dir_y_milli,
-    step_per_tick,
-    distance_left
-});
-
 /// Per-unit ability charge tracker (used for Leap and Celestial Quiver).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct MiranaChargeSlot {
     pub unit: Entity,
     pub charges: u8,
@@ -122,15 +90,8 @@ impl MiranaChargeSlot {
     }
 }
 
-state_hash!(MiranaChargeSlot {
-    unit,
-    charges,
-    restore_ticks,
-    temporary_charges
-});
-
 /// Active Moonlight Shadow fade/re-fade state on an allied hero.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct MoonlightBuff {
     pub unit: Entity,
     pub caster: Entity,
@@ -142,83 +103,15 @@ pub struct MoonlightBuff {
     pub outgoing_dmg_pct: i16,
 }
 
-state_hash!(MoonlightBuff {
-    unit,
-    caster,
-    fade_delay,
-    fade_left,
-    remaining,
-    move_pct,
-    evasion_pct,
-    outgoing_dmg_pct
-});
-
 /// Match-scoped Mirana runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x60)]
 pub struct MiranaState {
     pub arrows: Vec<SacredArrow>,
     pub leaps: Vec<MiranaLeap>,
     pub leap_charges: Vec<MiranaChargeSlot>,
     pub quiver_charges: Vec<MiranaChargeSlot>,
     pub moonlight: Vec<MoonlightBuff>,
-}
-
-impl StateHash for MiranaState {
-    fn state_hash(&self, h: &mut Fnv) {
-        if self.arrows.is_empty()
-            && self.leaps.is_empty()
-            && self.leap_charges.is_empty()
-            && self.quiver_charges.is_empty()
-            && self.moonlight.is_empty()
-        {
-            return;
-        }
-        h.u8(0x60);
-        self.arrows.state_hash(h);
-        self.leaps.state_hash(h);
-        self.leap_charges.state_hash(h);
-        self.quiver_charges.state_hash(h);
-        self.moonlight.state_hash(h);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for MiranaState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        Self {
-            arrows: vec![SacredArrow {
-                caster: crate::engine::Specimen::high(),
-                team: Team::Radiant,
-                pos: crate::engine::Specimen::high(),
-                dir_x_milli: 1000,
-                dir_y_milli: 0,
-                speed_per_tick: rules::units(30),
-                width: 115,
-                max_range: rules::units(3000),
-                traveled: rules::units(500),
-                max_stun_range: 1500,
-                min_stun_ticks: 1,
-                max_stun_ticks: 150,
-                base_damage: 360,
-                bonus_damage: 180,
-                damage_amp_bp: rules::NOMINAL_BP,
-                vision_radius: 400,
-                impact_vision_ticks: 93,
-                scepter_radius: 500,
-                scepter_starstorm_pct: 75,
-                starstorm_dmg: 300,
-                scepter_hit: vec![crate::engine::Specimen::high()],
-            }],
-            leaps: vec![crate::engine::Specimen::high()],
-            leap_charges: vec![crate::engine::Specimen::high()],
-            quiver_charges: vec![crate::engine::Specimen::high()],
-            moonlight: vec![crate::engine::Specimen::high()],
-        }
-    }
 }
 
 impl World {

@@ -13,7 +13,7 @@ use bota_proto::{
     UnitKind, Vec2,
 };
 
-use crate::engine::{Fnv, StateHash, state_hash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::{CooldownAdjust, Entity, Event, Hit, Landed, RemovalReason, World};
 
 /// Bounded cap on concurrent pending Nether Blasts.
@@ -22,7 +22,7 @@ pub const MAX_NETHER_BLASTS: usize = 32;
 pub const MAX_LIFE_DRAINS: usize = 16;
 
 /// Delayed Nether Blast explosion waiting on `delay` ticks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct NetherBlastPending {
     pub caster: Entity,
     pub side: Team,
@@ -34,19 +34,8 @@ pub struct NetherBlastPending {
     pub ticks_left: u16,
 }
 
-state_hash!(NetherBlastPending {
-    caster,
-    side,
-    center,
-    radius,
-    damage,
-    structure_pct,
-    damage_amp_bp,
-    ticks_left
-});
-
 /// Active Nether Ward metadata for aura and mana-spent zaps.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct NetherWardEntry {
     pub ward: Entity,
     pub owner: Entity,
@@ -58,19 +47,8 @@ pub struct NetherWardEntry {
     pub damage_amp_bp: i32,
 }
 
-state_hash!(NetherWardEntry {
-    ward,
-    owner,
-    side,
-    level,
-    radius,
-    base_damage,
-    mana_mult_milli,
-    damage_amp_bp
-});
-
 /// Active channeled Life Drain link.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct LifeDrainLink {
     pub caster: Entity,
     pub target: Entity,
@@ -85,50 +63,25 @@ pub struct LifeDrainLink {
     pub damage_amp_bp: i32,
 }
 
-state_hash!(LifeDrainLink {
-    caster,
-    target,
-    ally,
-    ward_refract,
-    ward_pct,
-    level,
-    break_distance,
-    dps,
-    tick_interval,
-    next_tick_in,
-    damage_amp_bp
-});
-
 /// Scepter Oblivion Savant charge pool for a hero.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct OblivionCharge {
     pub owner: Entity,
     pub charges: u8,
     pub restore_left: u16,
 }
 
-state_hash!(OblivionCharge {
-    owner,
-    charges,
-    restore_left
-});
-
 /// A recent cast waiting out the Scepter recast buffer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct OblivionRecast {
     caster: Entity,
     ability: AbilityId,
     ready_at: u32,
 }
 
-state_hash!(OblivionRecast {
-    caster,
-    ability,
-    ready_at
-});
-
 /// Match-scoped Pugna runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x94)]
 pub struct PugnaState {
     pub blasts: Vec<NetherBlastPending>,
     pub wards: Vec<NetherWardEntry>,
@@ -136,85 +89,6 @@ pub struct PugnaState {
     pub oblivion_charges: Vec<OblivionCharge>,
     pub destroyed_towers: u16,
     oblivion_recasts: Vec<OblivionRecast>,
-}
-
-impl StateHash for PugnaState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.blasts.is_empty()
-            && self.wards.is_empty()
-            && self.drains.is_empty()
-            && self.oblivion_charges.is_empty()
-            && self.destroyed_towers == 0
-            && self.oblivion_recasts.is_empty()
-        {
-            return;
-        }
-        fnv.u8(0x94);
-        self.blasts.state_hash(fnv);
-        self.wards.state_hash(fnv);
-        self.drains.state_hash(fnv);
-        self.oblivion_charges.state_hash(fnv);
-        self.destroyed_towers.state_hash(fnv);
-        self.oblivion_recasts.state_hash(fnv);
-    }
-}
-
-#[cfg(test)]
-impl crate::engine::Specimen for PugnaState {
-    fn low() -> Self {
-        Self::default()
-    }
-
-    fn high() -> Self {
-        let caster = crate::engine::Specimen::high();
-        let target = crate::engine::Specimen::low();
-        Self {
-            blasts: vec![NetherBlastPending {
-                caster,
-                side: Team::Dire,
-                center: Vec2::from_ints(200, 400),
-                radius: 400,
-                damage: 320,
-                structure_pct: 65,
-                damage_amp_bp: rules::NOMINAL_BP,
-                ticks_left: 24,
-            }],
-            wards: vec![NetherWardEntry {
-                ward: target,
-                owner: caster,
-                side: Team::Dire,
-                level: 3,
-                radius: 1400,
-                base_damage: 110,
-                mana_mult_milli: 1600,
-                damage_amp_bp: rules::NOMINAL_BP,
-            }],
-            drains: vec![LifeDrainLink {
-                caster,
-                target,
-                ally: true,
-                ward_refract: true,
-                ward_pct: 75,
-                level: 2,
-                break_distance: 900,
-                dps: 350,
-                tick_interval: 8,
-                next_tick_in: 4,
-                damage_amp_bp: rules::NOMINAL_BP,
-            }],
-            oblivion_charges: vec![OblivionCharge {
-                owner: caster,
-                charges: 1,
-                restore_left: 300,
-            }],
-            destroyed_towers: 2,
-            oblivion_recasts: vec![OblivionRecast {
-                caster,
-                ability: AbilityId::LIFE_DRAIN,
-                ready_at: 48,
-            }],
-        }
-    }
 }
 
 impl World {
