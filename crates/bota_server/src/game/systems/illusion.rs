@@ -82,8 +82,8 @@ impl World {
     /// modifiers, and optionally copies current HP/mana.
     pub(crate) fn spawn_illusion(&mut self, spec: IllusionSpec) -> Option<Entity> {
         let (team, slot, kind) = (
-            self.team.get(spec.template_unit).copied()?,
-            self.owner.get(spec.template_unit).copied()?,
+            self.team.get(spec.owner).copied()?,
+            self.owner.get(spec.owner).copied()?,
             self.hero.get(spec.template_unit).copied()?,
         );
         let level = self

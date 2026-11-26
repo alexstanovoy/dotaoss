@@ -130,6 +130,18 @@ impl World {
                 idx,
             ));
         }
+        let base = if id == AbilityId::WALL_OF_REPLICA {
+            let at = usize::from(level.max(1) - 1);
+            let cut = self.ab_ticks(
+                entity,
+                bota_core::heroes::dark_seer::WALL_OF_REPLICA_DATA,
+                "cooldown_reduction",
+                at,
+            );
+            base.saturating_sub(cut)
+        } else {
+            base
+        };
         self.cooldown_after_rate(entity, base)
     }
 

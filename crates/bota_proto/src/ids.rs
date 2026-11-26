@@ -142,6 +142,8 @@ impl HeroId {
     pub const SNAPFIRE: HeroId = HeroId(47);
     pub const DAWNBREAKER: HeroId = HeroId(48);
     pub const PRIMAL_BEAST: HeroId = HeroId(49);
+    pub const DARK_SEER: HeroId = HeroId(50);
+    pub const HUSKAR: HeroId = HeroId(51);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -689,6 +691,17 @@ impl AbilityId {
     pub const ONSLAUGHT_RELEASE: AbilityId = AbilityId(372);
     pub const PULVERIZE: AbilityId = AbilityId(373);
     pub const COLOSSAL: AbilityId = AbilityId(374);
+    pub const VACUUM: AbilityId = AbilityId(375);
+    pub const ION_SHELL: AbilityId = AbilityId(376);
+    pub const SURGE: AbilityId = AbilityId(377);
+    pub const NORMAL_PUNCH: AbilityId = AbilityId(378);
+    pub const AGGRANDIZE: AbilityId = AbilityId(379);
+    pub const WALL_OF_REPLICA: AbilityId = AbilityId(380);
+    pub const INNER_FIRE: AbilityId = AbilityId(381);
+    pub const BURNING_SPEAR: AbilityId = AbilityId(382);
+    pub const BERSERKERS_BLOOD: AbilityId = AbilityId(383);
+    pub const BLOOD_MAGIC: AbilityId = AbilityId(384);
+    pub const LIFE_BREAK: AbilityId = AbilityId(385);
 }
 
 /// Selects one purchasable item.
@@ -1767,6 +1780,18 @@ impl EffectId {
     pub const PULVERIZE_SELF: EffectId = EffectId(506);
     pub const PULVERIZE_TARGET: EffectId = EffectId(507);
     pub const COLOSSAL: EffectId = EffectId(508);
+    pub const DARK_SEER_VACUUM: EffectId = EffectId(509);
+    pub const DARK_SEER_ION_SHELL: EffectId = EffectId(510);
+    pub const DARK_SEER_SURGE: EffectId = EffectId(511);
+    pub const DARK_SEER_SURGE_TRAIL: EffectId = EffectId(512);
+    pub const DARK_SEER_NORMAL_PUNCH_STUN: EffectId = EffectId(513);
+    pub const DARK_SEER_WALL_SLOW: EffectId = EffectId(514);
+    pub const HUSKAR_INNER_FIRE_DISARM: EffectId = EffectId(515);
+    pub const HUSKAR_BURNING_SPEAR: EffectId = EffectId(516);
+    pub const HUSKAR_BERSERKERS_BLOOD_SHARD: EffectId = EffectId(517);
+    pub const HUSKAR_LIFE_BREAK_CHARGE: EffectId = EffectId(518);
+    pub const HUSKAR_LIFE_BREAK_SLOW: EffectId = EffectId(519);
+    pub const HUSKAR_LIFE_BREAK_TAUNT: EffectId = EffectId(520);
 }
 
 /// An index into a unit's ability slots, as listed in

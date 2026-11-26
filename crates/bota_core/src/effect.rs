@@ -389,7 +389,7 @@ const fn hero_effect_count() -> usize {
 pub const EFFECT_COUNT: usize = COMMON_EFFECT_ROWS.len() + hero_effect_count();
 
 /// Every effect, indexed by [`EffectId`].
-pub const EFFECTS: [EffectDef; EFFECT_COUNT] = {
+pub static EFFECTS: [EffectDef; EFFECT_COUNT] = {
     let mut table = [COMMON_EFFECT_ROWS[0]; EFFECT_COUNT];
     let mut placed = [false; EFFECT_COUNT];
     let mut at = 0;

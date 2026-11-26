@@ -1194,6 +1194,7 @@ impl World {
         cost: i32,
     ) {
         if cost > 0
+            && !self.pay_blood_magic_cost(entity, cost)
             && let Some(pool) = self.mana.get_mut(entity)
         {
             pool.mana -= Fixed::from_int(cost);
@@ -1298,6 +1299,9 @@ impl World {
 
     /// Whether a unit holds less mana than a use of the item costs it.
     pub(crate) fn short_of_mana_for(&self, unit: Entity, id: ItemId) -> bool {
+        if self.has_blood_magic(unit) {
+            return false;
+        }
         let cost = self.item_mana_cost(unit, id);
         cost > 0
             && self

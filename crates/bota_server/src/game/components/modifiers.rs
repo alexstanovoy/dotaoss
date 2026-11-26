@@ -129,7 +129,10 @@ pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> b
             ..
         }
         | ModifierKind::FountainDamage { .. } => false,
-        ModifierKind::Taunted { effect } => effect != bota_proto::EffectId::BERSERKERS_CALL,
+        ModifierKind::Taunted { effect } => !matches!(
+            effect,
+            bota_proto::EffectId::BERSERKERS_CALL | bota_proto::EffectId::HUSKAR_LIFE_BREAK_TAUNT
+        ),
         ModifierKind::Spell { ability, .. } => !bota_core::ability_def(ability.id())
             .is_some_and(|d| d.pierces != bota_core::Pierces::No),
         ModifierKind::Stunned

@@ -150,6 +150,7 @@ pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::LAGUNA_BLADE => Some(AbilityId::FLAME_CLOAK),
         AbilityId::WALRUS_PUNCH => Some(AbilityId::WALRUS_KICK),
         AbilityId::MORTIMER_KISSES => Some(AbilityId::GOBBLE_UP),
+        AbilityId::WALL_OF_REPLICA => Some(AbilityId::NORMAL_PUNCH),
         _ => None,
     }
 }
@@ -486,6 +487,10 @@ mod tests {
             shard_granted_ability(AbilityId::TOMBSTONE),
             Some(AbilityId::UNDYING_BITE)
         );
+    }
+
+    #[test]
+    fn dawnbreaker_and_primal_beast_keep_their_linked_and_upgrade_abilities() {
         let db = draftable_kit(HeroId::DAWNBREAKER).expect("dawnbreaker pool");
         assert_eq!(
             db.basics,
@@ -562,6 +567,30 @@ mod tests {
             linked_sub_abilities(AbilityId::GOBBLE_UP),
             &[AbilityId::SPIT_CREEP]
         );
+    }
+
+    #[test]
+    fn dark_seer_and_huskar_keep_their_draft_kits() {
+        assert_eq!(
+            scepter_granted_ability(AbilityId::WALL_OF_REPLICA),
+            Some(AbilityId::NORMAL_PUNCH)
+        );
+        let ds = draftable_kit(HeroId::DARK_SEER).expect("dark seer pool");
+        assert_eq!(
+            ds.basics,
+            [AbilityId::VACUUM, AbilityId::ION_SHELL, AbilityId::SURGE]
+        );
+        assert_eq!(ds.ultimate, AbilityId::WALL_OF_REPLICA);
+        let huskar = draftable_kit(HeroId::HUSKAR).expect("huskar pool");
+        assert_eq!(
+            huskar.basics,
+            [
+                AbilityId::INNER_FIRE,
+                AbilityId::BURNING_SPEAR,
+                AbilityId::BERSERKERS_BLOOD,
+            ]
+        );
+        assert_eq!(huskar.ultimate, AbilityId::LIFE_BREAK);
     }
 
     #[test]

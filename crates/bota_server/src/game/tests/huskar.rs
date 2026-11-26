@@ -1,0 +1,528 @@
+//! Huskar (`npc_dota_hero_huskar`) Dota 7.42 end-to-end tests.
+
+use bota_core::ModifierKind;
+use bota_proto::{AbilityId, EffectId, Fixed, HeroId, ItemId, Order, TalentSlot, Target, Vec2};
+
+use super::hero_harness::{HeroTestFixture, give_item_key, grant_scepter, grant_shard, stats_of};
+use crate::game::{Entity, Modifier, World, wire_id};
+
+fn huskar_arena(enemy_offset: i32) -> HeroTestFixture {
+    HeroTestFixture::new(HeroId::HUSKAR, enemy_offset)
+}
+
+fn set_huskar_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
+    let skills: Vec<u8> = f
+        .world
+        .abilities
+        .get(f.hero)
+        .map(|book| {
+            book.slots
+                .iter()
+                .map(|slot| match slot.id {
+                    AbilityId::INNER_FIRE => q,
+                    AbilityId::BURNING_SPEAR => w,
+                    AbilityId::BERSERKERS_BLOOD => e,
+                    AbilityId::LIFE_BREAK => r,
+                    _ => slot.level,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    f.set_level_and_skills(f.hero, hero_level, &skills);
+}
+
+fn slot_of(world: &World, unit: Entity, id: AbilityId) -> u8 {
+    world
+        .abilities
+        .get(unit)
+        .and_then(|b| b.slots.iter().position(|s| s.id == id))
+        .expect("ability slot") as u8
+}
+
+fn grant_talent(world: &mut World, hero: Entity, slot: u8) {
+    let book = world.abilities.get_mut(hero).expect("book");
+    book.talents = book.talents.with(TalentSlot(slot));
+    world.refresh_stats();
+}
+
+#[test]
+fn huskar_base_stats_and_blood_magic_innate_zero_mana_hp_cost_and_ad_decoupling() {
+    let mut f = huskar_arena(500);
+    let st = stats_of(&f.world, f.hero);
+    assert_eq!(st.attributes.strength, Fixed::from_int(22));
+    assert_eq!(st.attributes.agility, Fixed::from_int(10));
+    assert_eq!(st.attributes.intelligence, Fixed::from_int(18));
+    assert_eq!(st.move_speed, Fixed::from_int(290));
+    assert_eq!(
+        st.max_mana,
+        Fixed::ZERO,
+        "Blood Magic must set Huskar max_mana to 0"
+    );
+
+    // Give Huskar an item with a mana cost (Dagon) and verify he can use it with 0 mana,
+    // paying non-lethal Magical self-damage instead.
+    give_item_key(&mut f.world, f.hero, 0, "item_dagon");
+    let hp_before = f.hp(f.hero);
+    let foe_hp_before = f.hp(f.foe);
+    assert!(
+        !f.world.short_of_mana_for(f.hero, ItemId::DAGON),
+        "Blood Magic unit is never short of mana for items"
+    );
+    f.use_item(0, 0, Target::Unit(wire_id(f.foe)));
+    f.step(5);
+    assert!(
+        f.hp(f.foe) < foe_hp_before,
+        "Huskar must be able to cast Dagon via Blood Magic"
+    );
+    assert!(
+        f.hp(f.hero) < hp_before,
+        "Blood Magic must convert Dagon's mana cost into self HP loss"
+    );
+
+    // Blood Magic self-damage is non-lethal (cannot deny self even at 10 HP).
+    f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(10);
+    f.world.pay_blood_magic_cost(f.hero, 500);
+    f.step(3);
+    assert!(f.world.alive(f.hero), "Blood Magic must never be lethal");
+    assert!(
+        f.hp(f.hero) >= Fixed::ONE,
+        "Blood Magic must spare at least 1 HP"
+    );
+
+    // AD-decoupling: a non-Huskar hero (Lina/Sven/Dark Seer) holding AbilityId::BLOOD_MAGIC
+    // also gets 0 max mana!
+    let mut ad = HeroTestFixture::new(HeroId::DARK_SEER, 500);
+    assert!(stats_of(&ad.world, ad.hero).max_mana > Fixed::ZERO);
+    ad.world
+        .abilities
+        .get_mut(ad.hero)
+        .unwrap()
+        .slots
+        .push(crate::game::AbilityState {
+            id: AbilityId::BLOOD_MAGIC,
+            level: 1,
+            cooldown: 0,
+            auto_cast: false,
+        });
+    ad.world.refresh_stats();
+    assert_eq!(
+        stats_of(&ad.world, ad.hero).max_mana,
+        Fixed::ZERO,
+        "Blood Magic must key on AbilityId::BLOOD_MAGIC, not HeroId::HUSKAR"
+    );
+}
+
+#[test]
+fn inner_fire_hp_cost_damage_disarm_knockback_bkb_and_l10_talent() {
+    let mut f = huskar_arena(200);
+    set_huskar_skills(&mut f, 10, 4, 0, 0, 0);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.refresh_stats();
+
+    let q_slot = slot_of(&f.world, f.hero, AbilityId::INNER_FIRE);
+    let caster_hp_before = f.hp(f.hero);
+    let foe_hp_before = f.hp(f.foe);
+    let foe_pos_before = f.pos(f.foe);
+    f.cast(0, q_slot, Target::None);
+    f.step(20);
+
+    assert!(
+        f.hp(f.hero) < caster_hp_before,
+        "Inner Fire must pay HP cost"
+    );
+    assert!(
+        f.hp(f.foe) < foe_hp_before,
+        "Inner Fire must deal Magical damage"
+    );
+    assert!(
+        f.has_effect(f.foe, EffectId::HUSKAR_INNER_FIRE_DISARM),
+        "Inner Fire must apply its silence debuff to nearby enemy"
+    );
+    assert!(
+        f.world.silenced(f.foe),
+        "Dota 7.42 Inner Fire must SILENCE enemies"
+    );
+    assert!(
+        !f.world.disarmed(f.foe),
+        "Dota 7.42 Inner Fire must NOT disarm enemies"
+    );
+    assert_ne!(
+        f.pos(f.foe),
+        foe_pos_before,
+        "Inner Fire must knock back nearby enemy"
+    );
+
+    // 7.42 BKB: Magical damage still hits BKB'd enemy, but Disarm and knockback do NOT.
+    f.world.abilities.get_mut(f.hero).unwrap().slots[usize::from(q_slot)].cooldown = 0;
+    f.world.push.remove(f.foe);
+    f.world
+        .remove_modifiers_where(f.foe, crate::game::RemovalReason::Consumed, |h| {
+            h.kind.effect_id() == EffectId::HUSKAR_INNER_FIRE_DISARM
+        });
+    let close_pos = Vec2 {
+        x: f.pos(f.hero).x + Fixed::from_int(200),
+        y: f.pos(f.hero).y,
+    };
+    f.world.transform.get_mut(f.foe).unwrap().pos = close_pos;
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(300)),
+    );
+    f.order(
+        1,
+        Order::Move {
+            target: Target::None,
+        },
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(300)),
+    );
+    f.world.refresh_stats();
+    let hp_bkb = f.hp(f.foe);
+    f.cast(0, q_slot, Target::None);
+    f.step(20);
+    assert!(
+        f.hp(f.foe) < hp_bkb,
+        "7.42 BKB: Inner Fire Magical damage must hit debuff-immune enemy"
+    );
+    assert!(
+        !f.has_effect(f.foe, EffectId::HUSKAR_INNER_FIRE_DISARM),
+        "7.42 BKB: Inner Fire must NOT disarm debuff-immune enemy"
+    );
+    assert_eq!(
+        f.pos(f.foe),
+        close_pos,
+        "7.42 BKB: Inner Fire must NOT knock back debuff-immune enemy"
+    );
+}
+
+#[test]
+fn burning_spear_manual_and_autocast_independent_stacking_dot_and_talents() {
+    let mut f = huskar_arena(350);
+    set_huskar_skills(&mut f, 25, 0, 4, 0, 0);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(900)),
+    );
+    f.world.refresh_stats();
+
+    let w_slot = slot_of(&f.world, f.hero, AbilityId::BURNING_SPEAR);
+    // Toggle autocast on Burning Spear and attack enemy twice.
+    f.world.toggle_auto_cast(f.hero, usize::from(w_slot));
+    assert!(f.world.ability_auto_cast(f.hero, AbilityId::BURNING_SPEAR));
+
+    let caster_hp_before = f.hp(f.hero);
+    f.order(
+        0,
+        Order::Attack {
+            target: Target::Unit(wire_id(f.foe)),
+        },
+    );
+    f.step(90);
+
+    assert!(
+        f.hp(f.hero) < caster_hp_before,
+        "Burning Spear autocast must consume HP per spear"
+    );
+    assert!(
+        f.has_effect(f.foe, EffectId::HUSKAR_BURNING_SPEAR),
+        "Burning Spear debuff indicator must be present on target"
+    );
+    let stack_count = f
+        .world
+        .huskar
+        .burning_spears
+        .iter()
+        .filter(|s| s.target == f.foe)
+        .count();
+    assert!(
+        stack_count >= 2,
+        "Burning Spear must stack independently (got {stack_count} stacks)"
+    );
+
+    // Stop attacking and verify periodic burn continues dealing damage.
+    f.order(
+        0,
+        Order::Move {
+            target: Target::None,
+        },
+    );
+    let hp_after_hits = f.hp(f.foe);
+    f.step(60);
+    assert!(
+        f.hp(f.foe) < hp_after_hits,
+        "Burning Spear independent stacks must deal periodic Magical damage"
+    );
+
+    // Manual cast of Burning Spear must obey attack_cooldown (cannot spam 30x/sec).
+    let mut f2 = huskar_arena(350);
+    set_huskar_skills(&mut f2, 10, 0, 4, 0, 0);
+    f2.world.put_modifier(
+        f2.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(900)),
+    );
+    f2.world.refresh_stats();
+    let w2 = slot_of(&f2.world, f2.hero, AbilityId::BURNING_SPEAR);
+    assert!(
+        f2.world.begin_ability(
+            f2.hero,
+            bota_proto::AbilitySlot(w2),
+            Target::Unit(wire_id(f2.foe)),
+        ),
+        "first manual Burning Spear cast must succeed when attack_cooldown == 0"
+    );
+    assert!(
+        !f2.world.begin_ability(
+            f2.hero,
+            bota_proto::AbilitySlot(w2),
+            Target::Unit(wire_id(f2.foe)),
+        ),
+        "second immediate manual Burning Spear cast must be refused while on attack_cooldown"
+    );
+
+    // Burning Spear must NOT apply new stacks to a Debuff-Immune (BKB) enemy.
+    f2.order(
+        0,
+        Order::Move {
+            target: Target::None,
+        },
+    );
+    f2.step(60);
+    f2.world.action.get_mut(f2.hero).unwrap().attack_cooldown = 0;
+    let stacks_before_bkb = f2.world.huskar.burning_spears.len();
+    f2.world.put_modifier(
+        f2.foe,
+        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(300)),
+    );
+    f2.world.refresh_stats();
+    assert!(f2.world.begin_ability(
+        f2.hero,
+        bota_proto::AbilitySlot(w2),
+        Target::Unit(wire_id(f2.foe)),
+    ));
+    f2.step(20);
+    assert_eq!(
+        f2.world.huskar.burning_spears.len(),
+        stacks_before_bkb,
+        "Burning Spear must NOT apply new stacks to a Debuff-Immune target"
+    );
+}
+
+#[test]
+fn berserkers_blood_missing_hp_scaling_break_l20_talent_and_shard_active() {
+    let mut f = huskar_arena(500);
+    set_huskar_skills(&mut f, 20, 0, 0, 4, 0);
+    let max_hp = stats_of(&f.world, f.hero).max_hp;
+    f.world.health.get_mut(f.hero).expect("hp").hp = max_hp;
+    f.world.refresh_stats();
+
+    let full_st = stats_of(&f.world, f.hero);
+    // Drop Huskar to 10% HP (maximum Berserker's Blood stacks!).
+    f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(max_hp.to_int() / 10);
+    f.world.refresh_stats();
+    let low_st = stats_of(&f.world, f.hero);
+
+    assert!(
+        low_st.attack_speed >= full_st.attack_speed + Fixed::from_int(300),
+        "L4 Berserker's Blood at 10% HP must grant ~+320 AS (full={:?}, low={:?})",
+        full_st.attack_speed,
+        low_st.attack_speed
+    );
+    assert!(
+        low_st.magic_resist_bp > full_st.magic_resist_bp + 1500,
+        "L4 Berserker's Blood at 10% HP must grant substantial Magic Resistance"
+    );
+    assert!(
+        low_st.hp_regen > full_st.hp_regen,
+        "L4 Berserker's Blood at low HP must grant Strength-% HP regen"
+    );
+
+    // L20 Right talent (`special_bonus_unique_huskar_6`, slot 5): +30% max HP regen.
+    grant_talent(&mut f.world, f.hero, 5);
+    let talent_st = stats_of(&f.world, f.hero);
+    assert!(
+        talent_st.hp_regen > low_st.hp_regen,
+        "L20 Right talent must increase Berserker's Blood HP regen"
+    );
+
+    // Break disables Berserker's Blood bonuses.
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Broken, None, None, Some(300)),
+    );
+    f.world.refresh_stats();
+    let broken_st = stats_of(&f.world, f.hero);
+    assert_eq!(
+        broken_st.attack_speed, full_st.attack_speed,
+        "Break must disable Berserker's Blood attack speed"
+    );
+
+    // Without Shard, activating Berserker's Blood is refused.
+    let e_slot = slot_of(&f.world, f.hero, AbilityId::BERSERKERS_BLOOD);
+    assert!(
+        !f.world
+            .begin_ability(f.hero, bota_proto::AbilitySlot(e_slot), Target::None),
+        "Berserker's Blood active must be refused without Shard"
+    );
+
+    // With Shard, activating Berserker's Blood pays 30% current HP and after 3s dispels debuffs + heals.
+    f.world
+        .remove_modifiers_where(f.hero, crate::game::RemovalReason::Consumed, |h| {
+            h.kind.is_break()
+        });
+    grant_shard(&mut f.world, f.hero);
+    f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(max_hp.to_int() / 2);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::DARK_SEER_WALL_SLOW,
+                dispel: bota_core::Dispel::Basic,
+                stackable: false,
+                delta: bota_core::StatDelta {
+                    move_speed_pct: -30,
+                    ..bota_core::StatDelta::ZERO
+                },
+                flags: bota_core::ModFlags::NONE,
+            },
+            Some(f.foe),
+            None,
+            Some(300),
+        ),
+    );
+    f.world.refresh_stats();
+    let hp_pre_shard = f.hp(f.hero);
+    f.cast(0, e_slot, Target::None);
+    f.step(5);
+    assert!(
+        f.hp(f.hero) < hp_pre_shard,
+        "Shard Berserker's Blood must pay 30% current HP on activation"
+    );
+    assert!(
+        !f.has_effect(f.hero, EffectId::DARK_SEER_WALL_SLOW),
+        "Shard Berserker's Blood must Basic Dispel debuffs IMMEDIATELY on cast"
+    );
+    assert!(f.has_effect(f.hero, EffectId::HUSKAR_BERSERKERS_BLOOD_SHARD));
+    let hp_post_cost = f.hp(f.hero);
+    f.step(95);
+    assert!(
+        f.hp(f.hero) > hp_post_cost + Fixed::from_int(250),
+        "Shard Berserker's Blood must heal consumed HP + bonus per dispelled debuff after 3s"
+    );
+
+    // Even with 0 dispelled debuffs, Cauterize still heals back the consumed 30% HP after 3s!
+    f.world.abilities.get_mut(f.hero).unwrap().slots[usize::from(e_slot)].cooldown = 0;
+    f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(max_hp.to_int() / 2);
+    f.world.refresh_stats();
+    let hp_zero_pre = f.hp(f.hero);
+    f.cast(0, e_slot, Target::None);
+    f.step(5);
+    let hp_zero_post_cost = f.hp(f.hero);
+    assert!(hp_zero_post_cost < hp_zero_pre);
+    f.step(95);
+    assert!(
+        f.hp(f.hero) > hp_zero_post_cost + Fixed::from_int(150),
+        "Shard Cauterize with 0 debuffs must still heal back the consumed 30% HP"
+    );
+}
+
+#[test]
+fn life_break_dispel_leap_bkb_pierce_scepter_taunt_talents_and_teardown() {
+    let mut f = huskar_arena(450);
+    set_huskar_skills(&mut f, 25, 0, 0, 0, 3);
+    grant_scepter(&mut f.world, f.hero);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(900)),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(900)),
+    );
+    // Apply a basic-dispellable debuff to Huskar before Life Break.
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::DARK_SEER_WALL_SLOW,
+                dispel: bota_core::Dispel::Basic,
+                stackable: false,
+                delta: bota_core::StatDelta {
+                    move_speed_pct: -40,
+                    ..bota_core::StatDelta::ZERO
+                },
+                flags: bota_core::ModFlags::NONE,
+            },
+            Some(f.foe),
+            None,
+            Some(300),
+        ),
+    );
+    // Give enemy BKB to verify Life Break pierces Debuff Immunity!
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(300)),
+    );
+    f.world.refresh_stats();
+
+    let r_slot = slot_of(&f.world, f.hero, AbilityId::LIFE_BREAK);
+    // Verify Scepter +250 cast range bonus (550 + 250 = 800).
+    assert_eq!(
+        f.world
+            .ability_cast_range(f.hero, AbilityId::LIFE_BREAK, 3, false),
+        800,
+        "Scepter must add +250 cast range to Life Break"
+    );
+
+    // L20 Left talent (`special_bonus_unique_huskar_7`, slot 4): -5s Life Break cooldown.
+    let cd_base = f.world.ability_cooldown(f.hero, AbilityId::LIFE_BREAK, 3);
+    grant_talent(&mut f.world, f.hero, 4);
+    let cd_talent = f.world.ability_cooldown(f.hero, AbilityId::LIFE_BREAK, 3);
+    assert_eq!(cd_base - cd_talent, 150, "-5s cooldown = 150 ticks");
+
+    let caster_hp_before = f.hp(f.hero);
+    let foe_hp_before = f.hp(f.foe);
+    let foe_as_before = stats_of(&f.world, f.foe).attack_speed;
+    f.cast(0, r_slot, Target::Unit(wire_id(f.foe)));
+    f.step(25);
+
+    assert!(
+        !f.has_effect(f.hero, EffectId::DARK_SEER_WALL_SLOW),
+        "Life Break must Basic Dispel Huskar on cast"
+    );
+    assert!(
+        f.hp(f.foe) < foe_hp_before,
+        "Life Break must deal current-HP% Magical damage through BKB"
+    );
+    assert!(
+        f.hp(f.hero) < caster_hp_before,
+        "Life Break must deal self-damage on impact"
+    );
+    assert!(
+        f.has_effect(f.foe, EffectId::HUSKAR_LIFE_BREAK_SLOW),
+        "Life Break must apply slow through BKB"
+    );
+    assert!(
+        stats_of(&f.world, f.foe).attack_speed < foe_as_before,
+        "Life Break slow must reduce enemy attack speed (-60/-100/-140)"
+    );
+    assert!(
+        f.has_effect(f.foe, EffectId::HUSKAR_LIFE_BREAK_TAUNT),
+        "Scepter Life Break must apply Taunt"
+    );
+    assert!(
+        f.world.taunted(f.foe),
+        "Scepter Life Break Taunt must actively pierce Debuff Immunity (BKB)"
+    );
+
+    // Clean teardown on ResetHero.
+    f.world
+        .teardown_unit_combat_state(f.hero, crate::game::TeardownReason::Reset);
+    assert!(f.world.huskar.leaps.is_empty());
+    assert!(f.world.huskar.burning_spears.is_empty());
+    assert!(f.world.huskar.shard_cleanses.is_empty());
+}

@@ -246,6 +246,14 @@ pub const SPECIAL_BONUS_ATTACK_DAMAGE_25: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+pub const SPECIAL_BONUS_LIFESTEAL_12: AbilityData = AbilityData {
+    key: "special_bonus_lifesteal_12",
+    behavior: B::PASSIVE,
+    max_level: 1,
+    values: &[V::plain("value", &[D::of("12")])],
+    ..AbilityData::DEFAULT
+};
+
 pub const SPECIAL_BONUS_HP_REGEN_4_5: AbilityData = AbilityData {
     key: "special_bonus_hp_regen_4_5",
     behavior: B::PASSIVE,
@@ -286,5 +294,6 @@ pub(crate) const SHARED_TALENT_ROWS: &[&AbilityData] = &[
     &SPECIAL_BONUS_HP_325,
     &SPECIAL_BONUS_CAST_RANGE_125,
     &SPECIAL_BONUS_ATTACK_DAMAGE_25,
+    &SPECIAL_BONUS_LIFESTEAL_12,
     &SPECIAL_BONUS_HP_REGEN_4_5,
 ];

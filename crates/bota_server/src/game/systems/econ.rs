@@ -847,6 +847,7 @@ impl World {
             self.level_courier(seat);
             if let Some(unit) = self.seats[seat].unit {
                 self.level.insert(unit, Level(level));
+                self.on_level_up_dark_seer(unit);
                 events.push(Event::Fact {
                     kind: EventKind::LevelUp {
                         unit: wire_id(unit),

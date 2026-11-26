@@ -97,7 +97,7 @@ impl World {
                     AbilityId::MANA_DRAIN | AbilityId::PHANTOM_STRIKE | AbilityId::PLANAR_POCKET
                 )
                 && on != caster)
-            || (own && ability == AbilityId::SHADOW_WORD)
+            || (own && matches!(ability, AbilityId::SHADOW_WORD | AbilityId::ION_SHELL))
         {
             return Some(false);
         }

@@ -1,0 +1,493 @@
+//! Dark Seer (`npc_dota_hero_dark_seer`) Dota 7.42 end-to-end tests.
+
+use bota_core::ModifierKind;
+use bota_proto::{AbilityId, EffectId, Fixed, HeroId, Order, TalentSlot, Target, Team, Vec2};
+
+use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, spawn_creep, stats_of};
+use crate::game::{Entity, Modifier, World, wire_id};
+
+fn ds_arena(enemy_offset: i32) -> HeroTestFixture {
+    HeroTestFixture::new(HeroId::DARK_SEER, enemy_offset)
+}
+
+fn set_ds_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
+    let skills: Vec<u8> = f
+        .world
+        .abilities
+        .get(f.hero)
+        .map(|book| {
+            book.slots
+                .iter()
+                .map(|slot| match slot.id {
+                    AbilityId::VACUUM => q,
+                    AbilityId::ION_SHELL => w,
+                    AbilityId::SURGE => e,
+                    AbilityId::WALL_OF_REPLICA => r,
+                    _ => slot.level,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    f.set_level_and_skills(f.hero, hero_level, &skills);
+}
+
+fn slot_of(world: &World, unit: Entity, id: AbilityId) -> u8 {
+    world
+        .abilities
+        .get(unit)
+        .and_then(|b| b.slots.iter().position(|s| s.id == id))
+        .expect("ability slot") as u8
+}
+
+fn grant_talent(world: &mut World, hero: Entity, slot: u8) {
+    let book = world.abilities.get_mut(hero).expect("book");
+    book.talents = book.talents.with(TalentSlot(slot));
+    world.refresh_stats();
+}
+
+#[test]
+fn dark_seer_base_stats_and_aggrandize_innate_level_up_restore_and_break() {
+    let mut f = ds_arena(600);
+    let st = stats_of(&f.world, f.hero);
+    assert_eq!(st.attributes.strength, Fixed::from_int(20));
+    assert_eq!(st.attributes.agility, Fixed::from_int(19));
+    assert_eq!(st.attributes.intelligence, Fixed::from_int(23));
+    assert_eq!(st.move_speed, Fixed::from_int(295));
+    assert_eq!(st.max_mana, Fixed::from_int(351));
+    // Aggrandize innate grants +1 Attack Speed per point of Intelligence (100 base + 19 AGI + 23 INT = 142).
+    assert_eq!(
+        st.attack_speed,
+        Fixed::from_int(142),
+        "Aggrandize must grant +1 Attack Speed per INT"
+    );
+
+    // Drop HP and Mana to 100 and trigger a level-up via grant_xp.
+    f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(100);
+    f.world.mana.get_mut(f.hero).expect("mp").mana = Fixed::from_int(100);
+    let mut events = Vec::new();
+    let xp_l2 = bota_core::rules::XP_THRESHOLDS[1];
+    f.world.grant_xp(0, xp_l2, &mut events);
+    assert_eq!(f.world.level.get(f.hero).expect("lvl").0, 2);
+    let hp_after = f.hp(f.hero).to_int();
+    let mp_after = f.world.mana.get(f.hero).expect("mp").mana.to_int();
+    assert!(
+        hp_after > 150,
+        "Aggrandize must restore HP on level-up (got {hp_after})"
+    );
+    assert!(
+        mp_after > 130,
+        "Aggrandize must restore Mana on level-up (got {mp_after})"
+    );
+
+    // Under Break, Aggrandize must NOT restore HP or Mana on level-up AND loses +INT Attack Speed.
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Broken, None, None, Some(300)),
+    );
+    f.world.refresh_stats();
+    let broken_as = stats_of(&f.world, f.hero).attack_speed;
+    let l2_int = stats_of(&f.world, f.hero).attributes.intelligence;
+    assert!(
+        broken_as < Fixed::from_int(100) + stats_of(&f.world, f.hero).attributes.agility + l2_int,
+        "Break must disable Aggrandize +1 AS per INT"
+    );
+    f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(100);
+    f.world.mana.get_mut(f.hero).expect("mp").mana = Fixed::from_int(100);
+    let max_hp_before = stats_of(&f.world, f.hero).max_hp.to_int();
+    f.world.grant_xp(0, 400, &mut events);
+    assert_eq!(f.world.level.get(f.hero).expect("lvl").0, 3);
+    let max_hp_after = stats_of(&f.world, f.hero).max_hp.to_int();
+    let expected_scaled = 100 * max_hp_after / max_hp_before;
+    assert!(
+        f.hp(f.hero).to_int() <= expected_scaled + 5,
+        "Aggrandize must not heal while Broken (got {}, expected ~{})",
+        f.hp(f.hero).to_int(),
+        expected_scaled
+    );
+}
+
+#[test]
+fn vacuum_pulls_damages_destroys_trees_bkb_and_l15_cooldown_talent() {
+    let mut f = ds_arena(450);
+    set_ds_skills(&mut f, 15, 4, 0, 0, 0);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.refresh_stats();
+
+    let center = Vec2 {
+        x: f.pos(f.hero).x + Fixed::from_int(200),
+        y: f.pos(f.hero).y,
+    };
+    // Plant a tree near the vacuum center to verify tree destruction.
+    f.world.trees.plant(center, f.world.tick + 600);
+    assert!(
+        f.world
+            .trees
+            .nearest(center, Fixed::from_int(150))
+            .is_some(),
+        "planted tree should exist before Vacuum"
+    );
+
+    let q_slot = slot_of(&f.world, f.hero, AbilityId::VACUUM);
+    let hp_before = f.hp(f.foe);
+    let dist_before = (f.pos(f.foe) - center).length_squared();
+    f.cast(0, q_slot, Target::Pos(center));
+    f.step(35);
+
+    assert!(f.hp(f.foe) < hp_before, "Vacuum must deal Magical damage");
+    let dist_after = (f.pos(f.foe) - center).length_squared();
+    assert!(
+        dist_after < dist_before / 4,
+        "Vacuum must pull enemy close to target center"
+    );
+    assert!(
+        f.world
+            .trees
+            .nearest(center, Fixed::from_int(150))
+            .is_none(),
+        "Vacuum must destroy trees within radius_tree"
+    );
+
+    // L15 Right talent (`special_bonus_unique_dark_seer_2`, slot 3): -4s Vacuum cooldown.
+    let cd_base = f.world.ability_cooldown(f.hero, AbilityId::VACUUM, 4);
+    grant_talent(&mut f.world, f.hero, 3);
+    let cd_talent = f.world.ability_cooldown(f.hero, AbilityId::VACUUM, 4);
+    assert_eq!(cd_base - cd_talent, 120, "-4s cooldown = 120 ticks");
+
+    // 7.42 BKB: Magical damage still hits BKB'd enemy, but pull/stun does NOT apply.
+    f.world.abilities.get_mut(f.hero).unwrap().slots[usize::from(q_slot)].cooldown = 0;
+    let far_pos = Vec2 {
+        x: center.x + Fixed::from_int(250),
+        y: center.y,
+    };
+    f.world.transform.get_mut(f.foe).unwrap().pos = far_pos;
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(300)),
+    );
+    f.order(
+        1,
+        Order::Move {
+            target: Target::None,
+        },
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(300)),
+    );
+    f.world.refresh_stats();
+    let hp_bkb = f.hp(f.foe);
+    f.cast(0, q_slot, Target::Pos(center));
+    f.step(20);
+    assert!(
+        f.hp(f.foe) < hp_bkb,
+        "7.42 BKB: Vacuum Magical damage must still hit debuff-immune enemy"
+    );
+    assert!(
+        f.world.dark_seer.pulls.is_empty(),
+        "7.42 BKB: Vacuum must NOT queue a pull on debuff-immune enemy"
+    );
+    assert_eq!(
+        f.pos(f.foe),
+        far_pos,
+        "7.42 BKB: Vacuum must NOT pull debuff-immune enemy"
+    );
+    assert!(
+        !f.has_effect(f.foe, EffectId::DARK_SEER_VACUUM),
+        "7.42 BKB: Vacuum must NOT stun debuff-immune enemy"
+    );
+}
+
+#[test]
+fn ion_shell_ally_enemy_periodic_damage_bkb_talents_and_charges() {
+    let mut f = ds_arena(150);
+    set_ds_skills(&mut f, 25, 0, 4, 0, 0);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(900)),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(900)),
+    );
+    f.world.refresh_stats();
+
+    let w_slot = slot_of(&f.world, f.hero, AbilityId::ION_SHELL);
+    let hp_before = f.hp(f.foe);
+    f.cast(0, w_slot, Target::Unit(wire_id(f.hero)));
+    f.step(40);
+    assert!(
+        f.has_effect(f.hero, EffectId::DARK_SEER_ION_SHELL),
+        "Ion Shell buff must be active on Dark Seer"
+    );
+    assert!(
+        f.hp(f.foe) < hp_before,
+        "Ion Shell on ally must damage nearby enemy hero"
+    );
+
+    // Ion Shell cast on an ENEMY unit must NOT damage that enemy bearer itself,
+    // while still damaging other enemies near it.
+    let mut f2 = ds_arena(150);
+    set_ds_skills(&mut f2, 10, 0, 4, 0, 0);
+    f2.world.put_modifier(
+        f2.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(900)),
+    );
+    f2.world.put_modifier(
+        f2.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(900)),
+    );
+    let foe2_pos = f2.pos(f2.foe);
+    let enemy_creep = spawn_creep(&mut f2.world, Team::Dire, foe2_pos);
+    f2.world.refresh_stats();
+    let w2 = slot_of(&f2.world, f2.hero, AbilityId::ION_SHELL);
+    let foe_hp = f2.hp(f2.foe);
+    let creep_hp = f2.hp(enemy_creep);
+    f2.cast(0, w2, Target::Unit(wire_id(f2.foe)));
+    f2.step(40);
+    assert!(
+        f2.hp(f2.foe) >= foe_hp,
+        "Ion Shell must NEVER damage its own enemy bearer"
+    );
+    assert!(
+        f2.hp(enemy_creep) < creep_hp,
+        "Ion Shell on enemy hero must damage adjacent enemy creep"
+    );
+
+    // L25 Right talent (`special_bonus_unique_dark_seer_14`, slot 7): 2 charges on Ion Shell.
+    grant_talent(&mut f.world, f.hero, 7);
+    f.world.abilities.get_mut(f.hero).unwrap().slots[usize::from(w_slot)].cooldown = 0;
+    f.cast(0, w_slot, Target::Unit(wire_id(f.hero)));
+    f.step(10);
+    assert_eq!(
+        f.world.abilities.get(f.hero).unwrap().slots[usize::from(w_slot)].cooldown,
+        0,
+        "With L25 2 charges, first Ion Shell cast leaves a charge ready immediately"
+    );
+}
+
+#[test]
+fn surge_friendly_only_haste_phased_shard_trail_and_l25_aoe() {
+    let mut f = ds_arena(200);
+    set_ds_skills(&mut f, 25, 0, 0, 4, 0);
+    grant_shard(&mut f.world, f.hero);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(900)),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(900)),
+    );
+    f.world.refresh_stats();
+
+    let e_slot = slot_of(&f.world, f.hero, AbilityId::SURGE);
+
+    // Friendly-only check: casting Surge on an enemy MUST be refused!
+    assert!(
+        !f.world.begin_ability(
+            f.hero,
+            bota_proto::AbilitySlot(e_slot),
+            Target::Unit(wire_id(f.foe))
+        ),
+        "Surge must refuse enemy target"
+    );
+    assert!(!f.has_effect(f.foe, EffectId::DARK_SEER_SURGE));
+
+    // Cast Surge on self: must reach >= 550 move speed and phased movement.
+    f.cast(0, e_slot, Target::Unit(wire_id(f.hero)));
+    f.step(15);
+    assert!(f.has_effect(f.hero, EffectId::DARK_SEER_SURGE));
+    let st = stats_of(&f.world, f.hero);
+    assert!(
+        st.move_speed >= Fixed::from_int(550),
+        "Surge must grant >= 550 haste speed (got {:?})",
+        st.move_speed
+    );
+    assert!(st.phased, "Surge must grant phased movement");
+
+    // Walk past enemy hero so Aghanim's Shard trail drops a damaging/slowing puddle on them.
+    let foe_pos = f.pos(f.foe);
+    let hp_before = f.hp(f.foe);
+    f.order(
+        0,
+        Order::Move {
+            target: Target::Pos(Vec2 {
+                x: foe_pos.x + Fixed::from_int(250),
+                y: foe_pos.y,
+            }),
+        },
+    );
+    f.step(60);
+    assert!(
+        f.hp(f.foe) < hp_before,
+        "Shard Surge trail must damage enemy hero standing in trail"
+    );
+
+    // L25 Left talent (`special_bonus_unique_dark_seer_3`, slot 6): 350 AoE Surge hits nearby allies.
+    grant_talent(&mut f.world, f.hero, 6);
+    let hero_pos = f.pos(f.hero);
+    let ally_creep = spawn_creep(&mut f.world, Team::Radiant, hero_pos);
+    f.world.abilities.get_mut(f.hero).unwrap().slots[usize::from(e_slot)].cooldown = 0;
+    f.cast(0, e_slot, Target::Unit(wire_id(f.hero)));
+    f.step(15);
+    assert!(
+        f.has_effect(ally_creep, EffectId::DARK_SEER_SURGE),
+        "L25 AoE Surge must buff nearby allied unit"
+    );
+}
+
+#[test]
+fn normal_punch_scepter_distance_charge_damage_stun_knockback_and_illusion() {
+    let mut f = ds_arena(500);
+    set_ds_skills(&mut f, 18, 0, 0, 4, 3);
+    grant_scepter(&mut f.world, f.hero);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(900)),
+    );
+    // Give the enemy 100% evasion to verify Normal Punch grants True Strike!
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::DARK_SEER_SURGE,
+                dispel: bota_core::Dispel::No,
+                stackable: false,
+                delta: bota_core::StatDelta {
+                    evasion_pct: 100,
+                    ..bota_core::StatDelta::ZERO
+                },
+                flags: bota_core::ModFlags::NONE,
+            },
+            None,
+            None,
+            Some(900),
+        ),
+    );
+    f.world.refresh_stats();
+
+    let np_slot = slot_of(&f.world, f.hero, AbilityId::NORMAL_PUNCH);
+    assert_eq!(
+        f.world.abilities.get(f.hero).unwrap().slots[usize::from(np_slot)].level,
+        1,
+        "Scepter must grant Normal Punch at level 1"
+    );
+
+    // Walk toward the enemy hero to charge Normal Punch travel distance, then attack.
+    let foe_pos = f.pos(f.foe);
+    let hp_before = f.hp(f.foe);
+    f.order(
+        0,
+        Order::Attack {
+            target: Target::Unit(wire_id(f.foe)),
+        },
+    );
+    f.step(90);
+
+    assert!(
+        f.hp(f.foe) < hp_before - Fixed::from_int(100),
+        "Normal Punch must deal bonus Magical damage on top of attack (lost {:?})",
+        hp_before - f.hp(f.foe)
+    );
+    assert!(
+        f.world.abilities.get(f.hero).unwrap().slots[usize::from(np_slot)].cooldown > 0,
+        "Normal Punch must go on cooldown after proccing"
+    );
+    let ill_count = f
+        .world
+        .entities
+        .iter()
+        .filter(|&e| {
+            f.world.alive(e)
+                && f.world.illusion.get(e).is_some_and(|i| i.of == f.hero)
+                && f.world.team.get(e) == Some(&Team::Radiant)
+        })
+        .count();
+    assert!(
+        ill_count >= 1,
+        "Normal Punch must spawn a controlled illusion of the struck enemy hero"
+    );
+    assert_ne!(
+        f.pos(f.foe),
+        foe_pos,
+        "Normal Punch must knock back the struck enemy hero"
+    );
+}
+
+#[test]
+fn wall_of_replica_spawns_enemy_illusions_slows_damages_talents_and_teardown() {
+    let mut f = ds_arena(300);
+    set_ds_skills(&mut f, 20, 0, 0, 0, 3);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(900)),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(900)),
+    );
+    f.world.refresh_stats();
+
+    // L20 Right talent (`special_bonus_unique_dark_seer_13`, slot 5): -40s Wall cooldown.
+    let cd_base = f
+        .world
+        .ability_cooldown(f.hero, AbilityId::WALL_OF_REPLICA, 3);
+    grant_talent(&mut f.world, f.hero, 5);
+    let cd_talent = f
+        .world
+        .ability_cooldown(f.hero, AbilityId::WALL_OF_REPLICA, 3);
+    assert_eq!(cd_base - cd_talent, 1200, "-40s cooldown = 1200 ticks");
+
+    // Verify Wall of Replica slow pierces Debuff Immunity (SPELL_IMMUNITY_ENEMIES_YES).
+    let base_ms = stats_of(&f.world, f.foe).move_speed;
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(300)),
+    );
+    f.world.refresh_stats();
+    let r_slot = slot_of(&f.world, f.hero, AbilityId::WALL_OF_REPLICA);
+    let foe_pos = f.pos(f.foe);
+    let hp_before = f.hp(f.foe);
+    f.cast(0, r_slot, Target::Pos(foe_pos));
+    f.step(20);
+
+    assert!(
+        f.hp(f.foe) < hp_before,
+        "Wall of Replica must deal wall_damage to crossing enemy hero"
+    );
+    assert!(
+        f.has_effect(f.foe, EffectId::DARK_SEER_WALL_SLOW),
+        "Wall of Replica must slow crossing enemy hero even through BKB"
+    );
+    assert!(
+        stats_of(&f.world, f.foe).move_speed < base_ms,
+        "Wall of Replica slow must actively reduce BKB'd enemy's move speed"
+    );
+    let replicas: Vec<Entity> = f
+        .world
+        .entities
+        .iter()
+        .filter(|&e| {
+            f.world.alive(e)
+                && f.world.illusion.get(e).is_some_and(|i| i.of == f.hero)
+                && f.world.team.get(e) == Some(&Team::Radiant)
+        })
+        .collect();
+    assert_eq!(
+        replicas.len(),
+        1,
+        "Wall of Replica must spawn exactly 1 controlled illusion of the crossing enemy hero"
+    );
+
+    // Clean teardown on ResetHero removes walls and illusions.
+    f.world
+        .teardown_unit_combat_state(f.hero, crate::game::TeardownReason::Reset);
+    assert!(f.world.dark_seer.walls.is_empty(), "Reset must clear walls");
+    assert!(
+        f.world.dark_seer.owned_illusions.is_empty(),
+        "Reset must clear tracked illusions"
+    );
+}

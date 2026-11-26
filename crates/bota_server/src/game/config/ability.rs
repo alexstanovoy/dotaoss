@@ -1186,6 +1186,14 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
         World::pulverize_during,
         World::pulverize_end
     ),
+    cast_targeted!(AbilityId::VACUUM, cast_vacuum),
+    cast_adjust!(AbilityId::ION_SHELL, cast_ion_shell),
+    cast_targeted!(AbilityId::SURGE, cast_surge),
+    cast_targeted!(AbilityId::WALL_OF_REPLICA, cast_wall_of_replica),
+    cast_self!(AbilityId::INNER_FIRE, cast_inner_fire),
+    cast_targeted!(AbilityId::BURNING_SPEAR, cast_burning_spear),
+    cast_adjust!(self: AbilityId::BERSERKERS_BLOOD, cast_berserkers_blood),
+    cast_targeted!(AbilityId::LIFE_BREAK, cast_life_break),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

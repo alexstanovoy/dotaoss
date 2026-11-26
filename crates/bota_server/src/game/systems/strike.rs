@@ -1108,6 +1108,7 @@ impl World {
                 self.on_attack_landed_jakiro(by, on, blow.effect);
                 self.on_attack_landed_tusk(by, on, blow.effect);
                 self.on_attack_landed_snapfire(by, on, blow.effect);
+                self.on_attack_landed_huskar(by, on, blow.effect);
             }
             let force_behind = self.wears(by, ModifierKind::TricksOfTheTradePhase);
             self.apply_backstab_hit(by, on, force_behind);
@@ -1141,6 +1142,7 @@ impl World {
                 self.on_attack_landed_abaddon(by, on);
                 self.on_attack_landed_omniknight(by, on, blow.effect);
                 self.on_attack_landed_dawnbreaker(by, on, blow.dealt);
+                self.on_attack_landed_dark_seer(by, on);
                 self.on_attack_landed_neutral(by, on, blow.dealt, blow.item_potency);
             }
             if self.wears_fountain_passive(by) {

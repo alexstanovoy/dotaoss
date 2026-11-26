@@ -595,6 +595,68 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP);
             now.magic_resist_bp = bota_core::resist_both(now.magic_resist_bp, resist_bp);
         }
+        // Dark Seer's Aggrandize innate: +1 Attack Speed per point of Intelligence (breakable).
+        if !wearer.broken
+            && !wearer.illusion
+            && book.is_some_and(|b| {
+                b.slots
+                    .iter()
+                    .any(|s| s.id == bota_proto::AbilityId::AGGRANDIZE)
+            })
+        {
+            let ratio_milli = bota_core::heroes::dark_seer::AGGRANDIZE_DATA
+                .value("int_to_atkspd")
+                .levels
+                .first()
+                .map_or(1000, |d| d.0);
+            let bonus_as_raw = (i64::from(now.attributes.intelligence.raw) * i64::from(ratio_milli)
+                / 1000)
+                .clamp(0, i64::from(i32::MAX)) as i32;
+            now.attack_speed += Fixed { raw: bonus_as_raw };
+        }
+        // Huskar's Berserker's Blood passive missing-HP scaling (Attack Speed, Magic Resistance,
+        // and Strength-% HP Regen). Keyed on AbilityId::BERSERKERS_BLOOD for Ability Draft.
+        let mut berserkers_hp_regen_per_tick = Fixed::ZERO;
+        if !wearer.broken
+            && !wearer.illusion
+            && let Some(book) = book
+            && let Some(slot) = book
+                .slots
+                .iter()
+                .find(|s| s.id == bota_proto::AbilityId::BERSERKERS_BLOOD && s.level > 0)
+            && now.max_hp > Fixed::ZERO
+        {
+            let idx = usize::from(slot.level - 1);
+            let bb = bota_core::heroes::huskar::BERSERKERS_BLOOD_DATA;
+            let hp_now = health
+                .get(entity)
+                .map_or(now.max_hp, |h| h.hp.clamp(Fixed::ZERO, now.max_hp));
+            let thresh_pct = book
+                .talented(bb.value("hp_threshold_max"), idx)
+                .int()
+                .clamp(0, 99);
+            let missing_raw = (now.max_hp.raw - hp_now.raw).max(0);
+            let denom_raw = (i64::from(now.max_hp.raw) * i64::from(100 - thresh_pct) / 100).max(1);
+            let ratio_bp = (i64::from(missing_raw) * 10_000 / denom_raw).clamp(0, 10_000);
+            let max_as = book.talented(bb.value("maximum_attack_speed"), idx).int();
+            let bonus_as = (i64::from(max_as) * ratio_bp / 10_000) as i32;
+            now.attack_speed += Fixed::from_int(bonus_as);
+            let max_mr_pct = book.talented(bb.value("maximum_magic_resist"), idx).int();
+            let mr_bp = (i64::from(max_mr_pct) * i64::from(rules::NOMINAL_BP) / 100 * ratio_bp
+                / 10_000)
+                .clamp(0, i64::from(rules::NOMINAL_BP)) as i32;
+            if mr_bp > 0 {
+                now.magic_resist_bp = bota_core::resist_both(now.magic_resist_bp, mr_bp);
+            }
+            let max_regen_pct = book.talented(bb.value("maximum_health_regen"), idx).int();
+            let per_sec_raw =
+                i64::from(now.attributes.strength.raw) * i64::from(max_regen_pct) / 100 * ratio_bp
+                    / 10_000;
+            berserkers_hp_regen_per_tick = Fixed {
+                raw: (per_sec_raw / i64::from(rules::TICKS_PER_SECOND))
+                    .clamp(0, i64::from(i32::MAX)) as i32,
+            };
+        }
         // Phantom Assassin's Immaterial passive Evasion (20/30/40/50%, +15% talent).
         if !wearer.broken
             && let Some(book) = book
@@ -846,6 +908,15 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .move_speed
                 .max(scaled_bp(Fixed::from_int(HASTE_RUNE_SPEED), pace_scale_bp));
         }
+        // Dark Seer's Surge enforces a 550 move speed floor (unslowable + phased).
+        if working().any(|held| held.kind.effect_id() == bota_proto::EffectId::DARK_SEER_SURGE) {
+            let surge_speed = bota_core::heroes::dark_seer::SURGE_DATA
+                .value("speed_boost")
+                .levels
+                .first()
+                .map_or(550, |d| d.int());
+            now.move_speed = now.move_speed.max(Fixed::from_int(surge_speed));
+        }
         // Dead in the Water clamps movement speed when dragging the anchor past chain length.
         for held in working() {
             if let ModifierKind::DeadInTheWater {
@@ -1003,6 +1074,19 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 mp = scaled(mp, 100 + amp_pct);
             }
             regen.mana += mp;
+        }
+        if berserkers_hp_regen_per_tick > Fixed::ZERO {
+            regen.hp += berserkers_hp_regen_per_tick;
+        }
+        // Huskar's Blood Magic innate: 0 max mana and 0 mana regen (AD-ready, keyed on AbilityId).
+        if book.is_some_and(|b| {
+            b.slots
+                .iter()
+                .any(|s| s.id == bota_proto::AbilityId::BLOOD_MAGIC)
+        }) {
+            now.max_mana = Fixed::ZERO;
+            now.temp_mana = 0;
+            regen.mana = Fixed::ZERO;
         }
         follow_pools(
             stats.get(entity).copied(),

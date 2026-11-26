@@ -182,10 +182,12 @@ impl World {
             self.on_targeted_by_spell_storm_surge(entity, target);
             self.on_ability_cast_legion_commander(entity, ability);
         }
-        if let Some(mana) = self.mana.get_mut(entity) {
-            mana.mana = (mana.mana - Fixed::from_int(cost)).max(Fixed::ZERO);
+        if !self.pay_blood_magic_cost(entity, cost) {
+            if let Some(mana) = self.mana.get_mut(entity) {
+                mana.mana = (mana.mana - Fixed::from_int(cost)).max(Fixed::ZERO);
+            }
+            self.consume_temp_mana(entity, cost);
         }
-        self.consume_temp_mana(entity, cost);
         if cost > 0 {
             self.on_ability_mana_spent_glacial_guard(entity, cost);
         }
@@ -222,6 +224,9 @@ impl World {
         }
         let scepter_enrage = ability.id == AbilityId::URSA_ENRAGE && self.has_scepter(entity);
         let oo_in_duel = self.can_cast_overwhelming_odds_in_duel(entity, ability.id);
+        if ability.id == AbilityId::BERSERKERS_BLOOD && !self.has_shard(entity) {
+            return Some(RejectReason::NotCastable);
+        }
         bota_core::cast_refusal(
             def,
             bota_core::CastConditions {
@@ -242,6 +247,9 @@ impl World {
         entity: Entity,
         ability: crate::game::AbilityState,
     ) -> bool {
+        if self.has_blood_magic(entity) {
+            return false;
+        }
         let cost = self.ability_mana_cost(entity, ability.id, ability.level);
         self.mana.get(entity).map_or(0, |m| m.mana.to_int()) < cost
     }

@@ -1383,7 +1383,8 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modif
         | HitEffect::LiquidIce { .. }
         | HitEffect::DoubleTrouble
         | HitEffect::WalrusPunch { .. }
-        | HitEffect::LilShredder { .. } => {}
+        | HitEffect::LilShredder { .. }
+        | HitEffect::BurningSpear { .. } => {}
         HitEffect::Shadowraze { slow_pct, .. } => {
             assert_eq!(blow.kind, DamageKind::Magical);
             assert!(blow.amount > 0);

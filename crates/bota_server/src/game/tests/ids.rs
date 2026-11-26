@@ -921,6 +921,18 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::OGRE_IGNITE,
             EffectId::BLOODLUST,
             EffectId::FIRE_SHIELD,
+            EffectId::DARK_SEER_VACUUM,
+            EffectId::DARK_SEER_ION_SHELL,
+            EffectId::DARK_SEER_SURGE,
+            EffectId::DARK_SEER_SURGE_TRAIL,
+            EffectId::DARK_SEER_NORMAL_PUNCH_STUN,
+            EffectId::DARK_SEER_WALL_SLOW,
+            EffectId::HUSKAR_INNER_FIRE_DISARM,
+            EffectId::HUSKAR_BURNING_SPEAR,
+            EffectId::HUSKAR_BERSERKERS_BLOOD_SHARD,
+            EffectId::HUSKAR_LIFE_BREAK_CHARGE,
+            EffectId::HUSKAR_LIFE_BREAK_SLOW,
+            EffectId::HUSKAR_LIFE_BREAK_TAUNT,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

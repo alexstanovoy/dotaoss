@@ -357,6 +357,8 @@ pub enum HitEffect {
     WalrusPunch { air_ticks: u32 },
     /// Snapfire's Lil' Shredder armor-shredding shot riding on an attack projectile.
     LilShredder { armor_tenths: i16, armor_ticks: u32 },
+    /// Huskar's Burning Spear orb riding on an attack projectile.
+    BurningSpear { level: u8 },
 }
 
 impl HitEffect {
@@ -504,6 +506,10 @@ impl StateHash for HitEffect {
                 fnv.u8(17);
                 armor_tenths.state_hash(fnv);
                 armor_ticks.state_hash(fnv);
+            }
+            HitEffect::BurningSpear { level } => {
+                fnv.u8(18);
+                level.state_hash(fnv);
             }
         }
     }

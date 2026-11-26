@@ -142,6 +142,16 @@ impl World {
         allied: bool,
     ) -> i32 {
         let idx = usize::from(level.max(1) - 1);
+        if id == bota_proto::AbilityId::LIFE_BREAK {
+            let base = bota_core::ability_def(id).map_or(0, |d| d.range);
+            let bonus = self.ab_int(
+                entity,
+                bota_core::heroes::huskar::LIFE_BREAK_DATA,
+                "cast_range_bonus",
+                idx,
+            );
+            return base + bonus;
+        }
         if id == bota_proto::AbilityId::EARTH_SPIKE {
             return self
                 .talented(entity, rules::EARTH_SPIKE_RANGE_VALUE, idx)
@@ -916,7 +926,16 @@ impl World {
             PendingCast::Ability { slot, .. }
                 if self.can_cast_overwhelming_odds_in_duel(entity, self.ability_in(entity, slot))
         );
+        let burning_spear_wait = matches!(
+            pending,
+            PendingCast::Ability { slot, .. }
+                if self.ability_in(entity, slot) == bota_proto::AbilityId::BURNING_SPEAR
+        ) && self
+            .action
+            .get(entity)
+            .is_some_and(|a| a.attack_cooldown > 0);
         if self.cast_out_of_reach(entity)
+            || burning_spear_wait
             || self.held(entity)
             || self.feared(entity)
             || (self.taunted(entity) && !oo_in_duel)
@@ -1095,7 +1114,14 @@ impl World {
                 } else {
                     base
                 };
-                let point = self.base_ability_cast_point(entity, id, def.point);
+                let point = if id == bota_proto::AbilityId::BURNING_SPEAR {
+                    self.stats.get(entity).map_or(def.point, |s| {
+                        let as_int = s.attack_speed.to_int().max(20);
+                        (i64::from(s.attack_point) * 100 / i64::from(as_int)) as u32
+                    })
+                } else {
+                    self.base_ability_cast_point(entity, id, def.point)
+                };
                 (point, def.backswing, duration)
             }
             PendingCast::Item { slot, target } => {
@@ -1288,6 +1314,11 @@ impl World {
     }
 
     /// Launches a manual-cast orb attack carrying `effect` (e.g. Viper's Poison Attack).
+    /// Full attack cycle length in beats for `unit` (used by manual orb attack modifiers).
+    pub(crate) fn attack_cycle_beats(&self, unit: Entity) -> u32 {
+        self.stats.get(unit).map_or(0, |s| beats(s.attack_time))
+    }
+
     pub(crate) fn launch_orb_attack(&mut self, attacker: Entity, on: Entity, effect: HitEffect) {
         let Some(stats) = self.stats.get(attacker).copied() else {
             return;
@@ -1440,7 +1471,10 @@ impl World {
             },
             // A swing that lets loose chain lightning goes through evasion ("Lightning proc
             // pierces evasion").
-            accurate: boost.accurate || boost.chain.is_some() || laid_true_strike,
+            accurate: boost.accurate
+                || boost.chain.is_some()
+                || laid_true_strike
+                || self.normal_punch_ready(attacker, on),
             pierced: self.roll_pierces(attacker, on, stats, class_pct, potency),
             physical_amp_bp: stats.damage_amp_bp(DamageKind::Physical),
             // The magic riding with a swing (a pierce's) takes spell amplification as a spell's.
@@ -1628,27 +1662,20 @@ impl World {
                 stack_damage: rules::FOUNTAIN_STACK_DAMAGE,
             }
         } else {
-            let fx = self.maybe_consume_poison_attack(attacker, on);
-            if fx != HitEffect::None {
-                fx
-            } else {
-                let jfx = self.maybe_consume_jinada(attacker, on);
-                if jfx != HitEffect::None {
-                    jfx
-                } else {
-                    let ffx = self.maybe_consume_frost_arrows(attacker, on);
-                    if ffx != HitEffect::None {
-                        ffx
-                    } else {
-                        let hammer = self.maybe_consume_hammer_of_purity(attacker, on);
-                        if hammer == HitEffect::None {
-                            self.maybe_consume_jakiro_orb(attacker, on)
-                        } else {
-                            hammer
-                        }
-                    }
+            for consume in [
+                Self::maybe_consume_poison_attack,
+                Self::maybe_consume_jinada,
+                Self::maybe_consume_frost_arrows,
+                Self::maybe_consume_hammer_of_purity,
+                Self::maybe_consume_jakiro_orb,
+                Self::maybe_consume_burning_spear,
+            ] {
+                let effect = consume(self, attacker, on);
+                if effect != HitEffect::None {
+                    return effect;
                 }
             }
+            HitEffect::None
         }
     }
 

@@ -337,6 +337,10 @@ impl World {
                 self.pulse_ice_spire(entity, modifier.source, amount);
                 return;
             }
+            bota_proto::EffectId::DARK_SEER_ION_SHELL => {
+                self.pulse_ion_shell(entity, modifier.source, amount);
+                return;
+            }
             _ => {}
         }
         if is_heal {

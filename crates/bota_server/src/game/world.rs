@@ -236,6 +236,12 @@ world_tables! {
         /// Active Primal Beast Onslaughts, Tramples, Uproar waves, Rock Throws, and Pulverizes.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub primal_beast: crate::game::PrimalBeastState = crate::game::PrimalBeastState::default();
+        /// Active Dark Seer Vacuum pulls, Surge Shard trails, Normal Punch trackers, and Walls of Replica.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub dark_seer: crate::game::DarkSeerState = crate::game::DarkSeerState::default();
+        /// Active Huskar Burning Spear stacks, Shard cleanses, and Life Break leaps.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub huskar: crate::game::HuskarState = crate::game::HuskarState::default();
         /// Per-seat drafted ability kits for Ability Draft matches.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub drafted_kits: crate::game::DraftedKits = crate::game::DraftedKits::default();
@@ -890,6 +896,8 @@ impl World {
         self.teardown_snapfire(entity, full);
         self.teardown_dawnbreaker(entity, full);
         self.teardown_primal_beast(entity, full);
+        self.teardown_dark_seer(entity, full);
+        self.teardown_huskar(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1478,6 +1486,8 @@ impl World {
         self.tick_snapfire();
         self.tick_dawnbreaker();
         self.tick_primal_beast();
+        self.tick_dark_seer();
+        self.tick_huskar();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
