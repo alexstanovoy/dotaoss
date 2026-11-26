@@ -1556,6 +1556,33 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_self!(no_level: AbilityId::TERROR_WAVE, cast_terror_wave),
     cast_targeted!(AbilityId::SUNDER, cast_sunder),
     (AbilityId::DARK_UNITY, INERT),
+    cast_self!(AbilityId::MIRROR_IMAGE, cast_mirror_image),
+    cast_targeted!(AbilityId::ENSNARE, cast_ensnare),
+    (AbilityId::RIP_TIDE, INERT),
+    cast_channeled!(
+        AbilityId::REEL_IN,
+        World::reel_in_begins,
+        World::reel_in_holds,
+        World::reel_in_ends
+    ),
+    cast_channeled!(
+        AbilityId::REEL_IN_AD,
+        World::reel_in_begins,
+        World::reel_in_holds,
+        World::reel_in_ends
+    ),
+    (AbilityId::EELSKIN, INERT),
+    cast_self!(AbilityId::SONG_OF_THE_SIREN, cast_song_of_the_siren),
+    cast_self!(no_level: AbilityId::SONG_OF_THE_SIREN_CANCEL, cast_song_of_the_siren_cancel),
+    cast_self!(AbilityId::SUMMON_WOLVES, cast_summon_wolves),
+    cast_self!(AbilityId::HOWL, cast_howl),
+    (AbilityId::FERAL_IMPULSE, INERT),
+    cast_targeted!(AbilityId::WOLF_BITE, cast_wolf_bite),
+    (AbilityId::PACK_HUNTER, INERT),
+    cast_self!(AbilityId::SHAPESHIFT, cast_shapeshift),
+    cast_self!(AbilityId::LYCAN_WOLF_HIGHTAIL, cast_wolf_hightail),
+    (AbilityId::LYCAN_WOLF_INVISIBILITY, INERT),
+    (AbilityId::LYCAN_WOLF_CRIPPLE, INERT),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

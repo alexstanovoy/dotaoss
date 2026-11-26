@@ -175,6 +175,9 @@ impl World {
         {
             self.finish_lvl_pain_curse(unit, caster, reason);
         }
+        if reason == RemovalReason::Expired {
+            self.lycan_modifier_expired(unit, removed);
+        }
         // Deduct remaining Soul Ring temporary mana on ANY non-teardown removal (natural expiry,
         // enemy dispel, replacement, or consumption) so dispelling Soul Ring never grants free mana.
         if let ModifierKind::ItemBuff {
@@ -2088,7 +2091,13 @@ fn modifies_health_or_temp_mana(kind: ModifierKind) -> bool {
     ) || matches!(
         kind,
         ModifierKind::StatMod { effect, delta, .. } | ModifierKind::Periodic { effect, delta, .. }
-            if delta.str_delta != 0 || effect == bota_proto::EffectId::FLESH_GOLEM
+            if delta.str_delta != 0
+                || matches!(
+                    effect,
+                    bota_proto::EffectId::FLESH_GOLEM
+                        | bota_proto::EffectId::SHAPESHIFT
+                        | bota_proto::EffectId::WOLF_BITE
+                )
     ) || matches!(
         kind,
         ModifierKind::Stacks { per_stack, .. }

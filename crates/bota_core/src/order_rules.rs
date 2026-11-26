@@ -442,6 +442,15 @@ pub fn ability_resource_refusal(passive: bool, level: u8, cooldown: u32) -> Opti
     }
 }
 
+/// Whether invulnerability bars the ability. Ensnare can reach a Song sleeper.
+pub const fn ability_blocked_by_invulnerability(
+    ability: bota_proto::AbilityId,
+    invulnerable: bool,
+    song_sleep_only: bool,
+) -> bool {
+    invulnerable && !(ability.0 == bota_proto::AbilityId::ENSNARE.0 && song_sleep_only)
+}
+
 /// The shared, visible prerequisites of hostility. Sight and neutral-camp rules
 /// additionally depend on world facts which a filtered view may not expose.
 pub fn hostile_body(

@@ -242,6 +242,8 @@ impl HeroId {
     pub const PHANTOM_LANCER: HeroId = HeroId(102);
     /// Terrorblade, the Demon Marauder.
     pub const TERRORBLADE: HeroId = HeroId(103);
+    pub const NAGA_SIREN: HeroId = HeroId(104);
+    pub const LYCAN: HeroId = HeroId(105);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1407,6 +1409,23 @@ impl AbilityId {
     pub const SUNDER: AbilityId = AbilityId(705);
     /// Terrorblade's Dark Unity (`terrorblade_dark_unity`): innate aura amplifying damage of nearby illusions.
     pub const DARK_UNITY: AbilityId = AbilityId(706);
+    pub const MIRROR_IMAGE: AbilityId = AbilityId(707);
+    pub const ENSNARE: AbilityId = AbilityId(708);
+    pub const RIP_TIDE: AbilityId = AbilityId(709);
+    pub const REEL_IN: AbilityId = AbilityId(710);
+    pub const EELSKIN: AbilityId = AbilityId(711);
+    pub const SONG_OF_THE_SIREN: AbilityId = AbilityId(712);
+    pub const SONG_OF_THE_SIREN_CANCEL: AbilityId = AbilityId(713);
+    pub const SUMMON_WOLVES: AbilityId = AbilityId(714);
+    pub const HOWL: AbilityId = AbilityId(715);
+    pub const FERAL_IMPULSE: AbilityId = AbilityId(716);
+    pub const WOLF_BITE: AbilityId = AbilityId(717);
+    pub const PACK_HUNTER: AbilityId = AbilityId(718);
+    pub const SHAPESHIFT: AbilityId = AbilityId(719);
+    pub const LYCAN_WOLF_HIGHTAIL: AbilityId = AbilityId(720);
+    pub const LYCAN_WOLF_CRIPPLE: AbilityId = AbilityId(721);
+    pub const LYCAN_WOLF_INVISIBILITY: AbilityId = AbilityId(722);
+    pub const REEL_IN_AD: AbilityId = AbilityId(723);
 }
 
 /// Selects one purchasable item.
@@ -3125,6 +3144,26 @@ impl EffectId {
     pub const TERROR_WAVE_FEAR: EffectId = EffectId(846);
     /// Terrorblade's Dark Unity nearby-illusion damage aura (`modifier_terrorblade_dark_unity`).
     pub const DARK_UNITY: EffectId = EffectId(847);
+    pub const NAGA_EELSKIN: EffectId = EffectId(848);
+    pub const MIRROR_IMAGE_INVULN: EffectId = EffectId(849);
+    pub const ENSNARE: EffectId = EffectId(850);
+    pub const REEL_IN: EffectId = EffectId(851);
+    pub const RIP_TIDE: EffectId = EffectId(852);
+    pub const SONG_OF_THE_SIREN_AURA: EffectId = EffectId(853);
+    pub const SONG_OF_THE_SIREN: EffectId = EffectId(854);
+    pub const SONG_OF_THE_SIREN_HEALING: EffectId = EffectId(855);
+    pub const PACK_HUNTER_MARKED: EffectId = EffectId(856);
+    pub const LYCAN_WOLF: EffectId = EffectId(857);
+    pub const LYCAN_WOLF_INVIS: EffectId = EffectId(858);
+    pub const HOWL: EffectId = EffectId(859);
+    pub const FERAL_IMPULSE: EffectId = EffectId(860);
+    pub const SHAPESHIFT: EffectId = EffectId(861);
+    pub const SHAPESHIFT_SPEED: EffectId = EffectId(862);
+    pub const WOLF_BITE: EffectId = EffectId(863);
+    pub const LYCAN_WOLF_HIGHTAIL: EffectId = EffectId(864);
+    pub const LYCAN_WOLF_CRIPPLE: EffectId = EffectId(865);
+    pub const LYCAN_WOLF_FADE: EffectId = EffectId(866);
+    pub const SHAPESHIFT_TRANSFORM: EffectId = EffectId(867);
 }
 
 /// An index into a unit's ability slots, as listed in

@@ -140,6 +140,25 @@ impl World {
             );
             return self.cost_after_rate(entity, scepter_cost);
         }
+        if matches!(
+            id,
+            AbilityId::WHIRLING_AXES_RANGED | AbilityId::WHIRLING_AXES_MELEE
+        ) {
+            let data = if id == AbilityId::WHIRLING_AXES_RANGED {
+                &bota_core::heroes::troll_warlord::data::TROLL_WARLORD_WHIRLING_AXES_RANGED
+            } else {
+                &bota_core::heroes::troll_warlord::data::TROLL_WARLORD_WHIRLING_AXES_MELEE
+            };
+            return self.cost_after_rate(
+                entity,
+                self.ab_int(
+                    entity,
+                    data,
+                    "AbilityManacost",
+                    usize::from(level.saturating_sub(1)),
+                ),
+            );
+        }
         let pool_less = self
             .stats
             .get(entity)
@@ -339,6 +358,11 @@ impl World {
         if id == AbilityId::PRIMAL_SPRING {
             let ch = bota_core::heroes::monkey_king::data::MONKEY_KING_PRIMAL_SPRING.channel;
             return ch[0].ticks();
+        }
+        if matches!(id, AbilityId::REEL_IN | AbilityId::REEL_IN_AD) {
+            let ch = bota_core::heroes::naga_siren::data::NAGA_SIREN_REEL_IN.channel;
+            let at = usize::from(level.max(1) - 1).min(ch.len() - 1);
+            return ch[at].ticks();
         }
         if let Some(value) = imported(id, "AbilityChannelTime") {
             let at = usize::from(level.max(1) - 1);

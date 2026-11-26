@@ -307,7 +307,13 @@ impl World {
                 self.craft_neutral(seat, artifact, enchantment);
             }
             Order::SwitchWard { slot } => self.switch_ward(unit, usize::from(slot.0)),
-            Order::ToggleAuto { slot } => self.toggle_auto_cast(unit, usize::from(slot.0)),
+            Order::ToggleAuto { slot } => {
+                let index = usize::from(slot.0);
+                self.toggle_auto_cast(
+                    unit,
+                    self.ensnare_reel_in_slot(unit, index).unwrap_or(index),
+                );
+            }
             Order::Disassemble { slot: at } => {
                 self.disassemble_item(seat, unit, usize::from(at.0));
             }
@@ -1013,7 +1019,9 @@ impl World {
         // A hidden ability is no slot a seat sees: only an order at what it
         // works on casts it.
         let def = bota_core::ability_def(ability.id)
-            .filter(|def| !def.hidden)
+            .filter(|def| {
+                !def.hidden || ability.id == bota_proto::AbilityId::SONG_OF_THE_SIREN_CANCEL
+            })
             .ok_or(RejectReason::EmptySlot)?;
         self.cast_refusal(unit, seat, ability, def, target)
     }
@@ -1232,7 +1240,7 @@ impl World {
                     && self.is_skeleton_archer(mark))
             {
                 if def.at_an_enemy
-                    && !self.hostile(unit, mark)
+                    && !self.hostile_spell_target(unit, ability.id, mark)
                     && !(self.foes(unit, mark) && self.can_target_disrupted(ability.id, mark))
                 {
                     return Err(RejectReason::WrongTargetKind);
@@ -1277,7 +1285,9 @@ impl World {
         unit: Entity,
         slot: bota_proto::AbilitySlot,
     ) -> Result<(), RejectReason> {
-        let ability = self.slot_ability(unit, slot)?;
+        let reel_in = self.ensnare_reel_in_slot(unit, usize::from(slot.0));
+        let resolved = reel_in.map_or(slot, |index| bota_proto::AbilitySlot(index as u8));
+        let ability = self.slot_ability(unit, resolved)?;
         let def = bota_core::ability_def(ability.id).ok_or(RejectReason::EmptySlot)?;
         if !def.alt_cast
             || (ability.id == bota_proto::AbilityId::SHADOW_POISON && !self.drafted_kits.enabled)

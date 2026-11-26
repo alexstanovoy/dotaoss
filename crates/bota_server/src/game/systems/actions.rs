@@ -160,6 +160,14 @@ impl World {
         use bota_proto::AbilityId as Ab;
         let (data, key) = match ability {
             Ab::ICARUS_DIVE => (&phoenix::PHOENIX_ICARUS_DIVE, "dash_length"),
+            Ab::FIRE_REMNANT if self.has_scepter(caster) => (
+                &bota_core::heroes::ember_spirit::data::EMBER_SPIRIT_FIRE_REMNANT,
+                "scepter_range",
+            ),
+            Ab::ASTRAL_STEP => (
+                &bota_core::heroes::void_spirit::data::VOID_SPIRIT_ASTRAL_STEP,
+                "max_travel_distance",
+            ),
             Ab::SWASHBUCKLE => (&pangolier::PANGOLIER_SWASHBUCKLE, "dash_range"),
             _ => return None,
         };
@@ -680,6 +688,22 @@ impl World {
                 idx,
             );
         }
+        if id == AbilityId::WUKONGS_COMMAND {
+            return self.ab_int(
+                entity,
+                &bota_core::heroes::monkey_king::data::MONKEY_KING_WUKONGS_COMMAND,
+                "cast_range",
+                idx,
+            );
+        }
+        if id == AbilityId::ENSNARE {
+            return self.ab_int(
+                entity,
+                &bota_core::heroes::naga_siren::data::NAGA_SIREN_ENSNARE,
+                "AbilityCastRange",
+                idx,
+            );
+        }
         if let Some(range) = self.wave_ability_cast_range(entity, id, idx) {
             return range;
         }
@@ -951,6 +975,10 @@ impl World {
         if self.holds_reflected_grip(entity) {
             return;
         }
+        if self.is_supernova_passenger(entity) && !self.is_cycloned(entity) {
+            self.run_supernova_action(entity);
+            return;
+        }
         if (self.is_out_of_world(entity)
             && !self.wears(entity, ModifierKind::TricksOfTheTradePhase)
             && !self.modifiers.get(entity).is_some_and(|m| {
@@ -967,10 +995,6 @@ impl World {
             {
                 self.cancel_action(entity);
             }
-            return;
-        }
-        if self.is_supernova_passenger(entity) {
-            self.run_supernova_action(entity);
             return;
         }
         self.run_ordinary_action(entity);
@@ -1028,15 +1052,7 @@ impl World {
         let Some(stats) = self.stats.get(entity).copied() else {
             return;
         };
-        let target = self.target.get(entity).map(|target| target.0);
-        let bonus_as = self.shadow_strike_attack_speed_bonus(entity, target)
-            + target.map_or(0, |target| {
-                self.open_wounds_attack_speed_bonus(entity, target)
-            });
-        let gain = self.unit_attack_gain(
-            entity,
-            stats.attack_speed + bota_proto::Fixed::from_int(bonus_as),
-        );
+        let gain = self.attack_gain_against(entity, &stats);
         let carry = if 0 < action.attack_cooldown && action.attack_cooldown <= gain {
             gain - action.attack_cooldown
         } else {
@@ -1093,6 +1109,18 @@ impl World {
         }
         self.action.insert(entity, action);
         self.release_waiting(entity);
+    }
+
+    fn attack_gain_against(&self, entity: Entity, stats: &Stats) -> u32 {
+        let target = self.target.get(entity).map(|target| target.0);
+        let bonus_as = self.shadow_strike_attack_speed_bonus(entity, target)
+            + target.map_or(0, |target| {
+                self.open_wounds_attack_speed_bonus(entity, target)
+            });
+        self.unit_attack_gain(
+            entity,
+            stats.attack_speed + bota_proto::Fixed::from_int(bonus_as),
+        )
     }
 
     /// Carries out the next order a cast point made an entity wait for, once
@@ -1706,14 +1734,18 @@ impl World {
                         || item_def(stack.id)
                             .is_some_and(|def| def.behavior.has(Behavior::IGNORE_INVISIBLE))
                 }),
-            PendingCast::Ability { slot, .. } => matches!(
-                self.ability_in(entity, slot),
-                bota_proto::AbilityId::JUXTAPOSE
-                    | bota_proto::AbilityId::TRACK
-                    | bota_proto::AbilityId::FRIENDLY_SHADOW
-                    | bota_proto::AbilityId::SHADOW_WALK
-                    | bota_proto::AbilityId::SKELETON_WALK
-            ),
+            PendingCast::Ability { slot, .. } => {
+                let id = self.ability_in(entity, slot);
+                matches!(
+                    id,
+                    AbilityId::JUXTAPOSE
+                        | AbilityId::TRACK
+                        | AbilityId::FRIENDLY_SHADOW
+                        | AbilityId::SHADOW_WALK
+                        | AbilityId::SKELETON_WALK
+                        | AbilityId::SWITCH_STANCE
+                )
+            }
         };
         let went = match what {
             PendingCast::Ability { slot, target } => {
@@ -2122,6 +2154,7 @@ impl World {
         forced_effect: Option<HitEffect>,
         forced_tidebringer: Option<crate::game::TidebringerStrike>,
     ) {
+        self.break_lycan_wolf_invisibility(attacker);
         // A swing that began is never struck from where it may not be: [`World::worth_swinging_at`]
         // breaks it off first, so this is a guard and not the rule.
         debug_assert!(
@@ -2570,7 +2603,17 @@ impl World {
             vendetta: swing.vendetta,
             tidebringer: swing.tidebringer,
         });
-        for (bonus, item) in swing.pierced {
+        self.strike_home_pierces(attacker, on, swing.pierced, swing.magical_amp_bp);
+    }
+
+    fn strike_home_pierces(
+        &mut self,
+        attacker: Entity,
+        on: Entity,
+        pierced: Vec<(i32, ItemId)>,
+        amp_bp: i32,
+    ) {
+        for (bonus, item) in pierced {
             self.hits.push_back(Hit {
                 proc: None,
                 blockable_source_team: None,
@@ -2579,7 +2622,7 @@ impl World {
                 target: on,
                 amount: bonus,
                 kind: DamageKind::Magical,
-                damage_amp_bp: swing.magical_amp_bp,
+                damage_amp_bp: amp_bp,
                 attack: false,
                 spell: false,
                 striker: None,

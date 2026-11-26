@@ -141,7 +141,13 @@ impl World {
         else {
             return CastOutcome::Refused;
         };
-        self.finish_ability_cast(entity, at, ability, target, redirected.is_some(), blocked)
+        self.finish_ability_cast(
+            entity,
+            (at, ability, def),
+            target,
+            redirected.is_some(),
+            blocked,
+        )
     }
 
     pub(super) fn block_aimed_ability(
@@ -175,34 +181,15 @@ impl World {
     fn finish_ability_cast(
         &mut self,
         entity: Entity,
-        at: usize,
-        ability: crate::game::AbilityState,
+        (at, ability, def): (usize, crate::game::AbilityState, &bota_core::AbilityDef),
         target: Target,
         redirected: bool,
         blocked: bool,
     ) -> CastOutcome {
-        let Some(def) = ability_def(ability.id) else {
-            return CastOutcome::Refused;
-        };
         let cost = self.ability_mana_cost(entity, ability.id, ability.level);
         let cooldown = self.ability_cooldown(entity, ability.id, ability.level);
         let adjust = if blocked {
-            if ability.id == AbilityId::SPIRIT_SIPHON {
-                self.spend_blocked_spirit_siphon(
-                    entity,
-                    usize::from(ability.level.saturating_sub(1)),
-                )
-            } else if ability.id == AbilityId::PHANTOM_STRIKE {
-                self.spend_blocked_phantom_strike(entity)
-            } else if ability.id == AbilityId::RUPTURE {
-                self.spend_blocked_rupture(entity)
-            } else if ability.id == AbilityId::DISRUPTION {
-                self.spend_blocked_disruption(entity, usize::from(ability.level.saturating_sub(1)))
-            } else if ability.id == AbilityId::DEMONIC_PURGE {
-                self.spend_blocked_demonic_purge(entity)
-            } else {
-                Some(crate::game::CooldownAdjust::None)
-            }
+            self.spend_blocked_cast(entity, ability)
         } else {
             let previous = self.item_wave_c.reflecting;
             self.item_wave_c.reflecting |= redirected;
@@ -257,6 +244,22 @@ impl World {
             CastOutcome::Blocked
         } else {
             CastOutcome::Applied
+        }
+    }
+
+    fn spend_blocked_cast(
+        &mut self,
+        entity: Entity,
+        ability: crate::game::AbilityState,
+    ) -> Option<crate::game::CooldownAdjust> {
+        let rank = usize::from(ability.level.saturating_sub(1));
+        match ability.id {
+            AbilityId::SPIRIT_SIPHON => self.spend_blocked_spirit_siphon(entity, rank),
+            AbilityId::PHANTOM_STRIKE => self.spend_blocked_phantom_strike(entity),
+            AbilityId::RUPTURE => self.spend_blocked_rupture(entity),
+            AbilityId::DISRUPTION => self.spend_blocked_disruption(entity, rank),
+            AbilityId::DEMONIC_PURGE => self.spend_blocked_demonic_purge(entity),
+            _ => Some(crate::game::CooldownAdjust::None),
         }
     }
 

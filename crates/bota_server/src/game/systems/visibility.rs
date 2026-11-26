@@ -92,6 +92,7 @@ struct SightRow {
     /// Whether ordinary sight misses it.
     hides: bool,
     true_sight_immune: bool,
+    pack_hunter_reveal: Visibility,
     /// Whether it flies, and sees past height and trees as a flyer does.
     flying: bool,
     tier: u8,
@@ -209,6 +210,7 @@ pub fn visibility_system(cx: SightCx<'_>) {
             tier: at.map_or(0, |at| ground.tier(at)),
             seen: visibility.get(entity).copied(),
             grant: stats.and_then(|s| s.vision_grant),
+            pack_hunter_reveal: stats.map_or(Visibility::NONE, |s| s.pack_hunter_reveal),
         });
     }
     sight.index_rows();
@@ -255,6 +257,13 @@ pub fn visibility_system(cx: SightCx<'_>) {
             continue;
         };
         *slot = seen;
+        if !row.true_sight_immune {
+            for side in [Team::Radiant, Team::Dire, Team::Neutral] {
+                if row.pack_hunter_reveal.by(side) {
+                    slot.add(side);
+                }
+            }
+        }
     }
 }
 
@@ -354,6 +363,9 @@ impl SightScratch {
         };
         if row.true_sight_immune {
             return false;
+        }
+        if row.pack_hunter_reveal.by(team) {
+            return true;
         }
         let seen = self.reaches(team, at, row.tier, sight_block);
         seen && (!row.hides
@@ -803,6 +815,7 @@ impl World {
             tier: at.map_or(0, |at| self.ground.tier(at)),
             seen: None,
             grant: None,
+            pack_hunter_reveal: stats.map_or(Visibility::NONE, |s| s.pack_hunter_reveal),
         };
         let mut seen = Visibility::NONE;
         for team in [Team::Radiant, Team::Dire, Team::Neutral] {

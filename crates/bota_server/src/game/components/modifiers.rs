@@ -144,6 +144,11 @@ pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> b
         }
         | ModifierKind::FountainDamage { .. } => false,
         ModifierKind::StatMod {
+            effect: bota_proto::EffectId::ENSNARE,
+            flags,
+            ..
+        } if flags.has(bota_core::ModFlags::BROKEN) => false,
+        ModifierKind::StatMod {
             effect: bota_proto::EffectId::WINTERS_CURSE_TAUNT,
             ..
         } => true,
@@ -225,6 +230,9 @@ pub fn disabled_in(modifiers: &Table<Modifiers>, held: &Modifier) -> bool {
 fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
     match (held.kind, fresh.kind) {
         (ModifierKind::AstralStepMark { .. }, ModifierKind::AstralStepMark { .. }) => false,
+        (ModifierKind::PackHunterMark { .. }, ModifierKind::PackHunterMark { .. }) => {
+            held.source == fresh.source
+        }
         // Keep unlanded Earth Spike knock-ups independent so overlapping casts both deal damage.
         (ModifierKind::EarthSpikeStun { damage, .. }, ModifierKind::EarthSpikeStun { .. }) => {
             damage == 0

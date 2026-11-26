@@ -2867,7 +2867,7 @@ fn snake_draft_rejects_a_pick_that_would_require_nine_slots() {
         AbilityId::ILLUSORY_ORB,
         AbilityId::PSIONIC_TRAP,
     ];
-    let mut rng = MatchRng::new(&[0x85; 32], 1440);
+    let mut rng = MatchRng::new(&[0x85; 32], 342);
     let mut session = AbilityDraftSession::new(&mut rng, &[(seat, Team::Radiant)], config).unwrap();
     assert!(required.iter().all(|&id| {
         session
@@ -2906,7 +2906,7 @@ fn snake_draft_reserves_a_legal_ultimate_for_the_other_seats() {
         ..AbilityDraftConfig::default()
     };
     let required = [HeroId::SHADOW_FIEND, HeroId::PUCK, HeroId::TEMPLAR_ASSASSIN];
-    let mut rng = MatchRng::new(&[0xb1; 32], 149_963);
+    let mut rng = MatchRng::new(&[0xb1; 32], 67_308);
     let mut session = AbilityDraftSession::new(&mut rng, &seats, config).unwrap();
     assert!(
         required
@@ -3010,7 +3010,7 @@ fn learn_orders_refuse_projection_end_and_shard_children_but_raise_all_three_raz
         [
             AbilityId::RAZE_NEAR,
             AbilityId::DEATH_PULSE,
-            AbilityId::FROST_SHIELD,
+            AbilityId::BERSERKERS_CALL,
         ],
         AbilityId::NOTHL_PROJECTION,
     )];
@@ -3031,22 +3031,21 @@ fn learn_orders_refuse_projection_end_and_shard_children_but_raise_all_three_raz
         .position(|held| held.id == AbilityId::NOTHL_PROJECTION_END)
         .unwrap();
     assert!(!book.can_raise(end, 20));
-    for id in [AbilityId::DEATH_SEEKER, AbilityId::ICE_SPIRE] {
-        let slot = index(&world, id);
-        let before = world.carried_level(hero, id);
-        world.advance_checked(&[Command {
-            slot: SlotId(0),
-            unit: None,
-            order: Order::Learn { slot },
-            queue: false,
-            seq: 0,
-        }]);
-        assert_eq!(
-            world.refused[0].reason,
-            bota_proto::RejectReason::CannotLearn
-        );
-        assert_eq!(world.carried_level(hero, id), before);
-    }
+    let id = AbilityId::DEATH_SEEKER;
+    let slot = index(&world, id);
+    let before = world.carried_level(hero, id);
+    world.advance_checked(&[Command {
+        slot: SlotId(0),
+        unit: None,
+        order: Order::Learn { slot },
+        queue: false,
+        seq: 0,
+    }]);
+    assert_eq!(
+        world.refused[0].reason,
+        bota_proto::RejectReason::CannotLearn
+    );
+    assert_eq!(world.carried_level(hero, id), before);
     let slot = index(&world, AbilityId::RAZE_FAR);
     order_for(&mut world, 0, Order::Learn { slot });
     for id in [
@@ -3145,7 +3144,7 @@ fn drafted_enchantress_kit_uses_stable_projected_slots_with_both_upgrades() {
     for (id, slot) in initial
         .into_iter()
         .chain(shard)
-        .filter(|(id, _)| !matches!(*id, Ab::UNTOUCHABLE | AbilityId(u16::MAX)))
+        .filter(|(id, _)| !matches!(*id, Ab::UNTOUCHABLE | Ab::FLESH_HEAP | AbilityId(u16::MAX)))
     {
         assert_eq!(both[&id], slot);
     }
@@ -3283,16 +3282,22 @@ fn reserved_upgrade_commands_keep_their_indices_and_cast_from_the_bar() {
         (AbilityId::LIGHTNING_HANDS, Target::None),
     ] {
         let index = before.iter().position(|held| held.id == id).unwrap();
-        assert_eq!(body.abilities[index].id, id);
+        let display = body
+            .abilities
+            .iter()
+            .position(|held| held.id == id)
+            .unwrap();
+        let slot = AbilitySlot(display as u8);
+        let order = Order::Cast { slot, target };
         assert_eq!(
-            world.validate_order(
-                SlotId(0),
-                None,
-                &Order::Cast {
-                    slot: AbilitySlot(index as u8),
-                    target,
-                }
-            ),
+            world.map_ability_order(hero, order, true),
+            Some(Order::Cast {
+                slot: AbilitySlot(index as u8),
+                target
+            })
+        );
+        assert_eq!(
+            world.validate_order(SlotId(0), None, &Order::Cast { slot, target }),
             Ok(()),
         );
     }
@@ -3423,6 +3428,7 @@ fn drafted_sun_ray_and_upgrades_keep_command_indices_through_active_swaps() {
             .abilities
             .into_iter()
             .map(|ability| ability.id)
+            .filter(|&id| id != Ab::FLESH_HEAP)
             .collect::<Vec<_>>()
     };
     assert_eq!(
@@ -3451,7 +3457,9 @@ fn drafted_sun_ray_and_upgrades_keep_command_indices_through_active_swaps() {
             Ab::NIMBUS
         ]
     );
-    assert!(world.begin_ability(hero, AbilitySlot(4), Target::None));
+    let toggle = draft_button(&world, hero, Ab::SUN_RAY_TOGGLE_MOVE).0;
+    draft_cast(&mut world, toggle, Target::None);
+    step_ticks(&mut world, 1);
     assert!(world.phoenix.rays[0].moving);
     world.seats[0].upgrades.shard = true;
     world.sync_shard_abilities();
@@ -3470,11 +3478,13 @@ fn drafted_sun_ray_and_upgrades_keep_command_indices_through_active_swaps() {
     );
     assert!(world.begin_ability(hero, AbilitySlot(0), Target::None));
     assert_eq!(projected(&world)[0], Ab::SUN_RAY);
-    assert!(world.begin_ability(hero, AbilitySlot(7), Target::None));
-    world.tick_pangolier();
-    assert_eq!(projected(&world)[7], Ab::ROLLUP_STOP);
-    assert!(world.begin_ability(hero, AbilitySlot(7), Target::None));
-    assert_eq!(projected(&world)[7], Ab::ROLLUP);
+    let rollup = draft_button(&world, hero, Ab::ROLLUP).0;
+    draft_cast(&mut world, rollup, Target::None);
+    step_ticks(&mut world, 6);
+    assert_eq!(draft_button(&world, hero, Ab::ROLLUP_STOP).0, rollup);
+    draft_cast(&mut world, rollup, Target::None);
+    step_ticks(&mut world, 6);
+    assert_eq!(draft_button(&world, hero, Ab::ROLLUP).0, rollup);
 }
 
 #[test]
@@ -3583,7 +3593,7 @@ fn simultaneous_scepter_grants_fit_reserved_slots_or_reject_the_kit() {
         })
     };
     let reserved = positions(&world);
-    assert_eq!(reserved, [6, 7]);
+    assert!(reserved[0] < reserved[1]);
     world.seats[0].upgrades.scepter_blessing = true;
     world.sync_shard_abilities();
     assert_eq!(positions(&world), reserved);
@@ -3594,9 +3604,27 @@ fn simultaneous_scepter_grants_fit_reserved_slots_or_reject_the_kit() {
         .find(|unit| unit.id == wire_id(hero))
         .unwrap();
     assert_eq!(view.abilities.len(), 8);
-    for (slot, ability) in reserved.into_iter().zip(commands()) {
-        assert_eq!(view.abilities[slot].id, ability);
+    for (index, id) in reserved.into_iter().zip(commands()) {
+        let slot = view
+            .abilities
+            .iter()
+            .position(|held| held.id == id)
+            .unwrap();
         assert_eq!(view.abilities[slot].level, 1);
+        assert_eq!(
+            world.map_ability_order(
+                hero,
+                Order::Cast {
+                    slot: AbilitySlot(slot as u8),
+                    target: Target::None
+                },
+                true
+            ),
+            Some(Order::Cast {
+                slot: AbilitySlot(index as u8),
+                target: Target::None
+            }),
+        );
     }
 }
 
@@ -3745,7 +3773,7 @@ fn monkey_king_draft_buttons_match_encoded_snapshots_and_player_casts() {
     let center = Vec2::from_ints(9000, 9000);
     world.transform.get_mut(hero).unwrap().pos = center;
     world.all_vision = true;
-    set_level_and_skills(&mut world, hero, 18, [2, 2, 2, 1]);
+    set_level_and_skills(&mut world, hero, 18, [2, 2, 2, 1, 2, 2, 2]);
     let tree = center + Vec2::from_ints(160, 0);
     world.trees.plant(tree, world.tick + 400);
     world.settle();
@@ -3946,4 +3974,95 @@ fn a_draft_kit_cannot_overbook_simultaneous_buttons() {
             count: 9
         }),
     );
+}
+
+#[test]
+fn song_cancel_reuses_its_slot_in_an_eight_ability_draft_with_reel_in_and_death_seeker() {
+    let cfg = ad_match_config(
+        vec![
+            Pick {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                hero: HeroId::PUDGE,
+            },
+            Pick {
+                slot: SlotId(1),
+                team: Team::Dire,
+                hero: HeroId::AXE,
+            },
+        ],
+        true,
+    );
+    let kits = [
+        DraftedKit::from_picks(
+            SlotId(0),
+            [
+                AbilityId::RAZE_NEAR,
+                AbilityId::ENSNARE,
+                AbilityId::DEATH_PULSE,
+            ],
+            AbilityId::SONG_OF_THE_SIREN,
+        ),
+        DraftedKit::from_picks(
+            SlotId(1),
+            [
+                AbilityId::EARTH_SPIKE,
+                AbilityId::HEX,
+                AbilityId::MANA_DRAIN,
+            ],
+            AbilityId::FINGER_OF_DEATH,
+        ),
+    ];
+    let mut world = World::new_ability_draft(&cfg, &kits).expect("draft");
+    let hero = world.seats[0].unit.unwrap();
+    world.level.insert(hero, Level(30));
+    assert!(world.learn(hero, 1));
+    assert!(world.learn(hero, 3));
+    assert_eq!(world.carried_level(hero, AbilityId::REEL_IN_AD), 1);
+    let reel_in = bota_core::ability_def(AbilityId::REEL_IN_AD).unwrap();
+    assert!(reel_in.hidden && reel_in.alt_cast);
+    let ids = |world: &World| {
+        world
+            .view_full()
+            .units
+            .into_iter()
+            .find(|unit| unit.id == wire_id(hero))
+            .unwrap()
+            .abilities
+            .into_iter()
+            .map(|slot| slot.id)
+            .collect::<Vec<_>>()
+    };
+    let initial = ids(&world);
+    world.seats[0].upgrades.shard = true;
+    world.sync_shard_abilities();
+    let upgraded = ids(&world);
+    assert_eq!(upgraded.len(), bota_proto::game_limits::MAX_ABILITY_SLOTS);
+    assert_eq!(&upgraded[..initial.len()], initial.as_slice());
+    assert!(upgraded.contains(&AbilityId::DEATH_SEEKER));
+    let toggle = Order::ToggleAuto {
+        slot: AbilitySlot(1),
+    };
+    assert!(world.validate_order(SlotId(0), None, &toggle).is_ok());
+    order_for(&mut world, 0, toggle);
+    assert!(world.ability_auto_cast(hero, AbilityId::REEL_IN_AD));
+
+    let song = Order::Cast {
+        slot: AbilitySlot(3),
+        target: Target::None,
+    };
+    assert!(world.validate_order(SlotId(0), None, &song).is_ok());
+    order_for(&mut world, 0, song);
+    for _ in 0..35 {
+        world.advance_trusted(&[]);
+    }
+    let mut singing = upgraded.clone();
+    singing[3] = AbilityId::SONG_OF_THE_SIREN_CANCEL;
+    assert_eq!(ids(&world), singing);
+    assert!(world.validate_order(SlotId(0), None, &song).is_ok());
+    order_for(&mut world, 0, song);
+    for _ in 0..4 {
+        world.advance_trusted(&[]);
+    }
+    assert_eq!(ids(&world), upgraded);
 }

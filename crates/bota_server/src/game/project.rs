@@ -522,6 +522,10 @@ impl World {
                 crate::game::TrackingPayload::ScreamBolt { .. }
                     | crate::game::TrackingPayload::DeathPulse { .. }
                     | crate::game::TrackingPayload::EchoSlam { .. }
+                    | crate::game::TrackingPayload::SpellHit {
+                        ability: AbilityId::ENSNARE,
+                        ..
+                    }
                     | crate::game::TrackingPayload::ItemEffect {
                         blockable: false,
                         ..
@@ -674,6 +678,16 @@ impl World {
     /// The hero an entity shows as: the one it is an illusion of, or
     /// itself.
     pub(crate) fn shows_as(&self, entity: Entity) -> Entity {
+        if self.is_reflection(entity)
+            || (self.illusion_from(entity, AbilityId::CONJURE_IMAGE)
+                && bota_core::heroes::terrorblade::data::TERRORBLADE_CONJURE_IMAGE
+                    .value("appear_as_illusion")
+                    .first()
+                    .int()
+                    > 0)
+        {
+            return entity;
+        }
         self.illusion
             .get(entity)
             .map_or(entity, |illusion| illusion.of)
@@ -688,15 +702,20 @@ impl World {
         }
         // The sheet first, so that nothing it copies from the hero escapes
         // what is kept from the other side below.
-        if let Some(illusion) = self.illusion.get(entity)
-            && let Some(hero) = self.project_unit(viewer, illusion.of)
+        let shown = self.shows_as(entity);
+        if shown != entity
+            && let Some(hero) = self.project_unit(viewer, shown)
         {
-            unit.action_phase = self.worn_attack_phase(entity, illusion.of, unit.action_phase);
+            unit.action_phase = self.worn_attack_phase(entity, shown, unit.action_phase);
             wear_sheet(&mut unit, hero);
         }
         unit.queue.clear();
-        unit.effects
-            .retain(|effect| effect_def(effect.id).is_none_or(|def| !def.own_side_only));
+        unit.effects.retain(|effect| {
+            effect_def(effect.id).is_none_or(|def| !def.own_side_only)
+                || (effect.id == bota_proto::EffectId::ILLUSION
+                    && self.wears_illusion(entity)
+                    && shown == entity)
+        });
         // What shows on a building both sides always know of only shows to
         // a side that sees its spot, when it is of the kind that does.
         if let Some(team) = viewer
@@ -885,7 +904,11 @@ impl World {
             attributes: stats.attributes,
             primary: stats.primary,
             hero: self.hero.get(entity).copied(),
-            owner: self.owner.get(entity).copied(),
+            owner: self
+                .owner
+                .get(entity)
+                .copied()
+                .filter(|_| !self.is_reflection(entity)),
             level: self.level.get(entity).map_or(0, |l| l.0),
             abilities: self.ability_views(
                 entity,
@@ -1252,6 +1275,8 @@ impl World {
         if matches!(
             held.id,
             AbilityId::RETURN_CHAKRAM
+                | AbilityId::SONG_OF_THE_SIREN_CANCEL
+                | AbilityId::REEL_IN_AD
                 | AbilityId::PRIMAL_SPRING_EARLY
                 | AbilityId::UNTRANSFORM
                 | AbilityId::WHIRLING_AXES_MELEE
@@ -1270,9 +1295,6 @@ impl World {
         if let Some(effect) = active_effect {
             return held.level > 0 && self.has_effect(entity, effect);
         }
-        if held.id == AbilityId::SUN_RAY_TOGGLE_MOVE {
-            return held.level > 0 && self.is_phoenix_sun_raying(entity);
-        }
         if !self.drafted_kits.enabled {
             return true;
         }
@@ -1281,6 +1303,12 @@ impl World {
             AbilityId::TIME_WALK_REVERSE
                 | AbilityId::CURSE_OF_THE_FOREST
                 | AbilityId::JETPACK_TOGGLE
+        ) {
+            return false;
+        }
+        if matches!(
+            held.id,
+            AbilityId::NOTHL_PROJECTION_END | AbilityId::BUNNY_HOP
         ) {
             return false;
         }
@@ -1325,9 +1353,15 @@ impl World {
             .into_iter()
             .map(|(index, _)| {
                 let (_, ability) = self.contextual_ability(entity, book, index);
-                let on =
-                    self.ability_on(entity, ability.id) || (level.is_some() && ability.auto_cast);
-                let learnable = level.is_some_and(|level| book.can_raise(index, level));
+                let on = self.ability_on(entity, ability.id)
+                    || (level.is_some()
+                        && (ability.auto_cast
+                            || self
+                                .ensnare_reel_in_slot(entity, index)
+                                .and_then(|extra| book.slot(extra))
+                                .is_some_and(|held| held.auto_cast)));
+                let learnable = ability.id != AbilityId::SONG_OF_THE_SIREN_CANCEL
+                    && level.is_some_and(|level| book.can_raise(index, level));
                 let mut view = ability_view(ability, on, learnable, mana_rate, upgrades);
                 view.max_level = book.max_level(ability.id);
                 if matches!(
@@ -1459,6 +1493,7 @@ impl World {
                         | AbilityId::UNTRANSFORM
                         | AbilityId::WHIRLING_AXES_MELEE
                         | AbilityId::TRANSFIGURATION
+                        | AbilityId::SONG_OF_THE_SIREN_CANCEL
                 )
             })
         {
@@ -1521,7 +1556,20 @@ impl World {
         {
             return reverse;
         }
+        if original.id == AbilityId::SONG_OF_THE_SIREN
+            && let Some(cancel) = self.song_cancel_slot(entity)
+        {
+            return (cancel.0, &book.slots[cancel.0]);
+        }
         let replacement = match original.id {
+            AbilityId::NOTHL_PROJECTION
+                if self.drafted_kits.enabled && self.is_in_nothl_projection(entity) =>
+            {
+                AbilityId::NOTHL_PROJECTION_END
+            }
+            AbilityId::UNTOUCHABLE if self.drafted_kits.enabled && self.has_shard(entity) => {
+                AbilityId::BUNNY_HOP
+            }
             AbilityId::PRIMAL_SPRING if self.is_channeling_primal_spring(entity) => {
                 AbilityId::PRIMAL_SPRING_EARLY
             }
@@ -1541,7 +1589,7 @@ impl World {
         book.slots
             .iter()
             .enumerate()
-            .find(|(_, held)| held.id == replacement)
+            .find(|(_, held)| held.id == replacement && held.level > 0)
             .unwrap_or((index, original))
     }
 
@@ -1578,7 +1626,11 @@ impl World {
                 },
                 caster: held
                     .source
-                    .filter(|by| self.carried(viewer, *by))
+                    .filter(|&by| {
+                        self.carried(viewer, by)
+                            && (held.kind.effect_id() != bota_proto::EffectId::NAGA_EELSKIN
+                                || self.own_to(viewer, by))
+                    })
                     .map(wire_id),
                 inflictor: held.inflictor,
                 ticks_total: held.ticks_total,
@@ -1870,6 +1922,7 @@ impl World {
             ),
             (stats.hides, StatusFlags::INVISIBLE),
             (stats.invulnerable, StatusFlags::INVULNERABLE),
+            (stats.song_sleep_only, StatusFlags::SONG_SLEEP_ONLY),
             (stats.spell_immune, StatusFlags::MAGIC_IMMUNE),
             (self.is_channelling(entity), StatusFlags::CHANNELLING),
             (self.cast_of(entity).is_some(), StatusFlags::CASTING),

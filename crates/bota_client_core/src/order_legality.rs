@@ -371,6 +371,11 @@ impl OrderContext<'_> {
             Order::SwitchWard { slot } => self.switch(body, slot),
             Order::ToggleAuto { slot } => match body.abilities.get(usize::from(slot.0)) {
                 None => Verdict::Illegal(RejectReason::EmptySlot),
+                Some(ability)
+                    if ability.level > 0 && ability.id == bota_proto::AbilityId::ENSNARE =>
+                {
+                    Verdict::Unknown(UnknownReason::HiddenState)
+                }
                 Some(ability) => {
                     let ok = ability.level > 0
                         && bota_core::ability_def(ability.id).is_some_and(|def| def.alt_cast)
@@ -521,7 +526,11 @@ impl OrderContext<'_> {
                     Some(body.team),
                     Some(mark.team),
                     mark.hp > 0,
-                    mark.statuses.bits & StatusFlags::INVULNERABLE != 0,
+                    bota_core::ability_blocked_by_invulnerability(
+                        ability.id,
+                        mark.statuses.bits & StatusFlags::INVULNERABLE != 0,
+                        mark.statuses.bits & StatusFlags::SONG_SLEEP_ONLY != 0,
+                    ),
                 ))
                 || !bota_core::ability_target_kind(def, Some(mark.kind), allied)
             {

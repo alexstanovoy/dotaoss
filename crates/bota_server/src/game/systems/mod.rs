@@ -82,6 +82,7 @@ mod lina;
 mod lion;
 mod lotus;
 mod luna;
+mod lycan;
 mod magnataur;
 mod marci;
 mod mars;
@@ -92,6 +93,7 @@ mod missile;
 mod modifiers;
 mod monkey_king;
 mod muerta;
+mod naga_siren;
 mod necrophos;
 mod neutral_cast;
 mod neutral_crafting;
@@ -209,12 +211,17 @@ pub use item_wave_c::*;
 pub use item_wave_d::*;
 pub use kunkka::*;
 pub use life_stealer::LifeStealerState;
+#[cfg(test)]
+pub(crate) use lycan::MAX_LYCAN_WOLVES_PER_OWNER;
 pub use magnataur::MagnataurState;
 pub use marci::MarciState;
 pub use mirana::MiranaState;
 pub use missile::*;
 pub use monkey_king::*;
 pub use muerta::MuertaState;
+#[cfg(test)]
+pub(crate) use naga_siren::MAX_MIRROR_IMAGE_ILLUSIONS_PER_OWNER;
+pub use naga_siren::NagaSirenState;
 pub use neutral_items_rt::{
     MAX_FALLEN_SKIES, MAX_NEUTRAL_DOTS, MAX_PENDULUMS, MAX_SEEDS_ZONES, MAX_SPELLSLINGERS,
     MAX_VILE_COUNTERS, NeutralItemsState,

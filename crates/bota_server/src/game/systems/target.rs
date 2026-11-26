@@ -72,6 +72,25 @@ impl World {
         self.can_see_of(seeker, target) && self.hostile_unseen(seeker, target)
     }
 
+    pub(crate) fn hostile_spell_target(
+        &self,
+        caster: Entity,
+        ability: AbilityId,
+        target: Entity,
+    ) -> bool {
+        if ability == AbilityId::ENSNARE {
+            self.can_see_of(caster, target)
+                && bota_core::hostile_body(
+                    self.team.get(caster).copied(),
+                    self.team.get(target).copied(),
+                    self.alive(target),
+                    self.ensnare_excludes_target(target),
+                )
+        } else {
+            self.hostile(caster, target)
+        }
+    }
+
     /// Whether an ability's effect reaches a unit under Dota 7.33+ Debuff Immunity:
     /// heroes and creeps can be targeted and struck through Debuff Immunity (non-piercing
     /// debuffs are suppressed dormantly and non-piercing Pure damage is blocked in `hitting`);

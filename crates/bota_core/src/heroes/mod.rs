@@ -74,6 +74,7 @@ pub mod life_stealer;
 pub mod lina;
 pub mod lion;
 pub mod luna;
+pub mod lycan;
 pub mod magnataur;
 pub mod marci;
 pub mod mars;
@@ -81,6 +82,7 @@ pub mod medusa;
 pub mod mirana;
 pub mod monkey_king;
 pub mod muerta;
+pub mod naga_siren;
 pub mod necrophos;
 pub mod night_stalker;
 pub mod nyx_assassin;
@@ -255,6 +257,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     troll_warlord::HERO,
     phantom_lancer::HERO,
     terrorblade::HERO,
+    naga_siren::HERO,
+    lycan::HERO,
 ];
 
 pub use antimage::ANTIMAGE;
@@ -270,6 +274,8 @@ pub use gyrocopter::{
     call_down_strike_pos,
 };
 pub use lion::{LION, LION_TALENTS, earth_spike_travel_distance, finger_of_death_damage};
+pub use lycan::{LYCAN, LYCAN_WOLF_UNITS};
+pub use naga_siren::NAGA_SIREN;
 pub use ogre_magi::OGRE_MAGI;
 pub use queen_of_pain::{
     QUEEN_OF_PAIN, QUEEN_OF_PAIN_TALENTS, shadow_strike_slow_pct, sonic_wave_tick_damage,

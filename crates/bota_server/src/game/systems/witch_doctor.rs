@@ -55,9 +55,11 @@ fn is_passive_tail_slot(id: AbilityId) -> bool {
 }
 
 fn insert_drafted_extra(book: &mut AbilityBook, id: AbilityId) {
-    if book.slots.iter().any(|slot| {
-        slot.id == id || (slot.id == AbilityId::ROLLUP_STOP && id == AbilityId::ROLLUP)
-    }) {
+    if book
+        .slots
+        .iter()
+        .any(|slot| slot.id == id || (slot.id == AbilityId::ROLLUP_STOP && id == AbilityId::ROLLUP))
+    {
         return;
     }
     let follows_upgrades = id == AbilityId::SIDE_GUNNER || is_linked_tail_slot(id);
@@ -168,6 +170,11 @@ impl World {
                             slot.level = u8::from(has_scepter);
                         } else if slot.id == AbilityId::REALITY {
                             slot.level = reality;
+                        } else if slot.id == AbilityId::REEL_IN {
+                            slot.level = linked_levels
+                                .iter()
+                                .find(|&&(id, _)| id == AbilityId::REEL_IN_AD)
+                                .map_or(0, |&(_, rank)| rank.min(def.max_level));
                         } else if let Some(&(_, parent_lvl)) =
                             linked_levels.iter().find(|&&(sub, _)| sub == slot.id)
                         {

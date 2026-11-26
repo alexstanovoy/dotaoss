@@ -245,6 +245,18 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
             .ok_or_else(|| fail(format!("{name} has no AbilityDefinitions block")))?;
         abilities.push(ability::read(&name, block, &dropped)?);
     }
+    if key == "npc_dota_hero_lycan" {
+        for name in [
+            "lycan_summon_wolves_hightail",
+            "lycan_summon_wolves_critical_strike",
+            "lycan_summon_wolves_invisibility",
+        ] {
+            let block = definitions.and_then(|defs| defs.get(name))
+                .or_else(|| source.shared_ability(name))
+                .ok_or_else(|| fail(format!("{name} has no ability definition")))?;
+            abilities.push(ability::read(name, block, &dropped)?);
+        }
+    }
     let mut talents = Vec::new();
     for tier in 0..4 {
         for side in [1, 0] {

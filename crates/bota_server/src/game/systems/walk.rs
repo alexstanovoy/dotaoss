@@ -174,40 +174,8 @@ impl World {
         {
             return Goal::Stand;
         }
-        let set_on = || self.target_of(entity).and_then(|on| self.pos(on));
-        if self.rooted(entity) {
-            // A root stops the walk, not the turn: a cast it was ordered to
-            // make comes first between actions, as it would unrooted.
-            let aim = self
-                .pending_cast(entity)
-                .filter(|&cast| {
-                    self.acting_on(entity).is_none() && !self.ignores_cast_angle(entity, cast)
-                })
-                .and_then(|pending| self.cast_spot(pending));
-            return aim.or_else(set_on).map_or(Goal::Stand, Goal::Face);
-        }
-        if let Some(face) = self.acting_on(entity) {
-            return face
-                .and_then(|on| self.pos(on))
-                .map_or(Goal::Stand, Goal::Face);
-        }
-        if let Some(forced) = self.little_friend(entity) {
-            return self.little_friend_goal(entity, forced);
-        }
-        if let Some(pending) = self.pending_cast(entity)
-            && let Some(aim) = self.cast_spot(pending)
-        {
-            let reach = self.cast_reach(entity, pending);
-            if self.ignores_cast_angle(entity, pending) && !self.cast_out_of_reach(entity) {
-                return Goal::Stand;
-            }
-            // An aim in reach is faced before the cast begins, so a cast
-            // with no reach of its own comes round to it as well.
-            return if reach > 0 {
-                Goal::Walk(aim, rules::units(reach))
-            } else {
-                Goal::Face(aim)
-            };
+        if let Some(goal) = self.walk_before_standing_order(entity) {
+            return goal;
         }
         let holding = matches!(
             self.orders.get(entity).map(|o| o.current),
@@ -228,6 +196,46 @@ impl World {
                 None => Goal::Stand,
             },
         }
+    }
+
+    fn walk_before_standing_order(&self, entity: Entity) -> Option<Goal> {
+        let set_on = || self.target_of(entity).and_then(|on| self.pos(on));
+        if self.rooted(entity) {
+            // A root stops the walk, not the turn: a cast it was ordered to
+            // make comes first between actions, as it would unrooted.
+            let aim = self
+                .pending_cast(entity)
+                .filter(|&cast| {
+                    self.acting_on(entity).is_none() && !self.ignores_cast_angle(entity, cast)
+                })
+                .and_then(|pending| self.cast_spot(pending));
+            return Some(aim.or_else(set_on).map_or(Goal::Stand, Goal::Face));
+        }
+        if let Some(face) = self.acting_on(entity) {
+            return Some(
+                face.and_then(|on| self.pos(on))
+                    .map_or(Goal::Stand, Goal::Face),
+            );
+        }
+        if let Some(forced) = self.little_friend(entity) {
+            return Some(self.little_friend_goal(entity, forced));
+        }
+        if let Some(pending) = self.pending_cast(entity)
+            && let Some(aim) = self.cast_spot(pending)
+        {
+            let reach = self.cast_reach(entity, pending);
+            if self.ignores_cast_angle(entity, pending) && !self.cast_out_of_reach(entity) {
+                return Some(Goal::Stand);
+            }
+            // An aim in reach is faced before the cast begins, so a cast
+            // with no reach of its own comes round to it as well.
+            return Some(if reach > 0 {
+                Goal::Walk(aim, rules::units(reach))
+            } else {
+                Goal::Face(aim)
+            });
+        }
+        None
     }
 
     fn little_friend_goal(&self, creep: Entity, forced: crate::game::LittleFriendOrder) -> Goal {

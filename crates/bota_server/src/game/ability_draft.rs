@@ -1026,7 +1026,10 @@ fn situational_ad_button(id: AbilityId) -> bool {
 pub(crate) fn optional_ad_slot(id: AbilityId) -> bool {
     matches!(
         id,
-        AbilityId::SIDE_GUNNER | AbilityId::TIME_WALK_REVERSE | AbilityId::CURSE_OF_THE_FOREST
+        AbilityId::SIDE_GUNNER
+            | AbilityId::TIME_WALK_REVERSE
+            | AbilityId::CURSE_OF_THE_FOREST
+            | AbilityId::BUNNY_HOP
     ) || situational_ad_button(id)
         || (is_hero_innate(id) && ability_def(id).is_some_and(|def| def.passive))
 }
@@ -1250,5 +1253,11 @@ pub(crate) const fn is_conditional_linked_slot(id: AbilityId) -> bool {
             | AbilityId::NIGHTMARE_END
             | AbilityId::TINY_TOSS_TREE
             | AbilityId::HOODWINK_SHARPSHOOTER_RELEASE
+            | AbilityId::PRIMAL_SPRING_EARLY
+            | AbilityId::UNTRANSFORM
+            | AbilityId::TRANSFIGURATION
+            | AbilityId::WHIRLING_AXES_MELEE
+            | AbilityId::REEL_IN_AD
+            | AbilityId::SONG_OF_THE_SIREN_CANCEL
     )
 }

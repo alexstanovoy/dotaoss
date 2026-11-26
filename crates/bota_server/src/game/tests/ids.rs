@@ -259,6 +259,13 @@ fn every_modifier() -> Vec<ModifierKind> {
         ModifierKind::SpellBlock,
         ModifierKind::EchoShell,
         ModifierKind::DustRevealed { slow_pct: 20 },
+        ModifierKind::PackHunterMark {
+            owner: bota_proto::EntityId {
+                idx: 1,
+                generation: 1,
+            },
+            side: bota_proto::Team::Radiant,
+        },
         ModifierKind::SmokeOfDeceit {
             move_pct: 15,
             break_radius: 1025,
@@ -1298,6 +1305,25 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::DEMON_ZEAL,
             EffectId::TERROR_WAVE_FEAR,
             EffectId::DARK_UNITY,
+            EffectId::NAGA_EELSKIN,
+            EffectId::MIRROR_IMAGE_INVULN,
+            EffectId::ENSNARE,
+            EffectId::REEL_IN,
+            EffectId::RIP_TIDE,
+            EffectId::SONG_OF_THE_SIREN_AURA,
+            EffectId::SONG_OF_THE_SIREN,
+            EffectId::SONG_OF_THE_SIREN_HEALING,
+            EffectId::LYCAN_WOLF,
+            EffectId::LYCAN_WOLF_INVIS,
+            EffectId::HOWL,
+            EffectId::FERAL_IMPULSE,
+            EffectId::SHAPESHIFT,
+            EffectId::SHAPESHIFT_SPEED,
+            EffectId::WOLF_BITE,
+            EffectId::LYCAN_WOLF_HIGHTAIL,
+            EffectId::LYCAN_WOLF_CRIPPLE,
+            EffectId::LYCAN_WOLF_FADE,
+            EffectId::SHAPESHIFT_TRANSFORM,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {
@@ -1467,6 +1493,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::WraithDelay { .. }
             | ModifierKind::BladeFury { .. }
             | ModifierKind::Omnislash { .. }
+            | ModifierKind::PackHunterMark { .. }
             | ModifierKind::EarthshockHop { .. }
             | ModifierKind::InfestHost { .. }
             | ModifierKind::BoneChill { .. }
@@ -1663,6 +1690,7 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ("HurricanePikeRange", "modifier_item_hurricane_pike_range"),
     ("EchoShell", "modifier_item_lotus_orb_active"),
     ("DustRevealed", "modifier_item_dustofappearance"),
+    ("PackHunterMark", "modifier_lycan_pack_hunter_marked"),
     ("SmokeOfDeceit", "modifier_smoke_of_deceit"),
     ("CaduceusHaste", "modifier_item_caduceus_haste"),
     ("EchoSabreSlow", "modifier_echo_sabre_debuff"),

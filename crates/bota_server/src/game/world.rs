@@ -266,6 +266,9 @@ world_tables! {
         /// Active Ursa L25R Earthshock ability charges. Empty by default (zero bytes in StateHash).
         pub earthshock_charges: crate::game::EarthshockChargeTable =
             crate::game::EarthshockChargeTable::default();
+        /// Active Naga Siren splits, illusions, Rip Tide counters, Songs, and nets.
+        /// Empty by default (zero bytes in StateHash).
+        pub naga_siren: crate::game::NagaSirenState = crate::game::NagaSirenState::default();
         /// Active Dazzle Nothl Projection soul-to-body links and return trajectories.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub dazzle: crate::game::DazzleState = crate::game::DazzleState::default();
@@ -1001,6 +1004,8 @@ impl World {
         self.crystal_maiden.clone_hops.retain(|h| h.unit != entity);
         self.mana_drain_ends(entity, bota_proto::Target::None);
         self.upheaval_ends(entity, bota_proto::Target::None);
+        self.clear_naga_siren_state(entity, full);
+        self.clear_lycan_state(entity, full);
         self.tricks_ends(entity, bota_proto::Target::None);
         self.break_meteor(entity);
         self.item_wave_e.manta_splits.retain(|s| s.hero != entity);
@@ -1013,7 +1018,13 @@ impl World {
                     | bota_core::ModifierKind::EarthshockHop { .. }
             ) || matches!(
                 h.kind.effect_id(),
-                bota_proto::EffectId::DARK_ASCENSION | bota_proto::EffectId::CRIPPLING_FEAR_AURA
+                bota_proto::EffectId::DARK_ASCENSION
+                    | bota_proto::EffectId::CRIPPLING_FEAR_AURA
+                    | bota_proto::EffectId::MIRROR_IMAGE_INVULN
+                    | bota_proto::EffectId::SONG_OF_THE_SIREN_AURA
+                    | bota_proto::EffectId::SHAPESHIFT
+                    | bota_proto::EffectId::SHAPESHIFT_TRANSFORM
+                    | bota_proto::EffectId::WOLF_BITE
             )
         });
         if full {
@@ -1752,6 +1763,8 @@ impl World {
         self.tick_troll_warlord();
         self.tick_phantom_lancer();
         self.tick_terrorblade();
+        self.tick_naga_siren();
+        self.tick_lycan();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1849,6 +1862,7 @@ impl World {
             bonus: &self.stat_bonus,
             inventory: &self.inventory,
             owner: &self.owner,
+            team: &self.team,
             modifiers: &self.modifiers,
             applied: &self.applied,
             abilities: &self.abilities,
@@ -2219,6 +2233,7 @@ impl World {
         if !self.hits.is_empty() {
             let followups = self.feel_hits();
             self.record_lvl_pain_damage(&followups);
+            self.on_damage_batrider(&followups);
             felt.extend(followups);
         }
         self.on_damage_ancient_apparition(&felt);

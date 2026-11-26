@@ -15,6 +15,15 @@ impl World {
         proj: TrackingProjectile,
     ) -> Entity {
         let missile = self.spawn_placed(from, facing_towards(from, proj.last_pos), side);
+        if matches!(
+            proj.payload,
+            TrackingPayload::SpellHit {
+                ability: bota_proto::AbilityId::ENSNARE,
+                ..
+            }
+        ) {
+            self.naga_siren.nets.push((proj.owner, missile));
+        }
         self.tracking.insert(missile, proj);
         missile
     }
@@ -98,6 +107,9 @@ impl World {
                 if let TrackingPayload::Assassinate { .. } = proj.payload {
                     self.clear_assassinate_mark(proj.owner, proj.target);
                 }
+                self.naga_siren
+                    .nets
+                    .retain(|&(_, missile)| missile != entity);
                 self.tracking.remove(entity);
                 self.discard(entity);
                 continue;
@@ -143,6 +155,9 @@ impl World {
                 if let TrackingPayload::Assassinate { .. } = proj.payload {
                     self.clear_assassinate_mark(proj.owner, proj.target);
                 }
+                self.naga_siren
+                    .nets
+                    .retain(|&(_, missile)| missile != entity);
                 self.tracking.remove(entity);
                 self.discard(entity);
             } else {
@@ -176,6 +191,9 @@ impl World {
                 if let TrackingPayload::Assassinate { .. } = proj.payload {
                     self.clear_assassinate_mark(proj.owner, proj.target);
                 }
+                self.naga_siren
+                    .nets
+                    .retain(|&(_, missile)| missile != entity);
                 self.tracking.remove(entity);
                 self.discard(entity);
             }
@@ -265,6 +283,20 @@ impl World {
         )
     }
 
+    pub(crate) fn clear_ensnare_projectiles(&mut self, entity: Entity) {
+        let mut nets = Vec::new();
+        self.naga_siren.nets.retain(|&(owner, net)| {
+            if owner == entity {
+                nets.push(net);
+            }
+            owner != entity && net != entity
+        });
+        for net in nets {
+            self.tracking.remove(net);
+            self.discard(net);
+        }
+    }
+
     /// Resolves a generic [`TrackingPayload::SpellHit`] projectile arriving at `proj.target`.
     pub(crate) fn spell_hit_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
         let TrackingPayload::SpellHit {
@@ -297,13 +329,14 @@ impl World {
         self.emit_projectile_landed(missile, with, proj.owner, proj.target, proj.last_pos);
         self.on_skywrath_projectile_impact(proj.owner, ability, proj.last_pos);
 
-        if blockable
-            && self.alive(proj.target)
-            && !self
-                .stats
+        let excluded = if ability == bota_proto::AbilityId::ENSNARE {
+            self.ensnare_excludes_target(proj.target)
+        } else {
+            self.stats
                 .get(proj.target)
                 .is_some_and(|s| s.invulnerable || s.out_of_world)
-        {
+        };
+        if blockable && self.alive(proj.target) && !excluded {
             if !reflected
                 && !self.item_wave_c.reflecting
                 && self.alive(proj.owner)
@@ -447,6 +480,22 @@ impl World {
             return;
         }
 
+        if ability == bota_proto::AbilityId::ENSNARE {
+            if let Some(modifier) = modifier {
+                self.on_ensnare_impact(
+                    proj.owner,
+                    proj.target,
+                    modifier,
+                    modifier_ticks,
+                    pierces_bkb,
+                );
+            }
+            if reflect_amp_pct != 0 {
+                self.item_wave_c.reflecting = false;
+                self.item_wave_c.reflect_debuff_amp_pct = 0;
+            }
+            return;
+        }
         let victims = if aoe_radius > 0 {
             let reach = self.widened_of(proj.owner, aoe_radius);
             self.entities

@@ -32,6 +32,7 @@ pub struct StatsCx<'a> {
     pub bonus: &'a Table<StatBonus>,
     pub inventory: &'a Table<Inventory>,
     pub owner: &'a Table<bota_proto::SlotId>,
+    pub team: &'a Table<bota_proto::Team>,
     pub modifiers: &'a Table<Modifiers>,
     pub applied: &'a Table<AppliedModifiers>,
     /// What each entity has learned, for what its passives are worth.
@@ -86,6 +87,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         bonus,
         inventory,
         owner,
+        team,
         modifiers,
         applied,
         abilities,
@@ -650,6 +652,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             sums.pace.change(carried.move_speed_pct);
         }
         add_modifiers(&mut now, &mut sums, working(), wearer, modifiers);
+        apply_wave_modifiers(&mut now, working(), entity, abilities, team);
         // Sniper's Take Aim passive attack range bonus (breakable, inherited by illusions).
         if !wearer.broken
             && let Some(book) = book
@@ -1146,7 +1149,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         if !wearer.illusion {
             apply_enchant_talents(&mut now, book);
         }
-        if let Some(book) = book
+        if in_troll_melee
+            && !wearer.broken
+            && let Some(book) = book
             && let Some(slot) = book
                 .slots
                 .iter()
@@ -1468,6 +1473,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         if working().any(|held| held.kind.effect_id() == EffectId::SUPER_BLOOM) {
             now.move_speed = Fixed::from_int(super_bloom_value("movement_speed"));
         }
+        super::lycan::apply_lycan_form(&mut now, working(), night, pace_scale_bp);
         // Dead in the Water clamps movement speed when dragging the anchor past chain length.
         for held in working() {
             if let ModifierKind::DeadInTheWater {
@@ -3185,7 +3191,8 @@ fn add_modifiers<'a>(
             | ModifierKind::Exorcism { .. }
             | ModifierKind::RikiInnateBackstab
             | ModifierKind::EarthshockHop { .. }
-            | ModifierKind::GlaivesTransfer { .. } => {}
+            | ModifierKind::GlaivesTransfer { .. }
+            | ModifierKind::PackHunterMark { .. } => {}
             ModifierKind::InfestHost {
                 bonus_hp,
                 bonus_ms_pct,
@@ -3313,6 +3320,67 @@ fn add_buff(now: &mut Stats, sums: &mut Sums, buff: &Buff, level: u8, wearer: We
     now.spell_amp_pct = now.spell_amp_pct.saturating_add(of(Stat::SpellAmpPct));
     now.attack_range += Fixed::from_int(of(Stat::AttackRange));
     now.vision += Fixed::from_int(of(Stat::Vision));
+}
+
+fn apply_wave_modifiers<'a>(
+    now: &mut Stats,
+    working: impl Iterator<Item = &'a Modifier>,
+    entity: Entity,
+    abilities: &Table<AbilityBook>,
+    teams: &Table<bota_proto::Team>,
+) {
+    let mut asleep = false;
+    for held in working {
+        match held.kind.effect_id() {
+            EffectId::SONG_OF_THE_SIREN => asleep = true,
+            EffectId::NAGA_EELSKIN => {
+                let milli_pct = held.cached_radius.unwrap_or(0).clamp(0, 100_000) as u32;
+                now.evasion = now
+                    .evasion
+                    .or(Odds::parts(milli_pct * (Odds::WHOLE / 100_000)));
+            }
+            EffectId::INK_TRAIL_DEBUFF => {
+                if let Some(&side) = held.source.and_then(|source| teams.get(source)) {
+                    now.pack_hunter_reveal.add(side);
+                }
+            }
+            EffectId::DARK_UNITY => {
+                if let ModifierKind::StatMod { delta, .. } = held.kind {
+                    now.damage = (i64::from(now.damage)
+                        * i64::from(100 + delta.outgoing_damage_pct)
+                        / 100) as i32;
+                }
+            }
+            EffectId::PACK_HUNTER_MARKED => {
+                if let ModifierKind::PackHunterMark { side, .. } = held.kind {
+                    now.pack_hunter_reveal.add(side);
+                }
+            }
+            EffectId::LYCAN_WOLF => {
+                if let Some(source) = held.source {
+                    now.attack_time = lycan_talented_bat(now.attack_time, abilities.get(source));
+                }
+            }
+            _ => {}
+        }
+    }
+    if abilities.get(entity).is_some_and(|book| {
+        book.slots
+            .iter()
+            .any(|slot| slot.id == bota_proto::AbilityId::SUMMON_WOLVES)
+    }) {
+        now.attack_time = lycan_talented_bat(now.attack_time, abilities.get(entity));
+    }
+    now.song_sleep_only = asleep && !now.invulnerable && !now.out_of_world;
+    now.invulnerable |= asleep;
+}
+
+fn lycan_talented_bat(bat: u32, abilities: Option<&AbilityBook>) -> u32 {
+    if abilities.is_some_and(|book| book.has_talent_key("special_bonus_unique_lycan_2")) {
+        bat * 75 / 100
+    } else {
+        bat
+    }
 }
 
 fn add_stat_delta(
@@ -3646,6 +3714,8 @@ fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
         disrupted: false,
         cyclone: false,
         invulnerable: kind.invulnerable,
+        song_sleep_only: false,
+        pack_hunter_reveal: crate::game::Visibility::NONE,
         spell_immune: kind.spell_immune,
         aoe_bonus: 0,
         aoe_pct: 0,

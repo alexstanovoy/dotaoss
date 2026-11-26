@@ -67,6 +67,8 @@ pub(crate) fn stats() -> Stats {
         disrupted: false,
         cyclone: false,
         invulnerable: false,
+        song_sleep_only: false,
+        pack_hunter_reveal: crate::game::Visibility::NONE,
         spell_immune: false,
         aoe_bonus: 0,
         aoe_pct: 0,

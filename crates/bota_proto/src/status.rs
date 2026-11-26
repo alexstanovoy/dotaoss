@@ -25,6 +25,8 @@ impl StatusFlags {
     pub const MAGIC_IMMUNE: u16 = 1 << 7;
     /// Cannot be attacked or damaged at all.
     pub const INVULNERABLE: u16 = 1 << 9;
+    /// Song of the Siren is the only source of invulnerability.
+    pub const SONG_SLEEP_ONLY: u16 = 1 << 8;
     /// Performing a channelled ability or item action.
     pub const CHANNELLING: u16 = 1 << 10;
     /// Running from whoever put the fear on; cannot attack or cast.

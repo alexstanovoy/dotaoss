@@ -1143,7 +1143,11 @@ impl World {
         self.item_wave_c.reflecting = true;
         self.item_wave_c.echo_cast = true;
         self.item_wave_c.reflect_debuff_amp_pct = bonus_debuff_amp;
-        if ability_id == bota_proto::AbilityId::SUNDER {
+        if ability_id == bota_proto::AbilityId::DARK_PORTRAIT {
+            self.grimstroke.reflected_dark_portrait = self.has_scepter(caster);
+            self.cast_reflected_hero_ability(on, ability_id, level, back);
+            self.grimstroke.reflected_dark_portrait = false;
+        } else if ability_id == bota_proto::AbilityId::SUNDER {
             let minimum = self.sunder_minimum(caster, usize::from(level.saturating_sub(1)));
             self.cast_sunder_with_minimum(on, back, minimum);
         } else if let Some(neutral) = bota_core::NeutralAbility::of(ability_id) {

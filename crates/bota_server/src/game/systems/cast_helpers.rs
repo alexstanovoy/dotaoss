@@ -89,22 +89,26 @@ impl World {
         if own && ability == AbilityId::NIGHTMARE && self.is_debuff_immune(on) {
             return None;
         }
-        if !own && self.is_untargetable(on) && !self.can_target_disrupted(ability, on) {
+        if !own
+            && self.is_untargetable(on)
+            && !self.can_target_disrupted(ability, on)
+            && (ability != AbilityId::ENSNARE || self.ensnare_excludes_target(on))
+        {
             return None;
         }
         if self.stats.get(on).is_none_or(|s| {
             !self.can_target_disrupted(ability, on)
-                && (s.out_of_world || (!allow_invulnerable && s.invulnerable))
+                && (s.out_of_world
+                    || (!allow_invulnerable
+                        && bota_core::ability_blocked_by_invulnerability(
+                            ability,
+                            s.invulnerable,
+                            s.song_sleep_only,
+                        )))
         }) {
             return None;
         }
-        let pierces_talent = (ability == AbilityId::ARCANE_BOLT
-            && self.ab_int(
-                caster,
-                &bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ARCANE_BOLT,
-                "pierce_spell_immunity",
-                0,
-            ) > 0)
+        let pierces_talent = self.has_courier_piercing_upgrade(caster, ability)
             || (ability == AbilityId::REALITY_RIFT
                 && self.ab_int(
                     caster,
@@ -135,6 +139,28 @@ impl World {
             to,
             side,
         })
+    }
+
+    fn has_courier_piercing_upgrade(&self, caster: Entity, ability: AbilityId) -> bool {
+        match ability {
+            AbilityId::ARCANE_BOLT => {
+                self.ab_int(
+                    caster,
+                    &bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ARCANE_BOLT,
+                    "pierce_spell_immunity",
+                    0,
+                ) > 0
+            }
+            AbilityId::ENSNARE => {
+                self.ab_int(
+                    caster,
+                    &bota_core::heroes::naga_siren::data::NAGA_SIREN_ENSNARE,
+                    "can_target_magic_immune",
+                    0,
+                ) > 0
+            }
+            _ => false,
+        }
     }
 
     /// Validates a point-targeted (or point-or-unit) ability cast: accepts `Target::Pos` or

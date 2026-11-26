@@ -90,6 +90,9 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::UNTRANSFORM
             | AbilityId::TRANSFIGURATION
             | AbilityId::WHIRLING_AXES_MELEE
+            | AbilityId::REEL_IN
+            | AbilityId::REEL_IN_AD
+            | AbilityId::SONG_OF_THE_SIREN_CANCEL
     )
 }
 
@@ -194,7 +197,20 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::MISCHIEF => &[AbilityId::UNTRANSFORM],
         AbilityId::WUKONGS_COMMAND => &[AbilityId::TRANSFIGURATION],
         AbilityId::WHIRLING_AXES_RANGED => &[AbilityId::WHIRLING_AXES_MELEE],
+        AbilityId::ENSNARE => &[AbilityId::REEL_IN_AD],
+        AbilityId::SONG_OF_THE_SIREN => &[AbilityId::SONG_OF_THE_SIREN_CANCEL],
         _ => &[],
+    }
+}
+
+/// Parent of a linked ability whose rank follows its learned rank.
+pub const fn linked_rank_parent(ability: AbilityId) -> Option<AbilityId> {
+    match ability {
+        AbilityId::FREEZING_FIELD_STOP => Some(AbilityId::FREEZING_FIELD),
+        AbilityId::NOTHL_PROJECTION_END => Some(AbilityId::NOTHL_PROJECTION),
+        AbilityId::REEL_IN | AbilityId::REEL_IN_AD => Some(AbilityId::ENSNARE),
+        AbilityId::SONG_OF_THE_SIREN_CANCEL => Some(AbilityId::SONG_OF_THE_SIREN),
+        _ => None,
     }
 }
 
@@ -228,6 +244,7 @@ pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::ENCHANT => Some(AbilityId::LITTLE_FRIENDS),
         AbilityId::SOULBIND => Some(AbilityId::DARK_PORTRAIT),
         AbilityId::METAMORPHOSIS => Some(AbilityId::TERROR_WAVE),
+        AbilityId::SHAPESHIFT => Some(AbilityId::WOLF_BITE),
         _ => None,
     }
 }
@@ -299,7 +316,12 @@ fn ability_references_talent(ability: AbilityId, talent_key: &str) -> bool {
     ) {
         return true;
     }
-    let Some(def) = ability_def(ability) else {
+    let data_ability = if ability == AbilityId::REEL_IN_AD {
+        AbilityId::REEL_IN
+    } else {
+        ability
+    };
+    let Some(def) = ability_def(data_ability) else {
         return false;
     };
     let Some(data) = ability_data(def.key) else {
@@ -1144,6 +1166,38 @@ mod tests {
         assert_eq!(
             linked_sub_abilities(AbilityId::WHIRLING_AXES_RANGED),
             &[AbilityId::WHIRLING_AXES_MELEE]
+        );
+        let naga = draftable_kit(HeroId::NAGA_SIREN).expect("naga siren pool");
+        assert_eq!(
+            naga.basics,
+            [
+                AbilityId::MIRROR_IMAGE,
+                AbilityId::ENSNARE,
+                AbilityId::RIP_TIDE,
+            ]
+        );
+        assert_eq!(naga.ultimate, AbilityId::SONG_OF_THE_SIREN);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::ENSNARE),
+            &[AbilityId::REEL_IN_AD]
+        );
+        assert_eq!(
+            linked_sub_abilities(AbilityId::SONG_OF_THE_SIREN),
+            &[AbilityId::SONG_OF_THE_SIREN_CANCEL]
+        );
+        let lycan = draftable_kit(HeroId::LYCAN).expect("lycan pool");
+        assert_eq!(
+            lycan.basics,
+            [
+                AbilityId::SUMMON_WOLVES,
+                AbilityId::HOWL,
+                AbilityId::FERAL_IMPULSE,
+            ]
+        );
+        assert_eq!(lycan.ultimate, AbilityId::SHAPESHIFT);
+        assert_eq!(
+            scepter_granted_ability(AbilityId::SHAPESHIFT),
+            Some(AbilityId::WOLF_BITE)
         );
     }
 

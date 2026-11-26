@@ -1228,6 +1228,7 @@ macro_rules! with_modifier_kinds {
                 slow_ticks: u16,
                 damage_amp_bp: i32,
             },
+            271 => PackHunterMark { owner: bota_proto::EntityId, side: bota_proto::Team },
         }
     };
 }
@@ -1422,6 +1423,7 @@ impl ModifierKind {
             ModifierKind::SpellBlock => EffectId::SPHERE_TARGET,
             ModifierKind::EchoShell => EffectId::LOTUS_ORB_ACTIVE,
             ModifierKind::ItemInvis { effect, .. } => effect,
+            ModifierKind::PackHunterMark { .. } => EffectId::PACK_HUNTER_MARKED,
             ModifierKind::DustRevealed { .. } => EffectId::DUST_OF_APPEARANCE,
             ModifierKind::SmokeOfDeceit { .. } => EffectId::RUNE_DISGUISE,
             ModifierKind::CaduceusSlow { effect, .. } => effect,

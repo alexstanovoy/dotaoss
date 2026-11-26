@@ -1342,16 +1342,17 @@ fn a_unit_ability_aimed_at_no_unit_stays_taken_up() {
     let mut app = a_started_app();
     let mut hero = owned(1, UnitKind::Hero, Some(SlotId(0)));
     hero.abilities = vec![an_ability(1, 0, 0, false, false)];
-    let target = EntityId {
-        idx: 2,
-        generation: 1,
-    };
+    hero.abilities[0].id = AbilityId::DISMEMBER;
+    let mut enemy = owned(2, UnitKind::CreepMelee, None);
+    enemy.team = Team::Dire;
+    let target = enemy.id;
     app.handle(snapshot_of(
         1,
-        vec![hero.clone()],
+        vec![hero.clone(), enemy],
         vec![a_seat(SlotId(0), Some(hero.id))],
     ));
     app.aiming = Some(Slot::Ability(0));
+    app.aimed_ability = Some(AbilityId::DISMEMBER);
     app.act(Intent::Aimed {
         at: (10.0, 10.0),
         unit: None,

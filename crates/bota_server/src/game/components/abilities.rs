@@ -101,9 +101,16 @@ impl AbilityBook {
                 .iter()
                 .enumerate()
                 .filter(|(_, held)| {
-                    let parent = learn_group(held.id);
-                    !is_automatic_slot(parent)
-                        && ability_def(parent).is_none_or(|def| {
+                    let counted = match held.id {
+                        AbilityId::ICARUS_DIVE_STOP
+                        | AbilityId::LAUNCH_FIRE_SPIRIT
+                        | AbilityId::SUN_RAY_STOP
+                        | AbilityId::GYROSHELL_STOP
+                        | AbilityId::ROLLUP_STOP => learn_group(held.id),
+                        id => id,
+                    };
+                    !is_automatic_slot(counted)
+                        && ability_def(counted).is_none_or(|def| {
                             def.granted_at.is_none()
                                 && !def.granted_by_shard
                                 && !def.granted_by_scepter
@@ -141,8 +148,7 @@ impl AbilityBook {
         let Some(def) = ability_def(ability.id) else {
             return false;
         };
-        !def.hidden
-            && def.granted_at.is_none()
+        def.granted_at.is_none()
             && !def.granted_by_shard
             && !def.granted_by_scepter
             && ability.level < self.max_level(ability.id)
