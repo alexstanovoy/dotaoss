@@ -41,7 +41,8 @@ pub const fn aimed_right(aim: Aim, target: &Target) -> bool {
     match aim {
         Aim::Own => matches!(target, Target::None),
         Aim::Point | Aim::Tree => matches!(target, Target::Pos(_)),
-        Aim::Building => true,
+        Aim::Building => !matches!(target, Target::Vector { .. } | Target::VectorUnit { .. }),
+        Aim::Vector => matches!(target, Target::Vector { .. } | Target::VectorUnit { .. }),
         Aim::Unit => matches!(target, Target::Unit(_)),
     }
 }
@@ -49,6 +50,9 @@ pub const fn aimed_right(aim: Aim, target: &Target) -> bool {
 /// Whether an order has the target shape an ability definition takes.
 #[must_use]
 pub const fn ability_aimed_right(def: &AbilityDef, target: &Target) -> bool {
+    if matches!(def.id, bota_proto::AbilityId::BURNING_ARMY) {
+        return matches!(target, Target::Pos(_) | Target::Vector { .. });
+    }
     aimed_right(def.aim, target) || (def.point_or_unit && matches!(target, Target::Unit(_)))
 }
 

@@ -908,6 +908,21 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::WRATH_OF_NATURE_ENTANGLE,
             EffectId::WRATH_OF_NATURE_BUFF,
             EffectId::SPIRIT_OF_THE_FOREST,
+            EffectId::CLINKZ_STRAFE,
+            EffectId::CLINKZ_DEATH_PACT,
+            EffectId::CLINKZ_WIND_WALK,
+            EffectId::CLINKZ_INFERNAL_SHRED,
+            EffectId::CLINKZ_BURNING_BARRAGE,
+            EffectId::CLINKZ_BURNING_ARMY,
+            EffectId::BATTERY_ASSAULT,
+            EffectId::POWER_COG,
+            EffectId::POWER_COG_PUSH,
+            EffectId::ROCKET_FLARE_SLOW,
+            EffectId::OVERCLOCKING,
+            EffectId::OVERCLOCKING_DEBUFF,
+            EffectId::JETPACK,
+            EffectId::HOOKSHOT,
+            EffectId::ARMOR_POWER_CHAINMAIL,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

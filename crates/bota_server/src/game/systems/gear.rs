@@ -1296,7 +1296,12 @@ impl World {
         }) {
             return Err(RejectReason::ItemRestricted);
         }
-        bota_core::item_usability(def.aim, stack.mute, self.wears_illusion(unit))
+        let aim = if stack.id == ItemId::CHAINMAIL && self.can_consume_chainmail(unit) {
+            Some(Aim::Unit)
+        } else {
+            def.aim
+        };
+        bota_core::item_usability(aim, stack.mute, self.wears_illusion(unit))
     }
 
     /// Whether a usable stack is ready: its cooldown and any wait it shares
@@ -1341,7 +1346,7 @@ impl World {
             Target::Unit(id) => self
                 .of_wire(id)
                 .filter(|to| self.team.get(*to) == self.team.get(user)),
-            Target::Pos(_) => None,
+            Target::Pos(_) | Target::Vector { .. } | Target::VectorUnit { .. } => None,
         }
     }
 
@@ -1565,6 +1570,7 @@ impl World {
                 None => return false,
             },
             Target::None | Target::Pos(..) => user,
+            Target::Vector { .. } | Target::VectorUnit { .. } => return false,
         };
         if !self.alive(on)
             || self.team.get(on) != self.team.get(user)
@@ -2095,6 +2101,7 @@ impl World {
             Target::Pos(pos) => pos,
             Target::Unit(target) => self.pos(self.of_wire(target)?)?,
             Target::None => from,
+            Target::Vector { .. } | Target::VectorUnit { .. } => return None,
         };
         let tree = self.trees.nearest(at, rules::units(rules::TREE_RADIUS))?;
         let spot = self.trees.spot(tree)?;

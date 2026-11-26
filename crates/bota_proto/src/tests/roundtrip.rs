@@ -518,3 +518,59 @@ fn lobby_state_heroes_and_slot_name_are_bounded_on_decode() {
         "LobbySlot.name past MAX_SHOWN_NAME_BYTES must be rejected on decode"
     );
 }
+
+#[test]
+fn vector_targets_append_wire_tags_and_visit_spots_and_unit() {
+    let start = Vec2::from_ints(600, 400);
+    let end = Vec2::from_ints(600, 700);
+    assert_eq!(postcard::to_allocvec(&Aim::Vector).unwrap(), [5]);
+    for (tag, target, expected_spots, expected_ids) in [
+        (3, Target::Vector { start, end }, vec![start, end], vec![]),
+        (
+            4,
+            Target::VectorUnit {
+                unit: entity(9),
+                end,
+            },
+            vec![end],
+            vec![entity(9)],
+        ),
+    ] {
+        assert_eq!(postcard::to_allocvec(&target).unwrap()[0], tag);
+        let mut order = Order::Cast {
+            slot: AbilitySlot(3),
+            target,
+        };
+        assert_eq!(roundtrip(&order), order);
+        let mut spots = Vec::new();
+        order.visit_spots(&mut |spot| {
+            spots.push(*spot);
+            *spot = Vec2::ZERO;
+        });
+        assert_eq!(spots, expected_spots);
+        let mut ids = Vec::new();
+        order.visit_ids(&mut |id| {
+            ids.push(*id);
+            *id = entity(10);
+        });
+        assert_eq!(ids, expected_ids);
+        let target = match target {
+            Target::Vector { .. } => Target::Vector {
+                start: Vec2::ZERO,
+                end: Vec2::ZERO,
+            },
+            Target::VectorUnit { .. } => Target::VectorUnit {
+                unit: entity(10),
+                end: Vec2::ZERO,
+            },
+            _ => unreachable!(),
+        };
+        assert_eq!(
+            order,
+            Order::Cast {
+                slot: AbilitySlot(3),
+                target
+            }
+        );
+    }
+}

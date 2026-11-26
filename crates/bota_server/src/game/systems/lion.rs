@@ -41,7 +41,7 @@ impl World {
                 let Some(p) = self.pos(on) else { return false };
                 p
             }
-            Target::None => return false,
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
         };
         let lvl = u8::try_from(level + 1).unwrap_or(4);
         let range = self.ability_cast_range(caster, AbilityId::EARTH_SPIKE, lvl, false);

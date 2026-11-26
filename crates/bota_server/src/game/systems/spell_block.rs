@@ -75,10 +75,14 @@ impl World {
             return matches!(target, Target::None | Target::Unit(_)).then_some(false);
         }
         let def = ability_def(ability)?;
-        let Target::Unit(id) = target else {
-            return ((matches!(target, Target::Pos(_)) && def.point_or_unit)
-                || (ability == AbilityId::SINISTER_GAZE && self.has_scepter(caster)))
-            .then_some(false);
+        let id = match target {
+            Target::Unit(id) => id,
+            Target::VectorUnit { unit, .. } if def.aim == bota_proto::Aim::Vector => unit,
+            _ => {
+                return ((matches!(target, Target::Pos(_)) && def.point_or_unit)
+                    || (ability == AbilityId::SINISTER_GAZE && self.has_scepter(caster)))
+                .then_some(false);
+            }
         };
         let on = self.of_wire(id).filter(|on| self.alive(*on))?;
         let (Some(side), Some(kind)) = (self.team.get(caster).copied(), self.kind.get(on).copied())

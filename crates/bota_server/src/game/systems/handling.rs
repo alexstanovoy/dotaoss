@@ -38,6 +38,7 @@ impl World {
                 Handling::PutAt { slot, pos }
             }
             Target::Pos(pos) => Handling::PutAt { slot, pos },
+            Target::Vector { .. } | Target::VectorUnit { .. } => return false,
             Target::Unit(target) => {
                 let Some(to) = self.of_wire(target) else {
                     return false;

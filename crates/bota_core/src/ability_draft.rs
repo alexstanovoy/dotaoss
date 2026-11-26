@@ -73,6 +73,7 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::BEDLAM
             | AbilityId::RETURN_CHAKRAM
             | AbilityId::SHADOW_POISON_RELEASE
+            | AbilityId::JETPACK_TOGGLE
     )
 }
 
@@ -126,6 +127,16 @@ pub fn draftable_kit(hero: HeroId) -> Option<HeroDraftPool> {
     })
 }
 
+/// A linked action that occupies its parent’s displayed slot while available.
+pub const fn replacement_action(ability: AbilityId) -> Option<AbilityId> {
+    match ability {
+        AbilityId::FREEZING_FIELD => Some(AbilityId::FREEZING_FIELD_STOP),
+        AbilityId::NOTHL_PROJECTION => Some(AbilityId::NOTHL_PROJECTION_END),
+        AbilityId::JETPACK => Some(AbilityId::JETPACK_TOGGLE),
+        _ => None,
+    }
+}
+
 /// Multi-slot linked sub-abilities granted alongside a drafted primary ability in Ability Draft.
 ///
 /// - Drafting Shadow Fiend's `RAZE_NEAR` (`nevermore_shadowraze1`) grants `RAZE_MID` and
@@ -156,6 +167,7 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::X_MARKS_THE_SPOT => &[AbilityId::KUNKKA_RETURN],
         AbilityId::TERRORIZE => &[AbilityId::BEDLAM],
         AbilityId::CHAKRAM => &[AbilityId::RETURN_CHAKRAM],
+        AbilityId::JETPACK => &[AbilityId::JETPACK_TOGGLE],
         _ => &[],
     }
 }
@@ -184,6 +196,8 @@ pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::HOODWINK_SHARPSHOOTER => Some(AbilityId::HOODWINK_DECOY),
         AbilityId::TIME_LAPSE => Some(AbilityId::TIME_LAPSE_ALLY),
         AbilityId::TIME_WALK => Some(AbilityId::TIME_WALK_REVERSE),
+        AbilityId::SKELETON_WALK => Some(AbilityId::BURNING_ARMY),
+        AbilityId::HOOKSHOT => Some(AbilityId::OVERCLOCKING),
         _ => None,
     }
 }
@@ -227,6 +241,8 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::CHAKRAM => Some(AbilityId::FLAMETHROWER),
         AbilityId::DEMONIC_PURGE => Some(AbilityId::DEMONIC_CLEANSE),
         AbilityId::WRATH_OF_NATURE => Some(AbilityId::CURSE_OF_THE_FOREST),
+        AbilityId::SKELETON_WALK => Some(AbilityId::BURNING_BARRAGE),
+        AbilityId::HOOKSHOT => Some(AbilityId::JETPACK),
         _ => None,
     }
 }
@@ -833,6 +849,48 @@ mod tests {
             shard_granted_ability(AbilityId::WRATH_OF_NATURE),
             Some(AbilityId::CURSE_OF_THE_FOREST)
         );
+        let clinkz = draftable_kit(HeroId::CLINKZ).expect("clinkz pool");
+        assert_eq!(
+            clinkz.basics,
+            [
+                AbilityId::STRAFE,
+                AbilityId::SEARING_ARROWS,
+                AbilityId::DEATH_PACT,
+            ]
+        );
+        assert_eq!(clinkz.ultimate, AbilityId::SKELETON_WALK);
+        assert_eq!(
+            shard_granted_ability(AbilityId::SKELETON_WALK),
+            Some(AbilityId::BURNING_BARRAGE)
+        );
+        assert_eq!(
+            scepter_granted_ability(AbilityId::SKELETON_WALK),
+            Some(AbilityId::BURNING_ARMY)
+        );
+        let cw = draftable_kit(HeroId::RATTLETRAP).expect("rattletrap pool");
+        assert_eq!(
+            cw.basics,
+            [
+                AbilityId::BATTERY_ASSAULT,
+                AbilityId::POWER_COGS,
+                AbilityId::ROCKET_FLARE,
+            ]
+        );
+        assert_eq!(cw.ultimate, AbilityId::HOOKSHOT);
+        assert_eq!(
+            scepter_granted_ability(AbilityId::HOOKSHOT),
+            Some(AbilityId::OVERCLOCKING)
+        );
+        assert_eq!(
+            shard_granted_ability(AbilityId::HOOKSHOT),
+            Some(AbilityId::JETPACK)
+        );
+        assert_eq!(
+            linked_sub_abilities(AbilityId::JETPACK),
+            &[AbilityId::JETPACK_TOGGLE]
+        );
+        assert_eq!(shard_granted_ability(AbilityId::STRAFE), None);
+        assert_eq!(shard_granted_ability(AbilityId::POWER_COGS), None);
     }
 
     #[test]

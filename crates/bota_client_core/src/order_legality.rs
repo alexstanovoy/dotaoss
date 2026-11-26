@@ -410,6 +410,9 @@ impl OrderContext<'_> {
     }
 
     fn navigation(&self, target: Target) -> Verdict {
+        if matches!(target, Target::Vector { .. } | Target::VectorUnit { .. }) {
+            return Verdict::Illegal(RejectReason::WrongTargetKind);
+        }
         let Target::Unit(id) = target else {
             return Verdict::Legal;
         };
@@ -438,7 +441,7 @@ impl OrderContext<'_> {
         if !ability_aimed_right(def, &target) {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         }
-        if let Target::Unit(id) = target {
+        if let Target::Unit(id) | Target::VectorUnit { unit: id, .. } = target {
             if !self.seen(id) {
                 return Verdict::Illegal(RejectReason::UnknownTarget);
             }
@@ -446,6 +449,22 @@ impl OrderContext<'_> {
                 return ready.and(Verdict::Unknown(UnknownReason::HiddenState));
             };
             let allied = mark.team == body.team;
+            if ability.id == bota_proto::AbilityId::DEATH_PACT {
+                if allied {
+                    return if mark
+                        .effects
+                        .iter()
+                        .any(|effect| effect.id == EffectId::CLINKZ_BURNING_ARMY)
+                    {
+                        ready
+                    } else {
+                        Verdict::Illegal(RejectReason::WrongTargetKind)
+                    };
+                }
+                if !kind_def(mark.kind).creep || mark.kind == UnitKind::Roshan {
+                    return Verdict::Illegal(RejectReason::WrongTargetKind);
+                }
+            }
             if ability.id == bota_proto::AbilityId::DISMEMBER && allied {
                 let illusion = mark
                     .effects
@@ -579,9 +598,12 @@ impl OrderContext<'_> {
             .filter(|_| matches!(target, Target::Unit(id) if id != body.id));
         let gives = matches!(ally, Some(bota_core::AllyUse::Give { .. }));
         let ready = readiness::item_ready(body, slot, item, gives);
-        let Some(aim) = def.aim else {
+        let Some(aim) = item.aim else {
             return ready;
         };
+        if item.id == ItemId::CHAINMAIL && target != Target::Unit(body.id) {
+            return Verdict::Illegal(RejectReason::WrongTargetKind);
+        }
         if let Target::Unit(id) = target
             && !self.seen(id)
         {
@@ -658,6 +680,7 @@ impl OrderContext<'_> {
                 bota_core::fountain_pos(self.map, body.team),
             ),
             Target::Pos(_) => true,
+            Target::Vector { .. } | Target::VectorUnit { .. } => false,
         };
         if !fits {
             return Verdict::Illegal(RejectReason::WrongTargetKind);

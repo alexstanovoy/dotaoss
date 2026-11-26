@@ -57,6 +57,9 @@ impl OrderContext<'_> {
             return Verdict::Illegal(reason);
         }
         match target {
+            Target::Vector { .. } | Target::VectorUnit { .. } => {
+                Verdict::Illegal(RejectReason::WrongTargetKind)
+            }
             Target::None => Verdict::Legal,
             Target::Pos(_) => Verdict::Unknown(UnknownReason::DynamicGround),
             Target::Unit(id) => {

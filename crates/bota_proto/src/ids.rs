@@ -202,6 +202,10 @@ impl HeroId {
     pub const FACELESS_VOID: HeroId = HeroId(82);
     /// Nature's Prophet, Furion.
     pub const FURION: HeroId = HeroId(83);
+    /// Clinkz, the Bone Fletcher.
+    pub const CLINKZ: HeroId = HeroId(84);
+    /// Clockwerk, Rattletrap.
+    pub const RATTLETRAP: HeroId = HeroId(85);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1107,6 +1111,36 @@ impl AbilityId {
     pub const SPIRIT_OF_THE_FOREST: AbilityId = AbilityId(575);
     /// Nature's Prophet's Wrath of Nature (`furion_wrath_of_nature`): global bouncing Magical strike with ramping damage and Scepter root.
     pub const WRATH_OF_NATURE: AbilityId = AbilityId(576);
+    /// Clinkz's Strafe (`clinkz_strafe`): bonus attack speed and attack range for Clinkz and nearby Skeleton Archers.
+    pub const STRAFE: AbilityId = AbilityId(577);
+    /// Clinkz's Searing Arrows (`clinkz_searing_arrows`): orb attack dealing bonus Physical damage.
+    pub const SEARING_ARROWS: AbilityId = AbilityId(578);
+    /// Clinkz's Death Pact (`clinkz_death_pact`): charge-based creep consume granting heal and bonus max HP.
+    pub const DEATH_PACT: AbilityId = AbilityId(579);
+    /// Clinkz's Burning Barrage (`clinkz_burning_barrage`): Shard-granted channeled volley of piercing arrows.
+    pub const BURNING_BARRAGE: AbilityId = AbilityId(580);
+    /// Clinkz's Burning Army (`clinkz_burning_army`): Scepter-granted line of fiery Skeleton Archers.
+    pub const BURNING_ARMY: AbilityId = AbilityId(581);
+    /// Clinkz's Skeleton Walk (`clinkz_wind_walk`): invisibility and speed boost spawning Skeleton Archers on break.
+    pub const SKELETON_WALK: AbilityId = AbilityId(582);
+    /// Clinkz's Infernal Shred (`clinkz_infernal_shred`): innate stacking armor-piercing debuff on attacks.
+    pub const INFERNAL_SHRED: AbilityId = AbilityId(583);
+    /// Clockwerk's Battery Assault (`rattletrap_battery_assault`): periodic random-target shrapnel and ministun.
+    pub const BATTERY_ASSAULT: AbilityId = AbilityId(584);
+    /// Clockwerk's Power Cogs (`rattletrap_power_cogs`): ring of 8 electrified cogs trapping and shocking foes.
+    pub const POWER_COGS: AbilityId = AbilityId(585);
+    /// Clockwerk's Rocket Flare (`rattletrap_rocket_flare`): global AoE Magical rocket with slow and vision.
+    pub const ROCKET_FLARE: AbilityId = AbilityId(586);
+    /// Clockwerk's Overclocking (`rattletrap_overclocking`): Scepter cooldown refresh and ability supercharge.
+    pub const OVERCLOCKING: AbilityId = AbilityId(587);
+    /// Clockwerk's Jetpack (`rattletrap_jetpack`): Shard flying movement and speed buff.
+    pub const JETPACK: AbilityId = AbilityId(588);
+    /// Clockwerk's Hookshot (`rattletrap_hookshot`): long-range grappling hook with BKB-piercing AoE stun.
+    pub const HOOKSHOT: AbilityId = AbilityId(589);
+    /// Clockwerk's Armor Power (`rattletrap_armor_power`): innate outgoing damage % scaling with total armor.
+    pub const ARMOR_POWER: AbilityId = AbilityId(590);
+    /// Clockwerk's Jetpack Toggle (`rattletrap_jetpack_toggle`): linked sub-ability toggling Jetpack flight.
+    pub const JETPACK_TOGGLE: AbilityId = AbilityId(591);
 }
 
 /// Selects one purchasable item.
@@ -1432,6 +1466,8 @@ pub enum Aim {
     /// nearest it, a building is aimed at itself, and nothing at all aims at
     /// the fountain (Dota's double tap).
     Building,
+    /// A direction from a position or an entity to a position.
+    Vector,
 }
 
 /// Names one kind of timed effect a unit can be under.
@@ -2551,6 +2587,36 @@ impl EffectId {
     pub const WRATH_OF_NATURE_BUFF: EffectId = EffectId(710);
     /// Nature's Prophet's Spirit of the Forest nearby-tree bonus damage (`modifier_furion_spirit_of_the_forest`).
     pub const SPIRIT_OF_THE_FOREST: EffectId = EffectId(711);
+    /// Clinkz's Strafe attack speed and range buff (`modifier_clinkz_strafe`).
+    pub const CLINKZ_STRAFE: EffectId = EffectId(712);
+    /// Clinkz's Death Pact bonus max HP buff (`modifier_clinkz_death_pact`).
+    pub const CLINKZ_DEATH_PACT: EffectId = EffectId(713);
+    /// Clinkz's Skeleton Walk invisibility and speed buff (`modifier_clinkz_wind_walk`).
+    pub const CLINKZ_WIND_WALK: EffectId = EffectId(714);
+    /// Clinkz's Infernal Shred stacking armor-piercing debuff (`modifier_clinkz_infernal_shred_armor_piercing`).
+    pub const CLINKZ_INFERNAL_SHRED: EffectId = EffectId(715);
+    /// Clinkz's Burning Barrage channel buff (`modifier_clinkz_burning_barrage`).
+    pub const CLINKZ_BURNING_BARRAGE: EffectId = EffectId(716);
+    /// Clinkz's Burning Army Skeleton Archer marker (`modifier_clinkz_burning_army`).
+    pub const CLINKZ_BURNING_ARMY: EffectId = EffectId(717);
+    /// Clockwerk's Battery Assault active shrapnel buff (`modifier_rattletrap_battery_assault`).
+    pub const BATTERY_ASSAULT: EffectId = EffectId(718);
+    /// Clockwerk's Power Cog summon marker (`modifier_rattletrap_cog`).
+    pub const POWER_COG: EffectId = EffectId(719);
+    /// Clockwerk's Power Cog shock knockback stun (`modifier_rattletrap_cog_push`).
+    pub const POWER_COG_PUSH: EffectId = EffectId(720);
+    /// Clockwerk's Rocket Flare movement slow (`modifier_rattletrap_rocket_flare_slow`).
+    pub const ROCKET_FLARE_SLOW: EffectId = EffectId(721);
+    /// Clockwerk's Overclocking supercharge buff (`modifier_rattletrap_overclocking`).
+    pub const OVERCLOCKING: EffectId = EffectId(722);
+    /// Clockwerk's Overclocking post-expiry slow (`modifier_rattletrap_overclocking_debuff`).
+    pub const OVERCLOCKING_DEBUFF: EffectId = EffectId(723);
+    /// Clockwerk's Jetpack flying movement buff (`modifier_rattletrap_jetpack`).
+    pub const JETPACK: EffectId = EffectId(724);
+    /// Clockwerk's Hookshot travel/latch buff (`modifier_rattletrap_hookshot`).
+    pub const HOOKSHOT: EffectId = EffectId(725);
+    /// Armor gathered by consuming Chainmail.
+    pub const ARMOR_POWER_CHAINMAIL: EffectId = EffectId(726);
 }
 
 /// An index into a unit's ability slots, as listed in

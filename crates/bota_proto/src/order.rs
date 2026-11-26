@@ -22,6 +22,10 @@ pub enum Target {
     Pos(Vec2),
     /// At a live entity. Must be visible to the issuing team.
     Unit(EntityId),
+    /// Place a vector-targeted spell at `start`, facing toward `end`.
+    Vector { start: Vec2, end: Vec2 },
+    /// Aim a vector-targeted spell from a visible unit toward `end`.
+    VectorUnit { unit: EntityId, end: Vec2 },
 }
 
 /// The longest an applied modifier may be put on for, in ticks.
@@ -675,8 +679,14 @@ impl Order {
             | Order::ToggleAuto { .. }
             | Order::ConsumeEdda { .. } => return,
         };
-        if let Target::Pos(spot) = target {
-            visit(spot);
+        match target {
+            Target::Pos(spot) => visit(spot),
+            Target::Vector { start, end } => {
+                visit(start);
+                visit(end);
+            }
+            Target::VectorUnit { end, .. } => visit(end),
+            Target::None | Target::Unit(_) => {}
         }
     }
 
@@ -754,7 +764,7 @@ impl Order {
             | Order::ToggleAuto { .. }
             | Order::ConsumeEdda { .. } => return,
         };
-        if let Target::Unit(id) = target {
+        if let Target::Unit(id) | Target::VectorUnit { unit: id, .. } = target {
             visit(id);
         }
     }

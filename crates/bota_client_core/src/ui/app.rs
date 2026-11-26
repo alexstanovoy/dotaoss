@@ -635,6 +635,8 @@ pub struct App {
     pub my_slot: Option<SlotId>,
     /// The slot taken up and waiting for a click to aim it, if one is.
     pub aiming: Option<crate::ui::slots::Slot>,
+    pub(crate) aimed_ability: Option<bota_proto::AbilityId>,
+    pub(crate) vector_start: Option<bota_proto::Target>,
     /// Whether the next click on the world or the minimap aims one's side's Scan: Dota's click
     /// behaviour for it, which the Scan button and its key take up.
     pub scan_aim: bool,
@@ -755,6 +757,8 @@ impl App {
             phase: Phase::Lobby,
             my_slot: None,
             aiming: None,
+            aimed_ability: None,
+            vector_start: None,
             scan_aim: false,
             ally_aim: None,
             held_item: None,
@@ -1056,6 +1060,8 @@ impl App {
     /// Resets every active cursor/targeting flag cleanly.
     pub fn clear_cursor(&mut self) {
         self.aiming = None;
+        self.aimed_ability = None;
+        self.vector_start = None;
         self.ally_aim = None;
         self.scan_aim = false;
         self.held_item = None;
@@ -1626,8 +1632,8 @@ impl App {
         let unit = view.unit(courier)?;
         unit.abilities
             .iter()
-            .position(|held| held.id.0 == ability)
-            .map(|slot| slot as u8)
+            .enumerate()
+            .find_map(|(slot, held)| (held.id.0 == ability).then_some(slot as u8))
     }
 
     /// Applies one server message: the lobby's to the lobby screen, and every

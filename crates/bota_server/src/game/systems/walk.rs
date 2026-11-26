@@ -261,7 +261,9 @@ impl World {
             Some(ActionState::Attack { .. }) => Some(self.target_of(entity)),
             Some(ActionState::CastAbility { target, .. } | ActionState::UseItem { target, .. }) => {
                 Some(match target {
-                    Target::Unit(target) => self.of_wire(target),
+                    Target::Unit(target) | Target::VectorUnit { unit: target, .. } => {
+                        self.of_wire(target)
+                    }
                     _ => None,
                 })
             }
@@ -930,6 +932,7 @@ impl World {
                         .get(body.entity)
                         .is_some_and(|kind| bota_core::kind_def(*kind).structure))
                 || self.phased(body.entity)
+                || self.owns_power_cog(leg.entity, body.entity)
             {
                 return;
             }

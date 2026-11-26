@@ -55,7 +55,7 @@ fn seats_5v5() -> Vec<(SlotId, Team)> {
         .collect()
 }
 
-fn ad_match_config(picks: Vec<Pick>, cheats: bool) -> MatchConfig {
+pub(super) fn ad_match_config(picks: Vec<Pick>, cheats: bool) -> MatchConfig {
     let map = MapId(1);
     let def = map_of(map);
     MatchConfig {
@@ -800,6 +800,10 @@ fn all_heroes_cross_kit_torture_matrix_and_determinism() {
                     Aim::Own | Aim::Building => Target::None,
                     Aim::Point | Aim::Tree => Target::Pos(foe_pos),
                     Aim::Unit => Target::Unit(wire_id(unit_b)),
+                    Aim::Vector => Target::Vector {
+                        start: foe_pos,
+                        end: foe_pos + Vec2::from_ints(100, 0),
+                    },
                 };
                 issue(w, 0, Order::Cast { slot, target });
                 step_ticks(w, 6);

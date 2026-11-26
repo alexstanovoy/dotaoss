@@ -575,6 +575,12 @@ impl World {
                 return;
             }
             Order::Take { .. }
+            | Order::Move {
+                target: Target::Vector { .. } | Target::VectorUnit { .. },
+            }
+            | Order::Attack {
+                target: Target::Vector { .. } | Target::VectorUnit { .. },
+            }
             | Order::Learn { .. }
             | Order::LearnTalent { .. }
             | Order::LearnAttributeBonus
@@ -773,6 +779,9 @@ impl World {
         }
         match order {
             Order::Move { target } | Order::Attack { target } => {
+                if matches!(target, Target::Vector { .. } | Target::VectorUnit { .. }) {
+                    return Err(RejectReason::WrongTargetKind);
+                }
                 // Pointing an attack at one of your own is an order like any
                 // other: what it cannot do is land, and that is settled when
                 // targets are chosen.
@@ -1026,7 +1035,7 @@ impl World {
         {
             return Err(RejectReason::WrongTargetKind);
         }
-        if let Target::Unit(target) = target {
+        if let Target::Unit(target) | Target::VectorUnit { unit: target, .. } = target {
             if scepter_totem {
                 return if self.short_of_mana_for_cast(unit, ability) {
                     Err(RejectReason::NotEnoughMana)
@@ -1077,6 +1086,15 @@ impl World {
             {
                 return Err(RejectReason::WrongTargetKind);
             }
+            if ability.id == bota_proto::AbilityId::DEATH_PACT
+                && !self.valid_death_pact_target(
+                    unit,
+                    mark,
+                    usize::from(ability.level.saturating_sub(1)),
+                )
+            {
+                return Err(RejectReason::WrongTargetKind);
+            }
             if tricks_ally_cast || scepter_eclipse {
                 let is_ally = self.team.get(mark) == Some(&seat.team);
                 let ok_kind = self.kind.get(mark).is_some_and(|&k| {
@@ -1092,6 +1110,8 @@ impl World {
             } else if !self.can_swallow_ally(unit, ability.id, mark)
                 && !self.can_frostbite_own_clone(unit, ability.id, mark)
                 && !self.can_target_own_ice_spire(unit, ability.id, mark)
+                && !(ability.id == bota_proto::AbilityId::DEATH_PACT
+                    && self.is_skeleton_archer(mark))
             {
                 if def.at_an_enemy
                     && !self.hostile(unit, mark)
@@ -1239,6 +1259,7 @@ impl World {
         bota_core::put_item_refusal(at, self.copied_inventory(unit), held.map(Into::into))?;
         match target {
             Target::None => Ok(()),
+            Target::Vector { .. } | Target::VectorUnit { .. } => Err(RejectReason::WrongTargetKind),
             Target::Pos(pos) => self
                 .clearance
                 .stands_clear(*pos)
@@ -1313,7 +1334,9 @@ impl World {
         // An item aimed at a unit with AllyUse already takes any unit (and does nothing for one
         // that is not an ally); an allied-only unit mend checks living allied combatants; one that
         // is aimed at nothing or the ground takes an ally as a different use.
-        let aimed = if allied_mend {
+        let aimed = if stack.id == bota_proto::ItemId::CHAINMAIL {
+            *target == Target::Unit(wire_id(unit))
+        } else if allied_mend {
             matches!(target, Target::Unit(id) if self.takes_allied_mend(seat, *id))
         } else if let Some(ally) = ally.filter(|_| aim != Aim::Unit) {
             matches!(target, Target::Unit(id) if self.takes_ally_use(unit, seat, *id, ally))
@@ -1325,7 +1348,7 @@ impl World {
         if !aimed {
             return Err(RejectReason::WrongTargetKind);
         }
-        if let Target::Unit(target) = target {
+        if let Target::Unit(target) | Target::VectorUnit { unit: target, .. } = target {
             let mark = self.seen_by(seat, *target)?;
             if mark != unit
                 && self.team.get(mark) == Some(&seat.team)

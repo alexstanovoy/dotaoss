@@ -635,7 +635,7 @@ impl World {
                 })?;
                 clamp_to_map(self.pos(u)?)
             }
-            Target::None => return None,
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return None,
         };
         Some(aim)
     }

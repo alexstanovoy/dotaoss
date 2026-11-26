@@ -125,8 +125,11 @@ impl World {
     /// one at nothing in particular is aimed nowhere.
     pub fn cast_spot(&self, pending: PendingCast) -> Option<Vec2> {
         match pending.target() {
-            bota_proto::Target::Pos(pos) => Some(pos),
-            bota_proto::Target::Unit(target) => {
+            bota_proto::Target::Pos(pos) | bota_proto::Target::Vector { start: pos, .. } => {
+                Some(pos)
+            }
+            bota_proto::Target::Unit(target)
+            | bota_proto::Target::VectorUnit { unit: target, .. } => {
                 let on = self.of_wire(target)?;
                 self.alive(on).then(|| self.pos(on)).flatten()
             }
@@ -551,6 +554,10 @@ impl World {
             let ranges = bota_core::heroes::furion::data::FURION_SPROUT.cast_range;
             return ranges[idx.min(ranges.len() - 1)];
         }
+        if id == bota_proto::AbilityId::HOOKSHOT {
+            let ranges = bota_core::heroes::rattletrap::data::RATTLETRAP_HOOKSHOT.cast_range;
+            return ranges[idx.min(ranges.len() - 1)];
+        }
         let base = bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied);
         if idx == 4
             && let Some(data) = ability_def(id).and_then(|def| bota_core::ability_data(def.key))
@@ -583,7 +590,10 @@ impl World {
                     bota_proto::AbilityId::LIQUID_FIRE | bota_proto::AbilityId::LIQUID_ICE
                 ) {
                     self.jakiro_orb_reach(entity, range)
-                } else if matches!(id, AbilityId::CHILLING_TOUCH | AbilityId::ARCANE_ORB) {
+                } else if matches!(
+                    id,
+                    AbilityId::CHILLING_TOUCH | AbilityId::ARCANE_ORB | AbilityId::SEARING_ARROWS
+                ) {
                     range
                 } else {
                     self.reach_of(entity, range)
@@ -827,8 +837,12 @@ impl World {
                     && !oo_in_duel;
                 let interrupt_channel =
                     held || (self.taunted(entity) && !oo_in_duel) || self.hexed(entity);
-                let attack_cast =
-                    matches!(ab_id, AbilityId::GLAIVES_OF_WISDOM | AbilityId::ARCANE_ORB);
+                let attack_cast = matches!(
+                    ab_id,
+                    AbilityId::GLAIVES_OF_WISDOM
+                        | AbilityId::ARCANE_ORB
+                        | AbilityId::SEARING_ARROWS
+                );
                 self.carry_cast_on(
                     entity,
                     &mut action,
@@ -916,9 +930,14 @@ impl World {
         let phase = match phase {
             ActionPhase::Before { progress } => {
                 if held
+                    || (self.jetpack_flying(entity) && self.disarmed(entity))
                     || (self.target.get(entity).is_none()
                         && self.static_link_target(entity) != Some(target))
-                    || !self.still_worth_swinging_at(entity, target, stats.attack_range)
+                    || !self.still_worth_swinging_at(
+                        entity,
+                        target,
+                        self.swing_range(entity, target, stats),
+                    )
                 {
                     action.state = ActionState::Ready;
                     action.attack_cooldown = 0;
@@ -1126,6 +1145,18 @@ impl World {
                         action.state = ActionState::Ready;
                         return false;
                     }
+                    super::cast::CastOutcome::Applied if self.is_searing_order(entity, what) => {
+                        let stats = self.stats.get(entity).expect("swinging unit has stats");
+                        action.attack_cooldown = beats(stats.attack_time)
+                            .saturating_sub(beats(stats.attack_point).saturating_add(over));
+                        let target = self
+                            .unit_aimed_at(what.target())
+                            .expect("orb launched at a unit");
+                        ActionState::Attack {
+                            target,
+                            phase: ActionPhase::After { progress: over },
+                        }
+                    }
                     super::cast::CastOutcome::Applied => {
                         if (self.is_chilling_touch_cast(entity, what)
                             || self.is_tidebringer_cast(entity, what)
@@ -1208,7 +1239,8 @@ impl World {
             return false;
         }
         let spot = self.cast_spot(pending);
-        if let bota_proto::Target::Unit(_) = pending.target()
+        if let bota_proto::Target::Unit(_) | bota_proto::Target::VectorUnit { .. } =
+            pending.target()
             && spot.is_none()
         {
             self.order_cast_off(entity);
@@ -1275,6 +1307,14 @@ impl World {
             return false;
         }
         if self.is_arcane_orb_cast(entity, pending)
+            && self
+                .action
+                .get(entity)
+                .is_some_and(|action| action.attack_cooldown > 0)
+        {
+            return false;
+        }
+        if self.is_searing_order(entity, pending)
             && self
                 .action
                 .get(entity)
@@ -1383,6 +1423,7 @@ impl World {
                 bota_proto::AbilityId::TRACK
                     | bota_proto::AbilityId::FRIENDLY_SHADOW
                     | bota_proto::AbilityId::SHADOW_WALK
+                    | bota_proto::AbilityId::SKELETON_WALK
             ),
         };
         let went = match what {
@@ -1397,8 +1438,11 @@ impl World {
                 }
             }
         };
-        if went.went() && !lets_out {
-            self.reveal(entity);
+        if went.went() && !lets_out && !self.is_searing_order(entity, what) {
+            let preserves_walk = matches!(what, PendingCast::Ability { slot, .. }
+                if matches!(self.ability_in(entity, slot),
+                    bota_proto::AbilityId::STRAFE | bota_proto::AbilityId::DEATH_PACT));
+            self.reveal(entity, preserves_walk);
         }
         went
     }
@@ -1464,6 +1508,15 @@ impl World {
                 backswing: 0,
                 duration: 0,
                 attack: false,
+            });
+        }
+        if self.is_searing_order(entity, what) {
+            let stats = self.stats.get(entity)?;
+            return Some(Timing {
+                point: stats.attack_point,
+                backswing: 0,
+                duration: 0,
+                attack: true,
             });
         }
         let (point, backswing, duration) = match what {
@@ -1549,6 +1602,11 @@ impl World {
         } else {
             base
         }
+    }
+
+    fn is_searing_order(&self, entity: Entity, what: PendingCast) -> bool {
+        matches!(what, PendingCast::Ability { slot, .. }
+            if self.ability_in(entity, slot) == bota_proto::AbilityId::SEARING_ARROWS)
     }
 
     fn channel_duration(
@@ -1833,6 +1891,7 @@ impl World {
                 armor_ticks,
             });
         }
+        let mut damage = self.skeleton_attack_damage(attacker, on, damage);
         let class_pct = self.class_pct_of(attacker, on);
         let mut boost = self.boost_of(attacker, on, stats);
         let mut walrus_effect: Option<HitEffect> = None;
@@ -1884,6 +1943,10 @@ impl World {
                 HitEffect::None => HitEffect::Marksmanship,
                 other => other,
             };
+        }
+        if let HitEffect::SearingArrows { bonus_damage, .. } = effect {
+            damage += bonus_damage;
+            self.coordinate_skeleton_archers(attacker, on);
         }
         let potency = self.quiver_potency(attacker, effect, potency);
         let laid = self.laid_by(attacker, on, potency);
@@ -1941,6 +2004,13 @@ impl World {
             vendetta: vendetta_strike,
             tidebringer,
         };
+        if let HitEffect::SearingArrows {
+            bonus_damage,
+            multishot: true,
+        } = effect
+        {
+            self.searing_multishot(attacker, on, bonus_damage);
+        }
         match stats.projectile_speed {
             None => {
                 let echo_second = self.trigger_echo_strike(attacker, on);
@@ -1976,6 +2046,11 @@ impl World {
                         riders: Riders::NONE,
                         vendetta: None,
                         tidebringer: None,
+                        effect: if matches!(effect, HitEffect::SearingArrows { .. }) {
+                            HitEffect::None
+                        } else {
+                            effect
+                        },
                         ..swing.clone()
                     };
                     self.throw_at(attacker, extra, shot, speed);
@@ -2120,6 +2195,7 @@ impl World {
                 Self::autocast_quiver,
                 Self::maybe_consume_glaives_of_wisdom,
                 Self::maybe_consume_arcane_orb,
+                Self::maybe_consume_searing_arrows,
             ] {
                 let effect = consume(self, attacker, on);
                 if effect != HitEffect::None {
@@ -2386,7 +2462,7 @@ impl World {
     /// Whether a swing may begin: the target is standing, seen, in reach, and
     /// looked at by an attacker that turns.
     fn may_swing(&self, attacker: Entity, on: Entity, stats: &Stats) -> bool {
-        if !self.worth_swinging_at(attacker, on, stats.attack_range) {
+        if !self.worth_swinging_at(attacker, on, self.swing_range(attacker, on, stats)) {
             return false;
         }
         // What cannot turn has no front to face with: Dota's fountain
@@ -2396,6 +2472,14 @@ impl World {
             return true;
         }
         self.faces(attacker, self.pos(on))
+    }
+
+    fn swing_range(&self, attacker: Entity, target: Entity, stats: &Stats) -> Fixed {
+        if self.owns_power_cog(attacker, target) {
+            self.attack_range_against(attacker, target)
+        } else {
+            stats.attack_range
+        }
     }
 
     /// Whether a swing already under way is still worth finishing.
@@ -2432,11 +2516,14 @@ impl World {
     /// rolled for an attacker who does not, so a click on Roshan from outside his pit walks the
     /// attacker to him and attacks nothing.
     pub(crate) fn open_to_attack_from(&self, attacker: Entity, on: Entity) -> bool {
-        let Some(kind) = self.kind.get(on).copied() else {
-            return true;
-        };
         self.pos(attacker)
-            .is_some_and(|at| bota_core::attackable_from(self.map, kind, at))
+            .is_some_and(|at| self.attack_open_from_position(on, at))
+    }
+
+    pub(super) fn attack_open_from_position(&self, on: Entity, at: Vec2) -> bool {
+        self.kind
+            .get(on)
+            .is_none_or(|&kind| bota_core::attackable_from(self.map, kind, at))
     }
 }
 

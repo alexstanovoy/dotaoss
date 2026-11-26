@@ -205,7 +205,7 @@ impl World {
                 Some(on) => on,
                 None => return false,
             },
-            Target::Pos(..) => return false,
+            Target::Pos(..) | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
         };
         if !self.is_hero(on) || !self.alive(on) || self.team.get(on) != self.team.get(user) {
             return false;

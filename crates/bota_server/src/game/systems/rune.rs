@@ -429,7 +429,7 @@ impl World {
                 Some(on) => on,
                 None => return false,
             },
-            Target::Pos(..) => return false,
+            Target::Pos(..) | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
         };
         if !self.is_hero(on) || !self.alive(on) || self.team.get(on) != self.team.get(user) {
             return false;
@@ -702,7 +702,7 @@ impl World {
     }
 
     pub(crate) fn reveal_from_attack(&mut self, unit: Entity) {
-        self.reveal(unit);
+        self.reveal(unit, false);
         self.end_disguise(unit);
         self.break_cloak_and_dagger(unit);
         self.break_blur(unit);
@@ -715,13 +715,16 @@ impl World {
     }
 
     /// An executed ability or item removes the rune's invisibility.
-    pub(crate) fn reveal(&mut self, unit: Entity) {
+    pub(crate) fn reveal(&mut self, unit: Entity, preserves_walk: bool) {
         self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |held| {
             held.kind == ModifierKind::RuneInvisibility
         });
         self.reveal_item_invis(unit);
         self.reset_sand_storm_fade(unit);
         self.break_moonlight_shadow_invis(unit);
+        if !preserves_walk {
+            self.break_skeleton_walk(unit);
+        }
     }
 }
 

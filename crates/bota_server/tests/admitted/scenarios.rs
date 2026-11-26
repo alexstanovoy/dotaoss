@@ -679,6 +679,10 @@ impl Script {
             Aim::Own | Aim::Building => Target::None,
             Aim::Point => self.position(1 - seat).map_or(Target::None, Target::Pos),
             Aim::Unit => self.own(seat),
+            Aim::Vector => self
+                .position(seat)
+                .zip(self.position(1 - seat))
+                .map_or(Target::None, |(start, end)| Target::Vector { start, end }),
             Aim::Tree => self
                 .position(seat)
                 .and_then(|at| {

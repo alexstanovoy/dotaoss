@@ -51,6 +51,10 @@ pub struct StatsCx<'a> {
     pub od_mana_steals: &'a [crate::game::AstralManaSteal],
     /// Active Weaver Threads of Fate state for established thread bonus damage.
     pub weaver: &'a crate::game::WeaverState,
+    /// Active Clinkz Death Pact bonus max HP state.
+    pub clinkz: &'a crate::game::ClinkzState,
+    pub rattletrap: &'a crate::game::RattletrapState,
+    pub transform: &'a Table<crate::game::Transform>,
     /// Whether it is night, which every unit sees by.
     pub night: bool,
     /// Heroes whose Divine Regalia broke on death (M4).
@@ -92,6 +96,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         viper,
         od_mana_steals,
         weaver,
+        clinkz,
+        rattletrap,
+        transform,
         night,
         broken_regalia,
         out_of_lane_creeps,
@@ -933,6 +940,78 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .0;
             // ms_milli is in thousandths of a percent; 1% = 100 bp, so bp = ms_milli * stacks / 10.
             sums.pace.change_bp(ms_milli * i32::from(stacks) / 10);
+        }
+        // Clinkz Death Pact bonus max HP.
+        if !wearer.illusion
+            && modifiers.get(entity).is_some_and(|m| {
+                m.active()
+                    .any(|h| h.kind.effect_id() == EffectId::CLINKZ_DEATH_PACT)
+            })
+            && let Some(entry) = clinkz.death_pact_hp.iter().find(|e| e.unit == entity)
+            && entry.bonus_hp > 0
+        {
+            now.max_hp += Fixed::from_int(entry.bonus_hp);
+        }
+        let overclocking = &bota_core::heroes::rattletrap::data::RATTLETRAP_OVERCLOCKING;
+        let cog_proximity = rattletrap.cog_rings.iter().any(|ring| {
+            ring.owner == entity
+                && transform.get(entity).is_some_and(|at| {
+                    ring.cogs.iter().any(|cog| {
+                        health.get(cog.unit).is_some_and(|hp| hp.hp > Fixed::ZERO)
+                            && transform.get(cog.unit).is_some_and(|cog| {
+                                at.pos.within(
+                                    cog.pos,
+                                    rules::units(overclocking.value("cogs_radius").first().int()),
+                                )
+                            })
+                    })
+                })
+        });
+        if cog_proximity
+            && !wearer.illusion
+            && modifiers.get(entity).is_some_and(|m| {
+                m.active()
+                    .any(|h| h.kind.effect_id() == EffectId::OVERCLOCKING)
+            })
+            && now.armor > Fixed::ZERO
+        {
+            let pct = bota_core::heroes::rattletrap::data::RATTLETRAP_OVERCLOCKING
+                .value("bonus_armor_pct")
+                .first()
+                .int();
+            if pct > 0 {
+                now.armor += Fixed {
+                    raw: (i64::from(now.armor.raw) * i64::from(pct) / 100) as i32,
+                };
+            }
+        }
+        if !wearer.broken
+            && !wearer.illusion
+            && book.is_some_and(|b| {
+                b.slots
+                    .iter()
+                    .any(|s| s.id == bota_proto::AbilityId::ARMOR_POWER && s.level > 0)
+            })
+        {
+            let coefficient = bota_core::heroes::rattletrap::ARMOR_POWER_PER_ARMOR;
+            let bonus_bp = (i64::from(now.armor.raw) * coefficient
+                / (i64::from(Fixed::ONE.raw) * 1_000)) as i32;
+            now.physical_amp_bp = now.physical_amp_bp.saturating_add(bonus_bp);
+            now.magic_amp_bp = now.magic_amp_bp.saturating_add(bonus_bp);
+            now.pure_amp_bp = now.pure_amp_bp.saturating_add(bonus_bp);
+        }
+        if modifiers.get(entity).is_some_and(|mods| {
+            mods.active().any(|held| {
+                matches!(held.kind, ModifierKind::StatMod {
+                effect: EffectId::JETPACK, flags, ..
+            } if flags.has(bota_core::ModFlags::FLYING))
+            })
+        }) {
+            let rate = bota_core::heroes::rattletrap::data::RATTLETRAP_JETPACK
+                .value("turn_rate")
+                .first()
+                .int();
+            now.turn_rate = (i32::from(now.turn_rate) * (100 - rate) / 100).max(1) as u16;
         }
         // Axe's One Man Army innate: +50% of final total armor as bonus Strength while solo
         // (or lingering for 3.0s). Strength does not grant armor, so there is no feedback loop.

@@ -40,6 +40,7 @@ pub mod bounty_hunter;
 pub mod bristleback;
 pub mod centaur;
 pub mod chaos_knight;
+pub mod clinkz;
 pub mod crystal_maiden;
 pub mod dark_seer;
 pub mod dark_willow;
@@ -83,6 +84,7 @@ pub mod primal_beast;
 pub mod pudge;
 pub mod pugna;
 pub mod queen_of_pain;
+pub mod rattletrap;
 pub mod razor;
 pub mod riki;
 pub mod sand_king;
@@ -215,6 +217,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     shadow_demon::HERO,
     faceless_void::HERO,
     furion::HERO,
+    clinkz::HERO,
+    rattletrap::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

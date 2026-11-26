@@ -204,9 +204,19 @@ impl World {
     pub(super) fn tick_pushes(&mut self) {
         let entities = self.take_entity_snapshot();
         for on in entities.iter().copied() {
-            let Some(mut push) = self.push.get(on).copied() else {
-                continue;
-            };
+            let current = self.push.get(on).copied();
+            let cog_push = current.is_some_and(|push| {
+                push.inflictor == bota_proto::Inflictor::Ability(bota_proto::AbilityId::POWER_COGS)
+            });
+            if self.wears_effect(on, bota_proto::EffectId::POWER_COG_PUSH)
+                && (!cog_push || self.is_debuff_immune(on))
+            {
+                self.clear_cog_push(on);
+                if cog_push {
+                    continue;
+                }
+            }
+            let Some(mut push) = current else { continue };
             let Some(at) = self.pos(on).filter(|_| self.alive(on)) else {
                 self.push.remove(on);
                 continue;
@@ -239,15 +249,21 @@ impl World {
                 transform.pos = landing;
             }
             self.forget_walk(on);
-            self.put_modifier(
-                on,
-                crate::game::Modifier::new(
-                    ModifierKind::Stunned,
-                    Some(push.source),
-                    Some(push.inflictor),
-                    Some(2),
-                ),
-            );
+            if cog_push {
+                if done {
+                    self.clear_cog_push(on);
+                }
+            } else {
+                self.put_modifier(
+                    on,
+                    crate::game::Modifier::new(
+                        ModifierKind::Stunned,
+                        Some(push.source),
+                        Some(push.inflictor),
+                        Some(2),
+                    ),
+                );
+            }
             if !done {
                 self.push.insert(on, push);
             }

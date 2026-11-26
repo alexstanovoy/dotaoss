@@ -416,7 +416,7 @@ impl World {
                 }
                 (None, to)
             }
-            Target::None => return None,
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return None,
         })
     }
 
@@ -687,6 +687,7 @@ impl World {
             Target::Pos(p) => p,
             Target::Unit(id) => self.of_wire(id).and_then(|u| self.pos(u)).unwrap_or(from),
             Target::None => from,
+            Target::Vector { .. } | Target::VectorUnit { .. } => return false,
         };
         let tree = self
             .trees

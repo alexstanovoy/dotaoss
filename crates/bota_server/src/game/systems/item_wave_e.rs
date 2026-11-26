@@ -790,7 +790,7 @@ impl World {
                 Some(e) => e,
                 None => return false,
             },
-            Target::Pos(_) => return false,
+            Target::Pos(_) | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
         };
         if !self.alive(user) || !self.alive(on) || self.team.get(on) != self.team.get(user) {
             return false;

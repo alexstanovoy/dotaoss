@@ -717,6 +717,7 @@ impl World {
                 _ => return false,
             },
             Target::None | Target::Pos(_) => user,
+            Target::Vector { .. } | Target::VectorUnit { .. } => return false,
         };
         let max_mana = self.stats.get(on).map_or(0, |s| s.max_mana.to_int().max(0));
         let mult = self.neutral_potency_mult(user);

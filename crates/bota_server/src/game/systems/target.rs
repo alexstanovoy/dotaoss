@@ -317,7 +317,7 @@ impl World {
             return i64::from(health.hp.raw) * 100
                 < i64::from(stats.max_hp.raw) * i64::from(percent);
         }
-        self.deniable(on)
+        self.owns_power_cog(attacker, on) || self.deniable(on)
     }
 
     /// Whether one of your own is worn down far enough to be put out.

@@ -50,7 +50,7 @@ impl World {
                 }
         };
         let at = match target {
-            Target::None => None,
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => None,
             Target::Pos(pos) => Some(pos),
             Target::Unit(id) => self.of_wire(id).and_then(|aimed| self.pos(aimed)),
         };
@@ -88,6 +88,21 @@ impl World {
         (item, def): (ItemId, &ItemDef),
         target: Target,
     ) -> bool {
+        if item == ItemId::CHAINMAIL {
+            if target != Target::Unit(wire_id(user)) || !self.can_consume_chainmail(user) {
+                return false;
+            }
+            let Some(held) = self
+                .inventory
+                .get_mut(user)
+                .and_then(|bag| bag.slot_mut(slot))
+            else {
+                return false;
+            };
+            *held = None;
+            self.consume_chainmail(user);
+            return true;
+        }
         if let Target::Pos(at) = target
             && !def.effect.placement_allowed(self.map, at)
         {

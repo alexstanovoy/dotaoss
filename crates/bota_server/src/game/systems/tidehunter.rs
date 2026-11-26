@@ -83,7 +83,7 @@ impl World {
             let spot = match target {
                 Target::Pos(p) => Some(p),
                 Target::Unit(w) => self.of_wire(w).and_then(|u| self.pos(u)),
-                Target::None => None,
+                Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => None,
             };
             let (Some(spot), Some((orig, face, side))) = (spot, self.tide_frame(c)) else {
                 return false;

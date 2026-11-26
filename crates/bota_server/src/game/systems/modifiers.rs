@@ -339,6 +339,26 @@ impl World {
             } if reason == RemovalReason::Expired => {
                 self.finish_arctic_burn(unit);
             }
+            ModifierKind::StatMod {
+                effect: bota_proto::EffectId::CLINKZ_WIND_WALK,
+                ..
+            } if reason == RemovalReason::Expired => self.end_skeleton_walk(unit),
+            ModifierKind::StatMod {
+                effect: bota_proto::EffectId::CLINKZ_DEATH_PACT,
+                ..
+            } if reason == RemovalReason::Expired => self.end_death_pact(unit),
+            ModifierKind::StatMod {
+                effect: bota_proto::EffectId::OVERCLOCKING,
+                ..
+            } if reason == RemovalReason::Expired => self.on_overclocking_expired(unit),
+            ModifierKind::StatMod {
+                effect: bota_proto::EffectId::JETPACK,
+                ..
+            } => self.land_jetpack(unit, removed),
+            ModifierKind::StatMod {
+                effect: bota_proto::EffectId::POWER_COG_PUSH,
+                ..
+            } => self.end_cog_push(unit),
             ModifierKind::WraithDelay { killer, .. } if reason == RemovalReason::Expired => {
                 self.bury_wraith_expired(unit, killer.and_then(|id| self.of_wire(id)));
             }
@@ -585,6 +605,7 @@ impl World {
     pub fn held(&self, entity: Entity) -> bool {
         self.controlled(entity, bota_core::Control::Stun)
             || self.push.get(entity).is_some_and(|push| push.carries())
+            || self.wears_effect(entity, bota_proto::EffectId::HOOKSHOT)
             || self.landing_hold.binary_search(&entity).is_ok()
     }
 

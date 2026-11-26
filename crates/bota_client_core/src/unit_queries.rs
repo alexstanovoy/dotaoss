@@ -21,7 +21,16 @@ pub fn unspent_points(level: u8, abilities: &[AbilityView], attribute_bonus: u8)
         .take(bota_proto::limits::MAX_ABILITY_SLOTS)
         .enumerate()
     {
-        if bota_core::ability_def(ability.id).is_some_and(|def| def.granted_at.is_some()) {
+        let raze = matches!(
+            ability.id,
+            bota_proto::AbilityId::RAZE_MID | bota_proto::AbilityId::RAZE_FAR
+        );
+        if (bota_core::is_linked_sub_ability(ability.id) && !raze)
+            || bota_core::is_hero_innate(ability.id)
+            || bota_core::ability_def(ability.id).is_some_and(|def| {
+                def.granted_at.is_some() || def.granted_by_shard || def.granted_by_scepter
+            })
+        {
             continue;
         }
         let group = bota_core::learn_group(ability.id);

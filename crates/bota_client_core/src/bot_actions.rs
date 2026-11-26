@@ -341,7 +341,7 @@ impl BotActions {
                 target: Target::Unit(target),
             }
             | Order::Cast {
-                target: Target::Unit(target),
+                target: Target::Unit(target) | Target::VectorUnit { unit: target, .. },
                 ..
             }
             | Order::Use {

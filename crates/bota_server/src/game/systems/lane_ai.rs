@@ -205,6 +205,9 @@ impl World {
             return Some(held);
         }
         if self.reachable(seeker, reach, held) {
+            if self.skeleton_archer_owner(seeker).is_some() {
+                return Some(held);
+            }
             let order = self.priority_of(seeker);
             // A tower holds its current target until it dies, leaves reach, or is roused.
             // For other units, the top class already holds (for a siege creep this is a barracks).

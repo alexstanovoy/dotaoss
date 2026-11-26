@@ -463,6 +463,7 @@ impl World {
                 .and_then(|unit| self.pos(unit))
                 .unwrap_or(origin),
             Target::None => origin,
+            Target::Vector { .. } | Target::VectorUnit { .. } => return false,
         };
         let max_ticks = self
             .ability_duration(caster, Ab::POWERSHOT, (lvl + 1) as u8)

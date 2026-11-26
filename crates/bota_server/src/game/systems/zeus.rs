@@ -216,7 +216,7 @@ impl World {
                 self.strike_lightning_bolt(caster, lvl, strike_pos, chosen);
                 true
             }
-            Target::None => false,
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => false,
         }
     }
 

@@ -1143,6 +1143,7 @@ impl World {
             }
             if self.team.get(by) != self.team.get(on) {
                 self.on_attack_landed_viper(by, on, blow.effect);
+                self.on_attack_landed_clinkz(by, on);
                 if self.team.get(on).is_some()
                     && blow.inflictor != Some(Inflictor::Ability(bota_proto::AbilityId::HEADSHOT))
                 {
@@ -1161,6 +1162,7 @@ impl World {
                 self.on_attack_landed_silencer(by, on, blow.effect);
                 self.on_attack_landed_obsidian_destroyer(by, on, blow.effect);
             }
+            self.on_attack_landed_rattletrap(by, on);
             let force_behind = self.wears(by, ModifierKind::TricksOfTheTradePhase);
             self.apply_backstab_hit(by, on, force_behind);
             self.on_attack_landed_life_stealer(by, on, blow.target_hp_before);

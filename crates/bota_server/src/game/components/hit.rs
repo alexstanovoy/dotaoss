@@ -387,6 +387,8 @@ pub enum HitEffect {
     ArcaneOrb { bonus_damage: i32 },
     /// Carries the Time Lock chain depth through delayed attack resolution.
     TimeLockFollowUp { depth: u8 },
+    /// Clinkz's Searing Arrows orb riding on an attack projectile.
+    SearingArrows { bonus_damage: i32, multishot: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -575,6 +577,14 @@ impl StateHash for HitEffect {
             HitEffect::TimeLockFollowUp { depth } => {
                 fnv.u8(0x73);
                 depth.state_hash(fnv);
+            }
+            HitEffect::SearingArrows {
+                bonus_damage,
+                multishot,
+            } => {
+                fnv.u8(0x74);
+                bonus_damage.state_hash(fnv);
+                multishot.state_hash(fnv);
             }
         }
     }

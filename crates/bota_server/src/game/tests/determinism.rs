@@ -73,6 +73,10 @@ impl Driver {
         match aim {
             Aim::Own => Target::None,
             Aim::Unit => self.unit(view).unwrap_or(Target::None),
+            Aim::Vector => Target::Vector {
+                start: self.near(me.pos, 900),
+                end: self.near(me.pos, 900),
+            },
             Aim::Point | Aim::Tree | Aim::Building => Target::Pos(self.near(me.pos, 900)),
         }
     }

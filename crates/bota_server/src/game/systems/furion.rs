@@ -168,7 +168,7 @@ impl World {
                 };
                 (to, side)
             }
-            Target::None => return false,
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
         };
 
         let d = &FURION_SPROUT;
@@ -444,7 +444,7 @@ impl World {
                 (pos, Some(ent))
             }
             Target::Pos(p) => (bota_core::clamp_to_map(p), None),
-            Target::None => return false,
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
         };
 
         let d = &FURION_WRATH_OF_NATURE;

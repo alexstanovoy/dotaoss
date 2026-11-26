@@ -777,8 +777,8 @@ impl World {
         }
     }
 
-    /// Ticks ability charge recovery for Zeus (L25 Heavenly Jump) and Lich (L20 Frost Shield, Death Charge).
-    pub(crate) fn tick_zeus_and_lich_charges(&mut self) {
+    /// Ticks imported ability charge rules for learned abilities that use the shared store.
+    pub(crate) fn tick_data_ability_charges(&mut self) {
         for idx in 0..self.seats.len() {
             let Some(e) = self.seats[idx].unit else {
                 continue;
@@ -786,6 +786,16 @@ impl World {
             self.tick_data_ability_charge(e, AbilityId::HEAVENLY_JUMP, ZUUS_HEAVENLY_JUMP);
             self.tick_data_ability_charge(e, AbilityId::FROST_SHIELD, LICH_FROST_SHIELD);
             self.tick_data_ability_charge(e, AbilityId::DEATH_CHARGE, LICH_DEATH_CHARGE);
+            self.tick_data_ability_charge(
+                e,
+                AbilityId::DEATH_PACT,
+                &bota_core::heroes::clinkz::data::CLINKZ_DEATH_PACT,
+            );
+            self.tick_data_ability_charge(
+                e,
+                AbilityId::ROCKET_FLARE,
+                &bota_core::heroes::rattletrap::data::RATTLETRAP_ROCKET_FLARE,
+            );
         }
     }
 

@@ -1398,6 +1398,33 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(AbilityId::TELEPORTATION, cast_teleportation),
     cast_targeted!(AbilityId::FORCE_OF_NATURE, cast_force_of_nature),
     cast_targeted!(AbilityId::WRATH_OF_NATURE, cast_wrath_of_nature),
+    cast_self!(AbilityId::STRAFE, cast_strafe),
+    cast_targeted!(AbilityId::SEARING_ARROWS, cast_searing_arrows),
+    cast_adjust!(AbilityId::DEATH_PACT, cast_death_pact),
+    (
+        AbilityId::BURNING_BARRAGE,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_burning_barrage(
+                    caster,
+                    level_of(world, caster, AbilityId::BURNING_BARRAGE),
+                    target,
+                ))
+            },
+            on_during: World::burning_barrage_holds,
+            on_cancel: World::burning_barrage_ends,
+            on_complete: World::burning_barrage_ends,
+        },
+    ),
+    cast_targeted!(AbilityId::BURNING_ARMY, cast_burning_army),
+    cast_self!(AbilityId::SKELETON_WALK, cast_skeleton_walk),
+    cast_self!(AbilityId::BATTERY_ASSAULT, cast_battery_assault),
+    cast_self!(AbilityId::POWER_COGS, cast_power_cogs),
+    cast_adjust!(AbilityId::ROCKET_FLARE, cast_rocket_flare),
+    cast_self!(no_level: AbilityId::OVERCLOCKING, cast_overclocking),
+    cast_self!(no_level: AbilityId::JETPACK, cast_jetpack),
+    cast_targeted!(AbilityId::HOOKSHOT, cast_hookshot),
+    cast_self!(no_level: AbilityId::JETPACK_TOGGLE, cast_jetpack_toggle),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

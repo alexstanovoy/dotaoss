@@ -410,7 +410,7 @@ pub fn decide(
     }
     match aim {
         Aim::Own => Press::Send(order_for(slot, Target::None)),
-        Aim::Point | Aim::Unit | Aim::Tree | Aim::Building => Press::Aim(slot),
+        Aim::Point | Aim::Unit | Aim::Tree | Aim::Building | Aim::Vector => Press::Aim(slot),
     }
 }
 

@@ -311,25 +311,7 @@ fn install_actions(
                         if ability.owner() != id {
                             return Err(vm.error("ability belongs to another unit"));
                         }
-                        let target = match name {
-                            "Action_UseAbilityOnEntity" => Target::Unit(
-                                state
-                                    .id(vm.arg(args, 2))
-                                    .ok_or_else(|| vm.error("unit handle expected"))?,
-                            ),
-                            "Action_UseAbilityOnTree" => {
-                                let tree = super::api::globals::exact_integer(vm, args, 2)?;
-                                let point = usize::try_from(tree)
-                                    .ok()
-                                    .and_then(|tree| trees::position(&state, tree))
-                                    .ok_or_else(|| vm.error("unknown tree identity"))?;
-                                Target::Pos(point)
-                            }
-                            "Action_UseAbilityOnLocation" => {
-                                Target::Pos(vector::position(vm, vm.arg(args, 2))?)
-                            }
-                            _ => Target::None,
-                        };
+                        let target = ability_action_target(vm, &state, args, name, ability)?;
                         ability
                             .order(target)
                             .ok_or_else(|| vm.error("ability has no cast slot"))?
@@ -369,6 +351,50 @@ fn install_actions(
         )?;
     }
     Ok(())
+}
+
+fn ability_action_target(
+    vm: &mut Vm,
+    state: &State,
+    args: Args,
+    name: &str,
+    ability: abilities::Identity,
+) -> Result<Target, LuaError> {
+    let target = match name {
+        "Action_UseAbilityOnEntity" => Target::Unit(
+            state
+                .id(vm.arg(args, 2))
+                .ok_or_else(|| vm.error("unit handle expected"))?,
+        ),
+        "Action_UseAbilityOnTree" => {
+            let tree = globals::exact_integer(vm, args, 2)?;
+            let point = usize::try_from(tree)
+                .ok()
+                .and_then(|tree| trees::position(state, tree))
+                .ok_or_else(|| vm.error("unknown tree identity"))?;
+            Target::Pos(point)
+        }
+        "Action_UseAbilityOnLocation" => Target::Pos(vector::position(vm, vm.arg(args, 2))?),
+        _ => Target::None,
+    };
+    let endpoint = vm.arg(args, 3);
+    if matches!(endpoint, Value::Nil)
+        || !matches!(ability, abilities::Identity::Ability { id, .. }
+            if bota_core::ability_def(id).is_some_and(|def| def.aim == bota_proto::Aim::Vector))
+    {
+        return Ok(target);
+    }
+    match target {
+        Target::Pos(start) if name == "Action_UseAbilityOnLocation" => Ok(Target::Vector {
+            start,
+            end: vector::position(vm, endpoint)?,
+        }),
+        Target::Unit(unit) => Ok(Target::VectorUnit {
+            unit,
+            end: vector::position(vm, endpoint)?,
+        }),
+        _ => Ok(target),
+    }
 }
 
 fn install_bot_state(lua: &mut Lua, methods: TableId, state: Shared) -> Result<(), BindingError> {

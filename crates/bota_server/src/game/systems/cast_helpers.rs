@@ -40,8 +40,14 @@ impl World {
         range_override: Option<i32>,
         allow_invulnerable: bool,
     ) -> Option<UnitCast> {
-        let Target::Unit(id) = target else {
-            return None;
+        let id = match target {
+            Target::Unit(id) => id,
+            Target::VectorUnit { unit, .. }
+                if ability_def(ability).is_some_and(|def| def.aim == bota_proto::Aim::Vector) =>
+            {
+                unit
+            }
+            _ => return None,
         };
         let on = self.of_wire(id).filter(|&u| self.alive(u))?;
         if !self.alive(caster) {
@@ -71,7 +77,8 @@ impl World {
         }
         let special_own = self.can_frostbite_own_clone(caster, ability, on)
             || self.can_target_own_ice_spire(caster, ability, on)
-            || self.can_target_nether_ward(caster, ability, on);
+            || self.can_target_nether_ward(caster, ability, on)
+            || (ability == AbilityId::DEATH_PACT && own && self.is_skeleton_archer(on));
         if !special_own
             && ((def.at_an_enemy && own)
                 || !def.targets.takes(target_kind, own)
@@ -192,7 +199,7 @@ impl World {
                 }
                 Some((from, to, side))
             }
-            Target::None => None,
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => None,
         }
     }
 

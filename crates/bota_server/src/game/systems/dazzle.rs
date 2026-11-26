@@ -641,7 +641,7 @@ impl World {
                 Some(p) => p,
                 None => return false,
             },
-            Target::None => return false,
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
         };
         if !self.alive(caster) || self.is_in_nothl_projection(caster) {
             return false;

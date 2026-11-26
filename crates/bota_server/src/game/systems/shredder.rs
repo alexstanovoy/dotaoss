@@ -376,7 +376,7 @@ impl World {
         let aim = match target {
             Target::Pos(p) => Some(p),
             Target::Unit(id) => self.of_wire(id).and_then(|u| self.pos(u)),
-            Target::None => None,
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => None,
         };
         let Some((origin, aim)) = self
             .alive(caster)

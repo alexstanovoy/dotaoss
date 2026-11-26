@@ -57,6 +57,9 @@ impl World {
     /// `32u` ranged, `48u` neutral) and collision-radius sum for all other pairs.
     #[inline]
     pub(crate) fn pair_separation(&self, mover: Entity, body: &Body) -> Fixed {
+        if self.owns_power_cog(mover, body.entity) {
+            return Fixed::ZERO;
+        }
         let Some(hull) = self.hull.get(mover) else {
             return body.radius;
         };
@@ -163,6 +166,7 @@ impl World {
                 if other.entity == one.entity
                     || self.phased(other.entity)
                     || self.is_cart_passenger(other.entity)
+                    || self.owns_power_cog(one.entity, other.entity)
                 {
                     return;
                 }

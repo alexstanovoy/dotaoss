@@ -962,3 +962,10 @@ field Order::ToggleAuto 0 slot: AbilitySlot
 field HeroUpgrades 2 moon_shard: bool
 variant Order 22 ConsumeEdda {}
 field Order::ConsumeEdda 0 slot: AbilitySlot
+variant Aim 5 Vector
+variant Target 3 Vector {}
+field Target::Vector 0 start: Vec2
+field Target::Vector 1 end: Vec2
+variant Target 4 VectorUnit {}
+field Target::VectorUnit 0 unit: EntityId
+field Target::VectorUnit 1 end: Vec2

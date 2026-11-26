@@ -363,6 +363,12 @@ world_tables! {
         /// Active Nature's Prophet Wrath of Nature bounce chains.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub furion: crate::game::FurionState = crate::game::FurionState::default();
+        /// Active Death Pact health, Skeleton Walk fades, Burning Barrage and Burning Army.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub clinkz: crate::game::ClinkzState = crate::game::ClinkzState::default();
+        /// Active Clockwerk Battery Assault, Power Cogs, Rocket Flares, and Hookshots.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub rattletrap: crate::game::RattletrapState = crate::game::RattletrapState::default();
     }
 
     body {
@@ -1014,6 +1020,8 @@ impl World {
         self.teardown_shadow_demon(entity, full);
         self.teardown_faceless_void(entity, full);
         self.teardown_furion(entity, full);
+        self.teardown_clinkz(entity, full);
+        self.teardown_rattletrap(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1579,7 +1587,7 @@ impl World {
         self.tick_luna();
         self.tick_wraith_king();
         self.tick_juggernaut();
-        self.tick_zeus_and_lich_charges();
+        self.tick_data_ability_charges();
         self.tick_phantom_assassin();
         self.tick_shadow_shaman();
         self.tick_mars();
@@ -1637,6 +1645,8 @@ impl World {
         self.tick_shadow_demon();
         self.tick_faceless_void();
         self.tick_furion();
+        self.tick_clinkz();
+        self.tick_rattletrap();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1741,6 +1751,9 @@ impl World {
             viper: &self.viper,
             od_mana_steals: &self.obsidian_destroyer.mana_steals,
             weaver: &self.weaver,
+            clinkz: &self.clinkz,
+            rattletrap: &self.rattletrap,
+            transform: &self.transform,
             stats: &mut self.stats,
             health: &mut self.health,
             mana: &mut self.mana,
@@ -1752,6 +1765,9 @@ impl World {
             wtf: self.wtf,
         });
         for s in &self.timed_summons.0 {
+            let archer_range = (s.ability == bota_proto::AbilityId::SKELETON_WALK)
+                .then(|| self.stats.get(s.owner).map(|stats| stats.attack_range))
+                .flatten();
             if s.fixed_hits.is_some_and(|h| h > 0)
                 && only.is_none_or(|one| one == s.entity)
                 && let Some(st) = self.stats.get_mut(s.entity)
@@ -1760,6 +1776,10 @@ impl World {
                     st.hit_count = Some(bota_core::HitCount::pips(false));
                 }
                 st.hp_regen = bota_proto::Fixed::ZERO;
+                if let Some(range) = archer_range {
+                    st.attack_range = range;
+                    st.acquisition = range;
+                }
             }
         }
     }
@@ -2184,6 +2204,7 @@ impl World {
         let mut carapace_triggers = Vec::new();
         let mut objurgation_scepter_triggers = Vec::new();
         let cx = HitCx {
+            timed_summons: &self.timed_summons,
             abilities: &mut self.abilities,
             blocks: &mut blocks,
             aeon_triggers: &mut aeon_triggers,

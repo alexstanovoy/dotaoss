@@ -45,6 +45,7 @@ impl World {
                 let at = self.pos(building)?;
                 (building, at)
             }
+            Target::Vector { .. } | Target::VectorUnit { .. } => return None,
             Target::None => {
                 let from = self.pos(user)?;
                 if !bota_core::may_scroll_to_fountain(from, fountain) {

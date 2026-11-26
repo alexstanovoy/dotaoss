@@ -290,6 +290,7 @@ impl World {
                             view.range = self.ability_cast_range(hero, held.id, held.level, false);
                         }
                         view.max_level = book.max_level(held.id);
+
                         view
                     })
                     .collect()
@@ -884,59 +885,26 @@ impl World {
             hero: self.hero.get(entity).copied(),
             owner: self.owner.get(entity).copied(),
             level: self.level.get(entity).map_or(0, |l| l.0),
-            abilities: self.abilities.get(entity).map_or_else(Vec::new, |book| {
-                let level = self.level.get(entity).map_or(0, |held| held.0);
-                let upgrades = if seat.is_some() && own_side {
+            abilities: self.ability_views(
+                entity,
+                own_side.then(|| self.level.get(entity).map_or(0, |held| held.0)),
+                mana_rate,
+                if seat.is_some() && own_side {
                     self.effective_upgrades_of(entity)
                 } else {
                     bota_proto::HeroUpgrades::default()
-                };
-                self.visible_ability_slots(entity, book)
-                    .into_iter()
-                    .map(|(slot, _)| {
-                        let ability = self.contextual_ability(entity, book, slot).1;
-                        let on =
-                            self.ability_on(entity, ability.id) || (own_side && ability.auto_cast);
-                        let mut view = ability_view(
-                            ability,
-                            on,
-                            book.can_raise(slot, level),
-                            mana_rate,
-                            upgrades,
-                        );
-                        view.max_level = book.max_level(ability.id);
-                        if ability.id == bota_proto::AbilityId::ARCANE_ORB {
-                            view.range = stats.attack_range.to_int();
-                        }
-                        if own_side {
-                            if let Some(def) = bota_core::ability_def(ability.id) {
-                                view.cooldown_left = self.cast_wait(entity, *ability, def);
-                            }
-                            view.mana_cost =
-                                self.ability_mana_cost(entity, ability.id, ability.level);
-                            if ability.id == AbilityId::DEAD_SHOT {
-                                view.range = self.ability_cast_range(
-                                    entity,
-                                    ability.id,
-                                    ability.level,
-                                    false,
-                                );
-                            }
-                            if ability.level == 5 && book.edda_level(ability.id) != 0 {
-                                view.range = self.ability_cast_range(
-                                    entity,
-                                    ability.id,
-                                    ability.level,
-                                    false,
-                                );
-                            }
-                        }
-                        view
-                    })
-                    .collect()
-            }),
+                },
+            ),
             items: bag.map_or_else(Vec::new, |bag| {
-                item_views(bag, mana_rate, clocks, self.tick)
+                let mut items = item_views(bag, mana_rate, clocks, self.tick);
+                if own_side && self.can_consume_chainmail(entity) {
+                    for item in items.iter_mut().flatten() {
+                        if item.id == bota_proto::ItemId::CHAINMAIL {
+                            item.aim = Some(bota_proto::Aim::Unit);
+                        }
+                    }
+                }
+                items
             }),
             effects: self.effects_on(viewer, entity),
             town_portal: bag
@@ -1269,7 +1237,9 @@ impl World {
         }
         if matches!(
             held.id,
-            AbilityId::TIME_WALK_REVERSE | AbilityId::CURSE_OF_THE_FOREST
+            AbilityId::TIME_WALK_REVERSE
+                | AbilityId::CURSE_OF_THE_FOREST
+                | AbilityId::JETPACK_TOGGLE
         ) {
             return false;
         }
@@ -1292,6 +1262,46 @@ impl World {
             return false;
         }
         true
+    }
+
+    fn ability_views(
+        &self,
+        entity: Entity,
+        level: Option<u8>,
+        mana_rate: i32,
+        upgrades: bota_proto::HeroUpgrades,
+    ) -> Vec<AbilityView> {
+        let Some(book) = self.abilities.get(entity) else {
+            return Vec::new();
+        };
+        let shown = self.visible_ability_slots(entity, book);
+        shown
+            .into_iter()
+            .map(|(index, _)| {
+                let (_, ability) = self.contextual_ability(entity, book, index);
+                let on =
+                    self.ability_on(entity, ability.id) || (level.is_some() && ability.auto_cast);
+                let learnable = level.is_some_and(|level| book.can_raise(index, level));
+                let mut view = ability_view(ability, on, learnable, mana_rate, upgrades);
+                view.max_level = book.max_level(ability.id);
+                if ability.id == AbilityId::ARCANE_ORB {
+                    view.range = self.ability_cast_range(entity, ability.id, ability.level, false);
+                }
+                if level.is_some() {
+                    if let Some(def) = bota_core::ability_def(ability.id) {
+                        view.cooldown_left = self.cast_wait(entity, *ability, def);
+                    }
+                    view.mana_cost = self.ability_mana_cost(entity, ability.id, ability.level);
+                    if ability.id == AbilityId::DEAD_SHOT
+                        || (ability.level == 5 && book.edda_level(ability.id) != 0)
+                    {
+                        view.range =
+                            self.ability_cast_range(entity, ability.id, ability.level, false);
+                    }
+                }
+                view
+            })
+            .collect()
     }
 
     pub(crate) fn visible_ability_slots<'a>(
@@ -1320,11 +1330,22 @@ impl World {
         for _ in 0..shown.len().saturating_sub(cap) {
             if let Some(pos) = shown.iter().rposition(|(_, a)| {
                 a.id == AbilityId::SIDE_GUNNER
-                    || crate::game::is_conditional_linked_slot(a.id)
+                    || (crate::game::is_conditional_linked_slot(a.id)
+                        && crate::game::ability_draft::ad_cancelled_parent(a.id).is_none())
                     || (bota_core::is_hero_innate(a.id)
                         && bota_core::ability_def(a.id).is_none_or(|d| d.passive))
             }) {
                 shown.remove(pos);
+            } else if let Some((cancel, parent)) =
+                shown.iter().enumerate().find_map(|(at, (_, held))| {
+                    crate::game::ability_draft::ad_cancelled_parent(held.id)
+                        .map(|parent| (at, parent))
+                })
+            {
+                let replacement = shown.remove(cancel);
+                if let Some(parent) = shown.iter_mut().find(|(_, held)| held.id == parent) {
+                    *parent = replacement;
+                }
             } else if self.drafted_kits.enabled
                 && matches!(
                     shown.last().map(|(_, a)| a.id),
@@ -1395,8 +1416,13 @@ impl World {
             shown.iter().position(|&(at, held)| {
                 at == index
                     || (casting
-                        && held.id == AbilityId::TIME_WALK
-                        && book.slots[index].id == AbilityId::TIME_WALK_REVERSE)
+                        && book.slot(index).is_some_and(|action| {
+                            matches!(
+                                (held.id, action.id),
+                                (AbilityId::TIME_WALK, AbilityId::TIME_WALK_REVERSE)
+                                    | (AbilityId::JETPACK, AbilityId::JETPACK_TOGGLE)
+                            )
+                        }))
             })?
         };
         *slot = AbilitySlot(u8::try_from(mapped).ok()?);
@@ -1411,6 +1437,17 @@ impl World {
         index: usize,
     ) -> (usize, &'a crate::game::AbilityState) {
         let original = &book.slots[index];
+        if original.id == AbilityId::JETPACK
+            && self.drafted_kits.enabled
+            && self.wears_effect(entity, bota_proto::EffectId::JETPACK)
+            && let Some(toggle) = book
+                .slots
+                .iter()
+                .enumerate()
+                .find(|(_, slot)| slot.id == AbilityId::JETPACK_TOGGLE && slot.level > 0)
+        {
+            return toggle;
+        }
         if self.drafted_kits.enabled
             && original.id == AbilityId::TIME_WALK
             && self.has_scepter(entity)
@@ -1698,6 +1735,9 @@ impl World {
     /// Whether an entity has a toggle switched on right now: it wears a
     /// modifier it put on itself with that ability.
     fn ability_on(&self, entity: Entity, id: bota_proto::AbilityId) -> bool {
+        if id == AbilityId::JETPACK_TOGGLE {
+            return self.jetpack_flying(entity);
+        }
         if id == bota_proto::AbilityId::ARCTIC_BURN {
             return self.ability_is_toggle(entity, id) && self.is_arctic_burn_active(entity);
         }

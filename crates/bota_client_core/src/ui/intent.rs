@@ -289,6 +289,12 @@ impl App {
             Press::Aim(slot) => {
                 self.clear_cursor();
                 self.aiming = Some(slot);
+                if let Slot::Ability(at) = slot {
+                    self.aimed_ability = self
+                        .slot_unit()
+                        .and_then(|unit| unit.abilities.get(usize::from(at)))
+                        .map(|ability| ability.id);
+                }
             }
             Press::Nothing => {}
         }
@@ -315,19 +321,47 @@ impl App {
             return;
         }
         let target = match self.aim_in(slot) {
-            // A tree and a landing spot are both named by the ground under
-            // the cursor; which one was meant is the server's to settle.
+            Some(Aim::Vector) => {
+                let end = world_vec(at);
+                match self.vector_start {
+                    Some(Target::Pos(start)) => Target::Vector { start, end },
+                    Some(Target::Unit(unit)) => Target::VectorUnit { unit, end },
+                    _ => {
+                        self.vector_start = self.vector_start_at(slot, end, unit);
+                        return;
+                    }
+                }
+            }
             Some(Aim::Point | Aim::Tree | Aim::Building) => Target::Pos(world_vec(at)),
-            // One's own hero is a target like any other here: a salve is
-            // drunk by clicking the one drinking it.
             Some(Aim::Unit) => match unit {
                 Some(id) => Target::Unit(id),
                 None => return,
             },
             Some(Aim::Own) | None => Target::None,
         };
+        let displaced = matches!(slot, Slot::Ability(at)
+            if self.slot_unit().and_then(|unit| unit.abilities.get(usize::from(at))).map(|ability| ability.id) != self.aimed_ability);
         self.clear_cursor();
-        self.send_slot_order(slot, order_for(slot, target));
+        if !displaced {
+            self.send_slot_order(slot, order_for(slot, target));
+        }
+    }
+
+    fn vector_start_at(
+        &self,
+        slot: Slot,
+        at: bota_proto::Vec2,
+        unit: Option<EntityId>,
+    ) -> Option<Target> {
+        if let Slot::Ability(slot) = slot
+            && let Some(held) = self.slot_unit()?.abilities.get(usize::from(slot))
+            && let Some(def) = bota_core::ability_def(held.id)
+            && let Some(data) = bota_core::ability_data(def.key)
+            && data.behavior.has(bota_core::Behavior::UNIT_TARGET)
+        {
+            return unit.map(Target::Unit);
+        }
+        Some(Target::Pos(at))
     }
 
     /// An armed attack-move click. A unit the front end found takes the

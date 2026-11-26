@@ -188,7 +188,7 @@ impl World {
 
     /// The living unit a cast is aimed at.
     pub(super) fn unit_aimed_at(&self, target: Target) -> Option<Entity> {
-        let Target::Unit(id) = target else {
+        let (Target::Unit(id) | Target::VectorUnit { unit: id, .. }) = target else {
             return None;
         };
         self.of_wire(id).filter(|on| self.alive(*on))

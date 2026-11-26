@@ -19,6 +19,80 @@ pub(crate) struct HeroTestFixture {
 }
 
 impl HeroTestFixture {
+    pub fn draft(
+        hero_id: HeroId,
+        basics: [bota_proto::AbilityId; 3],
+        ultimate: bota_proto::AbilityId,
+    ) -> Self {
+        use bota_proto::{AbilityId as Ab, DraftedKit, Pick};
+        let config = super::ability_draft::ad_match_config(
+            vec![
+                Pick {
+                    slot: SlotId(0),
+                    team: Team::Radiant,
+                    hero: hero_id,
+                },
+                Pick {
+                    slot: SlotId(1),
+                    team: Team::Dire,
+                    hero: HeroId::LION,
+                },
+            ],
+            true,
+        );
+        let kits = [
+            DraftedKit::from_picks(SlotId(0), basics, ultimate),
+            DraftedKit::from_picks(
+                SlotId(1),
+                [Ab::EARTH_SPIKE, Ab::HEX, Ab::MANA_DRAIN],
+                Ab::FINGER_OF_DEATH,
+            ),
+        ];
+        let mut world = World::new_ability_draft(&config, &kits).expect("draft match");
+        let hero = world.seats[0].unit.expect("drafting hero");
+        let foe = world.seats[1].unit.expect("opponent");
+        let mid = Vec2::from_ints(9000, 9000);
+        world.transform.get_mut(hero).expect("hero transform").pos = mid;
+        world.transform.get_mut(foe).expect("foe transform").pos = mid + Vec2::from_ints(900, 0);
+        world.set_order(hero, crate::game::UnitOrder::Stand);
+        world.set_order(foe, crate::game::UnitOrder::Stand);
+        world.all_vision = true;
+        world.refresh_stats();
+        world.refresh_sight();
+        Self {
+            world,
+            hero,
+            foe,
+            mid,
+        }
+    }
+
+    pub fn draft_slot(&self, id: bota_proto::AbilityId) -> u8 {
+        self.world
+            .view(Team::Radiant)
+            .unit(wire_id(self.hero))
+            .expect("own unit")
+            .abilities
+            .iter()
+            .position(|ability| ability.id == id)
+            .expect("visible ability") as u8
+    }
+
+    pub fn draft_order(&mut self, order: Order) {
+        self.world.advance_checked(&[Command {
+            slot: SlotId(0),
+            unit: None,
+            order,
+            queue: false,
+            seq: 0,
+        }]);
+        assert!(
+            self.world.refused.is_empty(),
+            "{order:?}: {:?}",
+            self.world.refused
+        );
+    }
+
     pub fn new(hero_id: HeroId, enemy_offset: i32) -> Self {
         let mut world = World::new();
         world.all_vision = true;
@@ -466,6 +540,10 @@ fn all_heroes_invariants() {
                     Target::Pos(fog.mid)
                 }
                 bota_proto::Aim::Unit => continue,
+                bota_proto::Aim::Vector => Target::Vector {
+                    start: fog.mid,
+                    end: fog.mid,
+                },
             };
             let order = Order::Cast {
                 slot: AbilitySlot(i as u8),
@@ -502,6 +580,10 @@ fn all_heroes_invariants() {
                         Target::Pos(foe_pos)
                     }
                     bota_proto::Aim::Unit => Target::Unit(wire_id(foe)),
+                    bota_proto::Aim::Vector => Target::Vector {
+                        start: foe_pos,
+                        end: foe_pos + Vec2::from_ints(100, 0),
+                    },
                 };
                 let order = Order::Cast {
                     slot: AbilitySlot(i as u8),

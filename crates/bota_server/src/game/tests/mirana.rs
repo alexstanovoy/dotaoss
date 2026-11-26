@@ -350,7 +350,7 @@ fn mirana_moonlight_shadow_global_invis_fade_refade_talents_and_reset() {
     );
 
     // Breaking invisibility resets fade timer, then re-fades while duration remains.
-    f.world.reveal(f.hero);
+    f.world.reveal(f.hero, false);
     assert!(
         !stats_of(&f.world, f.hero).hides,
         "Attacking/casting must break Moonlight Shadow invisibility"

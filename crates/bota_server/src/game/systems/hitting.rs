@@ -95,6 +95,7 @@ pub struct HitCx<'a> {
     /// Where a blow that was felt is left for whatever answers to it.
     pub landed: &'a mut VecDeque<Landed>,
     pub transform: &'a Table<Transform>,
+    pub timed_summons: &'a crate::game::TimedSummons,
     pub team: &'a Table<Team>,
     pub owner: &'a Table<bota_proto::SlotId>,
     /// Armor and resistance.
@@ -244,6 +245,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         hits,
         landed,
         transform,
+        timed_summons,
         team,
         owner,
         stats,
@@ -622,7 +624,19 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         // a part of one as one.
         let (lost, applied, stolen, raw_taken) = match (stat.hit_count, blow.striker) {
             (Some(count), Some(striker)) => {
-                let lost = bite_share(hp, count.taken(striker, stat.max_hp), spared);
+                let owner_launch = blow.source.is_some_and(|source| {
+                    modifiers.get(blow.target).is_some_and(|mods| {
+                        mods.active().any(|held| {
+                            held.source == Some(source)
+                                && held.kind.effect_id() == bota_proto::EffectId::POWER_COG
+                        })
+                    })
+                });
+                let lost = if owner_launch {
+                    Fixed::ZERO
+                } else {
+                    bite_share(hp, count.taken(striker, stat.max_hp), spared)
+                };
                 let point = i64::from(Fixed::ONE.raw);
                 let applied = ((i64::from(lost.raw) + point - 1) >> Fixed::FRAC_BITS) as i32;
                 (lost, applied, 0, applied)
@@ -731,8 +745,16 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                     illusion.get(blow.target).is_some(),
                     blocked_off,
                 );
+                let shred_source = blow.source.map(|source| {
+                    timed_summons
+                        .iter()
+                        .find(|s| {
+                            s.entity == source && s.ability == bota_proto::AbilityId::SKELETON_WALK
+                        })
+                        .map_or(source, |summon| summon.owner)
+                });
                 let (taken, stolen) = damage_taken::<AMPLIFIED>(
-                    blow,
+                    (blow, shred_source),
                     &stat,
                     modifiers.get_mut(blow.target),
                     guard,
@@ -1226,7 +1248,7 @@ fn soak_mana_shield<const AMPLIFIED: bool>(
 /// alone takes off or adds.
 #[allow(clippy::too_many_arguments)]
 fn damage_taken<const AMPLIFIED: bool>(
-    blow: Hit,
+    (blow, shred_source): (Hit, Option<Entity>),
     stat: &Stats,
     on_it: Option<&mut Modifiers>,
     guard: MagicGuard<'_>,
@@ -1256,7 +1278,34 @@ fn damage_taken<const AMPLIFIED: bool>(
     } else {
         stat.armor
     };
-    let mut taken = mitigate(amount, blow.kind, effective_armor, stat.magic_resist_bp);
+    let mut armor = effective_armor;
+    if blow.attack
+        && blow.kind == DamageKind::Physical
+        && armor > Fixed::ZERO
+        && shred_source.is_some()
+        && let Some(mods) = on_it.as_deref()
+    {
+        let shred_pct: u16 = mods
+            .active()
+            .filter(|held| held.source == shred_source)
+            .filter_map(|h| match h.kind {
+                ModifierKind::Stacks {
+                    effect: bota_proto::EffectId::CLINKZ_INFERNAL_SHRED,
+                    stacks,
+                    ..
+                } => Some(stacks),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
+        if shred_pct > 0 {
+            let keep = i64::from(100_i32.saturating_sub(i32::from(shred_pct.min(100))));
+            armor = Fixed {
+                raw: (i64::from(armor.raw) * keep / 100) as i32,
+            };
+        }
+    }
+    let mut taken = mitigate(amount, blow.kind, armor, stat.magic_resist_bp);
     if stat.glyph {
         taken = 0;
     } else if protected {
@@ -1853,6 +1902,7 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modif
         HitEffect::None
         | HitEffect::Dismember
         | HitEffect::FountainDamage { .. }
+        | HitEffect::SearingArrows { .. }
         | HitEffect::TimeLockFollowUp { .. }
         | HitEffect::ArcaneOrb { .. }
         | HitEffect::GlaivesOfWisdom { .. }

@@ -1101,7 +1101,9 @@ impl World {
                 }
                 Ok(mark)
             }
-            Target::Pos(_) => Err(RejectReason::WrongTargetKind),
+            Target::Pos(_) | Target::Vector { .. } | Target::VectorUnit { .. } => {
+                Err(RejectReason::WrongTargetKind)
+            }
         }
     }
 }

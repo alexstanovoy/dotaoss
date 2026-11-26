@@ -4,13 +4,16 @@ use core::fmt;
 
 use bota_core::{
     HERO_COUNT, HEROES, ability_def, draftable_kit, hero_def, hero_talent_keys, is_hero_innate,
-    is_linked_sub_ability, linked_sub_abilities, map_of, rules,
+    is_linked_sub_ability, linked_sub_abilities, map_of, rules, scepter_granted_ability,
+    shard_granted_ability,
 };
 use bota_proto::{
     AD_BASIC_QUOTA, AD_DRAFT_ROUNDS, AbilityDraftPool, AbilityDraftSnapshot, AbilityId,
     DraftAbilitySlot, DraftChoice, DraftHeroSlot, DraftPickEvent, DraftedKit, HeroId,
     MAX_AD_KIT_ABILITIES, MAX_SEATS, Pick, SeatDraftState, SlotId, Team,
 };
+
+use bota_proto::game_limits::MAX_ABILITY_SLOTS;
 
 use crate::engine::{Entity, Fnv, StateHash};
 use crate::game::{
@@ -123,6 +126,8 @@ pub enum DraftError {
     BasicQuotaFull { slot: SlotId },
     /// The seat has already drafted its 1 ultimate ability.
     UltimateQuotaFull { slot: SlotId },
+    /// The pick would overflow the projected active ability bar.
+    AbilitySlotBudget { slot: SlotId },
 }
 
 impl fmt::Display for DraftError {
@@ -165,6 +170,11 @@ impl fmt::Display for DraftError {
             Self::UltimateQuotaFull { slot } => {
                 write!(f, "seat {} already drafted an ultimate ability", slot.0)
             }
+            Self::AbilitySlotBudget { slot } => write!(
+                f,
+                "seat {}'s pick leaves no completion within {MAX_ABILITY_SLOTS} active ability slots",
+                slot.0
+            ),
         }
     }
 }
@@ -188,6 +198,8 @@ pub enum DraftKitError {
     InvalidAbility { slot: SlotId, ability: AbilityId },
     /// A kit contained the same [`AbilityId`] more than once.
     DuplicateAbility { slot: SlotId, ability: AbilityId },
+    /// The expanded kit exceeds the projected active ability bar.
+    AbilitySlotBudget { slot: SlotId, count: usize },
 }
 
 impl fmt::Display for DraftKitError {
@@ -209,6 +221,11 @@ impl fmt::Display for DraftKitError {
             Self::TooManyAbilities { slot, count } => write!(
                 f,
                 "drafted kit for seat {} has {count} abilities (max {MAX_AD_KIT_ABILITIES})",
+                slot.0
+            ),
+            Self::AbilitySlotBudget { slot, count } => write!(
+                f,
+                "drafted kit for seat {} has {count} active ability slots (max {MAX_ABILITY_SLOTS})",
                 slot.0
             ),
             Self::InvalidAbility { slot, ability } => write!(
@@ -233,6 +250,8 @@ pub struct AbilityDraftSession {
     cfg: AbilityDraftConfig,
     pool: AbilityDraftPool,
     seats: Vec<SeatDraftState>,
+    /// A full legal allocation of the choices available to each seat.
+    completion: Vec<SeatDraftState>,
     base_order: Vec<SlotId>,
     turn_cursor: usize,
     ticks_remaining: u32,
@@ -338,7 +357,7 @@ impl AbilityDraftSession {
             }
         }
 
-        let seat_states = sorted_seats
+        let seat_states: Vec<_> = sorted_seats
             .into_iter()
             .map(|(slot, team)| SeatDraftState {
                 slot,
@@ -349,6 +368,22 @@ impl AbilityDraftSession {
             })
             .collect();
 
+        // Each body with its own spells provides a legal starting allocation.
+        let completion = seat_states
+            .iter()
+            .zip(&heroes)
+            .map(|(seat, entry)| {
+                let kit = draftable_kit(entry.hero).expect("draftable body");
+                let reserved = SeatDraftState {
+                    hero: Some(entry.hero),
+                    basics: kit.basics.to_vec(),
+                    ultimate: Some(kit.ultimate),
+                    ..seat.clone()
+                };
+                assert!(draft_slot_count(&reserved) <= MAX_ABILITY_SLOTS);
+                reserved
+            })
+            .collect();
         Ok(Self {
             cfg: AbilityDraftConfig {
                 seat_count: seats.len() as u8,
@@ -356,6 +391,7 @@ impl AbilityDraftSession {
             },
             pool: AbilityDraftPool { heroes, abilities },
             seats: seat_states,
+            completion,
             base_order,
             turn_cursor: 0,
             ticks_remaining: cfg.pick_timeout_ticks,
@@ -505,6 +541,7 @@ impl AbilityDraftSession {
                 if self.seats[seat_idx].hero.is_some() {
                     return Err(DraftError::HeroQuotaFull { slot });
                 }
+                self.reserve_slot_budget(seat_idx, choice, false)?;
                 self.pool.heroes[hero_idx].taken_by = Some(slot);
                 self.seats[seat_idx].hero = Some(hero);
             }
@@ -523,12 +560,14 @@ impl AbilityDraftSession {
                     if self.seats[seat_idx].ultimate.is_some() {
                         return Err(DraftError::UltimateQuotaFull { slot });
                     }
+                    self.reserve_slot_budget(seat_idx, choice, true)?;
                     self.pool.abilities[ab_idx].taken_by = Some(slot);
                     self.seats[seat_idx].ultimate = Some(ability);
                 } else {
                     if self.seats[seat_idx].basics.len() >= usize::from(AD_BASIC_QUOTA) {
                         return Err(DraftError::BasicQuotaFull { slot });
                     }
+                    self.reserve_slot_budget(seat_idx, choice, false)?;
                     self.pool.abilities[ab_idx].taken_by = Some(slot);
                     self.seats[seat_idx].basics.push(ability);
                 }
@@ -551,17 +590,99 @@ impl AbilityDraftSession {
         Ok(event)
     }
 
+    fn reserve_slot_budget(
+        &mut self,
+        seat: usize,
+        choice: DraftChoice,
+        ultimate: bool,
+    ) -> Result<(), DraftError> {
+        if has_draft_pick(&self.completion[seat], choice) {
+            return Ok(());
+        }
+        let Some(completion) = self.plan_completion(seat, choice, ultimate) else {
+            return Err(DraftError::AbilitySlotBudget {
+                slot: self.seats[seat].slot,
+            });
+        };
+        self.completion = completion;
+        Ok(())
+    }
+
+    fn plan_completion(
+        &self,
+        seat: usize,
+        choice: DraftChoice,
+        ultimate: bool,
+    ) -> Option<Vec<SeatDraftState>> {
+        let mut plan = self.seats.clone();
+        assign_draft_pick(&mut plan[seat], choice, ultimate);
+        if draft_slot_count(&plan[seat]) > MAX_ABILITY_SLOTS {
+            return None;
+        }
+        let mut heroes: Vec<_> = self
+            .pool
+            .heroes
+            .iter()
+            .filter_map(|entry| {
+                (entry.taken_by.is_none() && choice != DraftChoice::Hero(entry.hero))
+                    .then_some(entry.hero)
+            })
+            .collect();
+        let available = |ultimate| {
+            self.pool
+                .abilities
+                .iter()
+                .filter_map(|entry| {
+                    (entry.is_ultimate == ultimate
+                        && entry.taken_by.is_none()
+                        && choice != DraftChoice::Ability(entry.ability))
+                    .then_some(entry.ability)
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut ultimates = available(true);
+        let mut basics = available(false);
+        let mut order: Vec<_> = (0..plan.len()).collect();
+
+        // Seats closest to the limit get the first choice of inexpensive spells and bodies.
+        order.sort_by_key(|&at| std::cmp::Reverse(draft_slot_count(&plan[at])));
+        for at in order {
+            let seat = &mut plan[at];
+            if seat.hero.is_none() {
+                let abilities = draft_abilities(seat);
+                let pick = heroes
+                    .iter()
+                    .copied()
+                    .enumerate()
+                    .min_by_key(|&(_, hero)| active_slot_count(Some(hero), &abilities))?
+                    .0;
+                seat.hero = Some(heroes.remove(pick));
+            }
+            if seat.ultimate.is_none() {
+                fill_draft_ability(seat, &mut ultimates, true)?;
+            }
+            for _ in seat.basics.len()..usize::from(AD_BASIC_QUOTA) {
+                fill_draft_ability(seat, &mut basics, false)?;
+            }
+            if draft_slot_count(seat) > MAX_ABILITY_SLOTS {
+                return None;
+            }
+        }
+        Some(plan)
+    }
+
     /// Deterministically picks a random valid remaining option for the active seat on turn timeout,
     /// respecting the seat's unfilled quotas (`1` hero body, `3` basics, `1` ultimate).
     pub fn auto_pick_current(&mut self, rng: &mut MatchRng) -> DraftPickEvent {
         let slot = self
             .active_slot()
             .expect("auto_pick_current called on an incomplete draft session");
-        let seat = self
+        let seat_index = self
             .seats
             .iter()
-            .find(|s| s.slot == slot)
+            .position(|s| s.slot == slot)
             .expect("active seat must exist");
+        let seat = &self.seats[seat_index];
 
         let need_hero = seat.hero.is_none();
         let need_ult = seat.ultimate.is_none();
@@ -584,18 +705,17 @@ impl AbilityDraftSession {
                 }
             }
         }
-        assert!(
-            !candidates.is_empty(),
-            "active seat {} has unfilled quota but no valid pool candidates",
-            slot.0
-        );
         let step = self.auto_pick_step;
         self.auto_pick_step = self.auto_pick_step.wrapping_add(1);
         let mut stream = rng.for_ability_draft(step);
-        let idx = stream.below(candidates.len() as u32) as usize;
-        let choice = candidates[idx];
-        self.apply_pick(slot, choice, true)
-            .expect("candidate from unfilled quota must be valid")
+        for _ in 0..candidates.len() {
+            let index = stream.below(candidates.len() as u32) as usize;
+            let choice = candidates.remove(index);
+            if let Ok(event) = self.apply_pick(slot, choice, true) {
+                return event;
+            }
+        }
+        unreachable!("the reserved completion always supplies a legal pick")
     }
 
     /// Advances the turn timer by 1 tick; triggers [`Self::auto_pick_current`] when the clock
@@ -662,6 +782,57 @@ impl AbilityDraftSession {
         }
         Ok((picks, kits))
     }
+}
+
+fn has_draft_pick(seat: &SeatDraftState, choice: DraftChoice) -> bool {
+    match choice {
+        DraftChoice::Hero(hero) => seat.hero == Some(hero),
+        DraftChoice::Ability(ability) => {
+            seat.ultimate == Some(ability) || seat.basics.contains(&ability)
+        }
+    }
+}
+
+fn assign_draft_pick(seat: &mut SeatDraftState, choice: DraftChoice, ultimate: bool) {
+    match choice {
+        DraftChoice::Hero(hero) => seat.hero = Some(hero),
+        DraftChoice::Ability(ability) if ultimate => seat.ultimate = Some(ability),
+        DraftChoice::Ability(ability) => seat.basics.push(ability),
+    }
+}
+
+fn draft_abilities(seat: &SeatDraftState) -> Vec<AbilityId> {
+    seat.basics.iter().copied().chain(seat.ultimate).collect()
+}
+
+fn draft_slot_count(seat: &SeatDraftState) -> usize {
+    let abilities = draft_abilities(seat);
+    active_slot_count(seat.hero, &abilities) + usize::from(AD_BASIC_QUOTA) + 1 - abilities.len()
+}
+
+fn fill_draft_ability(
+    seat: &mut SeatDraftState,
+    available: &mut Vec<AbilityId>,
+    ultimate: bool,
+) -> Option<()> {
+    let mut abilities = draft_abilities(seat);
+    let cheapest = available
+        .iter()
+        .copied()
+        .enumerate()
+        .min_by_key(|&(_, ability)| {
+            abilities.push(ability);
+            let count = active_slot_count(seat.hero, &abilities);
+            abilities.pop();
+            count
+        })?
+        .0;
+    assign_draft_pick(
+        seat,
+        DraftChoice::Ability(available.remove(cheapest)),
+        ultimate,
+    );
+    Some(())
 }
 
 /// Match-wide Ability Draft state stored in [`World`].
@@ -769,9 +940,9 @@ pub fn validate_drafted_kits(picks: &[Pick], kits: &[DraftedKit]) -> Result<(), 
         });
     }
     for (i, kit) in kits.iter().enumerate() {
-        if !picks.iter().any(|p| p.slot == kit.slot) {
+        let Some(pick) = picks.iter().find(|p| p.slot == kit.slot) else {
             return Err(DraftKitError::UnknownSeat { slot: kit.slot });
-        }
+        };
         if kits[..i].iter().any(|other| other.slot == kit.slot) {
             return Err(DraftKitError::DuplicateSeat { slot: kit.slot });
         }
@@ -802,6 +973,13 @@ pub fn validate_drafted_kits(picks: &[Pick], kits: &[DraftedKit]) -> Result<(), 
                 });
             }
         }
+        let count = active_slot_count(Some(pick.hero), &kit.abilities);
+        if count > MAX_ABILITY_SLOTS {
+            return Err(DraftKitError::AbilitySlotBudget {
+                slot: kit.slot,
+                count,
+            });
+        }
     }
     Ok(())
 }
@@ -820,9 +998,61 @@ pub fn drafted_hero_kit(hero: HeroId, kit: &DraftedKit) -> AbilityBook {
         None
     };
 
-    let mut slots: Vec<AbilityState> = Vec::with_capacity(kit.abilities.len() + 4);
-    let push_unique = |slots: &mut Vec<AbilityState>, id: AbilityId, level: u8| {
-        if !slots.iter().any(|s| s.id == id) {
+    AbilityBook {
+        slots: expanded_slots(Some(hero), &kit.abilities),
+        tree,
+        talent_keys,
+        talents: bota_proto::Talents::default(),
+        attribute_bonus: 0,
+        free_levels: 0,
+        edda_skill: None,
+    }
+}
+
+pub(crate) fn ad_cancelled_parent(id: AbilityId) -> Option<AbilityId> {
+    match id {
+        AbilityId::FREEZING_FIELD_STOP => Some(AbilityId::FREEZING_FIELD),
+        AbilityId::NOTHL_PROJECTION_END => Some(AbilityId::NOTHL_PROJECTION),
+        _ => None,
+    }
+}
+
+fn situational_ad_button(id: AbilityId) -> bool {
+    is_conditional_linked_slot(id)
+        || bota_core::is_linked_sub_ability(id) && id == AbilityId::JETPACK_TOGGLE
+}
+
+pub(crate) fn optional_ad_slot(id: AbilityId) -> bool {
+    matches!(
+        id,
+        AbilityId::SIDE_GUNNER | AbilityId::TIME_WALK_REVERSE | AbilityId::CURSE_OF_THE_FOREST
+    ) || situational_ad_button(id)
+        || (is_hero_innate(id) && ability_def(id).is_some_and(|def| def.passive))
+}
+
+fn active_slot_count(hero: Option<HeroId>, abilities: &[AbilityId]) -> usize {
+    expanded_slots(hero, abilities)
+        .into_iter()
+        .filter(|slot| {
+            !optional_ad_slot(slot.id)
+                && ability_def(slot.id).is_some_and(|def| !def.hidden)
+                && !abilities
+                    .iter()
+                    .copied()
+                    .chain(hero.and_then(hero_def).and_then(|def| def.innate))
+                    .any(|parent| {
+                        let scepter = scepter_granted_ability(parent);
+                        let shard = shard_granted_ability(parent);
+                        scepter == shard && scepter.is_some() && scepter == Some(slot.id)
+                    })
+        })
+        .count()
+}
+
+fn expanded_slots(hero: Option<HeroId>, abilities: &[AbilityId]) -> Vec<AbilityState> {
+    let mut slots: Vec<AbilityState> = Vec::new();
+    let mut push = |id, level| {
+        if !slots.iter().any(|slot| slot.id == id) {
             slots.push(AbilityState {
                 id,
                 level,
@@ -831,59 +1061,40 @@ pub fn drafted_hero_kit(hero: HeroId, kit: &DraftedKit) -> AbilityBook {
             });
         }
     };
-
-    for &id in &kit.abilities {
-        let initial_level = u8::from(is_hero_innate(id));
-        push_unique(&mut slots, id, initial_level);
+    for &id in abilities {
+        push(id, u8::from(is_hero_innate(id)));
     }
-    for &id in &kit.abilities {
-        for &sub in linked_sub_abilities(id) {
-            if !is_conditional_linked_slot(sub) {
-                push_unique(&mut slots, sub, 0);
-            }
-        }
-    }
-    let body_innate = hero_def(hero).and_then(|def| def.innate);
-    if let Some(innate) = body_innate
-        && ability_def(innate).is_some_and(|def| !def.passive)
-    {
-        push_unique(&mut slots, innate, 1);
-    }
-    let mut upgrades = kit
-        .abilities
+    let linked = abilities
         .iter()
-        .copied()
-        .chain(body_innate)
-        .flat_map(|id| {
-            [
-                bota_core::scepter_granted_ability(id),
-                bota_core::shard_granted_ability(id),
-            ]
-            .into_iter()
-            .flatten()
-        });
-    for id in upgrades.clone().filter(|&id| id != AbilityId::SIDE_GUNNER) {
-        push_unique(&mut slots, id, 0);
+        .flat_map(|&id| linked_sub_abilities(id).iter().copied());
+    for id in linked.clone().filter(|&id| !situational_ad_button(id)) {
+        push(id, 0);
     }
-    for &id in &kit.abilities {
-        for &sub in linked_sub_abilities(id) {
-            if is_conditional_linked_slot(sub) {
-                push_unique(&mut slots, sub, 0);
-            }
+    let innate = hero.and_then(hero_def).and_then(|def| def.innate);
+    if let Some(id) = innate {
+        push(id, 1);
+    }
+    let grants = abilities.iter().copied().chain(innate).flat_map(|id| {
+        scepter_granted_ability(id)
+            .into_iter()
+            .chain(shard_granted_ability(id))
+    });
+    for id in grants.clone().filter(|&id| !optional_ad_slot(id)) {
+        push(id, 0);
+        if let Some(action) = bota_core::replacement_action(id) {
+            push(action, 0);
         }
     }
-    if upgrades.any(|id| id == AbilityId::SIDE_GUNNER) {
-        push_unique(&mut slots, AbilityId::SIDE_GUNNER, 0);
+    for id in linked
+        .filter(|&id| situational_ad_button(id))
+        .chain(grants.filter(|&id| optional_ad_slot(id)))
+    {
+        push(id, 0);
+        if let Some(action) = bota_core::replacement_action(id) {
+            push(action, 0);
+        }
     }
-    AbilityBook {
-        slots,
-        tree,
-        talent_keys,
-        talents: bota_proto::Talents::default(),
-        attribute_bonus: 0,
-        free_levels: 0,
-        edda_skill: None,
-    }
+    slots
 }
 
 /// Runs a deterministic 5-round snake draft over `cfg.rng()`, replaces `cfg.picks` with the

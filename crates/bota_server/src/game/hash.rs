@@ -115,6 +115,16 @@ impl StateHash for Target {
                 idx.state_hash(fnv);
                 generation.state_hash(fnv);
             }
+            Target::Vector { start, end } => {
+                fnv.u8(0x77);
+                start.state_hash(fnv);
+                end.state_hash(fnv);
+            }
+            Target::VectorUnit { unit, end } => {
+                fnv.u8(0x7b);
+                unit.state_hash(fnv);
+                end.state_hash(fnv);
+            }
         }
     }
 }

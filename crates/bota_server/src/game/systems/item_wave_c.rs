@@ -861,7 +861,7 @@ impl World {
                 None => return false,
             },
             Target::None => user,
-            Target::Pos(_) => return false,
+            Target::Pos(_) | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
         };
         if !self.living_unit(on)
             || self
@@ -950,7 +950,7 @@ impl World {
                 None => return false,
             },
             Target::None => user,
-            Target::Pos(_) => return false,
+            Target::Pos(_) | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
         };
         if !self.is_hero(on) || !self.alive(on) {
             return false;
@@ -1209,7 +1209,7 @@ impl World {
                     None => return false,
                 },
                 Target::None => user,
-                Target::Pos(_) => return false,
+                Target::Pos(_) | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
             }
         } else {
             user

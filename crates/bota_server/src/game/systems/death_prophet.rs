@@ -46,7 +46,7 @@ impl World {
                 };
                 self.pos(on)?
             }
-            Target::None => return None,
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return None,
         };
         let sc = self.dp_int(c, r::CRYPT_SWARM_CHARGES_VALUE, lvl) as u8;
         let cd = if sc > 0 {
