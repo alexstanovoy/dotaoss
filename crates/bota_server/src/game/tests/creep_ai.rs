@@ -864,7 +864,7 @@ fn every_swing_from_high_ground_pulls_the_creeps_that_see_it() {
 }
 
 #[test]
-fn a_neutral_damaged_by_a_smoked_attacker_flees_then_returns_home() {
+fn a_neutral_damaged_by_an_unseen_smoked_caster_flees_then_returns_home() {
     let mut world = World::new();
     world.tick = world.schedule().horn;
     let home = Vec2::from_ints(5000, 5000);
@@ -872,34 +872,18 @@ fn a_neutral_damaged_by_a_smoked_attacker_flees_then_returns_home() {
     let camp = a_camp_at(&mut world, home);
     let creep = camp[0];
     world.settle();
-    world.put_modifier(
-        hero,
-        crate::game::Modifier::new(
-            bota_core::ModifierKind::SmokeOfDeceit {
-                move_pct: 15,
-                break_radius: 1025,
-            },
-            Some(hero),
-            Some(bota_proto::Inflictor::Item(
-                bota_proto::ItemId::SMOKE_OF_DECEIT,
-            )),
-            Some(450),
-        ),
+    world.set_order(hero, UnitOrder::Stand);
+    hand_item(&mut world, hero, bota_proto::ItemId::SMOKE_OF_DECEIT, 1);
+    assert!(world.use_item(hero, 0, Target::None, &mut Vec::new()));
+    world.step();
+    assert!(
+        !world.can_see(Team::Neutral, hero),
+        "Smoke hides the caster"
     );
-    world.refresh_stats_of(hero);
-    world.set_order(
-        hero,
-        UnitOrder::Attack {
-            target: creep,
-            last_seen: home,
-        },
-    );
-    for _ in 0..60 {
-        world.step();
-        if world.neutral_ai.get(creep).unwrap().fleeing.is_some() {
-            break;
-        }
-    }
+
+    // Resolve spell damage while Smoke is active. A basic attack consumes it on launch.
+    world.push_hit(Some(hero), creep, 25, bota_proto::DamageKind::Magical, None);
+    world.step();
     assert!(world.neutral_ai.get(creep).unwrap().fleeing.is_some());
     assert!(world.has_effect(hero, bota_proto::EffectId::RUNE_DISGUISE));
     assert!(world.neutral_ai.get(camp[1]).unwrap().fleeing.is_none());

@@ -671,7 +671,7 @@ fn the_buyback_cheats_need_a_match_with_cheats() {
 }
 
 #[test]
-fn an_item_another_seat_owns_adds_nothing_to_the_carriers_cost() {
+fn dropped_boots_count_for_the_owner_and_picked_up_boots_add_nothing_for_the_enemy() {
     let mut duel = Duel::new();
     let meet = fountain_landing_aim(map_of(DEMO_ID), Team::Radiant);
     duel.cheat(DIRE, Cheat::Teleport { at: meet });
@@ -703,8 +703,13 @@ fn an_item_another_seat_owns_adds_nothing_to_the_carriers_cost() {
     }
     assert_eq!(
         duel.buyback(DIRE).cost,
-        246,
-        "what lies on the ground counts for nothing"
+        200 + (600 + 500) / 13,
+        "Dire still owns the dropped boots"
+    );
+    assert_eq!(
+        duel.buyback(RADIANT).cost,
+        200 + 600 / 13,
+        "the dropped boots belong to Dire"
     );
     let boots = duel.views[RADIANT].loot[0].id;
     duel.done(
