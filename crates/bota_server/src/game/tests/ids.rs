@@ -797,6 +797,19 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::CHILLING_TOUCH_SLOW,
             EffectId::THUNDER_STRIKE_SLOW,
             EffectId::STATIC_STORM,
+            EffectId::TINY_AVALANCHE_STUN,
+            EffectId::TINY_TOSS,
+            EffectId::TINY_TREE_GRAB,
+            EffectId::TINY_GROW_LAND_SLOW,
+            EffectId::HOODWINK_ACORN_SHOT_SLOW,
+            EffectId::HOODWINK_BUSHWHACK_TRAP,
+            EffectId::HOODWINK_SCURRY_ACTIVE,
+            EffectId::HOODWINK_DECOY_INVIS,
+            EffectId::HOODWINK_DECOY_ILLUSION,
+            EffectId::HOODWINK_BOOMERANG_MARK,
+            EffectId::HOODWINK_SHARPSHOOTER_WINDUP,
+            EffectId::HOODWINK_SHARPSHOOTER_DEBUFF,
+            EffectId::HOODWINK_SHARPSHOOTER_RECOIL,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

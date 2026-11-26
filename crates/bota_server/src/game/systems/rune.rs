@@ -706,6 +706,12 @@ impl World {
         self.end_disguise(unit);
         self.break_cloak_and_dagger(unit);
         self.break_blur(unit);
+        if self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |held| {
+            held.kind.effect_id() == bota_proto::EffectId::HOODWINK_DECOY_INVIS
+        }) > 0
+        {
+            self.refresh_stats_of(unit);
+        }
     }
 
     /// An executed ability or item removes the rune's invisibility.

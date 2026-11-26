@@ -846,12 +846,7 @@ pub fn drafted_hero_kit(hero: HeroId, kit: &DraftedKit) -> AbilityBook {
     }
     for &id in &kit.abilities {
         for &sub in linked_sub_abilities(id) {
-            if !matches!(
-                sub,
-                AbilityId::FREEZING_FIELD_STOP
-                    | AbilityId::NOTHL_PROJECTION_END
-                    | AbilityId::ICE_BLAST_RELEASE
-            ) {
+            if !is_conditional_linked_slot(sub) {
                 push_unique(&mut slots, sub, 0);
             }
         }
@@ -864,12 +859,7 @@ pub fn drafted_hero_kit(hero: HeroId, kit: &DraftedKit) -> AbilityBook {
     }
     for &id in &kit.abilities {
         for &sub in linked_sub_abilities(id) {
-            if matches!(
-                sub,
-                AbilityId::FREEZING_FIELD_STOP
-                    | AbilityId::NOTHL_PROJECTION_END
-                    | AbilityId::ICE_BLAST_RELEASE
-            ) {
+            if is_conditional_linked_slot(sub) {
                 push_unique(&mut slots, sub, 0);
             }
         }
@@ -1024,4 +1014,15 @@ impl World {
 #[must_use]
 pub(crate) fn is_non_learnable_extra_ability(id: AbilityId) -> bool {
     is_hero_innate(id) || is_linked_sub_ability(id) || id == AbilityId::SIDE_GUNNER
+}
+
+pub(crate) const fn is_conditional_linked_slot(id: AbilityId) -> bool {
+    matches!(
+        id,
+        AbilityId::FREEZING_FIELD_STOP
+            | AbilityId::NOTHL_PROJECTION_END
+            | AbilityId::ICE_BLAST_RELEASE
+            | AbilityId::TINY_TOSS_TREE
+            | AbilityId::HOODWINK_SHARPSHOOTER_RELEASE
+    )
 }

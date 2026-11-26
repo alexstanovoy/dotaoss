@@ -432,6 +432,22 @@ impl World {
             let r = bota_core::heroes::disruptor::data::DISRUPTOR_GLIMPSE.cast_range;
             return r[idx.min(r.len() - 1)];
         }
+        if id == bota_proto::AbilityId::TINY_AVALANCHE {
+            return self.ab_int(
+                entity,
+                &bota_core::heroes::tiny::data::TINY_AVALANCHE,
+                "AbilityCastRange",
+                idx,
+            );
+        }
+        if id == bota_proto::AbilityId::TINY_TOSS {
+            let ranges = bota_core::heroes::tiny::data::TINY_TOSS.cast_range;
+            return ranges[idx.min(ranges.len() - 1)];
+        }
+        if id == bota_proto::AbilityId::HOODWINK_ACORN_SHOT {
+            let ranges = bota_core::heroes::hoodwink::data::HOODWINK_ACORN_SHOT.cast_range;
+            return ranges[idx.min(ranges.len() - 1)];
+        }
         bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
     }
 

@@ -189,11 +189,10 @@ impl World {
         let Some(unit) = self.driven_by(cmd.slot, cmd.unit) else {
             return;
         };
-        let resolved = Command {
-            order: self.resolve_view_order(unit, cmd.order),
-            ..*cmd
+        let Some(order) = self.map_ability_order(unit, cmd.order, true) else {
+            return;
         };
-        let cmd = &resolved;
+        let cmd = &Command { order, ..*cmd };
         // Any command to a hero risen at its fountain ends its fountain
         // invulnerability, a queued one too: moving, attacking, casting,
         // and shop dealings alike ("until the respawning hero is issued a
@@ -709,7 +708,9 @@ impl World {
         }
         let resolved;
         let order = if from_view {
-            resolved = self.resolve_view_order(unit, *order);
+            resolved = self
+                .map_ability_order(unit, *order, true)
+                .ok_or(RejectReason::EmptySlot)?;
             &resolved
         } else {
             order

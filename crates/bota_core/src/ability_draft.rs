@@ -67,6 +67,8 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::CONSUME
             | AbilityId::UNBURROW
             | AbilityId::ICE_BLAST_RELEASE
+            | AbilityId::TINY_TOSS_TREE
+            | AbilityId::HOODWINK_SHARPSHOOTER_RELEASE
     )
 }
 
@@ -145,6 +147,8 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::INFEST => &[AbilityId::CONSUME],
         AbilityId::BURROW => &[AbilityId::UNBURROW],
         AbilityId::ICE_BLAST => &[AbilityId::ICE_BLAST_RELEASE],
+        AbilityId::TINY_TREE_GRAB => &[AbilityId::TINY_TOSS_TREE],
+        AbilityId::HOODWINK_SHARPSHOOTER => &[AbilityId::HOODWINK_SHARPSHOOTER_RELEASE],
         _ => &[],
     }
 }
@@ -169,6 +173,8 @@ pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         }
         AbilityId::REVERSE_POLARITY => Some(AbilityId::HORN_TOSS),
         AbilityId::VENDETTA => Some(AbilityId::BURROW),
+        AbilityId::TINY_TREE_GRAB => Some(AbilityId::TINY_TREE_CHANNEL),
+        AbilityId::HOODWINK_SHARPSHOOTER => Some(AbilityId::HOODWINK_DECOY),
         _ => None,
     }
 }
@@ -207,13 +213,13 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         }
         AbilityId::FOCUSFIRE | AbilityId::WINDRUN => Some(AbilityId::GALE_FORCE),
         AbilityId::KINETIC_FIELD | AbilityId::STATIC_STORM => Some(AbilityId::KINETIC_FENCE),
+        AbilityId::HOODWINK_SHARPSHOOTER => Some(AbilityId::HOODWINK_HUNTERS_BOOMERANG),
         _ => None,
     }
 }
 
 fn ability_references_talent(ability: AbilityId, talent_key: &str) -> bool {
-    // VPK 6989 defines `special_bonus_unique_shadow_shaman_7` and `special_bonus_unique_undying_3`
-    // on the talent block with `ad_linked_abilities` rather than inside the ability's `AbilityValues`.
+    // VPK 6989 defines these ad_linked_abilities on the talent blocks.
     if matches!(
         (ability, talent_key),
         (
@@ -221,6 +227,7 @@ fn ability_references_talent(ability: AbilityId, talent_key: &str) -> bool {
             "special_bonus_unique_shadow_shaman_7"
         ) | (AbilityId::TOMBSTONE, "special_bonus_unique_undying_3")
             | (AbilityId::TRACK, "special_bonus_unique_bounty_hunter_8")
+            | (AbilityId::TINY_TOSS, "special_bonus_unique_tiny_5")
     ) {
         return true;
     }
@@ -783,6 +790,49 @@ mod tests {
         assert_eq!(
             shard_granted_ability(AbilityId::KINETIC_FIELD),
             Some(AbilityId::KINETIC_FENCE)
+        );
+    }
+    #[test]
+    fn tiny_and_hoodwink_keep_their_linked_and_upgrade_abilities() {
+        let tiny = draftable_kit(HeroId::TINY).expect("tiny pool");
+        assert_eq!(
+            tiny.basics,
+            [
+                AbilityId::TINY_AVALANCHE,
+                AbilityId::TINY_TOSS,
+                AbilityId::TINY_TREE_GRAB,
+            ]
+        );
+        assert_eq!(tiny.ultimate, AbilityId::TINY_GROW);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::TINY_TREE_GRAB),
+            &[AbilityId::TINY_TOSS_TREE]
+        );
+        assert_eq!(
+            scepter_granted_ability(AbilityId::TINY_TREE_GRAB),
+            Some(AbilityId::TINY_TREE_CHANNEL)
+        );
+        let hw = draftable_kit(HeroId::HOODWINK).expect("hoodwink pool");
+        assert_eq!(
+            hw.basics,
+            [
+                AbilityId::HOODWINK_ACORN_SHOT,
+                AbilityId::HOODWINK_BUSHWHACK,
+                AbilityId::HOODWINK_SCURRY,
+            ]
+        );
+        assert_eq!(hw.ultimate, AbilityId::HOODWINK_SHARPSHOOTER);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::HOODWINK_SHARPSHOOTER),
+            &[AbilityId::HOODWINK_SHARPSHOOTER_RELEASE]
+        );
+        assert_eq!(
+            scepter_granted_ability(AbilityId::HOODWINK_SHARPSHOOTER),
+            Some(AbilityId::HOODWINK_DECOY)
+        );
+        assert_eq!(
+            shard_granted_ability(AbilityId::HOODWINK_SHARPSHOOTER),
+            Some(AbilityId::HOODWINK_HUNTERS_BOOMERANG)
         );
     }
 }

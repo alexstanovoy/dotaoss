@@ -1120,6 +1120,13 @@ impl World {
             self.apply_backstab_hit(by, on, force_behind);
             self.on_attack_landed_life_stealer(by, on, blow.target_hp_before);
             if !self.foes(by, on) {
+                if self.structure(on)
+                    && self.team.get(by) != self.team.get(on)
+                    && self.team.get(on).is_some()
+                    && blow.inflictor != Some(Inflictor::Ability(bota_proto::AbilityId::HEADSHOT))
+                {
+                    self.on_attack_landed_tiny(by, on, blow.dealt);
+                }
                 continue;
             }
             // An attack's own blow is physical; the magic riding with it is
@@ -1158,6 +1165,7 @@ impl World {
                 self.on_attack_landed_dark_seer(by, on);
                 self.on_attack_landed_bloodseeker(by, on);
                 self.on_attack_landed_slardar(by, on);
+                self.on_attack_landed_tiny(by, on, blow.dealt);
                 self.on_attack_landed_neutral(by, on, blow.dealt, blow.item_potency);
             }
             if self.wears_fountain_passive(by) {

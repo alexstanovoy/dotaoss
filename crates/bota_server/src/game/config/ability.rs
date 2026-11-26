@@ -1276,6 +1276,23 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(AbilityId::KINETIC_FIELD, cast_kinetic_field),
     cast_targeted!(no_level: AbilityId::KINETIC_FENCE, cast_kinetic_fence),
     cast_targeted!(AbilityId::STATIC_STORM, cast_static_storm),
+    cast_targeted!(AbilityId::TINY_AVALANCHE, cast_tiny_avalanche),
+    cast_adjust!(AbilityId::TINY_TOSS, cast_tiny_toss),
+    cast_targeted!(AbilityId::TINY_TREE_GRAB, cast_tiny_tree_grab),
+    cast_targeted!(AbilityId::TINY_TOSS_TREE, cast_tiny_toss_tree),
+    cast_channeled!(
+        AbilityId::TINY_TREE_CHANNEL,
+        World::tiny_tree_channel_begins,
+        World::tiny_tree_channel_holds,
+        World::tiny_tree_channel_ends
+    ),
+    cast_adjust!(AbilityId::HOODWINK_ACORN_SHOT, cast_acorn_shot),
+    cast_targeted!(AbilityId::HOODWINK_BUSHWHACK, cast_bushwhack),
+    cast_adjust!(self: AbilityId::HOODWINK_SCURRY, cast_scurry),
+    cast_self!(no_level: AbilityId::HOODWINK_DECOY, cast_decoy),
+    cast_targeted!(no_level: AbilityId::HOODWINK_HUNTERS_BOOMERANG, cast_hunters_boomerang),
+    cast_targeted!(AbilityId::HOODWINK_SHARPSHOOTER, cast_sharpshooter),
+    cast_self!(no_level: AbilityId::HOODWINK_SHARPSHOOTER_RELEASE, cast_sharpshooter_release),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

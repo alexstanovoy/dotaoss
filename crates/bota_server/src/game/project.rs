@@ -2,9 +2,9 @@
 
 use bota_core::{ModifierKind, ability_mana_cost, effect_def, kind_def, phase_ticks_left, rules};
 use bota_proto::{
-    AbilityId, AbilityView, AggroView, CastView, CreepTier, EffectView, Fixed, Inflictor,
-    PlayerView, ProjectileView, StatusFlags, SwingView, TalentSlot, TalentView, Talents, Team,
-    TetherHead, TetherSpan, TetherView, UnitKind, UnitView, WorldView,
+    AbilityId, AbilitySlot, AbilityView, AggroView, CastView, CreepTier, EffectView, Fixed,
+    Inflictor, Order, PlayerView, ProjectileView, StatusFlags, SwingView, TalentSlot, TalentView,
+    Talents, Team, TetherHead, TetherSpan, TetherView, UnitKind, UnitView, WorldView,
 };
 
 use crate::game::{ActionPhase, ActionState, Entity, Seat, Stats, World, item_view, item_views};
@@ -928,7 +928,10 @@ impl World {
             neutral: self.neutral.get(entity).map(|kind| kind.id()),
             cast: self.cast_of(entity),
             queue: self.queue.get(entity).map_or_else(Vec::new, |queue| {
-                queue.iter().map(|queued| queued.order).collect()
+                queue
+                    .iter()
+                    .filter_map(|queued| self.map_ability_order(entity, queued.order, false))
+                    .collect()
             }),
         })
     }
@@ -1217,8 +1220,7 @@ fn ability_view(
     }
 }
 
-/// Whether a view shows a slot: every one but a hidden ability's, which
-/// sits after the shown ones, so a shown slot's index is its slot's.
+/// Whether a slot is hidden by its ability definition.
 fn slot_shown(held: &crate::game::AbilityState) -> bool {
     bota_core::ability_def(held.id).is_none_or(|def| !def.hidden)
 }
@@ -1227,6 +1229,16 @@ impl World {
     fn ad_slot_shown(&self, entity: Entity, held: &crate::game::AbilityState) -> bool {
         if !slot_shown(held) {
             return false;
+        }
+        let active_effect = match held.id {
+            AbilityId::TINY_TOSS_TREE => Some(bota_proto::EffectId::TINY_TREE_GRAB),
+            AbilityId::HOODWINK_SHARPSHOOTER_RELEASE => {
+                Some(bota_proto::EffectId::HOODWINK_SHARPSHOOTER_WINDUP)
+            }
+            _ => None,
+        };
+        if let Some(effect) = active_effect {
+            return held.level > 0 && self.has_effect(entity, effect);
         }
         if !self.drafted_kits.enabled {
             return true;
@@ -1277,8 +1289,7 @@ impl World {
         for _ in 0..shown.len().saturating_sub(cap) {
             if let Some(pos) = shown.iter().rposition(|(_, a)| {
                 a.id == AbilityId::SIDE_GUNNER
-                    || a.id == AbilityId::NOTHL_PROJECTION_END
-                    || a.id == AbilityId::FREEZING_FIELD_STOP
+                    || crate::game::is_conditional_linked_slot(a.id)
                     || (bota_core::is_hero_innate(a.id)
                         && bota_core::ability_def(a.id).is_none_or(|d| d.passive))
             }) {
@@ -1297,31 +1308,41 @@ impl World {
         shown
     }
 
-    /// A drafted Burrow button shows one of two book slots. Resolve the visible index
-    /// at order intake so an already queued cast keeps the ability it was issued for.
-    pub(super) fn resolve_view_order(
+    /// Orders for Tree Throw and Sharpshooter Release use the same numbering as the view.
+    /// The queue keeps book indices so a linked slot appearing or disappearing cannot retarget it.
+    pub(crate) fn map_ability_order(
         &self,
-        unit: Entity,
-        order: bota_proto::Order,
-    ) -> bota_proto::Order {
-        if self.drafted_kits.enabled
-            && let bota_proto::Order::Cast { slot, target } = order
-            && let Some(book) = self.abilities.get(unit)
-            && book
-                .slots
-                .iter()
-                .any(|a| a.id == AbilityId::UNBURROW && a.level > 0)
-            && let Some(&(index, _)) = self
-                .visible_ability_slots(unit, book)
-                .get(usize::from(slot.0))
-        {
-            return bota_proto::Order::Cast {
-                slot: bota_proto::AbilitySlot(index as u8),
-                target,
-            };
+        entity: Entity,
+        mut order: Order,
+        to_book: bool,
+    ) -> Option<Order> {
+        let slot = match &mut order {
+            Order::Cast { slot, .. } | Order::Learn { slot } | Order::ToggleAuto { slot } => slot,
+            _ => return Some(order),
+        };
+        let Some(book) = self.abilities.get(entity) else {
+            return Some(order);
+        };
+        if !book.slots.iter().any(|held| {
+            (self.drafted_kits.enabled && held.id == AbilityId::UNBURROW && held.level > 0)
+                || matches!(
+                    held.id,
+                    AbilityId::TINY_TOSS_TREE | AbilityId::HOODWINK_SHARPSHOOTER_RELEASE
+                )
+        }) {
+            return Some(order);
         }
-        order
+        let shown = self.visible_ability_slots(entity, book);
+        let index = usize::from(slot.0);
+        let mapped = if to_book {
+            shown.get(index)?.0
+        } else {
+            shown.iter().position(|(at, _)| *at == index)?
+        };
+        *slot = AbilitySlot(u8::try_from(mapped).ok()?);
+        Some(order)
     }
+
     /// Everything showing on one entity: its active modifiers but those Dota
     /// hides, each with who put it on, while the viewer's units carry that
     /// one, and with what. One a Break disables shows a count of zero, as

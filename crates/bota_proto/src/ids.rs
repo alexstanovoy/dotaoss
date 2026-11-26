@@ -166,6 +166,10 @@ impl HeroId {
     pub const ANCIENT_APPARITION: HeroId = HeroId(64);
     /// Disruptor, the Stormcrafter.
     pub const DISRUPTOR: HeroId = HeroId(65);
+    /// Tiny (`npc_dota_hero_tiny`).
+    pub const TINY: HeroId = HeroId(66);
+    /// Hoodwink (`npc_dota_hero_hoodwink`).
+    pub const HOODWINK: HeroId = HeroId(67);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -861,6 +865,36 @@ impl AbilityId {
     pub const ELECTROMAGNETIC_REPULSION: AbilityId = AbilityId(470);
     /// Disruptor's Static Storm (`disruptor_static_storm`): ground zone silencing (and with Scepter, muting) enemies with ramping Magical damage.
     pub const STATIC_STORM: AbilityId = AbilityId(471);
+    /// Tiny's Avalanche (`tiny_avalanche`).
+    pub const TINY_AVALANCHE: AbilityId = AbilityId(472);
+    /// Tiny's Toss (`tiny_toss`).
+    pub const TINY_TOSS: AbilityId = AbilityId(473);
+    /// Tiny's Tree Grab (`tiny_tree_grab`).
+    pub const TINY_TREE_GRAB: AbilityId = AbilityId(474);
+    /// Tiny's Tree Volley (`tiny_tree_channel`, Aghanim's Scepter).
+    pub const TINY_TREE_CHANNEL: AbilityId = AbilityId(475);
+    /// Tiny's Insurmountable (`tiny_insurmountable`, innate).
+    pub const TINY_INSURMOUNTABLE: AbilityId = AbilityId(476);
+    /// Tiny's Grow (`tiny_grow`).
+    pub const TINY_GROW: AbilityId = AbilityId(477);
+    /// Tiny's Tree Throw (`tiny_toss_tree`).
+    pub const TINY_TOSS_TREE: AbilityId = AbilityId(478);
+    /// Hoodwink's Acorn Shot (`hoodwink_acorn_shot`).
+    pub const HOODWINK_ACORN_SHOT: AbilityId = AbilityId(479);
+    /// Hoodwink's Bushwhack (`hoodwink_bushwhack`).
+    pub const HOODWINK_BUSHWHACK: AbilityId = AbilityId(480);
+    /// Hoodwink's Scurry (`hoodwink_scurry`).
+    pub const HOODWINK_SCURRY: AbilityId = AbilityId(481);
+    /// Hoodwink's Decoy (`hoodwink_decoy`, Aghanim's Scepter).
+    pub const HOODWINK_DECOY: AbilityId = AbilityId(482);
+    /// Hoodwink's Hunter's Boomerang (`hoodwink_hunters_boomerang`, Aghanim's Shard).
+    pub const HOODWINK_HUNTERS_BOOMERANG: AbilityId = AbilityId(483);
+    /// Hoodwink's Sharpshooter (`hoodwink_sharpshooter`).
+    pub const HOODWINK_SHARPSHOOTER: AbilityId = AbilityId(484);
+    /// Hoodwink's Sharpshooter Release (`hoodwink_sharpshooter_release`).
+    pub const HOODWINK_SHARPSHOOTER_RELEASE: AbilityId = AbilityId(485);
+    /// Hoodwink's Mistwoods Wayfarer (`hoodwink_mistwoods_wayfarer`, innate).
+    pub const HOODWINK_MISTWOODS_WAYFARER: AbilityId = AbilityId(486);
 }
 
 /// Selects one purchasable item.
@@ -2081,6 +2115,32 @@ impl EffectId {
     pub const THUNDER_STRIKE_SLOW: EffectId = EffectId(599);
     /// Disruptor's Static Storm silence (and Scepter mute) debuff (`modifier_disruptor_static_storm`).
     pub const STATIC_STORM: EffectId = EffectId(600);
+    /// Tiny's Avalanche stun (`modifier_tiny_avalanche_stun`).
+    pub const TINY_AVALANCHE_STUN: EffectId = EffectId(601);
+    /// Tiny's Toss airborne state (`modifier_tiny_toss`).
+    pub const TINY_TOSS: EffectId = EffectId(602);
+    /// Tiny's Tree Grab held-tree charges (`modifier_tiny_tree_grab`).
+    pub const TINY_TREE_GRAB: EffectId = EffectId(603);
+    /// Tiny's Grow Shard landing slow (`modifier_tiny_grow_land_slow`).
+    pub const TINY_GROW_LAND_SLOW: EffectId = EffectId(604);
+    /// Hoodwink's Acorn Shot slow (`modifier_hoodwink_acorn_shot_slow`).
+    pub const HOODWINK_ACORN_SHOT_SLOW: EffectId = EffectId(605);
+    /// Hoodwink's Bushwhack trap stun & DoT (`modifier_hoodwink_bushwhack_trap`).
+    pub const HOODWINK_BUSHWHACK_TRAP: EffectId = EffectId(606);
+    /// Hoodwink's Scurry active buff (`modifier_hoodwink_scurry_active`).
+    pub const HOODWINK_SCURRY_ACTIVE: EffectId = EffectId(607);
+    /// Hoodwink's Decoy invisibility (`modifier_hoodwink_decoy_invisibility`).
+    pub const HOODWINK_DECOY_INVIS: EffectId = EffectId(608);
+    /// Hoodwink's Decoy illusion marker (`modifier_hoodwink_decoy_illusion`).
+    pub const HOODWINK_DECOY_ILLUSION: EffectId = EffectId(609);
+    /// Hoodwink's Hunter's Boomerang mark (`modifier_hoodwink_boomerang_mark`).
+    pub const HOODWINK_BOOMERANG_MARK: EffectId = EffectId(610);
+    /// Hoodwink's Sharpshooter windup (`modifier_hoodwink_sharpshooter_windup`).
+    pub const HOODWINK_SHARPSHOOTER_WINDUP: EffectId = EffectId(611);
+    /// Hoodwink's Sharpshooter Break & slow (`modifier_hoodwink_sharpshooter_debuff`).
+    pub const HOODWINK_SHARPSHOOTER_DEBUFF: EffectId = EffectId(612);
+    /// Hoodwink's Sharpshooter recoil (`modifier_hoodwink_sharpshooter_recoil`).
+    pub const HOODWINK_SHARPSHOOTER_RECOIL: EffectId = EffectId(613);
 }
 
 /// An index into a unit's ability slots, as listed in

@@ -50,6 +50,7 @@ pub mod dragon_knight;
 pub mod drow_ranger;
 pub mod earthshaker;
 pub mod gyrocopter;
+pub mod hoodwink;
 pub mod huskar;
 pub mod jakiro;
 pub mod juggernaut;
@@ -86,6 +87,7 @@ pub mod sniper;
 pub mod spirit_breaker;
 pub mod sven;
 pub mod tidehunter;
+pub mod tiny;
 pub mod tusk;
 pub mod undying;
 pub mod ursa;
@@ -179,6 +181,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     nyx_assassin::HERO,
     ancient_apparition::HERO,
     disruptor::HERO,
+    tiny::HERO,
+    hoodwink::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

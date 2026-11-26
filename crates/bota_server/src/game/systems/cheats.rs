@@ -1061,6 +1061,9 @@ impl World {
         if unlearned(bota_proto::AbilityId::SHRAPNEL) {
             self.sniper.shrapnel_charges.retain(|c| c.owner != hero);
         }
+        self.tiny.toss_charges.retain(|c| c.unit != hero);
+        self.hoodwink.scurry_charges.retain(|c| c.unit != hero);
+        self.hoodwink.acorn_charges.retain(|c| c.unit != hero);
         if let Some(crate::game::ActionState::CastAbility { slot, .. }) =
             self.action.get(hero).map(|action| action.state)
             && unlearned(self.ability_in(hero, slot))
@@ -1096,6 +1099,7 @@ impl World {
         book.attribute_bonus = 0;
         book.free_levels = 0;
         book.talents = bota_proto::Talents::default();
+        self.sync_shard_abilities();
         self.settle();
     }
 

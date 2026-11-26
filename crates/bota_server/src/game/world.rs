@@ -312,6 +312,10 @@ world_tables! {
         /// Active Disruptor Glimpse history/travels, Kinetic barriers, Static Storms, and Repulsion.
         /// Empty by default (zero bytes in StateHash).
         pub disruptor: crate::game::DisruptorState = crate::game::DisruptorState::default();
+        /// Active Tiny runtime state (Avalanche waves, Toss flights, Tree Throws, Volley channels, Toss charges).
+        pub tiny: crate::game::TinyState = crate::game::TinyState::default();
+        /// Active Hoodwink runtime state (Acorns, Bushwhack nets/traps, Decoys, Boomerangs, Sharpshooter).
+        pub hoodwink: crate::game::HoodwinkState = crate::game::HoodwinkState::default();
     }
 
     body {
@@ -955,6 +959,8 @@ impl World {
         self.teardown_nyx_assassin(entity, full);
         self.teardown_ancient_apparition(entity, full);
         self.teardown_disruptor(entity, full);
+        self.teardown_tiny(entity, full);
+        self.teardown_hoodwink(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1559,6 +1565,8 @@ impl World {
         self.tick_nyx_assassin();
         self.tick_ancient_apparition();
         self.tick_disruptor();
+        self.tick_tiny();
+        self.tick_hoodwink();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1736,6 +1744,7 @@ impl World {
             }
         }
         scroll_sights.extend(self.item_wave_d_sights());
+        scroll_sights.extend(self.hoodwink_sights());
         for entity in self.entities.iter() {
             if let Some(wave) = self.ground_wave.get(entity)
                 && let crate::game::WavePayload::SluggerBody { vision, .. } = wave.payload
@@ -1984,6 +1993,7 @@ impl World {
         self.on_damage_jakiro(&felt);
         self.on_damage_primal_beast(&felt);
         self.on_damage_nyx_assassin(&felt);
+        self.on_damage_hoodwink(&felt);
         self.note_hurt(&felt);
         self.tell_of(&felt, events);
         let missed: Vec<Missed> = self.missed.drain(..).collect();
@@ -2003,6 +2013,7 @@ impl World {
     /// Puts the waiting blows in an order drawn afresh and takes them off
     /// the health they land on; answers the ones that were felt.
     fn feel_hits(&mut self) -> Vec<Landed> {
+        self.filter_mistwoods_wayfarer_hits();
         self.shuffle_hits();
         let amplified = self
             .hits

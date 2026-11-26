@@ -71,6 +71,8 @@ impl World {
         self.death_prophet.refresh_charges(unit);
         self.refresh_earthshock_charges(unit);
         self.refresh_muerta_charges(unit);
+        self.refresh_tiny_charges(unit);
+        self.refresh_hoodwink_charges(unit);
         if items && let Some(bag) = self.inventory.get_mut(unit) {
             for stack in bag.every_stack_mut() {
                 if !item_def(stack.id)

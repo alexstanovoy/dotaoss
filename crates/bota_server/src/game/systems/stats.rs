@@ -532,6 +532,38 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 )
             }),
         };
+        // Tiny's Insurmountable innate: Status Resistance & Slow Resistance scaling with Strength.
+        if !broken
+            && !illusion
+            && let Some(book) = book
+            && book
+                .slots
+                .iter()
+                .any(|s| s.id == bota_proto::AbilityId::TINY_INSURMOUNTABLE && s.level > 0)
+        {
+            let str_int = now.attributes.strength.to_int().max(0);
+            let slow_pct = bota_core::heroes::tiny::data::TINY_INSURMOUNTABLE
+                .value("str_to_slow_resist_pct")
+                .levels[0]
+                .int();
+            let status_pct = bota_core::heroes::tiny::data::TINY_INSURMOUNTABLE
+                .value("str_to_status_resist_pct")
+                .levels[0]
+                .int();
+            let add_slow_bp = (str_int * slow_pct).clamp(0, rules::NOMINAL_BP);
+            let add_status_bp = (str_int * status_pct).clamp(0, rules::NOMINAL_BP);
+            sums.pace.slow_keep_bp = (i64::from(sums.pace.slow_keep_bp)
+                * i64::from(rules::NOMINAL_BP - add_slow_bp)
+                / i64::from(rules::NOMINAL_BP)) as i32;
+            now.slow_resist_bp = rules::NOMINAL_BP - sums.pace.slow_keep_bp;
+            let status_keep = (i64::from(rules::NOMINAL_BP - now.status_resist_bp)
+                * i64::from(rules::NOMINAL_BP - add_status_bp)
+                / i64::from(rules::NOMINAL_BP)) as i32;
+            now.status_resist_bp = rules::NOMINAL_BP - status_keep;
+        }
+        if let Some(carried) = &carried {
+            sums.pace.change(carried.move_speed_pct);
+        }
         add_modifiers(&mut now, &mut sums, working(), wearer, modifiers);
         // Sniper's Take Aim passive attack range bonus (breakable, inherited by illusions).
         if !wearer.broken
@@ -889,6 +921,38 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 let dmg_delta = primary_damage(now.attributes, kind.primary)
                     - primary_damage(old_attr, kind.primary);
                 now.damage += dmg_delta;
+            }
+        }
+        // Tiny's Grow passive: bonus armor, bonus attack damage, bonus move speed, reduced attack speed.
+        if !wearer.broken
+            && let Some(book) = book
+            && let Some(slot) = book
+                .slots
+                .iter()
+                .find(|s| s.id == bota_proto::AbilityId::TINY_GROW && s.level > 0)
+        {
+            let idx = usize::from(slot.level - 1).min(2);
+            let grow = &bota_core::heroes::tiny::data::TINY_GROW;
+            now.armor += Fixed::from_int(grow.value("bonus_armor").levels[idx].int());
+            sums.bonus_damage += grow.value("bonus_damage").levels[idx].int();
+            now.attack_speed +=
+                Fixed::from_int(grow.value("attack_speed_reduction").levels[0].int());
+            now.move_speed += Fixed::from_int(grow.value("move_speed").levels[idx].int());
+        }
+        // Tiny's Tree Grab held-tree bonus damage and melee attack range.
+        if working().any(|h| h.kind.effect_id() == EffectId::TINY_TREE_GRAB)
+            && let Some(book) = book
+            && let Some(slot) = book
+                .slots
+                .iter()
+                .find(|s| s.id == bota_proto::AbilityId::TINY_TREE_GRAB && s.level > 0)
+        {
+            let idx = usize::from(slot.level - 1).min(3);
+            let tg = &bota_core::heroes::tiny::data::TINY_TREE_GRAB;
+            sums.bonus_damage += book.talented(tg.value("bonus_damage"), idx).int();
+            if kind.projectile_speed.is_none() {
+                let tree_range = tg.value("attack_range").levels[0].int();
+                now.attack_range = now.attack_range.max(Fixed::from_int(tree_range));
             }
         }
         sums.pace.change_bp(-sums.laid_slow_bp);
@@ -1753,7 +1817,6 @@ fn add_carried(
         let keep = (100 - carried.vision_reduce_pct).clamp(0, 100);
         now.vision = now.vision * Fixed::from_ratio(keep, 100);
     }
-    sums.pace.change(carried.move_speed_pct);
     now.evasion = carried.evasion;
     now.lifesteal_pct += carried.lifesteal_pct;
     now.attack_heal += kept(illusion, carried.attack_heal);

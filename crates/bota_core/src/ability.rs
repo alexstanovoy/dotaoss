@@ -460,6 +460,8 @@ pub fn learn_group(id: AbilityId) -> AbilityId {
         AbilityId::RAZE_MID | AbilityId::RAZE_FAR => AbilityId::RAZE_NEAR,
         AbilityId::NOTHL_PROJECTION_END => AbilityId::NOTHL_PROJECTION,
         AbilityId::LIQUID_ICE => AbilityId::LIQUID_FIRE,
+        AbilityId::TINY_TOSS_TREE => AbilityId::TINY_TREE_GRAB,
+        AbilityId::HOODWINK_SHARPSHOOTER_RELEASE => AbilityId::HOODWINK_SHARPSHOOTER,
         _ => id,
     }
 }
