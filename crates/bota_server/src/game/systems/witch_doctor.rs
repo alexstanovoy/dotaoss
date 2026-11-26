@@ -92,47 +92,55 @@ impl World {
                         }
                         if has_scepter
                             && let Some(scepter_sub) = bota_core::scepter_granted_ability(id)
-                            && !book.slots.iter().any(|s| s.id == scepter_sub)
                         {
-                            let pos = if scepter_sub == AbilityId::SIDE_GUNNER {
-                                book.slots
-                                    .iter()
-                                    .position(|s| is_passive_tail_slot(s.id))
-                                    .unwrap_or(book.slots.len())
-                            } else {
-                                book.slots
-                                    .iter()
-                                    .position(|s| is_tail_slot(s.id))
-                                    .unwrap_or(book.slots.len())
-                            };
-                            book.slots.insert(
-                                pos,
-                                crate::game::AbilityState {
-                                    id: scepter_sub,
-                                    level: 0,
-                                    cooldown: 0,
-                                    auto_cast: false,
-                                },
-                            );
+                            for sub in std::iter::once(scepter_sub)
+                                .chain(bota_core::linked_sub_abilities(scepter_sub).iter().copied())
+                            {
+                                if !book.slots.iter().any(|s| s.id == sub) {
+                                    let pos = if sub == AbilityId::SIDE_GUNNER {
+                                        book.slots
+                                            .iter()
+                                            .position(|s| is_passive_tail_slot(s.id))
+                                            .unwrap_or(book.slots.len())
+                                    } else {
+                                        book.slots
+                                            .iter()
+                                            .position(|s| is_tail_slot(s.id))
+                                            .unwrap_or(book.slots.len())
+                                    };
+                                    book.slots.insert(
+                                        pos,
+                                        crate::game::AbilityState {
+                                            id: sub,
+                                            level: 0,
+                                            cooldown: 0,
+                                            auto_cast: false,
+                                        },
+                                    );
+                                }
+                            }
                         }
-                        if has_shard
-                            && let Some(shard_sub) = bota_core::shard_granted_ability(id)
-                            && !book.slots.iter().any(|s| s.id == shard_sub)
-                        {
-                            let pos = book
-                                .slots
-                                .iter()
-                                .position(|s| is_tail_slot(s.id))
-                                .unwrap_or(book.slots.len());
-                            book.slots.insert(
-                                pos,
-                                crate::game::AbilityState {
-                                    id: shard_sub,
-                                    level: 0,
-                                    cooldown: 0,
-                                    auto_cast: false,
-                                },
-                            );
+                        if has_shard && let Some(shard_sub) = bota_core::shard_granted_ability(id) {
+                            for sub in std::iter::once(shard_sub)
+                                .chain(bota_core::linked_sub_abilities(shard_sub).iter().copied())
+                            {
+                                if !book.slots.iter().any(|s| s.id == sub) {
+                                    let pos = book
+                                        .slots
+                                        .iter()
+                                        .position(|s| is_tail_slot(s.id))
+                                        .unwrap_or(book.slots.len());
+                                    book.slots.insert(
+                                        pos,
+                                        crate::game::AbilityState {
+                                            id: sub,
+                                            level: 0,
+                                            cooldown: 0,
+                                            auto_cast: false,
+                                        },
+                                    );
+                                }
+                            }
                         }
                     }
                 }

@@ -56,6 +56,8 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::NOTHL_PROJECTION_END
             | AbilityId::ARMAGEDDON_END
             | AbilityId::LIQUID_ICE
+            | AbilityId::LAUNCH_SNOWBALL
+            | AbilityId::SPIT_CREEP
     )
 }
 
@@ -123,6 +125,8 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::NOTHL_PROJECTION => &[AbilityId::NOTHL_PROJECTION_END],
         AbilityId::ARMAGEDDON => &[AbilityId::ARMAGEDDON_END],
         AbilityId::LIQUID_FIRE => &[AbilityId::LIQUID_ICE],
+        AbilityId::SNOWBALL => &[AbilityId::LAUNCH_SNOWBALL],
+        AbilityId::GOBBLE_UP => &[AbilityId::SPIT_CREEP],
         _ => &[],
     }
 }
@@ -138,6 +142,8 @@ pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::COUP_DE_GRACE | AbilityId::BLUR => Some(AbilityId::FAN_OF_KNIVES),
         AbilityId::FIREBLAST => Some(AbilityId::UNREFINED_FIREBLAST),
         AbilityId::LAGUNA_BLADE => Some(AbilityId::FLAME_CLOAK),
+        AbilityId::WALRUS_PUNCH => Some(AbilityId::WALRUS_KICK),
+        AbilityId::MORTIMER_KISSES => Some(AbilityId::GOBBLE_UP),
         _ => None,
     }
 }
@@ -164,6 +170,7 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::IGNITE => Some(AbilityId::FIRE_SHIELD),
         AbilityId::SHADOW_WALK => Some(AbilityId::FRIENDLY_SHADOW),
         AbilityId::MARKSMANSHIP => Some(AbilityId::GLACIER),
+        AbilityId::TAG_TEAM => Some(AbilityId::DRINKING_BUDDIES),
         _ => None,
     }
 }
@@ -471,6 +478,50 @@ mod tests {
         assert_eq!(
             shard_granted_ability(AbilityId::TOMBSTONE),
             Some(AbilityId::UNDYING_BITE)
+        );
+    }
+
+    #[test]
+    fn tusk_and_snapfire_keep_their_linked_and_upgrade_abilities() {
+        let tusk = draftable_kit(HeroId::TUSK).expect("tusk pool");
+        assert_eq!(
+            tusk.basics,
+            [
+                AbilityId::ICE_SHARDS,
+                AbilityId::SNOWBALL,
+                AbilityId::TAG_TEAM,
+            ]
+        );
+        assert_eq!(tusk.ultimate, AbilityId::WALRUS_PUNCH);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::SNOWBALL),
+            &[AbilityId::LAUNCH_SNOWBALL]
+        );
+        assert_eq!(
+            shard_granted_ability(AbilityId::TAG_TEAM),
+            Some(AbilityId::DRINKING_BUDDIES)
+        );
+        assert_eq!(
+            scepter_granted_ability(AbilityId::WALRUS_PUNCH),
+            Some(AbilityId::WALRUS_KICK)
+        );
+        let snap = draftable_kit(HeroId::SNAPFIRE).expect("snapfire pool");
+        assert_eq!(
+            snap.basics,
+            [
+                AbilityId::SCATTERBLAST,
+                AbilityId::FIRESNAP_COOKIE,
+                AbilityId::LIL_SHREDDER,
+            ]
+        );
+        assert_eq!(snap.ultimate, AbilityId::MORTIMER_KISSES);
+        assert_eq!(
+            scepter_granted_ability(AbilityId::MORTIMER_KISSES),
+            Some(AbilityId::GOBBLE_UP)
+        );
+        assert_eq!(
+            linked_sub_abilities(AbilityId::GOBBLE_UP),
+            &[AbilityId::SPIT_CREEP]
         );
     }
 

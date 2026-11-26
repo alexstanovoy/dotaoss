@@ -64,10 +64,12 @@ pub mod shadow_shaman;
 pub(crate) mod shared_talents_data;
 pub mod skywrath_mage;
 pub mod slark;
+pub mod snapfire;
 pub mod sniper;
 pub mod spirit_breaker;
 pub mod sven;
 pub mod tidehunter;
+pub mod tusk;
 pub mod undying;
 pub mod ursa;
 pub mod vengefulspirit;
@@ -139,6 +141,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     omniknight::HERO,
     vengefulspirit::HERO,
     jakiro::HERO,
+    tusk::HERO,
+    snapfire::HERO,
 ];
 
 pub use antimage::ANTIMAGE;
@@ -190,6 +194,7 @@ pub use slark::{
     SLARK, SLARK_TALENTS, dark_pact_pulse_damage, essence_shift_duration_ticks,
     pounce_step_per_tick,
 };
+pub use snapfire::SNAPFIRE;
 pub use sniper::{
     SNIPER, SNIPER_TALENTS, headshot_knockback_distance, keen_scope_damage,
     keen_scope_per_100_milli,
@@ -202,6 +207,7 @@ pub use tidehunter::{
     DEAD_IN_THE_WATER_ANCHOR, LEVIATHANS_CATCH_FISH, TIDEHUNTER, TIDEHUNTER_TALENTS,
     anchor_smash_radius, kraken_shell_block, leviathans_catch_bonuses,
 };
+pub use tusk::TUSK;
 pub use viper::{VIPER, VIPER_TALENTS, nethertoxin_dps, predator_damage, viper_strike_slow};
 pub use warlock::{WARLOCK, WARLOCK_GOLEM_SCEPTER_UNITS, WARLOCK_GOLEM_UNITS, WARLOCK_IMP_UNIT};
 pub use witch_doctor::{

@@ -138,6 +138,8 @@ impl HeroId {
     pub const VENGEFUL_SPIRIT: HeroId = HeroId(44);
     /// Jakiro, the Twin Head Dragon.
     pub const JAKIRO: HeroId = HeroId(45);
+    pub const TUSK: HeroId = HeroId(46);
+    pub const SNAPFIRE: HeroId = HeroId(47);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -656,6 +658,21 @@ impl AbilityId {
     pub const LIQUID_ICE: AbilityId = AbilityId(343);
     pub const DOUBLE_TROUBLE: AbilityId = AbilityId(344);
     pub const MACROPYRE: AbilityId = AbilityId(345);
+    pub const ICE_SHARDS: AbilityId = AbilityId(346);
+    pub const SNOWBALL: AbilityId = AbilityId(347);
+    pub const TAG_TEAM: AbilityId = AbilityId(348);
+    pub const DRINKING_BUDDIES: AbilityId = AbilityId(349);
+    pub const WALRUS_KICK: AbilityId = AbilityId(350);
+    pub const WALRUS_PUNCH: AbilityId = AbilityId(351);
+    pub const LAUNCH_SNOWBALL: AbilityId = AbilityId(352);
+    pub const BITTER_CHILL: AbilityId = AbilityId(353);
+    pub const SCATTERBLAST: AbilityId = AbilityId(354);
+    pub const FIRESNAP_COOKIE: AbilityId = AbilityId(355);
+    pub const LIL_SHREDDER: AbilityId = AbilityId(356);
+    pub const GOBBLE_UP: AbilityId = AbilityId(357);
+    pub const SPIT_CREEP: AbilityId = AbilityId(358);
+    pub const MORTIMER_KISSES: AbilityId = AbilityId(359);
+    pub const BOOMSTICK: AbilityId = AbilityId(360);
 }
 
 /// Selects one purchasable item.
@@ -1699,6 +1716,23 @@ impl EffectId {
     pub const LIQUID_ICE_DEBUFF: EffectId = EffectId(471);
     pub const MACROPYRE_BURN: EffectId = EffectId(472);
     pub const MACROPYRE_ICE_SLOW: EffectId = EffectId(473);
+    pub const TUSK_BITTER_CHILL_SLOW: EffectId = EffectId(474);
+    pub const TUSK_ICE_SHARDS_SLOW: EffectId = EffectId(475);
+    pub const TUSK_SNOWBALL_MOVEMENT: EffectId = EffectId(476);
+    pub const TUSK_TAG_TEAM: EffectId = EffectId(477);
+    pub const TUSK_TAG_TEAM_SLOW: EffectId = EffectId(478);
+    pub const TUSK_DRINKING_BUDDIES_BUFF: EffectId = EffectId(479);
+    pub const TUSK_WALRUS_KICK_AIR: EffectId = EffectId(480);
+    pub const TUSK_WALRUS_KICK_SLOW: EffectId = EffectId(481);
+    pub const TUSK_WALRUS_PUNCH_AIR: EffectId = EffectId(482);
+    pub const TUSK_WALRUS_PUNCH_SLOW: EffectId = EffectId(483);
+    pub const SNAPFIRE_SCATTERBLAST_SLOW: EffectId = EffectId(484);
+    pub const SNAPFIRE_LIL_SHREDDER_BUFF: EffectId = EffectId(485);
+    pub const SNAPFIRE_LIL_SHREDDER_DEBUFF: EffectId = EffectId(486);
+    pub const SNAPFIRE_GOBBLE_UP_UNIT: EffectId = EffectId(487);
+    pub const SNAPFIRE_GOBBLE_UP_BELLY: EffectId = EffectId(488);
+    pub const SNAPFIRE_MORTIMER_KISSES: EffectId = EffectId(489);
+    pub const SNAPFIRE_MAGMA_BURN_SLOW: EffectId = EffectId(490);
 }
 
 /// An index into a unit's ability slots, as listed in

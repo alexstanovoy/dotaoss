@@ -224,6 +224,12 @@ world_tables! {
         /// Active Mars Spear of Mars projectiles and Arena of Blood walls.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub mars: crate::game::MarsState = crate::game::MarsState::default();
+        /// Active Tusk Ice Shards flights, Snowballs, and Tag Team auras.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub tusk: crate::game::TuskState = crate::game::TuskState::default();
+        /// Active Snapfire Firesnap Cookie hops, Lil' Shredder counters, Gobble Up bellies, and magma globs.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub snapfire: crate::game::SnapfireState = crate::game::SnapfireState::default();
         /// Per-seat drafted ability kits for Ability Draft matches.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub drafted_kits: crate::game::DraftedKits = crate::game::DraftedKits::default();
@@ -874,6 +880,8 @@ impl World {
         self.teardown_omniknight(entity, full);
         self.teardown_vengefulspirit(entity, full);
         self.teardown_jakiro(entity, full);
+        self.teardown_tusk(entity, full);
+        self.teardown_snapfire(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1458,6 +1466,8 @@ impl World {
         self.tick_omniknight();
         self.tick_vengefulspirit();
         self.tick_jakiro();
+        self.tick_tusk();
+        self.tick_snapfire();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();

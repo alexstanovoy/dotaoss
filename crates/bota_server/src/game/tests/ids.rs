@@ -648,6 +648,23 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::LIQUID_ICE_DEBUFF,
             EffectId::MACROPYRE_BURN,
             EffectId::MACROPYRE_ICE_SLOW,
+            EffectId::TUSK_BITTER_CHILL_SLOW,
+            EffectId::TUSK_ICE_SHARDS_SLOW,
+            EffectId::TUSK_SNOWBALL_MOVEMENT,
+            EffectId::TUSK_TAG_TEAM,
+            EffectId::TUSK_TAG_TEAM_SLOW,
+            EffectId::TUSK_DRINKING_BUDDIES_BUFF,
+            EffectId::TUSK_WALRUS_KICK_AIR,
+            EffectId::TUSK_WALRUS_KICK_SLOW,
+            EffectId::TUSK_WALRUS_PUNCH_AIR,
+            EffectId::TUSK_WALRUS_PUNCH_SLOW,
+            EffectId::SNAPFIRE_SCATTERBLAST_SLOW,
+            EffectId::SNAPFIRE_LIL_SHREDDER_BUFF,
+            EffectId::SNAPFIRE_LIL_SHREDDER_DEBUFF,
+            EffectId::SNAPFIRE_GOBBLE_UP_UNIT,
+            EffectId::SNAPFIRE_GOBBLE_UP_BELLY,
+            EffectId::SNAPFIRE_MORTIMER_KISSES,
+            EffectId::SNAPFIRE_MAGMA_BURN_SLOW,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

@@ -353,6 +353,10 @@ pub enum HitEffect {
     LiquidIce { level: u8 },
     /// Jakiro's Double Trouble second attack projectile (ignores Damage Block).
     DoubleTrouble,
+    /// Tusk's Walrus PUNCH! autocast or L25 passive proc riding on an attack.
+    WalrusPunch { air_ticks: u32 },
+    /// Snapfire's Lil' Shredder armor-shredding shot riding on an attack projectile.
+    LilShredder { armor_tenths: i16, armor_ticks: u32 },
 }
 
 impl HitEffect {
@@ -489,6 +493,18 @@ impl StateHash for HitEffect {
                 level.state_hash(fnv);
             }
             HitEffect::DoubleTrouble => fnv.u8(15),
+            HitEffect::WalrusPunch { air_ticks } => {
+                fnv.u8(16);
+                air_ticks.state_hash(fnv);
+            }
+            HitEffect::LilShredder {
+                armor_tenths,
+                armor_ticks,
+            } => {
+                fnv.u8(17);
+                armor_tenths.state_hash(fnv);
+                armor_ticks.state_hash(fnv);
+            }
         }
     }
 }

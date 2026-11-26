@@ -1146,6 +1146,24 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(AbilityId::LIQUID_FIRE, cast_liquid_fire),
     cast_targeted!(AbilityId::LIQUID_ICE, cast_liquid_ice),
     cast_targeted!(AbilityId::MACROPYRE, cast_macropyre),
+    cast_targeted!(AbilityId::ICE_SHARDS, cast_ice_shards),
+    cast_targeted!(AbilityId::SNOWBALL, cast_snowball),
+    cast_self!(AbilityId::TAG_TEAM, cast_tag_team),
+    cast_targeted!(no_level: AbilityId::DRINKING_BUDDIES, cast_drinking_buddies),
+    cast_adjust!(AbilityId::WALRUS_KICK, cast_walrus_kick),
+    cast_targeted!(AbilityId::WALRUS_PUNCH, cast_walrus_punch),
+    cast_self!(no_level: AbilityId::LAUNCH_SNOWBALL, cast_launch_snowball),
+    cast_targeted!(AbilityId::SCATTERBLAST, cast_scatterblast),
+    cast_targeted!(AbilityId::FIRESNAP_COOKIE, cast_firesnap_cookie),
+    cast_self!(AbilityId::LIL_SHREDDER, cast_lil_shredder),
+    cast_targeted!(no_level: AbilityId::GOBBLE_UP, cast_gobble_up),
+    cast_targeted!(no_level: AbilityId::SPIT_CREEP, cast_spit_creep),
+    cast_channeled!(
+        AbilityId::MORTIMER_KISSES,
+        World::mortimer_kisses_begins,
+        World::mortimer_kisses_during,
+        World::mortimer_kisses_ends
+    ),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

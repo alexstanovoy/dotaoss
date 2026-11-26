@@ -2013,6 +2013,15 @@ fn add_modifiers<'a>(
                 add_stat_delta(now, sums, delta, flags, wearer);
                 if effect == EffectId::MOMENT_OF_COURAGE_LIFESTEAL {
                     now.attack_speed += Fixed::from_int(1000);
+                } else if matches!(
+                    effect,
+                    EffectId::TUSK_SNOWBALL_MOVEMENT | EffectId::SNAPFIRE_GOBBLE_UP_UNIT
+                ) {
+                    now.out_of_world = true;
+                    now.hides = true;
+                    now.phased = true;
+                } else if effect == EffectId::SNAPFIRE_LIL_SHREDDER_BUFF {
+                    now.attack_time = 1000;
                 }
             }
             ModifierKind::Periodic {

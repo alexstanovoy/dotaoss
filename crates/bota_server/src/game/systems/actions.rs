@@ -526,9 +526,35 @@ impl World {
         self.recycle_entity_snapshot(entities);
     }
 
+    pub(crate) fn reset_attack_cooldown(&mut self, entity: Entity) {
+        if let Some(stats) = self.stats.get(entity).copied()
+            && let Some(action) = self.action.get_mut(entity)
+        {
+            action.attack_cooldown = beats(stats.attack_time);
+        }
+    }
+
     /// Runs one entity's action one tick on: the phase the tick began in is
     /// broken off or carried on, and what comes due after it is done.
     fn run_action(&mut self, entity: Entity) {
+        if self.has_effect(entity, bota_proto::EffectId::TUSK_SNOWBALL_MOVEMENT) {
+            let is_owner = self.tusk.snowballs.iter().any(|s| s.owner == entity);
+            let wants_launch = is_owner
+                && self
+                    .orders
+                    .get(entity)
+                    .and_then(|o| o.immediate)
+                    .is_some_and(|p| match p {
+                        PendingCast::Ability { slot, .. } => {
+                            self.ability_in(entity, slot) == bota_proto::AbilityId::LAUNCH_SNOWBALL
+                        }
+                        PendingCast::Item { .. } => false,
+                    });
+            if wants_launch {
+                self.try_immediate(entity);
+            }
+            return;
+        }
         if (self.is_out_of_world(entity)
             && !self.wears(entity, ModifierKind::TricksOfTheTradePhase))
             || self.is_cycloned(entity)
@@ -1310,7 +1336,7 @@ impl World {
         let potency = self.backstab_potency(attacker, on, self.item_potency(attacker));
         let backstab_bonus = self.apply_item_backstab(attacker, on, invis_strike, potency);
         // What is carried against creeps is worth nothing against anything else.
-        let damage = stats.damage
+        let mut damage = stats.damage
             + backstab_bonus
             + self.roll_damage(stats.damage_spread, stats.roll_count)
             + if self
@@ -1325,15 +1351,41 @@ impl World {
             }
             + self.keen_scope_bonus(attacker, on)
             + self.fury_swipes_bonus_damage(attacker, on);
-        let damage = if stats.projectile_speed.is_some()
+        damage = if stats.projectile_speed.is_some()
             && let Some(dt_pct) = self.trigger_double_trouble(attacker, on)
         {
             (i64::from(damage) * i64::from(dt_pct) / 100) as i32
         } else {
             damage
         };
+        damage += self.boomstick_bonus_damage(attacker, on, damage);
+        let mut shredder_extra: u8 = 0;
+        let mut shredder_effect: Option<HitEffect> = None;
+        if let Some((shred_dmg, armor_tenths, armor_ticks, extra)) =
+            self.consume_lil_shredder_shot(attacker, damage)
+        {
+            damage = shred_dmg;
+            shredder_extra = extra;
+            shredder_effect = Some(HitEffect::LilShredder {
+                armor_tenths,
+                armor_ticks,
+            });
+        }
         let class_pct = self.class_pct_of(attacker, on);
-        let boost = self.boost_of(attacker, on, stats);
+        let mut boost = self.boost_of(attacker, on, stats);
+        let mut walrus_effect: Option<HitEffect> = None;
+        if forced_effect.is_none()
+            && shredder_effect.is_none()
+            && let Some((wp_bonus, wp_crit, wp_air)) = self.maybe_trigger_walrus_punch(attacker, on)
+        {
+            damage += wp_bonus;
+            if wp_crit > boost.crit_pct {
+                boost.crit_pct = wp_crit;
+            }
+            boost.critical = true;
+            boost.accurate = true;
+            walrus_effect = Some(HitEffect::WalrusPunch { air_ticks: wp_air });
+        }
         let mut riders = Riders::NONE;
         // A critical strike landed as magic deals its share of the swing on top, amplified as
         // the magic riding with a swing is.
@@ -1357,7 +1409,10 @@ impl World {
         let striker = self.striker_of(attacker, on, stats.projectile_speed.is_some());
         let laid = self.laid_by(attacker, on, potency);
         let laid_true_strike = super::item_wave_b::laid_has_true_strike(&laid);
-        let mut effect = forced_effect.unwrap_or_else(|| self.attack_effect(attacker, on));
+        let mut effect = forced_effect
+            .or(shredder_effect)
+            .or(walrus_effect)
+            .unwrap_or_else(|| self.attack_effect(attacker, on));
         if boost.ignore_base_armor {
             effect = match effect {
                 HitEffect::FrostArrows { level, scepter, .. } => HitEffect::FrostArrows {
@@ -1426,6 +1481,15 @@ impl World {
             }
             Some(speed) => {
                 self.throw_at(attacker, on, swing.clone(), speed);
+                if shredder_extra > 0 {
+                    self.fire_lil_shredder_extra_targets(
+                        attacker,
+                        on,
+                        shredder_extra,
+                        swing.clone(),
+                        speed,
+                    );
+                }
                 self.trigger_flak_cannon(attacker, on, damage, stats);
                 for extra in self.multishot_targets(attacker, on, stats) {
                     let share = self.class_pct_on(attacker, extra);
