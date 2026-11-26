@@ -459,6 +459,7 @@ pub fn learn_group(id: AbilityId) -> AbilityId {
     match id {
         AbilityId::RAZE_MID | AbilityId::RAZE_FAR => AbilityId::RAZE_NEAR,
         AbilityId::NOTHL_PROJECTION_END => AbilityId::NOTHL_PROJECTION,
+        AbilityId::LIQUID_ICE => AbilityId::LIQUID_FIRE,
         _ => id,
     }
 }

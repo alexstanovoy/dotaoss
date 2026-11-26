@@ -426,15 +426,17 @@ fn delayed_spectator_mid_match_join_and_view_as_rehydrate_neutral_state_without_
         "delayed spectator must NOT leak Dire's live future Madstone (tick {future_dire_tick}): {events1:?}"
     );
 
-    // Switch ViewAs(Radiant) -> ViewAs(None) on the delayed spectator: catch-up must re-emit
-    // Radiant's equipped neutral item at the delayed tick.
+    // Switch to Radiant's view. Wait for the server to process ViewAs before advancing
+    // the delayed feed so the next ticks carry Radiant's neutral item state.
     watcher.send(&ClientMsg::ViewAs {
         seat: Some(SlotId(0)),
     });
+    watcher.send(&say(Audience::Spectators, "view requested"));
+    let mut batch2 = watcher.collect_until(|msg| matches!(msg, ServerMsg::Heard(_)));
     let _ = step(&mut c1, &mut c2);
     let _ = step(&mut c1, &mut c2);
     watcher.send(&say(Audience::Spectators, "sync2"));
-    let batch2 = watcher.collect_until(|msg| matches!(msg, ServerMsg::Heard(_)));
+    batch2.extend(watcher.collect_until(|msg| matches!(msg, ServerMsg::Heard(_))));
     let events2: Vec<&bota_proto::EventKind> = batch2
         .iter()
         .filter_map(|m| match m {

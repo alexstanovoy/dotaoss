@@ -135,8 +135,7 @@ impl World {
             return true;
         }
         let inflictor = Inflictor::Item(item);
-        if kills_illusions && self.wears_illusion(on) {
-            self.kill_illusion(user, on, inflictor);
+        if kills_illusions && self.kill_illusion(user, on, inflictor) {
             return true;
         }
         let _ = heal_pct;

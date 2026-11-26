@@ -42,6 +42,7 @@ pub mod dragon_knight;
 pub mod drow_ranger;
 pub mod earthshaker;
 pub mod gyrocopter;
+pub mod jakiro;
 pub mod juggernaut;
 pub mod legion_commander;
 pub mod lich;
@@ -69,6 +70,7 @@ pub mod sven;
 pub mod tidehunter;
 pub mod undying;
 pub mod ursa;
+pub mod vengefulspirit;
 pub mod venomancer;
 pub mod viper;
 pub mod warlock;
@@ -135,6 +137,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     drow_ranger::HERO,
     lina::HERO,
     omniknight::HERO,
+    vengefulspirit::HERO,
+    jakiro::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

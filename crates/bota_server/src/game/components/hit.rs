@@ -347,6 +347,12 @@ pub enum HitEffect {
     MistCoilAttack,
     /// Omniknight's Hammer of Purity attack modifier riding on a swing.
     HammerOfPurity { level: u8 },
+    /// Jakiro's Liquid Fire orb riding on an attack projectile.
+    LiquidFire { level: u8 },
+    /// Jakiro's Liquid Ice orb riding on an attack projectile.
+    LiquidIce { level: u8 },
+    /// Jakiro's Double Trouble second attack projectile (ignores Damage Block).
+    DoubleTrouble,
 }
 
 impl HitEffect {
@@ -474,6 +480,15 @@ impl StateHash for HitEffect {
                 fnv.u8(12);
                 level.state_hash(fnv);
             }
+            HitEffect::LiquidFire { level } => {
+                fnv.u8(13);
+                level.state_hash(fnv);
+            }
+            HitEffect::LiquidIce { level } => {
+                fnv.u8(14);
+                level.state_hash(fnv);
+            }
+            HitEffect::DoubleTrouble => fnv.u8(15),
         }
     }
 }

@@ -806,6 +806,17 @@ impl World {
         }
         let mut earners = self.seats_near(at, team, rules::XP_RADIUS, always);
         earners.retain(|&index| self.seats[index].unit.is_some_and(|unit| self.alive(unit)));
+        // Vengeful Spirit Scepter Strong Illusion earns XP for its dead owner within XP_RADIUS.
+        for index in 0..self.seats.len() {
+            if self.seats[index].team == team
+                && !earners.contains(&index)
+                && self
+                    .vengeance_illusion_pos(index)
+                    .is_some_and(|pos| pos.within(at, rules::units(rules::XP_RADIUS)))
+            {
+                earners.push(index);
+            }
+        }
         if earners.is_empty() {
             return;
         }
@@ -870,6 +881,10 @@ impl World {
     /// Stands a seat's fallen hero up now: where it fell on a map that
     /// raises heroes so (see [`World::rise_where_fell`]), else at its fountain.
     pub(crate) fn respawn(&mut self, index: usize) {
+        if let Some(at) = self.take_vengeance_illusion_respawn_pos(index) {
+            self.raise_fallen_hero(index, at);
+            return;
+        }
         if let Some(fell) = self.seats[index].respawn_spot.at {
             self.rise_where_fell(index, fell);
             return;

@@ -790,7 +790,9 @@ fn add_worth_of_attributes(stats: &mut Stats, more: Attributes) {
     let (regen_was, regen_now) = (attribute_regen(was), attribute_regen(now));
     stats.hp_regen += regen_now.hp - regen_was.hp;
     stats.mana_regen += regen_now.mana - regen_was.mana;
-    stats.armor += agility_armor(now) - agility_armor(was);
+    let armor = agility_armor(now) - agility_armor(was);
+    stats.armor += armor;
+    stats.base_armor += armor;
     stats.attack_speed += agility_attack_speed(now) - agility_attack_speed(was);
     stats.damage += primary_damage(now, stats.primary) - primary_damage(was, stats.primary);
     stats.magic_resist_bp += intelligence_magic_resist_bp(now) - intelligence_magic_resist_bp(was);

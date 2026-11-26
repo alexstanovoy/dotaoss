@@ -14,8 +14,8 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    AphoticShieldTrack, CooldownAdjust, Dispel, DispelPower, Hit, InstantAttackSpec, Landed,
-    MAX_APHOTIC_SHIELDS, RemovalReason, TrackingProjectile, World,
+    AphoticShieldTrack, CooldownAdjust, Dispel, DispelPower, Hit, HitEffect, InstantAttackSpec,
+    Landed, MAX_APHOTIC_SHIELDS, RemovalReason, TrackingProjectile, World,
 };
 
 impl World {
@@ -267,7 +267,7 @@ impl World {
                 damage_override: Some(scaled),
                 item_potency: Some(potency),
                 reveal_attacker: false,
-                no_cleave: true,
+                hit_effect: HitEffect::MistCoilAttack,
                 ..InstantAttackSpec::with_procs(caster, target)
             });
         }

@@ -405,7 +405,9 @@ impl World {
             .and_then(|killer| self.team.get(killer).copied());
         let scroll_due = side_of_killer.is_some_and(|side| side != Team::Neutral);
         let by_neutrals = side_of_killer == Some(Team::Neutral);
+        let death_transform = self.transform.get(entity).copied();
         self.bury_seat(entity, scroll_due, by_neutrals);
+        self.on_hero_death_vengefulspirit(entity, credited_hero.or(killer), death_transform);
         if let Some(index) = credited_hero.and_then(|k| self.seat_of(k))
             && kind == Some(UnitKind::Hero)
             && !denied

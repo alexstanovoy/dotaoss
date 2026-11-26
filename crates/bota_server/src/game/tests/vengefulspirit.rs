@@ -1,0 +1,479 @@
+//! Vengeful Spirit (`npc_dota_hero_vengefulspirit`) Dota 7.42a end-to-end tests.
+
+use bota_core::ModifierKind;
+use bota_proto::{
+    AbilityId, AbilitySlot, Cheat, DamageKind, EffectId, Fixed, HeroId, Inflictor, Order, SlotId,
+    TalentSlot, Target, Team, Vec2,
+};
+
+use super::hero_harness::{
+    HeroTestFixture, give_spell_block, grant_scepter, grant_shard, spawn_creep, stats_of,
+};
+use crate::game::{Command, Entity, Hit, Modifier, World, wire_id};
+
+fn vs_arena(enemy_offset: i32) -> HeroTestFixture {
+    HeroTestFixture::new(HeroId::VENGEFUL_SPIRIT, enemy_offset)
+}
+
+fn set_vs_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
+    let skills: Vec<u8> = f
+        .world
+        .abilities
+        .get(f.hero)
+        .map(|book| {
+            book.slots
+                .iter()
+                .map(|slot| match slot.id {
+                    AbilityId::MAGIC_MISSILE => q,
+                    AbilityId::WAVE_OF_TERROR => w,
+                    AbilityId::VENGEANCE_AURA => e,
+                    AbilityId::NETHER_SWAP => r,
+                    _ => slot.level,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    f.set_level_and_skills(f.hero, hero_level, &skills);
+}
+
+fn slot_of(world: &World, unit: Entity, id: AbilityId) -> u8 {
+    world
+        .abilities
+        .get(unit)
+        .and_then(|b| b.slots.iter().position(|s| s.id == id))
+        .expect("ability slot") as u8
+}
+
+fn grant_talent(world: &mut World, hero: Entity, slot: u8) {
+    let book = world.abilities.get_mut(hero).expect("book");
+    book.talents = book.talents.with(TalentSlot(slot));
+    world.refresh_stats();
+}
+
+#[test]
+fn magic_missile_damage_stun_dormant_bkb_range_talent_linkens_and_shard_bounce() {
+    // 1. Base Magic Missile: deals Magical damage and stuns.
+    let mut f = vs_arena(400);
+    set_vs_skills(&mut f, 10, 4, 0, 0, 0);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.refresh_stats();
+
+    let q_slot = slot_of(&f.world, f.hero, AbilityId::MAGIC_MISSILE);
+    let hp_before = f.hp(f.foe);
+    f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
+    f.step(25);
+    assert!(f.hp(f.foe) < hp_before, "Magic Missile must deal damage");
+    assert!(f.world.held(f.foe), "Magic Missile must stun target");
+
+    // 2. BKB: Magical damage lands, stun is dormant while BKB is active, and activates if BKB ends early.
+    let mut f = vs_arena(400);
+    set_vs_skills(&mut f, 10, 4, 0, 0, 0);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(30)),
+    );
+    f.world.refresh_stats();
+    let hp_bkb = f.hp(f.foe);
+    f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
+    f.step(25);
+    assert!(
+        f.hp(f.foe) < hp_bkb,
+        "Magic Missile Magical damage must hit BKB'd enemy under 7.42"
+    );
+    assert!(
+        !f.world.held(f.foe),
+        "Magic Missile stun must be suppressed while BKB is active"
+    );
+    f.step(10);
+    assert!(
+        f.world.held(f.foe),
+        "Dormant Magic Missile stun must activate once BKB expires before stun ends"
+    );
+
+    // 3. L10 Left talent (+100 cast range): reaches 750 units.
+    let mut f = vs_arena(730);
+    set_vs_skills(&mut f, 10, 4, 0, 0, 0);
+    grant_talent(&mut f.world, f.hero, 0);
+    assert_eq!(
+        f.world
+            .ability_cast_range(f.hero, AbilityId::MAGIC_MISSILE, 4, false),
+        750,
+        "L10 Left talent must scale Magic Missile cast range to 750"
+    );
+
+    // 4. Aghanim's Shard: bounces to a second nearby enemy.
+    let mut f = vs_arena(400);
+    set_vs_skills(&mut f, 10, 4, 0, 0, 0);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    grant_shard(&mut f.world, f.hero);
+    let foe_pos = f.pos(f.foe);
+    let creep = spawn_creep(
+        &mut f.world,
+        Team::Dire,
+        Vec2 {
+            x: foe_pos.x + Fixed::from_int(250),
+            y: foe_pos.y,
+        },
+    );
+    f.step(1);
+    let creep_hp_before = f.hp(creep);
+    f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
+    f.step(45);
+    assert!(
+        f.hp(creep) < creep_hp_before,
+        "Shard Magic Missile must bounce to nearby enemy"
+    );
+
+    // 5. Linken's Sphere blocks on impact.
+    let mut f = vs_arena(400);
+    set_vs_skills(&mut f, 10, 4, 0, 0, 0);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    give_spell_block(&mut f.world, f.foe);
+    let hp_linken = f.hp(f.foe);
+    f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
+    f.step(25);
+    assert_eq!(f.hp(f.foe), hp_linken, "Linken's must block Magic Missile");
+}
+
+#[test]
+fn wave_of_terror_damage_outgoing_reduction_and_l20_steal_talent() {
+    let mut f = vs_arena(400);
+    set_vs_skills(&mut f, 20, 0, 4, 0, 0);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    // L15 Right (slot 3): -3 armor, L20 Right (slot 5): 25% steal.
+    grant_talent(&mut f.world, f.hero, 3);
+    grant_talent(&mut f.world, f.hero, 5);
+
+    let armor_before = stats_of(&f.world, f.foe).armor;
+    let dmg_before = stats_of(&f.world, f.foe).damage;
+    let vs_armor_before = stats_of(&f.world, f.hero).armor;
+    let hp_before = f.hp(f.foe);
+
+    let w_slot = slot_of(&f.world, f.hero, AbilityId::WAVE_OF_TERROR);
+    f.cast(0, w_slot, Target::Pos(f.pos(f.foe)));
+    f.step(25);
+
+    assert!(f.hp(f.foe) < hp_before, "Wave of Terror must deal damage");
+    assert!(
+        f.world.has_effect(f.foe, EffectId::WAVE_OF_TERROR),
+        "Wave of Terror must apply debuff"
+    );
+    assert!(
+        stats_of(&f.world, f.foe).armor < armor_before - Fixed::from_int(7),
+        "Wave of Terror + L15 talent must shred -9 armor"
+    );
+    assert!(
+        stats_of(&f.world, f.foe).damage < dmg_before,
+        "Wave of Terror must reduce total outgoing attack damage"
+    );
+    assert!(
+        f.world.has_effect(f.hero, EffectId::WAVE_OF_TERROR_BUFF),
+        "L20 Right talent must grant Wave of Terror steal buff"
+    );
+    assert!(
+        stats_of(&f.world, f.hero).armor > vs_armor_before,
+        "Wave of Terror steal buff must increase caster armor"
+    );
+}
+
+#[test]
+fn vengeance_aura_buffs_allied_heroes_only_and_respects_break() {
+    let mut f = vs_arena(800);
+    set_vs_skills(&mut f, 10, 0, 0, 4, 0);
+    let hero_pos = f.pos(f.hero);
+    let creep = spawn_creep(&mut f.world, Team::Radiant, hero_pos);
+    let vs_base_dmg = stats_of(&f.world, f.hero).damage;
+    f.step(2);
+    assert!(
+        f.world.has_effect(f.hero, EffectId::VENGEANCE_AURA),
+        "Vengeance Aura must buff allied hero (self)"
+    );
+    assert!(
+        !f.world.has_effect(creep, EffectId::VENGEANCE_AURA),
+        "Vengeance Aura must apply only to allied heroes, not creeps"
+    );
+    assert!(
+        stats_of(&f.world, f.hero).damage > vs_base_dmg,
+        "Vengeance Aura must increase allied hero damage"
+    );
+
+    // Break disables Vengeance Aura emission; after linger expires, buff drops.
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Broken, None, None, Some(60)),
+    );
+    f.world.refresh_stats();
+    f.step(20);
+    assert!(
+        !f.world.has_effect(f.hero, EffectId::VENGEANCE_AURA),
+        "Broken Vengeful Spirit must not emit Vengeance Aura"
+    );
+}
+
+#[test]
+fn nether_swap_exchanges_sides_with_an_allied_hero_through_spell_block() {
+    let mut f = vs_arena(1000);
+    set_vs_skills(&mut f, 18, 0, 0, 0, 3);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::PUDGE, (500, 0));
+    give_spell_block(&mut f.world, ally);
+    let midpoint = f.pos(f.hero).x + Fixed::from_int(250);
+
+    let slot = slot_of(&f.world, f.hero, AbilityId::NETHER_SWAP);
+    f.cast(0, slot, Target::Unit(wire_id(ally)));
+    f.step(20);
+
+    assert!(f.pos(f.hero).x > midpoint);
+    assert!(f.pos(ally).x < midpoint);
+    assert!(f.has_effect(ally, EffectId::NETHER_SWAP_SHIELD));
+}
+
+#[test]
+fn nether_swap_range_scaling_bkb_pierce_and_single_lotus_reflection() {
+    let mut f = vs_arena(500);
+    set_vs_skills(&mut f, 18, 0, 0, 0, 3);
+    assert_eq!(
+        f.world
+            .ability_cast_range(f.hero, AbilityId::NETHER_SWAP, 1, false),
+        850
+    );
+    assert_eq!(
+        f.world
+            .ability_cast_range(f.hero, AbilityId::NETHER_SWAP, 2, false),
+        975
+    );
+    assert_eq!(
+        f.world
+            .ability_cast_range(f.hero, AbilityId::NETHER_SWAP, 3, false),
+        1100
+    );
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(150)),
+    );
+    f.world.set_order(f.foe, crate::game::UnitOrder::Stand);
+    f.world.refresh_stats();
+
+    let hero_start = f.pos(f.hero);
+    let foe_start = f.pos(f.foe);
+    let hp_before = f.hp(f.foe);
+    let r_slot = slot_of(&f.world, f.hero, AbilityId::NETHER_SWAP);
+    f.cast(0, r_slot, Target::Unit(wire_id(f.foe)));
+    f.step(20);
+
+    assert!(
+        f.pos(f.hero).x > hero_start.x + Fixed::from_int(300),
+        "Caster must swap to foe's side"
+    );
+    assert!(
+        f.pos(f.foe).x < foe_start.x - Fixed::from_int(300),
+        "Foe must swap to caster's side"
+    );
+    assert!(
+        f.hp(f.foe) < hp_before,
+        "Nether Swap must damage enemy hero through BKB"
+    );
+    assert!(
+        f.world.has_effect(f.hero, EffectId::NETHER_SWAP_SHIELD),
+        "Nether Swap must grant barrier shield to caster"
+    );
+
+    // Lotus Orb (EchoShell): reflects Nether Swap ONCE (2 total swaps -> both end back at start!).
+    let mut f = vs_arena(500);
+    set_vs_skills(&mut f, 18, 0, 0, 0, 3);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::EchoShell, None, None, Some(150)),
+    );
+    f.world.set_order(f.foe, crate::game::UnitOrder::Stand);
+    f.world.refresh_stats();
+    let h0 = f.pos(f.hero);
+    let e0 = f.pos(f.foe);
+    f.cast(0, r_slot, Target::Unit(wire_id(f.foe)));
+    f.step(20);
+    assert!(
+        f.pos(f.hero).within(h0, Fixed::from_int(80)),
+        "Single Lotus reflection must swap twice (returning caster near start), got {:?}",
+        f.pos(f.hero)
+    );
+    assert!(
+        f.pos(f.foe).within(e0, Fixed::from_int(80)),
+        "Single Lotus reflection must swap twice (returning foe near start), got {:?}",
+        f.pos(f.foe)
+    );
+}
+
+#[test]
+fn retribution_and_scepter_strong_illusion_full_respawn_survival_shard_and_respawn() {
+    let mut f = vs_arena(400);
+    set_vs_skills(&mut f, 12, 4, 0, 4, 0);
+    grant_scepter(&mut f.world, f.hero);
+    grant_shard(&mut f.world, f.hero);
+    f.world.refresh_stats();
+
+    // Kill Vengeful Spirit by enemy hero -> triggers Retribution tracker + Scepter Strong Illusion.
+    f.world.hits.push_back(Hit::spell(
+        Some(f.foe),
+        None,
+        f.hero,
+        10_000,
+        DamageKind::Pure,
+        10_000,
+    ));
+    f.step(2);
+
+    assert!(
+        f.world.has_effect(f.foe, EffectId::RETRIBUTION_TRACKER),
+        "Killer hero must receive Retribution tracker on VS death"
+    );
+    let real_respawn_left = f.world.seats[0].respawn_left;
+    assert!(
+        real_respawn_left > 120,
+        "L12 hero must have a multi-second respawn timer (got {real_respawn_left} ticks)"
+    );
+    let ill = f
+        .world
+        .entities
+        .iter()
+        .find(|&e| f.world.has_effect(e, EffectId::VENGEANCE_HYBRID))
+        .expect("Scepter must spawn Vengeance Aura Strong Illusion on death");
+    assert!(f.world.alive(ill), "Strong Illusion must be alive");
+    assert!(f.world.illusion.get(ill).expect("Scepter illusion").strong);
+    assert!(
+        f.world.has_shard(ill),
+        "Scepter Strong Illusion must inherit seat's Aghanim's Shard"
+    );
+
+    // Step 100 ticks (> old 60-tick bug!): Strong Illusion must still be alive!
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(2000)),
+    );
+    f.step(100);
+    assert!(
+        f.world.alive(ill),
+        "Strong Illusion must survive past 60 ticks for full respawn duration"
+    );
+
+    // Strong Illusion must survive instant illusion-kill spells (Hex & kill_illusion).
+    f.world.apply_hex(
+        f.foe,
+        ill,
+        Inflictor::Ability(AbilityId::HEX),
+        EffectId::SHADOW_SHAMAN_VOODOO,
+        100,
+        30,
+    );
+    assert!(f.world.has_effect(ill, EffectId::SHADOW_SHAMAN_VOODOO));
+    assert!(
+        !f.world
+            .kill_illusion(f.foe, ill, Inflictor::Ability(AbilityId::MANA_DRAIN))
+    );
+    f.step(2);
+    assert!(
+        f.world.alive(ill),
+        "Strong Illusion must be immune to instant illusion-kill spells"
+    );
+    f.step(35);
+
+    // Strong Illusion can cast Shard Magic Missile through the real order path (and it bounces!).
+    let foe_pos = f.pos(f.foe);
+    let creep = spawn_creep(
+        &mut f.world,
+        Team::Dire,
+        Vec2 {
+            x: foe_pos.x + Fixed::from_int(200),
+            y: foe_pos.y,
+        },
+    );
+    f.step(1);
+    let creep_hp = f.hp(creep);
+    let hp_before = f.hp(f.foe);
+    let q_slot = slot_of(&f.world, ill, AbilityId::MAGIC_MISSILE);
+    f.world.advance_trusted(&[Command {
+        slot: SlotId(0),
+        unit: Some(wire_id(ill)),
+        order: Order::Cast {
+            slot: AbilitySlot(q_slot),
+            target: Target::Unit(wire_id(f.foe)),
+        },
+        queue: false,
+        seq: 0,
+    }]);
+    assert!(
+        f.world.refused.is_empty(),
+        "Strong Illusion cast refused: {:?}",
+        f.world.refused
+    );
+    f.step(40);
+    assert!(
+        f.hp(f.foe) < hp_before,
+        "Scepter Strong Illusion must cast Magic Missile"
+    );
+    assert!(
+        f.hp(creep) < creep_hp,
+        "Strong Illusion must inherit Shard and bounce Magic Missile"
+    );
+
+    // Step through the REAL remaining respawn timer without overwriting respawn_left!
+    let ill_pos = f.pos(ill);
+    let remaining = f.world.seats[0].respawn_left;
+    f.step(remaining + 2);
+    assert!(f.world.alive(f.hero), "VS must respawn after real timer");
+    assert!(
+        f.pos(f.hero).within(ill_pos, Fixed::from_int(100)),
+        "VS must respawn at Strong Illusion's location"
+    );
+    assert!(
+        !f.world.entities.contains(ill),
+        "Strong Illusion must despawn when VS respawns"
+    );
+
+    // ResetHero cleans up Retribution tracker cleanly.
+    f.world.cheats = true;
+    f.world.advance_trusted(&[Command {
+        slot: SlotId(0),
+        unit: None,
+        order: Order::Cheat {
+            cheat: Cheat::ResetHero,
+        },
+        queue: false,
+        seq: 0,
+    }]);
+    f.step(1);
+    assert!(
+        !f.world.has_effect(f.foe, EffectId::RETRIBUTION_TRACKER),
+        "ResetHero must remove Retribution tracker"
+    );
+}

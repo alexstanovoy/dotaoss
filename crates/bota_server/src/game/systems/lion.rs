@@ -339,13 +339,12 @@ impl World {
                     self.transfer_mana(caster, t, pulse);
                     return true;
                 }
-                if self.wears_illusion(t) {
+                if self.kill_illusion(caster, t, Inflictor::Ability(ab)) {
                     let k = ModifierKind::ManaDrain {
                         move_pct: 0,
                         ally: false,
                     };
                     self.take_modifier(t, k, Some(caster));
-                    self.kill_illusion(caster, t, Inflictor::Ability(ab));
                     return false;
                 }
                 self.transfer_mana(t, caster, pulse);

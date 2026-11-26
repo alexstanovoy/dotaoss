@@ -230,6 +230,9 @@ impl World {
             let cur_r = self.widened_of(wave.owner, cur_base_r);
             let seg_r = prev_r.max(cur_r);
             let with = Inflictor::Ability(wave.ability);
+            if wave.ability == bota_proto::AbilityId::WAVE_OF_TERROR {
+                self.on_wave_of_terror_step(wave.owner, wave.team, next_pos);
+            }
 
             let candidates = self.take_entity_snapshot();
             for other in candidates.iter().copied() {
@@ -285,6 +288,9 @@ impl World {
                 }
                 if wave.stun_ticks > 0 || wave.modifier.is_some() {
                     self.refresh_stats_of(other);
+                }
+                if wave.ability == bota_proto::AbilityId::WAVE_OF_TERROR {
+                    self.on_wave_of_terror_hit_hero(wave.owner, other);
                 }
             }
             self.recycle_entity_snapshot(candidates);

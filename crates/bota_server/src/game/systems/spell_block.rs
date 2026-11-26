@@ -90,6 +90,7 @@ impl World {
         if self.can_swallow_ally(caster, ability, on)
             || self.can_frostbite_own_clone(caster, ability, on)
             || self.can_target_own_ice_spire(caster, ability, on)
+            || (own && ability == AbilityId::NETHER_SWAP)
             || (own
                 && matches!(
                     ability,

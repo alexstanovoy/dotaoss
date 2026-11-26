@@ -635,6 +635,19 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::GUARDIAN_ANGEL_SELF,
             EffectId::GUARDIAN_ANGEL,
             EffectId::PURIFICATION_RECAST,
+            EffectId::WAVE_OF_TERROR,
+            EffectId::WAVE_OF_TERROR_BUFF,
+            EffectId::VENGEANCE_AURA,
+            EffectId::RETRIBUTION_TRACKER,
+            EffectId::NETHER_SWAP_SHIELD,
+            EffectId::VENGEANCE_HYBRID,
+            EffectId::DUAL_BREATH_SLOW,
+            EffectId::DUAL_BREATH_BURN,
+            EffectId::ICE_PATH_STUN,
+            EffectId::LIQUID_FIRE_BURN,
+            EffectId::LIQUID_ICE_DEBUFF,
+            EffectId::MACROPYRE_BURN,
+            EffectId::MACROPYRE_ICE_SLOW,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

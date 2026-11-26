@@ -254,6 +254,8 @@ world_tables! {
         /// Active Omniknight Shard delayed Purification recasts.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub omniknight: crate::game::OmniknightState = crate::game::OmniknightState::default();
+        /// Jakiro runtime state (delayed Dual Breath fire, Ice Paths, Macropyres, Double Trouble).
+        pub jakiro: crate::game::JakiroState = crate::game::JakiroState::default();
     }
 
     body {
@@ -870,6 +872,8 @@ impl World {
         self.teardown_drow_ranger(entity, full);
         self.teardown_lina(entity, full);
         self.teardown_omniknight(entity, full);
+        self.teardown_vengefulspirit(entity, full);
+        self.teardown_jakiro(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1452,6 +1456,8 @@ impl World {
         self.tick_drow_ranger();
         self.tick_lina();
         self.tick_omniknight();
+        self.tick_vengefulspirit();
+        self.tick_jakiro();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1860,6 +1866,7 @@ impl World {
         self.on_damage_ogre_magi(&felt);
         self.on_damage_abaddon(&felt);
         self.on_damage_lina(&felt);
+        self.on_damage_jakiro(&felt);
         self.note_hurt(&felt);
         self.tell_of(&felt, events);
         let missed: Vec<Missed> = self.missed.drain(..).collect();

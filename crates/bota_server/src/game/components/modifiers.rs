@@ -124,6 +124,10 @@ pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> b
             effect: bota_proto::EffectId::TOMBSTONE_ZOMBIE_DEATHLUST,
             ..
         }
+        | ModifierKind::StatMod {
+            effect: bota_proto::EffectId::MACROPYRE_ICE_SLOW,
+            ..
+        }
         | ModifierKind::FountainDamage { .. } => false,
         ModifierKind::Taunted { effect } => effect != bota_proto::EffectId::BERSERKERS_CALL,
         ModifierKind::Spell { ability, .. } => !bota_core::ability_def(ability.id())

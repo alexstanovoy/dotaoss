@@ -134,6 +134,10 @@ impl HeroId {
     pub const LINA: HeroId = HeroId(42);
     /// Omniknight, Purist Thunderwrath.
     pub const OMNIKNIGHT: HeroId = HeroId(43);
+    /// Vengeful Spirit, Shendelzare.
+    pub const VENGEFUL_SPIRIT: HeroId = HeroId(44);
+    /// Jakiro, the Twin Head Dragon.
+    pub const JAKIRO: HeroId = HeroId(45);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -641,6 +645,17 @@ impl AbilityId {
     pub const HAMMER_OF_PURITY: AbilityId = AbilityId(332);
     pub const DEGEN_AURA: AbilityId = AbilityId(333);
     pub const GUARDIAN_ANGEL: AbilityId = AbilityId(334);
+    pub const MAGIC_MISSILE: AbilityId = AbilityId(335);
+    pub const WAVE_OF_TERROR: AbilityId = AbilityId(336);
+    pub const VENGEANCE_AURA: AbilityId = AbilityId(337);
+    pub const RETRIBUTION: AbilityId = AbilityId(338);
+    pub const NETHER_SWAP: AbilityId = AbilityId(339);
+    pub const DUAL_BREATH: AbilityId = AbilityId(340);
+    pub const ICE_PATH: AbilityId = AbilityId(341);
+    pub const LIQUID_FIRE: AbilityId = AbilityId(342);
+    pub const LIQUID_ICE: AbilityId = AbilityId(343);
+    pub const DOUBLE_TROUBLE: AbilityId = AbilityId(344);
+    pub const MACROPYRE: AbilityId = AbilityId(345);
 }
 
 /// Selects one purchasable item.
@@ -1671,6 +1686,19 @@ impl EffectId {
     pub const GUARDIAN_ANGEL_SELF: EffectId = EffectId(458);
     pub const GUARDIAN_ANGEL: EffectId = EffectId(459);
     pub const PURIFICATION_RECAST: EffectId = EffectId(460);
+    pub const WAVE_OF_TERROR: EffectId = EffectId(461);
+    pub const WAVE_OF_TERROR_BUFF: EffectId = EffectId(462);
+    pub const VENGEANCE_AURA: EffectId = EffectId(463);
+    pub const RETRIBUTION_TRACKER: EffectId = EffectId(464);
+    pub const NETHER_SWAP_SHIELD: EffectId = EffectId(465);
+    pub const VENGEANCE_HYBRID: EffectId = EffectId(466);
+    pub const DUAL_BREATH_SLOW: EffectId = EffectId(467);
+    pub const DUAL_BREATH_BURN: EffectId = EffectId(468);
+    pub const ICE_PATH_STUN: EffectId = EffectId(469);
+    pub const LIQUID_FIRE_BURN: EffectId = EffectId(470);
+    pub const LIQUID_ICE_DEBUFF: EffectId = EffectId(471);
+    pub const MACROPYRE_BURN: EffectId = EffectId(472);
+    pub const MACROPYRE_ICE_SLOW: EffectId = EffectId(473);
 }
 
 /// An index into a unit's ability slots, as listed in

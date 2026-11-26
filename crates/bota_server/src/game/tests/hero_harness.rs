@@ -382,7 +382,10 @@ fn all_heroes_invariants() {
             "{}",
             def.key
         );
-        if matches!(def.id, HeroId::RAZOR | HeroId::DEATH_PROPHET) {
+        if matches!(
+            def.id,
+            HeroId::RAZOR | HeroId::DEATH_PROPHET | HeroId::NIGHT_STALKER
+        ) {
             assert!(
                 s.move_speed > Fixed::from_int(def.unit.move_speed),
                 "{}",

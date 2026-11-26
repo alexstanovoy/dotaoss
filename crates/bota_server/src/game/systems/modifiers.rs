@@ -354,12 +354,13 @@ impl World {
                 self.tell_healed((src, inf), entity, healed.to_int(), 0);
             }
         } else {
-            let pierces = match modifier.inflictor {
-                Some(Inflictor::Ability(ab)) => {
-                    bota_core::ability_def(ab).is_some_and(|d| d.pierces != bota_core::Pierces::No)
-                }
-                _ => false,
-            };
+            let pierces = (modifier.kind.effect_id() == bota_proto::EffectId::MACROPYRE_BURN
+                && kind == DamageKind::Pure)
+                || match modifier.inflictor {
+                    Some(Inflictor::Ability(ab)) => bota_core::ability_def(ab)
+                        .is_some_and(|d| d.pierces != bota_core::Pierces::No),
+                    _ => false,
+                };
             if !self.is_spell_blocked(entity, pierces) && (lethal || self.above_last_point(entity))
             {
                 let amp_bp = self.outgoing_spell_amp_bp(modifier.source, kind);
@@ -958,7 +959,7 @@ impl World {
     }
 
     /// Applies a Hex debuff (reusable for Lion Hex, Scythe of Vyse, Shadow Shaman).
-    /// Instantly destroys non-immune illusions and cancels active casts/channels when not immune.
+    /// Instantly destroys non-immune basic illusions and cancels active casts/channels when not immune.
     pub(crate) fn apply_hex(
         &mut self,
         caster: Entity,
@@ -972,8 +973,7 @@ impl World {
             return;
         }
         let immune = self.is_debuff_immune(victim);
-        if !immune && self.wears_illusion(victim) {
-            self.kill_illusion(caster, victim, inflictor);
+        if !immune && self.kill_illusion(caster, victim, inflictor) {
             return;
         }
         if !immune {
@@ -988,11 +988,15 @@ impl World {
         self.refresh_stats_of(victim);
     }
 
-    /// Instantly destroys an illusion through the normal hit/death pipeline.
-    /// Strong illusions (such as Chaos Knight's Phantasm) are immune to instant destruction.
-    pub(crate) fn kill_illusion(&mut self, caster: Entity, illusion: Entity, inflictor: Inflictor) {
-        if self.illusion.get(illusion).is_some_and(|i| i.strong) {
-            return;
+    /// Queues instant destruction of a basic illusion through the normal hit/death pipeline.
+    pub(crate) fn kill_illusion(
+        &mut self,
+        caster: Entity,
+        illusion: Entity,
+        inflictor: Inflictor,
+    ) -> bool {
+        if !self.wears_illusion(illusion) || self.illusion.get(illusion).is_some_and(|i| i.strong) {
+            return false;
         }
         let amt = self
             .health
@@ -1007,6 +1011,7 @@ impl World {
             rules::NOMINAL_BP,
         );
         self.hits.push_back(hit.with_removal(true));
+        true
     }
 
     /// Resolves and validates a unit target for an ability cast; returns `(target, is_ally)`.

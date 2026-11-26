@@ -55,6 +55,7 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::FREEZING_FIELD_STOP
             | AbilityId::NOTHL_PROJECTION_END
             | AbilityId::ARMAGEDDON_END
+            | AbilityId::LIQUID_ICE
     )
 }
 
@@ -121,6 +122,7 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::FREEZING_FIELD => &[AbilityId::FREEZING_FIELD_STOP],
         AbilityId::NOTHL_PROJECTION => &[AbilityId::NOTHL_PROJECTION_END],
         AbilityId::ARMAGEDDON => &[AbilityId::ARMAGEDDON_END],
+        AbilityId::LIQUID_FIRE => &[AbilityId::LIQUID_ICE],
         _ => &[],
     }
 }
@@ -337,6 +339,11 @@ mod tests {
             linked_sub_abilities(AbilityId::FREEZING_FIELD),
             &[AbilityId::FREEZING_FIELD_STOP]
         );
+        assert_eq!(
+            linked_sub_abilities(AbilityId::LIQUID_FIRE),
+            &[AbilityId::LIQUID_ICE]
+        );
+        assert!(is_linked_sub_ability(AbilityId::LIQUID_ICE));
         assert_eq!(
             scepter_granted_ability(AbilityId::VIPER_STRIKE),
             Some(AbilityId::NOSE_DIVE)

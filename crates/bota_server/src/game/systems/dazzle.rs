@@ -608,22 +608,8 @@ impl World {
                     }
                 }
                 self.perform_instant_attack(InstantAttackSpec {
-                    attacker: caster,
-                    target: unit,
-                    damage_override: None,
-                    damage_scale_bp: rules::NOMINAL_BP as u16,
-                    bonus_flat_damage: 0,
-                    proc_modifiers: true,
-                    true_strike: false,
-                    can_miss: true,
                     roll_damage: true,
-                    projectile_speed: None,
-                    spell_inflictor: None,
-                    item_potency: None,
-                    reveal_attacker: false,
-                    is_dagger: false,
-                    min_crit_pct: 0,
-                    no_cleave: false,
+                    ..InstantAttackSpec::with_procs(caster, unit)
                 });
             }
         }

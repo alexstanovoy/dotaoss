@@ -477,6 +477,11 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                 } else {
                     0
                 };
+                let retribution_pct = crate::game::World::retribution_bonus_pct(
+                    blow.source,
+                    modifiers.get(blow.target),
+                    illusion,
+                );
                 let (taken, stolen) = damage_taken::<AMPLIFIED>(
                     blow,
                     &stat,
@@ -485,6 +490,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                     blocked_off,
                     bulwark_red_pct,
                     borrowed_pre,
+                    retribution_pct,
                 );
                 let taken = if borrowed_pre {
                     taken
@@ -748,6 +754,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
 /// every blow.
 /// Also what lifesteal takes its share of: the same before what the target
 /// alone takes off or adds.
+#[allow(clippy::too_many_arguments)]
 fn damage_taken<const AMPLIFIED: bool>(
     blow: Hit,
     stat: &Stats,
@@ -756,6 +763,7 @@ fn damage_taken<const AMPLIFIED: bool>(
     blocked_off: i32,
     bulwark_red_pct: u8,
     skip_barriers: bool,
+    retribution_pct: i32,
 ) -> (i32, i32) {
     let amount = (dealt::<AMPLIFIED>(blow, on_it.as_deref()) - blocked_off).max(0);
     let protected = on_it.as_deref().is_some_and(|on_it| {
@@ -800,6 +808,9 @@ fn damage_taken<const AMPLIFIED: bool>(
     }
     if bulwark_red_pct > 0 {
         taken = (i64::from(taken) * i64::from(100 - i32::from(bulwark_red_pct)) / 100) as i32;
+    }
+    if retribution_pct > 0 && !blow.removal {
+        taken = (i64::from(taken) * i64::from(100 + retribution_pct) / 100) as i32;
     }
     if blow.attack
         && let Some(mods) = on_it.as_deref()
@@ -1089,7 +1100,7 @@ fn blocked_attack(
     prd: &mut Table<PrdBank>,
 ) -> i32 {
     let answers = blow.attack || blow.category == crate::game::Category::Cleave;
-    if !answers || blow.kind != DamageKind::Physical {
+    if !answers || blow.kind != DamageKind::Physical || blow.effect == HitEffect::DoubleTrouble {
         return 0;
     }
     let catch_stacks = if is_illusion {
@@ -1367,7 +1378,10 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modif
         | HitEffect::FrostArrows { .. }
         | HitEffect::Marksmanship
         | HitEffect::MistCoilAttack
-        | HitEffect::HammerOfPurity { .. } => {}
+        | HitEffect::HammerOfPurity { .. }
+        | HitEffect::LiquidFire { .. }
+        | HitEffect::LiquidIce { .. }
+        | HitEffect::DoubleTrouble => {}
         HitEffect::Shadowraze { slow_pct, .. } => {
             assert_eq!(blow.kind, DamageKind::Magical);
             assert!(blow.amount > 0);

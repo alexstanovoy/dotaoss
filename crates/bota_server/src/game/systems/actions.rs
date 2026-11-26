@@ -123,14 +123,6 @@ impl World {
         }
     }
 
-    /// How far a pending cast is walked into. Zero for one that is never
-    /// walked into: an ability without a reach, an item at a building or at
-    /// its user, and an item Dota lets overshoot (`OVERSHOOT`: a Blink
-    /// Dagger lands short of a spot past its range instead of walking to it).
-    pub fn cast_reach(&self, entity: Entity, pending: PendingCast) -> i32 {
-        self.reach_of(entity, self.own_reach(entity, pending))
-    }
-
     /// A cast range of `range` lengthened by what `entity` carries ([`bota_core::lengthened_reach`]).
     pub(crate) fn reach_of(&self, entity: Entity, range: i32) -> i32 {
         let bonus = self
@@ -195,6 +187,18 @@ impl World {
             return self
                 .talented(entity, rules::FROSTBITE_RANGE_VALUE, idx)
                 .int();
+        }
+        if id == bota_proto::AbilityId::MAGIC_MISSILE {
+            return self.ab_int(
+                entity,
+                bota_core::heroes::vengefulspirit::MAGIC_MISSILE_DATA,
+                "AbilityCastRange",
+                idx,
+            );
+        }
+        if id == bota_proto::AbilityId::NETHER_SWAP {
+            let ranges = bota_core::heroes::vengefulspirit::NETHER_SWAP_DATA.cast_range;
+            return ranges[idx.min(ranges.len() - 1)];
         }
         if id == bota_proto::AbilityId::ARCANE_BOLT {
             return self.ab_int(
@@ -357,8 +361,8 @@ impl World {
         bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
     }
 
-    /// How far a pending cast is walked into before what the caster carries lengthens it.
-    fn own_reach(&self, entity: Entity, pending: PendingCast) -> i32 {
+    /// How far a pending cast reaches, including range bonuses. Zero for casts that never walk.
+    pub fn cast_reach(&self, entity: Entity, pending: PendingCast) -> i32 {
         match pending {
             PendingCast::Ability { slot, target } => {
                 let id = self.ability_in(entity, slot);
@@ -366,7 +370,15 @@ impl World {
                 let allied = self
                     .unit_aimed_at(target)
                     .is_some_and(|mark| self.can_swallow_ally(entity, id, mark));
-                self.ability_cast_range(entity, id, level, allied)
+                let range = self.ability_cast_range(entity, id, level, allied);
+                if matches!(
+                    id,
+                    bota_proto::AbilityId::LIQUID_FIRE | bota_proto::AbilityId::LIQUID_ICE
+                ) {
+                    self.jakiro_orb_reach(entity, range)
+                } else {
+                    self.reach_of(entity, range)
+                }
             }
             PendingCast::Item { slot, target } => {
                 let Some(def) = self.item_def_in(entity, usize::from(slot.0)) else {
@@ -380,7 +392,7 @@ impl World {
                     || (matches!(def.aim, Some(Aim::Unit | Aim::Tree | Aim::Point))
                         && !def.behavior.has(Behavior::OVERSHOOT))
                 {
-                    def.cast_range
+                    self.reach_of(entity, def.cast_range)
                 } else {
                     0
                 }
@@ -1313,6 +1325,13 @@ impl World {
             }
             + self.keen_scope_bonus(attacker, on)
             + self.fury_swipes_bonus_damage(attacker, on);
+        let damage = if stats.projectile_speed.is_some()
+            && let Some(dt_pct) = self.trigger_double_trouble(attacker, on)
+        {
+            (i64::from(damage) * i64::from(dt_pct) / 100) as i32
+        } else {
+            damage
+        };
         let class_pct = self.class_pct_of(attacker, on);
         let boost = self.boost_of(attacker, on, stats);
         let mut riders = Riders::NONE;
@@ -1557,7 +1576,12 @@ impl World {
                     if ffx != HitEffect::None {
                         ffx
                     } else {
-                        self.maybe_consume_hammer_of_purity(attacker, on)
+                        let hammer = self.maybe_consume_hammer_of_purity(attacker, on);
+                        if hammer == HitEffect::None {
+                            self.maybe_consume_jakiro_orb(attacker, on)
+                        } else {
+                            hammer
+                        }
                     }
                 }
             }

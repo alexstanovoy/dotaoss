@@ -225,7 +225,7 @@ impl World {
         bota_core::cast_refusal(
             def,
             bota_core::CastConditions {
-                illusion: self.wears_illusion(entity),
+                illusion: self.wears_illusion(entity) && !self.is_vengeance_illusion(entity),
                 level: ability.level,
                 cooldown: ability.cooldown,
                 held: self.held(entity) && !scepter_enrage,

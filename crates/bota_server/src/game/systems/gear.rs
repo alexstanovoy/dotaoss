@@ -904,12 +904,19 @@ impl World {
             })
     }
 
-    /// The upgrades of the seat whose hero this is; none for any other unit.
+    /// The upgrades of the seat whose hero this is (or whose Scepter Strong Illusion this is);
+    /// none for any other unit.
     pub(crate) fn upgrades_of(&self, hero: Entity) -> bota_proto::HeroUpgrades {
-        self.seats
-            .iter()
-            .find(|seat| seat.unit == Some(hero))
-            .map_or_else(bota_proto::HeroUpgrades::default, |seat| seat.upgrades)
+        if let Some(seat) = self.seats.iter().find(|seat| seat.unit == Some(hero)) {
+            return seat.upgrades;
+        }
+        if self.is_vengeance_illusion(hero)
+            && let Some(owner) = self.illusion.get(hero).map(|ill| ill.of)
+            && let Some(seat) = self.seats.iter().find(|seat| seat.unit == Some(owner))
+        {
+            return seat.upgrades;
+        }
+        bota_proto::HeroUpgrades::default()
     }
 
     /// Whether the hero has a Scepter effect: the consumed blessing, or the item in an active slot.

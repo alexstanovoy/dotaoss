@@ -55,8 +55,8 @@ pub(crate) struct InstantAttackSpec {
     /// Whether this instant attack comes from Phantom Assassin's Stifling Dagger (uses
     /// `dagger_crit_chance` for Coup de Grace).
     pub is_dagger: bool,
-    /// Suppresses Cleave on this instant attack (e.g. Abaddon Scepter Mist Coil).
-    pub no_cleave: bool,
+    /// Optional attack-carried [`HitEffect`] (e.g. `HitEffect::DoubleTrouble` to ignore Damage Block).
+    pub hit_effect: HitEffect,
 }
 
 impl InstantAttackSpec {
@@ -79,7 +79,7 @@ impl InstantAttackSpec {
             spell_inflictor: None,
             reveal_attacker: false,
             is_dagger: false,
-            no_cleave: false,
+            hit_effect: HitEffect::None,
         }
     }
 
@@ -384,11 +384,7 @@ impl World {
                 pierced,
                 physical_amp_bp: stats.damage_amp_bp(DamageKind::Physical),
                 magical_amp_bp: stats.spell_damage_amp_bp(DamageKind::Magical),
-                effect: if spec.no_cleave {
-                    HitEffect::MistCoilAttack
-                } else {
-                    HitEffect::None
-                },
+                effect: spec.hit_effect,
                 laid,
                 riders,
                 no_lifesteal: false,
@@ -404,11 +400,7 @@ impl World {
                 pierced: Vec::new(),
                 physical_amp_bp: stats.damage_amp_bp(DamageKind::Physical),
                 magical_amp_bp: stats.spell_damage_amp_bp(DamageKind::Magical),
-                effect: if spec.no_cleave {
-                    HitEffect::MistCoilAttack
-                } else {
-                    HitEffect::None
-                },
+                effect: spec.hit_effect,
                 laid: Laid::NONE,
                 riders: Riders::NONE,
                 no_lifesteal: true,
@@ -1112,6 +1104,7 @@ impl World {
                 self.on_attack_landed_venomancer(by, on);
                 self.on_attack_landed_bounty_hunter(by, on, blow.effect);
                 self.on_attack_landed_drow_ranger(by, on, blow.effect);
+                self.on_attack_landed_jakiro(by, on, blow.effect);
             }
             let force_behind = self.wears(by, ModifierKind::TricksOfTheTradePhase);
             self.apply_backstab_hit(by, on, force_behind);

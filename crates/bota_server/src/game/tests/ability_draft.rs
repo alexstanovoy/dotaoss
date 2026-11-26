@@ -605,7 +605,7 @@ fn world_and_local_match_reject_invalid_drafted_kits() {
 #[test]
 fn all_heroes_cross_kit_torture_matrix_and_determinism() {
     assert_eq!(HEROES.len(), HERO_COUNT);
-    const { assert!(HERO_COUNT >= 30) };
+    const { assert!(HERO_COUNT >= 46) };
 
     // Collect every registered hero's native draft pool (3 basics + 1 ultimate each).
     let pools: Vec<_> = HEROES
@@ -615,7 +615,7 @@ fn all_heroes_cross_kit_torture_matrix_and_determinism() {
 
     // For every registered hero body `i`, build a cross-hero kit using abilities from heroes
     // `(i + 1)`, `(i + 5)`, `(i + 11)`, and ultimate from `(i + 17)` so no hero receives any
-    // ability from its own native kit and all 88 draftable abilities are exercised on foreign bodies!
+    // ability from its own native kit and every draftable ability is exercised on foreign bodies.
     for i in 0..HEROES.len() {
         let hero_a = HEROES[i].id;
         let hero_b = HEROES[(i + 7) % HEROES.len()].id;
