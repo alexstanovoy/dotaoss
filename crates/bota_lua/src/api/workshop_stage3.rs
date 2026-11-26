@@ -81,7 +81,6 @@ fn install_unit_actions(lua: &mut Lua, context: &ApiContext) -> Result<(), Bindi
         "ActionImmediate_DisassembleItem",
         disassemble_item,
     )?;
-    register_unit(lua, context, "ActionImmediate_Ping", ping)?;
     register_unit(lua, context, "Action_PickUpItem", pickup_replace)?;
     register_unit(lua, context, "ActionQueue_PickUpItem", pickup_queue)?;
     register_unit(lua, context, "Action_DropItem", drop_replace)?;
@@ -606,21 +605,6 @@ fn delay(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaErro
     vm.charge_fuel(super::CALL_FUEL)?;
     let state = context.state.borrow();
     if state.controller_body(id).is_none() {
-        return Err(vm.error("action requires the active bot"));
-    }
-    Ok(0)
-}
-
-fn ping(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    let id = context.receiver(vm, args)?;
-    let _ = vector::number(vm, args, 1)?;
-    let _ = vector::number(vm, args, 2)?;
-    if vm.arg(args, 3) != Value::Nil && !matches!(vm.arg(args, 3), Value::Boolean(_)) {
-        return Err(vm.arg_error(args, 3, "boolean expected"));
-    }
-    vm.charge_fuel(super::CALL_FUEL)?;
-    let state = context.state.borrow();
-    if Some(id) != state.own_id() {
         return Err(vm.error("action requires the active bot"));
     }
     Ok(0)

@@ -1,11 +1,58 @@
 use crate::support;
 use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
 use bota_proto::{HeroId, SlotId, Team};
+use luagee::{Error, Limit};
 
 const KEYS: Keys = Keys {
     hash: [17, 19],
     random: 23,
 };
+
+#[test]
+fn intermediate_initialization_fuel_preserves_think_call_and_tick_limits() {
+    let limits = Limits::DEFAULT
+        .with_fuel_per_call(250_000)
+        .with_fuel_per_tick(800_000);
+    let (_, sessions) = support::local(&[Team::Radiant, Team::Dire, Team::Radiant, Team::Radiant]);
+    let seats = [0, 2, 3].map(|slot| BotSeat {
+        slot: SlotId(slot),
+        hero: HeroId::SHADOW_FIEND,
+    });
+    for seats in [&seats[..1], &seats[..]] {
+        let mut lua = LuaTeam::new_with_initialization_fuel(
+            Team::Radiant,
+            seats,
+            limits,
+            300_000,
+            KEYS,
+            true,
+        )
+        .expect("team");
+        for seat in seats {
+            lua.add_script(
+                seat.slot,
+                ScriptKind::Takeover,
+                "spin",
+                b"function Think() while true do end end",
+            )
+            .expect("script");
+        }
+        let turn = lua.think(&sessions[0]).expect("turn");
+        let fuel = turn.statistics.expect("fuel measurement").fuel;
+        let think_fuel = seats.len() as u64 * limits.fuel_per_call;
+        // Each Think exhausts its call budget, with a small extra charge for host callbacks.
+        assert!((think_fuel..think_fuel + 1_000).contains(&fuel), "{fuel}");
+        assert!(fuel <= limits.fuel_per_tick);
+        assert_eq!(turn.failures.len(), seats.len(), "{:?}", turn.failures);
+        assert!(
+            turn.failures
+                .iter()
+                .all(|failure| matches!(failure.error, Error::Limit(Limit::FuelPerCall))),
+            "{:?}",
+            turn.failures
+        );
+    }
+}
 
 #[test]
 fn initialization_fuel_covers_one_time_load_without_raising_per_tick_budget() {

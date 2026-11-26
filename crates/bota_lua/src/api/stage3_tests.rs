@@ -178,20 +178,8 @@ fn linked_sub_abilities_resolve_hidden_and_activate_when_swapped_in() {
 }
 
 #[test]
-fn stage3_combat_loot_spawner_and_autocast_apis_match_observations() {
+fn stage3_combat_reads_and_item_sale_use_the_observed_hero() {
     let mut rig = Rig::new(|snapshot, own| {
-        snapshot.map = bota_core::map_of(bota_proto::MapId(0));
-        snapshot.loot.push(LootView {
-            id: EntityId {
-                idx: 888,
-                generation: 1,
-            },
-            pos: Vec2::from_ints(9000, 9000),
-            item: ItemId::IRON_BRANCH,
-            charges: None,
-            seen_by: None,
-            level: 1,
-        });
         let kaya = bota_core::item_by_key("item_kaya").unwrap();
         let mut item = treads_item(None);
         item.id = kaya;
@@ -226,19 +214,45 @@ fn stage3_combat_loot_spawner_and_autocast_apis_match_observations() {
         assert(bot:GetOffensivePower() > 0)
         assert(bot:GetMagicResist() > 0)
         assert(bot:GetDayTimeVisionRange() > 0 and bot:GetBaseMovementSpeed() > 0)
-        assert(GetHeroAssists(0) == 0 and #GetIncomingTeleports() == 0)
+        assert(GetHeroAssists(0) == 0)
+        bot:ActionImmediate_SellItem(bot:GetItemInSlot(0))
+    "#,
+    )
+    .unwrap();
+    let state = rig.state.borrow();
+    assert!(
+        state
+            .orders
+            .iter()
+            .any(|o| matches!(o.order, Order::Sell { .. }))
+    );
+}
+
+#[test]
+fn stage3_map_queries_expose_spawners_and_allow_pickup_of_observed_loot() {
+    let mut rig = Rig::new(|snapshot, _| {
+        snapshot.map = bota_core::map_of(bota_proto::MapId(0));
+        snapshot.loot.push(LootView {
+            id: EntityId {
+                idx: 888,
+                generation: 1,
+            },
+            pos: Vec2::from_ints(9000, 9000),
+            item: ItemId::IRON_BRANCH,
+            charges: None,
+            seen_by: None,
+            level: 1,
+        });
+    });
+    rig.run(
+        r#"
+        local bot = GetBot()
+        assert(#GetIncomingTeleports() == 0)
         assert(#GetNeutralSpawners() > 0)
         local dropped = GetDroppedItemList()
         assert(#dropped == 1 and dropped[1].item:GetName() == 'item_branches' and dropped[1].item:IsItem())
         bot:Action_PickUpItem(dropped[1].item)
         bot:ActionQueue_AttackMove(Vector(100, 200, 0))
-        local raze = bot:GetAbilityInSlot(0)
-        assert(raze:GetAOERadius() > 0 and raze:GetCooldown() > 0)
-        assert(raze:GetHeroLevelRequiredToUpgrade() >= 1)
-        local ult = bot:GetAbilityInSlot(5)
-        assert(ult:GetHeroLevelRequiredToUpgrade() >= 6)
-        raze:ToggleAutoCast()
-        bot:ActionImmediate_SellItem(bot:GetItemInSlot(0))
     "#,
     )
     .unwrap();
@@ -249,18 +263,30 @@ fn stage3_combat_loot_spawner_and_autocast_apis_match_observations() {
             target: Target::Unit(id)
         } if id.idx == 888
     )));
+}
+
+#[test]
+fn stage3_ability_reads_and_autocast_use_the_observed_ability_slots() {
+    let mut rig = Rig::new(|_, _| {});
+    rig.run(
+        r#"
+        local bot = GetBot()
+        local raze = bot:GetAbilityInSlot(0)
+        assert(raze:GetAOERadius() > 0 and raze:GetCooldown() > 0)
+        assert(raze:GetHeroLevelRequiredToUpgrade() >= 1)
+        local ult = bot:GetAbilityInSlot(5)
+        assert(ult:GetHeroLevelRequiredToUpgrade() >= 6)
+        raze:ToggleAutoCast()
+    "#,
+    )
+    .unwrap();
+    let state = rig.state.borrow();
     assert!(state.orders.iter().any(|o| matches!(
         o.order,
         Order::ToggleAuto {
             slot: AbilitySlot(0)
         }
     )));
-    assert!(
-        state
-            .orders
-            .iter()
-            .any(|o| matches!(o.order, Order::Sell { .. }))
-    );
 }
 
 #[test]

@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -21,6 +21,7 @@ const MAX_CALLBACK_FAILURES: usize = 64;
 const MAX_DIAGNOSTIC_BYTES: usize = 2048;
 const MODE_INTERVAL: u32 = 9;
 const WARNING_INTERVAL: u32 = 30;
+const HOST_LOOKUP_FUEL: u64 = 64;
 /// Maximum configurable fuel budget for one-time script chunk initialization.
 pub const MAX_INITIALIZATION_FUEL: u64 = 10_000_000;
 
@@ -148,6 +149,12 @@ struct ActiveMode {
     script: Option<usize>,
 }
 
+struct FuelDrain {
+    function: Value,
+    overhead: u64,
+    charge: Rc<Cell<u64>>,
+}
+
 /// One team's interpreter. It consumes filtered sessions and returns ordinary orders, without I/O or threads.
 /// Call it once per increasing simulation tick; the native worker supplies wall-time enforcement.
 pub struct LuaTeam {
@@ -160,7 +167,7 @@ pub struct LuaTeam {
     initialization_fuel: u64,
     vm_tick_fuel: u64,
     tick_fuel: u64,
-    fuel_drain: Option<(Value, u64)>,
+    fuel_drain: Option<FuelDrain>,
     source_bytes: usize,
     last_tick: Option<u32>,
     last_selection_tick: Option<u32>,
@@ -597,7 +604,7 @@ impl LuaTeam {
         let activity_before = self.hook_activity;
         self.last_tick = Some(tick);
         self.replace_snapshot(snapshot)?;
-        self.begin_host_tick();
+        self.begin_host_tick()?;
         let seats = self.state.borrow().seats.clone();
         self.state.borrow_mut().current_slot = seats[0].slot;
         self.module_scope.set(None);
@@ -721,7 +728,7 @@ impl LuaTeam {
             ));
         }
         self.last_selection_tick = Some(tick);
-        self.begin_host_tick();
+        self.begin_host_tick()?;
         let index = self
             .scripts
             .iter()
@@ -1259,13 +1266,14 @@ impl LuaTeam {
         })
     }
 
-    fn begin_host_tick(&mut self) {
+    fn begin_host_tick(&mut self) -> Result<(), Error> {
         self.tick_fuel = self.limits.fuel_per_tick;
         if self.fuel_drain.is_some() {
-            self.set_vm_budget(self.limits.fuel_per_call.min(self.tick_fuel));
+            self.set_vm_budget(self.limits.fuel_per_call.min(self.tick_fuel))?;
         } else {
             self.lua.begin_tick();
         }
+        Ok(())
     }
 
     fn tick_fuel_spent(&self) -> u64 {
@@ -1278,17 +1286,18 @@ impl LuaTeam {
         }
     }
 
-    fn set_vm_budget(&mut self, budget: u64) {
-        let Some((drain, overhead)) = self.fuel_drain else {
-            return;
-        };
+    fn set_vm_budget(&mut self, budget: u64) -> Result<(), Error> {
+        let drain = self
+            .fuel_drain
+            .as_ref()
+            .expect("separate initialization budget");
         self.lua.begin_tick();
-        let excess = self.vm_tick_fuel.saturating_sub(budget);
-        if excess >= overhead {
-            let _ = self
-                .lua
-                .call(drain, &[Value::Number((excess - overhead) as f64)]);
-        }
+        drain
+            .charge
+            .set(self.vm_tick_fuel - budget - drain.overhead);
+        self.lua.call(drain.function, &[])?;
+        assert_eq!(self.lua.tick_fuel_left(), budget, "VM fuel drain");
+        Ok(())
     }
 
     pub(super) fn call_script(
@@ -1308,12 +1317,15 @@ impl LuaTeam {
         if budget == 0 {
             return Err(Error::Limit(limit));
         }
-        self.set_vm_budget(budget);
-        let before = self.lua.tick_fuel_left();
+        self.set_vm_budget(budget)?;
         let result = self.lua.call(function, args);
-        let spent = before.saturating_sub(self.lua.tick_fuel_left());
-        self.tick_fuel = self.tick_fuel.saturating_sub(spent);
-        self.set_vm_budget(self.limits.fuel_per_call.min(self.tick_fuel).max(64));
+        self.tick_fuel -= budget - self.lua.tick_fuel_left();
+        self.set_vm_budget(
+            self.limits
+                .fuel_per_call
+                .min(self.tick_fuel)
+                .max(HOST_LOOKUP_FUEL),
+        )?;
         match result {
             Err(Error::Limit(Limit::FuelPerCall | Limit::FuelPerTick)) => Err(Error::Limit(limit)),
             other => other,
@@ -1324,9 +1336,14 @@ impl LuaTeam {
         if self.initialization_fuel == 0 {
             return Err(Error::Limit(Limit::FuelPerCall));
         }
-        self.set_vm_budget(self.initialization_fuel);
+        self.set_vm_budget(self.initialization_fuel)?;
         let result = self.lua.call(function, args);
-        self.set_vm_budget(self.limits.fuel_per_call.min(self.tick_fuel).max(64));
+        self.set_vm_budget(
+            self.limits
+                .fuel_per_call
+                .min(self.tick_fuel)
+                .max(HOST_LOOKUP_FUEL),
+        )?;
         match result {
             Err(Error::Limit(Limit::FuelPerCall | Limit::FuelPerTick)) => {
                 Err(Error::Limit(Limit::FuelPerCall))
@@ -1479,10 +1496,12 @@ fn vm_fuel_limits(limits: Limits, initialization_fuel: u64) -> (Limits, u64) {
     let vm_tick_fuel = limits
         .fuel_per_tick
         .max(initialization_fuel)
+        .max(HOST_LOOKUP_FUEL)
         .saturating_add(16);
     (
+        // The drain may need nearly a full VM tick. The host sets each script's actual budget.
         limits
-            .with_fuel_per_call(initialization_fuel)
+            .with_fuel_per_call(vm_tick_fuel)
             .with_fuel_per_tick(vm_tick_fuel),
         vm_tick_fuel,
     )
@@ -1520,21 +1539,25 @@ fn install_host_helpers(
     Ok((default_mode, default_auxiliary, lane_desire_reader))
 }
 
-fn install_fuel_drain(lua: &mut Lua, vm_tick_fuel: u64) -> Result<(Value, u64), BindingError> {
-    let drain = lua.function(
+fn install_fuel_drain(lua: &mut Lua, vm_tick_fuel: u64) -> Result<FuelDrain, BindingError> {
+    let charge = Rc::new(Cell::new(0));
+    let call_charge = charge.clone();
+    let function = lua.function(
         "fuel_drain",
-        Rc::new(|vm, args| {
-            if let Value::Number(amount) = vm.arg(args, 0) {
-                vm.charge_fuel(amount as u64)?;
-            }
+        Rc::new(move |vm, _| {
+            vm.charge_fuel(call_charge.get())?;
             Ok(0)
         }),
     )?;
-    lua.pin(drain)?;
+    lua.pin(function)?;
     lua.begin_tick();
-    let _ = lua.call(drain, &[Value::Number(0.0)])?;
-    let overhead = vm_tick_fuel.saturating_sub(lua.tick_fuel_left());
-    Ok((drain, overhead))
+    lua.call(function, &[])?;
+    let overhead = vm_tick_fuel - lua.tick_fuel_left();
+    Ok(FuelDrain {
+        function,
+        overhead,
+        charge,
+    })
 }
 
 fn install_lane_desire_reader(

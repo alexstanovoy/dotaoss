@@ -1,8 +1,8 @@
 use crate::support;
-use bota_lua::{Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{Keys, Limits, LuaTeam, ModuleBank, ScriptKind};
 use bota_proto::{Audience, Body, HeroId, SlotId, Team};
-fn host(source: &str) -> LuaTeam {
-    let mut lua = support::seat_team(
+fn chat_team() -> LuaTeam {
+    support::seat_team(
         Team::Radiant,
         SlotId(0),
         HeroId::SHADOW_FIEND,
@@ -11,7 +11,11 @@ fn host(source: &str) -> LuaTeam {
             hash: [1, 2],
             random: 3,
         },
-    );
+    )
+}
+
+fn host(source: &str) -> LuaTeam {
+    let mut lua = chat_team();
     lua.add_script(SlotId(0), ScriptKind::Takeover, "chat", source.as_bytes())
         .unwrap();
     lua
@@ -82,10 +86,28 @@ fn hostile_text_is_rejected_and_a_callback_error_keeps_the_consumed_chat_slot() 
 
 #[test]
 fn immediate_ping_reaches_the_local_team_through_the_normal_chat_stream() {
-    use bota_proto::{Ping, PingAt, PingKind, ServerMsg, Vec2};
+    let mut lua = host(PING_SCRIPT);
+    assert_team_ping(&mut lua);
+}
 
+const PING_SCRIPT: &str = "function Think() GetBot():ActionImmediate_Ping(17, 153, false) end";
+
+#[test]
+fn workshop_immediate_ping_reaches_the_local_team_through_the_normal_chat_stream() {
+    let mut lua = chat_team();
+    let mut modules = ModuleBank::new(Limits::DEFAULT);
+    modules.prepare_workshop();
+    modules
+        .insert("bots/bot_generic", PING_SCRIPT.as_bytes())
+        .unwrap();
+    lua.set_modules(modules).unwrap();
+    lua.load_pack().unwrap();
+    assert_team_ping(&mut lua);
+}
+
+fn assert_team_ping(lua: &mut LuaTeam) {
+    use bota_proto::{Ping, PingAt, PingKind, ServerMsg, Vec2};
     let (mut local, sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let mut lua = host("function Think() GetBot():ActionImmediate_Ping(17, 153, false) end");
     let result = lua.think(&sessions[0]).unwrap();
     assert!(result.failures.is_empty(), "{:?}", result.failures);
     let step = local
