@@ -462,7 +462,7 @@ impl World {
                     attack_range: range_bonus,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::INVULNERABLE,
+                flags: ModFlags::UNTARGETABLE,
             },
             Some(caster),
             Ab::CENTAUR_MOUNT,

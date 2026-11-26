@@ -258,6 +258,9 @@ impl World {
     }
 
     pub(super) fn transfer_courier_stash(&mut self, seat: usize, courier: Entity) -> bool {
+        if !self.courier_reaches_own_stash(seat, courier) {
+            return false;
+        }
         let mut moved = false;
         for at in 0..self.seats[seat].stash.slots.len() {
             let Some(stack) = self.seats[seat].stash.slots[at] else {
@@ -309,10 +312,13 @@ impl World {
         false
     }
 
-    /// Whether a courier touches a home shop's volume. A courier outside every
-    /// home shop walks to its own spawn point to collect its items.
+    fn courier_reaches_own_stash(&self, seat: usize, courier: Entity) -> bool {
+        self.at_shop(courier) && self.in_own_fountain(courier, self.seats[seat].team)
+    }
+
+    /// Sends a courier home if it is outside its team's stash reach.
     fn at_the_stash(&mut self, seat: usize, courier: Entity) -> bool {
-        if self.at_shop(courier) {
+        if self.courier_reaches_own_stash(seat, courier) {
             return true;
         }
         let home = self.courier_home(seat);

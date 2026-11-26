@@ -270,6 +270,8 @@ fn solar_guardian_global_channel_heal_landing_stun_scepter_land_and_teardown() {
         f.has_effect(f.hero, EffectId::SOLAR_GUARDIAN_AIR),
         "Dawnbreaker must be airborne after Solar Guardian channel completes"
     );
+    assert!(f.world.is_out_of_world(f.hero));
+    assert!(f.world.stats.get(f.hero).expect("airborne stats").hides);
     assert!(
         f.hp(ally) > ally_hp_before,
         "Solar Guardian pulses must heal allied hero"

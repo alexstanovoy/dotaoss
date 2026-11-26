@@ -584,7 +584,7 @@ impl World {
 
     /// Whether a unit stands within its own side's fountain: as far as the
     /// Rejuvenation Aura reaches [LIQ Bottle/Changelogs: 7.38].
-    fn in_own_fountain(&self, unit: Entity, side: Team) -> bool {
+    pub(super) fn in_own_fountain(&self, unit: Entity, side: Team) -> bool {
         let Some(fountain) = side_index(side).and_then(|index| self.map.fountains.get(index))
         else {
             return false;

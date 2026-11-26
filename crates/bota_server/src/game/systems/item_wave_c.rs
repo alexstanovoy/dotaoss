@@ -31,6 +31,7 @@ pub struct DustZone {
     pub at: Vec2,
     pub radius: i32,
     pub slow_pct: i32,
+    pub damage: i32,
     pub linger: u32,
     pub ticks_left: u32,
 }
@@ -92,6 +93,7 @@ impl StateHash for ItemWaveCState {
             z.at.state_hash(fnv);
             fnv.i32(z.radius);
             fnv.i32(z.slow_pct);
+            fnv.i32(z.damage);
             fnv.u32(z.linger);
             fnv.u32(z.ticks_left);
         }
@@ -139,6 +141,7 @@ impl crate::engine::Specimen for ItemWaveCState {
                 at: Vec2::from_ints(100, 200),
                 radius: 1050,
                 slow_pct: 20,
+                damage: 25,
                 linger: 240,
                 ticks_left: 360,
             }],
@@ -1342,7 +1345,6 @@ impl World {
     pub(crate) fn consume_invis_on_attack(
         &mut self,
         attacker: Entity,
-        target: Entity,
     ) -> Option<(i32, u32, Option<ItemId>)> {
         let mut result: Option<(i32, u32, Option<ItemId>)> = None;
         let mut changed = false;
@@ -1371,10 +1373,8 @@ impl World {
                 }
             }
         }
-        let breaks_smoke = self.kind.get(target) != Some(&bota_proto::UnitKind::CreepNeutral)
-            || self.team.get(target) != Some(&Team::Neutral);
         if self.remove_modifiers_where(attacker, crate::game::RemovalReason::Consumed, |m| {
-            (breaks_smoke && matches!(m.kind, ModifierKind::SmokeOfDeceit { .. }))
+            matches!(m.kind, ModifierKind::SmokeOfDeceit { .. })
                 || matches!(
                     m.kind,
                     ModifierKind::ItemInvis { effect, .. } if effect != EffectId::GLIMMER_CAPE_FADE
@@ -1407,41 +1407,59 @@ impl World {
         let (Some(at), Some(team)) = (self.pos(user), self.team.get(user).copied()) else {
             return false;
         };
-        let effective_radius = bota_core::widened(radius, self.aoe_bonus_of(user));
-        let amp_bp = self.outgoing_spell_amp_bp(Some(user), DamageKind::Magical);
-        let foes = self.foes_within(user, at, rules::units(effective_radius));
-        for foe in foes {
-            if self.stats.get(foe).is_none_or(|s| s.invulnerable) {
-                continue;
-            }
-            if damage > 0 {
-                self.push_item_spell_hit(user, item, foe, damage, DamageKind::Magical, amp_bp);
-            }
-            self.put_modifier(
-                foe,
-                Modifier::new(
-                    ModifierKind::DustRevealed { slow_pct },
-                    Some(user),
-                    Some(Inflictor::Item(item)),
-                    Some(linger),
-                ),
-            );
-            self.refresh_stats_of(foe);
-        }
-        if self.item_wave_c.dust_zones.len() >= MAX_DUST_ZONES {
-            self.item_wave_c.dust_zones.remove(0);
-        }
-        self.item_wave_c.dust_zones.push(DustZone {
+        let zone = DustZone {
             team,
             source: user,
             item,
             at,
-            radius: effective_radius,
+            radius: bota_core::widened(radius, self.aoe_bonus_of(user)),
             slow_pct,
+            damage,
             linger,
             ticks_left: duration,
-        });
+        };
+        for foe in self.foes_within(user, at, rules::units(zone.radius)) {
+            self.dust_reveal(zone, foe);
+        }
+        if self.item_wave_c.dust_zones.len() >= MAX_DUST_ZONES {
+            self.item_wave_c.dust_zones.remove(0);
+        }
+        self.item_wave_c.dust_zones.push(zone);
         true
+    }
+
+    fn dust_reveal(&mut self, zone: DustZone, foe: Entity) {
+        let Some(stats) = self.stats.get(foe).filter(|stats| !stats.invulnerable) else {
+            return;
+        };
+        if zone.damage > 0
+            && stats.hides
+            && !stats.true_sight_immune
+            && !self.shows(zone.team, foe)
+            && !self.has_effect(foe, EffectId::DUST_OF_APPEARANCE)
+        {
+            let amp = self.outgoing_spell_amp_bp(Some(zone.source), DamageKind::Magical);
+            self.push_item_spell_hit(
+                zone.source,
+                zone.item,
+                foe,
+                zone.damage,
+                DamageKind::Magical,
+                amp,
+            );
+        }
+        self.put_modifier(
+            foe,
+            Modifier::new(
+                ModifierKind::DustRevealed {
+                    slow_pct: zone.slow_pct,
+                },
+                Some(zone.source),
+                Some(Inflictor::Item(zone.item)),
+                Some(zone.linger),
+            ),
+        );
+        self.refresh_stats_of(foe);
     }
 
     pub(crate) fn use_gem_scan(
@@ -1466,6 +1484,17 @@ impl World {
         true
     }
 
+    fn can_receive_smoke(&self, unit: Entity, team: Team) -> bool {
+        self.team.get(unit) == Some(&team)
+            && self.alive(unit)
+            && (self.is_real_hero(unit)
+                || (self.owner.contains(unit)
+                    && self
+                        .kind
+                        .get(unit)
+                        .is_some_and(|&kind| bota_core::kind_def(kind).creep)))
+    }
+
     pub(crate) fn use_smoke(
         &mut self,
         user: Entity,
@@ -1484,10 +1513,7 @@ impl World {
             .entities
             .iter()
             .filter(|&e| {
-                self.team.get(e) == Some(&team)
-                    && self.is_hero(e)
-                    && self.alive(e)
-                    && self.pos(e).is_some_and(|p| p.within(at, reach))
+                self.can_receive_smoke(e, team) && self.pos(e).is_some_and(|p| p.within(at, reach))
             })
             .collect();
         let mut affected = Vec::new();
@@ -1617,49 +1643,14 @@ impl World {
             .spell_proc_cooldowns
             .retain(|&(_, e, a)| e > 0 || a > 0);
 
-        // 2. Tick Dust zones and refresh DustRevealed on enemies inside.
-        let zones = std::mem::take(&mut self.item_wave_c.dust_zones);
-        let mut kept = Vec::with_capacity(zones.len());
-        for mut z in zones {
-            z.ticks_left = z.ticks_left.saturating_sub(1);
-            if z.ticks_left == 0 {
-                continue;
-            }
-            let reach = rules::units(z.radius);
-            let victims: Vec<Entity> = self
-                .entities
-                .iter()
-                .filter(|&e| {
-                    self.team
-                        .get(e)
-                        .is_some_and(|&t| t != z.team && t != Team::Neutral)
-                        && self.living_unit(e)
-                        && self.stats.get(e).is_some_and(|s| !s.invulnerable)
-                        && self.pos(e).is_some_and(|p| p.within(z.at, reach))
-                })
-                .collect();
-            for foe in victims {
-                self.put_modifier(
-                    foe,
-                    Modifier::new(
-                        ModifierKind::DustRevealed {
-                            slow_pct: z.slow_pct,
-                        },
-                        Some(z.source),
-                        Some(Inflictor::Item(z.item)),
-                        Some(z.linger),
-                    ),
-                );
-            }
-            kept.push(z);
-        }
-        self.item_wave_c.dust_zones = kept;
+        self.tick_dust_zones();
+        self.tick_item_wave_c_damage();
+    }
 
-        // 4. Tick Overwhelming Blink DoT, ItemInvis fade_left, and Cyclone drop damage.
-        type PendingItemHit = (Option<Entity>, Option<Inflictor>, Entity, i32, i32);
+    fn tick_item_wave_c_damage(&mut self) {
         let entities = self.take_entity_snapshot();
-        let mut dot_hits: Vec<PendingItemHit> = Vec::new();
-        let mut drop_hits: Vec<PendingItemHit> = Vec::new();
+        let mut dot_hits = Vec::new();
+        let mut drop_hits = Vec::new();
 
         for &entity in &entities {
             if !self.alive(entity) {
@@ -1731,6 +1722,34 @@ impl World {
         }
     }
 
+    fn tick_dust_zones(&mut self) {
+        let zones = std::mem::take(&mut self.item_wave_c.dust_zones);
+        let mut kept = Vec::with_capacity(zones.len());
+        for mut z in zones {
+            z.ticks_left = z.ticks_left.saturating_sub(1);
+            if z.ticks_left == 0 {
+                continue;
+            }
+            let reach = rules::units(z.radius);
+            let victims: Vec<Entity> = self
+                .entities
+                .iter()
+                .filter(|&e| {
+                    self.team
+                        .get(e)
+                        .is_some_and(|&t| t != z.team && t != Team::Neutral)
+                        && self.living_unit(e)
+                        && self.pos(e).is_some_and(|p| p.within(z.at, reach))
+                })
+                .collect();
+            for foe in victims {
+                self.dust_reveal(z, foe);
+            }
+            kept.push(z);
+        }
+        self.item_wave_c.dust_zones = kept;
+    }
+
     /// Checks Smoke of Deceit proximity break (1025r from enemy hero, tower, or fountain)
     /// and spreads Smoke within 300u for 2.0s to unsmoked allies (once per cast).
     pub(crate) fn tick_smoke_disguise(&mut self) {
@@ -1758,78 +1777,76 @@ impl World {
                 self.refresh_stats_of(entity);
             }
         }
-        if !self.item_wave_c.smoke_spreads.is_empty() {
-            let spreads = std::mem::take(&mut self.item_wave_c.smoke_spreads);
-            let mut kept = Vec::with_capacity(spreads.len());
-            for mut spread in spreads {
-                spread.spread_ticks_left = spread.spread_ticks_left.saturating_sub(1);
-                spread.smoke_ticks_left = spread.smoke_ticks_left.saturating_sub(1);
-                if spread.smoke_ticks_left == 0 {
-                    continue;
-                }
-                let reach = rules::units(spread.radius);
-                let break_range = rules::units(spread.break_radius);
-                let carrier_positions: Vec<Vec2> = spread
-                    .affected
+        self.tick_smoke_spreads(&entities);
+        self.recycle_entity_snapshot(entities);
+    }
+
+    fn tick_smoke_spreads(&mut self, entities: &[Entity]) {
+        if self.item_wave_c.smoke_spreads.is_empty() {
+            return;
+        }
+        let spreads = std::mem::take(&mut self.item_wave_c.smoke_spreads);
+        let mut kept = Vec::with_capacity(spreads.len());
+        for mut spread in spreads {
+            spread.spread_ticks_left = spread.spread_ticks_left.saturating_sub(1);
+            spread.smoke_ticks_left = spread.smoke_ticks_left.saturating_sub(1);
+            if spread.smoke_ticks_left == 0 {
+                continue;
+            }
+            let reach = rules::units(spread.radius);
+            let break_range = rules::units(spread.break_radius);
+            let carrier_positions: Vec<Vec2> = spread
+                .affected
+                .iter()
+                .copied()
+                .filter(|&e| {
+                    self.alive(e)
+                        && self.modifiers.get(e).is_some_and(|mods| {
+                            mods.active()
+                                .any(|m| matches!(m.kind, ModifierKind::SmokeOfDeceit { .. }))
+                        })
+                })
+                .filter_map(|e| self.pos(e))
+                .collect();
+            if !carrier_positions.is_empty() {
+                let newcomers: Vec<Entity> = entities
                     .iter()
                     .copied()
                     .filter(|&e| {
-                        self.alive(e)
-                            && self.modifiers.get(e).is_some_and(|mods| {
+                        self.can_receive_smoke(e, spread.team)
+                            && !spread.affected.contains(&e)
+                            && !self.modifiers.get(e).is_some_and(|mods| {
                                 mods.active()
                                     .any(|m| matches!(m.kind, ModifierKind::SmokeOfDeceit { .. }))
                             })
+                            && self.pos(e).is_some_and(|pos| {
+                                carrier_positions.iter().any(|&c| pos.within(c, reach))
+                                    && !self.enemy_breaks_disguise(spread.team, pos, break_range)
+                            })
                     })
-                    .filter_map(|e| self.pos(e))
                     .collect();
-                if !carrier_positions.is_empty() {
-                    let newcomers: Vec<Entity> = entities
-                        .iter()
-                        .copied()
-                        .filter(|&e| {
-                            self.team.get(e) == Some(&spread.team)
-                                && self.is_hero(e)
-                                && self.alive(e)
-                                && !spread.affected.contains(&e)
-                                && !self.modifiers.get(e).is_some_and(|mods| {
-                                    mods.active().any(|m| {
-                                        matches!(m.kind, ModifierKind::SmokeOfDeceit { .. })
-                                    })
-                                })
-                                && self.pos(e).is_some_and(|pos| {
-                                    carrier_positions.iter().any(|&c| pos.within(c, reach))
-                                        && !self.enemy_breaks_disguise(
-                                            spread.team,
-                                            pos,
-                                            break_range,
-                                        )
-                                })
-                        })
-                        .collect();
-                    for ally in newcomers {
-                        self.put_modifier(
-                            ally,
-                            Modifier::new(
-                                ModifierKind::SmokeOfDeceit {
-                                    move_pct: spread.move_pct,
-                                    break_radius: spread.break_radius,
-                                },
-                                Some(spread.source),
-                                Some(Inflictor::Item(spread.item)),
-                                Some(spread.smoke_ticks_left),
-                            ),
-                        );
-                        self.refresh_stats_of(ally);
-                        spread.affected.push(ally);
-                    }
-                }
-                if spread.spread_ticks_left > 0 {
-                    kept.push(spread);
+                for ally in newcomers {
+                    self.put_modifier(
+                        ally,
+                        Modifier::new(
+                            ModifierKind::SmokeOfDeceit {
+                                move_pct: spread.move_pct,
+                                break_radius: spread.break_radius,
+                            },
+                            Some(spread.source),
+                            Some(Inflictor::Item(spread.item)),
+                            Some(spread.smoke_ticks_left),
+                        ),
+                    );
+                    self.refresh_stats_of(ally);
+                    spread.affected.push(ally);
                 }
             }
-            self.item_wave_c.smoke_spreads = kept;
+            if spread.spread_ticks_left > 0 {
+                kept.push(spread);
+            }
         }
-        self.recycle_entity_snapshot(entities);
+        self.item_wave_c.smoke_spreads = kept;
     }
 
     pub(crate) fn facing_of(&self, entity: Entity) -> bota_proto::Angle {

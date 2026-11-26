@@ -423,7 +423,7 @@ fn centaur_work_horse_and_hitch_a_ride_cart_and_teardown() {
         "Work Horse must grant CENTAUR_WORK_HORSE and CENTAUR_STAMPEDE"
     );
 
-    // Cast Hitch a Ride on ally -> ally enters cart, becomes invulnerable, and follows Centaur.
+    // Cast Hitch a Ride on ally -> ally enters the cart and follows Centaur.
     let mount_slot = slot_of(&f.world, f.hero, AbilityId::CENTAUR_MOUNT);
     f.cast(0, mount_slot, Target::Unit(wire_id(ally)));
     f.step(5);
@@ -431,9 +431,15 @@ fn centaur_work_horse_and_hitch_a_ride_cart_and_teardown() {
         f.has_effect(ally, EffectId::CENTAUR_CART),
         "Hitch a Ride must put ally in cart"
     );
+    assert!(f.world.is_untargetable(ally));
+    assert!(!stats_of(&f.world, ally).invulnerable);
+    let before = f.hp(ally);
+    f.world
+        .push_hit(Some(f.foe), ally, 100, bota_proto::DamageKind::Pure, None);
+    f.step(1);
     assert!(
-        stats_of(&f.world, ally).invulnerable,
-        "Ally in cart must be invulnerable/untargetable"
+        f.hp(ally) < before,
+        "area damage reaches the cart passenger"
     );
 
     let dest = Vec2 {

@@ -218,6 +218,13 @@ fn gobble_up_and_spit_out_scepter_swallows_spits_stuns_and_cleans_on_expiry() {
         has_effect(&f.world, ally, EffectId::SNAPFIRE_GOBBLE_UP_UNIT),
         "Gobbled ally must be hidden in belly"
     );
+    assert!(
+        f.world
+            .stats
+            .get(ally)
+            .expect("passenger stats")
+            .true_sight_immune
+    );
     assert!(has_effect(
         &f.world,
         f.hero,

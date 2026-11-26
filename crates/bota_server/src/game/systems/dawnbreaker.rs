@@ -645,7 +645,7 @@ impl World {
                 dispel: CoreDispel::No,
                 stackable: false,
                 delta: StatDelta::ZERO,
-                flags: ModFlags::INVULNERABLE.and(ModFlags::FLYING),
+                flags: ModFlags::OUT_OF_WORLD.and(ModFlags::FLYING),
             },
             Some(caster),
             Ab::SOLAR_GUARDIAN,

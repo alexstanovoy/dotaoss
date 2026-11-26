@@ -68,8 +68,13 @@ impl World {
         entity != user
             && self.team.get(entity) == Some(&side)
             && self.alive(entity)
+            && !self.is_out_of_world(entity)
             && self.kind.get(entity).is_some_and(|&kind| {
-                bota_core::travel_boots_target_kind(self.travel_boots_tier(user), kind)
+                bota_core::travel_boots_target_kind(
+                    self.travel_boots_tier(user),
+                    kind,
+                    self.wears_illusion(entity),
+                )
             })
     }
 

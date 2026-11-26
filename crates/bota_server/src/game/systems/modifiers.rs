@@ -1026,6 +1026,20 @@ impl World {
         new_stacks
     }
 
+    /// Whether effects on this body prevent direct targeting.
+    pub fn is_untargetable(&self, unit: Entity) -> bool {
+        self.modifiers.get(unit).is_some_and(|modifiers| {
+            modifiers.active().any(|held| {
+                matches!(
+                    held.kind,
+                    ModifierKind::StatMod { flags, .. }
+                        | ModifierKind::Periodic { flags, .. }
+                        if flags.has(bota_core::ModFlags::UNTARGETABLE)
+                ) && !self.disabled(held)
+            })
+        })
+    }
+
     /// Whether `unit` is currently banished out of the world (`Swallowed`, `StormboltHide`,
     /// `VoodooSwitcheroo`, `DeathSeekerHide`, `MantaPhase`, `TricksOfTheTradePhase`).
     pub(crate) fn is_out_of_world(&self, unit: Entity) -> bool {

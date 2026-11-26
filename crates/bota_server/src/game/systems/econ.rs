@@ -316,7 +316,7 @@ impl World {
         Some((bounty, fallen_seat, Some(worths)))
     }
 
-    /// A player's purse and the current value of their property carried by their team.
+    /// A player's purse and the current value of their property on the ground or with their team.
     pub(in crate::game) fn owned_net_worth(&self, seat: &crate::game::Seat) -> i32 {
         let carried = self
             .seats
@@ -329,14 +329,21 @@ impl World {
                     .filter_map(|unit| self.inventory.get(unit));
                 std::iter::once(&member.stash).chain(bags)
             })
-            .flat_map(|bag| bag.held().chain(bag.town_portal.iter().flatten()))
-            .filter(|item| item.owner == seat.slot);
+            .flat_map(|bag| bag.held().chain(bag.town_portal.iter().flatten()));
+        let ground = self
+            .loot
+            .iter()
+            .filter(|(entity, _)| self.entities.contains(*entity))
+            .map(|(_, loot)| &loot.0);
         let held = seat
             .gold
             .saturating_add(bota_core::consumed_upgrade_value(seat.upgrades));
-        carried.fold(held, |worth, item| {
-            worth.saturating_add(item.wealth_value())
-        })
+        carried
+            .chain(ground)
+            .filter(|item| item.owner == seat.slot)
+            .fold(held, |worth, item| {
+                worth.saturating_add(item.wealth_value())
+            })
     }
 
     fn side_worth(&self, side: Team) -> i64 {
@@ -455,8 +462,8 @@ impl World {
     }
 
     /// Pays a fallen unit's team bounty: `team` to every seat of `earners`,
-    /// the side that brought it down, living or not, or on a deny half of it
-    /// to every seat of both sides, each through its hero's gold income.
+    /// the enemy of the fallen building, living or not. A deny halves that share.
+    /// Each seat receives gold through its hero's gold income.
     /// Answers what the striker's seat was paid.
     fn pay_team_bounty(
         &mut self,
@@ -467,7 +474,7 @@ impl World {
     ) -> i32 {
         let share = if denied { team / 2 } else { team };
         let paid: Vec<usize> = (0..self.seats.len())
-            .filter(|&index| denied || Some(self.seats[index].team) == earners)
+            .filter(|&index| Some(self.seats[index].team) == earners)
             .collect();
         self.pay_seats(paid, share, striker_seat)
     }

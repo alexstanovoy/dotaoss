@@ -88,10 +88,10 @@ fn every_tier_stands_and_shoots_as_in_seven_forty_one() {
 }
 
 #[test]
-fn a_fallen_tower_pays_its_side_and_its_striker_and_a_deny_pays_both_sides_half() {
+fn a_tower_deny_pays_half_bounty_only_to_the_enemy_team() {
     // Dota 7.42, Tier 1: a fixed last hit of 100 ("Buildings no longer have variable last hit
     // bounties") on top of a 75 team bounty to every hero of the side; a deny pays half of it,
-    // 37, to every seat of both sides (the game's server code pays the denying side too).
+    // 37, to every seat on the enemy team.
     let range = rules::TOWER_TIER_BOUNTY[0];
     let team = rules::TOWER_TIER_TEAM_BOUNTY[0];
     let (mut world, _) = a_tower_and_three_seats();
@@ -125,8 +125,8 @@ fn a_fallen_tower_pays_its_side_and_its_striker_and_a_deny_pays_both_sides_half(
     let mut events = Vec::new();
     world.bury(vec![(tower, Some(denier))], &mut events);
     let gold: Vec<i32> = world.seats.iter().map(|seat| seat.gold).collect();
-    assert_eq!(gold, vec![team / 2; 3], "a deny pays every seat half");
-    assert_eq!(paid(&events), Some(team / 2));
+    assert_eq!(gold, vec![team / 2, team / 2, 0]);
+    assert_eq!(paid(&events), Some(0));
 }
 
 /// A Dire tier-one tower, two Radiant seats (the first beside it, the

@@ -1391,3 +1391,20 @@ fn both_teams_ground_couriers_stand_on_clear_ground_at_match_start() {
         );
     }
 }
+
+#[test]
+fn a_courier_collects_stash_only_at_its_own_fountain() {
+    let (mut world, _, courier) = a_match();
+    assert_eq!(world.seats[0].team, Team::Radiant);
+    world.seats[0].stash.slots[0] = ItemStack::bought(ItemId::BOOTS, SlotId(0), world.tick);
+    world.transform.get_mut(courier).expect("courier").pos = fountain_pos(world.map, Team::Dire);
+    assert!(world.at_shop(courier), "enemy fountain has a home shop");
+    assert!(world.courier_take_stash(courier));
+    world.step();
+    assert_eq!(held(&world, courier), 0);
+    assert_eq!(world.seats[0].stash.held().count(), 1);
+    world.transform.get_mut(courier).expect("courier").pos = fountain_pos(world.map, Team::Radiant);
+    world.step();
+    assert_eq!(held(&world, courier), 1);
+    assert_eq!(world.seats[0].stash.held().count(), 0);
+}

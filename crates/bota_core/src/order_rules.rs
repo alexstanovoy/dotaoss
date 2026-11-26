@@ -200,11 +200,15 @@ pub const fn travel_boots_level(item: bota_proto::ItemId) -> u8 {
 }
 
 /// Whether a living allied unit other than the caster is a Boots of Travel destination.
-pub const fn travel_boots_target_kind(tier: u8, kind: bota_proto::UnitKind) -> bool {
-    if matches!(kind, bota_proto::UnitKind::Hero) {
+pub const fn travel_boots_target_kind(
+    tier: u8,
+    kind: bota_proto::UnitKind,
+    illusion: bool,
+) -> bool {
+    if matches!(kind, bota_proto::UnitKind::Hero) && !illusion {
         tier >= 2
     } else {
-        tier >= 1 && crate::kind_def(kind).creep
+        tier >= 1 && (illusion || crate::kind_def(kind).creep)
     }
 }
 

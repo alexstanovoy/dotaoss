@@ -958,3 +958,62 @@ fn starforge_frostfire_burn_triggers_on_take_modifier_stun_removal() {
         "Starforge Frostfire Burn must trigger when a stun is removed via take_modifier"
     );
 }
+
+#[test]
+fn travel_boots_one_can_teleport_to_allied_hero_illusions() {
+    let mut fixture = HeroTestFixture::new(HeroId::SVEN, 2000);
+    let hero = fixture.hero;
+    let ally = fixture.spawn_seated(2, Team::Radiant, HeroId::SVEN, (1200, 0));
+    fixture.world.make_rune_illusions(ally);
+    let illusion = fixture
+        .world
+        .entities
+        .iter()
+        .find(|&unit| {
+            fixture
+                .world
+                .illusion
+                .get(unit)
+                .is_some_and(|illusion| illusion.of == ally)
+        })
+        .expect("allied illusion");
+    give_item(&mut fixture.world, hero, ItemId::TRAVEL_BOOTS);
+    fixture.world.settle();
+    assert!(fixture.world.use_item(
+        hero,
+        bota_proto::TOWN_PORTAL_SLOT,
+        Target::Unit(wire_id(illusion)),
+        &mut Vec::new()
+    ));
+}
+
+#[test]
+fn travel_boots_two_rejects_an_out_of_world_ally() {
+    let mut fixture = HeroTestFixture::new(HeroId::SVEN, 2000);
+    let hero = fixture.hero;
+    let ally = fixture.spawn_seated(2, Team::Radiant, HeroId::SVEN, (1200, 0));
+    give_item(&mut fixture.world, hero, ItemId::TRAVEL_BOOTS_2);
+    fixture.world.put_modifier(
+        ally,
+        crate::game::Modifier::new(
+            bota_core::ModifierKind::StatMod {
+                effect: bota_proto::EffectId::PHASE_SHIFT,
+                dispel: bota_core::Dispel::No,
+                stackable: false,
+                delta: bota_core::StatDelta::ZERO,
+                flags: bota_core::ModFlags::OUT_OF_WORLD,
+            },
+            None,
+            None,
+            Some(300),
+        ),
+    );
+    fixture.world.settle();
+    assert!(fixture.world.is_out_of_world(ally));
+    assert!(!fixture.world.use_item(
+        hero,
+        bota_proto::TOWN_PORTAL_SLOT,
+        Target::Unit(wire_id(ally)),
+        &mut Vec::new()
+    ));
+}

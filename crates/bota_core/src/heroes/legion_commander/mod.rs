@@ -4,7 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
-use crate::effect::{buff, debuff, dispellable_debuff, fleeting};
+use crate::effect::{buff, debuff, dispellable_debuff, fleeting, gathered};
 use crate::{
     AbilityDef, BlockTiming, EffectDef, HeroDef, HeroEntry, UnitDef, ability_from_data,
     unit_from_hero_data,
@@ -78,7 +78,7 @@ pub const EFFECTS: &[EffectDef] = &[
         "modifier_legion_commander_outfight_them_buff",
     ),
     debuff(EffectId::DUEL.0, "modifier_legion_commander_duel"),
-    buff(
+    gathered(
         EffectId::DUEL_DAMAGE_BOOST.0,
         "modifier_legion_commander_duel_damage_boost",
     ),

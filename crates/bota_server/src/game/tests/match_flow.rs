@@ -1621,3 +1621,99 @@ fn team_slot_ranks_cover_every_occupancy_mask_independent_of_pick_order() {
         }
     }
 }
+
+#[test]
+fn owned_ground_and_allied_courier_items_preserve_buyback_cost_and_death_gold() {
+    let item = ItemId::BLINK_DAGGER;
+    let cost = price_of(item);
+    let (mut world, hero) = a_hero_with_gold(600 + cost);
+    advance_validated(&mut world, None, Order::Buy { item });
+    let worth = world.owned_net_worth(&world.seats[0]);
+    let buyback = world.buyback_cost_of(&world.seats[0]);
+    let index = world
+        .inventory
+        .get(hero)
+        .expect("bag")
+        .slots
+        .iter()
+        .position(|slot| slot.is_some_and(|stack| stack.id == item))
+        .expect("bought blink");
+    let courier = world.seats[0].courier.expect("courier");
+    let stack = world.inventory.get_mut(hero).expect("bag").slots[index].take();
+    world.inventory.get_mut(courier).expect("courier bag").slots[0] = stack;
+    assert_eq!(world.owned_net_worth(&world.seats[0]), worth);
+    assert_eq!(world.buyback_cost_of(&world.seats[0]), buyback);
+    let dropped = world.inventory.get_mut(courier).expect("courier bag").slots[0]
+        .take()
+        .unwrap();
+    let loot = world.lay_loot(dropped, world.pos(hero).expect("hero position"));
+    assert_eq!(world.owned_net_worth(&world.seats[0]), worth);
+    assert_eq!(world.buyback_cost_of(&world.seats[0]), buyback);
+    let before = world.seats[0].unreliable_gold();
+    world.bury(vec![(hero, None)], &mut Vec::new());
+    assert_eq!(
+        world.seats[0].unreliable_gold(),
+        before - worth / rules::DEATH_GOLD_LOSS_SHARE
+    );
+    let with_loot = world.owned_net_worth(&world.seats[0]);
+    assert!(world.despawn(loot));
+    assert_eq!(world.owned_net_worth(&world.seats[0]), with_loot - cost);
+}
+
+fn permanent_counter_after_teardown(
+    hero_id: bota_proto::HeroId,
+    effect: bota_proto::EffectId,
+    aegis: bool,
+) -> bool {
+    use crate::game::{ItemStack, Modifier};
+    let mut world = World::new();
+    let hero = super::hero_harness::spawn_seated(
+        &mut world,
+        0,
+        Team::Radiant,
+        hero_id,
+        Vec2::from_ints(5000, 5000),
+    );
+    if aegis {
+        world.inventory.get_mut(hero).expect("bag").slots[0] =
+            Some(ItemStack::granted(ItemId::AEGIS, SlotId(0), world.tick, 1));
+    }
+    world.put_modifier(
+        hero,
+        Modifier::new(
+            bota_core::ModifierKind::Counter { effect, count: 2 },
+            Some(hero),
+            None,
+            None,
+        ),
+    );
+    world.settle();
+    assert!(world.has_effect(hero, effect));
+    world.push_hit(None, hero, 100_000, bota_proto::DamageKind::Pure, None);
+    world.step();
+    assert!(world.pos(hero).is_none());
+    assert_eq!(world.seats[0].deaths, u16::from(!aegis));
+    world.has_effect(hero, effect)
+}
+
+#[test]
+fn duel_victory_damage_persists_through_death_and_aegis() {
+    for aegis in [false, true] {
+        assert!(permanent_counter_after_teardown(
+            bota_proto::HeroId::LEGION_COMMANDER,
+            bota_proto::EffectId::DUEL_DAMAGE_BOOST,
+            aegis
+        ));
+    }
+}
+
+#[test]
+fn scepter_synthesis_persists_through_death_and_aegis() {
+    for aegis in [false, true] {
+        assert!(permanent_counter_after_teardown(
+            bota_proto::HeroId::ALCHEMIST,
+            bota_proto::EffectId::ALCHEMIST_SCEPTER_SYNTH,
+            aegis
+        ));
+    }
+}

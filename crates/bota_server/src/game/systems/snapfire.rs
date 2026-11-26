@@ -522,7 +522,7 @@ impl World {
                 dispel: CoreDispel::No,
                 stackable: false,
                 delta: StatDelta::ZERO,
-                flags: ModFlags::INVULNERABLE.and(ModFlags::STUNNED),
+                flags: ModFlags::OUT_OF_WORLD.and(ModFlags::STUNNED),
             },
             Some(caster),
             Ab::GOBBLE_UP,

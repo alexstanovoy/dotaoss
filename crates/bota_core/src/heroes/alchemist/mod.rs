@@ -4,7 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
-use crate::effect::{buff, debuff, dispellable_debuff};
+use crate::effect::{buff, debuff, dispellable_debuff, gathered};
 use crate::{
     AbilityDef, BlockTiming, EffectDef, HeroDef, HeroEntry, UnitDef, ability_from_data,
     unit_from_hero_data,
@@ -76,7 +76,7 @@ pub const EFFECTS: &[EffectDef] = &[
         EffectId::CHEMICAL_RAGE.0,
         "modifier_alchemist_chemical_rage",
     ),
-    buff(
+    gathered(
         EffectId::ALCHEMIST_SCEPTER_SYNTH.0,
         "modifier_alchemist_scepter_synth",
     ),

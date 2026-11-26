@@ -1053,6 +1053,16 @@ impl World {
             }
             return;
         }
+        if self.has_effect(entity, bota_proto::EffectId::SOLAR_GUARDIAN_AIR) {
+            if matches!(
+                self.orders.get(entity).and_then(|orders| orders.immediate),
+                Some(PendingCast::Ability { slot, .. })
+                    if self.ability_in(entity, slot) == bota_proto::AbilityId::DAWNBREAKER_LAND
+            ) {
+                self.try_immediate(entity);
+            }
+            return;
+        }
         if self.holds_reflected_grip(entity) {
             return;
         }
@@ -2269,7 +2279,7 @@ impl World {
 
         self.expose(attacker, on);
         let meld_effect = self.consume_meld_on_attack(attacker);
-        let invis_strike = self.consume_invis_on_attack(attacker, on);
+        let invis_strike = self.consume_invis_on_attack(attacker);
         let wind_walk_stun_ticks = self.consume_wind_walk_on_attack(attacker);
         let vendetta_strike = self.consume_vendetta_on_attack(attacker);
         let shadow_realm = self.take_shadow_realm_damage(attacker);

@@ -239,14 +239,6 @@ impl crate::engine::Specimen for DarkWillowState {
 }
 
 impl World {
-    /// Whether `unit` is currently untargetable by enemies (Dark Willow's Shadow Realm).
-    pub fn is_untargetable(&self, unit: Entity) -> bool {
-        self.modifiers.get(unit).is_some_and(|m| {
-            m.active()
-                .any(|h| h.kind.effect_id() == EffectId::SHADOW_REALM_BUFF)
-        })
-    }
-
     /// Fountain destination when `entity` is feared by Dark Willow's Terrorize.
     pub(crate) fn terrorize_flee_pos(&self, entity: Entity) -> Option<Vec2> {
         let immune = self.is_debuff_immune(entity);
@@ -438,7 +430,7 @@ impl World {
                     attack_range: range_bonus as i16,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::PHASED,
+                flags: ModFlags::PHASED.and(ModFlags::UNTARGETABLE),
             },
             Some(caster),
             AbilityId::SHADOW_REALM,
@@ -467,7 +459,7 @@ impl World {
             .shadow_realms
             .iter()
             .position(|s| s.caster == attacker)?;
-        if !self.is_untargetable(attacker) {
+        if !self.has_effect(attacker, EffectId::SHADOW_REALM_BUFF) {
             self.dark_willow.shadow_realms.remove(pos);
             return None;
         }
@@ -809,7 +801,7 @@ impl World {
     fn tick_shadow_realms(&mut self) {
         let mut expired_realms = Vec::new();
         for s in &self.dark_willow.shadow_realms {
-            if !self.alive(s.caster) || !self.is_untargetable(s.caster) {
+            if !self.alive(s.caster) || !self.has_effect(s.caster, EffectId::SHADOW_REALM_BUFF) {
                 expired_realms.push(s.caster);
             }
         }

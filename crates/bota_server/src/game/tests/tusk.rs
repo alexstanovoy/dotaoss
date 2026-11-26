@@ -175,6 +175,13 @@ fn snowball_gathers_allies_launches_early_scales_damage_and_cleans_on_teardown()
         has_effect(&f.world, ally, EffectId::TUSK_SNOWBALL_MOVEMENT),
         "Nearby allied hero must be pulled into Snowball"
     );
+    assert!(
+        f.world
+            .stats
+            .get(ally)
+            .expect("passenger stats")
+            .true_sight_immune
+    );
 
     // Launch Snowball early via sub-ability.
     f.cast(0, launch_slot, Target::None);

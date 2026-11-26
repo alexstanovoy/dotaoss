@@ -1445,7 +1445,7 @@ fn h2_gem_of_true_sight_starts_with_initial_stock_one() {
 }
 
 #[test]
-fn h3_dust_pierces_bkb_damage_and_slows_only_invisible_units() {
+fn dust_damages_only_invisible_units_and_leaves_visible_units_unslowed() {
     let (mut world, seeker, visible_bkb) = two_heroes(HeroId::SVEN, Team::Dire, HeroId::LION, 200);
     let stealth = spawn_hero(
         &mut world,
@@ -1487,10 +1487,11 @@ fn h3_dust_pierces_bkb_damage_and_slows_only_invisible_units() {
     assert!(world.use_item(seeker, 0, Target::None, &mut events));
     world.step();
 
-    assert!(
-        world.health.get(visible_bkb).expect("hp").hp.to_int() < bkb_hp_before,
-        "Dust 25 Magical damage must pierce BKB (SpellImmunity)"
+    assert_eq!(
+        world.health.get(visible_bkb).expect("hp").hp.to_int(),
+        bkb_hp_before
     );
+    assert!(world.has_effect(visible_bkb, EffectId::DUST_OF_APPEARANCE));
     assert_eq!(
         world
             .stats
@@ -1625,7 +1626,7 @@ fn m2_smoke_of_deceit_cooldown_is_2s_and_spreads_within_300u_for_2s_once_per_cas
 
     // Break ally_initial's Smoke via attack; even though it stands 200u from user inside the 2.0s
     // window, it must NOT be re-smoked by the same cast.
-    let _ = world.consume_invis_on_attack(ally_initial, user);
+    let _ = world.consume_invis_on_attack(ally_initial);
     assert!(
         !world
             .stats
@@ -1708,4 +1709,97 @@ fn silver_edge_break_duration_ignores_held_and_crafted_curio() {
             Some(150),
         );
     }
+}
+
+#[test]
+fn smoke_reaches_player_controlled_creeps_in_the_initial_cast_and_spread() {
+    let (mut world, user, _) = two_heroes(HeroId::LION, Team::Radiant, HeroId::SVEN, 200);
+    let mut summon = |x, player_owned| {
+        let creep = world.spawn_unit(
+            &bota_core::MELEE_CREEP,
+            Team::Radiant,
+            Vec2::from_ints(x, 5000),
+        );
+        if player_owned {
+            world.owner.insert(creep, bota_proto::SlotId(0));
+        }
+        creep
+    };
+    let near = summon(5300, true);
+    let far = summon(6600, true);
+    let lane = summon(5400, false);
+    hand_item(&mut world, user, ItemId::SMOKE_OF_DECEIT, 1);
+    world.settle();
+    assert!(world.use_item(user, 0, Target::None, &mut Vec::new()));
+    assert!(world.has_effect(near, EffectId::RUNE_DISGUISE));
+    assert!(!world.has_effect(far, EffectId::RUNE_DISGUISE));
+    assert!(!world.has_effect(lane, EffectId::RUNE_DISGUISE));
+    world.transform.get_mut(far).expect("creep").pos = Vec2::from_ints(5490, 5000);
+    world.step();
+    assert!(world.has_effect(far, EffectId::RUNE_DISGUISE));
+}
+
+#[test]
+fn an_attack_on_a_neutral_creep_breaks_smoke() {
+    let (mut world, user, _) = two_heroes(HeroId::LION, Team::Radiant, HeroId::SVEN, 200);
+    let target = world.spawn_neutral(
+        bota_core::NeutralKind::Kobold,
+        Vec2::from_ints(5300, 5000),
+        0,
+        0,
+    );
+    hand_item(&mut world, user, ItemId::SMOKE_OF_DECEIT, 1);
+    world.settle();
+    assert!(world.use_item(user, 0, Target::None, &mut Vec::new()));
+    assert!(world.has_effect(user, EffectId::RUNE_DISGUISE));
+    world.set_target(user, target);
+    world.set_order(
+        user,
+        crate::game::UnitOrder::Attack {
+            target,
+            last_seen: world.pos(target).unwrap(),
+        },
+    );
+    for _ in 0..60 {
+        let launched = world.step().iter().any(|event| {
+            matches!(
+                event.kind(),
+                bota_proto::EventKind::AttackLaunched { attacker, .. } if attacker == wire_id(user)
+            )
+        });
+        if launched {
+            assert!(!world.has_effect(user, EffectId::RUNE_DISGUISE));
+            return;
+        }
+    }
+    panic!("the smoked attack never launched");
+}
+
+#[test]
+fn dust_damages_an_invisible_late_arrival_once_per_reveal() {
+    let (mut world, seeker, stealth) = two_heroes(HeroId::SVEN, Team::Dire, HeroId::LION, 1400);
+    hand_item(&mut world, seeker, ItemId::DUST_OF_APPEARANCE, 1);
+    hand_item(&mut world, stealth, ItemId::SHADOW_BLADE, 0);
+    give_mana(&mut world, stealth, 500);
+    world.put_modifier(
+        stealth,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(90)),
+    );
+    world.settle();
+    assert!(world.use_item(stealth, 0, Target::None, &mut Vec::new()));
+    step_ticks(&mut world, 12);
+    assert!(world.use_item(seeker, 0, Target::None, &mut Vec::new()));
+    assert!(!world.has_effect(stealth, EffectId::DUST_OF_APPEARANCE));
+    let hp = |world: &World| world.health.get(stealth).expect("health").hp;
+    let before = hp(&world);
+    world.transform.get_mut(stealth).expect("position").pos = Vec2::from_ints(5600, 5000);
+    step_ticks(&mut world, 2);
+    assert!(world.has_effect(stealth, EffectId::DUST_OF_APPEARANCE));
+    assert!(hp(&world) < before);
+    let revealed = hp(&world);
+    step_ticks(&mut world, 10);
+    assert!(
+        hp(&world) >= revealed,
+        "the lingering reveal does not repeat damage"
+    );
 }
