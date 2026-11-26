@@ -178,6 +178,10 @@ impl HeroId {
     pub const PUGNA: HeroId = HeroId(70);
     /// Dark Willow, Mireska Sunbreeze.
     pub const DARK_WILLOW: HeroId = HeroId(71);
+    /// Storm Spirit (`npc_dota_hero_storm_spirit`).
+    pub const STORM_SPIRIT: HeroId = HeroId(72);
+    /// Doom (`npc_dota_hero_doom_bringer`).
+    pub const DOOM_BRINGER: HeroId = HeroId(73);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -949,6 +953,26 @@ impl AbilityId {
     pub const PIXIE_DUST: AbilityId = AbilityId(508);
     /// Dark Willow's Terrorize (`dark_willow_terrorize`).
     pub const TERRORIZE: AbilityId = AbilityId(509);
+    /// Storm Spirit's Static Remnant (`storm_spirit_static_remnant`).
+    pub const STATIC_REMNANT: AbilityId = AbilityId(510);
+    /// Storm Spirit's Electric Vortex (`storm_spirit_electric_vortex`).
+    pub const ELECTRIC_VORTEX: AbilityId = AbilityId(511);
+    /// Storm Spirit's Overload (`storm_spirit_overload`).
+    pub const OVERLOAD: AbilityId = AbilityId(512);
+    /// Storm Spirit's Ball Lightning (`storm_spirit_ball_lightning`).
+    pub const BALL_LIGHTNING: AbilityId = AbilityId(513);
+    /// Storm Spirit's Galvanized innate (`storm_spirit_galvanized`).
+    pub const GALVANIZED: AbilityId = AbilityId(514);
+    /// Doom's Devour (`doom_bringer_devour`).
+    pub const DEVOUR: AbilityId = AbilityId(515);
+    /// Doom's Scorched Earth (`doom_bringer_scorched_earth`).
+    pub const SCORCHED_EARTH: AbilityId = AbilityId(516);
+    /// Doom's Infernal Blade (`doom_bringer_infernal_blade`).
+    pub const INFERNAL_BLADE: AbilityId = AbilityId(517);
+    /// Doom's Doom (`doom_bringer_doom`).
+    pub const DOOM: AbilityId = AbilityId(518);
+    /// Doom's Lvl? Pain innate (`doom_bringer_lvl_pain`).
+    pub const LVL_PAIN: AbilityId = AbilityId(519);
 }
 
 /// Selects one purchasable item.
@@ -2247,6 +2271,30 @@ impl EffectId {
     pub const DARK_WILLOW_FEAR: EffectId = EffectId(638);
     /// Pugna's allied Decrepify ethereal buff.
     pub const PUGNA_DECREPIFY_ALLY: EffectId = EffectId(639);
+    /// Storm Spirit's Galvanized mana regen counter (`modifier_storm_spirit_galvanized`).
+    pub const GALVANIZED: EffectId = EffectId(640);
+    /// Storm Spirit's Electric Vortex pull stun (`modifier_storm_spirit_electric_vortex_pull`).
+    pub const ELECTRIC_VORTEX_PULL: EffectId = EffectId(641);
+    /// Storm Spirit's Overload attack charge (`modifier_storm_spirit_overload`).
+    pub const OVERLOAD: EffectId = EffectId(642);
+    /// Storm Spirit's Overload slow debuff (`modifier_storm_spirit_overload_debuff`).
+    pub const OVERLOAD_DEBUFF: EffectId = EffectId(643);
+    /// Storm Spirit's Shard Electric Rave ally Overload buff (`modifier_storm_spirit_electric_rave`).
+    pub const ELECTRIC_RAVE: EffectId = EffectId(644);
+    /// Storm Spirit's Ball Lightning zip invulnerability (`modifier_storm_spirit_ball_lightning`).
+    pub const BALL_LIGHTNING: EffectId = EffectId(645);
+    /// Doom's Devour digestion buff (`modifier_doom_bringer_devour`).
+    pub const DEVOUR: EffectId = EffectId(646);
+    /// Doom's Scorched Earth aura buff (`modifier_doom_bringer_scorched_earth_effect`).
+    pub const SCORCHED_EARTH: EffectId = EffectId(647);
+    /// Doom's Infernal Blade burn debuff (`modifier_doom_bringer_infernal_blade_burn`).
+    pub const INFERNAL_BLADE_BURN: EffectId = EffectId(648);
+    /// Doom's Doom ultimate debuff (`modifier_doom_bringer_doom`).
+    pub const DOOM: EffectId = EffectId(649);
+    /// Doom's Scepter self-cast Doom aura (`modifier_doom_bringer_doom_aura_self`).
+    pub const DOOM_AURA_SELF: EffectId = EffectId(650);
+    /// Doom's Lvl? Pain debuff (`modifier_doom_bringer_lvl_pain_debuff`).
+    pub const LVL_PAIN_DEBUFF: EffectId = EffectId(651);
 }
 
 /// An index into a unit's ability slots, as listed in

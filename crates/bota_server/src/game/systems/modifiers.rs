@@ -1,7 +1,7 @@
 //! What is on a unit: putting it on, doing its work each tick, taking it off.
 
 use bota_core::{ModifierKind, Ms, breaks_regen, dismember_bite_tick, item_def, kind_def, rules};
-use bota_proto::{AbilityId, DamageKind, Fixed, Inflictor, ItemId, Team};
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, ItemId, Team};
 
 use crate::game::{
     Landed, Modifier, RemovalReason, Stats, Table, World, cooldown_after, disabled_in,
@@ -141,6 +141,11 @@ impl World {
     fn on_modifier_removed(&mut self, unit: Entity, removed: &Modifier, reason: RemovalReason) {
         if reason == RemovalReason::Teardown {
             return;
+        }
+        if removed.kind.effect_id() == EffectId::LVL_PAIN_DEBUFF
+            && let Some(caster) = removed.source
+        {
+            self.finish_lvl_pain_curse(unit, caster, reason);
         }
         // Deduct remaining Soul Ring temporary mana on ANY non-teardown removal (natural expiry,
         // enemy dispel, replacement, or consumption) so dispelling Soul Ring never grants free mana.

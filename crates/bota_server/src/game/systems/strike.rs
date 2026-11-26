@@ -1125,6 +1125,8 @@ impl World {
                 self.on_attack_landed_snapfire(by, on, blow.effect);
                 self.on_attack_landed_huskar(by, on, blow.effect);
                 self.on_attack_landed_ancient_apparition(by, on, blow.effect);
+                self.on_attack_landed_overload(by, on, blow.dealt);
+                self.on_attack_landed_doom(by, on, blow.effect);
             }
             let force_behind = self.wears(by, ModifierKind::TricksOfTheTradePhase);
             self.apply_backstab_hit(by, on, force_behind);
@@ -1736,7 +1738,7 @@ impl World {
         blow: &Landed,
         (radius, pct): (i32, i32),
     ) {
-        let reach = rules::units(radius);
+        let reach = rules::units(self.devour_ability_radius(by, inflictor, radius));
         for other in self.entities.iter().collect::<Vec<_>>() {
             if other != blow.target
                 && self.foes(by, other)

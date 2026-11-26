@@ -836,6 +836,18 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::DARK_WILLOW_BEDLAM,
             EffectId::DARK_WILLOW_FEAR,
             EffectId::PUGNA_DECREPIFY_ALLY,
+            EffectId::GALVANIZED,
+            EffectId::ELECTRIC_VORTEX_PULL,
+            EffectId::OVERLOAD,
+            EffectId::OVERLOAD_DEBUFF,
+            EffectId::ELECTRIC_RAVE,
+            EffectId::BALL_LIGHTNING,
+            EffectId::DEVOUR,
+            EffectId::SCORCHED_EARTH,
+            EffectId::INFERNAL_BLADE_BURN,
+            EffectId::DOOM,
+            EffectId::DOOM_AURA_SELF,
+            EffectId::LVL_PAIN_DEBUFF,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

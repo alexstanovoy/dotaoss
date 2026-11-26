@@ -1,0 +1,95 @@
+//! Storm Spirit (`npc_dota_hero_storm_spirit`): Static Remnant, Electric Vortex,
+//! Overload, Ball Lightning, and Galvanized (innate).
+
+pub mod data;
+
+use bota_proto::{AbilityId, Aim, EffectId, HeroId};
+
+use crate::effect::{buff, debuff, dispellable_debuff, fleeting, gathered};
+use crate::{
+    AbilityDef, BlockTiming, EffectDef, HeroDef, HeroEntry, UnitDef, ability_from_data,
+    unit_from_hero_data,
+};
+
+const BALL_LIGHTNING_GLOBAL_RANGE: i32 = 25_000;
+
+pub const STORM_SPIRIT: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_STORM_SPIRIT, 600);
+
+pub const STATIC_REMNANT: AbilityDef = ability_from_data(
+    AbilityId::STATIC_REMNANT,
+    &data::STORM_SPIRIT_STATIC_REMNANT,
+)
+.with_aim(Aim::Point);
+
+pub const ELECTRIC_VORTEX: AbilityDef = ability_from_data(
+    AbilityId::ELECTRIC_VORTEX,
+    &data::STORM_SPIRIT_ELECTRIC_VORTEX,
+)
+.with_block(BlockTiming::Cast);
+
+pub const OVERLOAD: AbilityDef =
+    ability_from_data(AbilityId::OVERLOAD, &data::STORM_SPIRIT_OVERLOAD);
+
+pub const BALL_LIGHTNING: AbilityDef = ability_from_data(
+    AbilityId::BALL_LIGHTNING,
+    &data::STORM_SPIRIT_BALL_LIGHTNING,
+)
+.with_range(BALL_LIGHTNING_GLOBAL_RANGE);
+
+pub const GALVANIZED: AbilityDef =
+    ability_from_data(AbilityId::GALVANIZED, &data::STORM_SPIRIT_GALVANIZED);
+
+pub const ABILITIES: &[AbilityDef] = &[
+    STATIC_REMNANT,
+    ELECTRIC_VORTEX,
+    OVERLOAD,
+    BALL_LIGHTNING,
+    GALVANIZED,
+];
+
+pub const EFFECTS: &[EffectDef] = &[
+    gathered(EffectId::GALVANIZED.0, "modifier_storm_spirit_galvanized"),
+    EffectDef {
+        strong_dispellable: true,
+        ..debuff(
+            EffectId::ELECTRIC_VORTEX_PULL.0,
+            "modifier_storm_spirit_electric_vortex_pull",
+        )
+    },
+    fleeting(EffectId::OVERLOAD.0, "modifier_storm_spirit_overload"),
+    dispellable_debuff(
+        EffectId::OVERLOAD_DEBUFF.0,
+        "modifier_storm_spirit_overload_debuff",
+    ),
+    fleeting(
+        EffectId::ELECTRIC_RAVE.0,
+        "modifier_storm_spirit_electric_rave",
+    ),
+    buff(
+        EffectId::BALL_LIGHTNING.0,
+        "modifier_storm_spirit_ball_lightning",
+    ),
+];
+
+pub const HERO_DEF: HeroDef = HeroDef {
+    id: HeroId::STORM_SPIRIT,
+    key: "npc_dota_hero_storm_spirit",
+    unit: &STORM_SPIRIT,
+    abilities: &[
+        AbilityId::STATIC_REMNANT,
+        AbilityId::ELECTRIC_VORTEX,
+        AbilityId::OVERLOAD,
+        AbilityId::BALL_LIGHTNING,
+        AbilityId::GALVANIZED,
+    ],
+    innate: Some(AbilityId::GALVANIZED),
+    talents: None,
+};
+
+pub const HERO: HeroEntry = HeroEntry {
+    def: HERO_DEF,
+    abilities: ABILITIES,
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_STORM_SPIRIT,
+    ability_data: data::ABILITY_ROWS,
+};

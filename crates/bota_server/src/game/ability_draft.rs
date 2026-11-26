@@ -1013,7 +1013,10 @@ impl World {
 /// Returns whether an ability slot is a non-point-spending automatic/innate/sub-ability slot.
 #[must_use]
 pub(crate) fn is_non_learnable_extra_ability(id: AbilityId) -> bool {
-    is_hero_innate(id) || is_linked_sub_ability(id) || id == AbilityId::SIDE_GUNNER
+    is_hero_innate(id)
+        || is_linked_sub_ability(id)
+        || id == AbilityId::SIDE_GUNNER
+        || bota_core::NeutralAbility::of(id).is_some()
 }
 
 pub(crate) const fn is_conditional_linked_slot(id: AbilityId) -> bool {

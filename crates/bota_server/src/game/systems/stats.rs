@@ -2564,6 +2564,13 @@ fn add_modifiers<'a>(
                         .int();
                     now.attack_speed += Fixed::from_int(bonus_as);
                 }
+                if effect == EffectId::ELECTRIC_RAVE && stacks > 0 {
+                    let bonus_as = bota_core::heroes::storm_spirit::data::STORM_SPIRIT_OVERLOAD
+                        .value("shard_attack_speed_bonus")
+                        .talented(0, |k| k == "special_bonus_shard")
+                        .int();
+                    now.attack_speed += Fixed::from_int(bonus_as);
+                }
             }
             ModifierKind::BoneGuardSummon { respawn_ticks, .. } => {
                 if respawn_ticks > 0 {

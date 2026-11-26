@@ -216,6 +216,7 @@ impl World {
         };
         // An AoE bonus widens every aura (Liquipedia, Area of Effect: "AoE Bonuses affect all
         // Auras"; Presence of the Dark Lord's `presence_radius` is marked).
+        let radius = self.devour_ability_radius(carrier, inflictor, radius);
         let reach = self.widened_of(carrier, radius);
         let steps = self
             .upgrades

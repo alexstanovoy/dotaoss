@@ -1670,6 +1670,7 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modif
         HitEffect::None
         | HitEffect::Dismember
         | HitEffect::FountainDamage { .. }
+        | HitEffect::InfernalBlade { .. }
         | HitEffect::ChillingTouch { .. }
         | HitEffect::PoisonAttack { .. }
         | HitEffect::BountyHunterStrike { .. }

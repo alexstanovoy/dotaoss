@@ -57,6 +57,24 @@ impl World {
         self.begin_ability_outcome(entity, slot, target).went()
     }
 
+    pub(crate) fn ability_cast_target(
+        &self,
+        caster: Entity,
+        ability: AbilityId,
+        target: Target,
+    ) -> Target {
+        if (ability == AbilityId::ELECTRIC_VORTEX
+            && self.has_scepter(caster)
+            && matches!(target, Target::Unit(_)))
+            || (ability == AbilityId::STATIC_REMNANT
+                && target == Target::Unit(crate::game::wire_id(caster)))
+        {
+            Target::None
+        } else {
+            target
+        }
+    }
+
     pub(crate) fn begin_ability_outcome(
         &mut self,
         entity: Entity,
@@ -88,6 +106,7 @@ impl World {
         }
         let cost = self.ability_mana_cost(entity, ability.id, ability.level);
         let cooldown = self.ability_cooldown(entity, ability.id, ability.level);
+        let target = self.ability_cast_target(entity, ability.id, target);
         let redirected = self.redirect_planar_pocket(entity, ability.id, target);
         let target = redirected.unwrap_or(target);
         let blocked = if matches!(def.block, bota_core::BlockTiming::Cast) {
@@ -200,6 +219,7 @@ impl World {
             self.on_ability_cast_legion_commander(entity, ability);
             self.on_targeted_by_spell_cold_blooded(entity, target);
             self.on_ability_cast_windrunner(entity);
+            self.on_ability_cast_overload(entity, ability);
         }
         if !self.pay_blood_magic_cost(entity, cost) {
             if let Some(mana) = self.mana.get_mut(entity) {
@@ -246,13 +266,24 @@ impl World {
         if ability.id == AbilityId::ARMAGEDDON && !self.armageddon_available(entity) {
             return Some(RejectReason::NotReady);
         }
+        if ability.id == AbilityId::BALL_LIGHTNING && self.is_ball_lightning_active(entity) {
+            return Some(RejectReason::Disabled);
+        }
         let scepter_enrage = ability.id == AbilityId::URSA_ENRAGE && self.has_scepter(entity);
         let oo_in_duel = self.can_cast_overwhelming_odds_in_duel(entity, ability.id);
         if ability.id == AbilityId::BERSERKERS_BLOOD && !self.has_shard(entity) {
             return Some(RejectReason::NotCastable);
         }
+        let effective_def = if ability.id == AbilityId::OVERLOAD && self.has_shard(entity) {
+            bota_core::AbilityDef {
+                passive: false,
+                ..*def
+            }
+        } else {
+            *def
+        };
         bota_core::cast_refusal(
-            def,
+            &effective_def,
             bota_core::CastConditions {
                 illusion: self.wears_illusion(entity) && !self.is_vengeance_illusion(entity),
                 level: ability.level,

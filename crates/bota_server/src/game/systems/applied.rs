@@ -91,6 +91,20 @@ impl World {
             );
             return self.cost_after_rate(entity, base);
         }
+        if id == AbilityId::BALL_LIGHTNING {
+            let idx = usize::from(level.max(1) - 1).min(2);
+            return self.cost_after_rate(entity, self.ball_lightning_initial_mana(entity, idx));
+        }
+        if id == AbilityId::OVERLOAD && self.has_shard(entity) {
+            let idx = usize::from(level.max(1) - 1).min(3);
+            let cost = self.ab_int(
+                entity,
+                &bota_core::heroes::storm_spirit::data::STORM_SPIRIT_OVERLOAD,
+                "shard_manacost",
+                idx,
+            );
+            return self.cost_after_rate(entity, cost);
+        }
         let pool_less = self
             .stats
             .get(entity)
@@ -136,6 +150,16 @@ impl World {
                 at,
             );
             return self.cooldown_after_rate(entity, base);
+        }
+        if id == AbilityId::OVERLOAD && self.has_shard(entity) {
+            let idx = usize::from(level.max(1) - 1).min(3);
+            let cd = self.ab_ticks(
+                entity,
+                &bota_core::heroes::storm_spirit::data::STORM_SPIRIT_OVERLOAD,
+                "shard_cooldown",
+                idx,
+            );
+            return self.cooldown_after_rate(entity, cd);
         }
         let mut base = match imported(id, "AbilityCooldown") {
             Some(value) => {

@@ -328,6 +328,12 @@ world_tables! {
         /// Active Dark Willow brambles, Shadow Realm state, Cursed Crowns, Bedlams, and Terrorizes.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub dark_willow: crate::game::DarkWillowState = crate::game::DarkWillowState::default();
+        /// Active Storm Spirit remnants, Ball Lightning zips, Electric Vortex pulls, and Galvanized stacks.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub storm_spirit: crate::game::StormSpiritState = crate::game::StormSpiritState::default();
+        /// Active Devour charges and payouts, Doom auras, and Lvl? Pain curses.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub doom_bringer: crate::game::DoomBringerState = crate::game::DoomBringerState::default();
     }
 
     body {
@@ -634,7 +640,7 @@ impl World {
             target,
             amount,
             kind,
-            damage_amp_bp,
+            damage_amp_bp.saturating_add(self.devour_spell_amp_bp(source, inflictor)),
         ));
     }
 
@@ -802,7 +808,9 @@ impl World {
         effect: crate::game::HitEffect,
         inflictor: Option<Inflictor>,
     ) {
-        let damage_amp_bp = self.outgoing_spell_amp_bp(source, kind);
+        let damage_amp_bp = self
+            .outgoing_spell_amp_bp(source, kind)
+            .saturating_add(self.devour_spell_amp_bp(source, inflictor));
         self.hits.push_back(Hit {
             proc: None,
             blockable_source_team: None,
@@ -965,6 +973,8 @@ impl World {
         self.teardown_sand_king(entity, full);
         self.teardown_pugna(entity, full);
         self.teardown_dark_willow(entity, full);
+        self.teardown_storm_spirit(entity, full);
+        self.teardown_doom_bringer(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1575,6 +1585,8 @@ impl World {
         self.tick_sand_king();
         self.tick_pugna();
         self.tick_dark_willow();
+        self.tick_storm_spirit();
+        self.tick_doom_bringer();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1973,6 +1985,7 @@ impl World {
         let mut felt = self.feel_hits();
         // What the blows that landed set off (a splash, a poison's first
         // beat) is felt in the same tick.
+        self.record_lvl_pain_damage(&felt);
         self.land_strikes(&felt);
         self.return_active_damage(&felt);
         self.on_damage_item_wave_e(&felt);
@@ -1981,7 +1994,9 @@ impl World {
         self.on_damage_landed_neutral(&felt);
         self.on_damage_warlock(&felt);
         if !self.hits.is_empty() {
-            felt.extend(self.feel_hits());
+            let followups = self.feel_hits();
+            self.record_lvl_pain_damage(&followups);
+            felt.extend(followups);
         }
         self.on_damage_ancient_apparition(&felt);
         self.on_damage_disruptor(&felt);

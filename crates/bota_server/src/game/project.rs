@@ -1215,21 +1215,28 @@ fn ability_view(
         cooldown_left: held.cooldown,
         mana_cost: crate::game::cost_after(raw_mana, mana_rate_bp),
         range: bota_core::ability_range(held.id, upgrades),
-        aim: def.map_or(bota_proto::Aim::Own, |def| def.aim),
-        passive: def.is_some_and(|def| def.passive) || scepter_only_passive,
+        aim: if held.id == AbilityId::ELECTRIC_VORTEX && upgrades.scepter_blessing {
+            bota_proto::Aim::Own
+        } else {
+            def.map_or(bota_proto::Aim::Own, |def| def.aim)
+        },
+        passive: (def.is_some_and(|def| def.passive)
+            && !(held.id == AbilityId::OVERLOAD && upgrades.shard))
+            || scepter_only_passive,
         on,
         can_level: false,
         learnable: Some(can_level),
     }
 }
 
-/// Whether a slot is hidden by its ability definition.
-fn slot_shown(held: &crate::game::AbilityState) -> bool {
+/// Whether a view shows a slot: every one but a hidden ability's, which
+/// sits after the shown ones, so a shown slot's index is its slot's.
+pub(super) fn slot_shown(held: &crate::game::AbilityState) -> bool {
     bota_core::ability_def(held.id).is_none_or(|def| !def.hidden)
 }
 
 impl World {
-    fn ad_slot_shown(&self, entity: Entity, held: &crate::game::AbilityState) -> bool {
+    pub(super) fn ad_slot_shown(&self, entity: Entity, held: &crate::game::AbilityState) -> bool {
         if !slot_shown(held) {
             return false;
         }

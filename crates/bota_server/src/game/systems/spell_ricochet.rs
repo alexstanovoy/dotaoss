@@ -121,6 +121,11 @@ impl World {
                 else {
                     return None;
                 };
+                let range = self.devour_ability_radius(
+                    shot.source,
+                    Some(bota_proto::Inflictor::Ability(shot.ability)),
+                    range,
+                );
                 let found = self.bounce_candidates(shot.last, range);
                 let count = u32::try_from(found.len()).ok().filter(|count| *count > 0)?;
                 let mut draw = self

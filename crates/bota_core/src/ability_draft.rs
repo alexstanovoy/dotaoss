@@ -898,4 +898,27 @@ mod tests {
             &[AbilityId::BEDLAM]
         );
     }
+    #[test]
+    fn storm_spirit_and_doom_keep_their_draft_kits() {
+        let storm = draftable_kit(HeroId::STORM_SPIRIT).expect("storm spirit pool");
+        assert_eq!(
+            storm.basics,
+            [
+                AbilityId::STATIC_REMNANT,
+                AbilityId::ELECTRIC_VORTEX,
+                AbilityId::OVERLOAD,
+            ]
+        );
+        assert_eq!(storm.ultimate, AbilityId::BALL_LIGHTNING);
+        let doom = draftable_kit(HeroId::DOOM_BRINGER).expect("doom bringer pool");
+        assert_eq!(
+            doom.basics,
+            [
+                AbilityId::DEVOUR,
+                AbilityId::SCORCHED_EARTH,
+                AbilityId::INFERNAL_BLADE,
+            ]
+        );
+        assert_eq!(doom.ultimate, AbilityId::DOOM);
+    }
 }

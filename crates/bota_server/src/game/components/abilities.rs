@@ -266,6 +266,7 @@ impl crate::engine::Specimen for AbilityBook {
 }
 
 fn is_automatic_slot(id: AbilityId) -> bool {
-    crate::game::is_non_learnable_extra_ability(id)
-        && !matches!(id, AbilityId::RAZE_MID | AbilityId::RAZE_FAR)
+    (crate::game::is_non_learnable_extra_ability(id)
+        && !matches!(id, AbilityId::RAZE_MID | AbilityId::RAZE_FAR))
+        || bota_core::NeutralAbility::of(id).is_some()
 }

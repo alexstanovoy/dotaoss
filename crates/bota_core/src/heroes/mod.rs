@@ -47,6 +47,7 @@ pub mod dawnbreaker;
 pub mod dazzle;
 pub mod death_prophet;
 pub mod disruptor;
+pub mod doom_bringer;
 pub mod dragon_knight;
 pub mod drow_ranger;
 pub mod earthshaker;
@@ -89,6 +90,7 @@ pub mod slark;
 pub mod snapfire;
 pub mod sniper;
 pub mod spirit_breaker;
+pub mod storm_spirit;
 pub mod sven;
 pub mod tidehunter;
 pub mod tiny;
@@ -191,6 +193,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     sand_king::HERO,
     pugna::HERO,
     dark_willow::HERO,
+    storm_spirit::HERO,
+    doom_bringer::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

@@ -214,7 +214,11 @@ impl World {
         let Some(at) = self.pos(cast.caster) else {
             return false;
         };
-        let reach = rules::units(at_level(&radius, cast.level));
+        let reach = rules::units(self.devour_ability_radius(
+            cast.caster,
+            cast.inflictor(),
+            at_level(&radius, cast.level),
+        ));
         for foe in self.foes_within(cast.caster, at, reach) {
             if !self.spell_reaches(cast.ability.id(), foe) {
                 continue;
@@ -391,7 +395,8 @@ impl World {
         let damage = spec
             .growth
             .amount(spec.damage, level, self.clock(), self.schedule());
-        for foe in self.foes_within(caster, at, rules::units(spec.radius)) {
+        let radius = self.devour_ability_radius(caster, cast.inflictor(), spec.radius);
+        for foe in self.foes_within(caster, at, rules::units(radius)) {
             if !self.spell_reaches(ability.id(), foe) {
                 continue;
             }

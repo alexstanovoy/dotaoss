@@ -377,6 +377,8 @@ pub enum HitEffect {
     BurningSpear { level: u8 },
     /// Ancient Apparition's Chilling Touch orb riding on an attack projectile.
     ChillingTouch { level: u8 },
+    /// Doom's Infernal Blade orb riding on a melee attack.
+    InfernalBlade { level: u8 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -542,6 +544,10 @@ impl StateHash for HitEffect {
             }
             HitEffect::ChillingTouch { level } => {
                 fnv.u8(19);
+                level.state_hash(fnv);
+            }
+            HitEffect::InfernalBlade { level } => {
+                fnv.u8(20);
                 level.state_hash(fnv);
             }
         }

@@ -982,12 +982,24 @@ impl World {
             ability.id == bota_proto::AbilityId::ECLIPSE && self.has_scepter(unit);
         let dead_shot_tree = ability.id == bota_proto::AbilityId::DEAD_SHOT
             && matches!(target, Target::Pos(p) if self.trees.nearest(*p, bota_core::rules::units(150)).is_some());
+        let target = &self.ability_cast_target(unit, ability.id, *target);
+        let scepter_vortex = ability.id == bota_proto::AbilityId::ELECTRIC_VORTEX
+            && self.has_scepter(unit)
+            && matches!(target, Target::None);
+        let remnant_in_place =
+            ability.id == bota_proto::AbilityId::STATIC_REMNANT && matches!(target, Target::None);
+        let shard_overload = ability.id == bota_proto::AbilityId::OVERLOAD
+            && self.has_shard(unit)
+            && matches!(target, Target::None);
         if !scepter_totem
             && !scepter_gush_point
             && !scepter_gaze_point
             && !tricks_ally_cast
             && !scepter_eclipse
             && !dead_shot_tree
+            && !scepter_vortex
+            && !remnant_in_place
+            && !shard_overload
             && !bota_core::ability_aimed_right(def, target)
         {
             return Err(RejectReason::WrongTargetKind);
@@ -1001,6 +1013,12 @@ impl World {
                 };
             }
             let mark = self.seen_by(seat, *target)?;
+            if ability.id == bota_proto::AbilityId::DOOM
+                && ((mark == unit && !self.has_scepter(unit))
+                    || (mark != unit && self.team.get(mark) == self.team.get(unit)))
+            {
+                return Err(RejectReason::WrongTargetKind);
+            }
             if (ability.id == bota_proto::AbilityId::MANA_DRAIN
                 || ability.id == bota_proto::AbilityId::BLINK_STRIKE
                 || ability.id == bota_proto::AbilityId::PHANTOM_STRIKE

@@ -75,6 +75,9 @@ impl World {
         if ability == AbilityId::VOID && self.has_shard(caster) {
             return Some(false);
         }
+        if ability == AbilityId::ELECTRIC_VORTEX && self.has_scepter(caster) {
+            return matches!(target, Target::None | Target::Unit(_)).then_some(false);
+        }
         let def = ability_def(ability)?;
         let Target::Unit(id) = target else {
             return ((matches!(target, Target::Pos(_)) && def.point_or_unit)
@@ -93,6 +96,7 @@ impl World {
             || (own && ability == AbilityId::NETHER_SWAP)
             || self.can_target_nether_ward(caster, ability, on)
             || (own && ability == AbilityId::DECREPIFY)
+            || (ability == AbilityId::DOOM && on == caster && self.has_scepter(caster))
             || (own
                 && matches!(
                     ability,

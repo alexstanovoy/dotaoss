@@ -340,33 +340,17 @@ impl World {
         let reflected_amount = (i64::from(trig.amount) * i64::from(reflect_pct) / 100)
             .clamp(0, i64::from(i32::MAX)) as i32;
         if reflected_amount > 0 {
-            self.hits.push_back(Hit {
-                source: Some(trig.wearer),
-                target: trig.attacker,
-                inflictor: Some(Inflictor::Ability(Ab::SPIKED_CARAPACE)),
-                amount: reflected_amount,
-                kind: trig.kind,
-                damage_amp_bp: rules::NOMINAL_BP,
-                attack: false,
-                spell: true,
-                striker: None,
-                pierces: false,
-                uphill: false,
-                effect: HitEffect::None,
-                blockable_source_team: None,
-                proc: None,
-                laid: Laid::NONE,
-                removal: false,
-                spares: false,
-                reflected: true,
-                pierces_immunity: false,
-                riders: Riders::NONE,
-                category: Category::Plain,
-                no_lifesteal: true,
-                chaos_strike: false,
-                vendetta: None,
-                tidebringer: None,
-            });
+            let mut hit = Hit::spell(
+                Some(trig.wearer),
+                Some(Inflictor::Ability(Ab::SPIKED_CARAPACE)),
+                trig.attacker,
+                reflected_amount,
+                trig.kind,
+                rules::NOMINAL_BP,
+            );
+            hit.reflected = true;
+            hit.no_lifesteal = true;
+            self.hits.push_back(hit);
         }
         if !self.is_debuff_immune(trig.attacker)
             && !self

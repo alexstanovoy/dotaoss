@@ -100,6 +100,14 @@ impl World {
 
     /// Points an entity at the cast it was ordered to make.
     pub fn order_cast(&mut self, entity: Entity, pending: PendingCast) {
+        let pending = match pending {
+            PendingCast::Ability { slot, target } => {
+                let ability = self.ability_in(entity, slot);
+                let target = self.ability_cast_target(entity, ability, target);
+                PendingCast::Ability { slot, target }
+            }
+            item => item,
+        };
         if let Some(orders) = self.orders.get_mut(entity) {
             orders.pending = Some(pending);
         }
@@ -926,6 +934,7 @@ impl World {
                         && !self
                             .pending_cast(entity)
                             .is_some_and(|pending| self.is_tidebringer_cast(entity, pending))
+                        && !self.infernal_blade_pending(entity)
                         && !held
                         && !self.disarmed(entity)
                         && stats.damage > 0
@@ -1021,7 +1030,9 @@ impl World {
                     }
                     super::cast::CastOutcome::Applied => {
                         if (self.is_chilling_touch_cast(entity, what)
-                            || self.is_tidebringer_cast(entity, what))
+                            || self.is_tidebringer_cast(entity, what)
+                            || matches!(what, PendingCast::Ability { slot, .. }
+                                if self.ability_in(entity, slot) == AbilityId::INFERNAL_BLADE))
                             && let Some(launched) = self.action.get(entity)
                         {
                             action.attack_cooldown = launched.attack_cooldown;
@@ -1111,6 +1122,11 @@ impl World {
             || burning_spear_wait
             || (self.is_tidebringer_cast(entity, pending) && !self.attack_ready(entity))
             || (self.is_chilling_touch_cast(entity, pending) && !self.attack_ready(entity))
+            || (self.infernal_blade_pending(entity)
+                && self
+                    .action
+                    .get(entity)
+                    .is_some_and(|a| a.attack_cooldown != 0))
             || self.held(entity)
             || self.feared(entity)
             || (self.taunted(entity) && !oo_in_duel)
@@ -1156,6 +1172,11 @@ impl World {
             cast_state(pending, ActionPhase::Before { progress: 0 }),
         );
         true
+    }
+
+    fn infernal_blade_pending(&self, entity: Entity) -> bool {
+        matches!(self.pending_cast(entity), Some(PendingCast::Ability { slot, .. })
+            if self.ability_in(entity, slot) == AbilityId::INFERNAL_BLADE)
     }
 
     /// Whether an entity looks at a spot within the angle a swing or a cast
@@ -1311,6 +1332,14 @@ impl World {
             PendingCast::Ability { slot, target } => {
                 let id = self.ability_in(entity, slot);
                 let def = ability_def(id)?;
+                if id == AbilityId::INFERNAL_BLADE {
+                    let stats = self.stats.get(entity)?;
+                    return Some(Timing {
+                        point: bota_core::attack_duration(stats.attack_point, stats.attack_speed),
+                        backswing: 0,
+                        duration: 0,
+                    });
+                }
                 let level = self
                     .abilities
                     .get(entity)
@@ -1895,6 +1924,7 @@ impl World {
                 Self::maybe_consume_jakiro_orb,
                 Self::maybe_consume_burning_spear,
                 Self::maybe_consume_chilling_touch,
+                Self::maybe_consume_infernal_blade,
             ] {
                 let effect = consume(self, attacker, on);
                 if effect != HitEffect::None {

@@ -163,7 +163,11 @@ impl World {
                     leaps_left: bolt.targets - 1,
                     damage: bolt.damage * bolt.keep_pct / 100,
                     keep_pct: bolt.keep_pct,
-                    radius: rules::units(bolt.radius),
+                    radius: rules::units(self.devour_ability_radius(
+                        source,
+                        Some(inflictor),
+                        bolt.radius,
+                    )),
                     delay,
                     wait: delay,
                     life: bolt.life,
@@ -204,7 +208,11 @@ impl World {
         let Some(spot) = self.spot_towards(cast.caster, aim, reach) else {
             return false;
         };
-        let area = rules::units(at_level(&radius, cast.level));
+        let area = rules::units(self.devour_ability_radius(
+            cast.caster,
+            cast.inflictor(),
+            at_level(&radius, cast.level),
+        ));
         for foe in self.foes_within(cast.caster, spot, area) {
             let current = self.health.get(foe).map_or(0, |health| health.hp.to_int());
             let blow = at_level(&damage, cast.level) + current * current_pct / 100;
@@ -285,6 +293,7 @@ impl World {
             ability,
             level: pulser.level,
         };
+        let radius = self.devour_ability_radius(cast.caster, cast.inflictor(), radius);
         for foe in self.foes_within(marker, spot, rules::units(radius)) {
             if !self.spell_reaches(cast.ability.id(), foe) {
                 continue;
@@ -356,6 +365,7 @@ impl World {
         } else {
             -step * (i32::from(lines) - 1) / 2
         };
+        let width = self.devour_ability_radius(cast.caster, cast.inflictor(), width);
         let mut struck = Vec::new();
         for line in 0..i32::from(lines) {
             let facing = Angle {
@@ -489,6 +499,7 @@ impl World {
             level: boulder.level,
         };
         let ms = at_level(&ms, cast.level);
+        let radius = self.devour_ability_radius(cast.caster, cast.inflictor(), radius);
         for foe in self.foes_within(shot, boulder.aim, rules::units(radius)) {
             self.stun_for(cast, foe, ms);
             self.push_hit(
@@ -532,8 +543,14 @@ impl World {
                 distance,
                 speed: rules::units(speed),
                 travelled: Fixed::ZERO,
-                start_radius: self.widened_of(cast.caster, start_radius),
-                end_radius: self.widened_of(cast.caster, end_radius),
+                start_radius: self.widened_of(
+                    cast.caster,
+                    self.devour_ability_radius(cast.caster, cast.inflictor(), start_radius),
+                ),
+                end_radius: self.widened_of(
+                    cast.caster,
+                    self.devour_ability_radius(cast.caster, cast.inflictor(), end_radius),
+                ),
                 damage: at_level(&damage, cast.level),
                 damage_amp_bp: self.outgoing_spell_amp_bp(Some(cast.caster), DamageKind::Magical),
                 struck: Vec::new(),
