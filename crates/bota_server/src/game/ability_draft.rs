@@ -1013,6 +1013,7 @@ pub(crate) fn ad_cancelled_parent(id: AbilityId) -> Option<AbilityId> {
     match id {
         AbilityId::FREEZING_FIELD_STOP => Some(AbilityId::FREEZING_FIELD),
         AbilityId::NOTHL_PROJECTION_END => Some(AbilityId::NOTHL_PROJECTION),
+        AbilityId::NIGHTMARE_END => Some(AbilityId::NIGHTMARE),
         _ => None,
     }
 }
@@ -1246,6 +1247,7 @@ pub(crate) const fn is_conditional_linked_slot(id: AbilityId) -> bool {
             | AbilityId::ICE_BLAST_RELEASE
             | AbilityId::KUNKKA_RETURN
             | AbilityId::RETURN_CHAKRAM
+            | AbilityId::NIGHTMARE_END
             | AbilityId::TINY_TOSS_TREE
             | AbilityId::HOODWINK_SHARPSHOOTER_RELEASE
     )

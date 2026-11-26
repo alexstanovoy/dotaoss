@@ -74,6 +74,8 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::RETURN_CHAKRAM
             | AbilityId::SHADOW_POISON_RELEASE
             | AbilityId::JETPACK_TOGGLE
+            | AbilityId::NIGHTMARE_END
+            | AbilityId::REALITY
     )
 }
 
@@ -168,6 +170,8 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::TERRORIZE => &[AbilityId::BEDLAM],
         AbilityId::CHAKRAM => &[AbilityId::RETURN_CHAKRAM],
         AbilityId::JETPACK => &[AbilityId::JETPACK_TOGGLE],
+        AbilityId::NIGHTMARE => &[AbilityId::NIGHTMARE_END],
+        AbilityId::SHADOW_STEP | AbilityId::HAUNT => &[AbilityId::REALITY],
         _ => &[],
     }
 }
@@ -891,6 +895,38 @@ mod tests {
         );
         assert_eq!(shard_granted_ability(AbilityId::STRAFE), None);
         assert_eq!(shard_granted_ability(AbilityId::POWER_COGS), None);
+        let bane = draftable_kit(HeroId::BANE).expect("bane pool");
+        assert_eq!(
+            bane.basics,
+            [
+                AbilityId::ENFEEBLE,
+                AbilityId::BRAIN_SAP,
+                AbilityId::NIGHTMARE
+            ]
+        );
+        assert_eq!(bane.ultimate, AbilityId::FIENDS_GRIP);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::NIGHTMARE),
+            &[AbilityId::NIGHTMARE_END]
+        );
+        let spectre = draftable_kit(HeroId::SPECTRE).expect("spectre pool");
+        assert_eq!(
+            spectre.basics,
+            [
+                AbilityId::SPECTRAL_DAGGER,
+                AbilityId::SHADOW_STEP,
+                AbilityId::DISPERSION,
+            ]
+        );
+        assert_eq!(spectre.ultimate, AbilityId::HAUNT);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::SHADOW_STEP),
+            &[AbilityId::REALITY]
+        );
+        assert_eq!(
+            linked_sub_abilities(AbilityId::HAUNT),
+            &[AbilityId::REALITY]
+        );
     }
 
     #[test]

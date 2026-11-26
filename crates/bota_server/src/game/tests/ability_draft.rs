@@ -22,8 +22,9 @@ use bota_proto::{
 
 use crate::game::tests::hero_harness::{has_effect, order_for, set_level_and_skills, step_ticks};
 use crate::game::{
-    AbilityDraftConfig, AbilityDraftError, AbilityDraftSession, Command, DraftError, DraftKitError,
-    ItemStack, Level, MatchConfig, MatchConfigError, MatchRng, OrderDelay, World, wire_id,
+    AbilityDraftConfig, AbilityDraftError, AbilityDraftSession, Command, DelayLine, DraftError,
+    DraftKitError, ItemStack, Level, MatchConfig, MatchConfigError, MatchRng, OrderDelay, World,
+    wire_id,
 };
 use crate::local::LocalMatch;
 
@@ -2507,4 +2508,215 @@ fn ad_backtrack_talent_pays_gold_only_without_time_walk() {
             assert_eq!(negated, 0);
         }
     }
+}
+
+#[test]
+fn drafted_razes_blur_and_linked_cast_fit_and_address_the_displayed_cells() {
+    let (mut world, cfg) = spectre_bane_draft(
+        [
+            AbilityId::RAZE_NEAR,
+            AbilityId::SHADOW_STEP,
+            AbilityId::NIGHTMARE,
+        ],
+        AbilityId::HAUNT,
+    );
+    let hero = world.seats[0].unit.unwrap();
+    let view = world.view_full();
+    let bar = &view.unit(wire_id(hero)).unwrap().abilities;
+    assert_eq!(bar.len(), bota_proto::game_limits::MAX_ABILITY_SLOTS);
+    for id in [
+        AbilityId::RAZE_MID,
+        AbilityId::RAZE_FAR,
+        AbilityId::BLUR,
+        AbilityId::REALITY,
+    ] {
+        assert!(bar.iter().any(|ability| ability.id == id));
+    }
+    let foe = put_draft_foe_to_sleep(&mut world, hero);
+    let end = projected_address(&world, hero, AbilityId::NIGHTMARE_END);
+    assert_eq!(end, AbilitySlot(2));
+    let mut line = DelayLine::new(&cfg, &[]).unwrap();
+    line.give(&world, draft_end_order(end), None).unwrap();
+    let mut refused = Vec::new();
+    let (applied, _) = line.advance(&mut world, &mut refused);
+    assert_eq!(applied.len(), 1);
+    assert!(refused.is_empty());
+    assert!(!world.has_effect(foe, EffectId::BANE_NIGHTMARE));
+}
+
+#[test]
+fn draft_cast_stays_bound_across_slot_changes_in_both_order_queues() {
+    let (mut world, cfg) = spectre_bane_draft(
+        [
+            AbilityId::BRAIN_SAP,
+            AbilityId::SHADOW_STEP,
+            AbilityId::NIGHTMARE,
+        ],
+        AbilityId::HAUNT,
+    );
+    let hero = world.seats[0].unit.unwrap();
+    let foe = put_draft_foe_to_sleep(&mut world, hero);
+    let original = projected_address(&world, hero, AbilityId::NIGHTMARE_END);
+    let away = world.pos(hero).unwrap() + Vec2::from_ints(-240, 0);
+    order_for(
+        &mut world,
+        0,
+        Order::Move {
+            target: Target::Pos(away),
+        },
+    );
+
+    let mut line = DelayLine::new(&cfg, &[OrderDelay { base: 3, jitter: 0 }]).unwrap();
+    line.give(&world, draft_end_order(original), None).unwrap();
+    toggle_draft_upgrade(&mut world, true);
+    let upgraded = projected_address(&world, hero, AbilityId::NIGHTMARE_END);
+    assert_ne!(upgraded, original);
+    assert_eq!(
+        projected_address(&world, hero, AbilityId::FAN_OF_KNIVES),
+        original
+    );
+
+    let mut refused = Vec::new();
+    for _ in 0..3 {
+        let _ = line.advance(&mut world, &mut refused);
+    }
+    assert!(refused.is_empty());
+    assert_eq!(
+        world.view_full().unit(wire_id(hero)).unwrap().queue,
+        [draft_end_order(upgraded).order],
+    );
+
+    toggle_draft_upgrade(&mut world, true);
+    assert_eq!(
+        projected_address(&world, hero, AbilityId::NIGHTMARE_END),
+        original
+    );
+    assert_eq!(
+        world.view_full().unit(wire_id(hero)).unwrap().queue,
+        [draft_end_order(original).order],
+    );
+    toggle_draft_upgrade(&mut world, false);
+    assert_eq!(
+        projected_address(&world, hero, AbilityId::NIGHTMARE_END),
+        upgraded
+    );
+    for _ in 0..60 {
+        let _ = line.advance(&mut world, &mut refused);
+    }
+    assert!(!world.has_effect(foe, EffectId::BANE_NIGHTMARE));
+    assert!(refused.is_empty());
+}
+
+fn put_draft_foe_to_sleep(world: &mut World, hero: crate::game::Entity) -> crate::game::Entity {
+    let foe = world.seats[1].unit.unwrap();
+    let nightmare = projected_address(world, hero, AbilityId::NIGHTMARE);
+    order_for(
+        world,
+        0,
+        Order::Cast {
+            slot: nightmare,
+            target: Target::Unit(wire_id(foe)),
+        },
+    );
+    step_ticks(world, 18);
+    assert!(world.has_effect(foe, EffectId::BANE_NIGHTMARE));
+    foe
+}
+
+fn draft_end_order(slot: AbilitySlot) -> Command {
+    Command {
+        slot: SlotId(0),
+        unit: None,
+        seq: 1,
+        queue: true,
+        order: Order::Cast {
+            slot,
+            target: Target::None,
+        },
+    }
+}
+
+fn toggle_draft_upgrade(world: &mut World, scepter: bool) {
+    order_for(
+        world,
+        0,
+        Order::Cheat {
+            cheat: Cheat::ToggleUpgrade { scepter },
+        },
+    );
+}
+
+fn projected_address(world: &World, hero: crate::game::Entity, id: AbilityId) -> AbilitySlot {
+    let view = world.view_full();
+    let position = view
+        .unit(wire_id(hero))
+        .unwrap()
+        .abilities
+        .iter()
+        .position(|ability| ability.id == id)
+        .expect("projected ability");
+    AbilitySlot(position as u8)
+}
+
+fn spectre_bane_draft(basics: [AbilityId; 3], ultimate: AbilityId) -> (World, MatchConfig) {
+    let cfg = ad_match_config(
+        vec![
+            Pick {
+                slot: SlotId(0),
+                hero: HeroId::PHANTOM_ASSASSIN,
+                team: Team::Radiant,
+            },
+            Pick {
+                slot: SlotId(1),
+                hero: HeroId::AXE,
+                team: Team::Dire,
+            },
+        ],
+        true,
+    );
+    let kits = [
+        DraftedKit::from_picks(SlotId(0), basics, ultimate),
+        DraftedKit::from_picks(
+            SlotId(1),
+            [
+                AbilityId::EARTH_SPIKE,
+                AbilityId::HEX,
+                AbilityId::MANA_DRAIN,
+            ],
+            AbilityId::FINGER_OF_DEATH,
+        ),
+    ];
+    let mut world = World::new_ability_draft(&cfg, &kits).expect("draft world");
+    world.all_vision = true;
+    let hero = world.seats[0].unit.unwrap();
+    world.level.insert(hero, Level(30));
+    order_for(
+        &mut world,
+        0,
+        Order::Cheat {
+            cheat: Cheat::MaxAbilities,
+        },
+    );
+    for slot in 0..=1_u8 {
+        order_for(
+            &mut world,
+            slot,
+            Order::Cheat {
+                cheat: Cheat::Teleport {
+                    at: Vec2::from_ints(9000 + 300 * i32::from(slot), 9000),
+                },
+            },
+        );
+    }
+    order_for(
+        &mut world,
+        0,
+        Order::Cheat {
+            cheat: Cheat::RefreshHero {
+                spells: true,
+                health: true,
+            },
+        },
+    );
+    (world, cfg)
 }

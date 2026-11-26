@@ -35,6 +35,7 @@ pub mod alchemist;
 pub mod ancient_apparition;
 pub mod antimage;
 pub mod axe;
+pub mod bane;
 pub mod bloodseeker;
 pub mod bounty_hunter;
 pub mod bristleback;
@@ -99,6 +100,7 @@ pub mod slardar;
 pub mod slark;
 pub mod snapfire;
 pub mod sniper;
+pub mod spectre;
 pub mod spirit_breaker;
 pub mod storm_spirit;
 pub mod sven;
@@ -219,6 +221,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     furion::HERO,
     clinkz::HERO,
     rattletrap::HERO,
+    bane::HERO,
+    spectre::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

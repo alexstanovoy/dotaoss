@@ -302,6 +302,9 @@ impl World {
         if ability.id == AbilityId::BALL_LIGHTNING && self.is_ball_lightning_active(entity) {
             return Some(RejectReason::Disabled);
         }
+        if ability.id == AbilityId::DISPERSION && !self.has_shard(entity) {
+            return Some(RejectReason::NotLearned);
+        }
         let scepter_enrage = ability.id == AbilityId::URSA_ENRAGE && self.has_scepter(entity);
         let oo_in_duel = self.can_cast_overwhelming_odds_in_duel(entity, ability.id);
         if ability.id == AbilityId::BERSERKERS_BLOOD && !self.has_shard(entity) {

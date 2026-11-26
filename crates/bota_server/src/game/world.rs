@@ -369,6 +369,12 @@ world_tables! {
         /// Active Clockwerk Battery Assault, Power Cogs, Rocket Flares, and Hookshots.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub rattletrap: crate::game::RattletrapState = crate::game::RattletrapState::default();
+        /// Active Bane Nightmares, Fiend's Grip channels/Scepter illusions, and Brain Sap primaries.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub bane: crate::game::BaneState = crate::game::BaneState::default();
+        /// Active Spectre Spectral Daggers, dark path trails, and Shadow Step / Haunt illusions.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub spectre: crate::game::SpectreState = crate::game::SpectreState::default();
     }
 
     body {
@@ -1022,6 +1028,8 @@ impl World {
         self.teardown_furion(entity, full);
         self.teardown_clinkz(entity, full);
         self.teardown_rattletrap(entity, full);
+        self.teardown_bane(entity, full);
+        self.teardown_spectre(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1647,6 +1655,7 @@ impl World {
         self.tick_furion();
         self.tick_clinkz();
         self.tick_rattletrap();
+        self.tick_bane();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -2032,11 +2041,13 @@ impl World {
         self.enforce_arena_of_blood();
         self.enforce_drow_glaciers();
         self.enforce_disruptor_barriers(&barrier_starts);
+        self.tick_spectre();
     }
 
     /// Attack orders tended, pools regenerated, actions run, missiles flown; what they told of goes into the tick's events.
     fn step_actions(&mut self, events: &mut Vec<crate::game::Event>) {
         self.tend_attack_orders();
+        self.tend_spectre_illusions();
         regenerate(
             &self.entities,
             &self.stats,
@@ -2087,6 +2098,7 @@ impl World {
     /// into the tick's events with the rest.
     fn step_damage(&mut self, events: &mut Vec<crate::game::Event>) {
         let mut felt = self.feel_hits();
+        self.react_to_nightmare_hits(&felt);
         // What the blows that landed set off (a splash, a poison's first
         // beat) is felt in the same tick.
         self.record_lvl_pain_damage(&felt);
@@ -2105,8 +2117,17 @@ impl World {
         }
         self.on_damage_ancient_apparition(&felt);
         self.on_damage_disruptor(&felt);
+        self.on_damage_spectre(&felt);
         if !self.hits.is_empty() {
-            felt.extend(self.feel_hits());
+            let next = self.feel_hits();
+            self.react_to_nightmare_hits(&next);
+            self.on_damage_spectre(&next);
+            felt.extend(next);
+            if !self.hits.is_empty() {
+                let reflected = self.feel_hits();
+                self.react_to_nightmare_hits(&reflected);
+                felt.extend(reflected);
+            }
         }
         self.finish_depleted_reactive_bombs();
         self.on_damage_shadow_demon(&felt);
@@ -2140,6 +2161,7 @@ impl World {
         self.on_damage_kunkka(&felt);
         self.on_damage_pugna(&felt);
         self.on_damage_faceless_void(&felt);
+        self.on_damage_bane(&felt);
         self.note_hurt(&felt);
         self.tell_of(&felt, events);
         let missed: Vec<Missed> = self.missed.drain(..).collect();
@@ -2228,6 +2250,7 @@ impl World {
             level: &self.level,
             modifiers: &mut self.modifiers,
             kind: &self.kind,
+            bodies: &self.bodies,
             immortal_structures: self.immortal_structures,
             immortal_heroes: self.immortal_heroes,
             rng: &self.rng,

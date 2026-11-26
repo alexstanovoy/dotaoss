@@ -1243,6 +1243,11 @@ impl World {
         ) {
             return false;
         }
+        if (held.id == AbilityId::NIGHTMARE_END && !self.has_live_nightmare(entity))
+            || (held.id == AbilityId::REALITY && held.level == 0)
+        {
+            return false;
+        }
         if held.id == AbilityId::UNBURROW
             || (held.id == AbilityId::FREEZING_FIELD_STOP && !self.has_freezing_field(entity))
             || (held.id == AbilityId::NOTHL_PROJECTION_END && !self.is_in_nothl_projection(entity))
@@ -1284,7 +1289,17 @@ impl World {
                 let learnable = level.is_some_and(|level| book.can_raise(index, level));
                 let mut view = ability_view(ability, on, learnable, mana_rate, upgrades);
                 view.max_level = book.max_level(ability.id);
-                if ability.id == AbilityId::ARCANE_ORB {
+                if matches!(
+                    ability.id,
+                    AbilityId::ARCANE_ORB
+                        | AbilityId::ENFEEBLE
+                        | AbilityId::BRAIN_SAP
+                        | AbilityId::NIGHTMARE
+                        | AbilityId::FIENDS_GRIP
+                        | AbilityId::SPECTRAL_DAGGER
+                        | AbilityId::SHADOW_STEP
+                        | AbilityId::REALITY
+                ) {
                     view.range = self.ability_cast_range(entity, ability.id, ability.level, false);
                 }
                 if level.is_some() {
@@ -1331,6 +1346,7 @@ impl World {
             if let Some(pos) = shown.iter().rposition(|(_, a)| {
                 a.id == AbilityId::SIDE_GUNNER
                     || (crate::game::is_conditional_linked_slot(a.id)
+                        && a.id != AbilityId::REALITY
                         && crate::game::ability_draft::ad_cancelled_parent(a.id).is_none())
                     || (bota_core::is_hero_innate(a.id)
                         && bota_core::ability_def(a.id).is_none_or(|d| d.passive))

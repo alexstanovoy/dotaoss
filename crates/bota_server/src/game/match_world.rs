@@ -97,16 +97,21 @@ impl World {
     /// Map2 ignores commands and advances no further. What it refused is
     /// left in [`World::refused`].
     pub fn advance_trusted(&mut self, cmds: &[Command]) -> Vec<Event> {
-        self.advance_commands(cmds, false)
+        self.advance_commands(cmds, false, true)
     }
 
     /// Rechecks every player request in application order, including cooldowns
     /// and queue capacity, against the state left by earlier commands.
+    #[cfg(test)]
     pub(super) fn advance_checked(&mut self, cmds: &[Command]) -> Vec<Event> {
-        self.advance_commands(cmds, true)
+        self.advance_commands(cmds, true, true)
     }
 
-    fn advance_commands(&mut self, cmds: &[Command], check: bool) -> Vec<Event> {
+    pub(super) fn advance_admitted(&mut self, cmds: &[Command]) -> Vec<Event> {
+        self.advance_commands(cmds, true, false)
+    }
+
+    fn advance_commands(&mut self, cmds: &[Command], check: bool, from_view: bool) -> Vec<Event> {
         self.refused.clear();
         if self.map2_finished() {
             return Vec::new();
@@ -122,7 +127,8 @@ impl World {
             };
             let cmd = &acting;
             if check
-                && let Err(reason) = self.check_order(cmd.slot, cmd.unit, &cmd.order, cmd.queue)
+                && let Err(reason) =
+                    self.check_order_inner(cmd.slot, cmd.unit, &cmd.order, cmd.queue, from_view)
             {
                 self.refused.push(crate::game::RefusedOrder {
                     slot: given.slot,
@@ -131,7 +137,7 @@ impl World {
                 });
                 continue;
             }
-            self.take_order(given.slot, cmd, &mut events);
+            self.take_order(given.slot, cmd, &mut events, from_view);
             if inventory_transaction(cmd.order) {
                 // Stat-dependent uses and casts must see this transaction too,
                 // including pools rescaled by a changed attribute bonus.
@@ -169,7 +175,13 @@ impl World {
 
     /// Hands one order to the unit it is for: into its queue when it is
     /// queued behind something, else to be carried out now.
-    fn take_order(&mut self, giver: SlotId, cmd: &Command, events: &mut Vec<Event>) {
+    fn take_order(
+        &mut self,
+        giver: SlotId,
+        cmd: &Command,
+        events: &mut Vec<Event>,
+        from_view: bool,
+    ) {
         if cmd.order == Order::Glyph {
             self.use_glyph(cmd.slot);
             return;
@@ -189,8 +201,13 @@ impl World {
         let Some(unit) = self.driven_by(cmd.slot, cmd.unit) else {
             return;
         };
-        let Some(order) = self.map_ability_order(unit, cmd.order, true) else {
-            return;
+        let order = if from_view {
+            let Some(order) = self.map_ability_order(unit, cmd.order, true) else {
+                return;
+            };
+            order
+        } else {
+            cmd.order
         };
         let cmd = &Command { order, ..*cmd };
         // Any command to a hero risen at its fountain ends its fountain
@@ -628,8 +645,9 @@ impl World {
             return seat.unit;
         };
         let unit = self.of_wire(named)?;
-        (self.owner.get(unit) == Some(&slot) || self.controlled_seat(slot, named).is_some())
-            .then_some(unit)
+        (!self.is_scripted_illusion(unit)
+            && (self.owner.get(unit) == Some(&slot) || self.controlled_seat(slot, named).is_some()))
+        .then_some(unit)
     }
 
     /// Whether an order is for a seat's hero while it lies dead: naming
@@ -645,6 +663,29 @@ impl World {
         self.seats.iter().find(|s| s.slot == slot)
     }
 
+    pub(super) fn resolve_order_slots(
+        &self,
+        slot: SlotId,
+        named: Option<bota_proto::EntityId>,
+        order: Order,
+    ) -> Result<Order, RejectReason> {
+        if !matches!(
+            order,
+            Order::Cast { .. }
+                | Order::Learn { .. }
+                | Order::ToggleAuto { .. }
+                | Order::ConsumeEdda { .. }
+        ) {
+            return Ok(order);
+        }
+        let seat = self.acting_seat(slot, named, &order);
+        let Some(unit) = self.driven_by(seat, named) else {
+            return Ok(order);
+        };
+        self.map_ability_order(unit, order, true)
+            .ok_or(RejectReason::EmptySlot)
+    }
+
     /// Admission cannot read an inventory that preceding transactions have
     /// yet to change. Check authority for dependent requests here;
     /// [`Self::advance_checked`] rechecks every player request, including
@@ -658,7 +699,7 @@ impl World {
     ) -> Result<(), RejectReason> {
         let slot = self.acting_seat(slot, named, order);
         if !inventory_dependent(*order) {
-            return self.check_order(slot, named, order, queue);
+            return self.check_order_inner(slot, named, order, queue, false);
         }
         self.driven_by(slot, named).ok_or(if named.is_some() {
             RejectReason::NotYourUnit
@@ -841,7 +882,18 @@ impl World {
         order: &Order,
         queue: bool,
     ) -> Result<(), RejectReason> {
-        self.validate_order(slot, named, order)?;
+        self.check_order_inner(slot, named, order, queue, true)
+    }
+
+    fn check_order_inner(
+        &self,
+        slot: SlotId,
+        named: Option<bota_proto::EntityId>,
+        order: &Order,
+        queue: bool,
+        from_view: bool,
+    ) -> Result<(), RejectReason> {
+        self.validate_order_inner(slot, named, order, from_view)?;
         let slot = self.acting_seat(slot, named, order);
         let full = queue
             && bota_core::order_queues(*order)
@@ -1047,6 +1099,12 @@ impl World {
             if ability.id == bota_proto::AbilityId::DOOM
                 && ((mark == unit && !self.has_scepter(unit))
                     || (mark != unit && self.team.get(mark) == self.team.get(unit)))
+            {
+                return Err(RejectReason::WrongTargetKind);
+            }
+            if ability.id == bota_proto::AbilityId::NIGHTMARE
+                && self.team.get(unit) == self.team.get(mark)
+                && self.is_debuff_immune(mark)
             {
                 return Err(RejectReason::WrongTargetKind);
             }

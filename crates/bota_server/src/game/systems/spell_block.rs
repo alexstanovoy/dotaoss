@@ -90,6 +90,11 @@ impl World {
             return None;
         };
         let own = self.team.get(on) == Some(&side);
+        if own && ability == AbilityId::NIGHTMARE {
+            return self
+                .validate_unit_cast(caster, ability, target, None, false)
+                .map(|_| false);
+        }
         if self.can_swallow_ally(caster, ability, on)
             || self.can_frostbite_own_clone(caster, ability, on)
             || self.can_target_own_ice_spire(caster, ability, on)

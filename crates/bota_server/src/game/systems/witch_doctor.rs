@@ -112,6 +112,9 @@ impl World {
                     .iter()
                     .find(|held| held.id == AbilityId::TIME_LAPSE)
                     .copied();
+                let reality = u8::from(book.slots.iter().any(|held| {
+                    matches!(held.id, AbilityId::SHADOW_STEP | AbilityId::HAUNT) && held.level > 0
+                }));
                 let np_lvl = book
                     .slots
                     .iter()
@@ -161,6 +164,8 @@ impl World {
                             || (ad && slot.id == AbilityId::SIDE_GUNNER)
                         {
                             slot.level = u8::from(has_scepter);
+                        } else if slot.id == AbilityId::REALITY {
+                            slot.level = reality;
                         } else if let Some(&(_, parent_lvl)) =
                             linked_levels.iter().find(|&&(sub, _)| sub == slot.id)
                         {

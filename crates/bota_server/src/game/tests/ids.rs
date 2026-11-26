@@ -923,6 +923,17 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::JETPACK,
             EffectId::HOOKSHOT,
             EffectId::ARMOR_POWER_CHAINMAIL,
+            EffectId::BANE_ENFEEBLE,
+            EffectId::BANE_NIGHTMARE_INVULN,
+            EffectId::BANE_NIGHTMARE,
+            EffectId::BANE_FIENDS_GRIP,
+            EffectId::BANE_ICHOR_DEBUFF,
+            EffectId::SPECTRAL_DAGGER_TRACK,
+            EffectId::SPECTRAL_DAGGER_PATH,
+            EffectId::SPECTRAL_DAGGER_HASTE,
+            EffectId::SPECTRAL_DAGGER_FREE_PATHING,
+            EffectId::DISPERSION_BOOST,
+            EffectId::HAUNT_FEAR,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

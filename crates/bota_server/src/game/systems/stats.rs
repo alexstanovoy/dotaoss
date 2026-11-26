@@ -1505,9 +1505,13 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         if let Some(illusion) = illusions.get(entity) {
             now.illusion_spell_amp_bp =
                 Some([now.physical_amp_bp, now.magic_amp_bp, now.pure_amp_bp]);
+            let dealt_bp = illusion.dealt_bp
+                + super::spectre::illusion_damage_bonus(abilities.get(illusion.of));
+            if let Some(vision) = super::spectre::spectre_illusion_vision(modifiers.get(entity)) {
+                now.vision = vision;
+            }
             let dealt = |amp: i32| {
-                (i64::from(amp) * i64::from(illusion.dealt_bp) / i64::from(rules::NOMINAL_BP))
-                    as i32
+                (i64::from(amp) * i64::from(dealt_bp) / i64::from(rules::NOMINAL_BP)) as i32
             };
             now.physical_amp_bp = dealt(now.physical_amp_bp);
             now.magic_amp_bp = dealt(now.magic_amp_bp);
@@ -2782,6 +2786,9 @@ fn add_modifiers<'a>(
             } => {
                 if effect == EffectId::LICH_FROST_SHIELD {
                     delta.incoming_damage_pct = 0;
+                }
+                if effect == EffectId::BANE_ENFEEBLE {
+                    sums.outgoing_attack_pct += i32::from(std::mem::take(&mut delta.damage_pct));
                 }
                 add_stat_delta(now, sums, delta, flags, wearer);
             }

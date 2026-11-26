@@ -116,6 +116,16 @@ impl World {
         if id == AbilityId::ARCTIC_BURN && self.has_scepter(entity) {
             return 0;
         }
+        if id == AbilityId::DISPERSION && self.has_shard(entity) {
+            let at = usize::from(level.max(1) - 1);
+            let base = self.ab_int(
+                entity,
+                &bota_core::heroes::spectre::data::SPECTRE_DISPERSION,
+                "activation_manacost",
+                at,
+            );
+            return self.cost_after_rate(entity, base);
+        }
         let pool_less = self
             .stats
             .get(entity)
@@ -150,6 +160,16 @@ impl World {
         };
         if id == AbilityId::GUSH && self.has_scepter(entity) {
             return self.cooldown_after_rate(entity, rules::GUSH_SCEPTER_COOLDOWN_TICKS);
+        }
+        if id == AbilityId::DISPERSION && self.has_shard(entity) {
+            let at = usize::from(level.max(1) - 1);
+            let base = self.ab_ticks(
+                entity,
+                &bota_core::heroes::spectre::data::SPECTRE_DISPERSION,
+                "activation_cooldown",
+                at,
+            );
+            return self.cooldown_after_rate(entity, base);
         }
         if id == AbilityId::SHURIKEN_TOSS && self.has_scepter(entity) {
             let at = usize::from(level.max(1) - 1);
@@ -311,18 +331,15 @@ impl World {
         level: usize,
     ) -> Dec {
         let value = data.value(key);
-        let mut out = self.talented(unit, value, level);
-        let hero_level = self.level.get(unit).map_or(1, |l| l.0);
-        for &(_, bonus) in value.bonuses {
-            if let bota_core::Bonus::HeroLevels { add, every } = bonus
-                && hero_level > 0
-                && every > 0
-            {
-                let steps = i32::from(hero_level / every);
-                out = Dec(out.0.saturating_add(add.0.saturating_mul(steps)));
-            }
-        }
-        out
+        let hero_level = self.level.get(unit).map_or(1, |held| held.0);
+        Dec(edda_value(level, |rank| {
+            i64::from(
+                ability_value_at_hero_level(value, rank, hero_level, |bonus| {
+                    self.has_bonus_key(unit, bonus)
+                })
+                .0,
+            )
+        }) as i32)
     }
 
     /// Evaluates `data.value(key)` at 0-indexed `level` as a truncated integer.
@@ -432,4 +449,22 @@ pub use bota_core::{cooldown_after, cost_after};
 /// talent may change.
 fn imported(id: AbilityId, name: &str) -> Option<&'static AbilityValue> {
     ability_data(ability_def(id)?.key)?.find(name)
+}
+
+pub(super) fn ability_value_at_hero_level(
+    value: &AbilityValue,
+    level: usize,
+    hero_level: u8,
+    has_bonus: impl Fn(&str) -> bool,
+) -> Dec {
+    let mut out = value.talented(level, has_bonus);
+    for &(_, bonus) in value.bonuses {
+        if let bota_core::Bonus::HeroLevels { add, every } = bonus
+            && every > 0
+        {
+            let steps = i32::from(hero_level / every);
+            out = Dec(out.0.saturating_add(add.0.saturating_mul(steps)));
+        }
+    }
+    out
 }

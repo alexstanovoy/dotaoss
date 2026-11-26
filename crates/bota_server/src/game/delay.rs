@@ -176,7 +176,8 @@ impl DelayLine {
         connection: Option<bota_proto::PlayerId>,
     ) -> Result<(), RejectReason> {
         // The one door of a seat's orders: no ground off the map goes further.
-        cmd.order = bota_core::order_on_map(cmd.order);
+        cmd.order =
+            world.resolve_order_slots(cmd.slot, cmd.unit, bota_core::order_on_map(cmd.order))?;
         world.check_incoming_order(cmd.slot, cmd.unit, &cmd.order, cmd.queue)?;
         let Some(line) = self.seats.iter_mut().find(|line| line.slot == cmd.slot) else {
             return Err(RejectReason::NotYourUnit);
@@ -234,7 +235,7 @@ impl DelayLine {
         } else {
             self.release(world, refused)
         };
-        let events = world.advance_checked(&commands);
+        let events = world.advance_admitted(&commands);
         refused.append(&mut world.refused);
         (commands, events)
     }

@@ -314,6 +314,7 @@ impl World {
         let curse_killer = self.winters_curse_override(entity);
         let killer = scythe.map(|(necro, _)| necro).or(curse_killer).or(killer);
         let credited_hero = self.credited_hero(entity, killer);
+        self.award_terrors(entity, credited_hero.or(killer));
         self.on_unit_death_legion_commander(entity);
         self.on_unit_death_drow_ranger(entity);
         self.on_hero_death_muerta(entity, credited_hero.or(killer));

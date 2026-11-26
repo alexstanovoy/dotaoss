@@ -86,6 +86,9 @@ impl World {
         {
             return None;
         }
+        if own && ability == AbilityId::NIGHTMARE && self.is_debuff_immune(on) {
+            return None;
+        }
         if !own && self.is_untargetable(on) && !self.can_target_disrupted(ability, on) {
             return None;
         }

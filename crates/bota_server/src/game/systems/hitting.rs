@@ -82,6 +82,7 @@ pub struct Landed {
     /// The blow as it was dealt, before amplification, armor and
     /// resistance: what a splash takes its share of.
     pub dealt: i32,
+    pub dispersed: i32,
     /// Attack-carried hit effect (e.g. Poison Attack orb).
     pub effect: HitEffect,
     pub vendetta: Option<crate::game::VendettaStrike>,
@@ -95,6 +96,7 @@ pub struct HitCx<'a> {
     /// Where a blow that was felt is left for whatever answers to it.
     pub landed: &'a mut VecDeque<Landed>,
     pub transform: &'a Table<Transform>,
+    pub bodies: &'a crate::game::BodyIndex,
     pub timed_summons: &'a crate::game::TimedSummons,
     pub team: &'a Table<Team>,
     pub owner: &'a Table<bota_proto::SlotId>,
@@ -244,6 +246,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
     let HitCx {
         hits,
         landed,
+        bodies,
         transform,
         timed_summons,
         team,
@@ -279,7 +282,9 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         neutral_items_rt,
         wtf,
     } = cx;
+    let mut confirmed_attack = false;
     while let Some(mut blow) = hits.pop_front() {
+        let confirmed = blow.attack && std::mem::take(&mut confirmed_attack);
         let standing = health
             .get(blow.target)
             .is_some_and(|health| health.hp > Fixed::ZERO);
@@ -432,7 +437,8 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         let surely_struck = kind
             .get(blow.target)
             .is_some_and(|kind| kind_def(*kind).surely_struck);
-        if !surely_struck
+        if !confirmed
+            && !surely_struck
             && blow.attack
             && !blow.pierces
             && !stat.true_strike_taken
@@ -443,6 +449,26 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                 target: blow.target,
             });
             continue;
+        }
+        if !confirmed && blow.attack && !blow.removal {
+            let ctx = super::spectre::DesolateContext {
+                bodies,
+                abilities,
+                health,
+                illusion,
+                kind,
+                level,
+                modifiers,
+                stats,
+                team,
+                transform,
+            };
+            if let Some(desolate) = super::spectre::desolate_hit(&ctx, blow, side, at) {
+                confirmed_attack = true;
+                hits.push_front(blow);
+                hits.push_front(desolate);
+                continue;
+            }
         }
         // What the attack lays is on before its own damage lands (Dota: "The attacks first apply
         // the debuff, then their own attack damage"): armor it takes off that the target's stats
@@ -585,7 +611,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         {
             on_it.stack_fountain_damage(blow.source);
         }
-        let dealt = stacked_damage(blow, modifiers.get(blow.target));
+        let stacked = stacked_damage(blow, modifiers.get(blow.target));
         // A blow that spares stops one short of the last point after every amplification and
         // cut, as an immortal unit does.
         let spared = blow.spares
@@ -622,6 +648,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         // Health counted in hits loses its striker's share, a fraction of a
         // hit as readily as a whole one; the blow tells the health it took,
         // a part of one as one.
+        let mut dispersed = 0;
         let (lost, applied, stolen, raw_taken) = match (stat.hit_count, blow.striker) {
             (Some(count), Some(striker)) => {
                 let owner_launch = blow.source.is_some_and(|source| {
@@ -736,6 +763,16 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                         );
                     }
                 }
+                if !blow.removal && !blow.reflected {
+                    let percent = super::spectre::dispersion_pct_of(
+                        abilities.get(blow.target),
+                        modifiers.get(blow.target),
+                        illusion.get(blow.target).is_some(),
+                        stat.spell_immune,
+                    );
+                    let amplified = dealt::<AMPLIFIED>(blow, modifiers.get(blow.target)).max(0);
+                    dispersed = (i64::from(amplified) * i64::from(percent) / 100) as i32;
+                }
                 let mana_shield_absorbed = soak_mana_shield::<AMPLIFIED>(
                     blow,
                     modifiers.get(blow.target),
@@ -743,7 +780,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                     mana,
                     level,
                     illusion.get(blow.target).is_some(),
-                    blocked_off,
+                    blocked_off.saturating_add(dispersed),
                 );
                 let shred_source = blow.source.map(|source| {
                     timed_summons
@@ -758,7 +795,9 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                     &stat,
                     modifiers.get_mut(blow.target),
                     guard,
-                    blocked_off.saturating_add(mana_shield_absorbed),
+                    blocked_off
+                        .saturating_add(dispersed)
+                        .saturating_add(mana_shield_absorbed),
                     bulwark_red_pct,
                     borrowed_pre || carapace_source.is_some(),
                     retribution_pct,
@@ -1048,7 +1087,8 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             item_potency: blow.laid.potency,
             riders: blow.riders,
             stolen: if blow.no_lifesteal { 0 } else { stolen },
-            dealt,
+            dealt: stacked,
+            dispersed,
             effect: blow.effect,
             vendetta: blow.vendetta,
             tidebringer,

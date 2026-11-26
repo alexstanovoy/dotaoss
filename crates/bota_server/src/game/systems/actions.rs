@@ -82,6 +82,7 @@ impl World {
     /// runs on.
     pub fn is_channelling(&self, entity: Entity) -> bool {
         matches!(self.cast_phase(entity), Some(ActionPhase::During { .. }))
+            || self.holds_reflected_grip(entity)
     }
 
     /// Whether an entity stands in the cast point of an ability or an item.
@@ -142,13 +143,20 @@ impl World {
             if self.ability_in(entity, slot) == bota_proto::AbilityId::ARCANE_ORB)
     }
 
-    /// A cast range of `range` lengthened by what `entity` carries ([`bota_core::lengthened_reach`]).
+    /// A cast range of `range` lengthened by what `entity` carries ([`bota_core::lengthened_reach`]),
+    /// then reduced by Bane's Enfeeble percentage cast range reduction if active.
     pub(crate) fn reach_of(&self, entity: Entity, range: i32) -> i32 {
         let bonus = self
             .stats
             .get(entity)
             .map_or(0, |stats| stats.cast_range_bonus);
-        bota_core::lengthened_reach(range, bonus)
+        let reach = bota_core::lengthened_reach(range, bonus);
+        let cut_pct = self.enfeeble_cast_range_reduction_pct(entity);
+        if cut_pct > 0 && reach > 0 {
+            (i64::from(reach) * i64::from(100 - cut_pct) / 100) as i32
+        } else {
+            reach
+        }
     }
 
     /// Effective base cast range of `id` for `entity` at `level` (1-based),
@@ -558,6 +566,22 @@ impl World {
             let ranges = bota_core::heroes::rattletrap::data::RATTLETRAP_HOOKSHOT.cast_range;
             return ranges[idx.min(ranges.len() - 1)];
         }
+        if id == bota_proto::AbilityId::ENFEEBLE {
+            let ranges = bota_core::heroes::bane::data::BANE_ENFEEBLE.cast_range;
+            return ranges[idx.min(ranges.len() - 1)];
+        }
+        if id == bota_proto::AbilityId::BRAIN_SAP {
+            return self.ab_int(
+                entity,
+                &bota_core::heroes::bane::data::BANE_BRAIN_SAP,
+                "AbilityCastRange",
+                idx,
+            );
+        }
+        if id == bota_proto::AbilityId::NIGHTMARE {
+            let ranges = bota_core::heroes::bane::data::BANE_NIGHTMARE.cast_range;
+            return ranges[idx.min(ranges.len() - 1)];
+        }
         let base = bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied);
         if idx == 4
             && let Some(data) = ability_def(id).and_then(|def| bota_core::ability_data(def.key))
@@ -687,6 +711,9 @@ impl World {
     }
 
     pub fn cancel_action(&mut self, entity: Entity) {
+        if self.holds_reflected_grip(entity) {
+            self.cancel_reflected_grip(entity);
+        }
         let Some(action) = self.action.get(entity).copied() else {
             return;
         };
@@ -789,6 +816,9 @@ impl World {
             ) {
                 self.try_immediate(entity);
             }
+            return;
+        }
+        if self.holds_reflected_grip(entity) {
             return;
         }
         if (self.is_out_of_world(entity)
@@ -1514,7 +1544,7 @@ impl World {
             let stats = self.stats.get(entity)?;
             return Some(Timing {
                 point: stats.attack_point,
-                backswing: 0,
+                backswing: stats.attack_backswing,
                 duration: 0,
                 attack: true,
             });

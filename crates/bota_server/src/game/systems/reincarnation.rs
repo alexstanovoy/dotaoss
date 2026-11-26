@@ -103,5 +103,6 @@ impl World {
                     false,
                 ))
             }))
+            .chain(self.spectral_path_sights())
     }
 }

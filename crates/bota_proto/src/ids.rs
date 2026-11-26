@@ -206,6 +206,10 @@ impl HeroId {
     pub const CLINKZ: HeroId = HeroId(84);
     /// Clockwerk, Rattletrap.
     pub const RATTLETRAP: HeroId = HeroId(85);
+    /// Bane, Atropos.
+    pub const BANE: HeroId = HeroId(86);
+    /// Spectre, Mercurial.
+    pub const SPECTRE: HeroId = HeroId(87);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1141,6 +1145,30 @@ impl AbilityId {
     pub const ARMOR_POWER: AbilityId = AbilityId(590);
     /// Clockwerk's Jetpack Toggle (`rattletrap_jetpack_toggle`): linked sub-ability toggling Jetpack flight.
     pub const JETPACK_TOGGLE: AbilityId = AbilityId(591);
+    /// Bane's Enfeeble (`bane_enfeeble`): reduces attack damage and cast range while dealing Pure DoT.
+    pub const ENFEEBLE: AbilityId = AbilityId(592);
+    /// Bane's Brain Sap (`bane_brain_sap`): Pure damage nuke healing Bane (AoE with Shard).
+    pub const BRAIN_SAP: AbilityId = AbilityId(593);
+    /// Bane's Nightmare (`bane_nightmare`): brief invulnerability then sleeps target; transfers on attack.
+    pub const NIGHTMARE: AbilityId = AbilityId(594);
+    /// Bane's Fiend's Grip (`bane_fiends_grip`): channeled BKB-piercing stun with Pure DoT and mana drain.
+    pub const FIENDS_GRIP: AbilityId = AbilityId(595);
+    /// Bane's Nightmare End (`bane_nightmare_end`): ends active Nightmare immediately.
+    pub const NIGHTMARE_END: AbilityId = AbilityId(596);
+    /// Bane's Ichor of Nyctasha (`bane_ichor_of_nyctasha`): innate stacking status resistance reduction on enemies.
+    pub const ICHOR_OF_NYCTASHA: AbilityId = AbilityId(597);
+    /// Spectre's Spectral Dagger (`spectre_spectral_dagger`): throws a shadow dagger leaving a phased haste/slow path.
+    pub const SPECTRAL_DAGGER: AbilityId = AbilityId(598);
+    /// Spectre's Shadow Step (`spectre_shadow_step`): creates a Spectre illusion attacking an enemy hero.
+    pub const SHADOW_STEP: AbilityId = AbilityId(599);
+    /// Spectre's Dispersion (`spectre_dispersion`): deflects incoming damage as AoE (active boost with Shard).
+    pub const DISPERSION: AbilityId = AbilityId(600);
+    /// Spectre's Reality (`spectre_reality`): swaps positions with the nearest Shadow Step or Haunt illusion.
+    pub const REALITY: AbilityId = AbilityId(601);
+    /// Spectre's Desolate (`spectre_desolate`): innate bonus Pure damage on attacks against isolated enemies.
+    pub const DESOLATE: AbilityId = AbilityId(602);
+    /// Spectre's Haunt (`spectre_haunt`): creates Spectre illusions attacking every enemy hero.
+    pub const HAUNT: AbilityId = AbilityId(603);
 }
 
 /// Selects one purchasable item.
@@ -2617,6 +2645,28 @@ impl EffectId {
     pub const HOOKSHOT: EffectId = EffectId(725);
     /// Armor gathered by consuming Chainmail.
     pub const ARMOR_POWER_CHAINMAIL: EffectId = EffectId(726);
+    /// Bane's Enfeeble attack damage/cast range reduction and Pure DoT (`modifier_bane_enfeeble_effect`).
+    pub const BANE_ENFEEBLE: EffectId = EffectId(727);
+    /// Bane's Nightmare initial invulnerability (`modifier_bane_nightmare_invulnerable`).
+    pub const BANE_NIGHTMARE_INVULN: EffectId = EffectId(728);
+    /// Bane's Nightmare sleep disable (`modifier_bane_nightmare`).
+    pub const BANE_NIGHTMARE: EffectId = EffectId(729);
+    /// Bane's Fiend's Grip channeled disable (`modifier_bane_fiends_grip`).
+    pub const BANE_FIENDS_GRIP: EffectId = EffectId(730);
+    /// Bane's Ichor of Nyctasha stacking status resistance reduction (`modifier_bane_ichor_of_nyctasha_debuff`).
+    pub const BANE_ICHOR_DEBUFF: EffectId = EffectId(731);
+    /// Spectre's Spectral Dagger target trail marker (`modifier_spectre_spectral_dagger`).
+    pub const SPECTRAL_DAGGER_TRACK: EffectId = EffectId(732);
+    /// Spectre's Spectral Dagger path slow (`modifier_spectre_spectral_dagger_in_path`).
+    pub const SPECTRAL_DAGGER_PATH: EffectId = EffectId(733);
+    /// Spectre's Shard Dispersion active boost (`modifier_spectre_dispersion_boost`).
+    pub const DISPERSION_BOOST: EffectId = EffectId(734);
+    /// Spectre's Scepter Haunt/Reality fear debuff (`modifier_spectre_haunt_fear`).
+    pub const HAUNT_FEAR: EffectId = EffectId(735);
+    /// Spectral Dagger's movement speed buff.
+    pub const SPECTRAL_DAGGER_HASTE: EffectId = EffectId(736);
+    /// Spectral Dagger's terrain and collision bypass.
+    pub const SPECTRAL_DAGGER_FREE_PATHING: EffectId = EffectId(737);
 }
 
 /// An index into a unit's ability slots, as listed in

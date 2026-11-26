@@ -72,11 +72,21 @@ pub fn resisted_with_amp(
     ticks: u32,
     debuff_amp_pct: i32,
 ) -> u32 {
+    resisted_with_terror(stats, kind, ticks, debuff_amp_pct, 0)
+}
+
+fn resisted_with_terror(
+    stats: Option<&Stats>,
+    kind: ModifierKind,
+    ticks: u32,
+    debuff_amp_pct: i32,
+    terror_bp: i32,
+) -> u32 {
     if !shortened_by_resistance(kind) {
         return ticks;
     }
     let resist = stats
-        .map_or(0, |stats| stats.status_resist_bp)
+        .map_or(-terror_bp, |stats| stats.status_resist_bp - terror_bp)
         .clamp(-rules::NOMINAL_BP, rules::NOMINAL_BP - 1);
     let kept = i64::from(ticks)
         * i64::from(rules::NOMINAL_BP - resist)
@@ -801,7 +811,13 @@ impl World {
             if self.item_wave_c.reflecting && modifier.source != Some(on) {
                 amp += i32::from(self.item_wave_c.reflect_debuff_amp_pct);
             }
-            let mut adjusted = resisted_with_amp(self.stats.get(on), modifier.kind, ticks, amp);
+            let terror = modifier
+                .source
+                .filter(|&source| source != on)
+                .filter(|_| shortened_by_resistance(modifier.kind))
+                .map_or(0, |source| self.terror_resistance_bp(on, source));
+            let mut adjusted =
+                resisted_with_terror(self.stats.get(on), modifier.kind, ticks, amp, terror);
             if let Some(src) = modifier.source
                 && src != on
                 && hostile(modifier.kind)

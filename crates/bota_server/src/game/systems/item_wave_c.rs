@@ -1145,7 +1145,29 @@ impl World {
         self.item_wave_c.reflect_debuff_amp_pct = bonus_debuff_amp;
         if let Some(neutral) = bota_core::NeutralAbility::of(ability_id) {
             let _ = self.cast_spell(on, neutral, level, back);
-        } else if let Some(hooks) = crate::game::ability_hooks(ability_id) {
+        } else if ability_id == bota_proto::AbilityId::NIGHTMARE {
+            self.reflect_nightmare(caster, on, level);
+        } else if ability_id == bota_proto::AbilityId::FIENDS_GRIP {
+            self.reflect_fiends_grip(caster, on, level);
+        } else {
+            self.cast_reflected_hero_ability(on, ability_id, level, back);
+        }
+        self.item_wave_c.reflecting = false;
+        self.item_wave_c.echo_cast = false;
+        self.item_wave_c.reflect_debuff_amp_pct = 0;
+        if counterspell {
+            self.on_counterspell_reflect(on, caster);
+        }
+    }
+
+    fn cast_reflected_hero_ability(
+        &mut self,
+        on: Entity,
+        ability_id: bota_proto::AbilityId,
+        level: u8,
+        back: Target,
+    ) {
+        if let Some(hooks) = crate::game::ability_hooks(ability_id) {
             // Temporarily grant the reflected ability at `level` if `on` does not have it,
             // run the hook, and restore/remove the exact slot by `ability_id` so mutations
             // to `book.slots` during the reflected cast can never corrupt the ability book.
@@ -1181,12 +1203,6 @@ impl World {
                     slot.level = old;
                 }
             }
-        }
-        self.item_wave_c.reflecting = false;
-        self.item_wave_c.echo_cast = false;
-        self.item_wave_c.reflect_debuff_amp_pct = 0;
-        if counterspell {
-            self.on_counterspell_reflect(on, caster);
         }
     }
 
