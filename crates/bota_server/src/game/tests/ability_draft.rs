@@ -3820,3 +3820,130 @@ fn monkey_king_draft_buttons_match_encoded_snapshots_and_player_casts() {
         ranged_axes
     );
 }
+
+fn decoded_draft_buttons(
+    world: &World,
+    unit: crate::engine::Entity,
+) -> Vec<bota_proto::AbilityView> {
+    let frame = bota_proto::encode_frame_to_vec(&bota_proto::ServerMsg::Snapshot {
+        view: world.view(Team::Radiant),
+    })
+    .unwrap();
+    let decoded = bota_proto::decode_payload(&frame[bota_proto::LEN_PREFIX..]).unwrap();
+    let bota_proto::ServerMsg::Snapshot { view } = decoded else {
+        panic!("snapshot expected");
+    };
+    view.units
+        .into_iter()
+        .find(|view| view.id == wire_id(unit))
+        .unwrap()
+        .abilities
+}
+
+#[test]
+fn draft_return_replaces_its_parent_and_shard_keeps_its_wire_slot_when_scepter_is_lost() {
+    use AbilityId as Ab;
+    let mut f = super::hero_harness::HeroTestFixture::new(HeroId::AXE, 750);
+    let kit = DraftedKit::from_picks(
+        SlotId(0),
+        [Ab::RAZE_NEAR, Ab::METAMORPHOSIS, Ab::BREATHE_FIRE],
+        Ab::NOTHL_PROJECTION,
+    );
+    let pick = Pick {
+        slot: SlotId(0),
+        team: Team::Radiant,
+        hero: HeroId::AXE,
+    };
+    assert_eq!(
+        crate::game::validate_drafted_kits(&[pick], std::slice::from_ref(&kit)),
+        Ok(())
+    );
+    f.world.drafted_kits.enabled = true;
+    f.world
+        .abilities
+        .insert(f.hero, crate::game::drafted_hero_kit(HeroId::AXE, &kit));
+    f.set_level_and_skills(f.hero, 25, [4, 4, 4, 3, 4, 4]);
+    super::hero_harness::grant_scepter(&mut f.world, f.hero);
+    super::hero_harness::grant_shard(&mut f.world, f.hero);
+
+    let start = f.pos(f.hero);
+    f.cast(0, 3, Target::Pos(start + Vec2::from_ints(300, 0)));
+    f.step(45);
+    assert!(f.world.is_in_nothl_projection(f.hero));
+    let buttons = decoded_draft_buttons(&f.world, f.hero);
+    let ids: Vec<_> = buttons.iter().map(|button| button.id).collect();
+    assert_eq!(
+        ids,
+        [
+            Ab::RAZE_NEAR,
+            Ab::METAMORPHOSIS,
+            Ab::BREATHE_FIRE,
+            Ab::NOTHL_PROJECTION_END,
+            Ab::RAZE_MID,
+            Ab::RAZE_FAR,
+            Ab::TERROR_WAVE,
+            Ab::THROUGH_THE_REALM,
+        ]
+    );
+    assert_eq!(buttons[3].learnable, Some(false));
+    assert_eq!(f.world.carried_level(f.hero, Ab::NOTHL_PROJECTION_END), 3);
+    let book = f.world.abilities.get(f.hero).unwrap();
+    let child = book
+        .slots
+        .iter()
+        .position(|held| held.id == Ab::NOTHL_PROJECTION_END)
+        .unwrap();
+    assert!(!book.can_raise(child, 30));
+
+    f.world.seats[0].upgrades.scepter_blessing = false;
+    f.world.sync_shard_abilities();
+    let downgraded = decoded_draft_buttons(&f.world, f.hero);
+    assert!(downgraded.iter().all(|button| button.id != Ab::TERROR_WAVE));
+    assert!(
+        downgraded
+            .iter()
+            .any(|button| button.id == Ab::THROUGH_THE_REALM)
+    );
+    f.cast(0, 3, Target::None);
+    f.step(20);
+    assert!(!f.world.is_in_nothl_projection(f.hero));
+    assert_eq!(
+        decoded_draft_buttons(&f.world, f.hero)[3].id,
+        Ab::NOTHL_PROJECTION
+    );
+}
+
+#[test]
+fn terrorblade_upgrades_follow_drafted_metamorphosis_and_sunder() {
+    use AbilityId as Ab;
+    for (ability, scepter, shard) in [
+        (Ab::METAMORPHOSIS, Some(Ab::TERROR_WAVE), None),
+        (Ab::SUNDER, None, Some(Ab::DEMON_ZEAL)),
+        (Ab::CONJURE_IMAGE, None, None),
+    ] {
+        assert_eq!(bota_core::scepter_granted_ability(ability), scepter);
+        assert_eq!(bota_core::shard_granted_ability(ability), shard);
+    }
+}
+
+#[test]
+fn a_draft_kit_cannot_overbook_simultaneous_buttons() {
+    use AbilityId as Ab;
+    let pick = Pick {
+        slot: SlotId(0),
+        team: Team::Radiant,
+        hero: HeroId::AXE,
+    };
+    let kit = DraftedKit::from_picks(
+        pick.slot,
+        [Ab::RAZE_NEAR, Ab::METAMORPHOSIS, Ab::FROSTBITE],
+        Ab::NOTHL_PROJECTION,
+    );
+    assert_eq!(
+        crate::game::validate_drafted_kits(&[pick], &[kit]),
+        Err(DraftKitError::AbilitySlotBudget {
+            slot: pick.slot,
+            count: 9
+        }),
+    );
+}

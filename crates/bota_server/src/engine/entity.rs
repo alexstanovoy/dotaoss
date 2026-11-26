@@ -38,6 +38,10 @@ pub struct Entity {
 }
 
 impl Entity {
+    pub(super) const fn from_parts(index: Index, generation: Generation) -> Self {
+        Self { index, generation }
+    }
+
     /// The slot it holds.
     pub fn index(&self) -> Index {
         self.index

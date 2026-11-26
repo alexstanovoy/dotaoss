@@ -722,6 +722,12 @@ impl World {
     }
 
     pub(super) fn reveal_cast_invisibility(&mut self, unit: Entity, preserves_walk: bool) {
+        if self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |held| {
+            held.kind.effect_id() == bota_proto::EffectId::JUXTAPOSE_INVIS
+        }) > 0
+        {
+            self.refresh_stats_of(unit);
+        }
         self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |held| {
             held.kind == ModifierKind::RuneInvisibility
         });

@@ -359,6 +359,9 @@ impl World {
 
     /// Whether the attacker's side sees the other one.
     pub fn can_see_of(&self, attacker: Entity, on: Entity) -> bool {
+        if self.is_reflection(attacker) && self.reflection_target(attacker) != Some(on) {
+            return false;
+        }
         self.team
             .get(attacker)
             .copied()

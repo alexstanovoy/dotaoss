@@ -14,6 +14,22 @@ pub struct TrackingProjectile {
     pub payload: TrackingPayload,
 }
 
+/// Summon values fixed when the original Spirit Lance leaves the caster.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpiritLanceSummon {
+    pub level: u8,
+    pub duration: u32,
+    pub dealt_bp: i32,
+    pub taken_bp: i32,
+}
+
+state_hash!(SpiritLanceSummon {
+    level,
+    duration,
+    dealt_bp,
+    taken_bp
+});
+
 /// Ability-specific payload carried by a [`TrackingProjectile`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrackingPayload {
@@ -147,6 +163,7 @@ pub enum TrackingPayload {
         blockable: bool,
         reflected: bool,
         source_team: Team,
+        lance_summon: Option<SpiritLanceSummon>,
     },
 }
 
@@ -441,6 +458,7 @@ impl StateHash for TrackingPayload {
                 blockable,
                 reflected,
                 source_team,
+                lance_summon,
             } => {
                 fnv.u8(16);
                 ability.state_hash(fnv);
@@ -455,6 +473,10 @@ impl StateHash for TrackingPayload {
                 blockable.state_hash(fnv);
                 reflected.state_hash(fnv);
                 source_team.state_hash(fnv);
+                if let Some(summon) = lance_summon {
+                    fnv.u8(0x45);
+                    summon.state_hash(fnv);
+                }
             }
         }
     }
@@ -471,15 +493,25 @@ impl crate::engine::Specimen for TrackingPayload {
     }
 
     fn high() -> Self {
-        Self::StormBolt {
-            damage: 1,
+        Self::SpellHit {
+            ability: bota_proto::AbilityId::SPIRIT_LANCE,
+            damage: 280,
+            damage_kind: bota_proto::DamageKind::Magical,
+            damage_amp_bp: 10_000,
             stun_ticks: 1,
-            aoe: 1,
-            damage_amp_bp: 1,
-            scepter: true,
-            carrying_sven: true,
-            level: 1,
-            reflected: false,
+            modifier: Some(bota_core::ModifierKind::Broken),
+            modifier_ticks: 90,
+            aoe_radius: 500,
+            pierces_bkb: true,
+            blockable: true,
+            reflected: true,
+            source_team: Team::Radiant,
+            lance_summon: Some(SpiritLanceSummon {
+                level: 4,
+                duration: 240,
+                dealt_bp: 1500,
+                taken_bp: 40_000,
+            }),
         }
     }
 }

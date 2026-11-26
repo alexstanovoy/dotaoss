@@ -1287,6 +1287,17 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::FERVOR_STACKS,
             EffectId::BATTLE_TRANCE,
             EffectId::BATTLE_TRANCE_ALLY,
+            EffectId::SPIRIT_LANCE_SLOW,
+            EffectId::DOPPELGANGER_PHASE,
+            EffectId::PHANTOM_RUSH_BOOST,
+            EffectId::JUXTAPOSE_INVIS,
+            EffectId::ILLUSORY_ARMAMENTS_BUFF,
+            EffectId::REFLECTION_SLOW,
+            EffectId::REFLECTION_ILLUSION,
+            EffectId::METAMORPHOSIS,
+            EffectId::DEMON_ZEAL,
+            EffectId::TERROR_WAVE_FEAR,
+            EffectId::DARK_UNITY,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

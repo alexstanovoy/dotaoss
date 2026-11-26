@@ -89,6 +89,7 @@ pub mod ogre_magi;
 pub mod omniknight;
 pub mod pangolier;
 pub mod phantom_assassin;
+pub mod phantom_lancer;
 pub mod phoenix;
 pub mod primal_beast;
 pub mod puck;
@@ -115,6 +116,7 @@ pub mod spirit_breaker;
 pub mod storm_spirit;
 pub mod sven;
 pub mod templar_assassin;
+pub mod terrorblade;
 pub mod tidehunter;
 pub mod tiny;
 pub mod treant;
@@ -251,6 +253,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     grimstroke::HERO,
     monkey_king::HERO,
     troll_warlord::HERO,
+    phantom_lancer::HERO,
+    terrorblade::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

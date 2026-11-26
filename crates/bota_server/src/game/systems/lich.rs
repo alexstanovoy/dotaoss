@@ -552,6 +552,7 @@ impl World {
                 blockable,
                 reflected: self.item_wave_c.reflecting,
                 source_team: side,
+                lance_summon: None,
             },
         };
         self.spawn_tracking_projectile(from, side, proj);
@@ -685,6 +686,7 @@ impl World {
                 blockable: false,
                 reflected,
                 source_team,
+                lance_summon: None,
             },
         };
         self.spawn_tracking_projectile(at, source_team, bounce_proj);

@@ -497,6 +497,7 @@ pub fn learn_group(id: AbilityId) -> AbilityId {
         AbilityId::GYROSHELL_STOP => AbilityId::GYROSHELL,
         AbilityId::ROLLUP_STOP => AbilityId::ROLLUP,
         AbilityId::RAZE_MID | AbilityId::RAZE_FAR => AbilityId::RAZE_NEAR,
+        AbilityId::FREEZING_FIELD_STOP => AbilityId::FREEZING_FIELD,
         AbilityId::NOTHL_PROJECTION_END => AbilityId::NOTHL_PROJECTION,
         AbilityId::LIQUID_ICE => AbilityId::LIQUID_FIRE,
         AbilityId::TINY_TOSS_TREE => AbilityId::TINY_TREE_GRAB,

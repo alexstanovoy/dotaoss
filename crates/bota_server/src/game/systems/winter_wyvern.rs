@@ -454,6 +454,7 @@ impl World {
                     speed: sec_speed,
                     disjointable: true,
                     payload: TrackingPayload::SpellHit {
+                        lance_summon: None,
                         ability: AbilityId::SPLINTER_BLAST,
                         damage,
                         damage_kind: DamageKind::Magical,

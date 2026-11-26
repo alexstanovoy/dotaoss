@@ -1306,6 +1306,7 @@ impl World {
                 self.on_attack_landed_tiny(by, on, blow.dealt);
                 self.on_attack_landed_sand_king(by, on);
                 self.on_attack_landed_neutral(by, on, blow.dealt, blow.item_potency);
+                self.on_attack_landed_phantom_lancer(by, on);
             }
             if self.wears_fountain_passive(by) {
                 let splash = (rules::FOUNTAIN_SPLASH_RADIUS, rules::FOUNTAIN_SPLASH_PCT);

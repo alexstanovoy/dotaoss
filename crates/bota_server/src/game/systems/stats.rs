@@ -168,6 +168,26 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             .max(Fixed::from_int(150));
             now.attack_time = sw.value("base_attack_time").at(0).secs().0;
         }
+        let meta_level = modifiers.get(entity).and_then(|on_it| {
+            on_it.active().find_map(|h| {
+                (h.kind.effect_id() == EffectId::METAMORPHOSIS)
+                    .then(|| h.cached_radius.unwrap_or(0).max(0) as usize)
+            })
+        });
+        if let Some(meta_lvl) = meta_level {
+            if now.projectile_speed.is_none() {
+                now.projectile_speed = Some(Fixed::from_int(
+                    bota_core::heroes::terrorblade::data::NPC_DOTA_HERO_TERRORBLADE
+                        .projectile_speed,
+                ));
+            }
+            let meta_data = &bota_core::heroes::terrorblade::data::TERRORBLADE_METAMORPHOSIS;
+            let meta_bat_ms = meta_data.value("base_attack_time").at(meta_lvl).0;
+            if meta_bat_ms > 0 {
+                now.attack_time = meta_bat_ms as u32;
+            }
+            now.damage += meta_data.value("bonus_damage").at(meta_lvl).int();
+        }
         let ranged = now.projectile_speed.is_some();
         let holder_slot = owner.get(entity).copied();
         let regalia_broken = broken_regalia.contains(&entity);
@@ -1377,7 +1397,10 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         } else {
             rules::MAX_MOVE_SPEED
         };
-        now.move_speed = match sums.absolute_pace {
+        let rush_speed = working()
+            .find(|held| held.kind.effect_id() == EffectId::PHANTOM_RUSH_BOOST)
+            .and_then(|held| held.cached_radius);
+        now.move_speed = match rush_speed.or(sums.absolute_pace) {
             Some(pace) => Fixed::from_int(pace),
             None => paced(
                 now.move_speed,
@@ -1656,6 +1679,12 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             if let Some(vision) = super::spectre::spectre_illusion_vision(modifiers.get(entity)) {
                 now.vision = vision;
             }
+            if let Some(floor) = working()
+                .find(|held| held.kind.effect_id() == EffectId::ILLUSORY_ARMAMENTS_BUFF)
+                .and_then(|held| held.cached_radius)
+            {
+                apply_armaments_floor(&mut now, floor, illusion.dealt_bp);
+            }
             let dealt = |amp: i32| {
                 (i64::from(amp) * i64::from(dealt_bp) / i64::from(rules::NOMINAL_BP)) as i32
             };
@@ -1665,6 +1694,11 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             now.damage_taken_bp = (i64::from(now.damage_taken_bp) * i64::from(illusion.taken_bp)
                 / i64::from(rules::NOMINAL_BP))
             .clamp(0, i32::MAX.into()) as i32;
+        }
+        if working().any(|held| held.kind.effect_id() == EffectId::REFLECTION_ILLUSION) {
+            now.vision = Fixed::ZERO;
+            now.true_sight = Fixed::ZERO;
+            now.vision_grant = None;
         }
         let max = Regen {
             hp: now.max_hp,
@@ -2936,6 +2970,7 @@ fn add_modifiers<'a>(
                     EffectId::TOMBSTONE_BUNKER
                         | EffectId::PHASE_SHIFT
                         | EffectId::DISSIMILATE_PHASE
+                        | EffectId::DOPPELGANGER_PHASE
                         | EffectId::SUPERNOVA_HIDING
                 ) {
                     now.out_of_world = true;
@@ -3789,4 +3824,14 @@ fn napalm_turn_slow(held: &Modifier, abilities: &Table<AbilityBook>) -> i32 {
         .value("turn_rate_pct")
         .talented(level, |_| false)
         .int()
+}
+
+fn apply_armaments_floor(now: &mut Stats, floor: i32, dealt_bp: i32) {
+    if dealt_bp > 0 {
+        let minimum = (i64::from(floor) * i64::from(rules::NOMINAL_BP) + i64::from(dealt_bp) - 1)
+            / i64::from(dealt_bp);
+        let previous_max = now.damage.saturating_add(now.damage_spread);
+        now.damage = now.damage.max(minimum as i32);
+        now.damage_spread = previous_max.saturating_sub(now.damage).max(0);
+    }
 }

@@ -668,6 +668,18 @@ impl World {
                 idx,
             );
         }
+        if id == bota_proto::AbilityId::SPIRIT_LANCE {
+            let r = bota_core::heroes::phantom_lancer::data::PHANTOM_LANCER_SPIRIT_LANCE.cast_range;
+            return r[idx.min(r.len() - 1)];
+        }
+        if id == bota_proto::AbilityId::DOPPELGANGER {
+            return self.ab_int(
+                entity,
+                &bota_core::heroes::phantom_lancer::data::PHANTOM_LANCER_DOPPELWALK,
+                "AbilityCastRange",
+                idx,
+            );
+        }
         if let Some(range) = self.wave_ability_cast_range(entity, id, idx) {
             return range;
         }
@@ -1696,7 +1708,8 @@ impl World {
                 }),
             PendingCast::Ability { slot, .. } => matches!(
                 self.ability_in(entity, slot),
-                bota_proto::AbilityId::TRACK
+                bota_proto::AbilityId::JUXTAPOSE
+                    | bota_proto::AbilityId::TRACK
                     | bota_proto::AbilityId::FRIENDLY_SHADOW
                     | bota_proto::AbilityId::SHADOW_WALK
                     | bota_proto::AbilityId::SKELETON_WALK
@@ -2669,7 +2682,7 @@ impl World {
     /// thrower's kind of unit, an illusion's its hero's. None for a unit that
     /// throws none.
     fn missile_model(&self, attacker: Entity) -> Option<ProjectileModel> {
-        let shows_as = self.illusion.get(attacker).map_or(attacker, |i| i.of);
+        let shows_as = self.shows_as(attacker);
         bota_core::projectile_model(
             *self.kind.get(attacker)?,
             self.hero.get(shows_as).copied(),

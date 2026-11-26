@@ -24,7 +24,7 @@ pub(crate) enum IllusionLifetime {
 /// Parameters for spawning a single hero illusion via [`World::spawn_illusion`].
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct IllusionSpec {
-    /// Controlling hero entity recorded as `Illusion::of` and modifier source.
+    /// Hero credited with the summon, recorded as `Illusion::of` and modifier source.
     pub owner: Entity,
     /// Hero entity whose kind, level, abilities, inventory, and kept modifiers are snapshotted.
     pub template_unit: Entity,
@@ -86,14 +86,20 @@ impl World {
             self.owner.get(spec.owner).copied()?,
             self.hero.get(spec.template_unit).copied()?,
         );
+        let illusion = self.spawn_hero(team, spec.pos, slot, kind);
+        let level = self.copy_illusion_sheet(illusion, spec.template_unit);
+        self.set_up_illusion(illusion, level, spec);
+        Some(illusion)
+    }
+
+    fn copy_illusion_sheet(&mut self, illusion: Entity, template: Entity) -> crate::game::Level {
         let level = self
             .level
-            .get(spec.template_unit)
+            .get(template)
             .copied()
             .unwrap_or(crate::game::Level(1));
-        let illusion = self.spawn_hero(team, spec.pos, slot, kind);
-        let book = self.abilities.get(spec.template_unit).cloned();
-        let mut bag = self.inventory.get(spec.template_unit).cloned();
+        let book = self.abilities.get(template).cloned();
+        let mut bag = self.inventory.get(template).cloned();
         for stack in bag.iter_mut().flat_map(|bag| bag.every_stack_mut()) {
             stack.rune = None;
         }
@@ -108,7 +114,7 @@ impl World {
         // shows on its illusions; nothing else of what it wears does.
         let kept: Vec<Modifier> = self
             .modifiers
-            .get(spec.template_unit)
+            .get(template)
             .into_iter()
             .flat_map(|on_it| on_it.active().copied())
             .filter(|held| {
@@ -118,6 +124,10 @@ impl World {
         for held in kept {
             self.put_modifier(illusion, held);
         }
+        level
+    }
+
+    fn set_up_illusion(&mut self, illusion: Entity, level: crate::game::Level, spec: IllusionSpec) {
         if let Some(transform) = self.transform.get_mut(illusion) {
             transform.facing = spec.facing;
         }
@@ -146,6 +156,16 @@ impl World {
                 xp,
             },
         );
+        self.set_illusion_lifetime(illusion, spec);
+        if spec.owner == spec.template_unit {
+            self.snapshot_illusory_armaments(illusion, spec.owner, spec.dealt_bp);
+        }
+        if spec.copy_hp_mana {
+            self.copy_illusion_vitals(illusion, spec.template_unit);
+        }
+    }
+
+    fn set_illusion_lifetime(&mut self, illusion: Entity, spec: IllusionSpec) {
         match spec.lifetime {
             IllusionLifetime::OnIllusion(ticks) => {
                 self.put_modifier(
@@ -179,23 +199,56 @@ impl World {
                 );
             }
         }
-        if spec.copy_hp_mana {
-            self.refresh_stats_of(illusion);
-            let ill_stats = self.stats.get(illusion).copied();
-            if let (Some(src_hp), Some(dst_hp)) = (
-                self.health.get(spec.template_unit).copied(),
-                self.health.get_mut(illusion),
-            ) {
-                dst_hp.hp = ill_stats.map_or(src_hp.hp, |s| src_hp.hp.min(s.max_hp));
-            }
-            if let (Some(src_mp), Some(dst_mp)) = (
-                self.mana.get(spec.template_unit).copied(),
-                self.mana.get_mut(illusion),
-            ) {
-                dst_mp.mana = ill_stats.map_or(src_mp.mana, |s| src_mp.mana.min(s.max_mana));
-            }
+    }
+
+    fn copy_illusion_vitals(&mut self, illusion: Entity, template: Entity) {
+        self.refresh_stats_of(illusion);
+        let ill_stats = self.stats.get(illusion).copied();
+        if let (Some(src_hp), Some(dst_hp)) = (
+            self.health.get(template).copied(),
+            self.health.get_mut(illusion),
+        ) {
+            dst_hp.hp = ill_stats.map_or(src_hp.hp, |s| src_hp.hp.min(s.max_hp));
         }
-        Some(illusion)
+        if let (Some(src_mp), Some(dst_mp)) = (
+            self.mana.get(template).copied(),
+            self.mana.get_mut(illusion),
+        ) {
+            dst_mp.mana = ill_stats.map_or(src_mp.mana, |s| src_mp.mana.min(s.max_mana));
+        }
+    }
+
+    pub(super) fn owned_illusions(&self, owner: Entity) -> impl Iterator<Item = Entity> + '_ {
+        self.illusion.iter().filter_map(move |(unit, illusion)| {
+            (illusion.of == owner && self.entities.contains(unit)).then_some(unit)
+        })
+    }
+
+    pub(super) fn cap_owned_illusions(
+        &mut self,
+        owner: Entity,
+        ability: bota_proto::AbilityId,
+        cap: usize,
+    ) {
+        let mut live: Vec<_> = self
+            .owned_illusions(owner)
+            .filter(|&unit| self.alive(unit) && self.illusion_from(unit, ability))
+            .map(|unit| (self.illusion.get(unit).expect("owned illusion").made, unit))
+            .collect();
+        live.sort_unstable();
+        let evict = live.len().saturating_sub(cap - 1);
+        for (_, unit) in live.into_iter().take(evict) {
+            self.despawn(unit);
+        }
+    }
+
+    pub(crate) fn illusion_from(&self, unit: Entity, ability: bota_proto::AbilityId) -> bool {
+        self.modifiers.get(unit).is_some_and(|mods| {
+            mods.active().any(|held| {
+                held.kind == ModifierKind::Illusion
+                    && held.inflictor == Some(Inflictor::Ability(ability))
+            })
+        })
     }
 
     /// Item potency captured at the attack point.

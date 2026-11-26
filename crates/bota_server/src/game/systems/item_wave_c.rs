@@ -1143,7 +1143,10 @@ impl World {
         self.item_wave_c.reflecting = true;
         self.item_wave_c.echo_cast = true;
         self.item_wave_c.reflect_debuff_amp_pct = bonus_debuff_amp;
-        if let Some(neutral) = bota_core::NeutralAbility::of(ability_id) {
+        if ability_id == bota_proto::AbilityId::SUNDER {
+            let minimum = self.sunder_minimum(caster, usize::from(level.saturating_sub(1)));
+            self.cast_sunder_with_minimum(on, back, minimum);
+        } else if let Some(neutral) = bota_core::NeutralAbility::of(ability_id) {
             let _ = self.cast_spell(on, neutral, level, back);
         } else if ability_id == bota_proto::AbilityId::NIGHTMARE {
             self.reflect_nightmare(caster, on, level);

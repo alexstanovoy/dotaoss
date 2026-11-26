@@ -120,6 +120,7 @@ impl World {
                         | AbilityId::PHANTOM_STRIKE
                         | AbilityId::PLANAR_POCKET
                         | AbilityId::LIFE_DRAIN
+                        | AbilityId::SUNDER
                 )
                 && on != caster)
             || (own && matches!(ability, AbilityId::SHADOW_WORD | AbilityId::ION_SHELL))

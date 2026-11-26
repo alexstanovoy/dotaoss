@@ -558,6 +558,7 @@ impl World {
                     speed: speed.max(1),
                     disjointable: true,
                     payload: TrackingPayload::SpellHit {
+                        lance_summon: None,
                         ability: Ab::FIRE_SHIELD,
                         damage: dmg,
                         damage_kind: DamageKind::Magical,

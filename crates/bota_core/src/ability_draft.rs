@@ -227,6 +227,7 @@ pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::PSIONIC_TRAP => Some(AbilityId::PSIONIC_PROJECTION),
         AbilityId::ENCHANT => Some(AbilityId::LITTLE_FRIENDS),
         AbilityId::SOULBIND => Some(AbilityId::DARK_PORTRAIT),
+        AbilityId::METAMORPHOSIS => Some(AbilityId::TERROR_WAVE),
         _ => None,
     }
 }
@@ -275,6 +276,7 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::OVERGROWTH => Some(AbilityId::EYES_IN_THE_FOREST),
         AbilityId::UNTOUCHABLE => Some(AbilityId::BUNNY_HOP),
         AbilityId::GYROSHELL => Some(AbilityId::ROLLUP),
+        AbilityId::SUNDER => Some(AbilityId::DEMON_ZEAL),
         _ => None,
     }
 }

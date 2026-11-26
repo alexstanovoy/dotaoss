@@ -321,6 +321,7 @@ impl World {
                 speed: proj.speed,
                 disjointable: proj.disjointable,
                 payload: TrackingPayload::SpellHit {
+                    lance_summon: None,
                     ability: Ab::SHACKLESHOT,
                     damage: 0,
                     damage_kind: Dk::Magical,

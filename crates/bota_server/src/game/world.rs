@@ -419,6 +419,12 @@ world_tables! {
         /// Active Troll Warlord Fervor trackers and Whirling Axes projectiles/spins.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub troll_warlord: crate::game::TrollWarlordState = crate::game::TrollWarlordState::default();
+        /// Active Phantom Lancer Doppelganger banishes and Phantom Rush trackers.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub phantom_lancer: crate::game::PhantomLancerState = crate::game::PhantomLancerState::default();
+        /// Active Terrorblade Terror Wave rings and Reflection illusion links.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub terrorblade: crate::game::TerrorbladeState = crate::game::TerrorbladeState::default();
     }
 
     body {
@@ -1099,6 +1105,8 @@ impl World {
         self.teardown_grimstroke(entity, full);
         self.cleanup_monkey_king(entity, full);
         self.cleanup_troll_warlord(entity, full);
+        self.teardown_phantom_lancer(entity);
+        self.teardown_terrorblade(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1742,6 +1750,8 @@ impl World {
         self.tick_grimstroke();
         self.tick_monkey_king();
         self.tick_troll_warlord();
+        self.tick_phantom_lancer();
+        self.tick_terrorblade();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -2089,12 +2099,10 @@ impl World {
     /// Whether `team` sees `hero` or any standing illusion of `hero`.
     pub(crate) fn shows_hero_or_illusion(&self, team: Team, hero: Entity) -> bool {
         self.shows(team, hero)
-            || self.entities.iter().any(|entity| {
-                self.illusion
-                    .get(entity)
-                    .is_some_and(|illusion| illusion.of == hero)
-                    && self.shows(team, entity)
-            })
+            || self
+                .entities
+                .iter()
+                .any(|entity| self.shows_as(entity) == hero && self.shows(team, entity))
     }
 
     /// Notes on each seat what every side shown its hero (or an illusion of it)
@@ -2140,6 +2148,7 @@ impl World {
 
     /// Attack orders tended, pools regenerated, actions run, missiles flown; what they told of goes into the tick's events.
     fn step_actions(&mut self, events: &mut Vec<crate::game::Event>) {
+        self.tick_rush_trackers(true);
         self.tend_attack_orders();
         self.tend_spectre_illusions();
         regenerate(

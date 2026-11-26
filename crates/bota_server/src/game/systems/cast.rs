@@ -399,6 +399,9 @@ impl World {
         {
             return Some(RejectReason::NotLearned);
         }
+        if ability.id == AbilityId::DEMON_ZEAL && self.demon_zeal_locked(entity) {
+            return Some(RejectReason::Disabled);
+        }
         if ability.id == AbilityId::ARMAGEDDON && !self.armageddon_available(entity) {
             return Some(RejectReason::NotReady);
         }

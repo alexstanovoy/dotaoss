@@ -111,6 +111,16 @@ impl<T> Table<T> {
         self.get(entity).is_some()
     }
 
+    /// Stored components in slot order. Callers that keep components after
+    /// despawn must check that the entity is still live.
+    pub fn iter(&self) -> impl Iterator<Item = (Entity, &T)> {
+        self.slots.iter().enumerate().filter_map(|(index, slot)| {
+            let slot = slot.as_ref()?;
+            let entity = Entity::from_parts(crate::engine::Index(index as u32), slot.generation);
+            Some((entity, &slot.value))
+        })
+    }
+
     /// Whether nothing has ever been written, or everything written has been
     /// taken away. A slot left by a dead entity still counts as written.
     pub fn is_empty(&self) -> bool {

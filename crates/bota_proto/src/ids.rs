@@ -238,6 +238,10 @@ impl HeroId {
     pub const MONKEY_KING: HeroId = HeroId(100);
     /// Troll Warlord, Jah'rakal.
     pub const TROLL_WARLORD: HeroId = HeroId(101);
+    /// Phantom Lancer, Azwraith.
+    pub const PHANTOM_LANCER: HeroId = HeroId(102);
+    /// Terrorblade, the Demon Marauder.
+    pub const TERRORBLADE: HeroId = HeroId(103);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1379,6 +1383,30 @@ impl AbilityId {
     pub const BERSERKERS_RAGE: AbilityId = AbilityId(693);
     /// Troll Warlord's Battle Trance (`troll_warlord_battle_trance`): forced-attack trance granting AS, MS, lifesteal, and death prevention.
     pub const BATTLE_TRANCE: AbilityId = AbilityId(694);
+    /// Phantom Lancer's Spirit Lance (`phantom_lancer_spirit_lance`): homing magical lance slowing and spawning an illusion.
+    pub const SPIRIT_LANCE: AbilityId = AbilityId(695);
+    /// Phantom Lancer's Doppelganger (`phantom_lancer_doppelwalk`): basic dispel, disjoint, 1s vanish, shuffle, and 2 illusions.
+    pub const DOPPELGANGER: AbilityId = AbilityId(696);
+    /// Phantom Lancer's Phantom Rush (`phantom_lancer_phantom_edge`): toggleable attack-rush speed and evasion burst.
+    pub const PHANTOM_RUSH: AbilityId = AbilityId(697);
+    /// Phantom Lancer's Illusory Armaments (`phantom_lancer_illusory_armaments`): innate converting bonus attack damage into base damage for illusions.
+    pub const ILLUSORY_ARMAMENTS: AbilityId = AbilityId(698);
+    /// Phantom Lancer's Juxtapose (`phantom_lancer_juxtapose`): attack-proc illusion army and Shard invisibility decoy active.
+    pub const JUXTAPOSE: AbilityId = AbilityId(699);
+    /// Terrorblade's Reflection (`terrorblade_reflection`): AoE invulnerable enemy-hero illusions that slow and attack their source.
+    pub const REFLECTION: AbilityId = AbilityId(700);
+    /// Terrorblade's Conjure Image (`terrorblade_conjure_image`): spawns a high-damage Terrorblade illusion.
+    pub const CONJURE_IMAGE: AbilityId = AbilityId(701);
+    /// Terrorblade's Metamorphosis (`terrorblade_metamorphosis`): ranged demon form and illusion transformation aura.
+    pub const METAMORPHOSIS: AbilityId = AbilityId(702);
+    /// Terrorblade's Demon Zeal (`terrorblade_demon_zeal`): Shard-granted HP-cost attack speed, movement speed, and regen boost.
+    pub const DEMON_ZEAL: AbilityId = AbilityId(703);
+    /// Terrorblade's Terror Wave (`terrorblade_terror_wave`): Scepter-granted expanding magical fear ring and brief Metamorphosis.
+    pub const TERROR_WAVE: AbilityId = AbilityId(704);
+    /// Terrorblade's Sunder (`terrorblade_sunder`): swaps HP percentages with an ally or enemy hero above a minimum threshold.
+    pub const SUNDER: AbilityId = AbilityId(705);
+    /// Terrorblade's Dark Unity (`terrorblade_dark_unity`): innate aura amplifying damage of nearby illusions.
+    pub const DARK_UNITY: AbilityId = AbilityId(706);
 }
 
 /// Selects one purchasable item.
@@ -3075,6 +3103,28 @@ impl EffectId {
     pub const BATTLE_TRANCE: EffectId = EffectId(835);
     /// Troll Warlord's Battle Trance L20 allied attack speed buff (`modifier_troll_warlord_battle_trance_ally`).
     pub const BATTLE_TRANCE_ALLY: EffectId = EffectId(836);
+    /// Phantom Lancer's Spirit Lance movement speed slow (`modifier_phantom_lancer_spirit_lance`).
+    pub const SPIRIT_LANCE_SLOW: EffectId = EffectId(837);
+    /// Phantom Lancer's Doppelganger out-of-world banish (`modifier_phantom_lancer_doppelwalk_phase`).
+    pub const DOPPELGANGER_PHASE: EffectId = EffectId(838);
+    /// Phantom Lancer's Phantom Rush speed and evasion boost (`modifier_phantom_lancer_phantom_edge_boost`).
+    pub const PHANTOM_RUSH_BOOST: EffectId = EffectId(839);
+    /// Phantom Lancer's Shard Juxtapose invisibility (`modifier_phantom_lancer_juxtapose_invisibility`).
+    pub const JUXTAPOSE_INVIS: EffectId = EffectId(840);
+    /// Phantom Lancer's Illusory Armaments innate buff (`modifier_phantom_lancer_illusory_armaments`).
+    pub const ILLUSORY_ARMAMENTS_BUFF: EffectId = EffectId(841);
+    /// Terrorblade's Reflection movement and attack speed slow (`modifier_terrorblade_reflection_slow`).
+    pub const REFLECTION_SLOW: EffectId = EffectId(842);
+    /// Terrorblade's Reflection invulnerable illusion marker (`modifier_terrorblade_reflection_invulnerability`).
+    pub const REFLECTION_ILLUSION: EffectId = EffectId(843);
+    /// Terrorblade's Metamorphosis ranged demon form (`modifier_terrorblade_metamorphosis`).
+    pub const METAMORPHOSIS: EffectId = EffectId(844);
+    /// Terrorblade's Demon Zeal berserk buff (`modifier_terrorblade_demon_zeal`).
+    pub const DEMON_ZEAL: EffectId = EffectId(845);
+    /// Terrorblade's Terror Wave fear debuff (`modifier_terrorblade_fear`).
+    pub const TERROR_WAVE_FEAR: EffectId = EffectId(846);
+    /// Terrorblade's Dark Unity nearby-illusion damage aura (`modifier_terrorblade_dark_unity`).
+    pub const DARK_UNITY: EffectId = EffectId(847);
 }
 
 /// An index into a unit's ability slots, as listed in

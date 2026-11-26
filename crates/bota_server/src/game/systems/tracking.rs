@@ -259,6 +259,7 @@ impl World {
                     blockable,
                     reflected,
                     source_team,
+                    lance_summon: None,
                 },
             },
         )
@@ -279,6 +280,7 @@ impl World {
             blockable,
             reflected,
             source_team,
+            lance_summon,
         } = proj.payload
         else {
             return;
@@ -337,6 +339,7 @@ impl World {
                             blockable,
                             reflected: true,
                             source_team: target_side,
+                            lance_summon,
                         },
                     },
                 );
@@ -501,6 +504,9 @@ impl World {
             }
             if ability == bota_proto::AbilityId::POISON_TOUCH {
                 self.on_dazzle_poison_touch_impact(proj.owner, victim);
+            }
+            if let Some(summon) = lance_summon {
+                self.on_spirit_lance_impact(proj.owner, victim, proj.last_pos, summon);
             }
         }
         if reflect_amp_pct != 0 {
