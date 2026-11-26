@@ -33,6 +33,7 @@
 pub mod abaddon;
 pub mod antimage;
 pub mod axe;
+pub mod bloodseeker;
 pub mod bounty_hunter;
 pub mod centaur;
 pub mod chaos_knight;
@@ -69,6 +70,7 @@ pub mod shadow_fiend;
 pub mod shadow_shaman;
 pub(crate) mod shared_talents_data;
 pub mod skywrath_mage;
+pub mod slardar;
 pub mod slark;
 pub mod snapfire;
 pub mod sniper;
@@ -155,6 +157,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     huskar::HERO,
     medusa::HERO,
     centaur::HERO,
+    bloodseeker::HERO,
+    slardar::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

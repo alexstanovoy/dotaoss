@@ -924,7 +924,13 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                                     | ModifierKind::Periodic { flags, .. }
                                     if flags.has(bota_core::ModFlags::UNBOUNDED_SPEED)
                             )
-                    }),
+                    })
+                    || (!wearer.broken
+                        && book.is_some_and(|b| {
+                            b.slots
+                                .iter()
+                                .any(|s| s.id == bota_proto::AbilityId::THIRST && s.level > 0)
+                        })),
                 now.slow_resist_bp,
                 max_ms,
             ),

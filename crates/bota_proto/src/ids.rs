@@ -146,6 +146,8 @@ impl HeroId {
     pub const HUSKAR: HeroId = HeroId(51);
     pub const MEDUSA: HeroId = HeroId(52);
     pub const CENTAUR: HeroId = HeroId(53);
+    pub const BLOODSEEKER: HeroId = HeroId(54);
+    pub const SLARDAR: HeroId = HeroId(55);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -717,6 +719,16 @@ impl AbilityId {
     pub const CENTAUR_MOUNT: AbilityId = AbilityId(396);
     pub const STAMPEDE: AbilityId = AbilityId(397);
     pub const HORSEPOWER: AbilityId = AbilityId(398);
+    pub const BLOODRAGE: AbilityId = AbilityId(399);
+    pub const BLOOD_RITE: AbilityId = AbilityId(400);
+    pub const THIRST: AbilityId = AbilityId(401);
+    pub const SANGUIVORE: AbilityId = AbilityId(402);
+    pub const RUPTURE: AbilityId = AbilityId(403);
+    pub const GUARDIAN_SPRINT: AbilityId = AbilityId(404);
+    pub const SLITHEREEN_CRUSH: AbilityId = AbilityId(405);
+    pub const BASH_OF_THE_DEEP: AbilityId = AbilityId(406);
+    pub const SEABORN_SENTINEL: AbilityId = AbilityId(407);
+    pub const CORROSIVE_HAZE: AbilityId = AbilityId(408);
 }
 
 /// Selects one purchasable item.
@@ -1819,6 +1831,15 @@ impl EffectId {
     pub const CENTAUR_STAMPEDE_SLOW: EffectId = EffectId(530);
     pub const CENTAUR_WORK_HORSE: EffectId = EffectId(531);
     pub const CENTAUR_CART: EffectId = EffectId(532);
+    pub const BLOODRAGE: EffectId = EffectId(533);
+    pub const BLOODSEEKER_THIRST_SPEED: EffectId = EffectId(534);
+    pub const BLOODSEEKER_THIRST_VISION: EffectId = EffectId(535);
+    pub const BLOODSEEKER_RUPTURE: EffectId = EffectId(536);
+    pub const SLARDAR_SPRINT: EffectId = EffectId(537);
+    pub const SLITHEREEN_CRUSH_SLOW: EffectId = EffectId(538);
+    pub const SLARDAR_BASH_COUNTER: EffectId = EffectId(539);
+    pub const SLARDAR_SEABORN_SENTINEL_RIVER: EffectId = EffectId(540);
+    pub const SLARDAR_AMPLIFY_DAMAGE: EffectId = EffectId(541);
 }
 
 /// An index into a unit's ability slots, as listed in

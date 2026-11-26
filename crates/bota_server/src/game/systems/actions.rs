@@ -368,6 +368,14 @@ impl World {
             );
             return atk + bonus;
         }
+        if id == bota_proto::AbilityId::RUPTURE {
+            return self.ab_int(
+                entity,
+                bota_core::heroes::bloodseeker::RUPTURE_DATA,
+                "AbilityCastRange",
+                idx,
+            );
+        }
         bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
     }
 

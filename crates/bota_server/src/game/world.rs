@@ -248,6 +248,12 @@ world_tables! {
         /// Active Centaur Warrunner Hoof Stomp wind-ups, Stampedes, and cart passengers.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub centaur: crate::game::CentaurState = crate::game::CentaurState::default();
+        /// Active Bloodseeker Blood Rites, Rupture trackers, and Thirst lingers.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub bloodseeker: crate::game::BloodseekerState = crate::game::BloodseekerState::default();
+        /// Active Slardar Water Puddles, Corrosive Haze trails, and Guardian Sprint bursts.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub slardar: crate::game::SlardarState = crate::game::SlardarState::default();
         /// Per-seat drafted ability kits for Ability Draft matches.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub drafted_kits: crate::game::DraftedKits = crate::game::DraftedKits::default();
@@ -906,6 +912,8 @@ impl World {
         self.teardown_huskar(entity, full);
         self.teardown_medusa(entity, full);
         self.teardown_centaur(entity, full);
+        self.teardown_bloodseeker(entity, full);
+        self.teardown_slardar(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1498,6 +1506,8 @@ impl World {
         self.tick_huskar();
         self.tick_medusa();
         self.tick_centaur();
+        self.tick_bloodseeker();
+        self.tick_slardar();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1736,6 +1746,8 @@ impl World {
         }));
         let mut extra_true_sights = self.item_wave_c_sights();
         extra_true_sights.extend(self.item_wave_d_true_sights());
+        extra_true_sights.extend(self.bloodseeker_true_sights());
+        extra_true_sights.extend(self.slardar_true_sights());
         visibility_system(SightCx {
             pits: self.map.boss_zones,
             entities: &self.entities,

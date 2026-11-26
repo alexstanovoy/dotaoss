@@ -121,6 +121,8 @@ impl World {
                 )
             } else if ability.id == AbilityId::PHANTOM_STRIKE {
                 self.spend_blocked_phantom_strike(entity)
+            } else if ability.id == AbilityId::RUPTURE {
+                self.spend_blocked_rupture(entity)
             } else {
                 Some(crate::game::CooldownAdjust::None)
             }

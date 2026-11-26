@@ -1,0 +1,387 @@
+//! Slardar (`npc_dota_hero_slardar`) Dota 7.42 end-to-end tests.
+
+use bota_core::ModifierKind;
+use bota_proto::{Cheat, EffectId, Fixed, HeroId, ItemId, SlotId, TalentSlot, Target, Vec2};
+
+use crate::game::{Dispel, DispelPower, Entity, wire_id};
+
+use super::hero_harness::{
+    HeroTestFixture, give_item, grant_scepter, grant_shard, push_attack_hit, stats_of,
+};
+
+const GUARDIAN_SPRINT: u8 = 0;
+const SLITHEREEN_CRUSH: u8 = 1;
+const CORROSIVE_HAZE: u8 = 4;
+
+fn slardar_fixture(enemy_offset: i32) -> HeroTestFixture {
+    HeroTestFixture::new(HeroId::SLARDAR, enemy_offset)
+}
+
+fn hp(fx: &HeroTestFixture, unit: Entity) -> Fixed {
+    fx.world.health.get(unit).expect("health").hp
+}
+
+fn refresh_hero(fx: &mut HeroTestFixture) {
+    fx.world.cheats = true;
+    let mut events = Vec::new();
+    fx.world
+        .cheat(SlotId(0), Some(fx.hero), Cheat::Refresh, &mut events);
+}
+
+#[test]
+fn slardar_base_stats_seaborn_sentinel_puddle_scepter_talent_and_break() {
+    let mut fx = slardar_fixture(200);
+    let s1 = stats_of(&fx.world, fx.hero);
+    assert_eq!(s1.max_hp, Fixed::from_int(620));
+    assert_eq!(s1.max_mana, Fixed::from_int(255));
+    assert_eq!(s1.damage, 51);
+    assert_eq!(s1.damage_spread, 8);
+    assert_eq!(s1.move_speed, Fixed::from_int(300));
+    assert_eq!(s1.attack_time, 1700);
+    assert_eq!(s1.attack_range, Fixed::from_int(150));
+
+    // L10L (+175 HP) stat talent.
+    fx.set_level_and_skills(fx.hero, 20, [4, 4, 4, 1, 3]);
+    let hp_before = stats_of(&fx.world, fx.hero).max_hp;
+    assert!(fx.world.learn_talent(fx.hero, TalentSlot(0)));
+    fx.world.refresh_stats();
+    assert_eq!(
+        stats_of(&fx.world, fx.hero).max_hp,
+        hp_before + Fixed::from_int(175)
+    );
+
+    // Move Slardar onto dry land (away from river) to verify Seaborn Sentinel is off.
+    fx.world.transform.get_mut(fx.hero).unwrap().pos = fx.mid + Vec2::from_ints(1500, 1500);
+    fx.step(2);
+    assert!(!fx.has_effect(fx.hero, EffectId::SLARDAR_SEABORN_SENTINEL_RIVER));
+    let dry = stats_of(&fx.world, fx.hero);
+
+    // Casting Slithereen Crush creates a Water Puddle underfoot -> activates Seaborn Sentinel!
+    fx.cast(0, SLITHEREEN_CRUSH, Target::None);
+    fx.step(12);
+    assert!(fx.has_effect(fx.hero, EffectId::SLARDAR_SEABORN_SENTINEL_RIVER));
+    let wet = stats_of(&fx.world, fx.hero);
+    assert!(wet.move_speed > dry.move_speed);
+    assert!(wet.armor > dry.armor);
+    assert!(wet.hp_regen > dry.hp_regen);
+    assert!(wet.damage > dry.damage);
+
+    // L20L (+16% river damage) increases attack damage in puddle.
+    assert!(fx.world.learn_talent(fx.hero, TalentSlot(4)));
+    fx.step(2);
+    let wet_tal = stats_of(&fx.world, fx.hero);
+    assert!(wet_tal.damage > wet.damage);
+
+    // Aghanim's Scepter boosts puddle armor (+8), regen (+20), and status resist (+40%).
+    grant_scepter(&mut fx.world, fx.hero);
+    fx.step(2);
+    let wet_scepter = stats_of(&fx.world, fx.hero);
+    assert!(wet_scepter.armor >= wet_tal.armor + Fixed::from_int(7));
+    assert!(wet_scepter.status_resist_bp > wet_tal.status_resist_bp);
+
+    // Break disables Seaborn Sentinel even inside a puddle.
+    super::support::put_from(&mut fx.world, fx.hero, ModifierKind::Broken, fx.foe, 30);
+    fx.step(2);
+    assert!(!fx.has_effect(fx.hero, EffectId::SLARDAR_SEABORN_SENTINEL_RIVER));
+}
+
+#[test]
+fn slardar_guardian_sprint_phased_unslowable_burst_and_talent() {
+    let mut fx = slardar_fixture(200);
+    fx.set_level_and_skills(fx.hero, 10, [4, 0, 0, 0]);
+    // Move onto dry land so Seaborn Sentinel doesn't interfere with MS check.
+    fx.world.transform.get_mut(fx.hero).unwrap().pos = fx.mid + Vec2::from_ints(1500, 1500);
+    fx.step(2);
+    let base_ms = stats_of(&fx.world, fx.hero).move_speed;
+
+    fx.cast(0, GUARDIAN_SPRINT, Target::None);
+    assert!(fx.has_effect(fx.hero, EffectId::SLARDAR_SPRINT));
+    let sprint_stats = stats_of(&fx.world, fx.hero);
+    assert!(sprint_stats.phased);
+    assert!(sprint_stats.move_speed > base_ms);
+
+    // During the initial 2.5s burst, Slardar is unslowable.
+    super::support::put_from(
+        &mut fx.world,
+        fx.hero,
+        ModifierKind::Slowed { pct: 50 },
+        fx.foe,
+        120,
+    );
+    fx.world.refresh_stats();
+    assert_eq!(
+        stats_of(&fx.world, fx.hero).move_speed,
+        sprint_stats.move_speed,
+        "Guardian Sprint must be unslowable during initial 2.5s burst"
+    );
+
+    // After 2.5s (75 ticks), the burst ends and the slow takes effect while Sprint continues.
+    fx.step(80);
+    assert!(fx.has_effect(fx.hero, EffectId::SLARDAR_SPRINT));
+    assert!(
+        stats_of(&fx.world, fx.hero).move_speed < sprint_stats.move_speed,
+        "After 2.5s burst, slows must affect Slardar"
+    );
+
+    // Basic dispellable.
+    fx.world.dispel(fx.hero, Dispel::Buffs, DispelPower::Basic);
+    assert!(!fx.has_effect(fx.hero, EffectId::SLARDAR_SPRINT));
+
+    // L10R (+2s Guardian Sprint duration: 10s -> 12s = 360 ticks).
+    assert!(fx.world.learn_talent(fx.hero, TalentSlot(1)));
+    refresh_hero(&mut fx);
+    fx.cast(0, GUARDIAN_SPRINT, Target::None);
+    assert!(fx.has_effect(fx.hero, EffectId::SLARDAR_SPRINT));
+    fx.step(320);
+    assert!(
+        fx.has_effect(fx.hero, EffectId::SLARDAR_SPRINT),
+        "L10R talent must extend Sprint past 10s to 12s"
+    );
+}
+
+#[test]
+fn slardar_slithereen_crush_damage_stun_slow_puddle_bkb_shard_and_talents() {
+    let mut fx = slardar_fixture(200);
+    fx.set_level_and_skills(fx.hero, 20, [0, 4, 0, 1, 3]);
+    let hp_before = hp(&fx, fx.foe).to_int();
+
+    fx.cast(0, SLITHEREEN_CRUSH, Target::None);
+    fx.step(12);
+    assert!(hp(&fx, fx.foe).to_int() < hp_before);
+    assert!(fx.has_effect(fx.foe, EffectId::STUNNED));
+    assert!(fx.has_effect(fx.foe, EffectId::SLITHEREEN_CRUSH_SLOW));
+    assert!(!fx.world.slardar.puddles.is_empty());
+
+    // BKB: Physical damage still lands, stun & slow are blocked, Shard Corrosive Haze pierces BKB!
+    fx.world
+        .dispel(fx.foe, Dispel::Debuffs, DispelPower::Strong);
+    fx.world.fill_pools(fx.foe);
+    grant_shard(&mut fx.world, fx.hero);
+    refresh_hero(&mut fx);
+    super::support::put_from(
+        &mut fx.world,
+        fx.foe,
+        ModifierKind::SpellImmunity,
+        fx.foe,
+        60,
+    );
+    fx.world.refresh_stats();
+    let hp_bkb = hp(&fx, fx.foe).to_int();
+    fx.cast(0, SLITHEREEN_CRUSH, Target::None);
+    fx.step(12);
+    assert!(
+        hp(&fx, fx.foe).to_int() < hp_bkb,
+        "Slithereen Crush Physical damage must hit BKB'd enemy"
+    );
+    assert!(!fx.has_effect(fx.foe, EffectId::STUNNED));
+    assert!(!fx.has_effect(fx.foe, EffectId::SLITHEREEN_CRUSH_SLOW));
+    assert!(
+        fx.has_effect(fx.foe, EffectId::SLARDAR_AMPLIFY_DAMAGE),
+        "Shard Slithereen Crush must apply Corrosive Haze through BKB"
+    );
+
+    // L15R (-1.5s Crush cooldown) + L20R (+125 Crush damage).
+    assert!(fx.world.learn_talent(fx.hero, TalentSlot(3)));
+    assert!(fx.world.learn_talent(fx.hero, TalentSlot(5)));
+    refresh_hero(&mut fx);
+    fx.world.fill_pools(fx.foe);
+    let hp_tal = hp(&fx, fx.foe).to_int();
+    fx.cast(0, SLITHEREEN_CRUSH, Target::None);
+    fx.step(12);
+    let dmg_tal = hp_tal - hp(&fx, fx.foe).to_int();
+    assert!(
+        dmg_tal > 200,
+        "L20R should boost Crush damage, got {dmg_tal}"
+    );
+}
+
+#[test]
+fn slardar_bash_of_the_deep_deterministic_fourth_hit_bkb_talent_and_break() {
+    let mut fx = slardar_fixture(800);
+    fx.set_level_and_skills(fx.hero, 25, [0, 0, 4, 1, 0]);
+    super::support::put_from(
+        &mut fx.world,
+        fx.foe,
+        ModifierKind::SpellImmunity,
+        fx.foe,
+        120,
+    );
+    fx.world.refresh_stats();
+
+    // Attacks 1, 2, 3 increment the counter without bashing.
+    for expected in 1..=3 {
+        push_attack_hit(&mut fx.world, fx.hero, fx.foe, 10);
+        fx.step(1);
+        assert!(!fx.has_effect(fx.foe, EffectId::BASHED));
+        let stacks = fx
+            .world
+            .modifiers
+            .get(fx.hero)
+            .and_then(|m| {
+                m.active().find_map(|h| match h.kind {
+                    ModifierKind::Stacks { effect, stacks, .. }
+                        if effect == EffectId::SLARDAR_BASH_COUNTER =>
+                    {
+                        Some(stacks)
+                    }
+                    _ => None,
+                })
+            })
+            .unwrap_or(0);
+        assert_eq!(stacks, expected);
+    }
+
+    // 4th attack procs Bash of the Deep: resets counter, deals bonus Physical damage, pierces BKB!
+    let hp_before_bash = hp(&fx, fx.foe).to_int();
+    push_attack_hit(&mut fx.world, fx.hero, fx.foe, 10);
+    fx.step(1);
+    assert!(
+        fx.has_effect(fx.foe, EffectId::BASHED),
+        "4th hit must apply BKB-piercing Bash stun"
+    );
+    assert!(!fx.has_effect(fx.hero, EffectId::SLARDAR_BASH_COUNTER));
+    let bash_dmg = hp_before_bash - hp(&fx, fx.foe).to_int();
+    assert!(
+        bash_dmg > 100,
+        "4th hit must deal bonus Physical damage, got {bash_dmg}"
+    );
+
+    // L25R (+200 Bash damage) increases 4th hit bonus damage.
+    assert!(fx.world.learn_talent(fx.hero, TalentSlot(7)));
+    fx.world.fill_pools(fx.foe);
+    for _ in 0..3 {
+        push_attack_hit(&mut fx.world, fx.hero, fx.foe, 10);
+        fx.step(1);
+    }
+    let hp_before_tal = hp(&fx, fx.foe).to_int();
+    push_attack_hit(&mut fx.world, fx.hero, fx.foe, 10);
+    fx.step(1);
+    let tal_dmg = hp_before_tal - hp(&fx, fx.foe).to_int();
+    assert!(
+        tal_dmg > bash_dmg + 100,
+        "L25R must add +200 Bash damage: {tal_dmg} vs {bash_dmg}"
+    );
+
+    // Break prevents Bash counter buildup.
+    super::support::put_from(&mut fx.world, fx.hero, ModifierKind::Broken, fx.foe, 30);
+    fx.world.refresh_stats();
+    push_attack_hit(&mut fx.world, fx.hero, fx.foe, 10);
+    fx.step(1);
+    assert!(!fx.has_effect(fx.hero, EffectId::SLARDAR_BASH_COUNTER));
+}
+
+#[test]
+fn slardar_corrosive_haze_armor_vision_puddle_trail_bkb_linkens_talents_and_teardown() {
+    let mut fx = slardar_fixture(500);
+    fx.set_level_and_skills(fx.hero, 25, [0, 0, 0, 1, 3]);
+    let foe_id = wire_id(fx.foe);
+    let base_armor = stats_of(&fx.world, fx.foe).armor;
+
+    // Pierces BKB, reduces armor by 20, grants True Sight, and creates a Water Puddle.
+    super::support::put_from(
+        &mut fx.world,
+        fx.foe,
+        ModifierKind::SpellImmunity,
+        fx.foe,
+        150,
+    );
+    fx.world.refresh_stats();
+    fx.cast(0, CORROSIVE_HAZE, Target::Unit(foe_id));
+    fx.step(15);
+    assert!(fx.has_effect(fx.foe, EffectId::SLARDAR_AMPLIFY_DAMAGE));
+    assert_eq!(
+        stats_of(&fx.world, fx.foe).armor,
+        base_armor - Fixed::from_int(20)
+    );
+    assert!(!fx.world.slardar_true_sights().is_empty());
+    let puddles_initial = fx.world.slardar.puddles.len();
+    assert!(puddles_initial >= 1);
+
+    // Moving the target leaves additional Water Puddles in its trail.
+    let p0 = fx.world.pos(fx.foe).unwrap();
+    fx.world.transform.get_mut(fx.foe).unwrap().pos = Vec2 {
+        x: p0.x + Fixed::from_int(250),
+        y: p0.y,
+    };
+    fx.step(2);
+    assert!(
+        fx.world.slardar.puddles.len() > puddles_initial,
+        "Corrosive Haze target movement must leave a Water Puddle trail"
+    );
+
+    // Basic dispellable by default.
+    fx.world.dispel(fx.foe, Dispel::Debuffs, DispelPower::Basic);
+    assert!(!fx.has_effect(fx.foe, EffectId::SLARDAR_AMPLIFY_DAMAGE));
+
+    // L15L (-3 armor -> -23 total) + L25L (undispellable).
+    assert!(fx.world.learn_talent(fx.hero, TalentSlot(2)));
+    assert!(fx.world.learn_talent(fx.hero, TalentSlot(6)));
+    refresh_hero(&mut fx);
+    fx.cast(0, CORROSIVE_HAZE, Target::Unit(foe_id));
+    fx.step(15);
+    assert_eq!(
+        stats_of(&fx.world, fx.foe).armor,
+        base_armor - Fixed::from_int(23)
+    );
+    fx.world
+        .dispel(fx.foe, Dispel::Debuffs, DispelPower::Strong);
+    assert!(
+        fx.has_effect(fx.foe, EffectId::SLARDAR_AMPLIFY_DAMAGE),
+        "L25L must make Corrosive Haze undispellable"
+    );
+
+    // Linken's Sphere blocks Corrosive Haze.
+    let mut fx2 = slardar_fixture(500);
+    fx2.set_level_and_skills(fx2.hero, 18, [0, 0, 0, 1, 3]);
+    give_item(&mut fx2.world, fx2.foe, SlotId(1), ItemId::LINKENS_SPHERE);
+    fx2.step(1);
+    fx2.cast(0, CORROSIVE_HAZE, Target::Unit(wire_id(fx2.foe)));
+    fx2.step(15);
+    assert!(!fx2.has_effect(fx2.foe, EffectId::SLARDAR_AMPLIFY_DAMAGE));
+
+    // ResetHero tears down Slardar runtime state cleanly.
+    fx.world.cheats = true;
+    let mut events = Vec::new();
+    fx.world
+        .cheat(SlotId(0), Some(fx.hero), Cheat::ResetHero, &mut events);
+    assert!(fx.world.slardar.puddles.is_empty());
+    assert!(fx.world.slardar.haze_trails.is_empty());
+    assert!(fx.world.slardar.sprint_bursts.is_empty());
+}
+
+#[test]
+fn slardar_corrosive_haze_lotus_single_reflection_and_linkens() {
+    // 1. EchoShell (Lotus Orb) reflects Corrosive Haze ONCE onto Slardar.
+    let mut fx = slardar_fixture(500);
+    fx.set_level_and_skills(fx.hero, 18, [0, 0, 0, 1, 3]);
+    super::support::put_from(&mut fx.world, fx.foe, ModifierKind::EchoShell, fx.foe, 180);
+    fx.world.refresh_stats();
+
+    fx.cast(0, CORROSIVE_HAZE, Target::Unit(wire_id(fx.foe)));
+    fx.step(15);
+    assert!(fx.has_effect(fx.foe, EffectId::SLARDAR_AMPLIFY_DAMAGE));
+    assert!(fx.has_effect(fx.hero, EffectId::SLARDAR_AMPLIFY_DAMAGE));
+    // Single reflection creates 1 puddle on foe + 1 puddle on Slardar (2 total, not 3).
+    assert_eq!(fx.world.slardar.puddles.len(), 2);
+
+    // 2. Original caster's Linken's Sphere blocks the single Lotus reflection.
+    let mut fx2 = slardar_fixture(500);
+    fx2.set_level_and_skills(fx2.hero, 18, [0, 0, 0, 1, 3]);
+    give_item(&mut fx2.world, fx2.hero, SlotId(0), ItemId::LINKENS_SPHERE);
+    super::support::put_from(
+        &mut fx2.world,
+        fx2.foe,
+        ModifierKind::EchoShell,
+        fx2.foe,
+        180,
+    );
+    fx2.world.refresh_stats();
+
+    fx2.cast(0, CORROSIVE_HAZE, Target::Unit(wire_id(fx2.foe)));
+    fx2.step(15);
+    assert!(fx2.has_effect(fx2.foe, EffectId::SLARDAR_AMPLIFY_DAMAGE));
+    assert!(
+        !fx2.has_effect(fx2.hero, EffectId::SLARDAR_AMPLIFY_DAMAGE),
+        "Slardar's Linken's Sphere must block reflected Corrosive Haze"
+    );
+}

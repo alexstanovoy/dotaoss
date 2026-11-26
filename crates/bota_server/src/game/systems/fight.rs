@@ -335,6 +335,7 @@ impl World {
         self.on_unit_death_mars(entity);
         self.on_death_undying(entity);
         self.on_unit_death_warlock(entity);
+        self.on_unit_death_bloodseeker(entity, killer);
         let kind = self.kind.get(entity).copied();
         let side = self.team.get(entity).copied();
         let denied = killer

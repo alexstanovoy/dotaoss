@@ -1143,6 +1143,8 @@ impl World {
                 self.on_attack_landed_omniknight(by, on, blow.effect);
                 self.on_attack_landed_dawnbreaker(by, on, blow.dealt);
                 self.on_attack_landed_dark_seer(by, on);
+                self.on_attack_landed_bloodseeker(by, on);
+                self.on_attack_landed_slardar(by, on);
                 self.on_attack_landed_neutral(by, on, blow.dealt, blow.item_potency);
             }
             if self.wears_fountain_passive(by) {

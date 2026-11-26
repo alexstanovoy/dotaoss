@@ -695,6 +695,15 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::CENTAUR_STAMPEDE_SLOW,
             EffectId::CENTAUR_WORK_HORSE,
             EffectId::CENTAUR_CART,
+            EffectId::BLOODRAGE,
+            EffectId::BLOODSEEKER_THIRST_SPEED,
+            EffectId::BLOODSEEKER_THIRST_VISION,
+            EffectId::BLOODSEEKER_RUPTURE,
+            EffectId::SLARDAR_SPRINT,
+            EffectId::SLITHEREEN_CRUSH_SLOW,
+            EffectId::SLARDAR_BASH_COUNTER,
+            EffectId::SLARDAR_SEABORN_SENTINEL_RIVER,
+            EffectId::SLARDAR_AMPLIFY_DAMAGE,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {
