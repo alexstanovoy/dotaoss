@@ -62,6 +62,7 @@ pub enum Purpose {
     AbilityDraft = 23,
     /// Shard Glaives choose a unit to bounce to at impact.
     GlaivesBounce = 24,
+    LuckyShot = 25,
 }
 
 /// The purposes with a stream of the match as a whole, whose draws the
@@ -362,15 +363,22 @@ pub struct PrdBank {
     pub crit: Rolls,
     /// Incoming physical damage block sequence.
     pub block: Option<PseudoRandom>,
+    pub lucky_shot: Option<PseudoRandom>,
 }
 
-state_hash!(PrdBank {
-    evasion,
-    accuracy,
-    pierce,
-    crit,
-    block,
-});
+impl StateHash for PrdBank {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        self.evasion.state_hash(fnv);
+        self.accuracy.state_hash(fnv);
+        self.pierce.state_hash(fnv);
+        self.crit.state_hash(fnv);
+        self.block.state_hash(fnv);
+        if let Some(lucky_shot) = &self.lucky_shot {
+            fnv.u8(0x33);
+            lucky_shot.state_hash(fnv);
+        }
+    }
+}
 
 #[cfg(test)]
 mod specimens {
@@ -401,6 +409,23 @@ mod specimens {
                 misses: 3,
                 step: (Odds::NEVER, 0),
                 ready_at: 7,
+            }
+        }
+    }
+
+    impl Specimen for PrdBank {
+        fn low() -> Self {
+            Self::default()
+        }
+
+        fn high() -> Self {
+            Self {
+                evasion: Specimen::high(),
+                accuracy: Specimen::high(),
+                pierce: Specimen::high(),
+                crit: Specimen::high(),
+                block: Specimen::high(),
+                lucky_shot: Specimen::high(),
             }
         }
     }

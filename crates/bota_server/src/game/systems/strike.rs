@@ -573,12 +573,13 @@ impl World {
 
     /// Whether a source of `by`'s hits at `chance_pct` percent this time, on its own
     /// pseudo-random sequence: a neutral's passive on its ability slot's, an item's on its place's.
-    fn rolls(&mut self, by: Entity, origin: Origin, chance_pct: i32) -> bool {
+    fn rolls(&mut self, by: Entity, on: Entity, origin: Origin, chance_pct: i32) -> bool {
         let odds = Odds::percent(u8::try_from(chance_pct.clamp(0, 100)).unwrap_or(0));
-        self.rolls_with_odds(by, origin, odds)
+        self.rolls_with_odds(by, on, origin, odds)
     }
 
-    fn rolls_with_odds(&mut self, by: Entity, origin: Origin, odds: Odds) -> bool {
+    fn rolls_with_odds(&mut self, by: Entity, on: Entity, origin: Origin, odds: Odds) -> bool {
+        let odds = self.fortune_proc_odds(by, on, odds);
         let place = origin.place();
         let rng = &self.rng;
         let bank = self.prd.get_or_insert_with(by, Default::default);
@@ -764,12 +765,13 @@ impl World {
             ignore_base_armor: false,
         };
         if stats.accuracy != Odds::NEVER {
+            let odds = self.fortune_proc_odds(attacker, on, stats.accuracy);
             let rng = &self.rng;
             let bank = self.prd.get_or_insert_with(attacker, Default::default);
             let source = bank.accuracy.get_or_insert_with(|| {
                 PseudoRandom::new(rng.for_unit(Purpose::Accuracy, wire_id(attacker), 0))
             });
-            boost.accurate = source.roll(stats.accuracy);
+            boost.accurate = source.roll(odds);
         }
         let sources = self.sources(attacker);
         let mut crits: Vec<(i32, Source, i32, i32, bool)> = sources
@@ -797,7 +799,7 @@ impl World {
             (std::cmp::Reverse(strength), source.origin.place())
         });
         for (_, source, chance_pct, mult, magic) in crits {
-            if self.rolls(attacker, source.origin, chance_pct) {
+            if self.rolls(attacker, on, source.origin, chance_pct) {
                 if let Origin::Item { item, .. } = source.origin
                     && bota_core::item_def(item).is_some_and(|def| def.cooldown > 0)
                 {
@@ -884,6 +886,7 @@ impl World {
                     lvl,
                 );
                 let odds = Odds::percent(u8::try_from(chance.clamp(0, 100)).unwrap_or(0));
+                let odds = self.fortune_proc_odds(attacker, on, odds);
                 let rng = &self.rng;
                 let bank = self.prd.get_or_insert_with(attacker, Default::default);
                 let prd = bank.crit.at(slot_idx, || {
@@ -972,7 +975,7 @@ impl World {
         };
         if !self.aimed_at(attacker, on, rolls_at)
             || !self.strike_ready(attacker, on, source)
-            || !self.rolls_with_odds(attacker, source.origin, odds)
+            || !self.rolls_with_odds(attacker, on, source.origin, odds)
         {
             return None;
         }
@@ -1028,7 +1031,7 @@ impl World {
         }
         let odds = potency.odds(Odds::percent(chance_pct.clamp(0, 100) as u8));
         if !self.strike_ready(attacker, on, source)
-            || !self.rolls_with_odds(attacker, source.origin, odds)
+            || !self.rolls_with_odds(attacker, on, source.origin, odds)
         {
             return None;
         }
@@ -1063,7 +1066,7 @@ impl World {
         if !self.aimed_at(attacker, on, source.strike.rolls_at()) {
             return None;
         }
-        self.rolls(attacker, source.origin, chance_pct)
+        self.rolls(attacker, on, source.origin, chance_pct)
             .then_some(SplitShot {
                 count,
                 range_bonus,

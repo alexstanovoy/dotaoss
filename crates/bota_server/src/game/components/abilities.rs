@@ -101,8 +101,9 @@ impl AbilityBook {
                 .iter()
                 .enumerate()
                 .filter(|(_, held)| {
-                    !is_automatic_slot(held.id)
-                        && ability_def(held.id).is_none_or(|def| {
+                    let parent = learn_group(held.id);
+                    !is_automatic_slot(parent)
+                        && ability_def(parent).is_none_or(|def| {
                             def.granted_at.is_none()
                                 && !def.granted_by_shard
                                 && !def.granted_by_scepter

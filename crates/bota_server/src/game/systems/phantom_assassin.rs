@@ -329,12 +329,13 @@ impl World {
             "crit_chance"
         };
         let chance_pct = self.ab_int(src, D_COUP, key, idx).clamp(0, 100) as u8;
+        let odds = self.fortune_proc_odds(atk, on, Odds::percent(chance_pct));
         let rng = &self.rng;
         let bank = self.prd.get_or_insert_with(atk, Default::default);
         let prd = bank.crit.at(3, || {
             PseudoRandom::new(rng.for_unit(Purpose::Crit, wire_id(atk), 3))
         });
-        if prd.roll(Odds::percent(chance_pct)) {
+        if prd.roll(odds) {
             let dur = self.ab_ticks(src, D_COUP, "duration", idx);
             if dur > 0 {
                 let mark = smod(Ef::MARK_OF_DEATH, Dispel::No, Sd::ZERO, Fl::NONE);

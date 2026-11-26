@@ -354,7 +354,7 @@ impl World {
         let idx = usize::from(lvl - 1);
         let data = &SPIRIT_BREAKER_GREATER_BASH;
         let chance = self.ab_int(atk, data, "chance_pct", idx).clamp(0, 100) as u8;
-        let odds = Odds::percent(chance);
+        let odds = self.fortune_proc_odds(atk, def, Odds::percent(chance));
         let rng = &self.rng;
         let bank = self.prd.get_or_insert_with(atk, Default::default);
         let prd = bank.crit.at(GREATER_BASH_PRD_PLACE, || {

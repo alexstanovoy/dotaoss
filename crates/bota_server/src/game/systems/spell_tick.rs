@@ -204,6 +204,10 @@ impl World {
     pub(super) fn tick_pushes(&mut self) {
         let entities = self.take_entity_snapshot();
         for on in entities.iter().copied() {
+            if self.is_supernova_passenger(on) || self.pangolier_has_hop(on) {
+                self.push.remove(on);
+                continue;
+            }
             let current = self.push.get(on).copied();
             let cog_push = current.is_some_and(|push| {
                 push.inflictor == bota_proto::Inflictor::Ability(bota_proto::AbilityId::POWER_COGS)

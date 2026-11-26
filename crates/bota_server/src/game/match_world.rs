@@ -1073,6 +1073,22 @@ impl World {
                 Ok(())
             };
         }
+        if ability.id == bota_proto::AbilityId::SUPERNOVA
+            && let Target::Unit(id) = target
+        {
+            if !self.has_scepter(unit) {
+                return Err(RejectReason::WrongTargetKind);
+            }
+            let ally = self.seen_by(seat, *id)?;
+            if !self.supernova_ally_target(unit, ally) {
+                return Err(RejectReason::WrongTargetKind);
+            }
+            return if self.short_of_mana_for_cast(unit, ability) {
+                Err(RejectReason::NotEnoughMana)
+            } else {
+                Ok(())
+            };
+        }
         let scepter_totem = ability.id == bota_proto::AbilityId::ENCHANT_TOTEM
             && self.has_scepter(unit)
             && matches!(target, Target::None | Target::Pos(_))

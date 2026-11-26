@@ -171,7 +171,8 @@ impl World {
             .get(atk)
             .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == E::TAKE_AIM_BONUS));
         if !sure {
-            let odds = Odds::percent(r::HEADSHOT_PROC_CHANCE_PCT as u8);
+            let odds =
+                self.fortune_proc_odds(atk, def, Odds::percent(r::HEADSHOT_PROC_CHANCE_PCT as u8));
             let rng = &self.rng;
             let bank = self.prd.get_or_insert_with(atk, Default::default);
             let prd = bank.crit.at(HEADSHOT_PRD_PLACE, || {

@@ -158,6 +158,14 @@ pub fn craft_neutral_legality(
     .into()
 }
 
+fn ally_supernova_target(ready: Verdict, allied: bool, target: &UnitView) -> Verdict {
+    if allied && target.kind == UnitKind::Hero && target.hp > 0 {
+        ready.and(Verdict::Unknown(UnknownReason::HiddenState))
+    } else {
+        Verdict::Illegal(RejectReason::WrongTargetKind)
+    }
+}
+
 /// A seat's filtered snapshot and the match's public rules. Sequence scans are capped at
 /// wire limits, all slot reads are checked, and no query allocates. Use coherent snapshots
 /// from a [`crate::ClientSession`]; malformed or withheld information yields Unknown.
@@ -441,7 +449,11 @@ impl OrderContext<'_> {
         let Some(def) = bota_core::ability_def(ability.id) else {
             return ready;
         };
-        if !ability_aimed_right(def, &target)
+        let ally_nova = ability.id == bota_proto::AbilityId::SUPERNOVA
+            && ability.aim == bota_proto::Aim::Unit
+            && matches!(target, Target::Unit(_));
+        if !ally_nova
+            && !ability_aimed_right(def, &target)
             && !bota_core::trap_cursor_cast(ability.id, ability.on, &target)
         {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
@@ -454,6 +466,9 @@ impl OrderContext<'_> {
                 return ready.and(Verdict::Unknown(UnknownReason::HiddenState));
             };
             let allied = mark.team == body.team;
+            if ally_nova {
+                return ally_supernova_target(ready, allied, mark);
+            }
             if ability.id == bota_proto::AbilityId::DEATH_PACT {
                 if allied {
                     return if mark

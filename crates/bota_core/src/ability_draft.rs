@@ -79,6 +79,12 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::PSIONIC_TRAP_SPRING
             | AbilityId::ETHEREAL_JAUNT
             | AbilityId::ACTIVATE_FIRE_REMNANT
+            | AbilityId::LAUNCH_FIRE_SPIRIT
+            | AbilityId::SUN_RAY_TOGGLE_MOVE
+            | AbilityId::ICARUS_DIVE_STOP
+            | AbilityId::SUN_RAY_STOP
+            | AbilityId::GYROSHELL_STOP
+            | AbilityId::ROLLUP_STOP
     )
 }
 
@@ -178,6 +184,7 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::PSIONIC_TRAP => &[AbilityId::PSIONIC_TRAP_SPRING],
         AbilityId::ILLUSORY_ORB => &[AbilityId::ETHEREAL_JAUNT],
         AbilityId::FIRE_REMNANT => &[AbilityId::ACTIVATE_FIRE_REMNANT],
+        AbilityId::SUN_RAY => &[AbilityId::SUN_RAY_TOGGLE_MOVE],
         _ => &[],
     }
 }
@@ -257,6 +264,7 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::HOOKSHOT => Some(AbilityId::JETPACK),
         AbilityId::OVERGROWTH => Some(AbilityId::EYES_IN_THE_FOREST),
         AbilityId::UNTOUCHABLE => Some(AbilityId::BUNNY_HOP),
+        AbilityId::GYROSHELL => Some(AbilityId::ROLLUP),
         _ => None,
     }
 }
@@ -1045,6 +1053,34 @@ mod tests {
             ]
         );
         assert_eq!(vs.ultimate, AbilityId::ASTRAL_STEP);
+        let phoenix = draftable_kit(HeroId::PHOENIX).expect("phoenix pool");
+        assert_eq!(
+            phoenix.basics,
+            [
+                AbilityId::ICARUS_DIVE,
+                AbilityId::FIRE_SPIRITS,
+                AbilityId::SUN_RAY,
+            ]
+        );
+        assert_eq!(phoenix.ultimate, AbilityId::SUPERNOVA);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::SUN_RAY),
+            &[AbilityId::SUN_RAY_TOGGLE_MOVE]
+        );
+        let pango = draftable_kit(HeroId::PANGOLIER).expect("pangolier pool");
+        assert_eq!(
+            pango.basics,
+            [
+                AbilityId::SWASHBUCKLE,
+                AbilityId::SHIELD_CRASH,
+                AbilityId::LUCKY_SHOT,
+            ]
+        );
+        assert_eq!(pango.ultimate, AbilityId::GYROSHELL);
+        assert_eq!(
+            shard_granted_ability(AbilityId::GYROSHELL),
+            Some(AbilityId::ROLLUP)
+        );
     }
 
     #[test]

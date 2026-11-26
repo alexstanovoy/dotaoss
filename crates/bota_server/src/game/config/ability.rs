@@ -1494,6 +1494,20 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_self!(AbilityId::DISSIMILATE, cast_dissimilate),
     cast_adjust!(self: AbilityId::RESONANT_PULSE, cast_resonant_pulse),
     cast_adjust!(AbilityId::ASTRAL_STEP, cast_astral_step),
+    cast_targeted!(AbilityId::ICARUS_DIVE, cast_icarus_dive),
+    cast_self!(no_level: AbilityId::ICARUS_DIVE_STOP, cast_icarus_dive_stop),
+    cast_self!(AbilityId::FIRE_SPIRITS, cast_fire_spirits),
+    cast_targeted!(AbilityId::LAUNCH_FIRE_SPIRIT, cast_launch_fire_spirit),
+    cast_targeted!(AbilityId::SUN_RAY, cast_sun_ray),
+    cast_self!(no_level: AbilityId::SUN_RAY_TOGGLE_MOVE, cast_sun_ray_toggle_move),
+    cast_self!(no_level: AbilityId::SUN_RAY_STOP, cast_sun_ray_stop),
+    cast_targeted!(AbilityId::SUPERNOVA, cast_supernova),
+    cast_adjust!(AbilityId::SWASHBUCKLE, cast_swashbuckle),
+    cast_adjust!(self: AbilityId::SHIELD_CRASH, cast_shield_crash),
+    cast_self!(AbilityId::ROLLUP, cast_rollup),
+    cast_self!(no_level: AbilityId::ROLLUP_STOP, cast_rollup_stop),
+    cast_adjust!(self: AbilityId::GYROSHELL, cast_gyroshell),
+    cast_self!(no_level: AbilityId::GYROSHELL_STOP, cast_gyroshell_stop),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

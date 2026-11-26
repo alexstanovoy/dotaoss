@@ -987,6 +987,23 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::DISSIMILATE_ROOT,
             EffectId::RESONANT_PULSE_BARRIER,
             EffectId::RESONANT_PULSE_SILENCE,
+            EffectId::ICARUS_DIVE,
+            EffectId::ICARUS_DIVE_BURN,
+            EffectId::FIRE_SPIRIT_COUNT,
+            EffectId::FIRE_SPIRIT_BURN,
+            EffectId::SUN_RAY,
+            EffectId::DYING_LIGHT_DEBUFF,
+            EffectId::SUPERNOVA_HIDING,
+            EffectId::PHOENIX_SUN,
+            EffectId::PHOENIX_SUN_DEBUFF,
+            EffectId::SWASHBUCKLE_SLOW,
+            EffectId::SHIELD_CRASH_JUMP,
+            EffectId::SHIELD_CRASH_BUFF,
+            EffectId::LUCKY_SHOT,
+            EffectId::GYROSHELL,
+            EffectId::GYROSHELL_STUNNED,
+            EffectId::ROLLUP,
+            EffectId::FORTUNE_FAVORS_THE_BOLD,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

@@ -150,6 +150,22 @@ impl World {
             if self.ability_in(entity, slot) == bota_proto::AbilityId::ARCANE_ORB)
     }
 
+    fn wave_ability_cast_range(
+        &self,
+        caster: Entity,
+        ability: bota_proto::AbilityId,
+        level: usize,
+    ) -> Option<i32> {
+        use bota_core::heroes::{pangolier::data as pangolier, phoenix::data as phoenix};
+        use bota_proto::AbilityId as Ab;
+        let (data, key) = match ability {
+            Ab::ICARUS_DIVE => (&phoenix::PHOENIX_ICARUS_DIVE, "dash_length"),
+            Ab::SWASHBUCKLE => (&pangolier::PANGOLIER_SWASHBUCKLE, "dash_range"),
+            _ => return None,
+        };
+        Some(self.ab_int(caster, data, key, level))
+    }
+
     /// A cast range of `range` lengthened by what `entity` carries ([`bota_core::lengthened_reach`]),
     /// then reduced by Bane's Enfeeble percentage cast range reduction if active.
     pub(crate) fn reach_of(&self, entity: Entity, range: i32) -> i32 {
@@ -615,6 +631,9 @@ impl World {
                 bota_core::heroes::templar_assassin::data::TEMPLAR_ASSASSIN_PSIONIC_TRAP.cast_range;
             return ranges[idx.min(ranges.len() - 1)];
         }
+        if let Some(range) = self.wave_ability_cast_range(entity, id, idx) {
+            return range;
+        }
         let base = bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied);
         if idx == 4
             && let Some(data) = ability_def(id).and_then(|def| bota_core::ability_data(def.key))
@@ -896,6 +915,57 @@ impl World {
             }
             return;
         }
+        if self.is_supernova_passenger(entity) {
+            self.run_supernova_action(entity);
+            return;
+        }
+        self.run_ordinary_action(entity);
+    }
+
+    pub(crate) fn supernova_pending_cast(&self, entity: Entity) -> Option<PendingCast> {
+        let pending = self.pending_cast(entity)?;
+        matches!(pending, PendingCast::Ability { slot, .. }
+            if self.supernova_allows_cast(entity, self.ability_in(entity, slot)))
+        .then_some(pending)
+    }
+
+    fn run_supernova_action(&mut self, entity: Entity) {
+        if let Some(action) = self.action.get(entity)
+            && !matches!(action.state, ActionState::Ready)
+            && !matches!(action.state, ActionState::CastAbility { slot, .. }
+                if self.supernova_allows_cast(entity, self.ability_in(entity, slot)))
+        {
+            self.cancel_action(entity);
+        }
+        if self.pending_cast(entity).is_some() && self.supernova_pending_cast(entity).is_none() {
+            self.order_cast_off(entity);
+        }
+        self.try_immediate(entity);
+        let took = self.try_pending(entity);
+        let Some(mut action) = self.action.get(entity).copied() else {
+            return;
+        };
+        if let ActionState::CastAbility { slot, phase, .. } = action.state
+            && self.supernova_allows_cast(entity, self.ability_in(entity, slot))
+        {
+            let gain = if took { 0 } else { BEATS_PER_TICK };
+            let interrupted = self.held(entity) || self.feared(entity) || self.hexed(entity);
+            let broken = self.carry_cast_on(
+                entity,
+                &mut action,
+                phase,
+                gain,
+                interrupted || self.silenced(entity),
+                interrupted,
+            );
+            if !broken {
+                self.advance_cast_phases(entity, &mut action);
+            }
+            self.action.insert(entity, action);
+        }
+    }
+
+    fn run_ordinary_action(&mut self, entity: Entity) {
         self.try_immediate(entity);
         let took = self.try_pending(entity);
         let Some(mut action) = self.action.get(entity).copied() else {
@@ -1109,6 +1179,18 @@ impl World {
         };
         action.state = cast_state(what, phase);
         false
+    }
+
+    fn advance_cast_phases(&mut self, entity: Entity, action: &mut Action) {
+        // At most cast point, completion and backswing can come due in one tick.
+        for _ in 0..3 {
+            let ActionState::CastAbility { phase, .. } = action.state else {
+                break;
+            };
+            if !self.cast_due(entity, action, phase) {
+                break;
+            }
+        }
     }
 
     /// Does whatever of an action has come due this tick: a swing begun
@@ -1518,6 +1600,12 @@ impl World {
                 }),
             PendingCast::Item { .. } => false,
         };
+        if self.is_supernova_passenger(entity)
+            && !matches!(immediate, PendingCast::Ability { slot, .. }
+                if self.supernova_allows_cast(entity, self.ability_in(entity, slot)))
+        {
+            return;
+        }
         if !self.taunted(entity) && (ignores_stun || (!self.held(entity) && !self.feared(entity))) {
             self.begin(entity, immediate);
         }
@@ -2578,6 +2666,7 @@ impl World {
             let chance = potency
                 .for_value(pierce.chance_uses_potency)
                 .odds(pierce.chance);
+            let chance = self.fortune_proc_odds(attacker, on, chance);
             let rng = &self.rng;
             let bank = self.prd.get_or_insert_with(attacker, Default::default);
             let source = bank.pierce.at(at, || {

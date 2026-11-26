@@ -401,6 +401,12 @@ world_tables! {
         pub void_spirit: crate::game::VoidSpiritState = crate::game::VoidSpiritState::default();
         /// Spent ability charges that are recharging.
         pub ability_charges: crate::game::AbilityCharges = crate::game::AbilityCharges::default();
+        /// Active Phoenix dives, Fire Spirits, Sun Ray beams, and Supernova Suns.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub phoenix: crate::game::PhoenixState = crate::game::PhoenixState::default();
+        /// Active Pangolier Swashbuckle dashes, Shield Crash hops, Rolling Thunder, and Roll Up.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub pangolier: crate::game::PangolierState = crate::game::PangolierState::default();
     }
 
     body {
@@ -1075,6 +1081,8 @@ impl World {
         if full {
             self.clear_ability_charges(entity);
         }
+        self.teardown_phoenix(entity, full);
+        self.teardown_pangolier(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1712,6 +1720,8 @@ impl World {
         self.tick_ability_charges();
         self.tick_ember_spirit();
         self.tick_void_spirit();
+        self.tick_phoenix();
+        self.tick_pangolier();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -2105,6 +2115,7 @@ impl World {
         self.enforce_drow_glaciers();
         self.enforce_disruptor_barriers(&barrier_starts);
         self.tick_spectre();
+        self.anchor_supernova_passengers();
     }
 
     /// Attack orders tended, pools regenerated, actions run, missiles flown; what they told of goes into the tick's events.
@@ -2206,6 +2217,7 @@ impl World {
         }
         self.on_damage_weaver(&felt);
         self.remove_exhausted_living_armor();
+        self.on_damage_pangolier(&felt);
         self.on_damage_corrosive_skin(&felt);
         self.steal_spell_life(&felt);
         self.burst_bubbles();

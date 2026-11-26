@@ -2864,6 +2864,7 @@ fn add_modifiers<'a>(
                     EffectId::TOMBSTONE_BUNKER
                         | EffectId::PHASE_SHIFT
                         | EffectId::DISSIMILATE_PHASE
+                        | EffectId::SUPERNOVA_HIDING
                 ) {
                     now.out_of_world = true;
                     now.invulnerable = true;

@@ -55,7 +55,9 @@ fn is_passive_tail_slot(id: AbilityId) -> bool {
 }
 
 fn insert_drafted_extra(book: &mut AbilityBook, id: AbilityId) {
-    if book.slots.iter().any(|slot| slot.id == id) {
+    if book.slots.iter().any(|slot| {
+        slot.id == id || (slot.id == AbilityId::ROLLUP_STOP && id == AbilityId::ROLLUP)
+    }) {
         return;
     }
     let follows_upgrades = id == AbilityId::SIDE_GUNNER || is_linked_tail_slot(id);

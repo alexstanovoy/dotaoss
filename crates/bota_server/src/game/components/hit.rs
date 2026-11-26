@@ -315,6 +315,8 @@ impl StateHash for Riders {
 pub enum HitEffect {
     /// Nothing.
     None,
+    /// The hit amount is expressed in raw fixed-point health.
+    FractionalDamage,
     /// Adds `stack_damage` per Shadowraze stack the source already holds on
     /// the target, and stacks one more on a target that takes damage and
     /// survives. `stack_damage` is the cast level's
@@ -475,6 +477,7 @@ impl StateHash for HitEffect {
     fn state_hash(&self, fnv: &mut Fnv) {
         match self {
             HitEffect::None => fnv.u8(0),
+            HitEffect::FractionalDamage => fnv.u8(0x34),
             HitEffect::Shadowraze {
                 stack_damage,
                 slow_pct,

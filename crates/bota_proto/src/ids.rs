@@ -226,6 +226,10 @@ impl HeroId {
     pub const EMBER_SPIRIT: HeroId = HeroId(94);
     /// Void Spirit, Inai.
     pub const VOID_SPIRIT: HeroId = HeroId(95);
+    /// Phoenix, Icarus.
+    pub const PHOENIX: HeroId = HeroId(96);
+    /// Pangolier, Donté Panlin.
+    pub const PANGOLIER: HeroId = HeroId(97);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1281,6 +1285,40 @@ impl AbilityId {
     pub const INTRINSIC_EDGE: AbilityId = AbilityId(650);
     /// Void Spirit's Astral Step (`void_spirit_astral_step`): charge-based dash applying instant attacks, slow, and delayed detonation.
     pub const ASTRAL_STEP: AbilityId = AbilityId(651);
+    /// Phoenix's Icarus Dive (`phoenix_icarus_dive`): elliptical arc flight burning and slowing enemies along the path.
+    pub const ICARUS_DIVE: AbilityId = AbilityId(652);
+    /// Phoenix's Fire Spirits (`phoenix_fire_spirits`): summons 5 launchable spirits at a % current HP cost.
+    pub const FIRE_SPIRITS: AbilityId = AbilityId(653);
+    /// Phoenix's Sun Ray (`phoenix_sun_ray`): turning beam dealing ramping Magical damage to enemies and healing allies.
+    pub const SUN_RAY: AbilityId = AbilityId(654);
+    /// Phoenix's Toggle Movement (`phoenix_sun_ray_toggle_move`): toggles slow forward flight during Sun Ray.
+    pub const SUN_RAY_TOGGLE_MOVE: AbilityId = AbilityId(655);
+    /// Phoenix's Supernova (`phoenix_supernova`): transforms into a hit-count Sun that burns nearby enemies and explodes to stun and rebirth.
+    pub const SUPERNOVA: AbilityId = AbilityId(656);
+    /// Phoenix's Launch Fire Spirit (`phoenix_launch_fire_spirit`): launches a Fire Spirit projectile at a target point.
+    pub const LAUNCH_FIRE_SPIRIT: AbilityId = AbilityId(657);
+    /// Phoenix's Stop Icarus Dive (`phoenix_icarus_dive_stop`): cancels Icarus Dive immediately at the current position.
+    pub const ICARUS_DIVE_STOP: AbilityId = AbilityId(658);
+    /// Phoenix's Stop Sun Ray (`phoenix_sun_ray_stop`): cancels Sun Ray immediately.
+    pub const SUN_RAY_STOP: AbilityId = AbilityId(659);
+    /// Phoenix's Dying Light (`phoenix_dying_light`): innate aura dealing missing-HP Magical damage to nearby enemies.
+    pub const DYING_LIGHT: AbilityId = AbilityId(660);
+    /// Pangolier's Swashbuckle (`pangolier_swashbuckle`): dash followed by 4 rapid line slashes applying instant attacks.
+    pub const SWASHBUCKLE: AbilityId = AbilityId(661);
+    /// Pangolier's Shield Crash (`pangolier_shield_crash`): forward hop dealing AoE Physical damage and granting an all-damage barrier per hero hit.
+    pub const SHIELD_CRASH: AbilityId = AbilityId(662);
+    /// Pangolier's Lucky Shot (`pangolier_lucky_shot`): passive attack proc applying armor reduction and attack speed slow.
+    pub const LUCKY_SHOT: AbilityId = AbilityId(663);
+    /// Pangolier's Roll Up (`pangolier_rollup`): Shard-granted stationary debuff-immune ball that pauses Rolling Thunder.
+    pub const ROLLUP: AbilityId = AbilityId(664);
+    /// Pangolier's Rolling Thunder (`pangolier_gyroshell`): basic dispel, debuff immunity, and steerable knockback/stun roll.
+    pub const GYROSHELL: AbilityId = AbilityId(665);
+    /// Pangolier's Stop Rolling (`pangolier_gyroshell_stop`): cancels Rolling Thunder immediately.
+    pub const GYROSHELL_STOP: AbilityId = AbilityId(666);
+    /// Pangolier's End Roll Up (`pangolier_rollup_stop`): cancels Roll Up immediately.
+    pub const ROLLUP_STOP: AbilityId = AbilityId(667);
+    /// Pangolier's Fortune Favors the Bold (`pangolier_fortune_favors_the_bold`): innate aura reducing enemy chance-based mechanics.
+    pub const FORTUNE_FAVORS_THE_BOLD: AbilityId = AbilityId(668);
 }
 
 /// Selects one purchasable item.
@@ -2877,6 +2915,40 @@ impl EffectId {
     pub const RESONANT_PULSE_SILENCE: EffectId = EffectId(785);
     /// Void Spirit's Astral Step Void Mark slow and delayed detonation (`modifier_void_spirit_astral_step_debuff`).
     pub const ASTRAL_STEP_DEBUFF: EffectId = EffectId(786);
+    /// Phoenix's Icarus Dive flight state (`modifier_phoenix_icarus_dive`).
+    pub const ICARUS_DIVE: EffectId = EffectId(787);
+    /// Phoenix's Icarus Dive Magical DoT and movement slow (`modifier_phoenix_icarus_dive_burn`).
+    pub const ICARUS_DIVE_BURN: EffectId = EffectId(788);
+    /// Phoenix's Fire Spirits active charge counter (`modifier_phoenix_fire_spirit_count`).
+    pub const FIRE_SPIRIT_COUNT: EffectId = EffectId(789);
+    /// Phoenix's Fire Spirits Magical DoT and attack speed slow (`modifier_phoenix_fire_spirit_burn`).
+    pub const FIRE_SPIRIT_BURN: EffectId = EffectId(790);
+    /// Phoenix's active Sun Ray beam state (`modifier_phoenix_sun_ray`).
+    pub const SUN_RAY: EffectId = EffectId(791);
+    /// Phoenix's Dying Light innate missing-HP burn aura (`modifier_phoenix_dying_light_debuff`).
+    pub const DYING_LIGHT_DEBUFF: EffectId = EffectId(792);
+    /// Phoenix's Supernova hidden/invulnerable state for Phoenix and Scepter ally (`modifier_phoenix_supernova_hiding`).
+    pub const SUPERNOVA_HIDING: EffectId = EffectId(793);
+    /// Phoenix's Supernova Sun egg unit aura (`modifier_phoenix_sun`).
+    pub const PHOENIX_SUN: EffectId = EffectId(794);
+    /// Phoenix's Supernova Sun burn debuff (`modifier_phoenix_sun_debuff`).
+    pub const PHOENIX_SUN_DEBUFF: EffectId = EffectId(795);
+    /// Pangolier's Swashbuckle brief slow debuff (`modifier_pangolier_swashbuckle_slow`).
+    pub const SWASHBUCKLE_SLOW: EffectId = EffectId(796);
+    /// Pangolier's Shield Crash airborne hop state (`modifier_pangolier_shield_crash_jump`).
+    pub const SHIELD_CRASH_JUMP: EffectId = EffectId(797);
+    /// Pangolier's Shield Crash all-damage barrier (`modifier_pangolier_shield_crash_buff`).
+    pub const SHIELD_CRASH_BUFF: EffectId = EffectId(798);
+    /// Pangolier's Lucky Shot armor reduction and attack speed slow (`modifier_pangolier_luckyshot_disarm`).
+    pub const LUCKY_SHOT: EffectId = EffectId(799);
+    /// Pangolier's Rolling Thunder debuff-immune roll state (`modifier_pangolier_gyroshell`).
+    pub const GYROSHELL: EffectId = EffectId(800);
+    /// Pangolier's Rolling Thunder / Roll Up stun debuff (`modifier_pangolier_gyroshell_stunned`).
+    pub const GYROSHELL_STUNNED: EffectId = EffectId(801);
+    /// Pangolier's Roll Up debuff-immune stationary ball state (`modifier_pangolier_rollup`).
+    pub const ROLLUP: EffectId = EffectId(802);
+    /// Pangolier's Fortune Favors the Bold enemy aura debuff (`modifier_pangolier_fortune_favors_the_bold_effect`).
+    pub const FORTUNE_FAVORS_THE_BOLD: EffectId = EffectId(803);
 }
 
 /// An index into a unit's ability slots, as listed in

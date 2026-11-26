@@ -725,6 +725,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         {
             on_it.stack_fountain_damage(blow.source);
         }
+        let precision = damage_precision(blow);
         let stacked = stacked_damage(blow, modifiers.get(blow.target));
         // A blow that spares stops one short of the last point after every amplification and
         // cut, as an immortal unit does.
@@ -924,37 +925,49 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                     carapace_triggers.push(crate::game::CarapaceTrigger {
                         wearer: blow.target,
                         attacker,
-                        amount: taken,
+                        amount: taken / precision,
                         kind: blow.kind,
                     });
                     continue;
                 }
-                let taken = if borrowed_pre {
-                    taken
+                let rounded = (taken.max(0) as u32).div_ceil(precision as u32) as i32;
+                let after_neutral = if borrowed_pre {
+                    rounded
                 } else {
                     crate::game::World::soak_neutral_defenses(
                         neutral_items_rt,
                         inventory,
                         illusion,
                         blow.target,
-                        taken,
+                        rounded,
                         blow.removal,
                         tick,
                     )
                 };
-                let taken =
+                let after_armor =
                     if !blow.removal && blow.source.is_some_and(|source| owner.contains(source)) {
                         crate::game::World::soak_living_armor(
                             living_armor_blocks,
                             modifiers.get_mut(blow.target),
                             blow.target,
-                            taken,
+                            after_neutral,
                         )
                     } else {
-                        taken
+                        after_neutral
                     };
-                let applied = bite(hp, taken, spared);
-                (Fixed::from_int(applied), applied, stolen, taken)
+                let taken = subtract_whole_damage(taken, rounded - after_armor, precision);
+                if precision != 1 {
+                    let capped = if spared {
+                        (hp - Fixed::ONE).max(Fixed::ZERO)
+                    } else {
+                        hp
+                    };
+                    let lost = Fixed { raw: taken }.min(capped);
+                    (lost, lost.to_int(), stolen / precision, taken / precision)
+                } else {
+                    let applied = bite(hp, taken, spared);
+                    (Fixed::from_int(applied), applied, stolen, taken)
+                }
             }
         };
         // Aeon Disk Combo Breaker: triggers ONLY on non-removal enemy player-controlled damage
@@ -1212,7 +1225,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             item_potency: blow.laid.potency,
             riders: blow.riders,
             stolen: if blow.no_lifesteal { 0 } else { stolen },
-            dealt: stacked,
+            dealt: stacked / precision,
             dispersed,
             effect: blow.effect,
             vendetta: blow.vendetta,
@@ -1424,7 +1437,12 @@ fn damage_taken<const AMPLIFIED: bool>(
     stone_phys_amp_pct: i32,
     bristleback_red_pct: u8,
 ) -> (i32, i32) {
-    let amount = (dealt::<AMPLIFIED>(blow, on_it.as_deref()) - blocked_off).max(0);
+    let precision = damage_precision(blow);
+    let amount = subtract_whole_damage(
+        dealt::<AMPLIFIED>(blow, on_it.as_deref()),
+        blocked_off,
+        precision,
+    );
     let protected = on_it.as_deref().is_some_and(|on_it| {
         on_it
             .active()
@@ -1490,14 +1508,14 @@ fn damage_taken<const AMPLIFIED: bool>(
         // The block comes first of every negation and ignores what the target takes more of
         // (Liquipedia, Infused Raindrops: "the highest priority in the group of damage negating
         // abilities", "Ignores every form of incoming damage amplification").
-        taken = guard.block(taken, amount, stat.cooldown_rate_bp);
+        taken = guard.block(taken, amount, stat.cooldown_rate_bp, precision);
         taken = more_magic(taken, stat.magic_taken_pct);
     }
     if blow.spell && stat.spell_amp_taken_pct != 0 {
         taken = more_magic(taken, stat.spell_amp_taken_pct);
     }
     let stolen = taken;
-    let mut taken = blocked(taken, on_it.as_deref());
+    let mut taken = blocked(taken, on_it.as_deref(), precision);
     if blow.attack && blow.striker == Some(bota_core::Striker::Illusion) {
         taken = (i64::from(taken) * i64::from(stat.illusion_attack_taken_bp)
             / i64::from(rules::NOMINAL_BP)) as i32;
@@ -1551,10 +1569,28 @@ fn damage_taken<const AMPLIFIED: bool>(
     // in deterministic FIFO application order across all active barrier types.
     // HP-removal hits and active Borrowed Time bypass all barriers.
     let taken = match on_it {
-        Some(on_it) if !blow.removal && !skip_barriers => absorb_barriers(on_it, taken, blow.kind),
+        Some(on_it) if !blow.removal && !skip_barriers => {
+            let rounded = (taken.max(0) as u32).div_ceil(precision as u32) as i32;
+            let left = absorb_barriers(on_it, rounded, blow.kind);
+            subtract_whole_damage(taken, rounded - left, precision)
+        }
         _ => taken,
     };
     (taken, stolen)
+}
+
+fn damage_precision(blow: Hit) -> i32 {
+    if blow.effect == HitEffect::FractionalDamage {
+        Fixed::ONE.raw
+    } else {
+        1
+    }
+}
+
+fn subtract_whole_damage(amount: i32, reduction: i32, precision: i32) -> i32 {
+    amount
+        .saturating_sub(reduction.saturating_mul(precision))
+        .max(0)
 }
 
 fn attacker_debuff_amp(stats: &Table<Stats>, source: Option<Entity>) -> i32 {
@@ -1960,7 +1996,7 @@ impl MagicGuard<'_> {
     /// (Dota 7.41e: "Multiple instances of Infused Raindrops no longer lose Magical Damage Block
     /// charges simultaneously"; Liquipedia: "Neither consumes charges nor blocks any damage while
     /// on cooldown"). One whose last charge is spent is gone.
-    fn block(self, taken: i32, dealt: i32, cooldown_rate_bp: i32) -> i32 {
+    fn block(self, taken: i32, dealt: i32, cooldown_rate_bp: i32, precision: i32) -> i32 {
         let Some(bag) = self.bag else {
             return taken;
         };
@@ -1974,7 +2010,7 @@ impl MagicGuard<'_> {
             let Some(guard) = def.magic_block else {
                 continue;
             };
-            if stack.mute != 0 || stack.cooldown != 0 || dealt < guard.min_damage {
+            if stack.mute != 0 || stack.cooldown != 0 || dealt / precision < guard.min_damage {
                 continue;
             }
             stack.cooldown = if self.wtf {
@@ -1988,7 +2024,7 @@ impl MagicGuard<'_> {
             if def.charges > 0 && stack.charges == 0 {
                 *held = None;
             }
-            return taken - guard.amount.clamp(0, taken.max(0));
+            return subtract_whole_damage(taken, guard.amount.max(0), precision);
         }
         if let Some(neutral) = bag.neutral.as_mut() {
             let stack = &mut neutral.artifact;
@@ -1996,14 +2032,14 @@ impl MagicGuard<'_> {
                 && stack.cooldown == 0
                 && let Some(def) = item_def(stack.id)
                 && let Some(guard) = def.magic_block
-                && dealt >= guard.min_damage
+                && dealt / precision >= guard.min_damage
             {
                 stack.cooldown = if self.wtf {
                     0
                 } else {
                     cooldown_after(def.cooldown, cooldown_rate_bp.max(1))
                 };
-                return taken - guard.amount.clamp(0, taken.max(0));
+                return subtract_whole_damage(taken, guard.amount.max(0), precision);
             }
         }
         taken
@@ -2021,7 +2057,7 @@ fn more_magic(taken: i32, extra_pct: i32) -> i32 {
 
 /// What is left of a blow's damage once what the target wears takes a fixed
 /// amount off it, after armor and resistance.
-fn blocked(taken: i32, on_it: Option<&Modifiers>) -> i32 {
+fn blocked(taken: i32, on_it: Option<&Modifiers>, precision: i32) -> i32 {
     if taken == 0 {
         return 0;
     }
@@ -2034,7 +2070,7 @@ fn blocked(taken: i32, on_it: Option<&Modifiers>) -> i32 {
             })
             .sum()
     });
-    (taken - block).max(0)
+    subtract_whole_damage(taken, block, precision)
 }
 
 /// Mends the source of a blow by the health it took, never past its maximum.
@@ -2109,6 +2145,7 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modif
     match blow.effect {
         // A fountain's shot has stacked before it dealt its damage.
         HitEffect::None
+        | HitEffect::FractionalDamage
         | HitEffect::Dismember
         | HitEffect::FountainDamage { .. }
         | HitEffect::Meld { .. }

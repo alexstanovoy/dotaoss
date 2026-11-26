@@ -13,6 +13,10 @@ impl World {
     /// An instant kill by HP removal: no damage, mitigation or damage
     /// reactions, with the ordinary death and bounty path still credited.
     pub(crate) fn kill_by_hp_removal(&mut self, source: Entity, target: Entity) {
+        self.kill_by_hp_removal_from(Some(source), target);
+    }
+
+    pub(crate) fn kill_by_hp_removal_from(&mut self, source: Option<Entity>, target: Entity) {
         let target = self.nothl_soul_of_body(target).unwrap_or(target);
         if !self.alive(target) {
             return;
@@ -21,7 +25,7 @@ impl World {
             .get_mut(target)
             .expect("a living unit has health")
             .hp = Fixed::ZERO;
-        let fallen = vec![(target, Some(source))];
+        let fallen = vec![(target, source)];
         self.avenge(&fallen);
         let mut events = Vec::new();
         self.bury(fallen, &mut events);
@@ -159,6 +163,7 @@ impl World {
             if !self.entities.contains(entity) {
                 continue;
             }
+            self.remember_supernova_killer(entity, killer);
             if self.bury_ground_item(entity, killer, events) {
                 continue;
             }

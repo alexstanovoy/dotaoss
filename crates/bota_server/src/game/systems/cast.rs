@@ -234,6 +234,8 @@ impl World {
         }
         self.pay_for_ability(entity, at, ability.id, cost, cooldown, target);
         if !blocked {
+            self.finish_phoenix_slot_cast(entity, ability.id);
+            self.finish_pangolier_slot_cast(entity, ability.id);
             match ability.id {
                 AbilityId::TIME_LAPSE => self.apply_time_lapse_to(entity),
                 AbilityId::TIME_LAPSE_ALLY => {
@@ -365,6 +367,9 @@ impl World {
         ability: crate::game::AbilityState,
         def: &bota_core::AbilityDef,
     ) -> Option<RejectReason> {
+        if self.is_supernova_passenger(entity) && !self.supernova_allows_cast(entity, ability.id) {
+            return Some(RejectReason::Disabled);
+        }
         if ability.id == AbilityId::BRISTLEBACK && !self.has_scepter(entity) {
             return Some(RejectReason::NotCastable);
         }

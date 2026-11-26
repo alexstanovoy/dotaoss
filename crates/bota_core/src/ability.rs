@@ -491,6 +491,11 @@ fn pick<T: Copy + Default>(table: &[T], level: u8) -> T {
 /// other learnable ability is a group of itself.
 pub fn learn_group(id: AbilityId) -> AbilityId {
     match id {
+        AbilityId::ICARUS_DIVE_STOP => AbilityId::ICARUS_DIVE,
+        AbilityId::LAUNCH_FIRE_SPIRIT => AbilityId::FIRE_SPIRITS,
+        AbilityId::SUN_RAY_STOP => AbilityId::SUN_RAY,
+        AbilityId::GYROSHELL_STOP => AbilityId::GYROSHELL,
+        AbilityId::ROLLUP_STOP => AbilityId::ROLLUP,
         AbilityId::RAZE_MID | AbilityId::RAZE_FAR => AbilityId::RAZE_NEAR,
         AbilityId::NOTHL_PROJECTION_END => AbilityId::NOTHL_PROJECTION,
         AbilityId::LIQUID_ICE => AbilityId::LIQUID_FIRE,

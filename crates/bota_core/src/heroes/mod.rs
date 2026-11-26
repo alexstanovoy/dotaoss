@@ -84,7 +84,9 @@ pub mod nyx_assassin;
 pub mod obsidian_destroyer;
 pub mod ogre_magi;
 pub mod omniknight;
+pub mod pangolier;
 pub mod phantom_assassin;
+pub mod phoenix;
 pub mod primal_beast;
 pub mod puck;
 pub mod pudge;
@@ -239,6 +241,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     abyssal_underlord::HERO,
     ember_spirit::HERO,
     void_spirit::HERO,
+    phoenix::HERO,
+    pangolier::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

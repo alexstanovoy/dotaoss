@@ -72,6 +72,15 @@ impl World {
         }
     }
 
+    pub(crate) fn land_forced_move(&mut self, entity: Entity, desired: Vec2) -> Vec2 {
+        let landing = self.resolve_landing_for(entity, desired).at;
+        if let Some(transform) = self.transform.get_mut(entity) {
+            transform.pos = landing;
+        }
+        self.forget_walk(entity);
+        landing
+    }
+
     /// Turns and steps everything that has somewhere to be.
     pub fn walk_bodies(&mut self) {
         let _profile = self.scope(Phase::Walk);
@@ -118,6 +127,22 @@ impl World {
     /// walks at it. Only with nothing to fight does it walk where it was
     /// told.
     fn walk_goal(&self, entity: Entity) -> Goal {
+        if self.is_supernova_passenger(entity) {
+            return self
+                .supernova_pending_cast(entity)
+                .and_then(|pending| self.cast_spot(pending))
+                .map_or(Goal::Stand, Goal::Face);
+        }
+        if self.is_phoenix_diving(entity)
+            || self.is_phoenix_sun_raying(entity)
+            || self.pangolier_owns_movement(entity)
+        {
+            return Goal::Stand;
+        }
+        self.ordinary_walk_goal(entity)
+    }
+
+    fn ordinary_walk_goal(&self, entity: Entity) -> Goal {
         if self.held(entity)
             || self.is_swallowed(entity)
             || self.is_charging_of_darkness(entity)

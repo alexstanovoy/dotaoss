@@ -3380,3 +3380,149 @@ fn manual_draft_book_appends_both_upgrade_grants_without_moving_existing_command
             .any(|slot| slot.id == AbilityId::NOSE_DIVE && slot.level == 1)
     );
 }
+
+#[test]
+fn drafted_sun_ray_and_upgrades_keep_command_indices_through_active_swaps() {
+    use AbilityId as Ab;
+    let picks = vec![
+        Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::PUDGE,
+        },
+        Pick {
+            slot: SlotId(1),
+            team: Team::Dire,
+            hero: HeroId::AXE,
+        },
+    ];
+    let kits = vec![
+        DraftedKit::from_picks(
+            SlotId(0),
+            [Ab::SUN_RAY, Ab::ARC_LIGHTNING, Ab::LIGHTNING_BOLT],
+            Ab::GYROSHELL,
+        ),
+        DraftedKit::from_picks(
+            SlotId(1),
+            [Ab::EARTH_SPIKE, Ab::HEX, Ab::MANA_DRAIN],
+            Ab::FINGER_OF_DEATH,
+        ),
+    ];
+    let mut world = World::new_ability_draft(&ad_match_config(picks, true), &kits).unwrap();
+    let hero = world.seats[0].unit.unwrap();
+    set_level_and_skills(&mut world, hero, 25, [4, 4, 4, 3]);
+    let projected = |world: &World| {
+        world
+            .view_full()
+            .units
+            .into_iter()
+            .find(|unit| unit.id == wire_id(hero))
+            .unwrap()
+            .abilities
+            .into_iter()
+            .map(|ability| ability.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        projected(&world),
+        [
+            Ab::SUN_RAY,
+            Ab::ARC_LIGHTNING,
+            Ab::LIGHTNING_BOLT,
+            Ab::GYROSHELL,
+            Ab::SUN_RAY_TOGGLE_MOVE
+        ]
+    );
+    let at = world.pos(hero).unwrap();
+    assert!(world.begin_ability(hero, AbilitySlot(0), Target::Pos(at)));
+    world.tick_phoenix();
+    world.seats[0].upgrades.scepter_blessing = true;
+    world.sync_shard_abilities();
+    assert_eq!(
+        projected(&world),
+        [
+            Ab::SUN_RAY_STOP,
+            Ab::ARC_LIGHTNING,
+            Ab::LIGHTNING_BOLT,
+            Ab::GYROSHELL,
+            Ab::SUN_RAY_TOGGLE_MOVE,
+            Ab::NIMBUS
+        ]
+    );
+    assert!(world.begin_ability(hero, AbilitySlot(4), Target::None));
+    assert!(world.phoenix.rays[0].moving);
+    world.seats[0].upgrades.shard = true;
+    world.sync_shard_abilities();
+    assert_eq!(
+        projected(&world),
+        [
+            Ab::SUN_RAY_STOP,
+            Ab::ARC_LIGHTNING,
+            Ab::LIGHTNING_BOLT,
+            Ab::GYROSHELL,
+            Ab::SUN_RAY_TOGGLE_MOVE,
+            Ab::LIGHTNING_HANDS,
+            Ab::NIMBUS,
+            Ab::ROLLUP
+        ]
+    );
+    assert!(world.begin_ability(hero, AbilitySlot(0), Target::None));
+    assert_eq!(projected(&world)[0], Ab::SUN_RAY);
+    assert!(world.begin_ability(hero, AbilitySlot(7), Target::None));
+    world.tick_pangolier();
+    assert_eq!(projected(&world)[7], Ab::ROLLUP_STOP);
+    assert!(world.begin_ability(hero, AbilitySlot(7), Target::None));
+    assert_eq!(projected(&world)[7], Ab::ROLLUP);
+}
+
+#[test]
+fn drafted_sun_ray_without_active_toggle_movement_keeps_the_caster_in_place() {
+    let picks = vec![Pick {
+        slot: SlotId(0),
+        team: Team::Radiant,
+        hero: HeroId::AXE,
+    }];
+    let kits = [DraftedKit::from_picks(
+        SlotId(0),
+        [
+            AbilityId::SUN_RAY,
+            AbilityId::ARC_LIGHTNING,
+            AbilityId::FROSTBITE,
+        ],
+        AbilityId::CULLING_BLADE,
+    )];
+    for without_toggle in [false, true] {
+        let mut world =
+            World::new_ability_draft(&ad_match_config(picks.clone(), true), &kits).unwrap();
+        let caster = world.seats[0].unit.unwrap();
+        set_level_and_skills(&mut world, caster, 6, [1, 0, 0, 0]);
+        if without_toggle {
+            world
+                .abilities
+                .get_mut(caster)
+                .unwrap()
+                .slots
+                .retain(|held| held.id != AbilityId::SUN_RAY_TOGGLE_MOVE);
+        }
+        let start = world.pos(caster).unwrap();
+        assert!(world.begin_ability(
+            caster,
+            AbilitySlot(0),
+            Target::Pos(start + Vec2::from_ints(400, 0))
+        ));
+        world.tick_phoenix();
+        assert!(world.is_phoenix_sun_raying(caster));
+        order_for(
+            &mut world,
+            0,
+            Order::Move {
+                target: Target::Pos(start + Vec2::from_ints(500, 0)),
+            },
+        );
+        while world.is_phoenix_sun_raying(caster) {
+            assert_eq!(world.pos(caster), Some(start));
+            world.tick_phoenix();
+        }
+        assert_eq!(world.pos(caster), Some(start));
+    }
+}

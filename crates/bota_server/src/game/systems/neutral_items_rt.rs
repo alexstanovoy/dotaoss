@@ -1704,7 +1704,7 @@ impl World {
             return;
         };
         let chance_pct = def.value_int("proc_chance").clamp(0, 100) as u8;
-        let odds = bota_core::Odds::percent(chance_pct);
+        let odds = self.fortune_proc_odds(attacker, victim, bota_core::Odds::percent(chance_pct));
         let rng = &self.rng;
         let bank = self.prd.get_or_insert_with(attacker, Default::default);
         let source = bank.crit.at(200, || {

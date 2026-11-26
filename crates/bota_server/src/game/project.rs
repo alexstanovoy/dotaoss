@@ -1197,7 +1197,9 @@ fn ability_view(
         cooldown_left: held.cooldown,
         mana_cost: crate::game::cost_after(raw_mana, mana_rate_bp),
         range: bota_core::ability_range(held.id, upgrades),
-        aim: if held.id == AbilityId::ELECTRIC_VORTEX && upgrades.scepter_blessing {
+        aim: if held.id == AbilityId::SUPERNOVA && upgrades.scepter_blessing {
+            bota_proto::Aim::Unit
+        } else if held.id == AbilityId::ELECTRIC_VORTEX && upgrades.scepter_blessing {
             bota_proto::Aim::Own
         } else {
             def.map_or(bota_proto::Aim::Own, |def| def.aim)
@@ -1231,6 +1233,9 @@ impl World {
         };
         if let Some(effect) = active_effect {
             return held.level > 0 && self.has_effect(entity, effect);
+        }
+        if held.id == AbilityId::SUN_RAY_TOGGLE_MOVE {
+            return held.level > 0 && self.is_phoenix_sun_raying(entity);
         }
         if !self.drafted_kits.enabled {
             return true;
