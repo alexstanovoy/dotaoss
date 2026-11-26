@@ -70,6 +70,7 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::TINY_TOSS_TREE
             | AbilityId::HOODWINK_SHARPSHOOTER_RELEASE
             | AbilityId::KUNKKA_RETURN
+            | AbilityId::BEDLAM
     )
 }
 
@@ -151,6 +152,7 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::TINY_TREE_GRAB => &[AbilityId::TINY_TOSS_TREE],
         AbilityId::HOODWINK_SHARPSHOOTER => &[AbilityId::HOODWINK_SHARPSHOOTER_RELEASE],
         AbilityId::X_MARKS_THE_SPOT => &[AbilityId::KUNKKA_RETURN],
+        AbilityId::TERRORIZE => &[AbilityId::BEDLAM],
         _ => &[],
     }
 }
@@ -868,5 +870,32 @@ mod tests {
             ]
         );
         assert_eq!(sk.ultimate, AbilityId::EPICENTER);
+    }
+    #[test]
+    fn pugna_and_dark_willow_keep_their_draft_kits() {
+        let pugna = draftable_kit(HeroId::PUGNA).expect("pugna pool");
+        assert_eq!(
+            pugna.basics,
+            [
+                AbilityId::NETHER_BLAST,
+                AbilityId::DECREPIFY,
+                AbilityId::NETHER_WARD,
+            ]
+        );
+        assert_eq!(pugna.ultimate, AbilityId::LIFE_DRAIN);
+        let dw = draftable_kit(HeroId::DARK_WILLOW).expect("dark willow pool");
+        assert_eq!(
+            dw.basics,
+            [
+                AbilityId::BRAMBLE_MAZE,
+                AbilityId::SHADOW_REALM,
+                AbilityId::CURSED_CROWN,
+            ]
+        );
+        assert_eq!(dw.ultimate, AbilityId::TERRORIZE);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::TERRORIZE),
+            &[AbilityId::BEDLAM]
+        );
     }
 }

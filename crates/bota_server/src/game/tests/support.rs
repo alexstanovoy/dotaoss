@@ -83,6 +83,7 @@ pub(crate) fn stats() -> Stats {
         roll_count: 1,
         spell_lifesteal_pct: 0,
         spell_amp_pct: 0,
+        spell_amp_bonus_bp: 0,
         spell_amp_debuff_bp: 0,
         cast_speed_pct: 0,
         damage_block: None,

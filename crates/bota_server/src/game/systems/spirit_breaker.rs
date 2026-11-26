@@ -587,6 +587,7 @@ impl World {
         let def = bota_core::ability_def(ability)?;
         let orig_kind = self.kind.get(orig).copied()?;
         if !def.targets.takes(orig_kind, false)
+            || self.is_untargetable(orig)
             || !self.can_see_of(enemy_caster, orig)
             || self
                 .stats

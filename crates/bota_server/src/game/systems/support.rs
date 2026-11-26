@@ -440,7 +440,7 @@ impl World {
                         bota_proto::DamageKind::Magical => st.magic_amp_bp,
                         bota_proto::DamageKind::Pure => st.pure_amp_bp,
                     };
-                    base.saturating_add(st.spell_amp_pct * rules::NOMINAL_BP / 100)
+                    base.saturating_add(st.spell_amp_bp())
                 });
                 self.hits.push_back(crate::game::Hit::spell(
                     Some(user),

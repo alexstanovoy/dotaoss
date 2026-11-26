@@ -174,6 +174,10 @@ impl HeroId {
     pub const KUNKKA: HeroId = HeroId(68);
     /// Sand King, Crixalis.
     pub const SAND_KING: HeroId = HeroId(69);
+    /// Pugna, the Oblivion.
+    pub const PUGNA: HeroId = HeroId(70);
+    /// Dark Willow, Mireska Sunbreeze.
+    pub const DARK_WILLOW: HeroId = HeroId(71);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -923,6 +927,28 @@ impl AbilityId {
     pub const EPICENTER: AbilityId = AbilityId(497);
     /// Sand King's Caustic Finale innate (`sandking_caustic_finale`).
     pub const CAUSTIC_FINALE: AbilityId = AbilityId(498);
+    /// Pugna's Nether Blast (`pugna_nether_blast`).
+    pub const NETHER_BLAST: AbilityId = AbilityId(499);
+    /// Pugna's Decrepify (`pugna_decrepify`).
+    pub const DECREPIFY: AbilityId = AbilityId(500);
+    /// Pugna's Nether Ward (`pugna_nether_ward`).
+    pub const NETHER_WARD: AbilityId = AbilityId(501);
+    /// Pugna's Oblivion Savant innate (`pugna_oblivion_savant`).
+    pub const OBLIVION_SAVANT: AbilityId = AbilityId(502);
+    /// Pugna's Life Drain (`pugna_life_drain`).
+    pub const LIFE_DRAIN: AbilityId = AbilityId(503);
+    /// Dark Willow's Bramble Maze (`dark_willow_bramble_maze`).
+    pub const BRAMBLE_MAZE: AbilityId = AbilityId(504);
+    /// Dark Willow's Shadow Realm (`dark_willow_shadow_realm`).
+    pub const SHADOW_REALM: AbilityId = AbilityId(505);
+    /// Dark Willow's Cursed Crown (`dark_willow_cursed_crown`).
+    pub const CURSED_CROWN: AbilityId = AbilityId(506);
+    /// Dark Willow's Bedlam (`dark_willow_bedlam`).
+    pub const BEDLAM: AbilityId = AbilityId(507);
+    /// Dark Willow's Pixie Dust innate (`dark_willow_pixie_dust`).
+    pub const PIXIE_DUST: AbilityId = AbilityId(508);
+    /// Dark Willow's Terrorize (`dark_willow_terrorize`).
+    pub const TERRORIZE: AbilityId = AbilityId(509);
 }
 
 /// Selects one purchasable item.
@@ -2199,6 +2225,28 @@ impl EffectId {
     pub const EPICENTER: EffectId = EffectId(627);
     /// Sand King's Epicenter movement and attack slow (`modifier_sand_king_epicenter_slow`).
     pub const EPICENTER_SLOW: EffectId = EffectId(628);
+    /// Pugna's Decrepify ethereal buff/debuff (`modifier_pugna_decrepify`).
+    pub const PUGNA_DECREPIFY: EffectId = EffectId(629);
+    /// Pugna's Nether Ward unit marker (`modifier_pugna_nether_ward`).
+    pub const PUGNA_NETHER_WARD: EffectId = EffectId(630);
+    /// Pugna's Nether Ward enemy aura (`modifier_pugna_nether_ward_aura`).
+    pub const PUGNA_NETHER_WARD_AURA: EffectId = EffectId(631);
+    /// Pugna's Life Drain caster channel buff (`modifier_pugna_life_drain_caster`).
+    pub const PUGNA_LIFE_DRAIN_CASTER: EffectId = EffectId(632);
+    /// Pugna's Life Drain target tether (`modifier_pugna_life_drain`).
+    pub const PUGNA_LIFE_DRAIN: EffectId = EffectId(633);
+    /// Dark Willow's Bramble Maze root and Magical DoT (`modifier_dark_willow_bramble_maze`).
+    pub const BRAMBLE_MAZE_ROOT: EffectId = EffectId(634);
+    /// Dark Willow's Shadow Realm untargetable phased buff (`modifier_dark_willow_shadow_realm_buff`).
+    pub const SHADOW_REALM_BUFF: EffectId = EffectId(635);
+    /// Dark Willow's Cursed Crown delayed stun debuff (`modifier_dark_willow_cursed_crown`).
+    pub const CURSED_CROWN: EffectId = EffectId(636);
+    /// Dark Willow's Bedlam orbiting wisp buff (`modifier_dark_willow_bedlam`).
+    pub const DARK_WILLOW_BEDLAM: EffectId = EffectId(637);
+    /// Dark Willow's Terrorize fountain-flee fear debuff (`modifier_dark_willow_debuff_fear`).
+    pub const DARK_WILLOW_FEAR: EffectId = EffectId(638);
+    /// Pugna's allied Decrepify ethereal buff.
+    pub const PUGNA_DECREPIFY_ALLY: EffectId = EffectId(639);
 }
 
 /// An index into a unit's ability slots, as listed in

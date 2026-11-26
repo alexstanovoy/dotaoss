@@ -1211,6 +1211,7 @@ impl World {
         {
             pool.mana -= Fixed::from_int(cost);
             self.consume_temp_mana(entity, cost);
+            self.on_mana_spent_nether_ward(entity, cost);
         }
         if def.health_cost > 0
             && let Some(pool) = self.health.get_mut(entity)

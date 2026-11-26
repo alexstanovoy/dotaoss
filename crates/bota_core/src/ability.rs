@@ -454,7 +454,7 @@ fn pick<T: Copy + Default>(table: &[T], level: u8) -> T {
 ///
 /// The three razes are one skill worn as three slots: a point into any of
 /// them levels all three, and the group costs points as one ability. Every
-/// other ability is a group of itself.
+/// other learnable ability is a group of itself.
 pub fn learn_group(id: AbilityId) -> AbilityId {
     match id {
         AbilityId::RAZE_MID | AbilityId::RAZE_FAR => AbilityId::RAZE_NEAR,
@@ -462,6 +462,7 @@ pub fn learn_group(id: AbilityId) -> AbilityId {
         AbilityId::LIQUID_ICE => AbilityId::LIQUID_FIRE,
         AbilityId::TINY_TOSS_TREE => AbilityId::TINY_TREE_GRAB,
         AbilityId::HOODWINK_SHARPSHOOTER_RELEASE => AbilityId::HOODWINK_SHARPSHOOTER,
+        AbilityId::BEDLAM => AbilityId::TERRORIZE,
         _ => id,
     }
 }

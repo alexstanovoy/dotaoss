@@ -468,6 +468,22 @@ impl World {
                 idx,
             );
         }
+        if id == bota_proto::AbilityId::DECREPIFY {
+            let ranges = bota_core::heroes::pugna::data::PUGNA_DECREPIFY.cast_range;
+            return ranges[idx.min(ranges.len() - 1)];
+        }
+        if id == bota_proto::AbilityId::NETHER_WARD {
+            return self.ab_int(
+                entity,
+                &bota_core::heroes::pugna::data::PUGNA_NETHER_WARD,
+                "AbilityCastRange",
+                idx,
+            );
+        }
+        if id == bota_proto::AbilityId::BRAMBLE_MAZE {
+            let ranges = bota_core::heroes::dark_willow::data::DARK_WILLOW_BRAMBLE_MAZE.cast_range;
+            return ranges[idx.min(ranges.len() - 1)];
+        }
         bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
     }
 
@@ -1248,6 +1264,9 @@ impl World {
         });
         let went = self.begin_item(entity, slot, target);
         if went && duration > 0 {
+            if self.pugna.drains.iter().any(|link| link.caster == entity) {
+                self.life_drain_ends(entity, bota_proto::Target::None);
+            }
             let what = PendingCast::Item {
                 slot: ItemSlot(slot as u8),
                 target,
@@ -1547,6 +1566,7 @@ impl World {
         let invis_strike = self.consume_invis_on_attack(attacker, on);
         let wind_walk_stun_ticks = self.consume_wind_walk_on_attack(attacker);
         let vendetta_strike = self.consume_vendetta_on_attack(attacker);
+        let shadow_realm = self.take_shadow_realm_damage(attacker);
         self.reveal_from_attack(attacker);
         self.consume_pike_attack(attacker, on);
         self.events.push(Event::AttackLaunched {
@@ -1609,6 +1629,7 @@ impl World {
             walrus_effect = Some(HitEffect::WalrusPunch { air_ticks: wp_air });
         }
         let mut riders = Riders::NONE;
+        riders.shadow_realm = shadow_realm;
         // A critical strike landed as magic deals its share of the swing on top, amplified as
         // the magic riding with a swing is.
         if let Some((pct, item)) = boost.phantom {
@@ -2160,6 +2181,7 @@ impl World {
             .is_some_and(|health| health.hp > Fixed::ZERO)
             && self.can_see_of(attacker, on)
             && (!self.attack_immune(on) || self.can_attack_ethereal(attacker))
+            && !self.is_untargetable(on)
             && self.open_to_attack_from(attacker, on)
             && !self.focus_fire_replaces_swing(attacker, on)
             && (self.within_reach(attacker, on, reach)

@@ -1305,6 +1305,23 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_self!(AbilityId::SAND_STORM, cast_sand_storm),
     cast_targeted!(AbilityId::SCORPION_STRIKE, cast_scorpion_strike),
     cast_self!(AbilityId::EPICENTER, cast_epicenter),
+    cast_targeted!(AbilityId::NETHER_BLAST, cast_nether_blast),
+    cast_targeted!(AbilityId::DECREPIFY, cast_decrepify),
+    cast_targeted!(AbilityId::NETHER_WARD, cast_nether_ward),
+    (
+        AbilityId::LIFE_DRAIN,
+        AbilityHooks {
+            on_cast: World::life_drain_begins,
+            on_during: World::life_drain_during,
+            on_cancel: World::life_drain_ends,
+            on_complete: World::life_drain_ends,
+        },
+    ),
+    cast_targeted!(AbilityId::BRAMBLE_MAZE, cast_bramble_maze),
+    cast_self!(AbilityId::SHADOW_REALM, cast_shadow_realm),
+    cast_targeted!(AbilityId::CURSED_CROWN, cast_cursed_crown),
+    cast_self!(AbilityId::BEDLAM, cast_bedlam),
+    cast_targeted!(AbilityId::TERRORIZE, cast_terrorize),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

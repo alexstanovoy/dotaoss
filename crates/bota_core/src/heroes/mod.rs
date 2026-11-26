@@ -42,6 +42,7 @@ pub mod centaur;
 pub mod chaos_knight;
 pub mod crystal_maiden;
 pub mod dark_seer;
+pub mod dark_willow;
 pub mod dawnbreaker;
 pub mod dazzle;
 pub mod death_prophet;
@@ -74,6 +75,7 @@ pub mod omniknight;
 pub mod phantom_assassin;
 pub mod primal_beast;
 pub mod pudge;
+pub mod pugna;
 pub mod queen_of_pain;
 pub mod razor;
 pub mod riki;
@@ -187,6 +189,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     hoodwink::HERO,
     kunkka::HERO,
     sand_king::HERO,
+    pugna::HERO,
+    dark_willow::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

@@ -322,6 +322,12 @@ world_tables! {
         /// Active Sand King runtime state (sand storms, epicenters, shard timers).
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub sand_king: crate::game::SandKingState = crate::game::SandKingState::default();
+        /// Active Pugna blasts, wards, life drains, and Scepter Oblivion Savant charges.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub pugna: crate::game::PugnaState = crate::game::PugnaState::default();
+        /// Active Dark Willow brambles, Shadow Realm state, Cursed Crowns, Bedlams, and Terrorizes.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub dark_willow: crate::game::DarkWillowState = crate::game::DarkWillowState::default();
     }
 
     body {
@@ -733,33 +739,16 @@ impl World {
         } else {
             self.outgoing_spell_amp_bp(source, kind)
         };
-        self.hits.push_back(Hit {
-            proc: None,
-            blockable_source_team: None,
-            source,
-            inflictor,
-            target,
-            amount,
-            kind,
-            damage_amp_bp,
-            attack: false,
-            spell: true,
-            striker: None,
-            pierces: false,
-            uphill: false,
-            effect: crate::game::HitEffect::None,
-            laid: crate::game::Laid::NONE,
-            removal: removes,
-            spares: true,
-            reflected: false,
-            pierces_immunity: false,
-            riders: crate::game::Riders::NONE,
-            category: crate::game::Category::Plain,
-            no_lifesteal: false,
-            chaos_strike: false,
-            vendetta: None,
-            tidebringer: None,
-        });
+        self.push_sparing_hit(
+            Hit::spell(source, inflictor, target, amount, kind, damage_amp_bp)
+                .with_removal(removes),
+        );
+    }
+
+    /// Queues non-lethal damage with its outgoing amplification already set.
+    pub(crate) fn push_sparing_hit(&mut self, mut hit: Hit) {
+        hit.spares = true;
+        self.hits.push_back(hit);
     }
 
     /// Lays a blow splashed off an attack on the queue: no spell's.
@@ -974,6 +963,8 @@ impl World {
         self.teardown_hoodwink(entity, full);
         self.teardown_kunkka(entity, full);
         self.teardown_sand_king(entity, full);
+        self.teardown_pugna(entity, full);
+        self.teardown_dark_willow(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1582,6 +1573,8 @@ impl World {
         self.tick_hoodwink();
         self.tick_kunkka();
         self.tick_sand_king();
+        self.tick_pugna();
+        self.tick_dark_willow();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1662,6 +1655,7 @@ impl World {
             night,
             broken_regalia: &self.neutral_items_rt.broken_regalia,
             out_of_lane_creeps: &out_of_lane_creeps,
+            destroyed_towers: self.pugna.destroyed_towers,
             only,
             wtf: self.wtf,
         });
@@ -1760,6 +1754,14 @@ impl World {
         }
         scroll_sights.extend(self.item_wave_d_sights());
         scroll_sights.extend(self.hoodwink_sights());
+        for link in &self.pugna.drains {
+            if !link.ally
+                && self.alive(link.caster)
+                && let (Some(&side), Some(at)) = (self.team.get(link.caster), self.pos(link.target))
+            {
+                scroll_sights.push((side, at, 1, true));
+            }
+        }
         for entity in self.entities.iter() {
             if let Some(wave) = self.ground_wave.get(entity)
                 && let crate::game::WavePayload::SluggerBody { vision, .. } = wave.payload
@@ -2010,6 +2012,7 @@ impl World {
         self.on_damage_nyx_assassin(&felt);
         self.on_damage_hoodwink(&felt);
         self.on_damage_kunkka(&felt);
+        self.on_damage_pugna(&felt);
         self.note_hurt(&felt);
         self.tell_of(&felt, events);
         let missed: Vec<Missed> = self.missed.drain(..).collect();

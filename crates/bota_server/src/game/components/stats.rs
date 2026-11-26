@@ -109,6 +109,8 @@ pub struct Stats {
     /// Percent more damage its spells deal ([`Hit::spell`](crate::game::Hit::spell)), on top of
     /// every other amplification of what it deals.
     pub spell_amp_pct: i32,
+    /// Additional spell amplification with basis-point precision.
+    pub spell_amp_bonus_bp: i32,
     /// Outgoing spell damage reduction in basis points (Mage Slayer debuff).
     pub spell_amp_debuff_bp: i32,
     /// Percent added to how fast it casts: a cast point and a backswing take
@@ -241,8 +243,14 @@ impl Stats {
         }
     }
 
+    pub fn spell_amp_bp(&self) -> i32 {
+        self.spell_amp_pct
+            .saturating_mul(100)
+            .saturating_add(self.spell_amp_bonus_bp)
+    }
+
     fn with_spell_amp(&self, base: i32) -> i32 {
-        base.saturating_add(self.spell_amp_pct.saturating_mul(100))
+        base.saturating_add(self.spell_amp_bp())
             .saturating_sub(self.spell_amp_debuff_bp)
             .max(0)
     }

@@ -103,6 +103,9 @@ impl World {
                     .get(entity)
                     .copied()
                     .unwrap_or(bota_proto::Team::Neutral);
+                if self.is_untargetable(sb) {
+                    return CastOutcome::Refused;
+                }
                 self.try_spell_block(sb, side)
             } else {
                 let Some(blocked) = self.block_cast_target(entity, ability.id, target) else {
@@ -146,7 +149,15 @@ impl World {
         let Some(cooldown_adjust) = adjust else {
             return CastOutcome::Refused;
         };
-        let cooldown = cooldown_adjust.apply(cooldown);
+        let cooldown = if ability.cooldown > 0 && !def.toggle {
+            self.consume_oblivion_savant_charge(entity);
+            None
+        } else {
+            cooldown_adjust.apply(cooldown)
+        };
+        if !def.toggle {
+            self.record_oblivion_cast(entity, ability.id);
+        }
         self.pay_for_ability(entity, at, ability.id, cost, cooldown, target);
         if !def.toggle {
             self.on_ability_cast_warpath(entity);
@@ -198,6 +209,7 @@ impl World {
         }
         if cost > 0 {
             self.on_ability_mana_spent_glacial_guard(entity, cost);
+            self.on_mana_spent_nether_ward(entity, cost);
         }
         self.on_spell_cast_neutral(entity, cost);
         if let Some(cooldown) = cooldown
@@ -244,12 +256,26 @@ impl World {
             bota_core::CastConditions {
                 illusion: self.wears_illusion(entity) && !self.is_vengeance_illusion(entity),
                 level: ability.level,
-                cooldown: ability.cooldown,
+                cooldown: self.cast_wait(entity, ability, def),
                 held: self.held(entity) && !scepter_enrage,
                 feared: self.feared(entity) || (self.taunted(entity) && !oo_in_duel),
                 rooted: self.rooted(entity) || self.leashed(entity),
             },
         )
+    }
+
+    /// Ticks before the slot can cast, including a possible Scepter recast.
+    pub(crate) fn cast_wait(
+        &self,
+        entity: Entity,
+        ability: crate::game::AbilityState,
+        def: &bota_core::AbilityDef,
+    ) -> u32 {
+        if ability.cooldown == 0 || def.toggle {
+            return ability.cooldown;
+        }
+        self.oblivion_recast_wait(entity, ability.id)
+            .map_or(ability.cooldown, |wait| wait.min(ability.cooldown))
     }
 
     /// Whether an entity has less mana than a cast of the ability in a slot

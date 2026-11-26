@@ -120,9 +120,11 @@ impl World {
             Some(mine),
             Some(theirs),
             self.alive(target),
-            self.stats
-                .get(target)
-                .is_some_and(|s| s.out_of_world || s.invulnerable),
+            self.is_untargetable(target)
+                || self
+                    .stats
+                    .get(target)
+                    .is_some_and(|s| s.out_of_world || s.invulnerable),
         ) {
             return false;
         }
@@ -301,10 +303,11 @@ impl World {
             return false;
         };
         if mine != theirs {
-            return !self
-                .stats
-                .get(on)
-                .is_some_and(|s| s.out_of_world || s.invulnerable);
+            return !self.is_untargetable(on)
+                && !self
+                    .stats
+                    .get(on)
+                    .is_some_and(|s| s.out_of_world || s.invulnerable);
         }
         if let Some(&kind) = self.kind.get(on)
             && kind_def(kind).lane_creep

@@ -70,12 +70,16 @@ impl World {
             return None;
         }
         let special_own = self.can_frostbite_own_clone(caster, ability, on)
-            || self.can_target_own_ice_spire(caster, ability, on);
+            || self.can_target_own_ice_spire(caster, ability, on)
+            || self.can_target_nether_ward(caster, ability, on);
         if !special_own
             && ((def.at_an_enemy && own)
                 || !def.targets.takes(target_kind, own)
                 || (own && on != caster && self.blocks_ally_targeting(on)))
         {
+            return None;
+        }
+        if !own && self.is_untargetable(on) {
             return None;
         }
         if self
@@ -158,7 +162,10 @@ impl World {
                 if let Some(def) = ability_def(ability) {
                     let own = self.team.get(on) == Some(&side);
                     let kind = self.kind.get(on).copied()?;
-                    if (def.at_an_enemy && own) || !def.targets.takes(kind, own) {
+                    if (def.at_an_enemy && own)
+                        || !def.targets.takes(kind, own)
+                        || (!own && self.is_untargetable(on))
+                    {
                         return None;
                     }
                 }

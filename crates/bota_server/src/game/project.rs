@@ -903,6 +903,9 @@ impl World {
                             upgrades,
                         );
                         if own_side {
+                            if let Some(def) = bota_core::ability_def(ability.id) {
+                                view.cooldown_left = self.cast_wait(entity, *ability, def);
+                            }
                             view.mana_cost =
                                 self.ability_mana_cost(entity, ability.id, ability.level);
                             if ability.id == AbilityId::DEAD_SHOT {

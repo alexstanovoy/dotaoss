@@ -235,7 +235,10 @@ pub const MAX_RIDERS: usize = 2;
 /// What the item procs of an attack that went off at its attack point let loose once it lands
 /// (one that misses lets loose none), each by its item.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Riders(pub [Option<Rider>; MAX_RIDERS]);
+pub struct Riders {
+    items: [Option<Rider>; MAX_RIDERS],
+    pub shadow_realm: Option<(i32, i32)>,
+}
 
 /// One item proc an attack carries to where it lands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -257,11 +260,14 @@ pub enum RiderKind {
 
 impl Riders {
     /// Nothing let loose.
-    pub const NONE: Riders = Riders([None; MAX_RIDERS]);
+    pub const NONE: Riders = Riders {
+        items: [None; MAX_RIDERS],
+        shadow_realm: None,
+    };
 
     /// The procs, in the order they went off.
     pub fn iter(&self) -> impl Iterator<Item = Rider> + '_ {
-        self.0.iter().flatten().copied()
+        self.items.iter().flatten().copied()
     }
 
     /// Whether a blow it lets loose is amplified.
@@ -273,7 +279,7 @@ impl Riders {
 
     /// Adds a proc; an attack holds at most one of each kind, so there is always room.
     pub fn add(&mut self, rider: Rider) {
-        let free = self.0.iter_mut().find(|slot| slot.is_none());
+        let free = self.items.iter_mut().find(|slot| slot.is_none());
         *free.expect("an attack carries one proc of each kind at most") = Some(rider);
     }
 }
@@ -281,6 +287,11 @@ impl Riders {
 /// Only the procs carried: an attack that carries none hashes as one before the field was.
 impl StateHash for Riders {
     fn state_hash(&self, fnv: &mut Fnv) {
+        if let Some((damage, amp_bp)) = self.shadow_realm {
+            fnv.u8(0xBC);
+            damage.state_hash(fnv);
+            amp_bp.state_hash(fnv);
+        }
         for rider in self.iter() {
             rider.item.state_hash(fnv);
             match rider.kind {

@@ -343,6 +343,18 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             apply_attack_proc(blow, proc, &stat, kind, stats, modifiers);
         }
         // What the attack's procs land rides with it, felt after it.
+        if struck.foe
+            && let Some((damage, amp_bp)) = blow.riders.shadow_realm
+        {
+            hits.push_back(Hit::spell(
+                blow.source,
+                Some(Inflictor::Ability(bota_proto::AbilityId::SHADOW_REALM)),
+                blow.target,
+                damage,
+                DamageKind::Magical,
+                amp_bp,
+            ));
+        }
         for rider in blow.riders.iter() {
             if let RiderKind::Magic { damage, amp_bp } = rider.kind {
                 hits.push_back(riding_magic(&blow, damage, rider.item, amp_bp));

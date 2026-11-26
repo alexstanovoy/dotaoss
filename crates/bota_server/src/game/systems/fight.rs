@@ -180,6 +180,9 @@ impl World {
             self.refresh_glyph_for(entity);
             if let Some((kind, side)) = self.bury_entity(entity, killer, told, events) {
                 structure_fell = true;
+                if kind == UnitKind::Tower {
+                    self.pugna.destroyed_towers = self.pugna.destroyed_towers.saturating_add(1);
+                }
                 match (kind, side) {
                     (UnitKind::Tower, Team::Radiant) => tower_losses[0] = true,
                     (UnitKind::Tower, Team::Dire) => tower_losses[1] = true,

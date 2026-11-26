@@ -91,10 +91,15 @@ impl World {
             || self.can_frostbite_own_clone(caster, ability, on)
             || self.can_target_own_ice_spire(caster, ability, on)
             || (own && ability == AbilityId::NETHER_SWAP)
+            || self.can_target_nether_ward(caster, ability, on)
+            || (own && ability == AbilityId::DECREPIFY)
             || (own
                 && matches!(
                     ability,
-                    AbilityId::MANA_DRAIN | AbilityId::PHANTOM_STRIKE | AbilityId::PLANAR_POCKET
+                    AbilityId::MANA_DRAIN
+                        | AbilityId::PHANTOM_STRIKE
+                        | AbilityId::PLANAR_POCKET
+                        | AbilityId::LIFE_DRAIN
                 )
                 && on != caster)
             || (own && matches!(ability, AbilityId::SHADOW_WORD | AbilityId::ION_SHELL))
@@ -114,6 +119,7 @@ impl World {
             && !rift_pierces
             && (self.is_debuff_immune(on) || self.stats.get(on).is_some_and(|s| s.spell_immune));
         if own
+            || self.is_untargetable(on)
             || !self.can_see_of(caster, on)
             || !def.targets.takes(kind, own)
             || (!rift_pierces && !self.spell_reaches(ability, on))

@@ -303,6 +303,15 @@ impl World {
             {
                 self.cast_during_scepter_gaze(unit, slot, target, events);
             }
+            Order::Cast { slot, target }
+                if self.is_channelling_oblivion_drain(unit)
+                    && self.ability_in(unit, slot) != bota_proto::AbilityId::LIFE_DRAIN =>
+            {
+                self.cast_during_oblivion_drain(unit, slot, target, events);
+            }
+            Order::Use { slot, target } if self.is_channelling_oblivion_drain(unit) => {
+                self.use_item_during_oblivion_drain(unit, slot, target, events);
+            }
             order if self.is_channelling(unit) && self.ignores_channel(unit, &order) => {
                 self.take_body_order(unit, order);
             }

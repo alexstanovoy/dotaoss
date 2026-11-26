@@ -57,6 +57,7 @@ pub struct StatsCx<'a> {
     /// turns it ethereal); absent for every entity.
     pub only: Option<Entity>,
     pub wtf: bool,
+    pub destroyed_towers: u16,
 }
 
 /// Rewrites every entity's [`Stats`] from the kind of unit it is, how far it
@@ -88,6 +89,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         night,
         broken_regalia,
         out_of_lane_creeps,
+        destroyed_towers,
         only,
         wtf,
     } = cx;
@@ -1297,21 +1299,43 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             hp: now.max_hp,
             mana: now.max_mana,
         };
-        let extra_mana_regen_amp_pct = if !wearer.broken && !wearer.illusion {
-            book.and_then(|b| {
-                b.slots
+        if destroyed_towers > 0
+            && !wearer.broken
+            && !wearer.illusion
+            && book.is_some_and(|book| {
+                book.slots
                     .iter()
-                    .find(|s| s.id == bota_proto::AbilityId::BRILLIANCE_AURA && s.level > 0)
-                    .map(|s| {
-                        let idx = usize::from(s.level - 1)
-                            .min(rules::BRILLIANCE_AURA_MANA_REGEN_AMP_PCT.len() - 1);
-                        rules::BRILLIANCE_AURA_MANA_REGEN_AMP_PCT[idx]
-                    })
+                    .any(|slot| slot.id == bota_proto::AbilityId::OBLIVION_SAVANT && slot.level > 0)
             })
-            .unwrap_or(0)
-        } else {
-            0
-        };
+        {
+            let rate = bota_core::heroes::pugna::data::PUGNA_OBLIVION_SAVANT
+                .value("tower_scale")
+                .at(0);
+            now.spell_amp_bonus_bp = i32::from(destroyed_towers) * (rate.0 / 10);
+        }
+        let (pixie_hp_amp_pct, pixie_mp_amp_pct) = crate::game::World::pixie_dust_regen_amp(
+            book,
+            modifiers.get(entity),
+            wearer.broken,
+            wearer.illusion,
+            now.out_of_world || now.invulnerable,
+        );
+        let extra_mana_regen_amp_pct = pixie_mp_amp_pct
+            + if !wearer.broken && !wearer.illusion {
+                book.and_then(|b| {
+                    b.slots
+                        .iter()
+                        .find(|s| s.id == bota_proto::AbilityId::BRILLIANCE_AURA && s.level > 0)
+                        .map(|s| {
+                            let idx = usize::from(s.level - 1)
+                                .min(rules::BRILLIANCE_AURA_MANA_REGEN_AMP_PCT.len() - 1);
+                            rules::BRILLIANCE_AURA_MANA_REGEN_AMP_PCT[idx]
+                        })
+                })
+                .unwrap_or(0)
+            } else {
+                0
+            };
         let kinds = working().map(|held| held.kind);
         let mut regen = settled_regen(
             kind,
@@ -1369,10 +1393,15 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 );
             }
             if delta.mana_regen_tenths != 0 {
-                regen.mana += Fixed::from_ratio(
+                let amount = Fixed::from_ratio(
                     i32::from(delta.mana_regen_tenths),
                     10 * rules::TICKS_PER_SECOND as i32,
                 );
+                regen.mana += if pixie_mp_amp_pct != 0 && amount > Fixed::ZERO {
+                    scaled(amount, 100 + pixie_mp_amp_pct)
+                } else {
+                    amount
+                };
             }
         }
         if talent_mp_regen_tenths != 0 || dumb_luck_mp_regen_milli != 0 {
@@ -1411,6 +1440,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         if let Some(carried) = &carried {
             let hp = health.get(entity).map_or(now.max_hp, |health| health.hp);
             regen.hp += bota_core::share_regen(carried, now.max_hp, now.max_hp - hp);
+        }
+        if pixie_hp_amp_pct != 0 && regen.hp > Fixed::ZERO {
+            regen.hp = scaled(regen.hp, 100 + pixie_hp_amp_pct);
         }
         // Health Restoration takes its share of what is regenerated, never of
         // a loss.
@@ -2452,10 +2484,17 @@ fn add_modifiers<'a>(
             }
             ModifierKind::StatMod {
                 effect,
-                delta,
+                mut delta,
                 flags,
                 ..
             } => {
+                if effect == EffectId::PUGNA_DECREPIFY {
+                    let amp = -i32::from(delta.magic_resist_pct);
+                    sums.ethereal_pct = Some(sums.ethereal_pct.map_or(amp, |had| had.max(amp)));
+                    delta.magic_resist_pct = 0;
+                } else if effect == EffectId::PUGNA_DECREPIFY_ALLY {
+                    sums.ethereal_pct = Some(sums.ethereal_pct.unwrap_or(0));
+                }
                 if effect == EffectId::TOMBSTONE_BUNKER {
                     now.out_of_world = true;
                     now.invulnerable = true;
@@ -2968,7 +3007,7 @@ fn scale_restoration(factor_bp: i32, mod_bp: i32) -> i32 {
 
 /// A value at a basis-point scale, where [`rules::NOMINAL_BP`] leaves it as
 /// it is.
-fn scaled_bp(value: Fixed, bp: i32) -> Fixed {
+pub(super) fn scaled_bp(value: Fixed, bp: i32) -> Fixed {
     let raw = i64::from(value.raw) * i64::from(bp) / i64::from(rules::NOMINAL_BP);
     Fixed {
         raw: raw.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
@@ -3050,6 +3089,7 @@ fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
         roll_count: 1,
         spell_lifesteal_pct: 0,
         spell_amp_pct: 0,
+        spell_amp_bonus_bp: 0,
         spell_amp_debuff_bp: 0,
         cast_speed_pct: 0,
         magic_taken_pct: 0,

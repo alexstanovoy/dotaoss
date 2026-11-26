@@ -130,6 +130,9 @@ impl World {
             return Goal::Stand;
         }
         if self.feared(entity) {
+            if let Some(fountain) = self.terrorize_flee_pos(entity) {
+                return Goal::Walk(fountain, Fixed::ZERO);
+            }
             return self.flees_from(entity).map_or(Goal::Stand, Goal::Flee);
         }
         if let Some(taunter) = self.taunted_by(entity) {

@@ -825,6 +825,17 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::CAUSTIC_FINALE_ORB,
             EffectId::EPICENTER,
             EffectId::EPICENTER_SLOW,
+            EffectId::PUGNA_DECREPIFY,
+            EffectId::PUGNA_NETHER_WARD,
+            EffectId::PUGNA_NETHER_WARD_AURA,
+            EffectId::PUGNA_LIFE_DRAIN_CASTER,
+            EffectId::PUGNA_LIFE_DRAIN,
+            EffectId::BRAMBLE_MAZE_ROOT,
+            EffectId::SHADOW_REALM_BUFF,
+            EffectId::CURSED_CROWN,
+            EffectId::DARK_WILLOW_BEDLAM,
+            EffectId::DARK_WILLOW_FEAR,
+            EffectId::PUGNA_DECREPIFY_ALLY,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

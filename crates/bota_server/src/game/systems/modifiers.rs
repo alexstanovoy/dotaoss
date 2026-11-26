@@ -160,6 +160,12 @@ impl World {
             self.on_stun_ended_starforge(unit, removed.source);
         }
         match removed.kind {
+            ModifierKind::StatMod {
+                effect: bota_proto::EffectId::CURSED_CROWN,
+                ..
+            } => {
+                self.on_cursed_crown_removed(unit, removed.source, reason);
+            }
             ModifierKind::ShadowStrike {
                 tick_damage,
                 interval_ticks,
@@ -1253,13 +1259,12 @@ impl World {
                 let burst = (i64::from(amount) * i64::from(template.damage_burn_end_pct) / 100)
                     .clamp(0, i64::from(i32::MAX)) as i32;
                 if burst > 0 {
-                    let amp_bp = modifier.source.and_then(|s| self.stats.get(s)).map_or(
-                        rules::NOMINAL_BP,
-                        |st| {
-                            st.magic_amp_bp
-                                .saturating_add(st.spell_amp_pct * rules::NOMINAL_BP / 100)
-                        },
-                    );
+                    let amp_bp = modifier
+                        .source
+                        .and_then(|s| self.stats.get(s))
+                        .map_or(rules::NOMINAL_BP, |st| {
+                            st.magic_amp_bp.saturating_add(st.spell_amp_bp())
+                        });
                     self.push_hit_with_amp(
                         modifier.source,
                         entity,
