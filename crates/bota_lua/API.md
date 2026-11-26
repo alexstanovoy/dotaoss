@@ -729,10 +729,12 @@ are rejected. A syntax error in an admitted auxiliary chunk is reported when
 the chunk is loaded. Executing any module still uses the active callback and
 team tick budgets. `dofile` executes a fresh chunk on each call.
 
-`require` caches ordinary dependencies per active seat. `require("team/name")`
-explicitly addresses the team's copy of `bots/name`. A native module first
-loaded by a team hook is also available to seats if it and its dependencies
-finished loading without reading `GetBot()`. `game/` addresses runtime modules.
+`require` caches seat-dependent dependencies per active seat while sharing
+bot-independent modules across seats: a prepared module first loaded by a team
+hook or seat script is published to the shared `package.loaded` table when
+neither it nor its transitive `require` closure called `GetBot()`. Modules that
+read `GetBot()` stay isolated in the active seat's cache. `require("team/name")`
+explicitly addresses the team's copy of `bots/name`. `game/` addresses runtime modules.
 The built-in `game/botsinit` provides `CreateGeneric`, `CreateGenericMode`,
 `InitGenericMode`, and `InitGenericAbilityItemUsage`. The creation functions
 install a new caller environment inheriting the caller's old environment.
@@ -744,8 +746,20 @@ each executed draft frame. Refeed uses the same keys and frame order and adopts
 the confirmed picks from the match start. Programmatic team refeed also accepts
 the original offline selection settings.
 
+In prepared Workshop packs (`ModuleBank::prepare_workshop` / `native::load_modules`),
+finite single-precision mode desires outside `[0, 1]` are clamped to `[0, 1]`
+while `NaN`, infinities and values outside `f32` range still raise `mode desire`
+errors. Non-Workshop embeddings retain strict `[0, 1]` validation.
+
 Native Workshop packs can query talent slots 10–17 and use slot 5 for a hero's
-observed ultimate. Orders still use the ability's actual received slot.
+observed ultimate; slots 0–4 and bonus slots 6–9 expose only non-ultimate hero
+abilities so four-ability kits never duplicate their ultimate into slot 3.
+Orders still use the ability's actual received slot. `GetAbilityByName` also
+resolves a hero's catalogue-linked sub-abilities (such as stop/launch/cancel
+companions): inactive sub-abilities report `IsHidden() == true`,
+`IsActivated() == false` and `IsFullyCastable() == false`, and activate
+automatically when swapped into the received ability book while keeping the
+swapped-out primary handle valid.
 An unpriced or unavailable stock entry reads as zero in native packs.
 An ability class extension on `CDOTABaseAbility_BotScript` receives the
 instance when its `__index` function handles an unknown ability field.
@@ -768,9 +782,13 @@ instance when its `__index` function handles an unknown ability field.
 | `GetCastPoint()`, `GetBehavior()`, `GetToggleState()` | Catalogue cast point in seconds, Workshop behavior bitmask, and the current observed toggle bit. |
 | `ActionQueue_UseAbility*`, `ActionQueue_MoveToLocation` | Queue operations through the same checked controller as ordinary casts, item uses and moves, including entity, location and tree targeting. |
 | `GetMaxLevel`, `GetSpecialValueFloat`, `IsPassive`, `IsHidden`, `GetAutoCastState`, `IsChanneling`, `GetDamageType` | Catalogue ability metadata and currently observed cast state. |
-| `GetHeroKills`, `GetNearbyBarracks`, `IsCourier`, `IsBuilding` | Public score and currently observed unit queries. |
-| `GetCourierState`, `GetRawOffensivePower` | Observed courier dead, at base, moving or idle state and visible attack damage per second. |
-| `IsItemPurchasedFromSecretShop`, `GetShrine`, `IsCMBannedHero`, `RollPercentage` | Catalogue shop requirement, absent retired shrine, no bans in All Pick, and a percentage roll on the seeded Lua random stream. |
+| `GetAOERadius`, `GetCooldown`, `GetDuration`, `GetHeroLevelRequiredToUpgrade`, `GetTargetTeam`, `GetTargetType`, `GetTargetFlags`, `IsActivated`, `IsItem`, `ToggleAutoCast` | Stage 3 Workshop ability/item catalogue queries (including talent/ultimate upgrade floors and AoE evaluation) and autocast toggling on the active bot. |
+| `GetHeroKills`, `GetHeroAssists`, `GetNearbyBarracks`, `GetNearbyFillers`, `IsCourier`, `IsBuilding` | Public score and currently observed unit/structure queries. |
+| `ActionImmediate_Courier`, `GetCourierState`, `IsCourierAvailable`, `IsFlyingCourier`, `GetRawOffensivePower` | Courier errands `0..=7` (return, allied/enemy secret shop, return/take/transfer stash, speed burst; side-shop actions `8/9` decline with `false`), courier states `0..=7` (idle, at base, moving, delivering, returning, dead, going to / at secret shop), courier availability/flying checks, and visible attack DPS. |
+| `GetDroppedItemList`, `GetNeutralSpawners`, `GetRoshanKillTime`, `GetLinearProjectiles`, `GetIncomingTeleports` | Observed ground loot `{item, location}`, public map camp spawners `{location, type, team}`, public lair fall timestamp (`-1000` when none), observed untargeted projectiles, and incoming teleports. |
+| `IsAttackImmune`, `IsBlind`, `IsDominated`, `GetSpellAmp`, `GetOffensivePower`, `GetMagicResist`, `GetCurrentVisionRange`, `GetDayTimeVisionRange`, `GetNightTimeVisionRange`, `GetBaseMovementSpeed`, `WasRecentlyDamagedByPlayer`, `GetMostRecentPing` | Observed combat/stat reads, unit definition vision/speed, teammate-bot player damage history, and empty ping sentinel. Own dead heroes answer spatial/modifier queries safely from remembered own-hero facts while unseen foreign units remain hidden. |
+| `ActionImmediate_SellItem`, `ActionImmediate_DisassembleItem`, `ActionImmediate_Ping`, `Action_PickUpItem`, `ActionQueue_PickUpItem`, `Action_DropItem`, `Action_MoveToUnit`, `ActionQueue_AttackMove`, `ActionQueue_Delay`, `ActionPush_UseAbility*` | Checked item, loot, movement, queue and push-cast controller requests. |
+| `IsItemPurchasedFromSecretShop`, `GetShrine`, `IsCMBannedHero`, `IsCMPickedHero`, `GetCMCaptain`, `GetCMPhaseTimeRemaining`, `GetFarmLaneDesire`, `DebugDrawCircle`, `DebugDrawLine`, `DebugDrawText`, `RollPercentage` | Catalogue shop requirement, absent retired shrine, All Pick CM/farm defaults, headless debug-draw no-ops, and a percentage roll on the seeded Lua random stream. |
 
 When a file-backed full-map pack delegates the laning action hook, the host
 takes its assigned lane, advances to its outer tower before the horn and moves

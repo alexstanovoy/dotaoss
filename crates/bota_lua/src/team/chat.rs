@@ -70,14 +70,14 @@ impl LuaTeam {
     }
 
     pub(super) fn deliver_chat(&mut self, messages: &[Input]) -> Vec<Error> {
-        let Some(inbox) = &self.incoming_chat else {
+        let Some(dispatch) = self.incoming_chat.as_ref().map(|inbox| inbox.dispatch) else {
             return Vec::new();
         };
         let mut errors = Vec::new();
         for line in messages {
             let result = self.lua.string(line.text.as_bytes()).and_then(|text| {
-                self.lua.call(
-                    inbox.dispatch,
+                self.call_script(
+                    dispatch,
                     &[
                         Value::Number(f64::from(line.slot.0)),
                         text,

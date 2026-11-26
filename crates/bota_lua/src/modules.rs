@@ -40,6 +40,11 @@ impl ModuleBank {
         }
     }
 
+    /// Enables Workshop module normalization and extended Workshop API bindings.
+    pub fn prepare_workshop(&mut self) {
+        self.prepare = true;
+    }
+
     #[cfg(feature = "native")]
     pub(crate) fn prepare_sources(&mut self) {
         self.prepare = true;

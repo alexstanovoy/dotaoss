@@ -573,7 +573,7 @@ mod pins {
             (
                 "ActionImmediate_Courier_action_unavailable",
                 method(&mut rig, false, "ActionImmediate_Courier"),
-                vec![me, courier, Value::Number(1.0)],
+                vec![me, courier, Value::Number(8.0)],
                 2 * receiver + 32 + 5 * (n + p),
             ),
             (

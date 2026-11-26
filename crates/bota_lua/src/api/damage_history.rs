@@ -87,6 +87,29 @@ fn hero(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError
     });
     vm.results(&[Value::Boolean(answer)])
 }
+pub(super) fn by_player(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let id = context.receiver(vm, args)?;
+    let pid = super::globals::bounded_integer(vm, args, 1, -1, 63)?;
+    let seconds = vector::number(vm, args, 2)?;
+    let state = context.state.borrow();
+    let snapshot = scanned(&state, vm)?;
+    let slot = snapshot
+        .players
+        .iter()
+        .find(|row| super::players::engine_id(snapshot, row.slot) == Some(pid))
+        .map(|row| row.slot);
+    let hit = slot.is_some_and(|slot| {
+        answer(
+            &state,
+            snapshot,
+            id,
+            seconds,
+            DamageSource::Hero(Some(slot)),
+            "WasRecentlyDamagedByPlayer_not_a_bot_teammate",
+        )
+    });
+    vm.results(&[Value::Boolean(hit)])
+}
 /// The view the scans below read, with their whole price paid before any of them runs.
 fn scanned<'a>(state: &'a State, vm: &mut Vm) -> Result<&'a crate::state::Snapshot, LuaError> {
     let snapshot = state

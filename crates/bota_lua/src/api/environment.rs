@@ -35,49 +35,88 @@ fn courier_action(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
         return Err(vm.error("ActionImmediate_Courier expects a courier and an action"));
     }
     let hero = context.receiver(vm, args)?;
+    if vm.arg(args, 1) == Value::Nil {
+        let _ = bounded_integer(vm, args, 2, 0, i32::MAX)?;
+        let state = context.state.borrow();
+        if let Some(snapshot) = &state.snapshot {
+            vm.charge_fuel(32 + 5 * (snapshot.units.len() + snapshot.players.len()) as u64)?;
+        }
+        return vm.results(&[Value::Boolean(false)]);
+    }
     let courier = context.unit_id(vm, args, 1)?;
     let action = bounded_integer(vm, args, 2, 0, i32::MAX)?;
     let mut state = context.state.borrow_mut();
     let Some(snapshot) = &state.snapshot else {
         return vm.results(&[Value::Boolean(false)]);
     };
+    let tick = snapshot.tick;
     vm.charge_fuel(32 + 5 * (snapshot.units.len() + snapshot.players.len()) as u64)?;
     if state.own_id() != Some(hero) || state.controller_body(courier) != Some(1) {
         return vm.results(&[Value::Boolean(false)]);
     }
-    let order = if action == 0 {
-        Order::Move {
+    let Some(order) = resolve_courier_order(&state, snapshot, courier, action) else {
+        return vm.results(&[Value::Boolean(false)]);
+    };
+    state.order(vm, IssuedOrder::courier(courier, order))?;
+    if action != 5 {
+        let bot = state.bot_index();
+        state.bots[bot].courier_command = Some((action as u8, tick));
+    }
+    vm.results(&[Value::Boolean(true)])
+}
+
+fn resolve_courier_order(
+    state: &crate::state::State,
+    snapshot: &crate::state::Snapshot,
+    courier: bota_proto::EntityId,
+    action: i32,
+) -> Option<Order> {
+    match action {
+        0 => Some(Order::Move {
             target: Target::Pos(bota_core::fountain_pos(snapshot.map, state.team)),
-        }
-    } else {
-        // These commands have equivalent errands in the simulation's current courier kit.
-        let ability = match action {
-            2 => AbilityId::RETURN_ITEMS,
-            4 => AbilityId::DELIVER,
-            5 => AbilityId::BURST,
-            6 => AbilityId::TAKE_STASH,
-            _ => {
+        }),
+        1 | 7 => {
+            let side = if action == 1 {
+                state.team
+            } else {
+                state.team.enemy()
+            };
+            let anchor = bota_core::fountain_pos(snapshot.map, side);
+            let Some(shop) = snapshot
+                .map
+                .secret_shops
+                .iter()
+                .min_by_key(|shop| shop.pos.distance_squared(anchor))
+            else {
                 state.decline("ActionImmediate_Courier_action_unavailable");
-                return vm.results(&[Value::Boolean(false)]);
-            }
-        };
-        let slot = state.ability_book(courier).and_then(|book| {
-            book.iter().position(|entry| {
+                return None;
+            };
+            Some(Order::Move {
+                target: Target::Pos(shop.pos),
+            })
+        }
+        2..=6 => {
+            let ability = match action {
+                2 => AbilityId::RETURN_ITEMS,
+                3 | 6 => AbilityId::TAKE_STASH,
+                4 => AbilityId::DELIVER,
+                _ => AbilityId::BURST,
+            };
+            let slot = state.ability_book(courier)?.iter().position(|entry| {
                 entry.id == ability
                     && (ability != AbilityId::BURST
                         || (entry.level > 0 && entry.cooldown_left == 0))
+            })?;
+            Some(Order::Cast {
+                slot: AbilitySlot(slot as u8),
+                target: Target::None,
             })
-        });
-        let Some(slot) = slot else {
-            return vm.results(&[Value::Boolean(false)]);
-        };
-        Order::Cast {
-            slot: AbilitySlot(slot as u8),
-            target: Target::None,
         }
-    };
-    state.order(vm, IssuedOrder::courier(courier, order))?;
-    vm.results(&[Value::Boolean(true)])
+        _ => {
+            state.decline("ActionImmediate_Courier_action_unavailable");
+            None
+        }
+    }
 }
 fn shop_location(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;

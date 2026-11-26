@@ -47,7 +47,11 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usi
     )?;
     let identity = abilities::identity(&state, vm.arg(args, 0))
         .ok_or_else(|| vm.arg_error(args, 0, "ability or item handle expected"))?;
-    if !abilities::valid(&state, identity) || !state.askable(identity.owner()) {
+    let seen = match identity {
+        Identity::GroundItem { .. } => true,
+        _ => state.askable(identity.owner()),
+    };
+    if !abilities::valid(&state, identity) || !seen {
         return vm.results(&[
             if matches!(
                 name,
@@ -63,15 +67,46 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usi
             },
         ]);
     }
-    let active = if let Identity::Ability { unit, slot, .. } = identity {
-        state
+    let active = active_entry(&state, identity);
+    let level = active.map_or_else(
+        || abilities::view(&state, identity).map_or(1, |view| view.level.max(1)),
+        |ability| ability.level,
+    );
+    let value = read_value(&state, vm, args, name, identity, active, level)?;
+    vm.results(&[value])
+}
+
+fn active_entry(state: &State, identity: Identity) -> Option<&bota_proto::AbilityView> {
+    match identity {
+        Identity::Ability { unit, slot, id } => state.ability_book(unit).and_then(|book| {
+            book.get(usize::from(slot.0))
+                .filter(|entry| entry.id == id)
+                .or_else(|| book.iter().find(|entry| entry.id == id))
+        }),
+        Identity::SubAbility { unit, id } => state
             .ability_book(unit)
-            .and_then(|book| book.get(usize::from(slot.0)))
-    } else {
-        None
-    };
-    let level = active.map_or(1, |ability| ability.level);
-    let value = match name {
+            .and_then(|book| book.iter().find(|entry| entry.id == id)),
+        _ => None,
+    }
+}
+
+fn read_value(
+    state: &State,
+    vm: &mut Vm,
+    args: Args,
+    name: &str,
+    identity: Identity,
+    active: Option<&bota_proto::AbilityView>,
+    level: u8,
+) -> Result<Value, LuaError> {
+    let active_linked_sub = active.is_some()
+        && matches!(
+            identity,
+            Identity::Ability { id, .. } | Identity::SubAbility { id, .. }
+                if bota_core::is_linked_sub_ability(id)
+                    && bota_core::ability_def(id).is_some_and(|def| !def.hidden)
+        );
+    Ok(match name {
         "GetSpecialValueFloat" => Value::Number(decimal(abilities::special(
             identity,
             level,
@@ -86,21 +121,35 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usi
         "IsPassive" => Value::Boolean(
             active.map_or_else(|| behavior(identity) & 2 != 0, |ability| ability.passive),
         ),
-        "IsHidden" => Value::Boolean(behavior(identity) & 1 != 0),
-        "IsChanneling" => Value::Boolean(state.unit(identity.owner()).is_some_and(|unit| {
-            unit.statuses.bits & bota_proto::StatusFlags::CHANNELLING != 0
-                && match identity {
-                    Identity::Ability { id, .. } | Identity::Innate { id, .. } => {
-                        unit.channel.is_some_and(|channel| channel.ability == id)
-                    }
-                    _ => false,
-                }
-        })),
+        "IsHidden" => Value::Boolean(
+            abilities::view(state, identity).is_some_and(|view| view.hidden)
+                || (!active_linked_sub && behavior(identity) & 1 != 0),
+        ),
+        "IsChanneling" => Value::Boolean(is_channeling(state, identity)),
         "GetCastPoint" => Value::Number(cast_point(identity, level)),
-        "GetBehavior" => Value::Number(f64::from(behavior(identity))),
+        "GetBehavior" => {
+            let mut bits = behavior(identity);
+            if active_linked_sub {
+                bits &= !1;
+            }
+            Value::Number(f64::from(bits))
+        }
         _ => unreachable!(),
-    };
-    vm.results(&[value])
+    })
+}
+
+fn is_channeling(state: &State, identity: Identity) -> bool {
+    state.unit(identity.owner()).is_some_and(|unit| {
+        unit.statuses.bits & bota_proto::StatusFlags::CHANNELLING != 0
+            && match identity {
+                Identity::Ability { id, .. }
+                | Identity::SubAbility { id, .. }
+                | Identity::Innate { id, .. } => {
+                    unit.channel.is_some_and(|channel| channel.ability == id)
+                }
+                _ => false,
+            }
+    })
 }
 
 #[expect(
@@ -113,11 +162,12 @@ fn decimal(value: i32) -> f64 {
 
 fn damage_type(identity: Identity) -> f64 {
     let damage = match identity {
-        Identity::Ability { id, .. } | Identity::Innate { id, .. } => bota_core::ability_def(id)
-            .and_then(|def| {
-                def.damage
-                    .or_else(|| bota_core::ability_data(def.key).and_then(|data| data.damage))
-            }),
+        Identity::Ability { id, .. }
+        | Identity::SubAbility { id, .. }
+        | Identity::Innate { id, .. } => bota_core::ability_def(id).and_then(|def| {
+            def.damage
+                .or_else(|| bota_core::ability_data(def.key).and_then(|data| data.damage))
+        }),
         _ => None,
     };
     match damage {
@@ -134,51 +184,57 @@ fn damage_type(identity: Identity) -> f64 {
 )]
 fn cast_point(identity: Identity, level: u8) -> f64 {
     let milliseconds = match identity {
-        Identity::Ability { id, .. } | Identity::Innate { id, .. } => bota_core::ability_def(id)
-            .map_or(0, |def| {
-                bota_core::ability_data(def.key)
-                    .and_then(|data| {
-                        data.cast_point
-                            .get(usize::from(level.saturating_sub(1)))
-                            .or(data.cast_point.last())
-                    })
-                    .map_or(def.point, |time| time.0)
-            }),
-        Identity::Item { id, .. } => bota_core::item_def(id).map_or(0, |def| def.point),
+        Identity::Ability { id, .. }
+        | Identity::SubAbility { id, .. }
+        | Identity::Innate { id, .. } => bota_core::ability_def(id).map_or(0, |def| {
+            bota_core::ability_data(def.key)
+                .and_then(|data| {
+                    data.cast_point
+                        .get(usize::from(level.saturating_sub(1)))
+                        .or(data.cast_point.last())
+                })
+                .map_or(def.point, |time| time.0)
+        }),
+        Identity::Item { id, .. } | Identity::GroundItem { item: id, .. } => {
+            bota_core::item_def(id).map_or(0, |def| def.point)
+        }
         Identity::Talent { .. } => 0,
     };
     f64::from(milliseconds) / 1000.0
 }
 
-fn behavior(identity: Identity) -> u32 {
+pub(super) fn behavior(identity: Identity) -> u32 {
     match identity {
-        Identity::Ability { id, .. } | Identity::Innate { id, .. } => bota_core::ability_def(id)
-            .map_or(0, |def| {
-                let imported =
-                    bota_core::ability_data(def.key).map_or(Behavior::NONE, |data| data.behavior);
-                let aim = if def.passive {
-                    Behavior::PASSIVE
-                } else {
-                    aim_flags(def.aim)
-                };
-                let mut flags = imported.and(aim);
-                for (enabled, flag) in [
-                    (def.toggle, Behavior::TOGGLE),
-                    (def.immediate, Behavior::IMMEDIATE),
-                    (def.hidden, Behavior::HIDDEN),
-                    (def.point_or_unit, Behavior::UNIT_TARGET),
-                    (def.root_disables, Behavior::ROOT_DISABLES),
-                ] {
-                    if enabled {
-                        flags = flags.and(flag);
-                    }
+        Identity::Ability { id, .. }
+        | Identity::SubAbility { id, .. }
+        | Identity::Innate { id, .. } => bota_core::ability_def(id).map_or(0, |def| {
+            let imported =
+                bota_core::ability_data(def.key).map_or(Behavior::NONE, |data| data.behavior);
+            let aim = if def.passive {
+                Behavior::PASSIVE
+            } else {
+                aim_flags(def.aim)
+            };
+            let mut flags = imported.and(aim);
+            for (enabled, flag) in [
+                (def.toggle, Behavior::TOGGLE),
+                (def.immediate, Behavior::IMMEDIATE),
+                (def.hidden, Behavior::HIDDEN),
+                (def.point_or_unit, Behavior::UNIT_TARGET),
+                (def.root_disables, Behavior::ROOT_DISABLES),
+            ] {
+                if enabled {
+                    flags = flags.and(flag);
                 }
-                workshop_bits(flags)
-            }),
-        Identity::Item { id, .. } => bota_core::item_def(id).map_or(0, |def| {
-            let aim = def.aim.map_or(Behavior::PASSIVE, aim_flags);
-            256 | workshop_bits(def.behavior.and(aim))
+            }
+            workshop_bits(flags)
         }),
+        Identity::Item { id, .. } | Identity::GroundItem { item: id, .. } => {
+            bota_core::item_def(id).map_or(0, |def| {
+                let aim = def.aim.map_or(Behavior::PASSIVE, aim_flags);
+                256 | workshop_bits(def.behavior.and(aim))
+            })
+        }
         Identity::Talent { .. } => 2,
     }
 }

@@ -19,6 +19,7 @@ mod guard_tests;
 pub(crate) mod abilities;
 mod ability_extras;
 mod ability_metadata;
+mod ability_stage3;
 mod activities;
 mod additional_actions;
 mod bot_controller;
@@ -47,6 +48,8 @@ mod projectiles;
 mod queries;
 pub(crate) mod runes;
 pub(crate) mod shop;
+#[cfg(test)]
+mod stage3_tests;
 mod structures;
 mod trees;
 pub(crate) mod undefined_reads;
@@ -58,6 +61,7 @@ mod unit_state;
 mod unit_statistics;
 mod workshop_compat;
 mod workshop_queries;
+mod workshop_stage3;
 #[cfg(test)]
 mod workshop_tests;
 
@@ -123,7 +127,11 @@ pub(crate) fn install(lua: &mut Lua, state: Shared, vectors: Vectors) -> Result<
     )?;
     let methods = lua.vm().new_table()?;
     lua.pin(Value::Table(methods))?;
-    state.borrow_mut().unit_methods = Some(methods);
+    {
+        let mut borrowed = state.borrow_mut();
+        borrowed.unit_methods = Some(methods);
+        borrowed.vectors = Some(vectors);
+    }
     lua.set_global("CDOTA_Bot_Script", Value::Table(methods))?;
     let context = context::ApiContext {
         state: state.clone(),
@@ -144,6 +152,47 @@ pub(crate) fn install(lua: &mut Lua, state: Shared, vectors: Vectors) -> Result<
     install_bot_state(lua, methods, state.clone())?;
     install_actions(lua, methods, state)?;
     constants::install(lua)?;
+    Ok(())
+}
+
+pub(crate) fn install_workshop_extensions(
+    lua: &mut Lua,
+    state: Shared,
+) -> Result<(), BindingError> {
+    let (methods, vectors) = {
+        let borrowed = state.borrow();
+        (
+            borrowed.unit_methods.expect("unit methods"),
+            borrowed.vectors.expect("vectors"),
+        )
+    };
+    let context = context::ApiContext {
+        state: state.clone(),
+        vectors,
+    };
+    ability_stage3::install(lua, &context)?;
+    workshop_stage3::install(lua, &context)?;
+    for name in [
+        "ActionQueue_AttackMove",
+        "ActionPush_UseAbility",
+        "ActionPush_UseAbilityOnEntity",
+        "ActionPush_UseAbilityOnLocation",
+        "ActionPush_UseAbilityOnTree",
+    ] {
+        let (prefix, action) = name.split_once('_').expect("action prefix");
+        let mode = if prefix == "ActionQueue" {
+            bota_client_core::bot_actions::BotActionMode::Queue
+        } else {
+            bota_client_core::bot_actions::BotActionMode::Push
+        };
+        let capture = state.clone();
+        method(
+            lua,
+            methods,
+            name,
+            Rc::new(move |vm, args| run_action(vm, args, &mut capture.borrow_mut(), action, mode)),
+        )?;
+    }
     Ok(())
 }
 
@@ -311,7 +360,8 @@ fn run_action(
     mode: bota_client_core::bot_actions::BotActionMode,
 ) -> Result<usize, LuaError> {
     let id = identity(vm, state, args)?;
-    if Some(id) != state.own_id() {
+    let allow_courier = matches!(name, "AttackMove" | "AttackUnit" | "ClearActions");
+    if Some(id) != state.own_id() && (!allow_courier || state.controller_body(id).is_none()) {
         return Err(vm.error("action requires the active bot"));
     }
     if name == "ClearActions" {
@@ -374,7 +424,7 @@ fn cast_order(
     }
     let target = ability_action_target(vm, state, args, name, ability)?;
     ability
-        .order(target)
+        .order_in(state, target)
         .ok_or_else(|| vm.error("ability has no cast slot"))
 }
 
@@ -404,7 +454,7 @@ fn ability_action_target(
     };
     let endpoint = vm.arg(args, 3);
     if matches!(endpoint, Value::Nil)
-        || !matches!(ability, abilities::Identity::Ability { id, .. }
+        || !matches!(ability, abilities::Identity::Ability { id, .. } | abilities::Identity::SubAbility { id, .. }
             if bota_core::ability_def(id).is_some_and(|def| def.aim == bota_proto::Aim::Vector))
     {
         return Ok(target);

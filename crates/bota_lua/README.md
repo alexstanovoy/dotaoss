@@ -63,8 +63,12 @@ Late replies are discarded before submitting another snapshot; a timely reply
 resets the miss counter. The next request acknowledges whether the previous
 turn was accepted; discarded host continuations, including attack-once completion,
 are restored before computing that request. Lua script globals are not rewound.
-Native defaults are 125,000 fuel per call and 600,000
-per team tick, leaving margin inside the deadline under load. Native interpreter limits may
+Native defaults are 250,000 fuel per call, 800,000 per team tick and a one-time
+4,000,000 initialization fuel ceiling per script chunk (`DEFAULT_INITIALIZATION_FUEL`,
+capped at `MAX_INITIALIZATION_FUEL` = 10,000,000), leaving margin inside the 33 ms
+deadline under load while allowing large Workshop module trees to initialize once.
+Each script chunk consumes its initialization allowance at most once; any later callback
+or retry runs under the ordinary per-call and per-tick budgets. Native interpreter limits may
 only reduce the defaults of the script host: `SCRIPT_LIMITS`, the interpreter's defaults with the upvalues per function
 raised to 120, which the reference game's script runtime accepts and scripts written for it rely on.
 `NativeConfig` and so `bota_botscript` start from it. `LuaTeam::new` takes the limits its caller passes, so an embedder that

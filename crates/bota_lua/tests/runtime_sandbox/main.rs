@@ -32,3 +32,4 @@ mod observation_invariance;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 mod pack_callback_contract;
 mod scheduling;
+mod stage3_workshop;

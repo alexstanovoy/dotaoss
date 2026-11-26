@@ -10,7 +10,10 @@ mod refeed;
 pub use refeed::{RefeedOutcome, refeed, refeed_fixed_team, refeed_team};
 mod worker;
 pub use play::{TeamOutcome, play_team, play_team_recorded};
-pub use worker::{HeroSelection, NativeConfig, NativeError, NativeTeam};
+pub use worker::{
+    DEFAULT_INITIALIZATION_FUEL, HeroSelection, MAX_INITIALIZATION_FUEL, NativeConfig, NativeError,
+    NativeTeam,
+};
 
 use crate::{BindingError, Limits, ModuleBank};
 

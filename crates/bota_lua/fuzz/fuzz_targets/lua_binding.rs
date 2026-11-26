@@ -67,6 +67,9 @@ fuzz_target!(|data: &[u8]| {
     )
     .expect("bounded team");
     let mut modules = ModuleBank::new(limits);
+    if data[1] % 3 != 1 {
+        modules.prepare_workshop();
+    }
     modules
         .insert("bots/module", b"return {number=17}")
         .expect("fixture module");
@@ -255,7 +258,22 @@ fn structured(data: &[u8]) -> Vec<u8> {
         "ActionQueue_UseAbilityOnEntity",
         "ActionQueue_UseAbilityOnLocation",
         "ActionQueue_UseAbilityOnTree",
+        "ActionQueue_AttackMove",
+        "ActionPush_UseAbility",
         "Action_PickUpRune",
+        "Action_PickUpItem",
+        "Action_DropItem",
+        "Action_MoveToUnit",
+        "ActionImmediate_SellItem",
+        "ActionImmediate_DisassembleItem",
+        "IsAttackImmune",
+        "IsBlind",
+        "IsDominated",
+        "GetSpellAmp",
+        "GetOffensivePower",
+        "GetMagicResist",
+        "GetNearbyFillers",
+        "WasRecentlyDamagedByPlayer",
     ];
     let value = |index: usize| values[usize::from(data[index]) % values.len()];
     let method = methods[usize::from(data[3]) % methods.len()];
@@ -277,6 +295,16 @@ fn structured(data: &[u8]) -> Vec<u8> {
         "IsChanneling",
         "GetSpecialValueFloat",
         "GetDamageType",
+        "GetAOERadius",
+        "GetCooldown",
+        "GetDuration",
+        "GetHeroLevelRequiredToUpgrade",
+        "GetTargetTeam",
+        "GetTargetType",
+        "GetTargetFlags",
+        "IsActivated",
+        "IsItem",
+        "ToggleAutoCast",
     ];
     let ability_method = ability_methods[usize::from(data[7]) % ability_methods.len()];
     let globals = [
@@ -305,6 +333,14 @@ fn structured(data: &[u8]) -> Vec<u8> {
         "IsCMBannedHero",
         "IsItemPurchasedFromSecretShop",
         "GetHeroKills",
+        "GetHeroAssists",
+        "IsCourierAvailable",
+        "IsFlyingCourier",
+        "GetDroppedItemList",
+        "GetNeutralSpawners",
+        "GetRoshanKillTime",
+        "GetLinearProjectiles",
+        "GetIncomingTeleports",
     ];
     let global = globals[usize::from(data[8]) % globals.len()];
     format!(

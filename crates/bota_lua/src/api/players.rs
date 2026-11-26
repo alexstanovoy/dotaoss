@@ -309,6 +309,14 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
     Ok(())
 }
 
+pub(super) fn hero_assists(
+    context: &ApiContext,
+    vm: &mut Vm,
+    args: Args,
+) -> Result<usize, LuaError> {
+    player_read(context, vm, args, "GetHeroAssists")
+}
+
 fn roster<'a>(state: &'a State, vm: &mut Vm) -> Result<&'a Snapshot, LuaError> {
     let snapshot = state
         .snapshot
@@ -425,6 +433,7 @@ fn player_read(
         "GetHeroLevel" => Value::Number(f64::from(player.level)),
         "GetHeroDeaths" => Value::Number(f64::from(player.deaths)),
         "GetHeroKills" => Value::Number(f64::from(player.kills)),
+        "GetHeroAssists" => Value::Number(f64::from(player.assists)),
         "IsHeroAlive" => Value::Boolean(player.respawn_left == 0),
         "IsPlayerBot" => Value::Boolean(declared_bot(&state, player.slot)),
         _ => return Err(vm.error("unknown player query")),

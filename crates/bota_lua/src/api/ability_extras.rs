@@ -54,16 +54,32 @@ fn channel(state: &State, identity: Identity) -> Value {
             id,
             state
                 .ability_book(unit)
-                .and_then(|book| book.get(usize::from(slot.0)))
+                .and_then(|book| {
+                    book.get(usize::from(slot.0))
+                        .filter(|entry| entry.id == id)
+                        .or_else(|| book.iter().find(|entry| entry.id == id))
+                })
+                .map_or(0, |ability| ability.level),
+        ),
+        Identity::SubAbility { unit, id } => bota_core::ability_channel_time(
+            id,
+            state
+                .ability_book(unit)
+                .and_then(|book| book.iter().find(|entry| entry.id == id))
                 .map_or(0, |ability| ability.level),
         ),
         Identity::Innate { id, .. } => bota_core::ability_channel_time(id, 1),
-        Identity::Item { id, .. } => bota_core::item_channel_time(id),
+        Identity::Item { id, .. } | Identity::GroundItem { item: id, .. } => {
+            bota_core::item_channel_time(id)
+        }
         Identity::Talent { .. } => Some(bota_core::Ms(0)),
     };
     time.map_or(Value::Nil, |time| Value::Number(f64::from(time.0) / 1000.0))
 }
 fn phase(state: &State, snapshot: &crate::state::Snapshot, identity: Identity) -> Value {
+    if matches!(identity, Identity::GroundItem { .. }) {
+        return Value::Boolean(false);
+    }
     if state
         .player(identity.owner())
         .is_some_and(|player| player.respawn_left > 0)
@@ -75,11 +91,13 @@ fn phase(state: &State, snapshot: &crate::state::Snapshot, identity: Identity) -
         .iter()
         .find(|known| known.unit.id == identity.owner() && known.visible);
     let phase = known.and_then(|known| match identity {
-        Identity::Ability { id, .. } | Identity::Innate { id, .. } => {
+        Identity::Ability { id, .. }
+        | Identity::SubAbility { id, .. }
+        | Identity::Innate { id, .. } => {
             Some(bota_client_core::spell_in_cast_point(&known.unit, id))
         }
         Identity::Item { .. } => bota_client_core::item_in_cast_point(&known.unit),
-        Identity::Talent { .. } => Some(false),
+        Identity::Talent { .. } | Identity::GroundItem { .. } => Some(false),
     });
     phase.map_or(Value::Nil, Value::Boolean)
 }

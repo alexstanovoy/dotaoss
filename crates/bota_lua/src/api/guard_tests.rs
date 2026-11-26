@@ -45,6 +45,7 @@ impl Rig {
         .expect("interpreter");
         let vectors = vector::install(&mut lua).expect("vectors");
         install(&mut lua, state.clone(), vectors).expect("API");
+        install_workshop_extensions(&mut lua, state.clone()).expect("workshop API");
         lua.collect().expect("setup collection");
         Self {
             lua,
@@ -774,7 +775,7 @@ fn courier_commands_use_the_observed_slots_and_decline_unsupported_actions() {
             ))
         );
     }
-    assert_eq!(courier_command(&mut rig, 1), None);
+    assert_eq!(courier_command(&mut rig, 8), None);
     assert!(
         rig.declined()
             .iter()

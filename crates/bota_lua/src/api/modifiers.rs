@@ -69,9 +69,9 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usi
         });
         return vm.results(&[Value::Number(count as f64)]);
     }
-    let unit = state
-        .unit(id)
-        .ok_or_else(|| vm.error("unit is no longer known"))?;
+    let Some(unit) = state.unit(id) else {
+        return read_dead_ally(vm, args, &state, id, name);
+    };
     vm.charge_fuel(16 + unit.effects.len() as u64 * 8)?;
     let value = match name {
         "HasModifier" => Value::Boolean(named_index(vm, args, unit)?.is_some()),
@@ -107,6 +107,45 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usi
                 }
                 _ => Value::Number(f64::from(effect.stacks.unwrap_or(0))),
             }
+        }
+        _ => return Err(vm.error("unknown modifier query")),
+    };
+    vm.results(&[value])
+}
+
+fn read_dead_ally(
+    vm: &mut Vm,
+    args: Args,
+    state: &State,
+    id: bota_proto::EntityId,
+    name: &str,
+) -> Result<usize, LuaError> {
+    if !state
+        .player(id)
+        .is_some_and(|player| player.team == state.team && player.respawn_left > 0)
+    {
+        return Err(vm.error("unit is no longer known"));
+    }
+    vm.charge_fuel(16)?;
+    let value = match name {
+        "HasModifier" | "GetModifierByName" => {
+            if !matches!(vm.arg(args, 1), Value::String(_)) {
+                return Err(vm.arg_error(args, 1, "modifier name expected"));
+            }
+            let _ = string(vm, args, 1)?;
+            if name == "HasModifier" {
+                Value::Boolean(false)
+            } else {
+                Value::Number(-1.0)
+            }
+        }
+        "NumModifiers" => Value::Number(0.0),
+        "IsIllusion" | "IsStunned" | "IsInvisible" | "IsCastingAbility" | "IsCreep" | "IsTower" => {
+            Value::Boolean(false)
+        }
+        "GetModifierName" | "GetModifierRemainingDuration" => {
+            let _ = bounded_integer(vm, args, 1, 0, bota_proto::MAX_EFFECTS_PER_UNIT as i32 - 1)?;
+            return Err(vm.error("modifier index is not present"));
         }
         _ => return Err(vm.error("unknown modifier query")),
     };

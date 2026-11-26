@@ -88,7 +88,7 @@ fn courier_state(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
     vm.charge_fuel(super::CALL_FUEL + snapshot.units.len() as u64)?;
-    let state = snapshot
+    let value = snapshot
         .units
         .iter()
         .find(|known| {
@@ -97,22 +97,50 @@ fn courier_state(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
                 && known.unit.id == id
                 && known.unit.kind == UnitKind::Courier
         })
-        .map_or(5.0, |known| {
-            if known.unit.hp <= 0 {
-                return 5.0;
-            }
-            if bota_core::reaches_stash(snapshot.map, known.unit.pos, known.unit.bound) {
-                return 1.0;
-            }
-            if known
-                .velocity
-                .is_some_and(|velocity| velocity.delta != bota_proto::Vec2::from_ints(0, 0))
-            {
-                return 2.0;
-            }
-            0.0
+        .map_or(5.0, |known| classify_courier_state(&state, snapshot, known));
+    vm.results(&[Value::Number(value)])
+}
+
+fn classify_courier_state(
+    state: &State,
+    snapshot: &crate::state::Snapshot,
+    known: &crate::state::KnownUnit,
+) -> f64 {
+    if known.unit.hp <= 0 {
+        return 5.0;
+    }
+    let moving = known
+        .velocity
+        .is_some_and(|velocity| velocity.delta != bota_proto::Vec2::from_ints(0, 0));
+    let cmd = known
+        .unit
+        .owner
+        .and_then(|slot| state.seats.iter().position(|seat| seat.slot == slot))
+        .and_then(|seat| state.bots[seat].courier_command);
+    let just_ordered = cmd.is_some_and(|(_, tick)| snapshot.tick.saturating_sub(tick) <= 2);
+    let at_secret =
+        snapshot.map.secret_shops.iter().any(|shop| {
+            bota_core::shop_zone_touches(shop.corners, known.unit.pos, known.unit.bound)
         });
-    vm.results(&[Value::Number(state)])
+    if at_secret && !moving && !just_ordered {
+        return 7.0;
+    }
+    if bota_core::reaches_stash(snapshot.map, known.unit.pos, known.unit.bound)
+        && !moving
+        && !just_ordered
+    {
+        return 1.0;
+    }
+    if moving || just_ordered {
+        return match cmd.map(|(action, _)| action) {
+            Some(1 | 7) => 6.0,
+            Some(3 | 4 | 6) => 3.0,
+            Some(0 | 2) => 4.0,
+            _ if known.unit.items.iter().any(Option::is_some) => 3.0,
+            _ => 2.0,
+        };
+    }
+    0.0
 }
 
 fn muted(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {

@@ -231,13 +231,28 @@ fn secret_distance(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
             .map(|shop| shop.corners.len() as u64)
             .sum(),
     )?;
-    let distance = snapshot
+    let distance = if let Some(known) = snapshot
         .units
         .iter()
         .find(|known| known.visible && known.unit.id == id)
-        .and_then(|known| {
-            bota_core::distance_from_secret_shop(snapshot.map, known.unit.pos, known.unit.bound)
-        });
+    {
+        bota_core::distance_from_secret_shop(snapshot.map, known.unit.pos, known.unit.bound)
+    } else if let Some(player) = state
+        .player(id)
+        .filter(|player| player.team == state.team && player.respawn_left > 0)
+    {
+        vm.charge_fuel(snapshot.players.len() as u64)?;
+        let pos = player.last_seen.map_or_else(
+            || bota_core::fountain_pos(snapshot.map, state.team),
+            |(_, pos)| pos,
+        );
+        let bound = player
+            .statistics
+            .map_or(bota_proto::Fixed::ZERO, |stats| stats.bound);
+        bota_core::distance_from_secret_shop(snapshot.map, pos, bound)
+    } else {
+        None
+    };
     vm.results(&[distance.map_or(Value::Nil, |value| Value::Number(f64::from(value)))])
 }
 

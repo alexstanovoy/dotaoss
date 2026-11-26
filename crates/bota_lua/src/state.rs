@@ -20,6 +20,7 @@ pub(crate) struct Player {
     pub level: u8,
     pub deaths: u16,
     pub kills: u16,
+    pub assists: u16,
     pub last_seen: Option<(u32, bota_proto::Vec2)>,
     pub statistics: Option<UnitStatistics>,
     pub unit: Option<EntityId>,
@@ -30,6 +31,8 @@ pub(crate) struct Player {
     pub respawn_left: u32,
     /// The seat's buyback, as its own side is told it.
     pub buyback: Option<bota_proto::BuybackView>,
+    pub scepter_active: Option<bool>,
+    pub upgrades: Option<bota_proto::HeroUpgrades>,
 }
 
 /// Scalar statistics received for a body; no inventory, effects or new hidden state.
@@ -127,6 +130,8 @@ pub(crate) struct Snapshot {
     pub item_refusals: [Option<bota_client_core::ItemUseRefusal>; 2],
     pub projectiles: Vec<bota_proto::ProjectileView>,
     pub runes: Vec<bota_proto::RuneView>,
+    pub loot: Vec<bota_proto::LootView>,
+    pub lairs: Vec<bota_proto::LairView>,
     pub lane_fronts: std::cell::Cell<[Option<f64>; 12]>,
 }
 
@@ -172,24 +177,12 @@ impl Snapshot {
             attacks: attack_facts(session, view),
             item_uses: session.item_use_observations(),
             item_refusals: session.item_use_refusals(),
-            action_impacts: session
-                .recent_events()
-                .iter()
-                .filter_map(|event| {
-                    bota_client_core::bot_actions::BotActionImpact::observed(
-                        event.tick,
-                        &event.kind,
-                    )
-                })
-                .collect(),
+            action_impacts: action_impacts(session),
             projectiles: view.projectiles.clone(),
             lane_fronts: std::cell::Cell::new([None; 12]),
-            runes: view
-                .runes
-                .iter()
-                .copied()
-                .filter(|rune| rune.seen_by.is_none_or(|seen| seen.by(session.team())))
-                .collect(),
+            runes: visible_runes(session.team(), view),
+            loot: visible_loot(session.team(), view),
+            lairs: view.lairs.clone(),
             units: session
                 .entities()
                 .iter()
@@ -197,6 +190,32 @@ impl Snapshot {
                 .collect(),
         })
     }
+}
+
+fn action_impacts(session: &ClientSession) -> Vec<bota_client_core::bot_actions::BotActionImpact> {
+    session
+        .recent_events()
+        .iter()
+        .filter_map(|event| {
+            bota_client_core::bot_actions::BotActionImpact::observed(event.tick, &event.kind)
+        })
+        .collect()
+}
+
+fn visible_runes(team: Team, view: &bota_proto::WorldView) -> Vec<bota_proto::RuneView> {
+    view.runes
+        .iter()
+        .copied()
+        .filter(|rune| rune.seen_by.is_none_or(|seen| seen.by(team)))
+        .collect()
+}
+
+fn visible_loot(team: Team, view: &bota_proto::WorldView) -> Vec<bota_proto::LootView> {
+    view.loot
+        .iter()
+        .copied()
+        .filter(|loot| loot.seen_by.is_none_or(|seen| seen.by(team)))
+        .collect()
 }
 
 fn validate_capture(
@@ -233,6 +252,7 @@ fn capture_player(session: &ClientSession, tick: u32, player: &bota_proto::Playe
         level: player.level,
         deaths: player.deaths,
         kills: player.kills,
+        assists: player.assists,
         last_seen: known.map(|(unit, age)| (tick.saturating_sub(age), unit.pos)),
         statistics: if own {
             known.map(|(unit, _)| UnitStatistics::from(unit))
@@ -246,6 +266,8 @@ fn capture_player(session: &ClientSession, tick: u32, player: &bota_proto::Playe
         stash: own.then(|| player.stash.clone()).flatten(),
         respawn_left: player.respawn_left,
         buyback: own.then_some(player.buyback).flatten(),
+        scepter_active: own.then_some(player.scepter_active).flatten(),
+        upgrades: own.then_some(player.upgrades).flatten(),
     }
 }
 
@@ -282,6 +304,8 @@ fn snapshot_bytes(session: &ClientSession, view: &bota_proto::WorldView) -> Opti
             session.recent_events().len(),
         )?)?
         .checked_add(rows::<bota_proto::RuneView>(view.runes.len())?)?
+        .checked_add(rows::<bota_proto::LootView>(view.loot.len())?)?
+        .checked_add(rows::<bota_proto::LairView>(view.lairs.len())?)?
         .checked_add(rows::<bota_proto::ProjectileView>(view.projectiles.len())?)?
         .checked_add(rows::<u32>(view.felled_trees.len())?)?
         .checked_add(rows::<bota_proto::Vec2>(view.planted_trees.len())?)?;
@@ -342,6 +366,7 @@ pub(crate) struct BotState {
     pub desire: f64,
     pub pending_once: Option<PendingOnce>,
     pub native_courier: Option<NativeCourierCommand>,
+    pub courier_command: Option<(u8, u32)>,
     pub native_laning: Option<crate::default_bot::LaningMovement>,
     pub actions: [bota_client_core::bot_actions::BotActions; 2],
 }
@@ -360,6 +385,7 @@ pub(crate) struct HostCheckpoint {
     last_chat: Option<u32>,
     pending_once: Option<PendingOnce>,
     native_courier: Option<NativeCourierCommand>,
+    courier_command: Option<(u8, u32)>,
     native_laning: Option<crate::default_bot::LaningMovement>,
     actions: [bota_client_core::bot_actions::BotActions; 2],
 }
@@ -370,6 +396,7 @@ impl BotState {
             last_chat: self.last_chat,
             pending_once: self.pending_once,
             native_courier: self.native_courier,
+            courier_command: self.courier_command,
             native_laning: self.native_laning,
             actions: self.actions,
         }
@@ -378,6 +405,7 @@ impl BotState {
         self.last_chat = checkpoint.last_chat;
         self.pending_once = checkpoint.pending_once;
         self.native_courier = checkpoint.native_courier;
+        self.courier_command = checkpoint.courier_command;
         self.native_laning = checkpoint.native_laning;
         self.actions = checkpoint.actions;
     }
@@ -453,6 +481,7 @@ pub(crate) struct State {
     pub units: Vec<(EntityId, TableId)>,
     unit_identities: crate::handles::Identities<EntityId>,
     pub unit_methods: Option<TableId>,
+    pub vectors: Option<crate::vector::Vectors>,
     pub host_purchase: Option<Value>,
     pub ability_methods: Option<TableId>,
     pub ability_index: Option<Value>,
@@ -489,6 +518,7 @@ impl State {
             units: Vec::new(),
             unit_identities: crate::handles::Identities::new(),
             unit_methods: None,
+            vectors: None,
             host_purchase: None,
             ability_methods: None,
             ability_index: None,
@@ -689,9 +719,20 @@ impl State {
         }
         let mut index = 0;
         while index < self.abilities.len() {
-            if self.tracked(self.abilities[index].0.owner())
-                && super::api::abilities::valid(self, self.abilities[index].0)
-            {
+            let identity = self.abilities[index].0;
+            let keep = match identity {
+                super::api::abilities::Identity::GroundItem { id, item } => {
+                    self.snapshot.as_ref().is_some_and(|snapshot| {
+                        snapshot
+                            .loot
+                            .binary_search_by_key(&id, |loot| loot.id)
+                            .ok()
+                            .is_some_and(|at| snapshot.loot[at].item == item)
+                    })
+                }
+                _ => self.tracked(identity.owner()) && super::api::abilities::valid(self, identity),
+            };
+            if keep {
                 index += 1;
             } else {
                 retired.push(self.abilities.swap_remove(index).1);

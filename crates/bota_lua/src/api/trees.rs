@@ -1,8 +1,5 @@
 //! Tree identities refer only to the forest the receiving client has been told about.
-use super::{
-    context::{ApiContext, register_global, register_unit},
-    globals::bounded_integer,
-};
+use super::context::{ApiContext, register_global, register_unit};
 use crate::BindingError;
 use bota_proto::Fixed;
 use luagee::{Args, Lua, LuaError, Value, Vm};
@@ -13,7 +10,7 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
 }
 fn nearby(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
-    let radius = bounded_integer(vm, args, 1, 0, 32767)?;
+    let radius = crate::vector::number(vm, args, 1)?.clamp(0.0, 32767.0) as i32;
     let mut state = context.state.borrow_mut();
     let snapshot = state
         .snapshot

@@ -12,6 +12,7 @@ use super::{Sources, unscoped};
 pub(super) struct Prepared {
     chunks: TableId,
     preload: TableId,
+    loaded: TableId,
     loader: Value,
     team_modules: TableId,
     captured_bot: Rc<Cell<bool>>,
@@ -31,6 +32,13 @@ impl Prepared {
             ));
         };
         lua.pin(Value::Table(preload))?;
+        let loaded = lua.string(b"loaded")?;
+        let Value::Table(loaded) = lua.vm().raw_get(package, loaded)? else {
+            return Err(BindingError::Configuration(
+                "module loaded table is unavailable",
+            ));
+        };
+        lua.pin(Value::Table(loaded))?;
         for (key, source) in &sources.sources {
             prepare(lua, chunks, key, source)?;
         }
@@ -53,6 +61,7 @@ impl Prepared {
         Ok(Self {
             chunks,
             preload,
+            loaded,
             loader,
             team_modules,
             captured_bot,
@@ -76,14 +85,15 @@ impl Prepared {
         }
         let team_module = vm.raw_get(self.team_modules, canonical)?;
         if team_module == Value::Boolean(true) {
+            vm.raw_set(self.preload, canonical, self.loader)?;
             return vm.call(raw, &[canonical]);
         }
         vm.raw_set(self.preload, path, self.loader)?;
-        if path != canonical {
-            return vm.call(raw, &[path]);
-        }
         if team_module == Value::Boolean(false) {
             self.captured_bot.set(true);
+            return vm.call(raw, &[path]);
+        }
+        if vm.raw_get(self.loaded, path)? != Value::Nil {
             return vm.call(raw, &[path]);
         }
         let parent_captured = self.captured_bot.replace(false);
@@ -91,6 +101,12 @@ impl Prepared {
         let captured = self.captured_bot.get();
         self.captured_bot.set(parent_captured || captured);
         if result.is_ok() {
+            if !captured && path != canonical {
+                let value = vm.raw_get(self.loaded, path)?;
+                if value != Value::Nil {
+                    vm.raw_set(self.loaded, canonical, value)?;
+                }
+            }
             vm.raw_set(self.team_modules, canonical, Value::Boolean(!captured))?;
         }
         result

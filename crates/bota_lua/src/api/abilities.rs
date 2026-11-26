@@ -12,6 +12,10 @@ pub(crate) enum Identity {
         slot: AbilitySlot,
         id: AbilityId,
     },
+    SubAbility {
+        unit: EntityId,
+        id: AbilityId,
+    },
     Innate {
         unit: EntityId,
         id: AbilityId,
@@ -25,143 +29,271 @@ pub(crate) enum Identity {
         slot: ItemSlot,
         id: ItemId,
     },
+    GroundItem {
+        id: EntityId,
+        item: ItemId,
+    },
 }
 
 impl Identity {
-    pub(super) fn order(self, target: Target) -> Option<Order> {
+    pub(super) fn order_in(self, state: &State, target: Target) -> Option<Order> {
         match self {
-            Self::Ability { slot, .. } => Some(Order::Cast { slot, target }),
+            Self::Ability { unit, slot, id } => {
+                let book = state.ability_book(unit)?;
+                let active_slot = if book
+                    .get(usize::from(slot.0))
+                    .is_some_and(|entry| entry.id == id)
+                {
+                    slot
+                } else {
+                    AbilitySlot(u8::try_from(book.iter().position(|entry| entry.id == id)?).ok()?)
+                };
+                Some(Order::Cast {
+                    slot: active_slot,
+                    target,
+                })
+            }
+            Self::SubAbility { unit, id } => {
+                let pos = state
+                    .ability_book(unit)?
+                    .iter()
+                    .position(|entry| entry.id == id)?;
+                Some(Order::Cast {
+                    slot: AbilitySlot(u8::try_from(pos).ok()?),
+                    target,
+                })
+            }
             Self::Item { slot, .. } => Some(Order::Use { slot, target }),
-            Self::Innate { .. } | Self::Talent { .. } => None,
+            Self::Innate { .. } | Self::Talent { .. } | Self::GroundItem { .. } => None,
         }
     }
 
     pub(crate) fn owner(self) -> EntityId {
         match self {
             Self::Ability { unit, .. }
+            | Self::SubAbility { unit, .. }
             | Self::Innate { unit, .. }
             | Self::Talent { unit, .. }
             | Self::Item { unit, .. } => unit,
+            Self::GroundItem { id, .. } => id,
         }
     }
 }
 
-struct View {
-    key: &'static str,
-    level: u8,
-    range: i32,
-    castable: Option<bool>,
-    learnable: bool,
-    mana_cost: i32,
-    cooldown_left: Option<u32>,
-    charges: u8,
+pub(super) struct View {
+    pub key: &'static str,
+    pub level: u8,
+    pub range: i32,
+    pub castable: Option<bool>,
+    pub learnable: bool,
+    pub mana_cost: i32,
+    pub cooldown_left: Option<u32>,
+    pub charges: u8,
+    pub hidden: bool,
 }
 
-fn view(state: &State, identity: Identity) -> Option<View> {
+pub(super) fn hero_owns_ability(state: &State, unit: EntityId, target: AbilityId) -> bool {
+    let hero = state.hero(unit).and_then(bota_core::hero_def);
+    let in_hero = hero.is_some_and(|hero| {
+        let prefix_sub = bota_core::is_linked_sub_ability(target)
+            && hero
+                .key
+                .strip_prefix("npc_dota_hero_")
+                .zip(bota_core::ability_def(target))
+                .is_some_and(|(short, def)| {
+                    def.key
+                        .strip_prefix(short)
+                        .is_some_and(|rest| rest.starts_with('_'))
+                });
+        prefix_sub
+            || hero.abilities.contains(&target)
+            || hero.abilities.iter().any(|&ab| {
+                bota_core::linked_sub_abilities(ab).contains(&target)
+                    || bota_core::replacement_action(ab) == Some(target)
+            })
+    });
+    in_hero
+        || state.ability_book(unit).is_some_and(|book| {
+            book.iter().any(|entry| {
+                bota_core::linked_sub_abilities(entry.id).contains(&target)
+                    || bota_core::replacement_action(entry.id) == Some(target)
+            })
+        })
+}
+
+pub(super) fn view(state: &State, identity: Identity) -> Option<View> {
+    if let Identity::GroundItem { id, item } = identity {
+        let loot = state
+            .snapshot
+            .as_ref()?
+            .loot
+            .iter()
+            .find(|loot| loot.id == id && loot.item == item)?;
+        return Some(View {
+            key: bota_core::item_def(item)?.key,
+            level: loot.level,
+            range: 0,
+            castable: Some(false),
+            learnable: false,
+            mana_cost: 0,
+            cooldown_left: Some(0),
+            charges: loot.charges.unwrap_or(0),
+            hidden: false,
+        });
+    }
     let unit = state.unit(identity.owner());
     let alive = state
         .player(identity.owner())
         .is_none_or(|player| player.respawn_left == 0)
         && unit.is_some_and(|unit| unit.hp > 0);
     match identity {
-        Identity::Talent { unit, slot } => {
-            let player = state.player(unit)?;
-            let talent = state
-                .snapshot
-                .as_ref()?
-                .talents
-                .iter()
-                .find(|talent| talent.slot == player.slot)?;
-            let key = if let Some(tree) = bota_core::hero_def(player.hero)?.talents {
-                tree.get(usize::from(slot.0))?.key()
-            } else {
-                bota_core::hero_talent_keys(player.hero)?
-                    .get(usize::from(slot.0))
-                    .copied()?
-            };
-            Some(View {
-                key,
-                level: u8::from(talent.learned.has(slot)),
-                range: 0,
-                castable: Some(false),
-                learnable: alive && talent.may_learn.is_some_and(|slots| slots.has(slot)),
-                mana_cost: 0,
-                cooldown_left: Some(0),
-                charges: 0,
-            })
-        }
-        Identity::Innate { id, .. } => {
-            let innate = state
-                .hero(identity.owner())
-                .and_then(bota_core::hero_def)?
-                .innate?;
-            if innate != id {
-                return None;
-            }
-            let definition = bota_core::ability_def(id)?;
-            Some(View {
-                key: definition.key,
-                level: 1,
-                range: definition.range,
-                castable: Some(false),
-                learnable: false,
-                mana_cost: bota_core::ability_mana_cost(id, 1),
-                // Passive innates have no running cooldown. Active ones need a received slot.
-                cooldown_left: definition.passive.then_some(0),
-                charges: 0,
-            })
-        }
+        Identity::Talent { unit, slot } => talent_view(state, unit, slot, alive),
+        Identity::Innate { id, .. } => innate_view(state, identity.owner(), id),
         Identity::Ability { slot, id, .. } => {
-            let ability = state
-                .ability_book(identity.owner())?
-                .get(usize::from(slot.0))
-                .filter(|ability| ability.id == id)?;
-            Some(View {
-                key: bota_core::ability_def(id)?.key,
-                level: ability.level,
-                range: ability.range,
-                castable: Some(
-                    alive
-                        && unit.is_some_and(|unit| {
-                            fully_castable(bota_client_core::order_legality::ability_readiness(
-                                unit, ability,
-                            ))
-                        }),
-                ),
-                learnable: alive && ability.learnable == Some(true),
-                mana_cost: ability.mana_cost,
-                cooldown_left: Some(ability.cooldown_left),
-                charges: 0,
-            })
+            ability_view(state, identity.owner(), Some(slot), id, unit, alive)
+        }
+        Identity::SubAbility { id, .. } => {
+            ability_view(state, identity.owner(), None, id, unit, alive)
         }
         Identity::Item { slot, id, .. } => {
-            let item = state
-                .item(identity.owner(), slot)
-                .filter(|item| item.id == id)?;
-            // Cooldowns are withheld by carrier side, not by the item's original buyer.
-            let observed = unit
-                .map(|unit| unit.team)
-                .or_else(|| state.player(identity.owner()).map(|player| player.team))
-                == Some(state.team);
-            Some(View {
-                key: bota_core::item_def(id)?.key,
-                level: item.level,
-                range: item.range,
-                castable: observed.then(|| {
-                    alive
-                        && unit.is_some_and(|unit| {
-                            fully_castable(bota_client_core::order_legality::item_readiness(
-                                unit, slot, item,
-                            ))
-                        })
-                }),
-                learnable: false,
-                mana_cost: item.mana_cost,
-                cooldown_left: observed.then_some(item.cooldown_left),
-                charges: item.charges.unwrap_or(0),
-            })
+            item_view(state, identity.owner(), slot, id, unit, alive)
         }
+        Identity::GroundItem { .. } => unreachable!(),
     }
+}
+
+fn talent_view(state: &State, unit: EntityId, slot: TalentSlot, alive: bool) -> Option<View> {
+    let player = state.player(unit)?;
+    let talent = state
+        .snapshot
+        .as_ref()?
+        .talents
+        .iter()
+        .find(|talent| talent.slot == player.slot)?;
+    let key = if let Some(tree) = bota_core::hero_def(player.hero)?.talents {
+        tree.get(usize::from(slot.0))?.key()
+    } else {
+        bota_core::hero_talent_keys(player.hero)?
+            .get(usize::from(slot.0))
+            .copied()?
+    };
+    Some(View {
+        key,
+        level: u8::from(talent.learned.has(slot)),
+        range: 0,
+        castable: Some(false),
+        learnable: alive && talent.may_learn.is_some_and(|slots| slots.has(slot)),
+        mana_cost: 0,
+        cooldown_left: Some(0),
+        charges: 0,
+        hidden: false,
+    })
+}
+
+fn innate_view(state: &State, owner: EntityId, id: AbilityId) -> Option<View> {
+    let innate = state.hero(owner).and_then(bota_core::hero_def)?.innate?;
+    if innate != id {
+        return None;
+    }
+    let definition = bota_core::ability_def(id)?;
+    Some(View {
+        key: definition.key,
+        level: 1,
+        range: definition.range,
+        castable: Some(false),
+        learnable: false,
+        mana_cost: bota_core::ability_mana_cost(id, 1),
+        // Passive innates have no running cooldown. Active ones need a received slot.
+        cooldown_left: definition.passive.then_some(0),
+        charges: 0,
+        hidden: definition.hidden,
+    })
+}
+
+fn ability_view(
+    state: &State,
+    owner: EntityId,
+    slot: Option<AbilitySlot>,
+    id: AbilityId,
+    unit: Option<&bota_proto::UnitView>,
+    alive: bool,
+) -> Option<View> {
+    let definition = bota_core::ability_def(id)?;
+    let book = state.ability_book(owner)?;
+    let live = slot
+        .and_then(|slot| book.get(usize::from(slot.0)).filter(|entry| entry.id == id))
+        .or_else(|| book.iter().find(|entry| entry.id == id));
+    if let Some(ability) = live {
+        return Some(View {
+            key: definition.key,
+            level: ability.level,
+            range: ability.range,
+            castable: Some(
+                alive
+                    && unit.is_some_and(|unit| {
+                        fully_castable(bota_client_core::order_legality::ability_readiness(
+                            unit, ability,
+                        ))
+                    }),
+            ),
+            learnable: alive && ability.learnable == Some(true),
+            mana_cost: ability.mana_cost,
+            cooldown_left: Some(ability.cooldown_left),
+            charges: 0,
+            hidden: definition.hidden,
+        });
+    }
+    if !hero_owns_ability(state, owner, id) {
+        return None;
+    }
+    let level = bota_core::linked_rank_parent(id)
+        .and_then(|parent| book.iter().find(|entry| entry.id == parent))
+        .map_or(0, |entry| entry.level);
+    Some(View {
+        key: definition.key,
+        level,
+        range: definition.range,
+        castable: Some(false),
+        learnable: false,
+        mana_cost: bota_core::ability_mana_cost(id, level.max(1)),
+        cooldown_left: Some(0),
+        charges: 0,
+        hidden: true,
+    })
+}
+
+fn item_view(
+    state: &State,
+    owner: EntityId,
+    slot: ItemSlot,
+    id: ItemId,
+    unit: Option<&bota_proto::UnitView>,
+    alive: bool,
+) -> Option<View> {
+    let item = state.item(owner, slot).filter(|item| item.id == id)?;
+    // Cooldowns are withheld by carrier side, not by the item's original buyer.
+    let observed = unit
+        .map(|unit| unit.team)
+        .or_else(|| state.player(owner).map(|player| player.team))
+        == Some(state.team);
+    Some(View {
+        key: bota_core::item_def(id)?.key,
+        level: item.level,
+        range: item.range,
+        castable: observed.then(|| {
+            alive
+                && unit.is_some_and(|unit| {
+                    fully_castable(bota_client_core::order_legality::item_readiness(
+                        unit, slot, item,
+                    ))
+                })
+        }),
+        learnable: false,
+        mana_cost: item.mana_cost,
+        cooldown_left: observed.then_some(item.cooldown_left),
+        charges: item.charges.unwrap_or(0),
+        hidden: false,
+    })
 }
 
 // This targetless boolean is a readiness hint. Unexposed body controls do not
@@ -339,10 +471,12 @@ fn training(
         "IsTrained" => view.level > 0,
         "IsTalent" => matches!(identity, Identity::Talent { .. }),
         _ => match identity {
-            Identity::Ability { id, .. } | Identity::Innate { id, .. } => {
+            Identity::Ability { id, .. }
+            | Identity::SubAbility { id, .. }
+            | Identity::Innate { id, .. } => {
                 bota_core::ability_def(id).is_some_and(|definition| definition.ultimate)
             }
-            Identity::Talent { .. } | Identity::Item { .. } => false,
+            Identity::Talent { .. } | Identity::Item { .. } | Identity::GroundItem { .. } => false,
         },
     }))
 }
@@ -388,25 +522,31 @@ fn in_slot(
             let talent = Identity::Talent { unit, slot };
             return Ok(valid(state, talent).then_some(talent));
         }
-        if index == 5
-            && let Some((index, ultimate)) = book.iter().enumerate().find(|(_, ability)| {
-                bota_core::ability_def(ability.id).is_some_and(|def| def.ultimate)
-            })
-        {
-            return Ok(Some(identity(index, ultimate.id)));
-        }
-        if (3..5).contains(&index)
-            && let Some((index, ability)) = book
+        let is_ult = |id: AbilityId| bota_core::ability_def(id).is_some_and(|def| def.ultimate);
+        if index == 5 {
+            return Ok(book
                 .iter()
                 .enumerate()
-                .skip(3)
-                .filter(|(_, ability)| {
-                    bota_core::ability_def(ability.id).is_some_and(|def| !def.ultimate)
-                })
-                .nth((index - 3) as usize)
-        {
-            return Ok(Some(identity(index, ability.id)));
+                .find(|(_, ability)| is_ult(ability.id))
+                .map(|(slot, ability)| identity(slot, ability.id)));
         }
+        if (0..5).contains(&index) {
+            return Ok(book
+                .iter()
+                .enumerate()
+                .filter(|(_, ability)| !is_ult(ability.id))
+                .nth(index as usize)
+                .map(|(slot, ability)| identity(slot, ability.id)));
+        }
+        if (6..10).contains(&index) {
+            return Ok(book
+                .iter()
+                .enumerate()
+                .filter(|(_, ability)| !is_ult(ability.id))
+                .nth((index - 1) as usize)
+                .map(|(slot, ability)| identity(slot, ability.id)));
+        }
+        return Ok(None);
     }
     Ok(book
         .get(index as usize)
@@ -541,6 +681,14 @@ pub(super) fn lookup_ability(state: &State, id: EntityId, key: &[u8]) -> Option<
             id: innate,
         });
     }
+    if let Some(sub) = bota_core::ABILITIES
+        .iter()
+        .find(|def| !def.key.is_empty() && def.key.as_bytes() == key)
+        .map(|def| def.id)
+        .filter(|&candidate| hero_owns_ability(state, id, candidate))
+    {
+        return Some(Identity::SubAbility { unit: id, id: sub });
+    }
     let player = state.player(id)?;
     if !state
         .snapshot
@@ -598,10 +746,10 @@ fn install_immediate(lua: &mut Lua, units: TableId, state: Shared) -> Result<(),
 
 fn ability_damage(identity: Identity, level: u8) -> i32 {
     match identity {
-        Identity::Ability { id, .. } | Identity::Innate { id, .. } => {
-            bota_client_core::ability_base_damage(id, level)
-        }
-        Identity::Item { .. } => special(identity, level, b"damage"),
+        Identity::Ability { id, .. }
+        | Identity::SubAbility { id, .. }
+        | Identity::Innate { id, .. } => bota_client_core::ability_base_damage(id, level),
+        Identity::Item { .. } | Identity::GroundItem { .. } => special(identity, level, b"damage"),
         Identity::Talent { .. } => 0,
     }
 }
@@ -612,17 +760,19 @@ pub(super) fn special(identity: Identity, level: u8, key: &[u8]) -> i32 {
     };
     let value = match identity {
         Identity::Talent { .. } => None,
-        Identity::Item { id, .. } => bota_core::item_def(id)
-            .and_then(|item| item.value(key))
-            .and_then(|values| {
-                values
-                    .get(usize::from(level.saturating_sub(1)))
-                    .or_else(|| values.last())
-            })
-            .copied(),
-        Identity::Ability { id, .. } | Identity::Innate { id, .. } => {
-            bota_client_core::ability_value(id, level, key)
+        Identity::Item { id, .. } | Identity::GroundItem { item: id, .. } => {
+            bota_core::item_def(id)
+                .and_then(|item| item.value(key))
+                .and_then(|values| {
+                    values
+                        .get(usize::from(level.saturating_sub(1)))
+                        .or_else(|| values.last())
+                })
+                .copied()
         }
+        Identity::Ability { id, .. }
+        | Identity::SubAbility { id, .. }
+        | Identity::Innate { id, .. } => bota_client_core::ability_value(id, level, key),
     };
     value.map_or(0, |value| value.0)
 }

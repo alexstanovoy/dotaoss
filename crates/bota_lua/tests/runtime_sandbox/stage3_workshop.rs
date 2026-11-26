@@ -1,0 +1,244 @@
+use crate::support;
+use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
+use bota_proto::{HeroId, SlotId, Team};
+
+const KEYS: Keys = Keys {
+    hash: [17, 19],
+    random: 23,
+};
+
+#[test]
+fn initialization_fuel_covers_one_time_load_without_raising_per_tick_budget() {
+    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let limits = Limits::DEFAULT
+        .with_fuel_per_call(5_000)
+        .with_fuel_per_tick(15_000);
+    let mut lua = LuaTeam::new_with_initialization_fuel(
+        Team::Radiant,
+        &[BotSeat {
+            slot: SlotId(0),
+            hero: HeroId::SHADOW_FIEND,
+        }],
+        limits,
+        150_000,
+        KEYS,
+        true,
+    )
+    .expect("team");
+    lua.add_script(
+        SlotId(0),
+        ScriptKind::Takeover,
+        "large_init",
+        br#"
+        local sum = 0
+        for i = 1, 25000 do sum = sum + i end
+        local frame = 0
+        function Think()
+            frame = frame + 1
+            if frame == 1 then
+                GetBot():Action_MoveToLocation(Vector(sum % 100, 0, 0))
+            else
+                while true do end
+            end
+        end
+    "#,
+    )
+    .expect("script");
+    let first = lua.think(&sessions[0]).expect("first turn");
+    assert!(first.failures.is_empty(), "{:?}", first.failures);
+    assert_eq!(first.bots[0].orders.len(), 1);
+    for (session, stream) in sessions
+        .iter_mut()
+        .zip(local.step(&[&[], &[]]).expect("step"))
+    {
+        support::fold(session, stream);
+    }
+    let second = lua.think(&sessions[0]).expect("second turn");
+    assert_eq!(second.failures.len(), 1);
+    assert!(
+        second.failures[0]
+            .error
+            .to_string()
+            .contains("ran out of fuel"),
+        "{:?}",
+        second.failures
+    );
+}
+
+#[test]
+fn failed_initializer_does_not_receive_initialization_fuel_again_on_retry() {
+    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let limits = Limits::DEFAULT
+        .with_fuel_per_call(4_000)
+        .with_fuel_per_tick(12_000);
+    let mut lua = LuaTeam::new_with_initialization_fuel(
+        Team::Radiant,
+        &[BotSeat {
+            slot: SlotId(0),
+            hero: HeroId::SHADOW_FIEND,
+        }],
+        limits,
+        80_000,
+        KEYS,
+        false,
+    )
+    .expect("team");
+    lua.add_script(
+        SlotId(0),
+        ScriptKind::Takeover,
+        "retry_init",
+        br#"
+        _G.attempts = (_G.attempts or 0) + 1
+        local s = 0
+        for i = 1, 15000 do s = s + i end
+        if _G.attempts == 1 then error('first init failed') end
+        function Think() GetBot():Action_MoveToLocation(Vector(s % 50, 0, 0)) end
+    "#,
+    )
+    .expect("script");
+    let first = lua.think(&sessions[0]).expect("first turn");
+    assert_eq!(first.failures.len(), 1);
+    assert!(
+        first.failures[0]
+            .error
+            .to_string()
+            .contains("first init failed")
+    );
+    for (session, stream) in sessions
+        .iter_mut()
+        .zip(local.step(&[&[], &[]]).expect("step"))
+    {
+        support::fold(session, stream);
+    }
+    let second = lua.think(&sessions[0]).expect("retry turn");
+    assert_eq!(second.failures.len(), 1);
+    assert!(
+        second.failures[0]
+            .error
+            .to_string()
+            .contains("ran out of fuel"),
+        "retry must run under ordinary per-call fuel: {:?}",
+        second.failures
+    );
+}
+
+#[cfg(all(feature = "native", target_os = "linux"))]
+#[test]
+fn out_of_range_finite_mode_desires_clamp_in_workshop_packs_while_nan_errors() {
+    use bota_lua::native::{HeroSelection, NativeConfig, NativeTeam, load_modules};
+    let dir = std::env::temp_dir().join(format!(
+        "bota_stage3_desire_clamp_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("mode_farm_generic.lua"),
+        br#"
+        local calls = 0
+        function GetDesire()
+            calls = calls + 1
+            if calls == 1 then return 1.1 else return 0/0 end
+        end
+        function Think()
+            assert(GetBot():GetActiveMode() == BOT_MODE_FARM)
+            assert(GetBot():GetActiveModeDesire() == 1.0)
+            GetBot():Action_MoveToLocation(Vector(10, 20, 0))
+        end
+    "#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("mode_rune_generic.lua"),
+        b"function GetDesire() return -1 end function Think() end",
+    )
+    .unwrap();
+    let seats = vec![BotSeat {
+        slot: SlotId(0),
+        hero: HeroId::SHADOW_FIEND,
+    }];
+    let mut cfg = NativeConfig::new(Team::Radiant, seats, KEYS);
+    cfg.hero_selection = HeroSelection::Fixed;
+    cfg.deterministic = true;
+    let bank = load_modules(&dir, None, cfg.limits).unwrap();
+    let mut lua = NativeTeam::new(cfg, bank).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let first = lua.think(&sessions[0]).expect("clamped turn");
+    assert!(first.failures.is_empty(), "{:?}", first.failures);
+    assert!(!first.bots[0].orders.is_empty());
+    for _ in 0..9 {
+        for (session, stream) in sessions
+            .iter_mut()
+            .zip(local.step(&[&[], &[]]).expect("step"))
+        {
+            support::fold(session, stream);
+        }
+    }
+    let nan_turn = lua.think(&sessions[0]).expect("nan turn");
+    assert_eq!(nan_turn.failures.len(), 1);
+    assert!(
+        nan_turn.failures[0]
+            .error
+            .to_string()
+            .contains("mode desire")
+    );
+}
+
+#[cfg(all(feature = "native", target_os = "linux"))]
+#[test]
+fn prepared_seat_modules_share_bot_independent_tables_and_isolate_bot_captures() {
+    use bota_lua::native::{HeroSelection, NativeConfig, NativeTeam, load_modules};
+    let dir = std::env::temp_dir().join(format!(
+        "bota_stage3_mod_share_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("shared_util.lua"),
+        b"local M = { loads = (_G.shared_loads or 0) + 1 } _G.shared_loads = M.loads return M",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("seat_bound.lua"),
+        b"local bot = GetBot() return { who = bot }",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("bot_generic.lua"),
+        br#"
+        local util = require('shared_util')
+        local bound = require('seat_bound')
+        function Think()
+            assert(util.loads == 1)
+            assert(bound.who == GetBot())
+            GetBot():Action_MoveToLocation(Vector(util.loads, 0, 0))
+        end
+    "#,
+    )
+    .unwrap();
+    let seats: Vec<_> = [0, 2]
+        .map(|s| BotSeat {
+            slot: SlotId(s),
+            hero: HeroId::SHADOW_FIEND,
+        })
+        .to_vec();
+    let mut cfg = NativeConfig::new(Team::Radiant, seats, KEYS);
+    cfg.hero_selection = HeroSelection::Fixed;
+    cfg.deterministic = true;
+    let bank = load_modules(&dir, None, cfg.limits).unwrap();
+    let mut team = NativeTeam::new(cfg, bank).unwrap();
+    let (_, sessions) = support::local(&[Team::Radiant, Team::Dire, Team::Radiant]);
+    let turn = team.think(&sessions[0]).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    assert_eq!(turn.bots.len(), 2);
+    assert!(turn.bots.iter().all(|b| b.orders.len() == 1));
+}

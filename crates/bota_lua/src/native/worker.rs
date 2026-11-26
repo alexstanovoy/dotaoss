@@ -12,17 +12,24 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 const MAX_CONSECUTIVE_LATE_TICKS: u8 = 3;
-// At the measured ~13ns/fuel, 600k leaves over four times the execution margin
+/// Default one-time script-chunk / module-load fuel budget per override script.
+pub const DEFAULT_INITIALIZATION_FUEL: u64 = 4_000_000;
+/// Upper bound on configurable one-time script initialization fuel.
+pub const MAX_INITIALIZATION_FUEL: u64 = crate::MAX_INITIALIZATION_FUEL;
+// At the measured ~13ns/fuel, 800k leaves roughly three times the execution margin
 // inside 33ms, including snapshot copying, collection, and scheduling jitter.
 pub(super) const NATIVE_LIMITS: Limits = SCRIPT_LIMITS
-    .with_fuel_per_call(125_000)
-    .with_fuel_per_tick(600_000);
+    .with_fuel_per_call(250_000)
+    .with_fuel_per_tick(800_000);
 
 #[derive(Clone, Debug)]
 pub struct NativeConfig {
     pub team: Team,
     pub seats: Vec<BotSeat>,
     pub limits: Limits,
+    /// Bounded one-time fuel budget for each script's initial chunk/module load,
+    /// kept separate from per-tick `Think` callback fuel.
+    pub initialization_fuel: u64,
     pub keys: Keys,
     pub think_timeout: Duration,
     pub startup_timeout: Duration,
@@ -50,6 +57,7 @@ impl NativeConfig {
             seats,
             keys,
             limits: NATIVE_LIMITS,
+            initialization_fuel: DEFAULT_INITIALIZATION_FUEL,
             think_timeout: Duration::from_millis(33),
             startup_timeout: Duration::from_secs(30),
             hero_selection: HeroSelection::Pack,
@@ -537,8 +545,15 @@ fn make_team(
     sources: Arc<Sources>,
     measured: bool,
 ) -> Result<LuaTeam, NativeError> {
-    let mut lua = LuaTeam::new_measured(config.team, seats, config.limits, config.keys, measured)
-        .map_err(setup)?;
+    let mut lua = LuaTeam::new_with_initialization_fuel(
+        config.team,
+        seats,
+        config.limits,
+        config.initialization_fuel,
+        config.keys,
+        measured,
+    )
+    .map_err(setup)?;
     lua.set_bot_declarations(&config.declared_bot_slots)
         .map_err(setup)?;
     lua.set_sources(sources).map_err(setup)?;
@@ -554,6 +569,11 @@ pub(super) fn validate_config(config: &NativeConfig) -> Result<(), NativeError> 
     {
         return Err(NativeError::Setup(
             "native time budgets are outside their bounds".to_owned(),
+        ));
+    }
+    if config.initialization_fuel == 0 || config.initialization_fuel > MAX_INITIALIZATION_FUEL {
+        return Err(NativeError::Setup(
+            "native initialization fuel is outside its bounds".to_owned(),
         ));
     }
     if !bounded_limits(config.limits) {

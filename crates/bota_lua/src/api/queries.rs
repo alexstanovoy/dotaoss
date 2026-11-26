@@ -64,14 +64,22 @@ fn nearby(vm: &mut Vm, args: Args, state: &mut State, name: &str) -> Result<usiz
     } else {
         0
     };
-    let unit = state
-        .unit(own)
-        .ok_or_else(|| vm.error("unit is no longer known"))?;
     let snapshot = state
         .snapshot
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
     let length = snapshot.units.len() as u64;
+    let Some(unit) = state.unit(own) else {
+        if state
+            .player(own)
+            .is_some_and(|player| player.team == state.team && player.respawn_left > 0)
+        {
+            vm.charge_fuel(1 + length * (1 + u64::from(length.max(1).ilog2())) / 4)?;
+            let table = vm.new_table()?;
+            return vm.results(&[Value::Table(table)]);
+        }
+        return Err(vm.error("unit is no longer known"));
+    };
     vm.charge_fuel(1 + length * (1 + u64::from(length.max(1).ilog2())) / 4)?;
     let mut found: Vec<_> = snapshot
         .units
@@ -122,59 +130,13 @@ fn install_positions(
         lua,
         methods,
         "DistanceFromFountain",
-        Rc::new(move |vm, args| {
-            let state = capture.borrow();
-            let id = identity(vm, &state, args)?;
-            let unit = state
-                .unit(id)
-                .ok_or_else(|| vm.error("unit is no longer known"))?;
-            let snapshot = state
-                .snapshot
-                .as_ref()
-                .ok_or_else(|| vm.error("a current view is required"))?;
-            vm.results(&[Value::Number(distance(
-                unit.pos,
-                bota_core::fountain_pos(snapshot.map, unit.team),
-            ))])
-        }),
+        Rc::new(move |vm, args| fountain_distance(vm, &capture.borrow(), args)),
     )?;
     let capture = state.clone();
     global(
         lua,
         "GetTower",
-        Rc::new(move |vm, args| {
-            let mut state = capture.borrow_mut();
-            let team = match integer(vm, args, 0)? {
-                2 => Team::Radiant,
-                3 => Team::Dire,
-                _ => return vm.results(&[Value::Nil]),
-            };
-            let tower = integer(vm, args, 1)?;
-            let snapshot = state
-                .snapshot
-                .as_ref()
-                .ok_or_else(|| vm.error("a current view is required"))?;
-            vm.charge_fuel(1 + snapshot.units.len() as u64 / 8)?;
-            let towers = if team == Team::Radiant {
-                snapshot.map.radiant_towers
-            } else {
-                snapshot.map.dire_towers
-            };
-            let position = tower_position(towers, tower);
-            let id = snapshot
-                .units
-                .iter()
-                .find(|known| {
-                    known.visible
-                        && known.unit.kind == UnitKind::Tower
-                        && known.unit.team == team
-                        && Some(known.unit.pos) == position
-                        && known.unit.hp > 0
-                })
-                .map(|known| known.unit.id);
-            let value = state.handle(vm, id)?;
-            vm.results(&[value])
-        }),
+        Rc::new(move |vm, args| get_tower(vm, args, &mut capture.borrow_mut())),
     )?;
     global(
         lua,
@@ -198,6 +160,65 @@ fn install_positions(
         }),
     )?;
     Ok(())
+}
+
+fn get_tower(vm: &mut Vm, args: Args, state: &mut State) -> Result<usize, LuaError> {
+    let team = match integer(vm, args, 0)? {
+        2 => Team::Radiant,
+        3 => Team::Dire,
+        _ => return vm.results(&[Value::Nil]),
+    };
+    let tower = integer(vm, args, 1)?;
+    let snapshot = state
+        .snapshot
+        .as_ref()
+        .ok_or_else(|| vm.error("a current view is required"))?;
+    vm.charge_fuel(1 + snapshot.units.len() as u64 / 8)?;
+    let towers = if team == Team::Radiant {
+        snapshot.map.radiant_towers
+    } else {
+        snapshot.map.dire_towers
+    };
+    let position = tower_position(towers, tower);
+    let id = snapshot
+        .units
+        .iter()
+        .find(|known| {
+            known.visible
+                && known.unit.kind == UnitKind::Tower
+                && known.unit.team == team
+                && Some(known.unit.pos) == position
+                && known.unit.hp > 0
+        })
+        .map(|known| known.unit.id);
+    let value = state.handle(vm, id)?;
+    vm.results(&[value])
+}
+
+fn fountain_distance(vm: &mut Vm, state: &State, args: Args) -> Result<usize, LuaError> {
+    let id = identity(vm, state, args)?;
+    let snapshot = state
+        .snapshot
+        .as_ref()
+        .ok_or_else(|| vm.error("a current view is required"))?;
+    let (pos, team) = if let Some(unit) = state.unit(id) {
+        (unit.pos, unit.team)
+    } else if let Some(player) = state
+        .player(id)
+        .filter(|player| player.team == state.team && player.respawn_left > 0)
+    {
+        let pos = player.last_seen.map_or_else(
+            || bota_core::fountain_pos(snapshot.map, state.team),
+            |(_, pos)| pos,
+        );
+        (pos, player.team)
+    } else {
+        return Err(vm.error("unit is no longer known"));
+    };
+    vm.results(&[Value::Number(distance(
+        pos,
+        bota_core::fountain_pos(snapshot.map, team),
+    ))])
 }
 
 // Engine lane enums are TOP=1, MID=2, BOT=3; core geometry is indexed MID, TOP, BOT.
