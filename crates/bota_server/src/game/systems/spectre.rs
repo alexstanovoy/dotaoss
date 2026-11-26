@@ -194,8 +194,7 @@ pub(crate) fn dispersion_pct_of(
     };
     let broken = modifiers.is_some_and(|m| {
         m.active().any(|h| {
-            !crate::game::modifier_suppressed_by_immunity(h, spell_immune)
-                && matches!(h.kind, Mk::Broken | Mk::SilverEdgeBreak)
+            !crate::game::modifier_suppressed_by_immunity(h, spell_immune) && h.kind.is_break()
         })
     });
     if broken {
@@ -684,6 +683,9 @@ impl World {
                 continue;
             }
             d.hit.push(enemy);
+            if d.target_unit == Some(enemy) && self.try_spell_block(enemy, d.team) {
+                continue;
+            }
             self.push_spell_hit(
                 Some(d.caster),
                 Ab::SPECTRAL_DAGGER,

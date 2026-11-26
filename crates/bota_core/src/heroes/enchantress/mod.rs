@@ -12,7 +12,8 @@ use crate::{AbilityDef, EffectDef, HeroDef, UnitDef};
 
 pub const ENCHANTRESS: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_ENCHANTRESS, 700);
 
-pub const IMPETUS: AbilityDef = ability_from_data(AbilityId::IMPETUS, &data::ENCHANTRESS_IMPETUS);
+pub const IMPETUS: AbilityDef =
+    ability_from_data(AbilityId::IMPETUS, &data::ENCHANTRESS_IMPETUS).with_attack_windup();
 pub const ENCHANT: AbilityDef =
     ability_from_data(AbilityId::ENCHANT, &data::ENCHANTRESS_ENCHANT).with_block(BlockTiming::Cast);
 pub const NATURES_ATTENDANTS: AbilityDef = ability_from_data(

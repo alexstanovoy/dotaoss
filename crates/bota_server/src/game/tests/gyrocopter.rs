@@ -465,6 +465,28 @@ fn flak_cannon_split_attacks_charges_pierces_immunity_undispellable_and_talents(
 }
 
 #[test]
+fn call_down_requires_cast_range_at_release() {
+    use super::hero_harness::HeroTestFixture;
+    use bota_proto::{AbilityId, AbilitySlot, HeroId, Target, Vec2};
+
+    let mut f = HeroTestFixture::new(HeroId::GYROCOPTER, 1600);
+    let book = f.world.abilities.get_mut(f.hero).unwrap();
+    let slot = book
+        .slots
+        .iter()
+        .position(|held| held.id == AbilityId::CALL_DOWN)
+        .unwrap();
+    book.slots[slot].level = 1;
+    let slot = AbilitySlot(slot as u8);
+    let mana = f.world.mana.get(f.hero).unwrap().mana;
+    let aim = |distance| Target::Pos(f.mid + Vec2::from_ints(distance, 0));
+    assert!(!f.world.begin_ability(f.hero, slot, aim(4000)));
+    assert_eq!(f.world.mana.get(f.hero).unwrap().mana, mana);
+    assert_eq!(f.world.ability_state(f.hero, slot).unwrap().cooldown, 0);
+    assert!(f.world.begin_ability(f.hero, slot, aim(300)));
+}
+
+#[test]
 fn call_down_three_line_strikes_delay_damage_slow_dispel_immunity_and_talent() {
     let mut fx = gyro_fixture(400);
     let foe2 = fx.spawn_seated(2, Team::Dire, HeroId::PUDGE, (900, 0));

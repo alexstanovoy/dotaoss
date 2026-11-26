@@ -578,7 +578,7 @@ impl World {
                 ally,
                 ModifierKind::StatMod {
                     effect: EffectId::BATTLE_TRANCE_ALLY,
-                    dispel: Dispel::Basic,
+                    dispel: Dispel::No,
                     delta: StatDelta {
                         attack_speed: shared_as,
                         ..StatDelta::ZERO

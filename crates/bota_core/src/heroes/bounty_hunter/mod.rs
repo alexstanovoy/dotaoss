@@ -24,7 +24,8 @@ pub const SHURIKEN_TOSS: AbilityDef =
     ability_from_data(AbilityId::SHURIKEN_TOSS, &data::BOUNTY_HUNTER_SHURIKEN_TOSS)
         .with_block(BlockTiming::Impact);
 
-pub const JINADA: AbilityDef = ability_from_data(AbilityId::JINADA, &data::BOUNTY_HUNTER_JINADA);
+pub const JINADA: AbilityDef =
+    ability_from_data(AbilityId::JINADA, &data::BOUNTY_HUNTER_JINADA).with_attack_windup();
 
 pub const SHADOW_WALK: AbilityDef =
     ability_from_data(AbilityId::SHADOW_WALK, &data::BOUNTY_HUNTER_WIND_WALK);

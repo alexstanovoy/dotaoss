@@ -104,6 +104,32 @@ fn faceless_void_spawn_stats_and_distortion_field_innate() {
 }
 
 #[test]
+fn time_walk_moves_without_backtracking_hp_under_ice_blast() {
+    let mut f = HeroTestFixture::new(HeroId::FACELESS_VOID, 1000);
+    set_fv_skills(&mut f, 1, 1, 0, 0, 0);
+    f.world.apply_ability_mod(
+        f.hero,
+        Mk::IceBlast {
+            dps: 0,
+            kill_pct: 12,
+            since: 0,
+            damage_amp_bp: 10_000,
+        },
+        Some(f.foe),
+        bota_proto::AbilityId::ICE_BLAST,
+        Some(300),
+    );
+    f.world.push_hit(Some(f.foe), f.hero, 200, Dk::Pure, None);
+    f.step(1);
+    let before = f.hp(f.hero);
+    let start = f.pos(f.hero);
+    f.cast(0, 0, Target::Pos(start + Vec2::from_ints(400, 0)));
+    f.step(24);
+    assert_eq!(f.hp(f.hero), before);
+    assert!(f.pos(f.hero).x > start.x + Fixed::from_int(300));
+}
+
+#[test]
 fn time_walk_dash_backtrack_scepter_reverse_and_talents() {
     let mut f = HeroTestFixture::new(HeroId::FACELESS_VOID, 600);
     set_fv_skills(&mut f, 15, 4, 0, 4, 0);

@@ -393,3 +393,47 @@ fn arctic_burn_fells_trees_and_restores_the_attack_point_on_natural_expiry() {
     assert!(f.world.landing_clear(f.hero, f.pos(f.hero)));
     assert_eq!(stats_of(&f.world, f.hero).attack_point, 250);
 }
+
+#[test]
+fn transferred_linkens_blocks_splinter_blast_while_primary_is_astraled() {
+    for shield in [false, true] {
+        let mut f = HeroTestFixture::new(HeroId::WINTER_WYVERN, 650);
+        f.set_level_and_skills(f.hero, 7, [0, 4, 0, 0, 0]);
+        let od = f.spawn_seated(2, Team::Dire, HeroId::OBSIDIAN_DESTROYER, (750, 0));
+        f.set_level_and_skills(od, 7, [0, 4, 0, 0]);
+        let neighbor = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(800, 0));
+        for unit in [f.hero, f.foe, od, neighbor] {
+            f.world.set_order(unit, crate::game::UnitOrder::Stand);
+        }
+        let target = Target::Unit(wire_id(f.foe));
+        assert!(f.world.begin_ability(f.hero, AbilitySlot(1), target));
+        if shield {
+            f.world.put_modifier(
+                f.foe,
+                crate::game::Modifier::new(ModifierKind::SpellBlock, None, None, Some(100)),
+            );
+        }
+        assert!(f.world.begin_ability(od, AbilitySlot(1), target));
+        assert!(stats_of(&f.world, f.foe).out_of_world);
+        let hp = f.hp(neighbor);
+        f.step(70);
+        assert!(stats_of(&f.world, f.foe).out_of_world);
+        assert!(!f.has_effect(f.foe, EffectId::SPHERE_TARGET));
+        assert_eq!(f.hp(neighbor) < hp, !shield);
+    }
+}
+
+#[test]
+fn basic_dispel_removes_arctic_burn_slow() {
+    let mut f = HeroTestFixture::new(HeroId::WINTER_WYVERN, 250);
+    f.set_level_and_skills(f.hero, 7, [4, 0, 0, 0, 0]);
+    assert!(f.world.begin_ability(f.hero, AbilitySlot(0), Target::None));
+    f.world.on_attack_landed_winter_wyvern(f.hero, f.foe);
+    assert!(f.has_effect(f.foe, EffectId::ARCTIC_BURN_SLOW));
+    f.world.dispel(
+        f.foe,
+        crate::game::Dispel::Debuffs,
+        crate::game::DispelPower::Basic,
+    );
+    assert!(!f.has_effect(f.foe, EffectId::ARCTIC_BURN_SLOW));
+}

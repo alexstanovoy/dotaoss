@@ -151,6 +151,29 @@ impl World {
         )
     }
 
+    pub(crate) fn refuses_immune_target(
+        &self,
+        def: &bota_core::AbilityDef,
+        target: Target,
+    ) -> bool {
+        def.refuses_debuff_immune
+            && self.unit_aimed_at(target).is_some_and(|on| {
+                self.is_debuff_immune(on) || self.stats.get(on).is_some_and(|s| s.spell_immune)
+            })
+    }
+
+    pub(crate) fn pending_refuses_immune_target(
+        &self,
+        caster: Entity,
+        pending: crate::game::PendingCast,
+    ) -> bool {
+        let crate::game::PendingCast::Ability { slot, target } = pending else {
+            return false;
+        };
+        ability_def(self.ability_in(caster, slot))
+            .is_some_and(|def| self.refuses_immune_target(def, target))
+    }
+
     pub(super) fn block_aimed_ability(
         &mut self,
         caster: Entity,
@@ -159,6 +182,9 @@ impl World {
         target: Target,
         redirected: bool,
     ) -> Option<bool> {
+        if self.refuses_immune_target(def, target) {
+            return None;
+        }
         if def.block != bota_core::BlockTiming::Cast {
             return Some(false);
         }
@@ -268,6 +294,7 @@ impl World {
         let rank = usize::from(ability.level.saturating_sub(1));
         match ability.id {
             AbilityId::SPIRIT_SIPHON => self.spend_blocked_spirit_siphon(entity, rank),
+            AbilityId::ION_SHELL => self.spend_ion_shell_charge(entity, rank),
             AbilityId::PHANTOM_STRIKE => self.spend_blocked_phantom_strike(entity),
             AbilityId::RUPTURE => self.spend_blocked_rupture(entity),
             AbilityId::DISRUPTION => self.spend_blocked_disruption(entity, rank),
@@ -363,6 +390,10 @@ impl World {
         level: u8,
         target: Target,
     ) {
+        let target = match target {
+            Target::VectorUnit { unit, .. } => Target::Unit(unit),
+            other => other,
+        };
         if matches!(target, Target::Unit(_))
             && ability != AbilityId::DEATH_SEEKER
             && !(ability == AbilityId::VOID && self.has_shard(caster))
@@ -413,11 +444,11 @@ impl World {
                 mana.mana = (mana.mana - Fixed::from_int(cost)).max(Fixed::ZERO);
             }
             self.consume_temp_mana(entity, cost);
-        }
-        if cost > 0 {
-            self.on_ability_mana_spent_glacial_guard(entity, cost);
-            self.on_mana_spent_nether_ward(entity, cost);
-            self.on_mana_spent_largo(entity, cost);
+            if cost > 0 {
+                self.on_ability_mana_spent_glacial_guard(entity, cost);
+                self.on_mana_spent_nether_ward(entity, cost);
+                self.on_mana_spent_largo(entity, cost);
+            }
         }
         self.on_spell_cast_neutral(entity, cost);
         if let Some(cooldown) = cooldown

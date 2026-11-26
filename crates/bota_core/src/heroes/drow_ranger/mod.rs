@@ -19,7 +19,8 @@ pub const MARKSMANSHIP_DATA: &AbilityData = &data::DROW_RANGER_MARKSMANSHIP;
 
 pub const DROW_RANGER: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_DROW_RANGER, 500);
 
-pub const FROST_ARROWS: AbilityDef = ability_from_data(AbilityId::FROST_ARROWS, FROST_ARROWS_DATA);
+pub const FROST_ARROWS: AbilityDef =
+    ability_from_data(AbilityId::FROST_ARROWS, FROST_ARROWS_DATA).with_attack_windup();
 
 pub const GUST: AbilityDef = ability_from_data(AbilityId::GUST, GUST_DATA);
 

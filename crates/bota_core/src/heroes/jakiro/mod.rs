@@ -31,10 +31,12 @@ pub const ICE_PATH: AbilityDef = AbilityDef {
 };
 
 pub const LIQUID_FIRE: AbilityDef =
-    ability_from_data(AbilityId::LIQUID_FIRE, &data::JAKIRO_LIQUID_FIRE).with_pierces(Pierces::No);
+    ability_from_data(AbilityId::LIQUID_FIRE, &data::JAKIRO_LIQUID_FIRE)
+        .with_pierces(Pierces::No)
+        .with_attack_windup();
 
 pub const LIQUID_ICE: AbilityDef =
-    ability_from_data(AbilityId::LIQUID_ICE, &data::JAKIRO_LIQUID_ICE);
+    ability_from_data(AbilityId::LIQUID_ICE, &data::JAKIRO_LIQUID_ICE).with_attack_windup();
 
 pub const DOUBLE_TROUBLE: AbilityDef =
     ability_from_data(AbilityId::DOUBLE_TROUBLE, &data::JAKIRO_DOUBLE_TROUBLE);

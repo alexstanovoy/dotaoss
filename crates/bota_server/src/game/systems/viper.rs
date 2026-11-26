@@ -57,7 +57,8 @@ impl World {
         let shard = self.has_shard(c);
         let reach = self.stats.get(c).map_or(Fixed::ZERO, |s| s.attack_range)
             + r::units(r::POISON_ATTACK_BONUS_RANGE + r::CAST_RANGE_MOTION_BUFFER);
-        let ok = self.alive(c)
+        let ok = self.attack_ready(c)
+            && self.alive(c)
             && !self.disarmed(c)
             && self.is_enemy(c, on)
             && self.can_see_of(c, on)
@@ -68,6 +69,7 @@ impl World {
                 level: lvl as u8,
                 shard,
             };
+            self.set_orb_attack_cooldown(c);
             self.launch_orb_attack(c, on, fx);
         }
         ok

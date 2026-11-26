@@ -256,8 +256,7 @@ impl World {
 
     /// Casts Call Down: schedules `3` delayed aerial strikes (`2.0s`, `3.0s`, `4.0s`) spaced `500` apart.
     pub(crate) fn cast_call_down(&mut self, src: Entity, lvl: usize, target: Target) -> bool {
-        let (Target::Pos(c), Some(from), Some(side)) =
-            (target, self.pos(src), self.team.get(src).copied())
+        let Some((from, c, side)) = self.validate_point_cast(src, Ab::CALL_DOWN, target, None)
         else {
             return false;
         };

@@ -506,3 +506,8 @@ fn viper_state_contributes_to_world_hash() {
         "non-empty ViperState changes world state hash"
     );
 }
+
+#[test]
+fn manual_poison_attack_matches_attack_windup_and_cadence() {
+    super::hero_harness::assert_manual_orb_matches_attack_cycle(HeroId::VIPER, 9);
+}

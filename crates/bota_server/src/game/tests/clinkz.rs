@@ -505,3 +505,34 @@ fn burning_army_refuses_new_spawn_sequences_at_capacity() {
     assert!(!f.world.cast_burning_army(f.hero, 0, target));
     assert_eq!(f.world.clinkz.armies.len(), MAX_BURNING_ARMIES);
 }
+
+#[test]
+fn death_pact_under_ice_blast_only_increases_max_hp() {
+    let mut f = HeroTestFixture::new(HeroId::CLINKZ, 600);
+    set_clinkz_skills(&mut f, 1, 0, 0, 1, 0);
+    let creep = spawn_creep(
+        &mut f.world,
+        Team::Dire,
+        f.mid + bota_proto::Vec2::from_ints(150, 0),
+    );
+    let max_before = f.max_hp(f.hero);
+    let hp_before = Fixed::from_int(250);
+    f.world.health.get_mut(f.hero).unwrap().hp = hp_before;
+    f.world.apply_ability_mod(
+        f.hero,
+        Mk::IceBlast {
+            dps: 0,
+            kill_pct: 12,
+            since: 0,
+            damage_amp_bp: 10_000,
+        },
+        Some(f.foe),
+        bota_proto::AbilityId::ICE_BLAST,
+        Some(300),
+    );
+    f.cast(0, 2, Target::Unit(wire_id(creep)));
+    f.step(12);
+    assert!(!f.world.alive(creep));
+    assert_eq!(f.max_hp(f.hero) - max_before, Fixed::from_int(175));
+    assert_eq!(f.hp(f.hero), hp_before);
+}

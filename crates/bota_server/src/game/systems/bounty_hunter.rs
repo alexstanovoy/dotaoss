@@ -93,7 +93,8 @@ impl World {
             .team
             .get(caster)
             .is_some_and(|t| self.team.get(on) != Some(t));
-        let ok = self.alive(caster)
+        let ok = self.attack_ready(caster)
+            && self.alive(caster)
             && !self.disarmed(caster)
             && !self.broken(caster)
             && enemy
@@ -101,6 +102,7 @@ impl World {
             && valid_target
             && self.within_reach(caster, on, reach);
         if ok {
+            self.set_orb_attack_cooldown(caster);
             self.launch_orb_attack(
                 caster,
                 on,

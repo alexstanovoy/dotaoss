@@ -265,17 +265,15 @@ impl World {
         level: usize,
         target: Target,
     ) -> bool {
-        if !self.alive(caster) {
-            return false;
-        }
         let Target::Vector { start, end } = target else {
             return false;
         };
-        let gaze = bota_core::facing_towards(start, end);
-        let aim = clamp_to_map(start);
-        let Some(origin) = self.pos(caster) else {
+        let Some((origin, aim, _)) =
+            self.validate_point_cast(caster, AbilityId::AETHER_REMNANT, Target::Pos(start), None)
+        else {
             return false;
         };
+        let gaze = bota_core::facing_towards(start, end);
         let idx = level.min(3);
         let data = &VOID_SPIRIT_AETHER_REMNANT;
         let speed = self.ab_int(caster, data, "projectile_speed", idx).max(100);

@@ -23,7 +23,8 @@ pub const ICE_VORTEX: AbilityDef =
 pub const CHILLING_TOUCH: AbilityDef = ability_from_data(
     AbilityId::CHILLING_TOUCH,
     &data::ANCIENT_APPARITION_CHILLING_TOUCH,
-);
+)
+.with_attack_windup();
 
 pub const BONE_CHILL: AbilityDef =
     ability_from_data(AbilityId::BONE_CHILL, &data::ANCIENT_APPARITION_BONE_CHILL);

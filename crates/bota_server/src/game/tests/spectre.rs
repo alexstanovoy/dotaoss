@@ -118,7 +118,7 @@ fn spectral_dagger_path_haste_free_pathing_slow_and_talents() {
     assert!(sp_stats.move_speed > ms_before);
     assert!(f.world.stats.get(f.foe).unwrap().move_speed < foe_ms_before);
 
-    // The dagger travels through spell block while its caster keeps pathing during BKB.
+    // A ground-targeted dagger travels through spell block while Spectre has BKB.
     let mut f2 = HeroTestFixture::new(HeroId::SPECTRE, 900);
     set_spectre_skills(&mut f2, 7, 4, 0, 0, 0);
     give_item(&mut f2.world, f2.foe, SlotId(1), ItemId::LINKENS_SPHERE);
@@ -127,7 +127,7 @@ fn spectral_dagger_path_haste_free_pathing_slow_and_talents() {
     let bkb = bota_core::item_by_key("item_black_king_bar").unwrap();
     give_item(&mut f2.world, f2.hero, SlotId(0), bkb);
     f2.use_item(0, 0, Target::None);
-    f2.cast(0, q, Target::Unit(wire_id(f2.foe)));
+    f2.cast(0, q, Target::Pos(f2.pos(f2.foe)));
     f2.step(55);
     assert!(f2.has_effect(f2.foe, Ef::SPECTRAL_DAGGER_TRACK));
     assert!(f2.world.stats.get(f2.hero).unwrap().unobstructed_movement);
@@ -429,4 +429,90 @@ fn reality_with_shard_leaves_no_spectral_dagger_trail() {
     assert!(f.world.spectre.daggers.is_empty());
     assert!(f.world.spectre.paths.is_empty());
     assert!(!f.has_effect(f.foe, Ef::SPECTRAL_DAGGER_TRACK));
+}
+
+#[test]
+fn dispersion_is_disabled_by_viper_strike_break() {
+    let mut f = HeroTestFixture::new(HeroId::SPECTRE, 300);
+    set_spectre_skills(&mut f, 7, 0, 0, 4, 0);
+    let viper = f.spawn_seated(2, Team::Dire, HeroId::VIPER, (0, 300));
+    f.set_level_and_skills(viper, 6, [0, 0, 0, 0, 1]);
+    let ult = slot_of(&f.world, viper, Ab::VIPER_STRIKE);
+    f.cast(2, ult, Target::Unit(wire_id(f.hero)));
+    f.step(24);
+    assert!(f.world.broken(f.hero));
+    f.world.push_hit(Some(f.foe), f.hero, 200, Dk::Pure, None);
+    let damage = f
+        .world
+        .step()
+        .iter()
+        .filter_map(|e| match e.kind() {
+            EventKind::Damaged {
+                target,
+                amount,
+                inflictor: None,
+                ..
+            } if target == wire_id(f.hero) => Some(amount),
+            _ => None,
+        })
+        .sum::<i32>();
+    assert_eq!(damage, 200);
+}
+
+#[test]
+fn spectral_dagger_unit_impact_consumes_linkens_without_lotus_reflection() {
+    for (unit_target, linkens, lotus) in [
+        (true, true, false),
+        (true, false, true),
+        (true, true, true),
+        (false, true, true),
+    ] {
+        let mut f = HeroTestFixture::new(HeroId::SPECTRE, 600);
+        set_spectre_skills(&mut f, 7, 4, 0, 0, 0);
+        f.world.set_order(f.hero, crate::game::UnitOrder::Stand);
+        f.world.set_order(f.foe, crate::game::UnitOrder::Stand);
+        let target = if unit_target {
+            Target::Unit(wire_id(f.foe))
+        } else {
+            Target::Pos(f.pos(f.foe))
+        };
+        let linkens_cooldown = |f: &HeroTestFixture| {
+            f.world.inventory.get(f.foe).unwrap().slots[0]
+                .as_ref()
+                .unwrap()
+                .cooldown
+        };
+        if linkens {
+            give_item(&mut f.world, f.foe, SlotId(1), ItemId::LINKENS_SPHERE);
+        }
+        f.cast(0, 0, target);
+        f.step(10);
+        assert!(!f.world.spectre.daggers.is_empty());
+        if linkens {
+            assert_eq!(linkens_cooldown(&f), 0);
+        }
+        if lotus {
+            f.world.put_modifier(
+                f.foe,
+                crate::game::Modifier::new(Mk::EchoShell, None, None, Some(100)),
+            );
+        }
+        let damaged: Vec<_> = (0..65)
+            .flat_map(|_| f.world.step())
+            .filter_map(|event| match event.kind() {
+                EventKind::Damaged {
+                    target,
+                    inflictor: Some(bota_proto::Inflictor::Ability(Ab::SPECTRAL_DAGGER)),
+                    ..
+                } => Some(target),
+                _ => None,
+            })
+            .collect();
+        let blocked = unit_target && linkens;
+        if linkens {
+            assert_eq!(linkens_cooldown(&f) > 0, blocked);
+        }
+        assert_eq!(f.has_effect(f.foe, Ef::SPECTRAL_DAGGER_TRACK), !blocked);
+        assert_eq!(damaged, (!blocked).then_some(wire_id(f.foe)).as_slice());
+    }
 }

@@ -22,7 +22,7 @@ pub const INNER_FIRE: AbilityDef =
     ability_from_data(AbilityId::INNER_FIRE, &data::HUSKAR_INNER_FIRE);
 
 pub const BURNING_SPEAR: AbilityDef =
-    ability_from_data(AbilityId::BURNING_SPEAR, &data::HUSKAR_BURNING_SPEAR);
+    ability_from_data(AbilityId::BURNING_SPEAR, &data::HUSKAR_BURNING_SPEAR).with_attack_windup();
 
 pub const BERSERKERS_BLOOD: AbilityDef = AbilityDef {
     passive: false,

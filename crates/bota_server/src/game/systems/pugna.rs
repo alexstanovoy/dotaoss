@@ -770,12 +770,11 @@ impl World {
                     self.life_drain_ends(caster, Target::None);
                     return false;
                 }
-            } else if self.wears_illusion(link.target) {
-                self.kill_illusion(
-                    caster,
-                    link.target,
-                    Inflictor::Ability(AbilityId::LIFE_DRAIN),
-                );
+            } else if self.kill_illusion(
+                caster,
+                link.target,
+                Inflictor::Ability(AbilityId::LIFE_DRAIN),
+            ) {
                 self.life_drain_ends(caster, Target::None);
                 return false;
             } else {

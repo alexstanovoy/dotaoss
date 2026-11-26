@@ -35,7 +35,8 @@ pub const TERROR_WAVE: AbilityDef =
 pub const SUNDER: AbilityDef = ability_from_data(AbilityId::SUNDER, &data::TERRORBLADE_SUNDER)
     .with_block(BlockTiming::Cast)
     .with_at_an_enemy(false)
-    .with_targets(TargetFilter::of(&[UnitKind::Hero], true));
+    .with_targets(TargetFilter::of(&[UnitKind::Hero], true))
+    .refusing_debuff_immune();
 
 pub const DARK_UNITY: AbilityDef =
     ability_from_data(AbilityId::DARK_UNITY, &data::TERRORBLADE_DARK_UNITY).with_granted_at(1);

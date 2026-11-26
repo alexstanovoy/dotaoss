@@ -33,7 +33,8 @@ pub const SCORCHED_EARTH: AbilityDef = ability_from_data(
 pub const INFERNAL_BLADE: AbilityDef = ability_from_data(
     AbilityId::INFERNAL_BLADE,
     &data::DOOM_BRINGER_INFERNAL_BLADE,
-);
+)
+.with_attack_windup();
 
 pub const DOOM: AbilityDef =
     ability_from_data(AbilityId::DOOM, &data::DOOM_BRINGER_DOOM).with_block(BlockTiming::Cast);

@@ -282,6 +282,55 @@ fn last_word_triggers_on_spell_cast_or_expiry_and_l20_aoe_talent() {
 }
 
 #[test]
+fn global_silence_skips_astral_and_hits_cyclone_and_debuff_immunity() {
+    let mut f = HeroTestFixture::new(HeroId::SILENCER, 400);
+    f.set_level_and_skills(f.hero, 6, [0, 0, 0, 0, 1]);
+    let cyclone = f.spawn_seated(2, Team::Dire, HeroId::PUDGE, (450, 0));
+    let od = f.spawn_seated(3, Team::Dire, HeroId::OBSIDIAN_DESTROYER, (500, 0));
+    f.set_level_and_skills(od, 7, [0, 4, 0, 0]);
+    let banished = Target::Unit(wire_id(f.foe));
+    assert!(f.world.begin_ability(od, AbilitySlot(1), banished));
+    f.world.put_modifier(
+        cyclone,
+        Modifier::new(
+            ModifierKind::Cyclone {
+                effect: EffectId::CYCLONE,
+                drop_damage: 0,
+                movable_speed: 0,
+                damage_amp_bp: 10_000,
+            },
+            Some(cyclone),
+            None,
+            Some(75),
+        ),
+    );
+    f.world.put_modifier(
+        od,
+        Modifier::new(ModifierKind::SpellImmunity, Some(od), None, Some(75)),
+    );
+    f.world.refresh_stats();
+    assert!(stats_of(&f.world, f.foe).out_of_world);
+    assert!(stats_of(&f.world, cyclone).cyclone);
+    let slot = f
+        .world
+        .abilities
+        .get(f.hero)
+        .unwrap()
+        .slots
+        .iter()
+        .position(|s| s.id == AbilityId::GLOBAL_SILENCE)
+        .unwrap();
+    f.world.abilities.get_mut(f.hero).unwrap().slots[slot].level = 1;
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(slot as u8), Target::None)
+    );
+    assert!(!f.has_effect(f.foe, EffectId::GLOBAL_SILENCE));
+    assert!(f.has_effect(cyclone, EffectId::GLOBAL_SILENCE));
+    assert!(f.has_effect(od, EffectId::GLOBAL_SILENCE));
+}
+
+#[test]
 fn global_silence_pierces_bkb_and_scepter_applies_arcane_curse() {
     let mut f = HeroTestFixture::new(HeroId::SILENCER, 800);
     f.set_level_and_skills(f.hero, 18, [4, 1, 1, 1, 3]);

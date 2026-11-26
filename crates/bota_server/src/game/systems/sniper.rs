@@ -119,10 +119,7 @@ impl World {
         lvl: usize,
         target: Target,
     ) -> Option<CooldownAdjust> {
-        let Target::Pos(center) = target else {
-            return None;
-        };
-        let team = self.alive(c).then(|| self.team.get(c).copied()).flatten()?;
+        let (_, center, team) = self.validate_point_cast(c, A::SHRAPNEL, target, None)?;
         let restore = self.shrapnel_restore(c);
         let cd = if self.wtf {
             0
@@ -235,13 +232,9 @@ impl World {
 
     /// D (Shard) — Concussive Grenade: point AoE projectile with damage, slow, disarm, self-push.
     pub(crate) fn cast_concussive_grenade(&mut self, c: Entity, target: Target) -> bool {
-        let Target::Pos(last_pos) = target else {
-            return false;
-        };
-        let Some(from) = self.alive(c).then(|| self.pos(c)).flatten() else {
-            return false;
-        };
-        let Some(side) = self.team.get(c).copied() else {
+        let Some((from, last_pos, side)) =
+            self.validate_point_cast(c, A::CONCUSSIVE_GRENADE, target, None)
+        else {
             return false;
         };
         let aoe = self.aoe_bonus_of(c);

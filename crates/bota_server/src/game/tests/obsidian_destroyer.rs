@@ -397,7 +397,7 @@ fn manual_arcane_orb_winds_up_at_lance_range_and_uses_attack_beats() {
     }
     assert!(!f.world.projectile.is_empty());
     let cooldown = f.world.action.get(f.hero).expect("action").attack_cooldown;
-    assert_eq!(cooldown, bota_core::beats(stats.attack_time));
+    assert!(cooldown > 0 && cooldown < bota_core::beats(stats.attack_time));
 }
 
 #[test]
@@ -562,7 +562,7 @@ fn manual_arcane_orb_order_waits_for_attack_cooldown_before_winding_up() {
         f.step(1);
         if matches!(
             f.world.action.get(f.hero).expect("action").state,
-            ActionState::CastAbility {
+            ActionState::Attack {
                 phase: ActionPhase::Before { .. },
                 ..
             }
@@ -573,12 +573,13 @@ fn manual_arcane_orb_order_waits_for_attack_cooldown_before_winding_up() {
     let action = f.world.action.get(f.hero).expect("action");
     assert!(matches!(
         action.state,
-        ActionState::CastAbility {
+        ActionState::Attack {
             phase: ActionPhase::Before { .. },
             ..
         }
     ));
-    assert_eq!(action.attack_cooldown, 0);
+    assert_eq!(action.orb, Some(AbilitySlot(0)));
+    let windup_cooldown = action.attack_cooldown;
     assert_eq!(f.world.pending_cast(f.hero), None);
 
     for _ in 0..20 {
@@ -588,8 +589,6 @@ fn manual_arcane_orb_order_waits_for_attack_cooldown_before_winding_up() {
         }
     }
     assert!(!f.world.projectile.is_empty());
-    assert_eq!(
-        f.world.action.get(f.hero).expect("action").attack_cooldown,
-        bota_core::beats(stats.attack_time)
-    );
+    let release_cooldown = f.world.action.get(f.hero).expect("action").attack_cooldown;
+    assert!(release_cooldown > 0 && release_cooldown < windup_cooldown);
 }

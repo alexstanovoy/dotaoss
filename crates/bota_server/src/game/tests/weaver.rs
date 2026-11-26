@@ -402,35 +402,40 @@ fn time_lapse_rewinds_pos_hp_mana_strong_dispels_and_scepter_targets_ally() {
 }
 
 #[test]
-fn time_lapse_history_is_cleared_on_death_and_aegis_reincarnation() {
-    for reincarnate in [false, true] {
-        let mut f = HeroTestFixture::new(HeroId::WEAVER, 500);
+fn time_lapse_rewinds_to_living_history_after_buyback_and_aegis() {
+    for aegis in [false, true] {
+        let mut f = HeroTestFixture::new(HeroId::WEAVER, 1000);
         f.set_level_and_skills(f.hero, 6, [1, 1, 1, 0, 1, 1]);
         f.world.set_order(f.hero, UnitOrder::Stand);
         f.world.set_order(f.foe, UnitOrder::Stand);
-        if reincarnate {
-            super::support::hand_item(&mut f.world, f.hero, bota_proto::ItemId::AEGIS, 1);
+        let before = f.pos(f.hero);
+        let hp = Fixed::from_int(350);
+        f.world.health.get_mut(f.hero).unwrap().hp = hp;
+        if aegis {
+            super::support::hand_item(&mut f.world, f.hero, ItemId::AEGIS, 1);
+        } else {
+            f.world.seats[0].earn_gold(2000, crate::game::GoldPool::Reliable);
         }
         f.step(8);
-        assert!(
-            f.world
-                .weaver
-                .history
-                .iter()
-                .any(|history| history.hero == f.hero)
-        );
+        f.world.transform.get_mut(f.hero).unwrap().pos += Vec2::from_ints(450, 0);
         f.world
             .push_hit(Some(f.foe), f.hero, 10_000, DamageKind::Pure, None);
         f.step(1);
         assert!(!f.world.alive(f.hero));
-        assert_eq!(f.world.seats[0].reincarnating_at.is_some(), reincarnate);
-        assert!(
-            !f.world
-                .weaver
-                .history
-                .iter()
-                .any(|history| history.hero == f.hero)
-        );
+        if f.world.seats[0].reincarnating_at.is_some() {
+            assert!(aegis);
+            f.step(155);
+        } else {
+            assert!(!aegis);
+            f.order(0, Order::Buyback);
+            f.step(1);
+        }
+        assert!(f.world.alive(f.hero));
+        assert_ne!(f.pos(f.hero), before);
+        f.cast(0, 4, Target::None);
+        f.step(12);
+        assert_eq!(f.pos(f.hero), before);
+        assert!((f.hp(f.hero) - hp).abs() < Fixed::from_int(5));
     }
 }
 
@@ -520,5 +525,35 @@ fn swarm_and_shukuchi_use_spell_amplification() {
             target_stats.magic_resist_bp,
         );
         assert_eq!(amount, Some(expected), "{ability:?}");
+    }
+}
+
+#[test]
+fn time_lapse_rewinds_health_in_both_directions_under_ice_blast() {
+    for (sampled_hp, current_hp) in [(500, 250), (250, 500)] {
+        let mut f = HeroTestFixture::new(HeroId::WEAVER, 1000);
+        f.set_level_and_skills(f.hero, 6, [0, 0, 0, 0, 1, 1]);
+        let before = f.pos(f.hero);
+        f.world.apply_ability_mod(
+            f.hero,
+            ModifierKind::IceBlast {
+                dps: 0,
+                kill_pct: 12,
+                since: 0,
+                damage_amp_bp: 10_000,
+            },
+            Some(f.foe),
+            AbilityId::ICE_BLAST,
+            Some(300),
+        );
+        f.world.health.get_mut(f.hero).unwrap().hp = Fixed::from_int(sampled_hp);
+        f.step(5);
+        f.world.transform.get_mut(f.hero).unwrap().pos += Vec2::from_ints(450, 0);
+        f.world.health.get_mut(f.hero).unwrap().hp = Fixed::from_int(current_hp);
+        f.cast(0, 4, Target::None);
+        f.step(12);
+        assert!(f.has_effect(f.hero, EffectId::ICE_BLAST));
+        assert_eq!(f.pos(f.hero), before);
+        assert_eq!(f.hp(f.hero), Fixed::from_int(sampled_hp));
     }
 }

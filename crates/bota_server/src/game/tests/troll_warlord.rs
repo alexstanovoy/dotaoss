@@ -503,3 +503,19 @@ fn battle_trance_locks_orders_and_reveals_target_while_ignoring_slows() {
     assert!(fx.world.shows(Team::Radiant, fx.foe));
     assert!(fx.world.trance_reveals(Team::Radiant, fx.foe));
 }
+
+#[test]
+fn allied_battle_trance_survives_enemy_dispel() {
+    let mut f = troll_fixture(450);
+    f.set_level_and_skills(f.hero, 20, [1, 0, 0, 0, 0, 3]);
+    f.world.learn_talent(f.hero, TalentSlot(5));
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::SVEN, (0, 100));
+    f.cast(0, TRANCE_BUTTON, Target::None);
+    assert!(f.has_effect(ally, EffectId::BATTLE_TRANCE_ALLY));
+    f.world.dispel(
+        ally,
+        crate::game::Dispel::Buffs,
+        crate::game::DispelPower::Strong,
+    );
+    assert!(f.has_effect(ally, EffectId::BATTLE_TRANCE_ALLY));
+}

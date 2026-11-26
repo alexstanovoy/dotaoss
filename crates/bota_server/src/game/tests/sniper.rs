@@ -20,6 +20,52 @@ fn set_sniper_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u
 }
 
 #[test]
+fn shrapnel_requires_cast_range_at_release() {
+    use super::hero_harness::HeroTestFixture;
+    use bota_proto::{AbilityId, AbilitySlot, HeroId, Target, Vec2};
+
+    let mut f = HeroTestFixture::new(HeroId::SNIPER, 1600);
+    let book = f.world.abilities.get_mut(f.hero).unwrap();
+    let slot = book
+        .slots
+        .iter()
+        .position(|held| held.id == AbilityId::SHRAPNEL)
+        .unwrap();
+    book.slots[slot].level = 1;
+    let slot = AbilitySlot(slot as u8);
+    let mana = f.world.mana.get(f.hero).unwrap().mana;
+    let aim = |distance| Target::Pos(f.mid + Vec2::from_ints(distance, 0));
+    assert!(!f.world.begin_ability(f.hero, slot, aim(4000)));
+    assert_eq!(f.world.mana.get(f.hero).unwrap().mana, mana);
+    assert_eq!(f.world.ability_state(f.hero, slot).unwrap().cooldown, 0);
+    assert!(f.world.begin_ability(f.hero, slot, aim(300)));
+}
+
+#[test]
+fn concussive_grenade_requires_cast_range_at_release() {
+    use super::hero_harness::HeroTestFixture;
+    use bota_proto::{AbilityId, AbilitySlot, HeroId, Target, Vec2};
+
+    let mut f = HeroTestFixture::new(HeroId::SNIPER, 1600);
+    super::hero_harness::grant_shard(&mut f.world, f.hero);
+    f.step(1);
+    let book = f.world.abilities.get_mut(f.hero).unwrap();
+    let slot = book
+        .slots
+        .iter()
+        .position(|held| held.id == AbilityId::CONCUSSIVE_GRENADE)
+        .unwrap();
+    book.slots[slot].level = 1;
+    let slot = AbilitySlot(slot as u8);
+    let mana = f.world.mana.get(f.hero).unwrap().mana;
+    let aim = |distance| Target::Pos(f.mid + Vec2::from_ints(distance, 0));
+    assert!(!f.world.begin_ability(f.hero, slot, aim(4000)));
+    assert_eq!(f.world.mana.get(f.hero).unwrap().mana, mana);
+    assert_eq!(f.world.ability_state(f.hero, slot).unwrap().cooldown, 0);
+    assert!(f.world.begin_ability(f.hero, slot, aim(300)));
+}
+
+#[test]
 fn shrapnel_delay_dot_slow_vision_non_stacking_and_charges() {
     let mut f = HeroTestFixture::new(HeroId::SNIPER, 600);
     f.world.all_vision = false;

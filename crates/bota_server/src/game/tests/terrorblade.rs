@@ -265,7 +265,7 @@ fn sunder_swaps_hp_with_floor_works_on_allies_and_respects_bkb() {
     let caster_hp_bkb = fx_bkb.hp(fx_bkb.hero);
     let immune = stats_of(&fx_bkb.world, fx_bkb.foe).spell_immune;
     assert!(immune);
-    assert!(fx_bkb.world.begin_ability(
+    assert!(!fx_bkb.world.begin_ability(
         fx_bkb.hero,
         bota_proto::AbilitySlot(SUNDER),
         Target::Unit(wire_id(fx_bkb.foe))
@@ -288,6 +288,98 @@ fn sunder_swaps_hp_with_floor_works_on_allies_and_respects_bkb() {
         ally_max,
         "Ally Sunder must heal ally to TB's HP%"
     );
+}
+
+#[test]
+fn sunder_swaps_health_in_both_directions_under_ice_blast() {
+    for caster_gains_hp in [false, true] {
+        let mut f = tb_fixture(250);
+        f.world.set_order(f.foe, crate::game::UnitOrder::Stand);
+        f.set_level_and_skills(f.hero, 6, [0, 0, 0, 0, 0, 1, 1]);
+        let (low, high) = if caster_gains_hp {
+            (f.hero, f.foe)
+        } else {
+            (f.foe, f.hero)
+        };
+        f.world.health.get_mut(low).unwrap().hp = Fixed::from_int(200);
+        let high_hp = f.hp(high);
+        for unit in [f.hero, f.foe] {
+            f.world.apply_ability_mod(
+                unit,
+                ModifierKind::IceBlast {
+                    dps: 0,
+                    kill_pct: 12,
+                    since: 0,
+                    damage_amp_bp: 10_000,
+                },
+                Some(f.foe),
+                AbilityId::ICE_BLAST,
+                Some(300),
+            );
+        }
+        f.cast(0, SUNDER, Target::Unit(wire_id(f.foe)));
+        f.step(16);
+        assert!(f.has_effect(low, EffectId::ICE_BLAST));
+        assert!(f.has_effect(high, EffectId::ICE_BLAST));
+        assert_eq!(f.hp(low), f.max_hp(low));
+        assert!(f.hp(high) < high_hp);
+    }
+}
+
+#[test]
+fn sunder_refuses_debuff_immune_targets_before_windup() {
+    use crate::game::{Command, PendingCast};
+    use bota_proto::{AbilitySlot, RejectReason};
+
+    for side in [Team::Radiant, Team::Dire] {
+        let mut f = tb_fixture(300);
+        let mark = f.spawn_seated(2, side, HeroId::PUDGE, (250, 0));
+        f.set_level_and_skills(f.hero, 6, [0, 0, 0, 0, 0, 1, 1]);
+        give_item(
+            &mut f.world,
+            mark,
+            SlotId(2),
+            item_by_key("item_black_king_bar"),
+        );
+        f.use_item(2, 0, Target::None);
+        assert!(f.world.is_debuff_immune(mark));
+        f.world.health.get_mut(f.hero).unwrap().hp = Fixed {
+            raw: f.max_hp(f.hero).raw / 5,
+        };
+        f.world.fill_pools(mark);
+        let slot = AbilitySlot(SUNDER);
+        let target = Target::Unit(wire_id(mark));
+        let order = Order::Cast { slot, target };
+        assert_eq!(
+            f.world.check_order(SlotId(0), None, &order, false),
+            Err(RejectReason::WrongTargetKind)
+        );
+        for _ in 0..2 {
+            f.world.advance_trusted(&[Command {
+                slot: SlotId(0),
+                unit: None,
+                queue: false,
+                seq: 0,
+                order,
+            }]);
+            assert!(!f.world.is_casting(f.hero));
+            assert_eq!(f.world.pending_cast(f.hero), None);
+        }
+        f.world
+            .order_cast(f.hero, PendingCast::Ability { slot, target });
+        f.step(1);
+        assert!(!f.world.is_casting(f.hero));
+        assert_eq!(f.world.pending_cast(f.hero), None);
+
+        let mana = f.world.mana.get(f.hero).unwrap().mana;
+        let own_hp = f.hp(f.hero);
+        let target_hp = f.hp(mark);
+        assert!(!f.world.begin_ability(f.hero, slot, target));
+        assert_eq!(f.world.ability_state(f.hero, slot).unwrap().cooldown, 0);
+        assert_eq!(f.world.mana.get(f.hero).unwrap().mana, mana);
+        assert_eq!(f.hp(f.hero), own_hp);
+        assert_eq!(f.hp(mark), target_hp);
+    }
 }
 
 #[test]

@@ -269,6 +269,27 @@ fn ion_shell_ally_enemy_periodic_damage_bkb_talents_and_charges() {
 }
 
 #[test]
+fn blocked_ion_shell_spends_one_charge_without_locking_the_second() {
+    let mut f = ds_arena(250);
+    set_ds_skills(&mut f, 25, 0, 4, 0, 0);
+    grant_talent(&mut f.world, f.hero, 7);
+    let slot = bota_proto::AbilitySlot(slot_of(&f.world, f.hero, AbilityId::ION_SHELL));
+    super::hero_harness::give_spell_block(&mut f.world, f.foe);
+    assert!(
+        f.world
+            .begin_ability(f.hero, slot, Target::Unit(wire_id(f.foe)))
+    );
+    assert!(!f.has_effect(f.foe, EffectId::DARK_SEER_ION_SHELL));
+    assert_eq!(f.world.ability_state(f.hero, slot).unwrap().cooldown, 0);
+    assert!(
+        f.world
+            .begin_ability(f.hero, slot, Target::Unit(wire_id(f.hero)))
+    );
+    assert!(f.has_effect(f.hero, EffectId::DARK_SEER_ION_SHELL));
+    assert!(f.world.ability_state(f.hero, slot).unwrap().cooldown > 0);
+}
+
+#[test]
 fn surge_friendly_only_haste_phased_shard_trail_and_l25_aoe() {
     let mut f = ds_arena(200);
     set_ds_skills(&mut f, 25, 0, 0, 4, 0);

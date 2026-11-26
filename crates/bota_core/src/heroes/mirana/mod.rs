@@ -18,7 +18,8 @@ pub const SACRED_ARROW: AbilityDef =
 pub const LEAP: AbilityDef = ability_from_data(AbilityId::LEAP, &data::MIRANA_LEAP);
 
 pub const CELESTIAL_QUIVER: AbilityDef =
-    ability_from_data(AbilityId::CELESTIAL_QUIVER, &data::MIRANA_CELESTIAL_QUIVER);
+    ability_from_data(AbilityId::CELESTIAL_QUIVER, &data::MIRANA_CELESTIAL_QUIVER)
+        .with_attack_windup();
 
 pub const MOONLIGHT_SHADOW: AbilityDef =
     ability_from_data(AbilityId::MOONLIGHT_SHADOW, &data::MIRANA_INVIS);

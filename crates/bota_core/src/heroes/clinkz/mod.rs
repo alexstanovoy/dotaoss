@@ -13,7 +13,7 @@ use crate::{AbilityDef, EffectDef, GoldRange, HeroDef, HitCount, UnitDef};
 pub const CLINKZ: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_CLINKZ, 600);
 
 /// Immobile Skeleton Archer summoned by Skeleton Walk and Burning Army.
-pub const SKELETON_ARCHER_UNIT: UnitDef = UnitDef {
+pub static SKELETON_ARCHER_UNIT: UnitDef = UnitDef {
     kind: UnitKind::Ward,
     max_hp: 8,
     max_mana: 0,
@@ -42,7 +42,7 @@ pub const SKELETON_ARCHER_UNIT: UnitDef = UnitDef {
 
 pub const STRAFE: AbilityDef = ability_from_data(AbilityId::STRAFE, &data::CLINKZ_STRAFE);
 pub const SEARING_ARROWS: AbilityDef =
-    ability_from_data(AbilityId::SEARING_ARROWS, &data::CLINKZ_SEARING_ARROWS);
+    ability_from_data(AbilityId::SEARING_ARROWS, &data::CLINKZ_SEARING_ARROWS).with_attack_windup();
 pub const DEATH_PACT: AbilityDef =
     ability_from_data(AbilityId::DEATH_PACT, &data::CLINKZ_DEATH_PACT);
 pub const BURNING_BARRAGE: AbilityDef =

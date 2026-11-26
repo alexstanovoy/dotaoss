@@ -3,9 +3,9 @@
 use bota_core::{
     ModifierKind, Ms, ability_def, dismember_bite_damage, move_towards, per_tick, rules,
 };
-use bota_proto::{AbilityId, DamageKind, Fixed, Inflictor, Target};
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target};
 
-use crate::game::{HitEffect, Modifier, World};
+use crate::game::{ContactClock, HitEffect, MAX_CONTACT_SOURCES, Modifier, World};
 
 use crate::engine::Entity;
 
@@ -24,7 +24,9 @@ impl World {
             self.rot_goes_out(caster);
             return true;
         }
-        let since = self.tick;
+        let Some((since, first_beat)) = self.start_rot_cadence(caster) else {
+            return false;
+        };
         self.put_modifier(
             caster,
             Modifier::new(
@@ -37,16 +39,55 @@ impl World {
                 None,
             ),
         );
-        // It burns as it goes on, before the tick's next pass of the modifiers.
-        self.rot(caster, level as u8, since);
+        if first_beat {
+            self.rot(caster, level as u8, since);
+        }
         if let Some(at) = self.pos(caster) {
             self.spawn_mark(AbilityId::ROT, caster, at, 0);
         }
         true
     }
 
+    fn start_rot_cadence(&mut self, caster: Entity) -> Option<(u32, bool)> {
+        let clocks = &mut self.contacts.get_or_insert_with(caster, Default::default).0;
+        if let Some(clock) = clocks.iter_mut().find(|clock| is_rot_clock(clock, caster)) {
+            let cooling = clock.until != u32::MAX && clock.until > self.tick;
+            let since = if cooling {
+                clock.until - rules::ROT_TICK_TICKS
+            } else {
+                self.tick
+            };
+            clock.until = u32::MAX;
+            return Some((since, !cooling));
+        }
+        if clocks.len() >= MAX_CONTACT_SOURCES {
+            return None;
+        }
+        clocks.push(ContactClock {
+            source: caster,
+            ability: AbilityId::ROT,
+            effect: EffectId::ROT,
+            until: u32::MAX,
+        });
+        Some((self.tick, true))
+    }
+
     /// Puts an entity's rot out, and the cloud shown for it goes with it.
     pub fn rot_goes_out(&mut self, owner: Entity) {
+        let since = self.modifiers.get(owner).and_then(|mods| {
+            mods.active().find_map(|held| match held.kind {
+                ModifierKind::Rot { since, .. } => Some(since),
+                _ => None,
+            })
+        });
+        if let Some(since) = since
+            && let Some(clocks) = self.contacts.get_mut(owner)
+            && let Some(clock) = clocks.0.iter_mut().find(|clock| is_rot_clock(clock, owner))
+        {
+            let interval = rules::ROT_TICK_TICKS;
+            let last_beat = self.tick - (self.tick - since) % interval;
+            clock.until = last_beat.saturating_add(interval);
+        }
         self.remove_modifiers_where(owner, crate::game::RemovalReason::Replaced, |held| {
             matches!(held.kind, ModifierKind::Rot { .. })
         });
@@ -452,4 +493,8 @@ impl World {
             }
         }
     }
+}
+
+fn is_rot_clock(clock: &ContactClock, owner: Entity) -> bool {
+    clock.source == owner && clock.ability == AbilityId::ROT && clock.effect == EffectId::ROT
 }

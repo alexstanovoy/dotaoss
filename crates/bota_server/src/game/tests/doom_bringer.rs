@@ -227,15 +227,17 @@ fn infernal_blade_applies_ministun_and_max_hp_pct_magical_burn() {
     assert!(!f.world.begin_ability(f.hero, AbilitySlot(2), target));
     f.cast(0, 2, target);
     f.step(5);
-    assert!(!f.world.is_casting(f.hero));
+    let swinging = |f: &HeroTestFixture| super::support::swinging(&f.world, f.hero);
+    assert_eq!(swinging(&f), None);
     assert_eq!(f.hp(f.foe), hp_before);
     for _ in 0..30 {
-        if f.world.is_casting(f.hero) {
+        if swinging(&f).is_some() {
             break;
         }
         f.step(1);
     }
-    assert!(f.world.is_casting(f.hero));
+    assert_eq!(swinging(&f), Some(f.foe));
+    let windup_cooldown = f.world.action.get(f.hero).expect("action").attack_cooldown;
     f.step(5);
     assert_eq!(f.hp(f.foe), hp_before);
     for _ in 0..20 {
@@ -244,10 +246,8 @@ fn infernal_blade_applies_ministun_and_max_hp_pct_magical_burn() {
         }
         f.step(1);
     }
-    assert_eq!(
-        f.world.action.get(f.hero).expect("action").attack_cooldown,
-        beats(1900)
-    );
+    let release_cooldown = f.world.action.get(f.hero).expect("action").attack_cooldown;
+    assert!(release_cooldown > 0 && release_cooldown < windup_cooldown);
     assert!(f.world.held(f.foe), "Infernal Blade must ministun enemy");
     assert!(f.has_effect(f.foe, EffectId::INFERNAL_BLADE_BURN));
 

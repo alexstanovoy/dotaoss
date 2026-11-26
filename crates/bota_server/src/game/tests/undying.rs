@@ -509,3 +509,19 @@ fn undying_abilities_work_on_non_undying_body_in_ability_draft() {
             .any(|e| f.world.is_tombstone_zombie(e))
     );
 }
+
+#[test]
+fn basic_dispel_removes_flesh_golem_plague() {
+    let mut f = HeroTestFixture::new(HeroId::UNDYING, 130);
+    set_undying_skills(&mut f, 18, 0, 0, 0, 0, 3);
+    f.cast(0, 5, Target::None);
+    f.world.set_target(f.hero, f.foe);
+    f.step(20);
+    assert!(f.has_effect(f.foe, Ef::FLESH_GOLEM_PLAGUE));
+    f.world.dispel(
+        f.foe,
+        crate::game::Dispel::Debuffs,
+        crate::game::DispelPower::Basic,
+    );
+    assert!(!f.has_effect(f.foe, Ef::FLESH_GOLEM_PLAGUE));
+}

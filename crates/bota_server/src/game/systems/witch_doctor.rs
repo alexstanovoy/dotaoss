@@ -513,7 +513,23 @@ impl World {
         } else {
             Fixed::ZERO
         };
-        self.heal_entity(source, entity, base + bonus);
+        let healed = super::restoration::heal_from(
+            source,
+            entity,
+            base + bonus,
+            None,
+            &self.stats,
+            &mut self.health,
+            &mut self.modifiers,
+        );
+        if let Some(source) = source {
+            self.tell_healed(
+                (source, Inflictor::Ability(AbilityId::VOODOO_RESTORATION)),
+                entity,
+                healed.to_int(),
+                0,
+            );
+        }
     }
 
     /// Casts Maledict in a `200`-radius AoE (widened by AoE), affecting enemy real heroes only.

@@ -488,3 +488,24 @@ fn shuriken_range_scaling_track_preserves_invis_and_big_game_hunter_top3() {
         "Big Game Hunter must NOT award +20% on #4 net worth enemy hero"
     );
 }
+
+#[test]
+fn manual_jinada_waits_for_the_previous_attack_cycle() {
+    let mut f = bh_arena(120);
+    set_bh_skills(&mut f, 1, 0, 0, 0, 0);
+    let slot = bota_proto::AbilitySlot(slot_of(&f.world, f.hero, AbilityId::JINADA));
+    let target = Target::Unit(wire_id(f.foe));
+    f.order(0, Order::Attack { target });
+    for _ in 0..20 {
+        let events = f.world.step();
+        if events.iter().any(|event| matches!(
+            event, crate::game::Event::AttackLaunched { attacker, .. } if *attacker == wire_id(f.hero)
+        )) {
+            f.world.abilities.get_mut(f.hero).unwrap().slots[usize::from(slot.0)].level = 1;
+            assert!(!f.world.begin_ability(f.hero, slot, target));
+            assert_eq!(f.world.ability_state(f.hero, slot).unwrap().cooldown, 0);
+            return;
+        }
+    }
+    panic!("the normal attack did not launch");
+}

@@ -13,7 +13,7 @@ use crate::{AbilityDef, EffectDef, GoldRange, HeroDef, HitCount, UnitDef};
 pub const RATTLETRAP: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_RATTLETRAP, 560);
 
 /// Immobile Power Cog summoned in a ring around Clockwerk.
-pub const POWER_COG_UNIT: UnitDef = UnitDef {
+pub static POWER_COG_UNIT: UnitDef = UnitDef {
     kind: UnitKind::Ward,
     max_hp: 8,
     max_mana: 0,
@@ -82,13 +82,10 @@ const EFFECTS: &[EffectDef] = &[
         "modifier_rattletrap_rocket_flare_slow",
     ),
     buff(EffectId::OVERCLOCKING.0, "modifier_rattletrap_overclocking"),
-    EffectDef {
-        strong_dispellable: true,
-        ..debuff(
-            EffectId::OVERCLOCKING_DEBUFF.0,
-            "modifier_rattletrap_overclocking_debuff",
-        )
-    },
+    debuff(
+        EffectId::OVERCLOCKING_DEBUFF.0,
+        "modifier_rattletrap_overclocking_debuff",
+    ),
     fleeting(EffectId::JETPACK.0, "modifier_rattletrap_jetpack"),
     buff(EffectId::HOOKSHOT.0, "modifier_rattletrap_hookshot"),
     gathered(

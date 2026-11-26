@@ -397,7 +397,12 @@ impl World {
             Some(duration),
         );
         self.refresh_stats_of(caster);
-        self.set_death_pact_health(caster, before + Fixed::from_int(gain));
+        let new_hp = if self.has_effect(caster, Ef::ICE_BLAST) {
+            before
+        } else {
+            before + Fixed::from_int(gain)
+        };
+        self.set_death_pact_health(caster, new_hp);
     }
 
     pub(super) fn end_death_pact(&mut self, unit: Entity) {

@@ -533,30 +533,7 @@ impl World {
                 .get(by)
                 .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == Ef::FLESH_GOLEM))
         {
-            let lvl = usize::from(self.carried_level(by, Ab::FLESH_GOLEM).max(1) - 1).min(2);
-            let d = &UNDYING_FLESH_GOLEM;
-            if !self.is_debuff_immune(on) {
-                let slow = self.ab_int(by, d, "slow", lvl).abs();
-                let amp = self.ab_int(by, d, "damage_amp", lvl);
-                let dur = self.ab_ticks(by, d, "slow_duration", lvl);
-                let plague = Mk::StatMod {
-                    effect: Ef::FLESH_GOLEM_PLAGUE,
-                    dispel: CoreDispel::Basic,
-                    stackable: false,
-                    delta: StatDelta {
-                        move_speed_pct: -(slow as i16),
-                        incoming_damage_pct: amp as i16,
-                        ..StatDelta::ZERO
-                    },
-                    flags: ModFlags::NONE,
-                };
-                self.apply_ability_mod(on, plague, Some(by), Ab::FLESH_GOLEM, Some(dur));
-                self.refresh_stats_of(on);
-            }
-            if self.ab_int(by, d, "spawn_zombie_on_attack", lvl) > 0 {
-                let z_dur = self.ab_ticks(by, d, "zombie_duration", lvl).max(30);
-                self.spawn_zombie_for_target(by, on, z_dur, 1);
-            }
+            self.apply_flesh_golem_attack(by, on);
         }
 
         if self.is_tombstone_zombie(by) {
@@ -610,6 +587,33 @@ impl World {
                 self.apply_ability_mod(by, frenzy, Some(by), Ab::TOMBSTONE, Some(75));
                 self.refresh_stats_of(by);
             }
+        }
+    }
+
+    fn apply_flesh_golem_attack(&mut self, by: Entity, on: Entity) {
+        let lvl = usize::from(self.carried_level(by, Ab::FLESH_GOLEM).max(1) - 1).min(2);
+        let d = &UNDYING_FLESH_GOLEM;
+        if !self.is_debuff_immune(on) {
+            let slow = self.ab_int(by, d, "slow", lvl).abs();
+            let amp = self.ab_int(by, d, "damage_amp", lvl);
+            let dur = self.ab_ticks(by, d, "slow_duration", lvl);
+            let plague = Mk::StatMod {
+                effect: Ef::FLESH_GOLEM_PLAGUE,
+                dispel: CoreDispel::Basic,
+                stackable: false,
+                delta: StatDelta {
+                    move_speed_pct: -(slow as i16),
+                    incoming_damage_pct: amp as i16,
+                    ..StatDelta::ZERO
+                },
+                flags: ModFlags::NONE,
+            };
+            self.apply_ability_mod(on, plague, Some(by), Ab::FLESH_GOLEM, Some(dur));
+            self.refresh_stats_of(on);
+        }
+        if self.ab_int(by, d, "spawn_zombie_on_attack", lvl) > 0 {
+            let z_dur = self.ab_ticks(by, d, "zombie_duration", lvl).max(30);
+            self.spawn_zombie_for_target(by, on, z_dur, 1);
         }
     }
 

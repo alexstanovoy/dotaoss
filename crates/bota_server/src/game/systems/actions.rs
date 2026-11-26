@@ -8,9 +8,9 @@
 //! is aimed at is in reach.
 
 use bota_core::{
-    BEATS_PER_TICK, Behavior, ItemPotency, ModifierKind, Striker, Talent, ability_def,
-    attack_duration, attack_gain, beats, carried_pierces, cast_point_ms, cross, facing_gap,
-    facing_towards, item_def, kind_def, rules,
+    BEATS_PER_TICK, Behavior, ItemPotency, ModifierKind, Striker, Talent, ability_def, attack_gain,
+    beats, carried_pierces, cast_point_ms, cross, facing_gap, facing_towards, item_def, kind_def,
+    rules,
 };
 use bota_proto::UnitKind;
 use bota_proto::{
@@ -62,12 +62,11 @@ struct Timing {
     point: u32,
     backswing: u32,
     duration: u32,
-    attack: bool,
 }
 
 impl Timing {
     fn instant(self) -> bool {
-        !self.attack && self.point == 0 && self.backswing == 0 && self.duration == 0
+        self.point == 0 && self.backswing == 0 && self.duration == 0
     }
 }
 
@@ -153,11 +152,6 @@ impl World {
             }
             bota_proto::Target::None => None,
         }
-    }
-
-    fn is_arcane_orb_cast(&self, entity: Entity, pending: PendingCast) -> bool {
-        matches!(pending, PendingCast::Ability { slot, .. }
-            if self.ability_in(entity, slot) == bota_proto::AbilityId::ARCANE_ORB)
     }
 
     fn wave_ability_cast_range(
@@ -1171,22 +1165,12 @@ impl World {
                     && !oo_in_duel;
                 let interrupt_channel =
                     held || (self.taunted(entity) && !oo_in_duel) || self.hexed(entity);
-                let attack_cast = matches!(
-                    ab_id,
-                    AbilityId::GLAIVES_OF_WISDOM
-                        | AbilityId::ARCANE_ORB
-                        | AbilityId::SEARING_ARROWS
-                );
                 self.carry_cast_on(
                     entity,
                     &mut action,
                     phase,
-                    if attack_cast {
-                        if took { 0 } else { gain }
-                    } else {
-                        cast_gain
-                    },
-                    interrupt_channel || silenced || (attack_cast && self.disarmed(entity)),
+                    cast_gain,
+                    interrupt_channel || silenced,
                     interrupt_channel,
                 )
             }
@@ -1203,7 +1187,15 @@ impl World {
     }
 
     fn attack_gain_against(&self, entity: Entity, stats: &Stats) -> u32 {
-        let target = self.target.get(entity).map(|target| target.0);
+        let target = self
+            .action
+            .get(entity)
+            .filter(|action| action.orb.is_some())
+            .and_then(|action| match action.state {
+                ActionState::Attack { target, .. } => Some(target),
+                _ => None,
+            })
+            .or_else(|| self.target.get(entity).map(|target| target.0));
         let bonus_as = self.shadow_strike_attack_speed_bonus(entity, target)
             + target.map_or(0, |target| {
                 self.open_wounds_attack_speed_bonus(entity, target)
@@ -1292,10 +1284,13 @@ impl World {
                         && self.static_link_target(entity) != Some(target))
                     || ((action.orb.is_some() || self.jetpack_flying(entity))
                         && self.disarmed(entity))
+                    || action
+                        .orb
+                        .is_some_and(|slot| self.manual_orb_silenced(entity, slot))
                     || !self.still_worth_swinging_at(
                         entity,
                         target,
-                        self.swing_range(entity, target, stats),
+                        self.orb_swing_range(entity, target, stats, action.orb),
                     )
                 {
                     action.state = ActionState::Ready;
@@ -1398,6 +1393,15 @@ impl World {
         loop {
             match action.state {
                 ActionState::Ready => {
+                    if let Some((slot, pending)) = self.pending_manual_orb(entity) {
+                        if !held
+                            && self.start_manual_orb(entity, action, stats, slot, pending, carry)
+                        {
+                            carry = carry.saturating_sub(len);
+                            continue;
+                        }
+                        return;
+                    }
                     let attack_target = self
                         .target
                         .get(entity)
@@ -1408,29 +1412,14 @@ impl World {
                         && !self
                             .pending_cast(entity)
                             .is_some_and(|pending| self.is_tidebringer_cast(entity, pending))
-                        && !self.infernal_blade_pending(entity)
                         && !self.unleash_recovering(entity)
-                        && !self
-                            .pending_cast(entity)
-                            .is_some_and(|pending| self.is_arcane_orb_cast(entity, pending))
                         && !held
                         && !self.disarmed(entity)
                         && stats.damage > 0
-                        && (!self
-                            .pending_cast(entity)
-                            .is_some_and(|cast| self.is_chilling_touch_cast(entity, cast))
-                            || self.taunted(entity))
                         && let Some(on) = attack_target
                         && self.may_swing(entity, on, stats)
                     {
-                        action.state = ActionState::Attack {
-                            target: on,
-                            phase: ActionPhase::Before { progress: carry },
-                        };
-                        action.orb = None;
-                        self.end_mischief(entity);
-                        self.begin_attack_hooks(entity, on);
-                        action.attack_cooldown = len.saturating_sub(carry);
+                        self.start_swing(entity, action, on, None, len, carry);
                         carry = carry.saturating_sub(len);
                         continue;
                     }
@@ -1450,6 +1439,142 @@ impl World {
         }
     }
 
+    fn start_swing(
+        &mut self,
+        entity: Entity,
+        action: &mut Action,
+        target: Entity,
+        orb: Option<bota_proto::AbilitySlot>,
+        cycle: u32,
+        carry: u32,
+    ) {
+        action.state = ActionState::Attack {
+            target,
+            phase: ActionPhase::Before { progress: carry },
+        };
+        action.orb = orb;
+        action.attack_cooldown = cycle.saturating_sub(carry);
+        self.end_mischief(entity);
+        self.begin_attack_hooks(entity, target);
+    }
+
+    fn pending_manual_orb(&self, entity: Entity) -> Option<(bota_proto::AbilitySlot, PendingCast)> {
+        let pending @ PendingCast::Ability { slot, .. } = self.pending_cast(entity)? else {
+            return None;
+        };
+        self.has_attack_windup(entity, slot)
+            .then_some((slot, pending))
+    }
+
+    pub(crate) fn is_repeating_manual_orb(
+        &self,
+        entity: Entity,
+        slot: bota_proto::AbilitySlot,
+        target: bota_proto::Target,
+    ) -> bool {
+        self.action.get(entity).is_some_and(|action| {
+            action.orb == Some(slot)
+                && matches!(action.state, ActionState::Attack {
+                    target: on,
+                    phase: ActionPhase::Before { .. },
+                } if target == bota_proto::Target::Unit(wire_id(on)))
+        })
+    }
+
+    fn has_attack_windup(&self, entity: Entity, slot: bota_proto::AbilitySlot) -> bool {
+        ability_def(self.ability_in(entity, slot)).is_some_and(|def| def.attack_windup)
+    }
+
+    fn manual_orb_silenced(&self, entity: Entity, slot: bota_proto::AbilitySlot) -> bool {
+        self.silenced(entity)
+            && ability_def(self.ability_in(entity, slot)).is_none_or(|def| !def.cast_while_silenced)
+    }
+
+    fn start_manual_orb(
+        &mut self,
+        entity: Entity,
+        action: &mut Action,
+        stats: &Stats,
+        slot: bota_proto::AbilitySlot,
+        pending: PendingCast,
+        carry: u32,
+    ) -> bool {
+        if action.attack_cooldown > 0
+            || self.disarmed(entity)
+            || self.taunted(entity)
+            || self.unleash_recovering(entity)
+            || self.cast_out_of_reach(entity)
+            || !self.faces(entity, self.cast_spot(pending))
+        {
+            return false;
+        }
+        self.order_cast_off(entity);
+        let Some(on) = self.unit_aimed_at(pending.target()) else {
+            return false;
+        };
+        let Some(ability) = self.ability_state(entity, slot) else {
+            return false;
+        };
+        let Some(def) = ability_def(ability.id) else {
+            return false;
+        };
+        if self.cast_blocked(entity, ability, def).is_some()
+            || self.manual_orb_silenced(entity, slot)
+            || self.short_of_mana_for_cast(entity, ability)
+            || !self.worth_swinging_at(
+                entity,
+                on,
+                self.orb_swing_range(entity, on, stats, Some(slot)),
+            )
+        {
+            return false;
+        }
+        self.start_swing(
+            entity,
+            action,
+            on,
+            Some(slot),
+            beats(stats.attack_time),
+            carry,
+        );
+        true
+    }
+
+    fn release_swing(
+        &mut self,
+        entity: Entity,
+        action: &mut Action,
+        target: Entity,
+        stats: &Stats,
+    ) -> bool {
+        let Some(slot) = action.orb.take() else {
+            self.strike(entity, target, stats);
+            return true;
+        };
+        if self.ability_in(entity, slot) == AbilityId::IMPETUS {
+            let effect = self.release_impetus_attack(entity, slot, target);
+            self.strike_with_effect(entity, target, stats, effect, None);
+            return true;
+        }
+        // The windup already started the attack clock. Let the cast's release
+        // handler see a ready attack and keep the clock advanced by this swing.
+        self.action.insert(
+            entity,
+            Action {
+                attack_cooldown: 0,
+                ..*action
+            },
+        );
+        self.begin(
+            entity,
+            PendingCast::Ability {
+                slot,
+                target: bota_proto::Target::Unit(wire_id(target)),
+            },
+        )
+        .went()
+    }
+
     /// Moves a swing on to its next phase if it has come due, striking at
     /// the attack point. Answers whether it moved on.
     fn swing_due(
@@ -1466,14 +1591,10 @@ impl World {
                 let Some(over) = cross(progress, beats(point)) else {
                     return false;
                 };
-                let effect = action
-                    .orb
-                    .take()
-                    .and_then(|slot| self.release_impetus_attack(entity, slot, target));
-                if let Some(effect) = effect {
-                    self.strike_with_effect(entity, target, stats, Some(effect), None);
-                } else {
-                    self.strike(entity, target, stats);
+                if !self.release_swing(entity, action, target, stats) {
+                    action.state = ActionState::Ready;
+                    action.attack_cooldown = 0;
+                    return false;
                 }
                 action.state = ActionState::Attack {
                     target,
@@ -1511,49 +1632,16 @@ impl World {
                 let Some(over) = cross(progress, beats(timing.point)) else {
                     return false;
                 };
-                let orb = self.is_arcane_orb_cast(entity, what);
-                if orb {
-                    // The cast reads and updates the attack clock at release.
-                    self.action.insert(entity, *action);
-                }
-                let outcome = self.begin(entity, what);
-                if orb
-                    && outcome == super::cast::CastOutcome::Applied
-                    && let Some(cast_action) = self.action.get(entity)
-                {
-                    action.attack_cooldown = cast_action.attack_cooldown;
-                }
-                action.state = match outcome {
+                action.state = match self.begin(entity, what) {
                     super::cast::CastOutcome::Applied if self.is_infesting(entity) => {
                         action.state = ActionState::Ready;
                         return false;
                     }
-                    super::cast::CastOutcome::Applied if self.is_searing_order(entity, what) => {
-                        let stats = self.stats.get(entity).expect("swinging unit has stats");
-                        action.attack_cooldown = beats(stats.attack_time)
-                            .saturating_sub(beats(stats.attack_point).saturating_add(over));
-                        let target = self
-                            .unit_aimed_at(what.target())
-                            .expect("orb launched at a unit");
-                        ActionState::Attack {
-                            target,
-                            phase: ActionPhase::After { progress: over },
-                        }
-                    }
                     super::cast::CastOutcome::Applied => {
-                        if (self.is_chilling_touch_cast(entity, what)
-                            || self.is_tidebringer_cast(entity, what)
-                            || matches!(what, PendingCast::Ability { slot, .. }
-                                if self.ability_in(entity, slot) == AbilityId::INFERNAL_BLADE))
+                        if self.is_tidebringer_cast(entity, what)
                             && let Some(launched) = self.action.get(entity)
                         {
                             action.attack_cooldown = launched.attack_cooldown;
-                        }
-                        if timing.attack
-                            && let Some(stats) = self.stats.get(entity)
-                        {
-                            action.attack_cooldown =
-                                beats(stats.attack_time).saturating_sub(progress);
                         }
                         cast_state(what, ActionPhase::During { progress: over })
                     }
@@ -1585,14 +1673,6 @@ impl World {
         true
     }
 
-    fn is_chilling_touch_cast(&self, entity: Entity, what: PendingCast) -> bool {
-        matches!(
-            what,
-            PendingCast::Ability { slot, .. }
-                if self.ability_in(entity, slot) == bota_proto::AbilityId::CHILLING_TOUCH
-        )
-    }
-
     pub(super) fn attack_ready(&self, entity: Entity) -> bool {
         self.action
             .get(entity)
@@ -1620,13 +1700,16 @@ impl World {
         // gets here with one: the damage step buries the dead and their
         // orders go with them. This keeps any other path that leaves a dead
         // caster with a cast pending from casting it.
-        if !self.alive(entity) {
+        if !self.alive(entity) || self.pending_refuses_immune_target(entity, pending) {
             self.order_cast_off(entity);
             return false;
         }
         let spot = self.cast_spot(entity, pending);
         if pending.target() != bota_proto::Target::None && spot.is_none() {
             self.order_cast_off(entity);
+            return false;
+        }
+        if self.pending_manual_orb(entity).is_some() {
             return false;
         }
         let oo_in_duel = matches!(
@@ -1639,36 +1722,12 @@ impl World {
             PendingCast::Ability { slot, .. }
                 if self.can_smash_while_petrified(entity, self.ability_in(entity, slot))
         );
-        let burning_spear_wait = matches!(
-            pending,
-            PendingCast::Ability { slot, .. }
-                if self.ability_in(entity, slot) == bota_proto::AbilityId::BURNING_SPEAR
-        ) && self
-            .action
-            .get(entity)
-            .is_some_and(|a| a.attack_cooldown > 0);
         if self.cast_out_of_reach(entity)
-            || burning_spear_wait
             || (self.is_tidebringer_cast(entity, pending) && !self.attack_ready(entity))
-            || (self.is_chilling_touch_cast(entity, pending) && !self.attack_ready(entity))
-            || (self.infernal_blade_pending(entity)
-                && self
-                    .action
-                    .get(entity)
-                    .is_some_and(|a| a.attack_cooldown != 0))
             || (self.held(entity) && !self_smash)
             || self.feared(entity)
             || (self.taunted(entity) && !oo_in_duel)
         {
-            return false;
-        }
-        if matches!(pending, PendingCast::Ability { slot, .. }
-            if self.ability_in(entity, slot) == AbilityId::IMPETUS)
-        {
-            if self.faces(entity, spot) && self.impetus_attack_ready(entity) {
-                self.order_cast_off(entity);
-                return self.begin(entity, pending).went();
-            }
             return false;
         }
         let Some(timing) = self.timing_of(entity, pending) else {
@@ -1689,37 +1748,6 @@ impl World {
             && !ignore_cast_angle
             && !self.ignores_cast_angle(entity, pending)
             && !self.faces(entity, spot)
-        {
-            return false;
-        }
-        if timing.attack
-            && (self.disarmed(entity)
-                || self.action.get(entity).is_some_and(|action| {
-                    action.attack_cooldown > 0
-                        && !matches!(
-                            action.state,
-                            ActionState::Attack {
-                                phase: ActionPhase::Before { .. },
-                                ..
-                            }
-                        )
-                }))
-        {
-            return false;
-        }
-        if self.is_arcane_orb_cast(entity, pending)
-            && self
-                .action
-                .get(entity)
-                .is_some_and(|action| action.attack_cooldown > 0)
-        {
-            return false;
-        }
-        if self.is_searing_order(entity, pending)
-            && self
-                .action
-                .get(entity)
-                .is_some_and(|action| action.attack_cooldown > 0)
         {
             return false;
         }
@@ -1749,11 +1777,6 @@ impl World {
             entity,
             cast_state(pending, ActionPhase::Before { progress: 0 }),
         );
-    }
-
-    fn infernal_blade_pending(&self, entity: Entity) -> bool {
-        matches!(self.pending_cast(entity), Some(PendingCast::Ability { slot, .. })
-            if self.ability_in(entity, slot) == AbilityId::INFERNAL_BLADE)
     }
 
     /// Whether an entity looks at a spot within the angle a swing or a cast
@@ -1854,8 +1877,8 @@ impl World {
             }
         };
         let manual_orb = matches!(what, PendingCast::Ability { slot, .. }
-            if self.ability_in(entity, slot) == AbilityId::IMPETUS);
-        if went.went() && !lets_out && !manual_orb && !self.is_searing_order(entity, what) {
+            if self.has_attack_windup(entity, slot));
+        if went.went() && !lets_out && !manual_orb {
             match what {
                 PendingCast::Ability { slot, .. } => match self.ability_in(entity, slot) {
                     AbilityId::MELD => {}
@@ -1913,59 +1936,17 @@ impl World {
 
     /// How long a cast holds the body. Absent when the slot holds nothing.
     fn timing_of(&self, entity: Entity, what: PendingCast) -> Option<Timing> {
-        if self.is_chilling_touch_cast(entity, what) {
-            let stats = self.stats.get(entity)?;
-            let bonus =
-                self.shadow_strike_attack_speed_bonus(entity, self.unit_aimed_at(what.target()));
-            return Some(Timing {
-                point: attack_duration(
-                    stats.attack_point,
-                    stats.attack_speed + Fixed::from_int(bonus),
-                ),
-                backswing: 0,
-                duration: 0,
-                attack: false,
-            });
-        }
         if self.is_tidebringer_cast(entity, what) {
             return Some(Timing {
                 point: self.stats.get(entity)?.attack_point,
                 backswing: 0,
                 duration: 0,
-                attack: false,
-            });
-        }
-        if self.is_searing_order(entity, what) {
-            let stats = self.stats.get(entity)?;
-            return Some(Timing {
-                point: stats.attack_point,
-                backswing: stats.attack_backswing,
-                duration: 0,
-                attack: true,
             });
         }
         let (point, backswing, duration) = match what {
             PendingCast::Ability { slot, target } => {
                 let id = self.ability_in(entity, slot);
                 let def = ability_def(id)?;
-                if id == bota_proto::AbilityId::GLAIVES_OF_WISDOM {
-                    let stats = self.stats.get(entity)?;
-                    return Some(Timing {
-                        point: stats.attack_point,
-                        backswing: stats.attack_backswing,
-                        duration: 0,
-                        attack: true,
-                    });
-                }
-                if id == AbilityId::INFERNAL_BLADE {
-                    let stats = self.stats.get(entity)?;
-                    return Some(Timing {
-                        point: bota_core::attack_duration(stats.attack_point, stats.attack_speed),
-                        backswing: 0,
-                        duration: 0,
-                        attack: false,
-                    });
-                }
                 let level = self
                     .abilities
                     .get(entity)
@@ -1981,23 +1962,11 @@ impl World {
                 } else {
                     base
                 };
-                let point = if id == bota_proto::AbilityId::BURNING_SPEAR {
-                    self.stats.get(entity).map_or(def.point, |s| {
-                        let as_int = s.attack_speed.to_int().max(20);
-                        (i64::from(s.attack_point) * 100 / i64::from(as_int)) as u32
-                    })
-                } else {
-                    self.base_ability_cast_point(entity, id, def.point)
-                };
-                if id == bota_proto::AbilityId::ARCANE_ORB {
-                    return Some(Timing {
-                        point,
-                        backswing: 0,
-                        duration: 0,
-                        attack: false,
-                    });
-                }
-                (point, def.backswing, duration)
+                (
+                    self.base_ability_cast_point(entity, id, def.point),
+                    def.backswing,
+                    duration,
+                )
             }
             PendingCast::Item { slot, target } => {
                 let def = self.item_def_in(entity, usize::from(slot.0))?;
@@ -2013,7 +1982,6 @@ impl World {
             point: self.cast_point_of(entity, point),
             backswing: self.cast_sped(entity, backswing),
             duration,
-            attack: false,
         })
     }
 
@@ -2031,11 +1999,6 @@ impl World {
         } else {
             base
         }
-    }
-
-    fn is_searing_order(&self, entity: Entity, what: PendingCast) -> bool {
-        matches!(what, PendingCast::Ability { slot, .. }
-            if self.ability_in(entity, slot) == bota_proto::AbilityId::SEARING_ARROWS)
     }
 
     fn channel_duration(
@@ -2213,12 +2176,12 @@ impl World {
         true
     }
 
-    /// Launches a manual-cast orb attack carrying `effect` (e.g. Viper's Poison Attack).
     /// Full attack cycle length in beats for `unit` (used by manual orb attack modifiers).
     pub(crate) fn attack_cycle_beats(&self, unit: Entity) -> u32 {
         self.stats.get(unit).map_or(0, |s| beats(s.attack_time))
     }
 
+    /// Releases an orb attack after its windup, or as part of a forced attack.
     pub(crate) fn launch_orb_attack(&mut self, attacker: Entity, on: Entity, effect: HitEffect) {
         let Some(stats) = self.stats.get(attacker).copied() else {
             return;
@@ -2997,6 +2960,25 @@ impl World {
         }
     }
 
+    fn orb_swing_range(
+        &self,
+        attacker: Entity,
+        target: Entity,
+        stats: &Stats,
+        orb: Option<bota_proto::AbilitySlot>,
+    ) -> Fixed {
+        let reach = self.swing_range(attacker, target, stats);
+        orb.map_or(reach, |slot| {
+            reach.max(rules::units(self.cast_reach(
+                attacker,
+                PendingCast::Ability {
+                    slot,
+                    target: bota_proto::Target::Unit(wire_id(target)),
+                },
+            )))
+        })
+    }
+
     /// Whether a swing already under way is still worth finishing.
     ///
     /// The same three things a swing begins on, less the angle, and with the
@@ -3013,16 +2995,6 @@ impl World {
     pub(super) fn begin_attack_hooks(&mut self, attacker: Entity, target: Entity) {
         self.rouse_by_swing(attacker, target);
         self.on_attack_start_enchantress(attacker, target);
-    }
-
-    fn impetus_attack_ready(&self, entity: Entity) -> bool {
-        self.action.get(entity).is_some_and(|a| {
-            a.attack_cooldown == 0
-                && !matches!(
-                    a.state,
-                    ActionState::CastAbility { .. } | ActionState::UseItem { .. }
-                )
-        }) && !self.disarmed(entity)
     }
 
     /// Whether the target is standing, seen by the attacker's side, open to

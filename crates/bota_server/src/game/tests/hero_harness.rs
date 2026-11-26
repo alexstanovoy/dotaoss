@@ -262,6 +262,78 @@ pub(crate) fn hero_arena(hero: HeroId, enemy_offset: i32) -> (World, Entity, Ent
     (f.world, f.hero, f.foe)
 }
 
+pub(super) fn assert_manual_orb_matches_attack_cycle(hero: HeroId, first_launch_tick: u32) {
+    use crate::game::UnitOrder;
+
+    let mut fixture = HeroTestFixture::new(hero, 400);
+    fixture.world.set_order(fixture.foe, UnitOrder::Stand);
+    fixture.world.abilities.get_mut(fixture.hero).unwrap().slots[0].level = 1;
+    let target = Target::Unit(wire_id(fixture.foe));
+    let cast = Command {
+        slot: SlotId(0),
+        unit: None,
+        queue: false,
+        seq: 0,
+        order: Order::Cast {
+            slot: AbilitySlot(0),
+            target,
+        },
+    };
+    let attack = Command {
+        order: Order::Attack { target },
+        ..cast
+    };
+    let stats = fixture.world.stats.get(fixture.hero).unwrap();
+    let interval = bota_core::attack_duration(stats.attack_time, stats.attack_speed);
+    let interval_ticks = (interval * rules::TICKS_PER_SECOND).div_ceil(1000);
+    let mut control = fixture.world.clone();
+    let mut volley = fixture.world.clone();
+    let launched = |event: &Event| {
+        matches!(event, Event::AttackLaunched { attacker, target, .. }
+            if *attacker == wire_id(fixture.hero) && *target == wire_id(fixture.foe))
+    };
+    let orb_launched = |world: &mut World, orders: &[Command]| {
+        world.advance_trusted(orders).iter().any(launched)
+            && world.projectile.iter().any(|(_, shot)| {
+                shot.source == Some(fixture.hero)
+                    && shot.target == fixture.foe
+                    && matches!(
+                        shot.effect,
+                        crate::game::HitEffect::FrostArrows { .. }
+                            | crate::game::HitEffect::PoisonAttack { .. }
+                    )
+            })
+    };
+    let mut manual_ticks = Vec::new();
+    let mut attack_ticks = Vec::new();
+    let mut volley_ticks = Vec::new();
+    for tick in 1..=interval_ticks * 3 {
+        if orb_launched(&mut fixture.world, &[cast]) {
+            manual_ticks.push(tick);
+        }
+        let orders = if tick <= 10 {
+            std::slice::from_ref(&cast)
+        } else {
+            &[]
+        };
+        if orb_launched(&mut volley, orders) {
+            volley_ticks.push(tick);
+        }
+        let orders = if tick == 1 {
+            std::slice::from_ref(&attack)
+        } else {
+            &[]
+        };
+        if control.advance_trusted(orders).iter().any(launched) {
+            attack_ticks.push(tick);
+        }
+    }
+    assert!(manual_ticks.len() >= 2, "{manual_ticks:?}");
+    assert_eq!(manual_ticks.first(), Some(&first_launch_tick));
+    assert_eq!(manual_ticks, attack_ticks);
+    assert_eq!(volley_ticks, attack_ticks[..2]);
+}
+
 pub(crate) fn order_for(world: &mut World, slot: u8, order: Order) {
     world.advance_trusted(&[Command {
         slot: SlotId(slot),

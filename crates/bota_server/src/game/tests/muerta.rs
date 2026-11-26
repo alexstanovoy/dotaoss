@@ -443,3 +443,34 @@ fn dead_shot_l10_range_tree_ricochet_lotus_level_and_dormant_bkb() {
         "Reflected Level 4 Dead Shot must preserve L4 fear duration (~38 ticks), got {fear_ticks}"
     );
 }
+
+#[test]
+fn supernatural_stacks_survive_death_and_aegis() {
+    for aegis in [false, true] {
+        let mut f = muerta_arena(200);
+        let enemy = f.spawn_seated(2, Team::Dire, HeroId::PUDGE, (0, 300));
+        f.world.push_hit(
+            Some(f.hero),
+            f.foe,
+            10_000,
+            bota_proto::DamageKind::Pure,
+            None,
+        );
+        f.step(1);
+        assert!(f.has_effect(f.hero, EffectId::SUPERNATURAL_STACKS));
+        if aegis {
+            super::support::hand_item(&mut f.world, f.hero, ItemId::AEGIS, 1);
+        }
+        f.world.push_hit(
+            Some(enemy),
+            f.hero,
+            10_000,
+            bota_proto::DamageKind::Pure,
+            None,
+        );
+        f.step(1);
+        assert!(!f.world.alive(f.hero));
+        assert_eq!(f.world.seats[0].reincarnating_at.is_some(), aegis);
+        assert!(f.has_effect(f.hero, EffectId::SUPERNATURAL_STACKS));
+    }
+}

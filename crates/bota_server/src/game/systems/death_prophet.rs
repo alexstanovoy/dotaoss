@@ -33,21 +33,10 @@ impl World {
         target: Target,
     ) -> Option<CooldownAdjust> {
         let ab = Ab::CRYPT_SWARM;
-        if lvl > r::CRYPT_SWARM_MANA.len() || !self.alive(c) {
+        if lvl >= r::CRYPT_SWARM_MANA.len() {
             return None;
         }
-        let (from, side) = (self.pos(c)?, *self.team.get(c)?);
-        let spot = match target {
-            Target::Pos(p) => p,
-            Target::Unit(_) => {
-                let (on, false) = self.resolve_ability_unit_target(c, ab, target, None, true)?
-                else {
-                    return None;
-                };
-                self.pos(on)?
-            }
-            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return None,
-        };
+        let (from, spot, side) = self.validate_point_cast(c, ab, target, None)?;
         let sc = self.dp_int(c, r::CRYPT_SWARM_CHARGES_VALUE, lvl) as u8;
         let cd = if sc > 0 {
             let (l, r) = self.dp_spend(c, ab, sc, (r::CRYPT_SWARM_RESTORE_VALUE, lvl))?;
@@ -103,13 +92,7 @@ impl World {
 
     /// Casts Silence: launches a point-targeted projectile (`1750` u/s) that silences in AoE.
     pub(crate) fn cast_silence(&mut self, c: Entity, lvl: usize, target: Target) -> bool {
-        let Target::Pos(spot) = target else {
-            return false;
-        };
-        if lvl > r::DP_SILENCE_DURATION_TICKS.len() || !self.alive(c) {
-            return false;
-        }
-        let (Some(pos), Some(team)) = (self.pos(c), self.team.get(c).copied()) else {
+        let Some((pos, spot, team)) = self.validate_point_cast(c, Ab::SILENCE, target, None) else {
             return false;
         };
         let rad = self.dp_int(c, r::DP_SILENCE_RADIUS_VALUE, lvl);

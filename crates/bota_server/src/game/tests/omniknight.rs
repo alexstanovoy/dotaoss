@@ -215,7 +215,13 @@ fn hammer_of_purity_pure_damage_slow_heal_break_and_talents() {
     let self_hp_before = f.hp(f.hero).to_int();
     let e_slot = slot_of(&f.world, f.hero, AbilityId::HAMMER_OF_PURITY);
     f.cast(0, e_slot, Target::Unit(wire_id(f.foe)));
-    f.step(5);
+    assert_eq!(super::support::swinging(&f.world, f.hero), Some(f.foe));
+    for _ in 0..20 {
+        if f.world.has_effect(f.hero, EffectId::HAMMER_OF_PURITY_HEAL) {
+            break;
+        }
+        f.step(1);
+    }
 
     assert!(
         hp_before - f.hp(f.foe).to_int() >= 200,
@@ -316,7 +322,7 @@ fn degen_aura_scales_with_level_respects_break_bkb_and_l20r_radius() {
 }
 
 #[test]
-fn guardian_angel_physical_immunity_scepter_global_and_l15l_cd_and_reset() {
+fn guardian_angel_physical_immunity_scepter_global_and_l15l_cooldown() {
     let mut f = omni_arena(300);
     f.world.cheats = true;
     set_omni_skills(&mut f, 18, 4, 0, 0, 3);
@@ -369,6 +375,22 @@ fn guardian_angel_physical_immunity_scepter_global_and_l15l_cd_and_reset() {
     );
 
     // Physical damage passes by (0 damage); Magical damage still lands!
+    check_guardian_angel_damage(&mut f);
+
+    // With Scepter: global reach + +50% heal/regen amp!
+    grant_scepter(&mut f.world, f.hero);
+    f.step(2);
+    assert!(
+        f.world.has_effect(far_ally, EffectId::GUARDIAN_ANGEL),
+        "Scepter Guardian Angel must protect allies globally"
+    );
+    assert!(
+        stats_of(&f.world, f.hero).restoration_bp > 10_000,
+        "Scepter Guardian Angel must grant +50% heal/regen amp"
+    );
+}
+
+fn check_guardian_angel_damage(f: &mut HeroTestFixture) {
     let hp_before_phys = f.hp(f.hero).to_int();
     f.world.hits.push_back(Hit::spell(
         Some(f.foe),
@@ -397,24 +419,19 @@ fn guardian_angel_physical_immunity_scepter_global_and_l15l_cd_and_reset() {
         f.hp(f.hero).to_int() < hp_before_phys,
         "Guardian Angel must NOT block Magical damage"
     );
+}
 
-    // With Scepter: global reach + +50% heal/regen amp!
-    grant_scepter(&mut f.world, f.hero);
-    f.step(2);
-    assert!(
-        f.world.has_effect(far_ally, EffectId::GUARDIAN_ANGEL),
-        "Scepter Guardian Angel must protect allies globally"
-    );
-    assert!(
-        stats_of(&f.world, f.hero).restoration_bp > 10_000,
-        "Scepter Guardian Angel must grant +50% heal/regen amp"
-    );
-
-    // ResetHero tears down pending Shard Purification recast.
+#[test]
+fn resetting_omniknight_clears_the_pending_shard_purification() {
+    let mut f = omni_arena(400);
+    f.world.cheats = true;
+    set_omni_skills(&mut f, 7, 4, 0, 0, 0);
     grant_shard(&mut f.world, f.hero);
-    let q_slot = slot_of(&f.world, f.hero, AbilityId::PURIFICATION);
-    f.cast(0, q_slot, Target::Unit(wire_id(f.hero)));
-    f.step(8);
+    let q_slot = AbilitySlot(slot_of(&f.world, f.hero, AbilityId::PURIFICATION));
+    assert!(
+        f.world
+            .begin_ability(f.hero, q_slot, Target::Unit(wire_id(f.hero)))
+    );
     assert!(!f.world.omniknight.pending_purifications.is_empty());
     f.order(
         0,
@@ -476,7 +493,7 @@ fn omniknight_projected_view_slot_indices_learn_and_cast_guardian_angel() {
 }
 
 #[test]
-fn hammer_of_purity_obeys_attack_cd_miss_safety_and_white_damage_scaling() {
+fn hammer_of_purity_obeys_attack_cooldown_and_cannot_proc_on_miss() {
     // 1. Obeys attack cooldown: cannot double-cast on the same tick.
     let mut f = omni_arena(150);
     set_omni_skills(&mut f, 10, 0, 0, 4, 0);
@@ -532,13 +549,15 @@ fn hammer_of_purity_obeys_attack_cd_miss_safety_and_white_damage_scaling() {
             .has_effect(f2.hero, EffectId::HAMMER_OF_PURITY_HEAL),
         "missed Hammer of Purity swing must not grant heal"
     );
+}
 
-    // 3. White-damage-only scaling: green bonus damage (+200) must NOT increase Pure damage!
-    let mut f3 = omni_arena(150);
-    set_omni_skills(&mut f3, 10, 0, 0, 4, 0);
-    f3.set_level_and_skills(f3.foe, 20, [0, 0, 0, 0]);
-    f3.world.put_modifier(
-        f3.hero,
+#[test]
+fn hammer_of_purity_pure_damage_scales_with_white_damage_only() {
+    let mut f = omni_arena(150);
+    set_omni_skills(&mut f, 10, 0, 0, 4, 0);
+    f.world.set_order(f.foe, crate::game::UnitOrder::Stand);
+    f.world.put_modifier(
+        f.hero,
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::OVERWHELMING_ODDS,
@@ -555,31 +574,26 @@ fn hammer_of_purity_obeys_attack_cd_miss_safety_and_white_damage_scaling() {
             Some(300),
         ),
     );
-    // Make foe physically immune so ONLY Hammer of Purity's Pure damage registers!
-    f3.world.put_modifier(
-        f3.foe,
-        Modifier::new(
-            ModifierKind::StatMod {
-                effect: EffectId::GUARDIAN_ANGEL,
-                dispel: Dispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::PHYSICAL_IMMUNE,
-            },
-            None,
-            None,
-            Some(300),
-        ),
+    f.world.refresh_stats();
+    let slot = AbilitySlot(slot_of(&f.world, f.hero, AbilityId::HAMMER_OF_PURITY));
+    assert!(
+        f.world
+            .begin_ability(f.hero, slot, Target::Unit(wire_id(f.foe)))
     );
-    f3.world.refresh_stats();
-    let foe_hp_before = f3.hp(f3.foe).to_int();
-    f3.world.on_attack_landed_omniknight(
-        f3.hero,
-        f3.foe,
-        crate::game::HitEffect::HammerOfPurity { level: 3 },
-    );
-    f3.step(1);
-    let pure_dealt = foe_hp_before - f3.hp(f3.foe).to_int();
+    let pure_dealt = f
+        .world
+        .step()
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                amount,
+                target,
+                inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::HAMMER_OF_PURITY)),
+                ..
+            } if target == wire_id(f.foe) => Some(amount),
+            _ => None,
+        })
+        .sum::<i32>();
     // L10 Omni white dmg = 31 + 22 + 9*3.1 = 80 -> Pure = 90 + 80*85% = 158.
     // If green +200 were included, Pure would be 90 + 280*85% = 328!
     assert!(

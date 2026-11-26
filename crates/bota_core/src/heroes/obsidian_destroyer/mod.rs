@@ -15,7 +15,8 @@ pub const OBSIDIAN_DESTROYER: UnitDef =
 
 pub const ARCANE_ORB: AbilityDef =
     ability_from_data(AbilityId::ARCANE_ORB, &data::OBSIDIAN_DESTROYER_ARCANE_ORB)
-        .with_procs_magic_stick(false);
+        .with_procs_magic_stick(false)
+        .with_attack_windup();
 
 pub const ASTRAL_IMPRISONMENT: AbilityDef = ability_from_data(
     AbilityId::ASTRAL_IMPRISONMENT,

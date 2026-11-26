@@ -64,7 +64,8 @@ pub const SHUKUCHI: AbilityDef = ability_from_data(AbilityId::SHUKUCHI, &data::W
     .with_ignores_channel(true);
 
 pub const GEMINATE_ATTACK: AbilityDef =
-    ability_from_data(AbilityId::GEMINATE_ATTACK, &data::WEAVER_GEMINATE_ATTACK);
+    ability_from_data(AbilityId::GEMINATE_ATTACK, &data::WEAVER_GEMINATE_ATTACK)
+        .with_attack_windup();
 
 pub const TIME_LAPSE_ALLY: AbilityDef =
     ability_from_data(AbilityId::TIME_LAPSE_ALLY, &data::WEAVER_TIME_LAPSE_ALLY)

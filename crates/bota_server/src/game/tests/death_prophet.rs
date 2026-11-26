@@ -601,3 +601,47 @@ fn witchcraft_attack_spirit_travels_at_1300_and_is_disjointable() {
         "outbound Witchcraft attack-spirit must be disjointable"
     );
 }
+
+#[test]
+fn death_prophet_silence_requires_cast_range_at_release() {
+    use super::hero_harness::HeroTestFixture;
+    use bota_proto::{AbilityId, AbilitySlot, HeroId, Target, Vec2};
+
+    let mut f = HeroTestFixture::new(HeroId::DEATH_PROPHET, 1600);
+    let book = f.world.abilities.get_mut(f.hero).unwrap();
+    let slot = book
+        .slots
+        .iter()
+        .position(|held| held.id == AbilityId::SILENCE)
+        .unwrap();
+    book.slots[slot].level = 1;
+    let slot = AbilitySlot(slot as u8);
+    let mana = f.world.mana.get(f.hero).unwrap().mana;
+    let aim = |distance| Target::Pos(f.mid + Vec2::from_ints(distance, 0));
+    assert!(!f.world.begin_ability(f.hero, slot, aim(4000)));
+    assert_eq!(f.world.mana.get(f.hero).unwrap().mana, mana);
+    assert_eq!(f.world.ability_state(f.hero, slot).unwrap().cooldown, 0);
+    assert!(f.world.begin_ability(f.hero, slot, aim(300)));
+}
+
+#[test]
+fn crypt_swarm_requires_cast_range_at_release() {
+    use super::hero_harness::HeroTestFixture;
+    use bota_proto::{AbilityId, AbilitySlot, HeroId, Target, Vec2};
+
+    let mut f = HeroTestFixture::new(HeroId::DEATH_PROPHET, 1600);
+    let book = f.world.abilities.get_mut(f.hero).unwrap();
+    let slot = book
+        .slots
+        .iter()
+        .position(|held| held.id == AbilityId::CRYPT_SWARM)
+        .unwrap();
+    book.slots[slot].level = 1;
+    let slot = AbilitySlot(slot as u8);
+    let mana = f.world.mana.get(f.hero).unwrap().mana;
+    let aim = |distance| Target::Pos(f.mid + Vec2::from_ints(distance, 0));
+    assert!(!f.world.begin_ability(f.hero, slot, aim(4000)));
+    assert_eq!(f.world.mana.get(f.hero).unwrap().mana, mana);
+    assert_eq!(f.world.ability_state(f.hero, slot).unwrap().cooldown, 0);
+    assert!(f.world.begin_ability(f.hero, slot, aim(300)));
+}

@@ -454,3 +454,25 @@ fn rocket_flare_requires_room_for_the_whole_overclocked_volley() {
     assert!(f.world.cast_rocket_flare(f.hero, 0, target).is_some());
     assert_eq!(f.world.rattletrap.rockets.len(), MAX_ROCKET_FLARES);
 }
+
+#[test]
+fn overclocking_recovery_survives_strong_dispel() {
+    let mut f = HeroTestFixture::new(HeroId::RATTLETRAP, 1500);
+    grant_scepter(&mut f.world, f.hero);
+    f.step(2);
+    f.cast(0, 3, Target::None);
+    assert!(f.has_effect(f.hero, Ef::OVERCLOCKING));
+    for _ in 0..1000 {
+        if f.has_effect(f.hero, Ef::OVERCLOCKING_DEBUFF) {
+            break;
+        }
+        f.step(1);
+    }
+    assert!(f.has_effect(f.hero, Ef::OVERCLOCKING_DEBUFF));
+    f.world.dispel(
+        f.hero,
+        crate::game::Dispel::Debuffs,
+        crate::game::DispelPower::Strong,
+    );
+    assert!(f.has_effect(f.hero, Ef::OVERCLOCKING_DEBUFF));
+}

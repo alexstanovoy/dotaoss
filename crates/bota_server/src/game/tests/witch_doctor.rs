@@ -782,3 +782,49 @@ fn voodoo_restoration_lingers_half_second_healing_after_toggle_off_without_extra
         retoggle_heal.to_int(),
     );
 }
+
+#[test]
+fn voodoo_restoration_cannot_heal_through_ice_blast() {
+    let mut f = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 1000);
+    set_wd_skills(&mut f, 7, [0, 4, 0, 0]);
+    let hp = Fixed::from_int(250);
+    f.world.health.get_mut(f.hero).unwrap().hp = hp;
+    f.world.apply_ability_mod(
+        f.hero,
+        ModifierKind::IceBlast {
+            dps: 0,
+            kill_pct: 12,
+            since: 0,
+            damage_amp_bp: 10_000,
+        },
+        Some(f.foe),
+        bota_proto::AbilityId::ICE_BLAST,
+        Some(300),
+    );
+    f.cast(0, W_VOODOO, Target::None);
+    f.step(30);
+    assert!(f.world.is_voodoo_restoration_on(f.hero));
+    assert_eq!(f.hp(f.hero), hp);
+}
+
+#[test]
+fn voodoo_restoration_emits_healing_with_the_casters_identity() {
+    let mut f = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 1000);
+    set_wd_skills(&mut f, 7, [0, 4, 0, 0]);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::PUDGE, (150, 0));
+    f.world.health.get_mut(ally).unwrap().hp = Fixed::from_int(250);
+    f.cast(0, W_VOODOO, Target::None);
+    let healed = (0..30).any(|_| {
+        let events = f.world.advance_trusted(&[]);
+        events.iter().any(|event| {
+            matches!(
+                event.kind(),
+                EventKind::Healed {
+                    source: Some(source), target, amount: 16,
+                    inflictor: Some(Inflictor::Ability(AbilityId::VOODOO_RESTORATION)), ..
+                } if source == wire_id(f.hero) && target == wire_id(ally)
+            )
+        })
+    });
+    assert!(healed);
+}

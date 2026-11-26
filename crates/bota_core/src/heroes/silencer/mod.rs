@@ -19,7 +19,8 @@ pub const ARCANE_CURSE: AbilityDef =
 pub const GLAIVES_OF_WISDOM: AbilityDef = ability_from_data(
     AbilityId::GLAIVES_OF_WISDOM,
     &data::SILENCER_GLAIVES_OF_WISDOM,
-);
+)
+.with_attack_windup();
 
 pub const LAST_WORD: AbilityDef =
     ability_from_data(AbilityId::LAST_WORD, &data::SILENCER_LAST_WORD)

@@ -249,6 +249,16 @@ impl World {
         seq: u32,
         events: &mut Vec<Event>,
     ) {
+        if let Order::Cast { slot, target } = order {
+            let pending = PendingCast::Ability { slot, target };
+            if self.pending_refuses_immune_target(unit, pending) {
+                return;
+            }
+            if self.is_repeating_manual_orb(unit, slot, target) {
+                self.order_cast(unit, pending);
+                return;
+            }
+        }
         let active_command = matches!(
             order,
             Order::Move { .. }
@@ -1239,6 +1249,9 @@ impl World {
                 };
             }
             let mark = self.seen_by(seat, *target)?;
+            if self.refuses_immune_target(def, Target::Unit(*target)) {
+                return Err(RejectReason::WrongTargetKind);
+            }
             if !self.marci_unit_target_allowed(unit, ability.id, mark) {
                 return Err(RejectReason::WrongTargetKind);
             }

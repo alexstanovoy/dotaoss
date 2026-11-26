@@ -14,7 +14,7 @@ use crate::{AbilityDef, EffectDef, GoldRange, HeroDef, HitCount, UnitDef};
 pub const UNDYING: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_UNDYING, 300);
 
 /// Undying's Tombstone summon (`npc_dota_unit_tombstone1`..`4`).
-pub const TOMBSTONE_UNIT: UnitDef = UnitDef {
+pub static TOMBSTONE_UNIT: UnitDef = UnitDef {
     kind: UnitKind::Ward,
     max_hp: 20,
     day_vision: 1800,
@@ -28,7 +28,7 @@ pub const TOMBSTONE_UNIT: UnitDef = UnitDef {
 };
 
 /// Undying's Tombstone Zombie (`npc_dota_unit_undying_zombie`).
-pub const TOMBSTONE_ZOMBIE_UNIT: UnitDef = UnitDef {
+pub static TOMBSTONE_ZOMBIE_UNIT: UnitDef = UnitDef {
     kind: UnitKind::CreepNeutral,
     max_hp: 4,
     damage: 34,

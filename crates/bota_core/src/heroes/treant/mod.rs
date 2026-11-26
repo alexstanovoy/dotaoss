@@ -15,7 +15,7 @@ pub const TREANT: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_TREANT, 400
 pub const NATURES_GRASP: AbilityDef =
     ability_from_data(AbilityId::NATURES_GRASP, &data::TREANT_NATURES_GRASP);
 pub const LEECH_SEED: AbilityDef =
-    ability_from_data(AbilityId::LEECH_SEED, &data::TREANT_LEECH_SEED);
+    ability_from_data(AbilityId::LEECH_SEED, &data::TREANT_LEECH_SEED).with_attack_windup();
 pub const LIVING_ARMOR: AbilityDef =
     ability_from_data(AbilityId::LIVING_ARMOR, &data::TREANT_LIVING_ARMOR)
         .with_point_or_unit(true)

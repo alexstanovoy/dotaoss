@@ -501,7 +501,7 @@ fn scepter_chilling_touch_manual_cast_waits_for_attack_windup_and_cooldown() {
     let mana_before = mana(&f);
     f.cast(0, 2, target);
     f.step(3);
-    assert!(f.world.is_casting(f.hero));
+    assert_eq!(super::support::swinging(&f.world, f.hero), Some(f.foe));
     assert!(mana(&f) >= mana_before, "mana is spent at the attack point");
     f.step(15);
     assert!(mana(&f) < mana_before, "first attack should launch");

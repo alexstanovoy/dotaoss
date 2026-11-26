@@ -26,7 +26,8 @@ pub const REPEL: AbilityDef = ability_from_data(AbilityId::REPEL, &data::OMNIKNI
 pub const HAMMER_OF_PURITY: AbilityDef = ability_from_data(
     AbilityId::HAMMER_OF_PURITY,
     &data::OMNIKNIGHT_HAMMER_OF_PURITY,
-);
+)
+.with_attack_windup();
 
 pub const DEGEN_AURA: AbilityDef = AbilityDef {
     max_level: 1,

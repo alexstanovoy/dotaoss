@@ -320,6 +320,7 @@ impl World {
             }
         });
         if backtracked > 0
+            && !self.has_effect(fv, Ef::ICE_BLAST)
             && let (Some(hp), Some(st)) = (self.health.get_mut(fv), self.stats.get(fv))
         {
             let before = hp.hp;

@@ -169,7 +169,7 @@ fn ice_path_delayed_stun_and_damage_with_dormant_bkb_stun() {
 }
 
 #[test]
-fn liquid_fire_and_liquid_ice_lockstep_bkb_slow_suppression_attack_proc_and_shard() {
+fn liquid_fire_and_ice_share_levels_and_cooldowns_and_respect_bkb() {
     let mut f = jak_arena(400);
     let lf_slot = slot_of(&f.world, f.hero, AbilityId::LIQUID_FIRE);
     let li_slot = slot_of(&f.world, f.hero, AbilityId::LIQUID_ICE);
@@ -223,31 +223,41 @@ fn liquid_fire_and_liquid_ice_lockstep_bkb_slow_suppression_attack_proc_and_shar
         as_bkb,
         "Liquid Fire attack speed slow must be suppressed by BKB"
     );
+}
 
-    // With Aghanim's Shard: Liquid Fire and Liquid Ice have independent cooldowns and 0 mana cost!
-    f.world.fill_pools(f.foe);
-    f.world.fill_pools(f.hero);
-    f.world.set_order(f.hero, crate::game::UnitOrder::Stand);
-    f.world.set_order(f.foe, crate::game::UnitOrder::Stand);
-    f.step(150);
-    f.world.fill_pools(f.foe);
-    grant_shard(&mut f.world, f.hero);
-    f.cast(0, lf_slot, Target::Unit(wire_id(f.foe)));
-    f.step(2);
-    let li_cd_shard = f.world.abilities.get(f.hero).unwrap().slots[usize::from(li_slot)].cooldown;
-    assert_eq!(
-        li_cd_shard, 0,
-        "With Shard, Liquid Fire must NOT put Liquid Ice on cooldown"
-    );
-
-    // Cast Liquid Ice immediately after -> applies Liquid Ice debuff, and regular attacks proc
-    // bonus instance damage!
-    f.cast(0, li_slot, Target::Unit(wire_id(f.foe)));
-    f.step(25);
-    assert!(
-        f.world.has_effect(f.foe, EffectId::LIQUID_ICE_DEBUFF),
-        "Liquid Ice must apply debuff"
-    );
+#[test]
+fn liquid_fire_and_ice_use_independent_ability_cooldowns_with_shard() {
+    for (ability, other, effect) in [
+        (
+            AbilityId::LIQUID_FIRE,
+            AbilityId::LIQUID_ICE,
+            EffectId::LIQUID_FIRE_BURN,
+        ),
+        (
+            AbilityId::LIQUID_ICE,
+            AbilityId::LIQUID_FIRE,
+            EffectId::LIQUID_ICE_DEBUFF,
+        ),
+    ] {
+        let mut f = jak_arena(400);
+        set_jak_skills(&mut f, 10, 0, 0, 4, 0);
+        grant_shard(&mut f.world, f.hero);
+        f.world.set_order(f.hero, UnitOrder::Stand);
+        f.world.set_order(f.foe, UnitOrder::Stand);
+        let slot = bota_proto::AbilitySlot(slot_of(&f.world, f.hero, ability));
+        let other_slot = bota_proto::AbilitySlot(slot_of(&f.world, f.hero, other));
+        assert!(
+            f.world
+                .begin_ability(f.hero, slot, Target::Unit(wire_id(f.foe)))
+        );
+        assert!(f.world.ability_state(f.hero, slot).unwrap().cooldown > 0);
+        assert_eq!(
+            f.world.ability_state(f.hero, other_slot).unwrap().cooldown,
+            0
+        );
+        f.step(25);
+        assert!(f.has_effect(f.foe, effect));
+    }
 }
 
 #[test]
@@ -370,7 +380,8 @@ fn liquid_orb_orders_use_extended_attack_range() {
         let slot = slot_of(&f.world, f.hero, ability);
 
         f.cast(0, slot, Target::Unit(wire_id(f.foe)));
-        f.step(25);
+        assert_eq!(super::support::swinging(&f.world, f.hero), Some(f.foe));
+        f.step(45);
 
         assert!(
             f.world.has_effect(f.foe, effect),
@@ -452,4 +463,25 @@ fn macropyre_scepter_pure_bkb_pierce_ice_edge_slow_and_teardown() {
         f.world.jakiro.macropyres.is_empty(),
         "ResetHero must clear active Macropyre zones"
     );
+}
+
+#[test]
+fn manual_liquid_fire_and_ice_require_a_ready_attack() {
+    for ability in [AbilityId::LIQUID_FIRE, AbilityId::LIQUID_ICE] {
+        let mut f = jak_arena(200);
+        set_jak_skills(&mut f, 1, 0, 0, 1, 0);
+        let slot = bota_proto::AbilitySlot(slot_of(&f.world, f.hero, ability));
+        let foe = Target::Unit(wire_id(f.foe));
+        f.order(0, Order::Attack { target: foe });
+        let released = (0..25).any(|_| {
+            f.world.step().iter().any(|event| matches!(
+                event, crate::game::Event::AttackLaunched { attacker, .. } if *attacker == wire_id(f.hero)
+            ))
+        });
+        assert!(released, "the normal attack must launch first");
+        let mana = f.world.mana.get(f.hero).unwrap().mana;
+        assert!(!f.world.begin_ability(f.hero, slot, foe));
+        assert_eq!(f.world.ability_state(f.hero, slot).unwrap().cooldown, 0);
+        assert_eq!(f.world.mana.get(f.hero).unwrap().mana, mana);
+    }
 }

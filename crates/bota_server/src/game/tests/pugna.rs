@@ -674,3 +674,78 @@ fn pugna_teardown_and_reset_cleans_all_state() {
     assert!(f.world.pugna.oblivion_charges.is_empty());
     let _ = RemovalReason::Teardown;
 }
+
+#[test]
+fn nether_ward_ignores_blood_magic_spending_health_instead_of_mana() {
+    let mut f = HeroTestFixture::new(HeroId::PUGNA, 1200);
+    f.set_level_and_skills(f.hero, 1, [0, 0, 1, 0, 1]);
+    let huskar = f.spawn_seated(2, Team::Dire, HeroId::HUSKAR, (300, 0));
+    // Blood Magic also pays the mana costs of drafted abilities in health.
+    let spell = &mut f.world.abilities.get_mut(huskar).unwrap().slots[0];
+    spell.id = AbilityId::FIREBLAST;
+    spell.level = 1;
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(2), Target::Pos(f.mid))
+    );
+    assert!(f.world.has_blood_magic(huskar));
+    assert!(
+        f.world
+            .begin_ability(huskar, AbilitySlot(0), Target::Unit(wire_id(f.hero)))
+    );
+    let events = f.world.advance_trusted(&[]);
+    assert!(events.iter().any(|event| matches!(
+        event.kind(),
+        bota_proto::EventKind::Damaged {
+            inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::BLOOD_MAGIC)),
+            ..
+        }
+    )));
+    assert!(!events.iter().any(|event| matches!(
+        event.kind(),
+        bota_proto::EventKind::Damaged {
+            inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::NETHER_WARD)),
+            ..
+        }
+    )));
+}
+
+#[test]
+fn life_drain_keeps_draining_strong_illusions() {
+    let mut f = HeroTestFixture::new(HeroId::PUGNA, 1100);
+    f.set_level_and_skills(f.hero, 6, [0, 0, 0, 1, 1]);
+    let knight = f.spawn_seated(2, Team::Dire, HeroId::CHAOS_KNIGHT, (350, 0));
+    let book = f.world.abilities.get_mut(knight).unwrap();
+    let phantasm = book
+        .slots
+        .iter()
+        .position(|slot| slot.id == AbilityId::PHANTASM)
+        .unwrap();
+    book.slots[phantasm].level = 1;
+    assert!(
+        f.world
+            .begin_ability(knight, AbilitySlot(phantasm as u8), Target::None)
+    );
+    f.step(20);
+    let image = f
+        .world
+        .entities
+        .iter()
+        .find(|&unit| {
+            f.world
+                .illusion
+                .get(unit)
+                .is_some_and(|illusion| illusion.strong)
+        })
+        .expect("Phantasm summoned a strong illusion");
+    f.world.set_order(knight, crate::game::UnitOrder::Stand);
+    f.world.set_order(image, crate::game::UnitOrder::Stand);
+    f.world.health.get_mut(f.hero).unwrap().hp = Fixed::from_int(300);
+    let before = f.hp(image);
+    f.cast(0, 3, Target::Unit(wire_id(image)));
+    f.step(30);
+    assert!(f.world.is_channelling_oblivion_drain(f.hero));
+    assert!(f.world.alive(image));
+    assert!(f.hp(image) < before);
+    assert!(f.hp(f.hero) > Fixed::from_int(330));
+}

@@ -506,7 +506,7 @@ impl World {
             .entities
             .iter()
             .filter_map(|e| {
-                if !self.alive(e) || !self.foes(caster, e) {
+                if !self.alive(e) || !self.foes(caster, e) || self.is_out_of_world(e) {
                     return None;
                 }
                 let k = *self.kind.get(e)?;

@@ -127,9 +127,11 @@ fn drow_ranger_base_stats_precision_aura_innate_and_break() {
 }
 
 #[test]
-fn frost_arrows_manual_autocast_slow_bonus_damage_and_scepter_hypothermia() {
+fn frost_arrows_manual_cast_slows_and_rejects_attack_immune_targets() {
     let mut f = drow_arena(450);
     set_drow_skills(&mut f, 18, 4, 0, 0, 0);
+    f.world.set_order(f.hero, crate::game::UnitOrder::Stand);
+    f.world.set_order(f.foe, crate::game::UnitOrder::Stand);
     let q_slot = slot_of(&f.world, f.hero, AbilityId::FROST_ARROWS);
     let base_ms = stats_of(&f.world, f.foe).move_speed;
     let foe_hp_before = f.hp(f.foe);
@@ -161,11 +163,15 @@ fn frost_arrows_manual_autocast_slow_bonus_damage_and_scepter_hypothermia() {
         ),
         "Frost Arrows must refuse attack-immune target safely"
     );
-    f.world
-        .remove_modifiers_where(f.foe, crate::game::RemovalReason::Teardown, |_| true);
-    f.world.refresh_stats();
+}
 
-    // Scepter: applies Hypothermia stacks (reducing regen/heal amp) and explodes on death!
+#[test]
+fn frost_arrows_with_scepter_applies_hypothermia_and_bursts_on_death() {
+    let mut f = drow_arena(450);
+    set_drow_skills(&mut f, 18, 4, 0, 0, 0);
+    f.world.set_order(f.hero, crate::game::UnitOrder::Stand);
+    f.world.set_order(f.foe, crate::game::UnitOrder::Stand);
+    let q_slot = slot_of(&f.world, f.hero, AbilityId::FROST_ARROWS);
     grant_scepter(&mut f.world, f.hero);
     let foe_pos = f.pos(f.foe);
     let bystander = spawn_creep(&mut f.world, Team::Dire, foe_pos + Vec2::from_ints(200, 0));
@@ -175,10 +181,12 @@ fn frost_arrows_manual_autocast_slow_bonus_damage_and_scepter_hypothermia() {
     );
     f.world.refresh_stats();
 
-    f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
-    f.step(20);
-    f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
-    f.step(20);
+    assert!(f.world.begin_ability(
+        f.hero,
+        bota_proto::AbilitySlot(q_slot),
+        Target::Unit(wire_id(f.foe)),
+    ));
+    f.step(25);
     assert!(
         f.world
             .has_effect(f.foe, EffectId::FROST_ARROWS_HYPOTHERMIA),
@@ -483,4 +491,22 @@ fn drow_ranger_projected_view_slot_order_allows_learning_marksmanship() {
     f.step(2);
     assert_eq!(f.world.carried_level(f.hero, AbilityId::MARKSMANSHIP), 1);
     assert!(f.world.has_effect(f.hero, EffectId::MARKSMANSHIP_ACTIVE));
+}
+
+#[test]
+fn manual_frost_arrows_matches_attack_windup_and_cadence() {
+    super::hero_harness::assert_manual_orb_matches_attack_cycle(HeroId::DROW_RANGER, 13);
+}
+
+#[test]
+fn an_enemy_illusion_does_not_disable_marksmanship() {
+    let mut f = drow_arena(950);
+    set_drow_skills(&mut f, 6, 0, 0, 0, 1);
+    let image = f.spawn_seated(2, Team::Dire, HeroId::PUDGE, (200, 0));
+    assert!(!f.world.is_marksmanship_active(f.hero));
+    f.world.put_modifier(
+        image,
+        Modifier::new(ModifierKind::Illusion, Some(f.foe), None, Some(300)),
+    );
+    assert!(f.world.is_marksmanship_active(f.hero));
 }

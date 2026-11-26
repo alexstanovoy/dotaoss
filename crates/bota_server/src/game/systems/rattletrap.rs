@@ -486,7 +486,7 @@ impl World {
                 unit,
                 Mk::StatMod {
                     effect: Ef::OVERCLOCKING_DEBUFF,
-                    dispel: CoreDispel::Strong,
+                    dispel: CoreDispel::No,
                     stackable: false,
                     delta: StatDelta {
                         move_speed_pct: -100,

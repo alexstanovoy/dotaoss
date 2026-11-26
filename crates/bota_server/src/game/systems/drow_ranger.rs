@@ -41,7 +41,8 @@ impl World {
         };
         let reach = self.stats.get(c).map_or(Fixed::ZERO, |s| s.attack_range)
             + rules::units(rules::CAST_RANGE_MOTION_BUFFER);
-        let ok = self.alive(c)
+        let ok = self.attack_ready(c)
+            && self.alive(c)
             && !self.disarmed(c)
             && self.foes(c, on)
             && self.can_see_of(c, on)
@@ -55,6 +56,7 @@ impl World {
                 scepter: self.has_scepter(c),
                 ignore_base_armor: false,
             };
+            self.set_orb_attack_cooldown(c);
             self.launch_orb_attack(c, on, fx);
         }
         ok
@@ -684,6 +686,7 @@ impl World {
             e != unit
                 && self.alive(e)
                 && self.is_hero(e)
+                && !self.wears_illusion(e)
                 && self
                     .team
                     .get(e)

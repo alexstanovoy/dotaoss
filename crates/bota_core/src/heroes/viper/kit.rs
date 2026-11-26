@@ -119,7 +119,8 @@ pub const POISON_ATTACK: AbilityDef = AbilityDef {
     alt_cast: true,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
     ..BARE_ABILITY
-};
+}
+.with_attack_windup();
 
 pub const NETHERTOXIN: AbilityDef = AbilityDef {
     id: AbilityId::NETHERTOXIN,

@@ -617,7 +617,9 @@ impl World {
         let Some(uc) = self.validate_unit_cast(caster, Ab::SUNDER, target, None, false) else {
             return false;
         };
-        if uc.target == caster {
+        if uc.target == caster
+            || self.refuses_immune_target(&bota_core::heroes::terrorblade::SUNDER, target)
+        {
             return false;
         }
         let own = self.team.get(uc.target) == Some(&uc.side);
@@ -626,11 +628,6 @@ impl World {
             && !self.resolve_unit_spell_target(caster, uc.target, Ab::SUNDER, true)
         {
             return true;
-        }
-        if self.is_debuff_immune(uc.target)
-            || self.stats.get(uc.target).is_some_and(|s| s.spell_immune)
-        {
-            return !own;
         }
         let (Some(c_hp), Some(c_st), Some(t_hp), Some(t_st)) = (
             self.health.get(caster).copied(),
@@ -652,11 +649,11 @@ impl World {
         let new_t = ((i64::from(t_st.max_hp.raw) * c_bp.max(min_bp)) / 10_000)
             .clamp(i64::from(Fixed::ONE.raw), i64::from(t_st.max_hp.raw))
             as i32;
-        if let Some(h) = self.health.get_mut(caster) {
-            h.hp = Fixed { raw: new_c };
+        if let Some(health) = self.health.get_mut(caster) {
+            health.hp = Fixed { raw: new_c };
         }
-        if let Some(h) = self.health.get_mut(uc.target) {
-            h.hp = Fixed { raw: new_t };
+        if let Some(health) = self.health.get_mut(uc.target) {
+            health.hp = Fixed { raw: new_t };
         }
         true
     }

@@ -176,7 +176,8 @@ impl World {
         let Some(on) = self.of_wire(id).filter(|&u| self.alive(u)) else {
             return false;
         };
-        if !self.alive(caster)
+        if !self.attack_ready(caster)
+            || !self.alive(caster)
             || self.disarmed(caster)
             || !self.foes(caster, on)
             || !self.can_see_of(caster, on)
@@ -197,6 +198,7 @@ impl World {
             HitEffect::LiquidIce { level: level as u8 }
         };
         self.sync_shared_liquid_cooldown(caster, ability, (level + 1) as u8);
+        self.set_orb_attack_cooldown(caster);
         self.launch_orb_attack(caster, on, fx);
         true
     }

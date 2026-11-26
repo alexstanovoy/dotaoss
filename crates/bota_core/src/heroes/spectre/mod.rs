@@ -14,7 +14,8 @@ pub const SPECTRE: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_SPECTRE, 7
 
 pub const SPECTRAL_DAGGER: AbilityDef =
     ability_from_data(AbilityId::SPECTRAL_DAGGER, &data::SPECTRE_SPECTRAL_DAGGER)
-        .with_point_or_unit(true);
+        .with_point_or_unit(true)
+        .with_block(BlockTiming::Impact);
 
 pub const SHADOW_STEP: AbilityDef =
     ability_from_data(AbilityId::SHADOW_STEP, &data::SPECTRE_SHADOW_STEP)

@@ -362,13 +362,15 @@ impl World {
         reflected: bool,
         source_team: Team,
     ) -> bool {
-        if !self.alive(proj.target)
-            || self
-                .stats
-                .get(proj.target)
-                .is_some_and(|s| s.invulnerable || s.out_of_world)
-        {
+        if !self.alive(proj.target) {
             return false;
+        }
+        if self
+            .stats
+            .get(proj.target)
+            .is_some_and(|s| s.invulnerable || s.out_of_world)
+        {
+            return self.try_spell_block(proj.target, source_team);
         }
         if !reflected
             && !self.item_wave_c.reflecting

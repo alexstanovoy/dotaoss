@@ -78,6 +78,31 @@ fn eastward(origin: Vec2) -> Target {
 }
 
 #[test]
+fn aether_remnant_requires_cast_range_at_release() {
+    use super::hero_harness::HeroTestFixture;
+    use bota_proto::{AbilityId, AbilitySlot, HeroId, Target, Vec2};
+
+    let mut f = HeroTestFixture::new(HeroId::VOID_SPIRIT, 1600);
+    let book = f.world.abilities.get_mut(f.hero).unwrap();
+    let slot = book
+        .slots
+        .iter()
+        .position(|held| held.id == AbilityId::AETHER_REMNANT)
+        .unwrap();
+    book.slots[slot].level = 1;
+    let slot = AbilitySlot(slot as u8);
+    let mana = f.world.mana.get(f.hero).unwrap().mana;
+    let aim = |distance| Target::Vector {
+        start: f.mid + Vec2::from_ints(distance, 0),
+        end: f.mid + Vec2::from_ints(distance + 1350, 0),
+    };
+    assert!(!f.world.begin_ability(f.hero, slot, aim(4000)));
+    assert_eq!(f.world.mana.get(f.hero).unwrap().mana, mana);
+    assert_eq!(f.world.ability_state(f.hero, slot).unwrap().cooldown, 0);
+    assert!(f.world.begin_ability(f.hero, slot, aim(300)));
+}
+
+#[test]
 fn aether_remnant_pulls_damages_and_shard_pierces_creeps() {
     let mut f = HeroTestFixture::new(HeroId::VOID_SPIRIT, 400);
     set_void_skills(&mut f, 15, 4, 0, 0, 0);

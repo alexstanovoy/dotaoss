@@ -4,7 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
-use crate::effect::{buff, debuff, dispellable_debuff};
+use crate::effect::{buff, debuff, dispellable_debuff, gathered};
 use crate::{
     AbilityDef, BlockTiming, EffectDef, HeroDef, HeroEntry, UnitDef, ability_from_data,
     unit_from_hero_data,
@@ -61,7 +61,7 @@ pub const EFFECTS: &[EffectDef] = &[
         EffectId::PIERCE_THE_VEIL.0,
         "modifier_muerta_pierce_the_veil_buff",
     ),
-    buff(
+    gathered(
         EffectId::SUPERNATURAL_STACKS.0,
         "modifier_muerta_supernatural",
     ),

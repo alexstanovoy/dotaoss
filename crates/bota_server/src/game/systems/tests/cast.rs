@@ -117,6 +117,27 @@ fn a_cast_that_holds_the_body_for_no_time_goes_off_mid_swing_on_the_tick_it_is_o
 }
 
 #[test]
+fn a_unit_vector_cast_reflects_back_from_echo_shell() {
+    let mut f = crate::game::tests::hero_harness::HeroTestFixture::new(HeroId::TUSK, 150);
+    f.world.put_modifier(
+        f.foe,
+        crate::game::Modifier::new(ModifierKind::EchoShell, Some(f.foe), None, Some(100)),
+    );
+    let hp = f.hp(f.hero);
+    f.world.reflect_cast_shield(
+        f.hero,
+        bota_proto::AbilityId::WALRUS_KICK,
+        1,
+        Target::VectorUnit {
+            unit: wire_id(f.foe),
+            end: f.pos(f.foe) + Vec2::from_ints(200, 0),
+        },
+    );
+    f.step(2);
+    assert!(f.hp(f.hero) < hp);
+}
+
+#[test]
 fn a_dismember_holds_for_exactly_its_ticks_and_then_lets_go() {
     let (mut world, pudge, mark) = pudge_and_a_mark();
     dismember(&mut world, mark);

@@ -2538,3 +2538,38 @@ fn shard_dismember_swallows_ally_heals_halves_cooldown_and_ejects_cleanly() {
         "ejected ally must spawn at Pudge's live position"
     );
 }
+
+#[test]
+fn rot_toggles_cannot_add_damage_beats() {
+    let (mut world, pudge, mark) = pudge_and_a_mark(150);
+    set_level(&mut world, pudge, 1, 4);
+    let events = (0..30)
+        .flat_map(|tick| {
+            cast(&mut world, 1, Target::None)
+                .into_iter()
+                .map(move |event| (tick, event))
+        })
+        .collect::<Vec<_>>();
+    for unit in [pudge, mark] {
+        let burns = rot_blows(&events, unit);
+        assert_eq!(burns.first().map(|burn| burn.0), Some(0));
+        assert!(
+            burns
+                .windows(2)
+                .all(|pair| pair[1].0 - pair[0].0 >= rules::ROT_TICK_TICKS),
+            "{burns:?}"
+        );
+    }
+}
+
+#[test]
+fn rot_can_only_burn_once_when_toggled_multiple_times_in_one_tick() {
+    let (mut world, pudge, mark) = pudge_and_a_mark(150);
+    set_level(&mut world, pudge, 1, 4);
+    for _ in 0..3 {
+        assert!(world.begin_ability(pudge, AbilitySlot(1), Target::None));
+    }
+    let events: Vec<_> = world.step().into_iter().map(|event| (0, event)).collect();
+    assert_eq!(rot_blows(&events, pudge).len(), 1);
+    assert_eq!(rot_blows(&events, mark).len(), 1);
+}

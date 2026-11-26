@@ -197,6 +197,10 @@ pub struct AbilityDef {
     pub block: BlockTiming,
     /// Which units it may be aimed at.
     pub targets: TargetFilter,
+    /// Whether debuff immunity makes a unit on either team ineligible for this cast.
+    pub refuses_debuff_immune: bool,
+    /// A manual order uses the attack windup and releases this ability with the swing.
+    pub attack_windup: bool,
     /// Whether a rooted caster may not cast it: Dota's
     /// `DOTA_ABILITY_BEHAVIOR_ROOT_DISABLES`.
     pub root_disables: bool,
@@ -268,6 +272,8 @@ pub(crate) const BARE_ABILITY: AbilityDef = AbilityDef {
     hidden: false,
     block: BlockTiming::Never,
     targets: TargetFilter::ANY,
+    refuses_debuff_immune: false,
+    attack_windup: false,
     root_disables: false,
     free_without_mana: false,
     every_unit: false,
@@ -704,6 +710,18 @@ impl AbilityDef {
     #[must_use]
     pub const fn with_targets(mut self, targets: TargetFilter) -> Self {
         self.targets = targets;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_attack_windup(mut self) -> Self {
+        self.attack_windup = true;
+        self
+    }
+
+    #[must_use]
+    pub const fn refusing_debuff_immune(mut self) -> Self {
+        self.refuses_debuff_immune = true;
         self
     }
 

@@ -1036,7 +1036,9 @@ impl World {
         self.weaver
             .geminate_queue
             .retain(|g| g.caster != entity && g.target != entity);
-        self.weaver.history.retain(|h| h.hero != entity);
+        if full {
+            self.weaver.history.retain(|h| h.hero != entity);
+        }
         let mut beetles = std::mem::take(&mut self.weaver.beetles);
         beetles.retain(|&beetle| {
             if beetle.summon == Some(entity)
