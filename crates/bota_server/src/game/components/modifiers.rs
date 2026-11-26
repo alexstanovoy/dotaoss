@@ -54,6 +54,7 @@ pub struct Modifier {
     pub breakable: bool,
     /// Resolved radius of a timed item callback, captured on creation or refresh.
     pub cached_radius: Option<i32>,
+    pub pierces_immunity: bool,
 }
 
 impl Modifier {
@@ -70,6 +71,7 @@ impl Modifier {
             ticks_left,
             ticks_total: ticks_left,
             breakable: false,
+            pierces_immunity: false,
             cached_radius: bota_core::item_modifier(kind)
                 .and_then(|template| template.movement_steal.map(|steal| steal.radius)),
         }
@@ -108,6 +110,9 @@ pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> b
         return false;
     }
     if !bota_core::effect_def(held.kind.effect_id()).is_some_and(|d| d.harmful) {
+        return false;
+    }
+    if held.pierces_immunity {
         return false;
     }
     match held.kind {
@@ -693,5 +698,5 @@ state_hash!(Modifier {
     ticks_left,
     ticks_total,
     breakable,
-}; 0xB5 => { cached_radius: None });
+}; 0xB5 => { cached_radius: None }; 0x42 => { pierces_immunity: false });
 state_hash!(Modifiers(0));

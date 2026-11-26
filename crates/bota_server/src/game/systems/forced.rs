@@ -182,6 +182,17 @@ impl World {
         else {
             return;
         };
+        let mk_leap = self.mk_leap_motion(on, push);
+        if mk_leap
+            && (self.controlled(on, bota_core::Control::Stun)
+                || self.hexed(on)
+                || self.is_out_of_world(on))
+        {
+            self.push.remove(on);
+            self.finish_mk_leap(on, self.pos(on).unwrap_or(from), true);
+            self.forget_walk(on);
+            return;
+        }
         assert!(duration > 0);
         let age = self.tick.saturating_sub(started).min(duration);
         let coordinate = |a: Fixed, b: Fixed| Fixed {
@@ -201,6 +212,12 @@ impl World {
             push.clear = next;
         }
         if age == duration {
+            if mk_leap {
+                self.push.remove(on);
+                self.finish_mk_leap(on, next, false);
+                self.forget_walk(on);
+                return;
+            }
             let to = self.finish_push_position(on, push.aim);
             if push.is_marci_motion() {
                 if let Some(landing) = landing {

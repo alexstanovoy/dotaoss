@@ -273,7 +273,17 @@ impl World {
     /// unifying crit/bash/chain/MKB/Desolator/Diffusal/Skadi/lifesteal procs across abilities and
     /// items (Riki Tricks of the Trade / Blink Strike, Echo Sabre, Gyrocopter Flak / Side Gunner,
     /// Shadow Fiend L25 Shadowraze).
+    pub(super) fn perform_instant_attack_with_effect(
+        &mut self,
+        mut spec: InstantAttackSpec,
+        effect: HitEffect,
+    ) {
+        spec.hit_effect = effect;
+        self.perform_instant_attack(spec);
+    }
+
     pub(crate) fn perform_instant_attack(&mut self, spec: InstantAttackSpec) {
+        let soldier = matches!(spec.hit_effect, HitEffect::WukongSoldier { .. });
         if !self.alive(spec.target)
             || self.is_out_of_world(spec.target)
             || self.stats.get(spec.target).is_some_and(|s| s.invulnerable)
@@ -322,7 +332,7 @@ impl World {
             }
         };
         let mut base_damage = raw_base.saturating_add(spec.bonus_flat_damage);
-        if spec.spell_inflictor.is_none() {
+        if spec.spell_inflictor.is_none() && !soldier {
             base_damage = base_damage
                 .saturating_add(self.fury_swipes_bonus_damage(spec.attacker, spec.target))
                 .saturating_add(self.feast_bonus_damage(spec.attacker, spec.target));
@@ -424,7 +434,7 @@ impl World {
                 effect,
                 laid,
                 riders,
-                no_lifesteal: false,
+                no_lifesteal: soldier,
                 chaos_strike: boost.chaos_strike,
                 vendetta: None,
                 tidebringer,
@@ -1147,6 +1157,25 @@ impl World {
                 continue;
             };
             let on = blow.target;
+            if let HitEffect::WukongSoldier { spawned_at, .. } = blow.effect {
+                self.on_wukong_soldier_hit(by, spawned_at, on);
+                for rider in blow
+                    .riders
+                    .iter()
+                    .filter(|rider| rider.kind == RiderKind::Chain)
+                {
+                    self.let_loose_chain(
+                        by,
+                        match rider.inflictor {
+                            Inflictor::Item(item) => item,
+                            Inflictor::Ability(_) => continue,
+                        },
+                        on,
+                        blow.at,
+                    );
+                }
+                continue;
+            }
             let totem_cleave = self.modifiers.get(by).and_then(|mods| {
                 mods.active().find_map(|held| match held.kind {
                     ModifierKind::EnchantTotem { cleave_pct, .. } => Some(i32::from(cleave_pct)),
@@ -1264,6 +1293,10 @@ impl World {
                 self.on_attack_landed_night_stalker(by, on);
                 self.on_attack_landed_warlock(by, on, blow.dealt);
                 self.on_attack_landed_ogre_magi(by, on);
+                self.on_attack_landed_monkey_king(by, on, blow.stolen);
+                if blow.effect != HitEffect::FervorShard {
+                    self.on_attack_landed_troll_warlord(by, on);
+                }
                 self.on_attack_landed_abaddon(by, on);
                 self.on_attack_landed_omniknight(by, on, blow.effect);
                 self.on_attack_landed_dawnbreaker(by, on, blow.dealt);
@@ -1498,6 +1531,26 @@ impl World {
     /// illusion counts as one) and nothing off a courier (Dota 7.38:
     /// "Lifesteal mechanics are now consistent across every ability", and
     /// "Attack damage against wards, buildings, or couriers" gives none).
+    pub(super) fn attack_lifesteal_factor(
+        &self,
+        by: Entity,
+        on: Entity,
+        dealt: i32,
+    ) -> Option<i32> {
+        let &target = self.kind.get(on)?;
+        let target_def = bota_core::kind_def(target);
+        (dealt > 0
+            && target != UnitKind::Courier
+            && !target_def.structure
+            && target_def.target_class != bota_core::TargetClass::Ward
+            && self.living_unit(by))
+        .then_some(if target == UnitKind::Hero {
+            100
+        } else {
+            rules::LIFESTEAL_CREEP_PCT
+        })
+    }
+
     fn lifesteal(&mut self, by: Entity, on: Entity, dealt: i32) {
         let Some(stats) = self.stats.get(by).copied() else {
             return;

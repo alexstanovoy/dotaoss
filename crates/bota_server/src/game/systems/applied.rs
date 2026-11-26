@@ -175,6 +175,27 @@ impl World {
         if id == AbilityId::GUSH && self.has_scepter(entity) {
             return self.cooldown_after_rate(entity, rules::GUSH_SCEPTER_COOLDOWN_TICKS);
         }
+        if id == AbilityId::MISCHIEF {
+            let cd = self.ab_ticks(
+                entity,
+                &bota_core::heroes::monkey_king::data::MONKEY_KING_MISCHIEF,
+                "AbilityCooldown",
+                0,
+            );
+            return self.cooldown_after_rate(entity, cd);
+        }
+        if id == AbilityId::WUKONGS_COMMAND && self.has_scepter(entity) {
+            let at = usize::from(level.max(1) - 1).min(2);
+            let cd = self.ab_ticks(
+                entity,
+                &bota_core::heroes::monkey_king::data::MONKEY_KING_WUKONGS_COMMAND,
+                "cooldown_scepter",
+                at,
+            );
+            if cd > 0 {
+                return self.cooldown_after_rate(entity, cd);
+            }
+        }
         if id == AbilityId::DISPERSION && self.has_shard(entity) {
             let at = usize::from(level.max(1) - 1);
             let base = self.ab_ticks(
@@ -314,6 +335,10 @@ impl World {
                 "channel_time",
                 at,
             );
+        }
+        if id == AbilityId::PRIMAL_SPRING {
+            let ch = bota_core::heroes::monkey_king::data::MONKEY_KING_PRIMAL_SPRING.channel;
+            return ch[0].ticks();
         }
         if let Some(value) = imported(id, "AbilityChannelTime") {
             let at = usize::from(level.max(1) - 1);

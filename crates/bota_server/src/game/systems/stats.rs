@@ -155,6 +155,19 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                     .projectile_speed,
             ));
         }
+        let in_troll_melee = modifiers.get(entity).is_some_and(|on_it| {
+            on_it
+                .active()
+                .any(|h| h.kind.effect_id() == EffectId::TROLL_MELEE_STANCE)
+        });
+        if in_troll_melee {
+            let sw = &bota_core::heroes::troll_warlord::data::TROLL_WARLORD_SWITCH_STANCE;
+            now.projectile_speed = None;
+            now.attack_range = (now.attack_range
+                - Fixed::from_int(sw.value("bonus_range").at(0).int()))
+            .max(Fixed::from_int(150));
+            now.attack_time = sw.value("base_attack_time").at(0).secs().0;
+        }
         let ranged = now.projectile_speed.is_some();
         let holder_slot = owner.get(entity).copied();
         let regalia_broken = broken_regalia.contains(&entity);
@@ -1112,6 +1125,35 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         }
         if !wearer.illusion {
             apply_enchant_talents(&mut now, book);
+        }
+        if let Some(book) = book
+            && let Some(slot) = book
+                .slots
+                .iter()
+                .find(|s| s.id == bota_proto::AbilityId::BERSERKERS_RAGE && s.level > 0)
+        {
+            let idx = usize::from(slot.level - 1).min(3);
+            let br = &bota_core::heroes::troll_warlord::data::TROLL_WARLORD_BERSERKERS_RAGE;
+            let ms = book.talented(br.value("bonus_move_speed"), idx).int();
+            now.move_speed += Fixed::from_int(ms);
+        }
+        // Troll Warlord Battle Trance lifesteal (40/60/80%).
+        if working().any(|h| h.kind.effect_id() == EffectId::BATTLE_TRANCE) {
+            let lvl = book
+                .and_then(|b| {
+                    b.slots
+                        .iter()
+                        .find(|s| s.id == bota_proto::AbilityId::BATTLE_TRANCE)
+                        .map(|s| s.level)
+                })
+                .unwrap_or(1)
+                .max(1);
+            let idx = usize::from(lvl - 1).min(2);
+            let ls = bota_core::heroes::troll_warlord::data::TROLL_WARLORD_BATTLE_TRANCE
+                .value("lifesteal")
+                .at(idx)
+                .int();
+            now.lifesteal_pct += ls;
         }
         // Axe's One Man Army innate: +50% of final total armor as bonus Strength while solo
         // (or lingering for 3.0s). Strength does not grant armor, so there is no feedback loop.

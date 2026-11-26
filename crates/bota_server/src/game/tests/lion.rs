@@ -252,6 +252,7 @@ fn mana_drain_enemy_ally_empty_slow_true_sight_illusion_break_and_shard() {
             ticks_total: Some(400),
             breakable: false,
             cached_radius: None,
+            pierces_immunity: false,
         },
     );
     // Wait — Mana Drain can't target already-invis units, so cast before invis fades, then verify it reveals!
@@ -277,6 +278,7 @@ fn mana_drain_enemy_ally_empty_slow_true_sight_illusion_break_and_shard() {
             ticks_total: Some(400),
             breakable: false,
             cached_radius: None,
+            pierces_immunity: false,
         },
     );
     world.refresh_stats();

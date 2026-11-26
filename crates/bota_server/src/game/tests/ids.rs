@@ -1270,6 +1270,23 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::HUSKAR_LIFE_BREAK_CHARGE,
             EffectId::HUSKAR_LIFE_BREAK_SLOW,
             EffectId::HUSKAR_LIFE_BREAK_TAUNT,
+            EffectId::BOUNDLESS_STRIKE_STUN,
+            EffectId::TREE_DANCE_PERCH,
+            EffectId::TREE_DANCE_UNPERCHED_STUN,
+            EffectId::PRIMAL_SPRING_SLOW,
+            EffectId::JINGU_MASTERY_COUNTER,
+            EffectId::JINGU_MASTERY_BUFF,
+            EffectId::MISCHIEF_TRANSFORM,
+            EffectId::WUKONGS_COMMAND_BUFF,
+            EffectId::WUKONGS_COMMAND_SOLDIER,
+            EffectId::TROLL_MELEE_STANCE,
+            EffectId::BERSERKERS_RAGE_ENSNARE,
+            EffectId::BERSERKERS_RAGE_MAIM,
+            EffectId::WHIRLING_AXES_SLOW,
+            EffectId::WHIRLING_AXES_BLIND,
+            EffectId::FERVOR_STACKS,
+            EffectId::BATTLE_TRANCE,
+            EffectId::BATTLE_TRANCE_ALLY,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

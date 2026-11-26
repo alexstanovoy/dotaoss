@@ -407,6 +407,13 @@ pub fn hero_kit(hero: HeroId) -> AbilityBook {
         edda_skill: None,
         slots: carried
             .iter()
+            .chain(carried.iter().flat_map(|&parent| {
+                bota_core::linked_sub_abilities(parent)
+                    .iter()
+                    .filter(|&&child| {
+                        child == AbilityId::TRANSFIGURATION && !carried.contains(&child)
+                    })
+            }))
             .map(|id| AbilityState {
                 id: *id,
                 level: 0,
@@ -1185,7 +1192,11 @@ impl World {
         if let Some(AllyUse::Give { item }) = self.ally_use_on(entity, def, &target)
             && let Target::Unit(to) = target
         {
-            return self.give_one(entity, slot, to, (def.cast_range, item));
+            let given = self.give_one(entity, slot, to, (def.cast_range, item));
+            if given {
+                self.end_mischief(entity);
+            }
+            return given;
         }
         if self.ready(entity, &stack, def, false).is_err()
             || self.short_of_mana_for(entity, stack.id)
@@ -1196,6 +1207,7 @@ impl World {
         if !self.use_effect(entity, slot, (stack.id, def), target) {
             return false;
         }
+        self.end_mischief(entity);
         self.pay_for_use(entity, slot, &stack, def, cost);
         self.on_item_cast_ogre_magi(entity, stack.id, target);
         if stack.rune.is_none() && !def.behavior.has(bota_core::Behavior::IGNORE_INVISIBLE) {

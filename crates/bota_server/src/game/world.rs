@@ -413,6 +413,12 @@ world_tables! {
         /// Active Grimstroke Stroke waves, Phantom's Embrace phantoms, Ink Swells, Soulbinds, and Dark Portraits.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub grimstroke: crate::game::GrimstrokeState = crate::game::GrimstrokeState::default();
+        /// Active Monkey King perches, leaps, Primal Spring channels, and Wukong's Command arenas.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub monkey_king: crate::game::MonkeyKingState = crate::game::MonkeyKingState::default();
+        /// Active Troll Warlord Fervor trackers and Whirling Axes projectiles/spins.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub troll_warlord: crate::game::TrollWarlordState = crate::game::TrollWarlordState::default();
     }
 
     body {
@@ -1091,6 +1097,8 @@ impl World {
         self.teardown_pangolier(entity, full);
         self.teardown_marci(entity, full);
         self.teardown_grimstroke(entity, full);
+        self.cleanup_monkey_king(entity, full);
+        self.cleanup_troll_warlord(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1732,6 +1740,8 @@ impl World {
         self.tick_pangolier();
         self.tick_marci();
         self.tick_grimstroke();
+        self.tick_monkey_king();
+        self.tick_troll_warlord();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -2196,6 +2206,7 @@ impl World {
         self.on_damage_bristleback(&felt);
         self.on_damage_landed_neutral(&felt);
         self.on_damage_warlock(&felt);
+        self.on_damage_monkey_king(&felt);
         if !self.hits.is_empty() {
             let followups = self.feel_hits();
             self.record_lvl_pain_damage(&followups);

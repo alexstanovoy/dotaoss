@@ -130,6 +130,11 @@ impl Forest {
 
     /// Standing rooted trees in a square; the caller checks its precise shape.
     pub fn rooted_near(&self, at: Vec2, reach: i64) -> impl Iterator<Item = usize> + '_ {
+        self.rooted_spots_near(at, reach)
+            .filter(|&index| self.rooted_stands(index))
+    }
+
+    fn rooted_spots_near(&self, at: Vec2, reach: i64) -> impl Iterator<Item = usize> + '_ {
         let x = i64::from(at.x.raw);
         let y = i64::from(at.y.raw);
         let first = self
@@ -140,9 +145,7 @@ impl Forest {
             .copied()
             .take_while(move |i| i64::from(self.spots[*i as usize].x.raw) <= x + reach)
             .map(|i| i as usize)
-            .filter(move |i| {
-                (i64::from(self.spots[*i].y.raw) - y).abs() <= reach && self.rooted_stands(*i)
-            })
+            .filter(move |i| (i64::from(self.spots[*i].y.raw) - y).abs() <= reach)
     }
 
     pub fn rooted_stands(&self, index: usize) -> bool {
@@ -190,6 +193,32 @@ impl Forest {
             }
         }
         best.map(|(_, tree)| tree)
+    }
+
+    /// Searches the side's remembered forest. A cast should not learn
+    /// about a tree felled or planted in fog until the spot comes into view.
+    pub fn nearest_known(
+        &self,
+        side: Team,
+        at: Vec2,
+        reach: bota_proto::Fixed,
+    ) -> Option<(Vec2, Option<u32>)> {
+        let known = self.known(side)?;
+        let planted = known
+            .planted
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(index, spot)| (spot, None, index));
+        let rooted = self
+            .rooted_spots_near(at, i64::from(reach.raw))
+            .filter(|&index| known.down.binary_search(&(index as u32)).is_err())
+            .map(|index| (self.spots[index], Some(index as u32), index));
+        planted
+            .chain(rooted)
+            .filter(|(spot, _, _)| spot.within(at, reach))
+            .min_by_key(|(spot, root, index)| (at.distance_squared(*spot), root.is_some(), *index))
+            .map(|(spot, root, _)| (spot, root))
     }
 
     /// Takes a tree down. One of the map's own comes back in its own time; one

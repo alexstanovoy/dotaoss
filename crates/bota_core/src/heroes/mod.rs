@@ -79,6 +79,7 @@ pub mod marci;
 pub mod mars;
 pub mod medusa;
 pub mod mirana;
+pub mod monkey_king;
 pub mod muerta;
 pub mod necrophos;
 pub mod night_stalker;
@@ -117,6 +118,7 @@ pub mod templar_assassin;
 pub mod tidehunter;
 pub mod tiny;
 pub mod treant;
+pub mod troll_warlord;
 pub mod tusk;
 pub mod undying;
 pub mod ursa;
@@ -247,6 +249,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     pangolier::HERO,
     marci::HERO,
     grimstroke::HERO,
+    monkey_king::HERO,
+    troll_warlord::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

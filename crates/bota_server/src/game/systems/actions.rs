@@ -655,6 +655,19 @@ impl World {
             };
             return ranges[idx.min(ranges.len() - 1)];
         }
+        if id == AbilityId::TREE_DANCE {
+            let key = if self.is_tree_perched(entity) {
+                "perched_jump_distance"
+            } else {
+                "ground_jump_distance"
+            };
+            return self.ab_int(
+                entity,
+                &bota_core::heroes::monkey_king::data::MONKEY_KING_TREE_DANCE,
+                key,
+                idx,
+            );
+        }
         if let Some(range) = self.wave_ability_cast_range(entity, id, idx) {
             return range;
         }
@@ -1284,6 +1297,7 @@ impl World {
                             phase: ActionPhase::Before { progress: carry },
                         };
                         action.orb = None;
+                        self.end_mischief(entity);
                         self.begin_attack_hooks(entity, on);
                         action.attack_cooldown = len.saturating_sub(carry);
                         carry = carry.saturating_sub(len);
@@ -1643,6 +1657,8 @@ impl World {
                     bota_core::ability_def(s.id).is_some_and(|d| d.cast_while_stunned)
                         || (s.id == bota_proto::AbilityId::URSA_ENRAGE && self.has_scepter(entity))
                         || self.can_cast_refraction_while_disabled(entity, s.id)
+                        || (s.id == AbilityId::BATTLE_TRANCE
+                            && self.can_cast_battle_trance_while_stunned(entity))
                 }),
             PendingCast::Item { .. } => false,
         };

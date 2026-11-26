@@ -754,6 +754,9 @@ impl World {
     /// sight, wherever it came from, and never a unit where its side could
     /// not see it.
     pub fn shows(&self, team: Team, entity: Entity) -> bool {
+        if self.trance_reveals(team, entity) {
+            return true;
+        }
         let Some(seen) = self.visibility.get(entity) else {
             return false;
         };
@@ -844,6 +847,9 @@ impl World {
 
     /// Whether a side sees an entity, from what was worked out this tick.
     pub fn can_see(&self, team: Team, entity: Entity) -> bool {
+        if self.trance_reveals(team, entity) {
+            return true;
+        }
         self.visibility
             .get(entity)
             .is_some_and(|seen| seen.by(team) || (self.fog_lifted() && team != Team::Neutral))

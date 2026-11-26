@@ -2,8 +2,8 @@
 
 use bota_core::{ModifierKind, NeutralAbility, Talent, rules};
 use bota_proto::{
-    AbilitySlot, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, ItemSlot,
-    Order, SlotId, TalentSlot, Target, Team, Vec2,
+    AbilityId, AbilitySlot, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId,
+    ItemSlot, Order, SlotId, TalentSlot, Target, Team, Vec2,
 };
 
 use crate::game::{
@@ -520,7 +520,23 @@ fn all_heroes_invariants() {
 
         let book = fx.world.abilities.get(fx.hero).expect("ability book");
         let slot_ids: Vec<_> = book.slots.iter().map(|slot| slot.id).collect();
-        assert_eq!(slot_ids, def.abilities, "{}", def.key);
+        let mut expected_slots = def.abilities.to_vec();
+        if def.id == HeroId::MONKEY_KING {
+            // Transfiguration replaces Wukong's Command while its arena stands.
+            expected_slots.push(AbilityId::TRANSFIGURATION);
+            let view = fx.world.view(Team::Radiant);
+            let shown = view
+                .unit(wire_id(fx.hero))
+                .expect("Monkey King in own view");
+            assert!(
+                shown
+                    .abilities
+                    .iter()
+                    .all(|slot| slot.id != AbilityId::TRANSFIGURATION),
+                "Transfiguration is hidden before Wukong's Command"
+            );
+        }
+        assert_eq!(slot_ids, expected_slots, "{}", def.key);
 
         // 2. Fog-of-war privacy: unseen hero 3000 units away casting self/ground abilities never
         //    leaks into enemy view.

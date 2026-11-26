@@ -20,7 +20,9 @@ use bota_proto::{
     Order, OutgoingOrder, Pick, SlotId, TalentSlot, Target, Team, TickMode, Vec2,
 };
 
-use crate::game::tests::hero_harness::{has_effect, order_for, set_level_and_skills, step_ticks};
+use crate::game::tests::hero_harness::{
+    HeroTestFixture, has_effect, order_for, set_level_and_skills, step_ticks,
+};
 use crate::game::{
     AbilityDraftConfig, AbilityDraftError, AbilityDraftSession, Command, DelayLine, DraftError,
     DraftKitError, ItemStack, Level, MatchConfig, MatchConfigError, MatchRng, OrderDelay, World,
@@ -3637,5 +3639,184 @@ fn draft_projection_end_rank_follows_parent_and_cannot_spend_points() {
     assert_eq!(
         world.carried_level(hero, AbilityId::NOTHL_PROJECTION_END),
         0
+    );
+}
+
+fn draft_button(
+    world: &World,
+    unit: crate::game::Entity,
+    id: AbilityId,
+) -> (AbilitySlot, bota_proto::AbilityView) {
+    use bota_proto::ServerMsg;
+    let snapshot = ServerMsg::Snapshot {
+        view: world.view(Team::Radiant),
+    };
+    let frame = bota_proto::encode_frame_to_vec(&snapshot).unwrap();
+    let decoded = bota_proto::decode_payload(&frame[bota_proto::LEN_PREFIX..]).unwrap();
+    let ServerMsg::Snapshot { view } = decoded else {
+        panic!("snapshot");
+    };
+    let hero = view
+        .units
+        .iter()
+        .find(|entry| entry.id == wire_id(unit))
+        .unwrap();
+    let (slot, ability) = hero
+        .abilities
+        .iter()
+        .enumerate()
+        .find(|(_, held)| held.id == id)
+        .unwrap_or_else(|| panic!("missing {id:?} in {:?}", hero.abilities));
+    (AbilitySlot(slot as u8), *ability)
+}
+
+fn draft_cast(world: &mut World, slot: AbilitySlot, target: Target) {
+    draft_player_order(world, Order::Cast { slot, target });
+}
+
+fn draft_player_order(world: &mut World, order: Order) {
+    assert_eq!(
+        world.validate_order(SlotId(0), None, &order),
+        Ok(()),
+        "{order:?}"
+    );
+    world.advance_checked(&[Command {
+        slot: SlotId(0),
+        unit: None,
+        order,
+        queue: false,
+        seq: 0,
+    }]);
+    assert!(world.refused.is_empty(), "{:?}", world.refused);
+}
+
+#[test]
+fn learning_transfiguration_button_levels_wukongs_command() {
+    let mut fx = HeroTestFixture::new(HeroId::MONKEY_KING, 400);
+    fx.set_level_and_skills(fx.hero, 12, [0, 0, 0, 0, 1, 1]);
+    let (ultimate, _) = draft_button(&fx.world, fx.hero, AbilityId::WUKONGS_COMMAND);
+    draft_cast(&mut fx.world, ultimate, Target::Pos(fx.mid));
+    fx.step(35);
+
+    let (slot, _) = draft_button(&fx.world, fx.hero, AbilityId::TRANSFIGURATION);
+    assert_eq!(slot, ultimate);
+    draft_player_order(&mut fx.world, Order::Learn { slot });
+    assert_eq!(
+        fx.world.carried_level(fx.hero, AbilityId::WUKONGS_COMMAND),
+        2
+    );
+    assert_eq!(
+        fx.world.carried_level(fx.hero, AbilityId::TRANSFIGURATION),
+        1
+    );
+}
+
+#[test]
+fn monkey_king_draft_buttons_match_encoded_snapshots_and_player_casts() {
+    let cfg = ad_match_config(
+        vec![
+            Pick {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                hero: HeroId::MONKEY_KING,
+            },
+            Pick {
+                slot: SlotId(1),
+                team: Team::Dire,
+                hero: HeroId::AXE,
+            },
+        ],
+        true,
+    );
+    let kits = [
+        DraftedKit::from_picks(
+            SlotId(0),
+            [
+                AbilityId::TREE_DANCE,
+                AbilityId::RAZE_NEAR,
+                AbilityId::WHIRLING_AXES_RANGED,
+            ],
+            AbilityId::WUKONGS_COMMAND,
+        ),
+        DraftedKit::new(SlotId(1), vec![AbilityId::BERSERKERS_CALL]),
+    ];
+    let mut world = World::new_ability_draft(&cfg, &kits).unwrap();
+    let hero = world.seats[0].unit.unwrap();
+    let center = Vec2::from_ints(9000, 9000);
+    world.transform.get_mut(hero).unwrap().pos = center;
+    world.all_vision = true;
+    set_level_and_skills(&mut world, hero, 18, [2, 2, 2, 1]);
+    let tree = center + Vec2::from_ints(160, 0);
+    world.trees.plant(tree, world.tick + 400);
+    world.settle();
+
+    let (mischief, _) = draft_button(&world, hero, AbilityId::MISCHIEF);
+    let (tree_dance, _) = draft_button(&world, hero, AbilityId::TREE_DANCE);
+    let (spring, _) = draft_button(&world, hero, AbilityId::PRIMAL_SPRING);
+    let (raze, _) = draft_button(&world, hero, AbilityId::RAZE_FAR);
+    let (ranged_axes, _) = draft_button(&world, hero, AbilityId::WHIRLING_AXES_RANGED);
+    assert_ne!(mischief, spring);
+    assert_eq!(mischief.0.max(spring.0), 7);
+
+    draft_cast(&mut world, mischief, Target::None);
+    assert_eq!(
+        draft_button(&world, hero, AbilityId::UNTRANSFORM).0,
+        mischief
+    );
+    draft_cast(&mut world, mischief, Target::None);
+    assert_eq!(draft_button(&world, hero, AbilityId::MISCHIEF).0, mischief);
+
+    draft_cast(&mut world, tree_dance, Target::Pos(tree));
+    step_ticks(&mut world, 18);
+    assert!(world.is_tree_perched(hero));
+    draft_cast(
+        &mut world,
+        spring,
+        Target::Pos(tree + Vec2::from_ints(250, 0)),
+    );
+    step_ticks(&mut world, 10);
+    let (release, early) = draft_button(&world, hero, AbilityId::PRIMAL_SPRING_EARLY);
+    assert_eq!(release, spring);
+    assert_eq!(early.level, 2);
+    draft_cast(&mut world, spring, Target::None);
+    step_ticks(&mut world, 15);
+    assert!(!world.is_tree_perched(hero));
+    assert_eq!(
+        draft_button(&world, hero, AbilityId::PRIMAL_SPRING).0,
+        spring
+    );
+
+    draft_cast(&mut world, raze, Target::None);
+    step_ticks(&mut world, 20);
+    assert!(
+        draft_button(&world, hero, AbilityId::RAZE_FAR)
+            .1
+            .cooldown_left
+            > 0
+    );
+    let aim = world.pos(hero).unwrap() + Vec2::from_ints(400, 0);
+    draft_cast(&mut world, ranged_axes, Target::Pos(aim));
+    step_ticks(&mut world, 12);
+    assert!(
+        draft_button(&world, hero, AbilityId::WHIRLING_AXES_RANGED)
+            .1
+            .cooldown_left
+            > 0
+    );
+    draft_player_order(&mut world, Order::ToggleAuto { slot: ranged_axes });
+    let (melee_axes, melee) = draft_button(&world, hero, AbilityId::WHIRLING_AXES_MELEE);
+    assert_eq!(melee_axes, ranged_axes);
+    assert_eq!((melee.level, melee.cooldown_left), (2, 0));
+    draft_cast(&mut world, melee_axes, Target::None);
+    assert!(
+        draft_button(&world, hero, AbilityId::WHIRLING_AXES_MELEE)
+            .1
+            .cooldown_left
+            > 0
+    );
+    draft_player_order(&mut world, Order::ToggleAuto { slot: ranged_axes });
+    assert_eq!(
+        draft_button(&world, hero, AbilityId::WHIRLING_AXES_RANGED).0,
+        ranged_axes
     );
 }

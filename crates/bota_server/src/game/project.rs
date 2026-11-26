@@ -210,7 +210,9 @@ impl World {
             hero: seat.hero,
             unit: seat
                 .unit
-                .filter(|unit| own || !disguised.contains(unit))
+                .filter(|&unit| {
+                    own || (!disguised.contains(&unit) && !self.mischief_disguises(viewer, unit))
+                })
                 .map(wire_id),
             level: shown.level,
             xp: if own { shown.xp } else { 0 },
@@ -819,7 +821,7 @@ impl World {
         };
         let bag = self.inventory.get(entity);
         let hull = self.hull.get(entity);
-        Some(UnitView {
+        let mut view = UnitView {
             id: wire_id(entity),
             kind,
             team,
@@ -918,8 +920,34 @@ impl World {
                     .filter_map(|queued| self.map_ability_order(entity, queued.order, false))
                     .collect()
             }),
-        })
+        };
+        if self.mischief_disguises(viewer, entity) {
+            disguise_mischief_unit(&mut view);
+        }
+        Some(view)
     }
+}
+
+fn disguise_mischief_unit(view: &mut UnitView) {
+    view.kind = UnitKind::CreepMelee;
+    view.hero = None;
+    view.owner = None;
+    view.level = 0;
+    view.primary = None;
+    view.attributes = Default::default();
+    view.abilities.clear();
+    view.items.clear();
+    view.effects.retain(|effect| {
+        !matches!(
+            effect.id,
+            bota_proto::EffectId::MISCHIEF_TRANSFORM
+                | bota_proto::EffectId::WUKONGS_COMMAND_SOLDIER
+        )
+    });
+    view.town_portal = None;
+    view.channel = None;
+    view.cast = None;
+    view.queue.clear();
 }
 
 /// Walk the map's sight cells in order along the tether. Only consecutive intervals
@@ -1221,7 +1249,15 @@ pub(super) fn slot_shown(held: &crate::game::AbilityState) -> bool {
 
 impl World {
     pub(super) fn ad_slot_shown(&self, entity: Entity, held: &crate::game::AbilityState) -> bool {
-        if held.id == AbilityId::RETURN_CHAKRAM || !slot_shown(held) {
+        if matches!(
+            held.id,
+            AbilityId::RETURN_CHAKRAM
+                | AbilityId::PRIMAL_SPRING_EARLY
+                | AbilityId::UNTRANSFORM
+                | AbilityId::WHIRLING_AXES_MELEE
+                | AbilityId::TRANSFIGURATION
+        ) || !slot_shown(held)
+        {
             return false;
         }
         let active_effect = match held.id {
@@ -1419,6 +1455,10 @@ impl World {
                     AbilityId::CHAKRAM
                         | AbilityId::TINY_TOSS_TREE
                         | AbilityId::HOODWINK_SHARPSHOOTER_RELEASE
+                        | AbilityId::PRIMAL_SPRING_EARLY
+                        | AbilityId::UNTRANSFORM
+                        | AbilityId::WHIRLING_AXES_MELEE
+                        | AbilityId::TRANSFIGURATION
                 )
             })
         {
@@ -1481,7 +1521,28 @@ impl World {
         {
             return reverse;
         }
-        (index, original)
+        let replacement = match original.id {
+            AbilityId::PRIMAL_SPRING if self.is_channeling_primal_spring(entity) => {
+                AbilityId::PRIMAL_SPRING_EARLY
+            }
+            AbilityId::MISCHIEF if self.is_mischief_active(entity) => AbilityId::UNTRANSFORM,
+            AbilityId::WUKONGS_COMMAND if self.has_wukong_arena(entity) => {
+                AbilityId::TRANSFIGURATION
+            }
+            AbilityId::WHIRLING_AXES_RANGED
+                if self.is_troll_melee(entity)
+                    || (original.auto_cast
+                        && !self.has_ability_slot(entity, AbilityId::SWITCH_STANCE)) =>
+            {
+                AbilityId::WHIRLING_AXES_MELEE
+            }
+            _ => return (index, original),
+        };
+        book.slots
+            .iter()
+            .enumerate()
+            .find(|(_, held)| held.id == replacement)
+            .unwrap_or((index, original))
     }
 
     /// Everything showing on one entity: its active modifiers but those Dota

@@ -234,6 +234,10 @@ impl HeroId {
     pub const MARCI: HeroId = HeroId(98);
     /// Grimstroke.
     pub const GRIMSTROKE: HeroId = HeroId(99);
+    /// Monkey King, Sun Wukong.
+    pub const MONKEY_KING: HeroId = HeroId(100);
+    /// Troll Warlord, Jah'rakal.
+    pub const TROLL_WARLORD: HeroId = HeroId(101);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1345,6 +1349,36 @@ impl AbilityId {
     pub const SOULBIND: AbilityId = AbilityId(678);
     /// Grimstroke's Ink Trail (`grimstroke_ink_trail`): innate revealing ink trail reducing affected enemy heroes' damage to Grimstroke.
     pub const INK_TRAIL: AbilityId = AbilityId(679);
+    /// Monkey King's Boundless Strike (`monkey_king_boundless_strike`): line stun and guaranteed critical strike.
+    pub const BOUNDLESS_STRIKE: AbilityId = AbilityId(680);
+    /// Monkey King's Tree Dance (`monkey_king_tree_dance`): leaps atop a target tree.
+    pub const TREE_DANCE: AbilityId = AbilityId(681);
+    /// Monkey King's Primal Spring (`monkey_king_primal_spring`): channeled leap off a tree dealing AoE magical damage and slow.
+    pub const PRIMAL_SPRING: AbilityId = AbilityId(682);
+    /// Monkey King's Primal Spring Early (`monkey_king_primal_spring_early`): releases Primal Spring channel early.
+    pub const PRIMAL_SPRING_EARLY: AbilityId = AbilityId(683);
+    /// Monkey King's Jingu Mastery (`monkey_king_jingu_mastery`): passive counter granting bonus damage and lifesteal charges.
+    pub const JINGU_MASTERY: AbilityId = AbilityId(684);
+    /// Monkey King's Mischief (`monkey_king_mischief`): innate disguise with brief damage immunity and projectile disjoint.
+    pub const MISCHIEF: AbilityId = AbilityId(685);
+    /// Monkey King's Revert Form (`monkey_king_untransform`): ends Mischief disguise.
+    pub const UNTRANSFORM: AbilityId = AbilityId(686);
+    /// Monkey King's Wukong's Command (`monkey_king_wukongs_command`): summons a circular arena of invulnerable monkey soldiers.
+    pub const WUKONGS_COMMAND: AbilityId = AbilityId(687);
+    /// Monkey King's Transfiguration (`monkey_king_transfiguration`): hidden sub-ability entry.
+    pub const TRANSFIGURATION: AbilityId = AbilityId(688);
+    /// Troll Warlord's Switch Stance (`troll_warlord_switch_stance`): innate toggle between Ranged and Melee stance.
+    pub const SWITCH_STANCE: AbilityId = AbilityId(689);
+    /// Troll Warlord's Whirling Axes (Ranged) (`troll_warlord_whirling_axes_ranged`): cone of slowing magical axes.
+    pub const WHIRLING_AXES_RANGED: AbilityId = AbilityId(690);
+    /// Troll Warlord's Whirling Axes (Melee) (`troll_warlord_whirling_axes_melee`): spinning axes dealing magical damage and blind.
+    pub const WHIRLING_AXES_MELEE: AbilityId = AbilityId(691);
+    /// Troll Warlord's Fervor (`troll_warlord_fervor`): passive stacking attack speed on consecutive attacks on the same target.
+    pub const FERVOR: AbilityId = AbilityId(692);
+    /// Troll Warlord's Berserker's Rage (`troll_warlord_berserkers_rage`): passive movement speed, melee ensnare, and ranged maim.
+    pub const BERSERKERS_RAGE: AbilityId = AbilityId(693);
+    /// Troll Warlord's Battle Trance (`troll_warlord_battle_trance`): forced-attack trance granting AS, MS, lifesteal, and death prevention.
+    pub const BATTLE_TRANCE: AbilityId = AbilityId(694);
 }
 
 /// Selects one purchasable item.
@@ -3007,6 +3041,40 @@ impl EffectId {
     pub const SOULBIND: EffectId = EffectId(818);
     /// Grimstroke's Ink Trail reveal and damage reduction debuff (`modifier_grimstroke_ink_trail_debuff`).
     pub const INK_TRAIL_DEBUFF: EffectId = EffectId(819);
+    /// Monkey King's Boundless Strike stun (`modifier_monkey_king_boundless_strike_stun`).
+    pub const BOUNDLESS_STRIKE_STUN: EffectId = EffectId(820);
+    /// Monkey King's Tree Dance perch (`modifier_monkey_king_bounce_perch`).
+    pub const TREE_DANCE_PERCH: EffectId = EffectId(821);
+    /// Monkey King's Tree Dance unperched stun when tree is felled (`modifier_monkey_king_unperched_stunned`).
+    pub const TREE_DANCE_UNPERCHED_STUN: EffectId = EffectId(822);
+    /// Monkey King's Primal Spring slow (`modifier_monkey_king_spring_slow`).
+    pub const PRIMAL_SPRING_SLOW: EffectId = EffectId(823);
+    /// Monkey King's Jingu Mastery stack counter on enemy hero (`modifier_monkey_king_quadruple_tap_counter`).
+    pub const JINGU_MASTERY_COUNTER: EffectId = EffectId(824);
+    /// Monkey King's Jingu Mastery empowered charges buff (`modifier_monkey_king_quadruple_tap_bonuses`).
+    pub const JINGU_MASTERY_BUFF: EffectId = EffectId(825);
+    /// Monkey King's Mischief disguise (`modifier_monkey_king_transform`).
+    pub const MISCHIEF_TRANSFORM: EffectId = EffectId(826);
+    /// Monkey King's Wukong's Command bonus armor while inside the ring (`modifier_monkey_king_fur_army_bonus_damage`).
+    pub const WUKONGS_COMMAND_BUFF: EffectId = EffectId(827);
+    /// Monkey King's Wukong's Command invulnerable soldier marker (`modifier_monkey_king_fur_army_soldier`).
+    pub const WUKONGS_COMMAND_SOLDIER: EffectId = EffectId(828);
+    /// Troll Warlord's Switch Stance melee form (`modifier_troll_warlord_berserkers_rage`).
+    pub const TROLL_MELEE_STANCE: EffectId = EffectId(829);
+    /// Troll Warlord's Berserker's Rage melee ensnare root (`modifier_troll_warlord_berserkers_rage_ensnare`).
+    pub const BERSERKERS_RAGE_ENSNARE: EffectId = EffectId(830);
+    /// Troll Warlord's Berserker's Rage ranged maim slow (`modifier_troll_warlord_berserkers_rage_maim`).
+    pub const BERSERKERS_RAGE_MAIM: EffectId = EffectId(831);
+    /// Troll Warlord's Whirling Axes (Ranged) movement slow (`modifier_troll_warlord_whirling_axes_slow`).
+    pub const WHIRLING_AXES_SLOW: EffectId = EffectId(832);
+    /// Troll Warlord's Whirling Axes (Melee) blind (`modifier_troll_warlord_whirling_axes_blind`).
+    pub const WHIRLING_AXES_BLIND: EffectId = EffectId(833);
+    /// Troll Warlord's Fervor attack speed stacks (`modifier_troll_warlord_fervor_stacks`).
+    pub const FERVOR_STACKS: EffectId = EffectId(834);
+    /// Troll Warlord's Battle Trance self buff (`modifier_troll_warlord_battle_trance`).
+    pub const BATTLE_TRANCE: EffectId = EffectId(835);
+    /// Troll Warlord's Battle Trance L20 allied attack speed buff (`modifier_troll_warlord_battle_trance_ally`).
+    pub const BATTLE_TRANCE_ALLY: EffectId = EffectId(836);
 }
 
 /// An index into a unit's ability slots, as listed in

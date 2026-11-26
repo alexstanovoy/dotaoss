@@ -730,6 +730,12 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         let precision = damage_precision(blow);
         let ink_cut = ink_trail_damage_cut(blow, modifiers, level);
         let stacked = cut_ink_trail(stacked_damage(blow, modifiers.get(blow.target)), ink_cut);
+        if !blow.removal && damage_immune(modifiers.get(blow.target)) {
+            if blow.effect.holds() {
+                apply_hit_effect(blow, stats, modifiers);
+            }
+            continue;
+        }
         // A blow that spares stops one short of the last point after every amplification and
         // cut, as an immortal unit does.
         let spared = blow.spares
@@ -737,6 +743,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                 m.active().any(|h| {
                     matches!(h.kind, ModifierKind::WraithDelay { .. })
                         || h.kind.effect_id() == bota_proto::EffectId::SHALLOW_GRAVE
+                        || h.kind.effect_id() == bota_proto::EffectId::BATTLE_TRANCE
                         || (h.kind.effect_id() == bota_proto::EffectId::NOTHL_PROJECTION_BODY
                             && h.source.is_some_and(|soul| {
                                 modifiers.get(soul).is_some_and(|sm| {
@@ -1468,6 +1475,17 @@ fn ink_trail_damage_cut(
 
 fn cut_ink_trail(damage: i32, cut: i32) -> i32 {
     (i64::from(damage) * i64::from(1000 - cut) / 1000) as i32
+}
+
+fn damage_immune(modifiers: Option<&crate::game::Modifiers>) -> bool {
+    modifiers.is_some_and(|mods| {
+        mods.active().any(|held| {
+            matches!(
+                held.kind,
+                ModifierKind::StatMod { flags, .. } if flags.has(bota_core::ModFlags::DAMAGE_IMMUNE)
+            )
+        })
+    })
 }
 
 /// The health a blow takes of a target whose health damage takes: the blow
@@ -2219,6 +2237,8 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modif
         | HitEffect::FractionalDamage
         | HitEffect::Dismember
         | HitEffect::InkSwellHeal { .. }
+        | HitEffect::WukongSoldier { .. }
+        | HitEffect::FervorShard
         | HitEffect::FountainDamage { .. }
         | HitEffect::Meld { .. }
         | HitEffect::SearingArrows { .. }

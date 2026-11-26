@@ -793,6 +793,14 @@ impl World {
         if !self.alive(unit) {
             return Err(RejectReason::HeroDead);
         }
+        if self.locks_trance_commands(unit)
+            && matches!(
+                order,
+                Order::Move { .. } | Order::MoveDirection { .. } | Order::Attack { .. }
+            )
+        {
+            return Err(RejectReason::Disabled);
+        }
         let resolved;
         let order = if from_view {
             resolved = self
@@ -1130,6 +1138,11 @@ impl World {
             && !bota_core::ability_aimed_right(def, target)
         {
             return Err(RejectReason::WrongTargetKind);
+        }
+        if ability.id == bota_proto::AbilityId::TREE_DANCE
+            && self.tree_dance_target(unit, *target).is_none()
+        {
+            return Err(RejectReason::UnknownTarget);
         }
         if let Target::Unit(target) | Target::VectorUnit { unit: target, .. } = target {
             if scepter_totem {

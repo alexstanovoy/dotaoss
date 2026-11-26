@@ -702,6 +702,7 @@ impl World {
     }
 
     pub(crate) fn reveal_from_attack(&mut self, unit: Entity) {
+        self.end_mischief(unit);
         self.reveal(unit, false);
         self.end_disguise(unit);
         self.break_cloak_and_dagger(unit);

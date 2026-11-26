@@ -1518,6 +1518,32 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(AbilityId::INK_SWELL, cast_ink_swell),
     cast_targeted!(AbilityId::DARK_PORTRAIT, cast_dark_portrait),
     cast_targeted!(AbilityId::SOULBIND, cast_soulbind),
+    cast_targeted!(AbilityId::BOUNDLESS_STRIKE, cast_boundless_strike),
+    (
+        AbilityId::TREE_DANCE,
+        AbilityHooks {
+            on_cast: World::cast_tree_dance,
+            ..INERT
+        },
+    ),
+    cast_channeled!(
+        AbilityId::PRIMAL_SPRING,
+        World::primal_spring_begins,
+        World::primal_spring_holds,
+        World::primal_spring_ends
+    ),
+    cast_self!(no_level: AbilityId::PRIMAL_SPRING_EARLY, cast_primal_spring_early),
+    (AbilityId::JINGU_MASTERY, INERT),
+    cast_self!(no_level: AbilityId::MISCHIEF, cast_mischief),
+    cast_self!(no_level: AbilityId::UNTRANSFORM, cast_untransform),
+    cast_targeted!(AbilityId::WUKONGS_COMMAND, cast_wukongs_command),
+    cast_targeted!(no_level: AbilityId::TRANSFIGURATION, cast_transfiguration),
+    cast_self!(no_level: AbilityId::SWITCH_STANCE, cast_switch_stance),
+    cast_targeted!(AbilityId::WHIRLING_AXES_RANGED, cast_whirling_axes_ranged),
+    cast_self!(AbilityId::WHIRLING_AXES_MELEE, cast_whirling_axes_melee),
+    (AbilityId::FERVOR, INERT),
+    (AbilityId::BERSERKERS_RAGE, INERT),
+    cast_self!(AbilityId::BATTLE_TRANCE, cast_battle_trance),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

@@ -373,7 +373,14 @@ impl OrderContext<'_> {
                 None => Verdict::Illegal(RejectReason::EmptySlot),
                 Some(ability) => {
                     let ok = ability.level > 0
-                        && bota_core::ability_def(ability.id).is_some_and(|def| def.alt_cast);
+                        && bota_core::ability_def(ability.id).is_some_and(|def| def.alt_cast)
+                        && !(matches!(
+                            ability.id,
+                            AbilityId::WHIRLING_AXES_RANGED | AbilityId::WHIRLING_AXES_MELEE
+                        ) && body
+                            .abilities
+                            .iter()
+                            .any(|held| held.id == AbilityId::SWITCH_STANCE));
                     if ok {
                         Verdict::Legal
                     } else {

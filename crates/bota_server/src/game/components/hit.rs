@@ -458,6 +458,11 @@ pub enum HitEffect {
         level: u8,
         from: bota_proto::Vec2,
     },
+    WukongSoldier {
+        at: bota_proto::Vec2,
+        spawned_at: Option<u32>,
+    },
+    FervorShard,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -577,6 +582,12 @@ impl StateHash for HitEffect {
                 fnv.u8(0x30);
                 level.state_hash(fnv);
             }
+            HitEffect::WukongSoldier { at, spawned_at } => {
+                fnv.u8(0x40);
+                at.state_hash(fnv);
+                spawned_at.state_hash(fnv);
+            }
+            HitEffect::FervorShard => fnv.u8(0x41),
             HitEffect::PoisonAttack { level, shard } => {
                 fnv.u8(7);
                 level.state_hash(fnv);

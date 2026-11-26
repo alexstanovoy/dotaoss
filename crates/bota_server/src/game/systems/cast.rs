@@ -332,6 +332,9 @@ impl World {
         cooldown: Option<u32>,
         target: Target,
     ) {
+        if ability != AbilityId::MISCHIEF {
+            self.end_mischief(entity);
+        }
         self.expose_caster(entity, target);
         if !matches!(ability, AbilityId::SPIKED_CARAPACE | AbilityId::VENDETTA) {
             self.break_vendetta(entity);
@@ -405,7 +408,9 @@ impl World {
         if ability.id == AbilityId::DISPERSION && !self.has_shard(entity) {
             return Some(RejectReason::NotLearned);
         }
-        let scepter_enrage = ability.id == AbilityId::URSA_ENRAGE && self.has_scepter(entity);
+        let scepter_enrage = (ability.id == AbilityId::URSA_ENRAGE && self.has_scepter(entity))
+            || (ability.id == AbilityId::BATTLE_TRANCE
+                && self.can_cast_battle_trance_while_stunned(entity));
         let shard_refraction = self.can_cast_refraction_while_disabled(entity, ability.id);
         let oo_in_duel = self.can_cast_overwhelming_odds_in_duel(entity, ability.id);
         if ability.id == AbilityId::BERSERKERS_BLOOD && !self.has_shard(entity) {

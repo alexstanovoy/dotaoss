@@ -85,6 +85,11 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::SUN_RAY_STOP
             | AbilityId::GYROSHELL_STOP
             | AbilityId::ROLLUP_STOP
+            | AbilityId::PRIMAL_SPRING
+            | AbilityId::PRIMAL_SPRING_EARLY
+            | AbilityId::UNTRANSFORM
+            | AbilityId::TRANSFIGURATION
+            | AbilityId::WHIRLING_AXES_MELEE
     )
 }
 
@@ -185,6 +190,10 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::ILLUSORY_ORB => &[AbilityId::ETHEREAL_JAUNT],
         AbilityId::FIRE_REMNANT => &[AbilityId::ACTIVATE_FIRE_REMNANT],
         AbilityId::SUN_RAY => &[AbilityId::SUN_RAY_TOGGLE_MOVE],
+        AbilityId::TREE_DANCE => &[AbilityId::PRIMAL_SPRING, AbilityId::PRIMAL_SPRING_EARLY],
+        AbilityId::MISCHIEF => &[AbilityId::UNTRANSFORM],
+        AbilityId::WUKONGS_COMMAND => &[AbilityId::TRANSFIGURATION],
+        AbilityId::WHIRLING_AXES_RANGED => &[AbilityId::WHIRLING_AXES_MELEE],
         _ => &[],
     }
 }
@@ -1105,6 +1114,34 @@ mod tests {
         assert_eq!(
             scepter_granted_ability(AbilityId::SOULBIND),
             Some(AbilityId::DARK_PORTRAIT)
+        );
+        let mk = draftable_kit(HeroId::MONKEY_KING).expect("monkey king pool");
+        assert_eq!(
+            mk.basics,
+            [
+                AbilityId::BOUNDLESS_STRIKE,
+                AbilityId::TREE_DANCE,
+                AbilityId::JINGU_MASTERY,
+            ]
+        );
+        assert_eq!(mk.ultimate, AbilityId::WUKONGS_COMMAND);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::TREE_DANCE),
+            &[AbilityId::PRIMAL_SPRING, AbilityId::PRIMAL_SPRING_EARLY]
+        );
+        let troll = draftable_kit(HeroId::TROLL_WARLORD).expect("troll warlord pool");
+        assert_eq!(
+            troll.basics,
+            [
+                AbilityId::WHIRLING_AXES_RANGED,
+                AbilityId::FERVOR,
+                AbilityId::BERSERKERS_RAGE,
+            ]
+        );
+        assert_eq!(troll.ultimate, AbilityId::BATTLE_TRANCE);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::WHIRLING_AXES_RANGED),
+            &[AbilityId::WHIRLING_AXES_MELEE]
         );
     }
 
