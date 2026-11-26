@@ -83,7 +83,7 @@ fn satanic_active_dispels_self_and_grants_unholy_lifesteal() {
 }
 
 #[test]
-fn refresher_resets_abilities_and_other_items_but_not_itself() {
+fn refresher_orb_resets_abilities_and_keeps_item_cooldowns() {
     let mut fx = HeroTestFixture::new(HeroId::SVEN, 300);
     fx.set_level_and_skills(fx.hero, 6, [1, 1, 1, 1]);
     give_item(&mut fx.world, fx.hero, 0, "item_refresher");
@@ -93,10 +93,11 @@ fn refresher_resets_abilities_and_other_items_but_not_itself() {
     fx.world.mana.get_mut(fx.hero).unwrap().mana = Fixed::from_int(500);
     // Put an ability and Satanic on cooldown.
     fx.world.abilities.get_mut(fx.hero).unwrap().slots[0].cooldown = 200;
+    let satanic_cooldown = 300;
     fx.world.inventory.get_mut(fx.hero).unwrap().slots[1]
         .as_mut()
         .unwrap()
-        .cooldown = 300;
+        .cooldown = satanic_cooldown;
 
     use_item(&mut fx, 0, 0, Target::None);
     assert_eq!(
@@ -108,15 +109,15 @@ fn refresher_resets_abilities_and_other_items_but_not_itself() {
         fx.world.inventory.get(fx.hero).unwrap().slots[1]
             .unwrap()
             .cooldown,
-        0,
-        "Refresher resets other item cooldowns"
+        satanic_cooldown - 1,
+        "Satanic cooldown ticks down normally when Refresher Orb is used"
     );
     let ref_cd = fx.world.inventory.get(fx.hero).unwrap().slots[0]
         .unwrap()
         .cooldown;
     assert!(
         ref_cd > 5000,
-        "Refresher must stay on its own 180s cooldown, got {ref_cd}"
+        "Refresher Orb must start its own 180s cooldown, got {ref_cd}"
     );
 }
 

@@ -74,7 +74,6 @@ impl World {
         items: bool,
         allowed: impl Fn(bota_proto::AbilityId) -> bool,
     ) -> bool {
-        use bota_proto::AbilityId;
         if let Some(book) = self.abilities.get_mut(unit) {
             for state in &mut book.slots {
                 if allowed(state.id) {

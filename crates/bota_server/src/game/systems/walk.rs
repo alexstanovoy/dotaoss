@@ -149,7 +149,7 @@ impl World {
                 .filter(|&cast| {
                     self.acting_on(entity).is_none() && !self.ignores_cast_angle(entity, cast)
                 })
-                .and_then(|pending| self.cast_spot(pending));
+                .and_then(|pending| self.cast_spot(entity, pending));
             return aim.map_or(Goal::Stand, Goal::Face);
         }
         if self.held(entity)

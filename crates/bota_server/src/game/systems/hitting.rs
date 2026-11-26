@@ -924,8 +924,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                 });
                 let wild_axes_amp_tenths =
                     super::beastmaster::wild_axes_amp(blow, owner, modifiers.get(blow.target));
-                let (taken, pre_barrier_taken, non_illusion_pre_barrier) =
-                    damage_taken::<AMPLIFIED>(
+                let (taken, pre_barrier_taken, non_illusion_pre_barrier) = damage_taken::<AMPLIFIED>(
                     (blow, shred_source),
                     &stat,
                     modifiers.get_mut(blow.target),

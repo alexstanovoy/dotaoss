@@ -1091,6 +1091,7 @@ fn camps_spawn_with_banished_invulnerable_cycloned_or_airborne_occupants() {
                         tree_radius: 0,
                         landing: None,
                     },
+                    stuns: true,
                 },
             );
         }),

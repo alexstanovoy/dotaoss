@@ -43,6 +43,7 @@ impl World {
                     tree_radius: 0,
                     landing: None,
                 },
+                stuns: true,
             },
         );
         self.forget_walk(on);
