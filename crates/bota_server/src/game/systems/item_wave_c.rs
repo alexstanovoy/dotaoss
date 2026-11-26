@@ -1155,6 +1155,8 @@ impl World {
             self.reflect_nightmare(caster, on, level);
         } else if ability_id == bota_proto::AbilityId::FIENDS_GRIP {
             self.reflect_fiends_grip(caster, on, level);
+        } else if ability_id == bota_proto::AbilityId::SOLAR_BIND {
+            self.reflect_solar_bind(on, caster, level);
         } else {
             self.cast_reflected_hero_ability(on, ability_id, level, back);
         }

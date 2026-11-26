@@ -399,6 +399,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                                 now.vision += Fixed::from_int(v);
                             }
                         }
+                        StatTalent::Cleave(_) => {}
                     }
                 }
             }
@@ -582,6 +583,22 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         let (attribute_secondary_pct, attribute_damage_pct) =
             attribute_scales(book, broken, illusion);
         from_attributes(&mut now, attribute_secondary_pct, attribute_damage_pct);
+        // Elder Titan's Natural Order base magic resistance reduction (before item/talent/modifier MR).
+        let no_mr_pct = working()
+            .filter(|h| h.kind.effect_id() == EffectId::NATURAL_ORDER_MAGIC_RESIST)
+            .filter_map(|h| h.cached_radius)
+            .max()
+            .unwrap_or(0)
+            .clamp(0, 100);
+        if no_mr_pct > 0 {
+            now.magic_resist_bp = now.magic_resist_bp * (100 - no_mr_pct) / 100;
+        }
+        now.move_speed += bright_speed_bonus(
+            now.attributes.intelligence,
+            book,
+            broken,
+            working().any(|held| held.kind.effect_id() == EffectId::SPIRIT_FORM),
+        );
         if talent_magic_resist_pct != 0 {
             let resist_bp = (talent_magic_resist_pct * rules::NOMINAL_BP / 100)
                 .clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP);
@@ -659,6 +676,16 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         }
         add_modifiers(&mut now, &mut sums, working(), wearer, modifiers);
         apply_wave_modifiers(&mut now, working(), entity, abilities, team);
+        // Elder Titan's Natural Order base armor reduction aura.
+        let no_armor_pct = working()
+            .filter(|h| h.kind.effect_id() == EffectId::NATURAL_ORDER_ARMOR)
+            .filter_map(|h| h.cached_radius)
+            .max()
+            .unwrap_or(0)
+            .clamp(0, 100);
+        if no_armor_pct > 0 {
+            now.armor -= wearer.base_armor * Fixed::from_ratio(no_armor_pct, 100);
+        }
         // Sniper's Take Aim passive attack range bonus (breakable, inherited by illusions).
         if !wearer.broken
             && let Some(book) = book
@@ -1505,6 +1532,40 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             } = held.kind
             {
                 now.move_speed = now.move_speed.min(Fixed::from_int(max_speed));
+            }
+        }
+        // Elder Titan's Momentum innate: bonus armor (and L25L attack speed) from bonus MS.
+        if !broken
+            && let Some(book) = book
+            && book
+                .slots
+                .iter()
+                .any(|s| s.id == bota_proto::AbilityId::MOMENTUM && s.level > 0)
+        {
+            let data = &bota_core::heroes::elder_titan::data::ELDER_TITAN_MOMENTUM;
+            let bonus_ms = (now.move_speed - Fixed::from_int(kind.move_speed)).max(Fixed::ZERO);
+            if bonus_ms > Fixed::ZERO {
+                let armor_val = data.value("armor_from_movespeed");
+                let mut armor_pct_milli = armor_val.at(0).0;
+                for &(_, bonus) in armor_val.bonuses {
+                    if let bota_core::Bonus::HeroLevels { add, every } = bonus
+                        && wearer.hero_level > 0
+                        && every > 0
+                    {
+                        let steps = i32::from(wearer.hero_level / every);
+                        armor_pct_milli =
+                            armor_pct_milli.saturating_add(add.0.saturating_mul(steps));
+                    }
+                }
+                if armor_pct_milli > 0 {
+                    now.armor += bonus_ms * Fixed::from_ratio(armor_pct_milli, 100_000);
+                }
+                let as_pct = book
+                    .talented(data.value("attack_speed_from_movespeed"), 0)
+                    .int();
+                if as_pct > 0 {
+                    now.attack_speed += bonus_ms * Fixed::from_ratio(as_pct, 100);
+                }
             }
         }
         // Magnus's Empower innate passive self-bonus (`always_on = 1`, +30% self multiplier)
@@ -2381,6 +2442,39 @@ fn add_heap(now: &mut Stats, kept: u32, book: Option<&AbilityBook>) {
 /// bonus damage, to `sums` (a slow taken off, a haste added). What holds a
 /// unit still, what burns it and what it hands out are read where they are
 /// acted on, not here.
+fn bright_speed_bonus(
+    intelligence: Fixed,
+    book: Option<&AbilityBook>,
+    broken: bool,
+    spirit_form: bool,
+) -> Fixed {
+    use bota_core::heroes::keeper_of_the_light::data::{
+        KEEPER_OF_THE_LIGHT_BRIGHT_SPEED, KEEPER_OF_THE_LIGHT_SPIRIT_FORM,
+    };
+    let Some(book) = book.filter(|book| {
+        !broken
+            && book
+                .slots
+                .iter()
+                .any(|slot| slot.id == bota_proto::AbilityId::BRIGHT_SPEED && slot.level > 0)
+    }) else {
+        return Fixed::ZERO;
+    };
+    let per_speed = KEEPER_OF_THE_LIGHT_BRIGHT_SPEED
+        .value("intelligence_per_speed")
+        .at(0)
+        .int();
+    let bonus = Fixed::from_ratio(intelligence.to_int().max(0) / per_speed, 1);
+    if spirit_form {
+        let amp = book
+            .talented(KEEPER_OF_THE_LIGHT_SPIRIT_FORM.value("movement_speed"), 0)
+            .int();
+        bonus * Fixed::from_ratio(100 + amp, 100)
+    } else {
+        bonus
+    }
+}
+
 fn add_modifiers<'a>(
     now: &mut Stats,
     sums: &mut Sums,
@@ -2389,6 +2483,7 @@ fn add_modifiers<'a>(
     modifiers: &Table<Modifiers>,
 ) {
     for held in working {
+        sums.pace.change_bp(i32::from(held.move_speed_bp));
         match held.kind {
             ModifierKind::Spell {
                 ability: NeutralAbility::Purge,

@@ -96,6 +96,10 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::DESTROY_SPIN_WEB
             | AbilityId::REACTIVE_TAZER_STOP
             | AbilityId::KEEN_TELEPORT
+            | AbilityId::ILLUMINATE_END
+            | AbilityId::SOLAR_BIND
+            | AbilityId::MOVE_SPIRIT
+            | AbilityId::RETURN_SPIRIT
     )
 }
 
@@ -204,6 +208,9 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::SONG_OF_THE_SIREN => &[AbilityId::SONG_OF_THE_SIREN_CANCEL],
         AbilityId::REACTIVE_TAZER => &[AbilityId::REACTIVE_TAZER_STOP],
         AbilityId::REARM => &[AbilityId::KEEN_TELEPORT],
+        AbilityId::ILLUMINATE => &[AbilityId::ILLUMINATE_END],
+        AbilityId::SPIRIT_FORM => &[AbilityId::SOLAR_BIND],
+        AbilityId::ANCESTRAL_SPIRIT => &[AbilityId::MOVE_SPIRIT, AbilityId::RETURN_SPIRIT],
         _ => &[],
     }
 }
@@ -253,6 +260,7 @@ pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::PRIMAL_ROAR => Some(AbilityId::SUMMON_THUNDERHIDE),
         AbilityId::SPAWN_SPIDERLINGS => Some(AbilityId::STICKY_SNARE),
         AbilityId::PROXIMITY_MINES => Some(AbilityId::MINEFIELD_SIGN),
+        AbilityId::SPIRIT_FORM => Some(AbilityId::WILL_O_WISP),
         _ => None,
     }
 }

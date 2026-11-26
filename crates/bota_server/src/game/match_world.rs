@@ -259,6 +259,9 @@ impl World {
                 | Order::Put { .. }
                 | Order::Take { .. }
         );
+        if active_command && self.astral_spirit_busy(unit) {
+            return;
+        }
         if active_command && self.is_swallowed(unit) {
             if !self.swallowed_can_exit(unit) {
                 return;
@@ -836,7 +839,8 @@ impl World {
                 | Order::Use { .. }
                 | Order::Put { .. }
                 | Order::Take { .. }
-        ) && ((self.taunted(unit) && !oo_in_duel)
+        ) && (self.astral_spirit_busy(unit)
+            || (self.taunted(unit) && !oo_in_duel)
             || (self.is_swallowed(unit) && !self.swallowed_can_exit(unit))
             || (self.is_infesting(unit) && !consume_in_infest))
         {

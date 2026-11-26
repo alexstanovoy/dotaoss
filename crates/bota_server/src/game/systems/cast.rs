@@ -259,6 +259,7 @@ impl World {
             AbilityId::RUPTURE => self.spend_blocked_rupture(entity),
             AbilityId::DISRUPTION => self.spend_blocked_disruption(entity, rank),
             AbilityId::DEMONIC_PURGE => self.spend_blocked_demonic_purge(entity),
+            AbilityId::SOLAR_BIND => self.spend_solar_bind_charge(entity),
             _ => Some(crate::game::CooldownAdjust::None),
         }
     }
@@ -311,7 +312,11 @@ impl World {
             };
             return cast.then_some(crate::game::CooldownAdjust::None);
         }
-        ability_hooks(ability).and_then(|hooks| (hooks.on_cast)(self, entity, target))
+        let result = ability_hooks(ability).and_then(|hooks| (hooks.on_cast)(self, entity, target));
+        if result.is_some() && ability == AbilityId::SOLAR_BIND {
+            return self.spend_solar_bind_charge(entity);
+        }
+        result
     }
 
     pub(super) fn reflect_cast_shield(
@@ -326,7 +331,12 @@ impl World {
             && !(ability == AbilityId::VOID && self.has_shard(caster))
             && ability_def(ability).is_some_and(|def| def.block == bota_core::BlockTiming::Cast)
         {
-            self.reflect_ability_if_echo_shell(caster, ability, level, target);
+            let rank = if ability == AbilityId::SOLAR_BIND {
+                self.carried_level(caster, AbilityId::SPIRIT_FORM)
+            } else {
+                level
+            };
+            self.reflect_ability_if_echo_shell(caster, ability, rank, target);
         }
     }
 
@@ -395,6 +405,18 @@ impl World {
         def: &bota_core::AbilityDef,
     ) -> Option<RejectReason> {
         if self.is_supernova_passenger(entity) && !self.supernova_allows_cast(entity, ability.id) {
+            return Some(RejectReason::Disabled);
+        }
+        if ability.id == AbilityId::SOLAR_BIND
+            && let Some(reason) = self.solar_bind_refusal(entity)
+        {
+            return Some(reason);
+        }
+        if matches!(
+            ability.id,
+            AbilityId::ILLUMINATE_END | AbilityId::MOVE_SPIRIT | AbilityId::RETURN_SPIRIT
+        ) && !self.linked_command_active(entity, ability.id)
+        {
             return Some(RejectReason::Disabled);
         }
         if ability.id == AbilityId::BRISTLEBACK && !self.has_scepter(entity) {

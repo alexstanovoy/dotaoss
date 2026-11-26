@@ -28,6 +28,8 @@ fn auras_and_shadowraze_project_distinct_ids_and_round_trip_together() {
         breakable: false,
         cached_radius: None,
         pierces_immunity: false,
+        move_speed_bp: 0,
+        echo_stomp_sleep: None,
     });
     modifiers.put(Modifier {
         kind: ModifierKind::Inspired {
@@ -41,6 +43,8 @@ fn auras_and_shadowraze_project_distinct_ids_and_round_trip_together() {
         breakable: false,
         cached_radius: None,
         pierces_immunity: false,
+        move_speed_bp: 0,
+        echo_stomp_sleep: None,
     });
     modifiers.stack_raze(caster, RAZE);
     modifiers.stack_raze(caster, RAZE);
@@ -104,6 +108,8 @@ fn expired_auras_are_not_projected_or_counted_as_shadowraze() {
                 breakable: false,
                 cached_radius: None,
                 pierces_immunity: false,
+                move_speed_bp: 0,
+                echo_stomp_sleep: None,
             },
             Modifier {
                 kind: ModifierKind::Inspired {
@@ -117,6 +123,8 @@ fn expired_auras_are_not_projected_or_counted_as_shadowraze() {
                 breakable: false,
                 cached_radius: None,
                 pierces_immunity: false,
+                move_speed_bp: 0,
+                echo_stomp_sleep: None,
             },
         ]),
     );

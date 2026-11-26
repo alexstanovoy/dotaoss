@@ -376,6 +376,12 @@ impl World {
                 bota_core::heroes::winter_wyvern::data::WINTER_WYVERN_COLD_EMBRACE.cast_range;
             return bota_core::ability_rank_value(ranges, idx);
         }
+        if id == bota_proto::AbilityId::BLINDING_LIGHT {
+            let r =
+                bota_core::heroes::keeper_of_the_light::data::KEEPER_OF_THE_LIGHT_BLINDING_LIGHT
+                    .cast_range;
+            return r[idx.min(r.len() - 1)];
+        }
         if id == bota_proto::AbilityId::OPEN_WOUNDS {
             let ranges = bota_core::heroes::life_stealer::data::LIFE_STEALER_OPEN_WOUNDS.cast_range;
             return ranges[idx.min(ranges.len() - 1)];

@@ -57,6 +57,7 @@ pub mod doom_bringer;
 pub mod dragon_knight;
 pub mod drow_ranger;
 pub mod earthshaker;
+pub mod elder_titan;
 pub mod ember_spirit;
 pub mod enchantress;
 pub mod enigma;
@@ -68,6 +69,7 @@ pub mod hoodwink;
 pub mod huskar;
 pub mod jakiro;
 pub mod juggernaut;
+pub mod keeper_of_the_light;
 pub mod kunkka;
 pub mod legion_commander;
 pub mod leshrac;
@@ -267,6 +269,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     broodmother::HERO,
     techies::HERO,
     tinker::HERO,
+    keeper_of_the_light::HERO,
+    elder_titan::HERO,
 ];
 
 pub use antimage::ANTIMAGE;
@@ -279,10 +283,12 @@ pub use death_prophet::{
     witchcraft_attack_damage_pct, witchcraft_move_speed_bp,
 };
 pub use earthshaker::{EARTHSHAKER, EARTHSHAKER_TALENTS, slugger_body_damage};
+pub use elder_titan::ELDER_TITAN;
 pub use gyrocopter::{
     GYROCOPTER, GYROCOPTER_TALENTS, HOMING_MISSILE_UNIT, afterburner_duration_ticks,
     call_down_strike_pos,
 };
+pub use keeper_of_the_light::{KEEPER_OF_THE_LIGHT, WILL_O_WISP_UNIT};
 pub use lion::{LION, LION_TALENTS, earth_spike_travel_distance, finger_of_death_damage};
 pub use lycan::{LYCAN, LYCAN_WOLF_UNITS};
 pub use naga_siren::NAGA_SIREN;

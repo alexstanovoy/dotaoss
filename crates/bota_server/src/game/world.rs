@@ -284,6 +284,12 @@ world_tables! {
         /// Active Tinker March zones/bots, Deploy Turrets, missiles, and Keen Conveyance channels.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub tinker: crate::game::TinkerState = crate::game::TinkerState::default();
+        /// Active Keeper of the Light channels, waves, knockbacks, Solar Binds, and Will-O-Wisp beacons.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub kotl: crate::game::KotlState = crate::game::KotlState::default();
+        /// Active Elder Titan Astral Spirits and Earth Splitter cracks.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub elder_titan: crate::game::ElderTitanState = crate::game::ElderTitanState::default();
         /// Active Hero Wave 5A runtime state (Chaos Knight Phantasm/Armageddon, Ogre Magi Multicast).
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub wave5a: crate::game::Wave5aState = crate::game::Wave5aState::default();
@@ -1025,6 +1031,8 @@ impl World {
         }
         self.teardown_techies(entity, full);
         self.teardown_tinker(entity, full);
+        self.cleanup_kotl_entity(entity, full);
+        self.cleanup_elder_titan_entity(entity, full);
         self.tricks_ends(entity, bota_proto::Target::None);
         self.break_meteor(entity);
         self.item_wave_e.manta_splits.retain(|s| s.hero != entity);
@@ -1788,6 +1796,8 @@ impl World {
         self.tick_broodmother();
         self.tick_techies();
         self.tick_tinker();
+        self.tick_kotl();
+        self.tick_elder_titan();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -2290,6 +2300,7 @@ impl World {
         for blow in &felt {
             self.on_damage_grimstroke(blow);
         }
+        self.on_damage_elder_titan(&felt);
         self.on_damage_corrosive_skin(&felt);
         self.steal_spell_life(&felt);
         self.burst_bubbles();

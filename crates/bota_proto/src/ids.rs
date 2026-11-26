@@ -252,6 +252,10 @@ impl HeroId {
     pub const TECHIES: HeroId = HeroId(108);
     /// Tinker, Boush.
     pub const TINKER: HeroId = HeroId(109);
+    /// Keeper of the Light, Ezalor.
+    pub const KEEPER_OF_THE_LIGHT: HeroId = HeroId(110);
+    /// Elder Titan, the Worldsmith.
+    pub const ELDER_TITAN: HeroId = HeroId(111);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1490,6 +1494,38 @@ impl AbilityId {
     pub const REARM: AbilityId = AbilityId(750);
     /// Tinker's Eureka! (`tinker_eureka`): innate granting item cooldown reduction scaling with Intelligence.
     pub const EUREKA: AbilityId = AbilityId(751);
+    /// Keeper of the Light's Illuminate (`keeper_of_the_light_illuminate`): channeled wave of light.
+    pub const ILLUMINATE: AbilityId = AbilityId(752);
+    /// Keeper of the Light's Blinding Light (`keeper_of_the_light_blinding_light`): AoE nuke, knockback, and blind.
+    pub const BLINDING_LIGHT: AbilityId = AbilityId(753);
+    /// Keeper of the Light's Chakra Magic (`keeper_of_the_light_chakra_magic`): ally mana restore and cooldown reduction.
+    pub const CHAKRA_MAGIC: AbilityId = AbilityId(754);
+    /// Keeper of the Light's Solar Bind (`keeper_of_the_light_radiant_bind`): Spirit Form magic resistance reduction and movement slow.
+    pub const SOLAR_BIND: AbilityId = AbilityId(755);
+    /// Keeper of the Light's Will-O-Wisp (`keeper_of_the_light_will_o_wisp`): Scepter hypnotic Ignis Fatuus beacon.
+    pub const WILL_O_WISP: AbilityId = AbilityId(756);
+    /// Keeper of the Light's Spirit Form (`keeper_of_the_light_spirit_form`): bonus speed, cast range, ghost Illuminate, and Solar Bind.
+    pub const SPIRIT_FORM: AbilityId = AbilityId(757);
+    /// Keeper of the Light's Release Illuminate (`keeper_of_the_light_illuminate_end`): releases charging Illuminate early.
+    pub const ILLUMINATE_END: AbilityId = AbilityId(758);
+    /// Keeper of the Light's Bright Speed (`keeper_of_the_light_bright_speed`): innate speed from Intelligence and movement vision.
+    pub const BRIGHT_SPEED: AbilityId = AbilityId(759);
+    /// Elder Titan's Echo Stomp (`elder_titan_echo_stomp`): channeled dual-source AoE damage and sleep.
+    pub const ECHO_STOMP: AbilityId = AbilityId(760);
+    /// Elder Titan's Astral Spirit (`elder_titan_ancestral_spirit`): controllable spirit passing through foes for returning hero buffs.
+    pub const ANCESTRAL_SPIRIT: AbilityId = AbilityId(761);
+    /// Elder Titan's Natural Order (`elder_titan_natural_order`): dual aura reducing base armor and base magic resistance.
+    pub const NATURAL_ORDER: AbilityId = AbilityId(762);
+    /// Elder Titan's Move Astral Spirit (`elder_titan_move_spirit`): commands active Astral Spirit to move to a point.
+    pub const MOVE_SPIRIT: AbilityId = AbilityId(763);
+    /// Elder Titan's Momentum (`elder_titan_momentum`): innate armor (and talent attack speed) from bonus movement speed.
+    pub const MOMENTUM: AbilityId = AbilityId(764);
+    /// Elder Titan's Earth Splitter (`elder_titan_earth_splitter`): delayed BKB-piercing line crack pulling, slowing, and dealing % max-HP damage.
+    pub const EARTH_SPLITTER: AbilityId = AbilityId(765);
+    /// Elder Titan's Return Astral Spirit (`elder_titan_return_spirit`): recalls active Astral Spirit to Elder Titan.
+    pub const RETURN_SPIRIT: AbilityId = AbilityId(766);
+    /// The generic 40% Cleave talent.
+    pub const TALENT_CLEAVE_40: AbilityId = AbilityId(767);
 }
 
 /// Selects one purchasable item.
@@ -3286,6 +3322,28 @@ impl EffectId {
     pub const TINKER_WARP_GRENADE: EffectId = EffectId(895);
     /// Tinker's Rearm active channel indicator (`modifier_tinker_rearm`).
     pub const TINKER_REARM: EffectId = EffectId(896);
+    /// Keeper of the Light's Blinding Light miss chance debuff (`modifier_keeper_of_the_light_blinding_light`).
+    pub const BLINDING_LIGHT: EffectId = EffectId(897);
+    /// Keeper of the Light's Solar Bind magic resistance reduction and movement slow (`modifier_keeper_of_the_light_radiant_bind`).
+    pub const SOLAR_BIND: EffectId = EffectId(898);
+    /// Keeper of the Light's Spirit Form active transformation (`modifier_keeper_of_the_light_spirit_form`).
+    pub const SPIRIT_FORM: EffectId = EffectId(899);
+    /// Keeper of the Light's Will-O-Wisp hypnosis (`modifier_keeper_of_the_light_will_o_wisp`).
+    pub const WILL_O_WISP: EffectId = EffectId(900);
+    /// Keeper of the Light's Will-O-Wisp Ignis Fatuus beacon marker (`modifier_keeper_of_the_light_will_o_wisp_beacon`).
+    pub const WILL_O_WISP_BEACON: EffectId = EffectId(901);
+    /// Elder Titan's Echo Stomp sleep (`modifier_elder_titan_echo_stomp`).
+    pub const ECHO_STOMP_SLEEP: EffectId = EffectId(902);
+    /// Elder Titan's Astral Spirit returning hero buff (`modifier_elder_titan_ancestral_spirit_buff`).
+    pub const ANCESTRAL_SPIRIT_BUFF: EffectId = EffectId(903);
+    /// Elder Titan's Aghanim's Scepter Astral Spirit debuff immunity (`modifier_elder_titan_ancestral_spirit_immunity`).
+    pub const ANCESTRAL_SPIRIT_IMMUNITY: EffectId = EffectId(904);
+    /// Elder Titan's Natural Order base armor reduction aura (`modifier_elder_titan_natural_order_armor`).
+    pub const NATURAL_ORDER_ARMOR: EffectId = EffectId(905);
+    /// Elder Titan's Natural Order base magic resistance reduction aura (`modifier_elder_titan_natural_order_magic_resistance`).
+    pub const NATURAL_ORDER_MAGIC_RESIST: EffectId = EffectId(906);
+    /// Elder Titan's Earth Splitter movement slow (`modifier_elder_titan_earth_splitter`).
+    pub const EARTH_SPLITTER: EffectId = EffectId(907);
 }
 
 /// An index into a unit's ability slots, as listed in

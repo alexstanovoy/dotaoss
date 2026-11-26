@@ -522,7 +522,11 @@ fn all_heroes_invariants() {
                 "{}",
                 def.key
             ),
-            HeroId::RAZOR | HeroId::DEATH_PROPHET | HeroId::NIGHT_STALKER | HeroId::CENTAUR => {
+            HeroId::RAZOR
+            | HeroId::DEATH_PROPHET
+            | HeroId::NIGHT_STALKER
+            | HeroId::CENTAUR
+            | HeroId::KEEPER_OF_THE_LIGHT => {
                 assert!(
                     s.move_speed > Fixed::from_int(base_move_speed),
                     "{}",

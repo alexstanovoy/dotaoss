@@ -1426,6 +1426,7 @@ impl World {
                         },
                     );
                 }
+                self.apply_talent_cleave(by, blow);
             }
             if !self.wears_illusion(by)
                 && let Some(cleave_pct) = self.modifiers.get(by).and_then(|mods| {
@@ -1495,6 +1496,36 @@ impl World {
     /// Lets loose the chain lightning of `item` a swing of `by` carried, where it reached `on`
     /// standing at `at`: it strikes the struck and leaps on from it (its numbers are the item's
     /// [`Strike::Chain`]), and stops as its wielder dies. A dead wielder lets loose none.
+    fn apply_talent_cleave(&mut self, attacker: Entity, blow: &Landed) {
+        use bota_proto::{AbilityId, TalentSlot};
+        let Some(book) = self.abilities.get(attacker) else {
+            return;
+        };
+        let talent = AbilityId::TALENT_CLEAVE_40;
+        let Some(def) = bota_core::ability_def(talent) else {
+            return;
+        };
+        let learned = (0..TalentSlot::COUNT)
+            .map(TalentSlot)
+            .any(|slot| book.talents.has(slot) && book.talent_key(slot) == Some(def.key));
+        if let Some(bota_core::StatTalent::Cleave(pct)) =
+            learned.then(|| bota_core::stat_talent(def.key)).flatten()
+        {
+            self.cleave(
+                attacker,
+                Inflictor::Ability(talent),
+                blow,
+                Strike::Cleave {
+                    hero_pct: pct,
+                    creep_pct: pct,
+                    start_radius: 150,
+                    end_radius: 360,
+                    distance: 650,
+                },
+            );
+        }
+    }
+
     pub(super) fn let_loose_chain(&mut self, by: Entity, item: ItemId, on: Entity, at: Vec2) {
         if !self.alive(by) {
             return;

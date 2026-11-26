@@ -446,6 +446,14 @@ pub const SPECIAL_BONUS_MANA_REDUCTION_10: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+pub const SPECIAL_BONUS_CLEAVE_40: AbilityData = AbilityData {
+    key: "special_bonus_cleave_40",
+    behavior: B::PASSIVE,
+    max_level: 1,
+    values: &[V::plain("value", &[D::of("40")])],
+    ..AbilityData::DEFAULT
+};
+
 /// Every shared generic talent row above.
 pub(crate) const SHARED_TALENT_ROWS: &[&AbilityData] = &[
     &SPECIAL_BONUS_ARMOR_5,
@@ -503,4 +511,5 @@ pub(crate) const SHARED_TALENT_ROWS: &[&AbilityData] = &[
     &SPECIAL_BONUS_MP_150,
     &SPECIAL_BONUS_ATTACK_DAMAGE_253,
     &SPECIAL_BONUS_MANA_REDUCTION_10,
+    &SPECIAL_BONUS_CLEAVE_40,
 ];

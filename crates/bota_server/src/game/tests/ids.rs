@@ -1353,6 +1353,17 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::TINKER_REPAIR_BOTS,
             EffectId::TINKER_WARP_GRENADE,
             EffectId::TINKER_REARM,
+            EffectId::BLINDING_LIGHT,
+            EffectId::SOLAR_BIND,
+            EffectId::SPIRIT_FORM,
+            EffectId::WILL_O_WISP,
+            EffectId::WILL_O_WISP_BEACON,
+            EffectId::ECHO_STOMP_SLEEP,
+            EffectId::ANCESTRAL_SPIRIT_BUFF,
+            EffectId::ANCESTRAL_SPIRIT_IMMUNITY,
+            EffectId::NATURAL_ORDER_ARMOR,
+            EffectId::NATURAL_ORDER_MAGIC_RESIST,
+            EffectId::EARTH_SPLITTER,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

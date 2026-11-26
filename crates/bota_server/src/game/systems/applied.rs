@@ -324,6 +324,9 @@ impl World {
         if id == AbilityId::FREEZING_FIELD && self.has_scepter(entity) {
             return 0;
         }
+        if id == AbilityId::ILLUMINATE && self.has_spirit_form(entity) {
+            return 0;
+        }
         if id == AbilityId::PHASE_SHIFT {
             return self.ab_ticks(
                 entity,

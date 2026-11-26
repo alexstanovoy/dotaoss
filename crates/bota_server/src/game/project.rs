@@ -1299,6 +1299,8 @@ impl World {
                 | AbilityId::TRANSFIGURATION
                 | AbilityId::REACTIVE_TAZER_STOP
                 | AbilityId::FOCUSED_DETONATE
+                | AbilityId::ILLUMINATE_END
+                | AbilityId::RETURN_SPIRIT
         ) || !slot_shown(held)
         {
             return false;
@@ -1326,7 +1328,7 @@ impl World {
         }
         if matches!(
             held.id,
-            AbilityId::NOTHL_PROJECTION_END | AbilityId::BUNNY_HOP
+            AbilityId::NOTHL_PROJECTION_END | AbilityId::BUNNY_HOP | AbilityId::SOLAR_BIND
         ) {
             return false;
         }
@@ -1382,6 +1384,9 @@ impl World {
                     && level.is_some_and(|level| book.can_raise(index, level));
                 let mut view = ability_view(ability, on, learnable, mana_rate, upgrades);
                 view.max_level = book.max_level(ability.id);
+                if !self.linked_command_active(entity, ability.id) {
+                    view.level = 0;
+                }
                 if matches!(
                     ability.id,
                     AbilityId::ARCANE_ORB
@@ -1511,6 +1516,8 @@ impl World {
                         | AbilityId::SONG_OF_THE_SIREN_CANCEL
                         | AbilityId::REACTIVE_TAZER_STOP
                         | AbilityId::FOCUSED_DETONATE
+                        | AbilityId::ILLUMINATE_END
+                        | AbilityId::RETURN_SPIRIT
                 )
             })
         {
@@ -1539,6 +1546,9 @@ impl World {
                                         AbilityId::MUTUALLY_ASSURED_DESTRUCTION,
                                         AbilityId::FOCUSED_DETONATE
                                     )
+                                    | (AbilityId::ILLUMINATE, AbilityId::ILLUMINATE_END)
+                                    | (AbilityId::ANCESTRAL_SPIRIT, AbilityId::RETURN_SPIRIT)
+                                    | (AbilityId::SPIRIT_FORM, AbilityId::SOLAR_BIND)
                             )
                         }))
             })?
@@ -1551,6 +1561,18 @@ impl World {
         self.map_ability_order(unit, order, true)
     }
 
+    pub(super) fn linked_command_active(&self, entity: Entity, id: AbilityId) -> bool {
+        match id {
+            AbilityId::FREEZING_FIELD_STOP => self.has_freezing_field(entity),
+            AbilityId::NOTHL_PROJECTION_END => self.is_in_nothl_projection(entity),
+            AbilityId::ILLUMINATE_END => self.has_active_illuminate_charge(entity),
+            AbilityId::SOLAR_BIND => self.has_spirit_form(entity),
+            AbilityId::MOVE_SPIRIT => self.can_move_astral_spirit(entity),
+            AbilityId::RETURN_SPIRIT => self.astral_spirit_can_command(entity),
+            _ => true,
+        }
+    }
+
     pub(crate) fn ability_slot_available(
         &self,
         entity: Entity,
@@ -1559,6 +1581,10 @@ impl World {
         match held.id {
             AbilityId::REACTIVE_TAZER_STOP => self.has_active_reactive_tazer(entity),
             AbilityId::FOCUSED_DETONATE => self.has_planted_mad_barrel(entity),
+            AbilityId::ILLUMINATE_END => self.has_active_illuminate_charge(entity),
+            AbilityId::SOLAR_BIND => self.has_spirit_form(entity),
+            AbilityId::MOVE_SPIRIT => self.can_move_astral_spirit(entity),
+            AbilityId::RETURN_SPIRIT => self.astral_spirit_can_command(entity),
             _ => true,
         }
     }
@@ -1620,6 +1646,15 @@ impl World {
             }
             AbilityId::MUTUALLY_ASSURED_DESTRUCTION if self.has_planted_mad_barrel(entity) => {
                 AbilityId::FOCUSED_DETONATE
+            }
+            AbilityId::ILLUMINATE if self.has_active_illuminate_charge(entity) => {
+                AbilityId::ILLUMINATE_END
+            }
+            AbilityId::ANCESTRAL_SPIRIT if self.has_active_astral_spirit(entity) => {
+                AbilityId::RETURN_SPIRIT
+            }
+            AbilityId::SPIRIT_FORM if self.drafted_kits.enabled && self.has_spirit_form(entity) => {
+                AbilityId::SOLAR_BIND
             }
             AbilityId::WHIRLING_AXES_RANGED
                 if self.is_troll_melee(entity)

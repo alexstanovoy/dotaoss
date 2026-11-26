@@ -4095,3 +4095,110 @@ fn song_cancel_reuses_its_slot_in_an_eight_ability_draft_with_reel_in_and_death_
     }
     assert_eq!(ids(&world), upgraded);
 }
+
+fn shown_slot(world: &World, unit: crate::game::Entity, ability: AbilityId) -> AbilitySlot {
+    let view = world.view_full();
+    let abilities = &view
+        .units
+        .iter()
+        .find(|u| u.id == wire_id(unit))
+        .unwrap()
+        .abilities;
+    AbilitySlot(
+        abilities
+            .iter()
+            .position(|shown| shown.id == ability)
+            .unwrap_or_else(|| panic!("{ability:?} missing from {abilities:?}")) as u8,
+    )
+}
+
+#[test]
+fn wave_linked_buttons_swap_in_place_and_queued_casts_use_the_shown_slot() {
+    let picks = vec![Pick {
+        slot: SlotId(0),
+        team: Team::Radiant,
+        hero: HeroId::PUDGE,
+    }];
+    let kit = DraftedKit::from_picks(
+        SlotId(0),
+        [
+            AbilityId::RAZE_NEAR,
+            AbilityId::ANCESTRAL_SPIRIT,
+            AbilityId::DEATH_PULSE,
+        ],
+        AbilityId::SPIRIT_FORM,
+    );
+    let mut world = World::new_ability_draft(&ad_match_config(picks, true), &[kit]).unwrap();
+    let hero = world.seats[0].unit.unwrap();
+    world.seats[0].upgrades.shard = true;
+    world.seats[0].upgrades.scepter_blessing = true;
+    let at = Vec2::from_ints(9000, 9000);
+    world.transform.get_mut(hero).unwrap().pos = at;
+    world.level.insert(hero, Level(30));
+    order_for(
+        &mut world,
+        0,
+        Order::Cheat {
+            cheat: Cheat::MaxAbilities,
+        },
+    );
+    world.fill_pools(hero);
+    let spirit_slot = shown_slot(&world, hero, AbilityId::ANCESTRAL_SPIRIT);
+    let form_slot = shown_slot(&world, hero, AbilityId::SPIRIT_FORM);
+    let wisp_slot = shown_slot(&world, hero, AbilityId::WILL_O_WISP);
+    let aim = at + Vec2::from_ints(300, 0);
+    assert!(world.cast_ancestral_spirit(hero, 3, Target::Pos(aim)));
+    assert!(world.cast_spirit_form(hero, 2));
+    assert_eq!(
+        shown_slot(&world, hero, AbilityId::RETURN_SPIRIT),
+        spirit_slot
+    );
+    assert_eq!(shown_slot(&world, hero, AbilityId::SOLAR_BIND), form_slot);
+    let spirit = world.astral_spirit_unit(hero).unwrap();
+    let move_slot = shown_slot(&world, spirit, AbilityId::MOVE_SPIRIT);
+    world.advance_checked(&[Command {
+        slot: SlotId(0),
+        unit: Some(wire_id(spirit)),
+        order: Order::Cast {
+            slot: move_slot,
+            target: Target::Pos(aim + Vec2::from_ints(80, 0)),
+        },
+        seq: 1,
+        queue: false,
+    }]);
+    assert!(world.refused.is_empty());
+    assert_eq!(shown_slot(&world, hero, AbilityId::WILL_O_WISP), wisp_slot);
+    order_for(
+        &mut world,
+        0,
+        Order::Move {
+            target: Target::Pos(at + Vec2::from_ints(120, 0)),
+        },
+    );
+    world.advance_checked(&[Command {
+        slot: SlotId(0),
+        unit: None,
+        order: Order::Cast {
+            slot: wisp_slot,
+            target: Target::Pos(aim),
+        },
+        seq: 2,
+        queue: true,
+    }]);
+    assert!(world.refused.is_empty());
+    assert!(world.has_queued(hero));
+    world.advance_checked(&[Command {
+        slot: SlotId(0),
+        unit: None,
+        order: Order::Cast {
+            slot: spirit_slot,
+            target: Target::None,
+        },
+        seq: 3,
+        queue: false,
+    }]);
+    assert!(world.refused.is_empty(), "{:?}", world.refused);
+    assert!(!world.astral_spirit_can_command(hero));
+    step_ticks(&mut world, 70);
+    assert_eq!(world.kotl.wisps.len(), 1);
+}

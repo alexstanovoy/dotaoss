@@ -510,6 +510,9 @@ pub fn learn_group(id: AbilityId) -> AbilityId {
         AbilityId::ETHEREAL_JAUNT => AbilityId::ILLUSORY_ORB,
         AbilityId::REACTIVE_TAZER_STOP => AbilityId::REACTIVE_TAZER,
         AbilityId::KEEN_TELEPORT => AbilityId::REARM,
+        AbilityId::ILLUMINATE_END => AbilityId::ILLUMINATE,
+        AbilityId::SOLAR_BIND => AbilityId::SPIRIT_FORM,
+        AbilityId::MOVE_SPIRIT | AbilityId::RETURN_SPIRIT => AbilityId::ANCESTRAL_SPIRIT,
         _ => id,
     }
 }

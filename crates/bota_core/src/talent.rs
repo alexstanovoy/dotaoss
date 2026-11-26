@@ -519,6 +519,7 @@ pub enum StatTalent {
     StatusResistance(i32),
     SlowResistance(i32),
     NightVision(i32),
+    Cleave(i32),
 }
 
 /// Resolves an imported [`AbilityData`](crate::AbilityData) row for a generic
@@ -590,6 +591,8 @@ pub fn stat_talent_of_data(data: &crate::AbilityData) -> Option<StatTalent> {
         StatTalent::SlowResistance
     } else if suffix_is_digits("special_bonus_night_vision_") {
         StatTalent::NightVision
+    } else if suffix_is_digits("special_bonus_cleave_") {
+        StatTalent::Cleave
     } else {
         return None;
     };

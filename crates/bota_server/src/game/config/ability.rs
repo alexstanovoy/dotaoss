@@ -1635,6 +1635,64 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
         },
     ),
     (AbilityId::EUREKA, INERT),
+    (
+        AbilityId::ILLUMINATE,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_illuminate(
+                    caster,
+                    level_of(world, caster, AbilityId::ILLUMINATE),
+                    target,
+                ))
+            },
+            on_during: World::illuminate_during,
+            on_cancel: World::illuminate_release_channel,
+            on_complete: World::illuminate_release_channel,
+        },
+    ),
+    cast_targeted!(AbilityId::BLINDING_LIGHT, cast_blinding_light),
+    cast_targeted!(AbilityId::CHAKRA_MAGIC, cast_chakra_magic),
+    (
+        AbilityId::SOLAR_BIND,
+        AbilityHooks {
+            on_cast: |world, caster, target| {
+                plain(world.cast_solar_bind(
+                    caster,
+                    world.carried_level(caster, AbilityId::SPIRIT_FORM),
+                    target,
+                ))
+            },
+            ..INERT
+        },
+    ),
+    cast_targeted!(AbilityId::WILL_O_WISP, cast_will_o_wisp),
+    cast_self!(AbilityId::SPIRIT_FORM, cast_spirit_form),
+    cast_self!(no_level: AbilityId::ILLUMINATE_END, cast_illuminate_end),
+    (AbilityId::BRIGHT_SPEED, INERT),
+    (
+        AbilityId::ECHO_STOMP,
+        AbilityHooks {
+            on_cast: |world, caster, _| {
+                plain(world.cast_echo_stomp(caster, level_of(world, caster, AbilityId::ECHO_STOMP)))
+            },
+            on_during: |_, _, _| true,
+            on_cancel: World::echo_stomp_cancel,
+            on_complete: World::echo_stomp_complete,
+        },
+    ),
+    cast_targeted!(AbilityId::ANCESTRAL_SPIRIT, cast_ancestral_spirit),
+    (AbilityId::NATURAL_ORDER, INERT),
+    (
+        AbilityId::MOVE_SPIRIT,
+        AbilityHooks {
+            on_cast: |world, caster, target| plain(world.cast_move_spirit(caster, target)),
+            ..INERT
+        },
+    ),
+    (AbilityId::MOMENTUM, INERT),
+    cast_targeted!(AbilityId::EARTH_SPLITTER, cast_earth_splitter),
+    cast_self!(no_level: AbilityId::RETURN_SPIRIT, cast_return_spirit),
+    (AbilityId::TALENT_CLEAVE_40, INERT),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

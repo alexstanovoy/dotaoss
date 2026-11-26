@@ -34,6 +34,17 @@ pub enum RemovalReason {
     Teardown,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EchoStompSleep {
+    pub wake_damage_left: i32,
+    pub starts_at: u32,
+}
+
+state_hash!(EchoStompSleep {
+    wake_damage_left,
+    starts_at
+});
+
 /// One modifier on an entity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Modifier {
@@ -55,6 +66,8 @@ pub struct Modifier {
     /// Resolved radius of a timed item callback, captured on creation or refresh.
     pub cached_radius: Option<i32>,
     pub pierces_immunity: bool,
+    pub move_speed_bp: i16,
+    pub echo_stomp_sleep: Option<EchoStompSleep>,
 }
 
 impl Modifier {
@@ -72,6 +85,8 @@ impl Modifier {
             ticks_total: ticks_left,
             breakable: false,
             pierces_immunity: false,
+            move_speed_bp: 0,
+            echo_stomp_sleep: None,
             cached_radius: bota_core::item_modifier(kind)
                 .and_then(|template| template.movement_steal.map(|steal| steal.radius)),
         }
@@ -709,5 +724,5 @@ state_hash!(Modifier {
     ticks_left,
     ticks_total,
     breakable,
-}; 0xB5 => { cached_radius: None }; 0x42 => { pierces_immunity: false });
+}; 0xB5 => { cached_radius: None }; 0x42 => { pierces_immunity: false }; 0x5A => { move_speed_bp: 0, echo_stomp_sleep: None });
 state_hash!(Modifiers(0));
